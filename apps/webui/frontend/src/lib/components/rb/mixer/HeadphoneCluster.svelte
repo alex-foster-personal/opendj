@@ -10,7 +10,7 @@
 		type HeadphoneMixDirection,
 		type HeadphoneMixStepResult
 	} from '$lib/rb/headphone-mix-step';
-	import { acquireHeadphoneSignalMeters, headphoneLivenessAlertForState, headphoneMixAccent, inputLooksLikeHandsfree, MIC_DECLINED_NOTICE, monitorLabelIsBluetooth, nativeCueSinkAvailable, twoOutputsWarning } from '$lib/player/headphones';
+	import { acquireHeadphoneSignalMeters, HANDSFREE_INPUT_NOTICE, headphoneLivenessAlertForState, headphoneMixAccent, inputLooksLikeHandsfree, MIC_DECLINED_NOTICE, monitorLabelIsBluetooth, nativeCueSinkAvailable, twoOutputsWarning } from '$lib/player/headphones';
 	import { ioMeterFill, ioTestDeviceId, ioTestEnvelope, ioTestRefusal, passiveInputMeterBlockedReason, type IoTestBus } from '$lib/player/io-device-test';
 	import { assertCalibrationProbe, type CalibrationProbeKind } from '$lib/player/cue-latency';
 	import { calibrateButtonEnabled } from '$lib/player/cue-align-policy';
@@ -18,7 +18,7 @@
 	import { remoteSpeakerBuildFlag } from '$lib/player/remote-speaker-flag';
 	import { pickThenMirror, type DevicePick } from './device-select-mirror';
 	import { outputOptionLabel, wirelessMainNote } from '$lib/player/wireless-output';
-	import { levelBullets, delayBullets, calibrateBullets, roomBullets, rescanBullets, modeBullets, inputPickBullets } from './headphone-io-copy';
+	import { levelBullets, delayBullets, calibrateBullets, roomBullets, rescanBullets, modeBullets, inputPickBullets, monoSplitBullets, micBullets } from './headphone-io-copy';
 	import { closeCueAlignModal, cueAlignModal } from '$lib/rb/cue-align-session.svelte';
 	import ControlExplainer from '../deck/ControlExplainer.svelte';
 	import {
@@ -28,6 +28,7 @@
 	} from '$lib/ui/tooltip-timing';
 	import CueAlignModal from './CueAlignModal.svelte';
 	import SpeakerLinkSection from './SpeakerLinkSection.svelte';
+	import ExternalMixerSection from './ExternalMixerSection.svelte';
 	import RemoteControlSection from './RemoteControlSection.svelte';
 	import { CLOSE_PATH, PLAY_TRIANGLE_PATH, RESCAN_ARROW_PATH, RESCAN_PATH } from '$lib/ui/icon-glyphs';
 	import { closeIoView, openIoView, ioSurface } from '$lib/rb/io-surface.svelte';
@@ -46,7 +47,8 @@
 		BoothState,
 		HeadphoneAlignmentMode,
 		HeadphoneOutputMode,
-		HeadphoneState
+		HeadphoneState,
+		MicChannelState
 	} from '$lib/rb/mixer-types';
 	import type { PerformanceUiCommandResult } from '$lib/rb/performance-ipc-types';
 	import { runOutputRefresh } from '$lib/rb/output-refresh-ui';
@@ -55,9 +57,20 @@
 	const OPEN_PSEUDO_SUPPORTED = typeof CSS !== 'undefined' && CSS.supports('selector(:open)');
 
 	interface Props {
+		/** MIXUX-15733: MIX and VOL match the channel strip dials (LESS draws them at 18 px). */
+		knobSize?: number;
 		state: HeadphoneState;
 		booth?: BoothState;
 		onmix: (value: number) => void;
+		/** Issue #10088 MASTER CUE: hear the master in the headphones; MIX keeps its position. */
+		onmastercue?: (enabled: boolean) => void;
+		/** Issue #10092: headphone MONO SPLIT (two_outputs only). */
+		onmonosplit?: (enabled: boolean) => void;
+		/** Issue #10111: the MIC channel state and its ON/OFF + LEVEL command. */
+		mic?: MicChannelState;
+		onmic?: (update: { enabled?: boolean; level?: number; eq_high?: number; eq_low?: number }) => void;
+		/** Issue #10113: TALK OVER on or off. */
+		ontalkover?: (enabled: boolean) => void;
 		onlevel: (value: number) => void;
 		onboothlevel?: (value: number) => void;
 		ondelay: (value: number) => void;
@@ -79,10 +92,29 @@
 	}
 
 	const _noop = () => {};
+	/** Issue #10111: what the MIC block says for each named state; nothing is faked. */
+	const MIC_STATE_TEXT: Record<MicChannelState['state'], string> = {
+		off: 'off',
+		live: 'live: summed into the master, never the cue',
+		permission_denied: 'microphone permission was refused; allow it in the browser and switch MIC on again',
+		no_input: 'no audio input found; pick one under AUDIO IN'
+	};
 	let {
 		state: headphoneState,
 		booth = _defaultBooth(),
 		onmix,
+		onmastercue = _noop,
+		onmonosplit = _noop,
+		mic = {
+			enabled: false,
+			level: 0.5,
+			state: 'off',
+			eq_high: 0.5,
+			eq_low: 0.5,
+			talkover: { enabled: false, mode: 'normal', level_db: -18, engaged: false }
+		},
+		onmic = _noop,
+		ontalkover = _noop,
 		onlevel,
 		onboothlevel = _noop,
 		ondelay,
@@ -91,6 +123,7 @@
 		onselect,
 		onmaster,
 		onbooth = _noop,
+		knobSize = 30,
 		oninput,
 		onmode,
 		oncalibrate,
@@ -223,18 +256,24 @@
 	const livenessAlert = $derived(headphoneLivenessAlertForState(headphoneState));
 	// IOPIN-14: the panel says whether the lists could be read before it shows them.
 	const access = $derived(headphoneState.device_access);
+	const routingRefusal = $derived(headphoneState.routing_refusal ?? null);
+	const routingRefusalId = 'io-routing-refusal';
 	const accessActionLabel = $derived(
 		access.action === 'grant' ? 'Grant access to list devices' : 'Retry device check'
 	);
 	// The denied notice already says this; one statement of it is enough.
 	const showError = $derived(
-		headphoneState.error !== null && !(access.status === 'permission_denied' && headphoneState.error === MIC_DECLINED_NOTICE)
+		headphoneState.error !== null &&
+		!(access.status === 'permission_denied' && headphoneState.error === MIC_DECLINED_NOTICE) &&
+		headphoneState.error !== HANDSFREE_INPUT_NOTICE
 	);
+	const handsfreeInputWarning = $derived(headphoneState.error === HANDSFREE_INPUT_NOTICE);
 	const mixBullets = [
 		'Turn MIX left: more channel CUE in the blend. Turn right: more MASTER.',
 		'Single-click the knob to step toward the other extreme.',
 		'One output: master stays full on speakers; MIX blends cue on top. Two outputs: MIX is headphones only.',
-		'Left is full CUE (orange). Right is full MASTER (blue). Default is full CUE.'
+		'Left is full CUE (orange). Right is full MASTER (blue). Default is full CUE.',
+		'MASTER CUE puts the master mix into the CUE side too, so it is heard beside cued channels; MIX stays where it is.'
 	];
 	const mainBullets = [
 		'1) Press ONE OUTPUT for a laptop or any single output (practice).',
@@ -586,19 +625,24 @@
 				// shows its level for as long as the beeps play.
 				// Set when the microphone stops sending audio mid-Test.
 				let inputEnded = null as string | null;
-				const stopInput =
-					bus === 'input'
-						? await io.startInputLevelWatch(
-								headphoneState.selected_input_device_id,
-								(rms) => {
-									if (mine === testToken) inputLiveRms = rms;
-								},
-								local.signal,
-								(reason) => {
-									inputEnded = reason;
-								}
-							)
-						: null;
+				let stopInput: (() => void) | null = null;
+				if (bus === 'input') {
+					stopInput = await io.startInputLevelWatch(
+						headphoneState.selected_input_device_id,
+						(rms) => {
+							if (mine === testToken) inputLiveRms = rms;
+						},
+						local.signal,
+						(reason) => {
+							inputEnded = reason;
+							if (mine === testToken) {
+								inputLiveRms = 0;
+								stopInput?.();
+								stopInput = null;
+							}
+						}
+					);
+				}
 				try {
 					if (mine !== testToken || testBus !== bus || !ioSurface.open) return;
 					// A new Test, a close or the route ending cuts this beep, so
@@ -619,6 +663,7 @@
 				} finally {
 					if (stopInput !== null) {
 						stopInput();
+						if (mine === testToken) inputLiveRms = 0;
 						inputRecheck += 1;
 					}
 				}
@@ -673,6 +718,7 @@
 		<Knob
 			knobId={knobId('hp', 'hp-mix')}
 			label="MIX"
+			size={knobSize}
 			captionLead={hpCaptionIcon}
 			accessibleLabel="Headphone CUE to MASTER mix"
 			value={headphoneState.mix}
@@ -683,11 +729,27 @@
 		/>
 	</ControlExplainer>
 	</div>
+	<div class="sel-leaf" use:selectorNode={{ id: headphoneSelId('master-cue'), kind: 'leaf', enabled: true }}>
+			<button
+				type="button"
+				class="hp-btn hp-master-cue"
+				class:lit={headphoneState.master_cue}
+				aria-pressed={headphoneState.master_cue}
+				data-performance-control="master-cue"
+				data-testid="headphone-master-cue"
+				title={headphoneState.master_cue
+					? 'MASTER CUE on: the master mix is in the headphones beside cued channels - click to turn off'
+					: 'MASTER CUE: hear the master mix in the headphones beside cued channels; MIX keeps its position'}
+				aria-label="Headphone master cue"
+				onclick={() => onmastercue(!headphoneState.master_cue)}>MST CUE</button
+			>
+		</div>
 	<div class="sel-leaf" data-sel-knob={HEADPHONE_SEL_KNOBS.level} use:selectorNode={{ id: headphoneSelId('level'), kind: 'leaf', enabled: true }}>
 	<ControlExplainer title="VOL" bullets={levelBullets} tooltip={TOOLTIP_HEADPHONE_CLUSTER}>
 		<Knob
 			knobId={knobId('hp', 'hp-level')}
 			label="VOL"
+			size={knobSize}
 			captionLead={hpCaptionIcon}
 			accessibleLabel="Headphone cue gain"
 			value={headphoneState.level}
@@ -748,6 +810,7 @@
 				<div class="hp-mode-choices">
 					<ControlExplainer title="ONE OUTPUT" bullets={mainBullets} demo="headphone-practice" tooltip={TOOLTIP_HEADPHONE_CLUSTER}><button type="button" aria-label="Practice output mode" aria-pressed={headphoneState.output_mode === 'practice'} onclick={() => onmode('practice')}>One output</button></ControlExplainer>
 					<button type="button" aria-label="Two outputs output mode" aria-pressed={headphoneState.output_mode === 'two_outputs'} onclick={() => onmode('two_outputs')}>Two outputs</button>
+					{#if headphoneState.output_mode === 'two_outputs'}<ControlExplainer title="MONO SPLIT" bullets={monoSplitBullets} tooltip={TOOLTIP_HEADPHONE_CLUSTER}><button type="button" aria-label="Headphone mono split" aria-pressed={headphoneState.mono_split} data-testid="headphone-mono-split" data-rust-command="headphone_mono_split" onclick={() => onmonosplit(!headphoneState.mono_split)}>{headphoneState.mono_split ? 'Mono split' : 'Stereo'}</button></ControlExplainer>{/if}
 					<ControlExplainer title="SPLIT L/R" bullets={splitBullets} demo="headphone-split" tooltip={TOOLTIP_HEADPHONE_CLUSTER}><button type="button" aria-label="Split cable output mode" aria-pressed={headphoneState.output_mode === 'split_cable'} onclick={() => onmode('split_cable')}>Split L/R</button></ControlExplainer>
 				</div>
 				<p class="hp-context">{modeBullets[headphoneState.output_mode === 'practice' ? 0 : headphoneState.output_mode === 'two_outputs' ? 1 : 2]}</p>
@@ -804,7 +867,55 @@
 					<button type="button" class="hp-retry" onclick={onacquire}>Retry device access</button>
 				{/if}
 			</section>
+			<section class="hp-section" aria-label="Microphone" data-mic-section>
+				<h3><ControlExplainer title="MIC" bullets={micBullets} tooltip={TOOLTIP_HEADPHONE_CLUSTER}><span>MIC</span></ControlExplainer></h3>
+				<div class="hp-mic-row">
+					<button
+						type="button"
+						aria-label="Microphone on"
+						aria-pressed={mic.enabled}
+						data-testid="mic-toggle"
+						onclick={() => onmic({ enabled: !mic.enabled })}>{mic.enabled ? 'MIC ON' : 'MIC OFF'}</button
+					>
+					<Knob
+						knobId={knobId('hp', 'mic-level')}
+						label="MIC LEVEL"
+						accessibleLabel="Microphone level"
+						value={mic.level}
+						onchange={(level) => onmic({ level })}
+						resetValue={0.5}
+					/>
+					<Knob
+						knobId={knobId('hp', 'mic-eq-high')}
+						label="HI"
+						accessibleLabel="Microphone EQ high"
+						value={mic.eq_high}
+						onchange={(eq_high) => onmic({ eq_high })}
+						resetValue={0.5}
+					/>
+					<Knob
+						knobId={knobId('hp', 'mic-eq-low')}
+						label="LOW"
+						accessibleLabel="Microphone EQ low"
+						value={mic.eq_low}
+						onchange={(eq_low) => onmic({ eq_low })}
+						resetValue={0.5}
+					/>
+					<button
+						type="button"
+						class:lit={mic.talkover.engaged}
+						aria-label="Talk over"
+						aria-pressed={mic.talkover.enabled}
+						data-testid="mic-talkover"
+						data-talkover-engaged={mic.talkover.engaged ? 'on' : 'off'}
+						title={`TALK OVER (${mic.talkover.mode}, ${mic.talkover.level_db} dB): turns the music down while the mic carries signal${mic.talkover.engaged ? ' - ducking now' : ''}`}
+						onclick={() => ontalkover(!mic.talkover.enabled)}>TALK OVER</button
+					>
+					<span class="hp-context" data-mic-state={mic.state}>{MIC_STATE_TEXT[mic.state]}</span>
+				</div>
+			</section>
 			<SpeakerLinkSection />
+			<ExternalMixerSection />
 			{#if headphoneState.output_mode === 'two_outputs'}
 				<section class="hp-section" aria-label="Cue alignment" data-io-cue-alignment-section>
 					<h3>Cue alignment</h3>
@@ -829,6 +940,7 @@
 				<span class="hp-pick-row">
 					<select
 						aria-label="master output device"
+						aria-describedby={routingRefusal?.bus === 'master' ? routingRefusalId : undefined}
 						value={headphoneState.selected_master_output_device_id ?? ''}
 						disabled={!headphoneState.supported || !access.output_pinning}
 						onchange={(event) => pickThenMirror(event.currentTarget, onmaster, () => headphoneState.selected_master_output_device_id)}
@@ -848,6 +960,7 @@
 				<span class="hp-pick-row">
 					<select
 						aria-label="headphone output device"
+						aria-describedby={routingRefusal?.bus === 'cue' ? routingRefusalId : undefined}
 						value={headphoneState.selected_output_device_id ?? ''}
 						disabled={!headphoneState.supported || !access.output_pinning}
 						onchange={(event) => pickThenMirror(event.currentTarget, onselect, () => headphoneState.selected_output_device_id)}
@@ -861,6 +974,16 @@
 				</span>
 			</span>
 		</ControlExplainer>
+		{#if routingRefusal !== null}
+			<p class="hp-warn hp-routing-refusal" role="status" id={routingRefusalId} data-io-routing-refusal>
+				{routingRefusal.message}
+			</p>
+		{/if}
+		{#if !access.output_pinning}
+			<p class="hp-context" role="status" data-io-output-pinning-unavailable>
+				This browser cannot pin audio outputs. Use Chrome or the installed app to choose separate MAIN and CUE devices.
+			</p>
+		{/if}
 		{#if warningText !== null}
 			<p class="hp-warn hp-routing-toast" role="status" data-two-outputs-warning data-io-routing-feedback>
 				{warningText}
@@ -876,6 +999,7 @@
 					<select
 						aria-label="audio input device"
 						value={audioInValue}
+						aria-describedby={routingRefusal?.bus === 'input' ? routingRefusalId : undefined}
 						onchange={(event) => pickThenMirror(event.currentTarget, chooseCalibrationMic, () => headphoneState.selected_input_device_id)}
 					>
 						<option value="" disabled={audioInValue !== ''}>choose input</option>
@@ -887,6 +1011,9 @@
 				</span>
 			</span>
 		</ControlExplainer>
+		{#if handsfreeInputWarning}
+			<p class="hp-warn" role="status" data-io-handsfree-input-warning>{HANDSFREE_INPUT_NOTICE}</p>
+		{/if}
 		{#if headphoneState.inputs.length === 0}
 			<p class="hp-warn" role="status">AUDIO IN has no microphones yet. Allow microphone access, then pick one. The menu stays empty until that grant.</p>
 		{/if}
@@ -1002,6 +1129,11 @@
 		border-radius: 2px;
 		color: var(--rb-text-dim, #838990);
 		cursor: pointer;
+	}
+	/* Issue #10088: MASTER CUE lit while on, in the master accent (MIX's master end). */
+	.hp-master-cue.lit {
+		color: var(--rb-accent);
+		border-color: var(--rb-accent);
 	}
 	/* No device: the dim text token alone says idle. A 0.6 opacity on top of it
 	   rendered 7px text at 2.8:1 (alpha status B25). */

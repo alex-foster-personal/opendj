@@ -1,4 +1,11 @@
+# Every pattern sits under a `# cloudsync: <kind> [<data class>]` marker that
+# classifies it for the CloudSync data-class registry (kinds and classes:
+# apps/sync_hub/data_classes_files.py). After editing this file run
+# `uv run python -m apps.sync_hub.data_classes --markdown`; an unmarked pattern
+# or a marker with no pattern under it fails that command and its test.
+
 # Python
+# cloudsync: build_output
 __pycache__/
 *.pyc
 .mypy_cache/
@@ -8,8 +15,12 @@ __pycache__/
 .pnpm-store/
 # corepack/pnpm local cache (accidentally committed in a sweep round; never track)
 .xdg-cache/
+# cloudsync: runtime_state
 .tmp/
+# cloudsync: user_data secrets
 .env
+.env.cloud
+# cloudsync: build_output
 *.egg-info/
 
 # Python build artefacts (setuptools / build)
@@ -17,8 +28,8 @@ __pycache__/
 /build/
 
 # Data artifacts (DBs, CSVs, XML exports can be huge / sensitive)
+# cloudsync: user_data data-dir
 data/*
-!data/.gitkeep
 
 # Working copies of live DBs
 *.db
@@ -27,7 +38,13 @@ data/*
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+# cloudsync: user_data vendor-working-copies
 *.xml
+!tests/adapters/rekordbox_xml/fixtures/library_sets.xml
+# The iTunes Library XML adapter fixture (PR 14534) is a committed test fixture.
+!tests/adapters/itunes_xml/Library.xml
+# The Mixxx MIDI mapping import fixture (PR 15447) is a committed test fixture.
+!tests/webui/fixtures/midi/*.midi.xml
 
 # Test fixtures MUST be committed (they're tiny, stripped-down, safe).
 !tests/fixtures/**/*.db
@@ -37,6 +54,7 @@ data/*
 !tests/fixtures/**/*.sqlite-wal
 !tests/fixtures/**/*.sqlite-shm
 # But ignore the temp decrypted file the fixture builder leaves around.
+# cloudsync: user_data rekordbox-plain-db
 tests/fixtures/rekordbox/_tmp_plain.db
 # Defense-in-depth for the coming history rewrite (rekordbox.extern, PR #718):
 # once tests/fixtures/rekordbox/ is stripped from history, a locally
@@ -49,6 +67,7 @@ tests/fixtures/rekordbox/master.plain.db
 
 # Defense-in-depth: the real USB fixture must never include the 2.9 GB of
 # audio under Contents/. We never rsync it in, but guard against accidents.
+# cloudsync: user_data usb-export-state
 tests/fixtures/rb-usb-export/Contents/
 # Also guard against re-adding the credential token we strip during copy.
 tests/fixtures/rb-usb-export/PIONEER/extracted/
@@ -63,11 +82,13 @@ tests/fixtures/rb-usb-export/
 tests/fixtures/rb-usb-export-onetera-20260805/
 
 # Editor
+# cloudsync: runtime_state
 .DS_Store
 .vscode/
 .idea/
 
 # Test + coverage artifacts (regenerated every run)
+# cloudsync: build_output
 .pytest_cache/
 .coverage
 .coverage.*
@@ -85,14 +106,16 @@ coverage-matrix.md
 # ~/.music-dj-tools/ (not here) per convention. These patterns are
 # already caught by the blanket ``data/*`` rule above but we list them
 # explicitly for clarity.
-data/spotify/
+# cloudsync: user_data operation-journals-and-backups
 
 # Baked Desktop-app Google OAuth client. The payload builder writes this
 # next to google_oauth_client.py inside the staged payload only. Never
 # commit a copy that landed in the repo checkout by accident.
+# cloudsync: user_data secrets
 apps/shared/bundled_google_oauth.json
 
 # --- Phase 14 -- voice commands ---
+# cloudsync: user_data model-weights
 apps/voice/models/*.bin
 apps/voice/models/*.onnx
 apps/voice/models/*.mlmodelc/
@@ -102,19 +125,19 @@ vendor/whisper.cpp/
 # --- Prototype C (CAT-06) -- Rekordbox computer-use agent traces ---
 # Every run writes screenshots + action JSON under this directory. Can
 # include screen contents with user library metadata; never commit.
+# cloudsync: user_data usb-export-state
 apps/sync/usb/pioneer/traces/
-# Voice daemon runtime logs (all gitignored under data/voice/.gitkeep).
-data/voice/*.log
-data/voice/*.jsonl
-data/voice/settings.sqlite*
+# cloudsync: user_data logs-and-journals
+# cloudsync: user_data settings-and-preferences
 
 # --- Phase 10 -- USB sync ---
 # Local-only drive profiles (they contain user volume labels / UUIDs).
+# cloudsync: user_data usb-export-state
 usb-profiles/local/
 # Hash cache + reversal scripts + verify JSON dumps.
-data/usb/
 
 # Root npm install (@trunkio/launcher for `npm run lint` / `npm run fmt`).
+# cloudsync: build_output
 /node_modules/
 
 # Dependency trees the persistent CI runners keep between jobs, at ANY depth:
@@ -126,6 +149,9 @@ data/usb/
 # ratchet on every PR those runners took. Pinned by
 # tests/scripts/test_ci_workspace_reuse.py.
 node_modules/
+# A node_modules SYMLINK (a worktree pointing at another checkout's install) is a file, which the slash
+# pattern above does not match: this one does, so a symlink can never be committed with its absolute target.
+node_modules
 target/
 
 # --- Phase 11: SvelteKit frontend build artefacts ---
@@ -141,6 +167,7 @@ apps/launcher/src-tauri/Cargo.lock
 # Mux / GSD sub-agent bookkeeping: CI-watcher snapshots, tmp scratch
 # files, heartbeat directives and lock files. Transient per-run state;
 # not useful in history and tends to collide across parallel agents.
+# cloudsync: runtime_state
 .planning/ci-watcher-*.txt
 .planning/ci-watcher-*.log
 .planning/.tmp-*
@@ -156,32 +183,21 @@ apps/launcher/src-tauri/Cargo.lock
 # Skills, rules, shared settings, and project agent docs ARE tracked so
 # they sync across devices. Only per-machine / per-run runtime state is
 # ignored below. Do not add blanket ignores for these top-level dirs.
-.claude/worktrees/
-.claude/checkpoints/
-.claude/mailbox/
-.claude/routines/.state/
-.claude/scheduled_tasks.lock
-.claude/scheduled_tasks.json
-.claude/agent-registry.json
-.claude/agent-memory-local
-.claude/first-run
-.claude/assistant-daemon-state.json
 # Machine-local Claude output-style prefs (global gitignore also covers this).
-.claude/settings.local.json
 .codex/**/cache/
 .codex/**/*.log
 .cursor/**/cache/
 .cursor/**/*.log
 
 # Session scratch + local backups (added 2026-06-05)
-.tmp/
+# cloudsync: user_data data-dir
 /blog/
 maintainer/
 /refs/
 /Music/Recovered/
 
-# Vocal quality-ladder audio clips (regenerated by scripts/modal_vocal_ladder.py;
 # the ladder.json manifest IS committed, the .flac audio is not).
+# cloudsync: user_data stem-experiments
 scripts/bench/clips/
 # Same rule for the MUSDB18-HQ absolute ladder (scripts/modal_musdb_ladder.py):
 # ladder_musdb.json is committed, its ~555MB of clips are not.
@@ -194,24 +210,26 @@ scripts/bench/clips-4stem/
 # not -- durable copies live on the "roformer-spike" Modal Volume instead.
 scripts/bench/clips-roformer-spike/
 # Worktree-local orchestration state
+# cloudsync: runtime_state
 /wt/
 /zTasks.md
 /.cccron/
-docs/threads/.provenance-watermark.json
-docs/threads/.provenance-lock
-docs/threads/*.tmp
+# Retired in-tree prompt ledger (provenance-ledger-off-tree ADR). Ignored so a
+# Stop hook still running pre-ADR code from an old branch cannot dirty a checkout.
+/docs/threads/
 
 # Quality-gate run artifacts. The baseline is committed; the reports are not.
+# cloudsync: build_output
 ops/quality/report.md
 ops/quality/metrics.json
 
 # /ship-dmg per-phase timing log (OPS-06): machine-local run history, not code.
+# cloudsync: user_data logs-and-journals
 ops/logs/
 
 # Per-sha stable-channel evidence (OPS-18). Writers merge-append on the
 # runner; the files describe a sha that cannot contain them, so they stay
-# out of git. Keep ops/stable/.gitkeep tracked.
-ops/stable/*.json
+# cloudsync: build_output
 
 # Stretch-quality run artifacts. The report and results ARE committed (they are
 # the deliverable that gates the STRETCH_BLOCK_MS flip); the audio is not.
@@ -223,6 +241,8 @@ ops/quality/stretch/work/
 # by the real folder ingest at test setup (support/deckload_fixture.py). It is
 # reproducible in seconds and is never shared with any other data dir.
 apps/webui/frontend/tests/e2e/fixtures/deckload-data/
+# Same builder, its own data dir, for the Electron shell gate (ELECTRON-6208).
+apps/webui/frontend/tests/e2e/fixtures/electron-shell-data/
 # Same builder, its own data dir (the engine takes a singleton lock on one),
 # for the PERF-R6 boot-burst bench, plus the samples that bench writes.
 apps/webui/frontend/tests/e2e/fixtures/boot-burst-data/
@@ -252,12 +272,31 @@ apps/webui/frontend/tests/e2e/fixtures/performance-playwright-data/
 # Empty throwaway data dir for the comment-hotkey gate (r3918992947): the
 # feedback routes only ever write <data-dir>/feedback/*.json, no library.
 apps/webui/frontend/tests/e2e/fixtures/comment-hotkey-gate-data/
+# AUDIOLIVE-09 silence watchdog e2e (#6636): bench clips + roformer stems.
+apps/webui/frontend/tests/e2e/fixtures/silence-expected-audible-data/
+apps/webui/frontend/tests/e2e/fixtures/cmdk-pick-race-data/
+apps/webui/frontend/tests/e2e/fixtures/cmdk-pick-race-data-home/
+# Cmd K time-to-execute harness (issue #9468)
+apps/webui/frontend/tests/e2e/fixtures/cmdk-ttx-data/
+apps/webui/frontend/tests/e2e/fixtures/cmdk-ttx-data-home/
+# Throwaway library for the Cmd K focus-return gate (issue #12947)
+apps/webui/frontend/tests/e2e/fixtures/cmdk-focus-data/
+apps/webui/frontend/tests/e2e/fixtures/cmdk-focus-data-home/
+apps/webui/frontend/tests/e2e/fixtures/cmdk-ttx.json
+# Throwaway library for the Cmd K cue-preview gate (CMDK-07..08), rebuilt every run.
+apps/webui/frontend/tests/e2e/fixtures/cmdk-preview-cue-data/
+apps/webui/frontend/tests/e2e/fixtures/cmdk-preview-cue-data-home/
 # Throwaway library for the PLAY-08 stall-banner browser gate (#1640): the
 # preflight library-attached check keeps /performance on "Starting up"
 # without one, so the route that mounts the banner never renders.
 apps/webui/frontend/tests/e2e/fixtures/autoplay-stall-gate-data/
+# Throwaway library for the AGENT-51 transition-in cue browser smoke.
+apps/webui/frontend/tests/e2e/fixtures/transition-in-cue-data/
 # Throwaway 6-track library for the AutoPlay/mixing error hunt (#1853).
 apps/webui/frontend/tests/e2e/fixtures/autoplay-error-hunt-data/
+# Throwaway 26-track library (2 deck tracks plus a browse list) for the
+# pairing PAIR-arrow browser spec: its own data dir, its own ports.
+apps/webui/frontend/tests/e2e/fixtures/pairing-arrow-data/
 # Same builder again, its own data dir, for the karaoke lyrics suite (#2079,
 # #2082): one track seeded with a real karaoke_words artifact, one left with
 # no verdict row and a " (Remix)" title. Its manifest is rewritten on every
@@ -265,6 +304,9 @@ apps/webui/frontend/tests/e2e/fixtures/autoplay-error-hunt-data/
 # committed fixture.
 apps/webui/frontend/tests/e2e/fixtures/lyrics-words-data/
 apps/webui/frontend/tests/e2e/fixtures/lyrics-words-manifest.json
+# Throwaway library for the search-failure-at-200%-zoom browser spec
+# (#12949): its own engine and data dir, wiped at the start of every run.
+apps/webui/frontend/tests/e2e/fixtures/library-error-zoom-data/
 apps/webui/frontend/test-results/
 apps/desktop/mcp/.smoke-data/
 # Runtime artifact `analysis_source_anlz_server.py` writes into its own data
@@ -290,30 +332,40 @@ apps/webui/frontend/tests/unit/fixtures/machine-id
 
 # --- odj-private sidecar (local acquisition runners; not product) ---
 # Checkout/symlink of the private repo next to this tree.
+# cloudsync: user_data data-dir
 /odj-private
 
+# Legacy local mkdocs output (mkdocs.yml now builds into build/mkdocs-site);
+# the landing page moved to the website repository.
+# cloudsync: build_output
+/site/
 # Cloudflare Pages deploy scratch (wrangler)
+# cloudsync: build_output
 .wrangler/
 
 # autoreposync daemon runtime state (pidfile + per-machine log). The engine
 # moved to fleet-af (repos--autoreposync/, skill skills/autoreposync/) on
-# Thu 1 Oct 2026, but the music-dj-tools job still writes its runtime files here.
+# Thu 1 Oct 2026, but the music-dj-tools job still writes its runtime files here,
+# including the launchd plist rendered from fleet-af's template at install time.
+# Delete this entry once fleet-af keeps that state outside this checkout.
+# cloudsync: runtime_state
 ops/autoreposync/
 
 # --- personal agent toolkit must never enter this repo (going-public audit) ---
-# Personal agent homes and messaging/identity workflows remain private.
-# Ignore their handoff copies to prevent accidental reintroduction.
+# .planning/bifrost2-handoff/ once carried 1731 files of the maintainer's personal
+# ~/.claude/skills library (email, messaging and identity workflows). It was
+# deleted from the tip but survives in history, and is the single blocker on
+# making this repo public -- where GitHub Actions is free and this repo's CI
+# Nothing that mirrors a personal agent home belongs in a product repo.
 .planning/bifrost2-handoff/
 **/sync-kit/
-.codex/skills/
-# NOT .claude/skills/ -- that is a tracked relative symlink to this repo's own
-# .agents/skills and is legitimate. Listing it would imply the project's skills
 # are a leak risk, and gitignore cannot affect a tracked path anyway.
 
 # --- vendor controller documentation is never redistributed (going-public) ---
 # Pioneer DJ / AlphaTheta / Reloop MIDI Message Lists are manufacturer
 # copyright. Keep local copies here freely; they must not be committed.
 # See docs/controller/reference/README.md.
+# cloudsync: user_data vendor-documentation
 docs/controller/reference/*.pdf
 docs/controller/reference/*_MIDI_Message_List_*.txt
 
@@ -322,18 +374,13 @@ docs/controller/reference/*_MIDI_Message_List_*.txt
 # rasterized manual page is still the manual's content, same as the text
 # extraction. Only the derived midi.json/footnotes.md/layout.json/HTML and
 # the CROPPED plate photo (source/plate-*.png) are ours to commit. See
-# .agents/skills/deck-diagram-recreate/SKILL.md. 94 tracked full-page
 # renders were removed as vendor copyright (PR #718, following the same
-# BLOCKER 3 cleanup as the PDFs -- docs/oss-going-public-checklist.md).
 tools/deck-diagrams/devices/*/source/*.pdf
 tools/deck-diagrams/devices/*/source/*.txt
 tools/deck-diagrams/devices/*/source/midi-list-page-*.png
 
-# Rendered from fleet-af's com.af.autoreposync.plist.template at install time;
-# it holds this machine absolute paths, which is exactly what must not be tracked.
-ops/autoreposync/com.af.autoreposync.plist
-
 # sssf runtime
+# cloudsync: runtime_state
 adws/adw_data/sessions/
 adws/adw_data/sssf.db*
 
@@ -346,6 +393,7 @@ adws/adw_data/sssf.db*
 # Key material never enters git (docs/security/secret-scanning.md); scan_secrets.sh
 # probes these patterns. The one committed certificate is Apple's public Developer ID
 # intermediate, re-included below.
+# cloudsync: user_data secrets
 *.pem
 *.key
 *.p12
@@ -353,13 +401,25 @@ adws/adw_data/sssf.db*
 *.mobileprovision
 credentials.json
 service-account*.json
-!.agents/skills/ship-dmg/assets/DeveloperIDG2CA.pem
 
 # Claude Design bundle output + staged validator (generated; see apps/webui/frontend/scripts/build-design-system.mjs)
+# cloudsync: build_output
 /ds-bundle/
 /.ds-sync/
 # JUnit reports the pytest fast lane writes for CI test health (Trunk Flaky Tests, per shard).
 junit-shard-*.xml
-# nextest --profile ci writes these at the crate roots (.config/nextest.toml).
 apps/desktop/src-tauri/junit.xml
 apps/audio-engine/junit.xml
+
+# a pulled label candidate (scripts/title_fix_eval.py --pull); only --accept-pulled promotes it
+# cloudsync: build_output
+cases.pulled.json
+# Try-er calibration sessions: real renders and the hidden key (the only map from a
+# session's ratings to its clips), rebuilt per round by scripts/bench/tryer_calibration.
+# cloudsync: user_data stem-experiments
+scripts/bench/tryer_calibration/sessions/
+# reqs.json is a build artifact generated from .planning/REQUIREMENTS.md and
+# re-conflicted every open PR that added a requirement each time another one
+# merged (issue #10541). Readers call scripts.build_reqs_json.ensure_output().
+# cloudsync: build_output
+/reqs.json

@@ -23,6 +23,7 @@ const KEY_PART_TO_CODE = {
 	']': 'BracketRight',
 	';': 'Semicolon',
 	"'": 'Quote',
+	'\\': 'Backslash',
 	Space: 'Space',
 	Enter: 'Enter',
 	Escape: 'Escape',

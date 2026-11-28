@@ -11,14 +11,14 @@ both stay in ``schema.py`` along with the drift-tripwire table/view tuples.
 from __future__ import annotations
 
 # --- migration 6 -> 7: sync-safe schema (CLOUDSYNC) ------------------------
-# Contract: (private path), rationale (private path).
+# Contract: private-path-redacted, rationale private-path-redacted.
 # Three facts blocked hub sync: track_locations had an INTEGER PRIMARY KEY
 # AUTOINCREMENT that collides across machines, no synced table carried
 # updated_at / origin_device_id / deleted_at, and there were no machines or
 # policy tables. Pure SQL, no Python, so it rides the existing MIGRATIONS
 # machinery.
 #
-# Amended IN PLACE for round 2 by (private path) points 1 and 2
+# Amended IN PLACE for round 2 by private-path-redacted points 1 and 2
 # (this migration had never touched a real database). ADR 05 reserved v6 for
 # CLOUDSYNC and v7 for auth, but the auth branch (Google sign-in) merged to
 # main first and took v6, so CLOUDSYNC yields and renumbers to v7: this list
@@ -282,7 +282,7 @@ _V6: list[str] = [
 #     on, and inventing one would fabricate identity. It gets its own staging
 #     table, ``unmatched_source_analysis``, with a nullable
 #     ``promoted_stable_id`` recording the later match. See
-#     ``(private path)`` for the promotion path.
+#     ``private-path-redacted`` for the promotion path.
 #     ``unmatched_reason`` records WHY no stable_id was assigned: no candidate
 #     at all, several equally good candidates, or a candidate that a
 #     better-tier source row won. All three mean the same thing operationally
@@ -291,8 +291,18 @@ _V6: list[str] = [
 #
 # ``track_energy_segments`` is the time-series destination for MIK's
 # ZENERGYSEGMENT rows, in MILLISECONDS per the repo convention
-# ((private path)). ``track_fields`` is
+# (private-path-redacted). ``track_fields`` is
 # one row per (stable_id, field_name) and cannot hold a series.
+TRACK_FIELDS_AVAILABLE_VIEW_SQL = """
+    CREATE VIEW IF NOT EXISTS track_fields_available AS
+    SELECT f.*
+    FROM track_fields f
+    JOIN track_availability a ON a.stable_id = f.stable_id
+    JOIN tracks t ON t.stable_id = f.stable_id
+    WHERE a.state = 'present' AND f.deleted_at IS NULL AND t.deleted_at IS NULL
+    """
+"""Live ``track_fields`` rows of present tracks. Rebuilt verbatim by v34."""
+
 _V8: list[str] = [
     # (a) availability as a dimension, not a duplicated analysis table.
     """
@@ -332,14 +342,7 @@ _V8: list[str] = [
     JOIN track_availability a ON a.stable_id = t.stable_id
     WHERE a.state <> 'present' AND t.deleted_at IS NULL
     """,
-    """
-    CREATE VIEW IF NOT EXISTS track_fields_available AS
-    SELECT f.*
-    FROM track_fields f
-    JOIN track_availability a ON a.stable_id = f.stable_id
-    JOIN tracks t ON t.stable_id = f.stable_id
-    WHERE a.state = 'present' AND f.deleted_at IS NULL AND t.deleted_at IS NULL
-    """,
+    TRACK_FIELDS_AVAILABLE_VIEW_SQL,
     # (b) analysis with no stable_id to hang it on. Staging, not truth:
     # ``promoted_stable_id`` is the one-way door into ``track_fields``.
     """

@@ -27,6 +27,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { waitForPerformanceIpc } from './support/performance-ready';
+import type { KnobSelectionBridge } from '../../src/lib/rb/knob-control.svelte';
 
 const knob = (page: Page, id: string): Locator => page.locator(`[data-knob-id="${id}"]`);
 
@@ -64,6 +65,99 @@ async function _drag(page: Page, dial: Locator, dx: number, dy: number): Promise
 	await page.mouse.move(x + dx, y + dy, { steps: 6 });
 	await page.mouse.up();
 }
+
+/** Read the rendered arrow and thumb geometry, without modifying ghost state. */
+async function _guidanceGeometry(fader: Locator): Promise<{ from: number; to: number; anchor: number }> {
+	return fader.evaluate((element) => {
+		const line = element.querySelector('.rejoin-guidance line');
+		const anchor = element.querySelector<HTMLElement>('.rb-fader-ghost-thumb');
+		const thumb = element.querySelector<HTMLElement>('.rb-fader-thumb');
+		if (!line || !anchor || !thumb) throw new Error('fader guidance geometry is missing');
+		const from = Number(line.getAttribute('y1'));
+		const to = Number(line.getAttribute('y2'));
+		if (Math.abs(from - Number.parseFloat(anchor.style.top) - 6) > 0.1) {
+			throw new Error('guidance does not start at the ghost center');
+		}
+		if (Math.abs(to - Number.parseFloat(thumb.style.top) - 6) > 0.1) {
+			throw new Error('guidance does not end at the software thumb center');
+		}
+		return { from, to, anchor: Number.parseFloat(anchor.style.top) };
+	});
+}
+
+async function _nudgeSelection(page: Page, delta: number): Promise<void> {
+	await page.evaluate((step) => {
+		const bridge = (window as unknown as { __mdtKnobSelection: KnobSelectionBridge }).__mdtKnobSelection;
+		bridge.nudge(step);
+	}, delta);
+}
+
+// [if] a group moves indirectly [then] guidance follows software and clears on rejoin, [else stop].
+test('grouped fader drag retains follower guidance through wheel, keyboard and registry moves', async ({ page }) => {
+	await _open(page);
+	const leader = knob(page, '1:fader');
+	const follower = knob(page, '2:fader');
+	for (const fader of [leader, follower]) {
+		await fader.click({ modifiers: ['Shift'] });
+		await expect(fader).toHaveClass(/fader-selected/);
+	}
+	const initial = await _value(follower);
+	await _drag(page, leader, 0, 40);
+	await page.mouse.move(0, 0);
+	await expect.poll(() => _value(follower)).toBeLessThan(initial - 0.02);
+	for (const fader of [leader, follower]) {
+		await expect(fader.locator('.rb-fader-ghost-thumb')).toHaveCount(1);
+		await expect(fader.locator('.rejoin-guidance')).toHaveCount(1, { timeout: 5000 });
+		await expect(fader).toHaveClass(/rb-fader-rejoin/);
+	}
+	const first = await _guidanceGeometry(follower);
+	await _drag(page, leader, 0, 15);
+	await page.mouse.move(0, 0);
+	const second = await _guidanceGeometry(follower);
+	expect(second.from).toBeCloseTo(first.from, 5);
+	expect(second.to).toBeGreaterThan(first.to);
+	// Wheel on the leader, then a focused keyboard nudge, use the registry too.
+	const beforeWheel = await _value(follower);
+	await leader.hover();
+	await page.mouse.wheel(0, 100);
+	await expect.poll(() => _value(follower)).toBeLessThan(beforeWheel);
+	const beforeKey = await _value(follower);
+	await leader.focus();
+	await page.keyboard.press('ArrowDown');
+	await expect.poll(() => _value(follower)).toBeLessThan(beforeKey);
+	// Hover alone is not pointer mapping: an agent move must retain guidance.
+	await follower.hover();
+	const beforeRegistry = await _value(follower);
+	await _nudgeSelection(page, -0.05);
+	await expect.poll(() => _value(follower)).toBeLessThan(beforeRegistry);
+	const last = await _guidanceGeometry(follower);
+	expect(last.from).toBeCloseTo(first.from, 5);
+	expect(last.to).toBeGreaterThan(second.to);
+	await expect(follower).toHaveClass(/rb-fader-rejoin/);
+	await _nudgeSelection(page, initial - await _value(follower));
+	for (const fader of [leader, follower]) {
+		await expect(fader.locator('.rb-fader-ghost-thumb')).toHaveCount(0);
+		await expect(fader.locator('.rejoin-guidance')).toHaveCount(0);
+		await expect(fader).not.toHaveClass(/rb-fader-rejoin/);
+	}
+	// At the upper boundary a clamped registry write creates no phantom ghost.
+	await _nudgeSelection(page, 1);
+	await expect(follower.locator('.rb-fader-ghost-thumb')).toHaveCount(0);
+});
+
+test('registry-only fader move creates guidance even with the pointer hovering the track', async ({ page }) => {
+	await _open(page);
+	const fader = knob(page, '2:fader');
+	const initial = await _value(fader);
+	await fader.click({ modifiers: ['Shift'] });
+	await fader.hover();
+	await _nudgeSelection(page, -0.2);
+	await expect.poll(() => _value(fader)).toBeCloseTo(initial - 0.2, 5);
+	await expect(fader.locator('.rb-fader-ghost-thumb')).toHaveCount(1);
+	await expect(fader.locator('.rejoin-guidance')).toHaveCount(1, { timeout: 5000 });
+	await expect(fader).toHaveClass(/rb-fader-rejoin/);
+	await _guidanceGeometry(fader);
+});
 
 test('shift-select two EQ dials, drag one up: both rise', async ({ page }) => {
 	await _open(page);

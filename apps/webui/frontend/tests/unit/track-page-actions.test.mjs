@@ -91,10 +91,11 @@ test('the rendered actions carry no roadmap phase wording', () => {
 });
 
 test('the track route renders TrackActions for its track and keeps no phase wording of its own', () => {
+	// TRACKDRAWER-16488: the record body the route and the library drawer share.
 	// The route itself loads its track in onMount, which SSR never runs, so the
 	// wiring from route to component is the one part pinned as source text.
 	const page = readFileSync(
-		new URL('../../src/routes/track/[stable_id]/+page.svelte', import.meta.url),
+		new URL('../../src/lib/components/track/TrackDetail.svelte', import.meta.url),
 		'utf8'
 	);
 	assert.match(page, /<TrackActions stableId=\{track\.stable_id\} \/>/);

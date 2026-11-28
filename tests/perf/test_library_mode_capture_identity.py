@@ -27,7 +27,7 @@ def _disposable_git_repo(tmp_path: Path) -> Path:
     (agentbox/nucbox-wsl reuse one workdir across jobs) can carry ambient
     uncommitted noise unrelated to the code under test, which broke two
     fast-tier legs for real on this PR (2026-09-29) -- exactly the gap
-    `(private path)` had logged as a P2. `git status --porcelain`
+    `private-path-redacted` had logged as a P2. `git status --porcelain`
     only needs a real `.git`, not the project's own tree, so this is a
     genuine clean/dirty checkout rather than a fabricated result.
     """
@@ -243,7 +243,7 @@ def test_verify_capture_targets_catches_the_checkout_going_dirty_between_two_cal
     it. Not the real `_REPO`: that broke this exact test on two self-hosted
     CI legs (2026-09-29) when the runner's reused workspace carried ambient
     uncommitted noise unrelated to this test, the gap already logged in
-    `(private path)`.
+    `private-path-redacted`.
     """
     import scripts.perf.capture_library_mode as capture_mod
 

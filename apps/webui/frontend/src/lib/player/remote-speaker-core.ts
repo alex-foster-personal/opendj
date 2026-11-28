@@ -6,7 +6,7 @@
  * parameters that make the link sound like music rather than a voice call,
  * the address and code checks, and the status lines the panel shows. The
  * WebRTC runtime is `remote-speaker.ts`; the decision record is
- * (private path).
+ * private-path-redacted.
  */
 
 /**

@@ -52,9 +52,9 @@ def _require_frame(frame: bytes) -> None:
 
 
 class Universe:
-    """One DMX universe: 512 slots numbered 1..512, each 0..255, all 0 at start."""
+    """512 slots numbered 1..512, each 0..255, initially zero; universe number defaults to 0."""
 
-    def __init__(self, number: int) -> None:
+    def __init__(self, number: int = 0) -> None:
         if not 0 <= number <= UNIVERSE_MAX_NUMBER:
             raise ValueError(f"universe number {number} is outside 0..{UNIVERSE_MAX_NUMBER}")
         self.number = number
@@ -73,8 +73,24 @@ class Universe:
         _require_frame(frame)
         self._slots[:] = frame
 
-    def frame(self) -> bytes:
+    def to_bytes(self) -> bytes:
+        """Return an immutable snapshot of all 512 slots."""
         return bytes(self._slots)
+
+    def frame(self) -> bytes:
+        """Return the snapshot under the legacy export name."""
+        return self.to_bytes()
+
+    def fill(self, value: int) -> None:
+        """Replace every slot with a validated value."""
+        _require_value(1, value)
+        self._slots[:] = bytes([value]) * SLOT_COUNT
+
+    def copy(self) -> Universe:
+        """Return an independent buffer with the same number and slot values."""
+        copied = Universe(self.number)
+        copied.load(self.to_bytes())
+        return copied
 
 
 # ----------------------------------------------------------------------------- merge

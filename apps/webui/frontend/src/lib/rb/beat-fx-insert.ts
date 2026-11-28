@@ -17,7 +17,7 @@
  */
 import type { DeckId } from './deck-id';
 import type { BeatFxTarget } from './beat-fx';
-import { scheduleGainStep } from './beat-fx-quantize';
+import { BEAT_FX_RAMP_SEC, scheduleGainStep } from './beat-fx-quantize';
 import { beatFxTimingMs, type BeatFxUnitState } from './beat-fx-unit';
 import { beatFxEffectDef, type BeatFxKernel } from './fx/beat-fx-effects';
 
@@ -30,10 +30,43 @@ export interface BeatFxInsert {
 	readonly unitIn: GainNode;
 	readonly sends: Map<DeckId, GainNode>;
 	readonly drys: Map<DeckId, GainNode>;
-	slot: { effect: string; kernel: BeatFxKernel } | null;
+	slot: BeatFxSlot | null;
+}
+
+interface BeatFxSlot {
+	effect: string;
+	kernel: BeatFxKernel;
+	send: GainNode;
+	returnGain: GainNode;
+	startedAt: number;
 }
 
 let _live: BeatFxInsert | null = null;
+
+// A linear tail fade steps its slope at both ends and can exceed the click
+// budget on a loud tail. Sample smoothstep over the same 12 ms instead.
+const SLOT_FADE = Array.from({ length: 65 }, (_, i) => {
+	const t = i / 64;
+	return t * t * (3 - 2 * t);
+});
+
+/** The value of the actual piecewise-linear fade, including an interrupted ramp. */
+function slotFadeValue(progress: number): number {
+	const position = Math.max(0, Math.min(1, progress)) * 64;
+	const i = Math.min(63, Math.floor(position));
+	return SLOT_FADE[i] + (SLOT_FADE[i + 1] - SLOT_FADE[i]) * (position - i);
+}
+
+function scheduleSlotFade(param: AudioParam, from: number, to: number, start: number): void {
+	param.cancelScheduledValues(start);
+	param.setValueAtTime(from, start);
+	for (let i = 1; i < SLOT_FADE.length; i++) {
+		param.linearRampToValueAtTime(
+			from + (to - from) * SLOT_FADE[i],
+			start + (BEAT_FX_RAMP_SEC * i) / 64
+		);
+	}
+}
 
 /** The insert of the graph built last, or null when `fx.beat_rack` was off at build. */
 export function liveBeatFxInsert(): BeatFxInsert | null {
@@ -71,13 +104,47 @@ export function wireBeatFxChannel(insert: BeatFxInsert, deck: DeckId, fader: Aud
 	return dry;
 }
 
-/** Put `kernel` in the slot for `effect`: the old kernel is disposed, the new one reads unitIn and returns to masterGain. */
-export function setBeatFxKernel(insert: BeatFxInsert, effect: string, kernel: BeatFxKernel): void {
-	insert.slot?.kernel.dispose();
-	insert.unitIn.disconnect();
-	insert.unitIn.connect(kernel.input);
-	kernel.output.connect(insert.masterGain);
-	insert.slot = { effect, kernel };
+/** Crossfade both the send and the old tail before disposing it on the audio clock. */
+export function setBeatFxKernel(
+	insert: BeatFxInsert,
+	effect: string,
+	kernel: BeatFxKernel,
+	at = insert.ctx.currentTime
+): void {
+	const start = Math.max(at, insert.ctx.currentTime);
+	const end = start + BEAT_FX_RAMP_SEC;
+	const old = insert.slot;
+	if (old !== null) {
+		// A second swap can interrupt the incoming ramp. Hold its actual value,
+		// not the target 1, so rapid selections cannot step the tail.
+		const from = slotFadeValue((start - old.startedAt) / BEAT_FX_RAMP_SEC);
+		for (const node of [old.send, old.returnGain]) {
+			scheduleSlotFade(node.gain, from, 0, start);
+		}
+		// Wall timers can fire before audio advances (suspended and offline
+		// contexts). A silent scheduled source retires only after the fade.
+		const retirement = insert.ctx.createConstantSource();
+		retirement.onended = () => {
+			insert.unitIn.disconnect(old.send);
+			old.send.disconnect();
+			old.kernel.dispose();
+			old.returnGain.disconnect();
+			retirement.disconnect();
+		};
+		retirement.start();
+		retirement.stop(end);
+	}
+	const send = insert.ctx.createGain();
+	const returnGain = insert.ctx.createGain();
+	for (const node of [send, returnGain]) {
+		node.gain.value = 0;
+		scheduleSlotFade(node.gain, 0, 1, start);
+	}
+	insert.unitIn.connect(send);
+	send.connect(kernel.input);
+	kernel.output.connect(returnGain);
+	returnGain.connect(insert.masterGain);
+	insert.slot = { effect, kernel, send, returnGain, startedAt: start };
 }
 
 /** Whether `target` takes channel `deck` (master takes every channel). */
@@ -93,7 +160,7 @@ export function syncBeatFxInsert(insert: BeatFxInsert, state: BeatFxUnitState, a
 		const create = beatFxEffectDef(state.effect).createKernel;
 		if (create === undefined)
 			throw new TypeError(`beat_fx effect ${state.effect} has no audio kernel`);
-		setBeatFxKernel(insert, state.effect, create(insert.ctx));
+		setBeatFxKernel(insert, state.effect, create(insert.ctx), start);
 	}
 	if (insert.slot !== null) {
 		const timingMs = beatFxTimingMs(state);

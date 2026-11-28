@@ -60,6 +60,8 @@ function downbeatBeats() {
 
 let entry;
 let originalFetch;
+let audioContext;
+let animationFrames;
 
 function defineGlobal(name, value) {
 	Object.defineProperty(globalThis, name, {
@@ -80,6 +82,14 @@ function makeAudioParam(value = 1) {
 }
 
 function installBrowserAudioGlobals() {
+	animationFrames = new Map();
+	let nextFrameId = 0;
+	defineGlobal('requestAnimationFrame', (callback) => {
+		const id = ++nextFrameId;
+		animationFrames.set(id, callback);
+		return id;
+	});
+	defineGlobal('cancelAnimationFrame', (id) => animationFrames.delete(id));
 	const localStorage = {
 		getItem: () => null,
 		setItem: () => {},
@@ -114,6 +124,7 @@ function installBrowserAudioGlobals() {
 		'AudioContext',
 		class AudioContext {
 			constructor() {
+				audioContext = this;
 				this.state = 'running';
 				this.sampleRate = 48_000;
 				this.currentTime = 0;
@@ -150,7 +161,12 @@ function installBrowserAudioGlobals() {
 				return this.#node();
 			}
 			createAnalyser() {
-				return this.#node();
+				return this.#node({
+					fftSize: 2048,
+					getFloatTimeDomainData(samples) {
+						samples.fill(0);
+					}
+				});
 			}
 			createBiquadFilter() {
 				return this.#node();
@@ -194,7 +210,7 @@ function installBrowserAudioGlobals() {
 				};
 			}
 			getOutputTimestamp() {
-				return { contextTime: 0, performanceTime: performance.now() };
+				return { contextTime: this.currentTime, performanceTime: performance.now() };
 			}
 			addEventListener() {}
 			removeEventListener() {}
@@ -226,10 +242,12 @@ function json(body, status = 200) {
 	});
 }
 
-function stubFetch(beats) {
+function stubFetch(beats, { analysis = anlzPayload(beats), bpm = BPM } = {}) {
 	globalThis.fetch = async (input) => {
 		const url = input instanceof Request ? input.url : String(input);
-		if (url.includes('/anlz?')) return json(anlzPayload(beats));
+		if (url.includes('/anlz?')) return json(analysis);
+		// Synthesized dependency payload: only the vendor gate is read here.
+		if (url.endsWith('/rb-meta')) return json({ stable_id: SID, vendor: 'local' });
 		if (url.endsWith('/hot-cues')) {
 			return json(
 				['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((slot) => ({
@@ -244,7 +262,7 @@ function stubFetch(beats) {
 			return json({ detail: { code: 'STEMS_NOT_FOUND', message: 'no stems' } }, 404);
 		}
 		if (url.endsWith(`/tracks/${SID}`)) {
-			return json({ stable_id: SID, title: 'No Downbeat', artist: 'Fixture', bpm: BPM });
+			return json({ stable_id: SID, title: 'Loop Regression', artist: 'Fixture', bpm });
 		}
 		throw new Error(`unexpected request ${url}`);
 	};
@@ -260,6 +278,47 @@ async function loadDeck(beats) {
 	assert.equal(entry.deckLoadErrors[1], null, 'precondition: load reported no error');
 	assert.equal(entry.hasTrustedBeatGrid(st.anlz), true, 'precondition: the grid is trusted');
 	return st;
+}
+
+function pendingAnlz() {
+	return {
+		...anlzPayload([]),
+		beatgrid: {
+			source: 'own',
+			status: 'missing',
+			reason: 'no own beatgrid record for this track yet',
+			beat_count: 0,
+			beats: []
+		}
+	};
+}
+
+async function loadPendingDeck({ analysis = pendingAnlz(), bpm = 124 } = {}) {
+	entry.invalidateAnlzCacheEntry(SID);
+	stubFetch([], { analysis, bpm });
+	await entry.engine.load(1, SID);
+	const st = entry.getDeckState(1);
+	assert.equal(st.stable_id, SID, 'precondition: the pending deck loaded real decoded audio');
+	assert.equal(entry.deckLoadErrors[1], null);
+	assert.equal(st.bpm, bpm, 'the displayed BPM comes from TrackOut, not a synthesized grid');
+	assert.equal(entry.hasTrustedBeatGrid(st.anlz), false);
+	return st;
+}
+
+function assertEstimatedLoop(loop, beats, startMs) {
+	assert.equal(loop?.engaged, true);
+	assert.equal(loop.beat_length, beats);
+	assert.equal(loop.in_ms, startMs);
+	assert.ok(Math.abs(loop.out_ms - startMs - (beats * 60_000) / 124) < 1e-6);
+	assert.deepEqual(loop.bpm_estimate, { bpm: 124 });
+}
+
+function presentAudioAt(contextTime) {
+	audioContext.currentTime = contextTime;
+	const frames = [...animationFrames.values()];
+	animationFrames.clear();
+	assert.ok(frames.length > 0, 'the real scheduler requested a presentation frame');
+	for (const frame of frames) frame(performance.now());
 }
 
 before(async () => {
@@ -397,4 +456,188 @@ test('control: past a downbeat the 4-beat loop still prefers the preceding bar-1
 	await entry.engine.engageBeatLoop(1, 4);
 	assert.equal(st.loop.in_ms, 1975, 'the forgiving preceding-downbeat anchor is unchanged');
 	assert.equal(st.loop.beat_length, 4);
+});
+
+test('pending own grid accepts four beats through real load and anchors at the current position', async () => {
+	const st = await loadPendingDeck();
+	await entry.engine.quantizedSeek(1, 875, true);
+	await entry.engine.engageBeatLoop(1, 4);
+	assertEstimatedLoop(st.loop, 4, 875);
+	assert.deepEqual(st.anlz.beatgrid.beats, [], 'estimated looping never plants canonical beats');
+	assert.equal(entry.hasPhaseCapableBeatGrid(st.anlz), false);
+	await entry.engine.setBeatSync(1, true);
+	assert.equal(entry.effectiveBeatSync(st), false, 'a BPM estimate cannot enable Beat Sync');
+	assert.match(entry.toasts.at(-1)?.message ?? '', /beatgrid still analysing/);
+	await assert.rejects(entry.engine.beatJump(1, 4), /requires a valid real PQTZ beat grid/);
+});
+
+test('typed beat_loop publishes explicit start, resize count and estimate provenance without pitch scaling', async () => {
+	const st = await loadPendingDeck();
+	const uninstall = entry.installPerformanceBrowserIpc();
+	try {
+		await entry.engine.setPitch(1, 1.04);
+		let snapshot = await entry.dispatchPerformanceCommand({
+			type: 'beat_loop',
+			deck: 1,
+			beats: 4,
+			start_ms: 1250
+		});
+		assertEstimatedLoop(snapshot.decks[1].loop, 4, 1250);
+		assertEstimatedLoop(st.loop, 4, 1250);
+		snapshot = await entry.dispatchPerformanceCommand({
+			type: 'beat_loop',
+			deck: 1,
+			beats: 8,
+			start_ms: st.loop.in_ms
+		});
+		assertEstimatedLoop(snapshot.decks[1].loop, 8, 1250);
+		assert.equal(snapshot.decks[1].command_error, null);
+		const retained = structuredClone(snapshot.decks[1].loop);
+		await assert.rejects(
+			entry.dispatchPerformanceCommand({
+				type: 'beat_loop',
+				deck: 1,
+				beats: 4,
+				start_ms: 29_000
+			})
+		);
+		assert.deepEqual(
+			entry.queryPerformanceState().decks[1].loop,
+			retained,
+			'a refused overshoot cannot publish an optimistic replacement'
+		);
+	} finally {
+		uninstall();
+	}
+});
+
+test('an estimated loop survives canonical arrival and explicit restart; a new count uses real beats', async () => {
+	const st = await loadPendingDeck();
+	await entry.engine.engageBeatLoop(1, 4, 875);
+	const retained = structuredClone(st.loop);
+	await entry.refreshAnlzCacheEntry(SID, anlzPayload(downbeatBeats()));
+	assert.equal(
+		entry.hasPhaseCapableBeatGrid(st.anlz),
+		true,
+		'the authoritative sink adopted real beats'
+	);
+	assert.deepEqual(st.loop, retained, 'arrival preserves the live range, count and provenance');
+	await entry.engine.quantizedSeek(1, 1100, true);
+	await entry.engine.engageBeatLoop(1, 4, retained.in_ms);
+	assert.equal(st.position_ms, retained.in_ms, 'restart seeks to the retained loop-in');
+	assert.deepEqual(st.loop, retained, 'restart must not quantize an already acknowledged estimate');
+	await entry.engine.engageBeatLoop(1, 8, 100);
+	assert.equal(st.loop.in_ms, 100);
+	assert.equal(st.loop.out_ms, 3850);
+	assert.equal(st.loop.beat_length, 8);
+	assert.equal(
+		st.loop.bpm_estimate,
+		undefined,
+		'a new canonical engagement clears estimate provenance'
+	);
+});
+
+test('RELOOP preserves estimated range and provenance, and unload clears both loop and memory', async () => {
+	const st = await loadPendingDeck();
+	const uninstall = entry.installPerformanceBrowserIpc();
+	try {
+		await entry.dispatchPerformanceCommand({ type: 'beat_loop', deck: 1, beats: 4, start_ms: 875 });
+		const retained = structuredClone(st.loop);
+		await entry.dispatchPerformanceCommand({ type: 'reloop', deck: 1 });
+		assert.equal(st.loop, null, 'RELOOP exits the engaged estimate');
+		assert.deepEqual(st.last_loop.bpm_estimate, { bpm: 124 });
+		await entry.dispatchPerformanceCommand({ type: 'reloop', deck: 1 });
+		assert.deepEqual(
+			st.loop,
+			retained,
+			'RELOOP reuses its remembered estimate without inventing a grid'
+		);
+		await entry.engine.unload(1);
+		assert.equal(entry.getDeckState(1).loop, null);
+		assert.equal(entry.getDeckState(1).last_loop, null);
+		assert.equal(entry.queryPerformanceState().decks[1].loop, null);
+	} finally {
+		uninstall();
+	}
+});
+
+test('pending loop commands reject absent or invalid BPM without publishing a loop', async () => {
+	for (const bpm of [null, 0, -124]) {
+		const st = await loadPendingDeck({ bpm });
+		await assert.rejects(entry.engine.engageBeatLoop(1, 4));
+		assert.equal(st.loop, null, `BPM ${bpm} cannot produce a provisional loop`);
+	}
+});
+
+test('a playing estimated loop publishes acknowledged range and preserves provenance through output wraps', async () => {
+	const st = await loadPendingDeck();
+	await entry.engine.play(1);
+	presentAudioAt(1);
+	assert.equal(st.playing, true);
+	await entry.engine.engageBeatLoop(1, 4, 1250);
+	assertEstimatedLoop(st.loop, 4, 1250);
+	assert.equal(st.transport_pending, true, 'the acknowledged loop awaits output presentation');
+	presentAudioAt(2);
+	assertEstimatedLoop(st.loop, 4, 1250);
+	assertEstimatedLoop(entry.queryPerformanceState().decks[1].loop, 4, 1250);
+	assert.equal(st.playing, true, 'loop engagement retains the playing transport');
+	for (const contextTime of [4, 6, 8]) {
+		presentAudioAt(contextTime);
+		assert.equal(st.playing, true, 'repeated wraps retain the playing transport');
+		assert.ok(st.position_ms >= st.loop.in_ms && st.position_ms < st.loop.out_ms);
+		assertEstimatedLoop(st.loop, 4, 1250);
+	}
+});
+
+test('fresh canonical engagement clears estimate provenance even when measured endpoints are identical', async () => {
+	const st = await loadPendingDeck({ bpm: 120 });
+	await entry.engine.engageBeatLoop(1, 4, 0);
+	assert.deepEqual(st.loop, {
+		in_ms: 0,
+		out_ms: 2000,
+		engaged: true,
+		beat_length: 4,
+		bpm_estimate: { bpm: 120 }
+	});
+	const beats = Array.from({ length: 64 }, (_, index) => ({
+		t: index * 0.5,
+		n: 1 + (index % 4),
+		bpm: 120
+	}));
+	await entry.refreshAnlzCacheEntry(SID, anlzPayload(beats));
+	await entry.engine.engageBeatLoop(1, 4, 0);
+	assert.deepEqual(
+		st.loop.bpm_estimate,
+		{ bpm: 120 },
+		'an explicit restart preserves the acknowledged estimate'
+	);
+	await entry.engine.engageBeatLoop(1, 4);
+	assert.deepEqual(
+		st.loop,
+		{
+			in_ms: 0,
+			out_ms: 2000,
+			engaged: true,
+			beat_length: 4
+		},
+		'a fresh canonical selection replaces provenance despite identical endpoints'
+	);
+});
+
+test('beat jump after canonical arrival retains estimated loop provenance and endpoint offsets', async () => {
+	const st = await loadPendingDeck();
+	await entry.engine.engageBeatLoop(1, 4, 875);
+	const retained = structuredClone(st.loop);
+	const beats = Array.from({ length: 64 }, (_, index) => ({
+		t: index * 0.5,
+		n: 1 + (index % 4),
+		bpm: 120
+	}));
+	await entry.refreshAnlzCacheEntry(SID, anlzPayload(beats));
+	await entry.engine.beatJump(1, 1);
+	assert.equal(st.loop.in_ms, retained.in_ms + 500);
+	assert.ok(Math.abs(st.loop.out_ms - retained.out_ms - 500) < 1e-6);
+	assert.equal(st.loop.beat_length, 4);
+	assert.deepEqual(st.loop.bpm_estimate, { bpm: 124 });
+	assert.deepEqual(entry.queryPerformanceState().decks[1].loop, st.loop);
 });

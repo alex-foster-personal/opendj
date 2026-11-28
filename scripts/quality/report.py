@@ -71,7 +71,7 @@ def build_report(results: dict[str, object]) -> str:
     parts.append("")
     parts.append(
         f"Generated {datetime.now(UTC).strftime('%a %-d %b %Y %H:%M UTC')} at commit "
-        f"`{_commit_sha()}`. Binding spec: `(private path)`."
+        f"`{_commit_sha()}`. Binding spec: `private-path-redacted`."
     )
     parts.append("")
     parts.append(

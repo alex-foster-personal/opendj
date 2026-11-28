@@ -61,7 +61,7 @@ class _CatalogReadsMixin:
             rows = list(
                 conn.execute(
                     "SELECT playlist_id, name, vendor, vendor_pl_id, "
-                    "       created_at, updated_at, forbid_duplicates "
+                    "       created_at, updated_at, forbid_duplicates, parent_id, kind "
                     "FROM playlists WHERE deleted_at IS NULL ORDER BY playlist_id"
                 )
             )
@@ -88,6 +88,8 @@ class _CatalogReadsMixin:
                 created_at=r["created_at"],
                 updated_at=r["updated_at"],
                 forbid_duplicates=bool(r["forbid_duplicates"]),
+                parent_id=r["parent_id"],
+                kind=r["kind"],
             )
             for r in rows
         ]

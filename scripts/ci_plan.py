@@ -1,6 +1,6 @@
 """Turn a pull request's diff into a pytest plan: SKIP_PYTEST, SCOPED or FULL.
 
-SMARTEST-CI round 5 (`(private path)`). This REPORTS a plan; nothing acts on it.
+SMARTEST-CI round 5 (`private-path-redacted`). This REPORTS a plan; nothing acts on it.
 Selection becomes a gate only once the miss audit has produced a recall number, which it has
 not, so the only safe way to be wrong here is to over-select, and every rule below that
 cannot decide answers FULL.
@@ -81,7 +81,7 @@ class Scope:
     tests: tuple[str, ...]
     # Scopes whose TESTS import this scope's sources, so a change here can break them.
     # DERIVED, never hand-written: `observed_dependents` recomputes it from the imports and
-    # `(private path)` fails when the two disagree, so a new import across a
+    # `private-path-redacted` fails when the two disagree, so a new import across a
     # scope boundary forces this file to move rather than silently narrowing the selection.
     dependents: tuple[str, ...] = ()
     # Strings a pytest input MENTIONS when it consumes this scope's sources. The import
@@ -150,7 +150,7 @@ def matches(path: str, patterns: tuple[str, ...]) -> bool:
 # harmless-location BLACKLIST both turned out to be claims this repository refutes. Measured
 # rather than reasoned: 24 prose files are named by a literal path inside a test module
 # (`docs/architecture.md`, `.planning/REQUIREMENTS.md`, `AGENTS.md`), six more test modules
-# GLOB for prose, and `(private path)` audits the PATHNAME of
+# GLOB for prose, and `private-path-redacted` audits the PATHNAME of
 # every tracked file in the index, so adding or renaming any file at all is an input to it.
 # A derived list of test-read documentation cannot be complete either, because a literal-path
 # scan cannot see a glob or an index walk, and an incomplete list under-selects. Sol's P1 on

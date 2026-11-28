@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import math
 import pkgutil
 from pathlib import Path
 from unittest.mock import patch
@@ -130,6 +131,70 @@ def test_post_frame_invalid(tmp_path: Path) -> None:
         res = client.post("/api/v1/lighting/frames", json={"fixtures": []})
     assert res.status_code == 422
     assert res.json()["detail"]["code"] == "frame_invalid"
+
+
+def _fixture_row(fid: str = "par-1") -> dict:
+    return {
+        "id": fid,
+        "rgb": [255, 0, 0],
+        "intensity": 1.0,
+        "pan_deg": None,
+        "tilt_deg": None,
+        "strobe_hz": 0,
+    }
+
+
+@pytest.mark.requirement("TESTINFRA-14256")
+def test_post_frame_duplicate_fixture_ids_rejected(tmp_path: Path) -> None:
+    """[if] a frame lists one fixture id twice [then] POST returns frame_invalid naming duplicates, [else stop]."""
+    body = {
+        "t_ns": 0,
+        "patch_version": "abc",
+        "fixtures": [_fixture_row("par-1"), _fixture_row("par-1")],
+    }
+    with TestClient(_app(tmp_path)) as client:
+        res = client.post("/api/v1/lighting/frames", json=body)
+    assert res.status_code == 422
+    detail = res.json()["detail"]
+    assert detail["code"] == "frame_invalid"
+    assert "duplicate id" in detail["message"]
+
+
+@pytest.mark.requirement("TESTINFRA-14256")
+def test_post_frame_invalid_rgb_rejected(tmp_path: Path) -> None:
+    """[if] a frame fixture rgb is malformed [then] POST returns frame_invalid naming rgb, [else stop]."""
+    body = {
+        "t_ns": 0,
+        "patch_version": "abc",
+        "fixtures": [{"id": "par-1", "rgb": [1, 2], "intensity": 1.0}],
+    }
+    with TestClient(_app(tmp_path)) as client:
+        res = client.post("/api/v1/lighting/frames", json=body)
+    assert res.status_code == 422
+    detail = res.json()["detail"]
+    assert detail["code"] == "frame_invalid"
+    assert "rgb" in detail["message"]
+
+
+@pytest.mark.requirement("TESTINFRA-14256")
+def test_post_frame_non_finite_time_rejected(tmp_path: Path) -> None:
+    """[if] a frame t_ns is non-finite [then] POST returns frame_invalid naming t_ns, [else stop]."""
+    payload = {
+        "t_ns": math.nan,
+        "patch_version": "abc",
+        "fixtures": [_fixture_row()],
+    }
+    raw = json.dumps(payload, allow_nan=True)
+    with TestClient(_app(tmp_path)) as client:
+        res = client.post(
+            "/api/v1/lighting/frames",
+            content=raw,
+            headers={"content-type": "application/json"},
+        )
+    assert res.status_code == 422
+    detail = res.json()["detail"]
+    assert detail["code"] == "frame_invalid"
+    assert "t_ns" in detail["message"]
 
 
 def test_lighting_router_auto_registered() -> None:

@@ -13,133 +13,287 @@
    "path": "/api/play-analytics"
   },
   {
-   "endpoint": "apps.sets.api.api_list_sessions",
+   "endpoint": "apps.sets.api_sessions.api_list_sessions",
    "methods": [
     "GET"
    ],
    "path": "/api/sets"
   },
   {
-   "endpoint": "apps.sets.api.api_deck_observation_status",
+   "endpoint": "apps.sets.api_ingest.api_submit_control_events",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/control-events"
+  },
+  {
+   "endpoint": "apps.sets.api_ingest.api_deck_observation_status",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/deck-observations"
   },
   {
-   "endpoint": "apps.sets.api.api_submit_deck_observations",
+   "endpoint": "apps.sets.api_ingest.api_submit_deck_observations",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/deck-observations"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_status",
+   "endpoint": "apps.sets.api_sessions.api_import_set",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/import"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_status",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/recorder"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_devices",
+   "endpoint": "apps.sets.api_recorder.api_recorder_auto_get",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/recorder/auto"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_auto_put",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/sets/recorder/auto"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_auto_start",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/recorder/auto-start"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_set_auto_start",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/sets/recorder/auto-start"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_continue",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/recorder/continue"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_devices",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/recorder/devices"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_remembered_input",
+   "endpoint": "apps.sets.api_recorder.api_recorder_quality",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/recorder/quality"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_set_quality",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/sets/recorder/quality"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_remembered_input",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/recorder/remembered-input"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_start",
+   "endpoint": "apps.sets.api_recorder.api_recorder_start",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/recorder/start"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_master_pcm",
+   "endpoint": "apps.sets.api_stream.api_stream_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/recorder/stream"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_encoder_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/recorder/stream-encoder"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_rtmp_config",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/recorder/stream/rtmp"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_rtmp_configure",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/sets/recorder/stream/rtmp"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_master_pcm",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/recorder/{session_id}/master-pcm"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_recover",
+   "endpoint": "apps.sets.api_recorder.api_recorder_recover",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/recorder/{session_id}/recover"
   },
   {
-   "endpoint": "apps.sets.api.api_recorder_stop",
+   "endpoint": "apps.sets.api_recorder.api_recorder_stop",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/recorder/{session_id}/stop"
   },
   {
-   "endpoint": "apps.sets.api.api_get_session",
+   "endpoint": "apps.sets.api_stream.api_stream_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/recorder/{session_id}/stream"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_encoder_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/recorder/{session_id}/stream-encoder"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_encoder_stop",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/recorder/{session_id}/stream-encoder/stop"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_stop",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/recorder/{session_id}/stream/stop"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_get_session",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/{session_id}"
   },
   {
-   "endpoint": "apps.sets.api.api_audio",
+   "endpoint": "apps.sets.api_sharing.api_audio",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/{session_id}/audio/{segment}"
   },
   {
-   "endpoint": "apps.sets.api.api_get_metadata_share",
+   "endpoint": "apps.sets.api_controls.api_session_controls",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/{session_id}/controls"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_export_set",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/{session_id}/export"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_get_metadata_share",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/{session_id}/share"
   },
   {
-   "endpoint": "apps.sets.api.api_publish_metadata_share",
+   "endpoint": "apps.sets.api_sharing.api_publish_metadata_share",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/{session_id}/share"
   },
   {
-   "endpoint": "apps.sets.api.api_get_soundcloud_export",
+   "endpoint": "apps.sets.api_tracklist.api_get_soundcloud_export",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/{session_id}/soundcloud-export"
   },
   {
-   "endpoint": "apps.sets.api.api_post_soundcloud_export",
+   "endpoint": "apps.sets.api_tracklist.api_post_soundcloud_export",
    "methods": [
     "POST"
    ],
    "path": "/api/sets/{session_id}/soundcloud-export"
   },
   {
-   "endpoint": "apps.sets.api.api_timeline_stream",
+   "endpoint": "apps.sets.api_tracklist.api_split_tracks",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/sets/{session_id}/split"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_timeline_stream",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/{session_id}/timeline"
   },
   {
-   "endpoint": "apps.sets.api.api_transitions",
+   "endpoint": "apps.sets.api_tracklist.api_get_tracklist",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/{session_id}/tracklist"
+  },
+  {
+   "endpoint": "apps.sets.api_tracklist.api_get_tracklist_export",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/sets/{session_id}/tracklist.{fmt}"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_transitions",
    "methods": [
     "GET"
    ],
    "path": "/api/sets/{session_id}/transitions"
   },
   {
-   "endpoint": "apps.sets.api.api_relabel",
+   "endpoint": "apps.sets.api_sharing.api_relabel",
    "methods": [
     "POST"
    ],
@@ -370,6 +524,13 @@
    "path": "/api/v1/auth/callback"
   },
   {
+   "endpoint": "apps.webui.server.routes.auth.claim_login",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/auth/claim"
+  },
+  {
    "endpoint": "apps.webui.server.routes.auth.start_login",
    "methods": [
     "POST"
@@ -466,6 +627,585 @@
     "POST"
    ],
    "path": "/api/v1/autolists/query"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_pairing.api_b2b_accept",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/accept"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_close",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/booth"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/booth"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth_transfer.api_booth_describe",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/booth/describe/{stable_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_intent",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/booth/intent"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_log",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/booth/log"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_open",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/booth/open"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_position",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/booth/position"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_quality_clear",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/booth/quality"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_quality",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/booth/quality"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_quality_post",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/booth/quality"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_settings",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/booth/settings"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/booth/start"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth.api_booth_stream",
+   "methods": [],
+   "path": "/api/v1/b2b/booth/stream"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_booth_transfer.api_booth_transfer",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/booth/transfer"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_cursor.api_b2b_cursor_post",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/cursor"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_cursor.api_b2b_cursor_latest",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/cursor/latest"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_cursor.api_b2b_cursor_peer",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/cursor/peer"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_demo.api_b2b_demo_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/demo"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_demo.api_b2b_demo",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/demo"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_internet.api_b2b_internet",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/internet"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_internet.api_b2b_internet_accept",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/internet/accept"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_internet.api_b2b_internet_door",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/internet/door"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_internet.api_b2b_internet_invite_cancel",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/internet/invite"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_internet.api_b2b_internet_invite",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/internet/invite"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_internet.api_b2b_internet_forget",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/internet/pairing"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_pairing.api_b2b_invite_cancel",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/invite"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_pairing.api_b2b_invite",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/invite"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_multicast.api_b2b_multicast",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/multicast"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_multicast.api_b2b_multicast_self",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/multicast/self"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_name_clear",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/name"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_name",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/name"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_name_set",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/name"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/nearby"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_reconnect",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/nearby/reconnect"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_request_cancel",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/nearby/request"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_request",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/nearby/request"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_incoming",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/nearby/requests"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_accept",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/nearby/requests/{request_id}/accept"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_decline",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/nearby/requests/{request_id}/decline"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_settings",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/nearby/settings"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_now_playing",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/now-playing"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_now_playing_artwork",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/now-playing/artwork/{deck}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_on_air",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/on-air"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_pairing.api_b2b_forget",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/pairing"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_pairing.api_b2b_pairing",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/pairing"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/partner-audio"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_set",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/partner-audio"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_inbox",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/partner-audio/inbox"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_outbox",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/partner-audio/outbox"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_signal",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/partner-audio/signal"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_status",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/partner-audio/status"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_peer_config",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/peer"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_peer_set",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/peer"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_peer_artwork",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/peer/artwork/{deck}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_peer.api_b2b_peer_now_playing",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/peer/now-playing"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_room.api_b2b_room",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/room"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_shout.api_b2b_shout",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/shout"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_shout.api_b2b_shout_ack",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/shout/{shout_id}/ack"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_shout.api_b2b_shout_reply",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/shout/{shout_id}/reply"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_shout.api_b2b_shouts",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/shouts"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_shout.api_b2b_shouts_outbox",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/shouts/outbox"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_room.api_b2b_speakers_clear",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/speakers"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_room.api_b2b_speakers",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/speakers"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_room.api_b2b_speakers_set",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/speakers"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_cache_clear",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/usb/cache"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_cache",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/cache"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_export",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/export"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_export_anlz",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/export/tracks/{stable_id}/anlz"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_export_audio",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/export/tracks/{stable_id}/audio"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_export_audio",
+   "methods": [
+    "HEAD"
+   ],
+   "path": "/api/v1/b2b/usb/export/tracks/{stable_id}/audio"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_shares",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/shares"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_unshare",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/b2b/usb/shares/{playlist_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb.api_vusb_share",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/b2b/usb/shares/{playlist_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_track",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_anlz",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/anlz"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_artwork",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/artwork"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_audio",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/audio"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_audio",
+   "methods": [
+    "HEAD"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/audio"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_fetch",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/fetch"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_hot_cues",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/hot-cues"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_volumes",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/volumes"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.b2b_usb_peer.api_vusb_library",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/b2b/usb/volumes/{volume_id}/library"
   },
   {
    "endpoint": "apps.webui.server.routes.beatgrid_flags.list_beatgrid_flags",
@@ -657,6 +1397,20 @@
    "path": "/api/v1/cloudsync/fleet/revoke"
   },
   {
+   "endpoint": "apps.webui.server.routes.cloudsync_hash_backfill.get_hash_pending_backfill_progress",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/cloudsync/hash-pending-backfill"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.cloudsync_hash_backfill.start_hash_pending_backfill",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/cloudsync/hash-pending-backfill"
+  },
+  {
    "endpoint": "apps.webui.server.routes.cloudsync_status.get_identity_backlog",
    "methods": [
     "GET"
@@ -797,6 +1551,34 @@
    "path": "/api/v1/commands/{order_id}/result"
   },
   {
+   "endpoint": "apps.webui.server.routes.copilot.find_similar_tracks_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/copilot/find-similar-tracks"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.copilot.niche_forum_post_preview_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/copilot/niche-forum-post/preview"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.copilot.niche_forum_post_send_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/copilot/niche-forum-post/send"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.copilot.niche_forum_research_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/copilot/niche-forum-research"
+  },
+  {
    "endpoint": "apps.webui.server.routes.copilot.peak_pressure_route",
    "methods": [
     "POST"
@@ -867,6 +1649,20 @@
    "path": "/api/v1/coverage-outcomes/stems/no-source/{stable_id}"
   },
   {
+   "endpoint": "apps.webui.server.routes.crashes.list_crashes",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/crashes"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crashes.mark_crashes_seen",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/crashes/seen"
+  },
+  {
    "endpoint": "apps.webui.server.routes.dedup_review.get_dedup_clusters",
    "methods": [
     "GET"
@@ -909,11 +1705,25 @@
    "path": "/api/v1/dedup/scan"
   },
   {
+   "endpoint": "apps.webui.server.routes.dj_propose.propose_pair",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/dj/propose"
+  },
+  {
    "endpoint": "apps.webui.server.routes.dj_transition.autoplay_decision",
    "methods": [
     "GET"
    ],
    "path": "/api/v1/dj/transition/autoplay-decision"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.dj_transition.autoplay_health_read",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/dj/transition/autoplay-health"
   },
   {
    "endpoint": "apps.webui.server.routes.dj_transition.decide_transition",
@@ -1077,6 +1887,13 @@
    "path": "/api/v1/errors"
   },
   {
+   "endpoint": "apps.webui.server.routes.error_feed.export_job_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/errors/export-job"
+  },
+  {
    "endpoint": "apps.webui.server.routes.feedback.archive_feedback",
    "methods": [
     "POST"
@@ -1231,6 +2048,13 @@
    "path": "/api/v1/flags"
   },
   {
+   "endpoint": "apps.feature_flags.http.put_flag_override",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/flags/{flag_id}"
+  },
+  {
    "endpoint": "apps.webui.server.routes.genres.get_genres",
    "methods": [
     "GET"
@@ -1343,6 +2167,48 @@
    "path": "/api/v1/health"
   },
   {
+   "endpoint": "apps.webui.server.routes.health.health_live",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/health/live"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.play_history.list_history_days",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/history"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.play_history.delete_history_day",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/history/{day}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.play_history.get_history_day",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/history/{day}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.play_history.save_history_day_as_playlist",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/history/{day}/playlist"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.itunes_import.import_itunes_xml",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/import/itunes-xml"
+  },
+  {
    "endpoint": "apps.webui.server.routes.ingest_materialize.materialize_batch",
    "methods": [
     "POST"
@@ -1434,6 +2300,27 @@
    "path": "/api/v1/ingest/upload/decide"
   },
   {
+   "endpoint": "apps.webui.server.routes.label_tasks.get_label_task",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/label-tasks/{task_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.label_tasks.get_label_consensus",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/label-tasks/{task_id}/consensus"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.label_tasks.post_label_response",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/label-tasks/{task_id}/responses"
+  },
+  {
    "endpoint": "apps.webui.server.routes.library_jobs.list_library_jobs",
    "methods": [
     "GET"
@@ -1462,6 +2349,13 @@
    "path": "/api/v1/library-jobs/{lane}/{stable_id}/cancel"
   },
   {
+   "endpoint": "apps.webui.server.routes.library.get_library_anlz_prewarm",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/library/anlz-prewarm"
+  },
+  {
    "endpoint": "apps.webui.server.routes.library.export_library_xml",
    "methods": [
     "GET"
@@ -1469,11 +2363,46 @@
    "path": "/api/v1/library/export.xml"
   },
   {
+   "endpoint": "apps.webui.server.routes.library_folders.get_library_folders",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/library/folders"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.library_folders.get_library_folder_tracks",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/library/folders/tracks"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.library_maintenance.optimize_library",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/library/maintenance/optimize"
+  },
+  {
    "endpoint": "apps.webui.server.routes.library.post_preview_strips",
    "methods": [
     "POST"
    ],
    "path": "/api/v1/library/preview-strips"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.library_protection.get_library_protection",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/library/protection"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.library_protection.put_library_protection",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/library/protection"
   },
   {
    "endpoint": "apps.webui.server.routes.library.get_library_readiness",
@@ -1488,6 +2417,13 @@
     "POST"
    ],
    "path": "/api/v1/library/row-assets"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.library.get_library_search_gaps",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/library/search-gaps"
   },
   {
    "endpoint": "apps.webui.server.routes.library.reanchor_share_root",
@@ -1525,9 +2461,98 @@
    "path": "/api/v1/lifecycle/quit"
   },
   {
+   "endpoint": "apps.lighting.http.create_clock_router.<locals>.get_clock",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/clock"
+  },
+  {
+   "endpoint": "apps.lighting.http.create_clock_router.<locals>.put_clock",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/lighting/clock"
+  },
+  {
    "endpoint": "apps.lighting.http.api_lighting_events",
    "methods": [],
    "path": "/api/v1/lighting/events"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_lighting_frame",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/frame"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_lighting_frames",
+   "methods": [],
+   "path": "/api/v1/lighting/frames"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.lighting.publish_lighting_frame",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/lighting/frames"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_lighting_look",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/look"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_get_artnet_address",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/output/artnet/address"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_put_artnet_address",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/lighting/output/artnet/address"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_get_lighting_patch",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/patch"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_put_lighting_patch",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/lighting/patch"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_lighting_profiles",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/profiles"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_lighting_scenes",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/lighting/scenes"
+  },
+  {
+   "endpoint": "apps.lighting.http.api_put_lighting_setting",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/lighting/settings/{key}"
   },
   {
    "endpoint": "apps.lighting.http.api_lighting_status",
@@ -1535,6 +2560,90 @@
     "GET"
    ],
    "path": "/api/v1/lighting/status"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/link"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_enable",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/link"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_beat",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/link/beat"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_clock",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/link/clock"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_clock_ping",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/link/clock/ping"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_continuity.api_link_continuity",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/link/continuity"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_continuity.api_link_continuity_samples",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/link/continuity/samples"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_relay.api_link_relay",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/link/relay"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_role_state",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/link/role"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_role",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/link/role"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_tempo",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/link/tempo"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.link_tempo.api_link_transports",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/link/transports"
   },
   {
    "endpoint": "apps.webui.server.routes.lyrics_words.list_lyric_verdicts",
@@ -1614,6 +2723,13 @@
    "path": "/api/v1/midi/maps"
   },
   {
+   "endpoint": "apps.webui.server.routes.midi_maps.import_midi_map",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/midi/maps/import"
+  },
+  {
    "endpoint": "apps.webui.server.routes.midi_maps.delete_midi_map",
    "methods": [
     "DELETE"
@@ -1633,6 +2749,48 @@
     "PUT"
    ],
    "path": "/api/v1/midi/maps/{map_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.midi_maps.post_learned_binding",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/midi/maps/{map_id}/learned-binding"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.mix_script.mix_script_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/mix-script"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.mix_script.run_mix_script",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/mix-script/run"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.mix_script.stop_mix_script",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/mix-script/stop"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.mytag_comments.get_mytag_comments_setting",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/mytag-comments"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.mytag_comments.put_mytag_comments_setting",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/mytag-comments"
   },
   {
    "endpoint": "apps.webui.server.routes.mytag.list_mytags",
@@ -1710,6 +2868,34 @@
     "PATCH"
    ],
    "path": "/api/v1/mytags/{name:path}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.now_playing.get_now_playing",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/now-playing"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.now_playing.now_playing_events",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/now-playing/events"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.now_playing.get_tracklist",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/now-playing/tracklist"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.cloud_offload.get_config",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/offload/config"
   },
   {
    "endpoint": "apps.webui.server.routes.cloud_offload.list_operations",
@@ -1845,11 +3031,39 @@
    "path": "/api/v1/performance/headphones/alignment-mode"
   },
   {
+   "endpoint": "apps.webui.server.routes.performance_headphones.get_booth",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/performance/headphones/booth"
+  },
+  {
    "endpoint": "apps.webui.server.routes.performance_headphones.post_headphone_booth_level",
    "methods": [
     "POST"
    ],
    "path": "/api/v1/performance/headphones/booth-level"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_headphones.post_booth_level_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/headphones/booth/level"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_headphones.post_booth_select_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/headphones/booth/outputs/select"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_headphones.post_booth_signal_mode_route",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/headphones/booth/signal-mode"
   },
   {
    "endpoint": "apps.webui.server.routes.performance_headphones.post_headphone_calibrate",
@@ -1864,6 +3078,13 @@
     "POST"
    ],
    "path": "/api/v1/performance/headphones/calibrate/abort"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_headphones.post_headphone_calibration_probe",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/headphones/calibration-probe"
   },
   {
    "endpoint": "apps.webui.server.routes.performance_headphones.post_channel_cue",
@@ -1894,6 +3115,13 @@
    "path": "/api/v1/performance/headphones/level"
   },
   {
+   "endpoint": "apps.webui.server.routes.performance_headphones.post_master_cue",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/headphones/master-cue"
+  },
+  {
    "endpoint": "apps.webui.server.routes.performance_headphones.post_master_delay_ms",
    "methods": [
     "POST"
@@ -1901,11 +3129,25 @@
    "path": "/api/v1/performance/headphones/master-delay"
   },
   {
+   "endpoint": "apps.webui.server.routes.performance_headphones.get_mic",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/performance/headphones/mic"
+  },
+  {
    "endpoint": "apps.webui.server.routes.performance_headphones.post_headphone_mix",
    "methods": [
     "POST"
    ],
    "path": "/api/v1/performance/headphones/mix"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_headphones.post_headphone_mono_split",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/headphones/mono-split"
   },
   {
    "endpoint": "apps.webui.server.routes.performance_headphones.post_output_mode",
@@ -1955,6 +3197,48 @@
     "POST"
    ],
    "path": "/api/v1/performance/headphones/preview/stop"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_remote_control.get_remote_control",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/performance/remote-control"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_remote_control.delete_remote_control_device",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/performance/remote-control/devices/{device_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_remote_control.get_remote_control_qr",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/performance/remote-control/qr.svg"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_remote_control.post_remote_control_rotate",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/remote-control/rotate-code"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_remote_control.post_remote_control_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/remote-control/start"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_remote_control.post_remote_control_stop",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/performance/remote-control/stop"
   },
   {
    "endpoint": "apps.webui.server.routes.performance_remote_speaker.get_link",
@@ -2041,6 +3325,13 @@
    "path": "/api/v1/performance/rescue-snapshots/latest"
   },
   {
+   "endpoint": "apps.webui.server.routes.performance_telemetry.performance_card",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/performance/telemetry/card"
+  },
+  {
    "endpoint": "apps.webui.server.routes.performance_telemetry.latest_client_performance_sample",
    "methods": [
     "GET"
@@ -2067,6 +3358,20 @@
     "GET"
    ],
    "path": "/api/v1/performance/telemetry/processes"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.performance_telemetry.latest_perf_readouts",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/performance/telemetry/readouts"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.play_it.score_play_it_order",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/play-it/{playlist_id}/score"
   },
   {
    "endpoint": "apps.webui.server.routes.play_it.solve_play_it",
@@ -2123,6 +3428,27 @@
     "GET"
    ],
    "path": "/api/v1/playlist-tree/organization"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_tree.get_playlist_tree_pins",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/playlist-tree/pins"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_tree.unpin_playlist",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/playlist-tree/pins/{playlist_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_tree.pin_playlist",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/playlist-tree/pins/{playlist_id}"
   },
   {
    "endpoint": "apps.webui.server.routes.playlists.list_playlists",
@@ -2216,11 +3542,32 @@
    "path": "/api/v1/playlists/{playlist_id}/entries:move"
   },
   {
+   "endpoint": "apps.webui.server.routes.playlist_csv_export.export_playlist_csv",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/export.csv"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_m3u8_export.export_playlist_m3u8",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/export.m3u8"
+  },
+  {
    "endpoint": "apps.webui.server.routes.playlists.export_playlist_text",
    "methods": [
     "GET"
    ],
    "path": "/api/v1/playlists/{playlist_id}/export.txt"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_xml_export.export_playlist_xml",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/export.xml"
   },
   {
    "endpoint": "apps.webui.server.routes.playlist_write.delete_playlist_item",
@@ -2249,6 +3596,13 @@
     "POST"
    ],
    "path": "/api/v1/playlists/{playlist_id}/items:remove"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_write.save_playlist_order",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/items:save-order"
   },
   {
    "endpoint": "apps.webui.server.routes.library_org.organize_playlist",
@@ -2321,6 +3675,20 @@
    "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}"
   },
   {
+   "endpoint": "apps.webui.server.routes.playlist_sets.replace_entries",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/entries"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlist_sets.remove_entry",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/entries/{position}"
+  },
+  {
    "endpoint": "apps.webui.server.routes.playlist_sets.update_parts",
    "methods": [
     "PUT"
@@ -2333,6 +3701,13 @@
     "POST"
    ],
    "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/runs"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.playlists.get_playlist_summary",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/playlists/{playlist_id}/summary"
   },
   {
    "endpoint": "apps.webui.server.routes.playlists.get_playlist_thumbnail",
@@ -2403,6 +3778,13 @@
     "POST"
    ],
    "path": "/api/v1/playlists/{playlist_id}:undelete"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.play_import.import_serato_history",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/plays/import/serato-history"
   },
   {
    "endpoint": "apps.webui.server.routes.play_import.import_traktor_history",
@@ -2538,6 +3920,13 @@
    "path": "/api/v1/reconcile/broken"
   },
   {
+   "endpoint": "apps.webui.server.routes.reconcile_remove.remove_missing_tracks",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/reconcile/broken:remove"
+  },
+  {
    "endpoint": "apps.webui.server.routes.reconcile.reconcile_summary",
    "methods": [
     "GET"
@@ -2566,11 +3955,46 @@
    "path": "/api/v1/rekordbox/analyse/plan"
   },
   {
+   "endpoint": "apps.webui.server.routes.rekordbox_folders.post_folder_apply",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/rekordbox/folders/apply"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.rekordbox_folders.get_folder_plan",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/rekordbox/folders/plan"
+  },
+  {
    "endpoint": "apps.webui.server.routes.rekordbox_gate.read_writeback_gate",
    "methods": [
     "GET"
    ],
    "path": "/api/v1/rekordbox/writeback-gate"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.relocate_folder.apply_relocate_folder",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/relocate-folder/apply"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.relocate_folder.relocate_folder_nearby",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/relocate-folder/nearby/{stable_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.relocate_folder.preview_relocate_folder",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/relocate-folder/preview"
   },
   {
    "endpoint": "apps.webui.server.routes.relocate.get_candidates",
@@ -2587,11 +4011,200 @@
    "path": "/api/v1/relocate/{stable_id}/apply"
   },
   {
+   "endpoint": "apps.webui.server.routes.crowd_requests.delete_requests",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/requests"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.list_requests",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/requests"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.post_request",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/requests"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.get_session",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/requests/session"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.put_session",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/requests/session"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.vote_request",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/requests/{request_id}/vote"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.dismiss_request",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/requests/{request_id}:dismiss"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.crowd_requests.loaded_request",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/requests/{request_id}:loaded"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sample_helper.download_sample",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sample-helper/download"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sample_helper.preview_staged",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sample-helper/preview"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.get_banks",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sampler/banks"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.put_banks",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sampler/banks"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.post_capture",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sampler/captures"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.get_clip",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sampler/clips/{slot_id:path}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.list_pins",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sampler/pins"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.put_pin",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sampler/pins/{slot_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.list_sets",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sampler/sets"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.delete_set",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/sampler/sets/{set_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.put_set",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sampler/sets/{set_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.list_slots",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sampler/slots"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.capture_slot",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sampler/slots"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.delete_slot",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/sampler/slots/{slot_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.get_slot",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sampler/slots/{slot_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.sampler.patch_slot",
+   "methods": [
+    "PATCH"
+   ],
+   "path": "/api/v1/sampler/slots/{slot_id}"
+  },
+  {
    "endpoint": "apps.webui.server.routes.search.search_collection",
    "methods": [
     "GET"
    ],
    "path": "/api/v1/search"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.search.search_audio_reference",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/search/audio-reference"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.search.search_semantic_free_text",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/search/semantic/free-text"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.search.search_semantic_hybrid",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/search/semantic/hybrid"
   },
   {
    "endpoint": "apps.webui.server.routes.library_org.list_sections",
@@ -2622,6 +4235,48 @@
    "path": "/api/v1/sections/{section_id}"
   },
   {
+   "endpoint": "apps.webui.server.session_played.add_session_played_routes.<locals>.new_session",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/session/new"
+  },
+  {
+   "endpoint": "apps.webui.server.session_played.add_session_played_routes.<locals>.get_session_played",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/session/played"
+  },
+  {
+   "endpoint": "apps.webui.server.session_played.add_session_played_routes.<locals>.add_session_played",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/session/played"
+  },
+  {
+   "endpoint": "apps.webui.server.session_played.add_session_played_routes.<locals>.resume_session",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/session/resume"
+  },
+  {
+   "endpoint": "apps.set_notes.pad.create_pad_router.<locals>.get_pad",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/set-notes-pad"
+  },
+  {
+   "endpoint": "apps.set_notes.pad.create_pad_router.<locals>.put_pad",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/set-notes-pad"
+  },
+  {
    "endpoint": "apps.set_notes.routes.create_router.<locals>.get_set_note",
    "methods": [
     "GET"
@@ -2634,6 +4289,293 @@
     "PUT"
    ],
    "path": "/api/v1/set-notes/{scope}"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_list_sessions",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets"
+  },
+  {
+   "endpoint": "apps.sets.api_ingest.api_submit_control_events",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/control-events"
+  },
+  {
+   "endpoint": "apps.sets.api_ingest.api_deck_observation_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/deck-observations"
+  },
+  {
+   "endpoint": "apps.sets.api_ingest.api_submit_deck_observations",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/deck-observations"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_import_set",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/import"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_auto_get",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/auto"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_auto_put",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sets/recorder/auto"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_auto_start",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/auto-start"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_set_auto_start",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sets/recorder/auto-start"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_continue",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/continue"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_devices",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/devices"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_quality",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/quality"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_set_quality",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sets/recorder/quality"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_remembered_input",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/remembered-input"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/start"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/stream"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_encoder_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/stream-encoder"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_rtmp_config",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/recorder/stream/rtmp"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_rtmp_configure",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/sets/recorder/stream/rtmp"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_master_pcm",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/master-pcm"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_recover",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/recover"
+  },
+  {
+   "endpoint": "apps.sets.api_recorder.api_recorder_stop",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/stop"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/stream"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_encoder_start",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/stream-encoder"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_encoder_stop",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/stream-encoder/stop"
+  },
+  {
+   "endpoint": "apps.sets.api_stream.api_stream_stop",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/recorder/{session_id}/stream/stop"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_get_session",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_audio",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/audio/{segment}"
+  },
+  {
+   "endpoint": "apps.sets.api_controls.api_session_controls",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/controls"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_export_set",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/export"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_get_metadata_share",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/share"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_publish_metadata_share",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/{session_id}/share"
+  },
+  {
+   "endpoint": "apps.sets.api_tracklist.api_get_soundcloud_export",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/soundcloud-export"
+  },
+  {
+   "endpoint": "apps.sets.api_tracklist.api_post_soundcloud_export",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/{session_id}/soundcloud-export"
+  },
+  {
+   "endpoint": "apps.sets.api_tracklist.api_split_tracks",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/{session_id}/split"
+  },
+  {
+   "endpoint": "apps.sets.api_sessions.api_timeline_stream",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/timeline"
+  },
+  {
+   "endpoint": "apps.sets.api_tracklist.api_get_tracklist",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/tracklist"
+  },
+  {
+   "endpoint": "apps.sets.api_tracklist.api_get_tracklist_export",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/tracklist.{fmt}"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_transitions",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/sets/{session_id}/transitions"
+  },
+  {
+   "endpoint": "apps.sets.api_sharing.api_relabel",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sets/{session_id}/transitions/{idx}/label"
   },
   {
    "endpoint": "apps.webui.server.routes.settings.get_settings",
@@ -2662,6 +4604,20 @@
     "GET"
    ],
    "path": "/api/v1/share/session"
+  },
+  {
+   "endpoint": "apps.webui.server.shell_capture.add_shell_capture_routes.<locals>.shell_capture",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/shell/capture"
+  },
+  {
+   "endpoint": "apps.webui.server.shell_capture.add_shell_capture_routes.<locals>.shell_capture_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/shell/capture/{command_id}"
   },
   {
    "endpoint": "apps.webui.server.routes.shell.post_shell_navigate",
@@ -2783,11 +4739,39 @@
    "path": "/api/v1/spotify/account/playlists"
   },
   {
+   "endpoint": "apps.webui.server.routes.spotify.spotify_import_status",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/spotify/imports/status"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.spotify_playlist_links.post_playlist_link",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/spotify/playlist-links"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.spotify_playlist_links.get_playlist_links",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/spotify/playlist-links/{odj_playlist_id}"
+  },
+  {
    "endpoint": "apps.webui.server.routes.spotify.get_pending_tracks",
    "methods": [
     "GET"
    ],
    "path": "/api/v1/spotify/playlists/{playlist_id}/pending-tracks"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.spotify.import_spotify_playlist",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/spotify/playlists/{playlist_id}:import"
   },
   {
    "endpoint": "apps.webui.server.routes.spotify.get_recently_played",
@@ -2802,6 +4786,13 @@
     "GET"
    ],
    "path": "/api/v1/spotify/status"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.state.get_room",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/state/room"
   },
   {
    "endpoint": "apps.webui.server.routes.state.close_ui_mirror",
@@ -2923,6 +4914,13 @@
    "path": "/api/v1/stems/{stable_id}/hydrate"
   },
   {
+   "endpoint": "apps.webui.server.routes.structure_notify.sidecars_changed",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/structure/sidecars-changed"
+  },
+  {
    "endpoint": "apps.webui.server.routes.sync_billing_proxy.billing_checkout",
    "methods": [
     "POST"
@@ -2984,6 +4982,13 @@
     "GET"
    ],
    "path": "/api/v1/sync/lyrics-asr/{stable_id}"
+  },
+  {
+   "endpoint": "apps.sync_hub.service_lyrics_pair_assets.post_lyrics_pair_upload_presign",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/sync/lyrics-pair/upload-presign"
   },
   {
    "endpoint": "apps.sync_hub.service_plugins.get_plugin_index",
@@ -3119,6 +5124,41 @@
    "path": "/api/v1/tag-types/{type_id}"
   },
   {
+   "endpoint": "apps.webui.server.routes.taglist.clear_taglist",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/taglist"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.taglist.get_taglist",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/taglist"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.taglist.add_taglist_items",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/taglist/items"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.taglist.remove_taglist_item",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/taglist/items/{stable_id}"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.taglist.save_taglist_as_playlist",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/taglist:save"
+  },
+  {
    "endpoint": "apps.webui.server.routes.telemetry.list_clients",
    "methods": [
     "GET"
@@ -3145,6 +5185,20 @@
     "POST"
    ],
    "path": "/api/v1/telemetry/heartbeat"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.telemetry_metrics.current_metric_window",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/telemetry/metrics"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.telemetry_metrics.ingest_metric_samples",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/telemetry/metrics"
   },
   {
    "endpoint": "apps.webui.server.routes.title_fix.apply_title_fix_proposals",
@@ -3271,6 +5325,13 @@
     "POST"
    ],
    "path": "/api/v1/tracks/played-length"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.track_plays.lookup_track_plays",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/tracks/plays:lookup"
   },
   {
    "endpoint": "apps.webui.server.routes.tracks.get_quality_ladder",
@@ -3441,6 +5502,13 @@
    "path": "/api/v1/tracks/{stable_id}/grid-edit/anchors/{at_s}"
   },
   {
+   "endpoint": "apps.webui.server.routes.grid_edit.grid_edit_at",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/grid-edit/at"
+  },
+  {
    "endpoint": "apps.webui.server.routes.grid_edit.nudge_grid_edit",
    "methods": [
     "POST"
@@ -3453,6 +5521,20 @@
     "POST"
    ],
    "path": "/api/v1/tracks/{stable_id}/grid-edit/undo"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.grid_edit.get_grid_lock",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/grid-lock"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.grid_edit.set_grid_lock",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/grid-lock"
   },
   {
    "endpoint": "apps.webui.server.routes.grid_provenance.get_track_grid_provenance",
@@ -3488,6 +5570,27 @@
     "PUT"
    ],
    "path": "/api/v1/tracks/{stable_id}/hot-cues/{slot}/restore"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.key_edit.clear_key_edit",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/key-edit"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.key_edit.get_key_edit",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/key-edit"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.key_edit.set_key_edit",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/key-edit"
   },
   {
    "endpoint": "apps.webui.server.routes.track_locations.list_track_locations",
@@ -3539,11 +5642,46 @@
    "path": "/api/v1/tracks/{stable_id}/memory-cues"
   },
   {
+   "endpoint": "apps.webui.server.routes.rb_hot_cues.add_memory_cue",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/memory-cues"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.rb_hot_cues.delete_memory_cue",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/memory-cues/{in_ms}"
+  },
+  {
    "endpoint": "apps.webui.server.routes.rb_hot_cues.set_active_memory_loop",
    "methods": [
     "PUT"
    ],
    "path": "/api/v1/tracks/{stable_id}/memory-cues/{in_ms}/active"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.rb_hot_cues.get_niche_labels",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/niche-labels"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.rb_hot_cues.put_niche_region",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/niche-labels/regions"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.rb_hot_cues.put_niche_suggestion_verdict",
+   "methods": [
+    "PUT"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/niche-labels/suggestions/{suggestion_id}"
   },
   {
    "endpoint": "apps.webui.server.routes.tracks.list_track_playlists",
@@ -3565,6 +5703,13 @@
     "POST"
    ],
    "path": "/api/v1/tracks/{stable_id}/plays"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.track_plays.delete_track_play",
+   "methods": [
+    "DELETE"
+   ],
+   "path": "/api/v1/tracks/{stable_id}/plays/{play_id}"
   },
   {
    "endpoint": "apps.webui.server.routes.rb_assets.get_track_rb_meta",
@@ -3656,6 +5801,13 @@
     "PUT"
    ],
    "path": "/api/v1/tracks/{stable_id}/transition-in"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.track_delete_file.delete_track",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/tracks/{stable_id}:delete"
   },
   {
    "endpoint": "apps.webui.server.routes.track_handoff.open_track_in_app",
@@ -3819,6 +5971,13 @@
    "path": "/api/v1/usb/volumes/events"
   },
   {
+   "endpoint": "apps.webui.server.routes.usb_volumes.get_usb_volume_health",
+   "methods": [
+    "GET"
+   ],
+   "path": "/api/v1/usb/volumes/{volume_id}/health"
+  },
+  {
    "endpoint": "apps.webui.server.routes.usb_tracks.get_usb_stick_library",
    "methods": [
     "GET"
@@ -3838,6 +5997,13 @@
     "GET"
    ],
    "path": "/api/v1/vocals/{stable_id}/status"
+  },
+  {
+   "endpoint": "apps.webui.server.routes.vocals.validate_vocal_correction",
+   "methods": [
+    "POST"
+   ],
+   "path": "/api/v1/vocals/{stable_id}/validate-correction"
   },
   {
    "endpoint": "apps.webui.server.routes.voice_probe.probe",
@@ -4023,115 +6189,247 @@
    "method": "GET",
    "path": "/api/sets",
    "url": "/api/sets",
-   "winner": "apps.sets.api.api_list_sessions"
+   "winner": "apps.sets.api_sessions.api_list_sessions"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/control-events",
+   "url": "/api/sets/control-events",
+   "winner": "apps.sets.api_ingest.api_submit_control_events"
   },
   {
    "method": "GET",
    "path": "/api/sets/deck-observations",
    "url": "/api/sets/deck-observations",
-   "winner": "apps.sets.api.api_deck_observation_status"
+   "winner": "apps.sets.api_ingest.api_deck_observation_status"
   },
   {
    "method": "POST",
    "path": "/api/sets/deck-observations",
    "url": "/api/sets/deck-observations",
-   "winner": "apps.sets.api.api_submit_deck_observations"
+   "winner": "apps.sets.api_ingest.api_submit_deck_observations"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/import",
+   "url": "/api/sets/import",
+   "winner": "apps.sets.api_sessions.api_import_set"
   },
   {
    "method": "GET",
    "path": "/api/sets/recorder",
    "url": "/api/sets/recorder",
-   "winner": "apps.sets.api.api_recorder_status"
+   "winner": "apps.sets.api_recorder.api_recorder_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/recorder/auto",
+   "url": "/api/sets/recorder/auto",
+   "winner": "apps.sets.api_recorder.api_recorder_auto_get"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/sets/recorder/auto",
+   "url": "/api/sets/recorder/auto",
+   "winner": "apps.sets.api_recorder.api_recorder_auto_put"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/recorder/auto-start",
+   "url": "/api/sets/recorder/auto-start",
+   "winner": "apps.sets.api_recorder.api_recorder_auto_start"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/sets/recorder/auto-start",
+   "url": "/api/sets/recorder/auto-start",
+   "winner": "apps.sets.api_recorder.api_recorder_set_auto_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/recorder/continue",
+   "url": "/api/sets/recorder/continue",
+   "winner": "apps.sets.api_recorder.api_recorder_continue"
   },
   {
    "method": "GET",
    "path": "/api/sets/recorder/devices",
    "url": "/api/sets/recorder/devices",
-   "winner": "apps.sets.api.api_recorder_devices"
+   "winner": "apps.sets.api_recorder.api_recorder_devices"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/recorder/quality",
+   "url": "/api/sets/recorder/quality",
+   "winner": "apps.sets.api_recorder.api_recorder_quality"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/sets/recorder/quality",
+   "url": "/api/sets/recorder/quality",
+   "winner": "apps.sets.api_recorder.api_recorder_set_quality"
   },
   {
    "method": "GET",
    "path": "/api/sets/recorder/remembered-input",
    "url": "/api/sets/recorder/remembered-input",
-   "winner": "apps.sets.api.api_recorder_remembered_input"
+   "winner": "apps.sets.api_recorder.api_recorder_remembered_input"
   },
   {
    "method": "POST",
    "path": "/api/sets/recorder/start",
    "url": "/api/sets/recorder/start",
-   "winner": "apps.sets.api.api_recorder_start"
+   "winner": "apps.sets.api_recorder.api_recorder_start"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/recorder/stream",
+   "url": "/api/sets/recorder/stream",
+   "winner": "apps.sets.api_stream.api_stream_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/recorder/stream-encoder",
+   "url": "/api/sets/recorder/stream-encoder",
+   "winner": "apps.sets.api_stream.api_stream_encoder_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/recorder/stream/rtmp",
+   "url": "/api/sets/recorder/stream/rtmp",
+   "winner": "apps.sets.api_stream.api_stream_rtmp_config"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/sets/recorder/stream/rtmp",
+   "url": "/api/sets/recorder/stream/rtmp",
+   "winner": "apps.sets.api_stream.api_stream_rtmp_configure"
   },
   {
    "method": "POST",
    "path": "/api/sets/recorder/{session_id}/master-pcm",
    "url": "/api/sets/recorder/sample/master-pcm",
-   "winner": "apps.sets.api.api_recorder_master_pcm"
+   "winner": "apps.sets.api_recorder.api_recorder_master_pcm"
   },
   {
    "method": "POST",
    "path": "/api/sets/recorder/{session_id}/recover",
    "url": "/api/sets/recorder/sample/recover",
-   "winner": "apps.sets.api.api_recorder_recover"
+   "winner": "apps.sets.api_recorder.api_recorder_recover"
   },
   {
    "method": "POST",
    "path": "/api/sets/recorder/{session_id}/stop",
    "url": "/api/sets/recorder/sample/stop",
-   "winner": "apps.sets.api.api_recorder_stop"
+   "winner": "apps.sets.api_recorder.api_recorder_stop"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/recorder/{session_id}/stream",
+   "url": "/api/sets/recorder/sample/stream",
+   "winner": "apps.sets.api_stream.api_stream_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/recorder/{session_id}/stream-encoder",
+   "url": "/api/sets/recorder/sample/stream-encoder",
+   "winner": "apps.sets.api_stream.api_stream_encoder_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/recorder/{session_id}/stream-encoder/stop",
+   "url": "/api/sets/recorder/sample/stream-encoder/stop",
+   "winner": "apps.sets.api_stream.api_stream_encoder_stop"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/recorder/{session_id}/stream/stop",
+   "url": "/api/sets/recorder/sample/stream/stop",
+   "winner": "apps.sets.api_stream.api_stream_stop"
   },
   {
    "method": "GET",
    "path": "/api/sets/{session_id}",
    "url": "/api/sets/sample",
-   "winner": "apps.sets.api.api_get_session"
+   "winner": "apps.sets.api_sessions.api_get_session"
   },
   {
    "method": "GET",
    "path": "/api/sets/{session_id}/audio/{segment}",
    "url": "/api/sets/sample/audio/sample",
-   "winner": "apps.sets.api.api_audio"
+   "winner": "apps.sets.api_sharing.api_audio"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/{session_id}/controls",
+   "url": "/api/sets/sample/controls",
+   "winner": "apps.sets.api_controls.api_session_controls"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/{session_id}/export",
+   "url": "/api/sets/sample/export",
+   "winner": "apps.sets.api_sessions.api_export_set"
   },
   {
    "method": "GET",
    "path": "/api/sets/{session_id}/share",
    "url": "/api/sets/sample/share",
-   "winner": "apps.sets.api.api_get_metadata_share"
+   "winner": "apps.sets.api_sharing.api_get_metadata_share"
   },
   {
    "method": "POST",
    "path": "/api/sets/{session_id}/share",
    "url": "/api/sets/sample/share",
-   "winner": "apps.sets.api.api_publish_metadata_share"
+   "winner": "apps.sets.api_sharing.api_publish_metadata_share"
   },
   {
    "method": "GET",
    "path": "/api/sets/{session_id}/soundcloud-export",
    "url": "/api/sets/sample/soundcloud-export",
-   "winner": "apps.sets.api.api_get_soundcloud_export"
+   "winner": "apps.sets.api_tracklist.api_get_soundcloud_export"
   },
   {
    "method": "POST",
    "path": "/api/sets/{session_id}/soundcloud-export",
    "url": "/api/sets/sample/soundcloud-export",
-   "winner": "apps.sets.api.api_post_soundcloud_export"
+   "winner": "apps.sets.api_tracklist.api_post_soundcloud_export"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sets/{session_id}/split",
+   "url": "/api/sets/sample/split",
+   "winner": "apps.sets.api_tracklist.api_split_tracks"
   },
   {
    "method": "GET",
    "path": "/api/sets/{session_id}/timeline",
    "url": "/api/sets/sample/timeline",
-   "winner": "apps.sets.api.api_timeline_stream"
+   "winner": "apps.sets.api_sessions.api_timeline_stream"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/{session_id}/tracklist",
+   "url": "/api/sets/sample/tracklist",
+   "winner": "apps.sets.api_tracklist.api_get_tracklist"
+  },
+  {
+   "method": "GET",
+   "path": "/api/sets/{session_id}/tracklist.{fmt}",
+   "url": "/api/sets/sample/tracklist.sample",
+   "winner": "apps.sets.api_tracklist.api_get_tracklist_export"
   },
   {
    "method": "GET",
    "path": "/api/sets/{session_id}/transitions",
    "url": "/api/sets/sample/transitions",
-   "winner": "apps.sets.api.api_transitions"
+   "winner": "apps.sets.api_sharing.api_transitions"
   },
   {
    "method": "POST",
    "path": "/api/sets/{session_id}/transitions/{idx}/label",
    "url": "/api/sets/sample/transitions/sample/label",
-   "winner": "apps.sets.api.api_relabel"
+   "winner": "apps.sets.api_sharing.api_relabel"
   },
   {
    "method": "GET",
@@ -4327,6 +6625,12 @@
   },
   {
    "method": "POST",
+   "path": "/api/v1/auth/claim",
+   "url": "/api/v1/auth/claim",
+   "winner": "apps.webui.server.routes.auth.claim_login"
+  },
+  {
+   "method": "POST",
    "path": "/api/v1/auth/login",
    "url": "/api/v1/auth/login",
    "winner": "apps.webui.server.routes.auth.start_login"
@@ -4408,6 +6712,498 @@
    "path": "/api/v1/autolists/query",
    "url": "/api/v1/autolists/query",
    "winner": "apps.webui.server.routes.autolists.query_autolists"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/accept",
+   "url": "/api/v1/b2b/accept",
+   "winner": "apps.webui.server.routes.b2b_pairing.api_b2b_accept"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/booth",
+   "url": "/api/v1/b2b/booth",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_close"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/booth",
+   "url": "/api/v1/b2b/booth",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/booth/describe/{stable_id}",
+   "url": "/api/v1/b2b/booth/describe/sample",
+   "winner": "apps.webui.server.routes.b2b_booth_transfer.api_booth_describe"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/booth/intent",
+   "url": "/api/v1/b2b/booth/intent",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_intent"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/booth/log",
+   "url": "/api/v1/b2b/booth/log",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_log"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/booth/open",
+   "url": "/api/v1/b2b/booth/open",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_open"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/booth/position",
+   "url": "/api/v1/b2b/booth/position",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_position"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/booth/quality",
+   "url": "/api/v1/b2b/booth/quality",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_quality_clear"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/booth/quality",
+   "url": "/api/v1/b2b/booth/quality",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_quality"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/booth/quality",
+   "url": "/api/v1/b2b/booth/quality",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_quality_post"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/booth/settings",
+   "url": "/api/v1/b2b/booth/settings",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_settings"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/booth/start",
+   "url": "/api/v1/b2b/booth/start",
+   "winner": "apps.webui.server.routes.b2b_booth.api_booth_start"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/booth/transfer",
+   "url": "/api/v1/b2b/booth/transfer",
+   "winner": "apps.webui.server.routes.b2b_booth_transfer.api_booth_transfer"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/cursor",
+   "url": "/api/v1/b2b/cursor",
+   "winner": "apps.webui.server.routes.b2b_cursor.api_b2b_cursor_post"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/cursor/latest",
+   "url": "/api/v1/b2b/cursor/latest",
+   "winner": "apps.webui.server.routes.b2b_cursor.api_b2b_cursor_latest"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/cursor/peer",
+   "url": "/api/v1/b2b/cursor/peer",
+   "winner": "apps.webui.server.routes.b2b_cursor.api_b2b_cursor_peer"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/demo",
+   "url": "/api/v1/b2b/demo",
+   "winner": "apps.webui.server.routes.b2b_demo.api_b2b_demo_status"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/demo",
+   "url": "/api/v1/b2b/demo",
+   "winner": "apps.webui.server.routes.b2b_demo.api_b2b_demo"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/internet",
+   "url": "/api/v1/b2b/internet",
+   "winner": "apps.webui.server.routes.b2b_internet.api_b2b_internet"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/internet/accept",
+   "url": "/api/v1/b2b/internet/accept",
+   "winner": "apps.webui.server.routes.b2b_internet.api_b2b_internet_accept"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/internet/door",
+   "url": "/api/v1/b2b/internet/door",
+   "winner": "apps.webui.server.routes.b2b_internet.api_b2b_internet_door"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/internet/invite",
+   "url": "/api/v1/b2b/internet/invite",
+   "winner": "apps.webui.server.routes.b2b_internet.api_b2b_internet_invite_cancel"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/internet/invite",
+   "url": "/api/v1/b2b/internet/invite",
+   "winner": "apps.webui.server.routes.b2b_internet.api_b2b_internet_invite"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/internet/pairing",
+   "url": "/api/v1/b2b/internet/pairing",
+   "winner": "apps.webui.server.routes.b2b_internet.api_b2b_internet_forget"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/invite",
+   "url": "/api/v1/b2b/invite",
+   "winner": "apps.webui.server.routes.b2b_pairing.api_b2b_invite_cancel"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/invite",
+   "url": "/api/v1/b2b/invite",
+   "winner": "apps.webui.server.routes.b2b_pairing.api_b2b_invite"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/multicast",
+   "url": "/api/v1/b2b/multicast",
+   "winner": "apps.webui.server.routes.b2b_multicast.api_b2b_multicast"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/multicast/self",
+   "url": "/api/v1/b2b/multicast/self",
+   "winner": "apps.webui.server.routes.b2b_multicast.api_b2b_multicast_self"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/name",
+   "url": "/api/v1/b2b/name",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_name_clear"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/name",
+   "url": "/api/v1/b2b/name",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_name"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/name",
+   "url": "/api/v1/b2b/name",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_name_set"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/nearby",
+   "url": "/api/v1/b2b/nearby",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/nearby/reconnect",
+   "url": "/api/v1/b2b/nearby/reconnect",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_reconnect"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/nearby/request",
+   "url": "/api/v1/b2b/nearby/request",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_request_cancel"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/nearby/request",
+   "url": "/api/v1/b2b/nearby/request",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_request"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/nearby/requests",
+   "url": "/api/v1/b2b/nearby/requests",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_incoming"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/nearby/requests/{request_id}/accept",
+   "url": "/api/v1/b2b/nearby/requests/sample/accept",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_accept"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/nearby/requests/{request_id}/decline",
+   "url": "/api/v1/b2b/nearby/requests/sample/decline",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_decline"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/nearby/settings",
+   "url": "/api/v1/b2b/nearby/settings",
+   "winner": "apps.webui.server.routes.b2b_nearby.api_b2b_nearby_settings"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/now-playing",
+   "url": "/api/v1/b2b/now-playing",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_now_playing"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/now-playing/artwork/{deck}",
+   "url": "/api/v1/b2b/now-playing/artwork/sample",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_now_playing_artwork"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/on-air",
+   "url": "/api/v1/b2b/on-air",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_on_air"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/pairing",
+   "url": "/api/v1/b2b/pairing",
+   "winner": "apps.webui.server.routes.b2b_pairing.api_b2b_forget"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/pairing",
+   "url": "/api/v1/b2b/pairing",
+   "winner": "apps.webui.server.routes.b2b_pairing.api_b2b_pairing"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/partner-audio",
+   "url": "/api/v1/b2b/partner-audio",
+   "winner": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/partner-audio",
+   "url": "/api/v1/b2b/partner-audio",
+   "winner": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_set"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/partner-audio/inbox",
+   "url": "/api/v1/b2b/partner-audio/inbox",
+   "winner": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_inbox"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/partner-audio/outbox",
+   "url": "/api/v1/b2b/partner-audio/outbox",
+   "winner": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_outbox"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/partner-audio/signal",
+   "url": "/api/v1/b2b/partner-audio/signal",
+   "winner": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_signal"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/partner-audio/status",
+   "url": "/api/v1/b2b/partner-audio/status",
+   "winner": "apps.webui.server.routes.b2b_partner_audio.api_partner_audio_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/peer",
+   "url": "/api/v1/b2b/peer",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_peer_config"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/peer",
+   "url": "/api/v1/b2b/peer",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_peer_set"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/peer/artwork/{deck}",
+   "url": "/api/v1/b2b/peer/artwork/sample",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_peer_artwork"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/peer/now-playing",
+   "url": "/api/v1/b2b/peer/now-playing",
+   "winner": "apps.webui.server.routes.b2b_peer.api_b2b_peer_now_playing"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/room",
+   "url": "/api/v1/b2b/room",
+   "winner": "apps.webui.server.routes.b2b_room.api_b2b_room"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/shout",
+   "url": "/api/v1/b2b/shout",
+   "winner": "apps.webui.server.routes.b2b_shout.api_b2b_shout"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/shout/{shout_id}/ack",
+   "url": "/api/v1/b2b/shout/sample/ack",
+   "winner": "apps.webui.server.routes.b2b_shout.api_b2b_shout_ack"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/shout/{shout_id}/reply",
+   "url": "/api/v1/b2b/shout/sample/reply",
+   "winner": "apps.webui.server.routes.b2b_shout.api_b2b_shout_reply"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/shouts",
+   "url": "/api/v1/b2b/shouts",
+   "winner": "apps.webui.server.routes.b2b_shout.api_b2b_shouts"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/shouts/outbox",
+   "url": "/api/v1/b2b/shouts/outbox",
+   "winner": "apps.webui.server.routes.b2b_shout.api_b2b_shouts_outbox"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/speakers",
+   "url": "/api/v1/b2b/speakers",
+   "winner": "apps.webui.server.routes.b2b_room.api_b2b_speakers_clear"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/speakers",
+   "url": "/api/v1/b2b/speakers",
+   "winner": "apps.webui.server.routes.b2b_room.api_b2b_speakers"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/speakers",
+   "url": "/api/v1/b2b/speakers",
+   "winner": "apps.webui.server.routes.b2b_room.api_b2b_speakers_set"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/usb/cache",
+   "url": "/api/v1/b2b/usb/cache",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_cache_clear"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/cache",
+   "url": "/api/v1/b2b/usb/cache",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_cache"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/export",
+   "url": "/api/v1/b2b/usb/export",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_export"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/export/tracks/{stable_id}/anlz",
+   "url": "/api/v1/b2b/usb/export/tracks/sample/anlz",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_export_anlz"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/export/tracks/{stable_id}/audio",
+   "url": "/api/v1/b2b/usb/export/tracks/sample/audio",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_export_audio"
+  },
+  {
+   "method": "HEAD",
+   "path": "/api/v1/b2b/usb/export/tracks/{stable_id}/audio",
+   "url": "/api/v1/b2b/usb/export/tracks/sample/audio",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_export_audio"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/shares",
+   "url": "/api/v1/b2b/usb/shares",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_shares"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/b2b/usb/shares/{playlist_id}",
+   "url": "/api/v1/b2b/usb/shares/sample",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_unshare"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/b2b/usb/shares/{playlist_id}",
+   "url": "/api/v1/b2b/usb/shares/sample",
+   "winner": "apps.webui.server.routes.b2b_usb.api_vusb_share"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}",
+   "url": "/api/v1/b2b/usb/tracks/sample",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_track"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/anlz",
+   "url": "/api/v1/b2b/usb/tracks/sample/anlz",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_anlz"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/artwork",
+   "url": "/api/v1/b2b/usb/tracks/sample/artwork",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_artwork"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/audio",
+   "url": "/api/v1/b2b/usb/tracks/sample/audio",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_audio"
+  },
+  {
+   "method": "HEAD",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/audio",
+   "url": "/api/v1/b2b/usb/tracks/sample/audio",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_audio"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/fetch",
+   "url": "/api/v1/b2b/usb/tracks/sample/fetch",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_fetch"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/tracks/{track_id}/hot-cues",
+   "url": "/api/v1/b2b/usb/tracks/sample/hot-cues",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_hot_cues"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/volumes",
+   "url": "/api/v1/b2b/usb/volumes",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_volumes"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/b2b/usb/volumes/{volume_id}/library",
+   "url": "/api/v1/b2b/usb/volumes/sample/library",
+   "winner": "apps.webui.server.routes.b2b_usb_peer.api_vusb_library"
   },
   {
    "method": "GET",
@@ -4573,6 +7369,18 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/cloudsync/hash-pending-backfill",
+   "url": "/api/v1/cloudsync/hash-pending-backfill",
+   "winner": "apps.webui.server.routes.cloudsync_hash_backfill.get_hash_pending_backfill_progress"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/cloudsync/hash-pending-backfill",
+   "url": "/api/v1/cloudsync/hash-pending-backfill",
+   "winner": "apps.webui.server.routes.cloudsync_hash_backfill.start_hash_pending_backfill"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/cloudsync/identity-backlog",
    "url": "/api/v1/cloudsync/identity-backlog",
    "winner": "apps.webui.server.routes.cloudsync_status.get_identity_backlog"
@@ -4693,6 +7501,30 @@
   },
   {
    "method": "POST",
+   "path": "/api/v1/copilot/find-similar-tracks",
+   "url": "/api/v1/copilot/find-similar-tracks",
+   "winner": "apps.webui.server.routes.copilot.find_similar_tracks_route"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/copilot/niche-forum-post/preview",
+   "url": "/api/v1/copilot/niche-forum-post/preview",
+   "winner": "apps.webui.server.routes.copilot.niche_forum_post_preview_route"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/copilot/niche-forum-post/send",
+   "url": "/api/v1/copilot/niche-forum-post/send",
+   "winner": "apps.webui.server.routes.copilot.niche_forum_post_send_route"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/copilot/niche-forum-research",
+   "url": "/api/v1/copilot/niche-forum-research",
+   "winner": "apps.webui.server.routes.copilot.niche_forum_research_route"
+  },
+  {
+   "method": "POST",
    "path": "/api/v1/copilot/peak-pressure",
    "url": "/api/v1/copilot/peak-pressure",
    "winner": "apps.webui.server.routes.copilot.peak_pressure_route"
@@ -4753,6 +7585,18 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/crashes",
+   "url": "/api/v1/crashes",
+   "winner": "apps.webui.server.routes.crashes.list_crashes"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/crashes/seen",
+   "url": "/api/v1/crashes/seen",
+   "winner": "apps.webui.server.routes.crashes.mark_crashes_seen"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/dedup/clusters",
    "url": "/api/v1/dedup/clusters",
    "winner": "apps.webui.server.routes.dedup_review.get_dedup_clusters"
@@ -4788,10 +7632,22 @@
    "winner": "apps.webui.server.routes.dedup_review.post_dedup_scan"
   },
   {
+   "method": "POST",
+   "path": "/api/v1/dj/propose",
+   "url": "/api/v1/dj/propose",
+   "winner": "apps.webui.server.routes.dj_propose.propose_pair"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/dj/transition/autoplay-decision",
    "url": "/api/v1/dj/transition/autoplay-decision",
    "winner": "apps.webui.server.routes.dj_transition.autoplay_decision"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/dj/transition/autoplay-health",
+   "url": "/api/v1/dj/transition/autoplay-health",
+   "winner": "apps.webui.server.routes.dj_transition.autoplay_health_read"
   },
   {
    "method": "POST",
@@ -4932,6 +7788,12 @@
    "winner": "apps.webui.server.routes.error_feed.list_errors"
   },
   {
+   "method": "GET",
+   "path": "/api/v1/errors/export-job",
+   "url": "/api/v1/errors/export-job",
+   "winner": "apps.webui.server.routes.error_feed.export_job_status"
+  },
+  {
    "method": "POST",
    "path": "/api/v1/feedback/archive",
    "url": "/api/v1/feedback/archive",
@@ -5064,6 +7926,12 @@
    "winner": "apps.feature_flags.http.read_flags"
   },
   {
+   "method": "PUT",
+   "path": "/api/v1/flags/{flag_id}",
+   "url": "/api/v1/flags/sample",
+   "winner": "apps.feature_flags.http.put_flag_override"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/genres",
    "url": "/api/v1/genres",
@@ -5160,6 +8028,42 @@
    "winner": "apps.webui.server.routes.health.health"
   },
   {
+   "method": "GET",
+   "path": "/api/v1/health/live",
+   "url": "/api/v1/health/live",
+   "winner": "apps.webui.server.routes.health.health_live"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/history",
+   "url": "/api/v1/history",
+   "winner": "apps.webui.server.routes.play_history.list_history_days"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/history/{day}",
+   "url": "/api/v1/history/sample",
+   "winner": "apps.webui.server.routes.play_history.delete_history_day"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/history/{day}",
+   "url": "/api/v1/history/sample",
+   "winner": "apps.webui.server.routes.play_history.get_history_day"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/history/{day}/playlist",
+   "url": "/api/v1/history/sample/playlist",
+   "winner": "apps.webui.server.routes.play_history.save_history_day_as_playlist"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/import/itunes-xml",
+   "url": "/api/v1/import/itunes-xml",
+   "winner": "apps.webui.server.routes.itunes_import.import_itunes_xml"
+  },
+  {
    "method": "POST",
    "path": "/api/v1/ingest/batch/{batch}/materialize",
    "url": "/api/v1/ingest/batch/sample/materialize",
@@ -5239,6 +8143,24 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/label-tasks/{task_id}",
+   "url": "/api/v1/label-tasks/sample",
+   "winner": "apps.webui.server.routes.label_tasks.get_label_task"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/label-tasks/{task_id}/consensus",
+   "url": "/api/v1/label-tasks/sample/consensus",
+   "winner": "apps.webui.server.routes.label_tasks.get_label_consensus"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/label-tasks/{task_id}/responses",
+   "url": "/api/v1/label-tasks/sample/responses",
+   "winner": "apps.webui.server.routes.label_tasks.post_label_response"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/library-jobs",
    "url": "/api/v1/library-jobs",
    "winner": "apps.webui.server.routes.library_jobs.list_library_jobs"
@@ -5263,15 +8185,51 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/library/anlz-prewarm",
+   "url": "/api/v1/library/anlz-prewarm",
+   "winner": "apps.webui.server.routes.library.get_library_anlz_prewarm"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/library/export.xml",
    "url": "/api/v1/library/export.xml",
    "winner": "apps.webui.server.routes.library.export_library_xml"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/library/folders",
+   "url": "/api/v1/library/folders",
+   "winner": "apps.webui.server.routes.library_folders.get_library_folders"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/library/folders/tracks",
+   "url": "/api/v1/library/folders/tracks",
+   "winner": "apps.webui.server.routes.library_folders.get_library_folder_tracks"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/library/maintenance/optimize",
+   "url": "/api/v1/library/maintenance/optimize",
+   "winner": "apps.webui.server.routes.library_maintenance.optimize_library"
   },
   {
    "method": "POST",
    "path": "/api/v1/library/preview-strips",
    "url": "/api/v1/library/preview-strips",
    "winner": "apps.webui.server.routes.library.post_preview_strips"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/library/protection",
+   "url": "/api/v1/library/protection",
+   "winner": "apps.webui.server.routes.library_protection.get_library_protection"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/library/protection",
+   "url": "/api/v1/library/protection",
+   "winner": "apps.webui.server.routes.library_protection.put_library_protection"
   },
   {
    "method": "GET",
@@ -5284,6 +8242,12 @@
    "path": "/api/v1/library/row-assets",
    "url": "/api/v1/library/row-assets",
    "winner": "apps.webui.server.routes.library.post_row_assets"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/library/search-gaps",
+   "url": "/api/v1/library/search-gaps",
+   "winner": "apps.webui.server.routes.library.get_library_search_gaps"
   },
   {
    "method": "POST",
@@ -5317,9 +8281,153 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/lighting/clock",
+   "url": "/api/v1/lighting/clock",
+   "winner": "apps.lighting.http.create_clock_router.<locals>.get_clock"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/lighting/clock",
+   "url": "/api/v1/lighting/clock",
+   "winner": "apps.lighting.http.create_clock_router.<locals>.put_clock"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/lighting/frame",
+   "url": "/api/v1/lighting/frame",
+   "winner": "apps.lighting.http.api_lighting_frame"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/lighting/frames",
+   "url": "/api/v1/lighting/frames",
+   "winner": "apps.webui.server.routes.lighting.publish_lighting_frame"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/lighting/look",
+   "url": "/api/v1/lighting/look",
+   "winner": "apps.lighting.http.api_lighting_look"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/lighting/output/artnet/address",
+   "url": "/api/v1/lighting/output/artnet/address",
+   "winner": "apps.lighting.http.api_get_artnet_address"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/lighting/output/artnet/address",
+   "url": "/api/v1/lighting/output/artnet/address",
+   "winner": "apps.lighting.http.api_put_artnet_address"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/lighting/patch",
+   "url": "/api/v1/lighting/patch",
+   "winner": "apps.lighting.http.api_get_lighting_patch"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/lighting/patch",
+   "url": "/api/v1/lighting/patch",
+   "winner": "apps.lighting.http.api_put_lighting_patch"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/lighting/profiles",
+   "url": "/api/v1/lighting/profiles",
+   "winner": "apps.lighting.http.api_lighting_profiles"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/lighting/scenes",
+   "url": "/api/v1/lighting/scenes",
+   "winner": "apps.lighting.http.api_lighting_scenes"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/lighting/settings/{key}",
+   "url": "/api/v1/lighting/settings/sample",
+   "winner": "apps.lighting.http.api_put_lighting_setting"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/lighting/status",
    "url": "/api/v1/lighting/status",
    "winner": "apps.lighting.http.api_lighting_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/link",
+   "url": "/api/v1/link",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_status"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/link",
+   "url": "/api/v1/link",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_enable"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/link/beat",
+   "url": "/api/v1/link/beat",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_beat"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/link/clock",
+   "url": "/api/v1/link/clock",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_clock"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/link/clock/ping",
+   "url": "/api/v1/link/clock/ping",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_clock_ping"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/link/continuity",
+   "url": "/api/v1/link/continuity",
+   "winner": "apps.webui.server.routes.link_continuity.api_link_continuity"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/link/continuity/samples",
+   "url": "/api/v1/link/continuity/samples",
+   "winner": "apps.webui.server.routes.link_continuity.api_link_continuity_samples"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/link/relay",
+   "url": "/api/v1/link/relay",
+   "winner": "apps.webui.server.routes.link_relay.api_link_relay"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/link/role",
+   "url": "/api/v1/link/role",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_role_state"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/link/role",
+   "url": "/api/v1/link/role",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_role"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/link/tempo",
+   "url": "/api/v1/link/tempo",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_tempo"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/link/transports",
+   "url": "/api/v1/link/transports",
+   "winner": "apps.webui.server.routes.link_tempo.api_link_transports"
   },
   {
    "method": "GET",
@@ -5388,6 +8496,12 @@
    "winner": "apps.webui.server.routes.midi_maps.list_midi_maps"
   },
   {
+   "method": "POST",
+   "path": "/api/v1/midi/maps/import",
+   "url": "/api/v1/midi/maps/import",
+   "winner": "apps.webui.server.routes.midi_maps.import_midi_map"
+  },
+  {
    "method": "DELETE",
    "path": "/api/v1/midi/maps/{map_id}",
    "url": "/api/v1/midi/maps/sample",
@@ -5404,6 +8518,42 @@
    "path": "/api/v1/midi/maps/{map_id}",
    "url": "/api/v1/midi/maps/sample",
    "winner": "apps.webui.server.routes.midi_maps.put_midi_map"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/midi/maps/{map_id}/learned-binding",
+   "url": "/api/v1/midi/maps/sample/learned-binding",
+   "winner": "apps.webui.server.routes.midi_maps.post_learned_binding"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/mix-script",
+   "url": "/api/v1/mix-script",
+   "winner": "apps.webui.server.routes.mix_script.mix_script_status"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/mix-script/run",
+   "url": "/api/v1/mix-script/run",
+   "winner": "apps.webui.server.routes.mix_script.run_mix_script"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/mix-script/stop",
+   "url": "/api/v1/mix-script/stop",
+   "winner": "apps.webui.server.routes.mix_script.stop_mix_script"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/mytag-comments",
+   "url": "/api/v1/mytag-comments",
+   "winner": "apps.webui.server.routes.mytag_comments.get_mytag_comments_setting"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/mytag-comments",
+   "url": "/api/v1/mytag-comments",
+   "winner": "apps.webui.server.routes.mytag_comments.put_mytag_comments_setting"
   },
   {
    "method": "GET",
@@ -5470,6 +8620,30 @@
    "path": "/api/v1/mytags/{name:path}",
    "url": "/api/v1/mytags/sample/leaf",
    "winner": "apps.webui.server.routes.library_org.patch_tag"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/now-playing",
+   "url": "/api/v1/now-playing",
+   "winner": "apps.webui.server.routes.now_playing.get_now_playing"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/now-playing/events",
+   "url": "/api/v1/now-playing/events",
+   "winner": "apps.webui.server.routes.now_playing.now_playing_events"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/now-playing/tracklist",
+   "url": "/api/v1/now-playing/tracklist",
+   "winner": "apps.webui.server.routes.now_playing.get_tracklist"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/offload/config",
+   "url": "/api/v1/offload/config",
+   "winner": "apps.webui.server.routes.cloud_offload.get_config"
   },
   {
    "method": "GET",
@@ -5586,10 +8760,34 @@
    "winner": "apps.webui.server.routes.performance_headphones.post_headphone_alignment_mode"
   },
   {
+   "method": "GET",
+   "path": "/api/v1/performance/headphones/booth",
+   "url": "/api/v1/performance/headphones/booth",
+   "winner": "apps.webui.server.routes.performance_headphones.get_booth"
+  },
+  {
    "method": "POST",
    "path": "/api/v1/performance/headphones/booth-level",
    "url": "/api/v1/performance/headphones/booth-level",
    "winner": "apps.webui.server.routes.performance_headphones.post_headphone_booth_level"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/headphones/booth/level",
+   "url": "/api/v1/performance/headphones/booth/level",
+   "winner": "apps.webui.server.routes.performance_headphones.post_booth_level_route"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/headphones/booth/outputs/select",
+   "url": "/api/v1/performance/headphones/booth/outputs/select",
+   "winner": "apps.webui.server.routes.performance_headphones.post_booth_select_route"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/headphones/booth/signal-mode",
+   "url": "/api/v1/performance/headphones/booth/signal-mode",
+   "winner": "apps.webui.server.routes.performance_headphones.post_booth_signal_mode_route"
   },
   {
    "method": "POST",
@@ -5602,6 +8800,12 @@
    "path": "/api/v1/performance/headphones/calibrate/abort",
    "url": "/api/v1/performance/headphones/calibrate/abort",
    "winner": "apps.webui.server.routes.performance_headphones.post_headphone_calibrate_abort"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/headphones/calibration-probe",
+   "url": "/api/v1/performance/headphones/calibration-probe",
+   "winner": "apps.webui.server.routes.performance_headphones.post_headphone_calibration_probe"
   },
   {
    "method": "POST",
@@ -5629,15 +8833,33 @@
   },
   {
    "method": "POST",
+   "path": "/api/v1/performance/headphones/master-cue",
+   "url": "/api/v1/performance/headphones/master-cue",
+   "winner": "apps.webui.server.routes.performance_headphones.post_master_cue"
+  },
+  {
+   "method": "POST",
    "path": "/api/v1/performance/headphones/master-delay",
    "url": "/api/v1/performance/headphones/master-delay",
    "winner": "apps.webui.server.routes.performance_headphones.post_master_delay_ms"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/performance/headphones/mic",
+   "url": "/api/v1/performance/headphones/mic",
+   "winner": "apps.webui.server.routes.performance_headphones.get_mic"
   },
   {
    "method": "POST",
    "path": "/api/v1/performance/headphones/mix",
    "url": "/api/v1/performance/headphones/mix",
    "winner": "apps.webui.server.routes.performance_headphones.post_headphone_mix"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/headphones/mono-split",
+   "url": "/api/v1/performance/headphones/mono-split",
+   "winner": "apps.webui.server.routes.performance_headphones.post_headphone_mono_split"
   },
   {
    "method": "POST",
@@ -5680,6 +8902,42 @@
    "path": "/api/v1/performance/headphones/preview/stop",
    "url": "/api/v1/performance/headphones/preview/stop",
    "winner": "apps.webui.server.routes.performance_headphones.post_preview_stop"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/performance/remote-control",
+   "url": "/api/v1/performance/remote-control",
+   "winner": "apps.webui.server.routes.performance_remote_control.get_remote_control"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/performance/remote-control/devices/{device_id}",
+   "url": "/api/v1/performance/remote-control/devices/sample",
+   "winner": "apps.webui.server.routes.performance_remote_control.delete_remote_control_device"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/performance/remote-control/qr.svg",
+   "url": "/api/v1/performance/remote-control/qr.svg",
+   "winner": "apps.webui.server.routes.performance_remote_control.get_remote_control_qr"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/remote-control/rotate-code",
+   "url": "/api/v1/performance/remote-control/rotate-code",
+   "winner": "apps.webui.server.routes.performance_remote_control.post_remote_control_rotate"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/remote-control/start",
+   "url": "/api/v1/performance/remote-control/start",
+   "winner": "apps.webui.server.routes.performance_remote_control.post_remote_control_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/performance/remote-control/stop",
+   "url": "/api/v1/performance/remote-control/stop",
+   "winner": "apps.webui.server.routes.performance_remote_control.post_remote_control_stop"
   },
   {
    "method": "GET",
@@ -5755,6 +9013,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/performance/telemetry/card",
+   "url": "/api/v1/performance/telemetry/card",
+   "winner": "apps.webui.server.routes.performance_telemetry.performance_card"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/performance/telemetry/client-samples",
    "url": "/api/v1/performance/telemetry/client-samples",
    "winner": "apps.webui.server.routes.performance_telemetry.latest_client_performance_sample"
@@ -5776,6 +9040,18 @@
    "path": "/api/v1/performance/telemetry/processes",
    "url": "/api/v1/performance/telemetry/processes",
    "winner": "apps.webui.server.routes.performance_telemetry.latest_process_telemetry"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/performance/telemetry/readouts",
+   "url": "/api/v1/performance/telemetry/readouts",
+   "winner": "apps.webui.server.routes.performance_telemetry.latest_perf_readouts"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/play-it/{playlist_id}/score",
+   "url": "/api/v1/play-it/sample/score",
+   "winner": "apps.webui.server.routes.play_it.score_play_it_order"
   },
   {
    "method": "POST",
@@ -5824,6 +9100,24 @@
    "path": "/api/v1/playlist-tree/organization",
    "url": "/api/v1/playlist-tree/organization",
    "winner": "apps.webui.server.routes.library_org.list_organization"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/playlist-tree/pins",
+   "url": "/api/v1/playlist-tree/pins",
+   "winner": "apps.webui.server.routes.playlist_tree.get_playlist_tree_pins"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/playlist-tree/pins/{playlist_id}",
+   "url": "/api/v1/playlist-tree/pins/sample",
+   "winner": "apps.webui.server.routes.playlist_tree.unpin_playlist"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/playlist-tree/pins/{playlist_id}",
+   "url": "/api/v1/playlist-tree/pins/sample",
+   "winner": "apps.webui.server.routes.playlist_tree.pin_playlist"
   },
   {
    "method": "GET",
@@ -5905,9 +9199,27 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/playlists/{playlist_id}/export.csv",
+   "url": "/api/v1/playlists/sample/export.csv",
+   "winner": "apps.webui.server.routes.playlist_csv_export.export_playlist_csv"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/playlists/{playlist_id}/export.m3u8",
+   "url": "/api/v1/playlists/sample/export.m3u8",
+   "winner": "apps.webui.server.routes.playlist_m3u8_export.export_playlist_m3u8"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/playlists/{playlist_id}/export.txt",
    "url": "/api/v1/playlists/sample/export.txt",
    "winner": "apps.webui.server.routes.playlists.export_playlist_text"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/playlists/{playlist_id}/export.xml",
+   "url": "/api/v1/playlists/sample/export.xml",
+   "winner": "apps.webui.server.routes.playlist_xml_export.export_playlist_xml"
   },
   {
    "method": "DELETE",
@@ -5932,6 +9244,12 @@
    "path": "/api/v1/playlists/{playlist_id}/items:remove",
    "url": "/api/v1/playlists/sample/items:remove",
    "winner": "apps.webui.server.routes.playlist_write.remove_playlist_items"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/playlists/{playlist_id}/items:save-order",
+   "url": "/api/v1/playlists/sample/items:save-order",
+   "winner": "apps.webui.server.routes.playlist_write.save_playlist_order"
   },
   {
    "method": "PUT",
@@ -5995,6 +9313,18 @@
   },
   {
    "method": "PUT",
+   "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/entries",
+   "url": "/api/v1/playlists/sample/sets/sample/entries",
+   "winner": "apps.webui.server.routes.playlist_sets.replace_entries"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/entries/{position}",
+   "url": "/api/v1/playlists/sample/sets/sample/entries/sample",
+   "winner": "apps.webui.server.routes.playlist_sets.remove_entry"
+  },
+  {
+   "method": "PUT",
    "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/parts",
    "url": "/api/v1/playlists/sample/sets/sample/parts",
    "winner": "apps.webui.server.routes.playlist_sets.update_parts"
@@ -6004,6 +9334,12 @@
    "path": "/api/v1/playlists/{playlist_id}/sets/{set_id}/runs",
    "url": "/api/v1/playlists/sample/sets/sample/runs",
    "winner": "apps.webui.server.routes.playlist_sets.create_run"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/playlists/{playlist_id}/summary",
+   "url": "/api/v1/playlists/sample/summary",
+   "winner": "apps.webui.server.routes.playlists.get_playlist_summary"
   },
   {
    "method": "GET",
@@ -6064,6 +9400,12 @@
    "path": "/api/v1/playlists/{playlist_id}:undelete",
    "url": "/api/v1/playlists/sample:undelete",
    "winner": "apps.webui.server.routes.playlist_write.undelete_playlist"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/plays/import/serato-history",
+   "url": "/api/v1/plays/import/serato-history",
+   "winner": "apps.webui.server.routes.play_import.import_serato_history"
   },
   {
    "method": "POST",
@@ -6180,6 +9522,12 @@
    "winner": "apps.webui.server.routes.reconcile.list_broken_tracks"
   },
   {
+   "method": "POST",
+   "path": "/api/v1/reconcile/broken:remove",
+   "url": "/api/v1/reconcile/broken:remove",
+   "winner": "apps.webui.server.routes.reconcile_remove.remove_missing_tracks"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/reconcile/summary",
    "url": "/api/v1/reconcile/summary",
@@ -6204,10 +9552,40 @@
    "winner": "apps.rekordbox_analyse.http.get_plan"
   },
   {
+   "method": "POST",
+   "path": "/api/v1/rekordbox/folders/apply",
+   "url": "/api/v1/rekordbox/folders/apply",
+   "winner": "apps.webui.server.routes.rekordbox_folders.post_folder_apply"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/rekordbox/folders/plan",
+   "url": "/api/v1/rekordbox/folders/plan",
+   "winner": "apps.webui.server.routes.rekordbox_folders.get_folder_plan"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/rekordbox/writeback-gate",
    "url": "/api/v1/rekordbox/writeback-gate",
    "winner": "apps.webui.server.routes.rekordbox_gate.read_writeback_gate"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/relocate-folder/apply",
+   "url": "/api/v1/relocate-folder/apply",
+   "winner": "apps.webui.server.routes.relocate_folder.apply_relocate_folder"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/relocate-folder/nearby/{stable_id}",
+   "url": "/api/v1/relocate-folder/nearby/sample",
+   "winner": "apps.webui.server.routes.relocate_folder.relocate_folder_nearby"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/relocate-folder/preview",
+   "url": "/api/v1/relocate-folder/preview",
+   "winner": "apps.webui.server.routes.relocate_folder.preview_relocate_folder"
   },
   {
    "method": "GET",
@@ -6222,10 +9600,172 @@
    "winner": "apps.webui.server.routes.relocate.apply_relocate"
   },
   {
+   "method": "DELETE",
+   "path": "/api/v1/requests",
+   "url": "/api/v1/requests",
+   "winner": "apps.webui.server.routes.crowd_requests.delete_requests"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/requests",
+   "url": "/api/v1/requests",
+   "winner": "apps.webui.server.routes.crowd_requests.list_requests"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/requests",
+   "url": "/api/v1/requests",
+   "winner": "apps.webui.server.routes.crowd_requests.post_request"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/requests/session",
+   "url": "/api/v1/requests/session",
+   "winner": "apps.webui.server.routes.crowd_requests.get_session"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/requests/session",
+   "url": "/api/v1/requests/session",
+   "winner": "apps.webui.server.routes.crowd_requests.put_session"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/requests/{request_id}/vote",
+   "url": "/api/v1/requests/sample/vote",
+   "winner": "apps.webui.server.routes.crowd_requests.vote_request"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/requests/{request_id}:dismiss",
+   "url": "/api/v1/requests/sample:dismiss",
+   "winner": "apps.webui.server.routes.crowd_requests.dismiss_request"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/requests/{request_id}:loaded",
+   "url": "/api/v1/requests/sample:loaded",
+   "winner": "apps.webui.server.routes.crowd_requests.loaded_request"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sample-helper/download",
+   "url": "/api/v1/sample-helper/download",
+   "winner": "apps.webui.server.routes.sample_helper.download_sample"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sample-helper/preview",
+   "url": "/api/v1/sample-helper/preview",
+   "winner": "apps.webui.server.routes.sample_helper.preview_staged"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sampler/banks",
+   "url": "/api/v1/sampler/banks",
+   "winner": "apps.webui.server.routes.sampler.get_banks"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sampler/banks",
+   "url": "/api/v1/sampler/banks",
+   "winner": "apps.webui.server.routes.sampler.put_banks"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sampler/captures",
+   "url": "/api/v1/sampler/captures",
+   "winner": "apps.webui.server.routes.sampler.post_capture"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sampler/clips/{slot_id:path}",
+   "url": "/api/v1/sampler/clips/sample/leaf",
+   "winner": "apps.webui.server.routes.sampler.get_clip"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sampler/pins",
+   "url": "/api/v1/sampler/pins",
+   "winner": "apps.webui.server.routes.sampler.list_pins"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sampler/pins/{slot_id}",
+   "url": "/api/v1/sampler/pins/sample",
+   "winner": "apps.webui.server.routes.sampler.put_pin"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sampler/sets",
+   "url": "/api/v1/sampler/sets",
+   "winner": "apps.webui.server.routes.sampler.list_sets"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/sampler/sets/{set_id}",
+   "url": "/api/v1/sampler/sets/sample",
+   "winner": "apps.webui.server.routes.sampler.delete_set"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sampler/sets/{set_id}",
+   "url": "/api/v1/sampler/sets/sample",
+   "winner": "apps.webui.server.routes.sampler.put_set"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sampler/slots",
+   "url": "/api/v1/sampler/slots",
+   "winner": "apps.webui.server.routes.sampler.list_slots"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sampler/slots",
+   "url": "/api/v1/sampler/slots",
+   "winner": "apps.webui.server.routes.sampler.capture_slot"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/sampler/slots/{slot_id}",
+   "url": "/api/v1/sampler/slots/sample",
+   "winner": "apps.webui.server.routes.sampler.delete_slot"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sampler/slots/{slot_id}",
+   "url": "/api/v1/sampler/slots/sample",
+   "winner": "apps.webui.server.routes.sampler.get_slot"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/v1/sampler/slots/{slot_id}",
+   "url": "/api/v1/sampler/slots/sample",
+   "winner": "apps.webui.server.routes.sampler.patch_slot"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/search",
    "url": "/api/v1/search",
    "winner": "apps.webui.server.routes.search.search_collection"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/search/audio-reference",
+   "url": "/api/v1/search/audio-reference",
+   "winner": "apps.webui.server.routes.search.search_audio_reference"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/search/semantic/free-text",
+   "url": "/api/v1/search/semantic/free-text",
+   "winner": "apps.webui.server.routes.search.search_semantic_free_text"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/search/semantic/hybrid",
+   "url": "/api/v1/search/semantic/hybrid",
+   "winner": "apps.webui.server.routes.search.search_semantic_hybrid"
   },
   {
    "method": "GET",
@@ -6252,6 +9792,42 @@
    "winner": "apps.webui.server.routes.library_org.update_section"
   },
   {
+   "method": "POST",
+   "path": "/api/v1/session/new",
+   "url": "/api/v1/session/new",
+   "winner": "apps.webui.server.session_played.add_session_played_routes.<locals>.new_session"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/session/played",
+   "url": "/api/v1/session/played",
+   "winner": "apps.webui.server.session_played.add_session_played_routes.<locals>.get_session_played"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/session/played",
+   "url": "/api/v1/session/played",
+   "winner": "apps.webui.server.session_played.add_session_played_routes.<locals>.add_session_played"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/session/resume",
+   "url": "/api/v1/session/resume",
+   "winner": "apps.webui.server.session_played.add_session_played_routes.<locals>.resume_session"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/set-notes-pad",
+   "url": "/api/v1/set-notes-pad",
+   "winner": "apps.set_notes.pad.create_pad_router.<locals>.get_pad"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/set-notes-pad",
+   "url": "/api/v1/set-notes-pad",
+   "winner": "apps.set_notes.pad.create_pad_router.<locals>.put_pad"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/set-notes/{scope}",
    "url": "/api/v1/set-notes/sample",
@@ -6262,6 +9838,252 @@
    "path": "/api/v1/set-notes/{scope}",
    "url": "/api/v1/set-notes/sample",
    "winner": "apps.set_notes.routes.create_router.<locals>.put_set_note"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets",
+   "url": "/api/v1/sets",
+   "winner": "apps.sets.api_sessions.api_list_sessions"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/control-events",
+   "url": "/api/v1/sets/control-events",
+   "winner": "apps.sets.api_ingest.api_submit_control_events"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/deck-observations",
+   "url": "/api/v1/sets/deck-observations",
+   "winner": "apps.sets.api_ingest.api_deck_observation_status"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/deck-observations",
+   "url": "/api/v1/sets/deck-observations",
+   "winner": "apps.sets.api_ingest.api_submit_deck_observations"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/import",
+   "url": "/api/v1/sets/import",
+   "winner": "apps.sets.api_sessions.api_import_set"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder",
+   "url": "/api/v1/sets/recorder",
+   "winner": "apps.sets.api_recorder.api_recorder_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/auto",
+   "url": "/api/v1/sets/recorder/auto",
+   "winner": "apps.sets.api_recorder.api_recorder_auto_get"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sets/recorder/auto",
+   "url": "/api/v1/sets/recorder/auto",
+   "winner": "apps.sets.api_recorder.api_recorder_auto_put"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/auto-start",
+   "url": "/api/v1/sets/recorder/auto-start",
+   "winner": "apps.sets.api_recorder.api_recorder_auto_start"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sets/recorder/auto-start",
+   "url": "/api/v1/sets/recorder/auto-start",
+   "winner": "apps.sets.api_recorder.api_recorder_set_auto_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/continue",
+   "url": "/api/v1/sets/recorder/continue",
+   "winner": "apps.sets.api_recorder.api_recorder_continue"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/devices",
+   "url": "/api/v1/sets/recorder/devices",
+   "winner": "apps.sets.api_recorder.api_recorder_devices"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/quality",
+   "url": "/api/v1/sets/recorder/quality",
+   "winner": "apps.sets.api_recorder.api_recorder_quality"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sets/recorder/quality",
+   "url": "/api/v1/sets/recorder/quality",
+   "winner": "apps.sets.api_recorder.api_recorder_set_quality"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/remembered-input",
+   "url": "/api/v1/sets/recorder/remembered-input",
+   "winner": "apps.sets.api_recorder.api_recorder_remembered_input"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/start",
+   "url": "/api/v1/sets/recorder/start",
+   "winner": "apps.sets.api_recorder.api_recorder_start"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/stream",
+   "url": "/api/v1/sets/recorder/stream",
+   "winner": "apps.sets.api_stream.api_stream_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/stream-encoder",
+   "url": "/api/v1/sets/recorder/stream-encoder",
+   "winner": "apps.sets.api_stream.api_stream_encoder_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/recorder/stream/rtmp",
+   "url": "/api/v1/sets/recorder/stream/rtmp",
+   "winner": "apps.sets.api_stream.api_stream_rtmp_config"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/sets/recorder/stream/rtmp",
+   "url": "/api/v1/sets/recorder/stream/rtmp",
+   "winner": "apps.sets.api_stream.api_stream_rtmp_configure"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/master-pcm",
+   "url": "/api/v1/sets/recorder/sample/master-pcm",
+   "winner": "apps.sets.api_recorder.api_recorder_master_pcm"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/recover",
+   "url": "/api/v1/sets/recorder/sample/recover",
+   "winner": "apps.sets.api_recorder.api_recorder_recover"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/stop",
+   "url": "/api/v1/sets/recorder/sample/stop",
+   "winner": "apps.sets.api_recorder.api_recorder_stop"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/stream",
+   "url": "/api/v1/sets/recorder/sample/stream",
+   "winner": "apps.sets.api_stream.api_stream_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/stream-encoder",
+   "url": "/api/v1/sets/recorder/sample/stream-encoder",
+   "winner": "apps.sets.api_stream.api_stream_encoder_start"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/stream-encoder/stop",
+   "url": "/api/v1/sets/recorder/sample/stream-encoder/stop",
+   "winner": "apps.sets.api_stream.api_stream_encoder_stop"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/recorder/{session_id}/stream/stop",
+   "url": "/api/v1/sets/recorder/sample/stream/stop",
+   "winner": "apps.sets.api_stream.api_stream_stop"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}",
+   "url": "/api/v1/sets/sample",
+   "winner": "apps.sets.api_sessions.api_get_session"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/audio/{segment}",
+   "url": "/api/v1/sets/sample/audio/sample",
+   "winner": "apps.sets.api_sharing.api_audio"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/controls",
+   "url": "/api/v1/sets/sample/controls",
+   "winner": "apps.sets.api_controls.api_session_controls"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/export",
+   "url": "/api/v1/sets/sample/export",
+   "winner": "apps.sets.api_sessions.api_export_set"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/share",
+   "url": "/api/v1/sets/sample/share",
+   "winner": "apps.sets.api_sharing.api_get_metadata_share"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/{session_id}/share",
+   "url": "/api/v1/sets/sample/share",
+   "winner": "apps.sets.api_sharing.api_publish_metadata_share"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/soundcloud-export",
+   "url": "/api/v1/sets/sample/soundcloud-export",
+   "winner": "apps.sets.api_tracklist.api_get_soundcloud_export"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/{session_id}/soundcloud-export",
+   "url": "/api/v1/sets/sample/soundcloud-export",
+   "winner": "apps.sets.api_tracklist.api_post_soundcloud_export"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/{session_id}/split",
+   "url": "/api/v1/sets/sample/split",
+   "winner": "apps.sets.api_tracklist.api_split_tracks"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/timeline",
+   "url": "/api/v1/sets/sample/timeline",
+   "winner": "apps.sets.api_sessions.api_timeline_stream"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/tracklist",
+   "url": "/api/v1/sets/sample/tracklist",
+   "winner": "apps.sets.api_tracklist.api_get_tracklist"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/tracklist.{fmt}",
+   "url": "/api/v1/sets/sample/tracklist.sample",
+   "winner": "apps.sets.api_tracklist.api_get_tracklist_export"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/sets/{session_id}/transitions",
+   "url": "/api/v1/sets/sample/transitions",
+   "winner": "apps.sets.api_sharing.api_transitions"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sets/{session_id}/transitions/{idx}/label",
+   "url": "/api/v1/sets/sample/transitions/sample/label",
+   "winner": "apps.sets.api_sharing.api_relabel"
   },
   {
    "method": "GET",
@@ -6286,6 +10108,18 @@
    "path": "/api/v1/share/session",
    "url": "/api/v1/share/session",
    "winner": "apps.webui.server.routes.share.share_session"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/shell/capture",
+   "url": "/api/v1/shell/capture",
+   "winner": "apps.webui.server.shell_capture.add_shell_capture_routes.<locals>.shell_capture"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/shell/capture/{command_id}",
+   "url": "/api/v1/shell/capture/sample",
+   "winner": "apps.webui.server.shell_capture.add_shell_capture_routes.<locals>.shell_capture_status"
   },
   {
    "method": "POST",
@@ -6391,9 +10225,33 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/spotify/imports/status",
+   "url": "/api/v1/spotify/imports/status",
+   "winner": "apps.webui.server.routes.spotify.spotify_import_status"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/spotify/playlist-links",
+   "url": "/api/v1/spotify/playlist-links",
+   "winner": "apps.webui.server.routes.spotify_playlist_links.post_playlist_link"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/spotify/playlist-links/{odj_playlist_id}",
+   "url": "/api/v1/spotify/playlist-links/sample",
+   "winner": "apps.webui.server.routes.spotify_playlist_links.get_playlist_links"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/spotify/playlists/{playlist_id}/pending-tracks",
    "url": "/api/v1/spotify/playlists/sample/pending-tracks",
    "winner": "apps.webui.server.routes.spotify.get_pending_tracks"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/spotify/playlists/{playlist_id}:import",
+   "url": "/api/v1/spotify/playlists/sample:import",
+   "winner": "apps.webui.server.routes.spotify.import_spotify_playlist"
   },
   {
    "method": "GET",
@@ -6406,6 +10264,12 @@
    "path": "/api/v1/spotify/status",
    "url": "/api/v1/spotify/status",
    "winner": "apps.webui.server.routes.spotify.get_status"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/state/room",
+   "url": "/api/v1/state/room",
+   "winner": "apps.webui.server.routes.state.get_room"
   },
   {
    "method": "DELETE",
@@ -6511,6 +10375,12 @@
   },
   {
    "method": "POST",
+   "path": "/api/v1/structure/sidecars-changed",
+   "url": "/api/v1/structure/sidecars-changed",
+   "winner": "apps.webui.server.routes.structure_notify.sidecars_changed"
+  },
+  {
+   "method": "POST",
    "path": "/api/v1/sync/billing/checkout",
    "url": "/api/v1/sync/billing/checkout",
    "winner": "apps.webui.server.routes.sync_billing_proxy.billing_checkout"
@@ -6562,6 +10432,12 @@
    "path": "/api/v1/sync/lyrics-asr/{stable_id}",
    "url": "/api/v1/sync/lyrics-asr/sample",
    "winner": "apps.sync_hub.service_lyrics_asr_assets.get_lyrics_asr_presign"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/sync/lyrics-pair/upload-presign",
+   "url": "/api/v1/sync/lyrics-pair/upload-presign",
+   "winner": "apps.sync_hub.service_lyrics_pair_assets.post_lyrics_pair_upload_presign"
   },
   {
    "method": "GET",
@@ -6678,6 +10554,36 @@
    "winner": "apps.webui.server.routes.library_org.update_tag_type"
   },
   {
+   "method": "DELETE",
+   "path": "/api/v1/taglist",
+   "url": "/api/v1/taglist",
+   "winner": "apps.webui.server.routes.taglist.clear_taglist"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/taglist",
+   "url": "/api/v1/taglist",
+   "winner": "apps.webui.server.routes.taglist.get_taglist"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/taglist/items",
+   "url": "/api/v1/taglist/items",
+   "winner": "apps.webui.server.routes.taglist.add_taglist_items"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/taglist/items/{stable_id}",
+   "url": "/api/v1/taglist/items/sample",
+   "winner": "apps.webui.server.routes.taglist.remove_taglist_item"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/taglist:save",
+   "url": "/api/v1/taglist:save",
+   "winner": "apps.webui.server.routes.taglist.save_taglist_as_playlist"
+  },
+  {
    "method": "GET",
    "path": "/api/v1/telemetry/clients",
    "url": "/api/v1/telemetry/clients",
@@ -6700,6 +10606,18 @@
    "path": "/api/v1/telemetry/heartbeat",
    "url": "/api/v1/telemetry/heartbeat",
    "winner": "apps.webui.server.routes.telemetry.record_heartbeat"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/telemetry/metrics",
+   "url": "/api/v1/telemetry/metrics",
+   "winner": "apps.webui.server.routes.telemetry_metrics.current_metric_window"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/telemetry/metrics",
+   "url": "/api/v1/telemetry/metrics",
+   "winner": "apps.webui.server.routes.telemetry_metrics.ingest_metric_samples"
   },
   {
    "method": "POST",
@@ -6808,6 +10726,12 @@
    "path": "/api/v1/tracks/played-length",
    "url": "/api/v1/tracks/played-length",
    "winner": "apps.webui.server.routes.played_length.tracks_played_length"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/tracks/plays:lookup",
+   "url": "/api/v1/tracks/plays:lookup",
+   "winner": "apps.webui.server.routes.track_plays.lookup_track_plays"
   },
   {
    "method": "GET",
@@ -6955,6 +10879,12 @@
   },
   {
    "method": "POST",
+   "path": "/api/v1/tracks/{stable_id}/grid-edit/at",
+   "url": "/api/v1/tracks/sample/grid-edit/at",
+   "winner": "apps.webui.server.routes.grid_edit.grid_edit_at"
+  },
+  {
+   "method": "POST",
    "path": "/api/v1/tracks/{stable_id}/grid-edit/nudge",
    "url": "/api/v1/tracks/sample/grid-edit/nudge",
    "winner": "apps.webui.server.routes.grid_edit.nudge_grid_edit"
@@ -6964,6 +10894,18 @@
    "path": "/api/v1/tracks/{stable_id}/grid-edit/undo",
    "url": "/api/v1/tracks/sample/grid-edit/undo",
    "winner": "apps.webui.server.routes.grid_edit.undo_grid_edit"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/tracks/{stable_id}/grid-lock",
+   "url": "/api/v1/tracks/sample/grid-lock",
+   "winner": "apps.webui.server.routes.grid_edit.get_grid_lock"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/tracks/{stable_id}/grid-lock",
+   "url": "/api/v1/tracks/sample/grid-lock",
+   "winner": "apps.webui.server.routes.grid_edit.set_grid_lock"
   },
   {
    "method": "GET",
@@ -6994,6 +10936,24 @@
    "path": "/api/v1/tracks/{stable_id}/hot-cues/{slot}/restore",
    "url": "/api/v1/tracks/sample/hot-cues/sample/restore",
    "winner": "apps.webui.server.routes.rb_hot_cues.restore_hot_cue"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/tracks/{stable_id}/key-edit",
+   "url": "/api/v1/tracks/sample/key-edit",
+   "winner": "apps.webui.server.routes.key_edit.clear_key_edit"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/tracks/{stable_id}/key-edit",
+   "url": "/api/v1/tracks/sample/key-edit",
+   "winner": "apps.webui.server.routes.key_edit.get_key_edit"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/tracks/{stable_id}/key-edit",
+   "url": "/api/v1/tracks/sample/key-edit",
+   "winner": "apps.webui.server.routes.key_edit.set_key_edit"
   },
   {
    "method": "GET",
@@ -7038,10 +10998,40 @@
    "winner": "apps.webui.server.routes.rb_hot_cues.list_memory_cues"
   },
   {
+   "method": "POST",
+   "path": "/api/v1/tracks/{stable_id}/memory-cues",
+   "url": "/api/v1/tracks/sample/memory-cues",
+   "winner": "apps.webui.server.routes.rb_hot_cues.add_memory_cue"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/tracks/{stable_id}/memory-cues/{in_ms}",
+   "url": "/api/v1/tracks/sample/memory-cues/sample",
+   "winner": "apps.webui.server.routes.rb_hot_cues.delete_memory_cue"
+  },
+  {
    "method": "PUT",
    "path": "/api/v1/tracks/{stable_id}/memory-cues/{in_ms}/active",
    "url": "/api/v1/tracks/sample/memory-cues/sample/active",
    "winner": "apps.webui.server.routes.rb_hot_cues.set_active_memory_loop"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/tracks/{stable_id}/niche-labels",
+   "url": "/api/v1/tracks/sample/niche-labels",
+   "winner": "apps.webui.server.routes.rb_hot_cues.get_niche_labels"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/tracks/{stable_id}/niche-labels/regions",
+   "url": "/api/v1/tracks/sample/niche-labels/regions",
+   "winner": "apps.webui.server.routes.rb_hot_cues.put_niche_region"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/tracks/{stable_id}/niche-labels/suggestions/{suggestion_id}",
+   "url": "/api/v1/tracks/sample/niche-labels/suggestions/sample",
+   "winner": "apps.webui.server.routes.rb_hot_cues.put_niche_suggestion_verdict"
   },
   {
    "method": "GET",
@@ -7060,6 +11050,12 @@
    "path": "/api/v1/tracks/{stable_id}/plays",
    "url": "/api/v1/tracks/sample/plays",
    "winner": "apps.webui.server.routes.track_plays.record_track_play"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/tracks/{stable_id}/plays/{play_id}",
+   "url": "/api/v1/tracks/sample/plays/sample",
+   "winner": "apps.webui.server.routes.track_plays.delete_track_play"
   },
   {
    "method": "GET",
@@ -7138,6 +11134,12 @@
    "path": "/api/v1/tracks/{stable_id}/transition-in",
    "url": "/api/v1/tracks/sample/transition-in",
    "winner": "apps.webui.server.routes.transition_in_cue.set_transition_in"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/tracks/{stable_id}:delete",
+   "url": "/api/v1/tracks/sample:delete",
+   "winner": "apps.webui.server.routes.track_delete_file.delete_track"
   },
   {
    "method": "POST",
@@ -7279,6 +11281,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/v1/usb/volumes/{volume_id}/health",
+   "url": "/api/v1/usb/volumes/sample/health",
+   "winner": "apps.webui.server.routes.usb_volumes.get_usb_volume_health"
+  },
+  {
+   "method": "GET",
    "path": "/api/v1/usb/volumes/{volume_id}/library",
    "url": "/api/v1/usb/volumes/sample/library",
    "winner": "apps.webui.server.routes.usb_tracks.get_usb_stick_library"
@@ -7294,6 +11302,12 @@
    "path": "/api/v1/vocals/{stable_id}/status",
    "url": "/api/v1/vocals/sample/status",
    "winner": "apps.webui.server.routes.vocals.get_vocal_status"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/vocals/{stable_id}/validate-correction",
+   "url": "/api/v1/vocals/sample/validate-correction",
+   "winner": "apps.webui.server.routes.vocals.validate_vocal_correction"
   },
   {
    "method": "POST",

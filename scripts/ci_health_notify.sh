@@ -20,14 +20,17 @@
 # at all. The channels are NOT equal, and the exit code follows the primary one only:
 #
 #   PRIMARY, must deliver
-#     1. email via `gws gmail +send`               configured primary channel
+#     1. email via `gws gmail +send`               the channel the maintainer actually reads
 #
 #   SECONDARY, best effort, never gate the exit code
-#     2. macOS notification via osascript          local desktop channel
+#     2. macOS notification via osascript          only lands if he is at this Mac
 #     3. Pushcut push via Doppler PUSHCUT_API_KEY  easy to swipe away unread
 #
-# Email is the primary delivery channel. A primary-channel failure exits nonzero;
-# secondary failures are reported and do not determine delivery success.
+# Email is primary on the maintainer's own instruction (Thu 20 Aug 2026): desktop notifications and
+# phone pushes are both easy to miss, and a watchdog that alerts only to channels nobody
+# reads has not alerted. So a primary-channel failure logs [ERROR] and exits nonzero even
+# when the alert being delivered was only a test. Secondary failures log [WARN], stay in
+# the mix because they cost nothing, and never on their own decide that this run failed.
 #
 # Exits nonzero when the health check failed, or when an alert was needed and the PRIMARY
 # channel did not deliver it.
@@ -78,13 +81,15 @@ else
     GIT_BIN=""
 fi
 
-# Gmail CLI used by the configured primary alert channel.
-# Install and authenticate it through the deployment operator workflow.
+# The house Gmail CLI, and the PRIMARY alert channel. Installed from homebrew-core
+# (`brew install googleworkspace-cli`) and authenticated as the ALERT_EMAIL mailbox
+# below on Thu 20 Aug 2026.
 #
 # Resolved by absolute path FIRST, matching every other binary above. The previous bare
 # `command -v gws` made the primary channel depend on whatever PATH launchd happened to
-# hand us. The PATH lookup supports other installation paths; a missing binary
-# is an announced degradation, never a no-op.
+# hand us; the plist sets a good one today, but a channel the maintainer relies on should not be one
+# plist edit away from silently vanishing. The PATH lookup stays as a fallback for machines
+# that install gws elsewhere. A missing binary is an announced degradation, never a no-op.
 GWS_BIN_DEFAULT="/opt/homebrew/bin/gws"
 if [ -x "${GWS_BIN_DEFAULT}" ]; then
     GWS_BIN="${GWS_BIN_DEFAULT}"
@@ -94,8 +99,17 @@ else
     GWS_BIN=""
 fi
 
-# gws derives its macOS keychain account name from USER. Export the current
-# user before invoking it so a bare launchd environment preserves that lookup.
+# gws derives its macOS keychain account name from ${USER}. If USER is unset, which is the
+# shape of a bare launchd environment, the keychain lookup misses, gws concludes the stored
+# credentials are undecryptable, and DELETES ~/.config/gws/credentials.enc outright:
+#
+#   Warning: removing undecryptable credentials file (~/.config/gws/credentials.enc):
+#   Decryption failed. Credentials may have been created on a different machine.
+#
+# Verified both ways on Steve-Silver-Pro Thu 20 Aug 2026: identical call, USER set succeeds,
+# USER unset wipes the credentials and needs a full interactive OAuth round to recover. A
+# scheduled job that silently destroys its own alerting credentials is the exact failure this
+# watchdog exists to catch, so USER is pinned here rather than left to launchd's defaults.
 : "${USER:=$(id -un)}"
 export USER
 
@@ -108,10 +122,9 @@ export USER
 # every run and exits nonzero, which is exactly what this script already does for a
 # channel that cannot run (see the alert-channels comment at the top).
 ALERT_EMAIL="${MDT_ALERT_EMAIL:-}"
-# Supersedes: fixed operator deployment defaults; each value is explicit deployment config.
-DOPPLER_PROJECT="${MDT_ALERT_DOPPLER_PROJECT:-}"
-DOPPLER_CONFIG="${MDT_ALERT_DOPPLER_CONFIG:-}"
-PUSHCUT_NOTIFICATION="${MDT_ALERT_PUSHCUT_NOTIFICATION:-}"
+DOPPLER_PROJECT="general"
+DOPPLER_CONFIG="dev_personal"
+PUSHCUT_NOTIFICATION="My First Notification"
 LOG_FILE="${HOME}/Library/Logs/mdt-ci-health.log"
 HTTP_TIMEOUT_SECONDS=20
 # A single GitHub job endpoint can be slow, and a watchdog that waits forever cannot
@@ -193,7 +206,11 @@ PY
 
 #----- self-update -------------------------------------------------------------------
 
-# A static launchd checkout needs an explicit refresh to observe current source.
+# This checkout (WorkingDirectory in the plist) is a static clone that launchd never
+# updates on its own. Confirmed live Sun 31 Aug 2026: it sat pinned at one commit for 11
+# days, 476 commits behind origin/main, while every 4-hourly run kept logging '[OK] all
+# checks passed' - a stale-but-working checker looks identical to a healthy one from the
+# log alone, so drift like that is invisible until someone happens to check the SHA.
 #
 # Pulling first, every run, closes that gap automatically. A pull failure is LOUD - an
 # [ERROR] line into this same log, plus a nonzero return from this function - but it is
@@ -230,14 +247,14 @@ _alert_email() {
     fi
     if [ -z "${GWS_BIN}" ]; then
         _log "[ERROR] channel email (PRIMARY): gws not installed on $(hostname -s), cannot mail ${ALERT_EMAIL}"
-        _log "[ERROR] channel email (PRIMARY): install with 'brew install googleworkspace-cli', then authenticate"
+        _log "[ERROR] channel email (PRIMARY): install with 'brew install googleworkspace-cli', then authenticate, see ~/.claude/cheatsheets/gws.md"
         return 1
     fi
     _run_command_bounded "${GWS_TIMEOUT_SECONDS}" "${GWS_BIN}" gmail +send \
         --to "${ALERT_EMAIL}" --subject "${subject}" --body "${body}" >/dev/null 2>&1
     if [ $? -ne 0 ]; then
         _log "[ERROR] channel email (PRIMARY): gws gmail +send failed or timed out for ${ALERT_EMAIL}"
-        _log "[ERROR] channel email (PRIMARY): verify the configured OAuth login with 'gws auth login --services gmail,drive'"
+        _log "[ERROR] channel email (PRIMARY): most likely the OAuth refresh token died, re-mint with 'gws auth login --services gmail,drive', see ~/.claude/cheatsheets/gws.md"
         return 1
     fi
     _log "[OK] channel email (PRIMARY): sent to ${ALERT_EMAIL}"
@@ -262,10 +279,6 @@ _alert_macos_notification() {
 
 _alert_pushcut() {
     local title="$1" message="$2" api_key response
-    if [ -z "${DOPPLER_PROJECT}" ] || [ -z "${DOPPLER_CONFIG}" ] || [ -z "${PUSHCUT_NOTIFICATION}" ]; then
-        _log "[WARN] channel pushcut (secondary): UNAVAILABLE; configure MDT_ALERT_DOPPLER_PROJECT, MDT_ALERT_DOPPLER_CONFIG and MDT_ALERT_PUSHCUT_NOTIFICATION explicitly"
-        return 1
-    fi
     if [ ! -x "${DOPPLER_BIN}" ]; then
         _log "[WARN] channel pushcut (secondary): ${DOPPLER_BIN} is not executable"
         return 1
@@ -295,17 +308,19 @@ _urlencode() {
 }
 
 # Fires every channel, primary first, and returns the PRIMARY channel's verdict alone.
-# Secondaries always run, but their failures never determine primary delivery.
+# Secondaries still always run, because they are free and occasionally the fastest way the maintainer
+# notices, but a Pushcut outage or a suppressed notification must never be what decides
+# whether this watchdog run counts as delivered.
 _fire_alert_channels() {
     local title="$1" subject="$2" short_message="$3" body="$4"
     local primary_delivered=1 secondaries_delivered=0
 
     _alert_email "${subject}" "${body}" && primary_delivered=0
 
-    _alert_macos_notification "${title}" "${short_message}" \
-        && secondaries_delivered=$((secondaries_delivered + 1))
-    _alert_pushcut "${title}" "${short_message}" \
-        && secondaries_delivered=$((secondaries_delivered + 1))
+    _alert_macos_notification "${title}" "${short_message}" &&
+        secondaries_delivered=$((secondaries_delivered + 1))
+    _alert_pushcut "${title}" "${short_message}" &&
+        secondaries_delivered=$((secondaries_delivered + 1))
 
     _log "[OK] alert delivery: ${secondaries_delivered} of 2 secondary channels delivered"
 

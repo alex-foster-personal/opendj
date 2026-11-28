@@ -12,7 +12,7 @@
  * a meter feel like DJ hardware rather than a raw level readout.
  *
  * Background and the standards it comes from:
- * (private path)
+ * private-path-redacted
  */
 
 // --------------------------------------------------------------------------
@@ -277,14 +277,14 @@ export function createClipPipCursor(): ClipPipCursor {
 /**
  * The level an R or M press arms, from one channel meter reading.
  *
- * R anchors the channel meter's first red segment, and that meter draws the
- * post-channel-fader `db` through its ballistics (pin 3dc62dbb909c), so R
- * captures that same value. M keeps the channel tap level
- * (METERCAL-03), because it sets a master gain ceiling, not a display anchor.
+ * R anchors the channel meter's first red segment; that meter draws post-
+ * crossfader heard ballistics (`heardDb`, issue #11531), so R captures that
+ * value. M keeps the post-channel-fader tap level (METERCAL-03), because it
+ * sets a master gain ceiling at the strip fader, not a heard-display anchor.
  */
 export function calibrationCaptureDb(
 	kind: 'red' | 'ceiling',
 	reading: { readonly db: number; readonly heardDb: number }
 ): number {
-	return reading.db;
+	return kind === 'red' ? reading.heardDb : reading.db;
 }

@@ -485,7 +485,7 @@ def test_a_local_run_without_repo_asks_gh_and_refuses_when_gh_is_missing(monkeyp
     monkeypatch.setattr(sync, "_resolve", lambda name: None)
     with pytest.raises(sync.PreconditionError, match="no gh on PATH"):
         sync._repo_from("")
-    gh_answer = SimpleNamespace(returncode=0, stdout="private_owner/music-dj-tools\n", stderr="")
+    gh_answer = SimpleNamespace(returncode=0, stdout="maintainer/music-dj-tools\n", stderr="")
     monkeypatch.setattr(sync, "_resolve", lambda name: "/usr/bin/gh")
     monkeypatch.setattr(sync.subprocess, "run", lambda *a, **k: gh_answer)
-    assert sync._repo_from("").slug == "private_owner/music-dj-tools"
+    assert sync._repo_from("").slug == "maintainer/music-dj-tools"

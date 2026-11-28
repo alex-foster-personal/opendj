@@ -51,7 +51,7 @@ def _beatgrid_payload(tags: dict[str, Any]) -> tuple[dict[str, Any], list[float]
     pushed over the 600-line ceiling by this feature landing, and this
     function is the other half of the same ``source`` discriminator contract
     as ``apply_own_beatgrid`` below (spec section 3,
-    ``(private path)`` item 1).
+    ``private-path-redacted`` item 1).
 
     Wire shape on both sides is ``{n, bpm, t}``. Fixed-tempo write-back
     (``apps.sync.analysis_writeback_pqtz``, promotion-gated) maps ``n`` to
@@ -76,7 +76,7 @@ def _beatgrid_payload(tags: dict[str, Any]) -> tuple[dict[str, Any], list[float]
         # well as the own one. A consumer that had to infer the source from
         # which other fields happen to be present would relabel an own payload
         # as rekordbox the moment a field was renamed, and hand it quantize and
-        # Beat Sync by default ((private path)
+        # Beat Sync by default (private-path-redacted
         # item 1). A discriminator only one side states is not a discriminator.
         "source": SOURCE_REKORDBOX,
         "beat_count": len(beats),

@@ -21,6 +21,7 @@ import {
 	DRAG_FALLOFF_STEP_PX
 } from '$lib/rb/drag-sensitivity.svelte';
 import { AUTO_GAIN_ENABLED_SETTING, AUTO_GAIN_TARGET_SETTING } from './auto-gain-setting';
+import { FX_TAIL_DUCK_SETTING } from './fx-tail-duck-setting';
 import { MIDI_ENABLED_SETTING } from './midi-enabled-setting';
 import { CONFIRMATION_SETTINGS } from './confirmation-settings';
 import {
@@ -38,15 +39,19 @@ import { WAVE_ZOOM_SETTINGS } from './wave-zoom-setting';
 import { DEV_UI_SETTING, HIDE_TODO_SETTING } from './dev-ui-setting';
 import { VARIANT_REGISTRY } from './variant-setting';
 import './variant-families';
-import { AUTO_ANALYZE_SETTINGS } from './analysis-settings';
+import { ANALYSIS_SETTINGS } from './analysis-settings';
 import { SHOW_SECTIONS_SETTING } from './show-sections-setting';
 import { SEGMENT_DISPLAY_SETTINGS } from './segment-display-settings';
 import { COMPACT_DECKS_SETTING } from './compact-decks-setting';
+import { STREAMING_SETTING } from './streaming-setting';
+import { START_MENU_SKIP_SETTING } from './start-menu-skip-setting';
+import { FADER_START_SETTING } from './fader-start-setting';
 import { DECK_NUMBER_ART_SETTING } from './deck-number-art-setting';
 import { SPEAKER_AUTO_RECOVER_SETTING } from './speaker-link-setting';
 import { TEMPO_LANE_SETTINGS } from './tempo-lane-setting';
 import { CUE_MARKER_SETTINGS } from './cue-marker-settings';
 import { VOCAL_LANE_SETTING } from './vocal-lane-setting';
+import { CLICK_TRACK_BEATS_SETTING, CLICK_TRACK_PHRASES_SETTING } from './click-track-settings';
 import {
 	PIN_VISIBLE_DAYS_DEFAULT,
 	PIN_VISIBLE_DAYS_MAX,
@@ -150,10 +155,10 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		id: 'library_sidebar_art',
 		label: 'Playlist art in the sidebar',
 		group: 'library',
-		keywords: ['thumbnail', 'cover', 'artwork', 'mosaic', 'spotify', 'tiles', 'grid', 'image'],
+		keywords: ['thumbnail', 'cover', 'artwork', 'mosaic', 'spotify', 'tiles', 'grid', 'image', 'compact', 'cosy', 'density'],
 		title: 'Show a cover tile beside each playlist in the sidebar',
 		detail:
-			'Each playlist row shows a 48 px tile: a 2x2 mosaic of its first four different covers, its one cover, or a note when it has no art. Works in every skin. Default on.',
+			'Cosy: each playlist row shows a 48 px tile (a 2x2 mosaic of its first four different covers, its one cover, or a note when it has no art). Off is the compact list of text rows. The icon at the top of the playlist pane flips the same setting. Works in every skin. Default on.',
 		implemented: true,
 		control: { kind: 'boolean' }
 	},
@@ -182,6 +187,18 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 				'Checked about every 60 s while Open DJ runs. New audio files join the library; a file that disappears is marked missing and comes back on its own. Open DJ only reads these folders and never changes your files.'
 		}
 	},
+	{
+		id: 'recording_quality',
+		label: 'Recording quality',
+		group: 'performance',
+		keywords: ['record', 'recording', 'rec', 'set', 'quality', 'flac', 'wav', 'size', 'format'],
+		title: 'The format a set recording is written in',
+		detail:
+			'Each choice shows its predicted size per hour. Applies to the next recording; recordings already on disk are never changed.',
+		implemented: true,
+		control: { kind: 'recording_quality' }
+	},
+	STREAMING_SETTING,
 	{
 		id: 'library_density',
 		label: 'Library density',
@@ -274,7 +291,7 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		],
 		title: 'How many semitones a track may be shifted to count as compatible',
 		detail:
-			'A track that matches only after a shift shows the shift as a superscript on its key (8A⁻¹) and loads shifted by it. 1 semitone is about a 6% stretch and sounds clean with key lock (Mashup: 3 of 24 keys match, Transition with the default rules: 11 of 24). 2 is about 12%: vocals start to color (Mashup: 5 of 24, Transition with the default rules: 17 of 24). 3 is about 19%: vocals sound chipmunky or muddy and transients smear (Mashup: 7 of 24). Why a semitone: (private path).',
+			'A track that matches only after a shift shows the shift as a superscript on its key (8A⁻¹) and loads shifted by it. 1 semitone is about a 6% stretch and sounds clean with key lock (Mashup: 3 of 24 keys match, Transition with the default rules: 11 of 24). 2 is about 12%: vocals start to color (Mashup: 5 of 24, Transition with the default rules: 17 of 24). 3 is about 19%: vocals sound chipmunky or muddy and transients smear (Mashup: 7 of 24). Why a semitone: private-path-redacted.',
 		implemented: true,
 		control: {
 			kind: 'enum',
@@ -371,6 +388,41 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		implemented: true,
 		control: { kind: 'boolean' }
 	},
+	{
+		id: 'deck_autocue_level',
+		label: 'Auto Cue level',
+		group: 'performance',
+		keywords: ['auto cue', 'autocue', 'au', 'cue', 'silence', 'level', 'db', 'memory', 'load'],
+		title: 'Where a loaded track parks while AU is on',
+		detail:
+			'MEMORY (default): the first memory cue, else the first beat. A dB level: the first point where the track reaches that level, -36 dB (loudest) to -78 dB (quietest).',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'memory', label: 'MEMORY' },
+				{ value: '-36', label: '-36 dB' },
+				{ value: '-42', label: '-42 dB' },
+				{ value: '-48', label: '-48 dB' },
+				{ value: '-54', label: '-54 dB' },
+				{ value: '-60', label: '-60 dB' },
+				{ value: '-66', label: '-66 dB' },
+				{ value: '-72', label: '-72 dB' },
+				{ value: '-78', label: '-78 dB' }
+			]
+		}
+	},
+	{
+		id: 'hot_cue_auto_load',
+		label: 'Hot Cue Auto Load',
+		group: 'performance',
+		keywords: ['hot cue', 'hotcue', 'pads', 'auto load', 'load', 'stored', 'rekordbox'],
+		title: "A loaded track's stored hot cues fill its pads",
+		detail:
+			'On (default): loading a track puts its stored hot cues on the pads. Off: the pads start empty and the stored cues stay saved; a pad you save then works as normal. A change applies from the next load.',
+		implemented: true,
+		control: { kind: 'boolean' }
+	},
 	PREVIEW_BEAT_SYNC_SETTING,
 	AUDIO_ENGINE_SETTING,
 	{
@@ -454,11 +506,14 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 	MIDI_ENABLED_SETTING,
 	AUTO_GAIN_ENABLED_SETTING,
 	AUTO_GAIN_TARGET_SETTING,
-	...AUTO_ANALYZE_SETTINGS,
+	FX_TAIL_DUCK_SETTING,
+	...ANALYSIS_SETTINGS,
 	SHOW_SECTIONS_SETTING,
 	...SEGMENT_DISPLAY_SETTINGS,
 	DECK_NUMBER_ART_SETTING,
 	COMPACT_DECKS_SETTING,
+	START_MENU_SKIP_SETTING,
+	FADER_START_SETTING,
 	SPEAKER_AUTO_RECOVER_SETTING,
 	{
 		id: 'keyboard_preset',
@@ -492,6 +547,8 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 	...TEMPO_LANE_SETTINGS,
 	...CUE_MARKER_SETTINGS,
 	VOCAL_LANE_SETTING,
+	CLICK_TRACK_BEATS_SETTING,
+	CLICK_TRACK_PHRASES_SETTING,
 	{
 		id: 'show_stems',
 		label: 'Stem mini-waveforms',
@@ -502,6 +559,23 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 			'When on, each loaded deck paints one mini-waveform row per stem control (VOCAL, INST, DRUMS) using server peak envelopes. Default off. Same path as the show_stems performance command.',
 		implemented: true,
 		control: { kind: 'boolean' }
+	},
+	{
+		id: 'stem_row_mode',
+		label: 'Stem button mode',
+		group: 'performance',
+		keywords: ['stem', 'stems', 'mute', 'solo', 'active stem', 'vocal', 'acapella'],
+		title: 'What a plain click on a deck stem button does: mute it, or solo it',
+		detail:
+			'Mute (default): a click mutes or unmutes that stem, Shift+click solos it. Solo: a click plays only that stem, a second click on it goes back to all stems, Shift+click mutes. The MUTE / SOLO button at the start of each deck stem row switches it too. Also settable with PUT /api/v1/ui-prefs (stem_row_mode).',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'mute', label: 'Mute' },
+				{ value: 'solo', label: 'Solo' }
+			]
+		}
 	},
 	{
 		id: 'wave_stem_follow',
@@ -586,6 +660,115 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		}
 	},
 	{
+		id: 'master_mono',
+		label: 'Master output mono',
+		group: 'mixer',
+		keywords: ['mono', 'stereo', 'master', 'output', 'pa', 'sum', 'speaker'],
+		title: 'Sum the master output to mono for a mono PA or a single speaker',
+		detail:
+			'On, both master output channels carry half the left plus half the right (club mixer MONO). The headphones and cue stay stereo. Default off (stereo).',
+		implemented: true,
+		control: { kind: 'boolean' }
+	},
+	{
+		id: 'bass_clash_auto_duck',
+		label: 'Bass clash auto-duck (LD)',
+		group: 'mixer',
+		keywords: ['bass', 'clash', 'low', 'duck', 'eq', 'bassline', 'overlap', 'mud', 'auto'],
+		title: 'Turn the non-master deck\'s LOW down while two basslines clash',
+		detail:
+			'The mixer always shows BASS CLASH when two audible decks both carry a strong bassline for 4 beats. On, the non-master deck\'s LOW is also ramped down while the clash lasts and restored when it clears; the master deck is never touched, and moving that LOW knob hands it back to you. Default off, every launch. Same as the LD button and ui-pref bass_clash_auto_duck.',
+		implemented: true,
+		control: { kind: 'boolean' }
+	},
+	{
+		id: 'eq_voicing',
+		label: 'EQ voicing',
+		group: 'mixer',
+		keywords: ['eq', 'voicing', 'corner', 'frequency', 'djm', 'hi', 'mid', 'low', 'isolator'],
+		title: 'Which corner frequencies the channel HI / MID / LOW dials work at',
+		detail:
+			'Current keeps 250 Hz / 1.2 kHz / 5 kHz (the default). DJM uses reference corners of 70 Hz / 1 kHz / 13 kHz. Both cut to -26 dB and boost to +6 dB; changing the set never moves a dial. Same as the eq_voicing performance command.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'current', label: 'Current (250 Hz / 1.2 kHz / 5 kHz)' },
+				{ value: 'djm', label: 'DJM (70 Hz / 1 kHz / 13 kHz)' }
+			]
+		}
+	},
+	{
+		id: 'mic_talkover_mode',
+		label: 'MIC talk over mode',
+		group: 'mixer',
+		keywords: ['mic', 'microphone', 'talk over', 'talkover', 'duck', 'ducking', 'mode'],
+		title: 'How TALK OVER ducks the music while the mic is heard',
+		detail:
+			'Normal turns every channel other than the mic down by the talk over level while the mic carries signal; advanced turns down only their mid range (around 1 kHz). Default normal.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'normal', label: 'Normal' },
+				{ value: 'advanced', label: 'Advanced (mid range)' }
+			]
+		}
+	},
+	{
+		id: 'mic_talkover_level_db',
+		label: 'MIC talk over level',
+		group: 'mixer',
+		keywords: ['mic', 'microphone', 'talk over', 'talkover', 'duck', 'level', 'db'],
+		title: 'How far TALK OVER turns the music down',
+		detail: '-6, -12, -18 (default) or -24 dB while the mic carries signal; it engages in 10 ms, holds 300 ms and releases over 500 ms.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: '-6', label: '-6 dB' },
+				{ value: '-12', label: '-12 dB' },
+				{ value: '-18', label: '-18 dB' },
+				{ value: '-24', label: '-24 dB' }
+			]
+		}
+	},
+	{
+		id: 'master_attenuator_db',
+		label: 'Master attenuator',
+		group: 'mixer',
+		keywords: ['attenuator', 'master', 'output', 'level', 'gain', 'db', 'amp', 'hot'],
+		title: 'A fixed cut under the master volume for a hot amplifier',
+		detail:
+			'0 dB (default), -6 dB or -12 dB applied after the master volume and the calibrated ceiling, so the master slider keeps its resolution. The master meter reads after it.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: '0', label: '0 dB' },
+				{ value: '-6', label: '-6 dB' },
+				{ value: '-12', label: '-12 dB' }
+			]
+		}
+	},
+	{
+		id: 'trim_range_db',
+		label: 'TRIM range',
+		group: 'mixer',
+		keywords: ['trim', 'gain', 'range', 'headroom', 'db', 'rekordbox', 'djm'],
+		title: 'How far the channel TRIM knob boosts above its centre',
+		detail:
+			'+6 dB (default) keeps the TRIM linear in gain, silence to +6 dB. +9 dB matches rekordbox and the DJM mixers: silence to unity at the centre, then linear in dB to +9 dB. Both engines apply the same law; the knob hover reads the trim in dB.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: '6', label: '+6 dB' },
+				{ value: '9', label: '+9 dB (rekordbox, DJM)' }
+			]
+		}
+	},
+	{
 		id: 'mixer_stems',
 		label: 'Mixer stem dials (S)',
 		group: 'mixer',
@@ -621,6 +804,23 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 			options: [
 				{ value: 'center', label: 'Center' },
 				{ value: 'sides', label: 'Sides (mirrored)' }
+			]
+		}
+	},
+	{
+		id: 'sampler_reveal',
+		label: 'Edge sampler reveal',
+		group: 'performance',
+		keywords: ['sampler', 'edge', 'reveal', 'option', 'alt', 'hold', 'hover', 'hide', 'shortcut'],
+		title: 'Wake the edge sampler only while Left Option is held, or on hover alone',
+		detail:
+			'Hold Left Option: an edge wakes only while Left Option is held with the pointer at the window edge, and a deck loop drag still wakes it. Hover: the pointer alone wakes it. Same as the sampler_reveal performance command.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'hold_option', label: 'Hold Left Option' },
+				{ value: 'hover', label: 'Hover' }
 			]
 		}
 	},
@@ -662,7 +862,7 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		keywords: ['deck', 'mirror', 'symmetry', 'deck 2', 'layout', 'right column'],
 		title: 'Mirror deck 2 and 4 main control rows for mixer-facing symmetry',
 		detail:
-			'When on, deck 2 and 4 control row order is reversed horizontally (block order inside each cluster stays the same). Default off.',
+			'When on (default), deck 2 and 4 control row order is reversed horizontally so their core controls sit toward the centre (block order inside each cluster stays the same).',
 		implemented: true,
 		control: { kind: 'boolean' }
 	},
@@ -902,6 +1102,17 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		control: { kind: 'action', action: 'ratings_sync_status' }
 	},
 	{
+		id: 'assistant.oj',
+		label: 'OJ, the assistant',
+		group: 'advanced',
+		keywords: ['oj', 'assistant', 'ai', 'chat', 'model', 'openrouter', 'agent'],
+		title: 'Says whether OJ has a model connected (GET /api/v1/assistant/status). Read only.',
+		detail:
+			'OJ is the app\'s assistant; open him with the OJ button in the top bar. Chat needs a model connected: an OpenRouter key or the Open DJ gateway address and install token in the engine environment.',
+		implemented: true,
+		control: { kind: 'action', action: 'assistant_status' }
+	},
+	{
 		id: 'sync.run_ratings_writeback',
 		label: 'Ratings sync dry run',
 		group: 'sync',
@@ -1000,11 +1211,34 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 	// Taste variants (epic #10045): family modules register via defineVariantSetting and
 	// are imported through ./variant-families above, so ESM evaluates them before this array.
 	...VARIANT_REGISTRY,
+	{
+		id: 'variant.export_picks',
+		label: 'Export variant picks',
+		group: 'advanced',
+		devOnly: true,
+		keywords: ['variant', 'picks', 'dwell', 'export', 'json', 'taste', 'dev'],
+		title: 'Download the local variant pick log and dwell seconds JSON',
+		detail:
+			'Writes variant_picks from rb-ui-prefs plus dwell_s counted only while a deck was playing. Local file only; nothing is sent to the server.',
+		implemented: true,
+		control: { kind: 'action', action: 'variant_picks_export' }
+	},
 
-	// ----- cloudsync ((private path) D5) -------------------------
+	// ----- cloudsync (private-path-redacted D5) -------------------------
 	// Navigation entries to the policy matrix / pin list / overview on /cloudsync.
 	// Full CRUD backing every row there is live at /api/v1/cloudsync/*
 	// (apps/webui/server/routes/cloudsync.py).
+	{
+		id: 'cloud_offload.credentials',
+		label: 'Cloud offload',
+		group: 'cloudsync',
+		keywords: ['cloud', 'offload', 'r2', 'credentials', 'key', 'secret', 'bucket', 'account', 'keychain'],
+		title: 'R2 account, keys and bucket used to offload tracks to the cloud',
+		detail:
+			'Account ID, key ID and bucket are saved in app settings; the secret goes to the macOS Keychain and is never shown again. Test connection makes one real call to the bucket.',
+		implemented: true,
+		control: { kind: 'cloud_offload_credentials' }
+	},
 	{
 		id: 'cloudsync.machines',
 		label: 'CloudSync: machines & asset policy',
@@ -1059,11 +1293,51 @@ export const SETTINGS_CATALOG: readonly SettingDef[] = [
 		group: 'mixer',
 		keywords: ['crossfader', 'curve', 'magic', 'xfade'],
 		title: 'Crossfader blend curve',
-		detail: 'Magic crossfader is live; other curves are placeholders until built.',
+		detail:
+			'Magic (default): equal power, each side -3 dB at centre. Linear: each side falls straight to silence, -6 dB at centre. Sharp cut (scratch): full level to 97 percent of the travel, then a cut by the end. THRU channels ignore the crossfader under either.',
 		implemented: true,
 		control: {
 			kind: 'enum',
-			options: [{ value: 'magic', label: 'magic crossfader' }]
+			options: [
+				{ value: 'magic', label: 'magic crossfader' },
+				{ value: 'linear', label: 'linear' },
+				{ value: 'sharp_cut', label: 'sharp cut' }
+			]
+		}
+	},
+	{
+		id: 'channel_fader_curve',
+		label: 'Channel fader curve',
+		group: 'mixer',
+		keywords: ['fader', 'channel', 'curve', 'volume', 'djm'],
+		title: 'Channel fader gain curve',
+		detail:
+			'Linear (default): gain follows the fader straight. Slow rise: the level stays low and comes in near the top. Fast rise: the level comes in early and levels off near the top. Applies to every channel at once.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'slow', label: 'slow rise' },
+				{ value: 'linear', label: 'linear' },
+				{ value: 'fast', label: 'fast rise' }
+			]
+		}
+	},
+	{
+		id: 'mixer_mode',
+		label: 'Mixer mode',
+		group: 'mixer',
+		keywords: ['mixer', 'mode', 'external', 'internal', 'usb', 'djm', 'outputs', 'extroute', 'routing'],
+		title: 'Internal software mixer, or each deck on its own output pair for a hardware mixer',
+		detail:
+			'External sends each deck in the saved map (Audio I/O panel) to its own USB pair, past the crossfader. Applies at the next engine start; ?extroute= in the address still overrides it for one load. Default internal.',
+		implemented: true,
+		control: {
+			kind: 'enum',
+			options: [
+				{ value: 'internal', label: 'Internal' },
+				{ value: 'external', label: 'External' }
+			]
 		}
 	},
 	{

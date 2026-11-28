@@ -108,6 +108,14 @@ MP3_CBR_LADDER: tuple[int, ...] = (320, 256, 224, 192, 160, 128, 112, 96, 80, 64
 MP3_WHOLE_SET_MIN_KBPS: int = 64
 MP3_RHYTHM_PARTS: frozenset[str] = frozenset({"bass", "drums"})
 MP3_RHYTHM_MIN_KBPS: int = 96
+# STEM-8686 (Wed 4 Nov 2026, supersedes STEM-8231's size rule): every
+# part is at least 256 kbps. Under it the LAME lowpass cuts the parts' sum off
+# from the track above 8 kHz and the maintainer hears the stems as tinny: PR #8424
+# measured 64 kbps CBR parts nulling 3.0 dB in 8-16 kHz against 29.9 dB for
+# lossless parts, and the ~256 kbps library bundles median 17.8 dB. On white
+# noise (the worst case) 192 kbps nulls 7.9 dB and 256 nulls 11.9, so 256 is
+# the lowest rate that clears stem_fidelity's 10 dB pass line.
+MP3_PART_QUALITY_MIN_KBPS: int = 256
 MP3_MPEG1_MAX_KBPS: int = 320
 MP3_MPEG1_MIN_KBPS: int = 32
 # Mirror of stem_encode.SNDFILE_MP3_MAX_COMPRESSION: libsndfile 1.2.2 refuses
@@ -297,13 +305,14 @@ def mp3_whole_set_cbr_kbps(source_kbps: float) -> int:
         raise ValueError(f"source_kbps must be positive, got {source_kbps}")
     ceiling = math.floor(source_kbps / STEM_PART_COUNT)
     fitting = next((cbr for cbr in MP3_CBR_LADDER if cbr <= ceiling), MP3_WHOLE_SET_MIN_KBPS)
-    return max(fitting, MP3_WHOLE_SET_MIN_KBPS)
+    return max(fitting, MP3_WHOLE_SET_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS)
 
 
 def mp3_part_floor_kbps(part: str) -> int:
     """Mirror of stem_size_policy.mp3_part_floor_kbps. The lowest CBR one part may use: 96 kbps for bass and drums (the maintainer,
     Tue 3 Nov 2026, "96k is the one"), 64 kbps for vocals and other."""
-    return MP3_RHYTHM_MIN_KBPS if part in MP3_RHYTHM_PARTS else MP3_WHOLE_SET_MIN_KBPS
+    size_floor = MP3_RHYTHM_MIN_KBPS if part in MP3_RHYTHM_PARTS else MP3_WHOLE_SET_MIN_KBPS
+    return max(size_floor, MP3_PART_QUALITY_MIN_KBPS)
 
 
 def mp3_whole_set_step_down_kbps(rung1_cbr: int, floor_kbps: int = MP3_WHOLE_SET_MIN_KBPS) -> tuple[int, ...]:
@@ -777,8 +786,8 @@ def _assert_mp3_ladder_functions_match(pol: Any, enc: Any) -> None:
     for kbps in (32.0, 47.9, 64.0, 127.9, 128.0, 159.9, 191.9, 192.0, 245.0, 256.0, 320.0, 321.5):
         if pol.mp3_rung2_cbr_kbps(kbps) != mp3_rung2_cbr_kbps(kbps):
             raise SystemExit(f"error: MP3 ladder rung drifted at {kbps} kbps")
-    if (pol.MP3_WHOLE_SET_MIN_KBPS, pol.MP3_RHYTHM_PARTS, pol.MP3_RHYTHM_MIN_KBPS) != (
-        MP3_WHOLE_SET_MIN_KBPS, MP3_RHYTHM_PARTS, MP3_RHYTHM_MIN_KBPS
+    if (pol.MP3_WHOLE_SET_MIN_KBPS, pol.MP3_RHYTHM_PARTS, pol.MP3_RHYTHM_MIN_KBPS, pol.MP3_PART_QUALITY_MIN_KBPS) != (
+        MP3_WHOLE_SET_MIN_KBPS, MP3_RHYTHM_PARTS, MP3_RHYTHM_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS
     ):
         raise SystemExit("error: whole-set part floors drifted from the Modal mirror")
     for part in ("vocals", "drums", "bass", "other"):

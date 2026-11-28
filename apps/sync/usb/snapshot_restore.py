@@ -31,7 +31,7 @@ this run made, and rollback removes an entry only while it is still the same
 inode; anything replaced is left alone and listed as ``cleanup_incomplete``.
 
 CLI: ``python -m apps.sync.usb restore SNAPSHOT DEST`` (see ``__main__``).
-Requirement: USBEXP-12737 (``(private path)``).
+Requirement: USBEXP-12737 (``private-path-redacted``).
 """
 
 from __future__ import annotations

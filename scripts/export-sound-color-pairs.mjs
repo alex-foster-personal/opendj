@@ -2,7 +2,7 @@
 /**
  * Export blind A/B pairs for SWEEP, NOISE and CRUSH sound color voicing (#9807, SNDCOL-05).
  *
- * Spec: (private path) sections 4.2 and 6.
+ * Spec: private-path-redacted sections 4.2 and 6.
  *
  * Calibration clips render ONLY through a real-path renderer: the #9774 fx render harness
  * driving the shipped #9803 SWEEP, #9804 NOISE and #9805 CRUSH kernels. Until those land and

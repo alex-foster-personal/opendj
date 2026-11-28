@@ -39,6 +39,9 @@ Requirements (mini-PRD):
     [if] the first background measurement fails [then] last_refresh_error names it, the next peek retries
   ✔︎ PERF-BOOT-01 a background measurement waits for its gate
     [if] a background_gate is set [then] a refresh runs only after the gate returns
+  ✔︎ PERF-MON16 round 5: the FIRST cached read waits for the first-read gate too
+    [if] a first_read_gate is set and nothing is measured yet [then] the first reader measures only after it returns
+    [if] more readers arrive while it waits [then] still exactly one measurement
 """
 from __future__ import annotations
 
@@ -81,6 +84,7 @@ class CoverageCache:
         clock: Callable[[], float] = time.monotonic,
         spawn: Callable[[Callable[[], None]], None] = _spawn_daemon,
         background_gate: Callable[[], None] | None = None,
+        first_read_gate: Callable[[], None] | None = None,
     ) -> None:
         self._max_age_s = max_age_s
         self._clock = clock
@@ -88,6 +92,10 @@ class CoverageCache:
         #: Waited on by a BACKGROUND measurement before it starts (PERF-BOOT-01: the
         #: engine boot grace); a reader that measures in its own thread never waits.
         self._background_gate = background_gate
+        #: Waited on by the first cached reader before it measures (PERF-MON16 round 5): at
+        #: engine boot the whole-library measurement ran beside the launch's library index and
+        #: slowed it about 3x; the engine passes its boot grace, which the first index ends.
+        self._first_read_gate = first_read_gate
         self._changed = threading.Condition()
         self._fields: Fields | None = None
         self._measured_at = 0.0
@@ -127,6 +135,8 @@ class CoverageCache:
                 return self._reading()
             self._measuring = True
         try:
+            if self._first_read_gate is not None:
+                self._first_read_gate()
             fields = compute()
         except BaseException:
             with self._changed:

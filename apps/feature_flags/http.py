@@ -7,8 +7,9 @@ nothing else outside the package may.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from apps.feature_flags import (
@@ -17,6 +18,7 @@ from apps.feature_flags import (
     store_build_refusal,
     store_profile_is_source,
 )
+from apps.feature_flags.persistence import FlagFileError, FlagWriteRefused, write_override
 from apps.feature_flags.profiles import selected_profile
 from apps.shared.engine_app_state import require_app_state
 from apps.shared.sandbox import is_sandboxed
@@ -150,3 +152,43 @@ def read_flags(request: Request) -> FlagsOut:
         ),
     )
     return flags_out_from_store(store, sandboxed=_process_is_sandboxed())
+
+
+class FlagOverrideIn(BaseModel):
+    """``value``: true or false to override, null to remove the override (back to the default)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    value: bool | None
+
+
+class FlagOverrideOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    flag_id: str
+    #: The override now stored in the file; null means none (the flag is at its default).
+    override: bool | None
+    path: str
+    #: Always ``next_start``: flags are read once at engine start, by design.
+    applies: str
+
+
+def set_flag_override(store: FlagStore, flag_id: str, value: bool | None) -> FlagOverrideOut:
+    """Write one override to the file this process resolved at boot. Refusals become 409."""
+    declared = frozenset(flag.flag_id for flag in store.snapshot())
+    try:
+        result = write_override(Path(store.path), declared, flag_id, value)
+    except (FlagWriteRefused, FlagFileError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return FlagOverrideOut.model_validate(result)
+
+
+@flags_router.put("/{flag_id}", response_model=FlagOverrideOut)
+def put_flag_override(flag_id: str, body: FlagOverrideIn, request: Request) -> FlagOverrideOut:
+    """Set or clear ONE per-machine override (issue 15163). Takes effect at the next engine start."""
+    store = require_app_state(
+        request,
+        "feature_flags",
+        missing="feature flags are not mounted on app.state.feature_flags; the boot step that resolves the flag file did not run",
+    )
+    return set_flag_override(store, flag_id, body.value)

@@ -9,7 +9,7 @@
 #
 # Hunk-level classification (PERFBATCH-07, scripts/perf/perfbatch_hunks.py)
 # runs AFTER this policy: a pipeline path is a mutation only when its diff
-# holds a changed line outside the allowlist in (private path).
+# holds a changed line outside the allowlist in private-path-redacted.
 
 [pipeline]
 # A diff under one of these needs idle plus quality-ok markers unless every
@@ -35,12 +35,15 @@ prefixes = [
 # logic at all. Prefer the hunk allowlist over adding here; an entry here
 # blinds the gate to EVERY future edit of that file.
 #
-# - apps/stems/live_capability.py, live_capability_api.py: install-time
+# - apps/stems/live_capability.py, live_capability_api.py, live_capability_cli.py: install-time
 #   machine capability (LATENCY-04). Benchmarks once, persists a JSON record,
-#   exposes a read-only route. Not a throughput or latency pipeline.
+#   exposes read-only HTTP/CLI decisions. Not a throughput or latency pipeline.
 # - apps/stems/inventory.py, inventory_report.py: read-only bundle discovery
 #   and reporting for migration or coverage; never separates audio or changes
 #   farm throughput (issue #11402 default_roots is store lists only).
+# - apps/stems/store_trim.py: read-only dry-run store trim reporting (issue
+#   #11537); classifies and measures reclaimable bytes, never deletes or
+#   re-encodes stems in this issue.
 # - apps/stems/live_worker.py: unused control-plane scheduling reservation only;
 #   no inference implementation or runtime callers. Remove this exemption
 #   before integrating a production caller or inference logic (issue #12448).
@@ -53,8 +56,10 @@ prefixes = [
 exempt = [
   "apps/stems/live_capability.py",
   "apps/stems/live_capability_api.py",
+  "apps/stems/live_capability_cli.py",
   "apps/stems/inventory.py",
   "apps/stems/inventory_report.py",
+  "apps/stems/store_trim.py",
   "apps/stems/live_plan.py",
   "apps/stems/live_worker.py",
   "apps/stems/stem_mp4.py",
@@ -66,13 +71,13 @@ exempt = [
 # diff made only of these prints "OK -- measurement-only (declared prefix)".
 #
 # - scripts/perf/, tests/perf/, tests/fixtures/perf/, docs/perf/,
-#   (private path): the perf program itself.
+#   private-path-redacted: the perf program itself.
 # - .planning/REQUIREMENTS.md, reqs.json, justfile,
 #   .github/workflows/perfbatch-gate.yml: requirement and gate plumbing.
-# - (private path)/, (private path)/, tests/agentic_testing/:
+# - private-path-redacted/, private-path-redacted/, tests/agentic_testing/:
 #   AGT-01 (issue #2123) luna primer plus persona checker. Neither path
 #   changes stems or lyrics throughput or latency.
-# - (private path)/, specs/: written records.
+# - private-path-redacted/, specs/: written records.
 #
 # PERF-UI-01 (issue #2303), the short-viewport /performance layout, needs no
 # entry: its paths are outside every pipeline prefix already.
@@ -81,15 +86,15 @@ prefixes = [
   "tests/perf/",
   "tests/fixtures/perf/",
   "docs/perf/",
-  "(private path)",
+  "private-path-redacted",
   ".planning/REQUIREMENTS.md",
   "reqs.json",
   "justfile",
   ".github/workflows/perfbatch-gate.yml",
-  "(private path)/",
-  "(private path)/",
+  "private-path-redacted/",
+  "private-path-redacted/",
   "tests/agentic_testing/",
-  "(private path)/",
+  "private-path-redacted/",
   "specs/",
 ]
 

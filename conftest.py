@@ -54,14 +54,14 @@ os.environ["MUSIC_DJ_AUTO_ANALYZE"] = "off"
 # `git bisect run`, `git rebase --exec` and git hooks export GIT_DIR to their child, so a test that
 # builds a temp repo with `git -C <tmp> ...` would commit into the CALLER's repo: on Wed 11 Nov 2026
 # a bisect probe moved a worktree's local `main` onto a fixture commit and created a branch `pr`.
-# (private path) pins this.
+# private-path-redacted pins this.
 for _git_repo_var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"):
     os.environ.pop(_git_repo_var, None)
 
 import pytest
 
 # Register the reqs plugin (coverage-matrix.md writer + --live-db gate), and the
-# SMARTEST-CI tier plugins ((private path) round 6a). They are registered
+# SMARTEST-CI tier plugins (private-path-redacted round 6a). They are registered
 # HERE and not with `-p` on the command line because `.venv/bin/pytest` (the
 # console script ci.yml runs) does not put the checkout on sys.path, so
 # `-p scripts.x` dies with "No module named 'scripts'" before any option is
@@ -157,7 +157,7 @@ def rb_plain_db_path() -> Path:
     Resolution goes through ``apps.sync.usb.pioneer.fixture_resolver`` rather than a
     hard-coded path, because this fixture is leaving the repository: it
     carries real track titles, real Spotify IDs and real filesystem paths
-    from the maintainer's library ((private path), blocker 2).
+    from the maintainer's library (private-path-redacted, blocker 2).
     The resolver prefers the committed directory when it is present and
     falls back to the ``rekordbox.extern`` marker afterwards, so this keeps
     working on both sides of the history rewrite with no flag day.
@@ -182,7 +182,7 @@ def rb_plain_db_path() -> Path:
             "sitting in tests/fixtures/rekordbox/ once that directory is no "
             "longer tracked (`.gitignore` guards against re-adding it, but "
             "the file would still carry real track titles, Spotify IDs and "
-            "filesystem paths -- see (private path) "
+            "filesystem paths -- see private-path-redacted "
             "blocker 2)."
         )
     if not candidate.is_file():

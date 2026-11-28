@@ -102,6 +102,15 @@ LIBRARY_ORG_COLUMN_DOCS: dict[str, dict[str, str]] = {
             "created_by": "Undo session or actor that created the edit.",
         }
     ),
+    "track_user_value": _with_sync(
+        {
+            "track_id": "Primary key part: the track (tracks.stable_id).",
+            "field": "Primary key part: one of title, artist, key, bpm, genre, comment, composer, label, year, energy.",
+            "value_json": "The user's value as JSON: text, a list of artists, a number or a Camelot key.",
+            "set_at": "When the user set this value.",
+            "set_by": "Undo session or actor that set it.",
+        }
+    ),
     "library_completeness_config": {
         "id": "Singleton primary key; always 1.",
         "expect_hq_stems_and_lyric_match": (

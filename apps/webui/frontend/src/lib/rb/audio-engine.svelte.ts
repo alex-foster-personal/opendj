@@ -1,20 +1,9 @@
-// MOD-ZONE: RED | (private path)
-import { _controlSegmentAt, _emptyRuntime, type _DeckProcessor, type _DeckRuntime, type DeckTransportClock } from '$lib/rb/deck-runtime';
+// MOD-ZONE: RED | private-path-redacted
+import { registerWebAudioDeckStrips } from '$lib/rb/wave-eq-webaudio-source.svelte';
+import { _controlSegmentAt, _emptyRuntime, createDeckReverseController, type _DeckProcessor, type _DeckRuntime, type DeckTransportClock } from '$lib/rb/deck-runtime';
 import { truncateAtOutPoint } from '$lib/rb/edit-window-buffer';
 export { installAutomaticRejoinRunner, type AutomaticRejoinRunner } from './automatic-handoff-runners';
-import {
-	SILENT_METER_READING,
-	createMasterMeterSource,
-	masterMeterReading,
-	metersUnavailable,
-	onMetersUnavailableChange,
-	meterClockMs,
-	releaseMasterMeterTap,
-	readMeterTap,
-	type MeterReading,
-	type MeterTap,
-	type MeterTapSource
-} from '$lib/rb/meter-tap';
+import { SILENT_METER_READING, createMasterMeterSource, masterMeterReading, metersUnavailable, onMetersUnavailableChange, meterClockMs, releaseMasterMeterTap, readMeterTap, type MeterReading, type MeterTap, type MeterTapSource } from '$lib/rb/meter-tap';
 /**
  * Client-side Web Audio engine for the /performance rekordbox-parity build
  * (build unit: audio-engine). Implements the AudioEngine contract from
@@ -55,8 +44,9 @@ import {
  *     [if] a requested loop already fits [then] its endpoints stay exact
  *     [if] a requested loop starts at decoded duration [then ⛔️] RangeError
  *   ✔︎ Pitch: setPitch validates 0 < ratio and that it fits the selected
- *     +-8 / +-16 / WIDE range; rebases the clock so position stays correct.
+ *     +-6 / +-10 / +-16 / WIDE range; rebases the clock so position stays correct.
  *     [if] setPitch(1.2) while range is 16 [then ⛔️] RangeError
+ *     [if] setPitchRange(6) while pitch is 1.12 [then] pitch clamps to 1.06
  *   ✔︎ Mixer: TRIM / 3-band EQ / channel fader / crossfader (A-B assign
  *     matrix with THRU bypass) / master all drive real AudioNodes.
  *   ✔︎ ✅ 🎯 Presented transport: active position/audible state comes from an
@@ -126,7 +116,8 @@ import {
 	withPauseOrigin
 } from '$lib/rb/unexpected-pause-report';
 import { notifyPerformanceArmedContextReset } from '$lib/rb/performance-armed-context-reset';
-import { buildDeckChannelGraph, recreateFromEngineAccess, type DeckChannelNodes as _ChannelNodes, masterSilenceIsCommanded, masterBusSilenceIsCommanded, masterBusPathGain, autoGainLinear, parseDjOutputProfile, resolveDjOutputProfile, wireAudioOutputTopology, type DjOutputProfile, clearDjOutputResolution, publishDjOutputResolution, ENGINE_RECOVERED_PRESS_PLAY, GRAPH_REBUILD_EXHAUSTED_MESSAGE, GRAPH_REBUILD_RETRY_DELAYS_MS, planResumeAfterRebuild, rebuildGraphWithRetries, reattachingDeckMessage, markEngineRecoveryStop , applyColorKnob, applyTrimStage, publishDeckAutoGain, registerAutoGainApplier, settleTrackAutoGain , setDeckAutoGainUserOffset , setAutoGainLiveGuard, deckAutoGain, freshTrackAutoGain } from '$lib/rb/deck-channel-graph';
+import { registerTrimRangeApplier } from '$lib/rb/trim-law';
+import { buildDeckChannelGraph, recreateFromEngineAccess, createGraphRebuildRetryController, type DeckChannelNodes as _ChannelNodes, masterSilenceIsCommanded, masterBusSilenceIsCommanded, masterBusPathGain, autoGainLinear, parseDjOutputProfile, resolveDjOutputProfile, resolveEngineAudioRouting, applyAudioOutputMode, resolveOutputTopologyPrecedence, wireAudioOutputTopology, type DjOutputProfile, clearDjOutputResolution, publishDjOutputResolution, publishPerformanceAudioRouting, ENGINE_RECOVERED_PRESS_PLAY, markEngineRecoveryStop, applyColorKnob, applyTrimStage, publishDeckAutoGain, registerAutoGainApplier, settleTrackAutoGain , setDeckAutoGainUserOffset , setAutoGainLiveGuard, deckAutoGain, freshTrackAutoGain, registerEqVoicingApplier, attachRoomSpeakersNode } from '$lib/rb/deck-channel-graph';
 import { FILTER_APPLY_KIND, FADER_APPLY_KIND, XFADER_APPLY_KIND, STEM_MUTE_APPLY_KIND, STEM_SOLO_APPLY_KIND, applyEqRamp, armSeekPresentedFromPressMark, logEqApply, logMixerApply, measurePressToScheduleMs, outputLatencyIfDevice, scheduleRowFacts, watchOutputDevice } from '$lib/rb/press-stamp';
 import {
 	fetchAnlz,
@@ -138,6 +129,7 @@ import {
 } from '$lib/rb/api-rb';
 import { normalizeRating } from '$lib/rating';
 import { retryDeckStems, stemsBlockedState } from '$lib/rb/stem-hydrate-wait';
+import { planBeatLoop, type BeatLoopRange } from '$lib/player/transport/beat-loop-plan';
 import type { AnlzWithVocals, DemucsStemPart, HotCueSlotState, Track } from '$lib/rb/api-rb';
 import {
 	anlzMatchesConfirmedSource,
@@ -240,15 +232,19 @@ import { applyTrackLoadChannelReset, captureStemCarry } from '$lib/rb/track-load
 import { clearLoadedTrackFields } from '$lib/rb/loaded-track-fields';
 import type { AnlzBeat, AnlzData } from '$lib/rb/anlz-types';
 import type { AudioEngine, DeckLoadOptions, MasterMode, MasterReason } from '$lib/rb/audio-engine-types';
-import { markSyncJoinPress, parseExternalRouting, type DeckId } from '$lib/rb/deck-slots';
+import { markSyncJoinPress, type DeckId } from '$lib/rb/deck-slots';
+import { clearExternalRoutingLive, extrouteQueryFor, resolveExternalRouting, setExternalRoutingLive } from '$lib/rb/external-routing-live';
 import { buildDeckAudioSnapshot, estimateDeckPcmBytes } from '$lib/rb/deck-audio-snapshot';
 import type { DeckAudioSnapshot, DeckState, LoopState, QuantizeGrid, SyncMode } from '$lib/rb/deck-state-types';
 import type { HotCueSlot } from '$lib/rb/hot-cue-types';
 import { planMemoryCueCall, type MemoryCueCallDirection, type MemoryCueCallPlan } from '$lib/rb/memory-cue-call';
 import { hotCuesFromSlots as _hotCuesFromSlots } from '$lib/rb/hot-cue-from-anlz';
+import { holdStoredHotCues, visibleHotCueSlots } from '$lib/rb/hot-cue-auto-load';
 import { REAL_CONTEXT_WAIT_CLOCK, waitForAdvancingContextTime, type ContextTimeSource, type ContextWaitClock } from '$lib/player/transport/context-time-wait';
-import type { CrossfaderAssign, EqBand, MixerChannelState, MixerState } from '$lib/rb/mixer-types';
-import { crossfaderGainFor } from '$lib/rb/crossfader-gain-law';
+import type { CrossfaderAssign, EqBand, MixerChannelState, MixerState, PerformanceAudioOutputMode } from '$lib/rb/mixer-types';
+import { liveCrossfaderGainFor, onCrossfaderCurveLawChange } from '$lib/rb/crossfader-gain-law';
+import { liveChannelFaderGainFor, onChannelFaderCurveLawChange } from '$lib/rb/channel-fader-gain-law';
+import { bindEngineTempoTrim } from '$lib/rb/engine-tempo-trim';
 import type { StemControl, StemDeckState } from '$lib/rb/stem-types';
 import {
 	assertUnitRange,
@@ -259,7 +255,7 @@ import {
 	eqDbFromKnob,
 	masterDelaySeconds,
 	PARAM_SMOOTH_S,
-	PITCH_RANGES
+	PITCH_RANGES, clampRatioToPitchRange
 } from '$lib/player/constants';
 import type { PitchRange } from '$lib/player/constants';
 import {
@@ -327,7 +323,10 @@ import {
 } from '$lib/player/key/camelot';
 import type { CamelotKey, KeyLadderRow, KeySyncMode, KeySyncStatus } from '$lib/player/key/camelot';
 import { abandonDeckRoll, clearDeckRoll, executeDeckRoll } from '$lib/rb/deck-roll-commands';
+import { clearDeckSlipHold, createDeckSlipHoldPortForAudioEngine, deckSlipHoldKind, executeSetSlip, notePauseHold, pauseHoldExitsLoop, pressSlipHotCue, recordSlipTempoBoundary, releaseSlipHotCue, slipHiddenPositionAt, takePauseHold } from '$lib/rb/deck-slip-hold';
 import { createDeckRollPortForAudioEngine, type DeckRollPort } from '$lib/rb/deck-roll-engine-port';
+import { masterCeilingMultiplier, setMasterCeiling } from '$lib/rb/master-attenuator';
+import { dropMasterStages, wireMasterStages } from '$lib/rb/master-stages';
 import {
 	disarmSafetyLoopOnExplicitExit,
 	exactBeatLoopRangeMs,
@@ -335,7 +334,6 @@ import {
 	activeLoopSafetySlot,
 	safetyLoopToEngage,
 	playbackReachedSafetyLoopOut,
-	freshFourBeatAnchorMs,
 	quantizedLoopEndpointsMs,
 	gridSeekDecisionMs, loopGridBeats,
 	quantizedPositionMs,
@@ -370,7 +368,6 @@ export { stretchScheduleChange };
 import { createWebAudioPhaseLock } from './phase-lock-webaudio';
 import { rustMode } from '$lib/audio-engine/rust-mode.svelte';
 import {
-	_effectivePresentedScheduleAt,
 	acknowledgePresentedTransportSchedule,
 	createPresentedTransportTimeline,
 	createSlipAnchor,
@@ -383,6 +380,7 @@ import {
 	rebaseSlipAnchor,
 	setPausedTransportTimelineCursor,
 	shouldActivateSlip,
+	slipAnchorAtProjection,
 	slipHiddenPositionSec,
 	slipHiddenPositionWithTempoBoundaries,
 	slipTempoBoundariesAfterAnchor
@@ -400,6 +398,7 @@ import {
 	bindAudioEngineStemRouting,
 	_drainPendingStemUpgrade,
 	_engageHeldNeutralStems,
+	_heldOrEngagingStems,
 	_landHeldStems,
 	_releasePendingStemUpgrade,
 	_upgradeDeckStems,
@@ -476,7 +475,7 @@ let _masterMuteGain: GainNode | null = null;
  * owns its delayTime; the engine only wires it. */
 let _masterDelay: DelayNode | null = null;
 let _externalMerger: ChannelMergerNode | null = null, _externalRouteAnalyser: AnalyserNode | null = null; // #1642: taps _externalMerger, which bypasses _masterGain
-let _externalRouting: ReadonlyMap<DeckId, number> | null = null; // the live ?extroute= deck map, for the silence check
+let _externalRouting: ReadonlyMap<DeckId, number> | null = null, _externalMixerWired = false; // the live deck map, for the silence check; #11690: post-stem USB pairs past every software stage
 let _djOutputNodes: AudioNode[] = [];
 let _djOutputProfileActive: DjOutputProfile | null = null;
 let _rafId: number | null = null;
@@ -486,21 +485,9 @@ const _quantizedLaunchAt: Record<DeckId, number | null> = { 1: null, 2: null, 3:
 // without riding every transport tick (PERF-GRID-03).
 let _masterMode: MasterMode = $state('auto');
 let _masterReason: MasterReason = null;
-/**
- * #1475 M enforcement: a static gain ceiling, not a limiter. `_ceilingDbfs` is
- * the level captured by the M control at some tap; enabling it attenuates
- * `_masterGain` by a fixed amount so 0 dBFS (full scale) lands at that
- * captured level instead. It never boosts, and it never reads the current
- * signal, so there is no attack/release and nothing here colors the sound -
- * disabling removes the attenuation exactly. See audio-engine-types.ts for
- * the rationale against a look-ahead limiter.
- */
-let _ceilingDbfs: number | null = null;
-let _ceilingEnabled = false;
-
+/** Everything under the master volume: the #1475 ceiling and the issue #10098 master attenuator (master-attenuator.ts). */
 function _ceilingGainMultiplier(): number {
-	if (!_ceilingEnabled || _ceilingDbfs === null) return 1;
-	return Math.min(1, 10 ** (_ceilingDbfs / 20));
+	return masterCeilingMultiplier(uiPrefs.master_attenuator_db);
 }
 /** Monotonic engine-session id, bumped by dispose(). Deck loadTokens cannot
  * carry a guard across a route remount: dispose() installs a fresh
@@ -560,7 +547,7 @@ export function isDeckExternallyRouted(deck: DeckId): boolean {
  * the watchdog's source gate would expect more signal than the bus carries
  * (Codex P1, PR #6829). */
 export function deckMasterBusGain(deck: DeckId): number {
-	return masterBusPathGain(mixerState, deck, _externalRouting, _ceilingGainMultiplier()) * autoGainLinear(deck);
+	return masterBusPathGain(mixerState, deck, _externalRouting, _ceilingGainMultiplier(), _externalMixerWired, uiPrefs.trim_range_db) * autoGainLinear(deck);
 }
 
 /** Test seam: live channel-fader gain after setFader, null when the graph is absent. */
@@ -569,6 +556,11 @@ export function peekDeckFaderGain(deck: DeckId): number | null {
 	if (nodes === null) return null;
 	return nodes.fader.gain.value;
 }
+/** Test seam: post-fader gain node for sidechain keying (echo-out tail duck). */
+export const peekDeckChannelFader = (deck: DeckId): GainNode | null => _rt[deck].nodes?.fader ?? null;
+/** BASSCLASH-17102: the deck's pre-EQ trim output, tapped by the live bass clash detector; null with no web graph. */
+export const peekDeckTrimTap = (deck: DeckId): { context: AudioContext; node: GainNode } | null => { const node = _rt[deck].nodes?.trim; return _ctx === null || node === undefined ? null : { context: _ctx, node }; };
+registerWebAudioDeckStrips((deck) => _rt[deck].nodes); // WAVE-EQ-16447: waveforms follow this engine's real strip (getFrequencyResponse)
 
 /** Master output level. The tap, the silent fallback and the "what does red
  * mean here" contract all live in meter-tap.ts; the engine supplies only the
@@ -577,11 +569,7 @@ export function peekMasterMeterReading(): MeterReading {
 	return masterMeterReading(meterClockMs());
 }
 
-/** CUEOUT-14: the live room delay line, null until the graph exists. Read by
- * loopback checks that want to prove the LAST node before the destination is
- * the delay; nothing else may write its delayTime (player/headphones.ts owns it). */
-/** SET-12: the bus the set recorder taps (post master fader, never the cue),
- * building the graph first when `build`; null while there is none. */
+/** SET-12 / CUEOUT-14: set-recorder tap or room delay line (player/headphones.ts owns delayTime). */
 export function masterMixTapPoint(build: boolean): { context: AudioContext; node: GainNode } | null {
 	if (build) _ensureGraph();
 	return _ctx && _masterGain && { context: _ctx, node: _masterGain };
@@ -627,7 +615,7 @@ bindAudioEngineSilenceProbes({
 		externalRouteAnalyser: _externalRouteAnalyser,
 		profile: _djOutputProfileActive,
 		externallyRouted: _externalRouting,
-		masterCeilingGain: _ceilingGainMultiplier()
+		masterCeilingGain: _ceilingGainMultiplier(), externalMixerWired: _externalMixerWired
 	})
 });
 
@@ -638,6 +626,7 @@ const _positionAnchor: Record<DeckId, RecordedAnchor | null> = { 1: null, 2: nul
 const _steps = new ScheduledSteps(() => _ctx?.currentTime ?? null);
 const _applyTrimGain = (deck: DeckId): void => applyTrimStage(_rt[deck].nodes, mixerState.channels[deck].trim, deck, _setParam);
 registerAutoGainApplier(_applyTrimGain); // AUTOGAIN-02: a published auto gain reaches this deck's trim stage
+registerTrimRangeApplier(() => DECK_IDS.forEach(_applyTrimGain)); // #10108: a TRIM range change re-applies every trim stage
 
 function _setParam(param: AudioParam, value: number): void {
 	if (_ctx === null) throw new Error('audio graph not initialised');
@@ -653,45 +642,43 @@ function _setParam(param: AudioParam, value: number): void {
 // belong to the hardware mixer. Unrouted decks stay on the internal master,
 // which in this mode feeds ONLY the headphone monitor.
 
-/** Bug #58: decks a failed rebuild is still trying to re-attach (buffer and identity kept). */
-const _reattachingDecks = new Set<DeckId>();
-/** Bug #58: re-attaching decks that were playing when the rebuild failed (the resume plan reads it). */
-const _reattachWasPlaying = new Set<DeckId>();
-let _rebuildChain: Promise<void> | null = null;
-let _rebuildRetryDelaysMs: readonly number[] = GRAPH_REBUILD_RETRY_DELAYS_MS;
-let _rebuildRetrySleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** Bug #58: one controller owns the retry chain for this engine lifetime. */
+const _graphRebuildRetryController = createGraphRebuildRetryController({
+	deckIds: DECK_IDS,
+	runtime: (deck) => _rt[deck],
+	state: (deck) => deckStates[deck],
+	contextState: () => _ctx?.state ?? 'uninitialized',
+	autoPlayEnabled: () => uiPrefs.auto_play_enabled,
+	setStretchAddModuleTimeoutMs,
+	resetStretchAddModuleTimeoutMs,
+	injectStretchAddModuleFailures,
+	recreateGraphKeepingDecks: _recreateGraphKeepingDecks,
+	resumeContext: async () => {
+		await _resumeContext();
+	},
+	createPresentedTransportTimeline,
+	recordUnexpectedPause,
+	withPauseOrigin,
+	recordDeckStopOf,
+	recordPerfEvent,
+	recordProcessorFailure: _recordProcessorFailure,
+	markEngineRecoveryStop,
+	play: (deck) => engine.play(deck)
+});
 
-/**
- * Issue #2155: new AudioContext plus re-attached decks after output position stall.
- * Bug #58 (refines IOPIN-12): a failed attempt keeps the decks loaded and retries
- * at about 15 s, 30 s and 60 s; only exhausted retries unload. One chain at a time:
- * a stall during the retries joins the chain in flight.
- */
+/** Issue #2155: new AudioContext plus re-attached decks after output position stall. */
 function rebuildAudioGraphKeepingDecks(): Promise<void> {
-	if (_rebuildChain !== null) return _rebuildChain;
-	const chain = rebuildGraphWithRetries({
-		rebuildOnce: (addModuleTimeoutMs) => _rebuildAudioGraphOnce(addModuleTimeoutMs),
-		onRetryScheduled: (input) => _markDecksReattaching(input),
-		onRecovered: ({ attempt }) => _finishReattach(attempt),
-		onExhausted: (error) => _unloadDecksOrphanedByFailedRebuild(error),
-		sleep: (ms) => _rebuildRetrySleep(ms),
-		delaysMs: _rebuildRetryDelaysMs
-	}).finally(() => {
-		if (_rebuildChain === chain) _rebuildChain = null;
-	});
-	_rebuildChain = chain;
-	return chain;
+	return _graphRebuildRetryController.rebuildAudioGraphKeepingDecks();
 }
 
-/** Bug #58 fault drill (agent parity: IPC `drillGraphRebuild`): fail the next N addModule calls, then rebuild. */
+/** Bug #58 fault drill (agent parity: IPC `drillGraphRebuild`). */
 export function drillGraphRebuild(input: { fail_add_module: number }): Promise<void> {
-	injectStretchAddModuleFailures(input.fail_add_module);
-	return rebuildAudioGraphKeepingDecks();
+	return _graphRebuildRetryController.drillGraphRebuild(input);
 }
 
 /** Bug #58: which decks are waiting on a rebuild retry. */
 export function reattachingDecks(): DeckId[] {
-	return DECK_IDS.filter((deck) => _reattachingDecks.has(deck));
+	return _graphRebuildRetryController.reattachingDecks();
 }
 
 /** TEST-ONLY: shorten or control the retry schedule. Returns the restore. */
@@ -699,28 +686,12 @@ export function _configureGraphRebuildRetriesForTests(input: {
 	delaysMs?: readonly number[];
 	sleep?: (ms: number) => Promise<void>;
 }): () => void {
-	const previous = { delays: _rebuildRetryDelaysMs, sleep: _rebuildRetrySleep };
-	if (input.delaysMs !== undefined) _rebuildRetryDelaysMs = input.delaysMs;
-	if (input.sleep !== undefined) _rebuildRetrySleep = input.sleep;
-	return () => {
-		_rebuildRetryDelaysMs = previous.delays;
-		_rebuildRetrySleep = previous.sleep;
-	};
+	return _graphRebuildRetryController.configureRetryPolicy(input);
 }
 
 /** TEST-ONLY: read the AUDFID-03 master tap handle (iopin-12-fidelity-tap-teardown). */
 export function _fidelityTapForTests(): MasterStereoTap | null {
 	return _fidelityTap;
-}
-
-async function _rebuildAudioGraphOnce(addModuleTimeoutMs: number): Promise<void> {
-	setStretchAddModuleTimeoutMs(addModuleTimeoutMs);
-	try {
-		await _recreateGraphKeepingDecks();
-	} finally {
-		resetStretchAddModuleTimeoutMs();
-	}
-	await _resumeContext();
 }
 
 async function _recreateGraphKeepingDecks(): Promise<void> {
@@ -776,117 +747,19 @@ async function _recreateGraphKeepingDecks(): Promise<void> {
 	});
 }
 
-/** Decks a failed attempt left with a buffer but no processor. */
-function _decksWithoutProcessor(): DeckId[] {
-	return DECK_IDS.filter((deck) => _rt[deck].audioBuffer !== null && _rt[deck].processor === null);
-}
-
-/**
- * Bug #58: a failed rebuild attempt with retries left. Keep the buffer and track
- * identity, stop the transport where it is, and say on the deck that it is
- * re-attaching. A stop this causes is tagged as an engine-recovery stop so
- * AutoPlay stays armed.
- */
-function _markDecksReattaching(input: { retry: number; of: number; delay_ms: number; error: unknown }): void {
-	const message = reattachingDeckMessage(input);
-	const cause = input.error instanceof Error ? input.error.message : String(input.error);
-	let stoppedPlayingDeck = false;
-	for (const deck of _decksWithoutProcessor()) {
-		const st = deckStates[deck];
-		const rt = _rt[deck];
-		if (!_reattachingDecks.has(deck)) {
-			if (rt.desiredActive || st.playing) {
-				stoppedPlayingDeck = true;
-				_reattachWasPlaying.add(deck);
-				recordDeckStopOf(st, 'engine'); // PLAY-18
-			}
-			recordUnexpectedPause({
-				cause: 'worklet-error',
-				deck,
-				position_ms: st.position_ms,
-				context_state: _ctx?.state ?? 'uninitialized',
-				decoded_duration_ms: st.duration_ms,
-				metadata_duration_ms: rt.metadataDurationMs,
-				cause_error: input.error
-			});
-		}
-		_reattachingDecks.add(deck);
-		rt.pending = [];
-		rt.desiredActive = false;
-		rt.controlActive = false;
-		rt.presentation = createPresentedTransportTimeline(st.position_ms / 1000);
-		rt.nextScheduleRevision = 0;
-		withPauseOrigin('worklet', () => {
-			st.playing = false;
-			st.audible = false;
-			st.transport_pending = false;
-			st.processor_error = message;
-		});
-	}
-	if (stoppedPlayingDeck) markEngineRecoveryStop('graph-rebuild-failed');
-	recordPerfEvent(
-		'audio-graph-rebuild-retry',
-		`audio graph rebuild failed (${cause}); decks kept loaded, ${message}`,
-		null,
-		'error'
-	);
-}
-
-/** Bug #58: an attempt succeeded. Re-attached decks drop their "reattaching" error and stay paused. */
-function _finishReattach(attempt: number): void {
-	for (const deck of [..._reattachingDecks]) {
-		if (_rt[deck].processor !== null && deckStates[deck].processor_error?.startsWith('audio engine restarting') === true) {
-			deckStates[deck].processor_error = null;
-		}
-	}
-	const wasPlaying = DECK_IDS.filter(
-		(deck) => _reattachWasPlaying.has(deck) && _rt[deck].processor !== null && deckStates[deck].stable_id !== null
-	);
-	_reattachingDecks.clear();
-	_reattachWasPlaying.clear();
-	if (attempt > 0) {
-		recordPerfEvent('audio-graph-rebuild-recovered', `audio graph rebuilt on retry ${attempt}; decks kept loaded`, null, 'info');
-	}
-	// CORE, Tue 6 Oct 2026: AutoPlay ON resumes what was playing; OFF waits for the DJ.
-	const plan = planResumeAfterRebuild({ auto_play_enabled: uiPrefs.auto_play_enabled, was_playing: wasPlaying });
-	for (const deck of plan.prompt) deckStates[deck].processor_error = ENGINE_RECOVERED_PRESS_PLAY;
-	for (const deck of plan.resume) {
-		void engine.play(deck).catch((error: unknown) => {
-			deckStates[deck].processor_error = ENGINE_RECOVERED_PRESS_PLAY;
-			recordPerfEvent('audio-graph-rebuild-resume-failed', `deck ${deck} did not resume after the rebuild: ${String(error)}`, null, 'error');
-		});
-	}
-}
-
-/** IOPIN-12, refined by bug #58: only once every retry has failed, unload each deck left with a buffer but
- * no processor (it would show a track play() rejects), with a visible deck error. The retry runner rethrows
- * for the stall recovery's own report. */
-function _unloadDecksOrphanedByFailedRebuild(error: unknown): void {
-	const cause = error instanceof Error ? error.message : String(error);
-	const orphaned = _decksWithoutProcessor();
-	if (orphaned.some((deck) => _reattachingDecks.has(deck) || _rt[deck].desiredActive || deckStates[deck].playing)) {
-		markEngineRecoveryStop('graph-rebuild-failed');
-	}
-	for (const deck of orphaned) {
-		_recordProcessorFailure(deck, new Error(`${GRAPH_REBUILD_EXHAUSTED_MESSAGE}: ${cause}`));
-	}
-	_reattachingDecks.clear();
-	_reattachWasPlaying.clear();
-}
-
 /** Drop graph-scoped handles before the next `_ensureGraph()`; unregister dropped context (PERFMODE-14). Rebuild: disposeHeadphoneMonitor; failed build: not (IOPIN-12). */
 function _resetGraphState(releaseHeadphones: () => void): void {
 	releaseHeadphones();
 	if (_ctx !== null) unregisterAudioContext(_ctx);
 	_rafId = null;
-	_masterGain = null;
+	_masterGain = null; dropMasterStages(mixerState); registerEqVoicingApplier(null);
 	_fidelityTap?.disconnect();
 	_fidelityTap = null;
 	void (_fidelityLoopStop?.(), _fidelityLoopStop = null);
 	releaseMasterMeterTap();
 	attachMasterMuteNode(null);
 	_masterMuteGain = _masterDelay = null;
-	_externalMerger = _externalRouteAnalyser = _externalRouting = null;
+	_externalMerger = _externalRouteAnalyser = _externalRouting = null; _externalMixerWired = false; clearExternalRoutingLive();
 	_djOutputNodes = [];
 	_djOutputProfileActive = null;
 	clearDjOutputResolution();
@@ -968,6 +841,8 @@ function _ensureGraph(): AudioContext {
 		// Silence watchdog tap: an AnalyserNode with nothing downstream is a pure
 		// observer, and it sits BEFORE _masterMuteGain so `?muted=1` is not a dropout.
 		_masterGain.connect((_masterAnalyser = _ctx.createAnalyser()));
+		// Issues #10095 / #10098 / #10113 (master-stages.ts): the speakers and meter take `masterOut` (MONO / STEREO), the decks feed the TALK OVER duck.
+		const { masterOut, deckInput } = wireMasterStages({ ctx: _ctx, masterGain: _masterGain, mixer: mixerState, prefs: uiPrefs, reapplyMasterGain: () => _masterGain !== null && _setParam(_masterGain.gain, mixerState.master * _ceilingGainMultiplier()) });
 		resetMasterSilenceWatch(); resetPresentationClockStall();
 		// Silence belt for headless test agents (`?muted=1`): the LAST node before
 		// the destination, so a mute is one gain value and every node upstream --
@@ -976,25 +851,29 @@ function _ensureGraph(): AudioContext {
 		_masterMuteGain = _ctx.createGain();
 		attachMasterMuteNode(_masterMuteGain);
 		_masterDelay = createMasterDelayNode(_ctx);
-		const routing = parseExternalRouting();
+		const ext = resolveExternalRouting({ search: _pageLocationSearch(), mode: uiPrefs.mixer_mode, outputs: uiPrefs.external_outputs }); const { resolved: perfRouting, routing: perfMap, mirror: perfRoutingMirror } = resolveEngineAudioRouting(mixerState.audio_output_mode, _ctx.destination.maxChannelCount, ext.source === 'url' && ext.routing !== null ? new Map(ext.routing) : null); _externalMixerWired = perfRouting.external_mixer_wired;
 		// IOPIN-12: a djio request on an output with < 4 channels plays stereo master.
 		const djio = resolveDjOutputProfile(parseDjOutputProfile(_pageLocationSearch()), _ctx.destination.maxChannelCount);
-		_djOutputProfileActive = djio.profile;
+		// Issue #16021: a URL ?djio= beats the saved external map for this load (URL ?extroute= + ?djio= still throws below).
+		const { routing, source, profile: djioProfile, saved_routing_yielded_to_djio: yieldedToDjio } = resolveOutputTopologyPrecedence({ external: { routing: perfMap ?? ext.routing, source: ext.source ?? (perfMap === null ? null : 'saved') }, profile: djio.profile });
+		if (yieldedToDjio) console.warn('[audio-engine] saved external Mixer Mode map not wired: this page load uses ?djio=');
+		_djOutputProfileActive = djioProfile;
 		const headphones = ensureHeadphoneGraph(_ctx, _masterGain);
 		const output = wireAudioOutputTopology({
 			context: _ctx,
 			routing,
 			profile: _djOutputProfileActive,
-			masterGain: _masterGain,
+			masterGain: masterOut,
 			masterMuteGain: _masterMuteGain,
 			masterDelay: _masterDelay,
 			headphoneDelay: headphones.delay
 		});
-		_externalMerger = output.externalMerger; _externalRouteAnalyser = output.externalRouteAnalyser; _externalRouting = routing;
+		_externalMerger = output.externalMerger; _externalRouteAnalyser = output.externalRouteAnalyser; _externalRouting = routing; setExternalRoutingLive({ routing, source, output_channels: _ctx.destination.maxChannelCount, yielded_to_djio: yieldedToDjio });
 		_djOutputNodes = output.ownedNodes;
-		setMultichannelMonitorActive(output.multichannelMonitorActive);
+		attachRoomSpeakersNode(output.roomGain, output.roomTopology); // B2BROOM-01 (#16199)
+		setMultichannelMonitorActive(output.multichannelMonitorActive); publishPerformanceAudioRouting(perfRoutingMirror);
 		if (routing === null && _djOutputProfileActive === null) {
-			wirePracticeBlendIntoMasterPath(_masterGain, _masterMuteGain, headphones);
+			wirePracticeBlendIntoMasterPath(masterOut, _masterMuteGain, headphones);
 			wireSplitCableIntoMasterPath(_masterGain, _masterMuteGain, headphones);
 		}
 		_fidelityTap = createMasterStereoTap(_ctx, _masterMuteGain);
@@ -1005,16 +884,16 @@ function _ensureGraph(): AudioContext {
 		// Collected here and armed after the loop because addModule is async and
 		// the graph build is not.
 		const meterSources: MeterTapSource[] = [];
-		meterSources.push(createMasterMeterSource(_masterGain));
+		meterSources.push(createMasterMeterSource(masterOut));
 		meterSources.push(
 			...buildDeckChannelGraph({
 				ctx: _ctx,
 				mixerState,
-				masterGain: _masterGain,
+				masterGain: deckInput,
 				externalMerger: _externalMerger,
-				routing,
+				routing, externalMixerBypass: _externalMixerWired, eqVoicing: uiPrefs.eq_voicing,
 				cueSum: headphones.cueSum,
-				xfGainFor: crossfaderGainFor,
+				xfGainFor: liveCrossfaderGainFor,
 				onDeck: (deck, nodes, tap) => {
 					_rt[deck].nodes = nodes;
 					_meterTaps[deck] = tap;
@@ -1039,16 +918,15 @@ function _ensureGraph(): AudioContext {
 		throw error;
 	}
 }
-
-function _applyCrossfader(): void {
-	const x = mixerState.crossfader;
+function _applyCrossfader(x = mixerState.crossfader, at: number | null = null): void {
 	for (const deck of DECK_IDS) {
-		const nodes = _rt[deck].nodes;
-		if (nodes === null) continue;
-		_setParam(nodes.xf.gain, crossfaderGainFor(mixerState.channels[deck].assign, x));
+		const nodes = _rt[deck].nodes; if (nodes === null) continue;
+		const gain = liveCrossfaderGainFor(mixerState.channels[deck].assign, x); if (at === null) _setParam(nodes.xf.gain, gain); else nodes.xf.gain.setTargetAtTime(gain, at, PARAM_SMOOTH_S); // AGENT-30: a step starts on `at`
 	}
 }
-
+onCrossfaderCurveLawChange(() => _applyCrossfader()); // Issue #9771: a curve change re-applies at once
+function _applyChannelFaders(): void { for (const deck of DECK_IDS) { const nodes = _rt[deck].nodes; if (nodes !== null && _ctx !== null && _ctx.currentTime >= _handoverUntilSec[deck]) _setParam(nodes.fader.gain, liveChannelFaderGainFor(mixerState.channels[deck].fader)); } }
+onChannelFaderCurveLawChange(() => _applyChannelFaders()); // Issue #9773: preserve an active handover, re-apply every other fader.
 /** Listener-facing KEY SYNC plan for UI, agents and the follow pass, from the
  * exact control and presented-audio sources, never a possibly stale deck field.
  * `masterDeck` is the LEADER: the deck's KEY SYNC target, else MASTER (KEYSYNC-01). */
@@ -1148,6 +1026,7 @@ import {
 	type PausedDeckControlUpdate
 } from './audio-engine-guards';
 import { createDeckVocalsSink } from './deck-vocals-sink';
+import { applyTrackKeyFields } from './deck-key-fields';
 import { runAutomaticMasterElection, runAutomaticRejoin as _automaticRejoinRunner } from './automatic-handoff-runners';
 import {
 	AUTOMATIC_HANDOFF_REASONS,
@@ -1220,7 +1099,7 @@ function _armActiveLoop(st: DeckState, durationMs: number): boolean {
 function _requireLoaded(deck: DeckId, op: string): { st: DeckState; rt: _DeckRuntime } {
 	const rt = _rt[deck];
 	const st = deckStates[deck];
-	if (rt.processor === null && _reattachingDecks.has(deck)) {
+	if (rt.processor === null && _graphRebuildRetryController.isReattaching(deck)) {
 		throw new Error(`${op}: deck ${deck} is re-attaching after an audio engine restart; try again shortly`);
 	}
 	if (rt.processor === null || rt.durationSec <= 0 || st.stable_id === null) {
@@ -1242,6 +1121,7 @@ function _setPausedPosition(deck: DeckId, positionMs: number): void {
 	if (st.playing || st.audible || rt.controlActive || rt.pending.length > 0) {
 		throw new Error(`_setPausedPosition: deck ${deck} transport is not paused`);
 	}
+	if (deckSlipHoldKind(deck) === 'pause') _clearSlip(deck); // #9970: an explicit move beats the hidden head
 	const clock = pausedSeekClock(positionMs, rt.durationSec * 1000);
 	setPausedTransportTimelineCursor(rt.presentation, clock.start_offset_sec, rt.durationSec);
 	st.position_ms = clock.position_ms; notePositionSample(deck, st, performance.now());
@@ -1384,7 +1264,7 @@ function _maybeHandoffOnAir(nowMs: number = performance.now()): void {
 /** One step of the level hold from the live mixer, stored as the current hold. */
 function _stepLevelHandoff(nowMs: number): LevelHandoffStep {
 	// The page URL is the boundary; tests that drive the engine stand in a page with an empty query.
-	const extrouteQuery = _pageLocationSearch();
+	const extrouteQuery = extrouteQueryFor(_externalRouting); // issue #10119: URL or saved Mixer Mode map
 	const live = { master: _masterDeck, locked: _masterMode === 'locked', state: { decks: deckStates, mixer: mixerState }, masterMuted: isMasterMuted(), extrouteQuery };
 	const step = stepLiveLevelHandoff(_levelHandoff, live, DECK_IDS, nowMs);
 	_levelHandoff = step.state;
@@ -1544,6 +1424,7 @@ async function _scheduleDeck(
 	const scheduleSession = _engineSession;
 	const isCurrent = (): boolean => scheduleSession === _engineSession;
 	if (!isCurrent()) throw new Error(`_scheduleDeck: engine session changed before deck ${deck} scheduled`);
+	_reverse.assertScheduleAllowed(deck); // DECKUX-16907: a forward schedule while REV plays is refused by name
 	const rt = _rt[deck];
 	const expectedLoadToken = rt.loadToken;
 	const expectedProcessor = rt.processor;
@@ -1773,7 +1654,7 @@ async function _scheduleDeckSerial(
 	st.loop = scheduledLoop === null ? null : { ...scheduledLoop };
 	st.last_loop = rememberedLoop(scheduledLoop, st.last_loop);
 	st.playing = _quantizedLaunchAt[deck] !== null ? false : rt.desiredActive;
-	_recordSlipTempoBoundary(rt, effectiveWhen, scheduledTempoRatio);
+	recordSlipTempoBoundary(rt, effectiveWhen, scheduledTempoRatio);
 	rt.pending = rt.pending.filter((pending) => pending.startContextTime < effectiveWhen);
 	rt.pending.push({
 		active,
@@ -1919,29 +1800,18 @@ function _clearSlip(deck: DeckId): void {
 	st.slip_position_ms = null;
 	_rt[deck].slipAnchor = null;
 	_rt[deck].slipTempoBoundaries = [];
+	clearDeckSlipHold(deck);
 	_abandonRoll(deck);
-}
-
-function _slipHiddenPositionAt(rt: _DeckRuntime, contextTime: number): number {
-	if (rt.slipAnchor === null) throw new Error('SLIP hidden position requires an active anchor');
-	return slipHiddenPositionWithTempoBoundaries(rt.slipAnchor, rt.slipTempoBoundaries, contextTime);
-}
-
-function _recordSlipTempoBoundary(rt: _DeckRuntime, effectiveWhen: number, tempoRatio: number): void {
-	if (rt.slipAnchor === null) return;
-	rt.slipTempoBoundaries = rt.slipTempoBoundaries.filter(
-		(boundary) => boundary.startContextTime < effectiveWhen
-	);
-	rt.slipTempoBoundaries.push({ startContextTime: effectiveWhen, tempoRatio });
 }
 
 function _activateSlip(
 	deck: DeckId,
 	anchor: SlipAnchor,
-	boundaries: readonly SlipTempoBoundary[] = []
+	boundaries: readonly SlipTempoBoundary[] = [],
+	{ allowPaused = false }: { allowPaused?: boolean } = {}
 ): void {
 	const { st, rt } = _requireLoaded(deck, 'activate SLIP');
-	if (!shouldActivateSlip(st.playing, st.slip_enabled)) {
+	if (!shouldActivateSlip(st.playing || allowPaused, st.slip_enabled)) {
 		throw new Error('SLIP can only activate on a playing deck with SLIP enabled');
 	}
 	rt.slipAnchor = createSlipAnchor(anchor);
@@ -1953,14 +1823,18 @@ function _activateSlip(
 function _updateSlipPosition(deck: DeckId): void {
 	const st = deckStates[deck];
 	const anchor = _rt[deck].slipAnchor;
-	if (!st.slip_active || anchor === null) return;
+	if (!st.slip_active || anchor === null || _reverse.isReversing(deck)) return;
+	if (!st.playing && deckSlipHoldKind(deck) === 'pause' && _ctx !== null) {
+		st.slip_position_ms = slipHiddenPositionAt(_rt[deck], _ctx.currentTime) * 1000; // #9970: the hidden head runs on while slip-paused
+		return;
+	}
 	if (!st.playing) {
 		_clearSlip(deck);
 		return;
 	}
 	const presentedAt = _rt[deck].presentation.last_presentation_context_time_s;
 	if (presentedAt === null) return;
-	st.slip_position_ms = _slipHiddenPositionAt(_rt[deck], presentedAt) * 1000;
+	st.slip_position_ms = slipHiddenPositionAt(_rt[deck], presentedAt) * 1000;
 }
 
 /** Resume an active SLIP loop through the same acknowledged processor and
@@ -1976,7 +1850,7 @@ async function _resumeSlip(deck: DeckId): Promise<void> {
 	await _scheduleDeck(
 		deck,
 		_futureScheduleTime(deck),
-		(effectiveWhen) => ((blendOutcome = blend.arm(effectiveWhen)), _slipHiddenPositionAt(rt, effectiveWhen)),
+		(effectiveWhen) => ((blendOutcome = blend.arm(effectiveWhen)), slipHiddenPositionAt(rt, effectiveWhen)),
 		true,
 		undefined,
 		undefined,
@@ -1986,7 +1860,9 @@ async function _resumeSlip(deck: DeckId): Promise<void> {
 	_clearSlip(deck);
 }
 
-_deckRollPort = createDeckRollPortForAudioEngine({ deckStates, requireLoaded: _requireLoaded, phaseGrid: requirePhaseCapableBeatGrid, currentPosSec: _currentPosSec, getCtx: () => _ctx, futureScheduleTime: _futureScheduleTime, scheduleDeck: _scheduleDeck, slipHiddenPositionAt: (rt, t) => _slipHiddenPositionAt(rt as _DeckRuntime, t), clearSlip: _clearSlip, resumeSlip: _resumeSlip });
+const _deckSlipHoldPort = createDeckSlipHoldPortForAudioEngine({ deckStates, futureScheduleTime: _futureScheduleTime, projectPositionAt: _projectPositionAt, tempoAt: _tempoAt, durationSec: _durationSec, activateSlip: (deck, anchor, boundaries) => _activateSlip(deck, anchor, boundaries), resumeSlip: _resumeSlip, clearSlip: _clearSlip, abandonRoll: _abandonRoll, requireLoaded: _requireLoaded, log: console.info });
+const _reverse = createDeckReverseController({ deckState: (deck) => deckStates[deck], context: () => _ctx, media: (deck) => { const { rt } = _requireLoaded(deck, 'setReverse'); if (rt.audioBuffer === null || rt.nodes === null) throw new Error(`REV: deck ${deck} has no decoded mix`); return { audioBuffer: rt.audioBuffer, durationSec: rt.durationSec, tempoRatio: rt.controlTempoRatio, output: rt.nodes.analyser }; }, scheduleTime: _futureScheduleTime, projectPositionAt: _projectPositionAt, scheduleForward: (deck, at, positionSec, active) => withPauseOrigin('command', () => _scheduleDeck(deck, at, positionSec, active)), parkAt: _setPausedPosition, notePosition: (deck) => notePositionSample(deck, deckStates[deck], performance.now()), ensureFrames: _ensureRaf, slip: { activate: _activateSlip, hiddenPositionAt: (deck, at) => slipHiddenPositionAt(_rt[deck], at), recordTempo: (deck, at, ratio) => recordSlipTempoBoundary(_rt[deck], at, ratio), clear: _clearSlip } }); // DECKUX-16907: REV voice (deck-reverse.ts)
+_deckRollPort = createDeckRollPortForAudioEngine({ deckStates, requireLoaded: _requireLoaded, phaseGrid: requirePhaseCapableBeatGrid, currentPosSec: _currentPosSec, getCtx: () => _ctx, futureScheduleTime: _futureScheduleTime, scheduleDeck: _scheduleDeck, slipHiddenPositionAt: (rt, t) => slipHiddenPositionAt(rt as _DeckRuntime, t), clearSlip: _clearSlip, resumeSlip: _resumeSlip });
 
 function _commitPendingIfDue(deck: DeckId): void {
 	if (_ctx === null) return;
@@ -2177,13 +2053,14 @@ export function scheduleDeckHandover(from: DeckId, to: DeckId, startSec: number,
 		throw new RangeError(`scheduleDeckHandover: start ${startSec} must be finite and duration ${durationSec} >= 0`);
 	}
 	const at = Math.max(startSec, _ctx.currentTime + HANDOVER_LATE_LEAD_SEC);
+	const gain = liveChannelFaderGainFor(level); // Issue #9773: the curve maps the handover level once
 	source.fader.gain.cancelScheduledValues(at);
 	target.fader.gain.cancelScheduledValues(at);
 	if (durationSec === 0) {
 		source.fader.gain.setValueAtTime(0, at);
-		target.fader.gain.setValueAtTime(level, at);
+		target.fader.gain.setValueAtTime(gain, at);
 	} else {
-		const curves = handoverCurves(level);
+		const curves = handoverCurves(gain);
 		source.fader.gain.setValueCurveAtTime(curves.source, at, durationSec);
 		target.fader.gain.setValueCurveAtTime(curves.target, at, durationSec);
 	}
@@ -2235,7 +2112,7 @@ function _publishPresentedTransport(
 	if (rt.processor === null || rt.durationSec <= 0) return null;
 	// The sample clock is handed over so a stalled HAL output position falls back
 	// to it rather than freezing the waveform. See
-	// (private path).
+	// private-path-redacted.
 	// CUEOUT-14: the room hears everything master_delay_ms later than the
 	// render clock, so the playhead and PLAY light lag by exactly that.
 	const presentedRevisionBefore = rt.presentation.presented_revision;
@@ -2263,6 +2140,7 @@ function _publishPresentedTransport(
 	st.audible = observation.audible;
 	notePositionSample(deck, st, presentedSampleAtMs(observation, outputTimestamp)); // every playhead projects from this instant (ANIM-CLOCK-01)
 	st.transport_pending = observation.transport_pending || _reanchorRampPending(rt);
+	if (_reverse.tick(deck, outputTimestamp.contextTime)) { _positionAnchor[deck] = null; return observation; } // DECKUX-16907: REV publishes its own playhead over the parked processor
 	const presentedKeyShift = presentedKeyShiftSemitonesAt(
 		rt.presentation,
 		outputTimestamp.contextTime
@@ -2350,14 +2228,14 @@ function _tick(): void {
 				_engageHeldNeutralStems(deck);
 			}
 			_updateSlipPosition(deck);
-			if (observation?.audible || observation?.transport_pending || deckStates[deck].playing || deckStates[deck].audible) anyTransport = true;
+			if (observation?.audible || observation?.transport_pending || deckStates[deck].playing || deckStates[deck].audible || deckStates[deck].slip_active) anyTransport = true;
 		}
 		_phaseLock.tick(_ctx.currentTime); // NAE-19: keep Beat Sync followers on phase (throttled to 30 Hz)
 		const nowMs = performance.now(); if (nowMs - _lastHandoffCheckMs >= HANDOFF_TICK_MS) _maybeHandoffOnAir(nowMs);
 		// Feed TopBar audio-Hz meter (presentation publish rate ~= game FPS).
 		const stemsSilent = playingStemsIntentionallySilent(Object.values(deckStates));
-		const intentionalSilence = masterSilenceIsCommanded(_djOutputProfileActive, mixerState, deckStates, _externalRouting, _ceilingGainMultiplier()) || stemsSilent;
-		const busSilence = masterBusSilenceIsCommanded(_djOutputProfileActive, mixerState, deckStates, _externalRouting, _ceilingGainMultiplier()) || stemsSilent;
+		const intentionalSilence = masterSilenceIsCommanded(_djOutputProfileActive, mixerState, deckStates, _externalRouting, _ceilingGainMultiplier(), _externalMixerWired, uiPrefs.trim_range_db) || stemsSilent;
+		const busSilence = masterBusSilenceIsCommanded(_djOutputProfileActive, mixerState, deckStates, _externalRouting, _ceilingGainMultiplier(), _externalMixerWired, uiPrefs.trim_range_db) || stemsSilent;
 		noteMasterSilence(_masterAnalyser, _externalRouteAnalyser, anyTransport, Date.now(), intentionalSilence, busSilence);
 		if (anyTransport && !_offFrame) noteAudioPresentationTick(); // a paint-rate meter: a backstop run is not a painted frame
 		_checkSyncDrift(nowMs); // SYNCLOG-9650: SYNC_DRIFT lines, 4 Hz; last, so a fault here costs no other step
@@ -2387,7 +2265,7 @@ const _frameBackstop = createFrameBackstop(() => _rafId, _tickNow);
 
 function _clearLoadedTrackState(st: DeckState): void {
 	const deck = st.deck_id, wasMaster = _masterDeck === deck;
-	_reattachingDecks.delete(deck);
+	_graphRebuildRetryController.clearReattaching(deck);
 	// audible flips BEFORE re-election (excludes this deck as its own replacement) and election runs BEFORE reconciling (r3912339497); stranded is captured NOW, before clearForDeck wipes it and before the scoped continuation below starts (r3912339491, second pass).
 	st.playing = false; st.audible = false; st.transport_pending = false;
 	if (wasMaster) {
@@ -2400,6 +2278,7 @@ function _clearLoadedTrackState(st: DeckState): void {
 	_rt[st.deck_id].metadataDurationMs = null;
 	st.stems = unavailableStemDeckState();
 	clearDeckRoll(st.deck_id);
+	clearDeckSlipHold(st.deck_id);
 	_rt[st.deck_id].slipAnchor = null;
 	_rt[st.deck_id].slipTempoBoundaries = [];
 	_rt[st.deck_id].keySyncBaselineSemitones = null;
@@ -2922,7 +2801,7 @@ async function _synchronizeFollowers(
 const _toastUnlocked = (e: BeatSyncPhaseLockError): void => { for (const f of e.failed) { console.info(`[beat-sync] ${f.notice}`); pushToast(f.notice, 'error'); } }; // PLAY-27: red, the pitch bound stays hard
 const _resyncTracking = createBeatgridResyncTracking(); // pending/gridless tracking; cleared per deck below, unload() and dispose() - see beatgrid-resync.ts
 const _beatgridResyncPorts: BeatgridResyncPorts = {
-	deckIds: DECK_IDS, syncMaster: _beatSyncMaster, playing: (deck) => deckStates[deck].playing,
+	deckIds: DECK_IDS, syncMaster: _beatSyncMaster, playing: (deck) => deckStates[deck].playing && !_reverse.isReversing(deck),
 	beatSyncEnabled: (deck) => deckStates[deck].beat_sync_enabled, setBeatSyncEnabled: (deck, enabled) => (deckStates[deck].beat_sync_enabled = enabled),
 	hasRealBeatGrid: (deck) => deckHasRealBeatGrid(deckStates[deck]), hasSyncError: (deck) => deckStates[deck].sync_error !== null,
 	setSyncError: (deck, message) => (deckStates[deck].sync_error = message), requiresReschedule: syncChangeRequiresReschedule,
@@ -3028,7 +2907,7 @@ async function _resnapFollowerToMaster(master: DeckId, deck: DeckId): Promise<vo
 }
 
 const _phaseLock = createWebAudioPhaseLock({ // NAE-19; bookkeeping lives in phase-lock-webaudio.ts
-	deckIds: DECK_IDS, syncMaster: _syncMaster, masterDeck: _ownedMaster, ownsTempo: _syncOwnsFollowerTempo, playing: (deck) => deckStates[deck].playing,
+	deckIds: DECK_IDS, syncMaster: _syncMaster, masterDeck: _ownedMaster, ownsTempo: _syncOwnsFollowerTempo, playing: (deck) => deckStates[deck].playing && !_reverse.isReversing(deck),
 	loadToken: (deck) => _rt[deck].loadToken, stableId: (deck) => deckStates[deck].stable_id,
 	settled: (deck) => { const rt = _rt[deck]; return rt.pending.length === 0 && rt.scheduleIntentCount === 0 && !_presentationPending(rt) && !_reanchorRampPending(rt) && _quantizedLaunchAt[deck] === null; },
 	desiredTempo: (deck) => _rt[deck].pending.at(-1)?.tempoRatio ?? _rt[deck].controlTempoRatio,
@@ -3038,6 +2917,12 @@ const _phaseLock = createWebAudioPhaseLock({ // NAE-19; bookkeeping lives in pha
 	scheduleTempo: (deck, ratio) => _scheduleDeck(deck, _futureScheduleTime(deck), (when) => _projectPositionAt(deck, when), true, ratio),
 	resync: (master, deck) => _synchronizeFollowers(master, [deck]), reportError: (deck, message) => (deckStates[deck].sync_error = message) });
 export const beatSyncFold = _phaseLock.normalizationOf; // TOPVIEW-02/03: Beat Sync's tempo fold for a deck, null with no lock (Sol P1 4301847502, 4349021851)
+
+bindEngineTempoTrim({ // LINK-15/16, B2BBOOTH-29/32: the B2B Link and shared booth trims live in engine-tempo-trim.ts
+	context: () => _ctx, playing: (deck) => deckStates[deck].playing, channelNodes: (deck) => _rt[deck].nodes,
+	desiredTempoRatio: (deck) => _rt[deck].pending.at(-1)?.tempoRatio ?? _rt[deck].controlTempoRatio,
+	scheduleTempo: (deck, ratio) => _scheduleDeck(deck, _futureScheduleTime(deck), (when) => _projectPositionAt(deck, when), true, ratio),
+	positionAt: _projectPositionAt, tempoAt: _tempoAt, transportLeadSec: _transportLeadSec, futureScheduleTime: _futureScheduleTime });
 const _beatgridGuards = createBeatgridResyncGuards({
 	ports: _beatgridResyncPorts,
 	deckRuntime: (deck) => _rt[deck],
@@ -3146,7 +3031,7 @@ function _reportFidelityGuardFailure(error: unknown): void {
 const _stemControlDeps = {
 	requireLoaded: _requireLoaded,
 	getChannel: (d: DeckId) => mixerState.channels[d],
-	heldStems: (d: DeckId) => _rt[d].heldNeutralStems?.processor ?? null,
+	heldStems: _heldOrEngagingStems, // #16009: a touch while the first-touch engage is in flight lands on the engaging stems
 	engageHeldStems: _engageHeldNeutralStems, cancelStemStep: (d: DeckId, stem: StemControl) => _steps.cancelPlain(`stem:${d}:${stem}`, null) // #14376: a manual gain write wins over a waiting step
 };
 
@@ -3172,7 +3057,7 @@ class RbAudioEngine implements AudioEngine {
 		const nodes: AudioNode[] = [];
 		_engineSession += 1;
 		_steps.cancelAll(); // a deferred mirror write never lands on the next session (Codex #7594)
-		_phaseLock.clearAll();
+		_phaseLock.clearAll(); _reverse.reset();
 		for (const deck of DECK_IDS) {
 			const rt = _rt[deck];
 			if (rt.desiredActive || deckStates[deck].playing) recordDeckStopOf(deckStates[deck], 'reload'); // PLAY-18
@@ -3199,7 +3084,7 @@ class RbAudioEngine implements AudioEngine {
 		});
 
 		_rafId = null;
-		_masterGain = null;
+		_masterGain = null; dropMasterStages(mixerState); registerEqVoicingApplier(null);
 		_fidelityTap?.disconnect();
 		_fidelityTap = null;
 		_fidelityLoopStop?.();
@@ -3208,9 +3093,8 @@ class RbAudioEngine implements AudioEngine {
 		// The mute VALUE survives teardown on purpose: a route remount must not
 		// hand a headless agent its audio back. Only the node is released.
 		attachMasterMuteNode(null);
-		_masterMuteGain = null;
-		_masterDelay = null;
-		_externalMerger = _externalRouteAnalyser = _externalRouting = null;
+		_masterMuteGain = _masterDelay = null;
+		_externalMerger = _externalRouteAnalyser = _externalRouting = null; _externalMixerWired = false; clearExternalRoutingLive();
 		_djOutputNodes = [];
 		_djOutputProfileActive = null;
 		clearDjOutputResolution();
@@ -3228,7 +3112,7 @@ class RbAudioEngine implements AudioEngine {
 			mixerState.channels[deck] = _defaultChannel(deck); _resyncTracking.clearForDeck(deck); // singleton - reused ids must not inherit stale state (r3912757819)
 		}
 		mixerState.crossfader = 0.5;
-		mixerState.master = 1;
+		mixerState.master = 1; mixerState.audio_output_mode = 'internal';
 		mixerState.headphones = _defaultHeadphones();
 		mixerState.booth = _defaultBooth();
 		await closing;
@@ -3433,9 +3317,7 @@ class RbAudioEngine implements AudioEngine {
 			st.title = candidateTrack.title ?? null;
 			st.artist = candidateTrack.artist ?? null;
 			st.rating = normalizeRating(candidateTrack.rating ?? null);
-			st.key = candidateTrack.key ?? null;
-			st.key_guess = candidateTrack.key_guess ?? null;
-			st.key_source = candidateTrack.key_source ?? null; // DECK-KEY-01: the row's key_source
+			applyTrackKeyFields(st, candidateTrack); // DECK-KEY-01: key, guess and the row's key_source
 			_queueKeySyncFollow(); // KEYSYNC-01: a follower targeting this deck re-follows its new key
 			// The decoded buffer is the audio actually scheduled. Metadata can
 			// differ, so it must not define waveform bounds or transport truth.
@@ -3450,10 +3332,10 @@ class RbAudioEngine implements AudioEngine {
 			// Kept in lockstep with publishedAnlz - see `resolvePublishedAnlz`'s own doc.
 			st.bpm = publishedBpm;
 			st.processor_error = null;
-			_reattachingDecks.delete(deck);
+			_graphRebuildRetryController.clearReattaching(deck);
 			st.sync_error = null;
 			st.stems = candidateStemState;
-			st.hot_cues = _hotCuesFromSlots(hotCueSlots);
+			st.hot_cues = _hotCuesFromSlots(holdStoredHotCues(deck, hotCueSlots, uiPrefs.hot_cue_auto_load)); // DECKCTL-9769
 			st.hot_cue_revisions = _hotCueRevisionsFrom(hotCueSlots);
 			st.has_rb_mapping = candidateTrack.has_rb_mapping;
 			st.loop = displayLoopFrom(publishedAnlz.cues, publishedAnlz.beatgrid.beats);
@@ -3533,7 +3415,7 @@ class RbAudioEngine implements AudioEngine {
 			if (st.stable_id !== stableId) return; // deck was swapped mid-request
 			refreshAnlzCacheEntry(stableId, fresh);
 			st.anlz = rawAnlz(fresh);
-			st.hot_cues = _hotCuesFromSlots(slots);
+			st.hot_cues = _hotCuesFromSlots(visibleHotCueSlots(deck, slots));
 			st.hot_cue_revisions = _hotCueRevisionsFrom(slots);
 			// A cue save mid-loop must not drop the loop that is playing (HOTCUE-LOOP-01).
 			st.loop = st.loop !== null && st.loop.engaged ? st.loop : displayLoopFrom(fresh.cues, fresh.beatgrid.beats);
@@ -3547,7 +3429,7 @@ class RbAudioEngine implements AudioEngine {
 	async play(deck: DeckId, pressT0Ms?: number, startAtContextSec?: number): Promise<void> {
 		const { st, rt } = _requireLoaded(deck, 'play');
 		if (st.processor_error === ENGINE_RECOVERED_PRESS_PLAY) st.processor_error = null;
-		if (rt.desiredActive) return; // transport already running is a valid state
+		if (rt.desiredActive || _reverse.play(deck)) return; // transport already running (or REV took PLAY, DECKUX-16907) is a valid state
 		// NOT st.beat_sync_enabled: the flag defaults ON, and a track with no
 		// real grid has nothing to phase-lock with. Reading the effective flag
 		// routes such a deck down the plain-transport branch instead of
@@ -3564,13 +3446,21 @@ class RbAudioEngine implements AudioEngine {
 		// Finished tracks restart from 0 (DECKCTL-6235: from the cue with AU on) via
 		// the paused-seek cursor; schedule then publishes presentation.
 		const restartSec = autoCueRestartSec(uiPrefs.deck_autocue, st.cue_ms, rt.durationSec);
-		const resumeSec = playResumePositionSec(st.position_ms / 1000, rt.durationSec, st.loop, restartSec);
+		// #9970: a slip pause resumes from the hidden head, which kept advancing.
+		const exitsLoop = pauseHoldExitsLoop(deck);
+		const slipAnchor = takePauseHold(_deckSlipHoldPort, deck) && st.slip_active ? rt.slipAnchor : null, slipBounds = [...rt.slipTempoBoundaries];
+		if (slipAnchor !== null && exitsLoop) st.loop = null; // the return leaves a SLIP loop, as _resumeSlip does
+		const slipAt = slipAnchor === null || _ctx === null ? null : (t: number): number => playResumePositionSec(slipHiddenPositionWithTempoBoundaries(slipAnchor, slipBounds, t), rt.durationSec, st.loop, restartSec);
+		const resumeSec = slipAt !== null && _ctx !== null ? slipAt(_ctx.currentTime) : playResumePositionSec(st.position_ms / 1000, rt.durationSec, st.loop, restartSec);
 		if (!needsScheduledMutation) _setPausedPosition(deck, resumeSec * 1000);
 		const ctx = await _resumeContext();
-		const startSec: number | ((effectiveWhen: number) => number) = needsScheduledMutation
+		const startSec: number | ((effectiveWhen: number) => number) = slipAt !== null
+			? slipAt
+			: needsScheduledMutation
 			? (effectiveWhen) => playResumePositionSec(
 				_projectPositionAt(deck, effectiveWhen), rt.durationSec, st.loop, restartSec)
 			: resumeSec;
+		if (slipAt !== null) _clearSlip(deck);
 		const syncClock = _syncClockMaster();
 		const owned = _ownedMaster();
 		if (syncActive && syncClock !== null && syncClock !== deck && !deckHasTrustedBeatGrid(deckStates[syncClock])) {
@@ -3629,19 +3519,27 @@ class RbAudioEngine implements AudioEngine {
 				rt.desiredActive = st.playing = st.audible = st.transport_pending = false;
 				return;
 			}
-			if (!rt.desiredActive) return; // already paused is a valid state
+			if (_reverse.pause(deck) || !rt.desiredActive) return; // already paused is a valid state; REV pauses its own voice (DECKUX-16907)
 			_bumpReanchorOperation(deck);
 			const keyRampTarget = rt.keyShiftRampTargetSemitones;
 			const keyRampGeneration = _bumpKeyShiftRampOperation(deck);
 			if (_ctx === null) throw new Error('pause: audio graph not initialised');
 			const pauseBeats = _quantizeGrid(st);
 			const when = _futureScheduleTime(deck);
+			const slipPause = st.slip_enabled && !st.slip_active; // #9970: anchor the hidden head at the pause instant
+			let slipAnchor: SlipAnchor | null = null;
+			const slipLoop = !slipPause && st.loop?.engaged === true; // this loop runs over the hidden head
+			if (st.slip_enabled && st.slip_active) notePauseHold(_deckSlipHoldPort, deck, slipLoop); // before the await: a frame that sees the deck stopped keeps the hidden head
 			let positionSec: number;
 			try {
 				positionSec = await _scheduleDeck(
 					deck,
 					when,
-					(effectiveWhen) => _projectPositionAt(deck, effectiveWhen),
+					(effectiveWhen) => {
+						const projectedSec = _projectPositionAt(deck, effectiveWhen);
+						if (slipPause) slipAnchor = slipAnchorAtProjection(effectiveWhen, projectedSec, _tempoAt(deck, effectiveWhen), _durationSec(deck));
+						return projectedSec;
+					},
 					false,
 					undefined,
 					undefined,
@@ -3649,6 +3547,9 @@ class RbAudioEngine implements AudioEngine {
 					keyRampTarget ?? undefined,
 					pressT0Ms
 				);
+			} catch (error: unknown) {
+				clearDeckSlipHold(deck);
+				throw error;
 			} finally {
 				if (_keyShiftRampOperationIsCurrent(deck, keyRampGeneration)) {
 					rt.keyShiftRampTargetSemitones = null;
@@ -3658,7 +3559,10 @@ class RbAudioEngine implements AudioEngine {
 				? snappedPositionMs(pauseBeats, st.anlz?.phrases, positionSec * 1000, st.quantize_grid_beats)
 				: positionSec * 1000;
 			st.cue_ms = cueMs;
-			if (st.slip_active) _clearSlip(deck);
+			_abandonRoll(deck); // a roll's forced SLIP ends with the pause, as before
+			if (slipAnchor !== null) _activateSlip(deck, slipAnchor, [], { allowPaused: true });
+			if (st.slip_enabled && st.slip_active) notePauseHold(_deckSlipHoldPort, deck, slipLoop);
+			else if (st.slip_active) _clearSlip(deck);
 			// LAZY-STEMS: rest is the window a mid-play stem decode can land.
 			_drainPendingStemUpgrade(deck);
 		});
@@ -3692,6 +3596,7 @@ class RbAudioEngine implements AudioEngine {
 			scheduleIntentCount: rt.scheduleIntentCount
 		});
 		if (needsScheduledMutation) {
+			if (!rt.desiredActive && deckSlipHoldKind(deck) === 'pause') _clearSlip(deck); // #9970: as _setPausedPosition
 			const when = _ctx === null ? 0 : _futureScheduleTime(deck); // phase at the effective time
 			const grid = !rt.desiredActive ? null : jumpBeats != null ? (st.anlz?.beatgrid?.beats ?? null) : skipGridQuantize ? null : seekBeats; // never throws on a gridless deck
 			const landing = (at: number): number => phaseKeepingLandingSec(grid, _projectPositionAt(deck, at), jumpBeats ?? null, targetMs / 1000, durMs / 1000);
@@ -3910,7 +3815,8 @@ class RbAudioEngine implements AudioEngine {
 		if (st.playing && effectiveBeatSync(st) && activeMaster !== null && activeMaster !== deck) {
 			throw new Error(`setTempoRatio: disable Beat Sync before changing follower deck ${deck}`);
 		}
-		if (st.playing) {
+		if (_reverse.retime(deck, ratio)) _applyPausedDeckControlSettings(st, rt, { tempoRatio: ratio }); // DECKUX-16907: REV re-anchors its voice, the parked processor keeps the setting
+		else if (st.playing) {
 			if (_ctx === null) throw new Error('setTempoRatio: audio graph not initialised');
 			const followers =
 				activeMaster === deck
@@ -3946,17 +3852,15 @@ class RbAudioEngine implements AudioEngine {
 		}
 	}
 
-	/** Select the pitch fader range. Throws when the current pitch no longer
-	 * fits - reset pitch toward 1.0 first (explicit, never a silent clamp). */
-	setPitchRange(deck: DeckId, range: PitchRange): void {
-		if (!PITCH_RANGES.includes(range)) {
-			throw new RangeError(`setPitchRange: invalid range ${range}`);
-		}
+	/** Select the pitch fader range (DECKCTL-16903). The tempo is kept and the fader moves to match;
+	 * only a tempo outside the new range clamps to its edge (an empty deck has no schedule to move). */
+	async setPitchRange(deck: DeckId, range: PitchRange): Promise<void> {
+		if (!PITCH_RANGES.includes(range)) throw new RangeError(`setPitchRange: invalid range ${range}`);
 		const st = deckStates[deck];
 		if (Math.abs(st.pitch - 1) * 100 > range + 1e-9) {
-			throw new RangeError(
-				`setPitchRange: current pitch ${st.pitch} exceeds +-${range}% - reset pitch first`
-			);
+			const clamped = clampRatioToPitchRange(st.pitch, range);
+			if (st.stable_id === null) st.pitch = clamped;
+			else await this.setTempoRatio(deck, clamped);
 		}
 		pitchRanges[deck] = range;
 	}
@@ -3966,18 +3870,18 @@ class RbAudioEngine implements AudioEngine {
 		await this._setLoop(deck, loop, null, quantize);
 	}
 
-	/** Beat-loop callers already resolved endpoints from PQTZ, and a stored
+	/** Beat-loop callers already resolved their endpoints, and a stored
 	 * loop (quantize false, DECKCTL-6235d) is engaged as saved. Do not re-snap
 	 * those to the manual loop grid: that would collapse fractional loops. */
 	private async _setLoop(
-		deck: DeckId, loop: { in_ms: number; out_ms: number } | null, beatLength: number | null, quantize = true
+		deck: DeckId, loop: BeatLoopRange | null, beatLength: number | null, quantize = true
 	): Promise<void> {
 		const { st } = _requireLoaded(deck, 'setLoop');
 		const wasPlaying = st.playing;
 		const scheduleAt = wasPlaying ? _futureScheduleTime(deck) : 0;
 		if (loop === null) {
 			st.safety_loop = disarmSafetyLoopOnExplicitExit(st.safety_loop);
-			if (st.slip_active) {
+			if (st.slip_active && wasPlaying) {
 				await _resumeSlip(deck);
 				return;
 			}
@@ -4012,12 +3916,7 @@ class RbAudioEngine implements AudioEngine {
 				(effectiveWhen) => {
 					const positionSec = _projectPositionAt(deck, effectiveWhen);
 					if (activateSlip) {
-						slipAnchor = createSlipAnchor({
-							startContextTime: effectiveWhen,
-							startPositionSec: positionSec,
-							tempoRatio: _tempoAt(deck, effectiveWhen),
-							durationSec: _durationSec(deck)
-						});
+						slipAnchor = slipAnchorAtProjection(effectiveWhen, positionSec, _tempoAt(deck, effectiveWhen), _durationSec(deck));
 					}
 					return positionSec;
 				},
@@ -4048,18 +3947,18 @@ class RbAudioEngine implements AudioEngine {
 		await _scheduleDeck(deck, _futureScheduleTime(deck), loop.in_ms / 1000, true, undefined, undefined, loop);
 	}
 
-	/** Beat loop from PQTZ; four beats without start_ms anchor on the prior downbeat; same range re-issue is RESTART. */
+	/** Measured or explicitly BPM-estimated beat loop; same range re-issue is RESTART. */
 	async engageBeatLoop(deck: DeckId, beats: number, startMs?: number): Promise<void> {
 		_abandonRoll(deck);
 		const { st } = _requireLoaded(deck, 'engageBeatLoop');
-		const grid = requirePhaseCapableBeatGrid(st, 'engageBeatLoop');
-		const currentMs = st.position_ms;
-		const anchorMs = beats === 4 && startMs === undefined ? freshFourBeatAnchorMs(grid, currentMs, st.anlz?.beatgrid?.bar_phase_untrusted === true) : startMs;
-		const range = exactBeatLoopRangeMs(grid, currentMs, beats, anchorMs);
+		const plan = planBeatLoop(st, beats, startMs, true);
+		if (plan.kind === 'refused') throw new Error(plan.reason);
+		const range = plan.range;
 		const isRestart =
 			st.loop !== null &&
 			st.loop.engaged &&
 			st.loop.beat_length === beats &&
+			st.loop.bpm_estimate?.bpm === range.bpm_estimate?.bpm &&
 			st.loop.in_ms === range.in_ms &&
 			st.loop.out_ms === range.out_ms;
 		if (isRestart) {
@@ -4159,11 +4058,7 @@ class RbAudioEngine implements AudioEngine {
 				beats,
 				_durationSec(deck) * 1000
 			);
-			st.loop = {
-				...shiftedLoop,
-				engaged: true,
-				beat_length: previousLoop.beat_length
-			};
+			st.loop = { ...previousLoop, ...shiftedLoop };
 			try {
 				await this.quantizedSeek(deck, targetWithinShiftedLiveLoopMs(grid, targetMs, shiftedLoop), true, undefined, beats);
 			} catch (error) {
@@ -4192,6 +4087,7 @@ class RbAudioEngine implements AudioEngine {
 			in_ms: st.loop.in_ms,
 			out_ms: st.loop.out_ms,
 			beat_length: st.loop.beat_length,
+			...(st.loop.bpm_estimate === undefined ? {} : { bpm_estimate: st.loop.bpm_estimate }),
 			armed: true
 		};
 	}
@@ -4349,31 +4245,13 @@ class RbAudioEngine implements AudioEngine {
 		await executeDeckRoll(_deckRollPort, (d, loop, beatLength) => this._setLoop(d, loop, beatLength), deck, beats);
 	}
 
+	setReverse(deck: DeckId, enabled: boolean): Promise<void> { return _reverse.set(deck, enabled); } // DECKUX-16907: rekordbox REV (deck-reverse.ts)
+	/** #9970: SLIP hot cue press (true: the hidden head took the hold) and release. */
+	holdHotCueSlip(deck: DeckId, slot: HotCueSlot): boolean { return !_reverse.isReversing(deck) && pressSlipHotCue(_deckSlipHoldPort, deck, slot); }
+	releaseHotCueSlip(deck: DeckId, slot: HotCueSlot): Promise<'returned' | 'ignored'> { return releaseSlipHotCue(_deckSlipHoldPort, deck, slot); }
+
 	async setSlip(deck: DeckId, enabled: boolean): Promise<void> {
-		if (typeof enabled !== 'boolean') throw new TypeError('setSlip: enabled must be boolean');
-		_abandonRoll(deck);
-		const st = deckStates[deck];
-		if (enabled) {
-			if (st.playing && !st.slip_active) {
-				const { rt } = _requireLoaded(deck, 'setSlip');
-				const presentedAt = rt.presentation.last_presentation_context_time_s;
-				if (presentedAt === null) {
-					throw new Error('SLIP requires output presentation truth before live activation');
-				}
-				const schedule = _effectivePresentedScheduleAt(rt.presentation, presentedAt);
-				if (schedule?.loop?.engaged === true) {
-					const anchor = presentedSlipAnchor(rt.presentation, rt.durationSec);
-					st.slip_enabled = true;
-					_activateSlip(deck, anchor, slipTempoBoundariesAfterAnchor(rt.presentation, anchor));
-					return;
-				}
-			}
-			// Arming SLIP outside a presented engaged loop is state-only.
-			st.slip_enabled = true;
-			return;
-		}
-		if (st.slip_active) await _resumeSlip(deck);
-		st.slip_enabled = false;
+		await executeSetSlip(_deckSlipHoldPort, deck, enabled);
 	}
 
 	async nudgeKey(deck: DeckId, semitones: number): Promise<void> {
@@ -4440,7 +4318,7 @@ class RbAudioEngine implements AudioEngine {
 		const st = deckStates[deck];
 		const rt = _rt[deck];
 		if (st.stable_id === null && rt.processor === null) return;
-		if (rt.desiredActive) await this.pause(deck);
+		if (rt.desiredActive || _reverse.isReversing(deck)) await this.pause(deck);
 		const stopped = (): boolean => {
 			_tickNow(); // publish from the audio clock: no frame is coming in a hidden tab
 			try {
@@ -4691,7 +4569,7 @@ class RbAudioEngine implements AudioEngine {
 		_steps.cancelPlain(`fader:${deck}`, nodes === null ? null : nodes.fader.gain); // a plain set wins over a waiting step
 		// A hand on the fader during a deck-move handover wins: drop the curve first (a curve and a target may not overlap).
 		if (nodes !== null && _ctx !== null && _ctx.currentTime < _handoverUntilSec[deck]) { nodes.fader.gain.cancelScheduledValues(0); _handoverUntilSec[deck] = 0; }
-		if (nodes !== null) _setParam(nodes.fader.gain, value);
+		if (nodes !== null) _setParam(nodes.fader.gain, liveChannelFaderGainFor(value)); // Issue #9773: the channel fader curve
 		_maybeHandoffOnAir();
 		if (_ctx !== null) logMixerApply(FADER_APPLY_KIND, deck, pressT0Ms, _ctx.currentTime);
 	}
@@ -4702,12 +4580,18 @@ class RbAudioEngine implements AudioEngine {
 		if (typeof control === 'object') return _scheduleStemStep(deck, control.stem, value, atContextSec, stepId); // #14043
 		const param = nodes === null ? null : control === 'fader' ? nodes.fader.gain : control === 'low' ? nodes.low.gain : control === 'mid' ? nodes.mid.gain : nodes.high.gain; if (param === null) throw new Error(`no_audio_param: deck ${deck} has no audio graph, so step ${stepId} has no ${control} AudioParam to automate`); // Sol P1 #7594: refused, never queued with no audio
 		const key = control === 'fader' ? `fader:${deck}` : `eq:${deck}:${control}`;
-		const startAudio = (at: number) => control === 'fader' ? param.setTargetAtTime(value, at, PARAM_SMOOTH_S) : applyEqRamp(param, eqDbFromKnob(value), at, PARAM_SMOOTH_S);
+		const startAudio = (at: number) => control === 'fader' ? param.setTargetAtTime(liveChannelFaderGainFor(value), at, PARAM_SMOOTH_S) : applyEqRamp(param, eqDbFromKnob(value), at, PARAM_SMOOTH_S);
 		_steps.schedule(stepId, key, atContextSec, startAudio, () => { ch[control === 'fader' ? 'fader' : (`eq_${control}` as const)] = value; _maybeHandoffOnAir(); });
+	}
+
+	scheduleCrossfaderStep(value: number, atContextSec: number, stepId: string): void {
+		assertUnitRange('scheduleCrossfaderStep value', value);
+		_steps.schedule(stepId, 'crossfader', atContextSec, (at) => _applyCrossfader(value, at), () => { mixerState.crossfader = value; _maybeHandoffOnAir(); });
 	}
 
 	setCrossfader(value: number, pressT0Ms?: number): void {
 		assertUnitRange('setCrossfader value', value);
+		_steps.cancelPlain('crossfader', DECK_IDS.flatMap((deck) => _rt[deck].nodes?.xf.gain ?? [])); // a plain set wins over a waiting step
 		mixerState.crossfader = value;
 		if (_ctx !== null) { _applyCrossfader(); logMixerApply(XFADER_APPLY_KIND, null, pressT0Ms, _ctx.currentTime); }
 		_maybeHandoffOnAir();
@@ -4745,7 +4629,7 @@ class RbAudioEngine implements AudioEngine {
 	setBoothLevel = setMonitorBoothLevel;
 	setBoothSignalMode = setMonitorBoothSignalMode;
 
-	setHeadphoneOutputMode = setMonitorOutputMode;
+	setHeadphoneOutputMode = setMonitorOutputMode; setAudioOutputMode = (mode: PerformanceAudioOutputMode): void => applyAudioOutputMode(mixerState, mode, rebuildAudioGraphKeepingDecks);
 	setHeadDelayMs = setMonitorHeadDelay;
 	/** CUEOUT-14: the room delay line and how a measured offset is split. */
 	setMasterDelayMs = setMonitorMasterDelay;
@@ -4777,8 +4661,7 @@ class RbAudioEngine implements AudioEngine {
 	 * prefs.svelte) pushes the calibrated value in rather than this module
 	 * pulling it. */
 	setLevelCeiling(dbfs: number | null, enabled: boolean): void {
-		_ceilingDbfs = dbfs;
-		_ceilingEnabled = enabled;
+		setMasterCeiling(dbfs, enabled);
 		if (_masterGain !== null) {
 			_setParam(_masterGain.gain, mixerState.master * _ceilingGainMultiplier());
 		}

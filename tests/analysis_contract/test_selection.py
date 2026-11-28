@@ -2,7 +2,7 @@
 
 [if] a relaunch loses a promoted default or the toggle is not unset [then] fail, [else stop].
 
-Spec: `(private path)` section 3 ("Effective source") and D1.
+Spec: `private-path-redacted` section 3 ("Effective source") and D1.
 Requirement: PARITY-02.
 
 Acceptance lines exercised here:

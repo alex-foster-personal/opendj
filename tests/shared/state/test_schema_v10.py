@@ -2,7 +2,7 @@
 
 [if] a fresh ladder does not create lyric_verdict and its triage index [then] fail, [else stop].
 
-Contract under test: ``(private path)`` D13.1 and
+Contract under test: ``private-path-redacted`` D13.1 and
 the ``sync_policies`` half of D13.2, implemented in
 :mod:`apps.shared.state.migrations_v10`.
 

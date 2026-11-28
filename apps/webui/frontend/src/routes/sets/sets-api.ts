@@ -17,6 +17,9 @@ export type RecorderSourceName = NonNullable<
 
 export type RecorderDevices = components['schemas']['RecorderDevicesResponse'];
 
+/** The recording quality setting and every choice with its predicted size per hour. */
+export type RecordingQuality = components['schemas']['RecordingQualityResponse'];
+
 /** What REC records (SET-12), required on every start, never defaulted:
  *  `master` the app's own master mix, `loopback` / `external` one input by
  *  name (or raw ffmpeg index), `none` the tracklist only (SET-10). The daemon
@@ -73,6 +76,10 @@ export interface SessionDetail {
 }
 
 export type MetadataShare = components['schemas']['MetadataShareResponse'];
+/** One recorded transition a hosted replay can be cut around (SETREC-13). */
+export type Pairing = components['schemas']['PairingRow'];
+/** An unguessable static link that replays the mix with its controls moving. */
+export type ReplayShare = components['schemas']['ReplayShareResponse'];
 
 export interface TimelineEvent {
 	session_id: string;
@@ -109,6 +116,51 @@ export async function startRecorder(input: RecorderStartInput): Promise<Recorder
 				body: input
 			})
 		);
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+export async function getRecordingQuality(): Promise<RecordingQuality> {
+	try {
+		return await unwrap(api.GET('/api/sets/recorder/quality'));
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+/** Store the quality the NEXT recording uses; a running one keeps its format. */
+export async function setRecordingQuality(quality: string): Promise<RecordingQuality> {
+	try {
+		return await unwrap(api.PUT('/api/sets/recorder/quality', { body: { quality } }));
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+/** SETREC-15677: answer "Continue recording from where you were?". */
+export async function answerRecorderContinue(answer: 'continue' | 'stop'): Promise<RecorderStatus> {
+	try {
+		return await unwrap(api.POST('/api/sets/recorder/continue', { body: { answer } }));
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+/** SETREC-15677: whether the first deck play starts REC (SETREC-11802b). */
+export async function getRecorderAutoStart(): Promise<boolean> {
+	try {
+		return (await unwrap(api.GET('/api/sets/recorder/auto-start', {}))).enabled;
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+export async function getRecorderAutoSettings(): Promise<
+	components['schemas']['RecorderAutoRequest']
+> {
+	try {
+		return await unwrap(api.GET('/api/sets/recorder/auto', {}));
 	} catch (error) {
 		rethrowSetsError(error);
 	}
@@ -213,6 +265,35 @@ export async function publishMetadataShare(sessionId: string): Promise<MetadataS
 			api.POST('/api/sets/{session_id}/share', {
 				params: { path: { session_id: sessionId } },
 				body: { confirm_metadata_only: true }
+			})
+		);
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+export async function listPairings(sessionId: string): Promise<Pairing[]> {
+	try {
+		return await unwrap(
+			api.GET('/api/sets/{session_id}/pairings', {
+				params: { path: { session_id: sessionId } }
+			})
+		);
+	} catch (error) {
+		rethrowSetsError(error);
+	}
+}
+
+/** Publish a hosted replay of one pairing (`pairingIndex`) or the whole set (`null`). Plays the recorded audio. */
+export async function publishReplayShare(
+	sessionId: string,
+	pairingIndex: number | null
+): Promise<ReplayShare> {
+	try {
+		return await unwrap(
+			api.POST('/api/sets/{session_id}/replay-share', {
+				params: { path: { session_id: sessionId } },
+				body: { confirm_contains_audio: true, pairing_index: pairingIndex }
 			})
 		);
 	} catch (error) {

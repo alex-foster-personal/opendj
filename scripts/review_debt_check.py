@@ -1,4 +1,4 @@
-"""Whether a PR's OWN `(private path)/<pr>.md` is well formed (issue #2980).
+"""Whether a PR's OWN `private-path-redacted/<pr>.md` is well formed (issue #2980).
 
 Split into its own module from the start, on the same 600-line seam
 `review_ledger.py` and `review_thread_refs.py` already split
@@ -45,7 +45,7 @@ def verdict_from_text(number: int, text: str, debt_dir: Path = debt_index.DEBT_D
 def check_pr_head_debt_file(
     number: int, head_sha: str, owner: str = OWNER, repo: str = REPO
 ) -> tuple[str | None, list[str]]:
-    """`verdict_from_text`, fed by fetching `(private path)/<number>.md` at
+    """`verdict_from_text`, fed by fetching `private-path-redacted/<number>.md` at
     the PR's own pinned head -- the same read `_debt_permalinks` performs for
     the ledger check, and the same reason: a local checkout could belong to
     any branch, or none.
@@ -59,7 +59,7 @@ def render_debt_verdict(number: int, head_sha: str, error: str | None, main_side
     `""` when there is nothing to say -- kept out of the caller so its own
     file stays under the repo's 600-line file-size ratchet."""
     if error:
-        return f"DEBT FILE INVALID ((private path)/{number}.md at {head_sha}): {error}"
+        return f"DEBT FILE INVALID (private-path-redacted/{number}.md at {head_sha}): {error}"
     if main_side:
         lines = ["main-side debt file problem(s) (pre-existing on main, not this PR's):"]
         lines += [f"  {problem}" for problem in main_side]

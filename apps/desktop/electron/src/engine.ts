@@ -25,7 +25,7 @@ import type { Readable } from 'node:stream';
 
 import { appendRotated, ENGINE_LOG_MAX_BYTES, rotateLogIfNeeded } from './engine-log';
 import { engineLauncher, launchInvocation, windowsSystemTool } from './platform';
-import { HEALTH_PATH } from './shell-health';
+import { HEALTH_PATH, coerceEngineVersionFromHealthJson } from './shell-health';
 import { appendShellLog, EngineError, verifyLogWritable } from './shell-log';
 
 export { EngineError } from './shell-log';
@@ -43,7 +43,7 @@ const SOCKET_TIMEOUT_MS = 750;
  * lead their own sessions, so the group SIGKILL never reaches them; a SIGKILL
  * that lands before the engine has reaped them leaves them running after the
  * app is gone (demon-llama, Fri 2 Oct 2026). The engine's worst-case shutdown
- * must fit inside it: (private path). A bound, not
+ * must fit inside it: private-path-redacted. A bound, not
  * a wait: an engine that exits sooner is reaped sooner.
  */
 export const SHUTDOWN_GRACE_MS = 25_000;
@@ -94,7 +94,7 @@ export const sleep = (ms: number): Promise<void> => new Promise((resolve) => set
  * Chosen to sit outside every port this repo hands out or binds: below the
  * worktree pools (backend 8680+, frontend 9400+, every lane shifts upward),
  * clear of the dev defaults 8585/5173, of every fixed port in
- * `(private path)`, and of every e2e suite port; it is itself listed
+ * `private-path-redacted`, and of every e2e suite port; it is itself listed
  * in `RESERVED_FIXED_PORTS` (`apps/webui/port_config.py`) so the worktree
  * allocator never hands it out. Also clear of macOS's own AirPlay receiver
  * (5000/7000). Mirrors `PREFERRED_ENGINE_PORT` in
@@ -186,6 +186,59 @@ export function freeLoopbackPort(): Promise<number> {
 }
 
 // ----- health -------------------------------------------------------------
+export interface EngineHealthProbeResult {
+	ok: boolean;
+	version: string | null;
+}
+
+const HEALTH_STATUS_MAX = 4096;
+const HEALTH_BODY_MAX = 64 * 1024;
+
+function parseVersionFromHealthResponse(response: string, statusOk: boolean): string | null {
+	if (!statusOk) return null;
+	const headerEnd = response.indexOf('\r\n\r\n');
+	if (headerEnd === -1) return null;
+	const body = response.slice(headerEnd + 4);
+	try {
+		return coerceEngineVersionFromHealthJson(JSON.parse(body));
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * One loopback GET with a bounded body read. Deliberately a raw socket, as in the
+ * Rust shell: no HTTP client, no proxy settings, no redirects.
+ */
+export function engineHealthProbe(port: number, host = '127.0.0.1'): Promise<EngineHealthProbeResult> {
+	return new Promise((resolve) => {
+		let settled = false;
+		let response = '';
+		const finish = (): void => {
+			if (settled) return;
+			settled = true;
+			socket.destroy();
+			const ok = response.startsWith('HTTP/1.1 200');
+			resolve({ ok, version: parseVersionFromHealthResponse(response, ok) });
+		};
+		const socket = net.connect({ host, port });
+		socket.setNoDelay(true);
+		socket.setTimeout(SOCKET_TIMEOUT_MS, () => finish());
+		socket.once('error', () => finish());
+		socket.once('connect', () => {
+			socket.write(
+				`GET ${HEALTH_PATH} HTTP/1.1\r\nHost: ${host}:${port}\r\n` +
+					'Connection: close\r\nAccept: application/json\r\n\r\n'
+			);
+		});
+		socket.on('data', (chunk: Buffer) => {
+			response += chunk.toString('latin1');
+			if (response.length >= HEALTH_BODY_MAX) finish();
+		});
+		socket.once('end', () => finish());
+	});
+}
+
 /**
  * One loopback GET, status line only. Deliberately a raw socket, as in the
  * Rust shell: no HTTP client, no proxy settings, no redirects, one line read.
@@ -213,7 +266,7 @@ export function healthOk(port: number, host = '127.0.0.1'): Promise<boolean> {
 		socket.on('data', (chunk: Buffer) => {
 			response += chunk.toString('latin1');
 			const newline = response.indexOf('\n');
-			if (newline !== -1 || response.length >= 4096) {
+			if (newline !== -1 || response.length >= HEALTH_STATUS_MAX) {
 				finish(response.startsWith('HTTP/1.1 200'));
 			}
 		});

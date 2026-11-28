@@ -24,12 +24,23 @@ const GIT_SHA_FULL = execSync('git rev-parse HEAD', { cwd: import.meta.dirname }
 // how the engine defines "dirty" for the same commit. `-dirty` is a suffix
 // rather than a second version.json field because kit.version.name is a
 // single string; scripts/perf/capture_library_mode.py's
-// `_verify_frontend_build_version` looks for exactly this suffix.
+// `_verify_frontend_build_version` looks for exactly this suffix. maxBuffer is
+// unbounded because a heavily dirty tree (a pre-push guard's scratch checkout)
+// can print more than execSync's 1 MiB default and fail the build with ENOBUFS.
 const REPO_ROOT = execSync('git rev-parse --show-toplevel', { cwd: import.meta.dirname })
 	.toString()
 	.trim();
-const GIT_DIRTY = execSync('git status --porcelain', { cwd: REPO_ROOT }).toString().trim() !== '';
+const GIT_DIRTY =
+	execSync('git status --porcelain', { cwd: REPO_ROOT, maxBuffer: Infinity }).toString().trim() !==
+	'';
 const FRONTEND_VERSION = GIT_DIRTY ? `${GIT_SHA_FULL}-dirty` : GIT_SHA_FULL;
+
+// SETREC-13 / issue #11694: hosted watch bundles use adapter-static SPA fallback
+// only. Replay builds may prerender /sets/watch; live builds keep SPA-only output.
+const REPLAY_BUILD = process.env.VITE_ODJ_MODE === 'replay';
+if (REPLAY_BUILD && process.env.ADAPTER !== undefined && process.env.ADAPTER !== 'static') {
+	throw new Error('VITE_ODJ_MODE=replay requires the static adapter (adapter-static)');
+}
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {

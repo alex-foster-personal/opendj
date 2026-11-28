@@ -43,6 +43,10 @@
 	} from '$lib/rb/api-ingest';
 	import { analysisFollowup } from '$lib/setup/analysis-followup';
 	import { stemsJobFeedback } from '$lib/setup/stems-feedback';
+	import { playFirstTrackAfterSetup } from '$lib/setup/start-playing';
+	import { previewLibraryRow } from '$lib/library/library-preview.svelte';
+	import { listTracksHydrated } from '$lib/rb/api-rb';
+	import { pushToast } from '$lib/stores.svelte';
 	// StemsPrompt paints from the --rb-* palette, which theme.css scopes under
 	// .perf-root on purpose so it cannot leak into the app's own accent. Its
 	// mount below is wrapped in that class; without this import every colour
@@ -302,6 +306,9 @@
 	 * sentence saying separation had started was drawn and left in the same
 	 * tick and the tester saw no feedback at all. */
 	let stemsJobId = $state<string | null>(null);
+	/** "Not now" on the stems step: recorded, and the step stays put so its
+	 * own Continue is the one click that advances (#16235). */
+	let stemsDeclined = $state(false);
 
 	/** The LIVE row for that job, from the jobs store the overlay already
 	 * attaches. An accepted enqueue is not a started separation: on the test
@@ -436,6 +443,17 @@
 		closeSetupOverlay();
 		closeSetupWithoutHostNavigation();
 		navigateToSetupHostAfterClose(goto, $page.url.pathname, anyDeckPlaying());
+		// The button promises a sound, not just a closed dialog (#16210): the
+		// first track plays in the library preview, never over a live deck.
+		playFirstTrackAfterSetup({
+			anyDeckPlaying,
+			firstTrack: async () =>
+				(await listTracksHydrated({ limit: 1, available: 'true' })).items[0] ?? null,
+			preview: (row) => previewLibraryRow(row, 0)
+		}).catch((exc: unknown) => {
+			const reason = exc instanceof Error ? exc.message : String(exc);
+			pushToast(`Start playing could not read the library: ${reason}`, 'error');
+		});
 	}
 
 	/** Progress Continue waits for the post-import status refresh. */
@@ -501,10 +519,10 @@
 	</button>
 {/snippet}
 
-{#snippet detectEscapeButtons()}
+{#snippet detectRecoveryButtons()}
 	<!-- Shared by the two detect panels (nothing chosen yet, and a rekordbox
-	     result). Look again and Choose a folder are never disabled; Continue
-	     without importing waits only while the wizard is busy. -->
+	     result). Look again and Choose a folder are never disabled. Dismissal
+	     lives in the header, clear of changing continuation targets. -->
 	<button
 		type="button"
 		class="secondary"
@@ -522,16 +540,6 @@
 		data-agent-endpoint={escapeAgentEndpoint('folder')}
 	>
 		{ESCAPE_ACTIONS[1].label}
-	</button>
-	<button
-		type="button"
-		class="secondary"
-		onclick={() => void dismissAndClose()}
-		disabled={setupWizard.busy}
-		title={ESCAPE_ACTIONS[2].title}
-		data-agent-endpoint={escapeAgentEndpoint('dismiss')}
-	>
-		{ESCAPE_ACTIONS[2].label}
 	</button>
 {/snippet}
 
@@ -551,6 +559,18 @@
 			<header class="su-head">
 				<h2>First-run setup</h2>
 				<div class="su-head-actions">
+					{#if step === 'detect'}
+						<button
+							type="button"
+							class="secondary"
+							onclick={() => void dismissAndClose()}
+							disabled={setupWizard.busy}
+							title={ESCAPE_ACTIONS[2].title}
+							data-agent-endpoint={escapeAgentEndpoint('dismiss')}
+						>
+							{ESCAPE_ACTIONS[2].label}
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="su-min"
@@ -753,7 +773,7 @@
 							</p>
 							<div class="actions">
 								{@render backButton()}
-								{@render detectEscapeButtons()}
+								{@render detectRecoveryButtons()}
 								<button
 									type="button"
 									data-step-primary
@@ -951,16 +971,6 @@
 								</button>
 								<button
 									type="button"
-									class="secondary"
-									onclick={() => void dismissAndClose()}
-									disabled={setupWizard.busy}
-									title={ESCAPE_ACTIONS[2].title}
-									data-agent-endpoint={escapeAgentEndpoint('dismiss')}
-								>
-									{ESCAPE_ACTIONS[2].label}
-								</button>
-								<button
-									type="button"
 									data-step-primary
 									onclick={() => setupWizard.beginFolderImport()}
 									disabled={nextRefusalAgent !== null || setupWizard.busy}
@@ -1045,7 +1055,7 @@
 							     result that leaves this step with nothing to press. -->
 							<div class="actions">
 								{@render backButton()}
-								{@render detectEscapeButtons()}
+								{@render detectRecoveryButtons()}
 								<button
 									type="button"
 									data-step-primary
@@ -1060,7 +1070,7 @@
 								<p class="why" class:fatal={fatal.length > 0} role={fatal.length > 0 ? 'alert' : undefined}>
 									Continue is not available. {nextRefusal}
 									{#if fatal.length > 0}
-										Use one of the three options above instead.
+										Look again, choose a folder instead, or use Continue without importing at the top.
 									{/if}
 								</p>
 								{#if nextRefusalAgent !== null}
@@ -1224,14 +1234,19 @@ message={job.message}
 									same tick the job id arrived, so the one screen that said
 									separation had started was drawn and left together and the
 									tester saw the wizard jump with no feedback at all
-									(test Mac, run 2, Wed 16 Sep 2026). Skipping still
-									advances: there is nothing to report about a no.
+									(test Mac, run 2, Wed 16 Sep 2026). Skipping does not
+									advance either: the step has its own Continue, and a Not now
+									that also advanced moved one click two steps, so the
+									following Continue landed on nothing (#16235).
 								-->
 								<StemsPrompt
 									onenqueued={(jobId) => {
 										stemsJobId = jobId;
+										stemsDeclined = false;
 									}}
-									onskip={() => setupWizard.next()}
+									onskip={() => {
+										stemsDeclined = true;
+									}}
 								/>
 							</div>
 
@@ -1246,6 +1261,10 @@ message={job.message}
 							{:else if stems.state !== 'none'}
 								<p class="started" role="status" title="Stem separation" data-agent-job={stemsJobId}>
 									{stems.message} You can press Continue whenever you like.
+								</p>
+							{:else if stemsDeclined}
+								<p class="started" role="status" title="Stem separation">
+									No stems for now. You can make them later; press Continue to finish.
 								</p>
 							{/if}
 
@@ -1517,6 +1536,7 @@ message={job.message}
 	}
 	.su-head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 1rem;
@@ -1529,6 +1549,9 @@ message={job.message}
 	}
 	.su-head-actions {
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		margin-left: auto;
 		gap: 0.4rem;
 	}
 	.su-min {

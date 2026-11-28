@@ -3,7 +3,7 @@
 `helper_carried` names the scopes a global pytest helper reaches, and until round 22 any change in
 one ran everything. Most of a carried scope is code no helper imports: on the 60-merge replay
 window ending c454c7b27d, helper-carry FULLs fall from 9 to 3 with this round, and on the one
-ending 0ba0fa2703 from 4 to 1 (`(private path)`, round 22). `helper_carried_paths` lists
+ending 0ba0fa2703 from 4 to 1 (`private-path-redacted`, round 22). `helper_carried_paths` lists
 the helpers' module closure, so a `.py` change outside it plans like any other change in its scope.
 
 What stays FULL, because the import reader cannot see it:

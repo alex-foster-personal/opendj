@@ -1,7 +1,7 @@
 /**
  * Library job queue capability refusal, RENDERED (issue #13222).
  *
- * (private path), Queue panel: the panel is inert only
+ * private-path-redacted, Queue panel: the panel is inert only
  * when the daemon does not offer the /api/v1/library-jobs routes, and it must
  * never imply an enqueue succeeded when it was refused. Whether the routes are
  * offered is the capability probe's answer (capabilities.flavor from GET

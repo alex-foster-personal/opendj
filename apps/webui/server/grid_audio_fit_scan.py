@@ -1,7 +1,8 @@
 """Judge the library's beatgrids against their audio (GRIDFIT-02).
 
-The grid judged is the deck's grid for v1, rekordbox's PQTZ (read exactly as
-`grid_quality_scan` reads it). The audio is the track's file on this machine,
+Only unedited rekordbox PQTZ grids are judged. Own and edited grids return
+explicit unknowns, so a deck never warns about a different grid. The audio is
+the track's file on this machine,
 decoded by the shipped `odj-audio` (`engine_decode.decode_f32`), so the
 verdict is the same under the Tauri and Electron shells. Off-beat is judged
 only when the in-house Beat This! analysis left its activations behind.
@@ -10,8 +11,8 @@ COST. About 1 s of one core per track (decode 0.15 to 0.4 s, judge 0.5 to
 1.5 s, measured Tue 27 Oct 2026 on 3 to 8 minute tracks) and 140 to 280 MB
 peak, so this is never part of a listing: it runs on its own thread, started
 by `POST /beatgrid-flags/audio-fit/scan` or the CLI, and incrementally: a
-track whose grid file, audio file and rule are unchanged is skipped after two
-`stat`s. `judge_track` does one track on demand (a deck load).
+track whose source, edits, grid, audio, activations and rule are unchanged is
+skipped after a metadata snapshot. `judge_track` does one track on demand (a deck load).
 
 Requirements (mini-PRD):
   ✔︎ ✅ 🎯 judge_track(): verdict for one track, stored.
@@ -28,29 +29,40 @@ Requirements (mini-PRD):
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
+import math
 import threading
 import time
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from apps.adapters.rekordbox import config
-from apps.adapters.rekordbox.errors import _open_ro
-from apps.analysis_beatgrid.activations import ActivationsMissing, load_activations
 from apps.analysis_beatgrid.grid_audio_fit import GridAudioFit, GridBeat, judge_grid_against_audio, rule_version
-from apps.shared.engine_decode import EngineDecodeFailed, EngineDecoderUnavailable, decode_f32
+from apps.shared.engine_decode import (
+    EngineDecodeFailed,
+    EngineDecodeLimitExceeded,
+    EngineDecoderUnavailable,
+    decode_f32,
+    probe_duration_s,
+)
 from apps.shared.platform_paths import AssetResolver
-from apps.webui.server import grid_audio_fit_store, library_playable
+from apps.webui.server import grid_audio_fit_store
+from apps.webui.server.grid_audio_fit_inputs import (
+    MAX_DURATION_S,
+    MAX_PCM_BYTES,
+    activation_snapshot,
+    load_logits,
+)
+from apps.webui.server.grid_audio_fit_inputs import (
+    Subject as _Subject,
+)
+from apps.webui.server.grid_audio_fit_inputs import (
+    subjects as _subjects,
+)
 from apps.webui.server.grid_audio_fit_store import StoredGridAudioFit
-from apps.webui.server.grid_quality_scan import ScanResult, ScanRunner, _grid_identity, read_pqtz_grid
-from apps.webui.server.rb_vendor_pkg.lead_in_shift import anlz_lead_in_s
-from apps.webui.server.rb_vendor_pkg.track_rows import bulk_rb_meta
+from apps.webui.server.grid_quality_scan import ScanResult, ScanRunner, read_pqtz_grid
 
 log = logging.getLogger(__name__)
 
@@ -63,95 +75,32 @@ REASON_DECODER_UNAVAILABLE = "decoder_unavailable"
 BACKGROUND_PAUSE_S = 0.05
 WRITE_BATCH = 20
 SCAN_THREAD_NAME = "grid-audio-fit-scan"
-_OWN_BEATGRID_BACKEND = "own_beatgrid.backfill"
-
-
-@dataclass(frozen=True)
-class _Subject:
-    stable_id: str
-    grid_version: str
-    dat_path: Path | None
-    grid_reason: str | None
-    audio_path: Path | None
-    audio_version: str
-    #: rekordbox's time zero minus ours for an MP3 (`apps.shared.mp3_lead_in`):
-    #: the deck plays the grid with this taken off, so the judge must too.
-    lead_in_s: float
 
 
 def _utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _audio_version(path: Path | None) -> str:
-    if path is None:
-        return "none"
-    try:
-        stat = path.stat()
-    except OSError:
-        return "missing"
-    path_id = hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
-    return f"file:{path_id}:{stat.st_mtime_ns}:{stat.st_size}"
-
-
-def _present_paths(stable_ids: list[str] | None) -> dict[str, Path]:
-    """Local audio for the given ids (one lookup), or for the whole present library."""
-    conn = _open_ro(config.STATE_DB, "STATE_DB")
-    try:
-        if stable_ids is not None:
-            return library_playable.local_audio_paths(conn, stable_ids)
-        return {sid: Path(path) for sid, path in library_playable.scan_playability(conn).present}
-    finally:
-        conn.close()
-
-
-def _subjects(stable_ids: list[str] | None) -> list[_Subject]:
-    paths = _present_paths(stable_ids)
-    ids = list(paths) if stable_ids is None else list(stable_ids)
-    metas = bulk_rb_meta(ids)
-    resolver = AssetResolver()
-    out = []
-    for sid in ids:
-        _source, grid_version, dat_path, grid_reason = _grid_identity(metas.get(sid), resolver)
-        audio = paths.get(sid)
-        meta = metas.get(sid)
-        lead_in = anlz_lead_in_s(meta.folder_path if meta is not None else None) if dat_path is not None else 0.0
-        out.append(_Subject(sid, grid_version, dat_path, grid_reason, audio, _audio_version(audio), lead_in))
-    return out
-
-
 def _beat_logits(stable_id: str, resolver: AssetResolver) -> tuple[np.ndarray, float] | None:
-    """Beat This! logits for the track when the in-house analysis kept them."""
-    conn = _open_ro(config.STATE_DB, "STATE_DB")
-    try:
-        # The analysis table is created by the in-house analyzer on first use; a
-        # library never analyzed has none, which means "no activations", not an error.
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis'").fetchone() is None:
-            return None
-        # Several (stable_id, backend, backend_version) rows are legal; pick the newest.
-        row = conn.execute(
-            "SELECT record_json FROM analysis"
-            " WHERE stable_id = ? AND backend = ?"
-            " ORDER BY analyzed_at DESC, backend_version DESC"
-            " LIMIT 1",
-            (stable_id, _OWN_BEATGRID_BACKEND),
-        ).fetchone()
-    finally:
-        conn.close()
-    if row is None:
-        return None
-    ref = (json.loads(row[0]).get("features_blob") or {}).get("activations") or {}
-    npz = ref.get("npz")
-    if not npz:
-        return None
-    mapped = resolver.resolve_asset_path(npz).resolved
-    if mapped is None:
-        return None
-    try:
-        arrays = load_activations(npz=str(mapped))
-    except ActivationsMissing:
-        return None
-    return arrays["beat"], float(arrays["fps"])
+    """Compatibility reader; judgments load their already-pinned descriptor."""
+    return load_logits(activation_snapshot(stable_id, resolver))
+
+
+def _is_current(previous: StoredGridAudioFit | None, subject: _Subject, rule: str) -> bool:
+    return previous is not None and (previous.grid_version, previous.audio_version, previous.rule_version) == (
+        subject.grid_version,
+        subject.audio_version,
+        rule,
+    )
+
+
+def current_rows(stable_ids: list[str]) -> dict[str, StoredGridAudioFit]:
+    """Stored rows safe to present now, without probing or decoding anything."""
+    stored = grid_audio_fit_store.read_many(stable_ids)
+    rule = rule_version()
+    return {
+        s.stable_id: stored[s.stable_id] for s in _subjects(stable_ids) if _is_current(stored.get(s.stable_id), s, rule)
+    }
 
 
 def _row(subject: _Subject, rule: str, fit: GridAudioFit | None, reason: str | None) -> StoredGridAudioFit:
@@ -197,7 +146,18 @@ def _deck_grid(subject: _Subject, dat_path: Path) -> tuple[list[GridBeat], None]
     return beats, None
 
 
-def _judge(subject: _Subject, rule: str, resolver: AssetResolver) -> StoredGridAudioFit:
+def _duration_reason(path: Path) -> str | None:
+    duration = probe_duration_s(path)
+    if duration is None or not math.isfinite(duration) or duration <= 0:
+        return "audio_duration_unavailable"
+    if duration > MAX_DURATION_S:
+        return "audio_duration_exceeds_limit"
+    return None
+
+
+def _judge(subject: _Subject, rule: str) -> StoredGridAudioFit:
+    if subject.scope_reason is not None:
+        return _row(subject, rule, None, subject.scope_reason)
     if subject.dat_path is None:
         return _row(subject, rule, None, subject.grid_reason or REASON_NO_GRID)
     if subject.audio_path is None or subject.audio_version == "missing":
@@ -206,19 +166,24 @@ def _judge(subject: _Subject, rule: str, resolver: AssetResolver) -> StoredGridA
     if beats is None:
         return _row(subject, rule, None, reason)
     try:
-        raw, sr, _channels = decode_f32(subject.audio_path, mono=True)
+        duration_reason = _duration_reason(subject.audio_path)
+        if duration_reason is not None:
+            return _row(subject, rule, None, duration_reason)
+        raw, sr, _channels = decode_f32(subject.audio_path, mono=True, max_bytes=MAX_PCM_BYTES)
     except EngineDecoderUnavailable:
         raise  # the engine itself is broken: stop, do not store a verdict per track
+    except EngineDecodeLimitExceeded:
+        return _row(subject, rule, None, "audio_decode_limit_exceeded")
     except EngineDecodeFailed as exc:
         log.warning("grid-audio-fit: %s", exc)
         return _row(subject, rule, None, REASON_DECODE_FAILED)
-    logits = _beat_logits(subject.stable_id, resolver)
+    beat_logits, logits_fps = load_logits(subject.activations) or (None, 50.0)
     fit = judge_grid_against_audio(
         np.frombuffer(raw, dtype="<f4"),
         sr,
         beats,
-        beat_logits=logits[0] if logits else None,
-        logits_fps=logits[1] if logits else 50.0,
+        beat_logits=beat_logits,
+        logits_fps=logits_fps,
     )
     return _row(subject, rule, fit, fit.reason)
 
@@ -228,16 +193,25 @@ def judge_track(stable_id: str, *, force: bool = False) -> StoredGridAudioFit:
     rule = rule_version()
     subject = _subjects([stable_id])[0]
     previous = grid_audio_fit_store.read_many([stable_id]).get(stable_id)
-    if (
-        not force
-        and previous is not None
-        and (previous.grid_version, previous.audio_version, previous.rule_version)
-        == (subject.grid_version, subject.audio_version, rule)
-    ):
+    if not force and _is_current(previous, subject, rule):
+        assert previous is not None
         return previous
-    row = _judge(subject, rule, AssetResolver())
-    grid_audio_fit_store.upsert_many([row])
-    return row
+    for _attempt in range(2):
+        row = _judge(subject, rule)
+        fresh = _subjects([stable_id])[0]
+        if _is_current(row, fresh, rule):
+            grid_audio_fit_store.upsert_many([row])
+            return row
+        subject = fresh
+    raise RuntimeError(f"grid-audio-fit inputs changed during judgment for {stable_id}; retry")
+
+
+def _write_current(rows: list[StoredGridAudioFit], rule: str) -> int:
+    """Discard judgments whose pinned inputs changed before publication."""
+    snapshots = {s.stable_id: s for s in _subjects([row.stable_id for row in rows])} if rows else {}
+    current = [row for row in rows if _is_current(row, snapshots[row.stable_id], rule)]
+    grid_audio_fit_store.upsert_many(current)
+    return len(current)
 
 
 def scan_library(*, scope: str = "present", pause_s: float = 0.0) -> ScanResult:
@@ -248,28 +222,21 @@ def scan_library(*, scope: str = "present", pause_s: float = 0.0) -> ScanResult:
     rule = rule_version()
     subjects = _subjects(None)
     stored = grid_audio_fit_store.read_many([s.stable_id for s in subjects])
-    resolver = AssetResolver()
     pending: list[StoredGridAudioFit] = []
     judged = unchanged = written = 0
     for subject in subjects:
         previous = stored.get(subject.stable_id)
-        if previous is not None and (previous.grid_version, previous.audio_version, previous.rule_version) == (
-            subject.grid_version,
-            subject.audio_version,
-            rule,
-        ):
+        if _is_current(previous, subject, rule):
             unchanged += 1
             continue
-        pending.append(_judge(subject, rule, resolver))
+        pending.append(_judge(subject, rule))
         judged += 1
         if pause_s > 0:
             time.sleep(pause_s)
         if len(pending) >= WRITE_BATCH:
-            grid_audio_fit_store.upsert_many(pending)
-            written += len(pending)
+            written += _write_current(pending, rule)
             pending = []
-    grid_audio_fit_store.upsert_many(pending)
-    written += len(pending)
+    written += _write_current(pending, rule)
     return ScanResult(
         scope="present",
         considered=len(subjects),

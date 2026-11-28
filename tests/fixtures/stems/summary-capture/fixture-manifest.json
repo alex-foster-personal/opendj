@@ -1,0 +1,16 @@
+{
+  "_provenance": "Captured Thu 15 Oct 2026 from a real htdemucs separation run (uv run scripts/stem_bundle_worker.py --device cpu on a 3 s 440 Hz sine WAV). Derivative scenarios edit only filesystem presence (invalid / missing files).",
+  "files": {
+    "sid-all-missing/manifest.json": "f81303a12e9d5dfd61b1d397472a058295c8198d96039548e987b8d9af764536",
+    "sid-drums-missing/bass.flac": "02549a8ec0ba0fe8cc33ebc1363c9d567bd169bbb8c5c1ce101a50460f2d5bf2",
+    "sid-drums-missing/manifest.json": "f81303a12e9d5dfd61b1d397472a058295c8198d96039548e987b8d9af764536",
+    "sid-drums-missing/other.flac": "6de49a6a7b73c9b2d14500de984eeabd5cc7ad12a2988c4bc48e87cf2324b6ff",
+    "sid-drums-missing/vocals.flac": "8f515f7a932d514c1ba1a04cfba948a121af0a48eb7619a51a1a67d8840f0efd",
+    "sid-invalid/manifest.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sid-ready/bass.flac": "02549a8ec0ba0fe8cc33ebc1363c9d567bd169bbb8c5c1ce101a50460f2d5bf2",
+    "sid-ready/drums.flac": "c9ddd38578b8f31d286d786be77cfbf0f421c5ae44e2c696f62b14ca94952ef2",
+    "sid-ready/manifest.json": "f81303a12e9d5dfd61b1d397472a058295c8198d96039548e987b8d9af764536",
+    "sid-ready/other.flac": "6de49a6a7b73c9b2d14500de984eeabd5cc7ad12a2988c4bc48e87cf2324b6ff",
+    "sid-ready/vocals.flac": "8f515f7a932d514c1ba1a04cfba948a121af0a48eb7619a51a1a67d8840f0efd"
+  }
+}

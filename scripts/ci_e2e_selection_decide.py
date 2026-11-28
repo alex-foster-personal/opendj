@@ -313,7 +313,7 @@ def replay(
         "FULL causes:",
     ]
     lines += [f"- {count} x {cause}" for cause, count in sorted(causes.items(), key=lambda kv: -kv[1])]
-    lines += ["", "per merge (sha, mode, kept (private path), gates, planned min, first reason):"]
+    lines += ["", "per merge (sha, mode, kept private-path-redacted, gates, planned min, first reason):"]
     for sha, record in zip(shas_in_scope, rows, strict=True):
         planned_min = record.budget["planned_min"] if record.budget else 0.0
         lines.append(

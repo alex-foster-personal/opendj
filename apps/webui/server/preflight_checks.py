@@ -30,7 +30,7 @@ PREFLIGHT-02 (issue #2589): a brand-new install where the operator clicked
 that decision, so the boot gate re-locked itself the moment the setup
 overlay closed -- a dismissed, empty library and a genuinely broken one
 rendered the identical ``fail``. The dismissed flag lives engine-side in
-``<data_dir>/setup.json`` (:mod:`apps.engine_core.setup.record`), so this
+``<data_dir>/setup.json`` (:mod:`apps.shared.setup.record`), so this
 check now reads it: dismissed-and-empty is ``pending`` (non-blocking, same
 vocabulary the audio-access check already uses for "nothing to report a
 verdict on"), and NOT-dismissed-and-empty stays ``fail`` -- the setup
@@ -39,9 +39,16 @@ wizard, not this gate, is the surface that ask belongs on.
   [if] setup was dismissed and the library has 0 tracks [then] the row is
     ``pending`` with a remediation naming "Run setup", never ``fail``
     [else ⛔️]
-  [if] setup was NOT dismissed and the library has 0 tracks [then] the row
-    stays ``fail`` exactly as before (the wizard, not this gate, owns that
-    state) [else ⛔️]
+  [if] setup was NOT dismissed, the library has 0 tracks, and CloudSync is
+    not waiting on a first successful pull [then] the row stays ``fail``
+    exactly as before (the wizard, not this gate, owns that state) [else ⛔️]
+  [if] CloudSync is configured, setup is not dismissed, the library has 0
+    tracks, and no journal result is ``ok`` yet [then] the row is ``pending``
+    with waiting-for-sync copy and the import wizard must not auto-open
+    [else ⛔️]
+  [if] CloudSync is configured, the newest journal result is ``ok``, and the
+    library is still empty [then] the row is the same advisory ``fail`` as an
+    unconfigured empty library [else ⛔️]
   [if] the setup record cannot be parsed [then] the row is ``fail`` with the
     real parse error, never a silent "not dismissed" guess [else ⛔️]
 
@@ -55,9 +62,11 @@ into one:
   * ``pending`` (again) -- every sampled location is MISSING on disk
     (``ENOENT``/``ENOTDIR``: a library imported from another machine or
     home directory, or files moved since). That is a library problem, not
-    an access problem, and it must never hold the boot gate. Missing
-    files are skipped and the next sampled location is tried. Private
-    library census and first-run incident details are not included here.
+    an access problem, and it must NEVER hold the boot gate: on Sat 5 Sep
+    2026 6,286 of 8,558 tracks in the maintainer's real library still pointed at an
+    old ``/Users/old/...`` home, the first sampled row was one of
+    them, and the app could not boot at all. Missing files are skipped and
+    the next sampled location is tried.
   * ``fail`` -- a sampled location EXISTS and opening it fails, whether
     that is a permission ``OSError`` (``EACCES``/``EPERM``) or the hard
     timeout (#766's blocked-``open()`` shape). Both point at the macOS
@@ -75,14 +84,15 @@ import sqlite3
 import time
 from pathlib import Path
 
-from apps.engine_core.setup import detect as setup_detect
-from apps.engine_core.setup import record as setup_record
-from apps.engine_core.setup.detect import detect_rekordbox
 from apps.shared import platform_paths
 from apps.shared.bounded_file_open import AUDIO_ACCESS_TIMEOUT_S, probe_readable_byte
+from apps.shared.setup import detect as setup_detect
+from apps.shared.setup import record as setup_record
+from apps.shared.setup.detect import detect_rekordbox
 from apps.shared.state import db as state_db
 from apps.shared.state import locations as state_locations
 from apps.shared.state import schema as state_schema
+from apps.sync_hub import status as sync_status
 
 from .models import PreflightCheckOut, PreflightOut
 from .sqlite_backend import read_tracks_schema_version
@@ -92,7 +102,13 @@ from .sqlite_backend import read_tracks_schema_version
 AUDIO_SAMPLE_LIMIT: int = 20
 # A missing file is a library that moved, never a macOS permission denial:
 # skip it and try the next sampled location instead of holding the boot gate.
-MISSING_FILE_ERRNOS: frozenset[int] = frozenset({errno.ENOENT, errno.ENOTDIR})
+#
+# EINVAL belongs here for Windows: a recorded location that is not a path at
+# all (a leftover ``tidal:tracks:...`` URI, or any name with a character NTFS
+# forbids) opens with ENOENT on POSIX but with ERROR_INVALID_NAME, surfaced as
+# errno 22, on Windows. Neither is a permission denial; both mean "no such
+# local file". Measured Tue 15 Sep 2026 on bifrost2 (spike S2/S8).
+MISSING_FILE_ERRNOS: frozenset[int] = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EINVAL})
 MISSING_LIBRARY_REMEDIATION = (
     "The sampled tracks point at files that no longer exist at their recorded "
     "location (a library imported from another machine or home directory). "
@@ -139,11 +155,21 @@ LIBRARY_ATTACHED_REKORDBOX_UNREACHABLE_USER_REMEDIATION = (
     "We found rekordbox on this computer, but its library drive is not "
     "connected. Plug in the drive, or import a folder instead."
 )
+LIBRARY_ATTACHED_WAITING_SYNC_REMEDIATION = (
+    "Your library is syncing from the hub. Wait for the first sync to "
+    "finish, or import music on this machine."
+)
+LIBRARY_ATTACHED_WAITING_SYNC_USER_REMEDIATION = (
+    "Your library is arriving from your other machines. You can wait, "
+    "or import music on this computer."
+)
 
 
 # ----- severity and explainers -------------------------------------------
 #: Which rows can hold the boot gate, and which are just worth saying.
-#: Severity distinguishes blocking failures from advisory outcomes.
+#: Recorded Wed 16 Sep 2026 from the maintainer after a fresh-Mac first run: "maybe use
+#: green orange red circles instead of red for everything, some checks aren't
+#: so important".
 #:
 #: blocking: the app cannot usefully run until it passes.
 #: advisory: the app runs, and the user is told. An empty library is the
@@ -186,8 +212,9 @@ CHECK_EXPLAINER: dict[str, str] = {
         "means there was nothing to test yet, which is fine."
     ),
     "library-attached": (
-        "How many tracks Open DJ can see. Orange just means none yet: import "
-        "your music whenever you like, or keep using the app empty."
+        "How many tracks Open DJ can see. Orange can mean none yet, or tracks "
+        "still arriving from your hub: import locally whenever you like, or "
+        "keep using the app empty."
     ),
 }
 
@@ -380,7 +407,12 @@ def _audio_access(state_db_path: Path) -> PreflightCheckOut:
             user_detail="Nothing to check until you import music.",
         )
 
-    recorded = [Path(p) for p in sample if p]
+    # A streaming URI is not a file to probe: on Windows opening it is an
+    # ERROR_INVALID_NAME (the URI's colon), which read as a permission failure
+    # and held the setup gate on a real library (spike S8, Tue 15 Sep 2026).
+    recorded = [
+        Path(p) for p in sample if p and not platform_paths.is_streaming_uri(p)
+    ]
     if not recorded:
         return _with_user_copy(
             PreflightCheckOut(
@@ -507,6 +539,133 @@ def _library_attached_remediation(data_dir: Path, dismissed: bool) -> str:
     return LIBRARY_ATTACHED_REMEDIATION
 
 
+def _cloudsync_waiting_for_first_library(data_dir: Path) -> bool:
+    try:
+        current = sync_status.read_status(data_dir)
+    except sync_status.CloudSyncStatusError:
+        return False
+    if not current.configured:
+        return False
+    latest = current.recent_results[0] if current.recent_results else None
+    return latest is None or latest.status != "ok"
+
+
+def _library_attached_waiting_sync_copy(
+    *,
+    detail: str,
+) -> PreflightCheckOut:
+    return _with_user_copy(
+        PreflightCheckOut(
+            id="library-attached",
+            label="Library attached",
+            status="pending",
+            detail=detail,
+            remediation=LIBRARY_ATTACHED_WAITING_SYNC_REMEDIATION,
+            severity="advisory",
+        ),
+        user_label="Your music library",
+        user_detail="Waiting for your library to sync from your hub.",
+        user_remediation=LIBRARY_ATTACHED_WAITING_SYNC_USER_REMEDIATION,
+    )
+
+
+def _library_attached_no_state_db(
+    state_db_path: Path,
+    data_dir: Path,
+    *,
+    dismissed: bool,
+    user_remediation: str,
+) -> PreflightCheckOut:
+    if dismissed:
+        return _with_user_copy(
+            PreflightCheckOut(
+                id="library-attached",
+                label="Library attached",
+                status="pending",
+                detail=(
+                    f"no state.db at {state_db_path} yet; setup was dismissed with an "
+                    "empty library"
+                ),
+                remediation=LIBRARY_ATTACHED_DISMISSED_REMEDIATION,
+            ),
+            user_label="Your music library",
+            user_detail="No music imported yet.",
+            user_remediation=user_remediation,
+        )
+    if _cloudsync_waiting_for_first_library(data_dir):
+        return _library_attached_waiting_sync_copy(
+            detail=f"no state.db at {state_db_path}; waiting for CloudSync",
+        )
+    user_detail = (
+        "No music imported yet."
+        if not _rekordbox_library_unreachable(data_dir)
+        else "rekordbox is installed, but its library is not reachable right now."
+    )
+    return _with_user_copy(
+        PreflightCheckOut(
+            id="library-attached",
+            label="Library attached",
+            status="fail",
+            detail=f"no state.db at {state_db_path}",
+            remediation=_library_attached_remediation(data_dir, dismissed=False),
+        ),
+        user_label="Your music library",
+        user_detail=user_detail,
+        user_remediation=user_remediation,
+    )
+
+
+def _library_attached_zero_tracks(
+    data_dir: Path,
+    *,
+    dismissed: bool,
+    user_remediation: str,
+) -> PreflightCheckOut:
+    if dismissed:
+        return _with_user_copy(
+            PreflightCheckOut(
+                id="library-attached",
+                label="Library attached",
+                status="pending",
+                detail="0 tracks in the library; setup was dismissed",
+                remediation=LIBRARY_ATTACHED_DISMISSED_REMEDIATION,
+                # The user asked for exactly this. Holding the whole
+                # window on it calls their own choice an error.
+                severity="advisory",
+            ),
+            user_label="Your music library",
+            user_detail="No tracks yet.",
+            user_remediation=user_remediation,
+        )
+    if _cloudsync_waiting_for_first_library(data_dir):
+        return _library_attached_waiting_sync_copy(
+            detail="0 tracks in the library; waiting for CloudSync",
+        )
+    user_detail = (
+        "No tracks in your library yet."
+        if not _rekordbox_library_unreachable(data_dir)
+        else "rekordbox is installed, but its library is not reachable right now."
+    )
+    return _with_user_copy(
+        PreflightCheckOut(
+            id="library-attached",
+            label="Library attached",
+            status="fail",
+            detail="0 tracks in the library",
+            remediation=_library_attached_remediation(data_dir, dismissed=False),
+            # An empty library on a fresh install is where every user
+            # starts, and an unplugged rekordbox drive is not a defect in
+            # Open DJ. Both are worth saying (orange, and the import call
+            # to action stays on screen); neither is worth a red window
+            # the user cannot get past.
+            severity="advisory",
+        ),
+        user_label="Your music library",
+        user_detail=user_detail,
+        user_remediation=user_remediation,
+    )
+
+
 def _library_attached(state_db_path: Path, data_dir: Path) -> PreflightCheckOut:
     try:
         dismissed = setup_record.read(data_dir).dismissed
@@ -531,37 +690,10 @@ def _library_attached(state_db_path: Path, data_dir: Path) -> PreflightCheckOut:
     user_remediation = _library_user_remediation(data_dir, dismissed)
 
     if not state_db_path.is_file():
-        if dismissed:
-            return _with_user_copy(
-                PreflightCheckOut(
-                    id="library-attached",
-                    label="Library attached",
-                    status="pending",
-                    detail=(
-                        f"no state.db at {state_db_path} yet; setup was dismissed with an "
-                        "empty library"
-                    ),
-                    remediation=LIBRARY_ATTACHED_DISMISSED_REMEDIATION,
-                ),
-                user_label="Your music library",
-                user_detail="No music imported yet.",
-                user_remediation=user_remediation,
-            )
-        user_detail = (
-            "No music imported yet."
-            if not _rekordbox_library_unreachable(data_dir)
-            else "rekordbox is installed, but its library is not reachable right now."
-        )
-        return _with_user_copy(
-            PreflightCheckOut(
-                id="library-attached",
-                label="Library attached",
-                status="fail",
-                detail=f"no state.db at {state_db_path}",
-                remediation=_library_attached_remediation(data_dir, dismissed=False),
-            ),
-            user_label="Your music library",
-            user_detail=user_detail,
+        return _library_attached_no_state_db(
+            state_db_path,
+            data_dir,
+            dismissed=dismissed,
             user_remediation=user_remediation,
         )
     try:
@@ -584,43 +716,9 @@ def _library_attached(state_db_path: Path, data_dir: Path) -> PreflightCheckOut:
             user_remediation="See the library database check above, then try again.",
         )
     if total == 0:
-        if dismissed:
-            return _with_user_copy(
-                PreflightCheckOut(
-                    id="library-attached",
-                    label="Library attached",
-                    status="pending",
-                    detail="0 tracks in the library; setup was dismissed",
-                    remediation=LIBRARY_ATTACHED_DISMISSED_REMEDIATION,
-                    # The user asked for exactly this. Holding the whole
-                    # window on it calls their own choice an error.
-                    severity="advisory",
-                ),
-                user_label="Your music library",
-                user_detail="No tracks yet.",
-                user_remediation=user_remediation,
-            )
-        user_detail = (
-            "No tracks in your library yet."
-            if not _rekordbox_library_unreachable(data_dir)
-            else "rekordbox is installed, but its library is not reachable right now."
-        )
-        return _with_user_copy(
-            PreflightCheckOut(
-                id="library-attached",
-                label="Library attached",
-                status="fail",
-                detail="0 tracks in the library",
-                remediation=_library_attached_remediation(data_dir, dismissed=False),
-                # An empty library on a fresh install is where every user
-                # starts, and an unplugged rekordbox drive is not a defect in
-                # Open DJ. Both are worth saying (orange, and the import call
-                # to action stays on screen); neither is worth a red window
-                # the user cannot get past.
-                severity="advisory",
-            ),
-            user_label="Your music library",
-            user_detail=user_detail,
+        return _library_attached_zero_tracks(
+            data_dir,
+            dismissed=dismissed,
             user_remediation=user_remediation,
         )
     return _with_user_copy(

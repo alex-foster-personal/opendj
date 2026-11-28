@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from apps.opendj_pins.perf_snapshot import PinPerfSnapshot
 from apps.opendj_pins.placement import (
     MAX_NEARBY_ANCHORS,
     PinElementOffset,
@@ -73,17 +74,16 @@ class CommentReplyIn(BaseModel):
 
 
 class PinEnvironmentOut(BaseModel):
-    """Runtime facts needed to reproduce a pinned UI defect.
+    """Browser layout facts needed to reproduce a pinned UI defect.
 
-    ``machine`` and ``release_version`` are already exposed by the running
-    daemon's settings/health surfaces. The browser contributes its UI kind,
-    viewport dimensions and a closed ``ui_config`` snapshot (see
-    ``PinUiConfig``): no user agent, URL query, file path or track title.
+    The browser contributes its UI kind, viewport dimensions and a closed
+    ``ui_config`` snapshot (see ``PinUiConfig``): no user agent, URL query,
+    file path or track title.
 
-    ``user_email`` is the one personal field (pin 49f9d217). The daemon stamps
-    it from the session cookie, the same identity ``GET /api/v1/auth/me``
-    already returns to this browser; a request body cannot set it. It is null
-    when nobody is signed in, and absent on pins older than this field.
+    ``machine``, ``release_version`` and ``user_email`` are null on every new
+    pin (#15276): feedback carries no machine or personal data, and the app
+    version moves to the consent-gated ``CommentOut.support``. The fields stay
+    only so pins stored before that change still validate.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -91,10 +91,24 @@ class PinEnvironmentOut(BaseModel):
     ui: Literal["chrome-loop", "packaged-app"]
     viewport_width: int
     viewport_height: int
-    machine: str
-    release_version: str
+    machine: str | None = None
+    release_version: str | None = None
     user_email: str | None = None
     ui_config: PinUiConfig | None = None
+
+
+class FeedbackSupportOut(BaseModel):
+    """The only metadata a feedback item carries, and only with consent (#15276).
+
+    ``support_id`` is the ``X-Request-Id`` of the request that saved the item,
+    so a maintainer can find it in the server log. Both values come from the
+    daemon; a request body cannot set either.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    app_version: str
+    support_id: str
 
 
 class CommentOut(BaseModel):
@@ -109,6 +123,7 @@ class CommentOut(BaseModel):
     created_at: str
     build: BuildStampOut
     environment: PinEnvironmentOut | None = None
+    support: FeedbackSupportOut | None = None
     status: str | None = None
     issue_url: str | None = None
     agent_note: str | None = None
@@ -123,6 +138,7 @@ class CommentOut(BaseModel):
     replies: list[CommentReplyOut] = Field(default_factory=list)
     element_offset: PinElementOffset | None = None
     nearby_anchors: list[PinNearbyAnchor] = Field(default_factory=list)
+    perf_snapshot: PinPerfSnapshot | None = None
 
 
 class CommentListOut(BaseModel):
@@ -147,6 +163,10 @@ class CommentCreateIn(BaseModel):
     ui_config: PinUiConfig | None = None
     element_offset: PinElementOffset | None = None
     nearby_anchors: list[PinNearbyAnchor] = Field(default_factory=list, max_length=MAX_NEARBY_ANCHORS)
+    # Optional (#11207): bounded perf ring rows + Hz, memory, surface at pin time.
+    perf_snapshot: PinPerfSnapshot | None = None
+    # Opt-in (#15276): absent or false attaches no support metadata at all.
+    feedback_consent: bool = False
 
     @model_validator(mode="after")
     def _offset_has_anchor(self) -> CommentCreateIn:

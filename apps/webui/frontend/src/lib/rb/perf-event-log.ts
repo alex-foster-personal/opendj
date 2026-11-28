@@ -27,6 +27,7 @@
 
 import { formatDeckLoadPerfFacts } from './deck-load-stage-units';
 import { withinBudgets, type PerfEvent } from './perf-event-buckets';
+import { buildPerfSnapshot, type PerfSnapshot, type PerfSnapshotContext } from './perf-snapshot';
 
 export { audioHealthFaultSeverity } from './perf-event-buckets';
 export type { PerfEvent } from './perf-event-buckets';
@@ -629,6 +630,11 @@ export function lastDeckLoadEvents(limit = 4): readonly PerfEvent[] {
 		if (e.kind.startsWith('deck-load')) out.push(e);
 	}
 	return out;
+}
+
+/** Bounded snapshot of the newest deck-load + transport rows for a feedback pin (#11207). */
+export function perfSnapshot(context: PerfSnapshotContext, maxBytes?: number): PerfSnapshot {
+	return buildPerfSnapshot(_events, context, maxBytes);
 }
 
 /** DevTools helpers: __mdtPerfLog() full ring; __mdtLastLoads() recent deck loads. */

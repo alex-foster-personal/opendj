@@ -25,7 +25,7 @@ regenerate openapi.json BEFORE step 3 reads it -- run the TS client generator
 against a stale schema and it produces a stale client that looks freshly
 generated.
 
-(private path) already parses this justfile for the same
+private-path-redacted already parses this justfile for the same
 reason; this is the same technique pointed at a different recipe.
 
 Regression lines:

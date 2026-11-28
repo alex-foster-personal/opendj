@@ -22,6 +22,7 @@ from .models import (
     CommentReplyIn,
     CommentReplyOut,
     CommentUpdateIn,
+    FeedbackSupportOut,
     PinEnvironmentOut,
 )
 from .placement import (
@@ -81,6 +82,7 @@ __all__ = [
     "CommentReplyOut",
     "CommentUpdateIn",
     "EnvironmentFactory",
+    "FeedbackSupportOut",
     "PinElementOffset",
     "PinEnvironmentOut",
     "PinNearbyAnchor",

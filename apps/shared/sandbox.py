@@ -29,7 +29,7 @@ sentence, :data:`STORE_BUILD_REFUSAL_TITLE`, for the same reason the third one
 did: telling a user a feature is "not implemented" when the truth is "Apple's
 sandbox forbids it" is a lie about why the control is dead.  The four are
 pinned apart by
-``(private path)``.
+``private-path-redacted``.
 
 WHAT A REFUSAL MUST NOT SAY.  It must not send the user to a download outside
 the store.  App Store Review Guideline 3.2.2(vi) bars an app from requiring a
@@ -38,7 +38,7 @@ user to download something else to access functionality, and Apple reads
 sounding "use the direct download instead" in a tooltip is a rejection risk
 shipped in a string.  Shipping a store build that simply does not have the
 feature is fine; ADVERTISING the way around it from inside that build is not.
-See section 3, option B of ``(private path)``.
+See section 3, option B of ``private-path-redacted``.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def store_build_refusal_message(capability: str, *, because: str, instead: str |
     return (
         f"{capability} is not available in the App Store build of Open DJ. "
         f"{because} {onward}"
-        "See (private path)."
+        "See private-path-redacted."
     )
 
 

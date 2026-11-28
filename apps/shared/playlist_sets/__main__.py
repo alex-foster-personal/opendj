@@ -22,6 +22,7 @@ from apps.shared.playlist_sets import (
     list_routes,
     load_playlist_set,
     record_run,
+    remove_set_entry,
     update_component,
     update_set_parts,
 )
@@ -121,6 +122,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--set", type=int, required=True, dest="set_id")
     sp.add_argument("--parts", type=_id_list, required=True)
 
+    re = sub.add_parser("remove-entry", help="remove one snapshot entry by position")
+    re.add_argument("--set", type=int, required=True, dest="set_id")
+    re.add_argument("--position", type=int, required=True)
+
     rt = sub.add_parser("routes", help="every route through a playlist's components")
     rt.add_argument("--playlist", required=True)
     rt.add_argument("--limit", type=int, default=64)
@@ -174,6 +179,16 @@ def _cmd_set_parts(conn, args) -> int:
         print(json.dumps(_set_to_dict(ps)))
     else:
         print(f"set {ps.id} route {','.join(str(p) for p in ps.parts)}")
+    return 0
+
+
+def _cmd_remove_entry(conn, args) -> int:
+    ps = remove_set_entry(conn, args.set_id, args.position)
+    conn.commit()
+    if args.as_json:
+        print(json.dumps(_set_to_dict(ps)))
+    else:
+        print(f"removed entry at position {args.position} from set {ps.id}")
     return 0
 
 
@@ -278,6 +293,8 @@ def _dispatch(conn, args) -> int:
         return _cmd_record_run(conn, args, "practice")
     if args.cmd == "set-parts":
         return _cmd_set_parts(conn, args)
+    if args.cmd == "remove-entry":
+        return _cmd_remove_entry(conn, args)
     if args.cmd == "routes":
         return _cmd_routes(conn, args)
     if args.cmd == "component":

@@ -63,6 +63,39 @@ async function _stableIdOfRow(page: Page, index: number): Promise<string> {
 	return id;
 }
 
+async function _startMasterWithUsableGrid(
+	page: Page
+): Promise<{ index: number; stable_id: string; bpm: number }> {
+	const rowCount = await page.locator(TRACK_ROW).count();
+	for (let index = 0; index < rowCount; index += 1) {
+		const stable_id = await _stableIdOfRow(page, index);
+		await _dispatch(page, { type: 'load', deck: 1, stable_id });
+		await expect
+			.poll(async () => (await _query(page)).decks[1].duration_ms, { timeout: 45_000 })
+			.not.toBeNull();
+		await _dispatch(page, { type: 'master', deck: 1 });
+		await _dispatch(page, { type: 'play', deck: 1, playing: true });
+		await expect
+			.poll(async () => {
+				const deck = (await _query(page)).decks[1];
+				return deck.playing && deck.is_master && deck.effective_bpm !== null;
+			})
+			.toBe(true);
+
+		const deck = (await _query(page)).decks[1];
+		if (deck.beatgrid_ms.length >= 2 && deck.effective_bpm !== null) {
+			return { index, stable_id, bpm: deck.effective_bpm };
+		}
+
+		await _dispatch(page, { type: 'play', deck: 1, playing: false });
+		await _dispatch(page, { type: 'unload', deck: 1 });
+	}
+
+	throw new Error(
+		`UNAVAILABLE: phase preview coverage requires a master track with at least two beat-grid entries; checked ${rowCount} fixture row(s)`
+	);
+}
+
 async function _previewOnce(
 	page: Page,
 	stable_id: string,
@@ -100,36 +133,20 @@ test('a preview takes the master deck tempo when the match fits, and never when 
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 	await expect.poll(async () => page.locator(TRACK_ROW).count()).toBeGreaterThan(1);
 
-	const onAir = await _stableIdOfRow(page, 1);
-	await _dispatch(page, { type: 'load', deck: 1, stable_id: onAir });
-	await expect
-		.poll(async () => (await _query(page)).decks[1].duration_ms, { timeout: 45_000 })
-		.not.toBeNull();
-	await _dispatch(page, { type: 'master', deck: 1 });
-	await _dispatch(page, { type: 'play', deck: 1, playing: true });
-	await expect
-		.poll(async () => {
-			const deck = (await _query(page)).decks[1];
-			return deck.playing && deck.is_master && deck.effective_bpm !== null;
-		})
-		.toBe(true);
+	const master = await _startMasterWithUsableGrid(page);
+	const onAir = master.stable_id;
+	const masterBpm = master.bpm;
+	const previewed = await _stableIdOfRow(page, master.index === 0 ? 1 : 0);
 
-	const masterBpm = (await _query(page)).decks[1].effective_bpm;
-	if (masterBpm === null) throw new Error('master deck reported no effective BPM');
-	const previewed = await _stableIdOfRow(page, 0);
-	const masterGridLen = (await _query(page)).decks[1].beatgrid_ms.length;
-
-	// CUEOUT-6060, the default: the master's own track has a grid and the same
-	// tempo, so the click must snap, at the master's pitch.
-	if (masterGridLen >= 2) {
-		const snapped = await _previewOnce(page, onAir, masterBpm);
-		expect(
-			snapped.snap,
-			`if a 'phase' preview under a playing master does not snap then the default does nothing - broken (refusal: ${snapped.snap_refusal})`
-		).not.toBeNull();
-		expect(snapped.snap_refusal).toBeNull();
-		expect(snapped.rate).toBeCloseTo((await _query(page)).decks[1].pitch, 3);
-	}
+	// CUEOUT-6060, the default: a usable master grid is required, so this
+	// assertion can never silently disappear when fixture coverage changes.
+	const snapped = await _previewOnce(page, onAir, masterBpm);
+	expect(
+		snapped.snap,
+		`if a 'phase' preview under a playing master does not snap then the default does nothing - broken (refusal: ${snapped.snap_refusal})`
+	).not.toBeNull();
+	expect(snapped.snap_refusal).toBeNull();
+	expect(snapped.rate).toBeCloseTo((await _query(page)).decks[1].pitch, 3);
 
 	// The R6 checks below use invented row BPMs, which only the tempo mode
 	// reads (a snap takes its tempo from the real grids).

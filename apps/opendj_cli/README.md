@@ -71,6 +71,29 @@ with a dash, placing options before it. Put global `--lock` before `track`.
 `--json` may precede `track` or follow the verb. Refusals print the server's body
 to stderr and return a nonzero exit code (409 conflict returns 4).
 
+## Browser session history
+
+The History rail opens current-session and prior recorded-set plays in the
+browser's collection table. These reads use the same persisted stores as the UI:
+
+```bash
+opendj api GET /api/v1/history/sessions
+opendj api GET /api/v1/history/sessions/current
+opendj api GET /api/v1/history/sessions/sets/2026-11-20T20-00-00
+opendj browser_select_playlist history-session:current
+opendj browser_select_playlist history-session:set:2026-11-20T20-00-00
+```
+
+The list contains `current` (null when it has no plays) and `sessions` (recorded
+sets with kept plays, newest first). Detail responses contain `summary` and
+ordered `plays`. Current history retains the tracker's deduplication; recorded
+sets retain nonconsecutive repeats and omit short plays and consecutive reloads.
+Recorded sets are distinct from archived current-session tracker files.
+Encode a recorded session ID once when building its pane ID. Selecting an open
+history pane again reloads it, including after an error. Empty history is a
+successful empty response; unreadable stores return errors. Existing per-night
+history and its Save as playlist action remain available independently.
+
 ## CLI meta commands
 
 | Command | Purpose |
@@ -78,7 +101,13 @@ to stderr and return a nonzero exit code (409 conflict returns 4).
 | `opendj status [--json]` | Lock-file origin, health, build-info (MCP `status` parity) |
 | `opendj client_errors [--since ISO] [--build-sha PREFIX] [--kind KIND] [--contains TEXT] [--limit N] [--untriaged]` | Browser errors the app recorded, filtered (AGENT-8304); `--json` is the MCP `client_errors` document: `{count, filters, errors: [{timestamp, build_sha, kind, message, event_id}]}` |
 | `opendj api METHOD PATH` | Raw HTTP to `/api/v1/*`, GET/HEAD `/api/sets` and `/api/sets/*`, and the exact recorder lifecycle POST routes below; refuses traversal and non-JSON 2xx bodies; exit codes: see `apps/opendj_cli/__init__.py` |
-| `opendj sync ratings [--diff-csv FILE] [--live --i-understand-the-risks] [--tracks IDS] [--bulk]` | Ratings sync between Rekordbox and djay (SYNC-06, PLATFORM-12976), same flags and safety rails as `python -m apps.sync apply-ratings`: a dry run by default (`--json` prints `{diff_csv, dry_run, resolutions, rows}`); `--live` without `--i-understand-the-risks` is refused before any database is opened |
+| `opendj sync ratings [--diff-csv FILE] [--live --i-understand-the-risks] [--tracks IDS] [--bulk]` | Ratings sync between Rekordbox and djay (SYNC-06, PLATFORM-12976), same flags and safety rails as `python -m apps.sync apply-ratings`: a dry run by default (`--json` prints `{diff_csv, dry_run, resolutions, rows}`); `--live` without `--i-understand-the-risks` is refused before any database is opened; dry-run, cautious and bulk examples and the reversal location: `(private path)`, "Ratings sync commands" |
+| `opendj midi-maps list` | Installed controller maps (issue #10096, PRD-CTRL-02): id, vendor, model, nameMatch, binding count and provenance counts; `--json` is the daemon's list body unchanged |
+| `opendj midi-maps show <id>` / `export <id> --out FILE` | Print one installed map document, or write it to FILE |
+| `opendj midi-maps import FILE` / `install FILE` | PUT FILE as an installed map (the id comes from the file) and print its summary; a 422 prints the daemon's message, which names the binding |
+| `opendj midi-maps remove <id>` | Uninstall a map; an unknown id is `not_found` (exit 1) |
+| `opendj midi-maps catalog [--q TEXT]` | The device catalog with each device's quality grade (vendor-pdf, mixxx, bootstrap-stub) and the store's grade counts |
+| `opendj ingest add ABSOLUTE_PATH` | Add exactly one engine-local audio file through `POST /api/v1/ingest/track`, without a folder scan |
 | `opendj ingest stage PATH...` | Stage ingest uploads and conditionally start batch refresh (issue #12216); same HTTP flow as the ingest drop modal |
 | `opendj dj <tool>` | AutoDJ tools (AGENT-29), same JSON as the MCP tools below: `state`, `profile`, `windows`, `score`, `suggest`, `styles`, `propose`, `validate`, `schedule`, `amend`, plus `show` (a plan as a mix score, bar grid or JSON; offline); for whole sets `set-plan`, `set-show` (offline) and `set-next`; `try` renders and ranks candidate transitions (TRYER-11): `opendj dj try --out X --in Y -n 6 --json`, `opendj dj try pick JOB CAND --etag E`, `opendj dj try undo JOB --etag E` (the etag of the job document you reviewed) |
 
@@ -211,3 +240,42 @@ blocked, destructive library verbs gated unless `OPENDJ_MCP_ENABLE_DESTRUCTIVE=1
 
 - Debug Tauri shell with WebDriver: `apps/desktop/mcp/webview-mcp.ts`
 - Installed release app over lock-file HTTP: `opendj mcp` (this path)
+
+## Playlist offline pinning
+
+Use the same policy routes as the CloudSync UI, with an explicit target machine:
+
+```bash
+opendj playlist pin-offline PLAYLIST_ID --machine-id MACHINE_ID
+opendj playlist unpin-offline PLAYLIST_ID --machine-id MACHINE_ID
+opendj --lock PATH --json playlist pin-offline PLAYLIST_ID --machine-id MACHINE_ID
+opendj playlist unpin-offline PLAYLIST_ID --machine-id MACHINE_ID --json
+```
+
+Discover machine ids with `opendj api GET /api/v1/cloudsync/machines`.
+Pin uses `PUT /api/v1/cloudsync/playlist-pins`; unpin uses
+`POST /api/v1/cloudsync/policies/apply` with `removed_pins` and `dry_run: false`.
+Both read back the stored policy before reporting success. JSON returns
+`{machine_id, playlist_id, pinned, pin}`: `pin` is the full stored row when pinned,
+and null when unpinned. Pinning stores an offline policy; it does not confirm
+that every member has finished downloading.
+
+Invalid arguments, unknown targets, policy refusals and unconfirmed readback
+return nonzero. JSON errors preserve the server's refusal code and policy reasons
+in the shared error envelope. Unknown playlists return `PLAYLIST_NOT_FOUND` on
+pin; absent pins return `PIN_NOT_FOUND` on unpin. A readback failure warns that
+the write may already have succeeded; it never retries the write automatically.
+
+### Add a single local file
+
+`opendj --json ingest add ABSOLUTE_PATH` sends the selected path to
+`POST /api/v1/ingest/track`. The path must be absolute on the engine's filesystem;
+quote paths containing spaces. This command sends JSON, so a remote CLI must name
+a file already available to the engine. Use `ingest stage` to upload local bytes.
+
+The response contains `stable_id`, the canonical `file_path`, and `inserted`.
+A repeated add preserves the live identity and returns `inserted: false`.
+Explicitly adding a removed file restores it. Missing paths return 404;
+relative paths, directories, unsupported extensions, corrupt audio, stem outputs,
+and nonresident cloud files return 422. Permission denial returns 403 and an
+unavailable library DB returns 503. Refusals do not add tracks or queue enrichment.

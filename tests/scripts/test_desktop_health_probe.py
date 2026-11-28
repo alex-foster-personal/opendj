@@ -1,5 +1,7 @@
 """INSTALL-14213: desktop loopback health probe contract (issue #13305).
 
+ENGLOCK-6443 adoption coverage for the Electron launch plan (issue #13417, PR #14335).
+
 [if] loopback health checks regress [then] desktop shell adoption fails closed, [else stop].
 """
 
@@ -12,6 +14,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENGINE_RS = REPO_ROOT / "apps/desktop/src-tauri/src/engine.rs"
 LAUNCH_RS = REPO_ROOT / "apps/desktop/src-tauri/src/launch.rs"
+LAUNCH_TEST_TS = REPO_ROOT / "apps/desktop/electron/test/launch.test.ts"
 
 pytestmark = pytest.mark.requirement("INSTALL-14213")
 
@@ -57,3 +60,12 @@ def test_launch_and_engine_tests_cover_health_probe_acceptance() -> None:
     assert "fn wait_health_ok(" in tests
     assert "fn held_live_healthy_lock_means_adopt()" in tests
     assert "fn shell_logging_missing_path_does_not_panic()" in engine_rs
+
+
+@pytest.mark.requirement("ENGLOCK-6443")
+def test_electron_launch_tests_cover_held_lock_adoption() -> None:
+    """[if] Electron adopt/stop tests vanish [then] held-lock launch is unenforced, [else stop]."""
+    launch_test = LAUNCH_TEST_TS.read_text(encoding="utf-8")
+    assert "a held lock with a live, healthy holder means adopt" in launch_test
+    assert "a held lock whose holder is not answering health means stop-or-quit" in launch_test
+    assert "readLockJsonWithAttempts retries unparsable bodies then succeeds" in launch_test

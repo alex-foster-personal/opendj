@@ -1,0 +1,9 @@
+{
+	"bytes": 2048,
+	"measured_main": 675626,
+	"measured_with_pr": 677585,
+	"sha": "24aefa2fd4",
+	"date": "Thu 19 Nov 2026",
+	"reason": "PR 16448 adds the sample edit page's one-column channel strip (SampleMixStrip with the main mixer's Knob and ChannelLevelMeter) and the live mix session to the lazily loaded edge sampler chunk",
+	"payback": "none planned; the strip reuses the mixer's own controls rather than new ones, so this is the smallest form of the feature"
+}

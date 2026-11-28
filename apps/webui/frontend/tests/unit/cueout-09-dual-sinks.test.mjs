@@ -83,6 +83,45 @@ test('dualSinkAssignment auto-pins master to speakers when cue is headphones and
 	assert.equal('splitSameDevice' in shared, false);
 });
 
+test('dualSinkAssignment refuses physical aliases and leaves a distinct pair valid', () => {
+	const aliased = [
+		{ id: 'speakers', label: 'MacBook Pro Speakers', physical_id: 'room' },
+		{ id: 'room-alias', label: 'Room output alias', physical_id: 'room' },
+		{ id: 'phones', label: 'External Headphones', physical_id: 'phones' }
+	];
+	const refusal = headphones.dualSinkAssignment({
+		outputs: aliased,
+		selectedCueId: 'room-alias',
+		selectedMasterId: 'speakers'
+	});
+	assert.equal(refusal.cueId, null);
+	assert.match(refusal.cueRefusal, /MAIN and CUE are the same output/);
+	assert.match(refusal.cueRefusal, /Pick another CUE device/);
+	assert.deepEqual(
+		headphones.dualSinkAssignment({
+			outputs: aliased,
+			selectedCueId: 'phones',
+			selectedMasterId: 'speakers'
+		}),
+		{ masterId: 'speakers', cueId: 'phones', boothId: null, autoPinnedMaster: false }
+	);
+});
+
+test('dualSinkAssignment refuses the native room output even when MAIN is unpinned', () => {
+	const assignment = headphones.dualSinkAssignment({
+		outputs: [
+			{ id: 'room', label: 'MacBook Pro Speakers', physical_id: 'room' },
+			{ id: 'phones', label: 'External Headphones', physical_id: 'phones' }
+		],
+		selectedCueId: 'room',
+		selectedMasterId: null,
+		currentRoomId: 'room'
+	});
+	assert.equal(assignment.masterId, null);
+	assert.equal(assignment.cueId, null);
+	assert.match(assignment.cueRefusal, /Pick another CUE device/);
+});
+
 test('audioContextSinkIdIsSupported is a function check, not a silent fallback', () => {
 	assert.equal(headphones.audioContextSinkIdIsSupported({ setSinkId: async () => {} }), true);
 	assert.equal(headphones.audioContextSinkIdIsSupported({}), false);

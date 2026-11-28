@@ -50,7 +50,7 @@ def live_run(
     per-track writer plumbing (RB + djay) is exercised in the smoke test.
     Live bulk-write against a real user library is an O2 probe item that
     requires manual sign-off and is intentionally deferred from this CLI
-    to the runbook ``(private path)``.
+    to the runbook ``private-path-redacted``.
 
     The ``--live`` path does NOT mutate cue bytes. It exits 0 after
     exercising the 7-rail safety harness and emits a stderr banner so
@@ -70,7 +70,7 @@ def live_run(
     # [I1 fix] Loud banner so users cannot mistake this CLI path for a real
     # write. The actual rb_writer.write_cues / djay_writer.patch_cue_points
     # plumbing lives in the smoke-test harness; the probe runbook
-    # ((private path)) is the sanctioned live-write path.
+    # (private-path-redacted) is the sanctioned live-write path.
     _print_stub_banner()
 
     if not rows:
@@ -140,7 +140,7 @@ def _print_stub_banner() -> None:
         "  The --live path exercises the 7-rail safety harness only.\n"
         "  No cue bytes are written to the rekordbox or djay DB.\n"
         "  Real cue writes are gated behind the Phase 4 O2 probe\n"
-        "  runbook: (private path)\n"
+        "  runbook: private-path-redacted\n"
         "============================================================\n",
         file=sys.stderr,
     )

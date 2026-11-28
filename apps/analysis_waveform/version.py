@@ -14,7 +14,7 @@ columns/s detail, 1200-column preview. Model-free: no third-party weights, so
 
 WHAT 1.2.0 IS. The same peaks; the 1200-column preview is now encoded on
 rekordbox PWV6's per-band scale (`bands.pwv6_scale`), so it draws with the
-balance JIK approved ((private path)). MINOR,
+balance JIK approved (private-path-redacted). MINOR,
 because emitted preview values change. The detail lane is unchanged.
 
 WHAT 1.3.0 IS. Both: the 1.2.0 PWV6-scaled preview, produced by the engine's

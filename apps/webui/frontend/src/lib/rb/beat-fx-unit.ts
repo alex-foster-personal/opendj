@@ -7,6 +7,7 @@ import {
 	BEAT_FX_MAX_BPM,
 	type BeatFxBeats,
 	type BeatFxCommand,
+	type BeatFxTripletBeats,
 	type BeatFxEffect,
 	type BeatFxTarget
 } from './beat-fx';
@@ -22,7 +23,7 @@ export const BEAT_FX_RAMP_SEC = 0.012;
 /** Synced (`beats`) or free (`ms`) timing, as the mirror reports it (issue #10001). */
 export interface BeatFxTimingView {
 	mode: 'beats' | 'ms';
-	beats: BeatFxBeats | null;
+	beats: BeatFxBeats | BeatFxTripletBeats | null;
 	time_ms: number | null;
 	/** The time the kernel runs at; null with no division use or no tempo in beats mode. */
 	effective_ms: number | null;
@@ -33,7 +34,9 @@ export interface BeatFxUnitView {
 	target: BeatFxTarget;
 	effect: BeatFxEffect;
 	/** Null when the effect has no use for a division (crush). */
-	beats: BeatFxBeats | null;
+	beats: BeatFxBeats | BeatFxTripletBeats | null;
+	/** `beats` is from BEAT_FX_TRIPLET_BEATS (issue #10016). */
+	triplet: boolean;
 	beat_ms: number | null;
 	timing: BeatFxTimingView;
 	level: number;
@@ -100,7 +103,9 @@ export function assertBeatFxEffectBuilt(effect: BeatFxEffect): void {
 export interface BeatFxUnitState {
 	target: BeatFxTarget;
 	effect: BeatFxEffect;
-	beats: BeatFxBeats;
+	beats: BeatFxBeats | BeatFxTripletBeats;
+	/** `beats` is a triplet division (issue #10016). */
+	triplet: boolean;
 	/** Free TIME in ms, or null when timing is synced to `beats` (issue #10001). */
 	time_ms: number | null;
 	level: number;
@@ -117,6 +122,7 @@ export const DEFAULT_BEAT_FX_UNIT: BeatFxUnitState = {
 	target: 'master',
 	effect: 'echo',
 	beats: 1,
+	triplet: false,
 	time_ms: null,
 	level: 0.5,
 	enabled: false,
@@ -149,6 +155,7 @@ export function beatFxUnitView(state: BeatFxUnitState): BeatFxUnitView {
 		target: state.target,
 		effect: state.effect,
 		beats: usesDivision ? state.beats : null,
+		triplet: state.triplet,
 		beat_ms,
 		timing: {
 			mode: free ? 'ms' : 'beats',
@@ -218,17 +225,30 @@ export function applyBeatFxUnitCommand(
 	at: number
 ): void {
 	if (command.effect !== undefined) assertBeatFxEffectBuilt(command.effect);
-	if (command.triplet === true)
-		throw new TypeError('beat_fx triplet divisions are not wired into the unit yet (issue #10016)');
 	const timeMs = _nextTimeMs(state, command);
+	const effect = command.effect ?? state.effect;
+	// Validate the destination timing before replacing the host or mirror. A
+	// refused triplet must not leave a new effect running the old free time.
+	if (timeMs === null && (command.effect !== undefined || command.beats !== undefined)) {
+		try {
+			beatFxEffectDef(effect).assertDivisionAllowed(
+				command.beats ?? state.beats,
+				state.tempo_bpm ?? 128,
+				command.beats === undefined ? state.triplet : command.triplet === true
+			);
+		} catch (e) {
+			if (command.beats === undefined || command.triplet !== true) throw e;
+			const detail = e instanceof Error ? e.message : String(e);
+			state.refusal = `beat_fx effect ${effect} refused triplet division ${command.beats}: ${detail}`;
+			return;
+		}
+	}
 	state.refusal = null;
 	if (command.target !== undefined) state.target = command.target;
 	if (command.effect !== undefined) _selectEffect(state, command.effect, at);
 	if (command.beats !== undefined) {
-		const bpm = state.tempo_bpm ?? 128;
-		const beats = command.beats as BeatFxBeats; // triplet refused above, so a duple division
-		beatFxEffectDef(state.effect).assertDivisionAllowed(beats, bpm);
-		state.beats = beats;
+		state.beats = command.beats;
+		state.triplet = command.triplet === true;
 	}
 	state.time_ms = timeMs;
 	if (command.level !== undefined) {

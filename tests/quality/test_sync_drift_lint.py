@@ -3,7 +3,7 @@
 The linter guards omissions, and an omission raises nothing. That makes a
 green run indistinguishable from a linter pointed at the wrong thing unless
 each check has been SHOWN to fire on the defect it names
-(``(private path)``). So every check here gets two tests: an
+(``private-path-redacted``). So every check here gets two tests: an
 INJECTED defect that must be reported exactly, and a negative control on the
 real tree that must report zero. A checker that flagged everything would pass
 the first and fail the second; one that flagged nothing would do the reverse.

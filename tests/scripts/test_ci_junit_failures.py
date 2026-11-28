@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 import pytest
@@ -143,3 +144,64 @@ def test_red_shard_with_no_failing_testcase_is_unknown(tree: Path, monkeypatch, 
     assert output.read_text() == "failing_count=unknown\n"
     assert "pytest exited 5" in capsys.readouterr().out
     assert "### Failing tests (s): UNKNOWN" in summary.read_text()
+
+
+@pytest.mark.requirement("DEVOPS-15062")
+def test_parametrized_node_id_with_spaces_is_one_quoted_reproduce_arg(tmp_path: Path, monkeypatch) -> None:
+    """[if] a parametrized id has spaces [then] Reproduce passes one shlex-quoted arg, [else stop]."""
+    node = "tests/mik/test_mikdb_read.py::test_strip_energy_prefix[1979 - Remaster-1979 - Remaster]"
+    (tmp_path / "tests" / "mik").mkdir(parents=True)
+    (tmp_path / "tests" / "mik" / "test_mikdb_read.py").write_text("")
+    (tmp_path / "quoted.xml").write_text(
+        '<testsuite><testcase classname="tests.mik.test_mikdb_read" name="'
+        'test_strip_energy_prefix[1979 - Remaster-1979 - Remaster]" file="tests/mik/test_mikdb_read.py">'
+        "<failure/></testcase></testsuite>"
+    )
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    mod.main([str(tmp_path / "quoted.xml"), "--label", "s", "--root", str(tmp_path)])
+    quoted = shlex.quote(node)
+    text = summary.read_text()
+    assert f"Reproduce only these: `pytest {quoted}`" in text
+
+
+@pytest.mark.requirement("DEVOPS-15062")
+def test_reproduce_truncation_note_is_outside_command_without_ellipsis_arg(tmp_path: Path, monkeypatch) -> None:
+    """[if] more than five runnable ids fail [then] note is outside pytest line, no ..., [else stop]."""
+    cases = "".join(
+        f'<testcase classname="tests.batch.test_n" name="test_{i}" file="tests/batch/test_n.py"><failure/></testcase>'
+        for i in range(6)
+    )
+    (tmp_path / "tests" / "batch").mkdir(parents=True)
+    (tmp_path / "tests" / "batch" / "test_n.py").write_text("")
+    (tmp_path / "six.xml").write_text(f"<testsuite>{cases}</testsuite>")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    mod.main([str(tmp_path / "six.xml"), "--label", "s", "--root", str(tmp_path)])
+    text = summary.read_text()
+    command_line = text.split("Reproduce only these:")[1].split("\n")[0]
+    assert "..." not in command_line
+    assert "(first 5 of 6; the full list is above)" in text
+    assert text.index("(first 5 of 6") > text.index("`")
+
+
+@pytest.mark.requirement("DEVOPS-15062")
+def test_collection_error_with_file_maps_dotted_name_to_module_path(tmp_path: Path) -> None:
+    """[if] collection error has file under root [then] reported id is that path, [else stop]."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_import.py").write_text("")
+    assert mod.node_id("", "tests.test_import", tmp_path, "tests/test_import.py") == "tests/test_import.py"
+
+
+@pytest.mark.requirement("DEVOPS-15062")
+def test_call_plus_teardown_failure_counts_once_everywhere(tree: Path, monkeypatch, capsys) -> None:
+    """[if] one id has call failure and teardown error [then] output, warnings, summary once, [else stop]."""
+    output, summary = tree / "output", tree / "summary.md"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    mod.main([str(tree / "junit.xml"), "--label", "s", "--root", str(tree)])
+    out = capsys.readouterr().out
+    node = "tests/scripts/test_a.py::TestThing::test_bad"
+    assert output.read_text() == "failing_count=4\n"
+    assert out.count(f"::warning title=failing test (s)::{node}") == 1
+    assert summary.read_text().count(node) == 2  # code block + reproduce line

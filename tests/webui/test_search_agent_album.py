@@ -37,6 +37,18 @@ def album_search_daemon(tmp_path: Path) -> Iterator[tuple[str, Path]]:
             duration_ms=200_000,
             file_path="/music/s-agent.mp3",
         )
+        writer.set_vendor_id("s-agent", "djay", "djay-agent-1")
+        writer.upsert_track(
+            stable_id="s-agent-serato",
+            stable_id_tier="inferred",
+            title="Lantern Velvet",
+            artists=["Mira Valen"],
+            album="Other Sessions",
+            isrc=None,
+            duration_ms=200_000,
+            file_path="/music/s-agent-serato.mp3",
+        )
+        writer.set_vendor_id("s-agent-serato", "serato", "serato-agent-1")
     finally:
         writer.close()
         conn.close()
@@ -90,3 +102,27 @@ def test_opendj_api_get_search_matches_album(
     body = json.loads(capsys.readouterr().out)
     assert body["total"] == 1
     assert body["items"][0]["stable_id"] == "s-agent"
+
+
+@pytest.mark.requirement("CROSSLIBSEARCH-16425")
+def test_opendj_api_get_search_returns_multiple_library_sources(
+    album_search_daemon: tuple[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """[if] the agent queries shared search [then] all source rows are returned, [else stop]."""
+    base_url, _ = album_search_daemon
+    monkeypatch.delenv("MUSIC_DJ_BACKEND_PORT", raising=False)
+    monkeypatch.delenv("MUSIC_DJ_FRONTEND_PORT", raising=False)
+    monkeypatch.setattr(port_config, "WEBUI_ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setattr(
+        api_cli,
+        "resolve_backend_base_url",
+        lambda environ=None, lock_path=None: api_cli._BackendTarget(base_url=base_url),
+    )
+
+    assert main(["--json", "api", "GET", "/api/v1/search?q=lantern&limit=5"]) == api_cli.EXIT_OK
+    body = json.loads(capsys.readouterr().out)
+    assert {item["stable_id"] for item in body["items"]} == {"s-agent", "s-agent-serato"}
+    assert body["total"] == 2

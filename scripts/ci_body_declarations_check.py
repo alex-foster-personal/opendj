@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     if found:
         print(
             f"[FAIL] {len(found)} body line(s) the test selector refuses; edit the PR body (no push "
-            "needed: this check re-runs on `edited`). Grammar: (private path)"
+            "needed: this check re-runs on `edited`). Grammar: private-path-redacted"
         )
         return 1
     print("[PASS] every `CI-Tests:` and `CI-Wide-Reason:` line reads as the selector reads it")

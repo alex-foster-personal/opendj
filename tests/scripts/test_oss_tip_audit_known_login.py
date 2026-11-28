@@ -36,8 +36,8 @@ pytestmark = pytest.mark.requirement("OSSPUB-03")
 _HOME = "/" + "home" + "/"
 _USERS = "/" + "Users" + "/"
 _LOGIN = "zq" + "ruser"
-_RECORD = "(private path)"
-_DOC = "(private path)"
+_RECORD = "private-path-redacted"
+_DOC = "private-path-redacted"
 
 
 def _write(root: Path, name: str, text: str) -> Path:

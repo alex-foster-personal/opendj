@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from apps.transition_score.live import PrepareKey
-from apps.transition_score.tryer import TryError
+from apps.transition_score.tryer import PairNotTryable, TryError
 from apps.webui.server.deps import get_library_data_dir, get_library_state_db
 from apps.webui.server.routes import dj_transition
 from tests.autodj.fixtures import profile
@@ -68,6 +68,41 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:
 def _body(**fields: Any) -> dict[str, Any]:
     at_ms = OUT.time_of_bar(50) * 1000.0
     return {"out_deck": 1, "in_deck": 2, "shortlist": ["trk-in"], "earliest_ms": at_ms, "target_ms": at_ms, **fields}
+
+
+@pytest.mark.requirement("WEBUI-16681")
+def test_decide_missing_outgoing_track_is_deck_empty(app: FastAPI) -> None:
+    """[if] decide's outgoing deck has no track [then] deck_empty is 422, [else stop]."""
+    app.state.ui_mirror["decks"]["1"]["stable_id"] = None
+    response = TestClient(app).post(DECIDE, json=_body())
+    assert (response.status_code, response.json()["error"]) == (422, "deck_empty")
+
+
+@pytest.mark.requirement("WEBUI-16681")
+@pytest.mark.parametrize("failure", [PairNotTryable, TryError])
+def test_decide_missing_outgoing_analysis_is_no_analysis(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, failure: type[Exception]
+) -> None:
+    """[if] the outgoing profile lacks analysis [then] no_analysis is 422, [else stop]."""
+    original = _Source.profile
+
+    def profile_with_missing_analysis(source: _Source, stable_id: str) -> Any:
+        if stable_id == OUT.stable_id:
+            raise failure("outgoing track has no analysis")
+        return original(source, stable_id)
+
+    monkeypatch.setattr(_Source, "profile", profile_with_missing_analysis)
+    response = TestClient(app).post(DECIDE, json=_body())
+    assert (response.status_code, response.json()["error"]) == (422, "no_analysis")
+
+
+@pytest.mark.requirement("WEBUI-16681")
+def test_decide_corrupt_mirror_is_not_deck_empty(app: FastAPI) -> None:
+    """[if] decide reads a corrupt mirror [then] 500 without deck_empty, [else stop]."""
+    app.state.ui_mirror = {"decks": None}
+    response = TestClient(app, raise_server_exceptions=False).post(DECIDE, json=_body())
+    assert response.status_code == 500
+    assert "deck_empty" not in response.text
 
 
 @pytest.mark.requirement("AUTOPLAN-03")
@@ -143,6 +178,27 @@ def test_a_status_read_does_not_restart_a_failed_prepare(app: FastAPI, monkeypat
 
 
 PLAN = "/dj/transition/plan"
+
+
+@pytest.mark.requirement("WEBUI-16681")
+@pytest.mark.parametrize("deck", ["1", "2"])
+def test_plan_missing_track_is_deck_empty(app: FastAPI, deck: str) -> None:
+    """[if] either named deck has no track [then] plan returns deck_empty 422, [else stop]."""
+    app.state.ui_mirror["decks"]["2"]["stable_id"] = "trk-in"
+    app.state.ui_mirror["decks"][deck]["stable_id"] = None
+    response = TestClient(app).post(PLAN, json={"out_deck": 1, "in_deck": 2})
+    assert (response.status_code, response.json()["error"]) == (422, "deck_empty")
+
+
+@pytest.mark.requirement("WEBUI-16681")
+@pytest.mark.parametrize("route, body", [(PLAN, {"out_deck": 1, "in_deck": 2}), (DECIDE, _body())])
+def test_loaded_deck_without_playhead_is_not_deck_empty(app: FastAPI, route: str, body: dict[str, Any]) -> None:
+    """[if] a loaded deck lacks a playhead [then] 500 without deck_empty, [else stop]."""
+    app.state.ui_mirror["decks"]["2"]["stable_id"] = "trk-in"
+    app.state.ui_mirror["decks"]["1"]["position"] = None
+    response = TestClient(app, raise_server_exceptions=False).post(route, json=body)
+    assert response.status_code == 500
+    assert "deck_empty" not in response.text
 
 
 def _looped_mirror(**loops: bool) -> dict[str, Any]:

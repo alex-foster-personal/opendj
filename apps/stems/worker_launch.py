@@ -17,10 +17,12 @@ So the two questions a spawn has to answer live here, once:
 * WHAT starts it: the payload's own interpreter when the launcher names one
   (the same relocatable runtime, with the payload's ``pylib`` on PYTHONPATH,
   that local vocals already use), otherwise ``uv run`` as in a checkout.
+  The local POSIX stems route may prefix that interpreter argv with its exact
+  ``nice -n 10`` scheduling wrapper before spawning it.
 
 Requirements (mini-PRD, STEM-52):
-  [if] the launcher names a packaged interpreter [then] every stems argv
-    starts with it and never names uv [else ⛔️ no route runs in the app]
+  [if] the launcher names a packaged interpreter [then] every unwrapped stems
+    argv starts with it and never names uv [else ⛔️ no route runs in the app]
   [if] no packaged interpreter and no uv [then ⛔️] refuse with a sentence,
     before a job is reported as started
   [if] a worker script is not on disk [then ⛔️] refuse naming the path

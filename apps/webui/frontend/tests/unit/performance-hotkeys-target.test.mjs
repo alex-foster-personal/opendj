@@ -38,12 +38,28 @@ let mod;
 // never a negative tabindex by itself.
 function element(
 	tagName,
-	{ contentEditable = false, href = false, role = null, tabindex = false, pointerOnly = false } = {}
+	{
+		contentEditable = false,
+		href = false,
+		role = null,
+		tabindex = false,
+		pointerOnly = false,
+		type = '',
+		testid = null
+	} = {}
 ) {
 	const target = new FakeHTMLElement();
 	target.tagName = tagName;
+	target.type = type;
 	target.isContentEditable = contentEditable;
-	target.getAttribute = (name) => (name === 'role' ? role : name === 'tabindex' ? tabindex : null);
+	target.getAttribute = (name) =>
+		name === 'role'
+			? role
+			: name === 'tabindex'
+				? tabindex
+				: name === 'data-testid'
+					? testid
+					: null;
 	target.hasAttribute = (name) =>
 		name === 'href'
 			? href
@@ -153,6 +169,64 @@ test('only the explicit pointer-only marker opts a control out of the Tab guard'
 		mod.isNativeInteractiveTarget(element('CANVAS', { role: 'slider', tabindex: '-1' })),
 		true,
 		'an unmarked role="slider" tabindex="-1" element must still be treated as native-interactive'
+	);
+});
+
+test('Space is globally available on a track-row host and a range input only', () => {
+	const row = element('TR', { tabindex: '-1', testid: 'track-row' });
+	const rowTabStop = element('TR', { tabindex: '0', testid: 'track-row' });
+	const range = element('INPUT', { type: 'range', tabindex: '0' });
+	const rangeProgrammatic = element('INPUT', { type: 'range', tabindex: '-1' });
+	assert.equal(mod.isNativeSpaceTarget(row), false, 'the row has no native Space activation');
+	assert.equal(
+		mod.isNativeSpaceTarget(rowTabStop),
+		false,
+		'row tabindex does not change ownership'
+	);
+	assert.equal(mod.isNativeSpaceTarget(range), false, 'a range has no native Space activation');
+	assert.equal(
+		mod.isNativeSpaceTarget(rangeProgrammatic),
+		false,
+		'range tabindex does not change ownership'
+	);
+	for (const target of [
+		element('BUTTON'),
+		element('INPUT', { type: 'text' }),
+		element('INPUT', { type: 'checkbox' }),
+		element('A', { href: true }),
+		element('TR', { tabindex: '-1', testid: 'other-row' }),
+		element('BUTTON', { tabindex: '0' }),
+		element('DIV', { role: 'slider', tabindex: '-1' }),
+		rowChildButton()
+	]) {
+		assert.equal(mod.isNativeSpaceTarget(target), true, `${target.tagName} must keep Space`);
+	}
+});
+
+function rowChildButton() {
+	return element('BUTTON', { testid: 'row-child' });
+}
+
+function waveformSeekCanvas() {
+	return element('CANVAS', {
+		role: 'slider',
+		tabindex: '-1',
+		pointerOnly: true
+	});
+}
+
+test('row-child controls keep native Space even when their row owns global Space', () => {
+	const row = element('TR', { tabindex: '0', testid: 'track-row' });
+	const child = rowChildButton();
+	assert.equal(mod.isNativeSpaceTarget(row), false);
+	assert.equal(mod.isNativeSpaceTarget(child), true);
+});
+
+test('the pointer-only waveform marker is the only interactive opt-out', () => {
+	assert.equal(mod.isNativeSpaceTarget(waveformSeekCanvas()), false);
+	assert.equal(
+		mod.isNativeSpaceTarget(element('CANVAS', { role: 'slider', tabindex: '-1' })),
+		true
 	);
 });
 

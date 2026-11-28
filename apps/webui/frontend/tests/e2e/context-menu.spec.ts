@@ -14,6 +14,20 @@ import { waitForPerformanceIpc } from './support/performance-ready';
 
 const MENU = '[data-testid="context-menu"]';
 
+// Vite compiles the performance graph on its first visit. Warm the real page
+// before measuring interactions, as the production suite uses compiled assets.
+test.beforeAll(async ({ browser }) => {
+	test.setTimeout(120_000);
+	const page = await browser.newPage();
+	page.setDefaultTimeout(90_000);
+	try {
+		await page.goto('/performance');
+		await waitForPerformanceIpc(page);
+	} finally {
+		await page.close();
+	}
+});
+
 test('track, playlist, and folder context menus are pointer and keyboard reachable', async ({ page }) => {
 	// pin 246b0f5 FIX ROUND 2 note (now reverted, FIX ROUND 3): round 2
 	// pinned this spec's viewport to 1280x800 because round 1's MORE
@@ -30,8 +44,9 @@ test('track, playlist, and folder context menus are pointer and keyboard reachab
 	// 1280x720 default) viewport again, the strongest available proof the
 	// regression is actually fixed rather than hidden.
 	await page.goto('/performance');
-	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 	await waitForPerformanceIpc(page);
+	await page.getByText('All Tracks', { exact: true }).first().click();
+	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 
 	const track = page.locator('[data-testid="track-row"]').first();
 	await track.click();
@@ -48,21 +63,21 @@ test('track, playlist, and folder context menus are pointer and keyboard reachab
 	await expect(page.getByRole('menuitem', { name: 'Show in Finder' })).toBeEnabled();
 	await expect(page.getByRole('menuitem', { name: 'Show in Finder' })).toHaveAttribute(
 		'title',
-		'POST /api/v1/tracks/{stable_id}:reveal'
+		'Show in Finder'
 	);
 	await expect(page.getByRole('menuitem', { name: 'Copy path' })).toBeEnabled();
 	await expect(page.getByRole('menuitem', { name: 'Copy path' })).toHaveAttribute(
 		'title',
-		'GET /api/v1/tracks/{stable_id}'
+		'Copy path'
 	);
 	await expect(page.getByRole('menuitem', { name: 'Re-analyze' })).toBeEnabled();
 	await expect(page.getByRole('menuitem', { name: 'Re-analyze' })).toHaveAttribute(
 		'title',
-		'POST /api/v1/analysis/backfill/enqueue (`python -m apps.analysis.queue_cli enqueue --lane beatgrid --backend own_beatgrid.backfill`)'
+		'Re-analyze'
 	);
 	await expect(page.getByRole('menuitem', { name: 'Load to deck 1' })).toHaveAttribute(
 		'title',
-		/^opendj load 1 /
+		'Load to deck 1'
 	);
 	await page.mouse.click(1, 1);
 	await expect(page.locator(MENU)).toHaveCount(0);
@@ -89,10 +104,11 @@ test('track, playlist, and folder context menus are pointer and keyboard reachab
 
 	const folder = page.locator('[data-testid="playlist-folder"]');
 	await folder.click({ button: 'right' });
-	// LIBM-163: the folder menu opens with its built rows; the unbuilt
-	// "New folder" row is hidden for V1 rather than shown inert.
+	// The Playlists header now has the built New folder action (#15616).
 	await expect(page.locator(MENU)).toContainText('New playlist');
-	await expect(page.getByRole('menuitem', { name: 'New folder', exact: true })).toHaveCount(0);
+	const newFolder = page.getByRole('menuitem', { name: 'New folder', exact: true });
+	await expect(newFolder).toBeEnabled();
+	await expect(newFolder).toHaveAttribute('title', 'New folder');
 	const folderDuplicate = page.getByRole('menuitem', { name: 'Duplicate', exact: true });
 	if (await folderDuplicate.count()) {
 		await expect(folderDuplicate).toBeDisabled();
@@ -102,12 +118,14 @@ test('track, playlist, and folder context menus are pointer and keyboard reachab
 // REQ: LIBM-95
 test('Add to playlist opens the picker and Escape closes it', async ({ page }) => {
 	await page.goto('/performance');
-	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 	await waitForPerformanceIpc(page);
+	await page.getByText('All Tracks', { exact: true }).first().click();
+	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 
 	const track = page.locator('[data-testid="track-row"]').first();
 	await track.click({ button: 'right' });
 	const addItem = page.getByRole('menuitem', { name: 'Add to playlist...' });
+	await expect(addItem).toHaveAttribute('title', 'Choose a playlist for the selected tracks');
 	await expect(addItem).toBeEnabled();
 	await addItem.click();
 	await expect(page.locator('[data-testid="add-to-playlist-picker"]')).toBeVisible();
@@ -118,8 +136,9 @@ test('Add to playlist opens the picker and Escape closes it', async ({ page }) =
 // REQ: DECKUX-18
 test('a mounted context menu does not steal arrows after focus leaves it', async ({ page }) => {
 	await page.goto('/performance');
-	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 	await waitForPerformanceIpc(page);
+	await page.getByText('All Tracks', { exact: true }).first().click();
+	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 
 	const track = page.locator('[data-testid="track-row"]').first();
 	await track.click({ button: 'right' });
@@ -136,8 +155,9 @@ test('a mounted context menu does not steal arrows after focus leaves it', async
 
 test('multi-select context menu keeps the full selection count', async ({ page }) => {
 	await page.goto('/performance');
-	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 	await waitForPerformanceIpc(page);
+	await page.getByText('All Tracks', { exact: true }).first().click();
+	await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({ timeout: 30_000 });
 
 	const rows = page.locator('[data-testid="track-row"]');
 	await rows.nth(0).click();

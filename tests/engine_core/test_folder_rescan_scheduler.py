@@ -3,7 +3,7 @@
 Contract: ``apps/engine_core/setup/folder_rescan_scheduler.py``. No CLI, no
 mocked reconcile in the lifecycle tests -- only the backoff and single-flight
 tests inject a test-seam ``reconcile_fn`` (the same pattern
-``(private path)`` uses for its ``sync_fn``),
+``private-path-redacted`` uses for its ``sync_fn``),
 because forcing a slow or failing REAL reconcile round deterministically
 would need its own filesystem race.
 

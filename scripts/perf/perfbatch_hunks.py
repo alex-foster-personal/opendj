@@ -3,7 +3,7 @@
 Parses a unified diff (``git diff`` / ``gh pr diff``) and decides, per file,
 whether every added or removed line is on the narrow non-behavioral
 allowlist described in ``scripts/perf/perfbatch_gate.py`` and
-``(private path)``. Python lines are judged against exact
+``private-path-redacted``. Python lines are judged against exact
 ``tokenize``/``ast`` facts for the whole file on each side
 (``perfbatch_python.py``), never against the hunk window alone. Anything
 not provably non-behavioral, including anything unreadable, is a pipeline

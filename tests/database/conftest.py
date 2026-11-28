@@ -7,6 +7,7 @@ DB gets a fresh file under ``tmp_path``, migrated to the current
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -26,3 +27,27 @@ def state_conn(state_db_path: Path):
         yield conn
     finally:
         conn.close()
+
+
+@pytest.fixture
+def tiny_db(tmp_path: Path) -> Path:
+    """A two-table database with a real foreign key between them."""
+    path = tmp_path / "state.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE users (
+            google_sub TEXT PRIMARY KEY,
+            email TEXT NOT NULL
+        );
+        CREATE TABLE auth_sessions (
+            session_token_sha256 TEXT PRIMARY KEY,
+            google_sub TEXT NOT NULL
+                REFERENCES users(google_sub) ON DELETE CASCADE
+        );
+        INSERT INTO users VALUES ('sub-1', 'a@example.com');
+        """
+    )
+    conn.commit()
+    conn.close()
+    return path

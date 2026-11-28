@@ -6,7 +6,7 @@ split from round 2: a new file per round keeps each one's failure message
 naming the round that re-broke it.
 
 Every test here is one reproduction sketch from
-``(private path)`` Part 2 ("R8. Smaller things")
+``private-path-redacted`` Part 2 ("R8. Smaller things")
 turned into a regression. The mapping, so a failure names the defect it just
 let back in:
 

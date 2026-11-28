@@ -151,6 +151,6 @@ def test_http_app_posture_route(tmp_path: Path) -> None:
 @pytest.mark.requirement("PERFMODE-03")
 def test_engine_registers_app_posture_before_spa_mount() -> None:
     """[if] engine app.py is read [then] app-posture mounts before SPA, [else stop]."""
-    source = (REPO_ROOT / "apps/engine_core/app.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "apps/engine_core/app_wiring.py").read_text(encoding="utf-8")
     spa = source.index("_mount_spa(app)")
     assert source.index("add_app_posture_route(") < spa

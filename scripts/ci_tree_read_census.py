@@ -1,6 +1,6 @@
 """Compare a measured tree-read census with `ci/pr-always-run.txt` and its excusals (#6526).
 
-The derived check (`(private path)`) infers tree
+The derived check (`private-path-redacted`) infers tree
 readers from syntax, so a guard spelled outside its contract slips past it. This measures instead:
 run the suite once with `scripts/pytest_tree_read_census.py`, then report every test module seen
 listing the checkout that is neither on the always-run list nor kept off it with a reason.
@@ -46,7 +46,7 @@ from scripts.ci_plan_sources import pytest_inputs
 from scripts.ci_test_selection_rules import always_run_modules, global_reason
 from scripts.pytest_tree_read_census import CHILD_READS_DIR, SESSION_READS, checkout_snapshot, tracked_directories
 
-DERIVED_CHECK = Path("(private path)")
+DERIVED_CHECK = Path("private-path-redacted")
 EXCUSALS_NAME = "KEPT_OFF_THE_LIST"
 # Readers the census sees that stay off the list, each with its reason. Three kinds: NOT A GUARD (it
 # lists the tree to build an input or a command, not to assert over it), REACHED (a new file in the
@@ -54,26 +54,26 @@ EXCUSALS_NAME = "KEPT_OFF_THE_LIST"
 # SLOW (a guard too slow for every narrowed head; it waits on an escape measurement, as in #6511).
 # They cannot join KEPT_OFF_THE_LIST, whose stale check needs the static detector to find each entry.
 DECIDED_OFF_THE_LIST: dict[str, str] = {
-    "(private path)": "not a guard: lists the runtime stem cache, where only a force-added CLAUDE.md is tracked",
+    "tests/cloudsync/test_cli_sync_live_deck_gate.py": "not a guard: lists the runtime stem cache, where only a force-added CLAUDE.md is tracked",
     "tests/cloudsync/test_scenario_runner_adversarial.py": "reached: a new scenario in its own dir selects it (test-area data)",
-    "(private path)": "not a guard: the engine CLI's help lists the build profiles",
-    "(private path)": "not a guard: the app's ingest-coverage snapshot lists runtime stem bundles",
-    "(private path)": "not a guard: the app's ingest-coverage snapshot lists runtime stem bundles",
-    "(private path)": "not a guard: the engine CLI's help lists the build profiles",
+    "private-path-redacted": "not a guard: the engine CLI's help lists the build profiles",
+    "tests/engine_core/test_folder_rescan_lifespan.py": "not a guard: the app's ingest-coverage snapshot lists runtime stem bundles",
+    "tests/engine_core/test_library_availability.py": "not a guard: the app's ingest-coverage snapshot lists runtime stem bundles",
+    "tests/engine_core/test_rescue_cli.py": "not a guard: the engine CLI's help lists the build profiles",
     "tests/engine_core/test_setup_import.py": "not a guard: pyrekordbox probes a Rekordbox install dir, the cwd on Linux",
-    "(private path)": "not a guard: asserts one named profile is available",
-    "(private path)": "slow: 26.4 s walking the checkout; waits on an escape measurement",
-    "(private path)": "not a guard: loads the import graph to replay selections",
-    "(private path)": (
+    "private-path-redacted": "not a guard: asserts one named profile is available",
+    "private-path-redacted": "slow: 26.4 s walking the checkout; waits on an escape measurement",
+    "private-path-redacted": "not a guard: loads the import graph to replay selections",
+    "private-path-redacted": (
         "reached: a new frontend src file selects it, and a capability file through its coupling (#6609)"
     ),
     "tests/scripts/test_engine_payload_opendj_cli.py": "not a guard: stages a tmp payload and asserts its launcher",
-    "(private path)": "reached: a new capture in its fixture dir selects it (test-area data)",
+    "private-path-redacted": "reached: a new capture in its fixture dir selects it (test-area data)",
     "tests/scripts/test_savepoint_gate.py": "not a guard: globs unit tests into a stubbed command, asserts step order",
     "tests/shared/state/test_ingest_rekordbox_encrypted_source.py": "not a guard: pyrekordbox probes a Rekordbox install dir, the cwd on Linux",
     "tests/shared/test_rekordbox_open_db_encryption.py": "not a guard: pyrekordbox probes a Rekordbox install dir, the cwd on Linux",
     "tests/webui/test_midi_maps.py": "reached: a new device folder under tools/ selects it (coupling)",
-    "(private path)": "not a guard: the app's ingest-coverage snapshot lists runtime stem bundles",
+    "tests/webui/test_rescue_api.py": "not a guard: the app's ingest-coverage snapshot lists runtime stem bundles",
     "tests/webui/test_stem_cache_routes.py": "reached: data/ coupling selects it; it lists runtime stem state",
 }
 # A decided-off entry whose read happens only on some platforms, by `sys.platform`: measured whole elsewhere it
@@ -98,7 +98,7 @@ _CI_PLAN_HELPERS_READS: tuple[str, ...] = (
     ".planning/**",
     "app_docs",
     "apps/adapters/**",
-    "(private path)/**",
+    "apps/agentbox/**",
     "apps/analysis/**",
     "apps/analysis_beatgrid",
     "apps/analysis_bench/**",
@@ -140,8 +140,8 @@ _CI_PLAN_HELPERS_READS: tuple[str, ...] = (
     "blog/**",
     "docs/**",
     "handoffs",
-    "(private path)",
-    "(private path)/**",
+    "private-path-redacted",
+    "private-path-redacted/**",
     "ops/cloudsync",
     "ops/quality/**",
     "research/**",
@@ -150,43 +150,43 @@ _CI_PLAN_HELPERS_READS: tuple[str, ...] = (
     "tests/**",
 )
 APPROVED_READS: dict[str, tuple[str, ...]] = {
-    "(private path)": ("(private path)",),
+    "tests/cloudsync/test_cli_sync_live_deck_gate.py": ("private-path-redacted",),
     "tests/cloudsync/test_scenario_runner_adversarial.py": ("tests/cloudsync/scenarios",),
-    "(private path)": ("apps/feature_flags/profiles",),
-    "(private path)": ("(private path)",),
-    "(private path)": ("(private path)",),
-    "(private path)": ("apps/feature_flags/profiles",),
+    "private-path-redacted": ("apps/feature_flags/profiles",),
+    "tests/engine_core/test_folder_rescan_lifespan.py": ("private-path-redacted",),
+    "tests/engine_core/test_library_availability.py": ("private-path-redacted",),
+    "tests/engine_core/test_rescue_cli.py": ("apps/feature_flags/profiles",),
     "tests/engine_core/test_setup_import.py": (".",),
-    "(private path)": ("apps/feature_flags/profiles",),
-    "(private path)": ("./**",),
+    "private-path-redacted": ("apps/feature_flags/profiles",),
+    "private-path-redacted": ("./**",),
     "tests/quality/test_frontend_typing_gate.py": ("apps/webui/frontend/**",),
     "tests/quality/test_quality_rubric_cli.py": ("./**",),
     "tests/quality/test_underscored_param_callers.py": (
         "apps/**",
         "tests/**",
     ),
-    "(private path)": ("(private path)",),
+    "private-path-redacted": ("private-path-redacted",),
     "tests/scripts/test_affected_tests.py": ("./**",),
-    "(private path)": ("./**",),
+    "private-path-redacted": ("./**",),
     "tests/scripts/test_ci_plan_helpers.py": _CI_PLAN_HELPERS_READS,
     "tests/scripts/test_ci_plan_helpers_consumers_a.py": _CI_PLAN_HELPERS_READS,
     "tests/scripts/test_ci_plan_helpers_consumers_b.py": _CI_PLAN_HELPERS_READS,
     "tests/scripts/test_ci_plan_helpers_consumers_d.py": _CI_PLAN_HELPERS_READS,
     "tests/scripts/test_ci_plan_helpers_mentions.py": _CI_PLAN_HELPERS_READS,
     "tests/scripts/test_ci_plan_helpers_support.py": _CI_PLAN_HELPERS_READS,
-    "(private path)": ("docs/**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
+    "private-path-redacted": ("docs/**",),
+    "tests/scripts/test_ci_seam_select.py": ("./**",),
+    "tests/scripts/test_ci_selection_engine_core_reach.py": ("./**",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("./**",),
     "tests/scripts/test_ci_tree_read_census_programs.py": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("(private path)",),
-    "(private path)": (
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("private-path-redacted",),
+    "private-path-redacted": (
         "apps/desktop/src-tauri/capabilities",
         "apps/webui/frontend/src/**",
     ),
@@ -197,27 +197,27 @@ APPROVED_READS: dict[str, tuple[str, ...]] = {
         "apps/shared/**",
     ),
     "tests/scripts/test_engine_payload_vocals.py": ("apps/**",),
-    "tests/scripts/test_oss_tip_audit_upstream_licenses.py": ("./**",),
-    "(private path)": ("./**",),
-    "(private path)": ("tests/scripts/fixtures/runner_canary",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("./**",),
+    "private-path-redacted": ("tests/scripts/fixtures/runner_canary",),
     "tests/scripts/test_runner_toolset_cargo.py": ("./**",),
-    "(private path)": ("tests/**",),
-    "(private path)": ("tests/**",),
+    "private-path-redacted": ("tests/**",),
+    "private-path-redacted": ("tests/**",),
     "tests/scripts/test_savepoint_gate.py": ("apps/webui/frontend/tests/unit",),
     "tests/shared/state/test_ingest_rekordbox_encrypted_source.py": (".",),
     "tests/shared/test_rekordbox_open_db_encryption.py": (".",),
     "tests/stems/test_packaged_stems_payload.py": ("apps/**",),
     "tests/sync/usb/test_onelibrary_handle.py": ("apps/**",),
-    "(private path)": ("apps/webui/frontend/src/**",),
+    "private-path-redacted": ("apps/webui/frontend/src/**",),
     "tests/test_uv_run_no_sync.py": (
         "apps/**",
         "scripts/**",
     ),
     "tests/webui/test_midi_maps.py": ("tools/deck-diagrams/devices",),
-    "(private path)": ("apps/**",),
-    "(private path)": ("(private path)",),
-    "tests/webui/test_stem_cache_routes.py": ("(private path)",),
-    "(private path)": ("apps/**",),
+    "tests/webui/test_rb_meta_query_plan.py": ("apps/**",),
+    "tests/webui/test_rescue_api.py": ("private-path-redacted",),
+    "tests/webui/test_stem_cache_routes.py": ("private-path-redacted",),
+    "tests/webui/test_waveform_native.py": ("apps/**",),
 }
 COMPLETED_EXIT_STATUSES = frozenset({0, 1})  # pytest.ExitCode.OK, TESTS_FAILED: every test ran
 FINISHED_RUN_FILE = "main.json"  # the run's own process writes it last; xdist workers write gw<N>.json
@@ -230,7 +230,7 @@ NOT_MEASURED = (
     "and a listing behind a "
     "process-wide cache or a session- or package-scoped fixture, which is credited only to the first "
     "module per worker that triggers it; a multiprocessing forkserver's children, whose listings land "
-    "unplaced under <session> (the report ends UNKNOWN; in (private path)); and what native code does "
+    "unplaced under <session> (the report ends UNKNOWN; in private-path-redacted); and what native code does "
     "itself: a listing it makes in-process (a C or Rust extension calling opendir), or a child it starts "
     "(posix_spawn, Rust's Command), neither of which raises an audit event, so that child is never counted; "
     "and startup code (a `.pth` file's `import` line) that changes a child's argv, working directory or "

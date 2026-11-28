@@ -25,13 +25,12 @@ Requirements (mini-PRD):
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from apps.shared.state.stable_id_paths import confined_stable_id_json_path
+from apps.vocals.json_io import write_json_atomically
 
 ATTEMPTS_DIRNAME: str = "vocal-attempts"
 ATTEMPT_SCHEMA: int = 1
@@ -68,24 +67,17 @@ def record_failure(data_dir: Path, stable_id: str, error: BaseException) -> Fail
     )
     path = attempt_path(data_dir, stable_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(
-                {
-                    "schema": ATTEMPT_SCHEMA,
-                    "stable_id": stable_id,
-                    "reason": attempt.reason,
-                    "error_type": attempt.error_type,
-                    "failed_at": attempt.failed_at,
-                },
-                fh,
-                indent=1,
-            )
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    write_json_atomically(
+        path,
+        {
+            "schema": ATTEMPT_SCHEMA,
+            "stable_id": stable_id,
+            "reason": attempt.reason,
+            "error_type": attempt.error_type,
+            "failed_at": attempt.failed_at,
+        },
+        indent=1,
+    )
     return attempt
 
 

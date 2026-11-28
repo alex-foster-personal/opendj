@@ -31,7 +31,7 @@ export function markerBandHeightForSurface(surfaceHeightPx: number): number {
 // at the time of this PR the bpm-heat contrast helpers exist only on the
 // still-open PR #890 (commit 982aeaa4), so importing them here would couple
 // this branch to another in-flight one. Dedup once #890 lands - see
-// (private path).
+// private-path-redacted.
 
 /** WCAG 2.1 AA for body text; the same floor bpm-heat.ts enforces on the BPM
  * column. A cue marker is a small graphic, not text, but issue #877 asks

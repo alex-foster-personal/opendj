@@ -93,3 +93,38 @@ def test_wave_grid_lines_rejects_malformed_on_disk(prefs_client: TestClient, tmp
     assert r.status_code == 422
     assert r.json()["detail"]["code"] == "UI_PREFS_INVALID"
     assert "wave_grid_lines" in r.json()["detail"]["message"]
+
+
+@pytest.mark.requirement("WAVEQS-14740")
+@pytest.mark.parametrize("stored", ["dots", "beats", "on"])
+def test_wave_grid_lines_invalid_persisted_value_fails_get(
+    prefs_client: TestClient, tmp_path: Path, stored: str
+) -> None:
+    """[if] grid-lines on disk is invalid [then] GET is 422 UI_PREFS_INVALID, [else stop]."""
+    path = _prefs_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"wave_grid_lines": stored}))
+    r = prefs_client.get("/api/v1/ui-prefs")
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["code"] == "UI_PREFS_INVALID"
+    assert "wave_grid_lines" in r.json()["detail"]["message"]
+    assert "beats_bars" in r.json()["detail"]["message"]
+
+
+@pytest.mark.requirement("WAVEQS-14740")
+def test_wave_grid_lines_absent_on_disk_defaults_beats_bars(prefs_client: TestClient, tmp_path: Path) -> None:
+    """[if] grid-lines is absent on disk [then] GET returns beats_bars, [else stop]."""
+    path = _prefs_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"tempo_lane_scale": "relative"}))
+    r = prefs_client.get("/api/v1/ui-prefs")
+    assert r.status_code == 200, r.text
+    assert r.json()["wave_grid_lines"] == "beats_bars"
+
+
+@pytest.mark.requirement("WAVEQS-14740")
+def test_wave_grid_lines_bars_persists_for_disk_hydrate(prefs_client: TestClient, tmp_path: Path) -> None:
+    """[if] bars is PUT and reloaded [then] GET still carries bars, [else stop]."""
+    assert prefs_client.put("/api/v1/ui-prefs", json={"wave_grid_lines": "bars"}).status_code == 200
+    assert _disk(tmp_path)["wave_grid_lines"] == "bars"
+    assert prefs_client.get("/api/v1/ui-prefs").json()["wave_grid_lines"] == "bars"

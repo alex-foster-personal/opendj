@@ -4,7 +4,7 @@ Entry point::
 
     python -m apps.reconcile.list_broken
 
-Writes ``(private path)`` with one row per broken RB track and
+Writes ``private-path-redacted`` with one row per broken RB track and
 prints a rich summary (count + top-5 parent directories by frequency).
 
 Read-only: refreshes the working copy via :func:`paths.copy_live_dbs` and

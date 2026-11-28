@@ -58,7 +58,7 @@ STATIC_GATE_SPECS: dict[str, tuple[str, ...]] = {
 #: Dev-server gates e2e.yml runs after it builds the map (S1 round 34, so a map that times
 #: out on main is still built), so no map holds their specs: a changed one of these promotes
 #: its gate to strong without the map (Codex on PR #10636). Prefixes, relative to the
-#: frontend; their configs' testMatch, pinned by (private path).
+#: frontend; their configs' testMatch, pinned by private-path-redacted.
 GATES_AFTER_THE_MAP: dict[str, tuple[str, ...]] = {
     "library-jobs": ("tests/e2e/library-jobs-ordering.spec.ts",),
     "preflight": ("tests/e2e/preflight-gate.spec.ts", "tests/e2e/fresh-install-onboarding.spec.ts"),
@@ -67,7 +67,8 @@ ALL_GATES = tuple(sorted(GATES)) + STATIC_GATES
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 REASON_ALWAYS = "always run (ci/e2e-always-run.txt)"
 REASON_CHANGED_SPEC = "changed spec"
-STRONG_PREFIXES = (REASON_ALWAYS, REASON_CHANGED_SPEC)
+REASON_UNMEASURED = "unmeasured:"
+STRONG_PREFIXES = (REASON_ALWAYS, REASON_CHANGED_SPEC, REASON_UNMEASURED)
 
 #: A change to any of these runs the full root suite. `*` crosses `/` (fnmatch).
 FULL_PATTERNS: tuple[tuple[str, str], ...] = (

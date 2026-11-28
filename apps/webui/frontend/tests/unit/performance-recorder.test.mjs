@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { after, afterEach, before, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 const API_BASE = 'https://sets-api.example.test';
+const ENGINE_STUB = fileURLToPath(new URL('./fixtures/master-mix-engine-stub.ts', import.meta.url));
+const RUST_MODE_STUB = fileURLToPath(
+	new URL('./fixtures/master-mix-rust-mode-stub.ts', import.meta.url)
+);
 const iconRail = readFileSync(new URL('../../src/lib/components/rb/browser/IconRail.svelte', import.meta.url), 'utf8');
 const performanceRecorderRail = readFileSync(new URL('../../src/lib/components/rb/browser/PerformanceRecorderRail.svelte', import.meta.url), 'utf8');
 const recordInputPicker =
@@ -16,27 +21,111 @@ let choice;
 let originalFetch;
 let requests;
 let rememberedBody = '{"remembered":null}';
+let chrome;
+let workletForStopCheck = null;
+let stopSawFlush = false;
+let nextStatus = {
+	active: true,
+	session_id: '2026-09-05T12-00-00',
+	pid: 42,
+	owned: true,
+	recoverable: false,
+	capture: 'recording',
+	capture_source: 'master',
+	capture_error: null
+};
+const originalAudioWorkletNode = globalThis.AudioWorkletNode;
+
+class ChromePort {
+	constructor() {
+		this.onmessage = null;
+		this.sent = [];
+		this.listeners = [];
+	}
+	postMessage(message) {
+		this.sent.push(message);
+		if (message.flush) queueMicrotask(() => this.listeners.forEach((listener) => listener({ data: { flushed: true } })));
+	}
+	addEventListener(_type, listener) {
+		this.listeners.push(listener);
+	}
+	start() {}
+	emit(data) {
+		this.onmessage?.({ data });
+	}
+}
+
+function chromeGraph({ addModule = async () => {} } = {}) {
+	const node = { connect: () => {}, disconnect: () => {} };
+	const context = {
+		state: 'running',
+		sampleRate: 48000,
+		destination: {},
+		audioWorklet: { addModule },
+		resume: async () => {},
+		createGain: () => ({ gain: { value: 1 }, connect: (target) => target, disconnect: () => {} })
+	};
+	const worklets = [];
+	globalThis.AudioWorkletNode = class {
+		constructor() {
+			this.port = new ChromePort();
+			worklets.push(this);
+		}
+		connect(target) {
+			return target;
+		}
+		disconnect() {}
+	};
+	return { context, node, worklets };
+}
+
+async function settleChrome() {
+	for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 before(async () => {
 	originalFetch = globalThis.fetch;
 	requests = [];
-	globalThis.fetch = async (request) => {
+	globalThis.fetch = async (input, init = {}) => {
+		const request = new Request(input, init);
 		const body = request.body === null ? null : await request.clone().text();
 		requests.push({ url: request.url, method: request.method, body });
 		if (request.url.endsWith('/api/sets/recorder/remembered-input')) {
 			return new Response(rememberedBody, { status: 200, headers: { 'content-type': 'application/json' } });
 		}
+		if (request.url.includes('/master-pcm')) return new Response(null, { status: 204 });
+		if (request.url.includes('/stop')) {
+			stopSawFlush = workletForStopCheck?.port.sent.some((message) => message.flush) === true;
+			return new Response(JSON.stringify({ ...nextStatus, active: false, session_id: null, capture: 'none' }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			});
+		}
 		return new Response(
-			JSON.stringify({ active: true, session_id: '2026-09-05T12-00-00', pid: 42, owned: true, recoverable: false }),
+			JSON.stringify(nextStatus),
 			{ status: 201, headers: { 'content-type': 'application/json' } }
 		);
 	};
-	recorder = await loadTypeScriptModule('src/lib/sets/performance-recorder.ts', { viteApiBase: API_BASE });
+		recorder = await loadTypeScriptModule('src/lib/sets/performance-recorder.ts', { viteApiBase: API_BASE });
 	choice = await loadTypeScriptModule('src/lib/sets/record-input-choice.ts', { viteApiBase: API_BASE });
+	chrome = await loadTypeScriptModule('tests/unit/fixtures/performance-recorder-chrome-entry.ts', {
+		viteApiBase: API_BASE,
+		alias: {
+			'$lib/rb/audio-engine.svelte': ENGINE_STUB,
+			'$lib/audio-engine/rust-mode.svelte': RUST_MODE_STUB
+		}
+	});
 });
 
 after(() => {
 	globalThis.fetch = originalFetch;
+	if (originalAudioWorkletNode === undefined) delete globalThis.AudioWorkletNode;
+	else globalThis.AudioWorkletNode = originalAudioWorkletNode;
+});
+
+afterEach(async () => {
+	if (chrome !== undefined) await chrome.stopMasterMixCapture();
+	workletForStopCheck = null;
 });
 
 test('performance REC starts the recorder on the picked input BY NAME with an explicit source', async () => {
@@ -167,9 +256,9 @@ test('the live performance rail opens the in-app input picker instead of window.
 	assert.doesNotMatch(iconRail, /recordings - future apps\/sets/);
 	assert.match(iconRail, /action: 'record'/);
 	assert.match(iconRail, /disabled=\{isInert \|\| \(isRecord && \(recordingBusy \|\| \(recording && !recordingStoppable\)\)\)\}/);
-	assert.match(iconRail, /isRecord \? onrecord : isUsb \? onusb : isTagList \? ontaglist : isExplorer \? onexplorer : undefined/);
+	assert.match(iconRail, /isRecord \? onrecord : isUsb \? onusb : isTagList \? ontaglist : isExplorer \? onexplorer : isSoundcloud \? onsoundcloud : undefined/);
 	// Gig mounts the recording rail; Library mode passes recordable=false (no REC).
-	assert.match(browserPanel, /<PerformanceRecorderRail \{source\} onspotify=\{selectSpotifySource\} oncollection=\{selectCollectionSource\} \{historyOpen\} onhistory=\{selectHistorySource\} tagListCount=\{tagList\.tagListCount\.value\} tagListOpen=\{tagList\.isTagListId\(pane\.playlist_id\)\} ontaglist=\{openTagListUi\} \{explorerOpen\} onexplorer=\{selectExplorerSource\} recordable=\{library === null\} \/>/);
+	assert.match(browserPanel, /<PerformanceRecorderRail \{source\} onspotify=\{selectSpotifySource\} oncollection=\{selectCollectionSource\} \{historyOpen\} onhistory=\{selectHistorySource\} tagListCount=\{tagList\.tagListCount\.value\} tagListOpen=\{tagList\.isTagListId\(pane\.playlist_id\)\} ontaglist=\{openTagListUi\} \{explorerOpen\} onexplorer=\{selectExplorerSource\} \{soundcloudOpen\} onsoundcloud=\{selectSoundcloudSource\} recordable=\{library === null\} \/>/);
 	assert.doesNotMatch(performanceRecorderRail, /window\.prompt/);
 	assert.match(performanceRecorderRail, /usePerformanceRecorderChrome/);
 	assert.match(performanceRecorderRail, /chrome\.togglePerformanceRecording/);
@@ -182,14 +271,212 @@ test('the live performance rail opens the in-app input picker instead of window.
 	assert.match(performanceRecorderRail, /<chrome\.RecordInputPicker/);
 	const chrome = readFileSync(new URL('../../src/lib/sets/performance-recorder-chrome.svelte.ts', import.meta.url), 'utf8');
 	assert.match(chrome, /loadRecordInputPicker/);
-	assert.match(chrome, /await stopMasterTap\(\);\s*setRecorder\(await stopPerformanceRecorder\(recorder\)\)/);
-	assert.match(chrome, /if \(!recorder\.owned\) \{\s*return;\s*\}/);
+	assert.match(chrome, /await stopMasterTap\(\);\s*setRecorder\(await stopPerformanceRecorder\(status\)\)/);
+	assert.match(chrome, /desiredMasterSession\(status\)/);
+	assert.match(chrome, /reconcileMasterMixCaptureOwnership\(id\)/);
+	assert.doesNotMatch(chrome, /if \(!recorder\.owned\) \{\s*return;\s*\}/);
 	// SET-12, found live: a status poll landing mid-stop attached a second tap.
-	assert.match(chrome, /stopping\s*\|\|\s*tapSession === id/s);
+	assert.match(chrome, /stopping\s*\|\|\s*id === null/s);
 	assert.match(performanceRecorderRail, /onrecord=\{\(\) => void chrome\.togglePerformanceRecording\(\)\}/);
 	assert.match(recordInputPicker, /listRecorderDevices\(\)/);
 	assert.match(recordInputPicker, /Tracklist only \(no audio\)/);
 	assert.match(recordInputPicker, /variant\?: 'modal' \| 'popover'/);
+});
+
+test('status ownership loss detaches the real page tap without a stop request or toast', async () => {
+	const graph = chromeGraph();
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	requests.length = 0;
+	chrome.toasts.splice(0);
+	const owned = {
+		active: true,
+		session_id: 'owned-session',
+		pid: 1,
+		owned: true,
+		recoverable: false,
+		capture: 'recording',
+		capture_source: 'master',
+		capture_error: null
+	};
+	page.onPickerStarted(owned);
+	await settleChrome();
+	assert.equal(graph.worklets.length, 1);
+	const [worklet] = graph.worklets;
+	worklet.port.emit({ pcm: new ArrayBuffer(400), frames: 100 });
+	await settleChrome();
+	assert.equal(requests.filter((request) => request.url.includes('/master-pcm')).length, 1);
+	page.onPickerStarted({ ...owned, owned: false, capture_source: null });
+	await settleChrome();
+	assert.equal(worklet.port.onmessage, null, 'external ownership detaches the tap');
+	assert.equal(worklet.port.sent.some((message) => message.flush), false, 'external ownership does not flush');
+	assert.equal(
+		requests.some((request) => request.url.endsWith('/api/sets/recorder/stop')),
+		false,
+		'external ownership never calls the recorder stop endpoint'
+	);
+	assert.equal(chrome.toasts.length, 0, 'ownership loss does not raise a toast');
+	const pcmRequests = requests.filter((request) => request.url.includes('/master-pcm'));
+	worklet.port.emit({ pcm: new ArrayBuffer(400), frames: 100 });
+	await settleChrome();
+	assert.equal(requests.filter((request) => request.url.includes('/master-pcm')).length, pcmRequests.length);
+	await page.refreshRecorderStatus();
+});
+
+test('an initially external recorder status creates no page tap', async () => {
+	const graph = chromeGraph();
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	await chrome.ensureMasterMixCapture('unknown-to-chrome');
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	page.onPickerStarted({
+		active: true,
+		session_id: 'external-session',
+		pid: 2,
+		owned: false,
+		recoverable: false,
+		capture: 'unknown',
+		capture_source: null,
+		capture_error: null
+	});
+	await settleChrome();
+	assert.equal(graph.worklets.length, 1);
+	assert.equal(graph.worklets[0].port.onmessage, null, 'chrome reconciles a pre-existing module tap');
+	assert.equal(
+		requests.some((request) => request.url.endsWith('/api/sets/recorder/stop')),
+		false,
+		'external initial status never stops the recorder'
+	);
+});
+
+test('an ended owned master session detaches without flushing the stale tap', async () => {
+	const graph = chromeGraph();
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	const owned = {
+		active: true,
+		session_id: 'ended-session',
+		pid: 3,
+		owned: true,
+		recoverable: false,
+		capture: 'recording',
+		capture_source: 'master',
+		capture_error: null
+	};
+	page.onPickerStarted(owned);
+	await settleChrome();
+	const [worklet] = graph.worklets;
+	page.onPickerStarted({ ...owned, active: false, session_id: null, capture_source: null, capture: 'none' });
+	await settleChrome();
+	assert.equal(worklet.port.onmessage, null);
+	assert.equal(worklet.port.sent.some((message) => message.flush), false);
+});
+
+test('master-source loss and ownership recovery reattach exactly one tap, including a changed session', async () => {
+	const graph = chromeGraph();
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	const owned = {
+		active: true,
+		session_id: 'recover-session',
+		pid: 4,
+		owned: true,
+		recoverable: false,
+		capture: 'recording',
+		capture_source: 'master',
+		capture_error: null
+	};
+	page.onPickerStarted(owned);
+	await settleChrome();
+	assert.equal(graph.worklets.length, 1);
+	page.onPickerStarted({ ...owned, capture_source: 'external' });
+	await settleChrome();
+	assert.equal(graph.worklets[0].port.onmessage, null);
+	page.onPickerStarted(owned);
+	await settleChrome();
+	assert.equal(graph.worklets.length, 2, 'same-session ownership recovery attaches again');
+	page.onPickerStarted({ ...owned, session_id: 'new-session' });
+	await settleChrome();
+	assert.equal(graph.worklets[1].port.onmessage, null);
+	page.onPickerStarted({ ...owned, session_id: 'new-session' });
+	await settleChrome();
+	assert.equal(graph.worklets.length, 3, 'changed-session ownership recovery attaches once');
+});
+
+test('a stale import cannot attach after the newest status makes ownership external', async () => {
+	let releaseModule;
+	const moduleGate = new Promise((resolve) => (releaseModule = resolve));
+	const graph = chromeGraph({ addModule: () => moduleGate });
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	const owned = {
+		active: true,
+		session_id: 'slow-session',
+		pid: 5,
+		owned: true,
+		recoverable: false,
+		capture: 'recording',
+		capture_source: 'master',
+		capture_error: null
+	};
+	page.onPickerStarted(owned);
+	await settleChrome();
+	page.onPickerStarted({ ...owned, owned: false, capture_source: null });
+	await settleChrome();
+	releaseModule();
+	await settleChrome();
+	assert.equal(graph.worklets.every((worklet) => worklet.port.onmessage === null), true);
+});
+
+test('both REC button status reads reconcile external ownership without starting or stopping it', async () => {
+	const graph = chromeGraph();
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	const previous = nextStatus;
+	nextStatus = {
+		active: true,
+		session_id: 'button-external',
+		pid: 6,
+		owned: false,
+		recoverable: false,
+		capture: 'unknown',
+		capture_source: null,
+		capture_error: null
+	};
+	requests.length = 0;
+	try {
+		await page.togglePerformanceRecording();
+		await page.openRecordPanel();
+		assert.equal(graph.worklets.length, 0);
+		assert.equal(requests.some((request) => request.url.includes('/stop')), false);
+	} finally {
+		nextStatus = previous;
+	}
+});
+
+test('explicit REC stop flushes the live tap before the daemon stop request', async () => {
+	const graph = chromeGraph();
+	chrome.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const page = chrome.createPerformanceRecorderChrome(() => true);
+	const owned = {
+		active: true,
+		session_id: 'button-owned',
+		pid: 7,
+		owned: true,
+		recoverable: false,
+		capture: 'recording',
+		capture_source: 'master',
+		capture_error: null
+	};
+	nextStatus = owned;
+	page.onPickerStarted(owned);
+	await settleChrome();
+	workletForStopCheck = graph.worklets[0];
+	stopSawFlush = false;
+	requests.length = 0;
+	await page.togglePerformanceRecording();
+	assert.equal(stopSawFlush, true, 'the stop endpoint is reached after the worklet flush');
+	assert.equal(requests.some((request) => request.url.includes('/stop')), true);
+	workletForStopCheck = null;
 });
 
 test('REC lights only once audio is written, not while the macOS microphone prompt is up', () => {
@@ -343,6 +630,71 @@ test('if an input capture reports its terminal reason then REC tip keeps it with
 	assert.match(refreshed.tip, /System Settings/);
 });
 
+test('if a failed recording retains an error then the current session rail shows that error', () => {
+	// [if] a failed recording has a retained error [then] the current session shows that error, [else stop].
+	const base = { active: true, session_id: 'fail-s', pid: 1, owned: true, recoverable: false };
+	const why = 'no master-mix audio';
+	const retained = recorder.updateRetainedCaptureFailure(null, {
+		...base,
+		capture: 'failed',
+		capture_error: why
+	});
+	assert.deepEqual(retained, { sessionId: 'fail-s', reason: why });
+	const stopped = recorder.recordRailState(
+		{ ...base, capture: 'stopped', capture_error: null },
+		retained
+	);
+	assert.match(stopped.tip, /no master-mix audio/);
+	assert.doesNotMatch(stopped.tip, /stopped recording; click to stop/);
+});
+
+test('if a new session records successfully then REC tip has no prior failure text', () => {
+	// [if] a new session begins recording successfully [then] normal recording state has no old failure text, [else stop].
+	const base = { active: true, pid: 1, owned: true, recoverable: false, elapsed_s: 12, audio_bytes: 1_000_000 };
+	const stale = { sessionId: 'prior-fail', reason: 'no master-mix audio' };
+	const healthy = recorder.recordRailState(
+		{ ...base, session_id: 'fresh-s', capture: 'recording', capture_error: null },
+		stale
+	);
+	assert.equal(healthy.recording, true);
+	assert.match(healthy.tip, /^Recording /);
+	assert.doesNotMatch(healthy.tip ?? '', /master-mix|Set recording failed/);
+	assert.equal(
+		recorder.updateRetainedCaptureFailure(stale, {
+			...base,
+			session_id: 'fresh-s',
+			capture: 'recording',
+			capture_error: null
+		}),
+		null
+	);
+});
+
+test('if the same session resumes recording after a transient failure then REC shows recording only', () => {
+	// [if] the same session becomes recording after a transient update [then] only documented session behavior is retained, [else stop].
+	const base = { active: true, session_id: 'transient-s', pid: 1, owned: true, recoverable: false, elapsed_s: 30 };
+	const why = 'input device vanished';
+	let retained = recorder.updateRetainedCaptureFailure(null, {
+		...base,
+		capture: 'failed',
+		capture_error: why
+	});
+	retained = recorder.updateRetainedCaptureFailure(retained, {
+		...base,
+		capture: 'recording',
+		capture_error: null,
+		audio_bytes: 5_000_000
+	});
+	assert.deepEqual(retained, { sessionId: 'transient-s', reason: why });
+	const rail = recorder.recordRailState(
+		{ ...base, capture: 'recording', capture_error: null, audio_bytes: 5_000_000 },
+		retained
+	);
+	assert.equal(rail.recording, true);
+	assert.match(rail.tip, /^Recording /);
+	assert.doesNotMatch(rail.tip ?? '', /vanished|Set recording failed/);
+});
+
 test('if a user stops a healthy recording then REC tip is idle and retention does not leak', () => {
 	// [if] a user stops a healthy recording [then] idle rail [⛔️ if prior failure tip]
 	const base = { active: true, session_id: 'clean-s', pid: 1, owned: true, recoverable: false };
@@ -374,6 +726,17 @@ test('if the REC tooltip does not say "Recording 12:34, 1.2 GB, clipped 3 times"
 	assert.equal(recorder.recordRailState({ ...base, elapsed_s: null }).tip, null);
 	assert.equal(recorder.formatRecordingElapsed(3754), '1:02:34');
 	assert.equal(recorder.formatRecordingBytes(45_600_000), '46 MB');
+});
+
+test('if the REC tooltip does not show the on-disk size beside the timer, or the size per hour misreads, then broken (SETREC quality)', () => {
+	const base = { active: true, session_id: 's', pid: 1, owned: true, recoverable: false, capture: 'recording' };
+	const status = { ...base, elapsed_s: 754, audio_bytes: 1_200_000_000, recorded_bytes: 45_600_000, clip_events: 0 };
+	assert.equal(recorder.recordRailState(status).tip, 'Recording 12:34, 46 MB');
+	assert.equal(recorder.formatBytesPerHour(691_200_000), '691 MB per hour');
+	assert.equal(recorder.formatBytesPerHour(86_400_000), '86 MB per hour');
+	assert.equal(recorder.formatBytesPerHour(1_382_400_000), '1.4 GB per hour');
+	const settingsOverlay = readFileSync(new URL('../../src/lib/components/settings/SettingsOverlay.svelte', import.meta.url), 'utf8');
+	assert.match(settingsOverlay, /def\.control\.kind === 'recording_quality'/);
 });
 
 /** Pin the failure reason in the REC control's accessible text, not only in the transient toast. */

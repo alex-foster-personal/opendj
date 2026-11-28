@@ -162,32 +162,6 @@ export function pickDoubleClickDeck(input: DoubleClickPickInput): DoubleClickPic
 	return { deck: _leastRecentlyReserved(candidates, decks) };
 }
 
-/**
- * `?extroute=1:1,2:7` -- address deck slots to external USB output pairs
- * (deck:usbLeft). Lives with slot addressing rather than in the engine
- * (convention D5: the engine keeps call sites, not parsers). Throws on any
- * malformed segment: a half-applied routing would silently send a deck to the
- * wrong soundcard channel.
- */
-export function parseExternalRouting(): Map<DeckId, number> | null {
-	if (typeof window === 'undefined') return null;
-	const raw = new URLSearchParams(window.location.search).get('extroute');
-	if (raw === null || raw === '') return null;
-	const routing = new Map<DeckId, number>();
-	for (const part of raw.split(',')) {
-		const match = part.match(/^([1-4]):(\d{1,2})$/);
-		if (match === null) {
-			throw new Error(`extroute: bad segment '${part}' (want deck:usbLeft, e.g. 1:1,2:7)`);
-		}
-		const deck = Number(match[1]) as DeckId;
-		const usbLeft = Number(match[2]);
-		if (usbLeft < 1) throw new Error(`extroute: usbLeft must be >= 1 in '${part}'`);
-		if (routing.has(deck)) throw new Error(`extroute: deck ${deck} routed twice`);
-		routing.set(deck, usbLeft);
-	}
-	return routing;
-}
-
 // ---------------------------------------------------------------------------
 // Pending load-play intent (pin 9b8d55)
 //
@@ -218,7 +192,7 @@ export interface PendingLoadPlay {
 	 *
 	 * The resulting `press_to_schedule_ms` therefore legitimately spans a deck
 	 * load and can be seconds. That is the honest number for THIS gesture and
-	 * a wrong one for S2's 30ms budget (`(private path)` S2), so
+	 * a wrong one for S2's 30ms budget (`private-path-redacted` S2), so
 	 * the row must say so itself rather than leaving an S2 consumer to guess
 	 * from duration - see `markLoadSpanningPress` below, spent by
 	 * `press-stamp.ts` into the row's own `kind`.

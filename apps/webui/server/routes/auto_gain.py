@@ -17,7 +17,8 @@ CLI twin: ``opendj track auto-gain <id> [set <dB>|clear]``; the pref is
 
 from __future__ import annotations
 
-import math
+import sqlite3
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -29,6 +30,7 @@ from apps.shared.events import publish
 from ..backend import StateBackend, Track
 from ..deps import get_read_state, get_write_state
 from ..etag import compute_etag
+from ..track_loudness import measured_loudness
 from . import ui_prefs
 
 router = APIRouter(prefix="/auto-gain", tags=["auto-gain"])
@@ -60,22 +62,25 @@ class UserOffsetIn(BaseModel):
     offset_db: float | None
 
 
-def _lane_number(track: Track, field: str) -> tuple[float | None, str | None]:
-    """An ``ok`` numeric lane value, or None with the reason it is not usable."""
-    view = track.provenance.get(field)
-    if view is None:
-        return None, f"{field} not analysed"
-    if view.status != "ok":
-        return None, view.reason or f"{field} {view.status}"
-    value: Any = view.value
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None, f"{field} is not a finite number"
-    return float(value), None
+def _measured_number(state_db_path: Path, stable_id: str, field: str) -> tuple[float | None, str | None]:
+    """The measured loudness scalar, or None with the reason it is not usable.
+
+    Read from the loudness projection itself, never through the lane selection: rekordbox has no loudness, so a
+    rekordbox-mapped track's loudness lane serves nothing and every measured track read "not analysed"
+    (AUTOGAIN-15136). A broken store is "not usable" with its reason, as the track route serves it.
+    """
+    try:
+        measured = measured_loudness(state_db_path, stable_id, field)
+    except (FileNotFoundError, RuntimeError, ValueError, sqlite3.Error) as error:
+        return None, f"{field} unreadable ({type(error).__name__}: {error})"
+    if measured.status != "ok":
+        return None, measured.reason or f"{field} {measured.status}"
+    return measured.lufs, None
 
 
-def resolve_for_track(track: Track, prefs: dict[str, Any]) -> AutoGainOut:
-    lufs, reason = _lane_number(track, "loudness_lufs")
-    peak, _ = _lane_number(track, "loudness_dbtp")
+def resolve_for_track(track: Track, prefs: dict[str, Any], state_db_path: Path) -> AutoGainOut:
+    lufs, reason = _measured_number(state_db_path, track.stable_id, "loudness_lufs")
+    peak, _ = _measured_number(state_db_path, track.stable_id, "loudness_dbtp")
     resolved = auto_gain.compute_auto_gain(
         enabled=prefs["enabled"],
         target_lufs=prefs["target_lufs"],
@@ -98,6 +103,10 @@ def resolve_for_track(track: Track, prefs: dict[str, Any]) -> AutoGainOut:
     )
 
 
+def _state_db_path(request: Request) -> Path:
+    return Path(request.app.state.state_db_path)
+
+
 def _prefs(request: Request) -> dict[str, Any]:
     return ui_prefs.get_ui_prefs(request).auto_gain.model_dump()
 
@@ -110,7 +119,7 @@ def get_track_auto_gain(
 ) -> AutoGainOut:
     """The offset a deck applies when it loads this track, and why."""
     track = backend.get_track(stable_id)  # NotFoundError -> 404 (app handler)
-    return resolve_for_track(track, _prefs(request))
+    return resolve_for_track(track, _prefs(request), _state_db_path(request))
 
 
 @router.put("/tracks/{stable_id}/user-offset", response_model=AutoGainOut)
@@ -135,4 +144,4 @@ def put_track_auto_gain_user_offset(
         source="webui",
     )
     publish("library.changed", {"kind": "tracks", "ids": [stable_id]})
-    return resolve_for_track(updated, _prefs(request))
+    return resolve_for_track(updated, _prefs(request), _state_db_path(request))

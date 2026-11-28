@@ -14,6 +14,7 @@ _EVENT_HELPER_MODULE_FILES = (
     "apps/shared/lazy_event_bus.py",
     "apps/shared/play_orders/_time.py",
     "apps/shared/play_orders/events.py",
+    "apps/shared/playlist_sets/_time.py",
     "apps/shared/playlist_sets/events.py",
 )
 

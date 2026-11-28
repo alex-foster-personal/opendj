@@ -27,7 +27,12 @@ export interface LoginStart {
 	authorization_url: string;
 	state: string;
 	redirect_uri: string;
+	/** Only for a `handoff` login (desktop shell): the claim's second half, never put in a URL. */
+	claim_secret?: string | null;
 }
+
+/** What one `POST /api/v1/auth/claim` said: the cookie landed, not yet, or never. */
+export type ClaimResult = 'claimed' | 'pending' | 'refused';
 
 /** `user` is null when signed out. `error` holds the last failure, if any. */
 export const auth = $state<{
@@ -101,13 +106,14 @@ export async function refreshUser(): Promise<void> {
  * -- a 503 here means the daemon has no OAuth client configured, and its
  * message is the provisioning runbook.
  */
-export async function startLogin(): Promise<LoginStart> {
+export async function startLogin(options: { handoff?: boolean } = {}): Promise<LoginStart> {
 	markLoginSubmit();
 	const response = await authFetch('/api/v1/auth/login', {
 		method: 'POST',
 		body: JSON.stringify({
 			origin: window.location.origin,
-			return_to: window.location.pathname
+			return_to: window.location.pathname,
+			...(options.handoff === true ? { handoff: true } : {})
 		})
 	});
 	if (!response.ok) {
@@ -116,6 +122,27 @@ export async function startLogin(): Promise<LoginStart> {
 	const payload = (await response.json()) as LoginStart;
 	markLoginNavigate();
 	return payload;
+}
+
+/**
+ * Desktop handoff (#14907): claim the session a system-browser consent
+ * finished. The daemon sets the httpOnly cookie on this response; nothing
+ * here reads or stores a token. 202 is "not yet", 404/409/410 are final, and
+ * anything else (a 5xx, the engine restarting) is retried by the next poll.
+ */
+export async function claimLogin(state: string, claimSecret: string): Promise<ClaimResult> {
+	let response: Response;
+	try {
+		response = await authFetch('/api/v1/auth/claim', {
+			method: 'POST',
+			body: JSON.stringify({ state, claim_secret: claimSecret })
+		});
+	} catch {
+		return 'pending';
+	}
+	if (response.status === 200) return 'claimed';
+	if (response.status === 404 || response.status === 409 || response.status === 410) return 'refused';
+	return 'pending';
 }
 
 /**

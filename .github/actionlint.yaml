@@ -2,5 +2,5 @@
 # Every other self-hosted job picks its labels from a vars.CI_RUNS_ON_* chain, which actionlint cannot see.
 self-hosted-runner:
   labels:
-    - airgap-mac   # the offline MacBook (fleet-af ci--hosts/airgap-mac, ADR-0024); (private path)
+    - airgap-mac   # the offline MacBook (fleet-af ci--hosts/airgap-mac, ADR-0024); .github/workflows/airgap-mac.yml
     - linux-light  # the light Linux pool; .github/workflows/main-hourly-selected.yml (the hourly selected run on main)

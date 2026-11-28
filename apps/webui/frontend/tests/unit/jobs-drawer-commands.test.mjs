@@ -38,11 +38,22 @@ test('an agent opens and closes the jobs drawer and the state query reports it',
 	await mod.dispatchPerformanceCommand({ type: 'drawer_open', drawer: 'jobs' });
 	assert.equal(mod.jobsStore.drawerOpen, true, 'the drawer the JOBS button shows is open');
 	const state = mod.queryPerformanceState();
-	assert.deepEqual(state.drawers, { jobs: { open: true } });
+	assert.deepEqual(state.drawers, { jobs: { open: true }, levels: { open: false } });
 	assert.deepEqual(structuredClone(state.drawers), state.drawers, 'query is serializable');
 	await mod.dispatchPerformanceCommand({ type: 'drawer_close', drawer: 'jobs' });
 	assert.equal(mod.jobsStore.drawerOpen, false);
-	assert.deepEqual(mod.queryPerformanceState().drawers, { jobs: { open: false } });
+	assert.deepEqual(mod.queryPerformanceState().drawers, {
+		jobs: { open: false },
+		levels: { open: false }
+	});
+	// MIXUX-15653: the Levels modal is the second drawer on the same route.
+	await mod.dispatchPerformanceCommand({ type: 'drawer_open', drawer: 'levels' });
+	assert.deepEqual(mod.queryPerformanceState().drawers, {
+		jobs: { open: false },
+		levels: { open: true }
+	});
+	await mod.dispatchPerformanceCommand({ type: 'drawer_close', drawer: 'levels' });
+	assert.equal(mod.queryPerformanceState().drawers.levels.open, false);
 });
 
 // requirement: PERFDRAWER-12580

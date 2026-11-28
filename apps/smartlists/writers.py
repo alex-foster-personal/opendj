@@ -18,7 +18,7 @@ safety harness on every mutation:
      underlying writer (if it exposes ``verify_playlist``) to read back
      the playlist membership; mismatches abort the session.
   6. Reversal script: each op appends a reverse snippet to
-     ``(private path)/<ts>/reverse.sh``.
+     ``private-path-redacted/<ts>/reverse.sh``.
 
 Rails 1-3, 5 and 6 are delegated to
 :class:`apps.sync.safety.LiveWriteSession`. Rail 4 (dry-run default) is

@@ -5,7 +5,7 @@
 //! This half needs no device, so Linux CI tests it: the device half
 //! (`capture`, feature `device`) only feeds it interleaved f32 frames. It is
 //! what lets REC record in the installed app, which bundles no ffmpeg
-//! (`(private path)/*-set-recording-without-ffmpeg.md`).
+//! (`private-path-redacted/*-set-recording-without-ffmpeg.md`).
 //!
 //! Every file is created new (`create_new`), never replaced, so a recording
 //! can never overwrite anything, a library file included. The header's sizes

@@ -94,3 +94,28 @@ so neither carries slack invented case by case; library keeps its inherited
 ceiling as documented above. Raising any number below is a deliberate,
 reviewable act.
 ```
+
+
+## PR #7574 merge4 correction recorded Sat 21 Nov 2026 (issue #11530)
+
+Historical build: `0f403cb7cc`, Wed 28 Oct 2026, after the #7600 rebase.
+The [blocking review r4411069465](https://github.com/maintainer/music-dj-tools/pull/7574#discussion_r4411069465)
+identifies the superseding merge4 performance measurement. The corrected record is
+`scripts/bundle-budget-merge4.mjs`; the inline performance pair 291224 / 294912
+was stale. The merge4 pairs are:
+
+| Surface | Measured gzip bytes | Limit bytes |
+| --- | ---: | ---: |
+| library | 293390 | 295936 |
+| performance | 291002 | 293888 |
+| other-lazy | 382057 | 382976 |
+
+Performance arithmetic: main limit 292864 plus measured delta 767 bytes ceiled
+to 1024 bytes gives 293888, rather than an extra 2 KiB giving 294912.
+The PR #7574 +2 KiB performance entry is superseded for merge4; other revisions'
+entries and later rebaselines are retained as written.
+
+The PR body now records merge6 at `ecc86b1114`, which supersedes merge4 and merge5.
+Subsequent main rebaselines also supersede these absolute figures. This correction
+does not restore historical ceilings: active limits remain each surface's current
+`base.json` plus charges. It adds no growth allowance and edits no existing charge.

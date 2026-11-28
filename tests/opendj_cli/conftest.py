@@ -26,30 +26,33 @@ source, and each executor below cites the source it models.
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
 import httpx
-import pytest
-import uvicorn
-from fastapi import Depends, Request
 
-from apps.engine_core.app import ENGINE_VERSION, HEALTH_PATH, EngineHealthOut, _drop_or_raise
-from apps.webui.server.app import create_app
-from apps.webui.server.backend import InMemoryBackend, StateBackend, Track
-from apps.webui.server.deps import get_read_state
-from apps.webui.server.routes.health import health as legacy_health
+from tests.fixtures_state import state_db  # noqa: F401  (shared throwaway state DB, PR #10616)
 from tests.opendj_cli.updater_rig import updater
-from tests.waits import LIVENESS_CHECK_S, THREAD_HANG_GUARD_S, start_uvicorn_in_thread
+from tests.waits import LIVENESS_CHECK_S, THREAD_HANG_GUARD_S
+
+# BigRfc-1: this conftest must not import apps.webui.server.app, app_wiring, any router, or
+# tests/opendj_cli/engine_fixtures. A conftest import puts every test beneath it
+# in the selector's reach of that module ("conftest reach" in
+# scripts/ci_test_selection_rules.py). The live-engine fixtures live in
+# tests/opendj_cli/engine_fixtures.py, and a test that builds the app imports
+# them by name.
 
 # Published for pytest: the AGENT-13 updater fixture lives in updater_rig.
 __all__ = ["updater"]
 
 POLL_S = 0.02
+
+# DL-2 (#9429): skin default px for layout regions; keep in sync with layoutView() in
+# apps/webui/frontend/src/lib/rb/layout-regions.ts.
+_LAYOUT_DEFAULTS: dict[str, int] = {"browser.tree": 300}
 
 
 def deck_mirror() -> dict[str, Any]:
@@ -78,9 +81,9 @@ def deck_mirror() -> dict[str, Any]:
             "status": "unavailable",
             "available_controls": [],
             "controls": {
-                "vocal": {"muted": False, "solo": False, "gain": 0.5},
-                "instrumental": {"muted": False, "solo": False, "gain": 0.5},
-                "drums": {"muted": False, "solo": False, "gain": 0.5},
+                "vocal": {"muted": False, "solo": False, "gain": 0.5, "fx_send": 0.0},
+                "instrumental": {"muted": False, "solo": False, "gain": 0.5, "fx_send": 0.0},
+                "drums": {"muted": False, "solo": False, "gain": 0.5, "fx_send": 0.0},
             },
         },
     }
@@ -118,6 +121,12 @@ def blank_mirror() -> dict[str, Any]:
         "master_mode": "auto",
         "master_reason": None,
         "decks": {str(deck): deck_mirror() for deck in (1, 2, 3, 4)},
+        "layout": {
+            "skin": "default",
+            "regions": {
+                "browser.tree": {"px": 300, "min": 220, "max": 520, "collapsed": False},
+            },
+        },
         "toasts": [],
     }
 
@@ -130,10 +139,55 @@ def _channel_of(mirror: dict[str, Any], command: dict[str, Any]) -> dict[str, An
     return mirror["mixer"]["channels"][str(command["deck"])]
 
 
-def _load(mirror: dict[str, Any], command: dict[str, Any]) -> None:
+class StepRefused(Exception):
+    """The page refused one step and named why: becomes a ``failed`` step document."""
+
+    def __init__(self, step: dict[str, Any]) -> None:
+        super().__init__(step["error"])
+        self.step = step
+
+
+def _load(mirror: dict[str, Any], command: dict[str, Any]) -> dict[str, Any] | None:
+    """A load, behind the replacement guard production runs first.
+
+    Source: ``assertDeckReplacementAllowed`` (``audio-engine-guards.ts``) refuses
+    a deck that is playing or audible, and ``deckPlayingRefusal``
+    (``agent-load-refusal.ts``) reports it as ``code: deck_playing``. With
+    ``replace_playing: true`` the dispatcher ejects the deck first
+    (``_execute`` in ``performance-ipc.svelte.ts``) and the step names what it
+    stopped (``playingDeckReplaced``).
+    """
     deck = _deck_of(mirror, command)
+    replaced: dict[str, Any] | None = None
+    if deck["playing"] or deck["audible"]:
+        snapshot = {
+            "deck": command["deck"],
+            "stable_id": deck["stable_id"],
+            "title": deck["title"],
+            "artist": deck["artist"],
+            "position_ms": round(deck["position"]["ms"]),
+        }
+        if command.get("replace_playing") is not True:
+            active = [name for name in ("playing", "audible") if deck[name]]
+            raise StepRefused(
+                {
+                    "status": "failed",
+                    "error": f"load: deck {command['deck']} must be fully stopped before "
+                    f"replacement; active state: {', '.join(active)}",
+                    "code": "deck_playing",
+                    "detail": {
+                        **snapshot,
+                        "active_state": active,
+                        "override": {**command, "replace_playing": True},
+                    },
+                }
+            )
+        replaced = snapshot
+        deck["playing"] = False
+        deck["audible"] = False
     deck["stable_id"] = command["stable_id"]
     deck["title"] = f"title of {command['stable_id']}"
+    return None if replaced is None else {"replaced_playing": replaced}
 
 
 def _unload(mirror: dict[str, Any], command: dict[str, Any]) -> None:
@@ -195,6 +249,11 @@ def _stem_gain(mirror: dict[str, Any], command: dict[str, Any]) -> None:
     deck["stems"]["controls"][command["stem"]]["gain"] = command["value"]
 
 
+def _stem_fx_send(mirror: dict[str, Any], command: dict[str, Any]) -> None:
+    deck = _deck_of(mirror, command)
+    deck["stems"]["controls"][command["stem"]]["fx_send"] = command["value"]
+
+
 def _crossfader(mirror: dict[str, Any], command: dict[str, Any]) -> None:
     mirror["mixer"]["crossfader"] = command["value"]
 
@@ -229,6 +288,20 @@ def _sync_mode(mirror: dict[str, Any], command: dict[str, Any]) -> None:
     _deck_of(mirror, command)["sync"]["mode"] = command["mode"]
 
 
+def _set_layout_size(mirror: dict[str, Any], command: dict[str, Any]) -> None:
+    """Models setLayoutSize in layout-regions.ts."""
+
+    mirror["layout"]["regions"][command["region"]]["px"] = command["px"]
+
+
+def _reset_layout(mirror: dict[str, Any], command: dict[str, Any]) -> None:
+    """Models resetLayout: the skin default, 300 for browser.tree today."""
+
+    regions = mirror["layout"]["regions"]
+    for region in ([command["region"]] if "region" in command else list(regions)):
+        regions[region]["px"] = _LAYOUT_DEFAULTS[region]
+
+
 # The presentation clock advances ONLY when a command schedules audio:
 # `acknowledgePresentedTransportSchedule` is reached from `_scheduleDeck`, and
 # nothing else moves `desired_revision`
@@ -252,12 +325,16 @@ _EXECUTORS: dict[str, Any] = {
     "channel_cue": _channel_cue,
     "stem_eq_mode": _stem_eq_mode,
     "stem_gain": _stem_gain,
+    "stem_fx_send": _stem_fx_send,
     "crossfader": _crossfader,
     "master_volume": _master_volume,
     "master_mute": _master_mute,
     "beat_sync": _beat_sync,
     "sync_mode": _sync_mode,
+    "set_layout_size": _set_layout_size,
+    "reset_layout": _reset_layout,
     "slip": _no_mirror_effect,
+    "roll": _no_mirror_effect,
     "quantize": _no_mirror_effect,
     "master_tempo": _no_mirror_effect,
     "key_sync": _no_mirror_effect,
@@ -279,17 +356,32 @@ class PerformancePage:
     ways - DEAD (the loop raised), REJECTED (the engine answered a publish
     with something other than 202) and HANG (the thread is alive and no
     publish it started after the wait began was accepted within the guard).
+
+    A mirror publish or an order poll that times out is a slow tick, not a dead
+    page: the loop sends the next one. Letting either timeout escape
+    killed the thread mid-order and the engine answered the caller 503, which
+    turned runner load red in the one place this fixture promises it cannot.
     """
+
+    stop_timeout_s: float = THREAD_HANG_GUARD_S
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
         self.mirror = blank_mirror()
         self.orders: list[dict[str, Any]] = []
+        self.plans: dict[str, dict[str, Any]] = {}
         self.apply_commands = True
         self.settle = True
         self.fail_every_order = False
+        # The stem separation store (stem-separate.svelte.ts) is page state no
+        # mirror field publishes, so it lives here, not in ``mirror``: the ended
+        # job covering each track, and the (deck, track, job) looks a stem_load
+        # recorded (noteStemsLoaded).
+        self.stem_jobs: dict[str, dict[str, str]] = {}
+        self.stems_looked: set[tuple[int, str, str]] = set()
         self._registered = False
         self._running = True
+        self._stopped = False
         self._thread: threading.Thread | None = None
         self._crash: BaseException | None = None
         self._publishes = threading.Condition()
@@ -298,12 +390,23 @@ class PerformancePage:
         self._last_accepted = 0
         self._last_status: int | None = None
         self._last_body = ""
+        self._claims = threading.Condition()
+        self._claims_polled = 0
+        self._claim_polls_timed_out = 0
+        self.poll_base_url = base_url
+        self.poll_timeout_s = 5.0
 
     def start(self) -> None:
         baseline = self.publishes_started()
-        self._thread = threading.Thread(target=self._loop, daemon=True)
+        poll_baseline = self.claims_polled()
+        self._thread = threading.Thread(
+            target=self._loop, name=f"performance-page {self.base_url}", daemon=True
+        )
         self._thread.start()
         self.wait_for_publish_after(baseline, "the page registering its mirror")
+        self.wait_for_claim_poll_after(
+            poll_baseline, "the page beginning its command poll loop"
+        )
 
     def publishes_started(self) -> int:
         """How many publishes have begun, the baseline for a later wait."""
@@ -339,11 +442,57 @@ class PerformancePage:
                     )
                 self._publishes.wait(timeout=LIVENESS_CHECK_S)
 
+    def claims_polled(self) -> int:
+        """How many command polls have finished, the baseline for a later wait."""
+        with self._claims:
+            return self._claims_polled
+
+    def claim_polls_timed_out(self) -> int:
+        """How many command polls ended unanswered."""
+        with self._claims:
+            return self._claim_polls_timed_out
+
+    def wait_for_claim_poll_after(self, baseline: int, what: str) -> None:
+        """Block until a poll to ``/commands/next`` finished after ``baseline``.
+
+        A finished poll means the page is in the broker's claim loop the way the
+        browser is after mirror registration. ``THREAD_HANG_GUARD_S`` is a hang
+        guard, not a budget.
+        """
+        started = time.monotonic()
+        with self._claims:
+            while self._claims_polled <= baseline:
+                if self._thread is None or not self._thread.is_alive():
+                    raise AssertionError(
+                        f"DEAD: {what}: the page thread is not running ({self._crash!r})"
+                    )
+                elapsed = time.monotonic() - started
+                if elapsed > THREAD_HANG_GUARD_S:
+                    raise AssertionError(
+                        f"HANG: {what}: no command poll finished after the wait began "
+                        f"within {elapsed:.1f}s (guard {THREAD_HANG_GUARD_S}s; "
+                        f"{self._claims_polled} polls finished)"
+                    )
+                self._claims.wait(timeout=LIVENESS_CHECK_S)
+
+    def _note_claim_polled(self) -> None:
+        with self._claims:
+            self._claims_polled += 1
+            self._claims.notify_all()
+
     def stop(self) -> None:
         """Close the page the way its unmount does, so the engine knows it went."""
+        if self._stopped:
+            return
+        self._stopped = True
         self._running = False
         if self._thread is not None:
-            self._thread.join(timeout=5)
+            self._thread.join(timeout=self.stop_timeout_s)
+            if self._thread.is_alive():
+                raise AssertionError(
+                    f"HANG: the page thread {self._thread.name!r} did not exit within "
+                    f"{self.stop_timeout_s}s of stop() ({self._crash!r})"
+                )
         self._registered = False
         httpx.delete(f"{self.base_url}/api/v1/state/ui-mirror", timeout=5.0)
 
@@ -362,9 +511,14 @@ class PerformancePage:
         with self._publishes:
             self._publishes_started += 1
             number = self._publishes_started
-        response = httpx.put(
-            f"{self.base_url}/api/v1/state/ui-mirror", json=self.mirror, timeout=5.0
-        )
+        try:
+            response = httpx.put(
+                f"{self.base_url}/api/v1/state/ui-mirror", json=self.mirror, timeout=5.0
+            )
+        except httpx.RequestError:
+            # Unanswered, so the waiter keeps waiting for a later publish and
+            # its HANG guard still fires if none is ever accepted.
+            return
         with self._publishes:
             self._registered = response.status_code == 202
             self._last_answered = number
@@ -377,24 +531,57 @@ class PerformancePage:
     def _claim(self) -> None:
         if not self._registered:
             return
-        response = httpx.get(f"{self.base_url}/api/v1/commands/next", timeout=5.0)
+        try:
+            response = httpx.get(
+                f"{self.poll_base_url}/api/v1/commands/next", timeout=self.poll_timeout_s
+            )
+        except httpx.RequestError:
+            # Unanswered: do not bump ``_claims_polled``; ``start()`` must wait
+            # for a later poll that actually completes.
+            with self._claims:
+                self._claim_polls_timed_out += 1
+            # A slow tick, like a timed-out publish: the next tick polls again.
+            # An order the engine handed out on this unanswered poll stays
+            # unserved and the caller still gets the engine's 503, as before.
+            return
         if response.status_code == 409:
             self._registered = False
+            self._note_claim_polled()
+            return
+        if 500 <= response.status_code < 600:
             return
         response.raise_for_status()
         claimed = response.json()
         if claimed is None:
+            self._note_claim_polled()
             return
         self.orders.append({key: value for key, value in claimed.items() if key != "id"})
         before = json.dumps(self.mirror, sort_keys=True)
         steps = self._execute(claimed)
         after = json.dumps(self.mirror, sort_keys=True)
         delta = {"changed": {}} if before == after else {"changed": {"mirror": True}}
-        httpx.post(
-            f"{self.base_url}/api/v1/commands/{claimed['id']}/result",
-            json={"steps": steps, "mirror_delta": delta},
-            timeout=5.0,
-        ).raise_for_status()
+        result_url = f"{self.base_url}/api/v1/commands/{claimed['id']}/result"
+        result_body = {"steps": steps, "mirror_delta": delta}
+        posted = False
+        while self._running:
+            try:
+                httpx.post(
+                    result_url,
+                    json=result_body,
+                    timeout=5.0,
+                ).raise_for_status()
+                posted = True
+                break
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 404:
+                    self._note_claim_polled()
+                    return
+                time.sleep(POLL_S)
+            except httpx.HTTPError:
+                time.sleep(POLL_S)
+        if not posted:
+            self._note_claim_polled()
+            return
         # Republish BEFORE the next poll tick, exactly as the browser does:
         # `pollAgentOrders` calls `republish()` the moment the result POST
         # returns (apps/webui/frontend/src/lib/rb/agent-orders.ts). Leaving it
@@ -404,6 +591,7 @@ class PerformancePage:
         # mutation: an `unload` asserting the OLD, wrong expectation still
         # confirmed, because the stale mirror still held the old title.
         self._publish()
+        self._note_claim_polled()
 
     def _execute(self, order: dict[str, Any]) -> list[dict[str, Any]]:
         if self.fail_every_order:
@@ -411,8 +599,7 @@ class PerformancePage:
         kind = order["kind"]
         payload = order["payload"]
         if kind == "single":
-            self._apply(payload)
-            return [{"status": "succeeded"}]
+            return [self._one(payload)]
         if kind == "sequence":
             return [self._one(command) for command in payload]
         if kind == "parallel":
@@ -431,48 +618,178 @@ class PerformancePage:
                 time.sleep(float(over["n"]) / 1000.0)
             self._apply({**payload["command"], "value": payload["to"]})
             return [{"status": "succeeded"}]
+        if kind == "plan":
+            return [self._schedule_plan(payload)]
+        if kind == "plan_amend":
+            return [self._amend_plan(payload)]
         raise AssertionError(f"unknown order kind {kind}")
 
-    def _one(self, command: dict[str, Any]) -> dict[str, Any]:
-        self._apply(command)
-        return {"status": "succeeded"}
+    def _schedule_plan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        # Production (`createPlanRunner` in agent-plan.ts) arms a timer and
+        # answers at once with {plan_id, status, bar}; the events then fire on
+        # the clock deck's bars long after this order's result. This page has
+        # no clock, so it records the plan, refuses a second one the way the
+        # runner does (plan_busy), and publishes the same `agent_plan` mirror
+        # block. It never fires the events.
+        current = self.mirror.get("agent_plan")
+        if isinstance(current, dict) and current.get("status") in ("scheduled", "running"):
+            return {"status": "failed", "error": f"plan_busy: plan {current['id']} is {current['status']}"}
+        plan = payload["plan"]
+        self.plans[plan["id"]] = plan
+        self.mirror["agent_plan"] = {
+            "id": plan["id"],
+            "style": plan["style"],
+            "status": "scheduled",
+            "clock_deck": plan["clock"]["deck"],
+            "incoming_deck": plan["incoming"]["deck"],
+            "start_bar": plan["start_bar"],
+            "bars": plan["bars"],
+            "bar": None,
+            "fired": 0,
+            "total": len(plan["events"]),
+            "reason": None,
+        }
+        return {
+            "status": "succeeded",
+            "result": {"plan_id": plan["id"], "status": "scheduled", "bar": None},
+        }
 
-    def _apply(self, command: dict[str, Any]) -> None:
+    def _amend_plan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        current = self.mirror.get("agent_plan")
+        if not isinstance(current, dict) or current.get("id") != payload["id"]:
+            return {"status": "failed", "error": f"no plan {payload['id']} is scheduled or running"}
+        status = {"abort": "aborted", "finish_now": "done"}.get(payload["action"], current["status"])
+        current["status"] = status
+        if payload["action"] == "extend":
+            current["start_bar"] += payload["bars"]
+        return {"status": "succeeded", "result": {"plan_id": payload["id"], "status": status}}
+
+    def _one(self, command: dict[str, Any]) -> dict[str, Any]:
+        try:
+            result = self._apply(command)
+        except StepRefused as refusal:
+            return refusal.step
+        return {"status": "succeeded"} if result is None else {"status": "succeeded", "result": result}
+
+    def _apply(self, command: dict[str, Any]) -> dict[str, Any] | None:
         if not self.apply_commands:
-            return
+            return None
+        if command["type"] == "stem_separate":
+            return self._stem_separate(command)
+        if command["type"] == "stem_load":
+            return self._stem_load(command)
         handler = _EXECUTORS.get(command["type"])
         if handler is None:
             raise AssertionError(f"the page cannot execute {command['type']}")
-        handler(self.mirror, command)
+        result = handler(self.mirror, command)
         deck = str(command.get("deck"))
         if command["type"] in _TRANSPORT_TYPES and deck in self.mirror["decks"]:
             clock = self.mirror["decks"][deck]["presentation_clock"]
             clock["desired_revision"] += 1
             if self.settle:
                 clock["presented_revision"] = clock["desired_revision"]
+        return result
+
+    def _stem_separate(self, command: dict[str, Any]) -> None:
+        """STEM-77's refusals, in the order production runs them.
+
+        Sources (apps/webui/frontend/src/lib/rb/): an unnamed command on an
+        empty deck is refused on receipt (``_dispatchUnknown`` in
+        ``performance-ipc.svelte.ts``); a named track the deck no longer holds
+        (``separateLoadedDeck`` in ``stem-separation-port.ts``); a deck not on
+        NO STEMS, then an ended covering job no stem_load has looked behind
+        (``separateDeck`` in ``stem-separate.svelte.ts``). Wording is pinned to
+        that source by ``test_simulated_refusals_match_the_page_source``.
+        """
+        deck_id = command["deck"]
+        deck = _deck_of(self.mirror, command)
+        if command.get("stable_id") is None and deck["stable_id"] is None:
+            _refuse(f"stem_separate: deck {deck_id} has no track loaded")
+        expected = command.get("stable_id") or deck["stable_id"]
+        if deck["stable_id"] != expected:
+            _refuse(f"deck {deck_id} no longer holds {expected}; nothing was separated")
+        shown = _stem_status_view_name(deck["stems"])
+        if shown != "none":
+            _refuse(f"stem_separate: deck {deck_id} does not show NO STEMS (stems are {shown})")
+        job = self.stem_jobs.get(expected)
+        if job is not None and (deck_id, expected, job["id"]) not in self.stems_looked:
+            _refuse(
+                f"stem_separate: separation job {job['id']} covering this track ended "
+                f"({job['status']}) and deck {deck_id} has not looked for the stems it may "
+                f"have written; send stem_load for deck {deck_id} first"
+            )
+
+    def _stem_load(self, command: dict[str, Any]) -> None:
+        """A stem_load records this deck's look behind an ended job; the bundle stays absent.
+
+        Source: ``stem_load`` in ``performance-ipc.svelte.ts`` skips a deck that
+        no longer holds the named track, else ``noteStemsLoadedOnceSettled``
+        credits the look to the deck and the ended run (``noteStemsLoaded``).
+        """
+        held = _deck_of(self.mirror, command)["stable_id"]
+        if command.get("stable_id") is not None and held != command["stable_id"]:
+            return
+        job = self.stem_jobs.get(held) if held is not None else None
+        if job is not None:
+            self.stems_looked.add((command["deck"], held, job["id"]))
+
+
+def _refuse(error: str) -> None:
+    raise StepRefused({"status": "failed", "error": error})
+
+
+def _stem_status_view_name(stems: dict[str, Any]) -> str:
+    """``stemStatusView(...).name`` (stem-status.ts) for the statuses the mirror carries."""
+    status = stems["status"]
+    if status != "unavailable":
+        return str(status)
+    error = stems.get("error")
+    if error is None:
+        return "empty"
+    if error.startswith("stems disabled: "):
+        return "off"
+    return "none"
 
 
 class ShellSimulator:
     """The installed desktop shell: poll pending navigate and open Performance."""
 
+    stop_timeout_s: float = THREAD_HANG_GUARD_S
+
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
         self._running = False
+        self._stopped = False
         self._thread: threading.Thread | None = None
         self._page: PerformancePage | None = None
 
     def start(self) -> None:
         self._running = True
-        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread = threading.Thread(
+            target=self._loop, name=f"shell-simulator {self.base_url}", daemon=True
+        )
         self._thread.start()
 
     def stop(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
         self._running = False
-        if self._thread is not None:
-            self._thread.join(timeout=2)
-        if self._page is not None:
-            self._page.stop()
-            self._page = None
+        thread_hang: BaseException | None = None
+        try:
+            if self._thread is not None:
+                self._thread.join(timeout=self.stop_timeout_s)
+                if self._thread.is_alive():
+                    thread_hang = AssertionError(
+                        f"HANG: the shell thread {self._thread.name!r} did not exit within "
+                        f"{self.stop_timeout_s}s of stop()"
+                    )
+        finally:
+            if self._page is not None:
+                self._page.stop()
+                self._page = None
+        if thread_hang is not None:
+            raise thread_hang
 
     def _loop(self) -> None:
         while self._running:
@@ -495,7 +812,7 @@ class ShellSimulator:
                     json={"id": pending["id"]},
                     timeout=2.0,
                 ).raise_for_status()
-            except Exception:
+            except httpx.RequestError:
                 pass
             time.sleep(POLL_S)
 
@@ -508,124 +825,42 @@ class Engine:
     port: int
     lock_path: Path
     app: Any = field(default=None)
+    _pages: list[PerformancePage] = field(default_factory=list, repr=False)
+    _shells: list[ShellSimulator] = field(default_factory=list, repr=False)
 
     def page(self) -> PerformancePage:
-        return PerformancePage(self.base_url)
+        page = PerformancePage(self.base_url)
+        self._pages.append(page)
+        return page
 
     def shell(self) -> ShellSimulator:
-        return ShellSimulator(self.base_url)
+        shell = ShellSimulator(self.base_url)
+        self._shells.append(shell)
+        return shell
 
+    def stop_clients(self) -> None:
+        """Stop every page and shell this engine handed out, shells first.
 
-def _add_test_health_route(app: Any, boot_id: str) -> None:
-    """Expose engine-style health so lock boot_id verification can pass."""
-    _drop_or_raise(app, HEALTH_PATH, "legacy health route")
-    app.state.engine_boot_id = boot_id
-    app.state.contract_rev = "test-contract-rev"
-
-    @app.get(
-        HEALTH_PATH,
-        response_model=EngineHealthOut,
-        tags=["health"],
-        name="engine_health",
-    )
-    async def engine_health(
-        request: Request,
-        backend: Annotated[StateBackend, Depends(get_read_state)],
-    ) -> EngineHealthOut:
-        # #5494 made routes.health.health `async def`; this fixture mirrors
-        # apps/engine_core/app.py's own engine_health wrapper (fixed in
-        # e8202e746) and had the identical bug: calling the now-async
-        # legacy handler without awaiting it returns a coroutine, and
-        # `.model_dump()` on that raises AttributeError -- which the CLI
-        # then reports as a dead/erroring engine rather than real health
-        # data (tests/opendj_cli/test_engine_identity.py, test_cli_*).
-        base = await legacy_health(request, backend)
-        return EngineHealthOut(
-            **base.model_dump(),
-            contract_rev=app.state.contract_rev,
-            engine_version=ENGINE_VERSION,
-            boot_id=app.state.engine_boot_id,
-        )
-
-
-def _run_engine(tmp_path: Path, backend: InMemoryBackend) -> Any:
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(5)
-    port = int(listener.getsockname()[1])
-    app = create_app(
-        backend=backend,
-        mount_frontend=False,
-        enable_cors=False,
-        client_error_log_dir=tmp_path / "client-errors",
-        client_event_log_dir=tmp_path / "client-events",
-    )
-    _add_test_health_route(app, "test-boot")
-    server, thread = start_uvicorn_in_thread(
-        uvicorn.Config(app, log_level="warning"), what="the engine", sockets=[listener]
-    )
-    lock_path = tmp_path / ".engine.lock"
-    lock_path.write_text(
-        json.dumps(
-            {
-                "pid": 4242,
-                "role": "opendj-engine",
-                "host": "127.0.0.1",
-                "port": port,
-                "boot_id": "test-boot",
-            }
-        ),
-        encoding="utf-8",
-    )
-    try:
-        yield Engine(
-            base_url=f"http://127.0.0.1:{port}", port=port, lock_path=lock_path, app=app
-        )
-    finally:
-        # Graceful first, then insist. A test that WEDGES the page leaves the
-        # engine still awaiting a future no page will ever complete, and
-        # uvicorn's graceful shutdown waits out that connection: measured 10s
-        # of teardown per wedged test, four of them, 40s of a 75s suite spent
-        # waiting for a server everyone had finished with. Nothing here asserts
-        # anything about graceful shutdown, so there is nothing to lose by
-        # stopping asking nicely after half a second.
-        server.should_exit = True
-        thread.join(timeout=0.5)
-        if thread.is_alive():
-            server.force_exit = True
-            thread.join(timeout=10)
-
-
-@pytest.fixture
-def engine(tmp_path: Path) -> Any:
-    yield from _run_engine(tmp_path, InMemoryBackend())
-
-
-def _seed_large_library(backend: InMemoryBackend, count: int) -> None:
-    """``count`` tracks shaped like a real library row (issue #2878 fixture)."""
-    created = "2026-04-17T10:00:00.000000Z"
-    for i in range(count):
-        backend.seed_track(
-            Track(
-                stable_id=f"trk-{i:06d}",
-                title=f"Track Title Number {i:06d} (Extended Mix)",
-                artist=f"Artist Collective {i % 733:04d}",
-                album=f"Album {i % 211:04d}",
-                duration_ms=180_000 + (i % 600) * 1000,
-                bpm=float(90 + (i % 60)),
-                key=f"{(i % 12) + 1}A",
-                rating=(i % 5) + 1,
-                tags=["house", "peak-time", f"tag-{i % 40:03d}"],
-                notes=f"Imported from rekordbox library export batch {i % 17}",
-                created_at=created,
-                updated_at=created,
-            )
-        )
-
-
-@pytest.fixture
-def big_library_engine(tmp_path: Path) -> Any:
-    """A real engine over the generated 8500-row library used by this fixture."""
-    backend = InMemoryBackend()
-    _seed_large_library(backend, 8500)
-    yield from _run_engine(tmp_path, backend)
+        A test that drops its page without stop() leaves a 50 Hz poller hitting
+        a dead port for the rest of the pytest process once the engine is gone
+        (issue #9628). Stopping here, before the server, repairs every such test.
+        """
+        errors: list[BaseException] = []
+        for shell in self._shells:
+            if shell._thread is None:
+                shell._stopped = True
+                continue
+            try:
+                shell.stop()
+            except (AssertionError, httpx.RequestError) as exc:
+                errors.append(exc)
+        for page in self._pages:
+            if page._thread is None:
+                page._stopped = True
+                continue
+            try:
+                page.stop()
+            except (AssertionError, httpx.RequestError) as exc:
+                errors.append(exc)
+        if errors:
+            raise AssertionError("; ".join(str(exc) for exc in errors)) from errors[0]

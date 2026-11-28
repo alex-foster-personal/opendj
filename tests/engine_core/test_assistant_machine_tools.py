@@ -108,6 +108,8 @@ def test_tool_specs_name_and_gate() -> None:
         "system_volume_set": "confirm",
         "usb_list": "read",
         "usb_eject": "confirm",
+        "usb_agent_check": "read",
+        "usb_agent_fix": "confirm",
     }
     for spec in MACHINE_TOOLS:
         assert spec.parameters["type"] == "object"
@@ -118,6 +120,8 @@ def test_routes_are_in_the_live_openapi(base_url: str) -> None:
     paths = httpx.get(f"{base_url}/openapi.json", timeout=30).json()["paths"]
     assert set(paths[VOLUME_URL]) >= {"get", "put"}
     assert "post" in paths["/api/v1/usb/eject"]
+    assert "post" in paths["/api/v1/usb-export/agent-check"]
+    assert "post" in paths["/api/v1/usb-export/agent-fix"]
 
 
 # ----- volume route + tools ------------------------------------------------
@@ -159,7 +163,9 @@ def test_volume_put_rejects_non_percent_without_touching_mixer(base_url: str, ba
     assert httpx.put(f"{base_url}{VOLUME_URL}", json={"volume": bad}, timeout=30).status_code == 422
 
 
-@pytest.mark.parametrize("bad", [{}, {"volume": 101}, {"volume": -1}, {"volume": "50"}, {"volume": 50.5}, {"volume": True}])
+@pytest.mark.parametrize(
+    "bad", [{}, {"volume": 101}, {"volume": -1}, {"volume": "50"}, {"volume": 50.5}, {"volume": True}]
+)
 def test_volume_set_tool_refuses_bad_arguments_locally(bad: dict[str, Any]) -> None:
     assert _tool_failure("http://127.0.0.1:9", "system_volume_set", bad).code == "invalid_arguments"
 
@@ -232,3 +238,17 @@ def test_usb_eject_tool_refuses_bad_arguments(base_url: str, bad: dict[str, Any]
 
 def test_tools_report_an_unreachable_engine() -> None:
     assert _tool_failure("http://127.0.0.1:9", "system_volume_get").code == "engine_unreachable"
+
+
+@pytest.mark.requirement("USB-16845")
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"volume_id": "vol:A", "check": {}, "confirmation": ""},
+        {"volume_id": "vol:A", "check": "report", "confirmation": "yes i understand"},
+        {"volume_id": "", "check": {}, "confirmation": "yes i understand"},
+    ],
+)
+def test_usb_agent_fix_tool_refuses_without_confirmation_before_any_http(bad: dict[str, Any]) -> None:
+    """[if] usb_agent_fix has no confirmation [then] fail if it reaches the engine (the base URL is unreachable), [else stop]."""
+    assert _tool_failure("http://127.0.0.1:9", "usb_agent_fix", bad).code == "invalid_arguments"

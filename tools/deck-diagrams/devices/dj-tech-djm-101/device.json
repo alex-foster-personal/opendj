@@ -1,0 +1,9 @@
+{
+ "map_name": "DJM-101",
+ "map_const": "DJM_101_MAP",
+ "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/dj-tech-djm-101.ts",
+ "panel_w": 140.0,
+ "panel_d": 210.0,
+ "panel_size_source": "DJM-101 user manual (multilingual), SPECIFICATIONS, PDF page 23: DIMENSION 210 x 140 x 73.5mm; the portrait FUNCTIONS drawing (PDF page 5) puts 140 mm across the front and 210 mm front to back",
+ "display_name": "2-channel USB MIDI DJ mixer"
+}

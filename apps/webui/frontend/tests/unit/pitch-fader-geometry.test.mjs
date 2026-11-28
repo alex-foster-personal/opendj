@@ -116,7 +116,7 @@ describe('pitch fader geometry', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Review thread https://github.com/private_owner/music-dj-tools/pull/945#discussion_r3917231716
+// Review thread https://github.com/maintainer/music-dj-tools/pull/945#discussion_r3917231716
 // (P2/NON-BLOCKING): this file used to test faderValueFromPitchRatio,
 // pitchRatioFromFaderValue and MIN_TEMPO_RATIO
 // (src/lib/components/rb/deck/pitch-fader-geometry.ts) before it was
@@ -191,7 +191,7 @@ test('invalid inputs are rejected rather than silently coerced', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Review thread https://github.com/private_owner/music-dj-tools/pull/945#discussion_r3918252808
+// Review thread https://github.com/maintainer/music-dj-tools/pull/945#discussion_r3918252808
 // (P2/NON-BLOCKING): PitchFader's tooltip promised "Double-click resets to
 // 0%" with no dblclick handler behind it - the two pointerdown events of a
 // real double-click instead set the value to wherever it landed. Implemented
@@ -222,7 +222,7 @@ describe('PitchFader double-click reset matches its own tooltip', () => {
 		assert.match(fn, /_setTempoFromValue\(0\.5\)/, 'centre fader value is 0.5, not 0 or 1');
 	});
 
-	// Review thread https://github.com/private_owner/music-dj-tools/pull/945#discussion_r3919503749
+	// Review thread https://github.com/maintainer/music-dj-tools/pull/945#discussion_r3919503749
 	// (P2/NON-BLOCKING, found on the reset above): both pointerdowns that make
 	// up a real double-click already dispatch their own tempo command before
 	// this handler runs. Gating the reset on `pending` (the same guard
@@ -295,14 +295,19 @@ describe('PitchFader empty-deck tempo refuse (issue 186)', () => {
 		);
 	});
 
-	it('range buttons stay live without a track', () => {
-		const loop = svelte.slice(svelte.indexOf('{#each PITCH_RANGES'), svelte.indexOf('{/each}'));
-		assert.match(loop, /onclick=\{async \(\) => await onRangeChange\(range\)\}/);
-		assert.match(loop, /disabled=\{pending\}/);
-		assert.equal(/stable_id/.test(loop), false, 'range switcher must not require a loaded track');
+	it('the one range button cycles and stays live without a track (DECKCTL-16903)', () => {
+		const button = svelte.slice(
+			svelte.indexOf('<div class="range-buttons">'),
+			svelte.indexOf('</button>')
+		);
+		assert.match(svelte, /const nextRange = \$derived\(nextPitchRangeInCycle\(pitchRange\)\)/);
+		assert.match(button, /onclick=\{async \(\) => await onRangeChange\(nextRange\)\}/);
+		assert.match(button, /disabled=\{pending\}/);
+		assert.equal(/stable_id/.test(button), false, 'range switcher must not require a loaded track');
+		assert.equal(/\{#each/.test(button), false, 'one cycling button, not one button per range');
 	});
 
-	it('Deck mounts PitchFader onto setTempo / setPitchRangeUi and resets first on narrow', () => {
+	it('Deck mounts PitchFader onto setTempo / setPitchRangeUi and leaves any clamp to the engine', () => {
 		assert.match(
 			deckSrc,
 			/<PitchFader[\s\S]*onTempoChange=\{setTempo\}[\s\S]*onRangeChange=\{setPitchRangeUi\}/
@@ -311,21 +316,21 @@ describe('PitchFader empty-deck tempo refuse (issue 186)', () => {
 			deckSrc.indexOf('async function setPitchRangeUi('),
 			deckSrc.indexOf('async function unloadDeck(')
 		);
-		assert.match(fn, /type: 'tempo'/);
-		assert.match(fn, /ratio: 1/);
 		assert.match(fn, /type: 'pitch_range'/);
-		assert.match(fn, /pitchRange/);
-		assert.match(fn, /deck\.pitch/);
-		assert.equal(fn.includes('16'), false, 'range-narrow compare must not hardcode 16');
+		assert.equal(
+			/type: 'tempo'/.test(fn),
+			false,
+			'a range switch keeps the tempo, it never resets it first'
+		);
 	});
 
-	it('AX labels and test ids on the fader and range buttons are unchanged', () => {
+	it('AX labels and test ids on the fader and range button', () => {
 		assert.match(svelte, /aria-label=\{`deck \$\{deck\.deck_id\} pitch fader`\}/);
 		assert.match(svelte, /data-testid=\{`pitch-fader-deck-\$\{deck\.deck_id\}`\}/);
-		assert.match(svelte, /data-testid=\{`pitch-range-\$\{range\}-deck-\$\{deck\.deck_id\}`\}/);
+		assert.match(svelte, /data-testid=\{`pitch-range-deck-\$\{deck\.deck_id\}`\}/);
 		assert.match(
 			svelte,
-			/aria-label=\{`pitch range \$\{range === 100 \? 'wide' : `\$\{range\} percent`\} deck \$\{deck\.deck_id\}`\}/
+			/aria-label=\{`pitch range \$\{rangeSpoken\(pitchRange\)\}, click for \$\{rangeSpoken\(nextRange\)\}, deck \$\{deck\.deck_id\}`\}/
 		);
 		assert.match(svelte, /aria-disabled=\{pending \|\| deck\.stable_id === null\}/);
 		assert.match(svelte, /tabindex="0"/);
@@ -384,27 +389,25 @@ describe('ChannelLevelMeter discrete live channel display', () => {
 		// knows the uncalibrated default scale (meter-tap stays deck-agnostic
 		// and policy-free by design - see meter-tap.ts's module doc).
 		assert.doesNotMatch(meter, /reading\.segments/);
-		// Orange/red segments follow the post-channel-fader tap (`reading.db`) so
-		// the volume slider moves the bar (pin 3dc62dbb909c, issue #11321). The
-		// post-crossfader heard level is for the clip pip only (Sol P1, #6829):
-		// it must not drive `lit`, or a crossfader move rewrites a decaying bar.
-		assert.match(meter, /const channelDb = reading\.db;/);
+		// Issue #11531: segments and readout follow post-crossfader heard
+		// ballistics from the worklet, never a main-thread crossfader rescale.
+		assert.match(meter, /const channelDb = reading\.heardDb;/);
 		assert.doesNotMatch(meter, /channelDbHeardOnMaster\(/);
 		assert.match(meter, /segmentsLitFromDbfs\(channelDb, thresholds\)/);
-		assert.doesNotMatch(meter, /segmentsLitFromDbfs\(heardDb/);
+		assert.doesNotMatch(meter, /const channelDb = reading\.db;/);
 		// The clip pip judges the tap's post-crossfader clips, measured on the
 		// audio thread, not the decaying post-fader level (Sol P1, PR #6829).
 		assert.match(meter, /pipCursor\.frame\(reading\.heardClipSeq\)/);
 		assert.doesNotMatch(meter, /isClipping\(heardDb\)/);
 		assert.doesNotMatch(meter, /clipped = reading\.clipped/);
-		assert.doesNotMatch(meter, /segmentsLitFromDbfs\(reading\.heardDb/);
 	});
 
 	it('labels the tap position honestly and does not claim speaker risk', () => {
 		// The old label said "post-deck, pre-channel-fader" while the underlying
 		// tap sat BEFORE trim and EQ, so no mixer control moved it.
-		assert.match(meter, /post-EQ post-channel-fader/);
-		assert.match(meter, /channel volume fader/);
+		assert.match(meter, /post-EQ post-fader through crossfader/i);
+		assert.match(meter, /post-EQ, post-fader level through the crossfader/i);
+		assert.match(meter, /the channel fader/);
 		assert.match(meter, /not speaker risk/);
 		assert.doesNotMatch(meter, /speaker damage|damage risk/i);
 		// House rule: a numeric readout says what the number is.
@@ -420,8 +423,8 @@ describe('ChannelLevelMeter discrete live channel display', () => {
 			fileURLToPath(new URL('../../src/lib/rb/audio-engine.svelte.ts', import.meta.url)),
 			'utf8'
 		);
-		assert.match(graph, /meterSources\.push\(\{ tap, source: fader, /);
-		assert.match(engine, /_setParam\(nodes\.fader\.gain, value\)/);
+		assert.match(graph, /meterSources\.push\(\{\s*tap,\s*source: fader,/);
+		assert.match(engine, /_setParam\(nodes\.fader\.gain, liveChannelFaderGainFor\(value\)\)/);
 		assert.doesNotMatch(graph, /meterSources\.push\(\{ tap, source: high \}\)/);
 	});
 
@@ -471,16 +474,22 @@ describe('ChannelLevelMeter discrete live channel display', () => {
 	//
 	// Regression line: if the floor guard goes, M on a silent channel mutes the app.
 	it('a calibration capture at the meter floor is refused', async () => {
-		const stripSrc = readFileSync(
-			fileURLToPath(
-				new URL('../../src/lib/components/rb/mixer/ChannelStrip.svelte', import.meta.url)
-			),
-			'utf8'
-		);
+		// MIXUX-15653: the R/M buttons live in the Levels modal; their title text is shared.
+		const stripSrc =
+			readFileSync(
+				fileURLToPath(
+					new URL('../../src/lib/components/rb/mixer/LevelsModal.svelte', import.meta.url)
+				),
+				'utf8'
+			) +
+			readFileSync(
+				fileURLToPath(new URL('../../src/lib/rb/level-calibration-view.ts', import.meta.url)),
+				'utf8'
+			);
 		// #5586 moved the capture into level-calibration-command.ts so the R/M
 		// click and the level_calibration command share one refusal. The strip
 		// must still route its click there and show the refusal in its title.
-		assert.match(stripSrc, /applyLevelCalibration\(deckId, kind, !enabled\)/);
+		assert.match(stripSrc, /applyLevelCalibration\(deckId, kind, !calibrationEnabled\(kind\)\)/);
 		assert.match(stripSrc, /\+\s*LEVEL_CALIBRATION_REFUSAL/);
 		assert.doesNotMatch(stripSrc, /setLevelCalibrationCapture/);
 

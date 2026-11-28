@@ -97,7 +97,7 @@ def load_config() -> PerfKpiConfig:
             key="small_mp3",
             stable_id=_require_stable_id(
                 "MDT_PERF_KPI_SMALL_STABLE_ID",
-                "6739d7d3865ccc8204e265c0157369666841acfd",
+                "a1e70cd0b1af46e9f08a6143c7906ee1225dd779",
             ),
             label="small MP3 4.1 MB / 126 s (Air-verified)",
         ),
@@ -113,7 +113,7 @@ def load_config() -> PerfKpiConfig:
             key="stemmed_mp3",
             stable_id=_require_stable_id(
                 "MDT_PERF_KPI_STEMMED_STABLE_ID",
-                "a76d51f6fa000ec9b7048ad51703de2cdf1d52a8",
+                "c9e470e95248076fb4985f106e09e93f3dd25c3c",
             ),
             label="stemmed MP3 27 MB / 598 s (Air-verified; /stems 200)",
         ),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from tests.cloudsync.test_hub_sync import _DEV_A, _DEV_B, _T0, _T1, _T2, _insert
 from tests.cloudsync.test_track_identity_collapse import _incoming_track
 
 from .conftest import InMemoryAssetS3
+from .scenario_runner import SCENARIOS_DIR, ScenarioError, load_scenario, run_scenario_sim
 
 
 def _cfg() -> CloudConfig:
@@ -209,3 +211,69 @@ def test_live_r2_conflict_trash_round_trip() -> None:
         assert conflict_trash.restore_record(cfg, s3, result.object_key, now=datetime.now(UTC)) == record
     finally:
         assert s3.delete_object(cfg.state_bucket, result.object_key)
+
+
+# ----- two-spoke cue conflict review scenario (issue #11305) ----------------
+
+_CUE_SCENARIO: Path = SCENARIOS_DIR / "concurrent-cue-conflict-review.yaml"
+
+
+def _run_cue_scenario(tmp_path: Path, old: str | None = None, new: str = "") -> None:
+    """Run the cue scenario, optionally with ``old`` replaced once by ``new``."""
+    text = _CUE_SCENARIO.read_text(encoding="utf-8")
+    if old is not None:
+        assert old in text, f"mutation target {old!r} is gone from {_CUE_SCENARIO.name}"
+        text = text.replace(old, new, 1)
+    path = tmp_path / _CUE_SCENARIO.name
+    path.write_text(text, encoding="utf-8")
+    run_scenario_sim(load_scenario(path), tmp_path / "run")
+
+
+@pytest.fixture
+def _no_hub_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``MDT_IS_HUB`` from the developer's shell must not steer sim registration."""
+    monkeypatch.delenv("MDT_IS_HUB", raising=False)
+
+
+@pytest.mark.requirement("CLOUDSYNC-16840")
+@pytest.mark.usefixtures("_no_hub_env")
+def test_cue_conflict_scenario_lists_resolves_and_restores(tmp_path: Path) -> None:
+    """[if] two spokes edit the same cue offline then sync [then] the conflict is listed, [else stop].
+    [if] keep this one or keep the other is applied [then] every spoke digest matches the hub, [else stop].
+    [if] restore-from-trash runs inside 14 days [then] the losing cue row is live again, [else stop].
+    [if] the same restore is attempted after expiry [then] it is refused and changes nothing, [else stop].
+    """
+    _run_cue_scenario(tmp_path)
+
+
+@pytest.mark.requirement("CLOUDSYNC-16840")
+@pytest.mark.usefixtures("_no_hub_env")
+@pytest.mark.parametrize(
+    ("old", "new", "error"),
+    [
+        ("after_days: 14", "after_days: 13", "still restorable after 13 days"),
+        ("after_days: 13", "after_days: 14", "expected a restore after 14 days"),
+        (
+            "trk-cue-keep, field_name: cue_points }, losing_value: *cues_a",
+            "trk-cue-keep, field_name: cue_points }, losing_value: *cues_b",
+            "no trashed track_fields loser",
+        ),
+        ("keep: other", "keep: both", "keep must be 'this' or 'other'"),
+        ("trash: true", "trash: false", "needs 'trash: true'"),
+    ],
+    ids=["expired-still-restorable", "restore-after-expiry", "unlisted-conflict", "bad-keep", "trash-unarmed"],
+)
+def test_cue_conflict_scenario_fails_fast_on_a_wrong_expectation(
+    tmp_path: Path, old: str, new: str, error: str
+) -> None:
+    """[if] a conflict verb's expectation does not hold [then] the scenario raises, [else stop]."""
+    with pytest.raises(ScenarioError, match=re.escape(error)):
+        _run_cue_scenario(tmp_path, old, new)
+
+
+def test_scenario_trash_key_must_be_a_bool(tmp_path: Path) -> None:
+    """[if] trash is not true or false [then] the scenario fails at load, [else stop]."""
+    path = tmp_path / _CUE_SCENARIO.name
+    path.write_text(_CUE_SCENARIO.read_text(encoding="utf-8").replace("trash: true", "trash: yes-please"))
+    with pytest.raises(ScenarioError, match="trash must be true or false"):
+        load_scenario(path)

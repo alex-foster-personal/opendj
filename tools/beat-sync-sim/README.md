@@ -40,7 +40,7 @@ rm $FE/src/lib/rb/zz-phase-lock-before.ts
 # 4. cost per decision
 node tools/beat-sync-sim/bench.mjs $FE /tmp/bs/beats.json
 # 5. for the ear (audio paths and the master start come from a local config, see render.py's docstring)
-uv run (private path) /tmp/bs/eval.json /tmp/bs/config.json /tmp/bs/out
+uv run tools/beat-sync-sim/render.py /tmp/bs/eval.json /tmp/bs/config.json /tmp/bs/out
 ```
 
 `evalpairs.mjs` hard-codes the first study's frame (master from its bar 85 for 32

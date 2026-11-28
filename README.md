@@ -4,12 +4,27 @@
 [![Release: 1.0 alpha](https://img.shields.io/badge/release-1.0%20alpha-d97757.svg)](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.1)
 ![Platform: macOS 14+, Apple silicon](https://img.shields.io/badge/platform-macOS%2014%2B%20%C2%B7%20Apple%20silicon-lightgrey.svg)
 
-Open DJ is a free, local-first DJ app for the Mac. It has a four-deck screen laid out like
-rekordbox, imports your rekordbox library without changing it, and mixes the next track in for
-you with AutoPlay and Beat Sync. Scripts and AI agents can drive most of its deck and mixer
-controls through the same commands as the screen.
+Open DJ is a local-first, four-deck DJ application for Apple silicon Macs. It imports a
+rekordbox library without writing to it. Every control on screen is also a CLI command and an
+HTTP endpoint, so an agent can play, test and debug it the same way a person does.
+Site: [open-dj.com](https://open-dj.com); privacy: [open-dj.com/privacy](https://open-dj.com/privacy).
 
-Website: [open-dj.com](https://open-dj.com)
+**This repository is a filtered snapshot, not the working copy.** Development happens in a
+private repository. Snapshots are published here periodically with private paths, captured
+library data and some tooling removed, so this tree is not in full sync with the working copy
+and some tests and scripts reference files that are not published.
+
+**How it was built.** Open DJ was planned, built, tested, refactored, reviewed and merged almost
+entirely by the author's own software factory, co-evolve. Architecture and design are the
+author's. The project is an experiment in autonomous, out-of-loop (at best near-loop) AI
+software development.
+
+**Provenance.** Open DJ is not built on Mixxx or any other open-source DJ software, and it is not
+a clean-room reimplementation of one. Some features worked, or worked better, with GPL libraries;
+those are left out of this Apache-2.0 snapshot. A separate GPL edition ("opendj-gpl") may be
+published later; there is no commitment to do so.
+
+**Licence.** Apache-2.0. See [License](#license).
 
 > **Alpha.** Open DJ 1.0 alpha is for trying Open DJ, not for a gig you cannot afford to
 > lose. Features, screens and stored data formats can change between releases. Keep a backup
@@ -18,7 +33,7 @@ Website: [open-dj.com](https://open-dj.com)
 ## Download
 
 **[Open DJ 1.0 alpha for macOS](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.1)**
-(`OpenDJ-1.0.0-alpha.1-aarch64.dmg`). Open the disk image and drag Open DJ to Applications.
+(`OpenDJ-1.0.0-alpha.1-aarch64.dmg`).
 
 - Apple silicon Macs only, macOS 14 (Sonoma) or newer.
 - Signed with an Apple Developer ID and notarized by Apple.
@@ -26,20 +41,34 @@ Website: [open-dj.com](https://open-dj.com)
 
 ## What it does
 
-- **Four decks on one screen.** EQ, filter, trim and a crossfader on every deck, running on a
-  Web Audio engine. LESS view keeps it to two decks.
-- **Brings your rekordbox library.** First run reads your tracks, playlists, beatgrids, cues,
-  keys and waveforms. Open DJ never writes to rekordbox, and your library stays on your Mac.
-- **AutoPlay.** Open DJ mixes the next track in for you, beat-matched with Beat Sync. Take over
-  at any point.
-- **Moves several knobs at once.** Shift+click dials to select them, then scroll or drag to move
-  them together.
-- **Headphone cue on a single output.** With one audio device, split cue puts the master in one
-  ear and your cue in the other.
-- **Shows the vocals.** A vocal lane shows where the singing sits, and synced lyrics run along
-  the waveform for tracks that have them.
-- **Records your set.** REC captures the master mix to a file.
-- **Scriptable.** Every control has a local HTTP API and an `opendj` command-line tool.
+![The Open DJ performance screen with four decks around the mixer](https://open-dj.com/media/odj-performance-4deck.jpg)
+
+![The Open DJ library marking missing files](https://open-dj.com/media/odj-library-availability.jpg)
+
+Screen capture of the Open DJ performance screen. Development build, synthetic audio, not real
+tracks. More shots: [Press](https://open-dj.com/press#shots).
+
+**Understand your library.** First run imports your rekordbox library without changing it, or a
+folder of music. Tracks whose files are gone are marked missing. Playlists, smartlists and the
+library wheel show what you actually have.
+
+**Play the set.** A four-deck screen laid out like rekordbox, with Beat Sync, headphone cue, and
+AutoPlay that mixes the next track in on the beat. Take over at any point.
+
+**Plan a transition.** AutoPlay beat-matches the incoming track. A live transition indicator
+classifies a dual-deck blend as idle, approaching, or transitioning. Pairings remember tracks
+that already flowed together.
+
+**Keep the data yours.** The library stays on your Mac. Open DJ never writes to rekordbox.
+Adapters read rekordbox, djay, Serato and Traktor; the published open-dj format keeps the source
+of each value.
+
+## Backers and partners
+
+**Looking for financial backers and partners.** This is a solicitation, not a product feature.
+Open DJ stays free and ungated; nothing in the app is reduced or locked to make this ask. If you
+want to fund the work or build a product on top of Open DJ, start a discussion on
+[GitHub](https://github.com/alex-foster-personal/opendj).
 
 ## The rule of the build
 
@@ -92,6 +121,7 @@ command-line tools and the safety rules for anything that writes to a DJ library
 | [`docs/developer-guide.md`](docs/developer-guide.md) | The long-form tour: goals, setup, tests, command-line tools, repository layout. |
 | [`docs/architecture.md`](docs/architecture.md) | The shape of the system, and why. |
 | [`docs/glossary.md`](docs/glossary.md) | Terms a newcomer cannot look up (PQTZ, PVDI, stable_id). |
+| [`docs/prd/README.md`](docs/prd/README.md) | Product requirement documents: what each product area must do and why. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Conventions, tests and the pull request flow. |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release. |
 | [`open-dj/`](open-dj/) | The open-dj library format: spec, schema and conformance corpus (CC BY 4.0). |

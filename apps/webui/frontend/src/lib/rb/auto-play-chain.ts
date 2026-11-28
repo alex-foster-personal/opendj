@@ -21,7 +21,11 @@
  * Pure: no Svelte, no timers, no engine mutation. Transport goes through
  * auto-play.svelte.ts.
  */
-import { camelotKeysAreCompatible } from '$lib/player/key/camelot';
+import {
+	camelotKeysAreCompatible,
+	compatibleShiftOrder,
+	effectiveCamelotKey
+} from '$lib/player/key/camelot';
 
 /** Compatibility checks allowed per maximize-reach pick; over budget -> greedy. */
 export const AUTO_PLAY_REACH_MAX_STEPS = 50_000;
@@ -29,13 +33,21 @@ export const AUTO_PLAY_REACH_MAX_STEPS = 50_000;
 /** One playlist membership row for AutoPlay pick (key/BPM for smart mode). */
 export type AutoPlayTrackRow = {
 	stable_id: string;
+	edit_id?: string | null;
+	in_ms?: number | null;
+	out_ms?: number | null;
+	is_edit?: boolean;
 	key: string | null;
 	bpm: number | null;
 	/** Disk truth from listing hydrate (dataless iCloud stubs are false). */
 	file_exists: boolean;
+	/** PLAY-5884: false when the track has no usable beat grid; absent when unknown. */
+	has_beatgrid?: boolean;
 	/** Frozen display metadata for PLAY-05's user-viewable queue. */
 	title?: string | null;
 	artist?: string | null;
+	/** Listing-row cap: skip lyrics GET when false (#1870 / #15340). */
+	lyrics_available?: boolean;
 };
 
 export type ReachPick = {
@@ -99,15 +111,43 @@ export function bpmWithinPhaseLockRange(
 	return tempoLockClass(candidateBpm, refBpm, minRatio, maxRatio) === 'exact';
 }
 
+/**
+ * AUTOPLAY-HEARD: the smallest key shift (|shift| <= `maxShift`, 0 first, then up before
+ * down, the manual compatible-load order) that makes `toKey` compatible with the key
+ * the master is HEARD in, or null when none does. Shift instead of avoid: a track one
+ * shift away is a candidate that loads shifted, not a track AutoPlay passes over.
+ */
+/** AUTOPLAY-8868: the key and tempo a deck is heard at: its own key plus the applied shift, its BPM times its pitch. */
+export function heardKeyAndTempo(state: {
+	key: string | null;
+	bpm: number | null;
+	pitch: number;
+	key_shift_semitones: number;
+}): { key: string | null; bpm: number | null } {
+	const pitch = state.pitch > 0 ? state.pitch : 1;
+	return {
+		key: effectiveCamelotKey(state.key, state.key_shift_semitones),
+		bpm: state.bpm === null ? null : state.bpm * pitch
+	};
+}
+
+export function autoPlayKeyShift(toKey: string | null, heardKey: string | null, maxShift: number): number | null {
+	for (const shift of compatibleShiftOrder(maxShift)) {
+		if (camelotKeysAreCompatible(effectiveCamelotKey(toKey, shift), heardKey)) return shift;
+	}
+	return null;
+}
+
 function _lockClass(
 	fromKey: string | null,
 	fromBpm: number | null,
 	to: AutoPlayTrackRow,
 	minRatio: number,
-	maxRatio: number
+	maxRatio: number,
+	maxShift: number = 0
 ): TempoLockClass | null {
 	if (!to.file_exists) return null;
-	if (!camelotKeysAreCompatible(to.key, fromKey)) return null;
+	if (autoPlayKeyShift(to.key, fromKey, maxShift) === null) return null;
 	return tempoLockClass(to.bpm, fromBpm, minRatio, maxRatio);
 }
 
@@ -117,9 +157,10 @@ function _matchesLock(
 	to: AutoPlayTrackRow,
 	minRatio: number,
 	maxRatio: number,
-	allowed: TempoLockClass | 'any'
+	allowed: TempoLockClass | 'any',
+	maxShift: number = 0
 ): boolean {
-	const cls = _lockClass(fromKey, fromBpm, to, minRatio, maxRatio);
+	const cls = _lockClass(fromKey, fromBpm, to, minRatio, maxRatio, maxShift);
 	if (cls === null) return false;
 	return allowed === 'any' || cls === allowed;
 }
@@ -136,7 +177,10 @@ export function pickNextMaximizingReach(input: {
 	min_tempo_ratio: number;
 	max_tempo_ratio: number;
 	max_steps: number;
+	/** AUTOPLAY-HEARD: key shift a load may apply (the user's max shift); 0 or unset = none. */
+	key_shift_max?: number;
 }): ReachPick {
+	const maxShift = input.key_shift_max ?? 0;
 	let steps = 0;
 	const collect = (allowed: TempoLockClass | 'any'): AutoPlayTrackRow[] => {
 		const rows: AutoPlayTrackRow[] = [];
@@ -149,7 +193,8 @@ export function pickNextMaximizingReach(input: {
 					row,
 					input.min_tempo_ratio,
 					input.max_tempo_ratio,
-					allowed
+					allowed,
+					maxShift
 				)
 			) {
 				rows.push(row);
@@ -177,18 +222,23 @@ export function pickNextMaximizingReach(input: {
 	let bestDegree = Number.POSITIVE_INFINITY;
 	let bestHasOut = false;
 	for (const cand of reachable) {
+		const candHeardKey =
+			maxShift > 0
+				? effectiveCamelotKey(cand.key, autoPlayKeyShift(cand.key, input.current_key, maxShift) ?? 0)
+				: cand.key;
 		let degree = 0;
 		for (const other of input.candidates) {
 			if (other.stable_id === cand.stable_id) continue;
 			steps += 1;
 			if (
 				_matchesLock(
-					cand.key,
+					candHeardKey,
 					cand.bpm,
 					other,
 					input.min_tempo_ratio,
 					input.max_tempo_ratio,
-					degreeAllowed
+					degreeAllowed,
+					maxShift
 				)
 			) {
 				degree += 1;
@@ -221,8 +271,8 @@ export function pickNextMaximizingReach(input: {
  * PLAY-16: one recording often sits in a library several times (a playlist
  * copy, a USB import, a "6 - " energy-prefixed MIK copy). Every copy has the
  * same key and BPM as the playing track, so the compatibility pick rates it
- * the best next track there is. AutoPlay once filled all four decks with
- * four different stable_ids of one recording that
+ * the best next track there is. On Mon 5 Oct 2026 (silver preview) AutoPlay
+ * filled all four decks with four different stable_ids of one song that
  * way. Rows are told apart by stable_id; this is the second, recording-level
  * no-repeat rule. A remix keeps its suffix, so it stays a different recording.
  */
@@ -240,7 +290,10 @@ export function autoPlaySongIdentity(
 		.replace(/\s+/g, ' ')
 		.toLowerCase();
 	if (name.length === 0) return null;
-	const lead = (artist ?? '').split(/\s*[,;/&]\s*|\s+(?:feat\.?|ft\.?|x)\s+/i)[0].trim().toLowerCase();
+	const lead = (artist ?? '')
+		.split(/\s*[,;/&]\s*|\s+(?:feat\.?|ft\.?|x)\s+/i)[0]
+		.trim()
+		.toLowerCase();
 	return `${lead}|${name}`;
 }
 
@@ -264,7 +317,8 @@ export function sameRecordingAsSpent(input: {
 	const spent = new Set<string>(input.exclude_identities ?? []);
 	for (const row of input.playlist) {
 		const id = row.stable_id;
-		if (id !== input.current_stable_id && !input.exclude_ids.has(id) && !input.played_ids.has(id)) continue;
+		if (id !== input.current_stable_id && !input.exclude_ids.has(id) && !input.played_ids.has(id))
+			continue;
 		const identity = _rowIdentity(row);
 		if (identity !== null) spent.add(identity);
 	}
@@ -272,6 +326,13 @@ export function sameRecordingAsSpent(input: {
 		const identity = _rowIdentity(row);
 		return identity !== null && spent.has(identity);
 	};
+}
+
+/** PLAY-5884: stable_ids of rows known to have no usable beat grid (unknown rows are not gridless). */
+export function gridlessStableIds(playlist: readonly AutoPlayTrackRow[]): Set<string> {
+	const ids = new Set<string>();
+	for (const row of playlist) if (row.has_beatgrid === false) ids.add(row.stable_id);
+	return ids;
 }
 
 /**
@@ -307,7 +368,23 @@ export function pickNextStableId(input: {
 	max_reach_steps?: number;
 	/** PLAY-16: recordings already on a deck that the playlist cannot name. */
 	exclude_identities?: ReadonlySet<string>;
+	/** AUTOPLAY-HEARD: the user's max key shift; a track that fits only shifted loads shifted. 0 or unset = none. */
+	key_shift_max?: number;
+	/** PLAY-5884 (Beat Sync Max on): rank rows with no usable beat grid last; they still play when nothing else fits. */
+	prefer_beatgrid?: boolean;
 }): string | null {
+	if (input.prefer_beatgrid && !input.enforce_play_order) {
+		const gridless = gridlessStableIds(input.playlist);
+		if (gridless.size > 0) {
+			const gridded = pickNextStableId({
+				...input,
+				prefer_beatgrid: false,
+				exclude_ids: new Set([...input.exclude_ids, ...gridless])
+			});
+			if (gridded !== null) return gridded;
+		}
+	}
+	const maxShift = input.key_shift_max ?? 0;
 	const current = input.current_stable_id;
 	const played = input.played_ids;
 	const exclude = input.exclude_ids;
@@ -334,7 +411,13 @@ export function pickNextStableId(input: {
 	const repeatsARecording = sameRecordingAsSpent(input);
 	const candidates = orderedFromCurrent.filter((row) => {
 		const id = row.stable_id;
-		return id !== current && !exclude.has(id) && !played.has(id) && row.file_exists && !repeatsARecording(row);
+		return (
+			id !== current &&
+			!exclude.has(id) &&
+			!played.has(id) &&
+			row.file_exists &&
+			!repeatsARecording(row)
+		);
 	});
 
 	if (input.maximize_reach) {
@@ -344,7 +427,8 @@ export function pickNextStableId(input: {
 			current_bpm: input.current_bpm,
 			min_tempo_ratio: input.min_tempo_ratio,
 			max_tempo_ratio: input.max_tempo_ratio,
-			max_steps: input.max_reach_steps ?? AUTO_PLAY_REACH_MAX_STEPS
+			max_steps: input.max_reach_steps ?? AUTO_PLAY_REACH_MAX_STEPS,
+			key_shift_max: maxShift
 		});
 		return pick.next;
 	}
@@ -356,7 +440,8 @@ export function pickNextStableId(input: {
 				input.current_bpm,
 				row,
 				input.min_tempo_ratio,
-				input.max_tempo_ratio
+				input.max_tempo_ratio,
+				maxShift
 			) === 'exact'
 		) {
 			return row.stable_id;
@@ -369,7 +454,8 @@ export function pickNextStableId(input: {
 				input.current_bpm,
 				row,
 				input.min_tempo_ratio,
-				input.max_tempo_ratio
+				input.max_tempo_ratio,
+				maxShift
 			) === 'fold'
 		) {
 			return row.stable_id;
@@ -407,7 +493,16 @@ export function simulateAutoPlayChain(input: {
 	select_next?: typeof pickNextStableId;
 	/** PLAY-16: forwarded to every pick (see `pickNextStableId`). */
 	exclude_identities?: ReadonlySet<string>;
+	/** AUTOPLAY-8868c: forwarded to every pick; each pick then plays in the key its load shift gives it, and the
+	 * next hop is judged from that heard key. 0 or unset = none (stored keys throughout, as before). */
+	key_shift_max?: number;
+	/** AUTOPLAY-8868: the key the start track is HEARD in (its own key plus the deck's applied shift). Unlike
+	 * `start_key`, a fallback for a start that is not a member, it overrides the member row's stored key. */
+	start_heard_key?: string | null;
+	/** PLAY-5884: forwarded to every pick (see `pickNextStableId`). */
+	prefer_beatgrid?: boolean;
 }): readonly string[] {
+	const maxShift = input.key_shift_max ?? 0;
 	const selectNext = input.select_next ?? pickNextStableId;
 	const played = new Set<string>(input.played_ids ?? []);
 	played.add(input.start_stable_id);
@@ -418,9 +513,14 @@ export function simulateAutoPlayChain(input: {
 	// the playlist, which made this O(rows^2) on its own.
 	const byId = new Map(input.playlist.map((r) => [r.stable_id, r] as const));
 	const limit = input.max_chain_length ?? Number.POSITIVE_INFINITY;
+	// The key each hop is heard in, once a shifted load made it differ from the row's stored key.
+	// The first hop is judged from start_heard_key when given (the master as it plays), later hops from their stored
+	// key, or from the shifted key their load gives them when a shift is allowed.
+	let heardKey: string | null | undefined = input.start_heard_key;
 	while (chain.length < limit) {
 		const cur = byId.get(current);
-		const currentKey = cur === undefined ? (input.start_key ?? null) : cur.key;
+		const storedKey = cur === undefined ? (input.start_key ?? null) : cur.key;
+		const currentKey = heardKey !== undefined ? heardKey : storedKey;
 		const currentBpm = cur === undefined ? (input.start_bpm ?? null) : cur.bpm;
 		const next = selectNext({
 			playlist: input.playlist,
@@ -433,12 +533,17 @@ export function simulateAutoPlayChain(input: {
 			min_tempo_ratio: input.min_tempo_ratio,
 			max_tempo_ratio: input.max_tempo_ratio,
 			maximize_reach: input.maximize_reach,
-			...(input.exclude_identities === undefined ? {} : { exclude_identities: input.exclude_identities }),
-			...(input.max_reach_steps === undefined
+			...(input.exclude_identities === undefined
 				? {}
-				: { max_reach_steps: input.max_reach_steps })
+				: { exclude_identities: input.exclude_identities }),
+			...(input.max_reach_steps === undefined ? {} : { max_reach_steps: input.max_reach_steps }),
+			...(maxShift > 0 ? { key_shift_max: maxShift } : {}),
+			...(input.prefer_beatgrid ? { prefer_beatgrid: true } : {})
 		});
 		if (next === null) break;
+		const nextKey = byId.get(next)?.key ?? null;
+		heardKey =
+			maxShift > 0 ? effectiveCamelotKey(nextKey, autoPlayKeyShift(nextKey, currentKey, maxShift) ?? 0) : undefined;
 		played.add(next);
 		chain.push(next);
 		current = next;

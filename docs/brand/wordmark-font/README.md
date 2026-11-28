@@ -1,6 +1,6 @@
 # Launch wordmark font: Anybody 800, width 150, ALL CAPS
 
-Selected on Thu 10 Sep 2026 to sit beside the
+Picked by the maintainer on Thu 10 Sep 2026 from a blind keep/cut comparison, to sit beside the
 terracotta two-shade mark. Open [`picker.html`](picker.html) in any browser to re-run the
 comparison. It loads the candidates from Google Fonts. It opens in a fixed order, and
 **Reshuffle** re-blinds it.
@@ -10,9 +10,9 @@ comparison. It loads the candidates from Google Fonts. It opens in a fixed order
 | Round | Date | Set | Change |
 |---|---|---|---|
 | 1 | Thu 10 Sep 2026 | 7 | Current system font (SF Pro 700, as the control) plus Unbounded 700, Syne 800, Archivo Expanded 800, Bricolage Grotesque 800, Big Shoulders Display 800, Michroma. Mixed case. |
-| 2 | Thu 10 Sep 2026 | 11 | Syne, Big Shoulders and Michroma dropped. Added Anybody 800 (wdth 150), Krona One, Sora 800, Red Hat Display 900, Dela Gothic One, Familjen Grotesk 700, Rubik Mono One. |
-| 3 | Thu 10 Sep 2026 | 19 | The three from round 2 were restored. Added caps-first faces: Bebas Neue, Anton, Archivo Black, Syncopate 700, Oswald 700. ALL CAPS became the default, with a toggle for mixed case. |
-| Pick | Thu 10 Sep 2026 | 1 | **Anybody 800, wdth 150**, in ALL CAPS. |
+| 2 | Thu 10 Sep 2026 | 11 | "Cut a few, add more": Syne, Big Shoulders and Michroma dropped. Added Anybody 800 (wdth 150), Krona One, Sora 800, Red Hat Display 900, Dela Gothic One, Familjen Grotesk 700, Rubik Mono One. |
+| 3 | Thu 10 Sep 2026 | 19 | the maintainer: do not remove what he did not cut, and try more in all caps. The three from round 2 were restored. Added caps-first faces: Bebas Neue, Anton, Archivo Black, Syncopate 700, Oswald 700. ALL CAPS became the default, with a toggle for mixed case. |
+| Pick | Thu 10 Sep 2026 | 1 | **Anybody 800, wdth 150**, in ALL CAPS. the maintainer marked it Keep ("K" on his random shuffle). |
 
 Every other candidate is still in `picker.html`, so the decision can be reopened without
 rebuilding anything.

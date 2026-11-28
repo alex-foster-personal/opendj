@@ -86,7 +86,7 @@ def _beatgrid_positive(fixtures_path: Path) -> dict[str, Any]:
 # bullet names this exact control by citation -- "Include a constant
 # predictor control (S-KEY's 'always C major' floor was 19.0 MIREX)" -- so
 # the value is the spec's, not this module's choice. Camelot 8B, checked
-# against apps.analysis_key.canon in (private path) so
+# against apps.analysis_key.canon in private-path-redacted so
 # the literal here cannot drift from what the scorer parses it as. (A prior
 # cut of this control answered A minor / 8A instead, which matches no cited
 # source -- Codex P2 BLOCKING, PR #1620.)
@@ -104,7 +104,7 @@ def _key_negative(fixtures_path: Path) -> dict[str, Any]:
 
 
 def _key_most_common_negative(fixtures_path: Path) -> dict[str, Any]:
-    """The bundle's second named floor (`(private path)/
+    """The bundle's second named floor (`private-path-redacted/
     nav1-key-r0.md`: "controls: constant 'always C major', constant 'most
     common key in the set'"). `constant_key` alone only covers the first of
     those two; a full round needs both (Codex P2 BLOCKING, PR #1620).

@@ -54,7 +54,7 @@ Requirements (mini-PRD)
 - `/ ` read the tech-debt ledger from the PR's HEAD commit UNION its base
   branch, never a local checkout (#792, and #805 for the base half).
   [if a debt entry was appended directly to main under the workflow
-  (private path) documents, the PR branch has not rebased since, and
+  private-path-redacted documents, the PR branch has not rebased since, and
   the gate reports NOT IN LEDGER, then broken]
   [if the base ledger cannot be read and the gate passes silently then broken]
   [if a debt entry exists only on the PR branch and the gate is run from a
@@ -80,7 +80,7 @@ Requirements (mini-PRD)
   [if a reviewer resolves a thread, or edits or deletes its terminal reply,
   while the ledger's own round trips are in flight, and the verdict is still
   built from the pre-ledger-read snapshot, then broken]
-- `/ ` validate the PR's OWN `(private path)/<pr>.md` via `review_debt_check.py`,
+- `/ ` validate the PR's OWN `private-path-redacted/<pr>.md` via `review_debt_check.py`,
   reusing `scripts.debt_index`'s parser (issue #2980) instead of a copy of it.
   [if a malformed own-file passes silently, a sibling's defect is blamed on
   this PR, or a debt-file-less PR behaves any differently, then broken]
@@ -237,7 +237,7 @@ def fetch_pull_request(number: int, owner: str = OWNER, repo: str = REPO) -> Pul
     the first page and then spent the rest of the fetch trying to notice if the
     world had moved underneath that snapshot -- first the head, then the base.
     The base guard compared a NAME, so `main` advancing was invisible to it, and
-    `(private path)` is appended DIRECTLY TO MAIN by documented
+    `private-path-redacted` is appended DIRECTLY TO MAIN by documented
     convention: the gate would read the ledger, someone would land the very
     entry it was about to demand, and the run would still report DEBT-LOG NOT
     IN LEDGER against a snapshot taken seconds before the row appeared. Codex
@@ -316,7 +316,7 @@ def fetch_pull_request(number: int, owner: str = OWNER, repo: str = REPO) -> Pul
         # it. #805 round 7 (review_thread_triage.py:354): `disposition` never
         # reads the ledger (only `ledger_indexed` does), so it is computable
         # for free before any network round trip against
-        # `(private path)`. round 8 (review_thread_triage.py:347): a
+        # `private-path-redacted`. round 8 (review_thread_triage.py:347): a
         # DEBT-LOGGED claim already failing for a ledger-independent reason --
         # unresolved, or illegal (P0/P1 or BLOCKING, which `illegal_debt_log`
         # fails regardless of ledger membership) -- gains nothing from the
@@ -461,7 +461,7 @@ def _render(
         lines.append("")
         lines.append(
             "DEBT-LOG NOT IN PR DEBT FILE (the reply claims it; "
-            f"(private path)/{pr.number}.md at {pr.head_sha} does not; filed as a follow-up):"
+            f"private-path-redacted/{pr.number}.md at {pr.head_sha} does not; filed as a follow-up):"
         )
         lines += [_describe(t) for t in pr.unindexed_debt]
     carried_blocking = [f for f in carried_findings if f.blocking]

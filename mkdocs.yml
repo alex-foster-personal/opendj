@@ -1,8 +1,13 @@
 site_name: open-dj
 site_description: An open, vendor-neutral format for DJ libraries
+# No site_url: no hosted copy of these docs exists yet (GitHub Pages is off on
+# both the private repository and the public mirror). Set it when one does.
 repo_url: https://github.com/alex-foster-personal/opendj
-repo_name: opendj
+repo_name: Open DJ
 docs_dir: open-dj
+# Build output lives under the ignored /build/ tree; .github/workflows/docs.yml
+# uploads this same path as the Pages artifact.
+site_dir: build/mkdocs-site
 
 theme:
   name: material

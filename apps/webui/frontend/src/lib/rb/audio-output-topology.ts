@@ -6,21 +6,141 @@
  * or the Mixtour Pro's master 1/2 plus cue 3/4 layout.
  */
 
-import { DECK_IDS, TRIM_MAX_GAIN } from '$lib/player/constants';
+import { DECK_IDS } from '$lib/player/constants';
+import { DEFAULT_TRIM_RANGE_DB, trimGainFromKnob, type TrimRangeDb } from './trim-law';
 import type { DeckState } from '$lib/rb/deck-state-types';
 import type { DeckId } from '$lib/rb/deck-id';
-import type { MixerState } from '$lib/rb/mixer-types';
+import type { MixerState, PerformanceAudioOutputMode } from '$lib/rb/mixer-types';
+import { externalRoutingChannelError } from '$lib/rb/mixer-mode';
+import type { RoomTopology } from '$lib/rb/link/room-output';
+
+export type { PerformanceAudioOutputMode };
 
 export type DjOutputProfile = 'master12-cue34';
 
 /** master12-cue34 carries master on 1/2 and cue on 3/4. */
 export const DJIO_REQUIRED_OUTPUT_CHANNELS = 4;
 
+/** Default rekordbox-style external-mixer deck to USB left-channel pairs (1-based). */
+export const EXTERNAL_MIXER_PAIR_TABLE: ReadonlyMap<DeckId, number> = new Map([
+	[1, 1],
+	[2, 3],
+	[3, 5],
+	[4, 7]
+]);
+
+export function assertPerformanceAudioOutputMode(
+	mode: unknown
+): asserts mode is PerformanceAudioOutputMode {
+	if (mode !== 'internal' && mode !== 'external_mixer') {
+		throw new TypeError(
+			`audio_output_mode must be 'internal' or 'external_mixer', got ${String(mode)}`
+		);
+	}
+}
+
+export function externalMixerRequiredChannels(
+	routing: ReadonlyMap<DeckId, number> = EXTERNAL_MIXER_PAIR_TABLE
+): number {
+	return Math.max(...[...routing.values()].map((usbLeft) => usbLeft + 1));
+}
+
+export type PerformanceRoutingMode = 'internal' | 'extroute' | 'external_mixer';
+
+export interface ResolvedPerformanceRouting {
+	routing: ReadonlyMap<DeckId, number> | null;
+	routing_mode: PerformanceRoutingMode;
+	external_mixer_wired: boolean;
+}
+
+/** Choose URL extroute, IPC external_mixer, or ordinary stereo master. */
+export function resolvePerformanceAudioRouting(input: {
+	audio_output_mode: PerformanceAudioOutputMode;
+	maxChannelCount: number;
+	urlExtroute: Map<DeckId, number> | null;
+}): ResolvedPerformanceRouting {
+	const { audio_output_mode, maxChannelCount, urlExtroute } = input;
+	if (urlExtroute !== null) {
+		return { routing: urlExtroute, routing_mode: 'extroute', external_mixer_wired: false };
+	}
+	if (audio_output_mode !== 'external_mixer') {
+		return { routing: null, routing_mode: 'internal', external_mixer_wired: false };
+	}
+	const required = externalMixerRequiredChannels();
+	if (maxChannelCount < required) {
+		return { routing: null, routing_mode: 'external_mixer', external_mixer_wired: false };
+	}
+	return {
+		routing: EXTERNAL_MIXER_PAIR_TABLE,
+		routing_mode: 'external_mixer',
+		external_mixer_wired: true
+	};
+}
+
+export function mirrorDeckOutputPairs(
+	routing: ReadonlyMap<DeckId, number> | null
+): Record<string, [number, number]> | null {
+	if (routing === null) return null;
+	const out: Record<string, [number, number]> = {};
+	for (const [deck, usbLeft] of routing) {
+		out[String(deck)] = [usbLeft, usbLeft + 1];
+	}
+	return out;
+}
+
+/** The engine's graph-build view: the routing it wires and the status it publishes for the mirror. */
+export function resolveEngineAudioRouting(
+	audio_output_mode: PerformanceAudioOutputMode,
+	maxChannelCount: number,
+	urlExtroute: Map<DeckId, number> | null
+): {
+	resolved: ResolvedPerformanceRouting;
+	routing: Map<DeckId, number> | null;
+	mirror: ResolvedPerformanceRouting & {
+		audio_output_mode: PerformanceAudioOutputMode;
+		deck_pairs: Record<string, [number, number]> | null;
+	};
+} {
+	const resolved = resolvePerformanceAudioRouting({
+		audio_output_mode,
+		maxChannelCount,
+		urlExtroute
+	});
+	const routing = resolved.routing === null ? null : new Map<DeckId, number>(resolved.routing);
+	const mirror = { ...resolved, audio_output_mode, deck_pairs: mirrorDeckOutputPairs(routing) };
+	return { resolved, routing, mirror };
+}
+
+/** Issue #11690 (IPC `setAudioOutputMode`): a changed mode rebuilds the graph so the routing follows it. */
+export function applyAudioOutputMode(
+	mixer: Pick<MixerState, 'audio_output_mode'>,
+	mode: PerformanceAudioOutputMode,
+	rebuild: () => Promise<void>
+): void {
+	assertPerformanceAudioOutputMode(mode);
+	if (mixer.audio_output_mode === mode) return;
+	mixer.audio_output_mode = mode;
+	void rebuild();
+}
+
 export interface AudioOutputTopology {
 	externalMerger: ChannelMergerNode | null;
 	externalRouteAnalyser: AnalyserNode | null;
 	ownedNodes: AudioNode[];
 	multichannelMonitorActive: boolean;
+	/** B2BROOM-01 (#16199): the Speakers switch's room gain on a multichannel or external output,
+	 * null on stereo (the practice-blend and split-cable gains carry the switch there). Built at 0,
+	 * so the room stays muted until `attachRoomSpeakersNode` stamps the engine's choice. */
+	roomGain: GainNode | null;
+	roomTopology: RoomTopology;
+}
+
+function _makeRoomGain(context: AudioContext, channelCount: number): GainNode {
+	const roomGain = context.createGain();
+	roomGain.channelCount = channelCount;
+	_makeDiscrete(roomGain);
+	roomGain.gain.value = 0;
+	return roomGain;
 }
 
 /** Why a djio request is playing as ordinary stereo master instead. */
@@ -88,9 +208,16 @@ export function djioFallbackTitle(fallback: DjOutputFallback): string {
  * when the page must stay put. A page that already names djio (a stereo
  * fallback page keeps its param) is never redirected again, so the reload
  * cannot loop; an explicit empty djio is the operator opting out; extroute is
- * an explicit topology that djio would contradict.
+ * an explicit topology that djio would contradict. Issue #16021: a saved
+ * external Mixer Mode map is a preference the operator set, so an automatic
+ * redirect never overrides it either.
  */
-export function djioRedirectTarget(href: string, profile: DjOutputProfile): string | null {
+export function djioRedirectTarget(
+	href: string,
+	profile: DjOutputProfile,
+	opts: { savedExternalRouting: boolean }
+): string | null {
+	if (opts.savedExternalRouting) return null;
 	const url = new URL(href);
 	if (url.searchParams.has('djio') || url.searchParams.has('extroute')) return null;
 	url.searchParams.set('djio', profile);
@@ -102,11 +229,35 @@ function _makeDiscrete(node: AudioNode & { channelCount: number }): void {
 	node.channelInterpretation = 'discrete';
 }
 
+/**
+ * Issue #16021: which topology a graph build wires when the external routing
+ * and a djio profile both resolve. A URL parameter beats a saved preference
+ * for one load, so `?djio=` drops the saved Mixer Mode map (flagged for the
+ * I/O panel). A URL `?extroute=` with `?djio=` passes through unchanged: both
+ * were typed, and `wireAudioOutputTopology` refuses the contradiction.
+ */
+export function resolveOutputTopologyPrecedence(input: {
+	external: { routing: Map<DeckId, number> | null; source: 'url' | 'saved' | null };
+	profile: DjOutputProfile | null;
+}): {
+	routing: Map<DeckId, number> | null;
+	source: 'url' | 'saved' | null;
+	profile: DjOutputProfile | null;
+	saved_routing_yielded_to_djio: boolean;
+} {
+	const { external, profile } = input;
+	if (external.source === 'saved' && external.routing !== null && profile !== null) {
+		return { routing: null, source: null, profile, saved_routing_yielded_to_djio: true };
+	}
+	return { ...external, profile, saved_routing_yielded_to_djio: false };
+}
+
 export function wireAudioOutputTopology(input: {
 	context: AudioContext;
 	routing: Map<DeckId, number> | null;
 	profile: DjOutputProfile | null;
-	masterGain: GainNode;
+	/** The master bus the speakers take (issue #10095: the MONO / STEREO stage's output). */
+	masterGain: AudioNode;
 	masterMuteGain: GainNode;
 	masterDelay: DelayNode;
 	headphoneDelay: DelayNode;
@@ -123,25 +274,26 @@ export function wireAudioOutputTopology(input: {
 			externalMerger: null,
 			externalRouteAnalyser: null,
 			ownedNodes: [],
-			multichannelMonitorActive: false
+			multichannelMonitorActive: false,
+			roomGain: null,
+			roomTopology: 'stereo'
 		};
 	}
 	if (routing !== null) {
-		const highestUsbChannel = Math.max(...[...routing.values()].map((left) => left + 1));
 		const dest = context.destination;
-		if (dest.maxChannelCount < highestUsbChannel) {
-			throw new Error(
-				`extroute needs ${highestUsbChannel} output channels but the current output device exposes ` +
-					`${dest.maxChannelCount} - select the multichannel interface as the system output device and reload`
-			);
-		}
+		// Issue #10119: the same refusal text the I/O panel shows for a saved pair.
+		const channelError = externalRoutingChannelError(routing, dest.maxChannelCount);
+		if (channelError !== null) throw new Error(channelError);
 		dest.channelCount = dest.maxChannelCount;
 		dest.channelInterpretation = 'discrete';
 		masterMuteGain.channelCount = dest.channelCount;
 		_makeDiscrete(masterMuteGain);
 		masterDelay.channelCount = dest.channelCount;
 		_makeDiscrete(masterDelay);
-		masterMuteGain.connect(masterDelay);
+		// B2BROOM-01: the external mixer's whole output is the room (`whole_output`).
+		const roomGain = _makeRoomGain(context, dest.channelCount);
+		masterMuteGain.connect(roomGain);
+		roomGain.connect(masterDelay);
 		masterDelay.connect(dest);
 		const externalMerger = context.createChannelMerger(dest.channelCount);
 		externalMerger.channelInterpretation = 'discrete';
@@ -151,8 +303,10 @@ export function wireAudioOutputTopology(input: {
 		return {
 			externalMerger,
 			externalRouteAnalyser,
-			ownedNodes: [],
-			multichannelMonitorActive: false
+			ownedNodes: [roomGain],
+			multichannelMonitorActive: false,
+			roomGain,
+			roomTopology: 'external'
 		};
 	}
 
@@ -191,7 +345,10 @@ export function wireAudioOutputTopology(input: {
 	const roomMerger = context.createChannelMerger(2);
 	mutedSplitter.connect(roomMerger, 0, 0);
 	mutedSplitter.connect(roomMerger, 1, 1);
-	roomMerger.connect(masterDelay);
+	// B2BROOM-01: Speakers gates master 1/2 alone; cue 3/4 keeps the headphone monitor.
+	const roomGain = _makeRoomGain(context, 2);
+	roomMerger.connect(roomGain);
+	roomGain.connect(masterDelay);
 	const roomSplitter = context.createChannelSplitter(2);
 	masterDelay.connect(roomSplitter);
 	const outputMerger = context.createChannelMerger(4);
@@ -210,10 +367,13 @@ export function wireAudioOutputTopology(input: {
 			merger,
 			mutedSplitter,
 			roomMerger,
+			roomGain,
 			roomSplitter,
 			outputMerger
 		],
-		multichannelMonitorActive: true
+		multichannelMonitorActive: true,
+		roomGain,
+		roomTopology: 'multichannel'
 	};
 }
 
@@ -254,11 +414,16 @@ function _commandedMasterPathGain(
 	deck: DeckId,
 	externallyRouted: ReadonlyMap<DeckId, number> | null,
 	masterCeilingGain: number,
-	busOnly: boolean
+	busOnly: boolean,
+	externalMixerWired = false,
+	trimRangeDb: TrimRangeDb = DEFAULT_TRIM_RANGE_DB
 ): number {
 	const channel = mixer.channels[deck];
-	const postFader = channel.trim * TRIM_MAX_GAIN * channel.fader;
-	if (externallyRouted?.has(deck)) return busOnly ? 0 : postFader;
+	const postFader = trimGainFromKnob(channel.trim, trimRangeDb) * channel.fader;
+	if (externallyRouted?.has(deck)) {
+		if (externalMixerWired) return busOnly ? 0 : 1;
+		return busOnly ? 0 : postFader;
+	}
 	// Under an active map the device is fed only by the external merger, and
 	// `_masterGain` reaches no output (`wireAudioOutputTopology`), so a deck the
 	// map leaves out is heard nowhere: it still counts on the bus the watchdog
@@ -280,9 +445,19 @@ export function masterBusPathGain(
 	mixer: MixerState,
 	deck: DeckId,
 	externallyRouted: ReadonlyMap<DeckId, number> | null,
-	masterCeilingGain: number
+	masterCeilingGain: number,
+	externalMixerWired = false,
+	trimRangeDb: TrimRangeDb = DEFAULT_TRIM_RANGE_DB
 ): number {
-	return _commandedMasterPathGain(mixer, deck, externallyRouted, masterCeilingGain, true);
+	return _commandedMasterPathGain(
+		mixer,
+		deck,
+		externallyRouted,
+		masterCeilingGain,
+		true,
+		externalMixerWired,
+		trimRangeDb
+	);
 }
 
 /** True when every live deck is held (near) silent by the mixer itself: trim,
@@ -295,15 +470,24 @@ export function mixerHoldsLiveDecksSilent(
 	decks: Record<DeckId, DeckState>,
 	externallyRouted: ReadonlyMap<DeckId, number> | null,
 	masterCeilingGain: number,
-	busOnly = false
+	busOnly = false,
+	externalMixerWired = false,
+	trimRangeDb: TrimRangeDb = DEFAULT_TRIM_RANGE_DB
 ): boolean {
 	const live = DECK_IDS.filter((deck) => decks[deck].playing || decks[deck].audible);
 	return (
 		live.length > 0 &&
 		live.every(
 			(deck) =>
-				_commandedMasterPathGain(mixer, deck, externallyRouted, masterCeilingGain, busOnly) <
-				MIXER_COMMANDED_SILENCE_GAIN
+				_commandedMasterPathGain(
+					mixer,
+					deck,
+					externallyRouted,
+					masterCeilingGain,
+					busOnly,
+					externalMixerWired,
+					trimRangeDb
+				) < MIXER_COMMANDED_SILENCE_GAIN
 		)
 	);
 }
@@ -319,9 +503,19 @@ export function masterSilenceIsCommanded(
 	mixer: MixerState,
 	decks: Record<DeckId, DeckState>,
 	externallyRouted: ReadonlyMap<DeckId, number> | null,
-	masterCeilingGain: number
+	masterCeilingGain: number,
+	externalMixerWired = false,
+	trimRangeDb: TrimRangeDb = DEFAULT_TRIM_RANGE_DB
 ): boolean {
-	return mixerHoldsLiveDecksSilent(mixer, decks, externallyRouted, masterCeilingGain);
+	return mixerHoldsLiveDecksSilent(
+		mixer,
+		decks,
+		externallyRouted,
+		masterCeilingGain,
+		false,
+		externalMixerWired,
+		trimRangeDb
+	);
 }
 
 /** Every reason the internal master bus (`_masterGain`, the only tap the
@@ -335,10 +529,20 @@ export function masterBusSilenceIsCommanded(
 	mixer: MixerState,
 	decks: Record<DeckId, DeckState>,
 	externallyRouted: ReadonlyMap<DeckId, number> | null,
-	masterCeilingGain: number
+	masterCeilingGain: number,
+	externalMixerWired = false,
+	trimRangeDb: TrimRangeDb = DEFAULT_TRIM_RANGE_DB
 ): boolean {
 	return (
 		cueOnlyMonitoringActive(profile, mixer, decks) ||
-		mixerHoldsLiveDecksSilent(mixer, decks, externallyRouted, masterCeilingGain, true)
+		mixerHoldsLiveDecksSilent(
+			mixer,
+			decks,
+			externallyRouted,
+			masterCeilingGain,
+			true,
+			externalMixerWired,
+			trimRangeDb
+		)
 	);
 }

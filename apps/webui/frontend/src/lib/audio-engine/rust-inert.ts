@@ -21,6 +21,7 @@ export const RUST_INERT_TITLE = 'not implemented - see PARITY-TODO';
 /** `data-performance-control` name -> the command that control sends. */
 export const CONTROL_COMMANDS: Readonly<Record<string, string>> = {
 	slip: 'slip',
+	reverse: 'reverse',
 	'master-tempo': 'master_tempo',
 	'key-nudge-up': 'key_nudge',
 	'key-nudge-down': 'key_nudge',
@@ -36,7 +37,8 @@ export const CONTROL_COMMANDS: Readonly<Record<string, string>> = {
 	reloop: 'reloop',
 	headphones: 'headphone_mix',
 	'cue-calibrate': 'headphone_calibrate',
-	'head-delay': 'head_delay_ms'
+	'head-delay': 'head_delay_ms',
+	'master-cue': 'master_cue'
 };
 
 /** The command a control element sends, or null when it is not mapped. */

@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from apps.cloud.lock import FakeS3Client
+from apps.cloud import offload_ledger as ledger
 from apps.shared.state import db as state_db
 from apps.shared.state import sync_stamp
 from apps.webui.server.app import create_app
@@ -58,11 +60,16 @@ def http(tmp_path: Path, audio: Path, stores, monkeypatch: pytest.MonkeyPatch) -
         monkeypatch.setenv(name, value)
     db_path = tmp_path / "data" / "state" / "state.db"
     conn = state_db.open_rw(db_path, apply_schema=True)
-    sync_stamp.ensure_local_machine(conn)
+    machine = sync_stamp.ensure_local_machine(conn)
     conn.execute(
         "INSERT INTO tracks(stable_id, stable_id_tier, title, file_path, created_at, updated_at) "
         "VALUES (?, 'inferred', 'route song', ?, ?, ?)",
         (SID, str(audio), sync_stamp.canonical_now(), sync_stamp.canonical_now()),
+    )
+    conn.execute(
+        "INSERT INTO track_locations(stable_id, machine_id, kind, role, file_path, available, "
+        "created_at, updated_at) VALUES (?, ?, 'local', 'primary', ?, 1, ?, ?)",
+        (SID, machine, str(audio), sync_stamp.canonical_now(), sync_stamp.canonical_now()),
     )
     conn.commit()
     conn.close()
@@ -96,7 +103,9 @@ def _wait(http: TestClient, op: dict) -> dict:
     raise AssertionError(f"operation {op['op_id']} never finished: {current}")
 
 
+@pytest.mark.requirement("NAV-16615")
 def test_offload_then_restore_round_trip_over_http(http, audio, stores):
+    """[if] HTTP offloads then restores a track [then] bytes and availability agree, [else stop]."""
     started = http.post("/api/v1/offload/tracks", json={"stable_ids": [SID]})
     assert started.status_code == 202, started.text
     done = _wait(http, started.json())
@@ -113,6 +122,60 @@ def test_offload_then_restore_round_trip_over_http(http, audio, stores):
     restored = _wait(http, http.post("/api/v1/offload/restore", json={"stable_ids": [SID], "mode": "temporary"}).json())
     assert restored["results"][SID]["state"] == "temporary"
     assert audio.read_bytes() == BODY
+    state = http.get("/api/v1/offload/tracks", params={"stable_ids": SID}).json()[SID]
+    assert ledger.parse_iso(state["expires_at"]) - ledger.parse_iso(state["restored_at"]) == timedelta(hours=24)
+    listing = http.get("/api/v1/tracks", params={"limit": 50}).json()["items"]
+    assert next(row for row in listing if row["stable_id"] == SID)["file_exists"] is True
+
+
+@pytest.mark.parametrize("action", ["offload", "temporary", "permanent"])
+@pytest.mark.requirement("NAV-16615")
+def test_unknown_track_returns_named_refusal_over_http(http, audio, stores, tmp_path, monkeypatch, action):
+    """[if] HTTP receives an unknown id [then] TRACK_NOT_FOUND leaves storage alone, [else stop]."""
+    missing = "unknown-track"
+    db_path = tmp_path / "data" / "state" / "state.db"
+    with state_db.connect_ro(db_path) as conn:
+        before = [tuple(row) for row in conn.execute("SELECT * FROM track_locations")]
+
+    def no_download(*_args, **_kwargs):
+        pytest.fail("unknown track must not request a download")
+
+    monkeypatch.setattr(stores[0], "download_to", no_download)
+    path = "tracks" if action == "offload" else "restore"
+    body = {"stable_ids": [missing]}
+    if action != "offload":
+        body["mode"] = action
+    started = http.post(f"/api/v1/offload/{path}", json=body)
+    assert started.status_code == 202, started.text
+    done = _wait(http, started.json())
+    assert done["state"] == "failed", done
+    assert done["results"][missing]["error"] == "TRACK_NOT_FOUND"
+    assert missing in done["results"][missing]["message"]
+    with ledger.open_ledger(tmp_path / "data") as conn:
+        assert ledger.get_track(conn, missing) is None
+        assert ledger.files_for(conn, missing) == []
+    with state_db.connect_ro(db_path) as conn:
+        assert [tuple(row) for row in conn.execute("SELECT * FROM track_locations")] == before
+    assert audio.read_bytes() == BODY
+    assert stores[0].put_calls == stores[0].head_calls == []
+
+
+@pytest.mark.requirement("NAV-16615")
+def test_gig_policy_refusal_over_http_keeps_local_track(http, audio, stores, tmp_path):
+    """[if] Gig posture defers HTTP offload [then] OFFLOAD_DEFERRED keeps bytes local, [else stop]."""
+    prefs = tmp_path / "data" / "state" / "ui-prefs.json"
+    prefs.write_text('{"app_posture": "gig"}', encoding="utf-8", newline="\n")
+    started = http.post("/api/v1/offload/tracks", json={"stable_ids": [SID]})
+    assert started.status_code == 202, started.text
+    done = _wait(http, started.json())
+    assert done["state"] == "failed", done
+    assert done["results"][SID]["error"] == "OFFLOAD_DEFERRED"
+    assert "gig_posture" in done["results"][SID]["message"]
+    assert audio.read_bytes() == BODY
+    assert stores[0].put_calls == []
+    assert http.get("/api/v1/offload/tracks", params={"stable_ids": SID}).json()[SID] is None
+    listing = http.get("/api/v1/tracks", params={"limit": 50}).json()["items"]
+    assert next(row for row in listing if row["stable_id"] == SID)["file_exists"] is True
 
 
 def test_offloaded_row_stays_listed_and_marked(http, audio):

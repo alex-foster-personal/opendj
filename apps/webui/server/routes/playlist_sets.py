@@ -14,10 +14,13 @@ from pydantic import BaseModel, Field
 
 from apps.shared.events import publish
 from apps.shared.playlist_sets import (
+    UnknownTracksError,
     create_playlist_set,
     list_playlist_sets,
     load_playlist_set,
     record_run,
+    remove_set_entry,
+    replace_set_entries,
     update_set_parts,
 )
 from apps.shared.playlist_sets.schema import apply_playlist_set_migrations
@@ -66,6 +69,20 @@ class PlaylistSetCreateIn(BaseModel):
     parts: list[int] | None = Field(
         default=None, description="A route of component ids, instead of a snapshot (SET-6586)."
     )
+    stable_ids: list[str] | None = Field(
+        default=None,
+        description="The playlist's own tracks in this exact order, instead of its current order (SET-16245).",
+    )
+
+
+class PlaylistSetEntriesIn(BaseModel):
+    stable_ids: list[str] = Field(min_length=1)
+
+
+class PlaylistSetEntriesOut(PlaylistSetOut):
+    previous_stable_ids: list[str] = Field(
+        description="The order before this call; PUT it back to undo (SET-16245)."
+    )
 
 
 class PlaylistSetRunIn(BaseModel):
@@ -87,7 +104,7 @@ class PlaylistSetRunResultOut(BaseModel):
 
 
 def _state_db_path(request: Request) -> Path:
-    return Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    return Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
 
 
 def _open_conn(request: Request) -> sqlite3.Connection:
@@ -184,8 +201,14 @@ def create_set(
                 body.name,
                 from_play_order=body.from_play_order,
                 parts=body.parts,
+                stable_ids=body.stable_ids,
             )
             conn.commit()
+        except UnknownTracksError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"error": "unknown_tracks", "message": str(exc)},
+            ) from exc
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -287,6 +310,94 @@ def create_run(
         return PlaylistSetRunResultOut(
             set_id=set_id, kind=body.kind, play_count=play_count
         )
+    finally:
+        conn.close()
+
+
+@router.delete(
+    "/{playlist_id}/sets/{set_id}/entries/{position}",
+    response_model=PlaylistSetOut,
+    operation_id="remove_playlist_set_entry",
+)
+def remove_entry(
+    playlist_id: str,
+    set_id: int,
+    position: int,
+    request: Request,
+    _backend: Annotated[StateBackend, Depends(get_write_state)],
+    backend: Annotated[StateBackend, Depends(get_read_state)],
+) -> PlaylistSetOut:
+    """Remove one snapshot entry at ``position`` without touching memberships or runs."""
+    _ensure_playlist(backend, playlist_id)
+    conn = _open_conn(request)
+    try:
+        try:
+            ps = load_playlist_set(conn, set_id)
+        except LookupError:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"error": "not_found"},
+            ) from None
+        if ps.playlist_id != playlist_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"error": "not_found"},
+            )
+        try:
+            updated = remove_set_entry(conn, set_id, position)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"error": "invalid_request", "message": str(exc)},
+            ) from exc
+        except LookupError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"error": "not_found", "message": str(exc)},
+            ) from exc
+        _publish_changed(playlist_id, set_id)
+        return _to_out(updated)
+    finally:
+        conn.close()
+
+
+@router.put(
+    "/{playlist_id}/sets/{set_id}/entries",
+    response_model=PlaylistSetEntriesOut,
+    operation_id="replace_playlist_set_entries",
+)
+def replace_entries(
+    playlist_id: str,
+    set_id: int,
+    body: PlaylistSetEntriesIn,
+    request: Request,
+    _backend: Annotated[StateBackend, Depends(get_write_state)],
+    backend: Annotated[StateBackend, Depends(get_read_state)],
+) -> PlaylistSetEntriesOut:
+    """Replace a snapshot set's running order with ``stable_ids`` (SET-16245); answers the previous order."""
+    _ensure_playlist(backend, playlist_id)
+    conn = _open_conn(request)
+    try:
+        try:
+            ps = load_playlist_set(conn, set_id)
+        except LookupError:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"error": "not_found"}) from None
+        if ps.playlist_id != playlist_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"error": "not_found"})
+        try:
+            updated, previous = replace_set_entries(conn, set_id, body.stable_ids)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"error": "invalid_request", "message": str(exc)},
+            ) from exc
+        except UnknownTracksError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"error": "unknown_tracks", "message": str(exc)},
+            ) from exc
+        _publish_changed(playlist_id, set_id)
+        return PlaylistSetEntriesOut(**_to_out(updated).model_dump(), previous_stable_ids=previous)
     finally:
         conn.close()
 

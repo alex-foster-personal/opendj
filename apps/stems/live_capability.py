@@ -28,14 +28,14 @@ import json
 import math
 import platform
 import re
-import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
 from apps.native_tools import sysctl_n
+from apps.shared.perf_tier import PerfTier
 
 CAPABILITY_FILE_NAME: Final[str] = "live_stems_capability.json"
 CAPABILITY_SCHEMA: Final[int] = 1
@@ -80,8 +80,10 @@ class LiveStemsReasonCode(StrEnum):
 
     UNSUPPORTED_HARDWARE = "unsupported_hardware"
     BENCHMARK_FAILED = "benchmark_failed"
-    # Reserved for the envelope's separate performance-tier gate; not emitted here.
     PERFORMANCE_TIER_REFUSED = "performance_tier_refused"
+    UNSUPPORTED_DECK_COUNT = "unsupported_deck_count"
+    INVALID_BPM = "invalid_bpm"
+    UNSUPPORTED_QUALITY_DECK_COUNT = "unsupported_quality_deck_count"
 
 
 @dataclass(frozen=True)
@@ -441,32 +443,86 @@ def plan_live_stems(
     )
 
 
-# ----- CLI ---------------------------------------------------------------
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="python -m apps.stems.live_capability",
-        description="read the installed live-stems capability assessment",
+@dataclass(frozen=True)
+class LiveStemsPlanDecision:
+    """Transient composition of installed evidence, resolved tier and request."""
+
+    resolved_tier: PerfTier
+    enabled: bool
+    quality: LiveStemsQuality
+    reason: str
+    reason_code: LiveStemsReasonCode | None
+    plan: LiveStemsPlan | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        body: dict[str, object] = {
+            "resolved_tier": self.resolved_tier.value,
+            "enabled": self.enabled,
+            "quality": self.quality.value,
+            "reason": self.reason,
+            "reason_code": self.reason_code.value if self.reason_code is not None else None,
+        }
+        if self.plan is not None:
+            body["plan"] = self.plan.to_dict()
+        return body
+
+
+def compose_live_stems_plan(
+    capability: LiveStemsCapability,
+    *,
+    resolved_tier: PerfTier,
+    deck_count: int,
+    bpm: float,
+) -> LiveStemsPlanDecision:
+    """Apply the envelope AND gate without changing persisted capability evidence."""
+    def refused(reason: str, code: LiveStemsReasonCode | None) -> LiveStemsPlanDecision:
+        return LiveStemsPlanDecision(
+            resolved_tier, False, LiveStemsQuality.DISABLED, reason, code
+        )
+
+    if not capability.enabled:
+        return refused(capability.reason, capability.reason_code)
+    if resolved_tier is PerfTier.LOW:
+        return refused(
+            "live stems requires at least STANDARD performance tier; resolved LOW",
+            LiveStemsReasonCode.PERFORMANCE_TIER_REFUSED,
+        )
+    quality = (
+        LiveStemsQuality.LOW if resolved_tier is PerfTier.STANDARD else capability.quality
     )
-    parser.add_argument("--data-dir", required=True, type=Path)
-    parser.add_argument("--deck-count", type=int, choices=sorted(SUPPORTED_DECK_COUNTS))
-    parser.add_argument("--bpm", type=float, default=120.0)
-    return parser
+    effective = replace(capability, quality=quality)
+    try:
+        plan = plan_live_stems(effective, deck_count=deck_count, bpm=bpm)
+    except LiveStemsCapabilityError as exc:
+        code = (
+            LiveStemsReasonCode.UNSUPPORTED_DECK_COUNT
+            if deck_count not in SUPPORTED_DECK_COUNTS
+            else LiveStemsReasonCode.INVALID_BPM
+        )
+        return refused(str(exc), code)
+    if quality is LiveStemsQuality.LOW and deck_count == 4:
+        return refused(
+            "live stems at low quality supports only 2 decks; got 4",
+            LiveStemsReasonCode.UNSUPPORTED_QUALITY_DECK_COUNT,
+        )
+    return LiveStemsPlanDecision(
+        resolved_tier, True, quality,
+        f"live stems enabled at {quality.value} quality with {resolved_tier.value} performance tier",
+        None, plan,
+    )
+
+
+# ----- CLI compatibility -------------------------------------------------
+def build_parser() -> argparse.ArgumentParser:
+    from apps.stems.live_capability_cli import build_parser as cli_parser
+
+    return cli_parser()
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    try:
-        capability = load_capability(args.data_dir)
-        body: dict[str, object] = capability.to_dict()
-        if args.deck_count is not None:
-            body["plan"] = plan_live_stems(
-                capability, deck_count=args.deck_count, bpm=args.bpm
-            ).to_dict()
-    except LiveStemsCapabilityError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    print(json.dumps(body, indent=2, sort_keys=True))
-    return 0
+    from apps.stems.live_capability_cli import main as cli_main
+
+    return cli_main(argv)
 
 
 if __name__ == "__main__":

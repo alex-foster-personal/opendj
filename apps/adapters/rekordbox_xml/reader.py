@@ -74,6 +74,13 @@ _TEXT_EXTENSIONS = (
     ("Grouping", "x_grouping"),
     ("Mix", "x_mix"),
 )
+_RBXML_ID_PREFIX = "rbxml_"
+
+
+def _rbxml_id(raw_track_id: str) -> str:
+    return _RBXML_ID_PREFIX + raw_track_id
+
+
 #: Whole-number TRACK attributes kept as int extensions. rekordbox writes 0 for unknown.
 _INT_EXTENSIONS = (
     ("Year", "x_year"),
@@ -150,7 +157,7 @@ def _read_collection(
             # Fail fast: a half-read library reported as a success hides loss.
             raise ValueError(f"{source}: TRACK TrackID={el.get('TrackID')!r}: {exc}") from exc
         raw_id = (el.get("TrackID") or "").strip()
-        track_id = "rbxml_" + raw_id
+        track_id = _rbxml_id(raw_id)
         location = el.get("Location") or ""
         track_ids.add(track_id)
         if track_id in seen_ids:
@@ -238,7 +245,7 @@ def _track_id_of(el: ET.Element) -> str:
         # identifier, so a malformed export must fail here rather than drop
         # membership later.
         raise ValueError(f"TRACK Location={el.get('Location')!r} has no TrackID")
-    return "rbxml_" + raw_track_id
+    return _rbxml_id(raw_track_id)
 
 
 def _read_track(el: ET.Element) -> Track | None:
@@ -414,9 +421,10 @@ def _resolve_entries(
                 raise ValueError(f"playlist NODE Name={name!r}: Location={key!r} matches no COLLECTION TRACK")
             ids.append(by_location[key])
         else:
-            if "rbxml_" + key not in track_ids:
+            track_id = _rbxml_id(key)
+            if track_id not in track_ids:
                 raise ValueError(f"playlist NODE Name={name!r}: TrackID={key!r} matches no COLLECTION TRACK")
-            ids.append("rbxml_" + key)
+            ids.append(track_id)
     return tuple(ids)
 
 

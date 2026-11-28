@@ -1,4 +1,5 @@
 import type { PerformanceCommand } from '$lib/rb/performance-ipc-types';
+import type { PerformanceUiCommandResult } from '$lib/rb/performance-ipc-types';
 import type { CommandSource } from '$lib/rb/deck-stop-log';
 import { replayDispatchGate } from '$lib/rb/set-replay-takeover.svelte';
 import { replayControlId } from '$lib/rb/set-replay-control-ids';
@@ -25,6 +26,16 @@ export async function dispatchPerformanceCommand(
 
 export function queryPerformanceState(): PerformanceState {
 	return {} as PerformanceState;
+}
+
+export async function runPerformanceCommandFromUi(
+	command: PerformanceCommand,
+	pressT0Ms?: number,
+	_hold?: unknown,
+	source: 'user-ui' | 'agent-command' = 'user-ui'
+): Promise<PerformanceUiCommandResult> {
+	await dispatchPerformanceCommand(command, pressT0Ms, source);
+	return { ok: true };
 }
 
 export function installPerformanceHotCueDriver(): () => void {

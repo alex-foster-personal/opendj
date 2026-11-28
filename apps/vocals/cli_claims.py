@@ -11,7 +11,6 @@ import json
 import math
 import os
 import sys
-import tempfile
 import threading
 import time
 import uuid
@@ -23,6 +22,7 @@ from typing import Any
 
 from apps.shared.process_groups import WorkerCleanupError
 from apps.vocals.cli_worker import WORKER_TERMINATE_GRACE_S
+from apps.vocals.json_io import write_json_atomically
 
 # ----- CFG ---------------------------------------------------------------------
 LOCK_LEASE_S: float = 30
@@ -103,20 +103,7 @@ def _read_claim_record(lock: Path) -> dict[str, Any] | None:
 
 
 def _write_claim_record(lock: Path, record: dict[str, Any]) -> None:
-    descriptor, tmp_name = tempfile.mkstemp(
-        dir=str(lock.parent),
-        prefix=f".{lock.name}.",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file_handle:
-            json.dump(record, file_handle, sort_keys=True)
-            file_handle.flush()
-            os.fsync(file_handle.fileno())
-        os.replace(tmp_name, lock)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    write_json_atomically(lock, record, fsync=True, sort_keys=True)
 
 
 def _claim_is_active(record: dict[str, Any], now: float) -> bool:

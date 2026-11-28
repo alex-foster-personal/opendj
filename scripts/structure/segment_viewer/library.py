@@ -9,7 +9,7 @@ our decode timeline by the same MP3 lead-in shift. Audio is the track's own
 file on this machine, never copied anywhere by the viewer.
 
 WHAT IT WRITES. Only under ``--work`` (gitignored, in the primary checkout's
-``(private path)``): ``peaks/<stable_id>.npy`` decoded by
+``private-path-redacted``): ``peaks/<stable_id>.npy`` decoded by
 ``apps.analysis_waveform.decode``, keyed on the audio file's size and mtime,
 the decoder that will run and the decode profile's ``peaks_version``.
 All-In-One output for the bench set is read from ``allin1/<stable_id>.json``;
@@ -103,7 +103,7 @@ PSSI_NAMES: dict[int, dict[int, str]] = {
     },
 }
 MOOD_NAMES = {1: "high", 2: "mid", 3: "low"}
-# The mapping (private path) states:
+# The mapping private-path-redacted states:
 # Up -> buildup, Down -> breakdown, Chorus -> drop. Verse and Bridge carry no DJ meaning.
 PSSI_DJ = {"Intro": "intro", "Up": "buildup", "Down": "breakdown", "Chorus": "drop", "Outro": "outro"}
 # Our DJ labels onto the same vocabulary: rekordbox has one "Down" for both calm kinds.

@@ -1,6 +1,7 @@
 """Command-line surface for DJ Copilot (Phase 13).
 
-Subcommands: ``play-it``, ``suggest-next``, ``find-similar``. Exit codes 0/1/2.
+Subcommands: ``play-it``, ``suggest-next``, ``find-similar``, ``peak-pressure``.
+Exit codes 0/1/2.
 No network, no live-DB writes.
 """
 from __future__ import annotations
@@ -10,6 +11,7 @@ import json
 import sqlite3
 import sys
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,10 +20,11 @@ from apps.shared.paths import STATE_DB
 from apps.shared.play_orders.schema import apply_play_order_migrations
 from apps.shared.state.migrated_open import open_rw_migrated
 
+from .peak_pressure import PeakPlay, compute_peak_pressure
 from .pinning import PinUnsatisfiableError
 from .play_it import InsufficientDataError, play_it
 from .session_context import PlayedTrack, SessionContext, load_session_context
-from .set_goal import SetGoal
+from .set_goal import ARCS, SetGoal
 from .suggester import FindSimilarMode, find_similar_tracks, suggest_next
 
 
@@ -60,6 +63,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--peak-pin", action="append", default=[], dest="peak_pins")
     pi.add_argument("--opener-pin", action="append", default=[], dest="opener_pins")
     pi.add_argument("--closer-pin", default=None)
+    pi.add_argument("--arc", choices=ARCS, default="peak_at")
 
     sn = sub.add_parser("suggest-next")
     sn.add_argument("--current", required=True)
@@ -82,6 +86,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     fs.add_argument("--library-json", type=Path, required=True)
     fs.add_argument("--limit", type=int, default=20)
+
+    pp = sub.add_parser("peak-pressure")
+    pp.add_argument("--timeline-json", type=Path, required=True)
     return p
 
 
@@ -97,6 +104,7 @@ def _cmd_play_it(args: argparse.Namespace) -> int:
             peak_pins=tuple(args.peak_pins),
             opener_pins=tuple(args.opener_pins),
             closer_pin=args.closer_pin,
+            arc=args.arc,
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -127,9 +135,10 @@ def _cmd_play_it(args: argparse.Namespace) -> int:
         has_roles = any(
             getattr(step, "pin_role", None) for step in result.per_step_trace
         )
+        arc_suffix = "" if goal.arc == "peak_at" else f", arc={goal.arc}"
         print(
             f"PLAY IT stored: play_order_id={po_id}, "
-            f"tracks={len(result.order)}, solve_ms={result.solve_ms:.2f}"
+            f"tracks={len(result.order)}, solve_ms={result.solve_ms:.2f}{arc_suffix}"
         )
         if has_roles:
             print(f"{'#':>3}  {'stable_id':<40}  {'hint':<20}  {'role':<8}")
@@ -215,6 +224,31 @@ def _cmd_find_similar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_timeline_from_json(path: Path) -> list[PeakPlay]:
+    """Rows of ``stable_id``, ``energy``, ``tags`` in play order."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise ValueError("expected a JSON list of plays")
+    return [
+        PeakPlay(
+            stable_id=str(row["stable_id"]),
+            energy=(None if row.get("energy") is None else int(row["energy"])),
+            tags=tuple(str(tag) for tag in row.get("tags") or ()),
+        )
+        for row in raw
+    ]
+
+
+def _cmd_peak_pressure(args: argparse.Namespace) -> int:
+    try:
+        plays = _load_timeline_from_json(args.timeline_json)
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        print(f"error: failed to load timeline-json {args.timeline_json}: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(asdict(compute_peak_pressure(plays)), indent=2, sort_keys=True))
+    return 0
+
+
 def _cmd_suggest_next(args: argparse.Namespace) -> int:
     try:
         library = _load_tracks_from_json(args.library_json)
@@ -292,6 +326,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_suggest_next(args)
     if args.cmd == "find-similar":
         return _cmd_find_similar(args)
+    if args.cmd == "peak-pressure":
+        return _cmd_peak_pressure(args)
     parser.error(f"unknown command {args.cmd!r}")
     return 2
 

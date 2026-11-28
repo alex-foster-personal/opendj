@@ -50,7 +50,7 @@ Requirements (mini-PRD)
      sqlite3 raises (asserted by test).
    - [if] the run completes [then] the state.db mtime is unchanged.
 
-Regression contract: read-only worklist behavior and deterministic ordering.
+Status: OK OK OK (built, ran against the real library, regression-tested).
 """
 from __future__ import annotations
 
@@ -67,7 +67,13 @@ from rich.console import Console
 from rich.table import Table
 
 from apps.reconcile.index_disk import CACHE_PATH, DEFAULT_ROOTS, build_index
-from apps.reconcile.match import RowResult, classify_rows, load_track_rows
+from apps.reconcile.match import (
+    RowResult,
+    TrackRow,
+    classify_rows,
+    load_track_rows,
+    state_db_path,
+)
 from apps.shared import paths
 from apps.shared.state import db as state_db_mod
 
@@ -92,6 +98,21 @@ COLUMNS: tuple[str, ...] = (
     "playlists",
     "stable_id",
 )
+
+RowMeta = tuple[str, str, str, str, int | None]
+
+
+def format_duration_hms(duration_ms: int | None) -> str:
+    """Render ``duration_ms`` as ``m:ss`` or ``h:mm:ss`` for human scanning."""
+    if duration_ms is None:
+        return ""
+    total = round(duration_ms / 1000)
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes}:{seconds:02d}"
+
 
 COLUMN_MEANINGS: tuple[tuple[str, str], ...] = (
     (
@@ -132,14 +153,7 @@ class ReacquireEntry:
 
     @property
     def duration_hms(self) -> str:
-        if self.duration_ms is None:
-            return ""
-        total = round(self.duration_ms / 1000)
-        hours, rest = divmod(total, 3600)
-        minutes, seconds = divmod(rest, 60)
-        if hours:
-            return f"{hours}:{minutes:02d}:{seconds:02d}"
-        return f"{minutes}:{seconds:02d}"
+        return format_duration_hms(self.duration_ms)
 
     def as_row(self) -> list[str]:
         return [
@@ -162,10 +176,13 @@ class ReacquireEntry:
 def load_playlist_memberships(state_db: Path) -> dict[str, list[str]]:
     """``{stable_id: [playlist name, ...]}`` read-only, names sorted.
 
-    Counts DISTINCT playlists, not membership rows. A track appearing at
-    multiple positions in the same playlist counts once: repeated membership
-    is not extra demand for the file. Two DIFFERENT playlists that happen to
-    share a name are still two references and appear twice.
+    Counts DISTINCT playlists, not membership rows. The real library holds 195
+    (playlist_id, stable_id) pairs recorded twice -- the same track sitting in
+    the same playlist at two positions. That is a de-duplication issue in the
+    library, not extra demand for the file, so counting the rows would inflate
+    the want-count. Two DIFFERENT playlists that happen to share a name are
+    still two references and appear twice; 8 names in the real library are
+    duplicated that way.
 
     A membership whose playlist row is missing would be a referential hole in
     state.db; it is surfaced as ``<orphan playlist {id}>`` rather than dropped,
@@ -198,7 +215,7 @@ def build_entries(
     results: Sequence[RowResult],
     memberships: dict[str, list[str]],
     *,
-    row_meta: dict[str, tuple[str, str, str, str, int | None]],
+    row_meta: dict[str, RowMeta],
     min_playlists: int = 0,
 ) -> list[ReacquireEntry]:
     """Absent-no-audio rows as ranked entries, most-wanted first.
@@ -237,18 +254,25 @@ def build_entries(
     return entries
 
 
-def row_meta_from_rows(rows: Sequence[object]) -> dict[str, tuple[str, str, str, str, int | None]]:
-    """Pull the display fields off :class:`~apps.reconcile.match.TrackRow` objects."""
-    meta: dict[str, tuple[str, str, str, str, int | None]] = {}
-    for row in rows:
-        meta[row.stable_id] = (  # type: ignore[attr-defined]
-            (row.title or "").strip(),  # type: ignore[attr-defined]
-            (row.artist or "").strip(),  # type: ignore[attr-defined]
-            "",
-            (row.isrc or "").strip(),  # type: ignore[attr-defined]
-            row.duration_ms,  # type: ignore[attr-defined]
+def build_row_meta(
+    rows: Sequence[TrackRow], albums: dict[str, str]
+) -> dict[str, RowMeta]:
+    """Display fields for worklist rows: title, artists, album, isrc, duration_ms."""
+    return {
+        row.stable_id: (
+            (row.title or "").strip(),
+            (row.artist or "").strip(),
+            albums.get(row.stable_id, ""),
+            (row.isrc or "").strip(),
+            row.duration_ms,
         )
-    return meta
+        for row in rows
+    }
+
+
+def row_meta_from_rows(rows: Sequence[TrackRow]) -> dict[str, RowMeta]:
+    """Like :func:`build_row_meta` with no album map (album column left blank)."""
+    return build_row_meta(rows, {})
 
 
 def load_albums(state_db: Path) -> dict[str, str]:
@@ -373,7 +397,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    state_db = args.data_dir / "state" / "state.db"
+    state_db = state_db_path(args.data_dir)
     if not state_db.exists():
         console.print(f"[red]state DB not found at {state_db}[/red]")
         return 1
@@ -392,11 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     console.print("[bold]Step 3:[/bold] classifying and joining playlists")
     results = classify_rows(rows, index)
     memberships = load_playlist_memberships(state_db)
-    meta = row_meta_from_rows(rows)
-    albums = load_albums(state_db)
-    for sid, fields in meta.items():
-        title, artists, _, isrc, duration_ms = fields
-        meta[sid] = (title, artists, albums.get(sid, ""), isrc, duration_ms)
+    meta = build_row_meta(rows, load_albums(state_db))
 
     entries = build_entries(
         results, memberships, row_meta=meta, min_playlists=args.min_playlists

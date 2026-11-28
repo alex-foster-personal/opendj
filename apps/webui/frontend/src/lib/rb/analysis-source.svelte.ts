@@ -44,6 +44,8 @@ import {
 	type AnalysisSourceFeature
 } from '$lib/rb/analysis-source-state.svelte';
 import { DECK_IDS, deckStates } from './audio-engine.svelte';
+import type { AnlzData } from '$lib/rb/anlz-types';
+import { describeLoadError } from '$lib/route-load-state';
 
 // Re-exported for every existing consumer of this module: the state itself
 // lives in analysis-source-state.svelte.ts (no audio-engine.svelte.ts
@@ -55,13 +57,18 @@ export type { AnalysisSource, AnalysisSourceFeature };
 // This UI's feature id doubles as the backend's lane name (both "beatgrid"),
 // but the two vocabularies are declared independently on purpose: the wire
 // vocabulary here is UI-facing and predates apps.analysis.lanes.
-const _LANE_OF_FEATURE = Object.fromEntries(ANALYSIS_SOURCE_FEATURES.map((feature) => [feature, feature])) as Record<AnalysisSourceFeature, string>;
+const _LANE_OF_FEATURE = Object.fromEntries(
+	ANALYSIS_SOURCE_FEATURES.map((feature) => [feature, feature])
+) as Record<AnalysisSourceFeature, string>;
 
 const _UI_SOURCE_OF_EFFECTIVE: Record<string, AnalysisSource> = {
 	rbx: 'rekordbox',
 	own: 'own'
 };
-const _TOGGLE_OF_UI_SOURCE: Record<AnalysisSource, 'rbx' | 'own'> = { rekordbox: 'rbx', own: 'own' };
+const _TOGGLE_OF_UI_SOURCE: Record<AnalysisSource, 'rbx' | 'own'> = {
+	rekordbox: 'rbx',
+	own: 'own'
+};
 
 // A poll may begin before a local PUT and settle after it. The daemon then
 // correctly answers the PUT with the new source, but the older GET must never
@@ -183,8 +190,7 @@ function _recordDeckSources(
 ): void {
 	const beatgridSource = intended.beatgrid;
 	if (beatgridSource === undefined) return;
-	analysisSourceState.deckFeatures.beatgrid =
-		served !== null ? served : beatgridSource;
+	analysisSourceState.deckFeatures.beatgrid = served !== null ? served : beatgridSource;
 }
 
 /** Adopts a confirmed selection from the daemon (a GET mirror or a PUT
@@ -266,6 +272,7 @@ async function _adopt(
 		_recordDeckSources(features, null);
 		if (isSuperseded()) return;
 		analysisSourceState.features = features;
+		_prunePendingLandingRefreshes();
 		return;
 	}
 	const served = await _refreshDecks(serialize, isSuperseded);
@@ -276,6 +283,7 @@ async function _adopt(
 	// this watermark exists to prevent (discussion_r3970117741).
 	_recordDeckSources(features, served);
 	analysisSourceState.features = features;
+	_prunePendingLandingRefreshes();
 }
 
 /** Pulls the daemon's current per-feature selection. Call on mount and on a
@@ -289,6 +297,8 @@ async function _adopt(
  * middle of a PREPARE/START or another deck mutation
  * (discussion_r3968214009 P1 BLOCKING). */
 export async function loadAnalysisSource(): Promise<void> {
+	const attemptedLandings = new Set<PendingLandingRefresh>();
+	await _drainPendingLandingRefreshes(attemptedLandings);
 	// A failed record-change refresh leaves `_recordRefreshPending` set; drain
 	// before mirroring a GET answer so the next poll retries instead of
 	// comparing own-against-own and skipping the deck refetch forever.
@@ -301,16 +311,21 @@ export async function loadAnalysisSource(): Promise<void> {
 	const isSuperseded = (): boolean => mutation !== _latestMutation || poll < _latestPollAdopted;
 	if (isSuperseded()) {
 		await _drainPendingRecordRefresh();
+		await _drainPendingLandingRefreshes(attemptedLandings);
 		return;
 	}
 	_latestPollAdopted = poll;
 	const features = _featuresOf(body);
 	await _adopt(features, isSuperseded, true);
 	await _drainPendingRecordRefresh();
+	await _drainPendingLandingRefreshes(attemptedLandings);
 }
 
 /** The UI feature map from one wire body. */
-function _featuresOf(body: { lanes: Record<string, { effective: string; toggle: string }>; serving?: readonly string[] }): Record<string, AnalysisSource> {
+function _featuresOf(body: {
+	lanes: Record<string, { effective: string; toggle: string }>;
+	serving?: readonly string[];
+}): Record<string, AnalysisSource> {
 	const features: Record<string, AnalysisSource> = {};
 	for (const feature of ANALYSIS_SOURCE_FEATURES) {
 		const lane = body.lanes[_LANE_OF_FEATURE[feature]];
@@ -503,12 +518,16 @@ async function _rollBackFailedSwitch(
  * one scheduler and already imports setAnalysisSource from here, so importing
  * it back would close a module cycle. Same install-a-port shape
  * `installAuthoritativeAnlzGridSink` and `installScopedSyncRunner` use. */
+export type AnalysisSourceRefreshScope = (typeof DECK_IDS)[number] | 'sync';
+
 export type AnalysisSourceRefreshRunner = <T>(
 	work: () => Promise<T>,
 	/** The scheduler scopes to hold; omitted means every deck plus sync. A
 	 * sections-only refresh passes just the decks holding the track. */
-	scopes?: readonly (typeof DECK_IDS)[number][]
+	scopes?: readonly AnalysisSourceRefreshScope[]
 ) => Promise<T>;
+
+const _analysisBeatgridLandingScopes = [...DECK_IDS, 'sync'] as const satisfies readonly AnalysisSourceRefreshScope[];
 
 let _refreshRunner: AnalysisSourceRefreshRunner | null = null;
 
@@ -520,7 +539,9 @@ export { reinstallAcrossHotUpdates } from '$lib/rb/hmr-reinstall';
  * `reinstallAcrossHotUpdates` so a dev hot update of the INSTALLING module
  * (whose re-run would otherwise hit this guard against its own previous
  * instance) releases the slot first. Production never calls it. */
-export function installAnalysisSourceRefreshRunner(runner: AnalysisSourceRefreshRunner): () => void {
+export function installAnalysisSourceRefreshRunner(
+	runner: AnalysisSourceRefreshRunner
+): () => void {
 	if (_refreshRunner !== null) {
 		throw new Error('an analysis source refresh runner is already installed');
 	}
@@ -554,6 +575,18 @@ async function _refreshDecks(
 	// so completing must not clear a pending mark it cannot have satisfied
 	// (discussion_r3972154604 P2 BLOCKING).
 	const requestedGeneration = _recordRefreshGeneration;
+	const work = async (): Promise<AnalysisSource | null> => {
+		// Snapshot inside the claim: only events known before these fetches can
+		// be satisfied by them. Object identity protects a newer same-id event.
+		const pending = [..._landingRefreshPending.values()].filter(
+			(entry) => _landingHolders(entry).length > 0
+		);
+		const served = await refreshAnalysisSourceDecks(DECK_IDS, deckStates, isSuperseded);
+		if (served === 'own' && !isSuperseded()) {
+			for (const entry of pending) _clearLandingRefresh(entry);
+		}
+		return served;
+	};
 	let served: AnalysisSource | null;
 	_sourceRefreshInFlight += 1;
 	try {
@@ -561,9 +594,7 @@ async function _refreshDecks(
 			if (_refreshRunner === null) {
 				throw new Error('no analysis source refresh runner is installed');
 			}
-			served = await _refreshRunner(() =>
-				refreshAnalysisSourceDecks(DECK_IDS, deckStates, isSuperseded)
-			);
+			served = await _refreshRunner(work);
 			if (served === undefined) {
 				// A runner that awaits the work but drops its result would silently
 				// write `undefined` into the deck watermark, and every later
@@ -573,7 +604,7 @@ async function _refreshDecks(
 				throw new Error('the analysis source refresh runner dropped its work result');
 			}
 		} else {
-			served = await refreshAnalysisSourceDecks(DECK_IDS, deckStates, isSuperseded);
+			served = await work();
 		}
 	} finally {
 		_sourceRefreshInFlight -= 1;
@@ -589,7 +620,9 @@ async function _refreshDecks(
 /** True while any exposed feature reads its lane from our own analysis rather
  * than from rekordbox. */
 function _anyFeatureIsOwn(): boolean {
-	return ANALYSIS_SOURCE_FEATURES.some((feature) => analysisSourceState.features[feature] === 'own');
+	return ANALYSIS_SOURCE_FEATURES.some(
+		(feature) => analysisSourceState.features[feature] === 'own'
+	);
 }
 
 /** Re-runs the deck/cache refresh when the library's analysis records change
@@ -653,15 +686,21 @@ export function subscribeAnalysisRecordChanges(): () => void {
 }
 
 /** Refresh only loaded decks named by the canonical-record landing signal.
- * Missing remains terminal for ambient polling; this explicit event is the
- * sole retry trigger for a track whose own record was absent at load time. */
+ * A failed landing is retained for polling after its timed retries run out;
+ * an absent record without a landing remains terminal for ambient polling. */
 function _onAnalysisChanged(envelope: EventEnvelope): void {
 	const { stable_id, lane } = envelope.payload;
 	if (typeof stable_id !== 'string' || typeof lane !== 'string') return;
 	if (lane !== 'beatgrid' || analysisSourceState.features.beatgrid !== 'own') return;
 	const holders = DECK_IDS.filter((deck) => deckStates[deck].stable_id === stable_id);
 	if (holders.length === 0) return;
-	void _refreshLandedAnalysisDecks(stable_id, lane, holders);
+	const previous = _landingRefreshPending.get(stable_id);
+	if (previous) _clearLandingRefresh(previous);
+	const entry: PendingLandingRefresh = {
+		stable_id, holders, attempt: 0, pollReady: false, timer: null, inFlight: null
+	};
+	_landingRefreshPending.set(stable_id, entry);
+	void _refreshLandedAnalysisDecks(entry);
 }
 
 /** Retries a landing refresh without dropping the explicit signal on a transient
@@ -671,28 +710,87 @@ function _onAnalysisChanged(envelope: EventEnvelope): void {
 const ANALYSIS_LANDING_RETRIES = 3;
 const ANALYSIS_LANDING_RETRY_MS = 5_000;
 
-async function _refreshLandedAnalysisDecks(
-	stable_id: string,
-	lane: string,
-	holders: (typeof DECK_IDS)[number][],
-	attempt = 0
-): Promise<void> {
-	const wanted = holders.map((deck) => [deck, stable_id] as const);
-	try {
-		if (_refreshRunner === null) throw new Error('no analysis source refresh runner is installed');
-		await _refreshRunner(() => refreshAnalysisSourceDecks(holders, deckStates, () => false));
-	} catch (exc) {
-		if (attempt >= ANALYSIS_LANDING_RETRIES) {
-			console.error(`[analysis-source] landed ${lane} refresh failed; giving up until resync for ${stable_id}`, exc);
-			return;
-		}
-		console.error(`[analysis-source] landed ${lane} refresh failed; retrying for ${stable_id}`, exc);
-		setTimeout(() => {
-			const still = wanted.filter(([deck, id]) => deckStates[deck].stable_id === id);
-			if (still.length > 0) {
-				void _refreshLandedAnalysisDecks(stable_id, lane, still.map(([deck]) => deck), attempt + 1);
+interface PendingLandingRefresh {
+	stable_id: string;
+	holders: (typeof DECK_IDS)[number][];
+	attempt: number;
+	pollReady: boolean;
+	timer: ReturnType<typeof setTimeout> | null;
+	inFlight: Promise<void> | null;
+}
+
+const _landingRefreshPending = new Map<string, PendingLandingRefresh>();
+
+function _clearLandingRefresh(entry: PendingLandingRefresh): void {
+	if (_landingRefreshPending.get(entry.stable_id) !== entry) return;
+	if (entry.timer !== null) clearTimeout(entry.timer);
+	_landingRefreshPending.delete(entry.stable_id);
+}
+
+function _landingHolders(entry: PendingLandingRefresh): (typeof DECK_IDS)[number][] {
+	if (_landingRefreshPending.get(entry.stable_id) !== entry) return [];
+	const holders = entry.holders.filter((deck) => deckStates[deck].stable_id === entry.stable_id);
+	if (holders.length === 0 || analysisSourceState.features.beatgrid !== 'own') {
+		_clearLandingRefresh(entry);
+		return [];
+	}
+	return holders;
+}
+
+function _prunePendingLandingRefreshes(): void {
+	for (const entry of _landingRefreshPending.values()) _landingHolders(entry);
+}
+
+async function _refreshLandedAnalysisDecks(entry: PendingLandingRefresh): Promise<void> {
+	if (_landingHolders(entry).length === 0) return;
+	if (entry.inFlight !== null) return entry.inFlight;
+	entry.inFlight = (async () => {
+		try {
+			if (_refreshRunner === null) throw new Error('no analysis source refresh runner is installed');
+			const served = await _refreshRunner(() => {
+				// The deck may have unloaded while waiting for the scheduler claim.
+				const holders = _landingHolders(entry);
+				if (holders.length === 0) return Promise.resolve(null);
+				return refreshAnalysisSourceDecks(
+					holders, deckStates, () => _landingHolders(entry).length === 0
+				);
+			}, _analysisBeatgridLandingScopes);
+			if (_landingHolders(entry).length === 0) return;
+			if (served === 'own') {
+				_clearLandingRefresh(entry);
+				return;
 			}
-		}, ANALYSIS_LANDING_RETRY_MS);
+			throw new Error('landed beatgrid refresh did not publish own analysis');
+		} catch (exc) {
+			if (_landingHolders(entry).length === 0) return;
+			if (entry.pollReady || entry.attempt >= ANALYSIS_LANDING_RETRIES) {
+				entry.pollReady = true;
+				console.error(
+					`[analysis-source] landed beatgrid refresh failed; pending next poll for ${entry.stable_id}`,
+					exc
+				);
+				return;
+			}
+			console.error(
+				`[analysis-source] landed beatgrid refresh failed; retrying for ${entry.stable_id}`, exc
+			);
+			entry.timer = setTimeout(() => {
+				entry.timer = null;
+				entry.attempt += 1;
+				void _refreshLandedAnalysisDecks(entry);
+			}, ANALYSIS_LANDING_RETRY_MS);
+		}
+	})().finally(() => { entry.inFlight = null; });
+	return entry.inFlight;
+}
+
+/** Polls never restart the timed budget or retry a failed token twice in one
+ * invocation. Concurrent polls share the token's in-flight refresh. */
+async function _drainPendingLandingRefreshes(attempted: Set<PendingLandingRefresh>): Promise<void> {
+	for (const entry of _landingRefreshPending.values()) {
+		if (_landingHolders(entry).length === 0 || !entry.pollReady || attempted.has(entry)) continue;
+		attempted.add(entry);
+		await _refreshLandedAnalysisDecks(entry);
 	}
 }
 
@@ -735,17 +833,27 @@ async function _refreshSectionsOnDecks(
 		if (_refreshRunner === null) {
 			throw new Error('no analysis source refresh runner is installed');
 		}
-		await _refreshRunner(() => refreshAnalysisSourceDecks(holders, deckStates, () => false, true), holders);
+		await _refreshRunner(
+			() => refreshAnalysisSourceDecks(holders, deckStates, () => false, true),
+			holders
+		);
 	} catch (exc) {
 		if (attempt >= SECTIONS_REFRESH_RETRIES) {
-			console.error('[analysis-source] sections refresh failed; giving up until the next load', exc);
+			console.error(
+				'[analysis-source] sections refresh failed; giving up until the next load',
+				exc
+			);
 			return;
 		}
 		console.error('[analysis-source] sections refresh failed; retrying on the same decks', exc);
 		setTimeout(() => {
 			// Only decks still holding the track they held when this refresh began.
 			const still = wanted.filter(([deck, id]) => id !== null && deckStates[deck].stable_id === id);
-			if (still.length > 0) void _refreshSectionsOnDecks(still.map(([deck]) => deck), attempt + 1);
+			if (still.length > 0)
+				void _refreshSectionsOnDecks(
+					still.map(([deck]) => deck),
+					attempt + 1
+				);
 		}, SECTIONS_REFRESH_RETRY_MS);
 	}
 }
@@ -815,4 +923,124 @@ async function _drainPendingRecordRefresh(): Promise<void> {
 			}
 		});
 	return _drainInFlight;
+}
+
+// -----------------------------------------------------------------------------
+// Terminal vs retryable analysis failure presentation (issue #12959)
+// -----------------------------------------------------------------------------
+
+/** Own beatgrid lane reason for input the analyzer cannot use again. */
+export const ANALYSIS_TERMINAL_UNSUPPORTED_INPUT = 'unsupported_input';
+
+/** What the analysis-source UI should say after a load or refresh settles. */
+export type AnalysisFailurePresentation = 'success' | 'retryable' | 'terminal';
+
+export type AnalysisFailureDisplayState = {
+	presentation: AnalysisFailurePresentation;
+	/** Lane or service reason when not success. */
+	reason: string | null;
+	/** Actionable next step; required for terminal and retryable outcomes. */
+	nextSafeAction: string | null;
+	/** When true, a prior success must not read as the current outcome. */
+	clearsStaleSuccess: boolean;
+};
+
+export type AnalysisFailureDisplayInput = {
+	anlz: AnlzData | null;
+	/** A failed GET/PUT or deck refresh, when no terminal lane answer yet. */
+	serviceError?: unknown;
+	/** A prior ok beatgrid or successful refresh before this payload/error. */
+	hadPriorSuccessfulAnalysis?: boolean;
+};
+
+const _RETRYABLE_HTTP = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+export function isTerminalUnsupportedInputResult(anlz: AnlzData | null): boolean {
+	const beatgrid = anlz?.beatgrid;
+	return (
+		beatgrid?.source === 'own' &&
+		beatgrid.status === 'failed' &&
+		beatgrid.reason === ANALYSIS_TERMINAL_UNSUPPORTED_INPUT
+	);
+}
+
+export function isRetryableAnalysisServiceFailure(error: unknown): boolean {
+	const status = readApiErrorStatus(error);
+	if (status !== null && _RETRYABLE_HTTP.has(status)) return true;
+	return error instanceof TypeError;
+}
+
+function _terminalBeatgridFailure(anlz: AnlzData | null): string | null {
+	const beatgrid = anlz?.beatgrid;
+	if (beatgrid?.source !== 'own' || beatgrid.status !== 'failed') return null;
+	const reason = beatgrid.reason?.trim() ?? '';
+	return reason === '' ? 'analysis failed' : reason;
+}
+
+function _priorSuccessWouldLookCurrent(anlz: AnlzData | null, hadPrior: boolean): boolean {
+	if (!hadPrior) return false;
+	const beatgrid = anlz?.beatgrid;
+	return (
+		beatgrid?.status === 'ok' && (beatgrid.beat_count ?? 0) > 0 && (beatgrid.beats?.length ?? 0) > 0
+	);
+}
+
+/** Classify analysis UI state without treating stale success as current. */
+export function resolveAnalysisFailureDisplayState(
+	input: AnalysisFailureDisplayInput
+): AnalysisFailureDisplayState {
+	const hadPrior = input.hadPriorSuccessfulAnalysis === true;
+	const serviceError = input.serviceError;
+
+	if (serviceError !== undefined && serviceError !== null) {
+		if (isRetryableAnalysisServiceFailure(serviceError)) {
+			return {
+				presentation: 'retryable',
+				reason: describeLoadError(serviceError),
+				nextSafeAction: 'Wait a moment, then switch the analysis source again.',
+				clearsStaleSuccess: hadPrior
+			};
+		}
+		return {
+			presentation: 'terminal',
+			reason: describeLoadError(serviceError),
+			nextSafeAction: 'Check the daemon is running, then reload the page.',
+			clearsStaleSuccess: hadPrior
+		};
+	}
+
+	if (isTerminalUnsupportedInputResult(input.anlz)) {
+		const reason = _terminalBeatgridFailure(input.anlz);
+		return {
+			presentation: 'terminal',
+			reason,
+			nextSafeAction: 'Use a supported audio file or switch this lane back to rekordbox.',
+			clearsStaleSuccess: hadPrior || _priorSuccessWouldLookCurrent(input.anlz, hadPrior)
+		};
+	}
+
+	const otherTerminal = _terminalBeatgridFailure(input.anlz);
+	if (otherTerminal !== null && !isTerminalUnsupportedInputResult(input.anlz)) {
+		return {
+			presentation: 'terminal',
+			reason: otherTerminal,
+			nextSafeAction: 'Retry failed analysis from Library health, or switch back to rekordbox.',
+			clearsStaleSuccess: hadPrior || _priorSuccessWouldLookCurrent(input.anlz, hadPrior)
+		};
+	}
+
+	return {
+		presentation: 'success',
+		reason: null,
+		nextSafeAction: null,
+		clearsStaleSuccess: false
+	};
+}
+
+/** Whether the UI may present the track as successfully analyzed right now. */
+export function analysisShowsCurrentSuccess(input: AnalysisFailureDisplayInput): boolean {
+	const state = resolveAnalysisFailureDisplayState(input);
+	if (state.presentation !== 'success') return false;
+	if (state.clearsStaleSuccess) return false;
+	return !isTerminalUnsupportedInputResult(input.anlz);
 }

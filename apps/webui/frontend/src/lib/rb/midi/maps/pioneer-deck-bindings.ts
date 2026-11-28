@@ -55,6 +55,31 @@ export function pioneerDeckBindings(deck: DeckId, loopExitNote: number): MidiBin
 	];
 }
 
+/** Per-deck mixer strip shared by the four-deck DDJ-FLX6 and DDJ-FLX10 maps:
+ * TRIM, EQ HI / MID / LOW and CH FADER on the deck channel, MSB CC 4 / 7 / 11 /
+ * 15 / 19 in both vendor PDFs (FLX10 p.2 M3-M6 and M2, FLX6 3-5, 3-6, 3-9). The
+ * LSB CCs 36 / 39 / 43 / 47 / 51 stay unbound; the fader runs Min at bottom to
+ * Max at top, matching setFader 0..1 with no invert. */
+export function pioneerMixerStripBindings(deck: DeckId): MidiBinding[] {
+	const ch = pioneerDeckChannel(deck);
+	return [
+		{ source: pioneerCc(ch, 0x04), action: { type: 'mixer_channel', deck, target: 'trim' } },
+		{
+			source: pioneerCc(ch, 0x07),
+			action: { type: 'mixer_channel', deck, target: 'eq', band: 'high' }
+		},
+		{
+			source: pioneerCc(ch, 0x0b),
+			action: { type: 'mixer_channel', deck, target: 'eq', band: 'mid' }
+		},
+		{
+			source: pioneerCc(ch, 0x0f),
+			action: { type: 'mixer_channel', deck, target: 'eq', band: 'low' }
+		},
+		{ source: pioneerCc(ch, 0x13), action: { type: 'mixer_channel', deck, target: 'fader' } }
+	];
+}
+
 /** Hot-cue pad order shared by Pioneer DDJ P0 maps (engine slots A-H). */
 const PIONEER_HOT_CUE_SLOTS: readonly HotCueSlot[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 

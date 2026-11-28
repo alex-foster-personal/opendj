@@ -21,7 +21,7 @@ import { installTimerProbe, loadRuneModule } from './load-rune-module.mjs';
 const ENTRY = [
 	"export { installAutoPlay } from '$lib/rb/auto-play.svelte';",
 	"export { autoPlayDecision, decideAutoPlayNow } from '$lib/rb/auto-play-early.svelte';",
-	"export { armAutoPlayNext, autoPlayNextState, cancelAutoPlayNext, registerAutoPlayNextPlanRunner } from '$lib/rb/auto-play-next.svelte';",
+	"export { armAutoPlayNext, autoPlayNextState, cancelAutoPlayNext, registerAutoPlayNextPlanRunner, setAutoPlayNextIntent } from '$lib/rb/auto-play-next.svelte';",
 	"export { registerAgentPlanStatus } from '$lib/rb/auto-play-plan-gate';",
 	"export { uiPrefs } from '$lib/rb/prefs.svelte';",
 	"export { setAutoPlayTrackFeed } from '$lib/rb/auto-play';",
@@ -553,5 +553,113 @@ test('AutoPlay off leaves a DJ Next plan that is already running', async () => {
 			'if AutoPlay off aborts a running DJ Next plan then broken'
 		);
 		assert.equal(mod.autoPlayNextState.armed, true);
+	});
+});
+
+test('a wished length and style ride on every planner request of the next transition, then are spent', async () => {
+	// requirement: AUTOPLAY-16291
+	// [if] a person wished 16 bars of bass_swap_blend [then] prepare, decide and plan all carry it, [else stop]
+	await withSet({ position: 60_000 }, async ({ mod, calls, runner }) => {
+		mod.setAutoPlayNextIntent('smooth', { style: 'bass_swap_blend', bars: 16 });
+		await mod.decideAutoPlayNow();
+		await until(() => mod.autoPlayDecision.phase === 'scheduled', 'the plan');
+		for (const [name, bodies] of [
+			['decide', calls.decide],
+			['plan', calls.plan]
+		]) {
+			assert.equal(
+				bodies[0].style,
+				'bass_swap_blend',
+				`if ${name} drops the wished style then broken`
+			);
+			assert.equal(bodies[0].bars, 16, `if ${name} drops the wished length then broken`);
+		}
+		runner.current.status = 'done';
+		await until(() => mod.autoPlayNextState.ended === 'done', 'the plan to end');
+		assert.deepEqual(
+			mod.autoPlayNextState.wish,
+			{ style: null, bars: null },
+			'if a wish outlives the transition it was for then broken'
+		);
+	});
+});
+
+test('a decision that fails releases its track, so the next decision can pick it', async () => {
+	const decide = { track: 'next-2', window: WINDOW, style: 'cut', bars: 4, reason: 'r' };
+	await withSet({ decide }, async ({ mod, calls }) => {
+		await until(() => mod.autoPlayDecision.phase === 'fallback', 'the fallback', 8000);
+		await mod.decideAutoPlayNow();
+		await until(() => calls.decide.length === 2, 'a second decision', 8000);
+		assert.deepEqual(
+			calls.decide[1].shortlist,
+			['next-2'],
+			'if a failed decision keeps its track claimed then the feed runs dry and the music stops'
+		);
+	});
+});
+
+test('Decide now with nothing to decide is refused with the reason, never confirmed', async () => {
+	await withSet({ position: 60_000 }, async ({ mod, calls }) => {
+		mod.setAutoPlayTrackFeed('playlist-b', [
+			{ stable_id: 'src-1', key: '8A', bpm: 124, file_exists: true }
+		]);
+		await assert.rejects(
+			mod.decideAutoPlayNow(),
+			/nothing was decided: no playable next track/,
+			'if Decide now answers confirmed when nothing changed then an agent believes the mix is armed'
+		);
+		assert.deepEqual(calls.decide, []);
+		assert.equal(mod.autoPlayDecision.phase, 'idle');
+	});
+});
+
+test('a track a person loads on the free deck is played next, never unloaded', async () => {
+	// requirement: AUTOPLAY-16282
+	// [if] a person loads a track on the follower while AutoPlay runs [then] AutoPlay plays it next and never unloads it, [else stop]
+	await withSet({ early: false, position: 120_000 }, async ({ mod, infos }) => {
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		Object.assign(mod.deckStates[2], {
+			stable_id: 'person-1',
+			playing: false,
+			duration_ms: 240_000
+		});
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		mod.deckStates[1].position_ms = 290_000;
+		await until(
+			() => infos.some((line) => line.includes('end-of-track handoff')),
+			'the end-of-track handoff',
+			8000
+		);
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		assert.equal(
+			mod.deckStates[2].stable_id,
+			'person-1',
+			'if AutoPlay unloads or replaces the track a person loaded then broken'
+		);
+		assert.ok(
+			!infos.some((line) => line.includes('could not clear deck 2')),
+			`if AutoPlay tries to clear the person's track off the deck then broken: ${infos.join(' | ')}`
+		);
+	});
+});
+
+test('a track already on the free deck when AutoPlay starts is not taken for a person cue', async () => {
+	// requirement: AUTOPLAY-16282
+	// [if] the follower held a track before AutoPlay ran [then] AutoPlay picks from its feed as before, [else stop]
+	await withSet({ early: false, position: 290_000 }, async ({ infos }) => {
+		await until(
+			() => infos.some((line) => line.includes('end-of-track handoff')),
+			'the end-of-track handoff',
+			8000
+		);
+		await until(
+			() => infos.some((line) => line.includes('could not clear deck 2')),
+			'the feed pick replacing the leftover',
+			8000
+		);
+		assert.ok(
+			infos.some((line) => line.includes('could not clear deck 2')),
+			`if a leftover deck track replaces the feed pick then broken: ${infos.join(' | ')}`
+		);
 	});
 });

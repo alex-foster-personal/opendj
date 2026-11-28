@@ -1,6 +1,6 @@
 /**
  * Beat FX FILTER kernel (FXFILT-08): a lowpass whose cutoff sweeps cyclically in time with
- * the beat. Spec `(private path)` section 4 (last row)
+ * the beat. Spec `private-path-redacted` section 4 (last row)
  * and section 6 feature D. Mimicked: DJM-A9 manual p.54 (BEAT FX FILTER: the cutoff changes
  * cyclically according to the beat; BEAT 1/16 to 64 beats; TIME 10 to 32000 ms; LEVEL/DEPTH
  * is the effect level). TRIPLET FILTER (p.55) is out of scope.

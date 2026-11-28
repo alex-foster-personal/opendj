@@ -707,6 +707,8 @@ def _seed_own_grid(
         "octave_reason": "test",
         "first_downbeat_s": float(beats[0]["t"]) if beats else 0.0,
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
         "tempo_changes": [],
     }
     record = AnalysisRecord(

@@ -26,6 +26,24 @@ from apps.b2b_pairing.b2b_door import (
 Method = Literal["GET", "POST"]
 #: Where an internet door request "comes from" in the LAN handlers' ``source_ip`` slot.
 INTERNET_SOURCE = "internet-relay"
+APPLICATION_JSON = "application/json"
+
+
+def bearer_header(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def encode_handler_body(body: bytes | dict[str, Any]) -> bytes:
+    """What LAN door handlers return (dict or raw bytes) -> bytes on a ``DoorAnswer``."""
+    return json.dumps(body).encode() if isinstance(body, dict) else body
+
+
+def encode_json_body(value: Any) -> bytes:
+    return b"" if value is None else json.dumps(value).encode()
+
+
+def json_door_answer(status: int, payload: dict[str, Any]) -> DoorAnswer:
+    return DoorAnswer(status, APPLICATION_JSON, encode_json_body(payload))
 
 
 @dataclass(frozen=True)
@@ -73,7 +91,7 @@ def serve_door_request(host: PairingHost, engine_url: str, token: str, request: 
     The internet session itself proves the pairing (its Noise PSK is the token), so the
     bearer header the LAN door expects is supplied here rather than carried on the wire.
     """
-    bearer = f"Bearer {token}"
+    bearer = bearer_header(token)["Authorization"]
     if request.method == "GET":
         status, body, content_type = answer_get(host, engine_url, request.path, request.query, bearer)
     elif request.path.startswith(BOOTH_PREFIX):
@@ -82,5 +100,4 @@ def serve_door_request(host: PairingHost, engine_url: str, token: str, request: 
         status, body, content_type = answer_relay(host, request.path, request.body)
     else:
         status, body, content_type = answer_post(host, request.path, request.body, INTERNET_SOURCE)
-    data = json.dumps(body).encode() if isinstance(body, dict) else body
-    return DoorAnswer(status=status, content_type=content_type, body=data)
+    return DoorAnswer(status=status, content_type=content_type, body=encode_handler_body(body))

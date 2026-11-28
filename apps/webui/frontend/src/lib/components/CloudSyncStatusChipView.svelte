@@ -44,6 +44,7 @@
 		class:update-required={chipState() === 'update_required'}
 		class:ok={chipState() === 'ok'}
 		class:inconclusive={chipState() === 'inconclusive'}
+		class:paused={chipState() === 'paused'}
 		class:stalled={chipState() === 'off' && icon === 'cloud-alert'}
 		{title}
 		aria-label={ariaLabel}
@@ -179,6 +180,13 @@
 	.chip.inconclusive {
 		border-color: var(--warning, #b8860b);
 		color: var(--warning, #b8860b);
+	}
+
+	/* Paused (Gig posture, a playing deck, system pressure): nothing is
+	 * failing and nothing is moving, so it keeps the muted colour and drops
+	 * the solid ring that reads as "working". */
+	.chip.paused {
+		border-style: dashed;
 	}
 
 	/* CLOUDSYNC-36: turned on but not running (no heartbeat, invalid config,

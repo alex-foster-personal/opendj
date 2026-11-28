@@ -57,7 +57,7 @@ test('mixer routes strip gestures through the existing typed stem commands', asy
 test('the shared row remains the sole availability and RoFormer drums-reason implementation', async () => {
 	const row = await source('deck/StemRow.svelte');
 	assert.match(row, /disabled=\{!ready \|\| unavailable\(stem\.id\)\}/);
-	assert.match(row, /aria-busy=\{pending\}/);
+	assert.match(row, /aria-busy=\{chipBusy\}/);
 	assert.match(row, /it is mixed into INST, so it cannot be muted on its own/);
 	// STEM-48: the reason a chip is not live comes from the one shared mapping,
 	// for the deck and the mixer strip alike (tests/unit/stem-status-view.test.mjs).

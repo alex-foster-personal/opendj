@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 606547,
+  "measured_with_pr": 606914,
+  "sha": "3005197a5c",
+  "date": "Mon 16 Nov 2026",
+  "reason": "branch af--cloud-11679--practice-tear-down-the-engine-claimed-by grows the other-lazy surface; measured +367 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

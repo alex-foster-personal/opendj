@@ -1,0 +1,69 @@
+{
+ "state": "Artist: Juno Harte..\nTitle: Willow (lift me out of here)\nAlbum: Night Ledger 3 (March 2 - October 4 2023)\nBPM: 120.0\nWeb search results for this track:\nJuno Harte.. - Willow (lift me out of here): ❤️❤️❤️❤️❤️ Willow (lift me out of here) is out everywhere ... Unrelated comedy clip of the week!\nJuno Harte.. - Willow (lift me out of here) : r/EDM: I would think that it's in the album coming out on the 28th ... What genre best describes Juno Harte… music? 34. 41. Juno Harte..\nWillow (lift me out of here) - song and lyrics by Juno Harte.. ...: Lyrics. I came in quiet and I am leaving loud. Lift me out of here.\nWillow (lift me out of here) by Juno Harte.. ...: Willow (lift me out of here) by Juno Harte.., Wren Ashby is a bass-heavy, groove-locked Dance track at 134 BPM with moderate drive and strong groove. At ...\nJuno Harte.. – Willow (lift me out of here) Lyrics: The song samples Wren Ashbey's kitchen live performance of “Spare Rooms”. The fellow London-based artist wrote the song about feeling alone, anxious, and ...\nJuno Harte.. - Willow (lift me out of here) / Hazel (open hands): Juno Harte.. performs Willow (lift me out of here) / Hazel (open hands) at Fieldfare 2023. Watch more highlights on BBC iPlayer: ...",
+ "response": {
+  "model": "typesafe/jev-1.13-20260917",
+  "answers": {
+   "genre": {
+    "type": "choice",
+    "choice": "House",
+    "probabilities": {
+     "Drum & Bass": 0,
+     "Hard Techno": 0,
+     "Electronica": 0,
+     "House": 0.23,
+     "Techno (Peak Time / Driving)": 0.01,
+     "Trance (Main Floor)": 0,
+     "Hard Dance / Hardcore / Neo Rave": 0,
+     "Breaks / Breakbeat / UK Bass": 0.01,
+     "Tech House": 0.11,
+     "Deep House": 0.05,
+     "Psy-Trance": 0,
+     "Minimal / Deep Tech": 0,
+     "Progressive House": 0.02,
+     "DJ Tools / Acapellas": 0,
+     "Dubstep": 0,
+     "Indie Dance": 0.14,
+     "Trap / Future Bass": 0,
+     "Dance / Pop": 0.06,
+     "Nu Disco / Disco": 0,
+     "Downtempo": 0,
+     "Funky House": 0,
+     "Bass / Club": 0.02,
+     "UK Garage / Bassline": 0.16,
+     "Afro House": 0,
+     "Melodic House & Techno": 0.05,
+     "Bass House": 0.09999999999999999,
+     "Techno (Raw / Deep / Hypnotic)": 0,
+     "Organic House": 0,
+     "Electro (Classic / Detroit / Modern)": 0,
+     "140 / Deep Dubstep / Grime": 0,
+     "Mainstage": 0,
+     "Jackin House": 0,
+     "Amapiano": 0,
+     "Trance (Raw / Deep / Hypnotic)": 0,
+     "Ambient / Experimental": 0,
+     "African": 0,
+     "Caribbean": 0,
+     "Country": 0,
+     "Hip-Hop": 0,
+     "Latin": 0.01,
+     "Pop": 0,
+     "R&B": 0,
+     "Rock": 0,
+     "DJ Edits": 0,
+     "Latin Electronic": 0,
+     "Indie Tech": 0.02,
+     "Classical Remixed (custom)": 0
+    },
+    "confidence": 0.21
+   }
+  },
+  "usage": {
+   "input_tokens": 2460,
+   "output_tokens": 490,
+   "cost": 0.00010332
+  },
+  "id": "gen-dec-1791841233-e1bm6tJt2PBxziEbvIMm",
+  "provider": "TypeSafe"
+ }
+}

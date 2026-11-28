@@ -53,7 +53,7 @@ REG  D-04 Flag a live table or column with no entry in table_docs.py /
           one-shot. This one runs every time and names each gap.
           [if a column is added without a docs entry then exits 1]
 REG  D-05 Flag DEFAULT CURRENT_TIMESTAMP on any column of any ladder. SQLite
-          writes a stamp without a UTC offset -- naive, unorderable, and it
+          writes '2026-07-24 16:37:42' for it -- naive, unorderable, and it
           quarantines the row out of CloudSync forever. Minting that BY DDL
           DEFAULT is the P0 class at the schema level.
           [if a ladder declares that default then exits 1]
@@ -90,7 +90,7 @@ REG  D-08 Flag a table a schema authority creates in state.db that neither
 REG  D-09 Refuse to report a clean scan that measured nothing, or that ran
           fewer checks than are declared. Lives in
           scripts/sync_drift_floors.py. Zero is both a value and an error
-          signature (.claude/rules/verification.md), so every floor here is
+          signature (private-path-redacted), so every floor here is
           derived from a declaration, never remembered.
           [if a check is unwired from CHECKS then the run aborts]
           [if the state DB lacks a table ALL_KNOWN_TABLES declares then the run
@@ -161,9 +161,7 @@ def lww_tables() -> frozenset[str]:
     granularity rather than row-level LWW (ADR 04 c5), and it is in
     ``DIGEST_TABLES`` carrying the trio like the rest.
     """
-    return frozenset(
-        [spec.name for spec in protocol_common.SYNC_TABLES] + [protocol_common.MEMBERSHIP_TABLE]
-    )
+    return frozenset([spec.name for spec in protocol_common.SYNC_TABLES] + [protocol_common.MEMBERSHIP_TABLE])
 
 
 def handled_tables() -> frozenset[str]:
@@ -378,8 +376,7 @@ def check_mirror_version_mismatch(_scan: Scan) -> list[Violation]:
         Violation(
             "mirror_version_mismatch",
             "apps/engine_core/store/schema.py",
-            f"LEGACY_SHARED_STATE_VERSION is {mirror} but "
-            f"apps/shared/state/schema.py SCHEMA_VERSION is {source}",
+            f"LEGACY_SHARED_STATE_VERSION is {mirror} but apps/shared/state/schema.py SCHEMA_VERSION is {source}",
         )
     ]
 
@@ -397,9 +394,7 @@ def migration_fingerprint(step: list[str]) -> str:
     whitespace INSIDE a quoted literal, which by construction cannot change a
     table's column list -- the only thing the wire digest hashes.
     """
-    body = "\n".join(
-        _LAYOUT.sub(lambda m: m.group(1) or " ", statement).strip() for statement in step
-    )
+    body = "\n".join(_LAYOUT.sub(lambda m: m.group(1) or " ", statement).strip() for statement in step)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
@@ -414,8 +409,7 @@ def check_migration_step_changed(_scan: Scan) -> list[Violation]:
                 Violation(
                     "migration_step_changed",
                     f"apps/shared/state/schema.py v{version}",
-                    f"has no fingerprint in SHIPPED_MIGRATIONS; record "
-                    f"{version}: {measured!r} once the step is final",
+                    f"has no fingerprint in SHIPPED_MIGRATIONS; record {version}: {measured!r} once the step is final",
                 )
             )
         elif recorded != measured:
@@ -448,7 +442,7 @@ def declared_state_tables() -> frozenset[str]:
     means.
 
     The two OVERLAP heavily, and an earlier version of this docstring said
-    the opposite -- that tests/database/test_agents_md_generator.py asserts
+    the opposite -- that private-path-redacted asserts
     they are disjoint. That test asserts EQUALITY
     (``set(TABLE_DOCS) == documentable``, where ``documentable`` already
     contains ALL_KNOWN_TABLES minus the fts5 shadows), which FORCES overlap.
@@ -487,9 +481,7 @@ def check_wire_shape_changed(_scan: Scan) -> list[Violation]:
     """D-12. Its subject is a fresh run of the shared ladder, which builds
     every synced table; the Scan carries no PRAGMA detail beyond columns."""
     drift = wire_version.fresh_ladder_drift()
-    return [] if drift is None else [
-        Violation("wire_shape_changed", "apps/sync_hub/wire_version.py", drift)
-    ]
+    return [] if drift is None else [Violation("wire_shape_changed", "apps/sync_hub/wire_version.py", drift)]
 
 
 CHECKS: tuple[tuple[str, Callable[[Scan], list[Violation]]], ...] = (
@@ -565,8 +557,7 @@ def _print_facts(scan: Scan) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--list-facts", action="store_true",
-                        help="print every table measured, per ladder, and exit")
+    parser.add_argument("--list-facts", action="store_true", help="print every table measured, per ladder, and exit")
     args = parser.parse_args(argv)
 
     with measured_scan() as scan:

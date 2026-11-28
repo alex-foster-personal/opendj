@@ -3,6 +3,7 @@
  * audio-engine.svelte.ts (file_size.max_frontend, frontend.max_fan_in).
  */
 
+import { uiPrefs } from '$lib/rb/prefs.svelte';
 import { DECK_IDS } from '$lib/player/constants';
 import { deckStates, mixerState } from '$lib/player/state.svelte';
 import { noteMasterSilence } from '$lib/rb/engine-clock-reports';
@@ -32,6 +33,7 @@ type GraphSlice = {
 	profile: DjOutputProfile | null;
 	externallyRouted: ReadonlyMap<DeckId, number> | null;
 	masterCeilingGain: number;
+	externalMixerWired: boolean;
 };
 
 let _deckRuntime: ((deck: DeckId) => DeckRuntimeSlice) | null = null;
@@ -61,14 +63,16 @@ export function sampleMasterSilenceForSilenceE2e(): void {
 		externalRouteAnalyser,
 		profile,
 		externallyRouted,
-		masterCeilingGain
+		masterCeilingGain,
+		externalMixerWired
 	} = _graph?.() ?? {
 		ctx: null,
 		masterAnalyser: null,
 		externalRouteAnalyser: null,
 		profile: null,
 		externallyRouted: null,
-		masterCeilingGain: 1
+		masterCeilingGain: 1,
+		externalMixerWired: false
 	};
 	if (ctx === null || masterAnalyser === null) return;
 	const anyTransport = DECK_IDS.some((d) => deckStates[d].playing || deckStates[d].audible);
@@ -79,7 +83,9 @@ export function sampleMasterSilenceForSilenceE2e(): void {
 			mixerState,
 			deckStates,
 			externallyRouted,
-			masterCeilingGain
+			masterCeilingGain,
+			externalMixerWired,
+			uiPrefs.trim_range_db
 		) || stemsSilent;
 	const busSilence =
 		masterBusSilenceIsCommanded(
@@ -87,7 +93,9 @@ export function sampleMasterSilenceForSilenceE2e(): void {
 			mixerState,
 			deckStates,
 			externallyRouted,
-			masterCeilingGain
+			masterCeilingGain,
+			externalMixerWired,
+			uiPrefs.trim_range_db
 		) || stemsSilent;
 	noteMasterSilence(
 		masterAnalyser,

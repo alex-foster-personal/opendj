@@ -2,8 +2,7 @@
 
 ``beat_phase`` and ``bar_phase`` are unwrapped positions since an anchor: the integer part counts
 beats or bars since the anchor and the fractional part is the phase within the current beat or bar
-(for example ``0.99`` means 99 % through beat 0). ``math.floor`` and Python ``%`` handle negative
-values without special cases.
+(for example ``0.99`` means 99 % through beat 0). Both must be finite and non-negative.
 
 ``EffectOutput.intensity`` is a multiplier in 0..1 applied to the look's intensity (never HTP).
 Colour and pan/tilt on the output, when set, replace the look's values (LTP). A compositor
@@ -43,6 +42,13 @@ def _check_fixture(fixture_index: int, fixture_count: int) -> None:
         raise ValueError(f"fixture_count must be >= 1, got {fixture_count}")
     if not 0 <= fixture_index < fixture_count:
         raise ValueError(f"fixture_index must be in 0..{fixture_count - 1}, got {fixture_index}")
+
+
+def _check_phase(value: float, field: str) -> None:
+    if not math.isfinite(value):
+        raise ValueError(f"{field} must be finite, got {value}")
+    if value < 0:
+        raise ValueError(f"{field} must be >= 0, got {value}")
 
 
 @dataclass(frozen=True)
@@ -165,6 +171,8 @@ def pulse(
     fixture_count: int,
     params: PulseParams | None = None,
 ) -> EffectOutput:
+    _check_phase(beat_phase, "beat_phase")
+    _check_phase(bar_phase, "bar_phase")
     del bar_phase
     _check_fixture(fixture_index, fixture_count)
     p = _PULSE_DEFAULT if params is None else params
@@ -185,6 +193,8 @@ def chase(
     fixture_count: int,
     params: ChaseParams | None = None,
 ) -> EffectOutput:
+    _check_phase(beat_phase, "beat_phase")
+    _check_phase(bar_phase, "bar_phase")
     del bar_phase
     _check_fixture(fixture_index, fixture_count)
     p = _CHASE_DEFAULT if params is None else params
@@ -210,6 +220,8 @@ def colour_step(
     fixture_count: int,
     params: ColourStepParams | None = None,
 ) -> EffectOutput:
+    _check_phase(beat_phase, "beat_phase")
+    _check_phase(bar_phase, "bar_phase")
     del beat_phase
     _check_fixture(fixture_index, fixture_count)
     p = _COLOUR_STEP_DEFAULT if params is None else params
@@ -225,6 +237,8 @@ def sweep(
     fixture_count: int,
     params: SweepParams | None = None,
 ) -> EffectOutput:
+    _check_phase(beat_phase, "beat_phase")
+    _check_phase(bar_phase, "bar_phase")
     del beat_phase
     _check_fixture(fixture_index, fixture_count)
     p = _SWEEP_DEFAULT if params is None else params
@@ -241,6 +255,8 @@ def strobe(
     fixture_count: int,
     params: StrobeParams | None = None,
 ) -> EffectOutput:
+    _check_phase(beat_phase, "beat_phase")
+    _check_phase(bar_phase, "bar_phase")
     del bar_phase
     _check_fixture(fixture_index, fixture_count)
     p = _STROBE_DEFAULT if params is None else params

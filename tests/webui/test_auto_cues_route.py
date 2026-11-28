@@ -1,4 +1,4 @@
-"""Issue #13170: production create_app must serve GET auto-cues ((private path)).
+"""Issue #13170: production create_app must serve GET auto-cues (private-path-redacted).
 
 Regression one-liners:
 - [if] analyzed library track requests auto-cues [then] HTTP 200 with proposals, [else stop].

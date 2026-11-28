@@ -1,7 +1,7 @@
 """Resolved CloudSync storage policy.
 
 This module is deliberately data-only. ``CFG`` is loaded once from
-``$MDT_DATA_DIR/state/cloudsync-policy.json`` (or ``data/state``) and can be
+``$MDT_DATA_DIR/state/cloudsync-policy.json`` (or ``private-path-redacted``) and can be
 overridden only by ``MUSIC_DJ_CLOUDSYNC_MODE``. Runtime callers receive the
 already-resolved object: they cannot supply a cloud/local mode argument.
 
@@ -141,14 +141,17 @@ _LOCAL_DEFAULTS: dict[MachineClass, PolicyMode] = {
     machine_class: "pinned" for machine_class in MACHINE_CLASSES
 }
 _KNOWN_CONSTRAINTS: tuple[str, ...] = (
-    "Cloud mode requires an enabled R2 service and R2_ACCOUNT_ID / "
-    "R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY in the process environment.",
-    "Legacy object layouts require a separate migration; this policy names "
-    "the target content-addressed key and performs no migration.",
-    "Content-addressed resolution requires populated "
-    "track_locations.content_hash values.",
-    "This policy does not change stem routing; destination migration is "
-    "a separate operation.",
+    "R2 IS live on this account: tests/cloudsync/test_asset_tier_live.py does a "
+    "real round trip against the canonical bucket. Reaching that tier still "
+    "requires R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY in the "
+    "environment (Doppler general/dev_personal), so a process without them "
+    "cannot use cloud mode.",
+    "#1452 must unify legacy R2 layouts; this policy names the target "
+    "content-addressed key and performs no migration.",
+    "Existing track_locations.content_hash values are NULL, so current rows "
+    "cannot resolve the content-addressed key yet.",
+    "DEFAULT_STEM_DEST remains bifrost2 until its separate migration; this "
+    "policy does not change stem routing.",
 )
 
 

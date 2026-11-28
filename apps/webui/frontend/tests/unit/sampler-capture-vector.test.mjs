@@ -34,6 +34,16 @@ test('if trim is at unity then trim_db is 0', () => {
 	assert.equal(V.vectorFromDeckMix(deck()).trim_db, 0);
 });
 
+test('#10108: a captured vector keeps the selected TRIM range', () => {
+	assert.equal(V.vectorFromDeckMix(deck({ trimKnob: 1, trimRangeDb: 9 })).trim_db, 9);
+	assert.equal(V.vectorFromDeckMix(deck({ trimKnob: 0.75, trimRangeDb: 9 })).trim_db, 4.5);
+	assert.equal(
+		V.vectorFromDeckMix(deck({ trimKnob: 0, trimRangeDb: 9 })).trim_db,
+		V.VECTOR_FLOOR_DB
+	);
+	assert.equal(V.vectorFromDeckMix(deck({ trimKnob: 1, trimRangeDb: 6 })).trim_db, 6.0206);
+});
+
 test('if EQ knobs are low 0.25 / mid 0.5 / high 1 then eq_db is -13 / 0 / 6', () => {
 	/** [if] EQ knobs are 0.25, 0.5 and 1 [then] eq_db is -13, 0 and 6 through eqDbFromKnob, [else stop]. */
 	assert.deepEqual(V.vectorFromDeckMix(deck()).eq_db, { low: -13, mid: 0, high: 6 });

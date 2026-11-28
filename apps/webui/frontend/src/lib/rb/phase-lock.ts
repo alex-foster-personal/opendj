@@ -27,7 +27,7 @@
  *   tempo does not move its pitch: up to `PHASE_LOCK_KEYLOCK_MAX_TRIM` over
  *   `PHASE_LOCK_KEYLOCK_CORRECTION_BEATS`, and it re-seeks only past
  *   `PHASE_LOCK_RESEEK_BEATS`. A seek is an audible discontinuity; a
- *   key-locked bend of that size is not ((private path)).
+ *   key-locked bend of that size is not (private-path-redacted).
  *
  * Phase is measured through EACH deck's own grid (fractional beat index from
  * its beat timestamps). An EVEN grid is read exactly as stored. An UNEVEN
@@ -55,7 +55,13 @@ import {
 	PHASE_LOCK_MAX_TRIM,
 	type TempoNormalization
 } from '$lib/rb/beat-sync-math';
-import { classifyGrid, FLAGGED_GRID_CLASSES } from '$lib/rb/grid-quality';
+import { _localPeriodSec, _lockBeatPosition, _lockGrid } from './phase-lock-grid';
+
+export {
+	lockBeatPosition,
+	PHASE_LOCK_SMOOTH_HALF_WINDOW_BEATS,
+	smoothedBeatTimes
+} from './phase-lock-grid';
 
 /**
  * Errors smaller than this are left alone (the tempo goes back to base). The
@@ -106,7 +112,7 @@ export const PHASE_LOCK_RESEEK_MS = 15;
  * bpmcontrol.cpp), which Mixxx applies even to varispeed decks. With key
  * lock the tempo does not move the pitch, so the 0.3% varispeed cap (5 cents)
  * has nothing to protect. Measured on this engine's stretcher
- * ((private path)): bends to 8% stay within the
+ * (private-path-redacted): bends to 8% stay within the
  * measurement's +-6 dB of the uncorrected render on real music, a kick loop
  * and a held chord, with no trend in bend size, where a jump of the same
  * 15-60 ms clicks 18-57 dB over it on the kick loop and the chord; the
@@ -136,18 +142,6 @@ export const PHASE_LOCK_KEYLOCK_NEAR_MS = 5;
  * base (or returns to base), so the loop does not send one command per tick:
  * about two a second in the simulation, against 30 state frames. */
 export const PHASE_LOCK_RESEND_RATIO = 0.0005;
-
-/**
- * Half-width, in beats, of the window an uneven grid's beat times are
- * smoothed over: each beat is replaced by a least-squares line through the
- * 17 beats centered on it (about four bars), read at that beat. The grid is
- * known ahead of the playhead, so the window is CENTERED and the smoothing has
- * no lag: a tempo change is followed as it happens, rounded over the window.
- * 10 ms storage dither is cut to about a millisecond. Measured on the 19
- * uneven grids ((private path)): 4, 8 and 16 give the
- * same re-join count; 16 leaves more of a real tempo step unfollowed.
- */
-export const PHASE_LOCK_SMOOTH_HALF_WINDOW_BEATS = 8;
 
 /**
  * With an uneven grid on either deck, the base tempo moves to the smoothed
@@ -232,7 +226,7 @@ export type PhaseLockDecision = PhaseLockCarry &
 	(
 		| /** Inside the deadband: play the base tempo. */
 		  { action: 'base'; tempo: number; errorMs: number }
-		/** A bounded corrective tempo. */
+		  /** A bounded corrective tempo. */
 		| { action: 'trim'; tempo: number; errorMs: number }
 		/** The lock is lost: re-run the join. `tempo` is the base meanwhile. */
 		| { action: 'reseek'; tempo: number; errorMs: number }
@@ -256,128 +250,6 @@ export function gridBeatPosition(beats: readonly AnlzBeat[], positionSec: number
 	const span = beats[lo + 1].t - beats[lo].t;
 	if (!(span > 0)) return null;
 	return lo + (positionSec - beats[lo].t) / span;
-}
-
-// ------------------------------------------------ what the lock measures
-
-/**
- * `beats` with each time replaced by a least-squares line through the beats
- * within `halfWindowBeats` of it, read at that beat. Near either end the
- * window is whatever part of it exists. Pure; no beat is added or dropped.
- */
-export function smoothedBeatTimes(
-	beats: readonly AnlzBeat[],
-	halfWindowBeats: number = PHASE_LOCK_SMOOTH_HALF_WINDOW_BEATS
-): Float64Array {
-	if (!Number.isInteger(halfWindowBeats) || halfWindowBeats < 1) {
-		throw new RangeError(`phase lock: smoothing half window must be >= 1 beat, got ${halfWindowBeats}`);
-	}
-	const stored = new Float64Array(beats.length);
-	for (let i = 0; i < stored.length; i++) stored[i] = beats[i].t;
-	return _smoothedTimes(stored, halfWindowBeats);
-}
-
-/** `smoothedBeatTimes` over plain times (one read of each beat, off any state proxy). */
-function _smoothedTimes(stored: Float64Array, halfWindowBeats: number): Float64Array {
-	const n = stored.length;
-	const out = new Float64Array(n);
-	for (let i = 0; i < n; i++) {
-		const first = Math.max(0, i - halfWindowBeats);
-		const last = Math.min(n - 1, i + halfWindowBeats);
-		const count = last - first + 1;
-		const origin = stored[i];
-		// Least squares of (t - origin) on (index - i); the value at i is the intercept.
-		let sumX = 0;
-		let sumY = 0;
-		let sumXX = 0;
-		let sumXY = 0;
-		for (let j = first; j <= last; j++) {
-			const x = j - i;
-			const y = stored[j] - origin;
-			sumX += x;
-			sumY += y;
-			sumXX += x * x;
-			sumXY += x * y;
-		}
-		const spread = count * sumXX - sumX * sumX;
-		const slope = spread > 0 ? (count * sumXY - sumX * sumY) / spread : 0;
-		out[i] = origin + (sumY - slope * sumX) / count;
-	}
-	return out;
-}
-
-/** A grid as the lock reads it: stored times when even, smoothed when not. */
-interface LockGrid {
-	times: Float64Array;
-	smoothed: boolean;
-	/** The source grid this was built from, to notice an in-place edit. */
-	firstSec: number;
-	lastSec: number;
-}
-
-const _lockGrids = new WeakMap<readonly AnlzBeat[], LockGrid>();
-
-function _lockGrid(beats: readonly AnlzBeat[]): LockGrid | null {
-	const n = beats.length;
-	if (n < 2) return null;
-	const cached = _lockGrids.get(beats);
-	if (
-		cached !== undefined &&
-		cached.times.length === n &&
-		cached.firstSec === beats[0].t &&
-		cached.lastSec === beats[n - 1].t
-	) {
-		return cached;
-	}
-	const stored = new Float64Array(n);
-	for (let i = 0; i < n; i++) stored[i] = beats[i].t;
-	// The ONE rule the deck badge and the library flag read (GRIDFLAG-01).
-	const smoothed = FLAGGED_GRID_CLASSES.includes(classifyGrid(Array.from(stored)).gridClass);
-	const times = smoothed ? _smoothedTimes(stored, PHASE_LOCK_SMOOTH_HALF_WINDOW_BEATS) : stored;
-	const grid: LockGrid = { times, smoothed, firstSec: beats[0].t, lastSec: beats[n - 1].t };
-	_lockGrids.set(beats, grid);
-	return grid;
-}
-
-/** `gridBeatPosition` over a lock grid's times. */
-function _lockBeatPosition(times: Float64Array, positionSec: number): number | null {
-	const n = times.length;
-	if (!Number.isFinite(positionSec)) return null;
-	if (positionSec < times[0] || positionSec >= times[n - 1]) return null;
-	let lo = 0;
-	let hi = n - 1;
-	while (hi - lo > 1) {
-		const mid = (lo + hi) >> 1;
-		if (times[mid] <= positionSec) lo = mid;
-		else hi = mid;
-	}
-	const span = times[lo + 1] - times[lo];
-	if (!(span > 0)) return null;
-	return lo + (positionSec - times[lo]) / span;
-}
-
-/**
- * Fractional beat index of `positionSec` on the grid the lock measures:
- * `gridBeatPosition` for an even grid, the smoothed grid for a flagged one.
- * A phase view reads this so it shows 0 where the lock reads 0 (Sol P1 4350124721).
- */
-export function lockBeatPosition(beats: readonly AnlzBeat[], positionSec: number): number | null {
-	const grid = _lockGrid(beats);
-	return grid === null ? null : _lockBeatPosition(grid.times, positionSec);
-}
-
-/**
- * Seconds per beat around `beatPos`. A smoothed grid's own interval is already
- * a window average. An even grid's single interval carries up to a millisecond
- * of storage rounding (0.2% at 128 BPM), so it is averaged over the same window.
- */
-function _localPeriodSec(grid: LockGrid, beatPos: number): number {
-	const last = grid.times.length - 1;
-	const i = Math.min(Math.floor(beatPos), last - 1);
-	if (grid.smoothed) return grid.times[i + 1] - grid.times[i];
-	const from = Math.max(0, i - PHASE_LOCK_SMOOTH_HALF_WINDOW_BEATS);
-	const to = Math.min(last, i + 1 + PHASE_LOCK_SMOOTH_HALF_WINDOW_BEATS);
-	return (grid.times[to] - grid.times[from]) / (to - from);
 }
 
 /** What one tick reads off the two grids. */
@@ -416,7 +288,8 @@ function _measure(input: PhaseLockInput): PhaseMeasure | null {
 		beatWallMs,
 		// `normalization` follower beats pass per master beat.
 		localTempo: smoothed
-			? (input.masterTempo * normalization * _localPeriodSec(follower, f)) / _localPeriodSec(master, m)
+			? (input.masterTempo * normalization * _localPeriodSec(follower, f)) /
+				_localPeriodSec(master, m)
 			: input.followerBaseTempo,
 		smoothed
 	};
@@ -449,7 +322,8 @@ function _rejoinStaysNear(input: PhaseLockInput): boolean {
 	}
 	const from = gridBeatPosition(input.followerBeats, input.followerPositionSec);
 	if (from === null) return false;
-	const modes: readonly ('beat' | 'bar')[] = input.syncMode === undefined ? ['beat', 'bar'] : [input.syncMode];
+	const modes: readonly ('beat' | 'bar')[] =
+		input.syncMode === undefined ? ['beat', 'bar'] : [input.syncMode];
 	for (const mode of modes) {
 		let plannedSec: number;
 		try {
@@ -497,16 +371,22 @@ export function phaseLockDecision(input: PhaseLockInput): PhaseLockDecision {
 		throw new RangeError(`phase lock: user offset must be finite, got ${input.userOffsetMs}`);
 	}
 	if (!(input.sinceJoinSec >= 0)) {
-		throw new RangeError(`phase lock: seconds since the join must be >= 0, got ${input.sinceJoinSec}`);
+		throw new RangeError(
+			`phase lock: seconds since the join must be >= 0, got ${input.sinceJoinSec}`
+		);
 	}
 	if (!Number.isInteger(input.overLineTicks) || input.overLineTicks < 0) {
-		throw new RangeError(`phase lock: over-line ticks must be an integer >= 0, got ${input.overLineTicks}`);
+		throw new RangeError(
+			`phase lock: over-line ticks must be an integer >= 0, got ${input.overLineTicks}`
+		);
 	}
 	const measure = _measure(input);
-	if (measure === null) return { action: 'unmeasured', tempo: base, errorMs: null, base, overLineTicks: 0 };
+	if (measure === null)
+		return { action: 'unmeasured', tempo: base, errorMs: null, base, overLineTicks: 0 };
 	const { errorMs, beatWallMs } = measure;
 	const range = input.pitchRangePct / 100;
-	const inRange = (tempo: number): number => Math.max(Math.max(0.01, 1 - range), Math.min(1 + range, tempo));
+	const inRange = (tempo: number): number =>
+		Math.max(Math.max(0.01, 1 - range), Math.min(1 + range, tempo));
 	// A real tempo change on a smoothed grid is followed by MOVING the base,
 	// never by letting the phase error grow until the trim cap or a seek.
 	// Past the pitch range (a free intro, a rubato verse) the base stops at the
@@ -547,14 +427,18 @@ export function phaseLockDecision(input: PhaseLockInput): PhaseLockDecision {
 		// Not yet a re-join: the capped trim below works on it meanwhile.
 	}
 	const deadband = input.trimming ? PHASE_LOCK_RELEASE_MS : PHASE_LOCK_DEADBAND_MS;
-	if (Math.abs(errorMs) < deadband) return { action: 'base', tempo: base, errorMs, base, overLineTicks };
+	if (Math.abs(errorMs) < deadband)
+		return { action: 'base', tempo: base, errorMs, base, overLineTicks };
 	// Ahead by E with W to fix it in: play slower by E/W. Key-locked, the
 	// error past the near line is fixed over the shorter window on top.
-	const near = keyLocked ? Math.min(Math.abs(errorMs), PHASE_LOCK_KEYLOCK_NEAR_MS) : Math.abs(errorMs);
+	const near = keyLocked
+		? Math.min(Math.abs(errorMs), PHASE_LOCK_KEYLOCK_NEAR_MS)
+		: Math.abs(errorMs);
 	const far = Math.abs(errorMs) - near;
 	const correction =
 		-Math.sign(errorMs) *
-		(near / (PHASE_LOCK_CORRECTION_BEATS * beatWallMs) + far / (PHASE_LOCK_KEYLOCK_CORRECTION_BEATS * beatWallMs));
+		(near / (PHASE_LOCK_CORRECTION_BEATS * beatWallMs) +
+			far / (PHASE_LOCK_KEYLOCK_CORRECTION_BEATS * beatWallMs));
 	const trim = Math.max(-cap, Math.min(cap, correction));
 	return { action: 'trim', tempo: inRange(base * (1 + trim)), errorMs, base, overLineTicks };
 }

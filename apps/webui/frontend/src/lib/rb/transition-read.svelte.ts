@@ -12,6 +12,7 @@
  */
 
 import { DECK_IDS } from '$lib/player/constants';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
 import { isMasterMuted } from '$lib/player/master-mute.svelte';
 import { getDeckState, mixerState } from '$lib/player/state.svelte';
 import { autoGainLinear } from './auto-gain.svelte';
@@ -32,9 +33,9 @@ function _deckInput(id: TransitionDeckInput['id']): TransitionDeckInput {
 		playing: deck.playing,
 		audible: deck.audible,
 		fader: channel.fader,
-		// The trim stage as heard: knob times auto gain (AUTOGAIN-02), so a deck
-		// auto gain cuts by 12 dB is not read as the louder one.
-		trim: channel.trim * autoGainLinear(id),
+		// Auto gain multiplies after the selected, potentially nonlinear knob law.
+		trim: channel.trim,
+		auto_gain_linear: autoGainLinear(id),
 		assign: channel.assign,
 		beat_sync_enabled: deck.beat_sync_enabled,
 		is_master: deck.is_master,
@@ -81,6 +82,7 @@ function _mappedOnce<S, T>(
 function _input(): TransitionInput {
 	return {
 		now_ms: Date.now(),
+		trim_range_db: uiPrefs.trim_range_db,
 		crossfader: mixerState.crossfader,
 		master: mixerState.master,
 		master_muted: isMasterMuted(),

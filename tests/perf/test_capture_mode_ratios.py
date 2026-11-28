@@ -5,7 +5,7 @@ sampler probed the packaged desktop app's `/api/v1/performance/telemetry/process
 endpoint, which describes an unrelated process family (desktop-shell /
 python-engine / webkit-webcontent) rather than the Playwright/Chromium
 process that `mode_ratio_browser.mjs` actually drives. These tests exercise
-the real `psutil` process tree (per (private path): a mocked
+the real `psutil` process tree (per private-path-redacted: a mocked
 psutil would share the defect under test, not catch it) plus the call-shape
 regression that pins sampling to the browser subprocess's own pid.
 """

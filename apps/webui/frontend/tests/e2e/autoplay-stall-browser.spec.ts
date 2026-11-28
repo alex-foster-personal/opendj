@@ -174,7 +174,7 @@ test('the banner does not obscure the deck controls beneath it', async ({ page }
 	// FAIL, never skip (Codex r3974819407). A null box means the one check that
 	// answers "does the banner cover the decks" could not be MEASURED, and
 	// reporting no failure for an unmeasured acceptance condition is the exact
-	// defect (private path) is about: a filter that promotes
+	// defect private-path-redacted is about: a filter that promotes
 	// anything unmeasured. If the control moves, this test must be repointed,
 	// not quietly retired.
 	expect(

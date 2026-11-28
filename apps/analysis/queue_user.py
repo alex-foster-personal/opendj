@@ -10,6 +10,7 @@ is untouched so #1586 tests keep their meaning.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -38,6 +39,9 @@ from .queue_user_lanes import (
 from .time_iso import utc_now_iso
 
 Placement = Literal["next", "tail"]
+
+# Per-lane requests on a fresh library call ensure_user_schema at once.
+_SCHEMA_LOCK = threading.Lock()
 ACTIVE_STATES: tuple[str, ...] = (queue_store.ITEM_PENDING, queue_store.ITEM_RUNNING)
 SETTLED_STATES: tuple[str, ...] = (
     queue_store.ITEM_DONE,
@@ -140,10 +144,15 @@ def user_schema_ready(conn: sqlite3.Connection) -> bool:
 
 def ensure_user_schema(conn: sqlite3.Connection) -> None:
     """Provision user-lane queue tables, columns, and standing batches when missing."""
+    with _SCHEMA_LOCK:
+        _ensure_user_schema_locked(conn)
+
+
+def _ensure_user_schema_locked(conn: sqlite3.Connection) -> None:
     queue_store.ensure_queue_tables(conn)
-    cols = {row[1] for row in conn.execute("PRAGMA table_info(analysis_queue_item)")}
-    if "position" not in cols:
-        conn.execute("ALTER TABLE analysis_queue_item ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+    queue_store.add_column_if_missing(
+        conn, "analysis_queue_item", "position", "INTEGER NOT NULL DEFAULT 0"
+    )
     placeholders = ",".join("?" for _ in USER_BATCH_IDS)
     present = {
         str(row[0])

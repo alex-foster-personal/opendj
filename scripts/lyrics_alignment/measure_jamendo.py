@@ -12,7 +12,7 @@ the alignment spike spec forbids committing lyrics, and track ids are opaque
 digests of the song name so the fixture cannot be read back into a corpus.
 
     python -m scripts.lyrics_alignment.measure_jamendo \\
-        --pred (private path) \\
+        --pred private-path-redacted \\
         [--dataset-dir DIR] [--write-fixture PATH] [--sample 10]
 """
 

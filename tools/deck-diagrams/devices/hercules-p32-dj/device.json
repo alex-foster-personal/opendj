@@ -1,0 +1,9 @@
+{
+  "map_name": "\\bP32\\s*DJ\\b",
+  "map_const": "HERCULES_P32_DJ_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-p32-dj.ts",
+  "panel_w": 355.0,
+  "panel_d": 238.0,
+  "panel_size_source": "Hercules P32 DJ user manual, section 3.1: 355 x 238 mm",
+  "display_name": "2-deck 32-pad DJ controller"
+}

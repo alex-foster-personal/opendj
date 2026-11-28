@@ -233,7 +233,7 @@ export function transportNeedsScheduledMutation(activity: TransportMutationActiv
  * side's wet gain is nonzero - the other side is silenced rather than left in
  * series at its gentlest cutoff, which would still audibly color the signal
  * (issue #990 follow-up). Sweeps are exponential in Hz, i.e. linear in
- * octaves (L2 in (private path)), so equal knob motion
+ * octaves (L2 in private-path-redacted), so equal knob motion
  * covers equal perceived distance anywhere in the travel.
  */
 export function filterParamsFromKnob(value: number): {

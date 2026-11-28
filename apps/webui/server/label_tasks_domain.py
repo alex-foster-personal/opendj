@@ -18,12 +18,10 @@ from typing import Any
 
 from apps.shared.labelling.stem_abc_ids import STEMS_AB_CLIP_IDS
 from apps.stems.artifacts import (
-    ROFORMER_PARTS,
-    STEM_PARTS,
     StemArtifactError,
     StemBundle,
     load_stem_bundle,
-    validate_stable_id,
+    stem_label_clip_api_path,
 )
 
 MODALITY_STEMS_AB_RANK: str = "stems_ab_rank"
@@ -52,15 +50,6 @@ class LabelTaskRow:
     max_wait_s: int
     batch_size: int
     created_at: datetime
-
-
-def stem_label_clip_api_path(stable_id: str, part: str, *, api_prefix: str = "/api/v1") -> str:
-    """Relative API path for streaming one validated stem part in a label task."""
-    validate_stable_id(stable_id)
-    if part not in STEM_PARTS and part not in ROFORMER_PARTS:
-        raise StemArtifactError(f"unsupported stem part for label clip: {part!r}")
-    prefix = api_prefix.rstrip("/")
-    return f"{prefix}/tracks/{stable_id}/stems/{part}"
 
 
 def validate_label_stem_clip(

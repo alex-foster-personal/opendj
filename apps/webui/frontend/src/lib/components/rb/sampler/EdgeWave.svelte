@@ -7,6 +7,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import {
 		HEAD_H,
+		HELD_STRIP_W,
 		REST_W,
 		controlsReveal,
 		createEdgeMotion,
@@ -27,8 +28,10 @@
 		sampler,
 		slotMatchesEdge,
 		slotPhase,
+		slotPlayedTone,
 		slotPlayhead
 	} from '$lib/player/sampler/sampler-store.svelte';
+	import { playedToneText } from '$lib/player/sampler/sampler-played';
 	import { cueLabel } from '$lib/player/sampler/sampler-store-logic';
 	import { createTriggerGuard } from '$lib/player/sampler/sampler-trigger-guards';
 	import { displayName, type Edge, type SamplerSlot } from '$lib/player/sampler/sampler-types';
@@ -86,10 +89,14 @@
 	const tabs = $derived(
 		Array.from({ length: tabCount }, (_, i): SamplerSlot | null => edgeItems(edge)[i] ?? null)
 	);
-	/** Pinned, sounding or edited tabs stay popped. */
-	const isHeld = (s: SamplerSlot | null): boolean =>
-		s !== null &&
-		(isPinned(s.slot_id) || slotPhase(s.slot_id) !== 'free' || sampler.editing === s.slot_id);
+	/** Pinned or edited tabs keep their full card. */
+	const isKept = (s: SamplerSlot | null): boolean =>
+		s !== null && (isPinned(s.slot_id) || sampler.editing === s.slot_id);
+	/** A sounding tab follows the engine's voice (armed, playing, previewing), never a local guess. */
+	const isSounding = (s: SamplerSlot | null): boolean =>
+		s !== null && slotPhase(s.slot_id) !== 'free';
+	/** Kept or sounding tabs stay visible (also while the sampler is switched off). */
+	const isHeld = (s: SamplerSlot | null): boolean => isKept(s) || isSounding(s);
 	/** Per tab: shown by this edge's query and filters (empty slots always count as matching). */
 	const matches = $derived(tabs.map((s) => s === null || slotMatchesEdge(edge, s)));
 	/** Per tab: another tab of this edge is in the edit modal, so this one settles (mock `.editing`). */
@@ -113,7 +120,14 @@
 	);
 	/** Hover tip (mock `d.title`): ref, title (and its source when renamed), cue label, description. */
 	const tabTip = (ref: string, s: SamplerSlot): string =>
-		`${ref}  ${displayName(s)}${s.name ? ` (from ${s.title})` : ''} . ${cueLabel(s)}${s.description ? `\n${s.description}` : ''}`;
+		`${ref}  ${displayName(s)}${s.name ? ` (from ${s.title})` : ''} . ${cueLabel(s)}${s.description ? `\n${s.description}` : ''}${playedTip(s.slot_id)}`;
+	/** The tooltip line for a slot played this session; empty for one that was not. */
+	const playedTip = (id: string): string => {
+		const at = sampler.played[id];
+		return at === undefined
+			? ''
+			: `\n${playedToneText(slotPlayedTone(id), sampler.tracksGoneBy - at)}`;
+	};
 
 	let root: HTMLDivElement | undefined = $state();
 	let modal: EditSampleModal | undefined = $state();
@@ -133,12 +147,13 @@
 		if (fromEdge(p.x) <= 14 && !awake) armed.value = false;
 	}
 
-	/** Returns true while this edge still needs animation frames. */
-	export function step(t: number, dt: number, p: Pointer): boolean {
+	/** Returns true while this edge still needs animation frames; `revealOpen` false keeps the pointer from waking it. */
+	export function step(t: number, dt: number, p: Pointer, revealOpen = true): boolean {
 		const fe = fromEdge(p.x);
 		// Store flips (arrows, wheel, keys, show all) stamp flipAt on the frame clock.
 		motion.flipT = sampler.edges[edge].flipAt;
-		const held = tabs.map(isHeld);
+		const held = tabs.map(isKept);
+		const strip = tabs.map(isSounding);
 		const filled = tabs.map((s) => s !== null);
 
 		const widthsIn = [...widths];
@@ -157,12 +172,14 @@
 			t,
 			appDrag: sampler.drag !== null,
 			held,
+			strip,
 			filled,
 			matches,
 			editingOther,
 			searchOpen,
 			hold:
 				sampler.edges[edge].searchFocus || namingSet !== null || editSlot !== null || compatOpen,
+			revealOpen,
 			params,
 			reduceMotion,
 			dtMs: dt,
@@ -175,10 +192,11 @@
 		widths = [...motion.widths];
 		if (motion.awake) sampler.lastEdge = edge;
 
-		const keysAwake = awake || held.some(Boolean);
+		const keysAwake = awake || held.some(Boolean) || strip.some(Boolean);
 		if (sampler.edges[edge].awake !== keysAwake) sampler.edges[edge].awake = keysAwake;
-		root?.classList.toggle('awake', keysAwake);
-		root?.classList.toggle('asleep', !keysAwake);
+		// The numbers and top tab follow engagement only: a sounding tab shows just its strip.
+		root?.classList.toggle('awake', awake);
+		root?.classList.toggle('asleep', !awake);
 		if (headEl) {
 			headEl.style.width = `${headW.toFixed(1)}px`;
 			headEl.classList.toggle('rest', headW < REST_CLASS_W);
@@ -191,11 +209,16 @@
 			el.style.setProperty('--reveal', controlsReveal(w).toFixed(2));
 			el.style.setProperty('--treveal', titleReveal(w).toFixed(2));
 			el.classList.toggle('rest', w < REST_CLASS_W);
+			// A sounding tab far from the pointer on an awake edge is also just its strip (item 11).
+			el.classList.toggle(
+				'strip',
+				strip[i] === true && held[i] !== true && (!awake || w <= HELD_STRIP_W + 1)
+			);
 			const slot = tabs[i];
 			if (slot) paintPlayhead(el, slot.slot_id);
 		}
 		const previewing = modal?.paint() ?? false;
-		return motion.needsFrame || held.some(Boolean) || previewing;
+		return motion.needsFrame || strip.some(Boolean) || previewing;
 	}
 
 	/** Move a sounding tab's waveform playhead to its voice's place in the pass (transform only). */
@@ -287,6 +310,10 @@
 					class:dim={!matches[i]}
 					class:droptarget={isDropTarget(i)}
 					class:justdropped={sampler.justDropped === slot.slot_id}
+					class:played-fresh={slotPlayedTone(slot.slot_id) === 'fresh'}
+					class:played-fading={slotPlayedTone(slot.slot_id) === 'fading'}
+					class:played-stale={slotPlayedTone(slot.slot_id) === 'stale'}
+					data-played={slotPlayedTone(slot.slot_id)}
 					style:top="{i * tabH}px"
 					style:height="{tabH - 3}px"
 					style:--cue={slot.color}
@@ -299,7 +326,25 @@
 					use:selectorNode={{ id: edgeSamplerPadSelectorId(edge, i), kind: 'leaf', enabled: true }}
 				>
 					<i class="edge"></i>
-					<span class="num">{String(i + 1).padStart(2, '0')}</span>
+					{#if slotPlayedTone(slot.slot_id) !== 'none'}
+						<span class="num"
+							>{String(i + 1).padStart(2, '0')}<svg
+								class="pmark"
+								viewBox="0 0 10 10"
+								aria-hidden="true"
+								data-testid="edge-tab-played-mark"
+								>{#if slotPlayedTone(slot.slot_id) === 'fresh'}<path
+										d="M1.5 5.2l2.3 2.3 4.7-5"
+									/>{:else if slotPlayedTone(slot.slot_id) === 'fading'}<circle
+										cx="5"
+										cy="5"
+										r="3"
+									/>{:else}<path d="M2 2l6 6M8 2l-6 6" />{/if}</svg
+							></span
+						>
+					{:else}
+						<span class="num">{String(i + 1).padStart(2, '0')}</span>
+					{/if}
 					<EdgeTab {edge} {slot} guard={guardFor(i)} />
 				</div>
 			{:else}
@@ -328,14 +373,17 @@
 		<SetNameDialog {edge} set={namingSet} onclose={() => (namingSetId = null)} />
 	{/if}
 	{#if editSlot}
-		<EditSampleModal
-			bind:this={modal}
-			{edge}
-			slot={editSlot}
-			anchorY={HEAD_H + 4 + Math.max(0, editIndex) * tabH + tabH / 2}
-			areaHeight={height}
-			onclose={() => openSlotEditor(null)}
-		/>
+		<!-- One live mix session per slot (EDGESAMP-16448): a different slot is a fresh page. -->
+		{#key editSlot.slot_id}
+			<EditSampleModal
+				bind:this={modal}
+				{edge}
+				slot={editSlot}
+				anchorY={HEAD_H + 4 + Math.max(0, editIndex) * tabH + tabH / 2}
+				areaHeight={height}
+				onclose={() => openSlotEditor(null)}
+			/>
+		{/key}
 	{/if}
 </div>
 
@@ -419,6 +467,46 @@
 	.wslot:global(.rest) .edge {
 		width: 3px;
 		opacity: 0.5;
+	}
+	/* Played this session (item 3): tint, number colour and a mark shape, never colour alone.
+	 * Before the playing rules so a sounding tab still reads as playing. */
+	.wslot.played-fresh {
+		background: color-mix(in srgb, var(--es-ok) 24%, var(--es-tab-bg));
+	}
+	.wslot.played-fading {
+		background: color-mix(in srgb, var(--es-ok) 10%, var(--es-tab-bg));
+	}
+	.wslot.played-stale {
+		background: color-mix(in srgb, var(--es-bad) 16%, var(--es-tab-bg));
+	}
+	.wslot.played-fresh .num,
+	.wslot.played-fading .num {
+		color: var(--es-ok);
+	}
+	.wslot.played-stale .num {
+		color: var(--es-bad);
+	}
+	/* The mark sits above the number (column), so neither covers the other. */
+	.wslot.played-fresh .num,
+	.wslot.played-fading .num,
+	.wslot.played-stale .num {
+		flex-direction: column;
+		gap: 1px;
+		line-height: 1;
+	}
+	.pmark {
+		order: -1;
+		flex: none;
+		width: 8px;
+		height: 8px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.wslot.played-fading .pmark {
+		opacity: 0.75;
 	}
 	/* Tab states (mock section "Tab states"); playheads and the dimmed row live in EdgeTab. */
 	.wslot.armed {
@@ -507,6 +595,10 @@
 	}
 	.edge-wave:global(.awake) .num {
 		opacity: 1;
+	}
+	/* Only the tabs near the pointer carry a number; resting tabs stay a bare line (item 11). */
+	.edge-wave:global(.awake) .wslot:global(.rest) .num {
+		opacity: 0;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.num {

@@ -2,7 +2,7 @@
 
 A Trunk draft has no author body: Trunk writes a banner that links the PRs in the batch and
 the PRs ahead of it whose changes the draft's tree also carries ("depends on the changes
-from"). Bundle merges ((private path)) run one selected set per bundle, so the
+from"). Bundle merges (private-path-redacted) run one selected set per bundle, so the
 declarations those PRs made at their own heads must reach the bundle run: their `CI-Tests:`
 modules join the bundle's selection, and their `CI-Wide-Reason:` lines are the bundle's
 written reasons for the selection guard. Found by Sol's review of PR #7598 (two P1s).

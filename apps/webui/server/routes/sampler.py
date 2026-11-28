@@ -1,6 +1,6 @@
 """Edge sampler routes: the ranked, paged catalogue, slot edits, captures, sets, pins and clips (EDGESAMP-01..03, 15, 19, 20).
 
-Spec: ``(private path)`` sections 3.2 (slot, vector), 3.4 (ranking), 7.4 (drag a loop in, sets, pins,
+Spec: ``private-path-redacted`` sections 3.2 (slot, vector), 3.4 (ranking), 7.4 (drag a loop in, sets, pins,
 edit) and 10 (parity).
 Wire contract: ``apps/webui/frontend/src/lib/player/sampler/sampler-types.ts`` (snake_case).
 
@@ -11,6 +11,7 @@ Wire contract: ``apps/webui/frontend/src/lib/player/sampler/sampler-types.ts`` (
   * ``DELETE /api/v1/sampler/slots/{slot_id}`` -> 204, captures only (409 NOT_A_CAPTURE for cue slots)
   * ``GET /api/v1/sampler/sets``             -> {sets: SetMeta[]}
   * ``PUT /api/v1/sampler/sets/{set_id}``    -> SetMeta
+  * ``DELETE /api/v1/sampler/sets/{set_id}`` -> 204; 404 SET_NOT_FOUND for an unknown id
   * ``GET /api/v1/sampler/pins``             -> {pins: slot_id[]} (oldest first)
   * ``PUT /api/v1/sampler/pins/{slot_id}``   {pinned} -> {pins}; pinning an unknown slot is 404
   * ``GET /api/v1/sampler/clips/{slot_id}``  -> audio/flac, region + 20 ms guard, X-Guard-Ms
@@ -60,12 +61,14 @@ Mini-PRD:
 
 from __future__ import annotations
 
+import time
 from contextlib import suppress
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
+from apps.shared import startup_timeline
 from apps.shared.events import publish
 from apps.shared.state import db as state_db
 from apps.shared.state import sampler_banks, sampler_captures, sampler_store
@@ -74,7 +77,7 @@ from apps.shared.state.sync_stamp import canonical_now
 from ..backend import StateBackend
 from ..deps import get_read_state
 from ..sampler_bank_models import BanksPut, BanksView, CaptureStored
-from ..sampler_catalogue import build_catalogue
+from ..sampler_catalogue import build_catalogue, drop_last_session_catalogue
 from ..sampler_classic_clips import classic_clip, is_classic
 from ..sampler_clips import ClipPart, cached_clip, rendered_clip, serve_clip
 from ..sampler_core import (
@@ -109,7 +112,9 @@ def list_slots(
     master_key: str | None = None,
 ) -> dict[str, Any]:
     """One page of the ranked slot catalogue, its total, skipped_no_grid and rekordbox's status."""
+    started = time.perf_counter()
     cat = build_catalogue(request, backend)
+    startup_timeline.mark("sampler_first_listing", build_s=f"{time.perf_counter() - started:.1f}", slots=len(cat.slots))
     slots = [s for s in cat.slots if matches_query(s, q)] if q else cat.slots
     # Only sort=crate reads the playlists: the other orders never pay for the library's crate walk.
     crate_of = crate_positions(sources_for(request).crates(request, backend)) if sort == "crate" else {}
@@ -123,13 +128,15 @@ def list_slots(
 
 
 def _find_slot(request: Request, backend: StateBackend, slot_id: str) -> dict[str, Any]:
-    for slot in build_catalogue(request, backend).slots:
-        if slot["slot_id"] == slot_id:
-            return slot
+    slot = build_catalogue(request, backend).slot_by_id.get(slot_id)
+    if slot is not None:
+        return slot
     raise HTTPException(status_code=404, detail={"code": "SLOT_NOT_FOUND", "message": f"no sampler slot {slot_id}"})
 
 
 def _published(stable_id: str) -> None:
+    # A stored slot changed: the last session's catalogue must never answer a listing again.
+    drop_last_session_catalogue()
     publish("library.changed", {"kind": "sampler", "ids": [stable_id]})
 
 
@@ -141,11 +148,17 @@ def get_slot(slot_id: str, request: Request, backend: ReadState) -> dict[str, An
 
 @router.patch("/slots/{slot_id}")
 def patch_slot(slot_id: str, body: SlotPatch, request: Request, backend: ReadState) -> dict[str, Any]:
-    """Save a slot's name, description and settings (an omitted field keeps its value; an empty name clears it)."""
+    """Save a slot's name, description, settings and vector (an omitted field keeps its value; an empty name
+    clears the name, a null vector clears the saved vector back to the original)."""
     slot = _find_slot(request, backend, slot_id)
     name = (body.name or None) if body.name is not None else slot["name"]
     description = body.description if body.description is not None else slot["description"]
     settings = body.settings.model_dump() if body.settings is not None else slot["settings"]
+    if "vector" in body.model_fields_set:
+        saved_vector = body.vector.model_dump() if body.vector is not None else None
+    elif "vector" not in body.model_fields_set:
+        stored = sampler_store.load_all(state_db_path(request)).get(slot["stable_id"])
+        saved_vector = (stored.meta.get(slot_id, {}) if stored else {}).get("vector")
     sampler_store.upsert_meta(
         state_db_path(request),
         slot_id,
@@ -153,9 +166,12 @@ def patch_slot(slot_id: str, body: SlotPatch, request: Request, backend: ReadSta
         name=name,
         description=description,
         settings=settings,
+        vector=saved_vector,
         updated_at=canonical_now(),
     )
     _published(slot["stable_id"])
+    if "vector" in body.model_fields_set:
+        return _find_slot(request, backend, slot_id)  # the vector's original lives in the catalogue
     # Only the three written fields change, so the second catalogue build is skipped.
     return {**slot, "name": name, "description": description, "settings": settings}
 
@@ -259,6 +275,14 @@ def put_set(set_id: str, body: SetPut, request: Request) -> dict[str, Any]:
         slot_ids=body.slot_ids,
         updated_at=canonical_now(),
     )
+
+
+@router.delete("/sets/{set_id}", status_code=204)
+def delete_set(set_id: str, request: Request) -> Response:
+    """Delete one stored set (its slots stay); an unknown id is 404 SET_NOT_FOUND."""
+    if not sampler_store.delete_set(state_db_path(request), set_id):
+        raise HTTPException(status_code=404, detail={"code": "SET_NOT_FOUND", "message": f"no stored set {set_id}"})
+    return Response(status_code=204)
 
 
 @router.get("/pins")

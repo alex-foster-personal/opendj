@@ -52,7 +52,7 @@ def load_reserved_ids(data_dir: Path) -> frozenset[str]:
 #: route last served it, with no explicit deck-open call required. Chosen
 #: as a generous multiple of a normal DJ set length so a long-running
 #: session's decks are never evicted between two real loads of the same
-#: track; see (private path)
+#: track; see private-path-redacted
 #: Addendum 3 for the full rationale.
 OPEN_DECK_SERVED_TTL_S: float = 6 * 3600.0  # 6 hours
 

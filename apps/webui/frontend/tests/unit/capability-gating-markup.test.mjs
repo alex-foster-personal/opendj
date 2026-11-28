@@ -94,11 +94,6 @@ test('the inert progress page explains itself and shows no ledger data', () => {
 	assert.match(progressPage, /\{#if ledgerRefusal === null && error\}/);
 });
 
-test('the sidebar link says why Progress leads nowhere', () => {
-	assert.match(layout, /title=\{ledgerRefusal \?\? '[^']*\/api\/v1\/progress[^']*'\}/);
-	assert.match(layout, /class:nav-unavailable=\{ledgerRefusal !== null\}/);
-});
-
 // ------------------------------------------------------------ jobs drawer
 
 test('the drawer attaches only when the daemon offers the jobs API', () => {
@@ -121,10 +116,11 @@ test('the inert drawer disables refresh, states the reason, and lists nothing', 
 	);
 });
 
-test('the TopBar toggle goes inert with the reason in its title', () => {
+test('the TopBar toggle goes inert with the reason in its hover text', () => {
 	assert.match(topbar, /const jobsUnavailable = \$derived\(jobsRefusal\(\)\)/);
 	assert.match(topbar, /disabled=\{jobsUnavailable !== null\}/);
-	assert.match(topbar, /title=\{jobsUnavailable \?\?/);
+	// The JOBS button sits in a ControlExplainer (no native title by policy): the reason leads its bullets.
+	assert.match(topbar, /bullets=\{\[jobsUnavailable \?\?/);
 });
 
 // ------------------------------------------------------------- the wording

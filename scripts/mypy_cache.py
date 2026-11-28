@@ -2,7 +2,7 @@
 
 The gate's mypy invocation is expensive cold and cheap warm. CI's checkout
 wipes the workspace `.mypy_cache/` every run, so the ratchet paid full price
-twice inside `(private path)` as well. This module keys a cache
+twice inside `private-path-redacted` as well. This module keys a cache
 directory outside the workspace on the mypy pin plus the `[tool.mypy]` block,
 and refuses a stale directory when that key drifts.
 """

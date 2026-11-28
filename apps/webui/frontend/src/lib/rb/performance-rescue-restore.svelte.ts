@@ -46,7 +46,9 @@ export const reloadResume = $state<{
 	offer: ReloadResumeOffer | null;
 	error: string | null;
 	auto_play_on: boolean;
-}>({ offer: null, error: null, auto_play_on: false });
+	/** SETREC-15677: the recording a restart closed, asked about in the same banner. */
+	recording_continue: { session_id: string; interrupted_at: string } | null;
+}>({ offer: null, error: null, auto_play_on: false, recording_continue: null });
 
 export interface RescueRestoreDeps {
 	now?: () => number;

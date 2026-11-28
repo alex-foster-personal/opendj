@@ -109,8 +109,9 @@
  * win: fetchWall did not move (before 233ms; after 218ms, and 270/235ms on
  * earlier runs of a larger version of this change), i.e. run-to-run spread,
  * not an effect. The bench fixture is two generated tracks, so its whole boot
- * burst does not establish latency improvement on a real library. One
- * fewer request against a single-worker daemon is the banked result.
+ * burst is ~530ms against the ~3579ms a real 8000-row library produces, and
+ * contention at that scale sits under the machine's noise floor. One fewer
+ * request against a single-worker daemon is the banked result.
  *
  * Requirements (mini-PRD):
  *   OK  two concurrent callers of one key issue ONE underlying request.

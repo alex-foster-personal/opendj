@@ -3,7 +3,7 @@
 //! One actor (`engine::Engine`) owns playback state. The UI, MIDI, agents and
 //! the CLI are equal senders into its mailbox (`protocol`), and it runs on a
 //! device clock, a wall clock, or a fake clock (`serve`, `offline`). See
-//! `(private path)` for the decisions.
+//! `private-path-redacted` for the decisions.
 
 #[cfg(feature = "device")]
 pub mod capture;
@@ -28,6 +28,7 @@ pub mod plan;
 pub mod protocol;
 pub mod record;
 pub mod serve;
+pub mod shadow_lock;
 pub mod stretch;
 pub mod waveform;
 pub mod wav;

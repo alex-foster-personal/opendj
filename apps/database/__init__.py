@@ -1,6 +1,6 @@
 """State DB documentation: authored source of truth + generated per-machine copy.
 
-Two-file pattern ((private path) section 2, D3):
+Two-file pattern (private-path-redacted section 2, D3):
 - ``apps/database/AGENTS.md`` -- hand-authored, git-tracked, includes the
   verbatim founding brief. Read this first.
 - ``<data-root>/state/AGENTS.md`` -- generated next to the live DB by
@@ -9,7 +9,7 @@ Two-file pattern ((private path) section 2, D3):
   the DB file so it cannot drift from a schema it never saw.
 
 This package does NOT own the schema. ``apps/shared/state/schema.py``
-remains the only schema authority ((private path) D2); this package
+remains the only schema authority (private-path-redacted D2); this package
 only documents it, via :func:`regenerate_agents_md_if_writable` below and
 the CLI at ``python -m apps.database.generate_agents_md``.
 """

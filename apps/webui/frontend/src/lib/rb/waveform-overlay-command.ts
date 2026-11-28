@@ -2,7 +2,7 @@
  * WAVEQS-8348e (issue #8343): the `set_waveform_overlay` command's domain. The
  * waveform quick-settings popover's on/off rows that had no bus command of
  * their own (sections, lyrics on the waveform, lyrics while hover-scrubbing,
- * the radial jog waveform, hot/memory/loop cue markers, vocal_lane blue bars) each map to the one
+ * the radial jog waveform, hot/memory/loop cue markers, vocal_lane blue bars, DECKUX-16564 click_beats and click_phrases master click lines) each map to the one
  * prefs setter the Settings overlay already calls, so the popover, Settings,
  * `opendj set_waveform_overlay` and POST /api/v1/performance/commands all land
  * on the same persisted pref.
@@ -15,7 +15,9 @@ export const WAVEFORM_BOOL_OVERLAYS = [
 	'hot_cues',
 	'memory_cues',
 	'loop_cues',
-	'vocal_lane'
+	'vocal_lane',
+	'click_beats',
+	'click_phrases'
 ] as const;
 export type WaveformBoolOverlay = (typeof WAVEFORM_BOOL_OVERLAYS)[number];
 /** issue #10244: grid_lines takes a value (beats_bars|bars|off), not a switch. */

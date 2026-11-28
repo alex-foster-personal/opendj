@@ -59,37 +59,49 @@ function _round(value: number): number {
 	return Math.round(value * 100) / 100;
 }
 
-function _point(radius: number, degrees: number): string {
+/** A point on the wheel; `scale` maps the 260 px design box to the drawn size (1 = the library panel). */
+function _point(radius: number, degrees: number, scale = 1): string {
 	const radians = (degrees * Math.PI) / 180;
-	return `${_round(CENTER + radius * Math.cos(radians))} ${_round(CENTER + radius * Math.sin(radians))}`;
+	const center = CENTER * scale;
+	const r = radius * scale;
+	return `${_round(center + r * Math.cos(radians))} ${_round(center + r * Math.sin(radians))}`;
 }
 
 /** Angular gap between neighbouring segments, in degrees. */
 const SEGMENT_GAP_DEG = 1.2;
 
-function _sectorPath(number: number, outer: number, inner: number): string {
+function _sectorPath(number: number, outer: number, inner: number, scale = 1): string {
 	const start = number * 30 - 105 + SEGMENT_GAP_DEG / 2;
 	const end = start + 30 - SEGMENT_GAP_DEG;
+	const ro = _round(outer * scale);
+	const ri = _round(inner * scale);
 	return (
-		`M${_point(outer, start)} A${outer} ${outer} 0 0 1 ${_point(outer, end)}` +
-		` L${_point(inner, end)} A${inner} ${inner} 0 0 0 ${_point(inner, start)} Z`
+		`M${_point(outer, start, scale)} A${ro} ${ro} 0 0 1 ${_point(outer, end, scale)}` +
+		` L${_point(inner, end, scale)} A${ri} ${ri} 0 0 0 ${_point(inner, start, scale)} Z`
 	);
 }
 
-export function libraryKeyWheelSegments(): LibraryKeyWheelSegment[] {
+/** The 24 wheel segments drawn in a `size` px box (default: the library panel's 260 px). */
+export function libraryKeyWheelSegments(size = LIBRARY_KEY_WHEEL_SIZE): LibraryKeyWheelSegment[] {
+	if (!Number.isFinite(size) || size <= 0) {
+		throw new RangeError(
+			`libraryKeyWheelSegments: size must be finite and above 0, got ${String(size)}`
+		);
+	}
+	const scale = size / LIBRARY_KEY_WHEEL_SIZE;
 	const segments: LibraryKeyWheelSegment[] = [];
 	for (let number = 1; number <= 12; number += 1) {
 		for (const mode of ['B', 'A'] as const) {
 			const { outer, inner } = RINGS[mode];
 			const middle = (outer + inner) / 2;
-			const [labelX, labelY] = _point(middle, number * 30 - 90)
+			const [labelX, labelY] = _point(middle, number * 30 - 90, scale)
 				.split(' ')
 				.map(Number);
 			segments.push({
 				code: `${number}${mode}`,
 				number,
 				mode,
-				path: _sectorPath(number, outer, inner),
+				path: _sectorPath(number, outer, inner, scale),
 				labelX,
 				labelY
 			});
@@ -175,6 +187,41 @@ export function compatibleLibraryKeys(reference: string): string[] {
 	return LIBRARY_KEY_WHEEL_ORDER.filter((candidate) =>
 		camelotRulesAllow(reference, candidate, COMPATIBLE_FILTER_DEFAULTS.rules)
 	);
+}
+
+export type InspectorKeySegmentState = 'current' | 'lit' | 'dim';
+
+export interface InspectorKeyWheelSegment extends LibraryKeyWheelSegment {
+	state: InspectorKeySegmentState;
+	fill: string;
+	opacity: number;
+	/** Present only when the wheel has a key: picks this segment's key. */
+	activate?: () => void;
+}
+
+/** The read-only Track Inspector wheel (issue #10405): the track's key current, its
+ * compatible keys (`compatibleLibraryKeys`) lit, the rest dim. A track with no key is an
+ * inert wheel: nothing lit and no segment can be picked. */
+export function inspectorKeyWheelModel(
+	trackKey: string | null,
+	size: number,
+	onpick?: (key: string) => void
+): { title: string; segments: InspectorKeyWheelSegment[] } {
+	const parsed = parseCamelotKey(trackKey);
+	const current = parsed === null ? null : `${parsed.number}${parsed.mode}`;
+	const lit = new Set(current === null ? [] : compatibleLibraryKeys(current));
+	const segments = libraryKeyWheelSegments(size).map((segment) => {
+		const state: InspectorKeySegmentState =
+			segment.code === current ? 'current' : lit.has(segment.code) ? 'lit' : 'dim';
+		return {
+			...segment,
+			state,
+			fill: libraryKeySegmentFill(segment.number, segment.mode),
+			opacity: libraryKeySegmentOpacity(state !== 'dim', true),
+			...(current === null ? {} : { activate: () => onpick?.(segment.code) })
+		};
+	});
+	return { title: current === null ? 'No key' : `Key ${current}`, segments };
 }
 
 export interface LibraryKeyFilterDeckSlice {

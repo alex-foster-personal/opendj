@@ -58,7 +58,7 @@ jobs:
     steps:
       # Pre-checkout hygiene for the persistent self-hosted workspace (#1338):
       # the same block every self-hosted job carries, pinned identical by
-      # (private path). On the hosted
+      # tests/quality/test_workspace_ownership_hygiene.py. On the hosted
       # fallback the workspace is fresh and the step is a no-op scan.
       - name: Reclaim workspace ownership before checkout
         run: |

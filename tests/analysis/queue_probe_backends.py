@@ -52,18 +52,18 @@ def _sleep_if_asked() -> None:
 
 
 def _beatgrid_payload() -> dict[str, object]:
-    return {
-        "beats": [
+    from tests.fixtures.beatgrid_lane_payload import beatgrid_payload
+
+    return beatgrid_payload(
+        bpm=128.0,
+        beats=[
             {"n": (i % 4) + 1, "bpm": 128.0, "t": round(i * 0.46875, 5)}
             for i in range(8)
         ],
-        "bpm": 128.0,
-        "bpm_confidence": 0.9,
-        "octave_reason": "probe: fixed",
-        "first_downbeat_s": 0.0,
-        "tempo_changes": [],
-        "static_grid_untrusted": False,
-    }
+        first_downbeat_s=0.0,
+        beats_per_bar_status="unmeasured",
+        static_grid_untrusted=False,
+    )
 
 
 def _key_payload() -> dict[str, object]:

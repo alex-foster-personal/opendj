@@ -21,6 +21,7 @@ import {
 	buildBeatFxFilterKernel,
 	type BeatFxFilterClock
 } from '../beat-fx-filter-kernel';
+import { TRIPLET_CYCLE_BEATS } from '../../mod-fx-lfo';
 import { beatDivisionToMs } from '../time-fx-catalog';
 import { RecordingKernelHost, type BeatFxKernel } from './kernel-host';
 import { registerBeatFxEffect } from './registry';
@@ -67,7 +68,8 @@ registerBeatFxEffect({
 	builtOnMain: true,
 	usesDivision: true,
 	assertDivisionAllowed: (beats, bpm) => {
-		assertBeatFxFilterBeats(beats);
+		// The LFO runs on a TIME clock, so a triplet cycle (issue #10016) plays like any division.
+		if (!(TRIPLET_CYCLE_BEATS as readonly number[]).includes(beats)) assertBeatFxFilterBeats(beats);
 		assertBeatFxFilterTimeMs(beatDivisionToMs(beats, bpm));
 	},
 	createHost: () => new RecordingKernelHost('filter'),

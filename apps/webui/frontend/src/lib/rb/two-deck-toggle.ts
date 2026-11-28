@@ -11,7 +11,8 @@
  */
 import {
 	DECK_LAYOUT_LESS_CHORD,
-	DECK_LAYOUT_MORE_CHORD
+	DECK_LAYOUT_MORE_CHORD,
+	DECK_LAYOUT_TOGGLE_CHORD
 } from '$lib/components/rb/hotkeys/hotkeys-registry';
 import type { DeckLayoutMode } from './deck-layout-prefs';
 
@@ -26,7 +27,7 @@ interface TwoDeckToggleView {
 }
 
 export function describeTwoDeckToggle(mode: DeckLayoutMode): TwoDeckToggleView {
-	const shortcuts = `${DECK_LAYOUT_LESS_CHORD} for 2 decks, ${DECK_LAYOUT_MORE_CHORD} for 4 decks`;
+	const shortcuts = `${DECK_LAYOUT_TOGGLE_CHORD} flips, ${DECK_LAYOUT_LESS_CHORD} for 2 decks, ${DECK_LAYOUT_MORE_CHORD} for 4 decks`;
 	if (mode === 'less') {
 		return {
 			pressed: true,

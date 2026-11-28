@@ -17,18 +17,14 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 // the markup never gates deck 1-4 behind a conditional and that the CSS
 // collapse rules are scoped to strips/rows 3 and 4 only.
 
-const MIXER = fileURLToPath(
-	new URL('../../src/lib/components/rb/Mixer.svelte', import.meta.url)
-);
+const MIXER = fileURLToPath(new URL('../../src/lib/components/rb/Mixer.svelte', import.meta.url));
 const WAVESTACK = fileURLToPath(
 	new URL('../../src/lib/components/rb/WaveformStack.svelte', import.meta.url)
 );
 const PERF_PAGE = fileURLToPath(
 	new URL('../../src/routes/performance/+page.svelte', import.meta.url)
 );
-const HOTKEYS = fileURLToPath(
-	new URL('../../src/lib/rb/deck-layout-hotkeys.ts', import.meta.url)
-);
+const HOTKEYS = fileURLToPath(new URL('../../src/lib/rb/deck-layout-hotkeys.ts', import.meta.url));
 
 class FakeHTMLElement {
 	constructor(tagName, { isContentEditable = false } = {}) {
@@ -37,46 +33,43 @@ class FakeHTMLElement {
 	}
 }
 
-test(
-	'if LESS stops deck 3/4 audio or removes agent control instead of only hiding chrome then the pin is broken',
-	async () => {
-		const mixerSource = readFileSync(MIXER, 'utf8');
-		const wavestackSource = readFileSync(WAVESTACK, 'utf8');
-		const pageSource = readFileSync(PERF_PAGE, 'utf8');
+test('if LESS stops deck 3/4 audio or removes agent control instead of only hiding chrome then the pin is broken', async () => {
+	const mixerSource = readFileSync(MIXER, 'utf8');
+	const wavestackSource = readFileSync(WAVESTACK, 'utf8');
+	const pageSource = readFileSync(PERF_PAGE, 'utf8');
 
-		// All four Deck instances are unconditional markup - no {#if}/{#each
-		// over a filtered list} gates deck 1-4 out of the tree. The route
-		// still renders exactly the same four <Deck deckId={N} /> tags LESS
-		// or MORE.
-		for (const id of [1, 2, 3, 4]) {
-			assert.match(
-				pageSource,
-				new RegExp(`<Deck deckId=\\{${id}\\}\\s*/>`),
-				`Deck ${id} must be unconditionally mounted, not gated behind an {#if}`
-			);
-		}
-		assert.ok(
-			!/\{#if[^}]*deck_layout[^}]*\}\s*<Deck/.test(pageSource),
-			'no {#if deck_layout...} may wrap a <Deck> - decks must stay mounted in both modes'
-		);
-
-		// Mixer keeps all four channel strips in the DOM (STRIP_ORDER is a
-		// static 4-entry array, never filtered by deck_layout) - LESS only
-		// changes their CSS collapse state.
-		assert.match(mixerSource, /STRIP_ORDER: DeckId\[\] = \[3, 1, 2, 4\]/);
-		assert.ok(
-			!/STRIP_ORDER\.filter/.test(mixerSource),
-			'STRIP_ORDER must never be filtered by deck_layout - all 4 strips stay mounted'
-		);
-
-		// WaveformStack keeps all four wave rows in the DOM the same way.
-		assert.match(wavestackSource, /deckIds: DeckId\[\] = \[1, 2, 3, 4\]/);
-		assert.ok(
-			!/deckIds\.filter/.test(wavestackSource),
-			'deckIds must never be filtered by deck_layout - all 4 wave rows stay mounted'
+	// All four Deck instances are unconditional markup - no {#if}/{#each
+	// over a filtered list} gates deck 1-4 out of the tree. The route
+	// still renders exactly the same four <Deck deckId={N} /> tags LESS
+	// or MORE.
+	for (const id of [1, 2, 3, 4]) {
+		assert.match(
+			pageSource,
+			new RegExp(`<Deck deckId=\\{${id}\\}\\s*/>`),
+			`Deck ${id} must be unconditionally mounted, not gated behind an {#if}`
 		);
 	}
-);
+	assert.ok(
+		!/\{#if[^}]*deck_layout[^}]*\}\s*<Deck/.test(pageSource),
+		'no {#if deck_layout...} may wrap a <Deck> - decks must stay mounted in both modes'
+	);
+
+	// Mixer keeps all four channel strips in the DOM (STRIP_ORDER is a
+	// static 4-entry array, never filtered by deck_layout) - LESS only
+	// changes their CSS collapse state.
+	assert.match(mixerSource, /STRIP_ORDER: DeckId\[\] = \[3, 1, 2, 4\]/);
+	assert.ok(
+		!/STRIP_ORDER\.filter/.test(mixerSource),
+		'STRIP_ORDER must never be filtered by deck_layout - all 4 strips stay mounted'
+	);
+
+	// WaveformStack keeps all four wave rows in the DOM the same way.
+	assert.match(wavestackSource, /deckIds: DeckId\[\] = \[1, 2, 3, 4\]/);
+	assert.ok(
+		!/deckIds\.filter/.test(wavestackSource),
+		'deckIds must never be filtered by deck_layout - all 4 wave rows stay mounted'
+	);
+});
 
 test('Mixer collapses only strips 3/4 (STRIP_ORDER columns 0 and 3) in LESS, expanding 1/2', () => {
 	const source = readFileSync(MIXER, 'utf8');
@@ -133,21 +126,33 @@ test('resolveDeckLayoutHotkeyMode maps Cmd/Ctrl+2 -> less and Cmd/Ctrl+4 -> more
 	const mod = await loadTypeScriptModule('src/lib/rb/deck-layout-hotkeys.ts');
 
 	assert.equal(
-		mod.resolveDeckLayoutHotkeyMode({ key: '2', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: null }, { settingsOpen: false }),
+		mod.resolveDeckLayoutHotkeyMode(
+			{ key: '2', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: null },
+			{ settingsOpen: false }
+		),
 		'less'
 	);
 	assert.equal(
-		mod.resolveDeckLayoutHotkeyMode({ key: '4', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, target: null }, { settingsOpen: false }),
+		mod.resolveDeckLayoutHotkeyMode(
+			{ key: '4', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, target: null },
+			{ settingsOpen: false }
+		),
 		'more'
 	);
 	// bare digits (no modifier) do nothing
 	assert.equal(
-		mod.resolveDeckLayoutHotkeyMode({ key: '2', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target: null }, { settingsOpen: false }),
+		mod.resolveDeckLayoutHotkeyMode(
+			{ key: '2', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target: null },
+			{ settingsOpen: false }
+		),
 		null
 	);
 	// unrelated digit with modifier does nothing
 	assert.equal(
-		mod.resolveDeckLayoutHotkeyMode({ key: '3', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: null }, { settingsOpen: false }),
+		mod.resolveDeckLayoutHotkeyMode(
+			{ key: '3', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: null },
+			{ settingsOpen: false }
+		),
 		null
 	);
 });
@@ -155,7 +160,10 @@ test('resolveDeckLayoutHotkeyMode maps Cmd/Ctrl+2 -> less and Cmd/Ctrl+4 -> more
 test('resolveDeckLayoutHotkeyMode is suppressed while the settings overlay is open', async () => {
 	const mod = await loadTypeScriptModule('src/lib/rb/deck-layout-hotkeys.ts');
 	assert.equal(
-		mod.resolveDeckLayoutHotkeyMode({ key: '2', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: null }, { settingsOpen: true }),
+		mod.resolveDeckLayoutHotkeyMode(
+			{ key: '2', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, target: null },
+			{ settingsOpen: true }
+		),
 		null
 	);
 });
@@ -207,10 +215,94 @@ test('installDeckLayoutHotkeys wires resolveDeckLayoutHotkeyMode to the persiste
 
 	const mod = await loadTypeScriptModule('src/lib/rb/deck-layout-hotkeys.ts');
 	const uninstall = mod.installDeckLayoutHotkeys();
-	assert.ok(listeners.has('keydown'), 'installDeckLayoutHotkeys must bind a window keydown listener');
+	assert.ok(
+		listeners.has('keydown'),
+		'installDeckLayoutHotkeys must bind a window keydown listener'
+	);
 
 	uninstall();
 	assert.ok(!listeners.has('keydown'), 'the returned cleanup must remove the keydown listener');
 
 	delete globalThis.window;
+});
+
+// DECKUX-15587: one bare key flips MORE and LESS.
+const BS = {
+	key: '\\',
+	code: 'Backslash',
+	metaKey: false,
+	ctrlKey: false,
+	altKey: false,
+	shiftKey: false,
+	target: null
+};
+
+test('if a bare Backslash does not flip the live layout both ways then the MORE/LESS toggle key is broken', async () => {
+	const mod = await loadTypeScriptModule('src/lib/rb/deck-layout-hotkeys.ts');
+	const opts = (current) => ({ settingsOpen: false, current, toggleChords: ['\\'] });
+	assert.equal(mod.resolveDeckLayoutHotkeyMode(BS, opts('more')), 'less');
+	assert.equal(mod.resolveDeckLayoutHotkeyMode(BS, opts('less')), 'more');
+	// Shift+Backslash (|) and Cmd+Backslash are different chords.
+	assert.equal(mod.resolveDeckLayoutHotkeyMode({ ...BS, shiftKey: true }, opts('more')), null);
+	assert.equal(mod.resolveDeckLayoutHotkeyMode({ ...BS, metaKey: true }, opts('more')), null);
+});
+
+test('if the toggle key flips while typing, with settings open, or after it was remapped away then it is broken', async () => {
+	const mod = await loadTypeScriptModule('src/lib/rb/deck-layout-hotkeys.ts');
+	globalThis.HTMLElement = FakeHTMLElement;
+	const input = new FakeHTMLElement('INPUT');
+	assert.equal(
+		mod.resolveDeckLayoutHotkeyMode(
+			{ ...BS, target: input },
+			{ settingsOpen: false, current: 'more', toggleChords: ['\\'] }
+		),
+		null
+	);
+	assert.equal(
+		mod.resolveDeckLayoutHotkeyMode(BS, {
+			settingsOpen: true,
+			current: 'more',
+			toggleChords: ['\\']
+		}),
+		null
+	);
+	// Remapped to another chord (or owned by the keymap runtime): this listener must not also flip.
+	assert.equal(
+		mod.resolveDeckLayoutHotkeyMode(BS, { settingsOpen: false, current: 'more', toggleChords: [] }),
+		null
+	);
+	assert.equal(
+		mod.resolveDeckLayoutHotkeyMode(
+			{ ...BS, key: 't', code: 'KeyT' },
+			{ settingsOpen: false, current: 'more', toggleChords: ['T'] }
+		),
+		'less'
+	);
+});
+
+test('if the toggle is not a remappable keymap command bound to Backslash in the Open DJ preset and listed in the shortcuts overlay then it is broken', async () => {
+	const commands = await loadTypeScriptModule('src/lib/keyboard/keymap-commands.ts');
+	assert.ok(
+		commands.keymapCommandById('layout.deck_toggle'),
+		'layout.deck_toggle must be a keymap command'
+	);
+	assert.deepEqual(commands.keymapCommandTarget('layout.deck_toggle'), {
+		kind: 'legacy',
+		name: 'layout.deck_toggle'
+	});
+	const preset = readFileSync(
+		fileURLToPath(new URL('../../src/lib/keyboard/presets/opendj.ts', import.meta.url)),
+		'utf8'
+	);
+	assert.match(preset, /'layout\.deck_toggle': \['\\\\'\]/);
+	const registry = await loadTypeScriptModule('src/lib/components/rb/hotkeys/hotkeys-registry.ts');
+	assert.equal(registry.DECK_LAYOUT_TOGGLE_CHORD, '\\');
+	const runtime = readFileSync(
+		fileURLToPath(new URL('../../src/lib/keyboard/keymap-runtime.svelte.ts', import.meta.url)),
+		'utf8'
+	);
+	assert.match(
+		runtime,
+		/case 'layout\.deck_toggle':\s*setDeckLayoutMode\(flippedDeckLayout\(uiPrefs\.deck_layout\)\)/
+	);
 });

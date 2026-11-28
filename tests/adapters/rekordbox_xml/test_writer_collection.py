@@ -142,20 +142,23 @@ def test_orphaned_parent_refused(tmp_path: Path) -> None:
         _plan(db)
 
 
-def test_sets_not_exported_and_pathless_track_counted(tmp_path: Path) -> None:
+def test_sets_exported_and_pathless_track_counted(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     ids = add_tracks(db, 2)
-    add_node(db, "s", "Friday set", "set", None, 0)
+    add_node(db, "p", "P", "playlist", None, 0)
+    add_node(db, "s", "Friday set", "set", "p", 0)
     add_members(db, "s", ids)
     conn = open_rw(db, apply_schema=False)
     with conn:
         conn.execute("UPDATE tracks SET file_path = NULL WHERE stable_id = ?", (ids[1],))
     conn.close()
     export = _plan(db)
-    assert (export.track_count, export.skipped_no_location, export.tree) == (1, 1, ())
+    assert (export.track_count, export.skipped_no_location, export.playlist_count) == (1, 1, 2)
     export.close()
     parsed = read_rekordbox_xml(_export(db, tmp_path / "o.xml"))
-    assert len(parsed.library.tracks) == 1 and parsed.library.playlists == ()
+    assert len(parsed.library.tracks) == 1
+    assert parsed.library.playlists[1].children[0].name == "P • Friday set"
+    assert len(parsed.library.playlists[1].children[0].track_ids) == 1
 
 
 @pytest.mark.parametrize("path", ["/Volumes/Invented DJ/a b%c#d é.mp3", "C:/Music/a b.mp3", "//nas/share/a.mp3"])

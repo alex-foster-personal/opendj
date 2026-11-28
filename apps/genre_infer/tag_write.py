@@ -37,6 +37,7 @@ from apps.shared.hashing import sha256_file_hex
 from apps.shared.tag_writer import read_tags
 
 from . import findings, store
+from .clock import utc_now_iso_seconds
 
 # Raw ADTS .aac has no MP4 container to hold a tag: not supported (refused, never guessed).
 SUPPORTED_SUFFIXES: tuple[str, ...] = (".mp3", ".flac", ".m4a", ".mp4", ".ogg", ".opus")
@@ -185,7 +186,7 @@ def write_genre(
                 genre,
                 provider,
                 str(backup),
-                datetime.now(UTC).isoformat(timespec="seconds"),
+                utc_now_iso_seconds(),
                 sha256_file_hex(staged),
             ),
         )
@@ -208,7 +209,7 @@ def write_genre(
 def _mark_undone(conn: sqlite3.Connection, write_id: int) -> None:
     conn.execute(
         "UPDATE genre_tag_writes SET undone_at = ? WHERE id = ?",
-        (datetime.now(UTC).isoformat(timespec="seconds"), write_id),
+        (utc_now_iso_seconds(), write_id),
     )
     conn.commit()
 

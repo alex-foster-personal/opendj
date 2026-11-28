@@ -106,6 +106,9 @@ def test_compute_routes_run_from_the_payload(packaged: Path, monkeypatch: pytest
     monkeypatch.setattr("apps.stems.local_gate.local_stems_gate", lambda: None)
     monkeypatch.setattr("apps.cloud.stem_source.resolve_stem_hydration_source", lambda _d: None)
     argv = stems_job.build_argv({"stable_ids": [SID], "tier": "M"})
+    if executor == "local" and os.name == "posix":
+        assert argv[:3] == ["nice", "-n", "10"]
+        argv = argv[3:]
     _assert_runs_from_payload(argv, packaged)
 
 

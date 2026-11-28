@@ -6,6 +6,8 @@ import importlib.util
 import os
 from typing import TYPE_CHECKING
 
+from apps.shared.nonshippable_guard import NONSHIPPABLE_ENV as _SHARED_NONSHIPPABLE_ENV
+
 from .base import BackendNonshippable
 
 if TYPE_CHECKING:
@@ -19,7 +21,7 @@ DEFAULT_BACKEND: str = "librosa"
 #: NATIVE-08. Set to "1" to select a backend named in ``NONSHIPPABLE_BACKENDS``.
 #: Never set for a shipped build; a CI bench job that needs one of these
 #: backends sets it for that job only.
-NONSHIPPABLE_ENV: str = "MDT_BENCH_NONSHIPPABLE"
+NONSHIPPABLE_ENV: str = _SHARED_NONSHIPPABLE_ENV
 
 #: Backends the registry refuses to resolve without ``NONSHIPPABLE_ENV=1``,
 #: keyed by name with the licensing reason ``get_backend`` raises verbatim.
@@ -42,7 +44,7 @@ NONSHIPPABLE_BACKENDS: dict[str, str] = {
 #: from :mod:`apps.analysis.backends.own_beatgrid`, because this branch decides
 #: whether to import that module: importing it to learn its name would defeat
 #: the laziness the whole function exists for. The two are held equal by
-#: ``(private path)``.
+#: ``private-path-redacted``.
 OWN_BEATGRID_BACKEND: str = "own_beatgrid.backfill"
 
 #: The own key backfill producer, spelled out for the identical reason and

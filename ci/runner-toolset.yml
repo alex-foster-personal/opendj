@@ -3,16 +3,16 @@
 # runner-images `toolset.json`: one declarative manifest, applied by
 # configuration management, kept complete by a test.
 #
-# Decision record: (private path)
+# Decision record: private-path-redacted
 #
-# Supersedes: the per-item tool list in (private path)
+# Supersedes: the per-item tool list in private-path-redacted
 #   "Self-hosted runner provisioning" (now redirected here; its items stay only
 #   as the record of WHY each entry exists). The Ansible CI-host playbook's and
 #   the host audit's own tool lists live outside this repo and move to reading
-#   this file as a follow-up ((private path)).
+#   this file as a follow-up (private-path-redacted).
 #
 # Consumers (read this file, never a copy of it):
-#   - (private path): scans workflows, the scripts
+#   - private-path-redacted: scans workflows, the scripts
 #     and justfile/Makefile recipes they call, and tests/, and fails when CI uses
 #     an executable, apt package or Playwright browser not declared here.
 #   - tests/scripts/test_runner_toolset_cargo.py: fails when a tracked Cargo.lock
@@ -94,7 +94,7 @@
 #
 # ----- deliberately NOT here: host configuration ----------------------------
 # Checked by scripts/ci_runner_host_audit.sh (host-config, not tools), per
-# (private path) "Self-hosted runner provisioning":
+# private-path-redacted "Self-hosted runner provisioning":
 #   item 1  non-root runner account with NOPASSWD sudo
 #   item 2  AGENT_TOOLSDIRECTORY in <runner>/.env, owned by the runner user
 #   item 4  filesystem mtime tick (informational; fixed test-side)

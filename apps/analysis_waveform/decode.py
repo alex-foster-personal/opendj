@@ -37,7 +37,7 @@ dB/octave. One section (12 dB/oct) leaks a 12 kHz tone into the "mid" band at
 0.11 of full scale and a 60 Hz tone at 0.090, either of which draws a visible
 mid bar that is not there; cascading squares those to 0.004 and 0.008.
 ``FILTER_SECTIONS`` is the knob, and the experiment log in
-``specs/native-analysis-v1.md`` records what each value scored, including the
+``private-path-redacted`` records what each value scored, including the
 measurement showing the cheaper filter is not measurably cheaper.
 
 **Sample rate: 44.1 kHz, not the 8 kHz the mono decoder used.** The high band is
@@ -47,13 +47,18 @@ column density exact: 44100 / 294 = 150.0 columns/s on the nose, where 8000/53
 was 150.94.
 
 **One ffmpeg process, three bands.** The three band chains are merged into one
-3-channel interleaved s16le stream (``amerge``), so a track is decoded once, not
-three times. Channel order is input order: low, mid, high. That ordering is not
-taken on trust - ``tests/analysis_waveform/test_band_split.py`` puts a distinct
-tone in each band and fails if any of them lands in the wrong column.
+3-channel interleaved float stream (``amerge`` on ``fltp``, emitted as ``f32le``),
+so a track is decoded once, not three times. Channel order is input order: low,
+mid, high. That ordering is not taken on trust -
+``tests/analysis_waveform/test_band_split.py`` puts a distinct tone in each band
+and fails if any of them lands in the wrong column.
 
-PCM is never buffered whole: 44.1 kHz x 3 channels x 2 bytes is 265 KB per
-second of audio (an hour is 950 MB), so the reduction consumes ffmpeg's stdout
+Peak bytes are taken from filtered float amplitude with +6 dBFS headroom (255 =
++6 dBFS linear, same mapping in the Rust engine). Filter overshoot from loud
+masters therefore does not clip in the column before the UI sees it.
+
+PCM is never buffered whole: 44.1 kHz x 3 channels x 4 bytes is 529 KB per
+second of audio (an hour is 1.9 GB), so the reduction consumes ffmpeg's stdout
 in fixed chunks and keeps only the uint8 peak columns - 450 bytes per second of
 audio, 1.6 MB for that same hour.
 """
@@ -79,8 +84,8 @@ BAND_NAMES: tuple[str, str, str] = ("low", "mid", "high")
 # stdout is consumed in chunks; only the uint8 peak columns are retained.
 READ_CHUNK_BYTES: int = 1 << 20
 
-_PEAK_SCALE: int = 255  # int16 |amplitude| >> 7, so a full-scale sine hits 255
-_INT16_MAX: int = 32_767
+_PEAK_SCALE: int = 255  # peak column ceiling; 255 = +6 dBFS on the linear scale
+_PCM_BYTES_PER_SAMPLE: int = 4  # interleaved float32 per band sample
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,16 +105,20 @@ class DecodeProfile:
 
     # Full CD rate, so the > 4 kHz band exists at all (see the module docstring).
     sample_rate_hz: int = 44_100
-    # Target detail density for the locally decoded lane and ANLZ display.
-    # Private-library sampling evidence is unavailable in this public copy.
+    # Matches the rekordbox PWV3/PWV7 detail density (measured 150.98 columns/s
+    # over 197 mapped tracks on this library, Tue 8 Sep 2026), so a locally
+    # decoded lane and an ANLZ lane draw at the same scale.
     detail_columns_per_s: int = 150
-    # Target preview length; this is configuration, not a published census.
+    # Matches the rekordbox PWV6 preview length (measured: 1200 columns on 391
+    # of 400 sampled mapped tracks, the other 9 having no .2EX at all).
     overview_columns: int = 1200
     band_count: int = 3
     crossover_low_hz: int = 200
     crossover_high_hz: int = 4_000
     # Cascaded 2-pole Butterworth sections per edge: 2 sections = 24 dB/octave.
     filter_sections: int = 2
+    #: Linear amplitude at which a peak column reads 255 (0 dBFS is 1.0).
+    peak_headroom_db: float = 6.0
     timeout_s: float = 180.0
 
     @property
@@ -118,8 +127,12 @@ class DecodeProfile:
         return self.sample_rate_hz // self.detail_columns_per_s
 
     @property
+    def peak_full_scale_linear(self) -> float:
+        return 10 ** (self.peak_headroom_db / 20.0)
+
+    @property
     def frame_bytes(self) -> int:
-        return self.band_count * 2
+        return self.band_count * _PCM_BYTES_PER_SAMPLE
 
     @property
     def column_bytes(self) -> int:
@@ -174,27 +187,31 @@ class LocalDecodeUnavailable(Exception):
 # ----- streaming peak reduction -----------------------------------------------
 
 
+def _amplitude_to_peak_bytes(amplitude: np.ndarray, profile: DecodeProfile) -> np.ndarray:
+    """Map filtered linear |amplitude| to uint8; 255 = ``profile.peak_headroom_db`` dBFS."""
+    scaled = np.round(amplitude * (_PEAK_SCALE / profile.peak_full_scale_linear))
+    return np.clip(scaled, 0, _PEAK_SCALE).astype(np.uint8)
+
+
 def _column_peaks(block: bytes, profile: DecodeProfile) -> np.ndarray:
     """Peak byte per band per whole column in ``block`` (a multiple of column_bytes).
 
     The stream is frame-interleaved (low, mid, high, low, mid, high, ...), so a
     column is ``samples_per_column`` frames and the max runs down the frame axis.
     """
-    samples = np.frombuffer(block, dtype="<i2").reshape(
+    samples = np.frombuffer(block, dtype="<f4").reshape(
         -1, profile.samples_per_column, profile.band_count
     )
-    # -32768 has no positive int16 twin; clamp before the shift so one sample
-    # cannot wrap a column to 0.
-    amplitude = np.minimum(np.abs(samples.astype(np.int32)), _INT16_MAX)
-    return (amplitude.max(axis=1) >> 7).astype(np.uint8)
+    amplitude = np.abs(samples.astype(np.float64))
+    return _amplitude_to_peak_bytes(amplitude.max(axis=1), profile)
 
 
 def _tail_peak(block: bytes, profile: DecodeProfile) -> np.ndarray:
     """One final column for a short tail. Real samples, never padded to width."""
     usable = len(block) - len(block) % profile.frame_bytes
-    samples = np.frombuffer(block[:usable], dtype="<i2").reshape(-1, profile.band_count)
-    amplitude = np.minimum(np.abs(samples.astype(np.int32)), _INT16_MAX)
-    return (amplitude.max(axis=0, keepdims=True) >> 7).astype(np.uint8)
+    samples = np.frombuffer(block[:usable], dtype="<f4").reshape(-1, profile.band_count)
+    amplitude = np.abs(samples.astype(np.float64))
+    return _amplitude_to_peak_bytes(amplitude.max(axis=0, keepdims=True), profile)
 
 
 def _reduce_stream(
@@ -306,6 +323,33 @@ def decoder_mode() -> str:
     return os.environ.get(DECODER_ENV, "auto").strip().lower() or "auto"
 
 
+def _checkout_engine_source() -> str | None:
+    """Where the resolver finds ``odj-audio`` here, or None without one."""
+    from apps.shared.odj_audio_binary import OdjAudioUnavailable, find_binary
+    from apps.shared.platform_paths import PROJECT_ROOT
+
+    try:
+        return find_binary(os.environ, PROJECT_ROOT).source
+    except OdjAudioUnavailable:
+        return None
+
+
+def _auto_decoder_order(suffix: str, engine_source: str | None) -> tuple[Decoder, Decoder]:
+    """Auto's preference order for a lowercased file ``suffix``.
+
+    Edit-list containers keep ffmpeg first (encoder delay). Otherwise auto
+    prefers the engine, except for WAV when the checkout build is debug-only:
+    pytest shards often compile a fresh debug odj-audio mid-job, and on Linux
+    that profile has read ~half-scale on mono calibration sines (issue #6281)
+    while system ffmpeg matches the release engine.
+    """
+    if suffix in EDIT_LIST_SUFFIXES:
+        return ("ffmpeg", "engine")
+    elif suffix == ".wav" and engine_source == "repo-debug":
+        return ("ffmpeg", "engine")
+    return ("engine", "ffmpeg")
+
+
 def select_decoder(path: Path) -> Decoder:
     """Which decoder will produce ``path``'s peaks, or raise with why none can.
 
@@ -324,9 +368,7 @@ def select_decoder(path: Path) -> Decoder:
         resolve_ffmpeg()
         return "ffmpeg"
     reasons: list[str] = []
-    order: tuple[Decoder, Decoder] = (
-        ("ffmpeg", "engine") if path.suffix.lower() in EDIT_LIST_SUFFIXES else ("engine", "ffmpeg")
-    )
+    order = _auto_decoder_order(path.suffix.lower(), _checkout_engine_source())
     for name in order:
         try:
             resolve_engine() if name == "engine" else resolve_ffmpeg()
@@ -494,7 +536,7 @@ def _decode_peaks_ffmpeg(path: Path, profile: DecodeProfile) -> np.ndarray:
         "-i", str(path),
         "-filter_complex", band_filter_graph(profile),
         "-map", "[out]",
-        "-f", "s16le", "-acodec", "pcm_s16le",
+        "-f", "f32le", "-acodec", "pcm_f32le",
         "-ar", str(profile.sample_rate_hz),
         "-",
     ]

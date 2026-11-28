@@ -22,6 +22,8 @@ try:
         ZIP_ASSET,
         _gh,
         _log,
+        _importer_bundle_names,
+        _importer_sibling_assets,
         _releases,
         _sha256,
         _tag_ok,
@@ -37,6 +39,8 @@ except ImportError:
         SHARED,
         ZIP_ASSET,
         _gh,
+        _importer_bundle_names,
+        _importer_sibling_assets,
         _log,
         _releases,
         _sha256,
@@ -92,7 +96,14 @@ def _read_meta(d: Path) -> dict | None:
 
 
 def _complete(d: Path) -> bool:
-    return (d / IMPORTER_ASSET).exists() and (meta := _read_meta(d)) is not None and _whole_zip(d, meta)
+    entry = d / IMPORTER_ASSET
+    if not entry.is_file():
+        return False
+    for name in _importer_sibling_assets(entry):
+        if not (d / name).is_file():
+            return False
+    meta = _read_meta(d)
+    return meta is not None and _whole_zip(d, meta)
 
 
 def _whole_zip(d: Path, meta: dict) -> bool:
@@ -143,7 +154,7 @@ def _resolve(tag: str | None) -> tuple[str, Path]:
         if _complete(src):
             if src != local:
                 local.mkdir(parents=True, exist_ok=True)
-                for n in (META_ASSET, IMPORTER_ASSET, ZIP_ASSET):
+                for n in (META_ASSET, ZIP_ASSET, *_importer_bundle_names(src)):
                     # A truncated local pack.json is replaced, never kept.
                     if not (local / n).exists() or (n == META_ASSET and _read_meta(local) is None):
                         _copy_atomic(src / n, local / n)
@@ -151,6 +162,13 @@ def _resolve(tag: str | None) -> tuple[str, Path]:
     rel = remote[tag]
     local.mkdir(parents=True, exist_ok=True)
     for n in (META_ASSET, IMPORTER_ASSET, ZIP_ASSET):
+        _log(f"downloading {tag}/{n}")
+        _fetch_asset(rel, n, local / n)
+    for n in sorted(
+        a["name"]
+        for a in rel["assets"]
+        if a["name"].endswith(".py") and a["name"].startswith("fixture_") and a["name"] != IMPORTER_ASSET
+    ):
         _log(f"downloading {tag}/{n}")
         _fetch_asset(rel, n, local / n)
     fetched = _read_meta(local)
@@ -169,7 +187,7 @@ def _resolve(tag: str | None) -> tuple[str, Path]:
     if SHARED.parent.is_dir() or (SHARED.is_relative_to(PROJECT_FILES) and PROJECT_FILES.is_dir()):
         try:
             (SHARED / tag).mkdir(parents=True, exist_ok=True)
-            for n in (IMPORTER_ASSET, ZIP_ASSET, META_ASSET):
+            for n in (META_ASSET, ZIP_ASSET, *_importer_bundle_names(local)):
                 _copy_atomic(local / n, SHARED / tag / n)
             _log(f"cached in {SHARED / tag} for other sessions in this project")
         except OSError as e:

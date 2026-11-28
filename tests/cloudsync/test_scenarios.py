@@ -1,5 +1,5 @@
 """Fast-lane pytest wrapper over every scenario in ``tests/cloudsync/scenarios/``
-(``(private path)`` point 3).
+(``private-path-redacted`` point 3).
 
 Each YAML file becomes one parametrized test id, run in sim mode -- N data
 dirs behind one in-process hub, the same non-mock pattern as

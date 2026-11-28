@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         # The shipped commit is not in this loop. That only matters if the commits the
         # loop lacks change what the app DOES: a ship-script or docs-only lane (e.g. the
-        # 4158f361 build of Wed 2 Sep 2026, one file under (private path)) runs
+        # 4158f361 build of Wed 2 Sep 2026, one file under private-path-redacted) runs
         # the same app code as main.
         missing_runtime = _runtime_paths_missing(head, shipped)
         if missing_runtime:

@@ -32,6 +32,7 @@ from apps.autodj.plan import (
     TransitionPlan,
     _value_at,
     cap_outgoing_fader,
+    crossfader_launch_refusal,
     handover_bar,
     hoistable,
     incoming_leads,
@@ -67,6 +68,9 @@ def control_command(deck: int | None, control: str, value: float) -> dict[str, A
         return {"type": control, "deck": deck, "value": value}
     if control in _STEM_BUS:
         return {"type": "stem_gain", "deck": deck, "stem": _STEM_BUS[control], "value": value}
+    if control in ("fx_echo", "fx_dry"):
+        # #9848: the outgoing deck's echo send and dry level (0..1); the page refuses them until #9847 builds both.
+        return {"type": control, "deck": deck, "value": value}
     raise ValueError(f"no bus command for control {control!r}")
 
 
@@ -88,6 +92,8 @@ def _action_command(event: PlanEvent) -> dict[str, Any]:
         return {"type": "play", "deck": event.deck, "playing": False}
     if event.name == "master":
         return {"type": "master", "deck": event.deck}
+    if event.name == "fx_reset":
+        return {"type": "fx_reset", "deck": event.deck}
     raise ValueError(f"unknown action {event.name!r}")
 
 
@@ -420,6 +426,14 @@ def keylock_decisions(
     return decisions, notes
 
 
+def _ensure_crossfader_launch_audible(plan: TransitionPlan, live: Mapping[str, Any] | None) -> None:
+    if live is None:
+        return
+    mixer = live_child(live, "mixer")
+    if reason := crossfader_launch_refusal(plan, mixer):
+        raise ValueError(reason)
+
+
 def compile_plan(
     plan: TransitionPlan,
     in_profile: TrackProfile,
@@ -457,6 +471,7 @@ def compile_plan(
     # AGENT-35: compile reads the live channels exactly as validation does, so a malformed fader, trim or low EQ on
     # either deck refuses the order (Sol P1 #7595), then caps the outgoing fader; without a live fader, say so.
     read_live_channels(plan, live)
+    _ensure_crossfader_launch_audible(plan, live)
     ceiling = live_outgoing_fader(plan, live)
     if ceiling is None:
         notes.append("no live outgoing fader in the mirror: outgoing fader levels are used as planned, uncapped")

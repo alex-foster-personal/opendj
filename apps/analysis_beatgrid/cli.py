@@ -62,9 +62,13 @@ def _bar_phase_fields(phase: BarPhase) -> dict[str, Any]:
 
 def _phase_summary(analysis: dict[str, Any]) -> str:
     """One human-readable clause for the bar phase, anomalies included."""
+    meter = (
+        f"beats/bar {analysis['beats_per_bar']} ({analysis['beats_per_bar_status']}), "
+    )
     if analysis["bar_phase_unestablished"]:
-        return f"NO BAR PHASE ({analysis['bar_phase_reason']})"
+        return f"{meter}NO BAR PHASE ({analysis['bar_phase_reason']})"
     return (
+        f"{meter}"
         f"bar phase from {analysis['n_backprojected_beats']} pickup beat(s), "
         f"{analysis['n_bars_over_length']} long / "
         f"{analysis['n_bars_under_length']} short bar(s), "

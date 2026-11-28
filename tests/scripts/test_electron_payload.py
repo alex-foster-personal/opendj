@@ -20,7 +20,11 @@ from __future__ import annotations
 
 import json
 import os
+import platform
+import shutil
 import stat
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -48,13 +52,18 @@ def _stage(root: Path, *, audio_executable: bool = True) -> Path:
     return staged
 
 
-def _placeholder(root: Path) -> Path:
-    resources = root / "linux-unpacked" / "resources"
+def _placeholder(root: Path, *, host: str | None = None, machine: str | None = None) -> Path:
+    resources = electron_payload.packed_resources_dir(
+        root,
+        sys.platform if host is None else host,
+        platform.machine() if machine is None else machine,
+    )
     (resources / "payload").mkdir(parents=True)
     (resources / "payload" / "README.md").write_text("placeholder\n", encoding="utf-8")
     return resources
 
 
+@pytest.mark.requirement("OPS-14929")
 @POSIX_ONLY
 def test_linux_install_copies_executables_and_keeps_symlinks(tmp_path: Path) -> None:
     resources = _placeholder(tmp_path)
@@ -68,6 +77,7 @@ def test_linux_install_copies_executables_and_keeps_symlinks(tmp_path: Path) -> 
     assert not (target / "README.md").exists()
 
 
+@pytest.mark.requirement("OPS-14929")
 @POSIX_ONLY
 def test_install_refuses_a_payload_dir_that_is_not_the_placeholder(tmp_path: Path) -> None:
     resources = _placeholder(tmp_path)
@@ -86,45 +96,179 @@ def test_install_refuses_a_stage_whose_audio_engine_is_not_executable(tmp_path: 
 
 
 HEAD_SHA = "a" * 40
+OTHER_SHA = "b" * 40
 
 
 def _manifest(staged: Path, sha: object) -> None:
     (staged / "manifest.json").write_text(json.dumps({"identity": {"git_sha_full": sha}}), encoding="utf-8")
 
 
+def _stub_packed_shell(monkeypatch: pytest.MonkeyPatch, sha: object) -> None:
+    """Synthesized ASAR dependency response; the stamp parser remains real code."""
+
+    def read(_asar: Path, inner: str) -> bytes:
+        assert inner == electron_payload.SHELL_STAMP_IN_ASAR
+        return json.dumps({"git_sha_full": sha}).encode("utf-8")
+
+    monkeypatch.setattr(electron_payload, "read_asar_file", read)
+
+
+@pytest.mark.requirement("OPS-16710")
+@pytest.mark.parametrize(
+    "archive_bytes",
+    [
+        b"",
+        struct.pack("<4I", 0, 0, 0, 2) + b"{",
+        struct.pack("<4I", 0, 0, 0, 1) + b"\xff",
+        struct.pack("<4I", 0, 0, 0, 1) + b"{",
+    ],
+    ids=["truncated", "invalid-response", "malformed-utf8", "malformed-json"],
+)
+def test_real_asar_reader_rejects_truncated_or_malformed_archives(tmp_path: Path, archive_bytes: bytes) -> None:
+    """[if] packed ASAR bytes are malformed [then] shell reading refuses, [else stop]."""
+    archive = tmp_path / "app.asar"
+    archive.write_bytes(archive_bytes)
+    with pytest.raises(electron_payload.AsarError):
+        electron_payload.read_asar_file(archive, electron_payload.SHELL_STAMP_IN_ASAR)
+
+
+@pytest.mark.requirement("OPS-16710")
+def test_packed_shell_stamp_failures_are_controlled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the archive or stamp is unusable [then] install refuses, [else stop]."""
+    resources = _placeholder(tmp_path)
+    cases: list[tuple[str, object]] = [
+        ("missing archive", FileNotFoundError("app.asar")),
+        ("missing member", electron_payload.AsarError("dist/build-identity.json is not in app.asar")),
+        ("non-object", b"[]"),
+        ("missing identity", b"{}"),
+        ("non-string identity", b'{"git_sha_full": 7}'),
+    ]
+    for label, response in cases:
+        resources = _placeholder(tmp_path / label.replace(" ", "-"))
+        if isinstance(response, BaseException):
+
+            def fail(_asar: Path, _inner: str, error: BaseException = response) -> bytes:
+                raise error
+
+            monkeypatch.setattr(electron_payload, "read_asar_file", fail)
+        else:
+            monkeypatch.setattr(electron_payload, "read_asar_file", lambda _asar, _inner, data=response: data)
+        with pytest.raises(electron_payload.PayloadInstallError):
+            electron_payload.install_payload(resources, tmp_path / "stage", "linux", expected_sha=HEAD_SHA)
+
+
+def _asar_module() -> Path:
+    found = sorted(
+        (electron_payload.REPO_ROOT / "apps/desktop/electron/node_modules/.pnpm").glob(
+            "@electron+asar@*/node_modules/@electron/asar"
+        )
+    )
+    node = shutil.which("node")
+    if not found or node is None:
+        missing = "node" if node is None else "@electron/asar"
+        pytest.skip(
+            f"UNAVAILABLE: {missing} is missing, so the real app.asar stamp check did not run; "
+            "needs node and @electron/asar from apps/desktop/electron/node_modules"
+        )
+    return found[-1]
+
+
+def _write_packed_shell(resources: Path, sha: str, *, include_stamp: bool = True) -> None:
+    module = _asar_module()
+    source = resources.parent / "asar-source"
+    (source / "dist").mkdir(parents=True)
+    if include_stamp:
+        (source / "dist" / "build-identity.json").write_text(json.dumps({"git_sha_full": sha}), encoding="utf-8")
+    script = "require(process.argv[1]).createPackage(process.argv[2], process.argv[3]).catch((e) => { console.error(e); process.exit(1); });"
+    node = shutil.which("node")
+    assert node is not None
+    subprocess.run([node, "-e", script, str(module), str(source), str(resources / "app.asar")], check=True, timeout=60)
+
+
+@pytest.mark.requirement("OPS-16710")
 @POSIX_ONLY
-def test_install_takes_a_stage_built_from_this_commit(tmp_path: Path) -> None:
+def test_shell_stamp_is_checked_before_stage_validation_or_temp_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] shell stamp is stale [then] refusal preserves the placeholder, [else stop]."""
     resources = _placeholder(tmp_path)
     staged = _stage(tmp_path)
     _manifest(staged, HEAD_SHA)
+    readme = resources / "payload" / "README.md"
+    readme_before = readme.read_bytes()
+    _stub_packed_shell(monkeypatch, OTHER_SHA)
+    with pytest.raises(electron_payload.PayloadInstallError, match=f"says '{OTHER_SHA}', expected {HEAD_SHA}"):
+        electron_payload.install_payload(resources, staged, "linux", expected_sha=HEAD_SHA)
+    assert sorted(p.name for p in (resources / "payload").iterdir()) == ["README.md"]
+    assert readme.read_bytes() == readme_before
+    assert not (resources / electron_payload.PAYLOAD_INSTALLING).exists()
+
+
+@pytest.mark.requirement("OPS-16710")
+def test_shell_refusal_does_not_clean_existing_install_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] shell stamp is stale [then] existing install temp survives, [else stop]."""
+    resources = _placeholder(tmp_path)
+    temp = resources / electron_payload.PAYLOAD_INSTALLING
+    temp.mkdir()
+    (temp / "sentinel").write_text("keep", encoding="utf-8")
+    staged = tmp_path / "stage-without-manifest"
+    staged.mkdir()
+    _stub_packed_shell(monkeypatch, OTHER_SHA)
+    with pytest.raises(electron_payload.PayloadInstallError, match=f"expected {HEAD_SHA}"):
+        electron_payload.install_payload(resources, staged, "linux", expected_sha=HEAD_SHA)
+    assert (temp / "sentinel").read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.requirement("OPS-16710")
+@pytest.mark.parametrize("stamp", [None, 7])
+def test_shell_stamp_without_a_string_identity_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stamp: object
+) -> None:
+    """[if] packed shell identity is absent or non-string [then] install refuses before swap, [else stop]."""
+    resources = _placeholder(tmp_path)
+    _stub_packed_shell(monkeypatch, stamp)
+    staged = tmp_path / "stage"
+    staged.mkdir()
+    with pytest.raises(electron_payload.PayloadInstallError, match="missing or non-string"):
+        electron_payload.install_payload(resources, staged, "linux", expected_sha=HEAD_SHA)
+    assert sorted(p.name for p in (resources / "payload").iterdir()) == ["README.md"]
+
+
+@POSIX_ONLY
+def test_install_takes_a_stage_built_from_this_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    resources = _placeholder(tmp_path)
+    staged = _stage(tmp_path)
+    _manifest(staged, HEAD_SHA)
+    _stub_packed_shell(monkeypatch, HEAD_SHA)
     target = electron_payload.install_payload(resources, staged, "linux", expected_sha=HEAD_SHA)
     assert (target / "manifest.json").is_file()
 
 
 @POSIX_ONLY
 @pytest.mark.parametrize("built", ["b" * 40, None, 7])
-def test_install_refuses_a_stale_or_unstamped_stage_and_deletes_nothing(tmp_path: Path, built: object) -> None:
+def test_install_refuses_a_stale_or_unstamped_stage_and_deletes_nothing(
+    tmp_path: Path, built: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A leftover out/payload-stage from another commit must never ship an old engine."""
     resources = _placeholder(tmp_path)
     staged = _stage(tmp_path)
     if built is not None:
         _manifest(staged, built)
+    _stub_packed_shell(monkeypatch, HEAD_SHA)
     with pytest.raises(electron_payload.PayloadInstallError, match=f"not {HEAD_SHA}"):
         electron_payload.install_payload(resources, staged, "linux", expected_sha=HEAD_SHA)
     assert sorted(p.name for p in (resources / "payload").iterdir()) == ["README.md"]
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="drives the CLI against the linux-unpacked layout")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the acceptance exercises the Linux module CLI")
 @pytest.mark.parametrize("matches_head", [True, False])
-def test_the_cli_ties_the_stage_to_the_checkout_head(tmp_path: Path, matches_head: bool) -> None:
+def test_the_cli_ties_the_stage_to_the_checkout_head(
+    tmp_path: Path, matches_head: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """main() is the documented Linux step: it must pass git's HEAD, so a stage
     from another commit fails the CLI and leaves the placeholder alone."""
-    import platform
-    import subprocess
-
-    if platform.machine().lower() in ("arm64", "aarch64"):
-        pytest.skip("the disposable layout below is linux-unpacked (x64)")
     import shutil
+    import subprocess
 
     git = shutil.which("git")
     assert git is not None, "git is not on PATH; this test reads the checkout's HEAD"
@@ -132,12 +276,60 @@ def test_the_cli_ties_the_stage_to_the_checkout_head(tmp_path: Path, matches_hea
         [git, "-C", str(electron_payload.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
     resources = _placeholder(tmp_path)
+    _stub_packed_shell(monkeypatch, head)
     staged = _stage(tmp_path)
     _manifest(staged, head if matches_head else "b" * 40)
     rc = electron_payload.main(["--staged", str(staged), "--out", str(tmp_path)])
     assert rc == (0 if matches_head else 1)
     listing = sorted(p.name for p in (resources / "payload").iterdir())
     assert (listing == ["README.md"]) is not matches_head, listing
+
+
+@pytest.mark.requirement("OPS-16710")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the acceptance exercises the Linux module CLI")
+@pytest.mark.parametrize(
+    ("shell_sha", "stage_sha", "include_stamp", "expected_rc", "diagnostic"),
+    [
+        (OTHER_SHA, HEAD_SHA, True, 1, "packed shell stamp"),
+        (HEAD_SHA, OTHER_SHA, True, 1, "payload-stage"),
+        (HEAD_SHA, HEAD_SHA, False, 1, "re-pack the shell"),
+        (HEAD_SHA, HEAD_SHA, True, 0, "[OK] payload installed"),
+    ],
+)
+def test_real_module_cli_binds_packed_shell_and_stage_to_head(
+    tmp_path: Path,
+    shell_sha: str,
+    stage_sha: str,
+    include_stamp: bool,
+    expected_rc: int,
+    diagnostic: str,
+) -> None:
+    """[if] shell and stage identities match HEAD [then] CLI installs, [else stop]."""
+    head = electron_payload.checkout_head()
+    resources = _placeholder(tmp_path)
+    if include_stamp:
+        _write_packed_shell(resources, head if shell_sha == HEAD_SHA else shell_sha)
+    else:
+        _write_packed_shell(resources, head, include_stamp=False)
+    staged = _stage(tmp_path)
+    _manifest(staged, head if stage_sha == HEAD_SHA else stage_sha)
+    proc = subprocess.run(
+        [sys.executable, "-m", "scripts.electron_payload", "--staged", str(staged), "--out", str(tmp_path)],
+        cwd=electron_payload.REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == expected_rc, proc.stdout + proc.stderr
+    assert diagnostic in (proc.stdout if expected_rc == 0 else proc.stderr)
+    listing = sorted(p.name for p in (resources / "payload").iterdir())
+    if expected_rc == 0:
+        assert (resources / "payload" / "manifest.json").is_file()
+        assert not (resources / electron_payload.PAYLOAD_INSTALLING).exists()
+    else:
+        assert listing == ["README.md"]
+        assert "[OK] payload installed" not in proc.stdout
 
 
 def test_install_refuses_a_stage_without_a_manifest(tmp_path: Path) -> None:
@@ -259,8 +451,9 @@ def test_ffmpeg_darwin_line_and_cache_key_are_unchanged() -> None:
     args = build_ffmpeg_lgpl.configure_args(build_ffmpeg_lgpl._PREFIX_PLACEHOLDER, "darwin")
     assert "--arch=arm64" in args and "--cc=clang" in args
     assert not any(arg.startswith("--extra-libs") for arg in args)
-    # The name the macOS cache already holds, computed from the pre-change module.
-    assert build_ffmpeg_lgpl.artifact_name(args) == "ffmpeg-9.0.2-soxr-0.1.3-lgpl-341981e17a22"
+    # The name the macOS cache holds. It moves only when the configure line does: the sampler
+    # filters and flac (6779e965b5, #15119) and the aac encoder and adts muxer (245a8c8059).
+    assert build_ffmpeg_lgpl.artifact_name(args) == "ffmpeg-9.0.2-soxr-0.1.3-lgpl-dec08077c7ae"
 
 
 def test_ffmpeg_linux_line_links_libm_and_names_no_macos_flag() -> None:
@@ -295,6 +488,66 @@ def test_off_darwin_both_library_bars_report_unknown_not_clean() -> None:
     assert fresh.linked_libraries_scanned is None
     assert fresh.link_scan.startswith("UNKNOWN:") and "linux" in fresh.link_scan
     assert fresh.runtime_load_scan.startswith("UNKNOWN:") and "linux" in fresh.runtime_load_scan
+
+
+@pytest.mark.requirement("OPS-14929")
+@POSIX_ONLY
+def test_copytree_failure_leaves_the_placeholder_readme_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] copytree raises while copying to the sibling temp [then] payload stays README-only, [else stop]."""
+
+    def boom(_src: Path, _dst: Path, **_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copytree", boom)
+    resources = _placeholder(tmp_path)
+    with pytest.raises(OSError):
+        electron_payload.install_payload(resources, _stage(tmp_path), "linux")
+    assert sorted(p.name for p in (resources / "payload").iterdir()) == ["README.md"]
+    assert not (resources / electron_payload.PAYLOAD_INSTALLING).exists()
+
+
+@pytest.mark.requirement("OPS-14929")
+@POSIX_ONLY
+def test_a_failed_packed_copy_check_leaves_the_placeholder_readme_only(tmp_path: Path) -> None:
+    """[if] the sibling temp copy loses an executable [then] the packed payload listing is README-only, [else stop]."""
+    outside = tmp_path / "odj-audio-outside-stage"
+    outside.write_text("#!/bin/sh\n", encoding="utf-8")
+    outside.chmod(0o755)
+    staged = _stage(tmp_path)
+    audio = staged / "bin" / "odj-audio"
+    audio.unlink()
+    audio.symlink_to(Path("..", "..", outside.name))
+    resources = _placeholder(tmp_path)
+    with pytest.raises(electron_payload.PayloadInstallError, match=r"the copy in .* lost executable bin/odj-audio"):
+        electron_payload.install_payload(resources, staged, "linux")
+    assert sorted(p.name for p in (resources / "payload").iterdir()) == ["README.md"]
+    assert not (resources / electron_payload.PAYLOAD_INSTALLING).exists()
+
+
+@pytest.mark.requirement("OPS-14929")
+@POSIX_ONLY
+def test_ditto_failure_after_temp_copy_leaves_placeholder_readme_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] ditto raises after staging to the sibling temp [then] the placeholder is unchanged, [else stop]."""
+    import subprocess
+
+    resources = _placeholder(tmp_path)
+    staged = _stage(tmp_path)
+    probe = staged / "bin" / "odj-output-probe"
+    probe.write_text("#!/bin/sh\n", encoding="utf-8")
+    probe.chmod(0o755)
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if cmd and Path(cmd[0]).name == "ditto":
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/ditto" if name == "ditto" else None)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(subprocess.CalledProcessError):
+        electron_payload.install_payload(resources, staged, "darwin")
+    assert sorted(p.name for p in (resources / "payload").iterdir()) == ["README.md"]
 
 
 @POSIX_ONLY

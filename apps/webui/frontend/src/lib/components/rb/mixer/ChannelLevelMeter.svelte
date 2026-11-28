@@ -19,11 +19,12 @@
 	 * Red means digital clipping at THIS point in the chain. It is not a
 	 * speaker-damage reading and must never be labelled as one: everything
 	 * downstream (master gain, OS volume, the interface, the amplifier) is
-	 * invisible from here. See (private path).
+	 * invisible from here. See private-path-redacted.
 	 */
-	import { onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 
 	import { peekDeckMeterReading } from '$lib/rb/audio-engine.svelte';
+	import type { MeterReading } from '$lib/rb/meter-tap';
 	import {
 		METER_FLOOR_DBFS,
 		clipHeldUntil,
@@ -38,11 +39,21 @@
 	interface Props {
 		// Derived rather than imported from deck-slots on purpose: this keeps one
 		// import edge off a module that is already near the fan-in allowance.
-		deckId: Parameters<typeof peekDeckMeterReading>[0];
+		deckId: Parameters<typeof peekDeckMeterReading>[0] | null;
 		playing?: boolean;
+		/** Another channel's reading (the sampler edit page's voice, EDGESAMP-16448); deckId null then. */
+		read?: () => Pick<MeterReading, 'heardDb' | 'heardClipSeq'>;
+		/** Accessible channel name when `read` stands in for a deck. */
+		channelLabel?: string;
 	}
 
-	let { deckId, playing = false }: Props = $props();
+	let { deckId, playing = false, read, channelLabel }: Props = $props();
+	const readNow = (): Pick<MeterReading, 'heardDb' | 'heardClipSeq'> => {
+		if (read !== undefined) return read();
+		if (deckId === null) throw new Error('ChannelLevelMeter needs a deckId or a read source');
+		return peekDeckMeterReading(deckId);
+	};
+	const ariaChannel = $derived(channelLabel ?? `channel ${deckId}`);
 
 	// #1475: the whole scale shifts so the by-ear captured level becomes the
 	// first red segment. `red_enabled` false (the default, uncalibrated case)
@@ -82,14 +93,15 @@
 			pipCursor.reset();
 			return;
 		}
-		pipCursor.activate(untrack(() => peekDeckMeterReading(deckId).heardClipSeq));
+		pipCursor.activate(untrack(() => readNow().heardClipSeq));
 		const tick = (now: number): void => {
-			const reading = peekDeckMeterReading(deckId);
-			// Orange/red segments follow the post-channel-fader tap (`db`), the
-			// same point the volume slider drives (pin `3dc62dbb909c`, issue
-			// #11321). The clip pip alone uses post-crossfader `heard` peaks
-			// (Sol P1, #6829) so a crossfader move never rewrites a latched clip.
-			const channelDb = reading.db;
+			const reading = readNow();
+			// Segments, readout, and the clip pip all follow the worklet's
+			// post-crossfader ballistic peak (`heardDb`), measured on the audio
+			// thread through the crossfader those samples played under (issue
+			// #11531). A main-thread crossfader move never rewrites a decaying
+			// bar. `?extroute=` decks meter at the tap (`heardDb` mirrors `db`).
+			const channelDb = reading.heardDb;
 			lit = segmentsLitFromDbfs(channelDb, thresholds);
 			db = channelDb;
 			// The pip holds like the tap's own latch, or a one-frame clip never
@@ -105,8 +117,6 @@
 		return () => cancelAnimationFrame(raf);
 	});
 
-	onDestroy(() => cancelAnimationFrame(raf));
-
 	// Every numeric readout carries what the number actually is, per house rule.
 	const readout = $derived(
 		db <= METER_FLOOR_DBFS ? 'silent' : `${db.toFixed(1)} dBFS${clipped ? ' - CLIPPING' : ''}`
@@ -117,12 +127,12 @@
 	class="rb-channel-level-meter"
 	class:clipped
 	role="meter"
-	aria-label={`channel ${deckId} level, post-EQ post-channel-fader`}
+	aria-label={`${ariaChannel} level, post-EQ post-fader through crossfader`}
 	aria-valuemin={METER_FLOOR_DBFS}
 	aria-valuemax={0}
 	aria-valuenow={db}
 	aria-valuetext={readout}
-	title={`Post-EQ, post-channel-fader level: ${readout}. Responds to trim, EQ, and the channel volume fader (pin 3dc62dbb909c). The clip pip alone follows the post-crossfader path. Red means digital clipping at this tap, not speaker risk.`}
+	title={`Post-EQ, post-fader level through the crossfader: ${readout}. Heard ballistics include trim, EQ, the channel fader, and the crossfader position frozen on the audio thread. Red means digital clipping on that heard path, not speaker risk.`}
 >
 	<!--
 		Keyed by index, not segment.threshold: a low red-calibration anchor clamps

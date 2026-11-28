@@ -29,6 +29,7 @@ _QUICK_DRAW_UNION = "export type QuickDrawActionId ="
 _FIELD = re.compile(r"^\| \{ (?P<body>.*?) \}$")
 _TYPE_FIELD = re.compile(r"^type: '(?P<type>[a-z_]+)'$")
 _LINE_COMMENT = re.compile(r"(^|\s)//.*$")
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/")
 # TypeScript field names are camelCase as often as snake_case (refuseIfMaster, stable_id).
 _FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\??$")
 
@@ -73,7 +74,9 @@ def _join_wrapped_member(first: str, rest: Iterator[str], source: Path) -> str:
             raise AssertionError(f"union member never closes in {source}: {first}")
         # A line comment between fields is dropped before joining: once joined, a `;`
         # inside it would split the comment and glue its tail onto the next field.
-        stripped = _LINE_COMMENT.sub("", line).strip()
+        # A block comment in front of a field (`/** ... */ vector?: ...`) is dropped too, or the
+        # field is read as the comment text and the wire validator looks narrower than it is.
+        stripped = _BLOCK_COMMENT.sub("", _LINE_COMMENT.sub("", line)).strip()
         if not stripped:
             continue
         pieces.append(stripped)

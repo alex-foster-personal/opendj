@@ -74,6 +74,10 @@ const ALLOWED_ANLZ_CALLERS = new Map([
 		'CUEOUT-6060: hands fetchAnlz to the snap chunk for one grid fetch per preview click or 500 ms hover dwell, cached per track, never per rendered row'
 	],
 	[
+		'lib/components/library/LibraryFocusWave.svelte',
+		'LIBWS-16145: one warm for the single focused row in the Library preview bar, after a 150 ms rest on it'
+	],
+	[
 		'lib/components/rb/deck/strip-anlz-prefetch.ts',
 		"StripWaveform's untracked warm-up; itself an entry point, so its callers are listed too"
 	]

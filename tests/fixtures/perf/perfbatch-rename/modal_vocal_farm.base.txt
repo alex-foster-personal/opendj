@@ -230,12 +230,12 @@ class Preset:
         }
 
 
-# Rungs 3..10 of (private path). Rung 3 is the default: it is the
+# Rungs 3..10 of scripts/bench/ladder.json. Rung 3 is the default: it is the
 # cheapest rung in the whole ladder AND sits inside the 0.748 dB band that
 # rungs 3-6 share, i.e. paying more buys nothing measurable.
 PRESETS: dict[str, Preset] = {
     # rung 0 = NOT a rung of the overlap ladder. hdemucs_mmi was never in
-    # (private path), so giving it a ladder position would invent a
+    # scripts/bench/ladder.json, so giving it a ladder position would invent a
     # measurement. It was chosen by the model shootout and the listening test
     # instead; see DEFAULT_PRESET below.
     "hdemucs_mmi-ov0.25": Preset("hdemucs_mmi-ov0.25", "hdemucs_mmi", 0.25, 0, 0),

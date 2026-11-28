@@ -48,7 +48,7 @@ import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -62,10 +62,11 @@ from apps.opendj_pins.http import (
     CommentListOut,
     CommentOut,
     CommentReplyIn,  # noqa: F401
+    FeedbackSupportOut,
     PinEnvironmentOut,
 )
 from apps.shared.paths import DATA_DIR, PROJECT_ROOT
-from apps.webui.server.routes.auth import signed_in_user
+from apps.webui.server.request_id import current_request_id
 
 # Re-exported: the sibling feedback modules import these from here.
 from .feedback_storage import (  # noqa: F401
@@ -103,8 +104,7 @@ _BUILD_IDENTITY_ATTR = "build_identity"
 
 # ----- models -------------------------------------------------------------
 class TodoOut(BaseModel):
-    """Response model: every field required, so the generated client types
-    say what the server always sends (no `possibly undefined` on the UI)."""
+    """Stored todo response; the display default also reads legacy records."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -112,6 +112,7 @@ class TodoOut(BaseModel):
     title: str
     detail: str | None
     options: list[str]
+    options_display: Literal["inline", "modal"] = "modal"
     done: bool
     chosen_option: str | None
     feedback: str
@@ -132,6 +133,7 @@ class TodoCreateIn(BaseModel):
     title: str = Field(min_length=1)
     detail: str | None = None
     options: list[str] = Field(default_factory=list)
+    options_display: Literal["inline", "modal"] = "modal"
 
 
 class TodoPatchIn(BaseModel):
@@ -223,25 +225,29 @@ def _build_stamp(request: Request) -> BuildStampOut:
     return BuildStampOut(error=str(failure))
 
 
-def _pin_environment(body: CommentCreateIn, request: Request) -> PinEnvironmentOut:
-    """Combine browser facts with daemon facts, including who is signed in."""
+def _pin_environment(body: CommentCreateIn) -> PinEnvironmentOut:
+    """Browser layout facts only: no machine name, version or account (#15276)."""
 
-    user = signed_in_user(request)
-    machine = getattr(request.app.state, "hostname", None)
-    release_version = getattr(request.app.state, "version", None)
-    if not isinstance(machine, str) or machine == "":
-        raise RuntimeError("feedback pin environment has no published machine name")
-    if not isinstance(release_version, str) or release_version == "":
-        raise RuntimeError("feedback pin environment has no published release version")
     return PinEnvironmentOut(
         ui=body.ui,
         viewport_width=body.viewport_width,
         viewport_height=body.viewport_height,
-        machine=machine,
-        release_version=release_version,
-        user_email=None if user is None else user.email,
         ui_config=body.ui_config,
     )
+
+
+def _feedback_support(body: CommentCreateIn, request: Request) -> FeedbackSupportOut | None:
+    """App version and support id, attached only when the operator consents."""
+
+    if not body.feedback_consent:
+        return None
+    app_version = getattr(request.app.state, "version", None)
+    if not isinstance(app_version, str) or app_version == "":
+        raise RuntimeError("feedback support metadata has no published app version")
+    support_id = current_request_id()
+    if support_id is None:
+        raise RuntimeError("feedback support metadata has no request id: RequestIdMiddleware is not installed")
+    return FeedbackSupportOut(app_version=app_version, support_id=support_id)
 
 
 # ----- todos --------------------------------------------------------------
@@ -261,6 +267,7 @@ def create_todo(body: TodoCreateIn, request: Request) -> TodoOut:
         title=body.title,
         detail=body.detail,
         options=body.options,
+        options_display=body.options_display,
         done=False,
         chosen_option=None,
         feedback="",
@@ -352,12 +359,14 @@ def create_comment(body: CommentCreateIn, request: Request) -> CommentOut:
         text=body.text,
         created_at=_now(),
         build=_build_stamp(request),
-        environment=_pin_environment(body, request),
+        environment=_pin_environment(body),
+        support=_feedback_support(body, request),
         status="open",
         author=body.author,
         agent_kind=body.agent_kind,
         element_offset=body.element_offset,
         nearby_anchors=body.nearby_anchors,
+        perf_snapshot=body.perf_snapshot,
     )
     with _COMMENTS_LOCK:
         items = _load(path, "comments")

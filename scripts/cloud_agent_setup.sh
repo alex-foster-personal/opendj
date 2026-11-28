@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Canonical bootstrap for every cloud coding-agent runner on this repo:
 # Claude Code cloud environments, OpenAI Codex Cloud, and Cursor Background
-# Agents ((private path) "install"). Each product's setup field
+# Agents (private-path-redacted "install"). Each product's setup field
 # calls THIS script, so the three cannot drift from each other or from CI.
-# Where each one is wired: (private path).
+# Where each one is wired: private-path-redacted.
 #
-# Fail-fast and idempotent. It ends by running (private path),
+# Fail-fast and idempotent. It ends by running private-path-redacted,
 # so a missing dependency fails the SETUP step, not an agent's task later.
 #
 #   scripts/cloud_agent_setup.sh          install, then verify
@@ -214,7 +214,7 @@ fi
 
 # --- fixture pack (opt-in) -----------------------------------------------------
 # ODJ_FIXTURE_PREFETCH=1 in the environment unpacks the newest fixture pack
-# (fully analyzed real tracks; (private path)) in the background, so setup
+# (fully analyzed real tracks; private-path-redacted) in the background, so setup
 # is not held up by a download. Off by default: most sessions never need audio,
 # and any session can run `python scripts/fixtures/pack.py ensure` on demand.
 if [ "${ODJ_FIXTURE_PREFETCH:-0}" = "1" ] && [ "$CHECK_ONLY" -eq 0 ]; then
@@ -224,6 +224,6 @@ if [ "${ODJ_FIXTURE_PREFETCH:-0}" = "1" ] && [ "$CHECK_ONLY" -eq 0 ]; then
 fi
 
 # --- verify ------------------------------------------------------------------
-_log "running (private path)"
-CLOUD_ENV_DOCTOR=1 .venv/bin/python -m pytest (private path) -q -p no:cacheprovider
+_log "running private-path-redacted"
+CLOUD_ENV_DOCTOR=1 .venv/bin/python -m pytest private-path-redacted -q -p no:cacheprovider
 _log "cloud environment ready"

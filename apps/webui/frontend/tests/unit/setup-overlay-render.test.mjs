@@ -189,6 +189,26 @@ test('confirm: offers an exit other than Back (#3422)', () => {
 	assert.match(text, /Start the import/);
 });
 
+test('detect: one header skip stays available through blockers and waits only for busy (#16297)', () => {
+	mod.setupWizard.status = status();
+	mod.setupWizard.detection = detection({ blockers: ['rekordbox_not_found'] });
+	mod.setupWizard.step = 'detect';
+	for (const source of [null, 'folder', 'rekordbox']) {
+		mod.setupWizard.source = source;
+		for (const busy of [false, true]) {
+			mod.setupWizard.busy = busy;
+			const html = render().replace(/<!--[\s\S]*?-->/g, '');
+			const skip = /<button([^>]*)>\s*Continue without importing\s*<\/button>/g;
+			const matches = [...html.matchAll(skip)];
+			assert.equal(matches.length, 1, `one skip for ${source}, busy=${busy}`);
+			assert.match(html.match(/<header\b[\s\S]*?<\/header>/)?.[0] ?? '', skip);
+			assert.match(matches[0][1], /data-agent-endpoint="POST \/api\/v1\/setup\/dismiss"/);
+			assert.equal(/\bdisabled\b/.test(matches[0][1]), busy);
+			assert.doesNotMatch(matches[0][1], /data-step-primary/);
+		}
+	}
+});
+
 test('error: a server message full of internals renders as a plain sentence', () => {
 	mod.setupWizard.status = status();
 	mod.setupWizard.source = 'rekordbox';

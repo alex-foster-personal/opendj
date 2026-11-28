@@ -5,7 +5,8 @@
                                   named reasons over the whole library, served
                                   from the drain's last snapshot (computed_at,
                                   coverage_age_s); never waits on a running tick
-  POST /ahead-analysis/retry      re-arm failed tracks and unavailable lanes
+  POST /ahead-analysis/retry      re-arm failed tracks and unavailable lanes, and
+                                  have open lists re-ask for the failed strips
   POST /ahead-analysis/bump/{id}  move one track to the front of the drain
   PUT  /ahead-analysis/next-up    AutoPlay's next tracks, analyzed (beatgrid,
                                   key) even while a deck plays (NATIVE-5886);
@@ -25,7 +26,8 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.webui.server.ahead_analysis import AheadDrain
+from apps.shared.events import publish
+from apps.webui.server.ahead_analysis import STRIP_LANE, AheadDrain
 from apps.webui.server.routes.armed_service import armed_service
 from apps.webui.server.routes.state import LEASE_HEADER, live_mirror_lease
 from apps.webui.server.routes.stems_prefetch import stem_prefetch_deps
@@ -51,7 +53,11 @@ def get_coverage(request: Request) -> dict[str, Any]:
 @router.post("/retry")
 def post_retry(request: Request) -> dict[str, Any]:
     drain = _drain(request)
+    failed_strips = sorted(drain.failures()[STRIP_LANE])
     drain.retry_failed()
+    if failed_strips:
+        # A failed strip is not pending, so open lists stopped asking; have them ask again (#9571).
+        publish("library.changed", {"kind": "library_jobs", "ids": failed_strips})
     return {"ok": True}
 
 

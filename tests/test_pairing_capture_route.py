@@ -2,7 +2,7 @@
 
 Self-contained: every functional test builds its OWN tmp state.db so
 nothing here needs the repo's live state.db. The one live-DB smoke at the
-bottom skips cleanly when (private path) is absent.
+bottom skips cleanly when private-path-redacted is absent.
 
 [if] a POST pairs the same track twice [then] 422 PAIRING_CAPTURE_INVALID, no persist, [else stop].
 

@@ -8,7 +8,7 @@ can. On the FMA spike (Thu 24 Sep 2026, 278 embedded full tracks, 10
 genres, 5-fold CV) this head scored 0.62 accuracy against 0.45 for CLAP
 zero-shot text prompts, 0.11 for always guessing the biggest genre and 0.08
 with shuffled labels; details in
-`(private path)`.
+`private-path-redacted`.
 
 WHY NUMPY AND NOT SCIKIT-LEARN. scikit-learn lives in the optional `ai` extra
 and this has to run, and be tested, in the default app venv. Full-batch

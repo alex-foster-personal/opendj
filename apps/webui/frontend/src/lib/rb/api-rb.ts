@@ -14,11 +14,22 @@
  */
 
 import { relatedCriteriaQuery, type RelatedCriteriaPrefs } from './related-criteria-prefs';
-import { API_BASE, getTrack, patchTrack, timeoutSignal } from '$lib/api';
+import {
+	API_BASE,
+	ApiError,
+	getTrack,
+	patchTrack,
+	searchCollection as searchCollectionApi,
+	timeoutSignal,
+	type SearchCollectionParams,
+	type SearchHit,
+	type SearchResults
+} from '$lib/api';
 import { normalizeRating } from '$lib/rating';
 import type { BpmAlternative, BpmAlternativeSource } from '$lib/rb/bpm-dispute';
 import type { PlaylistDetail, PlaylistSummary, Track } from '$lib/api';
 import type { components } from '$lib/api-types';
+import type { TrackSourceWire } from './source-cell';
 import { api, unwrap } from '$lib/api/rb-http';
 import { releaseBody } from '$lib/api/release-body';
 import { RbApiError } from './api-rb-error';
@@ -43,6 +54,13 @@ import {
 	trackApiPath
 } from './track-source';
 import { beginStemWork } from './stem-decode-policy';
+import {
+	anlzPersistKey,
+	anlzPersistStore,
+	persistAnlz,
+	readPersistedAnlz,
+	touchPersistedAnlz
+} from '$lib/components/rb/wave/anlz-idb-cache';
 import type { StemFetchProgress } from './stem-types';
 
 // Re-export the existing hand-written client (RECON-FRONTEND 3).
@@ -275,7 +293,7 @@ async function _deleteRequest<T>(path: string, ifMatch?: string): Promise<T> {
 // exactly one of the four states in ./vocals. The UI states are MANDATORY
 // (bars / analyzed-no-vocals / not-analyzed) - bars are never rendered
 // from anything but real regions. 'demucs' is the SPIKE-B2 local
-// detection fallback ((private path)) merged server-side when
+// detection fallback (private-path-redacted) merged server-side when
 // PVDI is absent; 'not_analyzed' now means NEITHER source exists.
 
 export { parseVocals, vocalsOf } from './vocals';
@@ -304,6 +322,21 @@ export interface PreviewStripData {
  * decode: null is "nothing on disk yet"; `pending` ids are being written. */
 export async function fetchRowAssets(ids: string[]) {
 	return unwrap(api.POST('/api/v1/library/row-assets', { body: { ids } }));
+}
+
+export type LibraryStructureSection = components['schemas']['StructureSectionOut'];
+
+/** One track's structure column payload from GET /library/structure (STRUCTUI-16242). */
+export type LibraryStructureSummary = components['schemas']['StructureSummaryOut'];
+
+/** Batch structure summaries for visible library rows. null per id = no usable sidecar. */
+export async function fetchLibraryStructure(
+	ids: string[]
+): Promise<Record<string, LibraryStructureSummary | null>> {
+	const body = await unwrap(
+		api.GET('/api/v1/library/structure', { params: { query: { ids: ids.join(',') } } })
+	);
+	return body.structures;
 }
 
 /** Decode one row's preview pair. null preview_b64 = the real "no ANLZ
@@ -446,6 +479,8 @@ export interface PlaylistTrackRowWire {
 	label?: string | null;
 	/** LIBUX-13845: the Last Played column's timestamp; absent on older payloads. */
 	last_played_at?: string | null;
+	/** LIBUX-16794: the Source column; absent on older payloads. */
+	sources?: TrackSourceWire[];
 	key: string | null;
 	bpm: number | null;
 	rating: number | null;
@@ -454,7 +489,7 @@ export interface PlaylistTrackRowWire {
 	/** Custom tags on the listing row when the backend sends them. */
 	tags?: readonly string[];
 	energy: number | null;
-	energy_source: 'mik' | null;
+	energy_source: 'mik' | 'user' | null;
 	energy_reason: string;
 	key_status?: 'ok' | 'failed' | 'missing' | 'available-not-selected';
 	key_reason?: string | null;
@@ -568,27 +603,102 @@ export async function getPlaylistHydrated(id: string): Promise<PlaylistDetailHyd
 
 /** One search hit: the same hydrated row shape as a playlist-detail track
  * row, plus an excerpt of what matched. */
-export interface SearchHitWire extends PlaylistTrackRowWire {
+export interface SearchHitWire extends Omit<PlaylistTrackRowWire, 'lyrics' | 'grid_quality'> {
+	lyrics?: LyricsRowSummary | null;
+	grid_quality?: GridQualityRow | null;
 	match_context: string;
+	match_provenance: SearchHit['match_provenance'];
+}
+export type SearchResultsWire = Omit<SearchResults, 'items'> & {
+	items: SearchHitWire[];
+};
+
+function _legacyLyricsSummary(raw: SearchHit['lyrics']): LyricsRowSummary | null {
+	if (raw === null || raw === undefined) return null;
+	if (
+		raw.effective !== 'vocal' &&
+		raw.effective !== 'sparse' &&
+		raw.effective !== 'no-lyrics' &&
+		raw.effective !== 'unknown'
+	) {
+		throw new Error(`lyrics summary has unknown effective state ${JSON.stringify(raw.effective)}`);
+	}
+	if (typeof raw.has_words !== 'boolean') {
+		throw new Error('lyrics summary has invalid has_words');
+	}
+	return {
+		effective: raw.effective,
+		n_words: raw.n_words ?? null,
+		has_words: raw.has_words,
+		n_lines: raw.n_lines ?? null,
+		pct_witness_red: raw.pct_witness_red ?? null,
+		source: raw.source ?? null,
+		language_iso3: raw.language_iso3 ?? null,
+		override: raw.override ?? null
+	};
 }
 
-export interface SearchResultsWire {
-	query: string;
-	items: SearchHitWire[];
-	total: number;
-	next_offset: number | null;
+function _legacyGridQuality(raw: SearchHit['grid_quality']): GridQualityRow | null {
+	if (raw === null || raw === undefined) return null;
+	return {
+		grid_class: raw.grid_class,
+		reason: raw.reason ?? null,
+		dismissed: raw.dismissed,
+		message: raw.message ?? null,
+		tempo:
+			raw.tempo === null || raw.tempo === undefined
+				? null
+				: {
+						verdict: raw.tempo.verdict,
+						largest_change_pct: raw.tempo.largest_change_pct,
+						change_count: raw.tempo.change_count,
+						text: raw.tempo.text,
+						tone: raw.tempo.tone,
+						title: raw.tempo.title
+					}
+	};
+}
+
+function _legacySearchHit(item: SearchHit): SearchHitWire {
+	return {
+		...item,
+		cloud_transfer:
+			item.cloud_transfer === null || item.cloud_transfer === undefined
+				? null
+				: { ...item.cloud_transfer, bytes_total: item.cloud_transfer.bytes_total ?? null },
+		offload:
+			item.offload === null || item.offload === undefined
+				? null
+				: {
+						...item.offload,
+						restore_mode: item.offload.restore_mode ?? null,
+						offloaded_at: item.offload.offloaded_at ?? null,
+						restored_at: item.offload.restored_at ?? null,
+						expires_at: item.offload.expires_at ?? null,
+						last_played_at: item.offload.last_played_at ?? null,
+						error: item.offload.error ?? null
+					},
+		lyrics: _legacyLyricsSummary(item.lyrics),
+		grid_quality: _legacyGridQuality(item.grid_quality),
+		vocals: parseVocals(item.vocals),
+		stems: parseStemSummary(item.stems)
+	};
 }
 
 /** GET /search - whole-collection search, not scoped to the active pane. */
-export async function searchCollection(params: {
-	q: string;
-	limit?: number;
-	offset?: number;
-}): Promise<SearchResultsWire> {
-	const qs = new URLSearchParams({ q: params.q });
-	if (params.limit !== undefined) qs.set('limit', String(params.limit));
-	if (params.offset !== undefined) qs.set('offset', String(params.offset));
-	return _fetchJson<SearchResultsWire>(`/api/v1/search?${qs.toString()}`);
+export async function searchCollection(params: SearchCollectionParams): Promise<SearchResultsWire> {
+	try {
+		const result = await searchCollectionApi(params);
+		return {
+			...result,
+			items: result.items.map(_legacySearchHit)
+		};
+	} catch (error) {
+		if (error instanceof ApiError) {
+			throw new RbApiError(error.status, error.code, error.message, error.body);
+		}
+		throw error;
+	}
 }
 
 // -------------------------------------------- lyric-only search (Part 3 of #935, #1344)
@@ -764,6 +874,8 @@ export type GenreGuess = { family: string; confidence: number; source: 'jev' };
 export type TrackListItemWire = Track & {
 	/** LIBUX-13803: the Date Added column, YYYY-MM-DD; absent on older payloads. */
 	date_added?: string | null;
+	/** LIBUX-16794: the Source column; absent on older payloads. */
+	sources?: TrackSourceWire[];
 	edit_id?: string | null;
 	in_ms?: number | null;
 	out_ms?: number | null;
@@ -801,7 +913,7 @@ export type TrackListItemWire = Track & {
 	loudness_status?: 'ok' | 'failed' | 'missing' | 'available-not-selected';
 	loudness_reason?: string | null;
 	energy: number | null;
-	energy_source: 'mik' | null;
+	energy_source: 'mik' | 'user' | null;
 	energy_reason: string;
 	preview_b64: string | null;
 	preview_max: number | null;
@@ -900,7 +1012,52 @@ export interface TrackIndexWire {
 /** GET /tracks/index: every listing row in one response (LIBM-171). `no-cache`
  * so the browser revalidates with the body ETag and a 304 costs no transfer. */
 export async function fetchTrackIndex(): Promise<TrackIndexWire> {
-	const index = await _fetchJson<TrackIndexWire>('/api/v1/tracks/index', 'no-cache');
+	return _checkedIndex(await _fetchJson<TrackIndexWire>('/api/v1/tracks/index', 'no-cache'));
+}
+
+/** The track index body the browser's HTTP cache holds from an earlier load, with its ETag, read WITHOUT
+ * asking the engine (`only-if-cached`); null when nothing is cached (PERF-MON16 round 10). */
+export async function fetchCachedTrackIndex(): Promise<{
+	wire: TrackIndexWire;
+	etag: string;
+} | null> {
+	// The HTTP cache is a browser's; elsewhere (Node's fetch) only-if-cached would go to the network.
+	if (typeof window === 'undefined') return null;
+	let r: Response;
+	try {
+		r = await fetch(`${RB_API_BASE}/api/v1/tracks/index`, {
+			headers: { Accept: 'application/json' },
+			cache: 'only-if-cached',
+			mode: 'same-origin'
+		});
+	} catch (err) {
+		// `only-if-cached` rejects with a TypeError when nothing is cached or the engine is another origin.
+		if (err instanceof TypeError) return null;
+		throw err;
+	}
+	if (r.status === 504) return null; // Chromium answers an only-if-cached miss as 504
+	if (!r.ok) await _throwRbApiError(r);
+	const etag = r.headers.get('etag');
+	if (etag === null) return null; // an entry without a validator cannot be revalidated: load as before
+	return { wire: _checkedIndex(await r.json()), etag };
+}
+
+/** GET /tracks/index with `If-None-Match: etag`: null when the engine says the held copy is still current. */
+export async function revalidateTrackIndex(etag: string): Promise<TrackIndexWire | null> {
+	const r = await fetch(`${RB_API_BASE}/api/v1/tracks/index`, {
+		headers: { Accept: 'application/json' },
+		cache: 'no-cache'
+	});
+	if (!r.ok) await _throwRbApiError(r);
+	// The browser answers the engine's 304 with its cached body as a 200, under the same ETag.
+	if (r.headers.get('etag') === etag) {
+		await r.body?.cancel();
+		return null;
+	}
+	return _checkedIndex(await r.json());
+}
+
+function _checkedIndex(index: TrackIndexWire): TrackIndexWire {
 	if (typeof index.revision !== 'string' || !Array.isArray(index.items)) {
 		throw new Error('track index response has no revision or no items array');
 	}
@@ -968,12 +1125,47 @@ async function _sinceLastSections(
 	}
 }
 
+/**
+ * #14914: one /anlz read that reuses the body kept in IndexedDB across
+ * restarts (anlz-idb-cache.ts) when the server answers its ETag with a 304,
+ * and keeps a fresh 200 body for the next launch. The server decides: the
+ * kept body is never used without the 304. `bypassCache` (an authoritative
+ * recheck) sends no ETag, so it always gets the full answer, which is kept.
+ * USB stick tracks are not kept: their hot cues are session edits.
+ */
+async function _fetchAnlzRevalidated(
+	stable_id: string,
+	points: number | null,
+	gen: number,
+	bypassCache: boolean
+): Promise<AnlzWithVocals> {
+	const store = isUsbTrackId(stable_id) ? null : anlzPersistStore();
+	const key = anlzPersistKey(stable_id, points);
+	const kept = store === null || bypassCache ? null : await readPersistedAnlz(store, key);
+	const headers: Record<string, string> = { Accept: 'application/json' };
+	if (kept !== null) headers['If-None-Match'] = kept.etag;
+	const r = await fetch(
+		`${RB_API_BASE}${trackApiPath(stable_id, `/anlz?${anlzQuery(points, gen)}`)}`,
+		{ headers, cache: 'no-store' }
+	);
+	if (r.status === 304 && kept !== null && store !== null) {
+		void touchPersistedAnlz(store, key).catch(() => {});
+		return JSON.parse(kept.body) as AnlzWithVocals;
+	}
+	if (!r.ok) await _throwRbApiError(r);
+	const body = await r.text();
+	const etag = r.headers.get('etag');
+	if (store !== null && etag !== null) void persistAnlz(store, key, etag, body).catch(() => {});
+	return JSON.parse(body) as AnlzWithVocals;
+}
+
 /** The daemon's selected source is authoritative and can outlive this
  * document, so the ordinary path never permits the browser's shared HTTP
  * cache to reuse an /anlz payload from another tab or a prior reload, whose
  * document-local generation might coincidentally be the same
  * (discussion_r3923593660): `cache: 'no-store'` and the `gen` cache-buster
- * (anlz-fetch-generation.ts) both apply unconditionally, and `gen` stays
+ * (anlz-fetch-generation.ts) both apply unconditionally (the body kept across
+ * restarts is used only on the server's 304, #14914), and `gen` stays
  * part of the in-flight key so a live source switch still splits concurrent
  * requests within this document.
  *
@@ -993,10 +1185,9 @@ export async function fetchAnlz(
 		if (existing !== undefined) return existing;
 	}
 	const pending = _sinceLastSections(stable_id, () =>
-		_fetchJson<AnlzWithVocals>(
-			trackApiPath(stable_id, `/anlz?${anlzQuery(points, gen)}`),
-			'no-store'
-		).then((data) => _checkedAnlz(stable_id, data))
+		_fetchAnlzRevalidated(stable_id, points, gen, bypassCache).then((data) =>
+			_checkedAnlz(stable_id, data)
+		)
 	);
 	if (bypassCache) return pending;
 	const tracked = pending.finally(() => {
@@ -1111,6 +1302,101 @@ export async function setActiveMemoryLoop(
 		`/api/v1/tracks/${encodeURIComponent(stable_id)}/memory-cues/${in_ms}/active`,
 		{ active },
 		revision
+	);
+}
+
+/** CUES-15649: rekordbox MEMORY, store a memory cue (or a memory loop with
+ * `out_ms`) under the If-Match revision from `fetchMemoryCues`; a cue within
+ * 10 ms of an existing one answers 409 MEMORY_CUE_EXISTS. */
+export async function addMemoryCue(
+	stable_id: string,
+	in_ms: number,
+	out_ms: number | null,
+	revision: string
+): Promise<MemoryCues> {
+	refuseStickWrite(stable_id, 'add memory cue');
+	const r = await fetch(
+		`${RB_API_BASE}/api/v1/tracks/${encodeURIComponent(stable_id)}/memory-cues`,
+		{
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				Accept: 'application/json',
+				'If-Match': revision
+			},
+			body: JSON.stringify(out_ms === null ? { in_ms } : { in_ms, out_ms })
+		}
+	);
+	if (!r.ok) await _throwRbApiError(r);
+	return (await r.json()) as MemoryCues;
+}
+
+/** CUES-15649: rekordbox DELETE, remove the memory cue or loop starting at `in_ms`. */
+export async function deleteMemoryCue(
+	stable_id: string,
+	in_ms: number,
+	revision: string
+): Promise<MemoryCues> {
+	refuseStickWrite(stable_id, 'delete memory cue');
+	return _deleteRequest<MemoryCues>(
+		`/api/v1/tracks/${encodeURIComponent(stable_id)}/memory-cues/${in_ms}`,
+		revision
+	);
+}
+
+/** CUES-16920: a convert's result, the cue in its new kind and both scopes' revisions. */
+export interface CueConvertResult {
+	slot: HotCueSlot;
+	cue: AnlzCue;
+	revision: string;
+	memory_revision: string;
+	reversal: { reversal_id: string };
+}
+
+async function _postConvert(
+	path: string,
+	revision: string,
+	body?: object
+): Promise<CueConvertResult> {
+	const r = await fetch(`${RB_API_BASE}${path}`, {
+		method: 'POST',
+		headers: {
+			...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+			Accept: 'application/json',
+			'If-Match': revision
+		},
+		...(body === undefined ? {} : { body: JSON.stringify(body) })
+	});
+	if (!r.ok) await _throwRbApiError(r);
+	return (await r.json()) as CueConvertResult;
+}
+
+/** CUES-16920: move a slot's hot cue to a memory cue (a memory loop when it has an end). */
+export async function hotCueToMemory(
+	stable_id: string,
+	slot: HotCueSlot,
+	revision: string
+): Promise<CueConvertResult> {
+	refuseStickWrite(stable_id, 'convert hot cue to memory cue');
+	return _postConvert(
+		`/api/v1/tracks/${encodeURIComponent(stable_id)}/hot-cues/${slot}/to-memory`,
+		revision
+	);
+}
+
+/** CUES-16920: move the memory cue at in_ms into a hot cue slot; `replace` overwrites an occupied slot. */
+export async function memoryCueToHotCue(
+	stable_id: string,
+	in_ms: number,
+	slot: HotCueSlot,
+	replace: boolean,
+	revision: string
+): Promise<CueConvertResult> {
+	refuseStickWrite(stable_id, 'convert memory cue to hot cue');
+	return _postConvert(
+		`/api/v1/tracks/${encodeURIComponent(stable_id)}/memory-cues/${in_ms}/to-hot-cue`,
+		revision,
+		{ slot, replace }
 	);
 }
 

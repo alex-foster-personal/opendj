@@ -181,13 +181,23 @@ test('issue 11172: BL conn-dot popover pins, copy-all, and closes from keyboard'
 	await beDot.focus();
 	const popover = page.locator('[data-testid="conn-dot-popover"]');
 	await expect(popover).toBeVisible();
-	await expect(page.locator('[data-testid="conn-dot-policy"]')).toContainText(
-		/Nothing leaves this machine until you submit/
-	);
+	// LIBUX-15702: the hover panel is tooltip sized; details show once pinned.
+	await expect(page.locator('[data-testid="conn-dot-policy"]')).toHaveCount(0);
+	const stripBox = await strip.boundingBox();
+	const barBox = await page.locator('.bottom-bar').boundingBox();
+	expect(
+		stripBox &&
+			barBox &&
+			stripBox.y >= barBox.y &&
+			stripBox.y + stripBox.height <= barBox.y + barBox.height + 1
+	).toBe(true);
 
 	await page.locator('[data-testid="conn-dot-pin"]').click();
 	await page.mouse.move(0, 0);
 	await expect(popover).toBeVisible();
+	await expect(page.locator('[data-testid="conn-dot-policy"]')).toContainText(
+		/Nothing leaves this machine until you submit/
+	);
 
 	await page.locator('[data-testid="conn-dot-copy-all"]').click();
 	const clipboard = await page.evaluate(async () => navigator.clipboard.readText());

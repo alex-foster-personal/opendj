@@ -15,9 +15,10 @@ from __future__ import annotations
 import subprocess
 
 SYSCTL = "/usr/sbin/sysctl"
+_DEFAULT_SYSCTL_TIMEOUT_S = 2.0
 
 
-def sysctl_n(oid: str, *, timeout: float = 2.0) -> subprocess.CompletedProcess[str]:
+def sysctl_n(oid: str, *, timeout: float = _DEFAULT_SYSCTL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
     """Run ``sysctl -n`` for one OID. Never raises on a non-zero exit status."""
     return subprocess.run(
         [SYSCTL, "-n", oid],
@@ -28,17 +29,13 @@ def sysctl_n(oid: str, *, timeout: float = 2.0) -> subprocess.CompletedProcess[s
     )
 
 
-def try_sysctl_n(oid: str, *, timeout: float = 2.0) -> str | None:
+def try_sysctl_n(oid: str, *, timeout: float = _DEFAULT_SYSCTL_TIMEOUT_S) -> str | None:
     """Return one ``sysctl -n`` value, or ``None`` when the call fails or times out."""
     try:
-        completed = subprocess.run(
-            [SYSCTL, "-n", oid],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        completed = sysctl_n(oid, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+    if completed.returncode != 0:
         return None
     return completed.stdout.strip()
 

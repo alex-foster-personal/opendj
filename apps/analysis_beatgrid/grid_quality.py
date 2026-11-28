@@ -1,7 +1,7 @@
 """One rule for "Beat Sync may wander on this beatgrid" (GRIDFLAG-01).
 
 The deck header badge and the library flag read the SAME rule, decided in
-`(private path)` (branch
+`private-path-redacted` (branch
 `af--adr-beatgrid-source`):
 
   1. FLAG a grid when any beat interval is more than

@@ -1,7 +1,7 @@
 """Pytest plugin: select a duration tier from the committed ledger, and refuse a ledger
 that covers too little of the collection.
 
-SMARTEST-CI round 6 ((private path)). The fast tier is every test the ledger
+SMARTEST-CI round 6 (private-path-redacted). The fast tier is every test the ledger
 (`.test_durations`, written by pytest-split) recorded under ``--fast-tier-max-seconds``.
 Measured on main 5cca5d21f, Wed 16 Sep 2026: 11,974 of 14,154 tests are under 0.5 s and sum
 to 745 s; the other 2,180 sum to 4,582 s. So the fast tier is 85% of the tests for 14% of
@@ -63,11 +63,11 @@ The never-fast list exists because the ledger is measured in the FULL lane, wher
 that warms a shared cost (an ``lru_cache`` over the repository tree, a module fixture) is a
 slow sibling the fast tier deselects; the cost then lands on the next test of the module,
 which the ledger recorded at a few milliseconds. Measured Wed 4 Nov 2026 on five green legs
-(SMARTEST-CI round 30, (private path)): tests that really ran under 0.5 s summed to
+(SMARTEST-CI round 30, private-path-redacted): tests that really ran under 0.5 s summed to
 about the ledger's 617 s a leg, and the 287 to 743 tests per leg that ran over it took the
 other 545 to 1,144 s. ``scripts/ci_fast_tier_never.py`` rebuilds the list from leg JUnit.
 
-The always-fast list exists because the round 7 miss audit ((private path), Wed 16
+The always-fast list exists because the round 7 miss audit (private-path-redacted, Wed 16
 Sep 2026) found the fast tier caught 9 of 20 pull-request-caused failures, and 8 of the 11
 misses were the same two slow requirement-marker tests.
 """

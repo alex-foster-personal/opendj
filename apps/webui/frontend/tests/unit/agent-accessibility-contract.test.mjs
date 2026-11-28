@@ -14,7 +14,7 @@ function source(relativePath) {
 test('deck controls expose scoped AX names and stable test ids', () => {
 	const transport = source('src/lib/components/rb/deck/TransportCluster.svelte');
 	const hotCues = source('src/lib/components/rb/deck/HotCueBank.svelte');
-	const loops = source('src/lib/components/rb/deck/LoopCluster.svelte');
+	const loops = source('src/lib/components/rb/deck/LoopClusterView.svelte');
 
 	assert.ok(
 		transport.includes('`play deck ${deck.deck_id}`'),
@@ -164,7 +164,10 @@ test('deck unload control stays reachable when artwork is missing or fails to lo
 	const trackGateIdx = deckHeader.indexOf('{#if deck.stable_id !== null}');
 	const artBtnIdx = deckHeader.indexOf('class="art-btn"');
 	const artworkGateIdx = deckHeader.indexOf('{#if artSrc !== null && deck.stable_id !== null && coverVisible(deck.stable_id)}');
-	const unloadClickIdx = deckHeader.indexOf('onclick={() => void onUnload()}');
+	// ARTUNLOAD-16492: the button's click goes through onArtClick, which unloads a paused deck at once
+	// and a playing one on the second click; it must still be wired outside the artwork branch.
+	const unloadClickIdx = deckHeader.indexOf('onclick={onArtClick}');
+	assert.ok(/function onArtClick\(\)[\s\S]*?void onUnload\(\)/.test(deckHeader), 'if onArtClick stops calling onUnload then the artwork never unloads the deck');
 	const imgSrcIdx = deckHeader.indexOf('src={coverSrc(artSrc, sid)}');
 
 	assert.ok(
@@ -188,3 +191,23 @@ test('deck unload control stays reachable when artwork is missing or fails to lo
 		'if the real artwork <img> is removed then a present-artwork deck no longer renders its art unchanged'
 	);
 });
+
+test('A11Y-16129: the performance page names its five regions for an AX-tree agent', () => {
+	const page = source('src/routes/performance/+page.svelte');
+	const mixer = source('src/lib/components/rb/Mixer.svelte');
+	for (const label of ['Top bar', 'Waveforms', 'Decks', 'Library']) {
+		assert.ok(
+			page.includes(`role="region"\n\t\taria-label="${label}"`),
+			`if the ${label} wrapper is not a labelled region then an AX-tree agent cannot scope to it`
+		);
+	}
+	assert.ok(
+		mixer.includes('<section\n\tclass="rb-mixer rb-panel"\n\taria-label="Mixer"'),
+		'if the mixer section loses its name then it is not a region an AX-tree agent can scope to'
+	);
+	assert.ok(
+		page.includes('<SkipLink />'),
+		'if the skip link is gone then keyboard users Tab through every top-bar control first'
+	);
+});
+

@@ -256,3 +256,27 @@ test('issue #317: imported account row shows Re-import', () => {
 	});
 	assert.match(html, /aria-label="Re-import Invented bbb into Open DJ"/);
 });
+
+// ----- SPOT-15068 / issue #11661: stable account rows while imports load ----------
+test('[if] account ready and playlistsLoading [then] account rows stay listed', () => {
+	const html = renderPanel({
+		initialAccount: connectedAccount([accountPlaylist('aaa')]),
+		playlistsLoading: true,
+		playlists: []
+	});
+	assert.match(html, /Loading imported Spotify playlists\.\.\./);
+	assert.match(html, /aria-label="Play Invented aaa in the Spotify side player"/);
+	assert.equal(html.includes('No imported Spotify playlists.'), false);
+});
+
+test('[if] imported playlist load fails [then] account rows do not disappear', () => {
+	const html = renderPanel({
+		initialAccount: connectedAccount([accountPlaylist('aaa'), accountPlaylist('bbb')]),
+		playlistsError: 'state timeout',
+		playlists: []
+	});
+	assert.match(html, /Spotify playlist load failed: state timeout/);
+	assert.match(html, /aria-label="Play Invented aaa in the Spotify side player"/);
+	assert.match(html, /aria-label="Play Invented bbb in the Spotify side player"/);
+	assert.match(html, /2 \/ 2/);
+});

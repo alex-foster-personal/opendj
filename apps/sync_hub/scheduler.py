@@ -43,13 +43,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from functools import partial
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from apps.shared.async_scheduler import drain_shielded_in_flight, launch_scheduler_loop, sleep_until_stop
+from apps.shared.async_scheduler import (
+    drain_shielded_in_flight,
+    launch_scheduler_loop,
+    log_scheduler_loop_death,
+    sleep_until_stop,
+)
 
 from apps.shared.shutdown_bound import STOP_STEPS_DEADLINE_S
 from apps.shared.state import machine_identity
@@ -260,7 +266,11 @@ class CloudSyncScheduler:
             initial_delay_s=self._cfg.INITIAL_DELAY_S,
             loop=self._loop,
             task_name="cloudsync-scheduler",
-            on_death=_log_loop_death,
+            on_death=partial(
+                log_scheduler_loop_death,
+                message="cloudsync scheduler loop died",
+                logger=log,
+            ),
         )
 
     async def stop(self, within_s: float | None = None) -> None:
@@ -338,15 +348,6 @@ class CloudSyncScheduler:
 
     def _stopped(self) -> bool:
         return self._stopping is not None and self._stopping.is_set()
-
-
-def _log_loop_death(task: asyncio.Task[None]) -> None:
-    """A loop that dies on an exception must say so, not just stop beating."""
-    if task.cancelled():
-        return
-    error = task.exception()
-    if error is not None:
-        log.error("cloudsync scheduler loop died", exc_info=error)
 
 
 @asynccontextmanager

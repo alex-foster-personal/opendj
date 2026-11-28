@@ -6,146 +6,146 @@
     {
       "pair_id": "p01",
       "stratum": "S1-same-key-tempo",
-      "out_id": "d074d7345847b913f34c98985853eefd1ab38655",
-      "in_id": "6a1caf94f4caddec153a94868af2322363cc05b5"
+      "out_id": "0a0e123cc570848924c71d7f4d2adff93829dbdc",
+      "in_id": "4d8d108b5645a08c0556c0861e429bc4938b4cc3"
     },
     {
       "pair_id": "p02",
       "stratum": "S1-same-key-tempo",
-      "out_id": "5842fcccfcc3c1986629b26cbaf40472dc1dd842",
-      "in_id": "2eecfa2521e2ccfc6932f8d0f8066b1d1b446ba6"
+      "out_id": "4e29217f79b68b17bb2f18623bb5c807ba6c0e93",
+      "in_id": "89c009ae66cd627fdd4715b318e718887c532704"
     },
     {
       "pair_id": "p03",
       "stratum": "S1-same-key-tempo",
-      "out_id": "af4092bfd6f1bd7a7c53af225e5fdfd48211b29f",
-      "in_id": "44f1251d22cfa33ae8378fc25feae38e3f9aa4d2"
+      "out_id": "04c2391aea1d8b9962a729d57b4444553ac5fc76",
+      "in_id": "f9f607c145f9f9b89c7e04b9ddfce1f46eeb2fba"
     },
     {
       "pair_id": "p04",
       "stratum": "S1-same-key-tempo",
-      "out_id": "6a1caf94f4caddec153a94868af2322363cc05b5",
-      "in_id": "24cfb6217929b207b7f68c48d8aa3f76af535653"
+      "out_id": "4d8d108b5645a08c0556c0861e429bc4938b4cc3",
+      "in_id": "d8ed9f2a463656ce4ab02040fc8814eb89c18d42"
     },
     {
       "pair_id": "p05",
       "stratum": "S2-bpm-2-4",
-      "out_id": "a8a06ce81ceeef5109d7057076f670f2db55dd9a",
-      "in_id": "64e9b95547276f8c523db86b2753f8a5191fdd98"
+      "out_id": "09b59355e313420f4fcf14d99b8b46bb838cdc1b",
+      "in_id": "53845f8cc0d99a3ec31e1a69bf1558adc8c0b709"
     },
     {
       "pair_id": "p06",
       "stratum": "S2-bpm-2-4",
-      "out_id": "b26e04e6bb99d01724e5f13dabb121be7e4de693",
-      "in_id": "24cfb6217929b207b7f68c48d8aa3f76af535653"
+      "out_id": "513fffbe10a798c1e0924aa5dcd9f9b503e353dd",
+      "in_id": "d8ed9f2a463656ce4ab02040fc8814eb89c18d42"
     },
     {
       "pair_id": "p07",
       "stratum": "S2-bpm-2-4",
-      "out_id": "b26e04e6bb99d01724e5f13dabb121be7e4de693",
-      "in_id": "a8a06ce81ceeef5109d7057076f670f2db55dd9a"
+      "out_id": "513fffbe10a798c1e0924aa5dcd9f9b503e353dd",
+      "in_id": "09b59355e313420f4fcf14d99b8b46bb838cdc1b"
     },
     {
       "pair_id": "p08",
       "stratum": "S2-bpm-2-4",
-      "out_id": "6e004f350f0d32cb62b677a383659f6da48cc292",
-      "in_id": "fb210ac0ab132e17d73a30a8006fe6e693c010d2"
+      "out_id": "d50960ff5d4b3bb6cbbcb5b3acbb0c460639a44c",
+      "in_id": "700962b626f0ca017d957eacc6d92bd54e5f9ad5"
     },
     {
       "pair_id": "p09",
       "stratum": "S3-bpm-6",
-      "out_id": "05e2868e15743b3f27124626602eddd350c09ad3",
-      "in_id": "b26e04e6bb99d01724e5f13dabb121be7e4de693"
+      "out_id": "7477a167061d8e80494c27c2c3c0effe7b49b2b0",
+      "in_id": "513fffbe10a798c1e0924aa5dcd9f9b503e353dd"
     },
     {
       "pair_id": "p10",
       "stratum": "S3-bpm-6",
-      "out_id": "8610b07053051c1a150cdb409bf98aa69bb3538a",
-      "in_id": "4f79717c54cc0b7654db89b95f1ed081fd3ab29a"
+      "out_id": "e34e2790a6627f2a5afaab0741cb22259109236c",
+      "in_id": "ac7c2b8f663084f157120c73a31c326abf43434a"
     },
     {
       "pair_id": "p11",
       "stratum": "S3-bpm-6",
-      "out_id": "4f79717c54cc0b7654db89b95f1ed081fd3ab29a",
-      "in_id": "af4092bfd6f1bd7a7c53af225e5fdfd48211b29f"
+      "out_id": "ac7c2b8f663084f157120c73a31c326abf43434a",
+      "in_id": "04c2391aea1d8b9962a729d57b4444553ac5fc76"
     },
     {
       "pair_id": "p12",
       "stratum": "S4-key-clash-3plus",
-      "out_id": "5842fcccfcc3c1986629b26cbaf40472dc1dd842",
-      "in_id": "8610b07053051c1a150cdb409bf98aa69bb3538a"
+      "out_id": "4e29217f79b68b17bb2f18623bb5c807ba6c0e93",
+      "in_id": "e34e2790a6627f2a5afaab0741cb22259109236c"
     },
     {
       "pair_id": "p13",
       "stratum": "S4-key-clash-3plus",
-      "out_id": "64e9b95547276f8c523db86b2753f8a5191fdd98",
-      "in_id": "44f1251d22cfa33ae8378fc25feae38e3f9aa4d2"
+      "out_id": "53845f8cc0d99a3ec31e1a69bf1558adc8c0b709",
+      "in_id": "f9f607c145f9f9b89c7e04b9ddfce1f46eeb2fba"
     },
     {
       "pair_id": "p14",
       "stratum": "S4-key-clash-3plus",
-      "out_id": "b26e04e6bb99d01724e5f13dabb121be7e4de693",
-      "in_id": "89f740b6c23566386c6be80b786a7ee0d7c42185"
+      "out_id": "513fffbe10a798c1e0924aa5dcd9f9b503e353dd",
+      "in_id": "90ab6e1a0420f8430a8c131872c656afc008395d"
     },
     {
       "pair_id": "p15",
       "stratum": "S4-key-clash-3plus",
-      "out_id": "6a1caf94f4caddec153a94868af2322363cc05b5",
-      "in_id": "2eecfa2521e2ccfc6932f8d0f8066b1d1b446ba6"
+      "out_id": "4d8d108b5645a08c0556c0861e429bc4938b4cc3",
+      "in_id": "89c009ae66cd627fdd4715b318e718887c532704"
     },
     {
       "pair_id": "p16",
       "stratum": "S4-key-clash-3plus",
-      "out_id": "4f79717c54cc0b7654db89b95f1ed081fd3ab29a",
-      "in_id": "2eecfa2521e2ccfc6932f8d0f8066b1d1b446ba6"
+      "out_id": "ac7c2b8f663084f157120c73a31c326abf43434a",
+      "in_id": "89c009ae66cd627fdd4715b318e718887c532704"
     },
     {
       "pair_id": "p17",
       "stratum": "S5-vocal-vs-vocal",
-      "out_id": "24cfb6217929b207b7f68c48d8aa3f76af535653",
-      "in_id": "64e9b95547276f8c523db86b2753f8a5191fdd98"
+      "out_id": "d8ed9f2a463656ce4ab02040fc8814eb89c18d42",
+      "in_id": "53845f8cc0d99a3ec31e1a69bf1558adc8c0b709"
     },
     {
       "pair_id": "p18",
       "stratum": "S5-vocal-vs-vocal",
-      "out_id": "d074d7345847b913f34c98985853eefd1ab38655",
-      "in_id": "4f79717c54cc0b7654db89b95f1ed081fd3ab29a"
+      "out_id": "0a0e123cc570848924c71d7f4d2adff93829dbdc",
+      "in_id": "ac7c2b8f663084f157120c73a31c326abf43434a"
     },
     {
       "pair_id": "p19",
       "stratum": "S5-vocal-vs-vocal",
-      "out_id": "4f79717c54cc0b7654db89b95f1ed081fd3ab29a",
-      "in_id": "efce87883f85852394b789af082ef3453daa1ff5"
+      "out_id": "ac7c2b8f663084f157120c73a31c326abf43434a",
+      "in_id": "47be35f697a420650850a02cdf8232a9825dd7a3"
     },
     {
       "pair_id": "p20",
       "stratum": "S6-genre-cross-judged",
-      "out_id": "4f79717c54cc0b7654db89b95f1ed081fd3ab29a",
-      "in_id": "44f1251d22cfa33ae8378fc25feae38e3f9aa4d2"
+      "out_id": "ac7c2b8f663084f157120c73a31c326abf43434a",
+      "in_id": "f9f607c145f9f9b89c7e04b9ddfce1f46eeb2fba"
     },
     {
       "pair_id": "p21",
       "stratum": "S6-genre-cross-judged",
-      "out_id": "eb92b6244d8c66a571132e39d43d3fd5a8d6fcd3",
-      "in_id": "efce87883f85852394b789af082ef3453daa1ff5"
+      "out_id": "c6b667d81777d4fdb112005a3e9f1cab96c065ac",
+      "in_id": "47be35f697a420650850a02cdf8232a9825dd7a3"
     },
     {
       "pair_id": "p22",
       "stratum": "S7-cold-vs-long-outro",
-      "out_id": "b26e04e6bb99d01724e5f13dabb121be7e4de693",
-      "in_id": "a76d51f6fa000ec9b7048ad51703de2cdf1d52a8"
+      "out_id": "513fffbe10a798c1e0924aa5dcd9f9b503e353dd",
+      "in_id": "c9e470e95248076fb4985f106e09e93f3dd25c3c"
     },
     {
       "pair_id": "p23",
       "stratum": "S7-cold-vs-long-outro",
-      "out_id": "daacfd89fb24c35f1c09d684b1a7d9aff67676f2",
-      "in_id": "a76d51f6fa000ec9b7048ad51703de2cdf1d52a8"
+      "out_id": "00cdd8551d6d8c538a7d1cb94f6c192fa6cec236",
+      "in_id": "c9e470e95248076fb4985f106e09e93f3dd25c3c"
     },
     {
       "pair_id": "p24",
       "stratum": "S7-cold-vs-long-outro",
-      "out_id": "64e9b95547276f8c523db86b2753f8a5191fdd98",
-      "in_id": "5842fcccfcc3c1986629b26cbaf40472dc1dd842"
+      "out_id": "53845f8cc0d99a3ec31e1a69bf1558adc8c0b709",
+      "in_id": "4e29217f79b68b17bb2f18623bb5c807ba6c0e93"
     }
   ]
 }

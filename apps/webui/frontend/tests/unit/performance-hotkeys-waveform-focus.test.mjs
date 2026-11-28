@@ -166,6 +166,27 @@ test('[if] a focused native button gets Space [then] no command dispatches and t
 	assert.deepEqual(m.sent, [], 'Space on a button must not reach deck transport');
 });
 
+test('[if] a focused row or range gets M/Space [then] global shortcuts claim them, [else stop].', async () => {
+	for (const target of [
+		focused('TR', { tabindex: '-1', 'data-testid': 'track-row' }),
+		focused('INPUT', { type: 'range' })
+	]) {
+		assert.equal(m.isNativeSpaceTarget(target), false, 'the exception must be Space-specific');
+		const space = press(target, SPACE);
+		await Promise.resolve();
+		assert.equal(space.defaultPrevented, true);
+		assert.deepEqual(
+			m.sent.map((command) => command.type),
+			['load_play_intent']
+		);
+		m.sent.length = 0;
+		m.feedbackState.placementArmed = false;
+		const pin = press(target, letter('m'));
+		assert.equal(pin.defaultPrevented, true);
+		assert.equal(m.feedbackState.placementArmed, true);
+	}
+});
+
 test('[if] a text entry gets a bare claimed letter [then] no command dispatches and typing goes through, [else stop].', async () => {
 	// Positive control: page chrome claims every one of these letters, so the
 	// text-entry pass below is the gate's doing.

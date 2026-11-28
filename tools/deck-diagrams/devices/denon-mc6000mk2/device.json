@@ -1,0 +1,9 @@
+{
+  "map_name": "MC[- ]?6000 ?MK ?2",
+  "map_const": "DENON_MC6000MK2_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/denon-mc6000mk2.ts",
+  "panel_w": 460.0,
+  "panel_d": 255.0,
+  "panel_size_source": "Denon DJ MC6000MK2 Owner's Manual, Specifications, Dimensions (manual p. 30): 18 11/32 x 10 3/64 in / 460.0 x 255.0 mm (W x D)",
+  "display_name": "4-deck DJ controller with mixer"
+}

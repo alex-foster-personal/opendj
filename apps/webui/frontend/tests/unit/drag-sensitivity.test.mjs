@@ -17,7 +17,8 @@ function travel(fromPx, toPx, cfg = m.DRAG_DEFAULTS) {
 	let sum = 0;
 	const dir = Math.sign(toPx - fromPx);
 	// Get to the start without counting it.
-	for (let y = 0; y !== fromPx; y += Math.sign(fromPx)) m.trackDragMove(t, 0, -(y + Math.sign(fromPx)), cfg);
+	for (let y = 0; y !== fromPx; y += Math.sign(fromPx))
+		m.trackDragMove(t, 0, -(y + Math.sign(fromPx)), cfg);
 	for (let y = fromPx; y !== toPx; y += dir) sum += m.trackDragMove(t, 0, -(y + dir), cfg).dy;
 	return sum;
 }
@@ -64,11 +65,22 @@ test('R5: the gain rejects nonsense config instead of guessing', () => {
 test('R5 wiring: knob and fader drags (single and group) run through trackDragMove', () => {
 	for (const f of ['Knob.svelte', 'VFader.svelte']) {
 		const src = readFileSync(`${MIXER}/${f}`, 'utf8');
-		assert.match(src, /trackDragMove\(dragTracker, e\.clientX, e\.clientY\)/, `${f} bypasses the gain`);
+		assert.match(
+			src,
+			/trackDragMove\(dragTracker, e\.clientX, e\.clientY\)/,
+			`${f} bypasses the gain`
+		);
 	}
 	const fader = readFileSync(`${MIXER}/VFader.svelte`, 'utf8');
-	const move = fader.slice(fader.indexOf('function handlePointerMove('), fader.indexOf('function handlePointerUp('));
-	assert.doesNotMatch(move, /_valueFromEvent\(e\)/, 'a single fader drag still maps the pointer absolutely, skipping the gain');
+	const move = fader.slice(
+		fader.indexOf('function handlePointerMove('),
+		fader.indexOf('function handlePointerUp(')
+	);
+	assert.doesNotMatch(
+		move,
+		/_valueFromEvent\(e\)/,
+		'a single fader drag still maps the pointer absolutely, skipping the gain'
+	);
 });
 
 test('an agent straight drag gains like a pointer drag and reads the live sensitivity', () => {
@@ -82,8 +94,10 @@ test('an agent straight drag gains like a pointer drag and reads the live sensit
 		pointer = { dx: pointer.dx + s.dx, dy: pointer.dy + s.dy };
 	}
 	const agent = m.gainedStraightDrag(-30, 60, cfg);
-	assert.ok(Math.abs(agent.dx - pointer.dx) < 1e-9 && Math.abs(agent.dy - pointer.dy) < 1e-9,
-		`agent ${JSON.stringify(agent)} vs pointer ${JSON.stringify(pointer)}`);
+	assert.ok(
+		Math.abs(agent.dx - pointer.dx) < 1e-9 && Math.abs(agent.dy - pointer.dy) < 1e-9,
+		`agent ${JSON.stringify(agent)} vs pointer ${JSON.stringify(pointer)}`
+	);
 	assert.ok(agent.dy < 60 * 0.7, 'the falloff did not reduce a long drag');
 	const prev = { base: m.dragSensitivity.base, falloff_px: m.dragSensitivity.falloffPx };
 	const before = m.gainedStraightDrag(0, 20).dy;
@@ -121,27 +135,157 @@ test('MIXGRP-10277 press geometry: thumb centre under the pointer, top 1, bottom
 	assert.equal(press.faderValueFromPress(rect, 154), 0.5);
 	assert.equal(press.faderValueFromPress(rect, 40), 1, 'above the track clamps to 1');
 	assert.equal(press.faderValueFromPress(rect, 400), 0, 'below the track clamps to 0');
-	assert.equal(press.faderValueFromPress({ top: 0, height: 12 }, 6), 1, 'a degenerate track never divides by zero');
+	assert.equal(
+		press.faderValueFromPress({ top: 0, height: 12 }, 6),
+		1,
+		'a degenerate track never divides by zero'
+	);
 });
 
 test('MIXGRP-10277 both faders take their press value from the one helper, with the same thumb', () => {
 	const live = readFileSync(`${MIXER}/VFader.svelte`, 'utf8');
 	const tester = readFileSync(`${SETTINGS}/DragTestFader.svelte`, 'utf8');
 	for (const src of [live, tester]) {
-		assert.match(src, /import \{ FADER_THUMB_H, faderValueFromPress \} from '\$lib\/rb\/fader-press-geometry';/);
-		assert.match(src, /faderValueFromPress\([^)]*getBoundingClientRect\(\), e\.clientY, (THUMB_H|FADER_THUMB_H)\)/);
+		assert.match(
+			src,
+			/import \{ FADER_THUMB_H, faderTravelPx, faderValueFromPress \} from '\$lib\/rb\/fader-press-geometry';/
+		);
+		assert.match(
+			src,
+			/faderValueFromPress\([^)]*getBoundingClientRect\(\), e\.clientY, (THUMB_H|FADER_THUMB_H)\)/
+		);
 	}
 	assert.match(live, /const THUMB_H = FADER_THUMB_H;/);
-	assert.doesNotMatch(live, /rect\.height - THUMB_H/, 'the live fader no longer carries its own copy of the geometry');
+	assert.doesNotMatch(
+		live,
+		/rect\.height - THUMB_H/,
+		'the live fader no longer carries its own copy of the geometry'
+	);
 });
 
 test('MIXGRP-10277 the test fader jumps on an ungrouped press and keeps the group and Shift paths', () => {
 	const tester = readFileSync(`${SETTINGS}/DragTestFader.svelte`, 'utf8');
-	const down = tester.slice(tester.indexOf('function handlePointerDown'), tester.indexOf('function handlePointerMove'));
-	assert.ok(down.indexOf('shiftClickKnob(controlId)') < down.indexOf('beginSelectionDrag'), 'Shift still toggles the selection before any drag');
-	assert.match(down, /if \(group !== null\) \{\s*virtual = value;\s*return;\s*\}/, 'a grouped drag still starts from the current value');
-	assert.match(down, /virtual = faderValueFromPress\([^;]*;\s*onchange\(virtual\);/, 'an ungrouped press sets the pressed value at once');
+	const down = tester.slice(
+		tester.indexOf('function handlePointerDown'),
+		tester.indexOf('function handlePointerMove')
+	);
+	assert.ok(
+		down.indexOf('shiftClickKnob(controlId)') < down.indexOf('beginSelectionDrag'),
+		'Shift still toggles the selection before any drag'
+	);
+	assert.match(
+		down,
+		/if \(group !== null\) \{\s*virtual = value;\s*return;\s*\}/,
+		'a grouped drag still starts from the current value'
+	);
+	assert.match(
+		down,
+		/virtual = faderValueFromPress\([^;]*;\s*onchange\(virtual\);/,
+		'an ungrouped press sets the pressed value at once'
+	);
 	const live = readFileSync(`${MIXER}/VFader.svelte`, 'utf8');
-	const liveDown = live.slice(live.indexOf('function handlePointerDown'), live.indexOf('function handlePointerMove'));
-	assert.match(liveDown, /if \(selectionDrag !== null\) return;[\s\S]*const next = _valueFromEvent\(e\);[\s\S]*onchange\(next\);/, 'the live fader keeps its press-then-relative order');
+	const liveDown = live.slice(
+		live.indexOf('function handlePointerDown'),
+		live.indexOf('function handlePointerMove')
+	);
+	assert.match(
+		liveDown,
+		/if \(selectionDrag !== null\) return;[\s\S]*const next = _valueFromEvent\(e\);[\s\S]*onchange\(next\);/,
+		'the live fader keeps its press-then-relative order'
+	);
+});
+
+test('SETTINGS-14945: [if] press away from thumb [then] value jumps through faderValueFromPress before travel', () => {
+	const tester = readFileSync(`${SETTINGS}/DragTestFader.svelte`, 'utf8');
+	const down = tester.slice(
+		tester.indexOf('function handlePointerDown'),
+		tester.indexOf('function handlePointerMove')
+	);
+	assert.doesNotMatch(
+		down,
+		/virtual\s*=\s*value;\s*onchange/,
+		'ungrouped press never keeps the old value'
+	);
+	assert.match(
+		down,
+		/virtual = faderValueFromPress\([^;]*FADER_THUMB_H\);[\s\S]*onchange\(virtual\);/,
+		'press jumps through shared geometry'
+	);
+	assert.equal(
+		press.faderTravelPx(108, press.FADER_THUMB_H),
+		96,
+		'test fader travel matches TRACK_H minus thumb'
+	);
+});
+
+test('SETTINGS-14945: [if] user drags after press [then] dy scales by faderTravelPx like VFader', () => {
+	const tester = readFileSync(`${SETTINGS}/DragTestFader.svelte`, 'utf8');
+	const move = tester.slice(
+		tester.indexOf('function handlePointerMove'),
+		tester.indexOf('function handlePointerUp')
+	);
+	assert.match(
+		move,
+		/trackDragMove\(tracker[\s\S]*\.dy \/ TRAVEL_PX/,
+		'test fader integrates through travel px'
+	);
+	assert.doesNotMatch(move, /\.dy \/ TRACK_H/, 'drag does not divide by raw track height');
+	const live = readFileSync(`${MIXER}/VFader.svelte`, 'utf8');
+	const liveMove = live.slice(
+		live.indexOf('function handlePointerMove'),
+		live.indexOf('function handlePointerUp')
+	);
+	assert.match(
+		liveMove,
+		/step\.dy \/ faderTravelPx\(trackH, THUMB_H\)/,
+		'live fader uses the same travel helper'
+	);
+	assert.match(
+		tester,
+		/const TRAVEL_PX = faderTravelPx\(TRACK_H, FADER_THUMB_H\);/,
+		'travel is track height minus thumb'
+	);
+	assert.match(tester, /\(1 - value\) \* TRAVEL_PX/, 'thumb top uses the same travel px');
+});
+
+test('SETTINGS-14945: [if] two test faders are group-selected [then] beginSelectionDrag and Opt flip stay wired', () => {
+	const tester = readFileSync(`${SETTINGS}/DragTestFader.svelte`, 'utf8');
+	const move = tester.slice(
+		tester.indexOf('function handlePointerMove'),
+		tester.indexOf('function handlePointerUp')
+	);
+	assert.match(
+		tester,
+		/group = beginSelectionDrag\(controlId\)/,
+		'group drag still begins from selection'
+	);
+	assert.match(
+		move,
+		/stepSelectionDrag\(group, delta, e\.altKey\)/,
+		'Opt flip still passes altKey'
+	);
+	const parent = readFileSync(`${SETTINGS}/DragSensitivityTester.svelte`, 'utf8');
+	assert.equal(
+		(parent.match(/<DragTestFader /g) ?? []).length,
+		2,
+		'tester still renders two faders for A/B groups'
+	);
+});
+
+test('SETTINGS-14945: [if] shift on pointer-down [then] selection toggles without changing value', () => {
+	const tester = readFileSync(`${SETTINGS}/DragTestFader.svelte`, 'utf8');
+	const down = tester.slice(
+		tester.indexOf('function handlePointerDown'),
+		tester.indexOf('function handlePointerMove')
+	);
+	assert.match(
+		down,
+		/if \(e\.shiftKey\) \{[\s\S]*shiftClickKnob\(controlId\);[\s\S]*return;\s*\}/,
+		'Shift stops before drag wiring'
+	);
+	assert.doesNotMatch(
+		down.slice(0, down.indexOf('beginSelectionDrag')),
+		/onchange\(/,
+		'Shift path never calls onchange'
+	);
 });

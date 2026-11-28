@@ -307,3 +307,33 @@ test('runRevealTracks posts once per id and toasts successes', async () => {
 test('title constants match agent-native tooltips', () => {
 	assert.equal(mod.REVEAL_TRACK_TITLE, 'POST /api/v1/tracks/{stable_id}:reveal');
 });
+
+// TRACKINFO-16560: Library mode's Track info opens the details drawer when it is mounted.
+test('trackInfoAction opens the drawer in Library mode when it is mounted', () => {
+	assert.equal(
+		mod.trackInfoAction({ libraryActive: true, drawerMounted: true, inspectorPresent: false }),
+		'drawer'
+	);
+	assert.equal(
+		mod.trackInfoAction({ libraryActive: true, drawerMounted: true, inspectorPresent: true }),
+		'drawer'
+	);
+});
+
+test('trackInfoAction scrolls to the inspector only when no drawer is mounted', () => {
+	assert.equal(
+		mod.trackInfoAction({ libraryActive: true, drawerMounted: false, inspectorPresent: true }),
+		'inspector'
+	);
+});
+
+test('trackInfoAction uses the performance overlay outside Library mode or with nothing to show', () => {
+	assert.equal(
+		mod.trackInfoAction({ libraryActive: false, drawerMounted: true, inspectorPresent: true }),
+		'overlay'
+	);
+	assert.equal(
+		mod.trackInfoAction({ libraryActive: true, drawerMounted: false, inspectorPresent: false }),
+		'overlay'
+	);
+});

@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 LOG_ENV = "MDT_ACTIONS_CANCEL_LOG"
 LINE_PREFIX = "actions-run-cancel"
 

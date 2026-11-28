@@ -7,10 +7,10 @@ canonical JSON snapshot embedded in the crate manifest and applies it through
 This module is deliberately separate from the ordinary web UI backend: local
 mode never imports or calls it.  It exists only at the crate-sync boundary.
 
-Moved from ``(private path)`` (issue #5639): it is pure snapshot,
+Moved from ``apps/agentbox/crate_state.py`` (issue #5639): it is pure snapshot,
 digest and apply code with no agentbox runtime, and ``apps/webui/crate_sync.py``
 imports it, so it lives in ``apps/shared`` where every tree carries it.
-Supersedes: (private path) (deleted, no shim).
+Supersedes: apps/agentbox/crate_state.py (deleted, no shim).
 """
 
 from __future__ import annotations

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 475245,
+  "measured_with_pr": 476018,
+  "sha": "8c931b27032",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16274 (Auto DJ plays exactly a Set) adds the autoplay_set command, its Set feed and its start step to the library surface: CI measured +773 B gzip over main 47d67681dfc (run 44384525466, the frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the feature"
+}

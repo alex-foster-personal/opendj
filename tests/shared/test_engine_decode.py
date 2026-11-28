@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -11,12 +12,14 @@ import sys
 import threading
 import wave
 from pathlib import Path
+from typing import BinaryIO
 
 import pytest
 
 from apps.shared import engine_decode
 from apps.shared.engine_decode import (
     EngineDecodeFailed,
+    EngineDecodeLimitExceeded,
     EngineDecoderUnavailable,
     probe_duration_s,
     resolve_engine_decoder,
@@ -108,28 +111,39 @@ def test_probe_is_none_for_a_file_that_is_not_audio(tmp_path: Path, engine: Path
     assert probe_duration_s(junk, engine) is None
 
 
+@pytest.mark.parametrize("duration", [0, -1, float("nan"), float("inf"), -float("inf"), 10**1000])
+def test_probe_rejects_nonpositive_or_nonfinite_durations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duration: float
+) -> None:
+    def _probe(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 0, json.dumps({"duration_s": duration}), "")
+
+    monkeypatch.setattr(engine_decode.subprocess, "run", _probe)
+    assert probe_duration_s(tmp_path / "track.wav", tmp_path / "decoder") is None
+
+
 def test_an_m4a_length_excludes_its_priming_frames(engine: Path) -> None:
-    fixture = (
-        Path(__file__).resolve().parents[2]
-        / "apps/audio-engine/tests/fixtures/audio/click-250ms-aac.m4a"
-    )
+    fixture = Path(__file__).resolve().parents[2] / "apps/audio-engine/tests/fixtures/audio/click-250ms-aac.m4a"
     assert probe_duration_s(fixture, engine) == 1.0
 
 
-_M4A = (
-    Path(__file__).resolve().parents[2]
-    / "apps/audio-engine/tests/fixtures/audio/click-250ms-aac.m4a"
-)
+_M4A = Path(__file__).resolve().parents[2] / "apps/audio-engine/tests/fixtures/audio/click-250ms-aac.m4a"
 
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("a.m4a", True), ("a.M4A", True), ("a.alac", True), ("a.mp3", False),
-     ("a.FLAC", False), ("a.wav", False), ("a.aiff", False), ("a.ogg", False)],
+    [
+        ("a.m4a", True),
+        ("a.M4A", True),
+        ("a.alac", True),
+        ("a.mp3", False),
+        ("a.FLAC", False),
+        ("a.wav", False),
+        ("a.aiff", False),
+        ("a.ogg", False),
+    ],
 )
-def test_only_containers_libsndfile_cannot_read_take_the_engine(
-    name: str, expected: bool
-) -> None:
+def test_only_containers_libsndfile_cannot_read_take_the_engine(name: str, expected: bool) -> None:
     assert engine_decode.needs_engine_decode(Path(name)) is expected
 
 
@@ -139,16 +153,12 @@ def test_an_aac_m4a_decode_matches_ffmpeg_in_time(engine: Path) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         pytest.skip("UNAVAILABLE: ffmpeg not on PATH")
-    fixture = (
-        Path(__file__).resolve().parents[2]
-        / "apps/audio-engine/tests/fixtures/audio/click-250ms-aac.m4a"
-    )
+    assert ffmpeg is not None
+    fixture = Path(__file__).resolve().parents[2] / "apps/audio-engine/tests/fixtures/audio/click-250ms-aac.m4a"
     import numpy as np
 
     od = engine_decode.decode_f32(fixture, mono=True, exe=engine)
-    ff = subprocess.check_output(
-        [ffmpeg, "-v", "error", "-i", str(fixture), "-ac", "1", "-f", "f32le", "-"]
-    )
+    ff = subprocess.check_output([ffmpeg, "-v", "error", "-i", str(fixture), "-ac", "1", "-f", "f32le", "-"])
     est = np.frombuffer(od[0], dtype="<f4")
     ref = np.frombuffer(ff, dtype="<f4")
     assert len(est) <= len(ref)
@@ -166,19 +176,54 @@ def test_an_m4a_decodes_to_its_frames_without_the_priming(engine: Path) -> None:
     assert abs(peak // 4 - 11025) < 64
 
 
+@pytest.mark.parametrize("max_bytes", [0, -1, 1.5, True])
+def test_decode_capture_limit_must_be_a_positive_integer(max_bytes: int) -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        engine_decode.decode_f32(_M4A, mono=True, max_bytes=max_bytes)
+
+
+def test_bounded_capture_preserves_the_real_complete_decode(engine: Path) -> None:
+    expected = engine_decode.decode_f32(_M4A, mono=True, exe=engine)
+    assert engine_decode.decode_f32(_M4A, mono=True, exe=engine, max_bytes=len(expected[0])) == expected
+
+
+def test_bounded_capture_refuses_and_reaps_a_real_decode(engine: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    processes: list[subprocess.Popen[bytes]] = []
+    popen = engine_decode.subprocess.Popen
+
+    def _start(args: list[str], *, stdin: int, stdout: int, stderr: BinaryIO) -> subprocess.Popen[bytes]:
+        process = popen(args, stdin=stdin, stdout=stdout, stderr=stderr)
+        processes.append(process)
+        return process
+
+    def _refuse_capture(*args: object, **kwargs: object) -> None:
+        pytest.fail("bounded PCM must stream without run/communicate capture")
+
+    monkeypatch.setattr(engine_decode.subprocess, "Popen", _start)
+    monkeypatch.setattr(engine_decode.subprocess, "run", _refuse_capture)
+    monkeypatch.setattr(popen, "communicate", _refuse_capture)
+    with pytest.raises(EngineDecodeLimitExceeded, match="more than 16 bytes"):
+        engine_decode.decode_f32(_M4A, mono=True, exe=engine, max_bytes=16)
+    assert len(processes) == 1
+    assert processes[0].poll() is not None
+
+
+def test_bounded_capture_keeps_decode_failure_semantics(tmp_path: Path, engine: Path) -> None:
+    junk = tmp_path / "junk.m4a"
+    junk.write_bytes(b"not audio" * 256)
+    with pytest.raises(EngineDecodeFailed, match="could not decode"):
+        engine_decode.decode_f32(junk, mono=True, exe=engine, max_bytes=1024)
+
+
 def test_an_m4a_becomes_a_float_wav_a_plain_reader_opens(tmp_path: Path, engine: Path) -> None:
     soundfile = pytest.importorskip("soundfile")
     wav = engine_decode.decode_to_wav(_M4A, tmp_path / "click.wav", exe=engine)
     info = soundfile.info(str(wav))
-    assert (info.samplerate, info.channels, info.frames, info.subtype) == (
-        44100, 2, 44100, "FLOAT"
-    )
+    assert (info.samplerate, info.channels, info.frames, info.subtype) == (44100, 2, 44100, "FLOAT")
 
 
 @pytest.mark.parametrize("to_wav", [False, True])
-def test_a_file_the_engine_cannot_read_is_a_decode_failure(
-    tmp_path: Path, engine: Path, to_wav: bool
-) -> None:
+def test_a_file_the_engine_cannot_read_is_a_decode_failure(tmp_path: Path, engine: Path, to_wav: bool) -> None:
     junk = tmp_path / "junk.m4a"
     junk.write_bytes(b"not audio" * 256)
     with pytest.raises(EngineDecodeFailed, match="could not decode"):
@@ -188,9 +233,7 @@ def test_a_file_the_engine_cannot_read_is_a_decode_failure(
             engine_decode.decode_f32(junk, mono=True, exe=engine)
 
 
-@pytest.mark.parametrize(
-    ("nbytes", "ok"), [(4 * 2 * 10, True), (4 * 2 * 10 - 4, False), (0, False)]
-)
+@pytest.mark.parametrize(("nbytes", "ok"), [(4 * 2 * 10, True), (4 * 2 * 10 - 4, False), (0, False)])
 def test_output_must_be_exactly_the_stated_frames(nbytes: int, ok: bool) -> None:
     # A decode cut short (killed, truncated pipe) must not pass as the track.
     summary = {"sample_rate": 44100, "channels": 2, "frames": 10}
@@ -212,10 +255,12 @@ def test_a_failed_decode_leaves_no_partial_wav(tmp_path: Path, engine: Path) -> 
 
 @pytest.mark.skipif(
     sys.platform == "win32",
-    reason="os.mkfifo is POSIX-only, and a FIFO no writer opens is how this "
-    "test makes the real engine block",
+    reason="os.mkfifo is POSIX-only, and a FIFO no writer opens is how this test makes the real engine block",
 )
-def test_a_decode_that_stalls_is_killed_at_the_timeout(tmp_path: Path, engine: Path) -> None:
+@pytest.mark.parametrize("to_wav", [False, True])
+def test_a_decode_that_stalls_is_killed_at_the_timeout(
+    tmp_path: Path, engine: Path, monkeypatch: pytest.MonkeyPatch, to_wav: bool
+) -> None:
     # The real engine opens a FIFO nobody writes to, so it blocks with its
     # stdout open, which is the stall the read loop cannot time out by itself.
     stalled = tmp_path / "stalled.m4a"
@@ -227,7 +272,11 @@ def test_a_decode_that_stalls_is_killed_at_the_timeout(tmp_path: Path, engine: P
     backstop.start()
     try:
         with pytest.raises(EngineDecodeFailed, match="within 1s"):
-            engine_decode.decode_to_wav(stalled, wav, exe=engine, timeout_s=1)
+            if to_wav:
+                engine_decode.decode_to_wav(stalled, wav, exe=engine, timeout_s=1)
+            else:
+                monkeypatch.setattr(engine_decode, "DECODE_TIMEOUT_S", 1)
+                engine_decode.decode_f32(stalled, mono=True, exe=engine, max_bytes=1024)
     finally:
         backstop.cancel()
     assert not wav.exists()

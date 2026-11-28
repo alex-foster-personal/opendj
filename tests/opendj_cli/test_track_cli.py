@@ -1,7 +1,7 @@
 """``opendj track key-segments <stable_id>``: the CLI parity surface for
 nav1-key-record's `key_segments` block.
 
-(private path) item 3: "prints the same
+private-path-redacted item 3: "prints the same
 `key_segments` block (status, reason, segments) the `/anlz` payload carries,
 with an end-to-end test that writes a two-segment record, runs the command,
 and checks the printed block against the wire payload."
@@ -107,7 +107,10 @@ def _two_segment_block() -> dict[str, Any]:
         ends=tuple(float(bar) * 2.0 for bar in range(1, 33)),
     )
     block = segments.segment_bars(
-        _bar_chroma([C_MAJOR] * 16 + [A_MINOR] * 16), grid, duration_s=64.0
+        _bar_chroma([C_MAJOR] * 16 + [A_MINOR] * 16),
+        grid,
+        duration_s=64.0,
+        split_bars=frozenset({16}),
     )
     assert block.status == "ok" and len(block.segments) == 2, block
     return block.to_payload()
@@ -132,6 +135,8 @@ def _matching_beatgrid_record(stable_id: str) -> AnalysisRecord:
         "first_downbeat_s": 0.0,
         "tempo_changes": [],
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
     }
     return AnalysisRecord(
         stable_id=stable_id,

@@ -17,6 +17,8 @@ export interface StemControlState {
 	gain: number;
 	/** 0..1 linear send into the channel's colour FX input. 0 = no send. Independent of mute/solo/gain. */
 	fx_send: number;
+	/** 0..1 per-part filter under the channel FILTER law; 0.5 (also when absent) = centre, bypassed. */
+	filter?: number;
 }
 
 export interface StemAlignment {

@@ -27,7 +27,7 @@ SPACING_S = 1.0
 BACKOFF_S = 60.0
 TIMEOUT_S = 10.0
 MAX_CANDIDATES = 3
-CONTACT_URL = "https://github.com/private_owner/music-dj-tools"
+CONTACT_URL = "https://github.com/maintainer/music-dj-tools"
 
 __all__ = [
     "ACOUSTID_URL",

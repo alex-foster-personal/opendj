@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483742,
+  "measured_with_pr": 484582,
+  "sha": "3d25637f9f",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--idd-ecf137d5-issue-13428-resolve-github-issue-13428-https-github grows the performance surface; measured +840 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

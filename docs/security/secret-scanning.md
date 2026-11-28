@@ -1,6 +1,6 @@
 # Secret scanning
 
-Part of [security.md](security.md). Status: **spec, not wired** (Mon 14 Sep 2026).
+Part of `(private path)`. Status: **WIRED** (Wed 4 Nov 2026).
 
 ## What it covers
 
@@ -8,9 +8,9 @@ Credentials committed to git: API keys, tokens, private keys, signing material. 
 are injected via Doppler at runtime (`doppler run -- ...`), so any secret literal in the
 tree is a defect.
 
-Availability of GitHub secret scanning and push protection depends on repository and
-account configuration; verify it for the deployment. Everything below uses OSS tools
-that run independently of those hosted capabilities.
+GitHub secret scanning and push protection are **not available** here (private repo on a
+personal GitHub Free account; they need paid GitHub Secret Protection). Everything below
+is OSS and runs on our side.
 
 ## Tool choice
 
@@ -18,7 +18,8 @@ that run independently of those hosted capabilities.
 |---|---|---|
 | Pre-commit | **gitleaks** (v8.30.1, hook id `gitleaks`) | Fast regex scan of staged changes. Catches it before it exists in history |
 | PR check | **gitleaks** CLI on the PR commit range | Agents can skip hooks with `--no-verify`; CI is the enforced layer |
-| Weekly, full history | **trufflehog** `--only-verified` | Tests candidate secrets against the live provider, so findings are real, current exposures |
+| PR check | **doc-path-leak** (`scripts/doc_path_leak.py`) on added lines under `specs`, `app_docs`, `docs/`, `.planning/` | A real home directory in a plan or doc leaks the login; the OSS tip audit skips those record paths. Passes `<worktree>`, `console`/`log` fences and placeholder logins |
+| Weekly, full history | **trufflehog** `--results=verified,unknown` | Verified hits are live exposures (FAIL); unverifiable candidates stay UNKNOWN, never clean |
 
 gitleaks-action is free for personal-account repos, but prefer the CLI binary
 (checksum-verified) to keep third-party actions to a minimum.
@@ -37,8 +38,8 @@ gitleaks-action is free for personal-account repos, but prefer the CLI binary
 # PR check: only the commits this PR adds
 gitleaks git --log-opts="origin/main..HEAD" --redact --exit-code 1
 
-# weekly: whole history, verified live secrets only
-trufflehog git file://. --only-verified --fail
+# weekly: whole history (materialize missing blobs on a partial clone first, then:)
+trufflehog git file://$SECURITY_REPO_ROOT --results=verified,unknown --json --no-update
 ```
 
 `.gitleaks.toml` extends the default rules; allowlist only proven false positives, by

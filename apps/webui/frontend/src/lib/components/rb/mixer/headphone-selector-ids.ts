@@ -10,7 +10,7 @@
 import { selId } from '$lib/keyboard/selector-register';
 import { knobId } from '$lib/rb/knob-control.svelte';
 
-export const HEADPHONE_SEL_CONTROLS = ['mix', 'level', 'io', 'midi'] as const;
+export const HEADPHONE_SEL_CONTROLS = ['mix', 'master-cue', 'level', 'io', 'midi'] as const;
 export type HeadphoneSelControl = (typeof HEADPHONE_SEL_CONTROLS)[number];
 
 /** Leaf id of one headphone control under the mixer's headphones group. */

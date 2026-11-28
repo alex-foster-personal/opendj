@@ -5,7 +5,7 @@ background ``tee``. A failure in the first lines (here: no pnpm pin to read)
 exits within milliseconds, and before the EXIT trap waited on tee, bash could
 exit before tee had written anything (a timing race, not forced here), so the
 run-start line that
-(private path) looks for was missing on exactly the runs a later
+private-path-redacted looks for was missing on exactly the runs a later
 session most needs to see.
 
 Regression lines:

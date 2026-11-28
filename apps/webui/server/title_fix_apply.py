@@ -198,9 +198,9 @@ def _write_apply_batch(
     if len(won) != len(updates):
         _record_won_count(ctx, batch.batch_id, len(won))
     written: dict[str, AppliedState] = {}  # filled inside the write transaction, before its COMMIT
-    readback_error = _write_tracks_or_release(ctx, batch.batch_id, [u for _, u in won], scan_id, written)
+    readback_error, results = _write_tracks_or_release(ctx, batch.batch_id, [u for _, u in won], scan_id, written)
     # only now may Undo see it; waited out under contention, or a competing sidecar writer hides a landed change
-    _when_store_free(ctx.store.mark_batch_committed, batch.batch_id, applied_state=_by_proposal(won, written))
+    _when_store_free(ctx.store.mark_batch_committed, batch.batch_id, applied_state=_by_proposal(won, written, results))
     publish("library.changed", {"kind": "tracks", "ids": [u.stable_id for _, u in won]})
     _raise_committed_readback(readback_error, batch.batch_id, [r.proposal_id for r, _ in won])
     return batch.batch_id, [r.proposal_id for r, _ in won]
@@ -266,10 +266,16 @@ def _record_won_count(ctx: Ctx, batch_id: str, count: int) -> None:
 
 
 def _by_proposal(
-    won: list[tuple[ProposalRow, TrackUpdate]], written: dict[str, AppliedState]
+    won: list[tuple[ProposalRow, TrackUpdate]],
+    written: dict[str, AppliedState],
+    results: list[LibraryTrack],
 ) -> dict[str, dict[str, Any]]:
     """The write's in-transaction track state, keyed by the proposal that wrote each track."""
-    return {row.proposal_id: asdict(written[row.stable_id]) for row, _ in won if row.stable_id in written}
+    return {
+        row.proposal_id: asdict(written[result.stable_id])
+        for (row, _), result in zip(won, results, strict=True)
+        if result.stable_id in written
+    }
 
 
 def _write_in_fence(open_fence: Callable[[], contextlib.AbstractContextManager[Any]], write: Callable[[], Any]) -> None:
@@ -297,18 +303,24 @@ def _write_tracks_or_release(
     updates: list[TrackUpdate],
     scan_id: str | None,
     written: dict[str, AppliedState],
-) -> CommittedReadbackError | FenceExitError | None:
+) -> tuple[CommittedReadbackError | FenceExitError | None, list[LibraryTrack]]:
     """The track write, with the batch's ownership held through the state commit; a failure releases the batch.
     Returns the error of a write that COMMITTED but whose result could not be re-read: the caller keeps the batch."""
+    results: list[LibraryTrack] = []
     try:
+
+        def _commit_writes() -> None:
+            nonlocal results
+            results = ctx.backend.update_tracks(
+                updates, source=CFG.WRITE_SOURCE, mutation_guard=ctx.write_gate, applied_state=written
+            )
+
         _write_in_fence(
             lambda: ctx.store.write_fence(batch_id, scan_id),
-            lambda: ctx.backend.update_tracks(
-                updates, source=CFG.WRITE_SOURCE, mutation_guard=ctx.write_gate, applied_state=written
-            ),
+            _commit_writes,
         )
     except (CommittedReadbackError, FenceExitError) as exc:  # the write committed: keep the record of it
-        return exc
+        return exc, results
     except Exception as exc:
         _when_store_free(
             ctx.store.release_batch, batch_id
@@ -319,7 +331,7 @@ def _write_tracks_or_release(
         if isinstance(exc, StoreBusyError):  # another writer held the store past the wait: nothing was written
             raise TitleFixError("title_fix_store_busy", str(exc), 409) from exc
         raise
-    return None
+    return None, results
 
 
 @dataclass(frozen=True)

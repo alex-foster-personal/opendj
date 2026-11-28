@@ -14,8 +14,8 @@ Modules:
 * :mod:`apps.mik.promote`      -- ``unmatched_source_analysis`` -> ``track_fields``
 * :mod:`apps.mik.cli`          -- ``python -m apps.mik``
 
-See ``(private path)`` and
-``(private path)``.
+See ``private-path-redacted`` and
+``private-path-redacted``.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 /**
  * Export blind A/B pairs for the echo voicing (issue #9815, FXECHO).
  *
- * Spec: (private path) section 6 Feature B. Renders ONLY through
+ * Spec: private-path-redacted section 6 Feature B. Renders ONLY through
  * the shipped echo kernel (#9780, TAPE mode #9814) with option overrides, via the #9774 harness adapter,
  * so what the maintainer rates is what ships. Until that adapter exists the CLI prints [UNAVAILABLE], exits 2 and
  * writes nothing. This script holds no echo DSP: it synthesizes the fixture, measures, blinds and writes.

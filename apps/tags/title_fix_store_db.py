@@ -42,6 +42,13 @@ from .title_fix_store_types import (
 )
 
 
+def proposals_for_listing(paths: StorePaths, stable_ids: Sequence[str]) -> dict[str, ProposalRow]:
+    """Bulk read of pending/applied proposals for listing rows; absent when the sidecar file is missing."""
+    if not stable_ids or not paths.store_db.is_file():
+        return {}
+    return ProposalStore(paths).proposals_for_listing(stable_ids)
+
+
 class ProposalStore:
     """Thin sqlite wrapper. One connection per call: the daemon and the CLI may share the file."""
 
@@ -95,6 +102,10 @@ class ProposalStore:
                 (scan_id, now, "running", requested, spend_cap_usd, now),
             )
         return self.get_scan(scan_id)
+
+    def create_bc3_scan(self, requested: int) -> ScanRow:
+        """BC3 dirty-metadata enrich scan in the title-fix sidecar (never auto-applies vendor metadata)."""
+        return self.create_scan(requested, spend_cap_usd=0.0)
 
     def expire_stale_scans(self, *, stale_before: str) -> int:
         """Fail 'running' scans whose heartbeat is older than ``stale_before`` (their engine exited); a read can
@@ -294,6 +305,39 @@ class ProposalStore:
         if missing:
             raise KeyError(f"proposals not found: {missing}")
         return [by_id[p] for p in proposal_ids]
+
+    def proposals_for_listing(self, stable_ids: Sequence[str]) -> dict[str, ProposalRow]:
+        """At most one title-fix proposal per track for library listing enrichment (#15393)."""
+        if not stable_ids:
+            return {}
+        rows: list[sqlite3.Row] = []
+        with self._conn() as conn:
+            for chunk in chunked(stable_ids, CFG.SQL_IN_CHUNK):
+                marks = ",".join("?" * len(chunk))
+                rows.extend(
+                    conn.execute(
+                        f"SELECT * FROM proposals WHERE stable_id IN ({marks}) AND state IN ('pending', 'applied')",
+                        chunk,
+                    ).fetchall()
+                )
+        by_sid: dict[str, list[ProposalRow]] = {}
+        for raw in rows:
+            proposal = _proposal_from_row(raw)
+            by_sid.setdefault(proposal.stable_id, []).append(proposal)
+
+        def _sort_applied(p: ProposalRow) -> tuple[str, str, str]:
+            return (p.decided_at or "", p.created_at, p.proposal_id)
+
+        chosen: dict[str, ProposalRow] = {}
+        for sid, proposals in by_sid.items():
+            pending = [p for p in proposals if p.state == "pending"]
+            if pending:
+                chosen[sid] = max(pending, key=lambda p: (p.created_at, p.proposal_id))
+                continue
+            applied = [p for p in proposals if p.state == "applied"]
+            if applied:
+                chosen[sid] = max(applied, key=_sort_applied)
+        return chosen
 
     def list_proposals(self, flt: ProposalFilter) -> tuple[list[ProposalRow], int]:
         where, args = [], []

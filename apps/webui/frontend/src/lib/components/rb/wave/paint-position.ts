@@ -11,7 +11,7 @@
  * (`$lib/rb/playhead-clock.ts`, ANIM-CLOCK-01).
  */
 /** Must match the `writeVisualInputs` argument list in `WaveRow.svelte` `draw()`. */
-export const VISUAL_INPUT_COUNT = 33;
+export const VISUAL_INPUT_COUNT = 34;
 
 function visualInputSlot(): unknown[] {
 	return Array.from({ length: VISUAL_INPUT_COUNT }, () => undefined);
@@ -83,7 +83,8 @@ export function writeVisualInputs(
 	v29: unknown,
 	v30: unknown,
 	v31: unknown,
-	v32: unknown
+	v32: unknown,
+	v33: unknown
 ): void {
 	const count = arguments.length - 1;
 	if (count !== VISUAL_INPUT_COUNT) {
@@ -125,6 +126,7 @@ export function writeVisualInputs(
 	slot[30] = v30;
 	slot[31] = v31;
 	slot[32] = v32;
+	slot[33] = v33;
 }
 
 /**

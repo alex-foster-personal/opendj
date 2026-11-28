@@ -19,6 +19,7 @@ test('menu item carries run and forwards selected ids in order', () => {
 	assert.equal(item.id, 'add-playlist');
 	assert.equal(item.label, 'Add to playlist...');
 	assert.equal(item.title, mod.ADD_TO_PLAYLIST_TITLE);
+	assert.equal(item.title, 'Choose a playlist for the selected tracks');
 	assert.equal(typeof item.run, 'function');
 	item.run();
 	assert.deepEqual(seen, ['a', 'b', 'c']);

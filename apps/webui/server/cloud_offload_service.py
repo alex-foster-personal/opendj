@@ -1,6 +1,6 @@
 """The engine side of cloud offload: operations, one worker, the sweep timer.
 
-OFFLOAD (spec ``(private path)`` section 8). Every UI action,
+OFFLOAD (spec ``private-path-redacted`` section 8). Every UI action,
 CLI verb and MCP tool becomes one :class:`Operation` on one worker thread, so
 progress is honest (one transfer at a time, disk and network bound) and a
 cancel lands between chunks. Operations are kept in memory for the progress
@@ -26,7 +26,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI
 
-from apps.cloud import offload
+from apps.cloud import credentials, offload
 from apps.cloud import offload_ledger as ledger
 from apps.cloud.config import CloudConfig, MissingEnvError
 from apps.cloud.lock import S3Client
@@ -114,7 +114,7 @@ class OffloadService:
 
     @property
     def state_db(self) -> Path:
-        return Path(getattr(self._app.state, "state_db_path", "(private path)"))
+        return Path(getattr(self._app.state, "state_db_path", "private-path-redacted"))
 
     @property
     def data_dir(self) -> Path:
@@ -142,7 +142,7 @@ class OffloadService:
         """Build the context; raises ``MissingEnvError`` naming absent R2 vars."""
         from apps.stems.artifacts import DEFAULT_STEMS_DIR
 
-        cfg = CloudConfig.from_env()
+        cfg = credentials.load_config()
         assets, index_s3 = self._clients(cfg)
 
         def on_progress(_sid: str, done: int, _total: int) -> None:
@@ -173,7 +173,7 @@ class OffloadService:
         playlist_id: str | None = None,
         dry_run: bool = False,
     ) -> Operation:
-        CloudConfig.from_env()  # fail the request, not the worker, on missing creds
+        credentials.load_config()  # fail the request, not the worker, on missing creds
         op = Operation(uuid.uuid4().hex[:12], kind, list(dict.fromkeys(stable_ids)), mode, playlist_id, dry_run=dry_run)
         with self._lock:
             self._ops[op.op_id] = op
@@ -291,7 +291,7 @@ class OffloadService:
         Returns whether the sweep timer was started.
         """
         try:
-            CloudConfig.from_env()
+            credentials.load_config()
         except MissingEnvError as exc:
             log.info("cloud-offload: sweep not armed: cloud offload is not configured (%s)", exc)
             return False

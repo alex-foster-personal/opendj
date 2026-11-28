@@ -4,7 +4,7 @@ analyzer over real hydrated media, not by replaying a captured payload
 through `_write_own_record` alone.
 
 `_write_own_record` (see `test_anlz_own_beatgrid.py`) is not a mock: it feeds
-a real captured Beat This! artifact (`(private path)/
+a real captured Beat This! artifact (`private-path-redacted/
 raw-beatgrid_lane_t050.json`) through the real `record_from_payload` and
 `upsert_record` production functions, which is exactly the "captured real
 protocol payload, consumed through production paths" AGENTS.md permits

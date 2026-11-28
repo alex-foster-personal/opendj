@@ -183,7 +183,7 @@ describe('trackify feed hydrate: playlist switch mid-fetch (PERFMODE-15)', () =>
 		// Branches on the URL rather than call order: an unrelated background
 		// fetch (settings/machine-name -- the same pre-existing, documented
 		// third-fetch noise a prior attempt at a sibling fix hit, see
-		// (private path)) can land at any point in this module's
+		// private-path-redacted) can land at any point in this module's
 		// lifecycle and must not desynchronize which response this test's
 		// two REAL trackify requests receive.
 		globalThis.fetch = async (url) => {

@@ -19,7 +19,9 @@ Usage (run from the repo root, in the worktree's own .venv):
         scripts.perf.listing_boot_walk --limit 500 --walks 3 --out walk.json
 
 The numbers are in-process (Starlette TestClient): no socket, no browser, no
-competing boot requests. They bound the handler, not the page.
+competing boot requests. They bound the handler, not the page. While each
+``GET /api/v1/tracks`` page runs, ``listing_contention`` keeps
+``path-availability-refresh`` and ``library-availability`` off the GIL (#11328).
 """
 
 from __future__ import annotations

@@ -7,9 +7,12 @@ nothing for a change set it called documentation: be05b4b5ab (#12784) changed a 
 `adws/` plan, came out of scope with 0 gated jobs, and turned main red at 1ef009cae5. The
 `scope` job now runs this module on every pull request, in or out of scope, with the runner's
 own `python3` (standard library only, about 1 s), and both test modules call these checks so
-the logic lives once.
+the logic lives once. A third guard rides along: a PR that changes only kept markdown skips
+pytest, so `tests/scripts/test_oss_private_refs_kept_markdown.py` never ran on it (#15436);
+`scripts/oss_kept_markdown.py` holds that check and this module runs it too.
 
-[if] a pull request tracks a gitignored path, or leaves FILETREE.md out of step with the index
+[if] a pull request tracks a gitignored path, leaves FILETREE.md out of step with the index,
+or keeps markdown that names a withheld path
 [then] `python3 -m scripts.ci_tree_hygiene` exits 1 naming each path, [else stop].
 """
 
@@ -22,6 +25,7 @@ import sys
 from pathlib import Path
 
 from scripts.ci_path_resolve import require_on_path
+from scripts.oss_kept_markdown import kept_markdown_findings
 
 REPO = Path(__file__).resolve().parents[1]
 TRACKED_IGNORED_BASELINE = Path("tests/quality/fixtures/tracked_ignored_baseline.txt")
@@ -139,6 +143,9 @@ def problems(root: Path) -> list[str]:
         "top-level entry missing from FILETREE.md": filetree_missing_top_level(entries, listed),
         "mapped entry missing from FILETREE.md": filetree_missing_mapped(entries, listed),
         "FILETREE.md lists an untracked path": filetree_stale(entries, listed),
+        "kept markdown names a withheld path (reword or drop it)": [
+            f"{rel}:{line}: {ref}" for rel, line, ref in kept_markdown_findings(root)
+        ],
     }
     return [f"{why}: {path}" for why, paths in checks.items() for path in paths]
 
@@ -147,7 +154,7 @@ def main() -> int:
     found = problems(REPO)
     for line in found:
         print(f"::error title=tree hygiene::{line}")
-    print(f"[tree-hygiene] {len(found)} problem(s) (tracked-ignored, FILETREE.md)")
+    print(f"[tree-hygiene] {len(found)} problem(s) (tracked-ignored, FILETREE.md, kept markdown)")
     return 1 if found else 0
 
 

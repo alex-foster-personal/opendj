@@ -6,11 +6,15 @@
  *   [if] any of those stops has computed outline-style none or under 2px [then ⛔️]
  *   [if] a mouse click on a knob or play button leaves a visible ring [then ⛔️]
  *   [if] Tab focuses a selector-registered control while the selector ring is on that node [then ⛔️ if the ring hides the focus outline]
+ *   [if] live selector state is active and Tab moves focus to another control [then ⛔️ if the selected ring or new focus outline disappears]
  *   [if] a mouse click focuses a registered control while the selector ring is shown [then ⛔️ if a keyboard ring appears or selection vanishes]
+ *   [if] each shipped skin is selected in dark theme, or the default skin in light theme [then ⛔️ if Tab
+ *        reaches a top bar control, a play button or a knob without a visible 2px focus ring] (#12554)
  */
 import { expect, test, type Page } from '@playwright/test';
 
 import { waitForPerformanceIpc } from './support/performance-ready';
+import { applySkin, restoreThemeAfterEach, type Appearance } from './support/skin-prefs';
 import {
 	assertFocusAndSelectorRingsDistinguishable,
 	readFocusSelectorCoexistence,
@@ -73,7 +77,7 @@ test('Tab shows a 2px focus ring on the top bar, play, knob, crossfader and a li
 	}
 });
 
-test('[if] Tab focuses a selector-registered knob [then] the focus-visible outline stays visible beside the selector ring, [else stop]', async ({
+test('[if] Tab focuses a selector-registered knob and the live selector is active [then] a later Tab moves DOM focus while both rings stay distinct, [else stop]', async ({
 	page
 }) => {
 	test.setTimeout(240_000);
@@ -103,6 +107,61 @@ test('[if] Tab focuses a selector-registered knob [then] the focus-visible outli
 
 	const snapshot = await readFocusSelectorCoexistence(page);
 	assertFocusAndSelectorRingsDistinguishable(snapshot, 'tabbed knob');
+
+	const liveSelection = await page.evaluate(() => {
+		const keyboard = window.__odjKeyboard;
+		if (keyboard === undefined) throw new Error('__odjKeyboard is not installed');
+		const result = keyboard.run('selector.move.right');
+		if (!result.ok) throw new Error(`live selector command refused: ${result.refusal}`);
+		const selectedId = keyboard.selector().selectedId;
+		if (selectedId === null) throw new Error('live selector command did not select a node');
+		return { result, selectedId };
+	});
+	await expect(page.getByTestId('selector-ring')).toHaveCount(1);
+	await expect(page.getByTestId('selector-ring')).toBeVisible();
+	expect(liveSelection.result.selected).toBe(liveSelection.selectedId);
+	expect(liveSelection.selectedId).not.toBe(knobSelNodeId);
+	const activeSelectionSnapshot = await readFocusSelectorCoexistence(page);
+	assertFocusAndSelectorRingsDistinguishable(
+		activeSelectionSnapshot,
+		'live selector with knob focused'
+	);
+
+	const previousFocus = await page.evaluateHandle(() => document.activeElement);
+	await page.keyboard.press('Tab');
+	try {
+		const tabbedFocus = await page.evaluate((previous) => {
+			const active = document.activeElement;
+			return {
+				changed: active !== previous,
+				isRealControl: active instanceof HTMLElement && active !== document.body,
+				previousFocusVisible: previous instanceof HTMLElement && previous.matches(':focus-visible')
+			};
+		}, previousFocus);
+		expect(tabbedFocus.changed, 'Tab did not move DOM focus').toBe(true);
+		expect(tabbedFocus.isRealControl, 'Tab did not reach a real control').toBe(true);
+		expect(tabbedFocus.previousFocusVisible, 'the previous control kept :focus-visible').toBe(
+			false
+		);
+	} finally {
+		await previousFocus.dispose();
+	}
+
+	const afterTabSelection = await page.evaluate(() => {
+		const keyboard = window.__odjKeyboard;
+		if (keyboard === undefined) throw new Error('__odjKeyboard is not installed');
+		return keyboard.selector().selectedId;
+	});
+	expect(afterTabSelection).toBe(liveSelection.selectedId);
+	await expect(page.getByTestId('selector-ring')).toHaveCount(1);
+	await expect(page.getByTestId('selector-ring')).toBeVisible();
+	const focusedSelNode = await page.evaluate(
+		() => document.activeElement?.closest('[data-sel-node]')?.getAttribute('data-sel-node') ?? null
+	);
+	expect(focusedSelNode).not.toBe(liveSelection.selectedId);
+	const afterTabSnapshot = await readFocusSelectorCoexistence(page);
+	assertFocusAndSelectorRingsDistinguishable(afterTabSnapshot, 'Tab with live selector active');
+	expect(afterTabSnapshot.focus?.outlineColor).not.toMatch(/^(transparent|rgba\(.*\s*0\))$/);
 });
 
 test('[if] a mouse click focuses a selector-registered knob [then] no focus-visible ring shows but the selector ring stays, [else stop]', async ({
@@ -146,3 +205,67 @@ test('a mouse click on a knob does not show the keyboard focus ring', async ({ p
 	expect(state.focusVisible).toBe(false);
 	expect(state.outlineStyle).toBe('none');
 });
+
+/** Every shipped skin on the dark theme, then the default skin on the light theme. */
+const APPEARANCES: Appearance[] = [
+	'default',
+	'mono-dev',
+	'light',
+	'green-room',
+	'practice-ddj-flx4',
+	'theme-light'
+];
+const APPEARANCE_TARGETS = ['topbar', 'play', 'knob'] as const;
+
+type AppearanceStop = Stop & { focusVisible: boolean; outlineColor: string };
+
+restoreThemeAfterEach();
+
+for (const appearance of APPEARANCES) {
+	test(`#12554: Tab shows a visible 2px focus ring in the ${appearance} appearance`, async ({
+		page
+	}) => {
+		test.setTimeout(240_000);
+		await page.goto('/performance');
+		await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible({
+			timeout: 30_000
+		});
+		await waitForPerformanceIpc(page);
+		await applySkin(page, appearance);
+		await loadDeckOne(page);
+		await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+		const seen: Partial<Record<string, AppearanceStop>> = {};
+		for (let i = 0; i < 600 && APPEARANCE_TARGETS.some((t) => !seen[t]); i++) {
+			await page.keyboard.press('Tab');
+			const stop = await page.evaluate((targets) => {
+				const el = document.activeElement as HTMLElement | null;
+				if (!el || el === document.body) return null;
+				const target = Object.keys(targets).find((k) => el.matches(targets[k])) ?? null;
+				const cs = getComputedStyle(el);
+				return {
+					target,
+					outlineStyle: cs.outlineStyle,
+					outlineWidth: cs.outlineWidth,
+					outlineColor: cs.outlineColor,
+					focusVisible: el.matches(':focus-visible')
+				};
+			}, TARGETS);
+			if (stop?.target && !seen[stop.target]) seen[stop.target] = stop;
+		}
+
+		for (const name of APPEARANCE_TARGETS) {
+			const stop = seen[name];
+			expect(stop, `${appearance}: Tab never reached ${name}`).toBeTruthy();
+			expect(stop!.focusVisible, `${appearance}: ${name} is not :focus-visible`).toBe(true);
+			expect(stop!.outlineStyle, `${appearance}: ${name} has no focus ring`).not.toBe('none');
+			expect(
+				parseFloat(stop!.outlineWidth),
+				`${appearance}: ${name} ring under 2px`
+			).toBeGreaterThanOrEqual(2);
+			expect(stop!.outlineColor, `${appearance}: ${name} ring is transparent`).not.toMatch(
+				/^(transparent|rgba\(.*,\s*0\))$/
+			);
+		}
+	});
+}

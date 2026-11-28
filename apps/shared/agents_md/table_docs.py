@@ -67,7 +67,7 @@ TABLE_DOCS: dict[str, str] = {
         "matches no tracks row at all, so there is no stable_id to hang a "
         "track_fields row on. unmatched_reason records why; "
         "promoted_stable_id is the one-way door into track_fields once a "
-        "match is later found (see (private path))."
+        "match is later found (see private-path-redacted)."
     ),
     "track_energy_segments": (
         "Time-series destination for a source's energy-over-time data "
@@ -75,7 +75,7 @@ TABLE_DOCS: dict[str, str] = {
         "time-series-vs-scalar convention. track_fields is one row per "
         "(stable_id, field_name) and cannot hold a series."
     ),
-    # ----- native-analysis v1 ((private path) section 3) ----
+    # ----- native-analysis v1 (private-path-redacted section 3) ----
     "analysis_canonical": (
         "Which analysis row is canonical for one track and one selection lane. "
         "Recomputed from every row on each write by one rule (highest producer "
@@ -173,6 +173,10 @@ TABLE_DOCS: dict[str, str] = {
     "work_pref": "Which member a work shows first. Display only.",
     "undo_journal": "Before and after snapshots of library organization writes, per undo session. Machine-local.",
     "track_edit": "A non-destructive playback window and FX parameters over one source track; no audio is copied or changed.",
+    "track_user_value": (
+        "Your own value for one track field (title, artist, key, bpm, genre, comment, composer, "
+        "label, year, energy); imported and analysed data stay untouched. Read through track_effective."
+    ),
     "library_completeness_config": (
         "Singleton machine-local row holding whether the library expects every "
         "eligible track to have HQ stems and a lyric match. Sync attachment "
@@ -199,7 +203,7 @@ TABLE_DOCS: dict[str, str] = {
         "into and out of it. Archive is a tombstone (deleted_at), never a "
         "DELETE."
     ),
-    # ----- v10 ((private path) D13.1) ------------
+    # ----- v10 (private-path-redacted D13.1) ------------
     "lyric_verdict": (
         "One row per track holding the karaoke lyrics verdict (vocal, "
         "sparse, no-lyrics or unknown), the human override that survives a "
@@ -309,7 +313,7 @@ TABLE_DOCS: dict[str, str] = {
     ),
     # ----- apps.shared.state.schema.FOREIGN_AUTHORITY_TABLES --------------
     # Real tables other modules write into this same file. D2
-    # ((private path)) plans to fold these into MIGRATIONS in a
+    # (private-path-redacted) plans to fold these into MIGRATIONS in a
     # later round; until then they are documented here so a
     # fully-provisioned state.db does not break the generator.
     "pairings": (
@@ -558,6 +562,24 @@ TABLE_DOCS: dict[str, str] = {
         "and it refreshes updated_at in place when the twin is unchanged. "
         "Machine-local bookkeeping: it carries no origin_device_id and is "
         "not in SYNC_TABLES, so it does not ride hub sync."
+    ),
+    "spotify_link_sync_seen": (
+        "Which Spotify tracks a playlist link's additive sync has already "
+        "handled: one row per link (Spotify playlist id) and Spotify track "
+        "URI. apps.spotify.link_sync appends only tracks NOT in here to the "
+        "linked Open DJ playlist, then adds them, so a track removed on the "
+        "Open DJ side is not re-added by the next sync. Machine-local, not "
+        "in SYNC_TABLES."
+    ),
+    "track_sources": (
+        "Where a track was sourced from (CAT-16794): one row per track and "
+        "source playlist on a service, with the playlist's last-seen name and "
+        "URL, read by the library's Source column. Provenance, not a mirror: "
+        "a track removed from the playlist keeps its row. Writers are the "
+        "Spotify importer (every track it puts on an imported playlist) and "
+        "apps.spotify.source_backfill (ISRC, then artist + title + duration "
+        "matches against the account's playlists). Created with the Spotify "
+        "aux tables; machine-local, not in SYNC_TABLES."
     ),
     "set_targets": (
         "Optional target length of a playlist shown as a set (LIBUX-8679); "

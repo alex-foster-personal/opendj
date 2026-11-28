@@ -20,6 +20,7 @@ from apps.shared.play_orders import DEFAULT_ORDER_NAME, load_play_order
 
 from ._time import _now_iso
 from .components import (
+    _clean,
     find_set_for_route,
     load_component,
     resolve_parts,
@@ -70,13 +71,6 @@ class PlaylistSet:
     updated_at: str = ""
 
 
-def _normalize_name(name: str) -> str:
-    trimmed = name.strip()
-    if not trimmed:
-        raise ValueError("set name must be a non-empty string")
-    return trimmed
-
-
 def _snapshot_membership(conn: sqlite3.Connection, playlist_id: str) -> list[tuple[str, int]]:
     try:
         rows = conn.execute(
@@ -104,6 +98,24 @@ def _snapshot_play_order(
     return entries, po.id
 
 
+class UnknownTracksError(LookupError):
+    """Some stable_ids are not live tracks of the set's playlist."""
+
+
+def _member_order(conn: sqlite3.Connection, playlist_id: str, stable_ids: Sequence[str]) -> list[tuple[str, int]]:
+    """``stable_ids`` as (stable_id, position) rows once each is a live, unrepeated playlist member."""
+    if not stable_ids:
+        raise ValueError("stable_ids must name at least one track")
+    repeated = sorted({sid for sid in stable_ids if stable_ids.count(sid) > 1})
+    if repeated:
+        raise ValueError(f"stable_ids repeat: {', '.join(repeated)}")
+    members = {sid for sid, _ in _snapshot_membership(conn, playlist_id)}
+    unknown = [sid for sid in stable_ids if sid not in members]
+    if unknown:
+        raise UnknownTracksError(f"not tracks of playlist {playlist_id}: {', '.join(unknown)}")
+    return [(sid, position) for position, sid in enumerate(stable_ids)]
+
+
 def _insert_entries(conn: sqlite3.Connection, set_id: int, entries: list[tuple[str, int]]) -> None:
     for stable_id, position in entries:
         conn.execute(
@@ -126,14 +138,16 @@ def create_playlist_set(
     *,
     from_play_order: str | None = None,
     parts: Sequence[int] | None = None,
+    stable_ids: Sequence[str] | None = None,
 ) -> int:
     """Create a set with a snapshot of playlist membership or play-order,
-    or (SET-6586) with a route of components whose tracks resolve live."""
+    (SET-6586) with a route of components whose tracks resolve live, or
+    with ``stable_ids``: the playlist's own tracks in exactly that order."""
     if not playlist_id:
         raise ValueError("playlist_id must be a non-empty string")
-    name = _normalize_name(name)
-    if parts is not None and from_play_order:
-        raise ValueError("give either parts or from_play_order, not both")
+    name = _clean(name, "set name")
+    if sum(source is not None and source != "" for source in (parts, from_play_order, stable_ids)) > 1:
+        raise ValueError("give only one of parts, from_play_order or stable_ids")
 
     apply_playlist_set_migrations(conn)
     now = _now_iso()
@@ -145,6 +159,8 @@ def create_playlist_set(
             route = validate_parts(conn, playlist_id, parts)
             _refuse_saved_route(conn, playlist_id, route, None)
             entries: list[tuple[str, int]] = []
+        elif stable_ids is not None:
+            entries = _member_order(conn, playlist_id, stable_ids)
         elif from_play_order and from_play_order != DEFAULT_ORDER_NAME:
             entries, source_play_order_id = _snapshot_play_order(conn, playlist_id, from_play_order)
         else:
@@ -245,6 +261,62 @@ def _freeze_unfrozen_runs(conn: sqlite3.Connection, set_id: int) -> None:
         "  SELECT 1 FROM playlist_set_run_entries x WHERE x.run_id = r.id)",
         (set_id,),
     )
+
+
+def remove_set_entry(conn: sqlite3.Connection, set_id: int, position: int) -> PlaylistSet:
+    """Remove one snapshot row at ``position``; refuse route-backed sets and the last entry."""
+    with write_unit(conn):
+        ps = load_playlist_set(conn, set_id)
+        if ps.parts:
+            raise ValueError(f"set {set_id} has a route; remove one snapshot entry instead of editing the route")
+        exists = conn.execute(
+            "SELECT 1 FROM playlist_set_entries WHERE set_id=? AND position=?",
+            (set_id, position),
+        ).fetchone()
+        if exists is None:
+            raise LookupError(f"no entry at position {position} in set {set_id}")
+        count_row = conn.execute(
+            "SELECT COUNT(*) FROM playlist_set_entries WHERE set_id=?",
+            (set_id,),
+        ).fetchone()
+        if count_row is None or int(count_row[0]) <= 1:
+            raise ValueError(f"set {set_id} must keep at least one snapshot entry")
+        cur = conn.execute(
+            "DELETE FROM playlist_set_entries WHERE set_id=? AND position=?",
+            (set_id, position),
+        )
+        if cur.rowcount == 0:
+            raise LookupError(f"no entry at position {position} in set {set_id}")
+        conn.execute(
+            "UPDATE playlist_set_entries SET position = position - 1 WHERE set_id=? AND position > ?",
+            (set_id, position),
+        )
+        now = _now_iso()
+        conn.execute("UPDATE playlist_sets SET updated_at=? WHERE id=?", (now, set_id))
+        emit_playlist_set_changed(
+            conn,
+            playlist_id=ps.playlist_id,
+            set_id=set_id,
+            action="updated",
+        )
+    return load_playlist_set(conn, set_id)
+
+
+def replace_set_entries(
+    conn: sqlite3.Connection, set_id: int, stable_ids: Sequence[str]
+) -> tuple[PlaylistSet, list[str]]:
+    """Replace a snapshot set's order with ``stable_ids``; answers (set, previous order) so a caller can undo."""
+    with write_unit(conn):
+        ps = load_playlist_set(conn, set_id)
+        if ps.parts:
+            raise ValueError(f"set {set_id} has a route; change its parts instead of its entries")
+        entries = _member_order(conn, ps.playlist_id, stable_ids)
+        previous = [e.stable_id for e in ps.entries]
+        conn.execute("DELETE FROM playlist_set_entries WHERE set_id=?", (set_id,))
+        _insert_entries(conn, set_id, entries)
+        conn.execute("UPDATE playlist_sets SET updated_at=? WHERE id=?", (_now_iso(), set_id))
+        emit_playlist_set_changed(conn, playlist_id=ps.playlist_id, set_id=set_id, action="updated")
+    return load_playlist_set(conn, set_id), previous
 
 
 def update_set_parts(conn: sqlite3.Connection, set_id: int, parts: Sequence[int]) -> PlaylistSet:

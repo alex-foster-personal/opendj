@@ -34,7 +34,6 @@ import argparse
 import datetime as _dt
 import json
 import shutil
-import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +43,8 @@ from rich.console import Console
 from rich.table import Table
 from sqlalchemy import text
 
+from apps.reconcile._rekordbox_running import _rekordbox_running
+from apps.reconcile.cli_parse import parse_comma_ids as _parse_ids
 from apps.shared import paths, rekordbox_db
 from apps.shared.rekordbox_writeback import require_writeback_enabled
 
@@ -291,21 +292,6 @@ def _write_plan(footprints: list[Footprint], reason: str, plan_dir: Path) -> Pat
 
 
 # ------------------------------------------------------------------ safety
-
-
-def _rekordbox_running() -> bool:
-    """True if any process matches ``rekordbox`` via pgrep -if."""
-    try:
-        r = subprocess.run(
-            ["pgrep", "-if", "rekordbox"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError:
-        console.print("[yellow]pgrep not available — cannot verify RB is closed.[/yellow]")
-        return False
-    return r.returncode == 0 and bool(r.stdout.strip())
 
 
 def _confirm() -> bool:
@@ -719,12 +705,6 @@ def _run_live(
 
 
 # ------------------------------------------------------------------ CLI
-
-
-def _parse_ids(raw: str | None) -> list[str] | None:
-    if not raw:
-        return None
-    return [s.strip() for s in raw.split(",") if s.strip()]
 
 
 def _build_parser() -> argparse.ArgumentParser:

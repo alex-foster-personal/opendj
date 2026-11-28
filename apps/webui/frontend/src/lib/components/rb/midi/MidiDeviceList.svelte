@@ -13,6 +13,10 @@
 	import { getDeviceMap, midiState, sendLed } from '$lib/rb/midi/webmidi.svelte';
 	import type { MidiDeviceInfo } from '$lib/rb/midi/webmidi.svelte';
 	import type { LedRule } from '$lib/rb/midi/midi-types';
+	import { installedMapIdFor } from '$lib/rb/midi/installed-maps';
+	import MidiMapEditor from './MidiMapEditor.svelte';
+	import { setMidiDeckOffset, setMidiPortIgnored, uiPrefs } from '$lib/rb/prefs.svelte';
+	import { resolveDeckOffset, type DeckOffsetResolution } from '$lib/rb/midi/deck-offset';
 
 	const LED_TEST_FLASH_MS = 600;
 
@@ -21,6 +25,15 @@
 
 	function _ledRules(deviceId: string): LedRule[] {
 		return getDeviceMap(deviceId)?.leds ?? [];
+	}
+
+	/** Device id whose map editor is open, or null. */
+	let editing = $state<string | null>(null);
+
+	/** The installed map's id for this device, or null when it runs a built-in map or none. */
+	function _installedId(deviceId: string): string | null {
+		const map = getDeviceMap(deviceId);
+		return map === null ? null : installedMapIdFor(map.nameMatch);
 	}
 
 	function _bindingCount(deviceId: string): number {
@@ -54,6 +67,20 @@
 			flashing = flashing.filter((id) => id !== device.id);
 		}, LED_TEST_FLASH_MS);
 	}
+
+	/** Applied deck offset for the row (#10105): a refused request shows as Decks 1-2. */
+	function _deckOffset(device: MidiDeviceInfo, vendor: string): DeckOffsetResolution {
+		return resolveDeckOffset(uiPrefs.midi_deck_offsets[device.name] ?? 0, device.maxDeck, vendor);
+	}
+
+	/** Why Decks 3-4 cannot be chosen for this map, or null when it can. */
+	function _decks34Refusal(device: MidiDeviceInfo, vendor: string): string | null {
+		return resolveDeckOffset(2, device.maxDeck, vendor).refusal;
+	}
+
+	function toggleIgnored(device: MidiDeviceInfo): void {
+		setMidiPortIgnored(device.name, !uiPrefs.midi_ignored_ports.includes(device.name));
+	}
 </script>
 
 <div class="device-list">
@@ -75,13 +102,24 @@
 			<div class="device-meta">
 				{#if device.mapVendor !== null}
 					<span class="chip chip-mapped">{device.mapVendor}</span>
+					{#if device.mapTier !== null}
+						<span class="chip">{device.mapTier === 'installed' ? 'installed' : 'built-in'}</span>
+					{/if}
 					<span class="chip">{_bindingCount(device.id)} bindings</span>
+					{#if device.shadowsBuiltin}
+						<span class="chip chip-dim">shadowing the built-in {device.shadowedVendor} map</span>
+					{/if}
 				{:else}
 					<span class="chip chip-unmapped">no map - learn log only</span>
 				{/if}
 				<span class="chip" class:chip-dim={!device.hasOutput}>
 					{device.hasOutput ? 'LED out' : 'no output'}
 				</span>
+				{#if _installedId(device.id) !== null}
+					<button class="map-edit" onclick={() => (editing = device.id)}>Edit map</button>
+				{:else if device.mapVendor !== null}
+					<button class="map-edit" onclick={() => (editing = device.id)}>Copy to installed map</button>
+				{/if}
 				<button
 					class="led-test"
 					disabled={_ledTestDisabledReason(device) !== null}
@@ -90,7 +128,51 @@
 				>
 					LED test
 				</button>
+				<button
+					class="ignore-port"
+					aria-pressed={uiPrefs.midi_ignored_ports.includes(device.name)}
+					aria-label={`${uiPrefs.midi_ignored_ports.includes(device.name) ? 'Allow' : 'Ignore'} MIDI messages from ${device.name}`}
+					title={`${uiPrefs.midi_ignored_ports.includes(device.name) ? 'Allow' : 'Ignore'} MIDI messages from ${device.name}; learn-log rows remain visible`}
+					onclick={() => toggleIgnored(device)}
+				>
+					{uiPrefs.midi_ignored_ports.includes(device.name) ? 'Ignored' : 'Ignore'}
+				</button>
+				{#if device.mapVendor !== null}
+					{@const applied = _deckOffset(device, device.mapVendor).offset}
+					{@const refusal = _decks34Refusal(device, device.mapVendor)}
+					<div class="deck-offset" role="group" aria-label={`Decks driven by ${device.name}`}>
+						<button
+							class="deck-offset-btn"
+							aria-pressed={applied === 0}
+							onclick={() => setMidiDeckOffset(device.name, 0)}
+						>
+							Decks 1-2
+						</button>
+						<button
+							class="deck-offset-btn"
+							aria-pressed={applied === 2}
+							disabled={refusal !== null}
+							title={refusal ?? `${device.name} drives decks 3 and 4`}
+							onclick={() => setMidiDeckOffset(device.name, 2)}
+						>
+							Decks 3-4
+						</button>
+					</div>
+				{/if}
 			</div>
+			{#if device.mapVendor !== null && _decks34Refusal(device, device.mapVendor) !== null}
+				<span class="deck-offset-refusal" data-testid="midi-deck-offset-refusal">
+					{_decks34Refusal(device, device.mapVendor)}
+				</span>
+			{/if}
+			{#if editing === device.id}
+				<MidiMapEditor
+					deviceName={device.name}
+					installedId={_installedId(device.id)}
+					builtin={getDeviceMap(device.id)}
+					onclose={() => (editing = null)}
+				/>
+			{/if}
 		</div>
 	{/each}
 </div>
@@ -154,6 +236,16 @@
 	.chip-dim {
 		color: var(--rb-text-dim);
 	}
+	.map-edit {
+		background: var(--rb-panel);
+		border: 1px solid var(--rb-border);
+		border-radius: 2px;
+		color: var(--rb-text);
+		font-family: var(--rb-font);
+		font-size: var(--rb-fs-label);
+		padding: 2px 8px;
+		cursor: pointer;
+	}
 	.led-test {
 		margin-left: auto;
 		background: var(--rb-panel);
@@ -164,6 +256,49 @@
 		font-size: var(--rb-fs-label);
 		padding: 2px 8px;
 		cursor: pointer;
+	}
+	.ignore-port {
+		background: var(--rb-panel);
+		border: 1px solid var(--rb-border);
+		border-radius: 2px;
+		color: var(--rb-text);
+		font-family: var(--rb-font);
+		font-size: var(--rb-fs-label);
+		padding: 2px 8px;
+		cursor: pointer;
+	}
+	.ignore-port[aria-pressed='true'] {
+		border-color: var(--rb-accent);
+		color: var(--rb-accent);
+	}
+	.ignore-port:hover {
+		border-color: var(--rb-accent);
+		color: #fff;
+	}
+	.deck-offset {
+		display: inline-flex;
+	}
+	.deck-offset-btn {
+		background: var(--rb-panel);
+		border: 1px solid var(--rb-border);
+		border-radius: 2px;
+		color: var(--rb-text);
+		font-family: var(--rb-font);
+		font-size: var(--rb-fs-label);
+		padding: 2px 8px;
+		cursor: pointer;
+	}
+	.deck-offset-btn[aria-pressed='true'] {
+		border-color: var(--rb-accent);
+		color: var(--rb-accent);
+	}
+	.deck-offset-btn:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.deck-offset-refusal {
+		color: var(--rb-text-dim);
+		font-size: var(--rb-fs-label);
 	}
 	.led-test:hover:not(:disabled) {
 		border-color: var(--rb-accent);

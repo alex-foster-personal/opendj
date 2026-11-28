@@ -65,6 +65,8 @@ NOT_BUILD_INPUT = re.compile(
 )
 FILETREE_MAPPED = ("apps", "ops", "tools", "ci", "docs")
 DATA_CLASS_PATHS = "apps/sync_hub/data_classes"
+# The root ignore file feeds the data-class ignore mirror (28da305ae51 added a line, CI shard 5 went red).
+ROOT_GITIGNORE = ".gitignore"
 # An added diff line creating a table; `git diff -G` prefilters, this decides.
 CREATE_TABLE = re.compile(r"^\+(?!\+\+ ).*\bcreate\s+(?:(?:temp|temporary|virtual)\s+)?table\b", re.IGNORECASE)
 DEEP_CARRY = "uv run --no-sync pytest -q tests/scripts/test_ci_plan_carry_paths.py -k committed_path_list"
@@ -190,7 +192,7 @@ def select_guards(
             path.startswith(FRONTEND + "src/") and path.endswith(".svelte") and _is_structural(change)
         ):
             pick("svelte-source-text", path)
-        if path in created_tables_in or path.startswith(DATA_CLASS_PATHS):
+        if path in created_tables_in or path.startswith(DATA_CLASS_PATHS) or path == ROOT_GITIGNORE:
             pick("data-classes", path)
     return {g: picks[g] for g in GUARDS if g in picks}
 

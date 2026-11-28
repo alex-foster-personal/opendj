@@ -1,0 +1,175 @@
+{
+  "source": "https://www.allen-heath.com/content/uploads/2023/07/AP9967_2_X43C_UG.pdf",
+  "archived": "private-path-redacted",
+  "fetched": "Sat 21 Nov 2026",
+  "device": "Xone:43C",
+  "vendor": "Allen & Heath",
+  "channel_conventions": {
+    "channel_assignment": "Human channels 1-16; factory default 16, wire nibble 0F. All rows represent that default; user-configurable channel applies to all controls (p21).",
+    "layers": "Base only; no SHIFT messages documented."
+  },
+  "controls": [
+    {
+      "name": "channel_1_fader",
+      "section": "channel_1",
+      "type": "cc",
+      "ch": 16,
+      "code": 0,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p22: Bn 00 00-7F; value 0-127 [channel_1_fader]"
+    },
+    {
+      "name": "channel_2_fader",
+      "section": "channel_2",
+      "type": "cc",
+      "ch": 16,
+      "code": 1,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p22: Bn 01 00-7F; value 0-127 [channel_2_fader]"
+    },
+    {
+      "name": "channel_3_fader",
+      "section": "channel_3",
+      "type": "cc",
+      "ch": 16,
+      "code": 2,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p22: Bn 02 00-7F; value 0-127 [channel_3_fader]"
+    },
+    {
+      "name": "channel_4_fader",
+      "section": "channel_4",
+      "type": "cc",
+      "ch": 16,
+      "code": 3,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p22: Bn 03 00-7F; value 0-127 [channel_4_fader]"
+    },
+    {
+      "name": "mic_cue",
+      "section": "mic_aux",
+      "type": "note",
+      "ch": 16,
+      "code": 92,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 5C 7F; off 8n 5C 00 (p22 gives 9n xx 00); note identity [mic_cue]"
+    },
+    {
+      "name": "mic_on",
+      "section": "mic_aux",
+      "type": "note",
+      "ch": 16,
+      "code": 93,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 5D 7F; off 8n 5D 00 (p22 gives 9n xx 00); note identity [mic_on]"
+    },
+    {
+      "name": "channel_1_cue",
+      "section": "channel_1",
+      "type": "note",
+      "ch": 16,
+      "code": 77,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 4D 7F; off 8n 4D 00 (p22 gives 9n xx 00); note identity [channel_1_cue]"
+    },
+    {
+      "name": "channel_2_cue",
+      "section": "channel_2",
+      "type": "note",
+      "ch": 16,
+      "code": 57,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 39 7F; off 8n 39 00 (p22 gives 9n xx 00); note identity [channel_2_cue]"
+    },
+    {
+      "name": "channel_3_cue",
+      "section": "channel_3",
+      "type": "note",
+      "ch": 16,
+      "code": 37,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 25 7F; off 8n 25 00 (p22 gives 9n xx 00); note identity [channel_3_cue]"
+    },
+    {
+      "name": "channel_4_cue",
+      "section": "channel_4",
+      "type": "note",
+      "ch": 16,
+      "code": 17,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 11 7F; off 8n 11 00 (p22 gives 9n xx 00); note identity [channel_4_cue]"
+    },
+    {
+      "name": "channel_1_filter",
+      "section": "channel_1",
+      "type": "note",
+      "ch": 16,
+      "code": 73,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 49 7F; off 8n 49 00 (p22 gives 9n xx 00); note identity [channel_1_filter]"
+    },
+    {
+      "name": "channel_2_filter",
+      "section": "channel_2",
+      "type": "note",
+      "ch": 16,
+      "code": 53,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 35 7F; off 8n 35 00 (p22 gives 9n xx 00); note identity [channel_2_filter]"
+    },
+    {
+      "name": "channel_3_filter",
+      "section": "channel_3",
+      "type": "note",
+      "ch": 16,
+      "code": 33,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 21 7F; off 8n 21 00 (p22 gives 9n xx 00); note identity [channel_3_filter]"
+    },
+    {
+      "name": "channel_4_filter",
+      "section": "channel_4",
+      "type": "note",
+      "ch": 16,
+      "code": 13,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 0D 7F; off 8n 0D 00 (p22 gives 9n xx 00); note identity [channel_4_filter]"
+    },
+    {
+      "name": "xfx",
+      "section": "filter",
+      "type": "note",
+      "ch": 16,
+      "code": 4,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 04 7F; off 8n 04 00 (p22 gives 9n xx 00); note identity [xfx]"
+    },
+    {
+      "name": "hpf",
+      "section": "filter",
+      "type": "note",
+      "ch": 16,
+      "code": 1,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 01 7F; off 8n 01 00 (p22 gives 9n xx 00); note identity [hpf]"
+    },
+    {
+      "name": "bpf",
+      "section": "filter",
+      "type": "note",
+      "ch": 16,
+      "code": 2,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 02 7F; off 8n 02 00 (p22 gives 9n xx 00); note identity [bpf]"
+    },
+    {
+      "name": "lpf",
+      "section": "filter",
+      "type": "note",
+      "ch": 16,
+      "code": 3,
+      "layer": "base",
+      "notes": "AP9967 issue 2 p23: on 9n 03 7F; off 8n 03 00 (p22 gives 9n xx 00); note identity [lpf]"
+    }
+  ]
+}

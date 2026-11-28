@@ -2,7 +2,7 @@ name: E2E
 
 # Makes the third clause of the per-PR merge gate real.
 #
-# (private path) has always stated the gate as "svelte-check 0
+# private-path-redacted has always stated the gate as "svelte-check 0
 # errors, scoped pytest green, e2e smoke if user-visible". The first two are
 # enforced by ci.yml. The third never was: before this file there was no
 # Playwright job and no e2e step in any of the eight workflows, so every
@@ -73,7 +73,7 @@ on:
     # literal copy of e2e_push_paths() in scripts/ci_pr_scope.py (E2E_PATHS_IGNORE
     # as a `paths` list: GitHub documents `!` only under `paths`, and a push that
     # changes only tests/fixtures or tests/support must still run), pinned equal
-    # to it by (private path).
+    # to it by private-path-redacted.
     paths:
       - "**"
       - "!**.md"
@@ -89,7 +89,7 @@ on:
       - "!reqs.json"
       - "!.test_durations"
       - "!app_docs/**"
-      - "!(private path)"
+      - "!private-path-redacted"
       - "!tests/**"
       - "!.agents/**"
       - "tests/fixtures/**"
@@ -133,7 +133,7 @@ on:
 # cancelling instead of making the cancellation conditional, and therefore does
 # not depend on the mechanism that was in dispute.
 #
-# MAIN PUSHES ARE TIP-ONLY (TEST-CUT, Fri 2 Oct 2026, (private path)). Every
+# MAIN PUSHES ARE TIP-ONLY (TEST-CUT, Fri 2 Oct 2026, private-path-redacted). Every
 # push to main is a tree a Trunk queue draft already ran this gate on (the draft is
 # the merge result; `e2e verdict` is a required status of the draft), so a per-SHA
 # push run tested each merge a second time on the same four `e2e` runners the
@@ -321,7 +321,7 @@ jobs:
         with:
           persist-credentials: false
           # 0: every persistent-runner checkout fetches full history
-          # ((private path)).
+          # (private-path-redacted).
           fetch-depth: 0
           # false on purpose: the debris step below cleans all but the dependency trees.
           clean: false
@@ -436,7 +436,7 @@ jobs:
   # Fetches collection "Playwright e2e gate" (L3VoLxNK) and hands the list to
   # `gate` as a job output. The client lives only in this run block, so this
   # job never checks out or executes a repository file while TRUNK_API_TOKEN
-  # is in scope; (private path) drives this exact
+  # is in scope; tests/scripts/test_ci_trunk_quarantine.py drives this exact
   # block against a localhost server, so there is no second copy to drift.
   # The org token can change merge-queue settings, so it never enters a job that
   # checks out or the gate job. The job runs on the self-hosted light pool with
@@ -806,7 +806,7 @@ jobs:
     # That access is now sudo rather than root: agentbox's runners were moved
     # off root on Thu 3 Sep 2026 because the pytest lane's permission tests
     # cannot be arranged as a user who bypasses permissions (see "Self-hosted
-    # runner provisioning" in (private path)).
+    # runner provisioning" in private-path-redacted).
     # --with-deps below runs only where the fleet's apt helper is absent
     # (GitHub-hosted): the fleet hosts' sudo is scoped to root-owned helpers
     # (fleet-af #742) and their Playwright libraries come from provisioning.
@@ -840,7 +840,7 @@ jobs:
     # It takes effect only while CI_RUNS_ON_E2E is also set, so the hosted-only
     # steps below (`vars.CI_RUNS_ON_E2E == ''`) still mean exactly "hosted runner".
     # Unset, the chain is exactly the two disjuncts above and the pool.
-    # Pinned by (private path).
+    # Pinned by private-path-redacted.
     #
     # Starvation backstop (issue #5831, W46, e2e-main-starvation.yml): when the trunk
     # lane is off or the dispatcher orphans a main gate anyway, the watchdog alarms at
@@ -1588,6 +1588,21 @@ jobs:
             "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5273 8686 -- \
             pnpm exec playwright test --config tests/e2e/playwright.performance.config.ts tests/e2e/performance-headphone-device-probe.spec.ts tests/e2e/performance-library-panels.spec.ts --output test-results/performance-config-gate --reporter=list,./tests/e2e/support/footprint-reporter.ts
 
+      # -- Top bar responsive widths gate (PERF-UI-06), performance config -----
+      # Issues #5590 / #5992: performance-topbar-responsive.spec.ts ran in no
+      # required job, which is how two #5456-class top-bar regressions shipped
+      # (the crushed command input at 1161-1232 px and 1416-1423 px, fixed in
+      # #5564). Same ports, lock and config as the headphone probe step above.
+      - name: Top bar responsive widths gate (PERF-UI-06) - performance config
+        working-directory: apps/webui/frontend
+        # Full tier only, like every gate step but the smoke pair
+        # (private-path-redacted).
+        if: ${{ !cancelled() && needs.scope.outputs.e2e_tier != 'smoke' }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" performance-headphone-gate \
+            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5273 8686 -- \
+            pnpm exec playwright test --config tests/e2e/playwright.performance.config.ts tests/e2e/performance-topbar-responsive.spec.ts --output test-results/performance-topbar-responsive
+
       - name: Root Playwright suite (real engine + Vite)
         id: root-playwright
         working-directory: apps/webui/frontend
@@ -1759,7 +1774,7 @@ jobs:
             "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5321 5323 8696 8697 -- \
             pnpm exec playwright test --config tests/e2e/playwright.preflight-gate.config.ts --output test-results/preflight-gate --reporter=list,./tests/e2e/support/footprint-reporter.ts
 
-      # The onboarding gauntlet (SETUP-21..23, (private path)):
+      # The onboarding gauntlet (SETUP-21..23, private-path-redacted):
       # every test boots its own brand-new PACKAGED engine on an OS-assigned
       # port against the production artifact, so it pins no port and needs no
       # host lock. Known open bugs are test.fail, so a fix flips the
@@ -2430,7 +2445,7 @@ jobs:
         run: |
           "${GITHUB_WORKSPACE}/.venv/bin/python" \
             "${GITHUB_WORKSPACE}/scripts/playwright_presence_check.py" \
-            --floor 43 \
+            --floor 49 \
             test-results/webkit-full/results.json
 
       # -- EVERY step below is guarded `if: ${{ !cancelled() }}` ---------------
@@ -2547,20 +2562,6 @@ jobs:
             --basetemp="${RUNNER_TEMP:?RUNNER_TEMP must be set}/pytest-basetemp-playlist-switch-bench" \
             tests/perf/test_library_playlist_switch_bench.py
 
-      - name: Extended - top bar responsive widths (PERF-UI-06), performance config
-        working-directory: apps/webui/frontend
-        # Issue #5590: performance-topbar-responsive.spec.ts ran in no CI job, which is
-        # how two #5456-class top-bar regressions shipped (the crushed command input at
-        # 1161-1232 px and 1416-1423 px, fixed in #5564). Nightly and not gated until the
-        # day after v1, when it moves to the required `gate` job. Same ports, lock and
-        # config as the headphone probe step in `gate`: the performance config collects
-        # only the spec named here.
-        if: ${{ !cancelled() }}
-        run: |
-          "$GITHUB_WORKSPACE/scripts/ci_host_lock.sh" performance-headphone-gate \
-            "$GITHUB_WORKSPACE/scripts/ci_reap_port_holders.sh" 5273 8686 -- \
-            pnpm exec playwright test --config tests/e2e/playwright.performance.config.ts tests/e2e/performance-topbar-responsive.spec.ts --output test-results/performance-topbar-responsive
-
       - name: Extended - hot-cue mapping gate, real backend + fixture library
         working-directory: apps/webui/frontend
         # Guards the user-facing safety property from #736/#804 that an empty
@@ -2636,7 +2637,7 @@ jobs:
     # needed never-skipped left with #8500). If the gate is ever skipped on
     # ordinary PR heads by design (PR #4175's queue-draft-only gate), that
     # condition belongs in the scope decision, not in the gate's own `if`:
-    # (private path) pins that `if` to the scope
+    # private-path-redacted pins that `if` to the scope
     # output plus `!cancelled()` and `needs.scope.result == 'success'`
     # (ADR-NEW-trunk-flaky-quarantine-on). Those two clauses only keep a failed
     # or skipped trunk-quarantine-list from skipping an in-scope gate. A
@@ -2728,7 +2729,7 @@ jobs:
           ref: ${{ needs.scope.outputs.checkout_ref }}
           persist-credentials: false
           # 0: every persistent-runner checkout fetches full history
-          # ((private path)).
+          # (private-path-redacted).
           fetch-depth: 0
           # false on purpose: the next step cleans all but the dependency trees.
           clean: false
@@ -2748,7 +2749,7 @@ jobs:
         id: verdict
         # A scope job skipped by its own `if` (CI did not succeed) admitted nothing; there is
         # no verdict to aggregate and the publish step below reports `skipped` on the head.
-        if: ${{ needs.scope.result != 'skipped' }}
+        if: ${{ needs.scope.result != 'skipped' && needs.scope.result != 'cancelled' }}
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: python3 -m scripts.ci_required_gate verdict
@@ -2761,7 +2762,7 @@ jobs:
       # cancelled one: a superseded run publishes nothing and the newer run does.
       # scripts/ci_e2e_admission.py publish; tests/scripts/test_ci_e2e_admission.py.
       - name: Publish the verdict on the pull request head
-        if: ${{ !cancelled() && github.event_name == 'workflow_run' }}
+        if: ${{ !cancelled() && needs.scope.result != 'cancelled' && github.event_name == 'workflow_run' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}

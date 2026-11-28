@@ -20,6 +20,15 @@ import { afterEach, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
+const SECTIONS = {
+	edge: '#00aaff',
+	rise: '#ffaa00',
+	drop: '#ff0055',
+	calm: '#8877cc',
+	body: '#6688aa',
+	neutral: '#808080',
+	text: '#eeeeee'
+};
 const PALETTE = {
 	bg: '#101010',
 	low: '#0000aa',
@@ -31,7 +40,8 @@ const PALETTE = {
 	cueLoop: '#e8a13a',
 	cueMemory: '#ff3b30',
 	cueOutline: '#c8cdd2',
-	phrase: '#888'
+	phrase: '#888',
+	sections: SECTIONS
 };
 const N = 1200;
 const flatBands = (kind = 'tri') => {
@@ -118,7 +128,9 @@ function recordingContext() {
 		closePath() {},
 		stroke() {},
 		clearRect() {},
-		strokeRect() {}
+		strokeRect() {},
+		fillText() {},
+		measureText: (text) => ({ width: text.length * 5 })
 	};
 	return { ctx, log };
 }
@@ -196,6 +208,32 @@ function fakeDocument(counter) {
 		}
 	};
 }
+
+test('M2 section recolor survives non-unity EQ without extra layer rebuilds', async () => {
+	globalThis.Path2D = RecordingPath;
+	const counter = { n: 0 };
+	globalThis.document = fakeDocument(counter);
+	const render = await loadTypeScriptModule('tests/unit/fixtures/wave-render-sections-entry.ts');
+	await render.loadSectionsApi();
+	render.resetWaveBandCacheForTest();
+	const phrases = [{ start_s: 0, end_s: 120, kind: 0, mood: 0, label: 'drop', source: 'own' }];
+	const anlzData = {
+		...flatBands(),
+		phrases
+	};
+	const base = {
+		showSections: true,
+		sectionsMainStyle: 'm2_recolor',
+		palette: PALETTE,
+		bandGains: { low: 0.5, mid: 1, high: 1 }
+	};
+	const a = recordingContext();
+	render.drawWaveRow(a.ctx, frame(anlzData, base));
+	assert.equal(counter.n, 3, 'non-unity EQ with M2 builds one cached layer per band, once');
+	const b = recordingContext();
+	render.drawWaveRow(b.ctx, frame(anlzData, { ...base, bandGains: { low: 0.3, mid: 1, high: 1 } }));
+	assert.equal(counter.n, 3, 'gain move must not rebuild layered cache under M2 recolor');
+});
 
 test('an EQ move rescales cached band layers at blit time and never rebuilds them', async () => {
 	globalThis.Path2D = RecordingPath;

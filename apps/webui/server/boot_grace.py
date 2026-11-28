@@ -9,7 +9,9 @@ GIL-heavy and interleaved with file I/O: the coverage drain's snapshot
 (``path-availability-refresh``). With the coverage drain off the index took 6 to 11 s.
 
 So each of them holds its first pass until the first ``/tracks/index`` has been
-served, or ``BOOT_GRACE_S`` has passed, whichever comes first. Nothing extends the
+served (PERF round 13 added the page's two library scans, beatgrid flags and audio
+quality, and the library-jobs drain: 28 s of CPU inside a 31 s launch index), or
+``BOOT_GRACE_S`` has passed, whichever comes first. Nothing extends the
 grace: a headless engine may never serve the index. The ahead-analysis drain has its
 own 120 s grace (PERF-DRAIN-02), ended by the same index.
 
@@ -70,7 +72,12 @@ NO_GRACE = BootGrace(0.0)
 
 def for_app(app: Any) -> BootGrace:
     """The app's armed grace, or ``NO_GRACE``."""
-    grace = getattr(app.state, "boot_grace", None)
+    return for_state(app.state)
+
+
+def for_state(app_state: Any) -> BootGrace:
+    """The armed grace of an app's ``app.state``, or ``NO_GRACE`` (for callers holding only the state)."""
+    grace = getattr(app_state, "boot_grace", None)
     return grace if isinstance(grace, BootGrace) else NO_GRACE
 
 
@@ -80,4 +87,12 @@ def arm(app: Any) -> BootGrace:
     return app.state.boot_grace
 
 
-__all__ = ["BOOT_GRACE_S", "NO_GRACE", "WAIT_POLL_S", "BootGrace", "arm", "for_app"]
+__all__ = [
+    "BOOT_GRACE_S",
+    "NO_GRACE",
+    "WAIT_POLL_S",
+    "BootGrace",
+    "arm",
+    "for_app",
+    "for_state",
+]

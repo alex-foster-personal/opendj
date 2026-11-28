@@ -29,17 +29,6 @@ KIND_CANONICAL_RANGE: dict[str, tuple[float, float]] = {
 }
 """Categorical kinds (``key``) are absent on purpose: they have no range."""
 
-KIND_CANONICAL_UNIT: dict[str, str] = {
-    "bpm": "bpm",
-    "energy": "energy_1_10",
-    "loudness": "db",
-    "duration": "milliseconds",
-    "rating": "stars_0_5",
-    "count": "count",
-    "key": "pitch_class_and_mode",
-}
-
-
 @dataclass(frozen=True)
 class SourceField:
     """One side of a candidate pair: where it lives and what unit it claims."""
@@ -382,7 +371,7 @@ class _Cfg:
 
     # Paths (resolved against --data-dir at runtime).
     data_dir: Path = Path("data")
-    rekordbox_db: Path = Path("(private path)")
+    rekordbox_db: Path = Path("private-path-redacted")
     mik_db: Path = Path.home() / "Library/Application Support/Mixedinkey/Collection10.mikdb"
 
     # Outputs.
@@ -465,7 +454,6 @@ __all__ = [
     "FIXTURE_MANIFEST_PATH",
     "FIXTURE_PATH",
     "KIND_CANONICAL_RANGE",
-    "KIND_CANONICAL_UNIT",
     "SINGLE_SOURCE_FIELDS",
     "FieldPair",
     "SingleSourceField",

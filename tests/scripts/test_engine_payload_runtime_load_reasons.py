@@ -13,7 +13,7 @@ Single-line acceptance checks, in the repo's "if X then broken" shape:
 Every check reads the reason the classifier actually returns for the site
 (``classify_runtime_load_sites``), not the raw table, so a file-suffix reason
 that shadows an allowlist entry is held to the same rule (spec
-``(private path)``, "Classify the 22 sites").
+``private-path-redacted``, "Classify the 22 sites").
 """
 
 from __future__ import annotations

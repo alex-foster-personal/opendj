@@ -8,8 +8,8 @@ index them, search them. Issues #1191-#1194, #935, #1453.
 **WORD-level alignment (landing)**: the EVAL layer - ground truth, onset
 metrics, the ASR cross-check behind the bench pages' dot colors - plus the
 calibrated product verdicts. Experiment logs:
-`specs/karaoke-lyrics-alignment.md` (counters lyrics-align 0-5, oltf 1-2b,
-novox 0-1, crate 1) and `specs/karaoke-lyrics-operational-plan.md` (the spike
+`(private path)` (counters lyrics-align 0-5, oltf 1-2b,
+novox 0-1, crate 1) and `(private path)` (the spike
 -> feature plan, with the section-13 landing contract). Read them before
 changing anything measured.
 
@@ -48,7 +48,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
   default so reviving a purged track is always a named act. Readers filter the
   row's own tombstone AND the parent `tracks` tombstone.
 - `karaoke_cache.py` - the persistent contract for WORD-level timings at
-  `data/state/karaoke-cache/{stable_id}.json` (artifact kind `karaoke_words`),
+  `(private path)/{stable_id}.json` (artifact kind `karaoke_words`),
   the deliberate sibling of `cache.py`. Owns `PIPELINE_VERSION`, the writer
   (which assigns `idx` positionally over the whole list) and the strict
   parser. `canonical_bytes` is the ONE serialisation `words_content_hash` is
@@ -74,7 +74,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
 ## Modules - line level
 
 - `cache.py` - the persistent contract for line-synced lyrics at
-  `data/state/lyrics-cache/{stable_id}.json`. Timestamps are integer
+  `(private path)/{stable_id}.json`. Timestamps are integer
   milliseconds at the cache boundary. It carries NO word timestamps by
   design, and is not to be widened: word timings are a separate artifact
   (operational-plan D13.2).
@@ -91,7 +91,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
   honest denominator: coverage is cached-lyrics over resolvable audio rows,
   never over the whole library.
 - `search_index.py` + `search_index_schema.py` + `search_index_batch.py` -
-  the durable checkpointed FTS5 index at `data/state/lyrics-index.db`, one
+  the durable checkpointed FTS5 index at `(private path)`, one
   bounded batch per call. Split three ways for the 600-line file gate.
 - `index_job.py` - the pausable reconcile job the daemon and the `index` CLI
   both drive, so "yield to the UI" has one implementation.
@@ -102,7 +102,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
 ## Modules - word level (eval + repair)
 
 - `jamendo.py` - JamendoLyrics ground-truth loader (79 songs, per-word
-  onsets). Dataset at `data/datasets/jamendolyrics/` (gitignored; the puller
+  onsets). Dataset at `(private path)/` (gitignored; the puller
   `scripts/pull_jamendolyrics.py` lands with PR-3, so until then point
   `--dataset-dir` at an existing pulled copy). Every dataset-dependent test
   SKIPS without it - and a skip is not a pass.
@@ -119,22 +119,23 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
   the listen page mirrors + refuses drift. Local-first matching with an
   ambiguity gate; the why is in the module docstring and the spec's round-5
   autopsy.
-- `annotations.py` + public `annotations/*.yaml` - failure-mode span
-  fixtures. `jamendolyrics.yaml` tags the public benchmark. Private corpus
-  annotations are unavailable in this public copy. Word indices are 0-based
+- `annotations.py` + `annotations/*.yaml` - hand-curated failure-mode span
+  fixtures. `jamendolyrics.yaml` tags the benchmark; `owncrate.yaml` tags
+  the maintainer's ear-checked tracks in BOTH polarities (known-bad classes plus
+  `ear-verified-correct` known-good spans). Word indices are 0-based
   inclusive and validated against word counts - a drifted span fails tests.
 - `nonlexical.py` - round-4b NEGATIVE result (kept, flag off everywhere).
 - `vocal_presence.py` - THE canonical no-lyrics bands. `coverage_verdict()`
   maps stem vocal coverage to no-lyrics / sparse / vocal.
-  NO_LYRICS_MAX_COVERAGE is 12.5. Private calibration inputs are unavailable
-  in this public copy; their acceptance cannot be reproduced here.
-  Never hardcode these bands anywhere else - import them.
+  NO_LYRICS_MAX_COVERAGE 12.5 is not a taste call: it is the largest value
+  that auto-stamps no rated vocal track across both ear fixtures (novox
+  rounds 0-1). Never hardcode these bands anywhere else - import them.
 - `verdict.py` - text-only version classification (matched /
   structure_mismatch / needs_acoustic_check / wrong_song / unverifiable) from
   a sheet-vs-ASR diff, with per-block findings.
-- `arbitrate.py` - acoustic arbitration of findings a text diff cannot
-  adjudicate. The private repeat-audit research module is unavailable in
-  this public copy.
+- `arbitrate.py` + `repeat_audit.py` - acoustic arbitration of the findings a
+  text diff cannot adjudicate, and the starved-repeat audit over aligner span
+  scores.
 - `repair.py` - stage-4 repair: apply an ARBITRATED verdict's findings as
   sheet edits. Never acts on its own judgement; `unverifiable`, `wrong_song`,
   and `needs_acoustic_check` are refused, not edited. Every repaired word
@@ -153,10 +154,11 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
 - `sources_config.py` - operator-configurable source ORDER and titles. The
   `sources/` package that consumes it lands in a later PR; until then this
   module has no in-repo caller.
-- `fixtures/novox-ear-r0.json` - MTG-Jamendo benchmark ratings with provenance
-  (question asked, method, corpus, coverage signal). The private follow-up
-  corpus and its dependent calibration test are withheld from this public
-  copy; private calibration acceptance is unavailable here.
+- `fixtures/novox-ear-r{0,1}.json` - the maintainer's BLIND ear ratings with full
+  provenance (question asked, method, corpus, coverage signal). r0 = 33
+  MTG-Jamendo tracks with independent human labels, r1 = 28 of his own.
+  These pin the threshold; `(private path)` fails if a
+  change would silently disable karaoke on a track he heard singing in.
 
 ## CLI (`python -m apps.lyrics ...`)
 
@@ -205,19 +207,19 @@ Migrate a branch-era `state.db` to schema v10 and convert legacy words:
 
 ```sh
 uv run --no-sync python -m scripts.lyrics_migrate_state_v10 \
-  --db-path data/state/state.db          # dry-run (default)
+  --db-path (private path)          # dry-run (default)
 uv run --no-sync python -m scripts.lyrics_migrate_state_v10 \
-  --db-path data/state/state.db --live   # write
+  --db-path (private path) --live   # write
 ```
 
 Backs up to `state.db.bak-YYYY-MM-DD` first, renames branch-era tables aside,
 drops `idx_lyric_verdict_red`, applies the ladder to v10, converts legacy rows,
-and keeps `*_legacy` tables. Full operator detail: `docs/lyrics-storage.md`.
+and keeps `*_legacy` tables. Full operator detail: `(private path)`.
 
 ## sync_policies cells
 
 Before any cloud produce, PUT `karaoke_words` and `stem_bundle` for this machine
-(see `docs/lyrics-storage.md` for commands). Local mode does not need them.
+(see `(private path)` for commands). Local mode does not need them.
 
 ## Product surface
 
@@ -250,8 +252,10 @@ Sep 2026):
   `lyric_store.bulk_verdicts` read per page. `browser/LyricColumn.svelte` and
   its `browser/LyricTip.svelte` hover render them over the pure formatters in
   `browser/lyric-column.ts`; the `lyrics` sort key (`lyricsSortValue`) and the
-  Remixes / Vocals filter checkboxes (Vocals = `n_lines >= 6`,
-  `VOCALS_FILTER_MIN_LINES`) read the same field.
+  Remixes / Vocals filter checkboxes read the same field. Vocals means
+  has-vocals (VOCALS-FILTER-01, `browser/vocals-filter.ts`): vocal regions, a
+  `vocal` verdict, or `n_lines >= 6`; the listing fills `n_lines` from the
+  lyric-search index (`rb_vendor_pkg/lyric_line_counts.py`) when the verdict has none.
   `lib/components/lyrics/ScrubLyricStrip.svelte` sits under both preview
   strips (`browser/PreviewStrip.svelte`, `deck/StripWaveform.svelte`) behind
   `lyrics_hover_scrub`.
@@ -280,13 +284,14 @@ the library vocal-cache and the bench widgets cannot disagree.
 
 ## Data layout (all gitignored)
 
-`data/datasets/jamendolyrics/` is the ground truth (not carried by any
+`(private path)/` is the ground truth (not carried by any
 worktree; point `--dataset-dir` at a pulled copy). Eval corpora live under
-`data/state/lyrics-eval/`, each with the same shape (`audio/ stems/ asr*/
-pred*/ vocal-presence.json`). Private operator corpora are unavailable in
-this public copy. `novox/` is the public MTG-Jamendo calibration corpus
-(373 tracks with external human voice/instrumental labels).
-JamendoLyrics predictions sit in `round*/`.
+`(private path)/`, each with the same shape (`audio/ stems/ asr*/
+pred*/ vocal-presence.json`): `own-crate/` (the maintainer's 27 ear-checked club
+tracks), `oltf/` (the "Once Loft Twice Found" playlist, 35 tracks), `novox/`
+(373 MTG-Jamendo tracks with external human voice/instrumental labels, the
+no-lyrics calibration corpus) and `crate/` (60 tracks sampled at random from
+his library, the domain test). JamendoLyrics predictions sit in `round*/`.
 The bench pages and manifest generators are in `scripts/bench/` (see its
 CLAUDE.md for serving rules and mounts). None of this ships in the repo, so a
 missing corpus is a skipped test, and a skip is not a pass - say so.
@@ -309,9 +314,10 @@ missing corpus is a skipped test, and a skip is not a pass - say so.
   VAD-off hallucination loops on 11/79 stems. VAD-on re-transcription is the
   queued round-5b lever; do not mix it into a matcher round
   (attributability).
-- Whisper's AUTO-DETECT language can produce hallucinations. Pin the
-  language from the (lingua-detected) lyric text rather than relying on
-  automatic detection. Private corpus experiments are unavailable here.
+- Whisper's AUTO-DETECT language is a real failure source, not a nicety: on
+  OLTF it produced Arabic "subscribe to the channel" hallucinations on an
+  English remix. Pin the language from the (lingua-detected) lyric text and
+  the witness recovers; oltf round 2 measured the difference.
 - Coverage bands and witness thresholds have exactly one home each
   (`vocal_presence.py`, `crosscheck.py`). The bench pages MIRROR them and
   refuse a manifest whose numbers disagree - so a threshold change means

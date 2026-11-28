@@ -1,6 +1,6 @@
 """Build tools/deck-diagrams/devices/cdj-850/panel.json and panel.reference.json (practice replica).
 
-Panel layout format v1 ((private path)): one entry per
+Panel layout format v1 (private-path-redacted): one entry per
 physical control on the CDJ-850 top panel that the vendor MIDI list gives a wire, in millimetres,
 with wire identities from apps/webui/frontend/src/lib/rb/midi/maps/cdj-850.ts. One player: channel 1.
 

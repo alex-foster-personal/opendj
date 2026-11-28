@@ -8,6 +8,7 @@
 //! decks are heard over time, where they overlap and how long each plays alone
 //! either side, each deck's tempo, and optionally each deck's own audio.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -547,6 +548,7 @@ fn at_frame_of_ms(ms: f64, sr: u32) -> u64 {
 fn deck_moved_by(action: &Action) -> Option<DeckId> {
     match action {
         Action::Cmd(Command::Load(spec)) => Some(spec.deck),
+        Action::Cmd(Command::ShadowStart(spec)) => Some(spec.shadow),
         Action::Cmd(Command::Apply(
             EngineCmd::Load { deck, .. }
             | EngineCmd::Play { deck, .. }
@@ -677,6 +679,9 @@ fn render_within(
         if let Action::Cmd(Command::Load(spec)) = &ev.action {
             loads_deck[spec.deck as usize - 1] = true;
         }
+        if let Action::Cmd(Command::ShadowStart(spec)) = &ev.action {
+            loads_deck[spec.shadow as usize - 1] = true;
+        }
     }
     let deck_buffers = if opts.deck_outputs { loads_deck.iter().filter(|&&l| l).count() as u64 } else { 0 };
     let held = 1 + deck_buffers;
@@ -726,14 +731,19 @@ fn render_within(
     let mut reads: Vec<SourceId> = Vec::new();
     let mut source_frames = 0u64;
     for (i, ev) in plan.events.iter().enumerate() {
-        if let Action::Cmd(Command::Load(spec)) = &ev.action {
+        let decode_spec = match &ev.action {
+            Action::Cmd(Command::Load(s)) => Some(Cow::Borrowed(s)),
+            Action::Cmd(Command::ShadowStart(s)) => Some(Cow::Owned(s.load_spec())),
+            _ => None,
+        };
+        if let Some(spec) = decode_spec {
             // The most a new track may decode to and still leave the render
             // room: at least one frame per rendered buffer, or the absolute
             // end's worth. The loader stops decoding past it, so a track
             // that does not fit is never held whole.
             let needed = held.saturating_mul(end_frame.unwrap_or(1).max(1));
             let room = budget.saturating_sub(source_frames).saturating_sub(needed);
-            let track = load(spec, room).map_err(|e| fail(i, e))?;
+            let track = load(spec.as_ref(), room).map_err(|e| fail(i, e))?;
             if let Some(s) = track.source.as_ref().filter(|s| !reads.contains(s)) {
                 reads.push(s.clone());
             }
@@ -805,6 +815,16 @@ fn render_within(
                         yield_ramp(&mut ramps, &cmd);
                         engine.apply(cmd).map_err(|e| fail(idx, e.into()))?;
                     }
+                    Action::Cmd(Command::ShadowStart(spec)) => {
+                        let track = loaded.remove(&idx).expect("decoded above");
+                        let cmd = EngineCmd::ShadowStart {
+                            shadow: spec.shadow,
+                            parent: spec.parent,
+                            track,
+                        };
+                        yield_ramp(&mut ramps, &cmd);
+                        engine.apply(cmd).map_err(|e| fail(idx, e.into()))?;
+                    }
                     Action::Cmd(Command::Regrid(spec)) => {
                         let track = engine.regridded(spec.deck, spec.beats.clone(), spec.bpm).map_err(|e| fail(idx, e.into()))?;
                         engine.apply(EngineCmd::Regrid { deck: spec.deck, track }).map_err(|e| fail(idx, e.into()))?;
@@ -813,8 +833,8 @@ fn render_within(
                         // Narrowing the pitch range under a tempo ramp would
                         // fail the ramp at the step that crosses the new edge,
                         // blamed on the ramp. The ramp's steps run from where
-                        // the tempo is now (inside the new range, or the
-                        // command itself fails) to its target, so checking
+                        // the tempo is now (clamped into the new range by the
+                        // command itself) to its target, so checking
                         // the target is enough, and fails here, on this event.
                         if let EngineCmd::PitchRange { deck, range } = *cmd {
                             if let Some(r) = ramps.iter().find(|r| r.target == KnobTarget::Tempo(deck)) {

@@ -1,4 +1,4 @@
-import { PITCH_RANGES, type DeckId, type PitchRange } from '$lib/player/constants';
+import { nextPitchRangeInCycle, type DeckId, type PitchRange } from '$lib/player/constants';
 import type { TempoWrite } from './tempo-edit';
 
 const FINE_STEP_PCT = 0.1;
@@ -37,27 +37,14 @@ export function nextTempoPct(
 	return clamped;
 }
 
-/** The next range after `current` in `ranges` (wrapping) that can hold |tempoPct|;
- *  null when no other range fits. */
-export function nextPitchRange(
-	current: PitchRange,
-	tempoPct: number,
-	ranges: readonly PitchRange[] = PITCH_RANGES
-): PitchRange | null {
-	const n = ranges.length;
-	if (n <= 1) return null;
-	const startIdx = ranges.indexOf(current);
-	const base = startIdx >= 0 ? startIdx : -1;
-	const absPct = Math.abs(tempoPct);
-	for (let offset = 1; offset < n; offset++) {
-		const r = ranges[(base + offset) % n]!;
-		if (absPct <= r + 1e-9) return r;
-	}
-	return null;
+/** The next range after `current` (6 -> 10 -> 16 -> WIDE -> 6, DECKCTL-16903). A range
+ *  that cannot hold the tempo is still taken: the engine clamps the tempo to its edge. */
+export function nextPitchRange(current: PitchRange): PitchRange {
+	return nextPitchRangeInCycle(current);
 }
 
 /** The one command a tempo key sends for this deck, or null (no deck, empty deck,
- *  clamped, already at 0, no other range fits). */
+ *  clamped, already at 0). */
 export function tempoKeyCommand(
 	action: TempoKeyAction,
 	deck: TempoKeyDeck | null
@@ -74,9 +61,7 @@ export function tempoKeyCommand(
 			if (Math.abs(deck.pitch - 1) < 1e-9) return null;
 			return { type: 'tempo', deck: deck.deck, ratio: 1 };
 		case 'pitch-range-cycle': {
-			const next = nextPitchRange(deck.range, pct);
-			if (next === null) return null;
-			return { type: 'pitch_range', deck: deck.deck, range: next };
+			return { type: 'pitch_range', deck: deck.deck, range: nextPitchRange(deck.range) };
 		}
 		default: {
 			const _exhaustive: never = action;

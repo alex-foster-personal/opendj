@@ -135,3 +135,15 @@ test('filterPlaylistsByName is case-insensitive substring and empty query return
 test('search threshold constant is 15', () => {
 	assert.equal(addToPlaylist.PLAYLIST_PICKER_SEARCH_THRESHOLD, 15);
 });
+
+test("playlistDropPlan skips the Add or Move dialog when dragging from Inbox (#16211)", () => {
+	assert.equal(addToPlaylist.playlistDropPlan("_incoming"), "file-from-inbox");
+	assert.equal(addToPlaylist.playlistDropPlan("pl-1"), "ask");
+	assert.equal(addToPlaylist.playlistDropPlan("all"), "ask");
+	assert.equal(addToPlaylist.playlistDropPlan(null), "ask");
+});
+
+test("inboxFiledToastMessage says the tracks were filed and why they leave Inbox (#16211)", () => {
+	assert.equal(addToPlaylist.inboxFiledToastMessage(1), "Filed 1 track. Inbox lists tracks not in any playlist yet");
+	assert.equal(addToPlaylist.inboxFiledToastMessage(3), "Filed 3 tracks. Inbox lists tracks not in any playlist yet");
+});

@@ -1,6 +1,10 @@
 /**
  * Issue #2061 / DECKUX-16: double-click tempo edit modal - pure math and
  * source-scan wiring tests.
+ *
+ * Regression lines (issue #10118, tap writes the grid BPM):
+ * - if a tap of 127.98 BPM stores anything but 128 then broken
+ * - if a refused grid write still resets the deck tempo then broken
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -62,15 +66,26 @@ describe('tempo-edit pure helpers', () => {
 			currentRange: 16
 		});
 		assert.deepEqual(inRange, [{ type: 'tempo', deck: 1, ratio: 130 / 128 }]);
-		const expand16 = tempoWritesFromTargetBpm({
+		// DECKCTL-16903: +8.6% from the 6% range expands to the smallest range that holds it, 10.
+		const expand10 = tempoWritesFromTargetBpm({
 			deck: 1,
 			targetBpm: 139,
 			baseBpm: 128,
-			currentRange: 8
+			currentRange: 6
+		});
+		assert.deepEqual(expand10, [
+			{ type: 'pitch_range', deck: 1, range: 10 },
+			{ type: 'tempo', deck: 1, ratio: 139 / 128 }
+		]);
+		const expand16 = tempoWritesFromTargetBpm({
+			deck: 1,
+			targetBpm: 145,
+			baseBpm: 128,
+			currentRange: 6
 		});
 		assert.deepEqual(expand16, [
 			{ type: 'pitch_range', deck: 1, range: 16 },
-			{ type: 'tempo', deck: 1, ratio: 139 / 128 }
+			{ type: 'tempo', deck: 1, ratio: 145 / 128 }
 		]);
 	});
 
@@ -159,7 +174,10 @@ describe('runTempoWrites', () => {
 	});
 	test('the modal reports what the writes returned', () => {
 		const modal = readSrc('src/lib/components/rb/deck/TempoEditModal.svelte');
-		assert.match(modal, /const taken = await runTempoWrites\(writes, \(write\) => runPerformanceCommandFromUi\(write, pressT0Ms\)\);/);
+		assert.match(
+			modal,
+			/const taken = await runTempoWrites\(writes, \(write\) => runPerformanceCommandFromUi\(write, pressT0Ms\)\);/
+		);
 		assert.match(modal, /return taken;/);
 		assert.match(modal, /tapApplied = await _dispatchWrites\(id, bpm, event\.timeStamp\);/);
 	});
@@ -206,10 +224,7 @@ describe('TempoEditModal commit path', () => {
 		assert.doesNotMatch(modal, /engine\.setTempoRatio/);
 	});
 
-	test('arrow keys, halve/double, slider, and context controls', () => {
-		assert.match(modal, /ArrowUp/);
-		assert.match(modal, /ArrowDown/);
-		assert.match(modal, /shiftKey/);
+	test('halve/double, slider, and context controls', () => {
 		assert.match(modal, /halveDoubleVisibility/);
 		assert.match(modal, /200px/);
 		assert.match(modal, /BEAT SYNC/);
@@ -217,5 +232,171 @@ describe('TempoEditModal commit path', () => {
 		assert.match(modal, /sync_mode/);
 		assert.match(modal, /key_nudge/);
 		assert.match(modal, /master_tempo/);
+	});
+});
+
+// Issue #13435: keyboard cancel and commit, through the same two helpers the
+// modal's keydown handlers call (tempoEditKeyAction, then tempoDraftCommit).
+describe('TempoEditModal keyboard cancel and commit', () => {
+	const LIVE_BPM = 128;
+	const CHANGED_DRAFT = '130';
+
+	/** One key in deck 1's BPM field, as the modal runs it; returns the writes sent. */
+	async function pressInBpmField(key, draft, shiftKey = false) {
+		const sent = [];
+		const action = tempoEdit.tempoEditKeyAction({ key, shiftKey }, draft, LIVE_BPM);
+		let commit = null;
+		if (action.kind === 'commit') {
+			commit = tempoEdit.tempoDraftCommit({
+				deck: 1,
+				raw: action.raw,
+				baseBpm: LIVE_BPM,
+				currentRange: 16
+			});
+			if (commit.kind === 'write') {
+				await tempoEdit.runTempoWrites(commit.writes, async (write) => {
+					sent.push(write);
+					return { ok: true };
+				});
+			}
+		}
+		return { action, commit, sent };
+	}
+
+	// [if] a changed BPM draft is cancelled with Escape [then] it closes with no tempo write and the draft is dropped, [else stop].
+	test('Escape after changing the BPM closes without a tempo update', async () => {
+		const { action, commit, sent } = await pressInBpmField('Escape', CHANGED_DRAFT);
+		assert.deepEqual(action, { kind: 'close' }, 'Escape carries no draft to commit');
+		assert.equal(commit, null);
+		assert.deepEqual(sent, [], 'the deck keeps its original BPM');
+	});
+
+	// [if] a changed BPM draft is committed with Enter [then] exactly one tempo write for that BPM is sent, [else stop].
+	test('Enter after changing the BPM commits it once', async () => {
+		const { action, sent } = await pressInBpmField('Enter', CHANGED_DRAFT);
+		assert.deepEqual(action, { kind: 'commit', raw: CHANGED_DRAFT });
+		assert.deepEqual(sent, [{ type: 'tempo', deck: 1, ratio: 130 / LIVE_BPM }]);
+	});
+
+	// [if] Escape follows an invalid BPM commit [then] neither key sends a write and the field reverts to live BPM, [else stop].
+	test('Escape after a validation error closes without an update or stale draft', async () => {
+		for (const invalid of ['', 'abc', '0', '-5', '400']) {
+			const enter = await pressInBpmField('Enter', invalid);
+			assert.deepEqual(enter.commit, { kind: 'revert' }, `${JSON.stringify(invalid)} must revert`);
+			assert.deepEqual(enter.sent, [], `${JSON.stringify(invalid)} must not dispatch`);
+			const escape = await pressInBpmField('Escape', invalid);
+			assert.deepEqual(escape.action, { kind: 'close' });
+			assert.deepEqual(escape.sent, []);
+		}
+		const noBase = tempoEdit.tempoDraftCommit({
+			deck: 1,
+			raw: '130',
+			baseBpm: null,
+			currentRange: 16
+		});
+		assert.deepEqual(noBase, { kind: 'revert' }, 'no tempo base to scale from reverts too');
+	});
+
+	// [if] an arrow key is pressed in the BPM field [then] it commits the nudged BPM, Shift steps 5, [else stop].
+	test('arrow keys commit a nudge from the draft or the live BPM', async () => {
+		assert.deepEqual((await pressInBpmField('ArrowUp', '128')).action, {
+			kind: 'commit',
+			raw: '129'
+		});
+		assert.deepEqual((await pressInBpmField('ArrowUp', '128', true)).action, {
+			kind: 'commit',
+			raw: '133'
+		});
+		assert.deepEqual((await pressInBpmField('ArrowDown', 'abc')).action, {
+			kind: 'commit',
+			raw: '127'
+		});
+		assert.deepEqual(tempoEdit.tempoEditKeyAction({ key: 'ArrowUp', shiftKey: false }, '', null), {
+			kind: 'none'
+		});
+	});
+
+	// [if] a plain digit is typed in the BPM field [then] nothing commits until Enter, blur or an arrow, [else stop].
+	test('typing digits does not commit', async () => {
+		const { action, sent } = await pressInBpmField('1', '1');
+		assert.deepEqual(action, { kind: 'none' });
+		assert.deepEqual(sent, []);
+	});
+});
+
+describe('issue #10118: tapped tempo writes the grid BPM', () => {
+	test('snapTappedBpm rounds to 0.01, then snaps to a half BPM within 0.03', () => {
+		const { snapTappedBpm } = tempoEdit;
+		assert.equal(snapTappedBpm(127.98), 128);
+		assert.equal(snapTappedBpm(127.9), 127.9);
+		assert.equal(snapTappedBpm(128.03), 128);
+		assert.equal(snapTappedBpm(128.04), 128.04);
+		assert.equal(snapTappedBpm(128.47), 128.5);
+		assert.equal(snapTappedBpm(128.53), 128.5);
+		assert.equal(snapTappedBpm(128.54), 128.54);
+		assert.equal(snapTappedBpm(127.444), 127.44);
+		assert.throws(() => snapTappedBpm(Number.NaN), RangeError);
+	});
+
+	function stubPorts({ putError = null, resetOk = true } = {}) {
+		const log = [];
+		return {
+			log,
+			ports: {
+				putGridBpm: async (bpm) => {
+					log.push(`put:${bpm}`);
+					if (putError !== null) throw putError;
+				},
+				resetTempo: async () => {
+					log.push('reset');
+					return { ok: resetOk };
+				},
+				refresh: async () => {
+					log.push('refresh');
+				}
+			}
+		};
+	}
+
+	test('Write to grid PUTs the snapped BPM, then resets the deck tempo, then re-reads the grid', async () => {
+		const { log, ports } = stubPorts();
+		const result = await tempoEdit.writeTappedBpmToGrid(127.98, ports);
+		assert.deepEqual(result, { kind: 'written', bpm: 128 });
+		assert.deepEqual(log, ['put:128', 'reset', 'refresh']);
+		assert.match(tempoEdit.tapToGridStatus(result), /Grid set to 128\.00 BPM/);
+	});
+
+	test('a refused grid write sends no tempo write and reports the route reason', async () => {
+		const refusal = Object.assign(new Error('the beatgrid is locked'), { code: 'GRID_LOCKED' });
+		const { log, ports } = stubPorts({ putError: refusal });
+		const result = await tempoEdit.writeTappedBpmToGrid(127.98, ports);
+		assert.deepEqual(result, { kind: 'grid_refused', reason: 'GRID_LOCKED: the beatgrid is locked' });
+		assert.deepEqual(log, ['put:128']);
+		assert.match(tempoEdit.tapToGridStatus(result), /GRID_LOCKED: the beatgrid is locked/);
+	});
+
+	test('a refused tempo reset keeps the stored grid and says the reset was refused', async () => {
+		const { log, ports } = stubPorts({ resetOk: false });
+		const result = await tempoEdit.writeTappedBpmToGrid(127.9, ports);
+		assert.deepEqual(result, { kind: 'tempo_reset_refused', bpm: 127.9 });
+		assert.deepEqual(log, ['put:127.9', 'reset', 'refresh']);
+		assert.match(tempoEdit.tapToGridStatus(result), /tempo reset was refused/);
+	});
+
+	test('the tempo modal wires Write to grid and the session checkbox', () => {
+		const modal = readSrc('src/lib/components/rb/deck/TempoEditModal.svelte');
+		for (const needle of [
+			'tempo-edit-tap-to-grid-deck-',
+			'tempo-edit-taps-write-grid-deck-',
+			'tempo-edit-tap-grid-status-deck-',
+			'writeTappedBpmToGrid',
+			'gridBpmWriteUnavailableReason',
+			'putTappedGridBpm',
+			"{ type: 'tempo', deck: id, ratio: 1 }"
+		]) {
+			assert.ok(modal.includes(needle), `TempoEditModal.svelte is missing ${needle}`);
+		}
+		// Session memory: module scope, so reopening the modal keeps the checkbox.
+		assert.match(modal, /<script lang="ts" module>[\s\S]*tapGridSession = \$state\(\{ on: false \}\)[\s\S]*<\/script>/);
 	});
 });

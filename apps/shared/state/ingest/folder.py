@@ -1,7 +1,8 @@
 """Folder -> state.db ingest: a library for someone with no rekordbox.
 
 The rekordbox adapter is the rich path. This is the honest poor one: walk a
-directory, read what the tags say, and write tracks with NO analysis at all.
+directory or pick an explicit file, read what the tags say, and write tracks
+with NO analysis at all.
 It does not invent a BPM, a key or a beatgrid, and it does not pretend the
 result is an analysed library -- the report says how many tracks carry no
 analysed field, and that number is the whole point. A BPM or key the FILE'S
@@ -12,7 +13,7 @@ Three things it refuses to be vague about:
 
 * A DENIED folder is not an empty one. macOS answers a TCC-blocked listing
   with an empty listing, so a walk alone cannot tell forty thousand tracks
-  from none. Every root is probed with :func:`fs_access.probe_readable`
+  from none. Every directory root is probed with :func:`fs_access.probe_readable`
   first and a denial is reported as a denial.
 * An EVICTED iCloud placeholder is not a local file. Those are counted and
   skipped, never opened -- opening one asks iCloud to download it.
@@ -44,6 +45,7 @@ from typing import Any, Protocol
 
 from apps.shared import audio_files, audio_playable, fs_access, fs_residency, hashing
 from apps.shared.audio_playable import UnplayableAudioError
+from apps.shared.paths import AUDIO_EXTENSIONS
 from apps.shared.scan_mass_missing import MassMissingError, guard_roots
 from apps.shared.state import analysis_stale, deleted_tracks
 from apps.shared.state import db as state_db
@@ -177,17 +179,25 @@ class FolderIngestReport:
 def collect_audio(
     roots: Iterable[Path],
 ) -> tuple[list[audio_files.AudioFile], list[str], int]:
-    """Walk the READABLE roots. Returns ``(files, unreadable_roots, dataless)``.
+    """Collect explicit files and walk READABLE directories. Returns ``(files, unreadable_roots, dataless)``.
 
     Unreadable roots are excluded from the walk rather than walked and silently
     yielding nothing, so the caller can report them instead of reporting a
     smaller library. That covers a refused listing and a present root that
-    answered with an error (a dead mount, a file where a folder was expected):
+    answered with an error (a dead mount or a non-regular root):
     either one beside a readable root must not pass as a complete import
     (Codex P1 on #6825).
     """
     # Waits for every answer: a root still on a consent dialog must not drop out of the walk.
-    probes = fs_access.probe_all(list(roots), deadline_s=None)
+    root_list = list(dict.fromkeys(root.expanduser() for root in roots))
+    # A selected non-audio file is probed like a folder, so it is reported as not read.
+    file_roots = {
+        root for root in root_list
+        if root.is_file() and root.suffix.lower() in AUDIO_EXTENSIONS
+    }
+    probes = fs_access.probe_all(
+        [root for root in root_list if root not in file_roots], deadline_s=None
+    )
     denied = fs_access.unreadable_roots(probes)
     readable = [
         Path(probe.path) for probe in probes if probe.readable
@@ -195,17 +205,44 @@ def collect_audio(
 
     found: list[audio_files.AudioFile] = []
     dataless = 0
-    for entry in audio_files.scan_music_files(readable):
+    for root in root_list:
+        if root not in file_roots and root not in readable:
+            continue
+        entries, stubs = _collect_root_audio(root, file_root=root in file_roots)
+        found.extend(entries)
+        dataless += stubs
+    return found, denied, dataless
+
+
+def _collect_root_audio(
+    root: Path, *, file_root: bool,
+) -> tuple[list[audio_files.AudioFile], int]:
+    """Collect a selected file without listing its parent, or walk one directory."""
+    if file_root:
+        stat = root.stat()  # A selected file disappearing is an error, not an empty walk.
+        ext = root.suffix.lower()
+        if ext not in AUDIO_EXTENSIONS:
+            return [], 0
+        candidates: Iterable[audio_files.AudioFile] = [
+            audio_files.AudioFile(root, stat.st_size, stat.st_mtime, ext)
+        ]
+    else:
+        candidates = audio_files.scan_music_files([root])
+    found: list[audio_files.AudioFile] = []
+    dataless = 0
+    for entry in candidates:
         try:
             stat = entry.path.stat()
         except OSError:
+            if file_root:
+                raise
             continue
         if fs_residency.is_dataless_stub(stat):
             # Counted, never opened: reading one asks iCloud to fetch it.
             dataless += 1
             continue
         found.append(entry)
-    return found, denied, dataless
+    return found, dataless
 
 
 def _live_ids(conn: Any) -> frozenset[str]:
@@ -246,7 +283,7 @@ def ingest_folder(  # noqa: PLR0913 - keyword-only ingest controls stay explicit
     on_new_tracks: NewTracksFn | None = None,
     open_duplicate_recorder: OpenDuplicateRecorder | None = None,
 ) -> FolderIngestReport:
-    """Ingest every audio file under ``roots`` into the state DB.
+    """Ingest explicit audio files and audio under directory ``roots`` into state.
 
     ``on_new_tracks``, when set, is called once after a non-dry write with every
     stable id this ingest made live, in walk order. The webui passes the
@@ -340,13 +377,13 @@ def _guard_folder_scan(
     prior_paths = [
         row[0]
         for row in conn.execute(
-            "SELECT file_path FROM tracks "
+            "SELECT DISTINCT file_path FROM tracks "
             "WHERE deleted_at IS NULL AND file_path IS NOT NULL"
         )
     ]
     guard_roots(
         roots,
-        [str(entry.path) for entry in files],
+        {str(entry.path) for entry in files},
         prior_paths,
         allow_mass_missing=allow_mass_missing,
     )
@@ -673,8 +710,10 @@ def _write_one_file(  # noqa: PLR0913 - the per-file collision maps and the inje
         content_hash=bound.existing[9] if bound.existing is not None else None,
         audio_hash=audio_hash,
     )
-    if changed:
+    if bound.existing is None:
         report.tracks_inserted += 1
+    elif changed:
+        report.tracks_updated += 1
     else:
         report.tracks_unchanged += 1
     if recorder is not None:

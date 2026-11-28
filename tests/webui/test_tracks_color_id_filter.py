@@ -5,9 +5,12 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from apps.webui.server.backend import Track
+from scripts.build_reqs_json import ensure_output
 from tests.webui.app_fixtures import client_fixture  # noqa: F401
 
 pytestmark = pytest.mark.requirement("LIBUX-10679")
@@ -37,14 +40,13 @@ def test_list_tracks_color_id_repeatable_and_zero_means_unlabelled(client, seed_
     bad = client.get("/api/v1/tracks", params={"color_id": 9})
     assert bad.status_code == 422, bad.text
 
+    negative = client.get("/api/v1/tracks", params={"color_id": -1})
+    assert negative.status_code == 422, negative.text
+
 
 def test_libux_color_filter_requirement_is_shipped_in_reqs_json() -> None:
     """[if] LIBUX-10679 is missing or pending in reqs.json [then] the flip gate fails, [else stop]."""
-    import json
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    doc = json.loads((root / "reqs.json").read_text(encoding="utf-8"))
+    doc = json.loads(ensure_output().read_text(encoding="utf-8"))
     found: dict | None = None
 
     def _walk(node: object) -> None:

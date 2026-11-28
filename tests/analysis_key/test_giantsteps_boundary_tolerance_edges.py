@@ -1,6 +1,6 @@
 """Exact-edge tolerance tests for the GiantSteps+ boundary scorer (issue #13199).
 
-`(private path)` section "Goal" scores a predicted
+`private-path-redacted` section "Goal" scores a predicted
 boundary as a hit inside a tolerance window around a reference boundary. These
 tests lock that the window is inclusive and symmetric: a prediction exactly on
 the lower edge or exactly on the upper edge is a hit, and the next float past

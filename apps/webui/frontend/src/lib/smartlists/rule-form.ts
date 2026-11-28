@@ -13,6 +13,7 @@ import {
 	FIELD_TYPES,
 	LOGICAL_OPS,
 	TOP_N_OP,
+	TOP_N_SORT_FIELDS,
 	isRelativeDateLiteral,
 	type FieldName,
 	type LogicalOp,
@@ -30,7 +31,16 @@ export interface LogicalAst {
 	children: RuleAst[];
 }
 
-export type RuleAst = LogicalAst | PredicateAst;
+/** LIBM-85 top-N selection: the first `n` tracks matching the optional
+ * child (the whole library when absent), ordered by `sort_field`. */
+export interface TopNAst {
+	op: typeof TOP_N_OP;
+	n: number;
+	sort_field: FieldName;
+	children?: [RuleAst];
+}
+
+export type RuleAst = LogicalAst | PredicateAst | TopNAst;
 
 /** A rule exactly as the daemon hands it over: `SmartlistSummary.rule` is an
  * open record in the OpenAPI schema, so nothing on the HTTP boundary can hand
@@ -60,7 +70,16 @@ export interface FormGroup {
 	children: FormNode[];
 }
 
-export type FormNode = FormGroup | FormPredicate;
+export interface FormTopN {
+	kind: 'top_n';
+	id: string;
+	n: number;
+	sort_field: FieldName;
+	/** The one rule the selection draws from; null selects from the whole library. */
+	child: FormNode | null;
+}
+
+export type FormNode = FormGroup | FormPredicate | FormTopN;
 
 export interface ValidationError {
 	path: string;
@@ -129,8 +148,15 @@ export function changeGroupOp(group: FormGroup, nextOp: LogicalOp): string | nul
 /** Convert a validated (or freshly loaded) rule AST into an editable form tree. */
 export function astToForm(rule: RuleAst | WireRule): FormNode {
 	if ((rule as { op?: unknown }).op === TOP_N_OP) {
-		// Loading it as a predicate would drop the limit on the next save.
-		throw new Error('top-N rules are not editable in this form yet; edit them with `opendj api`');
+		const topN = rule as TopNAst;
+		const child = topN.children?.[0];
+		return {
+			kind: 'top_n',
+			id: nextId(),
+			n: topN.n,
+			sort_field: topN.sort_field,
+			child: child === undefined ? null : astToForm(child)
+		};
 	}
 	if (isLogicalAst(rule)) {
 		return {
@@ -197,7 +223,32 @@ function parseList(raw: readonly string[], field: FieldName, path: string): unkn
 /** Convert an editable form tree back into a rule AST. Throws with a
  * dotted path (mirroring `SmartlistRuleError`) on the first unparseable
  * value; call `validateForm` first to collect every error at once. */
+function topNErrors(form: FormTopN, path: string): ValidationError[] {
+	const errors: ValidationError[] = [];
+	if (!Number.isInteger(form.n) || form.n < 1) {
+		errors.push({
+			path: `${path}.n`,
+			message: `top_n expects a positive whole number, got ${JSON.stringify(form.n)}`
+		});
+	}
+	if (!TOP_N_SORT_FIELDS.includes(form.sort_field)) {
+		errors.push({
+			path: `${path}.sort_field`,
+			message: `top_n sort_field ${JSON.stringify(form.sort_field)} not in ${TOP_N_SORT_FIELDS.join(', ')}`
+		});
+	}
+	return errors;
+}
+
 export function formToAst(form: FormNode, path = 'root'): RuleAst {
+	if (form.kind === 'top_n') {
+		const [first] = topNErrors(form, path);
+		if (first !== undefined) throw new Error(`${first.path}: ${first.message}`);
+		const ast: TopNAst = { op: TOP_N_OP, n: form.n, sort_field: form.sort_field };
+		// No child is the whole-library shape: the key is left out, never an empty predicate.
+		if (form.child !== null) ast.children = [formToAst(form.child, `${path}.children[0]`)];
+		return ast;
+	}
 	if (form.kind === 'group') {
 		if (form.children.length === 0) {
 			throw new Error(
@@ -249,6 +300,7 @@ export function formToAst(form: FormNode, path = 'root'): RuleAst {
  * children). Exported so UI components can show a node's own errors right
  * next to it without re-deriving the same constraints as `validateForm`. */
 export function validateNodeOwn(form: FormNode, path = 'root'): ValidationError[] {
+	if (form.kind === 'top_n') return topNErrors(form, path);
 	const errors: ValidationError[] = [];
 	if (form.kind === 'group') {
 		if (form.children.length === 0) {
@@ -301,6 +353,8 @@ export function validateForm(form: FormNode, path = 'root'): ValidationError[] {
 		form.children.forEach((child, i) => {
 			errors.push(...validateForm(child, `${path}.children[${i}]`));
 		});
+	} else if (form.kind === 'top_n' && form.child !== null) {
+		errors.push(...validateForm(form.child, `${path}.children[0]`));
 	}
 	return errors;
 }

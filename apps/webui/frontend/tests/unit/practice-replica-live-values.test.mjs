@@ -1,4 +1,5 @@
 // requirement: SKIN-9662
+// requirement: PRACTICE-15082
 // The FLX4 practice replica shows what the engine publishes, never a fixed 0.5.
 //
 //   if CH 1 FADER at engine 0.8 shows anything but 0.8 then broken
@@ -183,6 +184,59 @@ test('rendered: fader input carries the engine value, never 0.5', () => {
 	});
 	assert.match(cell(html, 'ch1-ch-fader'), /value="0\.8"/);
 	assert.match(cell(html, 'ch2-ch-fader'), /value="0\.25"/);
+});
+
+test('mixer_global master redraws when the engine scalar changes', () => {
+	const masterAction = actionOf('master');
+	assert.deepEqual(JSON.parse(masterAction), { type: 'mixer_global', target: 'master' });
+	const first = renderReplica({ scalars: { [masterAction]: 0.35 } });
+	const second = renderReplica({ scalars: { [masterAction]: 0.72 } });
+	assert.match(cell(first, 'master'), /value="0\.35"/);
+	assert.match(cell(second, 'master'), /value="0\.72"/);
+});
+
+test('crossfader data-value follows a new mixer_global engine scalar', () => {
+	const xfAction = actionOf('crossfader');
+	assert.match(
+		cell(renderReplica({ scalars: { [xfAction]: 0.15 } }), 'crossfader'),
+		/data-value="0\.150"/
+	);
+	assert.match(
+		cell(renderReplica({ scalars: { [xfAction]: 0.88 } }), 'crossfader'),
+		/data-value="0\.880"/
+	);
+});
+
+test('after takeover the replica paints the engine trim scalar with the hardware ghost', () => {
+	const trimAction = actionOf('ch1-trim');
+	const read = readers({
+		scalars: { [trimAction]: 0.42 },
+		ghosts: { 'mixer:1:trim': { value: 0.91, target: 0.42 } }
+	});
+	assert.equal(live.controlLive(resolved('ch1-trim'), FLX4_MAP, read).value, 0.42);
+	const html = strip(
+		ssr.render(ssr.DeviceReplica, {
+			props: { layout, map: ssr.FLX4_MAP, readLive: () => read }
+		}).body
+	);
+	assert.match(cell(html, 'ch1-trim'), /data-value="0\.420"/);
+	assert.match(cell(html, 'ch1-trim'), /class="ghost[^"]*"[^>]*--g:0\.91/);
+});
+
+test('engine scalar absent keeps continuous controls inert without throwing', () => {
+	assert.doesNotThrow(() => renderReplica());
+	const html = renderReplica();
+	assert.match(cell(html, 'master'), /not implemented - see PARITY-TODO/);
+	assert.doesNotThrow(() => cell(html, 'crossfader'));
+});
+
+test('re-render reads fresh engine scalars rather than a fixed pointer default', () => {
+	const faderAction = actionOf('ch1-ch-fader');
+	const stale = renderReplica({ scalars: { [faderAction]: 0.12 } });
+	const fresh = renderReplica({ scalars: { [faderAction]: 0.67 } });
+	assert.match(cell(stale, 'ch1-ch-fader'), /value="0\.12"/);
+	assert.match(cell(fresh, 'ch1-ch-fader'), /value="0\.67"/);
+	assert.doesNotMatch(cell(fresh, 'ch1-ch-fader'), /value="0\.5"/);
 });
 
 test('rendered: no-source control is inert with the PARITY-TODO title and no input', () => {

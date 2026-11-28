@@ -24,7 +24,9 @@ import {
 	MAIN_MIN_W,
 	PLAYER_W,
 	STRIP_W,
+	closedMainBounds,
 	closedMainWidth,
+	sidePlayerPopupDisposition,
 	isSidePlayerOpenTarget,
 	isSidePlayerUrl,
 	plainChromeUserAgent,
@@ -33,6 +35,7 @@ import {
 	sideOpenArgs,
 	sidePlayerLayout
 } from '../src/side-player-layout';
+import { STRIP_SCHEME, sidePlayerStripAction, stripHtml } from '../src/side-player';
 import { FIXTURES, scratchDir } from './helpers';
 
 // ----- geometry -----------------------------------------------------------------
@@ -89,6 +92,45 @@ test('closing gives back the lent width, but never past the display Open DJ is o
 	assert.equal(closedMainWidth({ x: 1612, y: 25, width: 1000, height: 775 }, narrow, 1512), 1512 + 1280 - 1612);
 	// Never narrower than it is now, even when it already overhangs.
 	assert.equal(closedMainWidth({ x: 1612, y: 25, width: 1300, height: 775 }, narrow, 1512), 1300);
+});
+
+test('[if] the player closes after the main window moved onto a narrower display [then] restore width stays inside the work area, [else stop]', () => {
+	const narrow = { x: 100, y: 50, width: 900, height: 600 };
+	const main = { x: 850, y: 80, width: 700, height: 900 };
+	const out = closedMainBounds(main, narrow, 1600);
+	assert.ok(out.x + out.width <= narrow.x + narrow.width);
+	assert.ok(out.y >= narrow.y);
+	assert.ok(out.y + out.height <= narrow.y + narrow.height);
+});
+
+test('[if] the player strip is frameless and open [then] its HTML offers a close control beside hide/show, [else stop]', () => {
+	const html = decodeURIComponent(stripHtml(false).replace(/^data:text\/html;charset=utf-8,/, ''));
+	assert.match(html, /opendj-side:\/\/close/);
+	assert.match(html, /Close Spotify/);
+	assert.match(html, /opendj-side:\/\/toggle/);
+	assert.equal(sidePlayerStripAction(`${STRIP_SCHEME}close`), 'close');
+});
+
+test('[if] Spotify opens an https sign-in window to an allowed host [then] the pop-up stays in the side session, [else stop]', () => {
+	assert.equal(sidePlayerPopupDisposition('https://accounts.spotify.com/login'), 'session');
+	assert.equal(sidePlayerPopupDisposition('https://example.com/'), 'external');
+});
+
+test('[if] encrypted cookies decrypt but none pass the host check [then] the import throws and imports nothing, [else stop]', () => {
+	// eslint-disable-next-line @typescript-eslint/no-require-imports
+	const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
+	const db = path.join(scratchDir('chrome-verified-zero'), 'Cookies');
+	fs.copyFileSync(CHROME_DB, db);
+	const w = new DatabaseSync(db);
+	w.exec("DROP TABLE IF EXISTS temp.t; CREATE TEMP TABLE t AS SELECT * FROM cookies WHERE host_key = '.spotify.com' AND name = 'sp_dc' ORDER BY rowid LIMIT 1");
+	w.exec("UPDATE temp.t SET host_key = 'open.spotify.com', path = '/moved'");
+	w.exec('INSERT INTO cookies SELECT * FROM temp.t');
+	w.exec("DELETE FROM cookies WHERE path = '/'");
+	w.close();
+	assert.throws(
+		() => readChromeLoginCookies(db, KEY, AT_CAPTURE),
+		/^Error: None of Chrome's encrypted cookies verified .*nothing was imported\.$/
+	);
 });
 
 test('collapse/expand cycles never ratchet Open DJ narrower', () => {

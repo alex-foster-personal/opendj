@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 675467,
+  "measured_with_pr": 675852,
+  "sha": "572db38af5",
+  "date": "Thu 19 Nov 2026",
+  "reason": "branch af--idd-4e3e889a-issue-12456-resolve-github-issue-12456-https-github grows the other-lazy surface; measured +385 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

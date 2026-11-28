@@ -1,6 +1,6 @@
 name: culprit-finder
 
-# Culprit finder (DEVOPS-8427, (private path)). Main's CI runs on the tip only, so a
+# Culprit finder (DEVOPS-8427, private-path-redacted). Main's CI runs on the tip only, so a
 # red verdict can cover up to ten merges (Tue 3 Nov 2026) and the checkpoint's culprit-naming came
 # back AMBIGUOUS or named the wrong PR. Running the full suite on every commit is too expensive, so
 # this re-runs ONLY the failing tests against each commit of the red window, oldest first, stops at

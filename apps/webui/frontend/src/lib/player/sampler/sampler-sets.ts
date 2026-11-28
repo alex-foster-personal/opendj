@@ -1,5 +1,5 @@
 /**
- * Sets: pages of slots shown on one edge ((private path) 7.4).
+ * Sets: pages of slots shown on one edge (private-path-redacted 7.4).
  * Pure: generic over the slot type, so the store and the tests share it.
  *
  * Requirements (mini-PRD):
@@ -30,7 +30,7 @@ export function buildSets<T>(
 		const id = `set-${sets.length + 1}`;
 		sets.push({
 			id,
-			name: meta[id]?.name ?? `Set ${sets.length + 1}`,
+			name: meta[id]?.name ?? `Group ${sets.length + 1}`,
 			description: meta[id]?.description ?? '',
 			items: ordered.slice(i, i + perSet)
 		});
@@ -48,7 +48,7 @@ export function insertIntoSet<T>(
 ): void {
 	if (setIndex >= sets.length) {
 		const id = `set-${sets.length + 1}`;
-		sets.push({ id, name: `Set ${sets.length + 1}`, description: '', items: [item] });
+		sets.push({ id, name: `Group ${sets.length + 1}`, description: '', items: [item] });
 		return;
 	}
 	const items = sets[setIndex].items;

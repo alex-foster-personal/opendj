@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483741,
+  "measured_with_pr": 484264,
+  "sha": "bddacf7c8e",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-12955--test-track-editing-preserve-edits-after grows the performance surface; measured +523 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

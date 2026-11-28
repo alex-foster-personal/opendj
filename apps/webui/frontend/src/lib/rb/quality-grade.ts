@@ -74,3 +74,23 @@ export function gradeView(grade: TrackQualityGrade, compact: boolean): GradeView
 		dataGrade: grade.checked ? key : `${key}-unchecked`
 	};
 }
+
+/** How long a loaded hover is reused before a mouseenter asks again. */
+export const HOVER_TTL_MS = 30_000;
+
+/** A loaded hover, tied to the track+grade key it describes and when it arrived. */
+export interface LoadedHover {
+	key: string;
+	at: number;
+	text: string;
+}
+
+/** The title to show: the loaded hover only if it describes the current hover key. */
+export function hoverTitle(loaded: LoadedHover | null, hoverKey: string, fallback: string): string {
+	return loaded !== null && loaded.key === hoverKey ? loaded.text : fallback;
+}
+
+/** True when a mouseenter need not ask again: same key, inside the TTL. */
+export function hoverIsFresh(loaded: LoadedHover | null, hoverKey: string, now: number): boolean {
+	return loaded !== null && loaded.key === hoverKey && now - loaded.at < HOVER_TTL_MS;
+}

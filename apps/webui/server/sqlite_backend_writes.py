@@ -28,6 +28,7 @@ from .backend import (
     Source,
     Track,
     TrackUpdate,
+    applied_state_from_results,
     artists_from_json,
     compute_mytag_catalog_revision,
     identity_patch,
@@ -37,13 +38,15 @@ from .etag import compute_etag, strip_quotes
 from .pairings_sqlite import (
     create_http_pairing,
     delete_http_pairing,
+    update_http_pairing_notes,
 )
 from .sqlite_backend_rows import (
-    _applied_state_in_txn,
     _delete_graph_pairing,
     _fetch_fields,
     _field_writes,
     _row_to_track,
+    _tracks_after_write_in_txn,
+    _update_graph_pairing_notes,
     _utcnow_iso,
 )
 
@@ -199,10 +202,11 @@ class _WritesMixin:
                                 content_hash=row["content_hash"],
                                 audio_hash=row["audio_hash"],
                             )
-                    if applied_state is not None:
-                        applied_state.update(_applied_state_in_txn(conn, [u.stable_id for u in updates]))
+                    txn_results = _tracks_after_write_in_txn(conn, updates)
                     if mutation_guard is not None:
                         mutation_guard()
+                    if applied_state is not None:
+                        applied_state.update(applied_state_from_results(txn_results))
             except Exception:
                 if conn.in_transaction:
                     conn.execute("ROLLBACK")
@@ -353,6 +357,32 @@ class _WritesMixin:
                     writer=writer,
                 )
         self._sqlite_last_writer = ("webui", _utcnow_iso())
+
+    def update_pairing_notes(self, pairing_id: str, notes: str | None, *, expected_etag: str) -> Pairing:
+        """Replace one pairing's notes: HTTP row first, else the graph edge with that id."""
+        now = _utcnow_iso()
+        with self._pairings_rw() as writer:
+            conn = writer.raw_conn
+            conn.row_factory = sqlite3.Row
+            try:
+                updated = update_http_pairing_notes(
+                    conn,
+                    pairing_id,
+                    notes,
+                    expected_etag=expected_etag,
+                    writer=writer,
+                    updated_at=now,
+                )
+            except NotFoundError:
+                updated = _update_graph_pairing_notes(
+                    conn,
+                    pairing_id,
+                    notes,
+                    expected_etag=expected_etag,
+                    writer=writer,
+                )
+        self._sqlite_last_writer = ("webui", now)
+        return updated
 
     def last_writer(self) -> tuple[str, str] | None:
         if self._sqlite_last_writer is not None:

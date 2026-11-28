@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 56354,
+  "measured_with_pr": 56570,
+  "sha": "a96d840696",
+  "date": "Tue 24 Nov 2026",
+  "reason": "PR #16822: the OJ panel's skills opener tries the desktop shell's oj-skills window first and hands it the skill to show.",
+  "payback": "none: a new lazy feature; first load unchanged"
+}

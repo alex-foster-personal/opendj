@@ -56,7 +56,7 @@
       },
       "mutation": {
         "stable_id": "17ef1bca202d9b2d56555291e1cbd65f7e1189e2",
-        "original_audio_sha256": "e4ba6efe526921ba2ff208856c5237c87314be2c0dd53f8c09d1a2786596bce3",
+        "original_audio_sha256": "7bb66ac17dc2e66a286c387dc2c2db292b83c7d42951b97839aabc63841b5956",
         "operation": "temporarily rename existing real media in disposable copy; original ownership recorded by actual production file probe"
       },
       "hover": "Frontend\ndev server online\n\nBackend\nengine online\n\nLibrary health\nno playlists found; 3 of 4 tracks expected on this machine resolve (denominator: present + broken here), 1 broken link here. Not counted: 0 on other machines, 0 awaiting a volume, 0 streaming, 0 without a path.\n\nVocals completion\n0/3 playable complete, 3 missing, 1 broken link\n\nStems completion\n0/3 playable complete, 3 missing, 1 broken link\n\nLyrics completion\n0/3 playable complete, 3 missing, 1 broken link"

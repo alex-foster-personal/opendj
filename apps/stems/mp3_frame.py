@@ -138,8 +138,17 @@ def _mp3_audio_end(data: bytes) -> int:
     if end >= 128 and data[end - 128 : end - 125] == b"TAG":
         end -= 128
     if end >= 32 and data[end - 32 : end - 24] == b"APETAGEX":
-        tag_body_size = struct.unpack("<I", data[end - 20 : end - 16])[0]
-        end -= 32 + tag_body_size
+        footer = data[end - 32 : end]
+        tag_size = struct.unpack("<I", footer[12:16])[0]
+        flags = struct.unpack("<I", footer[20:24])[0]
+        # APEv2 size includes the footer and excludes the optional header.
+        if tag_size < 32 or tag_size > end:
+            raise StemArtifactError(f"invalid MP3 APE trailer size {tag_size}")
+        end -= tag_size
+        if flags & 0x80000000:
+            if end < 32 or data[end - 32 : end - 24] != b"APETAGEX":
+                raise StemArtifactError("invalid MP3 APE header")
+            end -= 32
     return end
 
 
@@ -205,9 +214,5 @@ def _mp3_chain_reaches(
 
 
 def _mp3_trailing_data_allowed(data: bytes, offset: int) -> bool:
-    remaining = len(data) - offset
-    return (
-        remaining == 0
-        or (remaining == 128 and data[offset : offset + 3] == b"TAG")
-        or (remaining >= 32 and data[-32:-24] == b"APETAGEX")
-    )
+    # A footer signature alone cannot bless a gap followed by unchecked frames.
+    return offset == _mp3_audio_end(data)

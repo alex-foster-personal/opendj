@@ -8,7 +8,10 @@ interface Props {
 }
 
 export default function TrackRow({ track }: Props) {
+  // A smartlist member with no local file has nothing to hand to the OS drag.
+  const draggable = track.path !== "";
   const dispatchDrag = () => {
+    if (!draggable) return;
     invoke("start_track_drag", { path: track.path, stableId: track.stable_id })
       .then(() => invoke("record_drag", { stableId: track.stable_id }).catch(() => undefined))
       .catch((e) => {
@@ -25,7 +28,8 @@ export default function TrackRow({ track }: Props) {
         e.preventDefault();
         dispatchDrag();
       }}
-      className="palette-item"
+      disabled={!draggable}
+      className={draggable ? "palette-item" : "palette-item palette-item-nofile"}
     >
       <div className="palette-row">
         <strong className="palette-title">{track.title ?? track.path}</strong>
@@ -34,6 +38,7 @@ export default function TrackRow({ track }: Props) {
           {track.bpm != null ? `${track.bpm.toFixed(0)} BPM` : ""}
           {track.bpm != null && track.key ? " - " : ""}
           {track.key ?? ""}
+          {draggable ? "" : " no local file"}
         </span>
       </div>
     </Command.Item>

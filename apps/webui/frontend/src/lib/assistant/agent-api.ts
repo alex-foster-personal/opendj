@@ -27,6 +27,13 @@ const isAbsentOr = (value: unknown, check: (present: unknown) => boolean): boole
 
 const isToolCall = (value: unknown): boolean =>
 	isWire(value) && isIdText(value.id) && isIdText(value.name) && isWire(value.arguments);
+const isAlternativeOffer = (value: unknown): boolean =>
+	isWire(value) &&
+	isIdText(value.id) &&
+	isText(value.label) &&
+	value.label !== '' &&
+	value.style === 'alternative' &&
+	isToolCall(value.call);
 const isToolError = (value: unknown): boolean =>
 	isWire(value) && isText(value.code) && isText(value.message);
 const isMessage = (value: unknown): boolean =>
@@ -41,15 +48,26 @@ const VALID_EVENT: Record<AgentEvent['type'], (event: Wire) => boolean> = {
 	tier: (e) =>
 		isOneOf(e.tier, 'instant', 'fast', 'think') && isTextOrNull(e.model) && isText(e.reason),
 	text: (e) => isText(e.delta),
-	tool_call: (e) => isToolCall(e.call) && isOneOf(e.gate, 'read', 'confirm'),
-	confirm: (e) => isToolCall(e.call) && isText(e.reason),
+	summary: (e) => isText(e.text),
+	tool_call: (e) =>
+		isToolCall(e.call) &&
+		isOneOf(e.gate, 'read', 'confirm') &&
+		isAbsentOr(e.preapproved, (v) => typeof v === 'boolean') &&
+		isAbsentOr(e.names, (v) => isWire(v) && Object.values(v).every(isText)) &&
+		isAbsentOr(e.steps_left, (v) => v === null || Number.isInteger(v)),
+	confirm: (e) =>
+		isToolCall(e.call) &&
+		isText(e.reason) &&
+		isAbsentOr(e.alternatives, (v) => Array.isArray(v) && v.every(isAlternativeOffer)),
 	tool_result: (e) =>
 		isText(e.call_id) &&
 		typeof e.ok === 'boolean' &&
 		'result' in e &&
 		(e.error === null || isToolError(e.error)),
 	message: (e) => isMessage(e.message),
-	done: (e) => isOneOf(e.reason, 'stop', 'needs_confirmation', 'turn_cap'),
+	done: (e) =>
+		isOneOf(e.reason, 'stop', 'needs_confirmation', 'turn_cap') &&
+		isAbsentOr(e.step_cap, (v) => v === null || Number.isInteger(v)),
 	error: (e) => isText(e.code) && isText(e.message)
 };
 

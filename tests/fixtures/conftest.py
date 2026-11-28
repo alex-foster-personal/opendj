@@ -59,7 +59,7 @@ def requires_fixture(name: str) -> Callable[[F], F]:
     Implementation note: we resolve eagerly at import time (not at test
     call time) so that pytest's collection phase picks up the skip
     reason and the test is visibly greyed out in the report. This
-    matches the stylistic choice in ``(private path)``
+    matches the stylistic choice in ``private-path-redacted``
     where the module-level ``FIXTURE`` check raises at collection.
     """
     def decorator(fn: F) -> F:

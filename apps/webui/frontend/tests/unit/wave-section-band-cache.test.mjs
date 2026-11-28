@@ -102,12 +102,12 @@ function anlz(phrases) {
 	};
 }
 
-function frame(a, positionMs, showSections) {
+function frame(a, positionMs, showSections, sectionsMainStyle = 'm1_tint') {
 	return {
 		windowS: 24,
 		playheadFrac: 0.5,
 		widthCss: 240, heightCss: 60, positionMs, durationMs: 120_000, anlz: a,
-		palette: PALETTE, pitch: 1, loop: null, showSections
+		palette: PALETTE, pitch: 1, loop: null, showSections, sectionsMainStyle
 	};
 }
 
@@ -193,4 +193,25 @@ test('a change to ANY section color rebuilds the image; the same palette does no
 		render.drawWaveRow(dest, { ...frame(a, 30_000, true), palette: changed });
 		assert.equal(images.length, 2, `changing sections.${family} must rebuild the band image`);
 	}
+});
+
+test('changing sections_main_style rebuilds the band image', () => {
+	render.resetWaveBandCacheForTest();
+	images = [];
+	const a = anlz(PHRASES);
+	const dest = context([]);
+	render.drawWaveRow(dest, frame(a, 30_000, true, 'm1_tint'));
+	assert.equal(images.length, 1);
+	render.drawWaveRow(dest, frame(a, 30_000, true, 'm2_recolor'));
+	assert.equal(images.length, 2);
+	render.resetWaveBandCacheForTest();
+	images = [];
+	render.drawWaveRow(dest, frame(a, 30_000, true, 'm1_tint'));
+	render.drawWaveRow(dest, frame(a, 30_000, true, 'm3_lines'));
+	assert.equal(images.length, 2);
+	render.resetWaveBandCacheForTest();
+	images = [];
+	render.drawWaveRow(dest, frame(a, 30_000, true, 'm1_tint'));
+	render.drawWaveRow(dest, frame(a, 30_000, true, 'm4_base'));
+	assert.equal(images.length, 2);
 });

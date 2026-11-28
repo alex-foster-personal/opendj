@@ -3,7 +3,14 @@
  * performance-ipc.svelte.ts. No runes and no module state here.
  */
 
-import type { MixerPlacement } from '$lib/rb/prefs.svelte';
+import type { BassClashView } from '$lib/rb/bass-clash-runtime.svelte';
+import type { OjConversationSnapshot } from '$lib/assistant/oj-conversation';
+import type { OjRect } from '$lib/assistant/oj-place';
+import type { OjPlaced, OjView } from '$lib/assistant/oj-view';
+import type { OjJumpPlace } from '$lib/assistant/oj-jump';
+import type { AppModeId } from '$lib/rb/app-mode';
+import type { GigLeaveChoice, GigLeaveView } from '$lib/rb/gig-leave-guard.svelte';
+import type { MixerPlacement, SamplerReveal } from '$lib/rb/prefs.svelte';
 import type { MidiLearnSnapshot } from '$lib/rb/midi/learn-ipc';
 import type { MidiTakeoverMode } from '$lib/rb/midi/takeover-policy';
 import type { SortKey } from '$lib/components/rb/browser/browser-sort-ipc';
@@ -11,10 +18,14 @@ import type { TrackFilterState } from '$lib/components/rb/browser/track-filter-s
 import type { MasterMode, MasterReason } from '$lib/rb/audio-engine-types';
 import type { DeckTransportClock } from '$lib/rb/deck-runtime';
 import type { AnlzBeat, DeckAudioSnapshot } from '$lib/rb/deck-state-types';
-import type { Vocals } from '$lib/rb/api-rb';
+import type { StemPartName, Vocals } from '$lib/rb/api-rb';
+import type { ShadowDeckId } from '$lib/rb/deck-id';
 import type { DeckId } from '$lib/rb/deck-slots';
+import type { EqVoicing } from '$lib/player/constants';
+import type { MixerMode, MixerModeView } from '$lib/rb/mixer-mode';
+import type { EngineChoiceSnapshot } from '$lib/audio-engine/rust-mode.svelte';
 import type { MixerDeckPairId } from '$lib/rb/midi/midi-types';
-import type { Edge, SlotSettings } from '$lib/player/sampler/sampler-types';
+import type { Edge, SamplerVector, SlotSettings } from '$lib/player/sampler/sampler-types';
 import type { EdgeFilters } from '$lib/player/sampler/edge-search';
 import type { PadModeSnapshot } from './pad-mode-catalog';
 import type {
@@ -35,8 +46,10 @@ import type {
 	EqBand,
 	HeadphoneAlignmentMode,
 	HeadphoneOutputMode,
+	PerformanceAudioOutputMode,
 	HeadphoneState,
-	MixerChannelState
+	MixerChannelState,
+	MicChannelState
 } from '$lib/rb/mixer-types';
 import type { StemControl, StemDeckState } from '$lib/rb/stem-types';
 import type { StemSeparationSnapshot } from '$lib/rb/stem-separation-port';
@@ -91,8 +104,12 @@ import type {
 	BeatFxTripletBeats
 } from '$lib/rb/beat-fx';
 import type { BeatFxUnitView } from '$lib/rb/beat-fx-unit';
+import type { VariantView } from '$lib/rb/variant-ipc';
+import type { MasterAttenuatorDb } from '$lib/rb/master-attenuator';
+import type { TrimRangeDb } from '$lib/rb/trim-law';
 import type { WindowLabel } from '$lib/shell/native-shell';
 import type { ColorFxDeckView } from '$lib/rb/color-fx.svelte';
+import type { EchoOutDeckView } from '$lib/rb/echo-out';
 import type { TrackLoadResetPrefs, TrackLoadResetId } from '$lib/rb/track-load-reset';
 import type { ArmAtPosition } from '$lib/rb/beat-sync-math';
 import type { PerformancePresetPhase } from '$lib/rb/performance-preset-constants';
@@ -129,6 +146,8 @@ export type CommandScope = DeckId | PersistenceScope | 'sync' | 'headphone';
 export type HeadphoneCommand =
 	| { type: 'channel_cue'; deck: DeckId; enabled: boolean }
 	| { type: 'headphone_mix'; value: number }
+	| { type: 'master_cue'; enabled: boolean }
+	| { type: 'headphone_mono_split'; enabled: boolean }
 	| { type: 'headphone_level'; value: number }
 	| { type: 'headphone_booth_level'; value: number }
 	| { type: 'booth_level'; value: number }
@@ -189,6 +208,8 @@ export type PerformanceCommand =
 			start_at_context_sec?: number;
 	  }
 	| { type: 'cue'; deck: DeckId }
+	/** DECKUX-16904: CUE hold-to-preview; true on a paused deck plays from the cue, false returns and pauses. */
+	| { type: 'cue_hold'; deck: DeckId; held: boolean }
 	/** CUES-10013: rekordbox CALL < / >, the previous or next memory cue relative to the playhead. */
 	| { type: 'memory_cue_call'; deck: DeckId; direction: MemoryCueCallDirection }
 	| { type: 'seek'; deck: DeckId; position_ms: number; exact?: boolean }
@@ -212,11 +233,14 @@ export type PerformanceCommand =
 			name?: string;
 			description?: string;
 			settings?: Partial<SlotSettings>;
+			/** a whole SamplerVector saves it, null clears it (the route validates it) */
+			vector?: SamplerVector | null;
 	  }
 	| { type: 'sampler_set_name'; set_id: string; name: string; description: string }
 	| { type: 'sampler_capture'; deck: 1 | 2 | 3 | 4; set: number; index: number }
 	| { type: 'sampler_edit'; slot_id?: string; ref?: string; close?: true }
 	| { type: 'sampler_delete'; slot_id?: string; ref?: string }
+	| { type: 'sampler_set_delete'; set_id: string }
 	/** SAMPLER: classic 4 x 16 sampler unit agent parity (classic-sampler-ipc-guards.ts); bank 0..3, slot 0..15. */
 	| {
 			type: 'sampler_unit_load';
@@ -232,6 +256,21 @@ export type PerformanceCommand =
 	| { type: 'sampler_unit_mode'; bank: number; slot: number; mode: 'one_shot' | 'loop' | 'gate' }
 	| { type: 'sampler_unit_gain'; bank: number; slot: number; gain_db: number }
 	| { type: 'sampler_unit_master_gain'; gain_db: number }
+	/** SAMPLER #9991: the classic unit's active bank (0..3 = A..D) and the Sampler pad page (0 = slots 1-8). */
+	| { type: 'sampler_unit_bank'; bank: number }
+	| { type: 'sampler_unit_page'; page: 0 | 1 }
+	/** DIALQ-16568: select one dial or fader as a plain click does (`none` clears the selection). */
+	| { type: 'dial_select'; control: string }
+	/** DIALQ-16568: glide one control to digit 1..9 now, at the next beat, bar or phrase, or in_beats beats from now. */
+	| {
+			type: 'dial_queue';
+			control: string;
+			digit: number;
+			at: 'now' | 'beat' | 'bar' | 'phrase';
+			in_beats?: number;
+	  }
+	/** DIALQ-16568: stop a queued or running move on one control. */
+	| { type: 'dial_cancel'; control: string }
 	/** ARTNUM-9649: the deck number drawn over each deck's artwork. */
 	| { type: 'set_deck_number_art'; mode: DeckNumberArt }
 	/** WAVEQS-8348e: the quick-settings popover's overlay switches (waveform-overlay-command.ts). */
@@ -294,6 +333,12 @@ export type PerformanceCommand =
 	| { type: 'loop_interval_mode'; deck: DeckId; enabled: boolean }
 	/** PADFX-11718: the deck's performance-pad mode (HOT CUE menu); Pad FX refuses with the beat FX unit's reason. */
 	| { type: 'pad_mode'; deck: DeckId; mode: string }
+	/** Issue #10057: flip a taste variant (epic #10045), as the developer-only settings row does. */
+	| { type: 'set_variant'; id: string; value: string }
+	/** DECKUX-15649c: the hot cue the Keyboard pad mode plays at -3 to +4 semitones. */
+	| { type: 'pad_keyboard_cue'; deck: DeckId; slot: HotCueSlot }
+	/** MIXUX-15649: rekordbox Fader Start for one channel (persisted preference). */
+	| { type: 'fader_start'; deck: DeckId; enabled: boolean }
 	| { type: 'loop_interval_base'; deck: DeckId; base: number }
 	| { type: 'tempo'; deck: DeckId; ratio: number }
 	| { type: 'pitch_range'; deck: DeckId; range: PitchRange }
@@ -323,6 +368,16 @@ export type PerformanceCommand =
 	 * With `stable_id`, it is refused unless the deck still holds that track
 	 * when it runs, so a click on one track never pays for another. */
 	| { type: 'stem_separate'; deck: DeckId; stable_id?: string }
+	/** STEMS-16181: clock-lock a shadow deck on one validated stem part from a bundle. */
+	| {
+			type: 'shadow_start';
+			shadow_deck: ShadowDeckId;
+			parent_deck: DeckId;
+			stable_id: string;
+			part: StemPartName;
+	  }
+	/** STEMS-16181: unload a shadow deck and drop its parent clock-lock. */
+	| { type: 'shadow_stop'; shadow_deck: ShadowDeckId }
 	| {
 			type: 'stem_gain';
 			deck: DeckId;
@@ -334,6 +389,8 @@ export type PerformanceCommand =
 	/** STEMPERF-11663: per-stem send into the channel's colour FX input, 0..1 linear. */
 	| { type: 'stem_fx_send'; deck: DeckId; stem: StemControl; value: number }
 	| { type: 'slip'; deck: DeckId; enabled: boolean }
+	/** DECKUX-16907: rekordbox REV, the deck plays backwards at its tempo while enabled. */
+	| { type: 'reverse'; deck: DeckId; enabled: boolean }
 	| { type: 'roll'; deck: DeckId; beats: number | null }
 	/** KEYSYNC-01: optional mode (exact, relative, compatible) and target (a deck or 'master'); omitted keeps the deck's own. */
 	| {
@@ -368,9 +425,30 @@ export type PerformanceCommand =
 	| { type: 'fader'; deck: DeckId; value: number; at_context_sec?: number; step_id?: string }
 	| { type: 'assign'; deck: DeckId; assign: CrossfaderAssign }
 	| { type: 'channel_cue'; deck: DeckId; enabled: boolean }
-	| { type: 'crossfader'; value: number }
+	| { type: 'crossfader'; value: number; at_context_sec?: number; step_id?: string }
 	| { type: 'master_volume'; value: number }
 	| { type: 'headphone_mix'; value: number }
+	/** Issue #10088 MASTER CUE: master into the headphones at unity; MIX keeps its position. */
+	| { type: 'master_cue'; enabled: boolean }
+	/** Issue #10095: master output MONO (0.5 L + 0.5 R on both channels) or STEREO; persisted in ui-prefs. */
+	| { type: 'master_mono'; enabled: boolean }
+	/** Issue #10127: the channel EQ corner set (`current` or `djm`); persisted in ui-prefs, never moves a knob. */
+	| { type: 'eq_voicing'; set: EqVoicing }
+	/** Issue #10111: the MIC channel, ON/OFF and LEVEL (0..1, 0.5 unity, +12 dB at 1), at least one. */
+	| { type: 'mic'; enabled?: boolean; level?: number; eq_high?: number; eq_low?: number }
+	/** Issue #10113: TALK OVER on/off, and its mode and level (settings), at least one. */
+	| {
+			type: 'mic_talkover';
+			enabled?: boolean;
+			mode?: 'normal' | 'advanced';
+			level_db?: -6 | -12 | -18 | -24;
+	  }
+	/** Issue #10098: the master attenuator under the master volume, 0, -6 or -12 dB; persisted in ui-prefs. */
+	| { type: 'master_attenuator'; db: MasterAttenuatorDb }
+	/** Issue #10108: the TRIM range, +6 dB (default) or +9 dB; a ui-pref both engines follow. */
+	| { type: 'trim_range'; db: TrimRangeDb }
+	/** Issue #10092: headphone MONO SPLIT (two_outputs): mono cue L, mono master R; false is STEREO. */
+	| { type: 'headphone_mono_split'; enabled: boolean }
 	| { type: 'headphone_level'; value: number }
 	| { type: 'headphone_booth_level'; value: number }
 	| { type: 'booth_level'; value: number }
@@ -378,8 +456,13 @@ export type PerformanceCommand =
 	| { type: 'booth_signal_mode'; mode: BoothSignalMode }
 	| { type: 'head_delay_ms'; value: number }
 	| { type: 'master_mute'; muted: boolean; persist?: boolean }
+	/** Issue #10119: Mixer Mode and the saved deck to output-pair map (`deck:usbLeft`, comma separated; '' clears); applies at the next engine start. */
+	| { type: 'mixer_mode'; mode?: MixerMode; outputs?: string }
+	/** Issue #10204: set any implemented boolean, enum or number Settings catalog entry, validated against the catalog. */
+	| { type: 'ui_pref'; id: string; value: boolean | string | number }
 	// LIBUX-8626: stable_id also selects and scrolls to that track once the list shows.
 	| { type: 'browser_select_playlist'; playlist_id: string; stable_id?: string }
+	| { type: 'browser_deselect_playlist' }
 	// LIBUX-10046: show (true) or leave (false) the library's Related tab.
 	| { type: 'browser_related'; active: boolean }
 	// LIBUX-10046: edit the Related Tracks criteria (any non-empty subset); the cog's
@@ -424,6 +507,7 @@ export type PerformanceCommand =
 	| { type: 'preview_cue'; stable_id: string; ratio: number; bpm?: number }
 	| { type: 'preview_stop' }
 	| { type: 'output_mode'; mode: HeadphoneOutputMode }
+	| { type: 'audio_output_mode'; mode: PerformanceAudioOutputMode }
 	| { type: 'headphone_alignment_mode'; value: HeadphoneAlignmentMode }
 	| { type: 'headphone_calibration_probe'; value: CueCalibrationProbe }
 	| { type: 'master_delay_ms'; value: number }
@@ -439,6 +523,8 @@ export type PerformanceCommand =
 	| { type: 'set_deck_layout'; layout: 'two-deck' | 'four-deck' }
 	/** Issue #9432: right Option's large-library toggle. */
 	| { type: 'toggle_large_library' }
+	/** GIGLEAVE-16473: answer the leave modal Gig opened for a navigation while a deck plays. */
+	| { type: 'gig_leave_choose'; choice: GigLeaveChoice }
 	/** TOPVIEW-04: whether the performance-pad rows are shown (the top bar's
 	 * PAD button; persists uiPrefs.show_pads). */
 	| { type: 'show_pads'; enabled: boolean }
@@ -473,7 +559,8 @@ export type PerformanceCommand =
 	| { type: 'auto_play_decide_now' }
 	// AUTOPLAY-8881b: the one-tap verdict on the transition that ran (ADR-0139). Pure logging.
 	| { type: 'autoplay_verdict'; out: string; in: string; verdict: Verdict }
-	| { type: 'auto_play_next_intent'; intent: TransitionIntent }
+	/** AUTOPLAY-16291: optional `bars` and `style` are a person's wish for the next transition. */
+	| { type: 'auto_play_next_intent'; intent: TransitionIntent; bars?: number; style?: string }
 	/** AUTOPLAN-01: the AutoPlay menu's early planning checkbox and target. */
 	| { type: 'auto_play_early'; enabled?: boolean; decide_after_s?: number }
 	/** UI contract only: the "show other users' pins" toggle (pin 88e3abec02a0)
@@ -488,6 +575,17 @@ export type PerformanceCommand =
 	// Issue #10026: the browser toolbar's My Tag pane toggle; omit enabled to flip it.
 	| { type: 'library_mytag_pane'; enabled?: boolean }
 	| { type: 'show_stems'; enabled: boolean }
+	/** LINK-10/11: join or leave the Ableton Link session through the Carabiner
+	 * sidecar (flag link.tempo_sync, off by default). See link-tempo.svelte.ts. */
+	| { type: 'link_tempo'; enabled: boolean }
+	/** LINK-20 (B2B Link): take the ON AIR role, or drop to FOLLOWING. */
+	| { type: 'link_role'; role: 'on_air' | 'following' }
+	/** LINK-20 (B2B Link): the panel's JOIN / LEAVE. On joins LINK if needed, then
+	 * starts the phase session; off stops it and leaves LINK. */
+	| { type: 'link_session'; enabled: boolean }
+	/** LINK-22: arm (or cancel) a quantized play that starts on the next Link bar. LINK-115:
+	 * `armed: false, play_now: true` drops an armed start and plays now. */
+	| { type: 'link_arm'; deck: DeckId; armed: boolean; play_now?: true }
 	/** WAVE-EQ-5230: deck waveforms follow the engine-reported EQ/filter gains. */
 	| { type: 'wave_eq_reflect'; enabled: boolean }
 	/** The mixer's S button: stem dials beside the EQ on every channel with stems. */
@@ -497,6 +595,8 @@ export type PerformanceCommand =
 	| { type: 'level_calibration'; deck: DeckId; kind: 'red' | 'ceiling'; enabled: boolean }
 	/** Issue #9434: where the mixer sits; `center` or `sides` (#9371). */
 	| { type: 'mixer_placement'; placement: MixerPlacement }
+	/** Issue #14912: how the edge sampler wakes; `hold_option` = only while Left Option is held. */
+	| { type: 'sampler_reveal'; mode: SamplerReveal }
 	// DECKCTL-6235: the AU preference (park a fresh load at its first memory cue).
 	| { type: 'deck_autocue'; enabled: boolean }
 	/** COLORFX-01..05: the channel color knob's effect (FILTER, SPACE, ECHO, CRUSH), the
@@ -509,6 +609,13 @@ export type PerformanceCommand =
 			effect?: 'filter' | 'space' | 'crush' | 'echo' | 'next';
 			echo_beats?: 0.25 | 0.5 | 0.75 | 1;
 			value?: number;
+	  }
+	| {
+			type: 'echo_out';
+			deck: DeckId;
+			beats?: 1 | 2 | 4 | 8;
+			division?: 0.25 | 0.5 | 0.75 | 1;
+			at?: number;
 	  }
 	/** BEATFX-12: channel-select beat FX unit (issues #9783, #10015). */
 	| {
@@ -528,6 +635,8 @@ export type PerformanceCommand =
 	/** AGENT-20: the AutoPlay switch, the TopBar button's command twin. PLAY-18:
 	 * only a user turns it off, so `enabled: false` needs `by_user: true`. */
 	| { type: 'autoplay'; enabled: boolean; by_user?: boolean }
+	/** AUTOPLAY-16274: Auto DJ plays exactly this Set, in its order, and stops at its end. */
+	| { type: 'autoplay_set'; playlist_id: string; set_id: number }
 	| { type: 'feedback_mark'; vote: 'bad' | 'good' | 'great' }
 	| { type: 'safety_loop_save'; deck: DeckId }
 	| { type: 'safety_loop_arm'; deck: DeckId; armed: boolean }
@@ -552,10 +661,25 @@ export type PerformanceCommand =
 	/** #884: the pad-press/MIDI trigger entry point, distinct from hot_cue_save
 	 * (which persists a NEW position). BeatSyncMax may arm rather than jump
 	 * immediately - see the module docstring and `hot_cue_armed` in query(). */
-	| { type: 'hot_cue_trigger'; deck: DeckId; slot: HotCueSlot }
+	/** #9970: `held` true / false is the SLIP pad press / release; omitted is a plain trigger. */
+	| { type: 'hot_cue_trigger'; deck: DeckId; slot: HotCueSlot; held?: boolean }
 	/** CUES-10639: flag or clear the track's one active memory loop; the loop
 	 * menu and agents share this queue with hot-cue persistence writes. */
 	| { type: 'active_memory_loop'; deck: DeckId; in_ms: number; out_ms: number; active: boolean }
+	/** CUES-15649: rekordbox MEMORY; with no in_ms it stores the engaged loop or the playhead. */
+	| { type: 'memory_cue_add'; deck: DeckId; in_ms?: number; out_ms?: number }
+	/** CUES-15649: rekordbox DELETE, the memory cue or loop that starts at in_ms. */
+	| { type: 'memory_cue_delete'; deck: DeckId; in_ms: number }
+	/** CUES-16920: rekordbox cue list convert, the slot's hot cue to a memory cue (revision: slot ETag). */
+	| { type: 'hot_cue_to_memory'; deck: DeckId; slot: HotCueSlot; revision: string }
+	/** CUES-16920: the memory cue at in_ms into a hot cue slot; replace overwrites an occupied slot. */
+	| {
+			type: 'memory_cue_to_hot_cue';
+			deck: DeckId;
+			in_ms: number;
+			slot: HotCueSlot;
+			replace?: boolean;
+	  }
 	// LIBUX-05 "technically-working mode": UI-only overlay state, no engine
 	// write to serialize, but still a real UI action - every one of these has
 	// a Ctrl+R / Opt / cmd+E keyboard equivalent in technically-working-hotkeys.ts,
@@ -576,6 +700,37 @@ export type PerformanceCommand =
 	| { type: 'mixer_deck_pair_select'; pair: MixerDeckPairId; deck?: DeckId }
 	// OJ-9477: the top bar's OJ button; toggles the agent sidebar, UI state only.
 	| { type: 'oj_toggle' }
+	// LAUNCH-MON16 (OPS-10 amended): lift the launch screen, as any key does once the engine answered.
+	| { type: 'launch_skip' }
+	// LAUNCH-MON16: open a mode from the start menu (the menu's Enter, 1 to 4 or click).
+	| { type: 'start_menu_choose'; mode: AppModeId }
+	// LAUNCH-MON16: ui-prefs start_menu_skip, the Settings row 'Skip the start menu'.
+	| { type: 'start_menu_skip_pref'; on: boolean }
+	// #15164: what a person does in the OJ panel, for agents: send a message (opens the
+	// panel first), answer a held action as Do it / Don't, start a new chat. UI state only;
+	// read the result back from oj.conversation.
+	| { type: 'oj_send'; text: string; hold_all?: boolean }
+	| { type: 'oj_answer'; call_id: string; decision: 'approve' | 'decline' }
+	| { type: 'oj_new_chat' }
+	// OJ-MON16: OJ's view (closed, icon, popover, panel) and where his icon or popover sits, in
+	// window pixels (kept inside the window). UI state only; read back from oj.view/icon/popover.
+	| { type: 'oj_view'; view: OjView }
+	// OJ3: press a reply button by its snapshot id (oj.conversation.buttons).
+	| { type: 'oj_press'; id: string }
+	// OJ3: the side panel width and dock (oj-sidebar.svelte.ts setOjPanel).
+	| { type: 'oj_panel'; width?: number; docked?: boolean }
+	// OJ3: take the user to a playlist, a set's tab, a track, a deck, a mode or the skill editor (oj-jump.ts).
+	| {
+			type: 'view_open';
+			place: OjJumpPlace;
+			playlist_id?: string;
+			set_id?: number;
+			stable_id?: string;
+			deck?: DeckId;
+			mode?: AppModeId;
+			skill?: string;
+	  }
+	| { type: 'oj_place'; target: OjPlaced; x: number; y: number }
 	// OJ-13717: run (or abort, while it runs) a transition preset, as its `preset.run.<id>` hotkey does.
 	| { type: 'transition_preset'; preset: TransitionPresetId }
 	// #12272: open or close the hotkeys overlay (the one "?" toggles), UI state only.
@@ -593,8 +748,9 @@ export type PerformanceCommand =
 	| { type: 'cmdk_open'; query?: string }
 	| { type: 'cmdk_close' }
 	// PERFDRAWER-12580: the top bar's JOBS drawer, UI state only, shared by the button and agents.
-	| { type: 'drawer_open'; drawer: 'jobs' }
-	| { type: 'drawer_close'; drawer: 'jobs' }
+	// MIXUX-15653: 'levels' is the Levels modal (auto gain, R/M calibration) beside the speaker.
+	| { type: 'drawer_open'; drawer: 'jobs' | 'levels' }
+	| { type: 'drawer_close'; drawer: 'jobs' | 'levels' }
 	| {
 			type: 'cmdk_pick';
 			index: number;
@@ -605,7 +761,7 @@ export type PerformanceCommand =
 			vocals_only?: boolean;
 	  }
 	| { type: 'cmdk_mode'; mode: 'plain' | 'ai' }
-	| { type: 'window'; action: 'open' | 'close' | 'focus'; label: 'second-screen' }
+	| { type: 'window'; action: 'open' | 'close' | 'focus'; label: 'second-screen' | 'oj-skills' }
 	| {
 			type: 'rescue_resume';
 			decks: Array<{ deck: DeckId; position_ms: number }>;
@@ -663,6 +819,12 @@ export interface PerformanceDeckSnapshot {
 	slip_enabled: boolean;
 	slip_active: boolean;
 	slip_position_ms: number | null;
+	/** DECKUX-16910: hidden SLIP head minus the audible head (ms), what the jog shows; null when slip is off. */
+	slip_offset_ms: number | null;
+	/** #9970: which SLIP gesture owns the hidden head (held hot cue or pause), or null. */
+	slip_hold: 'hot_cue' | 'pause' | null;
+	/** DECKUX-16907: REV is on. */
+	reverse_enabled: boolean;
 	roll_beats: number | null;
 	roll_stack: number[];
 	is_master: boolean;
@@ -699,6 +861,8 @@ export interface PerformanceDeckSnapshot {
 	loop_interval: { grid_mode: boolean; grid_base: number; choices: number[] };
 	/** PADFX-11718: the pad mode the deck's pad bank shows, and why each other mode is or is not selectable. */
 	pad_mode: PadModeSnapshot;
+	/** MIXUX-15649: Fader Start on this channel (fader up from 0 plays from cue, down to 0 cues). */
+	fader_start: boolean;
 	beatgrid: Array<{ n: number; bpm: number; time_ms: number }>;
 	beatgrid_ms: number[];
 	/** In-time of the `transition_in` row in deck.anlz.cues, or null when absent. */
@@ -745,9 +909,21 @@ export interface PerformanceState {
 	mixer: {
 		crossfader: number;
 		master: number;
+		/** Issue #10095: master output MONO (true) or STEREO; optional so a MixerState-shaped heard state still fits. */
+		master_mono?: boolean;
+		/** Issue #10127: the channel EQ corner set; optional for the same reason. */
+		eq_voicing?: EqVoicing;
+		/** Issue #10098: the master attenuator, 0, -6 or -12 dB; optional for the same reason. */
+		master_attenuator_db?: MasterAttenuatorDb;
+		/** Issue #10108: the TRIM range, 6 or 9 dB; optional for the same reason. */
+		trim_range_db?: TrimRangeDb;
+		/** Issue #10119: Mixer Mode, the saved and live external output maps. */
+		mixer_mode?: MixerModeView;
 		booth: BoothState;
 		channels: Record<DeckId, MixerChannelState>;
 		headphones: HeadphoneState;
+		/** Issue #10111: the MIC channel; optional so a MixerState-shaped heard state from an older page fits. */
+		mic?: MicChannelState;
 	};
 	master: { muted: boolean };
 	browser: {
@@ -776,6 +952,8 @@ export interface PerformanceState {
 	 * no offer). Agents act on it with `play` per deck, first deck first. */
 	reload_resume: { decks: DeckId[]; error: string | null } | null;
 	waveform_stutter: WaveformStutterSnapshot;
+	/** #14905: the engine the decks play through and why (default, url or remembered). */
+	engine_choice: EngineChoiceSnapshot;
 	library_panels: {
 		collapsed: boolean;
 		/** Legacy per-panel prefs; the UI uses the combined `collapsed` field. */
@@ -805,6 +983,8 @@ export interface PerformanceState {
 	 * default. */
 	analysis_source_decks: Record<string, AnalysisSource>;
 	feedback_marks: PerformanceFeedbackSummary;
+	/** GIGLEAVE-16473: the open leave modal (null when none) and whether a left set kept playing. */
+	gig_leave: GigLeaveView;
 	/** CUEOUT-15: the library preview voice. An agent that can START a preview
 	 * (`preview_cue`) has to be able to read whether one is running and where
 	 * it is, or the only way to find out is to look at the screen. `stable_id`
@@ -856,17 +1036,35 @@ export interface PerformanceState {
 	/** TOPVIEW-05: whether the (i) overlay is open, and on which deck and track. */
 	track_info: { open: boolean; deck: DeckId | null; stable_id: string | null };
 	/** #12029: whether the OJ (agent) sidebar is open, so an `oj_toggle` result can be read back. */
-	oj: { open: boolean };
+	oj: {
+		open: boolean;
+		/** OJ-MON16: which view shows, and where the icon and popover are drawn (null while not drawn). */
+		view: OjView;
+		icon: OjRect | null;
+		popover: OjRect | null;
+		activity: { busy: boolean; held: number; unread: number };
+		conversation: OjConversationSnapshot | null;
+	};
 	/** #13228: mixer click/pair selection, the read back for mixer_deck_pair_select. */
 	mixer_selection: { selected: DeckId[]; clicked_deck: DeckId | null };
 	/** #14133: the transition preset running now, so a `transition_preset` caller can read it back. */
 	transition_preset: TransitionPresetRunSnapshot;
 	/** PERFDRAWER-12580: which top-bar drawers are open (drawer_open / drawer_close read back). */
-	drawers: { jobs: { open: boolean } };
+	drawers: { jobs: { open: boolean }; levels: { open: boolean } };
 	/** COLORFX-04: per deck, the color knob's effect, echo division and timing. */
 	color_fx: Record<DeckId, ColorFxDeckView>;
+	/** FXTRANS-01: per deck, echo-out state and exit bar. */
+	echo_out: Record<DeckId, EchoOutDeckView>;
+	/** BASSCLASH-17102: live bass clash warning, which decks, and the auto-duck switch (ui-pref bass_clash_auto_duck). */
+	bass_clash: BassClashView;
 	/** BEATFX-12: the beat FX unit mirror (effect, division, tempo). */
 	beat_fx: BeatFxUnitView;
+	/** LINK-11: Link session, peers, and what the last poll did (follow/lead); null off /performance. */
+	link_tempo: object | null;
+	/** LINK-20..23 and the shared booth: the B2B Link panel, booth and deck badges, as shown. */
+	link_session: object | null;
+	/** Issue #10057: every registered taste variant: value, default, options and whether its engine runs. */
+	variants: Record<string, VariantView>;
 	/** DL-2: resizable regions; what set_layout_size / reset_layout move. */
 	layout: LayoutView;
 	ui: {
@@ -875,6 +1073,8 @@ export interface PerformanceState {
 		mixer_stems: boolean;
 		/** Issue #9434: center column or mirrored sides (#9371); `mixer_placement` command read back. */
 		mixer_placement: MixerPlacement;
+		/** Issue #14912: the edge sampler reveal mode; `sampler_reveal` command read back. */
+		sampler_reveal: SamplerReveal;
 		/** LIBUX-10046: Related Tracks criteria the cog edits. */
 		library_related_criteria: RelatedCriteriaPrefs;
 		/** AGENT-20: so an autoplay command's mirror_delta names what it changed. */
@@ -914,6 +1114,8 @@ export interface PerformanceState {
 		/** Effective presets (auto resolved through the skin). */
 		layout: { performance: PerformanceLayout; library: LibraryLayout };
 		wave_eq_reflect: boolean;
+		/** WAVE-EQ-16447: where the waveform band gains come from; 'none' draws unscaled. */
+		wave_eq_source: 'rust' | 'webaudio' | 'none';
 		/** WAVEZOOM-6802..06: shared step, each deck's effective step, options. */
 		wave_zoom: WaveZoom;
 		wave_zoom_decks: Record<`${DeckId}`, WaveZoom>;
@@ -957,6 +1159,8 @@ export interface PerformanceBrowserPaneSnapshot {
  * explicit and makes a missing mounted browser fail loudly for an agent. */
 export interface PerformanceBrowserAdapter {
 	selectPlaylist(playlistId: string, stableId?: string): Promise<void>;
+	/** PARITY: return the active pane to a blank list, the state the browser starts in. */
+	deselectPlaylist(): void;
 	readSnapshot(): PerformanceBrowserPaneSnapshot;
 	/** LIBUX-10046: the one path that shows or leaves the Related tab. */
 	setRelatedActive(active: boolean): void;
@@ -979,7 +1183,7 @@ export interface AutoPlayNextController {
 	}): Promise<boolean>;
 	cancel(): Promise<void>;
 	decideNow(): Promise<void>;
-	setIntent(intent: TransitionIntent): void;
+	setIntent(intent: TransitionIntent, wish: { style: string | null; bars: number | null }): void;
 }
 
 export interface PlaylistHistoryAdapter {
@@ -1163,6 +1367,11 @@ export interface PerformanceHotCueDriver {
 	 * engine's live position inside the scheduling transaction. */
 	arm(deck: DeckId, positionMs: number, armAt: ArmAtPosition, pressT0Ms?: number): Promise<number>;
 	contextTimeNowSec(): number;
+	/** #9970 SLIP pad press: true when the hidden head took the hold. Absent on
+	 * drivers without a hidden playhead (Rust mode refuses `held` before this). */
+	slipHold?(deck: DeckId, slot: HotCueSlot): boolean;
+	/** #9970 SLIP pad release: return to the hidden head, or a logged ignore. */
+	slipRelease?(deck: DeckId, slot: HotCueSlot): Promise<'returned' | 'ignored'>;
 }
 
 /** CMDK-19: the decks plus 'sync' a coordinated operation holds (`runCoordinatedFromUi`). */
@@ -1178,4 +1387,9 @@ export type CoordinatedHold = ScopeHold<CommandScope>;
 export type PerformanceUiCommandResult =
 	| { ok: true }
 	| { ok: false; reason: 'no_session'; error: ScopedCommandInvalidatedError }
+	/** B2BBOOTH-22: the shared booth refused this input (a BoothInputRefusedError). */
+	| { ok: false; reason: 'booth_refused'; error: Error }
 	| { ok: false; reason: 'failed'; error: unknown };
+
+export type ShadowStartPerformanceCommand = Extract<PerformanceCommand, { type: 'shadow_start' }>;
+export type ShadowStopPerformanceCommand = Extract<PerformanceCommand, { type: 'shadow_stop' }>;

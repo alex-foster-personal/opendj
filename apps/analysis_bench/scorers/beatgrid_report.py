@@ -90,7 +90,7 @@ def _derive_bpm(times: Sequence[float]) -> float | None:
     Was `60 / median(inter-beat interval)` through scorer v1.0.0. That
     estimator inherited each analyzer's frame quantization and understated
     EVERY candidate's BPM columns; see `scorer.least_squares_bpm` for the
-    measurement that replaced it and (private path) round 0 for
+    measurement that replaced it and private-path-redacted round 0 for
     the 47.0 vs 82.5 percent figure it moved.
     """
     return least_squares_bpm(times)

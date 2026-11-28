@@ -35,6 +35,28 @@ def deck_value(key: str, raw: str) -> int:
     return parsed
 
 
+SHADOW_DECK_VALUES: tuple[int, ...] = (5, 6, 7, 8)
+STEM_MANIFEST_PART_VALUES: tuple[str, ...] = ("vocals", "instrumental", "drums", "bass", "other")
+
+
+def shadow_deck_value(key: str, raw: str) -> int:
+    try:
+        parsed = int(raw)
+    except ValueError:
+        raise ValueError(f"{key} must be a shadow deck number 5..8, got {raw!r}") from None
+    if parsed not in SHADOW_DECK_VALUES:
+        raise ValueError(f"{key} must be a shadow deck number 5..8, got {raw!r}")
+    return parsed
+
+
+def stem_manifest_part_value(key: str, raw: str) -> str:
+    if raw not in STEM_MANIFEST_PART_VALUES:
+        raise ValueError(
+            f"{key} must be one of {'|'.join(STEM_MANIFEST_PART_VALUES)}, got {raw!r}"
+        )
+    return raw
+
+
 def deck_or_master_value(key: str, raw: str) -> int | str:
     """KEYSYNC-01: a deck number 1..4, or ``master``."""
     return "master" if raw == "master" else deck_value(key, raw)
@@ -477,8 +499,28 @@ def sampler_settings_value(key: str, raw: str) -> dict[str, Any]:
     return out
 
 
-# SAMPLER: twins of classic-sampler-logic.ts (4 banks x 16 slots, 0-based; gain domains in dB).
-SAMPLER_UNIT_INT_RANGES: dict[str, tuple[int, int]] = {"bank": (0, 3), "slot": (0, 15)}
+SAMPLER_VECTOR_KEYS: tuple[str, ...] = ("trim_db", "eq_db", "filter", "stems", "key_shift_st", "master_tempo")
+
+
+def sampler_vector_value(key: str, raw: str) -> dict[str, Any] | None:
+    """A whole SamplerVector as one JSON object, or ``clear`` (sent as null) to drop the saved vector.
+
+    The top-level fields and the filter range are checked here; the route validates the rest strictly.
+    """
+    if raw.strip() == "clear":
+        return None
+    value = json_object_value(key, raw)
+    if sorted(value) != sorted(SAMPLER_VECTOR_KEYS):
+        raise ValueError(f"{key} needs exactly the fields {','.join(SAMPLER_VECTOR_KEYS)}, got {','.join(value)}")
+    if sorted(value["eq_db"] or {}) != ["high", "low", "mid"]:
+        raise ValueError(f"{key}.eq_db needs exactly low, mid and high")
+    if not isinstance(value["filter"], int | float) or not -1 <= value["filter"] <= 1:
+        raise ValueError(f"{key}.filter must be a number within -1..1, got {value['filter']!r}")
+    return value
+
+
+# SAMPLER: twins of classic-sampler-logic.ts (4 banks x 16 slots, 0-based; pad page 0..1, #9991; gain domains in dB).
+SAMPLER_UNIT_INT_RANGES: dict[str, tuple[int, int]] = {"bank": (0, 3), "slot": (0, 15), "page": (0, 1)}
 SAMPLER_UNIT_DB_RANGES: dict[str, tuple[float, float]] = {"slot": (-24.0, 6.0), "master": (-60.0, 0.0)}
 
 

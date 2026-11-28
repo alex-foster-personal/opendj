@@ -10,6 +10,7 @@ from .contract import (
 )
 from .contract.models import DedupService, ScanStatus
 from .db_paths import resolve_dedup_db
+from .membership_integrity import MergeMembershipIntegrityError, verify_opendj_merge_membership_integrity
 from .service import LocalDedupService
 
 
@@ -24,8 +25,10 @@ __all__ = [
     "DEFAULT_MAX_CLUSTER",
     "DedupService",
     "HashDuplicateRecorder",
+    "MergeMembershipIntegrityError",
     "ScanStatus",
     "build_service",
     "open_hash_duplicate_recorder",
     "resolve_dedup_db",
+    "verify_opendj_merge_membership_integrity",
 ]

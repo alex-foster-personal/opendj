@@ -2,7 +2,7 @@
 
 Entry points::
 
-    # Dry-run: prints preview + writes (private path) (safe).
+    # Dry-run: prints preview + writes private-path-redacted (safe).
     python -m apps.reconcile.apply --dry-run
 
     # Live (cautious, 1–3 IDs): writes to the live master.db. Requires all
@@ -11,7 +11,7 @@ Entry points::
         --tracks 12345,67890
 
     # Live (bulk): applies EVERY triple-validated row from located.csv that
-    # is still broken in the current audit ((private path)).
+    # is still broken in the current audit (private-path-redacted).
     # Additional confirmation prompt requires typing "apply N updates".
     python -m apps.reconcile.apply --live --bulk --i-understand-the-risks
 
@@ -48,7 +48,6 @@ import csv
 import datetime as _dt
 import json
 import shutil
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,6 +56,8 @@ from rich.console import Console
 from rich.table import Table
 
 from apps.reconcile import locate as _locate
+from apps.reconcile._rekordbox_running import _rekordbox_running
+from apps.reconcile.cli_parse import parse_comma_ids as _parse_ids
 from apps.shared import library_integrity, paths
 from apps.shared.rekordbox_writeback import require_writeback_enabled
 
@@ -181,21 +182,6 @@ def _write_patch(updates: list[Update], out: Path) -> None:
 
 
 # ------------------------------------------------------------------ safety
-
-
-def _rekordbox_running() -> bool:
-    """True if any process matches ``rekordbox`` via pgrep -if."""
-    try:
-        r = subprocess.run(
-            ["pgrep", "-if", "rekordbox"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError:
-        console.print("[yellow]pgrep not available — cannot verify RB is closed.[/yellow]")
-        return False
-    return r.returncode == 0 and bool(r.stdout.strip())
 
 
 def _live_integrity_report() -> library_integrity.IntegrityReport:
@@ -727,12 +713,6 @@ def _run_live(
 
 
 # ------------------------------------------------------------------ CLI
-
-
-def _parse_ids(raw: str | None) -> list[str] | None:
-    if not raw:
-        return None
-    return [s.strip() for s in raw.split(",") if s.strip()]
 
 
 def _build_parser() -> argparse.ArgumentParser:

@@ -1,5 +1,6 @@
 /** Shared /performance REC chrome: status polling, master tap, picker open/stop. */
 
+import { onDestroy } from 'svelte';
 import { getRecorderStatus, type RecorderStatus } from '../../routes/sets/sets-api';
 import {
 	captureFailureMessage,
@@ -32,15 +33,32 @@ const idleStatus: RecorderStatus = {
 };
 
 let sharedChrome: ReturnType<typeof createPerformanceRecorderChrome> | null = null;
-let recordableGate: (() => boolean) | null = null;
+let consumers = $state<(() => boolean)[]>([]);
+let stopPolling: (() => void) | null = null;
 
-/** One chrome per page: the top-bar REC and browser rail share status and master tap. */
+/** One chrome per page: the top-bar REC and browser rail share status and master tap.
+ *  The status polling lives in an effect root owned by the chrome, not by whichever
+ *  component created it first, so a Gig -> Library -> Gig remount keeps following
+ *  the server; it runs while any mounted consumer is recordable and stops with the last. */
 export function usePerformanceRecorderChrome(recordable: () => boolean) {
-	recordableGate = recordable;
 	if (sharedChrome === null) {
-		sharedChrome = createPerformanceRecorderChrome(() => recordableGate?.() ?? false);
+		// Created in its own root so its $derived rail is not owned (and frozen) by
+		// the first component that asked for it.
+		$effect.root(() => {
+			sharedChrome = createPerformanceRecorderChrome(() => consumers.some((gate) => gate()));
+		});
 	}
-	return sharedChrome;
+	const chrome = sharedChrome!;
+	consumers = [...consumers, recordable];
+	if (stopPolling === null) stopPolling = $effect.root(() => chrome.watchStatus());
+	onDestroy(() => {
+		consumers = consumers.filter((gate) => gate !== recordable);
+		if (consumers.length === 0) {
+			stopPolling?.();
+			stopPolling = null;
+		}
+	});
+	return chrome;
 }
 
 export function createPerformanceRecorderChrome(recordable: () => boolean) {
@@ -52,63 +70,78 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 	let pickerVariant = $state<'modal' | 'popover'>('modal');
 	let tapSession: string | null = null;
 	let stopping = false;
+	let reconciliationGeneration = 0;
+	let tapAttempt = 0;
 	let statusRetry = $state<{ after: number } | null>(null);
 	let unreachableReads = 0;
 	let failureShown = false;
 
-	$effect(() => {
-		if (statusRetry !== null) return;
-		const after = rail.poll;
-		if (after === null || !recordable()) return;
-		const timer = setTimeout(() => void refreshRecorderStatus(), after);
-		return () => clearTimeout(timer);
-	});
+	/** The status poll, retry and failure-toast effects, run inside the caller's effect root. */
+	function watchStatus(): void {
+		$effect(() => {
+			if (statusRetry !== null) return;
+			const after = rail.poll;
+			if (after === null || !recordable()) return;
+			const timer = setTimeout(() => void refreshRecorderStatus(), after);
+			return () => clearTimeout(timer);
+		});
 
-	$effect(() => {
-		const retry = statusRetry;
-		if (retry === null || !recordable()) return;
-		const timer = setTimeout(() => refreshRecorderStatus(), retry.after);
-		return () => clearTimeout(timer);
-	});
+		$effect(() => {
+			const retry = statusRetry;
+			if (retry === null || !recordable()) return;
+			const timer = setTimeout(() => refreshRecorderStatus(), retry.after);
+			return () => clearTimeout(timer);
+		});
 
-	$effect(() => {
-		const failure = captureFailureMessage(recorder);
-		if (failure !== null && !failureShown) pushToast(failure, 'error');
-		failureShown = failure !== null;
-	});
+		$effect(() => {
+			const failure = captureFailureMessage(recorder);
+			if (failure !== null && !failureShown) pushToast(failure, 'error');
+			failureShown = failure !== null;
+		});
+	}
 
-	function syncMasterTap(status: RecorderStatus): void {
-		const id = status.session_id;
+	function desiredMasterSession(status: RecorderStatus): string | null {
+		return status.active && status.owned && status.capture_source === 'master'
+			? status.session_id
+			: null;
+	}
+
+	async function syncMasterTap(status: RecorderStatus): Promise<void> {
+		const generation = ++reconciliationGeneration;
+		const id = desiredMasterSession(status);
+		if (tapSession !== id) {
+			tapSession = null;
+			tapAttempt += 1;
+		}
+		const m = await import('$lib/sets/master-mix-capture');
+		if (generation !== reconciliationGeneration) return;
+		m.reconcileMasterMixCaptureOwnership(id);
 		if (
+			generation !== reconciliationGeneration ||
+			desiredMasterSession(recorder) !== id ||
 			stopping ||
-			tapSession === id ||
-			!status.owned ||
-			status.capture_source !== 'master' ||
 			id === null
 		)
 			return;
+		if (tapSession === id) return;
+		const attempt = ++tapAttempt;
 		tapSession = id;
-		import('$lib/sets/master-mix-capture')
-			.then((m) =>
-				m
-					.ensureMasterMixCapture(id, (why) => pushToast(`Set recording: ${why}`, 'error'))
-					.catch((error: unknown) => {
-						if (error instanceof m.MasterMixCancelled) {
-							console.info(`master mix: ${error.message}`);
-							return;
-						}
-						throw error;
-					})
-			)
-			.catch(async (error: unknown) => {
-				pushToast(`REC failed: the master mix could not be recorded: ${String(error)}`, 'error');
-				tapSession = null;
-				recorder = await stopPerformanceRecorder(status).catch(() => recorder);
-			});
+		try {
+			await m.ensureMasterMixCapture(id, (why) => pushToast(`Set recording: ${why}`, 'error'));
+		} catch (error: unknown) {
+			const stillCurrent =
+				tapSession === id && tapAttempt === attempt && desiredMasterSession(recorder) === id;
+			if (!stillCurrent) return;
+			tapSession = null;
+			if (error instanceof m.MasterMixCancelled) {
+				console.info(`master mix: ${error.message}`);
+				return;
+			}
+			throw error;
+		}
 	}
 
 	async function stopMasterTap(): Promise<void> {
-		if (tapSession === null) return;
 		tapSession = null;
 		await (await import('$lib/sets/master-mix-capture')).stopMasterMixCapture();
 	}
@@ -116,8 +149,10 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 	function setRecorder(status: RecorderStatus): void {
 		retainedFailure = updateRetainedCaptureFailure(retainedFailure, status);
 		recorder = status;
-		if (status.active) syncMasterTap(status);
-		else void stopMasterTap();
+		void syncMasterTap(status).catch((error: unknown) => {
+			if (desiredMasterSession(recorder) !== desiredMasterSession(status)) return;
+			pushToast(`REC failed: the master mix could not be recorded: ${String(error)}`, 'error');
+		});
 	}
 
 	async function refreshRecorderStatus(): Promise<void> {
@@ -164,15 +199,13 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 	async function togglePerformanceRecording(): Promise<void> {
 		recorderBusy = true;
 		try {
-			recorder = await getRecorderStatus();
-			if (recorder.active) {
-				if (!recorder.owned) {
-					return;
-				}
+			const status = await getRecorderStatus();
+			if (status.active && status.owned) {
 				stopping = true;
 				try {
+					setRecorder(status);
 					await stopMasterTap();
-					setRecorder(await stopPerformanceRecorder(recorder));
+					setRecorder(await stopPerformanceRecorder(status));
 				} finally {
 					stopping = false;
 				}
@@ -180,6 +213,8 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 				closePicker();
 				return;
 			}
+			setRecorder(status);
+			if (status.active) return;
 			await openPicker('modal');
 		} catch (error) {
 			pushToast(`REC failed: ${String(error)}`, 'error');
@@ -192,15 +227,13 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 		if (recorderBusy) return;
 		recorderBusy = true;
 		try {
-			recorder = await getRecorderStatus();
-			if (recorder.active) {
-				if (!recorder.owned) {
-					return;
-				}
+			const status = await getRecorderStatus();
+			if (status.active && status.owned) {
 				stopping = true;
 				try {
+					setRecorder(status);
 					await stopMasterTap();
-					setRecorder(await stopPerformanceRecorder(recorder));
+					setRecorder(await stopPerformanceRecorder(status));
 				} finally {
 					stopping = false;
 				}
@@ -208,6 +241,8 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 				closePicker();
 				return;
 			}
+			setRecorder(status);
+			if (status.active) return;
 			await openPicker('popover');
 		} catch (error) {
 			pushToast(`REC failed: ${String(error)}`, 'error');
@@ -223,6 +258,7 @@ export function createPerformanceRecorderChrome(recordable: () => boolean) {
 
 	return {
 		mount,
+		watchStatus,
 		get recorder() {
 			return recorder;
 		},

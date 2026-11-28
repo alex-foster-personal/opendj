@@ -6,7 +6,7 @@
  * set instead (every pair of values from any two fields appears in at least
  * one row), resolves the menu for each row, and renders one markdown matrix
  * per target kind. The unit suite compares those matrices to
- * (private path)/<kind>.md, so any menu change is a reviewable diff.
+ * private-path-redacted/<kind>.md, so any menu change is a reviewable diff.
  *
  * Pure and deterministic: same registry, same output, byte for byte.
  */
@@ -31,7 +31,8 @@ export const MENU_CONTEXT_SPACE: { [K in MenuTargetKind]: Space<MenuContextByKin
 		audio: ['present', 'missing', 'streaming', 'offloaded', 'temporary'],
 		stems: ['none', 'ready'],
 		tracklistHidden: ['shown', 'hidden'],
-		workspace: ['performance', 'library']
+		workspace: ['performance', 'library'],
+		cloudOffload: ['ready', 'unconfigured']
 	},
 	'track-chip': { audio: ['present', 'missing', 'streaming', 'offloaded', 'temporary'] },
 	'playlists-root': {},
@@ -86,6 +87,7 @@ export const MENU_CONTEXT_SPACE: { [K in MenuTargetKind]: Space<MenuContextByKin
 	'history-row': {},
 	'history-day': { empty: [false, true] },
 	'perf-empty': {
+		development: [false, true],
 		browser: [false, true],
 		view: ['waveform', 'list', 'phase-scope', 'phase-meter']
 	}

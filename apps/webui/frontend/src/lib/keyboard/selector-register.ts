@@ -28,9 +28,11 @@ import {
 	type PerformanceCommandId,
 	type SelectorCommandId
 } from './command-registry';
+import { tick } from 'svelte';
 import { selectorLeafControlId } from './selector-activate';
 import {
 	createSelectorTree,
+	planSelectorFocusAfterRefresh,
 	type SelectorDirection,
 	type SelectorNode,
 	type SelectorNodeKind,
@@ -65,8 +67,14 @@ export const selId = {
 	channelPart: (n: DeckId, p: ChannelPart): string => `mixer.ch${n}.${p}`,
 	channelStem: (n: DeckId, stem: StemControl): string => `mixer.ch${n}.stem.${stem}`,
 	crossfader: (): string => 'mixer.crossfader',
-	headphones: (): string => 'mixer.headphones'
+	headphones: (): string => 'mixer.headphones',
+	libraryTrack: (stableId: string): string => `library.track.${stableId}`
 } as const;
+
+export type SelectorRefreshSnapshot = {
+	priorSelectedId: string;
+	priorNodes: readonly SelectorNode[];
+};
 
 /** Stable ids for every declared deck part on one deck. */
 export function deckPartNodeIds(deck: DeckId): readonly string[] {
@@ -115,6 +123,34 @@ function _assertAcyclic(byId: Map<string, SelectorRecord>): void {
 	}
 }
 
+const _hasArea = (rect: SelectorRect): boolean => rect.width > 0 && rect.height > 0;
+
+/** #12539: the rect each visible record navigates by; hidden records are absent from the map. */
+function _visibleRects(records: readonly SelectorRecord[]): Map<string, SelectorRect> {
+	const children = new Map<string, SelectorRecord[]>();
+	for (const r of records) {
+		if (r.parentId !== null) children.set(r.parentId, [...(children.get(r.parentId) ?? []), r]);
+	}
+	const visible = new Map<string, SelectorRect>();
+	const resolve = (r: SelectorRecord): SelectorRect | null => {
+		const kids = children.get(r.id) ?? [];
+		const kidRects = kids.map(resolve).filter((rect): rect is SelectorRect => rect !== null);
+		let rect: SelectorRect | null;
+		if (kids.length === 0) {
+			rect = _hasArea(r.rect) ? r.rect : null;
+		} else if (kidRects.length === 0) {
+			rect = null;
+		} else {
+			// Only a 0x0 group takes the union: a zero-width edge column (the sampler) keeps its own rect.
+			rect = r.rect.width === 0 && r.rect.height === 0 ? unionRect(kidRects) : r.rect;
+		}
+		if (rect !== null) visible.set(r.id, rect);
+		return rect;
+	};
+	for (const r of records) if (r.parentId === null) resolve(r);
+	return visible;
+}
+
 /** Validates records, drops disabled subtrees, returns roots in reading order then the rest. */
 export function resolveSelectorNodes(records: readonly SelectorRecord[]): SelectorNode[] {
 	const byId = new Map<string, SelectorRecord>();
@@ -144,32 +180,23 @@ export function resolveSelectorNodes(records: readonly SelectorRecord[]): Select
 	return [...roots, ...rest].map(({ id, parentId, rect, kind }) => ({ id, parentId, rect, kind }));
 }
 
-const _hasArea = (rect: SelectorRect): boolean => rect.width > 0 && rect.height > 0;
-
-/** #12539: the rect each visible record navigates by; hidden records are absent from the map. */
-function _visibleRects(records: readonly SelectorRecord[]): Map<string, SelectorRect> {
-	const children = new Map<string, SelectorRecord[]>();
-	for (const r of records) {
-		if (r.parentId !== null) children.set(r.parentId, [...(children.get(r.parentId) ?? []), r]);
+/**
+ * Keeps `selectedId` when it survives a refresh, else its nearest surviving ancestor in
+ * `previous`, else the first node of `next` (issue #12540: LESS hiding a selected deck).
+ */
+export function recoverSelectedId(
+	previous: readonly SelectorNode[],
+	next: readonly SelectorNode[],
+	selectedId: string
+): string {
+	const liveIds = new Set(next.map((n) => n.id));
+	const prevById = new Map(previous.map((n) => [n.id, n]));
+	for (let id: string | null = selectedId; id !== null; id = prevById.get(id)?.parentId ?? null) {
+		if (liveIds.has(id)) return id;
 	}
-	const visible = new Map<string, SelectorRect>();
-	const resolve = (r: SelectorRecord): SelectorRect | null => {
-		const kids = children.get(r.id) ?? [];
-		const kidRects = kids.map(resolve).filter((rect): rect is SelectorRect => rect !== null);
-		let rect: SelectorRect | null;
-		if (kids.length === 0) {
-			rect = _hasArea(r.rect) ? r.rect : null;
-		} else if (kidRects.length === 0) {
-			rect = null;
-		} else {
-			// Only a 0x0 group takes the union: a zero-width edge column (the sampler) keeps its own rect.
-			rect = r.rect.width === 0 && r.rect.height === 0 ? unionRect(kidRects) : r.rect;
-		}
-		if (rect !== null) visible.set(r.id, rect);
-		return rect;
-	};
-	for (const r of records) if (r.parentId === null) resolve(r);
-	return visible;
+	const first = next[0];
+	if (first === undefined) throw new Error('No selector nodes registered');
+	return first.id;
 }
 
 /** Tree commands only: the leaf commands (#13708) operate the live session's leaf, not a tree. */
@@ -317,11 +344,78 @@ export function snapshotSelectorNodes(): SelectorNode[] {
 	return resolveSelectorNodes(records);
 }
 
-export function buildSelectorTree(initialId?: string): SelectorTree {
-	const nodes = snapshotSelectorNodes();
+export function buildSelectorTree(initialId?: string, nodes = snapshotSelectorNodes()) {
 	const first = nodes[0];
 	if (first === undefined) throw new Error('No selector nodes registered');
 	return createSelectorTree(nodes, initialId ?? first.id);
+}
+
+/** Editable controls inside a selector section are not selector focus (SEARCH-NAV-14786). */
+function _isEditableNonSelectorControl(el: HTMLElement): boolean {
+	if (el.matches('input, textarea, select')) return true;
+	const ce = el.getAttribute('contenteditable');
+	return ce === '' || ce === 'true';
+}
+
+/** Focused selector id; editable controls inside a section return null (SEARCH-NAV-14786). */
+export function activeSelectorNodeId(): string | null {
+	const active = document.activeElement;
+	if (!(active instanceof HTMLElement)) return null;
+	if (_isEditableNonSelectorControl(active)) return null;
+	const host = active.closest('[data-sel-node]');
+	if (!(host instanceof HTMLElement)) return null;
+	if (!registry.has(host)) return null;
+	return registry.get(host)!.id;
+}
+
+export function shouldRestoreSelectorFocus(): boolean {
+	return activeSelectorNodeId() !== null;
+}
+
+export function captureSelectorRefreshSnapshot(): SelectorRefreshSnapshot | null {
+	if (!shouldRestoreSelectorFocus()) return null;
+	const priorSelectedId = activeSelectorNodeId();
+	if (priorSelectedId === null) return null;
+	return { priorSelectedId, priorNodes: snapshotSelectorNodes() };
+}
+
+export function focusSelectorNodeId(id: string): boolean {
+	const el = document.querySelector<HTMLElement>(`[data-sel-node="${CSS.escape(id)}"]`);
+	if (el === null) return false;
+	const host =
+		el.matches('button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])') ||
+		el.tabIndex >= 0
+			? el
+			: el.querySelector<HTMLElement>(
+					'button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+				);
+	const target = host ?? el;
+	if (target.tabIndex < 0 && !target.matches('button, a, input, select, textarea')) {
+		target.tabIndex = 0;
+	}
+	target.focus({ preventScroll: true });
+	return target === document.activeElement || target.contains(document.activeElement);
+}
+
+function _editableNonSelectorHasFocus(): boolean {
+	const active = document.activeElement;
+	if (!(active instanceof HTMLElement)) return false;
+	return _isEditableNonSelectorControl(active);
+}
+
+export async function restoreSelectorFocusAfterRefresh(
+	snapshot: SelectorRefreshSnapshot
+): Promise<string | null> {
+	if (_editableNonSelectorHasFocus()) return null;
+	const plan = planSelectorFocusAfterRefresh({
+		priorSelectedId: snapshot.priorSelectedId,
+		priorNodes: snapshot.priorNodes,
+		nextNodes: snapshotSelectorNodes()
+	});
+	if (plan === null) return null;
+	await tick();
+	focusSelectorNodeId(plan.id);
+	return plan.id;
 }
 
 /**
@@ -348,16 +442,9 @@ export function createLiveSelectorTree(
 	let tree = build(() => initialId);
 	return (): SelectorTree => {
 		if (version() === builtAt) return tree;
-		const prior = new Map(nodes.map((n) => [n.id, n]));
+		const prior = nodes;
 		const selectedId = tree.selected();
-		tree = build((fresh) => {
-			const ids = new Set(fresh.map((n) => n.id));
-			for (let cur = prior.get(selectedId); cur;) {
-				if (ids.has(cur.id)) return cur.id;
-				cur = cur.parentId === null ? undefined : prior.get(cur.parentId);
-			}
-			return undefined;
-		});
+		tree = build((fresh) => recoverSelectedId(prior, fresh, selectedId));
 		return tree;
 	};
 }

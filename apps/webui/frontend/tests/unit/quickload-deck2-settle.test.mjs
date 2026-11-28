@@ -1,5 +1,5 @@
 /**
- * Issue #13217 ((private path), section 1): the
+ * Issue #13217 (private-path-redacted, section 1): the
  * deck-two quickload wait must fail fast on a settled WRONG stable id, pass
  * on the requested id, and carry any deck-error seen while waiting.
  *

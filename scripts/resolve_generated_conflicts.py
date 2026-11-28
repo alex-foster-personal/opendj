@@ -51,7 +51,7 @@ REQUIREMENTS = ".planning/REQUIREMENTS.md"
 REQS_JSON = "reqs.json"
 OPENAPI = "apps/webui/openapi.json"
 API_TYPES = "apps/webui/frontend/src/lib/api-types.ts"
-TECH_DEBT = "(private path)"
+TECH_DEBT = "private-path-redacted"
 ORDER = (REQUIREMENTS, REQS_JSON, OPENAPI, API_TYPES, TECH_DEBT)
 
 UPSTREAM: dict[str, str] = {

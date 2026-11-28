@@ -2,7 +2,7 @@
 
 The publish recipe keeps files by allowlist, so `specs/`, `app_docs/`, `docs/threads/`
 and most of `.planning/` never reach the mirror, yet kept files still name them
-(`see (private path)`). Each such reference is a dead link that also
+(`see private-path-redacted`). Each such reference is a dead link that also
 advertises the private record's name. A reference is PRIVATE when it starts with a
 withheld root and the published tree tracks neither that file nor a directory
 under it, so the two `.planning/` files the mirror does keep stay untouched.

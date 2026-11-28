@@ -54,9 +54,9 @@ test('a held typed call reads as the sentence its arguments make', () => {
 	/** [if] the card drops the held call's arguments and shows the argument-free sentence [then] fail, [else stop]. */
 	const args = { playlist_id: 'pl-3', name: 'Warm up', etag: 'e1' };
 	const want = labels.toolLabel('playlist_rename', args);
-	assert.equal(want, 'Rename playlist pl-3 to "Warm up"');
+	assert.equal(want, 'Rename a playlist to "Warm up"');
 	const body = heldCard('playlist_rename', args);
-	assert.ok(body.includes('aria-label="Rename playlist pl-3 to &quot;Warm up&quot;"'), body);
+	assert.ok(body.includes('aria-label="Rename a playlist to &quot;Warm up&quot;"'), body);
 	assert.ok(
 		!body.includes(`aria-label="${labels.toolLabel('playlist_rename')}"`),
 		'not the argument-free sentence'

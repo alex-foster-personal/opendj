@@ -1,6 +1,6 @@
 """Offline provisioning of the Beat This! checkpoint this lane runs on.
 
-WHY THE LANE OWNS THIS AT ALL. `(private path)` section 4 says
+WHY THE LANE OWNS THIS AT ALL. `private-path-redacted` section 4 says
 there is no network after install. `beat_this_runner.py` defaults to loading
 the checkpoint by the NAME `final0`, and Beat This! resolves a bare name
 through Torch Hub, which downloads it on first use into the user's own hub
@@ -148,7 +148,7 @@ def resolve_checkpoint(
             "no Beat This! checkpoint is provisioned for the beatgrid lane; "
             f"searched {[str(p) for p in searched]}. This producer never falls "
             "back to the Torch Hub name, which would download weights over the "
-            "network on a fresh install ((private path) section 4). "
+            "network on a fresh install (private-path-redacted section 4). "
             "Install it with: python -m apps.analysis_beatgrid.weights install "
             "--from <path to " + CHECKPOINT_FILENAME + ">"
         )

@@ -31,6 +31,7 @@ const ENTRY = [
 	"export { default as LoopCluster } from '$lib/components/rb/deck/LoopCluster.svelte';",
 	"export { loopIntervalView } from '$lib/rb/loop-interval-view.svelte';",
 	"export { PHASE_FEATURE_TIP } from '$lib/player/grid-features';",
+	"export { rustMode } from '$lib/audio-engine/rust-mode.svelte';",
 	"export { render } from 'svelte/server';"
 ].join('\n');
 
@@ -74,12 +75,12 @@ function deckWith(beats, loop = null) {
 
 const noop = async () => {};
 
-function renderCluster(deck) {
+function renderCluster(deck, pending = false) {
 	return mod.render(mod.LoopCluster, {
 		props: {
 			deck,
 			deckId: 1,
-			pending: false,
+			pending,
 			onEngage: noop,
 			onDisengage: noop,
 			onSafetySave: noop,
@@ -195,4 +196,95 @@ test('control: a real PQTZ grid renders the same controls live with their workin
 	} finally {
 		mod.loopIntervalView[1].gridMode = false;
 	}
+});
+
+function pendingDeck(bpm = 124, loop = null) {
+	const deck = deckWith([], loop);
+	return {
+		...deck,
+		bpm,
+		anlz: {
+			beatgrid: {
+				source: 'own',
+				status: 'missing',
+				reason: 'no own beatgrid record for this track yet',
+				beat_count: 0,
+				beats: []
+			}
+		}
+	};
+}
+
+test('pending BPM readout and resize controls work only in Web Audio mode', () => {
+	/** [if] pending BPM can loop [then] only Web Audio advertises the estimate, [else stop]. */
+	mod.loopIntervalView[1].gridMode = false;
+	for (const native of [false, true]) {
+		mod.rustMode.enabled = native;
+		const html = renderCluster(pendingDeck());
+		for (const id of ['loop-deck-1', 'loop-halve-deck-1', 'loop-double-deck-1']) {
+			assert.equal(button(html, 'data-testid', id).disabled, native, id);
+		}
+		if (!native) assert.match(button(html, 'data-testid', 'loop-deck-1').title, /BPM estimate/);
+	}
+	mod.rustMode.enabled = false;
+	assert.equal(
+		button(renderCluster(pendingDeck(null)), 'data-testid', 'loop-deck-1').disabled,
+		true
+	);
+});
+
+test('estimated loops visibly identify their provenance and retain restart and exit', () => {
+	/** [if] the active estimate loses BPM [then] its exit and restart remain usable, [else stop]. */
+	const deck = pendingDeck(null, {
+		in_ms: 600,
+		out_ms: 2535.48,
+		engaged: true,
+		beat_length: 4,
+		bpm_estimate: { bpm: 124 }
+	});
+	mod.rustMode.enabled = false;
+	mod.loopIntervalView[1].gridMode = false;
+	const html = renderCluster(deck);
+	assert.match(html, /BPM estimate/);
+	assert.equal(button(html, 'data-testid', 'loop-deck-1').disabled, false);
+	assert.equal(button(html, 'aria-label', 'restart loop').disabled, false);
+	mod.loopIntervalView[1].gridMode = true;
+	try {
+		const intervals = renderCluster(deck);
+		assert.equal(button(intervals, 'data-testid', 'loop-4-beats-deck-1').disabled, false);
+		assert.equal(button(intervals, 'data-testid', 'loop-4-beats-deck-1').title, 'exit loop');
+	} finally {
+		mod.loopIntervalView[1].gridMode = false;
+	}
+});
+
+test('estimated resize stays enabled when the end anchor fits at decoded duration', () => {
+	/** [if] start growth overshoots but end growth fits [then] double stays enabled, [else stop]. */
+	mod.rustMode.enabled = false;
+	mod.loopIntervalView[1].gridMode = false;
+	const deck = {
+		...pendingDeck(120, {
+			in_ms: 4000,
+			out_ms: 6000,
+			engaged: true,
+			beat_length: 4,
+			bpm_estimate: { bpm: 120 }
+		}),
+		duration_ms: 6000
+	};
+	const control = button(renderCluster(deck), 'data-testid', 'loop-double-deck-1');
+	assert.equal(control.disabled, false);
+	assert.match(control.title, /shift: anchor loop end/);
+	assert.equal(
+		button(renderCluster(deck, true), 'data-testid', 'loop-double-deck-1').disabled,
+		true
+	);
+});
+
+test('a manual pending-grid loop does not claim estimated beat provenance', () => {
+	/** [if] a manual loop is active on pending BPM [then] it has no estimate label, [else stop]. */
+	mod.rustMode.enabled = false;
+	mod.loopIntervalView[1].gridMode = false;
+	const deck = pendingDeck(120, { in_ms: 4000, out_ms: 6000, engaged: true, beat_length: null });
+	assert.doesNotMatch(renderCluster(deck), /BPM estimate/);
 });

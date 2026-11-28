@@ -150,7 +150,7 @@ def _hydrated_rb_env(rb_plain_db_path: Path, tmp_path_factory: pytest.TempPathFa
     """Hydrate a real state.db from the committed/hosted rekordbox fixture.
 
     ``rb_plain_db_path`` (root ``conftest.py``) resolves and checksum-verifies
-    the fixture via ``tests.fixtures._resolver.fixture_path("rekordbox")`` and
+    the fixture via ``apps.sync.usb.pioneer.fixture_resolver.fixture_path("rekordbox")`` and
     fails closed rather than silently skipping -- Issue #1032's "point it at
     fixture_path('rekordbox')", which this module previously never did.
 

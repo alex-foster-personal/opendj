@@ -107,6 +107,25 @@ def test_manifest_entry_missing_licence_fields_fails(tmp_path: Path) -> None:
         demo_tracks.load_manifest(manifest)
 
 
+def test_manifest_entry_missing_both_licence_fields_reports_both(tmp_path: Path) -> None:
+    """[if] entry lacks licence source and attribution [then] one error names both, [else stop]."""
+    bundle, manifest = _fixture_bundle(tmp_path)
+    _write_silent_wav(bundle / "clip.wav")
+    _write_manifest(
+        manifest,
+        [
+            {
+                "id": "clip",
+                "media": "clip.wav",
+                "licence_source": " ",
+                "attribution": None,
+            }
+        ],
+    )
+    with pytest.raises(demo_tracks.DemoTrackLicenceError, match="missing or empty licence_source, attribution"):
+        demo_tracks.load_manifest(manifest)
+
+
 def test_manifest_references_missing_media_fails(tmp_path: Path) -> None:
     """[if] manifest references missing media [then] check fails, [else stop]."""
     bundle, manifest = _fixture_bundle(tmp_path)

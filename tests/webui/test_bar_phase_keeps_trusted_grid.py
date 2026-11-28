@@ -44,6 +44,8 @@ def test_an_untrusted_bar_phase_does_not_replace_a_trusted_grid(tmp_path: Path) 
             "beats": [{"t": 0.0, "n": 1, "bpm": bpm}, {"t": 0.5, "n": 2, "bpm": bpm}],
             "bpm": bpm,
             "static_grid_untrusted": False,
+            "beats_per_bar": 4,
+            "beats_per_bar_status": "unmeasured",
         }
         if untrusted:
             payload["bar_phase_untrusted"] = True
@@ -307,6 +309,8 @@ def test_corrupt_stored_json_is_not_treated_as_an_absent_grid(tmp_path: Path) ->
             "beats": [{"t": 0.0, "n": 1, "bpm": bpm}, {"t": 0.5, "n": 2, "bpm": bpm}],
             "bpm": bpm,
             "static_grid_untrusted": False,
+            "beats_per_bar": 4,
+            "beats_per_bar_status": "unmeasured",
         }
         return dataclasses.replace(
             _rec("sid-keep", bpm=bpm),
@@ -344,6 +348,8 @@ def _ok_grid(sid: str, bpm: float, **extra: object) -> AnalysisRecord:
         "beats": [{"t": 0.0, "n": 1, "bpm": bpm}, {"t": 0.5, "n": 2, "bpm": bpm}],
         "bpm": bpm,
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
         **extra,
     }
     return dataclasses.replace(
@@ -462,6 +468,8 @@ def test_a_non_bool_trust_flag_is_not_served_as_trusted() -> None:
             "bpm": 120.0,
             "tempo_changes": [],
             "static_grid_untrusted": False,
+            "beats_per_bar": 4,
+            "beats_per_bar_status": "unmeasured",
             **extra,
         }
         return LaneResult(status="ok", reason=None, confidence=0.9, payload=payload)

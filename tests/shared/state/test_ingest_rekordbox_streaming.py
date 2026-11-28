@@ -1,7 +1,7 @@
 """Regression test for the streaming-track stable_id collision fix.
 
 Fan-out v2 triage finding (2/3 consensus, see
-``(private path)``):
+``private-path-redacted``):
 
 Before the fix, ``apps/shared/state/ingest/rekordbox.py`` set
 ``path_str = ""`` for every streaming row, so the tier-3 stable_id

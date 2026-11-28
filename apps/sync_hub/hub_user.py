@@ -1,6 +1,6 @@
 """Per-user hubs on one host: ``hub_deploy provision-user`` and ``remove-user``.
 
-Issue #3870. One hub holds one library (``(private path)``
+Issue #3870. One hub holds one library (``private-path-redacted``
 section 1), so every test user gets their own hub PROCESS and DATA DIR on
 the shared host (section 2). This module is the one place that says what a
 per-user hub is:

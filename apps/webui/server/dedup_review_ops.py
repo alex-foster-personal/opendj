@@ -114,8 +114,8 @@ def read_raw_clusters(db_path: Path) -> list[dict[str, Any]] | None:
             alias_rows = connection.execute(
                 "SELECT alias_stable_id, alias_path, similarity, "
                 f"{alias_duration_expression} "
-                "FROM track_aliases WHERE cluster_id = ? ORDER BY alias_path",
-                (cluster_row["cluster_id"],),
+                "FROM track_aliases WHERE cluster_id = ? AND alias_stable_id != ? ORDER BY alias_path",
+                (cluster_row["cluster_id"], cluster_row["canonical_stable_id"]),
             ).fetchall()
             cluster = dict(cluster_row)
             cluster["aliases"] = [dict(alias) for alias in alias_rows]
@@ -469,6 +469,16 @@ def prepare_merge_apply(
         applied_at=now_iso(),
         playlists=journal,
     )
+    state_path = getattr(backend, "writeback_state_db_path", None)
+    if state_path is not None and alias_ids:
+        from apps.dedup.http import (
+            verify_opendj_merge_membership_integrity,
+        )
+
+        verify_opendj_merge_membership_integrity(
+            Path(state_path),
+            removed_stable_ids=frozenset(alias_ids),
+        )
     return record, apply_row, journal
 
 

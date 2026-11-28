@@ -3,7 +3,7 @@
 Every semantic tag, generated description, or deterministic musical fact from
 own analysis or a paid supplier is stored in this shape so provenance survives
 import, re-analysis, and optional vendor churn. See
-``(private path)``.
+``private-path-redacted``.
 
 -Claude
 """
@@ -11,9 +11,10 @@ import, re-analysis, and optional vendor churn. See
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass
 from typing import Any, Literal
+
+from .clock import utc_now_iso_seconds
 
 ENVELOPE_VERSION = "enrichment-claim/v1"
 
@@ -207,7 +208,7 @@ def deterministic_fact(
         scope=scope or ClaimScope(kind="track"),
         value=value,
         confidence=confidence,
-        generated_at=generated_at or _now(),
+        generated_at=generated_at or utc_now_iso_seconds(),
         input_fingerprint=input_fingerprint,
         raw_evidence_ptr=raw_evidence_ptr,
     )
@@ -242,7 +243,7 @@ def vendor_observation(
         scope=scope or ClaimScope(kind="track"),
         value=value,
         confidence=confidence,
-        generated_at=generated_at or _now(),
+        generated_at=generated_at or utc_now_iso_seconds(),
         input_fingerprint=input_fingerprint,
         raw_evidence_ptr=raw_evidence_ptr,
     )
@@ -250,20 +251,16 @@ def vendor_observation(
     return claim
 
 
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
 __all__ = [
-    "ClaimEnvelopeError",
-    "ClaimKind",
-    "ClaimScope",
     "DETERMINISTIC_DIMENSIONS",
     "ENVELOPE_VERSION",
-    "EnrichmentClaim",
     "GENERATED_DIMENSIONS",
     "SEGMENT_EVIDENCE_DIMENSIONS",
     "SEMANTIC_DIMENSIONS",
+    "ClaimEnvelopeError",
+    "ClaimKind",
+    "ClaimScope",
+    "EnrichmentClaim",
     "SegmentScope",
     "deterministic_fact",
     "vendor_observation",

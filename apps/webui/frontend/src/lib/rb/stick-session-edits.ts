@@ -1,5 +1,5 @@
 /**
- * Play from USB ((private path) 4b "Frontend guards" and
+ * Play from USB (private-path-redacted 4b "Frontend guards" and
  * decision 2): edits to a stick track stay in this page session. They are
  * never written to the stick and make no request to the daemon.
  *

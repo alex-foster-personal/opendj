@@ -34,7 +34,7 @@
  *       vs redo on one key, dispatched through performance IPC.
  *     - browser-keyboard.ts (Shift+Left/Right load, Cmd+Shift+Left/Right
  *       instant double, Cmd+L locate) -- library deck chords (KEYB-11643).
- *     - set-notes/hotkey/right-cmd-tap.ts (Right Cmd / Right Ctrl tap) -- a
+ *     - set-notes/hotkey/right-cmd-tap.ts (Right Cmd / Right Ctrl / Right Opt tap) -- a
  *       press-release detector keyed on KeyboardEvent.code, not a chord.
  *     - commanded-keys.ts / knob-control.svelte.ts (1-9 glide, Cmd+1-9 jump) -- digit
  *       keys when a dial or fader is shift-selected.
@@ -49,6 +49,8 @@ export const DECK_LAYOUT_LESS_KEY = '2';
 export const DECK_LAYOUT_MORE_KEY = '4';
 export const DECK_LAYOUT_LESS_CHORD = 'Cmd+2';
 export const DECK_LAYOUT_MORE_CHORD = 'Cmd+4';
+/** DECKUX-15587: one bare key flips MORE and LESS (Backquote is taken by the recent-deck move). */
+export const DECK_LAYOUT_TOGGLE_CHORD = '\\';
 
 export const SETTINGS_CHORD_KEY = ',';
 export const SETTINGS_CHORD_CODE = 'Comma';
@@ -113,7 +115,8 @@ export const assistantChordAria = (platform: string): string =>
 	platformChordAria('Cmd+I', platform);
 export const ASSISTANT_CHORD_LABEL = assistantChordLabel(ASSISTANT_PLATFORM);
 export const ASSISTANT_CHORD_ARIA = assistantChordAria(ASSISTANT_PLATFORM);
-export const SET_NOTES_TAP_CHORD = 'Right Cmd / Right Ctrl (tap)';
+export const SET_NOTES_TAP_CHORD = 'Right Cmd / Right Ctrl / Right Opt (tap)';
+export const LARGE_LIBRARY_CHORD = 'Shift+Right Opt';
 
 export const HOTKEYS_OVERLAY_HOLD_KEY = '/';
 export const HOTKEYS_OVERLAY_TOGGLE_KEY = '?';
@@ -205,7 +208,8 @@ export const HOTKEY_REGISTRY: readonly HotkeyEntry[] = [
 	{
 		id: 'set-notes-toggle',
 		chord: SET_NOTES_TAP_CHORD,
-		description: 'Show or hide the Set notes pad (a chord does not)',
+		description:
+			'Show or hide the Set notes pad (a chord does not; Right Opt is ignored while typing in a field)',
 		group: 'Set notes'
 	},
 	{
@@ -221,10 +225,16 @@ export const HOTKEY_REGISTRY: readonly HotkeyEntry[] = [
 		group: 'Layout'
 	},
 	{
+		id: 'deck-layout-toggle',
+		chord: DECK_LAYOUT_TOGGLE_CHORD,
+		description: 'Flip between MORE (four decks) and LESS (two decks, library gets the room)',
+		group: 'Layout'
+	},
+	{
 		id: 'dial-position',
 		chord: '1-9',
 		description:
-			'With a dial or fader selected: glide it to that position over 4 beats (1 = 0, 5 = centre, 9 = full)',
+			'Click a dial or fader, then press a number: it glides there over 4 beats (1 = 0, 5 = centre, 9 = full); click another and press again, both keep moving. Opt+number starts on the next bar, Shift+number the next 4-bar phrase, Cmd+Opt+number the next beat',
 		group: 'Mixer'
 	},
 	{
@@ -297,6 +307,13 @@ export const HOTKEY_REGISTRY: readonly HotkeyEntry[] = [
 		group: 'Edge sampler'
 	},
 	{
+		id: 'edge-sampler-reveal',
+		chord: 'Left Opt (hold)',
+		description:
+			'Hold with the pointer at the left or right window edge to wake the edge sampler (Electron, reveal: Hold Left Option)',
+		group: 'Edge sampler'
+	},
+	{
 		id: 'performance-tempo-fine',
 		chord: ', .',
 		description: "Step the recent deck's tempo down / up 0.1%",
@@ -318,7 +335,7 @@ export const HOTKEY_REGISTRY: readonly HotkeyEntry[] = [
 		id: 'performance-pitch-range-cycle',
 		chord: 'P',
 		description:
-			"Cycle the recent deck's pitch range (8%, 16%, WIDE), skipping a range the current tempo does not fit",
+			"Cycle the recent deck's pitch range (6%, 10%, 16%, WIDE); a tempo outside the new range clamps to its edge",
 		group: 'Performance'
 	},
 	{
@@ -398,7 +415,7 @@ export const HOTKEY_REGISTRY: readonly HotkeyEntry[] = [
 	},
 	{
 		id: 'large-library',
-		chord: 'Right Opt',
+		chord: LARGE_LIBRARY_CHORD,
 		description: 'Toggle the large library (library grows, wavestack and decks at their floors)',
 		group: 'Technically-working'
 	},
@@ -433,7 +450,8 @@ export const SELECTOR_CONTROLS_GROUP = 'Selector controls';
 
 /**
  * #12254: the keyboard selector's keys (#9395 binds W A S D / E / Q / Esc, #13708 Enter and the
- * arrows). Ids and chords match the selector.* command registry entries, so once those carry
+ * arrows, #14522 Shift+Enter; #14370 lets the arrows move the crossfader, tempo fader and jog).
+ * Ids and chords match the selector.* command registry entries, so once those carry
  * default keys their registry rows replace these one for one instead of listing a chord twice.
  */
 export const SELECTOR_CONTROL_HOTKEYS: readonly HotkeyEntry[] = [
@@ -475,15 +493,21 @@ export const SELECTOR_CONTROL_HOTKEYS: readonly HotkeyEntry[] = [
 		group: SELECTOR_CONTROLS_GROUP
 	},
 	{
+		id: 'selector.shift-activate',
+		chord: 'Shift+Enter',
+		description: 'Shift-click selected control (for example solo a stem)',
+		group: SELECTOR_CONTROLS_GROUP
+	},
+	{
 		id: 'selector.adjust.up',
 		chord: 'ArrowUp / ArrowRight',
-		description: 'Adjust selected control up',
+		description: 'Adjust selected control up: knob, fader, crossfader, tempo fader or jog nudge',
 		group: SELECTOR_CONTROLS_GROUP
 	},
 	{
 		id: 'selector.adjust.down',
 		chord: 'ArrowDown / ArrowLeft',
-		description: 'Adjust selected control down',
+		description: 'Adjust selected control down: knob, fader, crossfader, tempo fader or jog nudge',
 		group: SELECTOR_CONTROLS_GROUP
 	}
 ];

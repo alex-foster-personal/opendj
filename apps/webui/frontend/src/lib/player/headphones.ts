@@ -41,10 +41,7 @@ import {
 	masterDelaySeconds,
 	type HeadphoneOutputMode
 } from '$lib/player/constants';
-import {
-	CUE_BRIDGE_TARGET_FRAMES,
-	CueBridgeRing
-} from '$lib/player/cue-bridge-ring';
+import { CUE_BRIDGE_TARGET_FRAMES, CueBridgeRing } from '$lib/player/cue-bridge-ring';
 import { deriveAlignment } from '$lib/player/cue-align-policy';
 import type { CueAlignBus } from '$lib/player/cue-align.svelte';
 import type { CueBridgeWireResult } from '$lib/player/cue-bridge-wiring';
@@ -93,11 +90,26 @@ import type { BoothSignalMode } from '$lib/rb/mixer-types';
 import type { LivenessVerdict } from '$lib/rb/audio-output-liveness';
 // Types only: the monitor is imported when the cue output starts (see
 // _startHeadphoneLiveness), so it is not in the initial load of "/".
-import type { HeadphoneOutputSnapshot, installCueBridgeHeadphoneLiveness } from '$lib/rb/headphone-output-liveness';
+import type {
+	HeadphoneOutputSnapshot,
+	installCueBridgeHeadphoneLiveness
+} from '$lib/rb/headphone-output-liveness';
 import { recordPerfEvent } from '$lib/rb/perf-event-log';
 import { pushToast } from '$lib/stores.svelte';
 import { assertCueNotWirelessDelayed, outputIsWirelessDelayed } from './wireless-output';
+import {
+	cueOutputChangePlan,
+	pinnedSinkReapplyPlan,
+	sinkSelectIsNoop,
+	type PinnedSinkReapplyPlan
+} from './headphones-sink-plan';
 import { micOpenRefusal } from './io-device-test';
+import {
+	IoRoutingRefusalError,
+	type IoRoutingRefusal,
+	type IoRoutingRefusalBus,
+	type IoRoutingRefusalCode
+} from './io-routing-refusal';
 
 /**
  * One enumerated headphone output -- structurally the `HeadphoneOutputDevice`
@@ -113,6 +125,72 @@ export type HeadphoneOutput = (typeof mixerState)['headphones']['outputs'][numbe
  * resolved lazily, inside the selecting operation's try block.
  */
 export type MonitorSource = () => { context: AudioContext; masterGain: GainNode };
+
+function _setRoutingRefusal(refusal: IoRoutingRefusal, toast = false): void {
+	_routingRefusalRevision += 1;
+	mixerState.headphones.routing_refusal = { ...refusal };
+	recordPerfEvent('audio-io-routing-refused', refusal.message, null, 'warn');
+	if (toast) pushToast(refusal.message, 'warn', undefined, undefined, {}, 'performance:io:routing-refusal');
+}
+
+let _routingRefusalRevision = 0;
+
+function _clearRoutingRefusal(bus?: IoRoutingRefusalBus, expectedRevision?: number): void {
+	const current = mixerState.headphones.routing_refusal ?? null;
+	if (
+		current !== null &&
+		(bus === undefined || current.bus === bus) &&
+		(expectedRevision === undefined || expectedRevision === _routingRefusalRevision)
+	) {
+		mixerState.headphones.routing_refusal = null;
+		_routingRefusalRevision += 1;
+	}
+}
+
+function _clearOutputRoutingRefusal(expectedRevision?: number): void {
+	const bus = mixerState.headphones.routing_refusal?.bus;
+	if (bus === 'master' || bus === 'cue' || bus === 'booth')
+		_clearRoutingRefusal(bus, expectedRevision);
+}
+
+function _refuseRouting(
+	bus: IoRoutingRefusalBus,
+	deviceId: string,
+	message: string,
+	code: IoRoutingRefusalCode = 'invalid'
+): never {
+	const refusal = { bus, device_id: deviceId, message, code } satisfies IoRoutingRefusal;
+	_setRoutingRefusal(refusal);
+	throw new IoRoutingRefusalError(refusal);
+}
+
+/** Run a pre-try guard; its throw becomes this bus's panel refusal. */
+function _refuseRoutingOnThrow(
+	bus: IoRoutingRefusalBus,
+	deviceId: string,
+	guard: () => void
+): void {
+	try {
+		guard();
+	} catch (error) {
+		_refuseRouting(bus, deviceId, _detail(error));
+	}
+}
+
+function _staleDeviceMessage(bus: IoRoutingRefusalBus, deviceId: string): string {
+	const role = bus === 'master' ? 'MAIN' : bus === 'cue' ? 'CUE' : bus === 'booth' ? 'BOOTH' : 'AUDIO IN';
+	return `${role} device ${deviceId} is no longer available. Rescan the audio devices, then choose an available ${role} device.`;
+}
+
+function _assertListedDevice(
+	bus: IoRoutingRefusalBus,
+	deviceId: string,
+	devices: readonly { id: string }[]
+): void {
+	if (!devices.some((device) => device.id === deviceId)) {
+		_refuseRouting(bus, deviceId, _staleDeviceMessage(bus, deviceId));
+	}
+}
 
 /** Legal `HeadphoneState.output_mode` values. Defined in player/constants.ts
  * (a leaf) since CUEOUT-14 so the alignment policy can validate a mode
@@ -196,7 +274,8 @@ export function cueBridgeLatencyReport(): CueBridgeLatencyReport | null {
 			main_output_latency_ms,
 			cue_base_latency_ms: 0,
 			cue_output_latency_ms,
-			total_ms: bridge_buffer_ms + main_base_latency_ms + main_output_latency_ms + cue_output_latency_ms
+			total_ms:
+				bridge_buffer_ms + main_base_latency_ms + main_output_latency_ms + cue_output_latency_ms
 		};
 	}
 	const cue = nodes.cueContext;
@@ -227,6 +306,12 @@ export function cueBridgeLatencyReport(): CueBridgeLatencyReport | null {
 export interface HeadphoneNodes {
 	cueSum: GainNode;
 	masterMonitor: GainNode;
+	/** Issue #10088 MASTER CUE: master into the cue sum, 1 while on and 0 off, so every cue path hears it. */
+	masterCue: GainNode;
+	/** Issue #10092 MONO SPLIT: cue and master each summed to mono, cue on L and master on R into `level`. */
+	monoCueGain: GainNode;
+	monoMasterGain: GainNode;
+	monoSplitMerger: ChannelMergerNode;
 	cueMix: GainNode;
 	masterMix: GainNode;
 	level: GainNode;
@@ -370,12 +455,42 @@ function _settleCueWorkWhen(
  * picks found. Never an older pick's optimistic menu write, which may never
  * open (a newer pick that fails while an older one is pending would otherwise
  * restore a device that never played). */
-let _cueRollback: { id: string | null; active: boolean; mode: typeof mixerState.headphones.output_mode } | null = null;
+let _cueRollback: {
+	id: string | null;
+	active: boolean;
+	mode: typeof mixerState.headphones.output_mode;
+} | null = null;
 
 /** Note the CUE now shown as the one a failing pick restores. */
 function _noteLandedCue(): void {
 	const hp = mixerState.headphones;
 	_cueRollback = { id: hp.selected_output_device_id, active: hp.active, mode: hp.output_mode };
+}
+
+function _ioDeviceRowsUnchanged(
+	previous: readonly HeadphoneOutput[],
+	next: readonly HeadphoneOutput[]
+): boolean {
+	if (previous.length !== next.length) return false;
+	return previous.every((row, index) => {
+		const other = next[index];
+		return other !== undefined && row.id === other.id && row.label === other.label;
+	});
+}
+
+/** True when a fresh listing names the same outputs the menu already carries. */
+function _headphoneListingUnchanged(
+	previousOutputs: readonly HeadphoneOutput[],
+	previousInputs: readonly HeadphoneOutput[],
+	listing: ReturnType<typeof listIoDevices>,
+	previousNativeRoom: string | null | undefined,
+	nextNativeRoom: string | null | undefined
+): boolean {
+	return (
+		_ioDeviceRowsUnchanged(previousOutputs, listing.outputs) &&
+		_ioDeviceRowsUnchanged(previousInputs, listing.inputs) &&
+		previousNativeRoom === nextNativeRoom
+	);
 }
 /** MAIN sink moves still awaiting the device. While one is pending, the menu's
  * device is optimistic, not landed, so a repeat pick of it must move the sink
@@ -481,14 +596,18 @@ function _stopSignalTimer(): void {
 
 function _deferSignalTick(waitMs: number): void {
 	if (_deferredSignalTick !== null) return;
-	_deferredSignalTick = setTimeout(() => {
-		_deferredSignalTick = null;
-		if (_signalMeterTimer !== null) _signalSampler?.('tick');
-	}, Math.max(0, Math.ceil(waitMs)));
+	_deferredSignalTick = setTimeout(
+		() => {
+			_deferredSignalTick = null;
+			if (_signalMeterTimer !== null) _signalSampler?.('tick');
+		},
+		Math.max(0, Math.ceil(waitMs))
+	);
 }
 
 function _syncSignalTimer(): void {
-	const wanted = _signalSampler !== null && _signalMeterConsumers > 0 && typeof setInterval === 'function';
+	const wanted =
+		_signalSampler !== null && _signalMeterConsumers > 0 && typeof setInterval === 'function';
 	if (!wanted) {
 		_stopSignalTimer();
 		return;
@@ -613,6 +732,11 @@ export interface HeadphoneMixTargets {
 	splitLeft: number;
 	splitRightCue: number;
 	splitRightMaster: number;
+	/** Issue #10088: the MASTER CUE gain, master into the cue sum. */
+	masterCue: number;
+	/** Issue #10092: MONO SPLIT legs into the monitor level: mono cue to L, mono master to R. */
+	monitorMonoCue: number;
+	monitorMonoMaster: number;
 }
 
 export function headphoneMixTargetGains(params: {
@@ -623,11 +747,23 @@ export function headphoneMixTargetGains(params: {
 	active: boolean;
 	/** A multichannel interface is carrying the cue on its own channel pair. */
 	multichannel_monitor_active: boolean;
+	/** Issue #10088: MASTER CUE; absent reads as off. */
+	master_cue?: boolean;
+	/** Issue #10092: headphone MONO SPLIT, two_outputs only; absent reads as STEREO. */
+	mono_split?: boolean;
 }): HeadphoneMixTargets {
-	const { mix, level, active, output_mode, selected_output_device_id, multichannel_monitor_active } =
-		params;
+	const {
+		mix,
+		level,
+		active,
+		output_mode,
+		selected_output_device_id,
+		multichannel_monitor_active
+	} = params;
 	const gains = headphoneMixGains(mix);
 	const monitorLive = multichannel_monitor_active || (output_mode === 'two_outputs' && active);
+	// Issue #10092: MONO SPLIT moves the monitor blend onto the mono legs; practice and split_cable ignore it.
+	const monoSplit = monitorLive && output_mode === 'two_outputs' && params.mono_split === true;
 	// MAIN/practice always blends cue into the speaker path; a stale cue device id left
 	// in state after leaving two_outputs must not silence channel CUE on speakers.
 	const practiceDeviceId = output_mode === 'practice' ? null : selected_output_device_id;
@@ -635,15 +771,33 @@ export function headphoneMixTargetGains(params: {
 	const split = splitCableGains(output_mode, mix, level);
 	return {
 		monitorLive,
-		monitorCueMix: monitorLive ? gains.cue : 0,
-		monitorMasterMix: monitorLive ? gains.master : 0,
+		monitorCueMix: monitorLive && !monoSplit ? gains.cue : 0,
+		monitorMasterMix: monitorLive && !monoSplit ? gains.master : 0,
 		monitorLevel: monitorLive ? level : 0,
 		practiceCueMix: practiceCueWithGain(practice.cue, level),
 		practiceMasterMix: practice.master,
 		splitLeft: split.left,
 		splitRightCue: split.rightCue,
-		splitRightMaster: split.rightMaster
+		splitRightMaster: split.rightMaster,
+		// Issue #10088: unity into the cue sum in every output mode; MIX, practice and split then blend it as cue.
+		masterCue: params.master_cue === true ? 1 : 0,
+		monitorMonoCue: monoSplit ? gains.cue : 0,
+		monitorMonoMaster: monoSplit ? gains.master : 0
 	};
+}
+
+/** Issue #10088 MASTER CUE: hear the master bus in the headphones beside any cued channels. */
+export function setMasterCue(enabled: boolean): void {
+	if (typeof enabled !== 'boolean') throw new TypeError('master_cue enabled must be boolean');
+	mixerState.headphones.master_cue = enabled;
+	applyHeadphoneMix();
+}
+
+/** Issue #10092 MONO SPLIT: in two_outputs the phones hear mono cue on L and mono master on R. */
+export function setHeadphoneMonoSplit(enabled: boolean): void {
+	if (typeof enabled !== 'boolean') throw new TypeError('headphone_mono_split enabled must be boolean');
+	mixerState.headphones.mono_split = enabled;
+	applyHeadphoneMix();
 }
 
 /** MIX knob fill: cue orange at 0 (max left), master accent at 1. Never EQ red. */
@@ -693,7 +847,10 @@ export function reconcileHeadphoneOutputRefresh(
 	if (selectedOutputDeviceId !== null && typeof selectedOutputDeviceId !== 'string') {
 		throw new TypeError('selected headphone output device id must be a string or null');
 	}
-	if (selectedOutputDeviceId === null || outputs.some((output) => output.id === selectedOutputDeviceId)) {
+	if (
+		selectedOutputDeviceId === null ||
+		outputs.some((output) => output.id === selectedOutputDeviceId)
+	) {
 		return { active, selected_output_device_id: selectedOutputDeviceId };
 	}
 	return { active: false, selected_output_device_id: null };
@@ -749,7 +906,9 @@ export async function withHeadphoneOperationTimeout<T>(
 	timeoutMs = HEADPHONE_OPERATION_TIMEOUT_MS
 ): Promise<T> {
 	if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
-		throw new RangeError(`headphone ${operation} timeout must be a positive integer, got ${timeoutMs}`);
+		throw new RangeError(
+			`headphone ${operation} timeout must be a positive integer, got ${timeoutMs}`
+		);
 	}
 	let timeoutId: ReturnType<typeof setTimeout> | null = null;
 	const timeout = new Promise<never>((_, reject) => {
@@ -764,6 +923,18 @@ export async function withHeadphoneOperationTimeout<T>(
 	} finally {
 		if (timeoutId !== null) clearTimeout(timeoutId);
 	}
+}
+
+/** B2BROOM-01: whether this laptop feeds the room; owned by `rb/link/room-speakers.svelte.ts`,
+ * which only runs in a B2B session. On outside one, so a laptop without B2B plays as before. */
+let _roomSpeakersOn = true;
+
+/** B2BROOM-01: turn the room path of the shared output on or off. Called by
+ * `room-speakers.svelte.ts`, never by a control. */
+export function setHeadphoneRoomSpeakersOn(on: boolean): void {
+	if (typeof on !== 'boolean') throw new TypeError('setHeadphoneRoomSpeakersOn: on must be boolean');
+	_roomSpeakersOn = on;
+	applyHeadphoneMix();
 }
 
 /**
@@ -784,14 +955,22 @@ export function applyHeadphoneMix(): void {
 		mix: mixerState.headphones.mix,
 		level: mixerState.headphones.level,
 		active: mixerState.headphones.active,
-		multichannel_monitor_active: _multichannelMonitorActive
+		multichannel_monitor_active: _multichannelMonitorActive,
+		master_cue: mixerState.headphones.master_cue,
+		mono_split: mixerState.headphones.mono_split
 	});
+	_setMonitorParam(nodes, nodes.masterCue.gain, targets.masterCue);
+	_setMonitorParam(nodes, nodes.monoCueGain.gain, targets.monitorMonoCue);
+	_setMonitorParam(nodes, nodes.monoMasterGain.gain, targets.monitorMonoMaster);
 	_setMonitorParam(nodes, nodes.cueMix.gain, targets.monitorCueMix);
 	_setMonitorParam(nodes, nodes.masterMix.gain, targets.monitorMasterMix);
 	_setMonitorParam(nodes, nodes.level.gain, targets.monitorLevel);
-	_setMonitorParam(nodes, nodes.practiceCueMix.gain, targets.practiceCueMix);
-	_setMonitorParam(nodes, nodes.practiceMasterMix.gain, targets.practiceMasterMix);
-	_setMonitorParam(nodes, nodes.splitLeftGain.gain, targets.splitLeft);
+	// B2BROOM-01: Speakers off zeroes ONLY the room path of the shared output (practice blend,
+	// split-cable left); the monitor and the split-cable right ear keep their master.
+	const room = _roomSpeakersOn ? 1 : 0;
+	_setMonitorParam(nodes, nodes.practiceCueMix.gain, targets.practiceCueMix * room);
+	_setMonitorParam(nodes, nodes.practiceMasterMix.gain, targets.practiceMasterMix * room);
+	_setMonitorParam(nodes, nodes.splitLeftGain.gain, targets.splitLeft * room);
 	_setMonitorParam(nodes, nodes.splitRightCueGain.gain, targets.splitRightCue);
 	_setMonitorParam(nodes, nodes.splitRightMasterGain.gain, targets.splitRightMaster);
 	nodes.delay.delayTime.setValueAtTime(
@@ -836,7 +1015,10 @@ export function setHeadDelayMs(value: unknown): void {
  * crash mid-verification boots with the last saved delays, never an unverified
  * one. Only a verified result goes through the persisting setters.
  */
-export function applyUnsavedAlignmentDelays(delays: { head_delay_ms: unknown; master_delay_ms: unknown }): void {
+export function applyUnsavedAlignmentDelays(delays: {
+	head_delay_ms: unknown;
+	master_delay_ms: unknown;
+}): void {
 	assertHeadDelayMs(delays.head_delay_ms);
 	assertMasterDelayMs(delays.master_delay_ms);
 	mixerState.headphones.head_delay_ms = delays.head_delay_ms;
@@ -971,7 +1153,8 @@ export function clickTrainLagMs(opts: {
 	bus?: CueAlignBus;
 }): number {
 	const { delayMs, sampleRate, clickPeriodMs, clickCount } = opts;
-	const delaySeconds = (opts.bus ?? 'cue') === 'master' ? masterDelaySeconds(delayMs) : headDelaySeconds(delayMs);
+	const delaySeconds =
+		(opts.bus ?? 'cue') === 'master' ? masterDelaySeconds(delayMs) : headDelaySeconds(delayMs);
 	const delaySamples = Math.round(delaySeconds * sampleRate);
 	const periodSamples = Math.round((clickPeriodMs / 1000) * sampleRate);
 	const totalSamples = delaySamples + periodSamples * (clickCount - 1) + 1;
@@ -995,117 +1178,17 @@ export function clickTrainLagMs(opts: {
 	return ((delayedPeak - undelayedPeak) / sampleRate) * 1000;
 }
 
-/** Skip the setSinkId dance when the live sink is selected again (OUT-change lag). */
-export function sinkSelectIsNoop(
-	currentId: string | null,
-	nextId: string,
-	live: boolean
-): boolean {
-	if (typeof nextId !== 'string' || nextId.trim() === '') {
-		throw new TypeError('next sink id must be a non-empty string');
-	}
-	if (typeof live !== 'boolean') throw new TypeError('sink live flag must be boolean');
-	if (currentId !== null && typeof currentId !== 'string') {
-		throw new TypeError('current sink id must be a string or null');
-	}
-	return live && currentId === nextId;
-}
-
-export function cueOutputChangePlan(args: {
-	currentCueId: string | null;
-	nextCueId: string;
-	currentActive: boolean;
-}): { skip: boolean; applyMixBeforePlay: boolean; pinMasterInParallel: boolean } {
-	if (sinkSelectIsNoop(args.currentCueId, args.nextCueId, args.currentActive)) {
-		return { skip: true, applyMixBeforePlay: false, pinMasterInParallel: false };
-	}
-	return { skip: false, applyMixBeforePlay: true, pinMasterInParallel: true };
-}
-
 /** P0: the MAIN speaker line cannot be interrupted. Unplug, dead battery,
  * power-back-on, OS-default change, or devicechange of CUE never re-calls
- * AudioContext.setSinkId on a still-present pinned MASTER. */
-export type PinnedSinkReapplyPlan = {
-	applyMaster: boolean;
-	applyCue: boolean;
-	clearCue: boolean;
-	restoreCue: boolean;
-	applyBooth: boolean;
-	clearBooth: boolean;
-	restoreBooth: boolean;
-	keepTwoOutputs: boolean;
-};
+ * AudioContext.setSinkId on a still-present pinned MASTER. The planner itself
+ * lives in headphones-sink-plan.ts and is re-exported here. */
+export {
+	sinkSelectIsNoop,
+	cueOutputChangePlan,
+	pinnedSinkReapplyPlan
+} from './headphones-sink-plan';
+export type { PinnedSinkReapplyPlan } from './headphones-sink-plan';
 
-export function pinnedSinkReapplyPlan(args: {
-	previousMasterId: string | null;
-	nextMasterId: string | null;
-	previousCueId: string | null;
-	nextCueId: string | null;
-	rememberedCueId: string | null;
-	cueClearedByOperator: boolean;
-	previousBoothId?: string | null;
-	nextBoothId?: string | null;
-	rememberedBoothId?: string | null;
-	boothClearedByOperator?: boolean;
-	outputs: readonly HeadphoneOutput[];
-}): PinnedSinkReapplyPlan {
-	if (args.previousMasterId !== null && typeof args.previousMasterId !== 'string') {
-		throw new TypeError('previous master id must be a string or null');
-	}
-	if (args.nextMasterId !== null && typeof args.nextMasterId !== 'string') {
-		throw new TypeError('next master id must be a string or null');
-	}
-	if (args.previousCueId !== null && typeof args.previousCueId !== 'string') {
-		throw new TypeError('previous cue id must be a string or null');
-	}
-	if (args.nextCueId !== null && typeof args.nextCueId !== 'string') {
-		throw new TypeError('next cue id must be a string or null');
-	}
-	if (args.rememberedCueId !== null && typeof args.rememberedCueId !== 'string') {
-		throw new TypeError('remembered cue id must be a string or null');
-	}
-	if (typeof args.cueClearedByOperator !== 'boolean') {
-		throw new TypeError('cueClearedByOperator must be boolean');
-	}
-	const previousBoothId = args.previousBoothId ?? null;
-	const nextBoothId = args.nextBoothId ?? null;
-	const rememberedBoothId = args.rememberedBoothId ?? null;
-	const boothClearedByOperator = args.boothClearedByOperator ?? false;
-	for (const [name, value] of [
-		['previous booth id', previousBoothId],
-		['next booth id', nextBoothId],
-		['remembered booth id', rememberedBoothId]
-	] as const) {
-		if (value !== null && typeof value !== 'string') throw new TypeError(`${name} must be a string or null`);
-	}
-	if (typeof boothClearedByOperator !== 'boolean') throw new TypeError('boothClearedByOperator must be boolean');
-	const applyMaster =
-		args.nextMasterId !== null && args.nextMasterId !== args.previousMasterId;
-	const rememberedPresent =
-		args.rememberedCueId !== null &&
-		args.outputs.some((output) => output.id === args.rememberedCueId);
-	const cue = args.cueClearedByOperator
-		? { applyCue: false, clearCue: false, restoreCue: false, keepTwoOutputs: false }
-		: args.previousCueId !== null && args.nextCueId === null
-			? { applyCue: false, clearCue: true, restoreCue: false, keepTwoOutputs: true }
-			: args.previousCueId === null && args.nextCueId === null && rememberedPresent
-				? { applyCue: true, clearCue: false, restoreCue: true, keepTwoOutputs: true }
-				: args.nextCueId !== null && args.nextCueId !== args.previousCueId
-					? { applyCue: true, clearCue: false, restoreCue: false, keepTwoOutputs: true }
-					: { applyCue: false, clearCue: false, restoreCue: false, keepTwoOutputs: args.nextCueId !== null };
-	const rememberedBoothPresent =
-		rememberedBoothId !== null && args.outputs.some((output) => output.id === rememberedBoothId);
-	const booth = boothClearedByOperator
-		? { applyBooth: false, clearBooth: false, restoreBooth: false }
-		: previousBoothId !== null && nextBoothId === null
-			? { applyBooth: false, clearBooth: true, restoreBooth: false }
-			: previousBoothId === null && nextBoothId === null && rememberedBoothPresent
-				? { applyBooth: true, clearBooth: false, restoreBooth: true }
-				: nextBoothId !== null && nextBoothId !== previousBoothId
-					? { applyBooth: true, clearBooth: false, restoreBooth: false }
-					: { applyBooth: false, clearBooth: false, restoreBooth: false };
-	return { applyMaster, ...cue, ...booth };
-}
 
 export type HeadphoneAcquisitionKind = 'chooser' | 'unlock_and_enumerate' | 'unsupported';
 
@@ -1120,7 +1203,11 @@ export function headphoneAcquisitionKind(caps: {
 	setSinkId: boolean;
 	selectAudioOutput: boolean;
 }): HeadphoneAcquisitionKind {
-	if (typeof caps.enumerateDevices !== 'boolean' || typeof caps.setSinkId !== 'boolean' || typeof caps.selectAudioOutput !== 'boolean') {
+	if (
+		typeof caps.enumerateDevices !== 'boolean' ||
+		typeof caps.setSinkId !== 'boolean' ||
+		typeof caps.selectAudioOutput !== 'boolean'
+	) {
 		throw new TypeError('headphone acquisition caps must be booleans');
 	}
 	if (!caps.enumerateDevices || !caps.setSinkId) return 'unsupported';
@@ -1165,7 +1252,10 @@ export function micUnlockDecision(permission: unknown): MicUnlockDecision {
  * stream would leave the operator pressing a grant button that does nothing.
  * The operator pressed that button, which is the consent, so ask.
  */
-export function labelUnlockDecision(permission: unknown, namesWithheld: boolean): MicUnlockDecision {
+export function labelUnlockDecision(
+	permission: unknown,
+	namesWithheld: boolean
+): MicUnlockDecision {
 	if (typeof namesWithheld !== 'boolean') throw new TypeError('namesWithheld must be a boolean');
 	const decision = micUnlockDecision(permission);
 	if (decision === 'already_unlocked' && namesWithheld) return 'ask';
@@ -1323,6 +1413,9 @@ export function inputLooksLikeHandsfree(label: string): boolean {
 	return /headphone|headset|hands-?free|airpods|bluetooth|\bhfp\b/i.test(label);
 }
 
+export const HANDSFREE_INPUT_NOTICE =
+	'This AUDIO IN is a headset or Bluetooth hands-free mic. Choose a built-in or wired mic instead to keep Bluetooth audio quality.';
+
 /** Transports a label guess must never auto-pick as the room: a virtual
  * device (BlackHole, a loopback) plays to nothing, and a display may have no
  * speakers. The operator can still choose either explicitly. */
@@ -1369,10 +1462,10 @@ export type DualSinkAssignment = {
 };
 
 /** AUDFID-01: why a CUE cannot share MAIN's output. Names the explicit fix. */
-export function sameDeviceCueRefusalText(label: string): string {
+export function sameDeviceCueRefusalText(label: string, rejectedRole: 'CUE' | 'MAIN' = 'CUE'): string {
 	return (
-		`MAIN and CUE are the same output (${label}), so CUE was not routed there. ` +
-		'Pick another CUE device, or choose Split cue (MAIN left / CUE right) yourself in the I/O panel.'
+		`MAIN and CUE are the same output (${label}), so ${rejectedRole} was not routed there. ` +
+		`Pick another ${rejectedRole} device, or choose Split cue (MAIN left / CUE right) yourself in the I/O panel.`
 	);
 }
 
@@ -1397,15 +1490,22 @@ export function dualSinkAssignment(args: {
 	if (args.selectedMasterId !== null && typeof args.selectedMasterId !== 'string') {
 		throw new TypeError('selected master output id must be a string or null');
 	}
-	if (args.selectedBoothId !== undefined && args.selectedBoothId !== null && typeof args.selectedBoothId !== 'string') {
+	if (
+		args.selectedBoothId !== undefined &&
+		args.selectedBoothId !== null &&
+		typeof args.selectedBoothId !== 'string'
+	) {
 		throw new TypeError('selected booth output id must be a string or null');
 	}
 	const present = (id: string | null | undefined): id is string =>
 		id !== undefined && id !== null && args.outputs.some((output) => output.id === id);
 	const cueId = present(args.selectedCueId) ? args.selectedCueId : null;
-	const labelOf = (id: string): string => args.outputs.find((output) => output.id === id)?.label ?? id;
+	const labelOf = (id: string): string =>
+		args.outputs.find((output) => output.id === id)?.label ?? id;
 	const selectedBoothId = present(args.selectedBoothId) ? args.selectedBoothId : null;
-	const withBooth = (base: Omit<DualSinkAssignment, 'boothId' | 'boothRefusal'>): DualSinkAssignment => {
+	const withBooth = (
+		base: Omit<DualSinkAssignment, 'boothId' | 'boothRefusal'>
+	): DualSinkAssignment => {
 		if (selectedBoothId === null) return { ...base, boothId: null };
 		if (base.masterId !== null && sameOutputDevice(args.outputs, base.masterId, selectedBoothId)) {
 			return {
@@ -1438,7 +1538,11 @@ export function dualSinkAssignment(args: {
 	// MAIN on the CUE device is not two outputs: the room would get nothing
 	// while every probe reads healthy (silver, Mon 5 Oct 2026). AUDFID-01: nor
 	// is it an automatic split (Tue 3 Nov 2026 the master went mono, left only).
-	if (cueId !== null && usableMaster !== null && sameOutputDevice(args.outputs, usableMaster, cueId)) {
+	if (
+		cueId !== null &&
+		usableMaster !== null &&
+		sameOutputDevice(args.outputs, usableMaster, cueId)
+	) {
 		return refuseCue(usableMaster, cueId);
 	}
 	const roomKnown = args.currentRoomId !== undefined;
@@ -1446,7 +1550,12 @@ export function dualSinkAssignment(args: {
 		// The Mac app: MAIN is never auto-pinned. An unpinned MAIN plays where
 		// the room already is, so a CUE on that same output is refused.
 		const room = present(args.currentRoomId) ? args.currentRoomId : null;
-		if (cueId !== null && usableMaster === null && room !== null && sameOutputDevice(args.outputs, room, cueId)) {
+		if (
+			cueId !== null &&
+			usableMaster === null &&
+			room !== null &&
+			sameOutputDevice(args.outputs, room, cueId)
+		) {
 			return refuseCue(null, cueId);
 		}
 		return withBooth({ masterId: usableMaster, cueId, autoPinnedMaster: false });
@@ -1454,7 +1563,8 @@ export function dualSinkAssignment(args: {
 	// A browser cannot see where the room plays: CUEOUT-09's speaker guess.
 	if (cueId !== null && usableMaster === null) {
 		const preferred = preferredMasterOutputDeviceId(args.outputs, cueId);
-		if (preferred !== null) return withBooth({ masterId: preferred, cueId, autoPinnedMaster: true });
+		if (preferred !== null)
+			return withBooth({ masterId: preferred, cueId, autoPinnedMaster: true });
 		// No other output can sound (a MacBook with wired headphones in its jack).
 		return refuseCue(null, cueId);
 	}
@@ -1509,7 +1619,9 @@ export function audioContextSinkIdIsSupported(context: unknown): boolean {
 export function preferredAudioInputDeviceId(
 	devices: readonly Pick<MediaDeviceInfo, 'kind' | 'deviceId' | 'label'>[]
 ): string | null {
-	const inputs = devices.filter((device) => device.kind === 'audioinput' && device.deviceId.trim() !== '');
+	const inputs = devices.filter(
+		(device) => device.kind === 'audioinput' && device.deviceId.trim() !== ''
+	);
 	const safe = inputs.filter((device) => !inputLooksLikeHandsfree(device.label));
 	const builtIn = safe.find((device) => /macbook|built-in|internal microphone/i.test(device.label));
 	if (builtIn !== undefined) return builtIn.deviceId;
@@ -1557,13 +1669,15 @@ function _probeAcquisitionKind(): HeadphoneAcquisitionKind {
 	const selectAudioOutput =
 		typeof navigator !== 'undefined' &&
 		navigator.mediaDevices !== undefined &&
-		typeof (navigator.mediaDevices as Partial<_OutputSelectableMediaDevices>).selectAudioOutput === 'function';
+		typeof (navigator.mediaDevices as Partial<_OutputSelectableMediaDevices>).selectAudioOutput ===
+			'function';
 	return headphoneAcquisitionKind({ enumerateDevices, setSinkId, selectAudioOutput });
 }
 
 /** AUDFID-01: why `output_mode` changed. Only `operator` may enter split cue;
  * a rollback may only restore a split the operator chose. */
-export type OutputModeChangeReason = 'operator' | 'device_change' | 'cue_pick' | 'cue_pick_rollback';
+export type OutputModeChangeReason =
+	'operator' | 'device_change' | 'cue_pick' | 'cue_pick_rollback';
 
 /** AUDFID-01: the one writer of `output_mode`. Split cue is only ever the
  * operator's own choice (Tue 3 Nov 2026 the master silently went split_cable,
@@ -1578,7 +1692,9 @@ function _setOutputMode(mode: HeadphoneOutputMode, reason: OutputModeChangeReaso
 	const from = mixerState.headphones.output_mode;
 	if (reason === 'operator') _operatorChoseSplit = mode === 'split_cable';
 	if (mode === 'split_cable' && !_operatorChoseSplit) {
-		throw new Error(`split cue is only entered by the operator's own choice; refused a ${reason} switch from ${from}`);
+		throw new Error(
+			`split cue is only entered by the operator's own choice; refused a ${reason} switch from ${from}`
+		);
 	}
 	if (from === mode) return;
 	mixerState.headphones.output_mode = mode;
@@ -1587,12 +1703,15 @@ function _setOutputMode(mode: HeadphoneOutputMode, reason: OutputModeChangeReaso
 
 export function setHeadphoneOutputMode(mode: unknown): void {
 	assertHeadphoneOutputMode(mode);
+	const previousMode = mixerState.headphones.output_mode;
+	const refusalRevision = _routingRefusalRevision;
 	if (mode !== 'two_outputs') {
 		_clearHeadphoneSelection();
 	}
 	// The operator picked this mode; it is no longer CUEOUT-26's automatic split.
 	mixerState.headphones.split_reason = null;
 	_setOutputMode(mode, 'operator');
+	if (previousMode !== mode && mode !== 'two_outputs') _clearOutputRoutingRefusal(refusalRevision);
 	applyHeadphoneMix();
 }
 
@@ -1606,7 +1725,7 @@ export function setMultichannelMonitorActive(active: boolean): void {
 /** Insert the practice equal-power pair between master and mute so cue and
  * master share one destination clock. Does not create a second sink. */
 export function wirePracticeBlendIntoMasterPath(
-	masterGain: GainNode,
+	masterGain: AudioNode,
 	muteGain: GainNode,
 	nodes: HeadphoneNodes
 ): void {
@@ -1697,7 +1816,11 @@ function _headphoneError(operation: string, error: unknown): Error {
 }
 
 function _assertCurrentHeadphoneOperation(generation: number, nodes: HeadphoneNodes | null): void {
-	assertHeadphoneOwnership(generation, _headphoneGeneration, nodes === null || nodes === _headphoneNodes);
+	assertHeadphoneOwnership(
+		generation,
+		_headphoneGeneration,
+		nodes === null || nodes === _headphoneNodes
+	);
 }
 
 /** CUEOUT-22: the installed Mac app's native cue output, created on first
@@ -1850,7 +1973,10 @@ function _requireCueBridgeApi(mainContext: AudioContext): void {
 			'AudioContext.setSinkId is unavailable; cue monitor needs a pinnable AudioContext. Use Chrome for two-device cue.'
 		);
 	}
-	if (typeof AudioWorkletNode === 'undefined' || typeof mainContext.audioWorklet?.addModule !== 'function') {
+	if (
+		typeof AudioWorkletNode === 'undefined' ||
+		typeof mainContext.audioWorklet?.addModule !== 'function'
+	) {
 		throw _headphoneError(
 			'headphone output unsupported',
 			'AudioWorkletNode is unavailable; cue monitor needs an AudioWorklet bridge. Use Chrome for two-device cue.'
@@ -1945,7 +2071,10 @@ async function _restoreCueSink(
 ): Promise<void> {
 	try {
 		if (previousId === null) throw new Error('no previous cue device to restore');
-		await withHeadphoneOperationTimeout('cue restore setSinkId', ctx.setSinkId(browserSinkId(previousId)));
+		await withHeadphoneOperationTimeout(
+			'cue restore setSinkId',
+			ctx.setSinkId(browserSinkId(previousId))
+		);
 		holder.cueDeviceId = previousId;
 	} catch (restoreError) {
 		holder.cueDeviceId = null;
@@ -1965,7 +2094,12 @@ export async function failCueBridge(
 	side: 'sender' | 'receiver',
 	nodes: Pick<
 		HeadphoneNodes,
-		'bridgeSender' | 'bridgeReceiver' | 'bridgeInput' | 'cueContext' | 'cueDeviceId' | 'bridgeControl'
+		| 'bridgeSender'
+		| 'bridgeReceiver'
+		| 'bridgeInput'
+		| 'cueContext'
+		| 'cueDeviceId'
+		| 'bridgeControl'
 	> &
 		Partial<Pick<HeadphoneNodes, 'nativeCue'>>
 ): Promise<string> {
@@ -2011,7 +2145,8 @@ async function _closeCueContext(cueContext: AudioContext): Promise<void> {
 }
 
 async function _ensureCueBridge(mainContext: AudioContext, nodes: HeadphoneNodes): Promise<void> {
-	if (nodes.bridgeSender !== null && (nodes.cueContext !== null || nodes.nativeCue !== null)) return;
+	if (nodes.bridgeSender !== null && (nodes.cueContext !== null || nodes.nativeCue !== null))
+		return;
 	if (_cueBridgeReady !== null) {
 		await _cueBridgeReady;
 		return;
@@ -2079,7 +2214,9 @@ async function _ensureBoothBridge(mainContext: AudioContext, nodes: HeadphoneNod
 		return;
 	}
 	if (nativeCueSinkAvailable()) {
-		throw new Error('BOOTH output is unavailable in the Mac app because its native output bridge currently supports HEADPHONE CUE only.');
+		throw new Error(
+			'BOOTH output is unavailable in the Mac app because its native output bridge currently supports HEADPHONE CUE only.'
+		);
 	}
 	_requireCueBridgeApi(mainContext);
 	let ready: Promise<void> | null = null;
@@ -2133,12 +2270,15 @@ async function _applyBoothSink(deviceId: string, nodes: HeadphoneNodes): Promise
 	try {
 		await withHeadphoneOperationTimeout('booth setSinkId', sink.setSinkId(browserSinkId(deviceId)));
 		nodes.boothDeviceId = deviceId;
-		if (ctx.state === 'suspended') await withHeadphoneOperationTimeout('booth resume', ctx.resume());
+		if (ctx.state === 'suspended')
+			await withHeadphoneOperationTimeout('booth resume', ctx.resume());
 	} catch (error) {
 		nodes.boothDeviceId = null;
-		await withHeadphoneOperationTimeout('booth silence', ctx.suspend()).catch((silenceError: unknown) => {
-			recordPerfEvent('booth-silence-failed', _detail(silenceError), null, 'error');
-		});
+		await withHeadphoneOperationTimeout('booth silence', ctx.suspend()).catch(
+			(silenceError: unknown) => {
+				recordPerfEvent('booth-silence-failed', _detail(silenceError), null, 'error');
+			}
+		);
 		throw error;
 	}
 }
@@ -2150,7 +2290,10 @@ async function _ensureNativeCueBridge(
 	nodes: HeadphoneNodes,
 	native: NativeCueSinkClient
 ): Promise<void> {
-	if (typeof AudioWorkletNode === 'undefined' || typeof mainContext.audioWorklet?.addModule !== 'function') {
+	if (
+		typeof AudioWorkletNode === 'undefined' ||
+		typeof mainContext.audioWorklet?.addModule !== 'function'
+	) {
 		throw _headphoneError(
 			'headphone output unsupported',
 			'AudioWorkletNode is unavailable; the cue monitor needs an AudioWorklet bridge'
@@ -2186,7 +2329,9 @@ interface _OutputSelectableMediaDevices extends MediaDevices {
 
 function _requireHeadphoneOutputAcquisitionApi(): _OutputSelectableMediaDevices {
 	const mediaDevices = requireHeadphoneDeviceApi();
-	if (typeof (mediaDevices as Partial<_OutputSelectableMediaDevices>).selectAudioOutput !== 'function') {
+	if (
+		typeof (mediaDevices as Partial<_OutputSelectableMediaDevices>).selectAudioOutput !== 'function'
+	) {
 		throw _headphoneError(
 			'headphone output acquisition unsupported',
 			'navigator.mediaDevices.selectAudioOutput is unavailable'
@@ -2231,7 +2376,8 @@ function _stopHeadphoneLiveness(): void {
 function _readCueBridgeHealth(): { bufferMs: number; underrunCount: number } {
 	const nodes = _headphoneNodes;
 	const cue = nodes?.cueContext;
-	const bufferMs = cue === null || cue === undefined ? 0 : CueBridgeRing.bufferLatencyMs(cue.sampleRate);
+	const bufferMs =
+		cue === null || cue === undefined ? 0 : CueBridgeRing.bufferLatencyMs(cue.sampleRate);
 	let underrunCount = _bridgeUnderrunCount;
 	const control = nodes?.bridgeControl;
 	if (control !== null && control !== undefined) {
@@ -2267,7 +2413,12 @@ async function _rebindCueContext(cue: AudioContext, reason: 'dead' | 'stalled'):
 	try {
 		await withHeadphoneOperationTimeout('cue rebind suspend', cue.suspend());
 		await withHeadphoneOperationTimeout('cue rebind resume', cue.resume());
-		recordPerfEvent('headphone-output-rebind', `cue context re-bound after ${reason} output`, null, 'info');
+		recordPerfEvent(
+			'headphone-output-rebind',
+			`cue context re-bound after ${reason} output`,
+			null,
+			'info'
+		);
 	} catch (error) {
 		const detail = _detail(error);
 		recordPerfEvent('headphone-output-rebind-failed', `${reason}: ${detail}`, null, 'error');
@@ -2355,7 +2506,10 @@ async function _microphonePermissionState(): Promise<string | null> {
 }
 
 async function _unlockHeadphoneOutputLabels(mediaDevices: MediaDevices): Promise<void> {
-	const listed = await withHeadphoneOperationTimeout('enumerateDevices', mediaDevices.enumerateDevices());
+	const listed = await withHeadphoneOperationTimeout(
+		'enumerateDevices',
+		mediaDevices.enumerateDevices()
+	);
 	const audio = unlockAudioInputConstraints(listed, mixerState.headphones.selected_input_device_id);
 	const stream = await withHeadphoneOperationTimeout(
 		'getUserMedia',
@@ -2364,7 +2518,9 @@ async function _unlockHeadphoneOutputLabels(mediaDevices: MediaDevices): Promise
 	for (const track of stream.getTracks()) track.stop();
 }
 
-function _requireMasterSinkApi(context: AudioContext): AudioContext & { setSinkId: (sinkId: string) => Promise<void> } {
+function _requireMasterSinkApi(
+	context: AudioContext
+): AudioContext & { setSinkId: (sinkId: string) => Promise<void> } {
 	if (!audioContextSinkIdIsSupported(context)) {
 		mixerState.headphones.routes.master = {
 			state: 'unsupported',
@@ -2391,7 +2547,13 @@ async function _moveMasterSink(deviceId: string, context: AudioContext): Promise
 		// is pinned by making the device the default; the shell puts it back if
 		// macOS moves the default (a headphone plug, a Bluetooth reconnect)
 		// while the pin holds (CUEOUT-09 P0).
-		await _awaitMasterMove('native master select', native.setMaster(deviceId), deviceId, context, generation);
+		await _awaitMasterMove(
+			'native master select',
+			native.setMaster(deviceId),
+			deviceId,
+			context,
+			generation
+		);
 		if (generation === _headphoneGeneration) _landedMasterSinkId = deviceId;
 		return;
 	}
@@ -2421,7 +2583,12 @@ async function _awaitMasterMove(
 	}
 }
 
-function _settleLateMasterMove(move: Promise<unknown>, deviceId: string, context: AudioContext, generation: number): void {
+function _settleLateMasterMove(
+	move: Promise<unknown>,
+	deviceId: string,
+	context: AudioContext,
+	generation: number
+): void {
 	if (generation !== _headphoneGeneration) return;
 	_lateMasterMovesInFlight += 1;
 	let counted = true;
@@ -2445,7 +2612,11 @@ function _settleLateMasterMove(move: Promise<unknown>, deviceId: string, context
 		release();
 		// Landed late on the MAIN still shown: nothing to move back, but the
 		// repeated move may have left the room `running` on a dead stream.
-		if (generation === _headphoneGeneration && _masterMovesPending() === 0 && _shownMasterTarget() === deviceId) {
+		if (
+			generation === _headphoneGeneration &&
+			_masterMovesPending() === 0 &&
+			_shownMasterTarget() === deviceId
+		) {
 			void _reopenCountedRoom(context);
 			return;
 		}
@@ -2482,7 +2653,10 @@ async function _applyMasterSink(deviceId: string, context: AudioContext): Promis
  * plays on the system default, so a late move off it is corrected back there.
  * (The Mac shell's default is its pin.) */
 function _shownMasterTarget(): string | null {
-	return mixerState.headphones.selected_master_output_device_id ?? (nativeCueSinkAvailable() ? null : 'default');
+	return (
+		mixerState.headphones.selected_master_output_device_id ??
+		(nativeCueSinkAvailable() ? null : 'default')
+	);
 }
 
 function _reassertShownMasterSink(movedId: string | null, context: AudioContext): void {
@@ -2556,7 +2730,11 @@ function _reassertShownMasterSink(movedId: string | null, context: AudioContext)
  * teardown disposed the client awaiting its reply (and the shell applied its
  * set_master before the replacement's own pick, which was sent later).
  */
-function _correctLateSinkMove(movedId: string | null, context: AudioContext, generation: number): void {
+function _correctLateSinkMove(
+	movedId: string | null,
+	context: AudioContext,
+	generation: number
+): void {
 	if (generation === _headphoneGeneration) _reassertShownMasterSink(movedId, context);
 }
 
@@ -2583,7 +2761,8 @@ async function _reopenCountedRoom(context: AudioContext): Promise<void> {
 		endMainMove();
 		if (generation === _headphoneGeneration) _settleDeferredReassert();
 	}
-	if (failure !== null && generation === _headphoneGeneration && serial === _masterSelectSerial) _publishReopenFailure(failure);
+	if (failure !== null && generation === _headphoneGeneration && serial === _masterSelectSerial)
+		_publishReopenFailure(failure);
 }
 
 /** Suspend and resume the room so the browser reopens a dead stream; null on
@@ -2599,7 +2778,8 @@ async function _reopenRoomOutput(context: AudioContext): Promise<string | null> 
 		// one landing after a teardown or a newer pick says nothing of that room.
 		if (failure === null && generation === _headphoneGeneration && serial === _masterSelectSerial) {
 			// The room reopened, so a retry error still shown no longer holds.
-			if (_mainReopenError !== null && mixerState.headphones.error === _mainReopenError) mixerState.headphones.error = null;
+			if (_mainReopenError !== null && mixerState.headphones.error === _mainReopenError)
+				mixerState.headphones.error = null;
 			_mainReopenError = null;
 		}
 		return failure;
@@ -2616,13 +2796,15 @@ function _detail(error: unknown): string {
 /** Record a failure a superseded pick hit (none when null); the newer pick
  * owns the menu and the room, so nothing is shown. */
 function _logSupersededPick(detail: string | null): void {
-	if (detail !== null) recordPerfEvent('master-output-select-superseded-failure', detail, null, 'warn');
+	if (detail !== null)
+		recordPerfEvent('master-output-select-superseded-failure', detail, null, 'warn');
 }
 
 /** Record and show a reopen failure. Callers check their pick is current first. */
 function _publishReopenFailure(detail: string, recorded = false): void {
 	if (!recorded) recordPerfEvent('master-output-reopen-failed', detail, null, 'error');
-	mixerState.headphones.error = _mainReopenError = `Audio stayed silent after the output change (${detail}). Pick the device again.`;
+	mixerState.headphones.error =
+		_mainReopenError = `Audio stayed silent after the output change (${detail}). Pick the device again.`;
 }
 
 /**
@@ -2632,7 +2814,10 @@ function _publishReopenFailure(detail: string, recorded = false): void {
  * after its sink lands (`applyCueSinkTransaction`).
  */
 export async function silenceVanishedCueOutput(
-	nodes: (Pick<HeadphoneNodes, 'cueContext'> & Partial<Pick<HeadphoneNodes, 'nativeCue' | 'cueDeviceId'>>) | null,
+	nodes:
+		| (Pick<HeadphoneNodes, 'cueContext'> &
+				Partial<Pick<HeadphoneNodes, 'nativeCue' | 'cueDeviceId'>>)
+		| null,
 	/** Given the close or suspend itself, which may outlive the timeout. */
 	track?: (underlying: Promise<unknown>) => void
 ): Promise<void> {
@@ -2714,8 +2899,15 @@ async function _reapplyPinnedSinks(
 	if (plan.clearBooth) {
 		_outputMoveStarted();
 		const nodes = _headphoneNodes;
-		if (nodes?.boothContext !== null && nodes?.boothContext !== undefined && nodes.boothContext.state === 'running') {
-			await withHeadphoneOperationTimeout('booth suspend after device vanished', nodes.boothContext.suspend());
+		if (
+			nodes?.boothContext !== null &&
+			nodes?.boothContext !== undefined &&
+			nodes.boothContext.state === 'running'
+		) {
+			await withHeadphoneOperationTimeout(
+				'booth suspend after device vanished',
+				nodes.boothContext.suspend()
+			);
 		}
 		if (nodes !== null) nodes.boothDeviceId = null;
 		mixerState.booth.route = { state: 'default', selected: false };
@@ -2744,7 +2936,9 @@ async function _repinMasterSink(deviceId: string, context: AudioContext): Promis
 	// A newer device change retires it too, even one that moves no MAIN (it
 	// cleared MAIN to the system default, say).
 	const superseded = (): boolean =>
-		serial !== _masterSelectSerial || repin !== _masterRepinSerial || refresh !== _outputRefreshSerial;
+		serial !== _masterSelectSerial ||
+		repin !== _masterRepinSerial ||
+		refresh !== _outputRefreshSerial;
 	const endMainMove = _beginMasterMove();
 	let moved = false;
 	try {
@@ -2781,6 +2975,23 @@ async function _repinMasterSink(deviceId: string, context: AudioContext): Promis
 	if (reopenFailure !== null) _publishReopenFailure(reopenFailure);
 }
 
+/** Issue #10092: `source` summed to mono (L and R halves at 0.5) into a gain that starts closed. */
+function _monoSum(context: AudioContext, source: AudioNode): GainNode {
+	const splitter = context.createChannelSplitter(2);
+	const left = context.createGain();
+	const right = context.createGain();
+	const out = context.createGain();
+	left.gain.value = 0.5;
+	right.gain.value = 0.5;
+	out.gain.value = 0;
+	source.connect(splitter);
+	splitter.connect(left, 0, 0);
+	splitter.connect(right, 1, 0);
+	left.connect(out);
+	right.connect(out);
+	return out;
+}
+
 /** Build the monitor graph once and hand it back so the engine can wire the
  * per-channel cue gains into `cueSum`. Idempotent: the engine calls it on
  * every graph build and every headphone selection. */
@@ -2789,6 +3000,8 @@ export function ensureHeadphoneGraph(context: AudioContext, masterGain: GainNode
 	if (_headphoneNodes !== null) return _headphoneNodes;
 	const cueSum = context.createGain();
 	const masterMonitor = context.createGain();
+	const masterCue = context.createGain();
+	masterCue.gain.value = 0;
 	const cueMix = context.createGain();
 	const masterMix = context.createGain();
 	const level = context.createGain();
@@ -2830,6 +3043,17 @@ export function ensureHeadphoneGraph(context: AudioContext, masterGain: GainNode
 	cueSum.connect(cueMix);
 	masterGain.connect(masterMonitor);
 	masterMonitor.connect(masterMix);
+	// Issue #10088: MASTER CUE taps the master bus into the cue sum (closed until switched on).
+	masterGain.connect(masterCue);
+	masterCue.connect(cueSum);
+	// Issue #10092 MONO SPLIT legs: a mono sum (the two halves at 0.5) of cue to L and of master to R,
+	// closed until the switch opens them; the stereo cueMix / masterMix close instead.
+	const monoCueGain = _monoSum(context, cueSum);
+	const monoMasterGain = _monoSum(context, masterMonitor);
+	const monoSplitMerger = context.createChannelMerger(2);
+	monoCueGain.connect(monoSplitMerger, 0, 0);
+	monoMasterGain.connect(monoSplitMerger, 0, 1);
+	monoSplitMerger.connect(level);
 	cueMix.connect(level);
 	masterMix.connect(level);
 	level.connect(delay);
@@ -2854,6 +3078,10 @@ export function ensureHeadphoneGraph(context: AudioContext, masterGain: GainNode
 	_headphoneNodes = {
 		cueSum,
 		masterMonitor,
+		masterCue,
+		monoCueGain,
+		monoMasterGain,
+		monoSplitMerger,
 		cueMix,
 		masterMix,
 		level,
@@ -2977,6 +3205,8 @@ function _disposeHeadphoneGraph(): void {
 /** Route teardown: retire every in-flight operation, then release the graph. */
 export function disposeHeadphoneMonitor(): void {
 	_headphoneGeneration += 1;
+	_routingRefusalRevision += 1;
+	mixerState.headphones.routing_refusal = null;
 	_lastMonitorSource = undefined;
 	_rememberedCueId = null;
 	_cueClearedByOperator = false;
@@ -3015,7 +3245,9 @@ export function releaseHeadphoneGraphOfFailedBuild(): void {
 function _outputPinningIsSupported(): boolean {
 	// CUEOUT-22: the Mac app pins both outputs natively, without setSinkId.
 	if (nativeCueSinkAvailable()) return true;
-	return typeof AudioContext !== 'undefined' && audioContextSinkIdIsSupported(AudioContext.prototype);
+	return (
+		typeof AudioContext !== 'undefined' && audioContextSinkIdIsSupported(AudioContext.prototype)
+	);
 }
 
 let _ioDeviceAccessAttempts = 0;
@@ -3049,14 +3281,21 @@ export function publishIoDeviceAccessFailure(
 	}
 }
 
-function _savedOutputs(): { master: SavedIoDevice | null; cue: SavedIoDevice | null; booth: SavedIoDevice | null } {
+function _savedOutputs(): {
+	master: SavedIoDevice | null;
+	cue: SavedIoDevice | null;
+	booth: SavedIoDevice | null;
+} {
 	return loadMixerConfig().saved_outputs;
 }
 
 /** Remember the operator's pick by id and name, so a later session can say
  * what became of it. `null` forgets the role. */
 function _rememberSavedOutput(role: 'master' | 'cue' | 'booth', deviceId: string | null): void {
-	const listed = deviceId === null ? undefined : mixerState.headphones.outputs.find((output) => output.id === deviceId);
+	const listed =
+		deviceId === null
+			? undefined
+			: mixerState.headphones.outputs.find((output) => output.id === deviceId);
 	persistMixerConfig({
 		saved_outputs: {
 			..._savedOutputs(),
@@ -3068,7 +3307,10 @@ function _rememberSavedOutput(role: 'master' | 'cue' | 'booth', deviceId: string
 export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Promise<void> {
 	if (monitorSource !== undefined) _lastMonitorSource = monitorSource;
 	const generation = _headphoneGeneration;
-	const refresh = ++_outputRefreshSerial;
+	const refreshStartedAt = _outputRefreshSerial;
+	const previousOutputs = mixerState.headphones.outputs;
+	const previousInputs = mixerState.headphones.inputs;
+	const previousNativeRoom = _nativeRoomOutputId;
 	const native = nativeCueSinkAvailable() ? await _nativeSink() : null;
 	let mediaDevices: MediaDevices | null = null;
 	if (native === null) {
@@ -3098,8 +3340,12 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 			nativeRoom = room === undefined ? null : nativeDeviceId(room.uid);
 			mixerState.headphones.supported = true;
 			devices =
-				typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.enumerateDevices === 'function'
-					? await withHeadphoneOperationTimeout('enumerateDevices', navigator.mediaDevices.enumerateDevices())
+				typeof navigator !== 'undefined' &&
+				typeof navigator.mediaDevices?.enumerateDevices === 'function'
+					? await withHeadphoneOperationTimeout(
+							'enumerateDevices',
+							navigator.mediaDevices.enumerateDevices()
+						)
 					: [];
 			_assertCurrentHeadphoneOperation(generation, null);
 			permission = await _microphonePermissionState();
@@ -3133,7 +3379,7 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 	} catch (error) {
 		_assertCurrentHeadphoneOperation(generation, null);
 		// A newer refresh owns the listing; this one's failure is out of date.
-		if (refresh !== _outputRefreshSerial) return;
+		if (refreshStartedAt !== _outputRefreshSerial) return;
 		if (ioOperationTimedOut(error)) {
 			// IOPIN-5369 / OPEN-DJ-BE-77: a hung list is the named `timeout` panel
 			// state. `_headphoneError` records headphone-diagnostic at `error`,
@@ -3149,7 +3395,19 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 	// Device changes start refreshes without awaiting earlier ones, so a slow
 	// listing can return after a newer one: its snapshot is out of date, and
 	// publishing it would move the routes back past the latest device change.
-	if (refresh !== _outputRefreshSerial) return;
+	if (refreshStartedAt !== _outputRefreshSerial) return;
+	if (
+		_headphoneListingUnchanged(
+			previousOutputs,
+			previousInputs,
+			listing,
+			previousNativeRoom,
+			nativeRoom
+		)
+	) {
+		return;
+	}
+	const refresh = ++_outputRefreshSerial;
 	if (nativeRoom !== undefined) _nativeRoomOutputId = nativeRoom;
 	mixerState.headphones.outputs = listing.outputs;
 	mixerState.headphones.inputs = listing.inputs;
@@ -3157,6 +3415,31 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 	const previousMasterId = mixerState.headphones.selected_master_output_device_id;
 	const previousCueId = mixerState.headphones.selected_output_device_id;
 	const previousBoothId = mixerState.booth.selected_output_device_id;
+	const previousInputId = mixerState.headphones.selected_input_device_id;
+	if (previousMasterId !== null && !listing.outputs.some((output) => output.id === previousMasterId)) {
+		_setRoutingRefusal({
+			bus: 'master',
+			device_id: previousMasterId,
+			message: _staleDeviceMessage('master', previousMasterId),
+			code: 'invalid'
+		});
+	}
+	if (previousCueId !== null && !listing.outputs.some((output) => output.id === previousCueId)) {
+		_setRoutingRefusal({
+			bus: 'cue',
+			device_id: previousCueId,
+			message: _staleDeviceMessage('cue', previousCueId),
+			code: 'invalid'
+		});
+	}
+	if (previousInputId !== null && !listing.inputs.some((input) => input.id === previousInputId)) {
+		_setRoutingRefusal({
+			bus: 'input',
+			device_id: previousInputId,
+			message: _staleDeviceMessage('input', previousInputId),
+			code: 'invalid'
+		});
+	}
 	if (previousCueId !== null) _rememberedCueId = previousCueId;
 	if (previousBoothId !== null) _rememberedBoothId = previousBoothId;
 	const reconciled = reconcileHeadphoneOutputRefresh(
@@ -3192,7 +3475,8 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 		mixerState.headphones.routes.master = { state: 'default', selected: false };
 		// The live room may still be bound to the vanished sink: move it to the
 		// system default (counted, reopened, failed closed) before a Test trusts it.
-		if (shownMasterBefore !== null && _outputContext !== null) _reassertShownMasterSink(_landedMasterSinkId, _outputContext);
+		if (shownMasterBefore !== null && _outputContext !== null)
+			_reassertShownMasterSink(_landedMasterSinkId, _outputContext);
 	}
 	const cueSafeForRestore = rememberedCueIdForRestore({
 		outputs: mixerState.headphones.outputs,
@@ -3227,13 +3511,17 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 	}
 	const inputStillPresent =
 		mixerState.headphones.selected_input_device_id !== null &&
-		mixerState.headphones.inputs.some((input) => input.id === mixerState.headphones.selected_input_device_id)
+		mixerState.headphones.inputs.some(
+			(input) => input.id === mixerState.headphones.selected_input_device_id
+		)
 			? mixerState.headphones.selected_input_device_id
 			: null;
 	mixerState.headphones.selected_input_device_id =
 		inputStillPresent ?? preferredAudioInputDeviceId(devices);
 	// A failed reopen's retry error stands until a reopen succeeds.
 	mixerState.headphones.error = _mainReopenError;
+	// A device change that cleared CUE must update what a failing pick rolls back to.
+	if (_cuePicksInFlight === 0) _noteLandedCue();
 	_ioDeviceAccessAttempts += 1;
 	const access = ioDeviceAccessForListing({
 		listing,
@@ -3260,18 +3548,27 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 		autoPinnedMaster: assignment.autoPinnedMaster
 	});
 	if (repaired !== null) {
-		const label = (id: string): string => mixerState.headphones.outputs.find((output) => output.id === id)?.label ?? id;
+		const label = (id: string): string =>
+			mixerState.headphones.outputs.find((output) => output.id === id)?.label ?? id;
 		const message = `MAIN output was on the headphone CUE device ${label(repaired.from)}; moved MAIN to ${label(repaired.to)} so the room can hear the mix.`;
 		access.notices.push(message);
 		recordPerfEvent('main-output-repaired-from-cue', message, null, 'warn');
 	}
 	if (assignment.cueRefusal !== undefined) {
-		access.notices.push(assignment.cueRefusal);
-		recordPerfEvent('cue-refused-same-device', assignment.cueRefusal, null, 'warn');
+		_setRoutingRefusal({
+			bus: 'cue',
+			device_id: previousCueId ?? mixerState.headphones.selected_master_output_device_id ?? '',
+			message: assignment.cueRefusal,
+			code: 'invalid'
+		}, true);
 	}
 	if (assignment.boothRefusal !== undefined) {
-		access.notices.push(assignment.boothRefusal);
-		recordPerfEvent('booth-refused-same-device', assignment.boothRefusal, null, 'warn');
+		_setRoutingRefusal({
+			bus: 'booth',
+			device_id: previousBoothId ?? '',
+			message: assignment.boothRefusal,
+			code: 'invalid'
+		}, true);
 	}
 	mixerState.headphones.device_access = access;
 	applyHeadphoneMix();
@@ -3306,7 +3603,10 @@ export async function acquireHeadphoneOutput(monitorSource: MonitorSource): Prom
 			_assertCurrentHeadphoneOperation(generation, null);
 			// A declined or absent microphone only leaves the inputs unnamed: the
 			// outputs are already named, so cue picking below still runs.
-			if (mixerState.headphones.device_access.status !== 'listed' && (await _unlockWebviewInputs(generation))) {
+			if (
+				mixerState.headphones.device_access.status !== 'listed' &&
+				(await _unlockWebviewInputs(generation))
+			) {
 				await refreshHeadphoneOutputs(monitorSource);
 				_assertCurrentHeadphoneOperation(generation, null);
 			}
@@ -3461,7 +3761,10 @@ async function _unlockWebviewInputs(generation: number): Promise<boolean> {
 	return true;
 }
 
-async function _autoSelectSoleBluetoothCue(monitorSource: MonitorSource, generation: number): Promise<void> {
+async function _autoSelectSoleBluetoothCue(
+	monitorSource: MonitorSource,
+	generation: number
+): Promise<void> {
 	const candidate = cueOutputAutoSelectCandidate(
 		mixerState.headphones.outputs,
 		mixerState.headphones.selected_output_device_id
@@ -3476,10 +3779,10 @@ async function _autoSelectSoleBluetoothCue(monitorSource: MonitorSource, generat
 function _assertCueNotOnMainOutput(cueId: string): void {
 	const boothId = mixerState.booth.selected_output_device_id;
 	if (boothId !== null && sameOutputDevice(mixerState.headphones.outputs, boothId, cueId)) {
-		const label = mixerState.headphones.outputs.find((output) => output.id === boothId)?.label ?? boothId;
+		const label =
+			mixerState.headphones.outputs.find((output) => output.id === boothId)?.label ?? boothId;
 		const refusal = sameDeviceBoothRefusalText('HEADPHONE CUE', label);
-		recordPerfEvent('cue-refused-same-device-as-booth', refusal, null, 'warn');
-		throw new Error(refusal);
+		_refuseRouting('cue', cueId, refusal);
 	}
 	const assignment = dualSinkAssignment({
 		outputs: mixerState.headphones.outputs,
@@ -3488,12 +3791,15 @@ function _assertCueNotOnMainOutput(cueId: string): void {
 		currentRoomId: _nativeCueSink === null ? undefined : _nativeRoomOutputId
 	});
 	if (assignment.cueRefusal === undefined) return;
-	recordPerfEvent('cue-refused-same-device', assignment.cueRefusal, null, 'warn');
-	throw new Error(assignment.cueRefusal);
+	_refuseRouting('cue', cueId, assignment.cueRefusal);
 }
 
 /** CUEOUT-13: pin or clear the independent room-mix BOOTH sink. */
-export async function selectBoothOutput(deviceId: string, monitorSource: MonitorSource): Promise<void> {
+export async function selectBoothOutput(
+	deviceId: string,
+	monitorSource: MonitorSource
+): Promise<void> {
+	const refusalRevision = _routingRefusalRevision;
 	if (typeof deviceId !== 'string') throw new TypeError('booth output device id must be a string');
 	if (deviceId === '') {
 		const ctx = _headphoneNodes?.boothContext ?? null;
@@ -3509,12 +3815,19 @@ export async function selectBoothOutput(deviceId: string, monitorSource: Monitor
 		_rememberSavedOutput('booth', null);
 		return;
 	}
-	if (deviceId.trim() === '') throw new TypeError('booth output device id must be empty or non-blank');
+	if (deviceId.trim() === '')
+		throw new TypeError('booth output device id must be empty or non-blank');
 	if (nativeCueSinkAvailable()) {
-		throw new Error('BOOTH output is unavailable in the Mac app because its native output bridge currently supports HEADPHONE CUE only.');
+		_refuseRouting(
+			'booth',
+			deviceId,
+			'BOOTH output is unavailable in the Mac app because its native output bridge currently supports HEADPHONE CUE only.',
+			'unsupported'
+		);
 	}
 	_requireOutputSelectionApi();
 	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
+	_assertListedDevice('booth', deviceId, mixerState.headphones.outputs);
 	const assignment = dualSinkAssignment({
 		outputs: mixerState.headphones.outputs,
 		selectedCueId: mixerState.headphones.selected_output_device_id,
@@ -3522,8 +3835,7 @@ export async function selectBoothOutput(deviceId: string, monitorSource: Monitor
 		selectedBoothId: deviceId
 	});
 	if (assignment.boothRefusal !== undefined) {
-		recordPerfEvent('booth-refused-same-device', assignment.boothRefusal, null, 'warn');
-		throw new Error(assignment.boothRefusal);
+		_refuseRouting('booth', deviceId, assignment.boothRefusal);
 	}
 	const previous = mixerState.booth.selected_output_device_id;
 	const { context, masterGain } = monitorSource();
@@ -3536,6 +3848,7 @@ export async function selectBoothOutput(deviceId: string, monitorSource: Monitor
 		_rememberedBoothId = deviceId;
 		_boothClearedByOperator = false;
 		_rememberSavedOutput('booth', deviceId);
+		_clearRoutingRefusal('booth', refusalRevision);
 		_lastMonitorSource = monitorSource;
 	} catch (error) {
 		mixerState.booth.selected_output_device_id = previous;
@@ -3552,12 +3865,15 @@ export async function selectHeadphoneOutput(
 	const previousId = mixerState.headphones.selected_output_device_id;
 	const previousActive = mixerState.headphones.active;
 	const previousMode = mixerState.headphones.output_mode;
+	const refusalRevision = _routingRefusalRevision;
+	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
+	_assertListedDevice('cue', deviceId, mixerState.headphones.outputs);
+	_assertCueNotOnMainOutput(deviceId);
 	// AIRPLAY-MAIN-01: refused before the try, like CUEOUT-26's MAIN refusal,
 	// so the live CUE route is never marked failed by a pick that cannot work.
-	assertCueNotWirelessDelayed(deviceId, mixerState.headphones.outputs);
-	// AUDFID-01: a CUE on MAIN's own output is refused the same way: the mode
-	// stays what it was (stereo two outputs or practice), never split cue.
-	_assertCueNotOnMainOutput(deviceId);
+	_refuseRoutingOnThrow('cue', deviceId, () =>
+		assertCueNotWirelessDelayed(deviceId, mixerState.headphones.outputs)
+	);
 	let nodes: HeadphoneNodes | null = null;
 	/** This pick's CUE serial; null until it is a pick (validated, not a no-op). */
 	let cueSerial: number | null = null;
@@ -3573,6 +3889,7 @@ export async function selectHeadphoneOutput(
 		if (plan.skip) {
 			const live = _headphoneNodes;
 			if (live !== null && mixerState.headphones.active) _startHeadphoneLiveness(live);
+			_clearRoutingRefusal('cue', refusalRevision);
 			return;
 		}
 		// The first of overlapping picks notes what it found; later ones keep
@@ -3606,8 +3923,7 @@ export async function selectHeadphoneOutput(
 					await selectMasterOutput(assignment.masterId, monitorSource);
 					_assertCurrentHeadphoneOperation(generation, nodes);
 				} catch (error) {
-					mixerState.headphones.error =
-						_detail(error);
+					mixerState.headphones.error = _detail(error);
 				}
 			}
 		})();
@@ -3630,7 +3946,11 @@ export async function selectHeadphoneOutput(
 		applyHeadphoneMix();
 		_lastMonitorSource = monitorSource;
 		_startHeadphoneLiveness(nodes);
+		_clearRoutingRefusal('cue', refusalRevision);
 	} catch (error) {
+		if (cueSerial === null) {
+			throw error;
+		}
 		if (cueSuperseded()) {
 			recordPerfEvent('cue-output-select-superseded-failure', _detail(error), null, 'warn');
 			return;
@@ -3717,8 +4037,10 @@ function _reconcileCueSink(): void {
 	if (shown === null || !mixerState.headphones.active) {
 		// A split, or a CUE that is not playing: no second output may sound.
 		const mute = shown !== null || mixerState.headphones.output_mode === 'split_cable';
-		if (mute && native !== null && nodes.cueDeviceId !== null) void _closeNativeCueAsWork(nodes, native).catch(fail);
-		else if (mute && ctx !== null && ctx.state === 'running') void _suspendCueAsWork(ctx).catch(fail);
+		if (mute && native !== null && nodes.cueDeviceId !== null)
+			void _closeNativeCueAsWork(nodes, native).catch(fail);
+		else if (mute && ctx !== null && ctx.state === 'running')
+			void _suspendCueAsWork(ctx).catch(fail);
 		return;
 	}
 	// On the CUE shown and sounding: nothing to correct. One a stale suspend
@@ -3742,17 +4064,22 @@ export async function selectMasterOutput(
 ): Promise<void> {
 	const generation = _headphoneGeneration;
 	const previousId = mixerState.headphones.selected_master_output_device_id;
+	const refusalRevision = _routingRefusalRevision;
+	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
+	_assertListedDevice('master', deviceId, mixerState.headphones.outputs);
 	// CUEOUT-26: refused before the try, so a refusal never marks the live
 	// MAIN route failed; the current MAIN keeps playing. A refusal is not a
 	// pick, so it takes no serial and supersedes nothing.
-	assertMasterCanSound(deviceId, mixerState.headphones.outputs);
+	_refuseRoutingOnThrow('master', deviceId, () =>
+		assertMasterCanSound(deviceId, mixerState.headphones.outputs)
+	);
 	const cueId = mixerState.headphones.selected_output_device_id;
 	const boothId = mixerState.booth.selected_output_device_id;
 	if (boothId !== null && sameOutputDevice(mixerState.headphones.outputs, deviceId, boothId)) {
-		const label = mixerState.headphones.outputs.find((output) => output.id === boothId)?.label ?? boothId;
+		const label =
+			mixerState.headphones.outputs.find((output) => output.id === boothId)?.label ?? boothId;
 		const refusal = sameDeviceBoothRefusalText('MAIN', label);
-		recordPerfEvent('master-refused-same-device-as-booth', refusal, null, 'warn');
-		throw new Error(refusal);
+		_refuseRouting('master', deviceId, refusal);
 	}
 	if (
 		mixerState.headphones.output_mode === 'two_outputs' &&
@@ -3762,10 +4089,10 @@ export async function selectMasterOutput(
 		// CUEOUT-25 / AUDFID-01: MAIN on the CUE's own output is refused before
 		// the try, so the live MAIN route is never failed and keeps playing. It
 		// is never turned into split cue: that is only the operator's own mode.
-		const label = mixerState.headphones.outputs.find((output) => output.id === cueId)?.label ?? cueId;
-		const refusal = sameDeviceCueRefusalText(label);
-		recordPerfEvent('master-refused-same-device', refusal, null, 'warn');
-		throw new Error(refusal);
+		const label =
+			mixerState.headphones.outputs.find((output) => output.id === cueId)?.label ?? cueId;
+		const refusal = sameDeviceCueRefusalText(label, 'MAIN');
+		_refuseRouting('master', deviceId, refusal);
 	}
 	// Ordering: validate, THEN take the serial, THEN cause side effects. After
 	// every await the pick asks whether it is still current BEFORE it publishes
@@ -3833,14 +4160,20 @@ export async function selectMasterOutput(
 			_assertCurrentHeadphoneOperation(generation, null);
 			// Each failure is recorded as itself; the re-assert's is shown first,
 			// since a reopen cannot help a room still pinned to the wrong default.
-			if (failure !== null) recordPerfEvent('master-output-reassert-failed', failure, null, 'error');
-			if (reopenFailure !== null) recordPerfEvent('master-output-reopen-failed', reopenFailure, null, 'error');
-			const shown = failure !== null && reopenFailure !== null ? `${failure}; reopen: ${reopenFailure}` : (failure ?? reopenFailure);
+			if (failure !== null)
+				recordPerfEvent('master-output-reassert-failed', failure, null, 'error');
+			if (reopenFailure !== null)
+				recordPerfEvent('master-output-reopen-failed', reopenFailure, null, 'error');
+			const shown =
+				failure !== null && reopenFailure !== null
+					? `${failure}; reopen: ${reopenFailure}`
+					: (failure ?? reopenFailure);
 			if (shown !== null) {
 				_publishReopenFailure(shown, true);
 			} else {
 				_publishMasterSink(context);
 				mixerState.headphones.error = null;
+				_clearRoutingRefusal('master', refusalRevision);
 			}
 			return;
 		}
@@ -3873,7 +4206,9 @@ export async function selectMasterOutput(
 		if (reopenFailure === null) mixerState.headphones.error = null;
 		else _publishReopenFailure(reopenFailure);
 		_rememberSavedOutput('master', deviceId);
+		if (reopenFailure === null) _clearRoutingRefusal('master', refusalRevision);
 	} catch (error) {
+		if (error instanceof IoRoutingRefusalError) throw error;
 		if (serial !== null && superseded()) {
 			logSuperseded(_detail(error));
 			// This move failed, so a correction an older landing deferred
@@ -3909,20 +4244,23 @@ export async function selectMasterOutput(
 
 export async function selectAudioInput(deviceId: string): Promise<void> {
 	const generation = _headphoneGeneration;
+	const refusalRevision = _routingRefusalRevision;
 	try {
-		requireHeadphoneDeviceApi();
 		assertHeadphoneOutputSelection(deviceId, mixerState.headphones.inputs);
+		_assertListedDevice('input', deviceId, mixerState.headphones.inputs);
+		requireHeadphoneDeviceApi();
 		_assertCurrentHeadphoneOperation(generation, null);
 		mixerState.headphones.selected_input_device_id = deviceId;
 		const chosen = mixerState.headphones.inputs.find((input) => input.id === deviceId);
 		if (chosen !== undefined && inputLooksLikeHandsfree(chosen.label)) {
-			mixerState.headphones.error =
-				'audio input looks like a headphone or handsfree mic; that can collapse Bluetooth to HFP and drop quality';
+			mixerState.headphones.error = HANDSFREE_INPUT_NOTICE;
 		} else {
 			mixerState.headphones.error = null;
 		}
+		_clearRoutingRefusal('input', refusalRevision);
 	} catch (error) {
 		_assertCurrentHeadphoneOperation(generation, null);
+		if (error instanceof IoRoutingRefusalError) throw error;
 		throw _headphoneError('audio input selection failed', error);
 	}
 }
@@ -3949,9 +4287,12 @@ export function launchOutputRestorePlan(args: {
 	mainIsSystemOutput: boolean;
 }): LaunchOutputRestorePlan {
 	const { master, cue } = args.saved;
-	if (master === null || cue === null) return { kind: 'skip', reason: 'no saved MAIN and CUE pair' };
-	if (!args.listed) return { kind: 'skip', reason: 'the device list is not readable without opening an input' };
-	const present = (device: SavedIoDevice): boolean => args.outputs.some((output) => output.id === device.id);
+	if (master === null || cue === null)
+		return { kind: 'skip', reason: 'no saved MAIN and CUE pair' };
+	if (!args.listed)
+		return { kind: 'skip', reason: 'the device list is not readable without opening an input' };
+	const present = (device: SavedIoDevice): boolean =>
+		args.outputs.some((output) => output.id === device.id);
 	const missing = [master, cue].filter((device) => !present(device));
 	if (missing.length > 0) return { kind: 'practice', missing };
 	return { kind: 'restore', master, cue, moveMain: !args.mainIsSystemOutput };
@@ -3970,9 +4311,16 @@ let _launchRestoreRan = false;
 /** Where the room was before the launch restore moved it, for Undo. */
 let _roomBeforeLaunchRestore: string | null = null;
 
-function _publishLaunchRestore(state: NonNullable<typeof mixerState.headphones.launch_restore>): void {
+function _publishLaunchRestore(
+	state: NonNullable<typeof mixerState.headphones.launch_restore>
+): void {
 	mixerState.headphones.launch_restore = state;
-	recordPerfEvent('launch-output-restore', `${state.status}: ${state.message}`, null, state.status === 'failed' ? 'error' : 'info');
+	recordPerfEvent(
+		'launch-output-restore',
+		`${state.status}: ${state.message}`,
+		null,
+		state.status === 'failed' ? 'error' : 'info'
+	);
 }
 
 /** AUDFID-05: run once per session, after the mount listing. Never opens an
@@ -3989,18 +4337,31 @@ export async function restoreSavedOutputsAtLaunch(monitorSource: MonitorSource):
 	const savedBooth = _savedOutputs().booth;
 	switch (plan.kind) {
 		case 'skip':
-			_publishLaunchRestore({ status: 'skipped', message: plan.reason, main_label: null, cue_label: null, missing: [] });
+			_publishLaunchRestore({
+				status: 'skipped',
+				message: plan.reason,
+				main_label: null,
+				cue_label: null,
+				missing: []
+			});
 			return;
 		case 'practice': {
 			// The default launch mode is already practice; the saved picks are kept
 			// so the devices come back once they are connected and picked again.
 			const message = launchMissingText(plan.missing);
-			_publishLaunchRestore({ status: 'practice', message, main_label: null, cue_label: null, missing: plan.missing.map((d) => d.label || d.id) });
+			_publishLaunchRestore({
+				status: 'practice',
+				message,
+				main_label: null,
+				cue_label: null,
+				missing: plan.missing.map((d) => d.label || d.id)
+			});
 			pushToast(message, 'warn');
 			return;
 		}
 		case 'restore': {
-			_roomBeforeLaunchRestore = mixerState.headphones.selected_master_output_device_id ?? _nativeRoomOutputId;
+			_roomBeforeLaunchRestore =
+				mixerState.headphones.selected_master_output_device_id ?? _nativeRoomOutputId;
 			try {
 				// AUDIO-DEVICE-07: never move the macOS output at launch; the operator's
 				// current macOS pick is MAIN (silver Tue 3 Nov 2026: HYPERBOOM came back
@@ -4016,13 +4377,29 @@ export async function restoreSavedOutputsAtLaunch(monitorSource: MonitorSource):
 				}
 			} catch (error) {
 				const message = `Could not restore MAIN ${plan.master.label} and CUE ${plan.cue.label}: ${_detail(error)}`;
-				_publishLaunchRestore({ status: 'failed', message, main_label: plan.master.label, cue_label: plan.cue.label, missing: [] });
-				pushToast(message, 'error');
+				_publishLaunchRestore({
+					status: 'failed',
+					message,
+					main_label: plan.master.label,
+					cue_label: plan.cue.label,
+					missing: []
+				});
+				if (error instanceof IoRoutingRefusalError) {
+					pushToast(error.refusal.message, 'warn', undefined, error, {}, 'performance:io:routing-refusal');
+				} else {
+					pushToast(message, 'error');
+				}
 				return;
 			}
 			const mainLabel = plan.moveMain ? plan.master.label : 'the macOS output';
 			const message = launchRestoredText(mainLabel, plan.cue.label);
-			_publishLaunchRestore({ status: 'restored', message, main_label: mainLabel, cue_label: plan.cue.label, missing: [] });
+			_publishLaunchRestore({
+				status: 'restored',
+				message,
+				main_label: mainLabel,
+				cue_label: plan.cue.label,
+				missing: []
+			});
 			pushToast(message, 'info', 15_000, undefined, {}, 'launch-output-restore', {
 				label: 'Undo',
 				handler: () => void undoLaunchOutputRestore(monitorSource)
@@ -4042,10 +4419,15 @@ export async function restoreSavedOutputsAtLaunch(monitorSource: MonitorSource):
  * `headphone_master_select`. */
 export async function undoLaunchOutputRestore(monitorSource: MonitorSource): Promise<void> {
 	const restored = mixerState.headphones.launch_restore;
-	if (restored?.status !== 'restored') throw new Error('nothing to undo: the outputs were not restored at launch');
+	if (restored?.status !== 'restored')
+		throw new Error('nothing to undo: the outputs were not restored at launch');
 	setHeadphoneOutputMode('practice');
 	const before = _roomBeforeLaunchRestore;
-	if (before !== null && before !== mixerState.headphones.selected_master_output_device_id && mixerState.headphones.outputs.some((o) => o.id === before)) {
+	if (
+		before !== null &&
+		before !== mixerState.headphones.selected_master_output_device_id &&
+		mixerState.headphones.outputs.some((o) => o.id === before)
+	) {
 		await selectMasterOutput(before, monitorSource);
 	}
 	_publishLaunchRestore({ ...restored, status: 'undone', message: `Undone: ${restored.message}` });

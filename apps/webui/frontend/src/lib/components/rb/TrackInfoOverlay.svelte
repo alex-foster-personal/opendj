@@ -7,6 +7,7 @@
 	// provenance, GET /api/v1/tracks/{id}/plays for the play counts, and the
 	// existing grid-provenance cache for where the beatgrid came from. A
 	// failed read is shown with its reason, never as an empty record.
+	import { openTrackDetailFromLink } from '$lib/library/track-detail-drawer.svelte';
 	import { untrack } from 'svelte';
 	import { focusTrap } from '$lib/keyboard/focus-trap';
 	import { getTrack } from '$lib/api';
@@ -35,6 +36,16 @@
 
 	let load = $state<Load>({ state: 'loading' });
 	let panelEl: HTMLDivElement | undefined = $state();
+	// After unmount the stableId prop getter reads the host's now-null record
+	// and throws, so a load still in flight checks this before reading it.
+	let destroyed = false;
+	$effect(() => () => {
+		destroyed = true;
+	});
+	// A row menu runs its item on the capture-phase pointerdown, so a cached
+	// overlay chunk mounts inside that same pointerdown; its bubble to window
+	// must not count as an outside click that closes it at once.
+	const mountedAt = performance.now();
 
 	async function _load(id: string): Promise<void> {
 		load = { state: 'loading' };
@@ -43,7 +54,7 @@
 		if (!isUsbTrackId(id)) requestGridProvenance(id);
 		try {
 			const [{ track }, plays] = await Promise.all([getTrack(id), fetchTrackPlays(id)]);
-			if (id !== stableId) return; // the deck changed while this was in flight
+			if (destroyed || id !== stableId) return; // closed, or the deck changed, while in flight
 			load = {
 				state: 'ready',
 				title: track.title ?? id,
@@ -51,7 +62,7 @@
 				playsError: plays.error
 			};
 		} catch (exc) {
-			if (id !== stableId) return;
+			if (destroyed || id !== stableId) return;
 			load = { state: 'error', message: exc instanceof Error ? exc.message : String(exc) };
 		}
 	}
@@ -74,6 +85,7 @@
 	}
 
 	function onWindowPointerDown(e: PointerEvent): void {
+		if (e.timeStamp <= mountedAt) return;
 		const target = e.target;
 		if (target instanceof Node && panelEl?.contains(target)) return;
 		// The (i) button toggles the overlay itself; let its own click do that.
@@ -87,6 +99,7 @@
 <div
 	class="track-info"
 	role="dialog"
+	data-explainer-modal
 	aria-label={deckId === null
 		? 'Track information, library row'
 		: `Track information, deck ${deckId}`}
@@ -132,7 +145,14 @@
 		{/if}
 		{#if !isUsbTrackId(stableId)}
 			<!-- The full page is library-only: its metadata and write controls refuse stick tracks (Sol P2 4292579888). -->
-			<a class="full-page" href={`/track/${encodeURIComponent(stableId)}`}>Open the full track page</a>
+			<!-- TRACKDRAWER-16488: in Library the full record opens in the drawer over the desk. -->
+			<a
+				class="full-page"
+				href={`/track/${encodeURIComponent(stableId)}`}
+				onclick={(event) => {
+					if (openTrackDetailFromLink(event, stableId)) onclose();
+				}}>Open the full track details</a
+			>
 		{/if}
 	{/if}
 </div>

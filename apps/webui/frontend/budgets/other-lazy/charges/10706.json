@@ -1,0 +1,9 @@
+{
+	"bytes": 1024,
+	"measured_main": 557179,
+	"measured_with_pr": 557519,
+	"sha": "1d5e101704",
+	"date": "Thu 12 Nov 2026",
+	"reason": "PR #10706 merge-main stack: tail-duck sidechain worklet and echo-out live wiring on other-lazy.",
+	"payback": "none planned until parent stack lands and rebaseline folds charges"
+}

@@ -35,7 +35,7 @@ function deck(stable_id, playing) {
 		playing,
 		position_ms: stable_id === null ? 0 : 42_000,
 		pitch: 1,
-		pitch_range: 8,
+		pitch_range: 10,
 		quantize_enabled: true,
 		beat_sync_enabled: true,
 		master_tempo_enabled: true,

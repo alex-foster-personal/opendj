@@ -1,7 +1,9 @@
 """Apples-to-apples equivalence suite for cross-source analysis fields.
 
 Implements section 4b of
-the cross-source equivalence protocol as runnable code.
+`private-path-redacted` as runnable code. the maintainer,
+verbatim Tue 28 Jul 2026: "Miss-mapping could be disastrous and hard to
+diagnose later."
 
 The suite answers ONE question per candidate field pair: are these two
 columns the same thing, in the same units, on the same scale? An agreement

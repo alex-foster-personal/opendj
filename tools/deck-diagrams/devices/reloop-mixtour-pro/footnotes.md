@@ -1,8 +1,8 @@
 # Reloop MIXTOUR PRO footnotes
 
-The retained `midi.json` and `reference.md` describe the controller mapping. The manufacturer image, image-backed layout, diagrams and renderer are withheld from this public copy pending redistribution permission. Diagram regeneration and hover/geometry verification for this device are unavailable here.
-
-Descriptions of those omitted files below document the legacy private rendering workflow; they are not public build instructions. Generic MIDI mapping remains separate from that workflow.
+Generated set: `midi.json`, `layout.json`, `overlay.html`, `deck.html`, `reference.md`
+all come from `(private path)`, which is the single
+place the control table lives. Edit the script, rerun it, never the outputs.
 
 ## Sources
 

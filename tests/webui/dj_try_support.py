@@ -5,6 +5,7 @@ and the CLI tests that drive the same router: real WAV and candidate builders, t
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import sqlite3
 import wave
@@ -19,8 +20,11 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from apps.autodj.http import build_service
 from apps.autodj.propose import propose_transition
 from apps.transition_score.contract import SCORER_VERSION, Candidate, Measured, TryResult, Veto
+from apps.transition_score.render_artifacts import KEPT_RENDER_PLAN, write_render_batch
+from apps.transition_score.tryer import shared_start_out_bar
 from apps.webui.server.routes import dj_try
 from tests.autodj.fixtures import anlz_payload, track_row
 from tests.autodj.fixtures import profile as autodj_profile
@@ -29,6 +33,7 @@ from tests.waits import start_uvicorn_in_thread, stop_uvicorn_in_thread
 
 
 def _wav(path: Path) -> Path:
+    """Create synthetic test audio; production lanes always use renderer output."""
     with wave.open(str(path), "wb") as handle:
         handle.setnchannels(2)
         handle.setsampwidth(2)
@@ -41,12 +46,13 @@ def _candidate(
     tmp: Path, cid: str, score: float | None, vetoes: tuple[Veto, ...] = (), unknown: dict[str, str] | None = None
 ) -> Candidate:
     tmp.mkdir(parents=True, exist_ok=True)
+    plan = _route_test_plan()
     return Candidate(
         id=cid,
-        plan_json=json.dumps({"style": "blend", "bars": 16}),
+        plan_json=json.dumps(plan),
         plan_sha256=f"sha-{cid}",
-        style="blend",
-        bars=16,
+        style=str(plan["style"]),
+        bars=int(plan["out"]["window"]["bars"]),
         metrics_json=json.dumps({"vocal_overlap_s": 0.0}),
         factors_json=json.dumps({"alignment": 0.9}),
         vetoes=vetoes,
@@ -60,9 +66,61 @@ def _candidate(
     )
 
 
+def _route_test_plan() -> dict[str, Any]:
+    out_profile = autodj_profile("trk-out", bpm=128.0)
+    in_profile = autodj_profile("trk-in", bpm=128.0, key="9A", arrangement=IN_ARRANGEMENT)
+    proposals = propose_transition(out_profile, in_profile, out_deck=1, in_deck=2, top=1)["proposals"]
+    return proposals[0]["plan"]
+
+
 def _job_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _finish_kept_try(
+    keep_renders_in: Path, out_id: str, in_id: str, context_bars: int, candidates: tuple[Candidate, ...]
+) -> None:
+    """Write the same kept-render provenance that the production runner writes (test double only)."""
+    kept = [candidate for candidate in candidates if candidate.render_path is not None]
+    if not kept or not keep_renders_in.is_dir():
+        return
+    autodj = build_service()
+    out_key, out_arrangement = LANE_TRACKS.get(out_id, ("8A", ARRANGEMENT))
+    in_key, in_arrangement = LANE_TRACKS.get(in_id, ("9A", IN_ARRANGEMENT))
+    out_profile = autodj_profile(out_id, bpm=LANE_BPM, key=out_key, arrangement=out_arrangement)
+    in_profile = autodj_profile(in_id, bpm=LANE_BPM, key=in_key, arrangement=in_arrangement)
+    plans = [autodj.parse_plan(candidate.plan) for candidate in kept]
+    start = shared_start_out_bar(plans, out_profile, in_profile, context_bars, autodj=autodj)
+    anchor = Path(Path.cwd().anchor)
+    for candidate, plan in zip(kept, plans, strict=True):
+        render_dir = Path(candidate.render_path).parent
+        document = autodj.compile_render_plan(
+            plan, out_profile, in_profile, context_bars, out_audio=anchor, in_audio=anchor, start_out_bar=start
+        )
+        (render_dir / KEPT_RENDER_PLAN).write_text(
+            json.dumps(document, sort_keys=True, separators=(",", ":")), encoding="utf-8", newline="\n"
+        )
+    entries = {
+        candidate.id: {
+            "out_deck": plan.out.deck,
+            "in_deck": plan.in_.deck,
+            "layout": dataclasses.asdict(
+                autodj.layout_of(plan, out_profile, in_profile, context_bars, start_out_bar=start)
+            ),
+            "plan_sha256": hashlib.sha256(
+                (Path(candidate.render_path).parent / KEPT_RENDER_PLAN).read_bytes()
+            ).hexdigest(),
+        }
+        for candidate, plan in zip(kept, plans, strict=True)
+    }
+    write_render_batch(
+        keep_renders_in,
+        shared_start_out_bar=start,
+        out_profile=out_profile,
+        in_profile=in_profile,
+        candidates=entries,
+    )
 
 
 #: A test may replace the candidates the double returns (default: the three below).
@@ -105,23 +163,44 @@ def dj_try_client(tmp_path: Path) -> Iterator[tuple[TestClient, list[dict[str, A
             }
         )
         overridden = tuple(
-            # Like the real try_pair, a kept render lives in this job's folder: a pre-built one is copied there.
-            dataclasses.replace(c, render_path=str(_wav(_job_dir(keep_renders_in) / f"{c.id}.wav")))
+            dataclasses.replace(
+                c,
+                render_path=str(_wav(_job_dir(keep_renders_in / c.id) / "mix.wav")),
+            )
             if c.render_path is not None
             else c
             for c in OVERRIDE.get("candidates", ())
         )
         if OVERRIDE.get("stray"):
             overridden = OVERRIDE["candidates"]  # a defective runner: renders kept outside the job folder
+        candidates = overridden or (
+            _candidate(keep_renders_in, "A", 0.8),
+            _candidate(keep_renders_in, "B", 0.0, (Veto("kick_flam_ms", 18.0, 10.0),)),
+            _candidate(keep_renders_in, "C", None),
+        )
+        built: list[Candidate] = []
+        for candidate in candidates:
+            if candidate.render_path is None or OVERRIDE.get("stray"):
+                built.append(candidate)
+                continue
+            folder = _job_dir(keep_renders_in / candidate.id)
+            decks = _job_dir(folder / "decks")
+            _wav(folder / "mix.wav")
+            render_path = _wav(folder / f"{candidate.id}.wav")
+            for deck in (1, 2):
+                _wav(decks / f"deck{deck}.wav")
+            built.append(dataclasses.replace(candidate, render_path=str(render_path)))
+        candidates = tuple(built)
+        for candidate in candidates:
+            stray_root_file = keep_renders_in / f"{candidate.id}.wav"
+            if stray_root_file.is_file():
+                stray_root_file.unlink()
+        if not OVERRIDE.get("stray"):
+            _finish_kept_try(keep_renders_in, out_id, in_id, context_bars, candidates)
         return TryResult(
             out_id=out_id,
             in_id=in_id,
-            candidates=overridden
-            or (
-                _candidate(keep_renders_in, "A", 0.8),
-                _candidate(keep_renders_in, "B", 0.0, (Veto("kick_flam_ms", 18.0, 10.0),)),
-                _candidate(keep_renders_in, "C", None),
-            ),
+            candidates=candidates,
         )
 
     (tmp_path / "state").mkdir()
@@ -171,10 +250,12 @@ def _keep_one_crossfade(out_id: str, in_id: str, *, keep_renders_in: Path, **_kw
     for deck in (1, 2):
         _wav(_job_dir(folder / "decks") / f"deck{deck}.wav")
     kept = _candidate(folder, "A", 0.8)
+    candidates = (dataclasses.replace(kept, plan_json=json.dumps(plan), style="crossfade"),)
+    _finish_kept_try(keep_renders_in, out_id, in_id, 4, candidates)
     return TryResult(
         out_id=out_id,
         in_id=in_id,
-        candidates=(dataclasses.replace(kept, plan_json=json.dumps(plan), style="crossfade"),),
+        candidates=candidates,
     )
 
 

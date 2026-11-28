@@ -133,7 +133,7 @@ FILE_CLASSES: tuple[DataClass, ...] = (
         files("<data>/master.plain.db", "<data>/master.db.copy"),
         _LOCAL,
         "Regenerate locally by re-decrypting each machine's own rekordbox "
-        "((private path)); never sync a vendor DB copy.",
+        "(private-path-redacted); never sync a vendor DB copy.",
         (),
     ),
     fixed(
@@ -230,7 +230,7 @@ FILE_CLASSES: tuple[DataClass, ...] = (
             Location("external", "browser localStorage (frontend)"),
         ),
         _LOCAL,
-        "Machine-local on purpose ((private path)): screen size, paths "
+        "Machine-local on purpose (private-path-redacted): screen size, paths "
         "and devices differ per machine. The localStorage keys are not inventoried.",
         (),
     ),
@@ -358,7 +358,7 @@ FILE_CLASSES: tuple[DataClass, ...] = (
         "Whole state.db replica to R2",
         (Location("r2", "apps/cloud/litestream.yml target"),),
         "not_yet_built",
-        "Configured but not running; hard-codes (private path) (ignores "
+        "Configured but not running; hard-codes private-path-redacted (ignores "
         "MDT_DATA_DIR) and would ship auth_sessions tokens. Owner decision D4f.",
         (logical("data-dir"),),
     ),

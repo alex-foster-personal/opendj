@@ -100,6 +100,7 @@ function engageReverb(level) {
 	const ctx = fakeContext();
 	const masterGain = ctx.createGain();
 	unit.channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState: { channels: { 1: STRIP, 2: STRIP, 3: STRIP, 4: STRIP }, crossfader: 0.5 },
 		masterGain,

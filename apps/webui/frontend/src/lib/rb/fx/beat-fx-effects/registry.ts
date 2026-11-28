@@ -13,8 +13,11 @@ export interface BeatFxEffectDef {
 	readonly builtOnMain: boolean;
 	/** False when the beat division has no meaning (crush): the mirror then reports `beats: null`. */
 	readonly usesDivision: boolean;
-	/** Throws when the division or the time it gives at `bpm` is outside the effect's range. */
-	assertDivisionAllowed(beats: number, bpm: number): void;
+	/**
+	 * Throws when the division or the time it gives at `bpm` is outside the effect's range.
+	 * `triplet` is the unit's TRIPLET flag; an effect with no triplet path ignores it.
+	 */
+	assertDivisionAllowed(beats: number, bpm: number, triplet: boolean): void;
 	createHost(): BeatFxKernelHost;
 	/** The audio kernel for the unit's slot; absent while the kernel is not built. */
 	createKernel?(ctx: BaseAudioContext): BeatFxKernel;

@@ -7,10 +7,11 @@ import * as vm from 'node:vm';
 const electronRoot = path.join(__dirname, '..', '..');
 const mainTs = fs.readFileSync(path.join(electronRoot, 'src', 'main.ts'), 'utf8');
 const preloadTs = fs.readFileSync(path.join(electronRoot, 'src', 'preload.ts'), 'utf8');
-const topBar = fs.readFileSync(
-	path.join(electronRoot, '..', '..', 'webui', 'frontend', 'src', 'lib', 'components', 'rb', 'TopBar.svelte'),
-	'utf8'
-);
+const frontendSrc = path.join(electronRoot, '..', '..', 'webui', 'frontend', 'src');
+const topBar = fs.readFileSync(path.join(frontendSrc, 'lib', 'components', 'rb', 'TopBar.svelte'), 'utf8');
+/** #16454: the shell owns the traffic-light inset for every top bar, not TopBar alone. */
+const titlebarInset = fs.readFileSync(path.join(frontendSrc, 'lib', 'shell', 'titlebar-inset.css'), 'utf8');
+const rootLayout = fs.readFileSync(path.join(frontendSrc, 'routes', '+layout.svelte'), 'utf8');
 
 /** LINK-96: Electron shell pins the same reclaimed macOS title bar as Tauri. */
 test('LINK-96 electron main window uses a hidden title bar on macOS only', () => {
@@ -119,28 +120,27 @@ test('ELECTRON-13662 the title bar mark is set at once when the document element
 	assert.ok(reachedPageInit);
 });
 
-test('LINK-96 top bar uses WebKit drag regions only under the overlay attribute', () => {
-	assert.match(topBar, /html\[data-titlebar='overlay'\]\)\s*\.rb-topbar[\s\S]*padding-left:\s*78px/);
+test('LINK-96 / #16454 the shell reserves the traffic-light inset and drag region only under the overlay attribute', () => {
+	assert.match(rootLayout, /import '\$lib\/shell\/titlebar-inset\.css';/);
+	assert.match(titlebarInset, /html\[data-titlebar='overlay'\]\s*\{\s*[^}]*--titlebar-inset-left:\s*78px/);
 	assert.match(
-		topBar,
-		/html\[data-titlebar='overlay'\]\)[\s\S]*-webkit-app-region:\s*drag/
+		titlebarInset,
+		/html\[data-titlebar='overlay'\] \[data-app-topbar\]\s*\{[^}]*padding-left:\s*var\(--titlebar-inset-left\)[^}]*-webkit-app-region:\s*drag/
 	);
-	assert.match(
-		topBar,
-		/html\[data-titlebar='overlay'\]\)[\s\S]*-webkit-app-region:\s*no-drag/
-	);
+	assert.match(topBar, /<header\s+data-app-topbar/);
+	assert.doesNotMatch(topBar, /padding-left:\s*78px/, 'the Gig bar must not pad for the traffic lights on its own');
 });
 
-test('LINK-96 no-drag reaches controls rendered by child components of the top bar', () => {
-	// A scoped `.rb-topbar button` only matches TopBar's OWN markup, so a control
-	// rendered by a child component inside the drag region would swallow clicks
-	// as window drags. The whole selector must be global.
-	for (const control of ['button', 'input', 'select', 'textarea', "[role='button']"]) {
-		const escaped = control.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		assert.match(
-			topBar,
-			new RegExp(`:global\\(html\\[data-titlebar='overlay'\\] \\.rb-topbar ${escaped}\\)`),
-			`if ${control} under the overlay top bar is not globally no-drag then child-component controls cannot be clicked`
+test('LINK-96 no-drag reaches controls rendered by child components of every top bar', () => {
+	// The selector is global, so a control rendered by a child component inside
+	// the drag region is still clickable rather than read as a window drag.
+	const noDrag = titlebarInset.match(/html\[data-titlebar='overlay'\] \[data-app-topbar\] :is\(([^)]*)\)\s*\{\s*-webkit-app-region:\s*no-drag/);
+	assert.ok(noDrag, 'the overlay top bar has a no-drag rule for its controls');
+	const controls = (noDrag[1] ?? '').split(',').map((c) => c.trim());
+	for (const control of ['button', 'a', 'input', 'select', 'textarea', 'summary', "[role='button']", "[role='slider']"]) {
+		assert.ok(
+			controls.includes(control),
+			`if ${control} under the overlay top bar is not no-drag then it cannot be clicked`
 		);
 	}
 });

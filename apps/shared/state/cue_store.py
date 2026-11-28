@@ -438,6 +438,25 @@ def _unconsumed_reversal(state: StoredCues, slot: str, reversal_id: str) -> dict
     return entry
 
 
+def _undo_memory_side(state: StoredCues, entry: Mapping[str, Any], *, current_revision: str) -> StoredCues:
+    """Undo the memory-side half of a convert (CUES-16920); other entries pass through unchanged.
+
+    The added copy goes even if it was flagged active since. A removed cue comes
+    back inactive when another loop went active, and is refused with 409
+    ``MEMORY_CUE_EXISTS`` when a newer memory cue took its place.
+    """
+    if "memory_added" in entry:
+        added = normalize_cue(entry["memory_added"])
+        match = next((c for c in state.cues if {**c, "active_loop": False} == added), None)
+        return _bump_memory_scope(state, [c for c in state.cues if c is not match])
+    if "memory_removed" in entry:
+        removed = normalize_cue(entry["memory_removed"])
+        _refuse_near_memory_cue(state, removed["in_ms"], current_revision=current_revision)
+        removed["active_loop"] = removed["active_loop"] and active_memory_loop(state) is None
+        return _bump_memory_scope(state, [*state.cues, removed])
+    return state
+
+
 def restore_hot_cue(
     state: StoredCues,
     slot: str,
@@ -464,6 +483,7 @@ def restore_hot_cue(
     new_state.reversals[slot] = [
         {**r, "consumed": True} if r["id"] == reversal_id else r for r in new_state.reversals.get(slot, [])
     ]
+    new_state = _undo_memory_side(new_state, entry, current_revision=current)
     write(_blob(new_state))
     return {
         "cue": {**cue_view(restored), "revision": rev} if restored else None,
@@ -523,12 +543,20 @@ def _memory_loops(cues: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def memory_loops_revision(state: StoredCues) -> str:
-    """CAS token over the track's memory loops (the active-loop scope)."""
+    """CAS token over the track's memory cues and loops (the active-loop scope).
+
+    Memory point cues (CUES-15649) join the hashed state only when the track has
+    some, so a track with none keeps the token it had before they were writable.
+    """
+    scoped: dict[str, Any] = {"loops": _memory_loops(state.cues)}
+    points = [dict(c) for c in state.cues if c["kind"] == "memory"]
+    if points:
+        scoped["memory"] = points
     return revision(
         state.stable_id,
         ACTIVE_LOOP_SCOPE,
         state.generations.get(ACTIVE_LOOP_SCOPE, 0),
-        {"loops": _memory_loops(state.cues)},
+        scoped,
     )
 
 
@@ -572,6 +600,179 @@ def set_active_loop(
     new_state = replace(state, cues=_sorted(cues), generations=generations, source=OWN_SOURCE)
     write(_blob(new_state))
     return {**memory_cues_view(new_state), "active": active_memory_loop(new_state)}
+
+
+#: CUES-15649: a memory cue this close to an existing one is the same cue, so
+#: a second MEMORY press is refused rather than stored twice.
+MEMORY_CUE_DUPLICATE_MS: Final = 10
+
+
+def _bump_memory_scope(state: StoredCues, cues: list[dict[str, Any]]) -> StoredCues:
+    generations = {**state.generations, ACTIVE_LOOP_SCOPE: state.generations.get(ACTIVE_LOOP_SCOPE, 0) + 1}
+    return replace(state, cues=_sorted(cues), generations=generations, source=OWN_SOURCE)
+
+
+def _refuse_near_memory_cue(state: StoredCues, in_ms: int, *, current_revision: str) -> None:
+    """409 ``MEMORY_CUE_EXISTS`` when a memory cue or loop starts within ``MEMORY_CUE_DUPLICATE_MS``."""
+    near = next(
+        (
+            c
+            for c in state.cues
+            if c["kind"] in ("memory", "loop") and abs(c["in_ms"] - in_ms) <= MEMORY_CUE_DUPLICATE_MS
+        ),
+        None,
+    )
+    if near is not None:
+        raise CueStoreError(
+            409,
+            "MEMORY_CUE_EXISTS",
+            f"a memory cue already starts at in_ms {near['in_ms']}, within {MEMORY_CUE_DUPLICATE_MS} ms of {in_ms}",
+            current_revision=current_revision,
+        )
+
+
+def add_memory_cue(
+    state: StoredCues,
+    in_ms: int,
+    *,
+    out_ms: int | None,
+    expected_revision: str,
+    duration_ms: int | None,
+    write: WriteBlob,
+) -> dict[str, Any]:
+    """CAS-add a memory cue at ``in_ms`` (CUES-15649); ``out_ms`` stores a memory loop.
+
+    Refused with 409 ``MEMORY_CUE_EXISTS`` when a memory cue or loop already
+    starts within ``MEMORY_CUE_DUPLICATE_MS`` of ``in_ms``.
+    """
+    _validate_position(in_ms, duration_ms)
+    _validate_loop_end(in_ms, out_ms, duration_ms)
+    _require_revision(expected_revision, memory_loops_revision(state))
+    _refuse_near_memory_cue(state, in_ms, current_revision=memory_loops_revision(state))
+    cue = normalize_cue({"kind": "loop" if out_ms is not None else "memory", "in_ms": in_ms, "out_ms": out_ms})
+    new_state = _bump_memory_scope(state, [*state.cues, cue])
+    write(_blob(new_state))
+    return {**memory_cues_view(new_state), "active": active_memory_loop(new_state)}
+
+
+def delete_memory_cue(
+    state: StoredCues,
+    in_ms: int,
+    *,
+    expected_revision: str,
+    write: WriteBlob,
+) -> dict[str, Any]:
+    """CAS-delete the memory cue or loop that starts at ``in_ms`` (CUES-15649)."""
+    _require_revision(expected_revision, memory_loops_revision(state))
+    at_position = [c for c in state.cues if c["kind"] in ("memory", "loop") and c["in_ms"] == in_ms]
+    if not at_position:
+        raise CueStoreError(404, "MEMORY_CUE_NOT_FOUND", f"no memory cue at in_ms {in_ms}")
+    if len(at_position) > 1:
+        raise CueStoreError(409, "MEMORY_CUE_AMBIGUOUS", f"{len(at_position)} memory cues start at in_ms {in_ms}")
+    target = at_position[0]
+    new_state = _bump_memory_scope(state, [c for c in state.cues if c is not target])
+    write(_blob(new_state))
+    return {**memory_cues_view(new_state), "active": active_memory_loop(new_state)}
+
+
+# ---------- convert hot cue <-> memory cue (CUES-16920) ----------------------
+
+
+def _converted(cue: Mapping[str, Any], kind: str, slot: str | None) -> dict[str, Any]:
+    """``cue`` as another kind, keeping position, loop range, comment and colour exactly."""
+    return normalize_cue(
+        {
+            "kind": kind,
+            "slot": slot,
+            "in_ms": cue["in_ms"],
+            "out_ms": cue["out_ms"],
+            "beat_loop_size": cue["beat_loop_size"],
+            "color_table_index": cue["color_table_index"],
+            "comment": cue["comment"],
+        }
+    )
+
+
+def _mark_reversal(state: StoredCues, slot: str, reversal_id: str | None, **memory_change: Any) -> StoredCues:
+    """Record the memory-side half of a convert on its reversal entry, so a restore undoes both."""
+    history = [{**r, **memory_change} if r["id"] == reversal_id else r for r in state.reversals.get(slot, [])]
+    return replace(state, reversals={**state.reversals, slot: history})
+
+
+def _convert_result(
+    state: StoredCues, slot: str, cue: Mapping[str, Any], rev: str, reversal_id: str | None
+) -> dict[str, Any]:
+    return {
+        "slot": slot,
+        "cue": {**cue_view(cue), "revision": rev},
+        "revision": rev,
+        "memory_revision": memory_loops_revision(state),
+        "reversal": {"reversal_id": reversal_id},
+    }
+
+
+def hot_cue_to_memory(
+    state: StoredCues,
+    slot: str,
+    *,
+    expected_revision: str,
+    write: WriteBlob,
+) -> dict[str, Any]:
+    """CAS-move the slot's hot cue to a memory cue, or a memory loop when it has an end (CUES-16920).
+
+    If-Match is the slot revision. The slot empties and its reversal token
+    restores it, taking the memory copy back out.
+    """
+    _slot_to_index(slot)
+    _require_revision(expected_revision, _slot_revision(state, slot))
+    cue = _slot_cue(state.cues, slot)
+    if cue is None:
+        raise CueStoreError(404, "HOT_CUE_SLOT_EMPTY", f"slot {slot} holds no hot cue")
+    _refuse_near_memory_cue(state, cue["in_ms"], current_revision=_slot_revision(state, slot))
+    memory = _converted(cue, "loop" if cue["out_ms"] is not None else "memory", None)
+    cleared, rev, reversal_id = _mutate_slot(state, slot, None, record_reversal=True)
+    new_state = _mark_reversal(
+        _bump_memory_scope(cleared, [*cleared.cues, memory]), slot, reversal_id, memory_added=memory
+    )
+    write(_blob(new_state))
+    return _convert_result(new_state, slot, memory, rev, reversal_id)
+
+
+def memory_cue_to_hot_cue(
+    state: StoredCues,
+    in_ms: int,
+    slot: str,
+    *,
+    replace_existing: bool,
+    expected_revision: str,
+    write: WriteBlob,
+) -> dict[str, Any]:
+    """CAS-move the memory cue at ``in_ms`` into hot cue ``slot`` (CUES-16920).
+
+    If-Match is the memory revision. An occupied slot is refused with 409
+    ``HOT_CUE_SLOT_OCCUPIED`` unless ``replace_existing``.
+    """
+    _slot_to_index(slot)
+    _require_revision(expected_revision, memory_loops_revision(state))
+    at_position = [c for c in state.cues if c["kind"] in ("memory", "loop") and c["in_ms"] == in_ms]
+    if not at_position:
+        raise CueStoreError(404, "MEMORY_CUE_NOT_FOUND", f"no memory cue at in_ms {in_ms}")
+    if len(at_position) > 1:
+        raise CueStoreError(409, "MEMORY_CUE_AMBIGUOUS", f"{len(at_position)} memory cues start at in_ms {in_ms}")
+    source = at_position[0]
+    if _slot_cue(state.cues, slot) is not None and not replace_existing:
+        raise CueStoreError(
+            409,
+            "HOT_CUE_SLOT_OCCUPIED",
+            f"slot {slot} already holds a hot cue; send replace: true to overwrite",
+            current_revision=memory_loops_revision(state),
+        )
+    hot = _converted(source, "hot_cue", slot)
+    without_source = replace(state, cues=[c for c in state.cues if c is not source])
+    filled, rev, reversal_id = _mutate_slot(without_source, slot, hot, record_reversal=True)
+    new_state = _mark_reversal(_bump_memory_scope(filled, filled.cues), slot, reversal_id, memory_removed=dict(source))
+    write(_blob(new_state))
+    return _convert_result(new_state, slot, hot, rev, reversal_id)
 
 
 # ---------- ingest ----------------------------------------------------------

@@ -14,24 +14,32 @@
 		STROBE_SPEEDS,
 		createHoldGate,
 		createOverridesPoller,
+		isOverridesUnavailable,
 		postOverrides,
 		type FetchLike,
 		type LightingOverrides,
-		type OverridesPatch
+		type OverridesPatch,
+		type OverridesPoller
 	} from '$lib/lighting/overrides-client';
 
 	let {
 		baseUrl = API_BASE,
-		fetchFn = globalThis.fetch.bind(globalThis) as FetchLike
+		fetchFn = globalThis.fetch.bind(globalThis) as FetchLike,
+		pollIntervalMs = OVERRIDES_POLL_MS
 	}: {
 		baseUrl?: string;
 		fetchFn?: FetchLike;
+		pollIntervalMs?: number;
 	} = $props();
 
 	let overrides = $state<LightingOverrides | null>(null);
 	let error = $state<string | null>(null);
+	let unavailable = $state(false);
 	let posting = $state(false);
 	let holding = $state(false);
+	let mounted = false;
+	let requestGeneration = 0;
+	let poller: OverridesPoller | null = null;
 
 	const clock = {
 		setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
@@ -47,17 +55,36 @@
 		}
 	});
 
-	const disabled = $derived(posting || overrides === null);
+	const disabled = $derived(posting || unavailable || overrides === null);
+
+	function markUnavailable(): void {
+		requestGeneration += 1;
+		unavailable = true;
+		error = null;
+		overrides = null;
+		posting = false;
+		gate.cancel();
+		holding = false;
+		poller?.stop();
+	}
 
 	async function send(patch: OverridesPatch) {
+		if (!mounted || unavailable) return;
+		const generation = requestGeneration;
 		posting = true;
 		try {
-			overrides = await postOverrides(fetchFn, baseUrl, patch);
-			error = null;
+			const next = await postOverrides(fetchFn, baseUrl, patch);
+			if (mounted && generation === requestGeneration && !unavailable) {
+				overrides = next;
+				error = null;
+			}
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			if (mounted && generation === requestGeneration) {
+				if (isOverridesUnavailable(err)) markUnavailable();
+				else error = err instanceof Error ? err.message : String(err);
+			}
 		} finally {
-			posting = false;
+			if (generation === requestGeneration) posting = false;
 		}
 	}
 
@@ -84,22 +111,31 @@
 	}
 
 	onMount(() => {
-		const poller = createOverridesPoller({
+		mounted = true;
+		poller = createOverridesPoller({
 			fetchFn,
 			baseUrl,
-			intervalMs: OVERRIDES_POLL_MS,
+			intervalMs: pollIntervalMs,
 			clock,
 			onState: (s) => {
+				if (unavailable) return;
 				overrides = s;
 				error = null;
 			},
 			onError: (err) => {
+				if (isOverridesUnavailable(err)) {
+					markUnavailable();
+					return;
+				}
 				error = `Lighting overrides unavailable: ${err instanceof Error ? err.message : String(err)}`;
 			}
 		});
 		poller.start();
 		return () => {
-			poller.stop();
+			mounted = false;
+			requestGeneration += 1;
+			poller?.stop();
+			poller = null;
 			gate.cancel();
 		};
 	});
@@ -107,7 +143,9 @@
 
 <section class="overrides" aria-label="Lighting overrides">
 	<h2>Overrides</h2>
-	{#if error}
+	{#if unavailable}
+		<p class="unavailable">Lighting overrides are not available in this build.</p>
+	{:else if error}
 		<p class="error" role="alert">{error}</p>
 	{/if}
 

@@ -1,7 +1,7 @@
 """NATIVE-12: the Mixed In Key reference corpus is reference data, not a source.
 
 A full Mixed In Key run was captured on Tue 8 Sep 2026 and kept outside git
-under ``<data-dir>/reference/mik/<date>/`` (D7, ``(private path)``).
+under ``<data-dir>/reference/mik/<date>/`` (D7, ``private-path-redacted``).
 The corpus may be COMPARED against, but nothing from it may be imported into
 audio files, the odj library or ``state.db`` without a decision of its own --
 a separate, recorded, named one. That is not a fact about the corpus; it is a

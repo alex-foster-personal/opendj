@@ -12,17 +12,30 @@
  * the daemon is down), so one success handler is enough to keep the chain
  * itself from ever rejecting.
  */
+export type DiskWriteChain<Patch> = ((
+	patch: Patch,
+	putOverride?: (patch: Patch) => Promise<void>
+) => Promise<void>) & {
+	/** Resolves once every write already queued on this chain has settled. */
+	awaitIdle: () => Promise<void>;
+};
+
 export function makeDiskWriteChain<Patch>(
 	put: (patch: Patch) => Promise<void>
-): (patch: Patch, putOverride?: (patch: Patch) => Promise<void>) => Promise<void> {
+): DiskWriteChain<Patch> {
 	let chain: Promise<void> = Promise.resolve();
 	// `putOverride` lets one caller that must know the write landed (LIBM-129
 	// watcher folders, PR #4014) queue a put that rejects on failure. Its
 	// rejection reaches only that caller: the chain itself swallows it so a
 	// failed verified write never wedges the writes queued behind it.
-	return function syncDiskPrefs(patch, putOverride = put): Promise<void> {
+	function syncDiskPrefs(
+		patch: Patch,
+		putOverride: (patch: Patch) => Promise<void> = put
+	): Promise<void> {
 		const next = chain.then(() => putOverride(patch));
 		chain = next.catch(() => undefined);
 		return next;
-	};
+	}
+	syncDiskPrefs.awaitIdle = () => chain;
+	return syncDiskPrefs;
 }

@@ -25,7 +25,7 @@
 		loadError: Error | null;
 		positionMs: number;
 		pitch: number;
-		/** The row's zoom window and playhead place (WAVEZOOM-6802/05). Required. */
+		/** Live zoom window from the row's `laneView` (ticks each overlay frame on variable grids, WAVEZOOM-15075). */
 		windowSeconds: number;
 		playheadFrac: number;
 	} = $props();

@@ -8,6 +8,8 @@ from typing import Any, Literal
 from apps.compatint import CORPUS_SCHEMA_VERSION
 
 MixxxListKind = Literal["discovered", "seed"]
+VendorListKind = Literal["discovered", "seed"]
+VendorChannel = Literal["desktop", "mobile"]
 GapKind = Literal["tag_only", "older"]
 
 MIXXX_VENDOR = "Mixxx"
@@ -72,3 +74,32 @@ class DiscoveryContext:
     exhaustive: bool = False
     vendor: str = MIXXX_VENDOR
     platforms: list[str] = field(default_factory=lambda: list(MIXXX_STABLE_PLATFORMS))
+
+
+@dataclass(frozen=True, slots=True)
+class VendorChannelDiscoveryResult:
+    vendor: str
+    channel: VendorChannel
+    list_kind: VendorListKind
+    exhaustive: bool
+    source: str
+    stable_releases: list[StableReleaseRecord]
+    discovery_coverage: DiscoveryCoverageAxis
+
+
+@dataclass(frozen=True, slots=True)
+class VendorDiscoveryResult:
+    vendor: str
+    channels: tuple[VendorChannelDiscoveryResult, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class VendorCoverageBundle:
+    discovery_by_channel: dict[VendorChannel, DiscoveryCoverageAxis]
+    acquisition: DiscoveryCoverageAxis
+    extraction: DiscoveryCoverageAxis
+
+
+@dataclass(frozen=True, slots=True)
+class MultiVendorDiscoveryReport:
+    vendors: tuple[tuple[VendorDiscoveryResult, VendorCoverageBundle], ...]

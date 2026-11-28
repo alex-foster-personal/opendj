@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Props-only half of LibraryTopBar (LIBWS-01): the mode picker, the pages
-	// menu, the inert quick selector and the library readouts. The container
+	// Props-only half of LibraryTopBar (LIBWS-01): the mode picker, the More
+	// pages menu, the inert quick selector and the library readouts. The container
 	// reads the route, the shell-nav context, the selection and health, and
 	// passes the CloudSync chip (a container) in as a snippet.
 	import type { Snippet } from 'svelte';
@@ -20,14 +20,16 @@
 		addMusicTitle,
 		addMusicBlocked,
 		onAddMusic,
-		cloudSyncChip
+		cloudSyncChip,
+		returnToGig
 	}: {
 		activeMode: AppMode;
 		/** The app-shell sidebar's links, from the shell-nav context. */
 		pageLinks: SidebarNavLink[];
 		/** The route on screen, for aria-current. */
 		pathname: string;
-		selectedCount: number;
+		/** null on backstage pages, which have no selection. */
+		selectedCount: number | null;
 		/** Library database counts; null until health has answered. */
 		libraryCounts: { tracks: number; playlists: number } | null;
 		selectMode: (event: MouseEvent, mode: (typeof APP_MODES)[number]) => void | Promise<void>;
@@ -37,6 +39,8 @@
 		addMusicBlocked: string | null;
 		onAddMusic: () => void;
 		cloudSyncChip: Snippet;
+		/** GIGLEAVE-16473: the green RETURN TO GIG while a left set keeps playing. */
+		returnToGig?: Snippet;
 	} = $props();
 
 	const INERT = 'not implemented - see PARITY-TODO';
@@ -64,9 +68,10 @@
 
 <svelte:window onpointerdown={_dismissModeMenuOnOutsidePointer} onkeydown={_dismissModeMenuOnEscape} />
 
-<header class="library-topbar rb-panel" data-testid="library-topbar">
+<header class="library-topbar rb-panel" data-testid="library-topbar" data-app-topbar>
 	<details class="mode-picker" bind:this={modePickerEl}>
 		<summary class="mode-dd" aria-label="Choose app mode" title="Choose app mode">
+			<span class="mode-caption">Mode</span>
 			{activeMode.label.toUpperCase()}
 			<svg width="7" height="5" viewBox="0 0 7 5" aria-hidden="true">
 				<path d="M0.5 1 L3.5 4 L6.5 1" fill="none" stroke="currentColor" stroke-width="1.2" />
@@ -92,10 +97,15 @@
 			{/each}
 		</div>
 	</details>
+	{@render returnToGig?.()}
 
 	<details class="pages-menu" data-testid="library-pages-menu" bind:this={pagesMenuEl}>
-		<summary class="mode-dd" aria-label="Go to page" title="Go to another page (the app-shell sidebar's links)">
-			PAGES
+		<summary
+			class="mode-dd"
+			aria-label="More pages"
+			title="More pages: Pairings, Smartlists, Dedup Review, Settings and the rest of the app-shell sidebar"
+		>
+			MORE PAGES
 			<svg width="7" height="5" viewBox="0 0 7 5" aria-hidden="true">
 				<path d="M0.5 1 L3.5 4 L6.5 1" fill="none" stroke="currentColor" stroke-width="1.2" />
 			</svg>
@@ -150,11 +160,13 @@
 		<span class="readout" title="Tracks in the library database">{libraryCounts.tracks} tracks</span>
 		<span class="readout" title="Playlists in the library database">{libraryCounts.playlists} playlists</span>
 	{/if}
+	{#if selectedCount !== null}
 	<span
 		class="selection-count"
 		data-testid="library-selection-count"
 		title="Tracks selected in the active browser tab"
 	>{selectedCount} selected</span>
+	{/if}
 	<!-- SETNOTE-6340g: upgraded by the set-notes app once it loads (lib/set-notes/toggle-element.ts). -->
 	<set-notes-toggle></set-notes-toggle>
 	{@render cloudSyncChip()}
@@ -187,6 +199,10 @@
 		line-height: 1;
 		cursor: pointer;
 		list-style: none;
+	}
+	.mode-caption {
+		color: var(--rb-text-dim);
+		font-size: 0.85em;
 	}
 	.mode-dd::-webkit-details-marker {
 		display: none;

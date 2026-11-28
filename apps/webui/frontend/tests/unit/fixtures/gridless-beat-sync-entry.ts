@@ -15,6 +15,10 @@ export {
 } from '$lib/rb/performance-ipc.svelte';
 export { toasts } from '$lib/stores.svelte';
 export {
+	invalidateAnlzCacheEntry,
+	refreshAnlzCacheEntry
+} from '$lib/components/rb/wave/anlz-cache.svelte';
+export {
 	effectiveBeatSync,
 	hasPhaseCapableBeatGrid,
 	hasTrustedBeatGrid

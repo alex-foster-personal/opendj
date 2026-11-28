@@ -77,7 +77,7 @@
 			onclick={() => onLink(hit)}>Link to: {hitLabel(hit)}</button
 		>
 	{:else}
-		<button type="button" role="menuitem" disabled>
+		<button type="button" role="menuitem" disabled data-testid="set-notes-link-suggestion-fallback">
 			{search.state.error
 				? `Search failed: ${search.state.error}`
 				: search.state.searched || !q.trim()

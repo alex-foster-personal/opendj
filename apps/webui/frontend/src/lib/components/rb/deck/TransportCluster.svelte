@@ -3,7 +3,9 @@
 	// Both REAL via the audio engine (COMPONENT-MAP 1.3) - CUE has
 	// return-to-cue semantics, play toggles transport. Disabled while no
 	// track is loaded (engine throws on empty decks; we never swallow that
-	// by pretending to play).
+	// by pretending to play). #9970: with SLIP armed, play's press and release
+	// pair is pause then resume: the hidden head runs on while paused
+	// (data-slip-paused) and the next press resumes there; it stays a toggle.
 	import type { DeckState } from '$lib/rb/deck-state-types';
 	import { QUANTIZED_LAUNCH } from '$lib/player/transport/quantized-launch';
 	import { unsyncedPlayWarning } from '$lib/rb/beat-sync-math';
@@ -11,13 +13,17 @@
 	import { TOOLTIP_ISOLATED } from '$lib/ui/tooltip-timing';
 	import { selectorNode } from '$lib/keyboard/selector-register';
 	import { transportSelId } from './deck-transport-jog-selector-ids';
+	import { cuePressGesture } from '$lib/rb/cue-hold';
 
 	let {
 		deck,
 		pending,
 		quantizedLaunchArmed,
 		onCue,
+		onCueHold,
 		onMemoryCueCall,
+		onMemoryCue,
+		onReverse,
 		onPlayPause
 	}: {
 		deck: DeckState;
@@ -31,8 +37,14 @@
 		 * input and dispatched to us, and that gap is time the operator felt.
 		 */
 		onCue: (pressT0Ms?: number) => Promise<void>;
+		/** DECKUX-16904: a CUE press held CUE_HOLD_MS (cue-hold.ts) sends true; its release sends false. */
+		onCueHold: (held: boolean, pressT0Ms?: number) => Promise<void>;
 		/** CUES-10013: CALL < / > step through the track's memory cues. */
 		onMemoryCueCall: (direction: 'prev' | 'next', pressT0Ms?: number) => Promise<void>;
+		/** CUES-15649: MEMORY stores a memory cue at the playhead, or the engaged loop as a memory loop. */
+		onMemoryCue?: () => Promise<void>;
+		/** DECKUX-16907: REV toggles reverse playback (rekordbox REV). */
+		onReverse?: () => Promise<void>;
 		onPlayPause: (pressT0Ms?: number, quantize?: boolean) => Promise<void>;
 	} = $props();
 
@@ -53,7 +65,21 @@
 	// `aria-busy` keeps the in-flight state observable to agents and assistive
 	// tech without touching layout, paint or interactivity.
 
-	// Copy mirrors audio-engine pressCue / pause - click only, no hold-to-preview.
+	// DECKUX-16904: a pointer press shorter than CUE_HOLD_MS is today's click (onCue); a longer one on a
+	// paused deck is a hold (onCueHold true, then false on release). Keyboard activation (click with
+	// detail 0) still sends the click, so the selector's Enter presses CUE.
+	const cuePress = cuePressGesture({
+		click: (pressT0Ms) => onCue(pressT0Ms),
+		hold: (held, pressT0Ms) => onCueHold(held, pressT0Ms)
+	});
+
+	function cuePointerDown(event: PointerEvent): void {
+		if (event.button !== 0) return;
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		cuePress.down(event.timeStamp, !deck.playing);
+	}
+
+	// Copy mirrors audio-engine pressCue / pause and the DECKUX-16904 hold.
 	const cueTitle: string = $derived(
 		!hasTrack
 			? 'no track loaded'
@@ -67,7 +93,8 @@
 		'Pause stores the memory cue at the pause point (quantized when Q is on).',
 		'While playing: jump to that cue (or track start if unset) and pause.',
 		'While paused: jump to the cue, or set it if none exists yet.',
-		'Separate from hot cues A-H. Click only - no hold-to-preview.'
+		'While paused: hold CUE to play from the cue; release returns to the cue and pauses.',
+		'Separate from hot cues A-H.'
 	];
 	// DECKGAP-7691c: the deck started (or runs) without its phase-lock. Red glow
 	// plus a red hover warning; never a refusal (PLAY-27 starts it unsynced).
@@ -97,7 +124,13 @@
 			aria-label={`cue deck ${deck.deck_id}`}
 			data-testid={`cue-deck-${deck.deck_id}`}
 			data-performance-control="cue"
-			onclick={async (event) => await onCue(event.timeStamp)}
+			onpointerdown={cuePointerDown}
+			onpointerup={async (event) => await cuePress.up(event.timeStamp)}
+			onpointercancel={async (event) => await cuePress.cancel(event.timeStamp)}
+			onlostpointercapture={async (event) => await cuePress.cancel(event.timeStamp)}
+			onclick={async (event) => {
+				if (event.detail === 0) await onCue(event.timeStamp);
+			}}
 		>
 			CUE
 		</button>
@@ -117,6 +150,30 @@
 			>{glyph}</button>
 			</div>
 		{/each}
+		<div class="sel-leaf" use:selectorNode={{ id: transportSelId(deck.deck_id, 'memory'), kind: 'leaf', enabled: hasTrack && onMemoryCue !== undefined }}>
+		<button
+			class="call-btn memory-btn"
+			disabled={!hasTrack || onMemoryCue === undefined}
+			title={hasTrack ? 'MEMORY - store a memory cue at the playhead (the engaged loop as a memory loop)' : 'no track loaded'}
+			aria-label={`store memory cue deck ${deck.deck_id}`}
+			data-testid={`memory-cue-store-deck-${deck.deck_id}`}
+			data-performance-control="memory_cue_add"
+			onclick={async () => await onMemoryCue?.()}
+		>MEM</button>
+		</div>
+	</div>
+	<div class="sel-leaf" use:selectorNode={{ id: transportSelId(deck.deck_id, 'reverse'), kind: 'leaf', enabled: hasTrack && onReverse !== undefined }}>
+	<button
+		class="call-btn rev-btn"
+		class:on={deck.reverse_enabled}
+		disabled={!hasTrack || onReverse === undefined}
+		title={hasTrack ? "REV - play backwards at the deck's tempo (rekordbox REV)" : 'no track loaded'}
+		aria-label={`reverse deck ${deck.deck_id}`}
+		aria-pressed={deck.reverse_enabled}
+		data-testid={`reverse-deck-${deck.deck_id}`}
+		data-performance-control="reverse"
+		onclick={async () => await onReverse?.()}
+	>REV</button>
 	</div>
 	<div class="sel-leaf" use:selectorNode={{ id: transportSelId(deck.deck_id, 'play'), kind: 'leaf', enabled: hasTrack }}>
 	<button
@@ -133,6 +190,7 @@
 		data-testid={`play-deck-${deck.deck_id}`}
 		data-performance-control="play"
 		data-state={armed ? 'armed' : deck.playing ? 'on' : 'off'}
+		data-slip-paused={!deck.playing && deck.slip_active ? 'true' : undefined}
 		onclick={async (event) =>
 			await onPlayPause(event.timeStamp, event.metaKey || event.ctrlKey)}
 	>
@@ -209,6 +267,20 @@
 		font-size: 9px;
 		line-height: 1;
 		cursor: pointer;
+	}
+	.memory-btn {
+		width: auto;
+		padding: 0 2px;
+		font-size: 8px;
+	}
+	.rev-btn {
+		width: auto;
+		padding: 0 4px;
+		font-size: 8px;
+	}
+	.rev-btn.on {
+		color: var(--rb-accent);
+		border-color: var(--rb-accent);
 	}
 	.call-btn:disabled {
 		opacity: 0.35;

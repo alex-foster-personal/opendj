@@ -141,3 +141,29 @@ class ProposalFilter:
 
 
 PRODUCER_NOTE_PREFIX = "producer credit removed from the title:"
+
+BC3_GROK_SOURCE = "bc3-grok"
+BC3_LENS_DIRT = "dirt"
+BC3_LENS_FIDELITY = "fidelity"
+BC3_LENS_OVERWRITE = "overwrite-risk"
+
+
+@dataclass(frozen=True)
+class Bc3Provenance:
+    """Sidecar notes for a BC3 dirty-metadata proposal (persisted in ProposalRow.notes)."""
+
+    model: str
+    lenses: tuple[tuple[str, bool, str], ...]
+    transforms: tuple[str, ...] = ()
+
+    def note_lines(self) -> list[str]:
+        head = [f"bc3: model={self.model}"]
+        for name, ok, reason in self.lenses:
+            mark = "pass" if ok else "fail"
+            line = f"bc3 lens {name}: {mark}"
+            if reason:
+                line = f"{line} ({reason})"
+            head.append(line)
+        if self.transforms:
+            head.append(f"bc3 splits: {', '.join(self.transforms)}")
+        return head

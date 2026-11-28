@@ -20,6 +20,8 @@ export const OVERLAY_Z_INDEX = {
 	feedbackPinPlacement: 450,
 	hotkeys: 410,
 	settings: 400,
+	/** MIXUX-15653: the Levels modal (R/M calibration, auto gain) from the speaker arrow. */
+	levels: 395,
 	signIn: 390,
 	account: 385,
 	setupBackdrop: 380,

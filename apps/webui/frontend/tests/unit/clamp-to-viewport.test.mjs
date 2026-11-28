@@ -173,3 +173,32 @@ test('a side placement still flips left when the right side has no room', () => 
 	assert.equal(box.x, 1380 - 240 - 8);
 	assert.equal(overlaps(box, size, trigger), false);
 });
+
+const KEY_HOVER_SIZE = { width: 180, height: 72 };
+const KEY_CELL = { width: 48, height: 28 };
+
+test('[if] the hovered Key cell is in the first visible row [then] the card stays inside the viewport', () => {
+	const trigger = { left: 320, top: 8, ...KEY_CELL };
+	const box = clamp.placeFloatingCenteredOnTrigger({
+		trigger,
+		size: KEY_HOVER_SIZE,
+		viewport: VIEWPORT,
+		preferred: 'above',
+		gap: 6
+	});
+	assertInsideInset(box, KEY_HOVER_SIZE);
+	assert.ok(box.y >= trigger.top + trigger.height + 6, 'flipped below the top-row cell');
+});
+
+test('[if] the hovered Key cell is on the right edge of the viewport [then] the card stays inside the viewport', () => {
+	const trigger = { left: 1230, top: 120, ...KEY_CELL };
+	const box = clamp.placeFloatingCenteredOnTrigger({
+		trigger,
+		size: KEY_HOVER_SIZE,
+		viewport: VIEWPORT,
+		preferred: 'above',
+		gap: 6
+	});
+	assertInsideInset(box, KEY_HOVER_SIZE);
+	assert.equal(box.x, VIEWPORT.width - KEY_HOVER_SIZE.width - MARGIN);
+});

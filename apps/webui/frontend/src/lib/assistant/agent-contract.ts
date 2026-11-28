@@ -2,7 +2,7 @@
  * Mirror of apps/engine_core/assistant/agent_contract.py, one-to-one.
  *
  * The sidebar and the engine are built in parallel against this pair of
- * files ((private path)). A name that exists on one side and not
+ * files (private-path-redacted). A name that exists on one side and not
  * the other is contract drift; change both or neither.
  *
  * Wire: POST AGENT_PATH with AgentIn, answered `application/x-ndjson`, one
@@ -12,7 +12,7 @@
 
 export const AGENT_PATH = '/api/v1/assistant/agent';
 export const AGENT_MEDIA_TYPE = 'application/x-ndjson';
-export const MAX_TOOL_ROUNDS = 8;
+export const MAX_TOOL_ROUNDS = 30;
 export const DECLINED_CODE = 'declined_by_user';
 
 export type Gate = 'read' | 'confirm';
@@ -52,6 +52,22 @@ export interface AgentIn {
 	tier?: Tier | null;
 	/** Context chips, at most 10 (MAX_CONTEXT_REFS); the engine names them in the system prompt. */
 	context?: ContextRef[];
+	/** True holds every confirm call for an answer whatever is ticked; it can only narrow. */
+	hold_all?: boolean;
+	/** The user picked an alternative for these held calls instead of the original. */
+	approved_alternatives?: ApprovedAlternative[];
+}
+
+export interface AlternativeOffer {
+	id: string;
+	label: string;
+	style: 'alternative';
+	call: ToolCall;
+}
+
+export interface ApprovedAlternative {
+	call_id: string;
+	alternative_id: string;
 }
 
 export interface ToolError {
@@ -62,11 +78,23 @@ export interface ToolError {
 export type AgentEvent =
 	| { type: 'tier'; tier: Tier; model: string | null; reason: string }
 	| { type: 'text'; delta: string }
-	| { type: 'tool_call'; call: ToolCall; gate: Gate }
-	| { type: 'confirm'; call: ToolCall; reason: string }
+	// preapproved: a confirm call that ran without asking because its approval group is ticked.
+	// names: plain names for the track and playlist ids in call.arguments (OJ visual F1).
+	| {
+			type: 'tool_call';
+			call: ToolCall;
+			gate: Gate;
+			preapproved?: boolean;
+			names?: Record<string, string>;
+			/** Tool steps left in this reply counting this one; 3, 2, 1 colour the title (OJ-16244). */
+			steps_left?: number | null;
+	  }
+	| { type: 'confirm'; call: ToolCall; reason: string; alternatives?: AlternativeOffer[] }
 	| { type: 'tool_result'; call_id: string; ok: boolean; result: unknown; error: ToolError | null }
 	| { type: 'message'; message: AgentMessage }
-	| { type: 'done'; reason: DoneReason }
+	// summary: one or two lines summing up the long reply just before it (OJ backlog B9).
+	| { type: 'summary'; text: string }
+	| { type: 'done'; reason: DoneReason; step_cap?: number | null }
 	| { type: 'error'; code: string; message: string };
 
 export interface ProviderCatalogHit {
@@ -88,6 +116,7 @@ export const AGENT_EVENT_TYPES = [
 	'confirm',
 	'tool_result',
 	'message',
+	'summary',
 	'done',
 	'error'
 ] as const satisfies readonly AgentEvent['type'][];

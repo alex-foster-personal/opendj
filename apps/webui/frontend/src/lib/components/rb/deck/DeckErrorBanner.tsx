@@ -1,3 +1,4 @@
+import { systemClipboard } from '$lib/clipboard';
 import { useState } from 'react';
 
 import { classifyToastError } from '$lib/toast-error-classification';
@@ -58,7 +59,7 @@ export default function DeckErrorBanner({ deckId, error, errorId, tone, onDismis
 		try {
 			await writeToastReport(
 				text,
-				typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+				systemClipboard(),
 				typeof window !== 'undefined' && window.isSecureContext === true
 			);
 			setCopyNote('copied');

@@ -14,7 +14,8 @@ bundle (which call the stem_size_policy functions).
   the store.
 * [if] the set already follows the rule, is lossless by choice, or cannot be
   judged here (no source file, unknown format, duration mismatch) [then] it
-  publishes unchanged.
+  leaves this preparatory step unchanged. Canonical-store publication still
+  byte-probes the source and parts and refuses unavailable or excessive quality.
 
 The re-encoded bundle no longer matches the index byte for byte, so the cache
 budget will not evict it as R2-held (STEM-39/40): the safe direction, and the

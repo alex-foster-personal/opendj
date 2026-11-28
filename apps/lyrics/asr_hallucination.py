@@ -3,9 +3,10 @@
 ASR runs on the separated vocal stem. On an instrumental that stem is near
 silence, and Whisper fills silence with lines it learned from subtitle
 corpora: "Thank you.", "Thanks for watching!", "(c) transcript Emily
-Beynon", "Teksting av Nicolai Winther", or a bare ".". In a real library a
-large share of ASR lyric caches hold at least one "Thank you." line, and an
-instrumental track can render a dozen of them on a deck.
+Beynon", "Teksting av Nicolai Winther", or a bare ".". Measured Mon 5 Oct
+2026 on the silver preview data: 683 of 1,067 ASR lyric caches held at least
+one "Thank you." line, and "6 - Bartok - Extended Mix" (Nora En Pure, an
+instrumental) rendered thirteen of them on a deck.
 
 Line classes, decided on normalized text only:
 
@@ -167,8 +168,8 @@ _SIGNATURE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         # languages of noise-only output); the Russian list at
         # gist.github.com/waveletdeboshir/8bf52f04bf78018194f25b2390c08309;
         # github.com/openai/whisper/discussions/1873 ("Share your
-        # hallucinations"). Plus lines observed recurring verbatim across
-        # 3+ unrelated tracks' ASR
+        # hallucinations"). Mined against the silver preview cache Tue 6 Oct
+        # 2026: lines recurring verbatim across 3+ unrelated tracks' ASR
         # ("altyazı m k", "legenda adriana zanotto", "한글자막 by 한효정",
         # "terima kasih telah menonton", "izlediğiniz için teşekkür ederim").
         # Arabic: subscribe to the channel, thanks for watching, a subtitler credit.

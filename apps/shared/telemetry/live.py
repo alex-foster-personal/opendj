@@ -1,6 +1,6 @@
 """The live-transport gate: nothing leaves for Sentry while a deck is playing.
 
-The error-reporting policy (``(private path)``) says
+The error-reporting policy (``private-path-redacted``) says
 "never send while any deck is playing or audible". This module is the code
 that rule lives in. It answers one question, is the set live right now, from
 two sources, and the answer decides whether an event is sent or stays in the

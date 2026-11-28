@@ -3,7 +3,7 @@
 THE DEFECT THESE TESTS PIN. Beat This!'s `infer_beat_numbers` counts upward
 between consecutive downbeats without wrapping, so a bar whose downbeat the
 model missed is numbered 1,2,3,4,5,6,7,8 rather than 1,2,3,4,1,2,3,4. Measured
-on the committed round-1 artifact `(private path)`
+on the committed round-1 artifact `private-path-redacted`
 (90 tracks): 24 tracks carried a number above 4 and one reached 20. A consumer
 that reads `n` as a bar position, which is what rekordbox's PQTZ grid means by
 it, would place bar-1 markers on beats that are not bar 1.

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 74614,
+  "measured_with_pr": 74940,
+  "sha": "8526416aba",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #16256 adds edge and corner resize handles to the Set notes pad. Measured: CI bundle check, +326 B gzip on set-notes-editor; ceiled to KiB",
+  "payback": "none planned; the growth is the feature own code"
+}

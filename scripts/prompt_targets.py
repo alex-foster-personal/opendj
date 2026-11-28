@@ -1,4 +1,4 @@
-"""Validate a TEST disposition's pytest target by running it (REQHYG-03, issue #11334)."""
+"""Validate TEST disposition targets by running them (REQHYG-03, #11334 pytest, #11335 JS)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,14 @@ _SKIP_LINE = re.compile(
     re.MULTILINE,
 )
 _COLLECT_PLUGIN = Path(__file__).with_name("pytest_disposition_collect.py")
+_REPO_FRONTEND = Path(__file__).resolve().parents[1] / "apps" / "webui" / "frontend"
+_VITEST_CFG = _REPO_FRONTEND / "scripts" / "vitest_disposition.config.mjs"
+_PLAYWRIGHT_CFG = _REPO_FRONTEND / "scripts" / "playwright_disposition.config.ts"
+_JS_REQUIREMENT_RE = re.compile(
+    r"(?i)^[\s/*#]*requirement:\s*(none\s*\(PR\s*#\d+\)|\S+?)[.:,;]*(?:\*+/)?\s*$",
+    re.MULTILINE,
+)
+_JS_INTENT_RE = re.compile(r"\[if\].*\[then\].*\[else stop\]", re.IGNORECASE)
 
 
 def _pytest_target_file(target: str) -> str:
@@ -29,6 +37,16 @@ def _pytest_target_file(target: str) -> str:
 def is_pytest_target(target: str) -> bool:
     file_part = _pytest_target_file(target)
     return file_part.endswith(".py") and "::" in target
+
+
+def is_vitest_target(target: str) -> bool:
+    file_part = _pytest_target_file(target)
+    return file_part.endswith(".test.mjs") and "::" in target
+
+
+def is_playwright_target(target: str) -> bool:
+    file_part = _pytest_target_file(target)
+    return file_part.endswith(".spec.ts") and "::" in target
 
 
 def _skip_summary_matches(target: str, loc: str) -> bool:
@@ -157,10 +175,188 @@ def _collect_marker_ids(checkout: Path, target: str) -> tuple[tuple[str, ...], b
         return tuple(data.get("ids", [])), bool(data.get("has_intent"))
 
 
+def _js_split(target: str) -> tuple[str, str]:
+    file_part, _, name = target.partition("::")
+    return file_part, name
+
+
+def _js_toolchain_ready() -> bool:
+    return shutil.which("pnpm") is not None and (_REPO_FRONTEND / "node_modules").is_dir()
+
+
+def _js_requirement_meta(src: str, test_name: str) -> tuple[tuple[str, ...], bool]:
+    file_ids = [m.group(1) for m in _JS_REQUIREMENT_RE.finditer(src)]
+    marker_ids = file_ids
+    name_re = re.compile(
+        rf"(?:^|\n)\s*(?:/\*[^*]*\*/\s*)*(?://[^\n]*\n\s*)*"
+        rf"(?:test|it)\s*\(\s*['\"]{re.escape(test_name)}['\"]",
+        re.MULTILINE,
+    )
+    match = name_re.search(src)
+    has_intent = bool(_JS_INTENT_RE.search(src))
+    if match:
+        block = src[: match.start()]
+        block_ids = [m.group(1) for m in _JS_REQUIREMENT_RE.finditer(block)]
+        if block_ids:
+            marker_ids = block_ids
+        tail = src[match.start() : match.start() + 400]
+        if _JS_INTENT_RE.search(tail):
+            has_intent = True
+    return tuple(marker_ids), has_intent
+
+
+def js_run_refusal(target: str, kind: str, detail: str) -> str:
+    if kind == "skipped":
+        return (
+            f"skipped test: {target} was SKIPPED during the validation run ({detail}); "
+            "cite a test that runs or use NOTE"
+        )
+    if kind == "missing":
+        return detail
+    if kind == "failed":
+        return (
+            f"failing test: {target} did not pass under the validation run ({detail}); "
+            "fix the test or cite one that passes"
+        )
+    return f"UNAVAILABLE: JS test validation for {target}: {detail}"
+
+
+def _list_names_vitest(stdout: str, test_name: str) -> bool:
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("include:") or stripped.startswith("exclude:"):
+            continue
+        parts = [p.strip() for p in stripped.split(">")]
+        if parts and parts[-1] == test_name:
+            return True
+    return False
+
+
+def _list_names_playwright(stdout: str, test_name: str) -> bool:
+    token = f"› {test_name}"
+    return any(token in line for line in stdout.splitlines())
+
+
+def _vitest_run_outcome(combined: str, exit_code: int) -> tuple[str, str]:
+    lowered = combined.lower()
+    if "no test files found" in lowered:
+        return "missing", "vitest listed no runnable tests for the filter"
+    passed = re.search(r"(\d+)\s+passed", lowered)
+    skipped = re.search(r"(\d+)\s+skipped", lowered)
+    if exit_code == 0 and passed and int(passed.group(1)) > 0:
+        return "passed", ""
+    if skipped and int(skipped.group(1)) > 0 and (not passed or int(passed.group(1)) == 0):
+        return "skipped", "vitest reported skipped tests"
+    if exit_code not in (0, 1):
+        return "unavailable", combined.strip() or f"exit {exit_code}"
+    if exit_code == 1 or "failed" in lowered:
+        return "failed", combined.strip() or "vitest reported failures"
+    return "missing", "vitest run did not execute a passing test"
+
+
+def _playwright_run_outcome(combined: str, exit_code: int) -> tuple[str, str]:
+    lowered = combined.lower()
+    if "no tests found" in lowered:
+        return "missing", "playwright listed no tests matching the filter"
+    if re.search(r"\b(\d+)\s+skipped\b", combined) and not re.search(r"\b(\d+)\s+passed\b", combined):
+        return "skipped", "playwright reported skipped tests"
+    if exit_code == 0 and re.search(r"\b(\d+)\s+passed\b", combined):
+        return "passed", ""
+    if exit_code not in (0, 1):
+        return "unavailable", combined.strip() or f"exit {exit_code}"
+    if exit_code == 1 or "failed" in lowered or "error" in lowered:
+        return "failed", combined.strip() or "playwright reported failures"
+    if "skipped" in lowered:
+        return "skipped", "playwright reported skipped tests"
+    return "missing", "playwright run did not execute a passing test"
+
+
+def _run_js_tool(
+    frontend: Path,
+    argv: list[str],
+    *,
+    env_extra: dict[str, str],
+) -> subprocess.CompletedProcess[str]:
+    pnpm_exe = shutil.which("pnpm")
+    if pnpm_exe is None:
+        raise FileNotFoundError("pnpm is not on PATH")
+    env = {**os.environ, **env_extra}
+    return subprocess.run(
+        [pnpm_exe, "exec", *argv],
+        cwd=frontend,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+def _run_vitest_node(checkout: Path, target: str) -> tuple[str, str]:
+    test_file, name = _js_split(target)
+    candidate = (checkout / test_file).resolve()
+    if not candidate.is_relative_to(checkout.resolve()) or not candidate.is_file():
+        return "missing", f"unknown vitest test: {target} (read in {checkout})"
+    if not _js_toolchain_ready() or not _VITEST_CFG.is_file():
+        return "unavailable", "frontend toolchain or node_modules is missing"
+    env_extra = {"REQHYG03_VITEST_FILE": str(candidate)}
+    cfg = str(_VITEST_CFG)
+    listed = _run_js_tool(_REPO_FRONTEND, ["vitest", "list", "-c", cfg], env_extra=env_extra)
+    combined_list = f"{listed.stdout}\n{listed.stderr}"
+    if listed.returncode not in (0, 1):
+        return "unavailable", combined_list.strip() or f"vitest list exit {listed.returncode}"
+    if not _list_names_vitest(combined_list, name):
+        return (
+            "missing",
+            f"unknown vitest test name: {target} (not listed by `vitest list` in {checkout})",
+        )
+    ran = _run_js_tool(_REPO_FRONTEND, ["vitest", "run", "-c", cfg, "-t", name], env_extra=env_extra)
+    combined_run = f"{ran.stdout}\n{ran.stderr}"
+    return _vitest_run_outcome(combined_run, ran.returncode)
+
+
+def _run_playwright_node(checkout: Path, target: str) -> tuple[str, str]:
+    test_file, name = _js_split(target)
+    candidate = (checkout / test_file).resolve()
+    if not candidate.is_relative_to(checkout.resolve()) or not candidate.is_file():
+        return "missing", f"unknown Playwright test: {target} (read in {checkout})"
+    if not _js_toolchain_ready() or not _PLAYWRIGHT_CFG.is_file():
+        return "unavailable", "frontend toolchain or node_modules is missing"
+    env_extra = {"REQHYG03_PLAYWRIGHT_FILE": str(candidate)}
+    cfg = str(_PLAYWRIGHT_CFG)
+    listed = _run_js_tool(_REPO_FRONTEND, ["playwright", "test", "--config", cfg, "--list"], env_extra=env_extra)
+    combined_list = f"{listed.stdout}\n{listed.stderr}"
+    if listed.returncode not in (0, 1):
+        return "unavailable", combined_list.strip() or f"playwright list exit {listed.returncode}"
+    if not _list_names_playwright(combined_list, name):
+        return (
+            "missing",
+            f"unknown Playwright test name: {target} (not listed by `playwright test --list` in {checkout})",
+        )
+    ran = _run_js_tool(_REPO_FRONTEND, ["playwright", "test", "--config", cfg, "-g", name], env_extra=env_extra)
+    combined_run = f"{ran.stdout}\n{ran.stderr}"
+    return _playwright_run_outcome(combined_run, ran.returncode)
+
+
+def _js_test_problem(checkout: Path, target: str, known: Callable[[], frozenset[str]]) -> str | None:
+    test_file, _ = _js_split(target)
+    src = (checkout / test_file).read_text(encoding="utf-8")
+    runner = _run_vitest_node if is_vitest_target(target) else _run_playwright_node
+    kind, detail = runner(checkout, target)
+    if kind == "unavailable":
+        print(js_run_refusal(target, kind, detail), file=sys.stderr)
+        sys.exit(EXIT_UNAVAILABLE)
+    if kind != "passed":
+        return js_run_refusal(target, kind, detail)
+    marker_ids, has_intent = _js_requirement_meta(src, _js_split(target)[1])
+    return _requirement_problem(target, marker_ids, known(), has_intent)
+
+
 def target_test_problem(checkout: Path, target: str, known: Callable[[], frozenset[str]]) -> str | None:
     """Why a TEST target is not a real, requirement-marked test a run executes, else None."""
+    if is_vitest_target(target) or is_playwright_target(target):
+        return _js_test_problem(checkout, target, known)
     if not is_pytest_target(target):
-        return f"unknown pytest node id: {target} (expected path/to/test.py::node)"
+        return f"unknown test target: {target} (expected path.py::node, path.test.mjs::name, or path.spec.ts::name)"
     kind, detail = _run_pytest_node(checkout, target)
     if kind == "unavailable":
         print(pytest_run_refusal(target, kind, detail), file=sys.stderr)

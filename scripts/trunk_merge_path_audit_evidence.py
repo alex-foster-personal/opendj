@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-DEFAULT_REPOSITORY = "private_owner/music-dj-tools"
+DEFAULT_REPOSITORY = "maintainer/music-dj-tools"
 CUTOVER_SHA = "9abb1f9c6f511442118a0f1239a12b8b861e5afa"
 TRUNK_BOT_EMAIL = "85644782+trunk-io[bot]@users.noreply.github.com"
 MERGIFY_BOT_EMAIL = "37929162+mergify[bot]@users.noreply.github.com"

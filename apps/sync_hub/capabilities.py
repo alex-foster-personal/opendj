@@ -24,7 +24,7 @@ been built wrong:
 1. **Per request, never remembered.** The obvious shape is a handshake: the
    spoke advertises at ``/hello`` and the hub stores that against its
    ``machines`` row. A stored capability is a verdict with its timestamp
-   removed (``(private path)``) -- a spoke rolled back to
+   removed (``private-path-redacted``) -- a spoke rolled back to
    main still reads as capable, and the hub partial-accepts to it, which is
    precisely the loss being fixed. The advertisement therefore rides EVERY
    request that can produce a partial answer, and the hub keeps no state

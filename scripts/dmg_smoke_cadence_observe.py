@@ -4,7 +4,7 @@ Does not build, mount, or launch a dmg. Linux can prove the fail-fast
 instrument is intact and whether ledger issue #1492 carries a headed Mac
 row-7 comment. Headed attach stays UNOBSERVED / needs:mac until that comment
 exists. This observer never writes a ``row=7 sha=`` marker: that marker is
-owned by ``(private path)`` on the Air.
+owned by ``private-path-redacted`` on the Air.
 
 Exit codes: 0 instrument ok (mac may be UNOBSERVED), 1 instrument broken
 or headed evidence is not a fresh PASS or FLAG with positive counts, 2 UNKNOWN
@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 DEFAULT_LEDGER_ISSUE = 1492
 
 EXIT_OK = 0
@@ -40,10 +40,10 @@ EXIT_UNKNOWN = 2
 HEADING = "## Periodic check row 7 (desktop dmg smoke)"
 ZERO_COUNT = '[ "$TRACKS" -gt 0 ] && [ "$PLAYLISTS" -gt 0 ]'
 REQUIRED_FILES = (
-    Path("(private path)"),
-    Path("(private path)"),
+    Path("private-path-redacted"),
+    Path("private-path-redacted"),
     Path("scripts/install_dmg_smoke_launchd.sh"),
-    Path("(private path)"),
+    Path("private-path-redacted"),
 )
 REQUIRED_SUBSTRINGS = (
     ZERO_COUNT,

@@ -52,7 +52,9 @@ function _megabytes(bytes: number): string {
 }
 
 function _fetching(progress: StemFetchProgress | null): StemStatusView {
-	if (progress === null || progress.files_total <= 0) {
+	// Malformed transfer counters never reach the deck as an impossible count or
+	// "NaN MB": a non-finite or non-positive total reads as no progress.
+	if (progress === null || !Number.isFinite(progress.files_total) || progress.files_total <= 0) {
 		return {
 			name: 'fetching',
 			label: 'FETCHING STEMS',
@@ -61,13 +63,15 @@ function _fetching(progress: StemFetchProgress | null): StemStatusView {
 			busy: true
 		};
 	}
-	const done = Math.min(progress.files_done, progress.files_total);
+	const total = progress.files_total;
+	const filesDone = Number.isFinite(progress.files_done) ? Math.floor(progress.files_done) : 0;
+	const done = Math.max(0, Math.min(filesDone, total));
+	const bytes = progress.bytes_done;
+	const soFar = Number.isFinite(bytes) && bytes >= 0 ? `, ${_megabytes(bytes)} so far` : '';
 	return {
 		name: 'fetching',
-		label: `FETCHING STEMS ${done}/${progress.files_total}`,
-		tip:
-			`Fetching this track's stems from the cloud: ${done} of ${progress.files_total} files, ` +
-			`${_megabytes(progress.bytes_done)} so far. ${CHIPS_ARRIVE}`,
+		label: `FETCHING STEMS ${done}/${total}`,
+		tip: `Fetching this track's stems from the cloud: ${done} of ${total} files${soFar}. ${CHIPS_ARRIVE}`,
 		action: null,
 		busy: true
 	};

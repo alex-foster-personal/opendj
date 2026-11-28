@@ -192,6 +192,10 @@ class PendingLoginStore:
             )
         return pending
 
+    def drop(self, state: str) -> None:
+        """Forget ``state`` if it is still pending; a no-op otherwise."""
+        self._entries.pop(state, None)
+
     def _purge_expired(self) -> None:
         cutoff = time.monotonic() - self._ttl
         for state, pending in list(self._entries.items()):

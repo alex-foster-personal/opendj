@@ -1,0 +1,9 @@
+{
+  "bytes": 5120,
+  "measured_main": 761798,
+  "measured_with_pr": 766258,
+  "sha": "2c4132648a",
+  "date": "Sat 28 Nov 2026",
+  "reason": "PR #17116 (SETREC-17116 embeddable set replay, /sets/embed in the static replay build) adds a route that mounts the real Deck and Mixer plus its pure planner and runtime; Rollup re-splits the chunks those share with /performance. Measured +4460 B gzip over main in CI, plus 5% margin, ceiled to KiB.",
+  "payback": "none planned; the route only does work in the VITE_ODJ_MODE=replay build (could gate its imports behind that mode later)"
+}

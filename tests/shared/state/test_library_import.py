@@ -1500,7 +1500,7 @@ def test_serato_cues_survive_read_and_markers_legacy_overrides_markers2_position
 
 @pytest.mark.requirement("DJIMPORT-10056")
 def test_virtualdj_cli_dry_run_and_write(tmp_path: Path, capsys) -> None:
-    """[if] virtualdj import runs on a tmp library [then] dry-run leaves tracks empty and write stores tracks without track_fields, [else stop]."""
+    """[if] virtualdj import runs on a tmp library [then] dry-run leaves tracks empty and write stores fields under source virtualdj, [else stop]."""
     from apps.shared.state import db as state_db
 
     vdj_dir = tmp_path / "vdj"
@@ -1535,13 +1535,17 @@ def test_virtualdj_cli_dry_run_and_write(tmp_path: Path, capsys) -> None:
 
     assert vendor.run_cli(argparse.Namespace(source=str(vdj_dir), write=True, db=str(state_path)), "virtualdj") == 0
     out = capsys.readouterr().out
-    assert "read, not stored yet:" in out
-    assert "bpm" in out and "cues" in out
+    assert "read, not stored yet:" not in out
     assert "playlist entries unresolved: 1" in out
     conn = state_db.open_rw(state_path)
     try:
         assert conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0] == 2
-        assert conn.execute("SELECT COUNT(*) FROM track_fields").fetchone()[0] == 0
+        fields = {r[0]: r[1] for r in conn.execute(
+            "SELECT field_name, source FROM track_fields JOIN tracks USING (stable_id) WHERE tracks.title = 'A'"
+        )}
+        assert fields.get("bpm") == "virtualdj" and fields.get("key") == "virtualdj", fields
+        assert fields.get("cue_points") == "virtualdj", fields
+        assert {r[0] for r in conn.execute("SELECT DISTINCT source FROM track_fields")} == {"virtualdj"}
         vendors = {r[0] for r in conn.execute("SELECT DISTINCT vendor FROM track_vendor_ids")}
         assert vendors == {"virtualdj"}
         (pl_id,) = conn.execute("SELECT playlist_id FROM playlists WHERE vendor='virtualdj'").fetchone()
@@ -1552,6 +1556,46 @@ def test_virtualdj_cli_dry_run_and_write(tmp_path: Path, capsys) -> None:
         assert len(members) == 1
     finally:
         conn.close()
+
+
+@pytest.mark.requirement("DJIMPORT-10056b")
+def test_virtualdj_write_does_not_overwrite_a_manual_field(state_conn, tmp_path: Path) -> None:
+    """[if] a manual bpm meets a virtualdj import of bpm and key [then] bpm stays manual and key lands as virtualdj, [else stop]."""
+    a = _wav(tmp_path / "music" / "Invented Tune Four.wav")
+
+    def _ingest(track: Track) -> vendor.VendorIngestReport:
+        writer = StateWriter(state_conn, bus=FakeEventBus(), actor="vdj-test")
+        try:
+            return vendor.ingest_library(
+                writer,
+                OpenDjLibrary(version="0.1", tracks=(track,)),
+                vendor="virtualdj",
+                source=str(tmp_path),
+                resolve_path=lambda p: p,
+                dry_run=False,
+                modified_at=_STAMP,
+            )
+        finally:
+            writer.close()
+
+    _ingest(Track(track_id="vdj_4", file_path=str(a), title="Four", artists=("A",), album=""))
+    sid = _sid_for(state_conn, a)
+    writer = StateWriter(state_conn, bus=FakeEventBus(), actor="user")
+    try:
+        writer.set_field(sid, "bpm", 100.0, source="manual", modified_at=_STAMP)
+    finally:
+        writer.close()
+
+    report = _ingest(Track(
+        track_id="vdj_4", file_path=str(a), title="Four", artists=("A",), album="", bpm=128.0, key_camelot="8A",
+    ))
+
+    rows = {r[0]: (json.loads(r[1]), r[2]) for r in state_conn.execute(
+        "SELECT field_name, value_json, source FROM track_fields WHERE stable_id = ?", (sid,)
+    )}
+    assert rows["bpm"] == (100.0, "manual"), "if a virtualdj import overwrites a manual field then broken"
+    assert rows["key"] == ("8A", "virtualdj"), "if a virtualdj import does not fill an empty field then broken"
+    assert report.fields_kept == {"bpm": 1}
 
 
 @pytest.mark.requirement("DJIMPORT-10056")

@@ -1,0 +1,9 @@
+{
+  "bytes": 5120,
+  "measured_main": 676808,
+  "measured_with_pr": 681288,
+  "sha": "61aa4d44e9",
+  "date": "Fri 20 Nov 2026",
+  "reason": "TRACKIFY-16472: the shared Trackify controller, planner and drawer chunks also land in the lazy shell chunks other routes split out; measured +4480 B gzip over main in CI, ceiled to KiB.",
+  "payback": "none planned; the bytes are the feature's own code on the surface that draws it"
+}

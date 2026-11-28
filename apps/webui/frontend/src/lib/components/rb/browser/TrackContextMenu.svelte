@@ -47,11 +47,13 @@
 		runSetColour,
 		runSetRating,
 		runSetTracklistHidden,
+		trackInfoAction,
 		type PlaylistShuffleDeps
 	} from './track-context-menu';
 	import { runPerformanceCommandFromUi } from '$lib/rb/performance-ipc.svelte';
 	import type { TrackEditModalKind } from './track-edit-menu';
 	import { libraryWorkspace } from '$lib/library/library-workspace.svelte';
+	import { openTrackDetail, trackDetailDrawerMounted } from '$lib/library/track-detail-drawer.svelte';
 	import { linkVersionsFromMenu, openWorkEditor } from '$lib/rb/works-menu';
 	import { offloadOps } from '$lib/offload/offload-ops.svelte';
 	import { startTitleFixScanForIds } from '$lib/rb/title-fix-scan';
@@ -68,6 +70,7 @@
 		onselectrow,
 		onloadrow,
 		onaddtoplaylist,
+		onnewplaylistfromselection,
 		onstemsdonext,
 		onlyricsdonext,
 		onopeneditmodal,
@@ -88,6 +91,8 @@
 		onselectrow: (row: BrowserRow) => void;
 		onloadrow: (row: BrowserRow, deck: DeckId) => void;
 		onaddtoplaylist?: ((stableIds: string[]) => void) | undefined;
+		/** LIBM-16518: create a playlist holding these tracks, then rename it in the tree. */
+		onnewplaylistfromselection?: ((stableIds: string[]) => void) | undefined;
 		onstemsdonext?: ((stableIds: string[]) => void) | undefined;
 		onlyricsdonext?: ((stableIds: string[]) => void) | undefined;
 		onopeneditmodal?: ((kind: TrackEditModalKind) => void) | undefined;
@@ -109,6 +114,8 @@
 	} = $props();
 
 	onMount(ensureTagsLoaded);
+	// #14909: learn once per page whether offload is set up, so its items can say why they are off.
+	onMount(() => void offloadOps.loadConfig());
 
 	/** LIBM-54: restore deleted rows; the server's library.changed event refreshes the view. */
 	async function restoreFromLibraryUi(stableIds: string[]): Promise<void> {
@@ -188,7 +195,7 @@
 	/**
 	 * What shows, and whether it is enabled, comes from the W28 registry
 	 * (`$lib/context-menu/registry.ts`, golden matrix in
-	 * (private path)). This component only gathers the row's
+	 * private-path-redacted). This component only gathers the row's
 	 * context and binds each item id to its runner. An item whose runner the
 	 * host did not pass renders disabled with a reason rather than vanishing.
 	 */
@@ -218,7 +225,9 @@
 				stems: row.stems?.status === 'ready' ? 'ready' : 'none',
 				tracklistHidden: row.tracklist_hidden ? 'hidden' : 'shown',
 				// LIBWS-03/06: Library mode hides worker starters; deck loads hand the track to Gig.
-				workspace: libraryWorkspace.active ? 'library' : 'performance'
+				workspace: libraryWorkspace.active ? 'library' : 'performance',
+				// #14909: unknown (not read yet) keeps the items enabled, as before.
+				cloudOffload: offloadOps.notSetUp ? 'unconfigured' : 'ready'
 			}
 		);
 		const editModal = (kind: TrackEditModalKind): (() => void) | undefined =>
@@ -226,17 +235,29 @@
 		const runners: MenuRunners = {
 			...Object.fromEntries(DECKS.map((deck) => [`load-${deck}`, () => onloadrow(row, deck)])),
 			'track-info': () => {
-				if (libraryWorkspace.active) {
-					document
-						.querySelector('[data-testid="track-inspector"]')
-						?.scrollIntoView({ block: 'nearest' });
-					return;
-				}
-				// PRRT_kwDOSEvNd860wEnM: same typed dispatcher as an agent's track_info_open.
-				void runPerformanceCommandFromUi({
-					type: 'track_info_open',
-					stable_id: targetIds.length === 1 ? targetIds[0]! : row.stable_id
+				const stableId = targetIds.length === 1 ? targetIds[0]! : row.stable_id;
+				const inspector = document.querySelector('[data-testid="track-inspector"]');
+				const action = trackInfoAction({
+					libraryActive: libraryWorkspace.active,
+					drawerMounted: trackDetailDrawerMounted(),
+					inspectorPresent: inspector !== null
 				});
+				switch (action) {
+					case 'drawer':
+						openTrackDetail(stableId);
+						return;
+					case 'inspector':
+						inspector?.scrollIntoView({ block: 'nearest' });
+						return;
+					case 'overlay':
+						// PRRT_kwDOSEvNd860wEnM: same typed dispatcher as an agent's track_info_open.
+						void runPerformanceCommandFromUi({ type: 'track_info_open', stable_id: stableId });
+						return;
+					default: {
+						const _exhaustive: never = action;
+						throw new Error(`Unhandled track info action: ${_exhaustive}`);
+					}
+				}
 			},
 			...Object.fromEntries(
 				[0, 1, 2, 3, 4, 5].map((n) => [`rate-${n}`, () => runSetRating(targetIds, n)])
@@ -248,6 +269,9 @@
 				])
 			),
 			'add-playlist': onaddtoplaylist ? () => onaddtoplaylist(targetIds) : undefined,
+			'new-playlist-from-selection': onnewplaylistfromselection
+				? () => onnewplaylistfromselection(targetIds)
+				: undefined,
 			// Issue #10028: same typed dispatcher as an agent's tag_list_add.
 			'add-tag-list': () =>
 				void runPerformanceCommandFromUi({ type: 'tag_list_add', stable_ids: targetIds }),

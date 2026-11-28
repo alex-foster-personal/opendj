@@ -282,7 +282,7 @@ def _mixed_pair(
 def test_trickle_orders_mixed_library_by_stored_duration(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """[if] mixed library has equal rank [then] trickle --limit 1 picks shortest by stored duration, [else stop]."""
+    """[if] equal-rank mixed library [then] trickle picks shortest by stored duration, [else stop]."""
     data_dir = _mixed_pair(
         tmp_path, folder_duration_ms=180_000, rekordbox_length_s=300
     )
@@ -333,7 +333,7 @@ def test_trickle_orders_mixed_library_by_stored_duration(
 def test_trickle_sorts_folder_track_with_no_stored_length_last(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """[if] a folder track has no stored duration_ms [then] it sorts last and dry-run says why, [else stop]."""
+    """[if] folder track lacks duration_ms [then] it sorts last and dry-run says why, [else stop]."""
     data_dir = _mixed_pair(
         tmp_path, folder_duration_ms=None, rekordbox_length_s=300
     )

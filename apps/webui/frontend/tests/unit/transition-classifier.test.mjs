@@ -61,6 +61,19 @@ function livePair(partial = {}) {
 	});
 }
 
+test('#10108: transition detection judges the selected TRIM gain at the heard threshold', () => {
+	const snapshot = livePair({
+		decks: [
+			deck({ id: 1, loaded: true, playing: true, trim: 1, fader: 0.02, assign: 'THRU' }),
+			deck({ id: 2, loaded: true, playing: true, assign: 'THRU' })
+		]
+	});
+	assert.notEqual(mod.classifyTransition({ ...snapshot, trim_range_db: 6 }).state, 'transitioning');
+	assert.equal(mod.classifyTransition({ ...snapshot, trim_range_db: 9 }).state, 'transitioning');
+	snapshot.decks[0].auto_gain_linear = 10 ** (-6 / 20);
+	assert.notEqual(mod.classifyTransition({ ...snapshot, trim_range_db: 9 }).state, 'transitioning');
+});
+
 test('named constants lock the detection thresholds', () => {
 	assert.equal(mod.HEARD_GAIN, 0.05);
 	assert.equal(mod.APPROACHING_GAIN, 1e-4);

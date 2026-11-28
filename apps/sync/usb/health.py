@@ -1,7 +1,9 @@
 """Read-only USB export health for Pioneer deck classes (rules v0).
 
 Table-driven pass/fail per deck class from filesystem, required export
-artifacts, and path constraints. Never writes to the stick.
+artifacts, and path constraints. Never writes to the stick. Export apply
+observation is process-local diagnostic state only: it is not persisted, has no
+history, and is cleared when the daemon restarts.
 """
 
 from __future__ import annotations
@@ -11,8 +13,11 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from threading import Lock
+from time import time
+from typing import Literal
 
 from apps.sync.usb.layout import path_segment_is_deck_safe
 
@@ -287,17 +292,159 @@ def evaluate_volume_health(
     )
 
 
+ExportJobPhase = Literal["idle", "running", "succeeded", "failed"]
+
+_RETRYABLE_USB_EXPORT_FAILURE_CODES = frozenset(
+    {
+        "usb_volume_busy",
+        "template_changed",
+        "target_changed",
+        "target_identity_changed",
+        "target_probe_failed",
+        "promotion_failed",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ExportJobFailure:
+    """Machine-readable failure details for one admitted export attempt."""
+
+    code: str
+    message: str
+    retryable: bool
+    terminal: bool
+
+    def to_dict(self) -> dict[str, str | bool]:
+        return {
+            "code": self.code,
+            "message": self.message,
+            "retryable": self.retryable,
+            "terminal": self.terminal,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExportJobResult:
+    """The latest started apply attempt, with no durable job history."""
+
+    job_id: str | None
+    phase: ExportJobPhase
+    failure: ExportJobFailure | None
+    updated_at: float | None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "job_id": self.job_id,
+            "phase": self.phase,
+            "failure": None if self.failure is None else self.failure.to_dict(),
+            "updated_at": self.updated_at,
+        }
+
+
+def classify_usb_export_failure(code: str, message: str) -> ExportJobFailure:
+    """Classify a failure without weakening any export safety check.
+
+    A retryable result means recovery may be attempted after the cause is
+    resolved. Changed templates or targets still require fresh planning and
+    confirmation; it never means replaying a stale plan or ignoring identity,
+    readback, or rollback checks. Unknown future codes fail closed as terminal.
+    """
+    retryable = code in _RETRYABLE_USB_EXPORT_FAILURE_CODES
+    return ExportJobFailure(
+        code=code,
+        message=message,
+        retryable=retryable,
+        terminal=not retryable,
+    )
+
+
+@dataclass(slots=True)
+class _ExportJobState:
+    result: ExportJobResult = ExportJobResult(job_id=None, phase="idle", failure=None, updated_at=None)
+    next_token: int = 0
+    current_token: int | None = None
+
+
+_EXPORT_JOB_LOCK = Lock()
+_EXPORT_JOB_STATE = _ExportJobState()
+
+
+def export_job_begin(job_id: str) -> int:
+    """Mark the latest admitted apply attempt as running and return its token."""
+    with _EXPORT_JOB_LOCK:
+        _EXPORT_JOB_STATE.next_token += 1
+        token = _EXPORT_JOB_STATE.next_token
+        _EXPORT_JOB_STATE.current_token = token
+        _EXPORT_JOB_STATE.result = ExportJobResult(
+            job_id=job_id,
+            phase="running",
+            failure=None,
+            updated_at=time(),
+        )
+        return token
+
+
+def export_job_succeed(token: int) -> None:
+    """Mark the current attempt succeeded; ignore stale completions."""
+    with _EXPORT_JOB_LOCK:
+        if token != _EXPORT_JOB_STATE.current_token:
+            return
+        _EXPORT_JOB_STATE.result = ExportJobResult(
+            job_id=_EXPORT_JOB_STATE.result.job_id,
+            phase="succeeded",
+            failure=None,
+            updated_at=time(),
+        )
+
+
+def export_job_fail(token: int, code: str, message: str) -> None:
+    """Record a classified failure for the current attempt only."""
+    with _EXPORT_JOB_LOCK:
+        if token != _EXPORT_JOB_STATE.current_token:
+            return
+        _EXPORT_JOB_STATE.result = ExportJobResult(
+            job_id=_EXPORT_JOB_STATE.result.job_id,
+            phase="failed",
+            failure=classify_usb_export_failure(code, message),
+            updated_at=time(),
+        )
+
+
+def export_job_snapshot() -> ExportJobResult:
+    """Return the immutable latest attempt snapshot."""
+    with _EXPORT_JOB_LOCK:
+        return _EXPORT_JOB_STATE.result
+
+
+def export_job_reset_for_tests() -> None:
+    """Reset process-local observation state for isolated tests."""
+    with _EXPORT_JOB_LOCK:
+        _EXPORT_JOB_STATE.next_token = 0
+        _EXPORT_JOB_STATE.current_token = None
+        _EXPORT_JOB_STATE.result = ExportJobResult(job_id=None, phase="idle", failure=None, updated_at=None)
+
+
 __all__ = [
     "DECK_CLASS_IDS",
     "DeckClassVerdict",
+    "ExportJobFailure",
+    "ExportJobPhase",
+    "ExportJobResult",
     "MountScan",
     "RULES_VERSION",
     "V0_DECK_RULES",
     "VolumeExportHealth",
     "detect_filesystem",
+    "classify_usb_export_failure",
     "evaluate_deck_class",
     "evaluate_volume_health",
     "normalize_filesystem_token",
+    "export_job_begin",
+    "export_job_fail",
+    "export_job_reset_for_tests",
+    "export_job_snapshot",
+    "export_job_succeed",
     "scan_mount",
     "scan_mount_paths",
 ]

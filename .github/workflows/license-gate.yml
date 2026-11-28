@@ -2,12 +2,12 @@ name: License gate
 
 # Every locked dependency, in every ecosystem that ships (uv.lock, the payload
 # runner's script lock, the CI pylocks, every pnpm/npm lock, every Cargo.lock),
-# must be declared in (private path) with a license that
-# (private path) allows, or carry a reasoned exception there. rbox went
+# must be declared in private-path-redacted with a license that
+# private-path-redacted allows, or carry a reasoned exception there. rbox went
 # GPL-3.0-only at 0.1.6 and jsonschema[format] pulled GPL rfc3987 into the
 # payload without anyone noticing (Wed 1 Oct 2026); this is the gate that
 # notices. Weights files the payload builders ship must be declared in
-# (private path). Docs: docs/security/licenses.md.
+# private-path-redacted. Docs: docs/security/licenses.md.
 #
 # Fix a red run with `python -m scripts.license_gate update` (network: reads
 # PyPI, npm and cargo metadata for new name@version entries), review the
@@ -55,10 +55,13 @@ concurrency:
   group: license-gate-${{ github.ref }}
   cancel-in-progress: true
 
+# CI_RUNS_ON_LICENSE_GATE, when set, moves this workflow's gate-seat jobs off CI_RUNS_ON_GATE on its own
+# (Mon 16 Nov 2026: the airgap ARM64 VMs, ["self-hosted","linux","gate","ARM64"], to free
+# X64 gate seats); unset, the chain is exactly the one before. Revert: gh variable delete CI_RUNS_ON_LICENSE_GATE
 jobs:
   license-gate:
     name: Dependency licenses are declared and allowed
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LICENSE_GATE || vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Reclaim workspace ownership before checkout

@@ -1,6 +1,7 @@
 """Two-deck lanes for a try-er render (TRYER-16): waveform peaks and knob curves on the render clock.
 
 Pure: profiles from the AutoDJ fixtures, plans from the real proposer, deck renders written as 16-bit WAV here.
+Case count: 22 test functions (keep this line in sync when adding cases).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import numpy as np
 import pytest
 
 from apps.autodj.http import build_service
-from apps.autodj.plan import parse_plan
+from apps.autodj.plan import PlanEvent, parse_plan
 from apps.autodj.profile import heard_profile, profile_from_payloads
 from apps.autodj.propose import propose_transition
 from apps.autodj.render_plan import compile_render_plan, layout_of
@@ -66,6 +67,25 @@ def test_peaks_are_full_scale_fractions_never_renormalized(tmp_path: Path) -> No
     assert duration == pytest.approx(2.0), "if the duration is not samples / rate then the lanes misplace every line"
     assert peaks[:2] == [0.0, 0.0], "if silence reads above 0 then the waveform invents audio"
     assert peaks[2] == pytest.approx(0.25, abs=1e-3), "if a quarter-scale signal is renormalized to 1 then levels lie"
+
+
+@pytest.mark.requirement("AUTODJ-14899")
+def test_a_canceled_incoming_play_has_no_play_span_in_the_render_document() -> None:
+    """[if] compile_render_plan omits a cancelled incoming play [then] playing_spans has no incoming span, [else stop]."""
+    plan, out_profile, layout, _ = _case("crossfade")
+    retained = tuple(
+        event
+        for event in plan.events
+        if not (event.kind == "do" and event.deck == plan.in_.deck and event.name in ("play", "stop"))
+    )
+    stopped = dataclasses.replace(
+        plan,
+        events=(*retained, PlanEvent(0.62, plan.in_.deck, "do", "play"), PlanEvent(0.8, plan.in_.deck, "do", "stop")),
+    )
+    in_profile = profile("fixture-in", bpm=124.0, key="9A", arrangement=IN_ARRANGEMENT)
+    document = compile_render_plan(stopped, out_profile, in_profile, 4, out_audio=ANCHOR, in_audio=ANCHOR)
+    spans = playing_spans(document, plan.out.deck, out_profile, layout, 60.0)
+    assert plan.in_.deck not in spans or not spans[plan.in_.deck]
 
 
 def test_columns_out_of_range_are_refused(tmp_path: Path) -> None:
@@ -127,11 +147,31 @@ def test_build_lanes_without_deck_renders_fails_loud(tmp_path: Path) -> None:
         build_lanes(tmp_path, document, plan.out.deck, out_profile, layout, 50)
 
 
+@pytest.mark.requirement("TRYER-14974")
 def test_a_render_missing_the_incoming_deck_is_refused_naming_it(tmp_path: Path) -> None:
+    """[if] only the outgoing deck WAV exists [then] LaneError names the missing incoming deck, [else stop]."""
     plan, out_profile, layout, document = _case("crossfade")
     _write_wav(tmp_path / "decks" / f"deck{plan.out.deck}.wav", 0.5 * np.ones(48000 * 30))
     with pytest.raises(LaneError, match=rf"deck{plan.in_.deck}\.wav"):
         build_lanes(tmp_path, document, plan.out.deck, out_profile, layout, 50)
+
+
+@pytest.mark.requirement("TRYER-14974")
+def test_build_lanes_orders_outgoing_then_incoming_not_numeric_sort(tmp_path: Path) -> None:
+    """[if] outgoing deck 2 loads beside deck 1 [then] lanes return [2, 1] not [1, 2], [else stop]."""
+    out_profile = profile("fixture-out-role-order", bpm=124.0, arrangement=ARRANGEMENT)
+    in_profile = profile("fixture-in-role-order", bpm=124.0, key="9A", arrangement=IN_ARRANGEMENT)
+    proposals = propose_transition(out_profile, in_profile, out_deck=2, in_deck=1, top=12)["proposals"]
+    plan = next(parse_plan(p["plan"]) for p in proposals if p["plan"]["style"] == "crossfade")
+    layout = layout_of(plan, out_profile, in_profile, 4)
+    document = compile_render_plan(plan, out_profile, in_profile, 4, out_audio=ANCHOR, in_audio=ANCHOR)
+    assert plan.out.deck == 2 and plan.in_.deck == 1, "if the fixture does not swap decks then order cannot be tested"
+    for deck in (plan.out.deck, plan.in_.deck):
+        _write_wav(tmp_path / "decks" / f"deck{deck}.wav", 0.5 * np.ones(48000 * 30))
+    lanes = build_lanes(tmp_path, document, plan.out.deck, out_profile, layout, 50)
+    assert [lane.deck for lane in lanes.decks] == [2, 1], (
+        "if lanes follow numeric deck order then outgoing is not drawn on top"
+    )
 
 
 def test_incoming_beat_grid_starts_on_its_downbeat_at_its_play_time_and_runs_at_the_out_tempo() -> None:
@@ -155,7 +195,34 @@ def _seconds(bar: float, out_profile, layout) -> float:
     return round(out_profile.time_of_bar(bar) - layout.start_out_s, 4)
 
 
-@pytest.mark.requirement("TRYER-16")
+def _cross_knob_interrupt_document(plan, layout, *, filter_to: float = 1.0):
+    """Parallel 8-bar fader and filter ramps on the outgoing deck; fader set interrupts at bar 4."""
+    out_deck = plan.out.deck
+    b0 = layout.start_out_bar
+    return {
+        "events": [
+            {
+                "at": {"deck": out_deck, "bar": b0},
+                "ramp": {"type": "fader", "deck": out_deck, "to": 0.0, "over": {"deck": out_deck, "bars": 8}},
+            },
+            {
+                "at": {"deck": out_deck, "bar": b0},
+                "ramp": {
+                    "type": "filter",
+                    "deck": out_deck,
+                    "to": filter_to,
+                    "over": {"deck": out_deck, "bars": 8},
+                },
+            },
+            {
+                "at": {"deck": out_deck, "bar": b0 + 4},
+                "cmd": {"type": "fader", "deck": out_deck, "value": 0.8},
+            },
+        ]
+    }
+
+
+@pytest.mark.requirement("TRYER-14974")
 def test_knob_curves_set_interrupts_ramp_truncates_future_endpoint() -> None:
     """[if] an 8-bar fader ramp is cut at bar 4 by a set [then] times stay sorted and bar 4 is 0.5 then 0.8, [else stop]."""
     plan, out_profile, layout, _full_document = _case("crossfade")
@@ -190,7 +257,7 @@ def test_knob_curves_set_interrupts_ramp_truncates_future_endpoint() -> None:
     )
 
 
-@pytest.mark.requirement("TRYER-16")
+@pytest.mark.requirement("TRYER-14974")
 def test_knob_curves_ramp_interrupts_ramp_starts_from_interpolated_value() -> None:
     """[if] a second ramp interrupts the first at bar 4 [then] the new ramp starts from 0.5, [else stop]."""
     plan, out_profile, layout, _full_document = _case("crossfade")
@@ -224,6 +291,157 @@ def test_knob_curves_ramp_interrupts_ramp_starts_from_interpolated_value() -> No
     assert not any(abs(t - t8) < 1e-6 and v == pytest.approx(0.0) for t, v in fader), (
         "if the first ramp's far endpoint 0.0 remains at bar 8 then the superseded endpoint was not dropped"
     )
+
+
+def _long_fader_ramp_then_same_bar_events(
+    out_deck: int,
+    b0: float,
+    same_bar: float,
+    tail: list[dict],
+) -> dict:
+    return {
+        "events": [
+            {
+                "at": {"deck": out_deck, "bar": b0},
+                "ramp": {"type": "fader", "deck": out_deck, "to": 0.0, "over": {"deck": out_deck, "bars": 8}},
+            },
+            *[{**event, "at": {"deck": out_deck, "bar": same_bar}} for event in tail],
+        ]
+    }
+
+
+@pytest.mark.requirement("TRYER-16")
+def test_knob_curves_same_bar_set_and_ramp_keep_non_decreasing_times() -> None:
+    """[if] set and ramp start on one knob at the same bar [then] curve times stay non-decreasing, [else stop]."""
+    plan, out_profile, layout, _full_document = _case("crossfade")
+    out_deck = plan.out.deck
+    b0 = layout.start_out_bar
+    interrupt = b0 + 4
+    document = _long_fader_ramp_then_same_bar_events(
+        out_deck,
+        b0,
+        interrupt,
+        [
+            {"cmd": {"type": "fader", "deck": out_deck, "value": 0.8}},
+            {
+                "ramp": {
+                    "type": "fader",
+                    "deck": out_deck,
+                    "to": 1.0,
+                    "over": {"deck": out_deck, "bars": 2},
+                }
+            },
+        ],
+    )
+    fader = knob_curves(document, plan.out.deck, out_profile, layout)[out_deck]["fader"]
+    times = [t for t, _ in fader]
+    assert times == sorted(times), "if same-bar set and ramp reorder breakpoints backward then event order is wrong"
+
+
+@pytest.mark.requirement("TRYER-16")
+def test_knob_curves_same_bar_later_move_drops_stale_pending_endpoint() -> None:
+    """[if] a ramp then set land on one bar [then] the superseded ramp endpoint is gone, [else stop]."""
+    plan, out_profile, layout, _full_document = _case("crossfade")
+    out_deck = plan.out.deck
+    b0 = layout.start_out_bar
+    interrupt = b0 + 4
+    document = _long_fader_ramp_then_same_bar_events(
+        out_deck,
+        b0,
+        interrupt,
+        [
+            {
+                "ramp": {
+                    "type": "fader",
+                    "deck": out_deck,
+                    "to": 1.0,
+                    "over": {"deck": out_deck, "bars": 2},
+                }
+            },
+            {"cmd": {"type": "fader", "deck": out_deck, "value": 0.8}},
+        ],
+    )
+    fader = knob_curves(document, plan.out.deck, out_profile, layout)[out_deck]["fader"]
+    t6 = _seconds(interrupt + 2, out_profile, layout)
+    t8 = _seconds(b0 + 8, out_profile, layout)
+    assert not any(abs(t - t6) < 1e-6 and v == pytest.approx(1.0) for t, v in fader), (
+        "if the same-bar set keeps the short ramp's far endpoint then truncation failed"
+    )
+    assert not any(abs(t - t8) < 1e-6 and v == pytest.approx(0.0) for t, v in fader), (
+        "if the long ramp's cancelled endpoint remains then the stale point was not dropped"
+    )
+
+
+@pytest.mark.requirement("TRYER-16")
+def test_knob_curves_same_bar_events_are_deterministic() -> None:
+    """[if] identical same-bar interrupt events are rendered twice [then] the curves match, [else stop]."""
+    plan, out_profile, layout, _full_document = _case("crossfade")
+    out_deck = plan.out.deck
+    b0 = layout.start_out_bar
+    document = _long_fader_ramp_then_same_bar_events(
+        out_deck,
+        b0,
+        b0 + 4,
+        [
+            {"cmd": {"type": "fader", "deck": out_deck, "value": 0.8}},
+            {
+                "ramp": {
+                    "type": "fader",
+                    "deck": out_deck,
+                    "to": 1.0,
+                    "over": {"deck": out_deck, "bars": 2},
+                }
+            },
+        ],
+    )
+    first = knob_curves(document, plan.out.deck, out_profile, layout)
+    second = knob_curves(document, plan.out.deck, out_profile, layout)
+    assert first == second, "if two renders of one document differ then knob_curves is not deterministic"
+
+
+@pytest.mark.requirement("TRYER-14706")
+def test_knob_curves_fader_interrupt_drops_only_fader_superseded_endpoint() -> None:
+    """[if] a fader ramp is interrupted [then] its superseded endpoint is removed, [else stop]."""
+    plan, out_profile, layout, _ = _case("crossfade")
+    document = _cross_knob_interrupt_document(plan, layout)
+    curves = knob_curves(document, plan.out.deck, out_profile, layout)
+    out_deck = plan.out.deck
+    b0 = layout.start_out_bar
+    fader = curves[out_deck]["fader"]
+    t8 = _seconds(b0 + 8, out_profile, layout)
+    assert not any(abs(t - t8) < 1e-6 and v == pytest.approx(0.0) for t, v in fader), (
+        "if the interrupted fader still ends at 0.0 at bar 8 then its superseded endpoint was not removed"
+    )
+
+
+@pytest.mark.requirement("TRYER-14706")
+def test_knob_curves_parallel_filter_ramp_keeps_endpoint_when_fader_interrupted() -> None:
+    """[if] a filter ramp is active when the fader is interrupted [then] its endpoint stays, [else stop]."""
+    plan, out_profile, layout, _ = _case("crossfade")
+    filter_to = 1.0
+    document = _cross_knob_interrupt_document(plan, layout, filter_to=filter_to)
+    curves = knob_curves(document, plan.out.deck, out_profile, layout)
+    out_deck = plan.out.deck
+    b0 = layout.start_out_bar
+    filt = curves[out_deck]["filter"]
+    t8 = _seconds(b0 + 8, out_profile, layout)
+    assert any(abs(t - t8) < 1e-6 and v == pytest.approx(filter_to) for t, v in filt), (
+        "if the filter ramp loses its bar-8 endpoint when the fader is interrupted then knobs cross-contaminate"
+    )
+
+
+@pytest.mark.requirement("TRYER-14706")
+def test_knob_curves_parallel_fader_and_filter_curves_stay_time_sorted() -> None:
+    """[if] fader and filter ramps run together [then] each curve stays time-sorted, [else stop]."""
+    plan, out_profile, layout, _ = _case("crossfade")
+    document = _cross_knob_interrupt_document(plan, layout)
+    curves = knob_curves(document, plan.out.deck, out_profile, layout)
+    out_deck = plan.out.deck
+    for knob in ("fader", "filter"):
+        times = [t for t, _ in curves[out_deck][knob]]
+        assert times == sorted(times), (
+            f"if {knob} breakpoints go backwards then interrupting another knob corrupted its curve"
+        )
 
 
 @pytest.mark.requirement("TRYER-16")

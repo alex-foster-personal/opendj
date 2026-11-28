@@ -19,6 +19,10 @@ export type { AnlzBeat, AnlzData } from '$lib/rb/anlz-types';
 export const PREVIEW_STEP_BARS = 4;
 export const PREVIEW_BIG_STEP_BARS = 8;
 
+/** Concrete family stack for canvas labels; CSS custom properties do not resolve in Canvas 2D. */
+export const CMDK_PREVIEW_LABEL_FONT_FAMILY =
+	'-apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif';
+
 /** What a snap stop is the start of. */
 export type SnapKind = 'drop' | 'break' | 'vocal';
 
@@ -100,13 +104,16 @@ export function snapStops(
 	if (downbeats.length === 0) return [];
 	const byBar = new Map<number, SnapStop>();
 	for (const section of sections) {
-		const kind: SnapKind | null = section.family === 'drop' ? 'drop' : section.family === 'calm' ? 'break' : null;
+		const kind: SnapKind | null =
+			section.family === 'drop' ? 'drop' : section.family === 'calm' ? 'break' : null;
 		if (kind === null) continue;
 		const bar = nearestBar(downbeats, section.start_s);
 		if (bar > 0 && !byBar.has(bar)) byBar.set(bar, { bar, kind, label: section.label });
 	}
 	const barSec = _typicalBarSec(downbeats);
-	const sorted = [...vocals].filter((v) => v.end_s > v.start_s).sort((a, b) => a.start_s - b.start_s);
+	const sorted = [...vocals]
+		.filter((v) => v.end_s > v.start_s)
+		.sort((a, b) => a.start_s - b.start_s);
 	// The track start counts as the end of silence before it, so a first vocal needs a full bar too.
 	let lastEnd = 0;
 	for (const vocal of sorted) {
@@ -124,7 +131,8 @@ export function snapStops(
  * all below `barCount`. Sorted and unique.
  */
 export function jumpGrid(barCount: number, stops: readonly number[], step: number): number[] {
-	if (!(step > 0) || !Number.isInteger(step)) throw new RangeError(`jumpGrid: step must be a positive integer, got ${step}`);
+	if (!(step > 0) || !Number.isInteger(step))
+		throw new RangeError(`jumpGrid: step must be a positive integer, got ${step}`);
 	if (barCount <= 0) return [];
 	const points = new Set<number>();
 	for (let bar = 0; bar < barCount; bar += step) points.add(bar);
@@ -163,9 +171,11 @@ export function barPhase(downbeats: readonly number[], sec: number): number | nu
 
 /** Seconds into the track where a landing on `bar` starts, `phase` of the way into that bar. */
 export function inPhaseStartSec(downbeats: readonly number[], bar: number, phase: number): number {
-	if (bar < 0 || bar >= downbeats.length) throw new RangeError(`inPhaseStartSec: bar ${bar} is outside the grid`);
+	if (bar < 0 || bar >= downbeats.length)
+		throw new RangeError(`inPhaseStartSec: bar ${bar} is outside the grid`);
 	const next = bar + 1 < downbeats.length ? downbeats[bar + 1] : null;
-	const len = next !== null ? next - downbeats[bar] : bar > 0 ? downbeats[bar] - downbeats[bar - 1] : 0;
+	const len =
+		next !== null ? next - downbeats[bar] : bar > 0 ? downbeats[bar] - downbeats[bar - 1] : 0;
 	return downbeats[bar] + Math.max(0, Math.min(1, phase)) * len;
 }
 
@@ -176,7 +186,10 @@ export function inPhaseStartSec(downbeats: readonly number[], bar: number, phase
  */
 export function latestOnly<T>(run: (task: T) => Promise<void>): (task: T) => Promise<void> {
 	let running: Promise<void> | null = null;
-	let waiting: { task: T; done: Array<{ resolve: () => void; reject: (error: unknown) => void }> } | null = null;
+	let waiting: {
+		task: T;
+		done: Array<{ resolve: () => void; reject: (error: unknown) => void }>;
+	} | null = null;
 	const drain = async (task: T): Promise<void> => {
 		try {
 			await run(task);
@@ -217,4 +230,16 @@ export function stripHotCues<C extends { slot: string | null }>(cues: readonly C
 	return cues
 		.filter((cue) => cue.slot !== null && 'ABCDEF'.includes(cue.slot))
 		.sort((a, b) => (a.slot as string).localeCompare(b.slot as string));
+}
+
+/** Return the valid loop endpoint for a bank cue, or null for a point flag. */
+export function stripLoopOutMs(cue: {
+	kind: string;
+	is_loop: boolean;
+	in_ms: number;
+	out_ms: number | null;
+}): number | null {
+	if (!(cue.is_loop || cue.kind === 'loop')) return null;
+	if (!Number.isFinite(cue.in_ms) || !Number.isFinite(cue.out_ms)) return null;
+	return cue.out_ms !== null && cue.out_ms > cue.in_ms ? cue.out_ms : null;
 }

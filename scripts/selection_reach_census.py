@@ -3,7 +3,7 @@
 For every Python module under `apps/webui/server`, this asks the DEVOPS-20 selector
 (`scripts/ci_test_selection_rules.select_tests`) what a pull request changing only that
 file would select, with the shard lane's own `--ignore` list, and prints the median and
-mean. It is the measurement behind (private path):
+mean. It is the measurement behind private-path-redacted:
 run it on two trees (or with two rule files) and compare, rather than trusting a number
 copied from the ADR.
 

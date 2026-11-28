@@ -70,7 +70,10 @@ WARM_OPEN_BUDGET = 40
 #: 2,330 -> 2,360 (Fri 13 Nov 2026, LIBUX-13803, PR #13803): every row gained date_added
 #: for the Date Added column, 26 bytes with a date in it (measured 2,345 per row). The
 #: other new library columns (album, last played, colour) ride the table row, not this one.
-ROW_BYTES_BUDGET = 2_360
+#: 2,360 -> 2,390 (Sat 14 Nov 2026, PR #14528): every row gained year and label for the
+#: Year and Label columns read from file tags, about 26 bytes at their null defaults
+#: (measured 2,370 per row in nightly run 43550850425).
+ROW_BYTES_BUDGET = 2_390
 PREVIEW_LEVEL, REANALYZED_LEVEL, OUTSIDE_LEVEL = 5, 9, 13
 
 #: What each row has on disk, cycled by row number.

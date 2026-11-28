@@ -1,4 +1,4 @@
-"""Vocal-cache contract: data/state/vocal-cache/{stable_id}.json.
+"""Vocal-cache contract: private-path-redacted/{stable_id}.json.
 
 Single source of truth for the demucs vocal-region cache shape
 (SPIKE-SUMMARY section 3, SPIKE-B2 section 6.3). Both writers
@@ -26,8 +26,8 @@ Entry shape (schema 1):
 without it). It records WHICH separation config produced the regions so a
 later quality upgrade can re-run selectively instead of re-running the
 whole library. It is deliberately not folded into ``source``: that field
-is a contract constant every reader uses, and widening it would
-invalidate existing entries.
+is a contract constant every reader and the 400-odd existing entries
+already agree on, and widening it would invalidate all of them.
 
 ``intensity`` (1..4) is derived from confidence at write time so the
 /anlz merge emits the exact region shape PVDI regions use and the
@@ -39,38 +39,51 @@ its st_mtime equals ``audio_mtime`` exactly (same equality rule as the
 anlz-cache). Stale/absent -> None (a real "not analyzed" state);
 corrupt JSON or missing fields -> raise (fail fast, never guess).
 """
+
 from __future__ import annotations
 
 import json
 import math
-import os
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-VOCAL_CACHE_SCHEMA: int = 2
+from apps.shared.cheap_content_fp import DIGEST_SIZE, content_fp_from_path
+from apps.shared.state.stable_id_paths import confined_stable_id_json_path
+from apps.vocals.json_io import write_json_atomically
+
+VOCAL_CACHE_SCHEMA: int = 3
 VOCAL_CACHE_SOURCE: str = "demucs-htdemucs"
 VOCAL_CACHE_DIRNAME: str = "vocal-cache"
 
 _REQUIRED_ENTRY_FIELDS: tuple[str, ...] = (
-    "schema", "source", "confidence", "audio_mtime", "computed_at",
-    "audio_signature", "fps", "duration_s", "coverage_pct", "regions",
-    "params", "worker",
+    "schema",
+    "source",
+    "confidence",
+    "audio_mtime",
+    "computed_at",
+    "audio_signature",
+    "fps",
+    "duration_s",
+    "coverage_pct",
+    "regions",
+    "params",
+    "worker",
 )
 _REQUIRED_WORKER_FIELDS: tuple[str, ...] = (
-    "schema", "source", "fps", "regions", "coverage_pct", "params",
+    "schema",
+    "source",
+    "fps",
+    "regions",
+    "coverage_pct",
+    "params",
     "duration_s",
 )
 
 
 def _is_finite_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def cache_dir(data_dir: Path) -> Path:
@@ -78,19 +91,22 @@ def cache_dir(data_dir: Path) -> Path:
 
 
 def cache_path(data_dir: Path, stable_id: str) -> Path:
-    root = cache_dir(data_dir).resolve()
-    path = (root / f"{stable_id}.json").resolve()
-    if path.parent != root:
-        raise ValueError(f"stable_id escapes vocal-cache directory: {stable_id!r}")
-    return path
+    return confined_stable_id_json_path(
+        cache_dir(data_dir),
+        stable_id,
+        directory_name=VOCAL_CACHE_DIRNAME,
+    )
 
 
-def audio_signature(path: Path) -> dict[str, int]:
+def audio_signature(path: Path) -> dict[str, int | str]:
     """Identity token for one source-file generation.
 
     mtime alone cannot detect a replacement that preserves its timestamp.
     Device, inode, size, and nanosecond mtime make that cache-poisoning
     route explicit and fail closed on any observed source-file swap.
+    content_fp (blake2b over size plus the first and last 64 KiB) additionally
+    catches an in-place rewrite that keeps inode, size, and mtime, including
+    on Windows where st_ctime is creation time.
     """
     stat = path.stat()
     return {
@@ -98,18 +114,34 @@ def audio_signature(path: Path) -> dict[str, int]:
         "inode": stat.st_ino,
         "size": stat.st_size,
         "mtime_ns": stat.st_mtime_ns,
+        "content_fp": content_fp_from_path(path, size=stat.st_size),
     }
 
 
 # ``device`` is a MOUNT-scoped id, not a file identity: macOS hands a volume a
 # fresh st_dev on every remount, so an untouched file on an external/iCloud
 # volume changes device while inode/size/mtime_ns all stay put. Comparing it
-# can invalidate untouched entries after a remount. It is still WRITTEN
-# (diagnostics, and it is a required
+# invalidated 300 of 640 live entries (Sat 8 Aug 2026) and the library rendered
+# with no vocal bars. It is still WRITTEN (diagnostics, and it is a required
 # contract field) but deliberately not COMPARED. The swap-detection the field
 # was added for is already carried by inode + size + mtime_ns, none of which a
-# remount touches.
-_SIGNATURE_COMPARED_FIELDS: tuple[str, ...] = ("inode", "size", "mtime_ns")
+# remount touches. content_fp is compared: it is the in-place same-size
+# same-mtime rewrite signal, including on Windows.
+_AUDIO_SIGNATURE_INT_FIELDS: tuple[str, ...] = ("device", "inode", "size", "mtime_ns")
+_AUDIO_SIGNATURE_FIELDS: tuple[str, ...] = (*_AUDIO_SIGNATURE_INT_FIELDS, "content_fp")
+_SIGNATURE_COMPARED_FIELDS: tuple[str, ...] = ("inode", "size", "mtime_ns", "content_fp")
+
+
+def _is_content_fp(value: object) -> bool:
+    if not isinstance(value, str) or len(value) != 2 * DIGEST_SIZE:
+        return False
+    if value != value.lower():
+        return False
+    try:
+        bytes.fromhex(value)
+    except ValueError:
+        return False
+    return True
 
 
 def signature_matches(recorded: Mapping[str, Any], observed: Mapping[str, Any]) -> bool:
@@ -126,20 +158,22 @@ def signature_matches(recorded: Mapping[str, Any], observed: Mapping[str, Any]) 
     return True
 
 
-def _validate_entry(entry: Any, path: Path) -> dict[str, Any]:
+def _validate_entry_identity(entry: Any, path: Path) -> bool:
     if not isinstance(entry, dict):
         raise ValueError(f"vocal-cache entry {path} must be a JSON object")
     if "schema" not in entry:
         raise ValueError(f"vocal-cache entry {path} missing fields: ['schema']")
     if entry["schema"] != VOCAL_CACHE_SCHEMA:
-        return entry
+        return False
     missing = [f for f in _REQUIRED_ENTRY_FIELDS if f not in entry]
     if missing:
         raise ValueError(f"vocal-cache entry {path} missing fields: {missing}")
     if entry["source"] != VOCAL_CACHE_SOURCE:
-        raise ValueError(
-            f"vocal-cache entry {path} has unknown source {entry['source']!r}"
-        )
+        raise ValueError(f"vocal-cache entry {path} has unknown source {entry['source']!r}")
+    return True
+
+
+def _validate_entry_scalars(entry: dict[str, Any], path: Path) -> None:
     if not _is_finite_number(entry["confidence"]) or not 0 <= entry["confidence"] <= 1:
         raise ValueError(f"vocal-cache entry {path} has invalid confidence")
     if not _is_finite_number(entry["audio_mtime"]):
@@ -150,27 +184,35 @@ def _validate_entry(entry: Any, path: Path) -> dict[str, Any]:
     try:
         parsed_computed_at = datetime.fromisoformat(computed_at.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise ValueError(
-            f"vocal-cache entry {path} has invalid computed_at"
-        ) from exc
+        raise ValueError(f"vocal-cache entry {path} has invalid computed_at") from exc
     if parsed_computed_at.tzinfo is None:
         raise ValueError(f"vocal-cache entry {path} has invalid computed_at")
+
+
+def _audio_signature_valid(signature: Any) -> bool:
+    return (
+        isinstance(signature, Mapping)
+        and set(signature) == set(_AUDIO_SIGNATURE_FIELDS)
+        and all(
+            isinstance(signature[field], int) and not isinstance(signature[field], bool) and signature[field] >= 0
+            for field in _AUDIO_SIGNATURE_INT_FIELDS
+        )
+        and _is_content_fp(signature["content_fp"])
+    )
+
+
+def _validate_entry_audio_signature(entry: dict[str, Any], path: Path) -> None:
     signature = entry["audio_signature"]
-    if not isinstance(signature, Mapping) or set(signature) != {
-        "device", "inode", "size", "mtime_ns"
-    } or not all(
-        isinstance(value, int) and not isinstance(value, bool) and value >= 0
-        for value in signature.values()
-    ):
+    if not _audio_signature_valid(signature):
         raise ValueError(f"vocal-cache entry {path} has invalid audio_signature")
+
+
+def _validate_entry_payload(entry: dict[str, Any], path: Path) -> None:
     if not _is_finite_number(entry["fps"]) or entry["fps"] <= 0:
         raise ValueError(f"vocal-cache entry {path} has invalid fps")
     if not _is_finite_number(entry["duration_s"]) or entry["duration_s"] <= 0:
         raise ValueError(f"vocal-cache entry {path} has invalid duration_s")
-    if (
-        not _is_finite_number(entry["coverage_pct"])
-        or not 0 <= entry["coverage_pct"] <= 100
-    ):
+    if not _is_finite_number(entry["coverage_pct"]) or not 0 <= entry["coverage_pct"] <= 100:
         raise ValueError(f"vocal-cache entry {path} has invalid coverage_pct")
     if not isinstance(entry["params"], Mapping):
         raise ValueError(f"vocal-cache entry {path} has invalid params")
@@ -178,31 +220,54 @@ def _validate_entry(entry: Any, path: Path) -> dict[str, Any]:
         raise ValueError(f"vocal-cache entry {path} has invalid worker")
     if not isinstance(entry["regions"], list):
         raise ValueError(f"vocal-cache entry {path} has invalid regions")
+
+
+def _region_times_valid(start_s: Any, end_s: Any, duration_s: Any) -> bool:
+    return _is_finite_number(start_s) and _is_finite_number(end_s) and 0 <= start_s < end_s <= duration_s
+
+
+def _region_score_valid(confidence: Any, intensity: Any) -> bool:
+    return (
+        _is_finite_number(confidence)
+        and 0 <= confidence <= 1
+        and isinstance(intensity, int)
+        and not isinstance(intensity, bool)
+        and 1 <= intensity <= 4
+        and intensity == intensity_of(float(confidence))
+    )
+
+
+def _validate_one_region(region: Any, index: int, duration_s: Any, path: Path) -> None:
+    if not isinstance(region, Mapping) or set(region) != {"start_s", "end_s", "confidence", "intensity"}:
+        raise ValueError(f"vocal-cache entry {path} has invalid region {index}")
+    start_s, end_s, confidence, intensity = (
+        region["start_s"],
+        region["end_s"],
+        region["confidence"],
+        region["intensity"],
+    )
+    if not _region_times_valid(start_s, end_s, duration_s) or not _region_score_valid(confidence, intensity):
+        raise ValueError(f"vocal-cache entry {path} has invalid region {index}")
+
+
+def _validate_entry_regions(entry: dict[str, Any], path: Path) -> None:
     for index, region in enumerate(entry["regions"]):
-        if not isinstance(region, Mapping) or set(region) != {
-            "start_s", "end_s", "confidence", "intensity"
-        }:
-            raise ValueError(f"vocal-cache entry {path} has invalid region {index}")
-        start_s, end_s, confidence, intensity = (
-            region["start_s"], region["end_s"], region["confidence"], region["intensity"]
-        )
-        if (
-            not _is_finite_number(start_s)
-            or not _is_finite_number(end_s)
-            or not 0 <= start_s < end_s <= entry["duration_s"]
-            or not _is_finite_number(confidence)
-            or not 0 <= confidence <= 1
-            or not isinstance(intensity, int)
-            or isinstance(intensity, bool)
-            or not 1 <= intensity <= 4
-            or intensity != intensity_of(float(confidence))
-        ):
-            raise ValueError(f"vocal-cache entry {path} has invalid region {index}")
+        _validate_one_region(region, index, entry["duration_s"], path)
     expected_confidence = max(
-        (region["confidence"] for region in entry["regions"]), default=0.0,
+        (region["confidence"] for region in entry["regions"]),
+        default=0.0,
     )
     if entry["confidence"] != expected_confidence:
         raise ValueError(f"vocal-cache entry {path} has invalid confidence")
+
+
+def _validate_entry(entry: Any, path: Path) -> dict[str, Any]:
+    if not _validate_entry_identity(entry, path):
+        return entry
+    _validate_entry_scalars(entry, path)
+    _validate_entry_audio_signature(entry, path)
+    _validate_entry_payload(entry, path)
+    _validate_entry_regions(entry, path)
     return entry
 
 
@@ -233,13 +298,16 @@ def load_valid_entry(path: Path, audio_path: Path | None) -> dict[str, Any] | No
     return entry
 
 
-#----- publication helpers
+# ----- publication helpers
 
-def _existing_stem_upload(path: Path, signature: dict[str, int]) -> Any | None:
+
+def _existing_stem_upload(path: Path, signature: dict[str, int | str]) -> Any | None:
     """Return the R2 mapping only when it belongs to this audio generation."""
     if not path.is_file():
         return None
     previous = _validate_entry(json.loads(path.read_text(encoding="utf-8")), path)
+    if previous.get("schema") != VOCAL_CACHE_SCHEMA:
+        return None
     if not signature_matches(previous["audio_signature"], signature):
         return None
     return previous["worker"].get("stem_upload")
@@ -250,7 +318,7 @@ def write_entry(
     worker_result: dict[str, Any],
     audio_path: Path,
     audio_mtime: float | None = None,
-    source_signature: dict[str, int] | None = None,
+    source_signature: dict[str, int | str] | None = None,
     preset: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Wrap a worker JSON result into a cache entry and write it atomically.
@@ -270,13 +338,9 @@ def write_entry(
     if missing:
         raise ValueError(f"worker result missing fields: {missing}")
     if worker_result["schema"] != VOCAL_CACHE_SCHEMA:
-        raise ValueError(
-            f"worker schema {worker_result['schema']} != {VOCAL_CACHE_SCHEMA}"
-        )
+        raise ValueError(f"worker schema {worker_result['schema']} != {VOCAL_CACHE_SCHEMA}")
     if worker_result["source"] != VOCAL_CACHE_SOURCE:
-        raise ValueError(
-            f"worker source {worker_result['source']!r} != {VOCAL_CACHE_SOURCE!r}"
-        )
+        raise ValueError(f"worker source {worker_result['source']!r} != {VOCAL_CACHE_SOURCE!r}")
     regions = [
         {
             "start_s": r["start_s"],
@@ -288,9 +352,7 @@ def write_entry(
     ]
     current_signature = audio_signature(audio_path)
     if source_signature is not None and current_signature != source_signature:
-        raise RuntimeError(
-            f"audio file changed before cache publication: {audio_path}; refusing cache write"
-        )
+        raise RuntimeError(f"audio file changed before cache publication: {audio_path}; refusing cache write")
     signature = source_signature if source_signature is not None else current_signature
     prior_stem_upload = _existing_stem_upload(path, signature)
     entry: dict[str, Any] = {
@@ -299,9 +361,7 @@ def write_entry(
         "confidence": max((r["confidence"] for r in regions), default=0.0),
         "audio_mtime": audio_mtime if audio_mtime is not None else audio_path.stat().st_mtime,
         "audio_signature": signature,
-        "computed_at": datetime.now(UTC)
-        .isoformat(timespec="seconds")
-        .replace("+00:00", "Z"),
+        "computed_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "fps": worker_result["fps"],
         "duration_s": worker_result["duration_s"],
         "coverage_pct": worker_result["coverage_pct"],
@@ -310,7 +370,10 @@ def write_entry(
         "worker": {
             key: worker_result[key]
             for key in (
-                "device", "timings", "source_sample_rate", "analysis_sample_rate",
+                "device",
+                "timings",
+                "source_sample_rate",
+                "analysis_sample_rate",
                 # Container-stamped [start, end] epoch pair. Without it the only
                 # clock on disk is this file's mtime, which is PUBLICATION time,
                 # and starmap yields in input order - so one slow call bunches
@@ -334,18 +397,7 @@ def write_entry(
         entry["preset"] = dict(preset)
     _validate_entry(entry, path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(entry, fh, indent=1)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    write_json_atomically(path, entry, fsync=True, indent=1)
     return entry
 
 

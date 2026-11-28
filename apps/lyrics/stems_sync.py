@@ -21,7 +21,14 @@ from apps.cloud.stem_bundles import file_marks
 from apps.lyrics.artifacts import asset_clients_for_mode
 from apps.shared.paths import DATA_DIR
 from apps.stems.artifacts import PRODUCTION_ROFORMER_STEMS_DIR, load_stem_bundle
-from apps.stems.bundle_lock import beside_stem_root, remove_staging, replace_bundle_dir, store_writer_lock
+from apps.stems.bundle_lock import (
+    beside_stem_root,
+    is_shared_store_bundle,
+    publish_bundle,
+    remove_staging,
+    replace_bundle_dir,
+    store_writer_lock,
+)
 from apps.stems.r2_migration import main as rail_main
 from apps.stems.recompress import bundle_fingerprint
 
@@ -80,6 +87,10 @@ def live_bundle_digest(bundle_dir: Path) -> str:
     return digest
 
 
+class _HydrationSuperseded(Exception):
+    """A writer replaced the live generation while hydration fetched it."""
+
+
 def swap_in_hydrated(staging: Path, bundle_dir: Path, before: str) -> bool:
     """Swap a fetched ``staging`` bundle in as ``bundle_dir``, unless it changed.
 
@@ -95,12 +106,22 @@ def swap_in_hydrated(staging: Path, bundle_dir: Path, before: str) -> bool:
     digest, marks = _hash_outside_the_lock(bundle_dir)
     if digest != before:
         return False
-    with store_writer_lock(bundle_dir):
+
+    def require_unchanged() -> None:
         if file_marks(bundle_dir) != marks:
-            return False
-        bundle_dir.parent.mkdir(parents=True, exist_ok=True)
-        replace_bundle_dir(staging, bundle_dir)
-        return True
+            raise _HydrationSuperseded
+
+    try:
+        if is_shared_store_bundle(bundle_dir):
+            publish_bundle(bundle_dir, staged_dir=staging, before_commit=require_unchanged)
+        else:
+            with store_writer_lock(bundle_dir):
+                require_unchanged()
+                bundle_dir.parent.mkdir(parents=True, exist_ok=True)
+                replace_bundle_dir(staging, bundle_dir)
+    except _HydrationSuperseded:
+        return False
+    return True
 
 
 def push_missing(

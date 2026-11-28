@@ -1,17 +1,17 @@
 /**
  * Row model and pin state for the top-bar performance readout card.
  *
- * The compact readouts (Hz, prefetch count, waveform stutter, memory) share
+ * The compact readouts (Hz, prefetch count, waveform stutter) share
  * one container and one hover card instead of one native tooltip each. The
- * card lists every readout as name, live value, a one-line plain-English
- * explainer of what it measures and what good looks like, and the detailed
+ * card also includes memory, and lists every diagnostic as name, live value,
+ * a plain-English explainer of what it measures, and the detailed
  * live hover string the readout used to carry on its own `title`.
  *
  * Pure: no runes, no DOM. PerfMeters.svelte feeds it live values, and an
  * agent or test can call it with the same inputs to read the same rows.
  */
 
-/** Live inputs, already formatted the way the compact readouts print them. */
+/** Live inputs, already formatted for the compact readouts and details card. */
 export interface PerfReadoutInputs {
 	hzText: string;
 	hzDetail: string;
@@ -33,7 +33,7 @@ export interface PerfReadoutRow {
 	detail: string;
 }
 
-/** Static one-liners. Order matches the compact readouts left to right. */
+/** Static explainers. Compact readouts first, then the memory diagnostic. */
 export const PERF_READOUT_EXPLAINERS: Readonly<Record<PerfReadoutKey, { name: string; explainer: string }>> =
 	Object.freeze({
 		hz: {
@@ -54,7 +54,7 @@ export const PERF_READOUT_EXPLAINERS: Readonly<Record<PerfReadoutKey, { name: st
 		memory: {
 			name: 'Memory (MB)',
 			explainer:
-				'Approximate memory of this page (decoded audio plus JS heap where the browser reports it) plus the engine and sidecar processes the engine measured in its own process tree; the orange and red bands judge this page alone.'
+				'Approximate memory of this page (decoded audio plus JS heap where the browser reports it) plus the engine and sidecar processes the engine measured in its own process tree, including background analysis workers. Import analysis can raise this number. Process resident totals can count shared memory more than once; the orange and red bands judge this page alone.'
 		}
 	});
 
@@ -63,7 +63,7 @@ function _row(key: PerfReadoutKey, value: string, detail: string): PerfReadoutRo
 	return { key, name, value, explainer, detail };
 }
 
-/** One row per compact readout, in display order. */
+/** Four diagnostic rows, including memory even when the card is closed. */
 export function perfReadoutRows(input: PerfReadoutInputs): PerfReadoutRow[] {
 	return [
 		_row('hz', input.hzText, input.hzDetail),

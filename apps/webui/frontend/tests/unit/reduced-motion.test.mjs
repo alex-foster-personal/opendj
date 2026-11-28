@@ -217,10 +217,7 @@ describe('component animation source scan', () => {
 			animated.includes('lib/components/settings/SettingsOverlay.svelte'),
 			'SettingsOverlay must be in the scan'
 		);
-		assert.ok(
-			animated.includes('lib/components/rb/PositionBar.svelte'),
-			'PositionBar must be in the scan'
-		);
+		assert.ok(animated.includes('lib/components/rb/Mixer.svelte'), 'Mixer must be in the scan');
 		assert.deepEqual(failures, []);
 	});
 

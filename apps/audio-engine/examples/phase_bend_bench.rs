@@ -155,7 +155,7 @@ fn main() {
     let mut files: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
     if files.is_empty() {
         files = vec![
-            root.join("(private path)"),
+            root.join("private-path-redacted"),
             root.join("tests/fixtures/app-acceptance/library/04-acceptance-kick-124.mp3"),
             root.join("tests/fixtures/app-acceptance/library/05-acceptance-a-minor.mp3"),
         ];

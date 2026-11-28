@@ -1,9 +1,9 @@
 // Probe: how loud is the loop seam in the stretch worklet today, would a pre-start
 // crossfade fix it, and can the worklet play in reverse? (spike, issue #9843)
 //
-// Why: rolls and censor ((private path)) both
+// Why: rolls and censor (private-path-redacted) both
 // depend on what the vendored Signalsmith worklet does at a loop wrap and with a
-// negative rate. Findings: (private path).
+// negative rate. Findings: private-path-redacted.
 //
 // Usage (from apps/webui/frontend):
 //   node scripts/probe-loop-seam-click.mjs --fixture <audio file> --bpm <bpm> --out <dir>

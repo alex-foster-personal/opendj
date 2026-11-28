@@ -1,9 +1,9 @@
-// requirement: EDGESAMP-13997
+// requirement: EDGESAMP-13997, EDGESAMP-15654
 /**
- * Issue #11102 (S7/S7b): sets, the pages of slots one edge shows ((private path) 7.4).
+ * Issue #11102 (S7/S7b): sets, the pages of slots one edge shows (private-path-redacted 7.4).
  *
  * Regression lines:
- * - if 45 slots are split by 20 then sets are 20, 20, 5 named Set 1 to Set 3
+ * - if 45 slots are split by 20 then sets are 20, 20, 5 named Group 1 to Group 3
  * - if a capture is dropped into a full set then its last slot moves to the next set, none lost
  * - if a capture is dropped on an empty slot then only that slot changes
  * - if a set is flipped past either end then it wraps
@@ -29,7 +29,7 @@ test('45 slots split by 20 make sets of 20, 20 and 5', () => {
 	);
 	assert.deepEqual(
 		s.map((x) => x.name),
-		['Set 1', 'Warmup', 'Set 3']
+		['Group 1', 'Warmup', 'Group 3']
 	);
 	assert.throws(() => sets.buildSets(range(3), 0), /perSet must be positive/);
 });

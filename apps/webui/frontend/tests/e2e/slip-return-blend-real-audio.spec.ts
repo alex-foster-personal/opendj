@@ -43,7 +43,7 @@
  * - ✔︎ ✅ 🎯 The release click ratio is at or under SLIP_RETURN_CLICK_VETO at the chosen length, both graphs.
  * - ✔︎ ✅ 🎯 SLIP_RETURN_BLEND_FRAMES is the shortest candidate that passes on every fixture x roll.
  * - ✔︎ ✅ 🎯 After the window the raw release nulls against the never-rolled render (hidden head exact).
- * - ✔︎ ✅ 🎯 After the window the worklet release nulls against the worklet hard release.
+ * - ✔︎ ✅ 🎯 After the window the worklet release nulls against the worklet hard release (issue #13308: raw null uses noroll; worklet uses hard because phase-vocoder state blocks noroll null).
  * - ✔︎ ✅ 🎯 The crossfade window has no sample over 0 dBFS, no NaN, no subnormal.
  * - ✔︎ ✅ 🎯 The worklet render is deterministic.
  *
@@ -293,6 +293,7 @@ async function render(page: Page, opts: RenderOpts): Promise<Channels> {
 							const expected = crossfades ? 'hard:processor-crossfades' : 'blended';
 							if (outcome !== expected)
 								throw new Error(`arm returned ${outcome}, expected ${expected}`);
+							if (graph === 'worklet' && subject === 'blend') scope.__slipArmOutcome = outcome;
 						}
 						await release();
 					} catch (error) {
@@ -439,6 +440,8 @@ test.describe('slip return crossfade through real Web Audio graphs (FXROLL-10595
 					row.blend,
 					`if slip return click ratio > 1.5 then broken (roll ${row.roll})`
 				).toBeLessThanOrEqual(SLIP_RETURN_CLICK_VETO);
+				// Issue #13308: post-window null vs noroll is asserted on the raw graph only; here
+				// blendVsHardDbfs sample-identity proves production arm() took hard:processor-crossfades.
 				expect(
 					row.blendVsHardDbfs,
 					`if the production release differs from the worklet's own seek then broken (roll ${row.roll})`
@@ -448,6 +451,13 @@ test.describe('slip return crossfade through real Web Audio graphs (FXROLL-10595
 					`if the old tail leaks past the window then broken (roll ${row.roll})`
 				).toBeLessThanOrEqual(NULL_DBFS_MAX);
 			}
+			const armOutcome = await page.evaluate(
+				() => (globalThis as unknown as { __slipArmOutcome?: string }).__slipArmOutcome
+			);
+			expect(
+				armOutcome,
+				'if production arm() did not skip the buffer blend on the worklet then broken'
+			).toBe('hard:processor-crossfades');
 			const first = await render(page, { ...base, rollBeats: 1, subject: 'blend' });
 			const again = await render(page, { ...base, rollBeats: 1, subject: 'blend' });
 			expect(

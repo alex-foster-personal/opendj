@@ -15,7 +15,7 @@
 # ///
 """Standalone htdemucs 4-stem bundle writer for the webui stems contract.
 
-Writes ``(private path)/<stable_id>/{vocals,drums,bass,other}.<ext>`` plus
+Writes ``private-path-redacted/<stable_id>/{vocals,drums,bass,other}.<ext>`` plus
 a schema v3 ``manifest.json`` (apps.stems.artifacts), where
 ``<ext>`` is decided by apps/stems/stem_size_policy.py's source-extension
 codec policy, not hardcoded WAV.
@@ -132,10 +132,7 @@ def _sha256_file(path: Path) -> str:
 
 
 def _is_accelerator_failure(device: str, exc: BaseException) -> bool:
-    return any(
-        marker in str(exc).lower()
-        for marker in _ACCELERATOR_FAILURE_MARKERS.get(device, ())
-    )
+    return any(marker in str(exc).lower() for marker in _ACCELERATOR_FAILURE_MARKERS.get(device, ()))
 
 
 def _stem_file_suffix(audio_path: Path) -> str:
@@ -175,9 +172,7 @@ def _ffprobe_duration_s(audio_path: Path) -> float:
         text=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"ffprobe failed for {audio_path}: {proc.stderr.strip() or proc.returncode}"
-        )
+        raise RuntimeError(f"ffprobe failed for {audio_path}: {proc.stderr.strip() or proc.returncode}")
     payload = _json.loads(proc.stdout)
     duration = float(payload["format"]["duration"])
     if duration <= 0:
@@ -188,10 +183,7 @@ def _ffprobe_duration_s(audio_path: Path) -> float:
 def _guard_duration(source_s: float, model_s: float) -> None:
     tol = max(DRIFT_ABS_TOL_S, DRIFT_REL_TOL * source_s)
     if abs(model_s - source_s) > tol:
-        raise RuntimeError(
-            f"demucs timeline drift: source={source_s:.3f}s model={model_s:.3f}s "
-            f"tol={tol:.3f}s"
-        )
+        raise RuntimeError(f"demucs timeline drift: source={source_s:.3f}s model={model_s:.3f}s tol={tol:.3f}s")
 
 
 def _guard_truncated(audio_path: Path, decoded_s: float) -> None:
@@ -233,13 +225,9 @@ def _guard_truncated(audio_path: Path, decoded_s: float) -> None:
     try:
         claimed = _tagreader.read(audio_path).duration
     except _tagreader.TagReadError as exc:
-        raise RuntimeError(
-            f"{audio_path.name}: cannot check for truncation: unreadable metadata ({exc})"
-        ) from None
+        raise RuntimeError(f"{audio_path.name}: cannot check for truncation: unreadable metadata ({exc})") from None
     if claimed is None or claimed <= 0:
-        raise RuntimeError(
-            f"{audio_path.name}: cannot check for truncation: the file claims no duration"
-        )
+        raise RuntimeError(f"{audio_path.name}: cannot check for truncation: the file claims no duration")
 
 
 # ----- load / separate -------------------------------------------------------
@@ -427,9 +415,12 @@ def _manifest_dict(
     audio: dict[str, int],
     size_policy: dict[str, Any],
 ) -> dict[str, Any]:
-    """The schema v3 manifest body (apps.stems.artifacts). Pure
-    and GPU-free so tests/scripts/test_stem_bundle_worker_codec.py can round-
-    trip it through the real reader (load_stem_bundle) without a GPU.
+    """The pure schema-v3 base manifest body (apps.stems.artifacts).
+
+    It is GPU-free so tests/scripts/test_stem_bundle_worker_codec.py can
+    round-trip it through the real reader (load_stem_bundle) without a GPU.
+    The persisted manifest is completed by :func:`_write_manifest`, which
+    probes the source and final part files.
 
     ``audio`` and ``size_policy`` are already-built manifest sub-objects
     (see write_bundle) rather than their individual fields, to keep this
@@ -445,6 +436,20 @@ def _manifest_dict(
         "codec": output_codec,
         "size_policy": size_policy,
     }
+
+
+def _write_manifest(staging: Path, manifest: dict[str, Any], audio_path: Path) -> None:
+    """Probe staged bytes and write a complete schema-v3 manifest."""
+    from apps.stems.artifact_quality import read_audio_quality
+
+    source_quality = read_audio_quality(audio_path)
+    source = manifest["source"]
+    files = manifest["files"]
+    source["quality"] = source_quality.to_source_manifest_dict()
+    manifest["stem_quality"] = {
+        part: read_audio_quality(staging / declared).to_stem_manifest_dict() for part, declared in files.items()
+    }
+    (staging / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def bundle_publish_dir(out_dir: Path) -> Path:
@@ -469,14 +474,11 @@ def publish_into_place(tmp: Path, out_dir: Path) -> None:
     An ``--out-dir`` outside a data dir has no shared lock to take and none
     of those writers, so it is replaced without one.
     """
-    from apps.stems.bundle_lock import bundle_lock, data_dir_of_bundle, replace_bundle_dir
+    from apps.stems.bundle_lock import is_shared_store_bundle, publish_bundle, replace_bundle_dir
 
-    try:
-        data_dir_of_bundle(out_dir)
-        held: contextlib.AbstractContextManager[None] = bundle_lock(out_dir)
-    except ValueError:
-        held = contextlib.nullcontext()
-    with held:
+    if is_shared_store_bundle(out_dir):
+        publish_bundle(out_dir, staged_dir=tmp)
+    else:
         replace_bundle_dir(tmp, out_dir)
 
 
@@ -534,9 +536,7 @@ def write_bundle(
     _guard_truncated(audio_path, model_duration_s)
     _guard_duration(source_duration_s, model_duration_s)
     source_kbps = pol.effective_bitrate_kbps(source_bytes, source_duration_s)
-    mp3_settings_rung1 = (
-        pol.mp3_lame_settings_for_source_kbps(source_kbps) if output_codec == "mp3" else None
-    )
+    mp3_settings_rung1 = pol.mp3_lame_settings_for_source_kbps(source_kbps) if output_codec == "mp3" else None
 
     try:
         parts = _separate_all(model, wav.to(device_used), device_used)
@@ -551,14 +551,9 @@ def write_bundle(
     frame_count = int(parts["vocals"].shape[-1])
     for name, tensor in parts.items():
         if int(tensor.shape[-1]) != frame_count:
-            raise RuntimeError(
-                f"stem frame mismatch: {name}={tensor.shape[-1]} vocals={frame_count}"
-            )
+            raise RuntimeError(f"stem frame mismatch: {name}={tensor.shape[-1]} vocals={frame_count}")
         if int(tensor.shape[0]) != int(model.audio_channels):
-            raise RuntimeError(
-                f"stem channel mismatch: {name}={tensor.shape[0]} "
-                f"expected={model.audio_channels}"
-            )
+            raise RuntimeError(f"stem channel mismatch: {name}={tensor.shape[0]} expected={model.audio_channels}")
 
     out_dir = bundle_publish_dir(out_dir)
     out_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -605,9 +600,7 @@ def write_bundle(
                 "violations": violations,
             },
         )
-        (tmp / "manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
+        _write_manifest(tmp, manifest, audio_path)
         publish_into_place(tmp, out_dir)
 
     from apps.cloud.stem_index_sync import record_published_bundle_if_shared
@@ -646,13 +639,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-dir",
         type=Path,
         required=True,
-        help="bundle directory (e.g. (private path)/<stable_id>)",
+        help="bundle directory (e.g. private-path-redacted/<stable_id>)",
     )
     p.add_argument(
         "--device",
-        default=os.environ.get("MDT_STEM_WORKER_DEVICE")
-        or os.environ.get("MDT_VOCAL_WORKER_DEVICE")
-        or "auto",
+        default=os.environ.get("MDT_STEM_WORKER_DEVICE") or os.environ.get("MDT_VOCAL_WORKER_DEVICE") or "auto",
         choices=("auto", "cpu", "cuda", "mps"),
     )
     return p

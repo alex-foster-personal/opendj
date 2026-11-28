@@ -23,6 +23,7 @@
 		KNOB_CFG,
 		altClickKnob,
 		beginSelectionDrag,
+		clickSelectKnob,
 		clamp01,
 		isKnobLinked,
 		isKnobSelected,
@@ -58,7 +59,9 @@
 		progressRingDash
 	} from '$lib/rb/commanded-move-presentation';
 	import { prefersReducedMotion } from '$lib/motion/reduced-motion';
-	import { readVariant } from '$lib/rb/prefs.svelte';
+	import { scheduledRampCountdown } from '$lib/rb/ramp-schedule.svelte';
+	import DialCountdown from './DialCountdown.svelte';
+	import { readVariant, uiPrefs } from '$lib/rb/prefs.svelte';
 	import { DIAL_SWEEP_DEG } from '$lib/rb/dial-clock';
 	import { knobValueKind, valueText, type ValueTextKind } from '$lib/a11y/value-text';
 
@@ -105,6 +108,10 @@
 		popupOpen?: boolean;
 		/** Override aria-valuetext unit; defaults from knobValueKind(knobId). */
 		valueKind?: ValueTextKind;
+		/** MIXUX-15653: a resting-position ghost tick (0..1), information only, never input. */
+		restGhost?: number | null;
+		/** Extra hover text appended to the knob title (the trim's auto gain and calibration numbers). */
+		hoverDetail?: string;
 	}
 
 	let {
@@ -125,7 +132,9 @@
 		captionTrail,
 		captionTrailPx = 0,
 		popupOpen,
-		valueKind
+		valueKind,
+		restGhost = null,
+		hoverDetail = ''
 	}: Props = $props();
 
 	const SWEEP_DEG = DIAL_SWEEP_DEG; // -135deg .. +135deg like rekordbox knobs (7:30 to 4:30, DIALCLOCK-8341)
@@ -211,6 +220,8 @@
 
 	// D6 (#9717): a commanded move's target ghost and progress ring; display only, never input.
 	const commanded = $derived(commandedMovePresentation(knobId));
+	// DIALQ: a queued move's beats (or seconds) left, beside the ghost; null once it runs.
+	const countdown = $derived(live ? scheduledRampCountdown(knobId) : null);
 	const commandedStyle = $derived(commandedGhostStyle(readVariant(COMMANDED_GHOST_VARIANT.id)));
 	const COMMANDED_RING_CIRCUMFERENCE = 2 * Math.PI * 14;
 	// #14036: a landed move's settle, a CSS keyframe on a wrapper; never the value or aria.
@@ -364,6 +375,8 @@
 			return;
 		}
 		if (!live || wasDrag) return;
+		// DIALQ: a plain click selects this control, so the next digit moves it.
+		clickSelectKnob(knobId);
 		ontap?.();
 		if (onsingleclick === undefined) return;
 		singleClickGuard.schedule(() => onsingleclick?.());
@@ -424,6 +437,7 @@
 	data-knob-id={knobId}
 	data-testid={`knob-${knobId}`}
 	data-takeover-ghost={takeoverGhost === null ? undefined : takeoverGhost.value}
+	data-rest-ghost={restGhost === null ? undefined : restGhost}
 	data-commanded-target={commanded?.target}
 	data-commanded-progress={commanded?.progress}
 	data-commanded-settle={settleVars === null ? undefined : landing?.direction}
@@ -432,7 +446,9 @@
 	aria-valuemin={0}
 	aria-valuemax={1}
 	aria-valuenow={displayValue}
-	aria-valuetext={valueText(valueKindResolved, clamp01(displayValue))}
+	aria-valuetext={valueText(valueKindResolved, clamp01(displayValue), {
+		trimRangeDb: uiPrefs.trim_range_db
+	})}
 	aria-disabled={inert}
 	aria-haspopup={popupOpen === undefined ? undefined : 'menu'}
 	data-popup-open={popupOpen}
@@ -457,7 +473,7 @@
 	}}
 	title={inert
 		? `${label}: ${plannedTitle('mixer-knob')}`
-		: `${label}${takeoverHint}${selected ? ' - selected: the scroll wheel nudges every selected dial from anywhere; Esc clears' : ''}${linked ? ' - linked: turning this dial moves its partner the other way' : ''}`}
+		: `${label}${hoverDetail === '' ? '' : `: ${hoverDetail}`}${takeoverHint}${selected ? ' - selected: press 1 to 9 to move it there (Opt next bar, Shift next phrase, Cmd+Opt next beat); Esc clears' : ''}${linked ? ' - linked: turning this dial moves its partner the other way' : ''}`}
 >
 	<svg
 		width={size}
@@ -506,6 +522,15 @@
 				/>
 			{/if}
 		{/if}
+		{#if restGhost !== null}
+			<g
+				class="rest-ghost-indicator"
+				data-testid={`rest-ghost-${knobId}`}
+				style={`transform: rotate(${(restGhost - 0.5) * SWEEP_DEG}deg); transform-origin: 15px 15px;`}
+			>
+				<line x1="15" y1="2.5" x2="15" y2="7" />
+			</g>
+		{/if}
 		{#if takeoverGhost !== null}
 			<g
 				class="pickup-ghost-indicator"
@@ -516,6 +541,12 @@
 		{/if}
 	</svg>
 	<AnimRunningDot animKey={knobId} />
+	{#if selected}
+		<span class="dialq-glow" aria-hidden="true"></span>
+	{/if}
+	{#if countdown !== null}
+		<DialCountdown testId={`dial-countdown-${knobId}`} {countdown} />
+	{/if}
 	{#if selected}
 		<!-- #9455: the commanded move length that digits glide over; = and - double and halve it. -->
 		<span class="commanded-beats" data-testid={`commanded-beats-${knobId}`} aria-hidden="true">{knobUi.commandedBeats}b</span>
@@ -551,6 +582,15 @@
 		cursor: ns-resize;
 		touch-action: none;
 		outline: none;
+	}
+	.rest-ghost-indicator {
+		pointer-events: none;
+	}
+	.rest-ghost-indicator line {
+		stroke: var(--rb-text-dim, #8a8a92);
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		opacity: 0.7;
 	}
 	.pickup-ghost-indicator line {
 		stroke: var(--rb-knob-takeover, #f2b84b);
@@ -639,9 +679,42 @@
 	}
 	/* Selected (shift+click) and linked (alt+click) must read without hovering,
 	 * or the DJ cannot tell what the global wheel is about to move. */
+	/* DIALQ (the maintainer, Fri 20 Nov 2026): selected reads through the dial's own colour and a soft
+	 * pulsing glow, never a box. The glow pulses opacity only (compositor), and holds still
+	 * under reduced motion. */
 	.knob.knob-selected .ring {
 		stroke: var(--rb-accent);
 		stroke-width: 1.5;
+	}
+	.knob.knob-selected .cap {
+		fill: color-mix(in srgb, var(--rb-accent) 42%, var(--rb-knob-cap, #23272f));
+		stroke: var(--rb-accent);
+	}
+	.dialq-glow {
+		position: absolute;
+		top: 0;
+		left: 50%;
+		width: var(--knob-dial-size);
+		height: var(--knob-dial-size);
+		transform: translateX(-50%);
+		border-radius: 50%;
+		box-shadow: 0 0 8px 3px var(--rb-accent-glow, var(--rb-accent));
+		pointer-events: none;
+		animation: dialq-glow-pulse 1.4s ease-in-out infinite alternate;
+	}
+	@keyframes dialq-glow-pulse {
+		from {
+			opacity: 0.35;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.dialq-glow {
+			animation: none;
+			opacity: 0.8;
+		}
 	}
 	.knob.knob-linked .ring {
 		stroke: var(--rb-knob-warn);

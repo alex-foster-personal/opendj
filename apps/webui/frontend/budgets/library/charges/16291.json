@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 476895,
+  "measured_with_pr": 477165,
+  "sha": "9a2bab94a20",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16291 (the transition wish carries bars and a style) grows the library surface: CI measured +270 B gzip over main (the frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the feature"
+}

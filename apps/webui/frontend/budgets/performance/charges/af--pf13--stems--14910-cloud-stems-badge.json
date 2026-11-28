@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 505178,
+  "measured_with_pr": 505555,
+  "sha": "434ca4c3af",
+  "date": "Sat 14 Nov 2026",
+  "reason": "branch af--pf13--stems--14910-cloud-stems-badge grows the performance surface; measured +377 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

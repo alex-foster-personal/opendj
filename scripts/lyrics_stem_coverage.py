@@ -21,8 +21,8 @@ instrumental stem, because the separation is additive.
 
 Usage (repo root):
     uv run --script scripts/lyrics_stem_coverage.py \
-        --stems (private path) \
-        --out (private path) --envelopes
+        --stems private-path-redacted \
+        --out private-path-redacted --envelopes
 
 -Claude
 """

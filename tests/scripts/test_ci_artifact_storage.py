@@ -83,6 +83,12 @@ def _cone_holds(cone: list[str], directory: str) -> bool:
     return any(directory == entry or directory.startswith(f"{entry}/") for entry in cone)
 
 
+def _is_scripted_full_checkout(step: dict) -> bool:
+    """A run step that checks out the whole tree at the workspace root, as ci.yml's fast lane does (ea1b9ad6bf)."""
+    run = str(step.get("run") or "")
+    return "git sparse-checkout disable" in run and "checkout -q --force" in run
+
+
 def _r2_step_blindness(job: str, steps: list[dict]) -> list[str]:
     """Why a job's R2 steps cannot find the action or its client, empty when they can.
 
@@ -95,7 +101,7 @@ def _r2_step_blindness(job: str, steps: list[dict]) -> list[str]:
     latest_checkout: int | None = None
     for i, step in enumerate(steps):
         used = str(step.get("uses") or "")
-        if used.startswith("actions/checkout"):
+        if used.startswith("actions/checkout") or _is_scripted_full_checkout(step):
             latest_checkout = i
             continue
         if used != R2_ACTION:

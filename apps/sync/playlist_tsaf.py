@@ -23,7 +23,7 @@ Contract:
   constant to validate the byte layout around it.
 
 See also ``scripts/capture_djay_playlist_fixture.py`` which emits a live
-blob into ``(private path)`` + a sidecar for the
+blob into ``private-path-redacted`` + a sidecar for the
 matching ``view_mediaItemPlaylistView_page.data`` row.
 """
 

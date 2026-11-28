@@ -6,7 +6,7 @@ rather than as an ``if`` somewhere in a route.  The first entry,
 ``ai.assistant``, is enforced by the gateway Worker itself; billing that moves
 an install between its plans is the BILL-02 seam, not wired.
 
-``server_side`` is not decoration.  ``(private path)`` BILL-01 makes it the
+``server_side`` is not decoration.  ``private-path-redacted`` BILL-01 makes it the
 admission test for the catalog: a feature is only sellable if it needs a
 server we run, because then the server refusing work IS the enforcement.  A
 purely local feature cannot be enforced against a user holding the source, so
@@ -70,7 +70,7 @@ def assert_sellable(feature: Feature) -> None:
         raise ValueError(
             f"feature {feature.feature_id!r} is marked server_side=False, so "
             "the only thing standing between a user and it is a boolean in "
-            "source they already have. Per (private path) BILL-01 a paid "
+            "source they already have. Per private-path-redacted BILL-01 a paid "
             "feature MUST need a server we run, so that the server refusing "
             "work is the enforcement. Either move the enforced part "
             "server-side or do not sell it."

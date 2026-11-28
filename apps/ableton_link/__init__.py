@@ -4,7 +4,7 @@ Open DJ never links the Ableton Link SDK (GPL-2.0-or-later) into its own
 binary (LINK-05, decision D1 = sidecar). The user runs Carabiner (Deep
 Symmetry, GPLv2), which joins the Link session on the LAN and exposes it as a
 line protocol on ``127.0.0.1:17000``; :class:`CarabinerClient` speaks that
-protocol. See ``(private path)``.
+protocol. See ``private-path-redacted``.
 """
 
 from apps.ableton_link.carabiner import (

@@ -10,7 +10,8 @@
  *   ✔︎ a press the store refuses (empty slot) throws its reason, so the bus reports it
  *     [if] sampler_unit_trigger names an empty slot [then ⛔️ the bus sees no error]
  *   ✔︎ held:false is the pad release: a gate slot stops, one shot and loop ignore it
- *   → the mirror of the unit's state is not part of this module
+ *   ✔︎ sampler_unit_bank and sampler_unit_page (#9991) call the setters the Sampler pads call
+ *   → the mirror of the unit's state lives in classic-sampler-mirror.ts
  */
 
 import {
@@ -19,7 +20,9 @@ import {
 	loadClassicSlot,
 	pressClassicSlot,
 	releaseClassicSlot,
+	setClassicActiveBank,
 	setClassicMasterGain,
+	setClassicPage,
 	setClassicSlotGain,
 	setClassicSlotMode,
 	stopClassicSlots
@@ -34,6 +37,10 @@ async function _ensureBanksRead(): Promise<void> {
 export async function applyClassicSamplerCommand(command: ClassicSamplerCommand): Promise<void> {
 	if (command.type === 'sampler_unit_master_gain') {
 		setClassicMasterGain(command.gain_db);
+		return;
+	}
+	if (command.type === 'sampler_unit_page') {
+		setClassicPage(command.page);
 		return;
 	}
 	await _ensureBanksRead();
@@ -65,6 +72,9 @@ export async function applyClassicSamplerCommand(command: ClassicSamplerCommand)
 			return;
 		case 'sampler_unit_gain':
 			setClassicSlotGain({ bank: command.bank, slot: command.slot }, command.gain_db);
+			return;
+		case 'sampler_unit_bank':
+			setClassicActiveBank(command.bank);
 			return;
 		default: {
 			const _exhaustive: never = command;

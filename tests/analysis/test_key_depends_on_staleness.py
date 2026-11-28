@@ -24,8 +24,12 @@ from pathlib import Path
 import pytest
 
 from apps.analysis import selection
-from apps.analysis.backends.own_key import record_from_estimate
-from apps.analysis.canonical import canonical_pointer, recompute_canonical
+from apps.analysis.backends.own_key import BACKEND_NAME, PRODUCER_VERSION, record_from_estimate
+from apps.analysis.canonical import (
+    canonical_pointer,
+    dependency_stale_row,
+    recompute_canonical,
+)
 from apps.analysis.lanes import LaneResult
 from apps.analysis.record import AnalysisRecord
 from apps.analysis.store import open_conn, upsert_record
@@ -75,6 +79,8 @@ def _beatgrid_record(
         "first_downbeat_s": 0.0,
         "tempo_changes": [],
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
     }
     return AnalysisRecord(
         stable_id=stable_id,
@@ -209,5 +215,41 @@ def test_canonical_rebuild_excludes_a_stale_key_row(state_db: Path) -> None:
     try:
         recompute_canonical(conn, stable_id, "key")
         assert canonical_pointer(conn, stable_id, "key") is None
+    finally:
+        conn.close()
+
+
+@pytest.mark.requirement("NATIVE-36")
+def test_stale_key_with_moved_input_revision_cannot_serve_as_canonical(
+    state_db: Path,
+) -> None:
+    """[if] beatgrid identity moves after key write [then] canonical key pointer clears, [else stop]."""
+    stable_id = "t-13332-stale-registration"
+    grid_v1 = _beatgrid_record(stable_id, backend_version="1.1.0", decode_fingerprint=FINGERPRINT_V1)
+    upsert_record(grid_v1, db_path=state_db)
+    key = _key_record(stable_id, depends_on_beatgrid=_depends_on_for(grid_v1))
+    key_json = key.to_json()
+    upsert_record(key, db_path=state_db)
+
+    conn = open_conn(state_db)
+    try:
+        assert dependency_stale_row(conn, stable_id, "key", key_json) is False
+        assert canonical_pointer(conn, stable_id, "key") == (BACKEND_NAME, PRODUCER_VERSION)
+    finally:
+        conn.close()
+
+    grid_v2 = _beatgrid_record(stable_id, backend_version="1.1.0", decode_fingerprint=FINGERPRINT_V2)
+    upsert_record(grid_v2, db_path=state_db)
+
+    conn = open_conn(state_db)
+    try:
+        assert dependency_stale_row(conn, stable_id, "key", key_json) is True
+        recompute_canonical(conn, stable_id, "key")
+        assert canonical_pointer(conn, stable_id, "key") is None
+        row = conn.execute(
+            "SELECT 1 FROM analysis WHERE stable_id = ? AND backend = ? AND backend_version = ?",
+            (stable_id, BACKEND_NAME, PRODUCER_VERSION),
+        ).fetchone()
+        assert row is not None
     finally:
         conn.close()

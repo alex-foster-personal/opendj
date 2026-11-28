@@ -23,7 +23,7 @@
  * authority straight back when the output timestamp recovers. The playhead
  * leads the audible position by the output latency while that fallback is
  * active, which is a real cost and is accepted deliberately:
- * `.planning/hardening-ledger/decisions/presentation-clock-fallback.md` is the
+ * `private-path-redacted` is the
  * decision, its rejected alternative, and the conditions to revisit it.
  *
  * DEPENDENCY DIRECTION, load-bearing: clock -> presentation, never the reverse.
@@ -427,7 +427,7 @@ function _applyPresentedAt(
  * nothing to fall back to. That is deliberate, so a caller that cannot supply
  * the clock degrades to detection rather than to silence.
  *
- * See `.planning/hardening-ledger/decisions/presentation-clock-fallback.md`
+ * See `private-path-redacted`
  * for why the fallback exists, and for the output-latency lead it costs.
  */
 export function observePresentedTransportTimeline(
@@ -596,6 +596,7 @@ export {
 	createSlipAnchor,
 	rebaseSlipAnchor,
 	shouldActivateSlip,
+	slipAnchorAtProjection,
 	slipHiddenPositionSec,
 	slipHiddenPositionWithTempoBoundaries
 } from '$lib/player/transport/slip-anchor';

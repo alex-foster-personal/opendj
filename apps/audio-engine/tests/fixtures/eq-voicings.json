@@ -1,0 +1,9 @@
+{
+ "about": "Channel EQ corner sets (issue #10127). constants.ts EQ_VOICINGS and mixer.rs EqVoicing::set must both equal this; eq-voicing.test.mjs and eq_voicings_match_the_shared_fixture fail on drift.",
+ "source_djm": "Issue #10127 requested reference corners: 70 / 1000 / 13000 Hz. These are not the manual's gain-range measurement frequencies or a measured hardware response.",
+ "default": "current",
+ "sets": {
+  "current": { "low_hz": 250, "mid_hz": 1200, "high_hz": 5000, "mid_q": 1.0 },
+  "djm": { "low_hz": 70, "mid_hz": 1000, "high_hz": 13000, "mid_q": 1.0 }
+ }
+}

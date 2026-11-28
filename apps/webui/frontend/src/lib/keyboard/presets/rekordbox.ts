@@ -24,6 +24,8 @@ export const REKORDBOX_KEYMAP: Keymap = {
 	label: 'rekordbox',
 	bindings: d1d2(
 		{
+			// DECKUX-15587: Open DJ's own MORE/LESS flip, on a key this table leaves free.
+			'layout.deck_toggle': ['\\'],
 			'deck.1.play': ['Z'],
 			'deck.1.cue': ['A'],
 			'deck.1.jump_start': ['Shift+A'],

@@ -87,7 +87,7 @@ after a relaunch. The same port also takes
 
 `pnpm --dir apps/desktop exec tsx --test mcp/tree-diff.test.ts mcp/cdp-driver.test.ts` unit-tests how `act` diffs trees and how the CDP seam reconnects.
 
-`pnpm --dir apps/desktop exec tsx --test mcp/cdp-driver.real.test.ts` runs the CDP driver against a real headless Chromium endpoint (discovery, evaluate, navigate, screenshot); it needs a Chromium-family browser binary (`CDP_TEST_BROWSER`, not a raw Electron binary, or Playwright's chromium) and fails when none is found.
+`pnpm --dir apps/desktop exec tsx --test mcp/cdp-driver.real.test.ts mcp/cdp-driver-timeouts.real.test.ts` runs the CDP driver against a real headless Chromium endpoint (discovery, evaluate, navigate, screenshot); it needs a Chromium-family browser binary (`CDP_TEST_BROWSER`, not a raw Electron binary, or Playwright's chromium) and fails when none is found.
 
 ```bash
 just webview-mcp-smoke

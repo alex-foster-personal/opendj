@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 46367,
+  "measured_with_pr": 46677,
+  "sha": "42c4a66da1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16264 adds the conversation restore (replay of the engine's records through the session reducer) and New chat's archive call to this surface; measured +310 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

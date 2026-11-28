@@ -27,10 +27,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from apps.shared.age_retention import prune_spotify_backups
 from apps.shared.state import paths as state_paths
 from apps.shared.state import sync_stamp
 from apps.shared.state.writer import next_playlist_revision
@@ -59,6 +60,7 @@ from .state_writer_tracks import (
     _upsert_synthetic_track,
     synthetic_stable_id,
 )
+from .track_sources import MatchedBy, TrackSource, matched_by_for_signals, record_sources, spotify_playlist_source
 
 __all__ = [
     "AUX_MIGRATIONS",
@@ -114,7 +116,13 @@ def backup_state_db(
     *,
     backup_dir: Path | None = None,
 ) -> Path:
-    """Snapshot the state DB via the SQLite ``.backup`` API."""
+    """Snapshot the state DB via the SQLite ``.backup`` API.
+
+    Into the default Spotify backups folder, the snapshot is followed by age
+    retention (issue #14919): the newest backup always stays, older ones past
+    14 days go to the Trash with their reversal scripts, and only when
+    ``MDT_AGE_RETENTION=apply``; otherwise it logs what it would move.
+    """
     src = Path(state_db_path) if state_db_path else state_paths.STATE_DB
     if not src.exists():
         raise FileNotFoundError(f"state DB not found at {src}")
@@ -128,9 +136,10 @@ def backup_state_db(
     ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     dest = dest_dir / f"state-{ts}.db"
 
-    with sqlite3.connect(str(src)) as src_conn:
-        with sqlite3.connect(str(dest)) as dest_conn:
-            src_conn.backup(dest_conn)
+    with sqlite3.connect(str(src)) as src_conn, sqlite3.connect(str(dest)) as dest_conn:
+        src_conn.backup(dest_conn)
+    if backup_dir is None:
+        prune_spotify_backups(dest_dir)
     return dest
 
 
@@ -201,6 +210,9 @@ class _MembershipBuild:
     #: Unmatched tracks whose placeholder the user removed (LIBM-140): left
     #: removed and kept out of the playlist.
     skipped_deleted: int = 0
+    #: CAT-16794: (stable_id, how it was matched) for every track put on the
+    #: playlist, recorded as that track's source.
+    source_matches: list[tuple[str, MatchedBy, str | None]] = field(default_factory=list)
 
 
 def _build_membership(
@@ -218,6 +230,7 @@ def _build_membership(
             sid = pair.target.stable_id
             build.membership.append((playlist_id, sid, idx))
             build.matched_rows.append((playlist_id, sid, idx))
+            build.source_matches.append((sid, matched_by_for_signals(pair.signals), pair.source.added_at))
             vendor_id = _spotify_vendor_track_id(pair.source)
             if vendor_id:
                 _set_track_vendor_id(
@@ -235,6 +248,7 @@ def _build_membership(
             sid = placeholder_sid
             build.synthetic_tracks_written += 1
             build.membership.append((playlist_id, sid, idx))
+            build.source_matches.append((sid, "placeholder", src.added_at))
             build.pending_rows.append(
                 (
                     playlist_id,
@@ -254,6 +268,23 @@ def _build_membership(
                 )
             )
     return build
+
+
+def _playlist_sources(
+    playlist: SpotifyPlaylist, source_matches: list[tuple[str, MatchedBy, str | None]]
+) -> list[tuple[str, TrackSource]]:
+    """One source per distinct track; a track listed twice keeps its best match and first add."""
+    best: dict[str, tuple[MatchedBy, str | None]] = {}
+    for sid, matched_by, added_at in source_matches:
+        prior = best.get(sid)
+        if prior is None:
+            best[sid] = (matched_by, added_at)
+        elif prior[0] != "isrc":
+            best[sid] = (matched_by, prior[1] or added_at)
+    return [
+        (sid, spotify_playlist_source(playlist.id, playlist.name, matched_by, added_at=added_at))
+        for sid, (matched_by, added_at) in best.items()
+    ]
 
 
 def _mirror_membership_to_odj(
@@ -415,6 +446,13 @@ def write_playlist_and_pending(
                     member_stamp.updated_at, member_stamp.origin_device_id,
                 ),
             )
+
+        # CAT-16794: every track on the playlist names it as a source.
+        record_sources(
+            conn,
+            _playlist_sources(playlist, build.source_matches),
+            now=now,
+        )
 
         conn.execute(
             "DELETE FROM pending_tracks WHERE playlist_id = ? AND status = 'pending'",

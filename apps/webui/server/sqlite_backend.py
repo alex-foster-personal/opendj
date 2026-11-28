@@ -1,6 +1,6 @@
 """SQLite-backed :class:`StateBackend` implementation (Phase 5 wiring).
 
-Reads are served from Phase 5's shared-state DB (``(private path)``)
+Reads are served from Phase 5's shared-state DB (``private-path-redacted``)
 via :func:`apps.shared.state.db.open_ro`. The webui's ``Track`` / ``Playlist``
 shape is projected from the normalized Phase 5 schema:
 
@@ -321,7 +321,10 @@ class SqliteBackend(_CatalogReadsMixin, _WritesMixin):
             ).fetchone()
             changelog_summary = conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) FROM local_changelog "
-                "WHERE table_name IN ('tracks', 'track_fields')"
+                "WHERE table_name IN ('tracks', 'track_fields', 'track_user_value')"
+            ).fetchone()
+            user_token = conn.execute(
+                "SELECT hex(token) FROM sync_write_tokens WHERE table_name = 'track_user_value'"
             ).fetchone()
             edit_summary = (
                 conn.execute(
@@ -334,7 +337,7 @@ class SqliteBackend(_CatalogReadsMixin, _WritesMixin):
         return compute_library_revision_summary(
             int(track_summary[0]),
             str(track_summary[1]),
-            str(field_summary[0]),
+            str(field_summary[0]) + (f"|user:{user_token[0]}" if user_token is not None else ""),
             int(changelog_summary[0]),
             int(edit_summary[0]),
             str(edit_summary[1]),

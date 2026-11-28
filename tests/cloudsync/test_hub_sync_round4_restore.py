@@ -2,7 +2,7 @@
 
 Companion to :mod:`tests.cloudsync.test_hub_sync_hardening` (round 1) and
 :mod:`tests.cloudsync.test_hub_sync_round3` (round 2). Each test here is one
-reproduction from ``(private path)`` Part 2, for the
+reproduction from ``private-path-redacted`` Part 2, for the
 engine-security-restore lane (R1, R2, R6, R7). The mapping, so a failure names
 the defect it just let back in:
 

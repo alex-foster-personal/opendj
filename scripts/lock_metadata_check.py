@@ -2,8 +2,9 @@
 
 `uv lock --check` is the full check, and it stays on a GitHub-hosted runner
 because resolving a dependency PR can build sdists (docs/security/ci-supply-chain.md).
-When the hosted job is skipped, its result is unavailable evidence rather
-than a lockfile verdict (Codex P1 on PR #3763). This is the safe path that stays
+While hosted Actions are blocked on billing (Fri 19 Sep 2026 onward) that job is
+skipped, and a skipped check is exactly the unavailable evidence a fleet merge
+counts as clean (Codex P1 on PR #3763). This is the safe path that stays
 fail-closed meanwhile, and it runs anywhere: uv.lock records the root package's
 `requires-dist`, verbatim from pyproject.toml at the last `uv lock`, so a
 pyproject.toml edit that was not followed by `uv lock` shows up as a
@@ -142,14 +143,10 @@ def _pyproject_source(name: str, sources: dict, project_dir: Path) -> str:
     except FileNotFoundError:
         target_toml = {}
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise Unknown(
-            f"[tool.uv.sources] {name}: cannot read the target's pyproject: {exc}"
-        ) from exc
+        raise Unknown(f"[tool.uv.sources] {name}: cannot read the target's pyproject: {exc}") from exc
     target_uv = uv_table(target_toml, f"{path}/pyproject.toml")
     target_package = (
-        toml_flag(target_uv, "package", f"{path}/pyproject.toml [tool.uv]")
-        if target_uv is not None
-        else None
+        toml_flag(target_uv, "package", f"{path}/pyproject.toml [tool.uv]") if target_uv is not None else None
     )
     # The source's own `package` wins over the target's, and `editable` wins over
     # both (measured, round 15: `{ package = true }` on a package=false target is
@@ -184,9 +181,7 @@ def parse_requirement(
     extras = tuple(sorted(norm_name(slot) for slot in slots if slot))
     marker = list(norm_marker(match.group("marker")))
     if extra is not None:
-        if len(marker) == 1 and any(
-            tok == ("word", "or") or tok[0] == "lp" for tok in tokenize_marker(marker[0])
-        ):
+        if len(marker) == 1 and any(tok == ("word", "or") or tok[0] == "lp" for tok in tokenize_marker(marker[0])):
             # `dep; a or b` under an extra: uv guards BOTH branches with the extra,
             # `(a and extra == 'x') or (b and extra == 'x')` (measured, round 16).
             # The whole marker is one clause here, and the semantic compare joins
@@ -229,13 +224,10 @@ def lock_requirement(entry: dict) -> Key:
         # requirement it can compare, so UNKNOWN rather than a verdict.
         raise Unknown(f"requires-dist entry is not compared ({sorted(unexpected)}): {entry!r}")
     source = "".join(
-        f"{key}={os.path.normpath(toml_string(entry[key], f'requires-dist {key}'))}"
-        for key in source_keys
+        f"{key}={os.path.normpath(toml_string(entry[key], f'requires-dist {key}'))}" for key in source_keys
     )
     # `extras = "socks"` is exit 2 ("expected a sequence"; uv 0.8.17, round 27).
-    extras = tuple(
-        sorted(norm_name(e) for e in toml_strings(entry.get("extras", []), "requires-dist extras"))
-    )
+    extras = tuple(sorted(norm_name(e) for e in toml_strings(entry.get("extras", []), "requires-dist extras")))
     # A registry record's `specifier = 1` or empty clause (`>=1,`, `,>=1`; `""` is
     # read) is "Failed to parse `uv.lock`", exit 2; a path-sourced record's specifier
     # is not read at all (`>=1,,` and `= 1` pass: the path decides the version, as in
@@ -253,9 +245,7 @@ def lock_requirement(entry: dict) -> Key:
     )
 
 
-def pyproject_requirements(
-    project: dict, sources: dict | None = None, project_dir: Path | None = None
-) -> Counter[Key]:
+def pyproject_requirements(project: dict, sources: dict | None = None, project_dir: Path | None = None) -> Counter[Key]:
     normed = {norm_name(str(k)): v for k, v in (sources or {}).items()}
     # A requirement listed twice (any spelling: uv parses first) is recorded ONCE
     # (measured uv 0.8.17, Codex P2 on #3763, round 23), so the count is one.
@@ -264,9 +254,7 @@ def pyproject_requirements(
     keys: Counter[Key] = Counter()
     extras = project.get("optional-dependencies", {})
     if not isinstance(extras, dict):
-        raise Unknown(
-            f"[project] optional-dependencies = {extras!r} is not a table; uv rejects the file"
-        )
+        raise Unknown(f"[project] optional-dependencies = {extras!r} is not a table; uv rejects the file")
     deps = toml_strings(project.get("dependencies", []), "[project] dependencies")
     listed: list[tuple[str, str | None]] = [(dep, None) for dep in deps]
     for extra, group in extras.items():
@@ -290,9 +278,7 @@ def lock_root(lock: dict, project_name: str) -> dict:
     packages = package_records(lock)
     roots = [p for p in packages if norm_name(p["name"]) == norm_name(project_name)]
     if len(roots) != 1:
-        raise Unknown(
-            f"uv.lock has {len(roots)} package entries named {project_name!r}; expected the root"
-        )
+        raise Unknown(f"uv.lock has {len(roots)} package entries named {project_name!r}; expected the root")
     return roots[0]
 
 
@@ -325,9 +311,7 @@ def _group_keys(
         if isinstance(entry, str):
             found = {parse_requirement(entry, None, sources, project_dir)}
         elif isinstance(entry, dict) and set(entry) == {"include-group"}:
-            included = norm_name(
-                toml_string(entry["include-group"], f"[dependency-groups] {name} include-group")
-            )
+            included = norm_name(toml_string(entry["include-group"], f"[dependency-groups] {name} include-group"))
             found = _group_keys(groups, included, sources, project_dir, (*stack, name))
         else:
             raise Unknown(f"[dependency-groups] {name} entry is not compared: {entry!r}")
@@ -360,9 +344,7 @@ def _dependency_groups_delta(
         raise Unknown(f"uv.lock requires-dev is not a table: {recorded_raw!r}")
     declared = {name: _group_keys(groups, name, sources, project_dir, ()) for name in groups}
     recorded = {
-        norm_name(str(name)): {
-            lock_requirement(e) for e in toml_list(entries, f"uv.lock requires-dev {name}")
-        }
+        norm_name(str(name)): {lock_requirement(e) for e in toml_list(entries, f"uv.lock requires-dev {name}")}
         for name, entries in recorded_raw.items()
     }
     lines: list[str] = []
@@ -376,8 +358,7 @@ def _dependency_groups_delta(
         want, have = Counter(declared[name]), Counter(recorded[name])
         missing, extra_in_lock = pair_by_meaning(want - have, have - want)
         lines.extend(
-            f"  dependency group {name!r}: in pyproject.toml, not in uv.lock: {fmt_key(key)}"
-            for key in sorted(missing)
+            f"  dependency group {name!r}: in pyproject.toml, not in uv.lock: {fmt_key(key)}" for key in sorted(missing)
         )
         lines.extend(
             f"  dependency group {name!r}: in uv.lock, not in pyproject.toml: {fmt_key(key)}"
@@ -393,9 +374,7 @@ def _extras_delta(project: dict, root: dict) -> str | None:
     #3763, round 16). A project without extras gets no key at all, so a missing key is
     the empty list; names compare normalized (`Foo_Bar` is recorded as `foo-bar`)."""
     declared = sorted({norm_name(str(k)) for k in project.get("optional-dependencies", {})})
-    provided = toml_strings(
-        root.get("metadata", {}).get("provides-extras", []), "uv.lock provides-extras"
-    )
+    provided = toml_strings(root.get("metadata", {}).get("provides-extras", []), "uv.lock provides-extras")
     provided = sorted({norm_name(name) for name in provided})
     if declared == provided:
         return None
@@ -428,10 +407,7 @@ def _root_source_delta(pyproject: dict, root: dict) -> str | None:
     recorded = next(iter(source))
     if recorded == expected:
         return None
-    return (
-        f"  root source: pyproject.toml says {expected} = '.' ({reason}), "
-        f"uv.lock recorded {recorded} = '.'"
-    )
+    return f"  root source: pyproject.toml says {expected} = '.' ({reason}), uv.lock recorded {recorded} = '.'"
 
 
 def _version_delta(project: dict, root: dict) -> str | None:
@@ -456,21 +432,15 @@ def _version_delta(project: dict, root: dict) -> str | None:
         raise Unknown(f"uv.lock root version = {have!r} is not a string; uv rejects the file")
     is_dynamic = "version" in dynamic
     if want is not None and is_dynamic:
-        raise Unknown(
-            "[project] version is both static and listed in dynamic; the build rejects it"
-        )
+        raise Unknown("[project] version is both static and listed in dynamic; the build rejects it")
     if want is None and not is_dynamic:
-        raise Unknown(
-            "[project] has no version and does not list it in dynamic; uv rejects the file"
-        )
+        raise Unknown("[project] has no version and does not list it in dynamic; uv rejects the file")
     if is_dynamic:
         if have is None:
             return None
         return f"  [project] version: pyproject.toml dynamic, uv.lock root {have!r}"
     if have is None:
-        return (
-            f"  [project] version: pyproject.toml {want!r}, uv.lock root none (locked as dynamic)"
-        )
+        return f"  [project] version: pyproject.toml {want!r}, uv.lock root none (locked as dynamic)"
     if trim_release(canonical_version(str(want))) == trim_release(canonical_version(str(have))):
         return None
     return f"  [project] version: pyproject.toml {want!r}, uv.lock root {have!r}"
@@ -507,18 +477,12 @@ def check(pyproject_path: Path, lock_path: Path) -> tuple[int, str]:
         )
         # `requires-python = 0` on either side is "invalid type: integer `0`, expected
         # a string", `uv lock --check` exit 2 (round 35); `0 or ""` had compared as "".
-        want_python = toml_optional_string(
-            project.get("requires-python"), "[project] requires-python"
-        )
+        want_python = toml_optional_string(project.get("requires-python"), "[project] requires-python")
         have_python = toml_optional_string(lock.get("requires-python"), "uv.lock requires-python")
     except Unknown as exc:
         return EXIT_UNKNOWN, f"UNKNOWN: {exc}"
-    lines: list[str] = [
-        f"  in pyproject.toml, not in uv.lock: {fmt_key(key)}" for key in sorted(missing)
-    ]
-    lines.extend(
-        f"  in uv.lock, not in pyproject.toml: {fmt_key(key)}" for key in sorted(extra_in_lock)
-    )
+    lines: list[str] = [f"  in pyproject.toml, not in uv.lock: {fmt_key(key)}" for key in sorted(missing)]
+    lines.extend(f"  in uv.lock, not in pyproject.toml: {fmt_key(key)}" for key in sorted(extra_in_lock))
     lines.extend(group_lines)
     lines.extend(line for line in (extras_line, root_line) if line is not None)
     # Compared unconditionally: a requires-python REMOVED from pyproject.toml
@@ -540,9 +504,7 @@ def check(pyproject_path: Path, lock_path: Path) -> tuple[int, str]:
         except Unknown as exc:
             return EXIT_UNKNOWN, f"UNKNOWN: {exc}"
         if not same:
-            lines.append(
-                f"  requires-python: pyproject.toml {want_python!r}, uv.lock {have_python!r}"
-            )
+            lines.append(f"  requires-python: pyproject.toml {want_python!r}, uv.lock {have_python!r}")
     try:
         version_line = _version_delta(project, root)
     except Unknown as exc:
@@ -550,9 +512,7 @@ def check(pyproject_path: Path, lock_path: Path) -> tuple[int, str]:
     if version_line is not None:
         lines.append(version_line)
     if lines:
-        return EXIT_STALE, "uv.lock is stale against pyproject.toml (run `uv lock`):\n" + "\n".join(
-            lines
-        )
+        return EXIT_STALE, "uv.lock is stale against pyproject.toml (run `uv lock`):\n" + "\n".join(lines)
     if unobserved is not None:
         return EXIT_UNKNOWN, unobserved
     return (

@@ -108,7 +108,7 @@ export interface DeckMovePort {
 	load(deck: DeckId, stableId: string): Promise<void>;
 	unload(deck: DeckId): Promise<void>;
 	pause(deck: DeckId): Promise<void>;
-	setPitchRange(deck: DeckId, range: PitchRange): void;
+	setPitchRange(deck: DeckId, range: PitchRange): Promise<void>;
 	setTempoRatio(deck: DeckId, ratio: number): Promise<void>;
 	setMasterTempo(deck: DeckId, enabled: boolean): Promise<void>;
 	/** KEYSYNC-01 absolute key shift (key lock on, KEY SYNC disarmed). */
@@ -307,7 +307,7 @@ export function deckMoveMenuEntries(
 
 // ----- orchestration ------------------------------------------------------
 async function _applyTransport(port: DeckMovePort, to: DeckId, clone: DeckClone): Promise<void> {
-	port.setPitchRange(to, clone.pitch_range);
+	await port.setPitchRange(to, clone.pitch_range);
 	await port.setTempoRatio(to, clone.pitch);
 	await port.setMasterTempo(to, clone.master_tempo_enabled);
 	// KEY SYNC derives the shift itself (same track, same leader); a manual shift is copied as a value.

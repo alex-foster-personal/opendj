@@ -1,6 +1,6 @@
 """CLOUDSYNC-29: a track tombstone outranks every edit that is not a restore.
 
-Contract: ``(private path)`` (issue #4628).
+Contract: ``private-path-redacted`` (issue #4628).
 Every scenario runs the real hub router and the real ``run_sync``; a sync that
 leaves the two sides different raises ``SyncDigestMismatch``, so a test that
 returns has also proven convergence.

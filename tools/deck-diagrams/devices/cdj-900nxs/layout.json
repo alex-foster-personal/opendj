@@ -1,0 +1,721 @@
+{
+  "device": "CDJ-900NXS",
+  "vendor": "Pioneer DJ",
+  "plate": {
+    "image": "source/plate-top.png",
+    "width": 554,
+    "height": 694
+  },
+  "layers": [
+    "base"
+  ],
+  "out_of_scope": [
+    "USB STOP (d / 13), media selectors DISC/USB/LINK/rekordbox (i-l / 18-21): no input addresses in the MIDI table.",
+    "BROWSE, TAG LIST, INFO/LINK INFO, MENU/UTILITY (n-q / 23-26): no input addresses in the MIDI table.",
+    "Main display (m / 22), jog display (H / 43), USB and STANDBY indicators (e / 14, u / 30), SLIP LOOP indicator (b / 11): visual outputs, not documented MIDI inputs.",
+    "USB insertion slot (f / 15), rear/front connectors, disc slot and power switch: outside the documented top-panel MIDI input scope.",
+    "HID, screen pixels and illumination output: no asserted mappings; this is a manual-derived MIDI input diagram, not a hardware capture."
+  ],
+  "controls": [
+    {
+      "id": "cdj-900nxs--jog_wheel",
+      "fig": "jog_wheel",
+      "label": "JOG (TOUCH)",
+      "kind": "jog",
+      "x": 16.6065,
+      "y": 37.3199,
+      "w": 67.148,
+      "h": 54.0346,
+      "layer": "base",
+      "section": "jog",
+      "midi": {
+        "name": "jog_touch_rotate",
+        "type": "cc",
+        "ch": 1,
+        "code": 16,
+        "shift_name": null
+      },
+      "notes": "Panel callout G / 42. Additional messages: jog_ring, jog_touch."
+    },
+    {
+      "id": "cdj-900nxs--tempo_slider",
+      "fig": "tempo_slider",
+      "label": "TEMPO",
+      "kind": "fader",
+      "x": 88.6282,
+      "y": 63.2565,
+      "w": 7.0397,
+      "h": 30.9798,
+      "layer": "base",
+      "section": "tempo",
+      "midi": {
+        "name": "tempo_slider",
+        "type": "cc",
+        "ch": 1,
+        "code": 29,
+        "shift_name": null
+      },
+      "notes": "Panel callout F / 41."
+    },
+    {
+      "id": "cdj-900nxs--touch_release",
+      "fig": "touch_release",
+      "label": "TOUCH/RELEASE",
+      "kind": "knob",
+      "x": 89.5307,
+      "y": 26.2248,
+      "w": 5.7762,
+      "h": 4.611,
+      "layer": "base",
+      "section": "jog",
+      "midi": {
+        "name": "touch_release",
+        "type": "cc",
+        "ch": 1,
+        "code": 30,
+        "shift_name": null
+      },
+      "notes": "Panel callout w / 32."
+    },
+    {
+      "id": "cdj-900nxs--browse_encoder",
+      "fig": "browse_encoder",
+      "label": "BROWSE ENCODER",
+      "kind": "encoder",
+      "x": 74.7292,
+      "y": 11.2392,
+      "w": 9.0253,
+      "h": 7.6369,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "browse_rotate",
+        "type": "cc",
+        "ch": 1,
+        "code": 79,
+        "shift_name": null
+      },
+      "notes": "Panel callout t / 29. Additional messages: browse_push."
+    },
+    {
+      "id": "cdj-900nxs--play_pause",
+      "fig": "play_pause",
+      "label": "PLAY/PAUSE",
+      "kind": "button",
+      "x": 1.9856,
+      "y": 85.5908,
+      "w": 11.5523,
+      "h": 8.5014,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "play_pause",
+        "type": "note",
+        "ch": 1,
+        "code": 0,
+        "shift_name": null
+      },
+      "notes": "Panel callout 1."
+    },
+    {
+      "id": "cdj-900nxs--cue",
+      "fig": "cue",
+      "label": "CUE",
+      "kind": "button",
+      "x": 1.9856,
+      "y": 74.4957,
+      "w": 11.5523,
+      "h": 8.9337,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "cue",
+        "type": "note",
+        "ch": 1,
+        "code": 1,
+        "shift_name": null
+      },
+      "notes": "Panel callout 2."
+    },
+    {
+      "id": "cdj-900nxs--search_fwd",
+      "fig": "search_fwd",
+      "label": "SEARCH FWD",
+      "kind": "button",
+      "x": 7.9422,
+      "y": 67.2911,
+      "w": 5.2347,
+      "h": 4.1787,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "search_fwd",
+        "type": "note",
+        "ch": 1,
+        "code": 2,
+        "shift_name": null
+      },
+      "notes": "Panel callout 3."
+    },
+    {
+      "id": "cdj-900nxs--search_rev",
+      "fig": "search_rev",
+      "label": "SEARCH REV",
+      "kind": "button",
+      "x": 2.3466,
+      "y": 67.2911,
+      "w": 5.2347,
+      "h": 4.1787,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "search_rev",
+        "type": "note",
+        "ch": 1,
+        "code": 3,
+        "shift_name": null
+      },
+      "notes": "Panel callout 3."
+    },
+    {
+      "id": "cdj-900nxs--track_search_next",
+      "fig": "track_search_next",
+      "label": "TRACK NEXT",
+      "kind": "button",
+      "x": 7.9422,
+      "y": 60.8069,
+      "w": 5.2347,
+      "h": 4.3228,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "track_search_next",
+        "type": "note",
+        "ch": 1,
+        "code": 4,
+        "shift_name": null
+      },
+      "notes": "Panel callout 4."
+    },
+    {
+      "id": "cdj-900nxs--track_search_prev",
+      "fig": "track_search_prev",
+      "label": "TRACK PREV",
+      "kind": "button",
+      "x": 2.3466,
+      "y": 60.8069,
+      "w": 5.2347,
+      "h": 4.3228,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "track_search_prev",
+        "type": "note",
+        "ch": 1,
+        "code": 5,
+        "shift_name": null
+      },
+      "notes": "Panel callout 4."
+    },
+    {
+      "id": "cdj-900nxs--loop_in",
+      "fig": "loop_in",
+      "label": "IN/CUE",
+      "kind": "button",
+      "x": 16.065,
+      "y": 33.1412,
+      "w": 5.5957,
+      "h": 4.8991,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "loop_in",
+        "type": "note",
+        "ch": 1,
+        "code": 6,
+        "shift_name": null
+      },
+      "notes": "Panel callout 8."
+    },
+    {
+      "id": "cdj-900nxs--loop_out",
+      "fig": "loop_out",
+      "label": "OUT",
+      "kind": "button",
+      "x": 23.8267,
+      "y": 33.1412,
+      "w": 5.7762,
+      "h": 4.8991,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "loop_out",
+        "type": "note",
+        "ch": 1,
+        "code": 7,
+        "shift_name": null
+      },
+      "notes": "Panel callout 9."
+    },
+    {
+      "id": "cdj-900nxs--reloop_exit",
+      "fig": "reloop_exit",
+      "label": "RELOOP/EXIT",
+      "kind": "button",
+      "x": 33.3935,
+      "y": 33.1412,
+      "w": 5.4152,
+      "h": 4.8991,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "reloop_exit",
+        "type": "note",
+        "ch": 1,
+        "code": 8,
+        "shift_name": null
+      },
+      "notes": "Panel callout a / 10."
+    },
+    {
+      "id": "cdj-900nxs--quantize",
+      "fig": "quantize",
+      "label": "QUANTIZE",
+      "kind": "button",
+      "x": 18.7726,
+      "y": 27.6657,
+      "w": 2.8881,
+      "h": 2.3055,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "quantize",
+        "type": "note",
+        "ch": 1,
+        "code": 9,
+        "shift_name": null
+      },
+      "notes": "Panel callout g / 16."
+    },
+    {
+      "id": "cdj-900nxs--memory",
+      "fig": "memory",
+      "label": "MEMORY",
+      "kind": "button",
+      "x": 80.6859,
+      "y": 34.1499,
+      "w": 3.6101,
+      "h": 3.0259,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "memory",
+        "type": "note",
+        "ch": 1,
+        "code": 10,
+        "shift_name": null
+      },
+      "notes": "Panel callout z / 35."
+    },
+    {
+      "id": "cdj-900nxs--call_next",
+      "fig": "call_next",
+      "label": "CALL NEXT",
+      "kind": "button",
+      "x": 68.5921,
+      "y": 34.2939,
+      "w": 3.4296,
+      "h": 2.8818,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "call_next",
+        "type": "note",
+        "ch": 1,
+        "code": 11,
+        "shift_name": null
+      },
+      "notes": "Panel callout x / 33."
+    },
+    {
+      "id": "cdj-900nxs--call_prev",
+      "fig": "call_prev",
+      "label": "CALL PREV",
+      "kind": "button",
+      "x": 62.9964,
+      "y": 34.2939,
+      "w": 3.6101,
+      "h": 2.8818,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "call_prev",
+        "type": "note",
+        "ch": 1,
+        "code": 12,
+        "shift_name": null
+      },
+      "notes": "Panel callout x / 33."
+    },
+    {
+      "id": "cdj-900nxs--delete",
+      "fig": "delete",
+      "label": "DELETE",
+      "kind": "button",
+      "x": 74.5487,
+      "y": 34.1499,
+      "w": 3.9711,
+      "h": 3.17,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "delete",
+        "type": "note",
+        "ch": 1,
+        "code": 13,
+        "shift_name": null
+      },
+      "notes": "Panel callout y / 34."
+    },
+    {
+      "id": "cdj-900nxs--time_auto_cue",
+      "fig": "time_auto_cue",
+      "label": "TIME/A.CUE",
+      "kind": "button",
+      "x": 18.7726,
+      "y": 24.0634,
+      "w": 3.0686,
+      "h": 2.4496,
+      "layer": "base",
+      "section": "display",
+      "midi": {
+        "name": "time_auto_cue",
+        "type": "note",
+        "ch": 1,
+        "code": 14,
+        "shift_name": null
+      },
+      "notes": "Panel callout h / 17."
+    },
+    {
+      "id": "cdj-900nxs--tempo_range",
+      "fig": "tempo_range",
+      "label": "TEMPO RANGE",
+      "kind": "button",
+      "x": 90.7942,
+      "y": 52.1614,
+      "w": 3.2491,
+      "h": 2.7378,
+      "layer": "base",
+      "section": "tempo",
+      "midi": {
+        "name": "tempo_range",
+        "type": "note",
+        "ch": 1,
+        "code": 16,
+        "shift_name": null
+      },
+      "notes": "Panel callout D / 39."
+    },
+    {
+      "id": "cdj-900nxs--master_tempo",
+      "fig": "master_tempo",
+      "label": "MASTER TEMPO",
+      "kind": "button",
+      "x": 90.6137,
+      "y": 57.9251,
+      "w": 3.4296,
+      "h": 2.7378,
+      "layer": "base",
+      "section": "tempo",
+      "midi": {
+        "name": "master_tempo",
+        "type": "note",
+        "ch": 1,
+        "code": 17,
+        "shift_name": null
+      },
+      "notes": "Panel callout E / 40."
+    },
+    {
+      "id": "cdj-900nxs--jog_mode",
+      "fig": "jog_mode",
+      "label": "JOG MODE VINYL",
+      "kind": "button",
+      "x": 88.6282,
+      "y": 35.7349,
+      "w": 7.4007,
+      "h": 4.3228,
+      "layer": "base",
+      "section": "jog",
+      "midi": {
+        "name": "jog_mode",
+        "type": "note",
+        "ch": 1,
+        "code": 18,
+        "shift_name": null
+      },
+      "notes": "Panel callout A / 36."
+    },
+    {
+      "id": "cdj-900nxs--master",
+      "fig": "master",
+      "label": "MASTER",
+      "kind": "button",
+      "x": 92.7798,
+      "y": 44.3804,
+      "w": 5.2347,
+      "h": 4.3228,
+      "layer": "base",
+      "section": "sync",
+      "midi": {
+        "name": "master",
+        "type": "note",
+        "ch": 1,
+        "code": 30,
+        "shift_name": null
+      },
+      "notes": "Panel callout B / 37."
+    },
+    {
+      "id": "cdj-900nxs--sync",
+      "fig": "sync",
+      "label": "SYNC",
+      "kind": "button",
+      "x": 86.6426,
+      "y": 44.3804,
+      "w": 5.2347,
+      "h": 4.3228,
+      "layer": "base",
+      "section": "sync",
+      "midi": {
+        "name": "sync",
+        "type": "note",
+        "ch": 1,
+        "code": 31,
+        "shift_name": null
+      },
+      "notes": "Panel callout C / 38."
+    },
+    {
+      "id": "cdj-900nxs--reverse",
+      "fig": "reverse",
+      "label": "DIRECTION REV",
+      "kind": "button",
+      "x": 4.3321,
+      "y": 52.1614,
+      "w": 6.4982,
+      "h": 4.0346,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "reverse",
+        "type": "note",
+        "ch": 1,
+        "code": 33,
+        "shift_name": null
+      },
+      "notes": "Panel callout 5."
+    },
+    {
+      "id": "cdj-900nxs--beat_divide_3_4",
+      "fig": "beat_divide_3_4",
+      "label": "BEAT DIVIDE 3/4",
+      "kind": "button",
+      "x": 5.7762,
+      "y": 20.4611,
+      "w": 3.9711,
+      "h": 3.17,
+      "layer": "base",
+      "section": "beat_divide",
+      "midi": {
+        "name": "beat_divide_3_4",
+        "type": "note",
+        "ch": 1,
+        "code": 35,
+        "shift_name": null
+      },
+      "notes": "Panel callout c / 12."
+    },
+    {
+      "id": "cdj-900nxs--beat_divide_1_3",
+      "fig": "beat_divide_1_3",
+      "label": "BEAT DIVIDE 1/3",
+      "kind": "button",
+      "x": 5.7762,
+      "y": 25.3602,
+      "w": 3.9711,
+      "h": 3.3141,
+      "layer": "base",
+      "section": "beat_divide",
+      "midi": {
+        "name": "beat_divide_1_3",
+        "type": "note",
+        "ch": 1,
+        "code": 36,
+        "shift_name": null
+      },
+      "notes": "Panel callout c / 12."
+    },
+    {
+      "id": "cdj-900nxs--beat_divide_1_2",
+      "fig": "beat_divide_1_2",
+      "label": "BEAT DIVIDE 1/2",
+      "kind": "button",
+      "x": 5.7762,
+      "y": 30.2594,
+      "w": 3.9711,
+      "h": 3.3141,
+      "layer": "base",
+      "section": "beat_divide",
+      "midi": {
+        "name": "beat_divide_1_2",
+        "type": "note",
+        "ch": 1,
+        "code": 37,
+        "shift_name": null
+      },
+      "notes": "Panel callout c / 12."
+    },
+    {
+      "id": "cdj-900nxs--beat_divide_1_4",
+      "fig": "beat_divide_1_4",
+      "label": "BEAT DIVIDE 1/4",
+      "kind": "button",
+      "x": 5.7762,
+      "y": 35.3026,
+      "w": 3.9711,
+      "h": 3.3141,
+      "layer": "base",
+      "section": "beat_divide",
+      "midi": {
+        "name": "beat_divide_1_4",
+        "type": "note",
+        "ch": 1,
+        "code": 38,
+        "shift_name": null
+      },
+      "notes": "Panel callout c / 12."
+    },
+    {
+      "id": "cdj-900nxs--beat_divide_1_8",
+      "fig": "beat_divide_1_8",
+      "label": "BEAT DIVIDE 1/8",
+      "kind": "button",
+      "x": 5.7762,
+      "y": 40.2017,
+      "w": 3.9711,
+      "h": 3.3141,
+      "layer": "base",
+      "section": "beat_divide",
+      "midi": {
+        "name": "beat_divide_1_8",
+        "type": "note",
+        "ch": 1,
+        "code": 39,
+        "shift_name": null
+      },
+      "notes": "Panel callout c / 12."
+    },
+    {
+      "id": "cdj-900nxs--four_beat_loop",
+      "fig": "four_beat_loop",
+      "label": "4-BEAT LOOP",
+      "kind": "button",
+      "x": 16.787,
+      "y": 40.4899,
+      "w": 3.9711,
+      "h": 2.8818,
+      "layer": "base",
+      "section": "loop",
+      "midi": {
+        "name": "four_beat_loop",
+        "type": "note",
+        "ch": 1,
+        "code": 42,
+        "shift_name": null
+      },
+      "notes": "Panel callout 7."
+    },
+    {
+      "id": "cdj-900nxs--slip",
+      "fig": "slip",
+      "label": "SLIP",
+      "kind": "button",
+      "x": 17.3285,
+      "y": 45.5331,
+      "w": 3.0686,
+      "h": 2.4496,
+      "layer": "base",
+      "section": "transport",
+      "midi": {
+        "name": "slip",
+        "type": "note",
+        "ch": 1,
+        "code": 44,
+        "shift_name": null
+      },
+      "notes": "Panel callout 6."
+    },
+    {
+      "id": "cdj-900nxs--eject",
+      "fig": "eject",
+      "label": "DISC EJECT",
+      "kind": "button",
+      "x": 88.6282,
+      "y": 12.3919,
+      "w": 7.4007,
+      "h": 5.9078,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "eject",
+        "type": "note",
+        "ch": 1,
+        "code": 47,
+        "shift_name": null
+      },
+      "notes": "Panel callout v / 31."
+    },
+    {
+      "id": "cdj-900nxs--tag_track",
+      "fig": "tag_track",
+      "label": "TAG TRACK/REMOVE",
+      "kind": "button",
+      "x": 80.3249,
+      "y": 3.3141,
+      "w": 3.6101,
+      "h": 2.5937,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "tag_track",
+        "type": "note",
+        "ch": 1,
+        "code": 48,
+        "shift_name": null
+      },
+      "notes": "Panel callout s / 28."
+    },
+    {
+      "id": "cdj-900nxs--back",
+      "fig": "back",
+      "label": "BACK",
+      "kind": "button",
+      "x": 73.2852,
+      "y": 3.3141,
+      "w": 5.7762,
+      "h": 2.7378,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "back",
+        "type": "note",
+        "ch": 1,
+        "code": 50,
+        "shift_name": null
+      },
+      "notes": "Panel callout r / 27."
+    }
+  ]
+}

@@ -149,15 +149,28 @@ const PERFORMANCE_MODAL_STUBS = new Map([
 		`const refuse = () => Promise.reject(new Error('performance modal stub: no daemon'));
 export const getIngestConfig = () =>
 	Promise.resolve({ path: '/stub', steps: [{ id: 'analysis', label: 'Analysis', hint: 'h', enabled: true, requires_rb_row: false }] });
-export const putIngestConfig = refuse, startIngestRefresh = refuse, uploadIngestFiles = refuse, decideIngestUpload = refuse;`
+export const putIngestConfig = refuse, uploadIngestFiles = refuse, decideIngestUpload = refuse;
+export const startIngestRefresh = (...args) =>
+	globalThis.__sampleHelperModalStubs?.startIngestRefresh?.(...args) ?? refuse();
+export const materializeIngestBatch = (...args) =>
+	globalThis.__sampleHelperModalStubs?.materializeIngestBatch?.(...args) ?? refuse();`
 	],
 	[
 		'$lib/rb/api-sample-helper',
-		`export const samplePreviewSrc = () => null;
-export const downloadSampleFromUrl = () => Promise.reject(new Error('performance modal stub: no daemon'));`
+		`export const samplePreviewSrc = (src) => src;
+const refuse = () => Promise.reject(new Error('performance modal stub: no daemon'));
+export const downloadSampleFromUrl = (...args) =>
+	globalThis.__sampleHelperModalStubs?.downloadSampleFromUrl?.(...args) ?? refuse();
+export const requestSampleStem = (...args) =>
+	globalThis.__sampleHelperModalStubs?.requestSampleStem?.(...args) ?? refuse();
+export const getSampleStemJob = (...args) =>
+	globalThis.__sampleHelperModalStubs?.getSampleStemJob?.(...args) ?? refuse();`
 	],
 	['$lib/rb/ingest-pending.svelte', 'export async function refreshIngestPending() {}'],
-	['$lib/stores.svelte', 'export function pushToast() {}']
+	[
+		'$lib/stores.svelte',
+		'export function pushToast(...args) { globalThis.__sampleHelperModalStubs?.pushToast?.(...args); }'
+	]
 ]);
 
 /** Bundle the real performance-page SampleHelperModal and IngestDropModal for a client mount (issue #14604). */
@@ -323,6 +336,61 @@ function svelteFileByFileClientPlugin() {
 	};
 }
 
+/** Bundle the real browser panel, pane stores and tab components for browser interaction tests. */
+export async function bundleBrowserPanelClient() {
+	const result = await build({
+		stdin: {
+			contents: `import { mount, unmount, flushSync } from 'svelte';
+import BrowserPanel from '$lib/components/rb/BrowserPanel.svelte';
+import { startLibraryBootHydration } from '$lib/rb/library-boot-hydration';
+import { installLibraryCommandSession } from '$lib/rb/performance-ipc.svelte';
+let component;
+let stopSession;
+export function mountPanel() {
+	if (component) throw new Error('BrowserPanel already mounted');
+	startLibraryBootHydration(false);
+	stopSession = installLibraryCommandSession();
+	flushSync(() => { component = mount(BrowserPanel, { target: document.getElementById('target') }); });
+}
+export async function unmountPanel() {
+	try { if (component) await unmount(component); }
+	finally { component = undefined; stopSession?.(); stopSession = undefined; }
+}`,
+			resolveDir: FRONTEND_ROOT,
+			loader: 'js'
+		},
+		absWorkingDir: FRONTEND_ROOT,
+		alias: { $lib: LIB_ROOT },
+		bundle: true,
+		define: {
+			'import.meta.env.DEV': 'false',
+			'import.meta.env.VITE_API_BASE': 'undefined'
+		},
+		format: 'iife',
+		globalName: 'browserPanelHarness',
+		loader: { '.css': 'empty' },
+		logLevel: 'silent',
+		platform: 'browser',
+		conditions: ['browser'],
+		plugins: [
+			viteUrlSuffixPlugin,
+			// SvelteKit owns navigation outside the component. Preserve its URL change here.
+			testDependencyStubPlugin((path) =>
+				path === '$app/navigation'
+					? 'export function replaceState(url, state) { history.replaceState(state, "", url); } export function beforeNavigate() {}'
+					: path === '$app/environment'
+						? 'export const browser = true, dev = false;'
+						: undefined
+			),
+			svelteFileByFileClientPlugin()
+		],
+		target: 'es2022',
+		write: false
+	});
+	if (!result.outputFiles[0]) throw new Error('browser panel client: empty bundle');
+	return result.outputFiles[0].text;
+}
+
 /**
  * Bundle the four /performance banners and the stores that show them for a real client mount
  * (issue #14559). ReloadResumeBanner's own command dispatcher is a recorder, so its Resume click
@@ -470,12 +538,19 @@ export { mount, unmount, flushSync };
 	return promise;
 }
 
-/** Bundle the real REC rail and effects, isolating unrelated chrome/audio dependencies. */
-export async function bundleRecorderStatusRetryClient() {
+/**
+ * Bundle the real REC rail and effects, isolating unrelated chrome/audio dependencies.
+ *
+ * The chrome module is bundled in a nested pass that inlines its own copy of the stores
+ * stub, so by default the exported `toastCalls` is not the array its `pushToast` fills.
+ * `sharedToasts: true` gives both copies one array, so a test can see the toasts.
+ */
+export async function bundleRecorderStatusRetryClient({ sharedToasts = false } = {}) {
+	const toastArray = sharedToasts ? '(globalThis.__recorderRetryToastCalls ??= [])' : '[]';
 	const dependencies = new Map([
 		[
 			'$lib/stores.svelte',
-			`export const toastCalls = [];
+			`export const toastCalls = ${toastArray};
 export function pushToast(...args) { toastCalls.push(args); }`
 		],
 		[
@@ -498,6 +573,7 @@ export type RecordInputPickerComponent = null;`
 			'$lib/sets/master-mix-capture',
 			`export class MasterMixCancelled extends Error {}
 export function ensureMasterMixCapture() { throw new Error('unexpected master capture'); }
+export function reconcileMasterMixCaptureOwnership() {}
 export function stopMasterMixCapture() { throw new Error('unexpected master stop'); }`
 		],
 		['./IconRail.svelte', '<div></div>'],
@@ -612,6 +688,44 @@ export { mount, unmount, flushSync };
 		});
 		if (!result.outputFiles[0]) throw new Error('oj starter chips client: empty bundle');
 		return importBundledSource(result.outputFiles[0].text, 'oj-starter-chips-client');
+	})();
+	_bundles.set(key, promise);
+	return promise;
+}
+
+/** Bundle OjGlass with the slosh kick store for a real client mount (OJ-16183). */
+export async function bundleOjGlassClient() {
+	const key = 'oj-glass';
+	const cached = _bundles.get(key);
+	if (cached) return cached;
+	const promise = (async () => {
+		const entry = `
+import { mount, unmount, flushSync } from 'svelte';
+export { default as OjGlass } from '$lib/components/assistant/OjGlass.svelte';
+export { kickOjSlosh } from '$lib/components/assistant/oj-slosh';
+export { mount, unmount, flushSync };
+`;
+		const result = await build({
+			stdin: {
+				contents: entry,
+				resolveDir: FRONTEND_ROOT,
+				loader: 'js',
+				sourcefile: 'oj-glass-client-entry.mjs'
+			},
+			absWorkingDir: FRONTEND_ROOT,
+			alias: { $lib: LIB_ROOT },
+			bundle: true,
+			define: { 'import.meta.env.DEV': 'false' },
+			format: 'esm',
+			logLevel: 'silent',
+			platform: 'browser',
+			conditions: ['browser'],
+			plugins: [viteUrlSuffixPlugin, svelteClientBundlePlugin()],
+			target: 'es2022',
+			write: false
+		});
+		if (!result.outputFiles[0]) throw new Error('oj glass client: empty bundle');
+		return importBundledSource(result.outputFiles[0].text, 'oj-glass-client');
 	})();
 	_bundles.set(key, promise);
 	return promise;

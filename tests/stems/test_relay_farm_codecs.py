@@ -15,9 +15,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 from apps.stems.relay import contract as api
 from apps.stems.relay.app import build_app
@@ -245,6 +246,56 @@ def test_mp3_parts_for_a_flac_only_client_fail_the_separation() -> None:
     assert asked == ["flac"]
     assert state["status"] == "failed"
     assert "asked the backend for flac" in state["error"]
+
+
+@pytest.mark.requirement("STEM-8231")
+@pytest.mark.parametrize("codec", [None, "opus"], ids=["missing", "unknown"])
+def test_client_refuses_malformed_success_before_downloading_parts(codec: str | None) -> None:
+    """[if] a successful relay omits or invents a codec [then] no parts download, [else stop]."""
+    from apps.stems.relay.client import separate_one
+
+    class RecordingClient:
+        downloads = 0
+
+        def post(self, *_args: Any, **_kwargs: Any) -> httpx.Response:
+            return httpx.Response(
+                202,
+                json={"separation_id": "sep", "stable_id": "a" * 40, "status": "queued"},
+            )
+
+        def get(self, url: str, **_kwargs: Any) -> httpx.Response:
+            if "/parts/" in url:
+                self.downloads += 1
+                raise AssertionError("malformed success must be refused before downloading parts")
+            audio: dict[str, Any] = {"sample_rate": 44100, "channels": 2, "frame_count": 44100}
+            if codec is not None:
+                audio["codec"] = codec
+            return httpx.Response(
+                200,
+                json={
+                    "separation_id": "sep",
+                    "stable_id": "a" * 40,
+                    "status": "succeeded",
+                    "progress": 1.0,
+                    "parts": {part: 1 for part in api.STEM_PARTS},
+                    "audio": audio,
+                },
+            )
+
+    client = RecordingClient()
+    expected = ValidationError if codec is None else RuntimeError
+    with pytest.raises(expected):
+        separate_one(
+            client,
+            "",
+            "token",
+            audio_bytes=b"audio",
+            stable_id="a" * 40,
+            source_name="a.mp3",
+            tier_key="M",
+            deadline_s=1.0,
+        )
+    assert client.downloads == 0
 
 
 def test_the_shipped_client_lists_every_codec_it_writes() -> None:

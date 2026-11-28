@@ -69,7 +69,8 @@ export function decideFollowerClaim(input: {
 	if (input.playing && !holderPlaying && lease.holder_operator_claimed !== true) {
 		return { claim: true, takeover: false, why: 'audible' };
 	}
-	if (input.visible && lease.holder_yieldable === true) return { claim: true, takeover: false, why: 'holder-hidden-idle' };
+	if (input.visible && lease.holder_yieldable === true)
+		return { claim: true, takeover: false, why: 'holder-hidden-idle' };
 	if (input.gestureAgeMs !== null && input.gestureAgeMs <= GESTURE_CLAIM_MS && !holderPlaying) {
 		return { claim: true, takeover: true, why: 'gesture' };
 	}
@@ -85,6 +86,8 @@ export interface LeasedMirrorPublisher {
 	whenRegistered(): Promise<void>;
 	/** The engine answered 409 to an order poll: it no longer has this page on record. */
 	forget(): void;
+	/** Revoke callbacks immediately and settle requests before a successor may acquire the lease. */
+	stop(): Promise<void>;
 	/** A user gesture landed in this tab: recheck the lease on the next tick. */
 	noteGesture(): void;
 }
@@ -103,6 +106,12 @@ export function createLeasedMirrorPublisher(deps: {
 }): LeasedMirrorPublisher {
 	const now = deps.now ?? Date.now;
 	let registered = false;
+	let stopped = false;
+	const pending = new Set<Promise<void>>();
+	const track = (request: Promise<void>): void => {
+		pending.add(request);
+		void request.finally(() => pending.delete(request));
+	};
 	/** AGENT-19: wakes the order poll the moment a PUT is accepted, so a hidden
 	 * tab never waits out a throttled timer before it starts claiming orders. */
 	let registration: { promise: Promise<void>; resolve: () => void } | null = null;
@@ -131,6 +140,7 @@ export function createLeasedMirrorPublisher(deps: {
 
 	/** Claim on a decision: a lock holder is promoted at once and its PUT is already cleared. */
 	const claim = (decision: { takeover: boolean; why: string }): void => {
+		if (stopped) return;
 		console.info(`ui-mirror: claiming leadership (${decision.why})`);
 		if (decision.takeover) lastGestureAtMs = null;
 		leaseCleared = true;
@@ -142,22 +152,26 @@ export function createLeasedMirrorPublisher(deps: {
 		if (leaseCheckInFlight || nowMs - lastLeaseCheckAtMs < LEASE_RECHECK_MS) return;
 		leaseCheckInFlight = true;
 		lastLeaseCheckAtMs = nowMs;
-		void fetch(LEASE_PATH)
-			.then(async (response) => {
-				if (!response.ok) {
-					releaseBody(response);
-					console.error(`ui-mirror lease read failed: ${response.status}`);
-					return;
-				}
-				const decision = decide((await response.json()) as MirrorLeaseState);
-				if (decision.claim) claim(decision);
-			})
-			.catch(() => {
-				// Engine down: stay a follower and ask again on a later tick.
-			})
-			.finally(() => {
-				leaseCheckInFlight = false;
-			});
+		track(
+			fetch(LEASE_PATH)
+				.then(async (response) => {
+					if (!response.ok) {
+						releaseBody(response);
+						console.error(`ui-mirror lease read failed: ${response.status}`);
+						return;
+					}
+					const lease = (await response.json()) as MirrorLeaseState;
+					if (stopped) return;
+					const decision = decide(lease);
+					if (decision.claim) claim(decision);
+				})
+				.catch(() => {
+					// Engine down: stay a follower and ask again on a later tick.
+				})
+				.finally(() => {
+					leaseCheckInFlight = false;
+				})
+		);
 	};
 
 	/** A new leader reads the lease before its first PUT; another browser's live lease demotes it. */
@@ -165,34 +179,39 @@ export function createLeasedMirrorPublisher(deps: {
 		if (preflightInFlight) return;
 		preflightInFlight = true;
 		lastLeaseCheckAtMs = now();
-		void fetch(LEASE_PATH)
-			.then(async (response) => {
-				if (!response.ok) {
-					releaseBody(response);
-					console.error(`ui-mirror lease read failed: ${response.status}`);
-					return;
-				}
-				const lease = (await response.json()) as MirrorLeaseState;
-				if (!deps.leadership.isLeader() || leaseCleared) return;
-				const decision = decide(lease);
-				if (decision.claim) {
-					claim(decision);
-					publish();
-				} else if (typeof lease.holder === 'string') {
-					deps.leadership.noteLeaseConflict(lease.holder);
-				} else {
-					console.error(`ui-mirror lease read refused a claim with no holder: ${JSON.stringify(lease)}`);
-				}
-			})
-			.catch(() => {
-				// Engine down: stay unconfirmed and read again on the next tick.
-			})
-			.finally(() => {
-				preflightInFlight = false;
-			});
+		track(
+			fetch(LEASE_PATH)
+				.then(async (response) => {
+					if (!response.ok) {
+						releaseBody(response);
+						console.error(`ui-mirror lease read failed: ${response.status}`);
+						return;
+					}
+					const lease = (await response.json()) as MirrorLeaseState;
+					if (stopped || !deps.leadership.isLeader() || leaseCleared) return;
+					const decision = decide(lease);
+					if (decision.claim) {
+						claim(decision);
+						publish();
+					} else if (typeof lease.holder === 'string') {
+						deps.leadership.noteLeaseConflict(lease.holder);
+					} else {
+						console.error(
+							`ui-mirror lease read refused a claim with no holder: ${JSON.stringify(lease)}`
+						);
+					}
+				})
+				.catch(() => {
+					// Engine down: stay unconfirmed and read again on the next tick.
+				})
+				.finally(() => {
+					preflightInFlight = false;
+				})
+		);
 	};
 
 	const publish = (): void => {
+		if (stopped) return;
 		if (!deps.leadership.isLeader()) {
 			registered = false;
 			leaseCleared = false;
@@ -216,42 +235,46 @@ export function createLeasedMirrorPublisher(deps: {
 			[LEASE_HEADER]: deps.clientId
 		};
 		if (takeover) headers[LEASE_TAKEOVER_HEADER] = '1';
-		void fetch(MIRROR_PATH, { method: 'PUT', headers, body: JSON.stringify(deps.build()) })
-			.then(async (response) => {
-				if (response.status !== 409) {
-					// The accepted PUT's body is never read: release it, or WebKit
-					// keeps every 1 Hz Response (and its mirror-sized Request) alive.
-					releaseBody(response);
-					setRegistered(response.ok && deps.leadership.isLeader());
-					if (registered) deps.leadership.noteLeaseAccepted();
-					return;
-				}
-				// A 409's body IS read here (the refusal reason), which releases it;
-				// fetch-body-release.test.mjs pins that every refusal leaves none open.
-				const refusal = (await response.json()) as { reason?: string; holder?: unknown };
-				if (refusal.reason === 'lease_held' && typeof refusal.holder === 'string') {
-					setRegistered(false);
+		track(
+			fetch(MIRROR_PATH, { method: 'PUT', headers, body: JSON.stringify(deps.build()) })
+				.then(async (response) => {
+					if (response.status !== 409) {
+						// The accepted PUT's body is never read: release it, or WebKit
+						// keeps every 1 Hz Response (and its mirror-sized Request) alive.
+						releaseBody(response);
+						if (stopped) return;
+						setRegistered(response.ok && deps.leadership.isLeader());
+						if (registered) deps.leadership.noteLeaseAccepted();
+						return;
+					}
+					// A 409's body IS read here (the refusal reason), which releases it;
+					// fetch-body-release.test.mjs pins that every refusal leaves none open.
+					const refusal = (await response.json()) as { reason?: string; holder?: unknown };
+					if (stopped) return;
+					if (refusal.reason === 'lease_held' && typeof refusal.holder === 'string') {
+						setRegistered(false);
+						leaseCleared = false;
+						deps.leadership.noteLeaseConflict(refusal.holder);
+					} else if (refusal.reason === 'stale_snapshot') {
+						// Our own slow PUT overtaken by a newer one: the engine kept the
+						// newer snapshot, which is the point. Nothing to demote, and the
+						// page is still on record, so registration is unchanged (AGENT-19:
+						// clearing it parked the order poll on a throttled timer).
+						console.info('ui-mirror: an out-of-order publish was dropped by the engine');
+					} else {
+						setRegistered(false);
+						// Not the lease: a real defect, logged rather than absorbed.
+						console.error(`ui-mirror publish refused: ${JSON.stringify(refusal)}`);
+					}
+				})
+				.catch(() => {
+					// Engine down / WebKit `Load failed`: do not become an
+					// unhandledrejection (Sentry OPEN-DJ-FE-F). Forget registration
+					// until a later PUT is accepted, and read the lease before the next.
+					registered = false;
 					leaseCleared = false;
-					deps.leadership.noteLeaseConflict(refusal.holder);
-				} else if (refusal.reason === 'stale_snapshot') {
-					// Our own slow PUT overtaken by a newer one: the engine kept the
-					// newer snapshot, which is the point. Nothing to demote, and the
-					// page is still on record, so registration is unchanged (AGENT-19:
-					// clearing it parked the order poll on a throttled timer).
-					console.info('ui-mirror: an out-of-order publish was dropped by the engine');
-				} else {
-					setRegistered(false);
-					// Not the lease: a real defect, logged rather than absorbed.
-					console.error(`ui-mirror publish refused: ${JSON.stringify(refusal)}`);
-				}
-			})
-			.catch(() => {
-				// Engine down / WebKit `Load failed`: do not become an
-				// unhandledrejection (Sentry OPEN-DJ-FE-F). Forget registration
-				// until a later PUT is accepted, and read the lease before the next.
-				registered = false;
-				leaseCleared = false;
-			});
+				})
+		);
 	};
 
 	return {
@@ -267,6 +290,11 @@ export function createLeasedMirrorPublisher(deps: {
 				registration = { promise, resolve };
 			}
 			return registration.promise;
+		},
+		stop: () => {
+			stopped = true;
+			registered = false;
+			return Promise.all([...pending]).then(() => undefined);
 		},
 		forget: () => {
 			registered = false;

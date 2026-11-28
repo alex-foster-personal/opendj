@@ -20,10 +20,9 @@ from typing import Any
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolRun, ToolSpec
 from apps.engine_core.assistant.core_tools import COMMANDS_PATH, engine_json, require_steps_succeeded
 from apps.engine_core.assistant.oj_tools._args import text_arg
+from apps.engine_core.assistant.oj_tools._orders import _cli_order as _order
 from apps.opendj_cli.catalog import VERBS
 from apps.opendj_cli.kinds import Arg
-from apps.opendj_cli.orders import single
-from apps.opendj_cli.verbs import InvocationError, parse_invocation
 
 # ----- configuration ------------------------------------------------------
 #: Catalog argument kind -> JSON schema type the model sends for it.
@@ -54,15 +53,6 @@ def _token(args: dict[str, Any], argument: Arg) -> str | None:
     if kind in ("unit", "number") and isinstance(value, (int, float)) and not isinstance(value, bool):
         return f"{key}={value!r}"
     raise ToolFailure("invalid_arguments", f"{key} must be {JSON_TYPES[kind]} {argument.signature}, got {value!r}")
-
-
-# ----- order helpers ------------------------------------------------------
-def _order(tokens: list[str]) -> dict[str, Any]:
-    """The AGENT-03 single order the CLI parser builds for ``tokens`` (verb first, then key=value arguments)."""
-    try:
-        return single(parse_invocation(tokens))
-    except (InvocationError, ValueError) as exc:
-        raise ToolFailure("invalid_arguments", str(exc)) from exc
 
 
 async def _post(ctx: ToolContext, order: dict[str, Any]) -> dict[str, Any]:

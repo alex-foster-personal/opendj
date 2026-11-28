@@ -56,15 +56,15 @@ MODULE = ROOT / "scripts" / "sparse_worktree.py"
 
 # Media the patterns must leave out, media they must keep, and prose beside both.
 EXCLUDED = (
-    "(private path)",
-    "(private path)",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
 )
 KEPT = (
-    "(private path)",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
     "docs/assets/diagram.png",
     "apps/web/icon.png",
     "apps/web/module.py",
@@ -73,13 +73,13 @@ KEPT = (
     "scripts/sparse_worktree.py",
 )
 # A CGNAT address inside an excluded image: the publication audit must still find it.
-LEAK_PATH = "(private path)"
+LEAK_PATH = "private-path-redacted"
 # Split so this file itself never carries the address (the audit scans tests too).
 _CGNAT = "100." + "101.102.103"
 LEAK_TEXT = f"render notes for {_CGNAT}\n".encode()
 # Prose linking INTO the excluded media, plus one genuinely dangling link as the
 # control that the link probe can still say "dangling" in both trees.
-LINKING_DOC = "(private path)"
+LINKING_DOC = "private-path-redacted"
 LINKING_TEXT = b"![shot](shot.jpeg) [deeper](nested/deeper.png) [gone](missing.png)\n"
 CONTENT = {LEAK_PATH: LEAK_TEXT, LINKING_DOC: LINKING_TEXT}
 

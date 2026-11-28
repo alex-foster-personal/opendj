@@ -1,7 +1,7 @@
 """Beatgrid-issue sidecar cache (browser Err column diagnostic).
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C8 (lines 1417-1510 on
-``af--t4-design``), per ``(private path)`` target #14
+``af--t4-design``), per ``private-path-redacted`` target #14
 (``store/caches/beatgrid_issue_cache.py``, budget 120 lines). rb_vendor.py
 re-exports ``cached_beatgrid_issue`` (public, in ``__all__``) plus the four
 private helpers so ``build_anlz_payload`` (C9, still in rb_vendor.py -- S1's

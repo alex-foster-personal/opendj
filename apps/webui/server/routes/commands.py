@@ -39,7 +39,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from apps.webui.server.routes.ui_prefs import persist_master_muted
-from apps.webui.server.shell_commands import shell_broker
+from apps.webui.server.shell_commands import SHELL_RESULT_OUTCOMES, shell_broker
 
 router = APIRouter(prefix="/commands", tags=["agent-commands"])
 MOUNT_UNDER_API_PREFIX = True
@@ -473,7 +473,11 @@ async def submit_single_command(request: Request, command: dict[str, Any]) -> di
 
 async def submit_single_command_to_app(app: Any, command: dict[str, Any]) -> dict[str, Any]:
     """:func:`submit_single_command` for a caller holding the app, not a request."""
-    order = {"kind": "single", "payload": command}
+    return await submit_order_to_app(app, {"kind": "single", "payload": command})
+
+
+async def submit_order_to_app(app: Any, order: dict[str, Any]) -> dict[str, Any]:
+    """Hold one ``{kind, payload}`` order until the open page completes it (MIXSCRIPT-16451 sends ``parallel``)."""
     broker = _app_broker(app)
     order_id, result = broker.submit(order)
     deadline_s = _result_deadline_s_on_app(app)
@@ -832,7 +836,7 @@ async def complete_command(
         outcome = body.get("outcome")
         if status not in {"succeeded", "failed"}:
             raise HTTPException(status_code=422, detail="shell result requires status")
-        if outcome not in {"installed", "no-update", "refused"}:
+        if outcome not in SHELL_RESULT_OUTCOMES:
             raise HTTPException(status_code=422, detail="shell result requires outcome")
         try:
             shell_broker(request).complete(order_id, body)

@@ -20,9 +20,9 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi import Path as ApiPath
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -57,6 +57,23 @@ class TrackPlayIn(BaseModel):
     )
     deck: int | None = Field(default=None, ge=1, le=4)
     duration_ms: int | None = Field(default=None, ge=0)
+    session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        pattern=r"^\S+$",
+        description="The set recording this play belongs to (#10389); omitted when none is running.",
+    )
+
+
+class TrackPlayOut(BaseModel):
+    """One logged play of the track."""
+
+    play_id: str | None
+    played_at: str
+    deck: int | None
+    source: str
+    session_id: str | None = None
 
 
 class TrackPlaysOut(BaseModel):
@@ -80,6 +97,11 @@ class TrackPlaysOut(BaseModel):
     deleted: bool | None = Field(
         default=None,
         description="DELETE only: true when the play row was removed.",
+    )
+    plays: list[TrackPlayOut] | None = Field(
+        default=None,
+        description="GET with with_plays=true only: every logged play of this track, oldest first, "
+        "with its set session_id when it has one.",
     )
 
 
@@ -164,6 +186,7 @@ def _plays_out(
     recorded: bool | None,
     *,
     deleted: bool | None = None,
+    with_plays: bool = False,
 ) -> TrackPlaysOut:
     state_path = _state_db_path(request)
     conn = state_db.open_ro(state_path)
@@ -171,6 +194,7 @@ def _plays_out(
         _require_track(conn, stable_id)
         by_source = play_log.plays_by_source(conn, stable_id)
         imported_lp = _imported_last_played_at(conn, stable_id)
+        logged = play_log.plays_of(conn, stable_id) if with_plays else None
     finally:
         conn.close()
     meta = bulk_rb_meta([stable_id], state_db_path=state_path).get(stable_id)
@@ -181,6 +205,18 @@ def _plays_out(
     serato_count = serato.count if serato is not None else 0
     opendj_last = own.last_played_at if own is not None else None
     serato_last = serato.last_played_at if serato is not None else None
+    extra: dict[str, Any] = {}
+    if logged is not None:
+        extra["plays"] = [
+            TrackPlayOut(
+                play_id=row.play_id,
+                played_at=row.played_at,
+                deck=row.deck,
+                source=row.source,
+                session_id=row.session_id,
+            )
+            for row in logged
+        ]
     return TrackPlaysOut(
         stable_id=stable_id,
         play_count=rekordbox + opendj + serato_count,
@@ -194,6 +230,7 @@ def _plays_out(
         ),
         recorded=recorded,
         deleted=deleted,
+        **extra,
     )
 
 
@@ -250,13 +287,14 @@ def lookup_track_plays(
     return TrackPlaysLookupOut(rows=rows)
 
 
-@router.get("/{stable_id}/plays", response_model=TrackPlaysOut)
+@router.get("/{stable_id}/plays", response_model=TrackPlaysOut, response_model_exclude_unset=True)
 def get_track_plays(
     stable_id: str,
     request: Request,
+    with_plays: bool = Query(False, description="Also list every logged play with its set session_id (#10389)."),
     _backend: StateBackend = Depends(get_read_state),  # noqa: B008  # FastAPI DI
 ) -> TrackPlaysOut:
-    return _plays_out(request, stable_id, None)
+    return _plays_out(request, stable_id, None, with_plays=with_plays)
 
 
 @router.post("/{stable_id}/plays", response_model=TrackPlaysOut)
@@ -279,6 +317,7 @@ def record_track_play(
             duration_ms=body.duration_ms,
             ts=canonical_now(),
             actor="webui",
+            session_id=body.session_id,
         )
         conn.commit()
     except Exception:

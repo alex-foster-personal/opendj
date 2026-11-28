@@ -22,6 +22,7 @@
 	import PlaylistHiddenBrokenNotice from './PlaylistHiddenBrokenNotice.svelte';
 	import { allTracksBadge } from './all-tracks-badge';
 	import { collapse } from '$lib/motion/collapse';
+	import { visibleFolderRows } from '$lib/rb/playlist-folder-tree';
 
 	type MenuKind = 'playlist' | 'folder';
 
@@ -87,9 +88,12 @@
 		contextMenu,
 		columnBrowser,
 		recentlyDeleted,
+		folderOffer = undefined,
 		movingPlaylistId = null,
 		reorderTarget = null,
-		onrowdragend = undefined
+		onrowdragend = undefined,
+		isFolderOpen = () => false,
+		onfolderchevron = undefined
 	}: {
 		nodes: PlaylistNode[];
 		/** LIBM-87: rows before the name search, for the empty-library state. */
@@ -172,13 +176,21 @@
 		contextMenu: Snippet;
 		columnBrowser: Snippet;
 		recentlyDeleted: Snippet;
+		/** LIBORG-16489: the stateful parent's 'bring in rekordbox folders' row, drawn under the folder states. */
+		folderOffer?: Snippet;
 		/** LIBTREE-01: the playlist row being dragged to a new place, or null. */
 		movingPlaylistId?: string | null;
 		/** LIBTREE-01: where the dragged playlist would land, or null. */
 		reorderTarget?: { id: string; place: import('./playlist-tree-order').DropPlace } | null;
 		/** LIBTREE-01: clears the reorder drag when the dragged row ends. */
 		onrowdragend?: (() => void) | undefined;
+		/** Issue #15626: whether a library folder shows its children (expand and pin rules). */
+		isFolderOpen?: (folderId: string) => boolean;
+		/** Issue #15626: a folder's chevron, which pins it open or closed and never selects. */
+		onfolderchevron?: ((node: PlaylistNode) => void) | undefined;
 	} = $props();
+
+	const treeRows = $derived(visibleFolderRows(nodes, isFolderOpen));
 
 	// #3934: the same playable predicate as the playlist badges below it.
 	const allBadge = $derived(allTracksBadge(allTracksCount, allTracksBrokenCount, allTracksAvailability));
@@ -392,12 +404,19 @@
 						{hiddenBrokenPlaylistCount}
 						oncreate={cancreate ? () => oncreate() : undefined}
 					/>
-					{#each nodes as node (node.playlist_id)}
+					{@render folderOffer?.()}
+					{#each treeRows as row (row.key)}
+						{@const node = row.node}
+						{@const isFolder = node.kind === 'folder'}
 						<div
 							class="row child"
 							data-testid="playlist-row"
 							data-playlist-id={node.playlist_id}
-							class:selected={selectedId === node.playlist_id}
+							data-depth={row.depth}
+							class:nested={row.depth > 0}
+							style={row.depth > 0 ? `--depth: ${row.depth}` : undefined}
+							class:selected={!isFolder && selectedId === node.playlist_id}
+							class:set-row={node.set === true}
 							class:broken={node.mostly_broken}
 							title={_rowTitle(node)}
 							class:drop-target={dropTargetId === node.playlist_id}
@@ -413,7 +432,7 @@
 							role="button"
 							tabindex="0"
 							draggable="true"
-							use:selectedRowAction={selectedId === node.playlist_id}
+							use:selectedRowAction={!isFolder && selectedId === node.playlist_id}
 							onpointerenter={() => { if (node.kind === 'playlist') onprefetch(node.playlist_id); }}
 							onpointerdown={() => { if (node.kind === 'playlist') onprefetch(node.playlist_id); }}
 							onclick={(e) => onselect(node, { newTab: e.metaKey || e.ctrlKey })}
@@ -425,9 +444,29 @@
 							ondrop={(e) => onrowdrop(e, node)}
 							ondragend={() => onrowdragend?.()}
 						>
+							{#if isFolder}
+								<button
+									type="button"
+									class="chevron"
+									data-testid="playlist-folder-chevron"
+									aria-expanded={isFolderOpen(node.playlist_id)}
+									aria-label={`${isFolderOpen(node.playlist_id) ? 'Keep closed' : 'Keep open'}: ${node.name}`}
+									title={isFolderOpen(node.playlist_id) ? 'Pin this folder closed' : 'Pin this folder open'}
+									onclick={(e) => {
+										e.stopPropagation();
+										onfolderchevron?.(node);
+									}}
+								>
+									<svg class="disclosure" class:open={isFolderOpen(node.playlist_id)} viewBox="0 0 8 8" width="8" height="8" aria-hidden="true"><path d="M2 1l4 3-4 3z" fill="currentColor" /></svg>
+								</button>
+							{/if}
 							{#if sidebarart && node.kind === 'folder'}
 								<span class="art-tile art-glyph" data-testid="playlist-art-folder" title="Folder" aria-hidden="true">
 									<svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="currentColor" /></svg>
+								</span>
+							{:else if node.set === true}
+								<span class="set-glyph" class:art-tile={sidebarart} data-testid="playlist-set-icon" title="Set" aria-hidden="true">
+									<svg viewBox="0 0 20 12" width="18" height="11"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="14" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
 								</span>
 							{:else if sidebarart}
 								<img
@@ -441,6 +480,10 @@
 									alt=""
 									title={`Playlist art for ${node.name}: the first four different covers, one cover, or a note when it has none`}
 								/>
+							{:else if isFolder}
+								<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" data-testid="playlist-folder-icon">
+									<path d="M1 3h5l1.5 2H15v8H1z" fill="currentColor" />
+								</svg>
 							{:else if node.kind === 'smartlist'}
 								<svg class="gear" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" data-testid="smartlist-icon">
 									<path d={GEAR_PATH} fill="currentColor" />
@@ -475,6 +518,9 @@
 								{:else}
 									<span class="name" title={node.mostly_broken ? mostlyBrokenTitle : node.name}>{node.name}</span>
 								{/if}
+							{/if}
+							{#if node.set === true && node.set_status}
+								<span class="set-status" data-testid="playlist-set-status" title="Set status">{node.set_status}</span>
 							{/if}
 							{#if _pinnable(node)}
 								<button
@@ -715,6 +761,56 @@
 		height: 56px;
 		padding-left: 8px;
 		gap: 10px;
+	}
+	/* Issue #15626: one indent step per folder level, at both densities. */
+	.row.child.nested {
+		padding-left: calc(22px + var(--depth) * 14px);
+	}
+	.row.child.art.nested {
+		padding-left: calc(8px + var(--depth) * 14px);
+	}
+	.chevron {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 12px;
+		height: 16px;
+		margin-left: -14px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		cursor: pointer;
+	}
+	/* Cosy rows: the chevron hangs in the gutter left of the folder tile, so
+	 * tiles line up with their siblings. */
+	.row.child.art {
+		position: relative;
+	}
+	.row.child.art .chevron {
+		position: absolute;
+		left: calc(var(--depth, 0) * 14px + 1px);
+		margin-left: 0;
+	}
+	.set-glyph {
+		flex: none;
+		display: inline-flex;
+		color: var(--rb-text-dim);
+	}
+	.set-glyph.art-tile {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+	.set-row .name,
+	.set-status {
+		color: var(--rb-text-dim);
+	}
+	.set-status {
+		flex: none;
+		font-size: 10px;
+		font-style: italic;
 	}
 	.art-tile {
 		flex: none;

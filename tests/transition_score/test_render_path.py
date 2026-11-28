@@ -35,7 +35,7 @@ from apps.shared.state import db as state_db
 from apps.transition_score import tryer
 from apps.transition_score.contract import SCORER_VERSION
 from apps.transition_score.energy import UNSCORED_LINE, build_energy_block
-from apps.transition_score.scorer import score_render
+from apps.transition_score.scorer import LOUDNESS_KNEE_LU, score_render
 from apps.transition_score.tryer import (
     TryError,
     content_bass_entry_bar,
@@ -51,7 +51,7 @@ from apps.transition_score.tryer import (
 )
 from tests.autodj.fixtures import CHORUS, anlz_payload, profile, track_row
 from tests.transition_score.arrangements import ARRANGEMENT, IN_ARRANGEMENT, IN_BARS
-from tests.transition_score.synth import track_audio
+from tests.transition_score.synth import Mutation, SWAP_S, render, track_audio
 
 OUT_BPM, IN_BPM = 124.0, 126.0
 _AUTODJ = build_service()
@@ -398,8 +398,11 @@ def test_try_plans_renders_scores_and_ranks_every_candidate(
 def test_same_plan_rendered_twice_is_bit_identical_with_identical_metrics(
     engine: Path, tracks: tuple[Path, Path], tmp_path: Path
 ) -> None:
+    from apps.transition_score.tryer import scored_tempo_mode
+
     out_profile, in_profile = _profiles()
-    plan = _plans()[0]
+    # #15001: the scorer renders a glide_to_in proposal as its synced form, as try_plans does.
+    plan = scored_tempo_mode(_plans()[0])
     doc = compile_render_plan(plan, out_profile, in_profile, 4, out_audio=tracks[0], in_audio=tracks[1])
     layout = layout_of(plan, out_profile, in_profile, 4)
     results = []
@@ -600,7 +603,7 @@ def test_a_refused_candidate_records_the_full_plan(monkeypatch: pytest.MonkeyPat
         extra_json=json.dumps({"seed": 7}),
     )
     start_out_bar = tryer.shared_start_out_bar((plan,), out_profile, in_profile, 4, autodj=_AUTODJ)
-    job = tryer._Job(_AUTODJ, out_profile, in_profile, (A_WAV, B_WAV), 4, start_out_bar, A_WAV)
+    job = tryer._Job(_AUTODJ, out_profile, in_profile, (A_WAV, B_WAV), 4, start_out_bar, A_WAV, (A_WAV, B_WAV))
 
     def refuse_render(*args: Any, **kwargs: Any) -> None:
         raise tryer.TryError("refused")
@@ -763,11 +766,9 @@ def test_no_trim_db_sends_the_load_trim_and_an_authored_trim_beside_it_is_refuse
         plan, in_=dataclasses.replace(plan.in_, trim_db=None, trim_reason="no LUFS for fixture-in")
     )
     doc = compile_render_plan(bare, out_profile, in_profile, 4, out_audio=A_WAV, in_audio=B_WAV)
-    # ADR-0135: both decks load at the shared headroom default when there is no matched in.trim_db.
+    # ADR-0135 round 22: unity default means no load TRIM when in.trim_db is absent.
     trims = [e for e in doc["events"] if e.get("cmd", {}).get("type") == "trim" and e["cmd"]["deck"] == 2]
-    assert trims == [{"at": {"ms": 0}, "cmd": {"type": "trim", "deck": 2, "value": 0.250594}}]
-    first_play = next(i for i, e in enumerate(doc["events"]) if e.get("cmd", {}).get("type") == "play")
-    assert doc["events"].index(trims[0]) < first_play
+    assert trims == []
     both = dataclasses.replace(
         plan,
         in_=dataclasses.replace(plan.in_, trim_db=-1.0),
@@ -1585,12 +1586,10 @@ def test_renders_are_not_kept_unless_asked(engine: Path, tracks: tuple[Path, Pat
     assert [c.render_path for c in candidates] == [None, None]
 
 
-def test_keep_renders_in_leaves_exactly_each_candidates_checked_mix_and_decks(
+def test_keep_renders_in_leaves_each_candidate_render_and_compiled_plan(
     engine: Path, tracks: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """[if] keep_renders_in is given [then] it holds exactly <cid>/mix.wav and <cid>/decks/deck1.wav, deck2.wav per
-    candidate and nothing else, render_path names the mix, and the copies pass the header check against their
-    render's summary, else stop."""
+    """[if] keep_renders_in is given [then] each candidate keeps audio and its compiled plan, else stop."""
     from apps.transition_score import tryer
 
     summaries: list[dict] = []
@@ -1609,7 +1608,12 @@ def test_keep_renders_in_leaves_exactly_each_candidates_checked_mix_and_decks(
         _plans()[:2], out_profile, in_profile, tracks, context_bars=4, binary=engine, keep_renders_in=keep
     )
     expected = sorted(
-        f"{cid}/{name}" for cid in ("c1", "c2") for name in ("mix.wav", "decks/deck1.wav", "decks/deck2.wav")
+        ["render-batch.json"]
+        + [
+            f"{cid}/{name}"
+            for cid in ("c1", "c2")
+            for name in ("mix.wav", "decks/deck1.wav", "decks/deck2.wav", "plan.json")
+        ]
     )
     assert sorted(str(p.relative_to(keep)) for p in keep.rglob("*") if p.is_file()) == expected
     by_id = {c.id: c for c in candidates}
@@ -1655,8 +1659,9 @@ def _with_incoming_transport(plan: Any, *events: PlanEvent) -> Any:
 
 
 @pytest.mark.requirement("TRYER-02")
+@pytest.mark.requirement("AUTODJ-14899")
 def test_a_stop_before_launch_cancels_it_until_the_next_play() -> None:
-    """[if] stop clears an armed play [then] only the later play renders, [else stop]."""
+    """[if] a second play is authored before the first play's quantized downbeat [then] only the later play renders, [else stop]."""
     out_profile, in_profile = _profiles()
     plan = _plans()[0]
 
@@ -1694,8 +1699,9 @@ def test_a_stop_before_launch_cancels_it_until_the_next_play() -> None:
 
 
 @pytest.mark.requirement("TRYER-02")
+@pytest.mark.requirement("AUTODJ-14899")
 def test_a_stop_before_downbeat_prevents_the_deck_starting() -> None:
-    """[if] stop precedes an armed downbeat [then] no play renders, [else stop]."""
+    """[if] a plan has play at 0.62 then stop at 0.8 on the incoming deck [then] no play renders and incoming_played_bars is 0, [else stop]."""
     out_profile, in_profile = _profiles()
     plan = _plans()[0]
     play = PlanEvent(0.62, plan.in_.deck, "do", "play")
@@ -1715,8 +1721,9 @@ def test_a_stop_before_downbeat_prevents_the_deck_starting() -> None:
 
 
 @pytest.mark.requirement("TRYER-02")
+@pytest.mark.requirement("AUTODJ-14899")
 def test_a_second_play_before_downbeat_replaces_the_first() -> None:
-    """[if] play replaces an armed play [then] one launch renders, [else stop]."""
+    """[if] compile_render_plan would emit a play that live _transport_steps cancelled [then] only one incoming play renders at the downbeat, [else stop]."""
     out_profile, in_profile = _profiles()
     plan = _plans()[0]
     replaced = _with_incoming_transport(
@@ -1868,6 +1875,90 @@ def test_a_bar_zero_incoming_play_keeps_the_cued_start_and_bass_entry(
     assert entry_s == pytest.approx(old_entry_s)
 
 
+@pytest.mark.parametrize("play_bar", (0.0, 4.0))
+@pytest.mark.requirement("TRYER-16688")
+def test_incoming_clock_matches_compiled_seek_and_play_with_real_audio(
+    play_bar: float, tmp_path: Path
+) -> None:
+    """[if] play is delayed [then] the real source cue stays fixed, [else stop]."""
+    out_profile, in_profile = _profiles()
+    plan = dataclasses.replace(
+        _with_incoming_play_bar(_plans()[0], play_bar),
+        tempo_mode="sync_to_out",
+        tempo_over_bars=None,
+    )
+    layout = layout_of(plan, out_profile, in_profile, 4)
+    assert layout.in_ratio != pytest.approx(1.0)
+
+    in_audio = tmp_path / "synthetic-incoming.wav"
+    cued_start_s = in_profile.time_of_bar(plan.in_.start_bar)
+    folded_start_s = in_profile.time_of_bar(plan.in_.start_bar + play_bar * layout.in_fold)
+    sample_rate = 8000
+    source_frames = round((max(cued_start_s, folded_start_s) + 1.0) * sample_rate) + sample_rate
+    source = np.zeros((source_frames, 2), dtype=np.float32)
+
+    def plateau(start_s: float, value: float) -> None:
+        start = round(start_s * sample_rate)
+        source[start : start + sample_rate] = value
+
+    # Synthetic stereo FLOAT WAV input isolates which seek the helper actually reads.
+    plateau(cued_start_s, 0.25)
+    if play_bar:
+        plateau(folded_start_s, -0.25)
+    sf.write(in_audio, source, sample_rate, subtype="FLOAT")
+
+    document = compile_render_plan(
+        plan,
+        out_profile,
+        in_profile,
+        4,
+        out_audio=tmp_path / "synthetic-outgoing.wav",
+        in_audio=in_audio,
+    )
+    seek = next(
+        event
+        for event in document["events"]
+        if event.get("at") == {"ms": 0}
+        and event.get("cmd", {}).get("type") == "seek"
+        and event["cmd"]["deck"] == plan.in_.deck
+    )
+    assert seek["cmd"]["position_ms"] == pytest.approx(cued_start_s * 1000.0, abs=0.5)
+    play = next(
+        event
+        for event in document["events"]
+        if event.get("cmd", {}).get("type") == "play"
+        and event["cmd"].get("deck") == plan.in_.deck
+        and event["cmd"].get("playing") is True
+    )
+    assert play["at"]["deck"] == plan.out.deck
+    play_s = (out_profile.time_of_bar(play["at"]["bar"]) - layout.start_out_s) / layout.out_ratio
+    frames = round((play_s + 0.75) * sample_rate)
+    entry_s, placed = incoming_on_render_clock(
+        plan,
+        out_profile,
+        in_profile,
+        layout,
+        in_audio,
+        frames,
+        sample_rate,
+        autodj=_AUTODJ,
+    )
+
+    assert placed.shape == (frames, 2)
+    play_frame = round(play_s * sample_rate)
+    assert float(np.abs(placed[:play_frame]).max()) == 0.0
+    interior = placed[play_frame + round(0.05 * sample_rate) : play_frame + round(0.25 * sample_rate)]
+    assert float(interior.mean()) == pytest.approx(0.25, abs=0.03)
+
+    entry = content_bass_entry_bar(in_profile)
+    assert entry is not None and entry_s is not None
+    expected_entry_s = play_s + (in_profile.time_of_bar(entry) - cued_start_s) / layout.in_ratio
+    assert entry_s == pytest.approx(expected_entry_s)
+    if play_bar:
+        folded_entry_s = play_s + (in_profile.time_of_bar(entry) - folded_start_s) / layout.in_ratio
+        assert entry_s != pytest.approx(folded_entry_s)
+
+
 def test_a_candidate_refused_after_rendering_keeps_no_folder(
     engine: Path, tracks: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2006,26 +2097,24 @@ def test_only_pair_level_refusals_are_pair_not_tryable(
 
 @pytest.mark.requirement("AGENT-47")
 def test_the_outgoing_deck_loads_at_the_shared_headroom_default() -> None:
-    """[if] any plan is compiled for render [then] outgoing TRIM uses the shared -6 dB default, [else stop]."""
+    """[if] DECK_LOAD_TRIM_DB is unity [then] render emits no outgoing load TRIM at time zero, [else stop]."""
     out_profile, in_profile = _profiles()
     doc = compile_render_plan(_plans()[0], out_profile, in_profile, 4, out_audio=A_WAV, in_audio=B_WAV)
     events = doc["events"]
     trims = [e for e in events if e.get("cmd", {}).get("type") == "trim" and e["cmd"]["deck"] == 1]
-    assert trims == [{"at": {"ms": 0}, "cmd": {"type": "trim", "deck": 1, "value": 0.250594}}]
+    assert trims == []
 
 
 @pytest.mark.requirement("AGENT-47")
 def test_an_unmatched_incoming_deck_loads_at_the_shared_headroom_default() -> None:
-    """[if] render has no in.trim_db [then] incoming TRIM uses shared load, [else stop]."""
+    """[if] render has no in.trim_db at unity default [then] no incoming load TRIM is inserted, [else stop]."""
     out_profile, in_profile = _profiles()
     plan = _plans()[0]
     plan = dataclasses.replace(plan, in_=dataclasses.replace(plan.in_, trim_db=None))
     doc = compile_render_plan(plan, out_profile, in_profile, 4, out_audio=A_WAV, in_audio=B_WAV)
     events = doc["events"]
     trims = [e for e in events if e.get("cmd", {}).get("type") == "trim" and e["cmd"]["deck"] == 2]
-    assert trims == [{"at": {"ms": 0}, "cmd": {"type": "trim", "deck": 2, "value": 0.250594}}]
-    first_play = next(i for i, e in enumerate(events) if e.get("cmd", {}).get("type") == "play")
-    assert events.index(trims[0]) < first_play
+    assert trims == []
 
 
 # ----- issue #10132: MIK energy line on try candidates --------------------------------
@@ -2148,3 +2237,125 @@ def test_try_plans_candidates_carry_energy_from_the_plan(
     expected = build_energy_block(plan, out_profile, in_profile, intent="energy_up").to_json()
     # The candidate carries energy as stored JSON (energy_json), so tuples come back as lists.
     assert ranked[0].energy == json.loads(json.dumps(expected))
+
+
+@pytest.mark.requirement("TRANSAI-15122")
+def test_a_glide_plan_is_scored_as_its_synced_form_and_others_are_unchanged() -> None:
+    """[if] a glide_to_in plan is not scored as sync_to_out, or another mode is changed [then] fail (#15001), [else stop]."""
+    import dataclasses
+
+    from apps.transition_score.tryer import scored_tempo_mode
+
+    plan = _plans()[0]
+    glide = dataclasses.replace(plan, tempo_mode="glide_to_in", tempo_over_bars=4)
+    scored = scored_tempo_mode(glide)
+    assert (scored.tempo_mode, scored.tempo_over_bars) == ("sync_to_out", None)
+    assert scored.events == glide.events
+    synced = dataclasses.replace(plan, tempo_mode="sync_to_out", tempo_over_bars=None)
+    assert scored_tempo_mode(synced) is synced
+
+
+# ----- #11557: mid+high continuity vs the outgoing-at-unity counterfactual ------------------------------
+
+
+def _score_synth(mutation: Mutation) -> tuple[dict[str, object], dict[str, float], tuple[object, ...]]:
+    mix, out_deck, in_deck, ctx = render(mutation)
+    result = score_render(mix, out_deck, in_deck, ctx)
+    return result.metrics, result.factors, result.vetoes
+
+
+_EVIDENCE_SYNTH = (
+    Mutation(),
+    Mutation(out_mid_high_sustained_lu=2.0, in_mid_high_fill_lu=0.5, bass_hit_at_swap=True),
+)
+
+
+@pytest.mark.requirement("SCORE-14985")
+def test_overlap_summary_carries_mid_high_loss_loudness_and_recovery_fields() -> None:
+    """[if] overlap and outgoing-at-unity exist [then] mid+high loss, LU gap, depth, bars and recovery are set, [else stop]."""
+    metrics, factors, _ = _score_synth(Mutation(out_mids_thin_lu=2.0, in_mid_high_fill_lu=2.0, bass_hit_at_swap=True))
+    assert metrics["band_handover"] == "bass_hit"
+    assert metrics["band_window_s"][1] == round(SWAP_S, 3)
+    for key in (
+        "band_mid_high_deficit_lu",
+        "loudness_gap_lu",
+        "loudness_loss_depth_lu",
+        "band_loss_depth_lu",
+        "band_loss_bars",
+        "band_recovery_gap_lu",
+        "loudness_recovery_gap_lu",
+    ):
+        assert key in metrics, key
+    assert "band_continuity_mid_high" in factors
+
+
+@pytest.mark.requirement("SCORE-14985")
+def test_outro_thin_fill_holds_mid_high_within_the_knee_until_bass_entry() -> None:
+    """[if] a 2 LU outro thin is filled until the bass hit [then] mid+high stays within 1.5 LU, [else stop]."""
+    metrics, factors, _ = _score_synth(Mutation(out_mids_thin_lu=2.0, in_mid_high_fill_lu=2.0, bass_hit_at_swap=True))
+    deficit = float(metrics["band_mid_high_deficit_lu"])
+    assert deficit <= LOUDNESS_KNEE_LU
+    assert factors["band_continuity_mid_high"] >= 0.5
+
+
+@pytest.mark.requirement("SCORE-14985")
+def test_no_headroom_leaves_band_residual_loss_reported() -> None:
+    """[if] the incoming cannot close the mid+high gap [then] band_loss_residual_lu is reported, [else stop]."""
+    metrics, _, _ = _score_synth(Mutation(out_mids_thin_lu=3.0, in_mid_high_fill_lu=0.5, bass_hit_at_swap=True))
+    assert float(metrics["band_mid_high_deficit_lu"]) > LOUDNESS_KNEE_LU
+    assert float(metrics["band_loss_residual_lu"]) > 0.0
+
+
+@pytest.mark.requirement("SCORE-14985")
+def test_mid_high_metrics_do_not_add_true_peak_vetoes_on_the_evidence_set() -> None:
+    """[if] the evidence synth renders lacked true_peak_would_veto [then] scoring still does, [else stop]."""
+    before = {mutation: _score_synth(mutation)[0].get("true_peak_would_veto") for mutation in _EVIDENCE_SYNTH}
+    assert all(flag is False for flag in before.values()), before
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_dissolve_cuts_the_outgoing_on_the_handover_downbeat(engine: Path, tmp_path: Path) -> None:
+    """[if] dissolve renders at 124 BPM [then] its cut lands within 5 ms of handover, [else stop]."""
+    bpm, sample_rate, context_bars = 124.0, 48000, 2
+    # Synthesized acceptance probes, not recorded fixtures: a steady tone shows exactly where the outgoing stops.
+    arrangement = ((CHORUS, 32, 1.0, 1.0, False),)
+    out_profile = profile("dissolve-out", bpm=bpm, arrangement=arrangement)
+    in_profile = profile("dissolve-in", bpm=bpm, arrangement=arrangement)
+    times = np.arange(round(32 * 4 * 60 / bpm * sample_rate)) / sample_rate
+    mono = (0.2 * np.sin(2 * np.pi * 220.0 * times)).astype(np.float32)
+    paths = (tmp_path / "out.wav", tmp_path / "in.wav")
+    for path in paths:
+        sf.write(path, np.column_stack((mono, mono)), sample_rate, subtype="PCM_16")
+    plan = parse_plan(
+        {
+            "out": {"deck": 1, "track": out_profile.stable_id, "window": {"start_bar": 5, "bars": 16}},
+            "in": {"deck": 2, "track": in_profile.stable_id, "window": {"start_bar": 1, "bars": 16}},
+            "style": "dissolve",
+            "events": STYLES["dissolve"].build(16, 1, 2),
+        }
+    )
+    layout = layout_of(plan, out_profile, in_profile, context_bars)
+    document = compile_render_plan(plan, out_profile, in_profile, context_bars, out_audio=paths[0], in_audio=paths[1])
+    render = render_plan_json(document, tmp_path / "dissolve-render", engine)
+    out_audio = read_render(render.deck_path(1), render.summary)
+    in_audio = read_render(render.deck_path(2), render.summary)
+    assert render.summary["sample_rate"] == sample_rate
+
+    def at(plan_bar: float) -> float:
+        return (out_profile.time_of_bar(plan.out.start_bar + plan_bar) - layout.start_out_s) / layout.out_ratio
+
+    frames = np.abs(out_audio) if out_audio.ndim == 1 else np.max(np.abs(out_audio), axis=1)
+    # Control: the outgoing still plays at full half a bar before the handover (held, not cut early).
+    held_at = round(at(15.5) * sample_rate)
+    held = float(np.max(frames[held_at : held_at + round(0.05 * sample_rate)]))
+    assert held > 0.1, held
+    # The cut's last sample: the last one within 20 dB of the held level. The engine's 10 ms anti-zipper smoothing
+    # (mixer.rs PARAM_SMOOTH_S) leaves a decaying tail under that, which is not the outgoing still playing.
+    audible = np.flatnonzero(frames > held / 10)
+    last_s = float(audible[-1]) / sample_rate
+    assert abs(last_s - at(16.0)) <= 0.005, (last_s, at(16.0))
+    # Measured scorer diagnostics as evidence; no new threshold.
+    mix = read_render(render.mix_path, render.summary)
+    scored = score_render(mix, out_audio, in_audio, render_context(plan, out_profile, layout, render.summary))
+    diagnostics = {k: v for k, v in scored.metrics.items() if k.startswith(("loudness", "cut_error"))}
+    print(f"dissolve rendered last_s={last_s:.4f}, handover_s={at(16.0):.4f}, diagnostics={diagnostics}")

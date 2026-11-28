@@ -16,8 +16,8 @@
 //   attribution  the traced pass: analyze.py attributes the main-thread work
 //                inside each perflab:latency:<action> measure to the press, so
 //                that window holds no detector or series. It runs from the
-//                input event to the painted frame that shows the control's new
-//                state, and the only harness work inside it, the checks that
+//                input event to the post-render task for the first frame showing
+//                the control's new state, and the only harness work inside it, the checks that
 //                find that frame, runs inside perflab:probe measures, which
 //                analyze.py moves out of the app's attribution (harness-probe).
 
@@ -97,12 +97,12 @@ async function gesture(page, action, at) {
 
 /** One press of action on deck: the row driver.mjs records. attribution
  * selects the traced pass's mode (see the header). */
-export async function press(page, { action, deck, FADER_OPEN, EQ_UNITY, attribution = false }) {
+export async function press(page, { action, deck, FADER_OPEN, EQ_UNITY, attribution = false, inputTimeoutMs = 10_000 }) {
 	const aimed = await aim(page, action, deck);
 	if (aimed.error) return unpressedRow(action, aimed.error);
 	const token = `${action}:${Math.random()}`;
 	const control = aimed.control;
-	const row = page.evaluate(pressInPage, { action, deck, FADER_OPEN, EQ_UNITY, attribution, token, control });
+	const row = page.evaluate(pressInPage, { action, deck, FADER_OPEN, EQ_UNITY, attribution, token, control, inputTimeoutMs });
 	if (control) {
 		// the press listens for its input before the input is sent
 		const armed = await page
@@ -126,7 +126,7 @@ function unpressedRow(action, why) {
 }
 
 // Runs inside the page (page.evaluate): self-contained, reads only window.
-async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, token, control }) {
+async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, token, control, inputTimeoutMs }) {
 	const ipc = window.musicDjToolsPerformance;
 	// the traced pass hears nothing: its window must hold no detector
 	const probe = attribution ? undefined : window.__perflabAudio?.contexts?.[0];
@@ -232,33 +232,96 @@ async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, to
 		const pk = [...peaks].sort((a, b) => a - b)[peaks.length >> 1];
 		basePeak = pk > 0.01 ? pk : null;
 	}
-	// after the frame showing the change was painted (frame-clock.mjs)
-	const nextFrame = () => window.__perflabPaintedFrame();
-	// one task boundary (MessageChannel, not clamped like setTimeout)
-	const yieldTask = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
-	// Resolves with the time of a task posted from the MutationObserver callback
-	// that sees the write. That callback runs in the writing frame, after the
-	// app's render callback, so the task runs after this frame's paint and before
-	// the next frame's callbacks (a rAF posted here would run in the next frame,
-	// after its extra work). A rAF timestamp is the frame's begin time, before
-	// the paint, so it is not used as the endpoint. dispose() disconnects the
-	// observer on every path, so an unused one never outlives the press.
-	const renderedAfterPaint = (action, deck, shown) => {
-		let obs = null;
-		const dispose = () => { obs?.disconnect(); obs = null; };
-		const promise = new Promise((resolve) => {
-			const finish = () => {
-				dispose();
-				const c = new MessageChannel();
-				c.port1.onmessage = () => { c.port1.close(); resolve(performance.now()); };
-				c.port2.postMessage(0);
-			};
-			obs = new MutationObserver(() => { if (window.__perflabRenderedControl(action, deck, shown)) finish(); });
-			obs.observe(document.body, { attributes: true, subtree: true });
-			if (window.__perflabRenderedControl(action, deck, shown)) finish();
-		});
-		return { promise, dispose };
-	};
+    // one task boundary (MessageChannel, not clamped like setTimeout)
+    const yieldTask = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+    // Resolve at the post-render task for the first frame that shows the
+    // changed control. The observer is armed before input, but it only latches
+    // a matching mutation after the real input event. A frame callback and its
+    // task are kept as a pair: ordinary and microtask writes are assigned to
+    // the next frame, while a write from the app's own rAF is assigned to the
+    // active frame's task. A write latched after a frame's callback but before
+    // its task is carried to the next frame, not dropped. A channel posted directly by a MutationObserver can
+    // run before the next rendering opportunity, and an rAF timestamp is before
+    // paint, so neither is an endpoint. The page task is a rendering proxy,
+    // not compositor or physical-display presentation. dispose() is idempotent
+    // and closes all page-owned resources on success, timeout, and exceptions.
+    const renderedAfterPaint = (action, deck, shown) => {
+        let obs = null;
+        let frameId = null;
+        let channel = null;
+        let timer = null;
+        let inputSeen = false;
+        let mutationLatched = false;
+        let mutationFrame = null;
+        let frameNumber = 0;
+        let settled = false;
+        let resolveResult;
+        const promise = new Promise((resolve) => { resolveResult = resolve; });
+        const closeChannel = () => {
+            if (channel === null) return;
+            channel.port1.onmessage = null;
+            channel.port1.close();
+            channel.port2.close();
+            channel = null;
+        };
+        const dispose = (result = null) => {
+            if (settled) return;
+            settled = true;
+            if (timer !== null) clearTimeout(timer);
+            if (frameId !== null) cancelAnimationFrame(frameId);
+            obs?.disconnect();
+            obs = null;
+            closeChannel();
+            resolveResult(result);
+        };
+        const postFrameTask = () => {
+            if (settled) return;
+            closeChannel();
+            channel = new MessageChannel();
+            channel.port1.onmessage = () => {
+                closeChannel();
+                if (settled) return;
+                const isShowingFrame = mutationFrame === frameNumber;
+                const rendered = probeTick(() => window.__perflabRenderedControl(action, deck, shown));
+                if (inputSeen && mutationLatched && isShowingFrame && rendered) {
+                    dispose(performance.now());
+                    return;
+                }
+                // a latch from after this frame's callback belongs to the next frame
+                if (mutationFrame !== null) {
+                    mutationLatched = false;
+                    mutationFrame = null;
+                }
+                scheduleFrame();
+            };
+            channel.port2.postMessage(0);
+        };
+        const onFrame = () => {
+            frameId = null;
+            frameNumber += 1;
+            if (mutationLatched && mutationFrame === null) mutationFrame = frameNumber;
+            postFrameTask();
+        };
+        const scheduleFrame = () => {
+            if (!settled && frameId === null) frameId = requestAnimationFrame(onFrame);
+        };
+        const observeMatch = () => {
+            if (!inputSeen) return;
+            const rendered = probeTick(() => window.__perflabRenderedControl(action, deck, shown));
+            if (!rendered) return;
+            mutationLatched = true;
+        };
+        obs = new MutationObserver(observeMatch);
+        obs.observe(document.body, { attributes: true, subtree: true });
+        scheduleFrame();
+        timer = setTimeout(() => dispose(null), 5_000);
+        const markInput = () => {
+            if (inputSeen || settled) return;
+            inputSeen = true;
+            observeMatch();
+        };
+        return { promise, markInput, dispose };
+    };
 	// The state the press must bring about: what the dispatcher's query
 	// reflects, and the value the page's control must show.
 	let commanded = true, reflected = () => true, armed = [], shown = null;
@@ -288,14 +351,16 @@ async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, to
 	const el = control ? document.querySelector(`[data-testid="${control.testid}"]`) : null;
 	let onInput = () => {};
 	const gotInput = new Promise((r) => { onInput = r; });
-	const listener = (e) => {
-		if (inputAt !== null || el === null || !(e.target instanceof Node) || !el.contains(e.target)) return;
-		if (control.event === 'pointermove' && (e.buttons & 1) === 0) return;
-		inputAt = e.timeStamp;
-		onInput();
-	};
-	if (control) window.addEventListener(control.event, listener, true);
-	const tArm = performance.now();
+    const listener = (e) => {
+        if (inputAt !== null || el === null || !(e.target instanceof Node) || !el.contains(e.target)) return;
+        if (control.event === 'pointermove' && (e.buttons & 1) === 0) return;
+        inputAt = e.timeStamp;
+        rendered?.markInput();
+        onInput();
+    };
+    const rendered = commanded ? renderedAfterPaint(action, deck, shown) : null;
+    if (control) window.addEventListener(control.event, listener, true);
+    const tArm = performance.now();
 	// Watch the destination from the arming, alongside the press: a fast press
 	// can turn audible before the app's state reflects it. The analyser shows
 	// the graph RENDERED the effect, not that the output presented it, so the
@@ -310,48 +375,33 @@ async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, to
 				while (performance.now() - since() < 1500) { series.push(sample()); await sleep(5); }
 			})()
 		: Promise.resolve();
-	let pressError = null;
-	if (control) {
-		window.__perflabArmed = token;
-		await Promise.race([gotInput, sleep(10_000)]);
-		window.removeEventListener(control.event, listener, true);
-		window.__perflabArmed = null;
-		if (inputAt === null) pressError = `control ${control.testid}: no ${control.event} reached it`;
-	}
-	// idle_control presses nothing: its time zero is the arming
-	const t0 = inputAt ?? tArm;
-	inputAt = t0;
-	performance.mark(`perflab:press:${action}`, { startTime: t0 });
-	// Attribution polls between tasks, never inside requestAnimationFrame: a
-	// poll inside a frame callback that then awaited the next frame would end
-	// the window one frame late. The app's render writes the control in a frame
-	// callback, so the first task that reads it runs after that frame's paint,
-	// and that task is the post-paint moment the window ends at. The budget
-	// pass polls every millisecond, untraced.
-	const pause = attribution ? yieldTask : () => sleep(1);
-	// attribution only: armed before the input, so the change is caught the
-	// moment the app's frame writes it (a mutation callback, in that frame)
-	// only a commanded press has a write to wait for: an idle row arms nothing
-	const rendered = attribution && commanded ? renderedAfterPaint(action, deck, shown) : null;
-	try {
-	const check = attribution ? probeTick : (fn) => fn();
-	let tReflected = null;
+    let pressError = null;
+    const pause = attribution ? yieldTask : () => sleep(1);
+    let t0 = null;
+    try {
+    if (control) {
+        // The observer and its frame callback were created before this token is
+        // published, so the external gesture cannot outrun render attribution.
+        window.__perflabArmed = token;
+		await Promise.race([gotInput, sleep(inputTimeoutMs)]);
+        if (inputAt === null) pressError = `control ${control.testid}: no ${control.event} reached it`;
+    }
+    // idle_control presses nothing: its time zero is the arming. For a real
+    // control, markInput starts the bounded render wait after the event.
+    t0 = inputAt ?? tArm;
+    performance.mark(`perflab:press:${action}`, { startTime: t0 });
+    const check = attribution ? probeTick : (fn) => fn();
+    let tReflected = null;
 	for (let i = 0; commanded && pressError === null && i < 2000 && tReflected === null; i++) {
 		if (check(() => reflected(ipc.query()))) tReflected = performance.now(); else await pause();
 	}
 	// the frame that matters paints the CONTROL's new state, so wait until
 	// the control renders it; a control that never does has no frame
-	let tRendered = null;
-	if (attribution) {
-		// the observer's post-paint task (renderedAfterPaint), never a poll that
-		// could land after the next frame's callbacks
-		if (commanded && tReflected !== null) tRendered = await Promise.race([rendered.promise, sleep(5000).then(() => null)]);
-	} else {
-		for (let i = 0; commanded && tReflected !== null && i < 2000 && tRendered === null; i++) {
-			if (window.__perflabRenderedControl(action, deck, shown)) tRendered = performance.now(); else await sleep(1);
-		}
-	}
-	const tFrame = attribution ? tRendered : await nextFrame();
+    // Both passes use the same frame-anchored endpoint. Query reflection is a
+    // separate observation and must not delay the render promise or move its
+    // stored endpoint later.
+    const tRendered = commanded && inputAt !== null ? await rendered.promise : null;
+    const tFrame = tRendered;
 	if (commanded && pressError === null && tReflected === null) pressError = `the app never reflected ${action} after its input`;
 	// The traced pass's window ends at the painted frame showing the effect:
 	// nothing the harness does after it (or the detectors, which do not run
@@ -371,9 +421,10 @@ async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, to
 		action, t0, press_error: pressError,
 		input: control ? { control: control.testid, event: control.event } : null,
 		reflected_ms: commanded && tReflected !== null ? tReflected - t0 : null,
-		rendered_ms: tRendered !== null ? tRendered - t0 : null,
-		// the frame that shows the change; none when the control never rendered it
-		next_frame_ms: tRendered !== null ? tFrame - t0 : null,
+        // The first post-render task for the frame showing the change; null when
+        // the control never rendered it.
+        rendered_ms: tRendered !== null ? tRendered - t0 : null,
+        next_frame_ms: tRendered !== null ? tFrame - t0 : null,
 		detectors: armed, detectors_usable: usable, detectors_fired: hits.map((h) => h.d),
 		baseline_peak: basePeak, baseline_silent: baselineSilent,
 		low_ratio_series: recordSeries ? series.map(([t, c, r, pc, pp]) => [t - t0, c, r, pc, pp == null ? null : pp - t0]) : null,
@@ -382,9 +433,11 @@ async function pressInPage({ action, deck, FADER_OPEN, EQ_UNITY, attribution, to
 		presented_ms: presented === null ? null : presented.at - t0,
 		presented_method: presented?.method ?? null,
 		base_latency_ms: baseLatencyMs, output_latency_ms: outputLatencyMs
-	};
-	} finally {
-		// the observer goes on every exit path, including a throw above
-		rendered?.dispose();
-	}
+    };
+    } finally {
+        window.removeEventListener(control?.event, listener, true);
+        if (window.__perflabArmed === token) window.__perflabArmed = null;
+        // The observer, frame callback and channel go on every exit path.
+        rendered?.dispose();
+    }
 }

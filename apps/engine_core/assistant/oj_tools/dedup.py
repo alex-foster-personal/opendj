@@ -26,7 +26,7 @@ from typing import Any
 
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolSpec
 from apps.engine_core.assistant.core_tools import EngineAnswer, engine_call, engine_json
-from apps.engine_core.assistant.oj_tools._args import int_arg, text_arg
+from apps.engine_core.assistant.oj_tools._args import bool_arg, int_arg, text_arg
 
 # ----- configuration ------------------------------------------------------
 CLUSTERS_PATH: str = "/api/v1/dedup/clusters"
@@ -46,13 +46,6 @@ def _cluster_id(args: dict[str, Any]) -> int:
     if cluster_id is None:
         raise ToolFailure("invalid_arguments", "cluster_id is required (from dedup_clusters)")
     return cluster_id
-
-
-def _confirm_cue_loss(args: dict[str, Any]) -> bool:
-    value = args.get("confirm_cue_loss")
-    if not isinstance(value, bool):
-        raise ToolFailure("invalid_arguments", f"confirm_cue_loss must be true or false, got {value!r}")
-    return value
 
 
 def _compact(cluster: dict[str, Any]) -> dict[str, Any]:
@@ -117,7 +110,7 @@ async def _dedup_decide(ctx: ToolContext, args: dict[str, Any]) -> Any:
 async def _dedup_apply(ctx: ToolContext, args: dict[str, Any]) -> Any:
     cluster_id = _cluster_id(args)
     survivor = text_arg(args, "survivor", required=True)
-    confirm_cue_loss = _confirm_cue_loss(args)
+    confirm_cue_loss = bool_arg(args, "confirm_cue_loss", phrasing="must")
     cluster, etag = await _cluster_and_etag(ctx, cluster_id)
     body = {"cluster_key": cluster["cluster_key"], "survivor": survivor, "confirm_cue_loss": confirm_cue_loss}
     answer = await _write(ctx, cluster_id, "apply", body, etag)

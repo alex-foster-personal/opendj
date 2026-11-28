@@ -1,0 +1,9 @@
+{
+  "map_name": "BCD\\s*2000\\b",
+  "map_const": "BEHRINGER_BCD2000_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/behringer-bcd2000.ts",
+  "panel_w": 330.0,
+  "panel_d": 300.0,
+  "panel_size_source": "Behringer B-CONTROL DEEJAY BCD2000 user manual (EN) chapter 8 Specifications, Dimensions/Weight: (W x H x D) 330 mm x 100 mm x 300 mm",
+  "display_name": "2-deck USB DJ controller with audio interface"
+}

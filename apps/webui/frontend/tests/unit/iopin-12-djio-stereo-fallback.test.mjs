@@ -13,7 +13,7 @@
 // output-stall rebuild under a playing deck) and
 // tests/e2e/audio-output-topology.spec.ts (master 1/2 and cue 3/4 routing on a
 // real four-channel graph). The claims that still have only these wiring
-// checks are listed in (private path).
+// checks are listed in private-path-redacted.
 //
 // Observed live on the installed Preview build d92bf93f (Fri 25 Sep 2026,
 // 21:27Z): the Mixtour Pro map redirected the page to ?djio=master12-cue34
@@ -154,7 +154,11 @@ describe('IOPIN-12 wiring check: djio degrades to stereo master on an output wit
 		assert.deepEqual(status.outputTopologyMirror(), {
 			requested_profile: DJIO,
 			active_profile: null,
-			fallback: status.audioOutputStatus.fallback
+			fallback: status.audioOutputStatus.fallback,
+			audio_output_mode: 'internal',
+			routing_mode: 'internal',
+			external_mixer_wired: false,
+			deck_pairs: null
 		}, 'agents read the same fallback the I/O panel shows');
 	});
 
@@ -182,7 +186,15 @@ describe('IOPIN-12 wiring check: djio degrades to stereo master on an output wit
 			assert.equal(status.audioOutputStatus.fallback === null, active !== null);
 		}
 		await audio.engine.dispose();
-		assert.deepEqual(status.outputTopologyMirror(), { requested_profile: null, active_profile: null, fallback: null },
+		assert.deepEqual(status.outputTopologyMirror(), {
+			requested_profile: null,
+			active_profile: null,
+			fallback: null,
+			audio_output_mode: 'internal',
+			routing_mode: 'internal',
+			external_mixer_wired: false,
+			deck_pairs: null
+		},
 			'if teardown leaves the fallback status behind then the I/O panel warns about a graph that no longer exists - broken');
 	});
 
@@ -212,23 +224,24 @@ describe('IOPIN-12 wiring check: djio degrades to stereo master on an output wit
 describe('IOPIN-12 wiring check: a failed graph build never leaves a deck dead', () => {
 	test('IOPIN-12 wiring check: a throw after deck 1 is published is discarded and the next build wires every deck on a fresh context', async () => {
 		installWindow('');
-		// buildDeckChannelGraph makes 5 biquads per deck (low, mid, high, filterLp,
-		// filterHp) BEFORE it publishes that deck, so biquad 6 is deck 2's first:
+		// The TALK OVER stage (issue #10113) makes 1 biquad before the decks, and
+		// buildDeckChannelGraph makes 5 per deck (low, mid, high, filterLp,
+		// filterHp) BEFORE it publishes that deck, so biquad 7 is deck 2's first:
 		// deck 1 already holds nodes of this context when the build throws. That
 		// is the partial-construction case; a throw before ANY deck is published
 		// is the live-sequence test below.
 		FakeAudioContext.failWhen = (ctx, kind, nth) =>
-			ctx === FakeAudioContext.instances[0] && kind === 'biquad' && nth === 6;
+			ctx === FakeAudioContext.instances[0] && kind === 'biquad' && nth === 7;
 		await assert.rejects(audio.ensureAudioGraphForCue(), /injected biquad construction failure/);
 		const failed = FakeAudioContext.instances[0];
-		assert.equal(failed.calls.get('biquad'), 6, 'precondition: the build got past deck 1 and failed inside deck 2');
+		assert.equal(failed.calls.get('biquad'), 7, 'precondition: the build got past deck 1 and failed inside deck 2');
 		assert.equal(audio.gigDeckGraphIsPresent(), false, 'if the half-built context stays installed then _ensureGraph() keeps returning it - broken');
 		assert.deepEqual(wiredDecks(), [], 'if deck 1 keeps nodes of the discarded context then its trim/fader writes hit a dead graph - broken');
 		assert.doesNotThrow(
 			() => audio.engine.setFader(1, 0.5),
 			'if deck 1 keeps stale nodes while no graph exists then every fader move throws "audio graph not initialised" - broken'
 		);
-		const deckOneEq = failed.created.filter((node) => node.kind === 'biquad').slice(0, 5);
+		const deckOneEq = failed.created.filter((node) => node.kind === 'biquad').slice(1, 6);
 		assert.equal(deckOneEq.length, 5);
 		assert.ok(
 			deckOneEq.every((node) => failed.disconnected.has(node)),
@@ -378,22 +391,23 @@ describe('IOPIN-12 wiring check: a graph build that fails inside an output selec
 
 describe('IOPIN-12: the controller redirect into djio fires once and never loops', () => {
 	const base = 'http://127.0.0.1:9427/performance';
+	const NO_SAVED_MAP = { savedExternalRouting: false };
 
 	test('IOPIN-12: a page without djio is redirected once, keeping its other params and hash', () => {
-		const target = topology.djioRedirectTarget(`${base}?muted=1#deck2`, DJIO);
+		const target = topology.djioRedirectTarget(`${base}?muted=1#deck2`, DJIO, NO_SAVED_MAP);
 		assert.equal(target, `${base}?muted=1&djio=${DJIO}#deck2`);
 		assert.equal(
-			topology.djioRedirectTarget(target, DJIO),
+			topology.djioRedirectTarget(target, DJIO, NO_SAVED_MAP),
 			null,
 			'if the redirected URL redirects again then location.replace loops - broken'
 		);
 	});
 
 	test('IOPIN-12: an existing djio (fallback page included), an explicit empty djio, or extroute is never redirected', () => {
-		assert.equal(topology.djioRedirectTarget(`${base}?djio=${DJIO}`, DJIO), null, 'a stereo-fallback page keeps its param, so it must not re-redirect');
-		assert.equal(topology.djioRedirectTarget(`${base}?djio=`, DJIO), null, 'an explicit empty djio is the operator opting out');
+		assert.equal(topology.djioRedirectTarget(`${base}?djio=${DJIO}`, DJIO, NO_SAVED_MAP), null, 'a stereo-fallback page keeps its param, so it must not re-redirect');
+		assert.equal(topology.djioRedirectTarget(`${base}?djio=`, DJIO, NO_SAVED_MAP), null, 'an explicit empty djio is the operator opting out');
 		assert.equal(
-			topology.djioRedirectTarget(`${base}?extroute=1:1,2:3`, DJIO),
+			topology.djioRedirectTarget(`${base}?extroute=1:1,2:3`, DJIO, NO_SAVED_MAP),
 			null,
 			'if extroute gains djio then the two exclusive topologies throw on every graph build - broken'
 		);

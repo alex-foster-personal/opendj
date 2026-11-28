@@ -5,7 +5,9 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let createLatestSeekDispatcher;
 let waveClickTargetMs;
+let waveClickSeekMs;
 let waveDragTargetMs;
+let waveGestureZoomView;
 let snapWaveTargetMs;
 let waveSnapModeFromModifiers;
 
@@ -27,7 +29,9 @@ before(async () => {
 	({
 		createLatestSeekDispatcher,
 		waveClickTargetMs,
+		waveClickSeekMs,
 		waveDragTargetMs,
+		waveGestureZoomView,
 		snapWaveTargetMs,
 		waveSnapModeFromModifiers
 	} = await loadTypeScriptModule('src/lib/components/rb/wave/wave-scrub.ts'));
@@ -88,6 +92,105 @@ test('waveform click seeks the engine to the track time beneath the pointer', ()
 			playheadFrac: 0.5
 		}),
 		66_000
+	);
+});
+
+test('[if] a drag crosses 120 to 60 BPM with a held 16-bar window [then] drag and paint share one scale [else stop]', async () => {
+	const zoomView = await loadTypeScriptModule('src/lib/rb/wave-zoom-view.ts');
+	const TEMPO_GRID = [
+		...Array.from({ length: 64 }, (_, i) => ({ n: (i % 4) + 1, bpm: 120, t: i * 0.5 })),
+		...Array.from({ length: 88 }, (_, i) => ({ n: (i % 4) + 1, bpm: 60, t: 32 + i }))
+	];
+	const ref = {
+		id: 1,
+		loaded: true,
+		isMaster: true,
+		bpm: 120,
+		pitch: 1,
+		durationMs: 120_000,
+		positionMs: 0
+	};
+	const liveAt = (ms) => {
+		const r = zoomView.waveZoomRefAt(ref, ms, TEMPO_GRID);
+		const windowS = zoomView.waveZoomWindowS('16', r);
+		return { windowS, frac: zoomView.wavePlayheadFrac('center', windowS, r) };
+	};
+	const widthPx = 800;
+	const originMs = 30_000;
+	const heldWindowS = liveAt(originMs).windowS;
+	const downX = 700;
+	const upX = 100;
+	const releaseMs = waveDragTargetMs({
+		originPositionMs: originMs,
+		originClientX: downX,
+		clientX: upX,
+		widthPx,
+		durationMs: ref.durationMs,
+		windowSeconds: heldWindowS * ref.pitch
+	});
+	const painted = waveGestureZoomView(liveAt(releaseMs), heldWindowS);
+	const underPainted = waveClickSeekMs({
+		centerPositionMs: releaseMs,
+		pointerX: upX,
+		widthPx,
+		durationMs: ref.durationMs,
+		windowSeconds: painted.windowS * ref.pitch,
+		playheadFrac: painted.frac,
+		beats: null,
+		mode: 'exact'
+	});
+	const underLiveRelease = waveClickSeekMs({
+		centerPositionMs: releaseMs,
+		pointerX: upX,
+		widthPx,
+		durationMs: ref.durationMs,
+		windowSeconds: liveAt(releaseMs).windowS * ref.pitch,
+		playheadFrac: painted.frac,
+		beats: null,
+		mode: 'exact'
+	});
+	const grabbedMs = waveClickSeekMs({
+		centerPositionMs: originMs,
+		pointerX: downX,
+		widthPx,
+		durationMs: ref.durationMs,
+		windowSeconds: heldWindowS * ref.pitch,
+		playheadFrac: liveAt(originMs).frac,
+		beats: null,
+		mode: 'exact'
+	});
+	assert.equal(releaseMs, 54_000);
+	assert.equal(painted.windowS, heldWindowS);
+	assert.ok(Math.abs(underPainted - grabbedMs) <= 1, 'grabbed point stays under the pointer');
+	assert.ok(
+		Math.abs(underPainted - underLiveRelease) > 1_000,
+		'a stretched live window would slip the pointer'
+	);
+	assert.ok(
+		liveAt(releaseMs).windowS > heldWindowS,
+		'live preview window would stretch without the hold'
+	);
+});
+
+test('[if] a click uses the same window the row paints [then] it lands on the time under the pointer [else stop]', () => {
+	const widthPx = 1000;
+	const windowSeconds = 300;
+	const playheadFrac = 0.83;
+	const centerMs = 250_000;
+	const pointerX = 830;
+	assert.equal(
+		waveClickSeekMs({
+			centerPositionMs: centerMs,
+			pointerX,
+			widthPx,
+			durationMs: 300_000,
+			windowSeconds,
+			playheadFrac,
+			beats: null,
+			mode: 'exact'
+		}),
+		centerMs,
+		'click math through the painted view lands on the visible playhead column'
 	);
 });
 

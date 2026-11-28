@@ -21,7 +21,7 @@ How the library gets here, and why (Codex 4129637635):
 - No rekordbox database at all: the rows under test are the ones that HAVE no
   rekordbox mapping, so there is nothing to map them to.
 - The present-audio rows point at the committed real mp3 that
-  (private path) also uses, checksum-verified before the copy, not
+  private-path-redacted also uses, checksum-verified before the copy, not
   fabricated bytes.
 - The state rows are written through the production ``StateWriter`` API, the
   same calls an import writes. There is no locked real snapshot holding

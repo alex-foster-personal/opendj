@@ -1,6 +1,6 @@
 """The canonical decode fingerprint every own record is stamped with.
 
-`(private path)` defines `decode_fingerprint` as the sha256 of
+`private-path-redacted` defines `decode_fingerprint` as the sha256 of
 the decoded PCM at FIXED parameters: 44100 Hz, mono, s16, decoded and
 resampled by the app's own engine, `odj-audio` (fingerprint v2; v1 was
 ffmpeg with `soxr`, see `DECODER` below). That is what makes it useful. Two
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import struct
 import subprocess
 import tempfile
@@ -44,7 +45,7 @@ DECODER = "odj-audio"
 Fingerprint v2 (Fri 2 Oct 2026). v1 was ffmpeg with ``aresample=soxr`` at
 precision 28, which the shipped app does not bundle and Homebrew's default
 macOS build cannot run, so an installed app took no fingerprint and wrote no
-own record (``(private path)``).
+own record (``private-path-redacted``).
 Every payload ships ``odj-audio``, and it is the decoder the Rust player uses,
 so the player's check now compares against the decode it plays.
 """
@@ -63,6 +64,7 @@ _CHUNK_BYTES = 1 << 20
 #: 48 kHz, which the canonical decode must resample to 44.1 kHz.
 _PROBE_RATE_HZ = 48000
 _PROBE_SECONDS = 0.1
+_DECODE_FINGERPRINT_RE = re.compile(r"^(?:sha256:)?([0-9a-fA-F]{64})$")
 
 
 class FingerprintUnavailable(Exception):
@@ -181,6 +183,22 @@ def require_resampler(timeout_s: float = 30.0) -> None:
             f"{SAMPLE_RATE_HZ} Hz): {reason}; {len(done.stdout)} bytes out, "
             f"expected {want}"
         )
+
+
+def normalize_decode_fingerprint(value: str) -> str:
+    """Return a canonical bare SHA-256 digest for a stored decode fingerprint.
+
+    Producers historically emitted the bare digest while ``AnalysisRecord``
+    stores it with the ``sha256:`` algorithm prefix. The parity comparator
+    accepts both representations, but never accepts a guessed or malformed
+    value.
+    """
+    if not isinstance(value, str):
+        raise TypeError("decode_fingerprint must be a string")
+    match = _DECODE_FINGERPRINT_RE.fullmatch(value.strip())
+    if match is None:
+        raise ValueError("decode_fingerprint must be a 64-digit SHA-256 hex digest")
+    return match.group(1).lower()
 
 
 def canonical_decode_fingerprint(path: Path) -> str:

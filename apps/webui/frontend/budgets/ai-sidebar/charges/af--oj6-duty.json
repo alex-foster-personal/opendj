@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 46360,
+  "measured_with_pr": 47057,
+  "sha": "c8e084e382",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16241 adds the OJ panel's duty line (OjDutyLine, its 3 s poll and the duties client) to the ai-sidebar surface; measured +697 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

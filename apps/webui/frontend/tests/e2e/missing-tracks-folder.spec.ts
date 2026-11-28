@@ -93,7 +93,7 @@ const BROKEN_TRACKS = [
 
 async function stubPerformanceApis(
 	page: Page,
-	options: { playlistsFail?: boolean } = {}
+	options: { playlistsFail?: boolean; missingTracksEmpty?: boolean } = {}
 ): Promise<void> {
 	await page.route('**/api/v1/**', (route) => route.abort());
 	await page.route('**/api/v1/preflight', (route) => route.fulfill({ json: PREFLIGHT_PASS }));
@@ -205,10 +205,22 @@ async function stubPerformanceApis(
 		})
 	);
 	await page.route('**/api/v1/reconcile/summary**', (route) =>
-		route.fulfill({ json: { total_tracks: 3, total_broken: 2, orphan_broken: 1, playlists: [] } })
+		route.fulfill({
+			json: {
+				total_tracks: 3,
+				total_broken: options.missingTracksEmpty ? 0 : 2,
+				orphan_broken: options.missingTracksEmpty ? 0 : 1,
+				playlists: []
+			}
+		})
 	);
 	await page.route('**/api/v1/reconcile/broken**', (route) =>
-		route.fulfill({ json: { total: 2, tracks: BROKEN_TRACKS } })
+		route.fulfill({
+			json: {
+				total: options.missingTracksEmpty ? 0 : 2,
+				tracks: options.missingTracksEmpty ? [] : BROKEN_TRACKS
+			}
+		})
 	);
 	await page.route('**/api/sets/recorder', (route) =>
 		route.fulfill({
@@ -303,7 +315,29 @@ test('Missing Tracks folder shows the broken count and is not a user playlist', 
 	await folder.click();
 	await expect(page.locator('.title-text', { hasText: 'Broken Alpha' })).toBeVisible();
 	await expect(page.locator('.title-text', { hasText: 'Broken Beta' })).toBeVisible();
+	await expect(page.getByTestId('missing-tracks-retention-explanation')).toContainText(
+		'Missing files are not auto-deleted'
+	);
 	expect(brokenRequests.some((url) => !url.includes('playlist_id'))).toBeTruthy();
+
+	await userRow.click();
+	await expect(page.getByTestId('missing-tracks-retention-explanation')).toHaveCount(0);
+});
+
+test('Missing Tracks explains retention when its query has no rows', async ({ page }) => {
+	await stubPerformanceApis(page, { missingTracksEmpty: true });
+	await page.goto('/performance');
+
+	const folder = page.getByTestId('playlist-missing-tracks');
+	await expect(folder).toBeVisible({ timeout: 45_000 });
+	await expect(folder.locator('.count')).toHaveText('0');
+	await folder.click();
+
+	await expect(page.getByTestId('missing-tracks-retention-explanation')).toContainText(
+		'Missing files are not auto-deleted'
+	);
+	await expect(page.getByTestId('track-table-empty-message')).toHaveText('no missing tracks');
+	await expect(page.locator('[data-testid="track-row"]')).toHaveCount(0);
 });
 
 test('Hide broken links does not empty the Missing Tracks folder or its rows', async ({ page }) => {

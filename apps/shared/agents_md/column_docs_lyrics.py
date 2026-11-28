@@ -8,7 +8,7 @@ so callers still read one map.
 
 Schema authority: ``apps/shared/state/migrations_v10.py`` (``_V10``), mirrored
 into the consolidated engine schema's ``lyrics`` domain.
-Design: ``(private path)`` D13.1 and D13.2.
+Design: ``private-path-redacted`` D13.1 and D13.2.
 
 -Claude
 """

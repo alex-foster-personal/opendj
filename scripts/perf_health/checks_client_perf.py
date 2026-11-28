@@ -1,4 +1,4 @@
-"""Check 5: future client-perf sink presence (Q5 in (private path), in flight)."""
+"""Check 5: future client-perf sink presence (Q5 in private-path-redacted, in flight)."""
 
 from __future__ import annotations
 

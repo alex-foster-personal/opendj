@@ -26,8 +26,9 @@ The directions differ in WHO ASKS FIRST.
 
 The predicate is affirmative on purpose: an empty tuple means every stamp
 column PARSED, which is a fact a caller can proceed on. "No exception was
-raised" is not (``.claude/rules/verification.md``).
+raised" is not (``private-path-redacted``).
 """
+
 from __future__ import annotations
 
 import json
@@ -41,52 +42,18 @@ from typing import Any
 
 from apps.shared.state import sync_stamp
 from apps.shared.state.ids import normalise_isrc
+from apps.shared.state.sync_stamp import NO_ORIGIN
+from apps.shared.state.sync_tables import SPEC_BY_TABLE, SYNC_TABLES, TableSpec
 
 # A row whose ``updated_at`` is NULL predates migration v6. ADR 04 c7 says it
 # syncs as epoch-old. This literal sorts before any real ISO8601 timestamp
 # under plain string comparison, which is the only ordering the protocol uses.
 EPOCH: str = "0000-01-01T00:00:00+00:00"
 
-# Same idea for a NULL origin: it must never win the tiebreak.
-NO_ORIGIN: str = ""
-
 
 class SyncProtocolError(ValueError):
     """A payload could not be read as this protocol. Never swallowed."""
 
-
-# ----- table specs -----------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class TableSpec:
-    """One table in the LWW sync set."""
-
-    name: str
-    pk: tuple[str, ...]
-
-
-# Order is the APPLY order and is FK-safe: parents before children. Callers
-# must not reorder without re-checking the REFERENCES clauses in
-# apps/shared/state/schema.py.
-SYNC_TABLES: tuple[TableSpec, ...] = (
-    TableSpec("tracks", ("stable_id",)),
-    # Immediately after its parent: lyric_verdict's only REFERENCES clause is
-    # to tracks(stable_id), so slot 1 keeps the parent adjacency the comment
-    # above describes.
-    TableSpec("lyric_verdict", ("stable_id",)),
-    TableSpec("playlists", ("playlist_id",)),
-    TableSpec("track_vendor_ids", ("stable_id", "vendor")),
-    TableSpec("track_fields", ("stable_id", "field_name")),
-    TableSpec("track_locations", ("location_id",)),
-    TableSpec("sync_policies", ("machine_id", "asset_kind")),
-    TableSpec("playlist_pins", ("machine_id", "playlist_id")),
-    # v12 (FBSYNC-01, ADR-0013). No REFERENCES clause, so its slot in the
-    # apply order is free; last keeps every existing table's rank unchanged.
-    TableSpec("feedback_pins", ("pin_id",)),
-)
-
-SPEC_BY_TABLE: dict[str, TableSpec] = {spec.name: spec for spec in SYNC_TABLES}
 
 # Where a table's LOGICAL identity is not its primary key, the natural key is
 # the tuple its partial UNIQUE indexes assert (ADR 08 point 1). Only
@@ -129,9 +96,7 @@ REGISTRY_TABLE: str = "machines"
 # The digest set: every table whose content must be byte-identical on two
 # converged peers. Tombstones are included -- a peer that has forgotten a
 # delete has diverged, and the digest is the only thing that would say so.
-DIGEST_TABLES: tuple[str, ...] = tuple(
-    sorted([spec.name for spec in SYNC_TABLES] + [MEMBERSHIP_TABLE])
-)
+DIGEST_TABLES: tuple[str, ...] = tuple(sorted([spec.name for spec in SYNC_TABLES] + [MEMBERSHIP_TABLE]))
 
 # Columns that carry sync semantics rather than domain data.
 UPDATED_AT: str = "updated_at"
@@ -153,12 +118,10 @@ SYNC_COLUMNS: tuple[str, ...] = (UPDATED_AT, ORIGIN_DEVICE_ID, DELETED_AT)
 def canonical_bytes(payload: Any) -> bytes:
     """Formatting-independent JSON bytes, matching the crate-sync precedent.
 
-    Mirrors ``apps.agentbox.crate_state._canonical_bytes`` so two digests in
+    Mirrors ``apps.shared.crate_state._canonical_bytes`` so two digests in
     this repo cannot disagree about what "canonical" means.
     """
-    return json.dumps(
-        payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
-    ).encode("utf-8")
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
 def nfc(value: str) -> str:
@@ -189,8 +152,8 @@ class StampFault:
     """One STORED value in a stamp column the protocol cannot order.
 
     Carries the value, not just a count, because the operator report and the
-    log line have to name the table, column and offending value rather
-    than report only a count; otherwise the repair is a guessing game.
+    log line have to name what is wrong (``tracks.updated_at =
+    '2026-07-24 16:37:42'``) or the repair is a guessing game.
     """
 
     table: str
@@ -201,9 +164,7 @@ class StampFault:
         return f"{self.table}.{self.column} = {self.value!r}"
 
 
-def stored_stamp_faults(
-    table: str, columns: Sequence[str], row: Sequence[Any]
-) -> tuple[StampFault, ...]:
+def stored_stamp_faults(table: str, columns: Sequence[str], row: Sequence[Any]) -> tuple[StampFault, ...]:
     """Every stamp column of this STORED row the protocol cannot order.
 
     Empty means every stamp column parsed. Callers proceed on that
@@ -221,9 +182,7 @@ def stored_stamp_faults(
     behind a per-row counter, so those still raise.
     """
     if len(columns) != len(row):
-        raise SyncProtocolError(
-            f"{table}: {len(columns)} columns declared but {len(row)} values read"
-        )
+        raise SyncProtocolError(f"{table}: {len(columns)} columns declared but {len(row)} values read")
     values = dict(zip(columns, row, strict=True))
     faults: list[StampFault] = []
     for column, value in values.items():
@@ -245,9 +204,7 @@ def stored_stamp_faults(
         if fallback is None:
             continue
         if not sync_stamp.is_orderable(str(fallback)):
-            faults.append(
-                StampFault(table=table, column=MODIFIED_AT, value=fallback)
-            )
+            faults.append(StampFault(table=table, column=MODIFIED_AT, value=fallback))
     return tuple(faults)
 
 
@@ -304,14 +261,10 @@ def _checked_value(table: str, column: str, value: Any, *, is_pk: bool) -> Any:
     return value
 
 
-def canonical_row(
-    table: str, columns: Sequence[str], row: Sequence[Any]
-) -> dict[str, Any]:
+def canonical_row(table: str, columns: Sequence[str], row: Sequence[Any]) -> dict[str, Any]:
     """One DB row as a column->scalar mapping, ready to hash or serialize."""
     if len(columns) != len(row):
-        raise SyncProtocolError(
-            f"{table}: {len(columns)} columns declared but {len(row)} values read"
-        )
+        raise SyncProtocolError(f"{table}: {len(columns)} columns declared but {len(row)} values read")
     keys = set(pk_columns(table))
     return {
         column: _checked_value(table, column, value, is_pk=column in keys)
@@ -322,15 +275,10 @@ def canonical_row(
 def canonical_values(table: str, values: Mapping[str, Any]) -> dict[str, Any]:
     """:func:`canonical_row` for a mapping that arrived off the wire."""
     keys = set(pk_columns(table))
-    return {
-        column: _checked_value(table, column, value, is_pk=column in keys)
-        for column, value in values.items()
-    }
+    return {column: _checked_value(table, column, value, is_pk=column in keys) for column, value in values.items()}
 
 
-def natural_keys(
-    table: str, values: Mapping[str, Any]
-) -> tuple[tuple[tuple[str, Any], ...], ...]:
+def natural_keys(table: str, values: Mapping[str, Any]) -> tuple[tuple[tuple[str, Any], ...], ...]:
     """Every (column, value) tuple that logically identifies this row.
 
     One entry per partial UNIQUE index whose columns are all non-NULL on
@@ -356,18 +304,15 @@ def encode_row_pk(values: Sequence[Any]) -> str:
     A canonical JSON array rather than a delimiter join, so a value that
     itself contains the delimiter cannot forge another row's key.
     """
-    return canonical_bytes([None if v is None else str(v) for v in values]).decode("utf-8")
+    return sync_stamp.encode_row_pk(values)
 
 
 def decode_row_pk(raw: str) -> tuple[str | None, ...]:
     """Inverse of :func:`encode_row_pk`."""
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise SyncProtocolError(f"row_pk {raw!r} is not canonical JSON: {exc}") from exc
-    if not isinstance(parsed, list):
-        raise SyncProtocolError(f"row_pk {raw!r} is not a JSON array")
-    return tuple(None if item is None else str(item) for item in parsed)
+        return sync_stamp.decode_row_pk(raw)
+    except sync_stamp.SyncStampError as exc:
+        raise SyncProtocolError(str(exc)) from exc
 
 
 # ----- schema introspection ---------------------------------------------------
@@ -431,8 +376,7 @@ def _declared_columns(conn: sqlite3.Connection, table: str) -> tuple[str, ...]:
     rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
     if not rows:
         raise SyncProtocolError(
-            f"table {table!r} does not exist; the DB is below migration v6 "
-            f"(see specs/design_decision_05.md)"
+            f"table {table!r} does not exist; the DB is below migration v6 (see private-path-redacted)"
         )
     return tuple(str(row[1]) for row in rows)
 
@@ -462,9 +406,7 @@ def lww_key(values: Mapping[str, Any], *, table: str | None = None) -> tuple[str
             modified_at = values.get(MODIFIED_AT)
             if modified_at is not None:
                 return (
-                    canonical_timestamp(
-                        TRACK_FIELDS_TABLE, MODIFIED_AT, modified_at
-                    ),
+                    canonical_timestamp(TRACK_FIELDS_TABLE, MODIFIED_AT, modified_at),
                     NO_ORIGIN if origin is None else str(origin),
                 )
         return (
@@ -523,20 +465,16 @@ def validate_hash_pending_row(table: str, values: Mapping[str, Any], flagged: bo
     if not flagged:
         return
     if table != "tracks":
-        raise SyncProtocolError(
-            f"{table}: hash_pending may only be set on tracks rows, not {table!r}"
-        )
+        raise SyncProtocolError(f"{table}: hash_pending may only be set on tracks rows, not {table!r}")
     digest = values.get("content_hash")
     if digest is not None and str(digest).strip():
         raise SyncProtocolError(
-            f"tracks row {values.get('stable_id')!r}: hash_pending=true "
-            f"with a non-empty content_hash is forbidden"
+            f"tracks row {values.get('stable_id')!r}: hash_pending=true with a non-empty content_hash is forbidden"
         )
     audio_digest = values.get("audio_hash")
     if audio_digest is not None and str(audio_digest).strip():
         raise SyncProtocolError(
-            f"tracks row {values.get('stable_id')!r}: hash_pending=true "
-            f"with a non-empty audio_hash is forbidden"
+            f"tracks row {values.get('stable_id')!r}: hash_pending=true with a non-empty audio_hash is forbidden"
         )
     if not is_hash_pending_candidate(table, values):
         raise SyncProtocolError(

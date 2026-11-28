@@ -22,8 +22,11 @@ def record_hash_duplicate(
 ) -> bool:
     """Record one content duplicate (same ``audio_hash``, different paths).
 
-    Returns True only when a new cluster or alias row was written. Idempotent
-    when the pair is already linked under rationale ``audio_hash``.
+    Writes the cluster header plus one alias row per member: the canonical
+    (the existing member) as a self-alias (alias == canonical) when the cluster
+    is created, and the new member. Review and apply readers skip the
+    self-alias. Returns True only when a new cluster or alias row was written.
+    Idempotent when the pair is already linked under rationale ``audio_hash``.
     """
     if not audio_hash or new_stable_id == existing_stable_id:
         return False
@@ -38,6 +41,12 @@ def record_hash_duplicate(
             (existing_stable_id, existing_path, _AUDIO_HASH_RATIONALE),
         )
         cluster_id = int(cur.lastrowid or 0)
+        conn.execute(
+            "INSERT OR IGNORE INTO track_aliases "
+            "(alias_stable_id, alias_path, cluster_id, canonical_stable_id, similarity) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (existing_stable_id, existing_path, cluster_id, existing_stable_id, _AUDIO_HASH_SIMILARITY),
+        )
     conn.execute(
         "INSERT OR REPLACE INTO track_aliases "
         "(alias_stable_id, alias_path, cluster_id, canonical_stable_id, similarity) "

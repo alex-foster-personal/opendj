@@ -7,7 +7,8 @@
  * buffering and no HTTP, and the emitter is the opposite.
  */
 
-import { TRIM_MAX_GAIN } from '$lib/player/constants';
+import { trimGainFromKnob } from '$lib/rb/trim-law';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
 import { isMasterMuted } from '$lib/player/master-mute.svelte';
 import { autoGainLinear } from '$lib/rb/auto-gain.svelte';
 import type { DeckId } from '$lib/rb/deck-slots';
@@ -72,7 +73,7 @@ export const SILENCE_GAIN_EPSILON = 1e-4;
  * STILL NOT GATED: EQ. Three knobs fully cut also silences a channel, but the
  * EQ is dB shelving rather than a linear multiplier, so "cut enough to be
  * silent" is a genuine threshold and this refuses to invent one. Consequence
- * while it stays open, recorded in `(private path)`: a deck killed
+ * while it stays open, recorded in `private-path-redacted`: a deck killed
  * purely on EQ still accrues `audible_s`.
  */
 
@@ -89,6 +90,9 @@ function _crossfaderGain(assign: CrossfaderAssign, x: number): number {
 	if (assign === 'A') return Math.cos((x * Math.PI) / 2);
 	return Math.cos(((1 - x) * Math.PI) / 2);
 }
+
+/** The same law, for readers outside this module (LINK-44 deck ON AIR tag). */
+export const crossfaderGain = _crossfaderGain;
 
 /**
  * Decks the `?extroute=` experiment wires straight to a USB output pair.
@@ -145,7 +149,8 @@ export function masterPathGain(
 	const channel = state.mixer.channels[deckId];
 	// The trim stage as heard: the TRIM knob times the deck's auto gain, which
 	// can move a deck by up to 12 dB either way (AUTOGAIN-02).
-	const chain = channel.trim * TRIM_MAX_GAIN * autoGainLinear(deckId) * channel.fader;
+	const chain =
+		trimGainFromKnob(channel.trim, uiPrefs.trim_range_db) * autoGainLinear(deckId) * channel.fader;
 	// A routed deck leaves at the fader; crossfader and master are not its path.
 	if (routedDecks.has(deckId)) return chain;
 	// Unmapped, but external routing is live: headphone monitor only.

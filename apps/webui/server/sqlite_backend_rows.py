@@ -7,6 +7,7 @@ import json
 import logging
 import sqlite3
 import threading
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,7 +19,6 @@ from apps.shared.state.writer import StateWriter
 from .analysis_overlay import lane_owned_fields as _lane_owned_fields
 from .analysis_overlay import selection_tag as _selection_tag
 from .backend import (
-    AppliedState,
     BackendError,
     ConflictError,
     NotFoundError,
@@ -26,7 +26,7 @@ from .backend import (
     Provenance,
     Track,
     TrackFilter,
-    applied_state_of,
+    TrackUpdate,
     resolve_auto_gain_user_db_write,
     resolve_grid_flag_dismissed_write,
     resolve_tempo_pref_write,
@@ -85,7 +85,12 @@ _EAV_FIELDS: tuple[str, ...] = (
     # Issue #10029: the file's own year and record label (Year and Label columns).
     "year",
     "label",
+    "composer",
 )
+
+# Issue #7880: a user's own title or artist lives in track_effective too. Read
+# only when the user set one, so a track's provenance gains no tracks-row copy.
+_USER_ONLY_FIELDS: tuple[str, ...] = ("title", "artist")
 
 _TRACKS_PROJECTION = (
     "SELECT stable_id, title, artists_json, album, "
@@ -248,6 +253,50 @@ def _delete_graph_pairing(
     )
 
 
+def _update_graph_pairing_notes(
+    conn: sqlite3.Connection,
+    pairing_id: str,
+    notes: str | None,
+    *,
+    expected_etag: str,
+    writer: StateWriter,
+) -> Pairing:
+    """CAS-replace the notes of one graph edge addressed by its derived pairing id.
+
+    The edge's source and confidence are carried through unchanged, so a CLI
+    edge keeps its provenance; only notes and ``modified_at`` move.
+    """
+    rows = conn.execute(
+        "SELECT from_stable_id, to_stable_id, direction, source, "
+        "notes, created_at, modified_at, snapshot_json, confidence FROM pairings"
+    ).fetchall()
+    match = next((row for row in rows if _pairing_id(row[0], row[1], row[2]) == pairing_id), None)
+    if match is None:
+        raise NotFoundError(f"pairing not found: {pairing_id}")
+    existing = _row_to_pairing(tuple(match))
+    current = compute_etag(existing.pairing_id, existing.updated_at)
+    if strip_quotes(current) != strip_quotes(expected_etag):
+        raise ConflictError(
+            current={"pairing_id": existing.pairing_id, "updated_at": existing.updated_at},
+            etag=current,
+        )
+    PairingsRepo(conn, ensure_schema=False, writer=writer).add(
+        match[0],
+        match[1],
+        direction=match[2],
+        source=match[3],
+        notes=notes,
+        confidence=match[8],
+    )
+    stored = conn.execute(
+        "SELECT from_stable_id, to_stable_id, direction, source, "
+        "notes, created_at, modified_at, snapshot_json FROM pairings "
+        "WHERE from_stable_id=? AND to_stable_id=? AND direction=?",
+        (match[0], match[1], match[2]),
+    ).fetchone()
+    return _row_to_pairing(tuple(stored))
+
+
 def _served_key(value: Any) -> str | None:
     """A stored key as every reader sees it: text, then canonical Camelot.
 
@@ -271,6 +320,31 @@ def _tag_year_and_label(year: Any, label: Any) -> tuple[int | None, str | None]:
     return clean_year, clean_label
 
 
+def _flat_artist(artists_json: str | None) -> str | None:
+    """A stored artist list as the flat facade's one string."""
+    if not artists_json:
+        return None
+    try:
+        decoded = json.loads(artists_json)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if isinstance(decoded, list) and decoded:
+        # Join multi-artist values with ", " for the flat facade.
+        return ", ".join(str(a) for a in decoded if a)
+    if isinstance(decoded, str):
+        return decoded
+    return None
+
+
+def _effective_title_and_artist(row: sqlite3.Row, fields: dict[str, EffectiveField]) -> tuple[str | None, str | None]:
+    """The user's own title and artist (issue #7880) when set, else the ``tracks`` row's."""
+    own_title = fields.get("title")
+    own_artist = fields.get("artist")
+    title = str(own_title.value) if own_title is not None else row["title"]
+    artists_json = json.dumps(own_artist.value) if own_artist is not None else row["artists_json"]
+    return title, _flat_artist(artists_json)
+
+
 def _row_to_track(
     row: sqlite3.Row,
     fields: dict[str, EffectiveField],
@@ -279,18 +353,7 @@ def _row_to_track(
 
     ``fields`` maps ``field_name -> (value, source, confidence, modified_at)``.
     """
-    artist: str | None = None
-    artists_json = row["artists_json"]
-    if artists_json:
-        try:
-            decoded = json.loads(artists_json)
-            if isinstance(decoded, list) and decoded:
-                # Join multi-artist values with ", " for the flat facade.
-                artist = ", ".join(str(a) for a in decoded if a)
-            elif isinstance(decoded, str):
-                artist = decoded
-        except (json.JSONDecodeError, TypeError):
-            artist = None
+    title, artist = _effective_title_and_artist(row, fields)
 
     def _val(name: str) -> Any:
         view = fields.get(name)
@@ -359,7 +422,7 @@ def _row_to_track(
 
     return Track(
         stable_id=row["stable_id"],
-        title=row["title"],
+        title=title,
         artist=artist,
         album=row["album"],
         duration_ms=row["duration_ms"],
@@ -404,7 +467,8 @@ def _fetch_fields(
     Returns ``{stable_id: {field_name: EffectiveField}}``.
 
     Two sources, one function. The ordinary EAV fields
-    (:data:`_EAV_FIELDS`) come from ``track_fields`` as they always have.
+    (:data:`_EAV_FIELDS`) come from the ``track_effective`` view, which is
+    ``track_fields`` with the user's own value (issue #7880) in front.
     The LANE-OWNED fields (``bpm``, ``key``, ``loudness_lufs``,
     ``loudness_dbtp``, ``key_change_count``, ``tempo_change_count``) come
     from :func:`apps.analysis.selection.effective_fields`, which reads
@@ -413,6 +477,9 @@ def _fetch_fields(
     own cannot leave the rekordbox value showing, and an own lane with no
     record shows ``status: missing`` rather than silently falling back --
     which is the substitution native-analysis v1 exists to remove.
+
+    A user's own value (``origin = 'user'``) is applied after the lane
+    overlay, so it beats both the imported and the analysed value.
 
     Nothing here writes. An own value never reaches ``track_fields`` or
     ``track_field_history``.
@@ -423,25 +490,27 @@ def _fetch_fields(
     # Use chunked IN (...) to avoid SQLite's default 999 variable cap.
     chunk = 500
     eav_placeholders = ",".join("?" * len(_EAV_FIELDS))
+    user_only_placeholders = ",".join("?" * len(_USER_ONLY_FIELDS))
+    user_fields: dict[str, dict[str, EffectiveField]] = {}
     for i in range(0, len(stable_ids), chunk):
         sub = stable_ids[i : i + chunk]
         placeholders = ",".join("?" * len(sub))
         sql = (
             f"SELECT stable_id, field_name, value_json, source, confidence, "
-            f"       modified_at "
-            f"FROM track_fields "
+            f"       modified_at, origin "
+            f"FROM track_effective "
             f"WHERE stable_id IN ({placeholders}) "
-            f"  AND field_name IN ({eav_placeholders}) "
-            f"  AND deleted_at IS NULL"
+            f"  AND (field_name IN ({eav_placeholders}) "
+            f"       OR (origin = 'user' AND field_name IN ({user_only_placeholders})))"
         )
-        for row in conn.execute(sql, (*sub, *_EAV_FIELDS)):
+        for row in conn.execute(sql, (*sub, *_EAV_FIELDS, *_USER_ONLY_FIELDS)):
             sid = row["stable_id"]
             fname = row["field_name"]
             try:
                 value = json.loads(row["value_json"])
             except (json.JSONDecodeError, TypeError):
                 value = row["value_json"]
-            out[sid][fname] = EffectiveField(
+            field = EffectiveField(
                 value=value,
                 source=row["source"],
                 confidence=row["confidence"],
@@ -449,9 +518,16 @@ def _fetch_fields(
                 status="ok",
                 reason=None,
             )
+            out[sid][fname] = field
+            if row["origin"] == "user":
+                user_fields.setdefault(sid, {})[fname] = field
 
     for sid, lane_fields in _lane_owned_fields(conn, stable_ids).items():
         out[sid].update(lane_fields)
+    # The user's own value beats the analysed one too (issue #7880): the lane
+    # overlay above picks the analysed layer, so the user value goes on last.
+    for sid, own in user_fields.items():
+        out[sid].update(own)
     return out
 
 
@@ -524,14 +600,17 @@ def _field_writes(current: Track, patch: dict[str, Any]) -> dict[str, Any]:
     return writes
 
 
-def _applied_state_in_txn(conn: sqlite3.Connection, stable_ids: list[str]) -> dict[str, AppliedState]:
-    """Each written track's ETag and tag set, read on the writing connection BEFORE its COMMIT."""
-    out: dict[str, AppliedState] = {}
-    for stable_id in stable_ids:
+def _tracks_after_write_in_txn(conn: sqlite3.Connection, updates: Sequence[TrackUpdate]) -> list[Track]:
+    """Each result row as the batch write would return it, still inside the writing transaction."""
+    rows: list[Track] = []
+    for update in updates:
         row = conn.execute(
             "SELECT stable_id, stable_id_tier, title, artists_json, album, isrc, "
             "duration_ms, file_path, content_hash, created_at, updated_at FROM tracks WHERE stable_id = ?",
-            (stable_id,),
+            (update.stable_id,),
         ).fetchone()
-        out[stable_id] = applied_state_of(_row_to_track(row, _fetch_fields(conn, [stable_id]).get(stable_id, {})))
-    return out
+        if row is None:
+            raise NotFoundError(f"track not found: {update.stable_id}")
+        fields = _fetch_fields(conn, [update.stable_id])
+        rows.append(_row_to_track(row, fields.get(update.stable_id, {})))
+    return rows

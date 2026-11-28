@@ -1,7 +1,7 @@
 """Canonical :class:`AnalysisRecord` dataclass + JSON (de)serialisation.
 
 Schema followed 06-CONTEXT §D2 verbatim through v1; native-analysis v1
-(`(private path)` section 3, "Record") adds the v2 half:
+(`private-path-redacted` section 3, "Record") adds the v2 half:
 producer identity, versioning, a decode fingerprint, and per-lane results.
 Round-trip stable through :meth:`to_json` / :meth:`from_json`; datetimes
 normalise to trailing ``Z``.

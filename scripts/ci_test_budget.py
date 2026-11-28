@@ -14,7 +14,7 @@ selected module by its distance from the change (scripts/ci_test_selection_rules
 recorded seconds ascending, and keeps the nearest until the budget is spent; the rest wait for
 the nightly full suite and the trunk checkpoint, which reverts what escapes.
 
-Requirements ((private path), ADR-NEW-hard-cap-per-run.md):
+Requirements (private-path-redacted, ADR-NEW-hard-cap-per-run.md):
   ✔︎ ✅ 🎯 A selection under budget is returned unchanged.
       [if] planned <= budget and any module is dropped [then ⛔️]
   ✔︎ ✅ 🎯 Over budget, weak-link modules are dropped heaviest first, in drop_order, until it fits.
@@ -295,7 +295,7 @@ def fit_hard(
     other module is exempt.
 
     `must_keep` is the derived-block guards scripts/ci_derived_inputs.py pinned: PR #10671
-    (Tue 10 Nov 2026) dropped the pinned (private path) on cost and main went red.
+    (Tue 10 Nov 2026) dropped the pinned private-path-redacted on cost and main went red.
     Distance 0 is the change itself and its `CI-Tests:` declarations (CIPAR-12868): once #12392
     made every always-run guard must-keep, must-keep alone planned 13.02 of 13 runner-min and the
     cap dropped the PR's own tests in 5 of 6 such runs (runs 43068372137, 43088730391). The run

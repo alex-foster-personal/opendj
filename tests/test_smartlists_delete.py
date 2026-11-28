@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -17,6 +18,15 @@ from tests.test_smartlists_route import (
 pytest_plugins = ["tests.test_smartlists_route"]
 
 
+def _events_after(path, cursor=0):
+    conn = sqlite3.connect(str(path))
+    try:
+        rows = conn.execute("SELECT id, kind, payload_json FROM events WHERE id > ? ORDER BY id", (cursor,)).fetchall()
+        return [(event_id, kind, json.loads(payload)) for event_id, kind, payload in rows]
+    finally:
+        conn.close()
+
+
 @pytest.mark.requirement("LIBM-83")
 def test_delete_smartlist_create_delete_list_absent(client, state_db_path):
     """[if] DELETE on an existing smartlist [then] 204 and absent from list/GET.
@@ -24,9 +34,12 @@ def test_delete_smartlist_create_delete_list_absent(client, state_db_path):
     [if] delete succeeds [then] the row is gone from list, GET, and table, [else stop].
     """
     sid = _create_smartlist(state_db_path, "deletable", _BPM_RULE)
+    cursor = _events_after(state_db_path)[-1][0]
     r = client.delete(f"/api/v1/smartlists/{sid}")
     assert r.status_code == 204
     assert r.content == b""
+    events = _events_after(state_db_path, cursor)
+    assert [(kind, payload) for _, kind, payload in events] == [("smartlist.delete", {"id": sid, "name": "deletable"})]
 
     listed = client.get("/api/v1/smartlists")
     assert listed.status_code == 200
@@ -57,14 +70,16 @@ def test_delete_smartlist_create_delete_list_absent(client, state_db_path):
 
 
 @pytest.mark.requirement("LIBM-83")
-def test_delete_smartlist_unknown_id_404(client):
+def test_delete_smartlist_unknown_id_404(client, state_db_path):
     """[if] DELETE on unknown id [then] 404 SMARTLIST_NOT_FOUND.
 
     [if] DELETE targets an id with no row [then] 404 SMARTLIST_NOT_FOUND, [else stop].
     """
+    before = _events_after(state_db_path)
     r = client.delete("/api/v1/smartlists/nope")
     assert r.status_code == 404
     assert r.json()["detail"]["code"] == "SMARTLIST_NOT_FOUND"
+    assert _events_after(state_db_path) == before
 
 
 @pytest.mark.requirement("LIBM-83")

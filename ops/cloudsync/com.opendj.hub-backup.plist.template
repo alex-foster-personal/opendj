@@ -4,7 +4,7 @@
      launchd has no time zone field: this fires at the StartCalendarInterval
      Hour:Minute rendered below in HOST-LOCAL time, where the systemd timer
      fires in UTC.
-     Runbook: (private path) -->
+     Runbook: private-path-redacted -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>

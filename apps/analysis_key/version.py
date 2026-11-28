@@ -15,8 +15,8 @@ canonicalizer, and `no_tonal_center`. It is model-FREE: no third-party weights
 of any kind, so `uses_model=False` and `model_sha256=None` on every record it
 writes.
 
-The upgraded shipping producer `specs/native-analysis-v1.md` section 5 names --
-24 key templates fitted on an AGREE calibration bucket, with an HPCP-style
+The upgraded shipping producer `private-path-redacted` section 5 names --
+24 key templates fitted on our own library's AGREE bucket, with an HPCP-style
 front end -- is rung (a)/(b) of the classical upgrade and is NOT here: its
 fitting procedure is `nav1-key-r0`'s deliverable and is tracked in issue #1601.
 When it lands, it changes the values this producer emits, which is a MINOR bump

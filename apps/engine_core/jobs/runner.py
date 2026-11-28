@@ -547,7 +547,9 @@ class JobRunner:
             return
         # Stops _run racing us to a status it is no longer entitled to write.
         worker.cancelled = True
-        outcome = await asyncio.to_thread(reap, worker.identity)
+        # The runner still owns worker.proc here, so the pin is valid only for
+        # this live-handle cleanup call; persisted recovery has no such proof.
+        outcome = await asyncio.to_thread(reap, worker.identity, pinned=True)
         await worker.proc.wait()
         log.info("shutdown reaped the worker for job %s: %s", job_id, outcome)
 
@@ -570,7 +572,9 @@ class JobRunner:
         if worker is None:
             return self.store.finish(job_id, "unknown", error=ORPHANED_WORKER_ERROR)
         worker.cancelled = True
-        outcome = await asyncio.to_thread(reap, worker.identity)
+        # The runner still owns worker.proc here, so the pin is valid only for
+        # this live-handle cleanup call; persisted recovery has no such proof.
+        outcome = await asyncio.to_thread(reap, worker.identity, pinned=True)
         # Reaps OUR zombie: the pgid a dead leader still holds is released
         # only once somebody waits on it, and this is that somebody.
         await worker.proc.wait()

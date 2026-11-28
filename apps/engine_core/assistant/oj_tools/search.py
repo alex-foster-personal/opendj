@@ -44,8 +44,18 @@ MAX_RATING: int = 5
 
 
 # ----- helpers ------------------------------------------------------------
+def _loadable(row: dict[str, Any]) -> bool:
+    """Whether a deck can load the track on this computer: its file is here, or a cloud copy exists.
+
+    Most of a large library may be on another machine (on silver, Mon 16 Nov 2026,
+    2,516 of 16,082 tracks were playable), so without this the model proposes
+    loads the engine then refuses with CLOUD_ASSET_UNAVAILABLE.
+    """
+    return row.get("file_availability") == "present" or bool(row.get("has_remote_copy"))
+
+
 def _compact(row: dict[str, Any]) -> dict[str, Any]:
-    return {name: row[name] for name in ROW_FIELDS if name in row}
+    return {**{name: row[name] for name in ROW_FIELDS if name in row}, "loadable": _loadable(row)}
 
 
 def _filters(args: dict[str, Any]) -> dict[str, Any]:
@@ -93,7 +103,8 @@ TOOLS: tuple[ToolSpec, ...] = (
             "artist, genre, comments, notes, tags and lyrics. Any filter (bpm_min, bpm_max, key, "
             "tag, rating_min) lists tracks matching every filter, with q then matching title or "
             "artist. Answers {route, items, more}; each item has stable_id, title, artist, bpm, "
-            "key, rating, tags, genre, duration_ms. Use track_get for one whole track. "
+            "key, rating, tags, genre, duration_ms and loadable. Only offer to load a track whose "
+            "loadable is true: the others are not on this computer. Use track_get for one whole track. "
             "CLI: opendj api GET '/api/v1/search?q=...' or '/api/v1/tracks?bpm_min=...'; "
             "MCP: app_state with the same path."
         ),

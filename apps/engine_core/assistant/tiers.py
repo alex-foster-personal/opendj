@@ -1,4 +1,4 @@
-"""Per-turn tier chooser for the agent loop ((private path), P3).
+"""Per-turn tier chooser for the agent loop (private-path-redacted, P3).
 
 Rule-first, no network. :func:`choose_tier` implements
 :data:`~apps.engine_core.assistant.agent_contract.ChooseTier`:
@@ -40,7 +40,9 @@ MODEL_ENV: str = "MDT_ASSISTANT_MODEL"
 #: 1,048,576-token context. NOT guessed from the product name: OpenRouter's
 #: slugs invert Google's marketing order (gemini-3.7-flash, not
 #: gemini-flash-3.7) and a wrong slug is a 404 on every single request.
-DEFAULT_MODEL: str = "google/gemini-3.7-flash"
+DEFAULT_MODEL: str = "deepseek/deepseek-v4.1-flash-1017"
+#: Since Wed 18 Nov 2026 the default is DeepSeek V4.1 Flash (the owner's ask, OJ backlog B8);
+#: the per-machine choice and its list live in model_choice.py. Gemini above stays one choice away.
 
 FAST_MODEL_ENV: str = "MDT_ASSISTANT_FAST_MODEL"
 THINK_MODEL_ENV: str = "MDT_ASSISTANT_THINK_MODEL"

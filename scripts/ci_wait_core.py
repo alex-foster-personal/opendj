@@ -212,7 +212,7 @@ def _all_passing(latest: dict[str, dict]) -> bool:
     with conclusion `failure`, `timed_out`, `cancelled`, `action_required`,
     or `stale`, and treating any of those as success would recreate this
     primitive's own defect in a new place -- exactly the illustration named
-    in `(private path)`, "a run conclusion tested for
+    in `private-path-redacted`, "a run conclusion tested for
     not-failure ... cancelled, skipped, timed_out, neutral and stale all
     count as passes" (found in review, PR #1685 thread r3976173912). Reuses
     `scripts.trunk_job_verdict_core`'s PASSING/FAILING conclusion vocabulary

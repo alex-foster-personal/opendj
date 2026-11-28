@@ -12,6 +12,8 @@
 //   if midiLabelStatus(pending prompt, MIDI turned off) is amber then broken
 //   if requestMidiAccess failure leaves midiUi.lastError null then broken
 //   if two toggleMidiPanel calls don't restore panelOpen then broken
+//   if a mapped device row shows no installed/built-in chip, or an unmapped one shows one, then broken
+//   if a row whose installed map shadows a builtin does not say so then broken
 
 import assert from 'node:assert/strict';
 import { after, before, mock, test } from 'node:test';
@@ -20,6 +22,7 @@ import { resolve } from 'node:path';
 
 import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { loadSvelteSsrModule } from './load-svelte-ssr.mjs';
 
 const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -600,4 +603,65 @@ test('MidiPanel supports expanded 70vw and floating width modes', async () => {
 	assert.match(panel, /data-width-mode=\{midiUi\.widthMode\}/);
 	assert.match(panel, /toggleMidiPanelExpanded/);
 	assert.match(panel, /floatMidiPanel/);
+});
+
+function _device(id, over) {
+	return {
+		id,
+		name: id,
+		manufacturer: '',
+		mapVendor: null,
+		hasOutput: false,
+		mapTier: null,
+		shadowsBuiltin: false,
+		shadowedVendor: null,
+		maxDeck: null,
+		...over
+	};
+}
+
+function _rows(body) {
+	return body.split('class="device-row').slice(1);
+}
+
+test('a device row shows its map tier chip and names a shadowed builtin map', async () => {
+	const ENTRY = [
+		"export { default as DeviceList } from '$lib/components/rb/midi/MidiDeviceList.svelte';",
+		"export { midiState } from '$lib/rb/midi/midi-state.svelte';",
+		"export { uiPrefs } from '$lib/rb/prefs.svelte';",
+		"export { render } from 'svelte/server';"
+	].join('\n');
+	const mod = await loadSvelteSsrModule(ENTRY);
+	mod.midiState.devices = [
+		_device('Remapped FLX4', {
+			mapVendor: 'OpenDJ Installed',
+			mapTier: 'installed',
+			shadowsBuiltin: true,
+			shadowedVendor: 'Pioneer DJ'
+		}),
+		_device('DDJ-400', { mapVendor: 'Pioneer DJ', mapTier: 'builtin' }),
+		_device('Acme Pad', {}),
+		_device('Acme Pad duplicate', { name: 'Acme Pad' })
+	];
+	try {
+		const [remapped, builtin, unmapped] = _rows(mod.render(mod.DeviceList).body);
+		assert.match(remapped, />installed</);
+		assert.match(remapped, /shadowing the built-in Pioneer DJ map/);
+		assert.match(builtin, />built-in</);
+		assert.doesNotMatch(builtin, /shadowing/);
+		assert.doesNotMatch(unmapped, />(installed|built-in)</);
+		assert.doesNotMatch(unmapped, /shadowing/);
+		mod.uiPrefs.midi_ignored_ports = ['Remapped FLX4', 'Acme Pad'];
+		const ignoredRows = _rows(mod.render(mod.DeviceList).body);
+		assert.match(ignoredRows[0], /Ignored/);
+		assert.match(ignoredRows[0], /aria-pressed="true"/);
+		assert.match(ignoredRows[2], /Ignored/);
+		assert.match(ignoredRows[3], /Ignored/);
+		assert.match(ignoredRows[2], /learn-log rows remain visible/);
+		assert.match(ignoredRows[1], />Ignore</);
+		assert.match(ignoredRows[1], /aria-pressed="false"/);
+	} finally {
+		mod.uiPrefs.midi_ignored_ports = [];
+		mod.midiState.devices = [];
+	}
 });

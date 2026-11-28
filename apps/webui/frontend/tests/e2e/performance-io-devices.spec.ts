@@ -14,12 +14,13 @@
 // hanging device API cannot be produced any other way on a healthy machine.
 import { expect, test, type Page } from '@playwright/test';
 
-type Listed = { id: string; label: string };
+type Listed = { id: string; label: string; physical_id?: string | null };
 type Access = {
 	status: string;
 	action: string;
 	message: string | null;
 	detail: string | null;
+	output_pinning: boolean;
 	notices: string[];
 };
 
@@ -203,6 +204,66 @@ test('the engine parity route returns the same device list the panel shows', asy
 	expect(fromRoute.outputs).toEqual(shown.outputs);
 	expect(fromRoute.inputs).toEqual(shown.inputs);
 	expect(fromRoute.device_access.status).toBe(shown.device_access.status);
+});
+
+test('a same-physical-output pick is refused with a correction and a valid pair recovers', async ({
+	page
+}) => {
+	await bootPerformance(page);
+	const initial = await headphones(page);
+	test.skip(!initial.device_access.output_pinning, 'output pinning is unavailable on this browser');
+	const physical = new Map<string, Listed>();
+	for (const output of initial.outputs) physical.set(output.physical_id ?? output.id, output);
+	test.skip(physical.size < 2, 'fewer than two distinct physical outputs are available');
+	const [main, cue] = [...physical.values()];
+	const panel = await openIo(page);
+	await panel.getByLabel('master output device').selectOption(main.id);
+	await expect.poll(async () => (await headphones(page)).device_access.status).toBe('listed');
+	await expect
+		.poll(async () =>
+			page.evaluate(
+				() =>
+					window.musicDjToolsPerformance!.query().mixer.headphones.selected_master_output_device_id
+			)
+		)
+		.toBe(main.id);
+	await panel.getByLabel('headphone output device').selectOption(cue.id);
+	await expect.poll(async () => (await headphones(page)).outputs.length).toBeGreaterThan(0);
+	await expect
+		.poll(async () =>
+			page.evaluate(
+				() => window.musicDjToolsPerformance!.query().mixer.headphones.selected_output_device_id
+			)
+		)
+		.toBe(cue.id);
+
+	await panel.getByLabel('headphone output device').selectOption(main.id);
+	await expect(panel.locator('[data-io-routing-refusal]')).toContainText('Pick another CUE device');
+	await expect(panel.locator('.toast.warn')).toContainText('Pick another CUE device');
+	const refused = await page.evaluate(
+		() => window.musicDjToolsPerformance!.query().mixer.headphones
+	);
+	expect(refused.selected_output_device_id).toBe(cue.id);
+	expect(refused.output_mode).toBe('two_outputs');
+	expect(refused.routes.cue.state).toBe('selected');
+
+	await panel.getByLabel('master output device').selectOption(cue.id);
+	await expect(panel.locator('[data-io-routing-refusal]')).toContainText(
+		'Pick another MAIN device'
+	);
+	const reverseRefused = await page.evaluate(
+		() => window.musicDjToolsPerformance!.query().mixer.headphones
+	);
+	expect(reverseRefused.selected_master_output_device_id).toBe(main.id);
+	expect(reverseRefused.routes.master.state).toBe('selected');
+
+	await panel.getByLabel('master output device').selectOption(main.id);
+	await expect(panel.locator('[data-io-routing-refusal]')).toHaveCount(0);
+	await expect
+		.poll(async () =>
+			page.evaluate(() => window.musicDjToolsPerformance!.query().mixer.headphones.routing_refusal)
+		)
+		.toBeNull();
 });
 
 test.describe('fault injection: a device API that cannot be asked', () => {

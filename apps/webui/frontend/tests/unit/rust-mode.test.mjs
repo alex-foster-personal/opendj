@@ -3,8 +3,9 @@
  *
  * Regression lines:
  * - if the default choice is anything but Web Audio in a browser tab or Tauri
- *   then broken; if it is anything but Rust inside the Electron shell then
- *   broken (Fri 9 Oct 2026); an explicit or stored choice outranks either
+ *   then broken; inside the Electron shell it is Web Audio until the Rust
+ *   engine has stem and cue parity, then Rust (#14905, Fri 13 Nov 2026); an
+ *   explicit or stored choice outranks either
  * - if a choice made inside Electron is kept only in localStorage then broken:
  *   the engine's port, so the page's origin, changes each launch (Codex
  *   4236763903); the shell's saved choice must outrank it
@@ -35,6 +36,9 @@
  * - if an unload reaches the engine carrying refuseIfMaster then broken: the
  *   page enforces it, odj-audio refuses the flag, and a replace load onto an
  *   occupied deck fails (Fri 13 Nov 2026)
+ * - if master cue, mono split, master mono or the attenuator runs its Web Audio
+ *   setter in Rust mode then broken: the UI would report a change the native
+ *   output never makes (#16037); each must be refused by name
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -108,9 +112,11 @@ test('Web Audio stays the default; ?engine= chooses and outranks the stored choi
 	assert.throws(() => m.readEngineChoice('', 'bogus'), /engine=bogus is not one of/);
 });
 
-test('Rust is the default inside the Electron shell only; a choice outranks it', () => {
+test('Rust is the default inside the Electron shell only, once it has stem and cue parity; a choice outranks it', () => {
 	const electron = { opendjShell: { kind: 'electron', version: 1 } };
-	assert.equal(m.defaultEngineChoice(electron), 'rust');
+	// #14905: Web Audio until RUST_PARITY_REQUIRED is empty (rust-mode-default-choice.test.mjs).
+	assert.equal(m.defaultEngineChoice(electron), 'webaudio');
+	assert.equal(m.defaultEngineChoice(electron, new Set()), 'rust');
 	assert.equal(m.defaultEngineChoice({}), 'webaudio');
 	assert.equal(m.defaultEngineChoice({ __TAURI_INTERNALS__: {} }), 'webaudio');
 	// A bridge that is not the Electron one is not Electron.
@@ -183,6 +189,8 @@ test('no command is both forwarded and refused', () => {
 	// Positive control: the sets are populated, so an empty overlap means something.
 	assert.ok(m.ENGINE_COMMANDS.has('play'));
 	assert.ok(m.WEB_AUDIO_ONLY.has('safety_loop_save'));
+	// FXTRANS-01: echo out is Web Audio automation on the color graph.
+	assert.ok(m.WEB_AUDIO_ONLY.has('echo_out'));
 	// Hot cues are the page's own logic, driving the engine through its driver.
 	for (const t of ['hot_cue_save', 'hot_cue_trigger']) {
 		assert.equal(m.ENGINE_COMMANDS.has(t) || m.WEB_AUDIO_ONLY.has(t), false, t);
@@ -227,6 +235,38 @@ test('on: a Web Audio only command fails by name', async () => {
 	} finally {
 		m.rustMode.enabled = false;
 	}
+});
+
+test('on: REV (DECKUX-16907) is refused by name, never forwarded or ignored', async () => {
+	assert.equal(m.WEB_AUDIO_ONLY.has('reverse'), true);
+	assert.equal(m.ENGINE_COMMANDS.has('reverse'), false);
+	m.rustMode.enabled = true;
+	try {
+		await assert.rejects(
+			m.executeInRustEngine({ type: 'reverse', deck: 1, enabled: true }),
+			/RUST_ENGINE_UNAVAILABLE: reverse .* see PARITY-TODO/
+		);
+	} finally {
+		m.rustMode.enabled = false;
+	}
+});
+
+test('mixer master stages are refused by name in Rust mode (#16037)', async () => {
+	const types = ['master_cue', 'headphone_mono_split', 'master_mono', 'master_attenuator'];
+	for (const t of types) {
+		assert.equal(m.WEB_AUDIO_ONLY.has(t), true, t);
+		assert.equal(m.ENGINE_COMMANDS.has(t), false, t);
+	}
+	m.rustMode.enabled = true;
+	try {
+		for (const t of types) {
+			assert.equal(m.rustCommandUnsupported(t), true, t);
+			await assert.rejects(m.executeInRustEngine({ type: t }), new RegExp(`RUST_ENGINE_UNAVAILABLE: ${t} `));
+		}
+	} finally {
+		m.rustMode.enabled = false;
+	}
+	for (const t of types) assert.equal(m.rustCommandUnsupported(t), false, `${t} plays on Web Audio`);
 });
 
 test('on: the load-and-play intent stays the page\'s own, never refused', async () => {
@@ -357,8 +397,8 @@ test('knobs follow acknowledged commands; unload clears the deck', () => {
 	assert.equal(m.mixerState.crossfader, 0.2);
 	m.applyAcknowledged({ type: 'eq', deck: 2, band: 'low', value: 0.1 });
 	assert.equal(m.mixerState.channels[2].eq_low, 0.1);
-	m.applyAcknowledged({ type: 'pitch_range', deck: 3, range: 8 });
-	assert.equal(m.pitchRanges[3], 8);
+	m.applyAcknowledged({ type: 'pitch_range', deck: 3, range: 10 });
+	assert.equal(m.pitchRanges[3], 10);
 
 	const st = m.deckStates[4];
 	st.stable_id = 'x';
@@ -458,7 +498,8 @@ test('the engine bridge exists on every route, before the performance page commi
 		location: { href: 'http://h/library', search: '', assign: (h) => calls.push(h), reload: () => calls.push('reload') }
 	};
 	try {
-		await loadTypeScriptModule('src/lib/audio-engine/engine-bridge.ts');
+		const bridgeMod = await loadTypeScriptModule('src/lib/audio-engine/engine-bridge.ts');
+		bridgeMod.installAudioEngineBridge();
 		const bridge = globalThis.window.__mdtAudioEngine;
 		assert.ok(bridge, 'window.__mdtAudioEngine is missing once the eager bridge module loads');
 		assert.equal(await bridge.restartNeeded(), false, 'a page with no engine asked for a restart');
@@ -470,7 +511,11 @@ test('the engine bridge exists on every route, before the performance page commi
 		);
 		assert.deepEqual(calls, []);
 		const layout = readFileSync(new URL('../../src/routes/+layout.svelte', import.meta.url), 'utf8');
-		assert.match(layout, /^\timport '\$lib\/audio-engine\/engine-bridge';$/m, 'the root layout must load the bridge eagerly');
+		assert.match(
+			layout,
+			/void import\('\$lib\/audio-engine\/engine-bridge'\)/,
+			'the root layout must install the bridge on live builds'
+		);
 	} finally {
 		globalThis.window = prior;
 	}
@@ -548,6 +593,29 @@ test('waveform gains paint only on a Rust engine page, with the setting on, for 
 	}
 });
 
+test('WAVE-EQ-16447: a Web Audio page paints its own engine s gains, a Rust page only the Rust feed s, and the source is reported', () => {
+	const webGains = Object.freeze({ low: 0.04, mid: 1, high: 1 });
+	m.setDeckWaveGains(2, m.parseWaveGains({ low: 0.5, mid: 1, high: 1 }));
+	try {
+		m.rustMode.enabled = false;
+		m.registerWebAudioWaveGainSource(null);
+		assert.equal(m.waveEqSource(), 'none', 'control: with no Web Audio source registered, nothing is claimed');
+		assert.equal(m.paintBandGains(2, true), null);
+		m.registerWebAudioWaveGainSource((deck) => (deck === 2 ? webGains : null));
+		assert.equal(m.waveEqSource(), 'webaudio');
+		assert.equal(m.paintBandGains(2, true), webGains, 'the Web Audio engine s gains paint');
+		assert.equal(m.paintBandGains(2, false), null, 'setting off');
+		assert.equal(m.paintBandGains(3, true), null, 'a deck the engine cannot read paints unscaled');
+		m.rustMode.enabled = true;
+		assert.equal(m.waveEqSource(), 'rust');
+		assert.equal(m.paintBandGains(2, true).low, 0.5, 'a Rust page paints the Rust feed, never the Web Audio nodes');
+	} finally {
+		m.rustMode.enabled = false;
+		m.registerWebAudioWaveGainSource(null);
+		m.clearWaveGains();
+	}
+});
+
 test('a load or unload forgets only that deck s gains; a new connection forgets all', () => {
 	m.setDeckWaveGains(1, m.parseWaveGains({ low: 0.05, mid: 1, high: 1 }));
 	m.setDeckWaveGains(2, m.parseWaveGains({ low: 1, mid: 0.1, high: 1 }));
@@ -593,4 +661,19 @@ test('an unload reaches the engine without refuseIfMaster, which the page has al
 	assert.deepEqual(unloads[0], { type: 'unload', deck: 3 }, 'the flag never crosses the wire');
 	assert.deepEqual(unloads[1], { type: 'unload', deck: 4 }, 'control: a plain unload is unchanged');
 	assert.equal(unloads.length, 2);
+});
+
+test('Settings refuses master mono and the attenuator in Rust mode and names why (#16037)', async () => {
+	const { apply, rustMode } = await loadTypeScriptModule('tests/unit/fixtures/rust-settings-refusal-entry.ts');
+	assert.equal(apply.settingUnavailable('master_mono'), null, 'Web Audio: no note');
+	assert.equal(apply.settingUnavailable('master_attenuator_db'), null);
+	rustMode.enabled = true;
+	try {
+		assert.match(apply.settingUnavailable('master_mono'), /Web Audio only in Rust engine preview/);
+		assert.match(apply.settingUnavailable('master_attenuator_db'), /Web Audio only in Rust engine preview/);
+		assert.throws(() => apply.applySettingChange('master_mono', true), /RUST_ENGINE_UNAVAILABLE/);
+		assert.throws(() => apply.applySettingChange('master_attenuator_db', '-12'), /RUST_ENGINE_UNAVAILABLE/);
+	} finally {
+		rustMode.enabled = false;
+	}
 });

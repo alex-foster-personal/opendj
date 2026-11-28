@@ -1,0 +1,779 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "hercules-dj-control-mp3",
+ "display_name": "2-deck compact computer DJ controller",
+ "units": "mm",
+ "panel": {
+  "w": 235.0,
+  "d": 200.0
+ },
+ "device_map": "HERCULES_DJ_CONTROL_MP3_MAP",
+ "sources": {
+  "panel_size": "Hercules DJ Control MP3 retail specs (B&H Photo 545415-REG; usermanuals.au specifications): Dimensions (W x D x H) 235 x 200 x 65 mm; the user manual gives no dimensions",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-control-mp3.ts",
+  "positions": "measured trace of manual section 4.2 top face; reference: tools/deck-diagrams/devices/hercules-dj-control-mp3/panel.reference.json"
+ },
+ "out_of_scope": [
+  "Fx, Cue and Loop mode LEDs, headphone LEDs and the Master Tempo LEDs (no MIDI input wire)",
+  "ministick Y axis (CC 0x39) shares the ministick control; X axis is its wire",
+  "rear USB connector and shoulder-strap buckles"
+ ],
+ "controls": [
+  {
+   "id": "d1-play-toggle",
+   "fig": "12",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause deck 1",
+   "x": 14.5,
+   "y": 160.5,
+   "w": 27.0,
+   "h": 31.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "12",
+   "type": "button",
+   "label": "CUE",
+   "does": "Set or jump to the cue point on deck 1",
+   "x": 9.0,
+   "y": 132.5,
+   "w": 18.0,
+   "h": 33.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync",
+   "fig": "11",
+   "type": "button",
+   "label": "AUTO BEAT",
+   "does": "Beat-sync deck 1 to the other deck (Auto Beat Select)",
+   "x": 96.0,
+   "y": 109.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pfl",
+   "fig": "6",
+   "type": "button",
+   "label": "HEADPHONE",
+   "does": "Headphone cue for deck 1",
+   "x": 37.0,
+   "y": 45.5,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 21
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-jog",
+   "fig": "9",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge deck 1",
+   "x": 35.5,
+   "y": 108.5,
+   "w": 64.0,
+   "h": 70.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 54
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-prev-track",
+   "fig": "8",
+   "type": "button",
+   "label": "TRACK PREV",
+   "does": "Previous track on deck 1 (inspect only, map hint)",
+   "x": 5.5,
+   "y": 110.0,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 11
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-next-track",
+   "fig": "8",
+   "type": "button",
+   "label": "TRACK NEXT",
+   "does": "Next track on deck 1 (inspect only, map hint)",
+   "x": 18.0,
+   "y": 110.0,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 12
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-down",
+   "fig": "7",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "Hold to slow deck 1 for beat matching (inspect only, map hint)",
+   "x": 33.5,
+   "y": 80.5,
+   "w": 9.0,
+   "h": 21.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 20
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-up",
+   "fig": "7",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "Hold to speed up deck 1 for beat matching (inspect only, map hint)",
+   "x": 43.5,
+   "y": 80.5,
+   "w": 9.0,
+   "h": 21.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 19
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-master-tempo",
+   "fig": "2",
+   "type": "button",
+   "label": "MASTER TEMPO",
+   "does": "Key lock on deck 1 (inspect only, map hint)",
+   "x": 82.0,
+   "y": 57.0,
+   "w": 10.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 22
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch",
+   "fig": "2",
+   "type": "knob",
+   "label": "PITCH",
+   "does": "Incremental pitch knob on deck 1 (inspect only, map hint)",
+   "x": 35.0,
+   "y": 14.0,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 52
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-mouse",
+   "fig": "4",
+   "type": "button",
+   "label": "MOUSE BUTTON",
+   "does": "Mouse button under the ministick for deck 1 (inspect only, map hint)",
+   "x": 89.0,
+   "y": 77.5,
+   "w": 24.0,
+   "h": 22.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 27
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-select",
+   "fig": "3",
+   "type": "button",
+   "label": "FX / CUE / LOOP",
+   "does": "Cycle the Fx, Cue and Loop modes on deck 1 (inspect only, map hint)",
+   "x": 103.5,
+   "y": 25.5,
+   "w": 10.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-1",
+   "fig": "3",
+   "type": "button",
+   "label": "1",
+   "does": "Mode button 1 on deck 1 (inspect only, map hint)",
+   "x": 91.5,
+   "y": 17.0,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-2",
+   "fig": "3",
+   "type": "button",
+   "label": "2",
+   "does": "Mode button 2 on deck 1 (inspect only, map hint)",
+   "x": 78.0,
+   "y": 12.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-3",
+   "fig": "3",
+   "type": "button",
+   "label": "3",
+   "does": "Mode button 3 on deck 1 (inspect only, map hint)",
+   "x": 65.0,
+   "y": 12.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-fader",
+   "fig": "2",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Channel volume for deck 1",
+   "x": 64.5,
+   "y": 28.0,
+   "w": 6.0,
+   "h": 70.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 50
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-low",
+   "fig": "1",
+   "type": "knob",
+   "label": "BASS",
+   "does": "Low EQ for deck 1",
+   "x": 10.0,
+   "y": 82.5,
+   "w": 16.0,
+   "h": 17.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 46
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-mid",
+   "fig": "1",
+   "type": "knob",
+   "label": "MEDIUM",
+   "does": "Mid EQ for deck 1",
+   "x": 10.0,
+   "y": 48.5,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 47
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-high",
+   "fig": "1",
+   "type": "knob",
+   "label": "TREBLE",
+   "does": "High EQ for deck 1",
+   "x": 10.0,
+   "y": 14.0,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 48
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play-toggle",
+   "fig": "12",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause deck 2",
+   "x": 192.5,
+   "y": 160.5,
+   "w": 27.0,
+   "h": 31.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "12",
+   "type": "button",
+   "label": "CUE",
+   "does": "Set or jump to the cue point on deck 2",
+   "x": 206.5,
+   "y": 132.5,
+   "w": 18.0,
+   "h": 33.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync",
+   "fig": "11",
+   "type": "button",
+   "label": "AUTO BEAT",
+   "does": "Beat-sync deck 2 to the other deck (Auto Beat Select)",
+   "x": 124.0,
+   "y": 109.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pfl",
+   "fig": "6",
+   "type": "button",
+   "label": "HEADPHONE",
+   "does": "Headphone cue for deck 2",
+   "x": 185.0,
+   "y": 45.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 25
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-jog",
+   "fig": "9",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge deck 2",
+   "x": 134.0,
+   "y": 108.5,
+   "w": 64.0,
+   "h": 70.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 55
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-prev-track",
+   "fig": "8",
+   "type": "button",
+   "label": "TRACK PREV",
+   "does": "Previous track on deck 2 (inspect only, map hint)",
+   "x": 203.5,
+   "y": 110.0,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-next-track",
+   "fig": "8",
+   "type": "button",
+   "label": "TRACK NEXT",
+   "does": "Next track on deck 2 (inspect only, map hint)",
+   "x": 216.0,
+   "y": 110.0,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-down",
+   "fig": "7",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "Hold to slow deck 2 for beat matching (inspect only, map hint)",
+   "x": 181.0,
+   "y": 80.0,
+   "w": 9.0,
+   "h": 22.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 24
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-up",
+   "fig": "7",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "Hold to speed up deck 2 for beat matching (inspect only, map hint)",
+   "x": 191.0,
+   "y": 80.0,
+   "w": 10.0,
+   "h": 22.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 23
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-master-tempo",
+   "fig": "2",
+   "type": "button",
+   "label": "MASTER TEMPO",
+   "does": "Key lock on deck 2 (inspect only, map hint)",
+   "x": 141.0,
+   "y": 57.0,
+   "w": 10.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 26
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch",
+   "fig": "2",
+   "type": "knob",
+   "label": "PITCH",
+   "does": "Incremental pitch knob on deck 2 (inspect only, map hint)",
+   "x": 182.5,
+   "y": 14.0,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 53
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-mouse",
+   "fig": "4",
+   "type": "button",
+   "label": "MOUSE BUTTON",
+   "does": "Mouse button under the ministick for deck 2 (inspect only, map hint)",
+   "x": 121.0,
+   "y": 77.5,
+   "w": 24.0,
+   "h": 22.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 28
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-select",
+   "fig": "3",
+   "type": "button",
+   "label": "FX / CUE / LOOP",
+   "does": "Cycle the Fx, Cue and Loop modes on deck 2 (inspect only, map hint)",
+   "x": 120.0,
+   "y": 25.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-1",
+   "fig": "3",
+   "type": "button",
+   "label": "1",
+   "does": "Mode button 1 on deck 2 (inspect only, map hint)",
+   "x": 131.0,
+   "y": 17.0,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-2",
+   "fig": "3",
+   "type": "button",
+   "label": "2",
+   "does": "Mode button 2 on deck 2 (inspect only, map hint)",
+   "x": 144.5,
+   "y": 12.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-3",
+   "fig": "3",
+   "type": "button",
+   "label": "3",
+   "does": "Mode button 3 on deck 2 (inspect only, map hint)",
+   "x": 157.5,
+   "y": 12.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 18
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-fader",
+   "fig": "2",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Channel volume for deck 2",
+   "x": 163.0,
+   "y": 28.0,
+   "w": 6.0,
+   "h": 70.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 51
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-low",
+   "fig": "1",
+   "type": "knob",
+   "label": "BASS",
+   "does": "Low EQ for deck 2",
+   "x": 207.5,
+   "y": 82.0,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 43
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-mid",
+   "fig": "1",
+   "type": "knob",
+   "label": "MEDIUM",
+   "does": "Mid EQ for deck 2",
+   "x": 207.5,
+   "y": 48.5,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 44
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-high",
+   "fig": "1",
+   "type": "knob",
+   "label": "TREBLE",
+   "does": "High EQ for deck 2",
+   "x": 207.5,
+   "y": 14.0,
+   "w": 16.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 45
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "10",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend deck 1 and deck 2",
+   "x": 85.0,
+   "y": 181.5,
+   "w": 64.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ministick",
+   "fig": "4",
+   "type": "knob",
+   "label": "MINISTICK",
+   "does": "Mouse emulation stick: X axis on this wire, Y axis on CC 0x39 (inspect only, map hints)",
+   "x": 100.5,
+   "y": 45.0,
+   "w": 33.0,
+   "h": 36.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 56
+   },
+   "shift_midi": null
+  }
+ ]
+}

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { artClickAction, UNLOAD_ARM_WINDOW_MS } from '$lib/rb/deck-unload-arm';
 	import { readKeyNudgeStep, subscribeKeyNudgeStep, type KeyNudgeStep } from '$lib/player/key/camelot';
 	import { getRecentDeck, resolveKeyboardDeck, subscribeRecentDeck } from '$lib/rb/recent-deck';
 	import type { DeckId } from '$lib/rb/deck-slots';
@@ -48,6 +49,7 @@
 		rateDeckTrack
 	} from '$lib/rb/audio-engine.svelte';
 	import { tempoBoundsFromPitchRange } from '$lib/rb/auto-play';
+	import { formatCueCountdown, nextCueCountdown, type CueCountdown } from '$lib/rb/cue-countdown';
 	import { beatSyncGridWarning, playbackBpm } from '$lib/rb/beat-sync-math';
 	import { deckGridWarningText, gridAudioFitFor, requestGridAudioFit } from '$lib/rb/grid-audio-fit.svelte';
 	import { queryMasterMode, runPerformanceCommandFromUi } from '$lib/rb/performance-ipc.svelte';
@@ -95,6 +97,31 @@
 		/** DECKUX-8360: true horizontal mirror (art outside, sync inside). */
 		mirrored: boolean;
 	} = $props();
+
+	// ARTUNLOAD-16492: a playing deck's cover needs a second click to unload.
+	let unloadArmedUntil = $state(0);
+	let unloadArmed = $state(false);
+	let unloadArmTimer: ReturnType<typeof setTimeout> | null = null;
+	function onArtClick(): void {
+		const action = artClickAction(deck.playing, unloadArmedUntil, Date.now());
+		if (unloadArmTimer !== null) clearTimeout(unloadArmTimer);
+		unloadArmTimer = null;
+		if (action.kind === 'arm') {
+			unloadArmedUntil = action.armedUntilMs;
+			unloadArmed = true;
+			unloadArmTimer = setTimeout(() => {
+				unloadArmed = false;
+				unloadArmTimer = null;
+			}, UNLOAD_ARM_WINDOW_MS);
+			return;
+		}
+		unloadArmedUntil = 0;
+		unloadArmed = false;
+		void onUnload();
+	}
+	$effect(() => () => {
+		if (unloadArmTimer !== null) clearTimeout(unloadArmTimer);
+	});
 
 	let tempoEditAt: { x: number; y: number } | null = $state(null);
 	const artSrc: string | null = $derived(
@@ -149,9 +176,9 @@
 		gridless ? null : (beatSyncGridWarning(deck.anlz?.beatgrid.beats ?? [])?.message ?? null)
 	);
 	// GRIDFIT-03: whether the grid matches the audio is judged by the engine,
-	// asked once per successful verdict per page session and only after the
-	// grid has arrived (never during the load itself); a failed ask retries
-	// on the next load of that id. Cleanup cancels the delayed ask when this
+	// revalidated on each deck load after the grid has arrived (never during the
+	// load itself); a failed ask retries on the next load of that id. Cleanup
+	// cancels the delayed ask when this
 	// deck changes track or unloads. Keyed on stable_id plus a boolean so an
 	// anlz object replacement (grid edit, phase refine, bpm pick) does not
 	// restart the delay.
@@ -536,6 +563,19 @@
 			? 'Elapsed time --:--.- (no track loaded)'
 			: `Elapsed time ${elapsedText} (MM:SS.d from the start of this track)`
 	);
+	// #9977: bars.beats to the nearest cue ahead, as rekordbox and the CDJ-3000 show it;
+	// empty (and not rendered) with no grid or no cue ahead.
+	const cueCountdown: CueCountdown | null = $derived(
+		nextCueCountdown(deck.anlz?.cues ?? [], deck.anlz?.beatgrid.beats ?? [], deck.position_ms)
+	);
+	const cueCountdownText: string = $derived(formatCueCountdown(cueCountdown));
+	const cueCountdownTitle: string = $derived.by(() => {
+		const cue = cueCountdown?.cue;
+		if (!cue) return '';
+		const name =
+			cue.kind === 'hot_cue' ? `hot cue ${cue.slot ?? ''}`.trim() : cue.kind === 'loop' ? 'loop' : 'memory cue';
+		return `${cueCountdownText} (bars.beats) to the next ${name}${cue.comment ? ` "${cue.comment}"` : ''}`;
+	});
 	const keyOffTitle: string = $derived.by(() => {
 		const base = `Key shift ${keyShiftText} semitones from the original key`;
 		const currentNote = camelotKeyHoverLabel(followerEffectiveKey);
@@ -605,11 +645,19 @@
 			<button
 				type="button"
 				class="art-btn"
-				title="Unload deck"
-				aria-label={`Unload deck ${deckId}`}
+				class:unload-armed={unloadArmed}
+				title={unloadArmed
+					? 'Deck is playing: click again to unload it'
+					: deck.playing
+						? 'Unload deck (it is playing: click twice)'
+						: 'Unload deck'}
+				aria-label={unloadArmed
+					? `Deck ${deckId} is playing: click again to unload it`
+					: `Unload deck ${deckId}`}
 				data-testid={`unload-deck-${deckId}`}
+				data-unload-armed={unloadArmed ? 'true' : 'false'}
 				disabled={pending}
-				onclick={() => void onUnload()}
+				onclick={onArtClick}
 				oncontextmenu={(event) => {
 					event.preventDefault();
 					moveMenuAt = { x: event.clientX, y: event.clientY };
@@ -734,6 +782,9 @@
 		<div class="clocks">
 			<span class="remain" title={remainTitle}>{remainText}</span>
 			<span class="elapsed" title={elapsedTitle}>{elapsedText}</span>
+			{#if cueCountdownText}
+				<span class="cue-countdown" title={cueCountdownTitle}>{cueCountdownText}</span>
+			{/if}
 		</div>
 
 		<div class="chrome">
@@ -1083,6 +1134,10 @@
 	.art-btn:hover :global(.deck-num-art) {
 		opacity: 0.35;
 	}
+	.art-btn.unload-armed .art-eject {
+		opacity: 1;
+		color: var(--rb-orange);
+	}
 	.art-btn:hover .art-eject {
 		opacity: 1;
 	}
@@ -1205,6 +1260,10 @@
 		font-weight: 600;
 	}
 	.clocks .elapsed {
+		font-size: var(--rb-fs-label);
+		color: var(--rb-text-dim);
+	}
+	.clocks .cue-countdown {
 		font-size: var(--rb-fs-label);
 		color: var(--rb-text-dim);
 	}

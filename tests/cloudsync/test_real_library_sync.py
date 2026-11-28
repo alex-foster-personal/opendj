@@ -1,7 +1,7 @@
 """Hub sync against the REAL library: convergence, cost, tombstones, relinks.
 
-Contract under test: ``(private path)`` over the v7 schema of
-``(private path)``, same as ``test_hub_sync.py`` -- but driven by
+Contract under test: ``private-path-redacted`` over the v7 schema of
+``private-path-redacted``, same as ``test_hub_sync.py`` -- but driven by
 a deterministic slice of the production 9,986-track library instead of rows a
 fixture invented. That difference is the whole point of this module: synthetic
 rows come from one writer, in one era, in one timestamp spelling, and agree

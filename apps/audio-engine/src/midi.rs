@@ -746,7 +746,6 @@ mod tests {
 
     const FLX4: &str = "Pioneer DJ DDJ-FLX4 MIDI 1";
     const PRO: &str = r"\bMixtour\s+Pro\b";
-    const CLASSIC: &str = r"\bMixtour\b(?:$|\S|\s+(?:$|[^\sP]|P(?:$|[^r])|Pr(?:$|[^o])|Pro\w))";
     /// Shared with the page's unit suite, so both matchers answer one list.
     const NAME_MATCH_CASES: &str = include_str!("../tests/fixtures/name-match-cases.json");
 
@@ -782,7 +781,7 @@ mod tests {
         let m = MapSet::builtin().unwrap();
         let names: Vec<&str> = m.builtin.iter().map(|m| m.name_match.as_str()).collect();
         // The page registry discovers its maps (#10560): a new map never edits this list.
-        for want in ["DDJ-FLX10", "DDJ-400", PRO, CLASSIC, "DDJ-FLX4", "XDJ-RX3", "XDJ-AZ", "DDJ-SX3"] {
+        for want in ["DDJ-FLX10", "DDJ-400", PRO, "DDJ-FLX4", "XDJ-RX3", "XDJ-AZ", "DDJ-SX3"] {
             assert!(names.contains(&want), "{want} missing from the export");
         }
         // Every binding in the export loaded (none silently skipped).
@@ -805,7 +804,6 @@ mod tests {
     /// What one port name resolves to, as the fixture spells it.
     fn mixtour_kind(m: &MapSet, port: &str) -> &'static str {
         match m.resolve(port).map(|d| d.name_match.as_str()) {
-            Some(CLASSIC) => "classic",
             Some(PRO) => "pro",
             None => "none",
             Some(other) => panic!("{port:?} resolved to an unexpected map {other:?}"),
@@ -822,26 +820,23 @@ mod tests {
             .collect();
         // The fixture must exercise all three outcomes, or a truncated file
         // would pass as "every case agreed".
-        for want in ["classic", "pro", "none"] {
+        for want in ["pro", "none"] {
             assert!(cases.iter().any(|(_, w)| w == want), "the fixture holds no {want} case");
         }
         cases
     }
 
     #[test]
-    fn mixtour_and_mixtour_pro_never_resolve_to_each_other() {
+    fn classic_mixtour_ports_resolve_to_none_and_pro_ports_to_pro() {
         let m = MapSet::builtin().unwrap();
-        // The same two maps with the classic one FIRST: the exclusion lives in
-        // the pattern, so it must not depend on the export's order.
+        // Reversed export order: resolution must not depend on it.
         let mut swapped = MapSet::builtin().unwrap();
         swapped.builtin.reverse();
-        let classic = m.builtin.iter().find(|d| d.name_match == CLASSIC).expect("the classic Mixtour map");
         let pro = m.builtin.iter().find(|d| d.name_match == PRO).expect("the Mixtour Pro map");
         for (port, want) in name_cases() {
             assert_eq!(mixtour_kind(&m, &port), want, "export order, port {port:?}");
             assert_eq!(mixtour_kind(&swapped, &port), want, "reversed order, port {port:?}");
-            // Each pattern on its own, in both directions.
-            assert_eq!(classic.matches(&port), want == "classic", "classic pattern alone, port {port:?}");
+            // The Pro pattern on its own, in both directions.
             assert_eq!(pro.matches(&port), want == "pro", "Pro pattern alone, port {port:?}");
         }
     }

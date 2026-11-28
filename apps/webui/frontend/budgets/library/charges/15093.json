@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 444905,
+  "measured_with_pr": 445169,
+  "sha": "79ccce60e1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #15093 (VITE_ODJ_MODE replay build) grows the library surface by the odj-mode guard it adds to hooks.client.ts and +layout: CI measured +264 B gzip over main at 79ccce60e1 (run 44230053900, the frontend job's budget step); ceiled to KiB plus 1 KiB for post-merge drift.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

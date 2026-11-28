@@ -1,7 +1,7 @@
 """Capture a live djay leaf-playlist TSAF blob + page-data sidecar.
 
 One-time helper for Phase 3 plan 02 step 1. See
-``(private path)`` for the full runbook.
+``private-path-redacted`` for the full runbook.
 
 Manual preamble for the operator:
 
@@ -14,10 +14,10 @@ Manual preamble for the operator:
 
 Outputs:
 
-* ``(private path)`` -- raw TSAF bytes (~100 bytes).
-* ``(private path)`` -- the 8-byte
+* ``private-path-redacted`` -- raw TSAF bytes (~100 bytes).
+* ``private-path-redacted`` -- the 8-byte
   int64-LE page-data blob for the one-member case.
-* ``(private path)`` -- human-readable dump.
+* ``private-path-redacted`` -- human-readable dump.
 
 Once the fixture lands, replace
 ``apps.sync.playlist_tsaf.PLAYLIST_TYPE_LEAF`` with the observed byte

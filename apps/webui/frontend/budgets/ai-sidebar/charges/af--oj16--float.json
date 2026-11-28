@@ -1,0 +1,9 @@
+{
+  "bytes": 4096,
+  "measured_main": 41956,
+  "measured_with_pr": 45411,
+  "sha": "e19e758b5a",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--oj16--float gives the lazy OJ panel its popover layout, minimise and expand buttons, Esc to minimise and activity reporting for the icon; measured +3455 B gzip over main (includes stacked OJ PRs 15435 and 15592); ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+
 import pytest
 
 from tests.test_smartlists_route import (
@@ -13,16 +16,30 @@ from tests.test_smartlists_route import (
 pytest_plugins = ["tests.test_smartlists_route"]
 
 
+def _events_after(path, cursor=0):
+    conn = sqlite3.connect(str(path))
+    try:
+        rows = conn.execute("SELECT id, kind, payload_json FROM events WHERE id > ? ORDER BY id", (cursor,)).fetchall()
+        return [(event_id, kind, json.loads(payload)) for event_id, kind, payload in rows]
+    finally:
+        conn.close()
+
+
 @pytest.mark.requirement("LIBMX-04")
 def test_duplicate_smartlist_default_name(client, state_db_path):
     """[if] POST duplicate [then] 201 with same rule and '(copy)' name, [else stop]."""
     sid = _create_smartlist(state_db_path, "source", _BPM_RULE)
+    cursor = _events_after(state_db_path)[-1][0]
     r = client.post(f"/api/v1/smartlists/{sid}/duplicate")
     assert r.status_code == 201
     body = r.json()
     assert body["id"] != sid
     assert body["name"] == "source (copy)"
     assert body["rule"] == _BPM_RULE
+    events = _events_after(state_db_path, cursor)
+    assert [(kind, payload) for _, kind, payload in events] == [
+        ("smartlist.create", {"id": body["id"], "name": "source (copy)"})
+    ]
 
     listed = client.get("/api/v1/smartlists")
     ids = {row["id"] for row in listed.json()}

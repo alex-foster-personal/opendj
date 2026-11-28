@@ -16,6 +16,7 @@ export {
 } from '$lib/rb/performance-ipc.svelte';
 export {
 	installPerformanceQuantizedLaunchDriverForTest,
+	queryDeckRoll,
 	queryMasterMode,
 	queryQuantizedLaunchArmed,
 	queryWaveformSeekArmed,

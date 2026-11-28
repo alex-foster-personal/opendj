@@ -235,7 +235,7 @@ test('deleted track offers Restore to library and no writable items', () => {
 	assert.equal(item.label, 'Restore to library');
 	assert.equal(item.command, 'track.undelete');
 	assert.equal(item.enabled, true);
-	assert.match(item.title, /:undelete/);
+	assert.equal(item.title, 'Restore the removed track and its playlist memberships');
 	const ids = registry.menuFor({ kind: 'track', count: 1 }, deletedCtx()).map((i) => i.id);
 	assert.ok(!ids.includes('remove-library'));
 	const live = registry.menuFor(

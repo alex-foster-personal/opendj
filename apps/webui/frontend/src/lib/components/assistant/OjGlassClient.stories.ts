@@ -13,7 +13,9 @@ const meta = {
 		bubbles: true,
 		size: 96,
 		policy: OJ_MOTION_FULL,
-		clipId: 'oj-glass-story-client'
+		clipId: 'oj-glass-story-client',
+		variant: 'pixel',
+		sloshTarget: null
 	}
 } satisfies Meta<typeof OjGlassClient>;
 export default meta;

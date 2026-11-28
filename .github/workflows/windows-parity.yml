@@ -1,16 +1,27 @@
 name: Windows Parity (on-demand)
 
-# Windows parity is dispatched manually or through the periodic caller.
-# It remains outside the per-PR path and uses the same runnable parity contract.
-# Results are recorded by the configured periodic-check ledger.
+# Demoted out of the PR path on Fri 28 Aug 2026 (the maintainer's call): windows-latest
+# bills at 2x the Linux rate ($0.010/min vs $0.006/min) with the largest
+# timeout cap (30 min), and was roughly half the billed minutes of every PR
+# run, while Windows is not a current product target. Kept as a one-click
+# workflow_dispatch so the parity contract stays runnable (pre-release
+# checks, cross-platform PRs) and costs nothing until dispatched.
+#
+# History: private-path-redacted deferred this repo-wide
+# restriction ("Restrict Windows parity | Defer"); un-deferred per the maintainer.
+# Dispatched runs show up in the month-to-date ledger of ci-budget-watch.yml (the
 # per-run CI Cost Guard that used to price them was retired, ADR-0121).
 #
 # Cadence lives in periodic-checks.yml (row 10, merges:100), which calls this
 # file so a periodic run and a manual dispatch are the same workflow. There is
 # still no schedule here; a nightly Windows job is not the intended rate.
 #
-# Runner provisioning failure remains a failed capability; never skip it to
-# record an unexecuted parity gate as passing.
+# First runs, Fri 11 Sep 2026: workflow_dispatch 34576324835 and 34577113025
+# both concluded failure in ~6s with runner_id=0, empty steps, empty logs zip.
+# macos-packaging dispatch 34577219275 failed the same way the same hour, so
+# this is GitHub-hosted OS provisioning (billing gated since Thu 3 Sep 2026),
+# not a defect in run_rb_parity_check.ps1. The job stays on windows-latest;
+# skipping it to look green would be the silent-zero this row exists to stop.
 
 on:
   workflow_dispatch:
@@ -38,22 +49,35 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
 jobs:
   windows-stabilization:
     name: Windows Rekordbox parity gate
-    runs-on: windows-latest
-    timeout-minutes: 30
-    # The configured hosted-OS switch and event admission below govern execution.
+    # The native Windows runner on bifrost1 (ADR-NEW-hosted-runner-exit, Thu 15 Oct
+    # 2026): the hosted Actions budget is exhausted, so windows-latest cannot start.
+    # vars.CI_RUNS_ON_WINDOWS = ["self-hosted","windows","windows-x64"], whose only
+    # runner is `bifrost1`. Revert: delete that variable.
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_WINDOWS || '"windows-latest"') }}
+    # 45, not 30 (Thu 15 Oct 2026): once the gate stopped failing early, the
+    # serial pytest step alone ran 24m42s and the 30 minute cap cancelled the
+    # frontend steps. pytest now runs under xdist; this is headroom, billed
+    # only for the minutes actually used.
+    timeout-minutes: 45
+    # Hosted spend is the maintainer-gated since Thu 3 Sep 2026, and the job now runs on
+    # the self-hosted bifrost1 Windows runner (see runs-on above).
+    # This workflow has no push/PR trigger of its own. The gate below still
     # has to admit `schedule`, because a reusable-workflow CALL reports the
     # CALLER's event_name (periodic-checks.yml's daily cron), not
     # workflow_call. Left as dispatch-or-tag only, a periodic call would
     # succeed with this job skipped and the ledger would record PASS over a
     # row that never executed. See "Switching CI between self-hosted and
-    # GitHub-hosted" in docs/ci-actions-cost-review-2026-08-16.md.
+    # GitHub-hosted" in private-path-redacted.
     if: vars.CI_HOSTED_OS_JOBS == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v')
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           # A caller's pinned SHA when there is one; empty falls back to the
@@ -63,20 +87,189 @@ jobs:
           fetch-depth: 0
           clean: true
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+      # bifrost1 reuses its workspace, and its git has core.autocrlf=true. A
+      # byte-pinned fixture first checked out before .gitattributes marked it
+      # -text keeps its CRLF copy forever: checkout's clean only rewrites files
+      # git sees as changed, and the cached stat says these are not. So v5.sql,
+      # cmdk-index-captured.json, dnb_with_tag.json and serper_search.json all
+      # failed their sha256 or size pins there (dispatch 39015887315) while a
+      # fresh hosted clone passed. Rewrite exactly those files from the index.
+      - name: Rewrite -text files a reused workspace left with CRLF
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Get-StaleCrlf {
+              $Lines = @(git ls-files --eol)
+              if ($LASTEXITCODE -ne 0) { throw "git ls-files --eol exited $LASTEXITCODE" }
+              foreach ($Line in $Lines) {
+                  if ($Line -match '^i/lf\s+w/crlf\s+attr/-text\s+\t(.+)$') { $Matches[1] }
+              }
+          }
+          $Stale = @(Get-StaleCrlf)
+          foreach ($Path in $Stale) { Remove-Item -LiteralPath $Path -Force }
+          if ($Stale.Count -gt 0) {
+              git checkout -- @Stale
+              if ($LASTEXITCODE -ne 0) { throw "git checkout of $($Stale.Count) stale files exited $LASTEXITCODE" }
+          }
+          $Left = @(Get-StaleCrlf)
+          if ($Left.Count -gt 0) { throw "still CRLF after rewrite: $($Left -join ', ')" }
+          Write-Output "[OK] rewrote $($Stale.Count) -text file(s) from the index: $($Stale -join ', ')"
+
+      # Not astral-sh/setup-uv (Sat 17 Oct 2026): on bifrost1 that action
+      # installed uv and then its forced Node 24 runtime aborted on exit with
+      # `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file
+      # src\win\async.c, line 94`, failing the step before any test ran
+      # (dispatches 38820642264 and 39015505148; it passed in 38811256179, so
+      # it is a race at process exit, not a bad install). A pwsh download has
+      # no Node exit path. Pinned by version AND sha256 of the release asset,
+      # measured Sat 17 Oct 2026 (15,308,685 bytes), the same way as ffmpeg
+      # below. The preflight after the stale-install guard proves the version.
+      - name: Install pinned uv
+        shell: pwsh
+        env:
+          UV_RELEASE: "0.13.1"
+          UV_ZIP_SHA256: "3b2661a463a5baea7f5076ea2b25ab71d77f36a6c0d809e5350651792f80a672"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          $Asset = "uv-x86_64-pc-windows-msvc.zip"
+          $Zip = Join-Path $env:RUNNER_TEMP $Asset
+          Invoke-WebRequest -Uri "https://github.com/astral-sh/uv/releases/download/$env:UV_RELEASE/$Asset" -OutFile $Zip
+          $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Zip).Hash.ToLowerInvariant()
+          if ($Actual -ne $env:UV_ZIP_SHA256) {
+              throw "$Asset $env:UV_RELEASE sha256 $Actual does not match the pinned $env:UV_ZIP_SHA256"
+          }
+          $Bin = Join-Path $env:RUNNER_TEMP "uv-$env:UV_RELEASE"
+          Expand-Archive -LiteralPath $Zip -DestinationPath $Bin -Force
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $Bin
 
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.14.0"
 
+      # Stale-install guard (PR #4251) on the self-hosted Windows runner: the uv-managed
+      # 3.11 that run_rb_parity_check.ps1 builds its .venv from must not import this
+      # project from outside the checkout. pwsh, not ci_runner_preflight.sh: the runner
+      # service account has no bash or python on PATH, only uv.
+      - name: Stale-install guard - the interpreter imports only this checkout
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          uv run --no-project --python 3.11 python scripts/ci_stale_install_guard.py --workspace "$env:GITHUB_WORKSPACE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Runner preflight - uv on PATH at the pinned version
+        shell: pwsh
+        # Proves the PRESENCE of the pinned binary through PATH rather than
+        # trusting the install step's exit code: a uv left on the runner
+        # account's own PATH would otherwise be used without anyone noticing.
+        env:
+          UV_RELEASE: "0.13.1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          # bifrost1 also has C:\Program Files\uv on PATH, so Get-Command lists
+          # two. The first is the one PATH resolution runs, which is the claim.
+          $Exe = (Get-Command uv -CommandType Application | Select-Object -First 1).Source
+          $Out = [string](& $Exe --version)
+          if ($LASTEXITCODE -ne 0) { throw "uv --version exited $LASTEXITCODE" }
+          # Exact version, then a space or the end: "uv 0.13.10" must not pass for 0.13.1.
+          if ($Out -notmatch ("^uv " + [regex]::Escape($env:UV_RELEASE) + "( |$)")) {
+              throw "PATH uv at $Exe is '$Out', not the pinned $env:UV_RELEASE"
+          }
+          Write-Output "[OK] $Exe -> $Out"
+
       - name: Enable pinned pnpm
         shell: pwsh
         run: |
           corepack enable
-          corepack prepare pnpm@11.9.0 --activate
+          corepack prepare pnpm@11.11.0 --activate
+
+      - name: Install pinned ffmpeg
+        shell: pwsh
+        # Linux CI apt-installs ffmpeg and preflights it (ci.yml "Install
+        # system deps" + "Runner preflight"); the hosted Windows image ships
+        # none, so local waveform decode and the stem waveform route had no
+        # decoder (job 115807584571). Pinned by version AND sha256 of the
+        # release asset, never a "latest" URL: a changed build fails here,
+        # loudly, before any test runs. Digest measured Thu 15 Oct 2026 from
+        # the GitHub release asset (92,234,348 bytes, ~4 s download).
+        env:
+          FFMPEG_VERSION: "7.1.1"
+          FFMPEG_ZIP_SHA256: "04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          $Name = "ffmpeg-$env:FFMPEG_VERSION-essentials_build"
+          $Zip = Join-Path $env:RUNNER_TEMP "$Name.zip"
+          Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_VERSION/$Name.zip" -OutFile $Zip
+          $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Zip).Hash.ToLowerInvariant()
+          if ($Actual -ne $env:FFMPEG_ZIP_SHA256) {
+              throw "ffmpeg zip sha256 $Actual does not match the pinned $env:FFMPEG_ZIP_SHA256"
+          }
+          Expand-Archive -LiteralPath $Zip -DestinationPath $env:RUNNER_TEMP -Force
+          $Bin = Join-Path $env:RUNNER_TEMP "$Name\bin"
+          if (-not (Test-Path -LiteralPath (Join-Path $Bin "ffmpeg.exe") -PathType Leaf)) {
+              throw "ffmpeg.exe is missing from $Bin after extraction"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $Bin
+
+      - name: Runner preflight - ffmpeg on PATH at the pinned version
+        shell: pwsh
+        # Proves the PRESENCE of the pinned binary through PATH, the way the
+        # suite resolves it (shutil.which), rather than trusting the install
+        # step's exit code.
+        env:
+          FFMPEG_VERSION: "7.1.1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          # First match only: a second ffmpeg later on PATH would otherwise
+          # turn $Exe into an array, as uv did on bifrost1 above.
+          $Exe = (Get-Command ffmpeg -CommandType Application | Select-Object -First 1).Source
+          $Out = @(& $Exe -version)
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg -version exited $LASTEXITCODE" }
+          $First = [string]$Out[0]
+          # Anchored with a version boundary: a bare prefix match would let
+          # 7.1.10 pass for 7.1.1. Gyan builds append "-essentials_build-...".
+          $Pinned = "^ffmpeg version " + [regex]::Escape($env:FFMPEG_VERSION) + "([- ]|$)"
+          if ($First -notmatch $Pinned) {
+              throw "PATH ffmpeg at $Exe is '$First', not the pinned $env:FFMPEG_VERSION"
+          }
+          Write-Output "[OK] $Exe -> $First"
+
+      - name: Shared PID liveness (native Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          uv sync --locked --extra dev
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync pytest -q -ra tests/shared/test_process_liveness.py `
+            --basetemp="$env:RUNNER_TEMP/pytest-basetemp-process-liveness"
 
       - name: Run Windows stabilization gate
         shell: pwsh
+        # A GitHub-hosted Windows runner can never mount the external fixture
+        # host (LaCie) or a real rekordbox USB stick, so without these the
+        # gate fails closed on ~66 setup errors that say nothing about Windows
+        # parity (job 115807584571, Wed 14 Oct 2026). Same explicit opt-out as
+        # runner-canary.yml's MDT_ALLOW_MISSING_FIXTURES (a vendor VM never
+        # gets the fixture host) and ci.yml / full-ci.yml's
+        # MDT_ALLOW_MISSING_USB_STICK. Skips print UNAVAILABLE with the reason.
+        # Set HERE, on the hosted step, never in run_rb_parity_check.ps1: a
+        # local Windows developer with the drive or stick must still fail
+        # closed when it is missing (tests/fixtures/conftest.py,
+        # tests/sync/usb/live_stick.py).
+        # The fixture opt-out applies on a GitHub-hosted runner ONLY. The
+        # self-hosted runner (bifrost1, see runs-on) is held to the same bar as
+        # the self-hosted Linux runners, which ci.yml never exempts, so a
+        # missing fixture there fails the gate instead of row 10 recording PASS
+        # over skipped acceptance. bifrost1 is NOT provisioned yet (run
+        # 39016772866, Sat 17 Oct 2026: 62 fixture failures, the host is unset,
+        # and 57 WinError 1314 symlink failures under NETWORK SERVICE); until
+        # it gets a fixture host plus MUX_FIXTURE_HOST and symlink rights, this
+        # gate is red there by design rather than green over skipped coverage. The stick opt-out stays
+        # unconditional, as in ci.yml: no CI runner has a real stick plugged in.
+        env:
+          MDT_ALLOW_MISSING_FIXTURES: ${{ runner.environment == 'github-hosted' && '1' || '' }}
+          MDT_ALLOW_MISSING_USB_STICK: "1"
         run: ./scripts/run_rb_parity_check.ps1 -Final

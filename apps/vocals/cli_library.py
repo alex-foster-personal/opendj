@@ -20,6 +20,7 @@ from apps.shared.platform_paths import (
     resolve_asset_path,
 )
 from apps.shared.state import locations as state_locations
+from apps.shared.state.user_values import effective_identity_sql
 from apps.vocals import cache as vcache
 from apps.vocals import from_stems as vfrom_stems
 
@@ -151,7 +152,7 @@ def rekordbox_mappings(ctx: Ctx, playlist: str | None) -> dict[str, tuple[str, s
         # ADR 08 point 5 / round 2 finding 4b: a tombstoned track must not
         # enter the vocals trickle queue.
         mappings = state.execute(
-            "SELECT t.stable_id, v.vendor_id, COALESCE(t.title, '') "
+            f"SELECT t.stable_id, v.vendor_id, COALESCE({effective_identity_sql('title', 't')}, '') "
             "FROM tracks t "
             "JOIN track_vendor_ids v "
             "  ON v.stable_id = t.stable_id AND v.vendor = 'rekordbox' "

@@ -24,7 +24,7 @@
 	// this case. Same inert-with-tooltip treatment, gated on stable_id
 	// instead (issue #804).
 	//
-	// A USB stick track (Play from USB, (private path) 4b and
+	// A USB stick track (Play from USB, private-path-redacted 4b and
 	// decision 2) has no rekordbox mapping and needs none: save, rename,
 	// clear and undo stay in this session (lib/rb/stick-session-edits.ts),
 	// never written to the stick, and every edit control says so.
@@ -54,6 +54,7 @@
 		deck,
 		pending,
 		onJump,
+		onRelease,
 		onSave,
 		onRename,
 		onDelete,
@@ -65,7 +66,9 @@
 		 * BeatSyncMax (arm for the deck's own next downbeat) instead of a plain
 		 * unconditional seek. pressT0Ms is the triggering click's own
 		 * event.timeStamp, Q1's operator-felt press stamp. */
-		onJump: (slot: HotCueSlot, pressT0Ms?: number) => Promise<void>;
+		onJump: (slot: HotCueSlot, pressT0Ms?: number, held?: boolean) => Promise<void>;
+		/** #9970: SLIP pad release; the dispatcher returns the deck to the hidden head. */
+		onRelease: (slot: HotCueSlot) => Promise<void>;
 		onSave: (slot: HotCueSlot, comment?: string, fixedPositionMs?: number, quantizeFixedPosition?: boolean, expectedStableId?: string, outMs?: number | null) => Promise<HotCueMutation>;
 		onRename: (slot: HotCueSlot, inMs: number, comment: string) => Promise<HotCueMutation>;
 		onDelete: (slot: HotCueSlot) => Promise<HotCueMutation>;
@@ -143,10 +146,31 @@
 		};
 	}
 
+	// #9970 (rekordbox SLIP, mimicked): with SLIP armed a filled pad is momentary.
+	// Press anchors the hidden head and jumps; release (or a lost capture) returns.
+	let slipHeldSlot: HotCueSlot | null = null;
+	let slipClickSlot: HotCueSlot | null = null;
+	function onSlotPointerDown(entry: { slot: HotCueSlot; cue: HotCue | null }, event: PointerEvent): void {
+		slipClickSlot = null;
+		if (!deck.slip_enabled || entry.cue === null || event.button !== 0) return;
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		slipHeldSlot = slipClickSlot = entry.slot;
+		void onJump(entry.slot, event.timeStamp, true);
+	}
+	function onSlotPointerEnd(slot: HotCueSlot): void {
+		if (slipHeldSlot !== slot) return;
+		slipHeldSlot = null;
+		void onRelease(slot);
+	}
+
 	async function onSlotClick(
 		entry: { slot: HotCueSlot; cue: HotCue | null },
 		pressT0Ms?: number
 	): Promise<void> {
+		if (slipClickSlot === entry.slot) {
+			slipClickSlot = null; // the pointer press already sent this pad
+			return;
+		}
 		if (entry.cue !== null) {
 			await onJump(entry.slot, pressT0Ms);
 			return;
@@ -322,6 +346,10 @@
 										? proposalTitle(visible.kind, visible.time_s)
 										: 'empty hot cue slot'} - click to save the current position${sessionTip}`
 								: hotCueTitle(entry.cue, deck.anlz?.beatgrid.beats ?? [], lyricsState.lyrics?.lines ?? [])}
+							onpointerdown={(e) => onSlotPointerDown(entry, e)}
+							onpointerup={() => onSlotPointerEnd(entry.slot)}
+							onpointercancel={() => onSlotPointerEnd(entry.slot)}
+							onlostpointercapture={() => onSlotPointerEnd(entry.slot)}
 							onclick={(e) => onSlotClick(entry, e.timeStamp)}
 						>
 							<span class="letter">{entry.slot}</span>

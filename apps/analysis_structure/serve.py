@@ -37,7 +37,7 @@ are still OWN sections, so the ``own`` selection takes them; rekordbox is
 never substituted. An All-In-One sidecar replaces them on the track's next
 ``/anlz``. The All-In-One CLI writes from its own process and publishes no
 event, so a deck already showing own-fast sections keeps them until it
-reloads the track (logged in ``(private path)``).
+reloads the track (logged in ``private-path-redacted``).
 A track still being computed answers ``own_phrases.status: pending``.
 
 -Claude

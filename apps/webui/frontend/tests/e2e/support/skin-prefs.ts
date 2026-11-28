@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { BRAND_LAUNCH_DURATION_MS } from '../../../src/lib/brand-launch';
+import { LAUNCH_BEATS_MAX_MS } from '../../../src/lib/launch/launch-timing';
 import { waitForPerformanceIpc } from './performance-ready';
 
 /** A skin on the dark theme, or 'theme-light': the default skin on the light
@@ -8,13 +8,15 @@ import { waitForPerformanceIpc } from './performance-ready';
  * Settings shell outside .perf-root). */
 export type Skin = 'default' | 'mono-dev' | 'light' | 'theme-light';
 export const SKINS: Skin[] = ['default', 'mono-dev', 'light', 'theme-light'];
+/** Every shipped appearance: the contrast audits' SKINS plus the dark-only skins. */
+export type Appearance = Skin | 'green-room' | 'practice-ddj-flx4';
 
 const NO_MOTION =
 	'*, *::before, *::after { transition: none !important; animation: none !important; }';
 
 /** What each labeled pass means in the app's own preferences. */
-function _prefsFor(skin: Skin): {
-	ui_skin: 'default' | 'mono-dev' | 'light';
+function _prefsFor(skin: Appearance): {
+	ui_skin: Exclude<Appearance, 'theme-light'>;
 	theme: 'dark' | 'light';
 } {
 	if (skin === 'theme-light') return { ui_skin: 'default', theme: 'light' };
@@ -48,7 +50,7 @@ const MIRROR_PATH = '/api/v1/state/ui-mirror';
  * follower banner ("Another Open DJ window is in control") is not on screen
  * when the audit samples.
  */
-async function _waitForMirrorLeadership(page: Page, skin: Skin): Promise<void> {
+async function _waitForMirrorLeadership(page: Page, skin: Appearance): Promise<void> {
 	const accepted = await page.waitForResponse(
 		(response) =>
 			response.request().method() === 'PUT' &&
@@ -82,7 +84,7 @@ async function _waitForMirrorLeadership(page: Page, skin: Skin): Promise<void> {
  * reactive reader (uiPrefs.ui_skin, uiPrefs.theme) starts from those values.
  * Must run on /performance, where the IPC is installed.
  */
-export async function applySkin(page: Page, skin: Skin): Promise<void> {
+export async function applySkin(page: Page, skin: Appearance): Promise<void> {
 	const want = _prefsFor(skin);
 	await _putTheme(page, want.theme);
 	const ui = await _ipcUi(page);
@@ -103,7 +105,7 @@ export async function applySkin(page: Page, skin: Skin): Promise<void> {
  * Presence control for every audited page: the app itself (not this test)
  * put the skin and theme on <html>, and the skin button reads the same pref.
  */
-export async function expectSkin(page: Page, skin: Skin): Promise<void> {
+export async function expectSkin(page: Page, skin: Appearance): Promise<void> {
 	const want = _prefsFor(skin);
 	await expect
 		.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? null), {
@@ -116,10 +118,10 @@ export async function expectSkin(page: Page, skin: Skin): Promise<void> {
 	}));
 	expect(dom.skin, `${skin}: html[data-skin]`).toBe(want.ui_skin);
 	if (dom.button !== null) expect(dom.button, `${skin}: skin button`).toBe(want.ui_skin);
-	// The first-run brand launch leaves only on animationend, which NO_MOTION
-	// would stop: let it finish, or its opaque overlay sits over every capture.
+	// The launch screen is off in a plain browser tab unless ?launch=1; when a
+	// capture opts in, let it lift, or its opaque overlay sits over every shot.
 	await expect(page.locator('.brand-launch'), `${skin}: brand launch overlay`).toHaveCount(0, {
-		timeout: BRAND_LAUNCH_DURATION_MS + 5_000
+		timeout: LAUNCH_BEATS_MAX_MS + 5_000
 	});
 	await page.addStyleTag({ content: NO_MOTION });
 	// Let style recalculation and any skin-driven re-render settle.

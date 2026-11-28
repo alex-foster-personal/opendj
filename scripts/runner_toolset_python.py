@@ -320,7 +320,10 @@ class _Flow:
                         first = Path(argv[0])
                         if first.is_absolute():
                             rel = str(first.resolve().relative_to(self.repo_root.resolve()))
-                            if (self.repo_root / rel).is_file():
+                            # node_modules/.bin/<tool> is an installed tool, not a repo script: it
+                            # exists only where its package was installed, so skipping it would make
+                            # the scan depend on the checkout's install state.
+                            if (self.repo_root / rel).is_file() and not _is_installed_package_file(rel):
                                 continue
                     except (ValueError, OSError):
                         pass
@@ -402,6 +405,11 @@ def _module_paths(tree: ast.Module, source_file: Path | None) -> dict[str, Path 
     return paths
 
 
+def _is_installed_package_file(rel: str) -> bool:
+    """A file a package manager installed (node_modules), which a fresh checkout lacks."""
+    return "node_modules" in Path(rel).parts
+
+
 def repo_queue_targets(text: str, source: str, repo_root: Path) -> list[str]:
     """Repo scripts a test may subprocess-run via resolved module-level Path argv."""
     from scripts import runner_toolset_sources as sources
@@ -417,7 +425,7 @@ def repo_queue_targets(text: str, source: str, repo_root: Path) -> list[str]:
 
     def note_path(path: Path) -> None:
         rel = _repo_relative(path, repo_root) or sources.repo_script_for(str(path), source, "", repo_root)
-        if rel and rel not in seen and (repo_root / rel).is_file():
+        if rel and rel not in seen and (repo_root / rel).is_file() and not _is_installed_package_file(rel):
             seen.add(rel)
             queued.append(rel)
 

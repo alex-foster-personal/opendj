@@ -16,6 +16,8 @@ import { MISSING_TRACKS_ID } from './missing-tracks-id';
 export { MISSING_TRACKS_ID };
 export const MISSING_TRACKS_NAME = 'Missing Tracks';
 export const MISSING_TRACKS_ENERGY_REASON = 'not on broken listing';
+export const MISSING_TRACKS_RETENTION_EXPLANATION =
+	'Missing files are not auto-deleted, so your beatgrids, cues and notes are kept if the media is temporarily unavailable. To relink a file, use Relocate in the track menu. To remove tracks deliberately, select them and choose Remove selected.';
 
 export function isMissingTracksId(id: string | null): boolean {
 	return id === MISSING_TRACKS_ID;

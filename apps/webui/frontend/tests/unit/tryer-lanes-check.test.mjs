@@ -1,4 +1,4 @@
-// requirement: TRYER-9999
+// requirement: TRYER-9999, TRYER-14982
 // A try-er lanes body missing a promised curve is a failure naming the deck and curve, never an empty line.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';

@@ -9,3 +9,8 @@ src/lib/components/rb/*.svelte -> tests/unit/bindthis-null-guards.test.mjs
 # Reads the root Playwright config and lists tests/e2e/*.spec.ts (escaped on #10612).
 tests/e2e/* -> tests/unit/root-playwright-dedicated-config-ignores.test.mjs
 playwright*.config.ts -> tests/unit/root-playwright-dedicated-config-ignores.test.mjs
+# Reads each container through `path.replace(/(...)View\.svelte$/, '$1.svelte')` (found by tracing
+# the files 346 unit tests open, Wed 25 Nov 2026).
+src/lib/components/library/LibraryPreviewBar.svelte -> tests/unit/artwork-cover.test.mjs
+src/lib/components/library/TrackInspector.svelte -> tests/unit/artwork-cover.test.mjs
+src/lib/components/rb/wave/WaveTrackSummary.svelte -> tests/unit/artwork-cover.test.mjs

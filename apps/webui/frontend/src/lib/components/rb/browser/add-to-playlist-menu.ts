@@ -1,6 +1,6 @@
 /** Track context-menu add-to-playlist entry (LIBM-95). */
 
-export const ADD_TO_PLAYLIST_TITLE = 'POST /api/v1/playlists/{playlist_id}/items:add';
+export const ADD_TO_PLAYLIST_TITLE = 'Choose a playlist for the selected tracks';
 export const ADD_TO_PLAYLIST_EMPTY_TITLE = 'select at least one track first';
 
 export type AddToPlaylistMenuItem = {

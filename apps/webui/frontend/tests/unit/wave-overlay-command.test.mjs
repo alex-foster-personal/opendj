@@ -1,4 +1,6 @@
 // requirement: WAVEQS-11736
+// requirement: DECKUX-16566
+// [if] set_waveform_overlay click_beats or click_phrases does not persist wave_click_beats or wave_click_phrases [then] this fails, [else stop].
 // [if] set_waveform_overlay grid_lines does not persist and read back each value, or accepts a bad shape [then] this fails, [else stop].
 // requirement: WAVEQS-8348e
 // [if] set_waveform_overlay does not reach the same persisted pref the Settings row writes, for each overlay [then] this fails, [else stop].
@@ -23,7 +25,9 @@ const OVERLAY_PREF = {
 	hot_cues: 'show_hot_cue_markers',
 	memory_cues: 'show_memory_cue_markers',
 	loop_cues: 'show_loop_markers',
-	vocal_lane: 'show_vocal_lane'
+	vocal_lane: 'show_vocal_lane',
+	click_beats: 'wave_click_beats',
+	click_phrases: 'wave_click_phrases'
 };
 
 before(async () => {

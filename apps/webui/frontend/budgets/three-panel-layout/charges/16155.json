@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 15843,
+  "measured_with_pr": 16015,
+  "sha": "4c4af1ca42",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #16155 (LIBWS-16155) lets the Library desk reserve OJ's panel width and stack the details under the list when narrow; the desk view and its layout rule land in this chunk. Measured +172 B gzip in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

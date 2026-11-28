@@ -4,7 +4,7 @@
 # Consumers must call this after restoring an artifact. There is no local-build
 # fallback: a missing or mismatched stamp is a hard error.
 #
-# Pinned by (private path).
+# Pinned by private-path-redacted.
 set -euo pipefail
 
 SHA="${1:?full git sha required}"

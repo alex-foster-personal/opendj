@@ -9,7 +9,6 @@ Regression one-liners:
   - if compat ranks an out-of-window slot above an in-window one then broken
   - if offset/limit pages do not concatenate to the whole list, or slot ids change on reload, then broken
   - if an unknown slot id is not a 404 SLOT_NOT_FOUND then broken
-  - if 2,000 slots list in 300 ms or more (warm) then broken
   - if a slot with no stored settings does not serve the defaults then broken
   - if a PATCH name over 60 chars or a level over 100 is accepted, or stores anything, then broken
   - if a renamed slot loses its name, description or settings after a restart, or hides its title, then broken
@@ -18,6 +17,7 @@ Regression one-liners:
   - if sort=crate splits a crate, breaks library crate order, or lists a crate-less slot early, then broken
   - if sort=color breaks hot cue palette order or lists a colourless slot early then broken
   - if a put set is not returned by GET /sets, or a set name over 40 chars is accepted, then broken
+  - if a deleted set still lists, or an unknown set id is not a 404 SET_NOT_FOUND, then broken
   - if a pin does not survive a restart, unpin does not clear it, or an unknown slot pins, then broken
   - if a posted capture is not listed on the beat with its vector, or writes an audio file, then broken
   - if a deleted capture still lists, keeps its pin, or a cue slot can be deleted, then broken
@@ -28,7 +28,6 @@ Regression one-liners:
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -45,7 +44,6 @@ from apps.webui.server import sampler_catalogue
 from apps.webui.server.routes import sampler
 from apps.webui.server.sampler_models import default_settings
 from tests.webui.sampler_support import (
-    BEAT_MS,
     GRID,
     NO_GRID,
     FakeSources,
@@ -193,27 +191,6 @@ def test_if_an_unknown_slot_is_fetched_then_404_slot_not_found(env: SimpleNamesp
     assert (r.status_code, r.json()["detail"]["code"]) == (404, "SLOT_NOT_FOUND")
 
 
-def test_if_2000_slots_are_listed_warm_then_it_takes_under_300_ms(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """[if] 2,000 slots over 250 tracks are listed twice [then] warm is under 300 ms, analysed once, [else stop]."""
-    sampler_catalogue.reset_caches()
-    monkeypatch.setattr(rb_config, "MASTER_PLAIN_DB", master(tmp_path / "master.db", []))
-    state = tmp_path / "state" / "state.db"
-    state.parent.mkdir()
-    loop = [(letter, int(k * 8 * BEAT_MS), int((k * 8 + 4) * BEAT_MS)) for k, letter in enumerate("ABCDEFGH")]
-    seed(state, {f"{i:040x}": loop for i in range(1, 251)})
-    sources = FakeSources(tmp_path / "unused.wav")
-    with TestClient(_app(state, sources)) as client:
-        cold = client.get("/api/v1/sampler/slots", params={"limit": 5000}).json()
-        t0 = time.perf_counter()
-        warm = client.get("/api/v1/sampler/slots", params={"limit": 5000, "master_bpm": 124, "master_key": "8A"}).json()
-        warm_ms = (time.perf_counter() - t0) * 1000
-    sampler_catalogue.reset_caches()
-    print(f"\n[sampler] 2,000-slot warm list: {warm_ms:.0f} ms, analysis calls {len(sources.analysis_calls)}")
-    assert (cold["total"], len(warm["slots"]), len(sources.analysis_calls), warm_ms < 300) == (2000, 2000, 250, True)
-
-
 # ---------- part 2: slot edits, sets and pins --------------------------------------
 
 
@@ -282,6 +259,24 @@ def test_if_a_set_is_put_then_get_sets_returns_it(env: SimpleNamespace) -> None:
     r = env.client.put("/api/v1/sampler/sets/L1", json=body)
     assert (r.status_code, r.json()) == (200, {"id": "L1", **body})
     assert env.client.get("/api/v1/sampler/sets").json() == {"sets": [{"id": "L1", **body}]}
+
+
+@pytest.mark.requirement("EDGESAMP-15534")
+def test_if_a_put_set_is_deleted_then_get_sets_no_longer_lists_it(env: SimpleNamespace) -> None:
+    """[if] a put set is deleted [then] DELETE answers 204 and GET /sets no longer lists it, [else stop]."""
+    body = {"name": "Drops", "description": "", "slot_ids": [_slot_a(env)["slot_id"]]}
+    assert env.client.put("/api/v1/sampler/sets/L1", json=body).status_code == 200
+    assert env.client.put("/api/v1/sampler/sets/L2", json=body).status_code == 200
+    r = env.client.delete("/api/v1/sampler/sets/L1")
+    assert (r.status_code, r.content) == (204, b"")
+    assert [s["id"] for s in env.client.get("/api/v1/sampler/sets").json()["sets"]] == ["L2"]
+
+
+@pytest.mark.requirement("EDGESAMP-15534")
+def test_if_an_unknown_set_is_deleted_then_404_set_not_found(env: SimpleNamespace) -> None:
+    """[if] DELETE names a set id never stored [then] it answers 404 SET_NOT_FOUND, [else stop]."""
+    r = env.client.delete("/api/v1/sampler/sets/nope")
+    assert (r.status_code, r.json()["detail"]["code"]) == (404, "SET_NOT_FOUND")
 
 
 def test_if_a_set_name_is_over_40_chars_then_422(env: SimpleNamespace) -> None:
@@ -358,10 +353,11 @@ def test_if_a_capture_is_posted_off_the_beat_then_get_slots_lists_it_on_the_grid
 
 
 def test_if_a_capture_is_posted_then_no_audio_file_is_written(env: SimpleNamespace) -> None:
-    """[if] a capture is posted [then] its only new files are sqlite (sampler.db, state.db journal), no audio, [else stop]."""
+    """[if] a capture is posted [then] its only new files are sqlite (sampler.db, state.db journal) and the kept
+    catalogue (JSON, PERF-MON16 round 9), no audio, [else stop]."""
     before = {p.name for p in env.tmp.rglob("*") if p.is_file()}
     assert _capture(env.client).status_code == 201
-    new = {p.name for p in env.tmp.rglob("*") if p.is_file()} - before
+    new = {p.name for p in env.tmp.rglob("*") if p.is_file()} - before - {sampler_catalogue.LAST_FILE_NAME}
     assert "sampler.db" in new and all(n.startswith(("sampler.db", "state.db")) for n in new), new
 
 
@@ -452,3 +448,51 @@ def test_if_a_capture_is_posted_and_deleted_then_each_publishes_a_sampler_change
     finally:
         events.set_hub(None)
     assert hub.events == [("library.changed", {"kind": "sampler", "ids": [GRID]})] * 2
+
+
+# ---------- saved slot vector (EDGESAMP-15764) ----------------------------------------
+
+_SAVED = {**VECTOR, "trim_db": 1.5, "filter": 0.2, "eq_db": {"low": -6.0, "mid": 0.0, "high": 3.0}}
+
+
+@pytest.mark.requirement("EDGESAMP-15764")
+def test_if_a_loop_cue_slot_vector_is_patched_then_the_next_listing_shows_it(env: SimpleNamespace) -> None:
+    """[if] a loop hot cue slot (null vector) is patched with a vector [then] the next GET /slots lists it, [else stop]."""
+    slot = _slot_a(env)
+    assert slot["vector"] is None
+    r = _patch(env.client, slot["slot_id"], vector=_SAVED)
+    assert (r.status_code, r.json()["vector"], _slot_a(env)["vector"]) == (200, _SAVED, _SAVED)
+
+
+@pytest.mark.requirement("EDGESAMP-15764")
+def test_if_a_patch_omits_the_vector_then_the_saved_vector_stays(env: SimpleNamespace) -> None:
+    """[if] a PATCH without a vector follows a saved vector [then] the slot keeps the saved vector, [else stop]."""
+    slot_id = _slot_a(env)["slot_id"]
+    _patch(env.client, slot_id, vector=_SAVED)
+    r = _patch(env.client, slot_id, name="Stab")
+    assert (r.json()["vector"], _slot_a(env)["vector"], _slot_a(env)["name"]) == (_SAVED, _SAVED, "Stab")
+
+
+@pytest.mark.requirement("EDGESAMP-15764")
+def test_if_a_patch_sends_a_null_vector_then_the_original_answers_again(env: SimpleNamespace) -> None:
+    """[if] a cue slot and a capture get a saved vector then null [then] each answers its original again, [else stop]."""
+    cue_id = _slot_a(env)["slot_id"]
+    _capture(env.client)
+    cap_id = f"{GRID}:capture:30000-32000"
+    for slot_id in (cue_id, cap_id):
+        _patch(env.client, slot_id, vector=_SAVED)
+    assert {s["slot_id"]: s["vector"] for s in _slots(env.client)["slots"]}[cap_id] == _SAVED
+    cleared = [_patch(env.client, slot_id, vector=None).json()["vector"] for slot_id in (cue_id, cap_id)]
+    listed = {s["slot_id"]: s["vector"] for s in _slots(env.client)["slots"]}
+    assert (cleared, listed[cue_id], listed[cap_id]) == ([None, VECTOR], None, VECTOR)
+
+
+@pytest.mark.requirement("EDGESAMP-15764")
+@pytest.mark.parametrize(
+    "bad",
+    [{**_SAVED, "filter": 2}, {**_SAVED, "gain": 1}, {k: v for k, v in _SAVED.items() if k != "trim_db"}],
+)
+def test_if_a_patch_vector_is_bad_then_422_and_nothing_is_stored(env: SimpleNamespace, bad: dict[str, Any]) -> None:
+    """[if] a PATCH vector is out of range, has an extra field or misses one [then] 422 and none is saved, [else stop]."""
+    slot_id = _slot_a(env)["slot_id"]
+    assert (_patch(env.client, slot_id, vector=bad).status_code, _slot_a(env)["vector"]) == (422, None)

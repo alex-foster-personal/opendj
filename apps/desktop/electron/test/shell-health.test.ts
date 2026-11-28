@@ -4,8 +4,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 
-import { SHELL_LOCK_FILE, ShellHealthServer } from '../src/shell-health';
-import { POSIX_ONLY, scratchDir } from './helpers';
+import { coerceEngineVersionFromHealthJson, SHELL_LOCK_FILE, ShellHealthServer } from '../src/shell-health';
+import { engineHealthProbe } from '../src/engine';
+import { POSIX_ONLY, jsonHealthServer, scratchDir } from './helpers';
 
 async function call(port: number, method: string, route: string): Promise<{ status: number; body: Record<string, unknown> }> {
 	const response = await fetch(`http://127.0.0.1:${port}${route}`, { method });
@@ -16,7 +17,15 @@ test('the health endpoint reports a dead engine', async () => {
 	const dir = scratchDir('shell-health');
 	const server = await ShellHealthServer.start(dir, () => '{}');
 	try {
-		server.update({ status: 'dead', engine: 'dead', lock_pid: 24600, lock_port: 58583, exit_code: 9, reason: null });
+		server.update({
+			status: 'dead',
+			engine: 'dead',
+			lock_pid: 24600,
+			lock_port: 58583,
+			exit_code: 9,
+			reason: null,
+			engine_version: null
+		});
 		const { status, body } = await call(server.port, 'GET', '/api/v1/health');
 		assert.equal(status, 200);
 		assert.equal(body.engine, 'dead');
@@ -80,6 +89,106 @@ test('reconnect-speaker answers from an asynchronous callback (AUDIO-DEVICE-05)'
 		const inputs = await call(server.port, 'GET', '/api/v1/audio/input-devices');
 		assert.deepEqual(inputs.body, {}, 'if GET input-devices is not routed then the acoustic mic guard is broken');
 	} finally {
+		await server.close();
+	}
+});
+
+test('coerceEngineVersionFromHealthJson accepts only a non-empty string version', () => {
+	assert.equal(coerceEngineVersionFromHealthJson({ status: 'ok', version: '1.0.0-alpha.2' }), '1.0.0-alpha.2');
+	assert.equal(coerceEngineVersionFromHealthJson({ status: 'ok' }), null);
+	assert.equal(coerceEngineVersionFromHealthJson({ version: 123 }), null);
+	assert.equal(coerceEngineVersionFromHealthJson({ version: '' }), null);
+	assert.equal(coerceEngineVersionFromHealthJson('not-an-object'), null);
+});
+
+test('engineHealthProbe forwards a string version from engine health JSON', async () => {
+	const fake = await jsonHealthServer(200, { status: 'ok', version: '9.9.9-test' });
+	try {
+		const probe = await engineHealthProbe(fake.port);
+		assert.equal(probe.ok, true);
+		assert.equal(probe.version, '9.9.9-test');
+	} finally {
+		await fake.close();
+	}
+});
+
+test('engineHealthProbe reports null version for malformed identity on HTTP 200', async () => {
+	const numeric = await jsonHealthServer(200, { version: 1 });
+	try {
+		const probe = await engineHealthProbe(numeric.port);
+		assert.equal(probe.ok, true);
+		assert.equal(probe.version, null);
+	} finally {
+		await numeric.close();
+	}
+	const badJson = await jsonHealthServer(200, '{not json');
+	try {
+		const probe = await engineHealthProbe(badJson.port);
+		assert.equal(probe.ok, true);
+		assert.equal(probe.version, null);
+	} finally {
+		await badJson.close();
+	}
+});
+
+test('the shell health surface includes engine_version when published', async () => {
+	const server = await ShellHealthServer.start(scratchDir('engine-version'), () => '{}');
+	try {
+		server.update({
+			status: 'ok',
+			engine: 'running',
+			lock_pid: 100,
+			lock_port: 7700,
+			exit_code: null,
+			reason: null,
+			engine_version: '1.0.0-alpha.2'
+		});
+		const { status, body } = await call(server.port, 'GET', '/api/v1/health');
+		assert.equal(status, 200);
+		assert.equal(body.engine, 'running');
+		assert.equal(body.engine_version, '1.0.0-alpha.2');
+	} finally {
+		await server.close();
+	}
+});
+
+test('the shell health surface reports null engine_version when identity is unknown', async () => {
+	const server = await ShellHealthServer.start(scratchDir('engine-version-null'), () => '{}');
+	try {
+		server.update({
+			status: 'ok',
+			engine: 'running',
+			lock_pid: 100,
+			lock_port: 7700,
+			exit_code: null,
+			reason: null,
+			engine_version: null
+		});
+		const { body } = await call(server.port, 'GET', '/api/v1/health');
+		assert.equal(body.engine_version, null);
+	} finally {
+		await server.close();
+	}
+});
+
+test('probe-to-update wiring forwards engine version into the shell snapshot', async () => {
+	const fake = await jsonHealthServer(200, { status: 'ok', version: '9.9.9-probe-wire' });
+	const server = await ShellHealthServer.start(scratchDir('probe-wire'), () => '{}');
+	try {
+		const probe = await engineHealthProbe(fake.port);
+		server.update({
+			status: 'ok',
+			engine: 'running',
+			lock_pid: 42,
+			lock_port: fake.port,
+			exit_code: null,
+			reason: null,
+			engine_version: probe.version
+		});
+		const { body } = await call(server.port, 'GET', '/api/v1/health');
+		assert.equal(body.engine_version, '9.9.9-probe-wire');
+	} finally {
+		await fake.close();
 		await server.close();
 	}
 });

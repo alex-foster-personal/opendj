@@ -336,6 +336,7 @@
 		font-size: var(--rb-fs-browser);
 		white-space: nowrap;
 		cursor: pointer;
+		min-width: 0;
 	}
 	.tab.active {
 		background: var(--rb-panel-raised);
@@ -351,7 +352,10 @@
 	.tab svg {
 		flex: none;
 	}
+	/* #16186: shrink with the tab and ellipsise at the END, but never to
+	 * nothing: a narrow strip still shows the first letters of the name. */
 	.title {
+		min-width: 4ch;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}

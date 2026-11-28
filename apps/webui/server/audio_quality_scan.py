@@ -54,7 +54,7 @@ from typing import Any
 from apps.adapters.rekordbox.errors import _open_ro
 from apps.shared.audio_scan import ScanCancelled, ScanError, rule_version, scan_file
 from apps.shared.events import publish
-from apps.webui.server import audio_quality_store, library_playable
+from apps.webui.server import audio_quality_store, boot_grace, library_playable
 from apps.webui.server.audio_quality_store import StoredScan
 from apps.webui.server.scan_runner import ScanRunner as SharedScanRunner
 
@@ -276,10 +276,11 @@ def _publish_audio_result(result: ScanResult) -> None:
 class ScanRunner(SharedScanRunner[ScanResult]):
     """Single-flight scan with a status any caller can read, and a stop."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, grace: boot_grace.BootGrace = boot_grace.NO_GRACE) -> None:
         super().__init__(
             thread_name=SCAN_THREAD_NAME,
             label="audio-quality",
+            grace=grace,
             on_busy="refuse",
             extra_status=lambda running, stop, _extra: {"stopping": running and stop.is_set()},
             on_result=_publish_audio_result,
@@ -307,7 +308,7 @@ def runner_for(app_state: Any) -> ScanRunner:
     with _RUNNER_GUARD:
         runner = getattr(app_state, "audio_quality_runner", None)
         if runner is None:
-            runner = ScanRunner()
+            runner = ScanRunner(grace=boot_grace.for_state(app_state))
             app_state.audio_quality_runner = runner
         return runner
 

@@ -1,3 +1,4 @@
+// requirement: STEM-13586
 /**
  * LAZY-STEMS contract: the deck's critical path must not carry stem work, and
  * "still loading" must stay distinguishable from "no bundle exists".
@@ -24,6 +25,8 @@
  *        [then ⛔️] (retired worklet + its transferred PCM leak until the whole
  *        AudioContext is torn down; disconnect() alone never releases it -
  *        see StretchDeckProcessor.dispose's docstring)
+ *   [if] load-time TrackOut cached stems:false on a lazy upgrade [then]
+ *        forgetStemsAbsence runs before awaitStemArtifact [else ⛔️] (STEM-13586)
  */
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
@@ -58,6 +61,16 @@ function criticalPath() {
 	return source.slice(start, end);
 }
 
+/** `async function <name>(` up to the next top-level function or export. */
+function engineFunction(signature) {
+	const start = source.indexOf(signature);
+	assert.ok(start > 0, `${signature} not found - this test is reading the wrong file`);
+	const rest = source.slice(start + signature.length);
+	const next = rest.search(/\n(?:export |async function |function |\/\*\*)/);
+	assert.ok(next > 0, `could not find the end of ${signature}`);
+	return rest.slice(0, next);
+}
+
 test('no stem fetch, decode or processor build sits in the deck critical path', () => {
 	const path = criticalPath();
 	for (const banned of [
@@ -79,9 +92,7 @@ test('no stem fetch, decode or processor build sits in the deck critical path', 
 });
 
 test('the deferred upgrade owns every stage the critical path gave up', () => {
-	const start = source.indexOf('async function _upgradeDeckStems');
-	assert.ok(start > 0, '_upgradeDeckStems not found');
-	const deferred = source.slice(start, source.indexOf('\n}\n', start));
+	const deferred = engineFunction('async function _upgradeDeckStems(');
 	for (const required of [
 		// awaitStemArtifact wraps probeStemArtifact and waits out a bundle the
 		// server is still pulling from R2; a bare probeStemArtifact here would
@@ -152,9 +163,7 @@ test('a held stem upgrade is released on every path that abandons it', () => {
 	// The behavior is pinned on the real engine by
 	// deck-stems-held-release.test.mjs; this only keeps the call on the one
 	// path that publishes `audible` / `transport_pending`, so can see a deck at rest.
-	const tickStart = source.indexOf('function _tick(): void {');
-	assert.ok(tickStart > 0, '_tick not found - this test is reading the wrong file');
-	const tick = source.slice(tickStart, source.indexOf('\n}\n', tickStart));
+	const tick = engineFunction('function _tick(): void {');
 	assert.ok(
 		tick.includes('_drainPendingStemUpgrade(deck)'),
 		'the presentation frame no longer lands a bundle that finished while the deck was playing'
@@ -162,39 +171,30 @@ test('a held stem upgrade is released on every path that abandons it', () => {
 });
 
 test('every processor retirement path releases PCM, not just the audio graph', () => {
-	const helperStart = source.indexOf('function _retireProcessor');
-	assert.ok(
-		helperStart > 0,
-		'no _retireProcessor helper: a retirement site calling only .disconnect() ' +
-			'leaves the worklet and its transferred PCM alive until the whole ' +
-			'AudioContext is torn down'
-	);
-	const helperBody = source.slice(helperStart, source.indexOf('\n}\n', helperStart));
+	const helperBody = engineFunction('function _retireProcessor(');
 	assert.ok(
 		helperBody.includes('.disconnect()') && helperBody.includes('.dispose()'),
 		'_retireProcessor must both disconnect (synchronous silence) and dispose ' +
 			"(async PCM release), per StretchDeckProcessor.dispose's docstring"
 	);
 
-	for (const site of [
-		'function _adoptStemProcessor',
-		'function _releasePendingStemUpgrade',
-		'function _drainPendingStemUpgrade',
-		'async function _upgradeDeckStems'
+	for (const signature of [
+		'function _adoptStemProcessor(',
+		'function _releasePendingStemUpgrade(',
+		'function _drainPendingStemUpgrade(',
+		'async function _upgradeDeckStems('
 	]) {
-		const start = source.indexOf(site);
-		assert.ok(start > 0, `${site} not found`);
-		const body = source.slice(start, source.indexOf('\n}\n', start));
+		const body = engineFunction(signature);
 		assert.ok(
 			/_retireProcessor\(/.test(body),
-			`${site} retires a processor without calling _retireProcessor - it will ` +
+			`${signature} retires a processor without calling _retireProcessor - it will ` +
 				'leak PCM on this path'
 		);
 		assert.ok(
 			!/\bretired\.disconnect\(\)|pending\.processor\.disconnect\(\)|\bbuilt\??\.disconnect\(\)/.test(
 				body
 			),
-			`${site} still calls .disconnect() directly on a retired processor ` +
+			`${signature} still calls .disconnect() directly on a retired processor ` +
 				'instead of going through _retireProcessor'
 		);
 	}
@@ -212,16 +212,6 @@ test('every processor retirement path releases PCM, not just the audio graph', (
 //   [if] the mix is stopped at a different instant than the stems start [then ⛔️]
 //   [if] a load stage runs with no named phase on the deck [then ⛔️]
 //   [if] a deferred landing is not kept for the next stop [then ⛔️]
-
-/** `async function <name>(` up to the next top-level function or export. */
-function engineFunction(signature) {
-	const start = source.indexOf(signature);
-	assert.ok(start > 0, `${signature} not found - this test is reading the wrong file`);
-	const rest = source.slice(start + signature.length);
-	const next = rest.search(/\n(?:export |async function |function |\/\*\*)/);
-	assert.ok(next > 0, `could not find the end of ${signature}`);
-	return rest.slice(0, next);
-}
 
 test('a finished stem bundle is landed, never parked by the upgrade itself', () => {
 	const upgrade = engineFunction('async function _upgradeDeckStems(');

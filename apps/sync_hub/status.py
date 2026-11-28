@@ -46,7 +46,7 @@ MAX_RECENT_RESULTS: int = 5
 #: ``inconclusive`` means the run COMPLETED but its post-sync digest compare
 #: could not be made: one side held rows out of the comparison (a stored stamp
 #: it cannot order), so the tables that differ differ for a reason nobody
-#: measured. Recording that as ``ok`` is the defect ``(private path)/
+#: measured. Recording that as ``ok`` is the defect ``private-path-redacted/
 #: verification.md`` names -- an unmeasured subject rendered as a clean
 #: result -- and recording it as ``error`` would be the opposite lie, since
 #: rows really did move. A caller that treats non-``ok`` as failure keeps

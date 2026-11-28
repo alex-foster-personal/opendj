@@ -41,6 +41,7 @@ const TRANSPORT_COMMANDS = new Set<PerformanceCommand['type']>([
 	'pitch_range',
 	'master',
 	'output_mode',
+	'audio_output_mode',
 	'headphone_mix',
 	'headphone_level',
 	'headphone_booth_level',
@@ -148,14 +149,7 @@ export function notifyRescueTransportEvent(command: PerformanceCommand): void {
 }
 
 function _onPeriodicTick(now = Date.now()): void {
-	if (
-		!shouldPostPeriodicRescue(
-			now,
-			_lastPeriodicPostAt,
-			_anyDeckPlaying(),
-			uiPrefs.app_posture
-		)
-	) {
+	if (!shouldPostPeriodicRescue(now, _lastPeriodicPostAt, _anyDeckPlaying(), uiPrefs.app_posture)) {
 		return;
 	}
 	if (_inFlight) return;

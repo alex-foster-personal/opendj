@@ -6,6 +6,9 @@ and CLI parity: requests without an ``Origin`` header keep working.
 
 from __future__ import annotations
 
+import json
+import logging
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -14,9 +17,12 @@ from pathlib import Path
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.types import Scope
 
 from apps.shared.allowed_hosts import ALLOWED_HOSTS_ENV, parse_allowed_hosts
+from apps.shared.app_version import APP_VERSION
 from apps.shared.sync_bind_guard import is_loopback_host
+from apps.shared.telemetry.scrub import scrub_string
 from apps.webui.port_config import _read_dotenv, _resolved_raw_value, default_dotenv_path
 from apps.webui.server.ui_url import NAMED_LOCAL_HOST, named_origin
 
@@ -39,6 +45,9 @@ _BENCH_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1):87\d\d$"
 #           (LIBRARY_JOBS_E2E_FRONTEND_PORT)
 #   5332  tests/e2e/vite.pairing-arrow.config.ts (PAIRING_ARROW_FRONTEND_PORT)
 _E2E_FRONTEND_PORTS: tuple[int, ...] = (5273, 5275, 5277, 5332)
+_REQUEST_COMPLETION_LOG = logging.getLogger("uvicorn.error.request_completion")
+_REQUEST_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"})
+REQUEST_COMPLETION_EVENT = "http_request_completed"
 
 
 class RequestGuardBindRefused(RuntimeError):
@@ -49,6 +58,44 @@ class RequestGuardBindRefused(RuntimeError):
 class TrustedOrigins:
     origins: tuple[str, ...]
     origin_regex: str | None
+
+
+def request_route_label(scope: Scope) -> str:
+    """Return only a registered route template, or a fixed unmatched label."""
+    route = scope.get("route")
+    path = getattr(route, "path", None)
+    return path if isinstance(path, str) and path.startswith("/") else "unmatched"
+
+
+def _request_build_version(scope: Scope) -> str:
+    app = scope.get("app")
+    state = getattr(app, "state", None)
+    version = getattr(state, "version", APP_VERSION)
+    if not isinstance(version, str) or not version:
+        version = APP_VERSION
+    return scrub_string(version)
+
+
+def log_request_completion(
+    scope: Scope,
+    *,
+    request_id: str,
+    status: int,
+    duration_ms: float,
+) -> None:
+    """Emit the allowlisted, local completion record for one API response."""
+    duration = duration_ms if math.isfinite(duration_ms) and duration_ms >= 0 else 0.0
+    method = scope.get("method")
+    record = {
+        "event": REQUEST_COMPLETION_EVENT,
+        "request_id": request_id,
+        "method": method if isinstance(method, str) and method in _REQUEST_METHODS else "OTHER",
+        "route": request_route_label(scope),
+        "status": int(status),
+        "duration_ms": duration,
+        "build_version": _request_build_version(scope),
+    }
+    _REQUEST_COMPLETION_LOG.info(json.dumps(record, allow_nan=False, separators=(",", ":")))
 
 
 def request_host(request: Request) -> str:
@@ -73,9 +120,7 @@ def resolve_allowed_hosts_from_environ(
     dotenv_path: Path | None = None,
 ) -> list[str]:
     effective = os.environ if environ is None else environ
-    raw = _resolved_raw_value(
-        ALLOWED_HOSTS_ENV, effective, _read_dotenv(default_dotenv_path(dotenv_path))
-    )
+    raw = _resolved_raw_value(ALLOWED_HOSTS_ENV, effective, _read_dotenv(default_dotenv_path(dotenv_path)))
     return parse_allowed_hosts(raw)
 
 
@@ -203,9 +248,7 @@ def _origin_allowed(request: Request, origin: str) -> bool:
     regex = getattr(request.app.state, "trusted_origin_regex", None)
     if origin in trusted:
         return True
-    if regex and re.fullmatch(regex, origin):
-        return True
-    return False
+    return bool(regex and re.fullmatch(regex, origin))
 
 
 def host_allowlist_rejection(request: Request) -> Response | None:
@@ -251,8 +294,10 @@ __all__ = [
     "build_trusted_origins",
     "host_allowlist_rejection",
     "install_request_guard",
+    "log_request_completion",
     "origin_guard_rejection",
     "parse_allowed_hosts",
     "request_host",
+    "request_route_label",
     "resolve_allowed_hosts_from_environ",
 ]

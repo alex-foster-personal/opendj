@@ -60,7 +60,7 @@ def _plain_source(data_dir: Path, source: Path) -> Path:
     """Copy the resolved rekordbox fixture DB into ``data_dir``.
 
     ``source`` is always the ``rb_plain_db_path`` fixture (root
-    ``conftest.py``), which resolves through ``tests.fixtures._resolver``,
+    ``conftest.py``), which resolves through ``apps.sync.usb.pioneer.fixture_resolver``,
     fails closed on a missing fixture host, and checksum-verifies -- rather
     than a hard-coded in-repo path (PR #718 review).
     """

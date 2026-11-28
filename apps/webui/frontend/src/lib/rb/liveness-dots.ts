@@ -16,6 +16,11 @@
  * - In a packaged app the page and the API come from the same engine, so
  *   there is no dev server to probe: the row reads "App UI - served by the
  *   engine" and mirrors the Backend dot, with no second request.
+ * - A ping that fails while the engine answered ANY other request in the
+ *   last `HEARD_WINDOW_MS` is green "answering other requests" and resets
+ *   the failure count (HEALTH-16486): at boot the page's long requests fill
+ *   the browser's six sockets per host, and the ping waits behind them in the
+ *   browser's own queue while the engine is answering.
  * - A coverage read that times out is amber "still counting", never grey
  *   "unknown": the engine is busy measuring, and the re-ask schedule asks
  *   again. A verdict already painted is kept, marked as being re-checked.
@@ -31,13 +36,17 @@ export const STARTUP_GRACE_MS = 120_000;
  * cadence this is about 7.5 s of silence after the boot window. */
 export const FAILURES_BEFORE_DOWN = 3;
 
+/** An engine answer this recent proves the engine is up, whatever the ping did. */
+export const HEARD_WINDOW_MS = 10_000;
+
 export type ProbeOutcome = { ok: true } | { ok: false; timedOut: boolean; why: string };
 
 export type LivenessSubject = 'engine' | 'dev server';
 
 export type LivenessTracker = {
-	/** Fold one probe outcome into the dot to paint. */
-	observe: (outcome: ProbeOutcome, nowMs: number) => LibraryHealthDot;
+	/** Fold one probe outcome into the dot to paint. `lastHeardAtMs` is when
+	 * the subject last answered any request (null when unknown or never). */
+	observe: (outcome: ProbeOutcome, nowMs: number, lastHeardAtMs: number | null) => LibraryHealthDot;
 };
 
 export function createLivenessTracker(
@@ -48,11 +57,21 @@ export function createLivenessTracker(
 	let failures = 0;
 	let answeredOnce = false;
 	return {
-		observe(outcome, nowMs) {
+		observe(outcome, nowMs, lastHeardAtMs) {
 			if (outcome.ok) {
 				failures = 0;
 				answeredOnce = true;
 				return { label, state: 'complete', detail: `${subject} online` };
+			}
+			if (lastHeardAtMs !== null && nowMs - lastHeardAtMs <= HEARD_WINDOW_MS) {
+				failures = 0;
+				answeredOnce = true;
+				const agoS = Math.max(0, Math.round((nowMs - lastHeardAtMs) / 1000));
+				return {
+					label,
+					state: 'complete',
+					detail: `${subject} online - answering other requests (last answer ${agoS} s ago); the liveness ping waited behind them (${outcome.why})`
+				};
 			}
 			failures += 1;
 			const booting = !answeredOnce && nowMs - startedAtMs < STARTUP_GRACE_MS;

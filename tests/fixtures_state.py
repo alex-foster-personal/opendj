@@ -2,7 +2,9 @@
 
 Production paths only: ``open_conn`` for schema, ``StateWriter.upsert_track``
 for the track row, ``record_from_payload`` + ``upsert_record`` for the own
-beatgrid record.
+beatgrid record, and ``build_sidecar`` + ``write_sidecar`` for the phrases
+(the structure-sidecar/v1 file ``/anlz`` merges at serve time). The sidecar's
+``versions`` field names ``fixture-synthetic``, never a real model.
 """
 
 from __future__ import annotations
@@ -29,12 +31,14 @@ FIXTURE_PROVENANCE_NAME = "fixture-synthetic"
 FIXTURE_MODEL_SHA256 = hashlib.sha256(FIXTURE_PROVENANCE_NAME.encode()).hexdigest()
 SYNTHETIC_DECODE_FINGERPRINT = "cc" * 32
 SYNTHETIC_ACTIVATIONS_NPZ = "/fixtures/synthetic.activations.npz"
+SYNTHETIC_PHRASE_LABEL = "fixture-phrase"
 _RUNNER_FPS = 50.0
 
 
 @dataclass(frozen=True)
 class PhraseMarker:
     start_ms: float
+    end_ms: float
     bars: int
 
 
@@ -45,6 +49,7 @@ class SyntheticGriddedTrack:
     downbeats_ms: tuple[float, ...]
     phrases: tuple[PhraseMarker, ...]
     record: AnalysisRecord
+    structure_sidecar: Path | None
 
 
 def create_state_db(tmp_path: Path) -> Path:
@@ -94,7 +99,7 @@ def _phrase_markers(
             end_ms = last_beat_ms
         bars = phrase_bars if index + phrase_bars < len(downbeats_ms) else max(1, len(downbeats_ms) - index)
         if end_ms > start_ms:
-            markers.append(PhraseMarker(start_ms=start_ms, bars=bars))
+            markers.append(PhraseMarker(start_ms=start_ms, end_ms=end_ms, bars=bars))
     return tuple(markers)
 
 
@@ -140,7 +145,10 @@ def write_synthetic_gridded_track(
     phrase_bars: int = 8,
     title: str | None = None,
 ) -> SyntheticGriddedTrack:
-    """Seed a track and own beatgrid record with a known grid through production writers."""
+    """Seed a track, own beatgrid record and structure sidecar with a known grid via production writers.
+
+    The sidecar is skipped only when ``phrase_bars <= 0`` (no phrases asked for).
+    """
     # Imported here, not at module top: tests/conftest.py imports this module for ``state_db``, and
     # own_beatgrid pulls numpy, so a top-level import broke every pytest run without the analysis
     # stack (the frontend job's isolated escape-hatch check runs pytest with nothing but pytest).
@@ -180,13 +188,45 @@ def write_synthetic_gridded_track(
         decode_fingerprint=SYNTHETIC_DECODE_FINGERPRINT,
     )
     upsert_record(record, db_path=db_path)
+    sidecar = _write_phrase_sidecar(db_path, stable_id, phrases) if phrases else None
     return SyntheticGriddedTrack(
         stable_id=stable_id,
         beats_ms=beats_ms,
         downbeats_ms=downbeats_ms,
         phrases=phrases,
         record=record,
+        structure_sidecar=sidecar,
     )
+
+
+def _write_phrase_sidecar(db_path: Path, stable_id: str, phrases: tuple[PhraseMarker, ...]) -> Path:
+    """Phrases through ``build_sidecar`` + ``write_sidecar``, on the downbeats ``own_downbeats`` reads back."""
+    # Imported here for the same reason as own_beatgrid above: keep conftest's import of this module light.
+    from apps.analysis_structure.pipeline import build_sidecar, own_downbeats, write_sidecar
+    from apps.webui.server.shell_output_health import data_dir_from_state_db
+
+    conn = open_conn(db_path)
+    try:
+        own = own_downbeats(conn, stable_id)
+    finally:
+        conn.close()
+    assert own is not None, f"own_downbeats found no canonical own beatgrid for {stable_id}"
+    downbeats, grid = own
+    raw = {
+        "status": "ok",
+        "segments": [
+            {"start": p.start_ms / 1000.0, "end": p.end_ms / 1000.0, "label": SYNTHETIC_PHRASE_LABEL} for p in phrases
+        ],
+        "versions": {"fixture": FIXTURE_PROVENANCE_NAME},
+    }
+    doc = build_sidecar(stable_id, raw, downbeats, grid)
+    assert doc["status"] == "ok", f"build_sidecar refused the synthetic phrases: {doc.get('reason')}"
+    measured_starts_ms = [s["start_s"] * 1000.0 for s in doc["sections"] if s["start_bar"] is not None]
+    expected_starts_ms = [p.start_ms for p in phrases if p.start_ms / 1000.0 > 0.0]
+    assert measured_starts_ms == pytest.approx(expected_starts_ms, abs=1.0), (
+        f"sidecar phrase starts {measured_starts_ms} drifted from the known grid {expected_starts_ms}"
+    )
+    return write_sidecar(data_dir_from_state_db(db_path), doc)
 
 
 def assert_state_db_schema(path: Path) -> None:

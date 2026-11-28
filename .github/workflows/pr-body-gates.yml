@@ -70,7 +70,7 @@ name: PR body gates
 #   has to be restated for actions/checkout.
 #   Keep .pyc out of the persistent self-hosted workspace: root-owned bytecode
 #   is what made actions/checkout fail with EACCES and skip every later step
-#   (#1338). Pinned by (private path).
+#   (#1338). Pinned by tests/quality/test_workspace_ownership_hygiene.py.
 #
 # ---- tenx-evidence.yml, now job `tenx` ----
 # 10xHunter PRs (title prefix `10xHunter--`) claim a >9x improvement found by
@@ -99,6 +99,9 @@ permissions:
 env:
   PYTHONDONTWRITEBYTECODE: "1"
 
+# CI_RUNS_ON_PR_BODY_GATES, when set, moves this workflow's gate-seat jobs off CI_RUNS_ON_GATE on its own
+# (Mon 16 Nov 2026: the airgap ARM64 VMs, ["self-hosted","linux","gate","ARM64"], to free
+# X64 gate seats); unset, the chain is exactly the one before. Revert: gh variable delete CI_RUNS_ON_PR_BODY_GATES
 jobs:
   adr:
     # Every PR runs the `--pr` step: on Trunk's own merge-queue drafts it judges each batch
@@ -109,7 +112,7 @@ jobs:
     # and the head lives in this repository; a branch name alone is caller-controlled
     # (Codex r4120216186).
     name: adr check
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_PR_BODY_GATES || vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Reclaim workspace ownership before checkout
@@ -206,7 +209,7 @@ jobs:
       # Step names are quoted: an unquoted ` #` starts a YAML comment and truncates them.
       - name: "ADR check (issue #1489)"
         # No venv: scripts.adr_check is stdlib only. It reads THIS PR's
-        # (private path)/ for whether an id exists, and the PR body plus
+        # private-path-redacted/ for whether an id exists, and the PR body plus
         # the PR file list via gh. Exit 1 = gated path, no valid ADR line.
         # Exit 2 = the gate could not measure, which is never a pass.
         # --base is the PR's own base branch, not a hardcoded origin/main, so a
@@ -263,7 +266,7 @@ jobs:
     if: ${{ !(startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) }}
     name: reqs flip gate
     # See the runner-selection note on ci.yml's `test` job.
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_PR_BODY_GATES || vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     # A checkout and one stdlib script that makes a single `gh pr view` call.
     # Anything past five minutes is stuck, not slow.
     timeout-minutes: 5
@@ -379,7 +382,7 @@ jobs:
     if: ${{ !(startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) }}
     name: ci tests declarations
     # See the runner-selection note on ci.yml's `test` job.
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_PR_BODY_GATES || vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     # Thu 5 Nov 2026: #8822, #8857, #8761 and #9003 each lost a full CI cycle to one malformed
     # `CI-Tests:` line that the selector refuses (HARD CAP REFUSED) only once the shards run. This
     # job runs the selector's own parser and path rules on the body, in seconds, on every PR
@@ -496,7 +499,7 @@ jobs:
   error_id_evidence:
     if: ${{ !(startsWith(github.head_ref, 'trunk-merge/') && github.event.pull_request.user.login == 'trunk-io[bot]' && github.event.pull_request.head.repo.full_name == github.repository) }}
     name: error id evidence
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_PR_BODY_GATES || vars.CI_RUNS_ON_GATE || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Reclaim workspace ownership before checkout

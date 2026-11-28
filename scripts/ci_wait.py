@@ -152,7 +152,7 @@ binds to the wrong commit. `_pr_head_repo`/`_resolve_head_repo` read
 `isCrossRepository`/`headRepositoryOwner`/`headRepository` and only fall
 back to `repo` when the PR is genuinely same-repository.
 
-Fixtures under `(private path)/` are checksum-verified
+Fixtures under `tests/scripts/fixtures/ci_wait/` are checksum-verified
 against a `MANIFEST.json` before every test run (found in review, PR #1685
 thread r3976549606, pattern follows `tests/fixtures/review_threads/
 MANIFEST.json`), so an accidental edit or baseline rewrite to a captured
@@ -196,7 +196,7 @@ from scripts.ci_wait_workflows import (
 )
 from scripts.review_gh import TriageError, _gh
 
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 DEFAULT_TIMEOUT_S = 1800.0
 DEFAULT_POLL_INTERVAL_S = 20.0
 

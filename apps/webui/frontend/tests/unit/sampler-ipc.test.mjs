@@ -83,6 +83,8 @@ function samplerFetch(catalogue) {
 			catalogue[i] = { ...catalogue[i], ...body };
 			return json(catalogue[i]);
 		} else if (method === 'PUT' && u.pathname.includes('/sets/')) return json({ id, ...body });
+		else if (method === 'DELETE' && u.pathname.includes('/sets/'))
+			return new Response(null, { status: 204 });
 		else if (method === 'POST' && u.pathname.endsWith('/slots')) {
 			const made = { ...slot(90), slot_id: 'cap-1', source: 'capture', stable_id: body.stable_id };
 			catalogue.push(made);
@@ -386,4 +388,11 @@ test('delete sends DELETE for the addressed slot and the reloaded store drops it
 		S.sampler.slots.some((x) => x.slot_id === 's2'),
 		false
 	);
+});
+
+test('set delete sends DELETE for the named set', async () => {
+	/** [if] sampler_set_delete L1 runs [then] DELETE /sets/L1 is sent, [else stop]. */
+	const { S, server } = await loaded();
+	await S.applySamplerCommand({ type: 'sampler_set_delete', set_id: 'L1' });
+	assert.deepEqual(server.sent, [['DELETE', 'L1', null]]);
 });

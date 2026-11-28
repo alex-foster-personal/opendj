@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 15587,
+  "measured_with_pr": 16468,
+  "sha": "13336ce551",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16145 (LIBWS-16145, the Library preview bar draws the focused track's deck waveform): LibraryFocusWave.svelte and library-focus-wave.ts on the Crate Desk preview bar, which this surface carries. pnpm bundle:charge measured +881 B gzip over main; the charge is the KiB ceiling of that.",
+  "payback": "none planned; the owner asked for the deck waveform in the Library view"
+}

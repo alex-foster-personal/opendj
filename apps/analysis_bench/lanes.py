@@ -16,11 +16,11 @@ import sys
 from dataclasses import dataclass
 
 # The counter each lane's rounds continue. Beatgrid's rounds 0 and 1 are already
-# published ((private path), PR #1514), so its next round is 2; the
+# published (private-path-redacted, PR #1514), so its next round is 2; the
 # other three lanes have posted nothing through this harness and start at 0.
 BEATGRID_ROUND_FLOOR = 2
 
-DEFAULT_LOG = "(private path)"
+DEFAULT_LOG = "private-path-redacted"
 
 # Issue that owns the lanes still missing a scorer, quoted in the refusal so a
 # reader is sent somewhere real rather than told "not implemented".
@@ -119,7 +119,7 @@ LANES: dict[str, Lane] = {
         name="key",
         log_path=DEFAULT_LOG,
         # Round 0's log block already exists (`### Key lane round 0` in
-        # (private path)). The scored table is continued in
+        # private-path-redacted). The scored table is continued in
         # place there, not via `run --post` (that heading does not match
         # rounds.py). Floor stays 0 until a scored table is actually posted
         # into that block so a later `--post` cannot skip the measurement.

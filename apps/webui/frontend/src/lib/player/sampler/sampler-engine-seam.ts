@@ -1,9 +1,9 @@
 /**
- * Edge sampler: the audio engine seam the store plays through ((private path) 8; #10784).
+ * Edge sampler: the audio engine seam the store plays through (private-path-redacted 8; #10784).
  *
  * The stores never import the engine. The real one (sampler-engine.svelte.ts) registers
  * through the edge store's `registerSamplerEngine`, which shares it here so the classic
- * store plays through the same one ((private path) 2). Until then NO_ENGINE
+ * store plays through the same one (private-path-redacted 2). Until then NO_ENGINE
  * stands in and says so: play and preview reject with SamplerNoEngineError, no slot is
  * ever playing, and stop, stop preview and reside have nothing to act on.
  */
@@ -19,6 +19,12 @@ export interface SamplerEngine {
 	/** Start the slot on the master at the next quantise point, or stop it when it sounds. */
 	toggle(slot: SamplerSlot): Promise<void>;
 	stop(slotId: string): void;
+	/** The slot's saved settings changed: a sounding voice follows them (a loop set to play once ends after its pass). */
+	retune(slot: SamplerSlot): void;
+	/** A live edit: the slot's sounding voice and preview take this mix at once, no save (EDGESAMP-16448). */
+	mix(slotId: string, vector: SamplerSlot['vector'], level: number): void;
+	/** Post-level peak (linear) of the slot's sounding voice, null when it is not sounding. */
+	meter(slotId: string): number | null;
 	/** Play the slot on the cue bus only. */
 	preview(slot: SamplerSlot): Promise<void>;
 	stopPreview(): void;
@@ -44,6 +50,9 @@ export class SamplerNoEngineError extends Error {
 export const NO_ENGINE: SamplerEngine = {
 	toggle: (slot) => Promise.reject(new SamplerNoEngineError(`play ${slot.slot_id}`)),
 	stop: () => undefined,
+	retune: () => undefined,
+	mix: () => undefined,
+	meter: () => null,
 	preview: (slot) => Promise.reject(new SamplerNoEngineError(`preview ${slot.slot_id}`)),
 	stopPreview: () => undefined,
 	reside: () => undefined,

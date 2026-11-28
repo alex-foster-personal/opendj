@@ -10,9 +10,11 @@ globalThis.location ??= { search: '' };
 
 let ipc;
 let pairing;
+let registry;
 
 before(async () => {
 	ipc = await loadTypeScriptModule('src/lib/rb/performance-ipc.svelte.ts');
+	registry = await loadTypeScriptModule('src/lib/rb/view-registry.ts');
 	pairing = await loadTypeScriptModule('tests/unit/fixtures/pairing-snapshot-entry.ts', {
 		viteApiBase: 'https://pairing.example.test'
 	});
@@ -36,7 +38,7 @@ test('queue scopes isolate deck loads and coordinate only sync-sensitive command
 		[1]
 	);
 	assert.deepEqual(
-		ipc.performanceCommandQueueScopes({ type: 'pitch_range', deck: 1, range: 8 }),
+		ipc.performanceCommandQueueScopes({ type: 'pitch_range', deck: 1, range: 10 }),
 		[1]
 	);
 	assert.deepEqual(
@@ -66,6 +68,7 @@ test('queue scopes isolate deck loads and coordinate only sync-sensitive command
 		[3, 'sync']
 	);
 	assert.deepEqual(ipc.performanceCommandQueueScopes({ type: 'master', deck: 4 }), [4, 'sync']);
+	// requirement: RBPERFORMANCE-13960
 	assert.deepEqual(
 		ipc.performanceCommandQueueScopes({ type: 'deck_move', from: 1, to: 4 }),
 		[1, 4, 'sync']
@@ -165,6 +168,55 @@ test('queue scopes isolate deck loads and coordinate only sync-sensitive command
 		null
 	);
 	assert.equal(ipc.performanceCommandQueueScopes({ type: 'auto_play_two_track' }), null);
+});
+
+test('a stale internal roll generation is skipped inside the deck queue', async () => {
+	globalThis.window = {};
+	const uninstall = pairing.installPerformanceBrowserIpc();
+	const deck = pairing.deckStates[1];
+	try {
+		const currentGeneration = deck.load_generation;
+		const before = pairing.queryPerformanceState().decks[1];
+		await pairing.dispatchPerformanceCommand(
+			{ type: 'roll', deck: 1, beats: null },
+			undefined,
+			'app-command',
+			undefined,
+			{ if_load_generation: currentGeneration + 1 }
+		);
+		const after = pairing.queryPerformanceState().decks[1];
+		assert.deepEqual(after.roll_stack, before.roll_stack);
+		assert.equal(pairing.performanceCommandStatus.queued, 0);
+		assert.equal(pairing.performanceCommandStatus.active, 0);
+		assert.equal(pairing.performanceCommandStatus.last_error, null);
+	} finally {
+		uninstall();
+		delete globalThis.window;
+	}
+});
+
+test('a roll captured before reload is skipped when the reload wins before execution', async () => {
+	globalThis.window = {};
+	const uninstall = pairing.installPerformanceBrowserIpc();
+	const deck = pairing.deckStates[1];
+	const originalGeneration = deck.load_generation;
+	try {
+		const before = pairing.queryPerformanceState().decks[1];
+		const queued = pairing.dispatchPerformanceCommand(
+			{ type: 'roll', deck: 1, beats: 1 },
+			undefined,
+			'app-command',
+			undefined,
+			{ if_load_generation: originalGeneration }
+		);
+		deck.load_generation = originalGeneration + 1;
+		await queued;
+		assert.deepEqual(pairing.queryPerformanceState().decks[1].roll_stack, before.roll_stack);
+	} finally {
+		deck.load_generation = originalGeneration;
+		uninstall();
+		delete globalThis.window;
+	}
 });
 
 test('load suppressCommandErrorToast parses through parsePerformanceCommandForTest', () => {
@@ -1058,6 +1110,26 @@ test('performanceDecksAwaitingPresentation names exactly the decks whose desired
 	);
 });
 
+test('[if] beatgrid analysis landing refreshes are wired [then] they claim every deck plus sync, [else stop].', () => {
+	const src = readFrontendSource('src/lib/rb/analysis-source.svelte.ts');
+	const landing = src.slice(
+		src.indexOf('async function _refreshLandedAnalysisDecks'),
+		src.indexOf('async function _refreshSectionsOnDecks')
+	);
+	assert.match(landing, /_analysisBeatgridLandingScopes/, 'beatgrid landing must name the wide refresh scopes');
+	assert.match(
+		src,
+		/const _analysisBeatgridLandingScopes = \[\.\.\.DECK_IDS,\s*'sync'\]/,
+		'beatgrid landing scopes must be every deck plus sync'
+	);
+	assert.match(landing, /_analysisBeatgridLandingScopes/, 'beatgrid landing must pass the wide scopes into _refreshRunner');
+	assert.doesNotMatch(
+		landing,
+		/refreshAnalysisSourceDecks\(holders[^)]*\)\s*,\s*holders\s*\)/,
+		'beatgrid landing must not reuse sections-only holder scopes'
+	);
+});
+
 test('analysis-source commands are validated through the typed all-deck scheduler', async () => {
 	globalThis.window = {};
 	const uninstall = ipc.installPerformanceBrowserIpc();
@@ -1234,6 +1306,7 @@ test('SLIP validates through IPC and exposes its inactive read state', async () 
 		assert.equal(initial.slip_enabled, false);
 		assert.equal(initial.slip_active, false);
 		assert.equal(initial.slip_position_ms, null);
+		assert.equal(initial.slip_offset_ms, null);
 		await assert.rejects(
 			window.musicDjToolsPerformance.dispatch({ type: 'slip', deck: 1, enabled: 'yes' }),
 			/enabled must be boolean/i
@@ -1241,6 +1314,29 @@ test('SLIP validates through IPC and exposes its inactive read state', async () 
 	} finally {
 		uninstall();
 		delete globalThis.window;
+	}
+});
+
+// requirement: DECKUX-16910
+// [if] an active slip deck's state query lacks slip_offset_ms = hidden minus audible [then] agents cannot read the jog's SLIP offset
+test('SLIP state query exposes the hidden-minus-audible offset the jog shows', () => {
+	const deck = pairing.deckStates[2];
+	const saved = { ...deck };
+	try {
+		Object.assign(deck, {
+			duration_ms: 60000,
+			position_ms: 10000,
+			slip_enabled: true,
+			slip_active: true,
+			slip_position_ms: 11200
+		});
+		assert.equal(pairing.queryPerformanceState().decks[2].slip_offset_ms, 1200);
+		deck.slip_position_ms = 90000; // past the end: the hidden head clamps to the track end
+		assert.equal(pairing.queryPerformanceState().decks[2].slip_offset_ms, 50000);
+		deck.slip_active = false;
+		assert.equal(pairing.queryPerformanceState().decks[2].slip_offset_ms, null);
+	} finally {
+		Object.assign(deck, saved);
 	}
 });
 
@@ -1795,6 +1891,32 @@ test('continuous mixer controls execute through IPC immediately and round-trip i
 		assert.deepEqual(state.mixer, {
 			crossfader: 0.3,
 			master: 0.6,
+			// Issue #10095: master output MONO / STEREO, stereo by default.
+			master_mono: false,
+			eq_voicing: 'current',
+			// Issue #10098: the master attenuator, 0 dB by default.
+			master_attenuator_db: 0,
+			trim_range_db: 6,
+			// Issue #10111: the MIC channel, off by default.
+			mic: {
+				enabled: false,
+				level: 0.5,
+				state: 'off',
+				// Issue #10116: flat MIC EQ.
+				eq_high: 0.5,
+				eq_low: 0.5,
+				// Issue #10113: TALK OVER off, normal, -18 dB.
+				talkover: { enabled: false, mode: 'normal', level_db: -18, engaged: false }
+			},
+			// Issue #10119: Mixer Mode, internal with no saved map and no engine started.
+			mixer_mode: {
+				mode: 'internal',
+				outputs: {},
+				active: null,
+				output_channels: null,
+				restart_required: false,
+				channel_error: null
+			},
 			booth: {
 				level: 0.25,
 				selected_output_device_id: null,
@@ -1804,6 +1926,10 @@ test('continuous mixer controls execute through IPC immediately and round-trip i
 			headphones: {
 				mix: 0.25,
 				level: 0.75,
+				// Issue #10088: MASTER CUE, off by default.
+				master_cue: false,
+				// Issue #10092: headphone MONO SPLIT, STEREO by default.
+				mono_split: false,
 				selected_output_device_id: null,
 				selected_master_output_device_id: null,
 				selected_input_device_id: null,
@@ -1861,7 +1987,8 @@ test('continuous mixer controls execute through IPC immediately and round-trip i
 				},
 				supported: false,
 				active: false,
-				error: null
+				error: null,
+				routing_refusal: null
 			},
 			channels: {
 				1: {
@@ -1990,7 +2117,7 @@ test('BOOTH select and gain are strict typed IPC commands', () => {
 	);
 });
 
-// requirement: CUEOUT-01
+// requirement: CUEOUT-02 / CUEOUT-10753
 // [if] output_mode is set outside the enum via IPC [then] the command throws and state is unchanged
 test('output_mode IPC accepts split_cable and rejects unknown modes', async () => {
 	globalThis.window = {};
@@ -2011,6 +2138,55 @@ test('output_mode IPC accepts split_cable and rejects unknown modes', async () =
 			/split_cable/
 		);
 		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'two_outputs');
+	} finally {
+		uninstall();
+		delete globalThis.window;
+	}
+});
+
+// Issue #13237: UI Split L/R and agent dispatch must land the same output_mode query state.
+test('issue 13237 output_mode agent and UI paths agree on split_cable and reject unknown modes', async () => {
+	globalThis.window = {};
+	const uninstall = ipc.installPerformanceBrowserIpc();
+	try {
+		await ipc.dispatchPerformanceCommand({ type: 'output_mode', mode: 'practice' });
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'practice');
+
+		await ipc.dispatchPerformanceCommand({ type: 'output_mode', mode: 'split_cable' });
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'split_cable');
+
+		await ipc.dispatchPerformanceCommand({ type: 'output_mode', mode: 'practice' });
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'practice');
+
+		const fromUi = await ipc.runPerformanceCommandFromUi({ type: 'output_mode', mode: 'split_cable' });
+		assert.equal(fromUi.ok, true);
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'split_cable');
+
+		await assert.rejects(
+			ipc.dispatchPerformanceCommand({ type: 'output_mode', mode: 'nope' }),
+			/split_cable|practice|two_outputs/
+		);
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'split_cable');
+
+		const badUi = await ipc.runPerformanceCommandFromUi({ type: 'output_mode', mode: 'nope' });
+		assert.equal(badUi.ok, false);
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'split_cable');
+
+		const twoOutUi = await ipc.runPerformanceCommandFromUi({ type: 'output_mode', mode: 'two_outputs' });
+		assert.equal(twoOutUi.ok, true);
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'two_outputs');
+
+		await ipc.dispatchPerformanceCommand({ type: 'output_mode', mode: 'practice' });
+		assert.equal(ipc.queryPerformanceState().mixer.headphones.output_mode, 'practice');
+
+		assert.deepEqual(ipc.parsePerformanceCommandForTest({ type: 'output_mode', mode: 'split_cable' }), {
+			type: 'output_mode',
+			mode: 'split_cable'
+		});
+		assert.throws(
+			() => ipc.parsePerformanceCommandForTest({ type: 'output_mode', mode: 'split_cable', extra: 'x' }),
+			/unexpected fields/
+		);
 	} finally {
 		uninstall();
 		delete globalThis.window;
@@ -2275,7 +2451,7 @@ test('master mute and browser playlist selection are bus commands with queryable
 		const observed = await ipc.dispatchPerformanceCommand({
 			type: 'pitch_range',
 			deck: 1,
-			range: 8
+			range: 10
 		});
 		assert.equal(observed.decks[1].last_command_id, observed.history.at(-1).id);
 
@@ -2528,6 +2704,45 @@ test('TOPVIEW-01..04 view icons and PAD are typed, query-visible dispatcher comm
 	);
 	assert.doesNotMatch(source, /setPerfView\(/);
 	assert.doesNotMatch(source, /setShowPads\(/);
+});
+
+test('alternate view and skin configuration share the registry command contract', () => {
+	assert.deepEqual([...registry.PERF_VIEW_DISPATCHER_COMMAND_TYPES], ['set_perf_view', 'set_skin']);
+	assert.deepEqual(ipc.parsePerformanceCommandForTest({ type: 'set_perf_view', view: 'phase-meter' }), {
+		type: 'set_perf_view',
+		view: 'phase-meter'
+	});
+	assert.deepEqual(
+		ipc.parsePerformanceCommandForTest({
+			type: 'set_skin',
+			ui_skin: 'default',
+			wave_palette: 'rekordbox',
+			wave_split_master: 'auto'
+		}),
+		{
+			type: 'set_skin',
+			ui_skin: 'default',
+			wave_palette: 'rekordbox',
+			wave_split_master: 'auto'
+		}
+	);
+	assert.throws(
+		() => ipc.parsePerformanceCommandForTest({ type: 'set_perf_view', view: 'view-bypass' }),
+		/set_perf_view view must be one of/
+	);
+	assert.throws(
+		() => ipc.parsePerformanceCommandForTest({
+			type: 'set_skin',
+			ui_skin: 'default',
+			wave_palette: 'not-a-palette',
+			wave_split_master: 'auto'
+		}),
+		/skin|palette|wave_palette/i
+	);
+	assert.throws(
+		() => ipc.parsePerformanceCommandForTest({ type: 'set_skin', ui_skin: 'default' }),
+		/set_skin/i
+	);
 });
 
 test('IOPIN-06 MIDI panel sends takeover radios through the typed dispatcher', async () => {
@@ -2970,4 +3185,126 @@ test('a stem_load for a track the deck no longer holds does nothing, with no err
 		uninstall();
 		delete globalThis.window;
 	}
+});
+
+test('shadow_start parses shadow_deck, parent_deck, stable_id and manifest part', () => {
+	assert.deepEqual(
+		ipc.parsePerformanceCommandForTest({
+			type: 'shadow_start',
+			shadow_deck: 5,
+			parent_deck: 1,
+			stable_id: 'track-a',
+			part: 'vocals'
+		}),
+		{
+			type: 'shadow_start',
+			shadow_deck: 5,
+			parent_deck: 1,
+			stable_id: 'track-a',
+			part: 'vocals'
+		}
+	);
+	assert.throws(
+		() =>
+			ipc.parsePerformanceCommandForTest({
+				type: 'shadow_start',
+				shadow_deck: 4,
+				parent_deck: 1,
+				stable_id: 'track-a',
+				part: 'vocals'
+			}),
+		/shadow_deck/
+	);
+});
+
+test('shadow_start refuses a missing part before calling the engine', async () => {
+	const shadow = await loadTypeScriptModule('src/lib/rb/performance-ipc-shadow.ts');
+	const calls = [];
+	await assert.rejects(
+		shadow.runShadowStart(
+			{
+				type: 'shadow_start',
+				shadow_deck: 5,
+				parent_deck: 1,
+				stable_id: 'track-a',
+				part: 'drums'
+			},
+			{
+				engine: {
+					shadowStart: (...args) => {
+						calls.push(args);
+					}
+				}
+			},
+			{
+				async resolvePath() {
+					throw new Error('bundle for "track-a" has no part "drums"');
+				}
+			}
+		),
+		/has no part/
+	);
+	assert.equal(calls.length, 0);
+});
+
+test('shadow_stop calls engine shadowStop on a shadow deck', async () => {
+	const shadow = await loadTypeScriptModule('src/lib/rb/performance-ipc-shadow.ts');
+	const stops = [];
+	await shadow.runShadowStop(
+		{ type: 'shadow_stop', shadow_deck: 6 },
+		{
+			engine: {
+				shadowStop: (deck) => {
+					stops.push(deck);
+				}
+			}
+		}
+	);
+	assert.deepEqual(stops, [6]);
+});
+
+test('STEMS-16181 shadow wire payloads use only keys the engine protocol accepts', async () => {
+	// [if] the webui sends a shadow key protocol.rs does not list [then] every Rust start is refused (#16203).
+	const shadow = await loadTypeScriptModule('src/lib/rb/performance-ipc-shadow.ts');
+	const protocol = await readFile('../../audio-engine/src/protocol.rs', 'utf8');
+	const engineKeys = (command) => {
+		const match = protocol.match(new RegExp(`"${command}" => &\\[([^\\]]*)\\]`));
+		assert.ok(match, `protocol.rs command_keys has no "${command}" key array`);
+		return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+	};
+	const start = shadow.shadowStartWire(5, 1, 'stem.wav');
+	assert.deepEqual(start, { type: 'shadow_start', deck: 5, parent: 1, path: 'stem.wav' });
+	assert.equal('parent_deck' in start, false);
+	const startKeys = engineKeys('shadow_start');
+	assert.ok(startKeys.includes('parent'));
+	for (const key of Object.keys(start)) assert.ok(startKeys.includes(key), `shadow_start key ${key}`);
+	const stop = shadow.shadowStopWire(6);
+	assert.deepEqual(stop, { type: 'shadow_stop', deck: 6 });
+	const stopKeys = engineKeys('shadow_stop');
+	for (const key of Object.keys(stop)) assert.ok(stopKeys.includes(key), `shadow_stop key ${key}`);
+});
+
+test('AUTOPLAY-16291 auto_play_next_intent carries a wished length and style, and refuses a bad one', () => {
+	// [if] an intent arrives with bars and a style [then] the wire keeps both, and a bad length or empty style throws, [else stop].
+	assert.deepEqual(
+		ipc.parsePerformanceCommandForTest({
+			type: 'auto_play_next_intent',
+			intent: 'smooth',
+			bars: 16,
+			style: 'bass_swap_blend'
+		}),
+		{ type: 'auto_play_next_intent', intent: 'smooth', bars: 16, style: 'bass_swap_blend' }
+	);
+	assert.deepEqual(
+		ipc.parsePerformanceCommandForTest({ type: 'auto_play_next_intent', intent: 'smooth' }),
+		{ type: 'auto_play_next_intent', intent: 'smooth' }
+	);
+	assert.throws(
+		() => ipc.parsePerformanceCommandForTest({ type: 'auto_play_next_intent', intent: 'smooth', bars: 0 }),
+		/bars must be an integer/
+	);
+	assert.throws(
+		() => ipc.parsePerformanceCommandForTest({ type: 'auto_play_next_intent', intent: 'smooth', style: ' ' }),
+		/style must be a non-empty/
+	);
 });

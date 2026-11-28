@@ -32,6 +32,12 @@
  *    setting is on and the match fits the preview pitch range.
  *    `preview-beat-sync.ts` owns that decision and its acceptance tests.
  *
+ * R7 (CUEOUT-6060) With `preview_beat_sync` 'phase', a click starts on the
+ *    clicked bar in phase with the playing master, as a synced deck would.
+ *    `preview-beat-snap.ts` owns that decision and its acceptance tests; this
+ *    file loads the snap chunk (which fetches the clicked track's grid)
+ *    alongside the audio and obeys.
+ *
  * R4 (CUEOUT-15) A click pays as little of the fetch and decode as it can:
  *    bytes already held by the row-select prefetch are reused, and a dwelt
  *    hover warms both halves ahead of the click.
@@ -51,14 +57,22 @@
  * -----------------------------------------------
  * A media element streaming `/tracks/{id}/audio` over Range was the first
  * design and is the cheaper one on paper: no PCM, a bounded buffer, seeking
- * as a ranged request. The preview uses the same
- * decoder as the four decks so its format support follows theirs rather
- * than a second media-element pipeline. The private browser investigation
- * and track timing measurements are not included in the public source.
+ * as a ranged request. It was abandoned on evidence. In the maintainer's Chrome the
+ * media pipeline never starts: `loadstart` then `stalled`, `readyState` 0
+ * forever, and that reproduces for a 44-byte silent WAV **data URI**, with no
+ * network in the picture at all, while `fetch` of the same track returns 5 MB
+ * in 120 ms and `decodeAudioData` decodes it in 325 ms. A feature the
+ * operator's own browser cannot run is not a feature, so the preview uses the
+ * decoder the four decks already use, which also means its format support is
+ * exactly theirs rather than a second, narrower set.
  *
- * Decoded PCM has a byte cost proportional to duration, channel count,
- * sample rate and sample width. Holding a long preview until an explicit
- * stop or another selection retains its buffer after playback ends. Hence the byte budget, the LRU and the idle
+ * The cost that buys is real, and it is larger than it first looks. MEASURED
+ * on the maintainer's own library in Chrome, a decoded track costs about 0.34 MB per
+ * second of audio: 59 MB for a 176 s track, 129 MB for a 383 s one. The first
+ * revision held exactly one of those and released it only on an explicit stop
+ * or on previewing something else, so previewing a long track and walking
+ * away kept 129 MB resident for the rest of the session and nothing released
+ * on the track simply ending. Hence the byte budget, the LRU and the idle
  * release below. The decks may hold four decoded tracks of their own already,
  * which is why the budget here is deliberately modest.
  *
@@ -78,10 +92,12 @@ import {
 	type PreviewCueVerdict,
 	type PreviewRoute
 } from '$lib/player/preview-cue-policy';
-import { previewRateFor } from '$lib/player/preview-beat-sync-live';
+import type { PreviewSnapPlan, PreviewStart } from '$lib/player/preview-beat-snap';
+import { previewRateFor, previewSnapsToPhase } from '$lib/player/preview-beat-sync-live';
 import { mixerState } from '$lib/player/state.svelte';
+import type { AnlzBeat } from '$lib/rb/anlz-types';
 import { ensureAudioGraphForCue } from '$lib/rb/audio-engine.svelte';
-import { fetchAudioArrayBuffer } from '$lib/rb/api-rb';
+import { fetchAnlz, fetchAudioArrayBuffer } from '$lib/rb/api-rb';
 import {
 	copyPrefetchedAudio,
 	ensureAudioPrefetch,
@@ -102,9 +118,11 @@ const POSITION_TICK_MS = 100;
 /**
  * Decoded-PCM budget for the preview cache, in bytes, RIGHT NOW.
  *
- * Decoded cost depends on frames, channels and Float32 sample width. A
- * count-based cache does not bound memory when track durations differ,
- * so the budget is in bytes.
+ * MEASURED on the maintainer's library Wed 16 Sep 2026: a decoded track costs about
+ * 0.34 MB per second of audio (44.1 kHz stereo float32), i.e. 59 MB for a
+ * 176 s track and 129 MB for a 383 s one. So a COUNT-based cache is the wrong
+ * shape - three long tracks are four times three short ones - and the budget
+ * is in bytes.
  *
  * It is a function, not a constant, because a fixed number would have made
  * this the only cache in the page that ignores the machine. It is the tier's
@@ -125,8 +143,8 @@ function previewCacheBudgetBytes(): number {
  *
  * Without it the cache is a leak with good manners: the previous revision held
  * its one buffer until the operator previewed something else or pressed stop,
- * so previewing a long track and walking away retained its decoded buffer
- * for the rest of the session. Nothing ever released on the track simply ending.
+ * so previewing a long track and walking away kept ~129 MB resident for the
+ * rest of the session. Nothing ever released on the track simply ending.
  */
 const PREVIEW_IDLE_RELEASE_MS = 90_000;
 
@@ -139,6 +157,10 @@ export const previewCue: {
 	route: PreviewRoute | null;
 	/** Playback rate the sounding preview runs at. 1 unless it tempo-matched. */
 	rate: number;
+	/** CUEOUT-6060: the phase snap the sounding preview started on, else null. */
+	snap: Extract<PreviewSnapPlan, { ok: true }> | null;
+	/** CUEOUT-6060: why a 'phase' preview did not snap, else null. */
+	snap_refusal: string | null;
 	error: string | null;
 } = $state({
 	stable_id: null,
@@ -147,6 +169,8 @@ export const previewCue: {
 	playing: false,
 	route: null,
 	rate: 1,
+	snap: null,
+	snap_refusal: null,
 	error: null
 });
 
@@ -160,6 +184,9 @@ export const previewCue: {
  * eviction that could be heard.
  */
 const _cache = new Map<string, AudioBuffer>();
+/** CUEOUT-6060: the snap chunk once it has loaded, so a release can drop the
+ * grids it holds. Null until the first 'phase' preview or warm. */
+let _snap: SnapModule | null = null;
 let _playingSid: string | null = null;
 let _idleTimer: ReturnType<typeof setTimeout> | null = null;
 let _source: AudioBufferSourceNode | null = null;
@@ -176,6 +203,11 @@ let _startedRate = 1;
  * newer one. The same generation guard `headphones.ts` uses for its async
  * device selections. */
 let _generation = 0;
+
+/** Unreachable exhaustive arm when `output_mode` is not a known headphone route. */
+function _unhandledOutputMode(mode: never): never {
+	throw new Error(`unhandled headphone output mode: ${String(mode)}`);
+}
 
 /**
  * The LINEAR gain the preview will reach the ear at on the current route.
@@ -196,7 +228,7 @@ export function previewCuePathGain(): number {
 			);
 		default: {
 			const _exhaustive: never = hp.output_mode;
-			throw new Error(`unhandled headphone output mode: ${String(_exhaustive)}`);
+			throw _unhandledOutputMode(_exhaustive);
 		}
 	}
 }
@@ -306,6 +338,7 @@ function _cacheGet(stable_id: string): AudioBuffer | null {
 /** Release every decoded track. The gain node stays, it is graph furniture. */
 function _releaseBuffers(): void {
 	_cache.clear();
+	_snap?.releasePreviewGrids();
 	_playingSid = null;
 }
 
@@ -354,6 +387,27 @@ registerCapsConsumer('preview-pcm', applyPreviewCaps);
 // refresh the preview LRU.
 provideDecodedAudio((stable_id) => _cache.get(stable_id) ?? null);
 
+type SnapModule = typeof import('$lib/player/preview-beat-snap-start');
+
+/** The on-demand CUEOUT-6060 chunk, or null when it cannot load. */
+async function _loadSnap(): Promise<SnapModule | null> {
+	try {
+		_snap = await import('$lib/player/preview-beat-snap-start');
+		return _snap;
+	} catch (error: unknown) {
+		console.error('[preview] the snap planner chunk failed to load', error);
+		return null;
+	}
+}
+
+/** The clicked track's grid through the snap chunk; null when either fails. */
+async function _snapAndGrid(
+	stable_id: string
+): Promise<{ snap: SnapModule | null; grid: readonly AnlzBeat[] | null }> {
+	const snap = await _loadSnap();
+	return { snap, grid: snap === null ? null : await snap.previewGridFor(stable_id, fetchAnlz) };
+}
+
 /**
  * The outcome of one preview request. It is RETURNED as well as toasted
  * because the toast is for the operator and the return value is for the
@@ -389,15 +443,22 @@ export async function previewCueSeek(
 	ratio: number,
 	options: PreviewCueOptions = {}
 ): Promise<PreviewCueOutcome> {
+	// Claim the generation BEFORE the first await. A deck load (or a stop, or
+	// a newer preview) that lands while the graph is still starting bumps it,
+	// and this request must then never start: otherwise a cold-start audition
+	// begins AFTER the load that was meant to silence it (PVCUE-01).
+	const generation = ++_generation;
 	// Build the graph FIRST: before any deck has ever been loaded there is no
 	// AudioContext and therefore no cue bus, and "load a deck once first" is
 	// not an acceptable precondition for browsing a library.
 	try {
 		await ensureAudioGraphForCue();
 	} catch (exc) {
+		if (generation !== _generation) return { ok: false, reason: PREVIEW_SUPERSEDED };
 		const detail = exc instanceof Error ? exc.message : String(exc);
 		return _refuse(`preview: the audio engine could not start (${detail})`);
 	}
+	if (generation !== _generation) return { ok: false, reason: PREVIEW_SUPERSEDED };
 	const verdict = previewCueReadiness();
 	if (!verdict.audible) return _refuse(verdict.refusal);
 	const nodes = _ensureGain();
@@ -405,9 +466,15 @@ export async function previewCueSeek(
 		return _refuse('preview: the audio engine is not running - load a deck once to start it');
 	}
 	const { gain, context } = nodes;
-	const generation = ++_generation;
 	const r = Math.max(0, Math.min(1, ratio));
 	previewCue.error = null;
+	// CUEOUT-6060: the grid is fetched alongside the audio, never after it, so
+	// a snapped click waits for the slower of the two rather than their sum.
+	// The planner loads on demand, so it stays out of the library page's
+	// initial bundle; a chunk that fails to load plays the click
+	// tempo-matched, never not at all.
+	const phase = previewSnapsToPhase();
+	const snapPending = phase ? _snapAndGrid(stable_id) : null;
 	try {
 		_cancelIdleRelease();
 		let buffer = _cacheGet(stable_id);
@@ -430,16 +497,39 @@ export async function previewCueSeek(
 			_cachePut(stable_id, decoded);
 			buffer = decoded;
 		}
+		const { snap: snapModule, grid: previewGrid } =
+			snapPending === null ? { snap: null, grid: null } : await snapPending;
+		if (generation !== _generation) return { ok: false, reason: PREVIEW_SUPERSEDED };
 		_stopTicker();
 		_stopSource();
 		const source = context.createBufferSource();
 		source.buffer = buffer;
+		// From here to `source.start` is one synchronous task, so the plan is
+		// made for an instant no main-thread jank can split it from (measured
+		// by tests/live/preview-beat-snap-harness.mjs). A late decode is simply
+		// planned for its own, later start: R3's catch-up.
+		const clickSec = r * buffer.duration;
+		const start: PreviewStart =
+			snapModule === null
+				? {
+						startAtContextSec: 0,
+						offsetSec: clickSec,
+						rate: previewRateFor(options.trackBpm ?? null),
+						snap: null,
+						snapRefusal: phase ? 'the snap planner could not be loaded' : null
+					}
+				: snapModule.previewPhaseStart({
+						previewGrid,
+						trackBpm: options.trackBpm ?? null,
+						clickSec,
+						nowContextSec: context.currentTime
+					});
 		// CUEOUT-15 R6: pitch moves with tempo here, hence the bounded match.
-		const rate = previewRateFor(options.trackBpm ?? null);
+		const rate = start.rate;
 		source.playbackRate.value = rate;
 		source.connect(gain);
-		const offsetSec = r * buffer.duration;
-		source.start(0, offsetSec);
+		const offsetSec = start.offsetSec;
+		source.start(start.startAtContextSec, offsetSec);
 		source.onended = () => {
 			if (_source !== source) return;
 			_stopTicker();
@@ -447,7 +537,7 @@ export async function previewCueSeek(
 			_armIdleRelease();
 		};
 		_source = source;
-		_startedAtSec = context.currentTime;
+		_startedAtSec = Math.max(context.currentTime, start.startAtContextSec);
 		_startedOffsetSec = offsetSec;
 		_startedRate = rate;
 		previewCue.stable_id = stable_id;
@@ -456,6 +546,8 @@ export async function previewCueSeek(
 		previewCue.playing = true;
 		previewCue.route = verdict.route;
 		previewCue.rate = rate;
+		previewCue.snap = start.snap;
+		previewCue.snap_refusal = start.snapRefusal;
 		_playingSid = stable_id;
 		// Now that this track is pinned, re-check the budget: the eviction at
 		// decode time could not drop whatever was playing a moment ago.
@@ -465,7 +557,9 @@ export async function previewCueSeek(
 			// Context time is wall clock; the track moves through itself at the
 			// playback rate, so a tempo-matched preview would otherwise show a
 			// playhead that drifts from what is sounding.
-			const elapsed = (context.currentTime - _startedAtSec) * _startedRate;
+			// A snapped start is scheduled a moment ahead, so hold at the
+			// offset until it sounds rather than reading behind it.
+			const elapsed = Math.max(0, context.currentTime - _startedAtSec) * _startedRate;
 			previewCue.position_ms = (_startedOffsetSec + elapsed) * 1000;
 		}, POSITION_TICK_MS);
 		return { ok: true, warning: verdict.warning };
@@ -484,14 +578,33 @@ export async function previewCueSeek(
 
 /** Stop the preview and release its decoded track. The gain node stays. */
 export function stopPreviewCue(): void {
+	_silencePreview(true);
+	_cancelIdleRelease();
+}
+
+/**
+ * Stop a sounding strip audition but keep its decoded PCM.
+ *
+ * A deck load reads that buffer through `provideDecodedAudio` at the start
+ * of `engine.load`. Releasing it here would force the load to fetch and
+ * decode again. The idle release still drops the cache.
+ */
+export function silencePreviewCue(): void {
+	_silencePreview(false);
+	_armIdleRelease();
+}
+
+function _silencePreview(releaseBuffers: boolean): void {
 	_generation += 1;
 	_stopTicker();
 	_stopSource();
-	_releaseBuffers();
-	_cancelIdleRelease();
+	_playingSid = null;
+	if (releaseBuffers) _releaseBuffers();
 	previewCue.stable_id = null;
 	previewCue.playing = false;
 	previewCue.rate = 1;
+	previewCue.snap = null;
+	previewCue.snap_refusal = null;
 	previewCue.position_ms = 0;
 	previewCue.duration_ms = null;
 	previewCue.route = null;
@@ -512,14 +625,17 @@ const _warmTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /**
  * Warm a hovered track so a click is not a cold start.
  *
- * Warming only the bytes leaves decoding on the click path. Private
- * timing measurements are not included here. This warms in two stages:
+ * MEASURED on the real library on a settled machine, five tracks: fetch
+ * 128-247 ms, decode 227-598 ms, total 356-824 ms. So DECODE is the bigger
+ * half, 54-72% of the wait, and warming only the bytes would leave most of the
+ * latency on the click. This therefore warms in two stages:
  *
  * 1. Always: the bytes, through the row-select prefetch cache. It warms
  *    through that cache rather than one of its own, which is what keeps this
  *    honest under memory pressure: it is already byte-capped, posture-scaled
  *    and shed-aware, so a hover can never push the page past the budget the
- *    rest of the app agreed to.
+ *    rest of the app agreed to. A warm repeat fetch measured 102 ms against a
+ *    cold 227 ms for the same file.
  * 2. Only when an AudioContext ALREADY exists: the decode. `peekCueBus`
  *    returns null rather than building a graph, which is exactly the gate
  *    needed here, because a mouse passing over a row must never start the
@@ -539,6 +655,11 @@ export function previewWarmOnHover(stable_id: string): void {
 			_warmTimers.delete(stable_id);
 			ensureAudioPrefetch(stable_id);
 			void _warmDecode(stable_id);
+			// The grid is kilobytes; warming it keeps a snapped click from
+			// waiting on a second request after the audio is already decoded.
+			if (previewSnapsToPhase() && !previewWarmIsShed()) {
+				void _snapAndGrid(stable_id);
+			}
 		}, PREVIEW_WARM_DWELL_MS)
 	);
 }

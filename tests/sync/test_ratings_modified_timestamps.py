@@ -76,19 +76,21 @@ def test_djay_newer_within_window_proposes_djay_to_rb() -> None:
     assert d.new_djay_rating is None
 
 
-def test_one_missing_timestamp_stays_conflict() -> None:
-    """[if] one matched track lacks a modification timestamp [then] the row stays a no-write conflict, [else stop]."""
+def test_one_missing_timestamp_accepts_rb_when_only_rb_has_stamp() -> None:
+    """[if] only RB exposes a modification timestamp [then] rb->djay via resolver, [else stop]."""
     d = _diff(_NOW, None)
-    assert d.direction == "conflict"
-    assert d.new_djay_rating is None and d.new_rb_rating is None
-    assert "no modification timestamp on djay" in d.rationale
+    assert d.direction == "rb->djay"
+    assert d.new_djay_rating == 5
+    assert d.new_rb_rating is None
 
 
-def test_timestamps_outside_window_stay_conflict() -> None:
-    """[if] the two timestamps are further apart than the window [then] the row stays a conflict, [else stop]."""
+def test_timestamps_outside_window_follow_resolver() -> None:
+    """[if] stamps sit outside the window [then] direction follows resolve_conflict, [else stop]."""
     d = _diff(_NOW, _NOW - timedelta(days=10), window_days=7)
-    assert d.direction == "conflict"
-    assert "outside 7-day window" in d.rationale
+    assert d.direction == "rb->djay"
+    assert d.new_djay_rating == 5
+    older_rb = _diff(_NOW - timedelta(days=10), _NOW, window_days=7)
+    assert older_rb.direction == "conflict"
     assert _diff(_NOW, _NOW - timedelta(days=10), window_days=14).direction == "rb->djay"
 
 

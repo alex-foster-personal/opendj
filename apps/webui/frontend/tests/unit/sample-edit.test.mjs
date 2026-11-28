@@ -1,4 +1,4 @@
-// requirement: EDGESAMP-14395, EDGESAMP-14401, EDGESAMP-14420
+// requirement: EDGESAMP-14395, EDGESAMP-14401, EDGESAMP-14420, EDGESAMP-15655
 /**
  * Issue #11126 (S8b): the edit modal opened by a tab's pencil (spec 7.4, mock `openSlotPop`):
  * name and description behind pencils, the source line, the CUE-only deck with its beatgrid,
@@ -12,6 +12,7 @@
  * - if the modal's elements, order or tokens drift from the mock then it stops looking like it
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { before, test } from 'node:test';
 
 import { loadSvelteSsrModule } from './load-svelte-ssr.mjs';
@@ -207,8 +208,22 @@ test('the modal carries the mock elements in order, with mix chips and tokens', 
 	rule('\\.cwrap', 'height: ?84px');
 	rule('\\.cuebtn\\[aria-pressed=.true.\\]', 'color: ?var\\(--es-cue-ink\\)');
 	rule('\\.vec[^{]*span', 'border: ?1px solid var\\(--es-vec-border\\)');
+	// The modal draws in sampler tokens; the only main UI tokens are the reused mixer Knob's and
+	// level meter's own (the channel strip, EDGESAMP-16448).
 	const modalCss = css.slice(css.indexOf('.pop.svelte-'));
-	assert.deepEqual(modalCss.match(/var\(--rb-[\w-]+\)/g) ?? [], []);
+	const mixerTokens = new Set(
+		['Knob.svelte', 'ChannelLevelMeter.svelte', 'AnimRunningDot.svelte'].flatMap(
+			(f) =>
+				readFileSync(
+					new URL(`../../src/lib/components/rb/mixer/${f}`, import.meta.url),
+					'utf8'
+				).match(/var\(--rb-[\w-]+\)/g) ?? []
+		)
+	);
+	assert.deepEqual(
+		(modalCss.match(/var\(--rb-[\w-]+\)/g) ?? []).filter((t) => !mixerTokens.has(t)),
+		[]
+	);
 	assert.deepEqual(edit.vectorChips(VECTOR), [
 		'Trim -6 dB',
 		'EQ low -12 dB',
@@ -227,6 +242,8 @@ test('with no audio engine the CUE deck says it is not ready and CUE is disabled
 	ssr.ui.openSlotEditor('s0', 'R');
 	const { modal } = renderEdge();
 	assert.match(modal, /<button[^>]*class="cuebtn[^"]*"[^>]*disabled/);
+	assert.match(modal, /class="cuebtn[^"]*"[^>]*aria-label="Preview in the headphones"/);
+	assert.match(modal, /data-glyph="play"[\s\S]*?data-glyph="headphones"/);
 	assert.match(
 		modal,
 		/data-testid="cue-deck-not-ready"[^>]*>Not ready: the sampler's audio engine/
@@ -254,7 +271,12 @@ test('CUE previews on the cue bus only, and shows pause while previewing', async
 		phase = 'previewing';
 		ssr.ui.openSlotEditor('s0', 'R');
 		const { modal } = renderEdge();
-		assert.match(modal, /class="cuebtn[^"]*"[^>]*aria-pressed="true"[^>]*>(<!--\[0-->)?❚❚ CUE/);
+		assert.match(
+			modal,
+			/class="cuebtn[^"]*"[^>]*aria-pressed="true"[^>]*aria-label="Stop the headphone preview"/
+		);
+		assert.match(modal, /data-glyph="pause"[\s\S]*?data-glyph="headphones"/);
+		assert.doesNotMatch(modal, /❚/, 'no text glyph for pause');
 		assert.match(modal, /Headphones only \. no MASTER deck, plays at its own BPM, plays in 8A/);
 		assert.match(modal, /class="cph[^"]*\bon\b/);
 	} finally {
@@ -309,8 +331,7 @@ test('the settings rows read in the deck words and mock order, with the current 
 		/aria-label="One beat earlier"/,
 		/>\+1 beat</,
 		/aria-label="One beat later"/,
-		/>Level</,
-		/type="range"[^>]*min="0"[^>]*max="100"/,
+		/aria-label="Sample level"/,
 		/class="explain/
 	];
 	const pos = order.map((re) => modal.search(re));

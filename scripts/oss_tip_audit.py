@@ -1,13 +1,13 @@
 """Audit the tracked tree for identity and infrastructure strings that must not ship public.
 
-Companion to (private path). The checklist's REVIEW table was a
+Companion to private-path-redacted. The checklist's REVIEW table was a
 one-off grep whose literal search strings were themselves scrubbed by #910 and #1326, so
 the numbers there cannot be re-derived. This module pins the INVARIANT instead: the
 tracked tree carries no real home directory, no consumer mailbox, no tailnet name and no
 CGNAT address, no login the tree reveals in a home path written as a bare word
 anywhere else (scripts/oss_tip_logins.py), and no placeholder the filtered mirror
 substitutes for a retired login (scripts/oss_tip_rules.py). It is run by
-(private path) on every CI pass, so a regression fails a
+private-path-redacted on every CI pass, so a regression fails a
 PR rather than surfacing in a public fork.
 
     python -m scripts.oss_tip_audit            # scan the tracked tree, exit 1 on findings
@@ -575,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = audit_tracked_tree(args.root.resolve(), include_records=args.include_records)
     except NativeAuditError as exc:
-        # A failed measurement is never a verdict ((private path)).
+        # A failed measurement is never a verdict (private-path-redacted).
         print(f"[UNKNOWN] oss-tip-audit could not measure: {exc}")
         return 2
     note(f"oss-tip-audit backend={result.backend} python_fallback={result.python_fallback}")

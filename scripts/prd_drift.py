@@ -1,7 +1,7 @@
-"""Advisory drift check for the feature PRD pages (`(private path)/`, schema `opendj-prd/1`).
+"""Advisory drift check for the feature PRD pages (`private-path-redacted/`, schema `opendj-prd/1`).
 
 Mini-PRD
-- Reads `reqs.json` (built first through `scripts.build_reqs_json` when it is a gitignored artifact) and every `(private path)/<slug>/prd.md` and reports where they disagree.
+- Reads `reqs.json` (built first through `scripts.build_reqs_json` when it is a gitignored artifact) and every `private-path-redacted/<slug>/prd.md` and reports where they disagree.
 - ADVISORY: exits 0 and prints the report unless `--strict` is given. It is not a merge gate:
   nothing in CI, the lander or a PR template may require it, and a feature PR never has to
   touch a page (the next site build picks up its requirement ids through the page's `areas:`).
@@ -9,7 +9,7 @@ Mini-PRD
 
 Checks (plan section 4.3)
 - D1  each `reqs.json` area is on exactly one page, and each page area exists in `reqs.json`.
-- D2  front matter matches `(private path)`: required fields, enums, `why` length,
+- D2  front matter matches `private-path-redacted`: required fields, enums, `why` length,
       slug equals the directory name, `group` exists in `_groups.yaml`, top pages have no group.
 - D3  requirement ids cited in a page body exist in `reqs.json`; alias targets exist.
 - D4  paths in `adrs`, `specs`, `ui_contracts` exist; each `stories` id matches a `*.stories.ts`
@@ -38,10 +38,10 @@ from pathlib import Path
 import yaml
 
 SCHEMA = "opendj-prd/1"
-FEATURES_DIR = Path("(private path)")
+FEATURES_DIR = Path("private-path-redacted")
 GROUPS_FILE = "_groups.yaml"
 REQS_FILE = Path("reqs.json")
-REQ_FRAGMENTS_DIR = Path("(private path)")
+REQ_FRAGMENTS_DIR = Path("private-path-redacted")
 REQS_RELEASE_BUCKETS = ("v1", "v1.1", "v2", "v3")
 SLUG_PATTERN = re.compile(r"^[a-z0-9-]+$")
 STATUSES = ("draft", "review", "accepted")
@@ -109,7 +109,7 @@ def ensure_reqs_json(repo_root: Path) -> None:
     """Build `reqs.json` when the tree keeps requirements as fragments (it is a gitignored build artifact).
 
     Runs `python -m scripts.build_reqs_json` in the checkout, the module `ensure_output()` lives in; a failed
-    build raises. A tree without `(private path)/` keeps a committed `reqs.json`, read as is.
+    build raises. A tree without `private-path-redacted/` keeps a committed `reqs.json`, read as is.
     """
     if (repo_root / REQ_FRAGMENTS_DIR).is_dir():
         subprocess.run([sys.executable, "-m", "scripts.build_reqs_json"], cwd=repo_root, check=True)
@@ -129,7 +129,7 @@ def load_reqs(repo_root: Path) -> tuple[set[str], set[str]]:
 
 
 def load_group_slugs(repo_root: Path) -> set[str]:
-    """Return the group slugs declared in `(private path)`."""
+    """Return the group slugs declared in `private-path-redacted`."""
     path = repo_root / FEATURES_DIR / GROUPS_FILE
     if not path.is_file():
         return set()
@@ -146,7 +146,7 @@ def split_front_matter(text: str) -> tuple[str, str]:
 
 
 def load_pages(repo_root: Path) -> list[Page]:
-    """Parse every `(private path)/<slug>/prd.md`, keeping parse failures on the page."""
+    """Parse every `private-path-redacted/<slug>/prd.md`, keeping parse failures on the page."""
     pages: list[Page] = []
     for path in sorted((repo_root / FEATURES_DIR).glob("*/prd.md")):
         page = Page(directory=path.parent.name)
@@ -200,7 +200,7 @@ def _is_text_list(value: object) -> bool:
 
 
 def check_d2_schema(pages: list[Page], group_slugs: set[str]) -> list[Finding]:
-    """D2: front matter matches the `opendj-prd/1` contract in `(private path)`."""
+    """D2: front matter matches the `opendj-prd/1` contract in `private-path-redacted`."""
     findings: list[Finding] = []
     for page in pages:
         where, meta = page.directory, page.meta
@@ -528,7 +528,7 @@ def format_json(report: Report) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry: print the report; exit 1 only with `--strict` and at least one error."""
-    parser = argparse.ArgumentParser(description="Advisory drift check for (private path) PRD pages.")
+    parser = argparse.ArgumentParser(description="Advisory drift check for private-path-redacted PRD pages.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--strict", action="store_true", help="exit non-zero when there are errors")

@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 511911,
+  "measured_with_pr": 514028,
+  "sha": "4e9649e009",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #16120 grows the performance surface with the playlist folder tree in the sidebar; measured +2117 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

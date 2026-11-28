@@ -65,6 +65,7 @@ const deckState = (over: Partial<DeckState>): DeckState => ({
 	slip_enabled: false,
 	slip_active: false,
 	slip_position_ms: null,
+	reverse_enabled: false,
 	sync_mode: 'bar',
 	sync_error: null,
 	processor_error: null,

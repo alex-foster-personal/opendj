@@ -53,4 +53,5 @@ def track_to_feature(track: Track) -> TrackFeature:
         energy=energy_of(track),
         title=track.title,
         last_played_at=_last_played_or_none(track.last_played_at),
+        genre=track.genre,
     )

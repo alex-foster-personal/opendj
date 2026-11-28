@@ -3,6 +3,9 @@
  * when types and parsers move to sibling modules (Object.keys only; type-only
  * re-exports are invisible here).
  * Issue #10580: `registerMidiLearnIpc` is an intentional barrel re-export.
+ * PR #16134: the shared booth gate (`installPerformanceBoothGate`, `dispatchBoothAppliedCommand`,
+ * `performanceBoothGateInstalled`, `BoothInputRefusedError`) and `registerPerformanceLinkController`
+ * are intentional: the B2B Link panel and booth mirror drive the deck bus through them.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -10,6 +13,7 @@ import { test } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 const EXPECTED = [
+	'BoothInputRefusedError',
 	'PERFORMANCE_PRESET_COMMAND_SCOPES',
 	'PERFORMANCE_RESCUE_COMMAND_SCOPES',
 	'abortPreparedPerformancePreset',
@@ -22,17 +26,22 @@ const EXPECTED = [
 	'deckFaderWriteCount',
 	'deckLoadDispatchCount',
 	'dismissPerformanceDeckError',
+	'dispatchBoothAppliedCommand',
 	'dispatchCallerFromStack',
 	'dispatchPerformanceCommand',
 	'getDeckState',
+	'installLibraryCommandSession',
 	'installPairingSnapshotForTest',
+	'installPerformanceBoothGate',
 	'installPerformanceBrowserIpc',
 	'installPerformanceHotCueDriver',
 	'installPerformanceHotCueDriverForTest',
 	'installPerformanceQuantizedLaunchDriverForTest',
 	'installRescueRingWriterHooks',
 	'operatorMasterVolume',
+	'pageJumpDeps',
 	'parsePerformanceCommandForTest',
+	'performanceBoothGateInstalled',
 	'performanceCommandQueueScopes',
 	'performanceCommandStatus',
 	'performanceContextTimeNowSec',
@@ -43,6 +52,7 @@ const EXPECTED = [
 	'performanceStepState',
 	'preparePerformancePresetTransaction',
 	'pushToast',
+	'queryDeckRoll',
 	'queryMasterMode',
 	'queryPerformanceState',
 	'queryQuantizedLaunchArmed',
@@ -52,6 +62,7 @@ const EXPECTED = [
 	'registerCmdkAdapter',
 	'registerMidiLearnIpc',
 	'registerPerformanceBrowserAdapter',
+	'registerPerformanceLinkController',
 	'registerPlaylistHistoryAdapter',
 	'rescueRestoreLocksControls',
 	'resetQuantizedLaunchArmedForTest',

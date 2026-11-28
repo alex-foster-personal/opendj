@@ -292,7 +292,7 @@ def test_route_validation(conn: sqlite3.Connection) -> None:
         create_playlist_set(conn, "pl1", "E", parts=[])
     with pytest.raises(LookupError):
         create_playlist_set(conn, "pl1", "F", parts=[999999])
-    with pytest.raises(ValueError, match="not both"):
+    with pytest.raises(ValueError, match="give only one of"):
         create_playlist_set(conn, "pl1", "G", parts=[ids["main"]], from_play_order="x")
 
 

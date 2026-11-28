@@ -14,6 +14,7 @@ Regression one-liners:
   - if apply deletes the alias audio file then broken
   - if missing state.db is not 503 then broken
   - if OpenAPI omits apply/undo If-Match as required then broken
+  - if merge leaves a live supported-table row naming the loser then broken
   - if undo with no applied merge is not 404 with aliases and playlists unchanged then broken
   - if undo with a stale If-Match is not 409 with aliases and playlists unchanged then broken
   - if a repeat undo after the applied merge was undone is not 404 and a no-op then broken
@@ -29,12 +30,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.dedup import schema as dedup_schema
+from apps.dedup.http import MergeMembershipIntegrityError
 from apps.shared import platform_paths
 from apps.shared.state import db as state_db
 from apps.shared.state.events import FakeEventBus
 from apps.shared.state.writer import StateWriter
-from apps.webui.server import dedup_decisions
+from apps.webui.server import dedup_decisions, dedup_review_ops
 from apps.webui.server.app import create_app
+from apps.webui.server.dedup_playlist_rewrite import dangling_loser_references, reference_counts
 from apps.webui.server.routes import dedup_review, playlist_write
 from apps.webui.server.sqlite_backend import SqliteBackend
 from tests.webui.test_dedup_review import _seed_cluster_db
@@ -374,6 +377,84 @@ def test_missing_state_db_is_503(
         )
     assert response.status_code == 503
     assert response.json()["detail"]["error"] == "state_db_missing"
+
+
+@pytest.mark.requirement("LIBM-14066")
+def test_merge_with_playlist_memberships_completes_as_merge(
+    client: TestClient,
+) -> None:
+    """[if] a duplicate cluster merges with playlist memberships [then] apply returns merge, [else stop]."""
+    cluster_key, revision = _revision(client)
+    _, _ = _create_playlist(client, "MergeMe", [ALIAS, OTHER])
+    response = _apply(client, cluster_key, revision)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["action"] == "merge"
+    assert body["pending_apply"] is False
+    assert body["survivor"] == CANON
+
+
+@pytest.mark.requirement("LIBM-14066")
+def test_merge_leaves_no_loser_references_in_supported_tables(
+    client: TestClient,
+    state_db_path: Path,
+) -> None:
+    """[if] the losing stable id is queried in supported tables [then] every live count is zero, [else stop]."""
+    cluster_key, revision = _revision(client)
+    _, _ = _create_playlist(client, "Probe", [ALIAS, ALIAS, OTHER])
+    assert _apply(client, cluster_key, revision).status_code == 200
+    conn = sqlite3.connect(state_db_path)
+    try:
+        assert dangling_loser_references(conn, ALIAS) == {}
+        for _table, count in reference_counts(conn, ALIAS).items():
+            assert count == 0
+    finally:
+        conn.close()
+
+
+@pytest.mark.requirement("LIBM-14066")
+def test_merge_survivor_holds_rewritten_playlist_memberships(
+    client: TestClient,
+    state_db_path: Path,
+) -> None:
+    """[if] the survivor is queried after the merge [then] playlists name only the survivor, [else stop]."""
+    cluster_key, revision = _revision(client)
+    affected, _ = _create_playlist(client, "SurvivorRefs", [ALIAS, OTHER, ALIAS])
+    assert _apply(client, cluster_key, revision).status_code == 200
+    assert _playlist_items(client, affected) == [CANON, OTHER, CANON]
+    conn = sqlite3.connect(state_db_path)
+    try:
+        survivor_counts = reference_counts(conn, CANON)
+        loser_counts = reference_counts(conn, ALIAS)
+        assert loser_counts["playlist_memberships"] == 0
+        assert survivor_counts["playlist_memberships"] >= 2
+    finally:
+        conn.close()
+
+
+@pytest.mark.requirement("LIBM-14066")
+def test_incomplete_rewrite_still_names_loser_in_supported_tables(
+    client: TestClient,
+    state_db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] merge rewrite is incomplete [then] apply fails closed naming the alias and dangling_loser_references names playlist_memberships, [else stop]."""
+    cluster_key, revision = _revision(client)
+    _, _ = _create_playlist(client, "Broken", [ALIAS])
+    monkeypatch.setattr(
+        dedup_review_ops,
+        "rewrite_items",
+        lambda items, _alias_ids, _survivor: list(items),
+    )
+    # Issue #12313: the merge verifies state.db afterwards and refuses a rewrite that left the alias.
+    with pytest.raises(MergeMembershipIntegrityError, match=ALIAS):
+        _apply(client, cluster_key, revision)
+    conn = sqlite3.connect(state_db_path)
+    try:
+        dangling = dangling_loser_references(conn, ALIAS)
+        assert dangling == {"playlist_memberships": 1}
+    finally:
+        conn.close()
 
 
 def test_undo_without_applied_merge_is_404_and_noop(client: TestClient, dedup_db: Path) -> None:

@@ -5,11 +5,11 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let ScopedCommandScheduler;
 let isScopedCommandInvalidated;
+let claimsAllDecksPlusSync;
 
 before(async () => {
-	({ ScopedCommandScheduler, isScopedCommandInvalidated } = await loadTypeScriptModule(
-		'src/lib/rb/performance-command-scheduler.ts'
-	));
+	({ ScopedCommandScheduler, isScopedCommandInvalidated, claimsAllDecksPlusSync } =
+		await loadTypeScriptModule('src/lib/rb/performance-command-scheduler.ts'));
 });
 
 function deferred() {
@@ -430,4 +430,11 @@ test('a deferred claim rejects empty and duplicate scopes without running', asyn
 		/duplicate scope/i
 	);
 	assert.equal(calls, 0);
+});
+
+test('[if] a refresh claims the sync barrier [then] claimsAllDecksPlusSync recognizes every deck plus sync, [else stop].', () => {
+	const decks = [1, 2, 3, 4];
+	assert.equal(claimsAllDecksPlusSync([...decks, 'sync'], decks, 'sync'), true);
+	assert.equal(claimsAllDecksPlusSync([1], decks, 'sync'), false);
+	assert.equal(claimsAllDecksPlusSync([...decks, 'sync', 'headphone'], decks, 'sync'), false);
 });

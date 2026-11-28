@@ -9,7 +9,7 @@ Everything here runs the real function in a fresh subprocess against an
 explicit environment, never ``monkeypatch.setenv``/``setattr`` on this
 process's own state (AGENTS.md: no monkeypatching in tests) - the same
 convention as ``_stamp_vouches_via_subprocess`` in
-``test_jit_warmup_cold_cache.py``. ``TMPDIR`` in that environment, not a
+``tests/analysis/_jit_cold_cache_support.py``. ``TMPDIR`` in that environment, not a
 patched ``tempfile.gettempdir``, is what keeps the default (unset) path under
 a disposable ``tmp_path`` rather than the real system temp root.
 

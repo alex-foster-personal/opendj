@@ -19,6 +19,7 @@ import {
 } from '$lib/rb/audio-engine.svelte';
 import { resolvedTier } from '$lib/rb/perf-tier';
 import { fetchClipBytes } from './api-sampler';
+import { samplerMasterBus } from './sampler-bus';
 import type { SamplerEngine } from './sampler-engine-seam';
 import { SamplerClipPool } from './sampler-pool';
 import { hotPoolBudgetBytes, residencyPins, residencyPlan } from './sampler-residency';
@@ -56,7 +57,7 @@ function _out(bus: Bus): { context: AudioContext; node: AudioNode } {
 	}
 	const tap = masterMixTapPoint(true);
 	if (tap === null) throw new Error('Sampler: the master output is not ready');
-	return tap;
+	return { context: tap.context, node: samplerMasterBus.busInto(tap.context, tap.node) };
 }
 
 function _now(): number {
@@ -151,6 +152,9 @@ const _bank = new SamplerVoiceBank(
 export const samplerEngine: SamplerEngine = {
 	toggle: (slot) => _bank.toggle(slot),
 	stop: (slotId) => _bank.stop(slotId),
+	retune: (slot) => _bank.retune(slot),
+	mix: (slotId, vector, level) => _bank.mix(slotId, vector, level),
+	meter: (slotId) => _bank.meter(slotId),
 	preview: (slot) => _bank.preview(slot),
 	stopPreview: () => _bank.stopPreview(),
 	reside: (view, padPins) => {

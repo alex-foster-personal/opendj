@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 699999,
+  "measured_with_pr": 702372,
+  "sha": "dda463f43c",
+  "date": "Tue 24 Nov 2026",
+  "reason": "PR #16800 (SoundCloud tab on the far-left rail) adds the SoundCloud panel, its loader and data layer to the lazy routes; measured +2373 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

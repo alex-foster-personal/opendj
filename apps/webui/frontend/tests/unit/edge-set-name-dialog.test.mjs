@@ -1,4 +1,4 @@
-// requirement: EDGESAMP-14346
+// requirement: EDGESAMP-14346, EDGESAMP-15654
 /**
  * Issue #10785 (S7): the set name dialog opened by a right-click on the top tab (mock
  * `openSetModal`, spec 7.4).
@@ -43,8 +43,8 @@ test('the set name dialog carries the mock elements, labels, limits and tokens',
 		onclose: () => undefined
 	});
 	const order = [
-		/role="dialog"[^>]*aria-label="Name this set"/,
-		/<h3[^>]*>Name this set<\/h3>/,
+		/role="dialog"[^>]*aria-label="Name this group"/,
+		/<h3[^>]*>Name this group<\/h3>/,
 		/<label class="lbl[^"]*" for="sampler-set-name-R">Name<\/label>/,
 		/<input[^>]*maxlength="40"/,
 		/<label class="lbl[^"]*" for="sampler-set-desc-R">Description<\/label>/,
@@ -101,7 +101,7 @@ test('a right-click on the top tab is what names the set', () => {
 	});
 	assert.match(
 		body,
-		/title="Right-click to name this set"[^>]*role="group" aria-label="Right edge sampler"/
+		/title="Right-click to name this group"[^>]*role="group" aria-label="Right edge sampler"/
 	);
 	assert.doesNotMatch(body, /role="dialog"/, 'closed until the right-click');
 });

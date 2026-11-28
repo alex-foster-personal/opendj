@@ -34,9 +34,9 @@ def rms_env(mono, sr):
 
 def build_envelopes():
     out = {}
-    for d in sorted(glob.glob("(private path)/*")):
+    for d in sorted(glob.glob("private-path-redacted/*")):
         sid = os.path.basename(d)
-        if not os.path.isfile(f"(private path)/{sid}.json"):
+        if not os.path.isfile(f"private-path-redacted/{sid}.json"):
             continue
         monos = {}
         for s in STEMS:

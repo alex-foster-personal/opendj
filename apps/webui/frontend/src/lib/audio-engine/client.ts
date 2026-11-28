@@ -1,3 +1,5 @@
+import { isReplayBuild } from '$lib/odj/odj-mode';
+
 /**
  * The page's link to `odj-audio`, the Rust audio engine (GSD plan 20-02).
  *
@@ -108,7 +110,9 @@ export class EngineUnreachableError extends Error {
 	}
 }
 
-type FetchLike = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+type FetchLike = (
+	url: string
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** The subset of the browser `WebSocket` this client uses. */
 export interface SocketLike {
@@ -125,6 +129,12 @@ export async function resolveEngineSocket(
 	fetchFn: FetchLike,
 	apiBase = ''
 ): Promise<{ url: string; generation: number }> {
+	if (isReplayBuild()) {
+		throw new EngineUnreachableError(
+			'unavailable',
+			'the audio engine client is disabled in a replay build'
+		);
+	}
 	const res = await fetchFn(`${apiBase}${AUDIO_ENGINE_PATH}`);
 	if (!res.ok) {
 		throw new EngineUnreachableError('http_error', `${AUDIO_ENGINE_PATH} answered ${res.status}`);
@@ -224,13 +234,20 @@ export class AudioEngineClient {
 				if (!msg) return;
 				if (!greeted) {
 					if (msg.type !== 'hello' || msg.protocol !== PROTOCOL_VERSION) {
-						reject(new EngineUnreachableError('failed', `expected a v1 hello, got ${String(ev.data)}`));
+						reject(
+							new EngineUnreachableError('failed', `expected a v1 hello, got ${String(ev.data)}`)
+						);
 						socket.close();
 						return;
 					}
 					const notBuilt = msg.not_built;
 					if (!Array.isArray(notBuilt) || notBuilt.some((t) => typeof t !== 'string')) {
-						reject(new EngineUnreachableError('failed', `hello lacks its not_built list: ${String(ev.data)}`));
+						reject(
+							new EngineUnreachableError(
+								'failed',
+								`hello lacks its not_built list: ${String(ev.data)}`
+							)
+						);
 						socket.close();
 						return;
 					}
@@ -244,7 +261,10 @@ export class AudioEngineClient {
 			};
 			socket.onclose = () => {
 				this.onClosed(socket);
-				if (!greeted) reject(new EngineUnreachableError('closed', 'the engine closed the socket before its hello'));
+				if (!greeted)
+					reject(
+						new EngineUnreachableError('closed', 'the engine closed the socket before its hello')
+					);
 			};
 			socket.onerror = () => {};
 		});
@@ -254,13 +274,20 @@ export class AudioEngineClient {
 	send(cmd: EngineCommand): Promise<EngineResult> {
 		const socket = this.socket;
 		if (!socket || !this.connected) {
-			return Promise.reject(new EngineUnreachableError('closed', 'not connected to the audio engine'));
+			return Promise.reject(
+				new EngineUnreachableError('closed', 'not connected to the audio engine')
+			);
 		}
 		const id = `p${this.nextId++}`;
 		return new Promise<EngineResult>((resolve, reject) => {
 			const timer = this.opts.setTimer(() => {
 				this.pending.delete(id);
-				reject(new EngineUnreachableError('closed', `no result for ${cmd.type} in ${this.opts.commandTimeoutMs} ms`));
+				reject(
+					new EngineUnreachableError(
+						'closed',
+						`no result for ${cmd.type} in ${this.opts.commandTimeoutMs} ms`
+					)
+				);
 			}, this.opts.commandTimeoutMs);
 			this.pending.set(id, { resolve, reject, timer });
 			socket.send(JSON.stringify({ id, cmd }));
@@ -285,6 +312,7 @@ export class AudioEngineClient {
 		return d ? predictPositionMs(d, this.stateReceivedAt, this.opts.now()) : null;
 	}
 
+	/** Drop the socket. Safe when not connected; route teardown uses this via rust-engine. */
 	close(): void {
 		const s = this.socket;
 		if (s) {
@@ -311,7 +339,8 @@ export class AudioEngineClient {
 			this.pending.delete(r.id as string);
 			this.opts.clearTimer(p.timer);
 			if (r.ok) p.resolve(r);
-			else p.reject(new EngineCommandError(r.error?.code ?? 'unknown', r.error?.message ?? 'refused'));
+			else
+				p.reject(new EngineCommandError(r.error?.code ?? 'unknown', r.error?.message ?? 'refused'));
 		}
 	}
 
@@ -333,7 +362,11 @@ function isState(msg: object): msg is EngineState {
 }
 
 function isLoadFailed(msg: object): msg is EngineLoadFailed {
-	const m = msg as { type?: unknown; deck?: unknown; error?: { code?: unknown; message?: unknown } };
+	const m = msg as {
+		type?: unknown;
+		deck?: unknown;
+		error?: { code?: unknown; message?: unknown };
+	};
 	return (
 		m.type === 'load_failed' &&
 		typeof m.deck === 'number' &&

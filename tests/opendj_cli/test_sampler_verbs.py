@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from apps.opendj_cli.catalog import VERBS
@@ -58,6 +60,8 @@ _CASES: list[tuple[list[str], dict[str, object]]] = [
     (["sampler_edit", "S1-05"], {"type": "sampler_edit", "ref": "S1-05"}),
     (["sampler_edit_close"], {"type": "sampler_edit", "close": True}),
     (["sampler_delete", "slot_id=cap-1"], {"type": "sampler_delete", "slot_id": "cap-1"}),
+    (["sampler_set_delete", "L1"], {"type": "sampler_set_delete", "set_id": "L1"}),
+    (["sampler_slot_update", "S1-01", "vector=clear"], {"type": "sampler_slot_update", "ref": "S1-01", "vector": None}),
     (
         ["sampler_unit_load", "0", "3", "stable_id=t1", "title=Horn"],
         {"type": "sampler_unit_load", "bank": 0, "slot": 3, "stable_id": "t1", "title": "Horn"},
@@ -124,6 +128,9 @@ def test_exactly_one_address_is_enforced(tokens: list[str]) -> None:
         ["sampler_slot_update", "S1-01", "settings=volume:1"],
         ["sampler_slot_update", "S1-01", "settings=level:80,level:70"],
         ["sampler_slot_update", "S1-01", "settings="],
+        ["sampler_slot_update", "S1-01", "vector={}"],
+        ["sampler_slot_update", "S1-01", "vector=null"],
+        ["sampler_slot_update", "S1-01", 'vector={"trim_db":0}'],
         ["sampler_set_name", "set-1", "", ""],
         ["sampler_delete"],
         ["sampler_unit_load", "0", "0", "stable_id=t1", "path=/a.wav"],
@@ -152,3 +159,23 @@ def test_sampler_enabled_is_confirmed_against_the_published_mirror() -> None:
     assert [check.path for check in checks] == [("sampler", "enabled")]
     assert verdict(checks, {"sampler": {"enabled": False}})[0] == "confirmed"
     assert verdict(checks, {"sampler": {"enabled": True}})[0] == "unconfirmed"
+
+
+_VECTOR_JSON = (
+    '{"trim_db":0,"eq_db":{"low":-6,"mid":0,"high":3},"filter":0.2,"stems":null,"key_shift_st":0,"master_tempo":true}'
+)
+
+
+@pytest.mark.requirement("EDGESAMP-15764")
+def test_if_a_vector_json_is_given_then_the_slot_update_carries_it_whole() -> None:
+    """[if] sampler_slot_update gets vector=<JSON> [then] the payload carries that vector unchanged, [else stop]."""
+    got = parse_invocation(["sampler_slot_update", "S1-01", f"vector={_VECTOR_JSON}"]).command
+    assert got == {"type": "sampler_slot_update", "ref": "S1-01", "vector": json.loads(_VECTOR_JSON)}
+
+
+@pytest.mark.requirement("EDGESAMP-15764")
+@pytest.mark.parametrize("bad", [_VECTOR_JSON.replace("0.2", "1.5"), _VECTOR_JSON.replace('"mid":0,', "")])
+def test_if_a_vector_has_a_bad_filter_or_eq_then_it_is_refused(bad: str) -> None:
+    """[if] a vector's filter is outside -1..1 or its eq misses a band [then] the CLI refuses it, [else stop]."""
+    with pytest.raises(InvocationError):
+        parse_invocation(["sampler_slot_update", "S1-01", f"vector={bad}"])

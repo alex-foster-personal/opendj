@@ -31,7 +31,7 @@
 		onclose: () => void;
 		onarchive: () => void | Promise<void>;
 		onfollowon: () => void;
-		onreply: (text: string) => Promise<FeedbackPin | null>;
+		onreply: (text: string) => Promise<FeedbackPin | 'queued' | null>;
 	} = $props();
 
 	let pinBodyElement: HTMLDivElement | null = $state(null);
@@ -169,10 +169,15 @@
 			<dd>{pin.environment.ui}</dd>
 			<dt title="Viewport width in CSS pixels at drop time">Viewport</dt>
 			<dd>{pin.environment.viewport_width}×{pin.environment.viewport_height}</dd>
-			<dt title="Daemon machine name published in settings/health">Machine</dt>
-			<dd>{pin.environment.machine}</dd>
-			<dt title="Release version separate from git sha">Release</dt>
-			<dd>{pin.environment.release_version}</dd>
+			<!-- Machine, release and user only appear on pins stored before #15276. -->
+			{#if pin.environment.machine}
+				<dt title="Daemon machine name published in settings/health">Machine</dt>
+				<dd>{pin.environment.machine}</dd>
+			{/if}
+			{#if pin.environment.release_version}
+				<dt title="Release version separate from git sha">Release</dt>
+				<dd>{pin.environment.release_version}</dd>
+			{/if}
 			{#if pin.environment.user_email}
 				<dt title="Account signed in when the pin was dropped, stamped by the daemon">User</dt>
 				<dd>{pin.environment.user_email}</dd>
@@ -189,6 +194,12 @@
 						.join(', ') || 'none'}
 				</dd>
 			{/if}
+		{/if}
+		{#if pin.support}
+			<dt title="Attached only because the operator consented when saving">App version</dt>
+			<dd>{pin.support.app_version}</dd>
+			<dt title="Request id of the save, for finding it in the server log">Support ID</dt>
+			<dd>{pin.support.support_id}</dd>
 		{/if}
 	</dl>
 	{#if pin.fixed_in_sha}

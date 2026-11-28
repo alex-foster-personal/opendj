@@ -5,7 +5,7 @@ plus :data:`hub_deploy.HUB_ENV`, after the same ``init`` the start script
 runs) as a real subprocess on a free loopback port. Two hubs boot side by
 side: one with ``MDT_IS_HUB=1`` and one with ``MDT_IS_HUB=0`` over an
 identically initialized data dir, so the probe's ``is_hub`` is shown to come
-from the SERVING process and able to say no ((private path)).
+from the SERVING process and able to say no (private-path-redacted).
 
 The rendered units are checked against the same argv, so a unit that starts
 something other than what this file booted fails here.

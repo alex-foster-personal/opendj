@@ -1,7 +1,7 @@
 """open-dj v0 PlayOrder round-trip.
 
 The on-disk representation of a play-order mirrors open-dj v0
-(``(private path)`` §4.6). Only the subset that is
+(``private-path-redacted`` §4.6). Only the subset that is
 relevant to ``PlayOrder`` + its entries lives here -- playlist-level
 context (``playlist_id``) is included as a sibling key because the
 open-dj schema references it for cross-document joins.

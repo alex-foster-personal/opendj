@@ -128,3 +128,60 @@ def test_resolve_asset_path_without_a_resolver_is_uncached(monkeypatch: pytest.M
     pp.resolve_asset_sibling(mapped, target)
 
     assert calls["n"] == 2, f"expected a real Path.resolve() call on every lookup with no resolver, got {calls['n']}"
+
+
+# ----- AssetResolver: per-instance default path-map memo (#16254) ---------
+
+
+def _count_path_map_loads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, int]:
+    """Isolate the map source and count every ``pp.load_path_map`` call."""
+    monkeypatch.delenv("MDT_PATH_MAP", raising=False)
+    monkeypatch.setattr(pp, "DATA_DIR", tmp_path / "data-does-not-exist")
+    real_load = pp.load_path_map
+    calls = {"n": 0}
+
+    def counting_load(data_dir: Path | None = None) -> pp.PathMap:
+        calls["n"] += 1
+        return real_load(data_dir)
+
+    monkeypatch.setattr(pp, "load_path_map", counting_load)
+    return calls
+
+
+def test_asset_resolver_loads_default_path_map_once_per_instance(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """[if] one AssetResolver with no path_map resolves 60 distinct paths
+    [then ⛔️] the default path map is loaded more than once."""
+    calls = _count_path_map_loads(monkeypatch, tmp_path)
+    resolver = pp.AssetResolver()
+
+    for i in range(60):
+        resolver.resolve_asset_path(str(tmp_path / "music" / f"track{i}.mp3"))
+
+    assert calls["n"] == 1, f"expected one default path-map load for 60 distinct paths, got {calls['n']}"
+
+
+def test_asset_resolver_default_path_map_is_not_shared_across_instances(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """[if] a second AssetResolver reuses the first one's default map
+    [then ⛔️] (the memo must not outlive one bulk pass)."""
+    calls = _count_path_map_loads(monkeypatch, tmp_path)
+
+    pp.AssetResolver().resolve_asset_path(str(tmp_path / "music" / "a.mp3"))
+    pp.AssetResolver().resolve_asset_path(str(tmp_path / "music" / "b.mp3"))
+
+    assert calls["n"] == 2, f"expected one default path-map load per resolver, got {calls['n']}"
+
+
+def test_asset_resolver_explicit_path_map_skips_default_load(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """[if] a constructor or per-call path_map is given
+    [then ⛔️] the default path map is still loaded."""
+    calls = _count_path_map_loads(monkeypatch, tmp_path)
+    explicit = pp.PathMap(entries=())
+
+    pp.AssetResolver(path_map=explicit).resolve_asset_path(str(tmp_path / "music" / "a.mp3"))
+    pp.AssetResolver().resolve_asset_path(str(tmp_path / "music" / "b.mp3"), path_map=explicit)
+
+    assert calls["n"] == 0, f"expected no default path-map load with an explicit map, got {calls['n']}"

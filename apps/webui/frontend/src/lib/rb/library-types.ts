@@ -165,10 +165,11 @@ export interface TrackRow {
 	preview: AnlzWaveformBands | 'unavailable' | null;
 }
 
-/** One node in the playlist tree panel (5b). state.db has NO folder
- * hierarchy, so the library produces one 'all_tracks' node + flat 'playlist'
- * nodes. A rekordbox USB stick's tree (Play from USB, USBPLAY-05) is the one
- * nested source: its playlists are 'usb' nodes and its folders 'folder'. */
+/** One node in the playlist tree panel (5b). The library tree nests by the
+ * organization rows (issue #15626, buildFolderTree): library folders are
+ * 'folder' nodes holding their All, sub-lists and sets. A rekordbox USB
+ * stick's tree (Play from USB, USBPLAY-05) nests too: its playlists are 'usb'
+ * nodes and its folders 'folder'. */
 export interface PlaylistNode {
 	/** Playlist id from PlaylistSummary; 'all' for the All Tracks node.
 	 * 'missing' is the All-Tracks-style Missing Tracks sentinel, not a
@@ -205,6 +206,12 @@ export interface PlaylistNode {
 	forbid_duplicates?: boolean;
 	/** PlaylistSummary.updated_at. Bumped on membership edits; cache-busts the tile URL. Absent on USB / smartlist / folder / all-tracks nodes. */
 	updated_at?: string;
-	/** Children for folder nodes; [] for every library node. */
+	/** Children: a folder's All and sub-lists, a list's sets; [] for a flat row. */
 	children: PlaylistNode[];
+	/** Issue #15626: the folder this list sits in, null or absent at the root. */
+	parent_id?: string | null;
+	/** Issue #15626: true on a set row (R-SET-1). */
+	set?: true;
+	/** Issue #15626: a set row's status (draft, ready, performed, background). */
+	set_status?: string | null;
 }

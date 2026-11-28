@@ -1,0 +1,4402 @@
+{
+ "version": 1,
+ "viewport_note": "the viewport comes from --viewport, read from the display; crops are computed per take from these selectors",
+ "scenes": [
+  {
+   "id": "scene-01-gig-fader",
+   "title": "Gig fader",
+   "view": "Gig, wide",
+   "sees": "All four decks play while the cursor pushes deck 2's channel fader up.",
+   "feature": "Channel faders",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     },
+     "faders": {
+      "2": 0.2
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"channel-2-fader\"]",
+      "dy": 1,
+      "px": [
+       220,
+       120
+      ]
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"channel-2-fader\"]",
+      "dy": 0.82
+     },
+     "to": {
+      "sel": "[data-testid=\"channel-2-fader\"]",
+      "dy": -0.6
+     },
+     "approachMs": 700,
+     "ms": 1500
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"channel-2-fader\"]",
+      "px": [
+       260,
+       140
+      ]
+     },
+     "ms": 500,
+     "note": "away"
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-2\"]",
+     "[data-testid=\"channel-3-fader\"]",
+     "[data-testid=\"play-deck-4\"]"
+    ],
+    "pad": 12
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"channel-2-fader\"]",
+     "read": "attr:aria-valuenow",
+     "min_delta": 0.4,
+     "what": "deck 2 fader moved up"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-02-library-panes",
+   "title": "Library panes",
+   "view": "Library, close-up",
+   "sees": "The library splits into two panes and a track is dragged from one playlist into another.",
+   "feature": "Split panes, drag between playlists",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"split-column-layout\"]",
+      "px": [
+       -260,
+       -160
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"split-column-layout\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1100
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"track-row\"] >> nth=2",
+      "dx": 0.1
+     },
+     "to": {
+      "sel": "[data-testid=\"playlist-row\"]:has-text(\"$warm\")"
+     },
+     "ms": 1100
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"playlist-tree-search\"]",
+     "[data-testid=\"track-row\"] >> nth=12"
+    ],
+    "pad": 16,
+    "minFraction": 0.55
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"split-active-table\"]",
+     "read": "box",
+     "change": true,
+     "what": "track list split into panes"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-03-gig-lyrics",
+   "title": "Gig lyrics",
+   "view": "Gig, close-up",
+   "sees": "Lyrics scroll in time under the waveforms of the playing decks.",
+   "feature": "Lyrics on the waveform",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.6,
+       0.3
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "xy": [
+       0.45,
+       0.08
+      ]
+     },
+     "ms": 2500
+    },
+    {
+     "op": "wait",
+     "ms": 1500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-1\"]",
+     "[data-testid=\"stem-vocal-deck-1\"]"
+    ],
+    "pad": 40
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"waveform-seek-deck-1\"]",
+     "read": "subtree",
+     "change": true,
+     "what": "deck 1 playhead advanced"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-04-oj-instant",
+   "title": "OJ instant",
+   "view": "Gig + OJ",
+   "sees": "Asked to play deck 2, OJ shows a held card that needs your OK; the cursor clicks Do it and deck 2 starts.",
+   "feature": "OJ instant actions with approval",
+   "seed": "OJ approvals set to ask (no pre-approved groups) on the recording engine so the held card shows.",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "play",
+      "deck": 2,
+      "playing": false
+     }
+    },
+    {
+     "op": "api",
+     "method": "PUT",
+     "path": "/assistant/approval-modes",
+     "body": {
+      "preapproved": []
+     }
+    },
+    {
+     "op": "oj"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "oj_new_chat"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 3000
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "textarea[aria-label=\"Message the assistant\"]",
+      "px": [
+       -360,
+       -260
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "textarea[aria-label=\"Message the assistant\"]",
+     "ms": 700
+    },
+    {
+     "op": "type",
+     "text": "play deck 2",
+     "delay": 70
+    },
+    {
+     "op": "key",
+     "key": "Enter"
+    },
+    {
+     "op": "waitFor",
+     "sel": "role=button[name=/do it/i]",
+     "timeout": 20000
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/do it/i]"
+    },
+    {
+     "op": "wait",
+     "ms": 3800
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "textarea[aria-label=\"Message the assistant\"]",
+     "[data-testid=\"play-deck-2\"]"
+    ],
+    "pad": 60
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"play-deck-2\"]",
+     "read": "attr:aria-pressed",
+     "change": true,
+     "what": "deck 2 started"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-05-gig-filter",
+   "title": "Gig filter",
+   "view": "Gig, mixer close-up",
+   "sees": "The cursor sweeps a channel's filter dial and the level meters bounce.",
+   "feature": "Mixer filter",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "filter",
+      "deck": 1,
+      "value": 0.5
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"knob-1:filter\"]",
+      "px": [
+       200,
+       180
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"knob-1:filter\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"knob-1:filter\"]",
+      "px": [
+       0,
+       90
+      ]
+     },
+     "ms": 1100
+    },
+    {
+     "op": "probe",
+     "name": "mid"
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"knob-1:filter\"]",
+      "px": [
+       0,
+       90
+      ]
+     },
+     "to": {
+      "sel": "[data-testid=\"knob-1:filter\"]",
+      "px": [
+       0,
+       2
+      ]
+     },
+     "ms": 900
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"knob-1:filter\"]",
+      "px": [
+       260,
+       140
+      ]
+     },
+     "ms": 500,
+     "note": "away"
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"knob-1:trim\"]",
+     "[data-testid=\"channel-4-fader\"]",
+     "[data-testid=\"channel-3-fader\"]"
+    ],
+    "pad": 30,
+    "minFraction": 0.2
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"knob-1:filter\"]",
+     "read": "attr:aria-valuenow",
+     "at": "mid",
+     "what": "filter knob value moved",
+     "min_delta": 0.15
+    }
+   ],
+   "forbid": [],
+   "notes": "the knob returns to centre at the end; the mid probe still shows the turn"
+  },
+  {
+   "id": "scene-06-library-select",
+   "title": "Library select",
+   "view": "Library, close-up",
+   "sees": "Shift-click selects a run of rows in a playlist.",
+   "feature": "Multi-select in the track list",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"track-row\"] >> nth=0",
+      "dx": 0.3,
+      "px": [
+       0,
+       -120
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "at": {
+      "sel": "[data-testid=\"track-row\"] >> nth=0",
+      "dx": 0.18
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 400
+    },
+    {
+     "op": "click",
+     "at": {
+      "sel": "[data-testid=\"track-row\"] >> nth=5",
+      "dx": 0.18
+     },
+     "shift": true,
+     "ms": 800
+    },
+    {
+     "op": "wait",
+     "ms": 1400
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"playlist-tree-search\"]",
+     "[data-testid=\"track-row\"] >> nth=12"
+    ],
+    "pad": 16,
+    "minFraction": 0.55
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"track-row\"][aria-selected=\"true\"]",
+     "read": "count",
+     "change": true,
+     "what": "rows selected"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-07-gig-stems",
+   "title": "Gig stems",
+   "view": "Gig, stem close-up",
+   "sees": "Stem buttons on deck 3 mute one part of the track, then another.",
+   "feature": "Live stems",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"stem-vocal-deck-3\"]",
+      "px": [
+       300,
+       -200
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"stem-vocal-deck-3\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"stem-drums-deck-3\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-3\"]",
+     "[data-testid=\"stem-drums-deck-3\"]"
+    ],
+    "pad": 30
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"stem-vocal-deck-3\"]",
+     "read": "attr:aria-pressed",
+     "change": true,
+     "what": "vocal stem toggled"
+    },
+    {
+     "sel": "[data-testid=\"stem-drums-deck-3\"]",
+     "read": "attr:aria-pressed",
+     "change": true,
+     "what": "drums stem toggled"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-08-gig-autoplay",
+   "title": "Gig AutoPlay",
+   "view": "Gig, wide",
+   "sees": "The AutoPlay menu drops down from the top bar over the four decks.",
+   "feature": "AutoPlay",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     },
+     "faders": {
+      "3": 0,
+      "4": 0
+     }
+    },
+    {
+     "op": "key",
+     "key": "Escape"
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "role=button[name=/^AutoPlay/]",
+      "px": [
+       -300,
+       300
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/^AutoPlay/]",
+     "ms": 800
+    },
+    {
+     "op": "wait",
+     "ms": 2600
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "role=button[name=/^AutoPlay/]",
+     "[data-testid=\"channel-2-fader\"]"
+    ],
+    "pad": 60
+   },
+   "expect": [
+    {
+     "sel": "[role=\"menu\"], [role=\"dialog\"]",
+     "read": "count",
+     "change": true,
+     "what": "AutoPlay menu opened"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-09-library-scroll",
+   "title": "Library scroll",
+   "view": "Library, close-up",
+   "sees": "A playlist scrolls past with covers and mini waveforms on every row.",
+   "feature": "Library list",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"playlist-tree\"] >> text=\"All Tracks\"",
+     "ms": 200
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"track-row\"] >> nth=40",
+     "state": "attached",
+     "timeout": 60000
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"track-row\"] >> nth=2",
+      "dx": 0.3,
+      "px": [
+       0,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"track-row\"] >> nth=2",
+      "dx": 0.25
+     },
+     "ms": 600
+    },
+    {
+     "op": "wheel",
+     "dy": 40,
+     "times": 14
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"playlist-tree-search\"]",
+     "[data-testid=\"track-row\"] >> nth=12"
+    ],
+    "pad": 16,
+    "minFraction": 0.55
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"track-row\"] >> nth=0",
+     "read": "box",
+     "change": true,
+     "what": "list scrolled"
+    }
+   ],
+   "forbid": [],
+   "notes": "At 3360x1890 a 24-track playlist fits the pane with no scroll; the system All Tracks list is used."
+  },
+  {
+   "id": "scene-10-gig-hotcues",
+   "title": "Gig hot cues",
+   "view": "Gig, wide",
+   "sees": "Deck 2 plays late in the track; the cursor hits hot cue A and the playhead jumps back, then B, then A again.",
+   "feature": "Hot cues",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "seek",
+      "deck": 2,
+      "position_ms": 200000
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"hot-cue-2-A\"]",
+      "dx": 0.1,
+      "px": [
+       -300,
+       200
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "at": {
+      "sel": "[data-testid=\"hot-cue-2-A\"]",
+      "dx": 0.15
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "at": {
+      "sel": "[data-testid=\"hot-cue-2-B\"]",
+      "dx": 0.15
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "at": {
+      "sel": "[data-testid=\"hot-cue-2-A\"]",
+      "dx": 0.15
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-2\"]",
+     "[data-testid=\"channel-3-fader\"]",
+     "[data-testid=\"play-deck-4\"]"
+    ],
+    "pad": 12
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"tempo-readout-deck-2\"]",
+     "read": "clock",
+     "jump": 3,
+     "what": "deck 2 playhead jumped to a hot cue",
+     "zoom": "[data-testid=\"tempo-readout-deck-2\"]"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-11-gig-pitch",
+   "title": "Gig pitch",
+   "view": "Gig, close-up",
+   "sees": "The cursor drags deck 2's pitch fader and the tempo readout follows.",
+   "feature": "Pitch and tempo",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 1,
+      "enabled": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 2,
+      "enabled": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 3,
+      "enabled": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 4,
+      "enabled": false
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"pitch-fader-deck-2\"]",
+      "px": [
+       250,
+       -120
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"pitch-fader-deck-2\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"pitch-fader-deck-2\"]",
+      "dy": 0.2
+     },
+     "ms": 1100
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"pitch-fader-deck-2\"]",
+      "px": [
+       260,
+       140
+      ]
+     },
+     "ms": 500,
+     "note": "away"
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "probe",
+     "name": "mid"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"pitch-fader-deck-2\"]",
+     "[data-testid=\"tempo-readout-deck-2\"]",
+     "[data-testid=\"beat-sync-deck-2\"]"
+    ],
+    "pad": 40,
+    "minFraction": 0.25
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"pitch-fader-deck-2\"]",
+     "read": "subtree",
+     "change": true,
+     "what": "pitch fader thumb moved"
+    },
+    {
+     "sel": "[data-testid=\"tempo-readout-deck-2\"]",
+     "read": "text",
+     "change": true,
+     "what": "tempo readout changed"
+    }
+   ],
+   "forbid": [
+    {
+     "sel": "[data-testid=\"beat-sync-deck-2\"][data-state=\"error\"], [data-testid=\"beat-sync-deck-2\"].error",
+     "why": "red Beat Sync error on deck 2"
+    }
+   ],
+   "notes": "Tue 17 Nov take: slider did not move, Beat Sync was red. Sync is turned off on all decks before the drag and the end stays at the new pitch."
+  },
+  {
+   "id": "scene-12-library-search",
+   "title": "Library search",
+   "view": "Library, close-up",
+   "sees": "A search is typed in the playlist sidebar and the list filters as each letter lands.",
+   "feature": "Playlist search",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"playlist-tree-search\"]",
+      "px": [
+       400,
+       -100
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "at": {
+      "sel": "[data-testid=\"playlist-tree-search\"]",
+      "dx": 0.2
+     }
+    },
+    {
+     "op": "type",
+     "text": "$warm",
+     "delay": 90
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "probe",
+     "name": "typed"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"playlist-row\"]:has-text(\"$warm\")",
+     "ms": 500
+    },
+    {
+     "op": "wait",
+     "ms": 4000
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"playlist-tree-search\"]",
+     "[data-testid=\"track-row\"] >> nth=12"
+    ],
+    "pad": 16,
+    "minFraction": 0.55
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"playlist-row\"]",
+     "read": "count",
+     "change": true,
+     "what": "sidebar filtered",
+     "at": "typed"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-13-oj-deck4",
+   "title": "OJ deck 4",
+   "view": "Gig + OJ",
+   "sees": "Asked to play deck 4, OJ shows its held card, the cursor clicks Do it and the card turns to Approved.",
+   "feature": "OJ instant actions",
+   "seed": "OJ approvals set to ask (no pre-approved groups) on the recording engine so the held card shows.",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "play",
+      "deck": 4,
+      "playing": false
+     }
+    },
+    {
+     "op": "api",
+     "method": "PUT",
+     "path": "/assistant/approval-modes",
+     "body": {
+      "preapproved": []
+     }
+    },
+    {
+     "op": "oj"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "oj_new_chat"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 3000
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "textarea[aria-label=\"Message the assistant\"]",
+      "px": [
+       -200,
+       -300
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "textarea[aria-label=\"Message the assistant\"]",
+     "ms": 600
+    },
+    {
+     "op": "type",
+     "text": "play deck 4",
+     "delay": 65
+    },
+    {
+     "op": "key",
+     "key": "Enter"
+    },
+    {
+     "op": "waitFor",
+     "sel": "role=button[name=/do it/i]",
+     "timeout": 20000
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/do it/i]",
+     "ms": 600
+    },
+    {
+     "op": "wait",
+     "ms": 3800
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "textarea[aria-label=\"Message the assistant\"]",
+     "[data-testid=\"play-deck-4\"]"
+    ],
+    "pad": 60
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"play-deck-4\"]",
+     "read": "attr:aria-pressed",
+     "change": true,
+     "what": "deck 4 started"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-14-gig-loop",
+   "title": "Gig loop",
+   "view": "Gig, close-up",
+   "sees": "A 4-beat loop is set on a deck and halved.",
+   "feature": "Loops",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"loop-deck-1\"]",
+      "px": [
+       260,
+       160
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"loop-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "probe",
+     "name": "looped"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"loop-halve-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"loop-halve-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"loop-deck-1\"]",
+     "[data-testid=\"waveform-seek-deck-1\"]"
+    ],
+    "pad": 30
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"loop-deck-1\"]",
+     "read": "text",
+     "change": true,
+     "what": "loop length readout changed"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-15-gig-sync",
+   "title": "Gig sync",
+   "view": "Gig, wide",
+   "sees": "Beat Sync is pressed and a deck becomes master as the tempos line up.",
+   "feature": "Beat sync and master",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 1,
+      "enabled": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 2,
+      "enabled": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 3,
+      "enabled": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 4,
+      "enabled": false
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"beat-sync-deck-3\"]",
+      "px": [
+       -300,
+       150
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"beat-sync-deck-3\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"master-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-1\"]",
+     "[data-testid=\"channel-4-fader\"]",
+     "[data-testid=\"play-deck-3\"]"
+    ],
+    "pad": 12
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"beat-sync-deck-3\"]",
+     "read": "attr:aria-pressed",
+     "change": true,
+     "what": "deck 3 synced"
+    }
+   ],
+   "forbid": [
+    {
+     "sel": "[data-testid=\"beat-sync-deck-3\"][data-state=\"error\"]",
+     "why": "red Beat Sync error"
+    }
+   ],
+   "notes": "Master on an unsynced deck does not change state, so only the sync change is checked."
+  },
+  {
+   "id": "scene-16-gig-eq",
+   "title": "Gig EQ",
+   "view": "Gig, mixer close-up",
+   "sees": "The low EQ on one channel is turned fully down, killing the bass.",
+   "feature": "Three-band EQ",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "eq",
+      "deck": 2,
+      "band": "low",
+      "value": 0.5
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"knob-2:low\"]",
+      "px": [
+       -220,
+       160
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"knob-2:low\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"knob-2:low\"]",
+      "px": [
+       0,
+       220
+      ]
+     },
+     "ms": 900
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"knob-2:low\"]",
+      "px": [
+       260,
+       140
+      ]
+     },
+     "ms": 500,
+     "note": "away"
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"knob-1:trim\"]",
+     "[data-testid=\"channel-4-fader\"]",
+     "[data-testid=\"channel-3-fader\"]"
+    ],
+    "pad": 30,
+    "minFraction": 0.2
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"knob-2:low\"]",
+     "read": "attr:aria-valuenow",
+     "what": "low EQ knob value moved",
+     "min_delta": 0.15
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "scene-17-gig-jump",
+   "title": "Gig beat jump",
+   "view": "Gig, close-up",
+   "sees": "Deck 4 is held still and beat jump moves its playhead forward by a set number of beats, twice.",
+   "feature": "Beat jump",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "play",
+      "deck": 4,
+      "playing": false
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"beat-jump-forward-deck-4\"]",
+      "px": [
+       260,
+       -160
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"beat-jump-forward-deck-4\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"beat-jump-forward-deck-4\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-4\"]",
+     "[data-testid=\"play-deck-4\"]"
+    ],
+    "pad": 30
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"tempo-readout-deck-4\"]",
+     "read": "clock",
+     "jump": 1.5,
+     "paused": true,
+     "what": "deck 4 playhead jumped forward",
+     "zoom": "[data-testid=\"tempo-readout-deck-4\"]"
+    }
+   ],
+   "forbid": [],
+   "notes": "deck 4 is paused so only the beat jumps move its playhead"
+  },
+  {
+   "id": "scene-18-gig-wide",
+   "title": "Gig wide",
+   "view": "Gig + OJ, wide",
+   "sees": "All four decks, the mixer and OJ's panel are open at once, the busiest frame of the loop.",
+   "feature": "The whole performance surface",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "oj"
+    },
+    {
+     "op": "wait",
+     "ms": 1500
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.35,
+       0.2
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "xy": [
+       0.5,
+       0.15
+      ]
+     },
+     "ms": 1400
+    },
+    {
+     "op": "glide",
+     "to": {
+      "xy": [
+       0.62,
+       0.32
+      ]
+     },
+     "ms": 1400
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"waveform-seek-deck-1\"]",
+     "read": "subtree",
+     "change": true,
+     "what": "decks playing"
+    },
+    {
+     "sel": "textarea[aria-label=\"Message the assistant\"]",
+     "read": "visible",
+     "equals": true,
+     "what": "OJ panel open"
+    }
+   ],
+   "forbid": []
+  },
+  {
+   "id": "new-sampler-live-edit",
+   "title": "Sampler live edit",
+   "view": "Gig + sampler, close-up",
+   "sees": "A playing sample's edit page opens and the cursor turns its LOW knob while it keeps playing.",
+   "feature": "EDGESAMP-16448b, PR 16448",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "sampler_reveal",
+      "mode": "hover"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/Play on the master at the next downbeat/i] >> nth=0"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=\"Sample settings\"] >> nth=0"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"edit-sample-modal\"]",
+     "timeout": 5000
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"edit-sample-modal\"]",
+      "px": [
+       200,
+       -120
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"edit-sample-mix\"] [aria-label*=\"low\" i]"
+     },
+     "to": {
+      "sel": "[data-testid=\"edit-sample-mix\"] [aria-label*=\"low\" i]",
+      "px": [
+       -60,
+       0
+      ]
+     },
+     "approachMs": 600,
+     "ms": 1200
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"edit-sample-level\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"edit-sample-level\"]",
+      "px": [
+       0,
+       -40
+      ]
+     },
+     "ms": 900
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"edit-sample-modal\"]"
+    ],
+    "pad": 40
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"edit-sample-mix\"]",
+     "read": "subtree",
+     "what": "LOW knob in the edit page turned",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"edit-sample-modal\"]",
+     "read": "visible",
+     "what": "edit page stayed open",
+     "equals": true
+    },
+    {
+     "sel": "[data-testid=\"edge-sampler\"]",
+     "read": "attr:class",
+     "what": "edge sampler strip enabled (not .off)",
+     "matches": "^(?!.*\\boff\\b)"
+    }
+   ],
+   "forbid": [],
+   "notes": "Pads are EdgeTabControls buttons (aria-label 'Play on the master...'); the settings button is aria-label 'Sample settings'. The knob selector inside edit-sample-mix is a guess (no testid per band); the knob may be a pencil field rather than a knob. Needs a sampler group seeded with filled slots.",
+   "confidence": "low",
+   "requires": [
+    "sampler_group_seeded"
+   ]
+  },
+  {
+   "id": "new-sampler-edge-pads",
+   "title": "Edge sampler pads",
+   "view": "Gig + sampler",
+   "sees": "The edge sampler is awake and three pads fire a beat apart.",
+   "feature": "EDGESAMP-11954",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "sampler_reveal",
+      "mode": "hover"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"edge-sampler\"]",
+      "px": [
+       -200,
+       0
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "wait",
+     "ms": 300
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/Play on the master at the next downbeat/i] >> nth=0"
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/Play on the master at the next downbeat/i] >> nth=1"
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/Play on the master at the next downbeat/i] >> nth=2"
+    },
+    {
+     "op": "wait",
+     "ms": 1500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"edge-wave-R\"]",
+     "[data-testid=\"waveform-seek-deck-1\"]"
+    ],
+    "pad": 24,
+    "minFraction": 0.4
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"edge-sampler\"]",
+     "read": "attr:class",
+     "what": "edge sampler strip enabled (not .off)",
+     "matches": "^(?!.*\\boff\\b)"
+    },
+    {
+     "sel": "[data-testid=\"edge-wave-R\"]",
+     "read": "subtree",
+     "what": "edge tab pads changed state (busy)",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Never click edge-sampler-toggle: it flips enabled and closed the strip last take. The overlay carries class 'off' when disabled; sampler_reveal 'hover' only sets the wake pref, so if the strip is off the take fails on expect 0 rather than shipping a closed strip. Edge (L or R) of the seeded group is assumed R.",
+   "confidence": "low",
+   "requires": [
+    "sampler_group_seeded"
+   ]
+  },
+  {
+   "id": "new-mix-script-loop",
+   "title": "Mix script loop",
+   "view": "Gig",
+   "sees": "Decks 1 and 2 hold loops while a script swaps their basses, sweeps a filter and fades, no hand on the controls.",
+   "feature": "Mix script, PR 16451",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 2,
+      "enabled": true
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_loop",
+      "deck": 1,
+      "beats": 32
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_loop",
+      "deck": 2,
+      "beats": 32
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "api",
+     "method": "POST",
+     "path": "/api/v1/mix-script/run",
+     "body": {
+      "text": "# A 24-bar demo loop: deck 1 hands over to deck 2 and back, with a low swap,\n# filter sweeps, a color FX moment and EQ flourishes each way, then repeats.\n#\n# Setup: load <TRACK_A> on deck 1 and <TRACK_B> on deck 2 (steady four to the\n# floor, close in tempo), Beat Sync deck 2 to deck 1, set an 8-bar loop on both,\n# play both on a downbeat, then:  opendj mix-script run low_swap_loop.mix\n# Stop with:  opendj mix-script stop\n\nscript low_swap_loop\nclock D1\n\n@0 repeat forever every 24\n  # deck 1 is out front, deck 2 waits with its bass killed\n  @0       D1 fader full\n  @0       D1 eq_low flat\n  @0       D2 fader 0\n  @0       D2 eq_low kill\n  @0       mix flat\n  @0       D1 color_fx off              # both color knobs on FILTER at dry, whatever came before\n  @0       D2 color_fx off\n\n  # deck 2 comes in on its highs, then the low swap\n  @0..4    D2 fader -> full\n  @2..4    D2 eq_high -> 0.8\n  @4       D1 eq_low kill\n  @4       D2 eq_low flat\n  @4..6    D2 eq_high -> flat\n  @4..8    D1 filter -> 0.85          # high-pass sweep out of deck 1\n  @8..10   D1 fader -> 0\n  @10      D1 filter flat\n\n  # deck 2 alone: an echo throw and a mid scoop\n  @10      D2 color_fx echo\n  @10..12  D2 color -> 0.8\n  @12      D2 color_fx off              # FILTER at dry: the color knob and filter are one knob\n  @12..13  D2 eq_mid -> 0.2\n  @13..14  D2 eq_mid -> flat\n\n  # and back: deck 1 returns, low swap the other way\n  @14..16  D1 fader -> full\n  @16      D2 eq_low kill\n  @16      D1 eq_low flat\n  @16..20  D2 filter -> 0.15          # low-pass sweep out of deck 2\n  @18      D1 color_fx space\n  @18..20  D1 color -> 0.75\n  @20..22  D1 color -> off\n  @20..22  D2 fader -> 0\n  @22      D1 color_fx off              # back to FILTER for the next sweep\n  @22      D2 filter flat\n  @22..23  D1 eq_high -> 0.85\n  @23..24  D1 eq_high -> flat\nend"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 9000
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.55,
+       0.25
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "xy": [
+       0.5,
+       0.15
+      ]
+     },
+     "ms": 3000
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "end"
+    },
+    {
+     "op": "api",
+     "method": "POST",
+     "path": "/api/v1/mix-script/stop",
+     "body": {}
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"knob-1:low\"]",
+     "[data-testid=\"knob-2:low\"]",
+     "[data-testid=\"channel-1-fader\"]",
+     "[data-testid=\"channel-2-fader\"]",
+     "[data-testid=\"waveform-seek-deck-1\"]"
+    ],
+    "pad": 24
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"knob-1:low\"]",
+     "read": "subtree",
+     "what": "deck 1 low EQ moved by the script",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"channel-2-fader\"]",
+     "read": "subtree",
+     "what": "deck 2 fader moved by the script",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "The api op runs after end too (stop). The 9 s pre-wait lands the 4 s window around bar 4 (low swap) at about 124 BPM; tune per track tempo. beat_loop omits start_ms (optional?).",
+   "confidence": "medium",
+   "draft": true
+  },
+  {
+   "id": "new-eq-waveform-redraw",
+   "title": "EQ waveform redraw",
+   "view": "Gig, waveform close-up",
+   "sees": "The cursor kills the low EQ and deck 1's waveform loses its bass band, then it grows back.",
+   "feature": "WAVE-EQ-16447",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "set_wave_zoom",
+      "zoom": 2,
+      "deck": 1
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"knob-1:low\"]",
+      "px": [
+       160,
+       -100
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"knob-1:low\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"knob-1:low\"]",
+      "px": [
+       0,
+       90
+      ]
+     },
+     "approachMs": 600,
+     "ms": 1400
+    },
+    {
+     "op": "probe",
+     "name": "killed"
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"knob-1:low\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"knob-1:low\"]",
+      "px": [
+       0,
+       -45
+      ]
+     },
+     "ms": 1200
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"knob-1:low\"]",
+     "[data-testid=\"waveform-seek-deck-1\"]"
+    ],
+    "pad": 24
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"knob-1:low\"]",
+     "read": "subtree",
+     "what": "low EQ knob turned",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"waveform-seek-deck-1\"]",
+     "read": "subtree",
+     "what": "waveform redrew",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Knob drag direction (vertical) copied from scene-16. The main waveform is a canvas, so subtree change proves little; the knob expect is the real proof. set_wave_zoom zoom value range unchecked.",
+   "confidence": "medium"
+  },
+  {
+   "id": "new-viewport-band",
+   "title": "Viewport band",
+   "view": "Gig",
+   "sees": "The main waveform zooms in and the bright band on the overview strip narrows to the zoomed span, sliding along as the deck plays.",
+   "feature": "WAVEZOOM-16449",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"waveform-seek-deck-1\"]",
+      "px": [
+       0,
+       60
+      ]
+     }
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "key",
+     "key": "["
+    },
+    {
+     "op": "wait",
+     "ms": 1300
+    },
+    {
+     "op": "key",
+     "key": "["
+    },
+    {
+     "op": "wait",
+     "ms": 1300
+    },
+    {
+     "op": "wait",
+     "ms": 1300
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-1\"]",
+     "[data-testid=\"strip-viewport-band-1\"]"
+    ],
+    "pad": 40
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"strip-viewport-band-1\"]",
+     "read": "style:width",
+     "what": "viewport band widened as the waveform zoomed out",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Zoom out with the [ key (wave.zoom_out); the bus round trip made each step about 6 s.",
+   "confidence": "medium"
+  },
+  {
+   "id": "new-folders-and-sublists",
+   "title": "Folders and sub-lists",
+   "view": "Library",
+   "sees": "A sidebar folder opens, then right-click New sub-list adds one more list.",
+   "feature": "LIBORG-16489, LIBORG-16519",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"playlist-tree\"]",
+      "px": [
+       120,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"playlist-folder-chevron\"] >> nth=0"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"playlist-folder\"] >> nth=0",
+     "button": "right"
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "role=menuitem[name=\"New sub-list\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "type",
+     "text": "Warmup B",
+     "delay": 70
+    },
+    {
+     "op": "key",
+     "key": "Enter"
+    },
+    {
+     "op": "wait",
+     "ms": 1000
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"playlist-tree-search\"]",
+     "[data-testid=\"playlist-tree\"]"
+    ],
+    "pad": 16,
+    "minFraction": 0.35
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"playlist-row\"]",
+     "read": "count",
+     "what": "a sub-list appeared under the folder",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"context-menu\"]",
+     "read": "visible",
+     "what": "context menu closed after choosing",
+     "equals": false
+    }
+   ],
+   "forbid": [],
+   "notes": "Menu item from context-menu registry 'playlist-folder' (New sub-list). The click op may not support button:right; if not, use a bus or key ContextMenu. The drag of a playlist into the folder is left out (no confirmed drop target). Creates a real playlist on the engine's library; delete after the take.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-rekordbox-bring-in",
+   "title": "Rekordbox bring in",
+   "view": "Library",
+   "sees": "",
+   "feature": "LIBORG-16489",
+   "seed": "",
+   "steps": [],
+   "crop": null,
+   "expect": [],
+   "forbid": [],
+   "blocked": "needs a library imported before folders were kept",
+   "notes": "",
+   "confidence": "n/a"
+  },
+  {
+   "id": "new-track-drawer",
+   "title": "Track drawer",
+   "view": "Library",
+   "sees": "Clicking a track title slides its details drawer over the library, and Esc closes it.",
+   "feature": "Track drawer, PR 16488",
+   "seed": "",
+   "steps": [
+    {
+     "op": "goto",
+     "route": "/",
+     "wait": "[data-testid=\"track-row\"]"
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"track-row\"] >> nth=1",
+      "px": [
+       -200,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"track-row\"] >> nth=1 >> a >> nth=0"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"track-detail-drawer\"]",
+     "timeout": 5000
+    },
+    {
+     "op": "wait",
+     "ms": 2000
+    },
+    {
+     "op": "probe",
+     "name": "open"
+    },
+    {
+     "op": "key",
+     "key": "Escape"
+    },
+    {
+     "op": "wait",
+     "ms": 900
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"track-detail-drawer\"]",
+     "read": "visible",
+     "what": "drawer closed again by Esc",
+     "equals": false
+    }
+   ],
+   "forbid": [],
+   "notes": "Drawer lives in CrateDesk; opened by openTrackDetailFromLink on a title link. The first <a> inside a track-row is a guess. Expect uses count, which is 0 before and 0 after, so add a probe step mid-take in review; low. A probe named open is taken while the drawer is up; the verdict only compares before/after, so also eyeball the open probe.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-light-player-handover",
+   "title": "Light player handover",
+   "view": "Gig to Library",
+   "sees": "Deck 1 plays in Gig, the mode selector switches to Library, and the track carries on in the light player.",
+   "feature": "PERFMODE-16526",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "summary[aria-label=\"Choose app mode\"]",
+      "px": [
+       200,
+       120
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "summary[aria-label=\"Choose app mode\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"mode-card\"]:has-text(\"Library\")"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"library-preview-bar\"]",
+     "timeout": 8000
+    },
+    {
+     "op": "wait",
+     "ms": 2000
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"library-preview-bar\"]",
+     "read": "visible",
+     "what": "light player bar showing after the switch",
+     "equals": true
+    },
+    {
+     "sel": "[data-testid=\"library-preview-title\"]",
+     "read": "text",
+     "what": "light player holds the deck's track",
+     "matches": ".+"
+    }
+   ],
+   "forbid": [],
+   "notes": "Mode cards in TopBar's mode-menu (labels Gig, Practice, Library, Player). library-preview-bar as the light-player transport is a guess.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-status-lights",
+   "title": "Status lights",
+   "view": "Library",
+   "sees": "Hovering a bottom-bar status light opens its popover and pins it.",
+   "feature": "HEALTH-05, lights PR 16486",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"conn-dots-strip\"]",
+      "px": [
+       -220,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"conn-dot-lib\"]"
+     },
+     "ms": 900
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"conn-dot-lib\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"conn-dot-pin\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"conn-dots-strip\"]"
+    ],
+    "pad": 220
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"conn-dot-popover\"]",
+     "read": "visible",
+     "what": "status popover open",
+     "equals": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Amber-to-green drain is not staged; needs tracks missing coverage and the coverage drain running. Pin button testid conn-dot-pin exists in ConnDotsStrip.",
+   "confidence": "medium",
+   "draft": true
+  },
+  {
+   "id": "new-b2b-partner-purple",
+   "title": "B2B partner deck",
+   "view": "B2B",
+   "sees": "On the second laptop the partner's deck turns purple as their track arrives.",
+   "feature": "B2BBOOTH-16198, PAIR-06",
+   "seed": "",
+   "steps": [],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"play-deck-3\"]",
+     "read": "attr:aria-pressed",
+     "change": true,
+     "what": "partner deck 3 playing"
+    }
+   ],
+   "forbid": [],
+   "requires": [
+    "two_engines"
+   ],
+   "notes": "Steps need a paired second engine; not drafted.",
+   "confidence": "low"
+  },
+  {
+   "id": "new-b2b-pair-code",
+   "title": "B2B pair code",
+   "view": "B2B",
+   "sees": "One laptop shows a code, the other types it, the booth opens.",
+   "feature": "B2BPAIR",
+   "seed": "",
+   "steps": [],
+   "crop": null,
+   "expect": [],
+   "forbid": [],
+   "requires": [
+    "two_engines"
+   ],
+   "notes": "Needs two engines on one host; pairing UI selectors not traced.",
+   "confidence": "low"
+  },
+  {
+   "id": "new-stem-solo-chips",
+   "title": "Stem solo chips",
+   "view": "Gig, stem lanes",
+   "sees": "The vocal stem is soloed, then ACA and INST flip acapella and instrumental.",
+   "feature": "#11710, #11695",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "show_stems",
+      "enabled": true
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"stem-vocal-deck-1\"]",
+      "px": [
+       180,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"stem-vocal-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"stem-quick-aca-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"stem-quick-inst-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"stem-vocal-deck-1\"]",
+     "[data-testid=\"stem-other-deck-1\"]",
+     "[data-testid=\"waveform-seek-deck-1\"]"
+    ],
+    "pad": 30,
+    "minFraction": 0.3
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"stem-vocal-deck-1\"]",
+     "read": "attr:aria-pressed",
+     "what": "vocal stem state changed",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"stem-quick-inst-deck-1\"]",
+     "read": "attr:data-active",
+     "what": "INST quick mode active",
+     "equals": "true"
+    }
+   ],
+   "forbid": [],
+   "notes": "No testid on the waveform lanes, so the stem buttons stand in. show_stems key shape not checked (may be enabled-only, no deck); drop the bus step if it throws. stem-quick ids are stem-quick-<mode>-<scope>-<deck>.",
+   "confidence": "medium"
+  },
+  {
+   "id": "new-stem-cloud-fetch",
+   "title": "Stem cloud fetch",
+   "view": "Library to Gig",
+   "sees": "",
+   "feature": "STEM-45",
+   "seed": "",
+   "steps": [],
+   "crop": null,
+   "expect": [],
+   "forbid": [],
+   "blocked": "the recording engine has no network by design",
+   "notes": "",
+   "confidence": "n/a"
+  },
+  {
+   "id": "new-lyrics-stage",
+   "title": "Lyrics stage",
+   "view": "Gig, Stage",
+   "sees": "The LYR menu's Stage button blows the current line up full width over the decks.",
+   "feature": "LYR-12, LYR-07",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "set_lyrics_global",
+      "enabled": true
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "button.topbar-slot-lyr",
+      "px": [
+       0,
+       140
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "button.topbar-slot-lyr"
+     },
+     "ms": 800
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"lyr-menu-stage\"]",
+     "timeout": 3000
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"lyr-menu-stage\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"lyr-menu-stage-status\"]",
+     "read": "text",
+     "what": "stage status changed",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "LYR button has no testid (class topbar-slot-lyr, aria-describedby lyr-menu-status); menu opens on hover, assumed. Better expect: the stage overlay element, not traced.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-oj-set-plan",
+   "title": "OJ set plan",
+   "view": "OJ",
+   "sees": "OJ answers 'plan the next 20 minutes' and the cursor presses its button.",
+   "feature": "OJ plan, PR 16261",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "oj"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "textarea[aria-label=\"Message the assistant\"]",
+      "px": [
+       -360,
+       -260
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "textarea[aria-label=\"Message the assistant\"]",
+     "ms": 700
+    },
+    {
+     "op": "type",
+     "text": "plan the next 20 minutes",
+     "delay": 60
+    },
+    {
+     "op": "key",
+     "key": "Enter"
+    },
+    {
+     "op": "waitFor",
+     "sel": "role=button[name=/^load/i] >> nth=0",
+     "timeout": 25000
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/^load/i] >> nth=0"
+    },
+    {
+     "op": "wait",
+     "ms": 2200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "textarea[aria-label=\"Message the assistant\"]"
+    ],
+    "pad": 200
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"play-deck-1\"], [data-testid=\"waveform-seek-deck-1\"]",
+     "read": "subtree",
+     "what": "a deck took the planned track",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Copied from scene-04. Button names guessed from the feature text; needs model credit (402 last time). Recorded part is model-latency bound, likely over 6 s; trim in edit.",
+   "confidence": "low",
+   "requires": [
+    "oj_model"
+   ]
+  },
+  {
+   "id": "new-oj-reply-buttons",
+   "title": "OJ reply buttons",
+   "view": "OJ",
+   "sees": "OJ answers 'where is deck 2's track in the library' and the cursor presses its button.",
+   "feature": "PR 16284",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "oj"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "textarea[aria-label=\"Message the assistant\"]",
+      "px": [
+       -360,
+       -260
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "textarea[aria-label=\"Message the assistant\"]",
+     "ms": 700
+    },
+    {
+     "op": "type",
+     "text": "where is deck 2's track in the library",
+     "delay": 60
+    },
+    {
+     "op": "key",
+     "key": "Enter"
+    },
+    {
+     "op": "waitFor",
+     "sel": "role=button[name=/jump to library/i]",
+     "timeout": 25000
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/jump to library/i]"
+    },
+    {
+     "op": "wait",
+     "ms": 2200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "textarea[aria-label=\"Message the assistant\"]"
+    ],
+    "pad": 200
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"playlist-tree\"]",
+     "read": "visible",
+     "what": "view moved to the library",
+     "equals": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Copied from scene-04. Button names guessed from the feature text; needs model credit (402 last time). Recorded part is model-latency bound, likely over 6 s; trim in edit.",
+   "confidence": "low",
+   "requires": [
+    "oj_model"
+   ]
+  },
+  {
+   "id": "new-oj-transition-intent",
+   "title": "OJ transition intent",
+   "view": "OJ",
+   "sees": "OJ answers '16 bar bass swap into deck 2' and the cursor presses its button.",
+   "feature": "PR 16291",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "oj"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "textarea[aria-label=\"Message the assistant\"]",
+      "px": [
+       -360,
+       -260
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "textarea[aria-label=\"Message the assistant\"]",
+     "ms": 700
+    },
+    {
+     "op": "type",
+     "text": "16 bar bass swap into deck 2",
+     "delay": 60
+    },
+    {
+     "op": "key",
+     "key": "Enter"
+    },
+    {
+     "op": "waitFor",
+     "sel": "role=button[name=/do it/i]",
+     "timeout": 25000
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=/do it/i]"
+    },
+    {
+     "op": "wait",
+     "ms": 2200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "textarea[aria-label=\"Message the assistant\"]"
+    ],
+    "pad": 200
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"channel-2-fader\"]",
+     "read": "subtree",
+     "what": "blend moved deck 2's fader",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Copied from scene-04. Button names guessed from the feature text; needs model credit (402 last time). Recorded part is model-latency bound, likely over 6 s; trim in edit.",
+   "confidence": "low",
+   "requires": [
+    "oj_model"
+   ]
+  },
+  {
+   "id": "new-set-notes-pad",
+   "title": "Set notes pad",
+   "view": "Gig",
+   "sees": "The Set notes pad floats over the decks, is resized from a corner, and a linked track is opened on deck 1.",
+   "feature": "SETNOTE-6340, PRs 16252, 16256, 16258",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "click",
+     "sel": "role=button[name=\"Show set notes\"]"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"set-notes-pad\"]",
+     "timeout": 4000
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"set-notes-pad\"]",
+      "px": [
+       0,
+       -120
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"set-notes-resize\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"set-notes-resize\"]",
+      "px": [
+       120,
+       90
+      ]
+     },
+     "approachMs": 600,
+     "ms": 1100
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"set-notes-link-open\"] >> nth=0",
+     "modifiers": [
+      "Meta"
+     ]
+    },
+    {
+     "op": "wait",
+     "ms": 2000
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"set-notes-pad\"]",
+     "[data-testid=\"play-deck-1\"]"
+    ],
+    "pad": 40
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"set-notes-pad\"]",
+     "read": "box",
+     "what": "pad resized",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"waveform-seek-deck-1\"]",
+     "read": "subtree",
+     "what": "deck 1 took the linked track",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Seed the note with 3 track links first (opendj notes link) for the Set in view; not staged here. The click op may not honour modifiers (only shift is known); set-notes-link-open is a button and may load without Cmd.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-cloud-offload",
+   "title": "Cloud offload",
+   "view": "Library",
+   "sees": "Offload to cloud puts a cloud mark on a row; Download for 24h brings it back.",
+   "feature": "OFFLOAD-8598, OFFLOAD-8598b",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"track-row\"] >> nth=2",
+      "px": [
+       -200,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"track-row\"] >> nth=2",
+     "button": "right"
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "click",
+     "sel": "role=menuitem[name=/offload to cloud/i]"
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"track-row\"] >> nth=0",
+     "[data-testid=\"track-row\"] >> nth=5"
+    ],
+    "pad": 16,
+    "minFraction": 0.5
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"track-row\"] >> nth=2",
+     "read": "subtree",
+     "what": "cloud mark on the row",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "requires": [
+    "offload"
+   ],
+   "notes": "Menu label guessed. Uses a real track row of the seeded fixture playlist.",
+   "confidence": "low"
+  },
+  {
+   "id": "new-set-recording",
+   "title": "Set recording",
+   "view": "Gig",
+   "sees": "REC lights, and the timer runs over four busy decks.",
+   "feature": "SET-11744",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.3,
+       0.2
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"topbar-record-control\"]"
+     },
+     "ms": 900
+    },
+    {
+     "op": "api",
+     "method": "POST",
+     "path": "/api/v1/sets/recorder/start",
+     "body": {
+      "source": "master",
+      "sources": [
+       "master"
+      ]
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 3500
+    },
+    {
+     "op": "end"
+    },
+    {
+     "op": "api",
+     "method": "POST",
+     "path": "/api/v1/sets/recorder/stop",
+     "body": {}
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"topbar-record-control\"]",
+     "[data-testid=\"waveform-seek-deck-1\"]",
+     "[data-testid=\"waveform-seek-deck-4\"]"
+    ],
+    "pad": 24
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"topbar-record-control\"]",
+     "read": "attr:aria-pressed",
+     "what": "REC lamp lit",
+     "equals": "true"
+    },
+    {
+     "sel": "[data-testid=\"topbar-record-control\"]",
+     "read": "attr:class",
+     "what": "REC has class recording",
+     "matches": "recording"
+    }
+   ],
+   "forbid": [],
+   "notes": "REC click opens the record panel when idle, so start goes through the route. Body: source is required (master|loopback|external|none); sources list shape guessed. 'master' needs the page to stream /master-pcm; if it 422s use source none. Stop path assumed /sets/recorder/stop.",
+   "confidence": "medium",
+   "draft": true
+  },
+  {
+   "id": "new-practice-mix-dial",
+   "title": "Practice mix dial",
+   "view": "Gig (headphone cue)",
+   "sees": "The MIX dial blends the headphone cue toward master while deck 1 loops.",
+   "feature": "CUEOUT-01",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "headphone_mix",
+      "value": 0
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_loop",
+      "deck": 1,
+      "beats": 8
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"knob-hp:hp-mix\"]",
+      "px": [
+       180,
+       -100
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "drag",
+     "from": {
+      "sel": "[data-testid=\"knob-hp:hp-mix\"]"
+     },
+     "to": {
+      "sel": "[data-testid=\"knob-hp:hp-mix\"]",
+      "px": [
+       0,
+       -80
+      ]
+     },
+     "approachMs": 700,
+     "ms": 1600
+    },
+    {
+     "op": "wait",
+     "ms": 700
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"loop-deck-2\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"knob-hp:hp-mix\"]",
+     "[data-testid=\"loop-deck-1\"]",
+     "[data-testid=\"loop-deck-2\"]"
+    ],
+    "pad": 40
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"knob-hp:hp-mix\"]",
+     "read": "subtree",
+     "what": "MIX dial turned",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"loop-deck-2\"]",
+     "read": "text",
+     "what": "deck 2 loop set",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "'Practice' in the mode selector is /prep (library work, 'No live decks'); /practice/<device> is the hardware drill page. Neither has a MIX dial, so this is recorded on Gig where knob-hp:hp-mix lives. Rename the scene or confirm with the maintainer which view he meant.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-autodj-play-order",
+   "title": "AutoDJ play order",
+   "view": "Gig",
+   "sees": "AutoPlay takes a playlist's order and mixes the next track in with the crossfader moving by itself.",
+   "feature": "PLAY-02, #12017",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     },
+     "playlist": "$peak"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "autoplay",
+      "enabled": true
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "auto_play_decide_now"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 4000
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.6,
+       0.3
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "xy": [
+       0.5,
+       0.2
+      ]
+     },
+     "ms": 2500
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "end"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "autoplay",
+      "enabled": false
+     }
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"waveform-seek-deck-2\"]",
+     "read": "subtree",
+     "what": "next track arrived on deck 2",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"channel-2-fader\"]",
+     "read": "subtree",
+     "what": "deck 2 brought in automatically",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "The play-order command (autoplay_set needs a playlist_id and set_id, not a name) is not called; AutoPlay works off the selected playlist. Blend timing is phrase-driven, so the 4 s pre-wait may miss it.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-three-band-fade",
+   "title": "Three-band fade",
+   "view": "Gig",
+   "sees": "An automatic transition hands over the bass first, the EQ knobs turning on their own.",
+   "feature": "#12185",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 2,
+      "enabled": true
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.6,
+       0.3
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "transition_preset",
+      "preset": "bass-swap-8"
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 4500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"knob-1:low\"]",
+     "[data-testid=\"knob-2:low\"]",
+     "[data-testid=\"knob-1:high\"]",
+     "[data-testid=\"knob-2:high\"]"
+    ],
+    "pad": 40
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"knob-2:low\"]",
+     "read": "subtree",
+     "what": "deck 2 low EQ moved by the transition",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"knob-1:low\"]",
+     "read": "subtree",
+     "what": "deck 1 low EQ moved by the transition",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "No three-band preset exists in TRANSITION_PRESETS (bass-swap-8, filter-out-16, fader-blend-16); bass-swap-8 stands in. Rename or find the #12185 style before shipping.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-start-menu-modes",
+   "title": "Start menu",
+   "view": "Start menu",
+   "sees": "The Where to? menu offers Practice, Gig, Library and Player; Gig is picked.",
+   "feature": "LAUNCH, PERFMODE-16004",
+   "seed": "",
+   "steps": [
+    {
+     "op": "goto",
+     "route": "/",
+     "wait": "[data-testid=\"start-menu\"]"
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.5,
+       0.8
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"start-menu-choice\"]:has-text(\"Gig\")"
+     },
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"start-menu-choice\"]:has-text(\"Gig\")"
+    },
+    {
+     "op": "wait",
+     "ms": 2000
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"start-menu\"]",
+     "read": "visible",
+     "what": "start menu dismissed by the pick",
+     "equals": false
+    }
+   ],
+   "forbid": [],
+   "notes": "The start menu only shows on a fresh launch; goto '/' may not show it, so the wait would time out. Launch glass and halves animation precede the page and cannot be staged from the recorder.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-second-screen",
+   "title": "Second screen",
+   "view": "Gig + second window",
+   "sees": "",
+   "feature": "SECONDSCREEN-10760",
+   "seed": "",
+   "steps": [],
+   "crop": null,
+   "expect": [],
+   "forbid": [],
+   "blocked": "needs a second window canvas, not built",
+   "notes": "",
+   "confidence": "n/a"
+  },
+  {
+   "id": "new-usb-export",
+   "title": "USB export",
+   "view": "Library",
+   "sees": "The USB icon opens export, a stick is picked and progress fills.",
+   "feature": "USBEXP-9746, #10747",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"rail-usb-export\"]",
+      "px": [
+       160,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"rail-usb-export\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"library-usb-panel-entry\"]",
+     "read": "visible",
+     "what": "USB export panel open",
+     "equals": true
+    }
+   ],
+   "forbid": [],
+   "requires": [
+    "usb_image"
+   ],
+   "notes": "Only the open is drafted; stick pick and Export selectors not traced.",
+   "confidence": "low"
+  },
+  {
+   "id": "new-skin-flip",
+   "title": "Skin flip",
+   "view": "Gig",
+   "sees": "One switch restyles the whole surface from Default to Green Room.",
+   "feature": "SKIN, A11Y-11403",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2",
+      "3": "$deck3",
+      "4": "$deck4"
+     }
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.5,
+       0.2
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "set_skin",
+      "ui_skin": "green-room",
+      "wave_palette": "green-room",
+      "wave_split_master": false
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "end"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "set_skin",
+      "ui_skin": "default",
+      "wave_palette": "default",
+      "wave_split_master": false
+     }
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "html",
+     "read": "attr:data-skin",
+     "what": "skin attribute changed",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "set_skin needs all three keys; value ids for ui_skin vs wave_palette not confirmed (green-room appears as a wave palette option). The html data-skin attribute is a guess; fall back to style:background-color on body.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-phase-scope",
+   "title": "Phase scope",
+   "view": "Gig",
+   "sees": "The waveform stack swaps for one dial per deck whose dots turn in step.",
+   "feature": "TOPVIEW-02",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "beat_sync",
+      "deck": 2,
+      "enabled": true
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 600
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"perf-view-phase-scope\"]",
+      "px": [
+       120,
+       80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"perf-view-phase-scope\"]"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"phase-scope-view\"]",
+     "timeout": 3000
+    },
+    {
+     "op": "wait",
+     "ms": 3000
+    },
+    {
+     "op": "end"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "set_perf_view",
+      "view": "waveform"
+     }
+    }
+   ],
+   "crop": null,
+   "expect": [
+    {
+     "sel": "[data-testid=\"phase-scope-view\"]",
+     "read": "visible",
+     "what": "phase scope showing",
+     "equals": true
+    }
+   ],
+   "forbid": [],
+   "notes": "Reset view id 'waveform' assumed from perf-view-waveform; check PERF_VIEW_REGISTRY ids.",
+   "confidence": "high",
+   "draft": true
+  },
+  {
+   "id": "new-crowd-requests",
+   "title": "Crowd requests",
+   "view": "Phone + Gig",
+   "sees": "A request from a phone pops into the DJ's request list.",
+   "feature": "CROWDREQ-10749",
+   "seed": "",
+   "steps": [],
+   "crop": null,
+   "expect": [],
+   "forbid": [],
+   "requires": [
+    "phone_page"
+   ],
+   "notes": "Needs a second phone-size page; not drafted.",
+   "confidence": "low"
+  },
+  {
+   "id": "new-controller-replica-leds",
+   "title": "Controller replica",
+   "view": "Gig + controller replica",
+   "sees": "The FLX4 replica's BEAT SYNC and pad lamps light as deck 1 syncs and hot cue A fires.",
+   "feature": "SKIN-11731",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1",
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "set_skin",
+      "ui_skin": "practice-ddj-flx4",
+      "wave_palette": "default",
+      "wave_split_master": false
+     }
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"device-replica\"]",
+     "timeout": 5000
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"beat-sync-deck-1\"]",
+      "px": [
+       100,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"beat-sync-deck-1\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1200
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"hot-cue-1-A\"]"
+    },
+    {
+     "op": "wait",
+     "ms": 1800
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"device-replica\"]",
+     "[data-testid=\"beat-sync-deck-1\"]"
+    ],
+    "pad": 24
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"device-replica\"]",
+     "read": "subtree",
+     "what": "replica lamps changed",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"beat-sync-deck-1\"]",
+     "read": "attr:aria-pressed",
+     "what": "deck 1 synced",
+     "change": true
+    }
+   ],
+   "forbid": [],
+   "notes": "practice-ddj-flx4 is a UI_SKIN_CHOICES id; assumes the skin renders device-replica on /performance (it is also used by /practice/<device>). Restore the skin afterwards.",
+   "confidence": "low",
+   "draft": true
+  },
+  {
+   "id": "new-related-tracks",
+   "title": "Related tracks",
+   "view": "Library",
+   "sees": "Related fills a side pane with suggestions by key and BPM.",
+   "feature": "AI-02",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "browser_related",
+      "active": false
+     }
+    },
+    {
+     "op": "wait",
+     "ms": 400
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"pane-tab-related\"]",
+      "px": [
+       0,
+       -80
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"pane-tab-related\"]"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"related-tracks-list\"] tbody tr",
+     "timeout": 15000
+    },
+    {
+     "op": "wait",
+     "ms": 2500
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"pane-tab-related\"]",
+     "[data-testid=\"waveform-seek-deck-2\"]"
+    ],
+    "pad": 24,
+    "minFraction": 0.5
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"pane-tab-related\"]",
+     "read": "attr:aria-selected",
+     "what": "Related pane opened",
+     "change": true,
+     "equals": "true"
+    },
+    {
+     "sel": "[data-testid=\"related-tracks-list\"] tbody tr",
+     "read": "count",
+     "what": "related pane filled with rows",
+     "matches": "^[1-9][0-9]*$"
+    }
+   ],
+   "forbid": [],
+   "notes": "Rows are draggable <tr> in RelatedTracksList (no testid). Warm the related index before recording; waitFor before the drag fails the take instead of filming 'Finding related tracks'.",
+   "confidence": "medium",
+   "draft": true
+  },
+  {
+   "id": "new-cmd-k-load",
+   "title": "Cmd K load",
+   "view": "Gig",
+   "sees": "Cmd K opens one bar over the collection; three letters and Enter load a track to deck 1.",
+   "feature": "CMDK-04",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "2": "$deck2"
+     }
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "key",
+     "key": "Meta+k"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"command-bar-row\"]",
+     "timeout": 60000
+    },
+    {
+     "op": "click",
+     "at": {
+      "xy": [
+       0.5,
+       0.92
+      ]
+     },
+     "ms": 200
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "blur"
+    },
+    {
+     "op": "park",
+     "at": {
+      "xy": [
+       0.5,
+       0.3
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "key",
+     "key": "Meta+k"
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"command-bar-input\"]",
+     "timeout": 3000
+    },
+    {
+     "op": "type",
+     "text": "the",
+     "delay": 120
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"command-bar-row\"]",
+     "timeout": 5000
+    },
+    {
+     "op": "wait",
+     "ms": 500
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"command-bar-row\"] >> nth=0",
+     "ms": 600
+    },
+    {
+     "op": "wait",
+     "ms": 2000
+    },
+    {
+     "op": "end"
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"waveform-seek-deck-1\"]",
+     "[data-testid=\"tempo-readout-deck-1\"]"
+    ],
+    "pad": 60,
+    "minFraction": 0.45
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"play-deck-1\"]",
+     "read": "clock",
+     "what": "deck 1 took a track (its clock changed)",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"command-bar\"]",
+     "read": "visible",
+     "what": "bar closed after Enter",
+     "matches": "^(false|null)$"
+    }
+   ],
+   "forbid": [],
+   "notes": "Bar opened once before start to load the collection (first open shows 'Loading the collection'). V2 has no deck buttons; a click on the first track row loads it to the target deck (first empty, deck 1). Enter is avoided: settings rows sort above tracks.",
+   "confidence": "medium",
+   "draft": true
+  },
+  {
+   "id": "new-library-cue-preview",
+   "title": "Library cue preview",
+   "view": "Library",
+   "sees": "Clicking partway along a mini waveform plays that point in the headphones while a dot moves.",
+   "feature": "CUEOUT-15",
+   "seed": "",
+   "steps": [
+    {
+     "op": "gig"
+    },
+    {
+     "op": "load",
+     "decks": {
+      "1": "$deck1"
+     }
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"preview-strip\"] >> nth=0",
+     "dx": 0.3
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"preview-strip\"] .now.preview",
+     "timeout": 40000
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "preview_stop"
+     }
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"preview-strip\"] .now.preview",
+     "state": "detached",
+     "timeout": 20000
+    },
+    {
+     "op": "wait",
+     "ms": 800
+    },
+    {
+     "op": "park",
+     "at": {
+      "sel": "[data-testid=\"preview-strip\"] >> nth=0",
+      "px": [
+       -160,
+       -60
+      ]
+     }
+    },
+    {
+     "op": "start"
+    },
+    {
+     "op": "glide",
+     "to": {
+      "sel": "[data-testid=\"preview-strip\"] >> nth=0",
+      "dx": 0.6
+     },
+     "ms": 900
+    },
+    {
+     "op": "click",
+     "sel": "[data-testid=\"preview-strip\"] >> nth=0",
+     "dx": 0.6
+    },
+    {
+     "op": "waitFor",
+     "sel": "[data-testid=\"preview-strip\"] .now.preview",
+     "timeout": 8000
+    },
+    {
+     "op": "wait",
+     "ms": 1500
+    },
+    {
+     "op": "end"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "preview_stop"
+     }
+    }
+   ],
+   "crop": {
+    "sels": [
+     "[data-testid=\"preview-strip\"] >> nth=0"
+    ],
+    "pad": 120
+   },
+   "expect": [
+    {
+     "sel": "[data-testid=\"preview-strip\"]",
+     "read": "visible",
+     "what": "library strips shown",
+     "equals": true
+    },
+    {
+     "sel": "[data-testid=\"preview-strip\"] .now.preview",
+     "read": "count",
+     "what": "headphone preview dot shown on the strip",
+     "change": true
+    },
+    {
+     "sel": "[data-testid=\"preview-strip\"] .stop-preview",
+     "read": "count",
+     "what": "stop preview button shown",
+     "equals": 1
+    }
+   ],
+   "forbid": [],
+   "notes": "A warm-up preview before start (decode is slow on first cue), stopped again; preview_stop also runs after end.",
+   "confidence": "medium",
+   "blocked": "headphone preview takes over 8 s to start on the clone engine every click (warm-up does not help), so the dot never shows inside a 3-8 s take"
+  }
+ ]
+}

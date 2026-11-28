@@ -1,8 +1,8 @@
 """Per-band agreement between OUR tri-band peaks and rekordbox PWV6 truth.
 
-``python -m apps.analysis_waveform.score --bundle (private path)``
+``python -m apps.analysis_waveform.score --bundle private-path-redacted``
 
-A tiny CLI on purpose. ``apps/analysis_bench/`` ((private path)
+A tiny CLI on purpose. ``apps/analysis_bench/`` (private-path-redacted
 section 6) is the shared harness this scorer belongs in, and it is being built
 in another lane; until it exists, this module owns the waveform lane's scorer so
 NATIVE-06 can be measured rather than asserted. Moving it under the bench later
@@ -320,7 +320,7 @@ def _audio_identity_mismatch(track: dict[str, Any], audio: Path) -> str | None:
 
     ``payload_sha256`` (tags stripped for mp3) is the canonical, retag-tolerant
     check. A manifest with no such field at all - the round 0-2 bundle in
-    ``(private path)``, which predates even the FIRST
+    ``private-path-redacted``, which predates even the FIRST
     payload-hashing fix on this PR (Codex P1 BLOCKING, thread on
     ``score.py:358``: canonical fixture inputs must stay reproducible, not
     raise ``KeyError`` on a field never recorded) - falls back to the

@@ -1,8 +1,9 @@
 /**
  * Typed table of time-based beat FX effects (issue #9973, #10015). The unit,
  * panel TIME readout and CLI catalog read one frozen source of truth.
- * `builtOnMain` is true only where a kernel exists on main (issue #13726):
- * echo-kernel.ts hosts delay, echo and pingpong; the rest await their kernels.
+ * `builtOnMain` is true only where a kernel exists on main (issue #13726). Every row
+ * now has one: echo-kernel.ts hosts delay, echo, pingpong, helix and tape; spiral,
+ * reverse_delay and multitap have their own kernels (issue #10015).
  */
 
 export type TimeFxLevelLaw = 'balance' | 'hold' | 'depth';
@@ -73,7 +74,7 @@ export const TIME_FX_CATALOG = Object.freeze([
 		name: 'spiral',
 		kernel: 'spiral',
 		mode: 'spiral',
-		builtOnMain: false,
+		builtOnMain: true,
 		beatsMin: 1 / 16,
 		beatsMax: 16,
 		timeMsMin: 10,
@@ -87,7 +88,7 @@ export const TIME_FX_CATALOG = Object.freeze([
 		name: 'helix',
 		kernel: 'echo',
 		mode: 'helix',
-		builtOnMain: false,
+		builtOnMain: true,
 		beatsMin: 1 / 16,
 		beatsMax: 16,
 		timeMsMin: 1,
@@ -101,10 +102,11 @@ export const TIME_FX_CATALOG = Object.freeze([
 		name: 'reverse_delay',
 		kernel: 'reverse_delay',
 		mode: 'reverse',
-		builtOnMain: false,
+		builtOnMain: true,
 		beatsMin: 1 / 8,
 		beatsMax: 16,
-		timeMsMin: 1,
+		// The windowed worklet requires at least 2.7 ms (#10006).
+		timeMsMin: 2.7,
 		timeMsMax: 4000,
 		levelLaw: 'balance',
 		repeats: 'one',
@@ -115,7 +117,7 @@ export const TIME_FX_CATALOG = Object.freeze([
 		name: 'multitap',
 		kernel: 'multitap',
 		mode: 'multitap',
-		builtOnMain: false,
+		builtOnMain: true,
 		beatsMin: 1 / 16,
 		beatsMax: 16,
 		timeMsMin: 10,
@@ -129,7 +131,7 @@ export const TIME_FX_CATALOG = Object.freeze([
 		name: 'tape',
 		kernel: 'echo',
 		mode: 'tape',
-		builtOnMain: false,
+		builtOnMain: true,
 		beatsMin: 1 / 16,
 		beatsMax: 16,
 		timeMsMin: 1,

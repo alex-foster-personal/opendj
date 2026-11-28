@@ -1,9 +1,9 @@
 """Request wiring every hub router uses to find the state DB and data dir.
 
-Split out of :mod:`apps.sync_hub.service` (and the two asset routers split
+Split out of :mod:`apps.sync_hub.service` (and the asset routers split
 from it) so ``_db_path`` / ``_data_dir`` / ``_hub_conn`` /
-``_asset_hub_conn`` / ``_require_credential`` have one body. The hub
-opens the DB per request from ``app.state.state_db_path``; a missing
+``_asset_hub_conn`` / ``_require_credential`` / ``hub_r2_clients`` have
+one body. The hub opens the DB per request from ``app.state.state_db_path``; a missing
 path is 503 ``SYNC_NO_DB``, not a guessed fallback.
 """
 from __future__ import annotations
@@ -15,6 +15,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 
+from apps.cloud import asset_store
+from apps.cloud.config import CloudConfig, MissingEnvError
 from apps.shared.state import db as state_db
 from apps.sync_hub import service_credentials
 
@@ -76,3 +78,19 @@ def _require_credential(
     return service_credentials.require_credential(
         request, conn, machine_id, data_dir=_data_dir(request), endpoint=endpoint
     )
+
+
+def hub_r2_clients(error_code: str) -> tuple[CloudConfig, asset_store.AssetS3Client]:
+    """Build the hub's own R2 clients, or answer 503 ``error_code`` naming the missing config."""
+    try:
+        cfg = CloudConfig.from_env()
+        asset_store.require_credentials(cfg)
+    except MissingEnvError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": error_code,
+                "message": f"hub has no R2 credentials configured: {exc}",
+            },
+        ) from exc
+    return cfg, asset_store.boto3_asset_client(cfg)

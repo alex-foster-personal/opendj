@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 /**
- * Play from USB, lane D ((private path) 4b "Routing" and
+ * Play from USB, lane D (private-path-redacted 4b "Routing" and
  * "Frontend guards"): one helper swaps a stick id onto /api/v1/usb/tracks,
  * and every write for a stick id is refused before any request.
  *

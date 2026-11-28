@@ -1,0 +1,361 @@
+{
+  "device": "Xone:43C",
+  "vendor": "Allen & Heath",
+  "plate": {
+    "image": "source/plate-top.png",
+    "width": 816,
+    "height": 912
+  },
+  "layers": [
+    "base"
+  ],
+  "out_of_scope": [
+    "Analog controls without published MIDI addresses: input selectors, gain/trim, EQ, X:FX dry/wet, crossfader and assignments/curve, filter frequency/resonance, master/booth and headphone monitoring controls.",
+    "Meters/indicators and undocumented MIDI receive/LED behavior.",
+    "USB audio routing, connectors and external X:LINK controller controls."
+  ],
+  "controls": [
+    {
+      "id": "xone43c-channel_1_fader",
+      "fig": "channel_1_fader",
+      "label": "CH 1 FADER",
+      "kind": "fader",
+      "x": 23.0392,
+      "y": 66.0088,
+      "w": 6.3725,
+      "h": 17.1053,
+      "layer": "base",
+      "section": "channel_1",
+      "midi": {
+        "name": "channel_1_fader",
+        "type": "cc",
+        "ch": 16,
+        "code": 0
+      },
+      "notes": "AP9967 issue 2 p22: Bn 00 00-7F; value 0-127 [channel_1_fader]"
+    },
+    {
+      "id": "xone43c-channel_2_fader",
+      "fig": "channel_2_fader",
+      "label": "CH 2 FADER",
+      "kind": "fader",
+      "x": 40.1961,
+      "y": 66.0088,
+      "w": 6.3725,
+      "h": 17.1053,
+      "layer": "base",
+      "section": "channel_2",
+      "midi": {
+        "name": "channel_2_fader",
+        "type": "cc",
+        "ch": 16,
+        "code": 1
+      },
+      "notes": "AP9967 issue 2 p22: Bn 01 00-7F; value 0-127 [channel_2_fader]"
+    },
+    {
+      "id": "xone43c-channel_3_fader",
+      "fig": "channel_3_fader",
+      "label": "CH 3 FADER",
+      "kind": "fader",
+      "x": 57.3529,
+      "y": 66.0088,
+      "w": 6.3725,
+      "h": 17.1053,
+      "layer": "base",
+      "section": "channel_3",
+      "midi": {
+        "name": "channel_3_fader",
+        "type": "cc",
+        "ch": 16,
+        "code": 2
+      },
+      "notes": "AP9967 issue 2 p22: Bn 02 00-7F; value 0-127 [channel_3_fader]"
+    },
+    {
+      "id": "xone43c-channel_4_fader",
+      "fig": "channel_4_fader",
+      "label": "CH 4 FADER",
+      "kind": "fader",
+      "x": 74.3873,
+      "y": 66.0088,
+      "w": 6.3725,
+      "h": 17.1053,
+      "layer": "base",
+      "section": "channel_4",
+      "midi": {
+        "name": "channel_4_fader",
+        "type": "cc",
+        "ch": 16,
+        "code": 3
+      },
+      "notes": "AP9967 issue 2 p22: Bn 03 00-7F; value 0-127 [channel_4_fader]"
+    },
+    {
+      "id": "xone43c-mic_cue",
+      "fig": "mic_cue",
+      "label": "MIC CUE",
+      "kind": "button",
+      "x": 6.3725,
+      "y": 48.9035,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "mic_aux",
+      "midi": {
+        "name": "mic_cue",
+        "type": "note",
+        "ch": 16,
+        "code": 92
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 5C 7F; off 8n 5C 00 (p22 gives 9n xx 00); note identity [mic_cue]"
+    },
+    {
+      "id": "xone43c-mic_on",
+      "fig": "mic_on",
+      "label": "MIC ON",
+      "kind": "button",
+      "x": 6.3725,
+      "y": 55.0439,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "mic_aux",
+      "midi": {
+        "name": "mic_on",
+        "type": "note",
+        "ch": 16,
+        "code": 93
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 5D 7F; off 8n 5D 00 (p22 gives 9n xx 00); note identity [mic_on]"
+    },
+    {
+      "id": "xone43c-channel_1_cue",
+      "fig": "channel_1_cue",
+      "label": "CH 1 CUE",
+      "kind": "button",
+      "x": 20.098,
+      "y": 61.1842,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_1",
+      "midi": {
+        "name": "channel_1_cue",
+        "type": "note",
+        "ch": 16,
+        "code": 77
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 4D 7F; off 8n 4D 00 (p22 gives 9n xx 00); note identity [channel_1_cue]"
+    },
+    {
+      "id": "xone43c-channel_2_cue",
+      "fig": "channel_2_cue",
+      "label": "CH 2 CUE",
+      "kind": "button",
+      "x": 37.2549,
+      "y": 61.1842,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_2",
+      "midi": {
+        "name": "channel_2_cue",
+        "type": "note",
+        "ch": 16,
+        "code": 57
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 39 7F; off 8n 39 00 (p22 gives 9n xx 00); note identity [channel_2_cue]"
+    },
+    {
+      "id": "xone43c-channel_3_cue",
+      "fig": "channel_3_cue",
+      "label": "CH 3 CUE",
+      "kind": "button",
+      "x": 54.4118,
+      "y": 61.1842,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_3",
+      "midi": {
+        "name": "channel_3_cue",
+        "type": "note",
+        "ch": 16,
+        "code": 37
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 25 7F; off 8n 25 00 (p22 gives 9n xx 00); note identity [channel_3_cue]"
+    },
+    {
+      "id": "xone43c-channel_4_cue",
+      "fig": "channel_4_cue",
+      "label": "CH 4 CUE",
+      "kind": "button",
+      "x": 71.4461,
+      "y": 61.1842,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_4",
+      "midi": {
+        "name": "channel_4_cue",
+        "type": "note",
+        "ch": 16,
+        "code": 17
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 11 7F; off 8n 11 00 (p22 gives 9n xx 00); note identity [channel_4_cue]"
+    },
+    {
+      "id": "xone43c-channel_1_filter",
+      "fig": "channel_1_filter",
+      "label": "CH 1 FILTER",
+      "kind": "button",
+      "x": 20.098,
+      "y": 55.0439,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_1",
+      "midi": {
+        "name": "channel_1_filter",
+        "type": "note",
+        "ch": 16,
+        "code": 73
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 49 7F; off 8n 49 00 (p22 gives 9n xx 00); note identity [channel_1_filter]"
+    },
+    {
+      "id": "xone43c-channel_2_filter",
+      "fig": "channel_2_filter",
+      "label": "CH 2 FILTER",
+      "kind": "button",
+      "x": 37.2549,
+      "y": 55.0439,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_2",
+      "midi": {
+        "name": "channel_2_filter",
+        "type": "note",
+        "ch": 16,
+        "code": 53
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 35 7F; off 8n 35 00 (p22 gives 9n xx 00); note identity [channel_2_filter]"
+    },
+    {
+      "id": "xone43c-channel_3_filter",
+      "fig": "channel_3_filter",
+      "label": "CH 3 FILTER",
+      "kind": "button",
+      "x": 54.4118,
+      "y": 55.0439,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_3",
+      "midi": {
+        "name": "channel_3_filter",
+        "type": "note",
+        "ch": 16,
+        "code": 33
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 21 7F; off 8n 21 00 (p22 gives 9n xx 00); note identity [channel_3_filter]"
+    },
+    {
+      "id": "xone43c-channel_4_filter",
+      "fig": "channel_4_filter",
+      "label": "CH 4 FILTER",
+      "kind": "button",
+      "x": 71.4461,
+      "y": 55.0439,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "channel_4",
+      "midi": {
+        "name": "channel_4_filter",
+        "type": "note",
+        "ch": 16,
+        "code": 13
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 0D 7F; off 8n 0D 00 (p22 gives 9n xx 00); note identity [channel_4_filter]"
+    },
+    {
+      "id": "xone43c-xfx",
+      "fig": "xfx",
+      "label": "X:FX",
+      "kind": "button",
+      "x": 85.5392,
+      "y": 55.0439,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "filter",
+      "midi": {
+        "name": "xfx",
+        "type": "note",
+        "ch": 16,
+        "code": 4
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 04 7F; off 8n 04 00 (p22 gives 9n xx 00); note identity [xfx]"
+    },
+    {
+      "id": "xone43c-hpf",
+      "fig": "hpf",
+      "label": "HPF",
+      "kind": "button",
+      "x": 85.5392,
+      "y": 61.1842,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "filter",
+      "midi": {
+        "name": "hpf",
+        "type": "note",
+        "ch": 16,
+        "code": 1
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 01 7F; off 8n 01 00 (p22 gives 9n xx 00); note identity [hpf]"
+    },
+    {
+      "id": "xone43c-bpf",
+      "fig": "bpf",
+      "label": "BPF",
+      "kind": "button",
+      "x": 85.5392,
+      "y": 67.3246,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "filter",
+      "midi": {
+        "name": "bpf",
+        "type": "note",
+        "ch": 16,
+        "code": 2
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 02 7F; off 8n 02 00 (p22 gives 9n xx 00); note identity [bpf]"
+    },
+    {
+      "id": "xone43c-lpf",
+      "fig": "lpf",
+      "label": "LPF",
+      "kind": "button",
+      "x": 85.5392,
+      "y": 73.4649,
+      "w": 5.2696,
+      "h": 2.7412,
+      "layer": "base",
+      "section": "filter",
+      "midi": {
+        "name": "lpf",
+        "type": "note",
+        "ch": 16,
+        "code": 3
+      },
+      "notes": "AP9967 issue 2 p23: on 9n 03 7F; off 8n 03 00 (p22 gives 9n xx 00); note identity [lpf]"
+    }
+  ]
+}

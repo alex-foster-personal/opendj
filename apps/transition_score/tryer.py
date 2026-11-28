@@ -53,11 +53,17 @@ from apps.autodj.contract import (
     TrackProfile,
     TransitionPlan,
 )
+from apps.shared import engine_decode
 from apps.shared.engine_origin import EngineOrigin, resolve_origin, unreachable
 from apps.shared.odj_audio_binary import OdjAudioUnavailable, find_binary
 from apps.shared.platform_paths import PROJECT_ROOT
 from apps.transition_score.contract import CORE_FACTORS, SCORER_VERSION, Candidate, Measured, TryResult, rank_key
 from apps.transition_score.energy import build_energy_block
+from apps.transition_score.render_artifacts import (
+    KEPT_RENDER_PLAN,
+    RENDER_BATCH_JSON,
+    write_render_batch,
+)
 
 if TYPE_CHECKING:
     from apps.transition_score.scorer import RenderContext
@@ -496,6 +502,10 @@ def render_context(
         # D13: lull_then_drop asks for the outgoing's lull. First-class on TransitionPlan; extra cannot override.
         shape=plan.to_document().get("shape"),
         bass_hit_s=_bass_hit_s(plan, out_profile, layout),
+        out_phrase_starts_s=tuple(
+            _render_s(float(section.start_bar - plan.out.start_bar), plan, out_profile, layout)
+            for section in out_profile.sections
+        ),
     )
 
 
@@ -587,6 +597,8 @@ class _Job:
     context_bars: int
     start_out_bar: float
     binary: Path
+    #: What the scorer reads each track's own audio from: the source when it is PCM, else the engine's decode of it.
+    natural: tuple[Path, Path]
     #: Where the caller keeps each candidate's 16-bit mix and deck WAVs (``<dir>/<cid>/``); None keeps nothing.
     keep_renders_in: Path | None = None
 
@@ -598,9 +610,10 @@ def _keep_render(render: Render, cid: str, job: _Job) -> Path | None:
         return None
     target = job.keep_renders_in / cid
     target.mkdir()  # FileExistsError if it is there: never overwritten
+    sources = _kept_render_sources(render)
     try:
         (target / "decks").mkdir()
-        for source in [render.mix_path, *sorted((render.directory / "decks").glob("deck*.wav"))]:
+        for source in sources:
             relative = source.relative_to(render.directory)
             with source.open("rb") as reader, (target / relative).open("xb") as writer:
                 shutil.copyfileobj(reader, writer)
@@ -608,6 +621,16 @@ def _keep_render(render: Render, cid: str, job: _Job) -> Path | None:
         shutil.rmtree(target)  # a partial copy never outlives its failure
         raise
     return target / "mix.wav"
+
+
+def _kept_render_sources(render: Render) -> list[Path]:
+    """Return the render files that must survive scoring for lane drawing."""
+    sources = [render.mix_path, *sorted((render.directory / "decks").glob("deck*.wav"))]
+    plan_json = render.directory / KEPT_RENDER_PLAN
+    if not plan_json.is_file():
+        raise TryError(f"renderer did not leave {KEPT_RENDER_PLAN}")
+    sources.append(plan_json)
+    return sources
 
 
 def _planner_rows_by_sha(proposed: Mapping[str, Any], autodj: AutoDjService) -> dict[str, dict[str, Any]]:
@@ -671,9 +694,9 @@ def _candidate(index: int, plan: TransitionPlan, job: _Job) -> Candidate:
         from apps.transition_score.scorer import score_render
 
         context = render_context(plan, out_profile, layout, render.summary, autodj=job.autodj)
-        natural = outgoing_natural(audio[0], layout.start_out_s, len(mix), context.sample_rate, layout.out_ratio)
+        natural = outgoing_natural(job.natural[0], layout.start_out_s, len(mix), context.sample_rate, layout.out_ratio)
         in_entry, in_natural = incoming_on_render_clock(
-            plan, out_profile, in_profile, layout, audio[1], len(mix), autodj=job.autodj
+            plan, out_profile, in_profile, layout, job.natural[1], len(mix), autodj=job.autodj
         )
         context = dataclasses.replace(context, out_natural=natural, in_bass_entry_s=in_entry, in_natural=in_natural)
         started = time.perf_counter()  # the scorer alone: no WAV reads, no keep copy, no temp cleanup
@@ -712,27 +735,38 @@ def _candidate_or_refusal(index: int, plan: TransitionPlan, job: _Job) -> Candid
     try:
         return _candidate(index, plan, job)
     except (TryError, RenderPlanError) as error:
-        recorded, plan_sha256 = _recorded_plan(plan)
-        parsed_intent = None if plan.intent is None else job.autodj.parse_intent(plan.intent)
-        energy = build_energy_block(plan, job.out_profile, job.in_profile, intent=parsed_intent).to_json()
-        return Candidate(
-            id=f"c{index + 1}",
-            plan_json=json.dumps(recorded),
-            energy_json=json.dumps(energy),
-            plan_sha256=plan_sha256,
-            style=plan.style,
-            bars=plan.bars,
-            metrics_json="{}",
-            factors_json="{}",
-            vetoes=(),
-            measured=Measured(k=0, n=len(CORE_FACTORS)),
-            unknown_json=json.dumps({"render": f"refused: {error}"}),
-            score=None,
-            scorer_version=SCORER_VERSION,
-            render_ms=None,
-            score_ms=0.0,
-            refused=str(error),
-        )
+        return _refused_candidate(index, plan, job.out_profile, job.in_profile, job.autodj, error)
+
+
+def _refused_candidate(
+    index: int,
+    plan: TransitionPlan,
+    out_profile: TrackProfile,
+    in_profile: TrackProfile,
+    autodj: AutoDjService,
+    error: Exception,
+) -> Candidate:
+    recorded, plan_sha256 = _recorded_plan(plan)
+    parsed_intent = None if plan.intent is None else autodj.parse_intent(plan.intent)
+    energy = build_energy_block(plan, out_profile, in_profile, intent=parsed_intent).to_json()
+    return Candidate(
+        id=f"c{index + 1}",
+        plan_json=json.dumps(recorded),
+        energy_json=json.dumps(energy),
+        plan_sha256=plan_sha256,
+        style=plan.style,
+        bars=plan.bars,
+        metrics_json="{}",
+        factors_json="{}",
+        vetoes=(),
+        measured=Measured(k=0, n=len(CORE_FACTORS)),
+        unknown_json=json.dumps({"render": f"refused: {error}"}),
+        score=None,
+        scorer_version=SCORER_VERSION,
+        render_ms=None,
+        score_ms=0.0,
+        refused=str(error),
+    )
 
 
 def _real_audio_paths(audio: tuple[Path, Path], stable_ids: tuple[str, str]) -> tuple[Path, Path]:
@@ -746,6 +780,202 @@ def _real_audio_paths(audio: tuple[Path, Path], stable_ids: tuple[str, str]) -> 
             _log.warning("try-er: audio for %s is gone from %s", stable_id, path)  # the path stays in the log
             raise AudioUnavailable(stable_id) from error
     return resolved[0], resolved[1]
+
+
+#: Containers the scorer reads with libsndfile in this process. Anything else (MP3, AAC, FLAC) is decoded once per
+#: try, out of process, by the renderer binary: a native decoder fault inside the engine process stops the engine and
+#: every deck with it, where a fault in the decoder process is an error on one pair.
+PCM_SUFFIXES = frozenset({".wav", ".wave", ".aif", ".aiff"})
+
+
+@contextmanager
+def pcm_sources(audio: tuple[Path, Path], stable_ids: tuple[str, str], binary: Path) -> Iterator[tuple[Path, Path]]:
+    """Each track as a file the scorer may open in process: a PCM source as it is, any other as the engine's WAV
+    decode, removed when the try ends. A track the engine cannot decode is PairNotTryable naming the track only."""
+    if all(path.suffix.lower() in PCM_SUFFIXES for path in audio):
+        yield audio
+        return
+    with tempfile.TemporaryDirectory(prefix=RENDER_TMP_PREFIX + "src-") as folder:
+        decoded: list[Path] = []
+        for index, (path, stable_id) in enumerate(zip(audio, stable_ids, strict=True)):
+            if path.suffix.lower() in PCM_SUFFIXES:
+                decoded.append(path)
+                continue
+            try:
+                decoded.append(engine_decode.decode_to_wav(path, Path(folder) / f"source{index}.wav", exe=binary))
+            except engine_decode.EngineDecodeFailed as error:
+                _log.warning("try-er: %s could not be decoded: %s", stable_id, error)  # the path stays in the log
+                raise PairNotTryable(f"track {stable_id} could not be decoded by the audio engine") from error
+            except engine_decode.EngineDecoderUnavailable as error:
+                raise TryError(str(error)) from error
+        yield decoded[0], decoded[1]
+
+
+def scored_tempo_mode(plan: TransitionPlan) -> TransitionPlan:
+    """The plan the scorer renders: a ``glide_to_in`` plan (#14071) as its ``sync_to_out`` form, else unchanged.
+
+    A glide moves the outgoing deck's tempo after the handover, and the render clock maps only a constant outgoing
+    tempo (``render_context``). Until that mapping exists (#15001), glide plans are scored as synced plans: the score
+    is for the synced version of the transition, not the glide the app plays."""
+    if plan.tempo_mode != "glide_to_in":
+        return plan
+    return dataclasses.replace(plan, tempo_mode="sync_to_out", tempo_over_bars=None)
+
+
+def _render_attempt(active: list[tuple[int, TransitionPlan]], job: _Job) -> list[Candidate]:
+    with ThreadPoolExecutor(max_workers=worker_count(len(active))) as pool:
+        futures = [pool.submit(_candidate_or_refusal, index, plan, job) for index, plan in active]
+        return [future.result() for future in futures]
+
+
+def _copy_kept_candidates(candidates_by_index: dict[int, Candidate], keep_renders_in: Path) -> dict[str, str]:
+    """Publish staged candidate directories and return their copied document digests."""
+    created: list[Path] = []
+    digests: dict[str, str] = {}
+    try:
+        for index, candidate in candidates_by_index.items():
+            if candidate.refused is not None:
+                continue
+            source_mix = Path(candidate.render_path or "")
+            source = source_mix.parent
+            target = keep_renders_in / candidate.id
+            target.mkdir()
+            created.append(target)
+            for source_file in sorted(source.rglob("*")):
+                if not source_file.is_file():
+                    continue
+                relative = source_file.relative_to(source)
+                destination = target / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with source_file.open("rb") as reader, destination.open("xb") as writer:
+                    shutil.copyfileobj(reader, writer)
+            plan = _required_kept_plan(target)
+            digests[candidate.id] = hashlib.sha256(plan.read_bytes()).hexdigest()
+            candidates_by_index[index] = dataclasses.replace(candidate, render_path=str(target / "mix.wav"))
+    except BaseException:
+        for target in reversed(created):
+            shutil.rmtree(target, ignore_errors=True)
+        raise
+    return digests
+
+
+def _required_kept_plan(target: Path) -> Path:
+    plan = target / KEPT_RENDER_PLAN
+    if not plan.is_file():
+        raise TryError(f"renderer did not leave {KEPT_RENDER_PLAN}")
+    return plan
+
+
+def _preflight_plans(
+    plans: list[TransitionPlan],
+    out_profile: TrackProfile,
+    in_profile: TrackProfile,
+    audio: tuple[Path, Path],
+    context_bars: int,
+    autodj: AutoDjService,
+) -> tuple[list[tuple[int, TransitionPlan]], dict[int, Candidate]]:
+    active: list[tuple[int, TransitionPlan]] = []
+    refusals: dict[int, Candidate] = {}
+    for index, plan in enumerate(plans):
+        try:
+            autodj.layout_of(plan, out_profile, in_profile, context_bars)
+            autodj.compile_render_plan(
+                plan,
+                out_profile,
+                in_profile,
+                context_bars,
+                out_audio=audio[0],
+                in_audio=audio[1],
+            )
+        except RenderPlanError as error:
+            refusals[index] = _refused_candidate(index, plan, out_profile, in_profile, autodj, error)
+            continue
+        active.append((index, plan))
+    return active, refusals
+
+
+def _render_final_candidates(  # noqa: PLR0913 - internal batch state mirrors the public render operation
+    plans: list[TransitionPlan],
+    out_profile: TrackProfile,
+    in_profile: TrackProfile,
+    audio: tuple[Path, Path],
+    natural: tuple[Path, Path],
+    *,
+    context_bars: int,
+    engine: Path,
+    keep_renders_in: Path | None,
+    autodj: AutoDjService,
+) -> tuple[Candidate, ...]:
+    active, refusals = _preflight_plans(plans, out_profile, in_profile, audio, context_bars, autodj)
+    if not active:
+        reasons = "; ".join(f"{candidate.id}: {candidate.refused}" for candidate in refusals.values())
+        raise TryError(f"every candidate was refused: {reasons}")
+    start = shared_start_out_bar([plan for _, plan in active], out_profile, in_profile, context_bars, autodj=autodj)
+    with tempfile.TemporaryDirectory(prefix=RENDER_TMP_PREFIX + "kept-") as staging:
+        final_active: list[Candidate] = []
+        while active:
+            stage = Path(staging) / "attempt"
+            if stage.exists():
+                shutil.rmtree(stage)
+            stage.mkdir()
+            job = _Job(
+                autodj,
+                out_profile,
+                in_profile,
+                audio,
+                context_bars,
+                start,
+                engine,
+                natural,
+                stage if keep_renders_in is not None else None,
+            )
+            attempt = _render_attempt(active, job)
+            successful = [pair for pair, candidate in zip(active, attempt, strict=True) if candidate.refused is None]
+            refusals.update(
+                {index: candidate for (index, _), candidate in zip(active, attempt, strict=True) if candidate.refused}
+            )
+            if not successful:
+                reasons = "; ".join(f"{candidate.id}: {candidate.refused}" for candidate in refusals.values())
+                raise TryError(f"every candidate was refused: {reasons}")
+            next_start = shared_start_out_bar(
+                [plan for _, plan in successful], out_profile, in_profile, context_bars, autodj=autodj
+            )
+            if math.isclose(next_start, start, rel_tol=0.0, abs_tol=1e-9):
+                final_active = attempt
+                break
+            start, active = next_start, successful
+        candidates_by_index = {index: candidate for (index, _), candidate in zip(active, final_active, strict=True)}
+        candidates_by_index.update(refusals)
+        if keep_renders_in is not None:
+            keep_renders_in.mkdir(parents=True, exist_ok=True)
+            published = [candidate.id for candidate in candidates_by_index.values() if candidate.refused is None]
+            try:
+                digests = _copy_kept_candidates(candidates_by_index, keep_renders_in)
+                entries = {
+                    candidate.id: {
+                        "out_deck": plans[index].out.deck,
+                        "in_deck": plans[index].in_.deck,
+                        "layout": dataclasses.asdict(
+                            autodj.layout_of(plans[index], out_profile, in_profile, context_bars, start_out_bar=start)
+                        ),
+                        "plan_sha256": digests[candidate.id],
+                    }
+                    for index, candidate in candidates_by_index.items()
+                    if candidate.refused is None
+                }
+                write_render_batch(
+                    keep_renders_in,
+                    shared_start_out_bar=start,
+                    out_profile=out_profile,
+                    in_profile=in_profile,
+                    candidates=entries,
+                )
+            except BaseException:
+                for candidate_id in published:
+                    shutil.rmtree(keep_renders_in / candidate_id, ignore_errors=True)
+                (keep_renders_in / RENDER_BATCH_JSON).unlink(missing_ok=True)
+                raise
+        return tuple(sorted(candidates_by_index.values(), key=rank_key))
 
 
 def try_plans(
@@ -769,16 +999,22 @@ def try_plans(
         raise PairNotTryable("no plans to try")
     _refuse_taken_keep_folders(keep_renders_in, len(plans))
     _audio_stack()  # fail before any render when the extra is missing
+    plans = [scored_tempo_mode(plan) for plan in plans]
     audio = _real_audio_paths(audio, (out_profile.stable_id, in_profile.stable_id))
-    start = shared_start_out_bar(plans, out_profile, in_profile, context_bars, autodj=autodj)
     engine = binary or odj_audio_binary()
-    job = _Job(autodj, out_profile, in_profile, audio, context_bars, start, engine, keep_renders_in)
-    with ThreadPoolExecutor(max_workers=worker_count(len(plans))) as pool:
-        futures = [pool.submit(_candidate_or_refusal, i, p, job) for i, p in enumerate(plans)]
-        candidates = [f.result() for f in futures]
-    if all(c.refused is not None for c in candidates):
-        raise TryError("every candidate was refused: " + "; ".join(f"{c.id}: {c.refused}" for c in candidates))
-    return tuple(sorted(candidates, key=rank_key))
+    ids = (out_profile.stable_id, in_profile.stable_id)
+    with pcm_sources(audio, ids, engine) as natural:
+        return _render_final_candidates(
+            plans,
+            out_profile,
+            in_profile,
+            audio,
+            natural,
+            context_bars=context_bars,
+            engine=engine,
+            keep_renders_in=keep_renders_in,
+            autodj=autodj,
+        )
 
 
 def _refuse_taken_keep_folders(keep_renders_in: Path | None, count: int) -> None:
@@ -786,6 +1022,10 @@ def _refuse_taken_keep_folders(keep_renders_in: Path | None, count: int) -> None
     if keep_renders_in is None:
         return
     keep_renders_in.mkdir(parents=True, exist_ok=True)
+    if (keep_renders_in / RENDER_BATCH_JSON).exists():
+        raise FileExistsError(
+            f"{keep_renders_in} already holds {RENDER_BATCH_JSON}: kept renders are never overwritten"
+        )
     taken = [f"c{index + 1}" for index in range(count) if (keep_renders_in / f"c{index + 1}").exists()]
     if taken:
         raise FileExistsError(f"{keep_renders_in} already holds {taken}: kept renders are never overwritten")
@@ -856,7 +1096,7 @@ def try_pair(  # noqa: PLR0913 - the public bench operation has keyword-only exe
         raise PairNotTryable(
             f"no valid transition proposed for {out_id} -> {in_id} ({proposed['considered']} considered{suffix})"
         )
-    proposed_count = len(plans)
+    proposed_count, proposed_plans = len(plans), plans
     plans, refused = renderable_plans(plans, out_profile, in_profile, context_bars, autodj=autodj)
     candidates = try_plans(
         plans,
@@ -869,8 +1109,14 @@ def try_pair(  # noqa: PLR0913 - the public bench operation has keyword-only exe
         autodj=autodj,
     )
     candidates = _attach_planner_confidence(candidates, proposed, autodj)
+    glides = sum(plan.tempo_mode == "glide_to_in" for plan in proposed_plans)
     notes = (
         f"{proposed_count} of {n} requested candidates proposed ({proposed['considered']} considered)",
+        *(
+            (f"{glides} glide_to_in plan(s) scored as sync_to_out: glide plans are not scored yet (#15001)",)
+            if glides
+            else ()
+        ),
         *(f"not rendered: {reason}" for reason in refused),
     )
     return TryResult(out_id=out_id, in_id=in_id, candidates=candidates, scorer_version=SCORER_VERSION, notes=notes)

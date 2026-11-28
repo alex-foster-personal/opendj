@@ -31,7 +31,7 @@ print(json.dumps({
   "top_n": {"op": TOP_N_OP, "sort_fields": sorted(TOP_N_SORT_FIELDS)},
 }))
 `;
-	const result = spawnSync('uv', ['run', 'python', '-c', script], {
+	const result = spawnSync('uv', ['run', '--locked', 'python', '-c', script], {
 		cwd: REPO_ROOT,
 		encoding: 'utf8'
 	});

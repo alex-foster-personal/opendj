@@ -40,8 +40,10 @@ test('centered FILTER has a real dry route around both BiquadFilterNodes', () =>
 		ENGINE,
 		/for \(const branch of \[filterDry, filterLpWet, filterHpWet\]\) branch\.connect\(colorBus\);/
 	);
-	assert.match(ENGINE, /colorBus\.connect\(cue\);/);
-	assert.match(ENGINE, /colorBus\.connect\(fader\);/);
+	// FXTRANS-01: through the unity dry gate, after the send taps.
+	assert.match(ENGINE, /colorBus\.connect\(dryGate\);/);
+	assert.match(ENGINE, /dryGate\.connect\(cue\);/);
+	assert.match(ENGINE, /dryGate\.connect\(fader\);/);
 	assert.match(COLOR, /filter: filterParamsFromKnob\(value\)/);
 	assert.match(COLOR, /_ramp\(nodes\.filterDry\.gain, f\.dryGain, now, COLOR_FX_RAMP_SEC\);/);
 	assert.match(COLOR, /_ramp\(nodes\.filterLpWet\.gain, f\.lpWetGain, now, COLOR_FX_RAMP_SEC\);/);

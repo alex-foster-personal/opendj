@@ -1,6 +1,6 @@
 """Every `repo:`-sourced pin in ci/runner-toolset.yml matches the file it names.
 
-Split out of (private path): that file checks
+Split out of private-path-redacted: that file checks
 the manifest declares every tool CI uses; this one checks the declared versions
 of repo-backed entries (packageManager, action inputs, lockfiles, a pinned
 `cargo install`) track their source, so a bump in the source goes red here

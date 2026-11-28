@@ -40,6 +40,7 @@ class FakeSources:
     def __init__(self, audio: Path) -> None:
         self.audio = audio
         self.analysis_calls: list[str] = []
+        self.stem_parts_calls: list[str] = []
         self.stems: dict[str, dict[str, Path]] = {}  # stable_id -> sampler part -> file
         self.crate_members: list[tuple[str, ...]] = []  # each crate's stable ids, crates in library order
 
@@ -63,9 +64,15 @@ class FakeSources:
         return self.audio
 
     def stem_parts(self, request: Request, stable_id: str) -> tuple[str, ...] | None:
-        """The parts registered in ``self.stems`` for the track, None when it has none."""
+        """The parts registered in ``self.stems`` for the track, None when it has none, counting every read."""
+        self.stem_parts_calls.append(stable_id)
         parts = self.stems.get(stable_id)
         return None if parts is None else tuple(parts)
+
+    def stem_stamp(self, request: Request, stable_id: str) -> tuple[str, ...] | None:
+        """A stamp that changes whenever the registered parts change, as a manifest's stat would."""
+        parts = self.stems.get(stable_id)
+        return None if parts is None else tuple(f"{p}={path}" for p, path in sorted(parts.items()))
 
     def stem_part_path(self, request: Request, stable_id: str, part: str) -> Path | None:
         """The registered file of one part."""

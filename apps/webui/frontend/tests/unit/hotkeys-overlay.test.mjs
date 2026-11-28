@@ -252,7 +252,7 @@ function _selectorRows(rows) {
 	return rows.filter((row) => row.entry.group === registryMod.SELECTOR_CONTROLS_GROUP);
 }
 
-/** The selector.* commands as #9395 and #13708 bind them (labels and keys copied from those PRs). */
+/** The selector.* commands as #9395, #13708 and #14522 bind them (keys from those PRs, labels as the overlay rows). */
 const BOUND_SELECTOR_DEFS = [
 	['selector.move.up', 'Move selector up', ['W']],
 	['selector.move.left', 'Move selector left', ['A']],
@@ -261,11 +261,24 @@ const BOUND_SELECTOR_DEFS = [
 	['selector.drill-in', 'Drill into selector', ['E']],
 	['selector.drill-out', 'Drill out of selector', ['Q']],
 	['selector.activate', 'Activate selected control', ['Enter']],
-	['selector.adjust.up', 'Adjust selected control up', ['ArrowUp', 'ArrowRight']],
-	['selector.adjust.down', 'Adjust selected control down', ['ArrowDown', 'ArrowLeft']]
+	[
+		'selector.shift-activate',
+		'Shift-click selected control (for example solo a stem)',
+		['Shift+Enter']
+	],
+	[
+		'selector.adjust.up',
+		'Adjust selected control up: knob, fader, crossfader, tempo fader or jog nudge',
+		['ArrowUp', 'ArrowRight']
+	],
+	[
+		'selector.adjust.down',
+		'Adjust selected control down: knob, fader, crossfader, tempo fader or jog nudge',
+		['ArrowDown', 'ArrowLeft']
+	]
 ].map(([id, label, defaultKeys]) => ({ id, label, defaultKeys, scope: 'global' }));
 
-test('if the overlay opens in grid view [then] one Selector controls group lists W A S D, E, Q, Esc, Enter and the arrows, [else stop].', async () => {
+test('if the overlay opens in grid view [then] one Selector controls group lists W A S D, E, Q, Esc, Enter, Shift+Enter and the arrows, [else stop].', async () => {
 	const rows = filterMod.filterHotkeys(await _overlayEntries(), '');
 	assert.equal(_groupNames(rows).filter((g) => g === 'Selector controls').length, 1);
 	assert.deepEqual(
@@ -279,9 +292,9 @@ test('if the overlay opens in grid view [then] one Selector controls group lists
 			'Q',
 			'Esc',
 			'Enter',
+			'Shift+Enter',
 			'ArrowUp / ArrowRight',
-			'ArrowDown / ArrowLeft',
-			'Shift+Enter'
+			'ArrowDown / ArrowLeft'
 		]
 	);
 });
@@ -489,7 +502,10 @@ test('if the platform is not macOS [then] equivalent modifier rows display Ctrl 
 		);
 		for (const label of ['Ctrl+,', 'Ctrl+L', 'Ctrl+Shift+Z', 'Ctrl+Shift+Left / Ctrl+Shift+Right'])
 			assert.ok(chords.includes(label), `${platform}: ${label} missing`);
-		assert.ok(chords.includes('Right Cmd / Right Ctrl (tap)'), 'a key name is not a modifier');
+		assert.ok(
+			chords.includes('Right Cmd / Right Ctrl / Right Opt (tap)'),
+			'a key name is not a modifier'
+		);
 		const desc = triggerSsr.platformHotkeyEntries(triggerSsr.HOTKEY_REGISTRY, platform);
 		assert.ok(!desc.some((e) => /\bCmd\+/.test(e.description)), `${platform} description says Cmd`);
 	}
@@ -657,4 +673,72 @@ test('if the overlay is filtered under reduced motion [then] result rows swap wi
 	const cards = (markup) => (markup.match(/<li class="hk-card[\s"]/g) ?? []).length;
 	assert.equal(cards(_viewMarkup({ query: '' })), 7);
 	assert.equal(cards(_viewMarkup({ query: 'lo' })), 5, 'the filter swaps rows in one render');
+});
+
+// A11Y (#12258): the Grid and List controls are a tablist with one selected tab and a linked tabpanel.
+
+function _renderView(view) {
+	return triggerSsr.render(triggerSsr.HotkeysOverlayView, {
+		props: {
+			open: true,
+			view,
+			query: '',
+			entries: SAMPLE,
+			trigger: triggerSsr.HOTKEYS_OVERLAY_TRIGGER,
+			onHide() {},
+			onSetView() {},
+			onSetQuery() {}
+		}
+	}).body;
+}
+
+function _viewTab(body, name) {
+	const tab = body.match(new RegExp(`<button[^>]*id="hk-tab-${name}"[^>]*>`));
+	assert.ok(tab, `no ${name} view tab in ${body.length} chars of markup`);
+	return tab[0];
+}
+
+function _viewPanel(body) {
+	const panel = body.match(/<div[^>]*role="tabpanel"[^>]*>/);
+	assert.ok(panel, `no view tabpanel in ${body.length} chars of markup`);
+	return panel[0];
+}
+
+test('if the grid view is active [then] the Grid tab is the selected tab of a tablist and labels the view panel, [else stop].', () => {
+	const body = _renderView('grid');
+	assert.match(body, /<div[^>]*role="tablist"[^>]*aria-label="Hotkeys view"/);
+	const grid = _viewTab(body, 'grid');
+	assert.match(grid, /role="tab"/);
+	assert.match(grid, /aria-selected="true"/);
+	assert.match(grid, /aria-controls="hk-view-panel"/);
+	assert.match(grid, /tabindex="0"/);
+	const panel = _viewPanel(body);
+	assert.match(panel, /id="hk-view-panel"/);
+	assert.match(panel, /aria-labelledby="hk-tab-grid"/);
+});
+
+test('if the list view is activated by keyboard [then] arrows, Home and End on a view tab pick the view and the List tab is selected, [else stop].', () => {
+	assert.equal(filterMod.hotkeysViewForTabKey('grid', 'ArrowRight'), 'list');
+	assert.equal(filterMod.hotkeysViewForTabKey('grid', 'ArrowLeft'), 'list');
+	assert.equal(filterMod.hotkeysViewForTabKey('list', 'ArrowRight'), 'grid');
+	assert.equal(filterMod.hotkeysViewForTabKey('grid', 'End'), 'list');
+	assert.equal(filterMod.hotkeysViewForTabKey('list', 'Home'), 'grid');
+	assert.equal(filterMod.hotkeysViewForTabKey('grid', 'a'), null);
+	const body = _renderView('list');
+	assert.match(_viewTab(body, 'list'), /aria-selected="true"/);
+	assert.match(_viewTab(body, 'list'), /tabindex="0"/);
+	assert.match(_viewPanel(body), /aria-labelledby="hk-tab-list"/);
+});
+
+test('if a screen reader reads the inactive view control [then] it is a tab marked not selected and out of the tab order, [else stop].', () => {
+	for (const [view, inactive] of [
+		['grid', 'list'],
+		['list', 'grid']
+	]) {
+		const tab = _viewTab(_renderView(view), inactive);
+		assert.match(tab, /role="tab"/);
+		assert.match(tab, /aria-selected="false"/);
+		assert.match(tab, /aria-controls="hk-view-panel"/);
+		assert.match(tab, /tabindex="-1"/);
+	}
 });

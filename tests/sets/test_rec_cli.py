@@ -3,6 +3,9 @@
 [if] rec start omits --source [then] argparse usage and no HTTP, [else stop].
 [if] loopback or external omits --device-name [then] fail before HTTP, [else stop].
 [if] recovery is requested [then] only the reported stale owner is recovered, [else stop].
+[if] rec share omits get/publish [then] argparse refuses before HTTP, [else stop].
+[if] rec share publish omits --session-id [then] argparse refuses before HTTP, [else stop].
+[if] rec share gets an unknown verb [then] stderr names that verb, [else stop].
 """
 
 from __future__ import annotations
@@ -129,6 +132,69 @@ def test_recover_refuses_before_post(
     assert reason in error
     if status.get("recoverable") is False:
         assert "42" in error
+
+
+@pytest.mark.requirement("SET-11825")
+def test_rec_share_without_subcommand_exits_before_http(capsys, monkeypatch) -> None:
+    """[if] rec share has no subcommand [then ⛔️] exit 2 and zero HTTP, [else stop]."""
+    calls: list[tuple] = []
+
+    def fake_call(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {}
+
+    monkeypatch.setattr(rec_cli, "_call", fake_call)
+    with pytest.raises(SystemExit) as exc:
+        sets_main(["rec", "share"])
+    assert exc.value.code == 2
+    assert calls == []
+    err = capsys.readouterr().err
+    assert "share_cmd" in err or "required" in err
+
+
+@pytest.mark.requirement("SET-11825")
+def test_rec_share_publish_without_session_id_exits_before_http(capsys, monkeypatch) -> None:
+    """[if] rec share publish has no session id [then ⛔️] exit 2 and zero HTTP, [else stop]."""
+    calls: list[tuple] = []
+
+    def fake_call(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {}
+
+    monkeypatch.setattr(rec_cli, "_call", fake_call)
+    with pytest.raises(SystemExit) as exc:
+        sets_main(["rec", "share", "publish", "--base-url", "http://127.0.0.1:1"])
+    assert exc.value.code == 2
+    assert calls == []
+    assert "--session-id" in capsys.readouterr().err
+
+
+@pytest.mark.requirement("SET-11825")
+def test_rec_share_unknown_verb_names_verb_in_stderr(capsys, monkeypatch) -> None:
+    """[if] an unknown share verb is supplied [then ⛔️] stderr names the unsupported verb, [else stop]."""
+    calls: list[tuple] = []
+
+    def fake_call(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {}
+
+    monkeypatch.setattr(rec_cli, "_call", fake_call)
+    unknown = "rotate"
+    with pytest.raises(SystemExit) as exc:
+        sets_main(
+            [
+                "rec",
+                "share",
+                unknown,
+                "--base-url",
+                "http://127.0.0.1:1",
+                "--session-id",
+                "s1",
+            ]
+        )
+    assert exc.value.code == 2
+    assert calls == []
+    assert unknown in capsys.readouterr().err
 
 
 def test_recover_does_not_retry_conflict(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

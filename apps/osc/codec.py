@@ -61,13 +61,13 @@ def _encode_string(text: str) -> bytes:
 def _encode_arg(arg: object) -> tuple[str, bytes]:
     if isinstance(arg, bool):
         raise OscError("unsupported OSC argument type: bool")
-    elif isinstance(arg, int):
+    if isinstance(arg, int):
         if not INT32_MIN <= arg <= INT32_MAX:
             raise OscError(f"OSC int out of int32 range: {arg}")
         return "i", struct.pack(">i", arg)
-    elif isinstance(arg, float):
+    if isinstance(arg, float):
         return "f", struct.pack(">f", arg)
-    elif isinstance(arg, str):
+    if isinstance(arg, str):
         return "s", _encode_string(arg)
     raise OscError(f"unsupported OSC argument type: {type(arg).__name__}")
 
@@ -96,7 +96,7 @@ def encode_packet(packet: OscPacket) -> bytes:
     """Return the OSC bytes for a message or bundle."""
     if isinstance(packet, OscMessage):
         return encode_message(packet)
-    elif isinstance(packet, OscBundle):
+    if isinstance(packet, OscBundle):
         return encode_bundle(packet)
     raise OscError(f"not an OSC packet: {type(packet).__name__}")
 
@@ -127,6 +127,19 @@ def _read_fixed(data: bytes, offset: int, fmt: str) -> tuple[int | float, int]:
     return struct.unpack_from(fmt, data, offset)[0], offset + size
 
 
+def _decode_type_tag(tag: str, data: bytes, offset: int) -> tuple[OscArg, int]:
+    if tag == "i":
+        value, offset = _read_fixed(data, offset, ">i")
+        return int(value), offset
+    if tag == "f":
+        value, offset = _read_fixed(data, offset, ">f")
+        return float(value), offset
+    if tag == "s":
+        text, offset = _read_string(data, offset)
+        return text, offset
+    raise OscError(f"unsupported OSC type tag: {tag!r}")
+
+
 def decode_message(data: bytes) -> OscMessage:
     """Return the message in ``data``; raise ``OscError`` on any malformed byte."""
     if len(data) % 4:
@@ -139,17 +152,8 @@ def decode_message(data: bytes) -> OscMessage:
         raise OscError(f"OSC type tag string must start with ',': {type_tags!r}")
     args: list[OscArg] = []
     for tag in type_tags[1:]:
-        if tag == "i":
-            value, offset = _read_fixed(data, offset, ">i")
-            args.append(int(value))
-        elif tag == "f":
-            value, offset = _read_fixed(data, offset, ">f")
-            args.append(float(value))
-        elif tag == "s":
-            text, offset = _read_string(data, offset)
-            args.append(text)
-        else:
-            raise OscError(f"unsupported OSC type tag: {tag!r}")
+        arg, offset = _decode_type_tag(tag, data, offset)
+        args.append(arg)
     if offset != len(data):
         raise OscError(f"{len(data) - offset} trailing bytes after OSC message")
     return OscMessage(address=address, args=tuple(args))

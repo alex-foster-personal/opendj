@@ -3,7 +3,7 @@
 
 import { expect, test } from '@playwright/test';
 
-const EXPECTED_LABELS = ['Gig', 'Prep', 'Library', 'Trackify'] as const;
+const EXPECTED_LABELS = ['Gig', 'Practice', 'Library', 'Player'] as const;
 const STORAGE_KEY = 'mdt.rb.ui-prefs.v1';
 
 test('mode picker shows four tiles and persists library selection', async ({ page }) => {

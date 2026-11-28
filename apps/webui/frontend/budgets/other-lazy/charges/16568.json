@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 685286,
+  "measured_with_pr": 685865,
+  "sha": "f648466ba2",
+  "date": "Fri 20 Nov 2026",
+  "reason": "DIALQ-16568: the shared selection and ramp schedule chunks also land in the lazy shell chunks other routes split out; CI measured +579 B gzip over main (run on head f648466ba2, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

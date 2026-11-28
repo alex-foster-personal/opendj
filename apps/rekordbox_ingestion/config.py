@@ -1,6 +1,6 @@
 """Every tunable of the rekordbox-ingestion helper, in one place.
 
-Skill: (private path). Values here are decisions a
+Skill: private-path-redacted. Values here are decisions a
 reader should see at a glance; each one carries the evidence it came from.
 """
 from __future__ import annotations

@@ -252,9 +252,9 @@ function consolePassesSample(kind: 'console-error' | 'console-warn'): boolean {
  * at the one sink every caller's console line passes through, and not caller by
  * caller. The discriminator is the unload signal's ordering (lifecycle-abort),
  * never the message text. The window keeps a cancelled navigation from muting
- * the page for good.
+ * the page for good. pushToast reads it too, to drop error toasts at source.
  */
-function pageIsUnloading(): boolean {
+export function pageIsUnloading(): boolean {
 	const sinceSignalMs = msSincePageGoingAway();
 	return sinceSignalMs !== null && sinceSignalMs < UNLOAD_NOISE_WINDOW_MS;
 }
@@ -320,12 +320,24 @@ function artwork404MarkValue(target: EventTarget): string | null {
 	return null;
 }
 
+/**
+ * 404 codes that mean "this track has no cover", so a marked artwork <img>
+ * failing on one is expected: the artwork chain's ARTWORK_NOT_FOUND, and
+ * VUSB_NO_ARTWORK from a borrowed virtual USB track, whose artwork is not lent
+ * in virtual USB v0 (apps/webui/server/routes/b2b_usb_peer.py; issues #16165,
+ * #16148). Any other code or status is still reported.
+ */
+const EXPECTED_ARTWORK_404_CODES: ReadonlySet<string> = new Set([
+	'ARTWORK_NOT_FOUND',
+	'VUSB_NO_ARTWORK'
+]);
+
 async function confirmArtwork404Expected(source: string): Promise<boolean> {
 	try {
 		const response = await fetch(source, { credentials: 'same-origin' });
 		if (response.status !== 404) return false;
 		const err = await apiErrorFrom(response);
-		return err.code === 'ARTWORK_NOT_FOUND';
+		return EXPECTED_ARTWORK_404_CODES.has(err.code);
 	} catch {
 		return false;
 	}
@@ -446,6 +458,27 @@ export function reportClientError(
 	return clientEventId;
 }
 
+/**
+ * The browser's own ResizeObserver loop notice (issue #16149, fingerprint
+ * be59b7c33ce9 on /performance). When an observer callback resizes an observed
+ * element at the same or a shallower depth in the same frame, the browser
+ * defers those notifications to the NEXT frame and fires a window `error`
+ * event with this text and no error object (Resize Observer spec, "deliver
+ * resize loop error notification"). Nothing threw and no notification is
+ * lost, so it is not an app failure; the deck page's many layout observers
+ * (pads, lyric strip, faders, waveform rows) hit it on a resize. Only that
+ * exact browser-generated event is skipped: a script that throws an Error
+ * with the same text, or any other message, is still reported.
+ */
+const RESIZE_OBSERVER_LOOP_NOTICE = 'ResizeObserver loop completed with undelivered notifications.';
+
+function isResizeObserverLoopNotice(event: ErrorEvent): boolean {
+	return (
+		(event.error === null || event.error === undefined) &&
+		event.message === RESIZE_OBSERVER_LOOP_NOTICE
+	);
+}
+
 export function installClientErrorReporting(): void {
 	if (installed || typeof window === 'undefined') return;
 	installed = true;
@@ -462,6 +495,7 @@ export function installClientErrorReporting(): void {
 		)
 	);
 	window.addEventListener('error', (event) => {
+		if (isResizeObserverLoopNotice(event)) return;
 		reportClientError(event.error ?? event.message, { source: 'window' }, 'window-error');
 	});
 	window.addEventListener('error', handleResourceError, true);

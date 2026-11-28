@@ -18,11 +18,14 @@ export interface DeckDefaultPrefs {
 	deck_default_quantize: boolean;
 	/** DECKCTL-10421: Needle Lock, a playing deck's overview strip ignores clicks. Default off. */
 	deck_needle_lock: boolean;
+	/** DECKCTL-9769: Hot Cue Auto Load, a loaded track's stored hot cues fill its pads. Default on. */
+	hot_cue_auto_load: boolean;
 }
 
 export const DECK_DEFAULT_PREF_DEFAULTS: DeckDefaultPrefs = {
 	deck_default_quantize: true,
-	deck_needle_lock: false
+	deck_needle_lock: false,
+	hot_cue_auto_load: true
 };
 
 export function mergeDeckDefaultPrefsFromParsed(
@@ -65,7 +68,8 @@ export function onDeckDefaultsChange(listener: DeckDefaultsListener): () => void
 export function announceDeckDefaults(prefs: Readonly<DeckDefaultPrefs>): void {
 	_current = {
 		deck_default_quantize: prefs.deck_default_quantize,
-		deck_needle_lock: prefs.deck_needle_lock
+		deck_needle_lock: prefs.deck_needle_lock,
+		hot_cue_auto_load: prefs.hot_cue_auto_load
 	};
 	for (const listener of _listeners) listener(prefs);
 }
@@ -74,8 +78,21 @@ export function makeDeckDefaultPrefSetters(
 	state: DeckDefaultPrefs,
 	persist: () => void,
 	sync: (patch: Partial<DeckDefaultPrefs>) => void
-): { setDeckDefaultQuantize(next: boolean): void; setDeckNeedleLock(next: boolean): void } {
+): {
+	setDeckDefaultQuantize(next: boolean): void;
+	setDeckNeedleLock(next: boolean): void;
+	setHotCueAutoLoad(next: boolean): void;
+} {
 	return {
+		setHotCueAutoLoad(next: boolean): void {
+			if (typeof next !== 'boolean') {
+				throw new Error(`hot_cue_auto_load must be a boolean, got ${String(next)}`);
+			}
+			state.hot_cue_auto_load = next;
+			persist();
+			void sync({ hot_cue_auto_load: next });
+			announceDeckDefaults(state);
+		},
 		setDeckNeedleLock(next: boolean): void {
 			if (typeof next !== 'boolean') {
 				throw new Error(`deck_needle_lock must be a boolean, got ${String(next)}`);

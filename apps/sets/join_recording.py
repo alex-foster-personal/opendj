@@ -1,4 +1,7 @@
-"""Build ``<session_id>.wav`` from rolling ``audio_*.wav`` recorder segments.
+"""Build ``<session_id>.wav`` from rolling ``audio_*.wav`` / ``.flac`` / ``.aac`` recorder segments.
+
+FLAC segments (the master mix's compressed quality) are decoded to PCM16 with
+ffmpeg into a temporary folder first; the segments themselves are only read.
 
 ``MasterMixWriter`` writes segment files stamped with UTC start times in the
 filename. Split needs one joined timeline-aligned file; this module writes it
@@ -8,10 +11,14 @@ silence (segment names carry whole UTC seconds).
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
 import wave
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
+
+from apps.shared.ffmpeg import resolve_ffmpeg
 
 from . import paths as sets_paths
 from .paths import joined_recording_path
@@ -58,7 +65,7 @@ def _raise_no_segments_to_join(all_segments: list[Path]) -> NoReturn:
     mp3s = [p for p in all_segments if p.suffix.lower() == ".mp3"]
     if mp3s:
         raise RecordingNotJoined("no joined recording and only MP3 segments, which cannot be joined")
-    raise RecordingNotJoined("no joined recording and no WAV segments to join")
+    raise RecordingNotJoined("no joined recording and no WAV, FLAC or AAC segments to join")
 
 
 def _pcm16_params(path: Path) -> tuple[int, int]:
@@ -71,19 +78,37 @@ def _pcm16_params(path: Path) -> tuple[int, int]:
         _raise_not_pcm16(path, detail=f"is not readable PCM16: {exc}", cause=exc)
 
 
+#: Segments the master mix encodes; they are decoded to PCM before the join.
+_ENCODED_SUFFIXES = (".flac", ".aac")
+
+
+def _decode_to_wav(path: Path, scratch: Path) -> Path:
+    """``path`` (FLAC or AAC) decoded to a PCM16 WAV in ``scratch``; the source is only read."""
+    out = scratch / (path.stem + ".wav")
+    argv = [resolve_ffmpeg(), "-hide_banner", "-loglevel", "error", "-n", "-i", str(path)]
+    argv += ["-c:a", "pcm_s16le", "-f", "wav", str(out)]
+    done = subprocess.run(argv, capture_output=True, check=False)
+    if done.returncode != 0:
+        _raise_not_pcm16(path, detail=f"could not be decoded: {done.stderr.decode(errors='replace').strip()}")
+    return out
+
+
 def _segment_plan(
     wavs: list[Path],
     started_at: datetime,
+    scratch: Path,
 ) -> tuple[int, int, list[tuple[Path, int]]]:
     first_params: tuple[int, int] | None = None
     plan: list[tuple[Path, int]] = []
-    for path in wavs:
+    for segment in wavs:
+        # Timing comes from the segment's own name, the samples from its PCM.
+        path = _decode_to_wav(segment, scratch) if segment.suffix.lower() in _ENCODED_SUFFIXES else segment
         params = _pcm16_params(path)
         if first_params is None:
             first_params = params
         elif params != first_params:
             _raise_mixed_format(path, params, first_params)
-        start_s = _segment_start_from_name(path.name, started_at)
+        start_s = _segment_start_from_name(segment.name, started_at)
         plan.append((path, round(start_s * params[1])))
     assert first_params is not None
     return first_params[0], first_params[1], plan
@@ -136,7 +161,7 @@ def ensure_joined_recording(
 ) -> Path:
     joined = joined_recording_path(session_path, session_id)
     all_segments = sets_paths.segment_files(session_path)
-    wavs = [p for p in all_segments if p.suffix.lower() == ".wav"]
+    wavs = [p for p in all_segments if p.suffix.lower() in (".wav", *_ENCODED_SUFFIXES)]
 
     if _joined_is_current(joined, wavs):
         return joined
@@ -146,8 +171,9 @@ def ensure_joined_recording(
 
     part = joined.with_name(joined.name + ".part")
     try:
-        nchannels, framerate, plan = _segment_plan(wavs, started_at)
-        _build_joined_file(part, nchannels, framerate, plan)
+        with tempfile.TemporaryDirectory(prefix="odj-join-") as scratch:
+            nchannels, framerate, plan = _segment_plan(wavs, started_at, Path(scratch))
+            _build_joined_file(part, nchannels, framerate, plan)
         part.replace(joined)
     except Exception:
         part.unlink(missing_ok=True)

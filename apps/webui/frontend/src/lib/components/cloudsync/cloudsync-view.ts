@@ -20,6 +20,11 @@ import {
 	deletePolicy,
 	putPolicy,
 	type AssetKind,
+	type CloudSyncIdentityBacklog,
+	type ConflictChoice,
+	type ConflictKind,
+	type ConflictOut,
+	type ConflictVersion,
 	type PolicyOutcome,
 	type CloudSyncStatus,
 	type CloudSyncUpdateRequired,
@@ -32,6 +37,8 @@ import type {
 	CloudSyncConfigOut,
 	GrantOut,
 	GrantRequest,
+	HashPendingBackfillProgressOut,
+	HashPendingBackfillStartIn,
 	SyncRunBody,
 	SyncRunOut
 } from '$lib/api-cloudsync-ops';
@@ -218,7 +225,62 @@ export function policyBudgetChange(
 
 // ----------------------------------------------------------- status chip
 
-export type ChipState = 'off' | 'syncing' | 'ok' | 'error' | 'inconclusive' | 'update_required';
+/** Every chip state, as data, so a test can walk them all and a switch can be exhaustive. */
+export const CHIP_STATES = [
+	'off',
+	'syncing',
+	'paused',
+	'ok',
+	'error',
+	'inconclusive',
+	'update_required'
+] as const;
+
+export type ChipState = (typeof CHIP_STATES)[number];
+
+/** Compile-time exhaustiveness for a switch over a closed union; never reached at run time. */
+function unreachable(value: never): never {
+	throw new Error(`unhandled CloudSync state ${String(value)}`);
+}
+
+/** The journal's prefix for a scheduler round refused before any hub I/O (apps/sync_hub/status.py journal_deferred). */
+export const DEFERRED_PREFIX = 'deferred: ';
+
+/**
+ * Why the last round was deferred, as the backend's reason code
+ * (apps/shared/sync_runtime_gates.py DEFER_REASON_*), or null when it was not.
+ */
+export function deferralReason(status: CloudSyncStatus | null): string | null {
+	const result = status?.last_result;
+	if (result === null || result === undefined || result.status !== 'deferred') return null;
+	const message = result.message;
+	const reason = message.startsWith(DEFERRED_PREFIX)
+		? message.slice(DEFERRED_PREFIX.length)
+		: message;
+	return reason.trim() === '' ? 'unknown' : reason.trim();
+}
+
+/** Short words for a deferral reason, for the chip label ("Gig posture"). */
+export function deferralLabel(reason: string): string {
+	if (reason === SYNC_DEFER_GIG) return 'Gig posture';
+	if (reason === SYNC_DEFER_DECK_PLAYING) return 'deck playing';
+	if (reason === SYNC_DEFER_PRESSURE_SHED) return 'system busy';
+	return reason.replaceAll('_', ' ');
+}
+
+/** One sentence naming why automatic sync waits and what ends the wait. */
+export function deferralSentence(reason: string): string {
+	if (reason === SYNC_DEFER_GIG) {
+		return 'Gig posture is on, so automatic sync waits. Switch Resource posture to Prep in the top bar to resume';
+	}
+	if (reason === SYNC_DEFER_DECK_PLAYING) {
+		return 'a deck is playing, so automatic sync waits until playback stops';
+	}
+	if (reason === SYNC_DEFER_PRESSURE_SHED) {
+		return 'this machine is under heavy load, so automatic sync waits until it eases';
+	}
+	return `automatic sync is waiting (${reason.replaceAll('_', ' ')})`;
+}
 
 /**
  * How often the chip re-reads GET /cloudsync/status (skipped while the tab
@@ -264,6 +326,9 @@ export function chipState(status: CloudSyncStatus | null): ChipState {
 	// digest compare excluded rows, so agreement was not verified.
 	if (status.last_result?.status === 'inconclusive') return 'inconclusive';
 	if (status.last_result?.status === 'ok') return 'ok';
+	// Gig posture, a playing deck or system pressure refused the round before
+	// any hub I/O: nothing is syncing, so never say it is.
+	if (status.last_result?.status === 'deferred') return 'paused';
 	return 'syncing';
 }
 
@@ -287,6 +352,8 @@ export const SYNC_NOW_LABEL = 'Sync now';
 export const REFRESH_STATUS_LABEL = 'Refresh status';
 export const HEADLINE_REFRESH_LABEL = 'Refresh';
 export const SET_UP_LABEL = 'Set up →';
+/** The headline strip's single forced round while sync is paused. */
+export const HEADLINE_FORCE_SYNC_LABEL = 'Force one sync';
 
 export function updateRequiredSummary(updateRequired: CloudSyncUpdateRequired): string {
 	return (
@@ -310,6 +377,8 @@ export function chipFullLabel(status: CloudSyncStatus | null): string {
 	if (state === 'error') return 'sync: error';
 	if (state === 'inconclusive')
 		return `sync: inconclusive ${relativeTime(status?.last_push_at ?? null)}`;
+	if (state === 'paused')
+		return `sync: paused (${deferralLabel(deferralReason(status) ?? 'unknown')})`;
 	return `sync: ${state}`;
 }
 
@@ -346,28 +415,50 @@ export function chipIcon(status: CloudSyncStatus | null): ChipIcon {
 	// CloudSync is set up, so claim neither "off" nor "failing".
 	if (status === null) return 'cloud';
 	const state = chipState(status);
-	if (state === 'ok') return 'cloud-tick';
-	if (state === 'syncing') return 'cloud';
-	if (state === 'off') {
-		// Never turned on: neutral. Configured with no live scheduler, an
-		// invalid config file, or enabled with no hub_url: turned on and not
-		// working, so it needs the "!".
-		const neverTurnedOn =
-			!status.configured && (status.reason === null || status.reason === NOT_CONFIGURED_REASON);
-		return neverTurnedOn ? 'cloud-off' : 'cloud-alert';
+	switch (state) {
+		case 'ok':
+			return 'cloud-tick';
+		// Paused is a choice (Gig posture) or a safety wait, not a fault: no "!".
+		case 'syncing':
+		case 'paused':
+			return 'cloud';
+		case 'off': {
+			// Never turned on: neutral. Configured with no live scheduler, an
+			// invalid config file, or enabled with no hub_url: turned on and not
+			// working, so it needs the "!".
+			const neverTurnedOn =
+				!status.configured && (status.reason === null || status.reason === NOT_CONFIGURED_REASON);
+			return neverTurnedOn ? 'cloud-off' : 'cloud-alert';
+		}
+		case 'error':
+		case 'update_required':
+		case 'inconclusive':
+			return 'cloud-alert';
+		default:
+			return unreachable(state);
 	}
-	// error, update_required, inconclusive
-	return 'cloud-alert';
 }
 
 export function chipShortLabel(status: CloudSyncStatus | null): string {
 	const state = chipState(status);
-	if (state === 'off') return 'off';
-	if (state === 'syncing') return 'sync';
-	if (state === 'ok') return 'ok';
-	if (state === 'update_required') return 'upd';
-	if (state === 'error') return 'err';
-	return 'inc';
+	switch (state) {
+		case 'off':
+			return 'off';
+		case 'syncing':
+			return 'sync';
+		case 'paused':
+			return 'paused';
+		case 'ok':
+			return 'ok';
+		case 'update_required':
+			return 'upd';
+		case 'error':
+			return 'err';
+		case 'inconclusive':
+			return 'inc';
+		default:
+			return unreachable(state);
+	}
 }
 
 // ----------------------------------------------------------- error presentation
@@ -503,6 +594,9 @@ export function chipTitle(status: CloudSyncStatus | null, loadError: string | nu
 	if (state === 'ok') {
 		return `CloudSync last succeeded ${relativeTime(status.last_push_at)}. ${next}`;
 	}
+	if (state === 'paused') {
+		return `CloudSync is paused: ${deferralSentence(deferralReason(status) ?? 'unknown')}. ${next}`;
+	}
 	return `CloudSync is syncing${status.rows_pending !== null ? ` (${status.rows_pending} rows pending)` : ''}. ${next}`;
 }
 
@@ -527,6 +621,7 @@ export function chipAriaLabel(status: CloudSyncStatus | null, loadError: string 
 
 export const SYNC_DEFER_GIG = 'gig_posture';
 export const SYNC_DEFER_DECK_PLAYING = 'deck_playing';
+export const SYNC_DEFER_PRESSURE_SHED = 'pressure_shed';
 
 export type UiMirrorDeck = { playing?: boolean };
 export type UiMirrorDecks = Record<string, UiMirrorDeck | unknown>;
@@ -843,6 +938,13 @@ export function statusHeadline(status: CloudSyncStatus | null): StatusHeadline {
 			text: 'Last sync finished but could not fully confirm both sides agree. Run Sync now again to reconfirm.'
 		};
 	}
+	const deferred = deferralReason(status);
+	if (deferred !== null && status.running) {
+		return {
+			tone: 'warn',
+			text: `Paused: ${deferralSentence(deferred)}. ${HEADLINE_FORCE_SYNC_LABEL} runs one round now.`
+		};
+	}
 	if (!status.running) {
 		return {
 			tone: 'warn',
@@ -852,7 +954,7 @@ export function statusHeadline(status: CloudSyncStatus | null): StatusHeadline {
 	return { tone: 'warn', text: 'Syncing...' };
 }
 
-export type HeadlineStripAction = 'sync-now' | 'refresh' | 'set-up';
+export type HeadlineStripAction = 'sync-now' | 'force-sync' | 'refresh' | 'set-up';
 
 /** Which mockup action the shared /cloudsync headline strip shows (issue #8720). */
 export function headlineStripAction(status: CloudSyncStatus | null): HeadlineStripAction {
@@ -870,6 +972,9 @@ export function headlineStripAction(status: CloudSyncStatus | null): HeadlineStr
 	if (status.last_result?.status === 'ok') return 'sync-now';
 	if (!status.configured) return 'sync-now';
 	if (!status.running) return 'sync-now';
+	// Paused: an unforced Sync now would be refused by the same gate, so the
+	// one useful action is a single forced round.
+	if (chipState(status) === 'paused') return 'force-sync';
 	return 'refresh';
 }
 
@@ -888,8 +993,8 @@ export function headlineStripAction(status: CloudSyncStatus | null): HeadlineStr
  * directly under a green "In sync" heading so background enrichment read as a
  * sync failure, and never said what was actually degraded. A human-facing panel
  * hands over no commands; it says what is affected and which machine can act.
- * The agent-facing path keeps the CLI, and the endpoint that would back a
- * button does not exist yet, which is tracked on #3252 rather than implied here.
+ * When this machine can hash, the Status tab starts the HTTP twin instead of
+ * printing a command (issue #11293 / CLOUDSYNC-14799).
  */
 export function identityBacklogNote(hashPending: number | null): string | null {
 	if (hashPending === null || hashPending <= 0) return null;
@@ -903,14 +1008,63 @@ export function identityBacklogNote(hashPending: number | null): string | null {
 	);
 }
 
-export type CloudSyncTab = 'status' | 'policies' | 'pins' | 'overview' | 'fleet';
+export type HashBackfillStartDecision =
+	| { kind: 'hidden' }
+	| { kind: 'post'; body: HashPendingBackfillStartIn }
+	| { kind: 'refuse'; reason: string };
+
+/** Whether the Status tab should offer Start fingerprinting (POST twin, live). */
+export function hashBackfillStartDecision(
+	backlog: CloudSyncIdentityBacklog | null,
+	config: CloudSyncConfigOut | null,
+	progress: HashPendingBackfillProgressOut | null
+): HashBackfillStartDecision {
+	if (backlog === null || backlog.hash_pending <= 0 || !backlog.this_machine_can_hash) {
+		return { kind: 'hidden' };
+	}
+	if (progress?.state === 'running') return { kind: 'hidden' };
+	const hub = syncHubUrlDecision(config);
+	if ('kind' in hub && hub.kind === 'refuse') {
+		return { kind: 'refuse', reason: hub.reason };
+	}
+	if (!('hubUrl' in hub)) return { kind: 'hidden' };
+	return { kind: 'post', body: { live: true, hub_url: hub.hubUrl } };
+}
+
+/** Names fleet machines from identity-backlog when this machine cannot hash. */
+export function hashBackfillHolderNote(holderNames: readonly string[]): string | null {
+	if (holderNames.length === 0) return null;
+	const quoted = holderNames.map((name) => `"${name}"`).join(', ');
+	const plural = holderNames.length !== 1;
+	return `Run fingerprinting on ${quoted}${plural ? ', which hold' : ', which holds'} the audio for these tracks.`;
+}
+
+/** Live progress from GET /api/v1/cloudsync/hash-pending-backfill. */
+export function hashBackfillProgressNote(
+	progress: HashPendingBackfillProgressOut | null
+): string | null {
+	if (progress === null || progress.state === 'idle') return null;
+	if (progress.state === 'running') {
+		return (
+			`Fingerprinting in progress: ${progress.hashed} hashed, ${progress.remaining} remaining ` +
+			`(${progress.processed} of ${progress.total} visited).`
+		);
+	}
+	if (progress.state === 'done') {
+		return `Fingerprinting finished: ${progress.hashed} hashed, ${progress.remaining} still pending on the hub.`;
+	}
+	return progress.last_error ?? 'Fingerprinting failed.';
+}
+
+export type CloudSyncTab = 'status' | 'policies' | 'pins' | 'overview' | 'fleet' | 'conflicts';
 
 export const CLOUDSYNC_TABS: ReadonlyArray<{ id: CloudSyncTab; label: string }> = [
 	{ id: 'status', label: 'Status & config' },
 	{ id: 'policies', label: 'Machines & policies' },
 	{ id: 'pins', label: 'Playlist pins' },
 	{ id: 'overview', label: 'Hydration overview' },
-	{ id: 'fleet', label: 'Fleet' }
+	{ id: 'fleet', label: 'Fleet' },
+	{ id: 'conflicts', label: 'Conflicts' }
 ];
 
 /** Resolve the visible /cloudsync tab from the current URL query string. */
@@ -970,4 +1124,77 @@ export function grantExpiryTitle(grant: GrantOut): string {
 		'UTC time after which this single-use grant can no longer be redeemed ' +
 		`(created ${grant.created_at}). Create a new one if it lapses.`
 	);
+}
+
+// ----------------------------------------------------------- conflicts
+
+/** The only tables whose conflicting rows can both survive (issue #11304). */
+export const KEEP_BOTH_TABLES = ['tracks', 'playlists'] as const;
+
+export const KEEP_BOTH_REFUSED_TITLE = 'Keep both is only for tracks and playlists';
+
+/** Keep both is offered only for tracks and playlists; a cue or any other row keeps one version. */
+export function keepBothAllowed(table: string): boolean {
+	return (KEEP_BOTH_TABLES as ReadonlyArray<string>).includes(table);
+}
+
+export const CONFLICT_CHOICES: ReadonlyArray<{ id: ConflictChoice; label: string; title: string }> =
+	[
+		{ id: 'keep_this', label: 'Keep this one', title: 'Keep the version on this machine' },
+		{ id: 'keep_other', label: 'Keep the other', title: "Keep the other machine's version" },
+		{
+			id: 'keep_both',
+			label: 'Keep both',
+			title: 'Keep both versions as separate rows (tracks and playlists only)'
+		}
+	];
+
+/** Rows still waiting on the operator; a resolved row is never shown as open. */
+export function unresolvedConflicts(conflicts: ReadonlyArray<ConflictOut>): ConflictOut[] {
+	return conflicts.filter((c) => c.status === 'unresolved');
+}
+
+export function conflictKindLabel(kind: ConflictKind): string {
+	switch (kind) {
+		case 'identity':
+			return 'Identity conflict';
+		case 'lww_overwrite':
+			return 'Overwritten in the same sync window';
+		default: {
+			const _exhaustive: never = kind;
+			throw new Error(`Unhandled conflict kind: ${String(_exhaustive)}`);
+		}
+	}
+}
+
+function displayValue(value: unknown): string {
+	if (value === null || value === undefined) return '-';
+	if (typeof value === 'string') return value;
+	return JSON.stringify(value);
+}
+
+/** One `key: value` line per column (sorted), then where the version came from and when. */
+export function conflictVersionLines(version: ConflictVersion): string[] {
+	const columns = Object.keys(version.values)
+		.sort()
+		.map((key) => `${key}: ${displayValue(version.values[key])}`);
+	return [
+		...columns,
+		`from device: ${version.origin_device_id ?? '-'}`,
+		`updated: ${version.updated_at ?? '-'}`
+	];
+}
+
+/** Plain sentences for the resolve and list twins' documented refusals. */
+export function resolveErrorSentence(error: unknown): string {
+	switch (readApiErrorCode(error)) {
+		case 'CLOUDSYNC_KEEP_BOTH_REFUSED':
+			return `${KEEP_BOTH_REFUSED_TITLE}; choose one version instead.`;
+		case 'CLOUDSYNC_CONFLICT_UNKNOWN':
+			return 'That conflict no longer exists. The list has been refreshed.';
+		case 'CLOUDSYNC_OPS_LOCAL_ONLY':
+			return 'Conflicts can only be reviewed on this machine itself, from its own browser.';
+		default:
+			return `Could not resolve the conflict: ${errorMessage(error)}`;
+	}
 }

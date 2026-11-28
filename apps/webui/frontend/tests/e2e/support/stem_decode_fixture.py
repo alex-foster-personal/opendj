@@ -1,6 +1,6 @@
 """Throwaway library with one real FLAC demucs4 stem bundle for stem-decode bench.
 
-Builds one ingested track plus a schema v2 bundle under ``(private path)/``.
+Builds one ingested track plus a schema v2 bundle under ``private-path-redacted/``.
 No mocked APIs: audio is synthesised, FLAC parts are written by ffmpeg, and the
 track row comes from the real folder ingest.
 

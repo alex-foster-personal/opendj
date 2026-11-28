@@ -7,8 +7,10 @@ Follow-on capture: ``just perf-capture --engine <url> --scenario S13 --google-st
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +28,8 @@ _OAUTH_ENV_NAMES = (
     "OPENDJ_GOOGLE_OAUTH_CLIENT_ID",
     "OPENDJ_GOOGLE_OAUTH_CLIENT_SECRET",
 )
+LAUNCH_MARGIN_S = 60
+TIMEOUT_EXIT_CODE = 124
 
 
 def _http_json(method: str, url: str) -> tuple[int, Any]:
@@ -103,25 +107,51 @@ def preflight(frontend: str) -> str | None:
     return None
 
 
+def _browser_command(*, frontend: str, out: Path, timeout_s: int) -> list[str]:
+    return [
+        "pnpm",
+        "exec",
+        "node",
+        str(_BROWSER_SCRIPT),
+        "--frontend",
+        frontend,
+        "--out",
+        str(out),
+        "--timeout-s",
+        str(timeout_s),
+    ]
+
+
+def _kill_process_group(proc: subprocess.Popen[bytes]) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
+def _run_bounded(command: list[str], *, cwd: Path, limit_s: float) -> int:
+    """Run command in its own process group; kill the whole group and return 124 past limit_s."""
+    proc = subprocess.Popen(command, cwd=cwd, env=os.environ.copy(), start_new_session=True)
+    try:
+        return proc.wait(timeout=limit_s)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        print(
+            f"browser helper still running after {limit_s:g}s; killed its process group",
+            file=sys.stderr,
+        )
+        return TIMEOUT_EXIT_CODE
+    except BaseException:
+        _kill_process_group(proc)
+        raise
+
+
 def launch_browser(*, frontend: str, out: Path, timeout_s: int) -> int:
-    """Run the Node Playwright helper. Returns the subprocess exit code."""
-    proc = subprocess.run(
-        [
-            "pnpm",
-            "exec",
-            "node",
-            str(_BROWSER_SCRIPT),
-            "--frontend",
-            frontend,
-            "--out",
-            str(out),
-            "--timeout-s",
-            str(timeout_s),
-        ],
-        cwd=_FRONTEND_ROOT,
-        env=os.environ.copy(),
-    )
-    return proc.returncode
+    """Run the Node Playwright helper, bounded to timeout_s + LAUNCH_MARGIN_S.
+
+    Returns the helper's exit code, or 124 when its process group had to be killed.
+    """
+    command = _browser_command(frontend=frontend, out=out, timeout_s=timeout_s)
+    return _run_bounded(command, cwd=_FRONTEND_ROOT, limit_s=timeout_s + LAUNCH_MARGIN_S)
 
 
 def finalize_storage_state(out: Path) -> int:

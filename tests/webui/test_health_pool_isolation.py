@@ -26,7 +26,7 @@ def _build_app(backend: InMemoryBackend, release: threading.Event) -> FastAPI:
     app.state.bind_host = "127.0.0.1"
     app.state.version = "test"
     app.state.hostname = "test-host"
-    app.state.state_db_path = "(private path)"
+    app.state.state_db_path = "private-path-redacted"
     app.state.lock_status_fn = lambda: None
     app.state.syncthing_status_fn = lambda: None
     app.include_router(health_routes.router, prefix="/api/v1")

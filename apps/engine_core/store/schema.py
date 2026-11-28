@@ -91,6 +91,7 @@ from apps.shared.pairings.schema_sql import (
     migrate_pairings_snapshot_json,
     migrate_smartlists_deleted_at,
 )
+from apps.shared.play_orders.schema import _V1 as _LEGACY_PLAY_ORDERS_V1
 from apps.shared.state.analysis_stale import STALE_TABLES_SQL
 from apps.shared.state.migrations_v6_v8 import _V8_NON_VIEW_DDL as _LEGACY_V8_NON_VIEW_DDL
 from apps.shared.state.migrations_v9 import ENROLLED_VIA_VALUES
@@ -102,13 +103,14 @@ from apps.shared.state.migrations_v29 import _V29 as _LEGACY_V29
 from apps.shared.state.migrations_v30 import _V30 as _LEGACY_V30
 from apps.shared.state.migrations_v31 import _V31 as _LEGACY_V31
 from apps.shared.state.migrations_v32 import _V32 as _LEGACY_V32
+from apps.shared.state.migrations_v33 import _V33 as _LEGACY_V33
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _IF_NOT_EXISTS_RE = re.compile(r"\bIF\s+NOT\s+EXISTS\b", re.IGNORECASE)
 
 # --- version counters -----------------------------------------------------
 
-SCHEMA_VERSION: int = 21
+SCHEMA_VERSION: int = 22
 """Target version of the consolidated ladder (index into :data:`MIGRATIONS`)."""
 
 VERSION_OFFSET: int = 1000
@@ -121,7 +123,7 @@ creating it from scratch. Distinct from the ``VERSION_OFFSET + n`` rows so a
 reader can tell "this file predates consolidation" from "this file was born
 consolidated"."""
 
-LEGACY_SHARED_STATE_VERSION: int = 32
+LEGACY_SHARED_STATE_VERSION: int = 34
 """Terminal version of ``apps/shared/state/schema.py``'s own ladder."""
 
 BUSY_TIMEOUT_MS: int = 5000
@@ -167,16 +169,16 @@ _STATE_CORE: tuple[str, ...] = (
     "deleted_at TEXT, PRIMARY KEY (stable_id, vendor) )",
     "CREATE INDEX IF NOT EXISTS idx_track_vendor_ids_vendor "
     "ON track_vendor_ids(vendor, vendor_id)",
-    # Legacy shape is the v3 rebuild (``track_fields_v3`` renamed), so the
-    # source enum includes 'webui'. Mirror of apps.shared.state.types.SOURCES.
+    # Legacy shape is the v34 rebuild (``track_fields_v34`` renamed), so the
+    # source enum includes 'webui' and 'virtualdj'. Mirror of
+    # apps.shared.state.types.SOURCES.
     """
     CREATE TABLE IF NOT EXISTS track_fields (
         stable_id    TEXT NOT NULL REFERENCES tracks(stable_id) ON DELETE CASCADE,
         field_name   TEXT NOT NULL,
         value_json   TEXT NOT NULL,
         source       TEXT NOT NULL CHECK (source IN
-                       ('mik','rekordbox','djay','serato','traktor',
-                        'open-dj-tool','manual','inferred','webui')),
+                       ('mik','rekordbox','djay','serato','traktor','open-dj-tool','manual','inferred','webui','virtualdj')),
         confidence   REAL CHECK (confidence IS NULL OR
                                  (confidence >= 0 AND confidence <= 1)),
         modified_at  TEXT NOT NULL,
@@ -295,7 +297,7 @@ _STATE_CORE: tuple[str, ...] = (
 # ==========================================================================
 # DOMAIN: sync infrastructure (CLOUDSYNC hub sync, legacy v6)
 # Legacy source: apps/shared/state/schema.py  (_V6, amended per
-# (private path): per-machine track_locations identity, spoke
+# private-path-redacted: per-machine track_locations identity, spoke
 # local_changelog). hub_changelog and local_changelog keep INTEGER
 # AUTOINCREMENT keys because both are machine-local by contract (ADR 04
 # sync set) and never cross machines.
@@ -548,7 +550,7 @@ _LYRICS: tuple[str, ...] = (
 # ==========================================================================
 # DOMAIN: feedback -- one synced row per in-app feedback comment pin
 # Legacy source: apps/shared/state/migrations_v12.py (_V12, FBSYNC-01,
-# (private path)). Reproduced verbatim
+# private-path-redacted). Reproduced verbatim
 # apart from ``IF NOT EXISTS``, for the adoption reason the lyrics domain
 # above spells out.
 # ==========================================================================
@@ -642,36 +644,9 @@ _CURATION: tuple[str, ...] = (
 # ==========================================================================
 
 _PLAY_ORDERS: tuple[str, ...] = (
-    """
-    CREATE TABLE IF NOT EXISTS play_orders (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        playlist_id     TEXT NOT NULL,
-        name            TEXT NOT NULL,
-        created_at      TEXT NOT NULL,
-        updated_at      TEXT NOT NULL,
-        generated_by    TEXT,
-        goal_json       TEXT,
-        schema_version  INTEGER NOT NULL DEFAULT 1,
-        UNIQUE(playlist_id, name)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS play_order_entries (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        play_order_id   INTEGER NOT NULL REFERENCES play_orders(id) ON DELETE CASCADE,
-        stable_id       TEXT NOT NULL,
-        position        INTEGER NOT NULL,
-        target_key      TEXT,
-        target_tempo    REAL,
-        key_sync        INTEGER,
-        transition_hint TEXT,
-        UNIQUE(play_order_id, position)
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS idx_play_order_entries_stable_id "
-    "ON play_order_entries(stable_id)",
-    "CREATE INDEX IF NOT EXISTS idx_play_orders_playlist "
-    "ON play_orders(playlist_id)",
+    # The two tables and two indexes are the legacy _V1 itself, so they
+    # cannot drift from apps/shared/play_orders/schema.py.
+    *_LEGACY_PLAY_ORDERS_V1,
     # Kept, not dropped: legacy callers still run apply_play_order_migrations
     # on every process start. Creating the counter here (and stamping it, see
     # _stamp_legacy_counters) makes that call a no-op instead of a second,
@@ -744,6 +719,30 @@ _SPOTIFY: tuple[str, ...] = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_spotify_playlist_links_odj "
     "ON spotify_playlist_links(odj_playlist_id)",
+    # CAT-16794: apps/spotify/track_sources.py (the Source column's store).
+    """
+    CREATE TABLE IF NOT EXISTS track_sources (
+        stable_id    TEXT NOT NULL REFERENCES tracks(stable_id) ON DELETE CASCADE,
+        service      TEXT NOT NULL CHECK (service IN ('spotify', 'soundcloud', 'beatport', 'bandcamp', 'youtube', 'itunes', 'rekordbox', 'local')),
+        source_id    TEXT NOT NULL,
+        source_name  TEXT NOT NULL,
+        source_url   TEXT,
+        matched_by   TEXT NOT NULL CHECK (matched_by IN ('isrc', 'artist_title', 'placeholder')),
+        added_at     TEXT NOT NULL,
+        updated_at   TEXT NOT NULL,
+        PRIMARY KEY (stable_id, service, source_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_track_sources_source ON track_sources(service, source_id)",
+    # apps/spotify/link_sync.py: tracks a link's additive sync already handled.
+    """
+    CREATE TABLE IF NOT EXISTS spotify_link_sync_seen (
+        vendor_pl_id     TEXT NOT NULL,
+        spotify_uri      TEXT NOT NULL,
+        first_seen_at    TEXT NOT NULL,
+        PRIMARY KEY (vendor_pl_id, spotify_uri)
+    )
+    """,
 )
 
 
@@ -806,7 +805,7 @@ _SETS: tuple[str, ...] = (
 # ==========================================================================
 # DOMAIN: daemon settings (key/value)
 # Legacy source: apps/voice/settings.py (_SCHEMA, its own
-# (private path) file)
+# private-path-redacted file)
 # ==========================================================================
 
 _SETTINGS: tuple[str, ...] = (
@@ -822,7 +821,7 @@ _SETTINGS: tuple[str, ...] = (
 # ==========================================================================
 # DOMAIN: dedup + tag unification
 # Legacy source: apps/dedup/contract/schema.py (SCHEMA_SQL / ensure_schema, its own
-# (private path) fallback file)
+# private-path-redacted fallback file)
 # ==========================================================================
 
 _DEDUP: tuple[str, ...] = (
@@ -1060,7 +1059,7 @@ TABLES: dict[str, tuple[str, ...]] = {
     "library_org": (
         "playlist_section", "tag_type", "tag_meta", "tag_synonym", "work",
         "work_member", "work_dismissal", "work_pref", "undo_journal", "track_edit",
-        "library_completeness_config",
+        "library_completeness_config", "track_user_value",
     ),
     "path_index": ("path_availability",),
     "curation": ("pairings", "smartlists"),
@@ -1069,6 +1068,8 @@ TABLES: dict[str, tuple[str, ...]] = {
         "spotify_playlist_meta",
         "pending_tracks",
         "spotify_playlist_links",
+        "track_sources",
+        "spotify_link_sync_seen",
     ),
     "sets": ("sets", "set_events", "control_events"),
     "settings": ("settings",),
@@ -1256,12 +1257,14 @@ _V19: list[str] = [
 """18 -> 19: non-destructive virtual edits (legacy ladder v30, LIBEDIT-9179)."""
 
 def _legacy_shared_to_engine_ddl(statement: str) -> str:
-    if "IF NOT EXISTS" in statement.split("\n", 1)[0]:
+    # lstrip: a triple-quoted rung opens with a newline, so its first line is empty.
+    if "IF NOT EXISTS" in statement.lstrip().split("\n", 1)[0]:
         return statement
     return (
         statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
         .replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
         .replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ", 1)
+        .replace("CREATE VIEW ", "CREATE VIEW IF NOT EXISTS ", 1)
     )
 
 
@@ -1274,9 +1277,17 @@ _V20: list[str] = [
 _V21: list[str] = [_legacy_shared_to_engine_ddl(statement) for statement in _LEGACY_V32]
 """20 -> 21: in-app labelling and karma ledger (legacy ladder v32, issue #11192)."""
 
+_V22: list[str] = [
+    _legacy_shared_to_engine_ddl(statement)
+    for statement in _LEGACY_V33
+    if "CREATE TRIGGER" not in statement
+    and "sync_write_tokens" not in statement
+]
+"""21 -> 22: your own track field values and track_effective (legacy ladder v33, issue #7880)."""
+
 MIGRATIONS: list[list[str]] = [
     _V1, _V2, _V3, _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11, _V12, _V13,
-    _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21,
+    _V14, _V15, _V16, _V17, _V18, _V19, _V20, _V21, _V22,
 ]
 
 ALL_DDL: list[str] = [stmt for rung in MIGRATIONS for stmt in rung]
@@ -1549,7 +1560,7 @@ def _track_locations_has_v6_shape(conn: sqlite3.Connection) -> bool:
     """True when track_locations carries the v6 rebuild's shape.
 
     Legacy v6 REBUILDS the table: integer autoincrement id becomes
-    location_id TEXT, and machine_id joins per (private path).
+    location_id TEXT, and machine_id joins per private-path-redacted.
     Adoption only creates missing objects, so a pre-v6 shape must be refused,
     exactly like the v2/v3 rebuilds above.
     """

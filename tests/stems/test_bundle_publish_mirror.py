@@ -198,6 +198,7 @@ def test_routes_ask_for_flac_only_where_the_tier_is_flac(tier: str, codec: str) 
 @pytest.mark.requires_audio_stack
 @pytest.mark.parametrize("codec", ["flac", "mp3"])
 def test_bundle_bytes_match_the_farm(tmp_path: Path, codec: str) -> None:
+    from apps.stems.stem_size_policy import StemQualityError
     from tests.stems.stem_set_support import compliant_mp3_parts, lossless_parts, mp3_source, publish_result
 
     tree = _farm_tree()
@@ -212,6 +213,16 @@ def test_bundle_bytes_match_the_farm(tmp_path: Path, codec: str) -> None:
         parts, requested = compliant_mp3_parts(audio, seed=1, tmp=tmp_path / "parts"), "by-source"
     result = publish_result(parts, codec)
 
+    if codec == "flac":
+        for publisher, data_dir in (
+            (farm_publish, tmp_path / "farm"),
+            (bundle_publish.publish_stems_local, tmp_path / "ours"),
+        ):
+            with pytest.raises(StemQualityError):
+                publisher("sid-1", audio, result, preset, data_dir, requested_codec=requested)
+            assert not (data_dir / "state" / "stems" / "sid-1").exists()
+        return
+
     farm_written, _ = farm_publish("sid-1", audio, result, preset, tmp_path / "farm", requested_codec=requested)
     ours_written, _ = bundle_publish.publish_stems_local(
         "sid-1", audio, result, preset, tmp_path / "ours", requested_codec=requested
@@ -223,6 +234,29 @@ def test_bundle_bytes_match_the_farm(tmp_path: Path, codec: str) -> None:
     assert names == sorted(p.name for p in ours_bundle.iterdir())
     for name in names:
         assert (ours_bundle / name).read_bytes() == (farm_bundle / name).read_bytes()
+    manifest = json.loads((ours_bundle / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["quality_policy"]["verdict"] == "compliant"
+    from apps.stems.artifact_quality import read_audio_quality
+
+    source_quality = manifest["source"]["quality"]
+    measured_source = read_audio_quality(audio)
+    assert source_quality["container"] == "mp3"
+    assert source_quality["codec"] == "mp3"
+    assert source_quality["bitrate_kbps"] == 320
+    assert source_quality["sample_rate_hz"] == 44100
+    assert source_quality["channels"] == 2
+    assert source_quality["duration_s"] == measured_source.duration_seconds
+    assert source_quality["bytes"] == audio.stat().st_size
+    assert set(manifest["stem_quality"]) == set(bundle_publish.STEM_PARTS)
+    for part in bundle_publish.STEM_PARTS:
+        part_path = ours_bundle / f"{part}.mp3"
+        part_quality = manifest["stem_quality"][part]
+        measured_part = read_audio_quality(part_path)
+        assert part_quality["codec"] == "mp3"
+        assert part_quality["bitrate_kbps"] == 256
+        assert part_quality["bitrate_mode"] == "cbr"
+        assert part_quality["part_bytes"] == part_path.stat().st_size
+        assert part_quality["part_bytes"] == measured_part.size_bytes
 
 
 def test_negative_control_a_drifted_mirror_is_caught(

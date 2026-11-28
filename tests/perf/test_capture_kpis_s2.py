@@ -14,9 +14,13 @@ import pytest
 from scripts.perf.capture_kpi_ledger import CaptureMeta
 from scripts.perf.capture_kpis import main as capture_kpis_main
 from scripts.perf.capture_s2_agg import (
+    CAPTURE_ID_LABEL,
     SYNC_JOIN,
     counts_as_sample,
+    device_floor_ms,
+    filter_complete_presses_for_capture,
     nearest_rank_p99,
+    press_capture_id,
     presses_to_ledger_rows,
 )
 from scripts.perf.kpi_scorecard import UNMEASURED, render, score_scenarios
@@ -31,6 +35,12 @@ def _meta() -> CaptureMeta:
         machine="test-host",
         sha="abc123def",
     )
+
+
+def _tag_capture_id(press: dict, capture_id: str) -> dict:
+    labels = dict(press.get("labels") or {})
+    labels[CAPTURE_ID_LABEL] = capture_id
+    return {**press, "labels": labels}
 
 
 def _complete_press(input_to_output_ms: float, *, output_latency_ms: float = 15.964) -> dict:
@@ -300,6 +310,41 @@ def test_rows_without_schedule_reason_still_count_and_are_reported() -> None:
     s2 = next(row for row in rows if row["kpi"] == "input_to_audible_ms_p99")
     assert s2["value"] == nearest_rank_p99([30.0 + i for i in range(4)] + [40.0 + i for i in range(6)])
     assert "0 sync-join rows excluded; 4 rows lacked schedule_reason" in s2["method"]
+
+
+@pytest.mark.requirement("RB-PERFORMANCE-15382")
+def test_interleaved_capture_ids_score_only_the_requested_session() -> None:
+    """[if] interleaved presses carry two capture ids [then] p99 ignores the foreign session, [else stop]."""
+    requested = _meta().capture_id
+    foreign = "perf-capture-20260910T120000Z"
+    home = [_tag_capture_id(_complete_press(10.0 + index), requested) for index in range(32)]
+    away = [_tag_capture_id(_complete_press(5000.0 + index), foreign) for index in range(32)]
+    interleaved: list[dict] = []
+    for index in range(32):
+        interleaved.append(away[index])
+        interleaved.append(home[index])
+    rows = presses_to_ledger_rows(_happy_result(interleaved), _meta(), requested_presses=32)
+    audible = next(row for row in rows if row["kpi"] == "input_to_audible_ms_p99")
+    floor = next(row for row in rows if row["kpi"] == "audio_output_device_floor_ms")
+    expected_p99 = nearest_rank_p99([10.0 + index for index in range(32)])
+    assert audible["value"] == expected_p99
+    assert audible["value"] < 5000.0
+    assert floor["value"] == device_floor_ms(home[-1])
+
+
+@pytest.mark.requirement("RB-PERFORMANCE-15382")
+def test_emitted_rows_agree_on_capture_id_after_interleaved_input() -> None:
+    """[if] interleaved captures are scored [then] only in-session presses enter the sample, [else stop]."""
+    requested = _meta().capture_id
+    foreign = "perf-capture-20260910T120000Z"
+    home = [_tag_capture_id(_complete_press(12.0 + index), requested) for index in range(32)]
+    away = [_tag_capture_id(_complete_press(900.0 + index), foreign) for index in range(32)]
+    mixed = [row for pair in zip(away, home, strict=True) for row in pair]
+    in_session = filter_complete_presses_for_capture(mixed, requested)
+    assert len(in_session) == 32
+    sample_ms = [float(press["stages"]["input_to_output_ms"]) for press in in_session]
+    assert max(sample_ms) < 100.0
+    assert all(press_capture_id(press) in (None, requested) for press in in_session)
 
 
 @pytest.mark.requirement("LATENCY-10437")

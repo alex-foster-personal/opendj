@@ -13,12 +13,12 @@ reason, so "not analyzed yet" and "could not be analyzed" never look alike
 (STRUCT-01). Nothing is ever written with ``status: ok`` and no sections.
 
 WHY A SIDECAR AND NOT A LANE ROW. Phrases are a v2 lane in
-``(private path)``; promoting them into the record contract
+``private-path-redacted``; promoting them into the record contract
 means a new lane in ``apps.analysis.lane_enums``, its payload validator,
 canonical pointer and projection. That lands once the lane has a bench score
 on the parity reference (rekordbox PSSI). Until then the sidecar follows the
 vocal-cache precedent: derived, machine-local, regenerable, merged into
-``/anlz`` at serve time. `(private path)`
+``/anlz`` at serve time. `private-path-redacted`
 records the decision.
 
 -Claude

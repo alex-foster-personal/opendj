@@ -1,7 +1,7 @@
 /**
  * AGENT-24: the page's transition-plan executor.
  *
- * The canon AutoDJ doc ((private path))
+ * The canon AutoDJ doc (private-path-redacted)
  * splits a transition into planner, executor and critic: an agent (or the
  * deterministic chooser in apps/autodj) decides, and the executor performs a
  * whole transition end to end. This module is that executor. It does no
@@ -13,8 +13,8 @@
  *   - moves each ramp against the live playhead, like the AGENT-03 ramp order.
  *
  * Unlike a `ramp` order, a plan does NOT hold the order bus open: `schedule`
- * answers once the plan is armed, so `plan_amend` (abort, finish_now, extend)
- * can reach it while it runs, and other orders keep flowing. Progress is
+ * answers once the plan is armed, so `plan_amend` (abort, finish_now, extend,
+ * hold) can reach it while it runs, and other orders keep flowing. Progress is
  * published on the UI mirror as `agent_plan` (`readAgentPlanMirror`).
  *
  * Bars are counted on the clock deck's DOWNBEATS (`n === 1`), the same rule
@@ -24,12 +24,17 @@
  * #10246: `color_fx` NOISE commands (fx_noise: `param` is the level, `value` the sweep knob) run on the clock deck
  * only, and a plan carrying one is refused at schedule (`noise_unavailable`) while the deck's color effect cannot be NOISE.
  *
+ * #9848: `fx_echo` (the echo send) and `fx_dry` (the dry level), both 0..1 and rampable, and `fx_reset` run on the clock
+ * deck only, and a plan carrying one is refused at schedule (`fx_unavailable`) until the page has both (#9847).
+ *
  * Known limit: the tick is a 16 ms timer, so a HIDDEN tab's throttled timers
  * (1 s, then 60 s) slow it the same way they slow a `ramp` order. The desktop
  * shell's webview is visible while a set plays.
  */
 
+import { DEFAULT_TRIM_RANGE_DB, trimGainFromKnob, type TrimRangeDb } from './trim-law';
 import { COLOR_FX_EFFECTS } from './color-fx';
+import { _parseCommand } from './performance-ipc-guards';
 import { barAt, downbeatsMs, msAtBar } from './plan-bars';
 import { PLAN_KNOBS } from './plan-knobs';
 import { alignmentChanged, buildPlanOverlay, failedPlanOverlay, incomingAlignment, type IncomingAlignment, type PlanOverlay, type PlanOverlayInput } from './plan-overlay';
@@ -54,11 +59,27 @@ const PLAN_COMMAND_TYPES: ReadonlySet<string> = new Set([
 	'crossfader',
 	'tempo',
 	'color_fx',
+	'fx_echo',
+	'fx_dry',
+	'fx_reset',
 	'stem_gain',
 	'key_shift'
 ]);
 /** The command types a plan may ramp (crossfader and tempo included, AGENT-24). */
-const PLAN_RAMP_TYPES: ReadonlySet<string> = new Set(['fader', 'trim', 'filter', 'eq', 'crossfader', 'tempo', 'color_fx', 'stem_gain']);
+const PLAN_RAMP_TYPES: ReadonlySet<string> = new Set([
+	'fader',
+	'trim',
+	'filter',
+	'eq',
+	'crossfader',
+	'tempo',
+	'color_fx',
+	'fx_echo',
+	'fx_dry',
+	'stem_gain'
+]);
+/** #9848: the transition FX plan controls, on the clock (outgoing) deck only. */
+const FX_TYPES: ReadonlySet<string> = new Set(['fx_echo', 'fx_dry', 'fx_reset']);
 /** What `prepare` may carry: the compiler's setup (cue, tempo, Beat Sync, hoisted incoming-deck sets), never a transport play. */
 const PREPARE_TYPES: ReadonlySet<string> = new Set(['master', 'seek', 'beat_sync', 'key_shift', 'tempo', 'fader', 'trim', 'filter', 'eq']);
 /** Setup the compiler emits only into `prepare`: a seek or Beat Sync fired mid-plan jumps the audible deck or re-syncs it. */
@@ -81,6 +102,11 @@ const ROOM_RAMP_TYPES = new Set(['fader', 'trim', 'crossfader']);
 const SCHEDULABLE_STEP_TYPES: ReadonlySet<string> = new Set(['fader', 'eq', 'stem_gain']);
 /** How long the finished/aborted plan stays on the mirror, for an agent to read. */
 export const PLAN_MIRROR_KEEP_MS = 5 * 60_000;
+
+/** PLAY-11: an amend hold loop is released and the plan aborts after this span. */
+export const PLAN_HOLD_MAX_MS = 120_000;
+/** Downbeat-aligned phrase loop the hold engages on the outgoing deck. */
+export const PLAN_HOLD_BEATS = 8;
 
 /** Mixer neutral / bypass for EQ bands and filter; matches `FLAT` in apps/autodj/styles.py. */
 const MIXER_FLAT = 0.5;
@@ -131,7 +157,7 @@ export interface AgentPlanMirror {
 	overlay: PlanOverlay | null;
 }
 
-type PlanAmendAction = 'abort' | 'finish_now' | 'extend';
+type PlanAmendAction = 'abort' | 'finish_now' | 'extend' | 'hold';
 
 interface PlanDeckView {
 	stable_id: string | null;
@@ -202,15 +228,14 @@ function _tempoTargets(events: readonly PlanEvent[], deck: DeckId | undefined): 
 	});
 }
 
-/** `TRIM_MAX_GAIN` and `SILENCE_GAIN_EPSILON` from player/constants.ts and master-election.ts (not imported: this module is standalone). */
-const TRIM_MAX_GAIN = 2;
+/** Same silence threshold as master-election.ts. */
 const SILENCE_GAIN_EPSILON = 1e-4;
 
 /**
  * Whether a channel's on-air gain is silent: fader, trim, crossfader side and master multiplied the way the
  * engine does (master-election's onAirGain). A closed path would make the outgoing deck's stop silence the room.
  */
-function _channelSilent(channel: Record<string, unknown>, crossfader: number, master: number): boolean {
+function _channelSilent(channel: Record<string, unknown>, crossfader: number, master: number, rangeDb: TrimRangeDb): boolean {
 	const { assign, fader, trim } = channel;
 	if (typeof fader !== 'number' || typeof trim !== 'number' || typeof assign !== 'string') {
 		throw new Error('mixer channel has no fader, trim or crossfader assignment');
@@ -221,7 +246,7 @@ function _channelSilent(channel: Record<string, unknown>, crossfader: number, ma
 			: assign === 'A'
 				? Math.cos((crossfader * Math.PI) / 2)
 				: Math.cos(((1 - crossfader) * Math.PI) / 2);
-	return TRIM_MAX_GAIN * trim * fader * side * master < SILENCE_GAIN_EPSILON;
+	return trimGainFromKnob(trim, rangeDb) * fader * side * master < SILENCE_GAIN_EPSILON;
 }
 
 export interface PlanStateView {
@@ -230,7 +255,7 @@ export interface PlanStateView {
 	master_deck?: DeckId | null;
 	/** The page's master mute: a muted plan's play sounds through the master unless it still holds. */
 	master?: { muted: boolean };
-	mixer: { crossfader: number; master: number; channels: Record<DeckId, object> };
+	mixer: { crossfader: number; master: number; trim_range_db?: TrimRangeDb; channels: Record<DeckId, object> };
 }
 
 interface PlanDeps {
@@ -329,7 +354,17 @@ function _planCommand(value: unknown, where: string): Record<string, unknown> {
 	if (typeof command.type !== 'string' || !PLAN_COMMAND_TYPES.has(command.type)) {
 		throw new TypeError(`${where}.type must be one of ${[...PLAN_COMMAND_TYPES].join(', ')}`);
 	}
-	return command;
+	// Plan NOISE uses `param` or `value`; color_fx validation stays in _noiseCommand, the fx controls' in _fxCommand.
+	if (command.type === 'color_fx' || FX_TYPES.has(command.type)) return command;
+	// Ramp seeds read the live mixer at fire time, so they may omit the current value fields.
+	if (
+		(command.type === 'fader' || command.type === 'trim' || command.type === 'filter' || command.type === 'stem_gain') &&
+		command.value === undefined
+	) {
+		return command;
+	}
+	if (command.type === 'tempo' && command.ratio === undefined) return command;
+	return { ..._parseCommand(command) };
 }
 
 /** A timed command may touch only the plan's own two decks: the clock and the incoming. Any other deck is a
@@ -339,6 +374,7 @@ function _planDeckCommand(command: Record<string, unknown>, where: string, clock
 		throw new TypeError(`${where}: ${command.type} is setup and belongs in prepare, not a timed event`);
 	}
 	if (command.type === 'color_fx') _noiseCommand(command, where, clockDeck);
+	if (FX_TYPES.has(command.type as string)) _fxCommand(command, where, clockDeck);
 	if (command.deck === undefined) return;
 	if (command.deck !== clockDeck && command.deck !== incomingDeck) {
 		throw new TypeError(`${where}: a timed command may touch only the clock or incoming deck`);
@@ -356,6 +392,22 @@ function _noiseCommand(command: Record<string, unknown>, where: string, clockDec
 		throw new RangeError(`${where}.${fields[0]} must be a finite number within 0..1`);
 	}
 }
+
+/** #9848: fx_echo and fx_dry carry a `value` within 0..1 and fx_reset none, all on the clock deck. */
+function _fxCommand(command: Record<string, unknown>, where: string, clockDeck: DeckId): void {
+	if (command.deck !== clockDeck) throw new TypeError(`${where}: ${String(command.type)} runs on the clock (outgoing) deck only`);
+	if (command.type === 'fx_reset') {
+		if (command.value !== undefined) throw new TypeError(`${where}: fx_reset carries no value`);
+		return;
+	}
+	const value = command.value;
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+		throw new RangeError(`${where}.value must be a finite number within 0..1`);
+	}
+}
+
+/** #9848: why a plan with fx_echo, fx_dry or fx_reset cannot run on this page yet. */
+export const FX_NOT_BUILT = 'this page has no echo send or dry gate yet (#9847)';
 
 export const NOISE_RUST_REFUSAL = 'the Rust engine plays only the FILTER on the color knob; NOISE is a Web Audio color effect (COLORFX-05)';
 export const NOISE_NOT_BUILT = 'this page has no NOISE color effect yet (#9804)';
@@ -508,6 +560,8 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 	let amending = false;
 	let tickQueued = false;
 	let inFlight: Promise<void> = Promise.resolve();
+	/** True while a plan dispatch is in the runner's `_dispatch` (the bus may still be awaiting it). */
+	let dispatchOpen = false;
 	/** Set by dispose: the page that owned this runner is gone, so nothing may dispatch again. */
 	let disposed = false;
 	let disposing: Promise<void> | null = null;
@@ -531,14 +585,15 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 	 * launch the cancel must reach. The cancel is sent before `disposed` stops every later dispatch.
 	 */
 	async function _closeForDispose(): Promise<void> {
-		closing = true;
 		if (timer !== null) deps.clearTimer(timer);
 		timer = null;
 		await inFlight.catch(() => undefined);
 		await lastDispatch.catch(() => undefined);
+		closing = true;
 		cancelling = true;
 		try {
 			if (active()) await _end('aborted', 'performance page closed');
+			else await _cancelCommittedLaunch('performance page closed');
 			// No later plan will come to revoke what is still armed, so the page's close tries once more itself.
 			await _revokeLeftoverSteps();
 		} finally {
@@ -551,8 +606,80 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 	let scheduled: { id: string; command: PlanCommand; at: number; previous: number; index: number }[] = [];
 	let stepSeq = 0;
 	const runnerSerial = (_runnerSerial += 1);
+	/** A plan_amend hold: the clock deck loops and unfired events wait until release or the watchdog. */
+	let holdActive = false;
+	let holdBar: number | null = null;
+	let holdWatchdog: unknown = null;
 
 	const active = (): boolean => order !== null && (status === 'scheduled' || status === 'running');
+
+	/** Downbeat-aligned beat_loop args for the clock deck, or null when the grid is too short. */
+	function _holdBeatLoop(deck: DeckId, clock: PlanDeckView): PlanCommand | null {
+		const grid = clock.beatgrid;
+		if (grid.length < PLAN_HOLD_BEATS) return null;
+		const pos = clock.position_ms;
+		let idx = 0;
+		for (let i = 0; i < grid.length; i += 1) {
+			if (grid[i].time_ms <= pos) idx = i;
+			else break;
+		}
+		while (idx < grid.length && grid[idx].n !== 1) idx += 1;
+		while (idx + PLAN_HOLD_BEATS > grid.length) {
+			if (idx === 0) return null;
+			idx -= 1;
+			while (idx > 0 && grid[idx].n !== 1) idx -= 1;
+		}
+		if (grid[idx].n !== 1) return null;
+		return { type: 'beat_loop', deck, beats: PLAN_HOLD_BEATS, start_ms: grid[idx].time_ms };
+	}
+
+	function _clearHoldWatchdog(): void {
+		if (holdWatchdog !== null) {
+			deps.clearTimer(holdWatchdog);
+			holdWatchdog = null;
+		}
+	}
+
+	async function _releaseHoldLoop(): Promise<void> {
+		_clearHoldWatchdog();
+		if (!holdActive || order === null) {
+			holdActive = false;
+			holdBar = null;
+			return;
+		}
+		const deck = order.clock.deck;
+		holdActive = false;
+		holdBar = null;
+		await _dispatch({ type: 'loop', deck, loop: null });
+	}
+
+	async function _holdWatchdogFire(): Promise<void> {
+		if (!active() || !holdActive) return;
+		while (ticking) await inFlight;
+		await inFlight;
+		ticking = true;
+		amending = true;
+		try {
+			await _releaseHoldLoop();
+			let why = 'hold watchdog (120 s)';
+			why = await _abortFlattenBothDecks(why);
+			await _end('aborted', why);
+		} finally {
+			ticking = false;
+			amending = false;
+			if (tickQueued) {
+				tickQueued = false;
+				void tick();
+			}
+		}
+	}
+
+	function _armHoldWatchdog(): void {
+		_clearHoldWatchdog();
+		holdWatchdog = deps.setTimer(() => {
+			void _holdWatchdogFire();
+		}, PLAN_HOLD_MAX_MS);
+	}
 
 	/** WAVEPLAN-7896b: what the waveform shows, and what it was built from, so a tick rebuilds only after a real move. */
 	let overlay: PlanOverlay | null = null;
@@ -640,6 +767,9 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 
 	function _stop(next: AgentPlanStatus, why: string | null): void {
 		if (disposed) return;
+		_clearHoldWatchdog();
+		holdActive = false;
+		holdBar = null;
 		overlayOrder = null;
 		overlayAlignment = null;
 		overlayFailure = null;
@@ -661,17 +791,22 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 	async function _dispatch(command: PlanCommand): Promise<boolean> {
 		if (disposed) throw new Error('plan runner disposed: the performance page closed');
 		if (closing && !cancelling) return false;
-		const sent = deps.dispatch(command);
-		lastDispatch = sent.then(
-			() => undefined,
-			() => undefined
-		);
-		await sent;
-		if (command.type === 'color_fx') {
-			const field = _noiseField(command);
-			if (typeof command[field] === 'number') noiseLevels.set(_rampKey(command), command[field] as number);
+		dispatchOpen = true;
+		try {
+			const sent = deps.dispatch(command);
+			lastDispatch = sent.then(
+				() => undefined,
+				() => undefined
+			);
+			await sent;
+			if (command.type === 'color_fx') {
+				const field = _noiseField(command);
+				if (typeof command[field] === 'number') noiseLevels.set(_rampKey(command), command[field] as number);
+			}
+			return true;
+		} finally {
+			dispatchOpen = false;
 		}
-		return true;
 	}
 
 	/**
@@ -703,6 +838,27 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		return _armedOnly(deps.query().decks[plan.incoming.deck]);
 	}
 
+	/** Hold the terminal incoming-master promotion until its quantized launch lands, like the outgoing stop. */
+	function _masterAwaitsLaunch(command: PlanCommand): boolean {
+		const plan = order!;
+		if (plan.incoming === null || command.type !== 'master' || command.deck !== plan.incoming.deck) return false;
+		return _armedOnly(deps.query().decks[plan.incoming.deck]);
+	}
+
+	/** Either terminal half of the handover has fired: incoming master promotion or the outgoing stop. */
+	function _handoverStarted(): boolean {
+		const plan = order!;
+		const incoming = plan.incoming;
+		if (incoming === null) return false;
+		return plan.events.some(
+			(event, index) =>
+				fired[index] &&
+				'command' in event &&
+				((event.command.deck === plan.clock.deck && event.command.playing === false) ||
+					(event.command.type === 'master' && event.command.deck === incoming.deck))
+		);
+	}
+
 	/**
 	 * Whether a mixer close of the outgoing (clock) deck waits for the committed incoming deck's launch. The incoming
 	 * deck is armed for its downbeat but not playing, so its open channel is no path yet: a close now would leave the
@@ -730,7 +886,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		else if ((command.type === 'fader' || command.type === 'trim') && command.deck === clock) {
 			clockChannel = { ...clockChannel, [command.type]: value };
 		} else return false;
-		return state.decks[clock].playing === true && (_channelSilent(clockChannel, crossfader, state.mixer.master) || deps.stemsSilent(clock, state));
+		return state.decks[clock].playing === true && (_channelSilent(clockChannel, crossfader, state.mixer.master, state.mixer.trim_range_db ?? DEFAULT_TRIM_RANGE_DB) || deps.stemsSilent(clock, state));
 	}
 
 	/**
@@ -835,9 +991,9 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		} else return null;
 		// A paused outgoing deck is no path at all, so the room then rests on the incoming side alone.
 		const clockPlaying = state.decks[clock].playing === true;
-		if (clockPlaying && !_channelSilent(clockChannel, crossfader, state.mixer.master) && !deps.stemsSilent(clock, state)) return null;
+		if (clockPlaying && !_channelSilent(clockChannel, crossfader, state.mixer.master, state.mixer.trim_range_db ?? DEFAULT_TRIM_RANGE_DB) && !deps.stemsSilent(clock, state)) return null;
 		const incomingStopped = _incomingPlayFired() ? _incomingStopped(state) : _incomingNotStarted();
-		if (incomingStopped === null && !_channelSilent(incomingChannel, crossfader, state.mixer.master) && !deps.stemsSilent(incomingDeck, state)) {
+		if (incomingStopped === null && !_channelSilent(incomingChannel, crossfader, state.mixer.master, state.mixer.trim_range_db ?? DEFAULT_TRIM_RANGE_DB) && !deps.stemsSilent(incomingDeck, state)) {
 			return null;
 		}
 		const incoming = incomingStopped ?? `incoming deck ${incomingDeck} is silent (fader, trim, crossfader, master or every stem part closed)`;
@@ -850,7 +1006,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		const clock = order!.clock.deck;
 		if (state.decks[clock].playing !== true) return `outgoing deck ${clock} is not playing`;
 		const channel = state.mixer.channels[clock] as Record<string, unknown>;
-		if (!_channelSilent(channel, state.mixer.crossfader, state.mixer.master) && !deps.stemsSilent(clock, state)) return null;
+		if (!_channelSilent(channel, state.mixer.crossfader, state.mixer.master, state.mixer.trim_range_db ?? DEFAULT_TRIM_RANGE_DB) && !deps.stemsSilent(clock, state)) return null;
 		return `outgoing deck ${clock} is silent (fader, trim, crossfader, master or every stem part closed)`;
 	}
 
@@ -865,7 +1021,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		if (!_incomingPlayFired()) return _incomingNotStarted();
 		const deck = plan.incoming.deck;
 		const channel = state.mixer.channels[deck] as Record<string, unknown>;
-		if (!_channelSilent(channel, state.mixer.crossfader, state.mixer.master) && !deps.stemsSilent(deck, state)) return null;
+		if (!_channelSilent(channel, state.mixer.crossfader, state.mixer.master, state.mixer.trim_range_db ?? DEFAULT_TRIM_RANGE_DB) && !deps.stemsSilent(deck, state)) return null;
 		return `incoming deck ${deck} is silent (fader, trim, crossfader, master or every stem part closed)`;
 	}
 
@@ -941,8 +1097,28 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		return note;
 	}
 
+	/** Cancel an incoming launch the plan committed but which has not landed yet. */
+	async function _cancelCommittedLaunch(why: string): Promise<void> {
+		// A page closed before any plan ran has no order, so there is no launch to cancel.
+		if (order === null) return;
+		const incoming = order.incoming;
+		// The launch may still be in flight (armed only once its dispatch lands), so cancel on the fired play, not the mirror's armed flag.
+		// An operator who replaced the incoming track owns its launch now, so the cancel is sent only while the plan's track is still there.
+		if (incoming === null || !_incomingPlayFired() || deps.query().decks[incoming.deck].playing) return;
+		if (deps.query().decks[incoming.deck].stable_id !== incoming.stable_id) return;
+		try {
+			// An unquantized stop clears the armed launch; the deck is not playing yet.
+			await _dispatch({ type: 'play', deck: incoming.deck, playing: false });
+		} catch (error) {
+			reason = `${reason ?? why}; the armed launch on deck ${incoming.deck} could not be cancelled: ${
+				error instanceof Error ? error.message : String(error)
+			}`;
+		}
+	}
+
 	/** End the plan and cancel an incoming launch it committed, so nothing starts after it ends. */
 	async function _end(next: 'failed' | 'aborted', why: string): Promise<void> {
+		await _releaseHoldLoop();
 		_stop(next, why);
 		try {
 			await _settleScheduled('revoke');
@@ -960,19 +1136,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 				reason = `${reason ?? why}; the NOISE on deck ${clock} could not be cut: ${error instanceof Error ? error.message : String(error)}`;
 			}
 		}
-		const incoming = order!.incoming;
-		// The launch may still be in flight (armed only once its dispatch lands), so cancel on the fired play, not the mirror's armed flag.
-		// An operator who replaced the incoming track owns its launch now, so the cancel is sent only while the plan's track is still there.
-		if (incoming === null || !_incomingPlayFired() || deps.query().decks[incoming.deck].playing) return;
-		if (deps.query().decks[incoming.deck].stable_id !== incoming.stable_id) return;
-		try {
-			// An unquantized stop clears the armed launch; the deck is not playing yet.
-			await _dispatch({ type: 'play', deck: incoming.deck, playing: false });
-		} catch (error) {
-			reason = `${why}; the armed launch on deck ${incoming.deck} could not be cancelled: ${
-				error instanceof Error ? error.message : String(error)
-			}`;
-		}
+		await _cancelCommittedLaunch(why);
 	}
 
 	/**
@@ -1030,9 +1194,9 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		}, PLAN_TICK_MS);
 	}
 
-	async function _setCommand(command: PlanCommand): Promise<void> {
+	async function _setCommand(command: PlanCommand): Promise<boolean> {
 		ramps.delete(_rampKey(command));
-		await _dispatch(command);
+		return _dispatch(command);
 	}
 
 	/** A read a transition needs, or undefined after failing the plan with why it could not be read. */
@@ -1059,6 +1223,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		}
 		if ('command' in event) {
 			if (_clockStopAwaitsLaunch(event.command)) return;
+			if (_masterAwaitsLaunch(event.command)) return;
 			if (_closeAwaitsLaunch(event.command)) return;
 			// A refused command stays unfired: the committed transport is then what it was before it, so the
 			// cancel in _end still sees an armed incoming launch and clears it.
@@ -1080,7 +1245,10 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 			if (previous === undefined) return;
 			fired[index] = true;
 			try {
-				await _setCommand(event.command);
+				if (!(await _setCommand(event.command))) {
+					fired[index] = false;
+					return;
+				}
 				if (previous !== null && atContextSec !== null) {
 					scheduled.push({ id: String(event.command.step_id), command: event.command, at: atContextSec, previous, index });
 				}
@@ -1134,14 +1302,17 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 	 */
 	function _masterLost(state: PlanStateView): string | null {
 		const plan = order!;
-		// Only the fired master event that promotes the incoming deck is the handover: a redundant master on the clock deck is not.
-		const handedOver = plan.incoming !== null && plan.events.some((event, index) => fired[index] && 'command' in event && event.command.type === 'master' && event.command.deck === plan.incoming!.deck);
+		const incomingMasterHanded =
+			plan.incoming !== null &&
+			plan.events.some(
+				(event, index) => fired[index] && 'command' in event && event.command.type === 'master' && event.command.deck === plan.incoming!.deck
+			);
 		// The engine's automatic level handoff may elect the incoming deck once the outgoing path closes, before the plan's own
 		// master event fires: that election is the handover too. Any other deck is still a lost master.
 		const electedIncoming = plan.incoming !== null && state.master_deck === plan.incoming.deck;
-		const owner = handedOver || electedIncoming ? plan.incoming!.deck : plan.clock.deck;
+		const owner = incomingMasterHanded || electedIncoming ? plan.incoming!.deck : plan.clock.deck;
 		if (state.master_deck === owner) return null;
-		return handedOver
+		return incomingMasterHanded
 			? `master moved to deck ${String(state.master_deck)} off incoming deck ${owner} after the handover`
 			: `master moved to deck ${String(state.master_deck)} off clock deck ${plan.clock.deck} before the handover`;
 	}
@@ -1179,6 +1350,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 	}
 
 	async function _finishNow(): Promise<void> {
+		await _releaseHoldLoop();
 		// A quantized play that already fired is waiting for its downbeat, and the
 		// handover stops the outgoing deck right after: start the incoming deck before
 		// any outgoing fall settles, so the room never rests on neither path.
@@ -1220,6 +1392,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 			// A quantized play only arms the next downbeat, and the handover stops
 			// the outgoing deck right after it: start the incoming deck now.
 			if ('command' in event) {
+				if (_masterAwaitsLaunch(_immediate(event.command))) continue;
 				const refused = _lostTrack(deps.query()) ?? _finishTransportLost(deps.query()) ?? _refusal(event.command) ?? _tempoSetRefusal(event.command) ?? _mutedPlayRefusal(event.command, deps.query());
 				if (refused !== null) {
 					await _end('failed', refused);
@@ -1227,7 +1400,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 				}
 				fired[index] = true;
 				try {
-					await _setCommand(_immediate(event.command));
+					if (!(await _setCommand(_immediate(event.command)))) fired[index] = false;
 				} catch (error) {
 					fired[index] = false;
 					throw error;
@@ -1471,7 +1644,11 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 			}
 			const clock = state.decks[plan.clock.deck];
 			const downbeats = downbeatsMs(clock.beatgrid);
-			bar = barAt(downbeats, clock.position_ms) - plan.start_bar;
+			bar = holdActive && holdBar !== null ? holdBar : barAt(downbeats, clock.position_ms) - plan.start_bar;
+			if (holdActive) {
+				_refreshOverlay();
+				return;
+			}
 			const rejudge = _retireAndRejudge(() => _stepsOffTimeline(downbeats));
 			if (rejudge.length > 0) {
 				await _revokeOffTimeline(rejudge);
@@ -1608,6 +1785,9 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 			const why = deps.colorFxNoise ? deps.colorFxNoise(plan.clock.deck) : 'this page cannot tell whether its color effect can be NOISE';
 			if (why !== null) throw new Error(`noise_unavailable: ${why}, so a plan with fx_noise cannot run`);
 		}
+		if (commands.some((command) => FX_TYPES.has(command.type as string))) {
+			throw new Error(`fx_unavailable: ${FX_NOT_BUILT}, so a plan with fx_echo, fx_dry or fx_reset cannot run`);
+		}
 		const state = deps.query();
 		const clockRefusal = _clockRefusal(plan);
 		if (clockRefusal !== null) throw new Error(clockRefusal);
@@ -1654,6 +1834,15 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 			// Armed over prepare's own master command, a launch aligns to the clock deck only if it is still master.
 			const unmastered = _launchMasterRefusal(plan);
 			if (unmastered !== null) throw new Error(unmastered);
+			const clockAfterPrepare = deps.query().decks[plan.clock.deck];
+			const downbeatsAfterPrepare = downbeatsMs(clockAfterPrepare.beatgrid);
+			const nowAfterPrepare = barAt(downbeatsAfterPrepare, clockAfterPrepare.position_ms) - plan.start_bar;
+			if (nowAfterPrepare >= plan.events[0].at_bar) {
+				throw new Error(
+					`start_passed: the clock deck is at plan bar ${nowAfterPrepare.toFixed(2)}, past the first event at ${plan.events[0].at_bar}`
+				);
+			}
+			bar = nowAfterPrepare;
 		} catch (error) {
 			_stop('failed', `prepare failed: ${error instanceof Error ? error.message : String(error)}`);
 			throw error;
@@ -1710,9 +1899,20 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		if (rejudge.length > 0) await _revokeOffTimeline(rejudge);
 		if (!active()) throw new Error(`plan_failed: ${reason ?? status}`);
 		if (action === 'abort') {
+			await _releaseHoldLoop();
 			let why = 'aborted by request';
 			why = await _abortFlattenBothDecks(why);
 			await _end('aborted', why);
+		} else if (action === 'hold') {
+			if (holdActive) return { plan_id: order.id, status, bars: order.bars };
+			const clock = deps.query().decks[order.clock.deck];
+			const loop = _holdBeatLoop(order.clock.deck, clock);
+			if (loop === null) throw new Error('hold_no_loop: the clock deck has no downbeat-aligned phrase to loop');
+			await _dispatch(loop);
+			holdActive = true;
+			holdBar = bar;
+			_armHoldWatchdog();
+			if (status === 'scheduled') status = 'running';
 		} else if (action === 'finish_now') {
 			const lost = _lostTrack(deps.query());
 			if (lost !== null) {
@@ -1735,6 +1935,8 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 				throw error;
 			}
 		} else if (action === 'extend') {
+			const extendAfterHold = holdActive;
+			await _releaseHoldLoop();
 			const extra = _finite(body.bars, 'plan_amend.bars');
 			if (!Number.isInteger(extra) || extra <= 0) throw new RangeError('plan_amend.bars must be a whole number > 0');
 			const clock = deps.query().decks[order.clock.deck];
@@ -1760,17 +1962,7 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 					throw new Error(`extend_past_grid: ${extra} more bars run past the incoming deck's grid`);
 				}
 			}
-			// Once the outgoing deck's handover stop has fired, the room is already resting on the incoming deck:
-			// a longer plan would keep the clock stopped before its new last bar.
-			// Either terminal half of the handover (the incoming master promotion or the outgoing stop) ends the plan's length.
-			const handedOver = order.events.some(
-				(event, index) =>
-					fired[index] &&
-					'command' in event &&
-					((event.command.deck === order!.clock.deck && event.command.playing === false) ||
-						(event.command.type === 'master' && order!.incoming !== null && event.command.deck === order!.incoming.deck))
-			);
-			if (handedOver) throw new Error('extend_after_handover: the handover already fired, so the plan can no longer be lengthened');
+			if (_handoverStarted()) throw new Error('extend_after_handover: the handover already fired, so the plan can no longer be lengthened');
 			// Sol P1 #7594: a step sent ahead but not landed belongs to its old bar. Revoke it and mark it unfired, so it
 			// moves with the other unfired events and is scheduled again at its new bar.
 			const moving = _waiting().map((step) => step.index);
@@ -1785,10 +1977,12 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 			order = {
 				...order,
 				bars: order.bars + extra,
-				events: order.events.map((event, index) => (fired[index] ? event : { ...event, at_bar: event.at_bar + extra }))
+				events: order.events.map((event, index) =>
+					fired[index] || extendAfterHold ? event : { ...event, at_bar: event.at_bar + extra }
+				)
 			};
 		} else {
-			throw new TypeError('plan_amend.action must be abort, finish_now or extend');
+			throw new TypeError('plan_amend.action must be abort, finish_now, extend or hold');
 		}
 		return { plan_id: order.id, status, bars: order.bars };
 	}
@@ -1817,6 +2011,10 @@ export function createPlanRunner(deps: PlanDeps): PlanRunner {
 		amend,
 		mirror,
 		tick,
-		dispose: () => (disposing ??= _closeForDispose())
+		dispose: () => {
+			// A dispose nested under an in-flight dispatch must hold the bus before that tick sends anything else.
+			if (ticking && dispatchOpen) closing = true;
+			return (disposing ??= _closeForDispose());
+		}
 	};
 }

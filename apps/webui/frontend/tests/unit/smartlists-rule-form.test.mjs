@@ -191,7 +191,9 @@ test('isFormGroup narrows group vs predicate nodes', () => {
 	assert.equal(ruleForm.isFormGroup(ruleForm.createEmptyPredicate('bpm')), false);
 });
 
-test('[if] a saved rule is a top-N node [then] the form refuses to load it rather than drop the limit, [else stop].', () => {
+test('[if] a saved rule is a top-N node [then] the form loads it with its limit kept, never as a predicate, [else stop].', () => {
 	const rule = { op: 'top_n', n: 3, sort_field: 'added_date' };
-	assert.throws(() => ruleForm.astToForm(rule), /top-N rules are not editable/);
+	const form = ruleForm.astToForm(rule);
+	assert.equal(form.kind, 'top_n');
+	assert.deepEqual(ruleForm.formToAst(form), rule);
 });

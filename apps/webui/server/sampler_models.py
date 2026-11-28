@@ -1,6 +1,6 @@
 """Edge sampler wire models (request bodies and slot settings), snake_case.
 
-Spec: ``(private path)`` section 3.2 (Slot, Vector).
+Spec: ``private-path-redacted`` section 3.2 (Slot, Vector).
 Wire twin: ``apps/webui/frontend/src/lib/player/sampler/sampler-types.ts``.
 Every model forbids extra fields, so a misspelt key is a 422, never silently dropped.
 """
@@ -73,11 +73,17 @@ class SamplerVector(_Strict):
 
 
 class SlotPatch(_Strict):
-    """A slot edit: name, description and settings, each optional."""
+    """A slot edit: name, description, settings and vector, each optional.
+
+    ``vector`` saves a mix vector for the slot (any kind, a loop cue or rekordbox loop too) that the
+    listing answers in place of the capture's. The field absent keeps the saved vector; an explicit
+    ``"vector": null`` clears it, so the slot answers its original again (the capture's, else null).
+    """
 
     name: str | None = Field(default=None, max_length=NAME_MAX)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
     settings: SlotSettings | None = None
+    vector: SamplerVector | None = None
 
 
 class CaptureRequest(_Strict):

@@ -26,7 +26,6 @@ import datetime as _dt
 import hashlib
 import math
 import os
-import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -34,14 +33,11 @@ from pathlib import Path
 from typing import Any
 
 from apps.adapters.m3u import parse_m3u
+from apps.adapters.path_nfc import nfc
 from apps.open_dj import BeatGridPoint, CuePoint, OpenDjLibrary, Playlist, Track
 from apps.shared.harmonic import key_to_camelot
 
 _HOT_PADS = 8
-
-
-def _nfc(path: str) -> str:
-    return unicodedata.normalize("NFC", path)
 
 
 @dataclass(frozen=True)
@@ -127,7 +123,7 @@ def _resolve_paths(source: Path) -> tuple[Path, Path]:
 
 
 def _track_id(path: str) -> str:
-    digest = hashlib.sha256(_nfc(path).encode()).hexdigest()[:16]
+    digest = hashlib.sha256(nfc(path).encode()).hexdigest()[:16]
     return f"vdj_{digest}"
 
 
@@ -260,7 +256,9 @@ def _unix_iso8601(raw: str | None, *, file_path: str, attr: str) -> str | None:
     return _dt.datetime.fromtimestamp(seconds, _dt.UTC).isoformat()
 
 
-def _read_extensions(song: ET.Element, tags: ET.Element, infos: ET.Element, comment_el: ET.Element | None) -> dict[str, Any]:
+def _read_extensions(
+    song: ET.Element, tags: ET.Element, infos: ET.Element, comment_el: ET.Element | None
+) -> dict[str, Any]:
     file_path = song.get("FilePath") or ""
     ext: dict[str, Any] = {}
     for tag_attr, key in (
@@ -314,12 +312,9 @@ def _read_songs(
         if not file_path.strip() or "://" in file_path:
             stats.songs_streaming += 1
             continue
-        nfc_path = _nfc(file_path)
+        nfc_path = nfc(file_path)
         if nfc_path in seen_paths:
-            raise ValueError(
-                f"{database}: duplicate FilePath {file_path!r} "
-                f"(already on {seen_paths[nfc_path]!r})"
-            )
+            raise ValueError(f"{database}: duplicate FilePath {file_path!r} (already on {seen_paths[nfc_path]!r})")
         seen_paths[nfc_path] = file_path
         if not windows and _is_windows_path(file_path):
             stats.windows_paths_unresolved += 1
@@ -499,7 +494,7 @@ def _read_pois(
 
 
 def _playlist_track_id(path: str, path_to_id: dict[str, str], stats: _ReadStats) -> str:
-    key = _nfc(path)
+    key = nfc(path)
     hit = path_to_id.get(key)
     if hit is not None:
         return hit

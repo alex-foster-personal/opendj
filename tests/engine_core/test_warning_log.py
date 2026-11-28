@@ -25,7 +25,7 @@ def uvicorn_error_logger_at_default_level() -> Iterator[logging.Logger]:
 
     uvicorn.Config(log_level=...) pins logging.getLogger("uvicorn.error") at that
     level for the rest of the process; 16 tests start an in-process uvicorn, and one
-    of them ((private path)) runs at "error". Whichever
+    of them (private-path-redacted) runs at "error". Whichever
     of them the CI split seats before this file drops the uvicorn warning below,
     so the stream held 1 record where 2 were written (PR #3396, fast tier leg 1).
     The engine boots uvicorn with log_config=None and its own log level, so the

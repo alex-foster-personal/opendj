@@ -1,0 +1,9 @@
+{
+  "map_name": "DJ ?Control ?AIR(?:$|[^+\\w\\s]|\\s+[^S+\\s]|\\s+$)",
+  "map_const": "HERCULES_DJ_CONTROL_AIR_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-control-air.ts",
+  "panel_w": 350.0,
+  "panel_d": 220.0,
+  "panel_size_source": "Hercules DJ Control AIR product page, Mechanical specifications: casing 13.78 x 8.66 x 1.18 in / 35 x 22 x 3 cm (W x D x H)",
+  "display_name": "2-channel DJ controller with motion sensor"
+}

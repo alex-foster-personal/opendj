@@ -96,18 +96,20 @@ def _action_for(control: str, deck_raw: str, row: int) -> dict[str, Any] | None:
 
 
 def _shift_field(raw: str, row: int) -> bool:
-    if raw.strip() == "0":
+    text = raw.strip()
+    if text == "0":
         return False
-    elif raw.strip() == "1":
+    if text == "1":
         return True
     raise CsvMapError(f"row {row}: shift {raw!r} must be 0 or 1")
 
 
-# -----------------------------------------------------------------------------
+def _normalize_csv_row(raw: dict[str | None, str]) -> dict[str, str]:
+    return {key.strip().lower(): value for key, value in raw.items() if key is not None}
 
 
-def generate_map(csv_path: Path) -> GeneratedMap:
-    """Return the bindings the vendor CSV at ``csv_path`` describes, in file order."""
+def _read_vendor_csv_rows(csv_path: Path) -> list[dict[str, str]]:
+    """Open ``csv_path``, validate the header, and return normalized data rows."""
     with csv_path.open(encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None:
@@ -116,7 +118,23 @@ def generate_map(csv_path: Path) -> GeneratedMap:
         missing = [column for column in REQUIRED_COLUMNS if column not in header]
         if missing:
             raise CsvMapError(f"{csv_path}: missing columns {missing}")
-        rows = [{key.strip().lower(): value for key, value in raw.items() if key is not None} for raw in reader]
+        return [_normalize_csv_row(raw) for raw in reader]
+
+
+def _midi_source_key(channel: int, kind: str, number: int, shift: bool) -> tuple[int, str, int, bool]:
+    return channel, kind, number, shift
+
+
+def _action_dedup_key(action: dict[str, Any]) -> str:
+    return repr(sorted(action.items()))
+
+
+# -----------------------------------------------------------------------------
+
+
+def generate_map(csv_path: Path) -> GeneratedMap:
+    """Return the bindings the vendor CSV at ``csv_path`` describes, in file order."""
+    rows = _read_vendor_csv_rows(csv_path)
     bindings: list[dict[str, Any]] = []
     unsupported: list[UnsupportedRow] = []
     seen_sources: dict[tuple[int, str, int, bool], int] = {}
@@ -133,7 +151,7 @@ def generate_map(csv_path: Path) -> GeneratedMap:
         channel = _int_field(row["channel"], "channel", row_number, 1, 16)
         number = _int_field(row["number"], "number", row_number, 0, 127)
         shift = _shift_field(row["shift"], row_number)
-        source_key = (channel, kind, number, shift)
+        source_key = _midi_source_key(channel, kind, number, shift)
         if source_key in seen_sources:
             raise CsvMapError(f"row {row_number}: same MIDI source as row {seen_sources[source_key]}")
         seen_sources[source_key] = row_number
@@ -141,7 +159,7 @@ def generate_map(csv_path: Path) -> GeneratedMap:
         if action is None:
             unsupported.append(UnsupportedRow(row=row_number, control=control))
             continue
-        action_key = (repr(sorted(action.items())), shift)
+        action_key = (_action_dedup_key(action), shift)
         if action_key in seen_actions:
             raise CsvMapError(f"row {row_number}: same control as row {seen_actions[action_key]}")
         seen_actions[action_key] = row_number

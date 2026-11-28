@@ -4,6 +4,7 @@
 	 * $lib/settings/open-in-browser; this component only fetches, renders and
 	 * acts. Agent twins: `opendj open browser`, GET /api/v1/ui-url.
 	 */
+	import { copyText } from '$lib/clipboard';
 	import { onMount } from 'svelte';
 	import { getUiUrl } from '$lib/api';
 	import { nativeShellKind, openExternal } from '$lib/shell/native-shell';
@@ -49,7 +50,7 @@
 	async function copyAddress(url: string): Promise<void> {
 		actionError = null;
 		try {
-			await navigator.clipboard.writeText(url);
+			await copyText(url);
 			copied = true;
 		} catch (exc) {
 			actionError = `Could not copy: ${exc instanceof Error ? exc.message : String(exc)}`;

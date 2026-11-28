@@ -9,7 +9,9 @@
 //    the saved audio engine choice when there is one.
 // 2. Expose `window.opendjShell`, the native features the UI needs
 //    (folder picker, open in browser, exit/relaunch, updater, CoreAudio list,
-//    since version 2 the Spotify side player) and the audio engine choice it
+//    since version 2 the Spotify side player, since version 4 window capture,
+//    since version 6 OJ's SoundCloud window)
+//    and the audio engine choice it
 //    saves to disk. The main process re-checks the calling frame's origin on
 //    every call.
 //
@@ -70,7 +72,7 @@ if (init !== null) {
 
 	contextBridge.exposeInMainWorld('opendjShell', {
 		kind: 'electron',
-		version: 3,
+		version: 7,
 		pickFolder: (options?: { title?: string }): Promise<string | null> =>
 			ipcRenderer.invoke('opendj:pick-folder', { title: options?.title }),
 		openExternal: (url: string): Promise<void> => ipcRenderer.invoke('opendj:open-external', String(url)),
@@ -121,6 +123,29 @@ if (init !== null) {
 				ipcRenderer.removeListener('opendj:update-progress', listener);
 			}
 		},
-		listCoreAudioOutputs: (): Promise<unknown[]> => ipcRenderer.invoke('opendj:list-coreaudio-outputs')
+		listCoreAudioOutputs: (): Promise<unknown[]> => ipcRenderer.invoke('opendj:list-coreaudio-outputs'),
+		// Version 4: save what this window shows (agent `opendj capture`). The
+		// request is passed through untouched; the main process checks it.
+		capture: (request: unknown): Promise<unknown> => ipcRenderer.invoke('opendj:capture', request),
+		// Version 5: the system clipboard, written by the main process (CLIP-16556).
+		clipboard: {
+			writeText: (text: string): Promise<void> => ipcRenderer.invoke('opendj:clipboard-write', String(text))
+		},
+		// Version 6: engine supervision state, so the page can show "backend restarting"
+		// and hold writes while the shell restarts the engine (ENGINE-SUPERVISE-BACKOFF).
+		engine: {
+			current: (): Promise<unknown> => ipcRenderer.invoke('opendj:engine-state'),
+			onState: (listener: (state: unknown) => void): (() => void) => {
+				const wrapper = (_event: unknown, state: unknown): void => {
+					if (typeof listener === 'function') listener(state);
+				};
+				ipcRenderer.on('opendj:engine-state', wrapper);
+				return () => {
+					ipcRenderer.removeListener('opendj:engine-state', wrapper);
+				};
+			}
+		},
+		// Version 7: one step in OJ's SoundCloud window (SC-16798). The main process checks it.
+		soundcloudBrowser: (request: unknown): Promise<unknown> => ipcRenderer.invoke('opendj:soundcloud-browser', request)
 	});
 }

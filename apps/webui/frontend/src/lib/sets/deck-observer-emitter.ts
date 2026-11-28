@@ -16,7 +16,7 @@
  * every second it already reported banked in sqlite. This module therefore
  * samples on a timer and never tries to detect "a track started"; deciding
  * what was played is the server's job, and filtering what counts as played
- * is a read-time question ((private path)).
+ * is a read-time question (private-path-redacted).
  *
  * WHY IT ONLY READS performance-ipc
  * `queryPerformanceState()` is the one existing source of truth for deck

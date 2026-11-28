@@ -1,5 +1,5 @@
 {
-  "description": "Trust anchor for the REVIEW-13 author-marker captures. Each file is a verbatim commit message from this repo, read with git log -1 --format=%B. Tests verify these checksums BEFORE parsing (pattern follows (private path)).",
+  "description": "Trust anchor for the REVIEW-13 author-marker captures. Each file is a verbatim commit message from this repo, read with git log -1 --format=%B. Tests verify these checksums BEFORE parsing (pattern follows private-path-redacted).",
   "captured": "Wed 7 Oct 2026",
   "regenerate": "git log -1 --format=%B <sha> > <file>, then recompute this entry. Never hand-edit a message to make a test pass.",
   "files": {

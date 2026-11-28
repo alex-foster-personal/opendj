@@ -2,25 +2,47 @@
  * Beat FX ROLL DSP core (issue #9793): records the input from ON for one beat division,
  * repeats it with a seam crossfade, blends dry and roll via LEVEL/DEPTH.
  *
- * Spec: `(private path)` sections 3-4.
+ * Spec: `private-path-redacted` sections 3-4.
  * Mimicked: Pioneer DJM-900NXS2 Operating Instructions pp. 16-17; rekordbox 7.2.8 manual
  * pp. 177-178 (LEVEL/DEPTH endpoints).
  *
  * Block host only: callers invoke `render()` per 128-frame quantum; zero added latency;
  * one stereo buffer allocated at ON (or when a longer division needs it); `render()`
  * allocates nothing. Host registration is #9794; panel is family 01; harness is #9774.
+ *
+ * TRIPLET ROLL (issue #10231): with `triplet` on the kernel takes the unit's triplet set
+ * (1/12 to 12/3 beats, "based on 3 beats"); mimicked: Pioneer DJ DJM-A9 manual p. 56.
+ *
+ * VARIANTS (issue #10087): with `readVariant` the kernel takes its level law from
+ * `variant_roll_level_law` (at the next LEVEL/DEPTH move) and its repeat seam edge from
+ * `variant_roll_seam_edge` (from the next repeat). Without it the kernel is unchanged.
  */
 import { BEAT_FX_MAX_BPM, BEAT_FX_MIN_BPM } from './beat-fx';
+import { TRIPLET_CYCLE_BEATS } from './mod-fx-lfo';
+import {
+	ROLL_LEVEL_LAW_VARIANT,
+	ROLL_SEAM_EDGE_MS,
+	ROLL_SEAM_EDGE_VARIANT,
+	type RollSeamEdge
+} from './roll-variants';
+import { onVariantChange } from './variant-prefs';
+
+export { ROLL_LEVEL_LAW_VARIANT, ROLL_SEAM_EDGE_MS, ROLL_SEAM_EDGE_VARIANT, type RollSeamEdge };
 
 /** Effect name; Rust engine mode refuses it by this name. */
 export const ROLL_FX_EFFECT = 'roll' as const;
 export const ROLL_FX_LABEL = 'ROLL';
 export const ROLL_FX_DIVISIONS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16] as const;
-export type RollFxDivision = (typeof ROLL_FX_DIVISIONS)[number];
-export const ROLL_FX_DEFAULT_DIVISION: RollFxDivision = 1 / 4;
+export type RollFxDupleDivision = (typeof ROLL_FX_DIVISIONS)[number];
+/** TRIPLET ROLL divisions: the same array as `BEAT_FX_TRIPLET_BEATS` (taken from its source to skip an import cycle). */
+export const ROLL_FX_TRIPLET_DIVISIONS = TRIPLET_CYCLE_BEATS;
+export type RollFxTripletDivision = (typeof ROLL_FX_TRIPLET_DIVISIONS)[number];
+export type RollFxDivision = RollFxDupleDivision | RollFxTripletDivision;
+export const ROLL_FX_DEFAULT_DIVISION: RollFxDupleDivision = 1 / 4;
+export const ROLL_FX_DEFAULT_TRIPLET_DIVISION: RollFxTripletDivision = 1 / 3;
 
-/** hold-3db from export VARIANTS is calibration-only (#9846); not implemented here. */
-export const ROLL_FX_LEVEL_LAWS = ['equal-gain', 'equal-power'] as const;
+/** dry-held is the shipped third law (#10087); hold-3db stays export-only (#9846, #16980). */
+export const ROLL_FX_LEVEL_LAWS = ['equal-gain', 'equal-power', 'dry-held'] as const;
 export type RollFxLevelLaw = (typeof ROLL_FX_LEVEL_LAWS)[number];
 /** Anchor until roll-slip-8 calibration (#9846) locks it; matches ANCHOR level-law in export script. */
 export const ROLL_FX_DEFAULT_LEVEL_LAW: RollFxLevelLaw = 'equal-power';
@@ -44,16 +66,52 @@ export function rollLevelGains(law: RollFxLevelLaw, depth: number): [number, num
 		const angle = depth * (Math.PI / 2);
 		return [Math.cos(angle), Math.sin(angle)];
 	}
+	if (law === 'dry-held') {
+		// Same house law as STUTTER dry-held: dry full to the centre while the roll adds.
+		return [Math.min(1, 2 * (1 - depth)), Math.min(1, 2 * depth)];
+	}
 	return [1 - depth, depth];
 }
 
-export function parseRollDivision(v: unknown): RollFxDivision {
-	for (let i = 0; i < ROLL_FX_DIVISIONS.length; i += 1) {
-		if (v === ROLL_FX_DIVISIONS[i]) return ROLL_FX_DIVISIONS[i];
+const SEAM_EDGES = Object.keys(ROLL_SEAM_EDGE_MS) as RollSeamEdge[];
+
+export function parseRollSeamEdge(v: unknown): RollSeamEdge {
+	for (let i = 0; i < SEAM_EDGES.length; i += 1) {
+		if (v === SEAM_EDGES[i]) return SEAM_EDGES[i];
 	}
-	throw new RangeError(
-		`roll division ${String(v)} is not one of 1/16, 1/8, 1/4, 1/2, 1, 2, 4, 8, 16 beats`
-	);
+	throw new RangeError(`roll seam edge ${String(v)} is not one of ${SEAM_EDGES.join(', ')}`);
+}
+
+/** Repeat seam length in frames for an edge: 0 for hard. */
+export function rollSeamFrames(edge: RollSeamEdge, sampleRate: number): number {
+	return Math.round((ROLL_SEAM_EDGE_MS[edge] * sampleRate) / 1000);
+}
+
+/** Raised-cosine weight of the new repeat's head at `phase` frames into a seam of `seamFrames`. */
+export function rollSeamWeight(phase: number, seamFrames: number): number {
+	if (seamFrames === 0 || phase >= seamFrames) return 1;
+	return 0.5 - 0.5 * Math.cos((Math.PI * phase) / seamFrames);
+}
+
+const TRIPLET_NAMES = '1/12, 1/6, 1/3, 2/3, 4/3, 8/3, 4';
+
+/** The set is chosen by `triplet`, never by membership: 4 beats is in both. */
+export function parseRollDivision(v: unknown, triplet = false): RollFxDivision {
+	const set: readonly RollFxDivision[] = triplet ? ROLL_FX_TRIPLET_DIVISIONS : ROLL_FX_DIVISIONS;
+	for (let i = 0; i < set.length; i += 1) {
+		if (v === set[i]) return set[i];
+	}
+	if (!triplet) {
+		throw new RangeError(
+			`roll division ${String(v)} is not one of 1/16, 1/8, 1/4, 1/2, 1, 2, 4, 8, 16 beats`
+		);
+	}
+	if ((ROLL_FX_DIVISIONS as readonly unknown[]).includes(v)) {
+		throw new RangeError(
+			`roll division ${String(v)} is a duple division; triplet roll takes ${TRIPLET_NAMES} beats`
+		);
+	}
+	throw new RangeError(`roll triplet division ${String(v)} is not one of ${TRIPLET_NAMES} beats`);
 }
 
 export function rollFxRustRefusal(deck: string): string {
@@ -67,20 +125,26 @@ export interface RollFxKernelOptions {
 	levelLaw?: RollFxLevelLaw;
 	xfadeFrames?: 128 | 256 | 512;
 	division?: RollFxDivision;
+	/** TRIPLET ROLL: `division` is read from the triplet set. Absent is false. */
+	triplet?: boolean;
 	depth?: number;
 	engine?: 'web-audio' | 'rust';
+	/** Variant reader (issue #10087); level law and seam edge come from it. Excludes `levelLaw`. */
+	readVariant?: (id: string) => string;
 }
 
 export type RollFxState = 'off' | 'capturing' | 'playing' | 'releasing';
 
 export interface RollFxKernel {
 	setEngaged(on: boolean): void;
-	setDivision(beats: RollFxDivision): void;
+	/** `triplet` defaults to the current mode; flipping it while on re-records. */
+	setDivision(beats: RollFxDivision, triplet?: boolean): void;
 	setDepth(x: number): void;
 	render(inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array): void;
 	readonly latencyFrames: 0;
 	readonly state: RollFxState;
 	readonly division: RollFxDivision;
+	readonly triplet: boolean;
 	readonly repeatFrames: number;
 	readonly bufferFrames: number;
 	readonly allocations: number;
@@ -94,8 +158,8 @@ function assertDepth(x: number): void {
 }
 
 function assertLevelLaw(law: unknown): RollFxLevelLaw {
-	if (law === 'equal-gain' || law === 'equal-power') return law;
-	throw new RangeError(`levelLaw must be equal-gain or equal-power, got ${String(law)}`);
+	if (law === 'equal-gain' || law === 'equal-power' || law === 'dry-held') return law;
+	throw new RangeError(`levelLaw must be equal-gain, equal-power or dry-held, got ${String(law)}`);
 }
 
 function assertXfade(x: unknown): 128 | 256 | 512 {
@@ -121,9 +185,39 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 		throw new Error(`ROLL on deck ${deck}: no tempo source`);
 	}
 	const beatSecondsFn: () => number | null = beatSecondsRaw;
-	const levelLaw = assertLevelLaw(opts.levelLaw ?? ROLL_FX_DEFAULT_LEVEL_LAW);
+	const readVariant = opts.readVariant;
+	if (readVariant !== undefined && typeof readVariant !== 'function') {
+		throw new RangeError('roll fx kernel: readVariant must be a function');
+	}
+	if (readVariant !== undefined && opts.levelLaw !== undefined) {
+		throw new RangeError('roll fx kernel: pass levelLaw or readVariant, not both');
+	}
+	const variantMode = readVariant !== undefined;
+	let levelLaw = assertLevelLaw(
+		readVariant
+			? readVariant(ROLL_LEVEL_LAW_VARIANT.id)
+			: (opts.levelLaw ?? ROLL_FX_DEFAULT_LEVEL_LAW)
+	);
 	const xfadeFrames = assertXfade(opts.xfadeFrames ?? ROLL_FX_XFADE_FRAMES);
-	let division = parseRollDivision(opts.division ?? ROLL_FX_DEFAULT_DIVISION);
+	// Legacy: the seam is a linear crossfade over xfadeFrames. Variant: raised cosine per edge.
+	const seamLinear = !variantMode;
+	let seamFrames = readVariant
+		? rollSeamFrames(parseRollSeamEdge(readVariant(ROLL_SEAM_EDGE_VARIANT.id)), sampleRate)
+		: xfadeFrames;
+	/** Tail reserve past the repeat: covers the longest edge so switching never reallocates. */
+	const seamReserve = variantMode
+		? Math.max(xfadeFrames, rollSeamFrames('edge-3ms', sampleRate))
+		: xfadeFrames;
+	let pendingSeamFrames = -1;
+	let pendingLevelLaw: RollFxLevelLaw | null = null;
+	if (opts.triplet !== undefined && typeof opts.triplet !== 'boolean') {
+		throw new RangeError(`triplet must be a boolean, got ${String(opts.triplet)}`);
+	}
+	let triplet = opts.triplet === true;
+	let division = parseRollDivision(
+		opts.division ?? (triplet ? ROLL_FX_DEFAULT_TRIPLET_DIVISION : ROLL_FX_DEFAULT_DIVISION),
+		triplet
+	);
 	assertDepth(opts.depth ?? ROLL_FX_DEFAULT_DEPTH);
 	let depth = opts.depth ?? ROLL_FX_DEFAULT_DEPTH;
 	let depthTarget = depth;
@@ -155,6 +249,7 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 	let releasePhase = 0;
 	let pendingCapture = false;
 	let pendingDiv: RollFxDivision | null = null;
+	let pendingTriplet = false;
 	let pendingBeatSec = 0;
 	let pendingBufL: Float32Array | null = null;
 	let pendingBufR: Float32Array | null = null;
@@ -177,7 +272,7 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 
 	function ensureBuffer(bs: number, div: RollFxDivision, extraPair: boolean): void {
 		const L = computeRepeatFrames(bs, div);
-		const need = Math.ceil(L) + xfadeFrames + 2;
+		const need = Math.ceil(L) + seamReserve + 2;
 		if (!bufL || bufL.length < need) {
 			bufL = new Float32Array(need);
 			bufR = new Float32Array(need);
@@ -218,7 +313,16 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 		repeatFrames = 0;
 	}
 
+	/** A seam edge change lands only where a repeat starts, never mid-repeat. */
+	function adoptPendingSeam(): void {
+		if (pendingSeamFrames >= 0) {
+			seamFrames = pendingSeamFrames;
+			pendingSeamFrames = -1;
+		}
+	}
+
 	function beginCapturing(bs: number, div: RollFxDivision): void {
+		adoptPendingSeam();
 		ensureBuffer(bs, div, false);
 		state = 'capturing';
 		capPos = 0;
@@ -239,6 +343,9 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 		get division() {
 			return division;
 		},
+		get triplet() {
+			return triplet;
+		},
 		get repeatFrames() {
 			return repeatFrames;
 		},
@@ -255,7 +362,7 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 				if (state === 'capturing' || state === 'playing') return;
 				if (state === 'releasing') {
 					const bs = readBeatSeconds();
-					const need = Math.ceil(computeRepeatFrames(bs, division)) + xfadeFrames + 2;
+					const need = Math.ceil(computeRepeatFrames(bs, division)) + seamReserve + 2;
 					if (!bufL || bufL.length < need) {
 						pendingBufL = new Float32Array(need);
 						pendingBufR = new Float32Array(need);
@@ -284,30 +391,56 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 					return;
 				}
 				if (state === 'releasing') {
+					// A repeated OFF keeps the fade already under way: restarting it
+					// would jump the wet level back up (#9793 review).
 					if (releaseReason !== 'off') {
 						releaseReason = 'off';
+						releaseLeft = xfadeFrames;
 					}
-					releaseLeft = xfadeFrames;
 				}
 			}
 		},
 
-		setDivision(beats: RollFxDivision): void {
+		setDivision(beats: RollFxDivision, nextTriplet: boolean = triplet): void {
 			if (disposed) throw new Error('roll fx kernel disposed');
-			const d = parseRollDivision(beats);
-			if (d === division && state !== 'off') return;
+			if (typeof nextTriplet !== 'boolean') {
+				throw new RangeError(`triplet must be a boolean, got ${String(nextTriplet)}`);
+			}
+			const d = parseRollDivision(beats, nextTriplet);
+			if (d === division && nextTriplet === triplet && state !== 'off') return;
 			if (state === 'off') {
 				division = d;
+				triplet = nextTriplet;
 				return;
 			}
 			if (state === 'capturing') {
 				const bs = readBeatSeconds();
 				division = d;
+				triplet = nextTriplet;
 				beginCapturing(bs, d);
 				return;
 			}
 			if (state === 'releasing' && releaseReason === 'off') {
 				division = d;
+				triplet = nextTriplet;
+				if (pendingCapture) {
+					// The pending re-ON captures at the NEW division, so size its
+					// buffer for it as setEngaged(true) does; a buffer sized for the
+					// old division would be written past (#9793 review: NaN output).
+					const bs = readBeatSeconds();
+					const need = Math.ceil(computeRepeatFrames(bs, d)) + seamReserve + 2;
+					if (bufL && bufL.length >= need) {
+						if (pendingBufL && pendingBufL.length < need) {
+							pendingBufL = null;
+							pendingBufR = null;
+						}
+					} else if (!pendingBufL || pendingBufL.length < need) {
+						pendingBufL = new Float32Array(need);
+						pendingBufR = new Float32Array(need);
+						allocations += 1;
+					}
+					pendingBeatSec = bs;
+				}
 				return;
 			}
 			if (state === 'playing' || state === 'releasing') {
@@ -325,13 +458,14 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 					throw err;
 				}
 				const Lnew = computeRepeatFrames(bs, d);
-				const need = Math.ceil(Lnew) + xfadeFrames + 2;
+				const need = Math.ceil(Lnew) + seamReserve + 2;
 				if (!bufL || bufL.length < need) {
 					pendingBufL = new Float32Array(need);
 					pendingBufR = new Float32Array(need);
 					allocations += 1;
 				}
 				pendingDiv = d;
+				pendingTriplet = nextTriplet;
 				pendingBeatSec = bs;
 				releaseReason = 'division';
 				releaseLeft = xfadeFrames;
@@ -345,7 +479,12 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 			assertDepth(x);
 			const prevTarget = depthTarget;
 			depthTarget = x;
-			if (x === prevTarget && depthRampLeft === 0) return;
+			const lawAdopted = pendingLevelLaw !== null;
+			if (pendingLevelLaw !== null) {
+				levelLaw = pendingLevelLaw;
+				pendingLevelLaw = null;
+			}
+			if (!lawAdopted && x === prevTarget && depthRampLeft === 0) return;
 			startDepthRamp();
 		},
 
@@ -392,6 +531,7 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 					capPos += 1;
 
 					if (capPos >= L && state === 'capturing') {
+						adoptPendingSeam();
 						state = 'playing';
 						phase = capPos - L;
 						entryXfadeLeft = X;
@@ -418,9 +558,11 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 							const div = pendingDiv;
 							pendingDiv = null;
 							division = div;
+							triplet = pendingTriplet;
 							repeatFrames = div * pendingBeatSec * sampleRate;
-							capTailTarget = Math.ceil(repeatFrames) + xfadeFrames + 2;
+							capTailTarget = Math.ceil(repeatFrames) + seamReserve + 2;
 							bufferFrames = capTailTarget;
+							adoptPendingSeam();
 							state = 'capturing';
 							capPos = 0;
 							phase = 0;
@@ -436,8 +578,9 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 								pendingBufR = null;
 							}
 							repeatFrames = division * pendingBeatSec * sampleRate;
-							capTailTarget = Math.ceil(repeatFrames) + xfadeFrames + 2;
+							capTailTarget = Math.ceil(repeatFrames) + seamReserve + 2;
 							bufferFrames = capTailTarget;
+							adoptPendingSeam();
 							state = 'capturing';
 							capPos = 0;
 							phase = 0;
@@ -468,9 +611,11 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 						}
 						let wetL = hL;
 						let wetR = hR;
-						if (playPhase < X) {
+						if (playPhase < seamFrames) {
 							const tailPos = playPhase + L;
-							const tSeam = playPhase / X;
+							const tSeam = seamLinear
+								? playPhase / seamFrames
+								: rollSeamWeight(playPhase, seamFrames);
 							const ti0 = Math.floor(tailPos);
 							const tfrac = tailPos - ti0;
 							const ti1 = ti0 + 1;
@@ -521,9 +666,9 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 					}
 					let wetL = hL;
 					let wetR = hR;
-					if (phase < X) {
+					if (phase < seamFrames) {
 						const tailPos = phase + L;
-						const tSeam = phase / X;
+						const tSeam = seamLinear ? phase / seamFrames : rollSeamWeight(phase, seamFrames);
 						const ti0 = Math.floor(tailPos);
 						const tfrac = tailPos - ti0;
 						const ti1 = ti0 + 1;
@@ -534,7 +679,10 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 					}
 
 					phase += 1;
-					if (phase >= L) phase -= L;
+					if (phase >= L) {
+						phase -= L;
+						adoptPendingSeam();
+					}
 
 					const copyDry = gd === 1 && gw === 0 && entryXfadeLeft === 0 && depthRampLeft === 0;
 
@@ -580,8 +728,21 @@ export function createRollFxKernel(opts: RollFxKernelOptions): RollFxKernel {
 			disposed = true;
 			state = 'off';
 			releaseBuffers();
+			unsubLevelLaw();
+			unsubSeamEdge();
 		}
 	};
+
+	const unsubLevelLaw = variantMode
+		? onVariantChange(ROLL_LEVEL_LAW_VARIANT.id, (_id, _from, to) => {
+				pendingLevelLaw = assertLevelLaw(to);
+			})
+		: () => {};
+	const unsubSeamEdge = variantMode
+		? onVariantChange(ROLL_SEAM_EDGE_VARIANT.id, (_id, _from, to) => {
+				pendingSeamFrames = rollSeamFrames(parseRollSeamEdge(to), sampleRate);
+			})
+		: () => {};
 
 	fillGains(depth);
 	return kernel;

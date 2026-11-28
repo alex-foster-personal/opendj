@@ -519,6 +519,64 @@ def test_rollback_leaves_a_replaced_file_untouched(
 
 
 @pinned_handles
+def test_parent_swapped_for_real_dir_raises_destination_changed(
+    snapshot: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] made parent dir swapped mid-restore [then] destination_changed, [else stop]."""
+    dest = tmp_path / "RESTORE-TARGET"
+    real = sr._Tree.create_file
+    swapped = {"done": False}
+
+    def swap_then_create(self: sr._Tree, rel: str) -> int:
+        if not swapped["done"] and rel.startswith("Contents/"):
+            swapped["done"] = True
+            (dest / "Contents").rename(dest / "Contents-moved")
+            (dest / "Contents").mkdir()
+        return real(self, rel)
+
+    monkeypatch.setattr(sr._Tree, "create_file", swap_then_create)
+    with pytest.raises(sr.RestoreError) as exc:
+        sr.restore_snapshot(snapshot, dest)
+    assert exc.value.code == "destination_changed"
+    assert "Contents" in exc.value.message
+    assert list((dest / "Contents").iterdir()) == []
+    assert not any(p.is_file() for p in (dest / "Contents-moved").rglob("*"))
+
+
+@pinned_handles
+def test_rollback_reports_cleanup_incomplete_on_restore_error(
+    snapshot: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] made file replaced before RestoreError [then] cleanup_incomplete set, [else stop]."""
+    dest = tmp_path / "RESTORE-TARGET"
+    first = "Contents/Artist A/Album 1/01 Opener.mp3"
+    real = sr._copy_exclusive
+    calls = {"n": 0}
+
+    def copy_then_interfere(source: Path, tree: sr._Tree, sha: str, rel: str) -> int:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            (dest / first).rename(dest / "moved-copy.mp3")
+            (dest / first).write_bytes(b"not ours")
+            raise sr.RestoreError(
+                "snapshot_changed",
+                f"{rel} changed while it was restored",
+                [{"path": rel, "reason": "sha256 changed"}],
+            )
+        return real(source, tree, sha, rel)
+
+    monkeypatch.setattr(sr, "_copy_exclusive", copy_then_interfere)
+    with pytest.raises(sr.RestoreError) as exc:
+        sr.restore_snapshot(snapshot, dest)
+    assert exc.value.code == "snapshot_changed"
+    assert exc.value.extra["cleanup_incomplete"]
+    left = {e["path"] for e in exc.value.extra["cleanup_incomplete"]}
+    assert first in left
+    assert (dest / first).read_bytes() == b"not ours"
+    assert (dest / "moved-copy.mp3").is_file()
+
+
+@pinned_handles
 def test_open_handles_stay_bounded_by_depth(snapshot: Path, tmp_path: Path) -> None:
     """[if] a snapshot has more dirs than the fd limit [then] restore still succeeds, [else stop]."""
     resource = pytest.importorskip("resource")

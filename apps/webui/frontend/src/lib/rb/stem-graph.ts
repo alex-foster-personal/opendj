@@ -45,6 +45,7 @@ import type {
 	StemLayout
 } from '$lib/rb/stem-types';
 import { STEM_CONTROL_IDS } from '$lib/rb/stem-types';
+import { filterParamsFromKnob } from '$lib/rb/audio-engine-guards';
 import type { PcmHandoff } from '$lib/rb/stretch-pcm-handoff';
 
 export type {
@@ -223,17 +224,20 @@ function _validateControls(controls: StemControls): void {
 			throw new TypeError(`stem controls.${stem} must be an object`);
 		}
 		// STEMPERF-11663: fx_send is optional at runtime (missing = 0) so older
-		// snapshots and {muted, solo, gain} literals stay valid.
-		_exactKeys(
-			`stem controls.${stem}`,
-			state,
-			'fx_send' in state ? ['muted', 'solo', 'gain', 'fx_send'] : ['muted', 'solo', 'gain']
-		);
+		// snapshots and {muted, solo, gain} literals stay valid; filter likewise (missing = 0.5).
+		_exactKeys(`stem controls.${stem}`, state, [
+			'muted',
+			'solo',
+			'gain',
+			...('fx_send' in state ? ['fx_send'] : []),
+			...('filter' in state ? ['filter'] : [])
+		]);
 		if (typeof state.muted !== 'boolean' || typeof state.solo !== 'boolean') {
 			throw new TypeError(`stem controls.${stem} mute/solo values must be boolean`);
 		}
 		assertUnitRange(`stem controls.${stem}.gain`, state.gain);
 		if (state.fx_send !== undefined) assertUnitRange(`stem controls.${stem}.fx_send`, state.fx_send);
+		if (state.filter !== undefined) assertUnitRange(`stem controls.${stem}.filter`, state.filter);
 	}
 }
 
@@ -457,6 +461,9 @@ export class AlignedStemDeckProcessor {
 	/** STEMPERF-11663: per-part FX sends, tapped from the processor in parallel
 	 * with the part gain (pre-fader): mute, solo and gain gate only the dry path. */
 	readonly #sends: Partial<Record<StemPart, GainNode>>;
+	/** Per-part filter (channel FILTER law), made on first use and wired between the
+	 * processor and the part gain only outside the dead zone. */
+	readonly #filters = new Map<StemPart, BiquadFilterNode>();
 	readonly #latencySec: number;
 	readonly #layout: StemLayout;
 	readonly #parts: readonly StemPart[];
@@ -518,7 +525,7 @@ export class AlignedStemDeckProcessor {
 			const built = await Promise.allSettled(
 				parts.map(async (part) => {
 					// AUDIOLIVE-17: the last moment this thread can read the part. ~30 ms
-					// per 6 min part ((private path)), so it is scanned
+					// per 6 min part (private-path-redacted), so it is scanned
 					// in yielding slices: a live upgrade must not hold Class A controls.
 					envelopes[part] = await scanEnvelope(buffers[part] as AudioBuffer);
 					let processor: StretchDeckProcessor;
@@ -638,9 +645,54 @@ export class AlignedStemDeckProcessor {
 			} catch (error) {
 				failures.push(error);
 			}
+			try {
+				this.#filters.get(part)?.disconnect();
+			} catch (error) {
+				failures.push(error);
+			}
 		}
 		if (failures.length === 1) throw failures[0];
 		if (failures.length > 1) throw new AggregateError(failures, 'stem graph disconnect failed');
+	}
+
+	/** Set one part's filter (0..1, channel FILTER law). Inside the dead zone the part
+	 * plays processor -> gain with no filter in the path; outside it the part's biquad
+	 * sits between them as a lowpass or highpass. The FX send stays tapped pre-filter. */
+	setPartFilter(part: StemPart, value: number): void {
+		if (!this.#parts.includes(part)) {
+			throw new TypeError(`stem filter: part ${String(part)} is not in layout ${this.#layout}`);
+		}
+		if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+			throw new RangeError(`stem filter for part ${part} must be finite in 0..1, got ${String(value)}`);
+		}
+		const processor = this.#processors[part];
+		const gain = this.#gains[part];
+		const send = this.#sends[part];
+		if (processor === undefined || gain === undefined || send === undefined) {
+			throw new Error(`stem filter: part ${part} has no graph`);
+		}
+		const params = filterParamsFromKnob(value);
+		const active = params.lpWetGain > 0 || params.hpWetGain > 0;
+		let filter = this.#filters.get(part);
+		if (!active) {
+			if (filter === undefined) return;
+			this.#filters.delete(part);
+			processor.disconnect();
+			filter.disconnect();
+			processor.connect(gain);
+			processor.connect(send);
+			return;
+		}
+		const fresh = filter === undefined;
+		filter ??= this.#context.createBiquadFilter();
+		filter.type = params.lpWetGain > 0 ? 'lowpass' : 'highpass';
+		filter.frequency.value = params.lpWetGain > 0 ? params.lpHz : params.hpHz;
+		if (!fresh) return;
+		this.#filters.set(part, filter);
+		processor.disconnect();
+		processor.connect(filter);
+		processor.connect(send);
+		filter.connect(gain);
 	}
 
 	async dispose(): Promise<void> {
@@ -653,6 +705,11 @@ export class AlignedStemDeckProcessor {
 			}
 			try {
 				this.#sends[part]?.disconnect();
+			} catch (error) {
+				failures.push(error);
+			}
+			try {
+				this.#filters.get(part)?.disconnect();
 			} catch (error) {
 				failures.push(error);
 			}

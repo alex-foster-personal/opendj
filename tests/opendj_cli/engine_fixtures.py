@@ -60,7 +60,7 @@ def _add_test_health_route(app: Any, boot_id: str) -> None:
         # legacy handler without awaiting it returns a coroutine, and
         # `.model_dump()` on that raises AttributeError -- which the CLI
         # then reports as a dead/erroring engine rather than real health
-        # data ((private path), test_cli_*).
+        # data (tests/opendj_cli/test_engine_identity.py, test_cli_*).
         base = await legacy_health(request, backend)
         return EngineHealthOut(
             **base.model_dump(),

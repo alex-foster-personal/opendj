@@ -3,7 +3,7 @@
 Part 9 of issue #4456 turns Trunk's formatters on. `trunk fmt` agrees byte for byte with the pinned
 formatters only while trunk.yaml names the same versions and flags the repo pins elsewhere: shfmt in
 scripts/format_proof_shell.py, ruff in ops/quality/requirements.txt, prettier and its svelte plugin in
-apps/webui/frontend/package.json. Measured agreement: (private path) round 12.
+apps/webui/frontend/package.json. Measured agreement: private-path-redacted round 12.
 
 Regression lines:
   - if trunk's shfmt version is not format_proof_shell's pin, or its run command is not shfmt -w -i 4 -ci, then broken

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 529897,
+  "measured_with_pr": 530203,
+  "sha": "b31b6ae961",
+  "date": "Fri 20 Nov 2026",
+  "reason": "branch af--uxreview--artwork-unload-arm grows the performance surface; measured +306 B gzip over main by the PR's CI build; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

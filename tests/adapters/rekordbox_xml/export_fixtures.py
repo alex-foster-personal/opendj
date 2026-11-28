@@ -134,3 +134,38 @@ def add_projection(db: Path, sid: str, field: str, value: object, status: str) -
             (sid, field, value if status == "ok" else None, status, None if status == "ok" else "test", NOW),
         )
     conn.close()
+
+
+def add_set(db: Path, parent: str, name: str, ids: list[str]) -> int:
+    """Synthetic saved snapshot, created only on a disposable writable test DB."""
+    from apps.shared.playlist_sets.schema import apply_playlist_set_migrations
+
+    conn = state_db.open_rw(db, apply_schema=False)
+    apply_playlist_set_migrations(conn)
+    with conn:
+        cursor = conn.execute(
+            "INSERT INTO playlist_sets(playlist_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (parent, name, NOW, NOW),
+        )
+        assert cursor.lastrowid is not None
+        sid = cursor.lastrowid
+        conn.executemany(
+            "INSERT INTO playlist_set_entries(set_id, stable_id, position) VALUES (?, ?, ?)",
+            [(sid, track, pos) for pos, track in enumerate(ids)],
+        )
+    conn.close()
+    return sid
+
+
+def make_set_library(tmp_path: Path) -> tuple[Path, list[str]]:
+    """Synthetic golden scenario: each set differs from its parent's order."""
+    db = make_db(tmp_path)
+    ids = add_tracks(db, 3)
+    add_node(db, "p", "P", "playlist", None, 0)
+    add_members(db, "p", [ids[1], ids[0]])
+    add_set(db, "p", "Fri", [ids[2], ids[1]])
+    add_set(db, "p", "Sat", [ids[0], ids[2]])
+    add_node(db, "s", "Legacy", "set", "p", 0)
+    add_members(db, "s", [ids[1], ids[2], ids[0]])
+    set_field(db, ids[0], "comments", json.dumps("Mix <soft> & bright • café"))
+    return db, ids

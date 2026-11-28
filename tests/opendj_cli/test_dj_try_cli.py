@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import os
 import threading
@@ -36,6 +37,7 @@ from apps.opendj_cli.mcp_server import _engine_identity_mismatch, _engine_not_ru
 from apps.shared.engine_origin import EngineOrigin
 from apps.transition_score.contract import TryResult
 from apps.transition_score.http import MAX_COLUMNS
+from apps.transition_score.render_artifacts import KEPT_RENDER_PLAN, write_render_batch
 from apps.transition_score.tryer import TryError
 from apps.webui.server.routes import dj_try
 from apps.webui.server.routes.dj_try import TrackUnavailable
@@ -252,7 +254,35 @@ def _keep_one_crossfade(out_id: str, in_id: str, *, keep_renders_in: Path, **_kw
     folder = keep_renders_in / "A"
     for deck in (1, 2):
         _wav(_job_dir(folder / "decks") / f"deck{deck}.wav")
+    out_profile = profile(out_id, bpm=LANE_BPM, key=out_key, arrangement=out_arrangement)
+    in_profile = profile(in_id, bpm=LANE_BPM, key=in_key, arrangement=in_arrangement)
+    autodj = dj_try.build_service()
+    document = autodj.compile_render_plan(
+        autodj.parse_plan(plan),
+        out_profile,
+        in_profile,
+        4,
+        out_audio=Path(Path.cwd().anchor),
+        in_audio=Path(Path.cwd().anchor),
+    )
+    plan_path = folder / KEPT_RENDER_PLAN
+    plan_path.write_text(json.dumps(document, sort_keys=True, separators=(",", ":")), encoding="utf-8", newline="\n")
+    layout = autodj.layout_of(autodj.parse_plan(plan), out_profile, in_profile, 4)
     kept = _candidate(folder, "A", 0.8)
+    write_render_batch(
+        keep_renders_in,
+        shared_start_out_bar=layout.start_out_bar,
+        out_profile=out_profile,
+        in_profile=in_profile,
+        candidates={
+            "A": {
+                "out_deck": 1,
+                "in_deck": 2,
+                "layout": dataclasses.asdict(layout),
+                "plan_sha256": hashlib.sha256(plan_path.read_bytes()).hexdigest(),
+            }
+        },
+    )
     return TryResult(
         out_id=out_id,
         in_id=in_id,

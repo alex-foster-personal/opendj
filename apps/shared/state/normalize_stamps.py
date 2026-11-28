@@ -100,6 +100,8 @@ STAMP_COLUMNS: tuple[tuple[str, str], ...] = (
     ("track_fields", "deleted_at"),
     ("track_locations", "updated_at"),
     ("track_locations", "deleted_at"),
+    ("track_user_value", "updated_at"),
+    ("track_user_value", "deleted_at"),
     ("track_vendor_ids", "updated_at"),
     ("track_vendor_ids", "deleted_at"),
     ("tracks", "updated_at"),
@@ -150,6 +152,7 @@ SYNCED_PKS: dict[str, tuple[str, ...]] = {
     "work_member": ("work_id", "member_kind", "member_id"),
     "work_dismissal": ("a_member", "b_member"),
     "work_pref": ("work_id",),
+    "track_user_value": ("track_id", "field"),
 }
 
 

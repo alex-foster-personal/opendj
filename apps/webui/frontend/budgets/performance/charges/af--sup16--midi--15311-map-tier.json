@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 503112,
+  "measured_with_pr": 503366,
+  "sha": "2644373388",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--sup16--midi--15311-map-tier grows the performance surface; measured +254 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

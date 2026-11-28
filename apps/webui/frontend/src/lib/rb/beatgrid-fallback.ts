@@ -147,7 +147,7 @@ export function withFallbackBeatgrid<T extends AnlzData>(
 	}
 	return {
 		...anlz,
-		beatgrid: { ...fallback.beatgrid, fallback: true },
+		beatgrid: { ...fallback.beatgrid, fallback: true, fallback_backend: fallback.backend },
 		beatgrid_source: 'own',
 		beatgrid_own_unavailable_reason: null
 	};
@@ -173,7 +173,7 @@ export function toSyntheticAnlzData(
 			preview: { length: 0, low: [], mid: [], high: [] },
 			detail: { length: 0, low: [], mid: [], high: [] }
 		},
-		beatgrid: { ...fallback.beatgrid, fallback: true },
+		beatgrid: { ...fallback.beatgrid, fallback: true, fallback_backend: fallback.backend },
 		cues: [],
 		phrases: [],
 		vocals: { status: 'not_analyzed' },
@@ -185,6 +185,15 @@ export function toSyntheticAnlzData(
 		beatgrid_source: 'own',
 		beatgrid_own_unavailable_reason: null
 	};
+}
+
+/** One honest line for the deck tooltip naming whose grid a fallback grid is.
+ * A librosa grid is an estimate (main measured it as the worst grid), so the
+ * label says so rather than passing it off as a measured grid. */
+export function fallbackGridLabel(backend: string): string {
+	if (backend === 'librosa')
+		return 'Beatgrid estimated by librosa: an estimate, not a measured grid';
+	return `Beatgrid from ${backend}`;
 }
 
 /** What the wavestack painter and bars-label consume (WaveRow.svelte): the

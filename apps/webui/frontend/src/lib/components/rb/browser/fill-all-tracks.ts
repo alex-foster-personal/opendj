@@ -104,6 +104,8 @@ export async function fillAllTracksFromIndex<T, Row>(opts: {
 	onFirstPaint?: () => void;
 	onComplete?: (info: { fetchMs: number; rows: number }) => void;
 	onFillError?: (error: string) => void;
+	/** #14915: keep row assets (strips) the painted rows hold when the index replaces them. */
+	carryAssets?: (fresh: Row[], painted: readonly Row[]) => Row[];
 }): Promise<void> {
 	const { pane, seq, held, mapRow } = opts;
 	const startedAt = performance.now();
@@ -137,8 +139,9 @@ export async function fillAllTracksFromIndex<T, Row>(opts: {
 		const items = await index;
 		if (!pane.isCurrentLoad(seq)) return;
 		const rows = rowsForIndex(items, mapRow);
-		if (painted) pane.rows = rows;
-		else if (!paint(rows)) return;
+		if (painted) {
+			pane.rows = opts.carryAssets === undefined ? rows : opts.carryAssets(rows, pane.rows);
+		} else if (!paint(rows)) return;
 		if (finishFill(pane, seq, false)) {
 			opts.onComplete?.({ fetchMs: performance.now() - startedAt, rows: rows.length });
 		}

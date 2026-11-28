@@ -17,7 +17,7 @@ class _Cfg:
     # 200 is the next round number above the longest rule on main (161 lines,
     # verification.md, measured Wed 23 Sep 2026).
     RULE_MAX_LINES: int = 200
-    RULES_DIR: str = "(private path)"
+    RULES_DIR: str = "private-path-redacted"
     # main held 25 skills on Wed 23 Sep 2026; a scan finding under 10 is broken.
     MIN_SKILLS: int = 10
 
@@ -28,8 +28,11 @@ N = TypeVar("N", str, Path)
 
 # Ends at the extension: `guide.md.bak` and `guide.md-old` are other files.
 # A query or fragment right after a file name with an extension (`guide.md#x`,
-# `notes.txt?y`), up to the next whitespace.
+# `notes.txt?y`), or after an extensionless local token (`guide#skill:x`,
+# `guide?next=skills/y`), up to the next whitespace. A bare `skill:name`
+# invocation has no such suffix on the name token and is unchanged.
 LOCAL_SUFFIX_RE = re.compile(r"([\w-]\.[A-Za-z0-9]+)[?#]\S*")
+LOCAL_SUFFIX_BARE_RE = re.compile(r"(?<![\w.:/-])([\w-]+)[?#]\S*")
 MD_TOKEN_RE = re.compile(r"[A-Za-z0-9_./-]+\.(?:markdown|mdx|mdc|md)(?![\w-]|\.\w)", re.IGNORECASE)
 # A URL in prose (an autolink's text, or a bare one) is remote for the same reason.
 # A scheme-bearing URL, `mailto:`, or a protocol-relative `//host/...` URL: each
@@ -54,8 +57,13 @@ MD_TOKEN_RE = re.compile(r"[A-Za-z0-9_./-]+\.(?:markdown|mdx|mdc|md)(?![\w-]|\.\
 # its host is every dotted label, whatever it ends in (`git@10.0.0.2:x`,
 # `git@build.host1:x`), not only a name a bare host would need. The user is
 # optional (`[user@]host:path`), so an IP-literal host takes a path after its
-# colon too (`10.0.0.2:org/x`, `[::1]:x`); a named one already reads as a
-# scheme. A host must be a whole dotted quad, so `step 2:skills/x` stays.
+# colon too (`10.0.0.2:org/x`, `[::1]:x`); an SSH config alias such as
+# `work_host:org/x` is username-free SCP too. That alias is
+# `[A-Za-z0-9_][A-Za-z0-9_.-]*`, but not a lone step digit (`Step 2:skills/x`),
+# not a three-octet dotted form (`1.2.3:skills/x`; four-octet stays on the
+# IPv4 arm), and a named one with `//` or a scheme already reads as a
+# scheme. A full IPv4 host must be a whole dotted quad, so `step 2:skills/x`
+# stays for a different reason too.
 # A drive-qualified path (`C:/docs/x`, `C:\docs\x`) is machine-absolute, so
 # like a root-relative path it never names a skill beside this one; a lone
 # `A:` label is not one. So is a home-qualified path (`~/docs/x`, `~ops/x`)
@@ -64,6 +72,12 @@ MD_TOKEN_RE = re.compile(r"[A-Za-z0-9_./-]+\.(?:markdown|mdx|mdc|md)(?![\w-]|\.\
 # a UNC path (`\\server\share\x`) or a Windows rooted one (`\docs\x`), the
 # backslash twin of `//host/x` and `/docs/x`.
 _DOMAIN = r"(?:(?:[^\W_]|-)+\.)+(?:[^\W\d_]{2,}|xn--[A-Za-z0-9-]+)"
+# Username-free SCP on an ssh config Host alias (two or more chars), not a partial
+# dotted quad, a single step digit, or a lone letter before a colon (`Step B:`).
+_SSH_ALIAS_HOST = (
+    r"(?!(?:\d{1,3}\.){2}\d{1,3}:)"
+    r"(?:[A-Za-z_][A-Za-z0-9_.-]{1,}|\d[A-Za-z0-9_.-]+)"
+)
 # A scheme then `//`, or a bare `//`: the destination carries an authority (a host),
 # which is exactly the part urlsplit validates and the part that makes it remote.
 AUTHORITY_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//")
@@ -74,7 +88,8 @@ URL_RE = re.compile(
     r"|(?<![\w:/.~$-])(?:" + _DOMAIN + r"|localhost|\d{1,3}(?:\.\d{1,3}){3}"
     r"|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\])"
     r"(?::\d+)?(?:/|(?<!(?i:\.md))(?<!(?i:\.mdx|\.mdc))(?<!(?i:\.markdown))[?#])\S*"
-    r"|(?<![\w:/.~$-])(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]):\S*"
+    r"|(?<![\w:/.~$-])(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]|"
+    r"(?!(?i:skill):)" + _SSH_ALIAS_HOST + r"):\S*"
     r"|(?<![\w.+-])[\w.+-]+@(?:[\w-]+(?:\.[\w-]+)*|\[[^\]\s]*\])(?::\S+)?"
     r"|(?<![\w:/.~$\\-])[A-Za-z]:[\\/]\S*"
     r"|(?<![\w:/.~$-])(?:~[\w.-]*|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\})/\S*"

@@ -117,6 +117,7 @@ from apps.webui.frontend.tests.e2e.support.deckload_fixture_analysis import (
     OWN_BEATGRID_BACKEND,
     OWN_BEATGRID_WEIGHTS_ENV,
     _assert_fixture_bpms,
+    _run_librosa_analysis,
     _run_own_beatgrid_analysis,
     _sid_for_filename,
 )

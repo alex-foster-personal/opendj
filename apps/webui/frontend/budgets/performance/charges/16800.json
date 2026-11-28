@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 523695,
+  "measured_with_pr": 524052,
+  "sha": "dda463f43c",
+  "date": "Tue 24 Nov 2026",
+  "reason": "PR #16800 (SoundCloud tab on the far-left rail) grows the performance surface through the rail wiring; measured +357 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

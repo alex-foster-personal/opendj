@@ -1,0 +1,600 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "dj-techtools-midi-fighter-twister",
+ "display_name": "16-encoder MIDI controller",
+ "units": "mm",
+ "panel": {
+  "w": 154.0,
+  "d": 154.0
+ },
+ "device_map": "MIDI_FIGHTER_TWISTER_MAP",
+ "sources": {
+  "panel_size": "Thomann UK and Woodbrass retailer listings, Midi Fighter Twister: 154 x 154 x 57 mm (W x D x H); the vendor guide gives no size; the Fig 1 plate aspect 1.0 agrees",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/dj-techtools-midi-fighter-twister.ts",
+  "positions": "measured trace of the user guide Fig 1 drawing, normalised for the renderer; reference: devices/dj-techtools-midi-fighter-twister/panel.reference.json"
+ },
+ "out_of_scope": [
+  "side_switches_on_side_faces: the six side switches (ch 4 CC 8-13, hint-only) sit on the side faces",
+  "banks 2-8, shift encoders, Shift Pages and bank select: the map leaves them unbound",
+  "encoder LED rings and RGB segments are indicators only; the push switch hit target is the RGB pill",
+  "no SHIFT layer in Bank 1: every shift_midi is null"
+ ],
+ "controls": [
+  {
+   "id": "enc-1",
+   "fig": "1",
+   "type": "knob",
+   "label": "D1 HIGH",
+   "does": "High EQ (deck 1)",
+   "x": 20.0,
+   "y": 20.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 0
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-1-push",
+   "fig": "1",
+   "type": "button",
+   "label": "SW 1",
+   "does": "Encoder 1 switch (unbound)",
+   "x": 20.0,
+   "y": 36.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 0
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-2",
+   "fig": "1",
+   "type": "knob",
+   "label": "D1 TRIM",
+   "does": "Gain trim (deck 1)",
+   "x": 53.5,
+   "y": 20.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-2-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D1 SYNC",
+   "does": "Beat sync (deck 1)",
+   "x": 53.5,
+   "y": 36.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-3",
+   "fig": "1",
+   "type": "knob",
+   "label": "D2 TRIM",
+   "does": "Gain trim (deck 2)",
+   "x": 87.0,
+   "y": 20.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-3-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D2 SYNC",
+   "does": "Beat sync (deck 2)",
+   "x": 87.0,
+   "y": 36.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-4",
+   "fig": "1",
+   "type": "knob",
+   "label": "D2 HIGH",
+   "does": "High EQ (deck 2)",
+   "x": 120.5,
+   "y": 20.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-4-push",
+   "fig": "1",
+   "type": "button",
+   "label": "SW 4",
+   "does": "Encoder 4 switch (unbound)",
+   "x": 120.5,
+   "y": 36.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-5",
+   "fig": "1",
+   "type": "knob",
+   "label": "D1 MID",
+   "does": "Mid EQ (deck 1)",
+   "x": 20.0,
+   "y": 53.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-5-push",
+   "fig": "1",
+   "type": "button",
+   "label": "SW 5",
+   "does": "Encoder 5 switch (unbound)",
+   "x": 20.0,
+   "y": 69.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-6",
+   "fig": "1",
+   "type": "knob",
+   "label": "D1 FILTER",
+   "does": "Colour filter (deck 1)",
+   "x": 53.5,
+   "y": 53.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-6-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D1 CUE",
+   "does": "Cue point (deck 1)",
+   "x": 53.5,
+   "y": 69.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-7",
+   "fig": "1",
+   "type": "knob",
+   "label": "D2 FILTER",
+   "does": "Colour filter (deck 2)",
+   "x": 87.0,
+   "y": 53.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-7-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D2 CUE",
+   "does": "Cue point (deck 2)",
+   "x": 87.0,
+   "y": 69.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-8",
+   "fig": "1",
+   "type": "knob",
+   "label": "D2 MID",
+   "does": "Mid EQ (deck 2)",
+   "x": 120.5,
+   "y": 53.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-8-push",
+   "fig": "1",
+   "type": "button",
+   "label": "SW 8",
+   "does": "Encoder 8 switch (unbound)",
+   "x": 120.5,
+   "y": 69.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-9",
+   "fig": "1",
+   "type": "knob",
+   "label": "D1 LOW",
+   "does": "Low EQ (deck 1)",
+   "x": 20.0,
+   "y": 87.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-9-push",
+   "fig": "1",
+   "type": "button",
+   "label": "SW 9",
+   "does": "Encoder 9 switch (unbound)",
+   "x": 20.0,
+   "y": 103.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-10",
+   "fig": "1",
+   "type": "knob",
+   "label": "XFADER",
+   "does": "Crossfader",
+   "x": 53.5,
+   "y": 87.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-10-push",
+   "fig": "1",
+   "type": "button",
+   "label": "LOAD 1",
+   "does": "Load the browsed track (deck 1)",
+   "x": 53.5,
+   "y": 103.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "browse",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-11",
+   "fig": "1",
+   "type": "encoder",
+   "label": "BROWSE",
+   "does": "Scroll the browser (relative encoder)",
+   "x": 87.0,
+   "y": 87.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-11-push",
+   "fig": "1",
+   "type": "button",
+   "label": "LOAD 2",
+   "does": "Load the browsed track (deck 2)",
+   "x": 87.0,
+   "y": 103.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "browse",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-12",
+   "fig": "1",
+   "type": "knob",
+   "label": "D2 LOW",
+   "does": "Low EQ (deck 2)",
+   "x": 120.5,
+   "y": 87.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 11
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-12-push",
+   "fig": "1",
+   "type": "button",
+   "label": "SW 12",
+   "does": "Encoder 12 switch (unbound)",
+   "x": 120.5,
+   "y": 103.0,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 11
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-13",
+   "fig": "1",
+   "type": "knob",
+   "label": "D1 VOL",
+   "does": "Channel volume (deck 1)",
+   "x": 20.0,
+   "y": 120.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 12
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-13-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D1 PFL",
+   "does": "Headphone pre-listen (deck 1)",
+   "x": 20.0,
+   "y": 136.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 12
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-14",
+   "fig": "1",
+   "type": "encoder",
+   "label": "D1 JOG",
+   "does": "Nudge or scratch deck 1 (relative encoder)",
+   "x": 53.5,
+   "y": 120.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-14-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D1 PLAY",
+   "does": "Start or pause (deck 1)",
+   "x": 53.5,
+   "y": 136.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-15",
+   "fig": "1",
+   "type": "encoder",
+   "label": "D2 JOG",
+   "does": "Nudge or scratch deck 2 (relative encoder)",
+   "x": 87.0,
+   "y": 120.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-15-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D2 PLAY",
+   "does": "Start or pause (deck 2)",
+   "x": 87.0,
+   "y": 136.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-16",
+   "fig": "1",
+   "type": "knob",
+   "label": "D2 VOL",
+   "does": "Channel volume (deck 2)",
+   "x": 120.5,
+   "y": 120.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "enc-16-push",
+   "fig": "1",
+   "type": "button",
+   "label": "D2 PFL",
+   "does": "Headphone pre-listen (deck 2)",
+   "x": 120.5,
+   "y": 136.5,
+   "w": 14.0,
+   "h": 5.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 15
+   },
+   "shift_midi": null
+  }
+ ]
+}

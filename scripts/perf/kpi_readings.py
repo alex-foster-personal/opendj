@@ -7,7 +7,7 @@ into a scenario verdict (`score_scenarios`, still in kpi_scorecard.py).
 
 `_classify_required_reading` is the center of this file: it turns one raw
 ledger row into either a value worth scoring, a name to report missing, or a
-reason to reject it outright, per (private path) - refuse
+reason to reject it outright, per private-path-redacted - refuse
 rather than assume when a reading cannot be trusted.
 """
 
@@ -125,7 +125,7 @@ def _attempt_without_value(entry: dict) -> bool:
 def _as_float(value: object) -> float | None:
     """A probed value, or None when it is not a trustworthy measurement.
 
-    Per (private path) L-line convention, a probe returns -1
+    Per private-path-redacted L-line convention, a probe returns -1
     (never 0) when its subject never appeared, so a legitimate zero-valued
     measurement (e.g. zero dropped keystrokes) must stay distinct from an
     absent one. Rejecting any negative number therefore catches the sentinel
@@ -186,7 +186,7 @@ def reading_or_date_error(entries: list[dict], kpi: str) -> Reading:
 
 def _needs_provenance(name: str, unit: str) -> bool:
     """Is `name` a percentile, percentage, or rate KPI, which the spec's own
-    denominator-honesty note ((private path), 'Denominator
+    denominator-honesty note (private-path-redacted, 'Denominator
     honesty') requires to name its window and machine tier?
 
     Scoped to percentile/percentage/rate KPIs specifically, matching the
@@ -282,7 +282,7 @@ def _classify_required_reading(
                 f"{name} is a p95/percentage KPI recorded without a machine tier "
                 f"and measurement window/denominator (machine={reading.machine!r}, "
                 f"note={reading.note!r}), required by the denominator-honesty note "
-                "in (private path)"
+                "in private-path-redacted"
             )
         )
     if not reading.source:

@@ -4,61 +4,8 @@
 // [if] Trackify mounts [then] the 250 ms poll advances deck 1 without a stall banner
 import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-import { build } from './esbuild-tsconfig.mjs';
-
 import { importBundledSource } from './import-bundled-source.mjs';
-import { viteUrlSuffixPlugin } from './vite-url-suffix-plugin.mjs';
-
-const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const LIB_ROOT = fileURLToPath(new URL('../../src/lib', import.meta.url));
-const ENTRY = fileURLToPath(new URL('./fixtures/trackify-autoplay-entry.ts', import.meta.url));
-
-const svelteComponentStubs = {
-	name: 'svelte-component-stub',
-	setup(build) {
-		build.onResolve({ filter: /\.svelte$/ }, (args) => {
-			const base = args.path.startsWith('$lib/')
-				? join(LIB_ROOT, args.path.slice('$lib/'.length))
-				: resolve(args.resolveDir, args.path);
-			if (existsSync(`${base}.ts`) || !existsSync(base)) return undefined;
-			return { path: args.path, namespace: 'svelte-component-stub' };
-		});
-		build.onLoad({ filter: /.*/, namespace: 'svelte-component-stub' }, (args) => ({
-			contents: `export default function SvelteComponentStub() { throw new Error(${JSON.stringify(
-				`${args.path} is a Svelte component stub under node tests; mounting it needs a browser`
-			)}); }`,
-			loader: 'js'
-		}));
-	}
-};
-
-async function bundleTrackifyControllerEntry() {
-	const result = await build({
-		entryPoints: [ENTRY],
-		absWorkingDir: FRONTEND_ROOT,
-		alias: { $lib: LIB_ROOT },
-		bundle: true,
-		define: {
-			$state: 'globalThis.__musicDjToolsTestState',
-			'import.meta.env.DEV': 'true',
-			'import.meta.env.VITE_API_BASE': 'undefined'
-		},
-		format: 'esm',
-		logLevel: 'silent',
-		platform: 'node',
-		plugins: [viteUrlSuffixPlugin, svelteComponentStubs],
-		target: 'node20',
-		write: false
-	});
-	globalThis.__musicDjToolsTestState = (value) => value;
-	globalThis.__musicDjToolsTestState.snapshot = (value) =>
-		value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-	return result.outputFiles[0].text;
-}
+import { bundleTrackifyControllerEntry } from './trackify-controller-harness.mjs';
 
 /** Drains the microtask queue; setImmediate is never in the mocked timer APIs. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -483,7 +430,7 @@ describe('trackify autoplay controller (real performance dispatcher)', { concurr
 		autoplay_recover: false
 	});
 
-	// Silver, Fri 25 Sep 2026 21:15Z: f58d2482 ends in ~2.2 s under RMS 0.001,
+	// Silver, Fri 25 Sep 2026 21:15Z: 00797e57 ends in ~2.2 s under RMS 0.001,
 	// so the watchdog stopped the deck ~0.4 s short of its decoded end and
 	// Trackify, which only advances from a deck parked AT its end, waited 49 min.
 	it('a silence dropout that stops the deck short of its end advances to the next track (silent outro)', async () => {

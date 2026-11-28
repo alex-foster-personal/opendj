@@ -14,7 +14,7 @@ import { HOTKEY_REGISTRY } from '$lib/components/rb/hotkeys/hotkeys-registry';
 import type { DeckId } from '$lib/rb/deck-id';
 
 /** Argument kinds the issue names; value prompts are #9466. */
-type PaletteArg =
+export type PaletteArg =
 	| { kind: 'deck' }
 	| { kind: 'cue_slot' }
 	| { kind: 'beats' }
@@ -46,7 +46,8 @@ export type PaletteIpcCommand =
 	| { type: 'playlist_redo' }
 	| { type: 'tech_mode_toggle' }
 	| { type: 'toggle_large_library' }
-	| { type: 'wave_zoom_step'; direction: 'in' | 'out' };
+	| { type: 'wave_zoom_step'; direction: 'in' | 'out' }
+	| { type: 'sampler_reveal'; mode: 'hover' | 'hold_option' };
 
 export type PaletteBarRun =
 	{ via: 'ipc'; command: PaletteIpcCommand } | { via: 'ui'; action: 'show_hotkeys' };
@@ -416,6 +417,17 @@ const SPECS: readonly PaletteCommandSpec[] = [
 		available: () => true
 	},
 	{
+		id: 'layout.toggle',
+		title: 'Flip MORE and LESS decks',
+		keywords: ['layout', 'decks', 'more', 'less', 'toggle', 'library'],
+		args: [],
+		menu: null,
+		hotkey: 'deck-layout-toggle',
+		run: null,
+		waits: 'The layout preference lives in prefs; the bar does not import prefs.',
+		available: () => true
+	},
+	{
 		id: 'loop.double',
 		title: 'Double loop',
 		keywords: ['loop', 'length', 'extend'],
@@ -553,7 +565,7 @@ const SPECS: readonly PaletteCommandSpec[] = [
 	},
 	{
 		id: 'edge_sampler.page_set',
-		title: 'Page edge sampler set',
+		title: 'Page edge sampler group',
 		keywords: ['sampler', 'edge', 'page', 'set', 'bank'],
 		args: [],
 		menu: null,
@@ -561,6 +573,32 @@ const SPECS: readonly PaletteCommandSpec[] = [
 		run: null,
 		waits:
 			"PageUp / PageDown page the awake edge's set back or forward when the edge sampler is on (Electron).",
+		available: () => true
+	},
+	{
+		id: 'edge_sampler.reveal_hold_option',
+		title: 'Edge sampler: wake only while Left Option is held',
+		keywords: ['sampler', 'edge', 'reveal', 'option', 'alt', 'hold', 'hide'],
+		args: [],
+		menu: null,
+		hotkey: 'edge-sampler-reveal',
+		run: {
+			kind: 'bar',
+			build: () => ({ via: 'ipc', command: { type: 'sampler_reveal', mode: 'hold_option' } })
+		},
+		available: () => true
+	},
+	{
+		id: 'edge_sampler.reveal_hover',
+		title: 'Edge sampler: wake on hover alone',
+		keywords: ['sampler', 'edge', 'reveal', 'hover', 'show'],
+		args: [],
+		menu: null,
+		hotkey: null,
+		run: {
+			kind: 'bar',
+			build: () => ({ via: 'ipc', command: { type: 'sampler_reveal', mode: 'hover' } })
+		},
 		available: () => true
 	},
 	{
@@ -755,6 +793,9 @@ const exclusions = {
 	'playlist.duplicate': NEEDS_LIST,
 	'playlist.remove_items': NEEDS_LIST,
 	'playlist.export_txt': NEEDS_LIST,
+	'playlist.export_m3u8': NEEDS_LIST,
+	'playlist.export_csv': NEEDS_LIST,
+	'playlist.export_xml': NEEDS_LIST,
 	'playlist.offload': NEEDS_LIST,
 	'playlist.offload_restore': NEEDS_LIST,
 	'set.skip': NEEDS_LIST,
@@ -768,6 +809,7 @@ const exclusions = {
 	'smartlist.refresh': NEEDS_LIST,
 	'library.refresh': NEEDS_SOURCE,
 	'library.folders': NEEDS_SOURCE,
+	'library.export_xml': NEEDS_SOURCE,
 	'perf.view':
 		'Picks a performance layout view; reached from the empty performance area right-click menu.',
 	'app.settings':

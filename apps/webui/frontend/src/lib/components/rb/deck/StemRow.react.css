@@ -12,6 +12,22 @@
 	font-weight: 600;
 	margin-right: 2px;
 }
+.stems .mode {
+	background: transparent;
+	border: 1px solid var(--rb-border);
+	border-radius: 2px;
+	color: var(--rb-stem-ink, var(--rb-text));
+	font-family: var(--rb-font);
+	font-size: var(--rb-fs-label);
+	font-weight: 600;
+	padding: 1px 6px;
+	margin-right: 2px;
+	cursor: pointer;
+}
+.stems .mode.solo {
+	border-color: var(--rb-accent, #49c8ff);
+	color: color-mix(in srgb, var(--rb-accent, #49c8ff) 60%, var(--rb-text));
+}
 .stems .chip {
 	background: color-mix(in srgb, var(--chip-color) 15%, transparent);
 	border: 1px solid var(--chip-color);
@@ -112,4 +128,23 @@
 	border-color: var(--rb-border);
 	cursor: default;
 	opacity: 0.6;
+}
+/* DECKGAP-7691 (pin 251822d6104b): opens the per-item "reset on new track" list. */
+.stems .reset-cfg {
+	background: transparent;
+	border: 1px dashed var(--rb-border);
+	border-radius: 2px;
+	color: var(--rb-text-dim);
+	font-family: var(--rb-font);
+	font-size: var(--rb-fs-label);
+	font-weight: 700;
+	padding: 1px 4px;
+	cursor: pointer;
+}
+.stems .reset-cfg.armed {
+	border-style: solid;
+	border-color: var(--rb-accent, #49c8ff);
+	/* WCAG AA: the raw accent reads 3.6:1 on the dark panel (ui-contrast-audit); 40 percent of the skin's own text color
+	   lifts it past 4.5:1 in each skin's direction (lighter on dark skins, darker on light ones). */
+	color: color-mix(in srgb, var(--rb-accent, #49c8ff) 60%, var(--rb-text));
 }

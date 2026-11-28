@@ -5,15 +5,16 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import UTC, datetime
 from typing import Literal
 
 from apps.shared.lazy_event_bus import LazyModuleEventBus
 
+from ._time import _now_iso
+
 _logger = logging.getLogger(__name__)
 _logged_bus_missing = False
 
-Action = Literal["created", "performed", "practiced"]
+Action = Literal["created", "performed", "practiced", "updated"]
 ComponentAction = Literal["component_created", "component_updated", "component_deleted"]
 
 _MODULE_BUS = LazyModuleEventBus()
@@ -62,7 +63,7 @@ def emit_playlist_component_changed(
 
 
 def _emit(conn: sqlite3.Connection, kind: str, payload: dict[str, object], actor: str) -> None:
-    ts = datetime.now(UTC).isoformat()
+    ts = _now_iso()
     payload_json = json.dumps(payload, separators=(",", ":"), sort_keys=True)
     try:
         conn.execute(

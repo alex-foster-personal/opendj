@@ -1,0 +1,1006 @@
+{
+  "device": "Allen & Heath Xone:K2",
+  "vendor": "Allen & Heath",
+  "plate": {
+    "image": "source/plate-top.png",
+    "width": 421,
+    "height": 1151
+  },
+  "layers": [
+    "base"
+  ],
+  "out_of_scope": [
+    "led_return_colours",
+    "latching_layers_amber_green"
+  ],
+  "controls": [
+    {
+      "id": "k2-e1",
+      "fig": "E1",
+      "label": "ENC 1",
+      "kind": "encoder",
+      "x": 4.9,
+      "y": 3.5,
+      "w": 14,
+      "h": 7,
+      "layer": "base",
+      "section": "top",
+      "midi": {
+        "name": "encoder_1",
+        "type": "cc",
+        "ch": 15,
+        "code": 0
+      },
+      "notes": "relative encoder, two's complement; push = note 52"
+    },
+    {
+      "id": "k2-e2",
+      "fig": "E2",
+      "label": "ENC 2",
+      "kind": "encoder",
+      "x": 26.3,
+      "y": 3.5,
+      "w": 14,
+      "h": 7,
+      "layer": "base",
+      "section": "top",
+      "midi": {
+        "name": "encoder_2",
+        "type": "cc",
+        "ch": 15,
+        "code": 1
+      },
+      "notes": "relative encoder, two's complement; push = note 53"
+    },
+    {
+      "id": "k2-e3",
+      "fig": "E3",
+      "label": "ENC 3",
+      "kind": "encoder",
+      "x": 48.8,
+      "y": 3.5,
+      "w": 14,
+      "h": 7,
+      "layer": "base",
+      "section": "top",
+      "midi": {
+        "name": "encoder_3",
+        "type": "cc",
+        "ch": 15,
+        "code": 2
+      },
+      "notes": "relative encoder, two's complement; push = note 54"
+    },
+    {
+      "id": "k2-e4",
+      "fig": "E4",
+      "label": "ENC 4",
+      "kind": "encoder",
+      "x": 71.4,
+      "y": 3.5,
+      "w": 14,
+      "h": 7,
+      "layer": "base",
+      "section": "top",
+      "midi": {
+        "name": "encoder_4",
+        "type": "cc",
+        "ch": 15,
+        "code": 3
+      },
+      "notes": "relative encoder, two's complement; push = note 55"
+    },
+    {
+      "id": "k2-p1",
+      "fig": "P1",
+      "label": "POT 1",
+      "kind": "knob",
+      "x": 5.4,
+      "y": 13.7,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_1",
+        "type": "cc",
+        "ch": 15,
+        "code": 4
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b1",
+      "fig": "B1",
+      "label": "SW 1",
+      "kind": "button",
+      "x": 4.9,
+      "y": 19.6,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_1",
+        "type": "note",
+        "ch": 15,
+        "code": 48
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p2",
+      "fig": "P2",
+      "label": "POT 2",
+      "kind": "knob",
+      "x": 26.8,
+      "y": 13.7,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_2",
+        "type": "cc",
+        "ch": 15,
+        "code": 5
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b2",
+      "fig": "B2",
+      "label": "SW 2",
+      "kind": "button",
+      "x": 26.3,
+      "y": 19.6,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_2",
+        "type": "note",
+        "ch": 15,
+        "code": 49
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p3",
+      "fig": "P3",
+      "label": "POT 3",
+      "kind": "knob",
+      "x": 49.3,
+      "y": 13.7,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_3",
+        "type": "cc",
+        "ch": 15,
+        "code": 6
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b3",
+      "fig": "B3",
+      "label": "SW 3",
+      "kind": "button",
+      "x": 48.8,
+      "y": 19.6,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_3",
+        "type": "note",
+        "ch": 15,
+        "code": 50
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p4",
+      "fig": "P4",
+      "label": "POT 4",
+      "kind": "knob",
+      "x": 71.9,
+      "y": 13.7,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_4",
+        "type": "cc",
+        "ch": 15,
+        "code": 7
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b4",
+      "fig": "B4",
+      "label": "SW 4",
+      "kind": "button",
+      "x": 71.4,
+      "y": 19.6,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_4",
+        "type": "note",
+        "ch": 15,
+        "code": 51
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p5",
+      "fig": "P5",
+      "label": "POT 5",
+      "kind": "knob",
+      "x": 5.4,
+      "y": 24.8,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_5",
+        "type": "cc",
+        "ch": 15,
+        "code": 8
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b5",
+      "fig": "B5",
+      "label": "SW 5",
+      "kind": "button",
+      "x": 4.9,
+      "y": 30.4,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_5",
+        "type": "note",
+        "ch": 15,
+        "code": 44
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p6",
+      "fig": "P6",
+      "label": "POT 6",
+      "kind": "knob",
+      "x": 26.8,
+      "y": 24.8,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_6",
+        "type": "cc",
+        "ch": 15,
+        "code": 9
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b6",
+      "fig": "B6",
+      "label": "SW 6",
+      "kind": "button",
+      "x": 26.3,
+      "y": 30.4,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_6",
+        "type": "note",
+        "ch": 15,
+        "code": 45
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p7",
+      "fig": "P7",
+      "label": "POT 7",
+      "kind": "knob",
+      "x": 49.3,
+      "y": 24.8,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_7",
+        "type": "cc",
+        "ch": 15,
+        "code": 10
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b7",
+      "fig": "B7",
+      "label": "SW 7",
+      "kind": "button",
+      "x": 48.8,
+      "y": 30.4,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_7",
+        "type": "note",
+        "ch": 15,
+        "code": 46
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p8",
+      "fig": "P8",
+      "label": "POT 8",
+      "kind": "knob",
+      "x": 71.9,
+      "y": 24.8,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_8",
+        "type": "cc",
+        "ch": 15,
+        "code": 11
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b8",
+      "fig": "B8",
+      "label": "SW 8",
+      "kind": "button",
+      "x": 71.4,
+      "y": 30.4,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_8",
+        "type": "note",
+        "ch": 15,
+        "code": 47
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p9",
+      "fig": "P9",
+      "label": "POT 9",
+      "kind": "knob",
+      "x": 5.4,
+      "y": 35.2,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_9",
+        "type": "cc",
+        "ch": 15,
+        "code": 12
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b9",
+      "fig": "B9",
+      "label": "SW 9",
+      "kind": "button",
+      "x": 4.9,
+      "y": 41.2,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_9",
+        "type": "note",
+        "ch": 15,
+        "code": 40
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p10",
+      "fig": "P10",
+      "label": "POT 10",
+      "kind": "knob",
+      "x": 26.8,
+      "y": 35.2,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_10",
+        "type": "cc",
+        "ch": 15,
+        "code": 13
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b10",
+      "fig": "B10",
+      "label": "SW 10",
+      "kind": "button",
+      "x": 26.3,
+      "y": 41.2,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_10",
+        "type": "note",
+        "ch": 15,
+        "code": 41
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p11",
+      "fig": "P11",
+      "label": "POT 11",
+      "kind": "knob",
+      "x": 49.3,
+      "y": 35.2,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_11",
+        "type": "cc",
+        "ch": 15,
+        "code": 14
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b11",
+      "fig": "B11",
+      "label": "SW 11",
+      "kind": "button",
+      "x": 48.8,
+      "y": 41.2,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_11",
+        "type": "note",
+        "ch": 15,
+        "code": 42
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-p12",
+      "fig": "P12",
+      "label": "POT 12",
+      "kind": "knob",
+      "x": 71.9,
+      "y": 35.2,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_12",
+        "type": "cc",
+        "ch": 15,
+        "code": 15
+      },
+      "notes": "absolute pot 0-127"
+    },
+    {
+      "id": "k2-b12",
+      "fig": "B12",
+      "label": "SW 12",
+      "kind": "button",
+      "x": 71.4,
+      "y": 41.2,
+      "w": 14,
+      "h": 3.5,
+      "layer": "base",
+      "section": "pots",
+      "midi": {
+        "name": "pot_switch_12",
+        "type": "note",
+        "ch": 15,
+        "code": 43
+      },
+      "notes": "pot switch, Note On/Off"
+    },
+    {
+      "id": "k2-f1",
+      "fig": "F1",
+      "label": "FADER 1",
+      "kind": "fader",
+      "x": 8.9,
+      "y": 48.8,
+      "w": 6,
+      "h": 17,
+      "layer": "base",
+      "section": "faders",
+      "midi": {
+        "name": "fader_1",
+        "type": "cc",
+        "ch": 15,
+        "code": 16
+      },
+      "notes": "linear fader 0 (bottom) to 127 (top)"
+    },
+    {
+      "id": "k2-f2",
+      "fig": "F2",
+      "label": "FADER 2",
+      "kind": "fader",
+      "x": 30.3,
+      "y": 48.8,
+      "w": 6,
+      "h": 17,
+      "layer": "base",
+      "section": "faders",
+      "midi": {
+        "name": "fader_2",
+        "type": "cc",
+        "ch": 15,
+        "code": 17
+      },
+      "notes": "linear fader 0 (bottom) to 127 (top)"
+    },
+    {
+      "id": "k2-f3",
+      "fig": "F3",
+      "label": "FADER 3",
+      "kind": "fader",
+      "x": 52.8,
+      "y": 48.8,
+      "w": 6,
+      "h": 17,
+      "layer": "base",
+      "section": "faders",
+      "midi": {
+        "name": "fader_3",
+        "type": "cc",
+        "ch": 15,
+        "code": 18
+      },
+      "notes": "linear fader 0 (bottom) to 127 (top)"
+    },
+    {
+      "id": "k2-f4",
+      "fig": "F4",
+      "label": "FADER 4",
+      "kind": "fader",
+      "x": 75.4,
+      "y": 48.8,
+      "w": 6,
+      "h": 17,
+      "layer": "base",
+      "section": "faders",
+      "midi": {
+        "name": "fader_4",
+        "type": "cc",
+        "ch": 15,
+        "code": 19
+      },
+      "notes": "linear fader 0 (bottom) to 127 (top)"
+    },
+    {
+      "id": "k2-m1",
+      "fig": "M1",
+      "label": "A",
+      "kind": "button",
+      "x": 4.9,
+      "y": 68.2,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_a",
+        "type": "note",
+        "ch": 15,
+        "code": 36
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m2",
+      "fig": "M2",
+      "label": "B",
+      "kind": "button",
+      "x": 26.3,
+      "y": 68.2,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_b",
+        "type": "note",
+        "ch": 15,
+        "code": 37
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m3",
+      "fig": "M3",
+      "label": "C",
+      "kind": "button",
+      "x": 48.8,
+      "y": 68.2,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_c",
+        "type": "note",
+        "ch": 15,
+        "code": 38
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m4",
+      "fig": "M4",
+      "label": "D",
+      "kind": "button",
+      "x": 71.4,
+      "y": 68.2,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_d",
+        "type": "note",
+        "ch": 15,
+        "code": 39
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m5",
+      "fig": "M5",
+      "label": "E",
+      "kind": "button",
+      "x": 4.9,
+      "y": 73.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_e",
+        "type": "note",
+        "ch": 15,
+        "code": 32
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m6",
+      "fig": "M6",
+      "label": "F",
+      "kind": "button",
+      "x": 26.3,
+      "y": 73.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_f",
+        "type": "note",
+        "ch": 15,
+        "code": 33
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m7",
+      "fig": "M7",
+      "label": "G",
+      "kind": "button",
+      "x": 48.8,
+      "y": 73.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_g",
+        "type": "note",
+        "ch": 15,
+        "code": 34
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m8",
+      "fig": "M8",
+      "label": "H",
+      "kind": "button",
+      "x": 71.4,
+      "y": 73.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_h",
+        "type": "note",
+        "ch": 15,
+        "code": 35
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m9",
+      "fig": "M9",
+      "label": "I",
+      "kind": "button",
+      "x": 4.9,
+      "y": 78.5,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_i",
+        "type": "note",
+        "ch": 15,
+        "code": 28
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m10",
+      "fig": "M10",
+      "label": "J",
+      "kind": "button",
+      "x": 26.3,
+      "y": 78.5,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_j",
+        "type": "note",
+        "ch": 15,
+        "code": 29
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m11",
+      "fig": "M11",
+      "label": "K",
+      "kind": "button",
+      "x": 48.8,
+      "y": 78.5,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_k",
+        "type": "note",
+        "ch": 15,
+        "code": 30
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m12",
+      "fig": "M12",
+      "label": "L",
+      "kind": "button",
+      "x": 71.4,
+      "y": 78.5,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_l",
+        "type": "note",
+        "ch": 15,
+        "code": 31
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m13",
+      "fig": "M13",
+      "label": "M",
+      "kind": "button",
+      "x": 4.9,
+      "y": 83.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_m",
+        "type": "note",
+        "ch": 15,
+        "code": 24
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m14",
+      "fig": "M14",
+      "label": "N",
+      "kind": "button",
+      "x": 26.3,
+      "y": 83.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_n",
+        "type": "note",
+        "ch": 15,
+        "code": 25
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m15",
+      "fig": "M15",
+      "label": "O",
+      "kind": "button",
+      "x": 48.8,
+      "y": 83.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_o",
+        "type": "note",
+        "ch": 15,
+        "code": 26
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-m16",
+      "fig": "M16",
+      "label": "P",
+      "kind": "button",
+      "x": 71.4,
+      "y": 83.6,
+      "w": 14,
+      "h": 4,
+      "layer": "base",
+      "section": "matrix",
+      "midi": {
+        "name": "matrix_p",
+        "type": "note",
+        "ch": 15,
+        "code": 27
+      },
+      "notes": "switch matrix, Note On/Off"
+    },
+    {
+      "id": "k2-b13",
+      "fig": "B13",
+      "label": "LAYER",
+      "kind": "button",
+      "x": 4.9,
+      "y": 89.1,
+      "w": 14,
+      "h": 6,
+      "layer": "base",
+      "section": "bottom",
+      "midi": {
+        "name": "layer",
+        "type": "note",
+        "ch": 15,
+        "code": 12
+      },
+      "notes": "Layer button (user assignable or embedded latching layer)"
+    },
+    {
+      "id": "k2-e5",
+      "fig": "E5",
+      "label": "ENC 5",
+      "kind": "encoder",
+      "x": 26.8,
+      "y": 89.1,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "bottom",
+      "midi": {
+        "name": "encoder_5",
+        "type": "cc",
+        "ch": 15,
+        "code": 20
+      },
+      "notes": "relative encoder, two's complement; push = note 13"
+    },
+    {
+      "id": "k2-e6",
+      "fig": "E6",
+      "label": "SCROLL",
+      "kind": "encoder",
+      "x": 49.3,
+      "y": 89.1,
+      "w": 13,
+      "h": 6,
+      "layer": "base",
+      "section": "bottom",
+      "midi": {
+        "name": "encoder_6",
+        "type": "cc",
+        "ch": 15,
+        "code": 21
+      },
+      "notes": "relative encoder, two's complement; push = note 14"
+    },
+    {
+      "id": "k2-b14",
+      "fig": "B14",
+      "label": "EXIT SETUP",
+      "kind": "button",
+      "x": 71.4,
+      "y": 89.1,
+      "w": 14,
+      "h": 6,
+      "layer": "base",
+      "section": "bottom",
+      "midi": {
+        "name": "exit_setup",
+        "type": "note",
+        "ch": 15,
+        "code": 15
+      },
+      "notes": "Exit Setup button, Note On/Off"
+    }
+  ]
+}

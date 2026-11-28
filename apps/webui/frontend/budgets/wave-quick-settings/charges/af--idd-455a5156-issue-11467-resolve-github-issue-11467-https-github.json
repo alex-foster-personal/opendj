@@ -1,0 +1,9 @@
+{
+  "bytes": 22528,
+  "measured_main": 15503,
+  "measured_with_pr": 37269,
+  "sha": "1f39f2fe33",
+  "date": "Sat 21 Nov 2026",
+  "reason": "branch af--idd-455a5156-issue-11467-resolve-github-issue-11467-https-github grows the wave-quick-settings surface; measured +21766 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

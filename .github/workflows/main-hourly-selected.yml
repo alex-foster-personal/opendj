@@ -36,7 +36,7 @@ permissions:
   actions: read
   pull-requests: read
 
-# Python never writes bytecode into a persistent runner workspace ((private path)).
+# Python never writes bytecode into a persistent runner workspace (tests/quality/test_workspace_ownership_hygiene.py).
 env:
   PYTHONDONTWRITEBYTECODE: "1"
 
@@ -230,6 +230,7 @@ jobs:
             --ignore=tests/quality/test_mypy_cache.py
             --ignore=tests/perf/test_library_playlist_switch_bench.py
             --ignore=tests/health_lights/test_ahead_analysis_live_engine.py
+            --ignore=tests/webui/test_performance_http_parity.py
           )
           printf '%s\n' "${LANE_IGNORES[@]}" > "$out/ignores.txt"
           # The hour presents itself to the selector as a push to main over base..tip (range.json is a

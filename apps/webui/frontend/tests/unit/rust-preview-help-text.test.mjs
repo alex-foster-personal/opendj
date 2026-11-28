@@ -23,14 +23,21 @@ const protocol = readFileSync(new URL('../../../../audio-engine/src/protocol.rs'
 
 /** Each feature the help text may claim refuses, and the commands that make it refuse. */
 const CLAIMABLE = {
-	'key sync': ['key_sync'],
 	slip: ['slip'],
 	stems: ['stem_load', 'stem_separate', 'stem_mute', 'stem_solo', 'stem_gain', 'stem_fx_send', 'stem_eq_mode'],
 	'safety loops': ['safety_loop_save', 'safety_loop_arm', 'safety_loop_clear'],
 	'autoplay next': ['auto_play_next_arm', 'auto_play_next_cancel', 'auto_play_decide_now'],
-	'the headphone cue bus': ['channel_cue', 'headphone_mix', 'headphone_level', 'head_delay_ms'],
+	'the headphone cue bus': [
+		'channel_cue',
+		'headphone_mix',
+		'headphone_level',
+		'head_delay_ms',
+		// Issue #16037: MASTER CUE and MONO SPLIT are cue-bus stages too.
+		'master_cue',
+		'headphone_mono_split'
+	],
 	'grid edits': ['grid_edit'],
-	'color fx': ['color_fx'],
+	'color fx': ['color_fx', 'echo_out'],
 	'headphone devices': [
 		'headphone_outputs_refresh',
 		'headphone_output_acquire',
@@ -62,6 +69,8 @@ const UNNAMED = new Set([
 	// BEATFX-13: beat FX kernels play in Web Audio only; the preview help text has no feature for them yet.
 	'beat_fx',
 	'beat_fx_release',
+	// DECKUX-16907: REV plays a reversed Web Audio voice; refused by name until the native engine reverses.
+	'reverse',
 	// DECKMOVE-01: an artwork right-click action, refused by name with its own error; the native port is a follow-up.
 	'deck_move',
 	// DECKUX-10478: manual loop buttons, refused by name; the help text names features, not each loop button.
@@ -70,8 +79,18 @@ const UNNAMED = new Set([
 	'reloop',
 	// CUES-10013: the page engine owns the memory cue pick; CALL refuses by name in the preview, the native port is a follow-up.
 	'memory_cue_call',
+	// DECKUX-16904: CUE hold-to-preview refuses by name in the preview; the native port is a follow-up.
+	'cue_hold',
 	// FXROLL-01: roll forces SLIP; the help text names features, not each FX button.
-	'roll'
+	'roll',
+	// Issues #10111 / #10113: the MIC channel and its TALK OVER are Web Audio stages on the page
+	// engine's master bus; the preview help text has no mic feature to name yet.
+	'mic',
+	'mic_talkover',
+	// Issue #16037: master mono and the attenuator are Web Audio master stages; their Settings rows
+	// carry their own unavailable note.
+	'master_mono',
+	'master_attenuator'
 ]);
 
 function detail() {

@@ -20,6 +20,33 @@ import {
 
 //----- argument words
 
+/** The four app modes as the mode picker names them. */
+const MODE_WORDS: Record<string, string> = {
+	performance: 'Gig',
+	'library-management': 'Practice',
+	library: 'Library',
+	'music-player': 'Player'
+};
+
+function viewOpen(a: ToolArgs): string {
+	switch (a.place) {
+		case 'playlist':
+			return `Open ${playlist(a.playlist_id)}`;
+		case 'set':
+			return `Open ${called('set', a.set_id)} on ${playlist(a.playlist_id)}`;
+		case 'track':
+			return `Open track info for ${track(a.stable_id)}`;
+		case 'deck':
+			return `Go to ${deck(a.deck)}`;
+		case 'mode':
+			return `Go to ${typeof a.mode === 'string' ? (MODE_WORDS[a.mode] ?? a.mode) : 'another mode'}`;
+		case 'skills':
+			return typeof a.skill === 'string' ? `Open the skill ${a.skill}` : 'Open the skill editor';
+		default:
+			return 'Open a place on screen';
+	}
+}
+
 const MAX_PATH_CHARS = 60;
 
 /** 0.8 reads "80%"; a missing level reads "a new level". */
@@ -221,6 +248,11 @@ export const TYPED_TOOL_LABEL_2: Record<string, (a: ToolArgs) => string> = {
 		`Looking up playlist pins${a.machine_id === undefined ? '' : ` on ${called('machine', a.machine_id)}`}`,
 	playlist_pin_set: (a) =>
 		`Set ${playlist(a.playlist_id)} to ${typeof a.mode === 'string' ? a.mode : 'a new mode'} on ${called('machine', a.machine_id)}`,
+	// decks.py: a load names the track and the deck it lands on.
+	deck_load: (a) => `Load ${track(a.stable_id)} on ${deck(a.deck)}`,
+	deck_play: (a) => `Play ${deck(a.deck)}`,
+	deck_pause: (a) => `Pause ${deck(a.deck)}`,
+	deck_unload: (a) => `Empty ${deck(a.deck)}`,
 	// deck_sync.py
 	deck_beat_sync: (a) => switched(a.enabled, `beat sync for ${deck(a.deck)}`),
 	deck_key_shift: (a) =>
@@ -257,11 +289,48 @@ export const TYPED_TOOL_LABEL_2: Record<string, (a: ToolArgs) => string> = {
 	preview_play: (a) =>
 		`Preview ${track(a.stable_id)} in the headphones${a.ratio === 0 ? ' from the start' : typeof a.ratio === 'number' ? ` from ${percent(a.ratio)} in` : ''}`,
 	preview_stop: () => 'Stop the headphone preview',
+	// places.py (OJ3)
+	view_open: viewOpen,
+	reply_buttons: () => 'Offering buttons',
 	// view.py
 	view_waveform_design: waveformDesign,
 	view_waveform_overlay: waveformOverlay,
 	view_wave_zoom: waveZoom,
 	view_layout_preset: layoutPreset,
 	view_skin: (a) =>
-		`Switch to ${typeof a.skin === 'string' ? `the ${a.skin} skin` : 'a new skin'}${skinParts(a)}`
+		`Switch to ${typeof a.skin === 'string' ? `the ${a.skin} skin` : 'a new skin'}${skinParts(a)}`,
+	// duties.py (OJ-16261b)
+	set_run: (a) =>
+		a.watch_only === true
+			? `Watch ${playlist(a.playlist_id)} as a set, without touching the decks`
+			: `Play ${playlist(a.playlist_id)} as a set and keep it playing`,
+	duty_list: () => 'Looking up what I am watching',
+	duty_cancel: () => 'Stop watching the set',
+	// plan.py (OJ-16261)
+	plan_write: (a) =>
+		typeof a.title === 'string' && a.title.trim()
+			? `Update the plan: ${a.title.trim()}`
+			: 'Update the plan',
+	plan_read: () => 'Looking up the plan',
+	// steps.py (OJ-16244)
+	steps_raise: (a) =>
+		typeof a.steps === 'number'
+			? `Give myself ${a.steps} steps for this task`
+			: 'Give myself more steps',
+	// notebook.py (OJ-16253)
+	feedback_log: () => 'Log what you asked for, in your words',
+	feedback_list: () => 'Looking up the feedback log',
+	memory_add: () => 'Remember a note about you',
+	memory_list: () => 'Looking up what I remember',
+	memory_forget: () => 'Forget a note',
+	// skills.py (OJ skills)
+	skill_read: (a) =>
+		typeof a.name === 'string' ? `Reading the skill ${a.name}` : 'Reading a skill',
+	skill_offer: (a) =>
+		typeof a.name === 'string' ? `Offer to keep ${a.name} as a skill` : 'Offer a skill',
+	skill_save: (a) => (typeof a.name === 'string' ? `Save the skill ${a.name}` : 'Save a skill'),
+	skill_delete: (a) =>
+		typeof a.name === 'string' ? `Delete the skill ${a.name}` : 'Delete a skill',
+	skill_restore: (a) =>
+		typeof a.name === 'string' ? `Undo the change to ${a.name}` : 'Undo a skill change'
 };

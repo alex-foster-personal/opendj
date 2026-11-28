@@ -3,7 +3,7 @@
 Builds a searchable index of the flattened lyric documents the Part 1
 boundary defines (:mod:`apps.lyrics.search_contract`,
 ``build_search_document``) into a dedicated SQLite file next to the lyrics
-cache (``(private path)``), one bounded batch per call. The
+cache (``private-path-redacted``), one bounded batch per call. The
 background job (:class:`apps.lyrics.index_job.LyricIndexJob`) runs one batch
 per poll and yields to the UI between batches, so indexing pauses within one
 poll of the UI becoming active and resumes from the on-disk checkpoint once

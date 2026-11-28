@@ -38,7 +38,7 @@ before(async () => {
 });
 
 describe('track colour label', () => {
-	it('offers the 8 rekordbox colours then None, all enabled, each naming its PATCH', () => {
+	it('offers the 8 rekordbox colours then None, all enabled with friendly titles', () => {
 		const items = registry
 			.menuFor({ kind: 'track', count: 3, rows: 3 }, TRACK_CTX)
 			.filter((item) => item.id.startsWith('colour-'));
@@ -57,8 +57,11 @@ describe('track colour label', () => {
 			]
 		);
 		assert.ok(items.every((item) => item.enabled));
-		assert.equal(items[0].title, 'PATCH /api/v1/tracks/{stable_id} {"color_id": 1}');
-		assert.equal(items[8].title, 'PATCH /api/v1/tracks/{stable_id} {"color_id": null}');
+		assert.deepEqual(
+			items.map((item) => item.title),
+			items.map((item) => item.label)
+		);
+		assert.ok(items.every((item) => item.command === 'track.edit'));
 		for (const source of ['usb', 'readonly-import']) {
 			const readOnly = registry.menuFor(
 				{ kind: 'track', count: 1, rows: 1 },

@@ -38,6 +38,9 @@ TRACKS = {"trk-out": ("8A", 128.0), "trk-in": ("9A", 128.0), "trk-next": ("8B", 
 OUT = profile("trk-out")
 
 
+_ANLZ_ETAG: dict[str, str] = {}
+
+
 def _transport(requests: list[str]) -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         requests.append(request.url.path)
@@ -48,7 +51,10 @@ def _transport(requests: list[str]) -> httpx.MockTransport:
         if len(parts) >= 5 and parts[3] == "tracks" and parts[4] in TRACKS:
             key, bpm = TRACKS[parts[4]]
             if parts[-1] == "anlz":
-                return httpx.Response(200, json=anlz_payload(parts[4], bpm=bpm))
+                etag = _ANLZ_ETAG.get(parts[4], f'"anlz-{parts[4]}-v1"')
+                if request.headers.get("if-none-match") == etag:
+                    return httpx.Response(304, headers={"ETag": etag})
+                return httpx.Response(200, json=anlz_payload(parts[4], bpm=bpm), headers={"ETag": etag})
             return httpx.Response(200, json=track_row(parts[4], bpm=bpm, key=key))
         return httpx.Response(404, json={"detail": "not found"})
 
@@ -166,6 +172,11 @@ def requests() -> list[str]:
     return []
 
 
+@pytest.fixture(autouse=True)
+def _reset_anlz_etags() -> None:
+    _ANLZ_ETAG.clear()
+
+
 _PROPOSE_TRANSITION_CACHE: dict[str, dict[str, Any]] = {}
 
 
@@ -183,8 +194,8 @@ def _propose_transition_cache_key(args: tuple[object, ...], kwargs: Mapping[str,
     payload = {
         "out": getattr(out_profile, "stable_id", None),
         "in": getattr(in_profile, "stable_id", None),
-        # A test may drop the incoming bass analysis, which moves blend entries: that is a different search.
-        "in_bass_analyzed": getattr(in_profile, "bar_bass", None) is not None,
+        # A test may replace the incoming bass analysis, which moves blend entries: that is a different search.
+        "in_bar_bass": getattr(in_profile, "bar_bass", None),
         "out_deck": kwargs.get("out_deck"),
         "in_deck": kwargs.get("in_deck"),
         "intent": kwargs.get("intent"),
@@ -234,7 +245,8 @@ def test_profiles_are_cached_per_service(requests: list[str]) -> None:
     service = _service(FakePage(), requests)
     service.track_profile("trk-in")
     service.mix_windows("trk-in", "in")
-    assert requests.count("/api/v1/tracks/trk-in/anlz") == 1
+    assert requests.count("/api/v1/tracks/trk-in/anlz") == 2
+    assert requests.count("/api/v1/tracks/trk-in") == 1
 
 
 def test_unknown_track_is_not_found_and_bad_role_is_usage(requests: list[str]) -> None:
@@ -245,6 +257,103 @@ def test_unknown_track_is_not_found_and_bad_role_is_usage(requests: list[str]) -
     with pytest.raises(DjError) as usage:
         service.mix_windows("trk-in", "sideways")
     assert usage.value.code == "usage"
+
+
+def test_profile_rereads_when_in_process_analysis_changes(requests: list[str]) -> None:
+    """[if] a cached track's /anlz ETag changes [then] profile() rebuilds from the new analysis, [else stop]."""
+    service = _service(FakePage(), requests)
+    first = service.profile("trk-in").bars
+    _ANLZ_ETAG["trk-in"] = '"anlz-trk-in-v2"'
+    second = service.profile("trk-in")
+    assert second is not first
+    assert requests.count("/api/v1/tracks/trk-in/anlz") >= 2
+
+
+def test_rollback_leaves_an_operator_reload_without_a_second_load(requests: list[str]) -> None:
+    """[if] the operator reloads the held track during prepare [then] rollback seeks without loading over it, [else stop]."""
+    page = FakePage()
+    page.mirror_doc["decks"]["2"] = {
+        "stable_id": "trk-old",
+        "playing": False,
+        "position": {"ms": 61000.0},
+        "cue_ms": 12000.0,
+    }
+    service = _service(page, requests)
+    held = _held_deck(page.mirror_doc, 2)
+    assert held is not None
+    service._restore_deck(2, held, load=True)
+    assert not any(
+        order["single"]["type"] == "load" for order in page.orders if "single" in order
+    )
+
+
+def test_rollback_leaves_a_concurrent_master_election_alone(
+    requests: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] the operator elects another master during prepare [then] rollback does not overwrite that master, [else stop]."""
+    page = FakePage()
+    page.mirror_doc["decks"]["2"] = {"stable_id": "trk-in", "playing": False}
+    service = _service(page, requests)
+    plan = service.propose("trk-in", in_deck=2)["proposals"][0]["plan"]
+    original_restore = service._restore_prepare
+
+    def restore_and_see_operator_master(*args: Any, **kwargs: Any) -> None:
+        page.mirror_doc["master_deck"] = 3
+        original_restore(*args, **kwargs)
+
+    def refuse_plan(order: Any, plan_id: str) -> Any:
+        raise DjError("plan_refused", "the page refused the plan")
+
+    monkeypatch.setattr(service, "_restore_prepare", restore_and_see_operator_master)
+    monkeypatch.setattr(service, "_submit_plan", refuse_plan)
+    with pytest.raises(DjError):
+        service.schedule(plan)
+    assert not any(
+        order.get("single", {}).get("type") == "master" for order in page.orders if "single" in order
+    )
+
+
+def test_rollback_restores_mixer_from_the_mirror_before_prepare(
+    requests: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] the operator changes mixer values after the load and before submit [then] rollback restores those values, [else stop]."""
+    page = FakePage()
+    service = _service(page, requests)
+    plan = service.propose("trk-in", in_deck=2)["proposals"][0]["plan"]
+    validated = service._validated
+
+    def change_mixer_before_submit(parsed: Any, mirror: Any) -> Any:
+        page.mirror_doc["mixer"]["channels"]["2"] = {"fader": 0.2, "trim": 0.7}
+        return validated(parsed, mirror)
+
+    def refuse_plan(order: Any, plan_id: str) -> Any:
+        raise DjError("plan_refused", "the page refused the plan")
+
+    monkeypatch.setattr(service, "_validated", change_mixer_before_submit)
+    monkeypatch.setattr(service, "_submit_plan", refuse_plan)
+    with pytest.raises(DjError):
+        service.schedule(plan)
+    assert {"single": {"type": "fader", "deck": 2, "value": 0.2}} in page.orders
+    assert {"single": {"type": "trim", "deck": 2, "value": 0.7}} in page.orders
+
+
+def test_a_self_slowing_tempo_ramp_gets_a_longer_deadline_than_the_clock_at_dispatch() -> None:
+    """[if] a tempo ramp slows its own clock deck [then] the deadline uses the slowest target ratio, [else stop]."""
+    from apps.opendj_cli.orders import ramp_deadline_s
+
+    mirror = {
+        "master_deck": 1,
+        "decks": {
+            "1": {"playing": True, "bpm": 120.0, "effective_bpm": 120.0, "pitch": 1.0},
+        },
+    }
+    over = {"unit": "bars", "n": 32}
+    ramp = {"command": {"type": "tempo", "deck": 1, "ratio": 0.5}, "to": 0.5, "over": over}
+    sized = ramp_deadline_s(over, 10.0, mirror, ramp["command"])
+    naive = ramp_deadline_s(over, 10.0, mirror)
+    assert sized > naive
+    assert sized == pytest.approx(128 * 1.0 + 10.0)
+    assert naive == pytest.approx(128 * 0.5 + 10.0)
 
 
 def test_suggest_next_defaults_to_the_master_track(requests: list[str]) -> None:
@@ -470,6 +579,7 @@ def test_schedule_puts_back_the_track_when_submitting_the_plan_fails(
             "type": "seek",
             "deck": 2,
             "position_ms": 61000.0,
+            "exact": True,
         },  # with its playhead and pitch; the cue is not in the mirror
         {"type": "tempo", "deck": 2, "ratio": 1.04},
         {"type": "fader", "deck": 2, "value": 1.0},  # the channel's fader, as the mirror read it before the schedule
@@ -531,7 +641,7 @@ def test_a_refused_submit_puts_back_what_prepare_changed_when_the_track_was_alre
     orders = [order["single"] for order in page.orders if "single" in order]
     assert not any(order["type"] == "load" for order in orders), "nothing was evicted, so nothing is reloaded"
     assert orders[2:] == [  # after the two prepare-side orders above
-        {"type": "seek", "deck": 2, "position_ms": 5000.0},
+        {"type": "seek", "deck": 2, "position_ms": 5000.0, "exact": True},
         {"type": "tempo", "deck": 2, "ratio": 1.02},
         {"type": "fader", "deck": 2, "value": 0.4},
         {"type": "trim", "deck": 2, "value": 0.9},
@@ -610,9 +720,8 @@ def test_a_rollback_waits_for_the_abort_to_publish_the_events_it_fired(
     assert orders[abort_at + 1 :] == [], "the deck the aborted plan fired on is not put back"
 
 
-def test_a_rolled_back_deck_gets_its_cue_back_before_its_playhead(requests: list[str]) -> None:
-    """A load clears the cue, and a cue press on a paused deck stores the playhead as the cue. The cue is therefore set by
-    seeking to the held cue and pressing cue, and the playhead the deck had is sought last."""
+def test_rollback_restore_seeks_use_the_exact_flag(requests: list[str]) -> None:
+    """[if] rollback restores a saved playhead or cue [then] each seek carries exact=True, [else stop]."""
     page = FakePage()
     page.mirror_doc["decks"]["2"] = {
         "stable_id": "trk-old",
@@ -622,15 +731,36 @@ def test_a_rolled_back_deck_gets_its_cue_back_before_its_playhead(requests: list
     }
     service = _service(page, requests)
     held = _held_deck(page.mirror_doc, 2)
-    assert held is not None and held["cue_ms"] == 12000.0
+    assert held is not None
+    service._restore_deck(2, held, load=False)
+    seeks = [order["single"] for order in page.orders if order["single"]["type"] == "seek"]
+    assert seeks == [
+        {"type": "seek", "deck": 2, "position_ms": 12000.0, "exact": True},
+        {"type": "seek", "deck": 2, "position_ms": 61000.0, "exact": True},
+    ]
+
+
+def test_a_rolled_back_deck_gets_its_cue_back_before_its_playhead(requests: list[str]) -> None:
+    """A load clears the cue, and a cue press on a paused deck stores the playhead as the cue. The cue is therefore set by
+    seeking to the held cue and pressing cue, and the playhead the deck had is sought last."""
+    page = FakePage()
+    page.mirror_doc["decks"]["2"] = {
+        "stable_id": "trk-next",
+        "playing": False,
+        "cue_ms": 12000.0,
+        "position": {"ms": 61000.0},
+    }
+    service = _service(page, requests)
+    held = {"stable_id": "trk-old", "cue_ms": 12000.0, "position_ms": 61000.0, "pitch": None}
+    assert held["cue_ms"] == 12000.0
 
     service._restore_deck(2, held)
 
     assert page.orders == [
         {"single": {"type": "load", "deck": 2, "stable_id": "trk-old"}},
-        {"single": {"type": "seek", "deck": 2, "position_ms": 12000.0}},
+        {"single": {"type": "seek", "deck": 2, "position_ms": 12000.0, "exact": True}},
         {"single": {"type": "cue", "deck": 2}},
-        {"single": {"type": "seek", "deck": 2, "position_ms": 61000.0}},
+        {"single": {"type": "seek", "deck": 2, "position_ms": 61000.0, "exact": True}},
     ]
 
 
@@ -923,7 +1053,7 @@ def test_a_plan_the_page_does_not_hold_is_rolled_back_after_a_refused_abort(
         service.schedule(plan)
     assert refused.value.code == "plan_refused"
     assert [order["single"] for order in page.orders] == [  # no pitch on this mirror, so no tempo is put back
-        {"type": "seek", "deck": 2, "position_ms": 5000.0},
+        {"type": "seek", "deck": 2, "position_ms": 5000.0, "exact": True},
         {"type": "fader", "deck": 2, "value": 1.0},
     ]
 
@@ -1037,7 +1167,7 @@ def test_amend_validates_the_action_and_posts_plan_amend(requests: list[str]) ->
     page = FakePage()
     service = _service(page, requests)
     with pytest.raises(DjError) as usage:
-        service.amend("plan-x", "hold")
+        service.amend("plan-x", "nope")
     assert usage.value.code == "usage"
     with pytest.raises(DjError):
         service.amend("plan-x", "extend")
@@ -1045,6 +1175,15 @@ def test_amend_validates_the_action_and_posts_plan_amend(requests: list[str]) ->
     result = service.amend("plan-x", "abort")
     assert page.orders == [{"plan_amend": {"id": "plan-x", "action": "abort"}}]
     assert result["page"]["status"] == "aborted"
+
+
+def test_amend_hold_posts_plan_amend(requests: list[str]) -> None:
+    """[if] amend is called with hold on a running plan [then] plan_amend hold is posted, [else stop]."""
+    page = FakePage()
+    page.mirror_doc["agent_plan"] = {"id": "plan-x", "status": "running", "fired": 0}
+    service = _service(page, requests)
+    service.amend("plan-x", "hold")
+    assert page.orders == [{"plan_amend": {"id": "plan-x", "action": "hold"}}]
 
 
 def test_no_page_is_a_named_error(requests: list[str]) -> None:
@@ -1423,15 +1562,17 @@ def test_the_projected_incoming_deck_takes_the_incoming_tempo_not_the_previous_t
 
 @pytest.mark.parametrize("style_name", ["bass_swap_blend", "crossfade"])
 @pytest.mark.parametrize("out_bar", [100.0, 100.25, 100.5, 100.75, 100.99])
-def test_a_next_bar_anchor_leaves_room_for_the_plan_pre_roll(
+def test_a_next_bar_anchor_leaves_room_for_first_dispatch_lead(
     requests: list[str], style_name: str, out_bar: float
 ) -> None:
-    """AGENT-35 (Codex P2/BLOCKING on #7595): a compensated blend starts its outgoing ease at bar -1, so next_bar
-    resolves far enough ahead for that pre-roll at any point in the bar; a crossfade (no pre-roll) is the control."""
+    """AGENT-35 (Codex P2/BLOCKING on #7595): next_bar resolves far enough ahead for first_dispatch_bar's launch lead
+    at any point in the bar; bass_swap_blend and crossfade share the same lead (D8: no style pre-roll)."""
     service = _service(FakePage(out_bar=out_bar), requests)
     # PR #12799 (AUTODJ-11851): bass placement moves this fixture's blend entry into a 7-bar in-window, which blends
-    # now refuse. Without bass analysis the full 16-bar window stays mixable, as that PR's own propose tests do.
-    service._profiles["trk-in"] = replace(service.profile("trk-in"), bar_bass=None)
+    # now refuse. #16700 then refused every style without positive bass evidence (issue #16786), so the incoming bass
+    # plays from bar 1: the full 16-bar window stays mixable and every blend has proven bass to swap.
+    in_profile = service.profile("trk-in")
+    service._profiles["trk-in"] = replace(in_profile, bar_bass=(1.0,) * len(in_profile.bar_bass))
     proposals = service.propose("trk-in", top=50)["proposals"]
     plan = next(p["plan"] for p in proposals if p["style"] == style_name)
     plan["anchor"] = "next_bar"
@@ -1492,17 +1633,18 @@ def test_propose_rereads_the_playhead_and_drops_plans_whose_start_passed(request
     assert passed.value.code == "proposals_invalidated" and "already at bar" in str(passed.value)
 
 
-def test_propose_never_returns_a_plan_whose_pre_roll_is_behind_the_live_bar(requests: list[str]) -> None:
-    """[if] a style starts with a pre-roll event before its window [then] the plan's FIRST event, not its window, is
-    after the live bar plus the anchor lead, [else stop]. Codex #7595: those plans were returned already unschedulable."""
-    for out_bar in (
-        100.0,
-        110.5,
-        111.2,
-    ):  # at 111.2 the bar 113 window passes the window filter, its bar 112 pre-roll does not
+def test_propose_never_returns_a_plan_whose_first_dispatch_is_behind_the_live_bar(requests: list[str]) -> None:
+    """[if] propose returns a schedulable plan [then] no style pre-rolls before its window and first_dispatch is
+    past live plus anchor lead, [else stop]. Codex #7595."""
+    from apps.autodj.plan import first_dispatch_bar, parse_plan
+
+    for out_bar in (100.0, 110.5, 111.2):
         result = _service(FakePage(out_bar=out_bar), requests).propose("trk-in", intent="smooth")
         for row in result["proposals"]:
-            first = float(row["plan"]["out"]["window"]["start_bar"]) + min(e["at_bar"] for e in row["plan"]["events"])
+            plan = parse_plan(row["plan"])
+            start = float(row["plan"]["out"]["window"]["start_bar"])
+            assert min(e.at_bar for e in plan.events) >= 0.0, (row["style"], "pre-window style event")
+            first = start + first_dispatch_bar(plan)
             assert first > out_bar + 1.0, (out_bar, row["style"], first)
 
 

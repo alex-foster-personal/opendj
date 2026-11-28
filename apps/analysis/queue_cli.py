@@ -333,10 +333,14 @@ def build_run_report(
             f"drain of {requested_batch_id!r} reported batch "
             f"{requested.batch_id!r} first; refusing to relabel it"
         )
+    committed: list[dict[str, str]] = []
+    for summary in summaries:
+        committed.extend(summary.committed)
     payload = {
         **_summary_counts(requested),
         "drain_batches": len(summaries),
         "cascade_batches": [_summary_counts(s) for s in summaries[1:]],
+        "committed": committed,
     }
     any_failed = any(s.failed for s in summaries)
     return payload, EXIT_TRACK_FAILURES if any_failed else EXIT_OK

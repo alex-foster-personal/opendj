@@ -9,6 +9,7 @@ import pytest
 
 from apps.scrobble.listenbrainz import (
     FOUR_MINUTES_MS,
+    LISTEN_TYPE_SINGLE,
     ListenPayloadError,
     Play,
     build_single_payload,
@@ -60,7 +61,7 @@ def test_missing_artist_or_title_raises(missing: str) -> None:
 def test_single_payload_shape() -> None:
     """[if] a play has full metadata [then] the payload matches the documented single shape, [else stop]."""
     assert build_single_payload(_play()) == {
-        "listen_type": "single",
+        "listen_type": LISTEN_TYPE_SINGLE,
         "payload": [
             {
                 "listened_at": LISTENED_AT,

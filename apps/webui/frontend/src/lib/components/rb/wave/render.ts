@@ -61,8 +61,9 @@ import {
 	type CueMarkerVisibility,
 	type WavePalette
 } from './cues';
-import type { SectionSpan } from './sections';
+import { sectionSpanAtTime, type SectionRecolorCtx, type SectionSpan } from './section-span';
 import type { SectionPalette } from './section-palette';
+import type { SectionsMainStyle } from '$lib/rb/section-overlay-prefs';
 import { sectionsApiFor, type SectionsApi } from './sections-lazy.svelte';
 import { drawPlanCurves } from './plan-curves-render';
 import { drawTempoCurve, TEMPO_LANE_COLORS, type TempoCurveData, type TempoLaneColors, type TempoLaneScale } from './tempo-marks';
@@ -70,10 +71,13 @@ import type { PlanDeckOverlay } from '$lib/rb/plan-overlay';
 import {
 	drawGhostSeekPlayhead,
 	drawMasterDownbeatOverlay,
+	CLICK_TRACK_SHOW_ALL,
 	drawMasterGridGhost,
 	drawPlayheadWithColors,
+	type ClickTrackShow,
 	type MasterDownbeatOverlay
 } from './wave-playhead-render';
+import { drawSlipMarker, slipWindowX } from './slip-marker';
 
 /** Beat Sync follower playhead colours, keyed by PlayheadTone. Declared here,
  * not in wave-playhead-render.ts: that module draws with whatever colour map
@@ -340,6 +344,8 @@ export interface WaveRowFrame {
 	playheadTimeMs?: number;
 	/** STRUCT-05 `show_sections`: labeled section bands behind grid and cues. */
 	showSections?: boolean;
+	/** STRUCTUI-16331: main waveform section paint style; default `m1_tint`. */
+	sectionsMainStyle?: SectionsMainStyle;
 	/** Paint the section NAMES with the bands; default true. The flipped
 	 * bottom half of a split row passes false (its text would read upside
 	 * down), keeping the band tints only. */
@@ -358,12 +364,16 @@ export interface WaveRowFrame {
 	blocksSnap?: boolean;
 	/** DECKUX-21: master downbeat overlay while BeatSyncMax is on. */
 	masterDownbeatOverlay?: MasterDownbeatOverlay | null;
-	/** Master's beat grid, very faint, on the other rows. Same projection
-	 * as the downbeat overlay. Null on the master row itself. */
+	/** DECKUX-16564: the master click track (beats faint, phrase starts red) behind this row's
+	 * waveform, the master row included. Same projection as the downbeat overlay. */
 	masterBeatGhost?: MasterDownbeatOverlay | null;
+	/** DECKUX-16564 `wave_click_beats` / `wave_click_phrases`; absent = both on. */
+	clickTrackShow?: ClickTrackShow;
 	/** Pending deferred seek ghost playhead (ms). */
 	ghostSeekMs?: number | null;
 	ghostSeekVisible?: boolean;
+	/** DECKUX-16910: hidden SLIP head (ms, already clamped to the track); null or absent paints none. */
+	slipMs?: number | null;
 	/** WAVE-EQ-5230: the deck's live EQ/filter band gains as the engine reports
 	 * them; null or absent draws the analysis unscaled. */
 	bandGains?: BandGains | null;
@@ -441,6 +451,25 @@ export function drawWaveRow(ctx: CanvasRenderingContext2D, frame: WaveRowFrame):
 	const sectionsApi = sectionsApiFor(frame.showSections === true && frame.anlz !== null);
 	const spans =
 		sectionsApi !== null && frame.anlz !== null ? sectionsApi.sectionSpans(frame.anlz.phrases) : null;
+	const sectionsMainStyle = frame.sectionsMainStyle ?? 'm1_tint';
+	// DECKUX-16564: the master click track, derived only from the trusted MASTER grid plus this
+	// deck's own position and pitch, so a row with no (or failed) local analysis still shows the
+	// master's pulse; painted right after the background, BEHIND the waveform.
+	if (durS > 0 && frame.masterBeatGhost !== undefined && frame.masterBeatGhost !== null) {
+		// Skip ghost downbeats when the stronger Beat Sync Max overlay is
+		// about to paint those same lines.
+		const includeDownbeats = frame.masterDownbeatOverlay == null;
+		drawMasterGridGhost(
+			ctx,
+			frame.masterBeatGhost,
+			tLeft,
+			pxPerS,
+			w,
+			h,
+			includeDownbeats,
+			frame.clickTrackShow ?? CLICK_TRACK_SHOW_ALL
+		);
+	}
 	if (frame.body != null) {
 		frame.body(ctx);
 	} else if (frame.anlz !== null && durS > 0) {
@@ -472,24 +501,26 @@ export function drawWaveRow(ctx: CanvasRenderingContext2D, frame: WaveRowFrame):
 			frame.bandGains ?? null,
 			cachePxPerS,
 			originPx,
-			waveHeight
+			waveHeight,
+			sectionsMainStyle
 		);
-	}
-	// Derived only from the trusted MASTER grid plus this deck's own position
-	// and pitch, so a loaded row with no (or failed) local analysis still shows
-	// the master's downbeats; painted after the bands, before everything else.
-	if (durS > 0 && frame.masterBeatGhost !== undefined && frame.masterBeatGhost !== null) {
-		// Skip ghost downbeats when the stronger Beat Sync Max overlay is
-		// about to paint those same lines.
-		const includeDownbeats = frame.masterDownbeatOverlay == null;
-		drawMasterGridGhost(ctx, frame.masterBeatGhost, tLeft, pxPerS, w, h, includeDownbeats);
 	}
 	if (durS > 0 && frame.masterDownbeatOverlay !== undefined && frame.masterDownbeatOverlay !== null) {
 		drawMasterDownbeatOverlay(ctx, frame.masterDownbeatOverlay, tLeft, pxPerS, w, h);
 	}
 	if (frame.anlz !== null && durS > 0) {
 		if (sectionsApi !== null && spans !== null && frame.sectionLabels !== false) {
-			sectionsApi.drawSectionLabels(ctx, spans, tLeft, pxPerS, w, palette.sections, MARKER_BAND_PX);
+			sectionsApi.drawSectionLabels(
+				ctx,
+				spans,
+				tLeft,
+				pxPerS,
+				w,
+				palette.sections,
+				MARKER_BAND_PX,
+				sectionsMainStyle,
+				h
+			);
 		}
 		const cueMarkers = frame.cueMarkers ?? ALL_CUE_MARKERS_VISIBLE;
 		if (cueMarkers.loop) {
@@ -542,6 +573,13 @@ export function drawWaveRow(ctx: CanvasRenderingContext2D, frame: WaveRowFrame):
 	if (frame.ghostSeekMs !== undefined && frame.ghostSeekMs !== null && frame.ghostSeekVisible === true) {
 		drawGhostSeekPlayhead(ctx, frame.ghostSeekMs, tLeft, pxPerS, w, h);
 	}
+	const slipX = slipWindowX(
+		{ slip_active: true, slip_position_ms: frame.slipMs ?? null, duration_ms: frame.durationMs },
+		tLeft,
+		pxPerS,
+		w
+	);
+	if (slipX !== null) drawSlipMarker(ctx, slipX, h, PLAYHEAD_COLORS.now);
 }
 
 export function resolveStripWaveformKind(
@@ -604,7 +642,11 @@ export function drawStemWaveRow(ctx: CanvasRenderingContext2D, frame: StemWaveRo
 		const trackPx = startPx + x;
 		const idx = Math.floor(trackPx / pxPerPoint);
 		if (idx < 0 || idx >= points) continue;
-		const amp = envelope[idx];
+		// DECKUX-16127: a pixel covering several points draws their max, so a
+		// length-scaled envelope never drops the peak between two samples.
+		const end = Math.min(points, Math.max(idx + 1, Math.floor((trackPx + 1) / pxPerPoint)));
+		let amp = envelope[idx];
+		for (let i = idx + 1; i < end; i++) if (envelope[i] > amp) amp = envelope[i];
 		if (!Number.isFinite(amp) || amp <= 0) continue;
 		const barH = Math.max(1, Math.round(amp * (height - 1)));
 		const y = Math.round((height - barH) / 2);
@@ -640,6 +682,32 @@ function _sectionPaletteKey(p: SectionPalette): string {
 		_sectionKeys.set(p, key);
 	}
 	return key;
+}
+
+function _sectionImageKey(
+	sections: readonly SectionSpan[] | null,
+	palette: WavePalette,
+	mainStyle: SectionsMainStyle
+): string {
+	if (sections === null) return '';
+	return `${_sectionPaletteKey(palette.sections)}:${mainStyle}`;
+}
+
+const M2_MID_FILL = 'rgba(255,255,255,0.35)';
+const M2_HIGH_FILL = 'rgba(255,255,255,0.7)';
+
+function _m2Recolor(
+	recolor: SectionRecolorCtx | null,
+	x: number,
+	band: 'low' | 'mid' | 'high',
+	defaultFill: string
+): string {
+	if (recolor === null) return defaultFill;
+	const span = sectionSpanAtTime(recolor.spans, x / recolor.pxPerS);
+	if (span === null) return defaultFill;
+	if (band === 'mid') return M2_MID_FILL;
+	if (band === 'high') return M2_HIGH_FILL;
+	return recolor.sectionsPalette[span.family];
 }
 
 /** Within this of 1 a band gain is drawn as untouched: far below one pixel
@@ -681,8 +749,14 @@ function _drawCachedBands(
 	gains: BandGains | null,
 	cachePxPerS: number = pxPerS,
 	originPx?: number,
-	waveHeight: WaveHeight = 'full'
+	waveHeight: WaveHeight = 'full',
+	sectionsMainStyle: SectionsMainStyle = 'm1_tint'
 ): void {
+	const sectionKey = _sectionImageKey(sections, palette, sectionsMainStyle);
+	const sectionRecolor: SectionRecolorCtx | null =
+		sections !== null && sectionsMainStyle === 'm2_recolor'
+			? { spans: sections, sectionsPalette: palette.sections, pxPerS: cachePxPerS }
+			: null;
 	// Separable bands: a tri-band payload in a bar design. A 'mono' payload has
 	// heights only, so no band to scale; the line, blocks and rgb designs combine
 	// the three bands per column, so their gains are baked into the build.
@@ -703,12 +777,35 @@ function _drawCachedBands(
 	if (typeof document === 'undefined') {
 		if (layered) {
 			for (const band of BAND_ORDER) {
-				drawBandLayer(ctx, waveform, w, h, palette, design, band, gains![band], 0, w, waveHeight);
+				drawBandLayer(
+					ctx,
+					waveform,
+					w,
+					h,
+					palette,
+					design,
+					band,
+					gains![band],
+					0,
+					w,
+					waveHeight,
+					sectionRecolor
+				);
 			}
 			return;
 		}
 		if (sectionsApi !== null && sections !== null) {
-			sectionsApi.drawSectionBands(ctx, sections, tLeft, pxPerS, w, h, palette.sections, MARKER_BAND_PX);
+			sectionsApi.drawSectionBands(
+				ctx,
+				sections,
+				tLeft,
+				pxPerS,
+				w,
+				h,
+				palette.sections,
+				MARKER_BAND_PX,
+				sectionsMainStyle
+			);
 		}
 		const gainedWf =
 			bakedGains === null ? waveform : { ...waveform, detail: _gainedBands(waveform.detail, bakedGains) };
@@ -729,13 +826,13 @@ function _drawCachedBands(
 			MARKER_BAND_PX,
 			{ x0: 0, x1: w, blockColumns: cols },
 			bakedGains,
-			waveHeight
+			waveHeight,
+			sectionRecolor
 		);
 		return;
 	}
 
 	if (layered) {
-		const sectionKey = sections === null ? '' : _sectionPaletteKey(palette.sections);
 		const snapKey = snapApi === null ? 'u' : snapApi.beatsVersion(blocks.beats, blocks.barPhaseUntrusted);
 		// PERF-PAINT-10529: live row height is not in the layer cache key; it reuses
 		// tiles via keepBuiltHeight / blitBandLayers, same as the combined image.
@@ -760,13 +857,12 @@ function _drawCachedBands(
 			bandImageScaleReusable,
 			BAND_CACHE_CFG.TILE_PX,
 			{ ratio: BAND_CACHE_CFG.HEIGHT_REUSE_RATIO, settleFrames: BAND_CACHE_CFG.HEIGHT_SETTLE_FRAMES },
-			waveHeight
+			waveHeight,
+			sectionRecolor
 		);
 		blitBandLayers(ctx, layers, gains!, tLeft, pxPerS, w, h, design);
 		return;
 	}
-
-	const sectionKey = sections === null ? '' : _sectionPaletteKey(palette.sections);
 	// Snapped edges follow the beat grid itself, not only its period, so a grid
 	// edit (a new beats array) rebuilds the image; live stride is keyed separately.
 	const snapKey =
@@ -853,7 +949,9 @@ function _drawCachedBands(
 				snapApi,
 				bakedGains,
 				snapStride,
-				waveHeight
+				waveHeight,
+				sectionsMainStyle,
+				sectionRecolor
 			);
 			image.tiles.set(i, canvas);
 		}
@@ -922,7 +1020,9 @@ function _buildBandTile(
 	snapApi: BlockSnapApi | null,
 	bakedGains: BandGains | null,
 	snapStride?: number,
-	waveHeight: WaveHeight = 'full'
+	waveHeight: WaveHeight = 'full',
+	sectionsMainStyle: SectionsMainStyle = 'm1_tint',
+	sectionRecolor: SectionRecolorCtx | null = null
 ): HTMLCanvasElement {
 	if (typeof document === 'undefined') {
 		throw new Error('wave band cache requires a browser canvas');
@@ -935,8 +1035,22 @@ function _buildBandTile(
 	const ctx = canvas.getContext('2d');
 	if (ctx === null) throw new Error('wave band cache: 2d context unavailable');
 	if (sectionsApi !== null && sections !== null) {
-		sectionsApi.drawSectionBands(ctx, sections, x0 / image.pxPerS, image.pxPerS, tileW, h, palette.sections, MARKER_BAND_PX);
+		sectionsApi.drawSectionBands(
+			ctx,
+			sections,
+			x0 / image.pxPerS,
+			image.pxPerS,
+			tileW,
+			h,
+			palette.sections,
+			MARKER_BAND_PX,
+			sectionsMainStyle
+		);
 	}
+	const tileRecolor: SectionRecolorCtx | null =
+		sectionRecolor === null
+			? null
+			: { spans: sectionRecolor.spans, sectionsPalette: sectionRecolor.sectionsPalette, pxPerS: image.pxPerS };
 	if (design === 'blocks' && image.blocks === null) {
 		const wf =
 			bakedGains === null
@@ -952,11 +1066,26 @@ function _buildBandTile(
 			waveform
 		);
 	}
-	_drawBands(ctx, waveform, image.pxPerS, durS, image.fullW, h, palette, design, blocks, MARKER_BAND_PX, {
-		x0,
-		x1: x0 + tileW,
-		blockColumns: image.blocks
-	}, bakedGains, waveHeight);
+	_drawBands(
+		ctx,
+		waveform,
+		image.pxPerS,
+		durS,
+		image.fullW,
+		h,
+		palette,
+		design,
+		blocks,
+		MARKER_BAND_PX,
+		{
+			x0,
+			x1: x0 + tileW,
+			blockColumns: image.blocks
+		},
+		bakedGains,
+		waveHeight,
+		tileRecolor
+	);
 	return canvas;
 }
 
@@ -1014,7 +1143,8 @@ function _drawBands(
 	topPx: number = MARKER_BAND_PX,
 	span: BandSpan | null = null,
 	bakedGains: BandGains | null = null,
-	waveHeight: WaveHeight = 'full'
+	waveHeight: WaveHeight = 'full',
+	sectionRecolor: SectionRecolorCtx | null = null
 ): void {
 	const bands = waveform.detail;
 	const n = bands.length;
@@ -1030,6 +1160,22 @@ function _drawBands(
 	const bar = (path: Path2D, px: number, a: number, style = 1): void => {
 		if (half) upRect(path, px, baseY, a * fullH * style);
 		else _mirrorRect(path, px, centerY, a * halfH * style);
+	};
+	const paintCol = (path: Path2D, px: number, amp: number, style: number, fill: string): void => {
+		if (amp <= 0) return;
+		if (sectionRecolor !== null) {
+			ctx.globalAlpha = 1;
+			ctx.fillStyle = fill;
+			if (half) {
+				const bh = amp * fullH * style;
+				ctx.fillRect(px, baseY - bh, 1, bh);
+			} else {
+				const hh = amp * halfH * style;
+				ctx.fillRect(px, centerY - hh, 1, hh * 2);
+			}
+			return;
+		}
+		bar(path, px, amp, style);
 	};
 	const mono = design === 'mono' || waveform.kind === 'mono';
 	const line = design === 'line';
@@ -1059,8 +1205,20 @@ function _drawBands(
 				? { from: Math.floor(x0 / BLOCK_PITCH_PX), to: Math.ceil(x1 / BLOCK_PITCH_PX), offsetPx: x0 }
 				: { from: _blockAt(e, x0), to: _blockAt(e, x1 - 1) + 1, offsetPx: x0 };
 		if (blocks.mirrored && !half)
-			paintStackedBlocks(ctx, cols.heights, cols.shares, centerY, halfH, palette, true, range, e);
-		else paintStackedBlocks(ctx, cols.heights, cols.shares, h, h - topPx - 1, palette, false, range, e);
+			paintStackedBlocks(ctx, cols.heights, cols.shares, centerY, halfH, palette, true, range, e, sectionRecolor);
+		else
+			paintStackedBlocks(
+				ctx,
+				cols.heights,
+				cols.shares,
+				h,
+				h - topPx - 1,
+				palette,
+				false,
+				range,
+				e,
+				sectionRecolor
+			);
 		return;
 	}
 
@@ -1099,6 +1257,16 @@ function _drawBands(
 		const px = x - x0;
 		if (line) {
 			const [yTop, yBot] = lineYs(x);
+			if (sectionRecolor !== null) {
+				ctx.globalAlpha = 1;
+				ctx.strokeStyle = _m2Recolor(sectionRecolor, x, 'low', palette.mono);
+				ctx.lineWidth = 1.5;
+				ctx.beginPath();
+				ctx.moveTo(px, yTop);
+				ctx.lineTo(px, yBot);
+				ctx.stroke();
+				continue;
+			}
 			if (!lineStarted) {
 				linePath.moveTo(px, yTop);
 				lineStarted = true;
@@ -1119,7 +1287,9 @@ function _drawBands(
 				),
 				monoNorm
 			);
-			if (v > 0) bar(lowPath, px, v);
+			if (v > 0) {
+				paintCol(lowPath, px, v, 1, _m2Recolor(sectionRecolor, x, 'low', palette.mono));
+			}
 			continue;
 		}
 		const lo = Math.min(1, _amp(_bucketMax(bands.low, p0, p1), norms.low) * bandHeightScale(bakedGains?.low ?? 1));
@@ -1128,8 +1298,17 @@ function _drawBands(
 		if (rgb) {
 			// One envelope at the tri-band union height, coloured by band balance.
 			const v = Math.min(1, Math.max(lo, mi * MID_BAND_SCALE, hi * HIGH_BAND_SCALE));
-			const color = rgbColumnColor({ low: lo, mid: mi, high: hi });
+			const inSection =
+				sectionRecolor !== null && sectionSpanAtTime(sectionRecolor.spans, x / sectionRecolor.pxPerS) !== null;
+			const color =
+				inSection && sectionRecolor !== null
+					? sectionRecolor.sectionsPalette[sectionSpanAtTime(sectionRecolor.spans, x / sectionRecolor.pxPerS)!.family]
+					: rgbColumnColor({ low: lo, mid: mi, high: hi });
 			if (v > 0 && color !== null) {
+				if (sectionRecolor !== null) {
+					paintCol(lowPath, px, v, 1, color);
+					continue;
+				}
 				let path = rgbPaths.get(color);
 				if (path === undefined) {
 					path = new Path2D();
@@ -1139,12 +1318,13 @@ function _drawBands(
 			}
 			continue;
 		}
-		if (lo > 0) bar(lowPath, px, lo);
-		if (mi > 0) bar(midPath, px, mi, MID_BAND_SCALE);
-		if (hi > 0) bar(highPath, px, hi, HIGH_BAND_SCALE);
+		if (lo > 0) paintCol(lowPath, px, lo, 1, _m2Recolor(sectionRecolor, x, 'low', palette.low));
+		if (mi > 0) paintCol(midPath, px, mi, MID_BAND_SCALE, _m2Recolor(sectionRecolor, x, 'mid', palette.mid));
+		if (hi > 0) paintCol(highPath, px, hi, HIGH_BAND_SCALE, _m2Recolor(sectionRecolor, x, 'high', palette.high));
 	}
 
 	if (line) {
+		if (sectionRecolor !== null) return;
 		if (lineStarted && x1 < w) linePath.lineTo(x1 - x0, lineYs(x1)[0]);
 		ctx.strokeStyle = palette.mono;
 		ctx.lineWidth = 1.5;
@@ -1155,18 +1335,21 @@ function _drawBands(
 		return;
 	}
 	if (mono) {
+		if (sectionRecolor !== null) return;
 		// Single-colour waveform - never synthesised tri-bands.
 		ctx.fillStyle = palette.mono;
 		ctx.fill(lowPath);
 		return;
 	}
 	if (rgb) {
+		if (sectionRecolor !== null) return;
 		for (const [color, path] of rgbPaths) {
 			ctx.fillStyle = color;
 			ctx.fill(path);
 		}
 		return;
 	}
+	if (sectionRecolor !== null) return;
 	ctx.fillStyle = palette.low;
 	ctx.fill(lowPath);
 	ctx.globalAlpha = WAVE_UPPER_BAND_ALPHA;
@@ -1456,31 +1639,34 @@ export function paintStackedBlocks(
 	palette: Pick<WavePalette, 'low' | 'mid' | 'high' | 'mono'>,
 	mirrored: boolean,
 	range: { from: number; to: number; offsetPx: number } | null = null,
-	edges?: Int32Array
+	edges?: Int32Array,
+	sectionRecolor: SectionRecolorCtx | null = null
 ): void {
 	const from = range === null ? 0 : Math.max(0, range.from);
 	const to = range === null ? heights.length : Math.min(heights.length, range.to);
 	const offsetPx = range === null ? 0 : range.offsetPx;
-	const layers: [string, Float32Array | null, number][] =
+	const layers: ['low' | 'mid' | 'high', string, Float32Array | null, number][] =
 		shares === null
-			? [[palette.mono, null, 1]]
+			? [['low', palette.mono, null, 1]]
 			: [
-					[palette.low, shares.low, 1],
-					[palette.mid, shares.mid, MID_BAND_SCALE],
-					[palette.high, shares.high, HIGH_BAND_SCALE]
+					['low', palette.low, shares.low, 1],
+					['mid', palette.mid, shares.mid, MID_BAND_SCALE],
+					['high', palette.high, shares.high, HIGH_BAND_SCALE]
 				];
-	for (const [color, share, scale] of layers) {
-		ctx.fillStyle = color;
+	for (const [band, color, share, scale] of layers) {
 		for (let b = from; b < to; b++) {
 			const frac = share === null ? 1 : share[b] * scale;
 			const barH = Math.round(heights[b] * frac * maxBarH);
 			if (barH <= 0) continue;
-			const x = edges === undefined ? b * BLOCK_PITCH_PX : edges[b];
+			const imgX = edges === undefined ? b * BLOCK_PITCH_PX : edges[b];
 			const barW = edges === undefined ? BLOCK_BAR_PX : edges[b + 1] - edges[b] - BLOCK_GAP_PX;
+			ctx.globalAlpha = 1;
+			ctx.fillStyle =
+				sectionRecolor !== null ? _m2Recolor(sectionRecolor, imgX, band, color) : color;
 			// fillRect, not a Path2D: WebKit antialiases a path fill of these
 			// 2px bars, and the partial edge pixels are the lighter bands
 			// that show up once the row scrolls.
-			ctx.fillRect(x - offsetPx, anchorY - barH, barW, mirrored ? barH * 2 : barH);
+			ctx.fillRect(imgX - offsetPx, anchorY - barH, barW, mirrored ? barH * 2 : barH);
 		}
 	}
 }

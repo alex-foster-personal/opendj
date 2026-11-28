@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 53419,
+  "measured_with_pr": 53563,
+  "sha": "c49ea0f576",
+  "date": "Mon 23 Nov 2026",
+  "reason": "PR #16793 (labels for the two SoundCloud assistant tools) grows the ai-sidebar surface; measured +144 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

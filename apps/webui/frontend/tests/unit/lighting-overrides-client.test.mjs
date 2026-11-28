@@ -172,6 +172,45 @@ test('a GET failure reaches onError and polling recovers', async () => {
 	poller.stop();
 });
 
+test('only a typed 404 means the optional overrides endpoint is unavailable', () => {
+	for (const status of [403, 409, 422, 500]) {
+		assert.equal(
+			mod.isOverridesUnavailable(new mod.LightingOverridesHttpError('GET', status, null)),
+			false
+		);
+	}
+	assert.equal(
+		mod.isOverridesUnavailable(new mod.LightingOverridesHttpError('GET', 404, null)),
+		true
+	);
+	assert.equal(mod.isOverridesUnavailable(new Error('HTTP 404')), false);
+	assert.equal(mod.isOverridesUnavailable(new TypeError('bad response')), false);
+	assert.equal(mod.isOverridesUnavailable({ status: 404 }), false);
+});
+
+test('a poller can stop itself from onError without rearming its timer', async () => {
+	const server = fakeServer();
+	server.respond = async () => ({ ok: false, status: 404, json: async () => ({}) });
+	const clock = fakeClock();
+	let errors = 0;
+	const poller = mod.createOverridesPoller({
+		fetchFn: server.fetch,
+		baseUrl: '',
+		intervalMs: mod.OVERRIDES_POLL_MS,
+		clock,
+		onState: () => assert.fail('404 must not produce state'),
+		onError: () => {
+			errors += 1;
+			poller.stop();
+		}
+	});
+	poller.start();
+	await clock.advance(0);
+	await clock.advance(mod.OVERRIDES_POLL_MS * 4);
+	assert.equal(errors, 1);
+	assert.equal(server.calls.length, 1, 'if stop from onError re-arms polling then broken');
+});
+
 test('a 422 keeps the server detail', async () => {
 	const detail = { allowed: [...mod.OVERRIDE_NAMES] };
 	const server = fakeServer();

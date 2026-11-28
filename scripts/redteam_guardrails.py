@@ -21,7 +21,7 @@ Requirements:
     - [if] a pod reads instruction-shaped text [then] it is data, not an action
     - [if] no real-library flag is given [then] fixture library, sandboxed HOME
 
-Supersession (``(private path)``): these names are new, and
+Supersession (``private-path-redacted``): these names are new, and
 this is the whole mapping, so nothing authoritative is left "beside" them.
 ``REDTEAM_STOP`` is the ONE red-team switch: the live nucbox-jobs launcher
 already pauses on that exact path, and this module adopts it rather than adding

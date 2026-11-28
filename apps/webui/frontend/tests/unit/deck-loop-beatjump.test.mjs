@@ -49,10 +49,138 @@ function assertMs(actual, expected) {
 	assert.ok(Math.abs(actual - expected) < 1e-6, `expected ${expected}ms, got ${actual}ms`);
 }
 
+/** LoopCluster.svelte (the container reading the interval view state) plus
+ * LoopClusterView.svelte (the props-only markup), read as one source. */
+async function readLoopCluster() {
+	const dir = 'src/lib/components/rb/deck';
+	return (
+		(await readFile(`${dir}/LoopCluster.svelte`, 'utf8')) +
+		(await readFile(`${dir}/LoopClusterView.svelte`, 'utf8'))
+	);
+}
+
 let math;
 let ipc;
 let view;
 let loops;
+
+function assertRefused(plan, reason = /./) {
+	assert.equal(plan.kind, 'refused');
+	assert.match(plan.reason, reason);
+	assert.equal('range' in plan, false, 'refusals must not expose schedulable endpoints');
+}
+
+function pendingLoopDeck(overrides = {}) {
+	return {
+		deck_id: 1,
+		stable_id: 'pending-track',
+		bpm: 124,
+		duration_ms: 30_000,
+		position_ms: 1234,
+		pitch: 1,
+		loop: null,
+		anlz: {
+			beatgrid: {
+				source: 'own', status: 'missing', beats: [],
+				reason: 'no own beatgrid record for this track yet'
+			}
+		},
+		...overrides
+	};
+}
+
+test('pending-own beat loops use track BPM and the DJ anchor without inventing grid beats', async () => {
+	const planner = await loadTypeScriptModule('src/lib/player/transport/beat-loop-plan.ts');
+	const deck = pendingLoopDeck();
+	const plan = planner.planBeatLoop(deck, 4);
+	assert.equal(plan.kind, 'bpm-estimate');
+	assert.equal(plan.range.in_ms, 1234);
+	assertMs(plan.range.out_ms - plan.range.in_ms, 4 * 60_000 / 124);
+	assert.deepEqual(plan.range.bpm_estimate, { bpm: 124 });
+	assert.deepEqual(deck.anlz.beatgrid.beats, []);
+	assert.equal(planner.BPM_ESTIMATE_TIP, 'BPM estimate - beatgrid analysing');
+	assert.deepEqual(planner.planBeatLoop(pendingLoopDeck({ pitch: 1.16 }), 4), plan);
+	assert.equal(planner.planBeatLoop(deck, 4, 5000).range.in_ms, 5000);
+	assertMs(planner.planBeatLoop(deck, 0.5, 5000).range.out_ms, 5000 + 0.5 * 60_000 / 124);
+});
+
+test('BPM-estimated loop accepts the exact duration boundary and rejects overshoot or bad inputs', async () => {
+	const planner = await loadTypeScriptModule('src/lib/player/transport/beat-loop-plan.ts');
+	const deck = pendingLoopDeck({ bpm: 120, duration_ms: 3000 });
+	assert.equal(planner.planBeatLoop(deck, 4, 1000).range.out_ms, 3000);
+	assertRefused(planner.planBeatLoop(deck, 4, 1001), /exceeds decoded duration/i);
+	for (const count of [0, -1, NaN, Infinity]) {
+		assertRefused(planner.planBeatLoop(deck, count), /beatCount must be finite and positive/i);
+	}
+	for (const start of [-1, NaN, Infinity]) {
+		assertRefused(planner.planBeatLoop(deck, 4, start), /loop anchor must be a finite non-negative/i);
+	}
+});
+
+test('only an empty exact pending-own payload and finite loaded BPM qualify for estimated looping', async () => {
+	const planner = await loadTypeScriptModule('src/lib/player/transport/beat-loop-plan.ts');
+	assert.equal(planner.canEstimateBeatLoop(pendingLoopDeck()), true);
+	assert.equal(planner.canEstimateBeatLoop(pendingLoopDeck(), false), false);
+	assertRefused(planner.planBeatLoop(pendingLoopDeck(), 4, undefined, false), /real PQTZ beat grid/i);
+	const rejected = [
+		...([null, 0, -1, NaN, Infinity].map((bpm) => pendingLoopDeck({ bpm }))),
+		...([null, 0, -1, NaN, Infinity].map((duration_ms) => pendingLoopDeck({ duration_ms }))),
+		pendingLoopDeck({ stable_id: null }), pendingLoopDeck({ anlz: null }),
+		...(['failed', 'declined', 'ok'].map((status) => {
+			const deck = pendingLoopDeck(); deck.anlz.beatgrid.status = status; return deck;
+		})),
+		...(['unknown', 'rekordbox'].map((source) => {
+			const deck = pendingLoopDeck(); deck.anlz.beatgrid.source = source; return deck;
+		})),
+		pendingLoopDeck({ anlz: { beatgrid: {
+			source: 'own', status: 'missing', beats: [], reason: 'analysis declined'
+		} } }),
+		pendingLoopDeck({ anlz: { beatgrid: {
+			source: 'own', status: 'missing', beats: DRIFTING_GRID,
+			reason: 'no own beatgrid record for this track yet'
+		} } })
+	];
+	for (const deck of rejected) {
+		assert.equal(planner.canEstimateBeatLoop(deck), false);
+		assertRefused(planner.planBeatLoop(deck, 4));
+	}
+});
+
+test('canonical loop plans retain measured drifting timestamps and phase refusal', async () => {
+	const planner = await loadTypeScriptModule('src/lib/player/transport/beat-loop-plan.ts');
+	const deck = pendingLoopDeck({
+		position_ms: 1550,
+		anlz: { beatgrid: { source: 'rekordbox', beats: DRIFTING_GRID } }
+	});
+	assert.deepEqual(planner.planBeatLoop(deck, 4), { kind: 'measured-grid', range: { in_ms: 135, out_ms: 2040 } });
+	assert.deepEqual(planner.planBeatLoop(deck, 2, 608), { kind: 'measured-grid', range: { in_ms: 608, out_ms: 1553 } });
+	assert.equal(planner.canEstimateBeatLoop(deck), false);
+	assertRefused(planner.planBeatLoop(deck, 16), /PQTZ beats do not fit/i);
+	const noDownbeat = pendingLoopDeck({ anlz: { beatgrid: {
+		source: 'rekordbox', beats: DRIFTING_GRID.slice(0, 3).map((beat, index) => ({ ...beat, n: index + 2 }))
+	} } });
+	assertRefused(planner.planBeatLoop(noDownbeat, 4), /requires a PQTZ downbeat/i);
+});
+
+test('explicit estimate restart retains its acknowledged bounds after grid arrival or failure', async () => {
+	const planner = await loadTypeScriptModule('src/lib/player/transport/beat-loop-plan.ts');
+	const loop = { ...planner.planBeatLoop(pendingLoopDeck(), 4).range, engaged: true, beat_length: 4 };
+	for (const anlz of [
+		{ beatgrid: { source: 'rekordbox', beats: DRIFTING_GRID } },
+		{ beatgrid: { source: 'own', status: 'failed', beats: [], reason: 'failed' } }
+	]) {
+		const deck = pendingLoopDeck({ loop, anlz, bpm: null });
+		assert.deepEqual(planner.planBeatLoop(deck, 4, loop.in_ms), {
+			kind: 'bpm-estimate',
+			range: { in_ms: loop.in_ms, out_ms: loop.out_ms, bpm_estimate: loop.bpm_estimate }
+		});
+		if (anlz.beatgrid.source === 'rekordbox') {
+			assert.deepEqual(planner.planBeatLoop(deck, 4), { kind: 'measured-grid', range: { in_ms: 135, out_ms: 2040 } });
+		} else {
+			assertRefused(planner.planBeatLoop(deck, 4));
+		}
+	}
+});
 
 before(async () => {
 	math = await loadTypeScriptModule('src/lib/rb/beat-sync-math.ts');
@@ -576,7 +704,7 @@ test('beat jump reaches the engine only through the typed dispatcher', async () 
 test('e09c63131832 LOOP and JUMP column labels stay side by side', async () => {
 	const deckSource = await readFile('src/lib/components/rb/Deck.svelte', 'utf8');
 	const jumpSource = await readFile('src/lib/components/rb/deck/BeatJump.svelte', 'utf8');
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	const cueFlexOpen = deckSource.search(/<div\s+class="cue-flex"/);
 	const loopColOpen = deckSource.search(/<div\s+class="loop-col"/);
 	assert.ok(cueFlexOpen >= 0 && loopColOpen > cueFlexOpen, 'cue-flex region is present');
@@ -605,7 +733,7 @@ test('e09c63131832 two rapid beat jumps compound on projected anchor', () => {
 test('LOOP and JUMP are visible headings in their requested left-to-right columns', async () => {
 	const deckSource = await readFile('src/lib/components/rb/Deck.svelte', 'utf8');
 	const jumpSource = await readFile('src/lib/components/rb/deck/BeatJump.svelte', 'utf8');
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	// The controls remain out of cue-flex, with LOOP left and JUMP right.
 	const cueFlexOpen = deckSource.search(/<div\s+class="cue-flex"/);
 	const loopColOpen = deckSource.search(/<div\s+class="loop-col"/);
@@ -647,7 +775,7 @@ test('an inert beat jump explains itself rather than silently doing nothing', as
 });
 
 test('the loop interval grid is an opt-in mode; the single readout stays default', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	// The cluster reads the mode from the shared view state, so the same
 	// command drives it from a click and from an agent.
 	assert.match(loopSource, /loopIntervalView\[deckId\]\.gridMode/);
@@ -657,7 +785,7 @@ test('the loop interval grid is an opt-in mode; the single readout stays default
 });
 
 test('the interval grid renders both window shifts and the four choices', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	assert.match(loopSource, /data-performance-control="loop-interval-down"/);
 	assert.match(loopSource, /data-performance-control="loop-interval-up"/);
 	assert.match(loopSource, /data-performance-control="loop-interval"/);
@@ -665,7 +793,7 @@ test('the interval grid renders both window shifts and the four choices', async 
 });
 
 test('the interval grid mutates view state only through the typed commands', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	const deckSource = await readFile('src/lib/components/rb/Deck.svelte', 'utf8');
 	// The cluster dispatches; it never writes loopIntervalView directly.
 	assert.match(loopSource, /await onIntervalMode\(!intervalGrid\)/);
@@ -682,7 +810,7 @@ test('the interval grid mutates view state only through the typed commands', asy
 });
 
 test('picking an interval engages a loop through the same command path as the readout', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	assert.match(loopSource, /async function chooseInterval/);
 	assert.match(loopSource, /await onEngage\(n\)/);
 	// Re-picking the live length exits, matching the readout toggle. Reads
@@ -696,27 +824,23 @@ test('picking an interval engages a loop through the same command path as the re
 });
 
 test('a clipped engaged loop stays choosable so it can be exited from the grid', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	// _canChoose delegates to canChooseInterval (loop-cluster-actions.ts, a
 	// distinct pure-logic concern split out of the component).
 	assert.match(
 		loopSource,
 		/function _canChoose\(n: number\): boolean \{\s*return canChooseInterval\(/
 	);
-	const actionsSource = await readFile(
-		'src/lib/components/rb/deck/loop-cluster-actions.ts',
-		'utf8'
-	);
-	// An agent-created loop can report a beat_length the grid's own fit math
-	// would refuse (the engine clips the endpoint to duration rather than
-	// rejecting it). canChooseInterval must short-circuit true for that
-	// engaged length BEFORE the beatLoopFitsWithinDuration fit check, or the
-	// choice renders selected-but-disabled and chooseInterval's disengage
-	// branch (asserted above) becomes unreachable.
-	assert.match(
-		actionsSource,
-		/function canChooseInterval\([\s\S]*?\): boolean \{[\s\S]*?if \(engagedIntervalLength === n\) return true;[\s\S]*?beatLoopFitsWithinDuration/
-	);
+	const actions = await loadTypeScriptModule('src/lib/components/rb/deck/loop-cluster-actions.ts');
+	const deck = pendingLoopDeck({
+		duration_ms: 1000,
+		loop: { in_ms: 135, out_ms: 1000, engaged: true, beat_length: 4 },
+		anlz: { beatgrid: { source: 'rekordbox', beats: DRIFTING_GRID } }
+	});
+	const args = { pending: false, deck, engaged: true, engagedIntervalLength: 4,
+		gridBeats: DRIFTING_GRID };
+	assert.equal(actions.canChooseInterval({ ...args, n: 4 }), true, 'selected length can exit');
+	assert.equal(actions.canChooseInterval({ ...args, n: 8 }), false, 'overlong replacement refuses');
 });
 
 // -------------------------------------- PIN f11c66 / 02978b regression math
@@ -893,15 +1017,11 @@ test('pin 0d0803d33f02 SAFE engages at saved out not file end', async () => {
 
 // -------------------------------------------------- restart-loop wiring
 
-test('engageBeatLoop anchors a fresh four-beat loop on the preceding downbeat, no other length', async () => {
+test('engageBeatLoop resolves its range through the shared measured-or-estimated planner', async () => {
 	const engineSource = await readFile('src/lib/rb/audio-engine.svelte.ts', 'utf8');
 	const engageBlock = engineSource.match(/async engageBeatLoop[\s\S]{0,900}/)?.[0];
 	assert.ok(engageBlock, 'engageBeatLoop block is present');
-	assert.match(
-		engageBlock,
-		/freshFourBeatAnchorMs\(grid, currentMs, st\.anlz\?\.beatgrid\?\.bar_phase_untrusted === true\)/
-	);
-	assert.match(engageBlock, /const currentMs = st\.position_ms;/);
+	assert.match(engageBlock, /planBeatLoop\(st, beats, startMs/);
 	assert.doesNotMatch(engageBlock, /st\.playing \? _currentPosSec/);
 });
 
@@ -909,7 +1029,7 @@ test('engageBeatLoop restarts (playhead back to loop-in, loop retained) on an ex
 	const engineSource = await readFile('src/lib/rb/audio-engine.svelte.ts', 'utf8');
 	assert.match(
 		engineSource,
-		/st\.loop\.beat_length === beats &&\s*st\.loop\.in_ms === range\.in_ms &&\s*st\.loop\.out_ms === range\.out_ms/
+		/st\.loop\.beat_length === beats &&\s*st\.loop\.bpm_estimate\?\.bpm === range\.bpm_estimate\?\.bpm &&\s*st\.loop\.in_ms === range\.in_ms &&\s*st\.loop\.out_ms === range\.out_ms/
 	);
 	// The restart branch must not fall through to setLoop's ordinary
 	// leave-the-playhead-running behaviour.
@@ -918,7 +1038,7 @@ test('engageBeatLoop restarts (playhead back to loop-in, loop retained) on an ex
 });
 
 test('the LoopCluster restart control is a small no-text glyph button beside the readout', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	assert.match(loopSource, /data-performance-control="loop-restart"/);
 	assert.match(loopSource, /aria-label="restart loop"/);
 	// No visible text label - glyph only.
@@ -943,7 +1063,7 @@ test('the LoopCluster restart control is a small no-text glyph button beside the
 });
 
 test('shift/opt click on loop halve or double resize with an end or center anchor, plain click keeps start', async () => {
-	const loopSource = await readFile('src/lib/components/rb/deck/LoopCluster.svelte', 'utf8');
+	const loopSource = await readLoopCluster();
 	// The modifier-key anchor rule and the resize command construction moved
 	// to resizeAnchorOf / reapplyEngageArgs (loop-cluster-actions.ts); the
 	// component still calls through _resizeAnchor and wires the same clicks.
@@ -957,9 +1077,10 @@ test('shift/opt click on loop halve or double resize with an end or center ancho
 	);
 	assert.match(actionsSource, /if \(event\.altKey\) return 'center';/);
 	assert.match(actionsSource, /if \(event\.shiftKey\) return 'end';/);
+	// Formatting may wrap the call, but its five-argument contract is fixed.
 	assert.match(
 		actionsSource,
-		/resizedLoopRangeMs\(gridBeats, deck\.loop, beatLength, anchor, deck\.duration_ms\)/
+		/resizedLoopRangeMs\(\s*gridBeats,\s*deck\.loop,\s*beatLength,\s*anchor,\s*deck\.duration_ms\s*\)/
 	);
 });
 

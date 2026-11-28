@@ -36,6 +36,7 @@ from __future__ import annotations
 import array
 import math
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -45,7 +46,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 
+from apps.shared.ffmpeg import resolve_ffmpeg
+
 from .capture_types import CaptureStateName
+from .recording_quality import SegmentFormat
 
 #: The manifest / sets-DB ``capture_device`` of a master-mix recording.
 MASTER_MIX_DEVICE_LABEL = "Open DJ master mix (internal)"
@@ -190,6 +194,68 @@ class _Segment:
         self._fh.close()
 
 
+#: The data size a streaming WAV header states: "until the pipe closes".
+_STREAMING_WAV_DATA_BYTES = 0xFFFFFFFF - 36
+
+
+#: ffmpeg output arguments per encoded segment format. ADTS is a stream of
+#: self-framed AAC frames with no index, so like FLAC a killed daemon leaves a
+#: file that decodes up to its last whole frame.
+_ENCODE_ARGS: dict[str, list[str]] = {
+    "flac": ["-c:a", "flac", "-f", "flac"],
+    "aac": ["-c:a", "aac", "-f", "adts"],
+}
+
+
+class _EncodedSegment:
+    """One FLAC or AAC file encoded live by ffmpeg from the PCM piped to it.
+
+    ffmpeg writes frames as they fill, so a killed daemon leaves a file
+    that decodes up to its last whole frame. ``-n`` refuses an existing name,
+    so nothing is ever replaced.
+    """
+
+    def __init__(self, path: Path, sample_rate: int, ffmpeg: str, encode_args: list[str]) -> None:
+        if path.exists():
+            raise FileExistsError(path)
+        self.path = path
+        self.sample_rate = sample_rate
+        self.data_bytes = 0
+        # The bundled LGPL build has the wav demuxer but no raw s16le one, so
+        # the pipe carries a streaming WAV: a header whose data size is unknown.
+        argv = [ffmpeg, "-hide_banner", "-loglevel", "error", "-n", "-f", "wav", "-i", "pipe:0"]
+        argv += [*encode_args, str(path)]
+        self._proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert self._proc.stdin is not None
+        self._proc.stdin.write(_wav_header(sample_rate, _STREAMING_WAV_DATA_BYTES))
+
+    @property
+    def frames(self) -> int:
+        return self.data_bytes // FRAME_BYTES
+
+    def _failure(self) -> str:
+        err = self._proc.stderr.read().decode(errors="replace").strip() if self._proc.stderr else ""
+        return f"the {self.path.suffix[1:].upper()} encoder for {self.path.name} exited with {self._proc.returncode}: {err or 'no message'}"
+
+    def append(self, pcm: bytes) -> None:
+        assert self._proc.stdin is not None
+        if self._proc.poll() is not None:
+            raise MasterMixChunkRefused(self._failure())
+        try:
+            self._proc.stdin.write(pcm)
+            self._proc.stdin.flush()
+        except BrokenPipeError as exc:
+            self._proc.wait()
+            raise MasterMixChunkRefused(self._failure()) from exc
+        self.data_bytes += len(pcm)
+
+    def close(self) -> None:
+        assert self._proc.stdin is not None
+        self._proc.stdin.close()
+        if self._proc.wait(timeout=30) != 0:
+            raise MasterMixChunkRefused(self._failure())
+
+
 class MasterMixWriter:
     """Writes the page's master-mix chunks for one recording session."""
 
@@ -198,12 +264,22 @@ class MasterMixWriter:
         session_dir: Path,
         *,
         segment_seconds: int | None = None,
+        segment_format: SegmentFormat = "wav",
+        bitrate_kbps: int | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         utc_now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.session_dir = Path(session_dir)
         # Read at construction, not def time, so a test can shorten the roll.
         self.segment_seconds = SEGMENT_SECONDS if segment_seconds is None else segment_seconds
+        self.segment_format: SegmentFormat = segment_format
+        # Resolved at the start, so a missing encoder fails the start, not a chunk.
+        self._ffmpeg = resolve_ffmpeg() if segment_format in _ENCODE_ARGS else None
+        self._encode_args = [*_ENCODE_ARGS.get(segment_format, [])]
+        if segment_format == "aac":
+            if bitrate_kbps is None:
+                raise ValueError("an aac master mix needs bitrate_kbps")
+            self._encode_args[2:2] = ["-b:a", f"{bitrate_kbps}k"]
         self._monotonic = monotonic
         self._utc_now = utc_now
         self._lock = threading.Lock()
@@ -215,10 +291,11 @@ class MasterMixWriter:
         self._attached_at: float | None = None
         self._stream: str | None = None
         self._next_seq = 0
-        self._segment: _Segment | None = None
+        self._segment: _Segment | _EncodedSegment | None = None
         self._closed = False
         self._terminal_attach_error: str | None = None
         self._tees: list[MasterMixTee] = []
+        self._segment_paths: list[Path] = []
         # What the page SENT and this writer accepted, counted from the request
         # bodies, independently of what reached disk: the two must match exactly.
         self.chunks_accepted = 0
@@ -302,6 +379,7 @@ class MasterMixWriter:
             ):
                 self._close_segment()
                 segment = self._segment = self._open_segment(sample_rate)
+                self._segment_paths.append(segment.path)
             segment.append(pcm)
             self._next_seq += 1
             self._last_chunk_at = self._monotonic()
@@ -324,19 +402,26 @@ class MasterMixWriter:
         with self._lock:
             self._tees.remove(tee)
 
+    def recorded_bytes(self) -> int:
+        """Bytes on disk across every segment this writer created, so far."""
+        with self._lock:
+            return sum(p.stat().st_size for p in self._segment_paths if p.exists())
+
     @property
     def sample_rate(self) -> int | None:
         """The open segment's rate, or None before the first chunk."""
         with self._lock:
             return None if self._segment is None else self._segment.sample_rate
 
-    def _open_segment(self, sample_rate: int) -> _Segment:
-        """A new ``audio_<UTC start>.wav``; a taken second moves to the next one."""
+    def _open_segment(self, sample_rate: int) -> _Segment | _EncodedSegment:
+        """A new ``audio_<UTC start>.<format>``; a taken second moves to the next one."""
         self.session_dir.mkdir(parents=True, exist_ok=True)
         start = self._utc_now().replace(microsecond=0)
         for _ in range(60):
-            path = self.session_dir / f"audio_{start.strftime('%Y-%m-%dT%H-%M-%S')}.wav"
+            path = self.session_dir / f"audio_{start.strftime('%Y-%m-%dT%H-%M-%S')}.{self.segment_format}"
             try:
+                if self._ffmpeg is not None:
+                    return _EncodedSegment(path, sample_rate, self._ffmpeg, self._encode_args)
                 return _Segment(path, sample_rate)
             except FileExistsError:
                 start += timedelta(seconds=1)

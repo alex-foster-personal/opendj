@@ -3,6 +3,7 @@
 	// order and its apply/undo. The container loads the playlist and makes
 	// every request; the goal fields are bindable so it reads what was typed.
 	import type { components } from '$lib/api-types';
+	import PlaylistArcStrip from '$lib/components/rb/browser/PlaylistArcStrip.svelte';
 	import { formatUnscoredEdges, summarizeReorder } from '$lib/play-it-diff';
 
 	type PlayItSolveOut = components['schemas']['PlayItSolveOut'];
@@ -149,6 +150,7 @@
 		{#if unscoredHeader}
 			<p class="warn">{unscoredHeader}</p>
 		{/if}
+		<PlaylistArcStrip rows={result.steps} />
 		{#if summary?.unchanged}
 			<p>PLAY IT agrees with the current order -- nothing to apply.</p>
 		{:else}

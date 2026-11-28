@@ -157,14 +157,14 @@ test('CMDK-04: a pick waiting on rb-meta is dropped when a dispatcher load takes
 	await dispatchLoad(2, SID_B);
 	assert.equal(deckState(2).stable_id, SID_B, 'precondition: the other load landed');
 	answer(META);
-	assert.equal(await waiting, false, 'if a pick dispatches after another load took its deck then broken');
+	assert.equal(m.cmdk.pickLoadCommitted(await waiting), false, 'if a pick dispatches after another load took its deck then broken');
 	assert.deepEqual(loaded, []);
 	assert.equal(deckState(2).stable_id, SID_B, 'the newer load stays on the deck');
 	// Control: a load on another deck leaves this deck's pick alone.
 	const other = pick(pendingRow(SID_A), 2);
 	await dispatchLoad(3, SID_B);
 	answer(META);
-	assert.equal(await other, true, 'if a load elsewhere drops this pick then broken');
+	assert.equal(m.cmdk.pickLoadCommitted(await other), true, 'if a load elsewhere drops this pick then broken');
 	assert.deepEqual(loaded, [[SID_A, 2]]);
 	assert.equal(deckState(2).stable_id, SID_A);
 });
@@ -175,12 +175,64 @@ test('CMDK-04: a lone pick loads once settled, and a refused load reports not co
 	const pick = barPickLoader(() => new Promise((resolve) => (answer = resolve)), loaded);
 	const lone = pick(pendingRow(SID_A), 1);
 	answer(META);
-	assert.equal(await lone, true, 'if a lone pick on an unchanged deck does not load once settled then broken');
+	assert.equal(m.cmdk.pickLoadCommitted(await lone), true, 'if a lone pick on an unchanged deck does not load once settled then broken');
 	assert.equal(deckState(1).stable_id, SID_A);
 	// The load path returns normally after refusing; the pick reports it did not commit.
 	const refused = pick(pendingRow(SID_MISSING), 1);
 	answer(META);
-	assert.equal(await refused, false, 'if a refused load reports committed then broken');
+	assert.equal(m.cmdk.pickLoadCommitted(await refused), false, 'if a refused load reports committed then broken');
 	assert.deepEqual(loaded, [[SID_A, 1], [SID_MISSING, 1]]);
 	assert.equal(deckState(1).stable_id, SID_A);
+});
+
+test('CMDK-15023: if the deck queue fills during load then the bar pick reports deck_busy', async () => {
+	const row = { stable_id: SID_A, file_exists: true, file_availability: 'present' };
+	const state = { commands: 0, pending: 0, loads: 0 };
+	const pick = m.cmdk.createPickLoader(
+		async () => META,
+		async (_row, deck, stillNewest) => {
+			state.commands += 1;
+			state.pending = 1;
+			const ok = stillNewest(0);
+			state.pending = 0;
+			return ok;
+		},
+		(deck) => m.cmdk.deckLoadMark(deckState(deck), 0),
+		{
+			loadsDispatched: () => state.loads,
+			commandsDispatched: () => state.commands,
+			pending: () => state.pending,
+			idle: async () => true
+		}
+	);
+	const outcome = await pick(row, 2);
+	assert.equal(m.cmdk.pickLoadCommitted(outcome), false, '[if] IPC queues on the deck in the guard gap [then] busy, [else stop].');
+	assert.equal(outcome.committed, false);
+	assert.equal(outcome.reason, 'deck_busy');
+});
+
+test('CMDK-15023: if the deck queue fills during load then the bar pick reports deck_busy', async () => {
+	const row = { stable_id: SID_A, file_exists: true, file_availability: 'present' };
+	const state = { commands: 0, pending: 0, loads: 0 };
+	const pick = m.cmdk.createPickLoader(
+		async () => META,
+		async (_row, deck, stillNewest) => {
+			state.commands += 1;
+			state.pending = 1;
+			const ok = stillNewest(0);
+			state.pending = 0;
+			return ok && (await dispatchLoad(deck, SID_A)) === undefined;
+		},
+		(deck) => m.cmdk.deckLoadMark(deckState(deck), 0),
+		{
+			loadsDispatched: () => state.loads,
+			commandsDispatched: () => state.commands,
+			pending: () => state.pending,
+			idle: async () => true
+		}
+	);
+	const outcome = await pick(row, 2);
+	assert.equal(m.cmdk.pickLoadCommitted(outcome), false, '[if] IPC queues on the deck in the guard gap [then] busy, [else stop].');
+	assert.equal(outcome.committed, false);
+	assert.equal(outcome.reason, 'deck_busy');
 });

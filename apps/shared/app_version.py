@@ -1,6 +1,6 @@
 """The one app version every Open DJ surface reports.
 
-The launch-name ADR (``(private path)``)
+The launch-name ADR (``private-path-redacted``)
 names one canonical app version: the semver the release lane bumps, the updater
 compares and the ``app-v<semver>`` tag carries. It lives in
 ``apps/desktop/electron/package.json`` ``version``, which electron-builder and

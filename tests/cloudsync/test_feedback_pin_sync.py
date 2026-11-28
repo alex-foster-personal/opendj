@@ -1,4 +1,4 @@
-"""FBSYNC-01..05: feedback comment pins sync across machines through CloudSync.
+"""FBSYNC-01..05, FBSYNC-16841: feedback comment pins sync across machines through CloudSync.
 
 Two real engines (the webui app every Open DJ engine serves, each on its own
 data dir, as the Air and Silver desktop apps are) and one real CloudSync hub
@@ -31,6 +31,14 @@ injecting the named defect; see the PR body for the output):
     pre-merge stores duplicate forever -- broken (FBSYNC-01)
   - if a synced attachment's missing bytes are not reported as such in the
     API, the gap is silent -- broken (FBSYNC-05)
+  - if a screenshot uploaded on A is not served byte-for-byte by B after both
+    sync, the bytes are not travelling through the asset tier -- broken
+    (FBSYNC-16841)
+  - if a synced pin with no content_hash does not still answer
+    ATTACHMENT_BYTES_NOT_SYNCED, the gap is hidden -- broken (FBSYNC-16841)
+  - if a synced pin whose R2 object is absent leaves a file behind or answers
+    anything but ATTACHMENT_BYTES_NOT_SYNCED, hydrate is not fail-safe --
+    broken (FBSYNC-16841)
 """
 from __future__ import annotations
 
@@ -51,6 +59,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from apps.cloud.asset_store import asset_object_key
+from apps.cloud.config import CloudConfig
 from apps.shared.state import db as state_db
 from apps.shared.state import sync_stamp
 from apps.sync_hub import client as sync_client
@@ -59,6 +69,8 @@ from apps.sync_hub import service as sync_service
 from apps.sync_hub import status as sync_status
 from apps.webui.server.app import create_app
 from apps.webui.server.cloudsync_scheduler import CloudSyncScheduler
+from apps.webui.server.routes import feedback_attachments
+from tests.cloudsync.conftest import InMemoryAssetS3
 from tests.waits import start_uvicorn_in_thread, stop_uvicorn_in_thread
 
 _T_OLD = "2026-09-01T09:00:00.000000Z"
@@ -133,6 +145,7 @@ class Engine:
             "x_pct": 12.5, "y_pct": 40.0, "anchor": "deck-a-waveform",
             "page": "/performance", "text": text, "ui": "packaged-app",
             "viewport_width": 1512, "viewport_height": 982,
+            "feedback_consent": True,
         })
         assert response.status_code == 201, response.text
         return response.json()
@@ -237,7 +250,9 @@ def test_a_pin_dropped_on_one_machine_arrives_on_the_other_field_for_field(
 
     arrived = silver.pins()[dropped["id"]]
     assert arrived == air.pins()[dropped["id"]], "a field changed in transit"
-    assert arrived["environment"]["machine"] == "air", "provenance lost in transit"
+    # Consented support metadata is the pin's provenance now (#15276), not a machine name.
+    assert arrived["support"] is not None, "provenance lost in transit"
+    assert arrived["support"] == dropped["support"], "provenance lost in transit"
     assert (arrived["page"], arrived["anchor"], arrived["x_pct"], arrived["y_pct"]) == (
         "/performance", "deck-a-waveform", 12.5, 40.0,
     )
@@ -530,6 +545,122 @@ def test_attachment_metadata_syncs_and_the_missing_bytes_are_reported(
     assert on_silver["pins"][0]["attachment_bytes"] == "missing"
     assert on_silver["store"]["attachments_missing"] == 1
     assert air.status(pin["id"])["pins"][0]["attachment_bytes"] == "present"
+
+
+# ----- FBSYNC-16841: screenshot bytes travel through the R2 asset tier -----
+
+
+def _share_r2(monkeypatch: pytest.MonkeyPatch, cfg: CloudConfig, fake_s3: InMemoryAssetS3) -> None:
+    """Point both engines at one bucket: one R2, two machines."""
+    monkeypatch.setenv(feedback_attachments.FEEDBACK_ATTACHMENT_R2_PUSH_ENV, "1")
+    monkeypatch.setattr(feedback_attachments, "_cloud_config_for_attachment_push", lambda: cfg)
+    monkeypatch.setattr(feedback_attachments, "_asset_client_for_upload", lambda _cfg: fake_s3)
+
+
+def _upload_png(engine: Engine, pin_id: str, png: bytes) -> dict[str, Any]:
+    uploaded = engine.http.post(
+        f"/api/v1/feedback/comments/{pin_id}/attachment",
+        files={"file": ("shot.png", png, "image/png")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    return uploaded.json()["attachment"]
+
+
+@pytest.mark.requirement("FBSYNC-16841")
+def test_a_screenshot_uploaded_on_one_machine_is_served_byte_for_byte_on_the_other(
+    air: Engine,
+    silver: Engine,
+    cfg: CloudConfig,
+    fake_s3: InMemoryAssetS3,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] A's screenshot pin syncs to B with R2 populated [then] B serves A's bytes, [else stop].
+
+    [if] B has not fetched the bytes yet [then] status says missing, then present, [else stop].
+    """
+    _share_r2(monkeypatch, cfg, fake_s3)
+    pin = air.drop("see screenshot on the other machine")
+    png = _png()
+    attachment = _upload_png(air, pin["id"], png)
+    sha = attachment["content_hash"]
+    assert (cfg.audio_bucket, asset_object_key(sha)) in fake_s3.store
+    air_file = next((air.feedback_dir / "attachments").glob(f"{attachment['id']}.*"))
+    air_sha = hashlib.sha256(air_file.read_bytes()).hexdigest()
+
+    air.sync()
+    silver.sync()
+    before = silver.status(pin["id"])
+    assert before["pins"][0]["attachment_bytes"] == "missing"
+    assert before["store"]["attachments_missing"] == 1
+
+    fetched = silver.http.get(silver.pins()[pin["id"]]["attachment"]["url"])
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.headers["content-type"] == "image/png"
+    assert hashlib.sha256(fetched.content).hexdigest() == air_sha == sha
+
+    after = silver.status(pin["id"])
+    assert after["pins"][0]["attachment_bytes"] == "present"
+    assert after["store"]["attachments_missing"] == 0
+    fake_s3.store.clear()
+    again = silver.http.get(attachment["url"])
+    assert again.status_code == 200, "the second GET must be served from the local file"
+    assert again.content == fetched.content
+
+
+@pytest.mark.requirement("FBSYNC-16841")
+def test_a_synced_pin_without_content_hash_still_reports_the_bytes_gap(
+    air: Engine,
+    silver: Engine,
+    cfg: CloudConfig,
+    fake_s3: InMemoryAssetS3,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] a synced pin has no content_hash and no local file [then] GET is NOT_SYNCED, [else stop]."""
+    _share_r2(monkeypatch, cfg, fake_s3)
+    pin_id = "nohashpin000"
+    air.seed({
+        **_pin_doc(pin_id, "old screenshot", _T_NEW, "air"),
+        "attachment": _attachment_without_hash("abcabcabcabc"),
+    })
+    air.sync()
+    silver.sync()
+    attachment = silver.pins()[pin_id]["attachment"]
+    assert attachment.get("content_hash") is None
+    fetched = silver.http.get(attachment["url"])
+    assert fetched.status_code == 404
+    assert fetched.json()["detail"]["code"] == "ATTACHMENT_BYTES_NOT_SYNCED"
+    assert silver.status(pin_id)["pins"][0]["attachment_bytes"] == "missing"
+
+
+@pytest.mark.requirement("FBSYNC-16841")
+def test_a_synced_pin_whose_r2_object_is_absent_reports_the_bytes_gap(
+    air: Engine,
+    silver: Engine,
+    cfg: CloudConfig,
+    fake_s3: InMemoryAssetS3,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] the pin's R2 object is gone [then] GET is NOT_SYNCED and leaves no file, [else stop].
+
+    [if] no pin names the id [then] GET is still ATTACHMENT_NOT_FOUND, [else stop].
+    """
+    _share_r2(monkeypatch, cfg, fake_s3)
+    pin = air.drop("object vanished")
+    attachment = _upload_png(air, pin["id"], _png())
+    air.sync()
+    silver.sync()
+    fake_s3.store.clear()
+
+    fetched = silver.http.get(attachment["url"])
+    assert fetched.status_code == 404
+    assert fetched.json()["detail"]["code"] == "ATTACHMENT_BYTES_NOT_SYNCED"
+    attachments_dir = silver.feedback_dir / "attachments"
+    left = list(attachments_dir.iterdir()) if attachments_dir.exists() else []
+    assert left == [], f"hydrate left files behind: {left}"
+    assert silver.status(pin["id"])["pins"][0]["attachment_bytes"] == "missing"
+    unknown = silver.http.get("/api/v1/feedback/attachments/0123456789ab")
+    assert unknown.status_code == 404
+    assert unknown.json()["detail"]["code"] == "ATTACHMENT_NOT_FOUND"
 
 
 # ----- attachment content_hash (issue #11234) ---------------------------------

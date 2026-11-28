@@ -3,7 +3,7 @@
 The hub's ``state.db`` is the only MERGED copy of the fleet, but it is not the
 only copy of the data: every spoke holds a full library of its own and can
 re-offer it. So the hub DB is treated as a restorable cache, and this module
-is what makes "restorable" true ((private path)).
+is what makes "restorable" true (private-path-redacted).
 
 ``backup`` takes an ONLINE copy through the sqlite3 backup API while the hub
 keeps serving. Row counts are read inside the same read transaction the copy
@@ -187,7 +187,7 @@ def restore_hub_db(backup: Path, data_dir: Path) -> Path:
         if existing:
             raise HubBackupError(
                 f"refusing to overwrite existing DB files {[str(p) for p in existing]}; "
-                "move them aside first ((private path), restore drill)"
+                "move them aside first (private-path-redacted, restore drill)"
             )
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(f"{CFG.PARTIAL_PREFIX}{target.name}")

@@ -5,7 +5,7 @@ what a Tauri rollout does next (``ship_dmg.sh``: ``_m_run_acceptance``,
 ``_m_relaunch_app``, ``_m_health_report``), so an Electron build earns the
 word SHIPPED the same way a Tauri dmg does. Stdlib only and Python 3.9
 compatible, like ship_electron.py. ADR:
-(private path).
+private-path-redacted.
 
 Order per installed machine, as in ship_dmg.sh: the installed-app acceptance
 (only on an acceptance host, while the app is closed), then the scrubbed
@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any
 
 # ----- CFG ---------------------------------------------------------------
-ACCEPTANCE_SH_REL = "(private path)"
+ACCEPTANCE_SH_REL = "private-path-redacted"
 # The same lists as ship_dmg.sh (OPS-58); tests pin them equal.
 ACCEPTANCE_DEFAULT_MACHINES = ("demon-llama",)
 ACCEPTANCE_REFUSED_MACHINES = ("silver",)

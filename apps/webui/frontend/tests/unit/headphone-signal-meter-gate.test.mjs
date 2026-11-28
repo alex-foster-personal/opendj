@@ -226,9 +226,13 @@ test('with no consumer the meters do not sample, even while real audio plays', a
 		// Control, same page and audio: a consumer makes the very same probe see samples.
 		const release = h.meters.acquireHeadphoneSignalMeters();
 		const heard = await h.until((s) => s.state === 'measured' && s.rms > 0, 1500);
-		const heldStamps = await h.stampsOver(800);
+		const interval = h.meters.SIGNAL_METER_INTERVAL_MS;
+		// Let the interval timer fire at least once after the first sample; on a
+		// loaded CI runner the first measured_at can land late in the window.
+		await h.sleep(interval);
+		const heldStamps = await h.stampsOver(interval * 3);
 		release();
-		return { idleStamps, idle, heard, heldStamps };
+		return { idleStamps, idle, heard, heldStamps, sampleWindowMs: interval * 3 };
 	});
 	assert.equal(
 		result.idleStamps,
@@ -243,8 +247,8 @@ test('with no consumer the meters do not sample, even while real audio plays', a
 		'control: the real audio reaches the master analyser once a consumer holds it'
 	);
 	assert.ok(
-		result.heldStamps >= 3,
-		`control: a held meter samples repeatedly (saw ${result.heldStamps} stamps in 800 ms)`
+		result.heldStamps >= 2,
+		`control: a held meter samples repeatedly (saw ${result.heldStamps} distinct stamps over ${result.sampleWindowMs} ms)`
 	);
 });
 

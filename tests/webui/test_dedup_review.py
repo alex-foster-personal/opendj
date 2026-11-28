@@ -16,6 +16,7 @@ Regression one-liners:
   - if a corrupt decision store is silently replaced then broken
   - if decision writers on separate processes can overlap then broken
   - if OpenAPI omits the stable cluster key or If-Match contract then broken
+  - if dangling_loser_references sees a live loser membership then broken
 """
 
 from __future__ import annotations
@@ -30,8 +31,13 @@ from typing import Any
 import pytest
 
 from apps.dedup import schema as dedup_schema
+from apps.dedup.clusters_write import record_hash_duplicate
 from apps.shared import platform_paths
+from apps.shared.state import db as state_db
+from apps.shared.state.events import FakeEventBus
+from apps.shared.state.writer import StateWriter
 from apps.webui.server import dedup_decisions
+from apps.webui.server.dedup_playlist_rewrite import dangling_loser_references
 from apps.webui.server.backend import InMemoryBackend, Track
 from apps.webui.server.routes import dedup_review
 
@@ -265,6 +271,50 @@ def test_clusters_hydrate_members(app_client, dedup_db: Path) -> None:
     assert by_id["track-canon"]["file_exists"] is False
     assert by_id["track-alias"]["file_exists"] is False
     assert r.headers["etag"] == r.json()["revision"]
+
+
+def _seed_audio_hash_cluster(db_path: Path) -> None:
+    conn = dedup_schema.ensure_schema(db_path)
+    try:
+        assert record_hash_duplicate(
+            conn,
+            "track-alias",
+            "track-canon",
+            "sha256:" + "ab" * 32,
+            new_path="/music/copy/canon.flac",
+            existing_path="/music/canon.flac",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.requirement("SETPREP-10626")
+@pytest.mark.parametrize("action,survivor", [("keep-all", "track-canon"), ("merge", "track-alias")])
+def test_audio_hash_cluster_lists_both_members_once_and_takes_decisions(
+    app_client, dedup_db: Path, action: str, survivor: str
+) -> None:
+    """[if] an import-time audio_hash cluster is reviewed [then] it lists each member once and takes merge and keep-all, [else stop]."""
+    _seed_audio_hash_cluster(dedup_db)
+    response = app_client.get("/api/v1/dedup/clusters")
+    assert response.status_code == 200
+    cluster = response.json()["clusters"][0]
+    assert cluster["rationale"] == "audio_hash"
+    assert cluster["survivor_stable_id"] == "track-canon"
+    members = {m["stable_id"]: m for m in cluster["members"]}
+    assert len(cluster["members"]) == 2
+    assert members["track-canon"]["is_canonical"] is True
+    assert members["track-alias"]["similarity"] == pytest.approx(1.0)
+    assert {m["path"] for m in cluster["members"]} == {"/music/canon.flac", "/music/copy/canon.flac"}
+
+    decision = app_client.post(
+        f"/api/v1/dedup/clusters/{cluster['cluster_id']}/decision",
+        headers={"If-Match": response.headers["etag"]},
+        json={"cluster_key": cluster["cluster_key"], "survivor": survivor, "action": action},
+    )
+    assert decision.status_code == 200
+    assert decision.json()["action"] == action
+    assert decision.json()["survivor"] == survivor
 
 
 def test_clusters_surface_persisted_manual_review_warning(
@@ -668,6 +718,51 @@ def test_duplicate_cluster_rows_fail_get(app_client, dedup_db: Path) -> None:
 
 
 @pytest.mark.requirement("SETPREP-10643")
+@pytest.mark.requirement("LIBM-14066")
+def test_dangling_probe_fails_on_live_loser_membership(tmp_path: Path) -> None:
+    """[if] playlist_memberships still name the loser [then] dangling_loser_references is non-empty, [else stop]."""
+    path = tmp_path / "state.db"
+    conn = state_db.open_rw(path)
+    writer = StateWriter(conn, bus=FakeEventBus(), actor="test-loser-probe")
+    try:
+        writer.upsert_track(
+            stable_id="track-loser",
+            stable_id_tier="inferred",
+            title="Loser",
+            artists=["Probe"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=None,
+        )
+        writer.upsert_track(
+            stable_id="track-survivor",
+            stable_id_tier="inferred",
+            title="Survivor",
+            artists=["Probe"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=None,
+        )
+        writer.insert_playlist(
+            playlist_id="pl-oracle",
+            name="Oracle",
+            vendor="test",
+            vendor_pl_id="pl-oracle",
+        )
+        writer.set_playlist_memberships("pl-oracle", ["track-loser"])
+    finally:
+        writer.close()
+        conn.close()
+    probe = sqlite3.connect(path)
+    try:
+        assert dangling_loser_references(probe, "track-loser") == {"playlist_memberships": 1}
+        assert dangling_loser_references(probe, "track-survivor") == {}
+    finally:
+        probe.close()
+
+
 def test_tag_cluster_is_marked_unproven_on_the_review_route(app_client, monkeypatch, tmp_path: Path) -> None:
     """[if] a tag cluster is stored [then] GET lists basis tags and manual review, [else stop]."""
     dedup_db = tmp_path / "dedup.sqlite"

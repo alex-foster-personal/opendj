@@ -39,15 +39,32 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from apps.database.descriptions import TABLES
+from apps.database.sqlite_introspection import (
+    documentable_table_names,
+    is_virtual_table_shadow,
+)
 
-#: Generic public requirements; the private founding correspondence is withheld.
-BRIEF: str = """CloudSync uses one database for non-audio library metadata, with documented
-tables, fields and relationships. Generate AGENTS.md beside that database so
-its schema description travels with the file and matches the installed schema.
-Storage policy distinguishes metadata synchronization from audio and stem
-placement, and selects pinned, cached, streamed or excluded assets per machine.
-Library and vocal-region metadata are synchronized independently of whether
-playlist audio or large stem files are stored locally."""
+#: The brief this document exists to satisfy, quoted rather than paraphrased
+#: so the requirement and the artifact can never drift apart.
+BRIEF: str = """\
+CLOUDSYNC - branch cc/upbeat-goodall-193596 in worktree ran into more issues
+relating to not knowing where everything was and bad sync across my devices.
+We need to finish google login auth and log be in then ensure we have a single
+DB where all non-music files etc end up, tables for everything and strong
+foreignkeys, as well as an agents.md in the same dir as the db that travels
+with it and describes clearly what all tables and field names are, what's in
+them etc. There's a few standards for doing this for agents. Then we want to
+have cloudsync - which needs a tab in the config panel and allows us to decide
+what syncs to which machines and what streams from cloud. E.g., some huge high
+quality files and almost all HQ stem files we'll generally keep off most
+machines, but it's dependant on the machine. vocal data (where the vocal parts
+of songs are) are inferred from vocal stems generally but are very small
+metadata so always fully sync, library will always fully sync, not all
+playlists' music files will though. Make sense? name this branch and ensure
+it's not missing anything from worktree process,, Include the above verbatim in
+the agents.md in apps/database/ I think but the database itself - where should
+that live on each machine? Help me plan this out and think through options -
+research where you need to."""
 
 UNDOCUMENTED = "**UNDOCUMENTED** - add a line to `apps/database/descriptions.py`."
 
@@ -73,45 +90,17 @@ class Table:
 # ----- introspection ------------------------------------------------------
 
 
-def _shadow_prefixes(conn: sqlite3.Connection) -> tuple[str, ...]:
-    """Name prefixes owned by virtual tables, e.g. ``tracks_fts_`` for FTS5.
-
-    An FTS5 table called ``tracks_fts`` causes SQLite to create five more
-    tables beside it (``_config``, ``_content``, ``_data``, ``_docsize``,
-    ``_idx``). They are engine internals with no stable contract, they are
-    invisible to the migration ladder that declared the schema, and nobody
-    should ever query them. Documenting them would put five permanently
-    UNDOCUMENTED entries in the output and make the undocumented count
-    useless as a signal.
-
-    Derived from the virtual tables actually present rather than hardcoded,
-    so a second FTS table added later is handled without touching this.
-    """
-    return tuple(
-        f"{row[0]}_"
-        for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' "
-            "AND sql LIKE 'CREATE VIRTUAL TABLE%'"
-        )
-    )
+# PRAGMA cannot be parameterised. Table names come from sqlite_master in the
+# same file (not user input), but stay quoted for defence in depth.
+def _pragma(conn: sqlite3.Connection, table: str, pragma: str) -> sqlite3.Cursor:
+    return conn.execute(f'PRAGMA {pragma}("{table}")')
 
 
-def _table_names(conn: sqlite3.Connection) -> list[str]:
-    """Every table worth documenting: real tables plus virtual ones.
-
-    Excludes SQLite's own ``sqlite_%`` tables and the shadow tables belonging
-    to virtual tables. The virtual table itself IS included: it is a real
-    queryable object.
-    """
-    shadows = _shadow_prefixes(conn)
-    return [
-        row[0]
-        for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' "
-            "AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
-        if not row[0].startswith(shadows)
-    ]
+def _format_foreign_key(row: sqlite3.Row) -> str:
+    on_delete = row[6]
+    action = f" ON DELETE {on_delete}" if on_delete and on_delete != "NO ACTION" else ""
+    ref_col = row[4] or "rowid"
+    return f"`{row[3]}` -> `{row[2]}`.`{ref_col}`{action}"
 
 
 def _read_table(conn: sqlite3.Connection, name: str) -> Table:
@@ -123,19 +112,10 @@ def _read_table(conn: sqlite3.Connection, name: str) -> Table:
             default=row[4],
             pk=bool(row[5]),
         )
-        # PRAGMA cannot be parameterised. The name comes from sqlite_master
-        # in the same file, so it is not user input, but quote it anyway.
-        for row in conn.execute(f'PRAGMA table_info("{name}")')
+        for row in _pragma(conn, name, "table_info")
     )
-    foreign_keys = tuple(
-        f"`{row[3]}` -> `{row[2]}`.`{row[4] or 'rowid'}`"
-        f"{' ON DELETE ' + row[6] if row[6] and row[6] != 'NO ACTION' else ''}"
-        for row in conn.execute(f'PRAGMA foreign_key_list("{name}")')
-    )
-    indexes = tuple(
-        f"`{row[1]}`{' (unique)' if row[2] else ''}"
-        for row in conn.execute(f'PRAGMA index_list("{name}")')
-    )
+    foreign_keys = tuple(_format_foreign_key(row) for row in _pragma(conn, name, "foreign_key_list"))
+    indexes = tuple(f"`{row[1]}`{' (unique)' if row[2] else ''}" for row in _pragma(conn, name, "index_list"))
     rows = int(conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
     return Table(name, columns, foreign_keys, indexes, rows)
 
@@ -151,7 +131,7 @@ def read_schema(db_path: Path) -> list[Table]:
     # Read-only: documenting a database must never be able to change it.
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        return [_read_table(conn, name) for name in _table_names(conn)]
+        return [_read_table(conn, name) for name in documentable_table_names(conn, is_shadow=is_virtual_table_shadow)]
     finally:
         conn.close()
 
@@ -166,10 +146,7 @@ def _render_table(table: Table) -> list[str]:
     for col in table.columns:
         key = "PK" if col.pk else ""
         default = f"`{col.default}`" if col.default is not None else ""
-        out.append(
-            f"| `{col.name}` | {col.type_} | "
-            f"{'no' if col.notnull or col.pk else 'yes'} | {key} | {default} |"
-        )
+        out.append(f"| `{col.name}` | {col.type_} | {'no' if col.notnull or col.pk else 'yes'} | {key} | {default} |")
     out.append("")
     if table.foreign_keys:
         out += ["Foreign keys: " + ", ".join(table.foreign_keys), ""]
@@ -196,8 +173,7 @@ def render(db_path: Path, tables: list[Table]) -> str:
         "`apps/database/descriptions.py`; that is the file to edit.",
         "",
         f"- database: `{db_path.name}`",
-        f"- tables: {len(tables)} ({documented} described, "
-        f"{len(tables) - documented} undocumented)",
+        f"- tables: {len(tables)} ({documented} described, {len(tables) - documented} undocumented)",
         f"- tables carrying at least one foreign key: {with_fks} of {len(tables)}",
         "",
         "## How to read this",
@@ -216,7 +192,7 @@ def render(db_path: Path, tables: list[Table]) -> str:
         "here and not two.",
         "2. Never quote a coverage figure against a denominator that includes "
         "tracks with no resolvable audio. Name the denominator. See "
-        "`docs/library-availability.md`.",
+        "`private-path-redacted`.",
         "",
         "## Tables",
         "",
@@ -224,14 +200,14 @@ def render(db_path: Path, tables: list[Table]) -> str:
     for table in tables:
         lines += _render_table(table)
     lines += [
-        "## CloudSync database requirements",
+        "## The brief this database answers (verbatim)",
         "",
         "```",
         BRIEF,
         "```",
         "",
         "Where the database lives on each machine is answered in "
-        "`specs/cloudsync-spec.md` (decision D1): the OS application-support "
+        "`private-path-redacted` (decision D1): the OS application-support "
         "directory, overridable with `MDT_DATA_DIR`.",
         "",
     ]
@@ -244,17 +220,21 @@ def render(db_path: Path, tables: list[Table]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--db", type=Path, default=Path("data/state/state.db"),
-        help="database to document (default: data/state/state.db)",
+        "--db",
+        type=Path,
+        default=Path("private-path-redacted"),
+        help="database to document (default: private-path-redacted)",
     )
     parser.add_argument(
-        "--out", type=Path, default=None,
+        "--out",
+        type=Path,
+        default=None,
         help="output path (default: AGENTS.md beside the database)",
     )
     parser.add_argument(
-        "--check", action="store_true",
-        help="exit non-zero if the file on disk differs from what would be "
-             "written, and change nothing",
+        "--check",
+        action="store_true",
+        help="exit non-zero if the file on disk differs from what would be written, and change nothing",
     )
     args = parser.parse_args(argv)
 

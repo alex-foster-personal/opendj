@@ -145,7 +145,7 @@ def test_purge_of_empty_roots_is_a_pure_no_op() -> None:
     stamp are keyed on the environment, not a backend's roots) needs two real
     backends sharing one environment to actually prove the sharing happens;
     see test_a_no_cache_backends_purge_does_not_touch_a_real_shared_stamp in
-    test_jit_warmup_cold_cache.py for that end-to-end proof.
+    test_jit_warmup_torn_cache.py for that end-to-end proof.
 
     if purge_cache(()) removed anything then it read a stamp path this test
     never gave it a reason to touch"""

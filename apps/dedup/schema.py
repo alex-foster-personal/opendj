@@ -15,9 +15,16 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from apps.dedup.contract.schema import SCHEMA_SQL
+from apps.dedup.contract.schema import DUPLICATE_CLUSTERS_COLUMN_MIGRATIONS, SCHEMA_SQL
 
 __all__ = ["SCHEMA_SQL", "ensure_schema"]
+
+
+def _apply_duplicate_clusters_column_migrations(conn: sqlite3.Connection) -> None:
+    cluster_columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(duplicate_clusters)")}
+    for column_name, alter_sql in DUPLICATE_CLUSTERS_COLUMN_MIGRATIONS:
+        if column_name not in cluster_columns:
+            conn.execute(alter_sql)
 
 
 def ensure_schema(db_path: Path) -> sqlite3.Connection:
@@ -25,10 +32,6 @@ def ensure_schema(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.executescript(SCHEMA_SQL)
-    cluster_columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(duplicate_clusters)")}
-    if "flagged_manual_review" not in cluster_columns:
-        conn.execute("ALTER TABLE duplicate_clusters ADD COLUMN flagged_manual_review INTEGER NOT NULL DEFAULT 0")
-    if "basis" not in cluster_columns:
-        conn.execute("ALTER TABLE duplicate_clusters ADD COLUMN basis TEXT NOT NULL DEFAULT 'fingerprint'")
+    _apply_duplicate_clusters_column_migrations(conn)
     conn.commit()
     return conn

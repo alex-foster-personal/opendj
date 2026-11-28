@@ -55,6 +55,28 @@ function browserBlock() {
 	);
 }
 
+test('[if] deck transport or master changes [then] the HTTP mirror matches the typed query', () => {
+	const deck = bundle.deckStates[2];
+	const originalMaster = deck.is_master;
+	const originalPending = deck.transport_pending;
+	try {
+		// Synthesized store inputs test the real mirror projection, not audio presentation.
+		for (const master of [false, true]) {
+			deck.is_master = master;
+			deck.transport_pending = !master;
+			const state = bundle.queryPerformanceState();
+			const mirror = withDocumentStub(() => bundle.buildUiMirror());
+			assert.equal(mirror.decks['2'].is_master, state.decks[2].is_master);
+			assert.equal(mirror.decks['2'].is_master, master);
+			assert.equal(mirror.decks['2'].transport_pending, state.decks[2].transport_pending);
+			assert.equal(mirror.decks['2'].transport_pending, !master);
+		}
+	} finally {
+		deck.is_master = originalMaster;
+		deck.transport_pending = originalPending;
+	}
+});
+
 test('[if] no browser adapter is registered [then] buildUiMirror publishes explicit null search sort selected_row', () => {
 	const block = browserBlock();
 	assert.equal(block.search, null);

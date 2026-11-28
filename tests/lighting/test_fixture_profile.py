@@ -151,6 +151,60 @@ def test_an_unknown_capability_lists_the_allowed_ones(tmp_path: Path) -> None:
     assert errors[0].endswith(", ".join(CAPABILITIES))
 
 
+def test_an_unknown_profile_key_is_refused_at_its_json_path(tmp_path: Path) -> None:
+    """[if] a profile has an unknown key [then] loading refuses it naming the JSON path, [else stop]."""
+    data = copy.deepcopy(RGB_PAR_7)
+    data["manufacturer"] = "Acme"
+    assert _errors_of(tmp_path, data) == ["$.manufacturer: unknown key; allowed: ['id', 'kind', 'modes', 'name']"]
+
+
+def test_an_unknown_channel_key_is_refused_at_its_json_path(tmp_path: Path) -> None:
+    """[if] a channel object has an unknown key [then] loading refuses it naming the JSON path, [else stop]."""
+    data = copy.deepcopy(RGB_PAR_7)
+    data["modes"][0]["channels"][0]["label"] = "dimmer"
+    assert _errors_of(tmp_path, data) == [
+        "$.modes[0].channels[0].label: unknown key; allowed: ['capability', 'fine_of', 'ranges']"
+    ]
+
+
+def test_a_duplicate_mode_name_names_the_value_and_json_path(tmp_path: Path) -> None:
+    """[if] a mode name is duplicated [then] loading names the duplicate value and JSON path, [else stop]."""
+    data = copy.deepcopy(RGB_PAR_7)
+    data["modes"].append(copy.deepcopy(data["modes"][0]))
+    assert _errors_of(tmp_path, data) == ["$.modes[1].name: duplicate mode name '7ch'"]
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "expected_tail"),
+    [
+        ("from", None, "got None"),
+        ("from", True, "got True"),
+        ("from", "ten", "got 'ten'"),
+        ("to", None, "got None"),
+        ("to", False, "got False"),
+        ("to", "255", "got '255'"),
+        ("fine_of", True, "got True"),
+        ("fine_of", "zero", "got 'zero'"),
+    ],
+)
+def test_a_non_integer_channel_field_is_refused_not_coerced(
+    tmp_path: Path, field: str, bad_value: object, expected_tail: str
+) -> None:
+    """[if] a numeric channel field is null, bool or text [then] loading refuses without coercing, [else stop]."""
+    if field == "fine_of":
+        data = copy.deepcopy(RGB_PAR_7)
+        data["modes"][0]["channels"][1][field] = bad_value
+        path = "$.modes[0].channels[1].fine_of"
+        reason = f"must be a channel offset (integer), {expected_tail}"
+    else:
+        data = copy.deepcopy(RGB_PAR_7)
+        data["modes"][0]["channels"][4]["ranges"] = [{"from": 0, "to": 9, "meaning": "off"}]
+        data["modes"][0]["channels"][4]["ranges"][0][field] = bad_value
+        path = f"$.modes[0].channels[4].ranges[0].{field}"
+        reason = f"must be an integer 0..255, {expected_tail}"
+    assert _errors_of(tmp_path, data) == [f"{path}: {reason}"]
+
+
 def test_every_problem_is_reported_at_once_by_json_path(tmp_path: Path) -> None:
     data: dict[str, Any] = {
         "id": "",

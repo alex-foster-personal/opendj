@@ -6,8 +6,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
@@ -19,7 +17,7 @@ before(async () => {
 });
 
 const NOTE =
-	'open [[track:a1|Opener]] [[stem:s2:vocals|Acap]] then [webkit](track:b2) or [site](https://x.example/p) end';
+	'open [[track:a1|Opener]] [[stem:s2:vocals|Acap]] [[stem:a1:drums|Drums]] then [webkit](track:b2) [vocal](stem:s2:vocals) or [site](https://x.example/p) end';
 
 /** The real parsed note plus the position inside the first node matching `pick`. */
 function at(pick) {
@@ -94,6 +92,14 @@ test('menuTargetAt resolves a chip and a text link to the same NoteTarget shape'
 		stableId: 's2',
 		stem: 'vocals'
 	});
+	assert.deepEqual(
+		ed.menuTargetAt(s.state, s.pos + s.node.nodeSize),
+		{
+			target: { kind: 'stem', stableId: 's2', stem: 'vocals' },
+			link: null
+		},
+		'just after the stem chip'
+	);
 	const l = linkText('webkit');
 	const viaLink = ed.menuTargetAt(l.state, l.pos);
 	assert.deepEqual(viaLink.target, { kind: 'track', stableId: 'b2' });
@@ -102,7 +108,47 @@ test('menuTargetAt resolves a chip and a text link to the same NoteTarget shape'
 	assert.equal(ed.menuTargetAt(plain.state, plain.pos + plain.node.text.indexOf('end') + 1), null);
 });
 
-test('a missing track is unknown until the track state has checked it', () => {
-	const tracks = ed.createTrackState(async () => false);
-	assert.equal(tracks.problem({ kind: 'track', stableId: 'gone' }), null, 'unknown until checked');
-});
+for (const outcome of ['ok', 'missing', 'error']) {
+	test(`track and stem chips and links stay inert until existence resolves ${outcome}`, async () => {
+		const pending = new Map();
+		const calls = [];
+		const tracks = ed.createTrackState((stableId) => {
+			calls.push(stableId);
+			return new Promise((resolve, reject) => pending.set(stableId, { resolve, reject }));
+		});
+		const targets = [
+			chip('Opener'),
+			chip('Acap'),
+			chip('Drums'),
+			linkText('webkit'),
+			linkText('vocal')
+		].map(({ state, pos }) => ed.menuTargetAt(state, pos).target);
+		for (const target of targets) {
+			assert.equal(tracks.usable(target), false, 'pending is not usable');
+			assert.equal(tracks.problem(target), null, 'pending is not reported missing');
+		}
+		assert.deepEqual(calls, ['a1', 's2', 'b2'], 'track and stem forms share their id lookup');
+		const web = linkText('site');
+		const http = ed.menuTargetAt(web.state, web.pos).target;
+		assert.equal(tracks.usable(http), true);
+		assert.equal(tracks.problem(http), null);
+		assert.equal(calls.length, 3, 'HTTP targets need no existence lookup');
+		for (const lookup of pending.values()) {
+			if (outcome === 'error') lookup.reject(new Error('lookup unavailable'));
+			else lookup.resolve(outcome === 'ok');
+		}
+		// Drain the real state update, rejection handler and redraw completion.
+		for (let i = 0; i < 4; i++) await Promise.resolve();
+		for (const target of targets) {
+			assert.equal(tracks.usable(target), outcome === 'ok');
+			const expected =
+				outcome === 'missing'
+					? `No track ${target.stableId} in this library`
+					: outcome === 'error'
+						? `Could not check track ${target.stableId}`
+						: null;
+			assert.equal(tracks.problem(target), expected);
+		}
+		assert.equal(calls.length, 3, 'settled lookups remain cached');
+	});
+}

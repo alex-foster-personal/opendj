@@ -4,6 +4,14 @@ Agent parity for the I/O panel's speaker-link surface: read the main-output
 health (shell link check plus the acoustic proof), list the inputs the
 acoustic proof may use, and run the Reconnect speaker shell step. Split out of
 :mod:`apps.opendj_cli.mcp_server`, which sits at the repo's 600-line ceiling.
+
+``audio_headset_mode`` (issue #15287) reads the headset-mode banner's verdict
+from ``GET /api/v1/audio-headset-mode``; ``supported: false`` is passed through
+as is, never as a ``clear`` verdict.
+
+``system_volume_get`` and ``system_volume_set`` (issue #15571) read and set the
+computer's output volume through ``/api/v1/system/audio/volume``; the set is
+gated like the other host-mutating calls.
 """
 
 from __future__ import annotations
@@ -21,6 +29,10 @@ from apps.opendj_cli.origin import EngineNotRunning, resolve_origin
 _READ_ONLY = ToolAnnotations(read_only_hint=True)
 _DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 AUDIO_PATH = "/api/v1/audio"
+# Not under AUDIO_PATH (apps/engine_core/bluetooth_headset_mode_api.py).
+AUDIO_HEADSET_MODE_PATH = "/api/v1/audio-headset-mode"
+# apps/webui/server/routes/system_audio.py
+SYSTEM_VOLUME_PATH = "/api/v1/system/audio/volume"
 READ_TIMEOUT_S = 5.0
 # The engine waits up to 50 s on the shell's blueutil reconnect.
 RECONNECT_TIMEOUT_S = 60.0
@@ -33,16 +45,16 @@ def register_audio_tools(
     tool_error: Callable[[dict[str, Any]], ToolError],
     engine_not_running: Callable[[EngineNotRunning], ToolError],
 ) -> None:
-    """Register ``audio_output_health``, ``audio_input_devices`` and ``audio_reconnect_speaker``."""
+    """Register the audio-output, headset-mode and system-volume tools."""
 
-    def call(method: str, path: str, timeout: float) -> dict[str, Any]:
+    def call(method: str, path: str, timeout: float, json_body: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
             origin = resolve_origin(lock_path())
         except EngineNotRunning as error:
             raise engine_not_running(error) from error
         try:
             with httpx.Client(timeout=timeout) as client:
-                response = client.request(method, f"{origin.base_url}{AUDIO_PATH}{path}")
+                response = client.request(method, f"{origin.base_url}{path}", json=json_body)
         except httpx.TransportError as error:
             raise tool_error(
                 {"error": "engine_unreachable", "message": str(error), "origin": origin.base_url}
@@ -75,12 +87,12 @@ def register_audio_tools(
         which turns an ``ok`` into ``not_delivering`` when a wired or USB mic
         did not hear the master bus.
         """
-        return call("GET", "/output-health", READ_TIMEOUT_S)
+        return call("GET", f"{AUDIO_PATH}/output-health", READ_TIMEOUT_S)
 
     @server.tool(annotations=_READ_ONLY)
     def audio_input_devices() -> dict[str, Any]:
         """CoreAudio inputs with transport; only ``acoustic_proof_allowed`` ones may be the proof mic."""
-        return call("GET", "/input-devices", READ_TIMEOUT_S)
+        return call("GET", f"{AUDIO_PATH}/input-devices", READ_TIMEOUT_S)
 
     @server.tool(annotations=_DESTRUCTIVE)
     def audio_reconnect_speaker() -> dict[str, Any]:
@@ -95,4 +107,35 @@ def register_audio_tools(
             raise tool_error(
                 {"error": "destructive_blocked", "message": f"set {ENABLE_DESTRUCTIVE_ENV}=1 to reconnect the speaker"}
             )
-        return call("POST", "/reconnect-speaker", RECONNECT_TIMEOUT_S)
+        return call("POST", f"{AUDIO_PATH}/reconnect-speaker", RECONNECT_TIMEOUT_S)
+
+    @server.tool(annotations=_READ_ONLY)
+    def audio_headset_mode() -> dict[str, Any]:
+        """The Bluetooth headset-mode banner's verdict: are the headphones in call mode.
+
+        Read from CoreAudio properties, opening no microphone. ``supported:
+        false`` means the engine could not look; it is not "headphones fine".
+        """
+        return call("GET", AUDIO_HEADSET_MODE_PATH, READ_TIMEOUT_S)
+
+    @server.tool(annotations=_READ_ONLY)
+    def system_volume_get() -> dict[str, Any]:
+        """The computer's output volume: ``{volume, muted, backend}``.
+
+        A host that cannot read it answers 503 with a ``code``; that code is
+        the tool error, never an empty success.
+        """
+        return call("GET", SYSTEM_VOLUME_PATH, READ_TIMEOUT_S)
+
+    @server.tool(annotations=_DESTRUCTIVE)
+    def system_volume_set(volume: int) -> dict[str, Any]:
+        """Set the computer's output volume to ``volume`` (0..100); returns the volume read back.
+
+        Changes how loud the room is, so it is gated like the other
+        destructive tools.
+        """
+        if not destructive_enabled():
+            raise tool_error(
+                {"error": "destructive_blocked", "message": f"set {ENABLE_DESTRUCTIVE_ENV}=1 to set the system volume"}
+            )
+        return call("PUT", SYSTEM_VOLUME_PATH, READ_TIMEOUT_S, json_body={"volume": volume})

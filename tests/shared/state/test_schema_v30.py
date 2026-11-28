@@ -36,9 +36,9 @@ def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
 
 
 def test_v30_is_the_next_shared_and_engine_store_rung() -> None:
-    assert state_schema.SCHEMA_VERSION == 32
+    assert state_schema.SCHEMA_VERSION == 34
     assert state_schema.MIGRATIONS[29] is migrations_v30._V30
-    assert store_schema.SCHEMA_VERSION == 21
+    assert store_schema.SCHEMA_VERSION == 22
 
 
 def test_a_v29_database_gains_edits_membership_identity_and_write_guards(

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 75538,
+  "measured_with_pr": 75722,
+  "sha": "8d5f5e3c34",
+  "date": "Tue 24 Nov 2026",
+  "reason": "branch af--idd-47dd7b38-issue-15746-resolve-github-issue-15746-https-github grows the set-notes-editor surface; measured +184 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

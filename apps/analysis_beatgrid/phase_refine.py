@@ -14,7 +14,7 @@ within +-`MAX_SHIFT_MS` gives the average kick shape; its peak is the shift.
 Accepted only when that peak is clear (`MIN_SHARPNESS` x the fold's median),
 so a track with no steady kick keeps its grid. `PEAK_TO_LINE_MS` places the
 line where Mixed In Key places it relative to the same envelope peak, the
-ground truth this was calibrated on ((private path)).
+ground truth this was calibrated on (tests/analysis_beatgrid/test_phase_refine.py).
 
 Pure numpy, no scipy: the installed app ships numpy only.
 

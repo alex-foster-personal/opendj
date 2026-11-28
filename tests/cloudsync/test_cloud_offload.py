@@ -114,6 +114,79 @@ def _available(conn: sqlite3.Connection, path: Path) -> int:
 # --- offload ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("action", ["offload", "temporary", "permanent"])
+@pytest.mark.parametrize("deleted", [False, True])
+@pytest.mark.requirement("NAV-16615")
+def test_unknown_track_is_refused_before_storage_changes(conn, cfg, fake_s3, tmp_path, monkeypatch, action, deleted):
+    """[if] a track is absent or deleted [then] storage refuses without mutation, [else stop]."""
+    audio, alt, stems = _seed(conn, tmp_path)
+    missing = SID if deleted else "unknown-track"
+    if deleted:
+        conn.execute("UPDATE tracks SET deleted_at = ? WHERE stable_id = ?", (ledger.iso(T0), SID))
+        conn.commit()
+    before = conn.execute("SELECT * FROM track_locations").fetchall()
+    ctx = _ctx(tmp_path, cfg, fake_s3, FakeS3Client())
+
+    def no_download(*_args, **_kwargs):
+        pytest.fail("unknown track must not request a download")
+
+    monkeypatch.setattr(fake_s3, "download_to", no_download)
+    with pytest.raises(offload.OffloadRefused) as refused:
+        if action == "offload":
+            offload.offload_track(ctx, missing)
+        else:
+            offload.restore_track(ctx, missing, action)
+    assert refused.value.code == "TRACK_NOT_FOUND"
+    assert missing in str(refused.value)
+    with ledger.open_ledger(tmp_path) as led:
+        assert ledger.get_track(led, missing) is None
+        assert ledger.files_for(led, missing) == []
+    assert fake_s3.put_calls == fake_s3.head_calls == []
+    assert fake_s3.store == {}
+    assert conn.execute("SELECT * FROM track_locations").fetchall() == before
+    assert audio.read_bytes() == AUDIO and alt.read_bytes() == ALT
+    assert {p.name: p.read_bytes() for p in stems.iterdir()} == STEMS
+
+
+@pytest.mark.parametrize("action", ["offload", "temporary", "permanent"])
+@pytest.mark.requirement("NAV-16615")
+def test_state_database_failure_is_not_reported_as_unknown_track(conn, cfg, fake_s3, tmp_path, action):
+    """[if] track lookup cannot read its database [then] the database failure propagates, [else stop]."""
+    ctx = _ctx(tmp_path, cfg, fake_s3, FakeS3Client(), state_db=tmp_path / "absent.db")
+    with pytest.raises(FileNotFoundError, match="state DB not found"):
+        if action == "offload":
+            offload.offload_track(ctx, SID)
+        else:
+            offload.restore_track(ctx, SID, action)
+    assert not ledger.ledger_path(tmp_path).exists()
+
+
+@pytest.mark.requirement("NAV-16615")
+def test_known_track_without_local_files_still_reports_nothing_local(conn, cfg, fake_s3, tmp_path):
+    """[if] a known track has no local files [then] NOTHING_LOCAL stays distinct, [else stop]."""
+    audio, alt, stems = _seed(conn, tmp_path)
+    audio.unlink()
+    alt.unlink()
+    for path in stems.iterdir():
+        path.unlink()
+    with pytest.raises(offload.OffloadRefused) as refused:
+        offload.offload_track(_ctx(tmp_path, cfg, fake_s3, FakeS3Client()), SID)
+    assert refused.value.code == "NOTHING_LOCAL"
+    assert fake_s3.put_calls == []
+
+
+@pytest.mark.parametrize("mode", ["temporary", "permanent"])
+@pytest.mark.requirement("NAV-16615")
+def test_restore_known_local_track_without_ledger_is_idempotent(conn, cfg, fake_s3, tmp_path, mode):
+    """[if] a known local track has no ledger row [then] restore is idempotent, [else stop]."""
+    audio, alt, _stems = _seed(conn, tmp_path)
+    result = offload.restore_track(_ctx(tmp_path, cfg, fake_s3, FakeS3Client()), SID, mode)
+    assert result.state == "local" and result.note == "not offloaded"
+    assert _state(tmp_path) is None
+    assert audio.read_bytes() == AUDIO and alt.read_bytes() == ALT
+    assert fake_s3.put_calls == fake_s3.head_calls == []
+
+
 def test_offload_uploads_verifies_then_deletes_every_local_file(conn, cfg, fake_s3, tmp_path):
     """[if] a track with audio, an alternate and stems is offloaded [then] R2 holds
     all of them, the local copies are gone, the state is offloaded, the remote row

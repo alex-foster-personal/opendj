@@ -41,6 +41,7 @@ export {
  * `Record` signature (call sites pass filter bags straight through), so the
  * bag is asserted onto this at the one point it reaches the client. */
 type TrackListQuery = NonNullable<paths['/api/v1/tracks']['get']['parameters']['query']>;
+type SearchQuery = NonNullable<paths['/api/v1/search']['get']['parameters']['query']>;
 
 /** One row of `/api/v1/tracks/{stable_id}`. NOT the row type of `TracksPage`:
  * the listing returns the wider `TrackListItemOut` (file_exists,
@@ -66,6 +67,9 @@ type PairingCreateBody = Omit<components['schemas']['PairingCreate'], 'direction
 	Partial<Pick<components['schemas']['PairingCreate'], 'direction' | 'source'>>;
 export type PerformanceFeedbackMark = components['schemas']['PerformanceFeedbackMarkIn'];
 export type PerformanceFeedbackSummary = components['schemas']['PerformanceFeedbackMarksOut'];
+export type SearchHit = components['schemas']['SearchHit'];
+export type SearchResults = components['schemas']['SearchResults'];
+export type SearchCollectionParams = Omit<SearchQuery, 'q'> & { q: string };
 
 export class ConflictError extends Error {
 	current: Track;
@@ -86,6 +90,52 @@ export async function createPerformanceFeedback(
 	return requireBody(
 		await api.POST('/api/v1/feedback/performance-marks', { body: mark })
 	).data;
+}
+
+/** LINK-10/11: the Ableton Link session as the daemon's Carabiner client sees it. */
+export type LinkStatus = components['schemas']['LinkStatusOut'];
+
+export async function getLinkStatus(): Promise<LinkStatus> {
+	return unwrap(api.GET('/api/v1/link'));
+}
+
+/** Join (true) or leave the Link session; 503 with the reason when Carabiner is not answering. */
+export async function setLinkEnabled(enabled: boolean): Promise<LinkStatus> {
+	return unwrap(api.POST('/api/v1/link', { body: { enabled } }));
+}
+
+/** Propose a session tempo to every Link peer. */
+export async function proposeLinkTempo(bpm: number): Promise<LinkStatus> {
+	return unwrap(api.POST('/api/v1/link/tempo', { body: { bpm } }));
+}
+
+/** LINK-12..14 (B2B): the session timeline on Link host time, and the role. */
+export type LinkClock = components['schemas']['LinkClockOut'];
+
+export async function getLinkClock(): Promise<LinkClock> {
+	return unwrap(api.GET('/api/v1/link/clock'));
+}
+
+/** Link host time now (us), for the page's ping-pong clock-offset estimate. */
+export async function pingLinkClock(): Promise<{ link_now_us: number }> {
+	return unwrap(api.POST('/api/v1/link/clock/ping'));
+}
+
+/** Put session `beat` at Link time `at_link_us`: force moves every peer, else a polite request. */
+export async function setLinkBeat(beat: number, at_link_us: number, force: boolean): Promise<LinkClock> {
+	return unwrap(api.POST('/api/v1/link/beat', { body: { beat, at_link_us: Math.round(at_link_us), force, quantum: 4 } }));
+}
+
+/** LINKROLE-01: ON AIR asks the engine for a numbered take-over; FOLLOWING gives the turn up,
+ * with the reason when the page demoted itself (a timeline jump). */
+export async function postLinkRole(role: 'on_air' | 'following', reason: string | null): Promise<LinkClock> {
+	return unwrap(api.POST('/api/v1/link/role', { body: reason === null ? { role } : { role, reason } }));
+}
+
+/** LINKROLE-03: the page saw the session timeline jump while ON AIR; the ENGINE decides whether
+ * that demotes (it keeps ON AIR while the live partner claims FOLLOWING). The answer is the verdict. */
+export async function reportLinkTimelineJump(reason: string): Promise<LinkClock> {
+	return unwrap(api.POST('/api/v1/link/role', { body: { role: 'following', reason, cause: 'timeline_jump' } }));
 }
 
 export interface PlayItGoal {
@@ -147,6 +197,11 @@ export async function listTracks(params: Record<string, string | number | undefi
 		...page,
 		items: page.items.map(_listItemWithNormalizedRating)
 	};
+}
+
+/** Search every imported library source in the daemon's shared collection. */
+export function searchCollection(params: SearchCollectionParams): Promise<SearchResults> {
+	return unwrap(api.GET('/api/v1/search', { params: { query: params } }));
 }
 
 function _rememberTrackOptionalResources(track: Track): void {
@@ -857,11 +912,18 @@ export interface RbDjaySyncArtefact {
 	mtime: number | null;
 }
 
+/** The status probe's read-only count of ratings-diff.csv rows per resolution; `error` names a malformed CSV. */
+export interface RbDjayRatingsDiffCounts {
+	by_resolution: Record<string, number>;
+	error: string | null;
+}
+
 /** The ratings-relevant part of the rb-djay sync status probe. */
 export interface RbDjayRatingsSyncStatus {
 	sync_dir: string;
 	writeback_enabled: boolean;
 	ratings_diff: RbDjaySyncArtefact;
+	ratings_counts: RbDjayRatingsDiffCounts;
 }
 
 /** What a ratings dry run reports: rows in ratings-diff.csv and their count per resolution. */
@@ -877,6 +939,23 @@ function _parseRbDjayArtefact(raw: unknown, label: string): RbDjaySyncArtefact {
 		throw new Error(`${label}.mtime: expected a finite number or null`);
 	}
 	return { path: _requireString(body.path, `${label}.path`), mtime };
+}
+
+function _parseRbDjayRatingsDiffCounts(raw: unknown, label: string): RbDjayRatingsDiffCounts {
+	const body = _requireRecord(raw, label);
+	const counts = _requireRecord(body.by_resolution, `${label}.by_resolution`);
+	const by_resolution: Record<string, number> = {};
+	for (const [resolution, count] of Object.entries(counts)) {
+		if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+			throw new Error(`${label}.by_resolution.${resolution}: expected a non-negative integer`);
+		}
+		by_resolution[resolution] = count;
+	}
+	const error = body.error;
+	if (error !== null && typeof error !== 'string') {
+		throw new Error(`${label}.error: expected a string or null`);
+	}
+	return { by_resolution, error };
 }
 
 /** SYNC-06 status probe: GET /api/v1/rb-djay-sync/status, read for the ratings diff and the writeback gate. */
@@ -896,23 +975,53 @@ export async function getRbDjayRatingsSyncStatus(): Promise<RbDjayRatingsSyncSta
 		ratings_diff: _parseRbDjayArtefact(
 			artefacts['ratings-diff.csv'],
 			'rb-djay sync status.artefacts.ratings-diff.csv'
+		),
+		ratings_counts: _parseRbDjayRatingsDiffCounts(
+			body.ratings_diff,
+			'rb-djay sync status.ratings_diff'
 		)
 	};
 }
 
+/**
+ * One SYNC-06 ratings apply request. A dry run never writes; a live run names the
+ * selected tracks and carries the explicit risk acknowledgement the CLI asks for.
+ */
+export type RbDjayRatingsApplyRequest =
+	| { mode: 'dry_run'; diffCsv?: string }
+	| {
+			mode: 'live';
+			diffCsv?: string;
+			tracks: string[];
+			acknowledgeRisks: true;
+			cautious?: boolean;
+			bulk?: boolean;
+	  };
+
+/** SYNC-06 apply: POST /api/v1/rb-djay-sync/ratings/apply; a non-2xx rejects with the client's ApiError. */
+export async function applyRbDjayRatings(
+	request: RbDjayRatingsApplyRequest
+): Promise<Record<string, unknown>> {
+	const live = request.mode === 'live';
+	const requestBody: components['schemas']['RatingsApplyRequest'] = {
+		dry_run: !live,
+		live,
+		cautious: live ? (request.cautious ?? false) : false,
+		bulk: live ? (request.bulk ?? false) : false,
+		i_understand_the_risks: live && request.acknowledgeRisks === true,
+		prefer: 'newest',
+		...(request.diffCsv !== undefined ? { diff_csv: request.diffCsv } : {}),
+		...(live ? { tracks: [...request.tracks] } : {})
+	};
+	return _requireRecord(
+		requireBody(await api.POST('/api/v1/rb-djay-sync/ratings/apply', { body: requestBody })).data,
+		'rb-djay ratings apply'
+	);
+}
+
 /** SYNC-06 dry run: POST /api/v1/rb-djay-sync/ratings/apply with live off, so it never writes. */
 export async function dryRunRbDjayRatingsSync(): Promise<RbDjayRatingsDryRun> {
-	const requestBody: components['schemas']['RatingsApplyRequest'] = {
-		dry_run: true,
-		live: false,
-		cautious: false,
-		bulk: false,
-		i_understand_the_risks: false
-	};
-	const body = _requireRecord(
-		requireBody(await api.POST('/api/v1/rb-djay-sync/ratings/apply', { body: requestBody })).data,
-		'rb-djay ratings dry run'
-	);
+	const body = await applyRbDjayRatings({ mode: 'dry_run' });
 	if (body.dry_run !== true) {
 		throw new Error('rb-djay ratings dry run: the service did not answer as a dry run');
 	}

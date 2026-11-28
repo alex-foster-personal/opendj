@@ -48,10 +48,19 @@ test('A11Y-11269 eq valueText at ends, centre and interior', () => {
 });
 
 test('A11Y-11269 trim valueText at ends, centre and interior', () => {
-	assert.equal(valueText('trim', 0), '-∞ dB');
-	assert.equal(valueText('trim', 0.5), '0 dB');
-	assert.equal(valueText('trim', 1), '+6 dB');
-	assert.equal(valueText('trim', 0.25), '-6 dB');
+	const six = { trimRangeDb: 6 };
+	assert.equal(valueText('trim', 0, six), '-∞ dB');
+	assert.equal(valueText('trim', 0.5, six), '0 dB');
+	assert.equal(valueText('trim', 1, six), '+6 dB');
+	assert.equal(valueText('trim', 0.25, six), '-6 dB');
+});
+
+test('#10108 trim valueText follows the TRIM range and refuses a missing one', () => {
+	const nine = { trimRangeDb: 9 };
+	assert.equal(valueText('trim', 1, nine), '+9 dB');
+	assert.equal(valueText('trim', 0.5, nine), '0 dB');
+	assert.equal(valueText('trim', 0.25, nine), '-6 dB');
+	assert.throws(() => valueText('trim', 0.5), /needs the TRIM range/);
 });
 
 test('A11Y-11269 filter valueText', () => {

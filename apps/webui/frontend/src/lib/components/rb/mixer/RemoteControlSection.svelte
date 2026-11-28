@@ -6,6 +6,7 @@
 	 * (/api/v1/performance/remote-control/...); status is the engine's, polled
 	 * while the panel is open. QR entry with a Show big overlay is issue #10442.
 	 */
+	import { systemClipboard } from '$lib/clipboard';
 	import { onDestroy, onMount } from 'svelte';
 	import { API_BASE } from '$lib/api/base';
 	import { writeToastReport } from '$lib/toast-report';
@@ -86,12 +87,12 @@
 	async function copy(text: string, what: 'code' | 'address'): Promise<void> {
 		error = null;
 		copied = null;
-		if (typeof navigator === 'undefined') {
+		if (systemClipboard() === undefined) {
 			error = 'clipboard unavailable outside the browser';
 			return;
 		}
 		try {
-			await writeToastReport(text, navigator.clipboard, window.isSecureContext);
+			await writeToastReport(text, systemClipboard(), window.isSecureContext);
 			copied = what === 'code' ? 'Code copied' : 'Address copied';
 		} catch (failure) {
 			error = failure instanceof Error ? failure.message : String(failure);

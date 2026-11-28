@@ -12,7 +12,7 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-REPO = os.environ.get("ODJ_FIXTURE_REPO", "private_owner/odj-private")
+REPO = os.environ.get("ODJ_FIXTURE_REPO", "maintainer/odj-private")
 PREFIX = "fixture-pack-"
 # The only tag form: newest-wins resolution compares tags as strings, so a tag
 # outside this form could sort after every later pack and pin sessions to it.
@@ -68,6 +68,41 @@ def _importer(explicit: str | None = None) -> Path:
         if c and Path(c).exists():
             return Path(c)
     raise FileNotFoundError("fixture.py not found; pass --fixture-py or set ODJ_FIXTURE_PY")
+
+
+_SPLIT_IMPORT_RE = re.compile(r"^\s*from (fixture_\w+) import", re.M)
+
+
+def _importer_sibling_assets(entry: Path) -> tuple[str, ...]:
+    """Sibling module filenames the split entry point imports beside fixture.py."""
+    try:
+        text = entry.read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    return tuple(sorted({f"{m.group(1)}.py" for m in _SPLIT_IMPORT_RE.finditer(text)}))
+
+
+def _importer_bundle_destinations(importer: Path) -> list[tuple[Path, str]]:
+    """(src, pack asset name): selected entry always becomes fixture.py; siblings keep their names."""
+    importer = importer.resolve()
+    d = importer.parent
+    plan: list[tuple[Path, str]] = [(importer, IMPORTER_ASSET)]
+    for p in sorted(d.glob("fixture_*.py")):
+        if p.is_file() and p.resolve() != importer:
+            plan.append((p, p.name))
+    return plan
+
+
+def _importer_bundle_paths(importer: Path) -> list[Path]:
+    return [src for src, _ in _importer_bundle_destinations(importer)]
+
+
+def _importer_bundle_names(pack_dir: Path) -> list[str]:
+    """fixture.py and its sibling modules shipped with a pack."""
+    names = {p.name for p in pack_dir.glob("fixture_*.py")}
+    if (pack_dir / IMPORTER_ASSET).is_file():
+        names.add(IMPORTER_ASSET)
+    return sorted(names)
 
 
 def _releases() -> list[dict]:

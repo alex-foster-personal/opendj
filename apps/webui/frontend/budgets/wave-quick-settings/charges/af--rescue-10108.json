@@ -1,0 +1,9 @@
+{
+  "bytes": 208,
+  "measured_main": 37277,
+  "measured_with_pr": 37485,
+  "sha": "369674894e4459cc896e02d72f739070db4cb3dd",
+  "date": "Wed 25 Nov 2026",
+  "reason": "PR #16943, branch af--rescue-10108: CI measured +208 B gzip over main. Waveform quick settings imports the shared settings catalog and apply path, which now register and persist the TRIM range.",
+  "payback": "none planned; the selected TRIM range requires this shared mixer behavior on this surface"
+}

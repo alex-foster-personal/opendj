@@ -1,7 +1,7 @@
 """The background analysis backfill queue: enqueue, progress, cancel, resume.
 
-Spec `(private path)` section 3 ("Queue") and section 4; lane
-brief `(private path)`; requirement NATIVE-10.
+Spec `private-path-redacted` section 3 ("Queue") and section 4; lane
+brief `private-path-redacted`; requirement NATIVE-10.
 
 This module is the POLICY half. :mod:`apps.analysis.queue_store` owns the
 rows and the state machine; :mod:`apps.analysis.queue_runner` owns the

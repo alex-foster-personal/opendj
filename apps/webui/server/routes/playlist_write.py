@@ -4,7 +4,7 @@ Contract summary (full details + entity shape: ``..playlist_store`` docstring;
 downstream nodes add-remove-reorder / move-copy / write-back / undo all build
 on these six endpoints and their etag semantics):
 
-  * ``POST   /api/v1/playlists``                 {name}            -> 201 + ETag
+  * ``POST   /api/v1/playlists``                 {name, parent_id?, kind?} -> 201 + ETag
   * ``PATCH  /api/v1/playlists/{id}``            {name?}           -> 200 + ETag
   * ``DELETE /api/v1/playlists/{id}``                              -> 204
   * ``POST   /api/v1/playlists/{id}:undelete``                     -> 200 + ETag
@@ -21,6 +21,10 @@ ETag / error semantics copied from the tracks PATCH:
     ``:undelete`` the ``etag`` of its ``GET /playlists/deleted`` row); missing -> 428
     ``precondition_required``; stale -> 409 ``conflict`` with
     ``{current, etag}`` body + fresh ``ETag`` header (rebase and retry).
+  * ``POST .../{id}:undelete`` also requires ``If-Match``: the ``etag`` of the
+    tombstoned row from ``GET /playlists/deleted`` (missing -> 428, stale ->
+    409 ``conflict``, already live -> 409 ``not_deleted``); a rejected
+    undelete changes nothing (#12560).
   * POST create takes no ``If-Match``. POST duplicate accepts an OPTIONAL
     ``If-Match`` validated against the SOURCE playlist.
   * Unknown playlist / stable_id -> 404 ``not_found`` / 422 ``invalid_patch``.
@@ -74,6 +78,7 @@ from pydantic import BaseModel, Field
 from apps.adapters.m3u import parse_m3u
 from apps.shared.events import publish
 from apps.shared.state import db as state_db
+from apps.shared.state import library_org as org
 from apps.shared.state.writer_playlists import PlaylistNotDeletedError
 
 from ..backend import StateBackend
@@ -97,6 +102,12 @@ _EDIT_LOCK = [Depends(require_unlocked("edit"))]
 
 class PlaylistCreateIn(BaseModel):
     name: str = Field(min_length=1, description="Display name (non-empty)")
+    parent_id: str | None = Field(
+        None, description="Folder to create it in; refused as PUT .../organization refuses it",
+    )
+    kind: Literal["folder", "playlist", "set"] | None = Field(
+        None, description="folder, playlist or set; omit for a playlist",
+    )
 
 
 class PlaylistImportIn(BaseModel):
@@ -230,7 +241,7 @@ def get_playlist_store(request: Request) -> PlaylistStore:
         if store is not None:
             return store
         db_path = Path(
-            getattr(request.app.state, "state_db_path", "(private path)")
+            getattr(request.app.state, "state_db_path", "private-path-redacted")
         )
         try:
             store = PlaylistStore(db_path)
@@ -286,8 +297,16 @@ def create_playlist(
     response: Response,
     _backend: StateBackend = Depends(get_write_state),  # noqa: B008
     store: PlaylistStore = Depends(get_playlist_store),  # noqa: B008
+    undo_session: str = Header("", alias="X-Undo-Session"),
 ) -> PlaylistWriteOut:
-    row = store.create_playlist(body.name)
+    place = body.model_dump(include={"parent_id", "kind"}, exclude_none=True)
+    try:
+        row = store.create_playlist(body.name, place=place, undo_session=undo_session)
+    except org.OrgError as exc:
+        # The organization route's own error, so one call fails as the two-call path does.
+        from .library_org import _http
+
+        raise _http(exc) from exc
     publish("library.changed", {"kind": "playlists", "ids": [row.playlist_id]})
     return _out(row, response)
 
@@ -402,6 +421,7 @@ def undelete_playlist(
     _backend: StateBackend = Depends(get_write_state),  # noqa: B008
     store: PlaylistStore = Depends(get_playlist_store),  # noqa: B008
 ) -> PlaylistWriteOut:
+    """Restore a deleted playlist under the tombstone etag (CAS, #12560)."""
     if not if_match:
         return precondition_required(
             "POST /playlists/{playlist_id}:undelete requires If-Match header"

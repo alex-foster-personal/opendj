@@ -6,7 +6,7 @@
  * entries would give the test a DIFFERENT copy of the ring from the one the
  * code under test appends to -- `readPerfEvents()` would return an empty array
  * and every assertion about a row would read as "no row was written", which is
- * the false-negative shape (private path) warns about. One
+ * the false-negative shape private-path-redacted warns about. One
  * entry point, one module instance each, one ring.
  */
 export {

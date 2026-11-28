@@ -414,12 +414,12 @@ mod tests {
     fn launcher_data_dir_is_absolute_and_under_data() {
         // Guard against regressing REVIEW [I2]: sidecar paths must resolve to
         // an absolute path under `<repo>/data/launcher`, never a CWD-relative
-        // `(private path)`.
+        // `private-path-redacted`.
         let d = launcher_data_dir();
         assert!(d.is_absolute(), "expected absolute path, got {d:?}");
         let s = d.to_string_lossy();
         assert!(
-            s.ends_with("(private path)") || s.ends_with("data\\launcher"),
+            s.ends_with("private-path-redacted") || s.ends_with("data\\launcher"),
             "unexpected data dir tail: {s}"
         );
     }

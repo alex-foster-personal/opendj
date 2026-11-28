@@ -24,6 +24,7 @@ export const beatFxUnit = $state<BeatFxUnitState>({ ...DEFAULT_BEAT_FX_UNIT, hos
 export function applyBeatFx(command: BeatFxCommand, at = 0): void {
 	const parsed = parseBeatFxCommand({ ...command, type: 'beat_fx' });
 	applyBeatFxUnitCommand(beatFxUnit, parsed, at);
+	if (beatFxUnit.refusal !== null) return;
 	const insert = liveBeatFxInsert();
 	if (insert !== null) syncBeatFxInsert(insert, beatFxUnit, at);
 }

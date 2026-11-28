@@ -25,7 +25,7 @@ function engineHealth(overrides = {}) {
 	return {
 		status: 'ok',
 		state_db: {
-			path: '(private path)',
+			path: 'private-path-redacted',
 			tracks: 100,
 			playlists: 5,
 			pairings: 0,

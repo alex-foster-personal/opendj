@@ -1,7 +1,7 @@
 /**
  * Enrich-on-open card policy (ENRICH-01, ENRICH-02, ENRICH-03). Pure: the component fetches
  * GET /api/v1/enrich/summary and renders exactly the lines this returns, so
- * every state in (private path) is unit-testable here.
+ * every state in private-path-redacted is unit-testable here.
  *
  * Counts are SONGS when the summary carries the backend's song view
  * (apps/webui/server/enrich_songs.py): rows for one file, and copies of one
@@ -19,7 +19,7 @@
  *   duds        files that cannot be read: one neutral note, never a failure
  *
  * Tracks whose files are not on this Mac get their own lines, never a
- * percentage ((private path), the denominator house rule).
+ * percentage (private-path-redacted, the denominator house rule).
  */
 
 export type DrainState = {

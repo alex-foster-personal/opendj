@@ -4,6 +4,7 @@
  */
 import type { AnlzData } from '$lib/rb/anlz-types';
 import type { AnlzEntry } from './anlz-cache.svelte';
+import { masterClockFrom, type MasterClockResult } from '$lib/rb/master-clock';
 import type { MasterDownbeatOverlay } from './wave-playhead-render';
 
 const GHOST_SEEK_BLINK_HALF_PERIOD_MS = 120;
@@ -63,25 +64,41 @@ export function masterDownbeatOverlayForDeck(input: {
 	};
 }
 
-/** Master's beat grid projected onto a non-master row. Same trust rules as
- * the Beat Sync Max downbeat overlay, but it is not gated on that mode: the
- * faint lines are the master's click track across the other lanes. The
- * master row itself returns null (it already paints its own grid). */
+/** DECKUX-16564: the master click track projected onto a row, the MASTER's own row included
+ * (the maintainer, Fri 20 Nov: "Both attach to master ... Central click track"). Same trust rules as the
+ * Beat Sync Max downbeat overlay, not gated on that mode. The phrase anchor comes from the one
+ * master clock (master-clock.ts), so the red lines and a queued phrase move agree. */
 export function masterGridGhostForDeck(input: {
-	isMaster: boolean;
 	masterState: { position_ms: number; pitch: number } | null;
 	masterAnlz: AnlzData | null;
 	deckPositionMs: number;
 	deckPitch: number;
 	hasTrustedBeatGrid: (anlz: AnlzData) => boolean;
 }): MasterDownbeatOverlay | null {
-	if (input.isMaster || input.masterState === null || input.masterAnlz === null) return null;
-	if (!input.hasTrustedBeatGrid(input.masterAnlz)) return null;
+	const clock = masterClockForRows(input);
+	if (!clock.ok || input.masterState === null || input.masterAnlz === null) return null;
 	return {
-		masterBeats: input.masterAnlz.beatgrid.beats,
+		masterBeats: clock.clock.beats,
 		masterPositionSec: input.masterState.position_ms / 1000,
 		followerPositionSec: input.deckPositionMs / 1000,
 		masterPitch: input.masterState.pitch,
-		followerPitch: input.deckPitch
+		followerPitch: input.deckPitch,
+		phraseAnchorIndex:
+			input.masterAnlz.beatgrid.bar_phase_untrusted === true ? null : clock.clock.anchorIndex
 	};
+}
+
+/** DECKUX-16564: the master clock the rows paint from, or why there is none (the row tooltip). */
+export function masterClockForRows(input: {
+	masterState: { position_ms: number } | null;
+	masterAnlz: AnlzData | null;
+	hasTrustedBeatGrid: (anlz: AnlzData) => boolean;
+}): MasterClockResult {
+	const trusted = input.masterAnlz !== null && input.hasTrustedBeatGrid(input.masterAnlz);
+	return masterClockFrom({
+		hasMaster: input.masterState !== null,
+		beats: trusted ? input.masterAnlz!.beatgrid.beats : null,
+		positionSec: (input.masterState?.position_ms ?? 0) / 1000,
+		phrases: input.masterAnlz?.phrases ?? []
+	});
 }

@@ -23,7 +23,12 @@ Every statement is idempotent, and the step first creates ``pair_transitions``
 when it is missing. A data dir that ran main while the reverted #7886 was on it
 (06:43Z to 08:16Z Fri 30 Oct 2026) is stamped v25 with these library tables
 and WITHOUT transition memory, so it skipped main's v25. This step closes that
-gap (#7961) and leaves the library tables it already has as they are: the DDL
+gap (#7961) for dbs still below :data:`apps.shared.state.schema.SCHEMA_VERSION`;
+dbs already stamped at the current version are repaired by
+:func:`apps.shared.state.migrations_v25.repair_pair_transitions_if_missing`
+at the end of :func:`apps.shared.state.schema.apply_migrations` (issue #11601).
+This step leaves the library tables
+it already has as they are: the DDL
 is byte-identical to #7886's. ``ALTER TABLE ... ADD COLUMN`` has no IF NOT
 EXISTS form, so :func:`apps.shared.state.schema.apply_migrations` skips one
 whose column is already there.

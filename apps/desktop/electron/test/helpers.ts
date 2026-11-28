@@ -1,6 +1,7 @@
 // Shared fixtures for the shell's node:test suite. Everything here is real:
 // real directories, real processes, real sockets. Nothing is mocked.
 
+import { createRequire } from 'node:module';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
@@ -24,24 +25,17 @@ export function resolveRepoPython(): string {
 export const FIXTURES = path.resolve(__dirname, '..', '..', 'test', 'fixtures');
 export const FAKE_ENGINE = path.join(FIXTURES, 'fake-engine.js');
 
+const requireFromTest = createRequire(__filename);
+const resolveProgramModule = requireFromTest(path.join(__dirname, '..', '..', 'scripts', 'resolve-program.mjs')) as {
+	resolveProgram: (name: string, env?: NodeJS.ProcessEnv) => string;
+};
+
 /**
- * The absolute path of `name` on PATH, resolved once here so every launch runs a
- * resolved program, never a bare name (AGENTS.md). Throws when it is not found.
+ * The absolute path of `name` on PATH (same rule as scripts/resolve-program.mjs and stamp-build).
+ * Throws when it is not found.
  */
 export function resolveProgram(name: string, env: NodeJS.ProcessEnv = process.env): string {
-	const exts = process.platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [''];
-	for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter)) {
-		if (!dir || !path.isAbsolute(dir)) continue;
-		for (const ext of exts) {
-			const candidate = path.join(dir, name + ext);
-			try {
-				if (fs.statSync(candidate).isFile()) return candidate;
-			} catch {
-				// Not in this directory.
-			}
-		}
-	}
-	throw new Error(`${name} not found on an absolute PATH entry`);
+	return resolveProgramModule.resolveProgram(name, env);
 }
 
 /** An interpreter that exists on every CI host: `python` on Windows (no python3), `python3` elsewhere, by resolved path. */
@@ -122,6 +116,29 @@ export function statusServer(status: number): Promise<{ port: number; close: () 
 	const server = http.createServer((_req, res) => {
 		res.writeHead(status, { 'content-type': 'application/json' });
 		res.end('{}');
+	});
+	return new Promise((resolve) => {
+		server.listen(0, '127.0.0.1', () => {
+			const address = server.address() as { port: number };
+			resolve({ port: address.port, close: () => new Promise((done) => server.close(() => done())) });
+		});
+	});
+}
+
+/** Loopback server returning one JSON (or raw string) body on every path. */
+export function jsonHealthServer(
+	status: number,
+	body: unknown
+): Promise<{ port: number; close: () => Promise<void> }> {
+	const payload = typeof body === 'string' ? body : JSON.stringify(body);
+	const bytes = Buffer.from(payload);
+	const server = http.createServer((_req, res) => {
+		res.writeHead(status, {
+			'Content-Type': 'application/json',
+			Connection: 'close',
+			'Content-Length': String(bytes.length)
+		});
+		res.end(bytes);
 	});
 	return new Promise((resolve) => {
 		server.listen(0, '127.0.0.1', () => {

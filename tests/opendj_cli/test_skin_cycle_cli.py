@@ -85,6 +85,23 @@ def test_set_layout_preset_accepts_replica_desk() -> None:
     }
 
 
+@pytest.mark.requirement("SKINLAYOUT-11729")
+def test_performance_layout_cycle_reaches_replica_desk() -> None:
+    """[if] deck-grid successor is not replica-desk [then] cycle contract fails, [else stop]."""
+    cli_perf = LAYOUT_PRESET_VALUES[1:4]
+    assert cli_perf == ("deck-grid", "replica-desk", "library-first")
+    deck_grid_index = cli_perf.index("deck-grid")
+    assert cli_perf[(deck_grid_index + 1) % len(cli_perf)] == "replica-desk"
+    text = _SKIN_LAYOUT_TS.read_text(encoding="utf-8")
+    perf_m = re.search(
+        r"export const PERFORMANCE_LAYOUTS: readonly PerformanceLayout\[\] = (\[[^\]]+\])",
+        text,
+    )
+    assert perf_m
+    ts_perf = tuple(re.findall(r"'([^']+)'", perf_m.group(1)))
+    assert cli_perf == ts_perf
+
+
 @pytest.mark.requirement("SKINLAYOUT-10199")
 def test_set_layout_preset_accepts_library_first() -> None:
     """[if] set_layout_preset refuses library-first [then] agents cannot pick the prep preset, [else stop]."""

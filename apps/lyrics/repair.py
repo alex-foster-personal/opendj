@@ -1,6 +1,6 @@
 """Stage-4 repair: apply an arbitrated verdict's findings as edits to the sheet.
 
-(private path) round 3. Repair NEVER acts on its own judgement:
+private-path-redacted round 3. Repair NEVER acts on its own judgement:
 it edits only the decisive findings of an ARBITRATED verdict, and the
 acceptance gate is closing the loop -- the repaired sheet must re-enter the
 full pipeline (classify + arbitrate) and come back `matched` ("green after

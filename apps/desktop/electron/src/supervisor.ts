@@ -12,9 +12,10 @@ import { ENGINE_LOG_MIN_FREE_BYTES, diskFreeBytes } from './engine-log';
 import {
 	BOOT_TIMEOUT_MS,
 	type Engine,
+	type EngineHealthProbeResult,
 	type ExitInfo,
+	engineHealthProbe,
 	enginePort,
-	healthOk,
 	spawnEngine
 } from './engine';
 import {
@@ -29,11 +30,12 @@ import {
 } from './launch';
 import type { ShellHealthServer } from './shell-health';
 import { appendShellLog, utcTimestampIso } from './shell-log';
+import { recordCrash } from './crash-log';
+import { RESTART_BACKOFF, RestartBackoff, type RestartBackoffPolicy } from './restart-backoff';
 
 export const POLL_INTERVAL_MS = 5_000;
 /** Consecutive failed health probes before a live engine counts as dead. Matches the Tauri shell. */
 export const UNRESPONSIVE_AFTER_MISSES = 6;
-export const RECOVERY_TIMEOUT_MS = 30_000;
 export const PARENT_FILE = '.engine.parent';
 export const PARENT_PREV_FILE = '.engine.parent.prev';
 
@@ -164,36 +166,51 @@ export interface SupervisorPaths {
 	productName: string;
 }
 
+/** What the page is told about the engine (bridge `opendjShell.engine`, ENGINE-SUPERVISE-BACKOFF). */
+export interface EngineShellState {
+	phase: 'running' | 'restarting' | 'waiting-disk';
+	/** Restart attempts since the engine last ran stably; 0 while it runs stably. */
+	attempt: number;
+	/** Epoch ms of the next restart attempt; null when none is scheduled. */
+	nextRetryAt: number | null;
+	reason: string | null;
+	failedAttempts: number;
+}
+
 /** Everything the machine does to the outside world. */
 export interface SupervisorSurface {
 	setTitle(title: string): void;
 	navigateToOrigin(origin: string): void;
 	navigateFatal(info: { exitCode: number; pid: number; port: number; healthPort: number }): void;
-	/** Native Relaunch/Quit dialog. Resolves with the user's choice. */
-	showFatalDialog(detail: string): Promise<'relaunch' | 'quit'>;
+	/** Native Relaunch/Quit dialog. Resolves with the user's choice; `signal` closes it when the engine recovers. */
+	showFatalDialog(detail: string, signal: AbortSignal): Promise<'relaunch' | 'quit' | 'dismissed'>;
+	/** Push the engine state to the page so it can show "backend restarting" and hold writes. */
+	engineState(state: EngineShellState): void;
 	quit(code: number): void;
 }
 
 /** Seams for tests; production uses the real engine, lock and disk. */
 export interface SupervisorDeps {
-	health: (port: number) => Promise<boolean>;
+	health: (port: number) => Promise<EngineHealthProbeResult>;
 	lockProbe: (lock: string) => LockProbe | null;
 	spawn: (payload: string, dataDir: string, logPath: string, port: number) => Engine;
 	freePort: () => Promise<number>;
 	diskFree: (dir: string) => number;
 	pidCanAct: (pid: number) => boolean;
 	bootTimeoutMs: number;
+	backoff: RestartBackoffPolicy;
 }
 
 export function defaultDeps(lockProbe: (lock: string) => LockProbe | null): SupervisorDeps {
 	return {
-		health: (port) => healthOk(port),
+		health: (port) => engineHealthProbe(port),
 		lockProbe,
 		spawn: spawnEngine,
 		freePort: enginePort,
 		diskFree: diskFreeBytes,
 		pidCanAct,
-		bootTimeoutMs: BOOT_TIMEOUT_MS
+		bootTimeoutMs: BOOT_TIMEOUT_MS,
+		backoff: RESTART_BACKOFF
 	};
 }
 
@@ -218,15 +235,40 @@ export function exitReason(death: Pick<DeathInfo, 'exitCode' | 'signal' | 'unres
 	return 'engine-exited(unknown)';
 }
 
+/** CRASH-16283: the crash list record of an engine death. `detail` carries the signal line the next engine copies
+ * into the error sink, so a native fault (SIGBUS) is never told apart from a kill only by a log file. */
+export function engineDeathRecord(death: Pick<DeathInfo, 'exitCode' | 'signal' | 'unresponsive'>): {
+	kind: 'engine-hang' | 'engine-exit';
+	reason: string;
+	detail: string;
+} {
+	return {
+		kind: death.unresponsive ? 'engine-hang' : 'engine-exit',
+		reason: deathReason(death.unresponsive, death.exitCode),
+		detail: exitReason(death)
+	};
+}
+
 /** What happened to the engine, for the restart log. Mirrors the Tauri shell's `death_reason`. */
 export function deathReason(unresponsive: boolean, exitCode: number | null): string {
 	return unresponsive ? 'it stopped answering health checks' : `exit code ${exitCode ?? -1}`;
 }
 
-/** The first sentence of the native fatal dialog. Mirrors the Tauri shell's `show_fatal_dialog`. */
-export function fatalDialogDetail(unresponsive: boolean, exitCode: number | null, pid: number | null, port: number | null): string {
+/** The native dialog raised after repeated failed restarts. Retries carry on behind it. */
+export function fatalDialogDetail(
+	unresponsive: boolean,
+	exitCode: number | null,
+	pid: number | null,
+	port: number | null,
+	failedAttempts = 0,
+	maxDelayMs = RESTART_BACKOFF.maxMs
+): string {
 	const what = unresponsive ? 'The engine stopped answering' : `The engine exited with code ${exitCode ?? -1}`;
-	return `${what} (pid ${pid ?? 0}, port ${port ?? 0}).\n\nRelaunch starts a fresh engine, or quit the app.`;
+	const tried =
+		failedAttempts > 0
+			? `\n\n${failedAttempts} restarts in a row failed. Open DJ keeps retrying every ${Math.round(maxDelayMs / 1000)} s.`
+			: '';
+	return `${what} (pid ${pid ?? 0}, port ${port ?? 0}).${tried}\n\nRelaunch tries again now, or quit the app.`;
 }
 
 export function writeParentFile(dataDir: string): void {
@@ -263,13 +305,17 @@ class RestartParentWatchClaim {
 export class EngineSupervisor {
 	phase: SupervisorPhase = 'running';
 	private supervised: Supervised | null;
-	private deadAt: number | null = null;
 	private exitCode: number | null = null;
+	private exitSignal: string | null = null;
 	private unresponsive = false;
 	private lockPid: number | null = null;
 	private lockPort: number | null = null;
-	private autoRestartAttempted = false;
 	private missedProbes = 0;
+	private readonly backoff: RestartBackoff;
+	private lastEngineState = '';
+	/** Closes the native dialog once the engine is back. */
+	private dialogAbort: AbortController | null = null;
+	private engineVersion: string | null = null;
 	private stopped = false;
 	private busy: Promise<void> = Promise.resolve();
 	/** Cancels the health wait of a restart in flight, so quit does not wait out the boot timeout. */
@@ -284,6 +330,7 @@ export class EngineSupervisor {
 		private readonly now: () => number = Date.now
 	) {
 		this.supervised = supervised;
+		this.backoff = new RestartBackoff(deps.backoff);
 	}
 
 	current(): Supervised | null {
@@ -320,6 +367,7 @@ export class EngineSupervisor {
 	async shutdown(): Promise<void> {
 		this.stopped = true;
 		this.restartAbort?.abort();
+		this.dialogAbort?.abort();
 		await this.busy;
 		const running = this.supervised;
 		this.supervised = null;
@@ -338,12 +386,14 @@ export class EngineSupervisor {
 			case 'running': {
 				const dead = await this.detectDeath();
 				if (dead === null) {
+					this.backoff.noteHealthy(this.now());
 					this.publishRunning();
 					return;
 				}
 				this.phase = 'dead';
-				this.deadAt = this.now();
+				this.engineVersion = null;
 				this.exitCode = dead.exitCode;
+				this.exitSignal = dead.signal;
 				this.unresponsive = dead.unresponsive;
 				this.lockPid = dead.lockPid;
 				this.lockPort = dead.lockPort;
@@ -351,33 +401,27 @@ export class EngineSupervisor {
 				this.updateSurfaces();
 				await this.reapChild();
 				this.phase = 'restarting';
-				this.autoRestartAttempted = false;
+				const scheduledAt = this.now();
+				this.backoff.scheduleAfterDeath(scheduledAt);
+				appendShellLog(
+					'INFO',
+					`engine restart ${this.backoff.attempts + 1} scheduled in ${(this.backoff.nextAttemptAt ?? scheduledAt) - scheduledAt} ms`
+				);
 				this.updateSurfaces();
 				return;
 			}
 			case 'restarting': {
-				const deadAt = this.deadAt ?? this.now();
-				if (!this.autoRestartAttempted) {
-					this.autoRestartAttempted = true;
-					if (await this.attemptRestart()) return;
-					if (this.stopped) return;
-					if (this.isLowDisk()) {
-						this.enterAwaitingDisk();
-						return;
-					}
-				}
-				if (this.now() - deadAt >= RECOVERY_TIMEOUT_MS && this.phase === 'restarting') {
-					if (this.isLowDisk()) {
-						this.enterAwaitingDisk();
-					} else {
-						this.phase = 'fatal';
-						appendShellLog('ERROR', 'engine fatal: restart failed within 30s');
-						this.updateSurfaces();
-						void this.showFatalDialog();
-					}
-				} else if (this.phase === 'restarting') {
+				if (!this.backoff.due(this.now())) {
 					this.publishRestarting();
+					return;
 				}
+				if (await this.attemptRestart()) return;
+				if (this.stopped) return;
+				if (this.isLowDisk()) {
+					this.enterAwaitingDisk();
+					return;
+				}
+				if (this.backoff.shouldTellUser()) void this.showFatalDialog();
 				return;
 			}
 			case 'awaiting-disk-space': {
@@ -412,21 +456,25 @@ export class EngineSupervisor {
 			const lockPort = holder?.port ?? engine.port;
 			if (exit !== null) return { exitCode: exit.code, signal: exit.signal, lockPid, lockPort, unresponsive: false };
 			if (engine.isLogFailed()) return { exitCode: 1, signal: null, lockPid, lockPort, unresponsive: false };
-			if (!(await this.deps.health(engine.port))) {
+			const spawnedHealth = await this.deps.health(engine.port);
+			if (!spawnedHealth.ok) {
 				if (!this.deps.pidCanAct(engine.pid)) {
 					return { exitCode: 1, signal: null, lockPid: engine.pid, lockPort: engine.port, unresponsive: false };
 				}
 				return this.missedHealth(lockPid, engine.port);
 			}
+			this.engineVersion = spawnedHealth.version;
 			this.missedProbes = 0;
 			return null;
 		}
 		if (!this.deps.pidCanAct(running.pid)) {
 			return { exitCode: 1, signal: null, lockPid: running.pid, lockPort: running.port, unresponsive: false };
 		}
-		if (!(await this.deps.health(running.port))) {
+		const adoptedHealth = await this.deps.health(running.port);
+		if (!adoptedHealth.ok) {
 			return this.missedHealth(running.pid, running.port);
 		}
+		this.engineVersion = adoptedHealth.version;
 		this.missedProbes = 0;
 		return null;
 	}
@@ -460,8 +508,11 @@ export class EngineSupervisor {
 	private async attemptRestart(): Promise<boolean> {
 		if (this.stopped) return false;
 		this.phase = 'restarting';
+		this.backoff.recordAttempt();
+		appendShellLog('INFO', `engine restart attempt ${this.backoff.attempts} (failed in a row: ${this.backoff.failures})`);
 		this.updateSurfaces();
 		const reason = deathReason(this.unresponsive, this.exitCode);
+		recordCrash(engineDeathRecord({ exitCode: this.exitCode, signal: this.exitSignal, unresponsive: this.unresponsive }));
 		const { payload, dataDir, logPath } = this.paths;
 		if (this.stopped) return false;
 		const old = this.supervised;
@@ -478,7 +529,11 @@ export class EngineSupervisor {
 		} catch (error) {
 			return this.restartFailed(`restart failed: ${(error as Error).message}`);
 		}
-		const plan: LaunchPlan = await inspectLock(lockPath(dataDir), this.deps.health, this.deps.lockProbe);
+		const plan: LaunchPlan = await inspectLock(
+			lockPath(dataDir),
+			(port) => this.deps.health(port).then((result) => result.ok),
+			this.deps.lockProbe
+		);
 		if (plan.kind === 'adopt') {
 			if (this.stopped) {
 				appendShellLog('INFO', 'quit began during restart; not adopting');
@@ -533,9 +588,9 @@ export class EngineSupervisor {
 
 	private restarted(reason: string): boolean {
 		this.phase = 'running';
-		this.deadAt = null;
-		this.autoRestartAttempted = false;
 		this.missedProbes = 0;
+		this.backoff.recordSuccess(this.now());
+		this.dialogAbort?.abort();
 		appendShellLog('INFO', `${utcTimestampIso()} engine restarted after ${reason}`);
 		this.updateSurfaces();
 		const running = this.supervised;
@@ -544,9 +599,16 @@ export class EngineSupervisor {
 		return true;
 	}
 
+	/** A failed attempt never ends supervision: the next one is scheduled with backoff. */
 	private restartFailed(line: string): boolean {
 		appendShellLog('ERROR', line);
-		this.phase = 'fatal';
+		const failedAt = this.now();
+		this.backoff.recordFailure(failedAt);
+		this.phase = 'restarting';
+		appendShellLog(
+			'WARN',
+			`engine restart failed ${this.backoff.failures} time(s) in a row; next attempt in ${(this.backoff.nextAttemptAt ?? failedAt) - failedAt} ms`
+		);
 		this.updateSurfaces();
 		return false;
 	}
@@ -580,9 +642,11 @@ export class EngineSupervisor {
 			lock_pid: this.lockPid,
 			lock_port: this.lockPort,
 			exit_code: this.exitCode,
-			reason: 'low-disk'
+			reason: 'low-disk',
+			engine_version: null
 		});
 		this.surface.setTitle(`${this.paths.productName} - waiting for disk space`);
+		this.pushEngineState('waiting-disk');
 	}
 
 	private publishRunning(): void {
@@ -596,9 +660,11 @@ export class EngineSupervisor {
 			lock_pid: fields?.pid ?? 0,
 			lock_port: fields?.port ?? 0,
 			exit_code: null,
-			reason: null
+			reason: null,
+			engine_version: this.engineVersion
 		});
 		this.surface.setTitle(this.paths.productName);
+		this.pushEngineState('running');
 	}
 
 	private publishRestarting(): void {
@@ -608,9 +674,33 @@ export class EngineSupervisor {
 			lock_pid: this.lockPid,
 			lock_port: this.lockPort,
 			exit_code: this.exitCode,
-			reason: null
+			reason: null,
+			engine_version: null
 		});
-		this.surface.setTitle(`${this.paths.productName} - engine restarting`);
+		this.surface.setTitle(this.restartingTitle());
+		this.pushEngineState('restarting');
+	}
+
+	private restartingTitle(): string {
+		const next = this.backoff.nextAttemptAt;
+		if (next === null) return `${this.paths.productName} - engine restarting`;
+		const seconds = Math.max(0, Math.ceil((next - this.now()) / 1000));
+		return `${this.paths.productName} - engine restarting (attempt ${this.backoff.attempts + 1} in ${seconds} s)`;
+	}
+
+	/** Tell the page, only when something changed. */
+	private pushEngineState(phase: EngineShellState['phase']): void {
+		const state: EngineShellState = {
+			phase,
+			attempt: phase === 'running' ? 0 : this.backoff.attempts,
+			nextRetryAt: phase === 'restarting' ? this.backoff.nextAttemptAt : null,
+			reason: phase === 'running' ? null : deathReason(this.unresponsive, this.exitCode),
+			failedAttempts: this.backoff.failures
+		};
+		const key = JSON.stringify(state);
+		if (key === this.lastEngineState) return;
+		this.lastEngineState = key;
+		this.surface.engineState(state);
 	}
 
 	private publishDead(): void {
@@ -620,7 +710,8 @@ export class EngineSupervisor {
 			lock_pid: this.lockPid,
 			lock_port: this.lockPort,
 			exit_code: this.exitCode,
-			reason: null
+			reason: null,
+			engine_version: null
 		});
 		this.surface.setTitle(`${this.paths.productName} - engine dead`);
 	}
@@ -637,6 +728,10 @@ export class EngineSupervisor {
 				this.publishAwaitingDisk();
 				return;
 			case 'dead':
+				// The page stays put: it shows "backend restarting" from engineState and holds writes.
+				this.publishDead();
+				this.pushEngineState('restarting');
+				return;
 			case 'fatal':
 			case 'awaiting-relaunch':
 				this.publishDead();
@@ -653,14 +748,38 @@ export class EngineSupervisor {
 	}
 
 	private async showFatalDialog(): Promise<void> {
-		const detail = fatalDialogDetail(this.unresponsive, this.exitCode, this.lockPid, this.lockPort);
-		const choice = await this.surface.showFatalDialog(detail);
-		if (choice === 'relaunch') {
-			appendShellLog('INFO', 'user chose relaunch from native dialog');
-			await this.requestRelaunch();
-		} else {
-			appendShellLog('INFO', 'engine fatal: restart declined');
-			this.surface.quit(1);
+		const detail = fatalDialogDetail(
+			this.unresponsive,
+			this.exitCode,
+			this.lockPid,
+			this.lockPort,
+			this.backoff.failures,
+			this.backoff.policy.maxMs
+		);
+		appendShellLog('ERROR', `engine still down after ${this.backoff.failures} restart attempts; telling the user, retries continue`);
+		const abort = new AbortController();
+		this.dialogAbort = abort;
+		const choice = await this.surface.showFatalDialog(detail, abort.signal);
+		if (this.dialogAbort === abort) this.dialogAbort = null;
+		switch (choice) {
+			case 'dismissed':
+				return;
+			case 'relaunch':
+				if (this.phase === 'running') {
+					appendShellLog('INFO', 'user chose relaunch but the engine is already back; ignored');
+					return;
+				}
+				appendShellLog('INFO', 'user chose relaunch from native dialog');
+				this.backoff.expedite(this.now());
+				return;
+			case 'quit':
+				appendShellLog('INFO', 'engine fatal: restart declined');
+				this.surface.quit(1);
+				return;
+			default: {
+				const _exhaustive: never = choice;
+				throw new Error(`Unhandled dialog choice: ${_exhaustive}`);
+			}
 		}
 	}
 }

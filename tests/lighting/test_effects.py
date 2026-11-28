@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import ast
 import itertools
+import math
 import sys
 from pathlib import Path
-
 import pytest
 
 from apps.lighting.effects import (
@@ -30,6 +30,98 @@ from apps.lighting.effects import (
 )
 
 pytestmark = [pytest.mark.requirement("LIGHT-10570")]
+
+
+def _assert_effect_output_bounded(out: EffectOutput) -> None:
+    assert math.isfinite(out.intensity)
+    assert 0.0 <= out.intensity <= 1.0
+    if out.colour is not None:
+        for ch in out.colour:
+            assert math.isfinite(ch)
+            assert 0.0 <= ch <= 1.0
+    if out.pan is not None:
+        assert math.isfinite(out.pan)
+    if out.tilt is not None:
+        assert math.isfinite(out.tilt)
+
+
+_BOUNDARY_PHASE_CASES: list[tuple[str, float, float]] = [
+    ("pulse", 0.0, 0.0),
+    ("pulse", 1.0, 0.0),
+    ("pulse", 7.99, 2.0),
+    ("chase", 0.0, 0.0),
+    ("chase", 1.0, 0.0),
+    ("chase", 3.99, 0.0),
+    ("colour_step", 0.0, 0.0),
+    ("colour_step", 0.0, 1.0),
+    ("colour_step", 0.0, 5.99),
+    ("sweep", 0.0, 0.0),
+    ("sweep", 0.0, 4.0),
+    ("sweep", 0.0, 7.99),
+    ("strobe", 0.0, 0.0),
+    ("strobe", 1.0, 0.0),
+    ("strobe", 12.99, 0.0),
+]
+
+
+@pytest.mark.requirement("LIGHT-14208")
+@pytest.mark.parametrize(("name", "beat_phase", "bar_phase"), _BOUNDARY_PHASE_CASES)
+def test_effect_phase_zero_and_terminal_outputs_are_finite_bounded_deterministic(
+    name: str, beat_phase: float, bar_phase: float
+) -> None:
+    """[if] effect at phase zero or terminal phase [then] finite bounded deterministic output."""
+    fn = EFFECTS[name]
+    fixture_index, fixture_count = 0, 4
+    out_a = fn(beat_phase, bar_phase, fixture_index, fixture_count, None)
+    out_b = fn(beat_phase, bar_phase, fixture_index, fixture_count, None)
+    _assert_effect_output_bounded(out_a)
+    assert out_a == out_b
+
+
+_INVALID_PHASE_CASES: list[tuple[str, float, float, str]] = [
+    ("beat_phase", -0.5, 0.0, "beat_phase"),
+    ("bar_phase", 0.0, -1.0, "bar_phase"),
+    ("beat_phase", float("nan"), 0.0, "beat_phase"),
+    ("bar_phase", 0.0, float("inf"), "bar_phase"),
+]
+
+
+@pytest.mark.requirement("LIGHT-14208")
+@pytest.mark.parametrize("name", list(EFFECTS))
+@pytest.mark.parametrize(
+    ("which", "beat_phase", "bar_phase", "field_name"), _INVALID_PHASE_CASES
+)
+def test_effect_negative_or_nonfinite_phase_refuses_naming_field(
+    name: str,
+    which: str,
+    beat_phase: float,
+    bar_phase: float,
+    field_name: str,
+) -> None:
+    """[if] negative or non-finite phase [then] ValueError names the invalid phase field."""
+    fn = EFFECTS[name]
+    with pytest.raises(ValueError, match=field_name):
+        fn(beat_phase, bar_phase, 0, 3, None)
+
+
+_INVALID_FIXTURE_CASES: list[tuple[int, int, str]] = [
+    (0, 0, "fixture_count"),
+    (1, 1, "fixture_index"),
+    (3, 3, "fixture_index"),
+    (-1, 2, "fixture_index"),
+]
+
+
+@pytest.mark.requirement("LIGHT-14208")
+@pytest.mark.parametrize("name", list(EFFECTS))
+@pytest.mark.parametrize(("fixture_index", "fixture_count", "field_name"), _INVALID_FIXTURE_CASES)
+def test_effect_invalid_fixture_count_refuses_before_any_output(
+    name: str, fixture_index: int, fixture_count: int, field_name: str
+) -> None:
+    """[if] fixture count zero or index out of range [then] refuse before synthesizing output."""
+    fn = EFFECTS[name]
+    with pytest.raises(ValueError, match=field_name):
+        fn(0.0, 0.0, fixture_index, fixture_count, None)
 
 
 def test_pulse_is_full_on_the_beat_and_below_a_tenth_at_0_99() -> None:

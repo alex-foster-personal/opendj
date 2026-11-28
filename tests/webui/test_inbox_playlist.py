@@ -121,6 +121,7 @@ def test_sqlite_unfiled_then_filed(tmp_path: Path) -> None:
 
 
 def test_deleted_playlist_membership_does_not_file(tmp_path: Path) -> None:
+    """[if] the only filing playlist is deleted [then] its track returns to Inbox, [else stop]."""
     db_path = tmp_path / "state.db"
     _seed_min_db(db_path)
     conn = sqlite3.connect(str(db_path))
@@ -128,33 +129,49 @@ def test_deleted_playlist_membership_does_not_file(tmp_path: Path) -> None:
         "INSERT INTO playlist_memberships(playlist_id, stable_id, position) VALUES (?, ?, ?)",
         ("pl-live", "sid-u", 0),
     )
+    conn.commit()
+    conn.close()
+    backend = SqliteBackend(db_path)
+    assert backend.get_playlist(INBOX_PLAYLIST_ID).items == []
+    conn = sqlite3.connect(str(db_path))
     conn.execute(
         "UPDATE playlists SET deleted_at = ? WHERE playlist_id = ?",
         (_iso_now(), "pl-live"),
     )
     conn.commit()
     conn.close()
-    backend = SqliteBackend(db_path)
     assert backend.get_playlist(INBOX_PLAYLIST_ID).items == ["sid-u"]
 
 
 def test_tombstoned_membership_does_not_file(tmp_path: Path) -> None:
+    """[if] the only membership is tombstoned [then] its track returns to Inbox, [else stop]."""
     db_path = tmp_path / "state.db"
     _seed_min_db(db_path)
     conn = sqlite3.connect(str(db_path))
     conn.execute(
-        "INSERT INTO playlist_memberships(playlist_id, stable_id, position, deleted_at) VALUES (?, ?, ?, ?)",
-        ("pl-live", "sid-u", 0, _iso_now()),
+        "INSERT INTO playlist_memberships(playlist_id, stable_id, position) VALUES (?, ?, ?)",
+        ("pl-live", "sid-u", 0),
     )
     conn.commit()
     conn.close()
     backend = SqliteBackend(db_path)
+    assert backend.get_playlist(INBOX_PLAYLIST_ID).items == []
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "UPDATE playlist_memberships SET deleted_at = ? WHERE playlist_id = ? AND stable_id = ?",
+        (_iso_now(), "pl-live", "sid-u"),
+    )
+    conn.commit()
+    conn.close()
     assert backend.get_playlist(INBOX_PLAYLIST_ID).items == ["sid-u"]
 
 
 def test_tombstoned_track_not_in_inbox(tmp_path: Path) -> None:
+    """[if] an unfiled track is tombstoned [then] it disappears from Inbox, [else stop]."""
     db_path = tmp_path / "state.db"
     _seed_min_db(db_path)
+    backend = SqliteBackend(db_path)
+    assert backend.get_playlist(INBOX_PLAYLIST_ID).items == ["sid-u"]
     conn = sqlite3.connect(str(db_path))
     conn.execute(
         "UPDATE tracks SET deleted_at = ? WHERE stable_id = ?",
@@ -162,7 +179,6 @@ def test_tombstoned_track_not_in_inbox(tmp_path: Path) -> None:
     )
     conn.commit()
     conn.close()
-    backend = SqliteBackend(db_path)
     assert backend.get_playlist(INBOX_PLAYLIST_ID).items == []
 
 

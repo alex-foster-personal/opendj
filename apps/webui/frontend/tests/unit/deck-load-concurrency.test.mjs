@@ -7,7 +7,7 @@
  * wrong spans, and from one that never ran. So the first two cases below are a
  * MATCHED PAIR over the same span list shape -- one that MUST report solo, one
  * that MUST report contended -- and neither is allowed to pass without the
- * other. That is the presence-of-the-good-thing rule in (private path)/
+ * other. That is the presence-of-the-good-thing rule in private-path-redacted/
  * verification.md applied to the instrument rather than to its subject.
  *
  * Every case drives `concurrencyLabels`, which is the function that actually

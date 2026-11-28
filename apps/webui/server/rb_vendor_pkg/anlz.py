@@ -1,7 +1,7 @@
 """ANLZ decode: PMAI waveform/preview, PVDI vocals, pyrekordbox tag decode, orchestrator.
 
 Split out of ``apps/webui/server/rb_vendor.py`` per the T3b decomposition
-(``.planning/t3b-decomposition-map.md`` section 2, slice S1). Covers clusters
+(``private-path-redacted`` section 2, slice S1). Covers clusters
 C2 (raw PMAI waveform decode), C3 (PVDI vocal intensity + demucs merge), C6
 (ANLZ tag decode to payload), and C9 (the ``build_anlz_payload`` orchestrator).
 Functions are moved verbatim; no behavior change.
@@ -40,6 +40,7 @@ from apps.analysis_waveform.bands import (
     _mono_bands,
     _tri_bands,
 )
+from apps.shared.platform_paths import AssetResolver
 from apps.vocals import cache as vocal_cache
 from apps.webui.server.rb_vendor_pkg.own_beatgrid_overlay import _beatgrid_payload
 from apps.webui.server.rb_vendor_pkg.own_overlays import apply_own_overlays
@@ -64,7 +65,7 @@ class BytesSource(Protocol):
 # One width for every preview source, owned by apps.analysis_waveform.bands so
 # the ANLZ strip and the locally decoded strip cannot drift apart.
 PREVIEW_COLUMNS: int = STRIP_COLUMNS  # 1200 -> 120 peak-max downsample (10:1)
-_PWV4_LUMINANCE_BYTE: int = 0  # mono height byte, 0..127
+_PWV4_LUMINANCE_BYTE: int = 0  # verified: corr 0.60 vs PWV6 height, 0..127
 _PWAV_HEIGHT_MASK: int = 0x1F  # low 5 bits = height 0..31 (A1 tag table)
 
 # --- vocals (SPIKE-B1 / SPIKE-B2 calibrated params) ---
@@ -72,8 +73,8 @@ VOCAL_INTENSITY_MIN: int = 1  # PVDI frame value (0..4) counted as vocal
 VOCAL_MERGE_GAP_S: float = 1.5  # merge regions separated by < this gap
 VOCAL_MIN_REGION_S: float = 1.0  # drop merged regions shorter than this
 # PVDI fixed header bytes at section offset 12..20: u16 reserved=0x0000,
-# u16 hop=1024, u16 rate=22050, u16 version=1. Reject deviations
-# from this supported format; private corpus counts are not included.
+# u16 hop=1024, u16 rate=22050, u16 version=1. Uniform across all 3985
+# carriers (B1 section 3); any deviation means the format changed.
 _PVDI_FIXED_HEADER: bytes = bytes.fromhex("0000040056220001")
 _PVDI_HOP: int = 1024
 _PVDI_RATE: int = 22050
@@ -84,8 +85,8 @@ _PVDI_RATE: int = 22050
 #   * PWV6 walker:  .tmp/.tmp_spike_a1_bench_dump.py::extract_pwv6_raw (SPIKE-A1)
 #   * PVDI walker + regions: .tmp/.tmp_spike_b1_pvdi_regions.py (SPIKE-B1)
 # pyrekordbox 0.4.4 cannot serve either tag (PWV6 tag.get() raises KeyError: 0,
-# PVDI is dropped with a "not supported" warning). Private timing
-# measurements are not included in the public source.
+# PVDI is dropped with a "not supported" warning), and its .DAT parse costs up
+# to 51 ms/track (A1 gotcha 2) -- the raw walk is 0.011-0.055 ms.
 
 
 def _iter_pmai_sections(buf: bytes) -> Iterator[tuple[bytes, int, int, int]]:
@@ -122,7 +123,8 @@ def _read_pwv4_mono(path: BytesSource) -> np.ndarray | None:
 
     PWV4 is an RGB *colour* preview (6 bytes/col); its r/g/b bytes are display
     colours, not frequency bands, so mapping them onto low/mid/hi would invent
-    data. Byte 0 supplies a mono luminance/height envelope -- serve that,
+    data. Byte 0 is a real mono luminance/height envelope (verified: Pearson
+    0.60 vs the PWV6 per-column height on this library) -- serve that,
     duplicated, exactly like the PWAV mono fallback.
     """
     buf = path.read_bytes()
@@ -197,7 +199,7 @@ def preview_strip(
     ``preview_b64`` encodes ``uint8[120][3]`` interleaved [low, mid, hi] per
     column, peak-downsampled from the ANLZ preview tag (contract item 1).
     ``preview_max`` is the per-track max band value -- clients normalise by it,
-    never by a fixed assumed maximum.
+    never by 127 (A1 gotcha 3: observed values top out ~87).
 
     ``(None, None)`` is the real "no ANLZ analysis" state (no path, files
     missing, or no preview tag anywhere in the chain) -- never zeros.
@@ -257,10 +259,11 @@ def preview_strip(
 def read_pvdi(path_2ex: BytesSource) -> tuple[float, bytes] | None:
     """Return ``(fps, envelope)`` from a .2EX, or None when PVDI is absent.
 
-    Absence is a real state, including tracks analyzed before rekordbox 7.
-    Callers must surface it as "not analyzed", never as an empty bar.
-    Malformed PVDI raises: deviations from the supported fixed header
-    must fail loudly rather than decode garbage.
+    Absence is a REAL state (track analyzed pre-rekordbox-7; 61% of the
+    library today) -- callers must surface it as "not analyzed", never as an
+    empty bar. Malformed PVDI raises: the fixed header bytes were uniform
+    across all 3985 carriers (B1 section 3), so any deviation means the
+    format changed and must fail loudly, not decode garbage.
     """
     buf = path_2ex.read_bytes()
     for fourcc, off, head_len, _total_len in _iter_pmai_sections(buf):
@@ -353,14 +356,17 @@ def vocals_payload(path_2ex: Path) -> dict[str, Any]:
     return _VOCALS_CACHE.put(key, key, mtime, _decode_vocals_payload(path_2ex))
 
 
-def demucs_vocals_payload(content: RbContent) -> dict[str, Any] | None:
+def demucs_vocals_payload(
+    content: RbContent, *, resolver: AssetResolver | None = None
+) -> dict[str, Any] | None:
     """``{"status": "demucs", ...}`` from the vocal-cache, or None.
 
     None covers every real absence: no cache entry, schema-bumped entry,
     streaming/pathless track, audio gone from disk, or audio_mtime changed
     since analysis (regions computed for a different file must never be
-    served - SPIKE-SUMMARY section 3 cache contract). Corrupt entries
-    raise inside apps.vocals.cache - fail fast, no invented regions.
+    served - SPIKE-SUMMARY section 3 cache contract). A corrupt entry is
+    logged and reads as no entry, so one bad file never fails the serve
+    route; no regions are invented.
     """
     from apps.adapters.rekordbox import config
     from apps.adapters.rekordbox.paths import is_streaming_path, resolve_asset_path
@@ -372,16 +378,25 @@ def demucs_vocals_payload(content: RbContent) -> dict[str, Any] | None:
     entry_path = VOCAL_CACHE_DIR / f"{content.stable_id}.json"
     if not entry_path.is_file():
         return None  # no entry: skip resolving the audio path it would be checked against
-    mapped = resolve_asset_path(content.folder_path)
+    mapped = resolve_asset_path(content.folder_path, resolver=resolver)
     if mapped.resolved is None:
         return None  # unmapped on this platform: audio is not locatable
-    entry = vocal_cache.load_valid_entry(entry_path, mapped.resolved)
+    try:
+        entry = vocal_cache.load_valid_entry(entry_path, mapped.resolved)
+    except ValueError as exc:
+        log.warning("broken vocal-cache for %s: %s", content.stable_id, exc)
+        return None
     if entry is None:
         return None
     return vocal_cache.anlz_vocals_of(entry)
 
 
-def merge_demucs_vocals(payload: dict[str, Any], content: RbContent) -> dict[str, Any]:
+def merge_demucs_vocals(
+    payload: dict[str, Any],
+    content: RbContent,
+    *,
+    resolver: AssetResolver | None = None,
+) -> dict[str, Any]:
     """Serve-time merge: when PVDI said not_analyzed, consult the demucs
     vocal-cache. Applied AFTER the anlz file cache on purpose -- the cached
     payload stays PVDI-only, so a vocal-cache entry landing (or being
@@ -389,7 +404,7 @@ def merge_demucs_vocals(payload: dict[str, Any], content: RbContent) -> dict[str
     After this merge, ``not_analyzed`` means NEITHER source exists."""
     if payload["vocals"]["status"] != "not_analyzed":
         return payload
-    demucs = demucs_vocals_payload(content)
+    demucs = demucs_vocals_payload(content, resolver=resolver)
     if demucs is None:
         return payload
     return {**payload, "vocals": demucs}
@@ -415,7 +430,7 @@ def vocals_for_content(
     vocals = pvdi_vocals(content.analysis_data_path, resolver=resolver)
     if vocals["status"] != "not_analyzed":
         return vocals
-    demucs = demucs_vocals_payload(content)
+    demucs = demucs_vocals_payload(content, resolver=resolver)
     return demucs if demucs is not None else vocals
 
 
@@ -431,9 +446,10 @@ def _first_tags(directory: Path) -> tuple[dict[str, Any], list[str]]:
 
     Parses each ANLZ file SEPARATELY. ``read_anlz_files`` parses the set in one
     call, so a single unparseable sibling took the whole track's analysis down
-    with a 500. A colour waveform tag can fail a construct check while
-    sibling .DAT (PQTZ beatgrid, PWAV, PCOB cues) and .2EX (PWV6/PWV7
-    tri-band) tags remain parseable.
+    with a 500 -- and rekordbox does write files pyrekordbox cannot read: the
+    100 acapellas imported Sat 8 Aug 2026 have an ANLZ0000.EXT whose colour
+    waveform tag fails a construct const check, while their .DAT (PQTZ
+    beatgrid, PWAV, PCOB cues) and .2EX (PWV6/PWV7 tri-band) parse perfectly.
 
     Losing one file is NOT the same as losing the analysis, so the parseable
     files are kept -- but the failure is RETURNED, never swallowed. The caller
@@ -493,11 +509,15 @@ def _phrases_payload(tags: dict[str, Any], times: list[float]) -> list[dict[str,
 
 
 def build_anlz_payload(
-    content: RbContent, points: int, state_db_path: Path | None = None
+    content: RbContent,
+    points: int,
+    state_db_path: Path | None = None,
+    *,
+    resolver: AssetResolver | None = None,
 ) -> dict[str, Any]:
     """Parse ANLZ + djmdCue into the COMPONENT-MAP 2.3 JSON, with file cache.
 
-    Cache: data/state/anlz-cache/{stable_id}.json keyed on (schema version,
+    Cache: private-path-redacted/{stable_id}.json keyed on (schema version,
     anlz file mtime, points); any mismatch recomputes and rewrites, so old
     unversioned or stale-schema entries self-heal. Cues are always overlaid from
     the live ``djmdCue`` rows because they can change without touching ANLZ files.
@@ -506,6 +526,10 @@ def build_anlz_payload(
     BLOCKING, PR #1587): a caller with an app-configured analysis database
     passes it through so every own-lane overlay reads the same database the
     selection toggle was read from, not the process-global default.
+
+    ``resolver`` lets a bulk pass (``anlz_cache_rebuild.run_rebuild``) share
+    one pinned path map across every track instead of reloading it per path
+    (PERF-RB-01); omitted, each resolve loads the map as before.
     """
     from apps.adapters.rekordbox.errors import not_found
     from apps.adapters.rekordbox.paths import (
@@ -519,13 +543,13 @@ def build_anlz_payload(
     from .db import fetch_cues
     from .lead_in_shift import anlz_lead_in_s, on_our_timeline
 
-    directory = anlz_dir(content)
+    directory = anlz_dir(content, resolver=resolver)
     # anlz_dir() already resolved + verified AnalysisDataPath (mapped and
     # on disk); the .2EX sibling (PVDI carrier) shares its stem.
     assert content.analysis_data_path is not None
-    mapped_adp = resolve_asset_path(content.analysis_data_path)
+    mapped_adp = resolve_asset_path(content.analysis_data_path, resolver=resolver)
     assert mapped_adp.resolved is not None  # anlz_dir() would have 404'd
-    mapped_twoex = _asset_sibling(mapped_adp, mapped_adp.resolved.with_suffix(".2EX"))
+    mapped_twoex = _asset_sibling(mapped_adp, mapped_adp.resolved.with_suffix(".2EX"), resolver=resolver)
     if mapped_twoex.resolved is None:
         raise not_found(
             "ANALYSIS_NOT_FOUND",
@@ -547,8 +571,8 @@ def build_anlz_payload(
             _ensure_beatgrid_issue_cached(
                 content.stable_id, dat_mtime, cached["beatgrid"]["beats"]
             )
-        payload = on_our_timeline(dict(cached), anlz_lead_in_s(content.folder_path))
-        payload["cues"] = fetch_cues(content.vendor_id)
+        payload = on_our_timeline(dict(cached), anlz_lead_in_s(content.folder_path, resolver=resolver))
+        payload["cues"] = fetch_cues(content.vendor_id, resolver=resolver)
         return apply_own_overlays(
             merge_demucs_vocals(payload, content), content.stable_id, state_db_path
         )
@@ -589,8 +613,15 @@ def build_anlz_payload(
     }
 
     _store_cached_payload(content.stable_id, anlz_mtime, points, payload)
-    payload = on_our_timeline(payload, anlz_lead_in_s(content.folder_path))
-    payload["cues"] = fetch_cues(content.vendor_id)
+    payload = on_our_timeline(payload, anlz_lead_in_s(content.folder_path, resolver=resolver))
+    payload["cues"] = fetch_cues(content.vendor_id, resolver=resolver)
     return apply_own_overlays(
         merge_demucs_vocals(payload, content), content.stable_id, state_db_path
     )
+
+
+def served_beats_from_own_pqtz_artifact(path: Path) -> list[dict[str, Any]]:
+    """Read served ``{n, bpm, t}`` beats from an Open DJ own PQTZ artifact (#11140)."""
+    from .user_beatgrid_artifact import read_served_beats_from_artifact
+
+    return read_served_beats_from_artifact(path)

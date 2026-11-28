@@ -1,7 +1,7 @@
 """The adapter's failure vocabulary, and the read-only connection opener.
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C1 (source lines
-201-223 on ``af--t4-design``) per ``(private path)``
+201-223 on ``af--t4-design``) per ``private-path-redacted``
 section 2 target #3 -- the module the map nominates, holding the code that
 was there, but NOT yet holding the change the map wants made to it.
 
@@ -13,7 +13,7 @@ That swap is assigned to slice S0, which built none of its four modules;
 wave 4 extracted them so the rest of the split could proceed.
 
 Doing the swap here would change the exception type of every 404/409/422/428
-this adapter raises, which ``(private path)`` (513
+this adapter raises, which ``tests/webui/test_rb_hot_cue_write.py`` (513
 lines) and the route tests assert on directly. That is a behavioural change
 with its own test surface, not a relocation, so it stays a named debt: until
 it lands, the decomposition's "no fastapi import anywhere under adapters/"

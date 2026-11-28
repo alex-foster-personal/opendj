@@ -47,6 +47,19 @@ export async function listPlaylistSets(playlistId: string): Promise<PlaylistSet[
 	}
 }
 
+/** GET one Set with its ordered entries (AUTOPLAY-16274 reads it to play the Set). */
+export async function getPlaylistSet(playlistId: string, setId: number): Promise<PlaylistSet> {
+	try {
+		return (await unwrap(
+			api.GET('/api/v1/playlists/{playlist_id}/sets/{set_id}', {
+				params: { path: { playlist_id: playlistId, set_id: setId } }
+			})
+		)) as PlaylistSet;
+	} catch (error) {
+		_throwPlaylistSetError(error);
+	}
+}
+
 export async function createPlaylistSet(
 	playlistId: string,
 	name: string,

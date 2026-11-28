@@ -10,6 +10,7 @@ tests/analysis_loudness
 tests/analysis_structure
 tests/analysis_waveform
 tests/audio_devices
+tests/audio_engine
 tests/autodj
 tests/b2b_booth
 tests/b2b_pairing
@@ -23,7 +24,7 @@ tests/controllers
 tests/database
 tests/deck_diagrams
 tests/dedup
-(private path)
+tests/desktop_mcp
 tests/engine_core
 tests/entitlements
 tests/feature_flags
@@ -55,6 +56,7 @@ tests/scrobble
 tests/shared
 tests/skins
 tests/smartlists
+tests/soundcloud
 tests/standalone
 tests/stream
 tests/streaming_transfer
@@ -75,7 +77,7 @@ tests/test_apply_analysis_verify_scalars.py
 tests/test_apply_analysis_writeback_dry_run.py
 tests/test_apply_analysis_writeback_live.py
 tests/test_apply_cues.py
-tests/test_apply_ratings.py
+(private path)
 tests/test_apply_ratings_batch_commit.py
 tests/test_apply_ratings_djay_reversal.py
 tests/test_apply_ratings_duplicate_targets.py
@@ -88,10 +90,12 @@ tests/test_ci_cost_billing_ledger.py
 tests/test_ci_cost_guard.py
 tests/test_ci_cost_ledger.py
 tests/test_ci_cost_ledger_cache.py
+tests/test_ci_eval_suite_submit.py
 tests/test_ci_host_serialization.py
 tests/test_ci_path_resolve.py
 tests/test_conformance.py
 (private path)
+tests/test_djay_sync_service.py
 tests/test_equivalence_audio_probe.py
 tests/test_equivalence_cli.py
 (private path)
@@ -105,6 +109,7 @@ tests/test_equivalence_sources.py
 tests/test_fixtures_state.py
 tests/test_generate_frontend_anlz_deck_windows.py
 tests/test_host_mutation_opt_in.py
+(private path)
 tests/test_live_detect_cache.py
 tests/test_move_copy_between_playlists.py
 tests/test_no_unguarded_posix_imports.py
@@ -124,16 +129,16 @@ tests/test_playlist_write_persistence.py
 (private path)
 tests/test_progress_file_lock.py
 tests/test_rb_writer.py
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
+tests/test_reconcile_remove_route.py
+tests/test_rekordbox_writeback_gate.py
+tests/test_rekordbox_writeback_recovery.py
+tests/test_rekordbox_writeback_surfaces.py
+tests/test_relocate_route.py
+tests/test_relocate_route_apply_recording.py
+tests/test_relocate_route_apply_rekordbox.py
+tests/test_relocate_route_apply_state.py
+tests/test_relocate_route_candidates.py
+tests/test_relocate_route_support.py
 (private path)
 (private path)
 tests/test_root_playwright_gate.py
@@ -150,6 +155,7 @@ tests/test_sync_safety.py
 (private path)
 tests/test_title_fix_key_and_cli.py
 tests/test_title_fix_long_recording_boundary.py
+tests/test_title_fix_qualified_covers.py
 tests/test_title_fix_safe_tier.py
 tests/test_title_fix_store_recovery.py
 tests/test_title_fix_third_party_marks.py

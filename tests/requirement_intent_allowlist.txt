@@ -10,7 +10,7 @@ tests/adapters/traktor/test_adapter.py
 tests/adapters/traktor/test_capabilities.py
 tests/adapters/traktor/test_mappers.py
 tests/adapters/traktor/test_nml.py
-(private path)
+tests/agentbox/test_crate_state.py
 tests/analysis/test_auto_cues.py
 tests/analysis/test_detect_bad_beatgrid.py
 tests/analysis/test_librosa_backend.py
@@ -30,7 +30,7 @@ tests/cloudsync/test_asset_tier_live.py
 tests/cloudsync/test_asset_tier_policy.py
 tests/cloudsync/test_hub_sync.py
 tests/cloudsync/test_hub_sync_hardening.py
-tests/cloudsync/test_hub_sync_hardening_recovery.py
+(private path)
 tests/cloudsync/test_hub_sync_protocol.py
 tests/cloudsync/test_hub_sync_round3.py
 tests/cloudsync/test_hub_sync_round3_settling.py
@@ -66,8 +66,8 @@ tests/open_dj/test_cli.py
 tests/open_dj/test_cli_conformance.py
 tests/open_dj/test_cli_import.py
 tests/open_dj/test_corpus_roundtrip.py
-tests/open_dj/test_cross_adapter_identity.py
-tests/open_dj/test_diff.py
+(private path)
+(private path)
 tests/open_dj/test_id.py
 tests/open_dj/test_provenance.py
 tests/open_dj/test_validate.py
@@ -75,7 +75,7 @@ tests/pairings/test_cli.py
 tests/reconcile/test_apply.py
 tests/reconcile/test_apply_branches.py
 tests/reconcile/test_heal_icloud_apply_rails.py
-tests/reconcile/test_link_repair.py
+(private path)
 tests/reconcile/test_link_repair_live.py
 tests/reconcile/test_list_broken.py
 tests/reconcile/test_locate.py
@@ -126,13 +126,13 @@ tests/shared/state/test_ingest_rekordbox_encrypted_source.py
 tests/shared/state/test_locations.py
 tests/shared/state/test_normalize_locations.py
 tests/shared/state/test_normalize_stamps.py
-tests/shared/state/test_provenance.py
+(private path)
 tests/shared/state/test_provenance_edge.py
 tests/shared/state/test_schema.py
 tests/shared/state/test_schema_v6.py
 tests/shared/state/test_stable_id.py
 tests/shared/state/test_sync_stamp.py
-tests/shared/state/test_writer.py
+(private path)
 tests/shared/state/test_writer_bus_ordering.py
 tests/shared/state/test_writer_sync_stamps.py
 tests/shared/test_audio_files.py
@@ -193,7 +193,6 @@ tests/sync/usb/test_apply_cli.py
 tests/sync/usb/test_copy.py
 tests/sync/usb/test_diff.py
 tests/sync/usb/test_diff_matrix.py
-tests/sync/usb/test_differ_pure.py
 tests/sync/usb/test_hashing.py
 tests/sync/usb/test_layout.py
 tests/sync/usb/test_marker.py
@@ -210,7 +209,7 @@ tests/sync/usb/test_profile.py
 tests/sync/usb/test_state_helpers.py
 tests/sync/usb/test_verify.py
 tests/tags/test_apply.py
-tests/tags/test_collect.py
+(private path)
 tests/tags/test_collect_wired.py
 tests/tags/test_preview.py
 tests/tags/test_unify.py
@@ -219,7 +218,6 @@ tests/test_analysis_backlog.py
 tests/test_analysis_route.py
 tests/test_analysis_run_classification.py
 tests/test_apply_cues.py
-tests/test_apply_ratings.py
 tests/test_codex_followups_b.py
 tests/test_codex_followups_c.py
 tests/test_codex_followups_d.py
@@ -232,7 +230,7 @@ tests/test_cue_comparison.py
 tests/test_ratings_persistence.py
 tests/test_rb_cues.py
 tests/test_rb_writer.py
-(private path)
+tests/test_reconcile_route.py
 tests/test_sync_diff.py
 tests/test_sync_safety.py
 tests/test_tsaf_cues.py
@@ -255,15 +253,15 @@ tests/voice/test_timings.py
 tests/voice/test_tts.py
 tests/voice/test_vad.py
 tests/voice/test_wake.py
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
+tests/webui/analysis/test_autodrain.py
+tests/webui/analysis/test_autodrain_booking.py
+tests/webui/analysis/test_autodrain_lifecycle.py
+tests/webui/analysis/test_autodrain_slot.py
+tests/webui/analysis/test_queue.py
 (private path)
 tests/webui/test_audio_deck_load_contract.py
 tests/webui/test_cloud_sync.py
-(private path)
+tests/webui/test_crate_sync.py
 tests/webui/test_deps.py
 tests/webui/test_edit_suite_atomic.py
 tests/webui/test_feedback_routes.py
@@ -278,7 +276,7 @@ tests/webui/test_spotify_routes.py
 tests/webui/test_sqlite_backend.py
 tests/webui/test_tracks.py
 (private path)
-(private path)
+tests/webui/test_waveform_native.py
 tests/cloudsync/test_asset_tier_writes.py
 tests/dj_copilot/test_candidates_zero_bpm.py
 tests/engine_core/test_migrate_on_boot.py
@@ -289,26 +287,23 @@ tests/scripts/test_dmg_preflight.py
 (private path)
 (private path)
 (private path)
-(private path)
-(private path)
-(private path)
-(private path)
-(private path)
+tests/test_rekordbox_writeback_gate.py
+tests/test_rekordbox_writeback_recovery.py
+tests/test_rekordbox_writeback_surfaces.py
 (private path)
 tests/vocals/test_cache_contract.py
-(private path)
+tests/vocals/test_cli_queue.py
 tests/vocals/test_worker_portability.py
-tests/vocals/test_worker_runner.py
 tests/vocals/test_worker_units.py
 tests/webui/test_dedup_review.py
-(private path)
+tests/webui/test_local_waveform_decode.py
 tests/webui/test_local_waveform_share_audience.py
 tests/webui/test_rb_artwork_local_track.py
-(private path)
+tests/webui/test_rb_hot_cue_write.py
 tests/webui/test_rb_mapping_flag.py
 tests/webui/test_rb_meta_local_track.py
-(private path)
-(private path)
-(private path)
+tests/webui/test_rb_vendor_hot_cue_split.py
+tests/webui/test_rb_vendor_units.py
+tests/webui/test_vocal_cache_merge.py
 tests/webui/test_vocals_routes.py
 tests/webui/test_wavestack_contract.py

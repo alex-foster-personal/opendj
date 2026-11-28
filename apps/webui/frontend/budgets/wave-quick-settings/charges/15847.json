@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 14982,
+  "measured_with_pr": 15116,
+  "sha": "ddaa02c5c0",
+  "date": "Wed 18 Nov 2026",
+  "reason": "hot bundle 2 (PR #15847) grows the wave-quick-settings surface: CI measured +134 B gzip over main at ddaa02c5c0 (run 44230413754, the frontend job's budget step), 6 B past the 128 B noise floor; ceiled to KiB plus 1 KiB because this head merges main again (#15649 landed).",
+  "payback": "none planned; the growth is the members' own code on this surface"
+}

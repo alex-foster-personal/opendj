@@ -10,7 +10,7 @@ then the two sources here:
    duration), and the Cover Art Archive serves the release group's front
    cover. Both are free with no key (MusicBrainz core data is CC0); MusicBrainz
    asks for at most one request per second and a descriptive User-Agent.
-   Measured on bifrost's library Thu 1 Oct 2026 ((private path)/,
+   Measured on bifrost's library Thu 1 Oct 2026 (private-path-redacted/,
    scripts/artworkbench): 21% of tracks have a cover there.
 3. **Store suggestion** (LIBM-188), only when MusicBrainz has no matching
    recording: the Deezer and iTunes public search APIs (no key), the way
@@ -60,7 +60,7 @@ from . import audio_files
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "OpenDJ/1.0 ( https://github.com/private_owner/music-dj-tools )"
+USER_AGENT = "OpenDJ/1.0 ( https://github.com/maintainer/music-dj-tools )"
 MB_URL = "https://musicbrainz.org/ws/2/recording"
 CAA_URL = "https://coverartarchive.org/release-group/{rg}/front-250"
 DEEZER_URL = "https://api.deezer.com/search"

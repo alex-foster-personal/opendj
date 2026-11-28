@@ -241,3 +241,26 @@ def test_ambiguous_octave_halves_confidence():
 def test_range_constants_span_more_than_one_octave():
     """Documents WHY ambiguity is possible at all, so nobody 'simplifies' it away."""
     assert math.log2(OCTAVE_RANGE_MAX_BPM / OCTAVE_RANGE_MIN_BPM) > 1.0
+
+
+# ----- Settings > Analysis BPM range presets (#10256) ----------------------
+
+
+def test_a_bpm_range_preset_moves_the_band():
+    """[if] choose_octave gets the 93-186 band [then] 87.5 BPM doubles to 175 as the one octave inside it, [else stop]."""
+    assert choose_octave(87.5, min_bpm=93, max_bpm=186) == (175.0, 2.0, REASON_SINGLE_OCTAVE_IN_RANGE, False)
+    # Control: the default band keeps 87.5 as it is.
+    assert choose_octave(87.5)[0] == 87.5
+
+
+@pytest.mark.parametrize("raw", [40.0, 60.0, 80.0, 87.5, 128.0, 150.0, 174.0, 200.0, 260.0])
+def test_the_default_band_arguments_change_nothing(raw):
+    """[if] choose_octave is called with the default band spelled out [then] it answers exactly as the bare call, [else stop]."""
+    spelled = choose_octave(raw, min_bpm=OCTAVE_RANGE_MIN_BPM, max_bpm=OCTAVE_RANGE_MAX_BPM)
+    assert spelled == choose_octave(raw)
+
+
+def test_an_inverted_band_raises():
+    """[if] the band's minimum is not below its maximum [then] choose_octave raises naming both, [else stop]."""
+    with pytest.raises(ValueError, match="min_bpm < max_bpm"):
+        choose_octave(120.0, min_bpm=180, max_bpm=70)

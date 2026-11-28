@@ -15,7 +15,7 @@ use (`==`, `&&`, `||`, parentheses, `contains`, `startsWith`, `fromJSON`, `vars.
 and `github.*` paths), so the routing claims below are checked as behavior, not as
 text. Its own semantics are pinned by a control case against the pre-change
 expression, which must resolve to today's pools.
-(private path) reuses it for the Trunk draft
+private-path-redacted reuses it for the Trunk draft
 route (ADR-NEW-trunk-queue-drafts-use-a-reserved-runner-pool).
 
 Regression lines:

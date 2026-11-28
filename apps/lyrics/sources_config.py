@@ -7,7 +7,7 @@ measured 4.5% disagreement on exact-get), and search/relaxed methods rank
 below their direct counterparts.
 
 the maintainer can reorder this from the admin panel; the persisted order lives in
-``(private path)`` and is read by BOTH the daemon endpoint
+``private-path-redacted`` and is read by BOTH the daemon endpoint
 and the pipeline scripts, so what the admin UI shows is exactly what the
 next fetch/screen run uses (agent-native parity).
 
@@ -49,7 +49,7 @@ SOURCE_TITLES: dict[str, str] = {
 
 
 def config_path(state_dir: Path) -> Path:
-    """``state_dir`` is the directory holding state.db ((private path))."""
+    """``state_dir`` is the directory holding state.db (private-path-redacted)."""
     return state_dir / "lyrics-config.json"
 
 

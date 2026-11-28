@@ -2,7 +2,7 @@
 
 Requirements (mini-PRD):
   ✔︎ ✅ from-stems: CPU-only backfill of vocal-cache from existing
-    ``(private path)/<id>/`` bundles (no demucs). Requires explicit
+    ``private-path-redacted/<id>/`` bundles (no demucs). Requires explicit
     --dry-run or --live (no silent default). Skips valid cache unless --force.
     [if] neither --dry-run nor --live [then ⛔️] argparse rejects
     [if] stems present and cache missing [then] --live writes regions

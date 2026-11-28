@@ -1,7 +1,7 @@
 /**
  * Types + constants for the /progress-tree page.
  *
- * Mirrors the canonical ledger at data/progress-tree.yaml, served by
+ * Mirrors the canonical ledger at private-path-redacted, served by
  * GET /api/v1/progress. Everything for this route is co-located here:
  * this dir must NOT import from $lib/api.ts or $lib/rb/* (those files
  * are owned by a concurrent workflow).
@@ -11,7 +11,7 @@ import { GITHUB_REPO_BASE } from '$lib/repo-config';
 
 /** Ordered status lifecycle. 'working' is a DEPRECATED alias for 'built',
  * still accepted server-side during the fleet grace period (see
- * .planning/FANOUT-CONVENTIONS.md); the frontend never emits it and treats
+ * private-path-redacted); the frontend never emits it and treats
  * it as 'built' wherever it might still appear in transit. */
 export const STATUSES = [
 	'missing',
@@ -81,9 +81,9 @@ export interface Links {
 
 /** WHERE a node can be iteratively built: cloud (Claude Code cloud / any
  * remote sandbox) vs this Mac. Criterion: cloud-suitable = the iterative
- * build+test loop never needs local-only resources (a user's real library,
+ * build+test loop never needs local-only resources (real 8k-track library,
  * real ANLZ/audio, hardware, remote hosts). Full rationale + per-node reasons
- * in .planning/rekordbox-parity/CLOUD-BUILDABILITY.md. */
+ * in private-path-redacted. */
 export const TIERS = ['cloud', 'hybrid', 'local'] as const;
 export type BuildableTier = (typeof TIERS)[number];
 

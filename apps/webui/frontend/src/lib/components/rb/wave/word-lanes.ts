@@ -1,6 +1,6 @@
 /**
  * Pure lane packing for the main-waveform word overlay (build unit:
- * wavestack word lanes; (private path)).
+ * wavestack word lanes; private-path-redacted).
  *
  * No DOM, no canvas, no runes: every function is a plain transform of REAL
  * aligner words (a structural subset of the LyricWord shape served at
@@ -22,7 +22,7 @@
  * scale - not on the window position. So assignLanes runs once per
  * (track, bucketPxPerS(pxPerS)) and sliceLanes does the per-frame work: one
  * binary search plus a walk over the visible words. Never re-assign per
- * frame in a rAF loop ((private path), word-lanes table).
+ * frame in a rAF loop (private-path-redacted, word-lanes table).
  */
 
 /** One aligner word as consumed by the packer - a structural subset of the

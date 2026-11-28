@@ -49,8 +49,8 @@ def test_infer_stores_three_findings_and_the_full_vector(tmp_path: Path, provide
     assert set(vec) == set(taxonomy.NAMES) and len(vec) == 47
     # The text sent carries the artist's other library titles and the web snippets.
     sent = providers_live.bodies["/alpha/decisions"][0]["state"]
-    assert "Fred again.. - Jungle" in sent and "Web search results for this track:" in sent
-    assert providers_live.bodies["/search"][0] == {"q": "Fred again.. Delilah (pull me out of this) genre", "num": 10}
+    assert "Juno Harte.. - Canopy" in sent and "Web search results for this track:" in sent
+    assert providers_live.bodies["/search"][0] == {"q": "Juno Harte.. Willow (lift me out of here) genre", "num": 10}
     assert providers_live.bodies["/v1/chat/completions"][0]["reasoning"] == {"enabled": False}
     # Cost: the models' billed cost from the replies, plus one search at the configured price.
     assert summary.paid_searches == 1
@@ -264,15 +264,13 @@ def test_similar_ranks_by_cosine_and_refuses_unmeasured_tracks(tmp_path: Path) -
 def test_import_search_cache_makes_the_search_free(tmp_path: Path, providers_live: ProviderServer) -> None:
     _data, state = library(tmp_path)
     cache = tmp_path / "serper.json"
-    cache.write_text(
-        '{"Fred again.. Delilah (pull me out of this) genre": {"text": "Delilah: house"}}', encoding="utf-8"
-    )
+    cache.write_text('{"Juno Harte.. Willow (lift me out of here) genre": {"text": "Willow: house"}}', encoding="utf-8")
     conn = _conn(state)
     assert findings.import_search_cache(conn, cache, "q1") == 1
     assert findings.import_search_cache(conn, cache, "q1") == 0
     pipeline.infer_tracks(conn, ["t-fred"])
     assert providers_live.hits["/search"] == 0
-    assert "Delilah: house" in providers_live.bodies["/alpha/decisions"][0]["state"]
+    assert "Willow: house" in providers_live.bodies["/alpha/decisions"][0]["state"]
 
 
 def test_a_partial_jev_vector_is_unknown_but_its_cost_is_kept(tmp_path: Path, providers_live: ProviderServer) -> None:
@@ -544,7 +542,7 @@ def test_a_cached_search_from_another_query_version_is_not_used(tmp_path: Path, 
     """[if] the only cached result was made by an older query version [then] the search is made again, [else stop]."""
     _data, state = library(tmp_path)
     conn = _conn(state)
-    findings.put_search(conn, "Fred again.. Delilah (pull me out of this) genre", "q0", "stale text")
+    findings.put_search(conn, "Juno Harte.. Willow (lift me out of here) genre", "q0", "stale text")
     pipeline.infer_tracks(conn, ["t-fred"])
     assert providers_live.hits["/search"] == 1
     assert "stale text" not in providers_live.bodies["/alpha/decisions"][0]["state"]

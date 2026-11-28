@@ -23,6 +23,8 @@ from .label import label_session
 from .paths import SessionPathError
 from .rec_cli import add_parser as add_rec_parser
 from .replay import replay as replay_cmd
+from .replay_embed import add_parser as add_replay_embed_parser
+from .replay_share import add_parser as add_replay_share_parser
 from .soundcloud_export import (
     LICENSING_REMINDER,
     SessionNotFound,
@@ -233,6 +235,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="write only the comment text to PATH (requires --acknowledge-rights)",
     )
     sp_sc.set_defaults(func=_dispatch_soundcloud_export)
+    add_replay_share_parser(sub)
+    add_replay_embed_parser(sub)
 
     add_rec_parser(sub)
 

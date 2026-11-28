@@ -7,7 +7,7 @@
  * decides whether a row may add that floor in: is each term a measurement, or
  * is it the absence of one?
  *
- * Extracted under convention D5 ((private path)): the
+ * Extracted under convention D5 (private-path-redacted): the
  * engine keeps the call sites, the arithmetic and its refusal rule live here
  * where a test can reach them. Nothing here awaits, so a Class A control never
  * gains a wait by being measured.
@@ -78,7 +78,7 @@ export const PRESS_SCHEDULE_KIND = 'transport-schedule-press';
  * before the shorter prefix, so a load-spanning row still spends the press
  * ring's budget rather than the noisy plain one, while an S2 p95 consumer can
  * test this longest kind FIRST to exclude exactly these rows - see
- * `(private path)` S2. Deferred load-play (Space or a direct
+ * `private-path-redacted` S2. Deferred load-play (Space or a direct
  * Load+Play on a still-decoding track) only ever dispatches its play AFTER
  * the load it waited on resolves, so `press_to_schedule_ms` on this kind is
  * never the ordinary schedule-queue wait S2 budgets - it is honestly, and by

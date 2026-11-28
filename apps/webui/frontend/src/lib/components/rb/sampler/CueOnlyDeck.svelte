@@ -1,6 +1,7 @@
 <script lang="ts">
 	/**
-	 * CUE-only deck inside the edit modal (spec 7.4, mock `.cuedeck`): a CUE play/pause, a
+	 * CUE-only deck inside the edit modal (spec 7.4, mock `.cuedeck`): a play/pause drawn with a
+	 * headphones glyph (it previews in the headphones), a
 	 * large copy of the tab's 3-band wave with the region's beatgrid (downbeats brighter) and
 	 * a playhead moved by transform only. It is the tab waveform's preview (`togglePreview`,
 	 * cue bus only, one preview at a time). Until an audio engine registers it says it is not
@@ -18,7 +19,11 @@
 	let { slot, info }: { slot: SamplerSlot; info: string } = $props();
 
 	const CUE_TIP =
-		'CUE-only deck: previews this sample in the headphones, beat and key matched to the MASTER deck. Nothing reaches the master output.';
+		'Preview in the headphones: plays this sample in your headphones only, beat and key matched to the master deck. Nothing reaches the speakers.';
+	const STOP_TIP = 'Stop the headphone preview';
+	/** Headphones glyph beside play or pause, so the button says where it plays (owner, Mon 16 Nov). */
+	const HEADPHONES_PATH =
+		'M3 12v-1a6 6 0 0 1 12 0v1 M3 12h2.5v4.5H4a1 1 0 0 1-1-1z M15 12h-2.5v4.5H14a1 1 0 0 0 1-1z';
 	const NOT_READY = "Not ready: the sampler's audio engine has not loaded, so CUE cannot play yet.";
 
 	const ready = $derived(sampler.engineReady);
@@ -60,16 +65,31 @@
 			type="button"
 			class="cuebtn"
 			aria-pressed={previewing}
+			aria-label={previewing ? STOP_TIP : 'Preview in the headphones'}
 			disabled={!ready}
-			data-tip={ready ? CUE_TIP : NOT_READY}
-			title={ready ? CUE_TIP : NOT_READY}
+			data-tip={!ready ? NOT_READY : previewing ? STOP_TIP : CUE_TIP}
+			title={!ready ? NOT_READY : previewing ? STOP_TIP : CUE_TIP}
 			onclick={() => void togglePreview(slot, previewing)}
-			>{#if previewing}&#10074;&#10074; CUE{:else}<svg
-					viewBox="0 0 16 16"
-					width="10"
-					height="10"
-					aria-hidden="true"><path d={PLAY_TRIANGLE_PATH} fill="currentColor" /></svg
-				> CUE{/if}</button
+			>{#if previewing}<svg class="pp" viewBox="0 0 16 16" aria-hidden="true" data-glyph="pause"
+					><rect x="3.5" y="3" width="3" height="10" rx="0.6" fill="currentColor" /><rect
+						x="9.5"
+						y="3"
+						width="3"
+						height="10"
+						rx="0.6"
+						fill="currentColor"
+					/></svg
+				>{:else}<svg class="pp" viewBox="0 0 16 16" aria-hidden="true" data-glyph="play"
+					><path d={PLAY_TRIANGLE_PATH} fill="currentColor" /></svg
+				>{/if}<svg class="hp" viewBox="0 0 18 18" aria-hidden="true" data-glyph="headphones"
+				><path
+					d={HEADPHONES_PATH}
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.6"
+					stroke-linejoin="round"
+				/></svg
+			></button
 		>
 		{#if ready}
 			<span class="cinfo">{info}</span>
@@ -107,7 +127,20 @@
 		border-radius: 4px;
 		padding: 2px 10px;
 		cursor: pointer;
-		min-width: 92px;
+		min-width: 64px;
+		height: 28px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+	}
+	.cuebtn .pp {
+		width: 13px;
+		height: 13px;
+	}
+	.cuebtn .hp {
+		width: 17px;
+		height: 17px;
 	}
 	.cuebtn[aria-pressed='true'] {
 		background: var(--es-deck-a);

@@ -178,6 +178,8 @@
 	<h3>Rule</h3>
 	{#if isFormGroup(formRoot)}
 		<RuleGroup group={formRoot} />
+	{:else if formRoot.kind === 'top_n'}
+		<p class="rule-top-n">Top {formRoot.n} by {formRoot.sort_field} (kept as saved)</p>
 	{:else}
 		<RulePredicate predicate={formRoot} />
 		<button type="button" onclick={wrapInGroup}>Wrap in group to add more conditions</button>
@@ -198,16 +200,18 @@
 		{/if}
 	</div>
 
-	<h3>AST preview</h3>
-	{#if astResult?.ok}
-		<pre class="ast-preview">{JSON.stringify(
-				{ rule: astResult.ast, order_by: orderBy },
-				null,
-				2
-			)}</pre>
-	{:else}
-		<p style="color: var(--danger);">{astResult?.error}</p>
-	{/if}
+	<details class="admin-tech">
+		<summary>Technical detail</summary>
+		{#if astResult?.ok}
+			<pre class="ast-preview">{JSON.stringify(
+					{ rule: astResult.ast, order_by: orderBy },
+					null,
+					2
+				)}</pre>
+		{:else}
+			<p style="color: var(--danger);">{astResult?.error}</p>
+		{/if}
+	</details>
 
 	<div class="save-row">
 		<button
@@ -267,10 +271,10 @@
 	.ast-preview {
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-radius: 6px;
-		padding: 0.8rem;
+		border-radius: 2px;
+		padding: 8px;
 		overflow-x: auto;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	.save-row {
 		margin: 1rem 0;
@@ -281,7 +285,7 @@
 	.conflict-panel {
 		background: var(--surface);
 		border: 1px solid var(--danger);
-		border-radius: 6px;
+		border-radius: 2px;
 		padding: 0.8rem;
 	}
 	.conflict-actions {

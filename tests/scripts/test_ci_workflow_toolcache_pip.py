@@ -16,7 +16,7 @@ tests/scripts/test_ci_workflow_stale_install_coverage.py, so the two guards cann
 disagree about which jobs count): every pip install in a ``run:`` step (whole-line shell
 comments ignored, backslash continuations joined) names a VIRTUALENV target explicitly.
 Quoted text, trailing ``# ...`` comments and heredoc bodies are NOT masked, so a pip
-install that only appears there is still flagged (fail-closed; see (private path)).
+install that only appears there is still flagged (fail-closed; see private-path-redacted).
 
   pip / pip3 / pip3.N install ...            flagged, unless spelled as a venv path
   python[3[.N]] -m pip install ...           flagged, unless the interpreter is a

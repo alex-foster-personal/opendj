@@ -4,6 +4,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beatgridFor } from './support/analyzed-track';
+import {
+	exactBeatLoopRangeMs,
+	freshFourBeatAnchorMs,
+	shiftLiveBeatLoopRangeMs
+} from '../../src/lib/player/transport/loops';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../../..', import.meta.url));
 const DATA_DIR = process.env.MDT_DATA_DIR ?? join(REPOSITORY_ROOT, 'data');
@@ -35,10 +40,11 @@ interface BeatWire {
 	n: number;
 	bpm: number;
 	t: number;
+	bar_phase_untrusted?: boolean;
 }
 
 interface AnlzWire {
-	beatgrid: { beats: BeatWire[] };
+	beatgrid: { beats: BeatWire[]; bar_phase_untrusted?: boolean };
 }
 
 interface RealTrack {
@@ -47,6 +53,7 @@ interface RealTrack {
 	bpm: number;
 	beats: BeatWire[];
 	beatgrid_ms: number[];
+	bar_phase_untrusted: boolean;
 }
 
 interface ToneMeasurement {
@@ -189,6 +196,18 @@ async function _idleState(page: Page): Promise<PerformanceState> {
 	return _query(page);
 }
 
+/** Track-ms span of the full painted wave width (matches WaveRow drag geometry). */
+async function _waveDragWindowTrackMs(page: Page, deck: DeckId): Promise<number> {
+	const row = page.locator(`.rb-waverow[data-deck="${deck}"]`);
+	const windowSRaw = await row.getAttribute('data-wave-window-s');
+	const windowS = Number(windowSRaw);
+	if (windowSRaw === null || !Number.isFinite(windowS) || windowS <= 0) {
+		throw new Error(`deck ${deck} wave row missing valid data-wave-window-s`);
+	}
+	const pitch = (await _query(page)).decks[deck].pitch;
+	return windowS * 1000 * pitch;
+}
+
 async function _firstPresentedTransportState(
 	page: Page,
 	deck: DeckId,
@@ -292,7 +311,7 @@ async function _fetchAnalyzedTracks(request: APIRequestContext): Promise<RealTra
 		// apps.analysis grid on /beatgrid-fallback, in the identical shape
 		// (see routes/analysis.py). Reading only one of them silently
 		// excludes the whole other kind of library: /beatgrid-fallback alone
-		// can 404 for rekordbox-mapped rows, and /anlz alone
+		// 404s on every row of the maintainer's rekordbox library, and /anlz alone
 		// returns an empty grid for every row of the generated fixture until
 		// the rescue builder has run librosa analysis.
 		const anlz = await beatgridFor(request, API_BASE, track.stable_id, discoveryErrors);
@@ -316,7 +335,8 @@ async function _fetchAnalyzedTracks(request: APIRequestContext): Promise<RealTra
 			title: track.title ?? track.stable_id,
 			bpm: track.bpm,
 			beats: anlz.beatgrid.beats,
-			beatgrid_ms
+			beatgrid_ms,
+			bar_phase_untrusted: anlz.beatgrid.bar_phase_untrusted === true
 		});
 	}
 	anlzDiscoveryReport = {
@@ -391,6 +411,12 @@ function _timeToNextBeatMs(deck: PerformanceDeckState): number {
 	const next = deck.beatgrid_ms.find((beat) => beat > deck.position_ms + 0.5);
 	if (next === undefined) throw new Error(`deck ${deck.deck_id} has no next beat at ${deck.position_ms}`);
 	return (next - deck.position_ms) / deck.pitch;
+}
+
+/** Independently derived fresh four-beat loop from real PQTZ (issue #11473). */
+function _derivedFourBeatLoop(track: RealTrack, positionMs: number) {
+	const anchor = freshFourBeatAnchorMs(track.beats, positionMs, track.bar_phase_untrusted);
+	return exactBeatLoopRangeMs(track.beats, positionMs, 4, anchor);
 }
 
 /** Mirrors beat-sync-math.isTempoLockedToMaster for folded BAR locks in e2e:
@@ -1115,6 +1141,9 @@ test.describe('performance controls and browser IPC', () => {
 		state = await _query(page);
 		expect(state.decks['1'].position_ms).toBeCloseTo(targetBeat, 1);
 
+		const playheadMs = state.decks['1'].position_ms;
+		const fourBeatLoop = _derivedFourBeatLoop(track, playheadMs);
+
 		state = await _dispatch(page, { type: 'beat_loop', deck: 1, beats: 8 });
 		expect(state.decks[1].loop).toEqual({
 			in_ms: targetBeat,
@@ -1131,14 +1160,14 @@ test.describe('performance controls and browser IPC', () => {
 		});
 		state = await _dispatch(page, { type: 'beat_loop', deck: 1, beats: 4 });
 		expect(state.decks[1].loop).toEqual({
-			in_ms: targetBeat,
-			out_ms: track.beatgrid_ms[16],
+			in_ms: fourBeatLoop.in_ms,
+			out_ms: fourBeatLoop.out_ms,
 			engaged: true,
 			beat_length: 4
 		});
 		expect(state.decks[1].safety_loop).toEqual({
-			in_ms: targetBeat,
-			out_ms: track.beatgrid_ms[16],
+			in_ms: fourBeatLoop.in_ms,
+			out_ms: fourBeatLoop.out_ms,
 			beat_length: 4,
 			armed: true
 		});
@@ -1146,8 +1175,8 @@ test.describe('performance controls and browser IPC', () => {
 		state = await _dispatch(page, { type: 'loop', deck: 1, loop: null });
 		expect(state.decks[1].loop).toBeNull();
 		expect(state.decks[1].safety_loop).toEqual({
-			in_ms: targetBeat,
-			out_ms: track.beatgrid_ms[16],
+			in_ms: fourBeatLoop.in_ms,
+			out_ms: fourBeatLoop.out_ms,
 			beat_length: 4,
 			armed: false
 		});
@@ -1162,8 +1191,8 @@ test.describe('performance controls and browser IPC', () => {
 		await _control(page, 1, 'loop').click();
 		state = await _idleState(page);
 		expect(state.decks[1].loop).toEqual({
-			in_ms: targetBeat,
-			out_ms: track.beatgrid_ms[16],
+			in_ms: fourBeatLoop.in_ms,
+			out_ms: fourBeatLoop.out_ms,
 			engaged: true,
 			beat_length: 4
 		});
@@ -1171,7 +1200,7 @@ test.describe('performance controls and browser IPC', () => {
 		await _control(page, 1, 'loop-halve').click();
 		state = await _idleState(page);
 		expect(state.decks[1].loop).toEqual({
-			in_ms: targetBeat,
+			in_ms: fourBeatLoop.in_ms,
 			out_ms: track.beatgrid_ms[14],
 			engaged: true,
 			beat_length: 2
@@ -1198,8 +1227,8 @@ test.describe('performance controls and browser IPC', () => {
 
 		const belowLoopPosition = track.beatgrid_ms[4];
 		const multiSpanAboveLoopPosition = track.beatgrid_ms[29];
-		const loopIn = track.beatgrid_ms[12];
-		const loopOut = track.beatgrid_ms[16];
+		const loopIn = fourBeatLoop.in_ms;
+		const loopOut = fourBeatLoop.out_ms;
 		const belowLoopExpected = _normalizeLoopPositionMs(belowLoopPosition, loopIn, loopOut);
 		const multiSpanExpected = _normalizeLoopPositionMs(
 			multiSpanAboveLoopPosition,
@@ -1394,69 +1423,133 @@ test.describe('performance controls and browser IPC', () => {
 			.toEqual({ playing: false, audible: false, master: null });
 	});
 
-	// A beat jump while a loop is engaged must move the loop
-	// forward/backward by the jump amount (not disengage it), keeping loop
-	// length intact, both while paused and while playing.
-	test('beat jump shifts a paused, then playing, engaged loop by the jump amount', async ({
+	async function _loadFourBeatLoopScenario(
+		page: Page,
+		request: APIRequestContext
+	): Promise<{
+		track: RealTrack;
+		loopInMs: number;
+		loopOutMs: number;
+		durationMs: number;
+		shiftForward: { in_ms: number; out_ms: number };
+	}> {
+		const track = (await _fetchAnalyzedTracks(request))[0];
+		expect(track.beatgrid_ms.length, 'real PQTZ grid must span shifted 4-beat loops').toBeGreaterThan(
+			28
+		);
+		await _gotoPerformance(page);
+		await _dispatch(page, { type: 'load', deck: 1, stable_id: track.stable_id });
+		const playheadMs = track.beatgrid_ms[24];
+		await _dispatch(page, { type: 'seek', deck: 1, position_ms: playheadMs });
+		const settled = await _idleState(page);
+		const fourBeatLoop = _derivedFourBeatLoop(track, settled.decks[1].position_ms);
+		const durationMs = settled.decks[1].duration_ms;
+		if (durationMs === null) throw new Error('loaded real track has no decoded duration');
+		await _dispatch(page, { type: 'beat_loop', deck: 1, beats: 4 });
+		const engaged = await _idleState(page);
+		expect(engaged.decks[1].loop).toEqual({
+			in_ms: fourBeatLoop.in_ms,
+			out_ms: fourBeatLoop.out_ms,
+			engaged: true,
+			beat_length: 4
+		});
+		const shiftForward = shiftLiveBeatLoopRangeMs(track.beats, fourBeatLoop, 4, durationMs);
+		return {
+			track,
+			loopInMs: fourBeatLoop.in_ms,
+			loopOutMs: fourBeatLoop.out_ms,
+			durationMs,
+			shiftForward
+		};
+	}
+
+	// Pin 334a50710ef0; loop endpoints from freshFourBeatAnchorMs (PERF-12839).
+	test('[if] a paused 4-beat loop on real PQTZ is jumped +4 then -4 [then] loop in/out and position_ms follow the grid by four beats and restore the original range', async ({
 		page,
 		request
 	}) => {
-		const track = (await _fetchAnalyzedTracks(request))[0];
-		await _gotoPerformance(page);
-		await _dispatch(page, { type: 'load', deck: 1, stable_id: track.stable_id });
+		const { loopInMs, loopOutMs, shiftForward } = await _loadFourBeatLoopScenario(page, request);
 
-		const loopIn = track.beatgrid_ms[12];
-		const loopOut = track.beatgrid_ms[16];
-		const shiftedIn = track.beatgrid_ms[16];
-		const shiftedOut = track.beatgrid_ms[20];
-
-		await _dispatch(page, { type: 'seek', deck: 1, position_ms: loopIn });
-		let state = await _dispatch(page, { type: 'beat_loop', deck: 1, beats: 4 });
+		let state = await _dispatch(page, { type: 'beat_jump', deck: 1, beats: 4 });
+		state = await _idleState(page);
 		expect(state.decks[1].loop).toEqual({
-			in_ms: loopIn,
-			out_ms: loopOut,
+			in_ms: shiftForward.in_ms,
+			out_ms: shiftForward.out_ms,
 			engaged: true,
 			beat_length: 4
 		});
+		expect(state.decks[1].position_ms).toBeCloseTo(shiftForward.in_ms, 1);
+		expect(state.decks[1].transport_clock.presented_revision).toBe(
+			state.decks[1].transport_clock.desired_revision
+		);
 
-		// Paused: jumping forward by the loop's own length shifts the loop
-		// forward one whole loop, landing the playhead at the new loop-in.
-		state = await _dispatch(page, { type: 'beat_jump', deck: 1, beats: 4 });
-		expect(state.decks[1].loop).toEqual({
-			in_ms: shiftedIn,
-			out_ms: shiftedOut,
-			engaged: true,
-			beat_length: 4
-		});
-		expect(state.decks[1].position_ms).toBeCloseTo(shiftedIn, 1);
-
-		// Jumping back by the same amount restores the original loop.
 		state = await _dispatch(page, { type: 'beat_jump', deck: 1, beats: -4 });
+		state = await _idleState(page);
 		expect(state.decks[1].loop).toEqual({
-			in_ms: loopIn,
-			out_ms: loopOut,
+			in_ms: loopInMs,
+			out_ms: loopOutMs,
 			engaged: true,
 			beat_length: 4
 		});
-		expect(state.decks[1].position_ms).toBeCloseTo(loopIn, 1);
+		expect(state.decks[1].position_ms).toBeCloseTo(loopInMs, 1);
+	});
 
-		// Playing: the same forward jump shifts the live loop without
-		// disengaging it, and the audible transport stays inside the new range.
-		state = await _dispatch(page, { type: 'play', deck: 1, playing: true });
-		expect(state.decks[1].playing).toBe(true);
-		await expect.poll(async () => (await _query(page)).decks[1].audible).toBe(true);
+	test('[if] the same jump runs while playing and audible [then] the loop stays engaged and first presented position_ms is inside the shifted in/out', async ({
+		page,
+		request
+	}) => {
+		const { shiftForward } = await _loadFourBeatLoopScenario(page, request);
 
-		state = await _dispatch(page, { type: 'beat_jump', deck: 1, beats: 4 });
-		expect(state.decks[1].loop).toEqual({
-			in_ms: shiftedIn,
-			out_ms: shiftedOut,
+		await _dispatch(page, { type: 'play', deck: 1, playing: true });
+		await _firstPresentedTransportState(page, 1, true);
+
+		await _dispatch(page, { type: 'beat_jump', deck: 1, beats: 4 });
+		const liveState = await _firstPresentedTransportState(page, 1, true);
+		expect(liveState.decks[1].loop).toEqual({
+			in_ms: shiftForward.in_ms,
+			out_ms: shiftForward.out_ms,
 			engaged: true,
 			beat_length: 4
 		});
-		let liveState = await _firstPresentedTransportState(page, 1, true);
-		expect(liveState.decks[1].position_ms).toBeGreaterThanOrEqual(shiftedIn);
-		expect(liveState.decks[1].position_ms).toBeLessThan(shiftedOut);
+		expect(liveState.decks[1].position_ms).toBeGreaterThanOrEqual(shiftForward.in_ms);
+		expect(liveState.decks[1].position_ms).toBeLessThan(shiftForward.out_ms);
+		expect(liveState.decks[1].transport_clock.presented_revision).toBe(
+			liveState.decks[1].transport_clock.desired_revision
+		);
+		await expect.poll(async () => _waveformIpcPositionDeltaMs(page, 1)).toBeLessThan(35);
+		await _idleState(page);
+		await _dispatch(page, { type: 'play', deck: 1, playing: false });
+	});
 
+	test('[if] transport_pending is true after the jump [then] public position still comes from the presentation clock, never command-time', async ({
+		page,
+		request
+	}) => {
+		const { shiftForward } = await _loadFourBeatLoopScenario(page, request);
+
+		await _dispatch(page, { type: 'play', deck: 1, playing: true });
+		await _firstPresentedTransportState(page, 1, true);
+		const baselineRevision = (await _query(page)).decks[1].transport_clock.desired_revision;
+
+		await _dispatch(page, { type: 'beat_jump', deck: 1, beats: 4 });
+		let duringJump = await _query(page);
+		if (!duringJump.decks[1].transport_pending) {
+			duringJump = await _nextTransportPendingState(page, 1, baselineRevision);
+		}
+		expect(duringJump.decks[1].transport_clock.source).toBe('audio_output');
+		expect(duringJump.decks[1].transport_clock.presentation_context_time_s).not.toBeNull();
+		expect(duringJump.decks[1].transport_clock.desired_revision).toBeGreaterThan(baselineRevision);
+		expect(duringJump.decks[1].loop).toEqual({
+			in_ms: shiftForward.in_ms,
+			out_ms: shiftForward.out_ms,
+			engaged: true,
+			beat_length: 4
+		});
+
+		const settled = await _firstPresentedTransportState(page, 1, true);
+		expect(settled.decks[1].position_ms).toBeGreaterThanOrEqual(shiftForward.in_ms);
+		expect(settled.decks[1].position_ms).toBeLessThan(shiftForward.out_ms);
+		await expect.poll(async () => _waveformIpcPositionDeltaMs(page, 1)).toBeLessThan(35);
 		await _dispatch(page, { type: 'play', deck: 1, playing: false });
 	});
 
@@ -1494,7 +1587,10 @@ test.describe('performance controls and browser IPC', () => {
 		const dragPixels = Math.min(100, bounds.width / 4);
 		const startX = bounds.x + bounds.width / 2;
 		const pointerY = bounds.y + bounds.height / 2;
-		const expectedMs = originMs - (dragPixels / bounds.width) * 24_000;
+		const windowTrackMs = await _waveDragWindowTrackMs(page, 1);
+		// Provenance: private-path-redacted records the captured BPM-derived span and historical downbeat snap.
+		// Keep this expected position independently derived from the painted window; Quantize off selects exact seeking.
+		const expectedMs = originMs - (dragPixels / bounds.width) * windowTrackMs;
 
 		// No delay between movement and release. This reproduces the historical
 		// lost-release bug where the first seek kept command_pending true.
@@ -1532,7 +1628,8 @@ test.describe('performance controls and browser IPC', () => {
 		expect(live.decks[1].position_ms).toBeGreaterThan(settled.decks[1].position_ms);
 
 		const liveOriginMs = live.decks[1].position_ms;
-		const liveExpectedMs = liveOriginMs - (dragPixels / bounds.width) * 24_000;
+		const liveWindowTrackMs = await _waveDragWindowTrackMs(page, 1);
+		const liveExpectedMs = liveOriginMs - (dragPixels / bounds.width) * liveWindowTrackMs;
 		const intermediatePixels = dragPixels / 2;
 		await page.mouse.move(startX, pointerY);
 		await page.mouse.down();
@@ -2738,7 +2835,8 @@ test.describe('performance controls and browser IPC', () => {
 						masterKey: string,
 						deckEffectiveSemitones: number,
 						masterEffectiveSemitones: number,
-						deckManualShiftSemitones: number
+						deckManualShiftSemitones: number,
+						mode: 'exact' | 'relative' | 'compatible'
 					): number;
 					stretchScheduleChange(
 						input: number,
@@ -2773,7 +2871,7 @@ test.describe('performance controls and browser IPC', () => {
 				});
 				processor.connect(analyser);
 				await processor.load(tone);
-				const keySyncShift = engine.deriveKeySyncTargetManualShift('8A', '10A', 0, 0, 0);
+				const keySyncShift = engine.deriveKeySyncTargetManualShift('8A', '10A', 0, 0, 0, 'compatible');
 				const keySyncChange = engine.stretchScheduleChange(1, true, 1, true, keySyncShift, null);
 				const leadTimeSec = Math.max(0.1, (await processor.latencySec()) + 0.05);
 				const startAt = context.currentTime + leadTimeSec;
@@ -2881,8 +2979,9 @@ test.describe('performance controls and browser IPC', () => {
 		await expect(_control(page, 1, 'key-nudge-up')).toBeEnabled();
 	});
 
-	// DECKUX-04: the unit suite proves the two painters agree. This checks
-	// that the real page wires both surfaces to
+	// DECKUX-04. the maintainer, /performance review widget, Mon 31 Aug 2026: "Loops not
+	// showing on waveforms other than primary". The unit suite proves the two
+	// painters agree; this proves the real page actually wires both surfaces to
 	// the engaged loop, which is the half a pure-function test cannot reach.
 	test('an engaged loop repaints EVERY deck waveform surface, not just the primary', async ({
 		page,

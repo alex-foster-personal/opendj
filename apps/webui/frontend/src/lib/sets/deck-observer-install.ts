@@ -65,7 +65,7 @@ export function installDeckObserverEmitter(
 	// which is the single request this puts back after PERF-R6 moved eight
 	// out; it buys correct session attribution for every snapshot taken during
 	// the window, which is the alternative this rejected. Flagged in
-	// (private path) rather than assumed neutral.
+	// private-path-redacted rather than assumed neutral.
 	let bootWindowOpen = true;
 	const emitter = createDeckObserverEmitter({
 		canFlush: () => !bootWindowOpen,

@@ -39,6 +39,7 @@ from apps.shared.numeric_coerce import coerce_optional
 from apps.shared.rekordbox_cue_kind import is_mapped_kind, kind_to_slot
 from apps.shared.state import cue_store, deleted_tracks
 from apps.shared.state import db as state_db
+from apps.shared.state import library_org
 from apps.shared.state import ids as state_ids
 from apps.shared.state import paths as state_paths
 from apps.shared.state.ingest.path_collisions import (
@@ -100,7 +101,7 @@ def _rb_rows(rb_db: Any) -> Iterator[dict[str, Any]]:
         # the encoding) but we preserve it as 0.0 rather than dropping to
         # None so downstream reporting can distinguish "known zero" from
         # "missing". Only a None row value (column absent / non-numeric)
-        # maps back to None. See (private path).
+        # maps back to None. See private-path-redacted.
         bpm_value = bpm_raw / 100.0 if bpm_raw is not None else None
         length_s = coerce_optional(getattr(row, "Length", None), int)
         duration_ms = length_s * 1000 if length_s else None
@@ -129,12 +130,22 @@ def _rb_rows(rb_db: Any) -> Iterator[dict[str, Any]]:
         }
 
 
-def _rb_playlists(rb_db: Any) -> Iterator[tuple[str, str, list[str]]]:
+#: djmdPlaylist.Attribute of a folder row (issue #15621).
+_RB_FOLDER_ATTRIBUTE = 1
+#: Undo stack the ingest's folder placements are journaled on.
+_RB_ORG_UNDO_SESSION = "rekordbox-ingest"
+
+
+def _rb_playlists(rb_db: Any) -> Iterator[tuple[str, str, list[str], str | None, bool]]:
+    """Yield ``(id, name, track ids, parent id or None at the root, is a folder)``."""
     for p in rb_db.get_playlist():
         songs = list(getattr(p, "Songs", []) or [])
         songs.sort(key=lambda s: getattr(s, "TrackNo", 0) or 0)
         tids = [str(s.ContentID) for s in songs if getattr(s, "ContentID", None) is not None]
-        yield (str(p.ID), p.Name or "", tids)
+        parent = getattr(p, "ParentID", None)
+        parent_id = None if parent in (None, "", "root") else str(parent)
+        is_folder = getattr(p, "Attribute", None) == _RB_FOLDER_ATTRIBUTE
+        yield (str(p.ID), p.Name or "", tids, parent_id, is_folder)
 
 
 def _rb_cues_by_content(rb_db: Any) -> dict[str, list[dict[str, Any]]]:
@@ -277,7 +288,7 @@ def _resolve_rb_track_identity(run: _RbIngestRun, track: dict[str, Any]) -> tupl
     # identical. The previous behaviour (empty path for streaming) meant
     # every ISRC-less streaming track hashed to sha1("|0.0"), so the
     # seen_sids guard below silently dropped all but the first.
-    # See (private path) (2/3).
+    # See private-path-redacted (2/3).
     path_str = track["folder_path"]
     mtime = _rb_track_mtime(path_str, track["is_streaming"])
     content_hash = _content_hash_for(path_str, track["is_streaming"])
@@ -431,9 +442,73 @@ def _ingest_rb_track(run: _RbIngestRun, track: dict[str, Any]) -> None:
     _write_rb_track(run, track, sid, tier, path_str)
 
 
+def _organize_if_changed(run: _RbIngestRun, playlist_id: str, changes: dict[str, str]) -> None:
+    """Write a folder placement only when it differs, so a re-run journals nothing new."""
+    row = run.writer.raw_conn.execute(
+        "SELECT parent_id, kind FROM playlists WHERE playlist_id = ? AND deleted_at IS NULL", (playlist_id,)
+    ).fetchone()
+    if row is None or all({"parent_id": row[0], "kind": row[1]}[k] == v for k, v in changes.items()):
+        return
+    try:
+        library_org.organize_playlist(run.writer, _RB_ORG_UNDO_SESSION, playlist_id, changes)
+    except library_org.OrgError as exc:
+        _log.warning("rekordbox ingest: left %s where it was: %s", playlist_id, exc)
+
+
+def _rb_target_depth(pl_id: str, target_parent: dict[str, str | None]) -> int | None:
+    """Hops from ``pl_id`` up the rekordbox tree to the root; ``None`` on a cycle."""
+    depth, seen, cursor = 0, {pl_id}, target_parent.get(pl_id)
+    while cursor is not None:
+        if cursor in seen:
+            return None
+        seen.add(cursor)
+        depth += 1
+        cursor = target_parent.get(cursor)
+    return depth
+
+
+def _place_rb_folders(run: _RbIngestRun, placements: list[tuple[str, str | None, bool]]) -> None:
+    """Issue #15621: mark rekordbox folders ``kind = 'folder'``, then put each
+    row under its rekordbox folder. Runs on every ingest, so a library ingested
+    flat before is backfilled. A ParentID that names no folder in this db
+    leaves the row where it is (the root, for a new one).
+
+    Issue #16008: a row rekordbox moved to the root is lifted out of its old
+    rekordbox folder first (a parent the user chose among their own lists is
+    kept), then the rest attach top-down in the rekordbox tree, so a reversed
+    nesting never asks a folder to go inside its own child."""
+    folders = {pl_id for pl_id, _parent, is_folder in placements if is_folder}
+    for pl_id in sorted(folders):
+        _organize_if_changed(run, pl_id, {"kind": "folder"})
+    target_parent: dict[str, str | None] = {}
+    for pl_id, rb_parent, _is_folder in placements:
+        parent_id = None if rb_parent is None else compute_playlist_id("rekordbox", rb_parent)
+        target_parent[pl_id] = parent_id if parent_id in folders else None
+        if rb_parent is None:
+            current = run.writer.raw_conn.execute(
+                "SELECT parent_id FROM playlists WHERE playlist_id = ? AND deleted_at IS NULL", (pl_id,)
+            ).fetchone()
+            if current is not None and current[0] in folders:
+                _organize_if_changed(run, pl_id, {"parent_id": None})
+    attach = []
+    for pl_id, parent_id in target_parent.items():
+        depth = _rb_target_depth(pl_id, target_parent)
+        if parent_id is None:
+            continue
+        if depth is None:
+            _log.warning("rekordbox ingest: left %s where it was: its rekordbox folders form a loop", pl_id)
+            continue
+        attach.append((depth, pl_id, parent_id))
+    for _depth, pl_id, parent_id in sorted(attach):
+        _organize_if_changed(run, pl_id, {"parent_id": parent_id})
+
+
 def _ingest_rb_playlists(run: _RbIngestRun, rb_db: Any) -> None:
-    for rb_pl_id, pl_name, rb_tids in _rb_playlists(rb_db):
+    placements: list[tuple[str, str | None, bool]] = []
+    for rb_pl_id, pl_name, rb_tids, *tree in _rb_playlists(rb_db):
         pl_id = compute_playlist_id("rekordbox", rb_pl_id)
+        if tree:
+            placements.append((pl_id, tree[0], bool(tree[1])))
         inserted = run.writer.insert_playlist(
             playlist_id=pl_id,
             name=pl_name,
@@ -442,12 +517,18 @@ def _ingest_rb_playlists(run: _RbIngestRun, rb_db: Any) -> None:
         )
         if inserted:
             run.report.playlists_inserted += 1
-        member_sids = [
-            run.rb_to_stable[tid]
-            for tid in rb_tids
-            if tid in run.rb_to_stable and run.rb_to_stable[tid] not in run.deleted_sids
-        ]
-        run.writer.set_playlist_memberships(pl_id, member_sids)
+        rb_member_ids: list[str] = []
+        member_sids: list[str] = []
+        for tid in rb_tids:
+            if tid not in run.rb_to_stable:
+                continue
+            sid = run.rb_to_stable[tid]
+            if sid in run.deleted_sids:
+                continue
+            rb_member_ids.append(tid)
+            member_sids.append(sid)
+        run.writer.sync_rekordbox_ingest_playlist_memberships(pl_id, rb_member_ids, member_sids)
+    _place_rb_folders(run, placements)
 
 
 def _register_rb_adapter(run: _RbIngestRun, now_fn: _ClockFn) -> None:

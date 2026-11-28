@@ -1,0 +1,562 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "behringer-cmd-micro",
+ "display_name": "2-deck compact DJ controller",
+ "units": "mm",
+ "panel": {
+  "w": 381.0,
+  "d": 102.0
+ },
+ "device_map": "BEHRINGER_CMD_MICRO_MAP",
+ "sources": {
+  "panel_size": "Behringer CMD Micro Quick Start Guide, Specifications: Dimensions (W x D x H) 381 x 102 x 54 mm",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/behringer-cmd-micro.ts",
+  "positions": "measured trace of the CMD MICRO MIDI MAP top-panel drawing; reference: tools/deck-diagrams/devices/behringer-cmd-micro/panel.reference.json"
+ },
+ "out_of_scope": [
+  "jog TOUCH wires (C#-1, D-1) fold into the jog control; the map hints them",
+  "rear USB socket and battery compartment"
+ ],
+ "controls": [
+  {
+   "id": "d1-play-toggle",
+   "fig": "Transport Control",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause deck A",
+   "x": 82.0,
+   "y": 77.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 23
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "Transport Control",
+   "type": "button",
+   "label": "CUE",
+   "does": "Set or jump to the cue point on deck A",
+   "x": 107.5,
+   "y": 77.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 24
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync-toggle",
+   "fig": "SYNC",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat-sync deck A to the other deck",
+   "x": 107.0,
+   "y": 49.5,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 22
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-1",
+   "fig": "Cue Buttons",
+   "type": "pad",
+   "label": "1",
+   "does": "Hot cue A on deck A",
+   "x": 106.5,
+   "y": 9.0,
+   "w": 16.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 18
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-2",
+   "fig": "Cue Buttons",
+   "type": "pad",
+   "label": "2",
+   "does": "Hot cue B on deck A",
+   "x": 106.5,
+   "y": 29.0,
+   "w": 16.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 19
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-load",
+   "fig": "Deck Load Buttons",
+   "type": "button",
+   "label": "LOAD A",
+   "does": "Load the browser selection to deck A",
+   "x": 132.5,
+   "y": 9.0,
+   "w": 16.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 20
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-ch-cue",
+   "fig": "CUE A/B",
+   "type": "button",
+   "label": "CUE A",
+   "does": "Headphone cue deck A",
+   "x": 132.0,
+   "y": 84.5,
+   "w": 17.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 25
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fader",
+   "fig": "Volume fader",
+   "type": "fader",
+   "label": "VOLUME A",
+   "does": "Channel fader deck A",
+   "x": 136.5,
+   "y": 24.0,
+   "w": 8.0,
+   "h": 53.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 18
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch",
+   "fig": "Pitch Fader",
+   "type": "fader",
+   "label": "PITCH",
+   "does": "Tempo fader deck A",
+   "x": 13.5,
+   "y": 13.0,
+   "w": 8.0,
+   "h": 53.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-jog",
+   "fig": "Touch sensitive platter",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge deck A; touch is a hint wire",
+   "x": 33.5,
+   "y": 8.0,
+   "w": 63.0,
+   "h": 63.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-minus",
+   "fig": "Pitch Control",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "Momentary slow-down on deck A (hint)",
+   "x": 20.5,
+   "y": 82.5,
+   "w": 17.0,
+   "h": 8.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-plus",
+   "fig": "Pitch Control",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "Momentary speed-up on deck A (hint)",
+   "x": 46.0,
+   "y": 82.5,
+   "w": 17.0,
+   "h": 8.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play-toggle",
+   "fig": "Transport Control",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause deck B",
+   "x": 260.0,
+   "y": 77.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 39
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "Transport Control",
+   "type": "button",
+   "label": "CUE",
+   "does": "Set or jump to the cue point on deck B",
+   "x": 285.5,
+   "y": 77.5,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 40
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync-toggle",
+   "fig": "SYNC",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat-sync deck B to the other deck",
+   "x": 259.5,
+   "y": 49.5,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-1",
+   "fig": "Cue Buttons",
+   "type": "pad",
+   "label": "1",
+   "does": "Hot cue A on deck B",
+   "x": 259.0,
+   "y": 9.0,
+   "w": 16.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-2",
+   "fig": "Cue Buttons",
+   "type": "pad",
+   "label": "2",
+   "does": "Hot cue B on deck B",
+   "x": 259.0,
+   "y": 29.0,
+   "w": 16.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-load",
+   "fig": "Deck Load Buttons",
+   "type": "button",
+   "label": "LOAD B",
+   "does": "Load the browser selection to deck B",
+   "x": 233.0,
+   "y": 9.0,
+   "w": 16.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-ch-cue",
+   "fig": "CUE A/B",
+   "type": "button",
+   "label": "CUE B",
+   "does": "Headphone cue deck B",
+   "x": 232.5,
+   "y": 84.5,
+   "w": 17.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 41
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fader",
+   "fig": "Volume fader",
+   "type": "fader",
+   "label": "VOLUME B",
+   "does": "Channel fader deck B",
+   "x": 237.0,
+   "y": 24.0,
+   "w": 8.0,
+   "h": 53.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch",
+   "fig": "Pitch Fader",
+   "type": "fader",
+   "label": "PITCH",
+   "does": "Tempo fader deck B",
+   "x": 359.5,
+   "y": 13.0,
+   "w": 8.0,
+   "h": 53.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 32
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-jog",
+   "fig": "Touch sensitive platter",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge deck B; touch is a hint wire",
+   "x": 284.5,
+   "y": 8.0,
+   "w": 63.0,
+   "h": 63.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-minus",
+   "fig": "Pitch Control",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "Momentary slow-down on deck B (hint)",
+   "x": 318.0,
+   "y": 82.5,
+   "w": 17.0,
+   "h": 8.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 32
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-plus",
+   "fig": "Pitch Control",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "Momentary speed-up on deck B (hint)",
+   "x": 343.5,
+   "y": 82.5,
+   "w": 17.0,
+   "h": 8.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "master",
+   "fig": "MAIN LEVEL",
+   "type": "knob",
+   "label": "MAIN LEVEL",
+   "does": "Master output level",
+   "x": 162.5,
+   "y": 8.5,
+   "w": 11.0,
+   "h": 12.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 48
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "cue-level",
+   "fig": "Cue Volume",
+   "type": "knob",
+   "label": "CUE LEVEL",
+   "does": "Headphone cue level",
+   "x": 207.5,
+   "y": 8.5,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse",
+   "fig": "Navigation Control",
+   "type": "encoder",
+   "label": "BROWSE",
+   "does": "Scroll the track list",
+   "x": 184.5,
+   "y": 33.5,
+   "w": 12.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 50
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-left",
+   "fig": "Navigation Control",
+   "type": "button",
+   "label": "LEFT",
+   "does": "Browser left (hint)",
+   "x": 159.5,
+   "y": 34.5,
+   "w": 17.0,
+   "h": 10.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 48
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-right",
+   "fig": "Navigation Control",
+   "type": "button",
+   "label": "RIGHT",
+   "does": "Browser right (hint)",
+   "x": 205.0,
+   "y": 34.5,
+   "w": 17.0,
+   "h": 10.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "Cross Fader",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend deck A and deck B",
+   "x": 163.5,
+   "y": 68.0,
+   "w": 54.0,
+   "h": 17.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 64
+   },
+   "shift_midi": null
+  }
+ ]
+}

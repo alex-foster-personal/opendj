@@ -18,7 +18,7 @@ Heuristic (pure-function + deterministic):
    * rest -> unlabelled (empty string)
 6. Cap at ``max_cues_per_track``.
 
-Output: ``(private path)`` + a ``cue.proposal`` event
+Output: ``private-path-redacted`` + a ``cue.proposal`` event
 per track.  Read-only on audio files and RB / djay.
 """
 from __future__ import annotations

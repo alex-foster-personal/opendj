@@ -147,7 +147,7 @@ describe('rowFromListWire keeps analysis status for empty cells', () => {
 	});
 
 	// LIBUX-34. Mutation check: drop the bpm_method copy in rowFromListWire
-	// and this goes red. The API half is (private path)
+	// and this goes red. The API half is tests/webui/test_tracks_list_bpm_provenance.py
 	// and the hover half is bpm-cell-title.test.mjs.
 	it('carries beatgrid provenance from the list wire onto the row', () => {
 		const analyzed = {

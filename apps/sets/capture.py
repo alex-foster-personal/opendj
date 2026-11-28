@@ -8,7 +8,7 @@ Two backends, chosen by :func:`capture_backend`:
   * ``odj-audio`` (the Rust engine, built with feature ``device``): records
     16-bit PCM WAV segments through CoreAudio/WASAPI/ALSA. The installed app
     bundles it and no ffmpeg (decision #4766), so this is how REC records
-    there (``(private path)/*-set-recording-without-ffmpeg.md``).
+    there (``private-path-redacted/*-set-recording-without-ffmpeg.md``).
   * ``ffmpeg`` (AVFoundation, macOS only): MP3 segments. Used only when no
     capture-capable odj-audio is found, i.e. a checkout without a
     ``--features device`` build.

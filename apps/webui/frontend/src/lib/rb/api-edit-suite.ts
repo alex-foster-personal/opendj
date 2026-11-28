@@ -2,7 +2,7 @@
  * Typed fetch client for the edit-suite batch: find-and-replace, bulk-edit,
  * mytag-editor (issues #180, #178, #179). Kept in its own module rather
  * than api-rb.ts/api.ts - those are single-owner hotspot files for this
- * fan-out wave (see (private path)); this file is net-new
+ * fan-out wave (see private-path-redacted); this file is net-new
  * so it carries no lane-ownership risk.
  *
  * CONVERTED onto the generated OpenAPI client (`src/lib/api/client.ts`); the

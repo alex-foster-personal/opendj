@@ -29,7 +29,7 @@ function _deck(overrides = {}) {
 		playing: true,
 		beat_stamp: { kind: 'beatgrid', beat_index: 20, beat_n: 1, phase: 0 },
 		pitch: 1,
-		pitch_range: 8,
+		pitch_range: 10,
 		master_tempo_enabled: true,
 		key_sync_enabled: false,
 		quantize_enabled: true,

@@ -1,5 +1,6 @@
 /**
  * Plain-word job labels for the jobs drawer (src/lib/rb/job-labels.ts), issue #9655.
+ * Issue #15358 adds fallback, non-empty, and stability regressions below.
  * The drawer row test renders the real JobsDrawer through svelte/server.
  */
 import assert from 'node:assert/strict';
@@ -47,7 +48,7 @@ function engineRegisteredKinds() {
 		assert.ok(m, `constant ${name} not found`);
 		return m[1];
 	};
-	const app = read('apps/engine_core/app.py');
+	const app = read('apps/engine_core/app_jobs.py');
 	const setup = read('apps/engine_core/setup/jobs.py');
 	const sites = [...app.matchAll(/register_worker\((\w+)\.JOB_KIND/g)].map((m) => m[1]);
 	const moduleFor = {
@@ -56,7 +57,7 @@ function engineRegisteredKinds() {
 		anlz_cache_job: 'apps/analysis/anlz_cache_job.py'
 	};
 	const kinds = sites.map((alias) => {
-		assert.ok(moduleFor[alias], `unmapped register_worker alias ${alias} in app.py`);
+		assert.ok(moduleFor[alias], `unmapped register_worker alias ${alias} in app_jobs.py`);
 		return constant(read(moduleFor[alias]), 'JOB_KIND');
 	});
 	assert.match(setup, /register_worker\(SETUP_IMPORT_KIND,/);
@@ -83,6 +84,41 @@ test('every table label is plain words with no dots', () => {
 		const label = labels.jobDisplayLabel({ kind, payload: {} });
 		assert.notEqual(label, kind);
 		assert.doesNotMatch(label, /\./);
+	}
+});
+
+// Issue #15358 acceptance: fallback and punctuation regressions for jobDisplayLabel.
+test('dotted internal kind id never appears in the mapped visible fallback', () => {
+	for (const kind of labels.ENGINE_JOB_KINDS) {
+		assert.match(kind, /\./, `expected dotted internal id in fixture kind ${kind}`);
+		const payload = kind === 'setup.import-rekordbox' ? { mode: 'folder' } : {};
+		const visible = labels.jobDisplayLabel({ kind, payload });
+		assert.doesNotMatch(visible, /\./);
+		assert.notEqual(visible, kind);
+	}
+});
+
+test('unmapped kind with no display row keeps a non-empty visible fallback', () => {
+	const unknownKind = 'test.unknown-kind-15358';
+	const { result } = withConsoleErrors(() =>
+		labels.jobDisplayLabel({ kind: unknownKind, payload: {} })
+	);
+	assert.equal(result, unknownKind);
+	assert.ok(result.length > 0, 'fallback must remain non-empty when no label row exists');
+});
+
+test('known job visible label is stable across repeated jobDisplayLabel calls', () => {
+	for (const kind of labels.ENGINE_JOB_KINDS) {
+		const job = {
+			kind,
+			payload: kind === 'setup.import-rekordbox' ? { mode: 'rekordbox' } : {}
+		};
+		const first = labels.jobDisplayLabel(job);
+		const second = labels.jobDisplayLabel(job);
+		const third = labels.jobDisplayLabel(job);
+		assert.equal(second, first);
+		assert.equal(third, first);
+		assert.ok(first.length > 0);
 	}
 });
 

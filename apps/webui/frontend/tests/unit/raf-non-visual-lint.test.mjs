@@ -56,9 +56,30 @@ const ALLOWLIST = {
 		backstop: true,
 		why: 'position mirror for the native engine, read by AutoPlay, so it is backstopped'
 	},
-	'src/lib/ui/clamp-to-viewport.ts': { references: 2, why: 'popover placement after layout: paint only' },
-	'src/lib/player/io-device-test-audio.ts': { references: 2, why: 'Audio I/O input meter: samples the mic level only to paint the meter, nothing reads it' },
-	'src/lib/rb/performance-ipc.svelte.ts': { references: 1, why: 'preset settle poll: each frame wait is raced against a timer deadline, so it is bounded' },
+	'src/lib/ui/clamp-to-viewport.ts': {
+		references: 2,
+		why: 'popover placement after layout: paint only'
+	},
+	'src/lib/rb/set-replay-embed.svelte.ts': {
+		references: 2,
+		why: 'SETREC-17116 embed replay: repaints the deck/mixer view from the <audio> clock; a hidden tab misses frames only, the next frame paints from currentTime'
+	},
+	'src/lib/components/rb/link/link-phase-clock.svelte.ts': {
+		references: 2,
+		why: 'LINK-33: the Link phase meters light their beat cell; only the meters read it, a hidden tab shows none (PR #16134)'
+	},
+	'src/lib/rb/perfect-cursor.ts': {
+		references: 1,
+		why: "B2B peer cursor glide: paints the partner's pointer only; its fade runs on a timer (PR #16134)"
+	},
+	'src/lib/player/io-device-test-audio.ts': {
+		references: 2,
+		why: 'Audio I/O input meter: samples the mic level only to paint the meter, nothing reads it'
+	},
+	'src/lib/rb/performance-ipc.svelte.ts': {
+		references: 1,
+		why: 'preset settle poll: each frame wait is raced against a timer deadline, so it is bounded'
+	},
 	'src/lib/rb/performance-rescue-restore.svelte.ts': {
 		references: 4,
 		why: 'rescue decode poll: bounded by its ceiling timer, which re-reads the state itself'
@@ -82,7 +103,11 @@ function modulesUnder(dir) {
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const path = join(dir, entry.name);
 		if (entry.isDirectory()) found.push(...modulesUnder(path));
-		else if (/\.(ts|js|mjs)$/.test(entry.name) && !/\.(test|spec|stories)\.|\.d\.ts$/.test(entry.name)) found.push(path);
+		else if (
+			/\.(ts|js|mjs)$/.test(entry.name) &&
+			!/\.(test|spec|stories)\.|\.d\.ts$/.test(entry.name)
+		)
+			found.push(path);
 	}
 	return found;
 }
@@ -104,7 +129,12 @@ function countCalls(sourceText, name, fileName = 'module.ts') {
 	const source = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, false);
 	let count = 0;
 	const visit = (node) => {
-		if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name) count += 1;
+		if (
+			ts.isCallExpression(node) &&
+			ts.isIdentifier(node.expression) &&
+			node.expression.text === name
+		)
+			count += 1;
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
@@ -141,16 +171,36 @@ test('AUDIOLIVE-11 lint: the reference counter sees real calls and ignores comme
 		'	void raf;',
 		'}'
 	].join('\n');
-	assert.equal(countIdentifier(planted, FRAME_CLOCK), 2, 'if the counter does not find exactly the two real references then broken - every verdict below is unmeasured');
-	assert.equal(countIdentifier('export const quiet = 1;', FRAME_CLOCK), 0, 'control: a module with no reference reports none');
-	const imported = "import { createFrameBackstop } from './frame-backstop';\nexport const unused = 1;";
-	assert.equal(countCalls(imported, BACKSTOP), 0, 'if an import alone counts as a call then broken - a module could import the backstop, never arm it, and pass');
-	assert.equal(countCalls(`${imported}\ncreateFrameBackstop(() => null, () => {}).arm();`, BACKSTOP), 1, 'control: a real call is counted');
+	assert.equal(
+		countIdentifier(planted, FRAME_CLOCK),
+		2,
+		'if the counter does not find exactly the two real references then broken - every verdict below is unmeasured'
+	);
+	assert.equal(
+		countIdentifier('export const quiet = 1;', FRAME_CLOCK),
+		0,
+		'control: a module with no reference reports none'
+	);
+	const imported =
+		"import { createFrameBackstop } from './frame-backstop';\nexport const unused = 1;";
+	assert.equal(
+		countCalls(imported, BACKSTOP),
+		0,
+		'if an import alone counts as a call then broken - a module could import the backstop, never arm it, and pass'
+	);
+	assert.equal(
+		countCalls(`${imported}\ncreateFrameBackstop(() => null, () => {}).arm();`, BACKSTOP),
+		1,
+		'control: a real call is counted'
+	);
 });
 
 test('AUDIOLIVE-11 lint: the walk covers the source tree and finds the known frame loops', () => {
 	const { fileCount, references } = scan();
-	assert.ok(fileCount > 300, `if the walk sees only ${fileCount} modules then it is pointed at the wrong directory and proves nothing`);
+	assert.ok(
+		fileCount > 300,
+		`if the walk sees only ${fileCount} modules then it is pointed at the wrong directory and proves nothing`
+	);
 	assert.ok(
 		(references.get('src/lib/rb/audio-engine.svelte.ts') ?? 0) > 0,
 		'if the engine frame loop is not found then the scan is blind - an empty result would read as a clean tree'
@@ -177,7 +227,10 @@ test('AUDIOLIVE-11 lint: an allowlisted module holds exactly its recorded number
 	const { references } = scan();
 	const drifted = Object.entries(ALLOWLIST)
 		.filter(([file, entry]) => (references.get(file) ?? 0) !== entry.references)
-		.map(([file, entry]) => `${file}: recorded ${entry.references}, found ${references.get(file) ?? 0} (${entry.why})`);
+		.map(
+			([file, entry]) =>
+				`${file}: recorded ${entry.references}, found ${references.get(file) ?? 0} (${entry.why})`
+		);
 	assert.deepEqual(
 		drifted,
 		[],

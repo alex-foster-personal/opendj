@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557420,
+  "measured_with_pr": 557620,
+  "sha": "c6d6fb8cfc",
+  "date": "Fri 13 Nov 2026",
+  "reason": "PR #14791 / issue #10955 splits apps/webui/frontend/tests/e2e/support/deckload_fixture.py (Python only) and updates webkit-deckload-runway.test.mjs to read deckload_fixture_model.py; no src/ runtime change. CI bundle gate measured other-lazy gzip 557420 -> 557620 (+200 B), above the 128 B noise floor, without a charge file.",
+  "payback": "none planned; no product code on this surface; next main rebaseline folds the charge"
+}

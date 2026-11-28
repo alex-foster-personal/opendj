@@ -73,7 +73,7 @@ from apps.sync_hub import protocol
 #: capability token: NOT a wire change under the rule above, so no bump.
 #: Likewise identity_remap_pairs / identity_remaps_contradicted are optional,
 #: negotiated by identity-remap-precondition/v1 (#4192); no synced row changes.
-WIRE_VERSION: int = 10
+WIRE_VERSION: int = 12
 
 #: Row-shape fingerprint of every wire version that has shipped, oldest
 #: first. APPEND-ONLY: an entry is a fact about deployed peers, and rewriting
@@ -105,6 +105,10 @@ WIRE_FINGERPRINTS: dict[int, str] = {
     9: "4c0ec4f3a2c5a4ea",
     # v10: same row shape as v9; measured Fri 6 Nov 2026 after digest-set column order change.
     10: "8df043f1198e8763",
+    # v11: track_user_value, your own track field values (issue #7880).
+    11: "3def51be112f353c",
+    # v12: track_fields source CHECK gains 'virtualdj' (issue #15951, DJIMPORT-10056b).
+    12: "e8cd5990ba53480c",
 }
 
 #: Semantic contract ids keyed by wire version. Row-shape fingerprints cannot
@@ -118,6 +122,8 @@ WIRE_SEMANTIC_CONTRACTS: dict[int, str] = {
     8: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
     9: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
     10: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
+    11: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
+    12: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
 }
 
 #: 409 codes the gate answers with. SYNC_SCHEMA_VERSION is kept verbatim for

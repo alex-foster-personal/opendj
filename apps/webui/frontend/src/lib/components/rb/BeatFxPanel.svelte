@@ -19,6 +19,7 @@
 		beatFxQuantizeLamp,
 		beatFxTargetCommand,
 		beatFxTimeReadout,
+		beatFxTripletCommand,
 		beatFxXpadDown,
 		beatFxXpadMove,
 		beatFxXpadPosition,
@@ -92,14 +93,21 @@
 		<button
 			type="button"
 			aria-label="Beat back"
-			onclick={() => send(beatFxBeatStepCommand(view.beats, -1))}>&lt;</button
+			onclick={() => send(beatFxBeatStepCommand(view, -1))}>&lt;</button
 		>
 		<span>{beatFxDivisionLabel(view.beats)}</span>
 		<span class="dim">{beatFxTimeReadout(view)}</span>
 		<button
 			type="button"
 			aria-label="Beat forward"
-			onclick={() => send(beatFxBeatStepCommand(view.beats, 1))}>&gt;</button
+			onclick={() => send(beatFxBeatStepCommand(view, 1))}>&gt;</button
+		>
+		<button
+			type="button"
+			class:lit={view.triplet}
+			aria-pressed={view.triplet}
+			disabled={view.beats === null}
+			onclick={() => send(beatFxTripletCommand(view))}>TRIPLET</button
 		>
 	</div>
 	<div

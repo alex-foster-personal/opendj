@@ -5,7 +5,7 @@
 
 import type { DeckId } from '$lib/rb/deck-id';
 import type { CrossfaderAssign } from '$lib/rb/mixer-types';
-import type { PitchRange } from '$lib/player/constants';
+import { migrateStoredPitchRange, PITCH_RANGES, type PitchRange } from '$lib/player/constants';
 import type { KeySyncMode } from '$lib/player/key/camelot';
 import { isKeySyncMode } from '$lib/player/key/camelot';
 import { STEM_CONTROL_IDS } from '$lib/rb/stem-types';
@@ -15,7 +15,6 @@ export const PERFORMANCE_SESSION_STORAGE_KEY = 'mdt.rb.performance-session.v1';
 const SNAPSHOT_VERSION = 1;
 const DECK_IDS: DeckId[] = [1, 2, 3, 4];
 const STEM_CONTROLS = STEM_CONTROL_IDS;
-const PITCH_RANGES = new Set<PitchRange>([8, 16, 100]);
 const ASSIGNS = new Set<CrossfaderAssign>(['A', 'B', 'THRU']);
 
 export interface PerformanceSessionDeckSnapshot {
@@ -127,8 +126,9 @@ function _parseDeckSnapshot(raw: unknown): PerformanceSessionDeckSnapshot | null
 	}
 	const pitch = deck.pitch;
 	if (typeof pitch !== 'number' || !Number.isFinite(pitch)) return null;
-	const pitch_range = deck.pitch_range;
-	if (typeof pitch_range !== 'number' || !PITCH_RANGES.has(pitch_range as PitchRange)) return null;
+	// DECKCTL-16903: a snapshot saved with the retired 8% range loads as 10.
+	const pitch_range = migrateStoredPitchRange(deck.pitch_range);
+	if (pitch_range === null) return null;
 	for (const key of [
 		'quantize_enabled',
 		'beat_sync_enabled',
@@ -156,7 +156,7 @@ function _parseDeckSnapshot(raw: unknown): PerformanceSessionDeckSnapshot | null
 		stable_id,
 		position_ms: Math.round(position_ms),
 		pitch,
-		pitch_range: pitch_range as PitchRange,
+		pitch_range,
 		quantize_enabled: deck.quantize_enabled as boolean,
 		beat_sync_enabled: deck.beat_sync_enabled as boolean,
 		master_tempo_enabled: deck.master_tempo_enabled as boolean,
@@ -221,7 +221,7 @@ export function serializePerformanceSession(input: PerformanceSessionSnapshotInp
 		if (!Number.isFinite(deck.pitch)) {
 			throw new Error(`performance session snapshot: deck ${deckId} pitch must be finite`);
 		}
-		if (!PITCH_RANGES.has(deck.pitch_range)) {
+		if (!PITCH_RANGES.includes(deck.pitch_range)) {
 			throw new Error(`performance session snapshot: deck ${deckId} pitch_range invalid`);
 		}
 	}

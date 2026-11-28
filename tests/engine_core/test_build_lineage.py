@@ -14,6 +14,7 @@ Regression lines:
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -47,7 +48,10 @@ CONFIG = LineageConfig(
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
-        cwd=repo, check=True, capture_output=True, text=True,
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
 
 
@@ -71,7 +75,11 @@ def repo(tmp_path: Path) -> Path:
     _git(tmp_path, "init", "-q", "-b", "main")
     _commit(tmp_path, "m1")
     _commit(tmp_path, "m2")
-    for branch, files in (("af--set-rc", ["s1", "s2", "s3"]), ("af--b2b-link", ["b1", "b2"]), ("af--genre-keys", ["g1"])):
+    for branch, files in (
+        ("af--set-rc", ["s1", "s2", "s3"]),
+        ("af--b2b-link", ["b1", "b2"]),
+        ("af--genre-keys", ["g1"]),
+    ):
         _git(tmp_path, "switch", "-q", "-c", branch, "main")
         for name in files:
             _commit(tmp_path, name)
@@ -132,8 +140,15 @@ def test_a_build_that_drops_the_running_builds_commits_is_not_descended(repo: Pa
     """[if] genre-keys replaces a set-rc build [then] descent is false, 3 commits, from af--set-rc, [else stop]."""
     running = _git(repo, "rev-parse", "af--set-rc")
     dropped = _stamp(repo, "af--genre-keys", previous=running)
-    assert (dropped["descends_from_previous"], dropped["missing_commits"], dropped["missing_from"]) == (False, 3, "af--set-rc")
-    assert not_descended_warning(3, "af--set-rc") == "NOT DESCENDED FROM YOUR LAST BUILD: missing 3 commits from af--set-rc"
+    assert (dropped["descends_from_previous"], dropped["missing_commits"], dropped["missing_from"]) == (
+        False,
+        3,
+        "af--set-rc",
+    )
+    assert (
+        not_descended_warning(3, "af--set-rc")
+        == "NOT DESCENDED FROM YOUR LAST BUILD: missing 3 commits from af--set-rc"
+    )
     _git(repo, "switch", "-q", "af--set-rc")
     newer = _commit(repo, "s4")
     kept = _stamp(repo, newer, previous=running)
@@ -147,7 +162,9 @@ def test_unknowable_lineage_fails_loudly(repo: Path, tmp_path: Path) -> None:
     with pytest.raises(LineageError, match="not in this clone"):
         _stamp(repo, "main", previous="f" * 40)
     bad = tmp_path / "bad.json"
-    bad.write_text(json.dumps({"trunk": "main", "lines": [{"name": "main", "ref": "x", "color": "mauve"}], "palette": {}}))
+    bad.write_text(
+        json.dumps({"trunk": "main", "lines": [{"name": "main", "ref": "x", "color": "mauve"}], "palette": {}})
+    )
     with pytest.raises(LineageError, match="not in the palette"):
         load_lineage_config(bad)
 
@@ -174,17 +191,15 @@ def test_lineage_resolves_git_to_an_absolute_path() -> None:
 @pytest.mark.usefixtures("fresh_git_executable")
 def test_lineage_resolves_git_once_across_many_commands(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] lineage invokes multiple git commands [then] git is resolved once and reused, [else stop]."""
-    import apps.engine_core.build_lineage as build_lineage
-
-    real_which = build_lineage.shutil.which
+    real_which = shutil.which
     calls: list[str] = []
 
     def counting_which(name: str, *args: object, **kwargs: object) -> str | None:
         """Record each git lookup, then defer to the real resolver."""
         calls.append(name)
-        return real_which(name)
+        return real_which(name, *args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(build_lineage.shutil, "which", counting_which)
+    monkeypatch.setattr(shutil, "which", counting_which)
     previous = _git(repo, "rev-parse", "main")
     stamp = _stamp(repo, "af--set-rc", previous=previous)
     assert stamp["lines"], stamp

@@ -7,10 +7,11 @@ Rails:
   3. Typed confirm: user passed ``--i-understand-the-risks`` (flag_ok=True).
   4. Post-write verify: each track writer may ``verify_readback()`` after
      writing; on mismatch the session pauses and prompts continue/abort/skip.
-  5. Reversal script: emit ``(private path)/<ISO8601>/reverse.sh``
+  5. Reversal script: emit ``private-path-redacted/<ISO8601>/reverse.sh``
      incrementally as each track succeeds.
   6. Reason field: every write is tagged with a provenance string.
-  7. iCloud coherence (djay only): WAL mtime quiesce + ``brctl status``.
+  7. iCloud coherence (djay only): local regular-file readability check,
+     then WAL mtime quiesce + ``brctl status``.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from apps.shared import paths
 from apps.shared.rekordbox_writeback import require_writeback_enabled
 
 TargetName = Literal["rekordbox", "djay"]
@@ -41,7 +43,7 @@ class SafetyAbort(RuntimeError):
 # stamp (``require_writeback_plan``); CSV ``--bulk`` still uses the cautious
 # stamp (``require_cautious_before_bulk``).
 
-_ROLLOUT_STAMP_DIR = Path("(private path)")
+_ROLLOUT_STAMP_DIR = Path("private-path-redacted")
 
 
 def _rollout_stamp(writer: str) -> Path:
@@ -184,6 +186,30 @@ def brctl_status(path: Path) -> str:
         return ""
 
 
+def assert_djay_db_locally_readable(db_path: Path) -> None:
+    """Rail 7 pre-step (djay only): refuse missing or iCloud-placeholder DB paths."""
+    if not db_path.exists():
+        raise SafetyAbort(
+            f"djay library DB is not available locally at {db_path}: path is missing. "
+            "Ensure the djay MediaLibrary.db is downloaded on this Mac (iCloud "
+            '"Download Now" or "Keep on this Mac") and wait for sync to finish.'
+        )
+    if db_path.is_symlink() or not db_path.is_file():
+        raise SafetyAbort(
+            f"djay library DB at {db_path} is not a regular file; wait for iCloud "
+            "to finish downloading the library database."
+        )
+    try:
+        with db_path.open("rb") as fp:
+            fp.read(1)
+    except OSError as exc:
+        strerror = exc.strerror or str(exc)
+        raise SafetyAbort(
+            f"djay library DB at {db_path} is not readable ({strerror}): the file "
+            "may be an iCloud placeholder; download it locally and retry."
+        ) from exc
+
+
 def assert_icloud_quiesced(
     db_path: Path,
     *,
@@ -224,6 +250,22 @@ def require_typed_confirm(flag_ok: bool) -> None:
         raise SafetyAbort(
             "Typed confirm required. Pass --i-understand-the-risks to proceed."
         )
+
+
+def live_rb_db_path(live: bool, guard: Callable[[], object]) -> Path:
+    """Return the Rekordbox DB path a sync apply command will open.
+
+    ``live`` runs ``guard`` (the caller's write-back gate) and MUST resolve to
+    :data:`paths.REKORDBOX_LIVE_DB`; otherwise the working copy under ``data/``.
+    Shared by apply_analysis and apply_ratings (issue #16828); each keeps its own
+    ``require_writeback_enabled("<surface>")`` literal at its guard site and passes
+    it in, since tests/test_rekordbox_writeback_gate.py reads it there. The paths
+    are read at call time, so a monkeypatch on :mod:`apps.shared.paths` holds.
+    """
+    if live:
+        guard()
+        return paths.REKORDBOX_LIVE_DB
+    return paths.REKORDBOX_WORKING_DB
 
 
 @dataclass(slots=True)
@@ -292,6 +334,7 @@ class LiveWriteSession:
         else:
             assert_target_not_running(self.target)
         if self.target == "djay":
+            assert_djay_db_locally_readable(self.db_path)
             if self.icloud_gate_override is not None:
                 self.icloud_gate_override(self.db_path, self.wal_quiesce_seconds)
             else:
@@ -406,9 +449,11 @@ __all__ = [
     "SafetyAbort",
     "LiveWriteSession",
     "WriteRecord",
+    "assert_djay_db_locally_readable",
     "assert_icloud_quiesced",
     "assert_target_not_running",
     "backup_db",
+    "live_rb_db_path",
     "mark_cautious_success",
     "mark_writeback_plan",
     "require_cautious_before_bulk",

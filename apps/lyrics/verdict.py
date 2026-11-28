@@ -1,6 +1,6 @@
 """Stage-3 verdict: read the DIFF SHAPE between a lyric sheet and an ASR stream.
 
-Round-0 finding ((private path)): raw match rate alone must
+Round-0 finding (private-path-redacted): raw match rate alone must
 never be the verdict -- hard-for-Whisper songs (Quiero_y_Puedo) sit at 26% on
 a CORRECT sheet. So the classifier reads block structure from difflib opcodes
 and reserves explicit "unverifiable" and "wrong_song" verdicts, and every

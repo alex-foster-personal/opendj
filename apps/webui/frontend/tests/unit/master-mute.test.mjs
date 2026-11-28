@@ -280,8 +280,13 @@ test('every path to the destination runs through the mute gain and the room dela
 		topology.includes('masterDelay.connect(context.destination)'),
 		'if the room delay does not feed _ctx.destination then the speakers are dead'
 	);
+	// Issue #10095: the speakers take the master bus through the MONO / STEREO stage.
+	const stages = readSource('src/lib/rb/master-stages.ts');
 	assert.ok(
-		body.includes('wirePracticeBlendIntoMasterPath(_masterGain, _masterMuteGain, headphones)'),
+		stages.includes('buildMasterMonoStage(ctx, masterGain, prefs.master_mono)') &&
+			stages.includes('masterOut: monoStage.output') &&
+			body.includes('wireMasterStages({ ctx: _ctx, masterGain: _masterGain,') &&
+			body.includes('wirePracticeBlendIntoMasterPath(masterOut, _masterMuteGain, headphones)'),
 		'if the master bus does not feed the mute gain then the mute is out of the chain'
 	);
 	assert.ok(
@@ -333,10 +338,17 @@ test('every path to the destination runs through the mute gain and the room dela
 		[...topology.matchAll(new RegExp(`(\\w+)\\.connect\\(${target}[,)]`, 'g'))].map(
 			([, name]) => name
 		);
+	// Issue #16199: the multichannel paths add the Speakers room gain just ahead
+	// of the room delay, fed only by the muted master pair.
 	assert.deepEqual(
 		[...new Set(masterDelayFeeders)].sort(),
-		['masterMuteGain', 'roomMerger'],
+		['masterMuteGain', 'roomGain'],
 		'if anything reaches the room delay without passing the mute gain then ?muted=1 plays out loud'
+	);
+	assert.deepEqual(
+		[...new Set(feedersOf('roomGain'))].sort(),
+		['masterMuteGain', 'roomMerger'],
+		'if anything feeds the Speakers room gain without passing the mute gain then ?muted=1 plays out loud'
 	);
 	assert.deepEqual([...new Set(feedersOf('roomMerger'))], ['mutedSplitter']);
 	assert.deepEqual([...new Set(feedersOf('mutedSplitter'))], ['masterMuteGain']);

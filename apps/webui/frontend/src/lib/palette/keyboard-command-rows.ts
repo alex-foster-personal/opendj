@@ -57,6 +57,11 @@ function keyboardCommandSection(listing: KeyboardCommandListing): string {
 
 //----- rows
 
+/** Every command id Cmd K offers: the handle's listed ids plus the hand-written palette rows (#14705). */
+export function cmdkCommandIds(runner: Pick<KeyboardAgentHandle, 'list'>): string[] {
+	return [...new Set([...HAND_WRITTEN_IDS, ...runner.list().map((listing) => listing.id)])];
+}
+
 /** One bar row per listed keyboard command not already covered by a hand-written or `existing` row. */
 export function keyboardCommandRows(
 	runner: KeyboardCommandRunner | null,

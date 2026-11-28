@@ -28,6 +28,8 @@ export interface ShellHealthSnapshot {
 	lock_port: number | null;
 	exit_code: number | null;
 	reason: string | null;
+	/** Engine `version` from loopback GET /api/v1/health, when present and valid. */
+	engine_version: string | null;
 }
 
 export const DEFAULT_SNAPSHOT: ShellHealthSnapshot = {
@@ -36,8 +38,18 @@ export const DEFAULT_SNAPSHOT: ShellHealthSnapshot = {
 	lock_pid: null,
 	lock_port: null,
 	exit_code: null,
-	reason: null
+	reason: null,
+	engine_version: null
 };
+
+/** Accept only a non-empty string `version` field on a JSON object; never coerce other types. */
+export function coerceEngineVersionFromHealthJson(parsed: unknown): string | null {
+	if (typeof parsed !== 'object' || parsed === null) return null;
+	const version = (parsed as { version?: unknown }).version;
+	if (typeof version !== 'string') return null;
+	const trimmed = version.trim();
+	return trimmed === '' ? null : trimmed;
+}
 
 export class ShellHealthServer {
 	private snapshot: ShellHealthSnapshot = { ...DEFAULT_SNAPSHOT };

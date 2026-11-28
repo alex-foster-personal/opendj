@@ -60,7 +60,7 @@ from scripts.ci_plan_sources import (
 
 SCOPES_FILE = CONFIG_PATH.relative_to(REPO).as_posix()
 ALWAYS_RUN_FILE = "ci/pr-always-run.txt"
-#: What a tree read needs to spell ((private path) holds
+#: What a tree read needs to spell (private-path-redacted holds
 #: this to its detector's vocabulary): a `git ls-files`, or an os/glob/pathlib listing call.
 LISTING_TOKENS: tuple[str, ...] = ("ls-files", "rglob", "glob", "walk", "iterdir", "listdir", "scandir")
 
@@ -75,7 +75,7 @@ class DerivedGuard:
 
 
 DEPENDENTS = DerivedGuard(
-    "(private path)",
+    "private-path-redacted",
     "scope dependents in ci/test-scopes.yml",
     "uv run --no-sync python -m scripts.pre_push_guards write-dependents && git add ci/test-scopes.yml",
 )
@@ -85,7 +85,7 @@ CARRY_PATHS = DerivedGuard(
     "uv run --no-sync python -m scripts.pre_push_guards write-carry-paths && git add ci/test-scopes.yml",
 )
 INDEX_READERS = DerivedGuard(
-    "(private path)",
+    "private-path-redacted",
     "index readers in ci/pr-always-run.txt",
     "add each module the guard names to ci/pr-always-run.txt, or excuse it in its KEPT_OFF_THE_LIST",
 )

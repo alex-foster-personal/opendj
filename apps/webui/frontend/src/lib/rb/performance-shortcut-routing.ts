@@ -2,10 +2,10 @@ import { isTextEntryTarget } from '$lib/keyboard/text-entry-target';
 import type { HotCueSlot } from '$lib/rb/hot-cue-types';
 import { resolveCommentPinHotkey } from './comment-pin-hotkey-routing';
 import { isLibraryTrackListTarget } from './library-track-list-target';
-import { isNativeInteractiveTarget } from './performance-hotkeys-target';
+import { isNativeSpaceTarget, isNativeInteractiveTarget } from './performance-hotkeys-target';
 import type { DeckId } from '$lib/player/constants';
-import type { TempoKeyAction } from './tempo-keys';
 import type { SelectorCommandId, SelectorLeafCommandId } from '$lib/keyboard/command-registry';
+import type { TempoKeyAction } from './tempo-keys';
 import {
 	isForwardedSelectorKey,
 	isSelectorLeafActivation,
@@ -117,7 +117,9 @@ const SELECTOR_LETTERS: Readonly<Record<string, SelectorCommandId>> = {
 };
 
 /**
- * #9395: W A S D / E / Q drive the keyboard selector and Esc clears it. The library keeps
+ * #9395 / #12266: W A S D / E / Q drive the keyboard selector and Esc clears it. A11Y-02:
+ * yield the same way as other global shortcuts: text entry and native interactive controls
+ * keep their keys; inert page chrome may route selector chords. The library keeps
  * its own W/S row keys while the selection is in it, and all of W A S D while no selection
  * exists and the key comes from inside the library, so its A/D zone keys still work there.
  */
@@ -126,7 +128,11 @@ function selectorAction(
 	context: PerformanceShortcutContext
 ): PerformanceShortcutAction | null {
 	const active = context.selectorActive === true;
-	if (e.key === 'Escape') return active ? { kind: 'selector-clear' } : null;
+	if (e.key === 'Escape') {
+		if (!active) return null;
+		if (isTextEntryTarget(e.target) || _isFocusedNativeControl(e.target)) return null;
+		return { kind: 'selector-clear' };
+	}
 	// #14522: Shift+Enter on a selected leaf is a Shift+click; every other Shift key passes.
 	const leafCommand = selectorLeafKeyCommand(e, context);
 	if (leafCommand !== null)
@@ -135,6 +141,7 @@ function selectorAction(
 	if (e.key.length !== 1) return null;
 	const command = SELECTOR_LETTERS[e.key.toLowerCase()];
 	if (command === undefined) return null;
+	if (isTextEntryTarget(e.target) || _isFocusedNativeControl(e.target)) return null;
 	const rows = command === 'selector.move.up' || command === 'selector.move.down';
 	const columns = command === 'selector.move.left' || command === 'selector.move.right';
 	if (active && rows && context.selectorInLibrary === true) return null;
@@ -144,6 +151,9 @@ function selectorAction(
 
 /** A popup (menu, listbox, dialog) owns Enter and the arrows while focus is inside it. */
 const POPUP_SELECTOR = '[role="menu"], [role="listbox"], [role="dialog"], dialog';
+
+/** #15790: the open Cmd-K bar owns every key typed on its own controls (chips, picker rows). */
+const COMMAND_BAR_SELECTOR = '[data-testid="command-bar"]';
 
 /**
  * #13708: Enter and the arrows go to the selected selector leaf, never while the selection is
@@ -187,15 +197,22 @@ function _insidePopup(target: EventTarget | null): boolean {
 	return typeof el?.closest === 'function' && el.closest(POPUP_SELECTOR) !== null;
 }
 
+/** Duck-typed like _insidePopup, so the router also runs where there is no DOM. */
+function _insideCommandBar(target: EventTarget | null): boolean {
+	const el = target as { closest?: (selector: string) => unknown } | null;
+	return typeof el?.closest === 'function' && el.closest(COMMAND_BAR_SELECTOR) !== null;
+}
+
 /** Pure routing for /performance global shortcuts; null means leave the event alone. */
 export function resolvePerformanceShortcutAction(
 	e: PerformanceShortcutKeyEvent,
 	context: PerformanceShortcutContext = {}
 ): PerformanceShortcutAction | null {
+	if (_insideCommandBar(e.target)) return null;
 	if (e.code === 'Space' || e.key === ' ') {
 		// Focused controls own Space activation; page chrome keeps transport.
 		if (isTextEntryTarget(e.target)) return null;
-		if (isNativeInteractiveTarget(e.target)) return null;
+		if (isNativeSpaceTarget(e.target)) return null;
 		if (e.metaKey || e.ctrlKey) {
 			if (e.altKey) return null;
 			return { kind: 'space', quantize: true };
@@ -204,6 +221,9 @@ export function resolvePerformanceShortcutAction(
 		return { kind: 'space', quantize: false };
 	}
 	if (e.key === 'm' || e.key === 'M') {
+		// Match Space: focused native controls own letter keys too, while track rows
+		// and range sliders remain page chrome for performance shortcuts.
+		if (isNativeSpaceTarget(e.target)) return null;
 		return resolveCommentPinHotkey({
 			key: e.key,
 			target: e.target,

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 56800,
+  "measured_with_pr": 57047,
+  "sha": "aaa13816c3",
+  "date": "Wed 25 Nov 2026",
+  "reason": "PR #16968 adds the rules-first action classifier and alternative-coloured buttons to the OJ panel; CI measured +247 B gzip on ai-sidebar (56800 -> 57047) over main, ceiled to 1 KiB with room for a different runner.",
+  "payback": "none planned; the growth is this PR's own classifier UI on this surface"
+}

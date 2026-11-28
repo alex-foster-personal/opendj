@@ -6,6 +6,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 
 def chunked(ids: list[str], size: int) -> Iterator[list[str]]:
@@ -14,7 +15,7 @@ def chunked(ids: list[str], size: int) -> Iterator[list[str]]:
         yield ids[start : start + size]
 
 
-def json_list_column(row: sqlite3.Row, column: str) -> list:
+def json_list_column(row: sqlite3.Row, column: str) -> list[Any]:
     """Decode a JSON list column from a sqlite row."""
     return json.loads(row[column])
 

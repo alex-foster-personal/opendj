@@ -9,17 +9,28 @@ Used by ``python -m apps.vocals from-stems``.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
+import os
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from stat import S_IFMT, S_ISREG
 from types import ModuleType
 from typing import Any
 
 import numpy as np
 
-from apps.stems.artifacts import StemBundle, load_stem_bundle
+from apps.stems.artifacts import (
+    StemArtifactError,
+    StemBundle,
+    StemBundleNotFoundError,
+    load_stem_bundle,
+)
+from apps.shared.cheap_content_fp import content_fp_from_path
+from apps.stems.bundle_lock import held_for_read
+from apps.vocals import attempts as vattempts
 from apps.vocals import cache as vcache
 
 _WORKER_PATH: Path = (
@@ -46,7 +57,9 @@ def bundle_stem_identity(bundle: StemBundle) -> str:
     """sha256 identity of the GENERATED STEMS themselves: manifest.json's own
     bytes (model name/version, layout, source provenance, the part->file
     mapping) plus each part file's ``(part, filename, size, mtime_ns)`` from
-    a ``stat()`` call.
+    a ``stat()`` call, plus a cheap ``content_fp`` (blake2b over size and the
+    first and last 64 KiB) when a coarse filesystem clock leaves size and
+    mtime_ns unchanged across a real re-render.
 
     Distinct from ``bundle.manifest.source.sha256``, which identifies only
     the ORIGINAL track and stays fixed across every re-separation of it: a
@@ -57,31 +70,210 @@ def bundle_stem_identity(bundle: StemBundle) -> str:
     verdict or a cached coverage number computed from stems that no longer
     exist on disk. This identity changes whenever any of those does.
 
-    Deliberately audio-free: it never reads or hashes the stem audio bytes
-    themselves (that would mean re-reading gigabytes of audio on every
-    library scan) -- only ``manifest.json`` (small, already touched at load
-    time) plus one cheap filesystem ``stat()`` per part.
-
-    Accepted caveat: this cannot detect a part rewritten with byte-identical
-    content at a preserved mtime (a deliberately adversarial case), and DOES
-    force a harmless recompute for a part merely touched/copied without its
-    content changing. Neither is silent data loss -- at worst an extra
-    recompute, the same trust boundary every other filesystem-derived signal
-    in this module already accepts.
+    Deliberately not a full-file hash: ``content_fp`` samples at most 128 KiB
+    per part so library scans stay cheap. Accepted caveat: a change confined
+    to the unsampled middle of a part larger than 128 KiB can collide (same
+    rule as ``apps.vocals.cache.audio_signature``). A part merely touched or
+    copied without its content or mtime changing may force a harmless
+    recompute when mtime does move.
     """
     manifest_path = next(iter(bundle.files.values())).parent / "manifest.json"
     hasher = hashlib.sha256(manifest_path.read_bytes())
     for part in bundle.parts:
         file_path = bundle.files[part]
-        info = file_path.stat()
-        hasher.update(
-            f"\0{part}:{file_path.name}:{info.st_size}:{info.st_mtime_ns}".encode()
-        )
+        hasher.update(_part_identity(part, file_path, file_path.stat()).encode())
     return hasher.hexdigest()
+
+
+def _part_identity(part: str, file_path: Path, info: os.stat_result) -> str:
+    """What one part adds to :func:`bundle_stem_identity`: stat and ``content_fp`` of a regular file, else its type alone.
+
+    Opening a FIFO with no writer blocks forever, and a FIFO's size and mtime
+    move with every write through it without the part having been replaced,
+    so a part that is not a regular file is never opened and its size and
+    mtime are not read: it contributes ``not-a-regular-file:<type bits>``,
+    which no regular part's line can equal, so a part swapped to or from a
+    non-regular file still moves the identity. ``info`` comes from
+    ``Path.stat()``, which follows symlinks, so a symlink to a regular part
+    is fingerprinted as before.
+    """
+    if not S_ISREG(info.st_mode):
+        return f"\0{part}:{file_path.name}:not-a-regular-file:{S_IFMT(info.st_mode):o}"
+    content_fp = content_fp_from_path(file_path, size=info.st_size)
+    return f"\0{part}:{file_path.name}:{info.st_size}:{info.st_mtime_ns}\0{part}:content_fp:{content_fp}"
+
+
+#: Decodes :func:`write_from_bundle` makes of a bundle that keeps being
+#: replaced under it before it reports the track as failed.
+GENERATION_ATTEMPTS: int = 3
+
+
+class BundleChangedError(RuntimeError):
+    """The bundle was replaced while its parts were being decoded."""
+
+
+def _generation_marks(bundle: StemBundle) -> tuple[tuple[int, ...], ...]:
+    """The bundle directory's (device, inode, ctime) and each part's (device, inode).
+
+    Every swap renames a whole directory in or out, which moves the
+    directory's ctime even when the one swapped back is the original (a
+    rollback A -> B -> A), and puts new part inodes at the canonical paths;
+    the identity alone, sizes and mtimes, comes back unchanged after such a
+    round trip (Sol on #6820). Part ctimes are left out: pinning a part
+    with a hard link (apps.stems.stem_waveform) moves them without changing
+    a byte.
+    """
+    directories = {path.parent for path in bundle.files.values()}
+    marks: list[tuple[int, ...]] = []
+    for directory in sorted(directories):
+        stat = directory.stat()
+        marks.append((stat.st_dev, stat.st_ino, stat.st_ctime_ns))
+    for part in sorted(bundle.files):
+        stat = bundle.files[part].stat()
+        marks.append((stat.st_dev, stat.st_ino))
+    return tuple(marks)
+
+
+def generation_marks_record(bundle: StemBundle) -> list[list[int]]:
+    """:func:`_generation_marks` as JSON lists, the form a vocal-cache entry records.
+
+    A cache entry stands in for a decode only while the bundle on disk is the
+    generation it was decoded from, and :func:`bundle_stem_identity` alone
+    cannot tell a same-codec republish on a coarse clock from its predecessor
+    (Codex on #6821). Device and inode numbers are local to one machine, so
+    an entry carried to another never matches there and is recomputed.
+    """
+    return [list(mark) for mark in _generation_marks(bundle)]
+
+
+def _generation_held(bundle: StemBundle) -> tuple[str, tuple[tuple[int, ...], ...]] | None:
+    """``bundle``'s identity and generation marks on disk now; None once it is gone. Call under its lock."""
+    try:
+        return bundle_stem_identity(bundle), _generation_marks(bundle)
+    except OSError:
+        return None
+
+
+def _generation_now(data_dir: Path, stable_id: str, bundle: StemBundle) -> tuple[str, tuple[tuple[int, ...], ...]] | None:
+    """``bundle``'s identity and generation marks on disk now, under its lock; None once it is gone."""
+    with held_for_read(data_dir, stable_id):
+        return _generation_held(bundle)
+
+
+def _pin_generation(
+    data_dir: Path, stable_id: str, bundle: StemBundle, identity: str
+) -> tuple[Path | None, StemBundle, tuple[str, tuple[tuple[int, ...], ...]], dict[str, Any] | None]:
+    """Under the lock: prove ``bundle`` is at ``identity``, record its marks, and pin its parts.
+
+    Returns the pin directory, the bundle to decode (its parts' links), the
+    identity and marks the pinned decode re-checks, and None. When the parts
+    could not be linked it decodes them there, still under the lock, and
+    returns no pin directory and that result (Codex P1 on #6821).
+    """
+    from apps.stems.stem_waveform import pin_files
+
+    with held_for_read(data_dir, stable_id):
+        try:
+            before = bundle_stem_identity(bundle), _generation_marks(bundle)
+        except OSError as exc:
+            raise BundleChangedError(f"stem bundle for {stable_id!r} was replaced before its decode") from exc
+        if before[0] != identity:
+            raise BundleChangedError(f"stem bundle for {stable_id!r} was replaced before its decode")
+        parts = sorted(bundle.files)
+        scratch, pinned = pin_files([bundle.files[part] for part in parts])
+        if scratch is None:
+            return None, bundle, before, derive_worker_result(bundle, identity=before[0])
+    files = {part: pinned[bundle.files[part]] for part in parts}
+    return scratch, dataclasses.replace(bundle, files=files), before, None
+
+
+def derive_from_generation(
+    data_dir: Path,
+    stable_id: str,
+    bundle: StemBundle,
+    identity: str,
+    publish: Callable[[dict[str, Any]], Any] | None = None,
+) -> Any:
+    """Decode ``bundle`` outside its lock, proving every part came from ``identity``.
+
+    The parts are decoded one after another, so a swap landing between two
+    of them would mix generations (Codex on #6820). Holding the bundle lock
+    for the whole decode prevented that, but made every hydrate and publish
+    of an id sharing its stripe wait out the decode (Codex on #6821). So
+    under the lock the bundle must still be at ``identity``
+    (:func:`bundle_stem_identity`, taken by the caller), and every part is
+    hard-linked into a pin directory (``stem_waveform.pin_files``); the
+    decode reads the links without the lock. A swap renames the canonical
+    paths away, but each link keeps naming the inode the lock saw, so the
+    decode reads that generation and no other, even one swapped out and
+    back with the same identity on a platform whose change time cannot tell
+    (Windows reports the creation time; Codex on #6820). Where the parts
+    cannot be linked (a volume without hard links, such as exFAT), the decode
+    holds the lock, as it did before pinning: the marks alone cannot keep a
+    swap out and back from mixing two generations there (Codex P1 on #6821).
+
+    After a pinned decode the generation marks (:func:`_generation_marks`)
+    are compared under the lock: different, a newer generation has landed
+    and the result is discarded with :class:`BundleChangedError`, so the
+    caller decodes that one. A round trip back to the same generation that
+    the marks cannot see leaves that generation's own result, which is
+    still current. A decode that fails on a bundle still at that generation
+    raises its own error.
+
+    ``publish``, when given, is called with the result under the same lock
+    hold as that last check, and its return value is returned: a writer that
+    replaced the bundle after the check and before a separate publish would
+    leave a vocal-cache entry naming the old generation for the new stems,
+    which readers validate by source audio alone (Codex P1 on #6820). A
+    decode that ran under the lock (no hard links) is checked the same way.
+    """
+    from apps.stems.stem_waveform import remove_waveform_pins
+
+    scratch, source, before, unpinned = _pin_generation(data_dir, stable_id, bundle, identity)
+    if unpinned is not None:
+        result = unpinned    # decoded under the lock: nothing could be pinned
+    else:
+        try:
+            result = derive_worker_result(source, identity=before[0])
+        except Exception as exc:
+            if _generation_now(data_dir, stable_id, bundle) != before:
+                raise BundleChangedError(f"stem bundle for {stable_id!r} was replaced mid-decode") from exc
+            raise
+        finally:
+            if scratch is not None:
+                remove_waveform_pins(scratch)
+    with held_for_read(data_dir, stable_id):
+        if _generation_held(bundle) != before:
+            raise BundleChangedError(f"stem bundle for {stable_id!r} was replaced mid-decode")
+        stamped = _stamped(result, before)
+        return stamped if publish is None else publish(stamped)
+
+
+def _stamped(result: dict[str, Any], generation: tuple[str, tuple[tuple[int, ...], ...]]) -> dict[str, Any]:
+    """``result`` with the generation marks its decode was proven against, for the cache entry."""
+    params = {**result["params"], "bundle_generation_marks": [list(mark) for mark in generation[1]]}
+    return {**result, "params": params}
 
 
 def stems_dir(data_dir: Path) -> Path:
     return data_dir / "state" / "stems"
+
+
+def loadable_bundle_ids(
+    stable_ids: Iterable[str],
+    *,
+    stems_dir: Path,
+    roots: Sequence[Path] | None = None,
+) -> set[str]:
+    """``stable_ids`` that currently have a loadable bundle. Probe only these ids."""
+    out: set[str] = set()
+    for sid in stable_ids:
+        try:
+            load_stem_bundle(sid, stems_dir=stems_dir, roots=roots)
+        except (StemBundleNotFoundError, StemArtifactError):
+            continue
+        out.add(sid)
+    return out
 
 
 def list_bundle_ids(root: Path) -> list[str]:
@@ -128,13 +320,21 @@ def _rms_envelope(mono: np.ndarray, sr: int, hop_s: float) -> list[float]:
         raise RuntimeError(f"audio shorter than one hop ({hop} frames @ {sr} Hz)")
     framed = mono[: n * hop].reshape(n, hop)
     # Contract the two views directly instead of materialising ``framed *
-    # framed``. This avoids allocating an intermediate square matrix.
+    # framed``.  On a real 7m19s, 44.1kHz library track this reduced the hot
+    # path's median from 5.9ms to 5.1ms and its Python-tracked peak temporary
+    # from 77.6MB to 0.1MB.  A Numba trial was slower single-threaded and its
+    # 2.27s cold JIT cost dominates this per-track operation.
     power = np.einsum("ij,ij->i", framed, framed, optimize=False) / hop
     return np.sqrt(power).astype(np.float64).tolist()
 
 
-def derive_worker_result(bundle: StemBundle) -> dict[str, Any]:
-    """Build a vocal-cache worker-result dict from a validated stem bundle."""
+def derive_worker_result(bundle: StemBundle, *, identity: str | None = None) -> dict[str, Any]:
+    """Build a vocal-cache worker-result dict from a validated stem bundle.
+
+    ``identity`` is the bundle's :func:`bundle_stem_identity` when the
+    caller already proved it, as :func:`derive_from_generation` does for a
+    bundle whose parts are read through pin links (no manifest beside them).
+    """
     w = _worker_mod()
     hop_s = float(w.HOP_S)
     monos: dict[str, np.ndarray] = {}
@@ -194,7 +394,7 @@ def derive_worker_result(bundle: StemBundle) -> dict[str, Any]:
             # apps.lyrics.library_verdicts._cached_coverage_pct) must require
             # both fields to match the ON-DISK bundle, not just duration.
             "bundle_layout": bundle.layout,
-            "bundle_stem_sha256": bundle_stem_identity(bundle),
+            "bundle_stem_sha256": bundle_stem_identity(bundle) if identity is None else identity,
         },
         "timings": {"derive_s": round(derive_s, 3)},
         **payload,
@@ -209,14 +409,32 @@ def write_from_bundle(
     stems_root: Path | None = None,
     stem_roots: Sequence[Path] | None = None,
 ) -> dict[str, Any]:
-    """Derive regions from stems and publish a vocal-cache entry."""
+    """Derive regions from stems and publish a vocal-cache entry.
+
+    A published entry supersedes the track's failed-attempt record, so the
+    record is cleared here. A request refused for a missing bundle is not an
+    attempt and leaves it alone.
+    """
     if stems_root is not None and stem_roots is not None:
         raise ValueError("stems_root and stem_roots are mutually exclusive")
     root = stems_root if stems_root is not None else stems_dir(data_dir)
-    bundle = load_stem_bundle(stable_id, stems_dir=root, roots=stem_roots)
-    result = derive_worker_result(bundle)
-    return vcache.write_entry(
-        vcache.cache_path(data_dir, stable_id),
-        result,
-        audio_path,
-    )
+    for attempt in range(GENERATION_ATTEMPTS):
+        with held_for_read(data_dir, stable_id):
+            bundle = load_stem_bundle(stable_id, stems_dir=root, roots=stem_roots)
+            identity = bundle_stem_identity(bundle)
+        try:
+            # Published under the lock that proves the generation it names
+            # (Codex P1 on #6820).
+            entry = derive_from_generation(
+                data_dir,
+                stable_id,
+                bundle,
+                identity,
+                publish=lambda result: vcache.write_entry(vcache.cache_path(data_dir, stable_id), result, audio_path),
+            )
+            break
+        except BundleChangedError:
+            if attempt == GENERATION_ATTEMPTS - 1:
+                raise
+    vattempts.clear_failure(data_dir, stable_id)
+    return entry

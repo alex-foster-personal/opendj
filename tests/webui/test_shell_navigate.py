@@ -17,7 +17,9 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
+@pytest.mark.requirement("PLATFORM-14737")
 def test_post_navigate_accepts_performance_route() -> None:
+    """[if] a supported performance route is requested [then] navigate accepts 202 with an id, [else stop]."""
     with _client() as client:
         response = client.post("/api/v1/shell/navigate", json={"route": "/performance"})
 
@@ -79,6 +81,20 @@ def test_last_post_wins_pending_slot() -> None:
     assert pending.json()["pending"]["route"] == "/performance/preload1"
 
 
+@pytest.mark.requirement("PLATFORM-14737")
+def test_unsupported_shell_route_returns_typed_refusal() -> None:
+    """[if] a caller requests an unsupported shell route [then] the API returns typed 422 refusal, [else stop]."""
+    with _client() as client:
+        response = client.post("/api/v1/shell/navigate", json={"route": "/library"})
+        pending = client.get("/api/v1/shell/navigate/pending")
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert isinstance(detail, str) and detail
+    assert "performance" in detail
+    assert pending.json() == {"pending": None}
+
+
 @pytest.mark.parametrize(
     "route",
     [
@@ -113,3 +129,53 @@ def test_shell_navigate_then_mirror_open_integration() -> None:
     assert acked.status_code == 200
     assert mirror.status_code == 200
     assert mirror.json()["client_open"] is True
+
+
+@pytest.mark.requirement("PLATFORM-14738")
+def test_shell_poll_emits_pending_route_for_attached_consumer() -> None:
+    """[if] route posted with shell polling [then] pending event carries that route, [else stop]."""
+    route = "/performance/preload1"
+    with _client() as client:
+        posted = client.post("/api/v1/shell/navigate", json={"route": route})
+        event = client.get("/api/v1/shell/navigate/pending")
+
+    assert posted.status_code == 202
+    body = posted.json()
+    assert body["accepted"] is True
+    pending = event.json()
+    assert pending == {
+        "pending": {"id": body["id"], "route": route},
+    }
+
+
+@pytest.mark.requirement("PLATFORM-14738")
+def test_pending_poll_reports_null_when_no_navigation_queued() -> None:
+    """[if] no shell client is attached [then] pending poll reports pending null, [else stop]."""
+    with _client() as client:
+        response = client.get("/api/v1/shell/navigate/pending")
+
+    assert response.status_code == 200
+    assert response.json() == {"pending": None}
+
+
+@pytest.mark.requirement("PLATFORM-14738")
+def test_second_navigate_post_emits_new_pending_event() -> None:
+    """[if] a second route request follows [then] pending event is new not a replay, [else stop]."""
+    with _client() as client:
+        first = client.post("/api/v1/shell/navigate", json={"route": "/performance"})
+        first_event = client.get("/api/v1/shell/navigate/pending").json()["pending"]
+        second = client.post(
+            "/api/v1/shell/navigate",
+            json={"route": "/performance/preload1"},
+        )
+        second_event = client.get("/api/v1/shell/navigate/pending").json()["pending"]
+
+    assert first.status_code == second.status_code == 202
+    assert first_event["id"] == first.json()["id"]
+    assert second_event["id"] == second.json()["id"]
+    assert first_event["id"] != second_event["id"]
+    assert second_event == {
+        "id": second.json()["id"],
+        "route": "/performance/preload1",
+    }
+    assert first_event["route"] != second_event["route"]

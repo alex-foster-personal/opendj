@@ -35,7 +35,7 @@ substitute, so the mp3 rung-1/rung-2 bitrate-ladder retry
 takes the numpy [channels, frames] array ``worker._tensor_to_numpy``
 produces from a Demucs tensor, so it runs here on a real numpy array with no
 stand-in for a tensor (Codex P1 on #6820); torch stays out of this repo's
-venv per (private path).
+venv per private-path-redacted.
 A real Demucs tensor from ``write_bundle``'s own GPU/torch inference path is
 UNAVAILABLE at this test layer by the same rule (no torch/demucs in the repo
 venv, ever) -- this suite has never claimed to exercise that half, and
@@ -296,6 +296,151 @@ def test_flac_schema_v3_manifest_round_trips_through_real_reader(tmp_path: Path)
     )
 
 
+@pytest.mark.requirement("STEM-8231")
+@pytest.mark.requires_audio_stack
+def test_legacy_v3_manifest_without_quality_still_loads(tmp_path: Path) -> None:
+    """[if] an old v3 manifest lacks quality blocks [then] loading stays compatible, [else stop]."""
+    part_bytes, _ = worker._encode_stem_part(
+        _silence_tensor(),
+        SAMPLE_RATE,
+        codec="mp3",
+        part="vocals",
+        mp3_settings=None,
+        source_bytes=1_000_000,
+        source_kbps=256.0,
+        out_path=tmp_path / "legacy.mp3",
+    )
+    root = _write_stub_bundle(tmp_path, "legacy-v3", ext=".mp3", codec="mp3", part_bytes=part_bytes)
+    manifest_path = root / "legacy-v3" / "manifest.json"
+    before = manifest_path.read_bytes()
+
+    bundle = load_stem_bundle("legacy-v3", roots=[root])
+    assert bundle.layout == "demucs4"
+    assert bundle.media_type == "audio/mpeg"
+    assert json.loads(before)["source"].get("quality") is None
+    assert "stem_quality" not in json.loads(before)
+    assert manifest_path.read_bytes() == before
+
+    enriched = json.loads(before)
+    from apps.stems.artifact_quality import read_audio_quality
+
+    source_quality = read_audio_quality(root / "legacy-v3" / "vocals.mp3")
+    enriched["source"]["quality"] = source_quality.to_source_manifest_dict()
+    enriched["stem_quality"] = {
+        part: read_audio_quality(root / "legacy-v3" / f"{part}.mp3").to_stem_manifest_dict()
+        for part in worker.STEM_PARTS
+    }
+    enriched["unrelated"] = {"future": True}
+    manifest_path.write_text(json.dumps(enriched), encoding="utf-8")
+    loaded = load_stem_bundle("legacy-v3", roots=[root])
+    assert loaded.media_type == "audio/mpeg"
+    assert loaded.layout == "demucs4"
+    assert loaded.files["vocals"] == (root / "legacy-v3" / "vocals.mp3").resolve()
+    assert all(path.is_file() for path in loaded.files.values())
+
+
+@pytest.mark.requirement("STEM-8231")
+@pytest.mark.requires_audio_stack
+@pytest.mark.parametrize("shared_store", [False, True], ids=["private", "canonical"])
+def test_worker_manifest_writer_persists_probed_quality_before_replacement(
+    tmp_path: Path, shared_store: bool
+) -> None:
+    """[if] a worker bundle is written [then] quality matches its files, [else stop]."""
+    from apps.stems.artifact_quality import read_audio_quality
+
+    source_path = tmp_path / "source.mp3"
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    from apps.stems.stem_encode import encode_mp3
+
+    encode_mp3(_silence_tensor().T, SAMPLE_RATE, source_path, cbr_kbps=320)
+    stable_id = "worker-quality"
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    part_bytes: dict[str, bytes] = {}
+    for part in worker.STEM_PARTS:
+        encoded, _ = worker._encode_stem_part(
+            _silence_tensor(),
+            SAMPLE_RATE,
+            codec="mp3",
+            part=part,
+            mp3_settings="lame_256kbps_cbr",
+            source_bytes=10_000_000,
+            source_kbps=320.0,
+            out_path=staging / f"{part}.mp3",
+        )
+        part_bytes[part] = encoded
+
+    manifest = worker._manifest_dict(
+        stable_id=stable_id,
+        audio_path=source_path,
+        source_sha256="0" * 64,
+        ext=".mp3",
+        output_codec="mp3",
+        audio={"sample_rate": SAMPLE_RATE, "frame_count": FRAMES, "channels": CHANNELS},
+        size_policy={"part_bytes": {part: len(blob) for part, blob in part_bytes.items()}},
+    )
+    worker._write_manifest(staging, manifest, source_path)
+
+    out_dir = (
+        tmp_path / "data" / "state" / "stems" / stable_id
+        if shared_store
+        else tmp_path / "private" / stable_id
+    )
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    worker.publish_into_place(staging, out_dir)
+
+    raw = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    source_quality = read_audio_quality(source_path)
+    assert raw["source"]["quality"]["bitrate_kbps"] == 320
+    assert raw["source"]["quality"]["sample_rate_hz"] == SAMPLE_RATE
+    assert raw["source"]["quality"]["channels"] == CHANNELS
+    assert raw["source"]["quality"]["bytes"] == source_path.stat().st_size
+    assert raw["source"]["quality"]["duration_s"] == source_quality.duration_seconds
+    for part in worker.STEM_PARTS:
+        part_path = out_dir / f"{part}.mp3"
+        measured = read_audio_quality(part_path)
+        assert raw["stem_quality"][part]["codec"] == "mp3"
+        assert raw["stem_quality"][part]["bitrate_kbps"] == 256
+        assert raw["stem_quality"][part]["bitrate_kbps"] == measured.bitrate_kbps
+        assert raw["stem_quality"][part]["bitrate_mode"] == "cbr"
+        assert raw["stem_quality"][part]["part_bytes"] == part_path.stat().st_size
+        assert raw["stem_quality"][part]["part_bytes"] == len(part_bytes[part])
+
+
+@pytest.mark.requirement("STEM-8231")
+@pytest.mark.requires_audio_stack
+def test_worker_probe_failure_preserves_existing_destination(tmp_path: Path) -> None:
+    """[if] probing a staged part fails [then] the live bundle is unchanged, [else stop]."""
+    from apps.stems.artifact_types import StemArtifactError
+    from apps.stems.stem_encode import encode_mp3
+
+    source_path = tmp_path / "source.mp3"
+    encode_mp3(_silence_tensor().T, SAMPLE_RATE, source_path, cbr_kbps=320)
+    stable_id = "worker-probe-failure"
+    staging = tmp_path / "staging-failure"
+    staging.mkdir()
+    for part in worker.STEM_PARTS:
+        encode_mp3(_silence_tensor().T, SAMPLE_RATE, staging / f"{part}.mp3", cbr_kbps=256)
+    (staging / "vocals.mp3").write_bytes(b"corrupt-mp3")
+    manifest = worker._manifest_dict(
+        stable_id=stable_id,
+        audio_path=source_path,
+        source_sha256="0" * 64,
+        ext=".mp3",
+        output_codec="mp3",
+        audio={"sample_rate": SAMPLE_RATE, "frame_count": FRAMES, "channels": CHANNELS},
+        size_policy={"part_bytes": {}},
+    )
+    live = tmp_path / "data" / "state" / "stems" / stable_id
+    live.mkdir(parents=True)
+    old_manifest = b'{"schema_version":3,"stable_id":"old"}\n'
+    (live / "manifest.json").write_bytes(old_manifest)
+
+    with pytest.raises(StemArtifactError):
+        worker._write_manifest(staging, manifest, source_path)
+    assert (live / "manifest.json").read_bytes() == old_manifest
+
+
 _STEM_INDEX_STABLE_ID = "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
 
 
@@ -307,23 +452,32 @@ def _write_v3_bundle_parts(
     codec: str,
     part_marker: bytes,
 ) -> None:
-    """Synthetic v3 bundle: stub part bytes and a matching manifest."""
+    """Small real-media v3 bundle and matching manifest for index tests."""
     import json
+
+    from apps.stems.stem_encode import encode_flac_bytes, encode_mp3
 
     root.mkdir(parents=True, exist_ok=True)
     files = {name: f"{name}{ext}" for name in worker.STEM_PARTS}
+    source_path = root.parent / f".source-{stable_id}.mp3"
+    if not source_path.exists():
+        encode_mp3(_silence_tensor().T, SAMPLE_RATE, source_path, cbr_kbps=320)
     for name in worker.STEM_PARTS:
-        (root / files[name]).write_bytes(part_marker + name.encode("ascii"))
+        part_path = root / files[name]
+        if codec == "mp3":
+            encode_mp3(_silence_tensor().T, SAMPLE_RATE, part_path, cbr_kbps=256)
+        else:
+            part_path.write_bytes(encode_flac_bytes(_silence_tensor().T, SAMPLE_RATE))
     manifest = {
         "schema_version": 3,
         "stable_id": stable_id,
         "layout": "demucs4",
         "model": {"name": worker.MODEL_NAME, "version": worker.DEMUCS_VERSION},
-        "source": {"path": "/music/source.mp3", "sha256": "d" * 64},
+        "source": {"path": str(source_path), "sha256": "d" * 64},
         "files": files,
         "audio": {"sample_rate": SAMPLE_RATE, "frame_count": FRAMES, "channels": CHANNELS},
         "codec": codec,
-        "size_policy": {"part_bytes": {name: 32 for name in worker.STEM_PARTS}},
+        "size_policy": {"part_bytes": {name: (root / files[name]).stat().st_size for name in worker.STEM_PARTS}},
     }
     (root / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
@@ -331,6 +485,7 @@ def _write_v3_bundle_parts(
 
 
 @pytest.mark.requirement("STEM-12745")
+@pytest.mark.requires_audio_stack
 def test_publish_into_place_alone_leaves_the_download_index_stale(tmp_path: Path) -> None:
     """[if] publish_into_place lands without index record [then] cached index stays stale, [else stop]."""
     from apps.cloud.stem_index import MANIFEST_FILENAME, load_cached_index, save_cached_index
@@ -357,6 +512,7 @@ def test_publish_into_place_alone_leaves_the_download_index_stale(tmp_path: Path
 
 
 @pytest.mark.requirement("STEM-12745")
+@pytest.mark.requires_audio_stack
 def test_worker_publish_into_data_dir_refreshes_stale_flac_index_entries(tmp_path: Path) -> None:
     """[if] publish lands in shared stem root [then] index names new parts and manifest sha, [else stop]."""
     import hashlib
@@ -366,9 +522,7 @@ def test_worker_publish_into_data_dir_refreshes_stale_flac_index_entries(tmp_pat
 
     data = tmp_path / "data"
     bundle = data / "state" / "stems" / _STEM_INDEX_STABLE_ID
-    _write_v3_bundle_parts(
-        bundle, _STEM_INDEX_STABLE_ID, ext=".flac", codec="flac", part_marker=b"old-"
-    )
+    _write_v3_bundle_parts(bundle, _STEM_INDEX_STABLE_ID, ext=".mp3", codec="mp3", part_marker=b"old-")
     stale = {f"{part}.flac": "f" * 64 for part in worker.STEM_PARTS}
     stale[MANIFEST_FILENAME] = "e" * 64
     save_cached_index(data, {_STEM_INDEX_STABLE_ID: stale})
@@ -390,6 +544,7 @@ def test_worker_publish_into_data_dir_refreshes_stale_flac_index_entries(tmp_pat
 
 
 @pytest.mark.requirement("STEM-12745")
+@pytest.mark.requires_audio_stack
 def test_worker_publish_outside_data_dir_writes_no_download_index(tmp_path: Path) -> None:
     """[if] --out-dir is outside a data dir [then] no stem-bundle-index.json write, [else stop]."""
     from apps.cloud.stem_index_sync import record_published_bundle_if_shared
@@ -406,6 +561,7 @@ def test_worker_publish_outside_data_dir_writes_no_download_index(tmp_path: Path
 
 
 @pytest.mark.requirement("STEM-12745")
+@pytest.mark.requires_audio_stack
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a directory the user cannot empty")
 def test_failed_publish_into_place_leaves_download_index_unchanged(tmp_path: Path) -> None:
     """[if] publish_into_place fails [then] the download index is not upserted, [else stop]."""
@@ -417,9 +573,7 @@ def test_failed_publish_into_place_leaves_download_index_unchanged(tmp_path: Pat
 
     data = tmp_path / "data"
     bundle = data / "state" / "stems" / _STEM_INDEX_STABLE_ID
-    _write_v3_bundle_parts(
-        bundle, _STEM_INDEX_STABLE_ID, ext=".flac", codec="flac", part_marker=b"old-"
-    )
+    _write_v3_bundle_parts(bundle, _STEM_INDEX_STABLE_ID, ext=".mp3", codec="mp3", part_marker=b"old-")
     before_index = {"stale": {"vocals.flac": "a" * 64}}
     save_cached_index(data, before_index)
 

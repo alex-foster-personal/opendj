@@ -307,6 +307,70 @@ test('parseFrameMessage and parsePatch', () => {
 	assert.equal(p2.fixtures[0].y, 0.4);
 });
 
+test('connectFrames reports closed when socket ends before any frame', () => {
+	const statuses = [];
+	let fake = null;
+	const factory = () => {
+		fake = {
+			onopen: null,
+			onmessage: null,
+			onclose: null,
+			onerror: null,
+			closed: false,
+			send() {},
+			close() {
+				this.closed = true;
+			}
+		};
+		return fake;
+	};
+	const stop = frames.connectFrames(
+		() => {
+			throw new Error('no frame expected');
+		},
+		(st) => statuses.push(st),
+		{ url: 'ws://test/closed', socketFactory: factory }
+	);
+	fake.onopen();
+	fake.onclose({ code: 1006, reason: '' });
+	const closed = statuses.filter((s) => s.state === 'closed');
+	assert.equal(closed.length, 1);
+	assert.ok(closed[0].detail.length <= 64);
+	assert.ok(!statuses.some((s) => s.state === 'live' && s.detail === 'frame'));
+	stop();
+});
+
+test('fetchPatchKeepingPrior keeps layout when refresh fails', async () => {
+	const prior = frames.parsePatch({
+		version: 'keep-me',
+		fixtures: [{ id: 'A', x: 0.2, y: 0.5, groups: [] }]
+	});
+	const kept = await frames.fetchPatchKeepingPrior(prior, async () => ({
+		ok: false,
+		status: 500,
+		json: async () => ({ detail: { code: 'patch_invalid', message: 'nope' } })
+	}));
+	assert.deepEqual(kept, prior);
+	const size = { width: 400, height: 200, margin: 0 };
+	const sigBefore = stage.stageSignature(stage.renderStage(null, prior, size));
+	const sigAfter = stage.stageSignature(stage.renderStage(null, kept, size));
+	assert.equal(sigBefore, sigAfter);
+});
+
+test('parseFrameMessage rejects duplicate fixture ids', () => {
+	assert.throws(
+		() =>
+			frames.parseFrameMessage({
+				t_ns: 0,
+				fixtures: [
+					{ id: 'dup', rgb: [1, 2, 3], intensity: 1 },
+					{ id: 'dup', rgb: [4, 5, 6], intensity: 1 }
+				]
+			}),
+		/duplicate id/
+	);
+});
+
 test('connectFrames with fake socket', () => {
 	const urls = [];
 	let fake = null;

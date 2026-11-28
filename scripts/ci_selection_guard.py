@@ -3,8 +3,8 @@
 Bundle merges (the maintainer, Tue 27 Oct 2026): merges land as bundles of 20 to 50 PRs, and agents
 own the judgment of which tests run, the minimal required set, named in the PR. No PR,
 bundle or merge lane runs the whole suite or "most" of it without a written reason; the
-full suite belongs to the nightly run (full-ci.yml). Rule: (private path).
-Decision record: (private path).
+full suite belongs to the nightly run (full-ci.yml). Rule: private-path-redacted.
+Decision record: private-path-redacted.
 
 Input is the record `python -m scripts.ci_test_selection select` writes (selection.json)
 and the GitHub event payload (the PR body and labels). Verdicts, one line on stdout:
@@ -19,7 +19,7 @@ and the GitHub event payload (the PR body and labels). Verdicts, one line on std
 A written reason is a `CI-Wide-Reason: <text>` line in the PR body (at least
 MIN_REASON_CHARS characters of text), or the `ci:trunk-repair` label. Since Tue 3 Nov 2026 a
 repair PR takes the same capped selection as any PR head
-((private path)), so its record is within the
+(private-path-redacted), so its record is within the
 limit and passes without a reason; the label stays an accepted reason so that a wide repair
 record, should one ever occur, never blocks the repair main is waiting on. A FULL record's own machine reason ("global
 path changed: pyproject.toml") says what forced it, not why the author accepts it, so it
@@ -215,7 +215,7 @@ def _judge_pr_head(head: str, event: dict) -> Verdict:
             head,
             "no written reason: add a `CI-Wide-Reason: <why this change needs this many tests>` "
             f"line (at least {MIN_REASON_CHARS} characters) to the PR body and push, or narrow "
-            "the change; see (private path)",
+            "the change; see private-path-redacted",
         ],
     )
 

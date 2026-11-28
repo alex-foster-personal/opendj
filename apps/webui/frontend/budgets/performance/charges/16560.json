@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 538593,
+  "measured_with_pr": 539149,
+  "sha": "8ca53a323f",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16560 makes Track info open the details drawer in Library mode, code in the track menu and drawer wiring that the performance surface also loads; CI measured +556 B gzip (run 44785839277, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

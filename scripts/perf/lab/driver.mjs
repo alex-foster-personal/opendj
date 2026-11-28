@@ -16,11 +16,11 @@
 //   driver.json          run metadata, deck load stages, errors.
 //
 // Controls exist because a profiler that reports nothing has not shown that
-// nothing is there ((private path)): every run can plant a known
+// nothing is there (private-path-redacted): every run can plant a known
 // CPU burner, a known retained buffer and a known leak, and the analyzer scores
 // how much of each it recovers and attributes to the right place.
 //
-// Usage (see (private path)):
+// Usage (see private-path-redacted):
 //   node scripts/perf/lab/driver.mjs --stack .tmp/perf-lab/stacks/<name>.json --ids a,b,c,d \
 //     --out .tmp/perf-lab/<run> --scenario all --controls --engine webaudio
 // --stack takes the URL, revision, Chromium and manifest from a `stack.py up`
@@ -54,10 +54,6 @@ if (nodeRefusal) {
 	console.error(`[FAIL] ${nodeRefusal}`);
 	process.exit(2);
 }
-const requireFromFrontend = createRequire(path.join(REPO, 'apps/webui/frontend/package.json'));
-// the measuring code and its Playwright, stamped before Playwright loads and
-// verified again before driver.json is written (harness.mjs harnessMoved)
-const startedAs = harnessStamp(requireFromFrontend);
 
 let stackManifest = null;
 let stackState = null;
@@ -151,6 +147,10 @@ function parseArgs(argv) {
 }
 
 const opts = parseArgs(process.argv);
+const requireFromFrontend = createRequire(path.join(REPO, 'apps/webui/frontend/package.json'));
+// the measuring code and its Playwright, stamped before Playwright loads and
+// verified again before driver.json is written (harness.mjs harnessMoved)
+const startedAs = harnessStamp(requireFromFrontend);
 fs.mkdirSync(opts.out, { recursive: true });
 // analyze.py reads whatever capture artifacts it finds, so a run dir holding an
 // earlier capture would mix two runs into one report. The sampler's own files

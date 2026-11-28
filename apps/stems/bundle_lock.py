@@ -135,7 +135,7 @@ SWAP_DIR_NAME: str = ".stem-bundle-swap"
 def beside_stem_root(stem_root: Path) -> Path:
     """The directory that holds ``stem_root``'s real directory, on its filesystem.
 
-    A stem root can be a symlink to another volume (``(private path)`` on
+    A stem root can be a symlink to another volume (``private-path-redacted`` on
     an external disk). A staging or backup directory placed in the lexical
     parent would then sit on the data dir's volume, and the rename that
     publishes or sets aside a bundle would fail with EXDEV. Every directory a
@@ -382,7 +382,7 @@ def discard_landed_swap_backup(dest: Path) -> bool:
     return not backup.exists()
 
 
-def replace_bundle_dir(new_dir: Path, dest: Path) -> None:
+def _replace_bundle_dir(new_dir: Path, dest: Path) -> None:
     """Rename ``new_dir`` to ``dest``, keeping the old bundle until that rename lands.
 
     Invariants: the old bundle stays at ``dest``, or safely in
@@ -492,46 +492,87 @@ def _restore_orphaned_backup(bundle: Path) -> None:
             log.warning("stem bundle %s restored from the backup an interrupted swap left", bundle)
 
 
-def publish_bundle(bundle: Path, write: Callable[[Path], None], replaced: Callable[[Path], bool]) -> None:
-    """Write a whole new bundle aside and swap it in for ``bundle``, taking its lock.
+def replace_bundle_dir(new_dir: Path, dest: Path) -> None:
+    """Compatibility entrypoint: shared-store generations always cross admission.
 
-    ``write`` fills an empty staging directory on the stem root's own
-    volume, and the staged tree is flushed, before :func:`bundle_lock` is
-    taken: a hydrate or publish of an id sharing the stripe must not wait out
-    a slow disk's writes. Under the lock, every top-level
-    entry of the existing bundle for which ``replaced`` is false (a file that
-    is not a stem part or the manifest) is copied in, so it survives the
-    publish, and the staging directory replaces ``bundle`` through
-    :func:`replace_bundle_dir`. Reading the old bundle only under the lock
-    keeps a carried-over file from a generation another writer has since
-    replaced, and a backup a writer killed mid-swap left is put back first,
-    so its files are carried over too. Writing the parts into the live
-    directory would truncate each one while a deck may be streaming it, and
-    the web routes do not take the
-    bundle lock. Callers must NOT hold the lock: it is
-    not reentrant.
+    Callers must not hold the non-reentrant writer lock. Private filesystem
+    transactions and recovery use _replace_bundle_dir under their own lock.
     """
+    if is_shared_store_bundle(dest):
+        publish_bundle(dest, staged_dir=new_dir)
+    else:
+        _replace_bundle_dir(new_dir, dest)
+
+
+def _carry_bundle_sidecars(bundle: Path, staging: Path, replaced: Callable[[Path], bool]) -> None:
+    """Copy sidecars from the locked current generation before quality admission."""
+    if not bundle.is_dir():
+        return
+    for entry in bundle.iterdir():
+        if replaced(entry) or (staging / entry.name).exists():
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.copytree(entry, staging / entry.name, symlinks=True)
+        else:
+            shutil.copy2(entry, staging / entry.name, follow_symlinks=False)
+
+
+def publish_bundle(
+    bundle: Path,
+    write: Callable[[Path], None] | None = None,
+    replaced: Callable[[Path], bool] | None = None,
+    *,
+    staged_dir: Path | None = None,
+    source_path: Path | None = None,
+    before_commit: Callable[[], None] | None = None,
+    retained_backup: Path | None = None,
+) -> None:
+    """The single admission boundary for new shared-store bundle generations.
+
+    Accept either a staging writer or a complete staged directory. The writer
+    lock covers sidecar carry-over, the optional final generation recheck,
+    byte-derived admission, final flush and atomic swap. No callback runs
+    between admission and rename. Callers must not hold the writer lock.
+    Non-store control/export outputs retain the generic transaction behavior.
+    """
+    if (write is None) == (staged_dir is None):
+        raise TypeError("publish_bundle needs exactly one of write or staged_dir")
     bundle = Path(bundle)
+    shared = is_shared_store_bundle(bundle)
     bundle.parent.mkdir(parents=True, exist_ok=True)
-    staging_root = beside_stem_root(bundle.parent) / PUBLISH_DIR_NAME
-    staging_root.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f"{bundle.name}-", dir=staging_root))
+    if staged_dir is None:
+        staging_root = beside_stem_root(bundle.parent) / PUBLISH_DIR_NAME
+        staging_root.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=f"{bundle.name}-", dir=staging_root))
+    else:
+        staging = Path(staged_dir)
+    if staging.resolve() == bundle.resolve():
+        raise ValueError("staged generation must differ from the live bundle")
     try:
-        write(staging)
+        if write is not None:
+            write(staging)
         fsync_tree(staging)
-        with bundle_lock(bundle):
+        with store_writer_lock(bundle):
             _restore_orphaned_backup(bundle)
-            if bundle.is_dir():
-                for entry in bundle.iterdir():
-                    if replaced(entry) or (staging / entry.name).exists():
-                        continue
-                    if entry.is_dir() and not entry.is_symlink():
-                        shutil.copytree(entry, staging / entry.name, symlinks=True)
-                    else:
-                        shutil.copy2(entry, staging / entry.name, follow_symlinks=False)
-            replace_bundle_dir(staging, bundle)
+            if before_commit is not None:
+                before_commit()
+            if replaced is not None:
+                _carry_bundle_sidecars(bundle, staging, replaced)
+            if shared:
+                from apps.stems.publication_quality import admit_staged_bundle
+
+                admit_staged_bundle(staging, bundle.name, source_path)
+            if retained_backup is None:
+                _replace_bundle_dir(staging, bundle)
+            else:
+                from apps.stems.recompress import _commit_retained_bundle
+
+                _commit_retained_bundle(staging, bundle, retained_backup)
     finally:
-        remove_staging(staging)
+        # Externally staged generations stay with their caller on refusal,
+        # allowing hydration to restore its verification container cleanly.
+        if staged_dir is None:
+            remove_staging(staging)
 
 
 __all__ = [

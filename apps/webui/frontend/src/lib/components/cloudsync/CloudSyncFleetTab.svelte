@@ -9,6 +9,7 @@
 	 * only). The token is shown ONCE in a read-only field: it is never logged,
 	 * toasted or persisted, and it is dropped when a new grant is requested.
 	 */
+	import { copyText } from '$lib/clipboard';
 	import { onMount } from 'svelte';
 
 	import {
@@ -57,7 +58,7 @@
 	async function copyToken(): Promise<void> {
 		if (grant === null) return;
 		try {
-			await navigator.clipboard.writeText(grant.token);
+			await copyText(grant.token);
 			copyState = 'copied';
 		} catch {
 			copyState = 'failed';

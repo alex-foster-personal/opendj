@@ -145,7 +145,7 @@ def _alignment_out(row: Alignment) -> AlignmentOut:
 
 
 def _db_path(request: Request) -> Path:
-    return Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    return Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
 
 
 def _unavailable(db_path: Path) -> HTTPException:

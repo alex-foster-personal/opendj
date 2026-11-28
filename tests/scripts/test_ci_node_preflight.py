@@ -124,6 +124,29 @@ def test_the_live_engine_acceptance_runs_after_a_frontend_install() -> None:
     assert users, f"no ci.yml job runs {needle}; this guard is measuring nothing"
 
 
+def test_the_performance_http_parity_runs_after_a_frontend_install() -> None:
+    """[if] the job that runs AGENT-03 HTTP parity installs no node_modules [then]
+    esbuild is missing and CI fails before the test, [else stop]."""
+    needle = "tests/webui/test_performance_http_parity.py"
+    frontend = "apps/webui/frontend"
+    doc = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    users = []
+    for jid, job in doc["jobs"].items():
+        steps = job.get("steps") or []
+        runs = [s.get("run") or "" for s in steps]
+        uses = [i for i, r in enumerate(runs) if needle in r.replace(f"--ignore={needle}", "")]
+        if not uses:
+            continue
+        users.append(jid)
+        job_dir = ((job.get("defaults") or {}).get("run") or {}).get("working-directory") or ""
+        installs = [
+            i for i, s in enumerate(steps) if _installs_into(runs[i], s.get("working-directory") or job_dir, frontend)
+        ]
+        assert installs, f"ci.yml:{jid} runs {needle} with no install into {frontend}"
+        assert min(installs) < min(uses), f"ci.yml:{jid}: {frontend} install after {needle}"
+    assert users, f"no ci.yml job runs {needle}; this guard is measuring nothing"
+
+
 def _commands(run: str) -> list[str]:
     """A run block's command lines: blank lines and shell comments dropped."""
     lines = (line.strip() for line in run.splitlines())

@@ -40,7 +40,12 @@ import {
 } from '$lib/rb/auto-play-next-plan';
 export { runLabel, runTitle, TRANSITION_INTENTS } from '$lib/rb/auto-play-next-plan';
 export type { TransitionIntent } from '$lib/rb/auto-play-next-plan';
-import { pickSourceDeck, type AutoPlayDeckSnap } from '$lib/rb/auto-play';
+import {
+	AutoPlayPlannerCleanupTimeoutError,
+	pickSourceDeck,
+	withAutoPlayPlannerCleanupTimeout,
+	type AutoPlayDeckSnap
+} from '$lib/rb/auto-play';
 import { dispatchPerformanceCommand } from '$lib/rb/performance-ipc.svelte';
 import { pushToast } from '$lib/stores.svelte';
 import { createSaveQueue } from '$lib/rb/auto-play-save-queue';
@@ -66,12 +71,17 @@ export function registerAutoPlayNextPlanRunner(runner: AutoPlayNextPlanRunner): 
 
 type Phase = 'idle' | 'planning' | 'planned' | 'looping' | 'ducked' | 'done';
 
+/** AUTOPLAY-16291: a person's wished style and length for the NEXT planned transition; spent when that plan ends. */
+export type AutoPlayNextWish = { style: string | null; bars: number | null };
+const NO_WISH: AutoPlayNextWish = { style: null, bars: null };
+
 export const autoPlayNextState = $state<{
 	armed: boolean;
 	outgoing: DeckId | null;
 	incoming: DeckId | null;
 	phase: Phase;
 	intent: TransitionIntent;
+	wish: AutoPlayNextWish;
 	/** Outlives the arm, so the readout still says which path ran once the transition is over. */
 	run: AutoPlayNextRun | null;
 	/** How the last plan left the runner: done, failed, aborted, cancelled, or gone when the runner dropped it. */
@@ -85,6 +95,7 @@ export const autoPlayNextState = $state<{
 	incoming: null,
 	phase: 'idle',
 	intent: 'smooth',
+	wish: NO_WISH,
 	run: null,
 	ended: null,
 	pendingSaves: 0,
@@ -314,6 +325,7 @@ async function _askPlanner(pair: NextPair): Promise<TransitionChoice> {
 				out_deck: pair.outgoing,
 				in_deck: pair.incoming,
 				intent: autoPlayNextState.intent,
+				...autoPlayNextWishBody(),
 				recent_styles: [..._recentStyles],
 				...(pair.fromMs === undefined ? {} : { from_ms: pair.fromMs }),
 				...(pair.mayTakeIncoming && deckStates[pair.incoming].playing
@@ -345,43 +357,42 @@ async function _startPlan(
 			'autoplay-handoff'
 		);
 	}
-	const { failed } = await runner.schedule(plan);
-	if (failed !== null) {
-		// The plan never started, so the deck it took goes back to playing.
-		if (taken)
+	let handedOff = false;
+	try {
+		const { failed } = await runner.schedule(plan);
+		if (failed !== null) return failed;
+		if (generation !== _armGeneration) {
+			// Cancelled while the runner was taking it: the plan is armed now and nothing here owns it, so abort it.
+			await runner.abort(String(plan.id));
+			return 'cancelled';
+		}
+		_planId = String(plan.id);
+		autoPlayNextState.phase = 'planned';
+		_timer = setInterval(_watchPlan, POLL_MS);
+		handedOff = true;
+		return null;
+	} finally {
+		if (taken && !handedOff) {
 			await dispatchPerformanceCommand(
 				{ type: 'play', deck: pair.incoming, playing: true },
 				undefined,
 				'autoplay-handoff'
 			);
-		return failed;
+		}
 	}
-	if (generation !== _armGeneration) {
-		// Cancelled while the runner was taking it: the plan is armed now and nothing here owns it, so abort it.
-		await runner.abort(String(plan.id));
-		if (taken)
-			await dispatchPerformanceCommand(
-				{ type: 'play', deck: pair.incoming, playing: true },
-				undefined,
-				'autoplay-handoff'
-			);
-		return 'cancelled';
-	}
-	_planId = String(plan.id);
-	autoPlayNextState.phase = 'planned';
-	_timer = setInterval(_watchPlan, POLL_MS);
-	return null;
 }
 
 function _watchPlan(): void {
 	const plan = _planRunner?.status() ?? null;
 	if (plan === null || plan.id !== _planId) {
 		autoPlayNextState.ended = 'gone';
+		autoPlayNextState.wish = NO_WISH;
 		_reset();
 		return;
 	}
 	if (plan.status === 'scheduled' || plan.status === 'running') return;
 	autoPlayNextState.ended = plan.status;
+	autoPlayNextState.wish = NO_WISH;
 	const style = autoPlayNextState.run?.style;
 	if (plan.status === 'done' && style) {
 		_recentStyles.push(style);
@@ -394,8 +405,16 @@ function _watchPlan(): void {
 	_reset();
 }
 
-export function setAutoPlayNextIntent(intent: TransitionIntent): void {
+/** The intent, and the wish it carries (none clears an earlier wish): the next transition is planned with both. */
+export function setAutoPlayNextIntent(intent: TransitionIntent, wish: AutoPlayNextWish): void {
 	autoPlayNextState.intent = intent;
+	autoPlayNextState.wish = wish;
+}
+
+/** The wish as planner request fields: only the parts a person set. */
+export function autoPlayNextWishBody(): { style?: string; bars?: number } {
+	const { style, bars } = autoPlayNextState.wish;
+	return { ...(style === null ? {} : { style }), ...(bars === null ? {} : { bars }) };
 }
 
 /**
@@ -497,6 +516,7 @@ async function _armFeaturette(
 		pushToast('auto-play next: no downbeat-aligned 8-beat loop window', 'info');
 		return false;
 	}
+	let beatLoopSucceeded = false;
 	try {
 		await dispatchPerformanceCommand(
 			{
@@ -508,12 +528,14 @@ async function _armFeaturette(
 			undefined,
 			'autoplay-handoff'
 		);
+		beatLoopSucceeded = true;
 	} catch {
 		pushToast('auto-play next: loop engage failed', 'error');
 		return false;
 	}
 	if (generation !== _armGeneration) {
-		if (!_loopEngaged) {
+		// beat_loop may have engaged on the engine even though _loopEngaged is not set yet.
+		if (beatLoopSucceeded && !_loopEngaged) {
 			await dispatchPerformanceCommand(
 				{ type: 'loop', deck: pair.outgoing, loop: null },
 				undefined,
@@ -585,9 +607,26 @@ export async function cancelAutoPlayNext(): Promise<void> {
 		return;
 	}
 	if (_planId !== null) {
-		// Reset only once the abort is in: a refused abort leaves the plan running, and it stays cancellable.
-		await _planRunner?.abort(_planId);
-		_reset();
+		const planId = _planId;
+		const generationAtCancel = _armGeneration;
+		const runner = _planRunner;
+		if (runner !== null && runner !== undefined) {
+			const abortPromise = runner.abort(planId);
+			void abortPromise.catch(() => {});
+			try {
+				await withAutoPlayPlannerCleanupTimeout('plan-abort', abortPromise);
+			} catch (error) {
+				if (error instanceof AutoPlayPlannerCleanupTimeoutError) {
+					if (generationAtCancel === _armGeneration) {
+						_planId = null;
+						_reset();
+					}
+					return;
+				}
+				throw error;
+			}
+		}
+		if (generationAtCancel === _armGeneration) _reset();
 		return;
 	}
 	const restoreEq = autoPlayNextState.phase === 'ducked';

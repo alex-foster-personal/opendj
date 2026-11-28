@@ -19,6 +19,7 @@ import {
 	SPOTIFY_RECENT_CAP,
 	spotifyPreferenceKey
 } from './spotify-playlist-rank';
+import { VARIANT_PICKS_CAP, type VariantPick } from './variant-picks-core';
 
 /** Bounds mirror `_CAL_MIN_DBFS`/`_CAL_MAX_DBFS`/`_CAL_CEILING_MAX_DBFS` in
  * `ui_prefs.py`: -60 is the meter's floor, +12 covers loudness-war true peaks
@@ -263,6 +264,58 @@ export function parseCmdkCommandPicks(raw: unknown, storageKey: string): Command
 		out.push({ key: obj.key, weight: obj.weight, at: obj.at });
 	}
 	return out.slice(0, PICKS_CAP);
+}
+
+export function parseVariantPicks(raw: unknown, storageKey: string): VariantPick[] {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) {
+		throw new Error(
+			`${storageKey}: malformed prefs blob (variant_picks must be an array) - clear the localStorage key to recover`
+		);
+	}
+	const out: VariantPick[] = [];
+	for (let i = 0; i < raw.length; i++) {
+		const entry = raw[i];
+		if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+			throw new Error(
+				`${storageKey}: variant_picks[${i}] must be an object with id, from, to, at, any_deck_playing - clear the localStorage key to recover`
+			);
+		}
+		const obj = entry as Record<string, unknown>;
+		if (typeof obj.id !== 'string' || obj.id.length === 0) {
+			throw new Error(
+				`${storageKey}: variant_picks[${i}].id must be a non-empty string - clear the localStorage key to recover`
+			);
+		}
+		if (typeof obj.from !== 'string' || obj.from.length === 0) {
+			throw new Error(
+				`${storageKey}: variant_picks[${i}].from must be a non-empty string - clear the localStorage key to recover`
+			);
+		}
+		if (typeof obj.to !== 'string' || obj.to.length === 0) {
+			throw new Error(
+				`${storageKey}: variant_picks[${i}].to must be a non-empty string - clear the localStorage key to recover`
+			);
+		}
+		if (typeof obj.at !== 'string' || obj.at.length === 0) {
+			throw new Error(
+				`${storageKey}: variant_picks[${i}].at must be a string - clear the localStorage key to recover`
+			);
+		}
+		if (typeof obj.any_deck_playing !== 'boolean') {
+			throw new Error(
+				`${storageKey}: variant_picks[${i}].any_deck_playing must be a boolean - clear the localStorage key to recover`
+			);
+		}
+		out.push({
+			id: obj.id,
+			from: obj.from,
+			to: obj.to,
+			at: obj.at,
+			any_deck_playing: obj.any_deck_playing
+		});
+	}
+	return out.slice(-VARIANT_PICKS_CAP);
 }
 
 export function parseVariants(raw: unknown, storageKey: string): Record<string, string> {

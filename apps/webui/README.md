@@ -1,4 +1,4 @@
-# apps/webui -- music-dj-tools web UI daemon (Phase 11)
+# apps/webui -- Open DJ web UI daemon (Phase 11)
 
 Local-first FastAPI backend + SvelteKit SPA. Binds to `127.0.0.1` by
 default (D5); override only behind Tailscale or Cloudflare Tunnel.
@@ -106,23 +106,32 @@ just crate-sync --local --playlist Base
 just crate-sync --remote --playlist Base
 ```
 
-`just crate-push` and `just crate-pull` are explicit aliases. Select a caller-owned
-playlist with `--playlist`, or supply its stable IDs with `--stable-ids`.
+`just crate-push` and `just crate-pull` are explicit aliases. From the Air,
+spike the four preload tracks first:
 
-The personal `/performance/preload1` demonstration and captured beat-grid
-regression inputs are withheld from this public copy. `--preload1` and the
-preset-dependent `crate-verify` / `--verify-spike` workflow are unavailable;
-they are not replaced with invented IDs. The full-crate spike prerequisite
-remains enforced, so these instructions do not authorize a full-crate push.
-Generic scoped planning and transfer retain their existing configuration and
-safety checks.
+```bash
+git pull
+just crate-du --preload1
+just crate-push --preload1
+```
 
-The performance smoke selector retains three tagged tests in two files:
-BAR/sync and waveform/IPC controls, plus CloudSync quick actions. The private
-preload stop-and-settle spec is unavailable. The optional
-`pnpm test:e2e:performance:autoplay-proof` selector has no retained spec and
-must fail with no tests found; it is not a passing public acceptance gate.
-Use the retained full suite and real runtime evidence for their actual scope.
+Then on agentbox:
+
+```bash
+just run-agentbox
+just crate-verify
+just crate-status
+```
+
+`crate-verify` requires `/performance/preload1`, each audio response, and each
+real Pioneer ANLZ response to be 200 before recording `spike_verified` in
+`/data/mdt-crate/manifest.json`. Only after that gate may either side widen the
+same reconciliation:
+
+```bash
+just crate-du --full
+just crate-sync --full
+```
 
 The sync batches NUL-delimited rsync file lists per source root, so spaces in
 track names are preserved without one SSH connection per file. Rsync's
@@ -141,7 +150,7 @@ and an older `tracks.file_path`. The structured library ledger also closes the
 case where a playlist on agentbox still names a superseded path-derived stable
 ID: its membership is reconciled to the Air's current ID rather than guessed
 from a title or filename. Local mode never applies replica state. The sync
-writes the box's `data/path-map.json` and manifest only after the media transfer
+writes the box's `(private path)` and manifest only after the media transfer
 and proves the resulting state digest.
 Streaming and absent tracks remain unavailable. The Air-to-agentbox audio sync
 does not copy stems; remote stems are a separate derived cache at:
@@ -152,7 +161,7 @@ does not copy stems; remote stems are a separate derived cache at:
 ```
 
 `apps/webui/library_assets.py` is the single mode boundary. A local app reads
-and writes `data/state/stems*`; remote mode reads and writes only the crate
+and writes `(private path)*`; remote mode reads and writes only the crate
 paths above. The existing `POST /api/v1/stems/generate` now resolves crate
 audio through the production path map and writes one per-track bundle to the
 remote Demucs root. Verify a stored bundle through the real browser graph:
@@ -254,7 +263,7 @@ runbook. It never falls back to a degraded sign-in.
 
 Session model: the browser holds an opaque token in an httpOnly cookie;
 the daemon stores only its sha256, alongside the Google refresh token, in
-`users` / `auth_sessions` in `data/state/state.db` (schema v6). So a
+`users` / `auth_sessions` in `(private path)` (schema v6). So a
 leaked database cannot be replayed as a cookie, the browser never holds a
 Google token, and sign-in survives both a daemon restart and a browser
 restart. Sessions last 30 days.
@@ -333,7 +342,7 @@ Access in front of loopback Vite, then set:
 Loopback and Tailscale Hosts stay full-access. `MUSIC_DJ_BIND_HOST=0.0.0.0`
 adds an `X-Bind-Warning` header so the UI shows a red banner.
 
-Copy `apps/webui/share/path-map.sample.json` to `data/path-map.json` and
+Copy `apps/webui/share/path-map.sample.json` to `(private path)` and
 `apps/webui/share/cloudflared.sample.yml` next to a named tunnel. Origin
 must stay `http://127.0.0.1:<frontend>`. The template requires cloudflared to
 validate the Access JWT signature and application audience before forwarding;

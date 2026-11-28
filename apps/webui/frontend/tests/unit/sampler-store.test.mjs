@@ -122,7 +122,7 @@ test('a 2,000 slot catalogue loads every page and each edge holds one set', asyn
 	assert.equal(S.edgeItems('L')[0].slot_id, 's20');
 	assert.equal(S.isPinned('s3'), true);
 	assert.equal(S.sampler.rekordbox, 'ok');
-	assert.equal(S.edgeTitle('L').page, 'set 2 / 100');
+	assert.equal(S.edgeTitle('L').page, 'group 2 / 100');
 });
 
 test('refs on screen resolve to the slot the tab shows', async () => {
@@ -198,7 +198,7 @@ test('a renamed set keeps its name and description across a reload', async () =>
 	await S.loadSampler();
 	assert.deepEqual(S.edgeTitle('L'), {
 		name: 'Warmup',
-		page: 'set 2 / 3',
+		page: 'group 2 / 3',
 		description: 'peak time'
 	});
 	await assert.rejects(S.nameSet('set-2', '  ', ''), /needs a name/);

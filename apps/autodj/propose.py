@@ -45,6 +45,7 @@ from apps.autodj.profile import (
     TrackProfile,
     _finite_number,
     match_trim_db,
+    stem_status,
     trim_db_of_knob,
 )
 from apps.autodj.scoring import PairScore, rank_key, score_windows
@@ -64,6 +65,8 @@ from apps.autodj.styles import (
     plan_tempo_mode,
     short_crossfade_events,
 )
+from apps.autodj.styles import style as resolve_style
+from apps.autodj.vocal_handoff import DUCK_BEATS, VOCAL_OVERLAP_MAX_S, VocalCue, vocal_cue
 from apps.autodj.windows import FALLBACK_BARS, MixWindow, incoming_mixability_reason, mix_windows, window_at
 from apps.shared.harmonic import LIFT, LONG_BLEND_KEY_CLASH_RELATIONS, best_key_shift, key_compat, shift_camelot
 
@@ -84,7 +87,17 @@ _KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 #: The parameter styles (AGENT-34): every intent offers all four, after its older styles so the preference bonus of
 #: those does not move; score_pair weights are untouched.
-PARAM_STYLES: tuple[str, ...] = ("crossfade", "rise", "wave", "melt", "lull_then_drop", "bass_phrase_swap")
+PARAM_STYLES: tuple[str, ...] = (
+    "crossfade",
+    "rise",
+    "wave",
+    "melt",
+    "lull_then_drop",
+    "bass_phrase_swap",
+    "cut_in_fade_out",
+    "center_cut",
+    "dissolve",
+)
 
 #: D13: the shape a style's plans carry, from the plan module's own map.
 SHAPE_OF_STYLE: dict[str, str] = {style_name: shape for shape, style_name in SHAPE_STYLES.items()}
@@ -103,6 +116,9 @@ _PREFERENCES: dict[str, tuple[tuple[str, int], ...]] = {
         ("rise", 16),
         ("lull_then_drop", 16),
         ("bass_phrase_swap", 32),
+        ("cut_in_fade_out", 16),
+        ("center_cut", 16),
+        ("dissolve", 16),
     ),
     ENERGY_UP: (
         ("bass_swap_blend", 16),
@@ -115,6 +131,9 @@ _PREFERENCES: dict[str, tuple[tuple[str, int], ...]] = {
         ("melt", 8),
         ("lull_then_drop", 16),
         ("bass_phrase_swap", 16),
+        ("cut_in_fade_out", 16),
+        ("center_cut", 16),
+        ("dissolve", 16),
     ),
     WIND_DOWN: (
         ("long_blend", 64),
@@ -126,6 +145,9 @@ _PREFERENCES: dict[str, tuple[tuple[str, int], ...]] = {
         ("rise", 16),
         ("lull_then_drop", 16),
         ("bass_phrase_swap", 16),
+        ("cut_in_fade_out", 16),
+        ("center_cut", 16),
+        ("dissolve", 16),
     ),
     SHOWY: (
         ("drop_swap", 1),
@@ -138,6 +160,9 @@ _PREFERENCES: dict[str, tuple[tuple[str, int], ...]] = {
         ("crossfade", 8),
         ("lull_then_drop", 16),
         ("bass_phrase_swap", 16),
+        ("cut_in_fade_out", 16),
+        ("center_cut", 16),
+        ("dissolve", 16),
     ),
     VOCALS_CLEAN: (
         ("bass_swap_blend", 16),
@@ -150,6 +175,9 @@ _PREFERENCES: dict[str, tuple[tuple[str, int], ...]] = {
         ("rise", 16),
         ("lull_then_drop", 16),
         ("bass_phrase_swap", 16),
+        ("cut_in_fade_out", 16),
+        ("center_cut", 16),
+        ("dissolve", 16),
     ),
 }
 
@@ -271,6 +299,31 @@ def _in_windows_for(intent: str, profile: TrackProfile, style: Style) -> list[Mi
     return windows
 
 
+def in_window_starts(intent: str | None, profile: TrackProfile, style_name: str) -> frozenset[int]:
+    """The incoming window starts offered by proposal generation for ``style_name``."""
+    parsed = parse_intent(intent)
+    style = resolve_style(style_name)
+    return frozenset(window.start_bar for window in _in_windows_for(parsed, profile, style)[:3])
+
+
+def _vocal_handoff_window(profile: TrackProfile, window: MixWindow, wanted_bars: int, style: Style) -> MixWindow:
+    """Let a handoff reach the vocals without crossing the incoming peak or track boundary."""
+    peak_capacity = (
+        window.peak_bar - window.start_bar
+        if window.peak_bar is not None and window.peak_bar > window.start_bar
+        else profile.bars - window.start_bar + 1
+    )
+    capacity = min(style.max_bars, profile.bars - window.start_bar + 1, peak_capacity)
+    bars = min(capacity, max(window.max_bars, wanted_bars))
+    if bars == window.max_bars:
+        return window
+    return replace(
+        window,
+        max_bars=bars,
+        reason=f"{window.reason}; vocal handoff keeps {bars} bars to measure the overlap",
+    )
+
+
 def drop_swap_cue_refusal(profile: TrackProfile) -> str | None:
     """Why drop_swap cannot enter on the incoming transition-in cue, or None when the cue starts a peak section."""
     bar = profile.transition_in_bar
@@ -355,6 +408,78 @@ def vocal_clash_refusal(style: Style, pair: PairScore) -> str | None:
     )
 
 
+def _vocal_handoff(style: Style) -> bool:
+    """Whether ``style`` is the built vocal handoff, rather than an unavailable stem variant."""
+    return style.name == "stem_swap" and style.params is not None and style.params.stems == "vocal_handoff"
+
+
+def _vocal_handoff_eligibility(
+    out_profile: TrackProfile,
+    in_profile: TrackProfile,
+    out_deck: int,
+    in_deck: int,
+    out_start: int,
+    in_start: int,
+    bars: int,
+) -> tuple[VocalCue, str | None]:
+    """Return the cue and the reason a placed stem handoff cannot be offered."""
+    cue = vocal_cue(out_profile, in_profile, out_start, in_start, bars)
+    if cue.overlap_s <= VOCAL_OVERLAP_MAX_S:
+        return cue, (f"vocal overlap is {cue.overlap_s:g}s, not over the {VOCAL_OVERLAP_MAX_S:g}s vocal handoff limit")
+    if cue.in_first_vocal_bar is None:
+        return cue, "the incoming vocal map has no vocal bar inside the handoff window"
+    minimum_run_up = (DUCK_BEATS + 1) / 4
+    if cue.in_first_vocal_bar < minimum_run_up:
+        return cue, (
+            f"vocal_handoff needs {DUCK_BEATS + 1} beats before the incoming's first vocal bar, "
+            f"bar {cue.in_first_vocal_bar:g}"
+        )
+    unready = [
+        f"deck {deck} stem-set is {status}"
+        for deck, status in ((out_deck, stem_status(out_profile)), (in_deck, stem_status(in_profile)))
+        if status != "ready"
+    ]
+    if unready:
+        return cue, "stems not ready: " + ", ".join(unready)
+    return cue, None
+
+
+def _stem_readiness_note(
+    style: Style,
+    out_profile: TrackProfile,
+    in_profile: TrackProfile,
+    out_deck: int,
+    in_deck: int,
+    out_start: int,
+    in_start: int,
+    bars: int,
+) -> str:
+    """Explain why an EQ vocal clash remains when a vocal handoff is blocked by stem readiness."""
+    if style.name != "bass_swap_blend":
+        return ""
+    cue = vocal_cue(out_profile, in_profile, out_start, in_start, bars)
+    if cue.overlap_s <= VOCAL_OVERLAP_MAX_S:
+        return ""
+    if cue.in_first_vocal_bar is None or cue.in_first_vocal_bar < (DUCK_BEATS + 1) / 4:
+        return ""
+    unready = [
+        (deck, stem_status(profile))
+        for deck, profile in ((out_deck, out_profile), (in_deck, in_profile))
+        if stem_status(profile) != "ready"
+    ]
+    if not unready:
+        return ""
+    decks = ", ".join(f"deck {deck} ({status})" for deck, status in unready)
+    return f"; stems not ready on {decks}: bass_swap_blend instead"
+
+
+def _retarget_stem_readiness_note(note: str, style_name: str) -> str:
+    """Keep a readiness fallback truthful when repair changes the returned style."""
+    if note.startswith("; stems not ready on ") and note.endswith(": bass_swap_blend instead"):
+        return note[: -len(": bass_swap_blend instead")] + f": {style_name} instead"
+    return note
+
+
 def _incoming_bars(style: Style, in_window: MixWindow) -> int:
     """The incoming bars a style may blend over: a gated blend runs on past the window's hit by its body fade (#11559)."""
     if style.hit == HIT_GATED and style.max_bars > 1:
@@ -413,7 +538,7 @@ def _overlap_skip_reason(
 
 
 #: D11: the incoming bass has landed at the first bar from which its bar_bass holds at BASS_ENTRY_FRACTION of the
-#: track's own p90 for BASS_ENTRY_HOLD_BARS bars (a steady bassline, not one loud bar). Tequila's intro sits at 0.5
+#: track's own p90 for BASS_ENTRY_HOLD_BARS bars (a steady bassline, not one loud bar). Lime Spritz's intro sits at 0.5
 #: for 15 bars, then 0.95 on its drop.
 BASS_ENTRY_FRACTION = 0.8
 BASS_ENTRY_PERCENTILE = 0.9
@@ -578,29 +703,16 @@ def _start_and_hit(
     raise ValueError(f"style {style.name!r} has an unknown hit kind {style.hit!r}")
 
 
-def _unknown_entry(style: Style, in_start: int, bars: int) -> HitPlacement:
-    """No bar_bass series: the style's own hit bar, said in the plan; a lull's drop cannot be found at all."""
-    if _phrase_swap(style):
-        return HitPlacement(
-            in_start,
-            0.0,
-            None,
-            "",
-            "the incoming track has no bar_bass series; phrase swap cannot be placed",
-        )
-    if style.hit in (HIT_ON_HANDOVER, HIT_ON_ALIGNED_DROP):
-        return HitPlacement(
-            in_start, 0.0, None, "", "the incoming track has no bar_bass series, so its drop cannot be found"
-        )
-    if style.hit == HIT_ON_START:
-        hit = 0.0
-    elif style.hit == HIT_ON_EXIT:
-        hit = exit_bar(bars)
-    else:
-        hit = default_hit_bar(style.volume_lane, bars, style.min_body_fade_bars)
-    unknown = "bass entry unknown: the incoming track has no bar_bass series; the style's own hit bar is used"
-    entry = {"in_bar": None, "entry_plan_bar": None, "hit_plan_bar": hit, "note": unknown}
-    return HitPlacement(in_start, hit, entry, f"; {unknown}")
+def _bass_evidence_refusal(style: Style, profile: TrackProfile) -> str | None:
+    """An unproven bass entry cannot authorize removing the outgoing bass."""
+    if not profile.bar_bass:
+        reason = "the incoming track has missing or empty bar_bass series"
+        if _phrase_swap(style):
+            reason += "; phrase swap cannot be placed"
+        return reason
+    if not any(value > 0 for value in profile.bar_bass):
+        return "the incoming track has only nonpositive bass evidence"
+    return None
 
 
 def _fit_lull(style: Style, out_profile: TrackProfile, out_start: int, bars: int, fold: float) -> int | str:
@@ -629,22 +741,15 @@ def place_hit(
     ``fold`` is the pair's Beat Sync fold (``pair_beat_sync_fold``, incoming grid bars per plan bar, as ``layout_of``
     renders it). A cut must start the incoming on its bass, a blend lands the hit between its intro and its body fade,
     and lull_then_drop lands the incoming drop on the handover. When the scored in-window cannot do that, the window is
-    moved to the bass entry, or the pair is refused with the reason; a missing bass series is said, never guessed.
+    moved to the bass entry, or the pair is refused with the reason. Missing or nonpositive bass evidence refuses.
     With ``out_profile`` the lull test is the outgoing start's own section (``lull_bars``), not the window mean (#11565)."""
     in_lull = lull_bars(out_profile, out_window.start_bar) > 0 if out_profile is not None else is_lull(out_window)
-    if style.hit == HIT_ON_HANDOVER and not in_lull:
+    if style.needs_lull and not in_lull:
         reason = f"the outgoing window at bar {out_window.start_bar} ({out_window.label}) is not a lull"
         return HitPlacement(in_start, 0.0, None, "", reason)
-    if not in_profile.bar_bass:
-        if _phrase_swap(style):
-            return HitPlacement(
-                in_start,
-                0.0,
-                None,
-                "",
-                "the incoming track has no bar_bass series; phrase swap cannot be placed",
-            )
-        return _unknown_entry(style, in_start, bars)
+    reason = _bass_evidence_refusal(style, in_profile)
+    if reason is not None:
+        return HitPlacement(in_start, 0.0, None, "", reason)
     entry = incoming_bass_entry(in_profile, in_start)
     if entry is None:
         return HitPlacement(in_start, 0.0, None, "", f"the incoming bass never lands after its bar {in_start}")
@@ -652,6 +757,12 @@ def place_hit(
     if isinstance(placed, str):
         return HitPlacement(in_start, 0.0, None, "", placed)
     start, hit, entry = placed
+    entry_bar = _plan_bar(entry, start, fold)
+    if style.hit == HIT_ON_EXIT:
+        entry_bar += exit_bar(bars)  # The incoming transport starts at the exit, not plan bar zero.
+    if not 0 <= entry_bar <= hit <= bars:
+        reason = f"incoming bass entry at plan bar {entry_bar:g} misses the swap deadline {hit:g} within {bars} bars"
+        return HitPlacement(in_start, 0.0, None, "", reason)
     if start + math.ceil(bars * fold) > in_profile.bars + 1:
         reason = f"moving the in-window to bar {start} for its bass runs past the incoming track's end"
         return HitPlacement(in_start, 0.0, None, "", reason)
@@ -663,11 +774,10 @@ def place_hit(
         )
     elif start != in_start:
         note = f"; in-window moved from bar {in_start} to {start} so its bass (bar {entry}) lands on plan bar {hit:g}"
-    elif _plan_bar(entry, start, fold) < hit:
+    elif entry_bar < hit:
         note = f"; incoming lows held out until plan bar {hit:g} (its bass runs from its bar {entry})"
     else:
         note = f"; incoming bass lands on plan bar {hit:g} (its bar {entry})"
-    entry_bar = hit if style.hit == HIT_ON_EXIT else _plan_bar(entry, start, fold)
     entry_doc = {
         "in_bar": entry,
         "entry_plan_bar": entry_bar,
@@ -996,15 +1106,28 @@ def _present(level: Mapping[str, Any], key: str, where: str) -> Any:
 AROUND_WINDOWS = 2
 
 
+def _nearest_phrase_start(profile: TrackProfile, around_bar: float) -> int | None:
+    """The phrase start nearest ``around_bar``, or None when the profile has no sections."""
+    if not profile.sections:
+        return None
+    return min((section.start_bar for section in profile.sections), key=lambda bar: (abs(bar - around_bar), bar))
+
+
 def _windows_around(profile: TrackProfile, around_bar: float, min_out_bar: float | None) -> list[MixWindow]:
-    """The outgoing windows at the phrase starts nearest ``around_bar``, past ``min_out_bar``; a start the window
-    reader refuses (too close to the end) is skipped, never stretched."""
-    starts = sorted(
-        (s.start_bar for s in profile.sections if min_out_bar is None or s.start_bar > min_out_bar),
+    """The outgoing windows at the phrase starts nearest ``around_bar``; the nearest start is chosen before the live
+    lead filter. When it cannot clear ``min_out_bar`` nothing is returned, never a later phrase. Reachable starts
+    nearest the click are then tried up to :data:`AROUND_WINDOWS`; a start the window reader refuses is skipped."""
+    nearest = _nearest_phrase_start(profile, around_bar)
+    if nearest is None:
+        return []
+    if min_out_bar is not None and nearest <= min_out_bar:
+        return []
+    ordered = sorted(
+        (section.start_bar for section in profile.sections if min_out_bar is None or section.start_bar > min_out_bar),
         key=lambda bar: (abs(bar - around_bar), bar),
     )
     windows: list[MixWindow] = []
-    for start in starts:
+    for start in ordered:
         try:
             windows.append(window_at(profile, "out", start))
         except ValueError:
@@ -1042,7 +1165,7 @@ def grid_tier_refusal(
     return None
 
 
-def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one entry point; preference loop plus cut fallback
+def propose_transition(  # noqa: C901, PLR0912, PLR0913 - keyword-only options of one entry point; preference loop plus cut fallback
     out_profile: TrackProfile,
     in_profile: TrackProfile,
     *,
@@ -1053,11 +1176,18 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
     live: dict[str, Any] | None = None,
     top: int | None = 3,
     around_bar: float | None = None,
+    want_style: str | None = None,
+    want_bars: int | None = None,
 ) -> dict[str, Any]:
     """The ``top`` best complete plans, each validated, with one-line rationales.
 
     ``around_bar`` (AGENT-50, "transition out around here"): leave from the outgoing phrase starts nearest that bar,
-    whatever their window score, instead of the best-scored windows anywhere in the track."""
+    whatever their window score, instead of the best-scored windows anywhere in the track.
+
+    ``want_style`` / ``want_bars`` (AUTOPLAY-16291, "16 bars, swap the bass"): a person's wish. Every blend is tried at
+    that length, the wished style is tried even when the intent would not, and valid plans that match the wish rank
+    first; ``wish`` in the answer says whether the top plan meets it and, if not, why."""
+    _check_wish(want_style, want_bars)
     parsed = parse_intent(intent)
     in_profile = _with_live_reach(in_profile, live, in_deck)
     out_windows = (
@@ -1076,7 +1206,7 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
     live_fold = live_beat_sync_fold(live, out_deck, in_deck, in_profile)
     fold = offline_fold if live_fold is None else live_fold
 
-    def consider(  # noqa: C901, PLR0911 - one gate per early return, then the repair ladder
+    def consider(  # noqa: C901, PLR0911, PLR0912 - one gate per early return, then the repair ladder
         style: Style,
         wanted_bars: int,
         rank: int,
@@ -1086,6 +1216,8 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
         fallback_note: str = "",
     ) -> None:
         style_name = style.name
+        if _vocal_handoff(style):
+            in_window = _vocal_handoff_window(in_profile, in_window, wanted_bars, style)
         cue_refusal = drop_swap_cue_refusal(in_profile) if style_name == "drop_swap" else None
         if cue_refusal is not None:
             not_offered.append(
@@ -1111,7 +1243,7 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
                 }
             )
             return
-        if style.hit == HIT_ON_HANDOVER:
+        if style.needs_lull:
             fitted = _fit_lull(style, out_profile, out_window.start_bar, bars, fold)
             if isinstance(fitted, str):
                 not_offered.append(
@@ -1174,6 +1306,39 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
                 }
             )
             return
+        if _vocal_handoff(style):
+            _cue, handoff_refusal = _vocal_handoff_eligibility(
+                out_profile,
+                in_profile,
+                out_deck,
+                in_deck,
+                out_window.start_bar,
+                entered.start_bar,
+                bars,
+            )
+            if handoff_refusal is not None:
+                not_offered.append(
+                    {
+                        "style": style_name,
+                        "bars": bars,
+                        "out_bar": out_window.start_bar,
+                        "in_bar": entered.start_bar,
+                        "reason": handoff_refusal,
+                    }
+                )
+                return
+        readiness_note = _stem_readiness_note(
+            style,
+            out_profile,
+            in_profile,
+            out_deck,
+            in_deck,
+            out_window.start_bar,
+            entered.start_bar,
+            bars,
+        )
+        if readiness_note and readiness_note not in fallback_note:
+            fallback_note += readiness_note
         failure = attempt(style, bars, rank, out_window, entered, hit, fallback_note)
         if failure is None:
             return
@@ -1206,10 +1371,24 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
     ) -> tuple[str, str, Proposal | None] | None:
         """Build and validate one candidate: None when it is kept (or skipped), else (gate, reason, invalid proposal)."""
         style_name = style.name
+        vocals: VocalCue | None = None
+        if _vocal_handoff(style):
+            vocals, handoff_refusal = _vocal_handoff_eligibility(
+                out_profile,
+                in_profile,
+                out_deck,
+                in_deck,
+                out_window.start_bar,
+                entered.start_bar,
+                bars,
+            )
+            if handoff_refusal is not None:
+                return _propose_gate(handoff_refusal), handoff_refusal, None
         pair = score_windows(out_profile, in_profile, out_window, entered, overlap_bars=bars, intent=parsed)
         clash_refusal = vocal_clash_refusal(style, pair)
-        if clash_refusal is not None:
+        if clash_refusal is not None and vocals is None:
             return _propose_gate(clash_refusal), clash_refusal, None
+        fallback_note = _retarget_stem_readiness_note(fallback_note, style_name)
         rationale = (
             _rationale(style_name, style, bars, out_window, entered)
             + _tempo_note(style, out_profile, in_profile)
@@ -1234,7 +1413,11 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
                 },
                 "style": style_name,
                 "tempo": {"mode": plan_tempo_mode(style, bars, glide_gap, beat_sync_reach_pct(in_profile))},
-                "events": style.build(bars, out_deck, in_deck, hit.hit_bar),
+                "events": (
+                    style.build(bars, out_deck, in_deck, hit.hit_bar, vocals=vocals)
+                    if vocals is not None
+                    else style.build(bars, out_deck, in_deck, hit.hit_bar)
+                ),
                 "intent": intent or parsed,
                 "rationale": rationale,
                 "bass_entry": hit.entry,
@@ -1247,8 +1430,9 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
                 f"; glide {out_profile.judged_bpm:g} to {in_profile.judged_bpm:g} BPM over {span[1] - span[0]:g} bars"
             )
             plan = replace(plan, rationale=rationale)
-        # Codex #7595: the window filter above sees only the start bar; a style's pre-roll (a compensated
-        # blend's bar -1 ease) puts its first event earlier, so the whole plan must start after the live bar.
+        # Codex #7595: the window filter above sees only the start bar; first_dispatch_bar can sit before it only
+        # from a quantized play's launch_bar lead (D8: no style pre-rolls before the window), so the whole plan
+        # must start after the live bar.
         if min_out_bar is not None and out_window.start_bar + first_dispatch_bar(plan) <= min_out_bar:
             return None if not repairs else ("windows", "repair starts before the live bar", None)
         validation = validate_plan(plan, out_profile, in_profile, live=live)
@@ -1306,6 +1490,21 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
             fold_ = fold if step_style.tempo_mode == "sync_to_out" else 1.0
             step_hit = place_hit(step_style, step_out, in_profile, entered.start_bar, step_bars, fold_, out_profile)
             if step_hit.refused is not None:
+                continue
+            cue_bar = in_profile.transition_in_bar
+            if cue_bar is not None and step_hit.in_start_bar != cue_bar:
+                not_offered.append(
+                    {
+                        "style": step_style.name,
+                        "bars": step_bars,
+                        "out_bar": step_out.start_bar,
+                        "in_bar": cue_bar,
+                        "reason": (
+                            f"repair in-window pinned at the transition-in cue (bar {cue_bar}); "
+                            f"place_hit would move it to bar {step_hit.in_start_bar}"
+                        ),
+                    }
+                )
                 continue
             step_in = (
                 entered
@@ -1386,9 +1585,21 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
             return
         consider(style, wanted, len(_PREFERENCES[parsed]), out_window, in_window)
 
-    _try_double_drop()
+    def _try_vocal_handoff() -> None:
+        """Offer the built stem handoff as an equal-rank extra candidate for each normal window pair."""
+        style = STYLES["stem_swap"]
+        if not style.available:
+            return
+        wanted = want_bars or style.default_bars
+        rank = len(_PREFERENCES[parsed])
+        for out_window in out_windows[:3]:
+            for in_window in _in_windows_for(parsed, in_profile, style)[:3]:
+                consider(style, wanted, rank, out_window, in_window)
 
-    for rank, (style_name, wanted_bars) in enumerate(_PREFERENCES[parsed]):
+    _try_double_drop()
+    _try_vocal_handoff()
+
+    for rank, (style_name, wanted_bars) in enumerate(_wished_preferences(parsed, want_style, want_bars)):
         style = STYLES[style_name]
         if not style.available:
             continue
@@ -1435,6 +1646,9 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
         key=lambda proposal: rank_key(proposal.pair, proposal.score),
         reverse=True,
     )
+    wish = _wish_report(want_style, want_bars, ranked_valid, not_offered)
+    if wish is not None:
+        ranked_valid.sort(key=lambda proposal: not _meets_wish(proposal, want_style, want_bars))
     best = ranked_valid if top is None else ranked_valid[: max(1, top)]
     summaries = [proposal.summary() for proposal in best]
     _attach_confidence(summaries, best, ranked_valid, out_profile, in_profile)
@@ -1456,7 +1670,49 @@ def propose_transition(  # noqa: C901, PLR0913 - keyword-only options of one ent
         "not_offered": not_offered,
         "rejected": rejected,
         "_valid_proposal_scores": [proposal.score for proposal in ranked_valid],
+        "wish": wish,
     }
+
+
+# ----- a person's wish (AUTOPLAY-16291) -------------------------------------
+def _check_wish(want_style: str | None, want_bars: int | None) -> None:
+    if want_style is not None and want_style not in STYLES:
+        raise ValueError(f"unknown style {want_style!r}; one of {', '.join(STYLES)}")
+    if want_bars is not None and want_bars < 1:
+        raise ValueError(f"want_bars must be at least 1, got {want_bars}")
+
+
+def _wished_preferences(parsed: str, want_style: str | None, want_bars: int | None) -> tuple[tuple[str, int], ...]:
+    """The intent's preference list, plus each of its styles at the wished length and the wished style when it lacks it."""
+    rows = list(_PREFERENCES[parsed])
+    if want_bars is not None:
+        rows += [(name, want_bars) for name, _bars in _PREFERENCES[parsed]]
+    if want_style is not None and want_style not in {name for name, _bars in rows}:
+        rows.append((want_style, want_bars or STYLES[want_style].default_bars))
+    return tuple(dict.fromkeys(rows))
+
+
+def _meets_wish(proposal: Proposal, want_style: str | None, want_bars: int | None) -> bool:
+    return (want_style is None or proposal.plan.style == want_style) and (
+        want_bars is None or proposal.plan.bars == want_bars
+    )
+
+
+def _wish_report(
+    want_style: str | None,
+    want_bars: int | None,
+    ranked_valid: list[Proposal],
+    not_offered: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Whether any valid plan meets the wish, and when none does, the planner's own reason."""
+    if want_style is None and want_bars is None:
+        return None
+    met = any(_meets_wish(proposal, want_style, want_bars) for proposal in ranked_valid)
+    reason = None
+    if not met:
+        skipped = [row for row in not_offered if want_style is None or row.get("style") == want_style]
+        reason = str(skipped[0].get("reason")) if skipped else "no valid plan with that style and length for this pair"
+    return {"style": want_style, "bars": want_bars, "met": met, "reason": reason}
 
 
 def _short_crossfade_fallback(  # noqa: PLR0913 - keyword-only context of one propose call
@@ -1476,7 +1732,8 @@ def _short_crossfade_fallback(  # noqa: PLR0913 - keyword-only context of one pr
     if out_bar is None or in_profile.bars < FALLBACK_CROSSFADE_BARS:
         return []
     out_window = window_at(out_profile, "out", out_bar)
-    in_window = window_at(in_profile, "in", _fallback_in_bar(in_profile))
+    in_bar = in_profile.transition_in_bar
+    in_window = window_at(in_profile, "in", in_bar if in_bar is not None else _fallback_in_bar(in_profile))
     reason = "; ".join(
         f"{side} {profile.grid_note or 'grid not trusted'}"
         for side, profile in (("outgoing", out_profile), ("incoming", in_profile))

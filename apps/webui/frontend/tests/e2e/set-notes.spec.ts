@@ -1,8 +1,10 @@
-// requirement: SETNOTE-6340, SETNOTE-6340b, SETNOTE-6340c, SETNOTE-6340d, SETNOTE-6340e, SETNOTE-6340f, SETNOTE-6340g, SETNOTE-6340i, SETNOTE-6340j, SETNOTE-6340k
+// requirement: SETNOTE-6340, SETNOTE-6340b, SETNOTE-6340c, SETNOTE-6340d, SETNOTE-6340e, SETNOTE-6340f, SETNOTE-6340g, SETNOTE-6340i, SETNOTE-6340j, SETNOTE-6340k, SETNOTE-15072
 // [if] Right Cmd is tapped or the top-bar note clicked on /performance [then] the live editor opens over the decks,
 // @ and right-click link tracks, saves reach state.db, hover+2 and Cmd-click load decks, a chord does not toggle
 
 import { expect, test, type Page } from '@playwright/test';
+
+import { expectSetNotesLinkSuggestion } from './support/set-notes-link-menu-playwright';
 
 const pad = (page: Page) => page.getByTestId('set-notes-pad');
 const editor = (page: Page) => page.getByTestId('set-notes-editor').locator('.ProseMirror');
@@ -84,8 +86,8 @@ test('set notes pad: tap toggle, @ search, right-click link, save, deck load, co
 	await page.mouse.click(sel.x, sel.y, { button: 'right' });
 	const menu = page.getByTestId('set-notes-context-menu');
 	await expect(menu).toBeVisible();
+	await expectSetNotesLinkSuggestion(menu);
 	const suggestion = menu.getByTestId('set-notes-link-suggestion').first();
-	await expect(suggestion).toHaveText(/^Link to: /, { timeout: 10_000 });
 	await suggestion.click();
 	await expect(menu).toBeHidden();
 	const links = editor(page).getByTestId('set-notes-link');

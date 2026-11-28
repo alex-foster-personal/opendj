@@ -3,7 +3,7 @@
  * Export blind A/B pairs for the FILTER fast-turn and resonance voicing (#9829, FXFILT-9829), plus the beat FX
  * LFO FILTER shape and direction default (#10014).
  *
- * Spec: (private path) section 6, features B (resonance) and C (fast-turn).
+ * Spec: private-path-redacted section 6, features B (resonance) and C (fast-turn).
  *
  * Calibration clips render ONLY through a real-path renderer: the #9774 fx render harness driving the
  * shipped deck filter graph with the #9826 resonance ceiling and the #9828 glide domain and time. Until

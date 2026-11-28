@@ -59,3 +59,15 @@ def test_contract_version_and_cluster_bounds() -> None:
     assert contract.CONTRACT_VERSION == "dedup/2"
     assert find_clusters.DEFAULT_MAX_CLUSTER == contract.DEFAULT_MAX_CLUSTER == 8
     assert find_clusters.DEFAULT_DURATION_DELTA_S == contract.DEFAULT_DURATION_DELTA_S == 3.0
+
+
+def test_opendj_merge_membership_integrity_surface() -> None:
+    """[if] merge leaves dangling memberships [then] apply.verify raises, [else stop]."""
+    from apps.dedup import membership_integrity
+
+    assert issubclass(
+        membership_integrity.MergeMembershipIntegrityError,
+        RuntimeError,
+    )
+    assert callable(membership_integrity.verify_opendj_merge_membership_integrity)
+    assert callable(membership_integrity.orphan_playlist_membership_stable_ids)

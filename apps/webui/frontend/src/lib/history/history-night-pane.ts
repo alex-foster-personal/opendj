@@ -8,7 +8,6 @@
  * Pure: no Svelte, no DOM.
  */
 import type { PlaylistNode } from '$lib/rb/library-types';
-import type { HistoryPlay } from './history-api';
 import { formatPlayedAt, historyNightLabel } from './history-view';
 
 const NIGHT_ID = /^history:(\d{4}-\d{2}-\d{2})$/;
@@ -40,7 +39,7 @@ export function historyNightNode(date: string, trackCount = 0): PlaylistNode {
 
 /** One table row per play whose track is still in the collection, in play order, each carrying its played_at. */
 export function historyNightRows<Item extends { stable_id: string }, Row extends object>(
-	plays: readonly HistoryPlay[],
+	plays: readonly { stable_id: string; played_at: string }[],
 	items: readonly Item[],
 	toRow: (item: Item, order: number) => Row
 ): (Row & { played_at: string })[] {

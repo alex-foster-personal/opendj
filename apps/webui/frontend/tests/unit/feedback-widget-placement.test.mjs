@@ -5,8 +5,9 @@ import { describe, it } from 'node:test';
 
 /**
  * FB-07: the feedback cluster (chevron + comment pin) sits on the LEFT-hand
- * side of the vibe meter. This supersedes the right-hand placement shipped
- * in #523.
+ * side of the vibe meter. the maintainer, verbatim: "Feedback buttons in UI should be
+ * LHS of vibe meter if not already in flight." This supersedes the right-hand
+ * placement shipped in #523.
  *
  * Both the cluster and the vibe meter are absolutely positioned against the
  * centre of the top bar, so nothing about the surrounding flow layout places
@@ -82,21 +83,21 @@ describe('FB-07 feedback cluster sits left of the vibe meter', () => {
 		assert.match(WIDGET, /class="fb-count"/, 'the width-changing badge still exists');
 	});
 
-	it('the vibe meter and feedback cluster remain flow items, never overlays', () => {
-		assert.match(TOPBAR, /\.vibe-slot \{[^}]*position: static/);
+	it('the thumbs slot and feedback cluster remain flow items, never overlays', () => {
+		assert.match(TOPBAR, /\.thumbs-slot \{[^}]*position: static/);
 		assert.match(TOPBAR, /\.rb-topbar :global\(\.fb-cluster\) \{[^}]*position: static/);
 	});
 
 	it('responsive slot rules abbreviate or hide lower-priority chrome after preserving flow', () => {
 		assert.match(TOPBAR, /\.rb-topbar :global\(\.fb-cluster\) \{[^}]*position: static/);
-		// Responsive layout, re-measured for PARITY-02's SOURCE
+		// Pin T3 (packet 9h, Sun 6 Sep 2026), re-measured for PARITY-02's SOURCE
 		// toggle (#1002, Wed 9 Sep 2026): VIBE's eviction window has been widened
 		// twice now, so what is pinned here is the ORDER, not the numbers. VIBE
 		// is lower priority than the command entry, so it must be evicted at a
 		// STRICTLY WIDER breakpoint than any tier that touches the command entry,
 		// and the feedback triggers must survive both.
 		const blocks = maxWidthBlocks(TOPBAR);
-		const vibe = blocks.find((block) => block.body.includes('topbar-slot-vibe'));
+		const vibe = blocks.find((block) => block.body.includes('topbar-slot-thumbs'));
 		assert.ok(vibe !== undefined, 'VIBE must still have a responsive eviction tier at all');
 		const commandEntryTiers = blocks.filter((block) => /\.cmd-input|\.cmd-entry|\.cmd-status/.test(block.body));
 		assert.ok(commandEntryTiers.length > 0, 'if no tier touches the command entry then this guard asserts nothing');
@@ -127,20 +128,20 @@ describe('FB-07 feedback cluster sits left of the vibe meter', () => {
 				`partial order overrides move VIBE and AutoPlay behind the utilities (tier ${block.maxWidth}px)`
 			);
 		}
-		const slots = ['vibe-slot topbar-slot-vibe', 'bsm-toggle topbar-slot-pairing', 'bsm-toggle topbar-slot-bsm', 'ap-wrap topbar-slot-autoplay', 'aria-label="Jobs drawer"', '<CommandEntry />'];
+		const slots = ['thumbs-slot topbar-slot-thumbs', 'bsm-toggle topbar-slot-pairing', 'bsm-toggle topbar-slot-bsm', 'ap-wrap topbar-slot-autoplay', 'aria-label="Jobs drawer"', '<CommandEntry />'];
 		const positions = slots.map((slot) => TOPBAR.indexOf(slot));
 		assert.ok(positions.every((position) => position >= 0), 'each participating slot must exist');
 		assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
 	});
 
-	it('FeedbackWidget reads before the vibe meter, so a11y order matches', () => {
+	it('FeedbackWidget reads before the feedback thumbs, so a11y order matches', () => {
 		const widgetAt = TOPBAR.indexOf('<FeedbackWidget />');
-		const vibeAt = TOPBAR.indexOf('<div class="vibe-slot topbar-slot-vibe">');
+		const vibeAt = TOPBAR.indexOf('thumbs-slot topbar-slot-thumbs');
 		assert.notEqual(widgetAt, -1, 'if FeedbackWidget is gone then this guard asserts nothing');
-		assert.notEqual(vibeAt, -1, 'if the vibe slot is gone then this guard asserts nothing');
+		assert.notEqual(vibeAt, -1, 'if the thumbs slot is gone then this guard asserts nothing');
 		assert.ok(
 			widgetAt < vibeAt,
-			'FeedbackWidget must render before the vibe meter to match its visual position'
+			'FeedbackWidget must render before the thumbs to match its visual position'
 		);
 	});
 });

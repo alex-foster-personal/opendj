@@ -1,7 +1,7 @@
 """LRC timestamp ordering: equal and compressed stamps parse, a real backwards jump raises.
 
 Mon 14 Sep 2026: a lyrics library job in silver's installed app failed
-track 79b8683a ("synced lyrics timestamps must be strictly increasing")
+track f1e51856 ("synced lyrics timestamps must be strictly increasing")
 although LRCLIB (id 35886253) served valid LRC for it. The file repeats a
 backing line at one stamp, twice. The fixture below keeps that response's
 real timestamps and line structure; the text is replaced with placeholders

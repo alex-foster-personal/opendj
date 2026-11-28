@@ -20,6 +20,12 @@
 	} from '$lib/rb/playlist-history-chrome.svelte';
 	import LibrarySourceMenu from './LibrarySourceMenu.svelte';
 	import { libraryRecordingsTabEnabled } from '$lib/sets/recording-flag';
+	import {
+		artThumbnailsAvailable,
+		setSidebarArt,
+		sidebarArt
+	} from '$lib/rb/library-sidebar-art.svelte';
+	import { reportSettingSaveError } from '$lib/settings/setting-save-errors';
 
 	export type LibrarySourceTab = 'playlists' | 'taglists' | 'autolists' | 'usbs' | 'recordings';
 
@@ -56,6 +62,21 @@
 	let openTimer: ReturnType<typeof setTimeout> | null = null;
 	let closeTimer: ReturnType<typeof setTimeout> | null = null;
 	let navTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/** LIBTREE-15690: one icon flips the playlist list between cosy (cover tiles) and
+	 * compact (the old text rows). Same store and save as Settings > Playlist art in the
+	 * sidebar (`library_sidebar_art`), so the two never disagree; agents PUT the pref. */
+	const densityTitle = $derived(
+		sidebarArt.pref
+			? 'Playlist list: cosy (cover tiles). Click for compact rows.'
+			: 'Playlist list: compact rows. Click for cosy cover tiles.'
+	);
+
+	function togglePlaylistDensity(): void {
+		void setSidebarArt(!sidebarArt.pref).catch((exc: unknown) =>
+			reportSettingSaveError(`Playlist list density not saved: ${String(exc)}`, exc)
+		);
+	}
 
 	function toggleTreeColumn(): void {
 		if (!showPlaylistTools || onPlaylistTreeViewChange === undefined) return;
@@ -172,7 +193,11 @@
 </script>
 
 <div class="source-toolbar">
-	<LibrarySourceMenu data-testid="library-source-tabs" data-menu-target="library-source">
+	<LibrarySourceMenu
+		class="source-menu"
+		data-testid="library-source-tabs"
+		data-menu-target="library-source"
+	>
 		<div class="view-tabs" role="tablist" aria-label="library sources">
 			{#each tabs as tab (tab.id)}
 				<button
@@ -209,6 +234,29 @@
 				/>
 			</svg>
 		</button>
+		{#if artThumbnailsAvailable()}
+			<button
+				type="button"
+				class="icon-btn"
+				data-testid="playlist-density-toggle"
+				title={densityTitle}
+				aria-label={densityTitle}
+				aria-pressed={sidebarArt.pref}
+				disabled={!showPlaylistTools}
+				onclick={togglePlaylistDensity}
+			>
+				<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+					{#if sidebarArt.pref}
+						<path
+							d="M2 3h12v1.5H2zM2 6h12v1.5H2zM2 9h12v1.5H2zM2 12h12v1.5H2z"
+							fill="currentColor"
+						/>
+					{:else}
+						<path d="M2 2h4v4H2zM8 3h6v1.5H8zM2 10h4v4H2zM8 11h6v1.5H8z" fill="currentColor" />
+					{/if}
+				</svg>
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="icon-btn"
@@ -317,6 +365,13 @@
 		position: relative;
 		z-index: 2;
 	}
+	/* #16186: the tabs shrink (ellipsis) so the toolbar fits its column; at
+	 * min-content width the undo/redo cluster spilled over the pane tab strip. */
+	.source-toolbar > :global(.source-menu) {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+	}
 	.view-tabs {
 		display: flex;
 		flex: 1;
@@ -332,6 +387,10 @@
 		font-family: var(--rb-font);
 		font-size: var(--rb-fs-label);
 		cursor: pointer;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.vt:last-child {
 		border-right: none;

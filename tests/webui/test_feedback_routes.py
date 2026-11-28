@@ -50,6 +50,70 @@ def _feedback_dir(client: TestClient) -> Path:
 
 # ----- todos --------------------------------------------------------------
 @pytest.mark.requirement("FB-02")
+@pytest.mark.parametrize("mode", ["inline", "modal"])
+def test_todo_options_display_roundtrip(fb: TestClient, mode: str) -> None:
+    """[if] a mode is posted [then] creation and choice preserve it on disk, [else stop]."""
+    response = fb.post(
+        "/api/v1/feedback/todos",
+        json={"title": "Pick one", "options": ["a", "b"], "options_display": mode},
+    )
+    assert response.status_code == 201
+    created = response.json()
+    assert created["options_display"] == mode
+    path = _feedback_dir(fb) / "review-todos.json"
+    assert json.loads(path.read_text(encoding="utf-8"))["todos"][0] == created
+    assert fb.get("/api/v1/feedback/todos").json()["todos"] == [created]
+
+    response = fb.patch(
+        f"/api/v1/feedback/todos/{created['id']}", json={"chosen_option": "b"}
+    )
+    assert response.status_code == 200
+    chosen = response.json()
+    assert chosen["chosen_option"] == "b"
+    assert chosen["options_display"] == mode
+    assert fb.get("/api/v1/feedback/todos").json()["todos"] == [chosen]
+    assert json.loads(path.read_text(encoding="utf-8"))["todos"] == [chosen]
+
+
+@pytest.mark.requirement("FB-02")
+def test_todo_options_display_legacy_default(fb: TestClient) -> None:
+    """[if] clients or stored todos omit mode [then] they use modal choices, [else stop]."""
+    response = fb.post(
+        "/api/v1/feedback/todos", json={"title": "Legacy", "options": ["a"]}
+    )
+    assert response.status_code == 201
+    created = response.json()
+    assert created["options_display"] == "modal"
+    path = _feedback_dir(fb) / "review-todos.json"
+    assert json.loads(path.read_text(encoding="utf-8"))["todos"] == [created]
+    assert fb.get("/api/v1/feedback/todos").json()["todos"] == [created]
+
+    # Only this disposable store models a historical record, never a locked fixture.
+    legacy = {key: value for key, value in created.items() if key != "options_display"}
+    path.write_text(json.dumps({"todos": [legacy]}) + "\n", encoding="utf-8")
+    assert fb.get("/api/v1/feedback/todos").json()["todos"] == [created]
+    response = fb.patch(
+        f"/api/v1/feedback/todos/{created['id']}", json={"chosen_option": "a"}
+    )
+    assert response.status_code == 200
+    assert response.json()["options_display"] == "modal"
+    assert response.json()["chosen_option"] == "a"
+    assert json.loads(path.read_text(encoding="utf-8"))["todos"] == [response.json()]
+
+
+@pytest.mark.requirement("FB-02")
+@pytest.mark.parametrize("mode", ["automatic", "", None])
+def test_todo_options_display_rejects_invalid_mode(fb: TestClient, mode: str | None) -> None:
+    """[if] a mode is invalid or null [then] creation refuses without writing, [else stop]."""
+    response = fb.post(
+        "/api/v1/feedback/todos", json={"title": "Invalid", "options_display": mode}
+    )
+    assert response.status_code == 422
+    assert fb.get("/api/v1/feedback/todos").json()["todos"] == []
+    assert not (_feedback_dir(fb) / "review-todos.json").exists()
+
+
+@pytest.mark.requirement("FB-02")
 def test_todo_create_list_roundtrip_hits_disk(fb: TestClient) -> None:
     r = fb.post(
         "/api/v1/feedback/todos",
@@ -158,12 +222,13 @@ def test_comment_roundtrip_and_bounds(fb: TestClient) -> None:
         "ui": "chrome-loop",
         "viewport_width": 1280,
         "viewport_height": 800,
-        "machine": "test-host",
-        # create_app() defaults to the one app version (INSTALL-37).
-        "release_version": APP_VERSION,
+        # No machine or version stamp without consent (#15276).
+        "machine": None,
+        "release_version": None,
         "user_email": None,
         "ui_config": None,
     }
+    assert pin["support"] is None
 
     listed = fb.get("/api/v1/feedback/comments").json()["comments"]
     assert [c["id"] for c in listed] == [pin["id"]]
@@ -173,6 +238,87 @@ def test_comment_roundtrip_and_bounds(fb: TestClient) -> None:
         json={"x_pct": 140, "y_pct": 5, "page": "/performance", "text": "x"},
     )
     assert off.status_code == 422
+
+
+# ----- consent-gated support metadata (#15276) ---------------------------
+_PIN = {
+    "x_pct": 10.0,
+    "y_pct": 20.0,
+    "page": "/performance",
+    "text": "the clock overlaps",
+    "ui": "chrome-loop",
+    "viewport_width": 1280,
+    "viewport_height": 800,
+}
+_GH_TOKEN = "ghp_" + "A" * 36
+_BEARER = "Bearer sk-test-0123456789abcdef"
+
+
+def _stored_comments(client: TestClient) -> list[dict[str, object]]:
+    disk = json.loads((_feedback_dir(client) / "comments.json").read_text(encoding="utf-8"))
+    return disk["comments"]
+
+
+@pytest.mark.requirement("PLATFORM-16069")
+@pytest.mark.parametrize("consent_field", [{}, {"feedback_consent": False}])
+def test_feedback_without_consent_attaches_no_metadata(
+    fb: TestClient, consent_field: dict[str, bool]
+) -> None:
+    r = fb.post("/api/v1/feedback/comments", json={**_PIN, **consent_field})
+
+    assert r.status_code == 201, r.text
+    pin = r.json()
+    stored = _stored_comments(fb)[0]
+    for record in (pin, stored):
+        assert record["support"] is None, "if absent consent attaches support metadata then opt-in is broken"
+        env = record["environment"]
+        assert (env["machine"], env["release_version"], env["user_email"]) == (None, None, None)
+    raw = (_feedback_dir(fb) / "comments.json").read_text(encoding="utf-8")
+    assert "test-host" not in raw, "if the machine name reaches stored feedback then machine data leaks"
+    assert APP_VERSION not in json.dumps(pin["environment"])
+
+
+@pytest.mark.requirement("PLATFORM-16069")
+def test_feedback_with_consent_attaches_only_version_and_support_id(fb: TestClient) -> None:
+    r = fb.post("/api/v1/feedback/comments", json={**_PIN, "feedback_consent": True})
+
+    assert r.status_code == 201, r.text
+    pin = r.json()
+    expected = {"app_version": APP_VERSION, "support_id": r.headers["X-Request-Id"]}
+    assert pin["support"] == expected, "if consented support carries more or other than version and id then broken"
+    stored = _stored_comments(fb)[0]
+    assert stored["support"] == expected
+    for record in (pin, stored):
+        env = record["environment"]
+        assert (env["machine"], env["user_email"]) == (None, None)
+    assert "test-host" not in (_feedback_dir(fb) / "comments.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.requirement("PLATFORM-16069")
+def test_feedback_token_shaped_text_never_reaches_metadata(fb: TestClient) -> None:
+    injected = "sk-test-injected-support-value"
+    r = fb.post(
+        "/api/v1/feedback/comments",
+        json={
+            **_PIN,
+            "text": f"crash after login {_GH_TOKEN} {_BEARER}",
+            "feedback_consent": True,
+            "support_id": injected,
+            "app_version": injected,
+            "machine": injected,
+            "user_email": injected,
+            "support": {"app_version": injected, "support_id": injected},
+        },
+    )
+
+    assert r.status_code == 201, r.text
+    pin = r.json()
+    assert pin["support"] == {"app_version": APP_VERSION, "support_id": r.headers["X-Request-Id"]}
+    for record in (pin, _stored_comments(fb)[0]):
+        assert _GH_TOKEN in record["text"], "the operator's own text is kept verbatim"
+        metadata = json.dumps({"support": record["support"], "environment": record["environment"]})
+        for leak in ("ghp_", "sk-test", injected):
+            assert leak not in metadata, f"if {leak!r} reaches feedback metadata then user input leaks"
 
 
 # ----- general note -------------------------------------------------------

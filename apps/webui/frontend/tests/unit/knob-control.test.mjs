@@ -1394,6 +1394,38 @@ test('a press on the settings backdrop released over the panel does not close Se
 	assert.equal(closed, 1, 'a stale release closed Settings');
 });
 
+test('settings backdrop dismissal requires both endpoints to be bare backdrop', () => {
+	const overlay = readFileSync(`${MIXER}/../../settings/SettingsOverlay.svelte`, 'utf8');
+	const start = overlay.indexOf('let pressOnBackdrop = false;');
+	const end = overlay.indexOf('function onSearchKeydown');
+	assert.ok(start > 0 && end > start, 'the backdrop handlers moved');
+	const body = overlay.slice(start, end).replace(/: (PointerEvent|MouseEvent|void)/g, '');
+	let closed = 0;
+	const handlers = new Function(
+		'closeSettings',
+		`${body}; return { onBackdropDown, onBackdropUp, onBackdrop };`
+	)(() => {
+		closed += 1;
+	});
+	const backdrop = {};
+	const panel = {};
+	const header = {};
+	const pad = {};
+	for (const startTarget of [panel, header, pad]) {
+		handlers.onBackdropDown({ target: startTarget, currentTarget: backdrop });
+		handlers.onBackdropUp({ target: backdrop, currentTarget: backdrop });
+		handlers.onBackdrop({ target: backdrop, currentTarget: backdrop });
+		handlers.onBackdropDown({ target: backdrop, currentTarget: backdrop });
+		handlers.onBackdropUp({ target: startTarget, currentTarget: backdrop });
+		handlers.onBackdrop({ target: backdrop, currentTarget: backdrop });
+	}
+	assert.equal(closed, 0, 'an interior endpoint closed Settings');
+	handlers.onBackdropDown({ target: backdrop, currentTarget: backdrop });
+	handlers.onBackdropUp({ target: backdrop, currentTarget: backdrop });
+	handlers.onBackdrop({ target: backdrop, currentTarget: backdrop });
+	assert.equal(closed, 1, 'a bare backdrop click did not close Settings');
+});
+
 function fireCommandedKey(partial = {}) {
 	let prevented = false;
 	let stopped = false;
@@ -1697,7 +1729,10 @@ test('the pickup hint is hover text on the live knob title, and the ghost marker
 		knob,
 		/const takeoverHint = \$derived\(\s*takeoverGhost === null\s*\? ''\s*: ` - hardware at \$\{/
 	);
-	assert.match(knob, /: `\$\{label\}\$\{takeoverHint\}\$\{selected \?/);
+	assert.match(
+		knob,
+		/: `\$\{label\}\$\{hoverDetail === '' \? '' : `: \$\{hoverDetail\}`\}\$\{takeoverHint\}\$\{selected \?/
+	);
 	assert.match(knob, /class:takeover-armed=\{takeoverGhost !== null\}/);
 	assert.match(knob, /pickup-ghost-indicator/);
 });

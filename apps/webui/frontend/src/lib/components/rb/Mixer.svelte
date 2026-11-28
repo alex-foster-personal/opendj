@@ -12,6 +12,7 @@
 	 * knob/fader positions inseparable.
 	 */
 	import { onMount, untrack } from 'svelte';
+	import { bassClash, setBassClashAutoDuck, startBassClashMonitor } from '$lib/rb/bass-clash-runtime.svelte';
 	import {
 		listIoDevicesAndRestoreOutputsOnMount,
 		listIoDevicesOnOpen
@@ -60,6 +61,9 @@
 	 * persisted preference (also driven by Cmd/Ctrl+2/+4 via
 	 * deck-layout-hotkeys.ts - same setter, single source of truth). */
 	const deckLayoutLess = $derived(uiPrefs.deck_layout === 'less');
+	/** MIXUX-15733: LESS mixer dials share one size; the strip's LESS dials are 18 px
+	 * (the LESS row floor allows no more), so MIX and VOL follow them. */
+	const LESS_HEADPHONE_KNOB_PX = 18;
 
 	/** Decks LESS collapses; one list for `inert` and the release below. */
 	const HIDDEN_IN_LESS: readonly DeckId[] = [3, 4];
@@ -116,10 +120,6 @@
 	}
 
 	/** AUTOGAIN-04: the AG readout's write, through the same dispatcher as the knobs. */
-	function handleAutoGainOffset(deck: DeckId, offsetDb: number | null, stableId: string) {
-		return runPerformanceCommandFromUi({ type: 'auto_gain_offset', deck, offset_db: offsetDb, stable_id: stableId });
-	}
-
 	function handleEq(deck: DeckId, band: EqBand, value: number): void {
 		void runPerformanceCommandFromUi({ type: 'eq', deck, band, value });
 	}
@@ -242,6 +242,7 @@
 	// every built app: only the grant button asks).
 	const ioOpenMode = ioDeviceAccessOnOpen(import.meta.env.VITE_IO_DEVICE_ACCESS_ON_OPEN);
 	onMount(() => void listIoDevicesAndRestoreOutputsOnMount());
+	onMount(() => startBassClashMonitor()); // BASSCLASH-17102: live detector, auto-duck off by default
 	$effect(() => {
 		if (ioSurface.open) untrack(() => void listIoDevicesOnOpen(ioOpenMode));
 	});
@@ -249,6 +250,7 @@
 
 <section
 	class="rb-mixer rb-panel"
+	aria-label="Mixer"
 	class:mixer-stems={mixerStems}
 	use:selectorNode={{ id: selId.mixer(), kind: 'group', enabled: true }}
 >
@@ -266,6 +268,20 @@
 			onclick={() => handleMixerStems(!mixerStems)}
 		>
 			S
+		</button>
+		<button
+			type="button"
+			class="mixer-stems-btn bass-duck-btn"
+			class:active={bassClash.auto_duck}
+			aria-pressed={bassClash.auto_duck}
+			aria-label="Auto-duck the non-master deck's LOW on a bass clash"
+			data-testid="bass-clash-auto-duck-toggle"
+			title={bassClash.auto_duck
+				? 'LOW DUCK on: when two basslines clash, the non-master deck\'s LOW is turned down and restored when the clash clears. Moving that LOW knob hands it back. Click to turn off.'
+				: 'LOW DUCK off (default): a BASS CLASH warning still shows. Click to also turn the non-master deck\'s LOW down automatically while basslines clash.'}
+			onclick={() => setBassClashAutoDuck(!bassClash.auto_duck)}
+		>
+			LD
 		</button>
 		<div class="deck-layout-toggle" role="group" aria-label="Deck layout">
 			<button
@@ -362,6 +378,11 @@
 						</button>
 					</div>
 				{/if}
+				{#if bassClash.clashing && bassClash.decks.includes(deck)}
+					<div class="bass-clash-badge" role="status" data-testid="bass-clash-warning-{deck}" title="Two basslines are strong together on master. Cut one deck's LOW (or turn on LD to do it automatically).">
+						BASS CLASH{bassClash.ducked.includes(deck) ? ' - LOW DUCKED' : ''}
+					</div>
+				{/if}
 				<div class="strip-fit">
 					<ChannelStrip
 						deckId={deck}
@@ -378,7 +399,6 @@
 						commandPending={performanceCommandStatus.deck_pending[deck] > 0}
 						commandError={performanceCommandStatus.deck_errors[deck]}
 						ontrim={(v) => handleTrim(deck, v)}
-						onAutoGainOffset={(db, id) => handleAutoGainOffset(deck, db, id)}
 						oneq={(band, v) => handleEq(deck, band, v)}
 						onfilter={(v) => handleFilter(deck, v)}
 						oncolorfx={(effect) => handleColorFx(deck, effect)}
@@ -398,8 +418,14 @@
 		<div class="hp-row" use:selectorNode={{ id: selId.headphones(), kind: 'group', enabled: true }}>
 			<HeadphoneCluster
 				state={mixerState.headphones}
+				knobSize={deckLayoutLess ? LESS_HEADPHONE_KNOB_PX : 30}
 				booth={mixerState.booth}
 				onmix={handleHeadphoneMix}
+				onmastercue={(enabled) => void runPerformanceCommandFromUi({ type: 'master_cue', enabled })}
+				onmonosplit={(enabled) => void runPerformanceCommandFromUi({ type: 'headphone_mono_split', enabled })}
+				mic={mixerState.mic}
+				onmic={(update) => void runPerformanceCommandFromUi({ type: 'mic', ...update })}
+				ontalkover={(enabled) => void runPerformanceCommandFromUi({ type: 'mic_talkover', enabled })}
 				onlevel={handleHeadphoneLevel}
 				onboothlevel={handleBoothLevel}
 				ondelay={handleHeadDelay}
@@ -648,4 +674,16 @@
 		transition-duration: 0.01ms;
 	}
 
+	.bass-clash-badge {
+		align-self: center;
+		margin: 2px 0;
+		padding: 1px 6px;
+		border-radius: 3px;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		color: #fff;
+		background: #d4322c;
+		white-space: nowrap;
+	}
 </style>

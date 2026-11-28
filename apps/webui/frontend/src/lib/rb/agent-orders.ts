@@ -1,4 +1,9 @@
-/** Execute agent-declared orders through the same performance dispatcher as UI. */
+/**
+ * Execute agent-declared performance orders through the same typed dispatcher
+ * as UI. View and skin orders use that parser and validation too; special
+ * non-performance orders (recording taps, I/O tests, replay and speakers) keep
+ * their existing dedicated executors.
+ */
 import { releaseBody } from '../api/release-body';
 import {
 	activePerformanceCommandSession,
@@ -15,6 +20,8 @@ import {
 import { durationProgress, resolveDuration, type Duration } from './agent-duration';
 import { animationKeyOf } from './animate-expr';
 import { beginAnimation, endAnimation } from './dial-animations.svelte';
+import { clockMsOnDeck } from './dial-queue-timing';
+import { beginScheduledRamp, endScheduledRamp, type ScheduledRampInput } from './ramp-schedule.svelte';
 // The plan runner itself loads on the first plan order (see `_plans`), so its code
 // stays out of /performance's first load; only its types are imported here.
 import type { AgentPlanMirror, PlanRunner, PlanStateView } from './agent-plan';
@@ -343,6 +350,10 @@ export interface RampRunOptions {
 	label?: string;
 	/** Called once the ramp passed validation and is registered as running. */
 	onStarted?: () => void;
+	/** DIALQ: a beat, bar or phrase ramp starts at the first grid beat at or after this clock-deck track ms. */
+	startAtClockMs?: number;
+	/** DIALQ: an ms ramp (the no-grid seconds fallback) starts this many wall ms from now. */
+	delayMs?: number;
 }
 
 async function _ramp(payload: unknown): Promise<AgentStepResult> {
@@ -384,17 +395,26 @@ export async function runRamp(payload: unknown, options: RampRunOptions = {}): P
 	}
 	const over = ramp.over as Duration | undefined;
 	if (over === undefined) throw new TypeError('ramp over must declare a Duration');
+	if (options.startAtClockMs !== undefined && over.unit === 'ms') {
+		throw new TypeError('startAtClockMs queues a beat, bar or phrase ramp; an ms ramp waits with delayMs');
+	}
+	if (options.delayMs !== undefined && (over.unit !== 'ms' || !(options.delayMs >= 0))) {
+		throw new RangeError('delayMs must be >= 0 and only waits an ms ramp');
+	}
 	const clockDeck: ClockDeck | null = over.clock === undefined || over.clock === 'master'
 		? before.master_deck
 		: over.clock as ClockDeck;
-	if (clockDeck === null) throw new Error('no_master');
-	const clock = before.decks[clockDeck];
-	const plan = resolveDuration(over, {
-		position_ms: clock.position_ms,
-		beatgrid: clock.beatgrid,
-		phrases: clock.phrases
-	});
-	if (over.unit !== 'ms' && !clock.playing) throw new Error('clock_not_playing');
+	// DIALQ: an ms ramp keeps wall time, so it needs no master (the no-grid seconds fallback).
+	if (clockDeck === null && over.unit !== 'ms') throw new Error('no_master');
+	const clock = clockDeck === null ? null : before.decks[clockDeck];
+	const plan = clock === null
+		? { start_ms: 0, target_ms: over.n }
+		: resolveDuration(over, {
+				position_ms: Math.max(clock.position_ms, options.startAtClockMs ?? clock.position_ms),
+				beatgrid: clock.beatgrid,
+				phrases: clock.phrases
+			});
+	if (over.unit !== 'ms' && !clock?.playing) throw new Error('clock_not_playing');
 	const start = rampStartValue(before, command);
 	const to = ramp.to;
 	const key = animationKeyOf(command as unknown as Record<string, unknown>);
@@ -405,7 +425,10 @@ export async function runRamp(payload: unknown, options: RampRunOptions = {}): P
 				stopped = reason;
 			});
 	options.onStarted?.();
-	const startedAt = performance.now();
+	const startedAt = performance.now() + (options.delayMs ?? 0);
+	const scheduleToken = key === null
+		? null
+		: beginScheduledRamp(_scheduledRampInput(key, command, start, to, over, plan, startedAt, before, clockDeck));
 	try {
 		let sent: number | null = null;
 		while (true) {
@@ -413,21 +436,82 @@ export async function runRamp(payload: unknown, options: RampRunOptions = {}): P
 			if (sent !== null && Math.abs(rampStartValue(queryPerformanceState(), command) - sent) > RAMP_TAKEOVER_TOLERANCE) {
 				return { status: 'failed', error: `animation stopped: ${command.type} was moved by hand (take-over)` };
 			}
-			const progress = over.unit === 'ms'
-				? Math.min(1, (performance.now() - startedAt) / over.n)
+			const progress = over.unit === 'ms' || clockDeck === null
+				? Math.min(1, Math.max(0, (performance.now() - startedAt) / over.n))
 				: durationProgress(plan, queryPerformanceState().decks[clockDeck].position_ms);
-			const value = start + (to - start) * progress;
-			// The operator may narrow the pitch range mid-ramp, so each tempo step is checked against the live range, not the one read at order time.
-			if (command.type === 'tempo') _tempoStepRefusal(command.deck, value);
-			const step = (command.type === 'tempo' ? { ...command, ratio: value } : { ...command, value }) as PerformanceCommand;
-			sent = rampStartValue(await dispatchPerformanceCommand(step, undefined, options.source ?? 'agent-command'), command);
+			// DIALQ: a queued ramp holds its start value until its beat without re-sending it every tick.
+			if (sent === null || progress > 0) {
+				const value = start + (to - start) * progress;
+				// The operator may narrow the pitch range mid-ramp, so each tempo step is checked against the live range, not the one read at order time.
+				if (command.type === 'tempo') _tempoStepRefusal(command.deck, value);
+				const step = (command.type === 'tempo' ? { ...command, ratio: value } : { ...command, value }) as PerformanceCommand;
+				sent = rampStartValue(await dispatchPerformanceCommand(step, undefined, options.source ?? 'agent-command'), command);
+			}
 			if (progress === 1) break;
 			await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
 		}
 	} finally {
 		if (key !== null && token !== null) endAnimation(key, token);
+		if (key !== null && scheduleToken !== null) endScheduledRamp(key, scheduleToken);
 	}
 	return { status: 'succeeded' };
+}
+
+type _RampSnapshot = ReturnType<typeof queryPerformanceState>;
+
+function _deckSpeed(deck: _RampSnapshot['decks'][ClockDeck]): number {
+	const bpm = Number(deck.bpm);
+	const effective = Number(deck.effective_bpm);
+	return bpm > 0 && effective > 0 ? effective / bpm : 1;
+}
+
+/** DIALQ: what the ghost, the countdown and the waveform span show for one resolved ramp. */
+function _scheduledRampInput(
+	key: string,
+	command: { type: string; deck?: unknown; band?: unknown; stem?: unknown },
+	from: number,
+	to: number,
+	over: Duration,
+	plan: { start_ms: number; target_ms: number },
+	startedAtWall: number,
+	before: _RampSnapshot,
+	clockDeck: ClockDeck | null
+): ScheduledRampInput {
+	const deck = typeof command.deck === 'number' ? (command.deck as ClockDeck) : null;
+	const part = typeof command.band === 'string' ? command.band : typeof command.stem === 'string' ? command.stem : null;
+	const wall = over.unit === 'ms' || clockDeck === null;
+	const shared = { key, deck, command_type: command.type, part, from, to };
+	const deckState = deck === null ? null : before.decks[deck];
+	if (wall) {
+		const nowWall = performance.now();
+		const speed = deckState?.playing ? _deckSpeed(deckState) : 0;
+		const deck_span = deckState === null || speed === 0
+			? null
+			: {
+					start_ms: deckState.position_ms + (startedAtWall - nowWall) * speed,
+					end_ms: deckState.position_ms + (startedAtWall + over.n - nowWall) * speed
+				};
+		return { ...shared, unit: 'seconds', start_ms: startedAtWall, end_ms: startedAtWall + over.n, deck_span, readClock: null };
+	}
+	const clock = before.decks[clockDeck];
+	const clockRead = { position_ms: clock.position_ms, speed: _deckSpeed(clock) };
+	const deck_span = deckState === null
+		? null
+		: {
+				start_ms: clockMsOnDeck(plan.start_ms, clockRead, { position_ms: deckState.position_ms, speed: _deckSpeed(deckState) }),
+				end_ms: clockMsOnDeck(plan.target_ms, clockRead, { position_ms: deckState.position_ms, speed: _deckSpeed(deckState) })
+			};
+	return {
+		...shared,
+		unit: 'beats',
+		start_ms: plan.start_ms,
+		end_ms: plan.target_ms,
+		deck_span,
+		readClock: () => {
+			const live = queryPerformanceState().decks[clockDeck];
+			return { position_ms: live.position_ms, beatgrid: live.beatgrid, speed: _deckSpeed(live) };
+		}
+	};
 }
 
 export async function executeAgentOrder(order: AgentOrder): Promise<{ steps: AgentStepResult[]; mirror_delta: { changed: unknown } }> {

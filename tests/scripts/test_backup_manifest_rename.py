@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def test_manifest_is_named_for_its_role() -> None:
     """[if] the manifest path still names a host [then] fail, [else stop]."""
-    assert Path("(private path)") == MUSIC_MANIFEST_REL
+    assert Path("private-path-redacted") == MUSIC_MANIFEST_REL
 
 
 def _run_fresh(code: str, store_host: str | None, *, expect_ok: bool = True) -> str:

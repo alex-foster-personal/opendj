@@ -33,9 +33,9 @@ MANIFESTS=(
   apps/desktop/electron/pnpm-lock.yaml
   apps/ai_gateway_worker/pnpm-lock.yaml
   apps/launcher/pnpm-lock.yaml
-  (private path)
-  (private path)
-  (private path)
+  private-path-redacted
+  private-path-redacted
+  private-path-redacted
   pnpm-lock.yaml
   apps/desktop/src-tauri/Cargo.lock
   apps/desktop/native/odj-output-probe/Cargo.lock

@@ -13,8 +13,8 @@ Sources:
 - Wire identities: apps/webui/frontend/src/lib/rb/midi/maps/ddj-rev1.ts, itself transcribed from
   the MIDI message list PDF (fig ids kept as `fig`). Nothing comes from devices/ddj-rev1/midi.json,
   a bootstrap stub with invented codes.
-- Positions: `_PX` below, the first trace. A second independent trace of eight controls on fresh
-  4x crops (no first-pass boxes drawn) gave `REPEAT_SPREAD_MM`.
+- Positions: `_PX` in build_ddj_rev1_panel_px.py, the first trace. A second independent trace of
+  eight controls on fresh 4x crops (no first-pass boxes drawn) gave `REPEAT_SPREAD_MM`.
 
 Calibration: the plate spans image columns 4..2112 (2109 px = 526.0 mm, 0.24941 mm/px). The
 plate-derived row scale would be 255.5 / 998 = 0.25601 mm/px, a 2.65% disagreement, but the photo
@@ -28,8 +28,15 @@ Run: uv run --locked python tools/deck-diagrams/scripts/build_ddj_rev1_panel.py
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from build_ddj_rev1_panel_px import _PX, _PX_REPEAT  # noqa: E402
 
 PANEL_W_MM = 526.0
 PANEL_D_MM = 255.5
@@ -72,98 +79,6 @@ class Control:
     midi: Wire
     shift_midi: Wire | None = None
 
-
-# Traced pixel boxes [x0, y0, x1, y1], inclusive, on the 2116 x 1033 photo. Button: light body
-# bounding box (1/2X and 2X: dark body). Knob and encoder: visible cap. Pad: outer pad square.
-# Jog: outer platter ring. CH FADER: travel slot with cap width. TEMPO and CROSSFADER (horizontal):
-# travel slot with cap height. FX ON/OFF: paddle lever housing. DECK and PLAY/PAUSE: round body.
-_PX: dict[str, tuple[int, int, int, int]] = {
-    "d1-tempo": (225, 65, 495, 138),
-    "d1-deck-select": (73, 187, 118, 232),
-    "d1-auto-loop": (212, 195, 269, 223),
-    "d1-half-x": (315, 196, 346, 223),
-    "d1-double-x": (376, 196, 407, 223),
-    "d1-sync": (453, 195, 511, 223),
-    "d1-jog": (38, 278, 683, 920),
-    "d1-mode-hot-cue": (730, 413, 792, 437),
-    "d1-mode-auto-loop": (810, 413, 872, 437),
-    "d1-mode-tracking": (892, 413, 953, 437),
-    "d1-mode-sampler": (972, 413, 1033, 437),
-    "d1-pad-1": (725, 457, 797, 528),
-    "d1-pad-2": (807, 457, 877, 528),
-    "d1-pad-3": (887, 457, 957, 528),
-    "d1-pad-4": (967, 457, 1038, 528),
-    "d1-pad-5": (725, 538, 797, 610),
-    "d1-pad-6": (807, 538, 877, 610),
-    "d1-pad-7": (887, 538, 957, 610),
-    "d1-pad-8": (967, 538, 1038, 610),
-    "d1-cue": (480, 955, 540, 982),
-    "d1-play-pause": (595, 895, 687, 985),
-    "d2-tempo": (1623, 65, 1893, 138),
-    "d2-deck-select": (2000, 187, 2045, 232),
-    "d2-auto-loop": (1608, 195, 1666, 223),
-    "d2-half-x": (1712, 196, 1743, 223),
-    "d2-double-x": (1773, 196, 1803, 223),
-    "d2-sync": (1849, 195, 1907, 223),
-    "d2-jog": (1433, 278, 2078, 920),
-    "d2-mode-hot-cue": (1083, 413, 1145, 437),
-    "d2-mode-auto-loop": (1163, 413, 1225, 437),
-    "d2-mode-tracking": (1243, 413, 1307, 437),
-    "d2-mode-sampler": (1325, 413, 1387, 437),
-    "d2-pad-1": (1078, 457, 1150, 528),
-    "d2-pad-2": (1158, 457, 1230, 528),
-    "d2-pad-3": (1238, 457, 1310, 528),
-    "d2-pad-4": (1318, 457, 1390, 528),
-    "d2-pad-5": (1078, 538, 1150, 610),
-    "d2-pad-6": (1158, 538, 1230, 610),
-    "d2-pad-7": (1238, 538, 1310, 610),
-    "d2-pad-8": (1318, 538, 1390, 610),
-    "d2-cue": (1875, 955, 1935, 982),
-    "d2-play-pause": (1985, 895, 2077, 985),
-    "ch1-trim": (615, 63, 668, 120),
-    "ch1-hi": (735, 63, 790, 120),
-    "ch1-mid": (735, 173, 790, 230),
-    "ch1-low": (735, 282, 790, 338),
-    "ch1-filter": (615, 173, 668, 230),
-    "ch1-ch-cue": (1014, 788, 1047, 820),
-    "ch1-ch-fader": (850, 675, 933, 857),
-    "ch2-trim": (1448, 63, 1503, 120),
-    "ch2-hi": (1328, 63, 1383, 120),
-    "ch2-mid": (1328, 173, 1383, 230),
-    "ch2-low": (1328, 282, 1383, 338),
-    "ch2-filter": (1448, 173, 1503, 230),
-    "ch2-ch-cue": (1073, 788, 1105, 820),
-    "ch2-ch-fader": (1183, 675, 1267, 857),
-    "browse": (1013, 55, 1103, 145),
-    "load-1": (878, 86, 942, 116),
-    "load-2": (1177, 86, 1238, 116),
-    "master-level": (1993, 72, 2048, 127),
-    "master-cue": (1029, 703, 1090, 728),
-    "phones-level": (67, 72, 122, 127),
-    "shift": (1028, 331, 1090, 357),
-    "crossfader": (963, 913, 1157, 1000),
-    "fx1-on": (865, 158, 955, 260),
-    "fx1-1": (837, 330, 870, 360),
-    "fx1-2": (893, 330, 927, 360),
-    "fx1-3": (950, 330, 983, 360),
-    "fx2-on": (1162, 158, 1252, 260),
-    "fx2-1": (1135, 330, 1168, 360),
-    "fx2-2": (1190, 330, 1223, 360),
-    "fx2-3": (1247, 330, 1280, 360),
-    "level-depth": (1032, 198, 1087, 257),
-}
-
-# Second independent trace (fresh 4x crops, 10 px grid), used only for REPEAT_SPREAD_MM.
-_PX_REPEAT: dict[str, tuple[int, int, int, int]] = {
-    "d1-auto-loop": (210, 195, 270, 223),
-    "ch1-trim": (615, 65, 670, 122),
-    "d2-pad-3": (1238, 457, 1310, 529),
-    "crossfader": (962, 914, 1157, 1000),
-    "d1-play-pause": (594, 893, 687, 985),
-    "fx1-2": (893, 332, 927, 359),
-    "master-level": (1994, 72, 2049, 127),
-    "d1-tempo": (227, 68, 495, 136),
-}
 
 # ----------------------------------------------------------------- helpers
 

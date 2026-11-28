@@ -85,7 +85,7 @@ def format_park_comment(base: str, head: str, merge_log: str) -> str:
         [
             "",
             "Repair duplicate definitions in `.planning/REQUIREMENTS.md` and "
-            "`(private path)/`, then re-run "
+            "`private-path-redacted/`, then re-run "
             "`python -m scripts.reqs_merged_dup_gate`.",
         ]
     )

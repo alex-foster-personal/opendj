@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.oss_private_refs import private_refs, tracked_files
-from tests.scripts.oss_publish_tracked import is_kept_markdown, publish_tracked
+from scripts.oss_kept_markdown import kept_markdown_findings
 
 pytestmark = pytest.mark.requirement("OSSPUB-12792")
 
@@ -15,24 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def _kept_findings() -> list[tuple[str, int, str]]:
-    tracked = publish_tracked(tracked_files(REPO))
-    found: list[tuple[str, int, str]] = []
-    for rel in sorted(tracked):
-        if not is_kept_markdown(rel):
-            continue
-        path = REPO / rel
-        if not path.is_file():
-            continue
-        raw = path.read_bytes()
-        if b"\0" in raw:
-            continue
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        for match in private_refs(text, tracked):
-            found.append((rel, text.count("\n", 0, match.start()) + 1, match.group()))
-    return found
+    return kept_markdown_findings(REPO)
 
 
 @pytest.fixture(scope="module")

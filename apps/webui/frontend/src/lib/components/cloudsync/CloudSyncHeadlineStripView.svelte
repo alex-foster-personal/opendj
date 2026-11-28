@@ -24,7 +24,10 @@
 		notice,
 		onSyncNow,
 		onRefresh,
-		onSetUp
+		onSetUp,
+		forceSyncLabel = '',
+		forceSyncDecision = null,
+		onForceSync = () => {}
 	}: {
 		headline: StatusHeadline;
 		action: HeadlineStripAction;
@@ -39,6 +42,10 @@
 		onSyncNow: () => void;
 		onRefresh: () => void;
 		onSetUp: () => void;
+		/** Shown only for the 'force-sync' action (sync paused by Gig posture, a playing deck or pressure). */
+		forceSyncLabel?: string;
+		forceSyncDecision?: SyncNowDecision | null;
+		onForceSync?: () => void;
 	} = $props();
 </script>
 
@@ -66,6 +73,21 @@
 				onclick={() => onSyncNow()}
 			>
 				{syncing ? 'Syncing...' : syncNowLabel}
+			</button>
+		{:else if action === 'force-sync'}
+			<button
+				type="button"
+				data-testid="cloudsync-headline-force-sync"
+				disabled={syncing ||
+					refreshing ||
+					forceSyncDecision === null ||
+					forceSyncDecision.kind === 'refuse'}
+				title={forceSyncDecision !== null && forceSyncDecision.kind === 'refuse'
+					? forceSyncDecision.reason
+					: 'Run one push and pull now, past the pause, for this round only (POST /api/v1/cloudsync/sync with force)'}
+				onclick={() => onForceSync()}
+			>
+				{syncing ? 'Syncing...' : forceSyncLabel}
 			</button>
 		{:else if action === 'refresh'}
 			<button
@@ -124,7 +146,7 @@
 	.headline {
 		margin: 0;
 		flex: 1 1 12rem;
-		font-size: 0.9rem;
+		font-size: 12px;
 		line-height: 1.35;
 	}
 
@@ -142,7 +164,7 @@
 
 	.strip-actions button {
 		font: inherit;
-		font-size: 0.85rem;
+		font-size: 11px;
 		padding: 0.35rem 0.65rem;
 		border: 1px solid var(--muted);
 		border-radius: 4px;
@@ -159,7 +181,7 @@
 
 	.strip-notice {
 		margin: -0.35rem 0 0.75rem;
-		font-size: 0.78rem;
+		font-size: 11px;
 	}
 
 	.strip-notice.err {
@@ -178,6 +200,6 @@
 		margin: 0.25rem 0 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 0.7rem;
+		font-size: 10px;
 	}
 </style>

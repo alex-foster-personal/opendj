@@ -76,7 +76,7 @@ function failingImports(patterns) {
 
 export async function bundleTypeScriptModule(
 	relativePath,
-	{ viteApiBase, alias = {}, dev = false, failImports = [] } = {}
+	{ viteApiBase, alias = {}, dev = false, failImports = [], define = {} } = {}
 ) {
 	const absolutePath = fileURLToPath(new URL(`../../${relativePath}`, import.meta.url));
 	const result = await build({
@@ -89,7 +89,8 @@ export async function bundleTypeScriptModule(
 			'$derived': 'globalThis.__musicDjToolsTestDerived',
 			'import.meta.env.DEV': dev ? 'true' : 'false',
 			'import.meta.env.VITE_API_BASE':
-				viteApiBase === undefined ? 'undefined' : JSON.stringify(viteApiBase)
+				viteApiBase === undefined ? 'undefined' : JSON.stringify(viteApiBase),
+			...define
 		},
 		format: 'esm',
 		logLevel: 'silent',
@@ -107,7 +108,24 @@ export async function bundleTypeScriptModule(
 /** Bundle one frontend TypeScript module in memory for deterministic unit
  * tests. This avoids Vite's long-lived dependency-optimizer handles. */
 export async function loadTypeScriptModule(relativePath, options = {}) {
+	return (await prepareTypeScriptModule(relativePath, options))();
+}
+
+/** Bundle once, import many: returns a function that evaluates a FRESH
+ * instance of the same bundle on every call (importBundledSource never
+ * reuses a file), for a test that needs fresh module state per case
+ * without paying esbuild per case. */
+export async function prepareTypeScriptModule(relativePath, options = {}) {
 	const text = await bundleTypeScriptModule(relativePath, options);
+	return () => {
+		installRuneStubs();
+		// A temp file, not a data: URL: see import-bundled-source.mjs for the
+		// 26 MB CI log that the base64 stack frames produced.
+		return importBundledSource(text, relativePath);
+	};
+}
+
+function installRuneStubs() {
 	// $state is an identity function under test. $state.snapshot must exist as
 	// well or any module whose SETTERS run (rather than just its initializer)
 	// dies on `$state.snapshot is not a function` - prefs._persist is the first
@@ -123,7 +141,4 @@ export async function loadTypeScriptModule(relativePath, options = {}) {
 	globalThis.__musicDjToolsTestDerived = (value) => value;
 	globalThis.__musicDjToolsTestDerived.by = (fn) =>
 		typeof fn === 'function' ? fn() : fn;
-	// A temp file, not a data: URL: see import-bundled-source.mjs for the
-	// 26 MB CI log that the base64 stack frames produced.
-	return importBundledSource(text, relativePath);
 }

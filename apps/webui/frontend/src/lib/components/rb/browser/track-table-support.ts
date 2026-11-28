@@ -47,6 +47,8 @@ export {
 	trackDropGapTransform
 } from './track-table-drop-gap';
 
+export { reorderDragBlock, type ReorderDragBlock } from './reorder-drag-block';
+
 export { animateSectionToggle } from '$lib/library/section-motion';
 export { bpmHeatLabel, classifyBpmHeat, genreHoverColor } from './track-table-colors';
 export { columnExplainer } from './column-explainer-placement';

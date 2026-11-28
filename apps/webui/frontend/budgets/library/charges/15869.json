@@ -1,0 +1,9 @@
+{
+  "bytes": 5120,
+  "measured_main": 416215,
+  "measured_with_pr": 442753,
+  "sha": "f2c0600a14",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15869 (Mixer Mode and the generic ui_pref command) grows the library surface. CI run 44022955351 measured +26538 B gzip over main f2c0600a14 while performance-ipc imported the Settings catalog and applySettingChange statically; that import is now loaded on first ui_pref use, so the charge covers only the remaining Mixer Mode resolver, guards, prefs fields and command handlers (about 4 KiB minified gzip, estimated per module), rounded up to 5 KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

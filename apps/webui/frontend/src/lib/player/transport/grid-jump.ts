@@ -3,7 +3,7 @@
  * grid instead of counting from wherever the playhead has drifted to, so
  * Right then Left replays the same passage.
  *
- * The grid is the Cmd K preview's ((private path)): bar 1,
+ * The grid is the Cmd K preview's (private-path-redacted): bar 1,
  * then every `stepBars` bars, plus a stop at any section start a step would
  * pass over. After a section stop the count restarts from that section.
  *

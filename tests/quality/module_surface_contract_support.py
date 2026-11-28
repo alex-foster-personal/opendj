@@ -60,8 +60,6 @@ OWED_CONTRACT = {
     "b2b_booth": "#7949",
     "b2b_pairing": "#7949",
     "b2b_session": "#7949",
-    "b2b_sync": "#7949",
-    "b2b_transport": "#7949",
     "plugins": "#6522",
     "stream": "#10345",
 }
@@ -123,13 +121,13 @@ def _top_level_modules(container: Path) -> set[str]:
 
 
 # Importable code at the repository root that no import-linter root covers, each named with why
-# (Codex, PR #6182). `docs/` imports as a namespace package (its `(private path)/` probes, moved
+# (Codex, PR #6182). `docs/` imports as a namespace package (its `private-path-redacted/` probes, moved
 # from `research/` by #5829) and `conftest.py` as a module, so either could deep-import an
 # enforced package unseen by the graph; the scan below reads them from source instead. A new
 # production directory gets an __init__.py and joins `root_packages`.
 ROOT_NOT_PACKAGES = frozenset(
     {"docs", "spikes"}
-)  # (private path): probes and throwaway research; (private path)/*.py sits under test-cull (not identifier) so specs is not a namespace root here
+)  # private-path-redacted: probes and throwaway research; private-path-redacted/*.py sits under test-cull (not identifier) so specs is not a namespace root here
 # A compiled root module (the native waveform extension a local build drops here) is no entry:
 # git ignores it, and one the tree ships is read by `unread_root_modules` (Sol, PR #6182).
 ROOT_MODULES = frozenset({"conftest"})  # pytest's root hooks

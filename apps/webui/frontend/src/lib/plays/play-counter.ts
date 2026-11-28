@@ -26,6 +26,7 @@ import { api } from '$lib/api/client';
 import { isUsbTrackId, refuseStickWrite } from '$lib/rb/track-source';
 import { queryPerformanceState, type PerformanceState } from '$lib/rb/performance-ipc.svelte';
 import { deckWasHeard, externallyRoutedDecks } from '$lib/sets/deck-audibility';
+import { controlEventRecorderSessionId } from '$lib/sets/control-event-recorder';
 
 /** Derived from the state type rather than imported from `rb/deck-slots`,
  *  which is already the most-imported module in the frontend. */
@@ -33,7 +34,7 @@ type DeckId = NonNullable<PerformanceState['master_deck']>;
 
 /** Heard seconds after which a load counts as a play. Mirrors the server's
  *  `play_log.PLAY_THRESHOLD_S` and the set analytics' 60 s default
- *  ((private path)). */
+ *  (private-path-redacted). */
 export const PLAY_THRESHOLD_S = 60;
 export const PLAY_SAMPLE_INTERVAL_MS = 1000;
 /** Most a single gap between samples may credit, so a throttled background
@@ -50,6 +51,7 @@ export interface PlayPost {
 	audibleS: number;
 	deck: DeckId;
 	durationMs: number | null;
+	sessionId?: string;
 }
 
 interface DeckLoad {
@@ -60,8 +62,9 @@ interface DeckLoad {
 	heardMs: number;
 	lastSampleMs: number | null;
 	durationMs: number | null;
-	/** 'counting' until the threshold, then 'pending' until a post lands. */
-	phase: 'counting' | 'pending' | 'posted' | 'failed';
+	/** 'counting' until the threshold, then 'pending' until a post lands;
+	 *  'practice' when it crossed in Practice and is never posted. */
+	phase: 'counting' | 'pending' | 'posted' | 'failed' | 'practice';
 	attempts: number;
 }
 
@@ -79,6 +82,10 @@ export interface PlayCounterOptions {
 	newPlayId?: () => string;
 	/** Run `retry` later, once the counter has stopped and no tick will. */
 	retryLater?: (retry: () => void) => void;
+	/** False while a crossed load must not count (Practice, PERFMODE-16456); read at the crossing. */
+	counts?: () => boolean;
+	/** Read the active recording session for each post attempt, including retries. */
+	recordingSessionId?: () => string | null;
 }
 
 export interface PlayCounter {
@@ -161,7 +168,8 @@ async function _defaultPost(play: PlayPost): Promise<void> {
 			play_id: play.playId,
 			audible_s: play.audibleS,
 			deck: play.deck,
-			duration_ms: play.durationMs
+			duration_ms: play.durationMs,
+			...(play.sessionId === undefined ? {} : { session_id: play.sessionId })
 		}
 	});
 }
@@ -175,6 +183,8 @@ export function createPlayCounter(options: PlayCounterOptions = {}): PlayCounter
 	const heard = options.heard ?? _defaultHeard();
 	const post = options.post ?? _defaultPost;
 	const now = options.now ?? (() => Date.now());
+	const counts = options.counts ?? (() => true);
+	const recordingSessionId = options.recordingSessionId ?? controlEventRecorderSessionId;
 	const newPlayId = options.newPlayId ?? _newPlayId;
 	const retryLater =
 		options.retryLater ?? ((retry: () => void) => void setTimeout(retry, PLAY_SAMPLE_INTERVAL_MS));
@@ -189,12 +199,14 @@ export function createPlayCounter(options: PlayCounterOptions = {}): PlayCounter
 	function _send(deck: DeckId, load: DeckLoad): void {
 		load.attempts += 1;
 		load.phase = 'posted';
+		const sessionId = recordingSessionId();
 		post({
 			stableId: load.stableId,
 			playId: load.playId,
 			audibleS: load.heardMs / 1000,
 			deck,
-			durationMs: load.durationMs
+			durationMs: load.durationMs,
+			...(sessionId === null ? {} : { sessionId })
 		}).then(
 			() => {
 				posted += 1;
@@ -245,6 +257,10 @@ export function createPlayCounter(options: PlayCounterOptions = {}): PlayCounter
 		// a fresh gap rather than crediting the silence in between.
 		load.lastSampleMs = isHeard ? at : null;
 		if (load.phase === 'counting' && load.heardMs >= PLAY_THRESHOLD_S * 1000) {
+			if (!counts()) {
+				load.phase = 'practice';
+				return;
+			}
 			load.phase = 'pending';
 			outbox.push({ deck, load });
 		}

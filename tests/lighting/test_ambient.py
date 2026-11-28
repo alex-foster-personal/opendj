@@ -114,6 +114,77 @@ def test_playing_without_show_bpm_fails_fast() -> None:
         engine.step([DeckSample("A", 0.0, 1.0, True, 0)], 0, show_bpm=None)
 
 
+def _stopped_samples(now_ns: int) -> list[DeckSample]:
+    t_ms = now_ns // NS_PER_MS
+    return [DeckSample(deck, float(t_ms), 1.0, False, now_ns) for deck in ("A", "B")]
+
+
+def _advance_stopped_until_ambient(engine: AmbientEngine, past_idle_ms: int = 10_000) -> tuple[AmbientFrame, int]:
+    for t_ms in range(0, past_idle_ms, TICK_MS):
+        now_ns = t_ms * NS_PER_MS
+        frame = engine.step(_stopped_samples(now_ns), now_ns, show_bpm=None)
+        if frame.mode is LightMode.AMBIENT:
+            return frame, now_ns
+    raise AssertionError("ambient never started")
+
+
+def test_regressing_now_ns_fails_fast() -> None:
+    """[if] ambient clock regresses [then] step raises rather than advancing looks, [else stop]."""
+    engine = AmbientEngine(load_ambient_config(), enabled=True)
+    later = 20_000 * NS_PER_MS
+    engine.step(_stopped_samples(later), later, show_bpm=None)
+    with pytest.raises(ValueError, match="now_ns went backwards"):
+        engine.step(_stopped_samples(later - NS_PER_MS), later - NS_PER_MS, show_bpm=None)
+
+
+def test_repeated_now_ns_keeps_the_same_look() -> None:
+    """[if] ambient time repeats [then] the look id stays stable across duplicate steps, [else stop]."""
+    engine = AmbientEngine(load_ambient_config(), enabled=True)
+    first, now_ns = _advance_stopped_until_ambient(engine)
+    repeat = engine.step(_stopped_samples(now_ns), now_ns, show_bpm=None)
+    assert repeat.mode is LightMode.AMBIENT
+    assert repeat.look_id == first.look_id
+
+
+def test_disable_during_ambient_loop_returns_dark_immediately() -> None:
+    """[if] ambient disables during the idle loop [then] the next frame is dark, [else stop]."""
+    engine = AmbientEngine(load_ambient_config(), enabled=True)
+    _, now_ns = _advance_stopped_until_ambient(engine)
+    engine.set_enabled(False)
+    next_ns = now_ns + TICK_MS * NS_PER_MS
+    frame = engine.step(_stopped_samples(next_ns), next_ns, show_bpm=None)
+    assert frame.mode is LightMode.DARK and frame.intensity == 0.0 and frame.look_id is None
+
+
+def test_reenable_after_stop_waits_idle_delay_from_that_stop() -> None:
+    """[if] ambient re-enables after a deck stops [then] idle delay runs from that stop, [else stop]."""
+    config = load_ambient_config()
+    engine = AmbientEngine(config, enabled=False)
+    idle_ms = int(config.idle_delay_s * 1000)
+    stop_ms = 1000
+    reenabled = False
+    stop_tick_ms: int | None = None
+    first_ambient_ms: int | None = None
+    for t_ms in range(0, 8000, TICK_MS):
+        now_ns = t_ms * NS_PER_MS
+        playing = t_ms < stop_ms
+        samples = [DeckSample(deck, float(t_ms), 1.0, playing, now_ns) for deck in ("A", "B")]
+        bpm = SHOW_BPM if playing else None
+        if not playing and not reenabled:
+            engine.set_enabled(True)
+            reenabled = True
+            stop_tick_ms = t_ms
+        frame = engine.step(samples, now_ns, show_bpm=bpm)
+        if stop_tick_ms is not None and stop_tick_ms <= t_ms < stop_tick_ms + idle_ms - TICK_MS:
+            assert frame.mode is not LightMode.AMBIENT
+        if frame.mode is LightMode.AMBIENT and first_ambient_ms is None:
+            first_ambient_ms = t_ms
+    assert stop_tick_ms is not None and first_ambient_ms is not None
+    last_play_ms = max(t for t in range(0, stop_ms, TICK_MS))
+    due_ms = last_play_ms + idle_ms
+    assert due_ms <= first_ambient_ms < due_ms + 2 * TICK_MS
+
+
 def test_shipped_config_defaults() -> None:
     config = load_ambient_config()
     assert config.idle_delay_s == 4.0

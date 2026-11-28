@@ -1,7 +1,7 @@
 """Round 2/3/4 hardening: readers proven, behaviorally, against a tombstone.
 
 Split out of ``test_soft_delete.py`` (round 4 quality-gate ratchet: that
-file crossed 600 lines). Same contract (``(private path)``
+file crossed 600 lines). Same contract (``private-path-redacted``
 point 5); the write-side ("4a" -- the delete itself, and the grep-based
 guard against a hard ``DELETE`` on a synced table) stayed there. The
 STRUCTURAL read-side guard (finding R5's
@@ -11,7 +11,7 @@ further, into ``test_soft_delete_read_guard.py`` (this file was still over
 BEHAVIORALLY: nine named readers, each seeded with a live and a tombstoned
 row, each asserted to surface only the live one.
 
-Round 3 ((private path) Part 3 item 8): round 2
+Round 3 (private-path-redacted Part 3 item 8): round 2
 fixed 12 of 19 files that read ``tracks``/``playlists`` without a
 ``deleted_at`` filter and left five outstanding --
 ``apps/smartlists/evaluator.py``, ``apps/stems/cli.py``,
@@ -72,7 +72,7 @@ def state_db_path(tmp_path: Path) -> Path:
 
 # ----- round 3: 4b's five remaining readers -------------------------------
 #
-# (private path) Part 3 item 8. Nothing currently
+# private-path-redacted Part 3 item 8. Nothing currently
 # tombstones a live ``tracks`` row (see the module docstring's round 3
 # addendum), so each test below stamps ``deleted_at`` directly with raw SQL
 # to simulate the future track-delete path these readers must already be

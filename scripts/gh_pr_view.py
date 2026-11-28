@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 
 
 def pr_view(

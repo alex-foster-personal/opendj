@@ -17,6 +17,8 @@ import {
 	type DoneReason,
 	type Gate,
 	type Tier,
+	type AlternativeOffer,
+	type ApprovedAlternative,
 	type ToolCall,
 	type ToolError
 } from './agent-contract';
@@ -26,7 +28,8 @@ export type ToolStatus = 'running' | 'held' | 'ok' | 'failed' | 'declined';
 export type Item =
 	| { kind: 'user'; text: string }
 	| { kind: 'tier'; tier: Tier; model: string | null; reason: string }
-	| { kind: 'text'; text: string }
+	// summary: the engine's one or two lines for a long reply; the panel shows it and folds `text`.
+	| { kind: 'text'; text: string; summary?: string }
 	| {
 			kind: 'tool';
 			call: ToolCall;
@@ -35,6 +38,14 @@ export type Item =
 			reason: string | null;
 			result: unknown;
 			error: ToolError | null;
+			/** Ran without asking: its approval group is ticked on this machine. */
+			preapproved: boolean;
+			/** Plain names for the ids in call.arguments, from the engine (OJ visual F1). */
+			names: Record<string, string>;
+			/** Tool steps left in the reply when this call was made (OJ-16244); null when not sent. */
+			stepsLeft: number | null;
+			/** Other ways to do a held call (free-deck retargets); empty when the card is a plain ask. */
+			alternatives: AlternativeOffer[];
 	  }
 	| { kind: 'error'; code: string; message: string };
 
@@ -58,9 +69,29 @@ export function startTurn(session: Session, text: string): Session {
 	};
 }
 
+/** A reply-button press: post what was chosen into the chat without opening a new turn. */
+export function recordChoice(session: Session, text: string): Session {
+	return {
+		...session,
+		items: [...session.items, { kind: 'user', text }],
+		history: [...session.history, { role: 'user', content: text }]
+	};
+}
+
 /** Resume after the user answered held calls; the engine declines the rest. */
 export function resumeTurn(session: Session): Session {
 	return { ...session, busy: true, done: null };
+}
+
+/**
+ * Try again after a failed turn: drop the trailing error and resend the same
+ * history. Tool results already in it are not run again; the model picks up
+ * from them.
+ */
+export function retryTurn(session: Session): Session {
+	const last = session.items.at(-1);
+	const items = last?.kind === 'error' ? session.items.slice(0, -1) : session.items;
+	return { ...session, items, busy: true, done: null };
 }
 
 export function endTurn(session: Session): Session {
@@ -71,6 +102,10 @@ export interface RequestOptions {
 	/** null is auto. */
 	tier?: Tier | null;
 	context?: ContextRef[];
+	/** Hold every action for an answer whatever is ticked (an agent's oj_send hold_all). */
+	holdAll?: boolean;
+	/** Alternatives the user picked instead of the original held calls. */
+	approvedAlternatives?: ApprovedAlternative[];
 }
 
 export function requestFor(
@@ -82,7 +117,11 @@ export function requestFor(
 		messages: session.history,
 		approved_tool_call_ids: approved,
 		tier: options.tier ?? null,
-		context: options.context ?? []
+		context: options.context ?? [],
+		...(options.holdAll ? { hold_all: true } : {}),
+		...(options.approvedAlternatives?.length
+			? { approved_alternatives: options.approvedAlternatives }
+			: {})
 	};
 }
 
@@ -108,12 +147,18 @@ export function applyEvent(session: Session, event: AgentEvent): Session {
 		case 'text':
 			return appendText(session, event.delta);
 		case 'tool_call':
-			return push(session, toolItem(event.call, event.gate, 'running', null));
+			return push(session, {
+				...toolItem(event.call, event.gate, 'running', null),
+				preapproved: event.preapproved === true,
+				names: event.names ?? {},
+				stepsLeft: event.steps_left ?? null
+			});
 		case 'confirm':
 			return upsertTool(session, event.call, (item) => ({
 				...item,
 				status: 'held',
-				reason: event.reason
+				reason: event.reason,
+				alternatives: event.alternatives ?? []
 			}));
 		case 'tool_result':
 			return mapTool(session, event.call_id, (item) => ({
@@ -124,6 +169,8 @@ export function applyEvent(session: Session, event: AgentEvent): Session {
 			}));
 		case 'message':
 			return { ...session, history: [...session.history, event.message] };
+		case 'summary':
+			return withSummary(session, event.text);
 		case 'done':
 			return { ...session, busy: false, done: event.reason };
 		case 'error':
@@ -178,7 +225,19 @@ function push(session: Session, item: Item): Session {
 }
 
 function toolItem(call: ToolCall, gate: Gate, status: ToolStatus, reason: string | null): ToolItem {
-	return { kind: 'tool', call, gate, status, reason, result: null, error: null };
+	return {
+		kind: 'tool',
+		call,
+		gate,
+		status,
+		reason,
+		result: null,
+		error: null,
+		preapproved: false,
+		names: {},
+		stepsLeft: null,
+		alternatives: []
+	};
 }
 
 /** One chip per user turn: a resumed response keeps the chip of the turn it answers. */
@@ -194,6 +253,13 @@ function appendText(session: Session, delta: string): Session {
 		...session,
 		items: [...session.items.slice(0, -1), { kind: 'text', text: last.text + delta }]
 	};
+}
+
+/** Put `summary` on the reply it sums up: the last item, which is that reply's text. */
+function withSummary(session: Session, summary: string): Session {
+	const last = session.items.at(-1);
+	if (last?.kind !== 'text') return session;
+	return { ...session, items: [...session.items.slice(0, -1), { ...last, summary }] };
 }
 
 function mapTool(session: Session, callId: string, change: (item: ToolItem) => ToolItem): Session {

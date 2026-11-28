@@ -85,12 +85,19 @@ test('the Rust load path publishes the title with stable_id, before the auto-gai
 		src.indexOf('export async function loadRustDeck('),
 		src.indexOf('export async function resetRustChannelOnLoad(')
 	);
-	const stableId = load.indexOf('st.stable_id = stable_id;');
-	const title = load.indexOf('st.title = track.title ?? null;');
+	// #14911: one helper publishes the track, early from /anlz and again once the engine has it.
+	const publish = src.slice(
+		src.indexOf('function _publishRustTrack('),
+		src.indexOf('export async function loadRustDeck(')
+	);
+	const stableId = publish.indexOf('st.stable_id = stable_id;');
+	const title = publish.indexOf('st.title = track.title ?? null;');
+	assert.ok(stableId >= 0 && title > stableId, 'the helper sets the title with stable_id');
+	assert.doesNotMatch(publish, /await /, 'the helper never yields between stable_id and title');
+	const published = load.indexOf('_publishRustTrack(deck, stable_id, edit, trackRes.track, anlz);');
 	const wait = load.indexOf('await deckAutoGainApplied(deck);');
-	assert.ok(stableId >= 0 && title >= 0 && wait >= 0, 'loadRustDeck shape changed');
 	assert.ok(
-		stableId < title && title < wait,
-		'title is set after stable_id and before the auto-gain await'
+		published >= 0 && wait > published,
+		'the track is published before the auto-gain await'
 	);
 });

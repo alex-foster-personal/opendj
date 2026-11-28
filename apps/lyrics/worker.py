@@ -1,7 +1,7 @@
 """Jobs runner loop - operational-plan section 12, R3/R4.
 
 The UI's right-click already records intent in the queue (POST
-/api/v1/lyrics/jobs -> (private path)). This module is the
+/api/v1/lyrics/jobs -> private-path-redacted). This module is the
 consumer: it takes the OLDEST queued job, invokes the R1 batch driver
 (apps/lyrics/batch.py) for the job's stable_ids, writes stage progress into
 the job's note as it goes (R4's honest progress - the admin jobs panel reads

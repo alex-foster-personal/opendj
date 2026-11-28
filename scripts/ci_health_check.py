@@ -9,8 +9,9 @@ Runs OUTSIDE GitHub Actions on purpose. The two failure classes this exists to c
 present as silence inside CI itself, so a workflow cannot be the thing that reports them:
 
   1. BILLING REFUSAL - a spending-limit / payment refusal kills every run before any step
-     executes. An in-CI monitor never starts in that condition and therefore
-     cannot alert; an external prober can observe the refusal signature.
+     executes. Observed Tue 18 Aug - Wed 19 Aug 2026 on this repo: every workflow, 4-5s
+     wall clock, zero steps, uniform 'failure'. An in-CI monitor never starts, so it
+     never alerts. Only an external prober sees it.
   2. TRIGGER DRIFT - a malformed or over-narrowed `on:` block means runs never start at
      all. There is no failing run to notice; the repo just goes quiet while looking green.
      Triggers are fail-open, so absence of runs is the only signal.
@@ -33,10 +34,11 @@ ITERATION METRICS STORE
     fetched after listing at most JOB_FETCH_MAX_PAGES pages per poll. It used to take a
     fixed newest-10 slice of the runs
     checks 1-4 already had, on the assumption that 10 covered a 4-hour window several times
-     over. Bursts can scroll past such a fixed slice and thin the sample. A
-     catch-up deep enough to hit the page bound is named in text and --json
-     output rather than dropped; see _fetch_completed_runs_since for why it
-     is loud and not fatal.
+    over. That assumption was false at this repo's burst velocity - 391 runs completed
+    between 09:00 and 12:10 UTC on Sun 31 Aug 2026 - so most of a burst scrolled past
+    unrecorded and quietly thinned check 5's sample. A catch-up deep enough to hit the page
+    bound is a permanent hole, so it is named in the text output and in --json rather than
+    dropped; see _fetch_completed_runs_since for why it is loud and not fatal.
 
 USAGE
     uv run --no-project python -m scripts.ci_health_check
@@ -284,8 +286,7 @@ def _check_billing(runs: list[Run]) -> CheckResult:
             ok=False,
             classification="insufficient-data",
             detail=(
-                f"only {size} completed runs available, "
-                f"need {BILLING_MIN_SAMPLE} to classify the billing signature"
+                f"only {size} completed runs available, need {BILLING_MIN_SAMPLE} to classify the billing signature"
             ),
             sample_size=size,
             exit_code=EXIT_BILLING,
@@ -329,9 +330,7 @@ def _check_trigger_drift(runs: list[Run], default_branch: str, now: datetime) ->
     hours = TRIGGER_DRIFT_WINDOW_HOURS
     window_start = now - timedelta(hours=hours)
     commits = _fetch_default_branch_commit_count(default_branch, window_start)
-    branch_runs = [
-        run for run in runs if run.head_branch == default_branch and run.started_at >= window_start
-    ]
+    branch_runs = [run for run in runs if run.head_branch == default_branch and run.started_at >= window_start]
 
     if commits > 0 and not branch_runs:
         return CheckResult(
@@ -354,18 +353,13 @@ def _check_trigger_drift(runs: list[Run], default_branch: str, now: datetime) ->
         check="trigger-drift",
         ok=True,
         classification="healthy",
-        detail=(
-            f"{commits} commits and {len(branch_runs)} runs "
-            f"on {default_branch} in the last {hours}h"
-        ),
+        detail=(f"{commits} commits and {len(branch_runs)} runs on {default_branch} in the last {hours}h"),
         sample_size=commits,
         exit_code=EXIT_OK,
     )
 
 
-def _classify_failure_rate_runs(
-    runs: list[Run], job_payloads: RunJobsPayloadCache
-) -> list[tuple[Run, RunVerdict]]:
+def _classify_failure_rate_runs(runs: list[Run], job_payloads: RunJobsPayloadCache) -> list[tuple[Run, RunVerdict]]:
     """Classify each run from its jobs, reusing any payload metrics already fetched."""
     classified: list[tuple[Run, RunVerdict]] = []
     for run in runs:
@@ -401,11 +395,7 @@ def _check_failure_rate(
     size = len(sample)
     floor = REAL_FAILURE_MIN_SECONDS
     classified = _classify_failure_rate_runs(sample, job_payloads)
-    failures = [
-        (run, verdict)
-        for run, verdict in classified
-        if verdict.verdict == VERDICT_FAILURE
-    ]
+    failures = [(run, verdict) for run, verdict in classified if verdict.verdict == VERDICT_FAILURE]
     real_failures = [item for item in failures if item[0].duration_seconds > floor]
     short_failures = len(failures) - len(real_failures)
     buried = sum(1 for _, verdict in real_failures if verdict.is_buried)
@@ -452,10 +442,7 @@ def _check_staleness(runs: list[Run], default_branch: str, now: datetime) -> Che
             check="staleness",
             ok=True,
             classification="healthy",
-            detail=(
-                f"{len(recent_runs)} completed runs in the last {days}d, "
-                f"newest {age_hours:.1f}h old"
-            ),
+            detail=(f"{len(recent_runs)} completed runs in the last {days}d, newest {age_hours:.1f}h old"),
             sample_size=len(recent_runs),
             exit_code=EXIT_OK,
         )
@@ -559,12 +546,8 @@ def _emit_text(results: list[CheckResult], exit_code: int, recorded: int, note: 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description=f"Check GitHub Actions health for {REPO} from outside CI."
-    )
-    parser.add_argument(
-        "--json", action="store_true", help="emit machine-readable results on stdout"
-    )
+    parser = argparse.ArgumentParser(description=f"Check GitHub Actions health for {REPO} from outside CI.")
+    parser.add_argument("--json", action="store_true", help="emit machine-readable results on stdout")
     args = parser.parse_args()
 
     try:

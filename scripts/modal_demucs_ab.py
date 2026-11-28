@@ -8,10 +8,10 @@ apply_model + affine-denormalize shape as that file's ``_separate_all``,
 narrowed to two outputs). This script exists because neither sibling
 produces exactly {vocals, instrumental} for a fixed 10-track list into a
 NEW directory -- the farm writes all four demucs sources to R2/bifrost2/
-data/state/stems, and the roformer spike is a different model family
-writing into data/state/stems-roformer-spike. Both of those are
+private-path-redacted, and the roformer spike is a different model family
+writing into private-path-redacted. Both of those are
 out of bounds for this comparison render (house rule: never touch
-data/state/stems/ or the roformer-spike dir; this dir is append-only).
+private-path-redacted/ or the roformer-spike dir; this dir is append-only).
 
 TWO-STEMS SEMANTICS. "instrumental" is drums+bass+other summed AFTER each
 already carries its own ``* ref.std() + ref.mean()`` denormalization -- this
@@ -25,9 +25,9 @@ CORRECT reproduction of what demucs itself ships, not a bug to "fix".
 
 CONFIG: model=htdemucs_ft, overlap=0.25, shifts=0 -- the exact knobs of
 apps/stems/tiers.py's Tier "L" ("htdemucs_ft-ov0.25"), the same config the
-tier configuration. Private listening scores are not included in the
-public source. Keep these knobs fixed when comparing model families so
-the configuration is explicit; this text makes no quality acceptance claim.
+6-track shootout and the maintainer's blind listening test scored. Picking any other
+knob here would make this A/B compare roformer against an htdemucs_ft this
+repo has never otherwise measured.
 
 OUTPUT POLICY: 16-bit PCM FLAC for both stems, unconditionally. Every
 source track here is a lossy MP3 (no PCM bit depth of its own -- see the
@@ -43,8 +43,8 @@ Requirements (mini-PRD):
   ✔︎ ✅ one Modal call per track returns BOTH vocals.flac and
     instrumental.flac (2-stem, not 4-stem) at htdemucs_ft/ov0.25/shifts0.
     [if] the container has no CUDA device [then ⛔️] raise before any compute
-  ✔︎ ✅ outputs land ONLY under data/state/stems-demucs-ab/<stable_id>/,
-    never under data/state/stems/ or data/state/stems-roformer-spike/.
+  ✔︎ ✅ outputs land ONLY under private-path-redacted/<stable_id>/,
+    never under private-path-redacted/ or private-path-redacted/.
     [if] --out-dir is not passed [then] the default is stems-demucs-ab
   ✔︎ ✅ a bad track's exception is isolated ({error} return), never aborts
     the batch; the driver still exits non-zero if any track failed.
@@ -213,7 +213,7 @@ def separate_track(audio_bytes: bytes, name: str, stable_id: str, source_path: s
 
 
 def _roformer_spike_tracks() -> list[tuple[str, Path]]:
-    """(stable_id, source_path) for every dir in data/state/stems-roformer-spike --
+    """(stable_id, source_path) for every dir in private-path-redacted --
     read-only, matches the task's own instruction to source the 10 tracks
     from those meta.json files."""
     if not ROFORMER_SPIKE_DIR.is_dir():
@@ -300,7 +300,7 @@ def main() -> None:
 
     spike_set = sub.add_parser(
         "roformer-spike-set",
-        help="render vocals+instrumental for every data/state/stems-roformer-spike track",
+        help="render vocals+instrumental for every private-path-redacted track",
     )
     spike_set.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     spike_set.add_argument("--limit", type=int, default=0, help="only the first N tracks (0 = all)")

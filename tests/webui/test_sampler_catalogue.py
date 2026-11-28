@@ -17,10 +17,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from starlette.requests import Request
 
 from apps.adapters.rekordbox import config as rb_config
 from apps.webui.server import sampler_catalogue
 from apps.webui.server.sampler_catalogue import Catalogue, build_catalogue
+from apps.webui.server.sampler_core import TrackAnalysis
 from apps.webui.server.sampler_models import default_settings
 from apps.webui.server.sampler_rekordbox import RbLoop
 from tests.webui.sampler_support import GRID, make_env
@@ -100,3 +102,25 @@ def test_if_rekordbox_is_absent_then_own_slots_list_and_the_reason_is_reported(
     cat = _build(env)
     assert cat.rekordbox == f"unavailable: rekordbox database not found at {env.tmp / 'absent.db'}"
     assert sorted(s["cue_letter"] for s in cat.slots) == ["A", "B"]
+
+
+@pytest.mark.requirement("EDGESAMP-15135")
+def test_if_one_slot_has_an_unreadable_waveform_then_the_list_still_answers(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """[if] one slot's waveform region is not a level [then] it lists flat with a logged reason, the rest intact, [else stop]."""
+    healthy = env.sources.analysis
+
+    def corrupt_under_slot_a(request: Request, stable_id: str) -> TrackAnalysis:
+        analysis = healthy(request, stable_id)
+        band = list(analysis.bands["low"])
+        band[60:210] = [-0.5] * 150  # 3.6 s to 12.6 s of a 240 s track: all of slot A, none of slot B
+        return TrackAnalysis(analysis.beats_ms, {**analysis.bands, "low": band}, analysis.duration_ms)
+
+    monkeypatch.setattr(env.sources, "analysis", corrupt_under_slot_a)
+    with caplog.at_level("WARNING"):
+        slots = {s["cue_letter"]: s for s in _build(env).slots if s["source"] == "loop_hot_cue"}
+    assert set(slots) >= {"A", "B"}
+    assert all(slots["A"]["peaks"][band] == [0.0] * 120 for band in ("low", "mid", "high"))
+    assert max(slots["B"]["peaks"]["low"]) > 0.0
+    assert any("no usable peaks" in r.getMessage() and "4000-12000" in r.getMessage() for r in caplog.records)

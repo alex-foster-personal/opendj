@@ -5,7 +5,7 @@
 """R1d: is leakage AMONG drums/bass/other real, given the shipped deck can solo them?
 
 The claim under test: summing drums+bass+other before writing hides leakage that is
-inaudible in the sum but exposed the moment a user solos one stem. (private path) holds
+inaudible in the sum but exposed the moment a user solos one stem. private-path-redacted holds
 the four stems SEPARATELY for 30 of the maintainer's own tracks, so the claim is testable today with
 no reference, no GPU and no spend.
 
@@ -50,7 +50,7 @@ STEM_NAMES = ("vocals", "drums", "bass", "other")
 WINDOW_S: float = 60.0
 # Sung fundamentals essentially never sit below this, so vocal energy here is not vocal.
 SUB_HZ: float = 80.0
-# Precedent scale from (private path), blessed by the previous team.
+# Precedent scale from private-path-redacted, blessed by the previous team.
 Q0_PRECEDENT = (0.045, 0.081)
 
 

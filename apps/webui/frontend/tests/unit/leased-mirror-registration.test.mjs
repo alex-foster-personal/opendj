@@ -95,3 +95,46 @@ test('mutation control: a lease_held 409 does unregister the page', async () => 
 	await flush();
 	assert.equal(mirror.isRegistered(), false, 'a demoted tab must stop claiming orders');
 });
+
+test('stop revokes a deferred lease preflight before it can publish or claim', async () => {
+	let finishRead;
+	globalThis.fetch = () =>
+		new Promise((resolve) => {
+			finishRead = resolve;
+		});
+	const mirror = publisher();
+	mirror.publish();
+	const stopped = mirror.stop();
+	let drained = false;
+	void stopped.then(() => {
+		drained = true;
+	});
+	await flush();
+	assert.equal(drained, false, 'DELETE must wait for the outstanding read');
+	finishRead(json(200, { held: false, holder: null }));
+	await stopped;
+	let puts = 0;
+	globalThis.fetch = async () => {
+		puts += 1;
+		return json(202, {});
+	};
+	mirror.publish();
+	await flush();
+	assert.equal(puts, 0);
+	assert.equal(mirror.isRegistered(), false);
+});
+
+test('stop drains accepted in-flight PUTs without confirming the retired owner', async () => {
+	const mirror = publisher();
+	await register(mirror);
+	let finishPut;
+	globalThis.fetch = () =>
+		new Promise((resolve) => {
+			finishPut = resolve;
+		});
+	mirror.publish();
+	const stopped = mirror.stop();
+	finishPut(json(202, { accepted: true }));
+	await stopped;
+	assert.equal(mirror.isRegistered(), false);
+});

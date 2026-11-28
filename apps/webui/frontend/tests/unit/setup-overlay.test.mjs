@@ -485,7 +485,10 @@ test('the refusal renders inline, not only in a hover title', () => {
 	// disabled Continue is the fix for "no available next step".
 	assert.match(overlay, /class="why"/);
 	assert.match(overlay, /Continue is not available\. \{nextRefusal\}/);
-	assert.match(overlay, /Use one of the three options above instead/);
+	assert.match(
+		overlay,
+		/Look again, choose a folder instead, or use Continue without importing at the top\./
+	);
 });
 
 test('fatal sentences are alerts painted in the danger colour', () => {
@@ -835,4 +838,19 @@ test('the overlay hands the settled import to the status re-read', () => {
 		overlay,
 		/if \(job === null \|\| !TERMINAL\.includes\(job\.status\)\) return;\s*void setupWizard\.refreshStatusAfterImport\(job\.id\);/
 	);
+});
+
+test('stems Not now records the choice and stays, so one click never moves two steps (#16235)', () => {
+	// The step has its own Continue. When Not now also advanced, the user was
+	// on Done before they pressed Continue, and that Continue landed on
+	// nothing. Not now now records the choice and Continue alone advances.
+	const overlay = read('src/lib/components/setup/SetupOverlay.svelte');
+	const stemsStep = overlay.slice(
+		overlay.indexOf("{#if step === 'stems'}"),
+		overlay.indexOf("{#if step === 'done'}")
+	);
+	assert.doesNotMatch(stemsStep, /onskip=\{\(\) => setupWizard\.next\(\)\}/);
+	assert.match(stemsStep, /onskip=\{\(\) => \{\s*stemsDeclined = true;/);
+	assert.match(stemsStep, /\{:else if stemsDeclined\}[\s\S]*?role="status"[\s\S]*?press Continue/);
+	assert.match(stemsStep, /data-step-primary onclick=\{\(\) => setupWizard\.next\(\)\}/);
 });

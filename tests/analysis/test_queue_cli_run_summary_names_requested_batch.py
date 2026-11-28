@@ -35,11 +35,24 @@ CASCADE = "qb_15bf"
 
 
 def _requested(**counts: int) -> RunSummary:
-    return RunSummary(batch_id=REQUESTED, runner_id="r1", workers=1, cascade_batch_id=CASCADE, **counts)
+    return RunSummary(
+        batch_id=REQUESTED,
+        runner_id="r1",
+        workers=1,
+        cascade_batch_id=CASCADE,
+        committed=[{"stable_id": "s-done", "lane": "beatgrid"}],
+        **counts,
+    )
 
 
 def _cascade(**counts: int) -> RunSummary:
-    return RunSummary(batch_id=CASCADE, runner_id="r1", workers=1, **counts)
+    return RunSummary(
+        batch_id=CASCADE,
+        runner_id="r1",
+        workers=1,
+        committed=[{"stable_id": "s-cascade", "lane": "key"}],
+        **counts,
+    )
 
 
 def test_top_level_summary_is_the_requested_batch_not_the_last_cascade() -> None:
@@ -82,3 +95,13 @@ def test_a_first_summary_for_another_batch_is_refused_not_relabelled() -> None:
 def test_an_empty_drain_is_refused() -> None:
     with pytest.raises(ValueError, match="no batch"):
         build_run_report(REQUESTED, [])
+
+
+@pytest.mark.requirement("ANALYSIS-15050")
+def test_run_json_lists_every_committed_record_across_the_drain() -> None:
+    """[if] a drain commits in multiple batches [then] run JSON lists every commit, [else stop]."""
+    payload, _ = build_run_report(REQUESTED, [_requested(completed=1), _cascade(completed=1)])
+    assert payload["committed"] == [
+        {"stable_id": "s-done", "lane": "beatgrid"},
+        {"stable_id": "s-cascade", "lane": "key"},
+    ]

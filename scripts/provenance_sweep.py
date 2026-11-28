@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from scripts.provenance_index import (
     INDEX,
@@ -77,11 +78,15 @@ from scripts.provenance_state import (
     make_store,
 )
 
+if TYPE_CHECKING:
+    from scripts.prompt_asks import LlmClassifier
+
 # -----------------------------------------------------------------------------
 # CFG
 # -----------------------------------------------------------------------------
 
 LEDGER = "prompts.jsonl"
+PROMPT_ASK_FIELD = "prompt_ask"
 
 # Fields that define WHICH prompt a row is. A re-harvest may refresh anything
 # else on a known row, but never these.
@@ -132,7 +137,7 @@ def tag_forks(prompts: list[dict]) -> None:
     ssids at 173 distinct instants, spanning a month - so clearing them is the
     point, and `render_index` stops hiding them. Making genuine replays
     detectable needs replay-distinguishing identity to survive deduplication,
-    which changes ledger identity: (private path)#pr-708.
+    which changes ledger identity: private-path-redacted#pr-708.
     """
     for p in prompts:
         p.pop("fork", None)
@@ -207,7 +212,63 @@ def _row_defect(rec: dict) -> str | None:
         isinstance(branches, list) and all(isinstance(b, str) for b in branches)
     ):
         return "has branches that are not a list of strings"
+    verdict = rec.get(PROMPT_ASK_FIELD)
+    if verdict is not None:
+        defect = _prompt_ask_defect(verdict)
+        if defect is not None:
+            return defect
     return None
+
+
+def _prompt_ask_defect(verdict: object) -> str | None:
+    if not isinstance(verdict, dict):
+        return "prompt_ask is not an object"
+    unavailable = verdict.get("unavailable")
+    behaviour = verdict.get("behaviour_bearing")
+    if unavailable is not None:
+        if behaviour is not None:
+            return "prompt_ask mixes unavailable with behaviour_bearing"
+        if not isinstance(unavailable, str) or not unavailable:
+            return "prompt_ask unavailable is not a non-empty string"
+        return None
+    if behaviour is None:
+        return "prompt_ask lacks behaviour_bearing or unavailable"
+    if not isinstance(behaviour, bool):
+        return "prompt_ask behaviour_bearing is not a bool"
+    reason = verdict.get("reason")
+    if not isinstance(reason, str) or not reason:
+        return "prompt_ask reason is not a non-empty string"
+    source = verdict.get("source")
+    if source is not None and source not in ("regex", "llm"):
+        return "prompt_ask source is not regex or llm"
+    return None
+
+
+def attach_prompt_ask_verdicts(
+    prompts: list[dict],
+    *,
+    llm: LlmClassifier | None = None,
+) -> str | None:
+    """Attach ``prompt_ask`` to each harvested row; return first UNAVAILABLE reason.
+
+    The classifier is imported here, not at module load: it needs pydantic, and the
+    Stop hook runs the sweep under ``uv run --no-project`` where pydantic is absent.
+    Without it every row is left unclassified and the reason says so.
+    """
+    try:
+        from scripts.prompt_asks import classify_prompt, stored_row_verdict
+    except ImportError as exc:
+        return f"prompt_ask classifier unavailable: pydantic not installed ({exc})"
+    unavailable: str | None = None
+    for row in prompts:
+        text = row.get("text")
+        if not isinstance(text, str) or not text:
+            continue
+        outcome = classify_prompt(text, llm=llm)
+        row[PROMPT_ASK_FIELD] = stored_row_verdict(outcome)
+        if outcome.unavailable is not None and unavailable is None:
+            unavailable = outcome.unavailable
+    return unavailable
 
 
 def parse_ledger(text: str, *, origin: str = "ledger") -> list[dict]:

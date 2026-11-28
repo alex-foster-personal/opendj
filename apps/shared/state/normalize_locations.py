@@ -1,7 +1,7 @@
 """One-shot NFC repair for ``track_locations`` paths already in the database.
 
 Contract: round 3 finding R3
-(``(private path)``), triage item 3.
+(``private-path-redacted``), triage item 3.
 :func:`apps.shared.state.locations.normalize_stored_text` NFC-normalizes
 every path and URL written from round 3 onward, so two Unicode spellings of
 one file resolve to a single row before the partial UNIQUE index ever sees
@@ -440,7 +440,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 #: because a member's stored stamp is unorderable, or because it is a collision
 #: chain (:func:`collision_chains`). NOT 0: a partial repair
 #: reported as success is the "clean binary answer for a case that should be
-#: messy" (private path) names, and the operator has one more
+#: messy" private-path-redacted names, and the operator has one more
 #: command to run before this pass can finish its job.
 EXIT_QUARANTINED: int = 3
 

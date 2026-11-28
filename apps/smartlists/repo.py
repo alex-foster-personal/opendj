@@ -7,6 +7,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from apps.shared.pairings.schema_sql import ensure_phase08_tables, prepare_repo_connection
@@ -17,6 +18,7 @@ from apps.shared.smartlists import (
 from apps.shared.smartlists import (
     referenced_fields as compute_referenced_fields,
 )
+from apps.shared.state.writer import StateWriter
 from apps.smartlists.order_by import ALLOWED_ORDER_BY
 
 
@@ -133,6 +135,18 @@ class SmartlistsRepo:
             ensure_schema=ensure_schema,
         )
 
+    @contextmanager
+    def _write_unit(self) -> Iterator[StateWriter]:
+        """One StateWriter unit: the change and its ``events`` row commit together (#9670)."""
+        with StateWriter(self.conn) as writer, writer.transaction():
+            yield writer
+
+    def _record(self, writer: StateWriter, kind: str, smartlist_id: str, name: str) -> None:
+        """Append the change's ``events`` row; a legacy DB with no events table has no log to follow."""
+        has_log = self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").fetchone()
+        if has_log is not None:
+            writer.record_event(kind=kind, stable_id=None, payload={"id": smartlist_id, "name": name})
+
     def unused_name(self, base: str) -> str:
         """Return ``base`` or the first unused ``base N`` among live rows."""
         live = _live_sql(self.conn)
@@ -167,21 +181,23 @@ class SmartlistsRepo:
         ref_fields = sorted(compute_referenced_fields(rule))
         rule_json = json.dumps(rule, sort_keys=True)
         try:
-            self.conn.execute(
-                f"INSERT INTO smartlists ({_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (
-                    sid,
-                    name,
-                    rule_json,
-                    rule_schema_version,
-                    json.dumps(ref_fields),
-                    order_by,
-                    None,
-                    None,
-                    now,
-                    now,
-                ),
-            )
+            with self._write_unit() as writer:
+                self.conn.execute(
+                    f"INSERT INTO smartlists ({_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        sid,
+                        name,
+                        rule_json,
+                        rule_schema_version,
+                        json.dumps(ref_fields),
+                        order_by,
+                        None,
+                        None,
+                        now,
+                        now,
+                    ),
+                )
+                self._record(writer, "smartlist.create", sid, name)
         except sqlite3.IntegrityError as exc:
             raise SmartlistsRepoError(f"smartlist with name {name!r} already exists") from exc
         return self.get_by_id(sid)  # type: ignore[return-value]
@@ -203,8 +219,7 @@ class SmartlistsRepo:
             raise SmartlistsRepoError("smartlist name must be non-empty")
         rule_json = json.dumps(rule, sort_keys=True)
         ref_fields = sorted(compute_referenced_fields(rule))
-        self.conn.execute("BEGIN IMMEDIATE")
-        try:
+        with self._write_unit() as writer:
             current = self.get_by_id(smartlist_id)
             if current is None:
                 raise SmartlistsRepoError(f"smartlist {smartlist_id!r} not found")
@@ -235,12 +250,8 @@ class SmartlistsRepo:
             updated = self.get_by_id(smartlist_id)
             if updated is None:
                 raise SmartlistsRepoError(f"smartlist {smartlist_id!r} disappeared during update")
-            self.conn.execute("COMMIT")
+            self._record(writer, "smartlist.update", smartlist_id, updated.name)
             return updated
-        except BaseException:
-            if self.conn.in_transaction:
-                self.conn.execute("ROLLBACK")
-            raise
 
     def mark_materialized(
         self,
@@ -260,19 +271,23 @@ class SmartlistsRepo:
 
     def delete(self, smartlist_id: str) -> bool:
         live = _live_sql(self.conn)
-        row = self.conn.execute(
-            f"SELECT name FROM smartlists WHERE id=?{live}",
-            (smartlist_id,),
-        ).fetchone()
-        if row is None:
-            return False
-        original_name = row[0]
-        now = _now_iso()
-        cur = self.conn.execute(
-            f"UPDATE smartlists SET deleted_at=?, name=?, modified_at=? WHERE id=?{live}",
-            (_now_iso(), _tombstone_name(original_name, smartlist_id), now, smartlist_id),
-        )
-        return cur.rowcount > 0
+        with self._write_unit() as writer:
+            row = self.conn.execute(
+                f"SELECT name FROM smartlists WHERE id=?{live}",
+                (smartlist_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            original_name = row[0]
+            now = _now_iso()
+            cur = self.conn.execute(
+                f"UPDATE smartlists SET deleted_at=?, name=?, modified_at=? WHERE id=?{live}",
+                (_now_iso(), _tombstone_name(original_name, smartlist_id), now, smartlist_id),
+            )
+            if cur.rowcount == 0:
+                return False
+            self._record(writer, "smartlist.delete", smartlist_id, original_name)
+            return True
 
     def delete_by_name(self, name: str) -> bool:
         live = _live_sql(self.conn)

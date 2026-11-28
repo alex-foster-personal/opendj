@@ -16,6 +16,7 @@ const CHANNEL = 'OPENDJ_BUILD_CHANNEL';
 interface Stamp {
 	git_sha: string;
 	git_sha_full: string;
+	git_branch: string;
 	lane_label: string;
 	release_channel: string;
 }
@@ -27,8 +28,46 @@ function stamp(env: Record<string, string>, extraArgs: string[] = []): { status:
 	delete base[LANE];
 	delete base[CHANNEL];
 	delete base[EVIDENCE];
+	if (Object.prototype.hasOwnProperty.call(env, 'PATH') || Object.prototype.hasOwnProperty.call(env, 'Path')) {
+		delete base.PATH;
+		delete base.Path;
+	}
 	const result = spawnSync(process.execPath, [SCRIPT, out, ...extraArgs], { encoding: 'utf8', env: { ...base, ...env } });
 	return { status: result.status, stderr: result.stderr, out };
+}
+
+const ELECTRON_ROOT = path.join(__dirname, '..', '..');
+const FAKE_GIT_ON_WIN =
+	process.platform === 'win32' ? 'a fake POSIX git on PATH is exercised on Linux agents only' : false;
+
+/** A tiny git stub on disk; stamp-build must launch it by absolute path, never a bare name. */
+function writeProbeGit(binDir: string, sha: string, branch = 'probe-branch'): void {
+	fs.mkdirSync(binDir, { recursive: true });
+	if (process.platform === 'win32') {
+		const body = [
+			'@echo off',
+			'if "%1"=="rev-parse" if "%2"=="HEAD" echo ' + sha + ' & exit /b 0',
+			'if "%1"=="rev-parse" if "%2"=="--abbrev-ref" if "%3"=="HEAD" echo ' + branch + ' & exit /b 0',
+			'if "%1"=="status" if "%2"=="--porcelain" exit /b 0',
+			'exit /b 1'
+		].join('\r\n');
+		fs.writeFileSync(path.join(binDir, 'git.cmd'), `${body}\r\n`);
+		return;
+	}
+	const body = [
+		'#!/bin/sh',
+		'case "$1" in',
+		'  rev-parse)',
+		'    case "$2" in',
+		`      HEAD) echo ${sha}; exit 0 ;;`,
+		`      --abbrev-ref) [ "$3" = HEAD ] && echo ${branch} && exit 0 ;;`,
+		'    esac ;;',
+		'  status)',
+		'    [ "$2" = --porcelain ] && exit 0 ;;',
+		'esac',
+		'exit 1'
+	].join('\n');
+	fs.writeFileSync(path.join(binDir, 'git'), `${body}\n`, { mode: 0o755 });
 }
 
 for (const [absent, present] of [
@@ -67,6 +106,59 @@ test('stamp-build accepts an explicitly empty lane and channel as none', () => {
 	const written = JSON.parse(fs.readFileSync(run.out, 'utf8')) as Stamp;
 	assert.equal(written.lane_label, '');
 	assert.equal(written.release_channel, '');
+});
+
+// ----- git resolved on PATH (ELECTRON-15074, PR #5956 follow-up) -----------------------
+test('stamp-build resolves git on an absolute PATH entry instead of launching a bare name', { skip: FAKE_GIT_ON_WIN }, () => {
+	const probeSha = 'c'.repeat(40);
+	const binDir = path.join(scratchDir('probe-git'), 'bin');
+	writeProbeGit(binDir, probeSha);
+	const run = stamp({ [LANE]: '', [CHANNEL]: '', PATH: binDir });
+	assert.equal(run.status, 0, run.stderr);
+	const written = JSON.parse(fs.readFileSync(run.out, 'utf8')) as Stamp;
+	assert.equal(written.git_sha_full, probeSha);
+});
+
+test('stamp-build skips a relative PATH git shadow under the electron package root', { skip: FAKE_GIT_ON_WIN }, () => {
+	const probeSha = 'd'.repeat(40);
+	const binDir = path.join(scratchDir('probe-git-shadow'), 'bin');
+	writeProbeGit(binDir, probeSha);
+	const shadowSha = 'e'.repeat(40);
+	const shadowGit = path.join(ELECTRON_ROOT, process.platform === 'win32' ? 'git.cmd' : 'git');
+	let wroteShadow = false;
+	try {
+		if (!fs.existsSync(shadowGit)) {
+			writeProbeGit(ELECTRON_ROOT, shadowSha, 'shadow-branch');
+			wroteShadow = true;
+		}
+		const relativeRoot = path.relative(process.cwd(), ELECTRON_ROOT) || '.';
+		const run = stamp({ [LANE]: '', [CHANNEL]: '', PATH: `${relativeRoot}${path.delimiter}${binDir}` });
+		assert.equal(run.status, 0, run.stderr);
+		const written = JSON.parse(fs.readFileSync(run.out, 'utf8')) as Stamp;
+		assert.equal(written.git_sha_full, probeSha, 'a cwd shadow must not override git on an absolute PATH entry');
+	} finally {
+		if (wroteShadow) fs.rmSync(shadowGit, { force: true });
+	}
+});
+
+test('stamp-build writes nothing when git is missing from every absolute PATH entry', () => {
+	const empty = path.join(scratchDir('no-git'), 'empty-bin');
+	fs.mkdirSync(empty, { recursive: true });
+	const run = stamp({ [LANE]: '', [CHANNEL]: '', PATH: empty });
+	assert.notEqual(run.status, 0, run.stderr);
+	assert.ok(run.stderr.includes('git not found on an absolute PATH entry'), run.stderr);
+	assert.equal(fs.existsSync(run.out), false);
+});
+
+test('stamp-build reads HEAD through the git it resolved on PATH', { skip: FAKE_GIT_ON_WIN }, () => {
+	const probeSha = 'f'.repeat(40);
+	const binDir = path.join(scratchDir('probe-git-head'), 'bin');
+	writeProbeGit(binDir, probeSha, 'resolved-branch');
+	const run = stamp({ [LANE]: '', [CHANNEL]: '', PATH: binDir });
+	assert.equal(run.status, 0, run.stderr);
+	const written = JSON.parse(fs.readFileSync(run.out, 'utf8')) as Stamp;
+	assert.equal(written.git_sha, probeSha.slice(0, 12));
+	assert.equal(written.git_branch, 'resolved-branch');
 });
 
 // ----- payload manifest as the identity source (EL-17-F12, EL-17-F4) -----------------

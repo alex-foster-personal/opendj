@@ -241,9 +241,14 @@ test('BrowserPanel routes its bus-driven refresh through that gate', () => {
 		/function _requestLibraryRefresh\(\): void \{\s*invalidateLibraryIndex\(\);\s*clearPlaylistRowCache\(\);\s*_libraryRefreshGate\.request\(\);\s*\}/
 	);
 	const codeLines = source.split('\n').filter((line) => !/^\s*(\/\/|\*)/.test(line));
+	// PERF-MON16 round 10: a launch's revalidation that replaced the painted cached index also
+	// requests through the gate, but not through _requestLibraryRefresh, which would invalidate
+	// the index it just made current.
+	assert.match(source, /onLibraryIndexReplaced\(\(\) => _libraryRefreshGate\.request\(\)\)/);
 	assert.equal(
 		codeLines.filter((line) => line.includes('_libraryRefreshGate.request()')).length,
-		1
+		2,
+		'_requestLibraryRefresh and the replaced-index hook, and nothing else'
 	);
 	const requestCallSites = codeLines
 		.filter((line) => line.includes('_requestLibraryRefresh()'))

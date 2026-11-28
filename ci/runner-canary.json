@@ -1,6 +1,6 @@
 {
-  "_doc": "Runner canary config, read by .github/workflows/runner-canary.yml (budget gate), scripts/runner_canary_mirror.py and scripts/runner_canary_report.py. Decision record: docs/decisions/ADR-NEW-runner-canary.md. Each vendor runs ONLY in its target_repo, which must be source_repository or mirror_repository; the workflow's owner allowlist is the set of those owners. Free tiers were read from each vendor's pricing page on Tue 29 Sep 2026; re-read them before trusting a figure a month later.",
-  "source_repository": "private_owner/music-dj-tools",
+  "_doc": "Runner canary config, read by .github/workflows/runner-canary.yml (budget gate), scripts/runner_canary_mirror.py and scripts/runner_canary_report.py. Decision record: private-path-redacted. Each vendor runs ONLY in its target_repo, which must be source_repository or mirror_repository; the workflow's owner allowlist is the set of those owners. Free tiers were read from each vendor's pricing page on Tue 29 Sep 2026; re-read them before trusting a figure a month later.",
+  "source_repository": "maintainer/music-dj-tools",
   "mirror_owner": "opendj-ci-canary",
   "mirror_repository": "opendj-ci-canary/music-dj-tools-canary",
   "remote_url_templates": [
@@ -32,8 +32,8 @@
     },
     "avrea": {
       "label": "avrea-ubuntu-latest-2-vcpu",
-      "target_repo": "private_owner/music-dj-tools",
-      "target_note": "Avrea requires its app to be installed on the configured source repository",
+      "target_repo": "maintainer/music-dj-tools",
+      "target_note": "Avrea's app is installed on the source repository's personal account (Tue 29 Sep 2026)",
       "vcpu": 2,
       "free_minutes_per_month": 3000,
       "free_minutes_vcpu_basis": 2,
@@ -45,9 +45,9 @@
     },
     "tenki": {
       "label": "tenki-standard-small-2c-4g",
-      "target_repo": "private_owner/music-dj-tools",
-      "target_note": "Tenki requires its app to be installed on the configured source repository",
-      "size_note": "2 vCPU / 4 GB: Starter workspaces are capped at 2 vCPU / 4 GB without a payment method on file. 2 vCPU also matches Avrea and Blacksmith.",
+      "target_repo": "maintainer/music-dj-tools",
+      "target_note": "Tenki's app is installed on the source repository's personal account (Tue 29 Sep 2026)",
+      "size_note": "2 vCPU / 4 GB: Starter workspaces are capped at 2 vCPU / 4 GB without a payment method on file, and tenki-cloud[bot] cancelled every 4-core medium run (Thu 1 Oct 2026, runs 36804726557 and 36806739080). 2 vCPU also matches Avrea and Blacksmith.",
       "vcpu": 2,
       "free_minutes_per_month": 2500,
       "free_minutes_vcpu_basis": 2,

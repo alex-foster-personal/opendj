@@ -3,7 +3,7 @@
 # trap logic (the format-string construction and the `ops/logs/ship-dmg.log`
 # append it did directly). The trap now delegates to this script instead of
 # duplicating that logic inline (review round 2, P1: "add beside" is a
-# defect -- see (private path)).
+# defect -- see private-path-redacted).
 #
 # The ONE place that computes a `phase=build_total` verdict and appends it to
 # ops/logs/ship-dmg.log. Extracted from the justfile `dmg` recipe's
@@ -20,7 +20,7 @@
 # Usage: record_build_time.sh <budget_path> <log_root> <elapsed_seconds> <rc> [run_id]
 #   <budget_path> and <log_root> are separate on purpose, matching the
 #   recipe's own independent `_budget`/`_root` variables (only coincidentally
-#   the same directory in production): (private path)'s
+#   the same directory in production): private-path-redacted's
 #   `_run_recorder` deliberately points <log_root> at a throwaway tmp_path
 #   while passing the real ops/build-budget.env as <budget_path> directly, to
 #   exercise this writer without needing a full checkout under tmp_path.

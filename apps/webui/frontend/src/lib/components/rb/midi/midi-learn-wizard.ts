@@ -11,7 +11,7 @@
  * without a component (agent parity) and unit tested under plain node.
  *
  * Prompt order mimics Mixxx's MIDI learning wizard and
- * (private path) section 3.4: deck 1 then deck 2 transport,
+ * private-path-redacted section 3.4: deck 1 then deck 2 transport,
  * then mixer per channel, then globals, browse, load and shift.
  *
  * Requirements (mini-PRD):

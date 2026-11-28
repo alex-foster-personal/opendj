@@ -25,7 +25,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from starlette.applications import Starlette
@@ -47,6 +47,8 @@ class HeadphoneReport:
     headphones: dict[str, Any]
     booth: dict[str, Any]
     received_monotonic_s: float
+    # Mixer fields from this same page, without duplicating the monitor buses.
+    mixer: dict[str, Any] = field(default_factory=dict)
 
 
 def client_id_of(document: dict[str, Any]) -> str:
@@ -77,10 +79,30 @@ class HeadphoneReports:
         self._now = now
         self._reports: dict[str, HeadphoneReport] = {}
 
-    def record(self, client_id: str, headphones: dict[str, Any], booth: dict[str, Any] | None = None) -> None:
+    def record(
+        self,
+        client_id: str,
+        headphones: dict[str, Any],
+        booth: dict[str, Any] | None = None,
+        *,
+        mixer: dict[str, Any] | None = None,
+    ) -> None:
         """Store this client's report, replacing its earlier one."""
         booth_state = deepcopy(booth) if isinstance(booth, dict) else {}
-        self._reports[client_id] = HeadphoneReport(client_id, deepcopy(headphones), booth_state, self._now())
+        mixer_state = {
+            key: deepcopy(value) for key, value in (mixer or {}).items() if key not in ("headphones", "booth")
+        }
+        self._reports[client_id] = HeadphoneReport(
+            client_id, deepcopy(headphones), booth_state, self._now(), mixer_state
+        )
+
+    def merge_mixer(self, client_id: str, changes: dict[str, Any]) -> None:
+        """Apply a command's mixer delta to the same page's retained projection."""
+        report = self._reports.get(client_id)
+        if report is None:
+            return
+        fields = {key: value for key, value in changes.items() if key not in ("headphones", "booth")}
+        report.mixer = _deep_merge(report.mixer, fields)
 
     def merge(self, client_id: str, changes: dict[str, Any]) -> None:
         """Apply a command's headphone delta to a client already on record."""

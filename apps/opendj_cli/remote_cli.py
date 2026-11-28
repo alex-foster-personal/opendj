@@ -6,6 +6,7 @@
     opendj remote rotate
     opendj remote forget <device-id>
     opendj remote qr [--target remote|request|display] [--out FILE]
+    opendj remote speaker ...   (remote speaker verbs, see remote_speaker_cli)
 
 Same documents as ``/api/v1/performance/remote-control`` (issues #10434, #10443).
 Status prints ``reopened at boot`` when the engine restored the listener.
@@ -30,7 +31,7 @@ from apps.opendj_cli.refusal import fail as _fail
 
 REQUEST_TIMEOUT_S = 15.0
 BASE = "/api/v1/performance/remote-control"
-USAGE = "usage: opendj remote start [--port N] | stop | status | rotate | forget <device-id> | qr [--target remote|request|display] [--out FILE]"
+USAGE = "usage: opendj remote start [--port N] | stop | status | rotate | forget <device-id> | qr [--target remote|request|display] [--out FILE] | speaker <verb>"
 
 
 @dataclass(frozen=True)
@@ -162,6 +163,10 @@ def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None)
     if not rest:
         return _fail(as_json, "usage", USAGE, EXIT_FAILED)
     verb_name = rest[0]
+    if verb_name == "speaker":
+        from apps.opendj_cli import remote_speaker_cli
+
+        return remote_speaker_cli.run(rest[1:], as_json=as_json, lock=lock)
     if verb_name == "qr":
         qr_target = "remote"
         out: Path | None = None

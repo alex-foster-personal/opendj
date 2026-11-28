@@ -6,6 +6,7 @@
  * unit is available on that deck (its refusal reason otherwise).
  */
 import type { DeckId } from './deck-id';
+import type { HotCueSlot } from './hot-cue-types';
 import { beatFxUnitAvailability } from './beat-fx-unit-port.svelte';
 import { PAD_MODE_CATALOG, type PadModeEntry, type PadModeSnapshot } from './pad-mode-catalog';
 import { isPadFxModeId } from './pad-fx-presets';
@@ -21,6 +22,22 @@ const modes: Record<DeckId, string> = $state({
 	3: DEFAULT_PAD_MODE,
 	4: DEFAULT_PAD_MODE
 });
+
+/** DECKUX-15649c: per-deck hot cue the Keyboard pad mode plays, set by `pad_keyboard_cue`. */
+const keyboardCues: Record<DeckId, HotCueSlot | null> = $state({
+	1: null,
+	2: null,
+	3: null,
+	4: null
+});
+
+export function keyboardCueFor(deckId: DeckId): HotCueSlot | null {
+	return keyboardCues[deckId];
+}
+
+export function setKeyboardCue(deckId: DeckId, slot: HotCueSlot): void {
+	keyboardCues[deckId] = slot;
+}
 
 export function padModeFor(deckId: DeckId): string {
 	return modes[deckId];
@@ -50,6 +67,7 @@ export const setPadMode = selectPadMode;
 export function padModeSnapshot(deckId: DeckId): PadModeSnapshot {
 	return {
 		selected: modes[deckId],
+		keyboard_cue: keyboardCues[deckId],
 		modes: PAD_MODE_CATALOG.map((entry) => {
 			const selectable = padModeSelectable(deckId, entry);
 			return {

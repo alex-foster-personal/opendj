@@ -59,7 +59,7 @@ an internal test build and was never public.
 
 Patch release capturing post-v1.0 safety rails, robustness fixes, refactors,
 hygiene, and documentation. ~30 PRs merged since v1.0 (tag `ecbd31d`). See
-[`RELEASE-NOTES-v1.0.1.md`](docs/releases/RELEASE-NOTES-v1.0.1.md) for the full ledger.
+[`RELEASE-NOTES-v1.0.1.md`]((private path)) for the full ledger.
 
 ### Added
 - P1-A `apply_plan` self-guard against in-place writes (#110).
@@ -94,7 +94,7 @@ remediation: 17 codex / GPT-5.4 phase-by-phase fixes (phases 02–18), the
 launcher drag-core fan-out v2 sweep, the rc3-deferred resource-leak fixes
 (#23, #25), three security red-team fixes (#59), and a license isolation that
 moves GPL `mutagen` to an opt-in extra (#60). See
-[`RELEASE-NOTES-v1.0.md`](docs/releases/RELEASE-NOTES-v1.0.md) for the full ledger.
+[`RELEASE-NOTES-v1.0.md`]((private path)) for the full ledger.
 
 Metrics (authoritative; measured on `master` at v1.0 cut):
 
@@ -104,7 +104,7 @@ Metrics (authoritative; measured on `master` at v1.0 cut):
 - Phases: 1–18 all delivered.
 
 ### Added
-- `RELEASE-NOTES-v1.0.md` ship-state document (now `docs/releases/RELEASE-NOTES-v1.0.md`).
+- `RELEASE-NOTES-v1.0.md` ship-state document (now `(private path)`).
 
 ### Changed
 - Version bumped from `1.0.0rc3` to `1.0.0`.

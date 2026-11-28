@@ -29,7 +29,7 @@ code and applying #4807's instrumentation on top:
 - apps/fleet_mcp/__main__.py: deleted on main (moved to fleet-af), kept
   deleted.
 - ci/test-scopes.yml: union of main's dependents and #4807's "shared".
-- (private path): #4807's flag row added; its copy of
+- private-path-redacted: #4807's flag row added; its copy of
   the NAE-21 row dropped (main already has it).
 - reqs.json: left at main's; regenerated in the follow-up commit that
   renumbers the requirement ids (OBS-07 already exists on main).

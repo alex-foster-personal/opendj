@@ -32,7 +32,7 @@ export function genreCellTitle(
 /**
  * Mirrors GENRE_REASON_LIBRARY_TAG_HIDDEN in track_rows.py: the backend sends it
  * when the configured precedence leaves out the library tag and nothing in it
- * has a genre. (private path) pins the two strings together.
+ * has a genre. tests/webui/test_genres_routes.py pins the two strings together.
  */
 export const GENRE_REASON_LIBRARY_TAG_HIDDEN =
 	'the genre precedence leaves out the library tag, and no source in it has a genre';

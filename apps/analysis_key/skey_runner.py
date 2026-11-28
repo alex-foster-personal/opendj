@@ -57,7 +57,7 @@ resolves cleanly with this header and no requires-python cap.
 
 DEVICE: `auto` here means "prefer a real accelerator", mirroring
 apps/analysis_beatgrid/beat_this_runner.py's convention. CPU is the
-REQUIRED path ((private path) section 4, "CPU-only path"), so
+REQUIRED path (private-path-redacted section 4, "CPU-only path"), so
 `--device cpu` must always work, and CPU is the only device this file's own
 timing claims cover. Measured on this box (CPU, one 5 s synthetic tone,
 including checkpoint load): 3.766 s wall time -- NOT a per-track figure once
@@ -344,7 +344,7 @@ def attempt_onnx_export(
 
 # -----------------------------------------------------------------------------
 def main() -> int:
-    # Windows consoles default to cp1252 ((private path)'s
+    # Windows consoles default to cp1252 (private-path-redacted's
     # "Console encoding" rule); reconfigure so a non-ASCII track title in
     # --audio or --out cannot raise UnicodeEncodeError mid-run.
     sys.stdout.reconfigure(encoding="utf-8")

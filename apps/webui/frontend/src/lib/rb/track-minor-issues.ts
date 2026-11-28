@@ -1,6 +1,7 @@
 /** Minor track problems for the error-square indicator (CHROME-03). */
 import type { BrowserRow } from '$lib/components/rb/browser/pane-contract.svelte';
 import { listingGenre } from './genre-source';
+import { stemCellKind } from './stem-cell';
 
 export type MinorIssueId =
 	| 'not-on-cloud'
@@ -57,9 +58,11 @@ export function minorIssuesFor(row: BrowserRow): MinorIssue[] {
 	}
 
 	if (row.stems?.status === 'invalid') {
+		// Agree with the Stems cell: a ready cloud copy still counts as stems.
+		const cloudNote = stemCellKind(row) === 'cloud' ? ' (cloud stems ready)' : '';
 		issues.push({
 			id: 'stems-failed',
-			label: row.stems.error ? `Stems failed: ${row.stems.error}` : 'Stems failed'
+			label: (row.stems.error ? `Stems failed: ${row.stems.error}` : 'Stems failed') + cloudNote
 		});
 	}
 

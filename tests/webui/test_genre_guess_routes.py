@@ -1,6 +1,6 @@
 """The web UI serves JEV genre guesses: library rows, search and lyric search.
 
-Moved from (private path): these drive `create_app`, so they are web UI
+Moved from private-path-redacted: these drive `create_app`, so they are web UI
 suites, and a change under apps/webui/ selects them here rather than making genre_infer a
 dependent of webui (SMARTEST-CI round 16).
 

@@ -1,4 +1,8 @@
-"""Pure aggregation for S2 press-to-audible KPI capture."""
+"""Pure aggregation for S2 press-to-audible KPI capture.
+
+Press rows may carry ``labels.capture_id``; scoring keeps only complete presses
+whose id matches ``CaptureMeta.capture_id`` (unlabeled rows belong to that session).
+"""
 
 from __future__ import annotations
 
@@ -32,6 +36,7 @@ S2_KPI = "input_to_audible_ms_p99"
 #: for Beat Sync's shared launch time, a product choice rather than latency, so the
 #: p99 excludes them; rows with no label (older clients) still count.
 SCHEDULE_REASON_LABEL = "schedule_reason"
+CAPTURE_ID_LABEL = "capture_id"
 SYNC_JOIN = "sync-join"
 FLOOR_KPI = "audio_output_device_floor_ms"
 S2_UNIT = "ms"
@@ -93,6 +98,25 @@ def filter_complete_presses(presses: list[dict[str, Any]]) -> list[dict[str, Any
     return [press for press in presses if counts_as_sample(press)]
 
 
+def press_capture_id(press: dict[str, Any]) -> str | None:
+    """``labels.capture_id`` when the ring tags a press with its capture session."""
+    labels = press.get("labels")
+    if not isinstance(labels, dict):
+        return None
+    raw = labels.get(CAPTURE_ID_LABEL)
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return raw.strip()
+
+
+def filter_complete_presses_for_capture(
+    presses: list[dict[str, Any]],
+    capture_id: str,
+) -> list[dict[str, Any]]:
+    """Complete presses belonging to ``capture_id``; unlabeled rows stay in the current session."""
+    return [press for press in filter_complete_presses(presses) if press_capture_id(press) in (None, capture_id)]
+
+
 def device_floor_ms(sample: dict[str, Any]) -> float:
     stages = sample["stages"]
     base = stages["base_latency_ms"]
@@ -142,7 +166,7 @@ def presses_to_ledger_rows(
     if not isinstance(raw_presses, list):
         return withheld_rows("S2 capture returned no press rows", meta, engine=engine)
 
-    samples = filter_complete_presses(raw_presses)
+    samples = filter_complete_presses_for_capture(raw_presses, meta.capture_id)
     if len(samples) < requested_presses:
         return withheld_rows(
             (f"fewer than {requested_presses} complete-floor ordinary presses (got {len(samples)})"),

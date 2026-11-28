@@ -1,4 +1,4 @@
-"""Edge sampler persistence: the ``sampler.db`` sidecar (spec ``(private path)`` 3.2, 7.4).
+"""Edge sampler persistence: the ``sampler.db`` sidecar (spec ``private-path-redacted`` 3.2, 7.4).
 
 A sidecar sqlite file next to ``state.db`` (``<state dir>/sampler.db``), the
 ``grid-quality.db`` sidecar pattern: per-slot names, descriptions and settings,
@@ -60,6 +60,12 @@ _SCHEMA = (
         description   TEXT NOT NULL,
         settings_json TEXT,
         updated_at    TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS sampler_slot_vector (
+        slot_id     TEXT PRIMARY KEY,
+        vector_json TEXT NOT NULL
     )
     """,
     """
@@ -126,13 +132,15 @@ def load_all(state_db_path: Path) -> dict[str, TrackSamplerData]:
             out.setdefault(sid, TrackSamplerData()).captures.append(
                 {"in_ms": a, "out_ms": b, "beats": beats, "vector": json.loads(vector), "created_at": created}
             )
-        for slot_id, sid, name, desc, settings, updated in conn.execute(
-            "SELECT slot_id, stable_id, name, description, settings_json, updated_at FROM sampler_slot_meta"
+        for slot_id, sid, name, desc, settings, updated, vector in conn.execute(
+            "SELECT m.slot_id, m.stable_id, m.name, m.description, m.settings_json, m.updated_at, v.vector_json"
+            " FROM sampler_slot_meta m LEFT JOIN sampler_slot_vector v ON v.slot_id = m.slot_id"
         ):
             out.setdefault(sid, TrackSamplerData()).meta[slot_id] = {
                 "name": name,
                 "description": desc,
                 "settings": None if settings is None else json.loads(settings),
+                "vector": None if vector is None else json.loads(vector),
                 "updated_at": updated,
             }
     return out
@@ -156,6 +164,7 @@ def delete_capture(state_db_path: Path, stable_id: str, *, in_ms: int, out_ms: i
             "DELETE FROM sampler_capture WHERE stable_id = ? AND in_ms = ? AND out_ms = ?", (stable_id, in_ms, out_ms)
         )
         conn.execute("DELETE FROM sampler_slot_meta WHERE slot_id = ?", (slot_id,))
+        conn.execute("DELETE FROM sampler_slot_vector WHERE slot_id = ?", (slot_id,))
         conn.execute("DELETE FROM sampler_pin WHERE slot_id = ?", (slot_id,))
 
 
@@ -167,14 +176,19 @@ def upsert_meta(
     name: str | None,
     description: str,
     settings: dict[str, Any] | None,
+    vector: dict[str, Any] | None,
     updated_at: str,
 ) -> None:
-    """Save one slot's name, description and settings (the last write wins)."""
+    """Save one slot's name, description, settings and saved vector (the last write wins; None vector clears it)."""
     with _conn(state_db_path) as conn:
         conn.execute(
             "INSERT OR REPLACE INTO sampler_slot_meta VALUES (?,?,?,?,?,?)",
             (slot_id, stable_id, name, description, None if settings is None else json.dumps(settings), updated_at),
         )
+        if vector is None:
+            conn.execute("DELETE FROM sampler_slot_vector WHERE slot_id = ?", (slot_id,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO sampler_slot_vector VALUES (?,?)", (slot_id, json.dumps(vector)))
 
 
 # ---------- sets ----------------------------------------------------------------
@@ -206,6 +220,12 @@ def write_set(
             (set_id, name, description, None if slot_ids is None else json.dumps(slot_ids), updated_at),
         )
     return {"id": set_id, "name": name, "description": description, "slot_ids": slot_ids}
+
+
+def delete_set(state_db_path: Path, set_id: str) -> bool:
+    """Remove one stored set; False when no set has that id."""
+    with _conn(state_db_path) as conn:
+        return conn.execute("DELETE FROM sampler_set WHERE id = ?", (set_id,)).rowcount > 0
 
 
 # ---------- pins (a tab pinned out of the edge wave) --------------------------------

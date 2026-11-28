@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  const LETTERS = ["A", "B", "C", "D"];
+  const LETTERS = ["A", "B", "C", "D", "E"];
   // Shown on every rating change while autosave is off: the change exists only on this page until Save.
   const AUTOSAVE_OFF_WARNING = "Autosave is OFF: this change is NOT kept in this browser. Press Save before you leave or reload.";
   const VERDICTS = ["good", "ok", "bad"];
@@ -67,7 +67,7 @@
   function letterMap(pair, session) {
     const cids = pair.candidates.map((c) => c.cid);
     if (cids.length < 2 || cids.length > LETTERS.length) {
-      throw new Error("pair " + pair.pair_id + " has " + cids.length + " candidates; the page rates 2 to 4");
+      throw new Error("pair " + pair.pair_id + " has " + cids.length + " candidates; the page rates 2 to 5");
     }
     const order = shuffleCandidates(cids, session + "/" + pair.pair_id);
     const map = {};

@@ -20,6 +20,7 @@ follower that ignored the offset or the skew would be seconds or many ms out.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -51,7 +52,9 @@ from apps.b2b_sync.link_relay import (
     unseal,
 )
 from apps.b2b_sync.relay_clock import ClockEstimate
-from apps.b2b_transport.channel import ChannelKind, LanChannel, Timeout
+from apps.b2b_transport.channel import LanChannel
+from apps.b2b_transport.contract import ChannelKind, ChannelResponse, ChannelTimeout
+from apps.b2b_transport.http import SealedChannelSession
 from tests.ableton_link.carabiner_sim import SimCarabiner
 
 pytestmark = [pytest.mark.requirement("B2BRELAY-01")]
@@ -171,22 +174,17 @@ class _SealedPostChannel:
     label: str = "test channel"
     sealed_paths: list[str] = field(default_factory=list)
 
-    def bind(self, _client: httpx.Client) -> _SealedPostChannel:
-        return self
-
-    def get(self, _path: str, _timeout: Timeout) -> httpx.Response:
-        raise AssertionError("relay requested an unsealed GET")
-
-    def post(self, _path: str, _body: bytes, _timeout: Timeout) -> httpx.Response:
-        raise AssertionError("sealed relay frame used ordinary bearer-authenticated POST")
-
-    def post_sealed(self, path: str, body: bytes, _timeout: Timeout) -> httpx.Response:
+    def post_sealed(self, path: str, body: bytes, _timeout: ChannelTimeout) -> ChannelResponse:
         key = relay_key(self.token)
-        request, nonce = unseal(key, httpx.Response(200, content=body).json(), request_aad(path))
+        request, nonce = unseal(key, json.loads(body), request_aad(path))
         self.sealed_paths.append(path)
         answer = {"t_us": 101.0} if path == CFG.PING_PATH else {"request": request}
         envelope, _ = seal(key, answer, answer_aad(nonce))
-        return httpx.Response(200, json=envelope)
+        raw = json.dumps(envelope).encode()
+        return ChannelResponse(status_code=200, body=raw, text=raw.decode())
+
+    def close(self) -> None:
+        return
 
 
 def test_exchange_and_ping_use_the_sealed_post_channel_operation() -> None:
@@ -205,9 +203,8 @@ def test_exchange_and_ping_use_the_sealed_post_channel_operation() -> None:
         wire_clock=WireClock(),
         now_us=now_us,
     )
-    with httpx.Client() as client:
-        answer = relay._exchange(client, channel, CFG.STATE_PATH, {"since": 7}, 1.0)
-        relay._ping_once(client, channel)
+    answer = relay._exchange(channel, CFG.STATE_PATH, {"since": 7}, 1.0)
+    relay._ping_once(channel)
     assert answer == {"request": {"since": 7}}
     assert channel.sealed_paths == [CFG.STATE_PATH, CFG.PING_PATH]
     assert relay.status()["counts"]["pings"] == 1
@@ -271,9 +268,10 @@ _RELAY_CLIENT = httpx.Client()
 
 
 def _start_relay(me: _Laptop, peer: _Laptop, wire: WireClock) -> None:
+    session = SealedChannelSession()
     me.relay = LinkRelay(
         client=lambda: me.client, role=lambda: me.role[0],
-        peer=lambda: LanChannel(f"http://127.0.0.1:{peer.door.port}", TOKEN, _RELAY_CLIENT),
+        peer=lambda: session.wrap(LanChannel(f"http://127.0.0.1:{peer.door.port}", TOKEN, _RELAY_CLIENT)),
         verdict=lambda: (me.verdict[0], "test verdict"), enabled=lambda: True, wire_clock=wire,
     )
     me.host.relay = me.relay

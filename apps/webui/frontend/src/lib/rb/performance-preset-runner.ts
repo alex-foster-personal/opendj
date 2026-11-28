@@ -17,6 +17,7 @@ import {
 	PerformancePresetPendingError,
 	nearestPresetBeatIndex,
 	orderedPresetDecks,
+	migratePerformancePreset,
 	validatePerformancePreset,
 	type PerformanceDeckPreset,
 	type PerformanceMixerChannelPreset,
@@ -133,7 +134,8 @@ function _mixerChannelCommands(
 	];
 }
 
-export function buildPerformancePresetPlan(preset: PerformancePreset): PerformancePresetPlan {
+export function buildPerformancePresetPlan(stored: PerformancePreset): PerformancePresetPlan {
+	const preset = migratePerformancePreset(stored);
 	validatePerformancePreset(preset);
 	const decks = orderedPresetDecks(preset);
 	const playbackDecks = [

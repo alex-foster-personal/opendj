@@ -55,7 +55,7 @@
 		data-pin-harvested={board.badges.includes('harvested') ? 'true' : 'false'}
 		data-pin-anchor-moved={board.badges.includes('anchor-moved') ? 'true' : 'false'}
 		style={pos === undefined ? pinStyle(pin) : resolvedPinStyle(pin, pos)}
-		title={`${pin.text} - ${pin.created_at}${pin.anchor ? ` (near ${pin.anchor})` : ''}${pos?.fallback ? ` [placed via ${pos.via ?? 'saved screen position'}]` : ''}${pin.page !== pathname ? ` [page ${pin.page}]` : ''}${board.badges.length ? ` - ${board.badges.map(badgeLabel).join(', ')}` : ''}`}
+		title={`${pin.text} - ${pin.created_at}${import.meta.env.DEV && pin.anchor ? ` (near ${pin.anchor})` : ''}${pos?.fallback ? (import.meta.env.DEV ? ` [placed via ${pos.via ?? 'saved screen position'}]` : ' [position adjusted]') : ''}${pin.page !== pathname ? ` [page ${pin.page}]` : ''}${board.badges.length ? ` - ${board.badges.map(badgeLabel).join(', ')}` : ''}`}
 		aria-label={`Comment pin (${state}) - open${board.badges.length ? ` - ${board.badges.join(', ')}` : ''}`}
 		onclick={() => onopen(pin)}
 	>

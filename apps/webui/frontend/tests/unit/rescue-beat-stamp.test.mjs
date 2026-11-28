@@ -61,7 +61,7 @@ function _deckState(overrides) {
 		position_ms: 0,
 		beatgrid: [],
 		pitch: 1,
-		pitch_range: 8,
+		pitch_range: 10,
 		master_tempo_enabled: true,
 		key_sync_enabled: false,
 		quantize_enabled: true,

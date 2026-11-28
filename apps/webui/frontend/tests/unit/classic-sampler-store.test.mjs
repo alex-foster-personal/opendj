@@ -50,11 +50,14 @@ function banksServer(stored) {
 
 function engineRecorder(sounding = new Set()) {
 	const calls = [];
+	const retunes = [];
 	return {
 		calls,
+		retunes,
 		engine: {
 			toggle: async (slot) => void calls.push(['toggle', slot.slot_id, slot.settings.mode]),
 			stop: (id) => void calls.push(['stop', id]),
+			retune: (slot) => void retunes.push([slot.slot_id, slot.settings.mode]),
 			preview: async () => undefined,
 			stopPreview: () => undefined,
 			warm: () => undefined,
@@ -174,6 +177,23 @@ test('loop toggles off on a press; a retriggered gate stops on its one release',
 		['stop', id],
 		['toggle', id, 'gate'],
 		['stop', id]
+	]);
+	await S.flushClassicBanks();
+});
+
+test('a mode change tells the engine, so a sounding loop set to one shot ends after its pass', async () => {
+	/** [if] a pad's mode changes from loop to one shot [then] the engine is retuned with that pad's slot in one shot mode, [else stop]. */
+	const S = await loadRuneModule(ENTRY);
+	const id = `classic:A1:${encodeURIComponent('file:/l.wav')}`;
+	const rec = engineRecorder();
+	S.setClassicSamplerPorts({ fetchFn: banksServer(emptyView()).fetchFn, engine: rec.engine });
+	await S.loadClassicSlot({ bank: 0, slot: 0 }, { path: '/l.wav', duration_ms: 1000 });
+	const a = { bank: 0, slot: 0 };
+	S.setClassicSlotMode(a, 'loop');
+	S.setClassicSlotMode(a, 'one_shot');
+	assert.deepEqual(rec.retunes, [
+		[id, 'loop'],
+		[id, 'one_shot']
 	]);
 	await S.flushClassicBanks();
 });

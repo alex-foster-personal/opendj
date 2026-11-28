@@ -143,3 +143,45 @@ def test_out_of_range_target_is_refused(client: TestClient) -> None:
 def test_unknown_track_is_404(client: TestClient) -> None:
     """If an unknown track reads as not analysed instead of missing then broken."""
     assert client.get(f"/api/v1/auto-gain/tracks/{'0' * 40}").status_code == 404
+
+
+@pytest.mark.requirement("AUTOGAIN-15136")
+def test_if_a_rekordbox_mapped_track_is_measured_then_auto_gain_uses_the_measurement(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] a rekordbox-mapped track has a measured loudness [then] auto gain uses it, [else stop]."""
+    from apps.webui.server import analysis_overlay
+
+    # The real library: every track is rekordbox-mapped, so the loudness lane (rekordbox has none) serves nothing.
+    monkeypatch.setattr(
+        analysis_overlay, "_rb_mapped_for_batch", lambda ids, state_db_path=None: dict.fromkeys(ids, True)
+    )
+    assert "loudness_lufs" not in client.get(f"/api/v1/tracks/{LOUD}").json()["provenance"]
+    loud = _get(client, LOUD)
+    assert (loud["status"], loud["integrated_lufs"], loud["true_peak_dbtp"]) == ("analysed", -6.0, 1.5)
+    assert (loud["effective_offset_db"], loud["loudness_reason"]) == (-6.0, None)
+    bare = _get(client, BARE)
+    assert (bare["status"], bare["effective_offset_db"]) == ("not_analysed", 0.0)
+    assert "no loudness analysis" in bare["loudness_reason"]
+
+
+@pytest.mark.requirement("AUTOGAIN-15136")
+def test_if_the_measurement_failed_then_auto_gain_says_why_at_zero(client: TestClient, tmp_path: Path) -> None:
+    """[if] a track's loudness measurement failed [then] auto gain reads not analysed with that reason, [else stop]."""
+    conn = analysis_store.open_conn(tmp_path / "state" / "state.db")
+    try:
+        conn.execute(
+            "INSERT INTO analysis_projection (stable_id, field, value, status, reason, "
+            "confidence, backend, backend_version, updated_at) "
+            "VALUES (?, 'loudness_lufs', NULL, 'failed', 'file is silent', NULL, 'own_loudness.backfill', '1.0.0', ?)",
+            (BARE, STAMP),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    bare = _get(client, BARE)
+    assert (bare["status"], bare["effective_offset_db"], bare["loudness_reason"]) == (
+        "not_analysed",
+        0.0,
+        "file is silent",
+    )

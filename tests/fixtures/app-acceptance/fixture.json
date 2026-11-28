@@ -18,7 +18,7 @@
   "analysis": {
     "first_downbeat_tolerance_s": 0.05,
     "octave_policy": "Half-time and double-time are not accepted answers. tests/parity/test_bpm.py classifies an octave as a disagreement, not a match. tests/analysis_beatgrid/test_bpm.py (choose_octave) keeps the model's own level when that level sits inside [70, 180]; 90 and 124 are inside that band, so 45/180 and 62/248 do not pass.",
-    "relative_key_policy": "Relative-key confusion is not accepted. tests/parity/test_key.py reports a relative major/minor pair as a disagreement, not an exact match. (private path) scores a relative pair below an exact match (weighted score 0.3, KSEA 0). A minor is Camelot 8A (apps/analysis_key/canon.py). C major / 8B does not pass.",
+    "relative_key_policy": "Relative-key confusion is not accepted. tests/parity/test_key.py reports a relative major/minor pair as a disagreement, not an exact match. private-path-redacted scores a relative pair below an exact match (weighted score 0.3, KSEA 0). A minor is Camelot 8A (apps/analysis_key/canon.py). C major / 8B does not pass.",
     "subjects": [
       {
         "title": "Acceptance Kick 124",

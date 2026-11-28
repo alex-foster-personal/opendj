@@ -11,6 +11,11 @@ import {
 	type HotkeysOverlayGestureState
 } from './hotkeys-gesture';
 import type { HotkeysOverlayView } from './hotkeys-filter';
+import {
+	hotkeysOverlayKeymapSections,
+	type HotkeysOverlayKeymapSection
+} from './hotkeys-overlay-sections';
+import { effectiveKeymap, getKeymapPreset, type KeymapOverrides } from '$lib/keyboard/keymap';
 
 const machine = createHotkeysOverlayMachine();
 
@@ -75,6 +80,20 @@ export function setHotkeysOverlayView(next: HotkeysOverlayView): void {
 export function setHotkeysOverlayQuery(next: string): void {
 	machine.setQuery(next);
 	_pull();
+}
+
+/** #10348: the effective keymap (active preset plus the user's overrides) as overlay
+ * rows in the seven sections. The caller passes `uiPrefs.keyboard`, the pref the keymap
+ * runtime resolves chords against: importing keymap-runtime here would close an import
+ * cycle through performance-ipc, and importing prefs would run its page listeners in
+ * every module that loads the overlay. */
+export function hotkeysOverlayKeymapRows(keyboard: {
+	preset: string;
+	overrides: KeymapOverrides;
+}): HotkeysOverlayKeymapSection[] {
+	return hotkeysOverlayKeymapSections(
+		effectiveKeymap(getKeymapPreset(keyboard.preset), keyboard.overrides)
+	);
 }
 
 /** Reactive snapshot for Svelte components (read via $derived in overlay). */

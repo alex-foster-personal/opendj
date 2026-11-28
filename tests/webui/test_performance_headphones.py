@@ -106,6 +106,8 @@ _HEADPHONE_IPC_PREDICATE = frozenset(
         or command_type
         in {
             "channel_cue",
+            # Issue #10088: MASTER CUE joins at `cueSum`, like channel CUE.
+            "master_cue",
             "output_mode",
             "head_delay_ms",
             "master_delay_ms",
@@ -359,6 +361,69 @@ def test_mix_happy_path() -> None:
             got = await client.get("/api/v1/performance/headphones")
             assert got.status_code == 200
             assert got.json()["mix"] == 0.25
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("path", "command_type", "field"),
+    [("master-cue", "master_cue", "master_cue"), ("mono-split", "headphone_mono_split", "mono_split")],
+)
+def test_master_cue_and_mono_split_routes_submit_the_typed_switch(path: str, command_type: str, field: str) -> None:
+    """[if] POST master-cue or mono-split does not submit its typed command or read it back [then] fail, [else stop]."""
+
+    def apply(mirror: dict[str, Any], command: dict[str, Any]) -> dict[str, Any]:
+        mirror["mixer"]["headphones"][field] = command["enabled"]
+        return {"mixer": {"headphones": {field: command["enabled"]}}}
+
+    async def run() -> None:
+        async with AsyncClient(transport=ASGITransport(app=_app()), base_url="http://test") as client:
+            await _open_page(client)
+            fake = asyncio.create_task(_fake_page(client, apply))
+            response = await client.post(f"/api/v1/performance/headphones/{path}", json={"enabled": True})
+            assert await fake == {"type": command_type, "enabled": True}
+            assert response.status_code == 200
+            assert response.json()[field] is True
+            refused = await client.post(f"/api/v1/performance/headphones/{path}", json={"enabled": "yes"})
+            assert refused.status_code == 400
+
+    asyncio.run(run())
+
+
+def test_mic_route_reads_the_mixer_mirror() -> None:
+    """[if] GET /performance/headphones/mic does not return the mirror's mixer.mic [then] fail, [else stop]."""
+
+    async def run() -> None:
+        async with AsyncClient(transport=ASGITransport(app=_app()), base_url="http://test") as client:
+            await _open_page(client)
+            mirror = {
+                "client_open": True,
+                "mixer": {
+                    "headphones": dict(_DEFAULT_HEADPHONES),
+                    "booth": dict(_DEFAULT_BOOTH),
+                    "channels": dict(_DEFAULT_CHANNELS),
+                    "mic": {
+                        "enabled": True,
+                        "level": 0.6,
+                        "state": "live",
+                        "eq_high": 0.7,
+                        "eq_low": 0.5,
+                        # Issue #10113: TALK OVER rides on the mic.
+                        "talkover": {"enabled": True, "mode": "normal", "level_db": -18, "engaged": False},
+                    },
+                },
+            }
+            await client.put("/api/v1/state/ui-mirror", json=mirror)
+            got = await client.get("/api/v1/performance/headphones/mic")
+            assert got.status_code == 200, got.text
+            assert got.json() == {
+                "enabled": True,
+                "level": 0.6,
+                "state": "live",
+                "eq_high": 0.7,
+                "eq_low": 0.5,
+                "talkover": {"enabled": True, "mode": "normal", "level_db": -18, "engaged": False},
+            }
 
     asyncio.run(run())
 

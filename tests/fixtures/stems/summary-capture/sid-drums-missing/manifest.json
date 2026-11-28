@@ -1,0 +1,39 @@
+{
+  "schema_version": 3,
+  "stable_id": "sid-ready",
+  "layout": "demucs4",
+  "model": {
+    "name": "htdemucs",
+    "version": "4.0.1"
+  },
+  "source": {
+    "path": "/tmp/.tmp_stem_src.wav",
+    "sha256": "2090161f9a0786ac17e5a9f0c63dd0e1cf35882497a8503b0d99e329e91e1d34"
+  },
+  "files": {
+    "vocals": "vocals.flac",
+    "drums": "drums.flac",
+    "bass": "bass.flac",
+    "other": "other.flac"
+  },
+  "audio": {
+    "sample_rate": 44100,
+    "frame_count": 132300,
+    "channels": 2
+  },
+  "codec": "flac",
+  "size_policy": {
+    "source_bytes": 529278,
+    "source_kbps": 1411.41,
+    "mp3_settings": null,
+    "part_bytes": {
+      "vocals": 53621,
+      "drums": 79992,
+      "bass": 77055,
+      "other": 106536
+    },
+    "violations": [],
+    "policy_codec": "flac",
+    "codec_fallback": null
+  }
+}

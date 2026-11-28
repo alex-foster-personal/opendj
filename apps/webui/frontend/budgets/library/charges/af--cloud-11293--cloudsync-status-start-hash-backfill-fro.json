@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 373514,
+  "measured_with_pr": 373742,
+  "sha": "c61cf5cd6c",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-11293--cloudsync-status-start-hash-backfill-fro grows the library surface; measured +228 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

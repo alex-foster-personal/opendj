@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 606948,
+  "measured_with_pr": 607293,
+  "sha": "4d3bd1c371",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--cloud-11549--tryer-discard-stale-lane-fetches-refuse grows the other-lazy surface; measured +345 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

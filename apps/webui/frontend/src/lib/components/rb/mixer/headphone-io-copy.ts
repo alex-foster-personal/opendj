@@ -29,6 +29,18 @@ export const inputPickBullets = [
 	'Test plays a few beeps on the master output. The thin meter is this input.'
 ];
 
+/** Issue #10111: the MIC channel. */
+export const micBullets = [
+	'MIC takes the AUDIO IN picked above, with echo cancellation, noise suppression and auto gain off, so LEVEL is the only gain.',
+	'It is summed into the master (and so the booth) and never into the headphone CUE. LEVEL 12 o\'clock is unity, full right +12 dB.'
+];
+
+/** Issue #10092: the headphone MONO SPLIT switch (two outputs only). */
+export const monoSplitBullets = [
+	'MONO SPLIT: the cued channels in the left ear and the master in the right, each summed to mono; MIX sets the balance between the ears and VOL scales both.',
+	'STEREO (off) is the normal stereo blend. Only Two outputs uses it; One output and Split L/R ignore it.'
+];
+
 export const ioBullets = ['Click for Speaker / Headphone CUE quick settings without interrupting audio.'];
 
 export const delayBullets = [
@@ -40,4 +52,10 @@ export const delayBullets = [
 export const levelBullets = [
 	'Headphone GAIN (Mixxx Head Gain). Scales the CUE path: the phones in two outputs, the cue ear in SPLIT, and the cue blend in MAIN.',
 	'It does not change the room MASTER volume. Default is 1 (full). Turn down if the phones are hot.'
+];
+
+/** Issue #10119: Mixer Mode in the I/O panel (rekordbox Preferences > Audio > Mixer Mode). */
+export const externalMixerBullets = [
+	'Internal: the app mixes every deck to MASTER. External: each deck given a pair plays on its own USB pair (1/2, 3/4 ...) into a hardware mixer, past the crossfader; unpaired decks stay on the internal mixer.',
+	'Saved here and applied at the next engine start, never mid-set. A ?extroute= page address still overrides the saved map for that one load.'
 ];

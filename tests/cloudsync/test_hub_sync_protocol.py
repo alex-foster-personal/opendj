@@ -10,8 +10,8 @@ one is cheaper to keep in sync by eye than to fight the linter over. The
 substantial helpers (``_open``, ``_seed_common_track``, ``_sync``,
 ``_TestClientTransport``) are imported, not duplicated, so THEY cannot drift.
 
-Contract under test: ``(private path)`` over the v6 schema of
-``(private path)``. Acceptance criteria, one test each:
+Contract under test: ``private-path-redacted`` over the v6 schema of
+``private-path-redacted``. Acceptance criteria, one test each:
 
 - if ``GET /status`` or ``GET /digest`` cannot answer without a spoke
   driving a full sync first, the agent-native-parity read surface is

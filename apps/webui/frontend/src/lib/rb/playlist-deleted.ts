@@ -14,7 +14,7 @@ export async function listDeletedPlaylists(): Promise<DeletedPlaylistOut[]> {
 	return await unwrap(api.GET('/api/v1/playlists/deleted'));
 }
 
-/** Restore a deleted playlist, CAS-guarded by the `etag` from its deleted-list row. */
+/** Restore a deleted playlist, CAS-guarded by the tombstone `etag` from its deleted-list row (#12560). */
 export async function undeletePlaylist(playlistId: string, etag: string): Promise<PlaylistRowWire> {
 	return await unwrap(
 		api.POST('/api/v1/playlists/{playlist_id}:undelete', {

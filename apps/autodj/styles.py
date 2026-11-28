@@ -8,7 +8,7 @@ does not have yet (FX DSP, stems in plan execution) is listed with
 ``available: false`` and the reason, never faked.
 
 Every style gives way around the incoming track's bass hit (D11, D12 in
-(private path)): nothing on the outgoing deck (a low kill, a body
+private-path-redacted): nothing on the outgoing deck (a low kill, a body
 fade, a filter, a cut) happens before the incoming bass has landed; the
 outgoing body then fades over at least ``min_body_fade_bars`` with an
 equal-power law, so the two decks never sum above one full deck.
@@ -21,7 +21,7 @@ FILTER below 0.5 sweeps a lowpass closed, above 0.5 a highpass
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from apps.autodj.contract.models import GRID_BAR, GRID_BEAT, GRID_NONE
@@ -40,8 +40,11 @@ FLAT = 0.5
 BEAT_TIER_MAX_BARS = 2
 KILL = 0.0
 HIGHPASS_SWEEP = 0.85
+#: #10154: the half-depth highpass, the midpoint between flat and HIGHPASS_SWEEP, never fully closed. Mimicked from the
+#: captured Spotify Dissolve and Surge presets ("High-pass filter half out"): the outgoing keeps its body to the cut.
+HIGHPASS_HALF = round(FLAT + (HIGHPASS_SWEEP - FLAT) / 2, 6)
 #: The lowpass end of a sweep, mirrored about FLAT. Hygiene, mimicked: the FILTER knob's taper is the in-repo law
-#: that tracks Mixxx's ((private path)), so 0.15 and 0.85 are equally deep cuts each way.
+#: that tracks Mixxx's (private-path-redacted), so 0.15 and 0.85 are equally deep cuts each way.
 LOWPASS_SWEEP = 0.15
 #: The highs a long blend eases: the incoming deck's in from here by the hit, the outgoing deck's out to here.
 EASED_HIGHS = 0.35
@@ -58,16 +61,28 @@ FADE_SHAPES = ("equal_power", "linear", "smooth", "dipped")
 DEFAULT_FADE_SHAPE = "equal_power"
 #: Volume lanes, named as docs/glossary.md "Transitions and mixing" (Spotify's Volume options). Under D11 a lane only
 #: says where the bass hit lands when the incoming bass is already there (``_LANE_HIT``); every lane fades the
-#: outgoing body from the hit to the handover (D12).
-VOLUME_LANES = ("crossfade", "overlap", "fade_in_fade_out")
+#: outgoing body from the hit to the handover (D12), except the cut lanes (#10154): ``cut_in_fade_out`` sets the incoming
+#: to unity on the hit and then fades the outgoing body per D12, while ``fade_in_cut_out`` (outgoing held, cut on the
+#: handover edge) and ``center_cut`` (both cut on the hit) cut the outgoing on a step set instead of fading it.
+VOLUME_LANES = ("crossfade", "overlap", "fade_in_fade_out", "cut_in_fade_out", "fade_in_cut_out", "center_cut")
+#: #10154: the lanes whose outgoing is cut on a step set rather than faded; they have no body to fade.
+CUT_OUT_LANES = ("fade_in_cut_out", "center_cut")
 #: Where the incoming bass lands: "center" gates it inside the blend (D11), "end" lands it ON the handover with the
 #: outgoing deck held in its lull until then (lull_then_drop, D13).
 SWAP_POSITIONS = ("center", "end", "phrase")
 #: Filter primitives: which deck is swept and which way (glossary: low-pass in, high-pass out, ...). ``hp_out``
-#: sweeps only the outgoing deck (filter_sweep); ``lp_out`` closes only the outgoing low-pass, incoming left open.
-FILTER_MOVES = ("lp_in_hp_out", "lp_both", "hp_both", "hp_out", "lp_out")
-#: Stem moves: a parameter, but no style with one is available until stems are part of plan execution.
-STEM_MOVES = ("vocals_swap",)
+#: sweeps only the outgoing deck (filter_sweep); ``lp_out`` closes only the outgoing low-pass, incoming left open;
+#: ``hp_half_out`` (#10154) closes the outgoing highpass only to HIGHPASS_HALF over the body, never fully.
+FILTER_MOVES = ("lp_in_hp_out", "lp_both", "hp_both", "hp_out", "lp_out", "hp_half_out")
+#: Stem moves (spec 08's ``stem_swap`` variants). Only ``vocal_handoff`` builds (``apps.autodj.vocal_handoff``); a style
+#: with any other is listed unavailable with the reason in ``_STEM_UNAVAILABLE``.
+STEM_MOVES = ("vocals_swap", "vocal_handoff", "drum_hold", "bass_stem", "acapella_over")
+_STEM_UNAVAILABLE: dict[str, str] = {
+    "vocals_swap": "stems are not part of plan execution yet (canon order of work, step 4)",
+    "drum_hold": "drum stem swaps need a demucs4 bundle and audio-clock scheduling, not built yet",
+    "bass_stem": "bass stem swaps need a demucs4 bundle and audio-clock scheduling, not built yet",
+    "acapella_over": "acapella exposure needs a Camelot distance limit (0 or 1) in validation, not built yet",
+}
 
 # ----- the bass-hit gate (D11) and the body fade law (D12) --------------------------------------------------------
 #: D11: the incoming fader before its bass hit, lows killed: a little of the incoming, never a dip of the outgoing.
@@ -101,7 +116,17 @@ SWAP_EDGE_BARS = 1.0
 MIN_INTRO_BARS = 2
 #: Where a lane lands the hit when the incoming bass is already there, as a fraction of the bars (then clamped to
 #: ``hit_bounds``): a crossfade gives way early and fades long, an overlap late, fade-in-fade-out halfway.
-_LANE_HIT = {"crossfade": 0.25, "overlap": 0.75, "fade_in_fade_out": 0.5}
+_LANE_HIT = {
+    "crossfade": 0.25,
+    "overlap": 0.75,
+    "fade_in_fade_out": 0.5,
+    #: The incoming cuts in as early as hit_bounds allows (MIN_INTRO_BARS), so the outgoing gets the longest body.
+    "cut_in_fade_out": 0.0,
+    #: The hit is the handover (an end swap); never consulted for HIT_ON_HANDOVER styles, kept so the map is total.
+    "fade_in_cut_out": 1.0,
+    #: Both decks cut on the midpoint downbeat.
+    "center_cut": 0.5,
+}
 #: How a style's outgoing deck gives way relative to the incoming bass (D11).
 HIT_ON_START = "start"  # a cut: the incoming enters on its bass, the outgoing goes on bar 0
 HIT_GATED = "gated"  # a blend: nothing on the outgoing before the hit, the body fades from it to the handover
@@ -111,12 +136,22 @@ HIT_ON_ALIGNED_DROP = "aligned_drop"
 #: echo_out and noise_build: the incoming enters on its bass at the exit bar E, where the outgoing dry closes (echo
 #: out) or the noise riser cuts on the drop (noise build).
 HIT_ON_EXIT = "exit"
+#: D12 (issue #11564): linear leaves the outgoing fader at unity on the hit while the incoming is at pre-hit level,
+#: so fader power sums above one deck; gated blends use equal power or another conserving law instead.
+GATED_FADE_SHAPES = ("equal_power", "smooth", "dipped")
+
+
+def _require_gated_fade_shape(shape: str) -> None:
+    if shape not in GATED_FADE_SHAPES:
+        raise ValueError(f"fade_shape {shape!r} is not allowed on gated blends; one of {GATED_FADE_SHAPES}")
+
+
 #: Spec 09-transitions-fx 4.3, mimicked from Spotify's "Echo 1/2 cut end": the send opens over the 2 beats before
 #: the exit bar to ECHO_SEND, the dry closes on it, and the tail rings ECHO_TAIL_BARS before the handover.
 ECHO_SEND = 0.7
 ECHO_SEND_BARS = 0.5  # 2 beats
 ECHO_TAIL_BARS = 1
-#: #10246, (private path) section 2.4: NOISE's riser rides the level up across the build with
+#: #10246, private-path-redacted section 2.4: NOISE's riser rides the level up across the build with
 #: the filter opening, then cuts on the drop.
 NOISE_LEVEL = 0.8
 NOISE_SWEEP = 0.7
@@ -204,9 +239,17 @@ class Style:
     def volume_lane(self) -> str:
         return self.lane if self.params is None else self.params.volume
 
-    def build(self, bars: int, out_deck: int, in_deck: int, hit_bar: float | None = None) -> list[Event]:
+    @property
+    def needs_lull(self) -> bool:
+        """D13: an end-swap style the outgoing lull must carry; fade_in_cut_out holds the outgoing full instead."""
+        return self.hit == HIT_ON_HANDOVER and self.volume_lane != "fade_in_cut_out"
+
+    def build(
+        self, bars: int, out_deck: int, in_deck: int, hit_bar: float | None = None, *, vocals: Any = None
+    ) -> list[Event]:
         """The style's events over ``bars``; ``hit_bar`` is where the incoming bass lands (the proposer sets it from
-        the incoming track's bass entry, D11), and a style refuses a hit it cannot honor."""
+        the incoming track's bass entry, D11), and a style refuses a hit it cannot honor. ``vocals`` is the pair's
+        ``vocal_handoff.VocalCue``, read only by a ``vocal_handoff`` stem style."""
         if not self.available or self.builder is None:
             raise ValueError(f"style {self.name!r} is not available: {self.unavailable_reason}")
         clamped = self.clamp_bars(bars)
@@ -228,6 +271,8 @@ class Style:
                         f"bass hit at bar {hit_bar} is outside {low:g}..{high:g} for a {clamped}-bar {self.name}"
                         f" (intro {MIN_INTRO_BARS} bars, body fade {self.min_body_fade_bars})"
                     )
+        if vocals is not None and self.params is not None and self.params.stems == "vocal_handoff":
+            return self.builder(clamped, out_deck, in_deck, hit_bar, vocals=vocals)  # type: ignore[call-arg]
         return self.builder(clamped, out_deck, in_deck, hit_bar)
 
     def summary_doc(self) -> dict[str, Any]:
@@ -403,6 +448,10 @@ class StyleParams:
         ):
             if value not in allowed:
                 raise ValueError(f"{name} {value!r} is not one of {allowed}")
+        if self.volume == "fade_in_cut_out" and self.swap_position != "end":
+            raise ValueError("volume 'fade_in_cut_out' cuts on the handover, so swap_position must be 'end'")
+        if self.volume == "center_cut" and self.filter is not None:
+            raise ValueError("volume 'center_cut' cuts both decks on the hit, so it has no body to filter")
 
     def doc(self) -> dict[str, Any]:
         return {
@@ -530,6 +579,62 @@ def amp_knob(amp: float) -> float:
     return max(KILL, FLAT * (1.0 + db / -KNOB_FLOOR_DB))
 
 
+def _bound_low_lanes(
+    handoff: str,
+    f_outs: list[float],
+    f_ins: list[float],
+    out_lows: list[float],
+    in_lows: list[float],
+) -> list[float]:
+    """Trim incoming lows so serialized linear ramps stay below ``LOW_BAND_TARGET``.
+
+    The KILL knob is a real -26 dB floor, not silence.  Bound each eligible interval using
+    the maximum serialized fader and outgoing-low contribution at its endpoints, then apply
+    every adjacent interval's limit to each incoming node.  Monotonicity of the knob law and
+    linear interpolation make that endpoint envelope hold throughout the ramp.
+    """
+    if len(f_outs) != len(f_ins) or len(f_outs) != len(out_lows) or len(f_outs) != len(in_lows):
+        raise ValueError("low-band lanes must have the same number of samples")
+
+    serialized_f_outs = [round(value, 6) for value in f_outs]
+    serialized_f_ins = [round(value, 6) for value in f_ins]
+    serialized_out_lows = [round(max(KILL, min(FLAT, value)), 6) for value in out_lows]
+    limits = [float("inf")] * len(in_lows)
+    first_interval = 0 if handoff == HANDOFF_SWAP else 2 * CURVE_SEGMENTS
+    internal_budget = LOW_BAND_TARGET - 1e-5
+
+    for index in range(first_interval, len(in_lows) - 1):
+        f_out = max(serialized_f_outs[index], serialized_f_outs[index + 1])
+        f_in = max(serialized_f_ins[index], serialized_f_ins[index + 1])
+        if f_in <= 1e-9:
+            continue
+        outgoing = max(knob_amp(serialized_out_lows[index]), knob_amp(serialized_out_lows[index + 1]))
+        limit = (internal_budget - f_out * outgoing) / f_in
+        limits[index] = min(limits[index], limit)
+        limits[index + 1] = min(limits[index + 1], limit)
+    if first_interval == len(in_lows) - 1:
+        # A no-tail crossover still approaches its switch from below.  Bound its final node even though there is no
+        # following interval to contribute the adjacent-node limit.
+        f_in = serialized_f_ins[first_interval]
+        if f_in > 1e-9:
+            outgoing = knob_amp(serialized_out_lows[first_interval])
+            limits[first_interval] = (internal_budget - serialized_f_outs[first_interval] * outgoing) / f_in
+
+    floor_amp = knob_amp(KILL)
+    bounded: list[float] = []
+    for index, knob in enumerate(in_lows):
+        limit = limits[index]
+        if not math.isfinite(limit):
+            bounded.append(knob)
+            continue
+        if limit < floor_amp - 1e-9:
+            raise ValueError(f"low-band target is infeasible at sample {index}: {limit:g} below KILL floor")
+        target = min(knob_amp(knob), limit)
+        quantized = math.floor((amp_knob(target) + 1e-12) * 1_000_000) / 1_000_000
+        bounded.append(max(KILL, min(FLAT, quantized)))
+    return bounded
+
+
 def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * min(1.0, max(0.0, t))
 
@@ -571,10 +676,10 @@ def _after_hit(
     """Every deck move from the hit to the handover (D14, D15, r6), sampled on one grid and chained.
 
     Crossover: the incoming fader rises to unity by the switch while the two lows cross over equal-power in the band
-    (the incoming LO from its -8.7 dB park, sin^2 + cos^2 = 1). Swap (p10): the incoming lands at unity with full lows
-    ON the hit and the outgoing lows go; the outgoing fader holds for the swap edge and only then starts its fade, so
-    the fade never muffles the hit. Both: the low band is held at one deck in amplitude (correlated kicks) and the
-    outgoing mids and highs at BODY_POWER in power."""
+    (the incoming LO from its -8.7 dB park, sin^2 + cos^2 = 1). Swap (p10): the incoming lands at unity with a
+    near-flat low on the hit and the outgoing lows go; the outgoing fader holds for the swap edge and only then
+    starts its fade, so the fade never muffles the hit. Both: the low band is held at the 0.97 target in amplitude
+    (correlated kicks, including the KILL floor) and the outgoing mids and highs at BODY_POWER in power."""
     swap = spec_handoff == HANDOFF_SWAP
     cross = _switch_bars(spec_handoff, span)
     edge = cross if swap else 0.0
@@ -603,7 +708,11 @@ def _after_hit(
             f_out = _out_fader_at(bar, span, edge, pre, shape)
             f_in, in_amp, planned = (1.0, 1.0, 0.0) if swap else _crossover_at(bar, cross, tail, pre)
         band = _out_band(f_in, f_out)
-        f_in = min(f_in, math.sqrt(max(0.0, BODY_POWER - (f_out * band) ** 2)))
+        if swap and bar == 0.0:
+            # Swap (p10): incoming at unity ON the hit; the edge hold absorbs the brief over-budget moment (D16 / 1.12).
+            f_in = 1.0
+        else:
+            f_in = min(f_in, math.sqrt(max(0.0, BODY_POWER - (f_out * band) ** 2)))
         if not swap and bar <= cross:
             # Round 20: inside the crossover the maintainer's knob positions stand, and beatmatched kicks add in amplitude, so
             # the incoming fader is trimmed to keep out_low + in_low at one deck, by at most CROSSOVER_TRIM_DB.
@@ -616,10 +725,11 @@ def _after_hit(
         f_outs.append(f_out)
         f_ins.append(f_in)
         in_lows.append(amp_knob(in_amp))
-        # The low-band room applies once the crossover is done; inside it the maintainer's knob positions stand (they can sum
-        # up to about +2 dB in the lows for a bar or two, the cost of never leaving the bass uncarried).
+        # The outgoing preference remains to attenuate its low first.  The second pass below accounts for the
+        # nonzero KILL floor and trims the incoming low where the outgoing floor still consumes the budget.
         out_lows.append(amp_knob(planned) if not swap and bar <= cross else min(amp_knob(planned), amp_knob(room)))
         bands.append(amp_knob(band))
+    in_lows = _bound_low_lanes(spec_handoff, f_outs, f_ins, out_lows, in_lows)
     events = [_set(hit, out_deck, "fader", round(f_outs[0], 6)), _set(hit, in_deck, "fader", round(f_ins[0], 6))]
     events += [_set(hit, out_deck, "eq_low", round(out_lows[0], 6)), _set(hit, in_deck, "eq_low", round(in_lows[0], 6))]
     events += [_set(hit, out_deck, "eq_mid", round(bands[0], 6))]
@@ -707,10 +817,15 @@ class _Blend:
     pre_hit_low: float = PRE_HIT_LOW
     #: HANDOFF_CROSSOVER (default) or HANDOFF_SWAP.
     handoff: str = HANDOFF_CROSSOVER
+    #: #10154 cut_in_fade_out: the incoming fader stays at KILL until the hit, where it is set to unity (no rise).
+    cut_in: bool = False
 
     def __post_init__(self) -> None:
         if self.handoff not in (HANDOFF_CROSSOVER, HANDOFF_SWAP):
             raise ValueError(f"handoff {self.handoff!r} is not one of crossover, swap")
+        if self.cut_in and self.handoff != HANDOFF_SWAP:
+            raise ValueError("a cut-in blend sets the incoming to unity on the hit, so its handoff must be swap")
+        _require_gated_fade_shape(self.shape)
 
 
 def _gated_blend(spec: _Blend) -> Builder:
@@ -731,13 +846,13 @@ def _gated_blend(spec: _Blend) -> Builder:
             _set(0, in_deck, "fader", KILL),
             _set(0, in_deck, "eq_low", spec.pre_hit_low),
             _do(0, in_deck, "play"),
-            *_chain(in_deck, "fader", 0.0, hit, rise),
+            *([] if spec.cut_in else _chain(in_deck, "fader", 0.0, hit, rise)),
         ]
         if spec.in_filter is not None:
             events += [_set(0, in_deck, "filter", spec.in_filter), _ramp(0, in_deck, "filter", FLAT, hit)]
         if spec.highs is not None:
             events += [_set(0, in_deck, "eq_high", spec.highs), _ramp(0, in_deck, "eq_high", FLAT, hit)]
-        # The hit: the two lows cross over (D14), the incoming rising to flat while the outgoing falls to where the
+        # The hit: the two lows cross over (D14), the incoming rising toward flat while the outgoing falls to where the
         # incoming just was, then the outgoing LO keeps falling with the body fade. The outgoing fader starts the body
         # fade ON the power curve (Codex #7818: chaining from 1.0 held the first segment above one full deck).
         events += [
@@ -748,7 +863,7 @@ def _gated_blend(spec: _Blend) -> Builder:
             events.append(_ramp(hit, out_deck, "filter", spec.out_filter, span))
         if spec.highs is not None:
             events.append(_ramp(hit, out_deck, "eq_high", spec.highs, span))
-        return [*events, *_handover(bars, out_deck, in_deck)]
+        return [*events, *_handover(bars, out_deck, in_deck), _set(bars, in_deck, "eq_low", FLAT)]
 
     return build
 
@@ -777,17 +892,75 @@ def _lull_then_drop(pre_hit_db: float) -> Builder:
     return build
 
 
+def _fade_in_cut_out(params: StyleParams) -> Builder:
+    """#10154 (Spotify Dissolve and Surge): the incoming fades in under the outgoing over the first quarter of the bars,
+    lows out; the outgoing holds full while its highpass (if any) closes over the rest; on the handover the outgoing
+    stops (the cut, a step on the downbeat) and the incoming lands at unity with its lows in (the end bass swap)."""
+    out_filter = None if params.filter is None else _FILTER_ENDS[params.filter][1]
+
+    def build(bars: int, out_deck: int, in_deck: int, hit_bar: float | None = None, /) -> list[Event]:
+        if hit_bar is not None and hit_bar != float(bars):
+            raise ValueError(f"fade_in_cut_out cuts on the handover, bar {bars}, not {hit_bar}")
+        pre = 10.0 ** (params.pre_hit_db / 20.0)
+        fade_in = bars / 4
+        rise = [pre * _gain(DEFAULT_FADE_SHAPE, k / CURVE_SEGMENTS, True) for k in range(1, CURVE_SEGMENTS + 1)]
+        events = [
+            _set(0, in_deck, "fader", KILL),
+            _set(0, in_deck, "eq_low", KILL),
+            _do(0, in_deck, "play"),
+            *_chain(in_deck, "fader", 0.0, fade_in, rise),
+        ]
+        if out_filter is not None:
+            events.append(_ramp(fade_in, out_deck, "filter", out_filter, bars - fade_in))
+        return [
+            *events,
+            *_handover(bars, out_deck, in_deck),
+            # After the outgoing stop (same-bar events run in plan order): the incoming at full, lows in.
+            _set(bars, in_deck, "fader", 1.0),
+            _set(bars, in_deck, "eq_low", FLAT),
+        ]
+
+    return build
+
+
+def _center_cut(params: StyleParams) -> Builder:
+    """#10154 (spec 01 ``center_cut``): a beatmatched run-in, incoming lows out and fader down, then both decks cut on
+    the hit downbeat with step sets: the outgoing fader to KILL, the incoming to unity with its lows in."""
+
+    def build(bars: int, out_deck: int, in_deck: int, hit_bar: float | None = None, /) -> list[Event]:
+        low, high = hit_bounds(bars, params.min_body_fade_bars)
+        hit = default_hit_bar(params.volume, bars, params.min_body_fade_bars) if hit_bar is None else float(hit_bar)
+        if not low <= hit <= high:
+            raise ValueError(f"bass hit at bar {hit} is outside {low:g}..{high:g} for a {bars}-bar blend")
+        return [
+            _set(0, in_deck, "fader", KILL),
+            _set(0, in_deck, "eq_low", KILL),
+            _do(0, in_deck, "play"),
+            _set(hit, out_deck, "fader", KILL),
+            _set(hit, in_deck, "fader", 1.0),
+            _set(hit, in_deck, "eq_low", FLAT),
+            *_handover(bars, out_deck, in_deck),
+        ]
+
+    return build
+
+
 _FILTER_ENDS: dict[str, tuple[float | None, float | None]] = {
     "lp_in_hp_out": (LOWPASS_SWEEP, HIGHPASS_SWEEP),
     "lp_both": (LOWPASS_SWEEP, LOWPASS_SWEEP),
     "hp_both": (HIGHPASS_SWEEP, HIGHPASS_SWEEP),
     "hp_out": (None, HIGHPASS_SWEEP),
     "lp_out": (None, LOWPASS_SWEEP),
+    "hp_half_out": (None, HIGHPASS_HALF),
 }
 
 
 def parametric_builder(params: StyleParams) -> Builder:
     """The builder for one point in the style space (AGENT-34). Bars are the plan's own clock (bar 0 = out window)."""
+    if params.stems == "vocal_handoff":
+        from apps.autodj.vocal_handoff import vocal_handoff_builder
+
+        return vocal_handoff_builder(parametric_builder(replace(params, stems=None)))
     if params.stems is not None:
 
         def refuse(*_args: Any) -> list[Event]:
@@ -795,7 +968,10 @@ def parametric_builder(params: StyleParams) -> Builder:
 
         return refuse
     if params.swap_position == "end":
-        return _lull_then_drop(params.pre_hit_db)
+        return _fade_in_cut_out(params) if params.volume == "fade_in_cut_out" else _lull_then_drop(params.pre_hit_db)
+    if params.volume == "center_cut":
+        return _center_cut(params)
+    cut_in = params.volume == "cut_in_fade_out"
     in_filter, out_filter = (None, None) if params.filter is None else _FILTER_ENDS[params.filter]
     # Both LP and HP incoming entries keep lows killed until the hit: an LP still passes bass (D14).
     killed_entry = in_filter is not None
@@ -807,7 +983,9 @@ def parametric_builder(params: StyleParams) -> Builder:
             pre_hit_db=params.pre_hit_db,
             in_filter=in_filter,
             out_filter=out_filter,
-            pre_hit_low=KILL if killed_entry else PRE_HIT_LOW,
+            pre_hit_low=KILL if killed_entry or cut_in else PRE_HIT_LOW,
+            handoff=HANDOFF_SWAP if cut_in else HANDOFF_CROSSOVER,
+            cut_in=cut_in,
         )
     )
 
@@ -821,6 +999,7 @@ def _three_band_builder(params: StyleParams) -> Builder:
     """
 
     def build(bars: int, out_deck: int, in_deck: int, hit_bar: float | None = None, /) -> list[Event]:
+        _require_gated_fade_shape(params.fade_shape)
         hit = default_hit_bar(params.volume, bars, params.min_body_fade_bars) if hit_bar is None else hit_bar
         body = bars - hit
         low_center, mid_center, high_center = (math.floor(hit + body * f + 0.5) for f in (0.25, 0.5, 0.75))
@@ -926,7 +1105,7 @@ def _parametric(
     controls = ["fader", "play", "master", "eq_low"]
     if params.filter is not None:
         controls.append("filter")
-    unavailable = "stems are not part of plan execution yet (canon order of work, step 4)" if params.stems else None
+    unavailable = None if params.stems is None else _STEM_UNAVAILABLE.get(params.stems)
     return Style(
         name=name,
         summary=summary,
@@ -1117,9 +1296,33 @@ _STYLES: tuple[Style, ...] = (
     ),
     _parametric(
         "stem_swap",
-        "Swap vocals between decks with stems over a crossfade.",
-        "Acapella over the next beat; avoiding a vocal clash.",
-        StyleParams(volume="crossfade", stems="vocals_swap"),
+        "Swap vocals between decks with stems over a crossfade: the outgoing vocals duck out before the incoming sing.",
+        "Two vocal tracks whose vocals would overlap; avoiding a vocal clash.",
+        StyleParams(volume="crossfade", stems="vocal_handoff"),
+        None,
+        (_MIN_BLEND_BARS, 32, 16),
+    ),
+    _parametric(
+        "drum_hold",
+        "Hold the outgoing drums under the incoming track, then swap the drum stems on a downbeat.",
+        "Two tracks whose grooves differ; keeping one drum pattern through the blend.",
+        StyleParams(volume="crossfade", stems="drum_hold"),
+        None,
+        (_MIN_BLEND_BARS, 32, 16),
+    ),
+    _parametric(
+        "bass_stem",
+        "Swap the bass stems on a downbeat instead of the low EQ.",
+        "Two basslines that would double the low end in an EQ swap.",
+        StyleParams(volume="crossfade", stems="bass_stem"),
+        None,
+        (_MIN_BLEND_BARS, 32, 16),
+    ),
+    _parametric(
+        "acapella_over",
+        "Lay the outgoing vocals alone over the incoming track for a few bars.",
+        "Harmonically close tracks (Camelot distance 0 or 1); an acapella moment.",
+        StyleParams(volume="crossfade", stems="acapella_over"),
         None,
         (_MIN_BLEND_BARS, 32, 16),
     ),
@@ -1144,6 +1347,33 @@ _STYLES: tuple[Style, ...] = (
         (12, 32, 16),
         builder=_three_band_builder(StyleParams(volume="overlap")),
         extra_controls=("eq_mid", "eq_high"),
+    ),
+    _parametric(
+        "dissolve",
+        "The incoming fades in under the outgoing, which holds full while its highpass closes halfway, then cuts on the"
+        " handover downbeat as the incoming bass lands (Spotify Dissolve; Surge is the same point).",
+        "An outgoing track that should hold full to the end with the next one faded in underneath.",
+        StyleParams(volume="fade_in_cut_out", swap_position="end", filter="hp_half_out"),
+        "Dissolve",
+        (8, 32, 16),
+    ),
+    _parametric(
+        "cut_in_fade_out",
+        "The incoming cuts in at full on its bass hit, then the outgoing body fades out over the rest (Spotify Cut in"
+        " / fade out).",
+        "A strong incoming entry that should land at once while the outgoing gives way slowly.",
+        StyleParams(volume="cut_in_fade_out"),
+        None,
+        (_MIN_BLEND_BARS, 32, 16),
+    ),
+    _parametric(
+        "center_cut",
+        "A beatmatched run-in with the incoming down, then both decks cut on the midpoint downbeat: outgoing out,"
+        " incoming in at full with its lows.",
+        "A clean beatmatched swap with no overlap of the two bodies after the hit.",
+        StyleParams(volume="center_cut"),
+        None,
+        (_MIN_BLEND_BARS, 32, 16),
     ),
 )
 

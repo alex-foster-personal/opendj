@@ -102,10 +102,13 @@ test('A11Y-11269 hot cue C set and cleared announce without toasts', async ({ pa
 	await page.goto('/performance');
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 	const firstRow = page.locator('.table-wrap table tbody tr[data-stable-id]').first();
-	if (!(await firstRow.isVisible({ timeout: 15_000 }).catch(() => false))) {
-		test.skip(true, 'no loadable fixture tracks on this dev server');
-		return;
-	}
+	// A retrying wait: a missing fixture row fails the test instead of skipping its cue checks (#11976).
+	await expect(
+		firstRow,
+		'UNAVAILABLE: no loadable fixture track row on this dev server'
+	).toBeVisible({
+		timeout: 30_000
+	});
 	const toastsBefore = await toastCount();
 	await firstRow.locator('td.c-title').dblclick();
 	const confirmYes = page.locator('.load-confirm[role="dialog"] .load-confirm-yes');

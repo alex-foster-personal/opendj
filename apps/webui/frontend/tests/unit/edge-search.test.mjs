@@ -1,6 +1,6 @@
 // requirement: EDGESAMP-13997
 /**
- * Issue #11102 (S7b): the top tab's search and filters, pure parts ((private path) 7.4).
+ * Issue #11102 (S7b): the top tab's search and filters, pure parts (private-path-redacted 7.4).
  * Matching, highlight ranges, the counts line, and how search moves tab widths on the wave.
  *
  * Regression lines:
@@ -75,11 +75,11 @@ test('another tab in the edit modal settles this one to the strip', () => {
 });
 
 test('the counts line scans only on-screen slots and takes the all-sets total as given', () => {
-	/** [if] 2 of the on-screen slots match and the server total is 9 [then] it reads "2 here . 9 in all sets", [else stop]. */
+	/** [if] 2 of the on-screen slots match and the server total is 9 [then] it reads "2 here . 9 in all groups", [else stop]. */
 	const onScreen = [slot(), slot({ title: 'Big Riser' }), null, slot({ name: 'tide pool' })];
 	const here = search.countHere(onScreen, 'tide', search.NO_FILTERS);
 	assert.equal(here, 2);
-	assert.equal(search.countsLine(here, 9), '2 here . 9 in all sets');
+	assert.equal(search.countsLine(here, 9), '2 here . 9 in all groups');
 	assert.equal(search.countsLine(here, null), '2 here');
 });
 

@@ -18,6 +18,8 @@
 
 	$effect(() => {
 		const want = ids.slice(0, COMPARE_MAX);
+		rows = [];
+		error = null;
 		let live = true;
 		Promise.all(want.map(lookupTrack))
 			.then((tracks) => {

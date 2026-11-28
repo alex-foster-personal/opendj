@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 441485,
+  "measured_with_pr": 441922,
+  "sha": "5ccdd3e345",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 15659 (sampler slots played this session turn green, fade by deck tracks, then red) grows the library surface by the played tally, tone mapping and edge marks the sampler edge renders: CI measured +437 B gzip at head 5ccdd3e345 (job 134446087187, the frontend job's budget step); the charge is that growth ceiled to KiB plus 1 KiB for drift after merging main a524b53f43.",
+  "payback": "none planned; the growth is this feature's own code on this surface"
+}

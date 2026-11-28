@@ -8,7 +8,7 @@
  * anywhere. The returned graph satisfies `ModFxNodePort` from `mod-fx.svelte.ts`,
  * which feeds it grid anchors.
  *
- * Spec: `(private path)` s.4.
+ * Spec: `private-path-redacted` s.4.
  * Mimicked: Pioneer FLANGER 1-cycle per beat fraction and LEVEL/DEPTH fully
  * counterclockwise = original only (DJM-900NXS2 p.16); 10 ms ramps (house
  * COLOR_FX_RAMP_SEC); sweep 0.3..6 ms (PASP Flanging, textbook). Feedback and

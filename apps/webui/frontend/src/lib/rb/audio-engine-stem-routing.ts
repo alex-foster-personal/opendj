@@ -37,6 +37,7 @@ import { truncateAtOutPoint } from '$lib/rb/edit-window-buffer';
 import { deckPlaysOriginalFile, STEM_ENGAGE_CROSSFADE_SEC } from '$lib/rb/stem-neutral-bypass';
 import type { StemDeckState, StemFetchProgress, StemLoadPhase } from '$lib/rb/stem-types';
 import { applyStemCarry } from '$lib/rb/track-load-reset';
+import { stemFailureToast } from '$lib/rb/stem-failure-toast';
 import type { DeckId } from '$lib/player/constants';
 import { stretchScheduleChange } from '$lib/player/transport/schedule-math';
 import { pushToast } from '$lib/stores.svelte';
@@ -170,6 +171,20 @@ function _holdNeutralStems(
 	);
 }
 
+/** #16009: held stems whose first-touch engage is still in flight, per deck. */
+const _engagingStems = new Map<DeckId, NonNullable<_DeckRuntime['heldNeutralStems']>>();
+
+/** AUDFID-02 / #16009: the stems a stem control writes to while they are not
+ * yet the deck's processor: held, or engaging on the first touch. Without the
+ * engaging ones a touch inside the engage window found no aligned artifact. */
+export function _heldOrEngagingStems(deck: DeckId): AlignedStemDeckProcessor | null {
+	const rt = _rt[deck];
+	if (rt.heldNeutralStems !== null) return rt.heldNeutralStems.processor;
+	const engaging = _engagingStems.get(deck);
+	if (engaging === undefined || engaging.token !== rt.loadToken) return null;
+	return rt.processor === engaging.processor ? null : engaging.processor;
+}
+
 /** AUDFID-02: the first stem-control touch makes the held stems audible: a
  * crossfaded live handoff on a playing deck, the stopped swap at rest. The
  * touched value is already on the held processor, so it is heard at once. */
@@ -180,17 +195,23 @@ export function _engageHeldNeutralStems(deck: DeckId): void {
 	if (held === null) return;
 	if (ctx === null) throw new Error(`deck ${deck} stems: no audio context to engage them on`);
 	rt.heldNeutralStems = null;
+	_engagingStems.set(deck, held);
 	const st = deckStates[deck];
-	const state: StemDeckState = { ...held.state, controls: st.stems.controls, playback: 'stems' };
+	// #16009: read at the commit, so a touch during the engage keeps its controls.
+	// prettier-ignore
+	const upgrade = { token: held.token, processor: held.processor, get state(): StemDeckState { return { ...held.state, controls: st.stems.controls, playback: 'stems' }; } };
 	// prettier-ignore
 	const stale = (): boolean => held.token !== rt.loadToken || ctx !== _ctx || stemsBlockedState() !== null;
+	// prettier-ignore
+	const settled = (): void => { if (_engagingStems.get(deck) === held) _engagingStems.delete(deck); };
 	void engageStemsOnDeck(
 		// prettier-ignore
-		_stemUpgradeLandingPort(deck, { token: held.token, processor: held.processor, state }, ctx, stale, {
+		_stemUpgradeLandingPort(deck, upgrade, ctx, stale, {
 			deferBundle: false
 		})
 	).then(
 		(outcome) => {
+			settled();
 			if (outcome === 'busy' && !stale() && rt.processor !== held.processor) {
 				rt.heldNeutralStems = held;
 				return;
@@ -199,6 +220,7 @@ export function _engageHeldNeutralStems(deck: DeckId): void {
 			recordPerfEvent('stem-engage', `deck ${deck} stems engaged on first touch: ${outcome}`, deck);
 		},
 		(error: unknown) => {
+			settled();
 			if (rt.processor !== held.processor) _retireProcessor(held.processor);
 			if (stale()) return;
 			const message = error instanceof Error ? error.message : String(error);
@@ -510,7 +532,13 @@ export async function _upgradeDeckStems(
 		st.stems = { ...unavailableStemDeckState(message), status: 'error' };
 		stages.failedAt = Math.round(performance.now() - t0);
 		recordPerfTiming(`deck-stems-fail sid=${stableId.slice(0, 12)}`, stages, deck);
-		pushToast(`Deck ${deck} stems unavailable - ${message}`, 'error');
+		const shown = stemFailureToast(deck, error);
+		if (shown.kind === 'error') pushToast(shown.headline, 'error');
+		else {
+			console.info(`deck ${deck} stems: ${shown.detail}`); // the code and id stay in the console
+			// prettier-ignore
+			pushToast(shown.headline, 'info', undefined, error, {}, `deck-${deck}-no-stems`, undefined, { headline: shown.headline, detail: shown.detail });
+		}
 	}
 }
 

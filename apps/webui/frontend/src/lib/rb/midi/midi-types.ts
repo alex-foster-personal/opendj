@@ -5,7 +5,7 @@
  * action glue, per-device maps, midi UI). Device-map units import these
  * types; the runtime consumes DeviceMap instances registered at startup.
  *
- * Grounding: (private path)
+ * Grounding: private-path-redacted
  * (section 2: both target controllers - Pioneer DDJ-FLX10 per the official
  * AlphaTheta MIDI message list [spike source 1], Reloop Mixtour per the
  * community-verified Mixxx map [spike source 4] - speak plain Note/CC with
@@ -221,12 +221,14 @@ export interface DeckPitchAction {
 
 /** Browse rotary encoder: relative selection movement in the track list.
  * Encoders send relative ticks (spike 2a: CW 0x01..0x1E, CCW 0x7F..0x62,
- * i.e. two's-complement signed deltas). */
+ * i.e. two's-complement signed deltas). Wired from BrowserPanel's adapter on
+ * /performance and /practice (PRACTICE-15080). */
 export interface BrowseEncoderAction {
 	type: 'browse_encoder';
 }
 
-/** LOAD button: load the browser's selected track onto a deck. */
+/** LOAD button: load the browser's selected track onto a deck. Same adapter
+ * path as browse_encoder on /performance and /practice. */
 export interface BrowseLoadAction {
 	type: 'browse_load';
 	deck: DeckId;

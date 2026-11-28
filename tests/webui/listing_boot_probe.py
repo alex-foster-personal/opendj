@@ -55,6 +55,8 @@ from tests.webui.sql_trace import SqlTrace, statement_shapes, trace_sqlite
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: ``apps.webui.server.path_availability_refresh``'s worker thread name.
 REFRESH_THREAD = "path-availability-refresh"
+#: ``apps.engine_core.library_availability``'s worker thread name (#11328 yield).
+LIBRARY_AVAIL_THREAD = "library-availability"
 #: Starlette runs a sync route in an anyio worker thread with this name prefix.
 REQUEST_THREAD_PREFIX = "AnyIO worker thread"
 

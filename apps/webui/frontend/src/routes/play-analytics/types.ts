@@ -4,6 +4,8 @@ export type ShareState = (typeof SHARE_STATES)[number];
 export interface AnalyticsFilters {
 	share_state: ShareState | null;
 	limit: number;
+	/** Loads shorter than this many seconds are not counted as plays; null from an older engine. */
+	min_audible_s: number | null;
 }
 
 export interface AnalyticsSummary {
@@ -11,6 +13,8 @@ export interface AnalyticsSummary {
 	plays: number;
 	unique_tracks: number;
 	completed_duration_s: number;
+	/** Loads dropped by the min_audible_s rule; null from an older engine. */
+	plays_below_min_audible: number | null;
 }
 
 export interface AnalyticsSession {

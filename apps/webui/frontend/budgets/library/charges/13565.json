@@ -1,0 +1,9 @@
+{
+  "bytes": 14336,
+  "measured_main": 353502,
+  "measured_with_pr": 367777,
+  "sha": "f6d0ab3069",
+  "date": "Thu 12 Nov 2026",
+  "reason": "PR 13565 (autoplay fader and crossfader handoff) grows the library surface; measured +14275 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

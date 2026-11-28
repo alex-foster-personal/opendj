@@ -314,7 +314,7 @@ def render_report(document: dict[str, Any]) -> str:
         "",
         "> " + meta["rule"],
         "",
-        "Section 4b of `(private path)` as",
+        "Section 4b of `private-path-redacted` as",
         "runnable code. An agreement rate below a FAILED verdict is not a",
         "result: the two columns were not proven to be the same field.",
         "",

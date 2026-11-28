@@ -1,9 +1,9 @@
 <script lang="ts">
 	/**
 	 * The edit modal's settings grid (spec 7.4, mock `openSlotPop` `.grid2`), in the deck's own
-	 * words: Launch & sync to, Key, Tempo, Mode, the Downbeat nudge and Level. Every control
+	 * words: Launch & sync to, Key, Tempo, Mode and the Downbeat nudge. Every control
 	 * carries a `data-tip` for the modal's explainer row. Each change saves the full settings
-	 * through the store's `updateSlot` (rolled back with a toast on failure); Level saves on release.
+	 * through the store's `updateSlot` (rolled back with a toast on failure); the level is the channel strip's fader (SampleMixStrip).
 	 */
 	import {
 		DOWNBEAT_LIMIT,
@@ -20,7 +20,6 @@
 	const DOWNBEAT_TIP =
 		'Moves which beat of the sample counts as beat 1, in whole beats. The beatgrid itself is never changed.';
 	const NUDGE_TIP = 'Moves beat 1 one beat earlier or later.';
-	const LEVEL_TIP = "The sample's volume on the master output.";
 	const offset = $derived(slot.settings.downbeat_offset);
 
 	function save<K extends keyof SlotSettings>(key: K, value: SlotSettings[K]): void {
@@ -72,18 +71,6 @@
 				><path d={PLAY_TRIANGLE_PATH} fill="currentColor" /></svg
 			></button
 		>
-	</div>
-	<div class="row">
-		<span class="lbl" data-tip={LEVEL_TIP}>Level</span>
-		<input
-			type="range"
-			min="0"
-			max="100"
-			aria-label="Level"
-			data-tip={LEVEL_TIP}
-			value={slot.settings.level}
-			onchange={(ev) => save('level', Number(ev.currentTarget.value))}
-		/>
 	</div>
 </div>
 
@@ -139,9 +126,5 @@
 	.sum {
 		font: 12px var(--es-font-mono);
 		color: var(--es-muted);
-	}
-	input[type='range'] {
-		flex: 1;
-		accent-color: var(--es-accent);
 	}
 </style>

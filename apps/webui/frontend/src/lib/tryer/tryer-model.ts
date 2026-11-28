@@ -137,6 +137,15 @@ export function shortcutsYieldTo(
 	);
 }
 
+/** The panel's focus-aware shortcut decision, shared with browser-independent tests. */
+export function resolveTryerAction(
+	key: string,
+	target: { tagName: string; isContentEditable: boolean } | null
+): TryerAction | null {
+	if (shortcutsYieldTo(target)) return null;
+	return keyAction(key);
+}
+
 /** Play attempts by generation: a newer audition or a stop supersedes a pending one, whose rejection is then
  *  ignored rather than reported as a failure of the candidate now playing. */
 export function playbackAttempts(): {

@@ -34,7 +34,7 @@ from tests.b2b_transport.relay_harness import local_relay, relay_or_skip
 pytestmark = [pytest.mark.requirement("B2BNET-10"), pytest.mark.requirement("B2BNET-12")]
 
 DEVICE_A = "a" * 32
-#: Production INVITE_TTL_MS ((private path)), in seconds.
+#: Production INVITE_TTL_MS (private-path-redacted), in seconds.
 INVITE_TTL_S = 43_200
 #: The short time-box the expiry test runs its own relay with.
 SHORT_TTL_MS = 8_000

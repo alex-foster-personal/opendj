@@ -34,6 +34,7 @@ import asyncio
 import datetime as _dt
 import json
 import logging
+from functools import partial
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -43,7 +44,12 @@ from typing import Any, Literal
 
 from apps.engine_core.setup import detect
 from apps.engine_core.setup import record as setup_record
-from apps.shared.async_scheduler import drain_shielded_in_flight, launch_scheduler_loop, sleep_until_stop
+from apps.shared.async_scheduler import (
+    drain_shielded_in_flight,
+    launch_scheduler_loop,
+    log_scheduler_loop_death,
+    sleep_until_stop,
+)
 from apps.shared.shutdown_bound import STOP_STEPS_DEADLINE_S
 from apps.shared.state import db as state_db
 from apps.shared.state.ingest.folder_rescan import FolderRescanReport, reconcile_folders
@@ -61,7 +67,7 @@ UI_PREFS_FILENAME = "ui-prefs.json"
 class FolderRescanCfg:
     #: Seconds between completed rounds when the last one found no changes.
     #: A stat-only walk plus one hash comparison (measured cost: see
-    #: (private path)) is cheap enough to run once a
+    #: private-path-redacted) is cheap enough to run once a
     #: minute indefinitely -- this IS the "bounded, documented interval" the
     #: issue's acceptance criteria ask for.
     INTERVAL_S: float = 60.0
@@ -178,7 +184,11 @@ class FolderRescanScheduler:
             initial_delay_s=self._cfg.INITIAL_DELAY_S,
             loop=self._loop,
             task_name="folder-rescan-scheduler",
-            on_death=_log_loop_death,
+            on_death=partial(
+                log_scheduler_loop_death,
+                message="folder-rescan scheduler loop died",
+                logger=log,
+            ),
         )
 
     async def stop(self, within_s: float | None = None) -> None:
@@ -295,14 +305,6 @@ class FolderRescanScheduler:
             "tracks_added_last_cycle": report.tracks_added if report is not None else 0,
             "tracks_removed_last_cycle": report.tracks_removed if report is not None else 0,
         }
-
-
-def _log_loop_death(task: asyncio.Task[None]) -> None:
-    if task.cancelled():
-        return
-    error = task.exception()
-    if error is not None:
-        log.error("folder-rescan scheduler loop died", exc_info=error)
 
 
 @asynccontextmanager

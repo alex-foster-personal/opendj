@@ -54,6 +54,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, beforeEach, test } from 'node:test';
 
 import { fixtureServerLaunch } from '../../scripts/fixture-server.mjs';
+import { readFrontendSource } from './engine-source.mjs';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 import { stopFixtureServer } from './fixtures/stop-fixture-server.mjs';
 
@@ -77,6 +78,7 @@ const SID_ABSENT = 'slow-absent-track';
 const SID_MIK_BPM = 'real-track-mik-bpm-no-own-analysis';
 
 let audio;
+let source;
 /** A SECOND, independent instance of the cache module (the loader bundles a
  * fresh module graph per call). audio-engine installs the real beatgrid guards
  * as the authoritative sink at its own module scope and the installer refuses a
@@ -105,7 +107,7 @@ before(async () => {
 		// PYTHONPATH, not an editable install: CI's frontend job provisions only
 		// requirements.txt (no setuptools-rust build) for this one fixture, so
 		// `apps` must resolve from the tree rather than from site-packages.
-		env: launch.env,
+		env: { ...launch.env, AF_SERVICE_ID: 'com.opendj.analysis-landing-test' },
 		stdio: ['ignore', 'pipe', 'inherit']
 	});
 	const port = await new Promise((resolve, reject) => {
@@ -129,6 +131,7 @@ before(async () => {
 	});
 	assert.equal(put.status, 200, 'fixture server rejected the real source switch');
 
+	source = await loadTypeScriptModule('tests/unit/fixtures/analysis-source-entry.ts', { viteApiBase: apiBase });
 	audio = await loadTypeScriptModule('src/lib/rb/audio-engine.svelte.ts', { viteApiBase: apiBase });
 	cache = await loadTypeScriptModule('src/lib/components/rb/wave/anlz-cache.svelte.ts', {
 		viteApiBase: apiBase
@@ -816,4 +819,312 @@ test('a refresh adopts every phrase-owned field the server served, not phrases a
 	assert.equal(anlz.phrases_source, served.phrases_source, 'phrases_source must move with phrases');
 	assert.deepEqual(anlz.own_phrases, served.own_phrases, 'the pending status must not outlive the refresh');
 	assert.deepEqual(anlz.phrase_moments, served.phrase_moments, 'the drop ticks must move with the sections');
+});
+
+test('[if] beatgrid landing grid reconciliation is serialized [then] refreshAnalysisSourceDecks still uses alreadyScoped under a wide claim, [else stop].', () => {
+	const refresh = readFrontendSource('src/lib/components/rb/wave/analysis-source-refresh.ts');
+	const source = readFrontendSource('src/lib/rb/analysis-source.svelte.ts');
+	const landing = source.slice(
+		source.indexOf('async function _refreshLandedAnalysisDecks'),
+		source.indexOf('async function _refreshSectionsOnDecks')
+	);
+	assert.match(refresh, /every deck plus sync/, 'alreadyScoped=true requires the wide scheduler claim documented');
+	assert.match(landing, /_analysisBeatgridLandingScopes/);
+	assert.match(refresh, /ports\.refreshAnlzCacheEntry\(stableId, anlz, true\)/);
+});
+
+// Landing tests use the source, bus, decks and cache from ONE bundled graph.
+let landingSocket;
+let landingSeq = 0;
+function landingBus() {
+	if (landingSocket) return landingSocket;
+	source.connectEventsBus('ws://landing.test/events', {
+		socketFactory: () => (landingSocket = { close() {} }),
+		scheduler: { setTimeout: () => 0, clearTimeout() {} }
+	});
+	landingSocket.onopen({});
+	landingSocket.onmessage({ data: JSON.stringify({
+		topic: 'hello', seq: 0, ts: '2026-11-21T12:00:00Z',
+		payload: { contract_rev: 'rev-1', engine_version: '1.0.0', seq_start: 0, topics: [] }
+	}) });
+	return landingSocket;
+}
+function deliverLanding(stable_id = SID_TRACK_A, topic = 'analysis.changed') {
+	landingBus().onmessage({ data: JSON.stringify({
+		topic, seq: ++landingSeq, ts: '2026-11-21T12:00:00Z',
+		payload: topic === 'analysis.changed' ? { stable_id, lane: 'beatgrid' } : { kind: 'tracks', ids: [stable_id] }
+	}) });
+}
+async function control(path, body) {
+	const response = await fetch(`${apiBase}/test/${path}`, {
+		method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+	});
+	assert.equal(response.status, 200);
+}
+function dismissLandingToasts() {
+	for (const toast of [...source.toasts]) source.dismissToast(toast.logId);
+}
+async function waitUntil(predicate) {
+	const deadline = Date.now() + 5000;
+	while (true) {
+		dismissLandingToasts();
+		if (await predicate()) return;
+		assert.ok(Date.now() < deadline, 'landing work did not settle');
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+}
+async function landingCase(t, run) {
+	for (const deck of Object.values(source.deckStates)) { deck.stable_id = null; deck.anlz = null; }
+	await daemonSelect('own');
+	await source.loadAnalysisSource();
+	dismissLandingToasts();
+	source.analysisSourceState.deckFeatures = { beatgrid: 'own' };
+	const missing = { beatgrid: { beat_count: 0, beats: [] }, beatgrid_source: 'own', beatgrid_own_unavailable_reason: 'missing' };
+	source.deckStates[1].stable_id = SID_TRACK_A;
+	source.deckStates[1].anlz = missing;
+	const timers = new Map();
+	const realSetTimeout = globalThis.setTimeout;
+	const realClearTimeout = globalThis.clearTimeout;
+	// Grid settlements also create 5s toast timers. Dismiss those through the
+	// real store before inspecting or advancing landing retries; HTTP stays real.
+	t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+		if (ms !== 5000) return realSetTimeout(callback, ms, ...args);
+		const handle = {};
+		timers.set(handle, callback);
+		return handle;
+	});
+	t.mock.method(globalThis, 'clearTimeout', (handle) => {
+		if (!timers.delete(handle)) realClearTimeout(handle);
+	});
+	const messages = [];
+	t.mock.method(console, 'error', (...args) => messages.push(args[0]));
+	let completed = 0;
+	let runWork = (work) => work();
+	const scopes = [];
+	const uninstall = source.installAnalysisSourceRefreshRunner(async (work, claim) => {
+		scopes.push(claim);
+		try { return await runWork(work); } finally { completed += 1; }
+	});
+	// Bootstrap before subscribing: the initial connection resync is separate
+	// from the landing event each test explicitly delivers.
+	landingBus();
+	const unsubscribe = source.subscribeAnalysisRecordChanges();
+	const requests = async (id = SID_TRACK_A, kind = 'anlz') => (await requestLog()).filter((url) => {
+		const path = new URL(url).pathname;
+		return path === `/api/v1/tracks/${id}${kind === 'anlz' ? '/anlz' : ''}`;
+	}).length;
+	const advance = async () => {
+		dismissLandingToasts();
+		assert.equal(timers.size, 1, 'exactly one timed retry per track');
+		const [handle, callback] = timers.entries().next().value;
+		timers.delete(handle);
+		const before = completed;
+		callback();
+		await waitUntil(() => completed > before);
+		await new Promise((resolve) => setImmediate(resolve));
+	};
+	const exhaust = async (kind = 'anlz', extra = 0) => {
+		await control('fail-next', { stable_id: SID_TRACK_A, kind, count: 4 + extra });
+		const before = await requests(SID_TRACK_A, kind);
+		deliverLanding();
+		await waitUntil(() => timers.size === 1);
+		for (let retry = 0; retry < 3; retry++) await advance();
+		await waitUntil(() => messages.some((message) => message.includes('pending next poll')));
+		assert.equal(await requests(SID_TRACK_A, kind), before + 4);
+		assert.equal(timers.size, 0, 'exhaustion must not start a fifth timed attempt');
+		assert.equal(source.deckStates[1].anlz.beatgrid.beat_count, 0);
+	};
+	try {
+		await run({ timers, messages, scopes, requests, advance, exhaust, completed: () => completed, setRunner: (runner) => { runWork = runner; } });
+	} finally {
+		for (const deck of Object.values(source.deckStates)) { deck.stable_id = null; deck.anlz = null; }
+		await control('release-held-anlz', {});
+		await control('release-held-track', {});
+		for (const kind of ['anlz', 'track']) await control('fail-next', { stable_id: SID_TRACK_A, kind, count: 0 });
+		await source.loadAnalysisSource(); // prune unloaded work, including its timer
+		unsubscribe();
+		uninstall();
+		dismissLandingToasts();
+		assert.equal(timers.size, 0, 'cleanup must cancel scheduled landing work');
+	}
+}
+
+for (const kind of ['anlz', 'track']) {
+	test(`[if] landing ${kind} requests exhaust retries [then] polls retain and drain one pending refresh, [else stop].`, async (t) => {
+		await landingCase(t, async ({ exhaust, requests, timers, scopes }) => {
+			await exhaust(kind, 1);
+			const before = await requests(SID_TRACK_A, kind);
+			await source.loadAnalysisSource(); // this poll also fails
+			assert.equal(await requests(SID_TRACK_A, kind), before + 1, 'one attempt per poll, no spin');
+			assert.equal(timers.size, 0, 'poll failure must not reset timed retries');
+			await source.loadAnalysisSource();
+			assert.equal(await requests(SID_TRACK_A, kind), before + 2);
+			assert.equal(source.deckStates[1].anlz.beatgrid_source, 'own');
+			assert.ok(source.deckStates[1].anlz.beatgrid.beat_count > 0, 'real stored own grid recovers own-missing');
+			await source.loadAnalysisSource();
+			assert.equal(await requests(SID_TRACK_A, kind), before + 2, 'successful recovery discharges pending work');
+			for (const claim of scopes) assert.deepEqual(claim, [1, 2, 3, 4, 'sync']);
+		});
+	});
+}
+
+test('[if] a holder unloads before a queued retry [then] its old id is never fetched, [else stop].', async (t) => {
+	await landingCase(t, async ({ timers, requests }) => {
+		await control('fail-next', { stable_id: SID_TRACK_A, kind: 'anlz', count: 1 });
+		deliverLanding();
+		await waitUntil(() => timers.size === 1);
+		const before = await requests();
+		const replacementBefore = await requests(SID_TRACK_B);
+		const retry = timers.values().next().value;
+		source.deckStates[1].stable_id = SID_TRACK_B; // a replacement is an unload of the old holder
+		await source.loadAnalysisSource();
+		retry(); // even an already-dispatched callback is inert after cancellation
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), before);
+		assert.equal(await requests(SID_TRACK_B), replacementBefore, 'a retry must not fetch the replacement track');
+	});
+});
+
+test('[if] every holder unloads after exhaustion [then] polling cancels the retained work, [else stop].', async (t) => {
+	await landingCase(t, async ({ exhaust, requests }) => {
+		await exhaust();
+		const before = await requests();
+		source.deckStates[1].stable_id = null;
+		await source.loadAnalysisSource();
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), before);
+	});
+});
+
+test('[if] one of two landing holders unloads [then] a retry refreshes only the remaining holder, [else stop].', async (t) => {
+	await landingCase(t, async ({ advance, requests, timers }) => {
+		source.deckStates[2].stable_id = SID_TRACK_A;
+		source.deckStates[2].anlz = source.deckStates[1].anlz;
+		await control('fail-next', { stable_id: SID_TRACK_A, kind: 'anlz', count: 1 });
+		deliverLanding();
+		await waitUntil(() => timers.size === 1);
+		source.deckStates[1].stable_id = null;
+		const before = await requests();
+		await advance();
+		assert.equal(await requests(), before + 1, 'duplicate holders share one track request');
+		assert.ok(source.deckStates[2].anlz.beatgrid.beat_count > 0);
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), before + 1);
+	});
+});
+
+for (const topic of ['analysis.changed', 'library.changed']) {
+	test(`[if] a later ${topic} refresh succeeds [then] old landing work is discharged, [else stop].`, async (t) => {
+		await landingCase(t, async ({ exhaust, requests, completed }) => {
+			await exhaust();
+			const before = await requests();
+			const runs = completed();
+			deliverLanding(SID_TRACK_A, topic);
+			await waitUntil(() => completed() > runs);
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.ok(source.deckStates[1].anlz.beatgrid.beat_count > 0);
+			await source.loadAnalysisSource();
+			assert.equal(await requests(), before + 1);
+		});
+	});
+}
+
+test('[if] polls overlap an exhausted landing [then] they share one real fetch and keep the wide claim, [else stop].', async (t) => {
+	await landingCase(t, async ({ exhaust, requests, scopes }) => {
+		await exhaust();
+		await control('hold-next-anlz', { stable_id: SID_TRACK_A });
+		const before = await requests();
+		const first = source.loadAnalysisSource();
+		await waitUntil(async () => (await requests()) === before + 1);
+		const second = source.loadAnalysisSource();
+		await control('release-held-anlz', {});
+		await Promise.all([first, second]);
+		assert.equal(await requests(), before + 1);
+		assert.deepEqual(scopes.at(-1), [1, 2, 3, 4, 'sync']);
+	});
+});
+
+test('[if] own landing work is pending and the source moves away [then] it is cancelled, [else stop].', async (t) => {
+	await landingCase(t, async ({ exhaust, requests }) => {
+		await exhaust();
+		await source.setAnalysisSource('beatgrid', 'rekordbox');
+		const before = await requests();
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), before);
+		await source.setAnalysisSource('beatgrid', 'own');
+		const recovered = await requests();
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), recovered);
+	});
+});
+
+test('[if] a holder unloads while waiting for its scheduler claim [then] no old or replacement track is fetched, [else stop].', async (t) => {
+	await landingCase(t, async ({ setRunner, completed, scopes, requests }) => {
+		let release;
+		const gate = new Promise((resolve) => { release = resolve; });
+		setRunner(async (work) => { await gate; return work(); });
+		const before = await requests();
+		const replacementBefore = await requests(SID_TRACK_B);
+		deliverLanding();
+		try {
+			await waitUntil(() => scopes.length === 1);
+			source.deckStates[1].stable_id = SID_TRACK_B;
+		} finally { release(); }
+		await waitUntil(() => completed() === 1);
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), before);
+		assert.equal(await requests(SID_TRACK_B), replacementBefore);
+	});
+});
+
+test('[if] a newer landing arrives during record refresh [then] the older success cannot erase its pending retry, [else stop].', async (t) => {
+	await landingCase(t, async ({ exhaust, setRunner, requests, timers, advance, messages }) => {
+		// Record the event now, fetch only once the scheduler grants the claim.
+		let tail = Promise.resolve();
+		let gateNext = false;
+		let releaseLanding;
+		setRunner((work) => {
+			const result = tail.then(async () => {
+				if (gateNext) await new Promise((resolve) => { releaseLanding = resolve; });
+				return work();
+			});
+			tail = result.catch(() => {});
+			return result;
+		});
+		await exhaust();
+		await control('hold-next-anlz', { stable_id: SID_TRACK_A });
+		const before = await requests();
+		deliverLanding(SID_TRACK_A, 'library.changed');
+		await waitUntil(async () => (await requests()) === before + 1);
+		gateNext = true;
+		deliverLanding(); // replaces the token captured by the older full refresh
+		await control('release-held-anlz', {});
+		await waitUntil(() => releaseLanding !== undefined);
+		assert.ok(source.deckStates[1].anlz.beatgrid.beat_count > 0, 'the old record refresh really succeeded');
+		await control('fail-next', { stable_id: SID_TRACK_A, kind: 'anlz', count: 4 });
+		gateNext = false;
+		releaseLanding();
+		await waitUntil(() => timers.size === 1);
+		for (let retry = 0; retry < 3; retry++) await advance();
+		await waitUntil(() => messages.filter((message) => message.includes('pending next poll')).length === 2);
+		const pendingBefore = await requests();
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), pendingBefore + 1, 'the new landing must survive the old record refresh');
+	});
+});
+
+test('[if] an unrelated track landing succeeds [then] the failed track keeps its own pending retry, [else stop].', async (t) => {
+	await landingCase(t, async ({ exhaust, requests, completed }) => {
+		await exhaust();
+		source.deckStates[2].stable_id = SID_TRACK_B;
+		source.deckStates[2].anlz = source.deckStates[1].anlz;
+		const before = await requests();
+		const runs = completed();
+		deliverLanding(SID_TRACK_B);
+		await waitUntil(() => completed() > runs);
+		assert.ok(source.deckStates[2].anlz.beatgrid.beat_count > 0);
+		assert.equal(await requests(), before);
+		await source.loadAnalysisSource();
+		assert.equal(await requests(), before + 1);
+	});
 });

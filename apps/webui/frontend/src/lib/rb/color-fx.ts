@@ -230,15 +230,36 @@ function _sweep(near: number, far: number, amount: number): number {
 	return near * (far / near) ** amount;
 }
 
+/** Opt-in override of the tone sweep's far end points (Hz); absent keeps the shipped ones. */
+export interface ColorFxToneEnds {
+	darkHzFar?: number;
+	brightHzFar?: number;
+}
+
+function _farHz(name: string, hz: number | undefined, shipped: number): number {
+	if (hz === undefined) return shipped;
+	if (!Number.isFinite(hz) || hz <= 0) throw new RangeError(`${name} must be a positive Hz value, got ${hz}`);
+	return hz;
+}
+
 /**
  * Targets for `effect` at knob `value`. `echoTimed` says whether the echo has a
  * tempo to run at; without one its input stays closed (inert, reported by the
- * live view). Pure, so the mapping is testable without an AudioContext.
+ * live view). `ends` overrides the tone sweep's far end points (the A/B page's
+ * variants); the shipped voicing passes none. Pure, so the mapping is testable
+ * without an AudioContext.
  */
-export function colorFxTargets(effect: ColorFxEffect, value: number, echoTimed: boolean): ColorFxTargets {
+export function colorFxTargets(
+	effect: ColorFxEffect,
+	value: number,
+	echoTimed: boolean,
+	ends: ColorFxToneEnds = {}
+): ColorFxTargets {
 	const { side, amount } = _travel(value);
-	const darkHz = _sweep(DARK_HZ_NEAR, DARK_HZ_FAR, side === -1 ? amount : 0);
-	const brightHz = _sweep(BRIGHT_HZ_NEAR, BRIGHT_HZ_FAR, side === 1 ? amount : 0);
+	const darkFar = _farHz('darkHzFar', ends.darkHzFar, DARK_HZ_FAR);
+	const brightFar = _farHz('brightHzFar', ends.brightHzFar, BRIGHT_HZ_FAR);
+	const darkHz = _sweep(DARK_HZ_NEAR, darkFar, side === -1 ? amount : 0);
+	const brightHz = _sweep(BRIGHT_HZ_NEAR, brightFar, side === 1 ? amount : 0);
 	if (effect === 'filter') {
 		return { filter: filterParamsFromKnob(value), darkSend: 0, darkHz, brightSend: 0, brightHz, echoIn: 0, spaceIn: 0 };
 	} else if (effect === 'space' || effect === 'echo') {

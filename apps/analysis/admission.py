@@ -1,7 +1,7 @@
 """The memory admission rule: what the backfill queue may run, and how wide.
 
-Spec `(private path)` section 4 ("Runs locally, sharpened"),
-requirement NATIVE-10, lane brief `(private path)`
+Spec `private-path-redacted` section 4 ("Runs locally, sharpened"),
+requirement NATIVE-10, lane brief `private-path-redacted`
 item 2. Host-aware concurrency cap: NATIVE-32.
 
 Peak RSS for a native-analysis producer is LENGTH-DEPENDENT. The round-1
@@ -119,7 +119,7 @@ DEFAULT_MEMORY_MODEL: MemoryModel = MemoryModel(
         "the maintainer's Mac, CPU, one synthetic click track per arm, Tue 8 Sep 2026: "
         "396.8 MB peak RSS at 2 min, 1617.0 MB at 20 min"
     ),
-    source="(private path) section 4 (round 1)",
+    source="private-path-redacted section 4 (round 1)",
 )
 
 #: The pre-v1 librosa backfill producer, re-measured by the same two-arm
@@ -140,7 +140,7 @@ LIBROSA_MEMORY_MODEL: MemoryModel = MemoryModel(
         "track per arm, peak RSS of the analyzing child process sampled at "
         "20 Hz, Wed 9 Sep 2026: 831.9 MB at 2 min, 1428.7 MB at 20 min"
     ),
-    source="(private path), nav1-queue round A",
+    source="private-path-redacted, nav1-queue round A",
 )
 
 #: Registry keyed on backend name (``own_<lane>.<producer>``, or a pre-v1

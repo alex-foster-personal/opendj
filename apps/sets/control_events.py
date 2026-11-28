@@ -8,22 +8,27 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
-from typing import Any, Literal
-
-from jsonschema import Draft202012Validator, ValidationError
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import control_ids as ids
+from . import paths as sets_paths
 from .manifest import now_iso
 
-SchemaV2 = Draft202012Validator
-_CONTROL_SCHEMA: SchemaV2 | None = None
+if TYPE_CHECKING:
+    from jsonschema import Draft202012Validator
+
+# PERF-16150: jsonschema is imported where a schema is first built, not at module level:
+# its import compiles rfc3987_syntax's grammar, 0.5 s of every engine start.
+_CONTROL_SCHEMA: Draft202012Validator | None = None
 
 
-def _schema() -> SchemaV2:
+def _schema() -> Draft202012Validator:
     global _CONTROL_SCHEMA
     if _CONTROL_SCHEMA is None:
+        from jsonschema import Draft202012Validator
+
         schema_path = Path(__file__).parent / "schemas" / "control_event.v2.schema.json"
-        _CONTROL_SCHEMA = SchemaV2(json.loads(schema_path.read_text(encoding="utf-8")))
+        _CONTROL_SCHEMA = Draft202012Validator(json.loads(schema_path.read_text(encoding="utf-8")))
     return _CONTROL_SCHEMA
 
 
@@ -135,36 +140,25 @@ def coalesce_continuous(
     if not stamps:
         return []
     quantum = max(1, int(sample_rate * ids.COALESCE_QUANTUM_MS / 1000.0))
-    out: list[RawControlStamp] = []
-    i = 0
-    while i < len(stamps):
-        stamp = stamps[i]
+    keep: set[int] = set()
+    groups: dict[tuple[int, str], list[int]] = {}
+    for i, stamp in enumerate(stamps):
         spec = ids.spec_for_control(stamp.control)
         if spec is None or not spec.continuous:
-            out.append(stamp)
-            i += 1
+            keep.add(i)
             continue
         window_start = (stamp.sample // quantum) * quantum
-        window_end = window_start + quantum
-        j = i
-        bucket: list[RawControlStamp] = []
-        while j < len(stamps):
-            s = stamps[j]
-            if s.control != stamp.control or s.sample >= window_end:
-                break
-            bucket.append(s)
-            j += 1
-        if not bucket:
-            i += 1
+        groups.setdefault((window_start, stamp.control), []).append(i)
+    for indices in groups.values():
+        if len(indices) == 1:
+            keep.add(indices[0])
             continue
-        if len(bucket) == 1:
-            out.append(bucket[0])
-        else:
-            out.append(bucket[0])
-            if bucket[-1].sample != bucket[0].sample or bucket[-1].value != bucket[0].value:
-                out.append(bucket[-1])
-        i = j
-    return out
+        keep.add(indices[0])
+        first = stamps[indices[0]]
+        last = stamps[indices[-1]]
+        if last.sample != first.sample or last.value != first.value:
+            keep.add(indices[-1])
+    return [stamps[i] for i in range(len(stamps)) if i in keep]
 
 
 def assign_session(
@@ -248,6 +242,8 @@ def parse_control_event_v2(record: dict[str, Any]) -> ControlEventV2:
 
 def read_session_control_events(session_dir: Path) -> list[ControlEventV2]:
     """Return a session's persisted v2 control events, schema-validated, in ascending seq order."""
+    from jsonschema import ValidationError
+
     events: list[ControlEventV2] = []
     try:
         for record in ControlsJsonl(session_dir / "controls.jsonl").read_lines():
@@ -260,12 +256,19 @@ def read_session_control_events(session_dir: Path) -> list[ControlEventV2]:
 
 
 def append_control_jsonl(session_dir: Path, event: ControlEventV2) -> None:
+    """Append one v2 event, validated before anything is created or opened."""
+    event.validate()
     session_dir.mkdir(parents=True, exist_ok=True)
     path = session_dir / "controls.jsonl"
     line = json.dumps(event.to_json(), separators=(",", ":"), ensure_ascii=False)
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(line)
         handle.write("\n")
+
+
+def append_session_control(session_id: str, event: ControlEventV2, *, root: Path | None = None) -> None:
+    """Append ``event`` to ``session_id``'s ``controls.jsonl``, refusing an id that leaves the sets root."""
+    append_control_jsonl(sets_paths.session_dir(session_id, root), event)
 
 
 def utc_wall_clock(now: datetime | None = None) -> str:
@@ -282,6 +285,7 @@ __all__ = [
     "ControlsJsonl",
     "RawControlStamp",
     "append_control_jsonl",
+    "append_session_control",
     "assert_seq_gap_free",
     "assign_session",
     "coalesce_continuous",

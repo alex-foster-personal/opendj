@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Modal batch farm: fill the vocal-cache gap on serverless GPUs.
+"""Modal batch farm: fill the vocal-cache gap on serverless L4 GPUs.
 
 The production runner that supersedes ``scripts/vocal_gcloud_farm.py``
-by fanning out over Modal containers with the htdemucs weights baked into
-the image. Source audio is uploaded by the local runner.
+(HANDOFF section 0). Where the GCP farm paid a 265s per-run preamble and
+an 8-incident ops tax for 2 GPUs, this fans out over Modal containers with
+the htdemucs weights baked into the image, so the only fixed cost is the
+local audio upload.
 
 ONE demucs pass yields BOTH products. demucs computes drums/bass/other/vocals
 together whether or not you keep them, so separating now for vocal regions and
@@ -18,8 +20,8 @@ path between one result and the next. Two consequences shape this file:
     sees a stem byte, and the function's return value shrinks to the small
     region JSON. This is the only shape that scales: it removes the Mac from
     the artifact path entirely instead of merely making it asynchronous.
-  * ``--stems-dest bifrost2`` keeps the old destination but hands each bundle
-    to a bounded worker pool (``PublishQueue``), so transfer
+  * ``--stems-dest asset-store`` keeps the old destination but hands each bundle
+    to a bounded worker pool (``PublishQueue``), so an scp at ~25 MB/s
     overlaps the next track's separation instead of serialising with it.
     The queue is BOUNDED because the bundles are in RAM; see PublishQueue.
 
@@ -30,14 +32,14 @@ finishes reading.
 Shape of a run: compute the gap locally -> ``.starmap`` audio bytes at the
 chosen preset -> each container separates once, ships its stems to the chosen
 destination, and returns region JSON -> the local loop writes that JSON to
-``data/state/vocal-cache/<stable_id>.json`` through
+``private-path-redacted/<stable_id>.json`` through
 ``apps.vocals.cache.write_entry`` so the contract stays single-sourced.
 
 Moving stems onward from R2 to bifrost2 is a SEPARATE, resumable job
 (``scripts/r2_stem_sync.py``). It is safe to interrupt and safe to re-run, and
 it never shares a process with a GPU run.
 
-Every state change is also appended to ``data/state/farm-logs/<run-id>.jsonl``
+Every state change is also appended to ``private-path-redacted/<run-id>.jsonl``
 (``scripts/farm_progress.py``), which ``scripts/farm_dashboard.py`` renders and
 an agent can ``tail -f``.
 
@@ -57,10 +59,12 @@ Requirements (mini-PRD):
     vocal-cache/<stable_id>.json, minus rows whose file_path is not a file.
     [if] a track already has a cache file [then] it is never re-uploaded
     [if] file_path points at a missing file [then] it is excluded, not failed
+    [if] tracks.file_path is stale but a live local primary track_locations
+      path is a file [then] that path is farmed (STEM-8231 work, Mon 2 Nov 2026)
   ✔︎ ✅ preset is a CLI flag defaulting to hdemucs_mmi at overlap 0.25, which
-    remains selectable alongside the other presets. The default is a
-    configuration choice, not a guarantee of quality on a particular track.
-    Every rung of the old overlap ladder stays selectable.
+    a blind listening test (N=1 track) and a 6-track true-stem shootout
+    independently rank above htdemucs; see PRESETS for the evidence and its
+    limits. Every rung of the old overlap ladder stays selectable.
     [if] --preset htdemucs-ov0.5 [then] overlap 0.5 reaches apply_model
     [if] a preset names a model not baked into the image [then ⛔️] refuse
     unless --allow-unbaked-model, because it silently costs a cold download
@@ -70,7 +74,8 @@ Requirements (mini-PRD):
   ✔︎ ✅ results are written incrementally, so a mid-run abort keeps every
     track completed so far.
     [if] the run is killed after k results [then] k cache files exist
-  ✔︎ ✅ per-track failures are collected and never abort the batch.
+  ✔︎ ✅ per-track failures are collected and never abort the batch (one
+    known-corrupt mp3 exists; ffprobe fails on it).
     [if] a track raises in-container [then] it returns {error}, batch continues
     [if] every track fails [then] exit code 1 and the failure list is written
   ✔︎ ✅ drift guard: region seconds live in the SOURCE timeline; a resampled
@@ -95,6 +100,7 @@ Run (modal is not a repo dependency -- overlay it):
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import shutil
@@ -107,6 +113,36 @@ from pathlib import Path
 from typing import Any
 
 import modal
+
+# The stem codec policy and encoders, mirrored from apps.stems (STEM-75), live
+# in scripts/farm_stem_encode.py. Loaded BY PATH as this file's sibling, which
+# holds in every place the farm runs: a checkout, the container when Modal
+# runs this file alone (the image copies it to /root, below), and the
+# container when Modal mounts the whole ``scripts`` package.
+_FARM_STEM_ENCODE = Path(__file__).with_name("farm_stem_encode.py")
+_FARM_STEM_ENCODE_REMOTE = "/root/farm_stem_encode.py"
+
+
+def _load_farm_stem_encode() -> Any:
+    import importlib.util
+
+    loaded = sys.modules.get("farm_stem_encode")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("farm_stem_encode", _FARM_STEM_ENCODE)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load the farm stem encoder from {_FARM_STEM_ENCODE}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["farm_stem_encode"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+fse = _load_farm_stem_encode()
+STEM_CODECS: dict[str, dict[str, Any]] = fse.STEM_CODECS
+STEM_CODEC_BY_SOURCE: str = fse.STEM_CODEC_BY_SOURCE
+# The source-format policy, not one codec (STEM-75): see farm_stem_encode.
+DEFAULT_STEM_CODEC: str = STEM_CODEC_BY_SOURCE
 
 # ----- calibrated region params (VENDORED from scripts/modal_vocal_spike.py,
 #       itself vendored from scripts/vocal_region_worker.py -- do NOT tune) ----
@@ -122,7 +158,7 @@ DRIFT_REL_TOL: float = 0.005  # ...max(abs, rel * source) seconds
 # The cache contract constants, duplicated here ONLY because the container
 # cannot import apps.vocals.cache. _assert_contract_matches() below fails the
 # run locally if these ever drift from the real module.
-CACHE_SCHEMA: int = 2
+CACHE_SCHEMA: int = 3
 # READ THIS BEFORE TRUSTING THE STRING. "demucs-htdemucs" is a FAMILY and
 # SCHEMA marker, not a record of which model ran. It predates running anything
 # but htdemucs and cannot be changed per model: apps/vocals/cache.py raises on
@@ -153,7 +189,11 @@ BAKED_MODELS: tuple[str, ...] = ("htdemucs", "hdemucs_mmi", "htdemucs_ft")
 MODEL_NAME: str = "htdemucs"  # legacy alias, still the schema/source family
 DEMUCS_VERSION: str = "4.0.1"  # matches the pinned wheel in the image below
 STEM_PARTS: tuple[str, str, str, str] = ("vocals", "drums", "bass", "other")
-STEM_BUNDLE_SCHEMA: int = 2  # v1 is WAV-only; see _stem_manifest for the delta
+# v3 since STEM-75 (Fri 9 Oct 2026): an explicit layout plus any single codec,
+# which is what an MP3 bundle needs (v2's reader demands FLAC magic on every
+# part and plays only behind MDT_STEMS_ACCEPT_V2). See _stem_manifest.
+STEM_BUNDLE_SCHEMA: int = 3
+STEM_LAYOUT: str = "demucs4"  # apps.stems.artifacts.STEM_LAYOUTS key
 
 # WHICH CARD. Resolved at IMPORT, because @app.function's gpu= is evaluated when
 # the module is imported, not when a call is dispatched -- so it cannot be a
@@ -179,7 +219,9 @@ INFRA_RETRIES: int = 1  # in-container errors return {error} and never retry
 # These MIRROR apps.vocals.prefetch's measured defaults and are duplicated here
 # only because Modal imports this module inside the container, which has no
 # ``apps`` package, so they cannot be imported at module scope. A test asserts
-# the two stay equal. Override per run with --prefetch-workers / --prefetch-depth;
+# the two stay equal. Measured on real iCloud-evicted files: 8 workers feeds
+# 8.7 containers and is still the binding constraint, 16 feeds 12.0 and clears
+# a cap of 10. Override per run with --prefetch-workers / --prefetch-depth;
 # depth 1 with 1 worker is the SERIAL control arm.
 PREFETCH_DEPTH: int = 32
 PREFETCH_WORKERS: int = 16
@@ -225,12 +267,14 @@ class Preset:
         }
 
 
-# Preset tags preserve historical rung identifiers for cache provenance;
-# the separately configured default is selected by DEFAULT_PRESET below.
+# Rungs 3..10 of scripts/bench/ladder.json. Rung 3 is the default: it is the
+# cheapest rung in the whole ladder AND sits inside the 0.748 dB band that
+# rungs 3-6 share, i.e. paying more buys nothing measurable.
 PRESETS: dict[str, Preset] = {
     # rung 0 = NOT a rung of the overlap ladder. hdemucs_mmi was never in
     # scripts/bench/ladder.json, so giving it a ladder position would invent a
-    # measurement. It is a separately selectable model configuration.
+    # measurement. It was chosen by the model shootout and the listening test
+    # instead; see DEFAULT_PRESET below.
     "hdemucs_mmi-ov0.25": Preset("hdemucs_mmi-ov0.25", "hdemucs_mmi", 0.25, 0, 0),
     "hdemucs_mmi-ov0.1": Preset("hdemucs_mmi-ov0.1", "hdemucs_mmi", 0.1, 0, 0),
     "htdemucs-ov0.1": Preset("htdemucs-ov0.1", "htdemucs", 0.1, 0, 3),
@@ -239,19 +283,44 @@ PRESETS: dict[str, Preset] = {
     "htdemucs_ft-ov0.25": Preset("htdemucs_ft-ov0.25", "htdemucs_ft", 0.25, 0, 7),
     "htdemucs_ft-ov0.5": Preset("htdemucs_ft-ov0.5", "htdemucs_ft", 0.5, 0, 8),
 }
-# The default selects an existing preset tag. Other presets remain explicit
-# choices; no track-specific listening or quality guarantee is implied.
+# WHY hdemucs_mmi AT OVERLAP 0.25, and what the evidence does and does not say.
+#
+# Two independent lines of evidence agree, which is the reason to move:
+#   * the maintainer's BLIND listening test, AM Contra "Heart Peripheral" against true
+#     MUSDB stems: hdemucs_mmi 9/10 ("barely noticeable rough edges") versus
+#     htdemucs overlap 0.1 at 7/10 ("slight tinniness, some vocal reverb may be
+#     missing"). htdemucs_ft scored 10.
+#   * scripts/bench/MODEL-SHOOTOUT.md, 6 MUSDB18-HQ test tracks scored against
+#     TRUE vocal stems: hdemucs_mmi has the best median SI-SDR of any
+#     test-set-clean model at 9.87 dB, versus htdemucs at 9.52.
+# An ear and a metric disagreeing would be a reason to stop; they agree here.
+#
+# LIMITS, so nobody over-reads this:
+#   * The listening test is N=1 TRACK. Material-specific effects are unproven,
+#     and a second track costs about 20 cents.
+#   * hdemucs_mmi won 0 of 6 shootout tracks outright. It is the most CONSISTENT
+#     clean model, not the best on any single one; htdemucs_ft took 4 of 6.
+#     That is coherent with the maintainer scoring htdemucs_ft a 10 and this a 9.
+#   * The "1.7x faster" figure (1.664 vs 2.802 s per stem-minute) was measured
+#     on bifrost2's GTX 1660, NOT on an L4. Architectures do not preserve
+#     relative throughput, so RE-MEASURE on the production GPU before any cost
+#     or wall-clock projection leans on it.
+#   * Overlap 0.25 is chosen because it is the setting both the shootout and
+#     ladder_edge.json actually measured. hdemucs_mmi-ov0.1 is offered but is
+#     an UNMEASURED configuration for this model.
 DEFAULT_PRESET: str = "hdemucs_mmi-ov0.25"
 
 # Where a run's stems go. "r2" is the only one that keeps the Mac off the
-# artifact path; "bifrost2" is the legacy direct-scp destination token.
-# It requires an operator-configured SSH alias or MDT_B2STORE_SSH_HOST.
-# "local" writes straight into data/state/stems/<stable_id>/, which is what the
+# artifact path; "asset-store" is the legacy direct-scp destination (the
+# scripts/b2store.py host, MDT_B2STORE_SSH_HOST), kept because R2 is not
+# enabled on the Cloudflare account yet. It was spelled "bifrost2" until
+# issue #5639 (a host name is not a CLI value).
+# "local" writes straight into private-path-redacted/<stable_id>/, which is what the
 # webui mute/solo path reads -- so a farmed bundle is auditionable in the app
 # immediately. It is the ONLY dest that leaves bytes on this Mac on purpose, so
-# choose it only when local storage capacity is sufficient for the run.
-STEM_DESTS: tuple[str, ...] = ("r2", "bifrost2", "local", "none")
-DEFAULT_STEM_DEST: str = "bifrost2"
+# it is for showcase sets, never for a full-library run.
+STEM_DESTS: tuple[str, ...] = ("r2", "asset-store", "local", "none")
+DEFAULT_STEM_DEST: str = "asset-store"
 
 # R2 credentials, named to match apps/cloud/config.py so the repo has ONE set
 # of R2 env var names rather than a farm-private set. Supplied by
@@ -280,13 +349,13 @@ R2_MAX_ATTEMPTS: int = 3
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 FAILURES_DIR: Path = REPO_ROOT / ".tmp/bench/modal_farm"
-# Staged OUTSIDE data/state/stems so a bundle in flight can never be confused
-# with, or clean up, an existing local stem bundle.
+# Staged OUTSIDE private-path-redacted so a bundle in flight can never be confused
+# with, or clean up, one of the 30 pre-existing local WAV bundles.
 STEMS_OUTBOX: Path = REPO_ROOT / ".tmp/stems-outbox"
 STEMS_REMOTE_ROOT: str = "stems"  # -> D:/asset-store/stems/<preset-tag>/<stable_id>
 # Four 16-bit 44.1k stereo stems at ~42% FLAC compression, against a ~320kbps
-# mp3 source. The existing conservative factor guards local storage before
-# a run; actual bundle size depends on source audio and codec.
+# mp3 source: measured 42% on the 30 existing WAV bundles, rounded up for the
+# preflight so the guard errs toward refusing rather than running out mid-run.
 STEM_SIZE_FACTOR: int = 8
 SLACK_BYTES: int = 2_000_000_000
 
@@ -433,6 +502,17 @@ image = (
         "boto3>=1.34",
     )
     .run_function(_download_weights)
+    # MP3 stems (STEM-75) are encoded by the LAME inside soundfile's bundled
+    # libsndfile, never by an ffmpeg subprocess, so the farm and the local
+    # worker share one encoder (apps.stems.stem_encode, STEM-57). soundfile
+    # bundles an MP3-capable libsndfile from 0.13 on. This is its OWN layer,
+    # AFTER the weight bake, so the upgrade does not re-run the bake: the
+    # layers above stay cache hits. farm_stem_encode.require_mp3_encoder
+    # refuses at encode time if the image resolves a soundfile without MP3.
+    .pip_install("soundfile>=0.13")
+    # Baked, not mounted (copy=True, as modal_beat_farm.py does), so a long
+    # fan-out's encoder cannot change underneath it mid-run.
+    .add_local_file(_FARM_STEM_ENCODE, _FARM_STEM_ENCODE_REMOTE, copy=True)
 )
 
 app = modal.App(name="mdt-vocal-farm", image=image)
@@ -520,166 +600,6 @@ def _separate_all(
         name: sources[model.sources.index(name)] * ref.std() + ref.mean()
         for name in STEM_PARTS
     }
-
-
-# STEM CODEC. Stems are several times larger than their source, so the wire
-# cost is worth choosing deliberately rather than inheriting.
-#
-# Count tracks whose source audio is actually available before estimating
-# storage, transfer or separation costs. Direct-scp destinations transfer stem
-# bytes through the local runner; r2 uploads from the remote container.
-# Estimates depend on actual source duration, codec and transfer capacity.
-#
-# WHY LOSSY IS DEFENSIBLE FOR THIS PRODUCT, and where it is not: these stems
-# drive deck mute/solo and live mashups, not mastering. The separation itself
-# is vastly more destructive than any of these codecs, and most sources are
-# already ~320 kbps MP3. Keep FLAC for the L rung and for anything that will be
-# SCORED -- SI-SDR against a lossy stem measures the codec as well as the model.
-STEM_CODECS: dict[str, dict[str, Any]] = {
-    # ext, ffmpeg args, and existing approximate per-track storage estimates
-    "flac": {"ext": "flac", "args": None, "mb_per_track": 117},
-    # AAC is omitted: MP4 requires seeking for its container metadata and
-    # ADTS does not provide the duration guarantees required for aligned stems.
-    "opus": {
-        "ext": "opus",
-        # Default args are a fallback only. Prefer opus_ffmpeg_audio_args(source_kbps)
-        # so bitrate follows the input (192k-per-stem was ~4x a 320k MP3).
-        "args": ["-c:a", "libopus", "-b:a", "80k"],
-        "mb_per_track": 12,  # ~80k x4 on a ~4 min track; was 27 at fixed 192k
-    },
-}
-DEFAULT_STEM_CODEC: str = "flac"
-
-# MIRRORED from apps/stems/stem_size_policy.py -- the GPU container has no
-# ``apps`` package. _assert_stem_size_policy_mirror_matches() fails locally if
-# the two drift.
-_STEM_PART_COUNT: int = 4
-_OPUS_MIN_KBPS: int = 48
-_OPUS_MAX_KBPS: int = 128
-_LOSSY_SIZE_GATED: frozenset[str] = frozenset({"opus", "mp3"})  # mp3 added for
-# the roformer spike's lossy-source policy (apps/stems/stem_size_policy.py);
-# this farm still only ever encodes opus, but the mirror-equality check below
-# demands the full set match the source of truth.
-_CONTROL_CODECS: frozenset[str] = frozenset({"flac", "wav"})
-
-
-def _effective_bitrate_kbps(size_bytes: int, duration_s: float) -> float:
-    if size_bytes <= 0:
-        raise ValueError(f"size_bytes must be positive, got {size_bytes}")
-    if duration_s <= 0:
-        raise ValueError(f"duration_s must be positive, got {duration_s}")
-    return size_bytes * 8 / duration_s / 1000
-
-
-def _opus_kbps_per_stem(source_kbps: float) -> int:
-    if source_kbps <= 0:
-        raise ValueError(f"source_kbps must be positive, got {source_kbps}")
-    raw = round(source_kbps / _STEM_PART_COUNT)
-    return max(_OPUS_MIN_KBPS, min(_OPUS_MAX_KBPS, raw))
-
-
-def _opus_ffmpeg_audio_args(source_kbps: float) -> list[str]:
-    kbps = _opus_kbps_per_stem(source_kbps)
-    return ["-c:a", "libopus", "-b:a", f"{kbps}k"]
-
-
-def _assert_lossy_stems_not_larger_than_source(
-    *,
-    source_bytes: int,
-    part_sizes: dict[str, int],
-    codec: str,
-) -> None:
-    if codec in _CONTROL_CODECS or codec not in _LOSSY_SIZE_GATED:
-        return
-    if source_bytes <= 0:
-        raise RuntimeError(f"source_bytes must be positive, got {source_bytes}")
-    offenders = [f"{n}={s}B" for n, s in part_sizes.items() if s > source_bytes]
-    if offenders:
-        raise RuntimeError(
-            f"lossy stem part(s) exceed source ({source_bytes}B) under codec "
-            f"{codec!r}: {', '.join(offenders)}. Encode bitrate must follow "
-            f"source (see _opus_kbps_per_stem)."
-        )
-
-
-def _encode_stem(
-    tensor: Any,
-    sample_rate: int,
-    codec: str,
-    *,
-    source_kbps: float | None = None,
-) -> bytes:
-    """One stem as bytes in ``codec``. FLAC goes direct; lossy goes via ffmpeg.
-
-    ffmpeg is already in the image (it is there for decode), so this adds no
-    layer. Encoding happens IN THE CONTAINER, before the bytes ever leave, so
-    the saving applies to the wire and not just to disk at the far end.
-
-    When ``source_kbps`` is set, Opus bitrate is derived so four stems share
-    roughly the source's total bitrate (mirrored stem_size_policy).
-    """
-    if codec == "flac":
-        return _encode_flac(tensor, sample_rate)
-    spec = STEM_CODECS.get(codec)
-    if spec is None:
-        raise RuntimeError(
-            f"unknown stem codec {codec!r}; known: {', '.join(sorted(STEM_CODECS))}"
-        )
-    import subprocess
-
-    if codec == "opus" and source_kbps is not None:
-        encode_args = _opus_ffmpeg_audio_args(source_kbps)
-    else:
-        encode_args = list(spec["args"])
-
-    wav = _encode_flac(tensor, sample_rate)  # lossless intermediate, in memory
-    proc = subprocess.run(
-        [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            "pipe:0",
-            *encode_args,
-            *([] if "-f" in encode_args else ["-f", spec["ext"]]),
-            "pipe:1",
-        ],
-        input=wav,
-        capture_output=True,
-        check=False,
-    )
-    if proc.returncode != 0 or not proc.stdout:
-        raise RuntimeError(
-            f"ffmpeg {codec} encode failed rc={proc.returncode}: "
-            f"{proc.stderr.decode(errors='replace')[-500:]}"
-        )
-    return proc.stdout
-
-
-def _encode_flac(tensor: Any, sample_rate: int) -> bytes:
-    """One stem as 16-bit FLAC bytes.
-
-    PCM_16 matches what scripts/stem_bundle_worker.py already writes, so FLAC
-    is a container/compression change at the same precision. Measured on the
-    30 existing WAV bundles, FLAC lands at 42% of WAV (bass ~25%, drums ~50%).
-
-    Not bit-identical to the WAV path, and it cannot be: libsndfile rounds
-    float32 to int16 slightly differently per writer, so about half the
-    samples differ by at most 1 LSB (-90 dBFS, under the 16-bit noise floor).
-    Encoding int16 to FLAC IS lossless; only the float32 entry point rounds.
-    """
-    import io
-
-    import numpy as np
-    import soundfile as sf
-
-    arr = tensor.detach().cpu().numpy().T.astype(np.float32, copy=False)
-    if arr.ndim != 2 or arr.shape[1] not in (1, 2):
-        raise RuntimeError(f"unexpected stem shape {arr.shape}")
-    buffer = io.BytesIO()
-    sf.write(buffer, arr, sample_rate, format="FLAC", subtype="PCM_16")
-    return buffer.getvalue()
 
 
 def _r2_client() -> Any:
@@ -787,6 +707,20 @@ def _upload_stems_r2(
     }
 
 
+def _assert_stem_shapes(parts: dict[str, Any], frame_count: int, channels: int) -> None:
+    """Every separated part has the vocals' frame count and the model's channel count."""
+    for part, tensor in parts.items():
+        if int(tensor.shape[-1]) != frame_count:
+            raise RuntimeError(
+                f"stem frame mismatch: {part}={tensor.shape[-1]} vocals={frame_count}"
+            )
+        if int(tensor.shape[0]) != channels:
+            raise RuntimeError(
+                f"stem channel mismatch: {part}={tensor.shape[0]} "
+                f"expected={channels}"
+            )
+
+
 def _analyse(
     audio_bytes: bytes,
     name: str,
@@ -808,6 +742,12 @@ def _analyse(
     if not torch.cuda.is_available():
         raise RuntimeError("cuda unavailable inside the L4 container")
     device = "cuda"
+    # Resolve the codec, and prove the MP3 encoder exists, BEFORE the model
+    # loads: an extension with no policy or an image without MP3 costs a
+    # per-track error, not a separation thrown away at the encode.
+    output_codec = fse.resolve_stem_codec(stem_codec, name) if want_stems else None
+    if output_codec == "mp3":
+        fse.require_mp3_encoder()
 
     load0 = time.perf_counter()
     model = get_model(model_name)
@@ -868,42 +808,30 @@ def _analyse(
         return result
 
     frame_count = int(vocals.shape[-1])
-    for part, tensor in parts.items():
-        if int(tensor.shape[-1]) != frame_count:
-            raise RuntimeError(
-                f"stem frame mismatch: {part}={tensor.shape[-1]} vocals={frame_count}"
-            )
-        if int(tensor.shape[0]) != int(model.audio_channels):
-            raise RuntimeError(
-                f"stem channel mismatch: {part}={tensor.shape[0]} "
-                f"expected={model.audio_channels}"
-            )
+    _assert_stem_shapes(parts, frame_count, int(model.audio_channels))
+    if output_codec is None:  # resolved above whenever want_stems
+        raise RuntimeError("stem codec was not resolved before the encode")
     encode0 = time.perf_counter()
-    source_kbps = _effective_bitrate_kbps(len(audio_bytes), source_duration_s)
-    result["stems"] = {
-        part: _encode_stem(parts[part], sr, stem_codec, source_kbps=source_kbps)
-        for part in STEM_PARTS
-    }
-    _assert_lossy_stems_not_larger_than_source(
+    source_kbps = fse.effective_bitrate_kbps(len(audio_bytes), source_duration_s)
+    result["stems"], result["size_policy"] = fse.encode_stems(
+        {part: fse.stem_array(parts[part]) for part in STEM_PARTS},
+        sr,
+        output_codec,
         source_bytes=len(audio_bytes),
-        part_sizes={p: len(b) for p, b in result["stems"].items()},
-        codec=stem_codec,
+        source_kbps=source_kbps,
     )
-    result["stem_codec"] = stem_codec
-    result["stem_ext"] = STEM_CODECS[stem_codec]["ext"]
+    result["stem_codec_requested"] = stem_codec
+    result["stem_codec"] = output_codec
+    result["stem_ext"] = STEM_CODECS[output_codec]["ext"]
     result["stem_opus_kbps"] = (
-        _opus_kbps_per_stem(source_kbps) if stem_codec == "opus" else None
+        fse.opus_kbps_per_stem(source_kbps) if output_codec == "opus" else None
     )
     result["source_kbps"] = round(source_kbps, 1)
     result["timings"]["encode_s"] = round(time.perf_counter() - encode0, 1)
     result["source_sha256"] = hashlib.sha256(audio_bytes).hexdigest()
-    result["audio"] = {
-        "sample_rate": sr,
-        "channels": int(model.audio_channels),
-        "frame_count": frame_count,
-        "bit_depth": 16,
-        "codec": "flac",
-    }
+    result["audio"] = fse.audio_block(
+        sr, int(model.audio_channels), frame_count, output_codec
+    )
     return result
 
 
@@ -931,12 +859,13 @@ def separate_track(
 
     ``stems_dest`` decides what crosses the wire home:
       * ``r2``      -> stems uploaded here, return value is JSON only
-      * ``bifrost2``-> stems returned as bytes for the local queue to push
+      * ``asset-store``-> stems returned as bytes for the local queue to push
       * ``none``    -> no stems at all
 
     Returns ``{stable_id, error}`` instead of raising, so a corrupt file
-    costs one track, not the run. An R2 upload failure is also a per-track
-    error rather than a reason to discard completed results.
+    (ffprobe fails on at least one known mp3) costs one track, not the run.
+    An R2 upload failure is a per-track error for the same reason: one 503
+    must not abort 900 tracks.
     """
     entered = time.perf_counter()
     # Wall-clock, deliberately NOT perf_counter: perf_counter's origin is
@@ -1015,13 +944,32 @@ def _assert_contract_matches() -> None:
             f"{vcache.VOCAL_CACHE_SOURCE!r}, this script emits {CACHE_SOURCE!r}."
         )
     probe = Path(__file__)
-    if _signature_of(probe.stat()) != vcache.audio_signature(probe):
+    probe_bytes = probe.read_bytes()
+    if _signature_of(probe.stat(), probe_bytes) != vcache.audio_signature(probe):
         raise SystemExit(
             "error: audio_signature shape drifted -- _signature_of no longer "
             "reproduces apps.vocals.cache.audio_signature, so every entry this "
             "farm writes would self-invalidate at read time."
         )
     _assert_tier_mirror_matches()
+
+
+@functools.cache
+def assert_route_contract() -> None:
+    """``_assert_contract_matches`` for the two routes that import this module.
+
+    The relay backend (``scripts/stems_relay_app.py``) and the direct worker
+    (``scripts/stems_modal_worker.py``) call ``separate_track`` without going
+    through ``main()``, so they call this before they dispatch (STEM-75). It
+    raises ``RuntimeError`` rather than ``SystemExit``: the relay runs it in a
+    worker thread, whose ``except Exception`` would let a ``SystemExit`` kill
+    the thread silently. Cached, so it runs once per process after it passes;
+    a failure is not cached and fails every call.
+    """
+    try:
+        _assert_contract_matches()
+    except SystemExit as exc:
+        raise RuntimeError(f"farm mirror drifted: {exc.code}") from exc
 
 
 def _assert_tier_mirror_matches() -> None:
@@ -1076,50 +1024,27 @@ def _assert_tier_mirror_matches() -> None:
             f"{tiers.MAX_CONCURRENT_GPUS}, this farm says "
             f"{DEFAULT_MAX_CONTAINERS}."
         )
-    _assert_stem_size_policy_mirror_matches()
+    fse.assert_stem_size_policy_mirror_matches()
 
 
-def _assert_stem_size_policy_mirror_matches() -> None:
-    """Keep mirrored Opus sizing identical to apps.stems.stem_size_policy."""
-    from apps.stems import stem_size_policy as pol
-
-    if (
-        pol.STEM_PART_COUNT != _STEM_PART_COUNT
-        or pol.OPUS_MIN_KBPS != _OPUS_MIN_KBPS
-        or pol.OPUS_MAX_KBPS != _OPUS_MAX_KBPS
-        or pol.LOSSY_SIZE_GATED != _LOSSY_SIZE_GATED
-        or pol.CONTROL_CODECS != _CONTROL_CODECS
-    ):
-        raise SystemExit(
-            "error: stem_size_policy constants drifted from the Modal mirror"
-        )
-    for kbps in (96.0, 128.0, 256.0, 320.0, 512.0):
-        if pol.opus_kbps_per_stem(kbps) != _opus_kbps_per_stem(kbps):
-            raise SystemExit(
-                f"error: opus_kbps_per_stem({kbps}) drifted -- "
-                f"policy={pol.opus_kbps_per_stem(kbps)} "
-                f"farm={_opus_kbps_per_stem(kbps)}"
-            )
-        if pol.opus_ffmpeg_audio_args(kbps) != _opus_ffmpeg_audio_args(kbps):
-            raise SystemExit(
-                f"error: opus_ffmpeg_audio_args({kbps}) drifted from Modal mirror"
-            )
-
-
-def _signature_of(stat: os.stat_result) -> dict[str, int]:
-    """``apps.vocals.cache.audio_signature``'s shape, from a stat already held.
+def _signature_of(stat: os.stat_result, data: bytes) -> dict[str, int | str]:
+    """``apps.vocals.cache.audio_signature``'s shape, from a stat and bytes already held.
 
     The feeder reads on a pool thread and stats there too, so it holds the stat
     that describes the exact generation whose bytes were sent. Re-statting the
     path later would reopen the iCloud re-materialisation race the signature
     exists to survive. Duplicating the shape is the price; the probe in
     ``_assert_contract_matches`` fails the run the moment the two disagree.
+    content_fp is taken from the held bytes, never by re-reading the path.
     """
+    from apps.shared.cheap_content_fp import content_fp_from_bytes
+
     return {
         "device": stat.st_dev,
         "inode": stat.st_ino,
         "size": stat.st_size,
         "mtime_ns": stat.st_mtime_ns,
+        "content_fp": content_fp_from_bytes(data),
     }
 
 
@@ -1143,9 +1068,9 @@ def compute_gap(data_dir: Path, refarm: bool = False) -> list[GapTrack]:
         rows = connection.execute(
             "SELECT DISTINCT t.stable_id, t.file_path, t.duration_ms "
             "FROM playlist_memberships m "
-            "JOIN tracks t ON t.stable_id = m.stable_id "
-            "WHERE t.file_path IS NOT NULL AND t.file_path != ''"
+            "JOIN tracks t ON t.stable_id = m.stable_id"
         ).fetchall()
+        located = _local_primary_paths(connection)
     finally:
         connection.close()
 
@@ -1156,8 +1081,8 @@ def compute_gap(data_dir: Path, refarm: bool = False) -> list[GapTrack]:
     for stable_id, file_path, duration_ms in rows:
         if stable_id in cached:
             continue
-        path = Path(file_path)
-        if not path.is_file():
+        path = _first_existing_file([file_path, *located.get(stable_id, [])])
+        if path is None:
             continue
         gap.append(
             GapTrack(
@@ -1170,13 +1095,86 @@ def compute_gap(data_dir: Path, refarm: bool = False) -> list[GapTrack]:
     return sort_longest_first(gap)
 
 
+def _local_primary_paths(connection: sqlite3.Connection) -> dict[str, list[str]]:
+    """stable_id -> its live local primary ``track_locations`` paths.
+
+    The legacy ``tracks.file_path`` can be stale after a relink while the
+    location row is right (9 wanted tracks on silver, Mon 2 Nov 2026), so
+    compute_gap tries these after it. A database from before track_locations
+    existed has none.
+    """
+    has_table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'track_locations'"
+    ).fetchone()
+    if has_table is None:
+        return {}
+    located: dict[str, list[str]] = {}
+    for stable_id, file_path in connection.execute(
+        "SELECT stable_id, file_path FROM track_locations "
+        "WHERE kind = 'local' AND role = 'primary' AND deleted_at IS NULL "
+        "AND file_path IS NOT NULL AND file_path != '' ORDER BY updated_at DESC"
+    ):
+        located.setdefault(stable_id, []).append(file_path)
+    return located
+
+
+def _first_existing_file(candidates: list[str | None]) -> Path | None:
+    """The first candidate path that is a file, or None."""
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    return None
+
+
+def _drop_unencodable(
+    gap: list[GapTrack], stem_codec: str, stems_dest: str
+) -> tuple[list[GapTrack], list[str]]:
+    """The gap without the sources ``stem_codec`` has no policy for, and their ids.
+
+    Under ``by-source`` an extension with no output-format policy (``.ogg``,
+    ``.aac``, ...) is refused only inside ``_analyse``, after Modal has bought
+    the container (Codex P2 on #6821). Filtering here, before ``app.run()`` and
+    ``.starmap()``, keeps such a source off the GPU; the in-container check
+    stays as the defensive copy. ``--stems-dest none`` writes no stems, so
+    nothing is filtered. An unknown codec is not a per-track condition and
+    still raises. The refused ids come back so ``main`` can count them as
+    failures: a run that skipped a source must not exit 0 (Codex P2 on #6821).
+    """
+    if stems_dest == "none":
+        return gap, []
+    kept: list[GapTrack] = []
+    refused: list[str] = []
+    for track in gap:
+        try:
+            fse.resolve_stem_codec(stem_codec, track.audio_path.name)
+        except ValueError as exc:
+            print(f"skip {track.stable_id} {track.audio_path.name}: {exc}")
+            refused.append(track.stable_id)
+            continue
+        kept.append(track)
+    return kept, refused
+
+
+def _refused_exit(refused: list[str]) -> int:
+    """Exit 1 naming the sources the codec policy refused before dispatch."""
+    print(
+        f"error: {len(refused)} source(s) refused by the stem codec policy and "
+        f"not farmed: {refused[:5]}{' ...' if len(refused) > 5 else ''}",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def sort_longest_first(gap: list[GapTrack]) -> list[GapTrack]:
     """Longest-processing-time-first, the standard answer to head-of-line delay.
 
     ``.starmap`` runs with ``order_outputs=True``, so results are published in
     INPUT order: a long track sitting mid-batch makes every task finished
-    behind it wait for it. Ordering long tracks first reduces the time that
-    completed short tasks can remain blocked behind a long task.
+    behind it wait for it. That is not hypothetical here. In the 128-track run
+    a single 63.3-minute DJ mix took 83.7s of container time (8.8% of the whole
+    run, against 18.2s for the next largest) and the tasks behind it published
+    within a tenth of a second of its completion, which is the signature of
+    head-of-line blocking rather than of a starved producer.
 
     Putting the long tracks first means the batch's tail is short tasks, so the
     worst case is waiting on a short one. It costs nothing and needs no new
@@ -1189,8 +1187,9 @@ def sort_longest_first(gap: list[GapTrack]) -> list[GapTrack]:
     list unnamed. Ordered outputs plus this sort keeps every failure
     attributable and takes most of the win.
 
-    duration_ms is the real key; file size breaks ties and covers
-    rows without duration metadata. stable_id makes the order deterministic so
+    duration_ms is the real key; file size breaks ties and covers the ~0.1% of
+    rows with no duration in state.db, since bytes track minutes closely enough
+    at a roughly constant bitrate. stable_id makes the order deterministic so
     two runs of the same gap farm in the same sequence.
     """
     return sorted(
@@ -1208,7 +1207,7 @@ def _inputs(
     progress: Any,
     yielded_at: dict[str, float],
     stem_codec: str = DEFAULT_STEM_CODEC,
-    tally: "FarmTally" | None = None,
+    tally: FarmTally | None = None,
     prefetch_depth: int = PREFETCH_DEPTH,
     prefetch_workers: int = PREFETCH_WORKERS,
 ) -> Iterator[tuple[Any, ...]]:
@@ -1224,9 +1223,21 @@ def _inputs(
     this generator is a second in which Modal uploads nothing, dispatches
     nothing and collects nothing.
 
-    Blocking source reads can delay upload and result collection. Read-ahead
-    separates source I/O from Modal's result loop; concurrency should be
-    measured over an explicit interval rather than inferred from a configured cap.
+    The 128-track run measured a mean concurrency of 5.34 against a configured
+    cap of 10. BRACKET, because it decides the number: 954.1s of summed
+    ``container_s`` over a 178.5s publish window (first to last mtime) across
+    the 118 entries carrying telemetry. Widening the bracket lowers it (4.95
+    including the first container, 4.30 including app startup), so always state
+    the window. An earlier ~1.05 figure was RETRACTED as an artifact of
+    dividing by a hand-entered ledger field. Most of this library is iCloud-evicted, where
+    the first read pays 1.2-1.8s of materialisation, so a blocking feeder does
+    cost real throughput -- but it was NOT the dominant term: at ~7.4s of
+    container time per item a 0.77s feeder sustains roughly 9-10 in steady
+    state. The largest measured stall was head-of-line blocking from a single
+    63-minute DJ mix (83.7s of container time, 8.8% of the run) publishing in
+    input order. Read-ahead is still worth having, and the measured concurrency
+    is a floor rather than a ceiling, but do not attribute the whole gap to the
+    feeder.
 
     ``read_ahead`` moves those reads onto a bounded thread pool, so a yield
     here costs a dict lookup on already-buffered bytes rather than a
@@ -1236,8 +1247,9 @@ def _inputs(
     the SAME thread as it (``apps.vocals.prefetch._read_one``), which is what keeps
     the publication guard meaningful. iCloud assigns a NEW inode when it
     materialises an evicted file, so a signature captured any later can
-    describe a different generation than the bytes actually sent. Reading
-    ahead makes that race possible, hence
+    describe a different generation than the bytes actually sent -- a previous
+    run lost 39 of 157 correctly-computed results to exactly that. Reading
+    ahead makes "later" a real risk rather than a theoretical one, hence
     ``_signature_of`` on the stat the reader already holds.
     """
     from apps.vocals.prefetch import read_ahead
@@ -1262,7 +1274,7 @@ def _inputs(
         # read-ahead warm this is near zero; it is the number the fix moves.
         stall_s = time.perf_counter() - resumed
         audio_bytes = ready.data
-        sent[track.stable_id] = (_signature_of(ready.stat), ready.stat.st_mtime)
+        sent[track.stable_id] = (_signature_of(ready.stat, ready.data), ready.stat.st_mtime)
         if tally is not None:
             tally.feed_stall_s += stall_s
         # NOTE: this event is named feed_stall, not upload, because `s` is the
@@ -1312,7 +1324,7 @@ def _write_result(
     track: GapTrack,
     result: dict[str, Any],
     preset: Preset,
-    signature: dict[str, int],
+    signature: dict[str, int | str],
     audio_mtime: float,
 ) -> int:
     """Publish one result to the vocal cache; returns the region count.
@@ -1383,8 +1395,8 @@ def _remote_sizes(listing: str) -> dict[str, int]:
 def _open_store() -> Any:
     """The bifrost2 asset store, proven reachable before any GPU time is spent.
 
-    Verify reachability before separation so a failed destination cannot leave
-    the runner accumulating an unbounded local backlog.
+    Discovering the tailnet is down after separating 900 tracks would mean
+    either dropping every bundle or holding 45 GB the Mac does not have.
     """
     from scripts.b2store import Store
 
@@ -1399,37 +1411,39 @@ def _stem_manifest(
     result: dict[str, Any],
     preset_stamp: dict[str, Any],
 ) -> dict[str, Any]:
-    """Bundle manifest, schema 2.
+    """Bundle manifest, schema 3 (apps/stems/artifacts.py ``_load_v3_bundle``).
 
     Takes a plain ``source_path`` string and an already-built ``preset_stamp``
     rather than a Path and a Preset, because the R2 destination builds this
     INSIDE the container, where neither a local Path nor the Preset dataclass
     means anything. Pure stdlib for the same reason.
 
-    Delta from the v1 that apps/stems/artifacts.py validates:
-    ``.flac`` filenames instead of ``.wav``, a ``preset`` block, and an
-    ``audio`` block. That last one exists because v1's reader established
-    cross-stem alignment by parsing RIFF headers, which cannot work on FLAC;
-    carrying sample_rate/frame_count/channels in the manifest gives a future
-    reader the same guarantee without decoding. NOTE: v1's reader rejects all
-    three changes (schema_version is Literal[1], extra keys are forbidden, and
-    file entries must end .wav), so these bundles are archive-only until it
-    learns v2. They are pushed to bifrost2 and deleted locally, so nothing in
-    the webui could have read them from disk regardless.
+    v3, not v2, since STEM-75: v2's reader demands FLAC magic on every part
+    (so an MP3 bundle is unreadable under it) and plays only behind
+    MDT_STEMS_ACCEPT_V2. v3 declares the ``layout``, takes any single codec
+    shared by every part, and reads alignment from the ``audio`` block, which
+    the container measured on the separated tensor. ``codec`` and
+    ``size_policy`` carry the same keys scripts/stem_bundle_worker.py writes;
+    ``size_policy`` is null only when the producer measured none; a relay
+    result carries the farm's own over the wire. ``preset`` is the farm's own
+    provenance block, which the v3 reader ignores. ``stem_ext`` and
+    ``stem_codec`` are required: a result that does not say what it encoded
+    is refused here rather than written under a guessed extension.
     """
     return {
         "schema_version": STEM_BUNDLE_SCHEMA,
         "stable_id": stable_id,
+        "layout": STEM_LAYOUT,
         "model": {"name": preset_stamp["model"], "version": DEMUCS_VERSION},
         "source": {
             "path": source_path,
             "sha256": result["source_sha256"],
         },
-        "files": {
-            part: f"{part}.{result.get('stem_ext', 'flac')}" for part in STEM_PARTS
-        },
-        "preset": preset_stamp,
+        "files": {part: f"{part}.{result['stem_ext']}" for part in STEM_PARTS},
         "audio": result["audio"],
+        "codec": result["stem_codec"],
+        "size_policy": result.get("size_policy"),
+        "preset": preset_stamp,
     }
 
 
@@ -1439,29 +1453,49 @@ def _publish_stems_local(
     result: dict[str, Any],
     preset: Preset,
     data_dir: Path,
+    *,
+    requested_codec: str,
 ) -> tuple[int, float]:
     """Write one bundle where the webui reads it. No push, no delete.
 
     Deliberately NOT routed through STEMS_OUTBOX: that staging dir exists so a
     bundle never outlives its upload, and here the bundle IS the deliverable.
+
+    Mirrors ``apps.stems.bundle_publish.publish_stems_local`` (STEM-58): the
+    bundle lock, a stage-and-swap publish, no old parts kept. LOCAL side only;
+    the import is function-local because the container has no ``apps``.
+
+    A republish in another codec removes the part files the new manifest no
+    longer names (any other file is left alone), exactly as the mirror
+    ``apps.stems.bundle_publish.publish_stems_local`` does (STEM-75).
+
+    The shared publisher measures the final staged source and parts before
+    the swap and stamps authoritative schema-v3 quality evidence. Explicit
+    codec requests do not exempt canonical bundles from that ceiling.
     """
+    from apps.stems.bundle_lock import publish_bundle
+
+    del requested_codec  # Compatibility only; byte-derived admission decides quality.
     started = time.perf_counter()
     bundle = data_dir / "state" / "stems" / stable_id
-    bundle.mkdir(parents=True, exist_ok=True)
+    manifest_doc = _stem_manifest(stable_id, str(audio_path), result, preset.stamp())
+    ext = result["stem_ext"]
     written = 0
-    ext = result.get("stem_ext", "flac")
-    for part in STEM_PARTS:
-        part_path = bundle / f"{part}.{ext}"
-        part_path.write_bytes(result["stems"][part])
-        written += part_path.stat().st_size
-    manifest = bundle / "manifest.json"
-    manifest.write_text(
-        json.dumps(
-            _stem_manifest(stable_id, str(audio_path), result, preset.stamp()),
-            indent=2,
+
+    def write(staging: Path) -> None:
+        nonlocal written
+        for part in STEM_PARTS:
+            part_path = staging / f"{part}.{ext}"
+            part_path.write_bytes(result["stems"][part])
+            written += part_path.stat().st_size
+        (staging / "manifest.json").write_text(
+            json.dumps(manifest_doc, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
-        + "\n"
-    )
+
+    def replaced(entry: Path) -> bool:  # old parts in any codec, and the manifest
+        return entry.name == "manifest.json" or (entry.is_file() and entry.stem in STEM_PARTS)
+
+    publish_bundle(bundle, write=write, replaced=replaced, source_path=audio_path)
     return written, time.perf_counter() - started
 
 
@@ -1486,7 +1520,7 @@ def _publish_stems(
     try:
         local_sizes: dict[str, int] = {}
         for part in STEM_PARTS:
-            part_path = bundle / f"{part}.{result.get('stem_ext', 'flac')}"
+            part_path = bundle / f"{part}.{result['stem_ext']}"
             part_path.write_bytes(result["stems"][part])
             local_sizes[part_path.name] = part_path.stat().st_size
         manifest_path = bundle / "manifest.json"
@@ -1497,6 +1531,7 @@ def _publish_stems(
             )
             + "\n",
             encoding="utf-8",
+            newline="\n",
         )
         local_sizes["manifest.json"] = manifest_path.stat().st_size
 
@@ -1523,12 +1558,14 @@ def verify_remote_bundles(
 ) -> list[str]:
     """Which of ``stable_ids`` bifrost2 does NOT hold a bundle directory for.
 
-    One listing of the preset root avoids a separate SSH handshake per track.
+    One `dir` of the preset root rather than one call per track: at 989 tracks
+    the per-call SSH handshake would cost more than the transfers did.
 
     This is a SECOND look, after the per-bundle size check that gated each
     local delete. It catches what that one structurally cannot: a bundle
-    clobbered or removed later in the same run. "Pushed" must remain true at
-    exit, not merely at the moment the transfer completed.
+    clobbered or removed later in the same run. A staged runner escalates
+    10 -> 50 -> full on our exit code, so "pushed" has to still be true at
+    exit, not merely true at the moment we pushed.
     """
     listing = store.ls(f"{STEMS_REMOTE_ROOT}/{preset.tag}")
     present = _remote_dirs(listing)
@@ -1579,8 +1616,10 @@ class PublishOutcome:
 class PublishQueue:
     """Bounded worker pool that moves bifrost2 pushes OFF the result loop.
 
-    Calling ``_publish_stems`` inline while draining results lets a slow
-    transfer stall consumption of every completed GPU result behind it.
+    The bug this replaces: ``_publish_stems`` used to be called inline while
+    draining Modal's results, so a ~25 MB/s scp of a ~74 MB bundle stalled the
+    consumption of every finished GPU result behind it. With 10 containers
+    that is the Mac's uplink pacing ten L4s.
 
     BOUNDED, and small, on purpose. Bundles arrive as bytes already in RAM, so
     an unbounded queue converts a slow uplink into unbounded memory growth and
@@ -1693,7 +1732,8 @@ def _record_latencies(
     Until now every timer in this pipeline was INSIDE the container (load_s,
     separate_s, encode_s, container_s). Everything outside it -- upload, queue
     wait, cold start, the trip home, and the ordering delay from
-    order_outputs=True -- can be separated using the container wall span.
+    order_outputs=True -- was one unmeasured residual, which is exactly why
+    three incompatible hypotheses about it all survived a full day of argument.
 
         yielded_at --[dispatch]-- wall_span[0] --[container]-- wall_span[1]
                                                     --[return]-- received_at
@@ -1798,12 +1838,12 @@ def run_farm(
 
     NOTHING IN THIS LOOP WAITS ON A TRANSFER. For ``r2`` the container already
     shipped the stems before returning, so a result arrives publish-complete.
-    For ``bifrost2`` the bundle is handed to ``PublishQueue`` and the loop
+    For ``asset-store`` the bundle is handed to ``PublishQueue`` and the loop
     moves straight to the next result.
 
     The old invariant survives the change: regions are never published for a
     track whose bundle was lost. It is preserved by DEFERRING the region
-    write, not by blocking - a bifrost2 track parks in ``pending`` until its
+    write, not by blocking - an asset-store track parks in ``pending`` until its
     transfer outcome arrives, and only a successful outcome writes the JSON.
     Deferring costs nothing; blocking cost the whole pipeline.
     """
@@ -1817,7 +1857,7 @@ def run_farm(
     pending: dict[str, Pending] = {}
     queue = (
         PublishQueue(store, preset, queue_workers, queue_depth)
-        if stems_dest == "bifrost2"
+        if stems_dest == "asset-store"
         else None
     )
 
@@ -1872,7 +1912,7 @@ def run_farm(
                 stable_id=outcome.stable_id,
                 bytes=outcome.bytes_pushed,
                 s=round(outcome.transfer_s, 2),
-                dest="bifrost2",
+                dest="asset-store",
             )
             try:
                 publish_regions(entry)
@@ -1959,7 +1999,7 @@ def run_farm(
             # Synchronous on purpose: a local write is a disk copy, not a wire
             # transfer, so a queue would add a thread and buy nothing.
             size, transfer_s = _publish_stems_local(
-                track.stable_id, track.audio_path, result, preset, data_dir
+                track.stable_id, track.audio_path, result, preset, data_dir, requested_codec=stem_codec
             )
             tally.pushed.append(track.stable_id)
             tally.bundle_bytes += size
@@ -2108,11 +2148,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--stem-codec",
         default=None,
-        choices=tuple(sorted(STEM_CODECS)),
-        help=f"stem encoding (default {DEFAULT_STEM_CODEC}). The GPU is not "
+        choices=tuple(sorted([*STEM_CODECS, STEM_CODEC_BY_SOURCE])),
+        help=f"stem encoding (default {DEFAULT_STEM_CODEC}: FLAC for a "
+        "lossless source, MP3 via the size ladder for an MP3/M4A one). "
+        "flac forces lossless whatever the source. The GPU is not "
         "the only cost that matters here: the 1617 farmable tracks are "
         "153 GB at flac against 42 GB at opus, and with --stems-dest "
-        "bifrost2 every byte crosses this Mac twice. "
+        "asset-store every byte crosses this Mac twice. "
         "Keep flac for anything that will be SCORED -- SI-SDR against a "
         "lossy stem measures the codec as well as the model.",
     )
@@ -2146,7 +2188,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ignore-memory-gate",
         action="store_true",
-        help="start even when scripts/mem_gate.py says BLOCK. The gate exists "
+        help="start even when private-path-redacted says BLOCK. The gate exists "
         "because publish holds queue-depth + queue-workers bundles in RAM.",
     )
     parser.add_argument(
@@ -2163,7 +2205,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_STEM_DEST,
         help="where the four FLAC stems go. 'r2' uploads from inside the "
         "container so the Mac never carries a stem byte (needs R2_* in "
-        "the environment); 'bifrost2' returns them and pushes over scp "
+        "the environment); 'asset-store' returns them and pushes over scp "
         "from a background queue; 'none' skips them. demucs computes all "
         "four sources either way, so this trades transfer, not GPU.",
     )
@@ -2183,9 +2225,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--queue-workers",
         type=int,
         default=16,
-        help="concurrent direct-scp pushes (default 16). Each worker holds "
-        "a bundle in RAM; choose worker count and --queue-depth within "
-        "the available memory budget.",
+        help="concurrent bifrost2 pushes (default 16). MEASURED Fri 24 Jul "
+        "2026: scp to bifrost2 scales well past the old default of 2 -- "
+        "1 stream 5.8 MB/s, 8 -> 22.1, 16 -> 28.2, 30 -> 40.4, no "
+        "plateau found. 16 is chosen over 30 only because each worker "
+        "holds a bundle in RAM (see --queue-depth); raise both together "
+        "if memory allows.",
     )
     parser.add_argument(
         "--queue-depth",
@@ -2232,7 +2277,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _preflight_memory(args: argparse.Namespace) -> None:
     """Refuse to start a run on a thrashing machine.
 
-    THE GATE ALREADY EXISTED AND NOTHING CALLED IT. scripts/mem_gate.py was
+    THE GATE ALREADY EXISTED AND NOTHING CALLED IT. private-path-redacted was
     written for exactly this and had no caller anywhere in the repo, so the
     farm gated on DISK -- which has never killed a run -- and not on the
     resource that has.
@@ -2249,7 +2294,7 @@ def _preflight_memory(args: argparse.Namespace) -> None:
     """
     import subprocess
 
-    stages_locally = args.stems_dest in ("bifrost2", "local")
+    stages_locally = args.stems_dest in ("asset-store", "local")
     gate = REPO_ROOT / "scripts" / "mem_gate.py"
     if not gate.is_file():
         raise SystemExit(f"error: memory gate missing at {gate}")
@@ -2302,7 +2347,7 @@ def _check_r2_env() -> None:
             "  If those secrets do not exist yet, R2 has to be enabled on the "
             "Cloudflare account and an R2 API token created first; then store "
             "the pair as R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY (and "
-            "R2_ACCOUNT_ID) in Doppler. Until then use --stems-dest bifrost2."
+            "R2_ACCOUNT_ID) in Doppler. Until then use --stems-dest asset-store."
         )
 
 
@@ -2354,15 +2399,15 @@ def _resolve_tier_or_preset(args: argparse.Namespace) -> str:
     return args.preset or DEFAULT_PRESET
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    if args.gpu:
-        _reexec_for_gpu(args.gpu, argv)
-    _assert_contract_matches()
-    from apps.shared.paths import DATA_DIR
+@dataclass(frozen=True)
+class _FarmSelection:
+    gap: list[GapTrack]
+    batch: list[GapTrack]
+    refused: list[str]
+    total_bytes: int
 
-    data_dir = args.data_dir if args.data_dir is not None else DATA_DIR
-    preset = _resolve_preset(_resolve_tier_or_preset(args), args.allow_unbaked_model)
+
+def _resolve_stem_codec(args: argparse.Namespace) -> None:
     # The codec belongs to the PRODUCT, not the invocation: tier L is the
     # control arm and must stay lossless, tier M is bulk and should not. An
     # explicit --stem-codec still wins, because a one-off eval run of M needs
@@ -2376,6 +2421,10 @@ def main(argv: list[str] | None = None) -> int:
             args.stem_codec = DEFAULT_STEM_CODEC
     print(f"stem codec: {args.stem_codec}")
 
+
+def _select_farm_batch(
+    args: argparse.Namespace, data_dir: Path, preset: Preset
+) -> _FarmSelection:
     gap = compute_gap(data_dir, refarm=args.refarm)
     if args.only_stable_id:
         wanted = set(args.only_stable_id)
@@ -2390,6 +2439,7 @@ def main(argv: list[str] | None = None) -> int:
                 "cached at this preset, or the id is wrong. Refusing to farm a "
                 "different set than the one asked for."
             )
+    gap, refused = _drop_unencodable(gap, args.stem_codec, args.stems_dest)
     batch = gap[: args.limit] if args.limit > 0 else gap
     total_bytes = sum(track.audio_path.stat().st_size for track in batch)
     print(
@@ -2398,35 +2448,48 @@ def main(argv: list[str] | None = None) -> int:
         f"shifts {preset.shifts}) upload={total_bytes / 1e9:.2f} GB "
         f"stems-dest={args.stems_dest}"
     )
-    if not batch:
-        print("nothing to do: the gap is empty")
-        return 0
-    if args.dry_run:
-        for track in batch[:10]:
-            print(f"  would farm {track.stable_id} {track.audio_path.name}")
-        if len(batch) > 10:
-            print(f"  ... and {len(batch) - 10} more")
-        return 0
+    return _FarmSelection(gap=gap, batch=batch, refused=refused, total_bytes=total_bytes)
 
+
+def _print_dry_run(batch: list[GapTrack]) -> None:
+    for track in batch[:10]:
+        print(f"  would farm {track.stable_id} {track.audio_path.name}")
+    if len(batch) > 10:
+        print(f"  ... and {len(batch) - 10} more")
+
+
+def _preflight_destination(args: argparse.Namespace, batch: list[GapTrack]) -> Any:
     # Preflights, cheapest and most likely to fail first. Every one of these
     # is a condition that would otherwise surface only after GPU time is spent.
     if args.stems_dest == "r2":
         _check_r2_env()
         print(f"preflight: R2 credentials present, bucket {args.r2_bucket}")
-    # Only the bifrost2 path stages bundles on local disk; r2 never touches it.
-    _preflight_disk(batch, args.stems_dest in ("bifrost2", "local"))
+    # Only the asset-store path stages bundles on local disk; r2 never touches it.
+    _preflight_disk(batch, args.stems_dest in ("asset-store", "local"))
     _preflight_memory(args)
-    store = _open_store() if args.stems_dest == "bifrost2" else None
+    store = _open_store() if args.stems_dest == "asset-store" else None
     if store is not None:
         print("preflight: bifrost2 asset store reachable")
+    return store
 
+
+def _run_farm_with_progress(
+    args: argparse.Namespace,
+    preset: Preset,
+    data_dir: Path,
+    selected: _FarmSelection,
+    store: Any,
+) -> tuple[FarmTally, float]:
     from scripts import farm_progress
 
+    batch = selected.batch
+    total_bytes = selected.total_bytes
     run_id = farm_progress.new_run_id()
     progress_path = farm_progress.log_path(data_dir, run_id)
     print(f"progress: {progress_path}  (tail -f, or --dashboard)")
 
     wall0 = time.perf_counter()
+    painter: Any = None
     with farm_progress.ProgressLog(progress_path, run_id) as progress:
         progress.emit(
             "run_start",
@@ -2463,13 +2526,81 @@ def main(argv: list[str] | None = None) -> int:
         )
     if painter is not None:
         painter.join(timeout=10)
+    return tally, wall_s
 
+
+def _write_failure_log(preset: Preset, batch: list[GapTrack], tally: FarmTally) -> Path:
     FAILURES_DIR.mkdir(parents=True, exist_ok=True)
     failures_path = FAILURES_DIR / f"failures-{preset.tag}-{len(batch)}trk.json"
     failures_path.write_text(
         json.dumps(tally.failures, indent=1) + "\n", encoding="utf-8"
     )
+    return failures_path
 
+
+def _print_round_trip(tally: FarmTally) -> None:
+    n = len(tally.spans)
+    print(
+        f"round trip per track: dispatch {tally.dispatch_s / n:.2f}s + "
+        f"container {tally.container_s / n:.2f}s + return "
+        f"{tally.return_s / n:.2f}s = {tally.round_trip_s / n:.2f}s "
+        f"(feeder: {tally.feed_stall_s:.1f}s stalled, "
+        f"{tally.handoff_s:.1f}s in Modal's loop)"
+    )
+    if tally.clock_skew_calls:
+        print(
+            f"       NOTE {tally.clock_skew_calls} call(s) split negative: "
+            "the Mac and container clocks disagree, so the dispatch/return "
+            "SPLIT is shifted by the skew. Their sum, and container time, "
+            "are unaffected."
+        )
+
+
+def _print_stems_binding(args: argparse.Namespace, preset: Preset, tally: FarmTally) -> None:
+    seen = tally.concurrency
+    gpu_s = seen["busy_window_s"]
+    # For r2 the transfer seconds are CONCURRENT (each container uploads
+    # its own bundle), so they cannot pace the run and the comparison is
+    # meaningless; only the serial local uplink can be a binding
+    # constraint. Saying "GPU" for r2 is a statement about the shape of
+    # the pipeline, not a measurement of it.
+    binding = (
+        "GPU"
+        if args.stems_dest == "r2"
+        else ("TRANSFER" if tally.transfer_s > gpu_s else "GPU")
+    )
+    print(
+        f"stems: {tally.bundles} bundles, "
+        f"{tally.bundle_bytes / 1e9:.2f} GB to {args.stems_dest} at "
+        f"{tally.bundle_bytes / 1e6 / tally.transfer_s:.1f} MB/s "
+        f"({tally.transfer_s:.0f}s transferring vs a {gpu_s:.0f}s observed "
+        f"busy window at mean {seen['mean']:.2f} containers) -> binding "
+        f"constraint is {binding}"
+    )
+    if args.stems_dest == "r2":
+        print(
+            f"       remote: s3://{args.r2_bucket} objects content-"
+            f"addressed as {R2_CONTENT_ADDRESSED_KEY} (cloudsync issue "
+            "#1452; the Mac carried no stem bytes)"
+        )
+        print(
+            "       note: scripts/r2_stem_sync.py still reads the legacy "
+            "stems/<preset>/ layout and is the migration tool for those "
+            "objects, not the archive rail for content-addressed ones"
+        )
+    else:
+        print(f"       remote: D:/asset-store/{STEMS_REMOTE_ROOT}/{preset.tag}/")
+
+
+def _print_run_report(
+    args: argparse.Namespace,
+    preset: Preset,
+    selected: _FarmSelection,
+    tally: FarmTally,
+    wall_s: float,
+    failures_path: Path,
+) -> None:
+    batch = selected.batch
     per_track_wall_s = wall_s / len(batch)
     print(
         f"\ndone: {tally.written} written, {len(tally.failures)} failed, "
@@ -2490,60 +2621,23 @@ def main(argv: list[str] | None = None) -> int:
         f"for {tally.feed_stall_s:.1f}s total"
     )
     if tally.spans:
-        n = len(tally.spans)
-        print(
-            f"round trip per track: dispatch {tally.dispatch_s / n:.2f}s + "
-            f"container {tally.container_s / n:.2f}s + return "
-            f"{tally.return_s / n:.2f}s = {tally.round_trip_s / n:.2f}s "
-            f"(feeder: {tally.feed_stall_s:.1f}s stalled, "
-            f"{tally.handoff_s:.1f}s in Modal's loop)"
-        )
-        if tally.clock_skew_calls:
-            print(
-                f"       NOTE {tally.clock_skew_calls} call(s) split negative: "
-                "the Mac and container clocks disagree, so the dispatch/return "
-                "SPLIT is shifted by the skew. Their sum, and container time, "
-                "are unaffected."
-            )
+        _print_round_trip(tally)
     if tally.bundles:
-        gpu_s = seen["busy_window_s"]
-        # For r2 the transfer seconds are CONCURRENT (each container uploads
-        # its own bundle), so they cannot pace the run and the comparison is
-        # meaningless; only the serial local uplink can be a binding
-        # constraint. Saying "GPU" for r2 is a statement about the shape of
-        # the pipeline, not a measurement of it.
-        binding = (
-            "GPU"
-            if args.stems_dest == "r2"
-            else ("TRANSFER" if tally.transfer_s > gpu_s else "GPU")
-        )
-        print(
-            f"stems: {tally.bundles} bundles, "
-            f"{tally.bundle_bytes / 1e9:.2f} GB to {args.stems_dest} at "
-            f"{tally.bundle_bytes / 1e6 / tally.transfer_s:.1f} MB/s "
-            f"({tally.transfer_s:.0f}s transferring vs a {gpu_s:.0f}s observed "
-            f"busy window at mean {seen['mean']:.2f} containers) -> binding "
-            f"constraint is {binding}"
-        )
-        if args.stems_dest == "r2":
-            print(
-                f"       remote: s3://{args.r2_bucket} objects content-"
-                f"addressed as {R2_CONTENT_ADDRESSED_KEY} (cloudsync issue "
-                "#1452; the Mac carried no stem bytes)"
-            )
-            print(
-                "       note: scripts/r2_stem_sync.py still reads the legacy "
-                "stems/<preset>/ layout and is the migration tool for those "
-                "objects, not the archive rail for content-addressed ones"
-            )
-        else:
-            print(f"       remote: D:/asset-store/{STEMS_REMOTE_ROOT}/{preset.tag}/")
+        _print_stems_binding(args, preset, tally)
     print(f"failures -> {failures_path}")
     for failure in tally.failures:
         print(f"  {failure['stable_id']}: {failure['error']}")
 
     print(rate_line(tally, len(batch), wall_s))
 
+
+def _finalize_farm_status(
+    args: argparse.Namespace,
+    preset: Preset,
+    store: Any,
+    tally: FarmTally,
+    refused: list[str],
+) -> int:
     if tally.written == 0:
         print("error: nothing was written this stage", file=sys.stderr)
         return 1
@@ -2558,7 +2652,35 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         print(f"remote-verify: all {len(tally.pushed)} bundles present on bifrost2")
+    if refused:
+        return _refused_exit(refused)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.gpu:
+        _reexec_for_gpu(args.gpu, argv)
+    _assert_contract_matches()
+    from apps.shared.paths import DATA_DIR
+
+    data_dir = args.data_dir if args.data_dir is not None else DATA_DIR
+    preset = _resolve_preset(_resolve_tier_or_preset(args), args.allow_unbaked_model)
+    _resolve_stem_codec(args)
+    selected = _select_farm_batch(args, data_dir, preset)
+    if not selected.batch:
+        if selected.refused:
+            return _refused_exit(selected.refused)
+        print("nothing to do: the gap is empty")
+        return 0
+    if args.dry_run:
+        _print_dry_run(selected.batch)
+        return _refused_exit(selected.refused) if selected.refused else 0
+    store = _preflight_destination(args, selected.batch)
+    tally, wall_s = _run_farm_with_progress(args, preset, data_dir, selected, store)
+    failures_path = _write_failure_log(preset, selected.batch, tally)
+    _print_run_report(args, preset, selected, tally, wall_s, failures_path)
+    return _finalize_farm_status(args, preset, store, tally, selected.refused)
 
 
 if __name__ == "__main__":

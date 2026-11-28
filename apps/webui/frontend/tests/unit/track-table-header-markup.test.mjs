@@ -138,8 +138,10 @@ test('filename and location columns wire cells, Alt+click reveal, and hide rules
 test('QualityBadge twins share qualityHoverStateKey shape for hover state', () => {
 	assert.match(qualityBadge, /qualityHoverStateKey\s*\(\s*trackKey\s*,\s*quality\?\.grade\s*\)/);
 	assert.match(qualityBadgeTsx, /qualityHoverStateKey\s*\(\s*trackKey\s*,\s*quality\?\.grade\s*\)/);
-	assert.match(qualityBadge, /hoverKey\s*===\s*hoverStateKey/);
-	assert.match(qualityBadgeTsx, /hoverKey\s*===\s*hoverStateKey/);
+	assert.match(qualityBadge, /hoverTitle\s*\(\s*loaded\s*,\s*hoverStateKey/);
+	assert.match(qualityBadgeTsx, /hoverTitle\s*\(\s*loaded\s*,\s*hoverStateKey/);
+	assert.match(qualityBadge, /hoverIsFresh\s*\(\s*loaded\s*,\s*hoverStateKey/);
+	assert.match(qualityBadgeTsx, /hoverIsFresh\s*\(\s*loaded\s*,\s*hoverStateKey/);
 	assert.match(qualityBadgeTsx, /currentKey\.current\s*=\s*hoverStateKey/);
 });
 
@@ -313,8 +315,79 @@ test('QualityBadge twins: track-keyed hover (issue #9320, PRRT_kwDOSEvNd860kFHb)
 		}
 	}
 
+	/** @param {'svelte' | 'react'} kind */
+	async function scenarioC(kind) {
+		const deferred1 = deferred();
+		const deferred2 = deferred();
+		let hoverCalls = 0;
+		const loadHoverFn = () => {
+			hoverCalls += 1;
+			return hoverCalls === 1 ? deferred1.promise : deferred2.promise;
+		};
+		const t0 = 5_000_000;
+		let now = t0;
+		const realNow = Date.now;
+		Date.now = () => now;
+		const target = globalThis.document.createElement('div');
+		globalThis.document.body.appendChild(target);
+		try {
+			if (kind === 'svelte') {
+				const ctrl = {
+					initialTrackKey: 'track-a',
+					initialLoadHover: loadHoverFn,
+					quality,
+					update: null
+				};
+				const api = mountSvelteQualityBadge(target, ctrl);
+				const badge = target.querySelector('.q-grade');
+				badge.dispatchEvent(hoverInEvent(kind));
+				deferred1.resolve('full-hover-a');
+				await Promise.resolve();
+				api.flush();
+				assert.equal(hoverCalls, 1, kind);
+				badge.dispatchEvent(hoverInEvent(kind));
+				assert.equal(hoverCalls, 1, `${kind}: fresh enter must not refetch`);
+				now += gradeMod.HOVER_TTL_MS;
+				badge.dispatchEvent(hoverInEvent(kind));
+				assert.equal(hoverCalls, 2, `${kind}: expired enter must refetch`);
+				deferred2.resolve('full-hover-refresh');
+				await Promise.resolve();
+				api.flush();
+				assert.equal(badge.getAttribute('title'), 'full-hover-refresh', kind);
+				api.unmount();
+			} else {
+				const api = reactCtl.mount(target, {
+					quality,
+					trackKey: 'track-a',
+					loadHover: loadHoverFn
+				});
+				const badge = target.querySelector('.q-grade');
+				badge.dispatchEvent(hoverInEvent(kind));
+				deferred1.resolve('full-hover-a');
+				await Promise.resolve();
+				api.flush();
+				assert.equal(hoverCalls, 1, kind);
+				badge.dispatchEvent(hoverInEvent(kind));
+				assert.equal(hoverCalls, 1, `${kind}: fresh enter must not refetch`);
+				now += gradeMod.HOVER_TTL_MS;
+				badge.dispatchEvent(hoverInEvent(kind));
+				assert.equal(hoverCalls, 2, `${kind}: expired enter must refetch`);
+				deferred2.resolve('full-hover-refresh');
+				await Promise.resolve();
+				api.flush();
+				assert.equal(badge.getAttribute('title'), 'full-hover-refresh', kind);
+				api.unmount();
+			}
+		} finally {
+			Date.now = realNow;
+			target.remove();
+		}
+	}
+
 	await scenarioA('svelte');
 	await scenarioA('react');
 	await scenarioB('svelte');
 	await scenarioB('react');
+	await scenarioC('svelte');
+	await scenarioC('react');
 });

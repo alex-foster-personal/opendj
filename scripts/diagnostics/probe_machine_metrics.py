@@ -150,7 +150,7 @@ def _vm_stat_free_mb() -> dict[str, float]:
 
     FREE, not available: only ``Pages free`` is counted, deliberately. The
     wider "free + inactive + speculative + purgeable" figure that
-    ``(private path)`` computes answers a different question (how much
+    ``private-path-redacted`` computes answers a different question (how much
     the kernel could reclaim under pressure) and is far larger, so mixing the
     two under one name would make two samples incomparable. The register's own
     "roughly 71 MB free RAM" reading is this narrow one.

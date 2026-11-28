@@ -1,6 +1,8 @@
 """Equivalence-verdict gate: refuse to import a field nobody proved maps 1:1.
 
-An agreement rate is meaningless until the two fields are
+Why this module exists (novel-music-app-onboarding SKILL section 4b, the maintainer
+verbatim Tue 28 Jul 2026): "Miss-mapping could be disastrous and hard to
+diagnose later." An agreement rate is meaningless until the two fields are
 proven to mean the same thing, in the same units, on the same scale. So a
 mapping without a PASSING equivalence test is UNVERIFIED and must not feed
 the precedence policy or land in ``track_fields``.
@@ -13,7 +15,7 @@ Verdict file: ``<data-dir>/state/equivalence-verdicts.json``.
 **This module is the AUTHORITY on the verdict-file shape.** The producer
 (``apps/equivalence``) says so in its own ``verdict.py`` docstring, so any
 change to the contract lands here first and is mirrored in
-``docs/analysis-retention.md``.
+``private-path-redacted``.
 
 Shape -- a JSON object mapping OUR field name to a verdict object::
 
@@ -116,6 +118,7 @@ The override (``allow_unverified=True``, wired to
 exploratory load, and it logs loudly at WARNING for every field it waves
 through. It is not a default anywhere.
 """
+
 from __future__ import annotations
 
 import json
@@ -198,12 +201,9 @@ class EquivalenceGate:
         path = verdict_path(data_dir)
         if not path.exists():
             log.warning(
-                "equivalence verdict file absent at %s; every field is "
-                "UNTESTED and nothing will be written%s",
+                "equivalence verdict file absent at %s; every field is UNTESTED and nothing will be written%s",
                 path,
-                " (overridden by --i-know-equivalence-is-unverified)"
-                if allow_unverified
-                else "",
+                " (overridden by --i-know-equivalence-is-unverified)" if allow_unverified else "",
             )
             return cls(
                 {},
@@ -214,14 +214,9 @@ class EquivalenceGate:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise EquivalenceGateError(
-                f"{path}: unreadable equivalence verdict file: {exc}"
-            ) from exc
+            raise EquivalenceGateError(f"{path}: unreadable equivalence verdict file: {exc}") from exc
         raw_map = _verdict_map(payload, path)
-        verdicts = {
-            str(field): _parse_entry(str(field), raw, path)
-            for field, raw in raw_map.items()
-        }
+        verdicts = {str(field): _parse_entry(str(field), raw, path) for field, raw in raw_map.items()}
         if sources:
             mismatched = _mismatched_sources(payload, sources)
             if mismatched:
@@ -238,7 +233,9 @@ class EquivalenceGate:
                     f"loaded (path unchanged, content fingerprint does not "
                     f"match). A passing verdict here would authorize values "
                     f"from a source whose domains and mappings were never "
-                    f"probed{override_note}"
+                    f"probed{override_note}. A store COPY matches only when it keeps "
+                    f"the original's size and modification time: copy it with "
+                    f"`cp -p` (or let collect copy it with copy_store_first)"
                 )
                 if not allow_unverified:
                     raise EquivalenceGateError(message)
@@ -308,15 +305,11 @@ class EquivalenceGate:
         if verdict.writable:
             raise ValueError(f"field {field!r} is not blocked")
         if not self.file_present:
-            return (
-                f"no verdict file at {self.source_path}; field {field!r} is "
-                f"untested"
-            )
+            return f"no verdict file at {self.source_path}; field {field!r} is untested"
         if verdict.status == UNTESTED:
             return f"field {field!r}: {UNTESTED_REASON} in {self.source_path}"
-        return (
-            f"field {field!r}: equivalence test FAILED"
-            + (f" (normaliser {verdict.normaliser!r})" if verdict.normaliser else "")
+        return f"field {field!r}: equivalence test FAILED" + (
+            f" (normaliser {verdict.normaliser!r})" if verdict.normaliser else ""
         )
 
     def summary(self, fields: list[str]) -> dict[str, str]:
@@ -343,9 +336,7 @@ class EquivalenceGate:
                     "checked_at": verdict.checked_at,
                     "verified_by": verdict.verified_by,
                     "pairing": verdict.pairing,
-                    "overridden": bool(
-                        self.allow_unverified and not verdict.writable
-                    ),
+                    "overridden": bool(self.allow_unverified and not verdict.writable),
                 }
             )
         return rows

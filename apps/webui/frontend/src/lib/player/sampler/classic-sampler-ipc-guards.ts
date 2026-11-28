@@ -19,6 +19,8 @@
  *     [if] sampler_unit_stop sends a bank with no slot [then ⛔️]
  *   ✔︎ mode, slot gain and master gain stay in their domains
  *     [if] mode is reverse, gain_db is 7, or master gain_db is 1 [then ⛔️]
+ *   ✔︎ the active bank is 0..3 and the pad page 0 or 1 (#9991)
+ *     [if] sampler_unit_bank names bank 4 or sampler_unit_page names page 2 [then ⛔️]
  * Pure: no Svelte state, so node tests load it directly.
  */
 
@@ -49,7 +51,10 @@ export type ClassicSamplerCommand =
 	| { type: 'sampler_unit_stop'; bank?: number; slot?: number }
 	| { type: 'sampler_unit_mode'; bank: number; slot: number; mode: BankMode }
 	| { type: 'sampler_unit_gain'; bank: number; slot: number; gain_db: number }
-	| { type: 'sampler_unit_master_gain'; gain_db: number };
+	| { type: 'sampler_unit_master_gain'; gain_db: number }
+	/** #9991: the active bank (0..3 = A..D) and the Sampler pad page (0 = slots 1-8, 1 = 9-16). */
+	| { type: 'sampler_unit_bank'; bank: number }
+	| { type: 'sampler_unit_page'; page: 0 | 1 };
 
 const CLASSIC_SAMPLER_COMMAND_TYPES: readonly ClassicSamplerCommand['type'][] = [
 	'sampler_unit_load',
@@ -57,7 +62,9 @@ const CLASSIC_SAMPLER_COMMAND_TYPES: readonly ClassicSamplerCommand['type'][] = 
 	'sampler_unit_stop',
 	'sampler_unit_mode',
 	'sampler_unit_gain',
-	'sampler_unit_master_gain'
+	'sampler_unit_master_gain',
+	'sampler_unit_bank',
+	'sampler_unit_page'
 ];
 
 //----- helpers
@@ -142,6 +149,17 @@ export function parseClassicSamplerCommand(r: Rec): ClassicSamplerCommand {
 			type,
 			gain_db: _db('gain_db', r.gain_db, MASTER_GAIN_DB_MIN, MASTER_GAIN_DB_MAX)
 		};
+	}
+	if (type === 'sampler_unit_bank') {
+		_exact(r, ['type', 'bank']);
+		if (typeof r.bank !== 'number') throw new TypeError('sampler_unit_bank needs a numeric bank');
+		return { type, bank: slotAddress(r.bank, 0).bank };
+	}
+	if (type === 'sampler_unit_page') {
+		_exact(r, ['type', 'page']);
+		if (r.page !== 0 && r.page !== 1)
+			throw new RangeError(`page must be 0 (slots 1-8) or 1 (slots 9-16); got ${String(r.page)}`);
+		return { type, page: r.page };
 	}
 	throw new TypeError(`not a classic sampler command: ${String(type)}`);
 }

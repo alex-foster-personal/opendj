@@ -186,13 +186,17 @@ def test_route_table_keeps_every_route_main_had(client: TestClient) -> None:
     assert not missing, "snapshot routes missing from current app:\n" + "\n".join(
         sorted(str(m) for m in missing)
     )
-    snap_paths: dict[str, set[str]] = {}
+    # A new method on a known path is an addition, not a re-bind (#16825 added PATCH).
+    # Rows with no methods (mounts) key on None so a re-bound mount still shows.
+    snap_bindings: dict[tuple[str, str | None], set[str]] = {}
     for row in snap:
-        snap_paths.setdefault(row["path"], set()).add(row["endpoint"])
+        for method in row["methods"] or [None]:
+            snap_bindings.setdefault((row["path"], method), set()).add(row["endpoint"])
     rebound = [
         r
         for r in current
-        if r["path"] in snap_paths and r["endpoint"] not in snap_paths[r["path"]]
+        for method in r["methods"] or [None]
+        if r["endpoint"] not in snap_bindings.get((r["path"], method), {r["endpoint"]})
     ]
     assert not rebound, "path re-bound to a different endpoint:\n" + "\n".join(
         f"{r['path']} {r['methods']}: now {r['endpoint']}" for r in rebound

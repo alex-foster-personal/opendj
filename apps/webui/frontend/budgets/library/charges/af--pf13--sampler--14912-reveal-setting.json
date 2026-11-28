@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 413997,
+  "measured_with_pr": 414449,
+  "sha": "cef91987c2",
+  "date": "Sat 14 Nov 2026",
+  "reason": "branch af--pf13--sampler--14912-reveal-setting grows the library surface; measured +452 B gzip over main (includes its unmerged stack parents #14942 and #14953); ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -6,9 +6,9 @@ Run from the project root with the venv active:
 
 Outputs:
   * Rich summary table
-  * ``(private path)``  — RB rows whose FolderPath file is gone
-  * ``(private path)`` — files on disk not referenced by RB
-  * ``(private path)``     — every RB row with its classification
+  * ``private-path-redacted``  — RB rows whose FolderPath file is gone
+  * ``private-path-redacted`` — files on disk not referenced by RB
+  * ``private-path-redacted``     — every RB row with its classification
 """
 from __future__ import annotations
 

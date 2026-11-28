@@ -1,6 +1,6 @@
 // requirement: BEATFX-13753
 // [if] a new effect file plus one index.ts line is not accepted by beat_fx [then] the registry path is broken
-// [if] spiral is not refused naming "kernel not built" with state unchanged [then] the built flags lie
+// [if] roll is not refused naming "kernel not built" with state unchanged [then] the built flags lie
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,17 @@ const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LIB_ROOT = fileURLToPath(new URL('../../src/lib', import.meta.url));
 const THROWAWAY = fileURLToPath(new URL('./fixtures/beat-fx-throwaway-effect.ts', import.meta.url));
 const ANCHOR = "import './time-effects';";
-const NOT_BUILT = ['spiral', 'helix', 'reverse_delay', 'multitap', 'tape'];
+const NOT_BUILT = ['roll'];
+const TIME_EFFECTS = [
+	'delay',
+	'echo',
+	'pingpong',
+	'spiral',
+	'helix',
+	'reverse_delay',
+	'multitap',
+	'tape'
+];
 
 let fx;
 
@@ -91,7 +101,7 @@ describe('beat FX effect registry', () => {
 	});
 
 	test('an effect with no kernel on main is refused by name and the unit state does not change', () => {
-		// [if] beat_fx spiral (or another unbuilt row) is not refused naming it and kernel not built, state unchanged [then] flags lie, [else stop].
+		// [if] beat_fx roll (or another unbuilt row) is not refused naming it and kernel not built, state unchanged [then] flags lie, [else stop].
 		for (const effect of NOT_BUILT) {
 			const state = freshUnit(fx);
 			const before = JSON.stringify(state);
@@ -104,9 +114,9 @@ describe('beat FX effect registry', () => {
 		}
 	});
 
-	test('echo, delay and pingpong still select and host a kernel', () => {
-		// [if] beat_fx effect echo, delay or pingpong is refused or hosts no kernel [then] the built effects regressed, [else stop].
-		for (const effect of ['echo', 'delay', 'pingpong']) {
+	test('every time-based effect selects and hosts a kernel', () => {
+		// [if] any time-based beat_fx effect is refused or hosts no kernel [then] the built effects regressed, [else stop].
+		for (const effect of TIME_EFFECTS) {
 			const state = freshUnit(fx);
 			fx.applyBeatFxUnitCommand(
 				state,

@@ -66,7 +66,7 @@ export interface SmartlistTrackRow {
 	bpm: number | null;
 	rating: number | null;
 	energy: number | null;
-	energy_source: 'mik' | null;
+	energy_source: 'mik' | 'user' | null;
 	energy_reason: string;
 	duration_ms: number | null;
 	genre: string | null;

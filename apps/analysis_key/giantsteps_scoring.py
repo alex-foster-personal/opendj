@@ -1,11 +1,11 @@
 """Boundary-F@1bar scoring for the NATIVE-05 GiantSteps+ measurement.
 
-WHAT THIS IS. `(private path)` section 5's key-change arm (a):
+WHAT THIS IS. `private-path-redacted` section 5's key-change arm (a):
 "boundary F at 1 bar ONLY on verified timestamped annotations". This module is
 the scorer, pure and audio-free -- it takes detected and annotated boundary
 TIMES plus a real bar grid, and answers whether they align. The real audio,
 the real `own_beatgrid`/`own_key` producers and the fixture live in
-`(private path)`; this module is
+`private-path-redacted`; this module is
 unit-tested on plain floats in `test_giantsteps_scoring.py` so its own
 correctness (does "within 1 bar" mean what it claims) is never entangled with
 whether the shipping analyzer currently gets a boundary right.

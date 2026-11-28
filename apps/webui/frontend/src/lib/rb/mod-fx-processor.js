@@ -5,7 +5,7 @@
  * imports, no TypeScript. Every number arrives in `processorOptions` from
  * `mod-fx-graph.ts`. Why a worklet: a native DelayNode inside a feedback cycle
  * is clamped to one 128-frame quantum (about 2.7 ms), and a flanger lives below
- * that (spec `(private path)` s.2).
+ * that (spec `private-path-redacted` s.2).
  *
  * The shell here is shared by every kernel: the beat-locked LFO (phase from the
  * anchor posted by `mod-fx.svelte.ts`, a mirror of `lfoPhase` in `mod-fx-lfo.ts`,

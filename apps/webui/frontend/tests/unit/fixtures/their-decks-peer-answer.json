@@ -1,0 +1,121 @@
+{
+	"liveness": {
+		"age_ms": 250.0,
+		"live": true,
+		"max_age_ms": 3000.0
+	},
+	"peer": {
+		"audio_clock": null,
+		"build": {
+			"app_version": "1.0.0-alpha.2",
+			"git_sha": "abc1234",
+			"identity_error": null,
+			"link_rules": 1
+		},
+		"crossfader": 0.3,
+		"decks": [
+			{
+				"artist": "Peter K",
+				"beat": 197.52083333333334,
+				"bpm": 124.0,
+				"content_hash": null,
+				"crossfader_assign": "A",
+				"current_bpm": 125.0,
+				"deck": 1,
+				"duration_s": 372.0,
+				"eq": {
+					"high": 0.62,
+					"low": 0.1,
+					"mid": 0.5
+				},
+				"fader": 0.9,
+				"filter": 0.5,
+				"is_master": true,
+				"key_camelot": "8A",
+				"key_musical": "Am",
+				"level": 0.5,
+				"on_air": true,
+				"on_air_reason": "the room hears it from this laptop: LINK joined, Speakers on, mixer open",
+				"overview": null,
+				"overview_error": null,
+				"overview_hash": null,
+				"playing": true,
+				"position_s": 95.25201612903226,
+				"stable_id": "sid-their-1",
+				"stem_eq_mode": false,
+				"title": "Night Drive"
+			},
+			{
+				"artist": "Mara",
+				"beat": 64.0,
+				"bpm": 126.0,
+				"content_hash": null,
+				"crossfader_assign": "B",
+				"current_bpm": 125.0,
+				"deck": 2,
+				"duration_s": 301.0,
+				"eq": {
+					"high": 0.5,
+					"low": 0.5,
+					"mid": 0.5
+				},
+				"fader": 0.0,
+				"filter": 0.8,
+				"is_master": false,
+				"key_camelot": "9A",
+				"key_musical": "Em",
+				"level": 0.0,
+				"on_air": false,
+				"on_air_reason": "the mixer has it closed (gain 0.0000)",
+				"overview": null,
+				"overview_error": null,
+				"overview_hash": null,
+				"playing": false,
+				"position_s": 32.0,
+				"stable_id": "sid-their-2",
+				"stem_eq_mode": false,
+				"title": "Second Wind"
+			}
+		],
+		"link": {
+			"peer_id": "dev-peter",
+			"role": "on_air",
+			"took_seq": 3
+		},
+		"link_claim_received": true,
+		"link_phrase": null,
+		"machine": "Peter",
+		"master_deck": 1,
+		"master_fx": [
+			{
+				"beats": 0.5,
+				"level": 0.6,
+				"name": "echo",
+				"on": true
+			}
+		],
+		"mirror_age_ms": 250.0,
+		"room": {
+			"room_path": "room_only",
+			"speakers_on": true
+		},
+		"stale": false
+	},
+	"peer_build": {
+		"message": "Same Link rules",
+		"ours": {
+			"app_version": "1.0.0-alpha.2",
+			"git_sha": "abc1234",
+			"identity_error": null,
+			"link_rules": 1
+		},
+		"theirs": {
+			"app_version": "1.0.0-alpha.2",
+			"git_sha": "abc1234",
+			"link_rules": 1
+		},
+		"verdict": "same"
+	},
+	"peer_url": "http://127.0.0.1:17711",
+	"rtt_ms": 14.0
+}

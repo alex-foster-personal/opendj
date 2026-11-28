@@ -74,52 +74,56 @@
 	onMount(load);
 </script>
 
-<h2>Settings</h2>
-<p style="color: var(--muted);">
-	Editable UI prefs open via
-	<button type="button" class="linkish" onclick={() => openSettings()}>Cmd+,</button>
-	(searchable overlay). This page remains a read-only dump of the daemon's
-	effective runtime config. Values marked
-	<span class="chip">TBD</span> are not yet introspectable or configurable.
-</p>
-
-<section class="settings-group" aria-label="First-run setup">
-	<h3>Library setup</h3>
-	<p style="color: var(--muted);">
-		The first-run wizard imports a rekordbox collection into this engine's
-		library. It appears on its own when the library is empty; this is how you
-		get back to it afterwards.
-		{#if setupBlocked !== null}
-			<br />{setupBlocked}
-		{/if}
-	</p>
-	<button
-		type="button"
-		onclick={() => void reopenSetup()}
-		disabled={setupBlocked !== null || isRunButtonActionPending(setupReopenGate)}
-		aria-busy={isRunButtonActionPending(setupReopenGate, 'reopen-setup')}
-		title={setupBlocked ?? RUN_SETUP_TITLE}
-	>
-		{RUN_SETUP_LABEL}
+<header class="admin-page-head">
+	<div>
+		<h2>Settings</h2>
+		<p class="admin-lede">
+			Your music folders, library setup and browser access live here. Everything else you can
+			change is in the settings panel.
+		</p>
+	</div>
+	<button type="button" onclick={() => openSettings()} title="Open the settings panel (Cmd+,)">
+		Open settings (Cmd+,)
 	</button>
-</section>
+</header>
 
-<section class="settings-group" aria-label="Configured music folders">
+<section class="admin-section" aria-label="Configured music folders">
 	<h3>Music folders</h3>
 	<ConfiguredMusicFolders />
 </section>
 
-<section class="settings-group" aria-label="Open in browser">
+<section class="admin-section" aria-label="First-run setup">
+	<h3>Library setup</h3>
+	<p class="admin-lede">
+		Import a rekordbox collection into this library. Setup opens on its own when the library is
+		empty; use this to run it again.
+		{#if setupBlocked !== null}
+			<br />{setupBlocked}
+		{/if}
+	</p>
+	<p>
+		<button
+			type="button"
+			onclick={() => void reopenSetup()}
+			disabled={setupBlocked !== null || isRunButtonActionPending(setupReopenGate)}
+			aria-busy={isRunButtonActionPending(setupReopenGate, 'reopen-setup')}
+			title={setupBlocked ?? RUN_SETUP_TITLE}
+		>
+			{RUN_SETUP_LABEL}
+		</button>
+	</p>
+</section>
+
+<section class="admin-section" aria-label="Open in browser">
 	<h3>Browser</h3>
-	<p style="color: var(--muted);">
-		The engine serves this whole app, so a browser tab and the app window are the
-		same library. In the installed app the address survives a relaunch unless
-		port 7700 is already in use.
+	<p class="admin-lede">
+		A browser tab and the app window show the same library. The address stays the same after a
+		relaunch unless another app already uses it.
 	</p>
 	<OpenInBrowserAction />
 </section>
 
-<section class="settings-group" aria-label="CloudSync">
+<section class="admin-section" aria-label="CloudSync">
 	<h3>CloudSync</h3>
 	<ul class="cloudsync-links">
 		{#each cloudsyncLinks as def (def.id)}
@@ -130,65 +134,34 @@
 	</ul>
 </section>
 
-{#if settings}
-	{#each settings.groups as group}
-		<section class="settings-group">
-			<h3>{group.group}</h3>
-			<table class="library">
-				<thead>
-					<tr><th>Key</th><th>Value</th><th>Note</th></tr>
-				</thead>
-				<tbody>
-					{#each group.items as item}
-						<tr>
-							<td><code>{item.key}</code></td>
-							<td>
-								{#if item.tbd}
-									<span class="chip">TBD</span>
-								{:else}
-									{displayValue(item.value)}
-								{/if}
-							</td>
-							<td style="color: var(--muted); font-size: 0.85rem;">{item.note ?? ''}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
-	{/each}
-{:else}
-	<p style="color: var(--muted); margin-top: 1rem;">Loading settings...</p>
-{/if}
+<details class="admin-tech">
+	<summary>Technical detail</summary>
+	{#if settings}
+		<p class="admin-lede">What the engine is running with right now. Read only.</p>
+		<dl class="admin-kv" aria-label="Engine configuration">
+			{#each settings.groups as group}
+				<dt class="admin-kv-group">{group.group}</dt>
+				{#each group.items as item}
+					<dt>{item.key}</dt>
+					<dd>
+						{item.tbd ? 'not reported' : displayValue(item.value)}
+						{#if item.note}<span class="admin-kv-note">{item.note}</span>{/if}
+					</dd>
+				{/each}
+			{/each}
+		</dl>
+	{:else}
+		<p class="admin-lede">Loading...</p>
+	{/if}
+</details>
 
 <style>
-	.settings-group {
-		margin-top: 1.5rem;
-	}
-	.settings-group h3 {
-		margin-bottom: 0.4rem;
-		color: var(--accent);
-		font-size: 0.95rem;
-	}
-	.linkish {
-		display: inline;
-		padding: 0;
-		border: none;
-		background: transparent;
-		color: var(--accent);
-		font: inherit;
-		cursor: pointer;
-		text-decoration: underline;
-	}
 	.cloudsync-links {
 		list-style: none;
 		padding: 0;
 		margin: 0;
 	}
 	.cloudsync-links li {
-		margin: 0.35rem 0;
-	}
-	.cloudsync-links a {
-		color: var(--accent);
-		text-decoration: underline;
+		margin: 4px 0;
 	}
 </style>

@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from apps.voice import transition_gate
 from apps.voice.context import VoiceContext
 from apps.voice.grammar import Intent
 
@@ -55,10 +56,21 @@ def _speak(ctx: VoiceContext, text: str) -> None:
     ctx.tts_engine.speak(text)
 
 
+def _transition_deferred(ctx: VoiceContext) -> Response | None:
+    """R-VOICE-1: a blocked response while a blend is near or running, else None."""
+    reason = transition_gate.gate(ctx.mirror_reader)
+    if reason is None:
+        return None
+    return Response(reply=reason, published=False, meta={"blocked": True})
+
+
 # ----- Read-only handlers ---------------------------------------------------
 
 
 def handle_search(intent: Intent, ctx: VoiceContext) -> Response:
+    deferred = _transition_deferred(ctx)
+    if deferred is not None:
+        return deferred
     query = str(intent.slots.get("query", "")).strip()
     if not query:
         _speak(ctx, "didn't catch the search query")
@@ -136,6 +148,9 @@ def handle_read_key(intent: Intent, ctx: VoiceContext) -> Response:
 
 
 def handle_advance_queue(intent: Intent, ctx: VoiceContext) -> Response:
+    deferred = _transition_deferred(ctx)
+    if deferred is not None:
+        return deferred
     eid = _publish(
         ctx,
         "ADVANCE_QUEUE",

@@ -8,7 +8,7 @@ rules (https://docs.github.com/en/actions/reference/workflows-and-actions/expres
 coerced to a number (null 0, true 1, false 0, a string parsed as a JSON number, '' 0,
 otherwise NaN, which equals nothing). An unmodelled token raises ValueError and a context
 path the caller did not supply raises KeyError, so an unmodelled condition is a loud test
-failure, never a silent guess. tests/quality/test_gha_conditions.py checks the verdicts
+failure, never a silent guess. private-path-redacted checks the verdicts
 against real runs from this repository's Actions history.
 
 -Claude
@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 TRUNK_APP_LOGIN = "trunk-io[bot]"  # REST user.login on Trunk's draft PRs, e.g. #4355 (id 85644782)
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 
 Scalar = str | bool | int | float | None
 

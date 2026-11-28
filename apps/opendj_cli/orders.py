@@ -87,8 +87,7 @@ def clock_beat_s(over: dict[str, Any], mirror: Mapping[str, Any]) -> float | Non
     the pitch fader. A deck tagged 124 BPM running at ratio 0.5 travels a beat
     in 0.97s, not 0.48s, and only the pitched tempo says so.
     """
-    clock = over.get("clock", "master")
-    deck = mirror.get("master_deck") if clock in (None, "master") else clock
+    deck = _clock_deck(over, mirror)
     if deck is None:
         return None
     decks = mirror.get("decks")
@@ -103,7 +102,39 @@ def clock_beat_s(over: dict[str, Any], mirror: Mapping[str, Any]) -> float | Non
     return 60.0 / float(bpm)
 
 
-def ramp_hold_s(over: dict[str, Any], mirror: Mapping[str, Any]) -> float | None:
+def _clock_deck(over: dict[str, Any], mirror: Mapping[str, Any]) -> Any:
+    """The deck the duration times against, as `clock_beat_s` resolves it."""
+    clock = over.get("clock", "master")
+    return mirror.get("master_deck") if clock in (None, "master") else clock
+
+
+def _self_slowing(
+    over: dict[str, Any], mirror: Mapping[str, Any], command: Mapping[str, Any] | None
+) -> float:
+    """How much longer a beat gets when a tempo ramp slows its own clock deck.
+
+    A `tempo` ramp on the clock deck changes the clock as it runs, so the
+    beats are sized at the slowest of the current and target ratios. Any other
+    command, or a mirror that cannot say the current ratio, stretches nothing.
+    """
+    if command is None or command.get("type") != "tempo":
+        return 1.0
+    deck = _clock_deck(over, mirror)
+    if deck is None or str(command.get("deck")) != str(deck):
+        return 1.0
+    decks = mirror.get("decks")
+    state = decks.get(str(deck)) if isinstance(decks, Mapping) else None
+    current = state.get("pitch") if isinstance(state, Mapping) else None
+    target = command.get("ratio")
+    numbers = (current, target)
+    if any(isinstance(n, bool) or not isinstance(n, (int, float)) or n <= 0 for n in numbers):
+        return 1.0
+    return max(1.0, float(current) / float(target))
+
+
+def ramp_hold_s(
+    over: dict[str, Any], mirror: Mapping[str, Any], command: Mapping[str, Any] | None = None
+) -> float | None:
     """How long the page may hold a ramp order open, read off the live grid.
 
     ``None`` means the grid cannot answer, which is NOT the same as zero: zero
@@ -130,14 +161,17 @@ def ramp_hold_s(over: dict[str, Any], mirror: Mapping[str, Any]) -> float | None
         raise InvocationError(f"cannot size a request deadline for duration unit {unit!r}")
     beats = n * _BEATS_PER[unit] + _anchor_beats(over.get("anchor"))
     beat_s = clock_beat_s(over, mirror)
-    return None if beat_s is None else beats * beat_s
+    return None if beat_s is None else beats * beat_s * _self_slowing(over, mirror, command)
 
 
 def ramp_deadline_s(
-    over: dict[str, Any], floor_s: float, mirror: Mapping[str, Any]
+    over: dict[str, Any],
+    floor_s: float,
+    mirror: Mapping[str, Any],
+    command: Mapping[str, Any] | None = None,
 ) -> float:
     """``floor_s`` unless the ramp we asked for needs longer than that."""
-    hold_s = ramp_hold_s(over, mirror)
+    hold_s = ramp_hold_s(over, mirror, command)
     if hold_s is None:
         return floor_s
     return max(floor_s, hold_s + RAMP_MARGIN_S)

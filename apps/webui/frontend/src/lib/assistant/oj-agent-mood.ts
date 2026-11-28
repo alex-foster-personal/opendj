@@ -100,6 +100,7 @@ function moodOf(event: AgentEvent, items: readonly Item[]): Omit<OjMoodBeat, 'en
 		case 'tool_call':
 		case 'confirm':
 		case 'message':
+		case 'summary':
 		case 'done':
 			return null;
 		default: {

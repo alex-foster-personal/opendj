@@ -7,8 +7,8 @@ from CONTEXT D2.
 
 Outputs:
 
-* ``(private path)``       -- cluster_id, canonical, alias rows.
-* ``(private path)``  -- borderline clusters that need eyes.
+* ``private-path-redacted``       -- cluster_id, canonical, alias rows.
+* ``private-path-redacted``  -- borderline clusters that need eyes.
 * Inserts rows into ``duplicate_clusters`` + ``track_aliases``.
 
 Candidate pairs come from an inverted index of the 32-bit

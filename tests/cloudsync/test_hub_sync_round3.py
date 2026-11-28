@@ -12,7 +12,7 @@ findings (6b/N7) and the generation-token/retention findings (N6) now live in
 back from here. This module keeps N4/A4, N5 and 4a's hub blast radius.
 
 Every test here is one reproduction sketch from
-``(private path)``. The mapping, so a failure
+``private-path-redacted``. The mapping, so a failure
 names the defect it just let back in:
 
 - N4 / A4  -> ``sync_policies``, ``playlist_pins`` and ``track_locations``

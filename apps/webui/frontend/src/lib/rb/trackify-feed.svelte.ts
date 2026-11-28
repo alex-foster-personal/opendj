@@ -9,11 +9,14 @@ import {
 	type TrackifyFeedSnapshot
 } from '$lib/rb/trackify-feed';
 import { fetchTrackifyLibraryRevision } from '$lib/rb/api-rb';
-import { uiPrefs } from '$lib/rb/prefs.svelte';
+import { setLastPlaylist, uiPrefs } from '$lib/rb/prefs.svelte';
+import type { LastPlaylistPref } from '$lib/rb/prefs-types';
 import { pushToast } from '$lib/rb/performance-ipc.svelte';
 
 let _controller = createTrackifyFeedController();
 let _hydrating = false;
+/** The hydrate in flight, so a scope switch can await it (PLAY-16457). */
+let _hydratePromise: Promise<void> = Promise.resolve();
 let _skipNext = false;
 // Bumped by installTrackifyFeed() on both install and its own teardown, so a
 // hydrate started by one session can never publish into (or clear the
@@ -50,9 +53,14 @@ export function noteTrackifySkipNext(): void {
 	_skipNext = true;
 }
 
-async function _hydrate(ownGeneration: number): Promise<void> {
-	if (_hydrating) return;
+function _hydrate(ownGeneration: number): Promise<void> {
+	if (_hydrating) return _hydratePromise;
 	_hydrating = true;
+	_hydratePromise = _hydrateBody(ownGeneration);
+	return _hydratePromise;
+}
+
+async function _hydrateBody(ownGeneration: number): Promise<void> {
 	// Captured before the try so `finally` can detect a scope change
 	// regardless of whether the fetch below resolves or rejects (Sol review
 	// round 12, PR #3676: a request that rejects for the OLD scope used to
@@ -146,6 +154,31 @@ export function installTrackifyFeed(): () => void {
 		_skipNext = false;
 		_hydrating = false;
 	};
+}
+
+/** Attempts a scope switch gets before it fails loud: each covers one in-flight
+ * hydrate for an older scope plus the re-hydrate its finally starts. */
+const _SCOPE_SWITCH_ATTEMPTS = 4;
+
+/**
+ * PLAY-16457: make `pref` the feed autoplay plays from (the Library's
+ * remembered playlist, the same pref /performance restores), and resolve once
+ * the feed holds that scope's rows. Throws when it never lands.
+ */
+export async function selectTrackifyFeedScope(
+	pref: LastPlaylistPref | null
+): Promise<TrackifyFeedSnapshot> {
+	const ownGeneration = _installGeneration;
+	setLastPlaylist(pref);
+	const wanted = trackifyPlaylistScope(pref);
+	for (let attempt = 0; attempt < _SCOPE_SWITCH_ATTEMPTS; attempt += 1) {
+		if (_installGeneration !== ownGeneration)
+			throw new Error('Trackify feed was torn down during a playlist switch');
+		if (_lastSnapshot.scope === wanted) return _lastSnapshot;
+		await _hydrate(ownGeneration);
+	}
+	if (_lastSnapshot.scope === wanted) return _lastSnapshot;
+	throw new Error(`Trackify: the feed did not switch to ${wanted}`);
 }
 
 export function readTrackifyFeedSnapshot(): TrackifyFeedSnapshot {

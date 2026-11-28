@@ -1,6 +1,6 @@
 """Canonical pointer + projection rebuild for own analysis records.
 
-`(private path)` section 3, "Record":
+`private-path-redacted` section 3, "Record":
 
     Rows never overwrite across producers, so run order cannot change what
     exists. Canonical selection is a separate, deterministic pointer:
@@ -262,6 +262,33 @@ def canonical_pointer(
     return (row[0], row[1]) if row is not None else None
 
 
+def canonical_record_json(
+    conn: sqlite3.Connection,
+    stable_id: str,
+    lane: str,
+) -> tuple[str, str, str] | None:
+    """Read the pointed row verbatim without electing or validating a record.
+
+    Legacy feature records need not satisfy today's lane payload contract to
+    expose retained artifacts. A stored pointer to a missing row is corruption,
+    not permission to choose another producer or version.
+    """
+    pointer = canonical_pointer(conn, stable_id, lane)
+    if pointer is None:
+        return None
+    backend, backend_version = pointer
+    row = conn.execute(
+        "SELECT record_json FROM analysis WHERE stable_id = ? AND backend = ? AND backend_version = ?",
+        (stable_id, backend, backend_version),
+    ).fetchone()
+    if row is None:
+        raise CanonicalError(
+            f"canonical pointer for {stable_id!r}/{lane} names {backend!r}@"
+            f"{backend_version!r} but no such analysis row exists"
+        )
+    return backend, backend_version, row[0]
+
+
 def canonical_pointed_ids(
     conn: sqlite3.Connection, stable_ids: Sequence[str], lane: str,
 ) -> set[str]:
@@ -514,6 +541,7 @@ __all__ = [
     "CanonicalError",
     "canonical_pointed_ids",
     "canonical_pointer",
+    "canonical_record_json",
     "dependency_stale_row",
     "rebuild_projection",
     "recompute_canonical",

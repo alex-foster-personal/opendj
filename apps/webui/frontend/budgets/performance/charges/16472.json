@@ -1,0 +1,9 @@
+{
+  "bytes": 4096,
+  "measured_main": 530018,
+  "measured_with_pr": 533481,
+  "sha": "61aa4d44e9",
+  "date": "Fri 20 Nov 2026",
+  "reason": "TRACKIFY-16472: the Play route's drawers (TrackifyDrawers.svelte, the PlaylistTree mount), the up-next planner (trackify-queue.ts), icon transport and the queue/shuffle/playlist IPC ride the performance surface; measured +3463 B gzip over main in CI, ceiled to KiB.",
+  "payback": "none planned; the bytes are the feature's own code on the surface that draws it"
+}

@@ -1,7 +1,7 @@
 /**
  * FILTER resonance (issue #9826, core slice): the PARAMETER knob (0..1) to the
  * Q of the channel FILTER's active biquad, with the two travel guards and the
- * level makeup from `(private path)` section 7, mimicked.
+ * level makeup from `private-path-redacted` section 7, mimicked.
  *
  * - Resonance is its own control, never linked to COLOR (DJM-A9 manual p.41,
  *   PARAMETER = Resonance, independent of COLOR), except through the guards.
@@ -26,10 +26,24 @@
  *
  * At `FILTER_RES_DEFAULT` every output is exactly today's: Q === FILTER_Q_DB and
  * makeup === 1 for any COLOR position. The ceiling and default are taste,
- * calibrated in round filter-6 (MIXUX-05); the rest is hygiene.
+ * calibrated in round filter-6 (MIXUX-05); the rest is hygiene. The ceiling is
+ * the dev-only `variant_filter_resonance_ceiling` (#10081): the `*At` forms take
+ * it, the plain forms keep the shipped `FILTER_RES_Q_MAX_LINEAR`, and
+ * `bindFilterResonanceCeiling` plus `rampFilterResonanceQ` are the hooks the
+ * PARAMETER knob drive (spec 06 filter-3, not wired yet) subscribes.
  */
-import { FILTER_DEADZONE_FRAC, FILTER_Q_DB, assertUnitRange } from '$lib/player/constants';
+import {
+	FILTER_DEADZONE_FRAC,
+	FILTER_Q_DB,
+	PARAM_SMOOTH_S,
+	assertUnitRange
+} from '$lib/player/constants';
 import { filterParamsFromKnob } from '$lib/rb/audio-engine-guards';
+import {
+	FILTER_RES_CEILING_Q_BY_VARIANT,
+	FILTER_RESONANCE_CEILING_VARIANT
+} from '$lib/rb/filter-variants';
+import { onVariantChange } from '$lib/rb/variant-prefs';
 
 /** Shipped flat Q of both FILTER biquads, in dB (Web Audio units). */
 export const FILTER_RES_Q_DB_FLAT = FILTER_Q_DB;
@@ -37,6 +51,10 @@ export const FILTER_RES_Q_DB_FLAT = FILTER_Q_DB;
 export const FILTER_RES_Q_MAX_LINEAR = 4;
 /** Resonance ceiling in dB. */
 export const FILTER_RES_Q_DB_MAX = 20 * Math.log10(FILTER_RES_Q_MAX_LINEAR);
+/** The ceilings the variant offers, as linear Q (#10081). */
+export const FILTER_RES_CEILING_Q_LINEAR_CANDIDATES: readonly number[] = [2, 4, 8];
+/** Time constant of a live Q change (matches COLOR_FX_RAMP_SEC, 10 ms). */
+export const FILTER_RES_Q_RAMP_SEC = PARAM_SMOOTH_S;
 /** Default knob position; at it the FILTER is bit-identical to before. Taste: filter-6. */
 export const FILTER_RES_DEFAULT = 0;
 /** Share of COLOR travel over which Q fades in from flat (taper doc 7.2, mimicked). */
@@ -57,15 +75,34 @@ export type FilterSide = 'lp' | 'hp';
 
 //----- mapping
 
+function _assertCeiling(qMaxLinear: number): void {
+	if (!FILTER_RES_CEILING_Q_LINEAR_CANDIDATES.includes(qMaxLinear)) {
+		throw new RangeError(
+			`filter resonance ceiling must be one of ${FILTER_RES_CEILING_Q_LINEAR_CANDIDATES.join('|')}, got ${qMaxLinear}`
+		);
+	}
+}
+
+/** A resonance ceiling (linear Q) in dB; refuses a ceiling the variant does not offer. */
+export function resonanceQDbMax(qMaxLinear: number): number {
+	_assertCeiling(qMaxLinear);
+	return 20 * Math.log10(qMaxLinear);
+}
+
 /** Q in dB at a resonance depth 0..1, linear in dB from flat to the ceiling. */
-function _qDbAtDepth(depth: number): number {
-	return FILTER_RES_Q_DB_FLAT + depth * (FILTER_RES_Q_DB_MAX - FILTER_RES_Q_DB_FLAT);
+function _qDbAtDepth(depth: number, qDbMax: number): number {
+	return FILTER_RES_Q_DB_FLAT + depth * (qDbMax - FILTER_RES_Q_DB_FLAT);
+}
+
+/** Resonance knob 0..1 to its set Q in dB under ceiling `qMaxLinear`, before the travel guards. */
+export function resonanceQDbFromKnobAt(value: number, qMaxLinear: number): number {
+	assertUnitRange('filter_resonance', value);
+	return _qDbAtDepth(value, resonanceQDbMax(qMaxLinear));
 }
 
 /** Resonance knob 0..1 to its set Q in dB, before the travel guards; refuses non-finite or out of range. */
 export function resonanceQDbFromKnob(value: number): number {
-	assertUnitRange('filter_resonance', value);
-	return _qDbAtDepth(value);
+	return resonanceQDbFromKnobAt(value, FILTER_RES_Q_MAX_LINEAR);
 }
 
 /** FILTER knob 0..1 to travel 0..1 away from the detent on the active side, 0 inside the dead zone. */
@@ -95,11 +132,18 @@ function _resonantExcessNepers(qLinear: number): number {
 	return (b / (4 * c)) * (Math.PI / 2 + Math.atan(b / (2 * c)));
 }
 
-/** Gain that keeps pink-noise power through one FILTER side at its flat-Q level when Q is raised to qDb. */
-export function resonanceMakeupGain(qDb: number, cornerHz: number, side: FilterSide): number {
-	if (!(qDb >= FILTER_RES_Q_DB_FLAT && qDb <= _qDbAtDepth(1))) {
+/** Gain that keeps pink-noise power through one FILTER side at its flat-Q level when Q is raised to
+ * qDb, within ceiling `qMaxLinear`. */
+export function resonanceMakeupGainAt(
+	qDb: number,
+	cornerHz: number,
+	side: FilterSide,
+	qMaxLinear: number
+): number {
+	const qDbMax = resonanceQDbMax(qMaxLinear);
+	if (!(qDb >= FILTER_RES_Q_DB_FLAT && qDb <= _qDbAtDepth(1, qDbMax))) {
 		throw new RangeError(
-			`filter resonance qDb must be within ${FILTER_RES_Q_DB_FLAT}..${FILTER_RES_Q_DB_MAX}, got ${qDb}`
+			`filter resonance qDb must be within ${FILTER_RES_Q_DB_FLAT}..${qDbMax}, got ${qDb}`
 		);
 	}
 	if (!(cornerHz > FILTER_RES_MAKEUP_BAND_LO_HZ && cornerHz < FILTER_RES_MAKEUP_BAND_HI_HZ)) {
@@ -113,18 +157,68 @@ export function resonanceMakeupGain(qDb: number, cornerHz: number, side: FilterS
 	return Math.sqrt(flat / (passband + _resonantExcessNepers(10 ** (qDb / 20))));
 }
 
+/** Makeup gain under the shipped ceiling. */
+export function resonanceMakeupGain(qDb: number, cornerHz: number, side: FilterSide): number {
+	return resonanceMakeupGainAt(qDb, cornerHz, side, FILTER_RES_Q_MAX_LINEAR);
+}
+
 //----- combined
 
-/** FILTER knob plus resonance knob to the guarded Q (dB) and makeup gain of the active side. */
+/** FILTER knob plus resonance knob to the guarded Q (dB) and makeup gain of the active side, under
+ * ceiling `qMaxLinear`. */
+export function filterResonanceParamsAt(
+	filterKnob: number,
+	resonance: number,
+	qMaxLinear: number
+): FilterResonanceParams {
+	assertUnitRange('filter_resonance', resonance);
+	const travel = filterTravelFromKnob(filterKnob);
+	const qDb = _qDbAtDepth(resonanceGuardWeight(travel) * resonance, resonanceQDbMax(qMaxLinear));
+	if (travel === 0) return { qDb, makeupGain: 1 };
+	const { lpHz, hpHz } = filterParamsFromKnob(filterKnob);
+	const side: FilterSide = filterKnob < 0.5 ? 'lp' : 'hp';
+	return {
+		qDb,
+		makeupGain: resonanceMakeupGainAt(qDb, side === 'lp' ? lpHz : hpHz, side, qMaxLinear)
+	};
+}
+
+/** FILTER knob plus resonance knob under the shipped ceiling. */
 export function filterResonanceParams(
 	filterKnob: number,
 	resonance: number
 ): FilterResonanceParams {
-	assertUnitRange('filter_resonance', resonance);
-	const travel = filterTravelFromKnob(filterKnob);
-	const qDb = _qDbAtDepth(resonanceGuardWeight(travel) * resonance);
-	if (travel === 0) return { qDb, makeupGain: 1 };
-	const { lpHz, hpHz } = filterParamsFromKnob(filterKnob);
-	const side: FilterSide = filterKnob < 0.5 ? 'lp' : 'hp';
-	return { qDb, makeupGain: resonanceMakeupGain(qDb, side === 'lp' ? lpHz : hpHz, side) };
+	return filterResonanceParamsAt(filterKnob, resonance, FILTER_RES_Q_MAX_LINEAR);
+}
+
+//----- live
+
+/** The AudioParam surface a Q ramp touches. */
+export interface ResonanceQParam {
+	cancelScheduledValues(t: number): unknown;
+	setTargetAtTime(v: number, t: number, tau: number): unknown;
+}
+
+/** Ramp the first FILTER sections' Q to `qDb` over FILTER_RES_Q_RAMP_SEC (FXFILT-09: the second
+ * section never carries resonance, so pass `[filterLp.Q, filterHp.Q]` only). */
+export function rampFilterResonanceQ(
+	params: Iterable<ResonanceQParam>,
+	qDb: number,
+	now: number
+): void {
+	if (!Number.isFinite(qDb))
+		throw new RangeError(`filter resonance qDb must be finite, got ${qDb}`);
+	for (const p of params) {
+		p.cancelScheduledValues(now);
+		p.setTargetAtTime(qDb, now, FILTER_RES_Q_RAMP_SEC);
+	}
+}
+
+/** Call `onCeiling` with the new linear-Q ceiling on each resonance-ceiling variant change. */
+export function bindFilterResonanceCeiling(onCeiling: (qMaxLinear: number) => void): () => void {
+	return onVariantChange(FILTER_RESONANCE_CEILING_VARIANT.id, (_id, _from, to) => {
+		const q = FILTER_RES_CEILING_Q_BY_VARIANT[to];
+		if (q === undefined) throw new RangeError(`no resonance ceiling for variant value ${to}`);
+		onCeiling(q);
+	});
 }

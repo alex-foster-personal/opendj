@@ -3,7 +3,7 @@
  *
  * The default is the rekordbox / CDJ "3Band" convention: dark blue LOW,
  * amber MID, white HIGH. AlphaTheta's CDJ-3000 tutorial: "Blue = low,
- * Amber = mid, White = high" ((private path)
+ * Amber = mid, White = high" (private-path-redacted
  * section 4). The pre-#4219 palette (orange low, blue mid, near-white high)
  * had low and mid swapped against that; it stays selectable as 'legacy'.
  *
@@ -124,6 +124,25 @@ export function resolveStripBandColors(
 	choice: WavePaletteChoice = WAVE_PALETTE_DEFAULT
 ): WaveBandColors {
 	const c = resolveWaveBandColors(scheme, choice);
+	return {
+		low: c.low,
+		mid: _rgba(c.mid, 0.85),
+		high: _rgba(c.high, 0.9),
+		mono: c.mono,
+		vocal: c.vocal
+	};
+}
+
+/** B2BBOOTH-16134c: the partner bands, mirroring theme.css `--rb-partner-wave-*` per scheme. A shared-booth
+ * deck holding the other DJ's track draws in these whatever the palette choice. */
+export const PARTNER_WAVE_BAND_COLORS: Readonly<Record<WaveScheme, Readonly<WaveBandColors>>> = {
+	dark: { low: '#7b3ff2', mid: '#c792ff', high: '#f1e6ff', mono: '#9b7bf0', vocal: '#e2c4ff' },
+	light: { low: '#4c1d95', mid: '#7c3aed', high: '#3b2a55', mono: '#6b4fd0', vocal: '#8b5cf6' }
+};
+
+export function resolvePartnerStripBandColors(scheme: WaveScheme): WaveBandColors {
+	const c = PARTNER_WAVE_BAND_COLORS[scheme];
+	if (c === undefined) throw new Error(`wave palette: no partner colors for scheme=${scheme}`);
 	return {
 		low: c.low,
 		mid: _rgba(c.mid, 0.85),

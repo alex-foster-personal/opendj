@@ -343,7 +343,7 @@ def local_track_file_tags(stable_id: str) -> tuple[str | None, str | None]:
     state = _open_ro(config.STATE_DB, "STATE_DB")
     try:
         rows = state.execute(
-            "SELECT field_name, value_json FROM track_fields "
+            "SELECT field_name, value_json FROM track_effective "
             "WHERE stable_id = ? AND field_name IN ('genre', 'comments')",
             (stable_id,),
         ).fetchall()

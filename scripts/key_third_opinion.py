@@ -5,9 +5,11 @@
 # ///
 """A THIRD, independent key opinion on the SUSPECT rekordbox-vs-MIK clusters.
 
-Residual disagreements can cluster by delta signature. Two sources cannot
-break their own tie, and counts alone cannot say which side errs. This adds
-a third vote that neither source can influence: a local chroma key estimate.
+The suite left 194 residual key disagreements clustered by delta signature
+(``camelot_hop_+1_fifth_up`` 46, ``parallel_major_minor`` 43,
+``relative_major_minor`` 23, ...). Two sources cannot break their own tie, and
+the numbers alone cannot say which side errs. So this adds a third vote that
+neither source can influence: a local chroma key estimate.
 
 **What this is NOT.** A CQT-chroma plus Krumhansl-Schmuckler template match is a
 textbook baseline, not state of the art, and it is WEAKER than either commercial
@@ -15,7 +17,7 @@ detector. It cannot promote anything to PASSED. Its only legitimate uses are:
 
 * if a cluster's third opinion lands overwhelmingly on one side, that is
   evidence about which source errs IN THAT MODE;
-* if it splits, the cluster stays SUSPECT and requires independent listening.
+* if it splits, the cluster stays SUSPECT and genuinely needs the maintainer's ear.
 
 To make either reading defensible the estimator is CALIBRATED first, on a
 control sample of pairs where rekordbox and MIK AGREE. That control is the whole
@@ -51,12 +53,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mik_audio_resolve import ResolvedAudio, resolve
 
 # Krumhansl-Kessler probe-tone profiles (Krumhansl 1990), the standard baseline.
-KK_MAJOR = np.array(
-    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
-)
-KK_MINOR = np.array(
-    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
-)
+KK_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+KK_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 # Temperley (2001) revised profiles, used only as a robustness cross-check: two
 # templates disagreeing on a track is a sign the audio is genuinely ambiguous,
 # which is worth reporting rather than hiding behind one number.
@@ -112,9 +110,9 @@ def parse_canonical(text: str) -> tuple[int | None, str | None]:
 def decode_mono(path: str) -> np.ndarray:
     """Decode a bounded window to mono float32 at 22.05 kHz, via ffmpeg.
 
-    ffmpeg rather than ``librosa.load`` avoids relying on audioread for
-    container support. Offloaded placeholders must fail loudly rather than
-    yield silence.
+    ffmpeg rather than ``librosa.load`` on purpose: this library is full of
+    containers audioread handles badly, and several files are iCloud-offloaded
+    placeholders that must fail LOUDLY rather than yield silence.
     """
     proc = subprocess.run(
         [
@@ -146,9 +144,7 @@ def decode_mono(path: str) -> np.ndarray:
         check=False,
     )
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"decode failed: {proc.stderr.decode(errors='replace')[-200:]}"
-        )
+        raise RuntimeError(f"decode failed: {proc.stderr.decode(errors='replace')[-200:]}")
     samples = np.frombuffer(proc.stdout, dtype="<f4").astype(np.float64)
     if samples.size < SAMPLE_RATE * 5:
         raise RuntimeError(f"only {samples.size} samples decoded, too short to judge")
@@ -168,9 +164,7 @@ def chroma_profile(samples: np.ndarray) -> np.ndarray:
     return profile / total
 
 
-def _best_key(
-    profile: np.ndarray, major: np.ndarray, minor: np.ndarray
-) -> tuple[int, str, float]:
+def _best_key(profile: np.ndarray, major: np.ndarray, minor: np.ndarray) -> tuple[int, str, float]:
     """Krumhansl-Schmuckler: correlate against all 24 rotated templates."""
     scores: list[tuple[float, int, str]] = []
     centred = profile - profile.mean()
@@ -180,9 +174,7 @@ def _best_key(
             rotated = np.roll(template, pc)
             rotated = rotated - rotated.mean()
             scale = denominator * float(np.sqrt(np.sum(rotated**2)))
-            scores.append(
-                (float(np.dot(centred, rotated) / scale) if scale else 0.0, pc, mode)
-            )
+            scores.append((float(np.dot(centred, rotated) / scale) if scale else 0.0, pc, mode))
     scores.sort(reverse=True)
     margin = scores[0][0] - scores[1][0]
     return scores[0][1], scores[0][2], margin
@@ -262,9 +254,7 @@ def usable_audio(rows: list[ResolvedAudio]) -> tuple[dict[int, dict], int, int]:
 def disagreement_rows(csv_path: Path, audio: dict[int, dict]) -> list[dict]:
     """Every key disagreement that has audio on disk, with its cluster."""
     if not csv_path.exists():
-        raise FileNotFoundError(
-            f"{csv_path} not found; run `python -m apps.equivalence run` first"
-        )
+        raise FileNotFoundError(f"{csv_path} not found; run `python -m apps.equivalence run` first")
     out: list[dict] = []
     with csv_path.open(encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
@@ -291,9 +281,7 @@ def disagreement_rows(csv_path: Path, audio: dict[int, dict]) -> list[dict]:
     return out
 
 
-def control_rows(
-    data_dir: Path, audio: dict[int, dict], sample: int, seed: int
-) -> list[dict]:
+def control_rows(data_dir: Path, audio: dict[int, dict], sample: int, seed: int) -> list[dict]:
     """Pairs where rekordbox and MIK AGREE, to calibrate the estimator."""
     from apps.equivalence.compare import compare_pair
     from apps.equivalence.config import CFG, FIELD_PAIRS
@@ -356,19 +344,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     audio, reencoded, unknown_analysis = usable_audio(resolve(args.data_dir))
-    csv_path = (
-        args.data_dir / "state" / "equivalence-disagreements" / "key-disagreements.csv"
-    )
+    csv_path = args.data_dir / "state" / "equivalence-disagreements" / "key-disagreements.csv"
     disagreements = disagreement_rows(csv_path, audio)
     controls = control_rows(args.data_dir, audio, args.control, args.seed)
     print(
-        f"key disagreements with audio on disk: {len(disagreements)}; "
-        f"control (sources agree) sample: {len(controls)}",
+        f"key disagreements with audio on disk: {len(disagreements)}; control (sources agree) sample: {len(controls)}",
         flush=True,
     )
     print(
-        f"excluded from vote: {reencoded} reencoded after analysis, "
-        f"{unknown_analysis} with no analysis date",
+        f"excluded from vote: {reencoded} reencoded after analysis, {unknown_analysis} with no analysis date",
         flush=True,
     )
 
@@ -399,9 +383,7 @@ def main(argv: list[str] | None = None) -> int:
             "robustness cross-check. A textbook baseline, WEAKER than either "
             "commercial detector. It is a tie-break vote, never a verdict."
         ),
-        "errors": [
-            {"mik_pk": r.mik_pk, "path": r.path, "error": r.error} for r in errors
-        ],
+        "errors": [{"mik_pk": r.mik_pk, "path": r.path, "error": r.error} for r in errors],
         "calibration_control": {
             "n": len(control),
             "agrees_with_both_sources": control_hits,

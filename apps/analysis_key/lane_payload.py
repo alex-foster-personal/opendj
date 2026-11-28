@@ -46,12 +46,14 @@ for the named overlap with the in-flight queue lane.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from apps.analysis_beatgrid.tempo_change import detect_tempo_changes, marker_times_s
 from apps.analysis_key import canon
 from apps.analysis_key.beatgrid_digest import beatgrid_record_digest
+from apps.analysis_key.segments import bar_grid_from_beats, split_bars_for_marker_times
 
 if TYPE_CHECKING:  # annotation only: profiles pulls numpy, and the record validator imports this module
     from apps.analysis_key.flags import TonalCenterFlag
@@ -82,6 +84,20 @@ DEPENDS_ON_FIELDS: tuple[str, ...] = (
     "decode_fingerprint",
     "record_digest",
 )
+
+def tempo_seeded_split_bars(
+    beats: Sequence[Mapping[str, Any]],
+    *,
+    duration_s: float,
+) -> frozenset[int] | None:
+    """Key HMM split bars from tempo-change markers, or None without an own grid."""
+    grid = bar_grid_from_beats(beats, duration_s=duration_s)
+    if grid is None:
+        return None
+    beat_times = [float(beat["t"]) for beat in beats]
+    analysis = detect_tempo_changes(beat_times)
+    return split_bars_for_marker_times(grid, marker_times_s(analysis))
+
 
 def depends_on_identity(
     *,
@@ -259,5 +275,6 @@ __all__ = [
     "beatgrid_record_digest",
     "build_key_lane",
     "depends_on_identity",
+    "tempo_seeded_split_bars",
     "validate_key_depends_on",
 ]

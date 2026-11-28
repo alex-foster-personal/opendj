@@ -4,7 +4,8 @@
  *
  * Regression lines:
  * - if drilling into the waveforms section does not list one leaf per deck lane, top to bottom, then broken
- * - if drilling into the library section does not list tree, search and tracks as leaves then broken
+ * - if drilling into the library section does not list tree, search and tracks as its panes then broken
+ * - if a track row under the track list pane makes the selector tree throw then broken
  * - if two-deck mode leaves lanes 3 or 4 live in the selector tree then broken
  * - if the waveform area's sampler chip steals the drill-in or a lane move down from the lanes then broken
  */
@@ -15,8 +16,13 @@ import { test } from 'node:test';
 import { createSelectorTree } from '../../src/lib/keyboard/selector-tree.ts';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
-const { libraryPaneSelectorId, waveLaneSelectable, waveLaneSelectorId, waveSamplerSelectorId } =
-	await loadTypeScriptModule('src/lib/components/rb/waveform-library-selector-ids.ts');
+const {
+	libraryPaneSelectorId,
+	libraryPaneSelectorKind,
+	waveLaneSelectable,
+	waveLaneSelectorId,
+	waveSamplerSelectorId
+} = await loadTypeScriptModule('src/lib/components/rb/waveform-library-selector-ids.ts');
 const { resolveSelectorNodes, selId } = await loadTypeScriptModule(
 	'src/lib/keyboard/selector-register.ts'
 );
@@ -40,9 +46,33 @@ function pageFixture(layout = 'more') {
 		rec(selId.section('waveforms'), null, 0, 28, W, 4 * LANE_H, 'section'),
 		rec(selId.section('decks'), null, 0, 190, W, 500, 'section'),
 		rec(selId.section('library'), null, 0, 700, W, 300, 'section'),
-		rec(libraryPaneSelectorId('tree'), selId.section('library'), 0, 700, 220, 300),
-		rec(libraryPaneSelectorId('search'), selId.section('library'), 1180, 704, 250, 24),
-		rec(libraryPaneSelectorId('tracks'), selId.section('library'), 224, 734, W - 224, 266)
+		rec(
+			libraryPaneSelectorId('tree'),
+			selId.section('library'),
+			0,
+			700,
+			220,
+			300,
+			libraryPaneSelectorKind('tree')
+		),
+		rec(
+			libraryPaneSelectorId('search'),
+			selId.section('library'),
+			1180,
+			704,
+			250,
+			24,
+			libraryPaneSelectorKind('search')
+		),
+		rec(
+			libraryPaneSelectorId('tracks'),
+			selId.section('library'),
+			224,
+			734,
+			W - 224,
+			266,
+			libraryPaneSelectorKind('tracks')
+		)
 	];
 	for (const deck of DECKS) {
 		const hidden = !waveLaneSelectable(deck, layout);
@@ -90,12 +120,14 @@ test('KEYB #13703: waveform lanes are leaves in top to bottom order', () => {
 });
 
 /** [if] the library section is drilled into [then] tree, search and tracks are its leaves and reachable by moves, [else stop]. */
-test('KEYB #13703: library tree, search and tracks are leaves', () => {
+test('KEYB #13703: library tree, search and tracks are the library panes', () => {
 	assert.equal(libraryPaneSelectorId('tracks'), 'library.tracks');
 	const nodes = resolveSelectorNodes(pageFixture());
 	const panes = childIds(nodes, 'library');
 	assert.deepEqual(panes.sort(), ['library.search', 'library.tracks', 'library.tree']);
-	for (const id of panes) assert.equal(kindOf(nodes, id), 'leaf', id);
+	assert.equal(kindOf(nodes, 'library.tree'), 'leaf');
+	assert.equal(kindOf(nodes, 'library.search'), 'leaf');
+	assert.equal(kindOf(nodes, 'library.tracks'), 'group');
 	const tree = createSelectorTree(nodes, 'library');
 	assert.equal(tree.drillIn(), 'library.tree');
 	assert.equal(tree.move('right'), 'library.tracks');
@@ -104,6 +136,25 @@ test('KEYB #13703: library tree, search and tracks are leaves', () => {
 	assert.equal(tree.move('left'), 'library.tree');
 	const sections = createSelectorTree(nodes, 'decks');
 	assert.equal(sections.move('down'), 'library', 'panes never take a section move');
+});
+
+/** [if] track rows register under the track list pane, as TrackTable does [then] the tree builds and drill-in reaches the first row, [else stop]. */
+test('FT tracks-leaf-parent: track rows parent under the track list pane without a throw', () => {
+	const rows = ['a', 'b'].map((stableId, i) =>
+		rec(
+			selId.libraryTrack(stableId),
+			libraryPaneSelectorId('tracks'),
+			224,
+			740 + i * 24,
+			W - 224,
+			24
+		)
+	);
+	const nodes = resolveSelectorNodes([...pageFixture(), ...rows]);
+	const tree = createSelectorTree(nodes, 'library.tracks');
+	assert.equal(tree.drillIn(), 'library.track.a');
+	assert.equal(tree.move('down'), 'library.track.b');
+	assert.equal(tree.drillOut(), 'library.tracks');
 });
 
 /** [if] two-deck mode hides lanes 3 and 4 [then] those leaves are not live and a move down stops at lane 2, [else stop]. */

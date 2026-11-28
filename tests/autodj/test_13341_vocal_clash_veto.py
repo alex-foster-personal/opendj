@@ -55,6 +55,17 @@ def _blends(result: dict) -> list[dict]:
     return [row for row in result["proposals"] if row["style"] == "bass_swap_blend"]
 
 
+def _vocal_refusals(result: dict) -> list[dict]:
+    return [
+        row for row in result["not_offered"] if row["style"] == "bass_swap_blend" and "vocal clash" in row["reason"]
+    ]
+
+
+def _refusals_at_the_clash_window(result: dict) -> list[dict]:
+    """Vocal refusals of the (97, 10) candidate; #14716 adds other refused candidates beside it."""
+    return [row for row in _vocal_refusals(result) if row["out_bar"] == OUT_BAR and row["in_bar"] == IN_BAR]
+
+
 @pytest.mark.requirement(REQ)
 def test_a_measured_two_bar_clash_refuses_the_long_blend() -> None:
     """[if] a 16-bar-default blend measures 2 clashing vocal bars [then] it is refused in not_offered, [else stop]."""
@@ -62,10 +73,10 @@ def test_a_measured_two_bar_clash_refuses_the_long_blend() -> None:
     assert _clash(out, incoming) == 2
     result = _propose(out, incoming, "smooth")
     assert not _blends(result)
-    rows = [
-        row for row in result["not_offered"] if row["style"] == "bass_swap_blend" and "vocal clash" in row["reason"]
-    ]
-    assert rows and rows[0]["out_bar"] == OUT_BAR and rows[0]["in_bar"] == IN_BAR
+    # #14716 sizes gated blends past the hit, so the proposer tries several bass_swap_blend candidates
+    # and vetoes each; the one under test is the (97, 10) window.
+    rows = _refusals_at_the_clash_window(result)
+    assert len(rows) == 1
     assert "2 measured" in rows[0]["reason"] and "limit 0" in rows[0]["reason"]
 
 
@@ -119,12 +130,6 @@ def test_an_eight_bar_default_style_is_gated(monkeypatch: pytest.MonkeyPatch) ->
     assert any(row["style"] == "bass_swap_blend" and "8-bar-default" in row["reason"] for row in result["not_offered"])
 
 
-def _vocal_refusals(result: dict) -> list[dict]:
-    return [
-        row for row in result["not_offered"] if row["style"] == "bass_swap_blend" and "vocal clash" in row["reason"]
-    ]
-
-
 @pytest.mark.requirement(REQ)
 def test_an_eight_bar_default_style_is_refused_on_one_clash_bar(monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] default_bars is 8 and exactly one clash bar scores [then] the blend is refused naming the count, [else stop]."""
@@ -133,7 +138,7 @@ def test_an_eight_bar_default_style_is_refused_on_one_clash_bar(monkeypatch: pyt
     assert _clash(out, incoming) == 1
     result = _propose(out, incoming, "smooth")
     assert not _blends(result)
-    rows = [row for row in _vocal_refusals(result) if row["out_bar"] == OUT_BAR and row["in_bar"] == IN_BAR]
+    rows = _refusals_at_the_clash_window(result)
     assert len(rows) == 1
     assert "1 measured" in rows[0]["reason"] and "8-bar-default" in rows[0]["reason"]
 
@@ -159,7 +164,7 @@ def test_the_vocal_gate_boundary_sits_at_eight_default_bars(
     result = _propose(out, incoming, "smooth")
     if expect_refused:
         assert not _blends(result)
-        assert len(_vocal_refusals(result)) == 1
+        assert len(_refusals_at_the_clash_window(result)) == 1
     else:
         assert _blends(result)
         assert not _vocal_refusals(result)

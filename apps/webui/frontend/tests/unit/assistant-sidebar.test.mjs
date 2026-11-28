@@ -87,7 +87,7 @@ test('the rendered sidebar shows nothing before the status has answered', () => 
 	assert.equal(text, '');
 });
 
-test('chat header mounts OJ at 28px when idle', () => {
+test('chat header mounts OJ at 40px when idle, large enough to read his face', () => {
 	const html = ssr.render(ssr.AssistantSidebarView, {
 		props: {
 			visible: true,
@@ -104,7 +104,7 @@ test('chat header mounts OJ at 28px when idle', () => {
 		}
 	}).body;
 	assert.match(html, /<header[\s\S]*aria-label="OJ"/);
-	assert.match(html, /width="28"/);
+	assert.match(html, /height="40"/);
 });
 
 test('chat header shows think with bubbles while streaming', () => {

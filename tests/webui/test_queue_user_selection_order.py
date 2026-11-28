@@ -1,6 +1,6 @@
 """Caller selection order on the stems and lyrics user queue (issue #13218).
 
-Spec ``(private path)``: order is ``position``, not
+Spec ``private-path-redacted``: order is ``position``, not
 ``enqueued_at``, and enqueue keeps the caller's selection order with an
 explicit loop index, never ``WHERE stable_id IN (...)`` row order. Tracks are
 seeded in an order that is neither the caller order nor sorted, so a result

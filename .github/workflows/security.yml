@@ -2,14 +2,23 @@
 #
 # ADR-0043: these jobs report and are never required checks. A red PR job means a NEW
 # finding, or a scanner that could not measure (UNKNOWN). It blocks no merge.
-# Runner: GitHub-hosted only (docs/security/ci-supply-chain.md rule 4);
-# scripts/security/scan_workflows.sh fails if any runs-on here is not ubuntu-latest.
-# The pull_request-event jobs run only while vars.CI_HOSTED_SECURITY_JOBS is 'true'
-# (a hosted billing block must read as skipped on a PR, not as a verdict); the
-# scheduled scans are not gated.
+# Runners (ADR-NEW-security-scans-on-self-hosted-pool, docs/security/ci-supply-chain.md
+# rule 4): the scanner jobs (scan pr, scan scheduled, report) hold no repo secret and run
+# on the self-hosted pool, ungated, with scanner binaries kept in the job's RUNNER_TEMP so
+# nothing one job installed is executed by the next. The one job that holds a secret,
+# semgrep ci (SEMGREP_APP_TOKEN), stays GitHub-hosted; its pull_request branch runs only
+# while vars.CI_HOSTED_SECURITY_JOBS is 'true', because hosted minutes bill as overage.
+# scripts/security/scan_workflows.sh enforces exactly that split.
 #
-#   pull_request   one job, every area, new findings versus the PR base
+#   pull_request   one job, new findings versus the PR base (areas below)
 #                  + `semgrep ci` against Semgrep AppSec Platform (diff-aware, same-repo PRs only)
+#                  The job runs on every non-draft head; the secrets area (gitleaks over
+#                  merge-base..head) always runs, and deps, SAST and the workflow audit run only
+#                  when a supply-chain input changed (scripts/security/pr_scan_scope.py: .github/,
+#                  a package manifest or lockfile, a scanner config, these scripts). CI fan-out,
+#                  Thu 5 Nov 2026: the full set was the longest linux-light job (median 98 s) in
+#                  the pool `ci gate` queues in. Decided in the job, not by a `paths` filter, so
+#                  the check exists on every head and ci-wait keeps expecting it.
 #   daily 06:17    osv-scanner over every manifest, rolling issue "security: daily dependency scan"
 #   weekly Mon     trufflehog over full history + zizmor/actionlint, issue "security: weekly review"
 #                  + full `semgrep ci` scan of main, findings on the Semgrep AppSec Platform dashboard
@@ -42,17 +51,24 @@ concurrency:
 
 env:
   CADENCE: ${{ (github.event.schedule == '37 6 * * 1' || inputs.cadence == 'weekly') && 'weekly' || 'daily' }}
+  # Keep .pyc out of the persistent self-hosted workspace (#1338).
+  PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
   pr:
     name: scan (pr)
-    # Hosted-runner gate, the vars.CI_HOSTED_OS_JOBS / vars.CI_INSIGHTS_ENABLED
-    # idiom, on the PULL_REQUEST-event jobs only (this one and semgrep's PR
-    # PR hosted availability is separate from a scan verdict; scheduled scans remain ungated.
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
-      vars.CI_HOSTED_SECURITY_JOBS == 'true'
-    runs-on: ubuntu-latest
+    # Self-hosted and ungated since ADR-NEW-security-scans-on-self-hosted-pool. Before
+    # that it was hosted and gated on vars.CI_HOSTED_SECURITY_JOBS, which nobody set
+    # again after the Mon 21 Sep 2026 billing block, so every PR from then to this
+    # change skipped it. It holds no secret: contents: read, persist-credentials false.
+    # It runs the PR's own scripts/security/*, which is no new exposure on a pool where
+    # every PR's tests already run. Report-only (ADR-0043).
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    # Its own pool (the maintainer, Mon 9 Nov 2026: security is secondary and must not queue on the
+    # linux-light seats `ci gate` and the pytest shards wait for). vars.CI_RUNS_ON_SECURITY is
+    # ["self-hosted","linux","security"], a label on the five nucbox-only runners (no linux-light,
+    # pytest, main-only or main-fix label); unset, it falls back to CI_RUNS_ON_LINUX as before.
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_SECURITY || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     # Timeouts total 44 minutes so this workflow's worst case, every job at its
     # timeout plus a billed minute each, stays under $0.30 gross at Linux rates
     # (tests/test_ci_cost_guard.py prices timeouts via ci_cost_guard_workflow_reader)
@@ -60,6 +76,69 @@ jobs:
     # locally; the semgrep job gets the rest.
     timeout-minutes: 6
     steps:
+      - name: Reclaim workspace ownership before checkout
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE:-}"
+          [ -d "$ws" ] || { echo "[hygiene] no workspace yet, nothing to reclaim"; exit 0; }
+          uid="$(id -u)"; gid="$(id -g)"; LIST_CAP=20
+          esc=${ws//\\/\\134}; esc=${esc// /\\040}; esc=${esc//$'\t'/\\011}; esc=${esc//$'\n'/\\012}
+          nested=$(MDT_WS_ESC="$esc/" awk '$5 != "" && index($5, ENVIRON["MDT_WS_ESC"]) == 1 {print $5}' /proc/self/mountinfo)
+          [ -z "$nested" ] || {
+            echo "::error::mount point(s) beneath the workspace, refusing to chown across them: $nested"
+            exit 1
+          }
+          # fleet-af #742: on the fleet's CI hosts sudo allows only this helper for workspace ownership.
+          # A runner without it (GitHub-hosted) has unrestricted sudo, so the same verbs run through find.
+          if [ -x /usr/local/sbin/ci-workspace-own ]; then
+            own() { sudo -n /usr/local/sbin/ci-workspace-own "$1" "$ws"; }
+          else
+            foreign() { sudo env TZ=UTC find "$ws" -xdev \( ! -user "$uid" -o ! -group "$gid" \) "$@"; }
+            entries() { tr -cd '\0' | wc -c; }
+            own() {
+              case "$1" in
+                count) sudo find "$ws" -xdev -print0 | entries ;;
+                foreign) foreign -print0 | entries ;;
+                list) foreign -printf '  %u:%g %TY-%Tm-%TdT%TH:%TM:%.2TSZ %p\n' ;;
+                reclaim) foreign -exec chown -h "$uid:$gid" {} + ;;
+                *) echo "::error::own: unknown verb $1"; return 1 ;;
+              esac
+            }
+          fi
+          scanned=$(own count)
+          reclaimed=$(own foreign)
+          offenders="$(mktemp)"
+          trap 'rm -f "$offenders"' EXIT
+          name_offenders() {
+            own list >"$offenders"
+            head -n "$LIST_CAP" "$offenders"
+            [ "$1" -le "$LIST_CAP" ] || echo "  ... and $(( $1 - LIST_CAP )) more"
+          }
+          [ "$reclaimed" -eq 0 ] || {
+            echo "[hygiene] entries not owned by uid $uid, listed before the repair:"
+            name_offenders "$reclaimed"
+          }
+          [ "$reclaimed" -eq 0 ] || own reclaim >/dev/null
+          remaining=$(own foreign)
+          echo "[hygiene] scanned=$scanned reclaimed=$reclaimed remaining=$remaining"
+          [ "$remaining" -eq 0 ] || {
+            echo "::error::$remaining of $scanned workspace entries are not owned by uid $uid; checkout would fail with EACCES"
+            name_offenders "$remaining"
+            exit 1
+          }
+          # A cancelled run can kill checkout's fetch mid ref-update and leave a .git/**/*.lock behind; every
+          # later checkout on this runner then dies in seconds ("reference already exists"), draining the queue
+          # as instant reds (nucbox-wsl-14, Fri 11 Sep 2026: 4 jobs in 5 min). This job has started no git
+          # process yet, so a lock with no live git inside the workspace is stale by construction.
+          if [ -d "$ws/.git" ]; then
+            live=$(for p in $(pgrep -x git || true); do if [[ $(readlink -f "/proc/$p/cwd" 2>/dev/null) == "$ws"* ]]; then echo "$p"; fi; done)
+            if [ -z "$live" ]; then
+              echo "[hygiene] stale git locks removed=$(find "$ws/.git" -xdev -name '*.lock' -type f -print -delete | wc -l)"
+            else
+              echo "[hygiene] git still running in the workspace (pids: $(echo $live)); leaving its locks"
+            fi
+          fi
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -67,23 +146,115 @@ jobs:
           # baseline all need it. A blobless clone would lazily fetch with credentials.
           fetch-depth: 0
           persist-credentials: false
-      - name: Install pinned scanners (sha256 verified)
-        run: scripts/security/install_scanners.sh uv osv-scanner gitleaks zizmor actionlint semgrep
-      - name: Scan (new findings versus base)
+          clean: false
+
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
+
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python3 curl tar git
+
+      - name: Fetch the PR commits with every object (promisor-proof)
+        id: fetch
+        # The pool workspace can be a partial (promisor) clone (clean: false) and
+        # persist-credentials: false leaves it no credential, so gitleaks' `git log -p`
+        # and doc-path-leak's `git diff` hit "could not fetch <sha> from promisor remote"
+        # / "could not read Username" / exit 128 (PR 8792: leaks found 1, then no leaks
+        # found on retry; doc-path-leak UNKNOWN). Fetch base and head unfiltered first,
+        # with this job's read-only token passed as GIT_CONFIG env (never argv, never
+        # .git/config; same pattern as the scheduled job and ci.yml), one retry. The scan
+        # range then starts at the merge base, so it covers only what the PR adds.
+        # A fetch that fails twice sets fetched=false: the scan step below turns neutral
+        # (continue-on-error) and prints the UNKNOWN verdict, never a red from a git error.
+        timeout-minutes: 3
         env:
-          SECURITY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          err="$RUNNER_TEMP/fetch.err"
+          ok=false
+          for attempt in 1 2; do
+            if git fetch --no-tags --no-filter origin "$BASE_SHA" "$HEAD_SHA" 2>"$err"; then ok=true; break; fi
+            echo "[WARN] fetch attempt $attempt failed: $(tr '\n' ' ' <"$err")"
+            sleep 5
+          done
+          merge_base=""
+          if [ "$ok" = true ]; then
+            merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>"$err")" || {
+              ok=false; echo "[WARN] merge-base failed: $(tr '\n' ' ' <"$err")"
+            }
+          fi
+          if [ "$ok" != true ]; then
+            verdict="[UNKNOWN] secrets scan: fetch failed: $(tr '\n' ' ' <"$err")"
+            echo "$verdict"
+            echo "::warning title=security scan UNKNOWN::$verdict"
+            printf '## security scan (pr)\n\n%s\n\nThe scan step is neutral for this run (advisory, ADR-0043).\n' "$verdict" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          echo "fetched=$ok" >>"$GITHUB_OUTPUT"
+          echo "merge_base=$merge_base" >>"$GITHUB_OUTPUT"
+      - name: Decide the areas (secrets always; the full set on a supply-chain change)
+        id: scope
+        env:
+          BASE_SHA: ${{ steps.fetch.outputs.merge_base || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -m scripts.security.pr_scan_scope --base "$BASE_SHA" --head "$HEAD_SHA"
+      - name: Install pinned scanners (sha256 verified)
+        env:
+          # Per-job temp dir, deleted by the runner after the job: a scanner binary
+          # one job installed is never what the next job runs.
+          SECURITY_WORK_DIR: ${{ runner.temp }}/security
+          AREAS: ${{ steps.scope.outputs.areas }}
+        run: |
+          if [ "$AREAS" = secrets ]; then
+            scripts/security/install_scanners.sh uv gitleaks
+          else
+            scripts/security/install_scanners.sh uv osv-scanner gitleaks zizmor actionlint semgrep
+          fi
+      - name: Scan (new findings versus base)
+        # Red only for a real finding or a scanner that could not measure on fetched
+        # objects. When the fetch step could not get the objects, this step is neutral.
+        # gitleaks' `git log -p` still lazily fetches blobs a partial pool clone lacks
+        # ("could not read Username for 'https://github.com'"), so it gets the fetch
+        # step's read-only token the same way: GIT_CONFIG env, never argv or .git/config.
+        continue-on-error: ${{ steps.fetch.outputs.fetched != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SECURITY_WORK_DIR: ${{ runner.temp }}/security
+          SECURITY_BASE_SHA: ${{ steps.fetch.outputs.merge_base || github.event.pull_request.base.sha }}
           SECURITY_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: scripts/security/scan.sh all pr
+          FETCHED: ${{ steps.fetch.outputs.fetched }}
+          AREAS: ${{ steps.scope.outputs.areas }}
+        run: |
+          if [ "$FETCHED" != "true" ]; then
+            echo "[UNKNOWN] secrets scan: fetch failed, see the fetch step; nothing scanned"
+            exit 0
+          fi
+          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          scripts/security/scan.sh "$AREAS" pr
       - name: SAST scanner self-tests (fail, never skip)
+        if: steps.scope.outputs.areas == 'all'
         # The scan_sast.sh end-to-end suites skip where the pinned scanners are
         # absent. They are installed above, so SECURITY_E2E_REQUIRED turns a
         # missing binary into a failure and a reverted control floor goes red.
         # --noconftest: the root conftest needs the full project env, these
         # tests need only pytest (pinned to uv.lock's version).
         env:
+          SECURITY_WORK_DIR: ${{ runner.temp }}/security
           SECURITY_E2E_REQUIRED: "1"
         run: |
-          .tmp/security/bin/uv run --isolated --no-project --python 3.11 --with pytest==9.1.1 \
+          "$SECURITY_WORK_DIR/bin/uv" run --isolated --no-project --python 3.11 --with pytest==9.1.1 \
             python -m pytest --noconftest -p no:cacheprovider \
               --basetemp="${RUNNER_TEMP:?RUNNER_TEMP must be set}/pytest-basetemp-sast-self-tests" \
               tests/scripts/test_scan_sast_control_floor.py tests/scripts/test_scan_sast_pr_skip.py
@@ -93,23 +264,112 @@ jobs:
     # Deliberately NOT behind vars.CI_HOSTED_SECURITY_JOBS: a scheduled scan
     # that cannot start is the UNKNOWN the rolling issue exists to surface, so
     # it must stay a visible failure rather than a skip (scanner contract in
-    # docs/security/security.md). Only the pull_request-event jobs are gated.
+    # private-path-redacted). Only the pull_request-event jobs are gated.
+    # Self-hosted since ADR-NEW-security-scans-on-self-hosted-pool (no secret in scope).
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     timeout-minutes: 20
     outputs:
       summary: ${{ steps.scan.outputs.summary }}
       report: ${{ steps.scan.outputs.report }}
     steps:
+      - name: Reclaim workspace ownership before checkout
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE:-}"
+          [ -d "$ws" ] || { echo "[hygiene] no workspace yet, nothing to reclaim"; exit 0; }
+          uid="$(id -u)"; gid="$(id -g)"; LIST_CAP=20
+          esc=${ws//\\/\\134}; esc=${esc// /\\040}; esc=${esc//$'\t'/\\011}; esc=${esc//$'\n'/\\012}
+          nested=$(MDT_WS_ESC="$esc/" awk '$5 != "" && index($5, ENVIRON["MDT_WS_ESC"]) == 1 {print $5}' /proc/self/mountinfo)
+          [ -z "$nested" ] || {
+            echo "::error::mount point(s) beneath the workspace, refusing to chown across them: $nested"
+            exit 1
+          }
+          # fleet-af #742: on the fleet's CI hosts sudo allows only this helper for workspace ownership.
+          # A runner without it (GitHub-hosted) has unrestricted sudo, so the same verbs run through find.
+          if [ -x /usr/local/sbin/ci-workspace-own ]; then
+            own() { sudo -n /usr/local/sbin/ci-workspace-own "$1" "$ws"; }
+          else
+            foreign() { sudo env TZ=UTC find "$ws" -xdev \( ! -user "$uid" -o ! -group "$gid" \) "$@"; }
+            entries() { tr -cd '\0' | wc -c; }
+            own() {
+              case "$1" in
+                count) sudo find "$ws" -xdev -print0 | entries ;;
+                foreign) foreign -print0 | entries ;;
+                list) foreign -printf '  %u:%g %TY-%Tm-%TdT%TH:%TM:%.2TSZ %p\n' ;;
+                reclaim) foreign -exec chown -h "$uid:$gid" {} + ;;
+                *) echo "::error::own: unknown verb $1"; return 1 ;;
+              esac
+            }
+          fi
+          scanned=$(own count)
+          reclaimed=$(own foreign)
+          offenders="$(mktemp)"
+          trap 'rm -f "$offenders"' EXIT
+          name_offenders() {
+            own list >"$offenders"
+            head -n "$LIST_CAP" "$offenders"
+            [ "$1" -le "$LIST_CAP" ] || echo "  ... and $(( $1 - LIST_CAP )) more"
+          }
+          [ "$reclaimed" -eq 0 ] || {
+            echo "[hygiene] entries not owned by uid $uid, listed before the repair:"
+            name_offenders "$reclaimed"
+          }
+          [ "$reclaimed" -eq 0 ] || own reclaim >/dev/null
+          remaining=$(own foreign)
+          echo "[hygiene] scanned=$scanned reclaimed=$reclaimed remaining=$remaining"
+          [ "$remaining" -eq 0 ] || {
+            echo "::error::$remaining of $scanned workspace entries are not owned by uid $uid; checkout would fail with EACCES"
+            name_offenders "$remaining"
+            exit 1
+          }
+          # A cancelled run can kill checkout's fetch mid ref-update and leave a .git/**/*.lock behind; every
+          # later checkout on this runner then dies in seconds ("reference already exists"), draining the queue
+          # as instant reds (nucbox-wsl-14, Fri 11 Sep 2026: 4 jobs in 5 min). This job has started no git
+          # process yet, so a lock with no live git inside the workspace is stale by construction.
+          if [ -d "$ws/.git" ]; then
+            live=$(for p in $(pgrep -x git || true); do if [[ $(readlink -f "/proc/$p/cwd" 2>/dev/null) == "$ws"* ]]; then echo "$p"; fi; done)
+            if [ -z "$live" ]; then
+              echo "[hygiene] stale git locks removed=$(find "$ws/.git" -xdev -name '*.lock' -type f -print -delete | wc -l)"
+            else
+              echo "[hygiene] git still running in the workspace (pids: $(echo $live)); leaving its locks"
+            fi
+          fi
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # trufflehog reads the whole history weekly; the daily scan needs only HEAD.
-          fetch-depth: ${{ env.CADENCE == 'weekly' && '0' || '1' }}
+          # Full history on both cadences: trufflehog reads it weekly, and a depth-1
+          # fetch would leave .git/shallow in the pool's shared workspace for the
+          # next job to --unshallow (tests/scripts/test_ci_workspace_reuse.py).
+          fetch-depth: 0
           persist-credentials: false
+          clean: false
+
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
+
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python3 curl tar git
+
       - name: Install pinned scanners (sha256 verified)
+        env:
+          SECURITY_WORK_DIR: ${{ runner.temp }}/security
         run: scripts/security/install_scanners.sh uv osv-scanner trufflehog zizmor actionlint
       - name: Scan
         id: scan
+        env:
+          SECURITY_WORK_DIR: ${{ runner.temp }}/security
+          # persist-credentials: false leaves no origin credential. The pool
+          # workspace can be a partial (promisor) clone (clean: false); trufflehog
+          # then `git clone file://$GITHUB_WORKSPACE` and upload-pack disables
+          # lazy fetch ("could not fetch … from promisor remote", run 41481902320,
+          # issue #4224). scan_secrets.sh materializes missing blobs first; this
+          # job token authenticates that one fetch via GIT_CONFIG extraheader
+          # (never argv, never .git/config), same pattern as ci.yml #4426 and
+          # culprit-finder.yml. Scoped by workflow permissions: contents: read.
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$CADENCE" == "weekly" ]]; then
             areas="secrets,workflows"
@@ -119,13 +379,13 @@ jobs:
           rc=0
           scripts/security/scan.sh "$areas" full || rc=$?
           # Hand the table and details to the report job, which alone may write issues.
-          delim="EOF_$(openssl rand -hex 16)"
+          delim="EOF_$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
           {
             printf 'summary<<%s\n' "$delim"
-            cat .tmp/security/summary.md 2>/dev/null || true
+            cat "$SECURITY_WORK_DIR/summary.md" 2>/dev/null || true
             printf '\n%s\n' "$delim"
             printf 'report<<%s\n' "$delim"
-            head -c 60000 .tmp/security/report.md 2>/dev/null || true
+            head -c 60000 "$SECURITY_WORK_DIR/report.md" 2>/dev/null || true
             printf '\n%s\n' "$delim"
           } >>"$GITHUB_OUTPUT"
           exit "$rc"
@@ -140,9 +400,14 @@ jobs:
     # the pr job: red means a blocking finding or a scan that could not run, and it is not
     # a required check (ADR-0043).
     #
-    # Weekly full scans bound repeated cost while retaining a baseline and diff-aware PR scans.
-    # Enabled PR scans catch new findings diff-aware. They do not refresh
-    # the platform's main baseline; that requires a completed full scan. A full re-scan of unchanged code every night is still the wasted run
+    # WEEKLY, not daily (ADR-NEW-semgrep-full-scan-weekly). Measured Tue 22 Sep 2026 over
+    # every scheduled run since this job shipped: the daily full scan of main (4,779 files,
+    # 2,944 rules, Pro engine) was cancelled at this job's timeout on 4 of 4 runs that got
+    # a runner, 16 billed hosted minutes each and zero uploads, 64 of the 72 hosted
+    # minutes the scheduled scans billed this month. PR runs (while CI_HOSTED_SECURITY_JOBS
+    # is set) scan the changed code diff-aware and catch findings new to that PR; they do
+    # not refresh the platform's view of main, which has no baseline until a full scan
+    # completes. A full re-scan of unchanged code every night is still the wasted run
     # docs/security/routine-scanning.md names. The timeout is kept at 15 on purpose: the
     # Per-job timeout pricing (tests/test_ci_cost_guard.py) trips when a
     # workflow's job timeouts, plus one billed minute each, exceed $0.30 at $0.006 a
@@ -150,14 +415,20 @@ jobs:
     # grow by two minutes at most, which does not make a scan that runs past 15 finish.
     # If the weekly scan still cannot finish, the scope lever is on the Semgrep side
     # (cross-file analysis, policy size), not a longer timeout here.
+    #
+    # Private-source guard: the public mirror (opendj) and its forks have no Semgrep AppSec
+    # Platform app or SEMGREP_APP_TOKEN, so this job skips there instead of failing; the pr
+    # and scheduled jobs' token-less Semgrep CE scans still run. endsWith survives the
+    # mirror's owner rewrite and is true in music-dj-tools, so private behavior is unchanged.
     if: >-
+      endsWith(github.repository, '/music-dj-tools') && (
       github.event.schedule == '37 6 * * 1' ||
       (github.event_name == 'workflow_dispatch' && inputs.cadence == 'weekly' && github.ref == 'refs/heads/main') ||
       (vars.CI_HOSTED_SECURITY_JOBS == 'true' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]')
+      github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -167,7 +438,14 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # Shallow checkout is sufficient; Semgrep fetches the PR base/head with FETCH_TOKEN.
+          # Shallow on purpose, like Semgrep's own GitHub Actions sample. `semgrep ci`
+          # fetches the PR base and head from origin itself (that is what FETCH_TOKEN
+          # below exists for, commit 5fe4ddd70), so a full-history clone here bought
+          # nothing and cost a median 22 s on a job billed by the whole minute:
+          # measured over 13 PR runs (Fri 18 Sep 2026), the clone was the difference
+          # between 2 and 3 billed minutes on 5 of them, about 240 hosted minutes a
+          # week at the fleet's PR rate. tests/quality/test_security_semgrep_checkout_depth.py
+          # pins it. The full weekly scan of main needs no history either.
           persist-credentials: false
       - name: semgrep ci
         env:
@@ -194,16 +472,94 @@ jobs:
     name: report (rolling issue)
     needs: scheduled
     if: always() && needs.scheduled.result != 'skipped'
-    runs-on: ubuntu-latest
+    # Self-hosted like the scan it reports (ADR-NEW-security-scans-on-self-hosted-pool).
+    # Its job token can write issues and nothing else; it runs only main's own
+    # scripts/security/report_issue.sh (schedule and dispatch events, never a PR).
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
     timeout-minutes: 3
     permissions:
       contents: read
       issues: write
     steps:
+      - name: Reclaim workspace ownership before checkout
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE:-}"
+          [ -d "$ws" ] || { echo "[hygiene] no workspace yet, nothing to reclaim"; exit 0; }
+          uid="$(id -u)"; gid="$(id -g)"; LIST_CAP=20
+          esc=${ws//\\/\\134}; esc=${esc// /\\040}; esc=${esc//$'\t'/\\011}; esc=${esc//$'\n'/\\012}
+          nested=$(MDT_WS_ESC="$esc/" awk '$5 != "" && index($5, ENVIRON["MDT_WS_ESC"]) == 1 {print $5}' /proc/self/mountinfo)
+          [ -z "$nested" ] || {
+            echo "::error::mount point(s) beneath the workspace, refusing to chown across them: $nested"
+            exit 1
+          }
+          # fleet-af #742: on the fleet's CI hosts sudo allows only this helper for workspace ownership.
+          # A runner without it (GitHub-hosted) has unrestricted sudo, so the same verbs run through find.
+          if [ -x /usr/local/sbin/ci-workspace-own ]; then
+            own() { sudo -n /usr/local/sbin/ci-workspace-own "$1" "$ws"; }
+          else
+            foreign() { sudo env TZ=UTC find "$ws" -xdev \( ! -user "$uid" -o ! -group "$gid" \) "$@"; }
+            entries() { tr -cd '\0' | wc -c; }
+            own() {
+              case "$1" in
+                count) sudo find "$ws" -xdev -print0 | entries ;;
+                foreign) foreign -print0 | entries ;;
+                list) foreign -printf '  %u:%g %TY-%Tm-%TdT%TH:%TM:%.2TSZ %p\n' ;;
+                reclaim) foreign -exec chown -h "$uid:$gid" {} + ;;
+                *) echo "::error::own: unknown verb $1"; return 1 ;;
+              esac
+            }
+          fi
+          scanned=$(own count)
+          reclaimed=$(own foreign)
+          offenders="$(mktemp)"
+          trap 'rm -f "$offenders"' EXIT
+          name_offenders() {
+            own list >"$offenders"
+            head -n "$LIST_CAP" "$offenders"
+            [ "$1" -le "$LIST_CAP" ] || echo "  ... and $(( $1 - LIST_CAP )) more"
+          }
+          [ "$reclaimed" -eq 0 ] || {
+            echo "[hygiene] entries not owned by uid $uid, listed before the repair:"
+            name_offenders "$reclaimed"
+          }
+          [ "$reclaimed" -eq 0 ] || own reclaim >/dev/null
+          remaining=$(own foreign)
+          echo "[hygiene] scanned=$scanned reclaimed=$reclaimed remaining=$remaining"
+          [ "$remaining" -eq 0 ] || {
+            echo "::error::$remaining of $scanned workspace entries are not owned by uid $uid; checkout would fail with EACCES"
+            name_offenders "$remaining"
+            exit 1
+          }
+          # A cancelled run can kill checkout's fetch mid ref-update and leave a .git/**/*.lock behind; every
+          # later checkout on this runner then dies in seconds ("reference already exists"), draining the queue
+          # as instant reds (nucbox-wsl-14, Fri 11 Sep 2026: 4 jobs in 5 min). This job has started no git
+          # process yet, so a lock with no live git inside the workspace is stale by construction.
+          if [ -d "$ws/.git" ]; then
+            live=$(for p in $(pgrep -x git || true); do if [[ $(readlink -f "/proc/$p/cwd" 2>/dev/null) == "$ws"* ]]; then echo "$p"; fi; done)
+            if [ -z "$live" ]; then
+              echo "[hygiene] stale git locks removed=$(find "$ws/.git" -xdev -name '*.lock' -type f -print -delete | wc -l)"
+            else
+              echo "[hygiene] git still running in the workspace (pids: $(echo $live)); leaving its locks"
+            fi
+          fi
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          sparse-checkout: scripts/security
+          # Not sparse and not shallow: the self-hosted workspace is shared with every
+          # other job on the runner, and a sparse cone or .git/shallow would follow them.
+          fetch-depth: 0
           persist-credentials: false
+          clean: false
+
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
+
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python3 gh
+
       - name: Open, update or close the rolling issue
         env:
           GH_TOKEN: ${{ github.token }}

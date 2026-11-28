@@ -6,7 +6,7 @@ MIK is READ-ONLY to us as policy: we never write to its store, and
 at execute time rather than corrupting a 1.37 GiB store we cannot regenerate.
 
 What is read (and why the rest is skipped) is settled in
-``(private path)``:
+``private-path-redacted``:
 
 * ``ZSONG``          -- scalars: Camelot key, energy 1-10, BPM, loudness.
 * ``ZKEYSEGMENT``    -- exactly one row per song, so its ``ZCONFIDENCE`` is a

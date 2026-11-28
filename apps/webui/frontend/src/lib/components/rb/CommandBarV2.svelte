@@ -43,7 +43,8 @@
 		queryTokens,
 		fillSearchFields,
 		highlightParts,
-		rowMatches,
+		recentGroup,
+		hiddenFilterCount,
 		type SearchableRow
 	} from '$lib/rb/command-bar-groups';
 	import {
@@ -57,7 +58,7 @@
 	import type { DeckId } from '$lib/rb/deck-id';
 	import { filterForKeyCode, type LibraryFilterId } from '$lib/rb/library-filter-labels';
 	import { libraryIndexIsCurrent, loadLibraryIndex, onLibraryIndexInvalidated, peekLibraryIndex } from '$lib/rb/library-index';
-	import { createPickLoader, deckLoadMark, loadCommitted, settleForLoad, waitDeckIdle, type LoadGuard, type SettleMeta } from '$lib/rb/cmdk-load';
+	import { createPickLoader, deckLoadMark, loadCommitted, pickLoadCommitted, settleForLoad, waitDeckIdle, type LoadGuard, type SettleMeta } from '$lib/rb/cmdk-load';
 	import {
 		bpmConfidenceIn,
 		compatibleKeyChecked,
@@ -91,8 +92,7 @@
 		noteRecentLoad,
 		rankSettings,
 		quickPickIndex,
-		quickModifierHeld,
-		quickPickModifier,
+		settingListedNext,
 		settingNextValue,
 		settingValueLabel,
 		settingVerb,
@@ -107,8 +107,10 @@
 		tracksAllowed,
 		registryCommandCandidates
 	} from '$lib/rb/cmdk-actions';
+	import { quickModifierHeld, quickPickModifier } from '$lib/rb/quick-pick-modifier';
 	import { groupLabel } from '$lib/settings/catalog';
 	import { effectiveHideTodo, filterSettings, hasSettingsQuery } from '$lib/settings/search';
+	import { beginSettingSaveWatch } from '$lib/settings/setting-save-errors';
 	import { previewAssets, requestPreviewAssets, watchPreview } from '$lib/rb/cmdk-preview-data.svelte';
 	import { createCuePreview, type CuePreviewCommand, type CuePreviewTrack } from '$lib/rb/cmdk-cue-preview.svelte';
 	import type { PaletteIpcCommand } from '$lib/palette/commands';
@@ -307,7 +309,7 @@
 	const keep = $derived({ playlist: cmdkKeep(uiPrefs, ref, hideBroken), collection: cmdkKeep(uiPrefs, ref) });
 	const groups = $derived(
 		awaitingCollection || !trackSearch
-			? { playlist: { rows: [], total: 0 }, collection: { rows: [], total: 0 }, hiddenByFilters: 0 }
+			? { playlist: { rows: [], total: 0 }, collection: { rows: [], total: 0 }, hiddenByFilters: 0, hiddenStableIds: [] }
 			: searchGroups(playlistRows, collection, query, keep, GROUP_LIMIT)
 	);
 	/** A playlist can hold one track twice (LIBM-03), so its rows are keyed by membership. */
@@ -354,18 +356,15 @@
 	const quickMod = quickPickModifier(typeof navigator === 'undefined' ? '' : navigator.platform);
 	const quickLabel = quickMod === 'Meta' ? '⌘' : 'Ctrl ';
 
-	const recentRows = $derived.by((): CmdkRow[] => {
-		if (!actionsOn || !tracks) return [];
+	const recent = $derived.by(() => {
+		if (!actionsOn || !tracks) return { rows: [] as CmdkRow[], hiddenStableIds: [] };
 		const byId = new Map<string, CmdkRow>();
 		for (const row of collection) byId.set(row.stable_id, row);
 		for (const row of playlistRows) if (!byId.has(row.stable_id)) byId.set(row.stable_id, row);
-		const out: CmdkRow[] = [];
-		for (const id of recentIds) {
-			const row = byId.get(id);
-			if (row !== undefined && rowMatches(row, tokens)) out.push(row);
-		}
-		return out;
+		return recentGroup(recentIds, byId, tokens, keep.collection);
 	});
+	const recentRows = $derived(recent.rows);
+	const hiddenByFilters = $derived(hiddenFilterCount(groups.hiddenStableIds, recent.hiddenStableIds));
 	const settingActions = $derived.by((): SettingAction[] => {
 		const api = settingsApi;
 		// filterSettings lists every setting for a query it cannot tokenize (`?`), so only a real word reaches it.
@@ -381,6 +380,7 @@
 			const stateless = statelessSetting(def);
 			if (!stateless && !api.isKnownSettingKey(def.id)) continue;
 			const value = stateless || !api.isKnownSettingKey(def.id) ? '' : api.readSettingValue(def.id);
+			const next = settingListedNext(def, value, actionTokens(query));
 			out.push({
 				kind: 'setting',
 				id: def.id,
@@ -388,7 +388,7 @@
 				path: `Settings > ${groupLabel(def.group)}`,
 				def,
 				value,
-				next: settingNextValue(def, value, actionTokens(query))
+				...(next === undefined ? {} : { next })
 			});
 		}
 		return rankSettings(out, query);
@@ -681,12 +681,21 @@
 			// A pick never reads as done while nothing changed: the settings module still loading is a
 			// refusal the caller sees, not a silent success (Codex r4278070876).
 			if (api === null) return fail(`${action.label} did not change: settings are still loading; pick it again`);
+			const saveWatch = beginSettingSaveWatch();
 			try {
 				// An enum value that is not one of its options is refused here with its reason (Sol r4279823899).
 				const next = settingNextValue(action.def, action.value, actionTokens(query));
-				if (api === null || next === null) return null;
-				api.applySettingChange(action.id, next);
+				if (api === null || next === null) {
+					saveWatch.end();
+					return null;
+				}
+				const queued = api.applySettingChange(action.id, next);
+				if (queued !== undefined) await queued;
+				await api.awaitSettingPersist();
+				const saveErr = saveWatch.end();
+				if (saveErr !== null) return fail(`${action.label} did not change: ${saveErr}`);
 			} catch (exc) {
+				saveWatch.end();
 				return fail(`${action.label} did not change: ${exc instanceof Error ? exc.message : String(exc)}`);
 			}
 			return null;
@@ -1571,10 +1580,15 @@
 		closeBar();
 		// A pending pick's disk truth is settled first, and the pick is dropped if the
 		// deck moved on meanwhile; a dropped or refused pick never solos vocals.
-		const dispatched = await pickLoad(row, deck);
+		const outcome = await pickLoad(row, deck);
 		// The bar's shared error may belong to an aligned pick that overlaps this one: the plain load reports
 		// no text of its own, so this pick's refusal is its own message (Codex r4280465911).
-		if (!dispatched) return `deck ${deck} did not load it (a newer load won, or the load was refused)`;
+		if (!pickLoadCommitted(outcome)) {
+			if (!outcome.committed && outcome.reason === 'deck_busy') {
+				return `Deck ${deck} is still busy; pick again once it settles`;
+			}
+			return `deck ${deck} did not load it (a newer load won, or the load was refused)`;
+		}
 		if (!vocalsOnly || decks[deck].stable_id !== row.stable_id) return null;
 		// The solo is for THIS load: a reload of the same track (IPC, MIDI, AutoPlay) during the
 		// wait moves the engine's load generation and reads as another track, so it is never soloed.
@@ -1775,9 +1789,12 @@
 				}
 			};
 			holdReason = null;
-			const dispatched = await pickLoad(settledRow, deck, start);
-			if (!dispatched || decks[deck].stable_id !== row.stable_id) {
+			const outcome = await pickLoad(settledRow, deck, start);
+			if (!pickLoadCommitted(outcome) || decks[deck].stable_id !== row.stable_id) {
 				if (holdReason !== null) throw new Error(`Not loaded: ${holdReason}`);
+				if (!outcome.committed && outcome.reason === 'deck_busy') {
+					throw new Error(`Deck ${deck} is still busy; pick again once it settles`);
+				}
 				throw new Error(`deck ${deck} did not load it (the deck moved on, or the load was refused)`);
 			}
 			landed = decks[deck].load_generation;
@@ -2444,9 +2461,9 @@
 						<li class="hint" role="presentation" data-testid="command-bar-keep-typing">Keep typing to search tracks</li>
 					{/if}
 					{/if}
-					{#if groups.hiddenByFilters > 0}
+					{#if hiddenByFilters > 0}
 						<li class="hint" role="presentation" data-testid="command-bar-hidden">
-							<span title="Tracks that match the text but a library filter hides">{groups.hiddenByFilters}</span>
+							<span title="Tracks that match the text but a library filter hides">{hiddenByFilters}</span>
 							hidden by filters
 						</li>
 					{/if}
@@ -2454,7 +2471,7 @@
 						<li class="hint" role="presentation" data-testid="command-bar-loading">
 							{collectionError !== null ? 'Search is unavailable until the collection loads (close and reopen to retry)' : 'Loading the collection...'}
 						</li>
-					{:else if trackSearch && flat.length === 0 && tokens.length > 0 && groups.hiddenByFilters === 0}
+					{:else if trackSearch && flat.length === 0 && tokens.length > 0 && hiddenByFilters === 0}
 						<li class="hint" role="presentation">No tracks or playlists match "{query}"</li>
 					{/if}
 				</ul>

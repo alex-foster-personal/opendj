@@ -15,7 +15,7 @@ from scripts.ci_test_selection import (
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ci_test_selection"
 IGNORES = ["tests/analysis"]
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 
 BASE_TREE = {
     "apps/__init__.py": "",

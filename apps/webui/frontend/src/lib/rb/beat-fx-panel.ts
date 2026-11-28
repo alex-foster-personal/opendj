@@ -3,7 +3,7 @@
  * Every control builds a `beat_fx` command (the shape agents send, issue #9783) and the panel
  * only reads the unit back through its view; nothing here writes unit state.
  *
- * Spec: `(private path)` sections 4.3, 4.4.
+ * Spec: `private-path-redacted` sections 4.3, 4.4.
  * Mimicked: DJM-A9 Beat FX section (manual pp. 47-50): CH SELECT 1 2 3 4 M lit when
  * selected and blinking while applied, BEAT back/forward with the time in ms, ON/OFF blinking
  * when on, QUANTIZE lit, gray with no grid, hidden when off. X-PAD (issue #13978) mimicked
@@ -15,10 +15,12 @@ import {
 	BEAT_FX_BEATS,
 	BEAT_FX_EFFECTS,
 	BEAT_FX_TARGETS,
+	BEAT_FX_TRIPLET_BEATS,
 	type BeatFxBeats,
 	type BeatFxCommand,
 	type BeatFxEffect,
 	type BeatFxTarget,
+	type BeatFxTripletBeats,
 	xpadToBeats
 } from './beat-fx';
 import type { BeatFxUnitView } from './beat-fx-unit';
@@ -78,9 +80,21 @@ export function beatFxChannelLamps(view: BeatFxUnitView): BeatFxChannelLamp[] {
 	});
 }
 
-/** The division as the beat buttons print it: 1/16, 1/8, 1/4, 1/2, 3/4, 1, 2, 4, 8, 16; empty with no division. */
-export function beatFxDivisionLabel(beats: BeatFxBeats | null): string {
+const TRIPLET_LABELS = new Map<BeatFxBeats | BeatFxTripletBeats, string>([
+	[1 / 12, '1/12'],
+	[1 / 6, '1/6'],
+	[1 / 3, '1/3'],
+	[2 / 3, '2/3'],
+	[4 / 3, '4/3'],
+	[8 / 3, '8/3'],
+	[4, '4']
+]);
+
+/** Exact duple and triplet fractions as printed by the beat buttons; empty with no division. */
+export function beatFxDivisionLabel(beats: BeatFxBeats | BeatFxTripletBeats | null): string {
 	if (beats === null) return '';
+	const tripletLabel = TRIPLET_LABELS.get(beats);
+	if (tripletLabel !== undefined) return tripletLabel;
 	if (beats === 0.75) return '3/4';
 	if (beats < 1) return `1/${Math.round(1 / beats)}`;
 	return String(beats);
@@ -119,16 +133,41 @@ export function beatFxEffectCommand(effect: BeatFxEffect): BeatFxCommand {
 	return { type: 'beat_fx', effect };
 }
 
-/** BEAT back (-1) or forward (+1) one division; null at either end of the list or with no division. */
+/** TRIPLET toggle: nearest division in the other set, preferring the shorter one on a tie. */
+export function beatFxTripletCommand(view: BeatFxUnitView): BeatFxCommand | null {
+	if (view.beats === null) return null;
+	const triplet = !view.triplet;
+	const divisions: readonly (BeatFxBeats | BeatFxTripletBeats)[] = triplet
+		? BEAT_FX_TRIPLET_BEATS
+		: BEAT_FX_BEATS;
+	let nearest = divisions[0];
+	let distance = Math.abs(nearest - view.beats);
+	for (const candidate of divisions.slice(1)) {
+		const nextDistance = Math.abs(candidate - view.beats);
+		// Ascending lists retain the shorter division when floating-point noise breaks a tie.
+		const tolerance = Number.EPSILON * Math.max(1, distance, nextDistance);
+		if (nextDistance < distance - tolerance) {
+			nearest = candidate;
+			distance = nextDistance;
+		}
+	}
+	return { type: 'beat_fx', triplet, beats: nearest };
+}
+
+/** BEAT back/forward within the view's active set; null at either end or with no division. */
 export function beatFxBeatStepCommand(
-	current: BeatFxBeats | null,
+	view: BeatFxUnitView,
 	direction: -1 | 1
 ): BeatFxCommand | null {
-	if (current === null) return null;
-	const index = BEAT_FX_BEATS.indexOf(current);
-	if (index === -1) throw new RangeError(`beat fx division ${String(current)} is not in the list`);
-	const next = BEAT_FX_BEATS[index + direction];
-	return next === undefined ? null : { type: 'beat_fx', beats: next };
+	if (view.beats === null) return null;
+	const divisions: readonly (BeatFxBeats | BeatFxTripletBeats)[] = view.triplet
+		? BEAT_FX_TRIPLET_BEATS
+		: BEAT_FX_BEATS;
+	const index = divisions.indexOf(view.beats);
+	if (index === -1)
+		throw new RangeError(`beat fx division ${String(view.beats)} is not in the list`);
+	const next = divisions[index + direction];
+	return next === undefined ? null : { type: 'beat_fx', triplet: view.triplet, beats: next };
 }
 
 /** LEVEL/DEPTH knob move; the dispatcher refuses anything outside 0..1. */

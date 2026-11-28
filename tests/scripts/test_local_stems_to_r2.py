@@ -2,7 +2,7 @@
 
 The transfer itself needs R2 credentials, but every decision the job makes
 before a byte moves is pure and pinned here. Following the precedent set by
-(private path), no S3 client is faked: a test built on a
+tests/scripts/test_b2_stems_to_r2.py, no S3 client is faked: a test built on a
 stubbed client proves the stub behaves, not that the job is right.
 
   [if] the work set stops excluding size-matched objects, a re-run pushes

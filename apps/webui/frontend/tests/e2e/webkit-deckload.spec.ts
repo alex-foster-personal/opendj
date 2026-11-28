@@ -104,6 +104,11 @@
  */
 import { expect, test, type ConsoleMessage, type Page } from '@playwright/test';
 
+import {
+	parseDeckLoadPerfConsoleLine,
+	type DeckLoadStagesMs,
+	type DeckLoadStageFacts
+} from '../../src/lib/rb/deck-load-stage-units';
 import type { PerformanceCommand, PerformanceState } from '../../src/lib/rb/performance-ipc.svelte';
 import type { DeckId } from '../../src/lib/rb/deck-slots';
 import { describeStalledLoopSlices, findStalledLoopSlices } from './support/loop-continuity';
@@ -211,8 +216,8 @@ const PERF_LOG_STORAGE_KEY = 'mdt.perfEventLog';
 
 interface PerfConsoleLine {
 	readonly text: string;
-	readonly stages: Record<string, number>;
-	readonly facts: Record<string, number>;
+	readonly stages: DeckLoadStagesMs;
+	readonly facts: DeckLoadStageFacts;
 }
 
 let perfLines: PerfConsoleLine[] = [];
@@ -220,22 +225,9 @@ let pageErrors: string[] = [];
 
 /** Parse `[perf] deck-load ... stretchCreate=45 facts.audioBytes=5059178`. */
 function _parsePerfLine(text: string): PerfConsoleLine | null {
-	if (!text.startsWith('[perf] ')) return null;
-	const stages: Record<string, number> = {};
-	const facts: Record<string, number> = {};
-	for (const token of text.split(/\s+/)) {
-		const eq = token.indexOf('=');
-		if (eq <= 0) continue;
-		const value = Number(token.slice(eq + 1));
-		if (!Number.isFinite(value)) continue;
-		const key = token.slice(0, eq);
-		if (key.startsWith('facts.')) {
-			facts[key.slice('facts.'.length)] = value;
-		} else {
-			stages[key] = value;
-		}
-	}
-	return { text, stages, facts };
+	const parsed = parseDeckLoadPerfConsoleLine(text);
+	if (parsed === null) return null;
+	return { text, stages: parsed.stagesMs, facts: parsed.facts };
 }
 
 function _onConsole(message: ConsoleMessage): void {
@@ -805,16 +797,21 @@ async function _centrePitch(page: Page, deck: DeckId): Promise<void> {
 	);
 }
 
-/** Select a pitch range through its real button. The engine REFUSES a ratio
- * outside the selected range, so this is part of the tempo control flow. */
+/** Select a pitch range through its real button, which cycles 6/10/16/WIDE
+ * (DECKCTL-16903). The engine REFUSES a ratio outside the selected range, so
+ * this is part of the tempo control flow. */
 async function _selectPitchRange(page: Page, deck: DeckId, pct: number): Promise<void> {
 	const button = page.locator(
-		`section.rb-deck[data-deck="${deck}"] ` +
-			`[data-performance-control="pitch-range"][data-range="${pct}"]:visible`
+		`section.rb-deck[data-deck="${deck}"] [data-performance-control="pitch-range"]:visible`
 	);
 	await expect(button).toHaveCount(1);
-	await button.click();
-	await expect(button).toHaveAttribute('data-state', 'on');
+	for (let clicks = 0; clicks < 4; clicks++) {
+		if ((await button.getAttribute('data-range')) === String(pct)) return;
+		const next = await button.getAttribute('data-next-range');
+		await button.click();
+		await expect(button).toHaveAttribute('data-range', String(next));
+	}
+	await expect(button).toHaveAttribute('data-range', String(pct));
 }
 
 /** Drive the pitch fader with a real key press and wait for the engine. */
@@ -932,6 +929,19 @@ async function _waitForDeckReloaded(
 // webkit-deckload config, required because tests share the beforeAll page.
 // mode: serial is forbidden here: the first failure would skip the quarantined
 // remainder (#712).
+
+// requirement: PERF-16755
+test('console parser separates legacy and modern facts while retaining stretchCreate ms', () => {
+	for (const prefix of ['', 'facts.']) {
+		const text = `[perf] deck-load sid=abc stretchCreate=45 ${prefix}audioBytes=5059178 total=100`;
+		expect(_parsePerfLine(text)).toEqual({
+			text,
+			stages: { stretchCreate: 45, total: 100 },
+			facts: { audioBytes: 5_059_178 }
+		});
+	}
+	expect(_parsePerfLine('deck-load stretchCreate=45')).toBeNull();
+});
 
 test.describe('webkit performance controls on the engine-served build', () => {
 	let page: Page;
@@ -1420,7 +1430,7 @@ test.describe('webkit performance controls on the engine-served build', () => {
 	});
 
 	test('a gridless deck plays and pauses, with BEAT SYNC and Q inert', async () => {
-		// THE GRIDLESS TRANSPORT CONTRACT, (private path). The
+		// THE GRIDLESS TRANSPORT CONTRACT, private-path-redacted. The
 		// engine genuinely refuses beat sync, quantized cue and beat loops
 		// without a grid. The defect was that the refusal leaked into TRANSPORT,
 		// so an unanalysed track could not be played at all - and an unanalysed

@@ -164,7 +164,7 @@
 </script>
 
 {#if open && snapshot !== null}
-	<div class="sheet" role="dialog" aria-label="Create pairing">
+	<div class="sheet" role="dialog" data-explainer-modal aria-label="Create pairing">
 		<header>
 			<strong>Create pairing</strong>
 			<button type="button" class="x" onclick={_dismiss}>×</button>

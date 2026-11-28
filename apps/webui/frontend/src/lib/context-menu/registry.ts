@@ -22,12 +22,12 @@
  *     [if] an enabled item names a route that is not in openapi.json [then] ⛔️
  *   ✔︎ A disabled item always carries a non-empty reason.
  *     [if] an item resolves disabled with no reason [then] ⛔️
- *   ✔︎ Every menu change shows as a diff in (private path)/<kind>.md.
+ *   ✔︎ Every menu change shows as a diff in private-path-redacted/<kind>.md.
  *     [if] the registry changes and the golden matrix does not [then] ⛔️
  *
  * Pure: no Svelte, no DOM, no engine import.
  */
-import { describeCommand, type MenuCommandId } from './commands';
+import type { MenuCommandId } from './commands';
 import {
 	autoGainResetReason,
 	STEM_NAMES,
@@ -37,6 +37,10 @@ import {
 	type MixerControlClass
 } from './mixer-actions';
 import type { StemControl } from '../rb/stem-types';
+import {
+	OFFLOAD_NOT_SET_UP_MENU_REASON,
+	OFFLOAD_NOT_SET_UP_REASON
+} from '../offload/offload-reason';
 import {
 	REMOVE_FROM_LIBRARY_SCOPE,
 	REMOVE_FROM_PLAYLIST_SCOPE
@@ -70,6 +74,8 @@ export interface MenuContextByKind {
 		tracklistHidden: 'shown' | 'hidden';
 		/** LIBWS-03: Library mode has no decks and starts no workers. */
 		workspace: 'performance' | 'library';
+		/** #14909: `unconfigured` when the engine has no R2 credentials (GET /offload/config). */
+		cloudOffload: 'ready' | 'unconfigured';
 	};
 	/** A row that only names a track (Suggest-next, Cmd-K, library jobs). */
 	'track-chip': { audio: TrackAudio };
@@ -145,6 +151,7 @@ export interface MenuContextByKind {
 	'history-day': { empty: boolean };
 	/** Right-click on nothing in particular inside the performance page. */
 	'perf-empty': {
+		development: boolean;
 		/** True when the track browser is mounted so BrowseAdapter can load a selection. */
 		browser: boolean;
 		view: 'waveform' | 'list' | 'phase-scope' | 'phase-meter';
@@ -152,6 +159,24 @@ export interface MenuContextByKind {
 }
 
 export type MenuTargetKind = keyof MenuContextByKind;
+
+/**
+ * Right-click targets owned by the library browser (LIBM-14 parity scope).
+ * Performance-only kinds (deck, mixer, waveform, perf-empty, …) stay out.
+ */
+export const LIBRARY_CONTEXT_MENU_TARGET_KINDS = [
+	'track',
+	'track-chip',
+	'playlists-root',
+	'playlist',
+	'playlist-folder',
+	'playlist-section',
+	'smartlist',
+	'tree-readonly',
+	'library-source',
+	'history-row',
+	'history-day'
+] as const satisfies readonly MenuTargetKind[];
 
 /** What was right-clicked. Only the fields labels need; ids stay in the host. */
 export type MenuTarget =
@@ -187,7 +212,7 @@ export interface MenuContribution<K extends MenuTargetKind> {
 	when?: (ctx: MenuContextByKind[K], target: TargetOf<K>) => boolean;
 	/** Non-null means shown but disabled, with this reason as its tooltip. */
 	disabledWhen?: (ctx: MenuContextByKind[K], target: TargetOf<K>) => string | null;
-	/** Tooltip for an enabled item; defaults to the command it sends. */
+	/** User-facing explanation for an enabled item; defaults to its resolved label. */
 	title?: (target: TargetOf<K>) => string;
 	/** Present for check items; the value is the checked state. */
 	checked?: (ctx: MenuContextByKind[K]) => boolean;
@@ -199,7 +224,7 @@ export interface ResolvedMenuItem {
 	label: string;
 	command: MenuCommandId;
 	enabled: boolean;
-	/** Tooltip: the disabled reason, or the command an agent would send. */
+	/** User-facing tooltip: the disabled reason or an action explanation. */
 	title: string;
 	disabledReason?: string;
 	checked?: boolean;
@@ -242,15 +267,26 @@ const NO_LOCAL_AUDIO: Record<TrackAudio, string | null> = {
 	cloud_unconfigured: 'Cloud audio is not set up on this machine, so this track cannot be fetched.'
 };
 
+/** Shown on every offload item, and toasted by offload-ops, while the engine has no R2 credentials (#14909). */
+export { OFFLOAD_NOT_SET_UP_MENU_REASON, OFFLOAD_NOT_SET_UP_REASON };
+
+type OffloadCtx = {
+	audio: TrackAudio;
+	selection: 'one' | 'many';
+	cloudOffload?: 'ready' | 'unconfigured';
+};
+
 /** OFFLOAD menu rules: Spotify / Apple Music "Download / Remove download", mimicked. */
-function offloadDisabled(ctx: { audio: TrackAudio; selection: 'one' | 'many' }): string | null {
+function offloadDisabled(ctx: OffloadCtx): string | null {
+	if (ctx.cloudOffload === 'unconfigured') return OFFLOAD_NOT_SET_UP_MENU_REASON;
 	if (ctx.audio === 'streaming' || ctx.audio === 'missing') return NO_LOCAL_AUDIO[ctx.audio];
 	return ctx.audio === 'offloaded' && ctx.selection === 'one'
 		? 'already offloaded to the cloud'
 		: null;
 }
 
-function restoreDisabled(ctx: { audio: TrackAudio; selection: 'one' | 'many' }): string | null {
+function restoreDisabled(ctx: OffloadCtx): string | null {
+	if (ctx.cloudOffload === 'unconfigured') return OFFLOAD_NOT_SET_UP_MENU_REASON;
 	if (ctx.selection === 'many') return null;
 	return ctx.audio === 'offloaded' || ctx.audio === 'temporary'
 		? null
@@ -280,7 +316,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		command: 'deck.load',
 		// LIBWS-06: in Library mode the load opens Gig with the track on that deck.
 		disabledWhen: loadDeckDisabled,
-		title: () => `opendj load ${deck} {stable_id}`,
 		testId: () => `context-menu-load-deck-${deck}`
 	})),
 	{
@@ -289,14 +324,22 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		command: 'track.info_open',
 		when: writable,
 		disabledWhen: oneTrackOnly,
-		title: () => 'IPC track_info_open {stable_id}',
 		testId: () => 'context-menu-track-info'
 	},
 	{
 		id: 'add-playlist',
 		label: 'Add to playlist...',
 		command: 'track.add_to_playlist',
+		title: () => 'Choose a playlist for the selected tracks',
 		when: writable
+	},
+	{
+		// LIBM-16518: rekordbox Create playlist from selection (mimicked): one POST, then items:add.
+		id: 'new-playlist-from-selection',
+		label: 'New playlist from selection',
+		command: 'playlist.create',
+		when: writable,
+		testId: () => 'context-menu-new-playlist-from-selection'
 	},
 	{
 		// Issue #10028: rekordbox Add to Tag List (mimicked), every selected row at once.
@@ -304,7 +347,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		label: 'Add to Tag List',
 		command: 'track.tag_list_add',
 		when: writable,
-		title: () => 'IPC tag_list_add {stable_ids} (POST /api/v1/taglist/items, opendj taglist add)',
 		testId: () => 'context-menu-add-tag-list'
 	},
 	{
@@ -321,7 +363,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		label: n === 0 ? 'Rating: none' : n === 1 ? 'Rating: 1 star' : `Rating: ${n} stars`,
 		command: 'track.edit',
 		when: writable,
-		title: () => `PATCH /api/v1/tracks/{stable_id} {"rating": ${n}}`,
 		testId: () => `context-menu-rate-${n}`
 	})),
 	// Issue #9737: the Colour group (rekordbox ColorID 1..8, then None), one PATCH per selected row.
@@ -330,7 +371,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		label: `Colour: ${name}`,
 		command: 'track.edit',
 		when: writable,
-		title: () => `PATCH /api/v1/tracks/{stable_id} {"color_id": ${n === 0 ? 'null' : n}}`,
 		testId: () => `context-menu-colour-${n}`
 	})),
 	{
@@ -340,7 +380,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		command: 'track.comment',
 		when: writable,
 		disabledWhen: oneTrackOnly,
-		title: () => 'opendj track comment {stable_id} set <text>',
 		testId: () => 'context-menu-edit-comment'
 	},
 	{
@@ -349,7 +388,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 			ctx.tracklistHidden === 'hidden' ? 'Show in tracklists' : 'Hide in tracklists',
 		command: 'track.tracklist_hidden',
 		when: writable,
-		title: () => 'opendj track hide-in-tracklists {stable_id} on|off',
 		testId: () => 'context-menu-tracklist-hidden'
 	},
 	{
@@ -397,7 +435,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		command: 'track.offload',
 		when: writable,
 		disabledWhen: offloadDisabled,
-		title: () => 'opendj offload tracks {stable_id}',
 		testId: () => 'context-menu-offload'
 	},
 	{
@@ -406,7 +443,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		command: 'track.offload_restore',
 		when: writable,
 		disabledWhen: restoreDisabled,
-		title: () => 'opendj offload restore {stable_id} --for-24h',
 		testId: () => 'context-menu-offload-restore-24h'
 	},
 	{
@@ -415,7 +451,6 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		command: 'track.offload_restore',
 		when: writable,
 		disabledWhen: restoreDisabled,
-		title: () => 'opendj offload restore {stable_id} --permanent',
 		testId: () => 'context-menu-offload-restore-permanent'
 	},
 	{
@@ -487,8 +522,7 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		id: 'remove-playlist',
 		label: 'Remove from playlist',
 		command: 'playlist.remove_items',
-		title: () =>
-			`${REMOVE_FROM_PLAYLIST_SCOPE} (POST /api/v1/playlists/{playlist_id}/items:remove)`,
+		title: () => REMOVE_FROM_PLAYLIST_SCOPE,
 		when: (ctx) => ctx.source === 'playlist'
 	},
 	{ id: 'work-edit', label: 'Work...', command: 'work.edit', when: writable },
@@ -503,7 +537,7 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		label: (target) =>
 			target.count > 1 ? `Remove ${plural(target.count)} from library` : 'Remove from library',
 		command: 'track.remove_from_library',
-		title: () => `${REMOVE_FROM_LIBRARY_SCOPE} (POST /api/v1/tracks/{stable_id}:remove)`,
+		title: () => REMOVE_FROM_LIBRARY_SCOPE,
 		when: writable
 	},
 	{
@@ -511,8 +545,7 @@ const TRACK_MENU: MenuContribution<'track'>[] = [
 		label: (target) =>
 			target.count > 1 ? `Restore ${plural(target.count)} to library` : 'Restore to library',
 		command: 'track.undelete',
-		title: () =>
-			'Restore the removed track and its playlist memberships (POST /api/v1/tracks/{stable_id}:undelete)',
+		title: () => 'Restore the removed track and its playlist memberships',
 		when: (ctx) => ctx.source === 'deleted'
 	}
 ];
@@ -563,6 +596,8 @@ export const MENU_CONTRIBUTIONS: { [K in MenuTargetKind]: MenuContribution<K>[] 
 	],
 	'playlists-root': [
 		...newItems<'playlists-root'>(),
+		// Issue #15616 (R-FOLD-5): one POST /api/v1/playlists with kind folder.
+		{ id: 'new-folder', label: 'New folder', command: 'playlist.create' },
 		// LIBTREE-02: writes the whole tree order, the same route a drag uses.
 		{ id: 'sort-name', label: 'Sort playlists A-Z', command: 'playlist_tree.order' }
 	],
@@ -581,44 +616,56 @@ export const MENU_CONTRIBUTIONS: { [K in MenuTargetKind]: MenuContribution<K>[] 
 		{
 			id: 'export-text',
 			label: 'Export as text',
-			command: 'playlist.export_txt',
-			title: () => 'opendj playlist export {playlist_id} --format txt'
+			command: 'playlist.export_txt'
+		},
+		{
+			id: 'export-m3u8',
+			label: 'Export as M3U8',
+			command: 'playlist.export_m3u8'
+		},
+		{
+			id: 'export-csv',
+			label: 'Export as CSV',
+			command: 'playlist.export_csv'
+		},
+		{
+			id: 'export-xml',
+			label: 'Export as rekordbox XML',
+			command: 'playlist.export_xml'
 		},
 		{
 			id: 'offload-playlist',
 			label: 'Offload to cloud',
-			command: 'playlist.offload',
-			title: () => 'opendj offload playlist {playlist_id}'
+			command: 'playlist.offload'
 		},
 		{
 			id: 'offload-playlist-restore-24h',
 			label: 'Download for 24h',
-			command: 'playlist.offload_restore',
-			title: () => 'opendj offload restore-playlist {playlist_id} --for-24h'
+			command: 'playlist.offload_restore'
 		},
 		{
 			id: 'offload-playlist-restore-permanent',
 			label: 'Re-download permanently',
-			command: 'playlist.offload_restore',
-			title: () => 'opendj offload restore-playlist {playlist_id} --permanent'
+			command: 'playlist.offload_restore'
 		},
 		{
 			// TITLEFIXSELECT-12587: scan every track in the playlist for title fixes.
 			id: 'title-fix-scan',
 			label: 'Scan titles for fixes',
-			command: 'title_fix.scan',
-			title: () => 'python -m apps.webui.title_fix_cli scan --ids <playlist stable_ids>'
+			command: 'title_fix.scan'
 		},
 		{
 			// USBEXP-04: opens the USB export screen with this playlist's name.
 			id: 'export-usb',
 			label: 'Export to USB...',
 			command: 'usb.export.plan',
-			title: () => 'Open the USB export screen for this playlist (POST /api/v1/usb-export/plan)'
+			title: () => 'Open the USB export screen for this playlist'
 		}
 	],
 	'playlist-folder': [
 		...newItems<'playlist-folder'>(),
+		// Issue #15616 (R-FOLD-5): one POST /api/v1/playlists with this folder as parent_id.
+		{ id: 'new-sublist', label: 'New sub-list', command: 'playlist.create' },
 		{ id: 'rename', label: 'Rename', command: 'playlist.update' },
 		{ id: 'delete', label: 'Delete', command: 'playlist.delete' }
 	],
@@ -668,7 +715,7 @@ export const MENU_CONTRIBUTIONS: { [K in MenuTargetKind]: MenuContribution<K>[] 
 			label: 'USB status...',
 			command: 'usb.volumes',
 			when: (ctx) => ctx.stick,
-			title: () => 'Open the USB export screen: sticks, access and export (GET /api/v1/usb/volumes)'
+			title: () => 'Open the USB export screen: sticks, access and export'
 		},
 		{
 			id: 'usb-sync',
@@ -705,6 +752,12 @@ export const MENU_CONTRIBUTIONS: { [K in MenuTargetKind]: MenuContribution<K>[] 
 			label: 'Source settings...',
 			command: 'library.folders',
 			testId: () => 'context-menu-source-settings'
+		},
+		{
+			id: 'source-export-xml',
+			label: 'Export collection as rekordbox XML',
+			command: 'library.export_xml',
+			testId: () => 'context-menu-source-export-xml'
 		}
 	],
 	deck: [
@@ -1002,6 +1055,7 @@ export const MENU_CONTRIBUTIONS: { [K in MenuTargetKind]: MenuContribution<K>[] 
 	'perf-empty': [
 		...DECKS.map((deck): MenuContribution<'perf-empty'> => ({
 			id: `load-selected-${deck}`,
+			when: (ctx) => ctx.development,
 			label: `Load selection to CH${deck}`,
 			command: 'deck.load',
 			disabledWhen: (ctx) =>
@@ -1011,6 +1065,7 @@ export const MENU_CONTRIBUTIONS: { [K in MenuTargetKind]: MenuContribution<K>[] 
 		...(['waveform', 'list', 'phase-scope', 'phase-meter'] as const).map(
 			(view): MenuContribution<'perf-empty'> => ({
 				id: `view-${view}`,
+				when: (ctx) => ctx.development,
 				label: `Layout: ${VIEW_LABEL[view]}`,
 				command: 'perf.view',
 				checked: (ctx) => ctx.view === view,
@@ -1039,12 +1094,13 @@ export function menuFor<K extends MenuTargetKind>(
 	for (const c of contributions) {
 		if (c.when !== undefined && !c.when(ctx, target)) continue;
 		const reason = c.disabledWhen?.(ctx, target) ?? null;
+		const label = typeof c.label === 'string' ? c.label : c.label(target, ctx);
 		const item: ResolvedMenuItem = {
 			id: c.id,
-			label: typeof c.label === 'string' ? c.label : c.label(target, ctx),
+			label,
 			command: c.command,
 			enabled: reason === null,
-			title: reason ?? c.title?.(target) ?? describeCommand(c.command)
+			title: reason ?? c.title?.(target) ?? label
 		};
 		if (reason !== null) item.disabledReason = reason;
 		if (c.checked !== undefined) item.checked = c.checked(ctx);

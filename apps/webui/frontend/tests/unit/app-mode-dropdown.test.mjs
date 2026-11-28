@@ -33,7 +33,7 @@ test('opening the menu marks the current mode, derived from the route', () => {
 	const block = modeMenuBlock();
 	assert.match(block, /aria-current=\{mode\.id === activeMode\.id \? 'page' : undefined\}/);
 	assert.doesNotMatch(block, /mode\.id === 'performance' \? 'page'/);
-	assert.match(topBar, /return appModeForPath\(\$page\.url\.pathname\);/);
+	assert.match(topBar, /return appModeForPath\(\$page\.url\.pathname, \$page\.url\.search\);/);
 	assert.match(topBar, /APP_MODES\.find\(\(mode\) => mode\.id === uiPrefs\.app_mode\)/);
 });
 
@@ -41,9 +41,14 @@ test('selecting an available mode persists its id and follows its href', () => {
 	const block = modeMenuBlock();
 	assert.match(block, /<a\s[^>]*href=\{mode\.href\}/);
 	assert.match(block, /onclick=\{\(\) => _selectAppMode\(mode\.id\)\}/);
+	// The dropdown and the start menu share one switch (app-mode-select.ts), which persists the id.
 	assert.match(
 		topBar,
-		/function _selectAppMode\(modeId[\s\S]*?\): void \{[\s\S]*?setAppMode\(modeId\);/
+		/function _selectAppMode\(modeId[\s\S]*?\): void \{[\s\S]*?applyAppModeSelection\(modeId\);/
+	);
+	assert.match(
+		readFileSync(new URL('../../src/lib/rb/app-mode-select.ts', import.meta.url), 'utf8'),
+		/export function applyAppModeSelection\(modeId: AppModeId\): void \{[\s\S]*?setAppMode\(modeId\);/
 	);
 	assert.deepEqual(
 		[...APP_MODE_PREF_IDS].sort(),

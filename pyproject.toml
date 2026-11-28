@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Python dependency policy (ADR: docs/decisions/ADR-*-uv-lock-single-python-lock.md)
+# Python dependency policy (ADR: private-path-redacted*-uv-lock-single-python-lock.md)
 #
 # 1. uv is the only installer and resolver. Never pip, pip-tools or poetry
 #    (the one bare pip left in CI is a transitional exception in the ADR).
@@ -46,11 +46,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "music-dj-tools"
+# Python distribution metadata only. SECURITY.md's current supported release must
+# match apps/desktop/electron/package.json (INSTALL-37); held by
+# tests/scripts/test_supported_version_statement.py.
 version = "1.0.1"
 description = "Bi-directional sync, enrichment, and authoring toolchain for working DJ libraries (Rekordbox, djay Pro, Serato, Traktor) with the open-dj cross-format metadata layer."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 authors = [{ name = "The Open DJ contributors" }]
 keywords = ["rekordbox", "djay", "serato", "traktor", "open-dj", "dj", "music-library", "sync"]
@@ -70,7 +73,7 @@ dependencies = [
     # Imported directly by the Rekordbox waveform path and required by the
     # bundled PyO3 extension. The madmom-only NumPy ceiling lives in analysis.
     "numpy>=1.26",
-    "pyrekordbox>=0.4.4",
+    "pyrekordbox>=0.4.4,<0.5",  # <0.5: 0.5.0 renamed pyrekordbox.db6 (ADR-NEW-pyrekordbox-below-0-5)
     "kaitaistruct>=0.11",
     "rich>=13.0",
     "pyacoustid>=1.3.0",
@@ -80,12 +83,12 @@ dependencies = [
     "fastapi>=0.115",
     "anyio>=4.15.1",
     # multipart uploads (POST /api/v1/ingest/upload); fastapi Form/File need it
-    "python-multipart>=0.0.9",
+    "python-multipart>=0.0.32",
     "uvicorn[standard]>=0.30",
     # Activity Monitor and ps should identify the daemon as part of Open DJ,
     # rather than as an anonymous python3 bound to a loopback URL.
     "setproctitle>=1.3,<2",
-    "regex==2026.7.19",
+    "regex==2026.9.29",
     # pydantic is a transitive dep of fastapi but we import it directly
     # in apps/sets, apps/webui/server/{models,errors}.py, so pin it
     # explicitly (diagnose F5-1).
@@ -96,13 +99,18 @@ dependencies = [
     "sqlalchemy>=2.0,<2.1",  # <2.1 until 2.1 ships wheels + pyrekordbox is verified (Thu 24 Sep 2026, see requirements.txt)
     # Pillow is imported directly by apps/sync/usb/pioneer/agent_actuator.py
     # for artwork resizing (diagnose F5-3).
-    "Pillow>=12.3.0",
+    "Pillow>=13.0.0",
     # Same module reads display geometry and grabs window images through
     # Quartz. It was undeclared until Mon 17 Aug 2026, so a uv-synced venv
     # had no pyobjc and every geometry call raised "Quartz unavailable" ON
     # macOS -- the platform the tool exists for. Marker-gated so Linux CI
     # (where the module is skipped wholesale) never installs it.
     "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
+    # apps/shared/file_trash.py moves a deleted track's file to the macOS
+    # Trash through Foundation's NSFileManager.trashItemAtURL, so Finder's
+    # "Put Back" works (LIBM-53). Quartz already pulls Cocoa in; a direct
+    # import gets a direct declaration.
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
     # Pioneer OneLibrary export opens and verifies Device Library Plus
     # (SQLCipher) databases through apps/sync/usb/pioneer/onelibrary.py,
     # which imports sqlcipher3 directly. It also arrives through pyrekordbox,
@@ -145,6 +153,15 @@ dependencies = [
     # Python, no dependencies. Writing tags into audio files is not a product
     # feature: mutagen is GPL-2.0-or-later (issue #4717; ADR-0122).
     "tinytag>=2.3.2,<3",
+    "defusedxml>=0.7.1",
+    # B2BPAIR: SPAKE2 password-authenticated key exchange behind the B2B pairing code
+    # (apps/b2b_pairing/b2b_pairing.py). MIT.
+    "spake2>=0.9,<1",
+    # B2BNET-02..04: the internet B2B adapter (apps/b2b_transport/internet.py) speaks to the
+    # relay over WebSockets with the sync client. Already in the lock via uvicorn[standard];
+    # listed here because we import it directly. BSD-3-Clause.
+    "websockets>=16,<17",
+    "segno>=1.6.6",
 ]
 
 # AGENT-05: the `opendj` console script. A thin client of the AGENT-03 command
@@ -170,8 +187,8 @@ usb-export = ["rbox==0.1.7"]
 analysis = [
     "numpy<2",
     "scipy>=1.13",
-    "librosa==0.10.*",
-    "soundfile>=0.12",
+    "librosa==0.11.*",
+    "soundfile>=0.13",
 ]
 # Phase 14 voice commands (VOICE-01). All lazy-imported; PortAudio (via
 # sounddevice) needs a system library (``brew install portaudio``).
@@ -200,7 +217,7 @@ vocals = [
     "demucs==4.0.1",
     "torch==2.13.0",
     "torchaudio==2.11.0",
-    "soundfile>=0.12",
+    "soundfile>=0.13",
     "numpy<2",
 ]
 # Dev/test-only deps. The FastAPI 0.115 / Starlette 0.38 minimum contract uses
@@ -268,7 +285,7 @@ dev = [
     # 1356 before overrides). The authoritative count comes from
     # `just typecheck`, which runs the isolated env the baseline was recorded
     # under.
-    "mypy==2.3.1",
+    "mypy==2.4.1",
     # modal is NOT declared here on purpose. Every call site is
     # `uv run --with modal`, and CI installs from requirements.txt, so a
     # pyproject extra would not reach it anyway -- it would only look like the
@@ -288,7 +305,7 @@ dev = [
     # let an allocator tracer attach to a running task, so these two only ever
     # profile a process the harness starts itself -- which is exactly the
     # scripts/bench/*.py case they are here for
-    # (scripts/perf/perf_alloc.sh --python-bench, docs/perf/profiling-harness.md).
+    # (scripts/perf/perf_alloc.sh --python-bench, private-path-redacted).
     # Declared rather than `uv run --with`, so allocation profiling is a
     # zero-setup step rather than a per-invocation resolve.
     #
@@ -310,13 +327,17 @@ dev = [
     "python-rtmidi>=1.5,<2; sys_platform != 'win32'",
     # Per-test coverage contexts for `scripts/suite_census.py` (the nightly test census). Until
     # now it came only from requirements.txt (the CI coverage job, CRITICAL_PINS in
-    # tests/test_dependency_contract.py keeps that line), so a plain `uv sync --extra dev`
+    # private-path-redacted keeps that line), so a plain `uv sync --extra dev`
     # environment such as the nucbox census worktree did not have it.
     "pytest-cov>=7,<8",
     # Same pin as the usb-export extra. CI installs requirements.txt, which
-    # must list every dev-extra dep (tests/test_dependency_contract.py). The
+    # must list every dev-extra dep (private-path-redacted). The
     # desktop payload does not request this extra.
     "rbox==0.1.7",
+    # Runner-toolset JS/TS child_process reader (issue #11347).
+    "tree-sitter>=0.26.1,<0.27",
+    "tree-sitter-javascript>=0.25.0,<0.26",
+    "tree-sitter-typescript>=0.23.2,<0.24",
 ]
 # Opt-in Sentry (`apps/shared/telemetry`). Empty SENTRY_DSN = no-op.
 observability = [
@@ -346,10 +367,10 @@ optional = true
 py_limited_api = "cp311"
 
 [project.urls]
-Homepage = "https://github.com/alex-foster-personal/opendj"
-Repository = "https://github.com/alex-foster-personal/opendj"
-Issues = "https://github.com/alex-foster-personal/opendj/issues"
-Changelog = "https://github.com/alex-foster-personal/opendj/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/private_owner/music-dj-tools"
+Repository = "https://github.com/private_owner/music-dj-tools"
+Issues = "https://github.com/private_owner/music-dj-tools/issues"
+Changelog = "https://github.com/private_owner/music-dj-tools/blob/master/CHANGELOG.md"
 
 [tool.af]
 # Namespace for AF_SERVICE_ID on every process this repo spawns (ADR-NNNN).
@@ -357,6 +378,10 @@ Changelog = "https://github.com/alex-foster-personal/opendj/blob/main/CHANGELOG.
 # process registry (fleet-af `process_registry/`). Test-spawned servers get
 # `<namespace>.test.<name>` from scripts/server_owner_guard.py.
 process_namespace = "com.opendj"
+
+[tool.uv]
+# Pins what astral-sh/setup-uv installs without querying GitHub for "latest" (airgap runners).
+required-version = ">=0.5.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -367,6 +392,7 @@ testpaths = ["tests"]
 markers = [
     "requirement(id): trace this test to a requirement ID (e.g. RECON-01)",
     "slow: marks slow tests",
+    "darwin: test must execute on the Darwin CI lane",
     "live_db: touches a live Rekordbox/djay DB (skipped unless --live-db)",
     "live_r2: real R2 round-trip (skipped unless R2_* creds are in the env)",
     "real_library: needs a real state.db (auto-applied in tests/cloudsync/conftest.py; skipped when absent)",
@@ -376,6 +402,7 @@ markers = [
     "integration: Phase 4 smoke (run via `make integration`)",
     "rb_parity: owned by the focused Rekordbox parity gates",
     "requires_darwin: macOS-only (Quartz/cliclick/CoreGraphics/djay)",
+    "host_mutation: changes real host state (system output volume, an attached disk image, a USB eject); skipped unless ODJ_ALLOW_HOST_MUTATION=1 (TESTHOST-01)",
     "requires_audio_stack: needs the analysis extra (soundfile/librosa)",
     "requires_fpcalc: needs chromaprint's fpcalc binary on PATH",
     "requires_ffmpeg: needs the ffmpeg binary on PATH (local waveform decode)",
@@ -410,6 +437,11 @@ omit = [
     "*/tests/*",
 ]
 
+# The nightly full-ci.yml shards run on different runners, each with its own
+# workspace root; `coverage combine` maps every recorded path back to apps/.
+[tool.coverage.paths]
+source = ["apps/", "*/apps/"]
+
 [tool.coverage.report]
 # Fail under is set by the Makefile target, not here, so ad-hoc runs don't
 # fail while we're growing tests.
@@ -434,7 +466,7 @@ exclude_lines = [
 [tool.ruff]
 target-version = "py311"
 # The width `ruff format` wraps to, ratified Tue 29 Sep 2026 for issue #4456
-# (specs/formatter-adoption.md). 120 is what the anthropic SDK, openai-python,
+# (private-path-redacted). 120 is what the anthropic SDK, openai-python,
 # pydantic, pydantic-ai and autogen use. Changing it from 100 moved zero lint
 # findings on the unformatted tree (1443 either way): E501 has its own
 # threshold below, and nothing else selected here reads this width.
@@ -458,7 +490,7 @@ extend-exclude = [
 # rewrite 159 .md files (mostly write-once .planning/ records). Prose is not
 # this formatter's to touch, and neither is .planning/, whose content the repo
 # treats as write-once records (scripts/oss_tip_rules.py); see
-# specs/formatter-adoption.md.
+# private-path-redacted.
 exclude = ["*.md", ".planning/**"]
 
 [tool.ruff.lint]
@@ -475,6 +507,7 @@ select = [
     "RET",           # return-path smells
     "ARG",           # unused arguments: dead parameters are dead coupling
     "PERF",          # obviously slow comprehension/loop shapes
+    "G002", "G003", "G004",  # logging calls must use literal lazy templates
     "DTZ",           # naive datetimes (this repo timestamps DJ sets)
     "BLE",           # blind `except Exception` -- fail-fast house rule
     "TRY",           # exception antipatterns
@@ -562,7 +595,7 @@ package_module_name_map = { PyYAML = ["yaml"], Pillow = ["PIL"], "scikit-learn" 
 # The `all` extra depends on this package's own name to aggregate the others.
 # mypy is a command the quality gate and `just typecheck` RUN, never a module
 # anything imports, so "declared but unused" is true and uninteresting. It is
-# declared in the dev extra because tests/test_dependency_contract.py requires
+# declared in the dev extra because private-path-redacted requires
 # every dev-extra entry to also reach CI through requirements.txt.
 DEP002 = ["music-dj-tools", "mypy"]
 
@@ -684,6 +717,8 @@ module = [
     "numpy.*",
     "pydantic",
     "pydantic.*",
+    "annotated_types",  # pydantic's own dependencies: a contract may import annotated_types,
+    "pydantic_core",  # and scripts/arch_contract_schema.py reads PydanticUndefined
     "pytest",
     "rfc8785",
     "rich",
@@ -747,7 +782,7 @@ ignore_missing_imports = true
 
 # ----- IDD pre-PR gate (OPS-44) ------------------------------------------------
 # The build factory's (SSSF) quality blocks. This repository owns the commands; the factory
-# only calls them and reads the exit code (docs/decisions/ADR-NEW-repo-owns-pre-pr-gate-commands.md).
+# only calls them and reads the exit code (private-path-redacted).
 # `--isolated --no-project`: the gate is stdlib-only and provisions CI's pytest environment
 # into .venv itself, so it must not run FROM that .venv. Exit 3 means UNMEASURED, never a pass.
 [tool.sssf.quality]
@@ -768,4 +803,4 @@ timeout_seconds = 300
 
 [tool.sssf.quality.blocks.test]
 argv = ["uv", "run", "--isolated", "--no-project", "python", "-m", "scripts.pre_pr_gate", "test"]
-timeout_seconds = 420
+timeout_seconds = 960

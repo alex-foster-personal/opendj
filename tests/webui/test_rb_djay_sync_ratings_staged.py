@@ -106,3 +106,40 @@ def test_dry_run_writes_nothing_and_records_no_stage(harness: dict[str, Any]) ->
     assert body["row_count"] == 1
     assert harness["calls"] == []
     assert not harness["stamp"].exists()
+
+
+@pytest.mark.parametrize(
+    ("extra", "planned"),
+    [
+        ({"prefer": "rb"}, ([], [("u7", 4)])),
+        ({"prefer": "djay"}, ([("7", 2)], [])),
+        ({}, ([], [])),
+    ],
+    ids=["rb", "djay", "omitted"],
+)
+@pytest.mark.requirement("SYNC-15852")
+def test_http_prefer_reaches_the_rating_planner(
+    harness: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, Any],
+    planned: tuple[list[tuple[str, int]], list[tuple[str, int]]],
+) -> None:
+    """[if] an HTTP ratings apply names rb, djay or no preference [then] the planner settles the conflict that side or leaves it unwritten, [else stop]."""
+    conflict_csv = tmp_path / "conflict-diff.csv"
+    conflict_csv.write_text(
+        "rb_content_id,djay_uuid,field,rb_value,djay_value,resolution,action_hint\n7,u7,rating,4,2,conflict,\n",
+        encoding="utf-8",
+    )
+    plans: list[tuple[list[tuple[str, int]], list[tuple[str, int]]]] = []
+
+    def _planning_live_run(rows: list[dict], **kwargs: Any) -> int:
+        """Plan the writes the real live run would make, then write nothing."""
+        plans.append(apply_ratings._plan_rating_targets(rows, kwargs["only_tracks"], kwargs.get("prefer", "newest")))
+        return 0
+
+    monkeypatch.setattr(apply_ratings, "live_run", _planning_live_run)
+    body = {**_live(harness, cautious=True, tracks=["7"]), "diff_csv": str(conflict_csv), **extra}
+    resp = harness["client"].post(ROUTE, json=body)
+    assert resp.status_code == 200
+    assert plans == [planned]

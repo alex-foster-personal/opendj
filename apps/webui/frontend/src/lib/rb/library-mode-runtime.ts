@@ -22,8 +22,8 @@ import {
 	audioPrefetchReadyCount,
 	clearAudioPrefetchCache
 } from '$lib/rb/audio-prefetch-cache.svelte';
-import { PERFORMANCE_SESSION_STORAGE_KEY } from '$lib/rb/performance-session-snapshot';
 import { parseLv2Ids } from '$lib/rb/performance-deeplink';
+import { readGigHold } from '$lib/rb/gig-engine-park';
 
 const LIBRARY_MODE_EXIT_KEY = 'mdt.library_mode_exit';
 // LIBWS-06: outlives the exit marker (which the first session restore consumes)
@@ -44,6 +44,8 @@ export interface LibraryModeIdleProbe {
 	deck_nodes_present: boolean;
 	/** Decoded deck PCM still referenced by the engine (mix plus stems), bytes. */
 	deck_pcm_bytes: number;
+	/** PERFMODE-16122: whether Library is holding the left Gig engine, and for how long more. */
+	gig_hold: ReturnType<typeof readGigHold>;
 }
 
 declare global {
@@ -64,7 +66,8 @@ export function readLibraryModeIdleProbe(): LibraryModeIdleProbe {
 		anlz_cache_entry_count: anlzCacheEntryCount(),
 		stem_decoder_pooled_count: pooledCount() + activeStemWorkerCount(),
 		deck_nodes_present: gigDeckGraphIsPresent(),
-		deck_pcm_bytes: deckPcmEstimatedBytes()
+		deck_pcm_bytes: deckPcmEstimatedBytes(),
+		gig_hold: readGigHold()
 	};
 }
 
@@ -105,21 +108,17 @@ export function consumeLibraryModeExitFlag(): void {
 	sessionStorage.removeItem(LIBRARY_MODE_EXIT_KEY);
 }
 
-export function clearPerformanceSessionForLibraryExit(storage?: Storage): void {
-	if (!shouldSkipPerformanceSessionRestore()) return;
-	const sessionStorageRef = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-	if (sessionStorageRef !== null) {
-		sessionStorageRef.removeItem(PERFORMANCE_SESSION_STORAGE_KEY);
-	}
+/** PERFMODE-16122: the read-only probe, published when Gig is left so an agent can
+ * read the held engine (gig_hold) during the grace, before any release. */
+export function installLibraryModeProbe(): void {
+	if (typeof window === 'undefined') return;
+	window.musicDjToolsLibraryMode = { read_idle_probe: () => readLibraryModeIdleProbe() };
 }
 
 function _publishLibraryModeIdle(): void {
 	if (typeof window === 'undefined') return;
 	window.__mdtLibraryModeIdle = true;
-	const api = {
-		read_idle_probe: () => readLibraryModeIdleProbe()
-	};
-	window.musicDjToolsLibraryMode = api;
+	installLibraryModeProbe();
 }
 
 /**
@@ -263,7 +262,7 @@ export async function releaseGigRuntime(opts?: {
 		}
 		if (disposeFailed) throw disposeError;
 		if (_releaseGeneration !== generation) return;
-		clearPerformanceSessionForLibraryExit();
+		// PERFMODE-16122: the session snapshot is the kept configuration; only memory is released.
 		_releasedGeneration = generation;
 		_publishLibraryModeIdle();
 	})();

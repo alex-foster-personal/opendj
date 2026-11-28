@@ -171,3 +171,35 @@ test('resumeTurn reopens the turn without a new user message; endTurn only clear
 	assert.equal(resumed.history.length, 1);
 	assert.deepEqual(s.endTurn(resumed), { ...resumed, busy: false });
 });
+
+test('a confirm carries alternative offers onto the held card', () => {
+	/** [if] the card drops the free-deck alternative [then] fail, [else stop]. */
+	const load = call('c1', 'deck_load', { deck: 1, stable_id: 't' });
+	const alternative = {
+		id: 'c1:alt-deck-3',
+		label: 'Load onto deck 3',
+		style: 'alternative',
+		call: { id: 'c1:alt-deck-3', name: 'deck_load', arguments: { deck: 3, stable_id: 't' } }
+	};
+	const session = turn('load this on deck 1', [
+		{ type: 'confirm', call: load, reason: 'Deck 1 is audible.', alternatives: [alternative] },
+		{ type: 'done', reason: 'needs_confirmation' }
+	]);
+	const [card] = tools(session);
+	assert.deepEqual(card.alternatives, [alternative]);
+});
+
+test('requestFor sends approved alternatives only when the user picked one', () => {
+	/** [if] a picked alternative is dropped from the resume request [then] fail, [else stop]. */
+	const session = s.startTurn(s.EMPTY_SESSION, 'load it');
+	const picked = [{ call_id: 'c1', alternative_id: 'c1:alt-deck-3' }];
+	assert.equal('approved_alternatives' in s.requestFor(session, []), false);
+	assert.deepEqual(
+		s.requestFor(session, [], { approvedAlternatives: picked }).approved_alternatives,
+		picked
+	);
+	assert.equal(
+		'approved_alternatives' in s.requestFor(session, ['c1'], { approvedAlternatives: [] }),
+		false
+	);
+});

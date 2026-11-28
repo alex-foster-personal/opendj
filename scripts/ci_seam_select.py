@@ -1,5 +1,5 @@
 """Module-level pytest selection for a webui-only change set (SMARTEST-CI round 14,
-(private path); round 15 own-ancestor initializer edges).
+private-path-redacted; round 15 own-ancestor initializer edges).
 
 A frontend change cannot reach Python through an import, only through code that reads
 frontend files. The webui_frontend scope in `ci/test-scopes.yml` declares the strings
@@ -31,7 +31,7 @@ Requirements:
   selected.
 - ✔︎ ✅ 🎯 Any change set that is not webui-only selects everything.
 
-Acceptance tests ((private path)):
+Acceptance tests (tests/scripts/test_ci_seam_select.py):
 - [if] a test imports a module that serves the frontend build [then] it is selected
   [⛔️ if the frontend could break it unseen].
 - [if] a conftest mentions the frontend [then] every test beneath it is selected

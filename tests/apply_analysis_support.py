@@ -142,15 +142,16 @@ def _seed_own_grid(
     from apps.analysis.lanes import LaneResult
     from apps.analysis.record import AnalysisRecord
 
-    payload = {
-        "beats": beats,
-        "bpm": bpm,
-        "bpm_confidence": 1.0,
-        "octave_reason": "test",
-        "first_downbeat_s": float(beats[0]["t"]) if beats else 0.0,
-        "static_grid_untrusted": False,
-        "tempo_changes": list(tempo_changes),
-    }
+    from tests.fixtures.beatgrid_lane_payload import beatgrid_payload
+
+    payload = beatgrid_payload(
+        bpm=bpm,
+        tempo_changes=list(tempo_changes),
+        beats=beats,
+        first_downbeat_s=float(beats[0]["t"]) if beats else 0.0,
+        beats_per_bar_status="unmeasured",
+        static_grid_untrusted=False,
+    )
     record = AnalysisRecord(
         stable_id=stable_id,
         backend="own_beatgrid.backfill",

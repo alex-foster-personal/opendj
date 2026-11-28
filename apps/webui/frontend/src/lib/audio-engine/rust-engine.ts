@@ -9,7 +9,12 @@ import { runAutomaticMasterElection, runAutomaticRejoin } from '$lib/rb/automati
 import { getTrack } from '$lib/api';
 import { normalizeRating } from '$lib/rating';
 import { fetchAnlzForDeckLoad } from '$lib/components/rb/wave/anlz-cache.svelte';
-import { _hotCueRevisionsFrom, deckStates, mixerState, pitchRanges } from '$lib/player/state.svelte';
+import {
+	_hotCueRevisionsFrom,
+	deckStates,
+	mixerState,
+	pitchRanges
+} from '$lib/player/state.svelte';
 import { fetchHotCueSlots } from '$lib/rb/api-rb';
 import { displayLoopFrom } from '$lib/rb/beat-sync-math';
 import { createFrameBackstop, notePositionSample } from '$lib/rb/engine-clock-reports';
@@ -17,6 +22,10 @@ import { noteEngineMasterRms } from '$lib/rb/master-silence-report';
 import { setMasterMuted } from '$lib/player/master-mute.svelte';
 import type { DeckState } from '$lib/rb/deck-state-types';
 import { hotCuesFromSlots } from '$lib/rb/hot-cue-from-anlz';
+import { holdStoredHotCues } from '$lib/rb/hot-cue-auto-load';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
+import { registerEqVoicingForwarder } from '$lib/rb/eq-voicing';
+import { registerTrimRangeApplier } from '$lib/rb/trim-law';
 import { clearWaveGains, parseWaveGains, setDeckWaveGains } from '$lib/rb/wave-eq-gains.svelte';
 import {
 	installPerformanceHotCueDriver,
@@ -30,12 +39,30 @@ import {
 	type EngineLoadFailed,
 	type EngineState
 } from './client';
-import { DECKS, type DeckId, displayLoops, link, loadFences, send, type RustToast } from './rust-link';
+import {
+	DECKS,
+	type DeckId,
+	displayLoops,
+	engineLoadsInFlight,
+	link,
+	loadFences,
+	notify,
+	send,
+	type RustToast
+} from './rust-link';
 import { PAGE_DECIDED, rustMode } from './rust-mode.svelte';
 import { rawAnlz } from '$lib/rb/anlz-raw';
+import { applyTrackKeyFields } from '$lib/rb/deck-key-fields';
 import { deckAutoGainDb } from '$lib/rb/auto-gain';
 import { applyTrackLoadChannelReset } from '$lib/rb/track-load-reset';
-import { deckAutoGain, deckAutoGainApplied, freshTrackAutoGain, publishDeckAutoGain, registerAutoGainApplier, settleTrackAutoGain } from '$lib/rb/auto-gain.svelte';
+import {
+	deckAutoGain,
+	deckAutoGainApplied,
+	freshTrackAutoGain,
+	publishDeckAutoGain,
+	registerAutoGainApplier,
+	settleTrackAutoGain
+} from '$lib/rb/auto-gain.svelte';
 import {
 	cancelArmedJump,
 	decideOnPage,
@@ -52,6 +79,35 @@ import {
 
 let rafId: number | null = null;
 let connecting: Promise<AudioEngineClient> | null = null;
+/** Bumped on every practice or performance release so a stale connect cannot publish. */
+let connectionEpoch = 0;
+
+function _stopRaf(): void {
+	if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+		cancelAnimationFrame(rafId);
+		rafId = null;
+	}
+}
+
+/**
+ * Drop the page's odj-audio socket and playhead mirror. The supervisor keeps
+ * running; the next owner calls `connectRustEngine` again. Used when /practice
+ * ends its claim so /performance can reconnect with a fresh token.
+ */
+export function releaseRustEngineConnection(): void {
+	connectionEpoch += 1;
+	_stopRaf();
+	connecting = null;
+	const client = link.client;
+	link.client = null;
+	link.lastState = null;
+	registerEqVoicingForwarder(null);
+	if (client !== null) client.close();
+	if (rustMode.enabled && rustMode.status !== 'error') {
+		rustMode.status = 'off';
+		rustMode.error = null;
+	}
+}
 
 async function _json(path: string, init?: RequestInit): Promise<unknown> {
 	const res = await fetch(`${API_BASE}${path}`, init);
@@ -99,10 +155,15 @@ async function _startEngine(): Promise<void> {
 export async function connectRustEngine(): Promise<AudioEngineClient> {
 	if (link.client?.connected) return link.client;
 	if (connecting !== null) return connecting;
+	const epoch = connectionEpoch;
 	rustMode.status = 'starting';
 	connecting = (async () => {
+		let pendingClient: AudioEngineClient | null = null;
 		try {
 			await _startEngine();
+			if (epoch !== connectionEpoch) {
+				throw new Error('the Rust audio engine connect was released before it finished');
+			}
 			const c = new AudioEngineClient({
 				fetch: (url) => fetch(url),
 				openSocket: (url) => new WebSocket(url) as never,
@@ -111,7 +172,12 @@ export async function connectRustEngine(): Promise<AudioEngineClient> {
 				// A load waits on decode; everything else is one block away.
 				commandTimeoutMs: 60_000
 			});
+			pendingClient = c;
 			await c.connect();
+			if (epoch !== connectionEpoch) {
+				c.close();
+				throw new Error('the Rust audio engine connect was released before it finished');
+			}
 			// A restarted engine counts frames from zero again, and its EQ is
 			// not the old one's until its own state says so.
 			link.lastState = null;
@@ -124,10 +190,30 @@ export async function connectRustEngine(): Promise<AudioEngineClient> {
 			// The engine outlives the page: after a reload it still holds the
 			// previous page's decks. Silence what this page does not show.
 			await Promise.all(
-				DECKS
-					.filter((d) => deckStates[d].stable_id === null)
-					.map((d) => c.send({ type: 'unload', deck: d }))
+				DECKS.filter((d) => deckStates[d].stable_id === null).map((d) =>
+					c.send({ type: 'unload', deck: d })
+				)
 			);
+			// Issue #10108: the engine starts on the +6 dB law; give it this page's range.
+			await c.send({ type: 'trim_range', db: uiPrefs.trim_range_db });
+			// Issue #10127: the engine starts on the default corners; give it the saved set, then follow changes.
+			let sentVoicing: typeof uiPrefs.eq_voicing;
+			do {
+				sentVoicing = uiPrefs.eq_voicing;
+				await c.send({ type: 'eq_voicing', set: sentVoicing });
+				if (epoch !== connectionEpoch) {
+					throw new Error('the Rust audio engine connect was released before it finished');
+				}
+			} while (sentVoicing !== uiPrefs.eq_voicing);
+			registerEqVoicingForwarder((set) => {
+				if (link.client !== c || !c.connected) return;
+				c.send({ type: 'eq_voicing', set }).catch((e: unknown) =>
+					notify(
+						`EQ voicing ${set} did not reach the Rust engine: ${e instanceof Error ? e.message : String(e)}`,
+						'error'
+					)
+				);
+			});
 			link.client = c;
 			rustMode.notBuilt = [...c.notBuilt];
 			rustMode.status = 'connected';
@@ -135,11 +221,14 @@ export async function connectRustEngine(): Promise<AudioEngineClient> {
 			_startRaf();
 			return c;
 		} catch (e) {
-			rustMode.status = 'error';
-			rustMode.error = e instanceof Error ? e.message : String(e);
+			pendingClient?.close();
+			if (epoch === connectionEpoch) {
+				rustMode.status = 'error';
+				rustMode.error = e instanceof Error ? e.message : String(e);
+			}
 			throw e;
 		} finally {
-			connecting = null;
+			if (epoch === connectionEpoch) connecting = null;
 		}
 	})();
 	return connecting;
@@ -207,7 +296,11 @@ function _sendAutoGain(deck: DeckId): Promise<void> {
 		// matched. The error state is 0 dB and is sent again in turn; it is
 		// not re-published if that fails too, so this cannot loop.
 		if (sent.state === 'ready' && deckAutoGain[deck] === sent) {
-			publishDeckAutoGain(deck, { state: 'error', stable_id: sent.value.stable_id, message: `the Rust engine did not acknowledge ${db} dB (${why}); the gain it applies is unknown` });
+			publishDeckAutoGain(deck, {
+				state: 'error',
+				stable_id: sent.value.stable_id,
+				message: `the Rust engine did not acknowledge ${db} dB (${why}); the gain it applies is unknown`
+			});
 		}
 	};
 	if (link.client === null || link.client === undefined) {
@@ -232,6 +325,58 @@ export function activateRustEngineMode(toast: RustToast | null): void {
 		engageLoop: (deck, loop) => executeRustCommand({ type: 'loop', deck, loop, quantize: false })
 	});
 	registerAutoGainApplier(_sendAutoGain);
+	registerTrimRangeApplier(() => void _sendTrimRange());
+}
+
+/** Issue #10108 in this mode: the engine applies the TRIM range law at every
+ * deck's trim stage (`trim_range` command, apps/audio-engine/src/mixer.rs). */
+function _sendTrimRange(): Promise<void> {
+	const db = uiPrefs.trim_range_db;
+	const refused = (why: string): void => {
+		link.toast?.(`The TRIM range +${db} dB was not applied: ${why}`, 'error');
+	};
+	if (link.client === null || link.client === undefined) return Promise.resolve();
+	return link.client.send({ type: 'trim_range', db }).then(
+		() => undefined,
+		(error: unknown) => refused(error instanceof Error ? error.message : String(error))
+	);
+}
+
+/**
+ * Publish a loading track's metadata, waveform and key on its deck in one
+ * synchronous step (OPEN-DJ-BE-E2: anything that reads a deck with a
+ * stable_id expects its title; #14911: never a frame with the old peaks under
+ * the new title). Runs early, from /anlz and the track read, and again once
+ * the engine has the track.
+ */
+function _publishRustTrack(
+	deck: DeckId,
+	stable_id: string,
+	edit: { edit_id?: string; in_ms?: number; out_ms?: number },
+	track: Awaited<ReturnType<typeof getTrack>>['track'],
+	anlz: Awaited<ReturnType<typeof fetchAnlzForDeckLoad>>
+): void {
+	const st = deckStates[deck];
+	clearRustKeySyncBaseline(deck);
+	clearRustDeck(st);
+	st.stable_id = stable_id;
+	st.edit_id = edit.edit_id ?? null;
+	st.edit_in_ms = edit.in_ms ?? null;
+	st.edit_out_ms = edit.out_ms ?? null;
+	st.source_path =
+		typeof track.file_path === 'string' && track.file_path.length > 0 ? track.file_path : null;
+	st.title = track.title ?? null;
+	st.artist = track.artist ?? null;
+	st.rating = normalizeRating(track.rating ?? null);
+	applyTrackKeyFields(st, track);
+	// Until the engine's first state message says how long the decoded audio is.
+	st.duration_ms = edit.out_ms ?? track.duration_ms ?? null;
+	st.anlz = rawAnlz(anlz);
+	st.anlz_error = null;
+	st.bpm = anlz.beatgrid.bpm ?? track.bpm ?? null;
+	st.has_rb_mapping = track.has_rb_mapping;
+	st.loop = displayLoopFrom(anlz.cues, anlz.beatgrid.beats);
+	displayLoops[deck] = st.loop;
 }
 
 /** Load a library track: the page's metadata fetches plus the engine load. */
@@ -257,11 +402,28 @@ export async function loadRustDeck(
 	const generation = deckStates[deck].load_generation;
 	loadFences[deck] = Infinity;
 	holdLoadFailures(deck);
+	const current = (): boolean => deckStates[deck].load_generation === generation;
+	const trackRead = getTrack(stable_id);
+	const anlzRead = fetchAnlzForDeckLoad(stable_id);
+	// #14911: the waveform, title and key come from stored analysis, so they are
+	// drawn as soon as /anlz and the track read land, not after the engine has
+	// decoded. A playing deck keeps its track on screen until the engine swaps it.
+	const earlier = deckStates[deck].playing ? null : { ...deckStates[deck] };
+	let paintedEarly = false;
+	void Promise.all([trackRead, anlzRead]).then(
+		([trackRes, anlz]) => {
+			if (earlier === null || !current() || (engineLoadsInFlight[deck] ?? 0) === 0) return;
+			_publishRustTrack(deck, stable_id, edit, trackRes.track, anlz);
+			paintedEarly = true;
+		},
+		() => {}
+	);
+	engineLoadsInFlight[deck] = (engineLoadsInFlight[deck] ?? 0) + 1;
 	let trackRes, anlz, slots, loaded: unknown, autoGain;
 	try {
 		[trackRes, anlz, slots, loaded, autoGain] = await Promise.all([
-			getTrack(stable_id),
-			fetchAnlzForDeckLoad(stable_id),
+			trackRead,
+			anlzRead,
 			fetchHotCueSlots(stable_id),
 			_post(`${AUDIO_ENGINE_PATH}/load`, {
 				deck,
@@ -271,47 +433,36 @@ export async function loadRustDeck(
 			settleTrackAutoGain(stable_id)
 		]);
 	} catch (error) {
-		// The deck still shows the earlier track: a failure that ended it lands now.
+		// The engine still holds the earlier track: put it back on screen if the
+		// early paint replaced it, then a failure that ended it lands now.
+		if (paintedEarly && earlier !== null && current()) {
+			Object.assign(deckStates[deck], earlier);
+			displayLoops[deck] = earlier.loop;
+		}
 		releaseLoadFailures(deck, null);
 		throw error;
 	} finally {
+		engineLoadsInFlight[deck] = Math.max(0, (engineLoadsInFlight[deck] ?? 1) - 1);
 		loadFences[deck] = link.lastState?.frame ?? -1;
 	}
+	// #14911: a newer load owns the deck now; this one's track must not paint over it.
+	if (!current()) return;
 	// A pref or offset change while the engine loaded: re-read, never commit a superseded gain.
 	autoGain = await freshTrackAutoGain(autoGain);
-	const track = trackRes.track;
+	if (!current()) return;
 	const st = deckStates[deck];
-	clearRustKeySyncBaseline(deck);
-	clearRustDeck(st);
-	st.stable_id = stable_id;
-	st.edit_id = edit.edit_id ?? null;
-	st.edit_in_ms = edit.in_ms ?? null;
-	st.edit_out_ms = edit.out_ms ?? null;
-	// OPEN-DJ-BE-E2: publish the track's metadata in the same synchronous step
-	// as stable_id. The auto-gain wait below yields to Svelte, and anything
-	// that reads a deck with a stable_id (WaveTrackSummary) expects its title.
-	st.source_path =
-		typeof track.file_path === 'string' && track.file_path.length > 0 ? track.file_path : null;
-	st.title = track.title ?? null;
-	st.artist = track.artist ?? null;
-	st.rating = normalizeRating(track.rating ?? null);
-	st.key = track.key ?? null;
-	// Until the engine's first state message says how long the decoded audio is.
-	st.duration_ms = edit.out_ms ?? track.duration_ms ?? null;
-	st.anlz = rawAnlz(anlz);
-	st.anlz_error = null;
-	st.bpm = anlz.beatgrid.bpm ?? track.bpm ?? null;
-	st.hot_cues = hotCuesFromSlots(slots);
+	_publishRustTrack(deck, stable_id, edit, trackRes.track, anlz);
+	st.hot_cues = hotCuesFromSlots(holdStoredHotCues(deck, slots, uiPrefs.hot_cue_auto_load)); // DECKCTL-9769
 	st.hot_cue_revisions = _hotCueRevisionsFrom(slots);
-	st.has_rb_mapping = track.has_rb_mapping;
-	st.loop = displayLoopFrom(anlz.cues, anlz.beatgrid.beats);
-	displayLoops[deck] = st.loop;
 	publishDeckAutoGain(deck, autoGain);
 	// The load is not done until the engine took the gain (or refused it, which
 	// shows as AG ERR at 0 dB).
 	await deckAutoGainApplied(deck);
 	const loadedPath =
-		typeof loaded === 'object' && loaded !== null && 'path' in loaded && typeof loaded.path === 'string'
+		typeof loaded === 'object' &&
+		loaded !== null &&
+		'path' in loaded &&
+		typeof loaded.path === 'string'
 			? loaded.path
 			: null;
 	releaseLoadFailures(deck, loadedPath);
@@ -325,7 +476,11 @@ export async function loadRustDeck(
  * each published only once the engine acknowledges it, and only while this
  * load is still the deck's latest. Stems have no native control yet.
  */
-export async function resetRustChannelOnLoad(deck: DeckId, generation: number, stableId: string): Promise<void> {
+export async function resetRustChannelOnLoad(
+	deck: DeckId,
+	generation: number,
+	stableId: string
+): Promise<void> {
 	const commands: PerformanceCommand[] = [];
 	applyTrackLoadChannelReset(mixerState.channels[deck], {
 		setFader: (value) => commands.push({ type: 'fader', deck, value }),
@@ -476,12 +631,18 @@ export function applyLoadFailed(e: EngineLoadFailed): void {
 	// lost its audio hands sync to the next deck rather than lingering.
 	const deck = e.deck as DeckId;
 	cancelArmedJump(deck);
-	if (rustMaster.deck === deck) void runAutomaticRejoin(async () => {
-		if (rustMaster.deck !== deck || deckStates[deck].stable_id !== null || loadFences[deck] === Infinity) return;
-		await electAndRejoin({ force: true, reason: 'unload' });
-	}).catch((error: unknown) => {
-		st.sync_error = `Beat Sync re-join failed: ${error instanceof Error ? error.message : String(error)}`;
-	});
+	if (rustMaster.deck === deck)
+		void runAutomaticRejoin(async () => {
+			if (
+				rustMaster.deck !== deck ||
+				deckStates[deck].stable_id !== null ||
+				loadFences[deck] === Infinity
+			)
+				return;
+			await electAndRejoin({ force: true, reason: 'unload' });
+		}).catch((error: unknown) => {
+			st.sync_error = `Beat Sync re-join failed: ${error instanceof Error ? error.message : String(error)}`;
+		});
 }
 
 /** Transport truth from the engine: play state, tempo, loop, length, key. */
@@ -510,7 +671,9 @@ export function mirrorEngineState(s: EngineState): void {
 		st.audible = d.playing;
 		st.transport_pending = false;
 		st.pitch = d.tempo;
-		if (d.loaded) st.duration_ms = st.edit_out_ms === null ? d.duration_ms : Math.min(d.duration_ms, st.edit_out_ms);
+		if (d.loaded)
+			st.duration_ms =
+				st.edit_out_ms === null ? d.duration_ms : Math.min(d.duration_ms, st.edit_out_ms);
 		// The memory cue is the page's: pause and CUE set it, snapped to the
 		// grid. The engine's own unsnapped cue is not mirrored.
 		// Key lock and key shift as the engine plays them. A build without the

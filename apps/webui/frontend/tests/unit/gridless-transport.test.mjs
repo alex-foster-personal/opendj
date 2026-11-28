@@ -21,8 +21,8 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
  * The decided behaviour: play / pause / cue always run. On a deck whose track
  * has no real grid, quantize and beat sync simply have no effect, and their
  * controls say so on hover instead of failing on click. Grid-dependent
- * operations that are NOT transport (beat loops, engaging sync) keep their
- * requirement.
+ * operations that are NOT transport keep their requirement. Pending-own-grid
+ * beat loops alone may use an explicitly labelled BPM estimate (#16309).
  *
  * Regression lines:
  * - if play, pause, pressCue, quantizedSeek or setLoop names requireBeatGrid
@@ -33,8 +33,8 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
  *   control silently does nothing
  * - if setQuantize / setBeatSync stop announcing the inert state then the
  *   IPC and CLI paths engage a no-op in silence
- * - if engageBeatLoop or _synchronizeFollowers drops requireBeatGrid then a
- *   genuinely grid-dependent operation runs on no grid
+ * - if beat-loop planning or follower sync drops the phase guard then an
+ *   operation outside the pending-grid exception runs on no usable grid
  * - if a gridded deck stops snapping then rekordbox parity regressed
  */
 
@@ -53,6 +53,7 @@ const REAL_PQTZ_BEATS = [
 
 let grid;
 let engine;
+let loopPlanner;
 
 function _deck(overrides = {}) {
 	return {
@@ -71,6 +72,7 @@ function _withGrid(beats = REAL_PQTZ_BEATS) {
 
 before(async () => {
 	grid = await loadTypeScriptModule('src/lib/player/grid-features.ts');
+	loopPlanner = await loadTypeScriptModule('src/lib/player/transport/beat-loop-plan.ts');
 	engine = await loadTypeScriptModule('src/lib/rb/audio-engine.svelte.ts', {
 		viteApiBase: 'https://gridless-transport.example.test'
 	});
@@ -155,7 +157,7 @@ test('every transport quantize site reads the grid through the never-throwing he
 		'	async quantizedSeek(deck: DeckId, ms: number, skipGridQuantize = false, pressT0Ms?: number, jumpBeats?: number | null): Promise<void> {',
 		// Public setLoop only delegates. The quantize read lives in _setLoop so a
 		// beat-loop can pass an already-resolved length and skip a second snap.
-		'	private async _setLoop(\n\t\tdeck: DeckId, loop: { in_ms: number; out_ms: number } | null, beatLength: number | null, quantize = true\n\t): Promise<void> {'
+		'	private async _setLoop(\n\t\tdeck: DeckId, loop: BeatLoopRange | null, beatLength: number | null, quantize = true\n\t): Promise<void> {'
 	]) {
 		const body = engineBlockAfter(anchor);
 		assert.ok(
@@ -208,9 +210,8 @@ test('play decides sync from the effective flag, not the raw one', () => {
 // (c) genuinely grid-dependent operations keep their requirement
 //-----------------------------------------------------------------------------
 
-test('beat loops and sync engagement still require a phase-capable grid', () => {
+test('sync engagement still requires a phase-capable grid', () => {
 	for (const anchor of [
-		'	async engageBeatLoop(deck: DeckId, beats: number, startMs?: number): Promise<void> {',
 		'async function _synchronizeFollowers(\n' +
 			'\tmaster: DeckId,\n' +
 			'\tfollowers: readonly DeckId[],\n' +
@@ -224,6 +225,24 @@ test('beat loops and sync engagement still require a phase-capable grid', () => 
 				'operation runs against a grid with no bar-1 anchor and throws RangeError'
 		);
 	}
+});
+
+test('beat-loop planning requires phase capability outside the pending BPM exception', () => {
+	/** [if] the grid is unusable outside pending BPM [then] beat-loop planning refuses, [else stop]. */
+	const deck = _deck({ bpm: 124, position_ms: 600, duration_ms: 120_000 });
+	const pending = { beatgrid: { source: 'own', status: 'missing',
+		reason: 'no own beatgrid record for this track yet', beats: [] } };
+	const noDownbeat = _withGrid([2, 3, 4].map((n, i) => ({ n, bpm: 124, t: i * 60 / 124 })));
+	for (const anlz of [null, _withGrid([]), noDownbeat,
+		{ beatgrid: { ...pending.beatgrid, status: 'failed' } }]) {
+		assert.equal(loopPlanner.planBeatLoop({ ...deck, anlz }, 4).kind, 'refused');
+	}
+	const estimate = loopPlanner.planBeatLoop({ ...deck, anlz: pending }, 4);
+	assert.equal(estimate.kind, 'bpm-estimate');
+	assert.equal(estimate.range.in_ms, deck.position_ms);
+	assert.equal(estimate.range.out_ms - estimate.range.in_ms, 4 * 60_000 / deck.bpm);
+	assert.deepEqual(estimate.range.bpm_estimate, { bpm: 124 });
+	assert.equal(loopPlanner.planBeatLoop({ ...deck, anlz: pending }, 4, undefined, false).kind, 'refused');
 });
 
 test('a sync failure lands on the deck as sync_error, which the deck renders', () => {

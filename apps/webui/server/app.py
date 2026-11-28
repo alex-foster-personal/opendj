@@ -24,6 +24,7 @@ from apps.sets.share import SetShareConfig
 from apps.sets.share_page import router as set_share_page_router
 from apps.shared.app_version import APP_VERSION
 from apps.shared.bounded_file_open import AUDIO_ACCESS_TIMEOUT_S
+from apps.shared.nonshippable_guard import refuse_nonshippable_flag
 from apps.webui.server.session_played import add_session_played_routes
 
 from . import (
@@ -74,7 +75,7 @@ def create_app(  # noqa: PLR0913
     hostname: str | None = None,
     lock_status_fn: Callable[[], Any] | None = None,
     syncthing_status_fn: Callable[[], Any] | None = None,
-    state_db_path: str = "(private path)",
+    state_db_path: str = "private-path-redacted",
     version: str = APP_VERSION,
     port: int | None = None,
     frontend_port: int | None = None,
@@ -93,6 +94,7 @@ def create_app(  # noqa: PLR0913
     auto_coverage_drain: bool = False,
     auto_ahead_analysis: bool = False,
     auto_grid_phase_precompute: bool = False,
+    auto_sampler_prerender: bool = False,
     feature_flags: FlagStore | None = None,
     cloudsync_scheduler: bool = False,
     stem_hydration: bool = False,
@@ -117,7 +119,8 @@ def create_app(  # noqa: PLR0913
     when ``MDT_CLOUDSYNC_SCHEDULER=1`` and a hub URL are set.
 
     ``auto_grid_phase_precompute`` is OFF here on purpose; only daemon entry
-    points turn it on from ``MUSIC_DJ_GRID_PHASE_PRECOMPUTE``.
+    points turn it on from ``MUSIC_DJ_GRID_PHASE_PRECOMPUTE``. ``auto_sampler_prerender``
+    likewise, from ``MUSIC_DJ_SAMPLER_PRERENDER`` (issue 15145).
 
     ``stem_hydration`` arms on-demand R2 stem-bundle hydration (ADR-0024, see
     :mod:`apps.cloud.stem_hydration`). Same shape as ``cloudsync_scheduler``:
@@ -142,6 +145,7 @@ def create_app(  # noqa: PLR0913
     of patching the constant.
     """
 
+    refuse_nonshippable_flag("webui server")
     port, frontend_port = _resolve_ports(port, frontend_port)
     app = FastAPI(
         title="music-dj-tools webui",
@@ -175,14 +179,13 @@ def create_app(  # noqa: PLR0913
         client_event_log_dir,
     )
     _bind_stem_and_usage(app, stem_roots, usage_store)
-    _bind_stem_hydration(
-        app, data_dir=Path(state_db_path).resolve().parent.parent, enabled=stem_hydration
-    )
+    _bind_stem_hydration(app, data_dir=Path(state_db_path).resolve().parent.parent, enabled=stem_hydration)
     app.state.cloudsync_scheduler_armed = cloudsync_scheduler
     app.state.auto_user_jobs = library_jobs_autostart.build(enabled=auto_user_jobs)
     app.state.coverage_drain_armed = auto_coverage_drain
     app.state.ahead_analysis_armed = auto_ahead_analysis
     app.state.grid_phase_precompute_armed = auto_grid_phase_precompute
+    app.state.sampler_prerender_armed = auto_sampler_prerender
     app.state.frontend_port = frontend_port
     if audio_access_timeout_s <= 0:
         raise ValueError(f"audio_access_timeout_s must be > 0, got {audio_access_timeout_s}")
@@ -201,9 +204,9 @@ def create_app(  # noqa: PLR0913
     # Issue #13522: the e2e configs boot this server directly, and the frontend
     # polls the played set on every boot.
     add_session_played_routes(app, data_dir=Path(state_db_path).resolve().parent.parent)
-    from apps.webui.server.shell_commands import install_shell_command_broker
+    from apps.webui.server.app_shell import install_shell_routes
 
-    install_shell_command_broker(app)
+    install_shell_routes(app)
     app.include_router(set_share_page_router)
     _mount_frontend_or_placeholder(app, mount_frontend, FRONTEND_BUILD_DIR)
     return app

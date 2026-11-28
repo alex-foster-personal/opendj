@@ -12,9 +12,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from apps.cloud.config import CloudConfig
 from apps.cloud.lock import FakeS3Client, LockHolder
 from apps.cloud.replicate import Replicator, self_check
+from tests.cloud.support import make_cloud_config as make_cfg
 from tests.waits import LIVENESS_CHECK_S, THREAD_HANG_GUARD_S
 
 # ----- signal waits -------------------------------------------------------------
@@ -64,18 +64,6 @@ class SignallingS3(FakeS3Client):
         """
         with self._lock:
             self._store[("test-state", "LOCK.json")] = (b"{}", '"stolen-etag"')
-
-
-def make_cfg(hostname: str = "host-a") -> CloudConfig:
-    return CloudConfig(
-        r2_account_id="acct",
-        r2_access_key_id="id",
-        r2_secret_access_key="secret",
-        state_bucket="test-state",
-        audio_bucket="test-audio",
-        hostname=hostname,
-        bind_host="127.0.0.1",
-    )
 
 
 class FakeSubprocess:

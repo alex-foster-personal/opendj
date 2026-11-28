@@ -1,8 +1,9 @@
 <script lang="ts">
 	/**
 	 * Bottom-left acknowledgement that a deck is still pulling SECONDARY assets
-	 * after it became playable. Show a small acknowledgement of secondary
-	 * loading near the bottom of the deck.
+	 * after it became playable. the maintainer, in-app feedback 2026-08-31T14:50:06Z:
+	 * "some on-deck visual acknowledging secondary loading states required, can
+	 * be small, bottom left of deck probably best."
 	 *
 	 * Deliberately renders NOTHING once the load settles. A badge that lingers
 	 * on a finished deck is noise, and four of those on screen is worse noise.
@@ -17,7 +18,11 @@
 	 * and importing the type here would make this the 55th importer and trip the
 	 * quality ratchet. The parent already holds the typed value and narrows it.
 	 */
-	const { status, error = null, phase = null }: { status: string; error?: string | null; phase?: string | null } = $props();
+	const {
+		status,
+		error = null,
+		phase = null
+	}: { status: string; error?: string | null; phase?: string | null } = $props();
 
 	// `unavailable` is a SETTLED answer - this track has no stem bundle - so it
 	// gets no badge, the same as `ready`. Only in-flight and failed states show.

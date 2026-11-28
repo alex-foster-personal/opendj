@@ -5,7 +5,7 @@ conditions is an anecdote, so the cases that matter most here are the ones
 where nothing could be measured. A reading that renders as `0.0` when the
 sampler is missing would be worse than no endpoint at all: it would let a
 deck-load row claim an idle machine on a box nobody sampled, which is the
-exact defect (private path) forbids.
+exact defect private-path-redacted forbids.
 """
 
 from __future__ import annotations
@@ -119,6 +119,7 @@ def test_the_response_is_an_allowlist_not_a_passthrough() -> None:
         "swap_used_mb",
         "kernel_memory_pressure_level",
         "band",
+        "band_reason",
         "sample_interval_ms",
         "sample_wall_ms",
         "sample_wall_p95_ms",

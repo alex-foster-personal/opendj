@@ -31,7 +31,8 @@ import {
 import { appendShellLog } from './shell-log';
 import {
 	STRIP_W,
-	closedMainWidth,
+	closedMainBounds,
+	sidePlayerPopupDisposition,
 	isSidePlayerOpenTarget,
 	isSidePlayerUrl,
 	plainChromeUserAgent,
@@ -42,17 +43,31 @@ import {
 /** One session for the player (and later the store windows) so a sign-in sticks. */
 export const SIDE_PARTITION = 'persist:opendj-side-browser';
 
-const STRIP_SCHEME = 'opendj-side:';
+export const STRIP_SCHEME = 'opendj-side:';
+/** E2e and unit tests open this playlist id; it is not a live catalog fixture. */
+export const SIDE_PLAYER_E2E_PLAYLIST_ID = 'AbCdEfGhIjKlMnOpQrStUv';
 
-function stripHtml(collapsed: boolean): string {
+export function sidePlayerStripAction(url: string): 'toggle' | 'close' | null {
+	if (!url.startsWith(STRIP_SCHEME)) return null;
+	const action = url.slice(STRIP_SCHEME.length);
+	if (action === 'toggle' || action === 'close') return action;
+	return null;
+}
+
+export function stripHtml(collapsed: boolean): string {
 	const arrow = collapsed ? '&#x2039;' : '&#x203A;';
-	const label = collapsed ? 'Show Spotify' : 'Hide Spotify';
+	const toggleLabel = collapsed ? 'Show Spotify' : 'Hide Spotify';
+	const closeLabel = 'Close Spotify';
 	return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><head><style>
 html,body{margin:0;height:100%;background:#121212;overflow:hidden}
-a{display:flex;align-items:center;justify-content:center;height:100%;color:#1ed760;
-font:bold 11px -apple-system,system-ui,sans-serif;text-decoration:none;border-left:1px solid #2a2a2a;box-sizing:border-box}
+nav{display:flex;flex-direction:column;height:100%}
+a{flex:1;display:flex;align-items:center;justify-content:center;color:#1ed760;
+font:bold 11px -apple-system,system-ui,sans-serif;text-decoration:none;border-left:1px solid #2a2a2a;box-sizing:border-box;min-height:0}
 a:hover{background:#1f1f1f}
-</style></head><body><a href="opendj-side://toggle" title="${label}" aria-label="${label}">${arrow}</a></body></html>`)}`;
+</style></head><body><nav>
+<a href="opendj-side://toggle" title="${toggleLabel}" aria-label="${toggleLabel}">${arrow}</a>
+<a href="opendj-side://close" title="${closeLabel}" aria-label="${closeLabel}">&#x00D7;</a>
+</nav></body></html>`)}`;
 }
 
 export class SidePlayer {
@@ -134,7 +149,7 @@ export class SidePlayer {
 			const bounds = this.main.getBounds();
 			const workArea = screen.getDisplayMatching(bounds).workArea;
 			this.placing = true;
-			this.main.setBounds({ ...bounds, width: closedMainWidth(bounds, workArea, this.restoreWidth) });
+			this.main.setBounds(closedMainBounds(bounds, workArea, this.restoreWidth));
 			this.placing = false;
 		}
 		this.restoreWidth = null;
@@ -210,6 +225,7 @@ export class SidePlayer {
 		spotify.webContents.on('will-navigate', guard);
 		spotify.webContents.on('will-redirect', guard);
 		spotify.webContents.setWindowOpenHandler(({ url }) => {
+			if (sidePlayerPopupDisposition(url) === 'session') return { action: 'allow' };
 			if (url.startsWith('https://')) void shell.openExternal(url);
 			return { action: 'deny' };
 		});
@@ -225,7 +241,9 @@ export class SidePlayer {
 
 		strip.webContents.on('will-navigate', (event, url) => {
 			event.preventDefault();
-			if (url.startsWith(STRIP_SCHEME)) this.setCollapsed(!this.collapsed);
+			const action = sidePlayerStripAction(url);
+			if (action === 'toggle') this.setCollapsed(!this.collapsed);
+			else if (action === 'close') this.close();
 		});
 
 		win.on('closed', () => {

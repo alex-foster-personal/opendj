@@ -1,7 +1,7 @@
 """rb-assets routes -- the 4 NEW endpoints backing /performance.
 
-Contract: (private path) section 2. All four
-are GET-only reads over state.db + (private path) + on-disk rekordbox
+Contract: private-path-redacted section 2. All four
+are GET-only reads over state.db + private-path-redacted + on-disk rekordbox
 share assets; resolution lives in :mod:`apps.webui.server.rb_vendor`.
 
 The integrator wires ``router`` into ``create_app()`` under ``/api/v1``.
@@ -21,10 +21,13 @@ from pydantic import BaseModel
 from apps.analysis_structure.http import build_service as build_structure_service
 from apps.mik.serve_energy import MalformedStoredEnergySegment, merge_mik_energy
 from apps.shared import platform_paths, runtime_policy
+from apps.shared.state import db as user_value_db
+from apps.shared.state.user_values import user_values_for
+from apps.webui.server.rb_vendor_pkg.user_value_overlay import apply_user_values
 
 from .. import rb_vendor
 from ..backend import StateBackend
-from ..deps import get_read_state
+from ..deps import get_library_state_db, get_read_state
 from ..models import QualityOut
 from ..rb_vendor_pkg import own_beatgrid_overlay
 from ..rb_vendor_pkg.anlz_missing_analysis import (
@@ -323,7 +326,7 @@ def get_track_anlz(
 
     The ``vocals`` field carries FOUR statuses: ``rekordbox`` (PVDI),
     ``no_vocals`` (PVDI present, all zero), ``demucs`` (local detection
-    from (private path), merged when PVDI is absent), and
+    from private-path-redacted, merged when PVDI is absent), and
     ``not_analyzed`` (NEITHER source exists).
     """
     payload = served_anlz_payload(request, stable_id, points)
@@ -338,7 +341,8 @@ def served_anlz_payload(request: Request, stable_id: str, points: int) -> dict[s
     different beatgrid source, overlay or grid edit than the deck does.
     """
     # GRIDEDIT-6235b: the user's grid adjust / shift / BPM override for the grid just resolved.
-    return apply_stored_grid_edit(request, stable_id, measured_anlz_payload(request, stable_id, points))
+    payload = apply_stored_grid_edit(request, stable_id, measured_anlz_payload(request, stable_id, points))
+    return apply_user_values(payload, stable_id, _state_db_override(request))
 
 
 def measured_anlz_payload(request: Request, stable_id: str, points: int) -> dict[str, Any]:
@@ -371,7 +375,7 @@ def measured_anlz_payload(request: Request, stable_id: str, points: int) -> dict
             # Locally imported track (no rekordbox analysis). Everything
             # rekordbox owns stays empty, but the waveform is decodable from
             # the audio itself, so serve OUR peaks (ffmpeg, cached under
-            # (private path)) and say so in
+            # private-path-redacted) and say so in
             # ``local_waveform``. A decode that has not and cannot run
             # yields empty bands plus the reason - never a synthesised shape.
             # Same audience GET /audio resolves for this request, so a Share
@@ -512,7 +516,7 @@ def _anlz_response(request: Request, payload: dict[str, Any]) -> Response:
     return Response(content=body, media_type="application/json", headers=headers)
 
 
-def _local_rb_meta(stable_id: str) -> RbMetaOut:
+def _local_rb_meta(stable_id: str, state_db: Path) -> RbMetaOut:
     """rb-meta for a track with NO rekordbox vendor mapping - never a 404.
 
     Mirrors :func:`get_track_anlz`'s VENDOR_MAPPING_NOT_FOUND branch: every
@@ -528,6 +532,10 @@ def _local_rb_meta(stable_id: str) -> RbMetaOut:
     through the request's ``StateBackend``: a local-only library commonly has
     no backend-visible track at all, and splitting the reads across two stores
     is what made this branch raise NotFoundError instead of answering.
+
+    ``file_exists`` reads ``track_locations`` from ``state_db``, the app's
+    library database, so a request is never answered from another backend's
+    file (issue #15829).
     """
     file_path, duration_ms = rb_vendor.local_track_row(stable_id)
     genre, comment = rb_vendor.local_track_file_tags(stable_id)
@@ -535,7 +543,7 @@ def _local_rb_meta(stable_id: str) -> RbMetaOut:
         [stable_id], {stable_id: file_path}, {stable_id: duration_ms}
     )[stable_id]
     file_exists = rb_vendor.bulk_availability(
-        [stable_id], {stable_id: file_path}, {}
+        [stable_id], {stable_id: file_path}, {}, state_db_path=state_db
     )[stable_id]
     return RbMetaOut(
         stable_id=stable_id,
@@ -562,6 +570,7 @@ def get_track_rb_meta(
     stable_id: str,
     response: Response,
     _backend: StateBackend = Depends(get_read_state),  # noqa: B008  # FastAPI DI
+    state_db: Path = Depends(get_library_state_db),  # noqa: B008  # FastAPI DI
 ) -> RbMetaOut:
     """Rekordbox vendor fields + file-existence flags for browser rows."""
     response.headers["Cache-Control"] = _CACHE_RB_META
@@ -574,11 +583,12 @@ def get_track_rb_meta(
         # Locally imported track: empty-but-valid payload, same contract shape
         # as get_track_anlz's fallback. A whole locally-imported library would
         # otherwise 404 once per visible row (console noise, no information).
-        return _local_rb_meta(stable_id)
+        return _local_rb_meta(stable_id, state_db)
     file_exists = rb_vendor.bulk_availability(
         [stable_id],
         {stable_id: content.folder_path},
         {},
+        state_db_path=state_db,
     )[stable_id]
     is_streaming = platform_paths.is_streaming_row(
         content.folder_path, file_exists=file_exists
@@ -599,6 +609,8 @@ def get_track_rb_meta(
         {content.stable_id: content.folder_path},
         {content.stable_id: (content.length_s or 0) * 1000 or None},
     )[content.stable_id]
+    with user_value_db.connect_ro(state_db) as conn:
+        own = user_values_for(conn, [stable_id]).get(stable_id, {})
     return RbMetaOut(
         stable_id=content.stable_id,
         vendor="rekordbox",
@@ -606,8 +618,8 @@ def get_track_rb_meta(
         folder_path=content.folder_path,
         file_exists=file_exists,
         is_streaming=is_streaming,
-        genre=content.genre,
-        comment=content.comment,
+        genre=own.get("genre", content.genre),
+        comment=own.get("comments", content.comment),
         duration_s=content.length_s,
         artwork_available=artwork_available,
         analysis_available=analysis_available,

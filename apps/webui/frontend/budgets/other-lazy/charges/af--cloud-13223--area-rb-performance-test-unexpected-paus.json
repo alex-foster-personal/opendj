@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557442,
+  "measured_with_pr": 557660,
+  "sha": "f1d0e9318d",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-13223--area-rb-performance-test-unexpected-paus grows the other-lazy surface; measured +218 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

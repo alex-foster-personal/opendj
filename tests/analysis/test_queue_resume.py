@@ -1,6 +1,6 @@
 """Cancel and resume the backfill queue, in one process and across a kill.
 
-Lane brief `(private path)` item 4, requirement
+Lane brief `private-path-redacted` item 4, requirement
 NATIVE-10 ("[if] a backfill is cancelled and restarted [then] it resumes and
 re-runs idempotently, reporting progress throughout").
 

@@ -2,7 +2,7 @@
 // (PERFMODE-15, issue #3974), while Gig keeps its lazy stem upgrade (STEM-37).
 //
 // Measured on silver Fri 25 Sep 2026: in a 1 h unattended Trackify run the deck
-// requested stems/vocals|drums|bass|other for f58d2482 and decoded PCM rose
+// requested stems/vocals|drums|bass|other for 00797e57 and decoded PCM rose
 // from 86 MB to 428 MB. Trackify is a listening player with no stems, so the
 // mode, not each call site, must switch stem decode off.
 //
@@ -25,7 +25,7 @@ import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { importBundledSource } from './import-bundled-source.mjs';
 import { bundleTypeScriptModule } from './load-typescript.mjs';
 
-const SID = '3746c6dcb689588e5c75c9ecca659a497542e237';
+const SID = '01d4715cc1e948c32efb05c9573e22664c42bab8';
 const READY_MANIFEST = {
 	schema: 1,
 	stable_id: SID,
@@ -261,44 +261,8 @@ describe(
 				'Gig must get a live signal back after Trackify'
 			);
 		});
-
-		// Codex review, PR #4039: a direct Gig to Trackify navigation aborts Gig's
-		// engine teardown, so without this Trackify inherits Gig's decks and stems.
-		it('mounting Trackify unloads what Gig left: decks 2 to 4, and deck 1 when it holds or awaits stems', async () => {
-			const unloaded = [];
-			entry.engine.unload = async (deck) => {
-				unloaded.push(deck);
-				entry.deckStates[deck].stable_id = null;
-			};
-			entry.deckStates[1].stems = { ...entry.deckStates[1].stems, status: 'ready' };
-			entry.deckStates[3].stable_id = 'gig-deck-three';
-			const uninstall = entry.installTrackifySession();
-			try {
-				await waitFor(() => unloaded.length >= 2, 'the inherited decks to unload');
-				assert.deepEqual([...unloaded].sort(), [1, 3]);
-			} finally {
-				await uninstall();
-			}
-		});
-
-		it('control: a deck 1 with no stems keeps playing into Trackify', async () => {
-			const unloaded = [];
-			entry.engine.unload = async (deck) => {
-				unloaded.push(deck);
-				entry.deckStates[deck].stable_id = null;
-			};
-			entry.deckStates[1].stems = { ...entry.deckStates[1].stems, status: 'unavailable' };
-			entry.deckStates[2].stable_id = 'gig-deck-two';
-			const uninstall = entry.installTrackifySession();
-			try {
-				await waitFor(() => unloaded.length >= 1, 'deck 2 to unload');
-				for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
-				assert.deepEqual(unloaded, [2], 'deck 1 without stems is the listening deck: keep it');
-				assert.equal(entry.deckStates[1].stable_id, SID);
-			} finally {
-				await uninstall();
-			}
-		});
+		// PERFMODE-16543: Player no longer adopts Gig's engine (Gig's own teardown
+		// disposes it after the light player handover), so nothing is inherited.
 	}
 );
 

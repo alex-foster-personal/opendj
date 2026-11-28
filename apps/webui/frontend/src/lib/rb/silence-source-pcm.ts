@@ -124,7 +124,7 @@ export const PEAK_ENVELOPE_SLICE_MS = 4;
 /**
  * `peakEnvelope`, but in slices of at most ~PEAK_ENVELOPE_SLICE_MS that yield
  * a macrotask between them. A live stem upgrade scans every part on the main
- * thread (~28 ms per six-minute part, (private path)), so
+ * thread (~28 ms per six-minute part, private-path-redacted), so
  * one synchronous pass per part would hold play/cue/EQ/fader dispatch past
  * its budget (P1 thread r4279728753). Same result as `peakEnvelope`.
  */

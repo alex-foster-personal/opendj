@@ -10,7 +10,7 @@ raw decode, so every cue, beat and phrase it stores for such a file sits the
 lead-in later than the same audio on our timeline. Measured Thu 1 Oct 2026 on
 32 library MP3s against rekordbox's own waveforms: 0.00 ms between rekordbox
 and a raw decode on 30 of them, every header class; 1105 samples (25.06 ms
-at 44.1 kHz) is the usual lead-in. ADR: ``docs/decisions/ADR-NEW-mp3-lead-in-shift-at-import.md``.
+at 44.1 kHz) is the usual lead-in. ADR: ``private-path-redacted``.
 
 So rekordbox positions are shifted at the boundary (JIK, Fri 2 Oct 2026,
 "Shift at import"): minus the lead-in coming in, plus the lead-in going back.
@@ -278,17 +278,25 @@ def lead_in_seconds(path: Path) -> float:
     return _cached_seconds(str(path), st.st_mtime_ns, st.st_size)
 
 
-def rekordbox_lead_in_s(folder_path: str | None) -> float | None:
+def rekordbox_lead_in_s(
+    folder_path: str | None, *, resolver: platform_paths.AssetResolver | None = None
+) -> float | None:
     """Seconds between rekordbox's time zero and ours for one ``FolderPath``.
 
     None when there is no local, materialized file to read: a streaming row,
     an unmapped path, an iCloud stub. Such a track cannot play here either, so
     a reader that serves positions may treat None as 0. A writer that sends
     positions back to rekordbox must not, because it would write them off.
+
+    ``resolver`` lets a bulk pass reuse one pinned path map (PERF-RB-01).
     """
     if not folder_path or platform_paths.is_streaming_uri(folder_path):
         return None
-    mapped = platform_paths.resolve_asset_path(folder_path)
+    mapped = (
+        resolver.resolve_asset_path(folder_path)
+        if resolver is not None
+        else platform_paths.resolve_asset_path(folder_path)
+    )
     path = mapped.resolved
     if path is None or not fs_residency.is_materialised(path):
         return None

@@ -29,7 +29,7 @@ the user has installed ffmpeg themselves. The engine decodes with symphonia
 (MPL-2.0), in-process, with the MP4 edit list applied; measured against
 ffmpeg 6.1 on Thu 1 Oct 2026 it matched sample-for-sample in time on WAV,
 AIFF, FLAC, ALAC, MP3, Vorbis and AAC m4a. See
-``(private path)``.
+``private-path-redacted``.
 
 The resolver mirrors ``apps.engine_core.audio_engine.resolve_binary`` rather
 than importing it, because ``apps.shared`` is the stable core and may not
@@ -39,7 +39,9 @@ import ``apps.engine_core`` (``.importlinter``).
 from __future__ import annotations
 
 import functools
+import io
 import json
+import math
 import os
 import struct
 import subprocess
@@ -85,6 +87,10 @@ class EngineDecoderUnavailable(RuntimeError):
 
 class EngineDecodeFailed(RuntimeError):
     """``odj-audio`` ran and could not decode this one file."""
+
+
+class EngineDecodeLimitExceeded(EngineDecodeFailed):
+    """The decoded PCM exceeded the caller's capture budget."""
 
 
 def needs_engine_decode(path: Path) -> bool:
@@ -167,9 +173,9 @@ def probe_duration_s(path: Path, exe: Path | None = None) -> float | None:
         return None
     try:
         seconds = float(json.loads(done.stdout)["duration_s"])
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, OverflowError):
         return None
-    return seconds if seconds > 0 else None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
 
 
 def _decode_argv(binary: Path, path: Path, *, mono: bool) -> list[str]:
@@ -202,34 +208,85 @@ def _require_stated_length(nbytes: int, summary: dict[str, int], path: Path) -> 
 
 
 def decode_f32(
-    path: Path, *, mono: bool, exe: Path | None = None
+    path: Path, *, mono: bool, exe: Path | None = None, max_bytes: int | None = None
 ) -> tuple[bytes, int, int]:
     """``(little-endian float32 PCM, sample_rate, channels)`` at the file's own rate.
 
     Raises :class:`EngineDecodeFailed` for a file the engine cannot read and
     :class:`EngineDecoderUnavailable` when the engine itself cannot run.
+    A positive ``max_bytes`` bounds captured PCM while streaming; exceeding
+    it raises :class:`EngineDecodeLimitExceeded`, never returns partial audio.
     """
+    if max_bytes is not None and (type(max_bytes) is not int or max_bytes <= 0):
+        raise ValueError("max_bytes must be a positive integer")
     binary = exe or resolve_engine_decoder()
+    if max_bytes is not None:
+        return _decode_f32_bounded(path, binary, mono=mono, max_bytes=max_bytes)
     try:
         done = subprocess.run(  # fixed argv, never a shell
             _decode_argv(binary, path, mono=mono),
-            capture_output=True, check=False, stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
             timeout=DECODE_TIMEOUT_S,
         )
     except OSError as exc:
         raise EngineDecoderUnavailable(f"{binary} could not be launched: {exc}") from None
     except subprocess.TimeoutExpired:
-        raise EngineDecodeFailed(
-            f"odj-audio did not decode {path} within {DECODE_TIMEOUT_S}s"
-        ) from None
+        raise EngineDecodeFailed(f"odj-audio did not decode {path} within {DECODE_TIMEOUT_S}s") from None
     if done.returncode != 0:
         tail = done.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise EngineDecodeFailed(
-            f"odj-audio could not decode {path}: {tail[-1] if tail else done.returncode}"
-        )
+        raise EngineDecodeFailed(f"odj-audio could not decode {path}: {tail[-1] if tail else done.returncode}")
     summary = _summary(done.stderr)
     _require_stated_length(len(done.stdout), summary, path)
     return done.stdout, summary["sample_rate"], summary["channels"]
+
+
+def _decode_f32_bounded(path: Path, binary: Path, *, mono: bool, max_bytes: int) -> tuple[bytes, int, int]:
+    with tempfile.TemporaryFile() as errors, io.BytesIO() as pcm:
+        try:
+            process = subprocess.Popen(
+                _decode_argv(binary, path, mono=mono),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=errors,
+            )
+        except OSError as exc:
+            raise EngineDecoderUnavailable(f"{binary} could not be launched: {exc}") from None
+        assert process.stdout is not None
+        timed_out = threading.Event()
+
+        def _expire() -> None:
+            timed_out.set()
+            if process.poll() is None:
+                process.kill()
+
+        watchdog = threading.Timer(DECODE_TIMEOUT_S, _expire)
+        watchdog.start()
+        written = 0
+        try:
+            while chunk := process.stdout.read(min(_CHUNK_BYTES, max_bytes - written + 1)):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise EngineDecodeLimitExceeded(f"odj-audio decoded more than {max_bytes} bytes of {path}")
+                pcm.write(chunk)
+            returncode = process.wait()
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            watchdog.cancel()
+            process.stdout.close()
+        if timed_out.is_set():
+            raise EngineDecodeFailed(f"odj-audio did not decode {path} within {DECODE_TIMEOUT_S:g}s")
+        errors.seek(0)
+        stderr = errors.read()
+        if returncode != 0:
+            tail = stderr.decode("utf-8", "replace").strip().splitlines()
+            raise EngineDecodeFailed(f"odj-audio could not decode {path}: {tail[-1] if tail else returncode}")
+        summary = _summary(stderr)
+        _require_stated_length(written, summary, path)
+        return pcm.getvalue(), summary["sample_rate"], summary["channels"]
 
 
 def _wav_header(data_bytes: int, sample_rate: int, channels: int) -> bytes:
@@ -323,6 +380,7 @@ __all__ = [
     "BIN_ENV",
     "SNDFILE_SUFFIXES",
     "EngineDecodeFailed",
+    "EngineDecodeLimitExceeded",
     "EngineDecoderUnavailable",
     "decode_f32",
     "decode_to_wav",

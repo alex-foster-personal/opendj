@@ -3,7 +3,9 @@ import { API_BASE, api, unwrap } from '$lib/api/client';
 import { ApiError, readApiErrorStatus } from '$lib/api/errors';
 import {
 	SHARE_STATES,
+	type AnalyticsFilters,
 	type AnalyticsSession,
+	type AnalyticsSummary,
 	type AnalyticsTrack,
 	type PlayAnalyticsResponse,
 	type ShareState
@@ -31,6 +33,34 @@ function asNumber(value: unknown, context: string): number {
 		throw new Error(`play-analytics: ${context} is not a finite number`);
 	}
 	return value;
+}
+
+function asOptionalNumber(value: unknown, context: string): number | null {
+	return value === undefined || value === null ? null : asNumber(value, context);
+}
+
+function _durationWords(seconds: number): string {
+	if (seconds % 60 === 0) {
+		const minutes = seconds / 60;
+		return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+	}
+	return seconds === 1 ? '1 second' : `${seconds} seconds`;
+}
+
+/**
+ * WEBUI-16156b: why the plays count is lower than the loads a DJ remembers.
+ * Loads shorter than the engine's min audible time are not plays; say so.
+ */
+export function shortLoadsNote(
+	summary: Pick<AnalyticsSummary, 'plays_below_min_audible'>,
+	filters: Pick<AnalyticsFilters, 'min_audible_s'>
+): string | null {
+	const dropped = summary.plays_below_min_audible;
+	if (dropped === null || dropped === 0 || filters.min_audible_s === null) return null;
+	const span = _durationWords(filters.min_audible_s);
+	return dropped === 1
+		? `1 track load played for less than ${span}, so it is not counted as a play.`
+		: `${dropped} track loads played for less than ${span}, so they are not counted as plays.`;
 }
 
 function asArray(value: unknown, context: string): unknown[] {
@@ -84,7 +114,8 @@ export function validatePlayAnalyticsResponse(raw: unknown): PlayAnalyticsRespon
 		schema_version: 1,
 		filters: {
 			share_state: shareState,
-			limit: asNumber(filters.limit, 'filters.limit')
+			limit: asNumber(filters.limit, 'filters.limit'),
+			min_audible_s: asOptionalNumber(filters.min_audible_s, 'filters.min_audible_s')
 		},
 		summary: {
 			sessions: asNumber(summary.sessions, 'summary.sessions'),
@@ -93,6 +124,10 @@ export function validatePlayAnalyticsResponse(raw: unknown): PlayAnalyticsRespon
 			completed_duration_s: asNumber(
 				summary.completed_duration_s,
 				'summary.completed_duration_s'
+			),
+			plays_below_min_audible: asOptionalNumber(
+				summary.plays_below_min_audible,
+				'summary.plays_below_min_audible'
 			)
 		},
 		sessions: asArray(response.sessions, 'sessions').map(parseSession),

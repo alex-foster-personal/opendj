@@ -20,7 +20,7 @@ export const WAVE_EQ_REFLECT_SETTING: SettingDef = {
 	],
 	title: "Deck waveforms shrink and grow with each deck's EQ and filter",
 	detail:
-		"When on (default), cutting a deck's low, mid or high EQ, or sweeping its filter, shrinks that band on the deck's wavestack row and overview strip, as Serato and rekordbox do. The gains come from the Rust audio engine (?engine=rust), which reports the strip it actually runs; the Web Audio engine does not report them yet, so there the waveform stays unscaled. Same path as the wave_eq_reflect performance command.",
+		"When on (default), cutting a deck's low, mid or high EQ, or sweeping its filter, shrinks that band on the deck's wavestack row and overview strip, as Serato and rekordbox do. The gains come from whichever audio engine is playing: the Rust engine reports the strip it runs, and the Web Audio engine reads its own EQ and filter nodes. FILTER and CRUSH's high-pass reshape the bands too; SPACE and ECHO leave them as they are. Same path as the wave_eq_reflect performance command.",
 	implemented: true,
 	control: { kind: 'boolean' }
 };

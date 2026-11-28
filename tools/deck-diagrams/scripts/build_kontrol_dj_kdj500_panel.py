@@ -32,7 +32,10 @@ SOURCE_PDF_SHA256 = "203e530aaf8663df61ae5df7742a1938c6b981b03bb5a6a8f18a25a5fcb
 SOURCE_IMAGE_SHA256 = "a191d472aaabed372f84b252421b59d0ada682d6101cada81d2a6e414a4312da"
 IMAGE_PX = (1653, 2339)
 PLATE_PX = {"x0": 79, "x1": 1652, "y0": 503, "y1": 1840}
-MM_PER_PX_X = round(HALF_W_MM / (PLATE_PX["x1"] - PLATE_PX["x0"] + 1), 5)
+_PLATE_HALF_PX = PLATE_PX["x1"] - PLATE_PX["x0"] + 1
+# Full 400 mm panel vertical centre in source image px (left plate covers 0-200 mm).
+MIRROR_AX2 = 2 * (PLATE_PX["x0"] + _PLATE_HALF_PX)
+MM_PER_PX_X = round(HALF_W_MM / _PLATE_HALF_PX, 5)
 MM_PER_PX_Y = round(PANEL_D_MM / (PLATE_PX["y1"] - PLATE_PX["y0"] + 1), 5)
 PLATE_ROW_SCALE_MM_PER_PX = MM_PER_PX_Y
 REPEAT_SPREAD_MM = 0.4
@@ -85,8 +88,13 @@ def _mirror_control(c: Control) -> Control:
     return replace(c, x=x)
 
 
-# Inclusive pixel boxes on the rendered [T3] PDF (full image coordinates).
-_PX: dict[str, tuple[int, int, int, int]] = {
+def _mirror_px(box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    x0, y0, x1, y1 = box
+    return (MIRROR_AX2 - x1, y0, MIRROR_AX2 - x0, y1)
+
+
+# Hand-traced inclusive pixel boxes on the rendered [T3] PDF (left half; full image coords).
+_PX_LEFT: dict[str, tuple[int, int, int, int]] = {
     "d1-beat-loop-1": (277, 541, 357, 621),
     "d1-beat-loop-4": (397, 541, 477, 621),
     "d1-beat-loop-8": (517, 541, 597, 621),
@@ -106,11 +114,48 @@ _PX: dict[str, tuple[int, int, int, int]] = {
     "crossfader": (937, 1721, 1417, 1791),
 }
 
+_LEFT_TO_RIGHT: dict[str, str] = {
+    "d1-beat-loop-1": "d2-beat-loop-1",
+    "d1-beat-loop-4": "d2-beat-loop-4",
+    "d1-beat-loop-8": "d2-beat-loop-8",
+    "d1-beat-loop-16": "d2-beat-loop-16",
+    "d1-cue": "d2-cue",
+    "d1-play-toggle": "d2-play-toggle",
+    "d1-sync-toggle": "d2-sync-toggle",
+    "d1-load-1": "d2-load-2",
+    "d1-pitch": "d2-pitch",
+    "d1-jog": "d2-jog",
+    "ch1-ch-cue": "ch2-ch-cue",
+    "ch1-trim": "ch2-trim",
+    "ch1-eq-high": "ch2-eq-high",
+    "ch1-eq-mid": "ch2-eq-mid",
+    "ch1-eq-low": "ch2-eq-low",
+    "ch1-fader": "ch2-fader",
+}
+
+
+def _assemble_px() -> dict[str, tuple[int, int, int, int]]:
+    px: dict[str, tuple[int, int, int, int]] = dict(_PX_LEFT)
+    for k1, k2 in _LEFT_TO_RIGHT.items():
+        px[k2] = _mirror_px(_PX_LEFT[k1])
+    return px
+
+
+_PX: dict[str, tuple[int, int, int, int]] = _assemble_px()
+
 _PX_REPEAT: dict[str, tuple[int, int, int, int]] = {
     "d1-play-toggle": (599, 673, 679, 753),
     "d1-jog": (319, 953, 779, 1413),
     "ch1-trim": (1149, 723, 1229, 803),
     "crossfader": (939, 1723, 1419, 1793),
+    **{
+        _LEFT_TO_RIGHT[k]: _mirror_px(v)
+        for k, v in (
+            ("d1-play-toggle", (599, 673, 679, 753)),
+            ("d1-jog", (319, 953, 779, 1413)),
+            ("ch1-trim", (1149, 723, 1229, 803)),
+        )
+    },
 }
 
 
@@ -389,14 +434,13 @@ def _deck2_and_ch2(base: list[Control], ch: list[Control]) -> tuple[list[Control
 
 def _crossfader() -> Control:
     x, y, w, h = _at("crossfader")
-    cx = round((PANEL_W_MM - w) / 2, 1)
     return Control(
         "crossfader",
         "X-FADER",
         "crossfader",
         "CROSSFADER",
         "Crossfader",
-        cx,
+        x,
         y,
         w,
         h,
@@ -462,18 +506,7 @@ def _controls() -> list[Control]:
     return normalise(_controls_raw())
 
 
-def _px_from_mm(x: float, y: float, w: float, h: float) -> list[int]:
-    return [
-        PLATE_PX["x0"] + round(x / MM_PER_PX_X),
-        PLATE_PX["y0"] + round(y / MM_PER_PX_Y),
-        PLATE_PX["x0"] + round((x + w) / MM_PER_PX_X) - 1,
-        PLATE_PX["y0"] + round((y + h) / MM_PER_PX_Y) - 1,
-    ]
-
-
 def _traced_px_key(cid: str) -> str | None:
-    if cid.startswith("d2-") or cid.startswith("ch2-") or cid == "crossfader":
-        return None
     if cid in _PX:
         return cid
     return None
@@ -481,7 +514,9 @@ def _traced_px_key(cid: str) -> str | None:
 
 def _reference_row(c: Control) -> dict[str, object]:
     tkey = _traced_px_key(c.id)
-    px = list(_PX[tkey]) if tkey else _px_from_mm(c.x, c.y, c.w, c.h)
+    if tkey is None:
+        raise SystemExit(f"[ERROR] no traced or mirror-derived _PX for reference row {c.id!r}")
+    px = list(_PX[tkey])
     return {
         "id": c.id,
         "px": px,
@@ -514,9 +549,20 @@ def build_reference() -> dict[str, object]:
             "plate_row_scale_mm_per_px": PLATE_ROW_SCALE_MM_PER_PX,
             "calibration": (
                 "Left half 200 mm over the template plate width; deck 2 mirrored on the 400 mm panel. "
-                "y scale matches x (0.127 mm/px)."
+                "y scale matches x (0.127 mm/px). Right-half deck and mixer reference px mirror about "
+                f"MIRROR_AX2={MIRROR_AX2} in source image space."
             ),
-            "method": "Manual trace on the rendered template PDF at 200 dpi.",
+            "method": (
+                "Manual trace on the rendered template PDF at 200 dpi (left half and crossfader). "
+                "Deck 2 and channel 2 reference px are _mirror_px transforms of the matching "
+                "left-half trace boxes; they may extend past the 1653x2339 render but mm centres "
+                "are compared by control_position_error."
+            ),
+            "mirror_transform": {
+                "axis_px": MIRROR_AX2,
+                "deck_mixer": "image-space mirror of left-half _PX entries via _LEFT_TO_RIGHT",
+                "crossfader": "direct hand trace (not layout-derived)",
+            },
             "repeat_spread_mm": spread,
             "repeat_pass": {k: list(v) for k, v in _PX_REPEAT.items()},
             "issue": TRACE_ISSUE,

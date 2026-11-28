@@ -116,7 +116,7 @@ test('a loop dropped on tab 3 of a full set lands there and nothing is lost', as
 		server.writes.map(([m, p]) => `${m} ${p}`),
 		['POST /api/v1/sampler/slots', 'PUT /api/v1/sampler/sets/set-1']
 	);
-	assert.ok(S.toasts.some((t) => /Saved to Set 1 slot 03, with the deck's EQ/.test(t.message)));
+	assert.ok(S.toasts.some((t) => /Saved to Group 1 slot 03, with the deck's EQ/.test(t.message)));
 });
 
 test('the capture posts the deck mix as its vector on the original grid', async () => {

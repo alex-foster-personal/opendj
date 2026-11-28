@@ -90,6 +90,34 @@ def test_e131_truncated_packet_fails_on_the_root_length() -> None:
         decode_e131_data(_fixture("e131_universe1_full.bin")[:-10])
 
 
+@pytest.mark.parametrize(
+    ("mutation_offset", "replacement", "expected_field", "expected_offset"),
+    [
+        pytest.param(115, b"\x62", "DMP Flags and Length flags", 115, id="dmp-flags"),
+        pytest.param(116, b"\x0a", "DMP Flags and Length length", 115, id="dmp-length"),
+        pytest.param(117, b"\x09", "DMP Vector", 117, id="dmp-vector"),
+        pytest.param(118, b"\xa2", "Address Type & Data Type", 118, id="address-type"),
+        pytest.param(120, b"\x05", "First Property Address", 119, id="first-property-address"),
+        pytest.param(122, b"\x02", "Address Increment", 121, id="address-increment"),
+        pytest.param(123, b"\x00\x00", "Property value count", 123, id="count-zero"),
+        pytest.param(123, b"\x02\x02", "Property value count", 123, id="count-too-large"),
+        pytest.param(123, b"\x00\x64", "Property value count", 123, id="count-length-mismatch"),
+        pytest.param(125, b"\xcc", "START Code", 125, id="unsupported-start-code"),
+    ],
+)
+def test_e131_bad_dmp_fields_name_field_and_offset(
+    mutation_offset: int, replacement: bytes, expected_field: str, expected_offset: int
+) -> None:
+    """[if] a DMP field is malformed [then] reject it with its name and offset, [else stop]."""
+    packet = bytearray(_fixture("e131_universe1_full.bin"))
+    packet[mutation_offset : mutation_offset + len(replacement)] = replacement
+    with pytest.raises(PacketError) as caught:
+        decode_e131_data(bytes(packet))
+    assert caught.value.field_name == expected_field
+    assert caught.value.offset == expected_offset
+    assert str(caught.value).startswith(f"{expected_field} at offset {expected_offset}:")
+
+
 def test_artdmx_fixture_decodes_port_address_and_slots() -> None:
     """[if] the Art-Net fixture is decoded [then] universe 1, sequence 9, 512 slots."""
     frame = decode_artdmx(_fixture("artdmx_universe1.bin"))

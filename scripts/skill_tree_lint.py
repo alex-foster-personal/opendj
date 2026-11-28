@@ -71,13 +71,13 @@ REG  K-03 Measure the deepest chain of skills naming other skills (skill A
           [if a new chain D -> E -> F appears beside a deeper one then
            skills.skill_ref_deep_edges rises while the max stays put]
           [if a name appears only inside a fenced example then it is not a ref]
-REG  K-04 Count agent rule files ((private path)/**/*.md) at or over CFG.RULE_MAX_LINES.
+REG  K-04 Count agent rule files (private-path-redacted/**/*.md) at or over CFG.RULE_MAX_LINES.
           Rules are meant to be small and single-topic; a long one is a doc.
           Total their lines past the last allowed one too, as K-01 does.
           [if a 250-line rule grows to 900 then skills.rules_over_excess
            rises by 650 while skills.rules_over_limit stays put]
 REG  K-05 Refuse to report a clean scan over an empty skill set: zero is both
-          a value and an error signature ((private path)).
+          a value and an error signature (private-path-redacted).
           [if fewer than CFG.MIN_SKILLS skills are found then the run aborts]
           [if a SKILL.md git tracks under a skill tree is not discovered then
            the run aborts, so the scanned set cannot shrink unnoticed]
@@ -177,7 +177,7 @@ def measure(repo: Path) -> Report:
     graph = skill_graph(skills, repo)
     worst_skill = _deepest(graph, sorted(graph))
     rules_dir = repo / CFG.RULES_DIR
-    # Rules may sit in subdirectories ((private path)); every one loads.
+    # Rules may sit in subdirectories (private-path-redacted); every one loads.
     if not rules_dir.is_dir():
         # A missing directory would read as zero rules, a clean result the scan never measured.
         raise RuntimeError(f"skill_tree_lint: {rules_dir} is not a directory. That is a broken scan, not a clean tree.")

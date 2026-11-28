@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.sets import capture, master_mix
+from apps.sets import capture, master_mix, recording_quality
 from apps.sets.master_tap import MASTER_TAP_CHANNEL_STATE
 from apps.sets.recorder_service import RecorderService
 from apps.shared import ffmpeg as ffmpeg_mod
@@ -31,6 +31,7 @@ from apps.stream.encoder import (
     require_master_source,
 )
 from tests.sets.conftest import mount_sets_router
+from tests.stream.helpers import pcm_bytes
 
 pytestmark = pytest.mark.requirement("STREAM-11486")
 
@@ -72,11 +73,6 @@ def _write_fake_ffmpeg(bin_dir: Path, platform: str = sys.platform) -> Path:
     )
     launcher.chmod(0o755)
     return launcher
-
-
-def _pcm(n: int, salt: int = 0) -> bytes:
-    raw = bytes((i + salt) % 256 for i in range(n))
-    return raw[: len(raw) - len(raw) % 4]
 
 
 def _writer(directory: Path) -> master_mix.MasterMixWriter:
@@ -125,7 +121,7 @@ async def _collect(enc: MasterMixEncoder) -> bytes:
 @pytest.mark.asyncio
 async def test_three_chunks_pass_through_byte_for_byte_and_the_wav_is_unchanged(tmp_path, fake_ffmpeg) -> None:
     """[if] three chunks are teed [then] they come out in order and the WAV is identical, [else stop]."""
-    chunks = [_pcm(4096, salt) for salt in (1, 2, 3)]
+    chunks = [pcm_bytes(4096, salt) for salt in (1, 2, 3)]
     plain = _writer(tmp_path / "a")
     for seq, pcm in enumerate(chunks):
         plain.append(stream="s", seq=seq, sample_rate=RATE, pcm=pcm)
@@ -211,7 +207,7 @@ def test_unknown_format_or_out_of_range_bitrate_is_refused_before_any_process(mo
 @pytest.mark.asyncio
 async def test_an_encoder_that_exits_early_ends_the_iterator_with_its_code_and_stderr(fake_ffmpeg, monkeypatch) -> None:
     """[if] the encoder exits after one chunk [then] EncoderExited carries code and stderr, [else stop]."""
-    first = _pcm(4096, 7)
+    first = pcm_bytes(4096, 7)
     monkeypatch.setenv("FAKE_ENCODER_EXIT_AFTER_BYTES", str(len(first)))
     monkeypatch.setenv("FAKE_ENCODER_EXIT_CODE", "3")
     enc = MasterMixEncoder(fmt="mp3", sample_rate=RATE)
@@ -222,7 +218,7 @@ async def test_an_encoder_that_exits_early_ends_the_iterator_with_its_code_and_s
         with pytest.raises(EncoderExited) as raised:
             async for data in enc.encoded_chunks():
                 got += data
-                enc.tee(_pcm(4096, 8), RATE)
+                enc.tee(pcm_bytes(4096, 8), RATE)
         assert raised.value.exit_code == 3
         assert "fake-encoder: exiting early" in raised.value.stderr
         assert bytes(got) == first
@@ -266,7 +262,7 @@ def test_a_consumer_that_never_reads_never_blocks_the_master_pcm_path(tmp_path, 
     enc.start()
     writer = _writer(tmp_path)
     writer.add_tee(enc.tee)
-    chunk = _pcm(256 * 1024)
+    chunk = pcm_bytes(256 * 1024)
     try:
         for seq in range(100):
             t0 = time.monotonic()
@@ -286,7 +282,7 @@ def test_a_rate_change_fails_the_stream_not_the_recording(fake_ffmpeg) -> None:
     enc = MasterMixEncoder(fmt="mp3", sample_rate=RATE)
     enc.start()
     try:
-        enc.tee(_pcm(1024), 44_100)
+        enc.tee(pcm_bytes(1024), 44_100)
         status = enc.status()
         assert status.state == "failed"
         assert "48000" in (status.error or "") and "44100" in (status.error or "")
@@ -320,9 +316,11 @@ class _Page:
 
 @pytest.fixture
 def client(tmp_path: Path):
+    sets_root = tmp_path / "sets"
+    recording_quality.write_quality(sets_root, "wav")
     service = RecorderService(
-        sets_root=tmp_path / "sets",
-        db_path=tmp_path / "sets" / "sets.db",
+        sets_root=sets_root,
+        db_path=sets_root / "sets.db",
         capture_enabled=False,
         list_devices=lambda: [
             capture.InputDevice(0, "MacBook Pro Microphone", False),
@@ -349,7 +347,7 @@ def _post_pcm(client: TestClient, seq: int, pcm: bytes):
 def _start_master(client: TestClient) -> None:
     started = client.post("/api/sets/recorder/start", json={"session_id": SESSION, "source": "master", "sources": []})
     assert started.status_code == 201, started.text
-    assert _post_pcm(client, 0, _pcm(1920)).status_code == 204
+    assert _post_pcm(client, 0, pcm_bytes(1920)).status_code == 204
 
 
 def test_stream_encoder_routes_start_report_and_stop_over_http(client, fake_ffmpeg) -> None:
@@ -363,8 +361,8 @@ def test_stream_encoder_routes_start_report_and_stop_over_http(client, fake_ffmp
         "bitrate_kbps": 192,
         "sample_rate": RATE,
     }
-    assert _post_pcm(http, 1, _pcm(1920)).status_code == 204
-    assert _post_pcm(http, 2, _pcm(1920)).status_code == 204
+    assert _post_pcm(http, 1, pcm_bytes(1920)).status_code == 204
+    assert _post_pcm(http, 2, pcm_bytes(1920)).status_code == 204
     assert http.get("/api/sets/recorder/stream-encoder").json()["encoder"]["chunks_in"] == 2
     stopped = http.post(f"/api/sets/recorder/{SESSION}/stream-encoder/stop")
     assert (stopped.status_code, stopped.json()["state"]) == (200, "stopped")

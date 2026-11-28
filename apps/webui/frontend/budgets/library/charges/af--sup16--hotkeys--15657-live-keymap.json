@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 415510,
+  "measured_with_pr": 416443,
+  "sha": "8b41686037",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--sup16--hotkeys--15657-live-keymap grows the library surface; measured +933 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 676668,
+  "measured_with_pr": 677281,
+  "sha": "2f97dd9083",
+  "date": "Fri 20 Nov 2026",
+  "reason": "branch af--uxreview--save-playlist-name-dialog grows the other-lazy surface; measured +613 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

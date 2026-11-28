@@ -79,10 +79,10 @@ def test_promotion_refuses_when_latest_round_has_no_parity_row(tmp_path: Path) -
 
 @pytest.mark.requirement("NATIVE-12070")
 def test_promotion_allowed_when_matrix_and_parity_row_present(tmp_path: Path) -> None:
-    """[if] latest round has three host columns and parity row [then] promotion proceeds, [else stop]."""
+    """[if] latest round has passing parity evidence [then] promotion proceeds, [else stop]."""
     log = tmp_path / "log.md"
     log.write_text("## Experiment log\n")
-    report = _report_with_hosts()
+    report = parity_fixtures.attach_matching_fixture_parity(_report_with_hosts())
     rounds.append_round(log, "beatgrid", report, floor=0, host="fixture-linux")
     parity.assert_promotion_allowed(log, "beatgrid")
 
@@ -145,6 +145,50 @@ def test_host_reports_json_round_trip(tmp_path: Path) -> None:
     }
     cli._prepare_report_for_post(prepared, host_reports_path=str(host_reports_path))
     parity.validate_posted_table(prepared["table"])
+
+
+def test_fixture_host_reports_json_round_trip_append_and_promote(tmp_path: Path) -> None:
+    """[if] merged fixture-bearing host JSON is prepared [then] append and promotion succeed, [else stop]."""
+    from apps.analysis_bench import cli
+
+    report = parity_fixtures.attach_matching_fixture_parity(_report_with_hosts())
+    host_reports_path = tmp_path / "hosts.json"
+    host_reports_path.write_text(json.dumps(report["host_reports"]), encoding="utf-8")
+    prepared = {
+        "scorer_version": report["scorer_version"],
+        "bundle": report["bundle"],
+        "arms": report["arms"],
+        "table": report["lane_table"],
+    }
+    cli._prepare_report_for_post(prepared, host_reports_path=str(host_reports_path))
+    log = tmp_path / "log.md"
+    log.write_text("## Experiment log\n")
+    rounds.append_round(log, "beatgrid", prepared, floor=0, host="fixture")
+    parity.assert_promotion_allowed(log, "beatgrid")
+
+
+def test_summary_only_pass_row_is_recomputed_pending(tmp_path: Path) -> None:
+    """[if] summary-only evidence carries a stale PASS [then] append rewrites it pending, [else stop]."""
+    report = parity_fixtures.attach_synthetic_hosts(_report_with_hosts())
+    report["table"] = parity.render_host_matrix_table(report).replace("pending", "PASS")
+    log = tmp_path / "log.md"
+    log.write_text("## Experiment log\n")
+    rounds.append_round(log, "beatgrid", report, floor=0, host="fixture")
+    block = parity.latest_round_block(log.read_text(encoding="utf-8"), "beatgrid")
+    assert block is not None and "| **parity** | pending | pending | pending |" in block
+    with pytest.raises(rounds.RoundError, match="explicit PASS"):
+        parity.assert_promotion_allowed(log, "beatgrid")
+
+
+def test_promotion_ignores_unrelated_nonmatrix_parity_table(tmp_path: Path) -> None:
+    """[if] an unrelated table says PASS [then] a pending host matrix still refuses promotion, [else stop]."""
+    report = parity_fixtures.attach_synthetic_hosts(_report_with_hosts())
+    report["lane_table"] = "| metric | host-a | host-b | host-c |\n|---|---|---|---|\n| parity | PASS | PASS | PASS |"
+    log = tmp_path / "log.md"
+    log.write_text("## Experiment log\n")
+    rounds.append_round(log, "beatgrid", report, floor=0, host="fixture")
+    with pytest.raises(rounds.RoundError, match="explicit PASS"):
+        parity.assert_promotion_allowed(log, "beatgrid")
 
 
 @pytest.mark.requirement("NATIVE-12159")

@@ -1,6 +1,6 @@
 """Edge sampler slot sources: the production reads behind the catalogue, behind one seam.
 
-Spec: ``(private path)`` section 3.2 (what a slot carries) and 3.3 (filters).
+Spec: ``private-path-redacted`` section 3.2 (what a slot carries) and 3.3 (filters).
 The catalogue (``sampler_catalogue.py``) asks a :class:`SamplerSources` for a track's grid and
 waveform, its listing metadata, its audio file and its stem-set. Production reads the same rows
 the deck and the library read (``/anlz``, the track listing, the stem bundle); tests inject an
@@ -16,6 +16,8 @@ Mini-PRD:
     [if] a track has no duration_ms [then] ValueError, never a guessed duration [else ⛔️]
   ✔︎ ✅ 🎯 stem parts come from the stem-set's own manifest layout, in sampler part names
     [if] a stem-set manifest says demucs4 [then] parts are vocals, drums, bass, inst [else ⛔️]
+  ✔︎ ✅ 🎯 ``stem_stamp`` is the stat of the manifest ``stem_parts`` reads, so a cache can key on it unread
+    [if] a stem-set lands or its manifest is rewritten [then] the stamp changes [else ⛔️]
   ✔︎ ✅ 🎯 ``crates`` are the library's playlists in the playlists pane's own tree order, Inbox left out
     [if] the user ordered one crate first [then] it leads, the rest follow by name [else ⛔️]
 """
@@ -33,7 +35,6 @@ from fastapi import Request
 from apps.shared import runtime_policy
 from apps.shared.state import db as state_db
 from apps.stems.artifacts import STEM_LAYOUTS, StemBundleNotFoundError, load_stem_bundle, stem_roots
-from apps.stems.cli import resolve_audio_path
 
 from . import playlist_tree_order as tree_order
 from . import rb_vendor
@@ -71,6 +72,7 @@ class SamplerSources(Protocol):
     def meta(self, request: Request, backend: StateBackend, stable_ids: Sequence[str]) -> dict[str, TrackMeta]: ...
     def audio_path(self, request: Request, stable_id: str) -> Path: ...
     def stem_parts(self, request: Request, stable_id: str) -> tuple[str, ...] | None: ...
+    def stem_stamp(self, request: Request, stable_id: str) -> tuple[Any, ...] | None: ...
     def stem_part_path(self, request: Request, stable_id: str, part: str) -> Path | None: ...
     def crates(self, request: Request, backend: StateBackend) -> list[tuple[str, ...]]: ...
 
@@ -111,6 +113,15 @@ def stem_parts_of_manifest(manifest: Path) -> tuple[str, ...] | None:
 
 
 # ---------- production reads ---------------------------------------------------------
+
+
+def _stem_manifest(request: Request, stable_id: str) -> Path | None:
+    """The manifest of the first stem root holding a stem-set for the track."""
+    for root in _stem_roots(request) or stem_roots(_stems_dir(request)):
+        manifest = root / stable_id / "manifest.json"
+        if manifest.is_file():
+            return manifest
+    return None
 
 
 def duration_ms(request: Request, stable_id: str) -> float:
@@ -163,16 +174,23 @@ class ProductionSources:
         return out
 
     def audio_path(self, request: Request, stable_id: str) -> Path:
-        """The on-disk audio file the stems CLI would run on (raises when there is none)."""
-        return resolve_audio_path(get_library_data_dir(request), stable_id)
+        """The file the deck audio route plays (``GET /api/v1/tracks/{id}/audio``); raises its 404 when none exists."""
+        share = getattr(request.state, "share_audience", "local") == "share"
+        jobs_store = getattr(request.app.state, "jobs_store", None)
+        return Path(rb_vendor.resolve_playable_audio(stable_id, share=share, jobs_store=jobs_store).path)
 
     def stem_parts(self, request: Request, stable_id: str) -> tuple[str, ...] | None:
         """Cheap listing check: the first stem root holding a manifest names the layout (no file validation)."""
-        for root in _stem_roots(request) or stem_roots(_stems_dir(request)):
-            manifest = root / stable_id / "manifest.json"
-            if manifest.is_file():
-                return stem_parts_of_manifest(manifest)
-        return None
+        manifest = _stem_manifest(request, stable_id)
+        return None if manifest is None else stem_parts_of_manifest(manifest)
+
+    def stem_stamp(self, request: Request, stable_id: str) -> tuple[Any, ...] | None:
+        """The path, mtime and size of the manifest ``stem_parts`` reads, None when the track has no stem-set."""
+        manifest = _stem_manifest(request, stable_id)
+        if manifest is None:
+            return None
+        st = manifest.stat()
+        return (str(manifest), st.st_mtime_ns, st.st_size)
 
     def stem_part_path(self, request: Request, stable_id: str, part: str) -> Path | None:
         """The validated stem-set file for one sampler part, None when the track has no stem-set."""

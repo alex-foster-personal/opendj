@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 440137,
+  "measured_with_pr": 441483,
+  "sha": "418c37303c",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15663 grows the library surface; measured +1346 B gzip over main for the start menu and the mode label moves (run 44166369351, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

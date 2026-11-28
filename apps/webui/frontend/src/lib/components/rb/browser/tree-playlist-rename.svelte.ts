@@ -12,6 +12,18 @@ import { tick } from 'svelte';
 import type { PlaylistNode } from '$lib/rb/library-types';
 import { isInboxPlaylistId } from './inbox-id';
 
+/** LIBM-16518: a rename asked for from outside the tree (New playlist from selection). */
+let requestedRenameId: string | null = $state(null);
+
+/** Start the inline rename on `id` once the tree lists it. */
+export function requestTreeRename(id: string): void {
+	requestedRenameId = id;
+}
+
+export function pendingTreeRename(): string | null {
+	return requestedRenameId;
+}
+
 export class TreePlaylistRename {
 	/** playlist_id currently being renamed inline; null = no row editing. */
 	editingId: string | null = $state(null);
@@ -72,6 +84,11 @@ export class TreePlaylistRename {
 		this.pendingId = createdId;
 	}
 
+	/** Start the inline rename on `id` once it shows in the tree (a create made elsewhere). */
+	renameWhenListed(id: string): void {
+		this.pendingId = id;
+	}
+
 	onKeydown(event: KeyboardEvent): void {
 		if (event.key === 'Enter') {
 			event.preventDefault();
@@ -87,6 +104,10 @@ export class TreePlaylistRename {
 	 * rename on it. A no-op while nothing is pending or the node hasn't
 	 * landed yet. */
 	checkPending(): void {
+		if (this.pendingId === null && requestedRenameId !== null) {
+			this.pendingId = requestedRenameId;
+			requestedRenameId = null;
+		}
 		const id = this.pendingId;
 		if (id === null) return;
 		const node = this.nodesOf().find((n) => n.playlist_id === id);

@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,9 +22,12 @@ from apps.shared.sync_runtime_gates import (
     any_deck_playing,
     refuse_sync_round,
 )
+from apps.shared.telemetry import MIRROR_LIVE_MAX_AGE_S, MIRROR_RECEIVED_MONOTONIC_KEY
 from apps.sync_hub import status as sync_status
 
 pytestmark = pytest.mark.requirement("CLOUDSYNC-14")
+
+_PLAYING_MIRROR: dict[str, Any] = {"decks": {"1": {"playing": True}}}
 
 
 def _write_gig_prefs(data_dir: Path) -> None:
@@ -62,6 +68,53 @@ def test_refuse_sync_round_gig_wins_over_missing_mirror(tmp_path: Path) -> None:
 
 def test_missing_mirror_does_not_refuse_for_deck_playing(tmp_path: Path) -> None:
     """[if] mirror is absent [then] deck-playing gate reads as not playing."""
+    assert any_deck_playing(None) is False
+    assert refuse_sync_round(tmp_path, None) is None
+
+
+@pytest.mark.requirement("CLOUDSYNC-15055")
+@pytest.mark.parametrize(
+    "stamp",
+    ["absent", None, "1000.0", True, math.nan, math.inf, -math.inf, "ahead"],
+)
+def test_unknown_age_playing_mirror_defers_unforced_sync(tmp_path: Path, stamp: Any) -> None:
+    """[if] playing mirror has no usable stamp [then] refuse_sync_round is deck_playing."""
+    mirror = dict(_PLAYING_MIRROR)
+    if stamp == "ahead":
+        mirror[MIRROR_RECEIVED_MONOTONIC_KEY] = time.monotonic() + 3600.0
+    elif stamp != "absent":
+        mirror[MIRROR_RECEIVED_MONOTONIC_KEY] = stamp
+
+    assert any_deck_playing(mirror) is True
+    assert refuse_sync_round(tmp_path, mirror) == DEFER_REASON_DECK_PLAYING
+
+
+@pytest.mark.requirement("CLOUDSYNC-15055")
+def test_fresh_or_at_bound_playing_mirror_still_defers(tmp_path: Path) -> None:
+    """[if] playing mirror is fresh or exactly 15s old [then] unforced sync defers."""
+    mirror = {**_PLAYING_MIRROR, MIRROR_RECEIVED_MONOTONIC_KEY: 1000.0}
+    fresh_now = 1000.0 + 1.0
+    at_bound = 1000.0 + MIRROR_LIVE_MAX_AGE_S
+
+    assert any_deck_playing(mirror, now_monotonic_s=fresh_now) is True
+    assert refuse_sync_round(tmp_path, mirror, now_monotonic_s=fresh_now) == DEFER_REASON_DECK_PLAYING
+    assert any_deck_playing(mirror, now_monotonic_s=at_bound) is True
+    assert refuse_sync_round(tmp_path, mirror, now_monotonic_s=at_bound) == DEFER_REASON_DECK_PLAYING
+
+
+@pytest.mark.requirement("CLOUDSYNC-15055")
+def test_known_stale_playing_mirror_releases_deck_playing(tmp_path: Path) -> None:
+    """[if] known age past 15s [then] deck_playing gate does not defer."""
+    mirror = {**_PLAYING_MIRROR, MIRROR_RECEIVED_MONOTONIC_KEY: 1000.0}
+    past_bound = math.nextafter(1000.0 + MIRROR_LIVE_MAX_AGE_S, math.inf)
+
+    assert any_deck_playing(mirror, now_monotonic_s=past_bound) is False
+    assert refuse_sync_round(tmp_path, mirror, now_monotonic_s=past_bound) is None
+
+
+@pytest.mark.requirement("CLOUDSYNC-15055")
+def test_none_ui_mirror_is_not_a_live_playing_deck(tmp_path: Path) -> None:
+    """[if] ui_mirror is None [then] gate does not treat a deck as playing."""
     assert any_deck_playing(None) is False
     assert refuse_sync_round(tmp_path, None) is None
 

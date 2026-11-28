@@ -3,7 +3,8 @@
 	 * The inside of one filled edge tab (spec 7.4, mock variant D `.wslot`): the pin dot and the
 	 * 428 px row. DOM order is play, repeat, title + meta, waveform, pencil: EdgeTabControls owns
 	 * the four triggers and renders the title and meta between them; CSS orders the row per
-	 * side so play sits at the screen edge. EdgeWave owns the card element, its width, its
+	 * side so play sits at the screen edge. On a resting edge a sounding tab (`.strip`) shows only
+	 * its waveform and its pencil. EdgeWave owns the card element, its width, its
 	 * --reveal / --treveal fades and the pin click.
 	 */
 	import { highlightRanges } from '$lib/player/sampler/edge-search';
@@ -182,5 +183,22 @@
 	}
 	:global(.wslot.dim) .in {
 		opacity: 0.3;
+	}
+	/* A sounding tab on a resting edge: its waveform strip, playhead and pencil (items 1+2; the
+	 * pencil stays while it plays, EDGESAMP-16448b, Thu 19 Nov). Pencil on the inner side. */
+	:global(.wslot.strip) .in {
+		width: 128px;
+		grid-template-columns: 24px 100px;
+		column-gap: 4px;
+		opacity: 1;
+	}
+	:global(.edge-wave.L .wslot.strip) .in {
+		grid-template-columns: 100px 24px;
+	}
+	:global(.wslot.strip) .in > :global(:not(.wv):not(.pen)) {
+		display: none;
+	}
+	:global(.wslot.strip) .in > :global(.pen) {
+		opacity: 1;
 	}
 </style>

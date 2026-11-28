@@ -162,8 +162,12 @@ export interface CloudSyncOverview {
  * verified. Rendering it as `ok` would be a failed measurement shown as a
  * clean result; rendering it as `error` would claim a failure that did not
  * happen. See apps/sync_hub/status.py ResultStatus.
+ *
+ * `deferred` is a fourth: the scheduler refused the round before any hub I/O
+ * (Gig posture, a playing deck, system pressure; message `deferred: <reason>`).
+ * The wire has always carried it; this type had not.
  */
-export type CloudSyncResultStatus = 'ok' | 'error' | 'inconclusive';
+export type CloudSyncResultStatus = 'ok' | 'error' | 'inconclusive' | 'deferred';
 
 export interface CloudSyncRecentResult {
 	finished_at: string;
@@ -224,13 +228,65 @@ export interface CloudSyncStatus {
 /**
  * Identity backlog counters from GET /api/v1/cloudsync/identity-backlog.
  * `hash_pending` rows travel to the hub and sync; `unsyncable_inferred` is
- * identity-dup losers only (CLOUDSYNC-16, ADR-0068).
+ * identity-dup losers only (CLOUDSYNC-16, ADR-0068). The Status tab uses
+ * `this_machine_can_hash` and `audio_holder_machine_names` to start POST
+ * hash-pending-backfill or name another fleet machine (CLOUDSYNC-14799).
  */
 export interface CloudSyncIdentityBacklog {
 	unsyncable_inferred: number;
 	hash_pending: number;
 	this_machine_can_hash: boolean;
 	audio_holder_machine_names: string[];
+}
+
+/**
+ * Conflict review (issue #11304, parent #3868). The HTTP twins come from
+ * sibling #11303 and are not in the generated `paths` yet, so this is the
+ * pinned contract the Conflicts tab is built against; swap these hand types
+ * for the generated ones when #11303 lands:
+ *
+ *     GET  /api/v1/cloudsync/conflicts
+ *          200 { conflicts: ConflictOut[] }
+ *     POST /api/v1/cloudsync/conflicts/{conflict_id}/resolve
+ *          body { choice: 'keep_this' | 'keep_other' | 'keep_both' }
+ *          200 { conflict_id, choice, status: 'resolved' }
+ *          409 CLOUDSYNC_KEEP_BOTH_REFUSED, 404 CLOUDSYNC_CONFLICT_UNKNOWN
+ *
+ * Local operator only, like the other ops routes. The browser never writes
+ * the DB: these two calls are the whole surface.
+ */
+export const CONFLICT_KINDS = ['identity', 'lww_overwrite'] as const;
+export type ConflictKind = (typeof CONFLICT_KINDS)[number];
+
+export const CONFLICT_CHOICE_IDS = ['keep_this', 'keep_other', 'keep_both'] as const;
+export type ConflictChoice = (typeof CONFLICT_CHOICE_IDS)[number];
+
+export interface ConflictVersion {
+	values: Record<string, unknown>;
+	origin_device_id: string | null;
+	updated_at: string | null;
+}
+
+export interface ConflictOut {
+	conflict_id: string;
+	kind: ConflictKind;
+	table: string;
+	primary_key: string[];
+	status: 'unresolved' | 'resolved';
+	/** The local or winning row. */
+	this_version: ConflictVersion;
+	/** The other machine's or losing row. */
+	other_version: ConflictVersion;
+}
+
+export interface ConflictListOut {
+	conflicts: ConflictOut[];
+}
+
+export interface ConflictResolveOut {
+	conflict_id: string;
+	choice: ConflictChoice;
+	status: 'resolved';
 }
 
 /** The policy gate's verdict on a change set (generated from the daemon's OpenAPI). */
@@ -272,6 +328,16 @@ type CloudSyncPaths = {
 	};
 	'/api/v1/cloudsync/identity-backlog': {
 		get: { responses: { 200: { content: { 'application/json': CloudSyncIdentityBacklog } } } };
+	};
+	'/api/v1/cloudsync/conflicts': {
+		get: { responses: { 200: { content: { 'application/json': ConflictListOut } } } };
+	};
+	'/api/v1/cloudsync/conflicts/{conflict_id}/resolve': {
+		post: {
+			parameters: { path: { conflict_id: string } };
+			requestBody: { content: { 'application/json': { choice: ConflictChoice } } };
+			responses: { 200: { content: { 'application/json': ConflictResolveOut } } };
+		};
 	};
 };
 
@@ -342,6 +408,24 @@ export function schedulerLastResult(
 
 export async function getIdentityBacklog(): Promise<CloudSyncIdentityBacklog> {
 	return unwrap(cloudSyncApi.GET('/api/v1/cloudsync/identity-backlog', {}));
+}
+
+/** Every quarantined identity conflict and same-window LWW overwrite (list twin). */
+export async function listCloudSyncConflicts(): Promise<ConflictListOut> {
+	return unwrap(cloudSyncApi.GET('/api/v1/cloudsync/conflicts', {}));
+}
+
+/** Resolve one conflict with the operator's choice (resolve twin). */
+export async function resolveCloudSyncConflict(
+	conflictId: string,
+	choice: ConflictChoice
+): Promise<ConflictResolveOut> {
+	return unwrap(
+		cloudSyncApi.POST('/api/v1/cloudsync/conflicts/{conflict_id}/resolve', {
+			params: { path: { conflict_id: conflictId } },
+			body: { choice }
+		})
+	);
 }
 
 /**

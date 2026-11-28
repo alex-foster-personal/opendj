@@ -214,7 +214,7 @@ jobs:
           # `-n auto` came out SLOWER on a 4-vCPU ubuntu runner (295s against
           # 273-289s serial). The Makefile defaults to `auto` because it is
           # normally driven from a dev machine, where parallel wins 2.7x.
-          # See (private path).
+          # See private-path-redacted.
           PYTEST_JOBS: "0"
         run: |
           make release-check \

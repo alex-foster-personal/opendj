@@ -5,6 +5,7 @@
 	import { dispatchPerformanceCommand } from '$lib/rb/performance-ipc.svelte';
 	import {
 		acceptReloadResume,
+		answerRecordingContinue,
 		dismissReloadResume,
 		reloadResume
 	} from '$lib/rb/reload-resume.svelte';
@@ -31,7 +32,58 @@
 			busy = false;
 		}
 	}
+
+	// SETREC-15677: a recording a restart closed is asked about here, in the
+	// same restore banner; the engine writes nothing until it is answered.
+	async function _answerRecording(answer: 'continue' | 'stop'): Promise<void> {
+		busy = true;
+		try {
+			await answerRecordingContinue(answer);
+		} finally {
+			busy = false;
+		}
+	}
 </script>
+
+{#if reloadResume.recording_continue !== null}
+	<div
+		class="reload-resume-banner recording-continue"
+		role="alertdialog"
+		aria-label="Continue recording from where you were?"
+		data-testid="recording-continue-banner"
+		class:below={reloadResume.offer !== null}
+		use:selectorNode={{ id: bannerSelId('recording-continue'), kind: 'group', enabled: true }}
+	>
+		<span class="headline">Continue recording from where you were?</span>
+		{#if reloadResume.offer === null && reloadResume.error !== null}
+			<span class="error">{reloadResume.error}</span>
+		{/if}
+		<div class="sel-leaf" use:selectorNode={{ id: bannerLeafSelId('recording-continue', 'continue'), kind: 'leaf', enabled: true }}>
+		<button
+			type="button"
+			class="resume"
+			disabled={busy}
+			title="Keep recording into the same set; the time it was off is marked in the set"
+			data-testid="recording-continue-accept"
+			onclick={() => void _answerRecording('continue')}
+		>
+			Continue
+		</button>
+		</div>
+		<div class="sel-leaf" use:selectorNode={{ id: bannerLeafSelId('recording-continue', 'stop'), kind: 'leaf', enabled: true }}>
+		<button
+			type="button"
+			class="dismiss"
+			disabled={busy}
+			title="Leave the set closed as it was saved when Open DJ shut down"
+			data-testid="recording-continue-stop"
+			onclick={() => void _answerRecording('stop')}
+		>
+			Stop
+		</button>
+		</div>
+	</div>
+{/if}
 
 {#if reloadResume.offer !== null}
 	<!-- #14559: a selector group while shown, one leaf per button, so Enter presses that button. -->
@@ -98,6 +150,10 @@
 		color: var(--rb-text);
 		font-size: var(--rb-fs-label);
 		line-height: 16px;
+	}
+	/* Both shown: the recording question sits under the deck offer, not on top of it. */
+	.recording-continue.below {
+		top: calc(var(--rb-topbar-h) + 25px);
 	}
 	.headline {
 		font-weight: 600;

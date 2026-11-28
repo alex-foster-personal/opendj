@@ -2,6 +2,12 @@
 	// PLAYS-9745: play History in the tree slot, rekordbox History mimicked.
 	// Stateless: the nights list, or one night's plays in play order. The
 	// fetching wrapper is HistorySourcePanel.svelte.
+	import {
+		historySessionId,
+		historySessionLabel,
+		type HistorySessionAddress
+	} from '$lib/history/history-session-pane';
+	import type { HistorySessionSummary } from '$lib/history/history-api';
 	import type { HistoryDay } from '$lib/history/history-api';
 	import {
 		historyCountLabel,
@@ -23,8 +29,26 @@
 		onback,
 		onsave,
 		ondaymenu,
-		onplaymenu
+		onplaymenu,
+		current = null,
+		sessions = [],
+		sessionsLoading = false,
+		sessionsError = null,
+		selectedSessionId = null,
+		selectedSessionError = null,
+		onopensession,
+		onretrysessions,
+		onretrysession
 	}: {
+		current?: HistorySessionSummary | null;
+		sessions?: HistorySessionSummary[];
+		sessionsLoading?: boolean;
+		sessionsError?: string | null;
+		selectedSessionId?: string | null;
+		selectedSessionError?: string | null;
+		onopensession?: (address: HistorySessionAddress) => void;
+		onretrysessions?: () => void;
+		onretrysession?: () => void;
 		days: HistoryDay[];
 		loading: boolean;
 		error: string | null;
@@ -48,6 +72,63 @@
 		<button class="link-btn" onclick={oncollection}>Collection</button>
 		<span class="history-mark">History</span>
 	</div>
+	<div class="source-header">
+		<span class="history-mark">Sessions</span>
+		<button class="link-btn" data-testid="history-sessions-refresh" onclick={onretrysessions}
+			>Refresh</button
+		>
+	</div>
+	{#if sessionsLoading}
+		<p class="status" role="status">Loading sessions...</p>
+	{:else if sessionsError !== null}
+		<p class="status error" role="alert">Session history failed to load: {sessionsError}</p>
+		<button class="link-btn retry" data-testid="history-sessions-retry" onclick={onretrysessions}
+			>Retry</button
+		>
+	{:else if current === null && sessions.length === 0}
+		<p class="status" role="status">No session history yet.</p>
+	{:else}
+		<ul class="sessions" data-testid="history-sessions">
+			{#if current !== null}
+				<li>
+					<button
+						class="night"
+						data-testid="history-current-session"
+						data-session-id="history-session:current"
+						aria-pressed={selectedSessionId === 'history-session:current'}
+						onclick={() => onopensession?.({ source: 'current' })}
+					>
+						<span class="night-name">{historySessionLabel(current)}</span><span class="night-count"
+							>{historyCountLabel(current.count)}</span
+						>
+					</button>
+				</li>
+			{/if}
+			{#each sessions as session (session.session_id)}
+				{@const address = { source: 'set' as const, session_id: session.session_id! }}
+				<li>
+					<button
+						class="night"
+						data-testid="history-set-session"
+						data-session-id={historySessionId(address)}
+						aria-pressed={selectedSessionId === historySessionId(address)}
+						onclick={() => onopensession?.(address)}
+					>
+						<span class="night-name">{historySessionLabel(session)}</span><span class="night-count"
+							>{historyCountLabel(session.count)}</span
+						>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	{#if selectedSessionId !== null && selectedSessionError !== null}
+		<p class="status error" role="alert">Session failed to load: {selectedSessionError}</p>
+		<button class="link-btn retry" data-testid="history-session-retry" onclick={onretrysession}
+			>Retry</button
+		>
+	{/if}
+	<div class="source-header"><span class="history-mark">Nights</span></div>
 	{#if night === null}
 		{#if loading && days.length === 0}
 			<p class="status" role="status">Loading history...</p>
@@ -166,6 +247,25 @@
 	}
 	.status.error {
 		color: var(--rb-danger, #d0342c);
+	}
+	.sessions {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		max-height: 40%;
+		overflow-y: auto;
+	}
+	.retry {
+		padding: 4px 6px;
+		text-align: left;
+	}
+	.night-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.night[aria-pressed='true'] {
+		background: var(--rb-panel-raised);
 	}
 	.nights,
 	.plays {

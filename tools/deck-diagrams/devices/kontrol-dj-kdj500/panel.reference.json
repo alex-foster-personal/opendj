@@ -27,8 +27,13 @@
    "y": 0.12706
   },
   "plate_row_scale_mm_per_px": 0.12706,
-  "calibration": "Left half 200 mm over the template plate width; deck 2 mirrored on the 400 mm panel. y scale matches x (0.127 mm/px).",
-  "method": "Manual trace on the rendered template PDF at 200 dpi.",
+  "calibration": "Left half 200 mm over the template plate width; deck 2 mirrored on the 400 mm panel. y scale matches x (0.127 mm/px). Right-half deck and mixer reference px mirror about MIRROR_AX2=3306 in source image space.",
+  "method": "Manual trace on the rendered template PDF at 200 dpi (left half and crossfader). Deck 2 and channel 2 reference px are _mirror_px transforms of the matching left-half trace boxes; they may extend past the 1653x2339 render but mm centres are compared by control_position_error.",
+  "mirror_transform": {
+   "axis_px": 3306,
+   "deck_mixer": "image-space mirror of left-half _PX entries via _LEFT_TO_RIGHT",
+   "crossfader": "direct hand trace (not layout-derived)"
+  },
   "repeat_spread_mm": 0.4,
   "repeat_pass": {
    "d1-play-toggle": [
@@ -54,6 +59,24 @@
     1723,
     1419,
     1793
+   ],
+   "d2-play-toggle": [
+    2627,
+    673,
+    2707,
+    753
+   ],
+   "d2-jog": [
+    2527,
+    953,
+    2987,
+    1413
+   ],
+   "ch2-trim": [
+    2077,
+    723,
+    2157,
+    803
    ]
   },
   "issue": "#10936",
@@ -193,12 +216,12 @@
   {
    "id": "d2-play-toggle",
    "px": [
-    2628,
+    2629,
     671,
-    2708,
+    2709,
     751
    ],
-   "x": 323.9,
+   "x": 324.0,
    "y": 21.3,
    "w": 10.3,
    "h": 10.3
@@ -206,12 +229,12 @@
   {
    "id": "d2-cue",
    "px": [
-    2828,
+    2829,
     671,
-    2908,
+    2909,
     751
    ],
-   "x": 349.3,
+   "x": 349.4,
    "y": 21.3,
    "w": 10.3,
    "h": 10.3
@@ -221,23 +244,23 @@
    "px": [
     1892,
     548,
-    1931,
+    1932,
     623
    ],
    "x": 230.4,
    "y": 5.7,
-   "w": 5.1,
+   "w": 5.2,
    "h": 9.7
   },
   {
    "id": "d2-beat-loop-1",
    "px": [
-    2948,
+    2949,
     541,
-    3028,
+    3029,
     621
    ],
-   "x": 364.5,
+   "x": 364.7,
    "y": 4.8,
    "w": 10.3,
    "h": 10.3
@@ -245,12 +268,12 @@
   {
    "id": "d2-beat-loop-4",
    "px": [
-    2828,
+    2829,
     541,
-    2908,
+    2909,
     621
    ],
-   "x": 349.3,
+   "x": 349.4,
    "y": 4.8,
    "w": 10.3,
    "h": 10.3
@@ -258,12 +281,12 @@
   {
    "id": "d2-beat-loop-8",
    "px": [
-    2708,
+    2709,
     541,
-    2788,
+    2789,
     621
    ],
-   "x": 334.0,
+   "x": 334.2,
    "y": 4.8,
    "w": 10.3,
    "h": 10.3
@@ -271,12 +294,12 @@
   {
    "id": "d2-beat-loop-16",
    "px": [
-    2588,
+    2589,
     541,
-    2668,
+    2669,
     621
    ],
-   "x": 318.8,
+   "x": 318.9,
    "y": 4.8,
    "w": 10.3,
    "h": 10.3
@@ -284,25 +307,25 @@
   {
    "id": "d2-pitch",
    "px": [
-    2288,
+    2289,
     701,
-    2358,
-    1402
+    2359,
+    1401
    ],
-   "x": 280.7,
+   "x": 280.8,
    "y": 25.2,
    "w": 9.0,
-   "h": 89.2
+   "h": 89.1
   },
   {
    "id": "d2-jog",
    "px": [
-    2528,
+    2529,
     951,
-    2988,
+    2989,
     1411
    ],
-   "x": 311.2,
+   "x": 311.3,
    "y": 56.9,
    "w": 58.6,
    "h": 58.6
@@ -310,12 +333,12 @@
   {
    "id": "d2-load-2",
    "px": [
-    2408,
+    2409,
     681,
-    2488,
+    2489,
     761
    ],
-   "x": 295.9,
+   "x": 296.0,
    "y": 22.6,
    "w": 10.3,
    "h": 10.3
@@ -401,25 +424,25 @@
   {
    "id": "ch2-ch-cue",
    "px": [
-    1938,
+    1939,
     531,
-    2008,
-    622
+    2009,
+    621
    ],
-   "x": 236.2,
+   "x": 236.3,
    "y": 3.6,
    "w": 9.0,
-   "h": 11.7
+   "h": 11.6
   },
   {
    "id": "ch2-trim",
    "px": [
-    2078,
+    2079,
     721,
-    2158,
+    2159,
     801
    ],
-   "x": 254.0,
+   "x": 254.1,
    "y": 27.7,
    "w": 10.3,
    "h": 10.3
@@ -427,12 +450,12 @@
   {
    "id": "ch2-eq-high",
    "px": [
-    2078,
+    2079,
     841,
-    2158,
+    2159,
     921
    ],
-   "x": 254.0,
+   "x": 254.1,
    "y": 42.9,
    "w": 10.3,
    "h": 10.3
@@ -440,12 +463,12 @@
   {
    "id": "ch2-eq-mid",
    "px": [
-    2078,
+    2079,
     961,
-    2158,
+    2159,
     1041
    ],
-   "x": 254.0,
+   "x": 254.1,
    "y": 58.2,
    "w": 10.3,
    "h": 10.3
@@ -453,12 +476,12 @@
   {
    "id": "ch2-eq-low",
    "px": [
-    2078,
+    2079,
     1081,
-    2158,
+    2159,
     1161
    ],
-   "x": 254.0,
+   "x": 254.1,
    "y": 73.4,
    "w": 10.3,
    "h": 10.3
@@ -466,25 +489,25 @@
   {
    "id": "ch2-fader",
    "px": [
-    1877,
+    1879,
     721,
-    1938,
+    1939,
     1401
    ],
-   "x": 228.5,
+   "x": 228.7,
    "y": 27.7,
-   "w": 7.9,
+   "w": 7.8,
    "h": 86.5
   },
   {
    "id": "crossfader",
    "px": [
-    1412,
+    937,
     1721,
-    1892,
+    1417,
     1791
    ],
-   "x": 169.4,
+   "x": 109.0,
    "y": 154.8,
    "w": 61.1,
    "h": 9.0

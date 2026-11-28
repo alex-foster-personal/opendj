@@ -20,6 +20,21 @@
 set -euo pipefail
 git clean -ffdx -e node_modules -e /.venv -e target
 
+# Persistent runners reuse the same .git directory across checkouts (`clean: false`).
+# A tree that once had submodules can leave .git/modules/ and a workspace
+# .gitmodules file behind after the branch drops them; actions/checkout then
+# runs `git submodule status` during sync and exits 128 on the orphan metadata.
+if ! git cat-file -e HEAD:.gitmodules 2>/dev/null; then
+  if [ -f .gitmodules ]; then
+    rm -f -- .gitmodules
+    echo "[ci-clean] removed stale .gitmodules (absent at HEAD)"
+  fi
+  if [ -d .git/modules ]; then
+    rm -rf -- .git/modules
+    echo "[ci-clean] removed stale .git/modules (absent at HEAD)"
+  fi
+fi
+
 # The linked odj-audio binaries in the kept target dir are runnable without a
 # build: apps/shared/odj_audio_binary.py falls back to the newest
 # apps/audio-engine/target/{release,debug}/odj-audio, so a job that never runs

@@ -9,7 +9,7 @@ hold for their lane: pure stdlib plus numpy, importable by pytest without a
 heavy dependency.
 
 MIREX WEIGHTED SCORE (1.0 / 0.5 / 0.3 / 0.2 / 0.0), ALLOWING DESCENDING FIFTHS.
-Issue #1584 and the round-0 brief (`(private path)/
+Issue #1584 and the round-0 brief (`private-path-redacted/
 nav1-key-r0.md`) both ask for "MIREX weighted (descending fifths allowed)".
 `weighted_score` below credits 0.5 for EITHER direction of the fifth
 (`(estimated_pc - reference_pc) % 12` in `{5, 7}`, same mode), which is the
@@ -31,8 +31,8 @@ against real mir_eval as a control and documents this one expected
 divergence rather than treating it as a bug.
 
 KSEA, PER THE S-KEY PAPER, CITED BY
-`(private path)
-:614-618` (NOT `(private path)`, which does not define it).
+`private-path-redacted
+:614-618` (NOT `private-path-redacted`, which does not define it).
 "Key Signature Estimation Accuracy": the mean, over scored fixtures, of a
 per-fixture score that ignores mode entirely -- 1.0 when the candidate's
 tonic pitch class matches the reference's exactly, 0.5 when it is a fifth
@@ -45,7 +45,7 @@ KSEA means, and gave materially different, incomparable numbers (Codex P1
 BLOCKING, PR #1620).
 
 THREE-BUCKET STRATIFICATION (spec section 5, "Agreement metric"; bucket
-definitions per `(private path)
+definitions per `private-path-redacted
 key-detection.md:698-710`). Every fixture whose bundle carries BOTH a
 rekordbox and a MIK reference is classified ONCE, by the relationship
 between those two references ALONE -- never by which key the candidate
@@ -58,7 +58,7 @@ answers, so the same reference pair lands in the same bucket for every arm:
     Only WITHIN this bucket does the candidate's answer get reported, as
     "sides with rekordbox" / "sides with MIK" / "sides with neither", NEVER
     as "correct" -- neither reference is truth
-    (`(private path)`: rekordbox scored
+    (`private-path-redacted`: rekordbox scored
     79.55, MIK 74.60, against GiantSteps, so both are themselves
     imperfect). A fixture the candidate never answered (omitted, failed, or
     filtered out by `_parse_candidate`) took no side at all, so it is
@@ -137,7 +137,7 @@ SCORER_VERSION = "1.0.0"
 
 KSEA_DEFINITION = (
     "KSEA (Key Signature Estimation Accuracy, per the S-KEY paper, cited in "
-    "(private path)"
+    "private-path-redacted"
     ":614-618): the mean, over scored fixtures, of a per-fixture score that "
     "ignores mode entirely -- 1.0 when the candidate's tonic pitch class "
     "matches the reference's exactly, 0.5 when it is a fifth above or "
@@ -247,7 +247,7 @@ def _parse_candidate(result: dict[str, Any] | None) -> canon.Key | None:
        not publish its best-of-24 guess as a finding; the same signal is
        named `no_tonal_center` end to end (`flags.TonalCenterFlag
        .no_tonal_center`, `LaneResult.reason="no_tonal_center"`,
-       `(private path)`'s own key-lane row). Checked
+       `private-path-redacted`'s own key-lane row). Checked
        separately from `key_confidence == 0.0` above: a flagged estimate's
        confidence can be any nonzero value below `flags.CONFIDENCE_
        THRESHOLD` (or above it with a thin margin), so it would otherwise
@@ -290,6 +290,34 @@ def _parse_candidate(result: dict[str, Any] | None) -> canon.Key | None:
     if parsed_camelot and parsed_open_key and parsed_camelot != parsed_open_key:
         return None
     return parsed_camelot or parsed_open_key
+
+
+def parity_key_status(result: dict[str, Any] | None) -> tuple[str, canon.Key | None]:
+    """Return ``(status, key)`` for parity's valid, absent, and invalid cases."""
+    if not isinstance(result, dict):
+        return "invalid", None
+    # An explicit absence is meaningful only when the producer actually
+    # reported it. Parser errors and the zero-confidence fallback must remain
+    # incomplete evidence even if a stale payload also carries the flag.
+    if result.get("error") or result.get("key_confidence") == 0.0:
+        return "invalid", None
+    if result.get("no_tonal_center") is True:
+        return "absent", None
+    if "no_tonal_center" in result and not isinstance(result["no_tonal_center"], bool):
+        return "invalid", None
+    parsed = _parse_candidate(result)
+    if parsed is None:
+        return "invalid", None
+    return "key", parsed
+
+
+def parity_keys_equal(left: dict[str, Any] | None, right: dict[str, Any] | None) -> bool:
+    """Compare sidecar keys after the lane's Camelot/Open Key canonicalizer."""
+    left_status, left_key = parity_key_status(left)
+    right_status, right_key = parity_key_status(right)
+    if left_status == right_status == "absent":
+        return True
+    return left_status == right_status == "key" and left_key == right_key
 
 
 _ReferenceMap = dict[str, canon.Key | None]
@@ -345,7 +373,7 @@ def _buckets(
     """AGREE/DISAGREE-RELATED/DISAGREE-UNRELATED, classified by the
     rekordbox/MIK pair's OWN relationship, never by the candidate's answer.
 
-    `(private path)
+    `private-path-redacted
     :698-710` defines DISAGREE-RELATED as "they differ by relative, parallel,
     or fifth" and DISAGREE-UNRELATED as "they differ by something MIREX
     would score 0.0" -- both properties of the rekordbox/MIK pair alone. An
@@ -398,7 +426,7 @@ def _buckets(
             "sides_with_neither": len(related_neither),
             # Rates, not just raw counts: the research doc's own worked
             # phrasing is "sides with MIK on X percent, with rekordbox on Y
-            # percent, with neither on Z percent" ((private path)
+            # percent, with neither on Z percent" (private-path-redacted
             # and-segmentation-sota-20260906-d-key-detection.md:702-705),
             # and its own verification discipline asks to "measure the size
             # of every bucket and report it every time" (:713-716). Named

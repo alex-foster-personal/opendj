@@ -80,7 +80,7 @@ test('every panel control builds a beat_fx command the dispatcher accepts and ru
 	const commands = [
 		m.panel.beatFxTargetCommand('master'),
 		m.panel.beatFxEffectCommand('echo'),
-		m.panel.beatFxBeatStepCommand(view.beats, -1),
+		m.panel.beatFxBeatStepCommand(view, -1),
 		m.panel.beatFxLevelCommand(0.3),
 		m.panel.beatFxQuantizeCommand(view),
 		m.panel.beatFxOnOffPress(view, m.panel.XPAD_IDLE).command
@@ -94,7 +94,11 @@ test('every panel control builds a beat_fx command the dispatcher accepts and ru
 		[after.target, after.level, after.quantize, after.enabled],
 		['master', 0.3, !view.quantize, !view.enabled]
 	);
-	assert.equal(m.panel.beatFxBeatStepCommand(16, 1), null, 'no step past 16 beats');
+	assert.equal(
+		m.panel.beatFxBeatStepCommand({ ...view, beats: 16, triplet: false }, 1),
+		null,
+		'no step past 16 beats'
+	);
 	assert.ok(m.panel.beatFxEffectOptions().some((o) => o.name === 'echo' && o.built));
 });
 

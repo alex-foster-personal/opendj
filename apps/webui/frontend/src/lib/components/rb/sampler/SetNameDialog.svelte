@@ -3,7 +3,7 @@
 	 * Name and describe a set (spec 7.4, mock `openSetModal`, EDGESAMP-11872l), opened by a
 	 * right-click on the top tab and placed beside it (476 + 10 px from the edge, 8 px down).
 	 * Save goes through the store's `nameSet` (PUT /api/v1/sampler/sets/{id}), which toasts
-	 * "Set named X"; an empty name or a refused save keeps the dialog open with the reason.
+	 * "Group named X"; an empty name or a refused save keeps the dialog open with the reason.
 	 * A pointer press anywhere else, Cancel or Esc closes it.
 	 */
 	import { onMount, untrack } from 'svelte';
@@ -30,7 +30,7 @@
 
 	async function save(): Promise<void> {
 		if (name.trim() === '') {
-			status = 'A set needs a name.';
+			status = 'A group needs a name.';
 			return;
 		}
 		saving = true;
@@ -50,7 +50,7 @@
 	class="pop"
 	role="dialog"
 	tabindex="-1"
-	aria-label="Name this set"
+	aria-label="Name this group"
 	style:top="8px"
 	style:right={edge === 'R' ? side : undefined}
 	style:left={edge === 'L' ? side : undefined}
@@ -60,7 +60,7 @@
 		if (ev.key === 'Escape') onclose();
 	}}
 >
-	<h3>Name this set</h3>
+	<h3>Name this group</h3>
 	<label class="lbl" for="sampler-set-name-{edge}">Name</label>
 	<input
 		id="sampler-set-name-{edge}"

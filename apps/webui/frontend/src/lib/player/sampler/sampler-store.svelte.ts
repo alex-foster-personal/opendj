@@ -1,5 +1,5 @@
 /**
- * Edge sampler UI store (spec `(private path)` 7.4, 10; issue #10784).
+ * Edge sampler UI store (spec `private-path-redacted` 7.4, 10; issue #10784).
  *
  * Owns the catalogue (ranked by the server's compat sort against the master deck), the
  * sets (server meta + computed layout), per-edge state (set, search, filters, results)
@@ -25,7 +25,9 @@
  */
 
 import { untrack } from 'svelte';
+import { createDeckTrackTally, playedTone, type PlayedTone } from './sampler-played';
 import { pushToast } from '$lib/stores.svelte';
+import { subscribeKind } from '$lib/api/events-bus';
 import { getDeckState } from '$lib/player/state.svelte';
 import { DECK_IDS } from '$lib/player/constants';
 import type { DeckId } from '$lib/rb/deck-id';
@@ -43,6 +45,7 @@ import {
 	postSamplerCapture,
 	putSamplerPin,
 	putSamplerSet,
+	samplerFailureText,
 	type FetchFn,
 	type SlotPatch
 } from './api-sampler';
@@ -56,6 +59,7 @@ import {
 	type SlotPhase
 } from './sampler-engine-seam';
 import { captureDeckLoop } from './sampler-capture';
+import { nextRevealHeld } from './sampler-reveal';
 import { residencyInputs } from './sampler-residency-feed';
 import { insertIntoSet, pageWrap, type SampleSet } from './sampler-sets';
 import {
@@ -139,7 +143,13 @@ export const sampler = $state({
 	engineReady: false,
 	drag: null as LoopDrag | null,
 	/** the slot a drop just saved, ringed for JUST_DROPPED_MS */
-	justDropped: null as string | null
+	justDropped: null as string | null,
+	/** Left Option is held as the reveal key (#14912); written by installSamplerRevealKey */
+	revealHeld: false,
+	/** session only, never saved: deck tracks gone by (each load counts once, when it first plays) */
+	tracksGoneBy: 0,
+	/** session only: slot id -> tracksGoneBy when it last played on the master */
+	played: {} as Record<string, number>
 });
 
 /** Lowercased search text per slot id, rebuilt on load and rename (one pass per keystroke). */
@@ -174,6 +184,19 @@ export const slotPhase = (id: string): SlotPhase =>
 export const slotPlayhead = (id: string): number | null =>
 	sampler.engineReady ? sharedSamplerEngine().playhead(id) : null;
 
+/** A live edit: the slot's sounding voice takes this mix now, before any save (EDGESAMP-16448). */
+export function mixSlotLive(id: string, vector: SamplerSlot['vector'], level: number): void {
+	if (sampler.engineReady) sharedSamplerEngine().mix(id, vector, level);
+}
+
+/** Post-level peak (linear) of the slot's sounding voice for the edit page meter; null when silent. */
+export const slotMeterPeak = (id: string): number | null =>
+	sampler.engineReady ? sharedSamplerEngine().meter(id) : null;
+
+/** How recently a slot played on the master this session (green, paler, red). */
+export const slotPlayedTone = (id: string): PlayedTone =>
+	playedTone(sampler.played[id], sampler.tracksGoneBy);
+
 /** The tabs an edge shows now: its set, or its page of search results. */
 export function edgeItems(edge: Edge): Array<SamplerSlot | null> {
 	const e = sampler.edges[edge];
@@ -192,7 +215,7 @@ export function edgeTitle(edge: Edge): { name: string; page: string; description
 	const st = sampler.sets[e.set];
 	return {
 		name: st?.name ?? 'No samples',
-		page: `set ${e.set + 1} / ${Math.max(1, sampler.sets.length)}`,
+		page: `group ${e.set + 1} / ${Math.max(1, sampler.sets.length)}`,
 		description: st?.description ?? ''
 	};
 }
@@ -317,13 +340,18 @@ export async function loadSampler(): Promise<void> {
 let _lastRankAt = -1e9;
 let _rerankTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Refetch the slot catalogue for the current master and relay out; rethrows on failure. */
+export async function refreshSamplerCatalogue(): Promise<void> {
+	sampler.slots = await _fetchCatalogue(sampler.master);
+	_lastRankAt = performance.now();
+	_indexHay();
+	_relayout();
+}
+
 async function _rerank(): Promise<void> {
 	_rerankTimer = null;
 	try {
-		sampler.slots = await _fetchCatalogue(sampler.master);
-		_lastRankAt = performance.now();
-		_indexHay();
-		_relayout();
+		await refreshSamplerCatalogue();
 	} catch (err) {
 		_toast('Edge sampler could not re-rank for the new master', err);
 	}
@@ -339,13 +367,64 @@ function _onMaster(next: NextOnlyRef | null): void {
 	);
 }
 
+let _hotCueKey: string | null = null;
+
+function _onHotCuesChanged(key: string): void {
+	const first = _hotCueKey === null;
+	_hotCueKey = key;
+	if (first || !sampler.loaded) return;
+	void refreshSamplerCatalogue()
+		.catch((err) => _toast('Edge sampler could not pick up the changed hot cues', err))
+		.catch(() => undefined); // toasted above
+}
+
+/** The engine says the slot listing changed (PERF-15705: a launch's kept catalogue was revalidated
+ * and differed, or a slot was renamed, captured or deleted anywhere, an agent included): list again. */
+export function relistSamplerOnChange(): void {
+	if (!sampler.loaded) return;
+	void refreshSamplerCatalogue()
+		.catch((err) => _toast('Edge sampler could not pick up the changed slots', err))
+		.catch(() => undefined); // toasted above
+}
+
 /** Start the store: load, then follow the master. Returns the teardown. */
 export function startSampler(): () => void {
 	void loadSampler().catch(() => undefined); // toasted inside
+	const stopSamplerEvents = subscribeKind('sampler', relistSamplerOnChange);
 	const stop = $effect.root(() => {
 		$effect(() => {
 			const ref = masterRef();
 			untrack(() => _onMaster(ref));
+		});
+		// A hot cue saved or cleared on any deck adds or drops a loop hot cue slot: refetch.
+		$effect(() => {
+			const revisions = DECK_IDS.map((d) => JSON.stringify(getDeckState(d).hot_cue_revisions));
+			untrack(() => _onHotCuesChanged(revisions.join('|')));
+		});
+		// Played marks (item 3): count deck tracks as they first play, stamp slots that play.
+		const tally = createDeckTrackTally();
+		$effect(() => {
+			for (const d of DECK_IDS) {
+				const st = getDeckState(d);
+				tally.observe(d, {
+					stableId: st.stable_id,
+					loadGeneration: st.load_generation,
+					playing: st.playing
+				});
+			}
+			const n = tally.count;
+			untrack(() => {
+				if (sampler.tracksGoneBy !== n) sampler.tracksGoneBy = n;
+			});
+		});
+		$effect(() => {
+			const now = sampler.tracksGoneBy;
+			const sounding = sampler.slots
+				.map((s) => s.slot_id)
+				.filter((id) => slotPhase(id) === 'playing');
+			untrack(() => {
+				for (const id of sounding) if (sampler.played[id] !== now) sampler.played[id] = now;
+			});
 		});
 		// Residency (#10782): a wake, sleep, intent, flip, relayout or pin hands the engine a new view.
 		$effect(() => {
@@ -357,8 +436,36 @@ export function startSampler(): () => void {
 	});
 	return () => {
 		stop();
+		stopSamplerEvents();
+		_hotCueKey = null;
 		if (_rerankTimer !== null) clearTimeout(_rerankTimer);
 		_rerankTimer = null;
+	};
+}
+
+type KeyTarget = Pick<Window, 'addEventListener' | 'removeEventListener'>;
+
+/**
+ * Track Left Option as the reveal key (#14912) on `target`. Listens in the capture phase and
+ * never claims the key, so the technically-working reveal and Right Option's large library
+ * still see it. A lost window focus releases it. Returns the teardown.
+ */
+export function installSamplerRevealKey(target: KeyTarget = window): () => void {
+	const onKey = (e: KeyboardEvent): void => {
+		const next = nextRevealHeld(sampler.revealHeld, e.type === 'keyup' ? 'keyup' : 'keydown', e);
+		if (next !== sampler.revealHeld) sampler.revealHeld = next;
+	};
+	const onBlur = (): void => {
+		sampler.revealHeld = false;
+	};
+	target.addEventListener('keydown', onKey, { capture: true });
+	target.addEventListener('keyup', onKey, { capture: true });
+	target.addEventListener('blur', onBlur);
+	return () => {
+		target.removeEventListener('keydown', onKey, { capture: true });
+		target.removeEventListener('keyup', onKey, { capture: true });
+		target.removeEventListener('blur', onBlur);
+		sampler.revealHeld = false;
 	};
 }
 
@@ -479,9 +586,15 @@ function _putSlot(next: SamplerSlot): void {
 }
 
 /** Save a slot's name, description or settings at once; rolls back with a toast on failure. */
+/** Keep the slot and let a sounding voice follow its new settings (a loop set to play once ends after its pass). */
+function _putSlotAndRetune(slot: SamplerSlot): void {
+	_putSlot(slot);
+	if (sampler.engineReady) sharedSamplerEngine().retune(slot);
+}
+
 export async function updateSlot(id: string, patch: SlotPatch): Promise<SamplerSlot> {
 	try {
-		return await patchWithRollback(_getSlot, _putSlot, id, patch, (sid, p) =>
+		return await patchWithRollback(_getSlot, _putSlotAndRetune, id, patch, (sid, p) =>
 			patchSamplerSlot(sid, p, _fetch)
 		);
 	} catch (err) {
@@ -492,7 +605,7 @@ export async function updateSlot(id: string, patch: SlotPatch): Promise<SamplerS
 /** Name and describe a set (PUT /sets/{id}), keeping its saved layout. */
 export async function nameSet(setId: string, name: string, description: string): Promise<void> {
 	const clean = name.trim();
-	if (clean === '') throw new Error('A set needs a name');
+	if (clean === '') throw new Error('A group needs a name');
 	const st = sampler.sets.find((s) => s.id === setId);
 	if (st === undefined) throw new Error(`nameSet: no set ${setId}`);
 	const meta = sampler.metas.find((m) => m.id === setId);
@@ -505,9 +618,9 @@ export async function nameSet(setId: string, name: string, description: string):
 		sampler.metas = [...sampler.metas.filter((m) => m.id !== setId), saved];
 		st.name = saved.name;
 		st.description = saved.description;
-		pushToast(`Set named ${saved.name}`);
+		pushToast(`Group named ${saved.name}`);
 	} catch (err) {
-		_toast('Set name not saved', err);
+		_toast('Group name not saved', err);
 	}
 }
 
@@ -516,7 +629,7 @@ export async function nameSet(setId: string, name: string, description: string):
 /** The set a drop on an empty catalogue lands in. */
 const _firstSet = (): SampleSet<SamplerSlot> => ({
 	id: 'set-1',
-	name: 'Set 1',
+	name: 'Group 1',
 	description: '',
 	items: []
 });
@@ -562,7 +675,7 @@ export async function captureToSet(
 		sampler.metas = [...sampler.metas.filter((m) => !saved.some((x) => x.id === m.id)), ...saved];
 	} catch (err) {
 		await loadSampler();
-		_toast('Loop saved, but its place in the set was not', err);
+		_toast('Loop saved, but its place in the group was not', err);
 	}
 	sampler.slots = [...sampler.slots, slot];
 	_hay.set(slot.slot_id, haystack(toSearchable(slot, true)));
@@ -613,13 +726,16 @@ export async function endLoopDrag(
 	}
 	const e = sampler.edges[at.edge];
 	if (e.results !== null) {
-		pushToast('Not saved: clear the search first, then drop it into a set', 'warn');
+		pushToast('Not saved: clear the search first, then drop it into a group', 'warn');
 		return null;
 	}
 	return captureToSet(d.deck, e.set, at.index);
 }
 
 //----- engine wrappers (every rejection is a toast)
+
+/** The name a failure toast gives: the tab's name, else the track id. */
+const _trackName = (slot: SamplerSlot): string => displayName(slot) || slot.stable_id;
 
 /** Play or stop a slot on the master; with no engine it stays not-playing and an error toasts. */
 export async function fireSlot(slot: SamplerSlot): Promise<void> {
@@ -629,7 +745,7 @@ export async function fireSlot(slot: SamplerSlot): Promise<void> {
 	try {
 		await sharedSamplerEngine().toggle(slot);
 	} catch (err) {
-		pushToast(`Could not play ${displayName(slot)}: ${String(err)}`, 'error', undefined, err);
+		pushToast(samplerFailureText('play', _trackName(slot), err), 'error', undefined, err);
 	} finally {
 		// A gate key let go while its clip loaded: the voice has started by now, so stop it.
 		const releasedEarly = gatePress && _gatePresses.get(id) === true;
@@ -673,6 +789,6 @@ export function togglePreview(slot: SamplerSlot, previewing: boolean): Promise<v
 	return sharedSamplerEngine()
 		.preview(slot)
 		.catch((err: unknown) =>
-			pushToast(`Could not preview ${displayName(slot)}: ${String(err)}`, 'error', undefined, err)
+			pushToast(samplerFailureText('preview', _trackName(slot), err), 'error', undefined, err)
 		);
 }

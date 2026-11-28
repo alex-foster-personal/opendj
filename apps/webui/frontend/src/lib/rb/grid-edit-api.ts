@@ -12,7 +12,13 @@
  */
 
 import { refetchAnlzCacheEntry } from '$lib/components/rb/wave/anlz-cache.svelte';
-import { gridEditUnavailableReason, type AnlzData, type GridEditIntent } from './grid-edit';
+import {
+	currentGridEdit,
+	gridBpmWriteUnavailableReason,
+	gridEditUnavailableReason,
+	type AnlzData,
+	type GridEditIntent
+} from './grid-edit';
 import {
 	createEventRefresher,
 	createGridEditQueue,
@@ -20,7 +26,7 @@ import {
 	type GridEditPorts,
 	type GridEditQueue
 } from './grid-edit-queue';
-import { nudgeGridEdit, resetGridEditPart, undoGridEdit } from './beatgrid-fallback-api';
+import { nudgeGridEdit, putGridEditBpm, resetGridEditPart, undoGridEdit } from './beatgrid-fallback-api';
 import { isUsbTrackId } from './track-source';
 
 /** Re-read the track's `/anlz` so every deck holding it moves onto the edited
@@ -66,4 +72,30 @@ export async function runGridEdit(
 		throw new Error(`grid edit: ${unavailable ?? 'deck not ready'}`);
 	}
 	await gridEditQueue().submit(stableId, anlz.beatgrid.source, intent, guard);
+}
+
+/** Issue #10118: store a tapped BPM as the track's grid BPM, keeping the grid
+ * line nearest `anchorT` (served seconds, the playhead) in place. The same PUT
+ * as `opendj track grid-edit <id> bpm <bpm> <anchor_t>`; it keeps the edit in
+ * force's offset and shift so only the tempo changes. Rejects with why the
+ * grid cannot take it, or with the engine's refusal. */
+export async function putTappedGridBpm(
+	stableId: string | null,
+	anlz: AnlzData | null,
+	bpm: number,
+	anchorT: number
+): Promise<void> {
+	const unavailable = gridBpmWriteUnavailableReason(
+		stableId, anlz, stableId !== null && isUsbTrackId(stableId)
+	);
+	if (unavailable !== null || stableId === null || anlz === null) {
+		throw new Error(`grid edit: ${unavailable ?? 'deck not ready'}`);
+	}
+	const edit = currentGridEdit(anlz);
+	await putGridEditBpm(stableId, anlz.beatgrid.source, {
+		offset_ms: edit?.offset_ms ?? 0,
+		beat_shift: edit?.beat_shift ?? 0,
+		bpm,
+		anchor_t: anchorT
+	});
 }

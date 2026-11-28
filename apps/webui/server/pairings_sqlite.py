@@ -381,10 +381,40 @@ def delete_http_pairing(
         )
 
 
+def update_http_pairing_notes(
+    conn: sqlite3.Connection,
+    pairing_id: str,
+    notes: str | None,
+    *,
+    expected_etag: str,
+    writer: StateWriter,
+    updated_at: str,
+) -> Pairing:
+    """CAS-replace one HTTP pairing's notes; the graph edge follows only when owned."""
+    from .etag import compute_etag, strip_quotes
+
+    ensure_http_pairings_table(conn)
+    row = conn.execute(
+        f"SELECT {_SELECT_HTTP} FROM http_pairings WHERE pairing_id=?",
+        (pairing_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError(f"pairing not found: {pairing_id}")
+    existing = _row_to_pairing(row)
+    current = compute_etag(existing.pairing_id, existing.updated_at)
+    if strip_quotes(current) != strip_quotes(expected_etag):
+        raise ConflictError(
+            current={"pairing_id": existing.pairing_id, "updated_at": existing.updated_at},
+            etag=current,
+        )
+    return _upsert_row(conn, replace(existing, notes=notes, updated_at=updated_at), writer)
+
+
 __all__ = [
     "count_http_pairings",
     "create_http_pairing",
     "delete_http_pairing",
     "ensure_http_pairings_table",
     "list_http_pairings",
+    "update_http_pairing_notes",
 ]

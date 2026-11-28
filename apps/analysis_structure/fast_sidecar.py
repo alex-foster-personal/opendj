@@ -34,7 +34,6 @@ hit: the old cut is never served for a file nobody can compare it with.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import math
@@ -47,7 +46,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from ._beatgrid import downbeats_from_beats
+from ._beatgrid import downbeats_from_beats, grid_digest
 from ._io import atomic_write_json, utc_now_iso_seconds
 from .fast_segment import PRODUCER, PRODUCER_VERSION, segment
 from .pipeline import cache_dir
@@ -91,11 +90,6 @@ def downbeats_of(payload: dict[str, Any]) -> list[float]:
     return downbeats_from_beats(grid.get("beats") or ())
 
 
-def grid_digest(downbeats: list[float]) -> str:
-    text = ",".join(f"{t:.3f}" for t in downbeats)
-    return hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
-
-
 class CacheUnreadable(Exception):
     """The sidecar file exists but cannot be read: a storage fault, not a miss."""
 
@@ -111,7 +105,14 @@ def _quarantine(path: Path, why: str) -> None:
     log.error("own-fast cache %s is corrupt (%s); quarantined as %s", path, why, kept.name)
 
 
-def _load(data_dir: Path, stable_id: str) -> dict[str, Any] | None:
+def _report_corrupt(path: Path, why: str, *, quarantine_corrupt: bool) -> None:
+    if quarantine_corrupt:
+        _quarantine(path, why)
+    else:
+        log.error("own-fast cache %s is corrupt (%s); left in place", path, why)
+
+
+def _load(data_dir: Path, stable_id: str, *, quarantine_corrupt: bool = True) -> dict[str, Any] | None:
     """The cached doc, or None when there is none for this producer schema.
 
     - absent, or an older ``structure-fast/*`` schema: a miss, recomputed.
@@ -121,7 +122,9 @@ def _load(data_dir: Path, stable_id: str) -> dict[str, Any] | None:
       current-schema doc ``_doc_problem`` rejects: another track's id, no
       status, ok without sections): moved
       aside by ``_quarantine`` and logged as an error, then a miss, so the
-      evidence survives and the track still heals on recompute.
+      evidence survives and the track still heals on recompute. A read-only
+      inventory may set ``quarantine_corrupt=False`` to log and return the
+      miss without changing the cache directory.
     """
     path = fast_path(data_dir, stable_id)
     try:
@@ -130,21 +133,26 @@ def _load(data_dir: Path, stable_id: str) -> dict[str, Any] | None:
         return None
     except OSError as exc:
         raise CacheUnreadable(f"{path}: {exc}") from exc
+    except UnicodeError as exc:
+        _report_corrupt(path, f"not UTF-8: {exc}", quarantine_corrupt=quarantine_corrupt)
+        return None
     try:
         doc = json.loads(text)
     except ValueError as exc:
-        _quarantine(path, f"not JSON: {exc}")
+        why = f"not JSON: {exc}"
+        _report_corrupt(path, why, quarantine_corrupt=quarantine_corrupt)
         return None
     schema = doc.get("schema") if isinstance(doc, dict) else None
     if not isinstance(schema, str) or not schema.startswith("structure-fast/"):
-        _quarantine(path, f"not a structure-fast doc (schema {schema!r})")
+        why = f"not a structure-fast doc (schema {schema!r})"
+        _report_corrupt(path, why, quarantine_corrupt=quarantine_corrupt)
         return None
     if schema != SCHEMA:
         log.info("own-fast cache %s is %s, not %s: recomputing", path, schema, SCHEMA)
         return None
     problem = _doc_problem(doc, stable_id)
     if problem is not None:
-        _quarantine(path, problem)
+        _report_corrupt(path, problem, quarantine_corrupt=quarantine_corrupt)
         return None
     return doc
 
@@ -204,7 +212,7 @@ def _ok_doc_problem(doc: dict[str, Any]) -> str | None:
     return None
 
 
-def _doc_problem(doc: dict[str, Any], stable_id: str) -> str | None:
+def _doc_problem(doc: dict[str, Any], stable_id: str) -> str | None:  # noqa: PLR0911
     """Why a current-schema doc cannot be served for ``stable_id``, or None when it can."""
     if doc.get("stable_id") != stable_id:
         return f"stable_id {doc.get('stable_id')!r} is not {stable_id!r}"

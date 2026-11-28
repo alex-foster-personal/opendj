@@ -6,7 +6,7 @@ lyrics-eval corpora with no ``manifest.json``, so the app's strict loader
 (``apps/stems/artifacts.py``) cannot see them - stems on disk,
 lost to the product. Registration here = write a schema-v3 ``roformer2``
 bundle under the production RoFormer root (``PRODUCTION_ROFORMER_STEMS_DIR``,
-on disk ``(private path)/<stable_id>/`` today) that
+on disk ``private-path-redacted/<stable_id>/`` today) that
 ``stem_roots()`` already searches, and then RE-LOAD it with the
 strict loader as a self-check. Nothing is registered that the app cannot
 actually read back.
@@ -55,7 +55,13 @@ from apps.shared.paths import DATA_DIR, STATE_DB, STATE_DIR
 from apps.shared.state import db as state_db_mod
 from apps.shared.state import sync_stamp
 from apps.stems.artifacts import PRODUCTION_ROFORMER_STEMS_DIR, load_stem_bundle
-from apps.stems.bundle_lock import readers_held_off, remove_staging, store_writer_lock
+from apps.stems.bundle_lock import (
+    is_shared_store_bundle,
+    publish_bundle,
+    readers_held_off,
+    remove_staging,
+    store_writer_lock,
+)
 
 if TYPE_CHECKING:
     from apps.cloud.asset_store import AssetS3Client
@@ -67,7 +73,7 @@ REGISTRABLE_CORPORA = ("crate", "own-crate", "oltf", "batch1", "batch2")
 TRACKS_JSON_CORPORA = ("crate", "batch1", "batch2")
 STEM_ASSET_KIND = "stem_bundle"
 
-#-----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -96,11 +102,20 @@ class SweepReport:
 def _probe_audio(path: Path) -> AudioProbe:
     out = subprocess.run(
         [
-            "ffprobe", "-v", "error", "-select_streams", "a:0",
-            "-show_entries", "stream=sample_rate,channels,duration_ts,time_base",
-            "-of", "json", str(path),
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,channels,duration_ts,time_base",
+            "-of",
+            "json",
+            str(path),
         ],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     stream = json.loads(out)["streams"][0]
     sample_rate = int(stream["sample_rate"])
@@ -126,25 +141,17 @@ def _push_bundle_parts(
     for path in _bundle_push_paths(bundle_dir, manifest):
         pushed = asset_store.push_asset(cfg, s3, path)
         if not asset_store.object_exists(cfg, s3, pushed.content_hash):
-            raise HydrationError(
-                f"{STEM_ASSET_KIND} {stable_id!r} pushed {path.name} but HEAD "
-                "does not find it"
-            )
+            raise HydrationError(f"{STEM_ASSET_KIND} {stable_id!r} pushed {path.name} but HEAD does not find it")
 
 
 def _stem_push_wanted(conn: sqlite3.Connection, stable_id: str) -> bool:
     """Resolve the stem_bundle policy: True to push, False when excluded, raise on stream."""
     machine_id = sync_stamp.ensure_local_machine(conn)
-    resolution = hydration_core.resolve_policy(
-        conn, stable_id, machine_id, asset_kind=STEM_ASSET_KIND
-    )
+    resolution = hydration_core.resolve_policy(conn, stable_id, machine_id, asset_kind=STEM_ASSET_KIND)
     if resolution.mode == "excluded":
         return False
     if resolution.mode == "stream":
-        raise HydrationError(
-            f"policy mode 'stream' is not supported for {STEM_ASSET_KIND}; "
-            "use pinned or cached"
-        )
+        raise HydrationError(f"policy mode 'stream' is not supported for {STEM_ASSET_KIND}; use pinned or cached")
     if resolution.mode not in ("pinned", "cached"):
         raise AssertionError(f"unhandled policy mode {resolution.mode!r}")
     return True
@@ -222,7 +229,7 @@ def _push_bundle_parts_via_hub(
         )
 
 
-#-----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -257,6 +264,18 @@ def _publish_staged(tmp_dir: Path, out_dir: Path) -> None:
     bundle this call then removes (Sol on #6820). A failed rename removes the
     staging dir, so no partial bundle is left behind.
     """
+    if is_shared_store_bundle(out_dir):
+
+        def require_absent() -> None:
+            if out_dir.exists():
+                raise FileExistsError(f"bundle already exists: {out_dir}")
+
+        try:
+            publish_bundle(out_dir, staged_dir=tmp_dir, before_commit=require_absent)
+        except BaseException:
+            remove_staging(tmp_dir, "RoFormer staging directory")
+            raise
+        return
     with store_writer_lock(out_dir), readers_held_off(out_dir):
         try:
             tmp_dir.rename(out_dir)
@@ -282,12 +301,8 @@ def _resolve_register_pair_storage(
 ) -> RegisterPairStorage:
     if any(value is not None for value in (root, s3, cfg, conn)):
         if storage is not None:
-            raise TypeError(
-                "register_pair accepts storage= or legacy storage keywords, not both"
-            )
-        return RegisterPairStorage(
-            root=root or PRODUCTION_ROFORMER_STEMS_DIR, s3=s3, cfg=cfg, conn=conn
-        )
+            raise TypeError("register_pair accepts storage= or legacy storage keywords, not both")
+        return RegisterPairStorage(root=root or PRODUCTION_ROFORMER_STEMS_DIR, s3=s3, cfg=cfg, conn=conn)
     return _storage_for_register_pair(storage, root)
 
 
@@ -297,9 +312,7 @@ def _validate_register_pair_parts(
     instrumental: Path,
 ) -> tuple[AudioProbe, AudioProbe]:
     if vocals.suffix.lower() != instrumental.suffix.lower():
-        raise ValueError(
-            f"{stable_id}: parts mix codecs ({vocals.suffix} vs {instrumental.suffix})"
-        )
+        raise ValueError(f"{stable_id}: parts mix codecs ({vocals.suffix} vs {instrumental.suffix})")
     voc_probe, ins_probe = _probe_audio(vocals), _probe_audio(instrumental)
     if (voc_probe.sample_rate, voc_probe.channels) != (
         ins_probe.sample_rate,
@@ -331,13 +344,8 @@ def _write_verified_register_pair(
     try:
         shutil.copy2(vocals, tmp_dir / manifest["files"]["vocals"])
         shutil.copy2(instrumental, tmp_dir / manifest["files"]["instrumental"])
-        manifest["files_sha256"] = {
-            part: sha256_file_hex(tmp_dir / rel)
-            for part, rel in manifest["files"].items()
-        }
-        (tmp_dir / "manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
+        manifest["files_sha256"] = {part: sha256_file_hex(tmp_dir / rel) for part, rel in manifest["files"].items()}
+        (tmp_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     except BaseException:
         remove_staging(tmp_dir, "RoFormer staging directory")
         raise
@@ -404,9 +412,7 @@ def _register_pair_push_route(
             ) from exc
         return target
     if got_s3 is None or got_cfg is None:
-        raise HydrationError(
-            "cloudsync mode is 'cloud' but no S3 client was supplied for stem push"
-        )
+        raise HydrationError("cloudsync mode is 'cloud' but no S3 client was supplied for stem push")
     return got_s3, got_cfg
 
 
@@ -433,14 +439,13 @@ def register_pair(
     s3 = store.s3
     cfg = store.cfg
     conn = store.conn
-    voc_probe, ins_probe = _validate_register_pair_parts(
-        stable_id, vocals, instrumental
-    )
+    voc_probe, ins_probe = _validate_register_pair_parts(stable_id, vocals, instrumental)
     src = Path(source_path)
     manifest: dict = {
         "schema_version": 3,
         "stable_id": stable_id,
         "layout": "roformer2",
+        "codec": vocals.suffix.lower().lstrip("."),
         "model": {"name": model_name, "version": model_version},
         "source": {
             "path": source_path,
@@ -456,16 +461,12 @@ def register_pair(
             "frame_count": min(voc_probe.frame_count, ins_probe.frame_count),
         },
     }
-    out_dir = _write_verified_register_pair(
-        root, stable_id, vocals, instrumental, manifest
-    )
-    _push_register_pair_if_cloud(
-        out_dir, manifest, s3=s3, cfg=cfg, conn=conn, hub=store.hub, data_dir=store.data_dir
-    )
+    out_dir = _write_verified_register_pair(root, stable_id, vocals, instrumental, manifest)
+    _push_register_pair_if_cloud(out_dir, manifest, s3=s3, cfg=cfg, conn=conn, hub=store.hub, data_dir=store.data_dir)
     return out_dir
 
 
-#-----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # corpus sweep
 
 
@@ -482,9 +483,7 @@ def _corpus_pairs(stems_dir: Path) -> dict[str, tuple[Path, Path]]:
 
 def _tracks_json_stable_ids(corpus: str) -> dict[str, tuple[str, str]]:
     """corpus track_id -> (stable_id, real source path) from tracks.json."""
-    rows = json.loads(
-        (LYRICS_EVAL_DIR / corpus / "tracks.json").read_text(encoding="utf-8")
-    )
+    rows = json.loads((LYRICS_EVAL_DIR / corpus / "tracks.json").read_text(encoding="utf-8"))
     return {
         r["track_id"]: (r["stable_id"], r.get("path") or r.get("source_path") or "unknown")
         for r in rows
@@ -500,8 +499,7 @@ def _vendor_stable_ids(vendor_ids: list[str], db_path: Path = STATE_DB) -> dict[
     try:
         marks = ",".join("?" for _ in vendor_ids)
         rows = conn.execute(
-            "SELECT vendor_id, stable_id FROM track_vendor_ids "
-            f"WHERE vendor = 'rekordbox' AND vendor_id IN ({marks})",
+            f"SELECT vendor_id, stable_id FROM track_vendor_ids WHERE vendor = 'rekordbox' AND vendor_id IN ({marks})",
             vendor_ids,
         ).fetchall()
     finally:
@@ -525,8 +523,7 @@ def _meta_model(stems_dir: Path, key: str) -> tuple[str, str, str]:
 def sweep_corpus(corpus: str, *, write: bool, root: Path = PRODUCTION_ROFORMER_STEMS_DIR) -> SweepReport:
     if corpus not in REGISTRABLE_CORPORA:
         raise SystemExit(
-            f"[ERROR] corpus {corpus!r} not registrable (novox is bench-only); "
-            f"choose from {REGISTRABLE_CORPORA}"
+            f"[ERROR] corpus {corpus!r} not registrable (novox is bench-only); choose from {REGISTRABLE_CORPORA}"
         )
     stems_dir = LYRICS_EVAL_DIR / corpus / "stems"
     if not stems_dir.is_dir():
@@ -545,7 +542,8 @@ def sweep_corpus(corpus: str, *, write: bool, root: Path = PRODUCTION_ROFORMER_S
         resolved = ident.get(key)
         if resolved is None:
             report.unjoinable[key] = (
-                "no stable_id in tracks.json" if corpus in TRACKS_JSON_CORPORA
+                "no stable_id in tracks.json"
+                if corpus in TRACKS_JSON_CORPORA
                 else "rekordbox vendor id not in track_vendor_ids"
             )
             continue
@@ -560,9 +558,13 @@ def sweep_corpus(corpus: str, *, write: bool, root: Path = PRODUCTION_ROFORMER_S
             continue
         try:
             register_pair(
-                stable_id=stable_id, vocals=voc, instrumental=ins,
-                model_name=model_name, model_version=model_version,
-                source_path=source_path, storage=RegisterPairStorage(root=root),
+                stable_id=stable_id,
+                vocals=voc,
+                instrumental=ins,
+                model_name=model_name,
+                model_version=model_version,
+                source_path=source_path,
+                storage=RegisterPairStorage(root=root),
             )
             report.registered.append(stable_id)
         except (ValueError, subprocess.CalledProcessError, OSError, HydrationError) as exc:

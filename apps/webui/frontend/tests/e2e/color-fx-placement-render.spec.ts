@@ -156,6 +156,7 @@ async function render(page: Page, opts: RenderOpts): Promise<number[][]> {
 			const filterLpWet = gain(0);
 			const filterHpWet = gain(0);
 			const colorBus = gain(1);
+			const dryGate = gain(1);
 			const cue = gain(opts.cueOn ? 1 : 0);
 			const fader = gain(opts.faderStart);
 			const xf = gain(1);
@@ -166,8 +167,9 @@ async function render(page: Page, opts: RenderOpts): Promise<number[][]> {
 			filterLp.connect(filterLpWet);
 			filterHp.connect(filterHpWet);
 			for (const branch of [filterDry, filterLpWet, filterHpWet]) branch.connect(colorBus);
-			colorBus.connect(cue).connect(cueSum);
-			colorBus.connect(fader).connect(xf).connect(masterGain);
+			colorBus.connect(dryGate);
+			dryGate.connect(cue).connect(cueSum);
+			dryGate.connect(fader).connect(xf).connect(masterGain);
 
 			// The production splice. The control hands it xf as "the fader", so
 			// the returns land past the real fader.
@@ -180,6 +182,7 @@ async function render(page: Page, opts: RenderOpts): Promise<number[][]> {
 					filterLpWet,
 					filterHpWet,
 					colorBus,
+					dryGate,
 					cue,
 					fader: opts.postFader ? xf : fader
 				},

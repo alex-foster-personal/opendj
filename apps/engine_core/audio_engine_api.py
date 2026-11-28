@@ -24,10 +24,13 @@ from pydantic import BaseModel, Field
 from apps.engine_core.audio_engine import AudioEngineError, AudioEngineSupervisor
 from apps.engine_core.audio_engine_load import EngineGrid, grid_from_anlz, load_command
 from apps.shared import runtime_policy
+from apps.stems.artifacts import StemArtifactError, StemBundleNotFoundError
+from apps.stems.shadow_part import resolve_shadow_part_path
 from apps.webui.server import rb_vendor
 from apps.webui.server.backend import StateBackend
 from apps.webui.server.deps import get_read_state
 from apps.webui.server.routes.rb_assets import get_track_anlz
+from apps.webui.server.routes.stems_bundle import _stem_roots
 
 AUDIO_ENGINE_PATH: str = "/api/v1/audio-engine"
 SUPERVISOR_STATE_ATTR: str = "audio_engine"
@@ -80,6 +83,30 @@ class AudioEngineLoadOut(BaseModel):
     bpm: float | None
     #: Why the engine got no grid, when it got none.
     beatgrid_missing: str | None
+
+
+class AudioEngineShadowPartIn(BaseModel):
+    stable_id: str = Field(min_length=1)
+    part: str = Field(min_length=1)
+
+
+class AudioEngineShadowPartOut(BaseModel):
+    stable_id: str
+    part: str
+    path: str
+
+
+def _resolve_audio_engine_shadow_part(
+    body: AudioEngineShadowPartIn,
+    request: Request,
+) -> AudioEngineShadowPartOut:
+    try:
+        path = resolve_shadow_part_path(body.stable_id, body.part, roots=_stem_roots(request))
+    except StemBundleNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except StemArtifactError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return AudioEngineShadowPartOut(stable_id=body.stable_id, part=body.part, path=str(path))
 
 
 def add_audio_engine_routes(app: FastAPI, supervisor: AudioEngineSupervisor) -> None:
@@ -172,6 +199,17 @@ def add_audio_engine_routes(app: FastAPI, supervisor: AudioEngineSupervisor) -> 
             bpm=grid.bpm,
             beatgrid_missing=grid.missing_reason,
         )
+
+    app.post(
+        f"{AUDIO_ENGINE_PATH}/shadow-part",
+        response_model=AudioEngineShadowPartOut,
+        tags=["audio-engine"],
+        name="audio_engine_shadow_part",
+        responses={
+            status.HTTP_404_NOT_FOUND: {"description": "bundle or part missing"},
+            status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "invalid part or bundle"},
+        },
+    )(_resolve_audio_engine_shadow_part)
 
     @app.post(
         f"{AUDIO_ENGINE_PATH}/stop",

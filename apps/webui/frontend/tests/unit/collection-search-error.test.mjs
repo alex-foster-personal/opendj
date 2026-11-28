@@ -1,7 +1,11 @@
-// Whole-collection search failure empty-state (issue #2449, LIBMX-05).
+// Whole-collection search failure empty-state (issue #2449, LIBMX-06).
 // - [if] a whole-collection search fails at the network/API layer [then] the
 //   empty-state message says the search failed, not that nothing matched
 // - [if] the failed-search message is shown [then] it offers a retry action
+// Retry lifecycle (issue #13021, SEARCH-NAV-14736, spec 0523c01d section Retry affordance):
+// - [if] a whole-collection search fails [then] the persistent error state is visible
+// - [if] Retry search is invoked [then] the stale failure state clears while the request is in flight
+// - [if] the retry succeeds with zero rows [then] the normal no-results state replaces the failure state
 
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
@@ -23,6 +27,18 @@ function stripComments(src) {
 	return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 }
 
+/** Mirrors BrowserPanel settled-only whole-collection empty copy (pin 02717d4ea496). */
+function settledWholeCollectionEmpty(pane, visibleCount, collectionSearchEmptyMessage) {
+	if (pane.loading || pane.searching) return null;
+	return collectionSearchEmptyMessage(pane.search_error, visibleCount);
+}
+
+/** Mirrors _searchWholeCollection retry start: searching before the clear. */
+function applyRetryStart(pane) {
+	pane.searching = true;
+	pane.search_error = null;
+}
+
 let contract;
 
 before(async () => {
@@ -42,6 +58,64 @@ test('collectionSearchEmptyMessage distinguishes failure from zero hits', () => 
 	assert.doesNotMatch(
 		collectionSearchEmptyMessage('TypeError: Failed to fetch', 0),
 		/no tracks match/i
+	);
+});
+
+test('[if] empty playlist or in-list filter has zero rows [then] empty copy is not a search failure', () => {
+	const { collectionSearchEmptyMessage } = contract;
+	const emptyPlaylist = collectionSearchEmptyMessage(null, 0);
+	const inListFilterZeroRows = collectionSearchEmptyMessage(null, 0);
+
+	assert.equal(emptyPlaylist, 'no tracks match the search');
+	assert.equal(inListFilterZeroRows, 'no tracks match the search');
+	assert.doesNotMatch(emptyPlaylist, /search failed:/i);
+	assert.doesNotMatch(inListFilterZeroRows, /search failed:/i);
+});
+
+// REQ: SEARCH-NAV-14736
+test('[if] a whole-collection search fails [then] persistent error state is visible', () => {
+	const { collectionSearchEmptyMessage, createPaneStore } = contract;
+	const pane = createPaneStore();
+	pane.search_error = 'TypeError: Failed to fetch';
+	pane.search_results = [];
+	pane.searching = false;
+
+	assert.equal(
+		settledWholeCollectionEmpty(pane, 0, collectionSearchEmptyMessage),
+		'search failed: TypeError: Failed to fetch'
+	);
+});
+
+// REQ: SEARCH-NAV-14736
+test('[if] Retry search is invoked [then] stale failure clears while in flight', () => {
+	const { collectionSearchEmptyMessage, createPaneStore } = contract;
+	const pane = createPaneStore();
+	pane.search_error = 'TypeError: Failed to fetch';
+	pane.search_results = [];
+	applyRetryStart(pane);
+
+	assert.equal(pane.search_error, null);
+	assert.equal(pane.searching, true);
+	assert.equal(
+		settledWholeCollectionEmpty(pane, 0, collectionSearchEmptyMessage),
+		null,
+		'settled empty-state must not show stale failure under the searching overlay'
+	);
+});
+
+// REQ: SEARCH-NAV-14736
+test('[if] retry succeeds with zero rows [then] no-results replaces failure', () => {
+	const { collectionSearchEmptyMessage, createPaneStore } = contract;
+	const pane = createPaneStore();
+	applyRetryStart(pane);
+	pane.searching = false;
+	pane.search_results = [];
+	pane.search_total = 0;
+
+	assert.equal(pane.search_error, null);
+	assert.equal(
+		settledWholeCollectionEmpty(pane, 0, collectionSearchEmptyMessage),
+		'no tracks match the search'
 	);
 });
 
@@ -71,8 +145,8 @@ test('BrowserPanel persists search_error on failed whole-collection search', () 
 
 	assert.match(
 		src,
-		/active\.search_error\s*=\s*null/,
-		'non-empty search start clears search_error'
+		/active\.searching\s*=\s*true;[\s\S]*active\.search_error\s*=\s*null/,
+		'retry start sets searching before clearing search_error'
 	);
 	assert.match(
 		src,
@@ -99,6 +173,21 @@ test('BrowserPanel persists search_error on failed whole-collection search', () 
 		src,
 		/if\s*\(\s*pane\.loading\s*\|\|\s*pane\.searching\s*\)\s*return\s*null/,
 		'empty-state still yields while loading or searching'
+	);
+});
+
+test('[if] BrowserPanel source is scanned [then] onemptyretry requires wholeCollectionActive and search_error else undefined', () => {
+	const src = stripComments(readFileSync(browserPanelPath, 'utf8'));
+
+	assert.match(
+		src,
+		/onemptyretry=\{[\s\S]*wholeCollectionActive\s*&&\s*pane\.search_error\s*!==\s*null[\s\S]*\?\s*\(\)\s*=>\s*void\s+_searchWholeCollection\(pane,\s*pane\.search\)[\s\S]*:\s*undefined/,
+		'onemptyretry is the whole-collection search-error ternary with undefined false branch'
+	);
+	assert.doesNotMatch(
+		src,
+		/onemptyretry=\{\s*\(\)\s*=>/,
+		'onemptyretry must not be an unconditional handler (empty playlist / filter must get undefined)'
 	);
 });
 

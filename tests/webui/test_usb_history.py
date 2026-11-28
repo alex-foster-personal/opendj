@@ -182,6 +182,71 @@ def test_get_volumes_merge_vendor_name_on_uuid(
     assert row["mount_path"] == "/Volumes/OTHER"
 
 
+def _configured_app(state_db_path: str, data_dir: Path) -> TestClient:
+    """Build a daemon TestClient with USB simulation and no injected data_dir."""
+    app = create_app(
+        backend=InMemoryBackend(),
+        state_db_path=state_db_path,
+        bind_host="127.0.0.1",
+        hostname="test-host",
+        mount_frontend=False,
+    )
+    app.state.feature_flags = load_flags(data_dir)
+    app.state.usb_simulation_enabled = True
+    return TestClient(app)
+
+
+@pytest.mark.requirement("USB-11999")
+@pytest.mark.parametrize("state_rel", ["state/state.db", "library.db"], ids=["nested", "flat"])
+def test_get_volumes_merge_vendor_name_after_daemon_restart(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state_rel: str,
+) -> None:
+    """[if] daemon restarts with same state DB [then] GET loads vendor history, [else stop]."""
+    monkeypatch.delenv("MDT_BUILD_PROFILE", raising=False)
+    monkeypatch.delenv("MDT_FEATURE_FLAGS_FILE", raising=False)
+    data_dir = tmp_path / "data"
+    state_db_path = data_dir / state_rel
+    state_db_path.parent.mkdir(parents=True, exist_ok=True)
+    label = "Rekordbox Gig Stick"
+    _write_rb_master(
+        data_dir / "master.plain.db",
+        device_id="7",
+        label=label,
+        volume_uuid=_STICK_UUID,
+    )
+    state_db_str = str(state_db_path)
+
+    with _configured_app(state_db_str, data_dir):
+        pass
+
+    live = usb_mod.UsbVolume(
+        id=f"vol:{_STICK_UUID}",
+        name="UNTITLED",
+        mount_path="/Volumes/OTHER",
+        kind="music",
+        role="usb_stick",
+    )
+    discovery = usb_mod.UsbDiscovery(
+        volumes_root=Path("/Volumes"),
+        diskutil_command="/usr/sbin/diskutil",
+    )
+    monkeypatch.setattr(usb_mod, "_system_discovery", lambda **_: discovery)
+    monkeypatch.setattr(usb_mod, "_scan_volumes", lambda **_: [live])
+
+    with _configured_app(state_db_str, data_dir) as client:
+        assert not hasattr(client.app.state, "data_dir")
+        response = client.get("/api/v1/usb/volumes")
+        assert response.status_code == 200
+        row = response.json()["volumes"][0]
+        assert row["name"] == label
+        assert row["vendor_name"] == label
+        assert row["vendor_source"] == "rekordbox"
+        assert row["id"] == f"vol:{_STICK_UUID}"
+        assert row["mount_path"] == "/Volumes/OTHER"
+
+
 def test_load_vendor_history_swallows_unreadable_master(tmp_path: Path) -> None:
     """[if] rekordbox db is unreadable [then] history is empty without raising [else stop]."""
     bad = tmp_path / "master.plain.db"

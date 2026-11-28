@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 607048,
+  "measured_with_pr": 608006,
+  "sha": "8c0f6f9bff",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15801 (AAC set recording quality) grows the other-lazy surface; measured +958 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

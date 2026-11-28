@@ -3,7 +3,7 @@
  * hover card that pins open on click.
  *
  * Regression lines:
- * - if perfReadoutRows does not return one row per compact readout, in display order, then broken
+ * - if perfReadoutRows does not return one row per diagnostic, in display order, then broken
  * - if any row has an empty name or explainer, then the house numeric-readout rule is broken
  * - if a row invents a value instead of passing the live text through (-- stays --), then broken
  * - if a compact .perf-meter span carries its own title again, then the per-item tooltip is back
@@ -42,7 +42,7 @@ export function assertRowModel(rows) {
 	assert.deepEqual(
 		rows.map((r) => r.key),
 		['hz', 'cache', 'waveform', 'memory'],
-		'one row per compact readout, in display order'
+		'one row per diagnostic, in display order'
 	);
 	for (const row of rows) {
 		assert.ok(row.name.trim().length > 0, `${row.key} has no name`);
@@ -75,12 +75,14 @@ test('the memory explainer describes the page plus the engine and sidecar proces
 	assert.match(memory.explainer, /this page/);
 	assert.match(memory.explainer, /engine and sidecar processes/);
 	assert.match(memory.explainer, /judge this page alone/);
+	assert.match(memory.explainer, /background analysis workers/);
+	assert.match(memory.explainer, /Import analysis can raise this number/);
 	assert.doesNotMatch(memory.explainer, /held by the app/);
 });
 
 test('mutation: a dropped row or a blank explainer makes the row check fail', () => {
 	const rows = card.perfReadoutRows(LIVE);
-	assert.throws(() => assertRowModel(rows.slice(0, 3)), /one row per compact readout/);
+	assert.throws(() => assertRowModel(rows.slice(0, 3)), /one row per diagnostic/);
 	const blank = rows.map((r) => (r.key === 'cache' ? { ...r, explainer: '  ' } : r));
 	assert.throws(() => assertRowModel(blank), /cache has no explainer/);
 });
@@ -137,14 +139,15 @@ function compactButton(src) {
 export function assertNoPerItemTooltips(src) {
 	const button = compactButton(src);
 	const spans = button.match(/<span\b[^>]*class="perf-meter[^"]*"[^>]*>/g) ?? [];
-	assert.equal(spans.length, 4, 'expected four compact readouts in one container');
+	assert.equal(spans.length, 3, 'expected three compact readouts in one container');
+	assert.doesNotMatch(button, /memory-mb|memoryText/, 'memory belongs in the details card');
 	for (const span of spans) {
 		assert.doesNotMatch(span, /\btitle=/, `per-item tooltip is back: ${span}`);
 	}
 	assert.doesNotMatch(button, /\btitle=/, 'the shared container must not carry a native title either');
 }
 
-test('the four readouts share one container and none carries a per-item title', () => {
+test('the three compact readouts share one container and none carries a per-item title', () => {
 	assertNoPerItemTooltips(readFileSync(PERF_METERS, 'utf8'));
 });
 
@@ -158,6 +161,7 @@ test('mutation: restoring a per-item title makes the tooltip check fail', () => 
 test('the container is a keyboard-reachable pin toggle wired to one card', () => {
 	const src = readFileSync(PERF_METERS, 'utf8');
 	const button = compactButton(src);
+	assert.match(button, /aria-label="Performance details including memory"/);
 	assert.match(button, /aria-expanded=\{cardOpen\}/);
 	assert.match(button, /aria-controls="perf-meters-panel"/);
 	assert.match(button, /data-custom-tip=""/, 'tells the single-hover layer this control draws its own hover');
@@ -184,4 +188,19 @@ test('readPerfReadoutRows returns the registered card rows, and null once unregi
 test('PerfMeters registers its live readoutRows as the agent row source', () => {
 	const src = readFileSync(PERF_METERS, 'utf8');
 	assert.match(src, /setPerfReadoutRowsSource\(\(\) => readoutRows\)/);
+});
+
+test('the registered memory diagnostic stays live with the compact card closed', () => {
+	let memoryText = '7295M';
+	const unregister = card.setPerfReadoutRowsSource(() => card.perfReadoutRows({ ...LIVE, memoryText }));
+	try {
+		assert.equal(card.isPerfCardOpen(card.PERF_CARD_CLOSED), false);
+		assert.equal(card.readPerfReadoutRows().find((row) => row.key === 'memory').value, '7295M');
+		memoryText = '302M';
+		assert.equal(card.readPerfReadoutRows().find((row) => row.key === 'memory').value, '302M');
+		memoryText = '--';
+		assert.equal(card.readPerfReadoutRows().find((row) => row.key === 'memory').value, '--');
+	} finally {
+		unregister();
+	}
 });

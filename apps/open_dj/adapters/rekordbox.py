@@ -157,7 +157,7 @@ def _rb_updated_at_to_utc(rb_id: str, raw_updated_at: datetime | None) -> dateti
     zone, so both instants of that repeated hour already arrive here as
     the identical naive value with ``fold=0`` -- the information is lost
     upstream, before this function runs, and no correctness here can
-    recover it. See ``(private path)``'s
+    recover it. See ``private-path-redacted``'s
     ``TestAutumnDstFoldHourIsAnUpstreamPyrekordboxLimitation`` for the
     live-verified proof and the one-hour-per-year, per-install exposure
     this leaves.

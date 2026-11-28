@@ -70,7 +70,7 @@ def test_clean_render_scores_high_with_every_core_factor_measured() -> None:
     assert result.score is not None and result.score >= CLEAN_FLOOR, (
         "if the clean render scores low then M penalizes good transitions"
     )
-    assert result.scorer_version == SCORER_VERSION == "0.12.0"
+    assert result.scorer_version == SCORER_VERSION == "0.14.0"
     for name in BAND_FACTORS:
         assert name in result.factors and result.factors[name] >= 0.95
     assert result.metrics["band_handover"] == "plan_step"
@@ -713,7 +713,7 @@ def test_a_bass_free_solo_reports_bass_overlap_unknown() -> None:
         assert "bass_overlap" not in result.factors
         assert "bass_both_full_beats" not in result.metrics
         assert result.measured.k == 6 and result.measured.n == 7
-        assert result.scorer_version == SCORER_VERSION == "0.12.0"
+        assert result.scorer_version == SCORER_VERSION == "0.14.0"
         assert result.score is not None
     pile = _score(Mutation(in_low_unheld=True))
     assert "bass_overlap" in pile.factors and pile.metrics["bass_both_full_beats"] >= 8
@@ -893,3 +893,18 @@ def test_a_plan_without_seams_still_scans_the_overlap() -> None:
     result = score_render(mix, out_deck, in_deck, thin)
     assert "seam_clicks" in result.factors
     assert result.metrics["overlap_clicks"] >= 1
+
+
+def test_one_synthetic_plan_rendered_and_scored_twice_serializes_identically() -> None:
+    """[if] one synthetic plan is rendered and scored twice from the same sample rate and fixture inputs [then] the two
+    serialized score payloads (metrics, factors, vetoes, measured, unknown reasons, score) are identical, [else stop]."""
+    import json
+
+    first, second = render(), render()
+    assert first[3].sample_rate == second[3].sample_rate
+    for a, b in zip(first[:3], second[:3], strict=True):
+        assert np.array_equal(a, b), "if the fixture renders differently then the score cannot be compared"
+    payloads = [json.dumps(score_render(*run).to_json(), sort_keys=True) for run in (first, second)]
+    assert payloads[0] == payloads[1], "if a rescore drifts then a cached candidate disagrees with its own rerun"
+    payload = json.loads(payloads[0])
+    assert payload["score"] is not None and payload["metrics"] and payload["factors"] and payload["unknown"]

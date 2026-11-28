@@ -14,15 +14,29 @@ before(async () => {
 });
 
 after(() => {
+	autoRec.resetSetAutoRecSession();
 	globalThis.fetch = originalFetch;
 });
 
-function installFetch({ active = false } = {}) {
+function installFetch({ active = false, continuePending = null, autoStart = true } = {}) {
 	startPosts = 0;
 	globalThis.fetch = async (request) => {
 		const url = request.url;
+		if (url.endsWith('/api/v1/flags')) {
+			// Synthesized dependency payload: this suite exercises auto-REC, not flag loading.
+			return Response.json({ flags: [], build_profile: 'full', sandboxed: false });
+		}
+		if (url.endsWith('/api/sets/recorder/auto')) {
+			return Response.json({ silence_stop_min: null });
+		}
 		if (url.endsWith('/api/sets/recorder/remembered-input')) {
 			return new Response(JSON.stringify({ remembered: { kind: 'master', name: null } }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			});
+		}
+		if (url.endsWith('/api/sets/recorder/auto-start')) {
+			return new Response(JSON.stringify({ enabled: autoStart }), {
 				status: 200,
 				headers: { 'content-type': 'application/json' }
 			});
@@ -36,7 +50,8 @@ function installFetch({ active = false } = {}) {
 					owned: true,
 					recoverable: false,
 					capture: active ? 'recording' : 'none',
-					capture_source: 'master'
+					capture_source: 'master',
+					continue_pending: continuePending
 				}),
 				{ status: 200, headers: { 'content-type': 'application/json' } }
 			);
@@ -111,5 +126,59 @@ test('a build with auto-REC switched off starts nothing on first play', async ()
 		startPosts,
 		0,
 		'if a switched-off build starts REC then shared e2e engines collect stalled recordings'
+	);
+});
+
+// SETREC-15677: a restart never starts a recording by itself.
+test('a recording a restart closed blocks the first-play start until it is answered', async () => {
+	autoRec.resetSetAutoRecSession();
+	autoRec.setSetAutoRecEnabledForTest(true);
+	installFetch({
+		continuePending: {
+			session_id: '2026-11-16T22-40-09',
+			interrupted_at: '2026-11-16T23:15:32.396+00:00'
+		}
+	});
+	autoRec.maybeStartAutoRecOnFirstPlay();
+	await tick();
+	await tick();
+	assert.equal(
+		startPosts,
+		0,
+		'if first play starts REC while the continue question waits then a restart records by itself'
+	);
+	assert.equal(
+		autoRec.autoRecSessionConsumed(),
+		false,
+		'if the blocked play consumes auto-REC then a later first play never records'
+	);
+});
+
+test('an agent switching first-play REC off starts nothing', async () => {
+	autoRec.resetSetAutoRecSession();
+	autoRec.setSetAutoRecEnabledForTest(true);
+	installFetch({ autoStart: false });
+	autoRec.maybeStartAutoRecOnFirstPlay();
+	await tick();
+	await tick();
+	assert.equal(
+		startPosts,
+		0,
+		'if first play starts REC with the switch off then the agent route is ignored'
+	);
+});
+
+test('the plays a session restore makes never start a recording', async () => {
+	autoRec.resetSetAutoRecSession();
+	autoRec.setSetAutoRecEnabledForTest(true);
+	installFetch();
+	autoRec.consumeAutoRecForSessionRestore();
+	autoRec.maybeStartAutoRecOnFirstPlay();
+	await tick();
+	await tick();
+	assert.equal(
+		startPosts,
+		0,
+		'if a restore Resume click starts REC then the first-play start fires on a restore'
 	);
 });

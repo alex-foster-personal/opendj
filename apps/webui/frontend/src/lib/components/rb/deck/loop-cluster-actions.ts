@@ -8,8 +8,18 @@
  */
 import type { AnlzBeat } from '$lib/rb/anlz-types';
 import type { DeckState } from '$lib/rb/deck-state-types';
-import { beatSyncInertTip, deckHasPhaseCapableBeatGrid } from '$lib/player/grid-features';
+import {
+	GRID_PENDING_TIP,
+	beatSyncInertTip,
+	deckHasPhaseCapableBeatGrid,
+	ownBeatgridPending
+} from '$lib/player/grid-features';
 import { beatLoopFitsWithinDuration, resizedLoopRangeMs } from '$lib/player/transport/loops';
+import {
+	BPM_ESTIMATE_TIP,
+	canEstimateBeatLoop,
+	planBeatLoop
+} from '$lib/player/transport/beat-loop-plan';
 
 /** Which side of the loop stays fixed while resizing, from click modifiers:
  * plain click keeps loop-in fixed (existing behaviour), shift-click keeps
@@ -34,18 +44,35 @@ export function reapplyEngageArgs(args: {
 	deck: DeckState;
 	gridBeats: readonly AnlzBeat[];
 	beatLength: number;
+	allowEstimate?: boolean;
 }): { beats: number; startMs?: number } | null {
-	const { anchor, deck, gridBeats, beatLength } = args;
-	if (deck.loop === null) return null;
-	if (anchor === 'start' || deck.duration_ms === null) {
-		// Resize a live loop keeping its in point.
-		return { beats: beatLength, startMs: deck.loop.in_ms };
-	}
+	const { anchor, deck, gridBeats, beatLength, allowEstimate = true } = args;
+	if (deck.loop === null || deck.duration_ms === null) return null;
 	try {
-		const range = resizedLoopRangeMs(gridBeats, deck.loop, beatLength, anchor, deck.duration_ms);
-		return { beats: beatLength, startMs: range.in_ms };
+		let startMs = deck.loop.in_ms;
+		if (anchor !== 'start') {
+			if (canEstimateBeatLoop(deck, allowEstimate)) {
+				const estimate = planBeatLoop(deck, beatLength, 0, allowEstimate);
+				if (estimate.kind === 'refused') return null;
+				const span = estimate.range.out_ms - estimate.range.in_ms;
+				startMs =
+					anchor === 'end'
+						? deck.loop.out_ms - span
+						: (deck.loop.in_ms + deck.loop.out_ms - span) / 2;
+			} else {
+				startMs = resizedLoopRangeMs(
+					gridBeats,
+					deck.loop,
+					beatLength,
+					anchor,
+					deck.duration_ms
+				).in_ms;
+			}
+		}
+		const plan = planBeatLoop(deck, beatLength, startMs, allowEstimate);
+		if (plan.kind === 'refused' || plan.range.out_ms > deck.duration_ms) return null;
+		return { beats: beatLength, startMs };
 	} catch {
-		// Not enough grid either side to split this anchor at this length.
 		return null;
 	}
 }
@@ -81,13 +108,31 @@ export function canChooseInterval(args: {
 	engaged: boolean;
 	engagedIntervalLength: number | null;
 	gridBeats: readonly AnlzBeat[];
+	allowEstimate?: boolean;
 }): boolean {
-	const { n, pending, deck, engaged, engagedIntervalLength, gridBeats } = args;
-	if (pending || deck.stable_id === null || deck.duration_ms === null) return false;
+	const {
+		n,
+		pending,
+		deck,
+		engaged,
+		engagedIntervalLength,
+		gridBeats,
+		allowEstimate = true
+	} = args;
+	if (pending || deck.stable_id === null) return false;
 	if (engagedIntervalLength === n) return true;
-	if (!deckHasPhaseCapableBeatGrid(deck)) return false;
 	const startMs = engaged && deck.loop !== null ? deck.loop.in_ms : undefined;
-	return beatLoopFitsWithinDuration(gridBeats, deck.position_ms, n, deck.duration_ms, startMs);
+	const plan = planBeatLoop(deck, n, startMs, allowEstimate);
+	if (plan.kind === 'refused' || deck.duration_ms === null) return false;
+	return plan.kind === 'bpm-estimate'
+		? plan.range.out_ms <= deck.duration_ms
+		: beatLoopFitsWithinDuration(
+				gridBeats,
+				deck.position_ms,
+				n,
+				deck.duration_ms,
+				plan.range.in_ms
+			);
 }
 
 export function intervalChoiceTip(args: {
@@ -97,10 +142,26 @@ export function intervalChoiceTip(args: {
 	gridBeatCount: number;
 	engagedIntervalLength: number | null;
 	canChoose: boolean;
+	allowEstimate?: boolean;
 }): string {
-	const { n, pending, deck, gridBeatCount, engagedIntervalLength, canChoose } = args;
+	const {
+		n,
+		pending,
+		deck,
+		gridBeatCount,
+		engagedIntervalLength,
+		canChoose,
+		allowEstimate = true
+	} = args;
 	if (pending) return 'deck command pending';
 	if (deck.stable_id === null) return 'no track loaded';
+	if (engagedIntervalLength === n && canChoose) return 'exit loop';
+	if (canEstimateBeatLoop(deck, allowEstimate)) {
+		return canChoose
+			? `loop ${n} beats - ${BPM_ESTIMATE_TIP}`
+			: `${n} estimated beats do not fit from here`;
+	}
+	if (gridBeatCount === 0 && ownBeatgridPending(deck.anlz)) return GRID_PENDING_TIP;
 	if (gridBeatCount === 0) return 'track has no beatgrid - beat loop unavailable';
 	if (!deckHasPhaseCapableBeatGrid(deck)) return beatSyncInertTip(deck);
 	if (!canChoose) return `${n} beatgrid beats do not fit from here`;
@@ -112,10 +173,17 @@ export function loopDisabledTip(args: {
 	pending: boolean;
 	deck: DeckState;
 	beatLength: number;
+	allowEstimate?: boolean;
 }): string {
-	const { pending, deck, beatLength } = args;
+	const { pending, deck, beatLength, allowEstimate = true } = args;
 	if (pending) return 'deck command pending';
 	if (deck.stable_id === null) return 'no track loaded';
+	if (canEstimateBeatLoop(deck, allowEstimate)) {
+		return planBeatLoop(deck, beatLength, undefined, allowEstimate).kind === 'refused'
+			? `${beatLength} estimated beats do not fit from here`
+			: BPM_ESTIMATE_TIP;
+	}
+	if (ownBeatgridPending(deck.anlz)) return GRID_PENDING_TIP;
 	if (deck.anlz === null || deck.anlz.beatgrid.beats.length === 0) {
 		return 'track has no beatgrid - beat loop unavailable';
 	}

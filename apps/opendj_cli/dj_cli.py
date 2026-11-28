@@ -53,6 +53,8 @@ from apps.opendj_cli import (
     EXIT_NO_PAGE,
     EXIT_UNCONFIRMED,
     dj_pair_cli,
+    dj_pairing_cli,
+    dj_reorder_cli,
     dj_try_cli,
     dj_why_cli,
 )
@@ -144,13 +146,22 @@ def _parser() -> _Parser:
         help="the saved transition for two tracks; see opendj dj pair-transition --help",
         add_help=False,
     )
+    tools.add_parser("pairing", help="list, add or remove track pairings; see opendj dj pairing --help", add_help=False)
+    tools.add_parser("reorder", help="preview or apply a PLAY IT reorder; see opendj dj reorder --help", add_help=False)
+    tools.add_parser(
+        "score-order", help="score a track order through PLAY IT; see opendj dj score-order --help", add_help=False
+    )
     tools.add_parser("why", help="why AutoPlay chose its last track; see opendj dj why --help", add_help=False)
     tools.add_parser(
         "verdict", help="good, meh or bad on the transition that ran; see opendj dj verdict --help", add_help=False
     )
     tools.add_parser("autoplay-decision", help="AutoPlay's next decision: its window, track and plan")
+    tools.add_parser(
+        "autoplay-health",
+        help="Auto DJ's health: on, armed, next track, last error, last fallback, decks' remaining time",
+    )
     tools.add_parser("autoplay-decide", help="have AutoPlay decide now rather than at its target")
-    amend = tools.add_parser("amend", help="abort, finish_now or extend a scheduled plan")
+    amend = tools.add_parser("amend", help="abort, finish_now, extend or hold a scheduled plan")
     amend.add_argument("plan_id")
     amend.add_argument("action", choices=AMEND_ACTIONS)
     amend.add_argument("--bars", type=int)
@@ -197,6 +208,7 @@ _NO_ARGUMENT_CALLS: dict[str, Callable[[DjService], dict[str, Any]]] = {
     "state": DjService.mix_state,
     "styles": DjService.styles,
     "autoplay-decision": DjService.autoplay_decision,
+    "autoplay-health": DjService.autoplay_health,
     "autoplay-decide": DjService.autoplay_decide_now,
 }
 
@@ -280,6 +292,9 @@ def _show_set(planned: SetPlan, view: str) -> int:
 _OWN_PARSERS: dict[str, Callable[[Sequence[str], Path | None], int]] = {
     "try": lambda rest, lock: dj_try_cli.run(rest[1:], lock=lock),
     "pair-transition": lambda rest, lock: dj_pair_cli.run(rest[1:], lock=lock),
+    "pairing": lambda rest, lock: dj_pairing_cli.run(rest[1:], lock=lock),
+    "reorder": lambda rest, lock: dj_reorder_cli.run_reorder(rest[1:], lock=lock),
+    "score-order": lambda rest, lock: dj_reorder_cli.run_score_order(rest[1:], lock=lock),
     "why": lambda rest, lock: dj_why_cli.run(rest, lock=lock),
     "verdict": lambda rest, lock: dj_why_cli.run(rest, lock=lock),
 }
@@ -292,7 +307,7 @@ def run(
     service_factory: Callable[[Path | None], DjService] | None = None,
 ) -> int:
     """Run one ``opendj dj`` tool; ``service_factory`` is the tests' seam."""
-    # try, pair-transition, why and verdict have their own parsers (try: options plus pick/undo actions).
+    # try, pair-transition, pairing, why and verdict have their own parsers (try: options plus pick/undo actions).
     if rest and rest[0] in _OWN_PARSERS:
         return _OWN_PARSERS[rest[0]](rest, lock)
     try:

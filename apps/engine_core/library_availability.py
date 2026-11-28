@@ -44,9 +44,11 @@ from apps.engine_core.library_availability_rounds import (
     Phase,  # noqa: F401
     _FullProbeRequest,
     _RoundCursor,  # noqa: F401
+    mounted_volumes,
 )
 from apps.engine_core.library_availability_stamp import _AvailabilityResolverStamp
 from apps.mik import availability as avail
+from apps.shared import listing_contention
 from apps.shared.scan_mass_missing import MassMissingError
 from apps.shared.state import db as state_db
 
@@ -82,6 +84,10 @@ class LibraryAvailabilityWorker(_AvailabilityResolverStamp):
         self._status = AvailabilityWorkerStatus()
         self._keyset_cursor = ""
         self._scan_awaiting_volume = False
+        #: The volumes mounted when the awaiting-volume scan last read to its end; while
+        #: the same volumes are mounted those rows are not re-probed (PERF-MON16 round 2).
+        #: None = sweep them again (start, path-map change, full probe).
+        self._awaiting_rest_volumes: frozenset[tuple[str, int]] | None = None
         #: The ORIGINAL present count when the current sweep began (the
         #: first capped round after the worker last had nothing pending),
         #: not recomputed every round -- see `_drain_once`'s LIBM-41
@@ -152,6 +158,7 @@ class LibraryAvailabilityWorker(_AvailabilityResolverStamp):
                 self._full_probe = _FullProbeRequest(
                     allow_mass_missing=allow_mass_missing
                 )
+                self._awaiting_rest_volumes = None
             if self._status.phase in {"idle", "complete", "refused", "failed"}:
                 self._status.phase = "queued"
                 self._status.complete = False
@@ -184,13 +191,21 @@ class LibraryAvailabilityWorker(_AvailabilityResolverStamp):
         return state_db.open_rw(self._state_db_path)
 
     def _count_pending(self) -> int:
+        """Rows a round would probe now: awaiting-volume rows only while the mounted volumes changed."""
         if not self._state_db_path.is_file():
             return 0
         conn = self._open_conn()
         try:
-            return self._status_counts_from_conn(conn)["pending"]
+            counts = self._status_counts_from_conn(conn)
         finally:
             conn.close()
+        with self._lock:
+            resting_on = self._awaiting_rest_volumes
+        if resting_on is not None and resting_on == mounted_volumes(self._volumes_root):
+            # unknown and stale are disjoint and hold every pending row that is not
+            # pending only because it awaits a volume.
+            return counts["unknown"] + counts["stale"]
+        return counts["pending"]
 
     def _read_status_counts(self) -> dict[str, int]:
         if not self._state_db_path.is_file():
@@ -326,6 +341,7 @@ class LibraryAvailabilityWorker(_AvailabilityResolverStamp):
                     )
                     if fingerprint_changed:
                         self._resolver_invalidate_due = True
+                        self._awaiting_rest_volumes = None
                     # A full probe, priority ids taken back after a locked
                     # round, a resolver-stamp reset that could not commit,
                     # or a path map this worker has not stamped yet are
@@ -346,6 +362,8 @@ class LibraryAvailabilityWorker(_AvailabilityResolverStamp):
                 continue
             self._wake.clear()
             if self._stop.is_set():
+                break
+            if not listing_contention.wait_for_clearance(stop=self._stop):
                 break
             try:
                 self._drain_once()

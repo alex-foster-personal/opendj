@@ -14,3 +14,18 @@ export function gutterTrackTitle(title: string): string {
 	const stripped = title.replace(MIK_KEY_PREFIX, '');
 	return stripped.length > 0 ? stripped : title;
 }
+
+/** What the gutter names a loaded deck by: its title, else its file name, else a marker. */
+export type DeckSummaryTitle = { text: string; fallback: boolean };
+
+/** Name a loaded deck for the gutter even before (or without) a title tag. */
+export function deckSummaryTitle(
+	title: string | null,
+	sourcePath: string | null
+): DeckSummaryTitle {
+	if (title !== null && title.trim().length > 0) return { text: title, fallback: false };
+	const base = sourcePath === null ? '' : (sourcePath.split(/[\\/]/).pop() ?? '');
+	const stem = base.replace(/\.[^.]+$/, '');
+	const name = stem.length > 0 ? stem : base;
+	return { text: name.length > 0 ? name : 'Untitled', fallback: true };
+}

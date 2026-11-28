@@ -13,11 +13,17 @@ import createFetchClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from '../api-types';
 
 import { API_BASE } from './base';
+import { noteEngineAnswered } from './engine-heard';
 import { apiErrorFrom } from './errors';
 
 const _throwApiError: Middleware = {
 	async onResponse({ response }) {
-		if (response.ok) return undefined;
+		// HEALTH-16486: only a success is evidence. A 5xx can be the dev proxy
+		// with no engine behind it, or the health route's own state.db timeout.
+		if (response.ok) {
+			noteEngineAnswered(Date.now());
+			return undefined;
+		}
 		throw await apiErrorFrom(response);
 	}
 };

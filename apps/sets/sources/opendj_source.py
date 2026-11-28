@@ -34,7 +34,7 @@ decides what earns a history item. Each source then emits one
 For Open DJ we ARE the upstream, so the judgement would be ours -- and
 this source deliberately declines to make it at capture time.
 
-``(private path)`` measured 3678 real
+``private-path-redacted`` measured 3678 real
 dwell gaps across 127 rekordbox sessions and found the distribution has
 **no trough**: a flat, thin shelf below 60s that climbs monotonically
 into a broad mode at 120-240s, with every sub-60s bucket inside about
@@ -114,7 +114,7 @@ SOURCE_NAME = "opendj_decks"
 #: a set records which filter default was current when it was captured.
 #:
 #: 60s rather than the original 30s on the measured evidence in
-#: (private path): it is where the flat
+#: private-path-redacted: it is where the flat
 #: sub-60s shelf gives way to the mix mode, and it sits below p10 (77s)
 #: so it stays clear of the main distribution. It is a shoulder, not a
 #: trough, so it is an adjustable default and never a calibrated constant.
@@ -337,7 +337,7 @@ class OpenDjDeckSource:
             "note": (
                 "Open DJ own deck. Row written on first audible second; "
                 "audible_s/played_fraction are VALUES, not a gate. Filter "
-                "at read time -- see (private path)/"
+                "at read time -- see private-path-redacted/"
                 "set-dwell-threshold-analysis.md"
             ),
         }

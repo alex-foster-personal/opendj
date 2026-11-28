@@ -1,4 +1,4 @@
-"""KEYB-11711 agent parity for tempo step and pitch-range cycle keys."""
+"""KEYB-11711 and DECKCTL-16903 agent parity for tempo step and pitch-range cycle keys."""
 
 import re
 from pathlib import Path
@@ -20,16 +20,27 @@ def test_tempo_cli_matches_ui_ratio_write() -> None:
     assert command == {"type": "tempo", "deck": 2, "ratio": 1.013}
 
 
-# REQ: KEYB-11711
-@pytest.mark.requirement("KEYB-11711")
-def test_pitch_range_cli_matches_ui_cycle_write() -> None:
-    """[if] the UI cycles from 8% to 16% [then] CLI pitch_range 16 matches, [else stop]."""
-    command = parse_invocation(["pitch_range", "2", "16"]).command
-    assert command == {"type": "pitch_range", "deck": 2, "range": 16}
+# REQ: DECKCTL-16903
+@pytest.mark.requirement("DECKCTL-16903")
+@pytest.mark.parametrize("range_pct", [6, 10, 16, 100])
+def test_pitch_range_cli_matches_ui_cycle_write(range_pct: int) -> None:
+    """[if] the UI range button cycles to 6, 10, 16 or WIDE [then] CLI pitch_range sends that range, [else stop]."""
+    command = parse_invocation(["pitch_range", "2", str(range_pct)]).command
+    assert command == {"type": "pitch_range", "deck": 2, "range": range_pct}
+
+
+# REQ: DECKCTL-16903
+@pytest.mark.requirement("DECKCTL-16903")
+@pytest.mark.parametrize("range_pct", ["8", "12"])
+def test_pitch_range_cli_refuses_a_range_the_deck_does_not_offer(range_pct: str) -> None:
+    """[if] an agent sends the retired 8 or an unknown 12 [then] the CLI refuses it before the deck, [else stop]."""
+    with pytest.raises(ValueError, match=r"6\|10\|16\|100|6, 10, 16, 100"):
+        parse_invocation(["pitch_range", "2", range_pct])
 
 
 # REQ: KEYB-11711
 @pytest.mark.requirement("KEYB-11711")
+@pytest.mark.requirement("DECKCTL-16903")
 def test_cli_pitch_range_values_match_frontend_constant() -> None:
     """[if] PITCH_RANGES drifts from the CLI enum [then] the P key and agents disagree, [else stop]."""
     text = _PITCH_RANGES_TS.read_text(encoding="utf-8")

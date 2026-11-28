@@ -21,9 +21,9 @@ committed, matching the corpora rule in apps/stems/CLAUDE.md.
 HONESTY ABOUT CLIP LENGTH. Each clip is ~6.8s of audio (300032 samples at
 44100 Hz), not a full 3-4 minute track. Every number this spike reports from
 these clips is a clip-length number, labelled as such -- see
-docs/research/local-stems-*.md. There is no full-length, rights-clear audio
-file reachable from the benchmark host (it has no access to a user library or
-to a licensed asset store), so no full-track wall-clock claim is
+private-path-redacted*.md. There is no full-length, rights-clear audio
+file reachable from this box (nucbox has no access to the user's library or
+to bifrost2's licensed asset store), so no full-track wall-clock claim is
 made here; that gap is named explicitly rather than papered over with a
 synthesized or concatenated stand-in.
 
@@ -80,8 +80,7 @@ def _write_track(track, expected: dict[str, object], out_dir: Path) -> dict:
     source_path = Path(track.path)
     if _sha256(source_path) != expected["source_sha256"]:
         raise RuntimeError(
-            f"fixture source checksum mismatch for {track.name!r}: {source_path}; "
-            "refusing to establish fresh truth"
+            f"fixture source checksum mismatch for {track.name!r}: {source_path}; refusing to establish fresh truth"
         )
     track_dir = out_dir / track.name.replace("/", "_").replace(" ", "_")
     track_dir.mkdir(parents=True, exist_ok=True)
@@ -93,10 +92,7 @@ def _write_track(track, expected: dict[str, object], out_dir: Path) -> dict:
     duration_s = mixture.shape[0] / track.rate
     files = {path.name: _sha256(path) for path in sorted(track_dir.glob("*.wav"))}
     if files != expected["sha256"]:
-        raise RuntimeError(
-            f"fixture WAV checksum mismatch for {track.name!r}; "
-            "refusing to establish fresh truth"
-        )
+        raise RuntimeError(f"fixture WAV checksum mismatch for {track.name!r}; refusing to establish fresh truth")
     return {
         "name": track.name,
         "dir": str(track_dir),
@@ -135,11 +131,16 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = [_write_track(track, EXPECTED_TRACKS[index], args.out) for index, track in enumerate(db[: args.n])]
     manifest_path = args.out / "manifest.json"
-    manifest_path.write_text(json.dumps({
-        "tracks": manifest,
-        "source": "musdb18-7s-sample",
-        "source_version": SOURCE_VERSION,
-    }, indent=2))
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "tracks": manifest,
+                "source": "musdb18-7s-sample",
+                "source_version": SOURCE_VERSION,
+            },
+            indent=2,
+        )
+    )
     print(json.dumps(manifest, indent=2))
 
 

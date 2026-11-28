@@ -53,7 +53,7 @@ ANALYSIS_RETENTION_COLUMN_DOCS: dict[str, dict[str, str]] = {
         "promoted_stable_id": (
             "The tracks row this analysis was later matched to, if any. "
             "The one-way door out of staging into track_fields "
-            "((private path))."
+            "(private-path-redacted)."
         ),
         "promoted_at": "RFC 3339 UTC timestamp of the promotion, if any.",
     },

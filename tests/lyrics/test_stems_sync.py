@@ -17,15 +17,12 @@ from apps.cloud.config import CloudConfig
 from apps.cloud.eviction import HydrationError
 from apps.lyrics import register_stems, stems_sync
 from apps.shared.state import db as state_db
-from apps.stems.artifacts import load_stem_bundle
+from apps.stems.artifacts import PRODUCTION_ROFORMER_STEMS_DIR, load_stem_bundle
+from apps.stems.stem_encode import encode_mp3
+from tests.stems.publication_support import compliant_bundle
 
-from .conftest import (
-    InMemoryAssetS3,
-    seed_stamped_policy,
-    seed_track,
-    use_cloud_mode,
-    use_local_mode,
-)
+from .conftest import InMemoryAssetS3, seed_stamped_policy, seed_track, use_cloud_mode, use_local_mode
+from .roformer_fixture_roots import production_roformer_state_root
 
 
 def _test_cfg() -> CloudConfig:
@@ -47,16 +44,22 @@ def _write_wav(path: Path, seconds: float = 1.0) -> None:
         wav.setsampwidth(2)
         wav.setframerate(8000)
         wav.writeframes(
-            b"".join(
-                int(3000 * math.sin(i / 20)).to_bytes(2, "little", signed=True) * 2
-                for i in range(frames)
-            )
+            b"".join(int(3000 * math.sin(i / 20)).to_bytes(2, "little", signed=True) * 2 for i in range(frames))
         )
+
+
+def _encode_pair(vocals: Path, instrumental: Path) -> None:
+    import soundfile as sf
+
+    for source in (vocals, instrumental):
+        audio, rate = sf.read(source, dtype="float32", always_2d=True)
+        encode_mp3(audio, rate, source.with_suffix(".mp3"), cbr_kbps=32)
 
 
 # REQ: LYR-02
 def test_push_missing_dry_run_lists_work_without_upload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     use_local_mode(monkeypatch)
@@ -64,20 +67,22 @@ def test_push_missing_dry_run_lists_work_without_upload(
     external = tmp_path / "external-stems"
     external.mkdir()
     monkeypatch.setenv("MDT_EXTERNAL_STEM_ROOTS", str(external))
-    stems_root = data_dir / "state" / "stems-roformer-spike" / "sid1"
+    stems_root = production_roformer_state_root(data_dir) / "sid1"
     stems_root.mkdir(parents=True)
     _write_wav(stems_root / "vocals.wav")
     _write_wav(stems_root / "instrumental.wav")
     (stems_root / "manifest.json").write_text(
-        json.dumps({
-            "schema_version": 3,
-            "stable_id": "sid1",
-            "layout": "roformer2",
-            "model": {"name": "m", "version": "v"},
-            "source": {"path": "/x/a.wav", "sha256": "0" * 64},
-            "files": {"vocals": "vocals.wav", "instrumental": "instrumental.wav"},
-            "audio": {"sample_rate": 8000, "channels": 2, "frame_count": 8000},
-        }),
+        json.dumps(
+            {
+                "schema_version": 3,
+                "stable_id": "sid1",
+                "layout": "roformer2",
+                "model": {"name": "m", "version": "v"},
+                "source": {"path": "/x/a.wav", "sha256": "0" * 64},
+                "files": {"vocals": "vocals.wav", "instrumental": "instrumental.wav"},
+                "audio": {"sample_rate": 8000, "channels": 2, "frame_count": 8000},
+            }
+        ),
         encoding="utf-8",
     )
     rc = stems_sync.push_missing(data_dir=data_dir, dry_run=True)
@@ -103,15 +108,16 @@ def test_hydrate_fetches_by_hash_and_passes_strict_loader(
     use_local_mode(monkeypatch)
     cfg = _test_cfg()
     data_dir = tmp_path / "data"
-    stems_root = data_dir / "state" / "stems-roformer-spike"
+    stems_root = production_roformer_state_root(data_dir)
     source_root = tmp_path / "source"
     source_root.mkdir()
     _write_wav(source_root / "v.wav", 1.0)
     _write_wav(source_root / "i.wav", 1.0)
+    _encode_pair(source_root / "v.wav", source_root / "i.wav")
     bundle_dir = register_stems.register_pair(
         stable_id="sid-hydrate",
-        vocals=source_root / "v.wav",
-        instrumental=source_root / "i.wav",
+        vocals=source_root / "v.mp3",
+        instrumental=source_root / "i.mp3",
         model_name="m",
         model_version="v",
         source_path=str(source_root / "v.wav"),
@@ -146,7 +152,7 @@ def test_hydrate_fetches_by_hash_and_passes_strict_loader(
 
     # Hydrating over a bundle that holds other files (one STEM-58 re-compressed)
     # replaces it whole: nothing of the old bundle is left outside the manifest.
-    (dest_root / "sid-hydrate" / "vocals.mp3").write_bytes(b"stale part")
+    (dest_root / "sid-hydrate" / "stale.wav").write_bytes(b"stale part")
     # Another track's hydrate in flight in this same process (the webui serves
     # several at once, each under its own bundle lock) must not lose its files.
     in_flight = data_dir / "state" / stems_sync.HYDRATE_STAGING_DIR_NAME / str(os.getpid()) / "sid-other"
@@ -158,20 +164,24 @@ def test_hydrate_fetches_by_hash_and_passes_strict_loader(
     assert landed == sorted([*manifest["files"].values(), "manifest.json"]), "control: the parts did land"
     assert (in_flight / "vocals.wav").read_bytes() == b"half fetched", "another hydrate's staging is untouched"
     staging_root = data_dir / "state" / stems_sync.HYDRATE_STAGING_DIR_NAME
-    assert sorted(p.name for p in staging_root.iterdir()) == [str(os.getpid())], "no staging copy of ours is left behind"
+    assert sorted(p.name for p in staging_root.iterdir()) == [str(os.getpid())], (
+        "no staging copy of ours is left behind"
+    )
 
     # A stem root that is a symlink to another disk stages on THAT disk, beside
     # the real root, so the publishing rename never crosses filesystems (EXDEV)
     # (Codex on #6820). MUTATION TARGET: stage in the lexical stems_root.parent.
     disk = tmp_path / "disk"
     disk.mkdir()
-    real_root = disk / "stems-roformer-spike"
+    real_root = disk / PRODUCTION_ROFORMER_STEMS_DIR.name
     stems_root.rename(real_root)
     stems_root.symlink_to(real_root, target_is_directory=True)
     shutil.rmtree(data_dir / "state" / ".stem-bundle-swap")  # what the unlinked hydrate above left
     rc = stems_sync.hydrate("sid-hydrate", manifest_path=external_manifest, data_dir=data_dir, dry_run=False)
     assert rc == 0
-    assert sorted(p.name for p in (real_root / "sid-hydrate").iterdir()) == landed, "control: it hydrated through the link"
+    assert sorted(p.name for p in (real_root / "sid-hydrate").iterdir()) == landed, (
+        "control: it hydrated through the link"
+    )
     assert (disk / stems_sync.HYDRATE_STAGING_DIR_NAME).is_dir(), "staged beside the real root"
     assert sorted(p.name for p in staging_root.iterdir()) == [str(os.getpid())], "nothing staged on the data dir's disk"
     assert (disk / ".stem-bundle-swap").is_dir(), "the old bundle was set aside on the real root's disk"
@@ -181,11 +191,13 @@ def test_hydrate_fetches_by_hash_and_passes_strict_loader(
 def test_hydrate_dry_run_writes_nothing(tmp_path: Path) -> None:
     manifest = tmp_path / "manifest.json"
     manifest.write_text(
-        json.dumps({
-            "schema_version": 3,
-            "files": {"vocals": "vocals.wav", "instrumental": "instrumental.wav"},
-            "files_sha256": {"vocals": "a" * 64, "instrumental": "b" * 64},
-        }),
+        json.dumps(
+            {
+                "schema_version": 3,
+                "files": {"vocals": "vocals.wav", "instrumental": "instrumental.wav"},
+                "files_sha256": {"vocals": "a" * 64, "instrumental": "b" * 64},
+            }
+        ),
         encoding="utf-8",
     )
     rc = stems_sync.hydrate(
@@ -195,7 +207,7 @@ def test_hydrate_dry_run_writes_nothing(tmp_path: Path) -> None:
         dry_run=True,
     )
     assert rc == 0
-    assert not (tmp_path / "data" / "state" / "stems-roformer-spike" / "sid1").exists()
+    assert not (production_roformer_state_root(tmp_path / "data") / "sid1").exists()
 
 
 def test_register_cloud_push_verifies_without_track_locations(
@@ -213,11 +225,13 @@ def test_register_cloud_push_verifies_without_track_locations(
     finally:
         conn.close()
 
-    voc = tmp_path / "v.wav"
-    ins = tmp_path / "i.wav"
-    _write_wav(voc)
-    _write_wav(ins)
-    root = data_dir / "state" / "stems-roformer-spike"
+    source = tmp_path / "v.wav"
+    other = tmp_path / "i.wav"
+    _write_wav(source)
+    _write_wav(other)
+    _encode_pair(source, other)
+    voc, ins = source.with_suffix(".mp3"), other.with_suffix(".mp3")
+    root = production_roformer_state_root(data_dir)
 
     cfg = _test_cfg()
     register_stems.register_pair(
@@ -226,10 +240,8 @@ def test_register_cloud_push_verifies_without_track_locations(
         instrumental=ins,
         model_name="m",
         model_version="v",
-        source_path=str(voc),
-        storage=register_stems.RegisterPairStorage(
-            root=root, s3=fake_s3, cfg=cfg, conn=state_db.open_rw(db_path)
-        ),
+        source_path=str(source),
+        storage=register_stems.RegisterPairStorage(root=root, s3=fake_s3, cfg=cfg, conn=state_db.open_rw(db_path)),
     )
     conn = state_db.open_rw(db_path)
     try:
@@ -242,9 +254,7 @@ def test_register_cloud_push_verifies_without_track_locations(
     manifest = json.loads((root / "sid-cloud" / "manifest.json").read_text())
     for digest in manifest["files_sha256"].values():
         assert asset_store.object_exists(cfg, fake_s3, digest)
-    manifest_digest = hashlib.sha256(
-        (root / "sid-cloud" / "manifest.json").read_bytes()
-    ).hexdigest()
+    manifest_digest = hashlib.sha256((root / "sid-cloud" / "manifest.json").read_bytes()).hexdigest()
     assert asset_store.object_exists(cfg, fake_s3, manifest_digest)
 
 
@@ -263,18 +273,20 @@ def test_register_cloud_excluded_pushes_nothing(
     finally:
         conn.close()
 
-    voc = tmp_path / "v.wav"
-    ins = tmp_path / "i.wav"
-    _write_wav(voc)
-    _write_wav(ins)
-    root = data_dir / "state" / "stems-roformer-spike"
+    source = tmp_path / "v.wav"
+    other = tmp_path / "i.wav"
+    _write_wav(source)
+    _write_wav(other)
+    _encode_pair(source, other)
+    voc, ins = source.with_suffix(".mp3"), other.with_suffix(".mp3")
+    root = production_roformer_state_root(data_dir)
     register_stems.register_pair(
         stable_id="sid-excl",
         vocals=voc,
         instrumental=ins,
         model_name="m",
         model_version="v",
-        source_path=str(voc),
+        source_path=str(source),
         storage=register_stems.RegisterPairStorage(
             root=root, s3=fake_s3, cfg=_test_cfg(), conn=state_db.open_rw(db_path)
         ),
@@ -297,10 +309,12 @@ def test_register_cloud_stream_raises(
     finally:
         conn.close()
 
-    voc = tmp_path / "v.wav"
-    ins = tmp_path / "i.wav"
-    _write_wav(voc)
-    _write_wav(ins)
+    source = tmp_path / "v.wav"
+    other = tmp_path / "i.wav"
+    _write_wav(source)
+    _write_wav(other)
+    _encode_pair(source, other)
+    voc, ins = source.with_suffix(".mp3"), other.with_suffix(".mp3")
     with pytest.raises(HydrationError, match="stream"):
         register_stems.register_pair(
             stable_id="sid-stream",
@@ -308,9 +322,9 @@ def test_register_cloud_stream_raises(
             instrumental=ins,
             model_name="m",
             model_version="v",
-            source_path=str(voc),
+            source_path=str(source),
             storage=register_stems.RegisterPairStorage(
-                root=data_dir / "state" / "stems-roformer-spike",
+                root=production_roformer_state_root(data_dir),
                 s3=fake_s3,
                 cfg=_test_cfg(),
                 conn=state_db.open_rw(db_path),
@@ -363,7 +377,9 @@ def test_hydrate_fetches_with_no_lock_and_swaps_only_through_the_locked_helper()
     """
     tree, locked = _with_lock_blocks(stems_sync.hydrate)
     fetches = _calls(tree, "fetch_asset")
-    assert fetches and _calls(tree, "swap_in_hydrated"), "found no fetch or no swap in hydrate: the probe is not reading it"
+    assert fetches and _calls(tree, "swap_in_hydrated"), (
+        "found no fetch or no swap in hydrate: the probe is not reading it"
+    )
     assert not [c for c in fetches if id(c) in locked], "hydrate fetches under the bundle lock"
     assert not _calls(tree, "replace_bundle_dir"), "hydrate swaps without the recheck under the lock"
     helper_tree, helper_locked = _with_lock_blocks(stems_sync.swap_in_hydrated)
@@ -373,9 +389,11 @@ def test_hydrate_fetches_with_no_lock_and_swaps_only_through_the_locked_helper()
 
 
 def _bundle(path: Path, content: bytes) -> Path:
-    path.mkdir(parents=True)
-    (path / "manifest.json").write_bytes(content)
-    return path
+    return compliant_bundle(path, payload=content.decode())
+
+
+def _payload(path: Path) -> bytes:
+    return json.loads((path / "manifest.json").read_text())["test_payload"].encode()
 
 
 def test_the_hydrate_swap_waits_for_the_bundle_lock(tmp_path: Path) -> None:
@@ -394,7 +412,7 @@ def test_the_hydrate_swap_waits_for_the_bundle_lock(tmp_path: Path) -> None:
     from apps.stems.bundle_lock import bundle_lock_path
 
     data_dir = tmp_path / "data"
-    live = _bundle(data_dir / "state" / "stems-roformer-spike" / "sid", b"old")
+    live = _bundle(production_roformer_state_root(data_dir) / "sid", b"old")
     staging = _bundle(tmp_path / "staging" / "sid", b"fetched")
     before = stems_sync.live_bundle_digest(live)
     swapped: list[bool] = []
@@ -403,9 +421,9 @@ def test_the_hydrate_swap_waits_for_the_bundle_lock(tmp_path: Path) -> None:
         worker.start()
         time.sleep(1.0)  # an unlocked swap takes milliseconds
         assert worker.is_alive(), "the hydrate swap ran while the bundle lock was held"
-        assert (live / "manifest.json").read_bytes() == b"old"
+        assert _payload(live) == b"old"
     worker.join(timeout=60)
-    assert swapped == [True] and (live / "manifest.json").read_bytes() == b"fetched", "control: it lands once released"
+    assert swapped == [True] and _payload(live) == b"fetched", "control: it lands once released"
 
 
 def test_a_bundle_published_during_the_fetch_is_kept_not_overwritten(tmp_path: Path) -> None:
@@ -414,7 +432,7 @@ def test_a_bundle_published_during_the_fetch_is_kept_not_overwritten(tmp_path: P
     Moving the fetch out of the lock opened this window (Codex on #6820).
     MUTATION TARGET: drop the fingerprint recheck in ``swap_in_hydrated``.
     """
-    live = _bundle(tmp_path / "data" / "state" / "stems-roformer-spike" / "sid", b"old")
+    live = _bundle(production_roformer_state_root(tmp_path / "data") / "sid", b"old")
     staging = _bundle(tmp_path / "staging" / "sid", b"fetched")
     before = stems_sync.live_bundle_digest(live)
     (live / "manifest.json").write_bytes(b"published by another writer, newer")
@@ -424,11 +442,11 @@ def test_a_bundle_published_during_the_fetch_is_kept_not_overwritten(tmp_path: P
     # Control (overshoot): an unchanged bundle is replaced, and a first
     # hydrate (no bundle before, none now) lands too.
     assert stems_sync.swap_in_hydrated(staging, live, stems_sync.live_bundle_digest(live)) is True
-    assert (live / "manifest.json").read_bytes() == b"fetched"
-    fresh = tmp_path / "data" / "state" / "stems-roformer-spike" / "sid-new"
+    assert _payload(live) == b"fetched"
+    fresh = production_roformer_state_root(tmp_path / "data") / "sid-new"
     staged_new = _bundle(tmp_path / "staging2" / "sid-new", b"first")
     assert stems_sync.swap_in_hydrated(staged_new, fresh, stems_sync.live_bundle_digest(fresh)) is True
-    assert (fresh / "manifest.json").read_bytes() == b"first"
+    assert _payload(fresh) == b"first"
 
 
 def test_a_same_size_same_mtime_republish_during_the_fetch_is_kept(tmp_path: Path) -> None:
@@ -443,14 +461,14 @@ def test_a_same_size_same_mtime_republish_during_the_fetch_is_kept(tmp_path: Pat
 
     from apps.cloud.stem_bundles import current_fingerprint
 
-    live = _bundle(tmp_path / "data" / "state" / "stems-roformer-spike" / "sid", b"render-1")
+    live = _bundle(production_roformer_state_root(tmp_path / "data") / "sid", b"render-1")
     part = live / "vocals.mp3"
     part.write_bytes(b"A" * 4096)
     stamps = {p: p.stat().st_mtime_ns for p in (part, live / "manifest.json")}
     before = stems_sync.live_bundle_digest(live)
     metadata_before = current_fingerprint(live)
     part.write_bytes(b"B" * 4096)
-    (live / "manifest.json").write_bytes(b"render-2")
+    (live / "manifest.json").write_bytes((live / "manifest.json").read_bytes().replace(b"render-1", b"render-2"))
     for path, mtime_ns in stamps.items():
         os.utime(path, ns=(mtime_ns, mtime_ns))
     # The probe is asking the right question: by metadata alone nothing moved.
@@ -461,9 +479,7 @@ def test_a_same_size_same_mtime_republish_during_the_fetch_is_kept(tmp_path: Pat
     assert part.read_bytes() == b"B" * 4096
     # Control (overshoot): with the bytes unchanged since ``before``, it swaps.
     assert stems_sync.swap_in_hydrated(staging, live, stems_sync.live_bundle_digest(live)) is True
-    assert (live / "manifest.json").read_bytes() == b"stale cloud copy"
-
-
+    assert _payload(live) == b"stale cloud copy"
 
 
 def _refuse_rmtree_under(monkeypatch: pytest.MonkeyPatch, marker: str) -> None:
@@ -557,7 +573,7 @@ def test_the_hydrate_hashes_run_with_the_bundle_lock_free(tmp_path: Path, monkey
     with a second holder of the real lock while each real hash runs.
     MUTATION TARGET: hash inside ``store_writer_lock`` in either function.
     """
-    live = _bundle(tmp_path / "data" / "state" / "stems-roformer-spike" / "sid", b"old")
+    live = _bundle(production_roformer_state_root(tmp_path / "data") / "sid", b"old")
     staging = _bundle(tmp_path / "staging" / "sid", b"fetched")
     free: list[bool] = []
     _hash_then(monkeypatch, lambda bundle_dir: free.append(_lock_is_free(bundle_dir)))
@@ -566,13 +582,13 @@ def test_the_hydrate_hashes_run_with_the_bundle_lock_free(tmp_path: Path, monkey
     assert stems_sync.swap_in_hydrated(staging, live, before) is True
 
     assert free == [True, True], "a hydrate hash ran while the bundle lock was held"
-    assert (live / "manifest.json").read_bytes() == b"fetched"
+    assert _payload(live) == b"fetched"
 
 
 def test_control_the_lock_probe_sees_a_held_lock(tmp_path: Path) -> None:
     from apps.stems.bundle_lock import bundle_lock
 
-    live = _bundle(tmp_path / "data" / "state" / "stems-roformer-spike" / "sid", b"old")
+    live = _bundle(production_roformer_state_root(tmp_path / "data") / "sid", b"old")
     with bundle_lock(live):
         assert not _lock_is_free(live)
     assert _lock_is_free(live)
@@ -585,39 +601,41 @@ def test_a_bundle_replaced_while_the_swap_hashes_it_is_kept(tmp_path: Path, monk
     re-checked under the lock see the new generation.
     MUTATION TARGET: drop the ``file_marks`` re-check in ``swap_in_hydrated``.
     """
-    from apps.stems.bundle_lock import replace_bundle_dir, store_writer_lock
+    from apps.stems.bundle_lock import _replace_bundle_dir, store_writer_lock
 
-    live = _bundle(tmp_path / "data" / "state" / "stems-roformer-spike" / "sid", b"old")
+    live = _bundle(production_roformer_state_root(tmp_path / "data") / "sid", b"old")
     staging = _bundle(tmp_path / "staging" / "sid", b"stale cloud copy")
     before = stems_sync.live_bundle_digest(live)
     published = _bundle(tmp_path / "other-writer" / "sid", b"published by another writer, newer")
 
     def another_writer_publishes(bundle_dir: Path) -> None:
         with store_writer_lock(bundle_dir):
-            replace_bundle_dir(published, bundle_dir)
+            _replace_bundle_dir(published, bundle_dir)
         monkeypatch.undo()
 
     _hash_then(monkeypatch, another_writer_publishes)
     assert stems_sync.swap_in_hydrated(staging, live, before) is False
-    assert (live / "manifest.json").read_bytes() == b"published by another writer, newer"
+    assert _payload(live) == b"published by another writer, newer"
     # Control (overshoot): with nothing racing, the same swap lands.
     assert stems_sync.swap_in_hydrated(staging, live, stems_sync.live_bundle_digest(live)) is True
-    assert (live / "manifest.json").read_bytes() == b"stale cloud copy"
+    assert _payload(live) == b"stale cloud copy"
 
 
-def test_a_digest_taken_while_another_writer_swaps_never_matches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_digest_taken_while_another_writer_swaps_never_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """[if] the bundle is replaced while live_bundle_digest hashes it [then] the digest matches nothing, [else stop].
 
     MUTATION TARGET: drop the ``file_marks`` re-check in ``live_bundle_digest``.
     """
-    live = _bundle(tmp_path / "data" / "state" / "stems-roformer-spike" / "sid", b"old")
+    live = _bundle(production_roformer_state_root(tmp_path / "data") / "sid", b"old")
     published = _bundle(tmp_path / "other-writer" / "sid", b"newer")
 
     def another_writer_publishes(bundle_dir: Path) -> None:
-        from apps.stems.bundle_lock import replace_bundle_dir, store_writer_lock
+        from apps.stems.bundle_lock import _replace_bundle_dir, store_writer_lock
 
         with store_writer_lock(bundle_dir):
-            replace_bundle_dir(published, bundle_dir)
+            _replace_bundle_dir(published, bundle_dir)
         monkeypatch.undo()
 
     _hash_then(monkeypatch, another_writer_publishes)
@@ -625,6 +643,6 @@ def test_a_digest_taken_while_another_writer_swaps_never_matches(tmp_path: Path,
     assert racing == stems_sync.CHANGING
     staging = _bundle(tmp_path / "staging" / "sid", b"stale cloud copy")
     assert stems_sync.swap_in_hydrated(staging, live, racing) is False
-    assert (live / "manifest.json").read_bytes() == b"newer"
+    assert _payload(live) == b"newer"
     # Control (overshoot): a digest taken with nothing racing is the content's.
     assert stems_sync.live_bundle_digest(live) != stems_sync.CHANGING

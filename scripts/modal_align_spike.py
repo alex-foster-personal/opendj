@@ -30,14 +30,14 @@ Requirements
 
 Usage:
   uv run --with modal python scripts/modal_align_spike.py align \
-      --audio-dir (private path) \
+      --audio-dir private-path-redacted \
       --audio-template "{name}-vocals.mp3,{name}-vocals.flac" \
-      --pred-dir (private path) \
+      --pred-dir private-path-redacted \
       --star-frequency segment
   uv run --with modal python scripts/modal_align_spike.py parity \
-      --audio-dir (private path) \
+      --audio-dir private-path-redacted \
       --audio-template "{name}-vocals.mp3,{name}-vocals.flac" \
-      --against (private path) \
+      --against private-path-redacted \
       --star-frequency segment --limit 3
 Then score: uv run --no-sync python -m apps.lyrics score --pred <pred_dir>
 
@@ -63,7 +63,7 @@ DATASET_DIR: Path = REPO_ROOT / "data" / "datasets" / "jamendolyrics"
 
 GPU_KIND: str = "T4"  # MMS-300M is small; T4 is the cheapest cuda tier and plenty
 TASK_TIMEOUT_S: int = 600
-# R6 wall target ((private path) section 12): ~100
+# R6 wall target (private-path-redacted section 12): ~100
 # stem-ready tracks in <= 5 min end-to-end, so the starmap fan-out below must
 # be allowed enough containers that alignment is never a serial job loop.
 MAX_CONTAINERS: int = 20

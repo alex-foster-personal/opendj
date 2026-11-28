@@ -6,7 +6,7 @@ mimics QLC+'s default fade behaviour (public docs).
 
 Sources (public documents only):
 - QLC+: default crossfade is linear in channel values (docs.qlcplus.org).
-- (private path) (item L50).
+- private-path-redacted (item L50).
 """
 
 from __future__ import annotations
@@ -175,6 +175,15 @@ def _lerp_rgb(a: RGB, b: RGB, t: float) -> RGB:
     return tuple(int(_lerp_float(a[i], b[i], t) + 0.5) for i in range(3))  # type: ignore[misc]
 
 
+def _require_crossfade_progress(progress: float) -> float:
+    if isinstance(progress, bool) or not isinstance(progress, (int, float)):
+        raise ValueError(f"crossfade progress {progress!r} is outside 0.0..1.0")
+    value = float(progress)
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError(f"crossfade progress {progress!r} is outside 0.0..1.0")
+    return value
+
+
 def _blend_field(
     sa: float | None,
     sb: float | None,
@@ -183,6 +192,8 @@ def _blend_field(
     if sa is None and sb is None:
         return None
     if sa is None:
+        if t <= 0.0:
+            return None
         return sb
     if sb is None:
         return sa
@@ -193,6 +204,8 @@ def _blend_rgb(sa: RGB | None, sb: RGB | None, t: float) -> RGB | None:
     if sa is None and sb is None:
         return None
     if sa is None:
+        if t <= 0.0:
+            return None
         return sb
     if sb is None:
         return sa
@@ -205,8 +218,7 @@ def crossfade(
     progress: float,
     previous: Mapping[str, FixtureState] | None = None,
 ) -> dict[str, FixtureState]:
-    if not math.isfinite(progress) or not 0.0 <= progress <= 1.0:
-        raise ValueError(f"crossfade progress {progress!r} is outside 0.0..1.0")
+    t = _require_crossfade_progress(progress)
     start = resolve(a, previous)
     end = resolve(b, start)
     all_ids = sorted(set(start) | set(end))
@@ -215,11 +227,11 @@ def crossfade(
         s = start.get(fixture_id, FixtureState())
         e = end.get(fixture_id, FixtureState())
         out[fixture_id] = FixtureState(
-            rgb=_blend_rgb(s.rgb, e.rgb, progress),
-            intensity=_blend_field(s.intensity, e.intensity, progress),
-            white=_blend_field(s.white, e.white, progress),
-            pan_deg=_blend_field(s.pan_deg, e.pan_deg, progress),
-            tilt_deg=_blend_field(s.tilt_deg, e.tilt_deg, progress),
+            rgb=_blend_rgb(s.rgb, e.rgb, t),
+            intensity=_blend_field(s.intensity, e.intensity, t),
+            white=_blend_field(s.white, e.white, t),
+            pan_deg=_blend_field(s.pan_deg, e.pan_deg, t),
+            tilt_deg=_blend_field(s.tilt_deg, e.tilt_deg, t),
         )
     return out
 

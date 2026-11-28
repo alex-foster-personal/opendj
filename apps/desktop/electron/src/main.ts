@@ -7,7 +7,7 @@
 // features, plus the docked Spotify side player (side-player.ts). Everything a user sees is served by the engine over HTTP.
 //
 // Port of apps/desktop/src-tauri/src/main.rs. Behaviors are numbered P1-P19 in
-// (private path).
+// private-path-redacted.
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import {
 	BrowserWindow,
 	Menu,
+	clipboard,
 	MenuItem,
 	app,
 	dialog,
@@ -33,6 +34,7 @@ import {
 } from 'electron';
 
 import { defaultBootDeps, startEngine } from './boot';
+import { runCapture } from './capture';
 import { installEditContextMenu } from './context-menu';
 import { resolveEngineDataDir } from './data-dir';
 import { PAYLOAD_DIR } from './engine';
@@ -67,19 +69,26 @@ import {
 } from './policy';
 import { ShellHealthServer } from './shell-health';
 import { SidePlayer } from './side-player';
+import { runBrowserStep } from './soundcloud-browser';
+import { SoundcloudWindow } from './soundcloud-window';
 import { sideCollapsedArg, sideOpenArgs } from './side-player-layout';
 import {
 	SECOND_SCREEN_ACCELERATOR,
 	SECOND_SCREEN_MENU_LABEL,
+	OJ_SKILLS_TITLE,
+	OJ_SKILLS_WINDOW_LABEL,
+	OjSkillsWindowController,
 	SECOND_SCREEN_WINDOW_LABEL,
 	SecondScreenController,
 	WINDOW_LABELS_STATE_FILE,
 	parseWindowIpcArgs,
 	parseWindowLabelsState,
 	serializeWindowLabelsState,
-	type SavedGeometry
+	type SavedGeometry,
+	type SecondScreenDeps
 } from './second-screen';
 import { EngineError, appendShellLog, installShellLogging } from './shell-log';
+import { installCrashLog, recordCrash } from './crash-log';
 import {
 	EngineSupervisor,
 	type Supervised,
@@ -219,7 +228,7 @@ function applyShellMark(): void {
 		return;
 	}
 	if (process.platform === 'darwin' && app.dock !== undefined) app.dock.setIcon(icon);
-	appendShellLog('shell', 'dock icon: tauri mark, lower half white');
+	appendShellLog('shell', 'dock icon: tauri mark');
 }
 
 function main(): void {
@@ -279,10 +288,10 @@ function main(): void {
 		try {
 			fs.writeFileSync(windowLabelsFile, serializeWindowLabelsState(labels));
 		} catch (error) {
-			appendShellLog('WARN', `second-screen geometry not saved: ${String(error)}`);
+			appendShellLog('WARN', `${label} window geometry not saved: ${String(error)}`);
 		}
 	};
-	const secondScreen = new SecondScreenController({
+	const extraWindowDeps: SecondScreenDeps = {
 		origin: () => page.engineOrigin,
 		mainBounds: () => window?.getBounds() ?? { x: 0, y: 0, width: 1280, height: 800 },
 		displays: () => ({
@@ -293,13 +302,13 @@ function main(): void {
 			})),
 			primaryId: screen.getPrimaryDisplay().id
 		}),
-		createWindow: ({ bounds, url, onClosed }) => {
+		createWindow: ({ label, bounds, url, onClosed }) => {
 			const extra = new BrowserWindow({
 				x: bounds.x,
 				y: bounds.y,
 				width: bounds.width,
 				height: bounds.height,
-				title: 'Open DJ - Library (second screen)',
+				title: label === OJ_SKILLS_WINDOW_LABEL ? OJ_SKILLS_TITLE : 'Open DJ - Library (second screen)',
 				icon: shellIconPath(),
 				backgroundColor: '#000000',
 				webPreferences: {
@@ -316,7 +325,7 @@ function main(): void {
 			// The extra window has no quit gate: closing it must leave the main window and audio running.
 			const persist = (): void => {
 				if (extra.isDestroyed()) return;
-				saveGeometry(SECOND_SCREEN_WINDOW_LABEL, extra.getBounds());
+				saveGeometry(label, extra.getBounds());
 			};
 			extra.on('moved', persist);
 			extra.on('resized', persist);
@@ -326,12 +335,12 @@ function main(): void {
 				publishWindowLabelsToMainWindow();
 			});
 			const contents = extra.webContents;
-			installEditContextMenu(contents);
+			installEditContextMenu(contents, Menu);
 			const guardNavigation = (event: { preventDefault: () => void }, next: string): void => {
 				const action = classifyMainFrameNavigation(next);
 				if (action === 'allow') return;
 				event.preventDefault();
-				appendShellLog('WARN', `refused second-screen navigation to ${next}`);
+				appendShellLog('WARN', `refused ${label} navigation to ${next}`);
 				if (action === 'open-external') void shell.openExternal(next);
 			};
 			contents.on('will-navigate', (event, next) => guardNavigation(event, next));
@@ -341,7 +350,7 @@ function main(): void {
 				return { action: 'deny' };
 			});
 			extra.loadURL(url).catch((error: unknown) => {
-				appendShellLog('webview', `second-screen load settled early: ${String(error)}`);
+				appendShellLog('webview', `${label} load settled early: ${String(error)}`);
 			});
 			return {
 				focus: () => {
@@ -364,9 +373,12 @@ function main(): void {
 			}
 		},
 		saveGeometry
-	});
+	};
+	const secondScreen = new SecondScreenController(extraWindowDeps);
+	const ojSkillsWindow = new OjSkillsWindowController(extraWindowDeps);
+	const extraWindows = [secondScreen, ojSkillsWindow];
 	const currentWindowLabels = (): string[] =>
-		secondScreen.isOpen() ? [SECOND_SCREEN_WINDOW_LABEL] : [];
+		extraWindows.filter((controller) => controller.isOpen()).map((controller) => controller.label);
 	const publishWindowLabelsToMainWindow = (): void => {
 		if (window === null || window.webContents.isDestroyed()) return;
 		window.webContents.send('opendj:window-labels', currentWindowLabels());
@@ -383,7 +395,8 @@ function main(): void {
 		shellBuild: identity,
 		perfProbe: process.env.OPENDJ_PERF_PROBE === '1',
 		supervisor: null,
-		audioEngineChoice: savedEngineChoice
+		audioEngineChoice: savedEngineChoice,
+		engineState: null
 	};
 
 	const shutdownAll = (reason: string): Promise<void> => {
@@ -487,6 +500,13 @@ function main(): void {
 		if (typeof url !== 'string' || !isOpenerUrlAllowed(url)) throw new Error(`refusing to open ${String(url)}`);
 		await shell.openExternal(url);
 	});
+	// Bridge version 5: the page's navigator.clipboard is refused here, so every
+	// copy in the web UI goes through the main process (CLIP-16556).
+	ipcMain.handle('opendj:clipboard-write', (event, text: unknown) => {
+		if (!trusted(event)) return refuse();
+		if (typeof text !== 'string') throw new Error('clipboard write needs a string');
+		clipboard.writeText(text);
+	});
 	ipcMain.handle('opendj:exit', (event, code: unknown) => {
 		if (!trusted(event)) return refuse();
 		const exitCode = Number.isInteger(code) ? (code as number) : 0;
@@ -514,6 +534,36 @@ function main(): void {
 			},
 			(progress) => event.sender.send('opendj:update-progress', progress)
 		);
+	});
+	// Agent window capture (`opendj capture still|frames`), bridge version 4.
+	ipcMain.handle('opendj:capture', async (event, request: unknown) => {
+		if (!trusted(event) || window === null) return refuse();
+		const target = window;
+		const outcome = await runCapture(
+			{
+				capturePage: () => target.webContents.capturePage(),
+				contentSize: () => {
+					const [width = 0, height = 0] = target.getContentSize();
+					return { width, height };
+				}
+			},
+			request,
+			app.getPath('home')
+		);
+		appendShellLog(outcome.kind === 'captured' ? 'INFO' : 'WARN', `capture: ${JSON.stringify(outcome)}`);
+		return outcome;
+	});
+	// OJ's SoundCloud window (SC-16798), bridge version 6: one checked step per call.
+	let soundcloudWindow: SoundcloudWindow | null = null;
+	ipcMain.handle('opendj:soundcloud-browser', async (event, request: unknown) => {
+		if (!trusted(event)) return refuse();
+		soundcloudWindow ??= new SoundcloudWindow();
+		const outcome = await runBrowserStep(soundcloudWindow, request, app.getPath('home'));
+		appendShellLog(
+			outcome.kind === 'browsed' ? 'INFO' : 'WARN',
+			`soundcloud browser: ${outcome.kind === 'browsed' ? outcome.op : outcome.reason}`
+		);
+		return outcome;
 	});
 	ipcMain.handle('opendj:list-coreaudio-outputs', (event) => {
 		if (!trusted(event)) return refuse();
@@ -549,12 +599,29 @@ function main(): void {
 	ipcMain.handle('opendj:window', (event, action: unknown, label: unknown) => {
 		if (!trusted(event)) return refuse();
 		const parsed = parseWindowIpcArgs(action, label);
-		secondScreen.control(parsed.action, parsed.label);
+		const controller = extraWindows.find((entry) => entry.label === parsed.label);
+		if (controller === undefined) throw new Error(`no controller for window ${parsed.label}`);
+		controller.control(parsed.action, parsed.label);
 		publishWindowLabelsToMainWindow();
 	});
 	ipcMain.handle('opendj:window-labels', (event) => {
 		if (!trusted(event)) return refuse();
 		return currentWindowLabels();
+	});
+	ipcMain.handle('opendj:engine-state', (event) => {
+		if (!trusted(event)) return refuse();
+		return page.engineState;
+	});
+
+	// CRASH-16130: GPU, utility and other child processes that die abnormally.
+	app.on('child-process-gone', (_event, details) => {
+		if (details.reason === 'clean-exit') return;
+		appendShellLog('WARN', `child process gone: ${details.type} ${details.reason} exitCode=${details.exitCode}`);
+		recordCrash({
+			kind: 'child-gone',
+			reason: `${details.type} ${details.reason}`,
+			detail: `exitCode=${details.exitCode} name=${details.name ?? ''} service=${details.serviceName ?? ''}`
+		});
 	});
 
 	void app.whenReady().then(async () => {
@@ -563,6 +630,7 @@ function main(): void {
 		try {
 			fs.mkdirSync(dataDir, { recursive: true });
 			installShellLogging(logPath);
+			installCrashLog({ dataDir, engineLogPath: logPath, payloadDir: app.isPackaged ? payloadDir() : null });
 		} catch (error) {
 			failVisibly(error);
 		}
@@ -660,13 +728,14 @@ function main(): void {
 					navigateToOrigin: (origin) => {
 						page.engineOrigin = origin;
 						page.supervisor = null;
-						void window?.loadURL(performancePageUrl(origin));
+						// Only the supervisor's restart navigates here: the page resumes what was playing.
+						void window?.loadURL(performancePageUrl(origin, process.env, true));
 					},
 					navigateFatal: ({ exitCode, pid, port, healthPort }) => {
 						page.supervisor = { engine: 'dead', exit_code: exitCode, lock_pid: pid, lock_port: port, health_port: healthPort };
 						void window?.loadURL(`${APP_ORIGIN}/index.html?fatal=1&exit=${exitCode}&pid=${pid}&port=${port}&health=${healthPort}`);
 					},
-					showFatalDialog: async (detail) => {
+					showFatalDialog: async (detail, signal) => {
 						const options = {
 							type: 'error' as const,
 							title: 'Open DJ engine stopped',
@@ -674,10 +743,16 @@ function main(): void {
 							detail,
 							buttons: ['Relaunch', 'Quit'],
 							defaultId: 0,
-							cancelId: 1
+							cancelId: 1,
+							signal
 						};
 						const choice = window === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(window, options);
+						if (signal.aborted) return 'dismissed';
 						return choice.response === 0 ? 'relaunch' : 'quit';
+					},
+					engineState: (state) => {
+						page.engineState = state;
+						window?.webContents.send('opendj:engine-state', state);
 					},
 					quit: (code) => exitApp(code, `engine fatal (code ${code})`)
 				};
@@ -723,6 +798,11 @@ function main(): void {
 			});
 			// The title is the shell's status line (engine restarting, dead), not the page's.
 			window.on('page-title-updated', (event) => event.preventDefault());
+			// CRASH-16130: a window that stops responding is recorded, once per episode.
+			window.on('unresponsive', () => {
+				appendShellLog('WARN', 'main window unresponsive');
+				recordCrash({ kind: 'window-unresponsive', reason: 'unresponsive', detail: '' });
+			});
 			const contents = window.webContents;
 			contents.on('did-start-navigation', (details) => {
 				if (details.isMainFrame) appendShellLog('webview', `navigation started: ${details.url}`);
@@ -731,7 +811,7 @@ function main(): void {
 				appendShellLog('webview', `navigation finished: ${url}`);
 				if (isTrustedPage(url)) windowLifecycle.lastTrustedUrl = url;
 			});
-			installEditContextMenu(contents);
+			installEditContextMenu(contents, Menu);
 			const guardNavigation = (event: { preventDefault: () => void }, url: string): void => {
 				const action = classifyMainFrameNavigation(url);
 				if (action === 'allow') return;

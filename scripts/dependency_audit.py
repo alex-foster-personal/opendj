@@ -1,4 +1,4 @@
-"""Periodic dependency audit for row 8 of (private path) (#1507).
+"""Periodic dependency audit for row 8 of private-path-redacted (#1507).
 
 Runs pip-audit, cargo audit, and pnpm audit across the closures named in the
 policy table. A tool that cannot run reports UNKNOWN and exits 3; a clean

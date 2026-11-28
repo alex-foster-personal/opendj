@@ -13,8 +13,6 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from scripts.perf.capture_boot_library_ledger import (
     classify_boot_library_withhold_reason,
@@ -22,12 +20,15 @@ from scripts.perf.capture_boot_library_ledger import (
 )
 from scripts.perf.capture_kpi_ledger import format_appended
 from scripts.perf.capture_ledger import append_ledger_rows
+from scripts.perf.engine_http import PROBE_TIMEOUT_S, http_json, probe_engine
 from scripts.perf.playwright_capture import run_playwright_capture
 
 _REPO = Path(__file__).resolve().parents[2]
 _FRONTEND_ROOT = _REPO / "apps" / "webui" / "frontend"
 _PLAYWRIGHT_CONFIG = "tests/e2e/playwright.kpi-boot-library-capture.config.ts"
-_PROBE_TIMEOUT_S = 10.0
+_PROBE_TIMEOUT_S = PROBE_TIMEOUT_S
+_http_json = http_json
+_probe_engine = probe_engine
 
 
 def _git_sha() -> str:
@@ -47,40 +48,6 @@ def _machine_name() -> str:
 
 def _utc_today() -> date:
     return datetime.now(UTC).date()
-
-
-def _http_json(
-    method: str,
-    url: str,
-    timeout_s: float = _PROBE_TIMEOUT_S,
-) -> tuple[int, Any]:
-    request = Request(url, headers={"Accept": "application/json"}, method=method)
-    try:
-        with urlopen(request, timeout=timeout_s) as response:
-            raw = response.read().decode("utf-8")
-            payload = json.loads(raw) if raw else None
-            return response.status, payload
-    except HTTPError as exc:
-        raw = exc.read().decode("utf-8")
-        try:
-            payload = json.loads(raw) if raw else None
-        except json.JSONDecodeError:
-            payload = raw
-        return exc.code, payload
-    except URLError as exc:
-        raise ConnectionError(str(exc.reason)) from exc
-    except OSError as exc:
-        raise ConnectionError(f"{type(exc).__name__}: {exc}") from exc
-
-
-def _probe_engine(engine: str, timeout_s: float = _PROBE_TIMEOUT_S) -> str | None:
-    try:
-        status, _payload = _http_json("GET", f"{engine.rstrip('/')}/api/v1/health", timeout_s=timeout_s)
-    except ConnectionError as exc:
-        return f"engine unreachable: {exc}"
-    if status != 200:
-        return f"engine health returned HTTP {status}"
-    return None
 
 
 def _run_playwright_capture(

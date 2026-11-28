@@ -35,7 +35,12 @@ const CROSSFADE_CURVE_IDENTITY = {
 	keywords: ['crossfader', 'curve', 'magic', 'xfade'],
 	control: {
 		kind: 'enum',
-		options: [{ value: 'magic', label: 'magic crossfader' }]
+		// Issue #9771 enabled linear, #9772 added sharp cut.
+		options: [
+			{ value: 'magic', label: 'magic crossfader' },
+			{ value: 'linear', label: 'linear' },
+			{ value: 'sharp_cut', label: 'sharp cut' }
+		]
 	}
 };
 
@@ -84,7 +89,7 @@ test('[if] crossfade_curve and mixer_stems only change group to mixer [then] ids
 	);
 });
 
-test('[if] a catalogue row references an unknown group [then] stop; mixer holds exactly two rows on this PR, [else stop].', () => {
+test('[if] a catalogue row references an unknown group [then] stop; mixer holds exactly its known rows (#10095, #10098 and #10113 added four, #10119 added mixer_mode, Fader Start joined in MIXUX-15649), [else stop].', () => {
 	const declared = new Set(catalog.SETTING_GROUPS.map((g) => g.id));
 	for (const def of catalog.SETTINGS_CATALOG) {
 		assert.ok(declared.has(def.group), `${def.id} uses undeclared group ${def.group}`);
@@ -92,7 +97,21 @@ test('[if] a catalogue row references an unknown group [then] stop; mixer holds 
 	const mixerIds = catalog.SETTINGS_CATALOG.filter((d) => d.group === 'mixer')
 		.map((d) => d.id)
 		.sort();
-	assert.deepEqual(mixerIds, ['crossfade_curve', 'mixer_stems']);
+	// Issues #10095, #10098 and #10113 add master_mono, master_attenuator_db and the two TALK OVER rows; #10119 adds mixer_mode; MIXUX-15649 adds fader_start; #9773 adds channel_fader_curve; #10127 adds eq_voicing; #10108 adds trim_range_db; #17101 adds bass_clash_auto_duck.
+	assert.deepEqual(mixerIds, [
+		'bass_clash_auto_duck',
+		'channel_fader_curve',
+		'crossfade_curve',
+		'eq_voicing',
+		'fader_start',
+		'master_attenuator_db',
+		'master_mono',
+		'mic_talkover_level_db',
+		'mic_talkover_mode',
+		'mixer_mode',
+		'mixer_stems',
+		'trim_range_db'
+	]);
 });
 
 test('[if] the Open DJ CLI lists settings by group [then] Mixer appears; else no CLI group listing exists, [else stop].', () => {

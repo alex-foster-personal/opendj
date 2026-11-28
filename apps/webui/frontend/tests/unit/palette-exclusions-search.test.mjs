@@ -2,7 +2,7 @@
  * Palette exclusions stay non-commandable (issue #13194).
  *
  * `PALETTE_REGISTRY.exclusions` gives each context-menu id the palette does not run a text
- * reason ((private path), "Implementation"). A reason alone is not
+ * reason (private-path-redacted, "Implementation"). A reason alone is not
  * enough: searching the bar for an excluded action must offer no row that runs it.
  *
  * Regression lines:

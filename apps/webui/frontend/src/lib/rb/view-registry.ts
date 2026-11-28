@@ -14,6 +14,10 @@
  *     [if] parsePerfViewId('grid') returns instead of throwing [then ⛔️]
  *   ? Waveform is the only view that mounts the default scrolling stack.
  *     [if] a non-waveform view's flags still claim mountsWaveformStack [then ⛔️]
+ *   ? View-owned engine mutations use the shared typed dispatcher and preserve
+ *     semantic red; source ownership and command declarations are audited by
+ *     the unit suite rather than by a private parser or IPC fork.
+ *     [if] a view bypasses the dispatcher or redefines --rb-red [then ⛔️]
  */
 
 import { SKIN_LAYOUT, type SkinLayout } from './skin-layout';
@@ -34,6 +38,8 @@ export type PerfViewCapabilityFlags = Readonly<{
 	lazyViewChunk: boolean;
 	/** Renders in the phase-view region and follows technically-working hide rules. */
 	phaseViewRegion: boolean;
+	/** Alternate views share performance-ipc.svelte.ts; this is intentionally false. */
+	allowsForkPerformanceIpc: false;
 }>;
 
 export type PerfViewWavestackMount = 'waveform' | 'phase-scope' | 'phase-meter' | 'none';
@@ -45,7 +51,16 @@ export type PerfViewRegistryEntry = Readonly<{
 	layoutSlots: readonly PerfViewLayoutSlot[];
 	flags: PerfViewCapabilityFlags;
 	wavestackMount: PerfViewWavestackMount;
+	/** Frontend-root-relative source modules audited for dispatcher constraints. */
+	sourceModules: readonly string[];
+	/** Commands emitted by the view; every type must parse at the dispatcher. */
+	commandTypes: readonly string[];
+	/** Why this registry row owns no source module, or null when it does. */
+	noSourceModuleReason: string | null;
 }>;
+
+/** Configuration commands shared by view and skin selection surfaces. */
+export const PERF_VIEW_DISPATCHER_COMMAND_TYPES = ['set_perf_view', 'set_skin'] as const;
 
 /** Live perf_view values; the registry is the allow list. */
 export type PerfViewId = 'waveform' | 'list' | 'phase-scope' | 'phase-meter';
@@ -82,9 +97,16 @@ export const PERF_VIEW_REGISTRY: Readonly<Record<PerfViewId, PerfViewRegistryEnt
 			mountsWaveformStack: true,
 			collapsesWavestackTrack: false,
 			lazyViewChunk: false,
-			phaseViewRegion: false
+			phaseViewRegion: false,
+			allowsForkPerformanceIpc: false
 		},
-		wavestackMount: 'waveform'
+		wavestackMount: 'waveform',
+		sourceModules: [
+			'src/lib/components/rb/WaveformStack.svelte',
+			'src/lib/components/rb/wave/WaveRow.svelte'
+		],
+		commandTypes: ['wave_zoom_step', 'seek', 'fader', 'unload', 'stem_mute', 'stem_solo'],
+		noSourceModuleReason: null
 	},
 	list: {
 		id: 'list',
@@ -95,9 +117,13 @@ export const PERF_VIEW_REGISTRY: Readonly<Record<PerfViewId, PerfViewRegistryEnt
 			mountsWaveformStack: false,
 			collapsesWavestackTrack: true,
 			lazyViewChunk: false,
-			phaseViewRegion: false
+			phaseViewRegion: false,
+			allowsForkPerformanceIpc: false
 		},
-		wavestackMount: 'none'
+		wavestackMount: 'none',
+		sourceModules: [],
+		commandTypes: [],
+		noSourceModuleReason: 'The list view collapses the shared wavestack and owns no view module.'
 	},
 	'phase-scope': {
 		id: 'phase-scope',
@@ -108,9 +134,13 @@ export const PERF_VIEW_REGISTRY: Readonly<Record<PerfViewId, PerfViewRegistryEnt
 			mountsWaveformStack: false,
 			collapsesWavestackTrack: false,
 			lazyViewChunk: true,
-			phaseViewRegion: true
+			phaseViewRegion: true,
+			allowsForkPerformanceIpc: false
 		},
-		wavestackMount: 'phase-scope'
+		wavestackMount: 'phase-scope',
+		sourceModules: ['src/lib/components/rb/wave/PhaseScopeView.svelte'],
+		commandTypes: [],
+		noSourceModuleReason: null
 	},
 	'phase-meter': {
 		id: 'phase-meter',
@@ -121,9 +151,13 @@ export const PERF_VIEW_REGISTRY: Readonly<Record<PerfViewId, PerfViewRegistryEnt
 			mountsWaveformStack: false,
 			collapsesWavestackTrack: false,
 			lazyViewChunk: true,
-			phaseViewRegion: true
+			phaseViewRegion: true,
+			allowsForkPerformanceIpc: false
 		},
-		wavestackMount: 'phase-meter'
+		wavestackMount: 'phase-meter',
+		sourceModules: ['src/lib/components/rb/wave/PhaseMeterView.svelte'],
+		commandTypes: [],
+		noSourceModuleReason: null
 	}
 };
 

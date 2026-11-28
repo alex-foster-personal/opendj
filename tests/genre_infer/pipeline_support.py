@@ -1,7 +1,7 @@
 """Shared fixtures for the genre pipeline suites: a small library and a real local HTTP server.
 
 The server answers the three provider routes with replies captured live from
-Serper and OpenRouter (``(private path)``, manifest-verified), and
+Serper and OpenRouter (``tests/fixtures/genre_pipeline``, manifest-verified), and
 counts every request, so a test can prove a cached search was NOT paid for again.
 ``fail`` makes a route answer HTTP 500, the only behavior that is not a capture.
 """
@@ -110,11 +110,11 @@ def library(tmp_path: Path, *, audio: Path | None = None) -> tuple[Path, Path]:
         tracks=[
             {
                 "stable_id": "t-fred",
-                "title": "Delilah (pull me out of this)",
-                "artists": ["Fred again.."],
-                "file_path": "/m/fred.mp3",
+                "title": "Willow (lift me out of here)",
+                "artists": ["Juno Harte.."],
+                "file_path": "/m/juno.mp3",
             },
-            {"stable_id": "t-fred2", "title": "Jungle", "artists": ["Fred again.."], "file_path": "/m/jungle.mp3"},
+            {"stable_id": "t-fred2", "title": "Canopy", "artists": ["Juno Harte.."], "file_path": "/m/canopy.mp3"},
             {"stable_id": "t-id", "title": "ID", "artists": ["ID"], "file_path": "/m/id.mp3"},
             {
                 "stable_id": "t-copy",

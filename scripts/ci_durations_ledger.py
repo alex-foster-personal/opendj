@@ -13,7 +13,7 @@ file stays as the seed that a fresh clone, a local run, or a CI run with no publ
 ledger falls back to. Until Mon 26 Oct 2026 the ledger travelled as an artifact: once
 Actions storage filled and the artifacts expired, the builder failed 37 runs in a row,
 coverage fell under the fast tier's floor, and main locked itself red
-((private path)).
+(private-path-redacted).
 
 Subcommands (standard library only, so a bare runner `python3` can run them):
 
@@ -34,7 +34,7 @@ Subcommands (standard library only, so a bare runner `python3` can run them):
   nightly value scaled by the median real-to-nightly ratio of the rows they did time. Both
   planners (the scope job and every shard) price a selection from this one ledger, so it must
   track real seconds: the nightly full lane runs on loaded hosts and times some tests 10x what
-  a PR run pays (`(private path)` 658 s against 59 s, Wed 11 Nov 2026).
+  a PR run pays (`private-path-redacted` 658 s against 59 s, Wed 11 Nov 2026).
 - `publish`: store a built ledger on `ci-data` (force-moved, no history kept).
 - `resolve`: print the `ci-data` commit sha whose ledger downloads and holds enough of
   the committed seed's rows, or nothing. The scope job resolves it ONCE so every shard
@@ -49,9 +49,9 @@ not a non-negative number, a test is recorded above `MAX_TEST_SECONDS`, or it na
 fewer than `MIN_ROW_RATIO` of the committed seed's rows (a partial run).
 
 Supersedes: the hand-made refresh PR that committed a new `.test_durations` (the
-"Refresh procedure" in (private path), round 4; #4699, #5048). That section
+"Refresh procedure" in private-path-redacted, round 4; #4699, #5048). That section
 now redirects to this module and its workflow. Decision record:
-(private path), superseded in
+private-path-redacted, superseded in
 its storage by ADR-NEW-durations-ledger-on-a-ci-data-branch.md.
 """
 
@@ -81,7 +81,7 @@ SHARD_ARTIFACT = "test-durations-shard-{n}"
 LEDGER_FILE = ".test_durations"
 SOURCE_WORKFLOW = "ci.yml"
 LEDGER_WORKFLOW = "durations-ledger.yml"
-# The ledger lives on this branch, outside the artifact system ((private path)).
+# The ledger lives on this branch, outside the artifact system (private-path-redacted).
 DATA_BRANCH = "ci-data"
 # The builder keeps a published ledger this old when it cannot build a fresh one.
 MAX_LEDGER_AGE_DAYS = 14
@@ -124,7 +124,7 @@ RATIO_FLOOR_SECONDS = 0.05
 R2_READERS = 8
 
 # The one network seam: `gh api <path>` -> response body. Tests replay real captured
-# exchanges through it ((private path)).
+# exchanges through it (private-path-redacted).
 Api = Callable[[str], bytes]
 # The one write seam: (method, path, JSON body) -> response body.
 Send = Callable[[str, str, dict], bytes]
@@ -413,7 +413,7 @@ def publish(repo: str, ledger_path: Path, send: Send = _gh_send) -> str:
     Parentless and force-moved, so the branch never accumulates history: one ledger,
     its commit date is when it was built. Outside the artifact system on purpose: an
     artifact expires (1 to 7 days) and cannot be written once Actions storage is full,
-    and both together locked main red from Sat 17 Oct 2026 ((private path)).
+    and both together locked main red from Sat 17 Oct 2026 (private-path-redacted).
     """
     ledger = _validate(_read_json(ledger_path), f"built ledger {ledger_path}")
     blob = json.loads(send("POST", f"repos/{repo}/git/blobs", {"content": render(ledger), "encoding": "utf-8"}))

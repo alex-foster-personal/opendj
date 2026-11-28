@@ -1,10 +1,14 @@
 """Where the assistant's model calls go: the user's own key, or our gateway.
 
-Two modes, chosen by which environment is set, never by trying one and
-dropping to the other:
+Two modes, chosen by what is configured, never by trying one and dropping to
+the other:
 
-- ``byok``: ``OPENROUTER_API_KEY`` set. Calls go to ``MDT_OPENROUTER_BASE_URL``
-  (default OpenRouter) with that key, exactly as ``/chat`` always has.
+- ``byok``: ``OPENROUTER_API_KEY`` set in the engine's environment, or, when the
+  environment configures neither mode, stored in the macOS Keychain through the
+  shared keystore (``apps/genre_infer/keystore.py``, OJ-15162). An app opened
+  from Finder has no shell environment, so the Keychain is the only place its
+  key can live. Calls go to ``MDT_OPENROUTER_BASE_URL`` (default OpenRouter)
+  with that key, exactly as ``/chat`` always has.
 - ``gateway``: ``MDT_ASSISTANT_GATEWAY_URL`` and ``MDT_ASSISTANT_INSTALL_TOKEN``
   set. Calls go to the Open DJ Cloudflare Worker (apps/ai_gateway_worker),
   which holds the provider key and meters per install. The token is the only
@@ -20,6 +24,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from typing import Literal
+
+from apps.genre_infer import keystore
 
 # ----- configuration ------------------------------------------------------
 OPENROUTER_KEY_ENV: str = "OPENROUTER_API_KEY"
@@ -70,11 +76,29 @@ def _env(name: str) -> str | None:
     return os.environ.get(name, "").strip() or None
 
 
+def _keychain_key() -> str | None:
+    """The OpenRouter key from the Keychain; a Keychain that refuses the read is a stated refusal."""
+    try:
+        return keystore.read(OPENROUTER_KEY_ENV)
+    except keystore.KeystoreError as exc:
+        raise UpstreamUnconfigured(
+            KEY_MISSING_CODE,
+            f"{OPENROUTER_KEY_ENV} is not in the engine's environment and the Keychain could not be read: {exc}",
+        ) from exc
+
+
 def resolve_upstream() -> Upstream:
-    """The configured upstream, or :class:`UpstreamUnconfigured`."""
+    """The configured upstream, or :class:`UpstreamUnconfigured`.
+
+    The environment is authoritative: the Keychain is read only when it sets
+    neither the key nor the gateway, so a stored key never makes a gateway
+    install ambiguous.
+    """
     key = _env(OPENROUTER_KEY_ENV)
     gateway = _env(GATEWAY_URL_ENV)
     token = _env(INSTALL_TOKEN_ENV)
+    if not key and not gateway:
+        key = _keychain_key()
     if key and gateway:
         raise UpstreamUnconfigured(
             AMBIGUOUS_CODE,
@@ -94,7 +118,9 @@ def resolve_upstream() -> Upstream:
         return Upstream(mode="byok", base_url=base.rstrip("/"), bearer=key)
     raise UpstreamUnconfigured(
         KEY_MISSING_CODE,
-        f"the assistant has no upstream: set {OPENROUTER_KEY_ENV}, or "
-        f"{GATEWAY_URL_ENV} with {INSTALL_TOKEN_ENV}, in the engine's environment "
-        "and restart it. Nothing is answered without one.",
+        f"the assistant has no upstream: set {OPENROUTER_KEY_ENV} in the engine's "
+        "environment or store it in the Keychain (`python -m apps.genre_infer keys set "
+        f"{OPENROUTER_KEY_ENV}`, value on stdin), or set {GATEWAY_URL_ENV} with "
+        f"{INSTALL_TOKEN_ENV} in the environment and restart the engine. Nothing is "
+        "answered without one.",
     )

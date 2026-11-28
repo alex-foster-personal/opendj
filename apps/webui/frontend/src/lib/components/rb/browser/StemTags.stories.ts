@@ -72,3 +72,9 @@ export const None: Story = { args: { stems: { status: 'none' } } };
 export const Invalid: Story = {
 	args: { stems: { status: 'invalid', error: 'drums part missing from bundle manifest' } }
 };
+
+/** No local bundle, stems ready in the cloud index: the cloud badge, not a dash (issue #14910). */
+export const CloudOnly: Story = { args: { stems: { status: 'none' }, remoteStemStatus: 'ready' } };
+
+/** Local bundle and cloud copy both ready: the local tags only. */
+export const LocalAndCloud: Story = { args: { stems: ready(), remoteStemStatus: 'ready' } };

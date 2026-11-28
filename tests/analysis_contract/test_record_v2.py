@@ -2,7 +2,7 @@
 
 [if] an own record lands without its version, fingerprint or model hash [then] fail, [else stop].
 
-Spec: `(private path)` section 3 ("Record") and section 8's
+Spec: `private-path-redacted` section 3 ("Record") and section 8's
 regression lines. Requirement: NATIVE-09.
 
 Acceptance lines exercised here:

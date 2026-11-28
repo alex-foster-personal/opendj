@@ -60,6 +60,8 @@ class Feedback:
 
 OutMessage = Beat | Btn | Cmd
 
+DEFAULT_INPUT_LIMIT = 65_536
+
 
 # ----------------------------------------------------------------------------- validation helpers
 
@@ -149,9 +151,21 @@ def encode(msg: OutMessage) -> bytes:
 # ----------------------------------------------------------------------------- decode
 
 
+def _reject_nested_non_feedback(obj: object, *, root: bool = True) -> None:
+    if isinstance(obj, dict):
+        if not root and "evt" in obj:
+            raise ValueError(f"os2l unknown inbound evt {obj['evt']!r}")
+        for value in obj.values():
+            _reject_nested_non_feedback(value, root=False)
+    elif isinstance(obj, list):
+        for item in obj:
+            _reject_nested_non_feedback(item, root=False)
+
+
 def _feedback_from(obj: object) -> Feedback:
     if not isinstance(obj, dict):
         raise TypeError(f"os2l message must be a JSON object, got {type(obj).__name__}")
+    _reject_nested_non_feedback(obj)
     evt = obj.get("evt")
     if evt != "feedback":
         raise ValueError(f"os2l unknown inbound evt {evt!r}")
@@ -174,12 +188,22 @@ class Os2lDecoder:
     ``feedback``, raises ValueError naming it; nothing is dropped silently.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, input_limit: int = DEFAULT_INPUT_LIMIT) -> None:
+        if type(input_limit) is not int or input_limit <= 0:
+            raise ValueError("os2l input_limit must be a positive int")
+        self._input_limit = input_limit
         self._utf8 = codecs.getincrementaldecoder("utf-8")()
         self._pending = ""
 
     def feed(self, chunk: bytes) -> list[Feedback]:
-        self._pending += self._utf8.decode(chunk)
+        try:
+            self._pending += self._utf8.decode(chunk)
+        except UnicodeDecodeError as exc:
+            self._pending = ""
+            raise ValueError(f"os2l stream invalid utf-8: {exc}") from None
+        if len(self._pending) > self._input_limit:
+            self._pending = ""
+            raise ValueError(f"os2l stream exceeds input limit {self._input_limit}")
         messages: list[Feedback] = []
         while (end := self._complete_object_end()) is not None:
             text, self._pending = self._pending[:end], self._pending[end:]

@@ -11,6 +11,7 @@
 	import { subscribeKind, subscribeResync } from '$lib/api/events-bus';
 	import { artThumbnailsAvailable } from '$lib/rb/library-sidebar-art.svelte';
 	import { coalesce } from '$lib/rb/coalesce';
+	import { playlistGridSummary } from '$lib/shell/admin-empty-states';
 
 	let playlists = $state<PlaylistSummary[] | null>(null);
 	let loadError = $state<string | null>(null);
@@ -40,20 +41,22 @@
 <svelte:head><title>Playlists - Open DJ</title></svelte:head>
 
 <main class="playlists-grid-page" data-testid="playlists-grid-page">
-	<h1 title="Every playlist as a card with its art">Playlists</h1>
+	<header class="admin-page-head">
+		<div>
+			<h2 title="Every playlist as a card with its art">Playlists</h2>
+			<p class="admin-lede">
+				Every playlist as a cover card. Click one to open it.
+				{#if playlists}<span data-testid="playlist-grid-count"
+						>{playlistGridSummary(playlists)}.</span
+					>{/if}
+			</p>
+		</div>
+	</header>
 	<PlaylistsGridBrowser artThumbnailsOn={artThumbnailsAvailable()} {playlists} {loadError} />
 </main>
 
 <style>
 	.playlists-grid-page {
-		padding: 24px;
 		color: var(--rb-text);
-		background: var(--rb-bg);
-		min-height: 100vh;
-		box-sizing: border-box;
-	}
-	h1 {
-		font-size: 22px;
-		margin: 0 0 16px;
 	}
 </style>

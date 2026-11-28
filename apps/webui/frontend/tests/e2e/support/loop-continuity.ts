@@ -24,7 +24,7 @@
  * openly - the cursor must move at least once per slice. A cursor frozen for a
  * whole second is the frozen-playhead defect itself, which is why the engine
  * substitutes the sample clock when the output timestamp stalls
- * ((private path)).
+ * (private-path-redacted).
  *
  * Requirements (mini-PRD):
  *   ✔︎ ✅ 🎯 A stall or a clamp ANYWHERE in the observation fails, including

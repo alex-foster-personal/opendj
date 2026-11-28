@@ -1,6 +1,6 @@
 # Scale status
 
-Tracking: https://github.com/private_owner/music-dj-tools/issues/371
+Tracking: https://github.com/maintainer/music-dj-tools/issues/371
 
 ## AC (hover)
 
@@ -25,7 +25,7 @@ uv run python tools/deck-diagrams/scripts/verify_hover_ac.py
 1. FLX10 checksum + hover PASS
 2. Skill documents letter / section / named / Mixxx paths
 3. `verify_hover_ac.py` green across device tree (blocked stubs skipped)
-4. Batch tools: `batch_build_all.py`, `ingest_mixxx.py`, `ingest_mixxx_all.py`, `generate_html.py`
+4. Batch tools: `batch_build_all.py`, `generate_html.py` (the Mixxx ingest tools moved to the private GPL line, opendj-labs, under issue #16971)
 
 ## Next hardening
 

@@ -5,8 +5,13 @@
 import type { DeckId } from '$lib/rb/deck-id';
 import { recordPerfEvent } from '$lib/rb/perf-event-log';
 import type { PerformanceCommand } from '$lib/rb/performance-ipc.svelte';
-import { reloadResumeOfferMessage, type ReloadResumeOffer } from '$lib/rb/reload-resume';
+import {
+	recordingContinueAction,
+	reloadResumeOfferMessage,
+	type ReloadResumeOffer
+} from '$lib/rb/reload-resume';
 import { reloadResume } from '$lib/rb/performance-rescue-restore.svelte';
+import { answerRecorderContinue, getRecorderStatus } from '../../routes/sets/sets-api';
 
 export { reloadResume };
 
@@ -38,6 +43,9 @@ export async function acceptReloadResume(
 	if (offer === null) return [];
 	const started: DeckId[] = [];
 	try {
+		// SETREC-15677: these plays restore the session; they are not the
+		// first play that starts a recording (SETREC-11802b).
+		(await import('$lib/sets/auto-rec')).consumeAutoRecForSessionRestore();
 		for (const deck of offer.decks) {
 			await dispatch({ type: 'play', deck, playing: true });
 			started.push(deck);
@@ -57,4 +65,47 @@ export async function acceptReloadResume(
 	);
 	reloadResume.offer = null;
 	return started;
+}
+
+/**
+ * SETREC-15677: after the start-up restore, a recording the last shutdown
+ * closed is asked about in this banner (restored session) or stopped (none).
+ * The engine writes no audio until it is answered.
+ */
+export async function settleRecordingContinue(sessionRestored: boolean): Promise<void> {
+	const pending = (await getRecorderStatus()).continue_pending ?? null;
+	const action = recordingContinueAction({
+		pending: pending !== null,
+		session_restored: sessionRestored
+	});
+	if (action === 'ask') {
+		reloadResume.recording_continue = pending;
+		recordPerfEvent(
+			'recording-continue-asked',
+			`[reload-resume] recording ${pending?.session_id} was running when Open DJ closed; asking to continue`,
+			null,
+			'warn'
+		);
+	} else if (action === 'stop') {
+		await answerRecorderContinue('stop');
+		recordPerfEvent(
+			'recording-continue-stopped',
+			`[reload-resume] recording ${pending?.session_id} stays closed: no session was restored`,
+			null,
+			'info'
+		);
+	}
+}
+
+/** The banner's Continue / Stop recording buttons (and `opendj rec continue`'s twin). */
+export async function answerRecordingContinue(answer: 'continue' | 'stop'): Promise<void> {
+	try {
+		await answerRecorderContinue(answer);
+	} catch (error: unknown) {
+		const message = error instanceof Error ? error.message : String(error);
+		reloadResume.error = `Recording ${answer} failed: ${message}`;
+		console.error(`[reload-resume] ${reloadResume.error}`);
+		return;
+	}
+	reloadResume.recording_continue = null;
 }

@@ -13,6 +13,8 @@
 //   that retry: one hydrate, one reload
 // [if] the deck loads another track while the hydrate request is out [then]
 //   the old track is never reloaded onto it
+// [if] hydrate fails after a different track replaces the deck [then ⛔️] the
+//   retry rejects with the failure and nothing is reloaded onto the new track
 // [if] hydrate returns JSON detail code and message [then] RbApiError carries them
 // [if] hydrate returns malformed JSON on non-2xx [then] bounded HTTP status error
 // [if] hydrate returns empty non-2xx body [then] error names HTTP status
@@ -165,6 +167,25 @@ test("a track loaded while the hydrate request is out never gets the old track's
 		log,
 		['hydrate:track-a'],
 		'track A was reloaded onto the deck now holding track B'
+	);
+});
+
+test('a hydrate that fails after another track took the deck rejects and never reloads', async () => {
+	let loadedSince = false;
+	const { port: p, log } = port({
+		requestHydration: async (stableId) => {
+			log.push(`hydrate:${stableId}`);
+			loadedSince = true;
+			throw new Error('engine answered HTTP 500');
+		},
+		current: () => !loadedSince
+	});
+	const failed = { ...graph.unavailableStemDeckState('hub answered HTTP 503'), status: 'error' };
+	await assert.rejects(mod.retryDeckStems(5, 'track-a', failed, p), /HTTP 500/);
+	assert.deepEqual(
+		log,
+		['hydrate:track-a'],
+		'a failed stale hydrate reloaded stems onto the deck now holding track B'
 	);
 });
 

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 1263,
+  "measured_with_pr": 1903,
+  "sha": "f256c70d",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16204 (Playlists grid header and count) grows the playlists-grid surface; measured +640 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

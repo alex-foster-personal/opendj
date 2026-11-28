@@ -18,6 +18,7 @@ import {
 import { sameOutputDevice } from './main-cue-collision';
 import { mixerState } from './state.svelte';
 import { recordPerfEvent } from '$lib/rb/perf-event-log';
+import { isMasterMuted } from './master-mute.svelte';
 import { micOpenRefusal, NO_INPUT_PICKED, rmsOf, scheduleIoTestBeeps, type IoTestBus } from './io-device-test';
 
 /** Close a short-lived test context. Bounded, so a close that never settles
@@ -131,6 +132,20 @@ export function liveBeepNode(bus: IoTestBus, ctx: BaseAudioContext, nodes: LiveB
 	return split ? nodes.splitLeftGain : ctx.destination;
 }
 
+/**
+ * Where a graphless Test beep enters a short-lived context. Split L/R must keep
+ * MAIN and AUDIO IN on the left leg and CUE on the right, not stereo upmix.
+ */
+export function graphlessSplitBeepNode(bus: IoTestBus, ctx: BaseAudioContext, outputMode: string): AudioNode {
+	if (outputMode !== 'split_cable') return ctx.destination;
+	const merger = ctx.createChannelMerger(2);
+	merger.connect(ctx.destination);
+	const entry = ctx.createGain();
+	entry.gain.value = 1;
+	entry.connect(merger, 0, bus === 'cue' ? 1 : 0);
+	return entry;
+}
+
 type LiveCueSink = {
 	bridgeSender: unknown;
 	cueContext: { state: string } | null;
@@ -211,6 +226,9 @@ export function liveRouteRefusal(
 	/** The live room's last reopen after a MAIN change failed (mainReopenFailed). */
 	reopenFailed = false
 ): string | null {
+	if (hp.output_mode === 'split_cable' && isMasterMuted()) {
+		return 'MAIN is muted, so the Test would be silent. Unmute MAIN, then test.';
+	}
 	if (bus === 'booth') {
 		if (hp.routes.booth.state === 'failed') return 'BOOTH did not open on the picked device. Pick BOOTH again, then test.';
 		const live = liveCalibrationGraph().nodes;
@@ -298,6 +316,9 @@ async function beepTarget(bus: IoTestBus, deviceId: string | null, signal: Abort
 		const refusal = liveRouteRefusal(bus, deviceId, hp, landedMasterSinkId(), null);
 		if (refusal !== null) throw new Error(refusal);
 	}
+	if (hp.output_mode === 'split_cable' && isMasterMuted()) {
+		throw new Error('MAIN is muted, so the Test would be silent. Unmute MAIN, then test.');
+	}
 	const ctx = new AudioContext();
 	try {
 		if (
@@ -316,7 +337,7 @@ async function beepTarget(bus: IoTestBus, deviceId: string | null, signal: Abort
 		else await closeQuietly(ctx);
 		throw error;
 	}
-	return { ctx, node: ctx.destination, closeAfter: true };
+	return { ctx, node: graphlessSplitBeepNode(bus, ctx, hp.output_mode), closeAfter: true };
 }
 
 /** Cut any test beep still sounding (the panel closed). */
@@ -562,7 +583,12 @@ export async function startInputLevelWatch(
 		if (released) return;
 		released = true;
 		cancelAnimationFrame(raf);
-		source.disconnect();
+		try {
+			source.disconnect();
+			analyser.disconnect();
+		} catch (error) {
+			recordPerfEvent('input-meter-disconnect-failed', error instanceof Error ? error.message : String(error), null, 'warn');
+		}
 		void closeQuietly(liveCtx);
 		stopTracks();
 	};

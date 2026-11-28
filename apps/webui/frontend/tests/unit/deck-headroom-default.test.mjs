@@ -16,8 +16,9 @@ const profileSource = readFileSync(
 	'utf8'
 );
 
-test('the live deck default and offline renderer use the same -6 dB pre-gain', () => {
+test('live decks still default to Mixxx headroom while autodj loads at unity', () => {
 	assert.match(constantsSource, /DECK_DEFAULT_PRE_GAIN_DB\s*=\s*-6/);
 	assert.match(stateSource, /trim:\s*DECK_DEFAULT_PRE_GAIN/);
-	assert.match(profileSource, /DECK_LOAD_TRIM_DB\s*=\s*HEADROOM_DB/);
+	assert.match(profileSource, /HEADROOM_DB\s*=\s*-6\.0/);
+	assert.match(profileSource, /DECK_LOAD_TRIM_DB\s*=\s*0\.0/);
 });

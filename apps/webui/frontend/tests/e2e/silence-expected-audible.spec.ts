@@ -103,9 +103,9 @@ function verifiedFixtureBytes(relPath: string): Buffer {
 
 /** Verified once at import: a changed file fails the suite before any browser work. */
 for (const rel of [
-	'(private path)',
-	'(private path)',
-	'(private path)',
+	'private-path-redacted',
+	'private-path-redacted',
+	'private-path-redacted',
 	'tests/fixtures/phase7-dedup/other-silent-intro.mp3'
 ]) {
 	verifiedFixtureBytes(rel);

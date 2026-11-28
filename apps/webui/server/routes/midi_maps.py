@@ -5,6 +5,7 @@ GET    /api/v1/midi/maps/{map_id}   - one full document
 PUT    /api/v1/midi/maps/{map_id}   - install or replace, validated
 DELETE /api/v1/midi/maps/{map_id}   - uninstall
 POST   /api/v1/midi/maps/{map_id}/learned-binding - MIDI Learn: add one binding to a user map
+POST   /api/v1/midi/maps/import?format=mixxx - install a user-supplied Mixxx XML mapping as a draft
 GET    /api/v1/midi/catalog?q=      - search the offline device store
 
 The document is the SAME shape the browser registers at runtime (camelCase,
@@ -13,7 +14,7 @@ required per-binding ``provenance``. Keeping the wire shape identical means the
 frontend registers a fetched document with no key translation, and validating
 the whole action union HERE means a map that the runtime could not accept is
 refused at the edge rather than surviving to the browser. Design:
-(private path) sections 3.1-3.2.
+private-path-redacted sections 3.1-3.2.
 
 The JSON files under ``<data>/state/controller-maps/`` are the source of truth.
 There is deliberately NO sqlite index: listing globs a directory of tens of
@@ -32,6 +33,7 @@ Errors, by code:
   422 MIDI_MAP_INVALID           document rejected; message names the binding or rule
   422 MIDI_MAP_ID_MISMATCH       body id does not match the path id
   409 MIDI_LEARN_CONFLICT        learned control already drives another command; resend with replace
+  422 MIDI_IMPORT_UNREADABLE     the import body is not a Mixxx controller mapping
   503 MIDI_CATALOG_UNAVAILABLE   the device store is not bundled or not on disk
 """
 
@@ -44,7 +46,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from apps.shared.events import publish
@@ -53,6 +55,7 @@ from apps.shared.paths import DATA_DIR
 from apps.shared.platform_paths import PROJECT_ROOT
 from apps.webui.server.backend import StateBackend
 from apps.webui.server.deps import get_write_state
+from apps.webui.server.midi_import_mixxx import MixxxImportError, parse_mixxx
 
 WriteGate = Annotated[StateBackend, Depends(get_write_state)]
 
@@ -752,6 +755,24 @@ class LearnedBindingIn(_Strict):
     template: dict[str, Any] | None = None
 
 
+class MixxxHint(BaseModel):
+    """A Mixxx control the import could not bind; nothing is dropped silently."""
+
+    model_config = ConfigDict(frozen=True)
+
+    group: str
+    key: str
+    reason: str
+
+
+class MixxxImportOut(BaseModel):
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
+
+    map: MidiMapDoc
+    hints: list[MixxxHint]
+    ignored_outputs: int = Field(serialization_alias="ignoredOutputs")
+
+
 class MidiMapSummary(BaseModel):
     model_config = ConfigDict(frozen=True, populate_by_name=True)
 
@@ -1134,3 +1155,72 @@ def post_learned_binding(
     _write_atomic(path, doc)
     publish("library.changed", {"kind": "midi_maps", "ids": [map_id]})
     return doc
+
+
+async def _raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+@router.post(
+    "/maps/import",
+    response_model=MixxxImportOut,
+    response_model_by_alias=True,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/xml": {"schema": {"type": "string"}}},
+        }
+    },
+)
+def import_midi_map(
+    raw: Annotated[bytes, Depends(_raw_body)],
+    request: Request,
+    _backend: WriteGate,
+    _format: Annotated[Literal["mixxx"], Query(alias="format")],
+    map_id: Annotated[str, Query(alias="id")],
+    name_match: Annotated[str, Query(alias="nameMatch")],
+) -> MixxxImportOut:
+    """Install a Mixxx XML mapping file the user supplies as a draft map:
+    every binding is tier 'mixxx', unverified; unbound controls come back as hints."""
+    _require_slug(map_id)
+    try:
+        parsed = parse_mixxx(raw, file_name=f"{map_id}.midi.xml")
+    except MixxxImportError as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "MIDI_IMPORT_UNREADABLE", "message": str(exc)}
+        ) from exc
+    hints = [MixxxHint(**hint) for hint in parsed.hints]
+    bindings: list[dict[str, Any]] = []
+    for group, key, binding in parsed.bindings:
+        try:
+            Binding.model_validate(binding)
+        except ValidationError as exc:
+            hints.append(MixxxHint(group=group, key=key, reason=_describe(exc)))
+            continue
+        bindings.append(binding)
+    leds: list[dict[str, Any]] = []
+    ignored_outputs = parsed.ignored_outputs
+    for rule in parsed.leds:
+        try:
+            LedRuleDoc.model_validate(rule)
+        except ValidationError:
+            ignored_outputs += 1
+            continue
+        leds.append(rule)
+    doc = _parse(
+        {
+            "id": map_id,
+            "vendor": "Mixxx mapping",
+            "model": parsed.model,
+            "nameMatch": name_match,
+            "bindings": bindings,
+            "leds": leds,
+        },
+        whose="document",
+    )
+    clash = _installed_name_match_clash(request, name_match=doc.name_match, exclude_id=map_id)
+    if clash is not None:
+        raise _invalid(f"nameMatch {doc.name_match!r} is already used by installed map {clash!r}")
+    _write_atomic(_maps_dir(request) / f"{map_id}.json", doc)
+    publish("library.changed", {"kind": "midi_maps", "ids": [map_id]})
+    return MixxxImportOut(map=doc, hints=hints, ignored_outputs=ignored_outputs)

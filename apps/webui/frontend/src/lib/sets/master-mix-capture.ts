@@ -5,7 +5,7 @@
  * `POST /api/sets/recorder/{id}/master-pcm`, where the daemon writes the WAV.
  * An AudioWorklet and fetch work the same in Chrome and the desktop app's
  * WKWebView; MediaRecorder was not used because it cannot produce lossless
- * PCM and its codecs differ between the two ((private path), ADR-NEW
+ * PCM and its codecs differ between the two (private-path-redacted, ADR-NEW
  * set-recording-master-mix-tap).
  *
  * Loaded lazily (by the REC rail only once a master recording is live), so
@@ -19,7 +19,14 @@
 import { API_BASE } from '$lib/api/base';
 import { masterMixUnavailableReason } from '$lib/sets/record-input-choice';
 import { masterMixTapPoint } from '$lib/rb/audio-engine.svelte';
-import { clearMasterMixOrigin, setMasterMixOrigin } from '$lib/sets/master-mix-origin';
+import {
+	clearMasterMixOrigin,
+	setMasterMixOrigin,
+	type MasterMixOrigin
+} from '$lib/sets/master-mix-origin';
+import { detachTap, disconnectIfConnected } from '$lib/sets/audio-disconnect';
+import { chooseMasterMixTap } from '$lib/sets/master-mix-tap-choice';
+import { libraryPreview, lightPlayer } from '$lib/player/light-player.svelte';
 
 /** The same master bus tap, for the remote speaker (I18): one importer of the
  * audio engine serves both MAIN taps, so the engine's fan-in does not grow. */
@@ -84,6 +91,20 @@ interface Tap {
 
 const loadedContexts = new WeakSet<BaseAudioContext>();
 
+type TapPoint = { context: AudioContext; node: GainNode };
+
+/** What the room hears now: the Gig master bus, or the light player's bus
+ * while it carries the track Gig handed to Library (SET-12, PERFMODE-16526). */
+function roomTapPoint(build: boolean): TapPoint | null {
+	const light = lightPlayer.outputTap() as unknown as TapPoint | null;
+	const choice = chooseMasterMixTap(
+		() => masterMixTapPoint(build),
+		light,
+		libraryPreview.status === 'playing'
+	);
+	return choice?.point ?? null;
+}
+
 /** Start streaming the master mix into recording `sessionId`. Rejects with
  * the reason when the tap cannot start; nothing is left attached then. */
 export async function startMasterMixCapture(
@@ -107,19 +128,20 @@ export async function startMasterMixCapture(
 	// Frames handed to the queue by every tap so far: the recorded-WAV frame
 	// index where the next tap's audio begins (control-event `sample` origin).
 	let framesCaptured = 0;
+	let origin: MasterMixOrigin | null = null;
 	// Started only once the first tap is connected: a watch that ran during
 	// a slow first attach (tap still null) started a SECOND tap, whose orphaned
 	// worklet kept feeding a stopped recording (SET-12, reproduced live).
 	let watch: ReturnType<typeof setInterval> | undefined;
 
 	function detach(): void {
-		clearMasterMixOrigin(sessionId);
+		const detachedOrigin = origin;
+		origin = null;
+		if (detachedOrigin !== null) clearMasterMixOrigin(detachedOrigin);
 		if (tap === null) return;
-		tap.worklet.port.onmessage = null;
-		tap.node.disconnect(tap.worklet);
-		tap.worklet.disconnect();
-		tap.sink.disconnect();
+		const live = tap;
 		tap = null;
+		detachTap(live);
 	}
 
 	function end(): void {
@@ -163,6 +185,7 @@ export async function startMasterMixCapture(
 				fail(`the master mix could not reach the recorder: ${String(error)}`);
 				return;
 			}
+			if (failed !== null || stopped) return;
 			if (response.status === 200) {
 				// The recording was stopped cleanly while this chunk was in
 				// flight (an agent or another tab stopped it): the daemon says
@@ -197,7 +220,7 @@ export async function startMasterMixCapture(
 	}
 
 	async function attach(build: boolean): Promise<void> {
-		const point = masterMixTapPoint(build);
+		const point = roomTapPoint(build);
 		if (point === null) throw new Error('the audio engine has no master bus to record');
 		const { context, node } = point;
 		if (context.state !== 'running') await context.resume();
@@ -251,29 +274,28 @@ export async function startMasterMixCapture(
 		};
 		if (stopped || failed !== null || signal?.aborted) {
 			// Cancelled (or ended) while the module loaded: never go live.
-			worklet.port.onmessage = null;
-			node.disconnect(worklet);
-			worklet.disconnect();
-			sink.disconnect();
+			detachTap({ node, worklet, sink });
 			if (signal?.aborted) throw new MasterMixCancelled(sessionId);
 			throw new Error('the master tap ended before it connected');
 		}
 		tap = next;
-		setMasterMixOrigin({
+		origin = {
 			sessionId,
 			context,
 			contextFrame: Math.round(context.currentTime * context.sampleRate),
 			recordedFrames: framesCaptured,
 			sampleRate: context.sampleRate
-		});
+		};
+		setMasterMixOrigin(origin);
 	}
 
-	// The graph is rebuilt on an output-device change or a context failure;
-	// follow the master bus to its new context.
+	// The graph is rebuilt on an output-device change or a context failure,
+	// and the room moves to the light player and back across a Gig to Library
+	// handover: follow what the room hears to its new node.
 	function watchForRebuilds(): void {
 		watch = setInterval(() => {
 			if (failed !== null || stopped || retapping || tap === null) return;
-			const current = masterMixTapPoint(false);
+			const current = roomTapPoint(false);
 			if (current === null || current.node === tap?.node) return;
 			retapping = true;
 			detach();
@@ -381,6 +403,17 @@ export function ensureMasterMixCapture(
 		if (current?.capture === capture) current = null;
 	});
 	return capture;
+}
+
+/** Keep the page tap only while the daemon still identifies this session as
+ * the page-owned master recording. Ownership loss is deliberately quiet: the
+ * daemon status is authoritative, so do not flush or remember this id as a
+ * cancelled start. */
+export function reconcileMasterMixCaptureOwnership(ownedMasterSessionId: string | null): void {
+	if (current === null || current.sessionId === ownedMasterSessionId) return;
+	const running = current;
+	current = null;
+	running.abort.abort();
 }
 
 /** Stop the page's tap, flushing its last chunk; null when none is running. */

@@ -1,19 +1,16 @@
 // requirement: TRACKIFY-13653
 // [if] Trackify mounts [then] autoplay is on by default
+// requirement: PERFMODE-16543
+// [if] Player view mounts [then] it starts no performance command session and never touches the
+//   Gig engine: its deck is the shared light player [else stop]
+// [if] Player view unmounts [then] the light player stops and the engine is never disposed by it
+//   (Gig's own teardown owns that) [else stop]
+// [if] Gig handed its track over and the light player already plays it [then] Player adopts it
+//   and does not load it again; with no handover it plays the carry from its position [else stop]
 /**
- * Tests for `trackify-session.svelte.ts`'s teardown, run against the REAL
- * performance dispatcher (only the engine's audio transport is faked),
- * matching trackify-autoplay-controller.test.mjs's convention.
- *
- * Sol review, PR #3676: Svelte does not await an async `onMount` cleanup, so
- * navigating from Trackify straight to Gig can mount and claim the shared
- * engine WHILE Trackify's teardown is still suspended on its stop-playback
- * dispatch. When that dispatch resolves, an unconditional `engine.dispose()`
- * would tear down the newly-mounted Gig session's engine instead of
- * Trackify's own. This is the reverse of the Gig-to-Trackify race PERFMODE-14
- * / PERFMODE-15 already guard with `noteGigRuntimeMounted`/
- * `releaseGigRuntime`'s generation check -- this file proves the same
- * protection now also covers Trackify's own teardown.
+ * Tests for `trackify-session.svelte.ts` over the shared light player.
+ * Only the light player's transport and the engine's transport are spied;
+ * the session, autoplay, feed and IPC are the real modules.
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
@@ -26,34 +23,52 @@ let bundleText;
 /** @type {Record<string, any>} */
 let entry;
 
-/** Fakes the audio transport boundary exactly like
- * trackify-autoplay-controller.test.mjs's installFakeTransport, plus a
- * spyable `dispose` (the real one needs a browser AudioContext). */
-function installFakeEngine() {
-	const disposeCalls = [];
-	entry.engine.load = async () => {};
-	entry.engine.unload = async () => {};
-	entry.engine.play = async (deckId) => {
-		entry.deckStates[deckId].playing = true;
-	};
-	entry.engine.pause = async (deckId) => {
-		entry.deckStates[deckId].playing = false;
-	};
-	entry.engine.dispose = async () => {
-		disposeCalls.push('dispose');
-	};
-	return { disposeCalls };
+const CARRY = { deck: 2, stable_id: 'sid-carry', position_ms: 60_000, duration_ms: 240_000, playing: true };
+
+/** Every engine transport call fails the test: Player must not use the engine. */
+function spyEngine() {
+	const calls = [];
+	for (const name of ['load', 'unload', 'play', 'pause', 'dispose']) {
+		entry.engine[name] = async (...args) => {
+			calls.push([name, ...args]);
+		};
+	}
+	return calls;
 }
 
-describe('trackify session teardown vs a concurrent Gig mount (PERFMODE-15)', { concurrency: false }, () => {
+/** Light player spy: records play/stop and publishes like the real one. */
+function spyLight() {
+	const calls = [];
+	entry.lightPlayer.play = async (stable_id, ratio) => {
+		calls.push(['play', stable_id, ratio]);
+		Object.assign(entry.libraryPreview, { stable_id, status: 'playing', duration_ms: 240_000 });
+	};
+	entry.lightPlayer.stop = () => {
+		calls.push(['stop']);
+		Object.assign(entry.libraryPreview, { stable_id: null, status: 'idle', position_ms: 0, duration_ms: 0 });
+	};
+	entry.lightPlayer.pause = () => {
+		calls.push(['pause']);
+		entry.libraryPreview.status = 'paused';
+	};
+	entry.lightPlayer.snapshot = () => ({ ...entry.libraryPreview });
+	return calls;
+}
+
+function carryToPlayer() {
+	entry.leaveGig('/music-player', {
+		teardown: () => {},
+		readCarry: () => CARRY,
+		pauseDecks: () => {},
+		graceMs: 30_000
+	});
+}
+
+describe('Player view session on the light player (PERFMODE-16543)', { concurrency: false }, () => {
 	before(async () => {
 		bundleText = await bundleTypeScriptModule('tests/unit/fixtures/trackify-session-entry.ts', {
 			dev: true
 		});
-		// $state is an identity function under test (loadTypeScriptModule sets
-		// this normally; this file bundles directly so the bundle text can be
-		// cached once in `before`, matching trackify-autoplay-controller's
-		// convention).
 		globalThis.__musicDjToolsTestState = (value) => value;
 		globalThis.__musicDjToolsTestState.snapshot = (value) =>
 			value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -62,104 +77,102 @@ describe('trackify session teardown vs a concurrent Gig mount (PERFMODE-15)', { 
 	beforeEach(async () => {
 		entry = await importBundledSource(bundleText, 'trackify-session-entry');
 		globalThis.window = {};
-		globalThis.fetch = async () =>
-			new Response(JSON.stringify({ items: [], next_cursor: null }), {
-				status: 200,
-				headers: { 'content-type': 'application/json' }
-			});
-		// installTrackifySession() installs the performance IPC layer itself
-		// (unlike installTrackifyAutoplay/installTrackifyFeed, which don't),
-		// so this file must not also install it -- unlike
-		// trackify-autoplay-controller.test.mjs, which drives those two
-		// installers directly rather than through installTrackifySession.
+		globalThis.fetch = async (input) =>
+			new Response(
+				JSON.stringify(
+					String(input?.url ?? input).includes('/tracks/sid-carry')
+						? { stable_id: 'sid-carry', title: 'T', artist: 'A', bpm: 124, key: '8A' }
+						: { items: [], next_cursor: null }
+				),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			);
 		entry.e2ePrimeTrackifyFeed([]);
-		entry.resetLibraryModeRuntimeForTest();
+		entry.resetGigEngineParkForTest();
 	});
 
 	afterEach(() => {
 		delete globalThis.window;
 	});
 
-	it('does not dispose the engine once a newer session has claimed it since this one mounted', async () => {
-		const { disposeCalls } = installFakeEngine();
-
+	it('starts no performance command session and never touches the engine', async () => {
+		const engineCalls = spyEngine();
+		const lightCalls = spyLight();
 		const uninstall = entry.installTrackifySession();
-
-		// Simulate Gig mounting after Trackify, before Trackify's teardown
-		// runs -- e.g. the operator navigated Trackify -> Gig, and Gig's
-		// onMount (the real `noteGigRuntimeMounted` call site) claimed the
-		// shared engine while Trackify's own async cleanup (unawaited by
-		// SvelteKit's route transition) was still suspended on its
-		// stop-playback dispatch. This is the reverse of the Gig-to-Trackify
-		// race PERFMODE-14/15 already guard: whichever mount is MOST RECENT
-		// by the time a stale teardown reaches its dispose check must win.
-		entry.noteGigRuntimeMounted();
-
-		await uninstall();
-
-		assert.deepEqual(
-			disposeCalls,
-			[],
-			'a teardown superseded by a newer mount must not dispose that session\'s engine'
-		);
-	});
-
-	it('holds the ANLZ cache to one entry while mounted and releases it on teardown', async () => {
-		installFakeEngine();
-		const tierCap = entry.anlzEntryCap();
-		assert.ok(tierCap > entry.TRACKIFY_ANLZ_ENTRY_CAP, 'control: the tier allows more than Trackify keeps');
-
-		const uninstall = entry.installTrackifySession();
-		let mountedCap;
 		try {
-			mountedCap = entry.effectiveAnlzEntryCap();
+			assert.equal(globalThis.window.musicDjToolsPerformance, undefined);
+			assert.equal(globalThis.window.musicDjToolsTrackify?.version, 1);
 		} finally {
-			// Always tear down: a live session keeps its 250 ms autoplay poll
-			// armed, which holds the test process open on a failed assertion.
 			await uninstall();
 		}
-		assert.equal(mountedCap, entry.TRACKIFY_ANLZ_ENTRY_CAP);
-		// Overshoot control: Gig and Library get their tier cap back.
-		assert.equal(entry.effectiveAnlzEntryCap(), tierCap);
+		assert.deepEqual(engineCalls, [], 'Player view must not load, play, pause or dispose a Gig deck');
+		assert.deepEqual(lightCalls, [['stop']], 'leaving Player stops the light player');
+		assert.equal(globalThis.window.musicDjToolsTrackify, undefined);
 	});
 
-	it('arms autoplay on by default for the session mount', () => {
-		installFakeEngine();
+	it('arms autoplay on by default and stamps app_mode music-player', async () => {
+		spyEngine();
+		spyLight();
 		const priorAutoPlay = entry.uiPrefs.auto_play_enabled;
+		const priorMode = entry.uiPrefs.app_mode;
 		const uninstall = entry.installTrackifySession();
 		try {
-			assert.equal(
-				entry.uiPrefs.auto_play_enabled,
-				true,
-				'Trackify must mount with autoplay on'
-			);
-		} finally {
-			void uninstall();
-			entry.uiPrefs.auto_play_enabled = priorAutoPlay;
-		}
-	});
-
-	it('stamps uiPrefs app_mode to music-player for the session mount', () => {
-		installFakeEngine();
-		const prior = entry.uiPrefs.app_mode;
-		const uninstall = entry.installTrackifySession();
-		try {
+			assert.equal(entry.uiPrefs.auto_play_enabled, true);
 			assert.equal(entry.uiPrefs.app_mode, 'music-player');
 		} finally {
-			void uninstall();
-			entry.uiPrefs.app_mode = prior;
+			await uninstall();
+			entry.uiPrefs.auto_play_enabled = priorAutoPlay;
+			entry.uiPrefs.app_mode = priorMode;
 		}
 	});
 
-	it('control: disposes the engine normally when nothing else mounted during teardown', async () => {
-		const { disposeCalls } = installFakeEngine();
-
+	it('adopts a track the Gig handover already plays instead of loading it again', async () => {
+		const engineCalls = spyEngine();
+		const lightCalls = spyLight();
+		Object.assign(entry.libraryPreview, { stable_id: 'sid-carry', status: 'loading', position_ms: 0, duration_ms: 240_000 });
+		carryToPlayer();
 		const uninstall = entry.installTrackifySession();
-		await uninstall();
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.deepEqual(lightCalls, [], 'no second play: it would jump back to the carry position');
+			const deck = entry.trackifyLightDeckPort.read();
+			assert.equal(deck.stable_id, 'sid-carry');
+			assert.equal(deck.playing, true, 'a track being adopted counts as playing');
+		} finally {
+			await uninstall();
+		}
+		assert.deepEqual(engineCalls, []);
+	});
 
-		// Control for the overshoot direction: a fix that never disposes
-		// (e.g. an inverted or permanently-tripped generation check) would
-		// pass the test above and fail this one.
-		assert.deepEqual(disposeCalls, ['dispose']);
+	it('control: with no handover it plays the carry from where the room was', async () => {
+		spyEngine();
+		const lightCalls = spyLight();
+		carryToPlayer();
+		const uninstall = entry.installTrackifySession();
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.deepEqual(lightCalls[0], ['play', 'sid-carry', 0.25]);
+		} finally {
+			await uninstall();
+		}
+	});
+
+	it('the light deck port reads the end of a track as its end, so AutoPlay advances', () => {
+		spyLight();
+		Object.assign(entry.libraryPreview, { stable_id: 'sid-carry', status: 'idle', position_ms: 240_000, duration_ms: 240_000 });
+		const deck = entry.trackifyLightDeckPort.read();
+		assert.equal(deck.playing, false);
+		assert.equal(deck.position_ms, deck.duration_ms);
+	});
+
+	it('#16213: a loading track reads as loading, still playing for AutoPlay, then follows the playhead', () => {
+		spyLight();
+		Object.assign(entry.libraryPreview, { stable_id: 'sid-carry', status: 'loading', position_ms: 0, duration_ms: 240_000 });
+		const loading = entry.readPlayerDeck();
+		assert.equal(loading.loading, true, 'Player shows Loading, not Pause at 0:00');
+		assert.equal(loading.playing, true);
+		assert.equal(entry.trackifyLightDeckPort.read().playing, true, 'AutoPlay keeps the loading track');
+		Object.assign(entry.libraryPreview, { status: 'playing', position_ms: 60_000 });
+		assert.equal(entry.readPlayerDeck().loading, false);
+		assert.equal(entry.trackifyLightDeckPort.read().position_ms, 60_000);
 	});
 });

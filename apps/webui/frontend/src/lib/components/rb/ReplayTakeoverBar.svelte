@@ -7,9 +7,13 @@
 		live: readonly ReplayLiveControl[];
 		takenOverAll: boolean;
 		onTakeOverAll: () => void;
+		/** SETREC-17109: the live replay's position, e.g. "0:12 / 0:52", while a recorded set drives the page. */
+		clock?: string | null;
+		/** SETREC-17109: why the live replay is not moving (a blocked autoplay, a failed bundle fetch). */
+		problem?: string | null;
 	}
 
-	let { live, takenOverAll, onTakeOverAll }: Props = $props();
+	let { live, takenOverAll, onTakeOverAll, clock = null, problem = null }: Props = $props();
 </script>
 
 <!-- #14559: a selector group while shown, one leaf per button, so Enter presses that button. -->
@@ -21,6 +25,16 @@
 	use:selectorNode={{ id: bannerSelId('replay-takeover'), kind: 'group', enabled: true }}
 >
 	<span class="replay-takeover-label">REPLAY</span>
+	{#if clock !== null}
+		<span
+			class="replay-takeover-clock"
+			data-testid="replay-clock"
+			title="Position in the recorded set / its length">{clock}</span
+		>
+	{/if}
+	{#if problem !== null}
+		<span class="replay-takeover-problem" data-testid="replay-problem">{problem}</span>
+	{/if}
 	{#if takenOverAll}
 		<span class="replay-takeover-all-text">Live: all controls</span>
 	{:else}
@@ -69,6 +83,12 @@
 	.replay-takeover-label {
 		font-weight: 600;
 		letter-spacing: 0.06em;
+	}
+	.replay-takeover-clock {
+		font-variant-numeric: tabular-nums;
+	}
+	.replay-takeover-problem {
+		color: var(--rb-danger, #e5484d);
 	}
 	.replay-takeover-chip {
 		padding: 2px 8px;

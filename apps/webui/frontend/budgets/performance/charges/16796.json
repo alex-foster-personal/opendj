@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 524072,
+  "measured_with_pr": 525012,
+  "sha": "85649ef6d7",
+  "date": "Mon 23 Nov 2026",
+  "reason": "PR #16796 (replay share on /sets and the hosted replay player) grows the performance surface; measured +940 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

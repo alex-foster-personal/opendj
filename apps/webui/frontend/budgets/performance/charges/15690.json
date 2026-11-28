@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 503144,
+  "measured_with_pr": 503512,
+  "sha": "35eca46b2f",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #15690 grows the performance surface with the playlist density toggle; measured +368 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

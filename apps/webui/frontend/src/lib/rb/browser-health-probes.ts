@@ -8,13 +8,19 @@ import type { ProbeOutcome } from '$lib/rb/liveness-dots';
 // Re-exported so the panel reaches the liveness policy through the probes
 // module it already imports, adding no edge to its import fan-out.
 export { appUiDot, coverageTimeoutDot, createLivenessTracker } from '$lib/rb/liveness-dots';
+export { spotifySoftDetail } from '$lib/rb/conn-dot-tips';
+export { lastEngineAnswerAtMs } from '$lib/api/engine-heard';
+export { publishHealthStatusDots } from '$lib/rb/status-dots-mirror';
 
 /** A coverage read the engine did not answer in time (HEALTH-8304c). */
 export function isCoverageTimeout(error: unknown): boolean {
 	return error instanceof CoverageTimeoutError;
 }
 
-const CONN_PING_TIMEOUT_MS = 2000;
+/** HEALTH-16486: 5 s, not 2 s. The ping shares the browser's six sockets per
+ * host with the page's long boot reads, so 2 s timed out while the engine
+ * answered every request in its log within milliseconds. */
+export const CONN_PING_TIMEOUT_MS = 5000;
 
 /** True for the abort our own timeout signal raises. Chromium rejects with
  * the signal's TimeoutError reason; WebKit (the Tauri shell) rejects with an

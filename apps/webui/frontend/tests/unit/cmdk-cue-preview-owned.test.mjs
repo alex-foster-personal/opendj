@@ -1,3 +1,4 @@
+// requirement: CMDK-15024
 /**
  * Sol P1 on #6687: a refused jump sends the deferred preview_stop only for a
  * source this controller owns. A jump queued behind a first start still in
@@ -95,5 +96,68 @@ describe('a refused jump stops only the source it owns', () => {
 		assert.equal(preview.state.message, MASTER_PHASE_UNKNOWN);
 		assert.equal(preview.state.anchor, 0);
 		assert.deepEqual(sent, ['preview_cue']);
+	});
+});
+
+describe('cue seek commits the anchor only after dispatch', () => {
+	const TRACK_EMPTY = {
+		stable_id: 'trk-grid-empty',
+		downbeats: [0, 2, 4, 6],
+		stops: [],
+		duration_s: 60,
+		bpm: 120,
+		gridPending: false
+	};
+
+	it('[if] /anlz empties the grid before the seek runs [then] no throw and a named reason, [else stop].', async () => {
+		const sent = [];
+		const ports = {
+			dispatch: (command) => {
+				sent.push(command.type);
+				return Promise.resolve(true);
+			},
+			masterPhase: () => 0,
+			sounding: () => false,
+			now: () => 0
+		};
+		const preview = createCuePreview(ports);
+		preview.setTrack(TRACK_EMPTY);
+		const pending = preview.jump(1, false);
+		preview.setTrack({ ...TRACK_EMPTY, downbeats: [] });
+		await pending;
+		assert.match(preview.state.message, /beat grid/i);
+		assert.deepEqual(sent, []);
+	});
+
+	it('[if] a later jump is refused while the cue still sounds [then] the anchor stays committed, [else stop].', async () => {
+		const { preview, sent, replies, settle, setPlaying } = harness();
+		const first = preview.jump(1, false);
+		await settle();
+		replies.shift()(true);
+		setPlaying(true);
+		await settle();
+		const before = preview.state.anchor;
+		const second = preview.jump(1, false);
+		await settle();
+		assert.equal(preview.state.anchor, before, 'the strip waits for dispatch');
+		replies.shift()(false);
+		await Promise.all([first, second]);
+		assert.equal(preview.state.anchor, before);
+		assert.deepEqual(sent, ['preview_cue', 'preview_cue']);
+	});
+
+	it('[if] the bar stops during a seek that is then refused [then] preview_stop still fires, [else stop].', async () => {
+		const { preview, sent, replies, settle, setPlaying } = harness();
+		const first = preview.jump(1, false);
+		await settle();
+		replies.shift()(true);
+		setPlaying(true);
+		await settle();
+		const second = preview.jump(1, false);
+		await settle();
+		preview.stop();
+		replies.shift()(false);
+		await Promise.all([first, second]);
+		assert.equal(sent.at(-1), 'preview_stop');
 	});
 });

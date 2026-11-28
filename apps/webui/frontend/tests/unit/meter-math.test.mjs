@@ -197,26 +197,48 @@ test('the channel clip pip holds after a post-crossfader clip, and lets go after
 	const later = meter.clipHeldUntil(false, 1016, until);
 	assert.equal(later, until, 'a clean frame cut the hold short');
 	assert.equal(meter.clipLit(1016, later), true, 'the pip is out inside the latch');
-	assert.equal(meter.clipLit(1000 + hold - 1, later), true, 'the pip let go before the latch ran out');
+	assert.equal(
+		meter.clipLit(1000 + hold - 1, later),
+		true,
+		'the pip let go before the latch ran out'
+	);
 	assert.equal(meter.clipLit(1000 + hold, later), false, 'the pip is still lit at the deadline');
-	assert.equal(meter.clipLit(1000 + hold + 1, later), false, 'the pip is still lit after the latch');
+	assert.equal(
+		meter.clipLit(1000 + hold + 1, later),
+		false,
+		'the pip is still lit after the latch'
+	);
 	assert.equal(meter.clipLit(5, 0), false, 'a meter that never clipped lit its pip');
-	assert.equal(meter.clipHeldUntil(true, 2000, until), 2000 + hold, 'a fresh clip did not restart the hold');
+	assert.equal(
+		meter.clipHeldUntil(true, 2000, until),
+		2000 + hold,
+		'a fresh clip did not restart the hold'
+	);
 	assert.equal(meter.clipHeldUntil(false, 5, 0), 0, 'a meter that never clipped is holding a clip');
 	const src = readFileSync(
-		fileURLToPath(new URL('../../src/lib/components/rb/mixer/ChannelLevelMeter.svelte', import.meta.url)),
+		fileURLToPath(
+			new URL('../../src/lib/components/rb/mixer/ChannelLevelMeter.svelte', import.meta.url)
+		),
 		'utf8'
 	);
-	assert.match(src, /clipUntil = clipHeldUntil\(freshClip, now, clipUntil\);\s*clipped = clipLit\(now, clipUntil\);/);
+	assert.match(
+		src,
+		/clipUntil = clipHeldUntil\(freshClip, now, clipUntil\);\s*clipped = clipLit\(now, clipUntil\);/
+	);
 	assert.match(src, /const pipCursor = createClipPipCursor\(\);/);
 	assert.match(src, /const freshClip = pipCursor\.frame\(reading\.heardClipSeq\);/);
 	assert.match(
 		src,
-		/clipUntil = 0;\s*pipCursor\.reset\(\);\s*return;\s*\}\s*pipCursor\.activate\(untrack\(\(\) => peekDeckMeterReading\(deckId\)\.heardClipSeq\)\);/,
+		/clipUntil = 0;\s*pipCursor\.reset\(\);\s*return;\s*\}\s*pipCursor\.activate\(untrack\(\(\) => readNow\(\)\.heardClipSeq\)\);/,
 		'the pip cursor is no longer seeded when playback activates'
 	);
+	// A deck meter (no `read` source, EDGESAMP-16448) still reads its deck's tap.
+	assert.match(
+		src,
+		/if \(read !== undefined\) return read\(\);[\s\S]*?return peekDeckMeterReading\(deckId\);/
+	);
 	assert.doesNotMatch(src, /isClipping\(heardDb\)/, 'the pip judges the decaying level again');
-	assert.doesNotMatch(src, /segmentsLitFromDbfs\(reading\.heardDb/);
+	assert.match(src, /const channelDb = reading\.heardDb;/);
 });
 
 // The ChannelLevelMeter pip's cursor: the production createClipPipCursor,
@@ -259,13 +281,21 @@ test('a clip between playback starting and the first meter frame still lights th
 	const pip = pipReader();
 	pip.activate(tapMod.readMeterTap(tap, 900));
 	tapMod.noteMeterObservation(tap, { seq: 2, peak: 1.3, heard: 1.3 }); // before the first frame
-	assert.equal(pip(tapMod.readMeterTap(tap, 1000)), true, 'the first-frame clip was swallowed as the seed');
+	assert.equal(
+		pip(tapMod.readMeterTap(tap, 1000)),
+		true,
+		'the first-frame clip was swallowed as the seed'
+	);
 	// Control: a clip from before playback started stays dark.
 	const fresh = tapMod.createMeterTap();
 	tapMod.noteMeterObservation(fresh, { seq: 1, peak: 1.3, heard: 1.3 });
 	const late = pipReader();
 	late.activate(tapMod.readMeterTap(fresh, 900));
-	assert.equal(late(tapMod.readMeterTap(fresh, 1000)), false, 'a clip from before playback lit the pip');
+	assert.equal(
+		late(tapMod.readMeterTap(fresh, 1000)),
+		false,
+		'a clip from before playback lit the pip'
+	);
 });
 
 // requirement: MIXGRP-08
@@ -289,10 +319,19 @@ test('every clipping post counts, even when a quieter one lands before the next 
 	assert.equal(pip(later), false, 'one clip lit the pip on every frame');
 	assert.equal(later.clipped, false, 'the latch held past its 1.2 s');
 	// The handler records through this function, and refuses an unreadable post.
-	const src = readFileSync(fileURLToPath(new URL('../../src/lib/rb/meter-tap.ts', import.meta.url)), 'utf8');
-	assert.match(src, /node\.port\.onmessage = \(event: MessageEvent\): void => \{\s*noteMeterObservation\(tap, event\.data\);/);
+	const src = readFileSync(
+		fileURLToPath(new URL('../../src/lib/rb/meter-tap.ts', import.meta.url)),
+		'utf8'
+	);
+	assert.match(
+		src,
+		/node\.port\.onmessage = \(event: MessageEvent\): void => \{\s*noteMeterObservation\(tap, event\.data\);/
+	);
 	assert.throws(() => tapMod.noteMeterObservation(tap, { seq: 5 }), TypeError);
-	assert.throws(() => tapMod.noteMeterObservation(tap, { seq: 5, peak: 0.1, heard: NaN }), TypeError);
+	assert.throws(
+		() => tapMod.noteMeterObservation(tap, { seq: 5, peak: 0.1, heard: NaN }),
+		TypeError
+	);
 	assert.equal(tapMod.SILENT_METER_READING.heardClipSeq, 0);
 	assert.equal(tapMod.UNAVAILABLE_METER_READING.heardClipSeq, 0);
 });
@@ -310,15 +349,28 @@ test('the clip pip judges the peak after the crossfader gain the audio thread ap
 	const attenuated = tapMod.readMeterTap(tap, 1016);
 	assert.equal(attenuated.heardClipSeq, 0);
 	assert.equal(pip(attenuated), false, 'a peak the crossfader brought under full scale clipped');
-	assert.equal(attenuated.clipped, true, "control: the tap's own pre-crossfader latch still sees it");
+	assert.equal(
+		attenuated.clipped,
+		true,
+		"control: the tap's own pre-crossfader latch still sees it"
+	);
 	tapMod.noteMeterObservation(tap, { seq: 2, peak: 1.2, heard: 1.2 });
 	assert.equal(pip(tapMod.readMeterTap(tap, 1032)), true, 'a real post-crossfader clip went unlit');
 
 	// Wiring: the heard copy is `xf` itself, or the fader on a routed deck that
 	// skips the crossfader, folded on the worklet's second input.
-	const graph = readFileSync(fileURLToPath(new URL('../../src/lib/rb/deck-channel-graph-core.ts', import.meta.url)), 'utf8');
-	assert.match(graph, /meterSources\.push\(\{ tap, source: fader, heardSource: extsplit === null \? xf : fader \}\);/);
-	const tapSrc = readFileSync(fileURLToPath(new URL('../../src/lib/rb/meter-tap.ts', import.meta.url)), 'utf8');
+	const graph = readFileSync(
+		fileURLToPath(new URL('../../src/lib/rb/deck-channel-graph-core.ts', import.meta.url)),
+		'utf8'
+	);
+	assert.match(
+		graph,
+		/meterSources\.push\(\{\s*tap,\s*source: fader,\s*heardSource: extsplit === null \? xf : \(extDirect \?\? fader\)\s*\}\);/
+	);
+	const tapSrc = readFileSync(
+		fileURLToPath(new URL('../../src/lib/rb/meter-tap.ts', import.meta.url)),
+		'utf8'
+	);
 	assert.match(tapSrc, /heardInput: heardSource !== undefined/);
 	assert.match(tapSrc, /heardSource\?\.connect\(node, 0, 1\);/);
 	assert.match(tapSrc, /numberOfInputs: 2,/);
@@ -329,7 +381,10 @@ test('the clip pip judges the peak after the crossfader gain the audio thread ap
 test('the meter worklet folds its heard input into the same window it posts', async () => {
 	// Runs the real processor file against a minimal worklet scope.
 	const { runInNewContext } = await import('node:vm');
-	const code = readFileSync(fileURLToPath(new URL('../../src/lib/rb/meter-processor.js', import.meta.url)), 'utf8');
+	const code = readFileSync(
+		fileURLToPath(new URL('../../src/lib/rb/meter-processor.js', import.meta.url)),
+		'utf8'
+	);
 	const run = (heardInput, inputs) => {
 		let Processor = null;
 		const posts = [];
@@ -376,23 +431,21 @@ test('the group-limit hint paints above the raised EQ overlay', () => {
 });
 
 // requirement: METERCAL-02, METERCAL-03
-test('R arms the level the channel meter shows; M keeps the channel tap level', () => {
-	// The bar draws post-channel-fader `db` (pin 3dc62dbb909c); R must arm that
-	// value even when heardDb differs after the crossfader.
+test('R arms the heard level the channel meter shows; M keeps the channel tap level', () => {
 	const tap = -3;
 	const shown = tap + 20 * Math.log10(Math.SQRT1_2);
 	const reading = { db: tap, heardDb: shown };
 	const red = meter.calibrationCaptureDb('red', reading);
-	assert.equal(red, tap);
+	assert.equal(red, shown);
 	const thresholds = meter.segmentThresholdsForRed(red);
 	assert.equal(
-		meter.segmentBand(meter.segmentsLitFromDbfs(tap, thresholds)),
+		meter.segmentBand(meter.segmentsLitFromDbfs(shown, thresholds)),
 		'red',
 		'the passage R was pressed on does not light the first red segment'
 	);
 	assert.equal(meter.calibrationCaptureDb('ceiling', reading), tap);
 	const decayed = { db: -4.18, heardDb: -7.19 };
-	assert.equal(meter.calibrationCaptureDb('red', decayed), -4.18);
+	assert.equal(meter.calibrationCaptureDb('red', decayed), -7.19);
 	assert.equal(meter.calibrationCaptureDb('ceiling', decayed), -4.18);
 	// The shared R/M apply path (ChannelStrip click and the level_calibration
 	// command, #5586) uses this capture on the deck's live meter reading.
@@ -406,20 +459,14 @@ test('R arms the level the channel meter shows; M keeps the channel tap level', 
 });
 
 test('null calibration keeps the default scale exactly', () => {
-	assert.deepEqual(
-		[...meter.segmentThresholdsForRed(null)],
-		[...meter.SEGMENT_THRESHOLDS_DBFS]
-	);
+	assert.deepEqual([...meter.segmentThresholdsForRed(null)], [...meter.SEGMENT_THRESHOLDS_DBFS]);
 });
 
 test('the calibrated level becomes the first RED segment', () => {
 	for (const red of [-12, -6, -3, 0, 3]) {
 		const t = meter.segmentThresholdsForRed(red);
 		// Segment 8 is the first red one; thresholds are 0-indexed.
-		assert.ok(
-			Math.abs(t[7] - red) < 1e-9,
-			`red anchor ${red} landed at ${t[7]}`
-		);
+		assert.ok(Math.abs(t[7] - red) < 1e-9, `red anchor ${red} landed at ${t[7]}`);
 		assert.equal(meter.segmentBand(8), 'red');
 	}
 });
@@ -499,32 +546,49 @@ test('a low enough calibration clamps multiple thresholds to the same floor valu
 	);
 });
 
-// requirement: MIXGRP-08, METERCAL-05
-test('the channel bar renders post-fader db; heard ballistics stay separate', async () => {
+// requirement: MIXGRP-08, METERCAL-05, MIXER-14938
+test('the channel bar renders heard ballistics; the tap keeps db for calibration', async () => {
 	const tapMod = await loadTypeScriptModule('src/lib/rb/meter-tap.ts');
 	const tap = tapMod.createMeterTap();
 	// Crossfader hard to the other side: loud on the fader tap, silent heard.
 	tapMod.noteMeterObservation(tap, { seq: 1, peak: 1, heard: 0 });
 	const first = tapMod.readMeterTap(tap, 1000);
-	assert.equal(first.db, 0, 'the post-fader bar follows the channel fader tap');
+	assert.equal(first.db, 0, 'the post-fader tap still tracks the channel fader');
 	assert.equal(first.heardDb, meter.METER_FLOOR_DBFS, 'heard stays on its own ballistics');
 	const decaying = tapMod.readMeterTap(tap, 1100);
 	assert.ok(decaying.db < 0 && decaying.db > meter.METER_FLOOR_DBFS, 'the fader tap decays');
-	assert.equal(decaying.heardDb, meter.METER_FLOOR_DBFS, 'heard does not re-light from a moved crossfader');
+	assert.equal(
+		decaying.heardDb,
+		meter.METER_FLOOR_DBFS,
+		'heard does not re-light from a moved crossfader'
+	);
 	tapMod.noteMeterObservation(tap, { seq: 2, peak: 0.5, heard: 0.25 });
 	const mid = tapMod.readMeterTap(tap, 5000);
-	assert.ok(Math.abs(mid.db - meter.dbfsFromAmplitude(0.5)) < 1e-9, 'db attacks with the fader peak');
+	assert.ok(
+		Math.abs(mid.db - meter.dbfsFromAmplitude(0.5)) < 1e-9,
+		'db attacks with the fader peak'
+	);
 	const later = tapMod.readMeterTap(tap, 5200);
 	assert.ok(later.heardDb < mid.heardDb, 'heard decays on its own ballistics');
-	assert.ok(Math.abs(mid.heardDb - meter.dbfsFromAmplitude(0.25)) < 1e-9, 'heard attacks separately');
+	assert.ok(
+		Math.abs(mid.heardDb - meter.dbfsFromAmplitude(0.25)) < 1e-9,
+		'heard attacks separately'
+	);
 	const master = tapMod.createMeterTap();
 	tapMod.noteMeterObservation(master, { seq: 1, peak: 0.5 });
 	const m = tapMod.readMeterTap(master, 1000);
 	assert.equal(m.heardDb, m.db);
 	const src = readFileSync(
-		fileURLToPath(new URL('../../src/lib/components/rb/mixer/ChannelLevelMeter.svelte', import.meta.url)),
+		fileURLToPath(
+			new URL('../../src/lib/components/rb/mixer/ChannelLevelMeter.svelte', import.meta.url)
+		),
 		'utf8'
 	);
-	assert.doesNotMatch(src, /channelDbHeardOnMaster\(/, 'the bar re-scales the pre-crossfader reading again');
+	assert.doesNotMatch(
+		src,
+		/channelDbHeardOnMaster\(/,
+		'the bar re-scales the pre-crossfader reading again'
+	);
+	assert.match(src, /const channelDb = reading\.heardDb;/);
 	assert.match(src, /lit = segmentsLitFromDbfs\(channelDb, thresholds\);\s*db = channelDb;/);
 });

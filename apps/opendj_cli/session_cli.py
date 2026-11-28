@@ -3,10 +3,12 @@
     opendj session played     tracks this session already played (the green library rows)
     opendj session resume     continue a session flagged expired (idle over 12 h)
     opendj session new        start a new session; the old one is archived, never deleted
+    opendj session rescue     the crash rescue snapshots the running engine could restore
 
 Same documents as ``GET /api/v1/session/played``, ``POST /api/v1/session/resume``
 and ``POST /api/v1/session/new``, and the MCP tools ``session_played``,
-``session_resume`` and ``session_new``.
+``session_resume`` and ``session_new``. ``rescue`` reads
+``GET /api/v1/rescue/snapshots``; it never restores.
 
 -Claude
 """
@@ -27,11 +29,12 @@ from apps.opendj_cli.origin import EngineNotRunning
 from apps.opendj_cli.refusal import fail as _fail
 
 REQUEST_TIMEOUT_S = 15.0
-USAGE = "usage: opendj session played | resume | new"
+USAGE = "usage: opendj session played | resume | new | rescue"
 VERB_REQUESTS: dict[str, tuple[str, str]] = {
     "played": ("GET", "/api/v1/session/played"),
     "resume": ("POST", "/api/v1/session/resume"),
     "new": ("POST", "/api/v1/session/new"),
+    "rescue": ("GET", "/api/v1/rescue/snapshots"),
 }
 
 
@@ -65,6 +68,25 @@ def text_summary(doc: dict[str, Any]) -> str:
     return "\n".join([head, *doc["played_ids"]])
 
 
+def _ago(age_ms: int) -> str:
+    seconds = max(0, age_ms // 1000)
+    for unit, size in (("d", 86400), ("h", 3600), ("min", 60)):
+        if seconds >= size:
+            return f"{seconds // size} {unit} ago"
+    return f"{seconds} s ago"
+
+
+def rescue_summary(doc: dict[str, Any]) -> str:
+    """One line per rescue snapshot: id, how long ago it was captured, loaded decks."""
+    snapshots = doc["snapshots"]
+    if not snapshots:
+        return "no rescue snapshots"
+    return "\n".join(
+        f"{snap['id']}: captured {_ago(snap['age_ms'])}, decks loaded: {snap['deck_count_loaded']}"
+        for snap in snapshots
+    )
+
+
 def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None) -> int:
     if len(rest) != 1 or rest[0] not in VERB_REQUESTS:
         return _fail(as_json, "usage", USAGE, EXIT_FAILED)
@@ -77,5 +99,8 @@ def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None)
         return _fail(as_json, "request_failed", str(error), EXIT_FAILED)
     except httpx.HTTPError as error:
         return _fail(as_json, "request_failed", str(error), EXIT_FAILED)
-    print(json.dumps(doc, indent=2, sort_keys=True) if as_json else text_summary(doc))
+    if as_json:
+        print(json.dumps(doc, indent=2, sort_keys=True))
+    else:
+        print(rescue_summary(doc) if rest[0] == "rescue" else text_summary(doc))
     return EXIT_CONFIRMED

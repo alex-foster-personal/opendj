@@ -3,7 +3,7 @@
 Delivery layers and scripts call :func:`build_service` and hold the result as the contract's
 :class:`~apps.transition_score.contract.service.TransitionScoreService` Protocol; the try-er, live
 planner and lane names a delivery layer drives directly are re-exported here too (the same stopgap
-(private path) owes for ``apps.autodj.http``).
+private-path-redacted owes for ``apps.autodj.http``).
 
 The scorer and signal names load on first access through the module ``__getattr__`` below, because
 ``signals`` imports scipy at module top and the engine must boot without the ``analysis`` extra
@@ -31,6 +31,7 @@ from apps.transition_score.live import (
 from apps.transition_score.live import _bar_now as deck_bar_now
 from apps.transition_score.live import _key as prepare_key
 from apps.transition_score.live import _track as deck_track
+from apps.transition_score.render_artifacts import RenderArtifact, RenderArtifactError, load_render_artifact
 from apps.transition_score.tryer import (
     PROFILE_POINTS,
     AudioUnavailable,
@@ -117,6 +118,8 @@ __all__ = [
     "PairNotTryable",
     "PlanCache",
     "ProfileReader",
+    "RenderArtifact",
+    "RenderArtifactError",
     "RenderContext",
     "TrackSource",
     "TryError",
@@ -128,6 +131,7 @@ __all__ = [
     "deck_track",
     "incoming_on_render_clock",
     "lane_energy",
+    "load_render_artifact",
     "loudness_checks",
     "mono",
     "outgoing_natural",

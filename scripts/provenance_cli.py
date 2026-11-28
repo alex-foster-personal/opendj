@@ -2,7 +2,7 @@
 
 Split out of :mod:`scripts.provenance_sweep` when that module crossed the
 600-line limit for the second time, on the seam the TESTS had already been
-split on: `(private path)` starts a subprocess and
+split on: `private-path-redacted` starts a subprocess and
 asserts on exit codes and stderr, while `test_provenance_sweep.py` calls
 functions in-process. This is that same line drawn through the production
 code - argument parsing, the refusal protocol and the stats report on one
@@ -18,7 +18,7 @@ be loaded twice under `python -m` and quietly hand out two copies of itself.
 ledger store, which must be outside every tracked working tree (the
 provenance-ledger-off-tree ADR). There is no default for either.
 
-Exit codes are the whole interface: `(private path)` runs this from the
+Exit codes are the whole interface: `private-path-redacted` runs this from the
 Stop hook with stdout and stderr sent to /dev/null, so 0 clean, 1 bad repo or
 store inside a tracked tree, 2 regression refused, 3 UNAVAILABLE is all a
 caller can observe.
@@ -61,13 +61,20 @@ from scripts.provenance_state import (
     tracked_tree_defect,
     write_watermark,
 )
-from scripts.provenance_sweep import INDEX, LedgerUnreadable, RegressionError, stored_rows, write_out
+from scripts.provenance_sweep import (
+    INDEX,
+    LedgerUnreadable,
+    RegressionError,
+    attach_prompt_ask_verdicts,
+    stored_rows,
+    write_out,
+)
 
 
 def _refuse(store: Path, why: str, *, record: bool) -> int:
     """Report a refusal, optionally persisting it, and return the exit code.
 
-    Printing alone made these paths invisible. `(private path)` runs the
+    Printing alone made these paths invisible. `private-path-redacted` runs the
     sweep from the Stop hook detached with both streams redirected, so the
     shell sees a successful launch and never observes the child's output or
     exit status - every turn could stop harvesting in silence, and `--stats`,
@@ -439,6 +446,7 @@ def _sweep(
                 "them as prompts that belong to none.",
                 record=True,
             )
+    classifier_unavailable = attach_prompt_ask_verdicts(prompts) if prompts else None
     try:
         claim_store(store, repo)
         fresh, total = write_out(store, prompts, stored_rows(store))
@@ -447,6 +455,15 @@ def _sweep(
         record_error(store, str(exc))
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
+    if classifier_unavailable is not None:
+        message = (
+            f"prompt classifier UNAVAILABLE: {classifier_unavailable}. "
+            "Rows were written with an unavailable marker, not a guessed bool; "
+            "this run did not bank a watermark so the next sweep retries."
+        )
+        record_error(store, message)
+        print(f"[UNAVAILABLE] {message}", file=sys.stderr)
+        return 3
     # RE-MEASURED under the lock, not reused. The snapshot above was taken
     # before `sweep_lock`, and a store unmounted between the two harvests zero
     # while every probe that would have noticed has already run. The sweep then

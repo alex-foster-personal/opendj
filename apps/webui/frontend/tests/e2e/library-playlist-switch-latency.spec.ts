@@ -248,8 +248,10 @@ test('playlist tree and switch first-row paint meet PERF-UI-05 caps', async ({
 		all_tracks_first_rows_ms: summarizeSamples(samples.map((s) => s.all_tracks_first_rows_ms))
 	};
 
-	for (const [metric, cap] of Object.entries(THRESHOLDS_P50_MS)) {
-		const measured = post_fix[metric as keyof typeof post_fix].p50;
+	// Reserved targets can precede metric collection; check every measured metric.
+	for (const [metric, summary] of Object.entries(post_fix)) {
+		const measured = summary.p50;
+		const cap = THRESHOLDS_P50_MS[metric as keyof typeof post_fix];
 		expect(measured, `${metric} p50 ${measured}ms exceeds cap ${cap}ms`).toBeLessThanOrEqual(cap);
 	}
 

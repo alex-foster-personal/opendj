@@ -310,13 +310,13 @@ check_notary_profile() {
     if [ -z "$keychain" ]; then
         fail "notary profile" \
              "MDT_MACOS_NOTARY_KEYCHAIN is not set, so notarization has no keychain to read profile '$profile' from" \
-             "Name the keychain FILE that holds the profile. A build host gets it from (private path) apply --host-label <host> (~/.zshenv); a GUI Mac whose profile is in its login keychain exports MDT_MACOS_NOTARY_KEYCHAIN=\$HOME/Library/Keychains/login.keychain-db."
+             "Name the keychain FILE that holds the profile. A build host gets it from private-path-redacted apply --host-label <host> (~/.zshenv); a GUI Mac whose profile is in its login keychain exports MDT_MACOS_NOTARY_KEYCHAIN=\$HOME/Library/Keychains/login.keychain-db."
         return
     fi
     if [ ! -f "$keychain" ]; then
         fail "notary profile" \
              "MDT_MACOS_NOTARY_KEYCHAIN=$keychain does not exist, so notarization cannot find profile '$profile'" \
-             "Run (private path) apply --host-label <host>, or point MDT_MACOS_NOTARY_KEYCHAIN at the keychain that holds the profile."
+             "Run private-path-redacted apply --host-label <host>, or point MDT_MACOS_NOTARY_KEYCHAIN at the keychain that holds the profile."
         return
     fi
     local args=(--keychain-profile "$profile" --keychain "$keychain") where="$keychain"
@@ -337,7 +337,7 @@ check_notary_profile() {
     [ -n "$reason" ] || reason="$(head -1 <<<"$out")"
     fail "notary profile" \
          "notarytool cannot use profile '$profile' from $where (rc=$status): ${reason:-no output within ${NOTARY_PROBE_DEADLINE_S}s}" \
-         "A locked keychain is the usual cause, and the lock is per login session: an ssh session does not inherit another session's unlock. On a build host, build through (private path), which unlocks the signing keychain in the SAME session before \`just dmg\` (or run \`security unlock-keychain $where\` in this session first); a host that has never been provisioned needs build_host_signing.sh apply --host-label <host>, which also exports MDT_MACOS_NOTARY_KEYCHAIN. Elsewhere, store the profile with: xcrun notarytool store-credentials"
+         "A locked keychain is the usual cause, and the lock is per login session: an ssh session does not inherit another session's unlock. On a build host, build through private-path-redacted, which unlocks the signing keychain in the SAME session before \`just dmg\` (or run \`security unlock-keychain $where\` in this session first); a host that has never been provisioned needs build_host_signing.sh apply --host-label <host>, which also exports MDT_MACOS_NOTARY_KEYCHAIN. Elsewhere, store the profile with: xcrun notarytool store-credentials"
 }
 
 #----- D. rust toolchain --------------------------------------------------

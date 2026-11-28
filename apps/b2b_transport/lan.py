@@ -11,7 +11,7 @@ from __future__ import annotations
 import httpx
 
 from apps.b2b_pairing.b2b_door import Door
-from apps.b2b_transport.door import DoorAnswer, DoorRequest
+from apps.b2b_transport.door import DoorAnswer, DoorRequest, bearer_header
 
 __all__ = ["Door", "lan_door_request"]
 
@@ -24,6 +24,6 @@ def lan_door_request(peer_url: str, token: str, request: DoorRequest, timeout: f
     """One door message to a LAN partner at ``peer_url`` (``http://host:port``), bearer ``token``."""
     url = _peer_url(peer_url, request.path, request.query)
     response = httpx.request(request.method, url, content=request.body or None,
-                             headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
+                             headers=bearer_header(token), timeout=timeout)
     return DoorAnswer(status=response.status_code, content_type=response.headers.get("content-type", ""),
                       body=response.content)

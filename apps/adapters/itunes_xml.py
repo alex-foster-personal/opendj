@@ -12,7 +12,7 @@ The rules, each one tested:
   the built-in views (``Distinguished Kind``) and smart playlists (``Smart Info`` /
   ``Smart Criteria``) are skipped and counted.
 * **Match, never insert.** A location matches a live library track with the same path
-  (Unicode NFC, as :func:`apps.adapters.library_import.nfc`). Unmatched locations are reported,
+  (Unicode NFC, as :func:`apps.adapters.path_nfc.nfc`). Unmatched locations are reported,
   not added to the library.
 * **Re-run updates in place.** Each playlist id is ``compute_playlist_id("itunes", <Playlist
   Persistent ID>)``, so a second import renames and refills the same rows.
@@ -29,8 +29,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from apps.adapters.library_import import live_tracks_by_path, nfc
+from apps.adapters.library_import import live_tracks_by_path
 from apps.adapters.m3u import file_uri_to_path
+from apps.adapters.path_nfc import nfc
 from apps.shared.state import library_org
 from apps.shared.state.writer import StateWriter
 from apps.shared.state.writer_common import compute_playlist_id

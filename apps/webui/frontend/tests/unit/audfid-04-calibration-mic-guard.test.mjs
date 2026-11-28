@@ -66,7 +66,8 @@ test('if a getUserMedia call site is added outside the guarded set then a mic ca
 	const guarded = new Map([
 		['io-device-test-audio.ts', 1],
 		['cue-align-audio.ts', 1],
-		['headphones.ts', 1]
+		['headphones.ts', 1],
+		['mic-channel.ts', 1]
 	]);
 	for (const name of readdirSync(PLAYER).filter((file) => file.endsWith('.ts'))) {
 		const calls = (read(name).match(/\.getUserMedia\(\{/g) ?? []).length;

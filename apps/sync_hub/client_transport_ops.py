@@ -1,11 +1,11 @@
 """Wire decoding, batching and the chunked push/pull HTTP calls.
 
 Split out of :mod:`apps.sync_hub.client` (quality-gate file_size ratchet,
-round 4): this module is "how bytes cross the wire in one direction",
-:mod:`apps.sync_hub.client` itself is "the round trip and when to stop".
-Needs :data:`apps.sync_hub.client.PUSH_BATCH_ROWS` and
-:data:`apps.sync_hub.client.PULL_LIMIT` back from that module -- imported
-only after those two are defined there, so there is no import cycle.
+round 4): this module is "how bytes cross the wire in one direction";
+round-trip control is :mod:`apps.sync_hub.client_orchestration`, and
+:mod:`apps.sync_hub.client` is the compatibility facade. Batch sizes live in
+:mod:`apps.sync_hub.client_constants` as :data:`~apps.sync_hub.client_constants.PUSH_BATCH_ROWS`
+and :data:`~apps.sync_hub.client_constants.PULL_LIMIT`.
 """
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ def _total_reported(reports: Sequence[Any]) -> int | None:
     ``None`` covers both "an older build omitted the field" and "no request
     of this kind was made, so the peer was never asked". Neither is zero: a
     peer that was not asked has not answered, and reading an unmeasured
-    subject as a clean result is the defect ``(private path)``
+    subject as a clean result is the defect ``private-path-redacted``
     exists to stop.
     """
     if not reports:

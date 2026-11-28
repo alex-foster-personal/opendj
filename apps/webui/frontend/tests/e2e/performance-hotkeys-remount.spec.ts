@@ -50,17 +50,16 @@ async function waitForPerformanceIpc(page: Page): Promise<void> {
 async function leaveToLibraryInApp(page: Page): Promise<void> {
 	const picker = page.locator('details.mode-picker');
 	await picker.locator('summary[aria-label="Choose app mode"]').click();
-	await picker
-		.locator('a.mode-card[data-testid="mode-card"]')
-		.filter({ hasText: 'Library' })
-		.click();
+	await picker.locator('a.mode-card[data-testid="mode-card"][href="/"]').click();
 	await page.waitForURL((url) => url.pathname === '/');
 	await page.waitForFunction(() => window.__mdtLibraryModeIdle === true);
 }
 
-/** Back to Gig through the Library layout's own Performance link, in the same document. */
+/** Back to Gig through the mode picker, in the same document. */
 async function returnToGigInApp(page: Page): Promise<void> {
-	await page.getByRole('link', { name: 'Performance', exact: true }).click();
+	const picker = page.locator('details.mode-picker');
+	await picker.locator('summary[aria-label="Choose app mode"]').click();
+	await picker.locator('a.mode-card[data-testid="mode-card"][href="/performance"]').click();
 	await page.waitForURL((url) => url.pathname === '/performance');
 	await waitForPerformanceIpc(page);
 }
@@ -131,6 +130,23 @@ async function transportCommandsForOneSpace(page: Page): Promise<HistoryEntry[]>
 	return transportCommandsSince(page, mark);
 }
 
+/** PERFMODE-16122: a return to Gig hands the carried track back (seek, play); wait for that
+ * traffic to end so a Space press is counted alone. */
+async function waitForBusQuiet(page: Page, quietMs = 1_500): Promise<void> {
+	let last = await busMark(page);
+	let quietSince = Date.now();
+	const deadline = Date.now() + 20_000;
+	while (Date.now() - quietSince < quietMs) {
+		if (Date.now() > deadline) throw new Error('the command bus never went quiet after the return');
+		await page.waitForTimeout(250);
+		const now = await busMark(page);
+		if (now !== last) {
+			last = now;
+			quietSince = Date.now();
+		}
+	}
+}
+
 async function markDocument(page: Page): Promise<void> {
 	await page.evaluate(() => {
 		(window as unknown as { __hotkeysRemountMarker?: number }).__hotkeysRemountMarker = 1;
@@ -152,7 +168,7 @@ test('performance: after two in-app mounts one Space press sends one transport c
 }) => {
 	test.setTimeout(180_000);
 	const stableId = await firstOnDiskStableId(request);
-	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.goto('/performance?muted=1&library_grace_ms=0', { waitUntil: 'domcontentloaded' });
 	await waitForPerformanceIpc(page);
 	await markDocument(page);
 
@@ -166,6 +182,7 @@ test('performance: after two in-app mounts one Space press sends one transport c
 	await expectSameDocument(page);
 
 	await loadDeckOne(page, stableId);
+	await waitForBusQuiet(page);
 	const secondMount = await transportCommandsForOneSpace(page);
 	expect(
 		secondMount.map((entry) => entry.type),
@@ -179,7 +196,7 @@ test('performance: an unmounted route sends nothing on Space, and the remount an
 }) => {
 	test.setTimeout(180_000);
 	const stableId = await firstOnDiskStableId(request);
-	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.goto('/performance?muted=1&library_grace_ms=0', { waitUntil: 'domcontentloaded' });
 	await waitForPerformanceIpc(page);
 	await markDocument(page);
 	await loadDeckOne(page, stableId);

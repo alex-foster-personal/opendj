@@ -66,13 +66,13 @@ def probe_lock_status(fn: Callable[[], Any] | None) -> dict[str, Any] | None:
 
 def get_library_state_db(request: Request) -> Path:
     """This app's library database file, exactly as configured (nested or flat layout)."""
-    return Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    return Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
 
 
 def get_library_data_dir(request: Request) -> Path:
     """This app's library data root, from ``state_db_path``: ``data_dir/state/state.db``
     or a flat ``data_dir/<name>.db`` (the same layout rule the shell-output health uses)."""
-    return data_dir_from_state_db(Path(getattr(request.app.state, "state_db_path", "(private path)")))
+    return data_dir_from_state_db(Path(getattr(request.app.state, "state_db_path", "private-path-redacted")))
 
 
 async def get_read_state(backend: StateBackend = Depends(get_backend)) -> StateBackend:  # noqa: B008  # FastAPI DI

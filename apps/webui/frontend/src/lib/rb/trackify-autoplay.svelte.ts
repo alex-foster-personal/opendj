@@ -2,13 +2,11 @@
  * Trackify unsupervised single-deck autoplay controller (PERFMODE-15).
  */
 import { deckAudioClockPositionMs, deckStates, pitchRanges } from '$lib/rb/audio-engine.svelte';
-import type { DeckId } from '$lib/rb/deck-slots';
 import { currentGigRuntimeGeneration } from '$lib/rb/library-mode-runtime';
 import { onSilenceDropoutStopped } from '$lib/rb/silence-dropout-act';
 import { dispatchPerformanceCommand, pushToast } from '$lib/rb/performance-ipc.svelte';
 import { uiPrefs } from '$lib/rb/prefs.svelte';
 import {
-	pickNextTrackifyCandidate,
 	shouldAdvanceTrackify,
 	tempoBoundsForTrackify,
 	TRACKIFY_DECK_ID,
@@ -22,6 +20,13 @@ import {
 	noteTrackifySkipNext,
 	readTrackifySkipNext
 } from '$lib/rb/trackify-feed.svelte';
+import {
+	planTrackifyUpNext,
+	shuffledTrackifyOrder,
+	TRACKIFY_UP_NEXT_COUNT,
+	type TrackifyPlanInput,
+	type TrackifyShuffleMode
+} from '$lib/rb/trackify-queue';
 
 const POLL_MS = 250;
 
@@ -33,12 +38,34 @@ let _quarantinedIds = new Set<string>();
 let _playedFeedEpoch = -1;
 let _lastSkipReason: string | null = null;
 let _queueHead: string | null = null;
+/** PLAY-16457: the permutation shuffle mode walks, one per feed epoch. */
+let _shuffleOrder: string[] = [];
+/** PLAY-16457: a track a person picked to play now, until a tick acts on it. */
+let _playNow: { row: AutoPlayTrackRow; back: boolean } | null = null;
+/** PLAY-16457: tracks this session played, newest last, for skip back. */
+let _history: string[] = [];
+/** PLAY-16457: the last track played from the feed (not the queue), where in-order play resumes. */
+let _contextId: string | null = null;
+let _upNextSignature = '';
+/** Restart the track instead of going back once it has played this long (Spotify's rule). */
+const TRACKIFY_PREVIOUS_RESTART_MS = 3000;
+
+/**
+ * PLAY-16457: the reactive read model the player draws and the IPC reports:
+ * the user queue, the shuffle mode, and the planned up-next list, which is
+ * exactly what autoplay picks next (planTrackifyUpNext).
+ */
+export const trackifyQueueView = $state<{
+	queue: AutoPlayTrackRow[];
+	shuffle_mode: TrackifyShuffleMode;
+	up_next: AutoPlayTrackRow[];
+}>({ queue: [], shuffle_mode: 'smart', up_next: [] });
 /**
  * The track the master silence watchdog (issue #2069) stopped on the Trackify
  * deck, until a tick acts on it. A watchdog stop is not a Pause: it lands
  * wherever the silence crossed SILENT_WHILE_PLAYING_MS, which for a track with
  * a silent outro is short of its decoded end, where `shouldAdvanceTrackify`
- * would otherwise wait forever (silver, Fri 25 Sep 2026: 49 min on f58d2482).
+ * would otherwise wait forever (silver, Fri 25 Sep 2026: 49 min on 00797e57).
  */
 let _dropoutStoppedId: string | null = null;
 /**
@@ -53,14 +80,69 @@ let _dropoutStoppedId: string | null = null;
  */
 let _installEpoch = 0;
 
+/**
+ * PERFMODE-16526b: the deck Player's AutoPlay reads and drives. Today the
+ * engine's deck 1 through the performance dispatcher; Player view can install
+ * another (the shared light player) without this controller changing.
+ */
+export interface TrackifyDeckPort {
+	read(): TrackifyDeckSnap & { key: string | null; bpm: number | null };
+	unload(): Promise<unknown>;
+	load(stable_id: string): Promise<unknown>;
+	play(): Promise<unknown>;
+	restart(): Promise<unknown>;
+}
+
+export const trackifyEngineDeckPort: TrackifyDeckPort = {
+	read: () => {
+		const deck = deckStates[TRACKIFY_DECK_ID];
+		return {
+			stable_id: deck.stable_id,
+			playing: deck.playing,
+			position_ms: deckAudioClockPositionMs(TRACKIFY_DECK_ID),
+			duration_ms: deck.duration_ms,
+			key: deck.key,
+			bpm: deck.bpm
+		};
+	},
+	unload: () =>
+		dispatchPerformanceCommand(
+			{ type: 'unload', deck: TRACKIFY_DECK_ID },
+			undefined,
+			'autoplay-handoff'
+		),
+	load: (stable_id) =>
+		dispatchPerformanceCommand(
+			{
+				type: 'load',
+				deck: TRACKIFY_DECK_ID,
+				stable_id,
+				stems: false,
+				suppressCommandErrorToast: true
+			},
+			undefined,
+			'autoplay-handoff'
+		),
+	play: () =>
+		dispatchPerformanceCommand(
+			{ type: 'play', deck: TRACKIFY_DECK_ID, playing: true },
+			undefined,
+			'autoplay-handoff'
+		),
+	restart: () =>
+		dispatchPerformanceCommand({
+			type: 'seek',
+			deck: TRACKIFY_DECK_ID,
+			position_ms: 0,
+			exact: true
+		})
+};
+
+let _port: TrackifyDeckPort = trackifyEngineDeckPort;
+
 function _deckSnap(): TrackifyDeckSnap {
-	const deck = deckStates[TRACKIFY_DECK_ID];
-	return {
-		stable_id: deck.stable_id,
-		playing: deck.playing,
-		position_ms: deckAudioClockPositionMs(TRACKIFY_DECK_ID),
-		duration_ms: deck.duration_ms
-	};
+	const { stable_id, playing, position_ms, duration_ms } = _port.read();
+	return { stable_id, playing, position_ms, duration_ms };
 }
 
 function _syncEpoch(): void {
@@ -70,28 +152,74 @@ function _syncEpoch(): void {
 		_quarantinedIds = new Set();
 		_triggeredFor = null;
 		_playedFeedEpoch = epoch;
+		_shuffleOrder = shuffledTrackifyOrder(getTrackifyFeedRows(), Math.random);
 	}
 }
 
-function _pickNext(feed: readonly AutoPlayTrackRow[], deck: TrackifyDeckSnap): string | null {
+function _planInput(feed: readonly AutoPlayTrackRow[], deck: TrackifyDeckSnap): TrackifyPlanInput {
 	// Default matches the shared helper's own math at pitch=16 (%): a hardcoded
 	// stand-in for "no pitch range known", made explicit via the same
 	// tempoBoundsFromPitchRange formula the rest of the app uses instead of a
 	// second, independently-maintained copy of it.
 	const pitch = pitchRanges[TRACKIFY_DECK_ID];
 	const bounds = tempoBoundsForTrackify(Number.isFinite(pitch) ? pitch : 16);
-	return pickNextTrackifyCandidate({
+	return {
+		mode: trackifyQueueView.shuffle_mode,
 		feed,
+		queue: trackifyQueueView.queue,
+		shuffle_order: _shuffleOrder,
 		played_ids: _playedIds,
 		quarantined_ids: _quarantinedIds,
 		current_id: deck.stable_id,
-		current_key: deckStates[TRACKIFY_DECK_ID].key,
-		current_bpm: deckStates[TRACKIFY_DECK_ID].bpm,
-		enforce_play_order: uiPrefs.auto_play_enforce_order,
+		context_id: _contextId,
+		current_key: _port.read().key,
+		current_bpm: _port.read().bpm,
 		min_tempo_ratio: bounds.min,
 		max_tempo_ratio: bounds.max,
 		maximize_reach: !uiPrefs.auto_play_enforce_order && uiPrefs.auto_play_maximize_reach
-	});
+	};
+}
+
+function _pickNext(feed: readonly AutoPlayTrackRow[], deck: TrackifyDeckSnap): string | null {
+	return planTrackifyUpNext(_planInput(feed, deck), 1)[0]?.stable_id ?? null;
+}
+
+let _upNextTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** The poll's re-plan runs in its own task, never in the one that just loaded
+ * a track: a smart-shuffle plan of 10 is tens of ms on a big feed. */
+function _scheduleUpNextRefresh(): void {
+	if (_upNextTimer !== null) return;
+	_upNextTimer = setTimeout(() => {
+		_upNextTimer = null;
+		if (_timer !== null) _refreshUpNext();
+	}, 0);
+}
+
+/** Re-plans the up-next list only when an input changed (one plan per track, not per tick). */
+function _refreshUpNext(): void {
+	const deck = _deckSnap();
+	const signature = [
+		getTrackifyFeedEpoch(),
+		deck.stable_id,
+		_playedIds.size,
+		_contextId,
+		_quarantinedIds.size,
+		trackifyQueueView.shuffle_mode,
+		_shuffleOrder.length,
+		trackifyQueueView.queue.map((row) => row.stable_id).join(',')
+	].join('|');
+	if (signature === _upNextSignature) return;
+	_upNextSignature = signature;
+	trackifyQueueView.up_next = planTrackifyUpNext(
+		_planInput(getTrackifyFeedRows(), deck),
+		TRACKIFY_UP_NEXT_COUNT
+	);
+}
+
+function _dequeue(stableId: string): void {
+	const at = trackifyQueueView.queue.findIndex((row) => row.stable_id === stableId);
+	if (at >= 0) trackifyQueueView.queue.splice(at, 1);
 }
 
 /**
@@ -191,7 +319,6 @@ function _withHardCeiling(promise: Promise<void>): Promise<void> {
 let _lastDispatchedGeneration = -1;
 
 async function _retireSupersededLoad(
-	deck: DeckId,
 	nextId: string,
 	generation: number,
 	ownRuntimeGeneration: number
@@ -209,47 +336,30 @@ async function _retireSupersededLoad(
 	// load generations, not ownership changes to Gig or a remounted
 	// session").
 	if (currentGigRuntimeGeneration() !== ownRuntimeGeneration) return;
-	if (deckStates[deck].stable_id === nextId) {
-		await dispatchPerformanceCommand({ type: 'unload', deck }, undefined, 'autoplay-handoff');
-	}
+	if (_port.read().stable_id === nextId) await _port.unload();
 }
 
 async function _dispatchLoadSequence(
-	deck: DeckId,
 	nextId: string,
 	generation: number,
 	ownRuntimeGeneration: number
 ): Promise<void> {
 	_lastDispatchedGeneration = generation;
 	const superseded = (): boolean => generation !== _loadGeneration;
-	if (deckStates[deck].stable_id !== null && deckStates[deck].stable_id !== nextId) {
-		await dispatchPerformanceCommand({ type: 'unload', deck }, undefined, 'autoplay-handoff');
-		if (superseded()) return _retireSupersededLoad(deck, nextId, generation, ownRuntimeGeneration);
+	const loaded = _port.read().stable_id;
+	if (loaded !== null && loaded !== nextId) {
+		await _port.unload();
+		if (superseded()) return _retireSupersededLoad(nextId, generation, ownRuntimeGeneration);
 	}
-	if (deckStates[deck].stable_id !== nextId) {
-		await dispatchPerformanceCommand(
-			{
-				type: 'load',
-				deck,
-				stable_id: nextId,
-				stems: false,
-				suppressCommandErrorToast: true
-			},
-			undefined,
-			'autoplay-handoff'
-		);
-		if (superseded()) return _retireSupersededLoad(deck, nextId, generation, ownRuntimeGeneration);
+	if (_port.read().stable_id !== nextId) {
+		await _port.load(nextId);
+		if (superseded()) return _retireSupersededLoad(nextId, generation, ownRuntimeGeneration);
 	}
-	await dispatchPerformanceCommand(
-		{ type: 'play', deck, playing: true },
-		undefined,
-		'autoplay-handoff'
-	);
-	if (superseded()) return _retireSupersededLoad(deck, nextId, generation, ownRuntimeGeneration);
+	await _port.play();
+	if (superseded()) return _retireSupersededLoad(nextId, generation, ownRuntimeGeneration);
 }
 
-async function _loadAndPlay(nextId: string): Promise<void> {
-	const deck = TRACKIFY_DECK_ID;
+async function _loadAndPlay(nextId: string, goingBack = false): Promise<void> {
 	const installEpoch = _installEpoch;
 	await _lastSequenceSettled;
 	// `_lastSequenceSettled` can be a STALE sequence's hard ceiling, still
@@ -259,8 +369,9 @@ async function _loadAndPlay(nextId: string): Promise<void> {
 	// invalidation and dispatch a fresh load onto a deck a later session
 	// (e.g. Gig) may since have claimed (Sol review, PR #3676).
 	if (_installEpoch !== installEpoch) return;
+	const previousId = _port.read().stable_id;
 	const generation = ++_loadGeneration;
-	const sequence = _dispatchLoadSequence(deck, nextId, generation, currentGigRuntimeGeneration());
+	const sequence = _dispatchLoadSequence(nextId, generation, currentGigRuntimeGeneration());
 	// A late failure of a superseded sequence is not re-reported here: its
 	// track was already quarantined and toasted when the deadline fired, and
 	// the dispatcher has persisted the command error on the deck itself.
@@ -278,6 +389,10 @@ async function _loadAndPlay(nextId: string): Promise<void> {
 		// into a dead session (Sol review, PR #3676).
 		if (_installEpoch !== installEpoch) return;
 		_queueHead = nextId;
+		const fromQueue = trackifyQueueView.queue.some((row) => row.stable_id === nextId);
+		_dequeue(nextId);
+		if (!fromQueue) _contextId = nextId;
+		if (previousId !== null && previousId !== nextId && !goingBack) _history.push(previousId);
 	} catch (error: unknown) {
 		// Supersede before anything else: from here the sequence may only
 		// retire its own track, never play it.
@@ -289,6 +404,7 @@ async function _loadAndPlay(nextId: string): Promise<void> {
 		// it (Sol review, PR #3676).
 		if (_installEpoch !== installEpoch) return;
 		_quarantinedIds.add(nextId);
+		_dequeue(nextId);
 		const message = error instanceof Error ? error.message : String(error);
 		_lastSkipReason = `skipped ${nextId}: ${message}`;
 		pushToast(`Trackify: skipped track (${message})`, 'info');
@@ -326,6 +442,30 @@ async function _advance(reason: 'end' | 'skip'): Promise<void> {
 }
 
 async function _tick(): Promise<void> {
+	try {
+		await _tickBody();
+	} finally {
+		_scheduleUpNextRefresh();
+	}
+}
+
+async function _tickBody(): Promise<void> {
+	// PLAY-16457: a person's pick plays even with AutoPlay off.
+	if (_playNow !== null && !_inFlight) {
+		const ownEpoch = _installEpoch;
+		const { row, back } = _playNow;
+		_playNow = null;
+		const current = _port.read().stable_id;
+		if (current !== null) _playedIds.add(current);
+		_triggeredFor = null;
+		_inFlight = true;
+		try {
+			await _loadAndPlay(row.stable_id, back);
+		} finally {
+			if (_installEpoch === ownEpoch) _inFlight = false;
+		}
+		return;
+	}
 	if (!uiPrefs.auto_play_enabled) {
 		// Discard rather than leave latched: readTrackifySkipNext() is
 		// read-and-clear, and without this a Skip pressed while autoplay is
@@ -417,18 +557,104 @@ export function readTrackifyAutoplayState(): {
 	queue_head: string | null;
 	last_skip_reason: string | null;
 	deck: TrackifyDeckSnap;
+	shuffle_mode: TrackifyShuffleMode;
+	queue: string[];
+	up_next: string[];
 } {
 	return {
 		mode: 'trackify',
 		autoplay_enabled: uiPrefs.auto_play_enabled,
 		queue_head: _queueHead,
 		last_skip_reason: _lastSkipReason,
-		deck: _deckSnap()
+		deck: _deckSnap(),
+		shuffle_mode: trackifyQueueView.shuffle_mode,
+		queue: trackifyQueueView.queue.map((row) => row.stable_id),
+		up_next: trackifyQueueView.up_next.map((row) => row.stable_id)
 	};
 }
 
 export function requestTrackifySkipNext(): void {
 	noteTrackifySkipNext();
+}
+
+function _playableRow(stableId: unknown, where: string): AutoPlayTrackRow {
+	if (typeof stableId !== 'string' || stableId === '') {
+		throw new TypeError(`${where} expects a non-empty stable_id`);
+	}
+	const row = getTrackifyFeedRows().find((r) => r.stable_id === stableId);
+	if (row === undefined) {
+		throw new Error(`${where}: ${stableId} is not in the current feed; select its playlist first`);
+	}
+	if (!row.file_exists) throw new Error(`${where}: ${stableId} has no audio file on disk`);
+	return row;
+}
+
+/** PLAY-16457: play this feed track next tick, replacing what plays now. */
+export function requestTrackifyPlayNow(stableId: unknown): void {
+	_playNow = { row: _playableRow(stableId, 'play_track'), back: false };
+}
+
+/** PLAY-16457: Spotify's skip back: restart past 3 s, else the previous track. */
+export async function requestTrackifyPrevious(): Promise<'restart' | 'previous'> {
+	const { position_ms: position, stable_id: loadedId } = _port.read();
+	const previous = _history.at(-1);
+	const loaded = loadedId !== null;
+	if (previous === undefined || position > TRACKIFY_PREVIOUS_RESTART_MS) {
+		if (loaded) await _port.restart();
+		return 'restart';
+	}
+	_history.pop();
+	const row = getTrackifyFeedRows().find((r) => r.stable_id === previous);
+	_playNow = {
+		row: row ?? {
+			stable_id: previous,
+			key: null,
+			bpm: null,
+			file_exists: true,
+			title: null,
+			artist: null
+		},
+		back: true
+	};
+	return 'previous';
+}
+
+/** PLAY-16457: add a feed track to the end of the user queue. */
+export function enqueueTrackify(stableId: unknown): void {
+	const row = _playableRow(stableId, 'queue_add');
+	if (trackifyQueueView.queue.some((r) => r.stable_id === row.stable_id)) return;
+	trackifyQueueView.queue.push(row);
+	_refreshUpNext();
+}
+
+/** PLAY-16457: queue a row from the tracks drawer, which may browse a playlist other than the feed. */
+export function enqueueTrackifyRow(row: AutoPlayTrackRow): void {
+	if (typeof row?.stable_id !== 'string' || row.stable_id === '') {
+		throw new TypeError('enqueueTrackifyRow expects a track row');
+	}
+	if (!row.file_exists) throw new Error(`${row.stable_id} has no audio file on disk`);
+	if (trackifyQueueView.queue.some((r) => r.stable_id === row.stable_id)) return;
+	trackifyQueueView.queue.push({ ...row });
+	_refreshUpNext();
+}
+
+export function removeFromTrackifyQueue(stableId: unknown): void {
+	if (typeof stableId !== 'string') throw new TypeError('queue_remove expects a stable_id');
+	_dequeue(stableId);
+	_refreshUpNext();
+}
+
+export function clearTrackifyQueue(): void {
+	trackifyQueueView.queue.splice(0);
+	_refreshUpNext();
+}
+
+export function setTrackifyShuffleMode(mode: TrackifyShuffleMode): void {
+	if (mode === 'shuffle' && trackifyQueueView.shuffle_mode !== 'shuffle') {
+		_shuffleOrder = shuffledTrackifyOrder(getTrackifyFeedRows(), Math.random);
+	}
+	trackifyQueueView.shuffle_mode = mode;
+	_refreshUpNext();
 }
 
 /** Dev/e2e only: drive _loadAndPlay for failure-path acceptance (PERFMODE-15). */
@@ -439,15 +665,19 @@ export async function e2eForceTrackifyLoad(stableId: string): Promise<void> {
 	await _loadAndPlay(stableId);
 }
 
-export function installTrackifyAutoplay(): () => void {
+export function installTrackifyAutoplay(
+	port: TrackifyDeckPort = trackifyEngineDeckPort
+): () => void {
 	if (_timer !== null) throw new Error('Trackify autoplay is already installed');
+	_port = port;
 	_installEpoch += 1;
+	trackifyQueueView.shuffle_mode = uiPrefs.auto_play_enforce_order ? 'off' : 'smart';
 	_timer = setInterval(() => {
 		void _tick();
 	}, POLL_MS);
 	const offDropout = onSilenceDropoutStopped((decks) => {
 		if (!decks.includes(TRACKIFY_DECK_ID)) return;
-		_dropoutStoppedId = deckStates[TRACKIFY_DECK_ID].stable_id;
+		_dropoutStoppedId = _port.read().stable_id;
 	});
 	return () => {
 		offDropout();
@@ -461,6 +691,15 @@ export function installTrackifyAutoplay(): () => void {
 		_playedFeedEpoch = -1;
 		_lastSkipReason = null;
 		_queueHead = null;
+		_shuffleOrder = [];
+		_playNow = null;
+		_history = [];
+		_contextId = null;
+		_upNextSignature = '';
+		if (_upNextTimer !== null) clearTimeout(_upNextTimer);
+		_upNextTimer = null;
+		trackifyQueueView.queue = [];
+		trackifyQueueView.up_next = [];
 		// Invalidate every outstanding load sequence from this session. A
 		// straggler still mid-dispatch retires its track (via the generation
 		// bump) instead of publishing/playing it into whatever session -- or
@@ -469,5 +708,6 @@ export function installTrackifyAutoplay(): () => void {
 		// PR #3676: "invalidate outstanding load sequences during teardown").
 		_installEpoch += 1;
 		_loadGeneration += 1;
+		_port = trackifyEngineDeckPort;
 	};
 }

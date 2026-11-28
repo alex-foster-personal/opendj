@@ -28,7 +28,7 @@ concurrency:
 jobs:
   dispatch-fast-tier:
     name: Dispatch fast tier on current main
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     permissions:
       actions: write
       contents: read
@@ -47,7 +47,7 @@ jobs:
 
   measure-base-freshness:
     name: Measure open PR base freshness
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     # A checkout plus one read-only GitHub API sweep; capped so the cost guard
     # can price this workflow (tests/test_ci_cost_guard.py).
     timeout-minutes: 10

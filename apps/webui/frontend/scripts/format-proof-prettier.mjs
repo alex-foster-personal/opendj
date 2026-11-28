@@ -1,5 +1,5 @@
 // Formats each base blob with the frontend's installed prettier, for scripts/format_proof_prettier.py
-// (issue #4456, (private path)). Reads {options, files: [{path, source}]} as JSON on stdin and
+// (issue #4456, private-path-redacted). Reads {options, files: [{path, source}]} as JSON on stdin and
 // writes {version, results: [{path, formatted, reformatted} | {path, error}]} on stdout. `reformatted` is the
 // second pass, so the caller can require idempotence. It never reads the working tree's .prettierrc: the
 // caller passes the options of the commit under proof, and this process must run from apps/webui/frontend so

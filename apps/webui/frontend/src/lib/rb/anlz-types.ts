@@ -105,6 +105,9 @@ export interface AnlzBeatgrid {
 	 * which never applies a stored grid edit, so the deck refuses to edit it.
 	 * On the grid itself so it is replaced with the grid (Sentry on PR #8132). */
 	fallback?: true;
+	/** Set only by beatgrid-fallback.ts: the /beatgrid-fallback `backend` that
+	 * produced this grid (e.g. 'librosa'), so the deck can say whose grid it is. */
+	fallback_backend?: string;
 	/** GRIDEDIT-9763: set only while the user has locked this track's grid; the
 	 * server then refuses grid edits with 409 GRID_LOCKED. Absent = unlocked. */
 	locked?: true;

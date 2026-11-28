@@ -198,6 +198,8 @@ def test_ok_with_empty_beats_is_a_contract_violation() -> None:
         status="ok",
         payload={
             "beats": [],
+            "beats_per_bar": 4,
+            "beats_per_bar_status": "unmeasured",
             "bpm": 128.0,
             "bpm_confidence": 0.9,
             "octave_reason": "fixture",

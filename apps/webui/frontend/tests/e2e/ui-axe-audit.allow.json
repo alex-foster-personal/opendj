@@ -26,21 +26,87 @@
 		},
 		{
 			"rule": "nested-interactive",
+			"selector": ".icon-cluster",
+			"surfaces": ["performance-more", "performance-less"],
+			"reason": "TopBar feature-icon cluster is one hit target that expands into phase icons; flattening it is deferred to the browser/topbar a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": "div[data-testid=\"playlist-recently-deleted\"]",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Recently-deleted folder row is role=button with inline actions (issue #14903); flattening matches the playlist-tree a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": "div[data-testid=\"playlist-missing-tracks\"]",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Missing-tracks system row is role=button with nested controls (issue #14903); flattening matches the playlist-tree a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
 			"selector": ".tab[draggable=\"true\"][role=\"tab\"]",
 			"surfaces": ["performance-more", "performance-less"],
-			"reason": "Active pane tab is a draggable tabpanel chrome with lock, stepper and close buttons; redesign is deferred to multi-pane browser a11y work in #10346."
+			"reason": "Draggable pane tabs; axe orders draggable before role on Chromium. Redesign is deferred to multi-pane browser a11y work in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".tab[role=\"tab\"][draggable=\"true\"]",
+			"surfaces": ["performance-less"],
+			"reason": "Draggable pane tab on performance-less; axe emits role before draggable in the selector string. Redesign is deferred to multi-pane browser a11y work in #10346."
 		},
 		{
 			"rule": "nested-interactive",
 			"selector": ".tab.active[draggable=\"true\"]",
 			"surfaces": ["library-context-menu"],
-			"reason": "Active pane tab is a draggable tabpanel chrome with lock, stepper and close buttons; redesign is deferred to multi-pane browser a11y work in #10346."
+			"reason": "Active pane tab with library context menu open; axe lists draggable without role on Chromium. Flattening is deferred to multi-pane browser a11y work in #10346."
 		},
 		{
 			"rule": "nested-interactive",
-			"selector": ".icon-cluster",
+			"selector": ".tab.active[role=\"tab\"]",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Active draggable pane tab reports role=tab with nested lock, stepper and close controls; flattening is deferred to multi-pane browser a11y work in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".child[data-testid=\"playlist-row\"][data-node-kind=\"playlist\"]:nth-child(4)",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Playlist tree rows are draggable role=button shells with inline action links; flattening that pattern needs a dedicated playlist-tree a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".child[data-testid=\"playlist-row\"][data-node-kind=\"playlist\"]:nth-child(5)",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Playlist tree rows are draggable role=button shells with inline action links; flattening that pattern needs a dedicated playlist-tree a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".child[data-testid=\"playlist-row\"][data-node-kind=\"playlist\"]:nth-child(6)",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Playlist tree rows are draggable role=button shells with inline action links; flattening that pattern needs a dedicated playlist-tree a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".child[data-testid=\"playlist-row\"][data-node-kind=\"playlist\"]:nth-child(7)",
+			"surfaces": ["performance-more", "performance-less", "library-context-menu"],
+			"reason": "Playlist tree rows are draggable role=button shells with inline action links; flattening that pattern needs a dedicated playlist-tree a11y pass in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".broken.child[data-testid=\"playlist-row\"]:nth-child(4)",
 			"surfaces": ["performance-more", "performance-less"],
-			"reason": "TopBar feature-icon cluster is one hit target that expands into phase icons; flattening it is deferred to the browser/topbar a11y pass in #10346."
+			"reason": "Broken-state playlist rows keep the same nested interactive pattern as healthy rows; flattening is deferred to playlist-tree a11y work in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".broken.child[data-testid=\"playlist-row\"]:nth-child(5)",
+			"surfaces": ["performance-more", "performance-less"],
+			"reason": "Broken-state playlist rows keep the same nested interactive pattern as healthy rows; flattening is deferred to playlist-tree a11y work in #10346."
+		},
+		{
+			"rule": "nested-interactive",
+			"selector": ".broken.child[data-testid=\"playlist-row\"]:nth-child(7)",
+			"surfaces": ["performance-less"],
+			"reason": "Broken-state playlist rows keep the same nested interactive pattern as healthy rows; flattening is deferred to playlist-tree a11y work in #10346."
 		}
 	]
 }

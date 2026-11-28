@@ -33,18 +33,25 @@ def _runner(
     run_code: int,
     done: set[str],
     progress_items: list[dict[str, object]],
+    committed: set[str] | None = None,
     yield_fn: object = None,
     xruns_fn: object = None,
     baseline_fn: object = None,
 ) -> tuple[Callable[[str, str, list[str]], dict[str, str]], list[tuple[str, dict[str, object]]]]:
     events: list[tuple[str, dict[str, object]]] = []
+    relayed = committed if committed is not None else done
 
     def queue_cli(args: list[str], db: str, abandon: object = None) -> tuple[int, str, str]:
         verb = args[0]
         if verb == "enqueue":
             return 0, json.dumps({"batch_id": BATCH_ID}), ""
         if verb == "run":
-            return run_code, "", "one track failed" if run_code == 1 else f"queue run exit {run_code}"
+            payload = {
+                "committed": [{"stable_id": sid, "lane": LANE} for sid in sorted(relayed)],
+            }
+            return run_code, json.dumps(payload), (
+                "one track failed" if run_code == 1 else f"queue run exit {run_code}"
+            )
         if verb == "progress":
             return 0, json.dumps({"items": progress_items}), ""
         if verb == "cancel":
@@ -54,7 +61,8 @@ def _runner(
     monkeypatch.setattr(aa, "_queue_cli", queue_cli)
     monkeypatch.setattr(aa, "done_ids", lambda _conn_factory, _backend: set(done))
     monkeypatch.setattr(
-        aa, "publish_engine_event", lambda topic, payload: events.append((topic, payload))
+        "apps.shared.events.publish",
+        lambda topic, payload: events.append((topic, payload)),
     )
     run = aa.run_lane_via_queue(
         "unused.db",
@@ -72,6 +80,7 @@ def test_exit_1_partial_batch_publishes_only_for_done_ids(monkeypatch: pytest.Mo
         monkeypatch,
         run_code=1,
         done={DONE_ID},
+        committed={DONE_ID},
         progress_items=_progress(
             (DONE_ID, "done", None),
             (FAILED_ID, "failed", FAILED_REASON),
@@ -156,7 +165,8 @@ def test_abandoned_after_enqueue_publishes_nothing(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(aa, "_queue_cli", queue_cli)
     monkeypatch.setattr(
-        aa, "publish_engine_event", lambda topic, payload: events.append((topic, payload))
+        "apps.shared.events.publish",
+        lambda topic, payload: events.append((topic, payload)),
     )
     run = aa.run_lane_via_queue(
         "unused.db",
@@ -188,7 +198,8 @@ def test_yielded_before_run_publishes_nothing(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(aa, "_queue_cli", queue_cli)
     monkeypatch.setattr(
-        aa, "publish_engine_event", lambda topic, payload: events.append((topic, payload))
+        "apps.shared.events.publish",
+        lambda topic, payload: events.append((topic, payload)),
     )
     run = aa.run_lane_via_queue(
         "unused.db", lambda: sqlite3.connect(":memory:"), yield_fn=lambda: True

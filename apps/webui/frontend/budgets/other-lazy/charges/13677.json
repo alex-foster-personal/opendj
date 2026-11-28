@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557584,
+  "measured_with_pr": 557756,
+  "sha": "802dbb75e84",
+  "date": "Fri 13 Nov 2026",
+  "reason": "#13677 border and axe e2e fixes touch BrowserPanel, Deck, LoopSafetyControls, and related deferred shell markup; agentbox CI measured +172 B gzip on other-lazy vs published main at merge base (above 128 B noise). Ceiled to KiB.",
+  "payback": "none planned; small attribute and class tweaks for audit compliance"
+}

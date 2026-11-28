@@ -318,8 +318,10 @@ export function createStutterFxKernel(opts: StutterFxKernelOptions): StutterFxKe
 		beatFrames = bs * sr;
 		const newBar = Math.round(STUTTER_BAR_BEATS * beatFrames);
 		if (newBar <= barFrames) {
+			// A faster tempo reuses the buffer, but the bar it records and wraps at is the new one.
 			if (bufL) bufL.fill(0);
 			if (bufR) bufR.fill(0);
+			barFrames = newBar;
 			return;
 		}
 		bufL = new Float32Array(newBar);
@@ -339,8 +341,12 @@ export function createStutterFxKernel(opts: StutterFxKernelOptions): StutterFxKe
 		const xLen = Math.min(edgeX, Math.floor(Math.min(fromLenF, chunkXfadeToLenF) / 2));
 		chunkXfadeLeft = xLen;
 		chunkXfadeTotal = xLen;
-		chunkXfadeTailOff = fromLenF - 1;
-		chunkXfadeHeadOff = 0;
+		// The fading-out voice keeps reading the bar past its chunk's end (forward
+		// origin+lenF+k, reverse origin-1-k, wrapped by the bar) instead of wrapping
+		// inside the chunk, which would repeat the very jump the fade exists to hide.
+		// Both voices carry the fractional phase left over from the chunk edge.
+		chunkXfadeTailOff = fromLenF + chunkPhase;
+		chunkXfadeHeadOff = chunkPhase;
 	}
 
 	function beginEngage(): void {
@@ -576,7 +582,7 @@ export function createStutterFxKernel(opts: StutterFxKernelOptions): StutterFxKe
 					if (chunkXfadeLeft > 0 && chunkXfadeTotal > 0) {
 						const stepped = chunkXfadeTotal - chunkXfadeLeft + 1;
 						const t = stepped / chunkXfadeTotal;
-						const tailOff = wrapPos(chunkXfadeTailOff + stepped - 1, chunkXfadeFromLenF);
+						const tailOff = chunkXfadeTailOff + stepped - 1;
 						const headOff = wrapPos(chunkXfadeHeadOff + stepped - 1, chunkXfadeToLenF);
 						wetAtContinuous(tailOff, chunkXfadeFromLenF, chunkXfadeFromRev, chunkXfadeFromOrigin);
 						const fromL = wet.l;

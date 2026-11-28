@@ -42,11 +42,6 @@ if (nodeRefusal) {
 	console.error(`[FAIL] ${nodeRefusal}`);
 	process.exit(2);
 }
-// playwright from this harness checkout's frontend, whatever the working directory
-const require = createRequire(path.resolve(HERE, '../../../apps/webui/frontend/package.json'));
-// stamped before Playwright loads, verified again before the final ab.json
-const startedAs = harnessStamp(require);
-
 function parseArgs(argv) {
 	const o = { reps: 3, win: 10, states: ['idle-empty', 'loaded-stopped', 'four-playing'], ids: [], width: 1728, height: 1080 };
 	for (let i = 2; i < argv.length; i++) {
@@ -78,6 +73,10 @@ function parseArgs(argv) {
 	return o;
 }
 const opts = parseArgs(process.argv);
+// playwright from this harness checkout's frontend, whatever the working directory
+const require = createRequire(path.resolve(HERE, '../../../apps/webui/frontend/package.json'));
+// stamped before Playwright loads, verified again before the final ab.json
+const startedAs = harnessStamp(require);
 // Playwright loads only once the arguments passed, so each refusal holds without it
 const { chromium } = require('playwright');
 fs.mkdirSync(opts.out, { recursive: true });

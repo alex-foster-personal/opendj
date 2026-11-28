@@ -1,4 +1,4 @@
-"""Wire and plug-in contract for the tool-using assistant ((private path)).
+"""Wire and plug-in contract for the tool-using assistant (private-path-redacted).
 
 Three parties build against this file in parallel and none of them may
 change it without the integrator:
@@ -29,9 +29,14 @@ if TYPE_CHECKING:
 AGENT_ROUTE: str = "/agent"
 AGENT_MEDIA_TYPE: str = "application/x-ndjson"
 
-#: Model round trips per request. A request that would need more ends with
-#: ``done turn_cap`` rather than looping on the user's credit.
-MAX_TOOL_ROUNDS: int = 8
+#: Model round trips (steps) per request. A request that would need more ends
+#: with ``done turn_cap`` rather than looping on the user's credit; its last
+#: step offers no tools, so OJ says what is done and what is left.
+MAX_TOOL_ROUNDS: int = 30
+#: The most steps OJ may raise one conversation to with ``steps_raise`` (a big
+#: task such as owning a set); a duty is not bound by steps at all.
+STEP_CAP_CEILING: int = 100
+STEPS_TOOL: str = "steps_raise"
 
 #: The tool result an unapproved held call receives on the next request.
 DECLINED_CODE: str = "declined_by_user"
@@ -89,6 +94,11 @@ class AgentIn(BaseModel):
     tier: Tier | None = None
     #: Context chips; the engine names them in the system prompt.
     context: list[ContextRef] = Field(default_factory=list, max_length=MAX_CONTEXT_REFS)
+    #: True holds every confirm call in this request for an answer, whatever is ticked
+    #: (approval_modes). It can only narrow what runs unasked, so it needs no tick itself.
+    hold_all: bool = False
+    #: The user picked an alternative for these held calls instead of the original.
+    approved_alternatives: list[ApprovedAlternative] = Field(default_factory=list)
 
 
 # ----- events (one JSON object per NDJSON line) ----------------------------
@@ -114,12 +124,40 @@ class ToolCallEvent(BaseModel):
     type: Literal["tool_call"] = "tool_call"
     call: ToolCall
     gate: Gate
+    #: True when a confirm-gated call ran without asking because its approval
+    #: group is ticked on this machine (approval_modes.py); its tool_result follows.
+    preapproved: bool = False
+    #: Plain names for the track and playlist ids in ``call.arguments`` ({id: name}),
+    #: so the card never shows a raw id (display_names.py); an id with no name is absent.
+    names: dict[str, str] = Field(default_factory=dict)
+    #: Tool-calling steps left in this reply, counting this one (the reply's last
+    #: step only talks): 3, 2 and 1 colour the card's title green, orange and
+    #: red, so the cap never arrives unannounced.
+    steps_left: int | None = None
+
+
+class AlternativeOffer(BaseModel):
+    """One other way to do a held call, drawn as a button in the alternative colour."""
+
+    id: str = Field(min_length=1)
+    label: str = Field(min_length=1, max_length=80)
+    style: Literal["alternative"] = "alternative"
+    call: ToolCall
+
+
+class ApprovedAlternative(BaseModel):
+    """The user picked this alternative instead of the original held call."""
+
+    call_id: str = Field(min_length=1)
+    alternative_id: str = Field(min_length=1)
 
 
 class ConfirmEvent(BaseModel):
     type: Literal["confirm"] = "confirm"
     call: ToolCall
     reason: str
+    #: Other ways to do this call (free-deck retargets). Empty when the card is a plain ask.
+    alternatives: list[AlternativeOffer] = Field(default_factory=list)
 
 
 class ToolResultEvent(BaseModel):
@@ -135,9 +173,18 @@ class MessageEvent(BaseModel):
     message: AgentMessage
 
 
+class SummaryEvent(BaseModel):
+    """One or two plain lines summing up the long reply just before it (OJ backlog B9); the panel folds the reply."""
+
+    type: Literal["summary"] = "summary"
+    text: str
+
+
 class DoneEvent(BaseModel):
     type: Literal["done"] = "done"
     reason: DoneReason
+    #: The step cap this reply ran under (MAX_TOOL_ROUNDS, or what steps_raise set).
+    step_cap: int | None = None
 
 
 class ErrorEvent(BaseModel):
@@ -147,7 +194,15 @@ class ErrorEvent(BaseModel):
 
 
 AgentEvent = Annotated[
-    TierEvent | TextEvent | ToolCallEvent | ConfirmEvent | ToolResultEvent | MessageEvent | DoneEvent | ErrorEvent,
+    TierEvent
+    | TextEvent
+    | ToolCallEvent
+    | ConfirmEvent
+    | ToolResultEvent
+    | MessageEvent
+    | SummaryEvent
+    | DoneEvent
+    | ErrorEvent,
     Field(discriminator="type"),
 ]
 
@@ -166,9 +221,19 @@ class ToolContext:
     #: the engine through its public ``/api/v1`` routes, never its internals,
     #: so the assistant can do nothing an HTTP client could not.
     base_url: str
-    #: True while any deck is audible. ``confirm``-gated tools are always
-    #: held; tools that are ``read`` normally may still choose to hold.
+    #: True while any deck is audible. ``confirm``-gated tools are held unless
+    #: their approval group is ticked; ``read`` tools may still choose to hold.
     audible: bool
+    #: The approval groups ticked on this machine (approval_modes.GROUP_IDS); none asks for everything.
+    preapproved: frozenset[str] = frozenset()
+    #: Decks playing or audible now; loading or emptying one asks whatever is ticked.
+    audible_decks: frozenset[int] = frozenset()
+    #: Decks that are neither playing nor audible, empty first then stopped, for alternative offers.
+    free_decks: tuple[int, ...] = ()
+    #: OJ's memory notes as a system prompt section (notebook.memory_prompt), read once per request.
+    memory: str = ""
+    #: OJ's skills index as a system prompt section (skills.index_prompt), read once per request.
+    skills: str = ""
 
 
 class ToolFailure(Exception):

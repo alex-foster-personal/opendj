@@ -24,6 +24,36 @@ const DECK_IDS: readonly DeckId[] = [1, 2, 3, 4];
 /** Same 10 min window as RESCUE-02 play resume: older than that, the set has moved on. */
 export const RELOAD_RESUME_WINDOW_MS = 10 * 60 * 1000;
 
+/**
+ * RESCUE-16276: the shell reloads the page with this query after it restarted
+ * an engine that died or stopped answering. Those decks stopped because the
+ * engine failed, not because anyone reloaded, so the page starts them again
+ * itself (Electron needs no click to start audio) while the saved session is
+ * this fresh; older, it offers the click as for any reload.
+ */
+export const ENGINE_RESTART_RESUME_WINDOW_MS = 2 * 60 * 1000;
+
+export function isEngineRestartReload(search: string): boolean {
+	return new URLSearchParams(search).get('resume') === 'engine-restart';
+}
+
+export type ReloadResumeAction = 'none' | 'offer' | 'play';
+
+export function reloadResumeAction(input: {
+	offer: ReloadResumeOffer | null;
+	engine_restart: boolean;
+	now_ms: number;
+}): ReloadResumeAction {
+	if (input.offer === null) return 'none';
+	if (
+		input.engine_restart &&
+		input.now_ms - input.offer.captured_at_ms <= ENGINE_RESTART_RESUME_WINDOW_MS
+	) {
+		return 'play';
+	}
+	return 'offer';
+}
+
 export interface ReloadResumeOffer {
 	/** Decks to start, in order. The first becomes master (play-claim). */
 	decks: DeckId[];
@@ -56,6 +86,19 @@ export function planReloadResumeOffer(input: {
 			? [master, ...resumable.filter((deckId) => deckId !== master)]
 			: resumable;
 	return { decks: ordered, captured_at_ms: snapshot.captured_at_ms };
+}
+
+/** SETREC-15677: what the start-up restore does with a recording a restart
+ *  closed. Restored session: ask "Continue recording from where you were?".
+ *  No restored session: Stop, so nothing records by itself. */
+export type RecordingContinueAction = 'none' | 'ask' | 'stop';
+
+export function recordingContinueAction(input: {
+	pending: boolean;
+	session_restored: boolean;
+}): RecordingContinueAction {
+	if (!input.pending) return 'none';
+	return input.session_restored ? 'ask' : 'stop';
 }
 
 /** Grep-stable console line for the offer (and the hunt collector). */

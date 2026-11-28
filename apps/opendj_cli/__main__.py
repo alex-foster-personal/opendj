@@ -7,6 +7,7 @@
     opendj do "load 1 <stable-id>" then "play 1" and "play 2"
     opendj api GET /api/v1/smartlists
     opendj [--json] [--lock PATH] rec remembered-input
+    opendj [--json] [--lock PATH] rec share get|publish SESSION_ID
     opendj [--json] [--lock PATH] density [compact|cosy]
     opendj api POST /api/v1/smartlists --json '{"name":"...","rule":{...}}'
     opendj --list-verbs [--json]
@@ -46,6 +47,7 @@ from apps.opendj_cli import (
     EXIT_TIMEOUT,
     EXIT_UNCONFIRMED,
     api_cli,
+    b2b_verbs,
     rec_cli,
     status_cli,
 )
@@ -71,6 +73,7 @@ from apps.opendj_cli.confirm import (
 )
 from apps.opendj_cli.helptext import LIBRARY_EPILOG, print_verbs
 from apps.opendj_cli.orders import (
+    RAMP,
     SINGLE,
     Group,
     clock_beat_s,
@@ -113,23 +116,32 @@ _AUDIO_RECONNECT_SPEAKER_COMMAND = "audio_reconnect_speaker"
 _PERF_READOUTS_COMMAND = "perf_readouts"
 _REC_COMMAND = "rec"
 _FEEDBACK_COMMAND = "feedback"
+#: OJ approval modes: `opendj oj approvals [set ...]`.
+_OJ_COMMAND = "oj"
+# Issue #10057: the taste variants table, read from the mirror (variants_cli.py).
+_VARIANTS_COMMAND = "variants"
 _CLIENT_ERRORS_COMMAND = "client_errors"
+_CRASHES_COMMAND = "crashes"
+_ROOM_COMMAND = "room"
 _ENRICHMENT_COMMAND = "enrichment"
 _ARTWORK_COMMAND = "artwork"
 _LIGHTING_COMMAND = "lighting"
 _MIDI_COMMAND = "midi"
+# Issue #10096: installed controller maps (midi_maps_cli.py).
+_MIDI_MAPS_COMMAND = "midi-maps"
 _SYNC_COMMAND = "sync"
 _HOTKEYS_COMMAND = "hotkeys"
 _SESSION_COMMAND = "session"
 _REQUESTS_COMMAND = "requests"
 _INGEST_COMMAND = "ingest"
 _WINDOW_COMMAND = "window"
+_FLAGS_COMMAND = "flags"
 _REMOTE_COMMAND = "remote"
 _PRACTICE_COMMAND = "practice"
 _PLAYLIST_COMMAND = "playlist"
 _OFFLOAD_COMMAND = "offload"
+_CLOUD_COMMAND = "cloud"
 _SET_COMMAND = "set"
-_REC_COMMAND = "rec"
 _REPLAY_COMMAND = "replay"
 _API_COMMAND = "api"
 _DENSITY_COMMAND = "density"
@@ -137,12 +149,20 @@ _SEGMENT_DISPLAY_COMMAND = "set-segment-display"
 _INSTALL_COMMAND = "install-cli"
 _MCP_COMMAND = "mcp"
 _UPDATE_COMMAND = "update"
+_CAPTURE_COMMAND = "capture"
+_MIX_SCRIPT_COMMAND = "mix-script"
+_NOTES_COMMAND = "notes"
 _LIBRARY_COMMAND = "library"
 _TAGLIST_COMMAND = "taglist"
+#: My Tags (``tag_cli``), not the Tag List prep list above.
+_TAG_COMMAND = "tag"
 _NOW_PLAYING_COMMAND = "now-playing"
 _DJ_COMMAND = "dj"
 _WORK_COMMAND = "work"
 _EDIT_COMMAND = "edit"
+_PERF_CARD_COMMAND = "perf-card"
+# Issue #15638: the boot gate (preflight_cli.py).
+_PREFLIGHT_COMMAND = "preflight"
 
 
 class _Parser(argparse.ArgumentParser):
@@ -232,9 +252,7 @@ def _parser(as_json: bool = False) -> _Parser:
     )
     parser.add_argument("--over", default=None, help="ramp over a Duration, e.g. 4beats")
     parser.add_argument("--anchor", choices=DURATION_ANCHORS, default=None)
-    parser.add_argument(
-        "--clock", default=None, help="ramp clock deck: master or 1..4 (default master)"
-    )
+    parser.add_argument("--clock", default=None, help="ramp clock deck: master or 1..4 (default master)")
     parser.add_argument(
         "--state-db",
         type=Path,
@@ -246,6 +264,7 @@ def _parser(as_json: bool = False) -> _Parser:
 
 # ----- output --------------------------------------------------------------
 
+
 def _step_counts(steps: Sequence[dict[str, Any]]) -> str:
     counts: dict[str, int] = {}
     for step in steps:
@@ -256,14 +275,11 @@ def _step_counts(steps: Sequence[dict[str, Any]]) -> str:
 
 
 def _step_errors(steps: Sequence[dict[str, Any]]) -> list[str]:
-    return [
-        str(step["error"])
-        for step in steps
-        if step.get("status") == "failed" and step.get("error") is not None
-    ]
+    return [str(step["error"]) for step in steps if step.get("status") == "failed" and step.get("error") is not None]
 
 
 # ----- commands ------------------------------------------------------------
+
 
 def _run_state(args: argparse.Namespace, origin: EngineOrigin) -> int:
     client = EngineClient(origin=origin, timeout_s=args.timeout)
@@ -292,9 +308,7 @@ def _run_open(args: argparse.Namespace, origin: EngineOrigin, rest: Sequence[str
     if target == _OPEN_BROWSER_TARGET:
         return _run_open_browser(args, origin)
     if target not in ("performance", "/performance"):
-        raise InvocationError(
-            f"unknown route {target!r}; only performance (/performance) is supported"
-        )
+        raise InvocationError(f"unknown route {target!r}; only performance (/performance) is supported")
     try:
         result = open_performance(origin)
     except _REFUSALS as error:
@@ -340,8 +354,7 @@ def _plan(
     if head == ANIMATE_COMMAND:
         if args.over is not None or args.anchor is not None or args.clock is not None:
             raise InvocationError(
-                'animate takes its expression as ONE quoted argument: '
-                'opendj animate 1 eq_low "0 --over 8bars"'
+                'animate takes its expression as ONE quoted argument: opendj animate 1 eq_low "0 --over 8bars"'
             )
         invocation, order, over = parse_animate_tokens(list(rest))
         return [(Group(kind=SINGLE, invocations=(invocation,)), order)], over
@@ -417,10 +430,7 @@ class _Run:
         reporting success the mirror will not corroborate. An agent deciding
         what to do next needs to know which it got.
         """
-        return (
-            "an earlier step failed" if self.failed
-            else "an earlier group was not confirmed"
-        )
+        return "an earlier step failed" if self.failed else "an earlier group was not confirmed"
 
     @property
     def blocked(self) -> list[dict[str, Any]]:
@@ -487,11 +497,7 @@ def _post_all(
             # refusal is how a blocked load read as unconfirmed.
             continue
         checks = final_checks(
-            [
-                check
-                for invocation in group.invocations
-                for check in checks_for(invocation.verb, invocation.command)
-            ]
+            [check for invocation in group.invocations for check in checks_for(invocation.verb, invocation.command)]
         )
         run.checks.extend(checks)
         state, failures = _settle(client, checks, settle_s)
@@ -507,9 +513,7 @@ def _steps(entries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
 def _steps_of(result: Mapping[str, Any]) -> list[dict[str, Any]]:
     steps = result.get("steps")
     if not isinstance(steps, list):
-        raise MalformedResult(
-            f"the page returned no per-step result document: {sorted(result)}"
-        )
+        raise MalformedResult(f"the page returned no per-step result document: {sorted(result)}")
     return steps
 
 
@@ -532,7 +536,8 @@ def _dispatch(
             # so the deadline that guards against a WEDGED page must not fire
             # during a working one.
             beat_s = clock_beat_s(over, mirror)
-            client.timeout_s = ramp_deadline_s(over, args.timeout, mirror)
+            command = orders[0][1].get(RAMP, {}).get("command") if len(orders) == 1 else None
+            client.timeout_s = ramp_deadline_s(over, args.timeout, mirror, command)
         run = _post_all(client, orders, args.settle)
     except OrderTimedOut as error:
         return _fail(
@@ -606,9 +611,7 @@ def _timeout_message(
     return message if slowed is None else f"{message}. {slowed}"
 
 
-def _settle(
-    client: EngineClient, checks: Sequence[Check], timeout_s: float
-) -> tuple[str, tuple[str, ...]]:
+def _settle(client: EngineClient, checks: Sequence[Check], timeout_s: float) -> tuple[str, tuple[str, ...]]:
     """Poll the mirror until every check passes or the settle deadline passes."""
     deadline = time.monotonic() + timeout_s
     mirror = client.mirror()
@@ -724,6 +727,7 @@ def _state_text(mirror: dict[str, Any], prefs: dict[str, Any] | None = None) -> 
 
 # ----- entry point ---------------------------------------------------------
 
+
 def _head(tokens: Sequence[str]) -> tuple[str, list[str]]:
     """Split ``state``/``do``/verb off the invocation, refusing an empty one."""
     if not tokens:
@@ -757,17 +761,20 @@ _STANDALONE_COMMANDS = frozenset(
     {
         _TRACK_COMMAND,
         _HISTORY_COMMAND,
+        _OJ_COMMAND,
         _WORK_COMMAND,
         _EDIT_COMMAND,
         _FEEDBACK_COMMAND,
+        _VARIANTS_COMMAND,
         _ENRICHMENT_COMMAND,
         _ARTWORK_COMMAND,
         _SESSION_COMMAND,
         _WINDOW_COMMAND,
+        _FLAGS_COMMAND,
         _REMOTE_COMMAND,
         _PLAYLIST_COMMAND,
         _TAGLIST_COMMAND,
-        _OFFLOAD_COMMAND,
+        _CLOUD_COMMAND,
         _SET_COMMAND,
         _REC_COMMAND,
         _REPLAY_COMMAND,
@@ -775,7 +782,8 @@ _STANDALONE_COMMANDS = frozenset(
         _AUDIO_SWITCH_OUTPUT_COMMAND,
         _AUDIO_RECONNECT_SPEAKER_COMMAND,
         _PERF_READOUTS_COMMAND,
-        _REC_COMMAND,
+        _PREFLIGHT_COMMAND,
+        *b2b_verbs.B2B_COMMANDS,
     }
 )
 
@@ -784,6 +792,12 @@ def _run_standalone(head: str, rest: list[str], args: argparse.Namespace) -> int
     """Run a subcommand whose own module parses ``rest``; keeps ``main`` under its branch cap."""
     if head == _REC_COMMAND:
         return rec_cli.run(rest, as_json=args.json, lock=args.lock)
+    if head in b2b_verbs.B2B_COMMANDS:
+        return b2b_verbs.run(head, rest, args)
+    if head == _OJ_COMMAND:
+        from apps.opendj_cli import oj_cli
+
+        return oj_cli.run(rest, as_json=args.json, lock=args.lock)
     if head in {_TRACK_COMMAND, _HISTORY_COMMAND}:
         from apps.opendj_cli import history_cli, track_cli
 
@@ -792,11 +806,20 @@ def _run_standalone(head: str, rest: list[str], args: argparse.Namespace) -> int
             _HISTORY_COMMAND: history_cli.run,
         }[head]
         return runner(rest, as_json=args.json, state_db=args.state_db)
-    if head in {_WORK_COMMAND, _EDIT_COMMAND, _TAGLIST_COMMAND}:
-        from apps.opendj_cli import edit_cli, taglist_cli, work_cli
+    if head in {_WORK_COMMAND, _EDIT_COMMAND, _TAGLIST_COMMAND, _FLAGS_COMMAND}:
+        from apps.opendj_cli import edit_cli, flags_cli, taglist_cli, work_cli
 
-        runner = {_WORK_COMMAND: work_cli.run, _EDIT_COMMAND: edit_cli.run, _TAGLIST_COMMAND: taglist_cli.run}[head]
+        runner = {
+            _WORK_COMMAND: work_cli.run,
+            _EDIT_COMMAND: edit_cli.run,
+            _TAGLIST_COMMAND: taglist_cli.run,
+            _FLAGS_COMMAND: flags_cli.run,
+        }[head]
         return runner(rest, as_json=args.json, lock=args.lock)
+    if head == _VARIANTS_COMMAND:
+        from apps.opendj_cli import variants_cli
+
+        return variants_cli.run(rest, as_json=args.json, lock=args.lock, timeout_s=args.timeout)
     if head == _FEEDBACK_COMMAND:
         from apps.opendj_cli import feedback_cli
 
@@ -809,10 +832,10 @@ def _run_standalone(head: str, rest: list[str], args: argparse.Namespace) -> int
         from apps.opendj_cli import playlist_cli
 
         return playlist_cli.run(rest, as_json=args.json, lock=args.lock)
-    if head == _OFFLOAD_COMMAND:
-        from apps.opendj_cli import offload_cli
+    if head == _CLOUD_COMMAND:
+        from apps.opendj_cli import cloud_cli
 
-        return offload_cli.run(rest, as_json=args.json, lock=args.lock)
+        return cloud_cli.run(rest, as_json=args.json, lock=args.lock)
     if head == _ARTWORK_COMMAND:
         from apps.opendj_cli import artwork_cli
 
@@ -825,9 +848,7 @@ def _run_standalone(head: str, rest: list[str], args: argparse.Namespace) -> int
     if head == _WINDOW_COMMAND:
         from apps.opendj_cli import window_cli
 
-        return window_cli.run(
-            rest, as_json=args.json, lock=args.lock, timeout_s=args.timeout, settle_s=args.settle
-        )
+        return window_cli.run(rest, as_json=args.json, lock=args.lock, timeout_s=args.timeout, settle_s=args.settle)
     if head == _REMOTE_COMMAND:
         from apps.opendj_cli import remote_cli
 
@@ -848,6 +869,10 @@ def _run_standalone(head: str, rest: list[str], args: argparse.Namespace) -> int
         from apps.opendj_cli import perf_readouts_cli
 
         return perf_readouts_cli.run(rest, as_json=args.json, lock=args.lock)
+    if head == _PREFLIGHT_COMMAND:
+        from apps.opendj_cli import preflight_cli
+
+        return preflight_cli.run(rest, as_json=args.json, lock=args.lock)
     from apps.opendj_cli import audio_output_health_cli
 
     if head == _AUDIO_OUTPUT_HEALTH_COMMAND:
@@ -891,23 +916,88 @@ def _run_early(tokens: Sequence[str]) -> int | None:
     for runner in (
         _run_density,
         _run_mytag,
+        _run_playlist_items,
+        _run_tag,
         _run_set_segment_display,
+        _run_set_remove_entry,
+        _run_set_create,
         _run_client_errors,
+        _run_crashes,
+        _run_room,
         _run_practice,
         _run_lighting,
         _run_midi,
+        _run_midi_maps,
         _run_sync,
         _run_hotkeys,
         _run_library,
+        _run_offload,
         _run_requests,
         _run_ingest,
         _run_now_playing,
+        _run_perf_card,
         _run_rec,
+        _run_capture,
+        _run_mix_script,
+        _run_notes,
     ):
         code = runner(tokens)
         if code is not None:
             return code
     return None
+
+
+def _run_offload(tokens: Sequence[str]) -> int | None:
+    """Offload owns ``--wait`` and restore-mode flags, so split it before global parsing."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _OFFLOAD_COMMAND:
+        return None
+    global_tokens, rest = list(tokens[:position]), list(tokens[position + 1 :])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _OFFLOAD_COMMAND])
+    if args.list_verbs:
+        print_verbs(args.json)
+        return EXIT_CONFIRMED
+    from apps.opendj_cli import offload_cli
+
+    as_json = args.json or "--json" in rest
+    return offload_cli.run([token for token in rest if token != "--json"], as_json=as_json, lock=args.lock)
+
+
+def _run_playlist_items(tokens: Sequence[str]) -> int | None:
+    """``playlist add|remove`` own ``--at`` and ``new|rename|move|delete`` own ``--folder``, ``--parent``,
+    ``--root`` and ``--index``; offline pin verbs own ``--machine-id``."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _PLAYLIST_COMMAND:
+        return None
+    from apps.opendj_cli import playlist_admin_cli, playlist_items_cli, playlist_pins_cli
+
+    rest = list(tokens[position + 1 :])
+    if rest[:1] in ([playlist_items_cli.ADD_VERB], [playlist_items_cli.REMOVE_VERB]):
+        verb_run = playlist_items_cli.run
+    elif rest[:1] and rest[0] in playlist_admin_cli.VERBS:
+        verb_run = playlist_admin_cli.run
+    elif rest[:1] and rest[0] in playlist_pins_cli.VERBS:
+        verb_run = playlist_pins_cli.run
+    else:
+        return None
+    global_tokens = list(tokens[:position])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _PLAYLIST_COMMAND])
+    as_json = args.json or "--json" in rest
+    rest = [token for token in rest if token != "--json"]
+    return verb_run(rest[0], rest[1:], as_json=as_json, lock=args.lock)
+
+
+def _run_tag(tokens: Sequence[str]) -> int | None:
+    """``tag`` owns ``--type``, so it parses its own flags; ``--json`` anywhere still means JSON."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _TAG_COMMAND:
+        return None
+    from apps.opendj_cli import tag_cli
+
+    global_tokens, rest = list(tokens[:position]), list(tokens[position + 1 :])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _TAG_COMMAND])
+    as_json = args.json or "--json" in rest
+    return tag_cli.run([token for token in rest if token != "--json"], as_json=as_json, lock=args.lock)
 
 
 def _run_density(tokens: Sequence[str]) -> int | None:
@@ -930,7 +1020,7 @@ def _run_mytag(tokens: Sequence[str]) -> int | None:
         return None
     from apps.opendj_cli import track_cli
 
-    rest = list(tokens[position + 1:])
+    rest = list(tokens[position + 1 :])
     if not rest or rest[0] not in (track_cli.MYTAG_RENAME_VERB, track_cli.MYTAG_DELETE_VERB):
         return None
     global_tokens = list(tokens[:position])
@@ -946,15 +1036,41 @@ def _run_set_segment_display(tokens: Sequence[str]) -> int | None:
     if position is None or tokens[position] != _SEGMENT_DISPLAY_COMMAND:
         return None
     global_tokens = list(tokens[:position])
-    args = _parser(as_json="--json" in global_tokens).parse_args(
-        [*global_tokens, _SEGMENT_DISPLAY_COMMAND]
-    )
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _SEGMENT_DISPLAY_COMMAND])
     if args.list_verbs:
         print_verbs(args.json)
         return EXIT_CONFIRMED
-    return api_cli.run_set_segment_display(
-        tokens[position + 1 :], as_json=args.json, lock=args.lock
-    )
+    return api_cli.run_set_segment_display(tokens[position + 1 :], as_json=args.json, lock=args.lock)
+
+
+def _run_set_create(tokens: Sequence[str]) -> int | None:
+    """``set create`` owns ``--from-play-order`` and ``--parts``; other set verbs keep the global parser."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _SET_COMMAND or tokens[position + 1 : position + 2] != ["create"]:
+        return None
+    from apps.opendj_cli import set_cli
+
+    global_tokens = list(tokens[:position])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _SET_COMMAND])
+    rest = list(tokens[position + 1 :])
+    as_json = args.json or "--json" in rest
+    return set_cli.run([token for token in rest if token != "--json"], as_json=as_json, lock=args.lock)
+
+
+def _run_set_remove_entry(tokens: Sequence[str]) -> int | None:
+    """``set remove-entry`` uses positional args, so it dispatches before the global parser."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _SET_COMMAND:
+        return None
+    rest = list(tokens[position + 1 :])
+    if not rest or rest[0] != "remove-entry":
+        return None
+    from apps.opendj_cli import set_cli
+
+    global_tokens = list(tokens[:position])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _SET_COMMAND])
+    as_json = args.json or "--json" in rest
+    return set_cli.run([token for token in rest if token != "--json"], as_json=as_json, lock=args.lock)
 
 
 def _run_requests(tokens: Sequence[str]) -> int | None:
@@ -981,6 +1097,30 @@ def _run_ingest(tokens: Sequence[str]) -> int | None:
     return ingest_cli.run(rest, as_json=args.json, lock=args.lock)
 
 
+def _run_crashes(tokens: Sequence[str]) -> int | None:
+    """``crashes`` (CRASH-16130) carries its own flags, so it is split off before the global parser."""
+    split = _split_subcommand(tokens, _CRASHES_COMMAND)
+    if split is None:
+        return None
+    global_tokens, rest = split
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _CRASHES_COMMAND])
+    from apps.opendj_cli import crashes_cli
+
+    return crashes_cli.run(rest, as_json=args.json, lock=args.lock)
+
+
+def _run_room(tokens: Sequence[str]) -> int | None:
+    """``room`` (OJ8): what the room hears, split off before the global parser."""
+    split = _split_subcommand(tokens, _ROOM_COMMAND)
+    if split is None:
+        return None
+    global_tokens, rest = split
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _ROOM_COMMAND])
+    from apps.opendj_cli import room_cli
+
+    return room_cli.run(rest, as_json=args.json, lock=args.lock)
+
+
 def _run_client_errors(tokens: Sequence[str]) -> int | None:
     """``client_errors`` carries its own filter flags, so it is split off before the global parser."""
     split = _split_subcommand(tokens, _CLIENT_ERRORS_COMMAND)
@@ -1003,6 +1143,18 @@ def _run_lighting(tokens: Sequence[str]) -> int | None:
     from apps.opendj_cli import lighting_cli
 
     return lighting_cli.run(rest, as_json=args.json, lock=args.lock)
+
+
+def _run_midi_maps(tokens: Sequence[str]) -> int | None:
+    """``midi-maps`` parses its own verbs and flags (issue #10096)."""
+    split = _split_subcommand(tokens, _MIDI_MAPS_COMMAND)
+    if split is None:
+        return None
+    global_tokens, rest = split
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _MIDI_MAPS_COMMAND])
+    from apps.opendj_cli import midi_maps_cli
+
+    return midi_maps_cli.run(rest, as_json=args.json, lock=args.lock)
 
 
 def _run_midi(tokens: Sequence[str]) -> int | None:
@@ -1053,6 +1205,18 @@ def _run_now_playing(tokens: Sequence[str]) -> int | None:
     return now_playing_cli.run(rest, as_json=args.json, lock=args.lock)
 
 
+def _run_perf_card(tokens: Sequence[str]) -> int | None:
+    """``perf-card`` reads the top-bar performance card rows (PLATFORM-14669)."""
+    split = _split_subcommand(tokens, _PERF_CARD_COMMAND)
+    if split is None:
+        return None
+    global_tokens, rest = split
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _PERF_CARD_COMMAND])
+    from apps.opendj_cli import perf_card_cli
+
+    return perf_card_cli.run(rest, as_json=args.json, lock=args.lock)
+
+
 def _run_rec(tokens: Sequence[str]) -> int | None:
     """``rec start`` carries ``--source``, so ``rec`` is split off before the global parser."""
     position = _command_position(tokens)
@@ -1064,6 +1228,42 @@ def _run_rec(tokens: Sequence[str]) -> int | None:
         print_verbs(args.json)
         return EXIT_CONFIRMED
     return rec_cli.run(list(tokens[position + 1 :]), as_json=args.json, lock=args.lock)
+
+
+def _run_capture(tokens: Sequence[str]) -> int | None:
+    """``capture still|frames`` carries ``--out`` and ``--scale``, so it is split off first."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _CAPTURE_COMMAND:
+        return None
+    global_tokens = list(tokens[:position])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _CAPTURE_COMMAND])
+    from apps.opendj_cli import capture_cli
+
+    return capture_cli.run(list(tokens[position + 1 :]), as_json=args.json, lock=args.lock)
+
+
+def _run_mix_script(tokens: Sequence[str]) -> int | None:
+    """``mix-script run <file|->`` takes a path or ``-``, so it is split off before the global parser."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _MIX_SCRIPT_COMMAND:
+        return None
+    global_tokens = list(tokens[:position])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _MIX_SCRIPT_COMMAND])
+    from apps.opendj_cli import mix_script_cli
+
+    return mix_script_cli.run(list(tokens[position + 1 :]), as_json=args.json, lock=args.lock)
+
+
+def _run_notes(tokens: Sequence[str]) -> int | None:
+    """``notes put`` carries ``--file`` and ``--text``, so the Set notes verbs are split off first."""
+    position = _command_position(tokens)
+    if position is None or tokens[position] != _NOTES_COMMAND:
+        return None
+    global_tokens = list(tokens[:position])
+    args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _NOTES_COMMAND])
+    from apps.opendj_cli import notes_cli
+
+    return notes_cli.run(list(tokens[position + 1 :]), as_json=args.json, lock=args.lock)
 
 
 def _run_library(tokens: Sequence[str]) -> int | None:
@@ -1088,9 +1288,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     mcp_split = _split_subcommand(tokens, _MCP_COMMAND)
     if mcp_split is not None:
         global_tokens, mcp_tokens = mcp_split
-        args = _parser(as_json="--json" in global_tokens).parse_args(
-            [*global_tokens, _MCP_COMMAND]
-        )
+        args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _MCP_COMMAND])
         if args.list_verbs:
             print_verbs(args.json)
             return EXIT_CONFIRMED
@@ -1100,9 +1298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     update_split = _split_subcommand(tokens, _UPDATE_COMMAND)
     if update_split is not None:
         global_tokens, update_tokens = update_split
-        args = _parser(as_json="--json" in global_tokens).parse_args(
-            [*global_tokens, _UPDATE_COMMAND]
-        )
+        args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _UPDATE_COMMAND])
         if args.list_verbs:
             print_verbs(args.json)
             return EXIT_CONFIRMED
@@ -1112,9 +1308,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     now_playing_split = _split_subcommand(tokens, _NOW_PLAYING_COMMAND)
     if now_playing_split is not None:
         global_tokens, now_playing_tokens = now_playing_split
-        args = _parser(as_json="--json" in global_tokens).parse_args(
-            [*global_tokens, _NOW_PLAYING_COMMAND]
-        )
+        args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _NOW_PLAYING_COMMAND])
         from apps.opendj_cli import now_playing_cli
 
         return now_playing_cli.run(now_playing_tokens, as_json=args.json)
@@ -1128,9 +1322,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     api_split = _split_subcommand(tokens, _API_COMMAND)
     if api_split is not None:
         global_tokens, api_tokens = api_split
-        args = _parser(as_json="--json" in global_tokens).parse_args(
-            [*global_tokens, _API_COMMAND]
-        )
+        args = _parser(as_json="--json" in global_tokens).parse_args([*global_tokens, _API_COMMAND])
         if args.list_verbs:
             print_verbs(args.json)
             return EXIT_CONFIRMED

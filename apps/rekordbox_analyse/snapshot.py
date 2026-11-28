@@ -38,13 +38,20 @@ class RbSnapshot:
 # Helpers
 
 
-def _connect_ro(path: Path) -> sqlite3.Connection:
+def connect_ro(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+
+
+def plain_db_from_copy(copy: Path, decrypt_target: Path) -> Path:
+    """Return a plain SQLite path for a byte-copied ``master.db`` (decrypt when encrypted)."""
+    if is_plain_sqlite(copy):
+        return copy
+    return decrypt_to_plain(copy, decrypt_target)
 
 
 def read_plain_rekordbox(plain_db: Path, master_db_sha256: str) -> RbSnapshot:
     """Read tracks and playlists from an already decrypted Rekordbox database."""
-    with _connect_ro(plain_db) as conn:
+    with connect_ro(plain_db) as conn:
         tracks = tuple(
             RbTrack(content_id=str(cid), folder_path=folder, analysed=bool(analysed) and bool(anlz))
             for cid, folder, analysed, anlz in conn.execute(
@@ -74,7 +81,7 @@ def read_plain_rekordbox(plain_db: Path, master_db_sha256: str) -> RbSnapshot:
 
 def integrity_ok(plain_db: Path) -> str:
     """``PRAGMA integrity_check`` on a plain copy; returns the first line ('ok' when sound)."""
-    with _connect_ro(plain_db) as conn:
+    with connect_ro(plain_db) as conn:
         row = conn.execute("PRAGMA integrity_check").fetchone()
     return str(row[0]) if row else "no result"
 
@@ -97,13 +104,13 @@ def snapshot_rekordbox(live_db: Path) -> RbSnapshot:
     with tempfile.TemporaryDirectory(prefix="rbx-analyse-") as tmp:
         copy = copy_with_sidecars(live_db, Path(tmp))
         sha = sha256_file(copy)
-        plain = copy if is_plain_sqlite(copy) else decrypt_to_plain(copy, Path(tmp) / "master.plain.db")
+        plain = plain_db_from_copy(copy, Path(tmp) / "master.plain.db")
         return read_plain_rekordbox(plain, sha)
 
 
 def snapshot_open_dj(state_db: Path) -> tuple[OdjTrack, ...]:
     """Live (not tombstoned) Open DJ tracks, with the names of the playlists holding them."""
-    with _connect_ro(state_db) as conn:
+    with connect_ro(state_db) as conn:
         names: dict[str, list[str]] = defaultdict(list)
         for sid, name in conn.execute(
             "SELECT m.stable_id, p.name FROM playlist_memberships m JOIN playlists p USING (playlist_id)"
@@ -120,8 +127,10 @@ def snapshot_open_dj(state_db: Path) -> tuple[OdjTrack, ...]:
 
 __all__ = [
     "RbSnapshot",
+    "connect_ro",
     "copy_with_sidecars",
     "integrity_ok",
+    "plain_db_from_copy",
     "read_plain_rekordbox",
     "sha256_file",
     "snapshot_open_dj",

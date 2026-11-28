@@ -8,7 +8,7 @@
 # this script only installs the rendered units and drives the host's service
 # manager: systemd --user on Linux, launchd on macOS. Nothing here binds a
 # wider interface: tailnet exposure is a separate, manual `tailscale serve`
-# step ((private path)).
+# step (private-path-redacted).
 #
 # Overrides (each resolved value is printed before use):
 #   OPENDJ_HUB_DATA_DIR    default: hub_deploy default-data-dir
@@ -35,7 +35,7 @@
 #
 # Must run under bash 3.2 (stock macOS /bin/bash): under `set -u` it treats an
 # empty "${array[@]}" as unbound, so arrays that can be empty expand as
-# ${array[@]+"${array[@]}"}. (private path) runs /bin/bash.
+# ${array[@]+"${array[@]}"}. private-path-redacted runs /bin/bash.
 set -euo pipefail
 unset VIRTUAL_ENV
 

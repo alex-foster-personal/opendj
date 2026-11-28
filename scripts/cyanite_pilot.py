@@ -1,14 +1,16 @@
 """Locked five-track Cyanite tagging pilot harness (ENRICH-13628, issue #11248).
 
-Compares checksummed Open DJ enrichment outputs to preserved raw provider JSON.
-Captures rate/quota headers, stops on 429 or quota exhaustion, and never rotates
-accounts or scrapes the web app. Parent: #2491.
+Compares checksummed Open DJ enrichment outputs to preserved raw provider JSON
+fixtures. Captures rate/quota headers, stops on 429 or quota exhaustion, and
+never rotates accounts or scrapes the web app. Built-in live analysis is
+currently unavailable because its upload, analysis, and result flow is not
+implemented. Parent: #2491.
 
 Run::
 
     python -m scripts.cyanite_pilot validate-manifest PATH
     python -m scripts.cyanite_pilot build-report --fixture-dir DIR --out PATH
-    python -m scripts.cyanite_pilot run --manifest PATH --out PATH  # needs CYANITE_ACCESS_TOKEN
+    python -m scripts.cyanite_pilot run --manifest PATH --out PATH  # unavailable
 
 -Cursor
 """
@@ -21,16 +23,18 @@ import json
 import os
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from collections.abc import Mapping
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, NoReturn, Protocol, TypedDict
 
 REPORT_SCHEMA_VERSION = "cyanite-pilot/v1"
-CYANITE_ACCESS_TOKEN_ENV = "CYANITE_ACCESS_TOKEN"
-CYANITE_API_ROOT_ENV = "CYANITE_API_ROOT"
-DEFAULT_API_ROOT = "https://api.cyanite.ai/graphql"
+PILOT_LIVE_UNAVAILABLE_REASON = (
+    "UNAVAILABLE: built-in Cyanite live analysis is disabled because the upload, analysis "
+    "completion, and result retrieval flow is not implemented; use build-report for offline "
+    "fixture inspection."
+)
 
 PilotRole = Literal[
     "four_on_the_floor_edm",
@@ -126,6 +130,14 @@ class PilotQuotaStop(RuntimeError):
         super().__init__(message)
         self.headers = headers
         self.partial = partial
+
+
+class PilotLiveUnavailable(RuntimeError):
+    """The built-in live Cyanite analysis capability is not implemented."""
+
+
+def _raise_live_unavailable() -> NoReturn:
+    raise PilotLiveUnavailable(PILOT_LIVE_UNAVAILABLE_REASON)
 
 
 def parse_rate_quota_headers(headers: Mapping[str, Any]) -> RateQuotaHeaders:
@@ -350,17 +362,16 @@ def build_pilot_report(
 
 
 def default_manifest() -> PilotManifest:
-    entries: list[PilotManifestEntry] = []
-    for role in LOCKED_PILOT_ROLES:
-        entries.append(
-            PilotManifestEntry(
-                role=role,
-                audio_sha256=locked_audio_sha256(role),
-                audio_path=None,
-                stable_id=None,
-                consent_recorded_at=None,
-            )
+    entries: list[PilotManifestEntry] = [
+        PilotManifestEntry(
+            role=role,
+            audio_sha256=locked_audio_sha256(role),
+            audio_path=None,
+            stable_id=None,
+            consent_recorded_at=None,
         )
+        for role in LOCKED_PILOT_ROLES
+    ]
     return PilotManifest(entries=tuple(entries))
 
 
@@ -376,9 +387,7 @@ def _is_quota_stop(status_code: int, headers: RateQuotaHeaders) -> bool:
     if status_code == 429:
         return True
     remaining = headers.get("x_ratelimit_remaining")
-    if remaining is not None and remaining.strip() == "0":
-        return True
-    return False
+    return remaining is not None and remaining.strip() == "0"
 
 
 def run_pilot(
@@ -491,64 +500,15 @@ def build_report_from_fixtures(
 
 
 class HttpCyaniteTransport:
-    """GraphQL upload transport; requires CYANITE_ACCESS_TOKEN."""
+    """Reserved built-in transport whose live analysis capability is unavailable."""
 
     def __init__(self, *, token: str, api_root: str) -> None:
         self._token = token
         self._api_root = api_root.rstrip("/")
 
     def analyze_file(self, audio_path: Path) -> AnalyzeResult:
-        import urllib.error
-        import urllib.request
-
-        if not audio_path.is_file():
-            raise FileNotFoundError(audio_path)
-        started = time.perf_counter()
-        # Minimal probe: POST to configured API root with bearer token.
-        req = urllib.request.Request(
-            self._api_root,
-            data=b'{"query":"query { __typename }"}',
-            headers={
-                "Authorization": f"Bearer {self._token}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                body = resp.read().decode("utf-8")
-                headers = parse_rate_quota_headers(dict(resp.headers))
-                elapsed = (time.perf_counter() - started) * 1000.0
-                return AnalyzeResult(
-                    status_code=resp.status,
-                    headers=headers,
-                    raw_json={"transport": "http_probe", "path": str(audio_path), "body": body},
-                    turnaround_ms=elapsed,
-                )
-        except urllib.error.HTTPError as exc:
-            headers = parse_rate_quota_headers(dict(exc.headers or {}))
-            elapsed = (time.perf_counter() - started) * 1000.0
-            raw_body: dict[str, Any] | None = None
-            try:
-                raw_body = json.loads(exc.read().decode("utf-8"))
-            except Exception:
-                raw_body = None
-            return AnalyzeResult(
-                status_code=exc.code,
-                headers=headers,
-                raw_json=raw_body,
-                turnaround_ms=elapsed,
-                quota_stopped=_is_quota_stop(exc.code, headers),
-            )
-
-
-def _require_token() -> str:
-    token = os.environ.get(CYANITE_ACCESS_TOKEN_ENV, "").strip()
-    if not token:
-        raise SystemExit(
-            f"{CYANITE_ACCESS_TOKEN_ENV} is not set; the pilot refuses to call Cyanite without an API token."
-        )
-    return token
+        del audio_path
+        raise PilotLiveUnavailable(PILOT_LIVE_UNAVAILABLE_REASON)
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -557,7 +517,9 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Locked five-track Cyanite pilot harness.")
+    parser = argparse.ArgumentParser(
+        description="Locked five-track Cyanite pilot harness; built-in live analysis is unavailable."
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_validate = sub.add_parser("validate-manifest", help="Validate a pilot manifest JSON file.")
@@ -568,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
     p_build.add_argument("--out", type=Path, required=True)
     p_build.add_argument("--no-similarity", action="store_true")
 
-    p_run = sub.add_parser("run", help="Run the live pilot (official API token required).")
+    p_run = sub.add_parser("run", help="Live analysis is unavailable; use build-report for fixtures.")
     p_run.add_argument("--manifest", type=Path, required=True)
     p_run.add_argument("--out", type=Path, required=True)
     p_run.add_argument("--no-similarity", action="store_true")
@@ -601,18 +563,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         if os.environ.get("CYANITE_ACCOUNT_ROTATION", "").strip().lower() in {"1", "true", "yes"}:
             raise SystemExit("CYANITE_ACCOUNT_ROTATION is forbidden for the locked pilot.")
-        token = _require_token()
-        api_root = os.environ.get(CYANITE_API_ROOT_ENV, DEFAULT_API_ROOT).strip() or DEFAULT_API_ROOT
-        manifest = load_manifest(args.manifest)
-        transport = HttpCyaniteTransport(token=token, api_root=api_root)
-        report = run_pilot(
-            manifest,
-            transport,
-            include_similarity=not args.no_similarity,
-        )
-        _write_json(args.out, report)
-        print(f"wrote {args.out}")
-        return 0
+        try:
+            _raise_live_unavailable()
+        except PilotLiveUnavailable as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
 
     raise AssertionError(f"unknown command {args.command!r}")
 

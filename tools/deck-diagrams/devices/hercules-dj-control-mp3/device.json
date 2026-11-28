@@ -1,0 +1,9 @@
+{
+  "map_name": "DJ Control MP3 MIDI",
+  "map_const": "HERCULES_DJ_CONTROL_MP3_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-control-mp3.ts",
+  "panel_w": 235.0,
+  "panel_d": 200.0,
+  "panel_size_source": "Hercules DJ Control MP3 retail specs (B&H Photo 545415-REG; usermanuals.au specifications): Dimensions (W x D x H) 235 x 200 x 65 mm; the user manual gives no dimensions",
+  "display_name": "2-deck compact computer DJ controller"
+}

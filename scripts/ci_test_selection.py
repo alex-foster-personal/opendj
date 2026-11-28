@@ -1,11 +1,11 @@
 """Which tests a pull request HEAD runs in the five pytest fast lane shards (DEVOPS-20).
 
 the maintainer, Thu 1 Oct 2026, answered in chat: "Go now, skip the trial". A PR head runs only the
-tests its change affects. Decision record: (private path).
+tests its change affects. Decision record: private-path-redacted.
 
 A push to main selects too (the maintainer, Tue 27 Oct 2026: "NEVER blast CI by running every test...
 on a PR, bundle or merge lane. Full-suite runs belong to scheduled nightly jobs and to a
-stated hypothesis, never to merging"; (private path)).
+stated hypothesis, never to merging"; private-path-redacted).
 It takes the same hard-capped selection over every file changed since the newest main commit
 whose `ci gate` passed, plus the `CI-Tests:` lines of the PRs merged since then; the scope job
 reads that range once (scripts/ci_main_push_range.py, CI_MAIN_PUSH_RANGE). When the range is
@@ -15,13 +15,13 @@ A `workflow_dispatch` and a `schedule` run keep the FULL suite: ci.yml's 02:00Z 
 full-ci.yml's 03:11Z one are the nightly runs that catch what a selection missed.
 
 A `ci:trunk-repair` PR is a PR head like any other (the maintainer, Tue 3 Nov 2026; reversal of the
-Thu 1 Oct exemption, (private path)): it
+Thu 1 Oct exemption, private-path-redacted): it
 takes the same hard-capped selection, its `CI-Tests:` lines (the tests failing on main) rank
 at distance 0, and the push run after it lands selects them again from its body. The label keeps only
 its routing to the main-fix runners in ci.yml (`CI_RUNS_ON_MAIN_FIX`).
 
-Bundle merges (the maintainer, Tue 27 Oct 2026; (private path),
-(private path)): a Trunk merge-queue draft tests a bundle of PRs, and it selects
+Bundle merges (the maintainer, Tue 27 Oct 2026; private-path-redacted,
+private-path-redacted): a Trunk merge-queue draft tests a bundle of PRs, and it selects
 over the bundle's whole diff, exactly as a PR head does, once the repo variable
 `CI_QUEUE_TEST_SELECTION` also equals `affected`; unset or anything else keeps the queue on
 the full suite. The full suite runs nightly (`full-ci.yml` schedule) instead. A PR body may
@@ -56,7 +56,7 @@ than run FULL. Every fallback names its cause in the log, the job summary and th
 
 What is selected, and why each rule exists: scripts/ci_test_selection_rules.py.
 
-Two TEST-CUT cuts ((private path)) are separate repo variables, read only when the
+Two TEST-CUT cuts (private-path-redacted) are separate repo variables, read only when the
 switch above is on, so each one reverts by deleting it without touching the other:
   - `CI_PR_SELECT_BY_NAME=ci-config` (item 3): workflows (`.github/*`), CI scripts
     (`scripts/ci_*`) and deleted modules are selected by name instead of forcing FULL.

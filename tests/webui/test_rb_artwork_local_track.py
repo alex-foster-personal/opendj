@@ -1,6 +1,6 @@
 """GET /artwork for a locally imported track (no rekordbox vendor mapping).
 
-Cloud-buildable: synthetic state.db in tmp_path, no (private path)
+Cloud-buildable: synthetic state.db in tmp_path, no private-path-redacted
 needed -- same pattern as ``tests/webui/test_rb_meta_local_track.py``. Before
 this (PARITY-TODO.md line 137), ``/artwork`` 404'd VENDOR_MAPPING_NOT_FOUND
 for every unmapped row even when the file itself carries a real embedded

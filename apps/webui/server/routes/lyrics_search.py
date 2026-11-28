@@ -37,7 +37,7 @@ def _lyric_index_data_dir(request: Request) -> Path:
     # Lyric cache/index live under this root (``.../state/lyrics-*``). JEV
     # guesses come from ``get_library_data_dir`` (flat or nested library root).
     return lyric_index_data_dir_from_state_db(
-        Path(getattr(request.app.state, "state_db_path", "(private path)"))
+        Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
     )
 
 

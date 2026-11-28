@@ -2,7 +2,7 @@
 /**
  * Export blind A/B pairs for flanger and phaser voicing calibration (#9838, FXMOD-9838).
  *
- * Spec: (private path) section 6.
+ * Spec: private-path-redacted section 6.
  *
  * Calibration clips render ONLY through a real-path renderer: the #9774 fx render harness
  * driving mod-fx-processor.js (#9834 flanger, #9835 phaser). Until those land and an adapter

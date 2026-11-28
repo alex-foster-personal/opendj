@@ -3,7 +3,7 @@ name: Periodic checks
 # The tier that runs OFF the per-PR path (DEVOPS-01..03).
 #
 # Policy, with one row per check and the reasoning behind each cadence:
-# (private path). Ledger issue: #1492.
+# private-path-redacted. Ledger issue: #1492.
 #
 # WHY THIS EXISTS. Per-PR CI is deliberately thin (the maintainer, Fri 28 Aug 2026:
 # momentum over ceremony). The full pytest suite moved to full-ci.yml behind
@@ -91,7 +91,7 @@ env:
   DEFAULT_THRESHOLD: "50"
   # Self-hosted runners persist the workspace between jobs, so a .pyc written
   # by one job is a file the next one may not own. Repo-wide rule, enforced by
-  # (private path).
+  # tests/quality/test_workspace_ownership_hygiene.py.
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
@@ -102,7 +102,7 @@ jobs:
   # ---------------------------------------------------------------------------
   window:
     name: merge window
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.compute.outputs.run }}
@@ -267,7 +267,7 @@ jobs:
           # Row 10 (windows parity): own marker, own threshold. A merges:100
           # row that read the merges:50 marker would skip forever: every
           # 50-window moves the shared SHA forward before 100 accrue
-          # ((private path), "One marker per row"). No weekly
+          # (private-path-redacted, "One marker per row"). No weekly
           # floor: the table states merges:100 only.
           WP_THRESHOLD=100
           python3 -m scripts.periodic_window decide \
@@ -328,7 +328,7 @@ jobs:
     name: ledger comment (window job failed)
     needs: [window]
     if: always() && (needs.window.result == 'failure' || needs.window.result == 'cancelled')
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 5
     steps:
       - name: Record the window failure and fail visibly
@@ -431,7 +431,7 @@ jobs:
     name: bundle size trend
     needs: window
     if: needs.window.outputs.run == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 20
     steps:
       - name: Reclaim workspace ownership before checkout
@@ -572,7 +572,7 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # Row 5: the boot-burst perf bench, against (private path).
+  # Row 5: the boot-burst perf bench, against private-path-redacted.
   # A MEASUREMENT lane: it prints medians and never fails on a threshold, so a
   # red here means the harness broke, not that the app got slower. That is
   # exactly what continue-on-error: false is protecting.
@@ -584,7 +584,7 @@ jobs:
     name: perf bench (boot burst)
     needs: window
     if: needs.window.outputs.run == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_E2E || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_E2E) }}
     timeout-minutes: 30
     env:
       MDT_LIBRARY_MODE: local
@@ -596,7 +596,7 @@ jobs:
       # 0 (the fixture default) measures raw loopback: the two-track burst
       # comes back ~86ms, about 40x too small to resolve the production
       # regression this bench exists to catch (per the Boot request window
-      # row in (private path)). 120 matches the declared
+      # row in private-path-redacted). 120 matches the declared
       # per-request regime the 472->383ms #645 result was measured under, so
       # a periodic PASS here is a real measurement, not noise dressed as one.
       BOOT_BURST_LATENCY_MS: "120"
@@ -767,7 +767,7 @@ jobs:
     name: perf bench (stem decode)
     needs: window
     if: needs.window.outputs.run == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_E2E || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_E2E) }}
     timeout-minutes: 45
     env:
       MDT_LIBRARY_MODE: local
@@ -939,7 +939,7 @@ jobs:
     name: perf bench (waveform render)
     needs: window
     if: needs.window.outputs.run == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 20
     env:
       UV_NO_SYNC: "1"
@@ -1100,7 +1100,7 @@ jobs:
     # Self-hosted on bifrost1 (ADR-NEW-hosted-runner-exit, Thu 15 Oct 2026): the hosted
     # Actions budget is exhausted, so a hosted pin cannot start. Revert: delete
     # vars.CI_RUNS_ON_BIFROST1 (falls back to the linux-light pool).
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 10
     outputs:
       verdict: ${{ steps.drift.outputs.verdict }}
@@ -1239,7 +1239,7 @@ jobs:
   # `- [x]`, and its own text says the markdown half stays agent discipline.
   #
   # WHAT WAS MISSING WAS THE CADENCE, and that is what this job is. Row 11 of
-  # (private path) recorded this report as pasted into a burn-down
+  # private-path-redacted recorded this report as pasted into a burn-down
   # comment by hand, which is the shape that file itself calls a P0: a cadence
   # with no runs is indistinguishable from a check that does not exist. The
   # report is a REPORT, never a gate -- a docs PR naming an id is a legitimate
@@ -1259,7 +1259,7 @@ jobs:
     # Self-hosted on bifrost1 (ADR-NEW-hosted-runner-exit, Thu 15 Oct 2026): the hosted
     # Actions budget is exhausted, so a hosted pin cannot start. Revert: delete
     # vars.CI_RUNS_ON_BIFROST1 (falls back to the linux-light pool).
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 10
     outputs:
       verdict: ${{ steps.drift.outputs.verdict }}
@@ -1381,7 +1381,7 @@ jobs:
           # REQS_JSON_PATH is unset in production, so this is a no-op here: it
           # exists so a test can point the tool at a pinned reqs.json snapshot
           # instead of this repo's live one, whose v1 pending ids keep flipping
-          # under it ((private path)).
+          # under it (private-path-redacted).
           if [ -n "${REQS_JSON_PATH:-}" ]; then
             window_args+=(--reqs-path "$REQS_JSON_PATH")
           fi
@@ -1452,7 +1452,7 @@ jobs:
   # and never calls ship_dmg.sh, and the ledger reports headed evidence as
   # OBSERVED or UNOBSERVED/needs:mac. UNKNOWN (exit 2) reds the job. A missing
   # Mac run is UNOBSERVED, never a silent skip and never a row=7 SHA marker
-  # (that marker is owned by (private path) on the Air).
+  # (that marker is owned by private-path-redacted on the Air).
   # ---------------------------------------------------------------------------
   dmg-smoke-cadence:
     name: desktop dmg smoke observe
@@ -1461,7 +1461,7 @@ jobs:
     # Self-hosted on bifrost1 (ADR-NEW-hosted-runner-exit, Thu 15 Oct 2026): the hosted
     # Actions budget is exhausted, so a hosted pin cannot start. Revert: delete
     # vars.CI_RUNS_ON_BIFROST1 (falls back to the linux-light pool).
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 10
     outputs:
       verdict: ${{ steps.observe.outputs.verdict }}
@@ -1593,7 +1593,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # Row 8: dependency audit (DEVOPS-01, #1507). Monthly cadence on its own
   # schedule arm, NOT the merge window: a new advisory overnight must not red
-  # every open PR. Policy commands live in (private path) row 8;
+  # every open PR. Policy commands live in private-path-redacted row 8;
   # the instrument is scripts/dependency_audit.py.
   # ---------------------------------------------------------------------------
   dependency-audit:
@@ -1601,7 +1601,7 @@ jobs:
     if: >-
       github.event.schedule == '0 6 1 * *' ||
       (github.event_name == 'workflow_dispatch' && inputs.dependency_audit == true)
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 45
     outputs:
       verdict: ${{ steps.audit.outputs.verdict }}
@@ -1726,7 +1726,7 @@ jobs:
 
       - name: Ensure cargo-audit
         # Pinned: ci/runner-toolset.yml's cargo-audit entry declares this version
-        # and (private path) checks the two agree.
+        # and private-path-redacted checks the two agree.
         # A runner already carrying another version is replaced, never trusted.
         env:
           CARGO_AUDIT_VERSION: "0.22.2"
@@ -1801,7 +1801,7 @@ jobs:
     # Self-hosted on bifrost1 (ADR-NEW-hosted-runner-exit, Thu 15 Oct 2026): the hosted
     # Actions budget is exhausted, so a hosted pin cannot start. Revert: delete
     # vars.CI_RUNS_ON_BIFROST1 (falls back to the linux-light pool).
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_BIFROST1 || vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 5
     permissions:
       issues: write
@@ -1862,7 +1862,7 @@ jobs:
     name: windows parity ledger (row 10)
     needs: [window, windows-parity]
     if: always() && needs.window.outputs.run_windows_parity == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 5
     permissions:
       issues: write
@@ -1915,7 +1915,7 @@ jobs:
     name: windows parity skip (row 10)
     needs: [window]
     if: always() && needs.window.result == 'success' && needs.window.outputs.run_windows_parity != 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 5
     permissions:
       issues: write
@@ -1967,7 +1967,7 @@ jobs:
     name: ledger comment
     needs: [window, full-suite, bundle-trend, perf-bench, perf-bench-stem-decode, perf-bench-waveform-render, preview-drift, reqs-drift, dmg-smoke-cadence]
     if: always() && needs.window.result == 'success' && needs.window.outputs.run == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 10
     steps:
       - name: Reclaim workspace ownership before checkout
@@ -2258,7 +2258,7 @@ jobs:
           | 9 | preview drift (remote refs) | $(mark "$R_DRIFT") verdict \`${V_DRIFT:-UNKNOWN}\` |
           | 11 | requirement status drift (cited but unflipped) | $(mark "$R_REQS") verdict \`${V_REQS:-UNKNOWN}\` |
 
-          Rows 3 and 8: see \`(private path)\`. Row 7 Linux
+          Rows 3 and 8: see \`private-path-redacted\`. Row 7 Linux
           observe is in this table; headed Mac attach stays needs:mac until
           \`com.af.dmg-smoke\` is loaded. Row 10 (Windows parity) posts its
           own ledger comment when its merges:100 window fires. A row absent
@@ -2275,7 +2275,7 @@ jobs:
     name: ledger skip comment
     needs: [window]
     if: always() && needs.window.result == 'success' && needs.window.outputs.run != 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 5
     permissions:
       issues: write

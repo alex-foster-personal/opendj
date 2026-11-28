@@ -13,6 +13,7 @@ import os
 import threading
 import wave
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,6 +22,7 @@ from apps.stream.encoder import MasterMixEncoder, require_master_source
 from apps.stream.service import StreamService
 
 from . import capture as capture_mod
+from . import disk_estimate, recording_quality
 from . import paths as sets_paths
 from . import record as record_mod
 from .control_events import RawControlStamp
@@ -33,6 +35,13 @@ NO_AUDIO_DEVICE_LABEL = "none (tracklist only)"
 #: browser storage: the desktop shell serves the UI from a loopback port the OS
 #: assigns per launch, and web storage is scoped to that port (SET-10).
 REMEMBERED_INPUT_FILENAME = "recorder-input.json"
+#: SETREC-15677: the recording the daemon closed at shutdown, kept until the
+#: owner answers "Continue recording from where you were?". While it exists no
+#: REC starts, so a restart never writes audio by itself.
+INTERRUPTED_FILENAME = "recorder-interrupted.json"
+#: SETREC-15677: whether the first deck play starts REC (SETREC-11802b).
+AUTO_START_FILENAME = "recorder-auto-start.json"
+ContinueAnswer = Literal["continue", "stop"]
 
 #: What a recording records (SET-12): ``master`` the app's own master bus,
 #: streamed in by the page; ``loopback`` a loopback input (BlackHole);
@@ -54,6 +63,10 @@ _NO_LEVELS: dict[str, Any] = {
     "clip_events": None,
     "elapsed_s": None,
     "audio_bytes": None,
+    "recorded_bytes": None,
+    "write_rate_bytes_s": None,
+    "disk_free_bytes": None,
+    "disk_minutes_left": None,
 }
 
 
@@ -93,6 +106,9 @@ class RecorderService:
         # (``ODJ_AUDIO_BIN``); None reads this process's own.
         self.environ = environ
         self.remembered_input_path = self.sets_root / REMEMBERED_INPUT_FILENAME
+        self.interrupted_path = self.sets_root / INTERRUPTED_FILENAME
+        self.auto_start_path = self.sets_root / AUTO_START_FILENAME
+        self._continue_pending: dict[str, Any] | None = self._read_interrupted()
         self._lock = threading.Lock()
         self._recorder: record_mod.Recorder | None = None
         self._source: RecordSource | None = None
@@ -105,16 +121,37 @@ class RecorderService:
         # Late chunks dropped per cleanly stopped recording: one is the normal
         # in-flight chunk; more is a page tap still streaming (the canary).
         self._late_chunks: dict[str, int] = {}
+        # The owned recording's disk estimator, keyed by its session folder (#10366).
+        self._disk: tuple[Path, disk_estimate.DiskEstimator] | None = None
 
     def _owned_levels(self, recorder: record_mod.Recorder) -> dict[str, Any]:
         """Elapsed time, master-mix bytes and level counters (issue #10371)."""
+        disk = self._disk_fields(recorder)
         master = recorder._master
         if master is None:
-            return {**_NO_LEVELS, "elapsed_s": round(recorder._rel_ts(), 3)}
+            # A device source's segments are written by the capture backend; their size is the recording's.
+            device_bytes = _segment_bytes(recorder.session_dir) if self._source in _DEVICE_SOURCES else None
+            return {**_NO_LEVELS, "elapsed_s": round(recorder._rel_ts(), 3), "recorded_bytes": device_bytes, **disk}
         return {
             **master.levels(),
             "elapsed_s": round(recorder._rel_ts(), 3),
             "audio_bytes": master.frames_accepted * FRAME_BYTES,
+            "recorded_bytes": master.recorded_bytes(),
+            **disk,
+        }
+
+    def _disk_fields(self, recorder: record_mod.Recorder) -> dict[str, Any]:
+        """Write rate, free space and minutes left from the session's segments on disk (#10366)."""
+        session_dir = Path(recorder.session_dir)
+        if self._disk is None or self._disk[0] != session_dir:
+            # The estimator's path is the session folder, so free space is read on its parent, the sets root.
+            estimator = disk_estimate.DiskEstimator(session_dir, clock=recorder._rel_ts, size_of=_segment_bytes)
+            self._disk = (session_dir, estimator)
+        estimate = self._disk[1].sample()
+        return {
+            "write_rate_bytes_s": estimate.write_rate_bytes_s,
+            "disk_free_bytes": estimate.disk_free_bytes,
+            "disk_minutes_left": estimate.disk_minutes_left,
         }
 
     def _idle_status(self) -> dict[str, Any]:
@@ -128,6 +165,7 @@ class RecorderService:
             "capture_error": None,
             "capture_source": None,
             "recordings_dir": str(self.sets_root),
+            "continue_pending": self._public_continue_pending(),
             **_NO_LEVELS,
         }
 
@@ -142,6 +180,7 @@ class RecorderService:
             "capture_error": recorder.capture_error(),
             "capture_source": self._source,
             "recordings_dir": str(self.sets_root),
+            "continue_pending": None,
             **self._owned_levels(recorder),
         }
 
@@ -166,6 +205,7 @@ class RecorderService:
             "capture_error": None,
             "capture_source": None,
             "recordings_dir": str(self.sets_root),
+            "continue_pending": self._public_continue_pending(),
             **_NO_LEVELS,
         }
 
@@ -190,6 +230,11 @@ class RecorderService:
         with self._lock:
             if self._recorder is not None:
                 raise RecorderConflict(f"session {self._recorder.session_id} is already recording")
+            if self._continue_pending is not None:
+                raise RecorderConflict(
+                    f"session {self._continue_pending['session_id']} was recording when Open DJ closed; "
+                    "answer continue or stop first"
+                )
             external = record_mod.status(
                 sets_root=self.sets_root,
                 state=SetsState(db_path=self.db_path),
@@ -212,6 +257,8 @@ class RecorderService:
                 capture_input_name=device_name,
                 capture_backend=backend,
                 master_mix=master,
+                master_mix_format=(quality := recording_quality.read_quality(self.sets_root)).segment_format,
+                master_mix_bitrate_kbps=quality.bitrate_kbps,
                 # The master mix needs no capture process, so a daemon run
                 # without device capture (tests, CI) still records it.
                 capture_disabled=source == "none" or not (self.capture_enabled or master),
@@ -290,6 +337,15 @@ class RecorderService:
         # A raw index is the scripts' escape hatch and is not listed, so its
         # loopback-or-not is taken as stated.
         return ffmpeg_device_idx, f"avfoundation input {ffmpeg_device_idx}", backend
+
+    def recording_quality(self) -> dict[str, object]:
+        """The stored recording quality and every choice with its size per hour."""
+        return recording_quality.quality_payload(self.sets_root)
+
+    def set_recording_quality(self, quality_id: str) -> dict[str, object]:
+        """Store the quality the NEXT recording uses; a running one keeps its format."""
+        recording_quality.write_quality(self.sets_root, quality_id)
+        return recording_quality.quality_payload(self.sets_root)
 
     def remembered_input(self) -> dict[str, str] | None:
         """The source REC last started on, or none; None before any start.
@@ -604,10 +660,21 @@ class RecorderService:
         return self._idle_status()
 
     def stop_owned_on_shutdown(self) -> None:
-        """Settle any live HTTP-owned recorder before the daemon exits."""
+        """Settle any live HTTP-owned recorder before the daemon exits.
+
+        SETREC-15677: the closed recording is written down so the next start
+        asks the owner instead of carrying on (or starting a new set) by itself.
+        """
         with self._lock:
             if self._recorder is None:
                 return
+            interrupted = {
+                "session_id": self._recorder.session_id,
+                "source": self._source,
+                "device_name": self._recorder.config.capture_input_name,
+                "sources": list(self._recorder.config.sources),
+                "interrupted_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
+            }
             if self._encoder is not None:
                 self._stop_encoder_locked()
             stream_status = self._stream.status()
@@ -616,6 +683,120 @@ class RecorderService:
             record_mod.stop(self._recorder)
             self._recorder = None
             self._source = None
+            self._write_interrupted(interrupted)
+
+    # -----------------------------------------------------------------------
+    # SETREC-15677: the continue question and the first-play auto start
+    # -----------------------------------------------------------------------
+
+    def _read_interrupted(self) -> dict[str, Any] | None:
+        try:
+            parsed: Any = json.loads(self.interrupted_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("session_id"), str):
+            raise ValueError(f"{self.interrupted_path} does not hold an interrupted recording: {parsed!r}")
+        return parsed
+
+    def _write_interrupted(self, interrupted: dict[str, Any]) -> None:
+        self.interrupted_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.interrupted_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(interrupted), encoding="utf-8")
+        tmp.replace(self.interrupted_path)
+        self._continue_pending = interrupted
+
+    def _clear_interrupted(self) -> None:
+        self.interrupted_path.unlink(missing_ok=True)
+        self._continue_pending = None
+
+    def _public_continue_pending(self) -> dict[str, str] | None:
+        pending = self._continue_pending
+        if pending is None:
+            return None
+        return {"session_id": pending["session_id"], "interrupted_at": pending["interrupted_at"]}
+
+    def continue_pending(self) -> dict[str, str] | None:
+        """The recording waiting on "Continue recording from where you were?", or None."""
+        with self._lock:
+            return self._public_continue_pending()
+
+    def continue_pending_source(self) -> RecordSource | None:
+        """What the waiting recording recorded, so a continue can re-tap the master mix."""
+        with self._lock:
+            return None if self._continue_pending is None else self._continue_pending["source"]
+
+    def answer_continue(self, answer: ContinueAnswer) -> dict[str, Any]:
+        """Continue appends to the interrupted set and marks the gap; stop leaves it closed."""
+        if answer not in ("continue", "stop"):
+            raise RecorderRequestInvalid(f"answer must be continue or stop, got {answer!r}")
+        with self._lock:
+            pending = self._continue_pending
+            if pending is None:
+                raise RecorderConflict("no recording is waiting on the continue question")
+            if self._recorder is not None:
+                raise RecorderConflict(f"session {self._recorder.session_id} is already recording")
+            if answer == "stop":
+                self._clear_interrupted()
+                return self._idle_status()
+        source: RecordSource = pending["source"]
+        device_name = pending.get("device_name") if source in _DEVICE_SOURCES else None
+        device_idx, device_label, backend = self._resolve_input(source, None, device_name)
+        with self._lock:
+            if self._continue_pending is not pending:
+                raise RecorderConflict("the continue question was answered meanwhile")
+            resumed_at = datetime.now(UTC)
+            interrupted_at = datetime.fromisoformat(pending["interrupted_at"])
+            config = record_mod.RecorderConfig(
+                sources=tuple(pending["sources"]),
+                capture_device_name=device_label,
+                ffmpeg_device_idx=device_idx,
+                capture_input_name=device_name,
+                capture_backend=backend,
+                master_mix=source == "master",
+                capture_disabled=source == "none" or not (self.capture_enabled or source == "master"),
+            )
+            recorder = record_mod.resume(
+                pending["session_id"],
+                config=config,
+                sets_root=self.sets_root,
+                state=SetsState(db_path=self.db_path),
+                gap={
+                    "interrupted_at": pending["interrupted_at"],
+                    "resumed_at": resumed_at.isoformat(timespec="milliseconds"),
+                    "gap_s": round((resumed_at - interrupted_at).total_seconds(), 3),
+                },
+            )
+            recorder.start_threads()
+            self._recorder = recorder
+            self._source = source
+            self._clear_interrupted()
+            return self._owned_status(recorder)
+
+    def auto_start_enabled(self) -> bool:
+        """Whether the first deck play starts REC (SETREC-11802b); on until switched off."""
+        try:
+            parsed: Any = json.loads(self.auto_start_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return True
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("enabled"), bool):
+            raise ValueError(f"{self.auto_start_path} does not hold an auto start choice: {parsed!r}")
+        return parsed["enabled"]
+
+    def set_auto_start(self, enabled: bool) -> bool:
+        self.auto_start_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.auto_start_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"enabled": enabled}), encoding="utf-8")
+        tmp.replace(self.auto_start_path)
+        return enabled
+
+
+def _segment_bytes(session_dir: Path) -> int:
+    """Bytes on disk across the session's audio segments, for every source."""
+    total = 0
+    for segment in sets_paths.segment_files(session_dir):
+        with contextlib.suppress(FileNotFoundError):
+            total += segment.stat().st_size
+    return total
 
 
 def _pid_is_running(pid: int) -> bool:

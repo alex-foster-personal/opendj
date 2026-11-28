@@ -3,14 +3,14 @@
 Every prior round in this workstream exercised sequential requests. Real
 usage is not sequential: two browser tabs, or a webui client racing a CLI
 edit, can genuinely overlap. Per the workstream's verification discipline
-(see (private path)), this round writes a POSITIVE control
+(see private-path-redacted), this round writes a POSITIVE control
 proving the existing protections (the DB UNIQUE(name) constraint, the
 revision-CAS in ``SmartlistsRepo.update_rule``) actually hold under REAL
 thread-level concurrency against the same sqlite file -- not just
 sequential simulation, which cannot catch a race the code has no way to
 introduce a artificial gap for.
 
-See (private path) for the round log.
+See private-path-redacted for the round log.
 
 Regression one-liners:
   - if two concurrent creates with the same name both succeed then broken

@@ -17,8 +17,14 @@ const ON_MAIN_IDS = [
 	'variant_fx_pitch_window',
 	'variant_fx_stutter_chunk',
 	'variant_fx_stutter_blend',
+	'variant_roll_level_law',
+	'variant_roll_seam_edge',
 	'variant_sndcol_noise_colour'
 ];
+// #15779 ships definitions only; #10094 will integrate these rows with transport.
+const DEFINITION_ONLY_FAMILIES = new Map([
+	['src/lib/rb/jog-vinyl-speed.ts', ['variant_jog_brake_stop', 'variant_jog_spin_up']]
+]);
 
 /** Every `.ts` module under src/lib (never `.svelte`) that calls defineVariantSetting. */
 function variantFamilyModules() {
@@ -52,18 +58,26 @@ test('catalogue loaded alone carries the four variant rows on main', async () =>
 	for (const id of ON_MAIN_IDS) assert.ok(ids.includes(id), `catalogue is missing ${id}`);
 });
 
-test('every defineVariantSetting module reaches the catalogue through the index', async () => {
-	// [if] a src/lib .ts module defines a variant [then] its exported ids are catalogue rows, [else stop].
+test('variant families reach the catalogue except explicitly deferred definitions', async () => {
+	// [if] a variant family is integrated [then] its exported ids are catalogue rows, [else stop].
 	const modules = variantFamilyModules();
 	assert.ok(modules.length >= 3, `expected the 3 families on main, found ${modules.join(', ')}`);
+	for (const path of DEFINITION_ONLY_FAMILIES.keys()) {
+		assert.ok(modules.includes(path), `${path} must still define its deferred variants`);
+	}
 	const ids = new Set(await catalogueIds());
 	for (const path of modules) {
 		const exported = await exportedVariantIds(path);
 		assert.ok(exported.length > 0, `${path} calls defineVariantSetting but exports no def`);
+		const deferred = DEFINITION_ONLY_FAMILIES.get(path);
+		if (deferred) assert.deepEqual([...exported].sort(), [...deferred].sort());
 		for (const id of exported) {
-			assert.ok(
+			assert.equal(
 				ids.has(id),
-				`${id} from ${path} is not a catalogue row; import it in variant-families.ts`
+				!deferred,
+				deferred
+					? `${id} from ${path} must remain outside the catalogue until transport integration`
+					: `${id} from ${path} is not a catalogue row; import it in variant-families.ts`
 			);
 		}
 	}

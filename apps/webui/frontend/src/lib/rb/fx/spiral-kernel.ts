@@ -61,7 +61,7 @@ export interface SpiralKernelOptions {
 }
 
 export interface SpiralAllpassStage {
-	/** The stage's summing node: the previous stage lands here with the stage's own feedback. */
+	/** The stage's entry: the previous stage lands here; it feeds the loop and the feedforward. */
 	input: GainNode;
 	delay: DelayNode;
 	feedback: GainNode;
@@ -137,23 +137,34 @@ export function spiralFeedbackForDepth(depth: number): number {
 
 //----- build
 
-/** One Schroeder allpass, w = x + g w[n-D], y = w[n-D] - g w: unity magnitude at every frequency. */
+/**
+ * One Schroeder allpass, w = x + g w[n-D], y = (1 - g^2) w[n-D] - g x: the same unity-magnitude
+ * transfer as y = w[n-D] - g w, with every tap outside the loop read off the stage input `x`
+ * or the delay's output (issue #16962). Tapping the loop's own summing node w as well left
+ * Chromium free to pull that loop either way round per build, so the recirculation landed one
+ * render quantum early or late at random: two kernels of one setting sounded different, and an
+ * offline render of a live swap was not reproducible.
+ */
 export function buildSpiralAllpassStage(
 	ctx: SpiralKernelContext,
 	delaySec: number,
 	g: number
 ): SpiralAllpassStage {
 	const input = _gain(ctx, 1);
+	const sum = _gain(ctx, 1);
 	const delay = ctx.createDelay(delaySec);
 	delay.delayTime.value = delaySec;
 	const feedback = _gain(ctx, g);
 	const feedforward = _gain(ctx, -g);
-	input.connect(delay);
+	const through = _gain(ctx, 1 - g * g);
+	input.connect(sum);
+	sum.connect(delay);
 	delay.connect(feedback);
-	feedback.connect(input);
+	feedback.connect(sum);
 	input.connect(feedforward);
+	delay.connect(through);
 	const connectTo = (next: AudioNode): void => {
-		delay.connect(next);
+		through.connect(next);
 		feedforward.connect(next);
 	};
 	return {
@@ -161,7 +172,7 @@ export function buildSpiralAllpassStage(
 		delay,
 		feedback,
 		feedforward,
-		nodes: [input, delay, feedback, feedforward],
+		nodes: [input, sum, delay, feedback, feedforward, through],
 		connectTo
 	};
 }

@@ -9,7 +9,7 @@
    "event": "push",
    "head_branch": "main",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "fa57078914d7c26ae04a560bffa6a25b0f1cc29d",
    "id": 38894149191,

@@ -284,7 +284,7 @@ test('every pointer/mouse enter handler on /performance is classified', () => {
 		'lib/components/rb/wave/WaveTrackSummaryView.svelte#wave-track-name',
 		'lib/components/rb/wave/WaveRow.svelte#rb-waverow',
 		'lib/components/rb/deck/HotCueBank.svelte#cue-col',
-		'lib/components/rb/deck/LoopCluster.svelte#loop-cluster',
+		'lib/components/rb/deck/LoopClusterView.svelte#loop-cluster',
 		'lib/components/rb/mixer/Knob.svelte#knob',
 		'lib/components/rb/mixer/GroupPad.svelte#group-pad',
 		// Hover peeks the comment pins on the page; it opens no card of its own.

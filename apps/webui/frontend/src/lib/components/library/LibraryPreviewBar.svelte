@@ -2,20 +2,23 @@
 	import { shownKey } from '$lib/rb/key-notation';
 	import { artworkUrl } from '$lib/rb/artwork-url';
 	import { coverFailed, coverLoaded, coverSrc, coverVisible } from '$lib/rb/artwork-cover.svelte';
-	// LIBWS-04: the Crate Desk preview bar. Shows the focused track with its
-	// real overview strip and readouts, and plays it through the Library's own
+	// LIBWS-04: the Crate Desk preview bar. Shows the focused track with the deck's
+	// overview waveform (LIBWS-16145; the listing strip until it loads) and readouts, and plays it through the Library's own
 	// preview player (library-preview.svelte.ts): never the Gig engine, which
 	// Library mode keeps torn down (PERFMODE-14). A strip click plays from there.
 	import PreviewStrip from '$lib/components/rb/browser/PreviewStrip.svelte';
+	import LibraryFocusWave from './LibraryFocusWave.svelte';
 	import { libraryWorkspace } from '$lib/library/library-workspace.svelte';
 	import LibraryPreviewBarView from './LibraryPreviewBarView.svelte';
 	import {
+		gigCarriedPreview,
 		libraryAudioRefusal,
 		libraryPreview,
 		previewLibraryRow,
 		stopLibraryPreview,
 		toggleLibraryPreview
 	} from '$lib/library/library-preview.svelte';
+	import { otherPreviewLabels } from '$lib/library/preview-other-label';
 
 	/** The most recently added row of the selection is the one in focus. */
 	const row = $derived(
@@ -49,6 +52,10 @@
 				libraryPreview.status === 'loading' ||
 				libraryPreview.status === 'paused')
 	);
+	/** A carried Gig track is named, never called a track the DJ selected. */
+	const otherLabels = $derived(
+		otherPreviewLabels(elsewhere ? gigCarriedPreview : null, libraryPreview.stable_id)
+	);
 	const playing = $derived(live && libraryPreview.status === 'playing');
 	const loading = $derived(live && libraryPreview.status === 'loading');
 	const refusal = $derived(row === null ? null : libraryAudioRefusal(row));
@@ -81,6 +88,8 @@
 	{row}
 	{playing}
 	{elsewhere}
+	otherStopLabel={otherLabels.stop}
+	playingFrom={otherLabels.playingFrom}
 	{stopHere}
 	{playTitle}
 	{refusal}
@@ -101,20 +110,30 @@
 >
 	{#snippet previewStrip()}
 		{#if row !== null}
-			<PreviewStrip
-				strip={row.strip ?? null}
-				vocals={row.vocals ?? null}
-				duration_ms={row.duration_ms}
-				revealed={true}
-				stable_id={row.stable_id}
-				enabled={false}
+			{@const focused = row}
+			<LibraryFocusWave
+				stable_id={focused.stable_id}
+				duration_ms={focused.duration_ms}
 				{nowRatio}
 				previewing={live}
-				onseek={(ratio) => {
-					if (row !== null) previewLibraryRow(row, ratio);
-				}}
-				onstop={stopLibraryPreview}
-			/>
+				onseek={(ratio) => previewLibraryRow(focused, ratio)}
+				onstop={stopHere ? undefined : stopLibraryPreview}
+			>
+				{#snippet fallback()}
+					<PreviewStrip
+						strip={focused.strip ?? null}
+						vocals={focused.vocals ?? null}
+						duration_ms={focused.duration_ms}
+						revealed={true}
+						stable_id={focused.stable_id}
+						enabled={false}
+						{nowRatio}
+						previewing={live}
+						onseek={(ratio) => previewLibraryRow(focused, ratio)}
+						onstop={stopLibraryPreview}
+					/>
+				{/snippet}
+			</LibraryFocusWave>
 		{/if}
 	{/snippet}
 </LibraryPreviewBarView>

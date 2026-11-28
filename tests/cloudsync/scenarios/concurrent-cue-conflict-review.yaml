@@ -1,0 +1,176 @@
+name: concurrent-cue-conflict-review
+description: >
+  Two spokes edit the same cues (the track_fields row cue_points) while both
+  are offline, then sync. B's edit is later, so it wins LWW and the hub keeps
+  A's overwritten cues in its R2 conflict trash, where the conflict list
+  shows them. On one track the user keeps this one (B's cues stay), on the
+  other they keep the other (A's cues come back), and both spokes and the hub
+  then match by digest. Restoring a trashed cue inside 14 days makes it live
+  again everywhere; the same restore after 14 days is refused and changes
+  nothing.
+
+trash: true
+
+machines:
+  - id: hub
+    role: hub
+  - id: spoke-a
+    role: spoke
+  - id: spoke-b
+    role: spoke
+
+seed:
+  tracks:
+    - stable_id: trk-cue-keep
+      title: keep this one
+      "on": [spoke-a, spoke-b]
+    - stable_id: trk-cue-other
+      title: keep the other
+      "on": [spoke-a, spoke-b]
+
+steps:
+  # Both spokes are offline while they edit the same cues.
+  - { "on": spoke-a, action: partition, args: { state: offline } }
+  - { "on": spoke-b, action: partition, args: { state: offline } }
+
+  - "on": spoke-a
+    action: edit
+    args:
+      table: track_fields
+      stable_id: trk-cue-keep
+      field_name: cue_points
+      source: webui
+      value: &cues_a
+        v: 1
+        cues: [{ kind: hot_cue, slot: A, in_ms: 1000 }]
+        generations: { A: 1 }
+        reversals: {}
+
+  - "on": spoke-a
+    action: edit
+    args:
+      table: track_fields
+      stable_id: trk-cue-other
+      field_name: cue_points
+      source: webui
+      value: *cues_a
+
+  - "on": spoke-b
+    action: edit
+    args:
+      table: track_fields
+      stable_id: trk-cue-keep
+      field_name: cue_points
+      source: webui
+      value: &cues_b
+        v: 1
+        cues: [{ kind: hot_cue, slot: A, in_ms: 2000 }]
+        generations: { A: 1 }
+        reversals: {}
+
+  - "on": spoke-b
+    action: edit
+    args:
+      table: track_fields
+      stable_id: trk-cue-other
+      field_name: cue_points
+      source: webui
+      value: *cues_b
+
+  - { "on": spoke-a, action: partition, args: { state: online } }
+  - { "on": spoke-b, action: partition, args: { state: online } }
+
+  # A pushes first, B's later cues overwrite A's at the hub, A catches up.
+  - { "on": spoke-a, action: sync }
+  - { "on": spoke-b, action: sync }
+  - { "on": spoke-a, action: sync }
+
+  - "on": spoke-a
+    action: list_conflicts
+    args:
+      expect:
+        - { table: track_fields, pk: { stable_id: trk-cue-keep, field_name: cue_points }, losing_value: *cues_a }
+        - { table: track_fields, pk: { stable_id: trk-cue-other, field_name: cue_points }, losing_value: *cues_a }
+
+  - "on": spoke-a
+    action: resolve_conflict
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-keep, field_name: cue_points }
+      keep: this
+      losing_value: *cues_a
+
+  - "on": spoke-a
+    action: resolve_conflict
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-other, field_name: cue_points }
+      keep: other
+      losing_value: *cues_a
+
+  - { "on": spoke-a, action: sync }
+  - { "on": spoke-b, action: sync }
+
+  # Both choices hold on both spokes, and every machine matches the hub.
+  - &assert_keep_b
+    "on": spoke-a
+    action: assert_converged
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-keep, field_name: cue_points }
+      field: value_json
+      equals: '{"cues": [{"in_ms": 2000, "kind": "hot_cue", "slot": "A"}], "generations": {"A": 1}, "reversals": {}, "v": 1}'
+  - { <<: *assert_keep_b, "on": spoke-b }
+
+  - &assert_other_a
+    "on": spoke-a
+    action: assert_converged
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-other, field_name: cue_points }
+      field: value_json
+      equals: '{"cues": [{"in_ms": 1000, "kind": "hot_cue", "slot": "A"}], "generations": {"A": 1}, "reversals": {}, "v": 1}'
+  - { <<: *assert_other_a, "on": spoke-b }
+
+  - { "on": spoke-a, action: assert_digest, args: { against: [hub, spoke-b] } }
+
+  # Restore A's trashed cues on trk-cue-keep 13 days after capture.
+  - "on": spoke-b
+    action: restore_trash
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-keep, field_name: cue_points }
+      losing_value: *cues_a
+      after_days: 13
+      expect: restored
+
+  - { "on": spoke-b, action: sync }
+  - { "on": spoke-a, action: sync }
+
+  - &assert_keep_a
+    "on": spoke-a
+    action: assert_converged
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-keep, field_name: cue_points }
+      field: value_json
+      equals: '{"cues": [{"in_ms": 1000, "kind": "hot_cue", "slot": "A"}], "generations": {"A": 1}, "reversals": {}, "v": 1}'
+  - { <<: *assert_keep_a, "on": spoke-b }
+
+  - { "on": spoke-b, action: assert_digest, args: { against: [hub, spoke-a] } }
+
+  # The restore trashed B's cues; restoring those 14 days on is refused.
+  - "on": spoke-a
+    action: restore_trash
+    args:
+      table: track_fields
+      pk: { stable_id: trk-cue-keep, field_name: cue_points }
+      losing_value: *cues_b
+      after_days: 14
+      expect: expired
+
+  - *assert_keep_a
+  - { <<: *assert_keep_a, "on": spoke-b }
+
+expected:
+  digest_converged: true

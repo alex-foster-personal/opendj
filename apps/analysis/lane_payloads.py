@@ -20,6 +20,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from apps.analysis_beatgrid.meter import STATUS_MEASURED, STATUS_UNMEASURED
+
 from .lane_enums import LANE_STATUSES, LANES, LaneContractError
 from .lane_payloads_shared import (
     _require_bool,
@@ -186,9 +188,31 @@ def _validate_tempo_change_marker(
     return at_s, beat_index
 
 
+def _validate_beats_per_bar(payload: Mapping[str, Any]) -> None:
+    where = "beatgrid"
+    _require_number(where, payload, "beats_per_bar")
+    raw = payload["beats_per_bar"]
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise LaneContractError(
+            f"beatgrid.beats_per_bar must be a whole number, got {raw!r}"
+        )
+    if raw <= 0:
+        raise LaneContractError(
+            f"beatgrid.beats_per_bar must be positive, got {raw!r}"
+        )
+    _require_str(where, payload, "beats_per_bar_status")
+    status = payload["beats_per_bar_status"]
+    if status not in (STATUS_MEASURED, STATUS_UNMEASURED):
+        raise LaneContractError(
+            f"beatgrid.beats_per_bar_status must be {STATUS_MEASURED!r} or "
+            f"{STATUS_UNMEASURED!r}, got {status!r}"
+        )
+
+
 def _validate_beatgrid(payload: Mapping[str, Any]) -> None:
     _require_keys("beatgrid", payload, (
-        "beats", "bpm", "bpm_confidence", "octave_reason", "first_downbeat_s",
+        "beats", "beats_per_bar", "beats_per_bar_status",
+        "bpm", "bpm_confidence", "octave_reason", "first_downbeat_s",
         "tempo_changes", "static_grid_untrusted",
     ))
     beats = _require_list("beatgrid", payload, "beats")
@@ -201,6 +225,7 @@ def _validate_beatgrid(payload: Mapping[str, Any]) -> None:
             "records status failed with reason no_trackable_pulse instead"
         )
     _validate_beats(beats)
+    _validate_beats_per_bar(payload)
     # The PROJECTED bpm: `_project_lane` publishes this exact value to the
     # track view and to smartlists, so a zero or negative here would make the
     # public BPM disagree with the beat intervals from its own lane.
@@ -552,7 +577,8 @@ def validate_lane_payload(lane: str, payload: Mapping[str, Any]) -> None:
 
     Shapes (spec section 3 and the lane briefs):
 
-    * ``beatgrid``: ``beats[{t, n, bpm}]`` (never empty), ``bpm``,
+    * ``beatgrid``: ``beats[{t, n, bpm}]`` (never empty), ``beats_per_bar``,
+      ``beats_per_bar_status`` (`measured` or `unmeasured`), ``bpm``,
       ``bpm_confidence``, ``octave_reason``, ``first_downbeat_s``,
       ``tempo_changes[{at_s, bpm_before, bpm_after, confidence}]``,
       ``static_grid_untrusted``.

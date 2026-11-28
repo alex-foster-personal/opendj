@@ -1,6 +1,6 @@
 /**
  * Issue #13205: deduplication regressions for the vocals-aware ANLZ refresh
- * ((private path), "Outcome"). Repeated hydration with an
+ * (private-path-redacted, "Outcome"). Repeated hydration with an
  * unchanged status must not issue cache-bypass requests; one status change
  * yields exactly one request that fans out to every loaded matching deck; a
  * later status change yields exactly one more. Real node:http server, a fresh

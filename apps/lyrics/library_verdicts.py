@@ -2,7 +2,7 @@
 
 WHY (measured Mon 14 Sep 2026): 915 of 921 present tracks already carry a
 4-stem demucs bundle (mostly MP3 parts, schema v1) under
-``(private path)/<stable_id>/``, but ``lyric_verdict`` has zero rows for
+``private-path-redacted/<stable_id>/``, but ``lyric_verdict`` has zero rows for
 them -- the library browser's lyrics column reads every one as "not
 processed". The verdict those tracks need (vocal / sparse / no-lyrics) is a
 pure function of stem vocal coverage (:mod:`apps.lyrics.vocal_presence`), so
@@ -98,7 +98,7 @@ present but unreadable, malformed, or non-file one is a hard
 :func:`load_reserved_ids`.
 
 **Cheaper than decoding twice.** ``apps.vocals from-stems`` already computes
-this exact coverage number when it fills ``(private path)``. When a
+this exact coverage number when it fills ``private-path-redacted``. When a
 compatible cache entry exists (schema current, ``params.derived_from_stems``
 True, its ``params.bundle_layout``/``params.bundle_stem_sha256`` matching
 the ON-DISK bundle's own identity, its recorded ``duration_s`` matching that

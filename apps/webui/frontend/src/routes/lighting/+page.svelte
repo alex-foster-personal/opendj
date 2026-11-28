@@ -7,7 +7,12 @@
 
 	import LightingOverrides from '$lib/components/lighting/LightingOverrides.svelte';
 
-	import { connectFrames, fetchPatch, type FramesStatus } from '$lib/lighting/frames-client';
+	import {
+		connectFrames,
+		fetchPatch,
+		fetchPatchKeepingPrior,
+		type FramesStatus
+	} from '$lib/lighting/frames-client';
 	import { createLightingStageIpc, installLightingStageIpc } from '$lib/lighting/stage-ipc';
 	import {
 		activePatch,
@@ -229,12 +234,9 @@
 				) {
 					lastRequestedPatchVersion = pv;
 					patchInflight = true;
-					void fetchPatch()
+					void fetchPatchKeepingPrior(patch)
 						.then((next) => {
 							patch = next;
-						})
-						.catch(() => {
-							/* keep prior patch */
 						})
 						.finally(() => {
 							patchInflight = false;

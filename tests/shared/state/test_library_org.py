@@ -54,6 +54,20 @@ def test_a_list_nests_only_in_a_folder_and_never_in_itself(writer: StateWriter) 
     assert cycle.value.code == "INVARIANT"
 
 
+def test_a_refused_organize_does_not_abort_the_enclosing_transaction(writer: StateWriter) -> None:
+    """[if] a caught refusal inside a transaction rolls the transaction back [then] one bad move kills an ingest, [else stop]."""
+    _folder(writer)
+    org.organize_playlist(writer, S, "list", {"kind": "folder"})
+    with writer.transaction():
+        with pytest.raises(org.OrgError):
+            org.organize_playlist(writer, S, "folder", {"parent_id": "folder"})
+        org.organize_playlist(writer, S, "list", {"parent_id": "folder"})
+    assert org.list_rows(writer._conn, "playlists", {"playlist_id": "list"})[0]["parent_id"] == "folder"
+    with pytest.raises(org.OrgError):
+        org.organize_playlist(writer, S, "folder", {"parent_id": "list"})
+    assert not writer._conn.in_transaction
+
+
 def test_a_set_needs_a_parent_and_owns_set_status(writer: StateWriter) -> None:
     with pytest.raises(org.OrgError):
         org.organize_playlist(writer, S, "list", {"kind": "set"})

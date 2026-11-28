@@ -1,5 +1,5 @@
 /**
- * Play from USB (specs/usb-play-from-stick.md section 4b, "Routing"): one
+ * Play from USB (private-path-redacted section 4b, "Routing"): one
  * place that knows a track can come from a USB stick instead of the library.
  *
  * A stick track id is `usb-{VolumeUUID}-{pdb_track_id}` (USBPLAY-04). Library
@@ -29,10 +29,24 @@ export function isUsbTrackId(id: string): boolean {
 	return id.startsWith('usb-');
 }
 
+/** B2BBOOTH-16134d: a track the shared booth received from the other DJ (B2B virtual USB,
+ * private-path-redacted), `usb-peer-<lender_id>-<id>`. Still a stick id (every stick rule
+ * applies), served by the b2b routes instead of a mounted volume. A physical stick's VolumeUUID
+ * is uppercase hex, so it can never start `peer-`. */
+export function isPeerUsbTrackId(id: string): boolean {
+	return id.startsWith('usb-peer-');
+}
+
+function _trackApiBase(id: string): string {
+	if (isPeerUsbTrackId(id)) return '/api/v1/b2b/usb/tracks/';
+	else if (isUsbTrackId(id)) return '/api/v1/usb/tracks/';
+	return '/api/v1/tracks/';
+}
+
 /** The API path for one track's resource, `suffix` included verbatim
  * (for example `/audio` or `/anlz?points=...`). */
 export function trackApiPath(id: string, suffix = ''): string {
-	return `${isUsbTrackId(id) ? '/api/v1/usb/tracks/' : '/api/v1/tracks/'}${encodeURIComponent(id)}${suffix}`;
+	return `${_trackApiBase(id)}${encodeURIComponent(id)}${suffix}`;
 }
 
 /** Whether a deck holding `stableId` takes hot cue edits. Every loaded track

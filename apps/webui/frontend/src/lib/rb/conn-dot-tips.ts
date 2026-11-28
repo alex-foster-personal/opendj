@@ -2,6 +2,12 @@
  * Bottom-left connectivity-dot hover copy. Bright = LIB / BE / FE from the
  * same LibraryHealthDot rows BrowserPanel already paints. Soft = Spotify /
  * Rekordbox / djay (light, non-blocking).
+ *
+ * HEALTH-16483: the hover word follows the dot's real state. Amber that is
+ * starting up or retrying is "busy", never "off": the subject is answering
+ * slowly, which is not offline. Amber with a fault the user can fix (broken
+ * links) is "attention". Only red reads down, and only a soft dependency that
+ * is not set up reads "not set up".
  */
 
 import type { LibraryHealthDot } from './library-health-dots';
@@ -18,12 +24,28 @@ export type SoftDotState = {
 
 export type BrightId = 'lib' | 'be' | 'fe';
 
+export type ConnDotStatus = 'up' | 'busy' | 'attention' | 'down' | 'unknown' | 'off';
+
+const STATUS_WORD: Record<ConnDotStatus, string> = {
+	up: 'ok',
+	busy: 'busy, retrying',
+	attention: 'needs attention',
+	down: 'not answering',
+	unknown: 'unknown',
+	off: 'not set up'
+};
+
+const BUSY_LEAD = 'Starting up or slow to answer, retrying; this is not offline.';
+const UNKNOWN_LEAD = 'Could not be measured right now; this is not a verdict.';
+
 export type ConnDotTip = {
 	id: string;
 	name: string;
 	kind: 'soft' | 'bright';
 	up: boolean;
-	status: 'up' | 'down' | 'off' | 'unknown';
+	status: ConnDotStatus;
+	/** The word the hover and the aria label show for `status`. */
+	statusWord: string;
 	meaning: string;
 	/** Present when status is not healthy; copy-friendly agent prompts. */
 	askAgent?: string[];
@@ -31,14 +53,15 @@ export type ConnDotTip = {
 
 const BRIGHT: Record<
 	BrightId,
-	{ name: string; upMeaning: string; downMeaning: string; ask: string[] }
+	{ name: string; upMeaning: string; attentionMeaning: string; downMeaning: string; ask: string[] }
 > = {
 	lib: {
 		name: 'LIB (library)',
 		upMeaning: 'Library health is green: tracks expected on this machine resolve.',
-		downMeaning: 'Library health is not green: empty, broken links, or still measuring.',
+		attentionMeaning: 'Library answers, but some tracks expected on this machine do not resolve.',
+		downMeaning: 'Library health failed: the library could not be read.',
 		ask: [
-			'Ask agent: check GET /api/v1/health state_db.tracks and that (private path) exists.',
+			'Ask agent: check GET /api/v1/health state_db.tracks and that private-path-redacted exists.',
 			'Ask agent: run `just watch-servers-once` and report LIB/BE; confirm --data-dir / worktree is correct.',
 			'Ask agent: if you recently re-decrypted, verify master.plain.db import into state.db ran.',
 			'Ask agent: compare this worktree ports vs another stack stealing the library path.'
@@ -47,7 +70,8 @@ const BRIGHT: Record<
 	be: {
 		name: 'BE (backend API)',
 		upMeaning: 'Backend online: FastAPI answered the liveness probe.',
-		downMeaning: 'Backend down, refused, or health timed out.',
+		attentionMeaning: 'Backend answers with a problem.',
+		downMeaning: 'Backend down: refused or no answer several times in a row.',
 		ask: [
 			'Ask agent: is anything listening on the API port? `just watch-servers-once` and read PEERS.',
 			'Ask agent: tail the worktree API log for the last traceback.',
@@ -58,7 +82,8 @@ const BRIGHT: Record<
 	fe: {
 		name: 'FE (frontend)',
 		upMeaning: 'Frontend online: this origin answered the dev-server probe (or App UI mirrors BE).',
-		downMeaning: 'Frontend origin unreachable from the browser.',
+		attentionMeaning: 'Frontend answers with a problem.',
+		downMeaning: 'Frontend down: this page origin stopped answering.',
 		ask: [
 			'Ask agent: is Vite up for this worktree? Check `just watch-servers-once`.',
 			'Ask agent: confirm the browser URL host/port matches the running FE (wrong wt = red FE).',
@@ -71,12 +96,12 @@ const BRIGHT: Record<
 const SOFT_ASK: Record<string, string[]> = {
 	spotify: [
 		'Ask agent: is SPOTIFY_CLIENT_ID set (key present, not the value) and token cache non-empty?',
-		'Ask agent: follow `(private path)` without opening a browser mid-set.',
+		'Ask agent: follow `private-path-redacted` without opening a browser mid-set.',
 		'Ask agent: confirm TOKEN_CACHE_PATH exists and is not zero bytes; never paste tokens into chat.',
 		'Ask agent: soft-off is non-blocking; only chase if Spotify source panel is needed now.'
 	],
 	rekordbox: [
-		'Ask agent: does (private path) exist and have size > 0?',
+		'Ask agent: does private-path-redacted exist and have size > 0?',
 		'Ask agent: if missing, re-decrypt per docs; then refresh anlz-cache only if instructed.',
 		'Ask agent: confirm DATA_DIR points at this repo data/, not another worktree.',
 		'Ask agent: soft rekordbox-off does not red LIB/BE; library may still serve state.db.'
@@ -95,11 +120,41 @@ const SOFT_MEANING_UP: Record<string, string> = {
 	djay: 'djay working DB on disk (soft; non-blocking).'
 };
 
-export function connStatusFromHealthState(state: LibraryHealthDot['state']): ConnDotTip['status'] {
-	if (state === 'complete') return 'up';
-	if (state === 'error') return 'down';
-	if (state === 'unavailable') return 'unknown';
-	return 'off';
+export function connStatusFromHealthState(state: LibraryHealthDot['state']): ConnDotStatus {
+	switch (state) {
+		case 'complete':
+			return 'up';
+		case 'loading':
+		case 'waiting':
+			return 'busy';
+		case 'incomplete':
+			return 'attention';
+		case 'error':
+			return 'down';
+		case 'unavailable':
+			return 'unknown';
+		default: {
+			const _exhaustive: never = state;
+			throw new Error(`Unhandled health state: ${String(_exhaustive)}`);
+		}
+	}
+}
+
+function brightLead(id: BrightId, status: ConnDotStatus): string {
+	const meta = BRIGHT[id];
+	if (status === 'up') return meta.upMeaning;
+	if (status === 'busy') return BUSY_LEAD;
+	if (status === 'attention') return meta.attentionMeaning;
+	if (status === 'down') return meta.downMeaning;
+	if (status === 'unknown') return UNKNOWN_LEAD;
+	return meta.downMeaning;
+}
+
+/** Spotify's connect phase as a reason the user can read; the bare phase word is not one. */
+export function spotifySoftDetail(phase: string, detail: string | null): string {
+	if (detail !== null && detail !== '') return detail;
+	if (phase === 'idle') return 'Spotify account not connected (optional)';
+	return `Spotify ${phase}`;
 }
 
 export function brightIdFromHealthDot(dot: LibraryHealthDot): BrightId | null {
@@ -116,13 +171,14 @@ export function connTipFromHealthDot(dot: LibraryHealthDot): ConnDotTip | null {
 	const meta = BRIGHT[id];
 	const status = connStatusFromHealthState(dot.state);
 	const up = status === 'up';
-	const meaning = `${meta.upMeaning} Live detail: ${dot.detail}`;
+	const meaning = `${brightLead(id, status)} Live detail: ${dot.detail}`;
 	const tip: ConnDotTip = {
 		id,
 		name: meta.name,
 		kind: 'bright',
 		up,
 		status,
+		statusWord: STATUS_WORD[status],
 		meaning
 	};
 	if (!up) tip.askAgent = meta.ask;
@@ -135,13 +191,14 @@ export function softDotTip(dot: SoftDotState): ConnDotTip {
 	const name = String(dot.label || id);
 	const meaning = up
 		? (SOFT_MEANING_UP[id] ?? `${name} soft dependency looks present.`)
-		: `Soft off: ${dot.detail || 'missing or unknown'}. Non-blocking for Performance.`;
+		: `Not set up: ${dot.detail || 'missing or unknown'}. Optional, never blocks playing.`;
 	const tip: ConnDotTip = {
 		id,
 		name: `${name} (soft)`,
 		kind: 'soft',
 		up,
 		status: up ? 'up' : 'off',
+		statusWord: STATUS_WORD[up ? 'up' : 'off'],
 		meaning
 	};
 	if (!up) {
@@ -162,6 +219,7 @@ export function brightDotTip(id: BrightId, up: boolean): ConnDotTip {
 		kind: 'bright',
 		up,
 		status: up ? 'up' : 'down',
+		statusWord: STATUS_WORD[up ? 'up' : 'down'],
 		meaning: up ? meta.upMeaning : meta.downMeaning
 	};
 	if (!up) tip.askAgent = meta.ask;
@@ -169,15 +227,7 @@ export function brightDotTip(id: BrightId, up: boolean): ConnDotTip {
 }
 
 export function tipTitle(tip: ConnDotTip): string {
-	const status =
-		tip.status === 'up'
-			? 'OK'
-			: tip.status === 'down'
-				? 'DOWN'
-				: tip.status === 'off'
-					? 'OFF'
-					: 'UNKNOWN';
-	const lines = [`${tip.name}: ${status}`, tip.meaning];
+	const lines = [`${tip.name}: ${tip.statusWord.toUpperCase()}`, tip.meaning];
 	if (tip.askAgent && tip.askAgent.length > 0) {
 		lines.push('Ask an agent:');
 		for (const a of tip.askAgent.slice(0, 4)) lines.push(`- ${a}`);
@@ -196,7 +246,12 @@ export function formatCopyAllTips(tips: readonly ConnDotTip[]): string {
 }
 
 export function shouldShowAskAgent(tip: ConnDotTip): boolean {
-	return tip.status === 'down' || tip.status === 'unknown' || tip.status === 'off';
+	return (
+		tip.status === 'down' ||
+		tip.status === 'unknown' ||
+		tip.status === 'off' ||
+		tip.status === 'attention'
+	);
 }
 
 export function anyBrightDown(libUp: boolean, beUp: boolean, feUp: boolean): boolean {

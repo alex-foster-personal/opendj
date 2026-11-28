@@ -18,7 +18,7 @@ module's ``UPDATE_FEED_URL`` equals ``UPDATE_FEED_URL`` in the Electron
 shell's ``src/updater.ts``. Every release writes both ``latest-mac.yml`` and
 ``latest.json`` (the latter carries the Electron app to alpha Tauri installs)
 there, and this module parses either; ``CHECKED_FEED_FILE`` says which it
-reads. (private path) section (d).
+reads. private-path-redacted section (d).
 
 TWO VERSIONS, AND WHY BOTH ARE ON SCREEN
 
@@ -100,7 +100,7 @@ from apps.engine_core.update_channel_cli import (
 )
 
 #: UPDATE_FEED_URL is THE update feed directory,
-#: https://github.com/alex-foster-personal/issue-assets/releases/latest/download,
+#: https://github.com/maintainer/issue-assets/releases/latest/download,
 #: defined with its rationale in update_channel_contract.py.
 # constants, status vocabulary, wire models, facade lookup
 from apps.engine_core.update_channel_contract import (

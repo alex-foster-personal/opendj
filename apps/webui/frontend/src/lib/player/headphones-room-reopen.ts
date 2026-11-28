@@ -4,7 +4,12 @@
  * The timeout wrapper is passed in rather than imported, so this module does
  * not import headphones.ts back.
  */
-import { beginIntentionalSuspend, beginLateSuspend, endIntentionalSuspend, endLateSuspend } from '$lib/rb/audio-context-watchdog';
+import {
+	beginIntentionalSuspend,
+	beginLateSuspend,
+	endIntentionalSuspend,
+	endLateSuspend
+} from '$lib/rb/audio-context-watchdog';
 import { recordPerfEvent } from '$lib/rb/perf-event-log';
 
 type OperationTimeout = <T>(operation: string, promise: Promise<T>) => Promise<T>;
@@ -31,7 +36,8 @@ function markRoomSuspendedByReopen(room: AudioContext): void {
 		if ((room.state as string) === 'running') clearReopenMark(room);
 	};
 	roomsSuspendedByReopen.set(room, onStateChange);
-	if (typeof target.addEventListener === 'function') target.addEventListener('statechange', onStateChange);
+	if (typeof target.addEventListener === 'function')
+		target.addEventListener('statechange', onStateChange);
 }
 
 /** Reopens running on each room. A late suspend that lands with none running
@@ -48,14 +54,22 @@ function inFlight(room: AudioContext): number {
  * nothing left to resume it. Resume it now, bounded by the same timeout; a
  * failure is recorded and leaves the mark, so the next pick still resumes it.
  */
-function resumeLateLanding(room: AudioContext & { resume: () => Promise<void> }, withTimeout: OperationTimeout): void {
+function resumeLateLanding(
+	room: AudioContext & { resume: () => Promise<void> },
+	withTimeout: OperationTimeout
+): void {
 	void withTimeout('master reopen late resume', room.resume()).then(
 		() => {
 			if ((room.state as string) === 'running') clearReopenMark(room);
 		},
 		(error: unknown) => {
 			const reason = error instanceof Error ? error.message : String(error);
-			recordPerfEvent('master-reopen-late-resume-failed', `a late reopen suspend left the room suspended and its resume failed: ${reason}`, null, 'error');
+			recordPerfEvent(
+				'master-reopen-late-resume-failed',
+				`a late reopen suspend left the room suspended and its resume failed: ${reason}`,
+				null,
+				'error'
+			);
 		}
 	);
 }
@@ -67,7 +81,8 @@ function clearReopenMark(room: AudioContext): void {
 	const target = room as AudioContext & {
 		removeEventListener?: (type: string, listener: () => void) => void;
 	};
-	if (typeof target.removeEventListener === 'function') target.removeEventListener('statechange', onStateChange);
+	if (typeof target.removeEventListener === 'function')
+		target.removeEventListener('statechange', onStateChange);
 }
 
 /**
@@ -77,10 +92,16 @@ function clearReopenMark(room: AudioContext): void {
  * it did not land the silence itself. The watchdog gives that edge the same
  * one-task verdict.
  */
-function watchSuspendedEdgeAging(room: AudioContext): { aged: () => boolean; stop: () => void } {
+function watchSuspendedEdgeAging(room: AudioContext): {
+	aged: () => boolean;
+	stop: () => void;
+	clearTimers: () => void;
+} {
 	let aged = false;
+	let stopped = false;
 	const timers: ReturnType<typeof setTimeout>[] = [];
 	const onState = (): void => {
+		if (stopped) return;
 		if ((room.state as string) === 'suspended') {
 			timers.push(setTimeout(() => (aged = true), 0));
 			return;
@@ -93,9 +114,15 @@ function watchSuspendedEdgeAging(room: AudioContext): { aged: () => boolean; sto
 	target.addEventListener?.('statechange', onState);
 	return {
 		aged: () => aged,
+		clearTimers: () => {
+			for (const timer of timers.splice(0)) clearTimeout(timer);
+			if ((room.state as string) === 'running') aged = false;
+		},
 		stop: () => {
+			if (stopped) return;
+			stopped = true;
 			target.removeEventListener?.('statechange', onState);
-			for (const timer of timers) clearTimeout(timer);
+			for (const timer of timers.splice(0)) clearTimeout(timer);
 		}
 	};
 }
@@ -179,6 +206,7 @@ export async function reopenRoomOutput(
 				excuseHeldBySuspend = true;
 				let excused = true;
 				let late = false;
+				let pauseHeldThroughGrace = false;
 				const endExcuse = (): void => {
 					if (!excused) return;
 					excused = false;
@@ -188,6 +216,9 @@ export async function reopenRoomOutput(
 				const grace = setTimeout(() => {
 					if (!excused) return;
 					endExcuse();
+					pauseHeldThroughGrace = (room.state as string) === 'suspended' && pausedElsewhere.aged();
+					pausedElsewhere.clearTimers();
+					pausedElsewhere.stop();
 					late = true;
 					beginLateSuspend(room);
 				}, lateExcuseMs);
@@ -197,11 +228,17 @@ export async function reopenRoomOutput(
 				};
 				void suspending.then(
 					() => {
-						const landedHere = (room.state as string) === 'suspended' && !pausedElsewhere.aged();
+						const stateWhenSettled = room.state as string;
+						const landedHere =
+							stateWhenSettled === 'suspended' && !pauseHeldThroughGrace && !pausedElsewhere.aged();
 						pausedElsewhere.stop();
 						if (landedHere) markRoomSuspendedByReopen(room);
 						settle(landedHere);
-						if (landedHere && inFlight(room) === 0) resumeLateLanding(room as AudioContext & { resume: () => Promise<void> }, withTimeout);
+						if (landedHere && inFlight(room) === 0)
+							resumeLateLanding(
+								room as AudioContext & { resume: () => Promise<void> },
+								withTimeout
+							);
 					},
 					() => {
 						pausedElsewhere.stop();

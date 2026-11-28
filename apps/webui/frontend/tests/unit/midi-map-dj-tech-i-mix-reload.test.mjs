@@ -1,4 +1,4 @@
-// requirement: MIDI-14457, MIDI-14543
+// requirement: MIDI-13773, MIDI-14457, MIDI-14543
 // Unit tests for the DJ-Tech i-Mix Reload live device map
 // (src/lib/rb/midi/maps/dj-tech-i-mix-reload.ts) + its entry in the maps registry.
 //

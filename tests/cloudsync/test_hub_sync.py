@@ -1,7 +1,7 @@
 """Bidirectional hub sync: convergence, LWW, tombstones, digest.
 
-Contract under test: ``(private path)`` over the v6 schema of
-``(private path)``. One hub data dir plus two spoke data dirs,
+Contract under test: ``private-path-redacted`` over the v6 schema of
+``private-path-redacted``. One hub data dir plus two spoke data dirs,
 all three real migrated DBs; the hub is the FastAPI router behind a
 ``TestClient``, so nothing here touches a network or a mock.
 

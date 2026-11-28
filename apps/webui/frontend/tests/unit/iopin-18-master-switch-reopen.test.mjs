@@ -72,7 +72,9 @@ class ReplyWorker {
 			if (holdCommands > 0) {
 				holdCommands -= 1;
 				heldReplies.push(() =>
-					this.onmessage?.({ data: { kind: 'message', payload: { type: 'ok', id: message.payload.id } } })
+					this.onmessage?.({
+						data: { kind: 'message', payload: { type: 'ok', id: message.payload.id } }
+					})
 				);
 				return;
 			}
@@ -86,7 +88,9 @@ class ReplyWorker {
 				});
 				return;
 			}
-			this.onmessage({ data: { kind: 'message', payload: { type: 'ok', id: message.payload.id } } });
+			this.onmessage({
+				data: { kind: 'message', payload: { type: 'ok', id: message.payload.id } }
+			});
 		});
 	}
 	terminate() {}
@@ -110,14 +114,24 @@ function roomContext() {
 		calls.push('resume');
 		ctx.setState('running');
 	};
-	const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; }, setValueAtTime(v) { this.value = v; } });
+	const param = () => ({
+		value: 0,
+		setTargetAtTime(v) {
+			this.value = v;
+		},
+		setValueAtTime(v) {
+			this.value = v;
+		}
+	});
 	const node = (kind) => ({
 		kind,
 		context: ctx,
 		gain: param(),
 		delayTime: param(),
 		fftSize: 32,
-		connect() { return this; },
+		connect() {
+			return this;
+		},
 		disconnect() {}
 	});
 	ctx.destination = node('destination');
@@ -127,7 +141,12 @@ function roomContext() {
 	ctx.createChannelMerger = () => node('merger');
 	// A silent analyser with the real AnalyserNode read: the headphone diagnostic
 	// takes one on-demand meter sample (IOPIN-08), so an error path reads it.
-	ctx.createAnalyser = () => ({ ...node('analyser'), getFloatTimeDomainData(buffer) { buffer.fill(0); } });
+	ctx.createAnalyser = () => ({
+		...node('analyser'),
+		getFloatTimeDomainData(buffer) {
+			buffer.fill(0);
+		}
+	});
 	return ctx;
 }
 
@@ -235,7 +254,11 @@ test('picking the MAIN already shown reopens the stream and never fails the rout
 	await audio.selectMasterOutput(USB, source);
 	ctx.calls.length = 0;
 	await audio.selectMasterOutput(USB, source);
-	assert.deepEqual(ctx.calls, ['suspend', 'resume'], 'a repeat pick must reopen the stream, not no-op');
+	assert.deepEqual(
+		ctx.calls,
+		['suspend', 'resume'],
+		'a repeat pick must reopen the stream, not no-op'
+	);
 
 	// Control: a shell that refuses the re-assert leaves MAIN selected with a
 	// visible error, never the failed state that stranded the menu.
@@ -247,7 +270,7 @@ test('picking the MAIN already shown reopens the stream and never fails the rout
 	assert.match(audio.mixerState.headphones.error, /Pick the device again/);
 });
 
-test("a repeat pick whose monitor setup throws keeps the live MAIN route (Sol P1 on #6835)", async () => {
+test('a repeat pick whose monitor setup throws keeps the live MAIN route (Sol P1 on #6835)', async () => {
 	const ctx = roomContext();
 	await audio.selectMasterOutput(USB, () => ({ context: ctx, masterGain: ctx.createGain() }));
 	const broken = () => {
@@ -255,14 +278,22 @@ test("a repeat pick whose monitor setup throws keeps the live MAIN route (Sol P1
 	};
 	await assert.rejects(audio.selectMasterOutput(USB, broken), /engine graph gone/);
 	assert.equal(audio.mixerState.headphones.selected_master_output_device_id, USB);
-	assert.equal(audio.mixerState.headphones.routes.master.state, 'selected', 'a re-pick never fails the live route');
+	assert.equal(
+		audio.mixerState.headphones.routes.master.state,
+		'selected',
+		'a re-pick never fails the live route'
+	);
 	// Control: a first pick of another device whose setup throws still fails.
 	await assert.rejects(audio.selectMasterOutput(SPEAKERS, broken), /engine graph gone/);
 	assert.equal(audio.mixerState.headphones.routes.master.state, 'failed');
-	assert.equal(audio.mixerState.headphones.selected_master_output_device_id, USB, 'the failed pick rolls the menu back');
+	assert.equal(
+		audio.mixerState.headphones.selected_master_output_device_id,
+		USB,
+		'the failed pick rolls the menu back'
+	);
 });
 
-test("a repeat pick whose re-assert and reopen both fail records each failure (Sol P1 on #6835)", async () => {
+test('a repeat pick whose re-assert and reopen both fail records each failure (Sol P1 on #6835)', async () => {
 	const ctx = roomContext();
 	const source = () => ({ context: ctx, masterGain: ctx.createGain() });
 	await audio.selectMasterOutput(USB, source);
@@ -278,9 +309,22 @@ test("a repeat pick whose re-assert and reopen both fail records each failure (S
 	} finally {
 		console.error = original;
 	}
-	assert.ok(lines.some((l) => l.includes('master-output-reassert-failed') && l.includes('set_master refused')), lines.join('\n'));
-	assert.ok(lines.some((l) => l.includes('master-output-reopen-failed') && l.includes('resume died')), lines.join('\n'));
-	assert.ok(!lines.some((l) => l.includes('master-output-reopen-failed') && l.includes('set_master refused')), 'the re-assert is not filed as a reopen failure');
+	assert.ok(
+		lines.some(
+			(l) => l.includes('master-output-reassert-failed') && l.includes('set_master refused')
+		),
+		lines.join('\n')
+	);
+	assert.ok(
+		lines.some((l) => l.includes('master-output-reopen-failed') && l.includes('resume died')),
+		lines.join('\n')
+	);
+	assert.ok(
+		!lines.some(
+			(l) => l.includes('master-output-reopen-failed') && l.includes('set_master refused')
+		),
+		'the re-assert is not filed as a reopen failure'
+	);
 	const shown = audio.mixerState.headphones.error ?? '';
 	assert.match(shown, /set_master refused/);
 	assert.match(shown, /resume died/);
@@ -327,11 +371,23 @@ test("an older pick's late reopen failure never overwrites a newer pick's result
 		rejectOlder(new Error('older resume died'));
 		await older;
 	});
-	assert.equal(audio.mixerState.headphones.error, null, 'the stale pick must not publish its failure');
+	assert.equal(
+		audio.mixerState.headphones.error,
+		null,
+		'the stale pick must not publish its failure'
+	);
 	assert.equal(audio.mixerState.headphones.selected_master_output_device_id, SPEAKERS);
-	assert.equal(ctx.state, 'running', 'the newer pick must resume the room the older pick suspended');
+	assert.equal(
+		ctx.state,
+		'running',
+		'the newer pick must resume the room the older pick suspended'
+	);
 	assert.ok(
-		warned.some((line) => line.includes('master-output-select-superseded-failure') && line.includes('older resume died')),
+		warned.some(
+			(line) =>
+				line.includes('master-output-select-superseded-failure') &&
+				line.includes('older resume died')
+		),
 		'the stale reopen failure must be recorded'
 	);
 });
@@ -355,7 +411,11 @@ test('a room context that cannot be reopened shows a retry error', async () => {
 		strip(ctx);
 		await audio.selectMasterOutput(USB, () => ({ context: ctx, masterGain: ctx.createGain() }));
 		assert.match(audio.mixerState.headphones.error ?? '', /Pick the device again/);
-		assert.equal(audio.mixerState.headphones.routes.master.state, 'selected', 'the pin itself landed');
+		assert.equal(
+			audio.mixerState.headphones.routes.master.state,
+			'selected',
+			'the pin itself landed'
+		);
 		assert.equal(audio.mainReopenFailed(), true, 'the Test refuses until a reopen succeeds');
 	}
 	// Control: a context that reopens leaves no error, and a clean reopen lifts
@@ -379,11 +439,19 @@ test('a clean repeat pick clears the retry error a failed reopen left', async ()
 	await audio.selectMasterOutput(USB, source);
 	assert.match(audio.mixerState.headphones.error ?? '', /Pick the device again/);
 	assert.equal(ctx.state, 'suspended', 'the failed reopen really leaves the room suspended');
-	assert.equal(audio.mainReopenFailed(), true, 'precondition: the Test refuses after the failed reopen');
+	assert.equal(
+		audio.mainReopenFailed(),
+		true,
+		'precondition: the Test refuses after the failed reopen'
+	);
 	ctx.calls.length = 0;
 	ctx.resume = resume;
 	await audio.selectMasterOutput(USB, source);
-	assert.deepEqual(ctx.calls, ['resume'], 'the retry must resume the room the failed reopen suspended');
+	assert.deepEqual(
+		ctx.calls,
+		['resume'],
+		'the retry must resume the room the failed reopen suspended'
+	);
 	assert.equal(ctx.state, 'running');
 	assert.equal(audio.mixerState.headphones.error, null);
 	assert.equal(audio.mainReopenFailed(), false, 'the clean reopen lifts the Test refusal');
@@ -446,12 +514,24 @@ test('a repeat pick during a pending sink move moves the sink itself (browser pa
 		const warned = await captureWarnings(async () => {
 			const first = audio.selectMasterOutput(USB, source);
 			await waitFor(() => rejectFirst !== undefined, 'the first pick to reach setSinkId');
-			assert.equal(audio.outputSwitchesPending().master, true, 'a pending MAIN move is reported to the Audio I/O Test');
+			assert.equal(
+				audio.outputSwitchesPending().master,
+				true,
+				'a pending MAIN move is reported to the Audio I/O Test'
+			);
 			await audio.selectMasterOutput(USB, source);
-			assert.equal(sinkCalls.length, 3, 'the repeat pick must call setSinkId, not trust the pending move');
+			assert.equal(
+				sinkCalls.length,
+				3,
+				'the repeat pick must call setSinkId, not trust the pending move'
+			);
 			rejectFirst(new Error('setSinkId refused'));
 			await assert.doesNotReject(first);
-			assert.equal(audio.outputSwitchesPending().master, false, 'a settled move is no longer pending');
+			assert.equal(
+				audio.outputSwitchesPending().master,
+				false,
+				'a settled move is no longer pending'
+			);
 		});
 		assert.equal(audio.mixerState.headphones.selected_master_output_device_id, USB);
 		assert.equal(audio.mixerState.headphones.routes.master.state, 'selected');
@@ -483,7 +563,10 @@ test("an older pick's late sink move never overwrites a newer pick's failed rout
 		await audio.selectMasterOutput(SPEAKERS, source);
 		const older = audio.selectMasterOutput(USB, source);
 		await waitFor(() => finishOlder !== undefined, 'the older pick to reach setSinkId');
-		await assert.rejects(audio.selectMasterOutput(SPEAKERS, source), /master output selection failed/);
+		await assert.rejects(
+			audio.selectMasterOutput(SPEAKERS, source),
+			/master output selection failed/
+		);
 		assert.equal(audio.mixerState.headphones.routes.master.state, 'failed');
 		finishOlder();
 		await older;
@@ -502,7 +585,10 @@ test("an older pick's late sink move never overwrites a newer pick's failed rout
 test('retrying a MAIN whose move never landed moves the sink instead of skipping it as a repeat (browser path)', async () => {
 	await onBrowserPath(async () => {
 		const THIRD = 'native:ThirdInterface';
-		audio.mixerState.headphones.outputs = [...audio.mixerState.headphones.outputs, { id: THIRD, label: 'Third Interface' }];
+		audio.mixerState.headphones.outputs = [
+			...audio.mixerState.headphones.outputs,
+			{ id: THIRD, label: 'Third Interface' }
+		];
 		const ctx = roomContext();
 		const sinkCalls = [];
 		let failB;
@@ -517,7 +603,11 @@ test('retrying a MAIN whose move never landed moves the sink instead of skipping
 		const pickB = audio.selectMasterOutput(USB, source);
 		await waitFor(() => failB !== undefined, 'the USB pick to reach setSinkId');
 		await assert.rejects(audio.selectMasterOutput(THIRD, source), /master output selection failed/);
-		assert.equal(audio.mixerState.headphones.selected_master_output_device_id, USB, 'the failed pick rolls the menu back to USB');
+		assert.equal(
+			audio.mixerState.headphones.selected_master_output_device_id,
+			USB,
+			'the failed pick rolls the menu back to USB'
+		);
 		await captureWarnings(async () => {
 			failB(new Error('usb setSinkId refused'));
 			await pickB;
@@ -577,7 +667,10 @@ test("an older pick's sink move that lands after a newer pick's is put back on t
 		assert.equal(sinkIds[3], SPEAKERS, 'the room must end on the device the menu shows');
 		// The corrective move reopens the room too: repeated moves are what
 		// leave a context running on a dead stream.
-		await waitFor(() => ctx.calls.includes('resume'), 'the room to be reopened after the corrective move');
+		await waitFor(
+			() => ctx.calls.includes('resume'),
+			'the room to be reopened after the corrective move'
+		);
 		assert.deepEqual(ctx.calls, ['suspend', 'resume']);
 		assert.equal(ctx.state, 'running');
 		assert.equal(audio.mixerState.headphones.selected_master_output_device_id, SPEAKERS);
@@ -593,7 +686,8 @@ test('a corrective sink move follows a pick that lands while it is pending (brow
 		ctx.setSinkId = (id) => {
 			sinkIds.push(id);
 			// The older pick's move and the correction both wait for the test.
-			if (sinkIds.length === 2 || sinkIds.length === 4) return new Promise((resolve) => pending.push(resolve));
+			if (sinkIds.length === 2 || sinkIds.length === 4)
+				return new Promise((resolve) => pending.push(resolve));
 			return Promise.resolve();
 		};
 		const source = () => ({ context: ctx, masterGain: ctx.createGain() });
@@ -624,7 +718,8 @@ test('a corrective sink move keeps following newer picks until the sink matches 
 			sinkIds.push(id);
 			// The older pick's move and every correction pass up to the last wait for the test.
 			const n = sinkIds.length;
-			if (n === 2 || (n >= 4 && n <= 12 && n % 2 === 0)) return new Promise((resolve) => pending.push(resolve));
+			if (n === 2 || (n >= 4 && n <= 12 && n % 2 === 0))
+				return new Promise((resolve) => pending.push(resolve));
 			return Promise.resolve();
 		};
 		const source = () => ({ context: ctx, masterGain: ctx.createGain() });
@@ -641,7 +736,11 @@ test('a corrective sink move keeps following newer picks until the sink matches 
 			shown = shown === USB ? SPEAKERS : USB;
 			await audio.selectMasterOutput(shown, source);
 			pending[pending.length - 1]();
-			if (pick < 4) await waitFor(() => pending.length === pick + 3, 'the correction to follow the newest pick');
+			if (pick < 4)
+				await waitFor(
+					() => pending.length === pick + 3,
+					'the correction to follow the newest pick'
+				);
 		}
 		await waitFor(() => sinkIds.length === 14, 'the last correction pass');
 		await waitFor(() => ctx.calls.includes('resume'), 'the room to be reopened');
@@ -660,7 +759,11 @@ test('a correction deferred behind a still-pending move runs once that move fail
 		ctx.setSinkId = (id) => {
 			sinkIds.push(id);
 			// The USB and THIRD picks wait for the test; every other move lands at once.
-			if (sinkIds.length > 1 && (String(id).includes('Usb') || String(id).includes('Third')) && !pending.has(id)) {
+			if (
+				sinkIds.length > 1 &&
+				(String(id).includes('Usb') || String(id).includes('Third')) &&
+				!pending.has(id)
+			) {
 				return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
 			}
 			return Promise.resolve();
@@ -795,7 +898,11 @@ test("a repeat pick's OS-default re-assert that lands after a newer pick is put 
 	heldReplies.shift()();
 	await repeat;
 	await waitFor(() => setMasterUids.length === 3, 'the shown MAIN to be re-asserted');
-	assert.equal(setMasterUids[2], 'BuiltInSpeakerDevice', 'the room must end on the device the menu shows');
+	assert.equal(
+		setMasterUids[2],
+		'BuiltInSpeakerDevice',
+		'the room must end on the device the menu shows'
+	);
 	assert.equal(audio.mixerState.headphones.selected_master_output_device_id, SPEAKERS);
 	assert.equal(audio.mixerState.headphones.routes.master.state, 'selected');
 });
@@ -813,10 +920,14 @@ test('control: a repeat pick with no newer pick re-asserts once and reopens', as
 	assert.equal(audio.mixerState.headphones.routes.master.state, 'selected');
 });
 
-test("a pick a teardown retired never rolls back the MAIN route a new mount published (browser path)", async () => {
+test('a pick a teardown retired never rolls back the MAIN route a new mount published (browser path)', async () => {
 	await onBrowserPath(async () => {
 		const hp = audio.mixerState.headphones;
-		for (const [outcome, mounted] of [['fails', SPEAKERS], ['lands', SPEAKERS], ['fails', USB]]) {
+		for (const [outcome, mounted] of [
+			['fails', SPEAKERS],
+			['lands', SPEAKERS],
+			['fails', USB]
+		]) {
 			audio.disposeHeadphoneMonitor();
 			hp.selected_master_output_device_id = null;
 			hp.routes.master = { state: 'default', selected: false };
@@ -834,8 +945,16 @@ test("a pick a teardown retired never rolls back the MAIN route a new mount publ
 			if (outcome === 'fails') finish.reject(new Error('old setSinkId refused'));
 			else finish.resolve();
 			await assert.rejects(pick, /stale headphone operation/);
-			assert.equal(hp.selected_master_output_device_id, mounted, `a retired pick that ${outcome} must not roll back the new MAIN`);
-			assert.equal(hp.routes.master.state, 'selected', `a retired pick that ${outcome} must not fail the new route`);
+			assert.equal(
+				hp.selected_master_output_device_id,
+				mounted,
+				`a retired pick that ${outcome} must not roll back the new MAIN`
+			);
+			assert.equal(
+				hp.routes.master.state,
+				'selected',
+				`a retired pick that ${outcome} must not fail the new route`
+			);
 		}
 	});
 });
@@ -853,7 +972,11 @@ test('control: a pick a teardown retired with no new route still undoes its own 
 		audio.disposeHeadphoneMonitor();
 		reject(new Error('old setSinkId refused'));
 		await assert.rejects(pick, /stale headphone operation/);
-		assert.equal(hp.selected_master_output_device_id, null, 'nothing the retired pick started is left shown');
+		assert.equal(
+			hp.selected_master_output_device_id,
+			null,
+			'nothing the retired pick started is left shown'
+		);
 	});
 });
 
@@ -865,15 +988,23 @@ test("a retired pick's late browser sink move is never corrected, reopened or re
 		let finishOld;
 		oldCtx.setSinkId = (id) => {
 			oldSinks.push(id);
-			return oldSinks.length === 1 ? new Promise((resolve) => (finishOld = resolve)) : Promise.resolve();
+			return oldSinks.length === 1
+				? new Promise((resolve) => (finishOld = resolve))
+				: Promise.resolve();
 		};
-		const old = audio.selectMasterOutput(USB, () => ({ context: oldCtx, masterGain: oldCtx.createGain() }));
+		const old = audio.selectMasterOutput(USB, () => ({
+			context: oldCtx,
+			masterGain: oldCtx.createGain()
+		}));
 		await waitFor(() => finishOld !== undefined, 'the old pick to reach setSinkId');
 		audio.disposeHeadphoneMonitor();
 		// The replacement mount picks its own MAIN in its own room.
 		const newCtx = roomContext();
 		newCtx.setSinkId = async () => {};
-		await audio.selectMasterOutput(SPEAKERS, () => ({ context: newCtx, masterGain: newCtx.createGain() }));
+		await audio.selectMasterOutput(SPEAKERS, () => ({
+			context: newCtx,
+			masterGain: newCtx.createGain()
+		}));
 		oldCtx.calls.length = 0;
 		newCtx.calls.length = 0;
 		finishOld();
@@ -881,7 +1012,11 @@ test("a retired pick's late browser sink move is never corrected, reopened or re
 		await new Promise((r) => setTimeout(r, 20));
 		assert.deepEqual(oldSinks, [USB], 'no correction through the retired room');
 		assert.deepEqual(oldCtx.calls, [], 'no reopen of the retired room');
-		assert.deepEqual(newCtx.calls, [], "a browser setSinkId on the dead room never moved the new room's output");
+		assert.deepEqual(
+			newCtx.calls,
+			[],
+			"a browser setSinkId on the dead room never moved the new room's output"
+		);
 		assert.equal(hp.error, null);
 		assert.equal(hp.selected_master_output_device_id, SPEAKERS);
 		assert.equal(hp.routes.master.state, 'selected');
@@ -922,7 +1057,11 @@ test('a pick refused by validation does not supersede the pick in flight', async
 		finishResume();
 		await reopening;
 		assert.equal(audio.mixerState.headphones.selected_master_output_device_id, SPEAKERS);
-		assert.equal(audio.mixerState.headphones.routes.master.state, 'selected', 'a refusal during the reopen must not leave MAIN failed');
+		assert.equal(
+			audio.mixerState.headphones.routes.master.state,
+			'selected',
+			'a refusal during the reopen must not leave MAIN failed'
+		);
 	});
 });
 
@@ -950,7 +1089,7 @@ async function reopenModule() {
 }
 const noTimeout = (_operation, promise) => promise;
 
-test("a reopen whose suspend fails leaves a later pause by the app alone", async () => {
+test('a reopen whose suspend fails leaves a later pause by the app alone', async () => {
 	const reopen = await reopenModule();
 	const ctx = roomContext();
 	ctx.suspend = async () => {
@@ -974,18 +1113,27 @@ test('a reopen suspend that times out and lands later, with no reopen running, r
 	let land;
 	ctx.suspend = () => {
 		ctx.calls.push('suspend');
-		return new Promise((resolve) => (land = () => {
-			ctx.setState('suspended');
-			resolve();
-		}));
+		return new Promise(
+			(resolve) =>
+				(land = () => {
+					ctx.setState('suspended');
+					resolve();
+				})
+		);
 	};
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await reopen.reopenRoomOutput(ctx, timesOut), /timed out/);
 	ctx.calls.length = 0;
 	land();
 	await new Promise((r) => setTimeout(r, 0));
-	assert.deepEqual(ctx.calls, ['resume'], 'our own late suspend is undone without waiting for a pick');
+	assert.deepEqual(
+		ctx.calls,
+		['resume'],
+		'our own late suspend is undone without waiting for a pick'
+	);
 	assert.equal(ctx.state, 'running');
 	// The silence is no longer ours: the next reopen treats the room as running.
 	ctx.suspend = async () => {
@@ -1008,7 +1156,9 @@ test('control: a late reopen suspend that lands during another reopen leaves the
 		return new Promise((resolve) => suspends.push(resolve));
 	};
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await reopen.reopenRoomOutput(ctx, timesOut), /timed out/);
 	const second = reopen.reopenRoomOutput(ctx, noTimeout);
 	await new Promise((r) => setTimeout(r, 0));
@@ -1033,13 +1183,19 @@ test('a late landing whose own resume fails records it and leaves the room to th
 	const unsubscribe = reopen.subscribePerfEvents((event) => events.push(event));
 	const ctx = roomContext();
 	let land;
-	ctx.suspend = () => new Promise((resolve) => (land = () => {
-		ctx.setState('suspended');
-		resolve();
-	}));
+	ctx.suspend = () =>
+		new Promise(
+			(resolve) =>
+				(land = () => {
+					ctx.setState('suspended');
+					resolve();
+				})
+		);
 	const timesOut = (operation, promise) => {
-		if (operation === 'master reopen suspend') return Promise.reject(new Error('suspend timed out'));
-		if (operation === 'master reopen late resume') return Promise.reject(new Error('late resume timed out'));
+		if (operation === 'master reopen suspend')
+			return Promise.reject(new Error('suspend timed out'));
+		if (operation === 'master reopen late resume')
+			return Promise.reject(new Error('late resume timed out'));
 		return promise;
 	};
 	const resume = ctx.resume;
@@ -1107,14 +1263,20 @@ async function watchedRoomCountingRecoveries() {
 test('a recovery edge while a late reopen suspend lands starts no recovery, and a genuine pause still recovers', async () => {
 	const { mod, ctx, alarms, recoveries, detach } = await watchedRoomCountingRecoveries();
 	let land;
-	ctx.suspend = () => new Promise((resolve) => (land = () => {
-		ctx.setState('suspended');
-		// A devicechange lands between the browser's state edge and the promise.
-		mod.noteRecoveryOpportunity('devicechange');
-		resolve();
-	}));
+	ctx.suspend = () =>
+		new Promise(
+			(resolve) =>
+				(land = () => {
+					ctx.setState('suspended');
+					// A devicechange lands between the browser's state edge and the promise.
+					mod.noteRecoveryOpportunity('devicechange');
+					resolve();
+				})
+		);
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
 	await new Promise((r) => setTimeout(r, 25)); // the grace has ended
 	land();
@@ -1138,13 +1300,19 @@ test('a recovery edge while a late reopen suspend lands starts no recovery, and 
 test('a timed-out reopen suspend that lands later while a deck plays raises no unexpected-pause alarm', async () => {
 	const { mod, ctx, alarms, detach } = await watchedRoom();
 	let land;
-	ctx.suspend = () => new Promise((resolve) => (land = () => {
-		// As the browser does: the state edge fires, then the promise settles.
-		ctx.setState('suspended');
-		resolve();
-	}));
+	ctx.suspend = () =>
+		new Promise(
+			(resolve) =>
+				(land = () => {
+					// As the browser does: the state edge fires, then the promise settles.
+					ctx.setState('suspended');
+					resolve();
+				})
+		);
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut), /timed out/);
 	land();
 	await new Promise((r) => setTimeout(r, 0));
@@ -1189,7 +1357,11 @@ test('an overlapping reopen whose suspend times out after the first silenced the
 	ctx.setState('suspended');
 	pending.suspend[1].resolve();
 	await tick();
-	assert.deepEqual(alarms, [], 'the late suspend of a timed-out overlapping reopen is not an unexpected pause');
+	assert.deepEqual(
+		alarms,
+		[],
+		'the late suspend of a timed-out overlapping reopen is not an unexpected pause'
+	);
 	// No reopen is left running, so that landing resumes the room itself.
 	assert.equal(pending.resume.length, 2, 'the late landing asks for its own resume');
 	ctx.setState('running');
@@ -1203,7 +1375,9 @@ test('a timed-out reopen suspend that never settles gives the excuse back after 
 	const { mod, ctx, alarms, detach } = await watchedRoom();
 	ctx.suspend = () => new Promise(() => {}); // never settles
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 30), /timed out/);
 	// Inside the grace a suspend edge is still read as ours.
 	await new Promise((r) => setTimeout(r, 5));
@@ -1214,25 +1388,38 @@ test('a timed-out reopen suspend that never settles gives the excuse back after 
 	// After it, a genuine pause alarms again (its verdict waits one task for a landing that never comes).
 	ctx.setState('suspended');
 	await new Promise((r) => setTimeout(r, 5));
-	assert.ok(alarms.includes('pause:suspended'), 'a suspend that never settles must not blind the watchdog for good');
+	assert.ok(
+		alarms.includes('pause:suspended'),
+		'a suspend that never settles must not blind the watchdog for good'
+	);
 	detach();
 });
 
 test('a timed-out reopen suspend that lands after its grace is still not an unexpected pause, and only that edge is excused', async () => {
 	const { mod, ctx, alarms, detach } = await watchedRoom();
 	let land;
-	ctx.suspend = () => new Promise((resolve) => (land = () => {
-		// As the browser does: the state edge fires, then the promise settles.
-		ctx.setState('suspended');
-		resolve();
-	}));
+	ctx.suspend = () =>
+		new Promise(
+			(resolve) =>
+				(land = () => {
+					// As the browser does: the state edge fires, then the promise settles.
+					ctx.setState('suspended');
+					resolve();
+				})
+		);
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
 	await new Promise((r) => setTimeout(r, 25)); // the grace has ended
 	land();
 	await new Promise((r) => setTimeout(r, 5));
-	assert.deepEqual(alarms, [], 'our own suspend landing after the grace is not an unexpected pause');
+	assert.deepEqual(
+		alarms,
+		[],
+		'our own suspend landing after the grace is not an unexpected pause'
+	);
 	// The silence is ours, and no reopen is left to undo it, so it is resumed at once.
 	assert.equal(ctx.state, 'running');
 	// Control: that landing excused only its own edge; a later genuine pause alarms.
@@ -1245,15 +1432,21 @@ test('a timed-out reopen suspend that lands after its grace is still not an unex
 test('a late reopen suspend whose promise settles before its edge is still not an unexpected pause (Codex P2 BLOCKING on #6835)', async () => {
 	const { mod, ctx, alarms, detach } = await watchedRoom();
 	let land;
-	ctx.suspend = () => new Promise((resolve) => (land = () => {
-		// The Web Audio spec order: the state changes and the promise settles,
-		// and the statechange event is dispatched in a later task.
-		ctx.state = 'suspended';
-		resolve();
-		setTimeout(() => ctx.setState('suspended'), 2);
-	}));
+	ctx.suspend = () =>
+		new Promise(
+			(resolve) =>
+				(land = () => {
+					// The Web Audio spec order: the state changes and the promise settles,
+					// and the statechange event is dispatched in a later task.
+					ctx.state = 'suspended';
+					resolve();
+					setTimeout(() => ctx.setState('suspended'), 2);
+				})
+		);
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
 	await new Promise((r) => setTimeout(r, 25)); // the grace has ended
 	land();
@@ -1273,7 +1466,9 @@ test("a timed-out suspend's excuse ends once, never taking an overlapping reopen
 	ctx.suspend = () => new Promise((resolve) => pending.push(resolve));
 	const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
 	const second = mod.reopenRoomOutput(ctx, (_operation, promise) => promise);
 	await tick();
@@ -1296,14 +1491,14 @@ test('a genuine pause while a late reopen suspend is pending is never taken for 
 	ctx.suspend = () => new Promise((resolve) => (settle = resolve));
 	const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
-	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
-	await tick(25); // the grace has ended
-	// The room is paused by something else; our suspend settles a while later
-	// against a room that is already silent.
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
+	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 30), /timed out/);
+	// Something else pauses the room inside the grace; the grace ends while it holds.
 	ctx.setState('suspended');
 	await tick(5);
-	assert.ok(alarms.includes('pause:suspended'), 'the genuine pause alarms');
+	await tick(26); // past the 30ms grace
 	settle();
 	await tick(5);
 	// That settle landed nothing: the pause is not marked as ours, so the next
@@ -1325,7 +1520,9 @@ test('a late suspend landing never excuses a later pause while another late susp
 	ctx.suspend = () => new Promise((resolve) => pending.push(resolve));
 	const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
 	assert.equal(pending.length, 2, 'precondition: both suspends are still pending');
@@ -1346,14 +1543,111 @@ test('a late suspend landing never excuses a later pause while another late susp
 test('control: a timed-out reopen suspend that later fails gives the excuse back', async () => {
 	const { mod, ctx, alarms, detach } = await watchedRoom();
 	let fail;
-	ctx.suspend = () => new Promise((_resolve, reject) => (fail = () => reject(new Error('suspend refused'))));
+	ctx.suspend = () =>
+		new Promise((_resolve, reject) => (fail = () => reject(new Error('suspend refused'))));
 	const timesOut = (operation, promise) =>
-		operation === 'master reopen suspend' ? Promise.reject(new Error('suspend timed out')) : promise;
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
 	assert.match(await mod.reopenRoomOutput(ctx, timesOut), /timed out/);
 	fail();
 	await new Promise((r) => setTimeout(r, 0));
 	ctx.setState('suspended');
 	assert.ok(alarms.includes('pause:suspended'), 'a pause after our suspend failed is not excused');
+	detach();
+});
+
+// [if] a timed-out suspend lands after a later reopen succeeded with no reopen in flight [then] resumeLateLanding runs at once, never strands the room
+test('a timed-out suspend that lands after a successful later reopen resumes the room at once (#11656)', async () => {
+	const reopen = await reopenModule();
+	const ctx = roomContext();
+	const pending = [];
+	let gen = 0;
+	ctx.suspend = async () => {
+		ctx.calls.push(`suspend-${++gen}`);
+		return new Promise((resolve) =>
+			pending.push(() => {
+				ctx.setState('suspended');
+				resolve();
+			})
+		);
+	};
+	const timesOut = (operation, promise) =>
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
+	assert.match(await reopen.reopenRoomOutput(ctx, timesOut, 10), /timed out/);
+	await new Promise((r) => setTimeout(r, 5));
+	assert.equal(pending.length, 1);
+	const second = reopen.reopenRoomOutput(ctx, (_, promise) => promise);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.equal(pending.length, 2);
+	pending[1]();
+	await second;
+	assert.equal(ctx.state, 'running');
+	ctx.calls.length = 0;
+	pending[0]();
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual(
+		ctx.calls,
+		['resume'],
+		'the late suspend must resume the room when no reopen is running'
+	);
+	assert.equal(ctx.state, 'running');
+});
+
+// [if] a never-settling suspend grace ends [then] its edge watcher is removed so later suspended edges queue no timers
+test('a never-settling timed-out suspend drops its edge watcher when the grace ends (#11656)', async () => {
+	const reopen = await reopenModule();
+	const ctx = roomContext();
+	let zeroDelayTimers = 0;
+	const realSetTimeout = globalThis.setTimeout;
+	globalThis.setTimeout = (fn, ms, ...rest) => {
+		if (ms === 0) zeroDelayTimers += 1;
+		return realSetTimeout(fn, ms, ...rest);
+	};
+	try {
+		ctx.suspend = () => new Promise(() => {});
+		const grace = 20;
+		const timesOut = (operation, promise) =>
+			operation === 'master reopen suspend'
+				? Promise.reject(new Error('suspend timed out'))
+				: promise;
+		await reopen.reopenRoomOutput(ctx, timesOut, grace).catch(() => {});
+		await new Promise((r) => setTimeout(r, grace + 10));
+		const before = zeroDelayTimers;
+		ctx.setState('suspended');
+		await new Promise((r) => setTimeout(r, 5));
+		ctx.setState('running');
+		ctx.setState('suspended');
+		await new Promise((r) => setTimeout(r, 5));
+		assert.equal(
+			zeroDelayTimers,
+			before,
+			'a never-settling suspend must not queue fresh zero-delay aging timers after its grace'
+		);
+	} finally {
+		globalThis.setTimeout = realSetTimeout;
+	}
+});
+
+// [if] a suspend settles inside the grace while pausedElsewhere.aged() [then] it is not attributed as this reopen landing
+test('a suspend that settles inside the grace while pausedElsewhere aged is not treated as our landing (#11656)', async () => {
+	const { mod, ctx, alarms, detach } = await watchedRoom();
+	let settle;
+	ctx.suspend = () => new Promise((resolve) => (settle = resolve));
+	const timesOut = (operation, promise) =>
+		operation === 'master reopen suspend'
+			? Promise.reject(new Error('suspend timed out'))
+			: promise;
+	assert.match(await mod.reopenRoomOutput(ctx, timesOut, 30), /timed out/);
+	ctx.setState('suspended');
+	await new Promise((r) => setTimeout(r, 5)); // aged inside the grace
+	settle();
+	await new Promise((r) => setTimeout(r, 5));
+	ctx.calls.length = 0;
+	assert.equal(await mod.reopenRoomOutput(ctx, (_, promise) => promise), null);
+	assert.deepEqual(ctx.calls, [], 'that pause is never resumed as though it were our landing');
 	detach();
 });
 
@@ -1402,13 +1696,19 @@ test("an overlapping reopen whose suspend lands after another's resume keeps the
 	};
 	ctx.calls.length = 0;
 	assert.equal(await reopen.reopenRoomOutput(ctx, noTimeout), null);
-	assert.deepEqual(ctx.calls, ['resume'], 'the next reopen undoes the silence the second reopen left');
+	assert.deepEqual(
+		ctx.calls,
+		['resume'],
+		'the next reopen undoes the silence the second reopen left'
+	);
 	assert.equal(ctx.state, 'running');
 });
 
 /** The shell's housekeeping put the macOS default back on the pinned MAIN. */
 function shellReassertsMain() {
-	ReplyWorker.last.onmessage({ data: { kind: 'message', payload: { type: 'master_reasserted', from_uid: SPEAKERS } } });
+	ReplyWorker.last.onmessage({
+		data: { kind: 'message', payload: { type: 'master_reasserted', from_uid: SPEAKERS } }
+	});
 }
 
 test('a shell MAIN reassert reopens the room, counted as MAIN switching (Codex P1 BLOCKING on #6835)', async () => {
@@ -1441,7 +1741,11 @@ test('a shell MAIN reassert reopens the room, counted as MAIN switching (Codex P
 	// leaves an unrelated error alone (control).
 	shellReassertsMain();
 	await waitFor(() => !audio.mainReopenFailed(), 'the clean reopen to land');
-	assert.equal(audio.mixerState.headphones.error, null, 'the recovered room no longer says pick again');
+	assert.equal(
+		audio.mixerState.headphones.error,
+		null,
+		'the recovered room no longer says pick again'
+	);
 	audio.mixerState.headphones.error = 'CUE output did not open';
 	shellReassertsMain();
 	await waitFor(() => !audio.outputSwitchesPending().master, 'the reopen to settle');
@@ -1451,7 +1755,14 @@ test('a shell MAIN reassert reopens the room, counted as MAIN switching (Codex P
 /** The shell's housekeeping dropped the MAIN pin macOS kept overriding. */
 function shellReleasesMainPin() {
 	ReplyWorker.last.onmessage({
-		data: { kind: 'message', payload: { type: 'master_pin_released', reason: 'overridden', message: 'MAIN now follows the system output' } }
+		data: {
+			kind: 'message',
+			payload: {
+				type: 'master_pin_released',
+				reason: 'overridden',
+				message: 'MAIN now follows the system output'
+			}
+		}
 	});
 }
 
@@ -1462,8 +1773,15 @@ test('a released shell MAIN pin reopens the room, and a failed reopen refuses Te
 	shellReleasesMainPin();
 	await waitFor(() => ctx.calls.includes('resume'), 'the release to reopen the room');
 	await waitFor(() => !audio.outputSwitchesPending().master, 'the reopen to settle');
-	assert.deepEqual(ctx.calls.filter((call) => call === 'suspend' || call === 'resume'), ['suspend', 'resume']);
-	assert.equal(audio.mixerState.headphones.selected_master_output_device_id, null, 'MAIN follows the system output');
+	assert.deepEqual(
+		ctx.calls.filter((call) => call === 'suspend' || call === 'resume'),
+		['suspend', 'resume']
+	);
+	assert.equal(
+		audio.mixerState.headphones.selected_master_output_device_id,
+		null,
+		'MAIN follows the system output'
+	);
 	assert.equal(audio.mainReopenFailed(), false, 'a clean reopen publishes no retry error');
 
 	// A reopen that fails is published, so MAIN and AUDIO IN Tests refuse.
@@ -1511,15 +1829,26 @@ test('a shell MAIN pin release retires a MAIN pick still reopening, so it never 
 	const resume = ctx.resume;
 	let finishPick;
 	ctx.resume = () => new Promise((resolve) => (finishPick = () => resume().then(resolve)));
-	const pick = audio.selectMasterOutput(USB, source).then(() => 'resolved', (error) => error);
+	const pick = audio.selectMasterOutput(USB, source).then(
+		() => 'resolved',
+		(error) => error
+	);
 	await waitFor(() => finishPick !== undefined, "the pick's reopen to start");
 	ctx.resume = resume;
 	shellReleasesMainPin();
 	finishPick();
 	await pick;
 	await waitFor(() => !audio.outputSwitchesPending().master, 'the reopens to settle');
-	assert.equal(audio.mixerState.headphones.selected_master_output_device_id, null, 'the released MAIN is not republished');
-	assert.equal(audio.landedMasterSinkId(), null, 'nothing is known landed once the system owns MAIN');
+	assert.equal(
+		audio.mixerState.headphones.selected_master_output_device_id,
+		null,
+		'the released MAIN is not republished'
+	);
+	assert.equal(
+		audio.landedMasterSinkId(),
+		null,
+		'nothing is known landed once the system owns MAIN'
+	);
 });
 
 test("control: a MAIN pick made during a shell reassert's reopen keeps its clean result", async () => {
@@ -1528,13 +1857,18 @@ test("control: a MAIN pick made during a shell reassert's reopen keeps its clean
 	await audio.selectMasterOutput(USB, source);
 	const resume = ctx.resume;
 	let failResume;
-	ctx.resume = () => new Promise((_, reject) => (failResume = () => reject(new Error('resume died'))));
+	ctx.resume = () =>
+		new Promise((_, reject) => (failResume = () => reject(new Error('resume died'))));
 	shellReassertsMain();
 	await waitFor(() => failResume !== undefined, 'the reassert to reopen the room');
 	ctx.resume = resume;
 	await audio.selectMasterOutput(SPEAKERS, source);
 	failResume();
 	await waitFor(() => !audio.outputSwitchesPending().master, 'the reopen to settle');
-	assert.equal(audio.mixerState.headphones.error, null, "the stale reassert's failure is not shown over the pick");
+	assert.equal(
+		audio.mixerState.headphones.error,
+		null,
+		"the stale reassert's failure is not shown over the pick"
+	);
 	assert.equal(audio.mainReopenFailed(), false);
 });

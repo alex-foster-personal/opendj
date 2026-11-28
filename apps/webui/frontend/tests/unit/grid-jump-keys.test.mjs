@@ -4,7 +4,7 @@ import { before, test } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 /**
- * DECKUX-6794 keys ((private path) AC-10, US-5): Cmd/Ctrl+Left
+ * DECKUX-6794 keys (private-path-redacted AC-10, US-5): Cmd/Ctrl+Left
  * and Right, mirrored by Cmd+A and Cmd+D (the app-wide WASD rule), jump the
  * selected deck on the fixed grid behind the `deck.snapped_jump` flag.
  *

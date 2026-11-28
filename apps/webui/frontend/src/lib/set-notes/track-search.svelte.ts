@@ -11,7 +11,7 @@ export function hitLabel(hit: TrackHit): string {
 	return [hit.artist, hit.title].filter(Boolean).join(' - ') || hit.stable_id;
 }
 
-export function createTrackSearch(limit: number) {
+export function createTrackSearch(limit: number, searchFn: typeof searchTracks = searchTracks) {
 	const state = $state({ hits: [] as TrackHit[], error: null as string | null, searched: false });
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let seq = 0;
@@ -22,13 +22,23 @@ export function createTrackSearch(limit: number) {
 		seq++;
 	}
 
-	async function _run(q: string, mine: number): Promise<void> {
+	/** SETNOTE-15071: one retry when the first call is empty or fails (right-click menu). */
+	async function _run(q: string, mine: number, attempt = 0): Promise<void> {
+		const mayRetry = attempt === 0;
 		try {
-			const hits = await searchTracks(q, limit);
+			const hits = await searchFn(q, limit);
 			if (mine !== seq) return;
-			Object.assign(state, { hits, error: null, searched: true });
+			if (hits.length > 0 || !mayRetry) {
+				Object.assign(state, { hits, error: null, searched: true });
+				return;
+			}
+			await _run(q, mine, attempt + 1);
 		} catch (error) {
 			if (mine !== seq) return;
+			if (mayRetry) {
+				await _run(q, mine, attempt + 1);
+				return;
+			}
 			Object.assign(state, {
 				hits: [],
 				error: error instanceof Error ? error.message : String(error),

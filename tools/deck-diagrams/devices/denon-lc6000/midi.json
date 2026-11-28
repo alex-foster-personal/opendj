@@ -1,0 +1,420 @@
+{
+  "source": "https://cdn.inmusicbrands.com/denondj/lc6000/LC6000-PRIME-MIDI-Specification-v1.0.pdf",
+  "archived": "private-path-redacted",
+  "fetched": "Sat 21 Nov 2026",
+  "source_sha256": "9fde4d92bc3fa604236678d9d72833dbf669383e7427f33d490c05f872962112",
+  "device": "Denon DJ LC6000 PRIME",
+  "vendor": "Denon DJ",
+  "channel_conventions": {
+    "input": "Human channel 1 for every documented host-bound input (status 0x90 for notes, 0xB0 for CC).",
+    "shift": "Shift is note 26; the input tables contain no separate shifted addresses.",
+    "double_precision": "Upper/lower rows remain separate; needle-drop CC 64 is duplicated in the source."
+  },
+  "controls": [
+    {
+      "name": "play_pause",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 1,
+      "layer": "base",
+      "notes": "[play_pause] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "cue",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 2,
+      "layer": "base",
+      "notes": "[cue] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "track_previous",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 5,
+      "layer": "base",
+      "notes": "[track_previous] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "track_next",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 6,
+      "layer": "base",
+      "notes": "[track_next] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "beat_jump_back",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 3,
+      "layer": "base",
+      "notes": "[beat_jump_back] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "beat_jump_forward",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 4,
+      "layer": "base",
+      "notes": "[beat_jump_forward] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "censor",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 7,
+      "layer": "base",
+      "notes": "[censor] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "loop_in",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 8,
+      "layer": "base",
+      "notes": "[loop_in] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "loop_out",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 9,
+      "layer": "base",
+      "notes": "[loop_out] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "auto_loop_press",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 10,
+      "layer": "base",
+      "notes": "[auto_loop] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "back",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 16,
+      "layer": "base",
+      "notes": "[back] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "forward",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 17,
+      "layer": "base",
+      "notes": "[forward] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "select_press",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 18,
+      "layer": "base",
+      "notes": "[select] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "vinyl",
+      "section": "jog",
+      "type": "note",
+      "ch": 1,
+      "code": 19,
+      "layer": "base",
+      "notes": "[vinyl] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "sync",
+      "section": "pitch",
+      "type": "note",
+      "ch": 1,
+      "code": 20,
+      "layer": "base",
+      "notes": "[sync] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "master",
+      "section": "pitch",
+      "type": "note",
+      "ch": 1,
+      "code": 21,
+      "layer": "base",
+      "notes": "[master] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "key_lock",
+      "section": "pitch",
+      "type": "note",
+      "ch": 1,
+      "code": 22,
+      "layer": "base",
+      "notes": "[key_lock] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "slip",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 23,
+      "layer": "base",
+      "notes": "[slip] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "pitch_minus",
+      "section": "pitch",
+      "type": "note",
+      "ch": 1,
+      "code": 24,
+      "layer": "base",
+      "notes": "[pitch_minus] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "pitch_plus",
+      "section": "pitch",
+      "type": "note",
+      "ch": 1,
+      "code": 25,
+      "layer": "base",
+      "notes": "[pitch_plus] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "shift",
+      "section": "modifier",
+      "type": "note",
+      "ch": 1,
+      "code": 26,
+      "layer": "base",
+      "notes": "[shift] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "hot_cue_mode",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 27,
+      "layer": "base",
+      "notes": "[hot_cue_mode] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "loop_mode",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 30,
+      "layer": "base",
+      "notes": "[loop_mode] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "roll_mode",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 28,
+      "layer": "base",
+      "notes": "[roll_mode] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "slicer_mode",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 29,
+      "layer": "base",
+      "notes": "[slicer_mode] MIDI specification p. 2; press 127, release 0."
+    },
+    {
+      "name": "performance_pad_1",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 32,
+      "layer": "base",
+      "notes": "[pad_1] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_2",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 33,
+      "layer": "base",
+      "notes": "[pad_2] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_3",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 34,
+      "layer": "base",
+      "notes": "[pad_3] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_4",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 35,
+      "layer": "base",
+      "notes": "[pad_4] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_5",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 36,
+      "layer": "base",
+      "notes": "[pad_5] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_6",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 37,
+      "layer": "base",
+      "notes": "[pad_6] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_7",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 38,
+      "layer": "base",
+      "notes": "[pad_7] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "performance_pad_8",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 39,
+      "layer": "base",
+      "notes": "[pad_8] MIDI specification p. 3; press 127, release 0; physical pad, independent of mode selection."
+    },
+    {
+      "name": "platter_touch",
+      "section": "jog",
+      "type": "note",
+      "ch": 1,
+      "code": 40,
+      "layer": "base",
+      "notes": "[jog] MIDI specification p. 3; press/touch 127, release 0."
+    },
+    {
+      "name": "parameter_back",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 68,
+      "layer": "base",
+      "notes": "[parameter_back] MIDI specification p. 3; press/touch 127, release 0."
+    },
+    {
+      "name": "parameter_forward",
+      "section": "pads",
+      "type": "note",
+      "ch": 1,
+      "code": 69,
+      "layer": "base",
+      "notes": "[parameter_forward] MIDI specification p. 3; press/touch 127, release 0."
+    },
+    {
+      "name": "needle_drop_touch",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 70,
+      "layer": "base",
+      "notes": "[needle_drop] MIDI specification p. 3; press/touch 127, release 0."
+    },
+    {
+      "name": "auto_loop_turn",
+      "section": "loop",
+      "type": "cc",
+      "ch": 1,
+      "code": 3,
+      "layer": "base",
+      "notes": "[auto_loop] MIDI specification p. 3; relative; reverse 127..64, forward 1..63, slow to fast."
+    },
+    {
+      "name": "select_turn",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 6,
+      "layer": "base",
+      "notes": "[select] MIDI specification p. 3; relative; reverse 127..64, forward 1..63, slow to fast."
+    },
+    {
+      "name": "jog_upper",
+      "section": "jog",
+      "type": "cc",
+      "ch": 1,
+      "code": 55,
+      "layer": "base",
+      "notes": "[jog] MIDI specification p. 4; upper byte; relative; reverse 127..64, forward 1..63, slow to fast."
+    },
+    {
+      "name": "jog_lower",
+      "section": "jog",
+      "type": "cc",
+      "ch": 1,
+      "code": 54,
+      "layer": "base",
+      "notes": "[jog] MIDI specification p. 4; lower byte; relative; reverse 127..64, forward 1..63, slow to fast."
+    },
+    {
+      "name": "pitch_upper",
+      "section": "pitch",
+      "type": "cc",
+      "ch": 1,
+      "code": 8,
+      "layer": "base",
+      "notes": "[pitch] MIDI specification p. 4; upper byte; absolute 0..127."
+    },
+    {
+      "name": "pitch_lower",
+      "section": "pitch",
+      "type": "cc",
+      "ch": 1,
+      "code": 40,
+      "layer": "base",
+      "notes": "[pitch] MIDI specification p. 4; lower byte; absolute 0..127."
+    },
+    {
+      "name": "needle_drop_upper",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 64,
+      "layer": "base",
+      "notes": "[needle_drop] MIDI specification p. 4; upper byte; absolute 0..127; both byte CC numbers are printed as 64, unresolved vendor ambiguity."
+    },
+    {
+      "name": "needle_drop_lower",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 64,
+      "layer": "base",
+      "notes": "[needle_drop] MIDI specification p. 4; lower byte; absolute 0..127; repeated 64 retained verbatim as a number, not inferred as CC 96."
+    }
+  ]
+}

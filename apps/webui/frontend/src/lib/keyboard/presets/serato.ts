@@ -22,6 +22,8 @@ export const SERATO_KEYMAP: Keymap = {
 	label: 'Serato DJ Pro',
 	bindings: merge(
 		{
+			// DECKUX-15587: Open DJ's own MORE/LESS flip, on a key this table leaves free.
+			'layout.deck_toggle': ['\\'],
 			'deck.1.play': ['W'],
 			'deck.1.cue': ['I'],
 			'deck.1.tempo_down': ['T'],

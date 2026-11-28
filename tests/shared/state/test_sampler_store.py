@@ -31,7 +31,7 @@ def _capture(state: Path, in_ms: int = 4000, out_ms: int = 12000) -> None:
 
 def _meta(state: Path, slot_id: str, name: str | None) -> None:
     sampler_store.upsert_meta(
-        state, slot_id, SID, name=name, description="note", settings={"mode": "loop"}, updated_at="t1"
+        state, slot_id, SID, name=name, description="note", settings={"mode": "loop"}, vector=None, updated_at="t1"
     )
 
 
@@ -59,9 +59,11 @@ def test_if_meta_is_written_twice_then_the_last_write_wins(state_db_path: Path) 
     """[if] a slot's meta is upserted twice [then] load_all returns the second name and settings, [else stop]."""
     slot_id = f"{SID}:loop_hot_cue:4000-12000"
     _meta(state_db_path, slot_id, "First")
-    sampler_store.upsert_meta(state_db_path, slot_id, SID, name=None, description="", settings=None, updated_at="t2")
+    sampler_store.upsert_meta(
+        state_db_path, slot_id, SID, name=None, description="", settings=None, vector=None, updated_at="t2"
+    )
     meta = sampler_store.load_all(state_db_path)[SID].meta[slot_id]
-    assert meta == {"name": None, "description": "", "settings": None, "updated_at": "t2"}
+    assert meta == {"name": None, "description": "", "settings": None, "vector": None, "updated_at": "t2"}
 
 
 def test_if_a_set_is_written_then_it_reads_back_in_order(state_db_path: Path) -> None:

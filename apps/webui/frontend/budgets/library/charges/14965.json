@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 414005,
+  "measured_with_pr": 414240,
+  "sha": "3a4744d715",
+  "date": "Mon 16 Nov 2026",
+  "reason": "PR 14965 (with the desktop claim poll from 14970 folded in) grows the library surface; CI measured +235 B gzip over main (414005 -> 414240); ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

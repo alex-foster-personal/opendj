@@ -28,7 +28,7 @@ Requirements (CI-RERUN-8758, -8758b and -8758c, .planning/REQUIREMENTS.md):
       [if] every id passed and the rerun covered every one [then ⛔️] `ci gate` SUCCESS and a
            `ci gate (rerun-failed)` check with the one-line verdict, both on the pinned head
 
-Regression lines live in (private path).
+Regression lines live in private-path-redacted.
 """
 
 from __future__ import annotations

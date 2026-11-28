@@ -122,6 +122,36 @@ def test_garbage_and_bad_feedback_raise() -> None:
         Os2lDecoder().feed(b'{"evt":"feedback","name":"a","page":"b","state":"half"}')
 
 
+@pytest.mark.requirement("LIGHT-14159")
+def test_invalid_utf8_raises_a_deterministic_protocol_error() -> None:
+    """[if] the stream holds invalid UTF-8 [then] feed raises ValueError naming invalid utf-8, [else stop]."""
+    decoder = Os2lDecoder()
+    with pytest.raises(ValueError, match=r"invalid utf-8"):
+        decoder.feed(b"\xff\xfe")
+    with pytest.raises(ValueError, match=r"invalid utf-8"):
+        decoder.feed(b"\xc3\x28")
+
+
+@pytest.mark.requirement("LIGHT-14159")
+def test_incomplete_object_over_input_limit_refuses_and_clears_buffer() -> None:
+    """[if] an incomplete object exceeds input_limit [then] feed refuses and clears pending, [else stop]."""
+    decoder = Os2lDecoder(input_limit=64)
+    incomplete = b'{"evt":"feedback","name":"' + b"x" * 80
+    with pytest.raises(ValueError, match="exceeds input limit 64"):
+        decoder.feed(incomplete)
+    valid = b'{"evt":"feedback","name":"a","state":"on"}'
+    assert decoder.feed(valid) == [Feedback(name="a", page=None, state="on")]
+
+
+@pytest.mark.requirement("LIGHT-14159")
+def test_nested_non_feedback_object_is_rejected_with_its_evt_name() -> None:
+    """[if] feedback nests another evt object [then] decode raises naming that evt, [else stop]."""
+    decoder = Os2lDecoder()
+    nested = b'{"evt":"feedback","name":"a","state":"on","wrap":{"evt":"beat","pos":1}}'
+    with pytest.raises(ValueError, match="'beat'"):
+        decoder.feed(nested)
+
+
 def test_no_u2014_or_u2013_in_the_new_files() -> None:
     """[if] a new file carries U+2014 or U+2013 [then] fail."""
     root = Path(__file__).resolve().parents[2]

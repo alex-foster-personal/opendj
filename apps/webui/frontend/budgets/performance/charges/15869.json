@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 504626,
+  "measured_with_pr": 506191,
+  "sha": "537cac6d80",
+  "date": "Wed 18 Nov 2026",
+  "reason": "hot bundle 3 (PR 15869: #10119 Mixer Mode with external routing, #10204 the ui-pref bus verb) grows the performance surface by the mixer mode routing view and the ui_pref command path: CI measured +1565 B gzip at head 537cac6d80 (job 134436029440, the frontend job's budget step); the charge is that growth ceiled to KiB plus 1 KiB for drift after merging main a524b53f43.",
+  "payback": "none planned; the growth is the members' own code on this surface"
+}

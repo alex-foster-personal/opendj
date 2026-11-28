@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.lyrics.roformer_fixture_roots import production_roformer_state_root
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -54,7 +56,7 @@ def test_push_missing_dry_run_without_scripts_package(
     external = tmp_path / "external-stems"
     external.mkdir()
     monkeypatch.setenv("MDT_EXTERNAL_STEM_ROOTS", str(external))
-    stems_root = data_dir / "state" / "stems-roformer-spike" / "sid1"
+    stems_root = production_roformer_state_root(data_dir) / "sid1"
     stems_root.mkdir(parents=True)
     _write_wav(stems_root / "vocals.wav")
     _write_wav(stems_root / "instrumental.wav")

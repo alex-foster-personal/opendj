@@ -59,13 +59,13 @@ def regions_from_ratio(ratio: np.ndarray) -> list[tuple[float, float]]:
 
 
 def main() -> None:
-    stems_dirs = {os.path.basename(p) for p in glob.glob("(private path)/*") if os.path.isdir(p)}
-    cache = {os.path.basename(p)[:-5] for p in glob.glob("(private path)/*.json")}
+    stems_dirs = {os.path.basename(p) for p in glob.glob("private-path-redacted/*") if os.path.isdir(p)}
+    cache = {os.path.basename(p)[:-5] for p in glob.glob("private-path-redacted/*.json")}
     db = sqlite3.connect("file:data/state/state.db?mode=ro", uri=True)
 
     rows = []
     for sid in sorted(stems_dirs & cache):
-        bundle = f"(private path)/{sid}"
+        bundle = f"private-path-redacted/{sid}"
         try:
             envs = {}
             sr = None
@@ -84,7 +84,7 @@ def main() -> None:
         v_env, m_env = v_env[:k], m_env[:k]
         ratio = np.where(m_env > 1e-6, v_env / np.maximum(m_env, 1e-12), 0.0)
 
-        cached = json.load(open(f"(private path)/{sid}.json"))
+        cached = json.load(open(f"private-path-redacted/{sid}.json"))
         spans = regions_from_ratio(ratio)
         dur = k * HOP_S
         cov = 100.0 * sum(e - s for s, e in spans) / dur

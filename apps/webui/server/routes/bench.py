@@ -1,6 +1,6 @@
 """Bench routes -- KPI ledger reads plus human rating persistence.
 
-``(private path)`` is the canonical, machine-appended record of
+``private-path-redacted`` is the canonical, machine-appended record of
 farm runs (written by ``scripts/bench/kpi_append.py``). The KPI endpoint is the
 only supported way for the app to read it: the browser never touches the file,
 and an agent can curl the same JSON the UI renders.
@@ -18,7 +18,7 @@ listed and read back with curl, no browser involved.
 
 Requirements (mini-PRD):
   ✔︎ ✅ GET  /bench/kpi:              the ledger verbatim (kpis + snapshots)
-  ✔︎ ✅ GET  /bench/perf-kpi:         (private path) reshaped into the same
+  ✔︎ ✅ GET  /bench/perf-kpi:         private-path-redacted reshaped into the same
                                      kpis + snapshots the /admin cards render, one
                                      snapshot per (date, round) since the first
                                      perf measurement
@@ -32,7 +32,7 @@ Acceptance:
   [if] the ledger is well-formed [then] 200 with kpis + snapshots intact
   [if] a perf reading is withheld, superseded or measured:false [then] it is a
        null gap in its snapshot, never the number the row happens to carry
-  [if] a perf KPI has no entry in (private path) [then] it is listed
+  [if] a perf KPI has no entry in private-path-redacted [then] it is listed
        in `undeclared` rather than silently dropped or given a guessed direction
   [if] a POSTed payload has no track, or no ratings, or a clip without an id
        [then ⛔️] 4xx and nothing is written to disk

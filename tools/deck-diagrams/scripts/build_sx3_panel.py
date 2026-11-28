@@ -1,6 +1,6 @@
 """Build tools/deck-diagrams/devices/ddj-sx3/panel.json, the DDJ-SX3 practice-replica panel layout.
 
-Panel layout format v1 ((private path)): every
+Panel layout format v1 (private-path-redacted): every
 control carries an id, a type, a rectangle in millimetres on the device's top panel (origin
 top-left, panel = the published width x depth), a function label, a hover text and the wire
 identity (channel, note|cc, number) the real unit sends.

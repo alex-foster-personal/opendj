@@ -46,6 +46,8 @@ const OVERLAY_PREF = {
 	memory_cues: 'show_memory_cue_markers',
 	loop_cues: 'show_loop_markers',
 	vocal_lane: 'show_vocal_lane',
+	click_beats: 'wave_click_beats',
+	click_phrases: 'wave_click_phrases',
 	grid_lines: 'wave_grid_lines'
 };
 
@@ -188,7 +190,26 @@ test('WAVEQS-8348e every live row has a command-bus verb that exists in the CLI 
 	assert.throws(() => overlay.parseWaveformOverlay('beats'), /overlay must be/);
 	const def = qs.resolveWaveQsSetting(catalog.SETTINGS_CATALOG, 'show_sections');
 	assert.match(qs.waveQsRowTitle(def), /Agents: opendj set_waveform_overlay$/);
-	assert.throws(() => qs.waveQsRowTitle({ ...def, id: 'unmapped' }), /no command-bus verb/);
+	// Issue #10204: a row with no verb of its own names the generic ui-pref twin instead of throwing.
+	assert.equal(
+		qs.waveQsRowTitle({ ...def, id: 'unmapped' }),
+		`${def.title}. Agents: opendj ui-pref unmapped <value>`
+	);
+});
+
+// requirement: CUSTSCR-15869
+test('[if] a live quick-view row has no WAVE_QS_VERBS entry [then] waveQsRowTitle returns the opendj ui-pref twin and ui_pref accepts the row, [else stop].', async () => {
+	const uiPref = await loadTypeScriptModule('src/lib/settings/ui-pref-command.ts');
+	const sample = (control) =>
+		control.kind === 'boolean' ? true : control.kind === 'enum' ? control.options[0].value : control.min;
+	for (const id of settingIds()) {
+		const def = qs.resolveWaveQsSetting(catalog.SETTINGS_CATALOG, id);
+		// Every live row is reachable: its own verb, or ui_pref with a value of its control's type.
+		if (qs.WAVE_QS_VERBS[id] === undefined) {
+			assert.match(qs.waveQsRowTitle(def), new RegExp(`Agents: opendj ui-pref ${id} <value>$`));
+		}
+		assert.doesNotThrow(() => uiPref.checkUiPref(catalog.SETTINGS_CATALOG, id, sample(def.control)), id);
+	}
 });
 
 test('WAVEQS-8348 the glyph shows only when the daemon declares waveform.quick_settings on', () => {
@@ -213,6 +234,32 @@ test('WAVEQS-11734 show_vocal_lane is a live markers row with set_waveform_overl
 	assert.match(qs.waveQsRowTitle(def), /Agents: opendj set_waveform_overlay$/);
 	const inertVocal = qs.WAVE_QS_GROUPS.flatMap((g) => g.rows).find((r) => r.kind === 'inert' && r.id === 'vocal_lane');
 	assert.equal(inertVocal, undefined, 'vocal_lane must not remain an inert row');
+});
+
+// requirement: DECKUX-16566
+// [if] wave_click_beats or wave_click_phrases is not a live markers row next to show_vocal_lane, or WaveRow ignores them [then] this fails, [else stop].
+test('DECKUX-16566 click track toggles are live markers rows, default on, and reach the WaveRow frame', () => {
+	const markers = qs.WAVE_QS_GROUPS.find((g) => g.id === 'markers');
+	const ids = markers.rows.filter((r) => r.kind === 'setting').map((r) => r.id);
+	const vocalAt = ids.indexOf('show_vocal_lane');
+	assert.deepEqual(ids.slice(vocalAt + 1, vocalAt + 3), ['wave_click_beats', 'wave_click_phrases']);
+	for (const id of ['wave_click_beats', 'wave_click_phrases']) {
+		const def = qs.resolveWaveQsSetting(catalog.SETTINGS_CATALOG, id);
+		assert.equal(def.control.kind, 'boolean');
+		assert.equal(def.group, 'performance');
+		assert.equal(def.implemented, true);
+		assert.match(def.detail, /When on \(default\), the MASTER deck's/);
+		assert.match(def.detail, new RegExp(`PUT /api/v1/ui-prefs \\(${id}\\)`));
+		assert.match(def.detail, /opendj set_waveform_overlay click_(beats|phrases) on\|off/);
+		assert.ok(allowedSettingKeys().has(id), `${id} missing from ALLOWED_SETTING_KEYS`);
+	}
+	const row = readFileSync('src/lib/components/rb/wave/WaveRow.svelte', 'utf8');
+	assert.match(
+		row,
+		/const clickTrackShow = \$derived\(\{\s*beats: uiPrefs\.wave_click_beats,\s*phrases: uiPrefs\.wave_click_phrases\s*\}\)/
+	);
+	assert.match(row, /void clickTrackShow;/);
+	assert.match(row, /masterBeatGhost,\s*clickTrackShow,/);
 });
 
 test('WAVEQS-8348 the glyph title is the requirement text verbatim', () => {

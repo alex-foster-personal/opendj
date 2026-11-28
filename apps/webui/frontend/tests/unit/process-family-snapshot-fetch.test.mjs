@@ -4,7 +4,7 @@
  * against the REAL route served by fixtures/process_family_server.py: the
  * production create_app, a real psutil walk (rooted at the server itself, or
  * at a real exited child for a genuinely empty walk) and the locked real
- * probe capture ((private path), checksum-verified
+ * probe capture (private-path-redacted, checksum-verified
  * against its MANIFEST and read by the route's own reader). Nothing here is
  * hand-built; tests that need a fresh probe record or a drifted body drive
  * the fixture server's /test/probe/fresh and /test/drift-next controls.

@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 525174,
+  "measured_with_pr": 527933,
+  "sha": "cc820c557c",
+  "date": "Sat 28 Nov 2026",
+  "reason": "PR #17109 (live set replay on /performance, flag sets.replay_live) adds the replay driver and planner the page imports; measured +2759 B gzip over main in CI, plus 5% margin, ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface (could move behind a dynamic import keyed on ?replay= later)"
+}

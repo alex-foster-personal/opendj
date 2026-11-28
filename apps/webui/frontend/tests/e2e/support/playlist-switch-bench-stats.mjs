@@ -27,5 +27,6 @@ export function summarizeSamples(samples) {
 export const THRESHOLDS_P50_MS = {
 	playlist_tree_ready_ms: 2000,
 	playlist_switch_first_rows_ms: 100,
+	playlist_switch_rows_complete_ms: 300,
 	all_tracks_first_rows_ms: 100
 };

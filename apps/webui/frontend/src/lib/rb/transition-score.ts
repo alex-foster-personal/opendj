@@ -2,7 +2,7 @@
  * Incoming LP low-kill timeline policy (issue #13335).
  *
  * Filter-lane transitions keep incoming `eq_low` killed until the bass-hit
- * boundary (`swap_at` in `(private path)`).
+ * boundary (`swap_at` in `private-path-redacted`).
  * Knob values mirror autodj `KILL` (0) and `FLAT` (0.5) in `apps/autodj/styles.py`.
  */
 

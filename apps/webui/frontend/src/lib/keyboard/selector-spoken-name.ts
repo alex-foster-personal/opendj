@@ -31,6 +31,7 @@ const SCOPED_NAMES: Readonly<Record<string, string>> = {
 	'transport.play': 'Play',
 	'transport.call-prev': 'Call previous cue',
 	'transport.call-next': 'Call next cue',
+	'transport.memory': 'Store memory cue',
 	// deck jog leaves
 	'jog.dial': 'Jog dial',
 	'jog.quantize': 'Quantize',

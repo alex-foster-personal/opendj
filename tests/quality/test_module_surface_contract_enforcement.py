@@ -287,7 +287,7 @@ def test_code_outside_the_graph_reaches_enforced_packages_only_through_contracts
 
 def _outside_graph_unread(repo: Path) -> list[tuple[str, str]]:
     """`unread_modules` under the namespace roots no graph root reads (``research/``): a shipped
-    ``(private path)`` imports what neither the graph nor `_outside_graph_sources` reads."""
+    ``private-path-redacted`` imports what neither the graph nor `_outside_graph_sources` reads."""
     return unread_modules(repo, sorted(_namespace_dirs(repo)))
 
 
@@ -297,8 +297,8 @@ def test_code_outside_the_graph_ships_no_module_held_only_compiled(tmp_path: Pat
     assert _namespace_dirs(REPO), "no namespace root found: the scan is pointed at nothing"
     assert _outside_graph_unread(REPO) == []
     files = {
-        "(private path)": "",
-        "(private path)": "",
+        "private-path-redacted": "",
+        "private-path-redacted": "",
         "jobs/deep/built.so": "",
         "notes/run.py": "",
         "scripts/__init__.py": "",
@@ -309,7 +309,7 @@ def test_code_outside_the_graph_ships_no_module_held_only_compiled(tmp_path: Pat
         (tmp_path / name).write_text("", encoding="utf-8", newline="\n")
     assert _outside_graph_unread(tmp_path) == [
         ("jobs.deep.built", "jobs/deep/built.so"),
-        ("research.native", "(private path)"),
+        ("research.native", "private-path-redacted"),
     ]
 
 

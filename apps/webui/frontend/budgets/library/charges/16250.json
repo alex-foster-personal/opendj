@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 476912,
+  "measured_with_pr": 477156,
+  "sha": "5187fafcf99",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16250 (the Auto DJ health read and its fallback record) grows the library surface: CI measured +244 B gzip over main (the frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the feature"
+}

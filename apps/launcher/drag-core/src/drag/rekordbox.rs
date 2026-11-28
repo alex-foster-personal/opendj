@@ -49,9 +49,9 @@ impl Default for RekordboxAdapter {
     fn default() -> Self {
         Self {
             xml_path: None, // resolved lazily from $HOME/Music/rekordbox/rekordbox.xml
-            backup_dir: PathBuf::from("(private path)"),
-            reversal_dir: PathBuf::from("(private path)"),
-            audit_log: Some(PathBuf::from("(private path)")),
+            backup_dir: PathBuf::from("private-path-redacted"),
+            reversal_dir: PathBuf::from("private-path-redacted"),
+            audit_log: Some(PathBuf::from("private-path-redacted")),
             major_override: None,
         }
     }

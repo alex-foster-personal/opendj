@@ -55,8 +55,8 @@ def _both_near_full(plan: Any, start: float, end: float) -> bool:
 
 
 @pytest.mark.requirement("AGENT-40")
-def test_incoming_low_parks_at_a_third_then_crosses_to_flat_while_outgoing_falls_to_a_third() -> None:
-    """[if] a 16-bar blend overlaps before the bass entry [then] in LO 0.333 then 0.5, out LO 0.5 to 0.333, [else stop]."""
+def test_incoming_low_parks_at_a_third_then_trims_at_the_switch_before_restoring() -> None:
+    """[if] a blend reaches its switch [then] in LO trims below flat for 0.97, then restores, [else stop]."""
     hit = _hit()
     plan = _plan(hit)
     assert PRE_HIT_LOW == pytest.approx(0.333, abs=1e-3)
@@ -65,7 +65,9 @@ def test_incoming_low_parks_at_a_third_then_crosses_to_flat_while_outgoing_falls
     assert state_at(plan, hit - 1 / 16, bar=math.floor(hit)).out_low == pytest.approx(FLAT)
     end = hit + crossover_bars(BARS - hit)
     done = state_at(plan, end, bar=math.floor(end))
-    assert done.in_low == pytest.approx(FLAT)
+    assert PRE_HIT_LOW >= done.out_low >= 0.0
+    assert 0.0 < done.in_low < FLAT
+    assert state_at(plan, BARS, bar=BARS).in_low == pytest.approx(FLAT)
     assert done.out_low <= PRE_HIT_LOW + 1e-6
     tail = state_at(plan, BARS - 0.5, bar=BARS - 1)
     assert tail.out_low < PRE_HIT_LOW - 0.05, "if the outgoing LO holds after the crossover the body fade lost it"

@@ -3,7 +3,7 @@
 // Why: the desktop shell serves the page from http://127.0.0.1:<port> with an
 // OS-chosen port per launch, so a per-origin salt makes every saved output id
 // unresolvable on the next launch. Decision record:
-// (private path).
+// private-path-redacted.
 //
 // Usage (from apps/webui/frontend):
 //   node scripts/probe-device-id-salting.mjs [--channel msedge|chrome|chromium]

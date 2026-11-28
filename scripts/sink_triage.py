@@ -56,7 +56,7 @@ COMMENT_COOLDOWN_S = 3600
 STALE_AFTER_S = 7200
 TAIL_BYTES = 50 * 1024 * 1024
 MARKER_PREFIX = "<!-- sink-fingerprint:"
-REPO_DEFAULT = "private_owner/music-dj-tools"
+REPO_DEFAULT = "maintainer/music-dj-tools"
 #: Name this host's own sink carries in records and the offset state (#5639).
 LOCAL_SOURCE_NAME_ENV = "MDT_SINK_TRIAGE_LOCAL_NAME"
 #: Comma-separated ssh aliases of the Mac hosts whose sinks are tailed.

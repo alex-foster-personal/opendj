@@ -21,7 +21,7 @@ from scripts import trunk_merge_path_audit as mod
 pytestmark = pytest.mark.requirement("DEVOPS-4215")
 
 
-# Same Trunk batch PR as (private path) (BATCH = 4301).
+# Same Trunk batch PR as private-path-redacted (BATCH = 4301).
 _LIVE_BATCH_PR = 4301
 _LIVE_GRAPHQL_LOGIN_QUERY = f"""
 query {{

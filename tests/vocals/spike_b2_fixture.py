@@ -1,6 +1,6 @@
 """SPIKE-B2 disposable data-dir builder for live demucs PVDI acceptance (#274).
 
-Never reads or writes the worktree canonical ``(private path)`` or live
+Never reads or writes the worktree canonical ``private-path-redacted`` or live
 ``state.db`` / ``master.plain.db``. Source audio and ANLZ are read-only from a
 real library pointed at by ``VOCALS_ACCEPTANCE_SOURCE_DATA_DIR`` (or fallbacks).
 

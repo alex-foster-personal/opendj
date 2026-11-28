@@ -1,4 +1,4 @@
-/* MOD-ZONE: GREEN | (private path) */
+/* MOD-ZONE: GREEN | private-path-redacted */
 /* rekordbox Performance-mode palette + shared control styles.
  * Scoped under .perf-root ON PURPOSE: the app-wide :root accent is orange
  * (#ffb43a) and must not change (RECON-FRONTEND 6). Every /performance
@@ -706,7 +706,7 @@ html[data-skin='green-room'][data-wave-palette='blue'] .perf-root {
 	--rb-wave-vocal: #f0a020;
 }
 /* Green Room section 2: shape overrides with no token yet (each one is a
- * finding in (private path)). */
+ * finding in private-path-redacted). */
 html[data-skin='green-room'] .perf-root :is(.deck-area, .deck-col) {
 	background: #000000;
 }
@@ -750,7 +750,7 @@ html[data-skin='green-room'] img[src*='/artwork'] {
 }
 
 /* -------- skin: practice-ddj-flx4 (Practice deck) --------
- * The hardware practice skin ((private path), ADR-0137): the
+ * The hardware practice skin (private-path-redacted, ADR-0137): the
  * schematic replica's own palette (panel #1a1c20, controls #2b2f36, labels #e8ebf0, one blue
  * accent #4da3ff), so the app and /practice/<device> read as one surface. Tokens only, no
  * shape overrides; it defines every token Green Room defines, so no light value leaks in.
@@ -1111,4 +1111,123 @@ html[data-skin='practice-ddj-flx4'] .perf-root {
 	--rb-deck-art: 56px;
 	--rb-strip-h: 22px;
 	--rb-fs-deck-title: 12px;
+}
+
+/* B2BBOOTH-16134b/c: the partner colour. In a shared booth a deck holding the OTHER DJ's track wears
+   it: the deck panel, its main and mini waveforms, its stem rows and its mixer strip, plus a small
+   "from <name>" label. A design token, declared for both schemes; skins re-declare it only to keep
+   it purple on their own background, never to remove it. Tested by b2b-partner-tokens.test.mjs. */
+.perf-root {
+	--rb-partner: #9b7bf0;            /* partner edge, label fill, strip accent: Link purple */
+	--rb-partner-ink: #0d0f12;        /* text on a --rb-partner fill (5.93:1) */
+	--rb-partner-tint: rgba(155, 123, 240, 0.13); /* partner deck and strip wash */
+	--rb-partner-wave-low: #7b3ff2;   /* partner waveform lows (mirrored in wave-palette.ts) */
+	--rb-partner-wave-mid: #c792ff;   /* partner waveform mids */
+	--rb-partner-wave-high: #f1e6ff;  /* partner waveform highs */
+	--rb-partner-wave-mono: #9b7bf0;  /* partner mono and line designs */
+	--rb-partner-stem-vocal: #e2c4ff;
+	--rb-partner-stem-instrumental: #b48cff;
+	--rb-partner-stem-drums: #9061f0;
+	--rb-partner-stem-bass: #6c34d6;
+	--rb-partner-stem-other: #cbb2ff;
+}
+
+html:is([data-theme='light'], [data-skin='light']) .perf-root {
+	--rb-partner: #6b4fd0;
+	--rb-partner-ink: #ffffff;
+	--rb-partner-tint: rgba(107, 79, 208, 0.1);
+	--rb-partner-wave-low: #4c1d95;
+	--rb-partner-wave-mid: #7c3aed;
+	--rb-partner-wave-high: #3b2a55;
+	--rb-partner-wave-mono: #6b4fd0;
+	--rb-partner-stem-vocal: #8b5cf6;
+	--rb-partner-stem-instrumental: #6d28d9;
+	--rb-partner-stem-drums: #5b21b6;
+	--rb-partner-stem-bass: #4c1d95;
+	--rb-partner-stem-other: #7c3aed;
+}
+
+/* Every waveform reads its bands from these vars on its own element (wave/cues.ts readPalette), so
+   re-pointing them on the partner deck's subtree turns its waveforms purple in every skin and palette. */
+.perf-root [data-partner-deck='true'] {
+	--rb-wave-low: var(--rb-partner-wave-low);
+	--rb-wave-mid: var(--rb-partner-wave-mid);
+	--rb-wave-high: var(--rb-partner-wave-high);
+	--rb-wave-mono: var(--rb-partner-wave-mono);
+	--rb-stem-vocal: var(--rb-partner-stem-vocal);
+	--rb-stem-instrumental: var(--rb-partner-stem-instrumental);
+	--rb-stem-drums: var(--rb-partner-stem-drums);
+	--rb-stem-bass: var(--rb-partner-stem-bass);
+	--rb-stem-other: var(--rb-partner-stem-other);
+}
+
+/* The deck's own frame is in Deck.svelte (it must outrank the deck's state strokes). */
+.perf-root .rb-deck[data-partner-deck='true'] {
+	background-image: linear-gradient(var(--rb-partner-tint), var(--rb-partner-tint));
+}
+
+.perf-root .rb-partner-strip[data-partner-deck='true'] {
+	box-shadow: inset 0 0 0 2px var(--rb-partner);
+	background-image: linear-gradient(var(--rb-partner-tint), var(--rb-partner-tint));
+}
+
+.perf-root .rb-partner-from {
+	display: inline-block;
+	padding: 0 5px;
+	border-radius: 3px;
+	background: var(--rb-partner);
+	color: var(--rb-partner-ink);
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	line-height: 15px;
+	white-space: nowrap;
+}
+
+.perf-root .rb-deck .deck-partner-from {
+	position: absolute;
+	top: 2px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 3;
+	pointer-events: none;
+}
+
+.perf-root .rb-partner-strip[data-partner-deck='true'] .ch-num {
+	background: var(--rb-partner);
+	color: var(--rb-partner-ink);
+	border-radius: 3px;
+}
+
+/* B2B Link (LINK-20..23): panel, people, booth and deck badges. Link uses the fixed function
+   colours (green locked, accent beat, red bar 1 and ON AIR, orange warning) plus one hue of its
+   own, purple (the maintainer, Sat 10 Oct 2026: "decks from other machines should also go purple"), which
+   is also the partner colour above. */
+.perf-root {
+	--rb-link-lane-h: 14px;
+	--rb-peerrow-h: 30px;
+	--rb-synclane-h: calc(var(--rb-link-lane-h) + var(--rb-peerrow-h));
+	--rb-on-red: #ffffff;          /* text ON an --rb-red fill (ON AIR pill): 4.99:1 dark, 6.9:1 light */
+	--rb-link-red: var(--rb-red);
+	--rb-link-ok: var(--rb-green);
+	--rb-link-warn: var(--rb-orange);
+	--rb-link-bad: var(--rb-red);
+	--rb-link-off: var(--rb-text-dim);
+	--rb-link-beat: var(--rb-accent);
+	--rb-link-onair: var(--rb-red);
+	--rb-link-onair-ink: var(--rb-on-red);
+	--rb-link-lane-bg: var(--rb-well, var(--rb-panel));
+	--rb-link-bar-line: var(--rb-red);
+	--rb-link: #9b7bf0;            /* dark ink 5.93:1 */
+	--rb-link-ink: #0d0f12;
+	--rb-link-beat-line: var(--rb-link);
+	--rb-link-them: var(--rb-link);
+	--rb-link-them-ink: var(--rb-link-ink);
+	--rb-link-peer: var(--rb-link-them);
+}
+
+html:is([data-theme='light'], [data-skin='light']) .perf-root {
+	--rb-link: #6b4fd0;            /* white ink 5.75:1 */
+	--rb-link-ink: #ffffff;
+	--rb-on-red: #ffffff;
 }

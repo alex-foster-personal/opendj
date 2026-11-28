@@ -152,8 +152,10 @@ export default defineConfig({
 		'deckload-smoke.spec.ts',
 		'autoplay-explainer-placement.spec.ts',
 		'playlist-detail.spec.ts',
+		'library-menu-presentation.spec.ts',
 		'zz-autoplay-playlist-switch.spec.ts',
-		'stem-dial-drag-webkit.spec.ts'
+		'stem-dial-drag-webkit.spec.ts',
+		'oj-restored-chat-mirror.spec.ts'
 	],
 	fullyParallel: false,
 	workers: 1,
@@ -202,7 +204,9 @@ export default defineConfig({
 			testMatch: [
 				'deckload-smoke.spec.ts',
 				'playlist-detail.spec.ts',
-				'zz-autoplay-playlist-switch.spec.ts'
+				'library-menu-presentation.spec.ts',
+				'zz-autoplay-playlist-switch.spec.ts',
+				'oj-restored-chat-mirror.spec.ts'
 			],
 			use: { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 1000 } }
 		}

@@ -42,6 +42,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from apps.dedup.membership_integrity import (  # noqa: F401 (re-exported for callers and tests)
+    MergeMembershipIntegrityError,
+    orphan_playlist_membership_stable_ids,
+    verify_opendj_merge_membership_integrity,
+)
 from apps.dedup.db_paths import resolve_dedup_db
 from apps.shared import paths
 from apps.shared.rekordbox_writeback import require_writeback_enabled
@@ -73,7 +78,7 @@ def _load_rewrite_plan(
         f"""
         SELECT c.cluster_id, c.canonical_path, a.alias_path
           FROM duplicate_clusters c
-          JOIN track_aliases a ON a.cluster_id = c.cluster_id
+          JOIN track_aliases a ON a.cluster_id = c.cluster_id AND a.alias_stable_id != c.canonical_stable_id
           {where}
          ORDER BY c.cluster_id, a.alias_path
         """,

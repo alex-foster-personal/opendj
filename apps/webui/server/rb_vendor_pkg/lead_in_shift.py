@@ -8,18 +8,21 @@ and the measurement behind it live in ``apps.shared.mp3_lead_in``; this is the
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from apps.shared.mp3_lead_in import rekordbox_lead_in_s
 
+if TYPE_CHECKING:
+    from apps.shared.platform_paths import AssetResolver
 
-def anlz_lead_in_s(folder_path: str | None) -> float:
+
+def anlz_lead_in_s(folder_path: str | None, *, resolver: AssetResolver | None = None) -> float:
     """The lead-in to take off a served payload; 0 when there is no local file to read.
 
     No local file means the track cannot play here either, so there is no
     timeline of ours for its positions to be wrong against.
     """
-    return rekordbox_lead_in_s(folder_path) or 0.0
+    return rekordbox_lead_in_s(folder_path, resolver=resolver) or 0.0
 
 
 def on_our_timeline(payload: dict[str, Any], lead_in_s: float) -> dict[str, Any]:

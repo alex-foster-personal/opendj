@@ -20,7 +20,6 @@ from pathlib import Path
 from apps.shared.state import paths as state_paths
 
 from .client import MissingCredentialsError, SpotifyClient
-from .listen_history import fetch_recent_plays
 from .importer import (
     EXIT_API_ERROR,
     EXIT_OK,
@@ -28,6 +27,7 @@ from .importer import (
     EXIT_UNMATCHED,
     run_import,
 )
+from .listen_history import fetch_recent_plays
 from .rematch import rematch_playlist
 from .state_writer import (
     backup_state_db,
@@ -67,7 +67,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--no-cache", action="store_true",
                        help="Bypass the 24 h HTTP cache.")
     p_imp.add_argument("--out-dir", type=Path, default=None,
-                       help="Override artifact root (default (private path)/).")
+                       help="Override artifact root (default private-path-redacted/).")
 
     p_rm = sub.add_parser(
         "rematch",
@@ -108,7 +108,49 @@ def _build_parser() -> argparse.ArgumentParser:
     p_login.add_argument("--no-browser", action="store_true",
                          help="Print the sign-in URL instead of opening it.")
 
+    p_src = sub.add_parser(
+        "backfill-sources",
+        help="record which of your Spotify playlists each library track is in (Source column)",
+    )
+    p_src.add_argument("--include-followed", action="store_true",
+                       help="Also read playlists you follow, not only ones you own.")
+    p_src.add_argument("--dry-run", action="store_true",
+                       help="Match and count, write nothing.")
+    p_src.add_argument("--json", action="store_true",
+                       help="Print the summary as JSON.")
+
     return parser
+
+
+def _cmd_backfill_sources(args: argparse.Namespace) -> int:
+    """CAT-16794: match the account's playlists against the library, record sources."""
+    from .source_backfill import backfill_spotify_sources
+
+    try:
+        client = SpotifyClient.from_saved()
+    except MissingCredentialsError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return EXIT_SAFETY
+    conn = open_state_rw_with_aux(state_paths.STATE_DB)
+    try:
+        summary = backfill_spotify_sources(
+            conn,
+            client=client,
+            include_followed=args.include_followed,
+            dry_run=args.dry_run,
+            progress=None if args.json else (lambda msg: print(f"[spotify] {msg}")),
+        )
+    finally:
+        conn.close()
+    if args.json:
+        print(json.dumps(summary.to_json(), indent=2, ensure_ascii=False))
+    else:
+        print(f"[spotify] {len(summary.tracks_sourced)} library tracks sourced from "
+              f"{summary.playlists_read} playlists ({dict(summary.by_matched_by)}), "
+              f"{summary.rows_written} rows written{' (dry run)' if args.dry_run else ''}")
+        for failure in summary.playlists_failed:
+            print(f"[spotify] FAILED {failure}", file=sys.stderr)
+    return EXIT_API_ERROR if summary.playlists_failed else EXIT_OK
 
 
 def _cmd_login(args: argparse.Namespace) -> int:
@@ -183,7 +225,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
             return EXIT_SAFETY
         if typed != playlist_id:
             print(
-                f"typed confirmation mismatch; aborting.",
+                "typed confirmation mismatch; aborting.",
                 file=sys.stderr,
             )
             return EXIT_SAFETY
@@ -366,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_watched(args)
     if args.command == "login":
         return _cmd_login(args)
+    if args.command == "backfill-sources":
+        return _cmd_backfill_sources(args)
     parser.print_help()
     return EXIT_SAFETY
 

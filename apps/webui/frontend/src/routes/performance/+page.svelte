@@ -4,40 +4,83 @@
 	// (SCREENSHOT-SPEC sections 1-5). The root layout renders this route
 	// WITHOUT the app shell (sidebar/topbar/padding) - see +layout.svelte.
 	// Palette is scoped under .perf-root (theme.css); never touch :root.
-	import { replaceState } from '$app/navigation';
+	import { bootSurfacesClear, noteLaunchMilestone } from '$lib/launch/launch-state.svelte';
+	import { closeRouteOwnedLinks } from '$lib/player/route-owned-links';
+	import { beforeNavigate, goto, replaceState } from '$app/navigation';
+	import {
+		carryPlaybackFor,
+		leaveGig,
+		libraryGraceMsFromSearch,
+		reclaimGig
+	} from '$lib/rb/gig-engine-park';
+	import { carryBackToGig, createGigExitPlan, type CarryDeckRead } from '$lib/rb/gig-carry';
+	import {
+		dropGigLeaveConfirm,
+		gigLeave,
+		gigLeaveNeedsConfirm,
+		openGigLeaveConfirm,
+		planGigLeave,
+		takeGigLeaveDecision
+	} from '$lib/rb/gig-leave-guard.svelte';
+	import GigLeaveModal from '$lib/components/rb/GigLeaveModal.svelte';
+	import { handOverMasterToLightPlayer } from '$lib/rb/gig-light-handover';
 	import { onMount } from 'svelte';
+	import { STEM_WAVE_ROW_MAX } from '$lib/components/rb/wave/stem-waveform-ui';
 	import '$lib/rb/theme.css';
+	import '$lib/rb/perf-layout.css';
 	import AutoPlayStallBanner from '$lib/components/rb/AutoPlayStallBanner.svelte';
+	import ReplayTakeoverBar from '$lib/components/rb/ReplayTakeoverBar.svelte';
+	import MidiFirstRunPrompt from '$lib/components/rb/midi/MidiFirstRunPrompt.svelte';
+	import HotkeysHintPill from '$lib/components/rb/hotkeys/HotkeysHintPill.svelte';
 	import TabLeaderBanner from '$lib/components/rb/TabLeaderBanner.svelte';
 	import BrowserPanel from '$lib/components/rb/BrowserPanel.svelte';
-	import EnrichCard from '$lib/components/rb/EnrichCard.svelte';
-	import CommandBar from '$lib/components/rb/CommandBar.svelte';
+	import { cmdkV2Enabled } from '$lib/rb/cmdk-flag';
+	import { cmdkBrowser, publishCmdkBrowser } from '$lib/rb/cmdk-browser-source.svelte';
 	import Deck from '$lib/components/rb/Deck.svelte';
 	import EqOverlay from '$lib/components/rb/EqOverlay.svelte';
 	import IngestDropModal from '$lib/components/rb/IngestDropModal.svelte';
+	import SampleHelperModal from '$lib/components/rb/SampleHelperModal.svelte';
 	import Mixer from '$lib/components/rb/Mixer.svelte';
+	import SkipLink from '$lib/components/rb/SkipLink.svelte';
 	import QuickDrawMenuLoader from '$lib/components/rb/QuickDrawMenuLoader.svelte';
+	import TrackLoadResetPanelLoader from '$lib/components/rb/TrackLoadResetPanelLoader.svelte';
 	import RescueRestoreProgress from '$lib/components/rb/RescueRestoreProgress.svelte';
 	import ReloadResumeBanner from '$lib/components/rb/ReloadResumeBanner.svelte';
 	import RustEngineBadge from '$lib/components/rb/RustEngineBadge.svelte';
 	import TopBar from '$lib/components/rb/TopBar.svelte';
-	// The STAGE overlay is mounted by the root layout from a lazy chunk (see
-	// stage-overlay-loader.ts). The top bar's Stage button lives here, so this
-	// route takes the chunk with its own first paint: the first press never
-	// waits on a fetch, and the bundle budget charges the chunk to the surface
-	// that downloads it (performance) rather than to other-lazy.
-	import '$lib/components/lyrics/StageOverlay.svelte';
-	import WaveformStack from '$lib/components/rb/WaveformStack.svelte';
-	import { engine, getDeckState, mixerState } from '$lib/rb/audio-engine.svelte';
-	import { readMasterWriteRevision } from '$lib/player/state.svelte';
-	import { installPerformanceBrowserIpc } from '$lib/rb/performance-ipc.svelte';
-	import { installPerformanceSessionRestore } from '$lib/rb/performance-session.svelte';
+	import LinkTopBarControl from '$lib/components/rb/link/LinkTopBarControl.svelte';
+	import { installSelectorDebugHandle, selId, selectorNode } from '$lib/keyboard/selector-register';
+	import SelectorRing from '$lib/components/keyboard/SelectorRing.svelte';
+	import { prefetchStageOverlay } from '$lib/components/lyrics/stage-overlay-loader';
+	import { TOAST_DEFAULT_MS, pushToast, toasts } from '$lib/stores.svelte';
+	import PerfViewArea from '$lib/components/rb/PerfViewArea.svelte';
+	import { engine, getDeckState } from '$lib/rb/audio-engine.svelte';
+	import {
+		claimPerformanceMount,
+		currentPerformanceMount,
+		dispatchPerformanceCommand,
+		installPerformanceBrowserIpc,
+		retirePerformanceBrowserIpc,
+		runPerformanceCommandFromUi
+	} from '$lib/rb/performance-ipc.svelte';
+	import { replayTakeOver } from '$lib/rb/set-replay.svelte';
+	import { replayTakeover } from '$lib/rb/set-replay-takeover.svelte';
+	import { installLiveReplayFromSearch, replayLive } from '$lib/rb/set-replay-live.svelte';
+	import { formatClock } from '$lib/sets/replay-bundle';
+	import { flushPerformanceSessionSnapshot, installPerformanceSessionRestore } from '$lib/rb/performance-session.svelte';
 	import { installRescueRingWriter } from '$lib/rb/rescue-ring-writer.svelte';
 	import { runPerformanceRescueAutoRestore } from '$lib/rb/rescue-restore.svelte';
-	import { installDeckLayoutHotkeys } from '$lib/rb/deck-layout-hotkeys';
+	import {
+		installDeckLayoutHotkeys,
+		lessMockVariantFromSearch,
+		installLargeLibraryHotkey,
+		largeLibrary,
+		mixerColumnPx
+	} from '$lib/rb/deck-layout-hotkeys';
 	import { installMixerPerformanceListeners } from '$lib/rb/mixer-performance-listeners';
-	import { hydratePerformanceFeedback } from '$lib/rb/vibe.svelte';
+	import { hydratePerformanceFeedback } from '$lib/rb/performance-feedback';
 	import { installPerformanceHotkeys } from '$lib/rb/performance-hotkeys';
+	import { installKeyboardKeymapRuntime } from '$lib/keyboard/keymap-runtime.svelte';
 	import { installPreviewSpaceStop } from '$lib/player/preview-space-stop';
 	import { previewCue, stopPreviewCue } from '$lib/player/preview-cue.svelte';
 	import { installPlaylistHistoryHotkeys } from '$lib/rb/playlist-history-hotkeys';
@@ -50,13 +93,38 @@
 		isOptRevealActive,
 		isTechModeActive
 	} from '$lib/rb/technically-working.svelte';
-	import { uiPrefs } from '$lib/rb/prefs.svelte';
+	import { effectivePerformanceLayout } from '$lib/rb/skin-layout';
+	import { perfViewCollapsesWavestack } from '$lib/rb/view-registry';
+	import {
+		uiPrefs
+	} from '$lib/rb/prefs.svelte';
+	import { isCompactDecksActive } from '$lib/rb/compact-decks-auto.svelte';
+	import {
+		MIXER_COLUMN_ART_PX,
+		librarySongCapacity,
+		noteHiddenWaveRowPx
+	} from '$lib/rb/library-song-capacity.svelte';
 	import { installAutoPlay } from '$lib/rb/auto-play.svelte';
-	import { armAutoPlayNext, cancelAutoPlayNext } from '$lib/rb/auto-play-next.svelte';
-	import { registerAutoPlayNextController } from '$lib/rb/performance-ipc.svelte';
+	import { startDeckEffects } from '$lib/rb/deck-effects.svelte';
+	import { decideAutoPlayNow } from '$lib/rb/auto-play-early.svelte';
+	import {
+		armAutoPlayNext,
+		cancelAutoPlayNext,
+		installAutoPlayNextPrepare,
+		registerAutoPlayNextPlanRunner,
+		setAutoPlayNextIntent
+	} from '$lib/rb/auto-play-next.svelte';
+	import { executeAgentOrder, readAgentPlanMirror } from '$lib/rb/agent-orders';
+	import { registerAutoPlayNextController, registerPerformanceLinkController } from '$lib/rb/performance-ipc.svelte';
+	import { installLinkFeatures } from '$lib/rb/link/link-features';
+	import { linkEnginePort } from '$lib/rb/engine-tempo-trim';
 	import { installDeckObserverEmitter } from '$lib/sets/deck-observer-install';
+	import { retireSetAutoRecSession } from '$lib/sets/auto-rec';
+	import { installControlEventCapture } from '$lib/sets/control-event-install';
 	import { installPlayCounter } from '$lib/plays/play-counter';
-	import { installUiMirror } from '$lib/rb/ui-mirror';
+	import { performanceContextFromSearch } from '$lib/rb/app-mode';
+	import { installUiMirror, MIRROR_CLIENT_ID } from '$lib/rb/ui-mirror';
+	import { bootScheduler } from '$lib/rb/boot-scheduler';
 	import { installTabLeadership } from '$lib/rb/tab-leadership.svelte';
 	import {
 		installDemotionSilencer,
@@ -64,13 +132,15 @@
 		installLeaderOnlyRestore,
 		silenceDemotedTab
 	} from '$lib/rb/leader-only-writers';
-	import { confirmedLeadership } from '$lib/rb/tab-leadership';
+	import { confirmedLeadership, whileLeader } from '$lib/rb/tab-leadership';
+	import { bindNextUpLeadership } from '$lib/rb/autoplay-next-up-lazy';
 	import { applyDesktopPassthrough } from '$lib/rb/desktop-passthrough';
-	import { createGigTeardownActions, noteGigRuntimeMounted } from '$lib/rb/library-mode-runtime';
+	import { installLibraryModeProbe, libraryRescueHold, noteGigRuntimeMounted } from '$lib/rb/library-mode-runtime';
+	import { createPerformanceRouteTeardown } from '$lib/rb/performance-route-teardown';
 	import {
-		createFailClosedPerformanceTeardown,
-		type PerformanceTeardownFailurePhase
-	} from '$lib/rb/performance-route-teardown';
+		performanceToastAnnouncement,
+		syncPerformanceToastAnnouncements
+	} from '$lib/rb/toasts.svelte';
 
 	/**
 	 * The deck id, declared inline rather than imported.
@@ -95,14 +165,118 @@
 	};
 
 	let { disposeOnUnmount = true }: { disposeOnUnmount?: boolean } = $props();
+
+	// PERFMODE-16116: where this Gig is being left for; a backstage page keeps the room playing.
+	let exitDestination: string | null = null;
+	// GIGLEAVE-16473: "keep the set playing" parks the engine wherever the app goes.
+	let exitKeepPlaying = false;
+	beforeNavigate((navigation) => {
+		const to = navigation.type === 'leave' ? null : (navigation.to?.url ?? null);
+		const decision = takeGigLeaveDecision();
+		// GIGLEAVE-16473: a playing set is never stopped by a navigation the DJ has not confirmed.
+		if (decision === null && disposeOnUnmount && to !== null && gigLeaveNeedsConfirm(to.pathname, _anyDeckPlaying())) {
+			navigation.cancel();
+			// Back/Forward replay their own history step, so confirming never pushes a new entry.
+			const delta = navigation.type === 'popstate' ? (navigation.delta ?? null) : null;
+			openGigLeaveConfirm(planGigLeave(to, libraryGraceMsFromSearch(location.search)), (href) => {
+				if (delta !== null && delta !== 0) {
+					history.go(delta);
+					return;
+				}
+				goto(href).catch((error: unknown) => pushToast(`Could not leave Gig for ${href}: ${String(error)}`, 'error'));
+			});
+			return;
+		}
+		exitDestination = to?.pathname ?? null;
+		exitKeepPlaying = decision === 'keep';
+		// PERFMODE-16122: the snapshot is the kept config a later return restores; write it
+		// now, while the URL is still /performance (the writer is throttled to 10 s).
+		flushPerformanceSessionSnapshot();
+	});
 	// CMDK-01..03: the Cmd-K bar reads the browser's open playlist and loads
 	// through its deck-load path.
 	let browserPanel = $state<BrowserPanel | undefined>(undefined);
+	/* PGMIX-7692b under TOPVIEW-01: the waveform row height the current view
+	 * collapses, so the mixer art counts library rows as in waveform view. */
+	let hiddenWaveRowPx = $state(0);
+	let sampleHelperOpen = $state(false);
+	$effect(() => {
+		noteHiddenWaveRowPx(hiddenWaveRowPx);
+	});
+	$effect(() => {
+		return () => noteHiddenWaveRowPx(0);
+	});
+	$effect(() => {
+		syncPerformanceToastAnnouncements(toasts);
+	});
+	// CMDK-9467: the v2 bar mounts from the root layout (lazy chunk). This route
+	// publishes its browser panel and keeps the shipped v1 bar until the host lands.
+	// #11466: the v1 bar, the enrich pill and the edge sampler overlay load on
+	// demand, so none of them is charged to this route's first paint.
+	let CommandBarV1 = $state<
+		typeof import('$lib/components/rb/CommandBar.svelte').default | null
+	>(null);
+	let commandBarV1Requested = false;
+	let EnrichCard = $state<typeof import('$lib/components/rb/EnrichCard.svelte').default | null>(
+		null
+	);
+	let EdgeSamplerOverlay = $state<
+		typeof import('$lib/components/rb/sampler/EdgeSamplerOverlay.svelte').default | null
+	>(null);
+	$effect(() => {
+		const panel = browserPanel;
+		if (!panel) return undefined;
+		return publishCmdkBrowser(panel);
+	});
+	$effect(() => {
+		if (commandBarV1Requested) return;
+		if (cmdkV2Enabled() && cmdkBrowser.hostMounted) return;
+		commandBarV1Requested = true;
+		void import('$lib/components/rb/CommandBar.svelte').then(
+			(mod) => {
+				CommandBarV1 = mod.default;
+			},
+			(error: unknown) => {
+				console.warn('[cmdk] v1 bar failed to load', error);
+			}
+		);
+	});
+
+	function _reportStageOverlayLoadFailure(error: unknown): void {
+		const message = error instanceof Error ? error.message : String(error);
+		pushToast(
+			`Stage view failed to load: ${message}. Reload the page to retry.`,
+			'error',
+			TOAST_DEFAULT_MS,
+			error
+		);
+	}
+
+	// LAUNCH-MON16: the edge sampler's first slot listing is heavy first-use work
+	// (it slowed the boot index by up to a minute on silver), so it waits until
+	// the launch screen and the start menu are gone, never behind them.
+	$effect(() => {
+		if (!uiPrefs.sampler_enabled || EdgeSamplerOverlay !== null) return;
+		if (!bootSurfacesClear()) return;
+		noteLaunchMilestone('sampler', 'pending');
+		void import('$lib/components/rb/sampler/EdgeSamplerOverlay.svelte').then((mod) => {
+			EdgeSamplerOverlay = mod.default;
+		});
+	});
 
 	const techActive = $derived(isTechModeActive());
 	const animate = $derived(uiPrefs.technically_working_animate);
+	/** SKINLAYOUT-10489: the skin's performance preset (skin-layout.ts); deck-grid on every skin but practice-ddj-flx4 (replica-desk, #10271);
+	 * the route mounts nothing different for replica-desk until #9646.
+	 * The layout_override pref (#10199) wins over the skin default when it is not 'auto'. */
+	const perfLayout = $derived(
+		effectivePerformanceLayout(uiPrefs.layout_override.performance, uiPrefs.ui_skin)
+	);
 	/** Pin 862cd3: MORE/LESS two-deck performance layout. */
-	const deckLayoutLess = $derived(uiPrefs.deck_layout === 'less');
+	// SKINLAYOUT-10207: library-first ignores deck_layout and always shows two decks.
+	const deckLayoutLess = $derived(uiPrefs.deck_layout === 'less' || perfLayout === 'library-first');
+	/** LESSV-15737: the owner's pick between three candidate LESS layouts (?less=a|b|c). */
+	const lessMock = lessMockVariantFromSearch(globalThis.location?.search ?? '');
 	const showStemWaveforms = $derived(uiPrefs.show_stems);
 	const deckLayoutDurationMs = $derived(
 		uiPrefs.deck_layout_animate ? uiPrefs.deck_layout_duration_ms : 0
@@ -115,10 +289,6 @@
 
 	// Tech mode makes html/body transparent too (see desktop-passthrough.ts).
 	$effect(() => applyDesktopPassthrough(techActive));
-
-	function _reportTeardownError(phase: PerformanceTeardownFailurePhase, error: unknown): void {
-		console.error(`performance unmount ${phase} failed`, error);
-	}
 
 	/**
 	 * Bug #31: silence THIS tab after another tab or browser took control. Local
@@ -135,26 +305,57 @@
 		});
 	}
 
-	async function _gracefulStopForUnmount(): Promise<void> {
-		for (const deckId of [1, 2, 3, 4] as const) {
-			if (getDeckState(deckId).playing) {
-				await engine.pause(deckId);
-			}
-		}
+	function _anyDeckPlaying(): boolean {
+		return ([1, 2, 3, 4] as const).some((deck) => getDeckState(deck).playing);
+	}
+
+	function _readCarryDeck(deck: DeckId): CarryDeckRead {
+		const state = getDeckState(deck);
+		return {
+			stable_id: state.stable_id,
+			playing: state.playing,
+			is_master: state.is_master,
+			position_ms: state.position_ms,
+			duration_ms: state.duration_ms,
+			title: state.title
+		};
+	}
+
+	function _reportCarryError(message: string): void {
+		console.error(message);
+		pushToast(message, 'error');
+	}
+
+	/** PERFMODE-16122: once the decks are back, the carried track picks up where Library has it. */
+	function _carryBack(reclaim: ReturnType<typeof reclaimGig>): void {
+		if (reclaim.kind === 'none' || reclaim.carry === null) return;
+		const carry = reclaim.carry;
+		void carryBackToGig(carry, carryPlaybackFor(carry.stable_id), {
+			read: _readCarryDeck,
+			pause: (deck) => engine.pause(deck),
+			dispatch: (step) => dispatchPerformanceCommand(step),
+			reportError: _reportCarryError,
+			now: () => performance.now(),
+			sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+		}).catch((error: unknown) => _reportCarryError(`Could not pick the track back up on deck ${carry.deck} (${String(error)})`));
 	}
 
 	onMount(() => {
-		noteGigRuntimeMounted();
-		const beginTeardown = createFailClosedPerformanceTeardown({
-			...createGigTeardownActions({
-				readMaster: () => mixerState.master,
-				readMasterWriteRevision,
-				setMaster: (value) => engine.setMaster(value),
-				disposeEngine: () => engine.dispose()
-			}),
-			gracefulStop: _gracefulStopForUnmount,
-			reportError: _reportTeardownError
+		prefetchStageOverlay(_reportStageOverlayLoadFailure);
+		bootScheduler.defer('performance:enrich-card', () => {
+			void import('$lib/components/rb/EnrichCard.svelte').then((mod) => {
+				EnrichCard = mod.default;
+			});
 		});
+		// PERFMODE-16122: what the last exit left (a held engine, or a kept config to restore).
+		const reclaim = reclaimGig();
+		const libraryGraceMs = libraryGraceMsFromSearch(location.search);
+		noteGigRuntimeMounted();
+		installSelectorDebugHandle();
+		// Claimed before any await: a remount that has not finished hydrating must already
+		// count as the engine's owner, or this page's deferred teardown disposes it underneath.
+		const mountGeneration = claimPerformanceMount();
+		const beginTeardown = createPerformanceRouteTeardown();
 		// Pin (review thread, #1119): the IPC's `version` flips to 1 the
 		// instant it is installed, and a browser-driven test/agent treats that
 		// as "safe to query" - see performance-feedback-browser.spec.ts's
@@ -164,8 +365,11 @@
 		// OR failure - a failed hydrate is genuinely "nothing recorded", not a
 		// reason to leave `window.musicDjToolsPerformance` unset forever).
 	let uninstallIpc: (() => void) | null = null;
+	let mirrorClosed: Promise<void> = Promise.resolve();
 		let uninstallLeaderRestore: (() => void) | null = null;
 		let unmounted = false;
+		let resolveRestoreSettled: () => void = () => {};
+		const restoreSettled = new Promise<void>((resolve) => (resolveRestoreSettled = resolve));
 		// AGENT-18: one leader tab per engine. Followers are pure viewers: no
 		// deck restore, no session/rescue/play/set writers (leader-only-writers.ts).
 		const tabLeadership = installTabLeadership();
@@ -181,11 +385,19 @@
 			uninstallIpc = installPerformanceBrowserIpc();
 			uninstallLeaderRestore = installLeaderOnlyRestore({
 				leadership: leaderGate,
+				preserveLiveEngineOnArrival: reclaim.kind === 'live',
 				runRescueAutoRestore: () => runPerformanceRescueAutoRestore(),
+				libraryRescueHold,
 				installSessionRestore: (restoreOpts) =>
 					installPerformanceSessionRestore({
 						replaceState: (url) => replaceState(url, {}),
 						...restoreOpts,
+						restoreKeptConfig: reclaim.kind === 'restore',
+						onDeckRestoreSettled: () => {
+							restoreOpts.onDeckRestoreSettled?.();
+							resolveRestoreSettled();
+							_carryBack(reclaim);
+						},
 						autoPlayEnabled: () => uiPrefs.auto_play_enabled
 					}),
 				installRescueRingWriter: () => {
@@ -204,14 +416,48 @@
 			isPreviewPlaying: () => previewCue.playing,
 			stopPreview: stopPreviewCue
 		});
+		const uninstallKeyboardKeymap = installKeyboardKeymapRuntime();
 		const uninstallHotkeys = installPerformanceHotkeys();
 		const uninstallHistoryHotkeys = installPlaylistHistoryHotkeys();
 		const uninstallDeckLayoutHotkeys = installDeckLayoutHotkeys();
+		const uninstallLargeLibraryHotkey = installLargeLibraryHotkey(() => {
+			void runPerformanceCommandFromUi({ type: 'toggle_large_library' });
+		});
 		const uninstallTechHotkeys = installTechnicallyWorkingHotkeys();
 		const uninstallAutoPlay = installAutoPlay();
+		const stopDeckEffects = startDeckEffects();
+		const uninstallAutoPlayNextPrepare = installAutoPlayNextPrepare();
+		const unregisterAutoPlayNextPlans = registerAutoPlayNextPlanRunner({
+			schedule: async (plan) => {
+				const { steps } = await executeAgentOrder({ kind: 'plan', payload: plan });
+				return { failed: steps[0]?.status === 'failed' ? (steps[0].error ?? 'the plan was refused') : null };
+			},
+			abort: async (planId) => {
+				const { steps } = await executeAgentOrder({ kind: 'plan_amend', payload: { id: planId, action: 'abort' } });
+				if (steps[0]?.status === 'failed') throw new Error(`plan ${planId} abort refused: ${steps[0].error ?? 'no reason'}`);
+			},
+			status: () => readAgentPlanMirror()
+		});
 		const unregisterAutoPlayNext = registerAutoPlayNextController({
 			arm: armAutoPlayNext,
-			cancel: cancelAutoPlayNext
+			cancel: cancelAutoPlayNext,
+			decideNow: decideAutoPlayNow,
+			setIntent: setAutoPlayNextIntent
+		});
+		// LINK-10/11, LINK-20..23, B2BBOOTH: B2B Link and the shared booth, behind the
+		// link.tempo_sync and b2b.shared_booth flags; they refuse with the reason until those are on.
+		const uninstallLinkFeatures = installLinkFeatures({
+			dispatch: dispatchPerformanceCommand,
+			registerController: registerPerformanceLinkController,
+			linkEngine: {
+				...linkEnginePort,
+				play: (deck, atContextSec) => engine.play(deck, undefined, atContextSec),
+				pause: (deck) => engine.pause(deck),
+				// LINK-114: a BAR-mode deck joins the Link bar by a phase-keeping beat jump.
+				beatJump: (deck, beats) => engine.beatJump(deck, beats),
+				// LINK-115: an armed Link play on a gridless track waits for its analysis grid.
+				requestBeatGrid: (deck) => console.warn(`[link] CH${deck} has no beat grid yet; its Link start waits for analysis`)
+			}
 		});
 		// The set recorder's own-deck source is push-fed: nothing server-side
 		// can see these decks, so this is what makes REC record an Open DJ set.
@@ -223,30 +469,84 @@
 		const uninstallLeaderEventWriters = installLeaderOnlyEventWriters({
 			leadership: leaderGate,
 			installDeckObserver: () => installDeckObserverEmitter(),
-			installPlayCounter: () => installPlayCounter()
+			// PERFMODE-16456: a play heard in Practice is not a gig play.
+			installPlayCounter: () =>
+				installPlayCounter({
+					counts: () => performanceContextFromSearch(window.location.search) === 'gig'
+				})
 		});
+		const uninstallControlEventCapture = whileLeader(leaderGate, () =>
+			installControlEventCapture()
+		);
+		// SETREC-17109: ?replay=<session or bundle> replays a recorded set on the real decks (flag sets.replay_live),
+		// once THIS mount's session restore has settled.
+		const uninstallLiveReplay = whileLeader(leaderGate, () =>
+			installLiveReplayFromSearch(location.search, restoreSettled)
+		);
 		const uninstallUiMirror = installUiMirror(tabLeadership.leadership);
+		// NATIVE-5886: the engine's one next-up list is the confirmed leader's to write.
+		const unbindNextUp = bindNextUpLeadership(leaderGate, MIRROR_CLIENT_ID);
 		const uninstallMixerListeners = installMixerPerformanceListeners();
 		return () => {
 			unmounted = true;
+			retireSetAutoRecSession();
 			try {
 				uninstallMixerListeners();
-				uninstallUiMirror();
+				mirrorClosed = uninstallUiMirror();
 				uninstallLeaderEventWriters();
+				uninstallControlEventCapture();
+				uninstallLiveReplay();
+				unbindNextUp();
 				cancelAutoPlayNext();
 				unregisterAutoPlayNext();
+				uninstallLinkFeatures();
+				unregisterAutoPlayNextPlans();
+				uninstallAutoPlayNextPrepare();
+				stopDeckEffects();
 				uninstallAutoPlay();
 				uninstallTechHotkeys();
 				uninstallDeckLayoutHotkeys();
+				uninstallLargeLibraryHotkey();
 				uninstallHistoryHotkeys();
+				uninstallKeyboardKeymap();
 				uninstallHotkeys();
 				uninstallPreviewSpaceStop();
 				uninstallDemotionSilencer();
 				uninstallLeaderRestore?.();
-				uninstallIpc?.();
+				// I18: the remote speaker's peers sit outside the audio graph; they close with the route.
+				closeRouteOwnedLinks();
+				// The command channel stays up until the plan runner has cancelled any launch it fired.
+				const ipcUninstall = uninstallIpc;
+				// A remount may take the install over before this cleanup runs.
+				retirePerformanceBrowserIpc();
+				void mirrorClosed.finally(() => ipcUninstall?.());
 				tabLeadership.dispose();
 			} finally {
-				if (disposeOnUnmount) void beginTeardown();
+				// The plan runner disposes asynchronously and may still cancel an armed launch on the engine, so teardown waits for it.
+				// A remount has taken the shared engine over, so this page's teardown must not dispose it underneath the new mount.
+				// PERFMODE-16116: a backstage destination parks the teardown; the room keeps playing.
+				installLibraryModeProbe();
+				dropGigLeaveConfirm();
+				if (disposeOnUnmount)
+					leaveGig(
+						exitDestination,
+						createGigExitPlan(
+							{
+								read: _readCarryDeck,
+								pause: (deck) => engine.pause(deck),
+								reportError: _reportCarryError,
+								handOver: handOverMasterToLightPlayer
+							},
+							() => {
+								void mirrorClosed.finally(() => {
+									if (currentPerformanceMount() === mountGeneration) void beginTeardown();
+								});
+							},
+							libraryGraceMs
+						),
+						undefined,
+						exitKeepPlaying
+					);
 			}
 		};
 	});
@@ -258,10 +558,18 @@
 
 <div
 	class="perf-root"
-	style={`--rb-deck-layout-duration: ${deckLayoutDurationMs}ms`}
+	data-layout={perfLayout}
+	data-layout-variant={perfLayout === 'library-first' ? uiPrefs.layout_variant_library_first : undefined}
+	style={`--rb-deck-layout-duration: ${deckLayoutDurationMs}ms; --rb-stem-rows: ${STEM_WAVE_ROW_MAX}; --mixer-col-art-extra: ${librarySongCapacity.showMixerColumnArt ? MIXER_COLUMN_ART_PX : 0}px`}
 	class:tw-active={techActive}
 	class:tw-no-animate={!animate}
 	class:deck-layout-less={deckLayoutLess}
+	data-less-mock={deckLayoutLess && lessMock !== null ? lessMock : undefined}
+	class:large-library={largeLibrary.on}
+	class:rb-compact-decks={isCompactDecksActive()}
+	class:perf-view-list={perfViewCollapsesWavestack(uiPrefs.perf_view)}
+	class:pads-hidden={!uiPrefs.show_pads}
+	class:sampler-gutter={uiPrefs.sampler_enabled}
 	class:show-stem-waveforms={showStemWaveforms}
 	class:tw-top-visible={isEdgeVisible('top', deckIsLoaded)}
 	class:tw-left-visible={isEdgeVisible('left', deckIsLoaded)}
@@ -278,20 +586,84 @@
 	class:tw-wave3-visible={deckWaveformVisible(3)}
 	class:tw-wave4-visible={deckWaveformVisible(4)}
 >
-	<IngestDropModal />
-	<TopBar />
+	<SkipLink />
+	{#if performanceToastAnnouncement.current}
+		<div
+			class="perf-toast-a11y"
+			role={performanceToastAnnouncement.current.role}
+			aria-live={performanceToastAnnouncement.current.ariaLive}
+			data-performance-toast-status={performanceToastAnnouncement.current.status}
+			data-performance-toast-id={performanceToastAnnouncement.current.logId}
+		>
+			{performanceToastAnnouncement.current.message}
+		</div>
+	{/if}
+	<IngestDropModal onYoutubeLink={() => (sampleHelperOpen = true)} />
+	<SampleHelperModal bind:open={sampleHelperOpen} />
+	<!-- K4 (#9372): keyboard selector focus ring; W A S D / E / Q show it (#9395), Esc hides it. -->
+	<SelectorRing />
+	<div
+		class="sel-node"
+		role="region"
+		aria-label="Top bar"
+		use:selectorNode={{ id: selId.section('topbar'), kind: 'section', enabled: true }}>
+		<TopBar>
+			{#snippet enrich()}
+				{#if EnrichCard}
+					<EnrichCard />
+				{/if}
+			{/snippet}
+			{#snippet linkControl(inert, onPanelOpen)}
+				<LinkTopBarControl send={runPerformanceCommandFromUi} {inert} {onPanelOpen} />
+			{/snippet}
+		</TopBar>
+	</div>
 	<RescueRestoreProgress />
+	{#if gigLeave.pending}
+		<GigLeaveModal
+			pending={gigLeave.pending}
+			onChoose={(choice) => void runPerformanceCommandFromUi({ type: 'gig_leave_choose', choice })}
+		/>
+	{/if}
 	<!-- PLAY-08: fixed-position, outside the grid, so a mid-set AutoPlay stop
 	     cannot reflow the decks while it explains itself. -->
 	<AutoPlayStallBanner />
+	{#if replayTakeover.active}
+		<ReplayTakeoverBar
+			live={Object.values(replayTakeover.live)}
+			takenOverAll={replayTakeover.taken_over_all}
+			clock={replayLive.running ? `${formatClock(replayLive.t)} / ${formatClock(replayLive.duration_s)}` : null}
+			problem={replayLive.error}
+			onTakeOverAll={() => {
+				try {
+					replayTakeOver('all', 'user');
+				} catch (error) {
+					console.error(error);
+				}
+			}}
+		/>
+	{/if}
+	<MidiFirstRunPrompt />
+	<HotkeysHintPill />
 	<!-- RESCUE-07: a reload that stopped playing decks says so and offers a one-click resume. -->
 	<ReloadResumeBanner />
 	<TabLeaderBanner />
-	<!-- ENRICH-01: fixed bottom-right, outside the grid, so it never reflows the decks. -->
-	<EnrichCard />
+	<!-- ENRICH-01: the enrich pill renders inside the top bar (the `enrich` snippet above), in flow. -->
 	<RustEngineBadge />
-	<WaveformStack />
-	<div class="deck-area">
+	<div
+		class="sel-node"
+		role="region"
+		aria-label="Waveforms"
+		use:selectorNode={{ id: selId.section('waveforms'), kind: 'section', enabled: true }}>
+		<PerfViewArea view={uiPrefs.perf_view} lessLayout={deckLayoutLess} />
+	</div>
+	<div class="wavestack-hidden-sizer" aria-hidden="true" bind:clientHeight={hiddenWaveRowPx}></div>
+	<div
+		class="deck-area"
+		role="region"
+		aria-label="Decks"
+		use:selectorNode={{ id: selId.section('decks'), kind: 'section', enabled: true }}
+		style:--rb-mixer-w={`${mixerColumnPx(uiPrefs.mixer_stems)}px`}>
 		<div class="deck-col">
 			<Deck deckId={1} />
 			<Deck deckId={3} />
@@ -302,9 +674,16 @@
 			<Deck deckId={4} />
 		</div>
 	</div>
-	<BrowserPanel bind:this={browserPanel} />
-	{#if browserPanel}
-		<CommandBar
+	<div
+		id="perf-library"
+		class="sel-node"
+		role="region"
+		aria-label="Library"
+		use:selectorNode={{ id: selId.section('library'), kind: 'section', enabled: true }}>
+		<BrowserPanel bind:this={browserPanel} />
+	</div>
+	{#if browserPanel && CommandBarV1 && !(cmdkV2Enabled() && cmdkBrowser.hostMounted)}
+		<CommandBarV1
 			rows={browserPanel.commandBarRows()}
 			playlistTitle={browserPanel.commandBarTitle()}
 			load={browserPanel.commandBarLoad}
@@ -312,12 +691,31 @@
 		/>
 	{/if}
 	<QuickDrawMenuLoader />
+	<TrackLoadResetPanelLoader />
 	{#if eqRaised}
 		<EqOverlay />
+	{/if}
+	{#if EdgeSamplerOverlay}
+		<EdgeSamplerOverlay />
 	{/if}
 </div>
 
 <style>
+	.perf-toast-a11y {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+	/* #9397: selector-node wrappers stay out of grid/flex layout. */
+	:global(.sel-node) {
+		display: contents;
+	}
 	/* Fixed to the viewport so the clone owns the whole window regardless of
 	 * any surrounding document flow. */
 	/* Toggled on document.documentElement/body by the $effect above - app.css
@@ -328,9 +726,19 @@
 		background: transparent;
 	}
 
+	/* Edge sampler (spec 7.4): inset the grid visually without shrinking the
+	 * fixed root's hit target, which left 3px body strips (#13523). */
+	.perf-root.sampler-gutter {
+		padding-left: 3px;
+		padding-right: 3px;
+		box-sizing: border-box;
+	}
+
 	.perf-root {
 		position: fixed;
 		inset: 0;
+		/* OJ3: a docked OJ panel takes its own column; 0 when undocked or closed. */
+		right: var(--assistant-docked-width, 0px);
 		display: grid;
 		grid-template-areas:
 			'topbar'
@@ -422,13 +830,15 @@
 		 * and channel-strip-less-floor.test.mjs's MORE test pins
 		 * deckFloorPx >= the real mixer requirement; both must hold against
 		 * whichever number is actually larger. */
+		--rb-wavestack-row: calc(4 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)) * var(--rb-wavestack-shown, 1));
 		grid-template-rows:
 			var(--rb-topbar-h)
-			calc(4 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)))
+			var(--rb-wavestack-row)
 			minmax(
 				497px,
 				min(
-					500px,
+					/* Pin a00900579b7b: 0px until the library can fit more than 20 songs. */
+					calc(500px + var(--mixer-col-art-extra, 0px)),
 					calc(
 						100vh - var(--rb-topbar-h) -
 							4 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)) -
@@ -437,18 +847,40 @@
 				)
 			)
 			minmax(0, 1fr);
-		/* MIXUX-09: shared deck/mixer hover chrome while deckHoverUi is active. */
-		--rb-deck-hover-inset: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-		--rb-deck-hover-bg: color-mix(
-			in srgb,
-			rgba(255, 255, 255, 0.1) 40%,
-			var(--rb-panel-raised, #1a1e25)
-		);
-		overflow: hidden;
+		/* MIXUX-09 / DECKUX-5917: the deck hover link is one static 3px accent
+		 * tick on each linked panel's leading edge (left of the deck, waveform
+		 * row and library row; top of the mixer column). No fill, ring or motion. */
+		--rb-deck-link-tick: inset 3px 0 0 var(--rb-accent, #49c8ff);
+		--rb-deck-link-tick-top: inset 0 3px 0 var(--rb-accent, #49c8ff);
+		/* clip, not hidden: a focused control past the bottom must not scroll
+		 * the fixed root and slide the top bar out of the window. */
+		overflow: clip;
 	}
 
+	/* Stem mini waveforms: one reserved row per stem the wave row draws
+	 * (--rb-stem-rows is STEM_WAVE_ROW_MAX, set inline), and each stem row
+	 * shrinks between 0 and 12px so the topbar, the stem-grown wavestack,
+	 * the deck floor and the library's 1280x800 share (103px, LIBUX-01 note
+	 * above) fit the window. The floor is 0, not a readable minimum: on a
+	 * window too short for four decks with stems, the stems give way before
+	 * the decks or mixer are clipped (LESS keeps them at 12px from 800px). The wave row reads the same
+	 * --rb-stemwave-stack-extra, so the stack can never be taller than its
+	 * track and paint over the decks and mixer (was a fixed 3 rows against 5
+	 * drawn: 24px per loaded row over the deck row). */
 	.perf-root.show-stem-waveforms {
-		--rb-stemwave-stack-extra: calc(3 * var(--rb-stemwave-h));
+		--rb-stemwave-h: clamp(
+			0px,
+			calc((100vh - var(--rb-topbar-h) - 497px - 4 * var(--rb-waverow-h) - 103px) / (4 * var(--rb-stem-rows))),
+			12px
+		);
+		--rb-stemwave-stack-extra: calc(var(--rb-stem-rows) * var(--rb-stemwave-h));
+	}
+	.perf-root.deck-layout-less.show-stem-waveforms {
+		--rb-stemwave-h: clamp(
+			0px,
+			calc((100vh - var(--rb-topbar-h) - 249px - 2 * var(--rb-waverow-h) - 103px) / (2 * var(--rb-stem-rows))),
+			12px
+		);
 	}
 
 	/* Pin 862cd3 LESS mode: decks 3/4 collapse to 0 height in place (both
@@ -461,9 +893,9 @@
 	 * hid deck 3/4 chrome but the library gained no vertical space.
 	 * Wavestack: 2 waverows instead of 4 (only decks 1/2 are ever shown).
 	 *
-	 * Deck area / mixer row - LESSV-01: deck heights in LESS match MORE, and
-	 * only the central mixer is re-arranged to keep everything fitting
-	 * vertically. So this row is sized
+	 * Deck area / mixer row - LESSV-01 (the maintainer, Tue 6 Oct 2026): "The deck
+	 * heights should be the same as for MORE. Only the central mixer needs
+	 * re-arranging to keep it all fitting vertically." So this row is sized
 	 * from MORE's own deck-area expression rather than from the mixer: MORE
 	 * stacks two decks in its row with a 1px gap, so one MORE deck is
 	 * (MORE row - 1px) / 2, and a LESS row of (MORE row + 1px) / 2 leaves deck
@@ -494,7 +926,7 @@
 	 * stop: an uncounted mixer chrome once clipped the fader and its
 	 * ChannelLevelMeter (Sol P1, comment 3963232874), and `.strip-head`'s
 	 * height is the TALLER of `.ch-num` and the R/M `.cal-controls` group
-	 * (issue #1578). R|M is now hidden in LESS only, so the
+	 * (issue #1578). R|M is now hidden in LESS only, at the maintainer's request, so the
 	 * head row in LESS is `.ch-num` alone.
 	 *
 	 * The rendered proof (fader and meter unclipped, FILTER visible, deck 1
@@ -502,9 +934,10 @@
 	 * performance-less-mode-mixer-levels.spec.ts and
 	 * performance-less-view-tidy.spec.ts. */
 	.perf-root.deck-layout-less {
+		--rb-wavestack-row: calc(2 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)) * var(--rb-wavestack-shown, 1));
 		grid-template-rows:
 			var(--rb-topbar-h)
-			calc(2 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)))
+			var(--rb-wavestack-row)
 			minmax(
 				249px,
 				calc(
@@ -517,9 +950,46 @@
 										272px
 								)
 							) + 1px
-						) / 2
+						) / 2 + var(--mixer-col-art-extra, 0px)
 				)
 			)
+			minmax(0, 1fr);
+	}
+
+	/* LESSV-15737 (?less=a|b|c): candidate LESS layouts for the owner to pick, none
+	 * the default. Each only moves space; no control shrinks below its LESS size. */
+	.perf-root.deck-layout-less[data-less-mock='a'] {
+		--rb-waverow-h: 24px;
+	}
+	.perf-root.deck-layout-less[data-less-mock='b'] {
+		grid-template-areas:
+			'topbar'
+			'browser'
+			'wavestack'
+			'deckarea';
+		grid-template-rows:
+			var(--rb-topbar-h)
+			minmax(0, 1fr)
+			var(--rb-wavestack-row)
+			249px;
+	}
+	.perf-root.deck-layout-less[data-less-mock='c'] {
+		--rb-wavestack-row: 0px;
+	}
+	.perf-root.deck-layout-less[data-less-mock='c'] :global(.rb-wavestack) {
+		display: none;
+	}
+
+	/* Issue #9432: right Option's large library. The wavestack shows one row
+	 * per visible deck pair and the deck row sits at the LESS floor, so the
+	 * library row takes the rest of the window. Last so it wins over the
+	 * MORE, LESS and compact rules. */
+	.perf-root.perf-root.large-library {
+		--rb-wavestack-row: calc(2 * var(--rb-waverow-h) * var(--rb-wavestack-shown, 1));
+		grid-template-rows:
+			var(--rb-topbar-h)
+			var(--rb-wavestack-row)
+			249px
 			minmax(0, 1fr);
 	}
 
@@ -545,6 +1015,72 @@
 		}
 	}
 
+	/* LIBUX-11716 Compact decks (4-deck view only). one compact deck needs 223px;
+	 * compact two-deck column needs 447px (header art + strip + main-row 113 +
+	 * stems 16 + padding/gaps 16, with art/strip from compact tokens). Deck-area
+	 * floor F = 452px covers the column and the compact mixer requirement. */
+	.perf-root.rb-compact-decks:not(.deck-layout-less) {
+		grid-template-rows:
+			var(--rb-topbar-h)
+			var(--rb-wavestack-row)
+			minmax(
+				452px,
+				min(
+					calc(452px + var(--mixer-col-art-extra, 0px)),
+					calc(
+						100vh - var(--rb-topbar-h) -
+							4 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)) -
+							272px
+					)
+				)
+			)
+			minmax(0, 1fr);
+	}
+	.perf-root.rb-compact-decks:not(.deck-layout-less) :global(.word-lane) {
+		display: none;
+	}
+
+	/* TOPVIEW-01 List view: no waveforms. Only the wavestack track is
+	 * multiplied by --rb-wavestack-shown (MORE, LESS and the large library), so it collapses to
+	 * 0px and the library's 1fr row takes the height. The deck-area track's
+	 * own expression keeps reading the real --rb-waverow-h and stem extra, so
+	 * the decks and mixer are the same height in every view at every window
+	 * height (Sol P1 4287872592; zeroing the row variables instead let a short
+	 * window's deck track grow toward its 500px ceiling).
+	 * PerfViewArea mounts nothing in this view, so nothing paints the 0px row. */
+	.perf-root.perf-view-list {
+		--rb-wavestack-shown: 0;
+	}
+
+	/* PGMIX-7692b under TOPVIEW-01: as tall as the wavestack track the current
+	 * view collapses (0 in waveform view), from the same row variables as
+	 * that track, so the mixer art trigger counts library rows as in
+	 * waveform view and a view switch cannot toggle the art or resize the
+	 * deck row. Keyed on the List view class, so the wavestack track stays
+	 * the only reader of the shown/hidden multiplier. Absolutely positioned,
+	 * so it takes no grid cell. */
+	.wavestack-hidden-sizer {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 0;
+		height: 0;
+		visibility: hidden;
+		pointer-events: none;
+	}
+	.perf-root.perf-view-list .wavestack-hidden-sizer {
+		height: calc(4 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)));
+	}
+	.perf-root.perf-view-list.deck-layout-less .wavestack-hidden-sizer {
+		height: calc(2 * (var(--rb-waverow-h) + var(--rb-stemwave-stack-extra, 0px)));
+	}
+
+	/* TOPVIEW-04: the top bar's PAD toggle hides every deck's 2x4 hot-cue pad
+	 * bank. The bank's UNDO button and the deck lyric strip stay. */
+	.perf-root.pads-hidden :global(.cue-area > .bank) {
+		display: none;
+	}
+
 	/* !important: the inline style="--rb-deck-layout-duration: ...ms" above
 	 * carries higher precedence than a plain author rule (inline style is
 	 * author-normal at effectively 1,0,0,0 specificity), so only an
@@ -560,12 +1096,18 @@
 		grid-area: deckarea;
 		display: grid;
 		grid-template-areas: 'decks-left mixer decks-right';
-		grid-template-columns: minmax(0, 1fr) 248px minmax(0, 1fr);
+		/* --rb-mixer-w is the mixer column, set inline from mixerColumnPx():
+		 * the S button (uiPrefs.mixer_stems) widens it 20% for the stem dials. */
+		grid-template-columns: minmax(0, 1fr) var(--rb-mixer-w) minmax(0, 1fr);
 		min-height: 0;
 		column-gap: 3px;
 		background: #0a0c10;
 	}
 	.deck-col {
+		/* SKINLAYOUT-10203 (PLAN.md 2.4): the deck column is the size container the
+		 * deck's compact/narrow tiers query (@container deck, in Deck.svelte). */
+		container-type: inline-size;
+		container-name: deck;
 		display: flex;
 		flex-direction: column;
 		gap: 1px;
@@ -613,15 +1155,15 @@
 		pointer-events: none;
 	}
 
-	/* LESSV-02 / LESSV-05: LESS hides the less
+	/* LESSV-02 / LESSV-05 (the maintainer, Tue 6 Oct 2026): LESS hides the less
 	 * important library controls, and the playlist Set name/Set bar lives
-	 * behind MORE until its purpose is clearer in the UI.
+	 * behind MORE ("unclear how to use it, hide it somewhere for now").
 	 * Hidden, never removed: the elements stay mounted, so MORE shows them
 	 * unchanged and the find-replace, bulk-edit and playlist-sets API routes
 	 * agents use are untouched (performance-less-view-tidy.spec.ts drives
 	 * them while hidden). Done here, from the one place that owns the
 	 * MORE/LESS class, so BrowserPanel and PlaylistSetTabs need no LESS prop.
-	 * MyTags stays: only Find & Replace and bulk edit are hidden. Since LIBUX-49
+	 * MyTags stays: the maintainer named Find & Replace and bulk edit only. Since LIBUX-49
 	 * the three live in the library pencil menu, which marks the two it hides
 	 * with data-less-hidden. */
 	.perf-root.deck-layout-less :global(.edit-menu-list > [data-less-hidden]),
@@ -698,6 +1240,21 @@
 	.perf-root.tw-active.tw-wave2-visible :global(.rb-wavestack [data-deck='2']),
 	.perf-root.tw-active.tw-wave3-visible :global(.rb-wavestack [data-deck='3']),
 	.perf-root.tw-active.tw-wave4-visible :global(.rb-wavestack [data-deck='4']) {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	/* TOPVIEW-02/03: a phase view stands in for the wave stack in the top
+	 * region, so it hides and returns with the top edge as one region (Sol P1
+	 * 4301008516 on #6824); it has no per-deck rows to reveal one by one. */
+	.perf-root.tw-active :global(.rb-phase-view) {
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 180ms ease-out;
+	}
+	.perf-root.tw-active.tw-no-animate :global(.rb-phase-view) {
+		transition: none;
+	}
+	.perf-root.tw-active.tw-top-visible :global(.rb-phase-view) {
 		opacity: 1;
 		pointer-events: auto;
 	}

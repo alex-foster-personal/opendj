@@ -7,23 +7,24 @@ next to the live DB on every machine, is `<data-root>/state/AGENTS.md` --
 see "Where it lives per machine" and "Schema authority" below for how the
 two relate.
 
-Two-file pattern this repo follows (specs/cloudsync-spec.md section 2, D3):
-this file carries WHY and narrative context; the generated file carries
-WHAT, certified
+Two-file pattern this repo follows ((private path) section 2, D3):
+this file carries WHY and narrative context, including the brief that
+started CLOUDSYNC, verbatim; the generated file carries WHAT, certified
 against a specific machine's actual live columns at generation time. Nested
 `AGENTS.md` is spec-conformant (agents.md: nearest-file-wins; OpenAI's own
 monorepo ships 88 nested files this way).
 
-## 0. Design intent
+## 0. Design intent (verbatim)
 
-CloudSync needs one canonical database for library metadata, foreign-key
-relationships, machine sync policy and provenance. A generated description
-beside each database records its actual columns, while this authored file
-explains the design and invariants. Per-machine policy distinguishes locally
-pinned assets from cached, streamed or excluded assets; small analysis
-metadata can sync independently of large audio and stem files.
+The founding brief for CLOUDSYNC, copied exactly as written including its
+typos -- do not "fix" the wording here; it is the historical record of what
+was asked for ((private path) section 0):
 
-Private founding correspondence is not included in this public copy.
+> CLOUDSYNC - branch cc/upbeat-goodall-193596 in worktree ran into more issues relating to not knowing where everything was and bad sync across my devices. We need to finish google login auth and log be in then ensure we have a single DB where all non-music files etc end up, tables for everything and strong foreignkeys, as well as an agents.md in the same dir as the db that travels with it and describes clearly what all tables and field names are, what's in them etc. There's a few standards for doing this for agents.
+>
+> Then we want to have cloudsync - which needs a tab in the config panel and allows us to decide what syncs to which machines and what streams from cloud. E.g., some huge high quality files and almost all  HQ stem files we'll generally keep off most machines, but it's dependant on the machine. vocal data (where the vocal parts of songs are) are inferred from vocal stems generally but are very small metadata so always fully sync, library will always fully sync, not all playlists' music files will though.
+>
+> Make sense? name this branch and ensure it's not missing anything from worktree process,, Include the above verbatim in the agents.md in apps/database/ I think but the database itself - where should that live on each machine?
 
 ## 1. What this database is
 
@@ -35,8 +36,8 @@ vendor libraries (rekordbox, djay, Serato, Traktor) at any time -- not the
 vendor libraries themselves. It is the first reference implementation of
 the open-dj v0 strawman in this repo (apps/shared/state/__init__.py).
 
-Historically the "where is everything" problem (the consolidation design
-(cloudsync-spec.md section 1)) was that state was scattered across
+Historically the "where is everything" problem (this file's own founding
+brief, and cloudsync-spec.md section 1) was that state was scattered across
 this file, three other schema-writing modules, and half a dozen satellite
 sqlite/JSON stores. This file, `apps/shared/state/schema.py`, and the
 CLOUDSYNC consolidation (D2) are the answer: one database, one enforced
@@ -44,7 +45,7 @@ foreign-key graph, one generated description that cannot go stale.
 
 ## 2. Where it lives per machine
 
-Per D1 (specs/cloudsync-spec.md), the canonical location is a per-machine
+Per D1 ((private path)), the canonical location is a per-machine
 data root OUTSIDE any git checkout, resolved via the `MDT_DATA_DIR`
 environment override (`apps/shared/platform_paths.py`):
 
@@ -52,7 +53,7 @@ environment override (`apps/shared/platform_paths.py`):
   platformdirs standard, and critically NOT iCloud-evictable the way
   `~/Documents` and `~/Desktop` are (a dataless placeholder there reads as a
   SILENTLY EMPTY sqlite file, never as an error). Time Machine covered.
-- **Windows**: `%LOCALAPPDATA%\music-dj-tools\` for state; large
+- **Windows** (bifrost2): `%LOCALAPPDATA%\music-dj-tools\` for state; large
   stores (stems) may point elsewhere via per-machine sync policy.
 - **DB file**: `<data-root>/state/state.db`. The generated AGENTS.md lives
   right beside it, at `<data-root>/state/AGENTS.md`.
@@ -76,16 +77,16 @@ makes it a single shell-profile setting instead of a per-invocation flag).
 `ALL_KNOWN_TABLES`) that this repo's own drift tests check a live DB
 against. Current version is **v10**. Auth landed first and took **v6**
 (`users`, `auth_sessions`); CLOUDSYNC's sync-safe schema
-(specs/design_decision_05.md) yielded to **v7** (`machines`,
+((private path)) yielded to **v7** (`machines`,
 `sync_policies`, `playlist_pins`, `sync_state`, `hub_changelog`,
 `local_changelog`); **v8** is analysis retention for audio we do not
 have; **v9** is hub-authoritative machine enrollment
-(specs/design_decision_12.md); **v10** is karaoke lyrics verdict
-(specs/karaoke-lyrics-operational-plan.md D13.1). There is no reserved
+((private path)); **v10** is karaoke lyrics verdict
+((private path) D13.1). There is no reserved
 next slot -- the next schema bump takes `SCHEMA_VERSION + 1`.
 
 It is not YET the *only* schema authority, though D2 (cloudsync-spec.md)
-plans to make it one. Three other modules create real tables in this same
+plans to make it one. Four other modules create real tables in this same
 SQLite file today, each for its own historical reason (usually: landing in
 parallel with Phase 5 without wanting to touch its `MIGRATIONS` list and
 cause merge churn):
@@ -95,9 +96,20 @@ cause merge churn):
 - `apps/shared/play_orders/schema.py` -- `play_orders`,
   `play_order_entries`, plus its own private `play_orders_schema_meta`
   version counter, so it never races `schema_meta`.
+- `apps/shared/playlist_sets/schema.py` -- the playlist-set family
+  (`playlist_sets`, `playlist_set_entries`, `playlist_set_runs`, and since
+  SET-6586 the component and route tables), plus its own private
+  `playlist_sets_schema_meta` version counter.
 - `apps/launcher/scripts/bootstrap_db.py` -- `tracks_fts` (an fts5 virtual
   table, plus its own SQLite-managed shadow tables) and `tracks_frecency`,
   additive-only, ad hoc.
+- `apps/sync_hub/stem_meter.py` -- `stem_bundle_usage`, the CloudStems
+  monthly meter (CSPAY-08), created lazily on a HOSTED hub only
+  (`CREATE TABLE IF NOT EXISTS`, never by a self-hosted daemon).
+
+The list above is not exhaustive: `FOREIGN_AUTHORITY_TABLES` in
+`schema.py` is the complete, current inventory, and section 7 documents
+what it names.
 
 `schema.py` itself declares all of these in `FOREIGN_AUTHORITY_TABLES`
 specifically so its own drift tripwire (a test that fails if any table
@@ -109,7 +121,7 @@ aspirational one.
 
 ## 4. Sync semantics (summary)
 
-Full contract: **specs/design_decision_04.md** -- read that file before
+Full contract: **(private path)** -- read that file before
 writing any code that touches a synced table. One-paragraph summary: sync
 is hub-and-spoke over plain HTTP JSON, with agentbox as the always-on hub
 (`/api/v1/sync/hello|push|pull`). It is state-based, not an oplog -- every
@@ -143,15 +155,18 @@ syncing as epoch-old until a seed push).
   runs. design_decision_04.md's own drift test greps for unfiltered
   readers; treat that as a standing tax on new code, not a one-time fix.
 - **Honest denominators.** This repo's house rule (CLAUDE.md,
-  docs/library-availability.md) applies with particular force to this
+  (private path)) applies with particular force to this
   database: never quote a coverage/match-rate figure against a denominator
   that silently includes rows that cannot possibly match. The sharpest
-  example is `tracks.content_hash`: inspect the actual ingest implementation
-  and available-audio denominator before reporting coverage. A count over
-  all imported metadata rows can misrepresent a feature that requires local
-  audio. Content-addressed operations must verify that the required hashes
-  have actually been populated; schema presence alone does not establish
-  content-hash availability.
+  live example is `tracks.content_hash`: it is NULL on **0 of 9,986**
+  rows, because `apps/shared/state/ingest/rekordbox.py:273` never
+  populates it. Quoting "0% content-hash coverage of the library" without
+  naming that denominator, or worse rounding it into some other stat,
+  reproduces exactly the MIK-match failure this house rule exists to
+  prevent (55.7% of all rows read as meaningful; it was 388% of the rows
+  that actually had audio). This also means every content-addressed
+  operation -- cross-machine dedup, R2 keying, the whole D6 asset tier --
+  is blocked until the CLOUDSYNC content-hash-backfill phase runs.
 - **Machine-local vs. hub-local vs. synced.** Three different scopes exist
   in this one file and mixing them up is the easiest mistake to make:
   - *Synced* (rides hub push/pull, carries `updated_at` /
@@ -188,11 +203,13 @@ syncing as epoch-old until a seed push).
 
 ## 6. See also
 
-- specs/cloudsync-spec.md -- the CLOUDSYNC feature spec this file
+- `(private path)` -- ranked jargon (`stable_id`,
+  provenance envelope, lane, and related terms).
+- (private path) -- the CLOUDSYNC feature spec this file
   implements D3 of.
-- specs/design_decision_04.md -- hub sync protocol (full detail for
+- (private path) -- hub sync protocol (full detail for
   section 4 above).
-- specs/design_decision_05.md -- migration v6 contract (full detail for
+- (private path) -- migration v6 contract (full detail for
   the schema-authority claims in section 3 above).
 - `apps/shared/state/schema.py` -- the actual DDL; read it "as committed"
   whenever this file and the code disagree, the code wins and this file is
@@ -207,9 +224,9 @@ syncing as epoch-old until a seed push).
 ## 7. Tables
 
 One entry per table `apps/shared/state/schema.py` knows about -- its own
-domain `TABLES` (v1 through v10), plus the seven real tables the other
-three schema authorities write into this same file
-(`FOREIGN_AUTHORITY_TABLES`, section 3 above), plus its own
+domain `TABLES` (v1 through v10), plus the real tables other schema
+authorities write into this same file (`FOREIGN_AUTHORITY_TABLES`,
+section 3 above; that tuple, not a count here, is the inventory), plus its own
 migration-bookkeeping table (`INFRASTRUCTURE_TABLES`). Every column's
 exact live type and the full curated per-column description are in the
 generated file (`<data-root>/state/AGENTS.md`); this section is prose,
@@ -228,8 +245,8 @@ analyzed/inferred facts live in `track_fields` instead, with provenance.
 `file_path` is the legacy single playable path; `track_locations` is the
 real multi-location model and should be preferred by new code. `updated_at`
 / `origin_device_id` / `deleted_at` are the sync trio (v6). `content_hash`
-is optional; inspect actual row availability before reporting coverage --
-see the honest-denominators gotcha above.
+exists but is NULL on every row today -- see the honest-denominators
+gotcha above.
 
 ### `track_vendor_ids`
 
@@ -244,8 +261,12 @@ FK to `tracks(stable_id)` ON DELETE CASCADE.
 per `(stable_id, field_name)`. Mirrors the open-dj v0 strawman
 `ProvenanceValue` envelope (`apps.shared.state.types`) -- `source` is
 CHECK-constrained to the `SOURCES` vocabulary (mik, rekordbox, djay,
-serato, traktor, open-dj-tool, manual, inferred, webui) and `confidence` is
-an optional 0-1 score. FK to `tracks(stable_id)` ON DELETE CASCADE.
+serato, traktor, open-dj-tool, manual, inferred, webui, virtualdj) and `confidence` is
+an optional 0-1 score. PK `(stable_id, field_name)` holds one current value;
+two sources cannot occupy the current row at once. A later write replaces the
+current row regardless of source or confidence; the previous envelope moves to
+`track_field_history`. `confidence` is reported provenance, not an input to
+`write_field`. FK to `tracks(stable_id)` ON DELETE CASCADE.
 
 ### `track_field_history`
 
@@ -264,7 +285,10 @@ vendor_pl_id)` -- the same playlist re-ingested from the same vendor
 updates in place; the same name from two different vendors is deliberately
 two rows, since vendors do not share a playlist namespace. `updated_at`
 changing is what triggers a whole-list membership replace on sync (see
-`playlist_memberships`).
+`playlist_memberships`). A library that ran the reverted #7886 v25 may
+still have `parent_id`, `kind`, `stage`, `set_status`, `sort_index` on
+this table; those columns are documented in
+`column_docs_playlist_rollback.py` so `open_rw` still opens.
 
 ### `playlist_memberships`
 
@@ -409,7 +433,7 @@ rows. See the honest-denominators gotcha above.
 ### `path_availability`
 
 **Scope: machine-local (v18).** A cache of stat answers for rekordbox
-library paths (materialized size, NULL for not on disk, and `checked_at`),
+library paths (materialized size, mtime_ns, NULL for not on disk, and `checked_at`),
 keyed by `(resolver_namespace, logical_path)`. The namespace hashes the
 active path map plus this machine's id, so a path-map change or another
 machine never reads these rows. Listing hydration serves it under a
@@ -424,7 +448,7 @@ The refresher only writes into a state.db that already exists.
 rekordbox, ...) that matches no `tracks` row at all, so there is no
 `stable_id` to hang a `track_fields` row on. `unmatched_reason` records
 why; `promoted_stable_id` is the one-way door into `track_fields` once a
-match is later found (`docs/analysis-retention.md`).
+match is later found (`(private path)`).
 
 ### `track_energy_segments`
 
@@ -443,7 +467,7 @@ single-source probe, or unverified. Written by
 
 ### `machine_owners`
 
-**Scope: hub-authoritative, outside the sync set (v9, specs/design_decision_12.md).**
+**Scope: hub-authoritative, outside the sync set (v9, (private path)).**
 Which user owns which machine, one live row per machine. Ownership is
 asserted only by a call that carried a live credential to the hub holding
 the row, so a restored or hostile spoke cannot push itself an owner under
@@ -457,11 +481,25 @@ enrollment path: an operator with an authenticated session on the hub
 mints one, carries it to the machine that is joining, and that machine
 spends it at `POST /api/v1/sync/enroll`. Only the sha256 is stored, never
 the redeemable value, on the same reasoning as
-`auth_sessions.session_token_sha256`.
+`auth_sessions.session_token_sha256`. A redeemed row is kept, not deleted:
+the machine that spent it may present it again until it expires and gets the
+same owner back (so enroll is safely re-runnable), while a replay by another
+machine, or after expiry, is refused.
+
+### `machine_credentials`
+
+**Scope: hub-local, outside the sync set (v11, ADR-0012 amendment for plan X5).**
+One machine's sync credential, one live row per machine. The hub mints it at
+enroll and returns the raw bearer exactly once; the enrolling machine keeps it
+in `<data-dir>/sync-credential` (0600) and this table keeps only its sha256.
+Re-minting replaces the hash, so the previous bearer stops working at once.
+Under `MDT_SYNC_CREDENTIAL_MODE=enforce` every sync endpoint except enroll
+refuses a caller whose bearer does not hash to this row. Never synced, like
+`machine_owners`, so a spoke cannot push itself a credential.
 
 ### `lyric_verdict`
 
-**Scope: synced (v10, specs/karaoke-lyrics-operational-plan.md D13.1).**
+**Scope: synced (v10, (private path) D13.1).**
 One row per track holding the karaoke lyrics verdict (vocal, sparse,
 no-lyrics or unknown), the human override that survives a recompute, the
 alignment provenance, and the sha256 of the track's karaoke_words
@@ -517,6 +555,68 @@ never races `schema_meta`.
 counter for `play_orders`, kept separate from `schema_meta` specifically so
 the two migration frameworks never contend on the same counter.
 
+### `playlist_sets` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local, not in the sync set** (data class `playlist-sets`
+is `not_yet_built`; ADR-0016). A named performance object on a playlist
+(SET-05): play count and source play order. UNIQUE on
+`(playlist_id, name)`. A set with no `playlist_set_parts` rows is a v1
+snapshot set; one with parts plays a SET-6586 route.
+
+### `playlist_set_entries` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** The v1 snapshot of track ids a parts-less set
+plays, in order. FK to `playlist_sets(id)` ON DELETE CASCADE. Cleared when
+a route replaces the snapshot, after being frozen onto any older run.
+
+### `playlist_set_runs` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** One row per practice or performance of a set.
+FK to `playlist_sets(id)` ON DELETE CASCADE.
+
+### `playlist_set_run_entries` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** SET-6586: the tracks a run actually played, frozen
+at record time, with the component each came from (NULL for a snapshot
+set). Editing a component never rewrites these. FK to
+`playlist_set_runs(id)` ON DELETE CASCADE.
+
+### `playlist_component_slots` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** SET-6586: a playlist's slot order. Ladder slots
+(opener, build, main, peak, ending, encore) sit at fixed positions; a
+user's own slot goes after every slot the playlist has. PK
+`(playlist_id, slot)`.
+
+### `playlist_components` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** SET-6586: a named, ordered run of tracks in one
+slot of a playlist. Components sharing a slot are alternatives. UNIQUE on
+`(playlist_id, name)`.
+
+### `playlist_component_entries` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** SET-6586: a component's tracks, in order. FK to
+`playlist_components(id)` ON DELETE CASCADE. No FK to `tracks`, like
+`playlist_set_entries`; a track may sit in more than one component.
+
+### `playlist_component_tags` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** SET-6586: free tags on a component. Not MyTag and
+never written to rekordbox. FK to `playlist_components(id)` ON DELETE
+CASCADE.
+
+### `playlist_set_parts` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: machine-local.** SET-6586: a set's route, as ordered component ids,
+at most one per slot in slot order. FK to `playlist_components(id)` ON
+DELETE RESTRICT, so a component a set still names cannot be deleted.
+
+### `playlist_sets_schema_meta` (owned by `apps/shared/playlist_sets/schema.py`)
+
+**Scope: infrastructure, not domain data.** Private migration-version
+counter for the playlist-set family, separate from `schema_meta`.
+
 ### `tracks_fts` (owned by `apps/launcher/scripts/bootstrap_db.py`)
 
 **Scope: not yet in the sync set; regenerable.** fts5 full-text index over
@@ -544,3 +644,17 @@ No FK to `tracks` -- the launcher module links the two softly in code
 rather than at the schema level, because it does not own `tracks` and
 cannot add a `REFERENCES` clause to a table a different schema authority
 creates.
+
+### `stem_bundle_usage` (owned by `apps/sync_hub/stem_meter.py`)
+
+**Scope: hub-local billing bookkeeping, outside the sync set (CSPAY-08,
+`(private path)`).** The
+CloudStems monthly track meter: one row per `(owner_sub, month,
+stable_id)` that a HOSTED hub has presigned a stem bundle for, primary key
+on all three, `month` a UTC `%Y-%m`. A re-presign of the same track in the
+same month adds no row, and a new month starts at zero. Created lazily by
+the first presign of a month and never on a self-hosted daemon, so most
+`state.db` files do not have it. No `updated_at`/`origin_device_id`/
+`deleted_at`: it is never synced to spokes. Rows are only ever inserted
+(inside `BEGIN IMMEDIATE`, rolled back on a cap refusal); nothing prunes
+old months yet.

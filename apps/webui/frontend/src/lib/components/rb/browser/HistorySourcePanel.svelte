@@ -4,7 +4,9 @@
 	// night with `POST /history/{day}/playlist`. Titles come from the library
 	// index the browser already holds. Agents reach every action through those
 	// routes and `opendj history list|show|save-playlist`.
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { sessionPlayed } from '$lib/rb/session-played.svelte';
+	import type { HistorySessionAddress } from '$lib/history/history-session-pane';
 	import ContextMenu from '../ContextMenu.svelte';
 	import { bindMenuItems, type BoundMenuItem } from '$lib/context-menu/bind';
 	import {
@@ -15,6 +17,8 @@
 	import { subscribeKind } from '$lib/api/events-bus';
 	import { loadLibraryIndex } from '$lib/rb/library-index';
 	import {
+		fetchHistorySessions,
+		type HistorySessions,
 		fetchHistoryDay,
 		fetchHistoryDays,
 		saveHistoryDayAsPlaylist,
@@ -37,15 +41,50 @@
 		oncollection,
 		onsaved,
 		onopennight,
+		onopensession,
+		selectedSessionId = null,
+		selectedSessionError = null,
+		onretrysession,
 		toast
 	}: {
 		oncollection: () => void;
+		onopensession: (address: HistorySessionAddress) => void;
+		selectedSessionId?: string | null;
+		selectedSessionError?: string | null;
+		onretrysession: () => void;
 		/** A night was opened: show its plays in the track table with Played at (rekordbox History). */
 		onopennight: (date: string) => void;
 		/** A night was saved: the new playlist's id, so the browser can open it. */
 		onsaved: (playlistId: string) => void;
 		toast: (message: string, level: 'info' | 'error') => void;
 	} = $props();
+
+	let sessionHistory = $state<HistorySessions>({ current: null, sessions: [] });
+	let sessionsLoading = $state(true);
+	let sessionsError = $state<string | null>(null);
+	let sessionSequence = 0;
+	let daysSequence = 0;
+
+	async function loadSessions(): Promise<void> {
+		const sequence = ++sessionSequence;
+		sessionsLoading = true;
+		sessionsError = null;
+		try {
+			const result = await fetchHistorySessions();
+			if (sequence === sessionSequence) sessionHistory = result;
+		} catch (exc) {
+			if (sequence === sessionSequence)
+				sessionsError = exc instanceof Error ? exc.message : String(exc);
+		} finally {
+			if (sequence === sessionSequence) sessionsLoading = false;
+		}
+	}
+
+	// Only acknowledged tracker documents trigger reads; pending visible IDs do not.
+	$effect(() => {
+		void sessionPlayed.doc;
+		untrack(() => void loadSessions());
+	});
 
 	let days = $state<HistoryDay[]>([]);
 	let loading = $state(true);
@@ -61,15 +100,19 @@
 	$effect(preloadMenuRegistry);
 
 	async function loadDays(): Promise<void> {
+		const sequence = ++daysSequence;
 		loading = true;
 		try {
-			days = (await fetchHistoryDays()).days;
+			const result = await fetchHistoryDays();
+			if (sequence !== daysSequence) return;
+			days = result.days;
 			error = null;
 			night = keepOpenNight(night, days);
 		} catch (exc) {
+			if (sequence !== daysSequence) return;
 			error = exc instanceof Error ? exc.message : String(exc);
 		} finally {
-			loading = false;
+			if (sequence === daysSequence) loading = false;
 		}
 	}
 
@@ -158,14 +201,32 @@
 	onMount(() => {
 		void loadDays();
 		// A play logged or deleted anywhere (deck load, the delete menus, the CLI) re-reads the list.
-		return subscribeKind('plays', () => {
+		const unsubscribe = subscribeKind('plays', () => {
 			void loadDays();
 			if (night !== null) void loadNight(night);
 		});
+		return () => {
+			sessionSequence += 1;
+			daysSequence += 1;
+			nightSequence += 1;
+			unsubscribe();
+		};
 	});
 </script>
 
 <HistoryPanelView
+	current={sessionHistory.current}
+	sessions={sessionHistory.sessions}
+	{sessionsLoading}
+	{sessionsError}
+	{selectedSessionId}
+	{selectedSessionError}
+	onopensession={(address) => {
+		backToNights();
+		onopensession(address);
+	}}
+	onretrysessions={() => void loadSessions()}
+	{onretrysession}
 	{days}
 	{loading}
 	{error}

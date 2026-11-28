@@ -1,24 +1,28 @@
 /**
  * Desktop-shell Google sign-in: open the consent URL in the OS browser and
- * poll /api/v1/auth/me until the session cookie lands.
+ * poll until the session is ours. With a handoff login the poll CLAIMS it
+ * (POST /api/v1/auth/claim sets the cookie on the app's own response,
+ * #14907); without one it re-reads /api/v1/auth/me as before.
  *
  * Plain functions over injectable deps so unit tests can drive success,
  * cancel, and timeout without real timers or network.
  */
 
-import type { AuthUser } from '../auth.svelte';
+import type { AuthUser, ClaimResult } from '../auth.svelte';
 import type { ShellScope } from '../rb/usage-heartbeat';
 
 export const POLL_INTERVAL_MS = 1500;
 export const SIGN_IN_TIMEOUT_MS = 3 * 60 * 1000;
 
-export type SignInPollResult = 'success' | 'cancelled' | 'timeout';
+export type SignInPollResult = 'success' | 'cancelled' | 'timeout' | 'failed';
 
 export type UsageSurface = 'desktop-shell' | 'browser';
 
 export interface DesktopSignInDeps {
 	refreshUser: () => Promise<void>;
 	getUser: () => AuthUser | null;
+	/** Present for a handoff login: one claim attempt per poll tick. */
+	claim?: () => Promise<ClaimResult>;
 	setInterval: typeof globalThis.setInterval;
 	clearInterval: typeof globalThis.clearInterval;
 	setTimeout: typeof globalThis.setTimeout;
@@ -62,6 +66,19 @@ export function startDesktopShellSignInPoll(deps: DesktopSignInDeps): DesktopSig
 
 	const poll = async (): Promise<void> => {
 		if (settled) return;
+		if (deps.claim !== undefined) {
+			const claimed = await deps.claim();
+			if (settled) return;
+			if (claimed === 'refused') {
+				finish('failed');
+				return;
+			}
+			if (claimed === 'claimed') {
+				await deps.refreshUser();
+				finish('success');
+				return;
+			}
+		}
 		await deps.refreshUser();
 		if (settled) return;
 		if (deps.getUser() !== null) finish('success');

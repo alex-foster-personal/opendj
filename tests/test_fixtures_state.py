@@ -17,6 +17,7 @@ from apps.analysis import selection
 from apps.analysis.backends.own_beatgrid import BACKEND_NAME
 from apps.analysis.record import AnalysisRecord
 from apps.analysis.store import open_conn
+from apps.analysis_structure.pipeline import load_sidecar
 from apps.webui.server.routes.analysis import router as analysis_router
 from apps.webui.server.routes.rb_assets import router as assets_router
 from apps.webui.server.sqlite_backend import make_backend
@@ -131,3 +132,43 @@ def test_anlz_route_serves_synthetic_grid_beat_count_and_first_downbeat(
     downbeat_s = [beat["t"] for beat in grid["beats"] if beat["n"] == 1]
     assert downbeat_s, "route served no bar-1 beats"
     assert downbeat_s[0] == pytest.approx(written.downbeats_ms[0] / 1000.0, abs=0.05)
+
+
+def test_write_synthetic_gridded_track_persists_phrases_in_structure_sidecar(state_db: Path) -> None:
+    """[if] writer runs [then] the structure sidecar holds a phrase start every phrase_bars bars, [else stop]."""
+    written = write_synthetic_gridded_track(
+        state_db, stable_id=STABLE_ID, bpm=120.0, seconds=64.0, bar1_ms=0.0, phrase_bars=4
+    )
+    doc = load_sidecar(state_db.parent.parent, STABLE_ID)
+    assert doc is not None, "no structure sidecar written"
+    assert written.structure_sidecar is not None and written.structure_sidecar.is_file()
+    assert doc["status"] == "ok"
+    assert doc["versions"] == {"fixture": FIXTURE_PROVENANCE_NAME}
+    section_starts_s = [section["start_s"] for section in doc["sections"]]
+    assert section_starts_s == pytest.approx([p.start_ms / 1000.0 for p in written.phrases], abs=1e-3)
+    every_fourth_downbeat_s = [t / 1000.0 for t in written.downbeats_ms[0::4]]
+    assert section_starts_s == pytest.approx(every_fourth_downbeat_s[: len(section_starts_s)], abs=1e-3)
+
+
+def test_anlz_route_serves_synthetic_phrases(state_db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] app binds the fixture DB [then] /anlz serves the written phrases as own, [else stop]."""
+    written = write_synthetic_gridded_track(state_db, stable_id=STABLE_ID, bpm=120.0, seconds=64.0, phrase_bars=4)
+    monkeypatch.setattr(rb_config, "STATE_DB", state_db)
+    monkeypatch.setattr(rb_config, "MASTER_PLAIN_DB", state_db.parent / "absent.db")
+    monkeypatch.delenv("MDT_OWN_FAST_SECTIONS", raising=False)
+    selection.set_toggle("beatgrid", "own")
+
+    app = FastAPI()
+    app.state.backend = make_backend()
+    app.state.analysis_db_path = state_db
+    app.state.state_db_path = state_db
+    app.include_router(assets_router, prefix="/api/v1")
+    app.include_router(analysis_router, prefix="/api/v1")
+
+    with TestClient(app) as client:
+        response = client.get(f"/api/v1/tracks/{STABLE_ID}/anlz")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["phrases_source"] == "own", body.get("own_phrases")
+    served_starts_s = [phrase["start_s"] for phrase in body["phrases"]]
+    assert served_starts_s == pytest.approx([p.start_ms / 1000.0 for p in written.phrases], abs=1e-3)

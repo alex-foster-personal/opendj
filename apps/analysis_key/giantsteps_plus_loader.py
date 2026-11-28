@@ -4,7 +4,7 @@ Dataset: GiantSteps+ EDM Key Dataset
 License: CC BY-SA 4.0
 Source: https://zenodo.org/records/4153506
 DOI: 10.5281/zenodo.4153506
-Attribution: (private path)
+Attribution: private-path-redacted
 
 This module reads local JSON only. It does not download dataset files.
 """
@@ -21,7 +21,7 @@ from typing import Any
 DATASET_LICENSE = "CC BY-SA 4.0"
 DATASET_SOURCE_URL = "https://zenodo.org/records/4153506"
 DATASET_DOI = "10.5281/zenodo.4153506"
-DATASET_NOTICE = "(private path)"
+DATASET_NOTICE = "private-path-redacted"
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,11 @@ def _array(value: Any, *, field: str) -> list[Any]:
 
 
 def load_segments(payload: Mapping[str, Any]) -> tuple[KeySegment, ...]:
-    """Parse one GiantSteps+ annotation object into monotonic rows."""
+    """Parse one GiantSteps+ annotation object into rows in source array order.
+
+    Rows follow the parallel ``starts``/``ends``/``keys`` arrays as written.
+    Out-of-order or tied start times raise ``ValueError``; nothing is re-sorted.
+    """
     raw_keys = _field(payload, "key", "key_sequence")
     keys = [raw_keys] if isinstance(raw_keys, str) else _array(raw_keys, field="key")
     starts = _array(_field(payload, "start_times", "start_times_s"), field="start_times")

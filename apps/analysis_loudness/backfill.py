@@ -1,6 +1,6 @@
 """The ``own_loudness.backfill`` producer: adapts a scan into a LaneResult.
 
-Adapter half of NATIVE-07 ((private path)).
+Adapter half of NATIVE-07 (private-path-redacted).
 This module maps :func:`apps.analysis_loudness.adapter.analyze_file` onto the
 ``loudness`` lane's payload shape (``apps.analysis.lane_payloads``) under
 :data:`apps.analysis_loudness.contract.PRODUCER_BACKEND`, the canonical

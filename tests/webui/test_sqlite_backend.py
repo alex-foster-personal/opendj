@@ -1253,3 +1253,161 @@ class TestEavEdgeCases:
         backend = SqliteBackend(db_path)
         t = backend.get_track("x")
         assert t.artist == "Solo Artist"
+
+
+# --- applied_state snapshots (issue #11574) ------------------------------
+
+
+def _memory_two_tracks() -> InMemoryBackend:
+    backend = InMemoryBackend()
+    for sid, title, tags in [
+        ("snap-a", "Alpha", ["house"]),
+        ("snap-b", "Beta", ["techno"]),
+    ]:
+        backend.seed_track(
+            Track(
+                stable_id=sid,
+                title=title,
+                tags=list(tags),
+                created_at=ISO,
+                updated_at=ISO,
+            )
+        )
+    return backend
+
+
+@pytest.mark.requirement("WEBUI-15010")
+def test_update_tracks_applied_state_keys_each_result_track_memory() -> None:
+    """[if] MemoryBackend writes two stable_ids with applied_state set [then] each result id gets one snapshot, [else stop]."""
+    from apps.webui.server.backend import TrackUpdate, applied_state_of
+    from dataclasses import asdict
+
+    backend = _memory_two_tracks()
+    a, b = backend.get_track("snap-a"), backend.get_track("snap-b")
+    applied: dict = {}
+    results = backend.update_tracks(
+        [
+            TrackUpdate("snap-a", {"tags_add": ["applied-a"]}, _served_etag(a)),
+            TrackUpdate("snap-b", {"tags_add": ["applied-b"]}, _served_etag(b)),
+        ],
+        applied_state=applied,
+    )
+    assert set(applied) == {t.stable_id for t in results}
+    for track in results:
+        assert applied[track.stable_id] == applied_state_of(track)
+        assert asdict(applied[track.stable_id])["tags"] == tuple(sorted(track.tags or []))
+
+
+@pytest.mark.requirement("WEBUI-15010")
+def test_update_tracks_applied_state_keys_each_result_track_sqlite(fresh_state_db: Path) -> None:
+    """[if] SqliteBackend writes two stable_ids with applied_state set [then] each result id gets one snapshot, [else stop]."""
+    from apps.webui.server.backend import TrackUpdate, applied_state_of
+
+    backend = SqliteBackend(fresh_state_db)
+    first = backend.get_track("sid-001")
+    second = backend.get_track("sid-002")
+    applied: dict = {}
+    results = backend.update_tracks(
+        [
+            TrackUpdate("sid-001", {"tags_add": ["snap-1"]}, _served_etag(first)),
+            TrackUpdate("sid-002", {"tags_add": ["snap-2"]}, _served_etag(second)),
+        ],
+        applied_state=applied,
+    )
+    assert set(applied) == {t.stable_id for t in results}
+    for track in results:
+        assert applied[track.stable_id] == applied_state_of(track)
+
+
+@pytest.mark.requirement("WEBUI-15010")
+def test_update_tracks_applied_state_empty_when_batch_rolls_back_memory() -> None:
+    """[if] a later row fails during MemoryBackend update_tracks [then] applied_state stays empty, [else stop]."""
+    from apps.webui.server.backend import TrackUpdate
+
+    backend = _memory_two_tracks()
+    a, b = backend.get_track("snap-a"), backend.get_track("snap-b")
+    applied: dict = {}
+    calls = 0
+
+    def fail_second_guard() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("injected guard failure")
+
+    with pytest.raises(RuntimeError, match="injected guard failure"):
+        backend.update_tracks(
+            [
+                TrackUpdate("snap-a", {"notes": "changed"}, _served_etag(a)),
+                TrackUpdate("snap-b", {"notes": "changed"}, _served_etag(b)),
+            ],
+            mutation_guard=fail_second_guard,
+            applied_state=applied,
+        )
+    assert applied == {}
+
+
+@pytest.mark.requirement("WEBUI-15010")
+def test_update_tracks_applied_state_empty_when_batch_rolls_back_sqlite(
+    fresh_state_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] a later row fails during SqliteBackend update_tracks [then] applied_state stays empty, [else stop]."""
+    from apps.webui.server.backend import TrackUpdate
+
+    backend = SqliteBackend(fresh_state_db)
+    first = backend.get_track("sid-001")
+    second = backend.get_track("sid-002")
+    applied: dict = {}
+    original_set_field = sb_mod.StateWriter.set_field
+    calls = 0
+
+    def fail_second_write(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("injected second write failure")
+        return original_set_field(self, *args, **kwargs)
+
+    monkeypatch.setattr(sb_mod.StateWriter, "set_field", fail_second_write)
+    with pytest.raises(RuntimeError, match="injected second write failure"):
+        backend.update_tracks(
+            [
+                TrackUpdate("sid-001", {"notes": "first changed"}, _served_etag(first)),
+                TrackUpdate("sid-002", {"notes": "second changed"}, _served_etag(second)),
+            ],
+            applied_state=applied,
+        )
+    assert applied == {}
+
+
+@pytest.mark.requirement("WEBUI-15010")
+def test_update_tracks_applied_state_sqlite_matches_memory(fresh_state_db: Path) -> None:
+    """[if] sqlite and MemoryBackend both fill applied_state [then] they key the same result tracks the same way, [else stop]."""
+    from apps.webui.server.backend import TrackUpdate, applied_state_of
+
+    mem = _memory_two_tracks()
+    sqlite = SqliteBackend(fresh_state_db)
+    mem_a, mem_b = mem.get_track("snap-a"), mem.get_track("snap-b")
+    sql_1, sql_2 = sqlite.get_track("sid-001"), sqlite.get_track("sid-002")
+    mem_applied: dict = {}
+    sql_applied: dict = {}
+    mem.update_tracks(
+        [
+            TrackUpdate("snap-a", {"tags_add": ["parity"]}, _served_etag(mem_a)),
+            TrackUpdate("snap-b", {"tags_add": ["parity"]}, _served_etag(mem_b)),
+        ],
+        applied_state=mem_applied,
+    )
+    sqlite.update_tracks(
+        [
+            TrackUpdate("sid-001", {"tags_add": ["parity"]}, _served_etag(sql_1)),
+            TrackUpdate("sid-002", {"tags_add": ["parity"]}, _served_etag(sql_2)),
+        ],
+        applied_state=sql_applied,
+    )
+    assert len(mem_applied) == len(sql_applied) == 2
+    for applied in (mem_applied, sql_applied):
+        for track_id, snapshot in applied.items():
+            track = mem.get_track(track_id) if track_id.startswith("snap-") else sqlite.get_track(track_id)
+            assert snapshot == applied_state_of(track)

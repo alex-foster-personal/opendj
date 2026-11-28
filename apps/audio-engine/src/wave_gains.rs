@@ -26,12 +26,21 @@ const MAX_CENTRE_OF_SR: f64 = 0.45;
 /// Linear gain of each band (low, mid, high) through a strip whose EQ knobs
 /// are `eq` (low, mid, high, each 0..1 with 0.5 flat) and whose FILTER knob is
 /// `filter` (0..1, 0.5 bypassed), at sample rate `sr`.
+#[cfg(test)]
 pub fn wave_band_gains(sr: f64, eq: [f64; 3], filter: f64) -> [f64; 3] {
+    wave_band_gains_with_voicing(sr, eq, filter, mixer::EQ_VOICING_DEFAULT)
+}
+
+/// The waveform follows the same selected corners as the audible channel EQ.
+pub fn wave_band_gains_with_voicing(
+    sr: f64, eq: [f64; 3], filter: f64, voicing: mixer::EqVoicing,
+) -> [f64; 3] {
+    let corners = voicing.set();
     let db = eq.map(mixer::eq_db_from_knob);
     let eq_chain = [
-        Coeffs::lowshelf(sr, mixer::EQ_FREQ_LOW_HZ, db[0]),
-        Coeffs::peaking(sr, mixer::EQ_FREQ_MID_HZ, mixer::EQ_MID_Q, db[1]),
-        Coeffs::highshelf(sr, mixer::EQ_FREQ_HIGH_HZ, db[2]),
+        Coeffs::lowshelf(sr, corners.low_hz, db[0]),
+        Coeffs::peaking(sr, corners.mid_hz, corners.mid_q, db[1]),
+        Coeffs::highshelf(sr, corners.high_hz, db[2]),
     ];
     let fp = mixer::filter_params(filter);
     let lp = Coeffs::lowpass(sr, fp.lp_hz, mixer::FILTER_Q_DB);

@@ -202,10 +202,12 @@ def on_decks(plan: Mapping[str, Any], out_deck: int, in_deck: int) -> dict[str, 
     """The saved plan moved onto the decks the pair is loaded on now.
 
     A pair saved on decks 1 and 2 may next play on 2 and 1, or 3 and 4. Odd decks sit left of the crossfader and even
-    decks right, so a move across it mirrors every crossfader value.
+    decks right, so a move across it mirrors every crossfader value. Both decks on the same side is refused.
     """
     if out_deck == in_deck:
         raise PlanError("out and in name the same deck")
+    if out_deck % 2 == in_deck % 2:
+        raise PlanError("out and in must sit on opposite sides of the crossfader")
     parsed = parse_plan(plan)
     document = parsed.to_json()
     decks = {parsed.out.deck: out_deck, parsed.in_.deck: in_deck}

@@ -1,6 +1,6 @@
 """Tripwire: every writer stamps, or the row does not merge.
 
-Contract under test: ``(private path)`` point 2, answering round
+Contract under test: ``private-path-redacted`` point 2, answering round
 1 finding A1 -- the single highest-impact defect in that review. No in-repo
 writer stamped ``updated_at`` / ``origin_device_id``, so every synced row sat
 at ``(EPOCH, '')`` forever: the first push seeded the hub, every later edit
@@ -48,7 +48,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.cloud import hydration
-from apps.shared.state import library_edits, library_org, sync_stamp
+from apps.shared.state import library_edits, library_org, sync_stamp, user_values
 from apps.shared.state import machine_identity as mid
 from apps.shared.state.events import FakeEventBus
 from apps.shared.state.writer import StateWriter
@@ -337,6 +337,8 @@ def _exercise_library_organization(conn: sqlite3.Connection) -> None:
         out_ms=1000,
         created_by="test",
     )
+    user_values.set_user_value(writer, "s", track_id="t", field="bpm", value=128, set_by="test")
+    user_values.set_user_value(writer, "s", track_id="t", field="bpm", value=130, set_by="test")
 
 
 def _exercise_every_writer_path(conn: sqlite3.Connection, tmp_path: Path, db_path: Path) -> None:
@@ -532,6 +534,11 @@ def test_the_coverage_check_catches_a_writer_that_bypasses_the_chokepoint(
             "created_by, created_at, updated_at, origin_device_id) VALUES ("
             "'rawedit', ?, 'Raw', 0, 1, '{}', 'tripwire', ?, ?, ?)",
             (SID, stamp, stamp, machine_id),
+        ),
+        "track_user_value": (
+            "INSERT INTO track_user_value(track_id, field, value_json, set_at, set_by, "
+            "created_at, updated_at, origin_device_id) VALUES (?, 'genre', '\"Raw\"', ?, 'tripwire', ?, ?, ?)",
+            (SID, stamp, stamp, stamp, machine_id),
         ),
     }
     assert set(bypasses) == set(SYNCED_TABLES), (

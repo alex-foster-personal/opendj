@@ -2,7 +2,7 @@
 
 [if] the progress sidecar lock fails to reclaim, time out or hand off within its bound [then] fail, [else stop].
 
-Companion to (private path) (which exercises the full
+Companion to private-path-redacted (which exercises the full
 PATCH transaction under contention); this file targets
 `_progress_file_lock`/`_acquire_progress_lock_bounded` directly so the
 bounded-wait CONTRACT itself is proven, independent of the HTTP route. No

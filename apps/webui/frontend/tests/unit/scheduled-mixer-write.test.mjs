@@ -128,7 +128,11 @@ test('the engine routes scheduled fader and EQ steps through ScheduledSteps and 
 			"if (command.at_context_sec !== undefined) engine.scheduleStep(command.deck, 'fader', command.value, command.at_context_sec, command.step_id!);"
 		)
 	);
-	assert.ok(ipc.includes('else engine.setFader(command.deck, command.value, pressT0Ms);'));
+	// Issue #9775: the plain fader set also runs Fader Start, so it sits in an else block.
+	assert.match(
+		ipc,
+		/else \{\n[^\n]*\n\t*engine\.setFader\(command\.deck, command\.value, pressT0Ms\);/
+	);
 	assert.ok(
 		ipc.includes(
 			'if (command.at_context_sec !== undefined) engine.scheduleStep(command.deck, command.band, command.value, command.at_context_sec, command.step_id!);'
@@ -162,6 +166,23 @@ test('ScheduledSteps: a plain set cancels the automation only when a step was wa
 	assert.equal(started, 10.05);
 	steps.cancelPlain('fader:1', param);
 	assert.deepEqual(calls, [10], 'a waiting step is cancelled at the current context time');
+	// Issue #11181: a crossfader step moves every channel's xf gain, so a plain crossfader set cancels them all.
+	const xfCalls = [];
+	const xf = [1, 2].map((deck) => ({ cancelScheduledValues: (t) => xfCalls.push([deck, t]) }));
+	steps.cancelPlain('crossfader', xf);
+	assert.deepEqual(xfCalls, [], 'control: no crossfader step waiting, no param touched');
+	steps.schedule(
+		's3',
+		'crossfader',
+		10.05,
+		() => {},
+		() => {}
+	);
+	steps.cancelPlain('crossfader', xf);
+	assert.deepEqual(xfCalls, [
+		[1, 10],
+		[2, 10]
+	]);
 	assert.throws(
 		() =>
 			new ScheduledSteps(() => null).schedule(

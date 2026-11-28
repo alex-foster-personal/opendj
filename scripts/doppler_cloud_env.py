@@ -13,7 +13,7 @@ Mini-PRD:
   ✔︎ Fail fast on Doppler errors (no cached fallback).
       [if] Doppler auth or access fails [then ⛔️ the script exits 0]
 
-Prefer a scoped DOPPLER_TOKEN plus `doppler run` in cloud ((private path));
+Prefer a scoped DOPPLER_TOKEN plus `doppler run` in cloud (private-path-redacted);
 this file is for platforms that only accept a pasted .env.
 
 Usage:

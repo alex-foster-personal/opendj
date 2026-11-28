@@ -2,31 +2,33 @@
 
 Prints one JSON readiness line on stdout, then serves until SIGTERM.
 Modes:
-  with-db  -- SqliteBackend + one BPM smartlist (live GET /api/v1/smartlists)
+  with-db      -- SqliteBackend + one BPM smartlist (live GET /api/v1/smartlists);
+                  the readiness line carries the engine evaluator's own membership
+  eval-broken  -- with-db, then track_fields is dropped so evaluation fails (503)
   no-db    -- InMemoryBackend + missing state.db path (503 SMARTLISTS_DB_UNAVAILABLE)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import signal
+import socket
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated, Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
-import json
-import signal
-import socket
-from datetime import UTC, datetime
-from typing import Annotated, Any
-
 import uvicorn
 from fastapi import Depends, Request
 
 from apps.engine_core.app import ENGINE_VERSION, HEALTH_PATH, EngineHealthOut, _drop_or_raise
 from apps.shared.pairings.schema_sql import ensure_phase08_tables
 from apps.shared.state import db as state_db
+from apps.smartlists.evaluator import evaluate
 from apps.smartlists.repo import SmartlistsRepo
 from apps.webui.server.app import create_app
 from apps.webui.server.backend import InMemoryBackend, StateBackend
@@ -49,7 +51,23 @@ def _iso(dt: datetime) -> str:
     return dt.astimezone(UTC).isoformat()
 
 
-def _seed_state_db(path: Path) -> str:
+def _seed_state_db(data_dir: Path, path: Path) -> tuple[str, list[str], dict[str, str | None]]:
+    """Seed tracks plus the "120s" smartlist; return its id and live membership.
+
+    sl-track-003 sits outside the rule so membership filtering is proven, and
+    sl-track-001 points at a real file under ``data_dir`` so a member with a
+    local path reaches the launcher. Membership comes from the engine's own
+    ``evaluate()``, never a hand-written list.
+    """
+    media = data_dir / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    real_file = media / "midnight-drive.mp3"
+    real_file.write_bytes(b"")
+    paths: dict[str, str | None] = {
+        "sl-track-001": str(real_file),
+        "sl-track-002": None,
+        "sl-track-003": None,
+    }
     conn = state_db.open_rw(path, apply_schema=True)
     try:
         ensure_phase08_tables(conn)
@@ -58,6 +76,7 @@ def _seed_state_db(path: Path) -> str:
             [
                 ("sl-track-001", "Midnight Drive", 124.0, "deep house", 4),
                 ("sl-track-002", "Oxide", 128.0, "techno", 3),
+                ("sl-track-003", "Out Of Range", 140.0, "techno", 2),
             ]
         ):
             created = _iso(base.replace(day=1 + i))
@@ -74,7 +93,7 @@ def _seed_state_db(path: Path) -> str:
                     None,
                     None,
                     300000,
-                    None,
+                    paths[sid],
                     None,
                     created,
                     created,
@@ -91,9 +110,10 @@ def _seed_state_db(path: Path) -> str:
                     "VALUES (?,?,?,?,?,?)",
                     (sid, fname, json.dumps(value), "manual", None, created),
                 )
-        smartlist_id = SmartlistsRepo(conn).create("120s", _BPM_RULE).id
+        row = SmartlistsRepo(conn).create("120s", _BPM_RULE)
         conn.commit()
-        return smartlist_id
+        members = evaluate(row.rule, conn, order_by=row.order_by)
+        return row.id, members, {sid: paths[sid] for sid in members}
     finally:
         conn.close()
 
@@ -122,9 +142,20 @@ def _add_test_health_route(app: Any, boot_id: str) -> None:
         )
 
 
-def _run_with_db(data_dir: Path, boot_id: str) -> tuple[int, str]:
+def _drop_track_fields(path: Path) -> None:
+    conn = state_db.open_rw(path, apply_schema=False)
+    try:
+        conn.execute("DROP TABLE track_fields")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _run_with_db(data_dir: Path, boot_id: str, *, break_eval: bool) -> tuple[int, str]:
     db_path = data_dir / "state.db"
-    smartlist_id = _seed_state_db(db_path)
+    smartlist_id, members, member_paths = _seed_state_db(data_dir, db_path)
+    if break_eval:
+        _drop_track_fields(db_path)
     backend = SqliteBackend(db_path)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
@@ -166,6 +197,8 @@ def _run_with_db(data_dir: Path, boot_id: str) -> tuple[int, str]:
                 "port": port,
                 "lock_path": str(lock_path),
                 "smartlist_id": smartlist_id,
+                "expected_members": members,
+                "expected_paths": member_paths,
                 "boot_id": boot_id,
             }
         ),
@@ -222,12 +255,14 @@ def _run_no_db(data_dir: Path, boot_id: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--mode", choices=("with-db", "no-db"), required=True)
+    parser.add_argument("--mode", choices=("with-db", "eval-broken", "no-db"), required=True)
     parser.add_argument("--boot-id", default="launcher-test-boot")
     args = parser.parse_args(argv)
     args.data_dir.mkdir(parents=True, exist_ok=True)
     if args.mode == "with-db":
-        _run_with_db(args.data_dir, args.boot_id)
+        _run_with_db(args.data_dir, args.boot_id, break_eval=False)
+    elif args.mode == "eval-broken":
+        _run_with_db(args.data_dir, args.boot_id, break_eval=True)
     else:
         _run_no_db(args.data_dir, args.boot_id)
     return 0

@@ -1,4 +1,4 @@
-// requirement: TRYER-16
+// requirement: TRYER-16, TRYER-14982
 // Issue #9328: TryerLanes.svelte fetch $effect stale-response guard. Split from
 // tryer-lanes.test.mjs so TRYER-16 curve/peak tests stay off the GUARD-15 allowlist.
 import assert from 'node:assert/strict';

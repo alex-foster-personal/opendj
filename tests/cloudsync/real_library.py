@@ -1,9 +1,10 @@
 """Machinery behind the REAL-LIBRARY fixture tier for the CLOUDSYNC suite.
 
 Every other cloudsync test seeds a handful of synthetic rows. Those prove the
-merge rules; they cannot prove the engine survives a supplied real library
-with varied writer history, playlists, NFD paths off macOS, and an older
-schema that has to migrate under the sync set before a row can be offered.
+merge rules; they cannot prove the engine survives production-shaped data --
+9,986 tracks whose stamps were written by four different eras of writer, 160
+real playlists, NFD paths off macOS, and a v5 schema that has to migrate under
+the sync set before a single row can be offered.
 
 This module builds that tier. It is a helpers module rather than more
 ``conftest.py`` because the fixtures themselves are six lines each once the
@@ -22,7 +23,7 @@ Three decisions worth reading before changing anything:
 
 2. **The copy is repaired with the documented operator pass before use --
    and there is a SECOND, UNREPAIRED copy for the tests that must not be.**
-   A supplied older library may store timestamps that carry no UTC offset
+   The real v5 library stores 40 timestamps that carry no UTC offset
    (SQLite's own ``CURRENT_TIMESTAMP`` spelling), and every synthetic fixture
    in the suite mints canonical stamps, so repairing before use meant NO
    fixture anywhere could put a legacy stamp in a local table and then apply
@@ -41,6 +42,7 @@ Three decisions worth reading before changing anything:
    rows are per-machine facts (ADR 08 point 1), and copying one machine's
    ``location_id`` onto another would test a fleet that cannot exist.
 """
+
 from __future__ import annotations
 
 import errno
@@ -81,15 +83,15 @@ REAL_LIBRARY_ENV_VAR: str = "MDT_REAL_LIBRARY_STATE_DB"
 #: ``/Users/dev``, a home directory no current host has, so the whole tier
 #: skipped and went green by measuring nothing -- the "board with zero failing
 #: checks because it has zero checks" case in
-#: ``.claude/rules/verification.md``. Set :data:`REAL_LIBRARY_ENV_VAR` to point
-#: at another supplied library copy. Historical private inputs are not
-#: included with this source.
+#: ``private-path-redacted``. Set :data:`REAL_LIBRARY_ENV_VAR` to point
+#: at any other copy (for example the 9,986-track v5 library the tier was
+#: written against).
 #:
 #: Absent on CI and in cloud sessions, which is what keeps the skip
 #: load-bearing there -- and why the class this tier guards ALSO has a
-#: generic regression coverage where the necessary inputs are available.
-#: Captured private-input regressions are withheld from the public source.
-#: ``just cloudsync-slow`` fails a run in which
+#: synthetic regression that runs everywhere
+#: (``private-path-redacted``, the
+#: ``2026-07-24 16:37:42`` cases). ``just cloudsync-slow`` fails a run in which
 #: this tier executed nothing, so a skip there can never read as green.
 REAL_LIBRARY_CANDIDATES: tuple[Path, ...] = (PACKAGED_LIBRARY_STATE_DB,)
 
@@ -286,24 +288,19 @@ def _migrated_copy(source: Path, dest_dir: Path) -> tuple[Path, int]:
     snapshot_read_only(Path(source), target)
     conn = state_db.open_rw(target)
     try:
-        version = int(
-            conn.execute("SELECT MAX(version) FROM schema_meta").fetchone()[0]
-        )
+        version = int(conn.execute("SELECT MAX(version) FROM schema_meta").fetchone()[0])
     finally:
         conn.close()
     if version != state_schema.SCHEMA_VERSION:
-        raise AssertionError(
-            f"migrated copy is at schema v{version}, expected "
-            f"v{state_schema.SCHEMA_VERSION}"
-        )
+        raise AssertionError(f"migrated copy is at schema v{version}, expected v{state_schema.SCHEMA_VERSION}")
     return target, version
 
 
 def _fill_test_identity(conn: sqlite3.Connection) -> None:
     """Give unsyncable inferred rows a unique hash on this disposable copy.
 
-    Rows lacking ``content_hash`` need an identity to pass merge-rule
-    preflight in this disposable test copy;
+    The packaged library has ``content_hash`` on 0 rows (CLOUDSYNC-07 live
+    gate). Tests that exercise merge rules still need to pass preflight;
     hashing ``stable_id`` is unique per PK so distinct tracks do not
     collapse. This is not production hashing and it never touches the
     read-only source snapshot.
@@ -358,15 +355,12 @@ def prepare_library(source: Path, dest_dir: Path) -> PreparedLibrary:
         remaining = normalize_stamps.scan(conn)
         if remaining:
             raise AssertionError(
-                f"{len(remaining)} unorderable stamp(s) survived the repair, "
-                f"first: {remaining[0].describe()}"
+                f"{len(remaining)} unorderable stamp(s) survived the repair, first: {remaining[0].describe()}"
             )
         _fill_test_identity(conn)
     finally:
         conn.close()
-    return PreparedLibrary(
-        path=target, schema_version=version, repairs=repairs, repaired=True
-    )
+    return PreparedLibrary(path=target, schema_version=version, repairs=repairs, repaired=True)
 
 
 def prepare_library_unrepaired(source: Path, dest_dir: Path) -> PreparedLibrary:
@@ -385,9 +379,7 @@ def prepare_library_unrepaired(source: Path, dest_dir: Path) -> PreparedLibrary:
         repairs = _require_legacy_stamps(normalize_stamps.scan(conn))
     finally:
         conn.close()
-    return PreparedLibrary(
-        path=target, schema_version=version, repairs=repairs, repaired=False
-    )
+    return PreparedLibrary(path=target, schema_version=version, repairs=repairs, repaired=False)
 
 
 # ----- seeding one spoke ------------------------------------------------------
@@ -397,9 +389,7 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")]
 
 
-def _seed_subset(
-    conn: sqlite3.Connection, machine_id: str, tracks: int
-) -> None:
+def _seed_subset(conn: sqlite3.Connection, machine_id: str, tracks: int) -> None:
     """Copy the deterministic first ``tracks`` tracks and everything hanging
     off them out of the attached ``lib`` database.
 
@@ -409,8 +399,7 @@ def _seed_subset(
     the file lives ON THIS MACHINE" (ADR 08 point 1).
     """
     conn.execute(
-        "CREATE TEMP TABLE subset AS "
-        "SELECT stable_id FROM lib.tracks ORDER BY stable_id LIMIT ?",
+        "CREATE TEMP TABLE subset AS SELECT stable_id FROM lib.tracks ORDER BY stable_id LIMIT ?",
         (tracks,),
     )
     for table in ("tracks", "track_vendor_ids", "track_fields"):
@@ -463,9 +452,7 @@ class SeededSpoke:
         return sum(self.row_counts[table] for table in SEEDED_TABLES)
 
 
-def seed_spoke(
-    library: Path, data_dir: Path, name: str, tracks: int
-) -> SeededSpoke:
+def seed_spoke(library: Path, data_dir: Path, name: str, tracks: int) -> SeededSpoke:
     """Build a fresh v7 spoke at ``data_dir`` holding a real library subset.
 
     The rows arrive UNSTAMPED in the sync sense: no ``local_changelog``
@@ -477,9 +464,7 @@ def seed_spoke(
     """
     conn = state_db.open_rw(client.state_db_path(data_dir))
     try:
-        identity = machine_identity.register_machine(
-            conn, data_dir=Path(data_dir), name=name
-        )
+        identity = machine_identity.register_machine(conn, data_dir=Path(data_dir), name=name)
         # Attached read-write only because sqlite3 offers no read-only ATTACH
         # without a URI connection. Nothing below writes to ``lib``.
         conn.execute("ATTACH DATABASE ? AS lib", (str(library),))
@@ -496,21 +481,15 @@ def seed_spoke(
         finally:
             conn.execute("DETACH DATABASE lib")
         counts = {
-            table: int(
-                conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            )
-            for table in protocol.DIGEST_TABLES
+            table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in protocol.DIGEST_TABLES
         }
     finally:
         conn.close()
     if counts["tracks"] != tracks:
         raise AssertionError(
-            f"asked for {tracks} tracks, seeded {counts['tracks']}; the "
-            f"library is smaller than the subset size"
+            f"asked for {tracks} tracks, seeded {counts['tracks']}; the library is smaller than the subset size"
         )
-    return SeededSpoke(
-        data_dir=Path(data_dir), machine_id=identity.machine_id, row_counts=counts
-    )
+    return SeededSpoke(data_dir=Path(data_dir), machine_id=identity.machine_id, row_counts=counts)
 
 
 # ----- transport that also weighs the wire -------------------------------------
@@ -536,25 +515,19 @@ class CountingTransport:
         self.requests += 1
         self.response_bytes += len(response.content)
         if response.status_code >= 400:
-            raise client.SyncTransportError(
-                f"{label} -> HTTP {response.status_code}: {response.text}"
-            )
+            raise client.SyncTransportError(f"{label} -> HTTP {response.status_code}: {response.text}")
         return dict(response.json())
 
     def post(self, path: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         body = json.dumps(dict(payload)).encode("utf-8")
         self.request_bytes += len(body)
         return self._decoded(
-            self._http.post(
-                path, content=body, headers={"content-type": "application/json"}
-            ),
+            self._http.post(path, content=body, headers={"content-type": "application/json"}),
             f"POST {path}",
         )
 
-    def get(self, path: str, params: Mapping[str, str]) -> dict[str, Any]:
-        return self._decoded(
-            self._http.get(path, params=dict(params)), f"GET {path}"
-        )
+    def get(self, path: str, params: Mapping[str, str | Sequence[str]]) -> dict[str, Any]:
+        return self._decoded(self._http.get(path, params=dict(params)), f"GET {path}")
 
 
 # ----- the fleet --------------------------------------------------------------
@@ -630,18 +603,14 @@ def members_of(conn: sqlite3.Connection, playlist_id: str) -> tuple[str, ...]:
     return tuple(
         str(row[0])
         for row in conn.execute(
-            "SELECT stable_id FROM playlist_memberships WHERE playlist_id = ? "
-            "ORDER BY position",
+            "SELECT stable_id FROM playlist_memberships WHERE playlist_id = ? ORDER BY position",
             (playlist_id,),
         )
     )
 
 
 def table_counts(conn: sqlite3.Connection) -> dict[str, int]:
-    return {
-        table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-        for table in protocol.DIGEST_TABLES
-    }
+    return {table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in protocol.DIGEST_TABLES}
 
 
 __all__ = [

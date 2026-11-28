@@ -275,7 +275,7 @@ def ratchet_breach(log: str) -> bool:
 
     Sol's P1 on #3293. RATCHET_DEBT is the only mergeable zero-identity verdict there is, and
     it was granted on a job NAME plus the ABSENCE of contrary evidence, which is the exact
-    shape `(private path)` exists to forbid: a truncated log, a runner killed
+    shape `private-path-redacted` exists to forbid: a truncated log, a runner killed
     before it wrote its terminal line, or any failure whose text this module does not
     recognize all present as "no evidence against", and an unmeasured infrastructure failure
     took the debt path. The breach is a thing the ratchet SAYS, so it can be required.

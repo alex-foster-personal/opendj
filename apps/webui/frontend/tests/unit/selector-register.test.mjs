@@ -27,10 +27,12 @@ const { createSelectorSession } = await loadTypeScriptModule(
 );
 
 const {
+	createLiveSelectorTree,
 	DECK_PARTS,
 	deckPartNodeIds,
 	describeSelectorSelection,
 	onSelectorRegistryChange,
+	recoverSelectedId,
 	resolveSelectorNodes,
 	selectorNode,
 	selectorRegistryVersion,
@@ -141,6 +143,39 @@ test('drilling decks lands on deck.1 then deck.1.header', () => {
 	assert.equal(tree.move('down'), 'decks');
 	assert.equal(tree.drillIn(), 'deck.1');
 	assert.equal(tree.drillIn(), 'deck.1.header');
+});
+
+//----- #12540: selector state recovers when LESS/MORE removes or restores the selected node
+
+/** If deck 3 (or its header) is selected and LESS hides it, the selection lands on the surviving parent. */
+test('LESS hiding the selected deck recovers to its surviving ancestor', () => {
+	const more = resolveSelectorNodes(performanceFixture());
+	const less = resolveSelectorNodes(performanceFixture({ lessMode: true }));
+	assert.equal(recoverSelectedId(more, less, 'deck.3'), 'decks');
+	assert.equal(recoverSelectedId(more, less, 'deck.3.header'), 'decks');
+	assert.equal(recoverSelectedId(more, less, 'mixer.ch4.low'), 'mixer');
+	const tree = createSelectorTree(less, recoverSelectedId(more, less, 'deck.3.jog'));
+	assert.equal(tree.selected(), 'decks');
+	assert.ok(less.some((n) => n.id === tree.selected()));
+});
+
+/** If a selected visible node survives a registry refresh, it stays selected. */
+test('a surviving selected node keeps its selection across refresh', () => {
+	const more = resolveSelectorNodes(performanceFixture());
+	const less = resolveSelectorNodes(performanceFixture({ lessMode: true }));
+	assert.equal(recoverSelectedId(more, less, 'deck.1.cues'), 'deck.1.cues');
+	assert.equal(recoverSelectedId(more, more, 'deck.2'), 'deck.2');
+});
+
+/** If MORE restores decks 3 and 4, their nodes are selectable again and the selection is kept. */
+test('MORE restores decks 3 and 4 as selectable nodes', () => {
+	const less = resolveSelectorNodes(performanceFixture({ lessMode: true }));
+	const more = resolveSelectorNodes(performanceFixture());
+	assert.equal(recoverSelectedId(less, more, 'decks'), 'decks');
+	const tree = createSelectorTree(more, 'deck.3.header');
+	assert.equal(tree.selected(), 'deck.3.header');
+	assert.ok(more.some((n) => n.id === 'deck.4.jog'));
+	assert.throws(() => recoverSelectedId(more, [], 'decks'), /No selector nodes/);
 });
 
 /** The read model, checked to survive a JSON round trip unchanged. */
@@ -490,11 +525,7 @@ test('[if] a deck is disabled by layout [then] every inventory part id is droppe
 	}
 });
 
-//----- #12541: the debug selector tree rebuilds when the registry version moves
-
-const { createLiveSelectorTree } = await loadTypeScriptModule(
-	'src/lib/keyboard/selector-register.ts'
-);
+//----- #12541: the live selector tree rebuilds when the registry version moves
 
 test('createLiveSelectorTree (#12541)', async (t) => {
 	/** Builds a snapshot/version pair the test mutates like mount, destroy and update would. */

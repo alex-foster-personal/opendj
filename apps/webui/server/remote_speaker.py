@@ -17,7 +17,7 @@ Two halves, both on the engine:
 
 Media never touches the engine: the pages exchange Opus over WebRTC with host
 ICE candidates only (no STUN/TURN). The engine only carries two SDP blobs.
-Decision record: (private path).
+Decision record: private-path-redacted.
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ def set_exclusive_bind(sock: socket.socket) -> None:
 
 
 def host_is_ip_literal(host: str | None) -> bool:
-    """True for ``192.0.2.4``, ``192.0.2.4:80``, ``[::1]`` or ``[::1]:80``; a name is False.
+    """True for ``1.2.3.4``, ``1.2.3.4:80``, ``[::1]`` or ``[::1]:80``; a name is False.
 
     The listener answers only requests addressed to an IP: a DNS-rebinding page
     reaches it under its own hostname, so a name in Host is refused.

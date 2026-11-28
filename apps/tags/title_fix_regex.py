@@ -331,6 +331,14 @@ def _instrument_tags(kind: str) -> tuple[str, ...]:
     return (f"{re.sub(r'[^a-z]+', '-', word).strip('-')}-cover",) if Cov.INSTRUMENT.fullmatch(word) else ()
 
 
+_COVER_JUNK_PREFIX = re.compile(r"^(?:official\s+|\d+\s*kbps\s+)+", re.I)
+
+
+def _cover_who_core(who: str) -> str:
+    """Drop promo/bitrate qualifiers before instrument detection: "(Official Piano Cover)" -> Piano."""
+    return _COVER_JUNK_PREFIX.sub("", who.strip()).strip()
+
+
 def _song_and_original(head: str) -> tuple[str, str]:
     if m := Cov.QUOTED_SONG.match(head):
         return m.group("song").strip(), m.group("orig").strip()
@@ -346,8 +354,9 @@ def _named_cover(title: str, artist: str) -> Cover | None:
         return None
     names = _credited(artist)
     who = m.group("who").strip()
-    instrument = _instrument_tags(who)
-    performer = next((n for n in names if n.casefold() == who.casefold()), "")
+    core = _cover_who_core(who)
+    instrument = _instrument_tags(core)
+    performer = next((n for n in names if n.casefold() in {who.casefold(), core.casefold()}), "")
     if not (instrument or performer):
         return None
     note = "named performer" if performer else "instrument cover, performer guessed as first credited"

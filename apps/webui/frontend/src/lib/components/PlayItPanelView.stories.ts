@@ -24,7 +24,8 @@ const step = (
 	position: number,
 	t: Track,
 	hint: string,
-	pin_role: Step['pin_role'] = null
+	pin_role: Step['pin_role'] = null,
+	over: Partial<Step> = {}
 ): Step => ({
 	position,
 	stable_id: t.stable_id,
@@ -39,7 +40,8 @@ const step = (
 	key_camelot: '8A',
 	actual_energy: 6,
 	target_energy: 6,
-	unscored: []
+	unscored: [],
+	...over
 });
 
 const solve = (over: Partial<Solve> = {}): Solve => ({
@@ -106,6 +108,33 @@ export const Solving: Story = {
 
 /** A proposed order with pinned roles. */
 export const Proposed: Story = { args: { result: solve() } };
+
+const arcBpms = [120, 125, 130, 136, 142, 150, 150, 148];
+const arcEnergies = [4, 5, 6, 7, 8, 9, 8, 7];
+const arcTargets = [4, 5, 6, 7, 8, 9, 8, 6];
+const arcTracks: Track[] = arcBpms.map((_, i) =>
+	track(i + 1, `Arc Track ${i + 1}`, 'Lumen Fields')
+);
+const arcOrder = [1, 0, 2, 3, 5, 4, 6, 7].map((i) => arcTracks[i]);
+
+/** A solve of 8 steps drifting 25 percent, with the target arc dashed. */
+export const ArcStrip: Story = {
+	args: {
+		playlistTracks: arcTracks,
+		result: solve({
+			previous_order: arcTracks.map((t) => t.stable_id),
+			proposed_order: arcOrder.map((t) => t.stable_id),
+			steps: arcOrder.map((t, i) =>
+				step(i + 1, t, 'blend', null, {
+					bpm: arcBpms[i],
+					energy: arcEnergies[i],
+					actual_energy: arcEnergies[i],
+					target_energy: arcTargets[i]
+				})
+			)
+		})
+	}
+};
 
 /** The solver could not meet every constraint. */
 export const ConstraintsUnmet: Story = {

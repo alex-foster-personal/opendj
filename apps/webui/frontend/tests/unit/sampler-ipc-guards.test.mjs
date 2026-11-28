@@ -40,6 +40,19 @@ const GOOD = [
 	{ type: 'sampler_filter', edge: 'R', filter: 'vocals', on: true },
 	{ type: 'sampler_results', edge: 'L', show: true },
 	{ type: 'sampler_slot_update', ref: 'S1-01', name: 'Horn' },
+	{ type: 'sampler_slot_update', ref: 'S1-01', vector: null },
+	{
+		type: 'sampler_slot_update',
+		ref: 'S1-01',
+		vector: {
+			trim_db: 0,
+			eq_db: { low: -6, mid: 0, high: 3 },
+			filter: 0.2,
+			stems: null,
+			key_shift_st: 0,
+			master_tempo: true
+		}
+	},
 	{ type: 'sampler_slot_update', slot_id: 'abc', name: '', description: '' },
 	{
 		type: 'sampler_slot_update',
@@ -50,7 +63,8 @@ const GOOD = [
 	{ type: 'sampler_capture', deck: 2, set: 0, index: 7 },
 	{ type: 'sampler_edit', ref: 'S1-05' },
 	{ type: 'sampler_edit', close: true },
-	{ type: 'sampler_delete', slot_id: 'cap-1' }
+	{ type: 'sampler_delete', slot_id: 'cap-1' },
+	{ type: 'sampler_set_delete', set_id: 'L1' }
 ];
 
 const BAD = [
@@ -77,6 +91,7 @@ const BAD = [
 	['non-boolean show', { type: 'sampler_results', edge: 'L', show: 1 }],
 	['nothing to update', { type: 'sampler_slot_update', ref: 'S1-01' }],
 	['level 101', { type: 'sampler_slot_update', ref: 'S1-01', settings: { level: 101 } }],
+	['vector array', { type: 'sampler_slot_update', ref: 'S1-01', vector: [] }],
 	['offset 4', { type: 'sampler_slot_update', ref: 'S1-01', settings: { downbeat_offset: 4 } }],
 	['offset 1.5', { type: 'sampler_slot_update', ref: 'S1-01', settings: { downbeat_offset: 1.5 } }],
 	['repeat 3', { type: 'sampler_slot_update', ref: 'S1-01', settings: { repeat: 3 } }],
@@ -87,7 +102,9 @@ const BAD = [
 	['deck 5', { type: 'sampler_capture', deck: 5, set: 0, index: 0 }],
 	['negative index', { type: 'sampler_capture', deck: 1, set: 0, index: -1 }],
 	['close with a slot', { type: 'sampler_edit', close: true, ref: 'S1-05' }],
-	['delete with no address', { type: 'sampler_delete' }]
+	['delete with no address', { type: 'sampler_delete' }],
+	['set delete with no id', { type: 'sampler_set_delete' }],
+	['set delete with a slot', { type: 'sampler_set_delete', set_id: 'L1', slot_id: 'cap-1' }]
 ];
 
 for (const cmd of GOOD) {

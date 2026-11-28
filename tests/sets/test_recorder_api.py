@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.sets import capture, master_mix
+from apps.sets import capture, master_mix, record_recorder
 from apps.sets import record as record_mod
 from apps.sets.master_tap import MASTER_TAP_CHANNEL_STATE
 from apps.sets.recorder_service import RecorderService
@@ -64,12 +66,17 @@ def _idle_recorder_status_json(service: RecorderService) -> dict[str, object]:
         "capture_error": None,
         "capture_source": None,
         "recordings_dir": str(service.sets_root),
+        "continue_pending": None,
         "peak_dbfs": None,
         "peak_dbfs_recent": None,
         "clipped_samples": None,
         "clip_events": None,
         "elapsed_s": None,
         "audio_bytes": None,
+        "recorded_bytes": None,
+        "write_rate_bytes_s": None,
+        "disk_free_bytes": None,
+        "disk_minutes_left": None,
     }
 
 
@@ -90,12 +97,17 @@ def _external_recorder_status_json(
         "capture_error": None,
         "capture_source": None,
         "recordings_dir": str(service.sets_root),
+        "continue_pending": None,
         "peak_dbfs": None,
         "peak_dbfs_recent": None,
         "clipped_samples": None,
         "clip_events": None,
         "elapsed_s": None,
         "audio_bytes": None,
+        "recorded_bytes": None,
+        "write_rate_bytes_s": None,
+        "disk_free_bytes": None,
+        "disk_minutes_left": None,
     }
 
 
@@ -478,3 +490,46 @@ def test_record_status_still_takes_its_public_state_keyword():
     instead of at a 500.
     """
     record_mod.status(sets_root=None, state=SetsState(db_path=Path("/nonexistent.db")))
+
+
+@pytest.mark.requirement("SET-16084")
+def test_owned_recording_status_reports_size_rate_and_disk_left(recorder_client, monkeypatch) -> None:
+    """[if] two segments grow over 30 s of an owned recording [then] status reports size, rate and minutes left, [else stop]."""
+    client, service = recorder_client
+    clock = [724.0]
+    monkeypatch.setattr(record_recorder.Recorder, "_rel_ts", lambda _self: clock[0])
+    usage_paths: list[Path] = []
+    free = 3_000_000_000
+
+    def fake_disk_usage(path: Path) -> SimpleNamespace:
+        usage_paths.append(Path(path))
+        return SimpleNamespace(free=free)
+
+    monkeypatch.setattr(shutil, "disk_usage", fake_disk_usage)
+    session_id = "2026-11-18T21-00-00"
+    body = {"session_id": session_id, "source": "external", "ffmpeg_device_idx": 0, "sources": []}
+
+    started = client.post("/api/sets/recorder/start", json=body)
+    assert started.status_code == 201
+    first = started.json()
+    assert first["disk_free_bytes"] == free
+    assert first["write_rate_bytes_s"] is None
+    assert first["disk_minutes_left"] is None
+
+    session_dir = service.sets_root / session_id
+    (session_dir / "audio_2026-11-18T21-00-00Z.wav").write_bytes(b"\0" * 1_200_000)
+    (session_dir / "audio_2026-11-18T21-10-00Z.wav").write_bytes(b"\0" * 600_000)
+    clock[0] = 754.0
+    statuses = [client.get("/api/sets/recorder").json() for _ in range(20)]
+    status = statuses[0]
+
+    assert status["elapsed_s"] == pytest.approx(754.0, abs=1.0)
+    assert status["recorded_bytes"] == 1_800_000
+    assert status["write_rate_bytes_s"] == pytest.approx(1_800_000 / 30)
+    assert status["disk_free_bytes"] == free
+    assert status["disk_minutes_left"] == pytest.approx(free / (1_800_000 / 30) / 60)
+    assert len(usage_paths) == 2, "disk_usage is cached for 10 s across a burst of status reads"
+    assert {p.resolve() for p in usage_paths} == {service.sets_root.resolve()}
+
+    stopped = client.post(f"/api/sets/recorder/{session_id}/stop")
+    assert stopped.json() == _idle_recorder_status_json(service)

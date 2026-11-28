@@ -50,6 +50,17 @@ html, body, #root {
 .palette-artist { opacity: 0.8; }
 .palette-meta { margin-left: auto; opacity: 0.6; font-size: 12px; }
 
+.palette-section-heading {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.6;
+}
+.palette-smartlists { list-style: none; margin: 0; padding: 0; }
+.palette-smartlist { padding: 8px 12px; overflow-wrap: anywhere; }
+.palette-smartlist-summary { margin-top: 2px; opacity: 0.6; font-size: 12px; }
+
 /* Drag-lifecycle toasts (UI-REVIEW fix). Click to dismiss; hook auto-expires
  * each toast after 3s. Colours are tuned for the dark glass palette shell. */
 .palette-toasts {
@@ -94,4 +105,21 @@ html, body, #root {
    they must not read as results for what is currently typed. */
 .palette-list-stale .palette-item {
   opacity: 0.45;
+}
+
+/* Smartlist rows open their live members; members with no local file stay
+   visible but cannot be dragged. */
+.palette-smartlist-open {
+  all: unset;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+.palette-smartlist-back {
+  margin: 0 0 6px;
+  cursor: pointer;
+}
+.palette-item-nofile {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

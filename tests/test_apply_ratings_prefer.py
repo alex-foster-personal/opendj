@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -76,11 +77,106 @@ def test_live_run_forwards_prefer_to_planning(monkeypatch: pytest.MonkeyPatch, t
 
     monkeypatch.setattr(apply_ratings, "_apply_rb_rating_targets", _fake_rb)
     monkeypatch.setattr(apply_ratings, "_apply_djay_rating_targets", _fake_djay)
+    rb_db = tmp_path / "rb.db"
+    rb_db.write_bytes(b"rb")
+    djay_db = tmp_path / "djay.db"
+    blob = b"TSAF" + b"\x00" * 12 + b"\x0f\x02\x08rating\x00" + b"\x0b\x05\x00\x00"
+    with sqlite3.connect(str(djay_db)) as con:
+        con.execute("CREATE TABLE database2 (collection TEXT, key TEXT, data BLOB)")
+        con.execute(
+            "INSERT INTO database2 VALUES ('mediaItemUserData', 'u-10', ?)",
+            (blob,),
+        )
+
+    class _Content:
+        Rating = 4
+
+    class _Query:
+        def one(self) -> _Content:
+            return _Content()
+
+    class _RB:
+        def get_content(self, *, ID: str) -> _Query:
+            assert ID == "10"
+            return _Query()
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr("apps.shared.rekordbox_db.open_db", lambda _p: _RB())
+    monkeypatch.setattr("apps.sync.safety._is_running", lambda _name: False)
     rc = live_run(
         [_conflict_row()],
-        rb_db_path=tmp_path / "rb.db",
-        djay_db_path=tmp_path / "djay.db",
+        rb_db_path=rb_db,
+        djay_db_path=djay_db,
         prefer="djay",
     )
     assert rc == 0
     assert seen == {"rb": [("10", 2)]}
+
+
+@pytest.mark.requirement("SYNC-16056")
+def test_prefer_does_not_bypass_stale_selected_row(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """[if] --prefer selects a changed conflict row [then] freshness still refuses it, [else stop]."""
+    rb_db = tmp_path / "master.db"
+    rb_db.write_bytes(b"rb")
+    djay_db = tmp_path / "MediaLibrary.db"
+    blob = b"TSAF" + b"\x00" * 12 + b"\x0f\x02\x08rating\x00" + b"\x0b\x05\x00\x00"
+    with sqlite3.connect(str(djay_db)) as con:
+        con.execute("CREATE TABLE database2 (collection TEXT, key TEXT, data BLOB)")
+        con.execute(
+            "INSERT INTO database2 VALUES ('mediaItemUserData', 'u-10', ?)",
+            (blob,),
+        )
+
+    class _Content:
+        Rating = 3
+
+    class _Query:
+        def one(self) -> _Content:
+            return _Content()
+
+    class _RB:
+        def get_content(self, *, ID: str) -> _Query:
+            return _Query()
+
+    monkeypatch.setattr("apps.shared.rekordbox_db.open_db", lambda _p: _RB())
+    monkeypatch.setattr("apps.sync.safety._is_running", lambda _name: False)
+    with pytest.raises(apply_ratings.SafetyAbort, match="Rekordbox 10 expected 4, current 3"):
+        live_run(
+            [_conflict_row()],
+            rb_db_path=rb_db,
+            djay_db_path=djay_db,
+            prefer="rb",
+            flag_ok=True,
+        )
+
+
+@pytest.mark.requirement("SYNC-16056")
+def test_filtered_and_unresolved_rows_do_not_open_vendor_databases(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """[if] rows are filtered or unresolved [then] live freshness reads no vendor database, [else stop]."""
+
+    def _unexpected_open(_path: Path) -> object:
+        raise AssertionError("filtered or unresolved rows must not open Rekordbox")
+
+    monkeypatch.setattr("apps.shared.rekordbox_db.open_db", _unexpected_open)
+    rows = [
+        _conflict_row(),
+        {**_conflict_row(field="comment"), "field": "comment"},
+    ]
+    assert (
+        live_run(
+            rows,
+            rb_db_path=tmp_path / "missing-rb.db",
+            djay_db_path=tmp_path / "missing-djay.db",
+            only_tracks={"unselected"},
+            flag_ok=True,
+        )
+        == 0
+    )

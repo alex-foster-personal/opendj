@@ -47,7 +47,7 @@ test('PerfMeters open panel points at Chrome Task Manager capture', () => {
 	assert.match(meters, /Shift\+Esc/);
 });
 
-test('the memory figure counts the engine processes and the closed bar refreshes them (PERF-UI-6785)', () => {
+test('the memory figure counts the engine processes and the closed card refreshes them (PERF-UI-6785)', () => {
 	const meters = source('src/lib/components/rb/PerfMeters.svelte');
 	// regression: the figure was the page alone because only the open monitor fetched the walk
 	assert.match(meters, /processes: processSnapshot\?\.members \?\? null/);
@@ -58,26 +58,26 @@ test('the memory figure counts the engine processes and the closed bar refreshes
 	assert.match(
 		meters,
 		/const tick = \(\): void => \{\s*untrack\(_sampleTick\);\s*_refreshProcesses\(false\);/,
-		'the closed bar must refresh the process walk, or the figure never counts the engine'
+		'the closed card must refresh the process walk, or the figure never counts the engine'
 	);
 	assert.match(meters, /PROCESS_SNAPSHOT_MAX_AGE_MS/, 'a stale walk must not be shown as current');
 	assert.match(meters, /memoryMB: memoryTotalMB/, 'the chart plots the same figure the meter shows');
 	assert.match(
 		meters,
 		/from '\$lib\/shell\/native-shell'/,
-		'the compact figure and the breakdown both ask nativeShellKind'
+		'the memory diagnostic and the breakdown both ask nativeShellKind'
 	);
 	const readoutCall = /memoryReadout\(\{[\s\S]*?\n\t\t\}\)/.exec(meters)?.[0] ?? '';
 	assert.match(
 		readoutCall,
 		/shellKind: nativeShellKind\(\)/,
-		'the compact figure must pass this page\'s shell or a shared-engine tab drops the page term'
+		'the memory diagnostic must pass this page\'s shell or a shared-engine tab drops the page term'
 	);
 	const breakdownCall = /breakdownLines\(\{[\s\S]*?\n\t\t\}\)/.exec(meters)?.[0] ?? '';
 	assert.match(
 		breakdownCall,
 		/shellKind: nativeShellKind\(\)/,
-		'the pinned breakdown must ask the same shell-kind question as the compact figure'
+		'the pinned breakdown must ask the same shell-kind question as the memory diagnostic'
 	);
 });
 

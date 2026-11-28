@@ -6,7 +6,7 @@ quality-gate ratchet: that file crossed 600 lines). N4/A4, N5 and 4a's hub
 blast radius stayed there; nothing here is imported back from it.
 
 Every test here is one reproduction sketch from
-``(private path)``. The mapping, so a failure
+``private-path-redacted``. The mapping, so a failure
 names the defect it just let back in:
 
 - 6b / N7  -> the digest compare was unfenced in both directions: a third

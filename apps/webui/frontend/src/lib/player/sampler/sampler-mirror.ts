@@ -1,5 +1,5 @@
 /**
- * The ui-mirror's `sampler` section ((private path) section 10, agent parity; #10786).
+ * The ui-mirror's `sampler` section (private-path-redacted section 10, agent parity; #10786).
  *
  * Requirements (mini-PRD):
  *   ✔︎ an agent reads what the edges show without the UI: on/off, engine, each edge's set or
@@ -7,12 +7,17 @@
  *     [if] the R edge shows search results [then] `edges.R.results` is their count [else ⛔️]
  *   ✔︎ `voices` lists only slots that are armed or playing, `preview` the slot on the cue bus
  *     [if] one slot plays and one previews [then] voices has one row and preview names the other [else ⛔️]
+ *   ✔︎ `bus_rms` is the sampler bus level (the master meter does not carry sampler voices)
+ *     [if] a voice sounds [then] bus_rms is above 0, null before the bus exists [else ⛔️]
+ *   ✔︎ `played` lists each slot played on the master this session with its tone (item 3)
+ *     [if] s1 played and 4 deck tracks went by since [then] played has s1 'fading' tracks_since 4 [else ⛔️]
  *   ✔︎ the section is plain JSON: no live store proxies leak into the published document
  * Pure: the store and its phase read are passed in, so node tests load it directly.
  */
 
 import type { EdgeFilters } from './edge-search';
 import type { SlotPhase } from './sampler-engine-seam';
+import { playedTone, type PlayedTone } from './sampler-played';
 import type { Edge } from './sampler-types';
 
 /** The store fields the mirror reads (a structural slice of sampler-store's `sampler`). */
@@ -33,6 +38,9 @@ export interface SamplerMirrorSource {
 	editing: string | null;
 	loaded: boolean;
 	engineReady: boolean;
+	/** session only: slot id -> deck tally when it last played */
+	played: Readonly<Record<string, number>>;
+	tracksGoneBy: number;
 }
 
 export interface SamplerEdgeMirror {
@@ -54,6 +62,12 @@ export interface SamplerMirror {
 	editing: string | null;
 	voices: Array<{ slot_id: string; phase: 'armed' | 'playing' }>;
 	preview: string | null;
+	/** RMS 0..1 of the sampler's own master bus; null before any voice has played */
+	bus_rms: number | null;
+	/** deck tracks gone by this session (each load counts once, when it first plays) */
+	tracks_gone_by: number;
+	/** slots played on the master this session, with their tone (green, paler, red) */
+	played: Array<{ slot_id: string; tone: Exclude<PlayedTone, 'none'>; tracks_since: number }>;
 }
 
 function _edge(e: SamplerMirrorSource['edges'][Edge]): SamplerEdgeMirror {
@@ -71,7 +85,8 @@ function _edge(e: SamplerMirrorSource['edges'][Edge]): SamplerEdgeMirror {
 export function buildSamplerMirror(
 	source: SamplerMirrorSource,
 	enabled: boolean,
-	phaseOf: (slotId: string) => SlotPhase
+	phaseOf: (slotId: string) => SlotPhase,
+	busRms: number | null
 ): SamplerMirror {
 	const voices: SamplerMirror['voices'] = [];
 	let preview: string | null = null;
@@ -88,6 +103,13 @@ export function buildSamplerMirror(
 		pinned: [...source.pinned],
 		editing: source.editing,
 		voices,
-		preview
+		preview,
+		bus_rms: busRms,
+		tracks_gone_by: source.tracksGoneBy,
+		played: Object.entries(source.played).map(([slot_id, at]) => ({
+			slot_id,
+			tone: playedTone(at, source.tracksGoneBy) as Exclude<PlayedTone, 'none'>,
+			tracks_since: source.tracksGoneBy - at
+		}))
 	};
 }

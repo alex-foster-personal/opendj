@@ -6,6 +6,7 @@
 	import { reportMenuLoadFailure } from './track-context-menu';
 	import { openUsbExportForPlaylist } from '$lib/rb/usb-export.svelte';
 	import { downloadPlaylistText } from '$lib/rb/playlist-text-export';
+	import { downloadFrom, playlistExportUrl } from '$lib/rb/library-file-export';
 	import { offloadOps } from '$lib/offload/offload-ops.svelte';
 	import { startTitleFixScanForPlaylist } from '$lib/rb/title-fix-scan';
 	import { isInboxPlaylistId } from './inbox-id';
@@ -13,6 +14,8 @@
 	let {
 		oncreate,
 		oncreatesmartlist,
+		oncreatefolder,
+		oncreatesublist,
 		onrename,
 		deleteNode,
 		onduplicate,
@@ -27,6 +30,10 @@
 	}: {
 		oncreate?: (() => void) | undefined;
 		oncreatesmartlist?: (() => void) | undefined;
+		/** Issue #15616: New folder on the Playlists header. */
+		oncreatefolder?: (() => void) | undefined;
+		/** Issue #15616: New sub-list inside the right-clicked folder. */
+		oncreatesublist?: ((folderId: string) => void) | undefined;
 		onrename?: ((node: PlaylistNode) => void) | undefined;
 		deleteNode?: ((node: PlaylistNode) => void) | undefined;
 		onduplicate?: ((node: PlaylistNode) => void) | undefined;
@@ -61,13 +68,19 @@
 	}
 
 	/**
-	 * Items come from the W28 registry ((private path)*.md,
+	 * Items come from the W28 registry (private-path-redacted*.md,
 	 * smartlist.md); this component binds ids to the tree's handlers. The
 	 * "Playlists" header is its own target, so it no longer shows dead
 	 * Rename/Delete/Duplicate rows, and a folder node never offers the
 	 * playlist-only Duplicate and Forbid duplicates.
 	 */
 	$effect(preloadMenuRegistry);
+
+	/** Issue #15616: New folder and New sub-list stay hidden until the tree
+	 * passes their callbacks, so the menu never shows them as dead rows. */
+	function withoutUnwiredFolderItems(bound: BoundMenuItem[]): BoundMenuItem[] {
+		return bound.filter((item) => (item.id !== 'new-folder' && item.id !== 'new-sublist') || item.run !== undefined);
+	}
 
 	function items(
 		{ menuFor }: NonNullable<ReturnType<typeof menuRegistry>>,
@@ -87,7 +100,13 @@
 			});
 		}
 		if (node === undefined) {
-			return bindMenuItems(menuFor({ kind: 'playlists-root' }, {}), { ...news, 'sort-name': onsortplaylists });
+			return withoutUnwiredFolderItems(
+				bindMenuItems(menuFor({ kind: 'playlists-root' }, {}), {
+					...news,
+					'new-folder': oncreatefolder,
+					'sort-name': onsortplaylists
+				})
+			);
 		}
 		const nodeRunners = {
 			...news,
@@ -95,7 +114,12 @@
 			delete: () => deleteNode?.(node)
 		};
 		if (node.kind === 'folder') {
-			return bindMenuItems(menuFor({ kind: 'playlist-folder' }, {}), nodeRunners);
+			return withoutUnwiredFolderItems(
+				bindMenuItems(menuFor({ kind: 'playlist-folder' }, {}), {
+					...nodeRunners,
+					'new-sublist': oncreatesublist === undefined ? undefined : () => oncreatesublist(node.playlist_id)
+				})
+			);
 		}
 		if (isInboxPlaylistId(node.playlist_id)) {
 			return bindMenuItems(menuFor({ kind: 'playlist' }, { forbidDuplicates: false }), {
@@ -109,6 +133,9 @@
 			reveal: () => onselect(node),
 			'export-usb': () => void openUsbExportForPlaylist(node.name),
 			'export-text': () => downloadPlaylistText(node.playlist_id),
+			'export-m3u8': () => downloadFrom(playlistExportUrl(node.playlist_id, 'm3u8')),
+			'export-csv': () => downloadFrom(playlistExportUrl(node.playlist_id, 'csv')),
+			'export-xml': () => downloadFrom(playlistExportUrl(node.playlist_id, 'xml')),
 			'title-fix-scan': () => void startTitleFixScanForPlaylist(node.playlist_id),
 			'offload-playlist': () => void offloadOps.offloadPlaylist(node.playlist_id),
 			'offload-playlist-restore-24h': () => void offloadOps.restorePlaylist(node.playlist_id, 'temporary'),

@@ -13,14 +13,13 @@ Direction policy (Phase 2 cautious; Phase 4 will revisit):
   >0       0      rb->djay  write djay = rb
    0      >0      djay->rb  SKIP (Phase 4)
   >0      >0 eq   nop       skip
-  >0      >0 ne   newest    see below
+  >0      >0 ne   policy    see below
 ======  =======  =========  ===========
 
-Both rated, values differ (SYNC-12979): last-modified-wins inside
-``window_days``. When both tracks expose a modification timestamp
-(``modified_at`` or Rekordbox's ``updated_at``) within the window, the
-newer side wins (``rb->djay`` or ``djay->rb``). A missing timestamp, a
-tie, or timestamps further apart than the window stay ``conflict``.
+Both rated, values differ: :func:`apps.sync.conflict.resolve_conflict`
+with ``prefer`` (``rb`` | ``djay`` | ``newest``) and ``newest_window_days``
+(``window_days``). Same scalar rules as Phase 4 metadata sync (see
+``private-path-redacted`` "Conflict policy").
 
 Rated tracks with no matched pair (``rb_only`` / ``djay_only``) get a
 ``direction == "unmatched"`` no-write row so the report accounts for
@@ -35,9 +34,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from apps.sync.conflict import DEFAULT_WINDOW_DAYS
+from apps.sync.conflict import DEFAULT_WINDOW_DAYS, resolve_conflict
 from apps.sync.matcher import MatchedPair, MatchResult
 
 
@@ -66,31 +65,43 @@ def _modified_at(track: Any) -> datetime | None:
     return None
 
 
-def _resolve_differing(
+_RESOLUTION_RATIONALE: dict[str, str] = {
+    "accept_rb": "accept RB rating",
+    "accept_djay": "accept djay rating",
+    "conflict": "conflicting ratings; no automatic write",
+    "no_change": "ratings already match",
+}
+
+
+def _diff_from_conflict_resolution(
     rb_rating: int,
     dj_rating: int,
     rb_mtime: datetime | None,
     dj_mtime: datetime | None,
+    *,
+    prefer: Literal["rb", "djay", "newest"],
     window_days: int,
 ) -> tuple[str, int | None, int | None, str]:
-    """Apply last-modified-wins inside the window to two differing ratings."""
+    """Map :func:`resolve_conflict` to Phase 2 ``RatingDiff`` direction fields."""
+    resolution = resolve_conflict(
+        "rating",
+        rb_rating,
+        dj_rating,
+        rb_mtime,
+        dj_mtime,
+        prefer=prefer,
+        newest_window_days=window_days,
+    )
     base = f"RB={rb_rating} vs djay={dj_rating}"
-    if rb_mtime is None or dj_mtime is None:
-        missing = "RB" if rb_mtime is None else "djay"
-        if rb_mtime is None and dj_mtime is None:
-            missing = "both sides"
-        return "conflict", None, None, f"{base}; no modification timestamp on {missing}"
-    try:
-        delta_s = (rb_mtime - dj_mtime).total_seconds()
-    except TypeError:
-        return "conflict", None, None, f"{base}; modification timestamps not comparable"
-    if abs(delta_s) > window_days * 24 * 60 * 60:
-        return "conflict", None, None, f"{base}; modifications outside {window_days}-day window"
-    if delta_s > 0:
-        return "rb->djay", rb_rating, None, f"{base}; RB modified later within window"
-    if delta_s < 0:
-        return "djay->rb", None, dj_rating, f"{base}; djay modified later within window"
-    return "conflict", None, None, f"{base}; modification timestamps tie"
+    hint = _RESOLUTION_RATIONALE.get(resolution, resolution)
+    rationale = f"{base}; {hint} (prefer={prefer}, window_days={window_days})"
+    if resolution == "accept_rb":
+        return "rb->djay", rb_rating, None, rationale
+    if resolution == "accept_djay":
+        return "djay->rb", None, dj_rating, rationale
+    if resolution == "conflict":
+        return "conflict", None, None, rationale
+    return "nop", None, None, rationale
 
 
 def compute_rating_diffs(
@@ -101,6 +112,7 @@ def compute_rating_diffs(
     include_review: bool = True,
     include_unmatched: bool = True,
     window_days: int = DEFAULT_WINDOW_DAYS,
+    prefer: Literal["rb", "djay", "newest"] = "newest",
 ) -> list[RatingDiff]:
     """Compute one :class:`RatingDiff` per matched pair.
 
@@ -123,6 +135,9 @@ def compute_rating_diffs(
         for every rated track in ``rb_only`` / ``djay_only``.
     window_days
         Last-modified-wins window for pairs whose ratings differ.
+    prefer
+        Conflict tie-break when newest-wins does not decide (``rb`` | ``djay`` |
+        ``newest``); passed to :func:`apps.sync.conflict.resolve_conflict`.
     """
     diffs: list[RatingDiff] = []
     pairs: Iterable[MatchedPair] = match_result.matched
@@ -182,7 +197,14 @@ def compute_rating_diffs(
                 f"both rated {rb_rating}-star",
             )
         else:
-            direction, new_dj, new_rb, why = _resolve_differing(rb_rating, dj_rating, rb_mtime, dj_mtime, window_days)
+            direction, new_dj, new_rb, why = _diff_from_conflict_resolution(
+                rb_rating,
+                dj_rating,
+                rb_mtime,
+                dj_mtime,
+                prefer=prefer,
+                window_days=window_days,
+            )
 
         diffs.append(
             RatingDiff(

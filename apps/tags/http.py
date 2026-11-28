@@ -8,7 +8,7 @@ imports ``title_fix`` or ``title_fix_store``.
 
 It is an interim seam, not the target shape. The target is the dedup/reconcile shape: the router and service
 move into ``apps.tags`` behind a Pydantic contract. That needs the service's state-backend dependencies behind a
-contract first, so it is a follow-up (``(private path)``), and the list below only shrinks.
+contract first, so it is a follow-up (``private-path-redacted``), and the list below only shrinks.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 Split out of :mod:`scripts.provenance_sweep` when that module crossed the
 600-line python ratchet. The seam is one the test suite had already drawn -
-`(private path)` existed before this module did - and
+`private-path-redacted` existed before this module did - and
 it is a real one: everything here is PRESENTATION over rows somebody else
 decided to keep, while the sweep module is about DURABILITY, deciding what may
 be written at all. They fail differently. A defect here renders a misleading

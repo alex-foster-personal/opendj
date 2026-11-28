@@ -6,6 +6,7 @@
 	// performance-library-toolbar.spec.ts drives both while it is hidden.
 	import AddTrackSearch from './AddTrackSearch.svelte';
 	import LibraryEditMenu from './LibraryEditMenu.svelte';
+	import LibraryLoadingNote from './LibraryLoadingNote.svelte';
 
 	let {
 		hasSelection,
@@ -20,6 +21,7 @@
 	} = $props();
 </script>
 
+<LibraryLoadingNote />
 <LibraryEditMenu {hasSelection} {onpick} />
 {#if editable}
 	<span class="add-track-parked" data-testid="add-track-parked"><AddTrackSearch {onadd} /></span>

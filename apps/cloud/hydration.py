@@ -1,8 +1,8 @@
 """Policy-driven playback resolution, cache eviction, push-then-delete.
 
 Implements the READ PATH and WRITE PATH of ADR 06
-(``(private path)``) over the v6 policy tables
-(``(private path)``).
+(``private-path-redacted``) over the v6 policy tables
+(``private-path-redacted``).
 
 The READ PATH -- cache layout, policy resolution, and
 :func:`~apps.cloud.hydration_core.resolve_playback_source` -- moved to

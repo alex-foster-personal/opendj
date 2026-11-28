@@ -5,7 +5,7 @@
   POST /api/v1/beatgrid-flags/scan            bring stored verdicts up to date
   PUT  /api/v1/beatgrid-flags/{id}/dismissed  hide / restore one track's flag
 
-Grid vs audio (GRIDFIT-03, `(private path)`): the shape verdict above
+Grid vs audio (GRIDFIT-03, `private-path-redacted`): the shape verdict above
 cannot tell whether a grid matches its music; these judge that, separately.
 
   GET  /api/v1/beatgrid-flags/audio-fit             tracks by audio-fit verdict
@@ -22,6 +22,7 @@ CLI twin: `opendj track grid-flags`, `opendj track grid-flag` and `opendj track 
 
 -Claude
 """
+
 from __future__ import annotations
 
 import json
@@ -305,7 +306,7 @@ def list_audio_fit(
     """Present tracks by grid-vs-audio verdict, worst first. Reads stored
     verdicts only; a track nobody judged is `not_scanned`."""
     ids = grid_quality_scan.scope_ids("present")
-    stored = grid_audio_fit_store.read_many(ids)
+    stored = grid_audio_fit_scan.current_rows(ids)
     facts = _track_facts(ids)
     counts: dict[str, int] = {}
     items: list[AudioFitItem] = []

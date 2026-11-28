@@ -37,6 +37,15 @@ export interface PreviewSource {
 	start(when: number, offset: number): void;
 	stop(): void;
 	disconnect(): void;
+	/** Present on a real AudioBufferSourceNode; an adopted deck track keeps the deck's tempo. */
+	playbackRate?: { value: number };
+}
+
+/** The slice of GainNode an adopted track's fade-in uses. */
+export interface PreviewGain {
+	gain: { setValueCurveAtTime(values: Float32Array, startTime: number, duration: number): unknown };
+	connect(destination: unknown): unknown;
+	disconnect(): void;
 }
 
 /** The slice of AudioContext the player uses. */
@@ -47,6 +56,28 @@ export interface PreviewContext {
 	createBufferSource(): PreviewSource;
 	resume(): Promise<void>;
 	close(): Promise<void>;
+	/** Needed only by `adopt` (PERFMODE-16526). */
+	createGain?(): PreviewGain;
+	getOutputTimestamp?(): { contextTime?: number; performanceTime?: number };
+}
+
+/**
+ * PERFMODE-16526: a deck's already-decoded track handed to the light player.
+ * `schedule` runs once the light context is running and names where (own
+ * context time), from where and at what rate the track starts.
+ */
+export interface LightAdoption {
+	stable_id: string;
+	buffer: { duration: number };
+	schedule(ctx: PreviewContext): { whenSec: number; offsetSec: number; rate: number };
+	fadeIn: Float32Array;
+	fadeSec: number;
+}
+
+interface StartOptions {
+	whenSec: number;
+	rate: number;
+	fade: { values: Float32Array; seconds: number } | null;
 }
 
 export interface LibraryPreviewDeps {
@@ -68,16 +99,27 @@ interface Inflight {
 export interface LibraryPreviewPlayer {
 	/** Play `stable_id` from `ratio` (0..1), or resume it where it paused. */
 	play(stable_id: string, ratio?: number): Promise<void>;
+	/** Plays a decoded track from a set instant with a fade-in; null when superseded. */
+	adopt(
+		adoption: LightAdoption
+	): Promise<{ whenSec: number; offsetSec: number; rate: number } | null>;
 	/** Play when stopped or paused on another track, pause when playing it. */
 	toggle(stable_id: string): Promise<void>;
 	pause(): void;
 	/** Stop and release the context and the decoded audio. */
 	stop(): void;
 	snapshot(): LibraryPreviewSnapshot;
+	/** SET-12: the bus every source plays out through, for the set recording's
+	 *  master tap while the light player carries the room; null when there is
+	 *  no context yet, or the context cannot make a gain node. */
+	outputTap(): { context: PreviewContext; node: PreviewGain } | null;
 }
 
 /** Playhead publish interval, the repo's 10 Hz readout cadence. */
 export const PREVIEW_TICK_MS = 100;
+/** How long `adopt` waits for a new context's output clock (PERFMODE-16526). */
+export const OUTPUT_CLOCK_STEP_MS = 10;
+export const OUTPUT_CLOCK_WAIT_STEPS = 50;
 /** A pause this long releases the decoded audio and the context. */
 export const PREVIEW_IDLE_RELEASE_MS = 60_000;
 
@@ -96,8 +138,14 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 	let buffer: { duration: number } | null = null;
 	let bufferId: string | null = null;
 	let source: PreviewSource | null = null;
-	/** Context time at which the playing source's offset 0 would have played. */
-	let startedAt = 0;
+	let gainNode: PreviewGain | null = null;
+	/** One output bus per context: every source reaches the destination through
+	 *  it, so the set recording taps one node however often a source restarts. */
+	let outBus: { context: PreviewContext; node: PreviewGain } | null = null;
+	/** Context time the playing source starts at, the offset it starts from, its rate. */
+	let startedWhen = 0;
+	let startedOffsetS = 0;
+	let rate = 1;
 	let tick: unknown = null;
 	let idleRelease: unknown = null;
 	/** Bumped by every play/stop, so a slow fetch or decode cannot land late. */
@@ -114,7 +162,7 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 
 	const playheadMs = (): number => {
 		if (ctx === null || source === null) return state.position_ms;
-		const ms = (ctx.currentTime - startedAt) * 1000;
+		const ms = (startedOffsetS + Math.max(0, ctx.currentTime - startedWhen) * rate) * 1000;
 		return Math.max(0, Math.min(state.duration_ms, ms));
 	};
 
@@ -178,6 +226,8 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 			});
 		}
 		s.disconnect();
+		gainNode?.disconnect();
+		gainNode = null;
 	};
 
 	const release = (): void => {
@@ -191,28 +241,53 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 		bufferId = null;
 		const c = ctx;
 		ctx = null;
+		outBus = null;
 		if (c !== null) closeContext(c);
 		const p = pendingCtx;
 		pendingCtx = null;
 		if (p !== null && p !== c) closeContext(p);
 	};
 
-	const startAt = (offsetMs: number): void => {
+	const outputFor = (c: PreviewContext): unknown => {
+		if (c.createGain === undefined) return c.destination;
+		if (outBus === null || outBus.context !== c) {
+			const node = c.createGain();
+			node.connect(c.destination);
+			outBus = { context: c, node };
+		}
+		return outBus.node;
+	};
+
+	const startAt = (offsetMs: number, options?: StartOptions): void => {
 		if (ctx === null || buffer === null) return;
 		stopSource();
 		cancelIdleRelease();
 		const s = ctx.createBufferSource();
 		s.buffer = buffer;
-		s.connect(ctx.destination);
+		rate = options?.rate ?? 1;
+		if (s.playbackRate !== undefined) s.playbackRate.value = rate;
+		if (options?.fade) {
+			if (ctx.createGain === undefined) throw new Error('light player context has no gain node');
+			const g = ctx.createGain();
+			g.gain.setValueCurveAtTime(options.fade.values, options.whenSec, options.fade.seconds);
+			s.connect(g);
+			g.connect(outputFor(ctx));
+			gainNode = g;
+		} else {
+			s.connect(outputFor(ctx));
+		}
 		const offsetS = Math.max(0, Math.min(buffer.duration, offsetMs / 1000));
-		startedAt = ctx.currentTime - offsetS;
+		startedWhen = options?.whenSec ?? ctx.currentTime;
+		startedOffsetS = offsetS;
 		s.onended = () => {
 			// Only a natural end reaches here: stopSource() clears the handler first.
 			if (source !== s) return;
 			release();
-			publish({ status: 'idle', position_ms: 0 });
+			// The playhead stays at the end, as a deck's does: Player's AutoPlay
+			// advances on a track that sits at its end (PERFMODE-16526b).
+			publish({ status: 'idle', position_ms: state.duration_ms });
 		};
-		s.start(0, offsetS);
+		s.start(options?.whenSec ?? 0, offsetS);
 		source = s;
 		stopTick();
 		tick = deps.setInterval(() => publish({ position_ms: playheadMs() }), PREVIEW_TICK_MS);
@@ -234,7 +309,9 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 		const mine = ++generation;
 		if (bufferId === stable_id && buffer !== null && ctx !== null) {
 			const at =
-				ratio === undefined ? state.position_ms : Math.max(0, Math.min(1, ratio)) * state.duration_ms;
+				ratio === undefined
+					? state.position_ms
+					: Math.max(0, Math.min(1, ratio)) * state.duration_ms;
 			const held = ctx;
 			try {
 				await held.resume();
@@ -309,6 +386,54 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 		return entry.done;
 	};
 
+	/** A just-resumed context reports no output timestamp until its first render. */
+	const waitForOutputClock = async (c: PreviewContext): Promise<void> => {
+		for (let i = 0; i < OUTPUT_CLOCK_WAIT_STEPS; i += 1) {
+			const stamp = c.getOutputTimestamp?.();
+			if ((stamp?.performanceTime ?? 0) > 0) return;
+			await new Promise<void>((resolve) => deps.setTimeout(resolve, OUTPUT_CLOCK_STEP_MS));
+		}
+		throw new Error(
+			`light player output clock did not start within ${OUTPUT_CLOCK_WAIT_STEPS * OUTPUT_CLOCK_STEP_MS} ms`
+		);
+	};
+
+	const adopt = async (
+		adoption: LightAdoption
+	): Promise<{ whenSec: number; offsetSec: number; rate: number } | null> => {
+		const mine = ++generation;
+		release();
+		publish({
+			stable_id: adoption.stable_id,
+			status: 'loading',
+			position_ms: 0,
+			duration_ms: adoption.buffer.duration * 1000,
+			error: null
+		});
+		const c = deps.createContext();
+		pendingCtx = c;
+		try {
+			await c.resume();
+		} catch (exc) {
+			if (mine === generation) fail(exc);
+			throw exc;
+		}
+		if (mine !== generation) return null;
+		await waitForOutputClock(c);
+		if (mine !== generation) return null;
+		pendingCtx = null;
+		ctx = c;
+		buffer = adoption.buffer;
+		bufferId = adoption.stable_id;
+		const plan = adoption.schedule(c);
+		startAt(plan.offsetSec * 1000, {
+			whenSec: plan.whenSec,
+			rate: plan.rate,
+			fade: { values: adoption.fadeIn, seconds: adoption.fadeSec }
+		});
+		return plan;
+	};
+
 	const pause = (): void => {
 		if (state.status !== 'playing') return;
 		const at = playheadMs();
@@ -341,5 +466,13 @@ export function createLibraryPreviewPlayer(deps: LibraryPreviewDeps): LibraryPre
 		await play(stable_id, resume ? ratio : 0);
 	};
 
-	return { play, toggle, pause, stop, snapshot: () => state };
+	return {
+		play,
+		adopt,
+		toggle,
+		pause,
+		stop,
+		snapshot: () => state,
+		outputTap: () => (outBus !== null && outBus.context === ctx ? outBus : null)
+	};
 }

@@ -4,7 +4,7 @@
 # ///
 """Derive farm KPIs from per-track cache telemetry instead of hand-entering them.
 
-Every farm-written (private path)/{stable_id}.json carries
+Every farm-written private-path-redacted/{stable_id}.json carries
 ``worker.timings.{load_s, separate_s, container_s}``; the file mtime is the
 publication instant. That is enough to reconstruct wall clock, cost, throughput
 and a bounded concurrency figure without anyone typing a number. This module is

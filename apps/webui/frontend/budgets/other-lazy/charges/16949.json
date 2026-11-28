@@ -1,0 +1,9 @@
+{
+	"bytes": 415,
+	"measured_main": 760008,
+	"measured_with_pr": 760423,
+	"sha": "18659f46f08264dd8a70a67e0d3931f76b23881e",
+	"date": "Wed 25 Nov 2026",
+	"reason": "CI measured 415 B gzip growth on other-lazy for PR 16949, which enables snapped jumps by default and refreshes the flag captures. No production frontend source changes; this records the observed build delta, not new jump logic.",
+	"payback": "none planned; retain the existing jump implementation and charge only the measured CI delta"
+}

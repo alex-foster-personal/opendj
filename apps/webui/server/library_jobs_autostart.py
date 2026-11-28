@@ -6,6 +6,10 @@ thread. ``create_app`` leaves this OFF so pytest does not spawn workers.
 
 ``MUSIC_DJ_LIBRARY_JOBS`` is a fail-fast enum, ``on`` or ``off``, default on
 for the real daemon.
+
+The first tick waits for the app's boot grace (the launch's library index, PERF
+round 13): ticks cost about 0.35 s of CPU each on the owner's library and used
+10.9 s inside a 31 s launch index build.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from apps.analysis.queue_user_runner import runner_from_environ
 from apps.analysis.store import open_conn
 from apps.shared.env_on_off import read_on_off_environ
 from apps.shared.state.db import is_sqlite_busy
+from apps.webui.server import boot_grace
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +68,9 @@ class LibraryJobsWatcher:
         data_dir: Path,
         enabled: bool,
         interval_s: float = DEFAULT_INTERVAL_S,
+        grace: boot_grace.BootGrace = boot_grace.NO_GRACE,
     ) -> None:
+        self._grace = grace
         self.state_db = state_db
         self.stems_root = stems_root
         self.data_dir = data_dir
@@ -118,6 +125,7 @@ class LibraryJobsWatcher:
             conn.close()
 
     def _loop(self) -> None:
+        self._grace.wait(self._stop)
         while not self._stop.wait(self.interval_s):
             self.run_tick()
 

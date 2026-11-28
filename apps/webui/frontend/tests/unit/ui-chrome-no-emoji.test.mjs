@@ -150,7 +150,7 @@ const KNOWN_DEBT = new Map([
 	['src/lib/components/rb/browser/AutoPlayWalkthrough.svelte', new Set(['😊', '🙃'])],
 	['src/lib/components/rb/browser/RecentlyDeletedFolderView.svelte', new Set(['↻'])],
 	['src/lib/components/rb/deck/HotCueBank.svelte', new Set(['✎', '×'])], // button glyph: 326, 385 × clear
-	['src/lib/components/rb/deck/LoopCluster.svelte', new Set(['▯'])], // button glyph: ▯▯ mode (the INT caret moved to LoopSourceMenu as CSS, DECKCTL-6235d)
+	['src/lib/components/rb/deck/LoopClusterView.svelte', new Set(['▯'])], // button glyph: ▯▯ mode (the INT caret moved to LoopSourceMenu as CSS, DECKCTL-6235d)
 	['src/routes/admin/LyricSourceOrder.svelte', new Set(['▲', '▼'])],
 	['src/routes/progress-tree/DepGraph.svelte', new Set(['⚠', '↗', '✕'])], // button glyph: 276 ✕ close
 	['src/routes/progress-tree/NodeDetail.svelte', new Set(['↗'])],
@@ -160,7 +160,7 @@ const KNOWN_DEBT = new Map([
 	// Third group: BUTTON_GLYPHS already used as controls when the button-scoped
 	// ban landed (Codex BLOCKING 4133648260). Only the two components Codex
 	// named (LibrarySourceTabs undo/redo, MidiLearnLogPopout window controls)
-	// were converted; the rest are tracked in (private path). Lines are
+	// were converted; the rest are tracked in private-path-redacted. Lines are
 	// where each glyph sat at that commit, for finding them, not for matching.
 	['src/lib/components/lyrics/StageOverlay.svelte', new Set(['×'])], // 282
 	['src/lib/components/rb/CreatePairingSheet.svelte', new Set(['×'])], // 141, 162
@@ -176,7 +176,7 @@ const KNOWN_DEBT = new Map([
 	['src/lib/components/smartlists/RuleGroup.svelte', new Set(['×'])], // 40
 	['src/lib/components/smartlists/RulePredicate.svelte', new Set(['×'])], // 49, 63
 	['src/routes/pairings/+page.svelte', new Set(['×'])], // 80
-	['src/routes/track/[stable_id]/+page.svelte', new Set(['×'])] // 107
+	['src/lib/components/track/TrackDetail.svelte', new Set(['×'])] // 148, moved from the /track route by TRACKDRAWER-16488
 ]);
 
 /** Comments removed; their newlines kept, so a finding's line number is the file's. */

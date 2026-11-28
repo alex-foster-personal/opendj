@@ -2,7 +2,7 @@
 /**
  * Export blind A/B pairs for beat FX calibration: level law, default depth and OFF trails (#9789).
  *
- * Spec: (private path) section 6.
+ * Spec: private-path-redacted section 6.
  *
  * Calibration clips render ONLY through a real-path renderer: the #9774 fx render harness driving
  * the #9782 beat FX unit graph and echo kernel. Until those land and an adapter is wired into

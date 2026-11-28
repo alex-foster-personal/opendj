@@ -45,10 +45,8 @@ async function assertRangePosition(
 	await expect(slider).toHaveAttribute('aria-valuemin', String(-range));
 	await expect(slider).toHaveAttribute('aria-valuemax', String(range));
 	await expect(slider).toHaveAttribute('aria-valuenow', now);
-	for (const r of [8, 16, 100] as const) {
-		const btn = canvasElement.querySelector(`[data-testid="pitch-range-${r}-deck-1"]`);
-		await expect(btn).toHaveAttribute('aria-pressed', r === range ? 'true' : 'false');
-	}
+	const btn = canvasElement.querySelector('[data-testid="pitch-range-deck-1"]');
+	await expect(btn).toHaveAttribute('data-range', String(range));
 	const trackH = slider.getBoundingClientRect().height;
 	const topPx = Number.parseFloat(thumb.style.top);
 	if (position === 'top') {
@@ -63,29 +61,50 @@ async function assertRangePosition(
 	}
 }
 
-export const Range8Centre: Story = {
-	args: { pitchRange: 8, deck: deckState({ pitch: pitchFor(8, 'centre') }) },
+export const Range6Centre: Story = {
+	args: { pitchRange: 6, deck: deckState({ pitch: pitchFor(6, 'centre') }) },
 	play: async ({ canvasElement }) => {
-		await assertRangePosition(canvasElement, 8, 'centre');
+		await assertRangePosition(canvasElement, 6, 'centre');
 		await expect(canvasElement.querySelector('[data-testid="pitch-fader-deck-1"]')).not.toBeNull();
 	}
 };
 
-export const Range8Top: Story = {
-	args: { pitchRange: 8, deck: deckState({ pitch: pitchFor(8, 'top') }) },
+export const Range6Top: Story = {
+	args: { pitchRange: 6, deck: deckState({ pitch: pitchFor(6, 'top') }) },
 	play: async ({ canvasElement }) => {
-		await assertRangePosition(canvasElement, 8, 'top');
+		await assertRangePosition(canvasElement, 6, 'top');
 		await expect(canvasElement.querySelector('.rb-fader-thumb')).not.toBeNull();
 	}
 };
 
-export const Range8Bottom: Story = {
-	args: { pitchRange: 8, deck: deckState({ pitch: pitchFor(8, 'bottom') }) },
+export const Range6Bottom: Story = {
+	args: { pitchRange: 6, deck: deckState({ pitch: pitchFor(6, 'bottom') }) },
 	play: async ({ canvasElement }) => {
-		await assertRangePosition(canvasElement, 8, 'bottom');
+		await assertRangePosition(canvasElement, 6, 'bottom');
 		await expect(
-			canvasElement.querySelector('[data-testid="pitch-range-8-deck-1"]')
-		).toHaveAttribute('aria-pressed', 'true');
+			canvasElement.querySelector('[data-testid="pitch-range-deck-1"]')
+		).toHaveTextContent('6');
+	}
+};
+
+export const Range10Centre: Story = {
+	args: { pitchRange: 10, deck: deckState({ pitch: pitchFor(10, 'centre') }) },
+	play: async ({ canvasElement }) => {
+		await assertRangePosition(canvasElement, 10, 'centre');
+		await expect(
+			canvasElement.querySelector('[data-testid="pitch-range-deck-1"]')
+		).toHaveTextContent('10');
+	}
+};
+
+export const Range10Top: Story = {
+	args: { pitchRange: 10, deck: deckState({ pitch: pitchFor(10, 'top') }) },
+	play: async ({ canvasElement }) => {
+		await assertRangePosition(canvasElement, 10, 'top');
+		await expect(canvasElement.querySelector('[data-testid="pitch-fader-deck-1"]')).toHaveAttribute(
+			'aria-valuenow',
+			'10'
+		);
 	}
 };
 
@@ -124,8 +143,8 @@ export const WideCentre: Story = {
 	play: async ({ canvasElement }) => {
 		await assertRangePosition(canvasElement, 100, 'centre');
 		await expect(
-			canvasElement.querySelector('[data-testid="pitch-range-100-deck-1"]')
-		).toHaveAttribute('aria-pressed', 'true');
+			canvasElement.querySelector('[data-testid="pitch-range-deck-1"]')
+		).toHaveTextContent('W');
 	}
 };
 
@@ -184,20 +203,18 @@ export const DragToTop16: Story = {
 	}
 };
 
-export const PickRange8: Story = {
-	args: { pitchRange: 16, deck: deckState({ pitch: 1 }) },
+/** The range button cycles 6 -> 10 -> 16 -> WIDE -> 6 (DECKCTL-16903): one click at 6 picks 10. */
+export const CycleRange6To10: Story = {
+	args: { pitchRange: 6, deck: deckState({ pitch: 1 }) },
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByTestId('pitch-range-8-deck-1'));
+		await userEvent.click(canvas.getByTestId('pitch-range-deck-1'));
 		await expect(args.onRangeChange).toHaveBeenCalledTimes(1);
-		await expect(args.onRangeChange).toHaveBeenCalledWith(8);
+		await expect(args.onRangeChange).toHaveBeenCalledWith(10);
 		await waitFor(() =>
-			expect(canvas.getByTestId('pitch-fader-deck-1')).toHaveAttribute('aria-valuemax', '8')
+			expect(canvas.getByTestId('pitch-fader-deck-1')).toHaveAttribute('aria-valuemax', '10')
 		);
-		await expect(canvas.getByTestId('pitch-range-8-deck-1')).toHaveAttribute(
-			'aria-pressed',
-			'true'
-		);
+		await expect(canvas.getByTestId('pitch-range-deck-1')).toHaveAttribute('data-range', '10');
 	}
 };
 

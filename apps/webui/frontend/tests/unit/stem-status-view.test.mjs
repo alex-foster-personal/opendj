@@ -11,6 +11,11 @@
 // [if] stems are switched off by a mode [then] the tip names the mode, and
 //   does NOT claim the track has no stems
 // [if] no track is loaded [then] the tip does not claim a track has no stems
+// [if] probing, fetching, downloading, decoding, waiting or switching maps to
+//   an unexpected name, label, action or busy flag [then ⛔️]
+// [if] two loading phases share a user-facing label [then ⛔️]
+// [if] waiting lacks LOAD NOW metadata [then ⛔️]
+// [if] a busy state advertises a retry action [then ⛔️]
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 
@@ -66,17 +71,52 @@ test('a fetch whose progress is not known yet is still named', () => {
 	assert.match(out.tip, /cloud/);
 });
 
-test('every loading phase has its own name and a non-empty label', () => {
-	const seen = new Set();
-	for (const phase of ['probing', 'fetching', 'downloading', 'decoding', 'waiting', 'switching']) {
-		const out = view.stemStatusView(
-			graph.loadingStemDeckState({ phase, progress: null, reason: null })
-		);
-		assert.ok(out.label.length > 0, `${phase} renders no label: a silent inert row`);
-		assert.ok(out.tip.length > 0);
-		seen.add(out.label);
+// Every shipped load phase and its deck read model. A phase added to the engine
+// without a row here is caught by the `never` check in stem-status.ts _loading().
+const LOAD_PHASES = [
+	['probing', { name: 'probing', label: 'CHECKING STEMS', action: null, busy: true }],
+	['fetching', { name: 'fetching', label: 'FETCHING STEMS', action: null, busy: true }],
+	['downloading', { name: 'downloading', label: 'LOADING STEMS', action: null, busy: true }],
+	['decoding', { name: 'decoding', label: 'DECODING STEMS', action: null, busy: true }],
+	['waiting', { name: 'waiting', label: 'STEMS WAITING - LOAD NOW', action: 'load_now', busy: false }],
+	['switching', { name: 'switching', label: 'SWITCHING TO STEMS', action: null, busy: true }]
+];
+
+function loadingView(phase, progress = null) {
+	return view.stemStatusView(graph.loadingStemDeckState({ phase, progress, reason: null }));
+}
+
+test('every loading phase maps to its own name, label, action and busy flag', () => {
+	const names = new Set();
+	const labels = new Set();
+	for (const [phase, expected] of LOAD_PHASES) {
+		const out = loadingView(phase);
+		const { name, label, action, busy } = out;
+		assert.deepEqual({ name, label, action, busy }, expected, `${phase} read model drifted`);
+		assert.ok(out.tip.length > 0, `${phase} has no hover reason`);
+		names.add(name);
+		labels.add(label);
 	}
-	assert.equal(seen.size, 6, 'two phases share a label, so a reader cannot tell them apart');
+	assert.equal(names.size, LOAD_PHASES.length, 'two phases share a name');
+	assert.equal(labels.size, LOAD_PHASES.length, 'two phases share a label, so a reader cannot tell them apart');
+});
+
+test('a busy stem state never offers retry, and waiting alone offers LOAD NOW', () => {
+	const outs = LOAD_PHASES.map(([phase]) => [phase, loadingView(phase)]);
+	outs.push(['fetching+progress', loadingView('fetching', { files_total: 5, files_done: 2, bytes_done: 1 })]);
+	for (const [phase, out] of outs) {
+		if (out.busy) {
+			assert.notEqual(out.action, 'retry', `${phase} is busy yet offers retry`);
+			assert.equal(out.action, null, `${phase} is busy yet offers an action`);
+		}
+		if (phase === 'waiting') {
+			assert.equal(out.action, 'load_now');
+			assert.equal(out.busy, false);
+			assert.match(out.label, /LOAD NOW/);
+		} else {
+			assert.doesNotMatch(out.label, /LOAD NOW|RETRY/, `${phase} advertises an action it lacks`);
+		}
+	}
 });
 
 test('a pressure wait says why and offers to load now', () => {

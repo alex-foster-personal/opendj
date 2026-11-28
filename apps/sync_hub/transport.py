@@ -1,7 +1,7 @@
 """The JSON transport a spoke talks to its hub over.
 
-Split out of :mod:`apps.sync_hub.client` so that module is about the round
-trip and this one is about moving bytes.
+Split out of :mod:`apps.sync_hub.client` so round-trip control is
+:mod:`apps.sync_hub.client_orchestration` and this one is about moving bytes.
 
 Transport is a two-method protocol rather than a hard httpx dependency, for
 the same reason ``apps.cloud.lock`` takes an :class:`~apps.cloud.lock.S3Client`

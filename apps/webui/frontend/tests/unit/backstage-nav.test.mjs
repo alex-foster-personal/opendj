@@ -38,6 +38,7 @@ test('flag off: shell.backstage defaults off and the flat sidebar is unchanged',
 			'Library',
 			'Pairings',
 			'Smartlists',
+			'Prep',
 			'Missing tracks',
 			'Dedup Review',
 			'Performance',
@@ -49,12 +50,13 @@ test('flag off: shell.backstage defaults off and the flat sidebar is unchanged',
 			'Settings'
 		]
 	);
-	// The old list still renders in the flag-off branch, untouched.
+	// WEBUI-ADMIN-01: flag off, the old list is no sidebar; it is MORE PAGES in the shared top bar.
 	assert.match(
 		LAYOUT,
-		/\{#if backstageOn && BackstageNav\}\s*<BackstageNav[^]*?\{:else\}\s*<h1>Open DJ<\/h1>\s*<nav>/
+		/\{#if backstageOn && BackstageNav\}\s*<aside class="sidebar">\s*<BackstageNav/
 	);
-	assert.match(LAYOUT, /\{#each navLinks as link \(link\.href\)\}/);
+	assert.match(LAYOUT, /<LibraryTopBar \/>/);
+	assert.doesNotMatch(LAYOUT, /<h1>Open DJ<\/h1>/);
 });
 
 test('flag on: Gig first, then the Backstage groups in order', () => {

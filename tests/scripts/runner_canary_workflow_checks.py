@@ -1,5 +1,5 @@
 """Checkers for `.github/workflows/runner-canary.yml`, each returning the problems it finds,
-plus a minimal GitHub expression evaluator. (private path)
+plus a minimal GitHub expression evaluator. tests/scripts/test_runner_canary_workflow.py
 runs them against the real files and against mutations of them, so every checker is shown
 able to go red."""
 

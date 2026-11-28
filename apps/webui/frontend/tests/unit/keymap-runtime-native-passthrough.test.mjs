@@ -17,7 +17,7 @@ import { loadSvelteSsrModule } from './load-svelte-ssr.mjs';
 const ENTRY = [
 	"export { handleKeymapKeydown, refreshKeyboardPrefFromServer } from '$lib/keyboard/keymap-runtime.svelte';",
 	"export { chordFromEvent } from '$lib/keyboard/keymap';",
-	"export { isNativeInteractiveTarget } from '$lib/rb/performance-hotkeys-target';",
+	"export { isNativeInteractiveTarget, isNativeSpaceTarget } from '$lib/rb/performance-hotkeys-target';",
 	"export { uiPrefs } from '$lib/rb/performance-ipc.svelte';"
 ].join('\n');
 
@@ -29,6 +29,7 @@ class FakeElement {
 	constructor(tagName, attrs = {}) {
 		this.tagName = tagName;
 		this.attrs = attrs;
+		this.type = attrs.type ?? '';
 		this.isContentEditable = false;
 	}
 	hasAttribute(name) {
@@ -56,6 +57,8 @@ after(() => {
 
 const button = () => new FakeHTMLElement('BUTTON', { type: 'button' });
 const body = () => new FakeHTMLElement('BODY');
+const range = () => new FakeHTMLElement('INPUT', { type: 'range' });
+const row = () => new FakeHTMLElement('TR', { 'data-testid': 'track-row', tabindex: '-1' });
 
 function enterEvent(target, { metaKey = false } = {}) {
 	return {
@@ -63,6 +66,18 @@ function enterEvent(target, { metaKey = false } = {}) {
 		key: 'Enter',
 		target,
 		metaKey,
+		ctrlKey: false,
+		altKey: false,
+		shiftKey: false
+	};
+}
+
+function spaceEvent(target) {
+	return {
+		code: 'Space',
+		key: ' ',
+		target,
+		metaKey: false,
 		ctrlKey: false,
 		altKey: false,
 		shiftKey: false
@@ -128,4 +143,27 @@ test('a remap bound to Cmd+Enter still runs while a button has focus', () => {
 		{ claimed: verdict.claimed, prevented: verdict.prevented, ran: verdict.ran },
 		{ claimed: true, prevented: true, ran: 1 }
 	);
+});
+
+test('a remap bound to Space runs on a focused row and range, not a button or text input', () => {
+	for (const target of [row(), range()]) {
+		const verdict = pressUnderRemap(spaceEvent(target));
+		assert.equal(verdict.chord, 'Space');
+		assert.equal(mod.isNativeSpaceTarget(target), false);
+		assert.deepEqual(
+			{ claimed: verdict.claimed, prevented: verdict.prevented, ran: verdict.ran },
+			{ claimed: true, prevented: true, ran: 1 }
+		);
+	}
+	for (const target of [
+		button(),
+		new FakeHTMLElement('INPUT', { type: 'checkbox' }),
+		new FakeHTMLElement('INPUT', { type: 'text' })
+	]) {
+		const verdict = pressUnderRemap(spaceEvent(target));
+		assert.deepEqual(
+			{ claimed: verdict.claimed, prevented: verdict.prevented, ran: verdict.ran },
+			{ claimed: false, prevented: false, ran: 0 }
+		);
+	}
 });

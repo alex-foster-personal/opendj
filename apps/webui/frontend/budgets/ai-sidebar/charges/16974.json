@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 56799,
+  "measured_with_pr": 57379,
+  "sha": "b9b47f7e78",
+  "date": "Wed 25 Nov 2026",
+  "reason": "PR #16974 adds optional reply-button descriptions and a hover card beside the OJ panel; CI measured +580 B gzip on ai-sidebar (56799 -> 57379) over main, ceiled to 1 KiB with room for a different runner.",
+  "payback": "none planned; the growth is this PR's own description hover card on this surface"
+}

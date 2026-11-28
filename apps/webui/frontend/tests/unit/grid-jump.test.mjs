@@ -5,7 +5,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 /**
  * DECKUX-6794: snapped deck jumps land on a fixed bar grid, so Right then Left
- * replays the same passage ((private path) AC-1..AC-4, AC-13).
+ * replays the same passage (private-path-redacted AC-1..AC-4, AC-13).
  *
  * Regression lines:
  * - if a jump counts from the playhead instead of the grid then broken

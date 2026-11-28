@@ -179,9 +179,9 @@ describe('FILTER slope (FXFILT-09)', () => {
 			filterHpWet: { gain: param(0) }
 		};
 		const targets = { filter: guards.filterParamsFromKnob(0.25) };
-		colorGraph.applyColorFilterTargets(nodes, targets, 0.5, SR);
+		colorGraph.applyColorFilterTargets(nodes, targets, 0.5, SR, colorGraph.FILTER_GLIDE_SHIPPED);
 		targets.filter = guards.filterParamsFromKnob(0.75);
-		colorGraph.applyColorFilterTargets(nodes, targets, 0.51, SR);
+		colorGraph.applyColorFilterTargets(nodes, targets, 0.51, SR, colorGraph.FILTER_GLIDE_SHIPPED);
 		for (const [a, b] of [
 			[nodes.filterLp, nodes.filterLp2],
 			[nodes.filterHp, nodes.filterHp2]

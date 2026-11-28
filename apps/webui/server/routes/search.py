@@ -1,8 +1,9 @@
 """Global FTS5 collection search endpoint (global-fts5-search node).
 
-GET /api/v1/search searches the WHOLE local collection -- not just the
-active browser pane -- across title, artist, genre, comments/notes and
-custom tags, ranked by bm25 over a SQLite FTS5 index built off state.db
+GET /api/v1/search searches every imported library source in the daemon's
+configured shared state database -- not just the active browser pane -- across
+title, artist, genre, comments/notes and custom tags, ranked by bm25 over a
+SQLite FTS5 index built off state.db
 (see ``search_index.py``; state.db's own schema is never mutated). Hits
 are hydrated into the exact playlist-detail row shape
 (``rb_vendor.build_track_rows``) plus one added field, ``match_context``,
@@ -24,7 +25,6 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from apps.genre_infer import findings
 from apps.lyrics.search_snippet import matched_snippet
 from apps.shared.state import db as state_db
 
@@ -117,7 +117,7 @@ def _semantic_response(result) -> SemanticRetrievalResults:
 
 def _state_db_path(request: Request) -> Path:
     # Same lookup health.py uses for the same app.state field.
-    return Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    return Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
 
 
 def _record_gap(q: str, state_db_path: Path) -> None:
@@ -190,7 +190,17 @@ def _build_hybrid_candidates(
     return candidates
 
 
-@router.get("", response_model=SearchResults)
+@router.get(
+    "",
+    response_model=SearchResults,
+    summary="Search all imported library sources",
+    description=(
+        "Searches the whole shared collection across imported library sources. "
+        "Blank or whitespace-only q returns an empty result. FTS-special characters "
+        "are treated as literal search text; NUL or malformed queries return 422. "
+        "An unavailable state or search index returns 503."
+    ),
+)
 def search_collection(
     q: str = Query(
         "",
@@ -327,7 +337,6 @@ def search_audio_reference(
     filters = semantic_search.SemanticFilters(bpm_min=bpm_min, bpm_max=bpm_max, genre=genre)
     try:
         with _library_read(state_db_path) as conn:
-            findings.ensure_schema(conn)
             result = semantic_search.audio_reference_retrieval(
                 conn,
                 data_dir,
@@ -354,7 +363,6 @@ def search_semantic_free_text(
 ) -> SemanticRetrievalResults:
     try:
         with _library_read(state_db_path) as conn:
-            findings.ensure_schema(conn)
             result = semantic_search.free_text_retrieval(conn, data_dir, query=q, limit=limit)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail={"code": "LIBRARY_DB_UNAVAILABLE", "message": str(exc)}) from exc
@@ -389,7 +397,6 @@ def search_semantic_hybrid(
     filters = semantic_search.SemanticFilters(bpm_min=bpm_min, bpm_max=bpm_max, genre=genre)
     try:
         with _library_read(state_db_path) as conn:
-            findings.ensure_schema(conn)
             result = semantic_search.hybrid_retrieval(
                 conn,
                 data_dir,

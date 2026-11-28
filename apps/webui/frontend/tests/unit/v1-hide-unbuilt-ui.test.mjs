@@ -20,8 +20,7 @@ import { test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
-const read = (rel) =>
-	readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
+const read = (rel) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
 
 /** The registry's track contributions: from `const TRACK_MENU` to the next top-level item. */
 function trackMenuSource() {
@@ -55,6 +54,8 @@ test('describeTwoDeckToggle: pressed in LESS, next flips, title names both short
 	for (const v of [less, more]) {
 		assert.match(v.title, /Cmd\+2/);
 		assert.match(v.title, /Cmd\+4/);
+		// DECKUX-15587: the one-key flip is named too.
+		assert.match(v.title, /\\ flips/);
 	}
 	assert.notEqual(less.title, more.title, 'the title must say which state is live');
 });
@@ -62,12 +63,14 @@ test('describeTwoDeckToggle: pressed in LESS, next flips, title names both short
 test('TopBar 2-deck button is live, pressed-state aware, and on the hotkey setter path', () => {
 	const topbar = read('src/lib/components/rb/TopBar.svelte');
 	const hotkeys = read('src/lib/rb/deck-layout-hotkeys.ts');
-	const btn = topbar.match(/<button(?:(?!<button)[\s\S])*?aria-label="2 deck view"[\s\S]*?<\/button>/)?.[0];
+	const btn = topbar.match(
+		/<button(?:(?!<button)[\s\S])*?aria-label="2 deck view"[\s\S]*?<\/button>/
+	)?.[0];
 	assert.ok(btn, '2-deck button is rendered');
 	assert.doesNotMatch(btn, /\sdisabled(?:\s|\{|>|=|$)/, 'must not be a disabled control');
 	assert.doesNotMatch(btn, /rb-inert/);
 	assert.match(btn, /aria-pressed=\{twoDeck\.pressed\}/);
-	assert.match(btn, /aria-keyshortcuts="Meta\+2 Control\+2 Meta\+4 Control\+4"/);
+	assert.match(btn, /aria-keyshortcuts="\\ Meta\+2 Control\+2 Meta\+4 Control\+4"/);
 	assert.doesNotMatch(btn, /\btitle=/, '2-deck uses ControlExplainer only (issue #927)');
 	// PR #13576 stops the click reaching the strip's own handler before it toggles. PR #13760 routes
 	// the toggle through the set_deck_layout command (agent parity), which lands on the same setter.
@@ -79,7 +82,10 @@ test('TopBar 2-deck button is live, pressed-state aware, and on the hotkey sette
 		read('src/lib/rb/performance-ipc.svelte.ts'),
 		/command\.type === 'set_deck_layout'\) \{\s*setDeckLayoutMode\(deckLayoutModeFor\(command\.layout\)\);/
 	);
-	assert.match(read('src/lib/rb/deck-layout-prefs.ts'), /return choice === 'two-deck' \? 'less' : 'more';/);
+	assert.match(
+		read('src/lib/rb/deck-layout-prefs.ts'),
+		/return choice === 'two-deck' \? 'less' : 'more';/
+	);
 	assert.match(topbar, /describeTwoDeckToggle\(uiPrefs\.deck_layout\)/);
 	// Same setter the Cmd+2 / Cmd+4 handler calls.
 	assert.match(hotkeys, /setDeckLayoutMode\(mode\)/);
@@ -96,18 +102,28 @@ test('TrackContextMenu keeps real rows and drops the inert unbuilt ones', () => 
 	for (const id of ['edit', 'stems-open', 'offline', 'cloud-only']) {
 		assert.doesNotMatch(src, new RegExp(`id: '${id}'`), `${id} row should be hidden`);
 	}
-	for (const id of ['finder', 'copy-path', 'analyze', 'stems-generate', 'lyrics', 'remove-playlist']) {
+	for (const id of [
+		'finder',
+		'copy-path',
+		'analyze',
+		'stems-generate',
+		'lyrics',
+		'remove-playlist'
+	]) {
 		assert.match(src, new RegExp(`id: '${id}'`), `${id} row should stay`);
 	}
 	assert.match(src, /id: 'remove-playlist',[\s\S]*?when: \(ctx\) => ctx\.source === 'playlist'/);
 	const host = read('src/lib/components/rb/browser/TrackContextMenu.svelte');
-	assert.match(host, /source: isUsbTrackId\(row\.stable_id\)\s*\?\s*'usb'\s*:\s*deleted\s*\?\s*'deleted'\s*:\s*readOnly\s*\?\s*'readonly-import'\s*:\s*removable\s*\?\s*'playlist'\s*:\s*'collection'/);
+	assert.match(
+		host,
+		/source: isUsbTrackId\(row\.stable_id\)\s*\?\s*'usb'\s*:\s*deleted\s*\?\s*'deleted'\s*:\s*readOnly\s*\?\s*'readonly-import'\s*:\s*removable\s*\?\s*'playlist'\s*:\s*'collection'/
+	);
 });
 
 test('TreeContextMenu keeps real rows and drops the inert unbuilt ones', () => {
 	// W28: the rows live in the registry's tree contributions.
 	const src = read('src/lib/context-menu/registry.ts');
-	for (const id of ['new-folder', 'export', 'spotify', 'offline', 'sort']) {
+	for (const id of ['export', 'spotify', 'offline', 'sort']) {
 		assert.doesNotMatch(src, new RegExp(`id: '${id}'`), `${id} row should be hidden`);
 	}
 	// forbid-duplicates appears exactly once: the live playlist checkbox,
@@ -115,6 +131,12 @@ test('TreeContextMenu keeps real rows and drops the inert unbuilt ones', () => {
 	assert.equal(src.match(/id: 'forbid-duplicates'/g)?.length, 1);
 	const host = read('src/lib/components/rb/browser/TreeContextMenu.svelte');
 	assert.match(host, /'forbid-duplicates': \(\) => onforbidduplicates\?\.\(node\)/);
+	// #15616: New folder and New sub-list are real commands now, but the host
+	// drops them until the tree passes their callbacks, so neither shows inert.
+	assert.match(
+		host,
+		/item\.id !== 'new-folder' && item\.id !== 'new-sublist'\) \|\| item\.run !== undefined/
+	);
 	for (const id of ['new-playlist', 'new-smartlist', 'rename', 'delete', 'duplicate', 'reveal']) {
 		assert.match(src, new RegExp(`id: '${id}'`), `${id} row should stay`);
 	}
@@ -126,7 +148,9 @@ test('show_dev_ui pref defaults off, accepts booleans, rejects junk, and its set
 	const mod = await loadTypeScriptModule('src/lib/rb/dev-ui-prefs.ts');
 	assert.equal(mod.DEV_UI_PREF_DEFAULTS.show_dev_ui, false);
 	assert.deepEqual(mod.mergeDevUiPrefsFromParsed({}, 'k'), { show_dev_ui: false });
-	assert.deepEqual(mod.mergeDevUiPrefsFromParsed({ show_dev_ui: true }, 'k'), { show_dev_ui: true });
+	assert.deepEqual(mod.mergeDevUiPrefsFromParsed({ show_dev_ui: true }, 'k'), {
+		show_dev_ui: true
+	});
 	assert.throws(() => mod.mergeDevUiPrefsFromParsed({ show_dev_ui: 'yes' }, 'k'), /show_dev_ui/);
 	const state = { show_dev_ui: false };
 	let persisted = 0;
@@ -168,15 +192,33 @@ test('a todo settings row is hidden by default and revealed by show_dev_ui', asy
 
 	// The real catalog: dev-only rows follow the flag, and the flag itself is
 	// always reachable so it can be turned back off.
-	const offRows = search.filterSettings('', { hideTodo: search.effectiveHideTodo(off), showDev: false, group: null }).all;
+	const offRows = search.filterSettings('', {
+		hideTodo: search.effectiveHideTodo(off),
+		showDev: false,
+		group: null
+	}).all;
 	assert.ok(!offRows.some((s) => s.id === 'hide_todo_settings'));
-	assert.ok(offRows.some((s) => s.id === 'show_dev_ui'), 'the flag itself is reachable');
-	const onRows = search.filterSettings('', { hideTodo: search.effectiveHideTodo(on), showDev: true, group: null }).all;
+	assert.ok(
+		offRows.some((s) => s.id === 'show_dev_ui'),
+		'the flag itself is reachable'
+	);
+	const onRows = search.filterSettings('', {
+		hideTodo: search.effectiveHideTodo(on),
+		showDev: true,
+		group: null
+	}).all;
 	assert.ok(onRows.some((s) => s.id === 'hide_todo_settings'));
-	const bothRows = search.filterSettings('', { hideTodo: search.effectiveHideTodo(both), showDev: true, group: null }).all;
+	const bothRows = search.filterSettings('', {
+		hideTodo: search.effectiveHideTodo(both),
+		showDev: true,
+		group: null
+	}).all;
 	assert.ok(bothRows.some((s) => s.id === 'hide_todo_settings'));
 	// No "(todo)" parity groups in either mode (SETSTUB-01).
-	for (const mode of [{ hideTodo: true, showDev: false }, { hideTodo: false, showDev: true }]) {
+	for (const mode of [
+		{ hideTodo: true, showDev: false },
+		{ hideTodo: false, showDev: true }
+	]) {
 		const groups = search.visibleGroups('', mode);
 		assert.ok(groups.includes('performance'), 'control: groups were computed');
 		assert.ok(!groups.includes('rekordbox') && !groups.includes('djay'));
@@ -222,8 +264,12 @@ test('isCurrentNavLink marks the page on screen and only it', async () => {
 test('layout renders nav from the shared list with aria-current and a visible style', () => {
 	const layout = read('src/routes/+layout.svelte');
 	assert.match(layout, /sidebarNavLinks\(uiPrefs\.show_dev_ui\)/);
-	assert.match(layout, /aria-current=\{current \? 'page' : undefined\}/);
-	assert.match(layout, /\.sidebar nav a\[aria-current='page'\]/);
+	// WEBUI-ADMIN-01: the list renders as MORE PAGES in the Library bar, current page marked there.
+	const view = read('src/lib/components/library/LibraryTopBarView.svelte');
+	assert.match(
+		view,
+		/aria-current=\{isCurrentNavLink\(link\.href, pathname\) \? 'page' : undefined\}/
+	);
 	assert.doesNotMatch(layout, /Settings \(daemon\)/);
 	assert.doesNotMatch(layout, /Settings \(Cmd\+,\)/);
 });
@@ -232,12 +278,5 @@ test('header counts explain what they count instead of repeating the number', as
 	const nav = await loadTypeScriptModule('src/lib/shell/sidebar-nav.ts');
 	assert.match(nav.headerTrackCountTitle(8355), /^8355 tracks: .*library database/);
 	assert.match(nav.headerPlaylistCountTitle(12), /^12 playlists: .*not counting deleted/);
-	const layout = read('src/routes/+layout.svelte');
-	assert.match(
-		layout,
-		/title=\{headerTrackCountTitle\(health\.data\.state_db\.tracks, health\.data\.state_db\.tracks_playable \?\? 0\)\}/
-	);
-	assert.match(layout, /playable\)/);
-	assert.match(layout, /title=\{headerPlaylistCountTitle\(health\.data\.state_db\.playlists\)\}/);
-	assert.doesNotMatch(layout, /title=\{String\(health\.data\.state_db/);
+	// WEBUI-ADMIN-01: the raw header strip is gone; the Library bar shows the counts.
 });

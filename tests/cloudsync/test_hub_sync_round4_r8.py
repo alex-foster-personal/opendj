@@ -8,7 +8,7 @@ picked "round4" for their module name; this lane's file lost that race on
 disk and was renamed rather than overwriting the other lane's tests.
 
 Every test here is one reproduction sketch from
-``(private path)`` Part 2 ("R8. Smaller things")
+``private-path-redacted`` Part 2 ("R8. Smaller things")
 turned into a regression. The mapping, so a failure names the defect it just
 let back in:
 

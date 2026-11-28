@@ -67,7 +67,7 @@ def test_folder_import_writes_an_audio_hash_duplicate_cluster(
     try:
         assert conn.execute("SELECT COUNT(*) FROM duplicate_clusters").fetchone()[0] == 1
         assert conn.execute("SELECT rationale FROM duplicate_clusters").fetchone()[0] == "audio_hash"
-        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 2
     finally:
         conn.close()
 
@@ -75,7 +75,7 @@ def test_folder_import_writes_an_audio_hash_duplicate_cluster(
     assert repeat.content_duplicates == 0
     conn = dedup_schema.ensure_schema(dedup_db)
     try:
-        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 2
     finally:
         conn.close()
 

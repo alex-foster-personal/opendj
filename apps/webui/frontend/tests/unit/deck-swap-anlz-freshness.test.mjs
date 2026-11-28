@@ -216,3 +216,19 @@ test('reconcileLoopForAuthoritativeGrid: idle loop re-derives, engaged loop keep
 	guards.reconcileLoopForAuthoritativeGrid(int, newAnlz);
 	assert.equal(int.loop.beat_length, 2);
 });
+
+test('authoritative arrival retains an engaged BPM estimate without re-measuring its count', async () => {
+	const guards = await loadTypeScriptModule('src/lib/player/beatgrid-resync-guards.ts');
+	const loop = {
+		in_ms: 875, out_ms: 875 + 4 * 60_000 / 124, engaged: true,
+		beat_length: 4, bpm_estimate: { bpm: 124 }
+	};
+	const st = { loop: structuredClone(loop) };
+	const beats = Array.from({ length: 64 }, (_, index) => ({
+		t: 0.1 + index * 0.5, n: 1 + index % 4, bpm: 120
+	}));
+	guards.reconcileLoopForAuthoritativeGrid(st, {
+		cues: [], beatgrid: { source: 'own', status: 'ok', beat_count: beats.length, beats }
+	});
+	assert.deepEqual(st.loop, loop, 'a measured grid cannot relabel or move the active BPM estimate');
+});

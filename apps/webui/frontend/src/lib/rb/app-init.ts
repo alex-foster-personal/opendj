@@ -62,7 +62,8 @@ import { mixerState } from '$lib/player/state.svelte';
 import {
 	getAutoPlayPlaylist,
 	pickNextStableId,
-	tempoBoundsFromPitchRange
+	tempoBoundsFromPitchRange,
+	autoPlayEnforcesOrder
 } from '$lib/rb/auto-play';
 import { uiPrefs } from '$lib/rb/prefs.svelte';
 import {
@@ -139,10 +140,10 @@ function _hasPlayableAutoPlayNext(): boolean {
 			current_bpm: source.bpm,
 			exclude_ids: new Set<string>(),
 			played_ids: new Set<string>(),
-			enforce_play_order: uiPrefs.auto_play_enforce_order,
+			enforce_play_order: autoPlayEnforcesOrder(uiPrefs),
 			min_tempo_ratio: bounds.min,
 			max_tempo_ratio: bounds.max,
-			maximize_reach: !uiPrefs.auto_play_enforce_order && uiPrefs.auto_play_maximize_reach
+			maximize_reach: !autoPlayEnforcesOrder(uiPrefs) && uiPrefs.auto_play_maximize_reach
 		}) !== null
 	);
 }
@@ -201,17 +202,22 @@ export function startAppInstruments(scheduler: BootScheduler = bootScheduler): (
 	// on the first-paint path, and a static import would charge it (and the
 	// dialog) to the library page's bundle budget.
 	let stopTelemetryConsent: (() => void) | null = null;
+	let stopVariantPickDwell: (() => void) | null = null;
 	scheduler.defer('telemetry-consent:fetch', () =>
 		Promise.all([
 			import('$lib/telemetry-consent'),
-			import('$lib/rb/live-transport-watch.svelte')
-		]).then(([consent, watch]) => {
+			import('$lib/rb/live-transport-watch.svelte'),
+			import('$lib/rb/variant-picks'),
+			import('$lib/rb/variant-prefs')
+		]).then(([consent, watch, picks, variantPrefs]) => {
 			stopTelemetryConsent = consent.bootTelemetryConsent({
 				isLive: anyDeckPlaying,
 				// Stops a replay in the microtask a deck goes live, ahead of any
 				// flush timer; the poll inside is only the fallback.
 				watchLive: watch.watchLiveTransport
 			});
+			variantPrefs.installVariantPickPlayingGate(anyDeckPlaying);
+			stopVariantPickDwell = picks.bootVariantPickDwell(watch.watchLiveTransport);
 		})
 	);
 	const stopBootScheduler = scheduler.start();
@@ -276,6 +282,7 @@ export function startAppInstruments(scheduler: BootScheduler = bootScheduler): (
 
 	return () => {
 		stopTelemetryConsent?.();
+		stopVariantPickDwell?.();
 		setLiveTransportProbe(null);
 		setMidiLoadFailureReporter(null);
 		setSilenceDropoutHandler(null);

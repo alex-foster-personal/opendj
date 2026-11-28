@@ -25,7 +25,11 @@ import { test } from 'node:test';
 //    standard 1280x800 viewport is one, since the deck area's own 497px
 //    floor is not reclaimable - `.list-panel` clips, so the shortfall costs
 //    visible ROWS and never paints outside the panel or the window
-//    (PR #1007 discussion r3921443899).
+//    (PR #1007 discussion r3921443899). In practice the full 497px floor cost
+//    EVERY row at 1280x800 in four-deck view, so below 850px tall the view goes
+//    compact on its own (452px floor, src/lib/rb/compact-decks-auto.ts) and
+//    BrowserPanel's `.list-panel-grow` keeps a 3-row table floor: the documented
+//    limit there is now "at least 3 rows", not "fewer rows".
 //
 // This test derives the SUM of the real floors from the files that own each
 // one (rather than pinning a remembered number) and asserts the perf-root

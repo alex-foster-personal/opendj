@@ -28,6 +28,7 @@ export function clearLoadedTrackFields(st: DeckState): void {
 	st.slip_enabled = false;
 	st.slip_active = false;
 	st.slip_position_ms = null;
+	st.reverse_enabled = false;
 	st.loop = null;
 	st.pending_loop_in_ms = null; // DECKUX-10478
 	st.last_loop = null; // DECKUX-10478

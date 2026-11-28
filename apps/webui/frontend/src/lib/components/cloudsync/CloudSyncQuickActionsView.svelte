@@ -149,7 +149,7 @@
 		width: 100%;
 		text-align: left;
 		font: inherit;
-		font-size: 0.8rem;
+		font-size: 11px;
 		padding: 0.35rem 0.5rem;
 		border: 1px solid var(--muted);
 		border-radius: 4px;
@@ -166,7 +166,7 @@
 	.advanced-link {
 		display: block;
 		margin-top: 0.45rem;
-		font-size: 0.78rem;
+		font-size: 11px;
 		color: var(--accent, #3d7dd9);
 		text-decoration: none;
 	}
@@ -178,12 +178,12 @@
 	.err {
 		margin: 0.35rem 0 0;
 		color: var(--danger, #e5534b);
-		font-size: 0.75rem;
+		font-size: 10px;
 	}
 
 	.notice {
 		margin-top: 0.35rem;
-		font-size: 0.75rem;
+		font-size: 10px;
 	}
 
 	.notice.err {
@@ -202,6 +202,6 @@
 		margin: 0.25rem 0 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 0.7rem;
+		font-size: 10px;
 	}
 </style>

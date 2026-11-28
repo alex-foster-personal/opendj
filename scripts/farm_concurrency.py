@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Observed container concurrency, reconstructed from per-call wall spans.
 
-THE BUG THIS EXISTS TO KILL: ``(private path)`` recorded
+THE BUG THIS EXISTS TO KILL: ``private-path-redacted`` recorded
 ``max_parallel_gpus: 10`` for every Modal snapshot, under a KPI defined as
 "Most GPUs the farm ran concurrently during the run". Nothing measured it. The
 value was ``DEFAULT_MAX_CONTAINERS``, the CONFIGURED cap, copied into a

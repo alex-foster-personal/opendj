@@ -56,7 +56,7 @@ test('listDeletedPlaylists GETs /api/v1/playlists/deleted', async () => {
 	assert.equal(rows[0].playlist_id, 'pl-1');
 });
 
-test('undeletePlaylist POSTs with the deleted-row etag as If-Match', async () => {
+test('undeletePlaylist POSTs with the deleted-row tombstone etag as If-Match (#12560)', async () => {
 	let seen;
 	globalThis.fetch = async (request) => {
 		seen = request;

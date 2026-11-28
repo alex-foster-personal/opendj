@@ -4,7 +4,7 @@ Self-contained: every functional test builds its OWN tmp state.db (real
 Phase 5 migrations + Phase 08 DDL + seeded tracks/track_fields) so no
 shared data is touched and nothing here needs the repo's live state.db.
 The one live-DB smoke at the bottom skips cleanly when
-(private path) is absent.
+private-path-redacted is absent.
 
 Regression one-liners:
   - if GET /smartlists does not list a created smartlist then broken

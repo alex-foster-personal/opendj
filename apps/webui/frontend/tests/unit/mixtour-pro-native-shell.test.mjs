@@ -21,7 +21,7 @@ test('Mixtour Pro requests the native master 1/2 plus cue 3/4 topology', async (
 	assert.match(map, /nativeAudioProfile:\s*'master12-cue34'/);
 	// IOPIN-12 moved the URL edit into a pure, unit-tested helper (see
 	// iopin-12-djio-stereo-fallback.test.mjs for its behavior).
-	assert.match(runtime, /djioRedirectTarget\(window\.location\.href, \[\.\.\.profiles\]\[0\]\)/);
+	assert.match(runtime, /djioRedirectTarget\(window\.location\.href, \[\.\.\.profiles\]\[0\], \{\s*savedExternalRouting: hasSavedExternalRouting\(/);
 	assert.match(topology, /url\.searchParams\.set\('djio', profile\)/);
 });
 

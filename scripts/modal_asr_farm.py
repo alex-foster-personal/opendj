@@ -18,7 +18,7 @@ Requirements
     [if] --force is passed [then] existing outputs count as todo
 - run subcommand fans out todo tracks via .starmap fed by a generator; each
   container verifies sha256, transcribes, uploads JSON, and returns per-track
-  errors without raising. Driver journals to (private path)/ and
+  errors without raising. Driver journals to private-path-redacted/ and
   exits 1 if any track failed.
     [if] cuda is unavailable in the container [then ⛔️] that track returns error
     [if] whisper returns zero words [then] that is a valid success, not an error

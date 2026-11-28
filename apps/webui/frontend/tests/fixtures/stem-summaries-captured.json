@@ -1,5 +1,5 @@
 {
-	"_provenance": "Captured from apps.stems.artifacts.summarize_stem_bundle on checksum-locked bundles in (private path)/ (real htdemucs separation). (private path) re-runs the summarizer and fails if this drifts.",
+	"_provenance": "Captured from apps.stems.artifacts.summarize_stem_bundle on checksum-locked bundles in tests/fixtures/stems/summary-capture/ (real htdemucs separation). tests/stems/test_stem_summary_fixture.py re-runs the summarizer and fails if this drifts.",
 	"ready": {
 		"status": "ready",
 		"model": "htdemucs",

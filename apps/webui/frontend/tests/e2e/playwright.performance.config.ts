@@ -22,15 +22,53 @@ export const FIXTURE_DATA_DIR = join(
 export const FIXTURE_MANIFEST_PATH = join(FIXTURE_DATA_DIR, 'fixture-manifest.json');
 
 /**
- * Fixture mode builds an isolated, analysis-backed library and manifest.
- * Real-library mode (PERFORMANCE_E2E_FIXTURE=0) copies the caller's data
- * into a disposable directory before any feedback writes. Attaching to
- * external servers leaves data isolation to the caller.
+ * Pin (review thread, #1119): this suite dispatches 401 `feedback_mark`
+ * commands (one real capture + 400 to prove the retention cap), and
+ * `performance-preload1.spec.ts` in the same testMatch reads real preset
+ * fixture state. The ORIGINAL fix for that pin copied the developer's
+ * personal library into a disposable temp dir per run, so a 401-mark write
+ * could never evict the maintainer's own recorded judgments in
+ * `feedback/performance-marks.json` - but that copy was also why this suite
+ * could not run anywhere the personal library does not exist (a clean
+ * checkout, CI).
  *
- * The private preload1 demonstration and its dependent specs are unavailable
- * in this public copy. Generic /performance controls, IPC and the typed
- * preset engine remain. Fixture-generated media is not real-library release
- * evidence; a spec's own prerequisites still determine availability.
+ * Building a fresh, throwaway, real (no-mocks) fixture library here instead
+ * satisfies the SAME "never touch the maintainer's real feedback file" requirement
+ * MORE strongly than the disposable copy did: this data dir was never
+ * the maintainer's, so there is nothing of his in it to evict, and it is rebuilt from
+ * scratch (see `deckload_fixture.py`'s FIXTURE_REVISION / idempotency) on
+ * every run rather than merely copied once. `--seed-autoplay-chain` extends
+ * the base 2-track library the other e2e gates share with a 3rd,
+ * key/BPM-tagged track and its own playlist (own function in
+ * `deckload_fixture.py`, so those other 5 configs are unaffected), which is
+ * what `performance-browser-sort-ipc.spec.ts` needs for a real
+ * (non-mocked) AutoPlay compatibility walk. `--manifest` writes the
+ * machine-readable sibling `tests/e2e/support/fixture-manifest.ts` reads,
+ * replacing the old hardcoded `REAL_FLAWLESS_STABLE_ID`.
+ *
+ * TWO MODES, and neither one leaves acceptance coverage permanently dark.
+ * `PERFORMANCE_E2E_FIXTURE=0` turns the fixture build off and leaves
+ * MDT_DATA_DIR pointing at whatever real library the caller set, which is
+ * REAL-LIBRARY MODE: `performance-controls.spec.ts` (needs >= 2 tracks with
+ * a >= 32-beat rekordbox beatgrid) and `performance-preload1.spec.ts` (needs
+ * the four personal-library stable_ids its product route hardcodes) both
+ * run, and the four specs that read this fixture's manifest skip instead.
+ * The default, FIXTURE MODE, is the mirror image: those two skip with a
+ * named reason and the other four run, on a clean checkout and in CI, where
+ * today the whole suite runs nothing at all. Every spec runs in one mode or
+ * the other; none runs in neither.
+ *
+ * Fixture mode owns a disposable, analysis-backed library: `--seed-rescue-playback`
+ * runs the production `apps.analysis` librosa backend over accented generated
+ * audio and serves measured downbeats through `/beatgrid-fallback`. `/anlz`
+ * remains empty for these unmapped local files by design (`local_anlz_payload`).
+ * Real-library mode is unchanged and still hydrates a disposable copy of the
+ * caller's personal library for feedback isolation.
+ *
+ * Only when this config owns the backend (startServers) -
+ * PERFORMANCE_E2E_START_SERVERS=0 attaches to a server this process does
+ * not control, so building (and isolating) a data dir is that caller's
+ * responsibility.
  */
 /**
  * OWN BEATGRID. Since #3561 the deck refuses the legacy librosa grid for an
@@ -80,8 +118,8 @@ function _buildPerformanceFixture(): void {
  * commands plus `performance-feedback-card-dismiss.spec.ts`, which archives a
  * synthetic pin - a permanent append to `feedback/archive-*.json`. So that mode
  * still hydrates a disposable copy first, exactly as `main` did for every mode.
- * The copy preserves the caller's rows and identifiers; controls require
- * the caller's playable, analyzed tracks.
+ * Same DB rows and same stable_ids, so preload1's four personal-library ids and
+ * controls' rekordbox beatgrids still resolve through the copy.
  */
 function _hydrateDisposableDataDir(): void {
 	const source = process.env.MDT_DATA_DIR ?? join(REPOSITORY_ROOT, 'data');
@@ -154,15 +192,43 @@ const api = _loopbackUrl(
 );
 const startServers = process.env.PERFORMANCE_E2E_START_SERVERS !== '0';
 
-// ENGINE_CMD seam: backend boot command as a template ({host} {port}
-// {data_dir}); unset means the legacy webui server, verbatim as before.
-// This config carries no data dir of its own, so {data_dir} demands
-// MDT_DATA_DIR explicitly rather than guessing.
+// ENGINE profile (F10 / GB-6841): the release harness must measure the engine
+// the app actually ships with. `apps.engine_core serve` is that engine - it
+// mounts the integrated routes (/api/v1/flags among them) that the legacy
+// `apps.webui.server --prod` asset server answers 404 for. That legacy default
+// let Playwright's readiness probe pass on /api/v1/health while the first spec
+// asserted against a UI with no engine behind it, so the failure read as a
+// product bug instead of a harness bug. Default = engine. `--prod` survives
+// only behind an explicit PERFORMANCE_E2E_ENGINE=legacy, and an unknown value
+// is refused rather than silently defaulted to either one.
+//
+// The production engine takes the library root explicitly as `--data-dir`
+// (EngineConfig.apply_env_contract then publishes MDT_DATA_DIR for the legacy
+// modules), so the default template carries {data_dir} and this config proves
+// it exists before booting: the engine refuses a missing --data-dir, and a
+// harness that read `data/` out of the checkout would be measuring a library
+// nobody put there.
+const ENGINE_PROFILE = process.env.PERFORMANCE_E2E_ENGINE ?? 'engine';
+if (ENGINE_PROFILE !== 'engine' && ENGINE_PROFILE !== 'legacy') {
+	throw new Error(`PERFORMANCE_E2E_ENGINE must be engine or legacy, got ${ENGINE_PROFILE}`);
+}
 const ENGINE_CMD_TEMPLATE =
 	process.env.ENGINE_CMD ??
-	'uv run --no-sync python -m apps.webui.server --host {host} --port {port} --prod';
-if (ENGINE_CMD_TEMPLATE.includes('{data_dir}') && !process.env.MDT_DATA_DIR) {
-	throw new Error('ENGINE_CMD references {data_dir} but MDT_DATA_DIR is not set');
+	(ENGINE_PROFILE === 'legacy'
+		? 'uv run --no-sync python -m apps.webui.server --host {host} --port {port} --prod'
+		: 'uv run --no-sync python -m apps.engine_core serve --data-dir {data_dir} --host {host} --port {port}');
+if (ENGINE_CMD_TEMPLATE.includes('{data_dir}') && startServers) {
+	const configuredDataDir = (process.env.MDT_DATA_DIR ?? '').trim();
+	if (configuredDataDir === '') {
+		throw new Error(
+			'ENGINE_CMD references {data_dir} but MDT_DATA_DIR is not set; the performance harness never guesses a library root'
+		);
+	}
+	if (!existsSync(configuredDataDir)) {
+		throw new Error(
+			`ENGINE_CMD references {data_dir} but MDT_DATA_DIR=${configuredDataDir} does not exist`
+		);
+	}
 }
 const engineCmd = ENGINE_CMD_TEMPLATE.replaceAll('{host}', api.hostname)
 	.replaceAll('{port}', String(api.port))
@@ -181,13 +247,21 @@ export default defineConfig({
 	// Off: on a pull_request CI run the default git fetch stalls webServer start (#4419).
 	captureGitInfo: { commit: false, diff: false },
 	testDir: '.',
-	testMatch: 'performance-*.spec.ts',
-	testIgnore:
-		process.env.PERFORMANCE_E2E_CUE_QA === '1' ? [] : 'performance-cue-marker-qa.spec.ts',
+	testMatch: [
+		'autoplay-never-silent.spec.ts',
+		'performance-*.spec.ts',
+		// PERF-LEAK-11717 (#10278): headless load, play, unload heap and handle probe.
+		'leak-cycle-probe.spec.ts'
+	],
+	testIgnore: process.env.PERFORMANCE_E2E_CUE_QA === '1' ? [] : 'performance-cue-marker-qa.spec.ts',
 	fullyParallel: false,
 	// One worker only: fixed loopback ports, singleton engine + AudioContext per page,
 	// and real-library mode hydrates a disposable data dir shared across specs.
 	workers: 1,
+	// After webServer boot, before the first spec: prove the server actually is
+	// the production engine (F10 / GB-6841), not an asset server that happens to
+	// answer the readiness probe.
+	globalSetup: './support/performance-engine-preflight.ts',
 	reporter: [['list']],
 	retries: 0,
 	timeout: 120_000,
@@ -203,7 +277,10 @@ export default defineConfig({
 						timeout: 120_000
 					},
 					{
-						command: guardedWebServerCommand('performance-vite', 'pnpm exec vite --config tests/e2e/vite.performance.config.ts'),
+						command: guardedWebServerCommand(
+							'performance-vite',
+							'pnpm exec vite --config tests/e2e/vite.performance.config.ts'
+						),
 						cwd: FRONTEND_ROOT,
 						url: `${frontend.origin}/performance`,
 						reuseExistingServer: false,

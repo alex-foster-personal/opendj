@@ -12,9 +12,10 @@
 	} from '$lib/player/sampler/sampler-store.svelte';
 	import {
 		dropTargetOf,
-		loopBarsLabel,
+		loopBeatsLabel,
 		type DropTarget
 	} from '$lib/player/sampler/sampler-store-logic';
+	import { BPM_ESTIMATE_TIP } from '$lib/player/transport/beat-loop-plan';
 	import type { DeckId } from '$lib/rb/deck-id';
 	import type { DeckState } from '$lib/rb/deck-state-types';
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
@@ -50,8 +51,8 @@
 	<button
 		type="button"
 		class="loop-drag"
-		title={TIP}
-		aria-label={TIP}
+		title={deck.loop.bpm_estimate ? `${TIP}. ${BPM_ESTIMATE_TIP}` : TIP}
+		aria-label={deck.loop.bpm_estimate ? `${TIP}. ${BPM_ESTIMATE_TIP}` : TIP}
 		data-testid="deck-loop-drag-{deckId}"
 		onpointerdown={down}
 		onpointermove={(ev) => moveLoopDrag(ev.clientX, ev.clientY, tabAt(ev.clientX, ev.clientY))}
@@ -61,18 +62,23 @@
 		<svg viewBox="0 0 16 16" aria-hidden="true"
 			><path d="M3 7a5 5 0 018.5-3.5L13 5M13 2v3h-3M13 9a5 5 0 01-8.5 3.5L3 11M3 14v-3h3" /></svg
 		>
-		<span class="what">Deck {deckId} loop . {loopBarsLabel(deck.loop.beat_length)}</span>
+		<span class="what">Deck {deckId} loop . {loopBeatsLabel(deck.loop.beat_length)}</span>
+		{#if deck.loop.bpm_estimate}<span class="tag">BPM estimate</span>{/if}
 		<span class="tag">drag to an edge</span>
 	</button>
 {/if}
 
 <style>
-	/* Mock `.dragsrc`: loop icon, "Deck N loop . 4 bars", then the "drag to an edge" tag. */
+	/* Mock `.dragsrc`: loop icon, "Deck N loop . 4 beats", then the "drag to an edge" tag. */
+	/* Floats over the deck (#16295): out of the loop column flow so no deck control moves. */
 	.loop-drag {
+		position: absolute;
+		left: 0;
+		bottom: 1px;
+		z-index: 5;
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
-		max-width: 100%;
 		padding: 6px 10px;
 		border: 1px dashed var(--es-accent);
 		border-radius: 5px;

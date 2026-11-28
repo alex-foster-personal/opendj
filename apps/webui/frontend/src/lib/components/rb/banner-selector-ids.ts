@@ -11,6 +11,7 @@
 /** Each banner and the actions of its buttons, in on-screen order. */
 export const BANNER_SEL_ACTIONS = {
 	'reload-resume': ['resume', 'dismiss'],
+	'recording-continue': ['continue', 'stop'],
 	'autoplay-stall': ['tracks', 'dismiss'],
 	'replay-takeover': ['take-over-all'],
 	'tab-leader': ['take-control']

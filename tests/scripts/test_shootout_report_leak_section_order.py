@@ -1,4 +1,4 @@
-"""Lock the leak-sizing section of the shootout report ((private path), Helper 9).
+"""Lock the leak-sizing section of the shootout report (private-path-redacted, Helper 9).
 
 Loads scripts/bench/shootout_report.py via importlib (it is a uv-run script that
 imports its sibling modules from scripts/bench, not a package) and renders from

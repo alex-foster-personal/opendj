@@ -7,21 +7,25 @@ browser takes has an HTTP equivalent an agent can drive:
   GET  /api/v1/auth/callback  -> Google's loopback redirect target; plants
                                  the session cookie and bounces to the SPA
   GET  /api/v1/auth/me        -> signed-in user or signed-out envelope (HTTP 200)
+  POST /api/v1/auth/claim     -> desktop handoff: the app window claims the
+                                 session a system-browser consent finished
+                                 (``apps.webui.server.auth_handoff``)
   POST /api/v1/auth/logout    -> drops the session and clears the cookie
 
 Cookie model: the browser holds an opaque token in an httpOnly cookie, the
 daemon holds its sha256 alongside the Google refresh token. The browser
 never sees a Google token, and the session outlives both a daemon restart
-and a browser restart because it lives in ``(private path)``.
+and a browser restart because it lives in ``private-path-redacted``.
 """
 from __future__ import annotations
 
+import html
 import os
 from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, ConfigDict
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from apps.webui.server.auth import (
     SESSION_COOKIE_NAME,
@@ -37,6 +41,7 @@ from apps.webui.server.auth import (
     callback_url_for_origin,
     exchange_code,
 )
+from apps.webui.server.auth_handoff import ClaimOutcome, ClaimRefused, HandoffStore
 from apps.webui.server.auth_timing import AuthTimer, last_capture
 from apps.webui.server.ui_url import NAMED_LOCAL_HOST
 
@@ -55,6 +60,15 @@ def _pending_logins(request: Request) -> PendingLoginStore:
     if store is None:
         store = PendingLoginStore()
         request.app.state.pending_logins = store
+    return store
+
+
+def _handoffs(request: Request) -> HandoffStore:
+    """The app-wide desktop handoff store, created on first use."""
+    store = getattr(request.app.state, "auth_handoffs", None)
+    if store is None:
+        store = HandoffStore()
+        request.app.state.auth_handoffs = store
     return store
 
 
@@ -242,6 +256,11 @@ class LoginIn(BaseModel):
     return_to: str | None = None
     """Same-origin SPA path to return to after consent, e.g. /performance."""
 
+    handoff: bool = False
+    """True when consent finishes in ANOTHER browser (the desktop shell's
+    system browser): the callback then plants no cookie there, and this
+    caller claims the session with ``POST /auth/claim``."""
+
 
 class LoginOut(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -249,6 +268,24 @@ class LoginOut(BaseModel):
     authorization_url: str
     state: str
     redirect_uri: str
+    claim_secret: str | None = None
+    """Only for a ``handoff`` login: the second half of the claim, returned
+    here and nowhere else (never in a URL). Null otherwise."""
+
+
+class ClaimIn(BaseModel):
+    """A desktop claim. Names the handoff; never carries a session id."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    state: str = Field(min_length=1, max_length=256)
+    claim_secret: str = Field(min_length=1, max_length=256)
+
+
+class ClaimPendingOut(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: str = "pending"
 
 
 class MeUserOut(BaseModel):
@@ -300,10 +337,12 @@ def start_login(body: LoginIn, request: Request) -> JSONResponse:
         pending = _pending_logins(request).create(
             callback_url_for_origin(origin), return_to=return_to
         )
+        claim_secret = _handoffs(request).open(pending.state) if body.handoff else None
         payload = LoginOut(
             authorization_url=build_authorization_url(config, pending),
             state=pending.state,
             redirect_uri=pending.redirect_uri,
+            claim_secret=claim_secret,
         )
     capture = last_capture()
     headers: dict[str, str] = {}
@@ -319,8 +358,18 @@ def finish_login(
     code: str = "",
     error: str = "",
 ) -> RedirectResponse:
-    """Google's loopback redirect target. Plants the cookie, returns to the SPA."""
+    """Google's loopback redirect target. Plants the cookie, returns to the SPA.
+
+    A ``handoff`` login (the desktop shell) plants nothing here: this is the
+    system browser, so the identity is parked for the app's claim and the
+    page only says to return to Open DJ.
+    """
+    handoff = bool(state) and _handoffs(request).is_handoff(state)
     if error:
+        if handoff:
+            _handoffs(request).drop(state)
+            _pending_logins(request).drop(state)
+            return _handoff_page("Sign-in was not completed", f"Google refused the sign-in: {error}")
         return_to = "/"
         spa_origin = _loopback_spa_origin(request)
         if state:
@@ -351,6 +400,9 @@ def finish_login(
             pending = _pending_logins(request).consume(state)
             identity = exchange_code(config, pending, code)
         except AuthFlowError as exc:
+            if handoff:
+                _handoffs(request).drop(state)
+                return _handoff_page("Sign-in was not completed", str(exc))
             if pending is not None:
                 spa_origin = _spa_origin_from_redirect_uri(pending.redirect_uri)
                 return_to = pending.return_to
@@ -359,6 +411,10 @@ def finish_login(
                 return_to = "/"
             return _redirect_with_auth_error(spa_origin, return_to, str(exc))
 
+        if handoff:
+            if _handoffs(request).ready(state, identity):
+                return _handoff_page("Signed in", "You can close this tab and return to Open DJ.")
+            return _handoff_page("Sign-in expired", "Return to Open DJ and sign in again.")
         token = _session_store(request).sign_in(identity)
         spa_origin = _spa_origin_from_redirect_uri(pending.redirect_uri)
         response = RedirectResponse(
@@ -367,6 +423,50 @@ def finish_login(
         )
         _set_session_cookie(response, token)
     return response
+
+
+_CLAIM_REFUSALS: dict[ClaimOutcome, tuple[int, str, str]] = {
+    ClaimOutcome.UNKNOWN: (404, "AUTH_CLAIM_UNKNOWN", "no sign-in to claim for that state; start the sign-in again"),
+    ClaimOutcome.CLAIMED: (409, "AUTH_CLAIM_USED", "this sign-in was already claimed; it is single use"),
+    ClaimOutcome.EXPIRED: (410, "AUTH_CLAIM_EXPIRED", "this sign-in expired before it was claimed; start again"),
+}
+
+
+@router.post(
+    "/claim",
+    response_model=MeOut,
+    responses={202: {"model": ClaimPendingOut}, 404: {}, 409: {}, 410: {}},
+)
+def claim_login(body: ClaimIn, request: Request) -> Response:
+    """Desktop handoff: set the session cookie on THIS response, exactly once.
+
+    202 while the system-browser consent has not come back (keep polling);
+    200 with the cookie once it has; 409 on a replay, 410 when too late, 404
+    for an unknown state or a secret that does not match. The session is
+    minted here, never accepted from the caller.
+    """
+    try:
+        identity = _handoffs(request).claim(body.state, body.claim_secret)
+    except ClaimRefused as refused:
+        if refused.outcome is ClaimOutcome.PENDING:
+            return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=ClaimPendingOut().model_dump())
+        code_status, code, message = _CLAIM_REFUSALS[refused.outcome]
+        raise HTTPException(status_code=code_status, detail={"code": code, "message": message}) from None
+    store = _session_store(request)
+    token = store.sign_in(identity)
+    response = JSONResponse(content=MeOut.of(store.resolve(token)).model_dump())
+    _set_session_cookie(response, token)
+    return response
+
+
+def _handoff_page(title: str, message: str) -> HTMLResponse:
+    """The system browser's whole answer to a handoff callback: words, no cookie, no redirect."""
+    body = (
+        "<!doctype html><html><head><meta charset=\"utf-8\">"
+        f"<title>Open DJ - {html.escape(title)}</title></head>"
+        f"<body><h1>{html.escape(title)}</h1><p>{html.escape(message)}</p></body></html>"
+    )
+    return HTMLResponse(content=body, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/me", response_model=MeOut)

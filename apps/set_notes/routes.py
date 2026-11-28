@@ -21,6 +21,7 @@ from apps.shared.events import publish
 
 from .connection import open_set_notes
 from .models import SetNote
+from .pad import create_pad_router
 from .revision import StaleRevision, stale_rev_detail
 from .store import load_set_note, save_set_note, validate_scope
 from .wire import geometry_from_optional, note_to_wire
@@ -62,8 +63,21 @@ def _note_out(note: SetNote) -> SetNoteOut:
     return SetNoteOut(**note_to_wire(note))
 
 
+def _require_state_db_path(request: Request) -> Path:
+    configured = getattr(request.app.state, "state_db_path", None)
+    if configured is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "STATE_DB_UNAVAILABLE",
+                "message": "no state database to read",
+            },
+        )
+    return Path(str(configured))
+
+
 def _open_conn(request: Request) -> sqlite3.Connection:
-    db_path = Path(request.app.state.state_db_path)
+    db_path = _require_state_db_path(request)
     try:
         return open_set_notes(db_path)
     except FileNotFoundError as exc:
@@ -74,6 +88,9 @@ def _open_conn(request: Request) -> sqlite3.Connection:
 
 
 def create_router(write_guard: Callable[..., object]) -> APIRouter:
+    """``/set-notes/{scope}`` (the notes) and ``/set-notes-pad`` (the pad on screen, SETNOTE-16250)."""
+    outer = APIRouter()
+    outer.include_router(create_pad_router())
     router = APIRouter(prefix="/set-notes", tags=["set-notes"])
 
     @router.get("/{scope}", response_model=SetNoteOut, operation_id="get_set_note")
@@ -126,7 +143,8 @@ def create_router(write_guard: Callable[..., object]) -> APIRouter:
         finally:
             conn.close()
 
-    return router
+    outer.include_router(router)
+    return outer
 
 
 __all__ = ["SetNoteOut", "SetNotePutIn", "create_router"]

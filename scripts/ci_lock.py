@@ -7,7 +7,7 @@ Sep 2026. When PyPI was slow to answer the shared agentbox IP, those requests
 timed out and turned trunk red (issue #4252). A pylock.toml names each wheel by
 URL and hash, so `uv pip sync` from it never reads an index page, and a warm
 cache makes zero requests. `uv pip sync` is exact by definition: it removes any
-package the lock does not name. ADR: (private path).
+package the lock does not name. ADR: private-path-redacted.
 
 Usage:
     python -m scripts.ci_lock compile [--upgrade]   # regenerate every lock (network)

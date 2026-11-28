@@ -115,8 +115,11 @@ def test_waveform_gutter_labels_empty_and_unavailable_artwork_states() -> None:
     assert "No artwork found" in source
     # The shared cover module owns the failed-load state since the artwork retry fix.
     # Storybook split: the view is props-only, so the container that owns the
-    # stable id reads the cover state and the missing-title throw.
+    # stable id reads the cover state and names missing titles (#14916).
     container = _source(WAVE_TRACK_SUMMARY)
     assert "coverFailed(loadedStableId())" in container
     assert "coverVisible(sid)" in container
-    assert "loaded deck ${deck.stable_id} is missing a title" in container
+    assert "deckSummaryTitle(deck.title, deck.source_path)" in container
+    assert "titleIsFallback={summaryTitle.fallback}" in container
+    assert "mounted for an empty deck" in container
+    assert "class:fallback={titleIsFallback}" in source

@@ -3,6 +3,7 @@
  */
 export { deckStates, engine, getDeckState, peekDeckFaderGain } from '$lib/rb/audio-engine.svelte';
 export { deckRollQueryFields as deckRollQuery } from '$lib/rb/deck-roll-commands';
+export { deckSlipHoldQueryFields as deckSlipHoldQuery } from '$lib/rb/deck-slip-hold';
 export {
 	dispatchPerformanceCommand,
 	installPerformanceBrowserIpc

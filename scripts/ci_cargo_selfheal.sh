@@ -6,7 +6,7 @@
 # runners on purpose, so cargo can reuse its fingerprints instead of a full
 # rebuild. That reuse occasionally reads a half-written .rlib/.so left by a
 # job killed mid-write (nucbox disk IO thrash, see afmac
-# (private path)), and cargo reports it as
+# private-path-redacted), and cargo reports it as
 # a compile error rather than a torn file:
 #
 #   error[E0786]: found invalid metadata files for crate `time_macros` ...

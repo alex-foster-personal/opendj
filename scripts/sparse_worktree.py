@@ -10,7 +10,7 @@ Usage::
     python -m scripts.sparse_worktree install-hook  # once per clone (`just wt-sparse-hook-install`)
 
 Why: ~70 live worktrees each carried the full 285 MB tracked tree, ~120 MB of
-which is blog hero renders and (private path) screenshots that no code, test or
+which is blog hero renders and private-path-redacted screenshots that no code, test or
 build reads (measured Thu 1 Oct 2026). `scripts/githooks/post-checkout-sparse-
 worktree.sh` calls `post-checkout` from every checkout; it acts ONLY when the
 previous HEAD is the null id (a fresh `git worktree add`) in a LINKED worktree.

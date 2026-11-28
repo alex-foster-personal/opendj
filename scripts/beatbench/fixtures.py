@@ -32,11 +32,13 @@ trackers are unreliable in their first and last moments and that is an artifact
 of excerpting rather than a property of the analyzer.
 
 SAMPLING IS DELIBERATELY NOT PROPORTIONAL, AND THE REPORT MUST NOT BLEND IT.
-Every dynamic-grid track is taken because fixed-BPM analysis can conceal
-errors on that population. The fixed-grid sample is stratified across BPM
-bands so a densely populated band cannot drown out the rest. This is
-deliberately unrepresentative: the manifest records population counts, and
-reports must weight by them rather than quote a single blended headline.
+Every dynamic-grid track in the library is taken, because there are only 138 of
+them and they are the population where a fixed-BPM analyzer flatters itself.
+The fixed-grid sample is stratified across BPM bands so the 120s, which are two
+thirds of this library, cannot drown out the rest. That makes the fixture set
+deliberately unrepresentative, so the population counts are written into the
+manifest and the report is required to weight by them rather than quote a
+single blended headline.
 """
 
 from __future__ import annotations
@@ -57,11 +59,11 @@ from typing import Any
 
 # ----- Configuration ------------------------------------------------------
 
-EXCERPT_S = 45.0          # long enough for ~90 beats at 120 BPM
-GUARD_S = 2.0             # trimmed off each end before scoring
-START_FRACTION = 0.25     # skip the intro
+EXCERPT_S = 45.0  # long enough for ~90 beats at 120 BPM
+GUARD_S = 2.0  # trimmed off each end before scoring
+START_FRACTION = 0.25  # skip the intro
 SAMPLE_RATE = 44100
-MIN_DURATION_S = 60.0     # below this an excerpt plus guard bands does not fit
+MIN_DURATION_S = 60.0  # below this an excerpt plus guard bands does not fit
 
 # A decoded excerpt whose loudest sample is below this is treated as no audio.
 MIN_PEAK_DBFS = -40.0
@@ -104,9 +106,7 @@ def select_fixed(tracks: list[dict[str, Any]], want: int, rng: random.Random) ->
 # ----- Decode -------------------------------------------------------------
 
 
-def decode_excerpt(
-    base: str, track: dict[str, Any], out_path: str, start_s: float | None = None
-) -> dict[str, Any]:
+def decode_excerpt(base: str, track: dict[str, Any], out_path: str, start_s: float | None = None) -> dict[str, Any]:
     """Range-seek the daemon audio stream and write one mono WAV excerpt.
 
     Returns the measured levels so the caller can enforce the non-silence rule.
@@ -128,9 +128,26 @@ def decode_excerpt(
 
     url = f"{base.rstrip('/')}/api/v1/tracks/{track['stable_id']}/audio"
     cmd = [
-        "ffmpeg", "-nostdin", "-v", "info", "-ss", str(start), "-t", str(EXCERPT_S),
-        "-i", url, "-ac", "1", "-ar", str(SAMPLE_RATE),
-        "-af", "volumedetect", "-f", "wav", "-y", out_path,
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "info",
+        "-ss",
+        str(start),
+        "-t",
+        str(EXCERPT_S),
+        "-i",
+        url,
+        "-ac",
+        "1",
+        "-ar",
+        str(SAMPLE_RATE),
+        "-af",
+        "volumedetect",
+        "-f",
+        "wav",
+        "-y",
+        out_path,
     ]
     # check=False: a non-zero ffmpeg exit is a per-track drop reason this
     # function returns, not an exception that should abort a 300 track build.
@@ -166,9 +183,7 @@ def fetch_reference_beats(base: str, stable_id: str, start: float, end: float) -
         anlz = json.loads(resp.read().decode("utf-8"))
     beats = (anlz.get("beatgrid") or {}).get("beats") or []
     return [
-        [int(b["n"]), round(float(b["t"]), 4), round(float(b["bpm"]), 2)]
-        for b in beats
-        if start <= float(b["t"]) < end
+        [int(b["n"]), round(float(b["t"]), 4), round(float(b["bpm"]), 2)] for b in beats if start <= float(b["t"]) < end
     ]
 
 
@@ -183,9 +198,7 @@ def build_one(base: str, track: dict[str, Any], wav_dir: str) -> dict[str, Any]:
             os.remove(out_path)
         return {"ok": False, "stable_id": track["stable_id"], "reason": decoded["reason"]}
 
-    beats = fetch_reference_beats(
-        base, track["stable_id"], decoded["window_start_s"], decoded["window_end_s"]
-    )
+    beats = fetch_reference_beats(base, track["stable_id"], decoded["window_start_s"], decoded["window_end_s"])
     if len(beats) < 8:
         os.remove(out_path)
         return {
@@ -212,7 +225,6 @@ def build_one(base: str, track: dict[str, Any], wav_dir: str) -> dict[str, Any]:
         "max_volume_dbfs": decoded["max_volume_dbfs"],
         "ref_beats": beats,
     }
-
 
 
 # ----- Rebuild ------------------------------------------------------------
@@ -267,15 +279,10 @@ def rebuild_one(base: str, fixture: dict[str, Any], wav_dir: str) -> dict[str, A
         return {
             "ok": False,
             "stable_id": fixture["stable_id"],
-            "reason": (
-                f"window moved: recorded {fixture['window_start_s']} "
-                f"rebuilt {decoded['window_start_s']}"
-            ),
+            "reason": (f"window moved: recorded {fixture['window_start_s']} rebuilt {decoded['window_start_s']}"),
         }
 
-    fresh_beats = fetch_reference_beats(
-        base, fixture["stable_id"], fixture["window_start_s"], fixture["window_end_s"]
-    )
+    fresh_beats = fetch_reference_beats(base, fixture["stable_id"], fixture["window_start_s"], fixture["window_end_s"])
     if fresh_beats != fixture["ref_beats"]:
         os.remove(out_path)
         return {
@@ -324,9 +331,7 @@ def rebuild(base: str, manifest_path: str, out_path: str, wav_dir: str, workers:
     rebuilt: list[dict] = []
     dropped: list[dict] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for i, res in enumerate(
-            pool.map(lambda f: rebuild_one(base, f, wav_dir), fixtures), 1
-        ):
+        for i, res in enumerate(pool.map(lambda f: rebuild_one(base, f, wav_dir), fixtures), 1):
             (rebuilt if res["ok"] else dropped).append(res)
             if i % 50 == 0:
                 print(f"[rebuild]   {i}/{len(fixtures)}", flush=True)
@@ -342,12 +347,14 @@ def rebuild(base: str, manifest_path: str, out_path: str, wav_dir: str, workers:
     payload["rebuilt_from"] = manifest_path
     payload["rebuild_elapsed_s"] = round(time.time() - started, 1)
     payload["selection"] = dict(manifest["selection"])
-    payload["selection"].update({
-        "rebuilt_total": len(rebuilt),
-        "rebuilt_fixed": len(rebuilt) - n_dyn,
-        "rebuilt_dynamic": n_dyn,
-        "rebuild_dropped": len(dropped),
-    })
+    payload["selection"].update(
+        {
+            "rebuilt_total": len(rebuilt),
+            "rebuilt_fixed": len(rebuilt) - n_dyn,
+            "rebuilt_dynamic": n_dyn,
+            "rebuild_dropped": len(dropped),
+        }
+    )
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=1)
 
@@ -394,11 +401,9 @@ def main() -> int:
         survey = json.load(fh)
 
     eligible = [
-        t for t in survey["tracks"]
-        if t["beat_count"] > 0
-        and not t["error"]
-        and t["rb_bpm"]
-        and (t["duration_ms"] or 0) / 1000.0 >= MIN_DURATION_S
+        t
+        for t in survey["tracks"]
+        if t["beat_count"] > 0 and not t["error"] and t["rb_bpm"] and (t["duration_ms"] or 0) / 1000.0 >= MIN_DURATION_S
     ]
     dynamic = [t for t in eligible if len(t["distinct_bpms"]) > 1]
     fixed = [t for t in eligible if len(t["distinct_bpms"]) == 1]

@@ -53,7 +53,7 @@ Top-level `tests/test_*.py` modules predate the folders; new tests go in a folde
 
 ## Fixtures
 
-`tests/fixtures/_resolver.py` resolves a fixture by name, in this order:
+`apps/sync/usb/pioneer/fixture_resolver.py` resolves a fixture by name, in this order:
 
 1. a committed directory `tests/fixtures/<name>/`;
 2. a symlink `tests/fixtures/<name>` to a directory elsewhere (handy for a local setup);

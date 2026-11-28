@@ -20,7 +20,7 @@ CONTRACT this router owns (mounted under ``/api/v1``):
 Errors: 422 ``try_failed`` (``try_pair`` raised ``TryError``: nothing proposed, a render
 failed, the audio extra missing, the serving engine failed a profile read), 422 ``track_unavailable`` (no audio or no
 usable analysis for a track), 503 ``engine_unavailable`` (lanes only: the serving engine answered a profile read with
-a 5xx or not at all; retry), 422 ``lanes_failed`` (lanes only: a stored plan is malformed or cannot be rendered),
+a 5xx or not at all; retry), 422 ``lanes_failed`` (lanes only: a kept render document or its provenance is malformed),
 404 ``job_not_found`` / ``candidate_not_found`` / ``render_missing``,
 409 ``no_pick`` (undo with nothing picked) / ``already_picked`` (undo first; a pick is never replaced), 412 ``etag_mismatch``, 428
 ``if_match_required``. Pick and undo follow the etag apply/undo pattern of
@@ -43,6 +43,7 @@ import shutil
 import sqlite3
 import time
 import uuid
+import wave
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -54,7 +55,7 @@ from fastapi import APIRouter, Depends, Header, Request, status
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.autodj.http import PlanError, RenderPlanError, TrackProfile, TransitionPlan, build_service, try_picks
+from apps.autodj.http import TrackProfile, build_service, try_picks
 from apps.shared import file_lock
 from apps.shared.engine_origin import EngineNotRunning, EngineOrigin
 from apps.transition_score.contract import SCORER_VERSION, Candidate, TryResult, best_candidate
@@ -67,10 +68,11 @@ from apps.transition_score.http import (
     LaneError,
     Lanes,
     PairNotTryable,
+    RenderArtifactError,
     TryError,
     build_lanes,
     lane_energy,
-    shared_start_out_bar,
+    load_render_artifact,
     try_pair,
 )
 
@@ -81,7 +83,7 @@ router = APIRouter(prefix="/dj/try", tags=["dj-try"])
 MOUNT_UNDER_API_PREFIX = True
 _log = logging.getLogger(__name__)
 
-#: The candidate fields the try-er contract ((private path) section 2) promises.
+#: The candidate fields the try-er contract (private-path-redacted section 2) promises.
 CANDIDATE_FIELDS: tuple[str, ...] = (
     "id",
     "energy",
@@ -354,19 +356,43 @@ def _render_lock(renders: Path) -> Iterator[None]:
         os.close(fd)
 
 
-def _prune_finished(renders: Path, keep: int) -> None:
-    """Retire all but the ``keep`` newest FINISHED job render folders (by their marker's time); hold ``_render_lock``.
-    A folder without the finished marker belongs to a try still running, so it is never touched. Each stale folder is
-    renamed out of its job's path before any file goes, then every retired leftover (this prune's and any an earlier
-    failed delete left) is removed."""
+def _retire_stale_finished(renders: Path, keep: int) -> list[tuple[str, Path]]:
+    """Rename every stale FINISHED job folder out of its job path (newest ``keep`` stay); return pairs to roll back."""
     finished = [
         p for p in renders.iterdir() if not p.name.startswith(RETIRED_PREFIX) and (p / JOB_DONE_MARKER).is_file()
     ]
     finished.sort(key=lambda p: (p / JOB_DONE_MARKER).stat().st_mtime, reverse=True)
+    staged: list[tuple[str, Path]] = []
     for stale in finished[keep:]:
-        stale.rename(renders / f"{RETIRED_PREFIX}{stale.name}")
+        name = stale.name
+        retired = renders / f"{RETIRED_PREFIX}{name}"
+        stale.rename(retired)
+        staged.append((name, retired))
+    return staged
+
+
+def _rollback_retirements(renders: Path, staged: list[tuple[str, Path]]) -> None:
+    for name, retired in staged:
+        if retired.is_dir():
+            retired.rename(renders / name)
+
+
+def _delete_retired(renders: Path) -> None:
     for retired in sorted(renders.glob(f"{RETIRED_PREFIX}*")):
         shutil.rmtree(retired)
+
+
+def _prune_finished(renders: Path, keep: int) -> None:
+    """Retire all but the ``keep`` newest FINISHED job render folders (by their marker's time); hold ``_render_lock``.
+    A folder without the finished marker belongs to a try still running, so it is never touched. Each stale folder is
+    renamed out of its job's path before any file goes, then every retired leftover (this prune's and any an earlier
+    failed delete left) is removed. A delete failure rolls back this prune's renames and re-raises."""
+    staged = _retire_stale_finished(renders, keep)
+    try:
+        _delete_retired(renders)
+    except OSError:
+        _rollback_retirements(renders, staged)
+        raise
 
 
 def _prune_job_renders(renders: Path, keep: int) -> None:
@@ -522,22 +548,27 @@ def start_try(
     try:
         job, validated = _validated_job(request, body, job_id, result, job_renders)
         # One lock covers publication and pruning, so concurrent tries cannot both publish over the cap. The order is
-        # failure-atomic: the new folder is marked, then the job is stored, and only then are older renders pruned.
-        # A failure before the insert commits (lock timeout, database error) removes only the new renders and retires
-        # nothing; once stored, the job's renders are never removed by this request.
+        # failure-atomic: the new folder is marked, stale finished folders are renamed aside (reversible), the job is
+        # stored, and only then are retired folders deleted. An insert failure rolls back the renames; a delete failure
+        # leaves retired leftovers for the next try but never unpublishes a stored job.
         with _render_lock(renders):
             if job_renders.is_dir():
                 _mark_job_renders_done(job_renders)
-            with _store(state_db) as conn:
-                try_picks.insert_job(conn, job)
-            stored = True
+            staged = _retire_stale_finished(renders, keep=TRY_JOB_RENDERS_KEPT)
             try:
-                _prune_finished(renders, keep=TRY_JOB_RENDERS_KEPT)
+                with _store(state_db) as conn:
+                    try_picks.insert_job(conn, job)
+                stored = True
+            except BaseException:
+                _rollback_retirements(renders, staged)
+                raise
+            try:
+                _delete_retired(renders)
             except OSError as error:
-                # The job is stored and its renders are kept, so the try succeeded: answering an error now would
-                # publish a job the client never hears of. A stale folder is either intact or already renamed out of
-                # its job's path (its audio answers render_missing), and the next prune retries the delete.
-                _log.warning("try-er: pruning older job renders failed, the next try retries it: %s", error)
+                _log.warning(
+                    "try-er: deleting retired job renders failed after the job was stored, the next try retries it: %s",
+                    error,
+                )
     except BaseException:
         if not stored:
             _discard_job_renders(job_renders)  # nothing was stored, so nothing may point at these renders
@@ -668,48 +699,44 @@ def _kept_render(
     return candidate, Path(kept)
 
 
-def _stored_plans(job: try_picks.TryJob, source: ServingTrackSource) -> dict[str, TransitionPlan]:
-    """Every candidate's stored plan, parsed; a malformed one raises ``PlanError`` naming its candidate."""
-    plans: dict[str, TransitionPlan] = {}
-    for stored in job.candidates:
-        try:
-            plans[stored["id"]] = source.autodj.parse_plan(stored.get("plan"))
-        except PlanError as error:
-            raise PlanError(f"the stored plan of candidate {stored['id']!r} is malformed: {error}") from error
-    return plans
-
-
 def _candidate_lanes(
-    job: try_picks.TryJob, candidate: dict[str, Any], kept: Path, source: ServingTrackSource, columns: int
+    job: try_picks.TryJob,
+    candidate: dict[str, Any],
+    kept: Path,
+    job_renders: Path,
+    columns: int,
 ) -> tuple[Lanes, LaneEnergy] | JSONResponse:
     """The lanes of one kept render and the pair's energy provenance, or the 422 that says why they cannot be drawn."""
     try:
-        plans = _stored_plans(job, source)
-        plan = plans[candidate["id"]]
-        out_profile, in_profile = source.profile(job.out_id), source.profile(job.in_id)
-        # Every render of the job starts at the bar its earliest plan needs (try_plans), not at this plan's own.
-        start = shared_start_out_bar(
-            list(plans.values()),
-            out_profile,
-            in_profile,
-            job.context_bars,
-            autodj=source.autodj,
+        artifact = load_render_artifact(job_renders, candidate["id"], job.out_id, job.in_id)
+        lanes = build_lanes(
+            kept.parent,
+            artifact.document,
+            artifact.out_deck,
+            artifact.out_profile,
+            artifact.layout,
+            columns,
         )
-        layout = source.autodj.layout_of(plan, out_profile, in_profile, job.context_bars, start_out_bar=start)
-        # The audio paths only have to be absolute here: the document is read for its timing, never rendered.
-        anchor = Path(Path.cwd().anchor)
-        document = source.autodj.compile_render_plan(
-            plan, out_profile, in_profile, job.context_bars, out_audio=anchor, in_audio=anchor, start_out_bar=start
-        )
-        lanes = build_lanes(kept.parent, document, plan.out.deck, out_profile, layout, columns)
     except TrackUnavailable as error:
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "track_unavailable", str(error))
     except EngineUnavailable as error:
         return _error(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_unavailable", str(error))
-    except (PlanError, RenderPlanError, LaneError) as error:
-        # PlanError: the persisted plan data is corrupt or from an older shape; a typed refusal, never a 500.
+    except RenderArtifactError as error:
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "lanes_failed", str(error))
-    return lanes, lane_energy(out_profile, in_profile)
+    except LaneError as error:
+        # Saved provenance and compiled documents are typed lane failures, never a 500.
+        return _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "lanes_failed",
+            f"saved render for candidate {candidate['id']!r} is unreadable: {error}",
+        )
+    except (OSError, TypeError, ValueError, wave.Error):
+        return _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "lanes_failed",
+            f"saved render for candidate {candidate['id']!r} contains unreadable artifacts",
+        )
+    return lanes, lane_energy(artifact.out_profile, artifact.in_profile)
 
 
 @router.get(
@@ -718,7 +745,7 @@ def _candidate_lanes(
     responses={404: {"model": ErrorBody}, 422: {"model": ErrorBody}, 503: {"model": ErrorBody}},
 )
 def candidate_lanes(
-    request: Request,
+    _request: Request,
     job_id: str,
     candidate_id: str,
     columns: int = 800,
@@ -737,8 +764,7 @@ def candidate_lanes(
     if isinstance(found, JSONResponse):
         return found
     candidate, kept = found
-    source = ServingTrackSource(data_dir, build_service(), origin=_serving_origin(request, state_db), state_db=state_db)
-    drawn = _candidate_lanes(job, candidate, kept, source, columns)
+    drawn = _candidate_lanes(job, candidate, kept, data_dir / TRY_JOB_RENDERS / job_id, columns)
     if isinstance(drawn, JSONResponse):
         return drawn
     lanes, energy = drawn

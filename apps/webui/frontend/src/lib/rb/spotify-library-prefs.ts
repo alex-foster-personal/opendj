@@ -19,6 +19,7 @@ export function makeSpotifyLibrarySetters(
 ): {
 	toggleSpotifyPinned(playlistId: string): void;
 	rememberSpotifyRecent(playlistId: string): void;
+	adoptSpotifyPreferenceKeys(moves: ReadonlyMap<string, string>): void;
 	setSpotifyShrinkMain(shrink: boolean): void;
 } {
 	function toggleSpotifyPinned(playlistId: string): void {
@@ -37,6 +38,20 @@ export function makeSpotifyLibrarySetters(
 		persist();
 	}
 
+	/** #9685: rewrite stored ids through `moves` (old id -> stable key), keeping
+	 * order and the first of any duplicates; writes only when something moved. */
+	function adoptSpotifyPreferenceKeys(moves: ReadonlyMap<string, string>): void {
+		const lib = state.spotify_library;
+		if (![...lib.pinned_ids, ...lib.recent_ids].some((id) => moves.has(id))) return;
+		const move = (ids: readonly string[]) => [...new Set(ids.map((id) => moves.get(id) ?? id))];
+		state.spotify_library = {
+			...lib,
+			pinned_ids: move(lib.pinned_ids),
+			recent_ids: move(lib.recent_ids)
+		};
+		persist();
+	}
+
 	function setSpotifyShrinkMain(shrink: boolean): void {
 		if (state.spotify_library.shrink_main_for_player === shrink) return;
 		state.spotify_library = { ...state.spotify_library, shrink_main_for_player: shrink };
@@ -44,5 +59,10 @@ export function makeSpotifyLibrarySetters(
 		sync({ spotify_shrink_main_for_player: shrink });
 	}
 
-	return { toggleSpotifyPinned, rememberSpotifyRecent, setSpotifyShrinkMain };
+	return {
+		toggleSpotifyPinned,
+		rememberSpotifyRecent,
+		adoptSpotifyPreferenceKeys,
+		setSpotifyShrinkMain
+	};
 }

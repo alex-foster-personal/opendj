@@ -1,0 +1,306 @@
+/* WEBUI-ADMIN-01: the backstage pages (Dedup, Sessions / REC, CloudSync,
+ * Play analytics and the rest of More pages) in the product's own look.
+ * The shell element carries .perf-root, so the rb skin tokens of theme.css
+ * (Gothic, Light, wave palettes) apply here exactly as on Gig and Library.
+ * The older shell tokens (--bg, --fg, --surface, --border, --muted) that the
+ * admin pages already read are pointed at the rb tokens, so every page picks
+ * up the skin without a per-page colour. No literal colours in this file. */
+
+.admin-shell {
+	--bg: var(--rb-bg);
+	--fg: var(--rb-text);
+	--muted: var(--rb-text-dim);
+	--surface: var(--rb-panel);
+	--surface-raised: var(--rb-panel-raised);
+	--surface-raised-hover: var(--rb-border);
+	--border: var(--rb-border);
+	--row-hover: var(--rb-panel-raised);
+	--admin-fs: 12px;
+	--admin-fs-small: 11px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	min-height: 100vh;
+	font-size: var(--admin-fs);
+	line-height: 1.45;
+	user-select: text;
+}
+.admin-shell.with-backstage-nav {
+	grid-template-columns: 200px minmax(0, 1fr);
+}
+.admin-shell > .admin-topbar {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	background: var(--rb-panel);
+	border-bottom: 1px solid var(--rb-border);
+	position: sticky;
+	top: 0;
+	z-index: 50;
+}
+.admin-shell > .admin-topbar > .library-topbar {
+	flex: 1 1 auto;
+	min-width: 0;
+	border-bottom: 0;
+}
+.admin-topbar-tail {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 8px;
+	font-size: var(--rb-fs-label);
+}
+.admin-shell .sidebar {
+	background: var(--rb-panel);
+	border-right: 1px solid var(--rb-border);
+	padding: 8px;
+}
+.admin-shell .content {
+	padding: 16px 20px 32px;
+	max-width: 1280px;
+	width: 100%;
+}
+
+/* Type: product font everywhere; headings are small uppercase micro labels. */
+.admin-shell,
+.admin-shell :is(button, input, select, textarea, table) {
+	font-family: var(--rb-font);
+}
+.admin-shell .content :is(h1, h2) {
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	margin: 0 0 12px;
+}
+.admin-shell .content :is(h3, h4) {
+	font-size: var(--admin-fs-small);
+	font-weight: 600;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	color: var(--rb-text-dim);
+	margin: 16px 0 8px;
+}
+.admin-shell a {
+	color: var(--rb-text);
+	text-decoration: underline;
+	text-decoration-color: var(--rb-border);
+	text-underline-offset: 2px;
+}
+.admin-shell a:hover {
+	text-decoration-color: var(--rb-text-dim);
+}
+
+/* Controls: square, 1 px border, raised panel fill, accent only on focus or on. */
+.admin-shell button {
+	background: var(--rb-panel-raised);
+	color: var(--rb-text);
+	border: 1px solid var(--rb-border);
+	border-radius: 2px;
+	padding: 3px 10px;
+	font-size: var(--admin-fs-small);
+	letter-spacing: 0.03em;
+	line-height: 1.4;
+}
+.admin-shell button:hover:not(:disabled) {
+	border-color: var(--rb-text-dim);
+	background: var(--rb-panel-raised);
+}
+.admin-shell button:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+.admin-shell button.primary {
+	background: var(--rb-panel-raised);
+	color: var(--rb-text);
+	border-color: var(--rb-text-dim);
+	font-weight: 600;
+}
+.admin-shell :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea) {
+	background: var(--rb-bg);
+	color: var(--rb-text);
+	border: 1px solid var(--rb-border);
+	border-radius: 2px;
+	padding: 3px 6px;
+	font-size: var(--admin-fs-small);
+}
+.admin-shell select {
+	appearance: none;
+	padding-right: 20px;
+	background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+		linear-gradient(135deg, currentColor 50%, transparent 50%);
+	background-position: calc(100% - 10px) 50%, calc(100% - 6px) 50%;
+	background-size: 4px 4px;
+	background-repeat: no-repeat;
+	cursor: pointer;
+}
+.admin-shell :is(input, select, textarea, button):focus-visible {
+	outline: 1px solid var(--rb-focus-ring);
+	outline-offset: 1px;
+}
+.admin-shell input:is([type='checkbox'], [type='radio']) {
+	appearance: none;
+	width: 12px;
+	height: 12px;
+	margin: 0 4px 0 0;
+	border: 1px solid var(--rb-text-dim);
+	border-radius: 1px;
+	background: var(--rb-bg);
+	vertical-align: -1px;
+	cursor: pointer;
+	display: inline-grid;
+	place-content: center;
+}
+.admin-shell input[type='radio'] {
+	border-radius: 50%;
+}
+.admin-shell input:is([type='checkbox'], [type='radio']):checked {
+	background: var(--rb-text);
+	border-color: var(--rb-text);
+	box-shadow: inset 0 0 0 2px var(--rb-bg);
+}
+
+/* Tables: the library table's rows, header and borders. */
+.admin-shell table {
+	border-collapse: collapse;
+	width: 100%;
+	font-size: var(--admin-fs-small);
+}
+.admin-shell th {
+	text-align: left;
+	font-weight: 500;
+	color: var(--rb-text-dim);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	font-size: var(--rb-fs-label);
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--rb-border);
+}
+.admin-shell td {
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--rb-border);
+}
+.admin-shell tbody tr:hover {
+	background: var(--rb-panel-raised);
+}
+
+/* Disclosure: developer detail behind a quiet Technical detail row. */
+.admin-shell details > summary {
+	cursor: pointer;
+	color: var(--rb-text-dim);
+	font-size: var(--admin-fs-small);
+	letter-spacing: 0.04em;
+}
+.admin-shell .chip {
+	border-radius: 2px;
+	font-size: var(--rb-fs-label);
+	background: var(--rb-panel-raised);
+	border-color: var(--rb-border);
+	color: var(--rb-text-dim);
+}
+
+/* Page furniture shared by every admin page: a title with one plain line of
+ * purpose, quiet empty states that say why and what to do, stat tiles, and a
+ * read-only key/value list for developer detail. */
+.admin-shell .admin-page-head {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 0 14px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--rb-border);
+}
+.admin-shell .admin-page-head :is(h1, h2) {
+	margin: 0 0 4px;
+}
+.admin-shell .admin-lede {
+	margin: 0;
+	max-width: 72ch;
+	color: var(--rb-text-dim);
+	font-size: var(--admin-fs);
+}
+.admin-shell .admin-section {
+	margin: 0 0 18px;
+}
+.admin-shell .admin-section > :is(h3, h4):first-child {
+	margin-top: 0;
+}
+.admin-shell .admin-empty {
+	margin: 8px 0;
+	padding: 12px 14px;
+	border: 1px dashed var(--rb-border);
+	background: var(--rb-panel);
+	color: var(--rb-text-dim);
+}
+.admin-shell .admin-empty strong {
+	display: block;
+	margin-bottom: 4px;
+	color: var(--rb-text);
+	font-weight: 600;
+}
+.admin-shell .admin-empty p {
+	margin: 0 0 8px;
+}
+.admin-shell .admin-empty p:last-child {
+	margin-bottom: 0;
+}
+.admin-shell .admin-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+	border: 1px solid var(--rb-border);
+	background: var(--rb-panel);
+	margin: 0 0 14px;
+}
+.admin-shell .admin-tiles > div {
+	display: grid;
+	gap: 2px;
+	padding: 8px 12px;
+	border-right: 1px solid var(--rb-border);
+}
+.admin-shell .admin-tiles > div:last-child {
+	border-right: 0;
+}
+.admin-shell .admin-tiles strong {
+	font-size: 16px;
+	font-variant-numeric: tabular-nums;
+}
+.admin-shell .admin-tiles span {
+	color: var(--rb-text-dim);
+	font-size: var(--rb-fs-label);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+}
+.admin-shell details.admin-tech {
+	margin-top: 18px;
+	border-top: 1px solid var(--rb-border);
+	padding-top: 8px;
+}
+.admin-shell .admin-kv {
+	display: grid;
+	grid-template-columns: minmax(160px, max-content) minmax(0, 1fr);
+	gap: 0;
+	margin: 8px 0 0;
+	font-size: var(--admin-fs-small);
+}
+.admin-shell .admin-kv :is(dt, dd) {
+	margin: 0;
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--rb-border);
+	overflow-wrap: anywhere;
+}
+.admin-shell .admin-kv dt {
+	color: var(--rb-text-dim);
+}
+.admin-shell .admin-kv .admin-kv-group {
+	grid-column: 1 / -1;
+	padding: 10px 8px 3px;
+	color: var(--rb-text-dim);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	font-size: var(--rb-fs-label);
+}
+.admin-shell .admin-kv .admin-kv-note {
+	display: block;
+	color: var(--rb-text-dim);
+}

@@ -40,7 +40,7 @@ OPENDJ_SOURCE = "opendj"
 
 #: Audible seconds after which a deck load counts as a play. Same default as
 #: the set analytics read filter (``apps.play_analytics.query
-#: .DEFAULT_MIN_AUDIBLE_S``) and (private path),
+#: .DEFAULT_MIN_AUDIBLE_S``) and private-path-redacted,
 #: so "played" means one thing across sets and the library. The browser
 #: applies it before posting; the server refuses a post below it.
 PLAY_THRESHOLD_S = 60.0
@@ -102,20 +102,32 @@ def play_recorded(conn: sqlite3.Connection, stable_id: str, play_id: str) -> boo
 
 
 def play_payload(
-    *, play_id: str, audible_s: float, deck: int | None, duration_ms: int | None
+    *,
+    play_id: str,
+    audible_s: float,
+    deck: int | None,
+    duration_ms: int | None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
-    """The ``events.payload_json`` body of one play row."""
+    """The ``events.payload_json`` body of one play row.
+
+    ``session_id`` links the play to the set recording running when it was
+    played (#10389); the key is stored only when one is given.
+    """
     if audible_s < PLAY_THRESHOLD_S:
         raise ValueError(
             f"audible_s {audible_s} is below the {PLAY_THRESHOLD_S} s play threshold"
         )
-    return {
+    payload: dict[str, Any] = {
         "play_id": play_id,
         "audible_s": round(float(audible_s), 3),
         "deck": deck,
         "duration_ms": duration_ms,
         "threshold_s": PLAY_THRESHOLD_S,
     }
+    if session_id is not None:
+        payload["session_id"] = session_id
+    return payload
 
 
 def imported_play_ids(conn: sqlite3.Connection, source: str) -> set[str]:
@@ -144,7 +156,7 @@ def bulk_own_plays(conn: sqlite3.Connection, stable_ids: Sequence[str]) -> dict[
     return out
 
 
-def record_play(
+def record_play(  # noqa: PLR0913 (keyword-only play fields)
     conn: sqlite3.Connection,
     stable_id: str,
     *,
@@ -154,6 +166,7 @@ def record_play(
     duration_ms: int | None,
     ts: str,
     actor: str,
+    session_id: str | None = None,
 ) -> bool:
     """Log one play; False when this ``play_id`` was already logged.
 
@@ -161,7 +174,11 @@ def record_play(
     check and the insert cannot interleave with a concurrent retry).
     """
     payload = play_payload(
-        play_id=play_id, audible_s=audible_s, deck=deck, duration_ms=duration_ms
+        play_id=play_id,
+        audible_s=audible_s,
+        deck=deck,
+        duration_ms=duration_ms,
+        session_id=session_id,
     )
     if play_recorded(conn, stable_id, play_id):
         return False
@@ -219,6 +236,38 @@ class PlayRow:
     played_at: str
     deck: int | None
     source: str
+    #: The set recording the play belongs to, when the page sent one (#10389).
+    session_id: str | None = None
+
+
+_PLAY_ROW_COLUMNS = (
+    "SELECT ts, stable_id, json_extract(payload_json, '$.play_id'), "
+    "json_extract(payload_json, '$.deck'), "
+    "COALESCE(json_extract(payload_json, '$.source'), ?), "
+    "json_extract(payload_json, '$.session_id') "
+)
+
+
+def _play_row(ts: Any, sid: Any, pid: Any, deck: Any, source: Any, session_id: Any) -> PlayRow:
+    return PlayRow(
+        stable_id=str(sid),
+        play_id=None if pid is None else str(pid),
+        played_at=str(ts),
+        deck=None if deck is None else int(deck),
+        source=str(source),
+        session_id=None if session_id is None else str(session_id),
+    )
+
+
+def plays_of(conn: sqlite3.Connection, stable_id: str) -> list[PlayRow]:
+    """Every logged play of one track, oldest first (ties in insert order)."""
+    return [
+        _play_row(*row)
+        for row in conn.execute(
+            _PLAY_ROW_COLUMNS + "FROM events WHERE kind = ? AND stable_id = ? ORDER BY ts, rowid",
+            (OPENDJ_SOURCE, PLAY_KIND, stable_id),
+        )
+    ]
 
 
 def plays_since(
@@ -227,18 +276,9 @@ def plays_since(
     """Every play with ``since_ts <= ts`` (and ``ts < until_ts`` when given), oldest first (ties in insert order)."""
     until_sql, until_args = ("", ()) if until_ts is None else (" AND ts < ?", (until_ts,))
     return [
-        PlayRow(
-            stable_id=str(sid),
-            play_id=None if pid is None else str(pid),
-            played_at=str(ts),
-            deck=None if deck is None else int(deck),
-            source=str(source),
-        )
-        for ts, sid, pid, deck, source in conn.execute(
-            "SELECT ts, stable_id, json_extract(payload_json, '$.play_id'), "
-            "json_extract(payload_json, '$.deck'), "
-            "COALESCE(json_extract(payload_json, '$.source'), ?) "
-            f"FROM events WHERE kind = ? AND ts >= ?{until_sql} ORDER BY ts, rowid",
+        _play_row(*row)
+        for row in conn.execute(
+            _PLAY_ROW_COLUMNS + f"FROM events WHERE kind = ? AND ts >= ?{until_sql} ORDER BY ts, rowid",
             (OPENDJ_SOURCE, PLAY_KIND, since_ts, *until_args),
         )
     ]

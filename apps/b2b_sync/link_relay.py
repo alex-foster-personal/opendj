@@ -30,274 +30,57 @@ tested; :class:`LinkRelay` holds the threads.
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
-import math
 import os
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
-
-import httpx
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from typing import Any
 
 from apps.ableton_link.carabiner import CarabinerClient, CarabinerUnavailable
 from apps.ableton_link.link_clock import DEFAULT_QUANTUM, link_now_us
+from apps.b2b_sync.link_relay_config import (  # noqa: F401  # re-exported: public surface
+    CFG,
+    ENGAGE_VERDICTS,
+    HOLD_VERDICTS,
+    Mode,
+    RelayWireError,
+    Sync,
+    WriteOutcome,
+)
+from apps.b2b_sync.link_relay_decisions import (  # re-exported public names
+    AlignPlan,
+    Timeline,
+    _classify_carabiner_failure,
+    next_engaged,
+    plan_alignment,
+    relay_mode,
+    sync_state,
+)
+from apps.b2b_sync.link_relay_seal import (  # re-exported
+    WireClock,
+    answer_aad,
+    relay_key,
+    request_aad,
+    seal,
+    unseal,
+)
 from apps.b2b_sync.relay_clock import ClockEstimate, SkewCorrectedMedian, SlewedOffset, sample_from_ping
-from apps.shared.link_constants import LINK
-
-if TYPE_CHECKING:
-    # Annotation only: a runtime import reaches b2b_pairing through b2b_transport.channel
-    # and breaks the b2b-siblings-independent contract (.importlinter).
-    from apps.b2b_transport.channel import PairedChannel
+from apps.b2b_transport.contract import (
+    ChannelTimeout,
+    ChannelTransportError,
+    PairedChannel,
+)
 
 _LOG = logging.getLogger(__name__)
 
 
-class CFG:
-    PING_HZ: float = 4.0  # the page's own clock ping rate, and the spike's
-    PING_TIMEOUT_S: float = 1.0
-    #: A dead connection is redialled at least this often, so a healed path is found in about this
-    #: long rather than after the kernel's SYN backoff (1, 2, 4 s ...).
-    CONNECT_TIMEOUT_S: float = 0.5
-    #: The leader holds a ``state`` request this long for a change (long poll).
-    WATCH_WAIT_S: float = 1.0
-    WATCH_TIMEOUT_S: float = 3.0
-    #: Reconnect backoff cap after a failed watch: the research's S3 says cap at 1 s for a live set.
-    WATCH_BACKOFF_MAX_S: float = 1.0
-    #: Long polls kept outstanding at once. With one, a change made while its answer and the next
-    #: request are in flight waits up to a full round trip (round 4: 446 ms p95 at 120 ms RTT); with
-    #: two, one is nearly always parked at the leader, so a change crosses in about half a round trip.
-    WATCHERS: int = 2
-    VERDICT_EVERY_S: float = 2.0
-    TICK_S: float = 0.25
-    #: Bar phase further off than this is forced back (ms). 5x under B2BSLO-02's 5 ms p95.
-    DEADBAND_MS: float = 1.0
-    #: B2BSLO-02 / link-session LOCKED_MS: within this the follower reads ``locked``.
-    LOCKED_MS: float = LINK.locked_ms  # LINKCONST-01
-    #: A tempo this close is the same tempo (8 ppm at 128 BPM, below any crystal skew we correct).
-    BPM_EPS: float = 0.001
-    #: Leader state older than this (a partition, a dead door) and the follower holds.
-    STALE_AFTER_S: float = 2.5
-    #: The leader's state loop re-reads its Carabiner this often while a long poll waits.
-    STATE_POLL_S: float = 0.005
-    #: A beat-0 time that moved less than this did not move (Carabiner prints whole us).
-    START_CHANGE_US: float = 100.0
-    PATH_PREFIX: str = "/b2b-relay/"
-    PING_PATH: str = "/b2b-relay/ping"
-    STATE_PATH: str = "/b2b-relay/state"
-    #: Test rigs only: ``"<offset_s>,<skew_ppm>"`` puts this laptop's relay answers in a shifted,
-    #: skewed clock domain, because two engines on one host share one clock. Logged loudly.
-    INJECT_ENV: str = "MDT_B2B_RELAY_INJECT_CLOCK"
-
-
-#: Detector verdicts that engage an idle relay.
-ENGAGE_VERDICTS: frozenset[str] = frozenset({"multicast_blocked"})
-#: Verdicts an ENGAGED relay holds through: a lost path (ADR-0124: a drop holds the tempo), a
-#: probe that could not measure, or a 0-peer streak restarted by a Carabiner reconnect.
-HOLD_VERDICTS: frozenset[str] = frozenset({"multicast_blocked", "waiting", "peer_unreachable", "unknown"})
-
-Mode = Literal["idle", "lead", "follow", "clash", "no_on_air"]
-Sync = Literal["none", "locking", "locked", "drifting", "holding"]
-WriteOutcome = Literal["acknowledged", "rejected", "timeout", "refused"]
-
-
-class RelayWireError(RuntimeError):
-    """A relay frame could not be opened (wrong key, tampered, replayed answer, bad shape)."""
-
-
-# ---------------------------------------------------------------- sealing
-
-_KEY_INFO = b"opendj-b2b relay v1"
-_REQUEST_AAD = b"opendj-b2b relay request "
-_ANSWER_AAD = b"opendj-b2b relay answer "
-
-
-def relay_key(token: str) -> bytes:
-    if not token:
-        raise ValueError("the relay key needs the pairing token")
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=_KEY_INFO).derive(token.encode())
-
-
-def _b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode().rstrip("=")
-
-
-def _unb64(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def seal(key: bytes, payload: dict[str, Any], aad: bytes) -> tuple[dict[str, str], bytes]:
-    """``({"n", "c"}, nonce)``: the envelope and the nonce an answer must bind."""
-    nonce = os.urandom(12)
-    sealed = AESGCM(key).encrypt(nonce, json.dumps(payload, separators=(",", ":")).encode(), aad)
-    return {"n": _b64(nonce), "c": _b64(sealed)}, nonce
-
-
-def unseal(key: bytes, envelope: object, aad: bytes) -> tuple[dict[str, Any], bytes]:
-    if not isinstance(envelope, dict) or not isinstance(envelope.get("n"), str) or not isinstance(envelope.get("c"), str):
-        raise RelayWireError("a relay frame is {n, c} strings")
-    try:
-        nonce = _unb64(envelope["n"])
-        plain = AESGCM(key).decrypt(nonce, _unb64(envelope["c"]), aad)
-    except (InvalidTag, ValueError) as exc:
-        raise RelayWireError("relay frame failed authentication (wrong pairing, tampered or replayed)") from exc
-    payload = json.loads(plain)
-    if not isinstance(payload, dict):
-        raise RelayWireError("a relay payload is a JSON object")
-    return payload, nonce
-
-
-def request_aad(path: str) -> bytes:
-    return _REQUEST_AAD + path.encode()
-
-
-def answer_aad(request_nonce: bytes) -> bytes:
-    return _ANSWER_AAD + request_nonce
-
-
-# ---------------------------------------------------------------- the wire clock
-
-
-@dataclass(frozen=True)
-class WireClock:
-    """What this laptop stamps on the relay wire: its Link time, or (test rigs) a known transform."""
-
-    offset_us: float = 0.0
-    skew_ppm: float = 0.0
-    ref_us: float = 0.0
-
-    @property
-    def injected(self) -> bool:
-        return self.offset_us != 0.0 or self.skew_ppm != 0.0
-
-    def stamp(self, local_us: float) -> float:
-        return local_us + self.offset_us + (local_us - self.ref_us) * self.skew_ppm * 1e-6
-
-    def tempo(self, bpm: float) -> float:
-        """The same physical tempo counted in wire microseconds."""
-        return bpm / (1.0 + self.skew_ppm * 1e-6)
-
-    @classmethod
-    def from_env(cls, raw: str | None, ref_us: float) -> WireClock:
-        if raw is None or raw == "":
-            return cls()
-        try:
-            offset_s, skew_ppm = (float(part) for part in raw.split(","))
-        except ValueError as exc:
-            raise ValueError(f"{CFG.INJECT_ENV} must be '<offset_s>,<skew_ppm>', got {raw!r}") from exc
-        if not (math.isfinite(offset_s) and math.isfinite(skew_ppm)) or abs(skew_ppm) > 1000:
-            raise ValueError(f"{CFG.INJECT_ENV} out of range: {raw!r}")
-        return cls(offset_us=offset_s * 1e6, skew_ppm=skew_ppm, ref_us=ref_us)
-
-
-# ---------------------------------------------------------------- pure decisions
-
-
-def next_engaged(engaged: bool, *, paired: bool, joined: bool, peers: int | None, verdict: str | None) -> tuple[bool, str]:
-    """Engage on ``multicast_blocked``; stand down the moment Link sees a peer, or on any verdict
-    that says Link is fine or off; hold through a lost path or an unmeasured probe."""
-    if not paired:
-        return False, "not paired"
-    if not joined:
-        return False, "Link is not joined on this laptop"
-    if peers is not None and peers > 0:
-        return False, f"Link sees {peers} peer(s): Link carries tempo and timeline, the relay stands down"
-    if verdict in ENGAGE_VERDICTS:
-        return True, "the network blocks Link multicast: the relay carries tempo and timeline"
-    if engaged and verdict in HOLD_VERDICTS:
-        return True, f"holding through '{verdict}' (a lost path holds the tempo)"
-    return False, f"Link verdict is '{verdict}', not multicast_blocked"
-
-
-def relay_mode(engaged: bool, role: str, peer_role: str | None) -> Mode:
-    if not engaged:
-        return "idle"
-    if role == "on_air":
-        return "clash" if peer_role == "on_air" else "lead"
-    if peer_role == "on_air":
-        return "follow"
-    return "no_on_air"
-
-
-@dataclass(frozen=True)
-class Timeline:
-    bpm: float
-    #: Link time (us) of session beat 0, in its own clock.
-    start_us: float
-
-
-@dataclass(frozen=True)
-class AlignPlan:
-    #: The tempo this laptop's session should run, in its own clock.
-    target_bpm: float
-    set_bpm: bool
-    #: Signed bar-phase error, ms (local minus leader); within half a quantum.
-    phase_error_ms: float
-    #: ``force-beat-at-time`` this beat at ``at_us``, or None inside the deadband.
-    force_beat: float | None
-    at_us: float
-
-
-def _wrap(value: float, quantum: float) -> float:
-    """Into [-quantum/2, quantum/2)."""
-    return (value + quantum / 2.0) % quantum - quantum / 2.0
-
-
-def plan_alignment(
-    local: Timeline, leader: Timeline, offset_us: float, skew_ppm: float, now_us: float, quantum: float = DEFAULT_QUANTUM
-) -> AlignPlan:
-    """Map the leader's timeline (in ITS clock: ``offset_us`` = leader time minus ours) onto ours.
-
-    Tempo is converted through the skew (beats per leader us times leader us per our us); the bar
-    phase compares the two beats at ``now_us`` modulo the quantum, never raw beat counts."""
-    for name, value in (("local bpm", local.bpm), ("leader bpm", leader.bpm)):
-        if not (math.isfinite(value) and value > 0):
-            raise ValueError(f"{name} must be positive, got {value}")
-    target_bpm = leader.bpm * (1.0 + skew_ppm * 1e-6)
-    leader_beat = (now_us + offset_us - leader.start_us) * leader.bpm / 60e6
-    local_beat = (now_us - local.start_us) * local.bpm / 60e6
-    error_beats = _wrap(local_beat - leader_beat, quantum)
-    error_ms = error_beats * 60_000.0 / local.bpm
-    force = local_beat - error_beats if abs(error_ms) > CFG.DEADBAND_MS else None
-    return AlignPlan(
-        target_bpm=target_bpm,
-        set_bpm=abs(local.bpm - target_bpm) > CFG.BPM_EPS,
-        phase_error_ms=error_ms,
-        force_beat=force,
-        at_us=now_us,
-    )
-
-
-def _classify_carabiner_failure(exc: CarabinerUnavailable) -> WriteOutcome:
-    if "did not answer" in str(exc):
-        return "timeout"
-    return "rejected"
-
-
-def sync_state(
-    *,
-    mode: Mode,
-    estimate_ready: bool,
-    leader_fresh: bool,
-    phase_error_ms: float | None,
-    last_write_outcome: WriteOutcome | None = None,
-) -> Sync:
-    if mode != "follow":
-        return "none"
-    if not leader_fresh:
-        return "holding"
-    if last_write_outcome in ("rejected", "timeout", "refused"):
-        return "locking"
-    if not estimate_ready or phase_error_ms is None:
-        return "locking"
-    return "locked" if abs(phase_error_ms) <= CFG.LOCKED_MS else "drifting"
+def _transport_failure_message(operation: str, exc: Exception) -> str:
+    if isinstance(exc, ChannelTransportError):
+        return f"{operation}: {exc.original_error_type}: {exc.message}"
+    return f"{operation}: {type(exc).__name__}: {exc}"
 
 
 # ---------------------------------------------------------------- the service
@@ -330,10 +113,15 @@ class LeaderState:
             peers = payload["peers"]
             bpm, start = payload["bpm"], payload["start_us"]
             return cls(
-                seq=int(payload["seq"]), role=str(payload["role"]), engaged=bool(payload["engaged"]),
-                joined=bool(payload["joined"]), connected=bool(payload["connected"]),
-                peers=None if peers is None else int(peers), bpm=None if bpm is None else float(bpm),
-                start_us=None if start is None else float(start), received_at=received_at,
+                seq=int(payload["seq"]),
+                role=str(payload["role"]),
+                engaged=bool(payload["engaged"]),
+                joined=bool(payload["joined"]),
+                connected=bool(payload["connected"]),
+                peers=None if peers is None else int(peers),
+                bpm=None if bpm is None else float(bpm),
+                start_us=None if start is None else float(start),
+                received_at=received_at,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise RelayWireError(f"relay state answer is missing or mistyped: {exc}") from exc
@@ -355,10 +143,15 @@ class LinkRelay:
     ) -> None:
         self._client, self._role, self._peer, self._verdict_fn, self._enabled = client, role, peer, verdict, enabled
         self._now_us = now_us
-        self.wire = wire_clock if wire_clock is not None else WireClock.from_env(os.environ.get(CFG.INJECT_ENV), now_us())
+        self.wire = (
+            wire_clock if wire_clock is not None else WireClock.from_env(os.environ.get(CFG.INJECT_ENV), now_us())
+        )
         if self.wire.injected:
-            _LOG.warning("b2b relay: INJECTED wire clock %+.6f s, %+.1f ppm (test rigs only)",
-                         self.wire.offset_us / 1e6, self.wire.skew_ppm)
+            _LOG.warning(
+                "b2b relay: INJECTED wire clock %+.6f s, %+.1f ppm (test rigs only)",
+                self.wire.offset_us / 1e6,
+                self.wire.skew_ppm,
+            )
         self._lock = threading.RLock()
         self._wake = threading.Event()
         self._state_changed = threading.Event()
@@ -378,8 +171,16 @@ class LinkRelay:
         self._last_write_outcome: WriteOutcome | None = None
         self._last_write_at: float | None = None
         self._last_error: str | None = None
-        self._counts = {"pings": 0, "ping_failures": 0, "watch_answers": 0, "watch_failures": 0,
-                        "forces": 0, "tempo_sets": 0, "refused_writes": 0, "engagements": 0}
+        self._counts = {
+            "pings": 0,
+            "ping_failures": 0,
+            "watch_answers": 0,
+            "watch_failures": 0,
+            "forces": 0,
+            "tempo_sets": 0,
+            "refused_writes": 0,
+            "engagements": 0,
+        }
         # leader half: the state sequence the door serves
         self._state_key: tuple[Any, ...] | None = None
         self._state_seq = 0
@@ -428,8 +229,11 @@ class LinkRelay:
         bpm = snap.bpm if snap is not None and snap.connected else None
         start = snap.start_us if snap is not None and snap.connected else None
         return {
-            "role": self._role(), "engaged": self.engaged, "joined": client is not None,
-            "connected": bool(snap and snap.connected), "peers": snap.peers if snap else None,
+            "role": self._role(),
+            "engaged": self.engaged,
+            "joined": client is not None,
+            "connected": bool(snap and snap.connected),
+            "peers": snap.peers if snap else None,
             "bpm": None if bpm is None else self.wire.tempo(bpm),
             "start_us": None if start is None else self.wire.stamp(start),
         }
@@ -437,9 +241,15 @@ class LinkRelay:
     def _current_state(self) -> dict[str, Any]:
         view = self._local_view()
         start = view["start_us"]
-        key = (view["role"], view["engaged"], view["joined"], view["connected"], view["peers"],
-               None if view["bpm"] is None else round(view["bpm"], 6),
-               None if start is None else round(start / CFG.START_CHANGE_US))
+        key = (
+            view["role"],
+            view["engaged"],
+            view["joined"],
+            view["connected"],
+            view["peers"],
+            None if view["bpm"] is None else round(view["bpm"], 6),
+            None if start is None else round(start / CFG.START_CHANGE_US),
+        )
         with self._lock:
             if key != self._state_key:
                 self._state_key = key
@@ -479,58 +289,64 @@ class LinkRelay:
 
     # ------------------------------------------------------------ follower half
 
-    def _exchange(self, http: httpx.Client, door: PairedChannel, path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
+    def _exchange(self, door: PairedChannel, path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
         """One sealed exchange over the paired channel: the LAN door, or the internet relay room
         (B2BNET-15), whose own Noise session then wraps these already-sealed frames."""
         key = relay_key(_token_of(door))
         envelope, nonce = seal(key, payload, request_aad(path))
-        response = door.bind(http).post_sealed(
-            path, json.dumps(envelope).encode(), httpx.Timeout(timeout_s, connect=CFG.CONNECT_TIMEOUT_S)
+        response = door.post_sealed(
+            path,
+            json.dumps(envelope).encode(),
+            ChannelTimeout(read_s=timeout_s, connect_s=CFG.CONNECT_TIMEOUT_S),
         )
         if response.status_code != 200:
             raise RelayWireError(f"partner answered {path} with {response.status_code}: {response.text[:200]}")
-        answer, _ = unseal(key, response.json(), answer_aad(nonce))
+        answer, _ = unseal(key, json.loads(response.body), answer_aad(nonce))
         return answer
 
-    def _ping_once(self, http: httpx.Client, door: PairedChannel) -> None:
+    def _ping_once(self, door: PairedChannel) -> None:
         key = relay_key(_token_of(door))
         envelope, nonce = seal(key, {}, request_aad(CFG.PING_PATH))
         body = json.dumps(envelope).encode()
         t_send = self._now_us()
-        response = door.bind(http).post_sealed(
-            CFG.PING_PATH, body, httpx.Timeout(CFG.PING_TIMEOUT_S, connect=CFG.CONNECT_TIMEOUT_S)
+        response = door.post_sealed(
+            CFG.PING_PATH,
+            body,
+            ChannelTimeout(read_s=CFG.PING_TIMEOUT_S, connect_s=CFG.CONNECT_TIMEOUT_S),
         )
         t_recv = self._now_us()
         if response.status_code != 200:
             raise RelayWireError(f"partner answered ping with {response.status_code}: {response.text[:200]}")
-        answer, _ = unseal(key, response.json(), answer_aad(nonce))
+        answer, _ = unseal(key, json.loads(response.body), answer_aad(nonce))
         sample = sample_from_ping(t_send, float(answer["t_us"]), t_recv)
         with self._lock:
             self._estimator.add(sample)
             self._counts["pings"] += 1
 
     def _ping_loop(self) -> None:
-        http = httpx.Client(timeout=httpx.Timeout(CFG.PING_TIMEOUT_S, connect=CFG.CONNECT_TIMEOUT_S))
         period = 1.0 / CFG.PING_HZ
+        last_door: PairedChannel | None = None
         try:
             while not self._stop.is_set():
                 started = time.monotonic()
                 door = self._peer()
                 if self.engaged and door is not None:
+                    last_door = door
                     try:
-                        self._ping_once(http, door)
-                    except (httpx.HTTPError, RelayWireError, ValueError, KeyError) as exc:
-                        self._note_failure("ping_failures", f"ping: {type(exc).__name__}: {exc}")
+                        self._ping_once(door)
+                    except (ChannelTransportError, RelayWireError, ValueError, KeyError) as exc:
+                        self._note_failure("ping_failures", _transport_failure_message("ping", exc))
                 self._stop.wait(max(0.0, period - (time.monotonic() - started)))
         finally:
-            http.close()
+            if last_door is not None:
+                last_door.close()
 
     def _watch_loop(self) -> None:
-        http = httpx.Client(timeout=httpx.Timeout(CFG.WATCH_TIMEOUT_S, connect=CFG.CONNECT_TIMEOUT_S))
         backoff = 0.1
         #: After a failure the first request asks for the state NOW (since -1), not a long poll that
         #: the leader would hold for WATCH_WAIT_S when nothing changed during the outage.
         fresh_read = True
+        last_door: PairedChannel | None = None
         try:
             while not self._stop.is_set():
                 door = self._peer()
@@ -538,13 +354,15 @@ class LinkRelay:
                     self._stop.wait(CFG.TICK_S)
                     fresh_read = True
                     continue
+                last_door = door
                 since = self._leader.seq if self._leader is not None and not fresh_read else -1
                 try:
-                    payload = self._exchange(http, door, CFG.STATE_PATH, {"since": since, "wait_s": CFG.WATCH_WAIT_S},
-                                             CFG.WATCH_TIMEOUT_S)
+                    payload = self._exchange(
+                        door, CFG.STATE_PATH, {"since": since, "wait_s": CFG.WATCH_WAIT_S}, CFG.WATCH_TIMEOUT_S
+                    )
                     state = LeaderState.parse(payload, time.monotonic())
-                except (httpx.HTTPError, RelayWireError, ValueError) as exc:
-                    self._note_failure("watch_failures", f"state: {type(exc).__name__}: {exc}")
+                except (ChannelTransportError, RelayWireError, ValueError) as exc:
+                    self._note_failure("watch_failures", _transport_failure_message("state", exc))
                     self._stop.wait(backoff)
                     backoff = min(CFG.WATCH_BACKOFF_MAX_S, backoff * 2)
                     fresh_read = True
@@ -558,7 +376,8 @@ class LinkRelay:
                 backoff, fresh_read = 0.1, False
                 self._wake.set()
         finally:
-            http.close()
+            if last_door is not None:
+                last_door.close()
 
     def _note_failure(self, counter: str, message: str) -> None:
         with self._lock:
@@ -598,8 +417,11 @@ class LinkRelay:
         with self._lock:
             verdict = self._verdict[0] if self._verdict is not None else None
             engaged, reason = next_engaged(
-                self.engaged, paired=self._peer() is not None and self._enabled(), joined=client is not None,
-                peers=snap.peers if snap is not None and snap.connected else None, verdict=verdict,
+                self.engaged,
+                paired=self._peer() is not None and self._enabled(),
+                joined=client is not None,
+                peers=snap.peers if snap is not None and snap.connected else None,
+                verdict=verdict,
             )
             if engaged != self.engaged:
                 _LOG.info("b2b relay %s: %s", "ENGAGED" if engaged else "stood down", reason)
@@ -629,8 +451,9 @@ class LinkRelay:
                 self._last_error = "the ON AIR laptop's Link has no session (Carabiner not reporting)"
                 return
             offset = self._slewed.update(estimate.offset_us, now)
-        plan = plan_alignment(Timeline(snap.bpm, snap.start_us), Timeline(leader.bpm, leader.start_us),
-                              offset, estimate.skew_ppm, now)
+        plan = plan_alignment(
+            Timeline(snap.bpm, snap.start_us), Timeline(leader.bpm, leader.start_us), offset, estimate.skew_ppm, now
+        )
         with self._lock:
             self._plan = plan
         if not plan.set_bpm and plan.force_beat is None:
@@ -723,21 +546,37 @@ class LinkRelay:
                     phase_error_ms=plan.phase_error_ms if plan is not None else None,
                     last_write_outcome=self._last_write_outcome,
                 ),
-                "verdict": None if self._verdict is None else {
-                    "state": self._verdict[0], "reason": self._verdict[1],
+                "verdict": None
+                if self._verdict is None
+                else {
+                    "state": self._verdict[0],
+                    "reason": self._verdict[1],
                     "age_s": round(now_mono - (self._verdict_at or now_mono), 2),
                 },
                 "local": {
-                    "role": self._role(), "joined": client is not None, "connected": bool(snap and snap.connected),
-                    "peers": snap.peers if snap is not None else None, "bpm": snap.bpm if snap is not None else None,
+                    "role": self._role(),
+                    "joined": client is not None,
+                    "connected": bool(snap and snap.connected),
+                    "peers": snap.peers if snap is not None else None,
+                    "bpm": snap.bpm if snap is not None else None,
                 },
-                "peer": None if leader is None else {
-                    "url": door.label if door is not None else None, "role": leader.role, "engaged": leader.engaged,
-                    "peers": leader.peers, "bpm": leader.bpm, "age_s": round(now_mono - leader.received_at, 2),
+                "peer": None
+                if leader is None
+                else {
+                    "url": door.label if door is not None else None,
+                    "role": leader.role,
+                    "engaged": leader.engaged,
+                    "peers": leader.peers,
+                    "bpm": leader.bpm,
+                    "age_s": round(now_mono - leader.received_at, 2),
                 },
-                "clock": None if estimate is None else {
+                "clock": None
+                if estimate is None
+                else {
                     "offset_ms": round(estimate.offset_us / 1000.0, 3),
-                    "applied_offset_ms": None if self._slewed.applied_us is None else round(self._slewed.applied_us / 1000.0, 3),
+                    "applied_offset_ms": None
+                    if self._slewed.applied_us is None
+                    else round(self._slewed.applied_us / 1000.0, 3),
                     "skew_ppm": round(estimate.skew_ppm, 2),
                     "skew_ready": estimate.skew_ready,
                     "skew_clamped": estimate.skew_clamped,
@@ -754,13 +593,15 @@ class LinkRelay:
                 else {
                     "outcome": self._last_write_outcome,
                     "age_s": round(now_mono - self._last_write_at, 2),
-                    "error": None
-                    if self._last_write_outcome == "acknowledged"
-                    else self._last_error,
+                    "error": None if self._last_write_outcome == "acknowledged" else self._last_error,
                 },
                 "counts": dict(self._counts),
                 "last_error": self._last_error,
-                "injected_clock": None if not self.wire.injected else {
-                    "offset_s": self.wire.offset_us / 1e6, "skew_ppm": self.wire.skew_ppm, "ref_us": self.wire.ref_us,
+                "injected_clock": None
+                if not self.wire.injected
+                else {
+                    "offset_s": self.wire.offset_us / 1e6,
+                    "skew_ppm": self.wire.skew_ppm,
+                    "ref_us": self.wire.ref_us,
                 },
             }

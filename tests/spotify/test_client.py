@@ -265,3 +265,37 @@ def test_fetch_playlist_rejects_traversal_id(fake_cache_dir: Path) -> None:
             client.fetch_playlist(bad, use_cache=False)
     # And the sandbox dir contains no leaked files.
     assert list(fake_cache_dir.iterdir()) == []
+
+
+@pytest.mark.requirement("SPOT-16794")
+def test_playlist_scopes_accept_a_token_cached_before_recently_played(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """[if] a token cached with only the playlist scopes blocks playlist reads [then] daemon import and sync fail, [else stop]."""
+    import time
+
+    monkeypatch.delenv("SPOTIFY_CLIENT_ID", raising=False)
+
+    pytest.importorskip("spotipy")
+    from apps.spotify.client import PLAYLIST_SCOPES, ReauthorizationRequired
+
+    client_id_path = tmp_path / "spotify-client.json"
+    client_id_path.write_text(json.dumps({"client_id": "a" * 32}), encoding="utf-8")
+    token_path = tmp_path / "token.json"
+    token_path.write_text(
+        json.dumps(
+            {
+                "access_token": "x",
+                "token_type": "Bearer",
+                "expires_in": 3600,
+                "scope": "playlist-read-private playlist-read-collaborative",
+                "expires_at": int(time.time()) + 3600,
+                "refresh_token": "r",
+            }
+        ),
+        encoding="utf-8",
+    )
+    kwargs = {"interactive": False, "client_id_path": client_id_path, "token_path": token_path}
+    assert SpotifyClient.from_saved(scope=PLAYLIST_SCOPES, **kwargs) is not None
+    with pytest.raises(ReauthorizationRequired):
+        SpotifyClient.from_saved(**kwargs)

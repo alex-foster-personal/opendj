@@ -24,10 +24,10 @@ number), never an input to any candidate.
 
 Usage:
   python -m scripts.beatbench.run_tempo_family \\
-      --candidate (private path) \\
-      --out-dir (private path) [--genres genres.json]
+      --candidate private-path-redacted \\
+      --out-dir private-path-redacted [--genres genres.json]
   python -m scripts.beatbench.run_tempo_family \\
-      --bands (private path)
+      --bands private-path-redacted
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@
  * and their validation, the beat division list, the tempo source rule and the
  * quantize boundary math. The Web Audio graph and the panel build on this.
  *
- * Spec: `(private path)` sections 4.1, 4.3, 4.4.
+ * Spec: `private-path-redacted` sections 4.1, 4.3, 4.4.
  * Adapted from our own master-only rack on `af--b2b-link` (`beat-fx.ts`).
  * Mimicked: DJM CH SELECT targets 1 to 4 or master, division range 1/16 to 16
  * beats (DJM-A9 manual p. 52); 3/4 kept from main's color echo. Triplet set

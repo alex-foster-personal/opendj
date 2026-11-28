@@ -1,5 +1,5 @@
 /**
- * Shared-graph entry point for analysis-source.test.mjs.
+ * Shared-graph entry point for the analysis-source and deck-refresh tests.
  *
  * loadTypeScriptModule bundles each entry independently, so loading
  * analysis-source.svelte.ts and events-bus.ts as two separate entries yields two
@@ -34,3 +34,6 @@ export {
 } from '$lib/components/rb/wave/anlz-cache.svelte';
 // The hot-cue refresh reads /anlz through this, so the sections race test drives it too.
 export { fetchAnlzBypassingHttpCache } from '$lib/rb/api-rb';
+
+// Landing tests dismiss real grid-settlement toasts separately from retry timers.
+export { toasts, dismissToast } from '$lib/stores.svelte';

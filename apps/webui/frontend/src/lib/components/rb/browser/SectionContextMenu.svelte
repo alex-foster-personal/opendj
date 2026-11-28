@@ -5,7 +5,7 @@
 	import { reportMenuLoadFailure } from './track-context-menu';
 
 	/** A divider's right-click menu. Items come from the W28 registry
-	 * ((private path)); this only binds their runners. */
+	 * (private-path-redacted); this only binds their runners. */
 	let {
 		editable,
 		onrename,

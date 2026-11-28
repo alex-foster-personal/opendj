@@ -1,6 +1,6 @@
 """Candidate-set contract: what the fetch thread hands the version-verifier thread.
 
-One JSON per track under data/state/lyrics-eval/candidates/<track_key>.json:
+One JSON per track under private-path-redacted/<track_key>.json:
 
   {"schema_version": 1, "track": {...}, "generated_at": iso,
    "candidates": [{"id", "source", "method", "rank", "plain_text",
@@ -41,13 +41,11 @@ REMIX_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Relaxed-recovery strips: sources index a bare title while a library copy
-# carries a featuring clause and a remix suffix. These run ONLY on tracks
+# Relaxed-recovery strips: sources index "Song", the crate says
+# "Song (feat. Guest) - Someone's Vocal". These run ONLY on tracks
 # every anchored query already missed, and every hit ships as a last-rank
 # candidate with a relaxed-* method tag -- the verifier arbitrates.
-FEAT_CLAUSE_RE = re.compile(
-    r"\s*[(\[]?\s*(?:feat|ft|featuring)\.?\s+[^)\]]+[)\]]?", re.IGNORECASE
-)
+FEAT_CLAUSE_RE = re.compile(r"\s*[(\[]?\s*(?:feat|ft|featuring)\.?\s+[^)\]]+[)\]]?", re.IGNORECASE)
 
 
 def remix_base_title(norm_title: str) -> str | None:
@@ -68,7 +66,7 @@ def strip_feat_clause(title: str) -> str | None:
 
 def strip_trailing_segment(title: str) -> str | None:
     """Title minus its LAST ' - X' segment (broader than REMIX_SUFFIX_RE:
-    catches '- ATFC's Vocal', '- Club Cut'...). None when there is no dash
+    catches '- Someone's Vocal', '- Club Cut'...). None when there is no dash
     segment or stripping would leave nothing."""
     head, sep, _ = title.rpartition(" - ")
     if not sep:
@@ -76,11 +74,19 @@ def strip_trailing_segment(title: str) -> str | None:
     head = head.strip()
     return head if head and head != title else None
 
-#-----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
 
 
-def _candidate(source: str, method: str, rank: int, plain: str | None, synced: str | None,
-               source_track: dict, duration_delta_s: float | None) -> dict:
+def _candidate(
+    source: str,
+    method: str,
+    rank: int,
+    plain: str | None,
+    synced: str | None,
+    source_track: dict,
+    duration_delta_s: float | None,
+) -> dict:
     return {
         "id": f"{source}-{method}-{rank}",
         "source": source,
@@ -106,35 +112,50 @@ def lrclib_candidates(provider: LrclibProvider, track: Track) -> tuple[list[dict
     seen_ids: set[int] = set()
     exact = provider._get(track)
     if exact is not None and exact.get("instrumental"):
-        instrumental_evidence.append({
-            "source": "lrclib", "method": "exact-get",
-            "source_id": exact.get("id"),
-            "retrieved_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        })
+        instrumental_evidence.append(
+            {
+                "source": "lrclib",
+                "method": "exact-get",
+                "source_id": exact.get("id"),
+                "retrieved_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
+        )
     if exact is not None and (exact.get("plainLyrics") or exact.get("syncedLyrics")):
         seen_ids.add(exact.get("id", -1))
-        candidates.append(_candidate(
-            "lrclib", "exact-get", 0,
-            exact.get("plainLyrics") or None, exact.get("syncedLyrics") or None,
-            {"artist": exact.get("artistName"), "title": exact.get("trackName"),
-             "album": exact.get("albumName"), "duration_s": exact.get("duration"),
-             "source_id": exact.get("id")},
-            (float(exact["duration"]) - track.duration_s) if exact.get("duration") else None,
-        ))
-    rank = _append_search_candidates(
-        candidates, seen_ids, track, track.norm_title, "search", rank_start=1)
+        candidates.append(
+            _candidate(
+                "lrclib",
+                "exact-get",
+                0,
+                exact.get("plainLyrics") or None,
+                exact.get("syncedLyrics") or None,
+                {
+                    "artist": exact.get("artistName"),
+                    "title": exact.get("trackName"),
+                    "album": exact.get("albumName"),
+                    "duration_s": exact.get("duration"),
+                    "source_id": exact.get("id"),
+                },
+                (float(exact["duration"]) - track.duration_s) if exact.get("duration") else None,
+            )
+        )
+    rank = _append_search_candidates(candidates, seen_ids, track, track.norm_title, "search", rank_start=1)
     base = remix_base_title(track.norm_title)
     if base is not None:
-        _append_search_candidates(
-            candidates, seen_ids, track, base, "original-of-remix", rank_start=rank)
+        _append_search_candidates(candidates, seen_ids, track, base, "original-of-remix", rank_start=rank)
     return candidates, instrumental_evidence
 
 
-def _append_search_candidates(candidates: list[dict], seen_ids: set[int], track: Track,
-                              query_title: str, method: str, rank_start: int) -> int:
-    _, results = http_get_json(f"{LRCLIB_BASE}/search", {
-        "track_name": query_title, "artist_name": track.primary_artist,
-    })
+def _append_search_candidates(
+    candidates: list[dict], seen_ids: set[int], track: Track, query_title: str, method: str, rank_start: int
+) -> int:
+    _, results = http_get_json(
+        f"{LRCLIB_BASE}/search",
+        {
+            "track_name": query_title,
+            "artist_name": track.primary_artist,
+        },
+    )
     rank = rank_start
     for r in results or []:
         if rank >= rank_start + SEARCH_TOP_K:
@@ -142,14 +163,23 @@ def _append_search_candidates(candidates: list[dict], seen_ids: set[int], track:
         if r.get("id") in seen_ids or not (r.get("plainLyrics") or r.get("syncedLyrics")):
             continue
         seen_ids.add(r.get("id"))
-        candidates.append(_candidate(
-            "lrclib", method, rank,
-            r.get("plainLyrics") or None, r.get("syncedLyrics") or None,
-            {"artist": r.get("artistName"), "title": r.get("trackName"),
-             "album": r.get("albumName"), "duration_s": r.get("duration"),
-             "source_id": r.get("id")},
-            (float(r["duration"]) - track.duration_s) if r.get("duration") else None,
-        ))
+        candidates.append(
+            _candidate(
+                "lrclib",
+                method,
+                rank,
+                r.get("plainLyrics") or None,
+                r.get("syncedLyrics") or None,
+                {
+                    "artist": r.get("artistName"),
+                    "title": r.get("trackName"),
+                    "album": r.get("albumName"),
+                    "duration_s": r.get("duration"),
+                    "source_id": r.get("id"),
+                },
+                (float(r["duration"]) - track.duration_s) if r.get("duration") else None,
+            )
+        )
         rank += 1
     return rank
 
@@ -174,25 +204,34 @@ def relaxed_recovery_candidates(_provider: LrclibProvider, track: Track) -> list
             variants.append((bare, "relaxed-bare"))
     rank = 0
     for query_title, method in variants:
-        rank = _append_search_candidates(
-            candidates, seen_ids, track, query_title, method, rank_start=rank)
+        rank = _append_search_candidates(candidates, seen_ids, track, query_title, method, rank_start=rank)
     return candidates
 
 
-def write_candidate_set(
-    track: Track, candidates: list[dict], instrumental_evidence: list[dict] | None = None
-) -> Path:
+def write_candidate_set(track: Track, candidates: list[dict], instrumental_evidence: list[dict] | None = None) -> Path:
     CANDIDATES_DIR.mkdir(parents=True, exist_ok=True)
     out_path = CANDIDATES_DIR / f"{track.key}.json"
-    out_path.write_text(json.dumps({
-        "schema_version": SCHEMA_VERSION,
-        "track": {"key": track.key, "artist": track.artist, "title": track.title,
-                  "norm_title": track.norm_title, "duration_s": track.duration_s,
-                  "audio_path": track.audio_path},
-        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "candidates": candidates,
-        "instrumental_evidence": instrumental_evidence or [],
-    }, ensure_ascii=False, indent=1), encoding="utf-8")
+    out_path.write_text(
+        json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "track": {
+                    "key": track.key,
+                    "artist": track.artist,
+                    "title": track.title,
+                    "norm_title": track.norm_title,
+                    "duration_s": track.duration_s,
+                    "audio_path": track.audio_path,
+                },
+                "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "candidates": candidates,
+                "instrumental_evidence": instrumental_evidence or [],
+            },
+            ensure_ascii=False,
+            indent=1,
+        ),
+        encoding="utf-8",
+    )
     return out_path
 
 
@@ -205,13 +244,42 @@ def check_from_candidates(candidates: list[dict]) -> CheckResult:
         detail=f"n:{len(candidates)}",
     )
 
-#-----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
 
 TRACK_REQUIRED_KEYS = ("key", "artist", "title", "norm_title", "duration_s", "audio_path")
 CANDIDATE_REQUIRED_KEYS = (
-    "id", "source", "method", "rank", "plain_text", "synced_lrc",
-    "source_track", "duration_delta_s", "retrieved_at",
+    "id",
+    "source",
+    "method",
+    "rank",
+    "plain_text",
+    "synced_lrc",
+    "source_track",
+    "duration_delta_s",
+    "retrieved_at",
 )
+
+
+def _require_track_keys(track: dict) -> None:
+    for k in TRACK_REQUIRED_KEYS:
+        if k not in track:
+            raise ValueError(f"track missing {k!r}")
+
+
+def _validate_candidate(i: int, c: dict) -> None:
+    for k in CANDIDATE_REQUIRED_KEYS:
+        if k not in c:
+            raise ValueError(f"candidates[{i}] missing {k!r}")
+    if c["plain_text"] is None and c["synced_lrc"] is None:
+        raise ValueError(f"candidates[{i}] carries no text at all")
+
+
+def _reject_exact_get_instrumental_and_text(d: dict, candidates: list) -> None:
+    if d.get("instrumental_evidence") and candidates:
+        for ev in d["instrumental_evidence"]:
+            if ev.get("method") == "exact-get" and any(c["method"] == "exact-get" for c in candidates):
+                raise ValueError("exact-get both declared instrumental AND supplied text")
 
 
 def validate_candidate_file(d: dict, expected_key: str | None = None) -> None:
@@ -222,26 +290,17 @@ def validate_candidate_file(d: dict, expected_key: str | None = None) -> None:
     track = d.get("track")
     if not isinstance(track, dict):
         raise ValueError("missing track object")  # noqa: TRY004 -- one exception type is the API
-    for k in TRACK_REQUIRED_KEYS:
-        if k not in track:
-            raise ValueError(f"track missing {k!r}")
+    _require_track_keys(track)
     if expected_key is not None and track["key"] != expected_key:
         raise ValueError(f"track.key {track['key']!r} != filename key {expected_key!r}")
     candidates = d.get("candidates")
     if not isinstance(candidates, list):
         raise ValueError("candidates must be a list")  # noqa: TRY004 -- one exception type is the API
     for i, c in enumerate(candidates):
-        for k in CANDIDATE_REQUIRED_KEYS:
-            if k not in c:
-                raise ValueError(f"candidates[{i}] missing {k!r}")
-        if c["plain_text"] is None and c["synced_lrc"] is None:
-            raise ValueError(f"candidates[{i}] carries no text at all")
+        _validate_candidate(i, c)
     if not isinstance(d.get("instrumental_evidence", []), list):
         raise ValueError("instrumental_evidence must be a list")  # noqa: TRY004 -- one exception type is the API
-    if d.get("instrumental_evidence") and candidates:
-        for ev in d["instrumental_evidence"]:
-            if ev.get("method") == "exact-get" and any(c["method"] == "exact-get" for c in candidates):
-                raise ValueError("exact-get both declared instrumental AND supplied text")
+    _reject_exact_get_instrumental_and_text(d, candidates)
 
 
 def bucket_of(d: dict) -> str:

@@ -42,7 +42,7 @@ _IDENTITY_SIGNALS = frozenset({"size_match", "id3_match", "duration_match"})
 
 MACHINE_PATHS_WARNING = (
     "NOTE(machine-paths): MUSIC_ROOTS and iCloud-zone roots are host-local. "
-    "Other hosts must set MDT_MUSIC_ROOTS and MDT_PATH_MAP / (private path). "
+    "Other hosts must set MDT_MUSIC_ROOTS and MDT_PATH_MAP / private-path-redacted. "
     "heal-to-Music is not a cross-machine path-map substitute. Apply RB rewrites "
     "only on the host that owns that Rekordbox library."
 )

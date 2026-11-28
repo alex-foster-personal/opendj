@@ -21,7 +21,7 @@
  * never rewrites an attribute whose value it believes is unchanged (Wed 7 Oct
  * 2026: the Default skin's button kept saying "Skin: Gothic").
  */
-import { placeFloating } from '$lib/ui/clamp-to-viewport';
+import { explainerModalRect, placeFloating, placeOutsideModal } from '$lib/ui/clamp-to-viewport';
 import { OVERLAY_Z_INDEX } from '$lib/overlays/overlay-stack';
 import { TOOLTIP_PACKED } from '$lib/ui/tooltip-timing';
 
@@ -103,16 +103,15 @@ function _place(host: HTMLElement, tip: HTMLDivElement): void {
 	const rect = host.getBoundingClientRect();
 	const width = tip.offsetWidth || 160;
 	const height = tip.offsetHeight || 24;
-	const box = placeFloating({
-		trigger: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-		size: { width, height },
-		viewport: {
-			width: window.innerWidth || 800,
-			height: window.innerHeight || 600
-		},
-		preferred: 'below',
-		gap: 4
-	});
+	const trigger = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+	const size = { width, height };
+	const viewport = { width: window.innerWidth || 800, height: window.innerHeight || 600 };
+	// UX-FLOAT-15676: hover text for a control inside a modal sits beside the modal, not over it.
+	const modal = explainerModalRect(host);
+	const box =
+		modal === null
+			? placeFloating({ trigger, size, viewport, preferred: 'below', gap: 4 })
+			: placeOutsideModal({ trigger, modal, size, viewport });
 	tip.style.left = `${Math.round(box.x)}px`;
 	tip.style.top = `${Math.round(box.y)}px`;
 }

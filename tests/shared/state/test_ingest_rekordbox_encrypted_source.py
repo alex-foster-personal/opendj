@@ -1,6 +1,6 @@
 """Fresh-checkout regression: ``ingest-rb`` against the ENCRYPTED working copy.
 
-``paths.copy_live_dbs()`` writes ``(private path)`` as a byte-for-byte
+``paths.copy_live_dbs()`` writes ``private-path-redacted`` as a byte-for-byte
 copy of the live Rekordbox ``master.db``, which is SQLCipher-encrypted. The
 README sequence (``cli init`` then ``cli ingest-rb`` with no ``--rb-db``)
 therefore used to die on a fresh checkout with::
@@ -8,7 +8,7 @@ therefore used to die on a fresh checkout with::
     sqlite3.DatabaseError: file is not a database
 
 because ``ingest_rb`` opens its source with ``unlock=False``. ``ingest-rb``
-now decrypts the working copy to ``(private path)`` first and ingests
+now decrypts the working copy to ``private-path-redacted`` first and ingests
 that, which is the decrypted working copy this repo already treats as
 canonical.
 
@@ -221,7 +221,7 @@ def test_refresh_decrypt_rebuilds_the_plain_copy(
 def test_missing_working_copy_names_the_step_that_produces_it(
     checkout_layout: dict[str, Path], capsys: pytest.CaptureFixture
 ) -> None:
-    """Fail fast, and say which command populates ``(private path)``."""
+    """Fail fast, and say which command populates ``private-path-redacted``."""
     fresh_checkout = checkout_layout
     assert not fresh_checkout["encrypted"].exists()
     state_db = fresh_checkout["state_db"]

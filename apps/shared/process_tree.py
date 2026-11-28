@@ -24,7 +24,10 @@ The tree is the thing a caller owns, not the pid it holds a handle to:
 
 Known limit, Windows: a grandchild whose own parent died is reachable only
 through that dead parent's pid, so a tree with a dead INTERMEDIATE loses the
-branch below it. A Job Object would close that gap and is not built here.
+branch below it. The stop keeps every member it found before CTRL_BREAK, so an
+intermediate that exits on the signal no longer hides its children; one that
+died before the stop began still does. A Job Object would close that gap and is
+not built here.
 Note that a venv's ``python.exe`` on Windows is a launcher that runs the real
 interpreter as its own child, so every venv-launched Python is two processes
 (measured on bifrost1: killing uv's launcher does end that interpreter, but a
@@ -152,13 +155,20 @@ def root_of(proc: subprocess.Popen[Any]) -> TreeRoot:
         ) from None
 
 
-def root_for_group_leader(pid: int, started_at: float) -> TreeRoot:
-    """A root recorded earlier (a jobs row): no console group to signal, no handle pinning it."""
+def root_for_group_leader(
+    pid: int, started_at: float, *, pinned: bool = False
+) -> TreeRoot:
+    """Build a recorded root, optionally pinned by a live spawn handle.
+
+    A caller may assert ``pinned`` only while it owns the root's live spawn
+    handle. Recorded identities default to unpinned because their pid may have
+    been reused. Pinning does not grant the root a Windows console group.
+    """
     if pid <= 1:
         raise ProcessTreeError(
             f"pid {pid} is not a killable tree root (0 would name the caller's own group)"
         )
-    return TreeRoot(pid=pid, started_at=started_at, console_group=False, pinned=False)
+    return TreeRoot(pid=pid, started_at=started_at, console_group=False, pinned=pinned)
 
 
 def _start_time(pid: int) -> float:
@@ -368,7 +378,11 @@ def _stop_posix_group(pgid: int, kill_at: float, deadline: float) -> TreeStopOut
 def _stop_windows_tree(
     root: TreeRoot, root_alive: bool, kill_at: float, deadline: float
 ) -> TreeStopOutcome:
-    if not live_tree_members(root):
+    # Kept from before CTRL_BREAK: a member whose intermediate parent exits on
+    # it is no longer reachable by parentage, so a fresh walk alone would call
+    # the tree gone while that member still runs.
+    retained = live_tree_members(root)
+    if not retained:
         return TreeStopOutcome(f"process tree {root.pid} was already gone", forced=False)
     if not root.console_group:
         why = "its root has no console group of its own, so Windows has no polite signal for it"
@@ -380,27 +394,38 @@ def _stop_windows_tree(
         except OSError as exc:
             why = f"CTRL_BREAK could not be delivered ({exc})"
         else:
-            if _wait_tree_gone(root, kill_at):
+            if _wait_tree_gone(root, retained, kill_at):
                 return TreeStopOutcome(
                     f"process tree {root.pid} exited on CTRL_BREAK", forced=False
                 )
             why = "it outlived CTRL_BREAK"
-    _kill_tree_until(root, deadline)
+    _kill_tree_until(root, retained, deadline)
     return TreeStopOutcome(f"process tree {root.pid} forced because {why}", forced=True)
 
 
-def _wait_tree_gone(root: TreeRoot, until: float) -> bool:
-    while live_tree_members(root):
+def _live_members(root: TreeRoot, retained: Sequence[psutil.Process]) -> list[psutil.Process]:
+    """A fresh walk plus every retained member still running as the same process.
+
+    ``_still_running`` checks identity, so a retained pid now held by another
+    process counts as gone and is never signalled.
+    """
+    fresh = list(live_tree_members(root))
+    seen = {member.pid for member in fresh}
+    return fresh + [member for member in retained if member.pid not in seen and _still_running(member)]
+
+
+def _wait_tree_gone(root: TreeRoot, retained: Sequence[psutil.Process], until: float) -> bool:
+    while _live_members(root, retained):
         if time.monotonic() >= until:
             return False
         time.sleep(_POLL_S)
     return True
 
 
-def _kill_tree_until(root: TreeRoot, deadline: float) -> None:
+def _kill_tree_until(root: TreeRoot, retained: Sequence[psutil.Process], deadline: float) -> None:
     """Kill every member, looking again for late forks, until none is left."""
     while True:
-        members = live_tree_members(root)
+        members = _live_members(root, retained)
         if not members:
             return
         if time.monotonic() >= deadline:

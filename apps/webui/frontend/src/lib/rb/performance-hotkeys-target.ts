@@ -62,17 +62,50 @@ export const POINTER_ONLY_HOTKEY_PASSTHROUGH_ATTR = 'data-hotkey-pointer-only';
  * True when the browser owns the focused element's keyboard behavior.
  *
  * Performance shortcuts are global only while focus is on page chrome. Native
- * controls need Tab to move focus and Space to activate their own action.
+ * controls need Tab to move focus and Space to activate their own action,
+ * except for explicit pointer-only controls handled below.
  */
 export function isNativeInteractiveTarget(target: EventTarget | null): boolean {
-	if (!(target instanceof Element)) return false;
-	if (target.hasAttribute(POINTER_ONLY_HOTKEY_PASSTHROUGH_ATTR)) return false;
-	if (target.hasAttribute('tabindex')) return true;
-	if (INTERACTIVE_ROLES.has(target.getAttribute('role') ?? '')) return true;
-	if (!(target instanceof HTMLElement)) return false;
-	if (target.isContentEditable || INTERACTIVE_TAGS.has(target.tagName)) return true;
-	if (target.tagName === 'A' && target.hasAttribute('href')) return true;
+	const ElementCtor = globalThis.Element;
+	if (ElementCtor !== undefined) {
+		if (!(target instanceof ElementCtor)) return false;
+	} else if (target === null || typeof target !== 'object') {
+		return false;
+	}
+	const el = target as Element;
+	if (el.hasAttribute(POINTER_ONLY_HOTKEY_PASSTHROUGH_ATTR)) return false;
+	if (el.hasAttribute('tabindex')) return true;
+	if (INTERACTIVE_ROLES.has(el.getAttribute('role') ?? '')) return true;
+	const HTMLElementCtor = globalThis.HTMLElement;
+	if (HTMLElementCtor !== undefined) {
+		if (!(el instanceof HTMLElementCtor)) return false;
+		if (el.isContentEditable || INTERACTIVE_TAGS.has(el.tagName)) return true;
+		if (el.tagName === 'A' && el.hasAttribute('href')) return true;
+		return false;
+	}
+	const html = el as {
+		tagName?: string;
+		isContentEditable?: boolean;
+		hasAttribute?: (name: string) => boolean;
+	};
+	if (html.isContentEditable === true) return true;
+	if (html.tagName !== undefined && INTERACTIVE_TAGS.has(html.tagName)) return true;
+	if (html.tagName === 'A' && html.hasAttribute?.('href') === true) return true;
 	return false;
+}
+
+/**
+ * True when a focused target must keep Space for its native activation.
+ *
+ * Track rows and range sliders have no native Space activation, so the global
+ * transport shortcut may claim it on those two hosts. Descendants are not
+ * inspected here: a button or editor inside a row keeps its own Space key.
+ */
+export function isNativeSpaceTarget(target: EventTarget | null): boolean {
+	if (!isNativeInteractiveTarget(target)) return false;
+	const el = target as Element & { type?: string };
+	if (el.getAttribute('data-testid') === 'track-row') return false;
+	return !(el.tagName === 'INPUT' && (el.type ?? '').toLowerCase() === 'range');
 }
 
 const MENU_ITEM_ROLES = new Set(['menuitem', 'menuitemcheckbox', 'menuitemradio']);

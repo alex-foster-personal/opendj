@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from apps.analysis.jit_warmup import cache_fingerprint
+
 np = pytest.importorskip("numpy")
 sf = pytest.importorskip("soundfile")
 
@@ -108,3 +110,19 @@ def m4a_fixture(tmp_path: Path) -> Path:
     except (FileNotFoundError, subprocess.TimeoutExpired):  # pragma: no cover
         pytest.skip("ffmpeg not available for m4a fixture")
     return p
+
+
+@pytest.fixture()
+def purged_librosa_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A real, empty, shared numba cache dir that this test's processes share.
+
+    A dedicated ``NUMBA_CACHE_DIR`` rather than the installed librosa package,
+    because purging site-packages would sabotage every other test in the run.
+    It is SHARED by the processes under test - one directory, several writers -
+    which is the property that produced #1316, so the race is still reachable.
+    """
+    cache = tmp_path / "numba-cache"
+    cache.mkdir()
+    monkeypatch.setenv("NUMBA_CACHE_DIR", str(cache))
+    assert cache_fingerprint((cache,)) == "", "fixture must start cold"
+    return cache

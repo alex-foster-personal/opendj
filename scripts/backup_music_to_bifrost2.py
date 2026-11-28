@@ -5,21 +5,33 @@
 # ///
 """Mirror every on-disk track to the bifrost2 asset store, idempotently.
 
-An independently reachable second copy protects materialised tracks from
-local eviction or loss. This mirror is written to be re-run idempotently.
+Why this exists: 417 of the 1640 on-disk tracks were silently evicted to
+iCloud placeholders when this Mac hit 98% full (`optimize-storage = 1`). The
+bytes were only ever in one place a local process could reach. This script
+makes bifrost2's 3TB drive the second place, and is written to be re-run
+forever rather than run once.
 
-SHELL: the configured remote shell is MSYS2/MinGW64 bash, not Windows cmd.
-Command construction and listing parsing live in ``scripts/b2shell.py``.
-The resume oracle is a ``find -printf`` index rather than rsync --size-only.
+SHELL: bifrost2's SSH shell is MSYS2/MinGW64 bash, NOT Windows cmd. This module
+asserted cmd, so bash ate the backslashes in ``D:\\asset-store\\music`` and
+``dir /b /ad`` exited 2 into helpers that returned empty on failure: the resume
+index read "nothing is mirrored" on every run while 1401 files sat on the drive,
+so R1 was inverted and every run re-uploaded the library. The POSIX command
+construction and listing parsing now live in ``scripts/b2shell.py`` as PURE
+functions, so they are tested against real captured bifrost2 payloads through
+the production path with no stubbing. bifrost2 still has no rsync (re-verified
+Mon 31 Aug 2026 UTC, ``command -v rsync`` -> nothing), so the resume oracle is a
+``find -printf`` index rather than rsync --size-only.
 
 REMOTE LAYOUT -- content-addressed, deliberately NOT a path mirror:
 
     D:/asset-store/music/<stable_id[:2]>/<stable_id><ext>
 
-Mirroring arbitrary source paths onto Windows can encounter NTFS-invalid
-characters, non-ASCII text and MAX_PATH limits. A 40-hex stable_id is the
-remote name, while ``manifest.json`` carries the mapping back to the source.
-The two-character shard keeps each directory listing small.
+Mirroring ``tracks.file_path`` onto Windows cannot work: real track filenames
+in this library carry ``?``, ``:`` and ``*`` (illegal in NTFS names) plus
+non-ASCII (U+2019 etc.), and the nested paths breach MAX_PATH. The 40-hex
+stable_id is already unique (verified 8354/8354) and NTFS-safe, so the id is
+the remote name and ``manifest.json`` carries the mapping home. The 2-char
+shard keeps any one directory listing small.
 
 REQUIREMENTS (status: -> out-of-scope, ? todo, ✔︎ done, ✔︎ ✅ done+ran+works,
 ✔︎ ✅ 🎯 done+working+regression tests)
@@ -69,9 +81,12 @@ R5 ✔︎ ✅ --limit and --dry-run make the script safe to rehearse.
          listing (not a guess) [then ⛔️]
 
 R6 ✔︎ ✅ --rehydrate recovers evicted tracks and mirrors them in the SAME loop.
-        Rehydrated files can be re-evicted before a later backup pass when
-        local storage is constrained. Upload each batch within its
-        materialisation window instead of rehydrating the entire set first.
+        Measured on this Mac: 414 files were pulled back, and macOS re-evicted
+        285 of them within minutes because the volume sits at 97% and
+        `optimize-storage = 1`. A rehydrate-everything-then-back-up-everything
+        pass therefore cannot work -- the disk is not big enough to hold the
+        library, so each file gets one short window between arriving and being
+        thrown out again, and the upload must happen inside that window.
     [if] a batch is downloaded but not uploaded before the next batch starts,
          macOS may re-evict it and the mirror silently misses it [then ⛔️]
     [if] a batch would take free space below --min-free-gb, it must be skipped
@@ -115,19 +130,21 @@ from scripts.b2shell import (
     parse_names,
     parse_sizes,
 )
+from scripts.b2store import store_ssh_host
+from scripts.backup_manifest import MUSIC_MANIFEST_REL
 
 #----- config -----------------------------------------------------------------
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 STATE_DB: Path = REPO_ROOT / "data" / "state" / "state.db"
-MANIFEST_PATH: Path = REPO_ROOT / "data" / "backup" / "bifrost2-music-manifest.json"
+MANIFEST_PATH: Path = REPO_ROOT / MUSIC_MANIFEST_REL
 
-SSH_HOST: str = "bifrost2"                    # ~/.ssh/config alias, as b2store.py
 STORE_ROOT: str = "D:/asset-store"            # forward slashes: bifrost2 runs bash
 MUSIC_SUBDIR: str = "music"
 REMOTE_ROOT: str = f"{STORE_ROOT}/{MUSIC_SUBDIR}"
 
-# One multiplexed SSH connection avoids a fresh handshake for every scp call.
+# One multiplexed SSH connection for the whole run. Without it each of ~1600
+# scp calls pays a fresh Tailscale handshake (measured 0.34s vs 0.10s).
 CONTROL_PATH: str = "/tmp/.b2-music-backup-%r@%h:%p"
 SSH_OPTS: list[str] = [
     "-o", "ConnectTimeout=20",
@@ -195,20 +212,22 @@ class Report:
 
 def _ssh(remote_cmd: str, timeout: int = 900) -> str:
     """Bind this run's host and multiplexed SSH options onto b2shell.ssh."""
-    return b2shell.ssh(SSH_HOST, SSH_OPTS, remote_cmd, timeout=timeout)
+    return b2shell.ssh(store_ssh_host(), SSH_OPTS, remote_cmd, timeout=timeout)
 
 
 def _open_control_master() -> None:
     """Open the shared SSH connection, proving the tailnet is up before any work."""
+    ssh_host = store_ssh_host()
     b2shell.run([
         "ssh", "-o", "ControlMaster=auto", "-o", f"ControlPersist={CONTROL_PERSIST}",
-        *SSH_OPTS, SSH_HOST, "echo ok",
+        *SSH_OPTS, ssh_host, "echo ok",
     ], timeout=60)
 
 
 def _close_control_master() -> None:
+    ssh_host = store_ssh_host()
     subprocess.run(
-        ["ssh", "-O", "exit", "-o", f"ControlPath={CONTROL_PATH}", SSH_HOST],
+        ["ssh", "-O", "exit", "-o", f"ControlPath={CONTROL_PATH}", ssh_host],
         capture_output=True, text=True, check=False,
     )
 
@@ -245,7 +264,7 @@ def _ensure_remote_dirs(shards: set[str]) -> None:
     missing = sorted(set(shards) - _remote_shard_dirs())
     if missing:
         raise RuntimeError(
-            f"could not create {len(missing)} shard dirs on {SSH_HOST}: "
+            f"could not create {len(missing)} shard dirs on {store_ssh_host()}: "
             f"{missing[:10]}"
         )
 
@@ -259,11 +278,12 @@ def _remote_index() -> dict[str, int]:
     listing = listing_or_absent(_ssh(
         find_command(REMOTE_ROOT, "-type f -printf '%s %P\\n'"), timeout=300,
     ))
-    return {} if listing is None else parse_sizes(listing, source=SSH_HOST)
+    return {} if listing is None else parse_sizes(listing, source=store_ssh_host())
 
 
 def _scp(track: Track) -> None:
-    b2shell.run(["scp", *SSH_OPTS, "-p", str(track.local_path), f"{SSH_HOST}:{track.remote_path}"])
+    ssh_host = store_ssh_host()
+    b2shell.run(["scp", *SSH_OPTS, "-p", str(track.local_path), f"{ssh_host}:{track.remote_path}"])
 
 
 #----- local ------------------------------------------------------------------
@@ -422,7 +442,7 @@ def _write_manifest(mirrored: list[Track], report: Report) -> None:
     MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "ssh_host": SSH_HOST,
+        "ssh_host": store_ssh_host(),
         "remote_root": REMOTE_ROOT,
         "layout": "<remote_root>/<stable_id[:2]>/<stable_id><ext>",
         "restore": "copy remote_path back to local_path for each entry",
@@ -444,7 +464,8 @@ def _write_manifest(mirrored: list[Track], report: Report) -> None:
         "skipped_evicted": [str(t.local_path) for t in report.skipped_evicted],
     }
     MANIFEST_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
-    b2shell.run(["scp", *SSH_OPTS, str(MANIFEST_PATH), f"{SSH_HOST}:{REMOTE_ROOT}/manifest.json"])
+    ssh_host = store_ssh_host()
+    b2shell.run(["scp", *SSH_OPTS, str(MANIFEST_PATH), f"{ssh_host}:{REMOTE_ROOT}/manifest.json"])
 
 
 def _summarise(report: Report, mirrored: list[Track]) -> int:

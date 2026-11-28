@@ -45,7 +45,7 @@ def covering_job(
     ``active`` is every other active ``stems.separate`` row, newest first;
     ``requested`` is the canonical payload being enqueued or re-enqueued. The
     jobs API asks this inside the store's write transaction. The rule and
-    why each part holds: (private path).
+    why each part holds: private-path-redacted.
     """
     library = library_identity(requested.get("data_dir"), default_data_dir)
     executor = requested.get("executor")

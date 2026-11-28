@@ -20,6 +20,9 @@ import { before, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
+class FakeElement {}
+class FakeHTMLElement extends FakeElement {}
+
 test('performance-hotkeys registers keydown in capture phase so body Space cannot scroll', async () => {
 	const source = await readFile('src/lib/rb/performance-hotkeys.ts', 'utf8');
 	assert.match(source, /addEventListener\('keydown', onKey, \{ capture: true \}\)/);
@@ -34,11 +37,23 @@ test('performance-hotkeys uses shared routing rather than a second focus check',
 let routing;
 
 before(async () => {
+	globalThis.Element = FakeElement;
+	globalThis.HTMLElement = FakeHTMLElement;
 	routing = await loadTypeScriptModule('src/lib/rb/performance-shortcut-routing.ts');
 });
 
 const PAGE = { tagName: 'DIV', getAttribute: () => null };
 const TEXT = { tagName: 'INPUT', type: 'text', getAttribute: () => null };
+
+function nativeTarget(tagName, { type = '', testid = null, contentEditable = false } = {}) {
+	const target = new FakeHTMLElement(tagName);
+	target.tagName = tagName;
+	target.type = type;
+	target.isContentEditable = contentEditable;
+	target.getAttribute = (name) => (name === 'data-testid' ? testid : null);
+	target.hasAttribute = (name) => name === 'tabindex';
+	return target;
+}
 
 function bareKey(k, extra = {}) {
 	return {
@@ -138,9 +153,82 @@ test('Settings open routes nothing; a held key prevents default but fires once o
 // A11Y-01: the focused-button Space rule needs a real DOM Element, so it stays
 // pinned by tests/live/performance-focused-controls.mjs; here we pin that the
 // Space branch still checks it before anything else.
-test('A11Y-01: the Space branch still defers to a focused native control', async () => {
-	const source = await readFile('src/lib/rb/performance-shortcut-routing.ts', 'utf8');
-	assert.match(source, /if \(isNativeInteractiveTarget\(e\.target\)\) return null;/);
+test('A11Y-01: Space defers to native controls but stays global on rows and ranges', () => {
+	const row = nativeTarget('TR', { testid: 'track-row' });
+	const range = nativeTarget('INPUT', { type: 'range' });
+	const button = nativeTarget('BUTTON');
+	const checkbox = nativeTarget('INPUT', { type: 'checkbox' });
+	assert.deepEqual(resolve({ ...bareKey(' '), code: 'Space', target: row }), {
+		kind: 'space',
+		quantize: false
+	});
+	assert.deepEqual(resolve({ ...bareKey(' '), code: 'Space', target: range }), {
+		kind: 'space',
+		quantize: false
+	});
+	assert.equal(resolve({ ...bareKey(' '), code: 'Space', target: button }), null);
+	assert.equal(resolve({ ...bareKey(' '), code: 'Space', target: checkbox }), null);
+	assert.deepEqual(resolve({ ...bareKey('m'), target: row }), { kind: 'm' });
+	assert.equal(resolve({ ...bareKey('m'), target: TEXT }), null);
+});
+
+test('A11Y-01: the handler claims row/range M and Space exactly once', () => {
+	for (const target of [
+		nativeTarget('TR', { testid: 'track-row' }),
+		nativeTarget('INPUT', { type: 'range' })
+	]) {
+		const calls = [];
+		const handlers = {
+			toggleRecentPlay: () => calls.push('space'),
+			armPinPlacement: () => calls.push('m')
+		};
+		for (const event of [bareKey(' ', { code: 'Space', target }), bareKey('m', { target })]) {
+			let prevented = 0;
+			const claimed = routing.handlePerformanceShortcutKeydown(
+				{ ...event, timeStamp: 1, preventDefault: () => prevented++ },
+				handlers
+			);
+			assert.equal(claimed, true);
+			assert.equal(prevented, 1);
+		}
+		assert.deepEqual(calls, ['space', 'm']);
+	}
+});
+
+test('A11Y-01: native controls and every text-entry target keep M and Space', () => {
+	const targets = [
+		nativeTarget('INPUT', { type: 'text' }),
+		nativeTarget('INPUT', { type: 'search' }),
+		nativeTarget('TEXTAREA'),
+		nativeTarget('SELECT'),
+		nativeTarget('DIV', { contentEditable: true })
+	];
+	for (const target of targets) {
+		for (const event of [bareKey('m', { target }), bareKey(' ', { code: 'Space', target })]) {
+			let prevented = 0;
+			const calls = [];
+			const action = routing.handlePerformanceShortcutKeydown(
+				{ ...event, timeStamp: 1, preventDefault: () => prevented++ },
+				{ toggleRecentPlay: () => calls.push('space'), armPinPlacement: () => calls.push('m') }
+			);
+			assert.equal(action, false, `${target.tagName} must own ${event.key}`);
+			assert.equal(prevented, 0);
+			assert.deepEqual(calls, []);
+		}
+	}
+	for (const target of [nativeTarget('BUTTON'), nativeTarget('INPUT', { type: 'checkbox' })]) {
+		let prevented = 0;
+		const action = routing.handlePerformanceShortcutKeydown(
+			{
+				...bareKey(' ', { code: 'Space', target }),
+				timeStamp: 1,
+				preventDefault: () => prevented++
+			},
+			{ toggleRecentPlay: () => {} }
+		);
+		assert.equal(action, false);
+		assert.equal(prevented, 0);
+	}
 });
 
 test('buildRecentDeckCommand flips toggles from deck state and sends nothing for an empty deck', () => {
@@ -438,6 +526,86 @@ test('wiring: performance-hotkeys reads knob selection and filled-only trigger',
 		source,
 		/if \(filled\) await runPerformanceCommandFromUi\(\{ type: 'hot_cue_trigger'/
 	);
+});
+
+// ----- #12266: selector bindings share the A11Y-02 suppression contract -----
+
+const CHROME = { tagName: 'DIV', getAttribute: () => null };
+
+function selectorKey(k, target = CHROME) {
+	return {
+		code: '',
+		key: k,
+		target,
+		metaKey: false,
+		ctrlKey: false,
+		altKey: false,
+		shiftKey: false,
+		repeat: false
+	};
+}
+
+// [if] a selector shortcut fires while settings is open [then] handlePerformanceShortcutKeydown returns false, [else stop].
+test('#12266: settings open blocks selector shortcut handlers', () => {
+	let ran = false;
+	const handled = routing.handlePerformanceShortcutKeydown(
+		{ ...selectorKey('d'), timeStamp: 0, preventDefault: () => {} },
+		{
+			toggleRecentPlay() {},
+			resizeLast() {},
+			exitLast() {},
+			armPinPlacement() {},
+			waveZoomStep() {},
+			selectorCommand: () => {
+				ran = true;
+			}
+		},
+		{ settingsOpen: true }
+	);
+	assert.equal(handled, false);
+	assert.equal(ran, false);
+});
+
+// [if] inert chrome routes a selector chord [then] the handler receives the command id, [else stop].
+test('#12266: handlePerformanceShortcutKeydown dispatches selector commands from page chrome', () => {
+	const calls = [];
+	const ev = { ...selectorKey('q'), timeStamp: 0, preventDefault: () => {} };
+	const handled = routing.handlePerformanceShortcutKeydown(
+		ev,
+		{
+			toggleRecentPlay() {},
+			resizeLast() {},
+			exitLast() {},
+			armPinPlacement() {},
+			waveZoomStep() {},
+			selectorCommand: (command) => calls.push(command)
+		},
+		{}
+	);
+	assert.equal(handled, true);
+	assert.deepEqual(calls, ['selector.drill-out']);
+});
+
+// [if] a selector chord targets a text field [then] resolve and handle both leave it alone, [else stop].
+test('#12266: text entry suppresses selector shortcuts end to end', () => {
+	assert.equal(routing.resolvePerformanceShortcutAction(selectorKey('w', TEXT)), null);
+	let prevented = 0;
+	const handled = routing.handlePerformanceShortcutKeydown(
+		{ ...selectorKey('w', TEXT), timeStamp: 0, preventDefault: () => (prevented += 1) },
+		{
+			toggleRecentPlay() {},
+			resizeLast() {},
+			exitLast() {},
+			armPinPlacement() {},
+			waveZoomStep() {},
+			selectorCommand: () => {
+				throw new Error('must not run');
+			}
+		},
+		{}
+	);
+	assert.equal(handled, false);
+	assert.equal(prevented, 0);
 });
 
 // ----- #9455: a dial or fader selection owns = and -; a deck keeps loop resize -----

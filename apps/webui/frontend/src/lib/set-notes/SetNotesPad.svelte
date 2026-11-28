@@ -6,11 +6,20 @@
 	 * the bottom ribbon says whether it is saved and which shortcut applies to
 	 * what is under the pointer, and the songs in the selection are compared
 	 * off the pad's right-hand side so the note stays plain text.
+	 * SETNOTE-16256: every edge and corner resizes it (resize.ts keeps the minimum
+	 * and the window); a drag never takes focus, so a playing deck keeps the keys.
 	 */
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { subscribeKind } from '$lib/api/events-bus';
+	import { uiPrefs } from '$lib/rb/prefs.svelte';
 	import {
+		reloadSetNoteIfClean,
 		ensureSetNoteLoaded,
 		flushSetNote,
+		followOpenedPlaylist,
+		openedFromLastPlaylist,
+		setPinnedScratch,
+		applySetNotesPadCommand,
 		listPlaylistScopes,
 		loadSetNote,
 		MIN_PAD_H,
@@ -20,13 +29,14 @@
 		SCRATCH_SCOPE,
 		persistSetNoteDraft,
 		setNote,
-		setSetNotesOpen,
-		toggleSetNotesDark,
+		useSetNoteRecovery,
+		discardSetNoteRecovery,
 		type PlaylistScope
 	} from './store.svelte';
 	import type { HoveredLink } from './editor';
 	import { inGig } from './link-action';
 	import NoteEditor from './NoteEditor.svelte';
+	import { PAD_EDGES, resizePadBox, type PadEdge } from './resize';
 	import TrackCompare from './TrackCompare.svelte';
 
 	const HEADER_KEEP_VISIBLE_PX = 32;
@@ -38,6 +48,7 @@
 	let linkError = $state<string | null>(null);
 	let hovered = $state<HoveredLink | null>(null);
 	let picked = $state<string[]>([]);
+	let scopeChanging = $state(false);
 
 	const scopeOptions = $derived.by(() => {
 		const opts = [{ value: SCRATCH_SCOPE, label: 'Scratch' }];
@@ -48,6 +59,17 @@
 		return opts;
 	});
 
+	// SETNOTE-6340h: the pad follows the playlist the browser opens, unless pinned to Scratch.
+	// Only the open playlist re-runs this; the pad's own scope is read untracked.
+	$effect(() => {
+		const opened = openedFromLastPlaylist(uiPrefs.last_playlist);
+		untrack(() => {
+			followOpenedPlaylist(opened).catch((error: unknown) => {
+				setNote.error = error instanceof Error ? error.message : String(error);
+			});
+		});
+	});
+
 	// The saved geometry may come from a wider window (or another machine), so
 	// the pad is clamped where it is drawn, never by rewriting what was saved.
 	let viewport = $state({ w: window.innerWidth, h: window.innerHeight });
@@ -55,7 +77,12 @@
 	const box = $derived.by(() => {
 		const w = Math.max(MIN_PAD_W, Math.min(padUi.w, viewport.w));
 		const h = Math.max(MIN_PAD_H, Math.min(padUi.h, viewport.h));
-		return { w, h, x: _clamp(padUi.x, viewport.w - w), y: _clamp(padUi.y, viewport.h - HEADER_KEEP_VISIBLE_PX) };
+		return {
+			w,
+			h,
+			x: _clamp(padUi.x, viewport.w - w),
+			y: _clamp(padUi.y, viewport.h - HEADER_KEEP_VISIBLE_PX)
+		};
 	});
 
 	/** Right of the pad when it fits, else left of it. */
@@ -66,7 +93,15 @@
 	);
 
 	const saveState = $derived(
-		setNote.saving || setNote.dirty ? 'Saving\u2026' : setNote.rev === 0 ? 'New note' : 'Saved'
+		setNote.recovery !== null
+			? 'Conflict'
+			: setNote.saving
+				? 'Saving\u2026'
+				: setNote.dirty
+					? 'Unsaved'
+					: setNote.rev === 0
+						? 'New note'
+						: 'Saved'
 	);
 
 	const tip = $derived.by(() => {
@@ -75,7 +110,9 @@
 		if (kind === 'http') return 'Cmd/Ctrl-click opens the page in a new tab';
 		if (kind) {
 			const stems = kind === 'stem' ? ' with stems' : '';
-			return inGig() ? `Press 1-4 to load onto that deck${stems} \u00b7 Cmd/Ctrl-click deck 1` : 'Cmd/Ctrl-click opens the track page';
+			return inGig()
+				? `Press 1-4 to load onto that deck${stems} \u00b7 Cmd/Ctrl-click deck 1`
+				: 'Cmd/Ctrl-click opens the track page';
 		}
 		if (picked.length === 1) return 'Shift-click past another song to compare';
 		return '@ to mention a song \u00b7 right-click a word to link it \u00b7 right Cmd hides';
@@ -85,13 +122,22 @@
 		ensureSetNoteLoaded();
 		listPlaylistScopes()
 			.then((rows) => (playlists = rows))
-			.catch((error: unknown) => (playlistsError = error instanceof Error ? error.message : String(error)));
+			.catch(
+				(error: unknown) =>
+					(playlistsError = error instanceof Error ? error.message : String(error))
+			);
 		const onResize = (): void => {
 			viewport = { w: window.innerWidth, h: window.innerHeight };
 		};
 		window.addEventListener('resize', onResize);
 		window.addEventListener('pagehide', persistSetNoteDraft);
+		const stopOutsideWrites = subscribeKind('set_notes', (ids) => {
+			reloadSetNoteIfClean(ids).catch((error: unknown) => {
+				setNote.error = `Could not show the updated note: ${error instanceof Error ? error.message : String(error)}`;
+			});
+		});
 		return () => {
+			stopOutsideWrites();
 			window.removeEventListener('resize', onResize);
 			window.removeEventListener('pagehide', persistSetNoteDraft);
 			void flushSetNote();
@@ -121,115 +167,205 @@
 		if ((e.target as HTMLElement).closest('button, select')) return;
 		const { x: ox, y: oy, w, h } = box;
 		_drag(e, (dx, dy) => {
-			Object.assign(padUi, { w, h, x: _clamp(ox + dx, viewport.w - w), y: _clamp(oy + dy, viewport.h - HEADER_KEEP_VISIBLE_PX) });
-		});
-	}
-
-	function onResizePointerDown(e: PointerEvent): void {
-		const { x, y, w: ow, h: oh } = box;
-		_drag(e, (dx, dy) => {
 			Object.assign(padUi, {
-				x,
-				y,
-				w: Math.max(MIN_PAD_W, Math.min(ow + dx, viewport.w - x)),
-				h: Math.max(MIN_PAD_H, Math.min(oh + dy, viewport.h - y))
+				w,
+				h,
+				x: _clamp(ox + dx, viewport.w - w),
+				y: _clamp(oy + dy, viewport.h - HEADER_KEEP_VISIBLE_PX)
 			});
 		});
 	}
 
-	function onScopeChange(e: Event): void {
-		void loadSetNote((e.currentTarget as HTMLSelectElement).value);
+	function onEdgePointerDown(e: PointerEvent, edge: PadEdge): void {
+		const start = { ...box };
+		const limits = {
+			viewportW: viewport.w,
+			viewportH: viewport.h,
+			minW: MIN_PAD_W,
+			minH: MIN_PAD_H
+		};
+		_drag(e, (dx, dy) => Object.assign(padUi, resizePadBox(start, edge, dx, dy, limits)));
 	}
+
+	async function onScopeChange(e: Event): Promise<void> {
+		const select = e.currentTarget as HTMLSelectElement;
+		const scope = select.value;
+		scopeChanging = true;
+		select.disabled = true;
+		try {
+			const changed = await loadSetNote(scope);
+			if (!changed) select.value = padUi.scope;
+		} finally {
+			scopeChanging = false;
+			select.disabled = false;
+		}
+	}
+
+	const persistenceMessage = $derived(
+		setNote.persistenceError === null
+			? null
+			: `Set notes ${setNote.persistenceError.operation} failed: ${setNote.persistenceError.message}`
+	);
+	const displayedError = $derived(setNote.error ?? linkError);
 </script>
 
 <div class="sn-theme" class:dark={padUi.dark}>
-<div
-	class="sn-pad"
-	data-testid="set-notes-pad"
-	role="dialog"
-	aria-label="Set notes"
-	style:left="{box.x}px"
-	style:top="{box.y}px"
-	style:width="{box.w}px"
-	style:height="{box.h}px"
->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="sn-header" data-testid="set-notes-header" onpointerdown={onHeaderPointerDown}>
-		<span class="sn-title">Set notes</span>
-		<select
-			class="sn-scope"
-			data-testid="set-notes-scope"
-			value={padUi.scope}
-			onchange={onScopeChange}
-			title={playlistsError ? `Playlists failed to load: ${playlistsError}` : 'Which set this note belongs to'}
-		>
-			{#each scopeOptions as opt (opt.value)}
-				<option value={opt.value}>{opt.label}</option>
-			{/each}
-		</select>
-		<button
-			type="button"
-			class="sn-icon"
-			data-testid="set-notes-dark"
-			aria-label="Dark paper"
-			aria-pressed={padUi.dark}
-			title={padUi.dark ? 'Back to yellow paper' : 'Dark paper, for a dark booth'}
-			onclick={toggleSetNotesDark}
-		>
-			<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-				<path d="M8.5 1.2A5 5 0 1 0 10.8 8 4 4 0 0 1 8.5 1.2Z" fill="currentColor" />
-			</svg>
-		</button>
-		<button
-			type="button"
-			class="sn-icon"
-			data-testid="set-notes-close"
-			aria-label="Close set notes"
-			title="Close (tap Right Cmd to reopen)"
-			onclick={() => setSetNotesOpen(false)}
-		>
-			<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
-				<path d="M1 1 9 9M9 1 1 9" stroke="currentColor" stroke-width="1.6" />
-			</svg>
-		</button>
-	</div>
-
-	<div class="sn-body">
-		{#if setNote.loading}
-			<p class="sn-status">Loading&hellip;</p>
-		{:else}
-			<NoteEditor onError={(message) => (linkError = message)} bind:hovered bind:picked />
-		{/if}
-	</div>
-
-	<div class="sn-footer">
-		{#if setNote.error || linkError}
-			<span class="sn-grow sn-error" data-testid="set-notes-error" title={setNote.error ?? linkError ?? ''}
-				>{setNote.error ?? linkError}</span
-			>
-		{:else}
-			<span
-				data-testid="set-notes-status"
-				data-rev={setNote.rev}
-				title="Saved revision {setNote.rev} ({setNote.rev === 0
-					? 'not saved yet, the first edit creates it'
-					: 'saved to this library'}), {setNote.body.length} characters of markdown"
-				>{saveState}</span
-			>
-			<span class="sn-grow sn-tip" data-testid="set-notes-tip">{tip}</span>
-		{/if}
+	<div
+		class="sn-pad"
+		data-testid="set-notes-pad"
+		role="dialog"
+		aria-label="Set notes"
+		style:left="{box.x}px"
+		style:top="{box.y}px"
+		style:width="{box.w}px"
+		style:height="{box.h}px"
+	>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<span
-			class="sn-resize"
-			data-testid="set-notes-resize"
-			title="Drag to resize"
-			onpointerdown={onResizePointerDown}
-		></span>
+		<div class="sn-header" data-testid="set-notes-header" onpointerdown={onHeaderPointerDown}>
+			<span class="sn-title">Set notes</span>
+			<select
+				class="sn-scope"
+				data-testid="set-notes-scope"
+				value={padUi.scope}
+				onchange={onScopeChange}
+				disabled={scopeChanging}
+				title={playlistsError
+					? `Playlists failed to load: ${playlistsError}`
+					: 'Which set this note belongs to'}
+			>
+				{#each scopeOptions as opt (opt.value)}
+					<option value={opt.value}>{opt.label}</option>
+				{/each}
+			</select>
+			<button
+				type="button"
+				class="sn-icon"
+				data-testid="set-notes-pin-scratch"
+				aria-label="Pin to Scratch"
+				aria-pressed={padUi.pinnedScratch}
+				title={padUi.pinnedScratch
+					? 'Pinned to Scratch: opening a playlist keeps this note'
+					: 'Pin to Scratch: keep this note when a playlist opens'}
+				onclick={() =>
+					void setPinnedScratch(!padUi.pinnedScratch).catch(
+						(error: unknown) =>
+							(setNote.error = error instanceof Error ? error.message : String(error))
+					)}
+			>
+				<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+					<path d="M4 1h4l-.6 3.4L9.5 6.5h-3V11h-1V6.5h-3l2.1-2.1Z" fill="currentColor" />
+				</svg>
+			</button>
+			<button
+				type="button"
+				class="sn-icon"
+				data-testid="set-notes-dark"
+				aria-label="Dark paper"
+				aria-pressed={padUi.dark}
+				title={padUi.dark ? 'Back to yellow paper' : 'Dark paper, for a dark booth'}
+				onclick={() =>
+					void applySetNotesPadCommand({ type: 'set-notes-dark-paper', dark: !padUi.dark }).catch(
+						(error: unknown) =>
+							(setNote.error = error instanceof Error ? error.message : String(error))
+					)}
+			>
+				<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+					<path d="M8.5 1.2A5 5 0 1 0 10.8 8 4 4 0 0 1 8.5 1.2Z" fill="currentColor" />
+				</svg>
+			</button>
+			<button
+				type="button"
+				class="sn-icon"
+				data-testid="set-notes-close"
+				aria-label="Close set notes"
+				title="Close (tap Right Cmd to reopen)"
+				onclick={() =>
+					void applySetNotesPadCommand({ type: 'set-notes-pad-open', open: false }).catch(
+						(error: unknown) =>
+							(setNote.error = error instanceof Error ? error.message : String(error))
+					)}
+			>
+				<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+					<path d="M1 1 9 9M9 1 1 9" stroke="currentColor" stroke-width="1.6" />
+				</svg>
+			</button>
+		</div>
+
+		<div class="sn-body">
+			{#if setNote.loading}
+				<p class="sn-status">Loading&hellip;</p>
+			{:else if setNote.loadedScope !== padUi.scope}
+				<div class="sn-load-error" role="alert" data-testid="set-notes-load-error">
+					<p>{setNote.error ?? 'This note is not loaded yet.'}</p>
+					<button type="button" onclick={() => void loadSetNote(padUi.scope)}>Retry</button>
+				</div>
+			{:else}
+				<NoteEditor onError={(message) => (linkError = message)} bind:hovered bind:picked />
+			{/if}
+			{#if setNote.recovery}
+				<div class="sn-recovery" role="alert" data-testid="set-notes-recovery">
+					<strong>Unsaved draft from a stale revision</strong>
+					<p>Your text was not combined with the server note.</p>
+					<pre>{setNote.recovery.body}</pre>
+					<div class="sn-recovery-actions">
+						<button type="button" onclick={useSetNoteRecovery}>Use my draft</button>
+						<button
+							type="button"
+							disabled={setNote.loadedScope !== setNote.recovery.scope}
+							onclick={discardSetNoteRecovery}>Discard draft</button
+						>
+					</div>
+				</div>
+			{/if}
+		</div>
+
+		<div class="sn-footer">
+			{#if displayedError}
+				<span
+					class="sn-grow sn-error"
+					role="alert"
+					data-testid="set-notes-error"
+					title={displayedError}>{displayedError}</span
+				>
+			{:else}
+				<span
+					data-testid="set-notes-status"
+					data-rev={setNote.rev}
+					title="Saved revision {setNote.rev} ({setNote.rev === 0
+						? 'not saved yet, the first edit creates it'
+						: 'saved to this library'}), {setNote.body.length} characters of markdown"
+					>{saveState}</span
+				>
+				<span class="sn-grow sn-tip" data-testid="set-notes-tip">{tip}</span>
+			{/if}
+			{#if persistenceMessage}
+				<span
+					class="sn-grow sn-error"
+					role="alert"
+					data-testid="set-notes-persistence-error"
+					title={persistenceMessage}>{persistenceMessage}</span
+				>
+			{/if}
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<span
+				class="sn-resize"
+				data-testid="set-notes-resize"
+				title="Drag to resize"
+				onpointerdown={(e) => onEdgePointerDown(e, 'se')}
+			></span>
+		</div>
+		{#each PAD_EDGES as edge (edge)}
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<span
+				class="sn-edge sn-edge-{edge}"
+				data-testid="set-notes-resize-{edge}"
+				onpointerdown={(e) => onEdgePointerDown(e, edge)}
+			></span>
+		{/each}
 	</div>
-</div>
-{#if picked.length > 0}
-	<TrackCompare ids={picked} left={compareLeft} top={box.y} />
-{/if}
+	{#if picked.length > 0}
+		<TrackCompare ids={picked} left={compareLeft} top={box.y} />
+	{/if}
 </div>
 
 <style>
@@ -313,6 +449,38 @@
 		padding: 6px 10px;
 		margin: 0;
 	}
+	.sn-load-error,
+	.sn-recovery {
+		margin: 10px;
+		padding: 8px;
+		border: 1px solid var(--sn-line);
+		background: var(--sn-soft);
+	}
+	.sn-load-error p,
+	.sn-recovery p {
+		margin: 0 0 8px;
+	}
+	.sn-load-error button,
+	.sn-recovery button {
+		background: var(--sn-hl);
+		color: inherit;
+		border: 1px solid var(--sn-line);
+		border-radius: 3px;
+		padding: 3px 7px;
+		cursor: pointer;
+	}
+	.sn-recovery pre {
+		max-height: 80px;
+		margin: 6px 0;
+		padding: 5px;
+		white-space: pre-wrap;
+		overflow: auto;
+		background: var(--sn-paper);
+	}
+	.sn-recovery-actions {
+		display: flex;
+		gap: 6px;
+	}
 	.sn-footer {
 		display: flex;
 		align-items: center;
@@ -335,11 +503,79 @@
 	.sn-error {
 		color: var(--sn-err);
 	}
+	.sn-edge {
+		position: absolute;
+		z-index: 2;
+		touch-action: none;
+	}
+	.sn-edge-n,
+	.sn-edge-s {
+		left: 8px;
+		right: 8px;
+		height: 6px;
+		cursor: ns-resize;
+	}
+	.sn-edge-e,
+	.sn-edge-w {
+		top: 8px;
+		bottom: 8px;
+		width: 6px;
+		cursor: ew-resize;
+	}
+	.sn-edge-n {
+		top: 0;
+	}
+	.sn-edge-s {
+		bottom: 0;
+	}
+	.sn-edge-e {
+		right: 0;
+	}
+	.sn-edge-w {
+		left: 0;
+	}
+	.sn-edge-ne,
+	.sn-edge-nw,
+	.sn-edge-se,
+	.sn-edge-sw {
+		width: 10px;
+		height: 10px;
+	}
+	.sn-edge-ne {
+		top: 0;
+		right: 0;
+		cursor: nesw-resize;
+	}
+	.sn-edge-sw {
+		bottom: 0;
+		left: 0;
+		cursor: nesw-resize;
+	}
+	.sn-edge-nw {
+		top: 0;
+		left: 0;
+		cursor: nwse-resize;
+	}
+	.sn-edge-se {
+		bottom: 0;
+		right: 0;
+		cursor: nwse-resize;
+	}
 	.sn-resize {
 		flex: 0 0 14px;
 		height: 14px;
 		cursor: nwse-resize;
 		touch-action: none;
-		background: linear-gradient(135deg, transparent 50%, var(--sn-line) 50%, var(--sn-line) 60%, transparent 60%, transparent 70%, var(--sn-line) 70%, var(--sn-line) 80%, transparent 80%);
+		background: linear-gradient(
+			135deg,
+			transparent 50%,
+			var(--sn-line) 50%,
+			var(--sn-line) 60%,
+			transparent 60%,
+			transparent 70%,
+			var(--sn-line) 70%,
+			var(--sn-line) 80%,
+			transparent 80%
+		);
 	}
 </style>

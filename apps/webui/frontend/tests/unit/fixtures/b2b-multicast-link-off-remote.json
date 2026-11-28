@@ -1,0 +1,44 @@
+{
+  "hold_s": 10.0,
+  "peer_channel": {
+    "state": "up",
+    "url": "http://10.0.0.5:7711",
+    "source": "paired",
+    "http_status": 200,
+    "rtt_ms": 3.2,
+    "report": "known",
+    "reason": "The other laptop answered in 3.2 ms with its own Link and Nearby state."
+  },
+  "peer": {
+    "label": "Peter",
+    "link": {
+      "enabled": false,
+      "connected": false,
+      "peers": null,
+      "connected_for_s": null
+    },
+    "nearby": {
+      "listed": true
+    }
+  },
+  "link": {
+    "state": "link_off_remote",
+    "reason": "The other laptop answers but has not joined Link (its LINK is off).",
+    "for_s": null,
+    "remaining_s": null
+  },
+  "nearby": {
+    "state": "ok",
+    "reason": "Nearby lists the remembered partner.",
+    "for_s": null,
+    "remaining_s": null
+  },
+  "message": {
+    "code": "link_off_remote",
+    "severity": "info",
+    "headline": "Peter's Link is off",
+    "text": "Your laptops can reach each other. Ask Peter to press LINK.",
+    "fixes": [],
+    "title": "The other laptop answers but has not joined Link (its LINK is off)."
+  }
+}

@@ -9,12 +9,14 @@ explicit ``--source``, so a script and the button cannot disagree.
     python -m apps.sets rec start --base-url URL --source loopback --device-name "BlackHole 2ch"
     python -m apps.sets rec status --base-url URL
     python -m apps.sets rec remembered-input --base-url URL
+    python -m apps.sets rec devices --base-url URL
     python -m apps.sets rec stop --base-url URL
     python -m apps.sets rec observations --base-url URL
     python -m apps.sets rec list --base-url URL
     python -m apps.sets rec sessions --base-url URL
     python -m apps.sets rec timeline --base-url URL --session-id SESSION
     python -m apps.sets rec transitions --base-url URL --session-id SESSION
+    python -m apps.sets rec label --base-url URL --session-id SESSION --index N --class CLASS [--labeler agent]
     python -m apps.sets rec recover --base-url URL
     python -m apps.sets rec share get --base-url URL --session-id SESSION
     python -m apps.sets rec share publish --base-url URL --session-id SESSION
@@ -54,6 +56,7 @@ def _call(
     body: dict[str, Any] | None = None,
     *,
     parse_json: bool = True,
+    answer_statuses: tuple[int, ...] = (),
 ) -> Any:
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(
@@ -69,9 +72,19 @@ def _call(
                 return payload
             return json.loads(payload or b"null")
     except urllib.error.HTTPError as exc:
+        if exc.code in answer_statuses:
+            return json.loads(exc.read() or b"null")
         raise RecCommandFailed(f"{method} {path}: {exc.code} {exc.read().decode(errors='replace')}") from exc
     except urllib.error.URLError as exc:
         raise RecCommandFailed(f"{method} {path}: daemon at {base_url} unreachable: {exc.reason}") from exc
+
+
+def list_devices(base_url: str) -> Any:
+    """The daemon's capture inputs, from the route the REC picker reads (SET-10).
+
+    A 503 is the daemon's answer that it cannot list inputs: its body carries
+    the reason and is returned as is, never as an empty list."""
+    return _call(base_url, "GET", "/api/sets/recorder/devices", answer_statuses=(503,))
 
 
 def start_body(source: str, device_name: str | None, sources: list[str]) -> dict[str, Any]:
@@ -184,6 +197,14 @@ def recover(base_url: str) -> dict[str, Any]:
     return _call(base_url, "POST", f"/api/sets/recorder/{session_id}/recover", {"expected_pid": pid})
 
 
+def fetch_sessions(base_url: str) -> list[dict[str, Any]]:
+    """The daemon's session summaries, newest first, exactly as GET /api/sets lists them."""
+    rows = _call(base_url, "GET", "/api/sets")
+    if not isinstance(rows, list):
+        raise RecCommandFailed(f"GET /api/sets: expected a list, got {type(rows).__name__}")
+    return rows
+
+
 def _unknown_share_command(share_cmd: str) -> None:
     raise RecCommandFailed(f"unknown rec share command {share_cmd!r}")
 
@@ -206,6 +227,22 @@ def _split(args: argparse.Namespace) -> int:
     return 0
 
 
+def label(args: argparse.Namespace) -> int:
+    """POST one transition's class to the relabel route the web UI uses (SET-03); its refusals stay its own."""
+    try:
+        answer = _call(
+            args.base_url,
+            "POST",
+            f"/api/sets/{args.session_id}/transitions/{args.index}/label",
+            {"class": args.label_class, "labeler": args.labeler},
+        )
+    except RecCommandFailed as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(answer, indent=2, sort_keys=True))
+    return 0
+
+
 def dispatch(args: argparse.Namespace) -> int:
     if args.rec_cmd == "split":
         return _split(args)
@@ -224,6 +261,8 @@ def dispatch(args: argparse.Namespace) -> int:
             status = _call(args.base_url, "GET", "/api/sets/deck-observations")
         elif args.rec_cmd == "remembered-input":
             status = _call(args.base_url, "GET", "/api/sets/recorder/remembered-input")
+        elif args.rec_cmd == "devices":
+            status = list_devices(args.base_url)
         elif args.rec_cmd == "stop":
             session_id = _session_id_for_stop(args.base_url, args.session_id)
             status = _call(args.base_url, "POST", f"/api/sets/recorder/{session_id}/stop")
@@ -280,11 +319,13 @@ def add_parser(sub: Any) -> None:
         ("status", "print the recorder status"),
         ("observations", "print Open DJ deck-observation status"),
         ("remembered-input", "print the last REC input choice"),
+        ("devices", "print the capture inputs the daemon can record from"),
         ("stop", "stop the active recording"),
         ("list", "list recorded sessions"),
         ("sessions", "list recorded sessions"),
         ("timeline", "print session timeline NDJSON"),
         ("transitions", "print session transitions JSON array"),
+        ("label", "relabel one recorded transition's class (SET-03)"),
         ("recover", "recover a stale external recorder PID"),
         ("split", "cut the session recording into one WAV per track"),
     ):
@@ -310,6 +351,12 @@ def add_parser(sub: Any) -> None:
             )
         elif name in ("timeline", "transitions"):
             cmd.add_argument("--session-id", required=True)
+        elif name == "label":
+            cmd.add_argument("--session-id", required=True)
+            cmd.add_argument("--index", type=int, required=True, help="the transition's index in the session")
+            cmd.add_argument("--class", dest="label_class", required=True, help="the transition class to record")
+            cmd.add_argument("--labeler", default="agent", help="who labelled it (default agent)")
+            cmd.set_defaults(func=label)
     share = rec_sub.add_parser("share", help="read or publish metadata-only share links (SET-08)")
     share_sub = share.add_subparsers(dest="share_cmd", required=True)
     for share_name, share_text in (
@@ -326,6 +373,9 @@ __all__ = [
     "RecCommandFailed",
     "add_parser",
     "dispatch",
+    "fetch_sessions",
+    "label",
+    "list_devices",
     "recover",
     "session_dir",
     "start_body",

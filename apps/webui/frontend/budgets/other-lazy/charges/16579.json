@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 685430,
+  "measured_with_pr": 685962,
+  "sha": "63fed65a13",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16579 grows the other-lazy surface; measured +532 B gzip over main (Cloud offload message helpers and field labels); ceiled to KiB.",
+  "payback": "none planned; the growth is the messages' own code on this surface"
+}

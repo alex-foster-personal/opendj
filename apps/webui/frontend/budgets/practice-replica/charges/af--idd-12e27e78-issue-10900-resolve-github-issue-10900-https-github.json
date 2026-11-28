@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 38147,
+  "measured_with_pr": 38649,
+  "sha": "847094a2ca",
+  "date": "Tue 24 Nov 2026",
+  "reason": "branch af--idd-12e27e78-issue-10900-resolve-github-issue-10900-https-github grows the practice-replica surface; measured +502 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

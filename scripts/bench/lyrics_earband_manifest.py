@@ -15,8 +15,8 @@ Coverage files come from scripts/lyrics_stem_coverage.py --envelopes.
 
 Usage (repo root):
     uv run --no-sync python scripts/bench/lyrics_earband_manifest.py \
-        --source (private path):/owncrate \
-        --source (private path):/oltf \
+        --source private-path-redacted:/owncrate \
+        --source private-path-redacted:/oltf \
         --out scripts/bench/lyrics_earband_manifest.json
 
 -Claude
@@ -50,7 +50,7 @@ def main() -> int:
         action="append",
         required=True,
         metavar="COVERAGE_JSON:MOUNT",
-        help="repeatable; e.g. (private path):/oltf",
+        help="repeatable; e.g. private-path-redacted:/oltf",
     )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(

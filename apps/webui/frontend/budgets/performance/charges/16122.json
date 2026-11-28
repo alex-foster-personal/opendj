@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 511481,
+  "measured_with_pr": 512094,
+  "sha": "64d612b1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16122 (PERFMODE-16122, Library and Player keep the master track): Gig builds its exit plan, reclaims a held engine and carries the track back (gig-carry.ts, gig-engine-park.ts). CI measured +613 B gzip over main (run 44283239820, frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the owner asked for the feature"
+}

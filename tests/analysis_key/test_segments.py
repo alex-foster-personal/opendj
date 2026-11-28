@@ -1,6 +1,6 @@
 """Key-change segmentation: bar-synchronous chroma, Viterbi, 8-bar floor.
 
-`(private path)` section 5, "Key changes": bar-synchronous chroma
+`private-path-redacted` section 5, "Key changes": bar-synchronous chroma
 on OWN downbeats, the shipping key producer's posterior as HMM emissions,
 HMM + Viterbi over bars, minimum 8-bar segments.
 
@@ -119,7 +119,9 @@ def test_a_transposition_puts_the_boundary_at_the_change_bar() -> None:
     """Spec section 8's mutation test, in the chroma domain."""
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
-    block = segments.segment_bars(chroma, grid, duration_s=64.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
     assert block.status == "ok"
     assert len(block.segments) == 2
     boundary = block.segments[1].start_bar
@@ -131,11 +133,16 @@ def test_a_transposition_puts_the_boundary_at_the_change_bar() -> None:
 def test_segment_from_log_emissions_matches_segment_bars() -> None:
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
-    direct = segments.segment_bars(chroma, grid, duration_s=64.0)
+    splits = frozenset({16})
+    direct = segments.segment_bars(chroma, grid, duration_s=64.0, split_bars=splits)
     correlations = profiles.correlation_matrix(chroma)
     log_emissions = segments._log_emissions(correlations)
     injected = segments.segment_from_log_emissions(
-        log_emissions, grid, duration_s=64.0, confidences=correlations
+        log_emissions,
+        grid,
+        duration_s=64.0,
+        confidences=correlations,
+        split_bars=splits,
     )
     assert direct.status == "ok" and injected.status == "ok"
     assert len(direct.segments) == len(injected.segments)
@@ -145,7 +152,9 @@ def test_segment_from_log_emissions_matches_segment_bars() -> None:
 def test_interior_starts_s_skips_track_start() -> None:
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
-    block = segments.segment_bars(chroma, grid, duration_s=64.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
     assert block.status == "ok"
     assert len(block.segments) == 2
     assert block.interior_starts_s() == (block.segments[1].start_s,)
@@ -158,7 +167,9 @@ def test_interior_starts_s_skips_track_start() -> None:
 def test_a_change_reports_the_key_at_the_end_of_the_track() -> None:
     grid = _grid(24)
     chroma = _bar_chroma(_keys((C_MAJOR, 12), (A_MINOR, 12)))
-    block = segments.segment_bars(chroma, grid, duration_s=48.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=48.0, split_bars=frozenset({12})
+    )
     assert block.status == "ok"
     assert block.segments[-1].key == A_MINOR
 
@@ -168,7 +179,9 @@ def test_segments_are_contiguous_and_meet_in_time() -> None:
     segments share a boundary exactly, they do not merely avoid overlapping."""
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
-    block = segments.segment_bars(chroma, grid, duration_s=64.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
     assert len(block.segments) > 1
     for previous, following in zip(block.segments, block.segments[1:], strict=False):
         assert following.start_bar == previous.end_bar
@@ -187,12 +200,60 @@ def test_a_short_island_is_merged_not_published() -> None:
 def test_two_real_changes_are_two_boundaries() -> None:
     grid = _grid(40)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 12), (A_MINOR, 12)))
-    block = segments.segment_bars(chroma, grid, duration_s=80.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=80.0, split_bars=frozenset({16, 28})
+    )
     assert block.status == "ok"
     assert len(block.segments) == 3
     assert [segment.key for segment in block.segments] == [
         C_MAJOR, F_SHARP_MAJOR, A_MINOR
     ]
+
+
+@pytest.mark.requirement("SEGMENTS-14839")
+def test_transposition_at_tempo_candidate_splits_within_one_bar() -> None:
+    """[if] transposition is at a tempo candidate bar [then] boundary within 1 bar, [else stop]."""
+    grid = _grid(32)
+    chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
+    boundary = block.segments[1].start_bar
+    assert abs(boundary - 16) <= 1
+
+
+@pytest.mark.requirement("SEGMENTS-14839")
+def test_empty_split_bars_prevent_blind_key_change() -> None:
+    """[if] split_bars is empty [then] a transposition yields one segment, [else stop]."""
+    grid = _grid(32)
+    chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
+    block = segments.segment_bars(chroma, grid, duration_s=64.0, split_bars=frozenset())
+    assert block.status == "ok"
+    assert len(block.segments) == 1
+
+
+@pytest.mark.requirement("SEGMENTS-14839")
+def test_short_candidate_split_is_merged_not_published() -> None:
+    """[if] a candidate would split shorter than 8 bars [then] one segment remains, [else stop]."""
+    grid = _grid(24)
+    chroma = _bar_chroma(_keys((C_MAJOR, 20), (F_SHARP_MAJOR, 4)))
+    block = segments.segment_bars(
+        chroma, grid, duration_s=48.0, split_bars=frozenset({20})
+    )
+    assert block.status == "ok"
+    assert len(block.segments) == 1
+
+
+@pytest.mark.requirement("SEGMENTS-14839")
+def test_segment_audio_missing_without_two_downbeats() -> None:
+    """[if] fewer than two own downbeats [then] segments missing no_own_downbeats, [else stop]."""
+    chroma = np.zeros((12, 8))
+    one_bar = [_beat(0.0, 1), _beat(0.5, 2), _beat(1.0, 3), _beat(1.5, 4)]
+    block = segments.segment_audio(
+        chroma, [0.0], one_bar, duration_s=2.0, split_bars=frozenset()
+    )
+    assert block.status == "missing"
+    assert block.reason == segments.REASON_NO_DOWNBEATS
 
 
 def test_too_few_bars_to_hold_one_segment_fails_with_a_reason() -> None:
@@ -247,7 +308,9 @@ def test_segment_bars_refuses_a_bar_count_that_disagrees_with_the_grid() -> None
 def test_block_to_payload_matches_the_contract_shape() -> None:
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (A_MINOR, 16)))
-    block = segments.segment_bars(chroma, grid, duration_s=64.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
     payload = block.to_payload()
     assert set(payload) == {"status", "reason", "segments"}
     assert payload["status"] == "ok"

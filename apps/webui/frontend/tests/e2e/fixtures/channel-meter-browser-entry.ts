@@ -44,7 +44,8 @@ const NEUTRAL_HOOKS: DeckChannelGraphHooks = {
 	trimStageGain: (trimKnob) => trimKnob * TRIM_MAX_GAIN,
 	colorFilterParamsForBuild: (_deck, value) => colorFxTargets('filter', value, false).filter,
 	colorFxChannelBuilt: () => {},
-	postFaderInsert: (_deck, fader) => fader
+	postFaderInsert: (_deck, fader) => fader,
+	faderGainFor: (position) => position
 };
 
 function xfGainFor(assign: CrossfaderAssign, x: number): number {
@@ -78,15 +79,26 @@ function neutralMixerState(fader: number): MixerState {
 		},
 		crossfader: 0.5,
 		master: 1,
+		audio_output_mode: 'internal',
 		booth: {
 			level: 0.5,
 			selected_output_device_id: null,
 			signal_mode: 'independent',
 			route: { state: 'default', selected: false }
 		},
+		mic: {
+			enabled: false,
+			level: 0.5,
+			state: 'off',
+			eq_high: 0.5,
+			eq_low: 0.5,
+			talkover: { enabled: false, mode: 'normal', level_db: -18, engaged: false }
+		},
 		headphones: {
 			mix: 0,
 			level: 0.5,
+			master_cue: false,
+			mono_split: false,
 			selected_output_device_id: null,
 			selected_master_output_device_id: null,
 			selected_input_device_id: null,
@@ -125,7 +137,8 @@ function neutralMixerState(fader: number): MixerState {
 			device_access: ioDeviceAccessNotChecked(),
 			supported: false,
 			active: false,
-			error: null
+			error: null,
+			routing_refusal: null
 		}
 	};
 }
@@ -203,6 +216,7 @@ async function readChannelMeterAtFaderGains(faderGains: number[]): Promise<{ rea
 		masterGain,
 		externalMerger: null,
 		routing: null,
+		eqVoicing: 'current',
 		cueSum,
 		xfGainFor,
 		onDeck: (deck, nodes, tap) => {
@@ -269,6 +283,7 @@ async function readChannelMeterFloorsOnNextObservation(): Promise<{
 		masterGain,
 		externalMerger: null,
 		routing: null,
+		eqVoicing: 'current',
 		cueSum,
 		xfGainFor,
 		onDeck: (deck, nodes, tap) => {

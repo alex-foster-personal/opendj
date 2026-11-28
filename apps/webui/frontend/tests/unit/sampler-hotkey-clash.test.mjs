@@ -162,11 +162,12 @@ test('PageUp and PageDown send sampler_set_page with a delta', () => {
 	assert.equal(holds.size, 0, 'paging holds no slot');
 });
 
-test('a digit on an empty tab is claimed with no command; asleep it is not claimed', () => {
-	/** [if] a digit hits an empty tab [then] it is claimed but sends nothing; with no edge awake it is left alone, [else stop]. */
+test('a digit on an empty tab is not claimed; asleep it is not claimed either', () => {
+	/** [if] a digit hits an empty tab, or no edge is awake [then] the sampler leaves the key to the hot cues, [else stop]. */
 	const holds = new Map();
+	// #14906: claiming it swallowed the deck hot cue digit while the pointer sat at an edge.
 	assert.deepEqual(keys.samplerKeyDown(press('4'), awake('L'), NO_SLOT, holds), {
-		claimed: true,
+		claimed: false,
 		command: null
 	});
 	assert.deepEqual(keys.samplerKeyDown(press('4'), ASLEEP, slotAt, holds), {

@@ -1,0 +1,9 @@
+{
+  "bytes": 4096,
+  "measured_main": 540054,
+  "measured_with_pr": 543754,
+  "sha": "f648466ba2",
+  "date": "Fri 20 Nov 2026",
+  "reason": "DIALQ-16568: click select with glow, Opt, Shift and Cmd+Opt queue, the target ghost, the beat countdown and the queued band on the waveform, on the mixer surface that draws them; CI measured +3700 B gzip over main (run on head f648466ba2, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

@@ -7,7 +7,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 /**
- * Play from USB, lane D ((private path) 4b "Frontend guards"):
+ * Play from USB, lane D (private-path-redacted 4b "Frontend guards"):
  * every per-track builder outside api-rb.ts/api.ts routes a stick id or makes
  * no request for it, the analysis-source confirmation loop exempts stick ids,
  * suggest-next leaves them out, and a failed stick load says what happened in

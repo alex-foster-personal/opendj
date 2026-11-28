@@ -5,6 +5,8 @@ import type { DeckId } from './deck-slots';
 
 export const FADER_GHOST_EPSILON = 0.01;
 export const FADER_IDLE_MS = 2000;
+/** Float slack for the idle comparison; far below any real frame interval. */
+const IDLE_TOLERANCE_MS = 1e-6;
 export const FADER_GUIDANCE_CYCLE_MS = 3000;
 export const FADER_ARROW_DOTTED_MIN_PX = 24;
 
@@ -51,7 +53,11 @@ export function shouldShowGuidanceAfterIdle(
 	thresholdMs = FADER_IDLE_MS
 ): boolean {
 	if (idleSince === null) return false;
-	return now - idleSince >= thresholdMs;
+	// A small tolerance, because callers schedule the check at exactly
+	// idleSince + thresholdMs, and with fractional performance.now() stamps
+	// (idleSince + t) - idleSince can come out one ulp under t (about 3% of
+	// stamps), which left the hint hidden until the next pointer tick.
+	return now - idleSince >= thresholdMs - IDLE_TOLERANCE_MS;
 }
 
 export function pointerDirectionTowardSoftware(
@@ -162,6 +168,16 @@ export function openGhost(deck: DeckId, anchor: number, software: number): void 
 	});
 }
 
+/** Registry/group motion has no pointer-to-track map. Keep the first anchor
+ * and its guidance deadline until the software value rejoins it. */
+export function onIndirectFaderAdjust(deck: DeckId, before: number, after: number): void {
+	if (_deck(deck).ghostValue !== null) {
+		clearGhostIfReconciled(deck, after);
+	} else if (!valuesReconciled(before, after)) {
+		openGhost(deck, before, after);
+	}
+}
+
 export function onWheelFaderAdjust(
 	deck: DeckId,
 	before: number,
@@ -169,7 +185,7 @@ export function onWheelFaderAdjust(
 	pointerOnFader: boolean
 ): void {
 	if (pointerOnFader) return;
-	openGhost(deck, before, after);
+	onIndirectFaderAdjust(deck, before, after);
 }
 
 export function onMidiFaderMove(deck: DeckId, software: number, lastUiValue: number): void {

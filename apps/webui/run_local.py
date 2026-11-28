@@ -18,10 +18,11 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-LOOPBACK_URL = re.compile(r"^http://127\.0\.0\.1:(\d+)$")
-
+from apps.shared.program_path import require_on_path
 from apps.webui.port_config import PROJECT_ROOT, PortConfigError, claim_ports
 from apps.webui.run_agentbox import FRONTEND_WAIT_SECONDS, _wait_http, http_status
+
+LOOPBACK_URL = re.compile(r"^http://127\.0\.0\.1:(\d+)$")
 
 
 def localhost_url(port: int) -> str:
@@ -31,10 +32,7 @@ def localhost_url(port: int) -> str:
 
 
 def just_bin() -> str:
-    found = shutil.which("just")
-    if found is None:
-        raise PortConfigError("just is not on PATH")
-    return found
+    return require_on_path("just", PortConfigError, "just is not on PATH")
 
 
 def service_command(service: str, *, repo: Path, just: str) -> str:
@@ -54,9 +52,7 @@ def service_command(service: str, *, repo: Path, just: str) -> str:
         )
     if service not in {"backend", "frontend"}:
         raise PortConfigError(f"unknown service {service!r}")
-    return (
-        f"cd {shlex.quote(str(repo))} && exec {shlex.quote(just)} webui-{service}"
-    )
+    return f"cd {shlex.quote(str(repo))} && exec {shlex.quote(just)} webui-{service}"
 
 
 def tmux_session_name(frontend_port: int) -> str:
@@ -136,9 +132,7 @@ def _spawn_tmux(session: str, backend_cmd: str, frontend_cmd: str) -> None:
     for argv in tmux_start_argv(session, backend_cmd, frontend_cmd):
         started = subprocess.run(argv, check=False, capture_output=True, text=True)
         if started.returncode != 0:
-            raise PortConfigError(
-                f"tmux failed: {started.stderr.strip() or started.stdout.strip()}"
-            )
+            raise PortConfigError(f"tmux failed: {started.stderr.strip() or started.stdout.strip()}")
     print(f"[OK] tmux new-session {session} (attach: tmux attach -t {session})")
 
 

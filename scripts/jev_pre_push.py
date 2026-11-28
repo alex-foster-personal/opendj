@@ -2,7 +2,7 @@
 
 the maintainer, Tue 3 Nov 2026: put "powerful subjective catches that prevent CI failures cheaply at the
 moment of ignoring a rule, probably the commit, vs IN a merge queue". The rubric is
-`(private path)`; its measured precision is in `(private path)`.
+`private-path-redacted`; its measured precision is in `private-path-redacted`.
 
     doppler run -p general -c dev_personal -- uv run --no-sync python -m scripts.jev_pre_push --advisory
     ... --pr 8429 --json out.json    # review a PR's diff instead of this branch (the eval path)
@@ -43,6 +43,8 @@ MODEL = os.environ.get("JEV_MODEL", "~typesafe/jev-latest")
 MAX_STATE_CHARS = 12000  # well under JEV's 32k-token context at 3.5 chars a token
 INPUTS = ("summary", "test", "hunk")
 REQUIREMENTS = ".planning/REQUIREMENTS.md"
+#: Requirement fragments (#11786): ``<ID>.md`` files here carry ids the same way; README.md does not.
+REQUIREMENT_FRAGMENTS = "private-path-redacted/"
 # A requirement bullet on an added line. Ids may carry a letter suffix (`OFFLOAD-8598b`, #8696).
 NEW_ID = re.compile(r"^\+\s*- (?:\[[ x]\] )?\*\*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+[a-z]*)\*\*")
 # Idioms that can swallow a failure. A pre-filter only: JEV judges whether the hunk masks one.
@@ -132,12 +134,22 @@ def load_rubric(path: Path) -> Rubric:
 # ----- pure: what the diff gives JEV -----
 
 
+def _holds_requirements(path: str) -> bool:
+    """REQUIREMENTS.md, or one ``requirements.d/<ID>.md`` fragment (not its README.md)."""
+    if path == REQUIREMENTS:
+        return True
+    if not path.startswith(REQUIREMENT_FRAGMENTS):
+        return False
+    name = path[len(REQUIREMENT_FRAGMENTS) :]
+    return "/" not in name and name.endswith(".md") and name != "README.md"
+
+
 def touched_requirement_ids(diff: str) -> set[str]:
-    """Ids on lines the diff adds to REQUIREMENTS.md: a new id, or an amended one (#8696)."""
+    """Ids on lines the diff adds to REQUIREMENTS.md or a fragment: a new id, or an amended one (#8696)."""
     return {
         m.group(1)
         for path, lines in _files(diff)
-        if path == REQUIREMENTS
+        if _holds_requirements(path)
         for line in lines
         if (m := NEW_ID.match(line))
     }

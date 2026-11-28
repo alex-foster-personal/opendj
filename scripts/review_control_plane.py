@@ -33,7 +33,7 @@ model, seat, or skipped values are likewise ambiguous and count for no harness.
 Claude's marker regex is imported from review_claude.py (same as Sol from review_sol).
 
 REVIEW-13 DEBT-ONLY CARRY (Thu 1 Oct 2026): a review counts at an earlier head when every
-commit since changed only `(private path)/<this-pr>.md`, the same rule review_coverage
+commit since changed only `private-path-redacted/<this-pr>.md`, the same rule review_coverage
 applies (`review_coverage_carry.is_debt_only_since`, imported, not copied). Without it each
 debt-log push reset REVIEW-13 to "(none)" and drew two fresh paid reviews (#4626: Sol
 re-raised the same logged P2s 8 times). Independence is unchanged: carried reviews are
@@ -140,10 +140,10 @@ CONTROL_PLANE_PATHS: tuple[str, ...] = (
     "scripts/sol_review.py",
     "scripts/claude_review.py",
     "scripts/codex_home.py",
-    "ops/fleet/kpi.sh",
+    "private-path-redacted",
     "scripts/oss_tip_rules.py",
-    "(private path)*",
-    "(private path)/*",
+    "private-path-redacted*",
+    "private-path-redacted/*",
     ".mcp.json",
     "AGENTS.md",
     "CLAUDE.md",
@@ -170,8 +170,8 @@ CONTROL_PLANE_PATHS: tuple[str, ...] = (
     "tests/scripts/test_review_submitted_state.py",
     "scripts/interpreter_contract.py",
     "scripts/provenance_*.py",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
     "apps/sync/usb/pioneer/fixture_resolver.py",
     "tests/testclient_host_allowlist.py",
     "tests/standalone/__init__.py",
@@ -189,7 +189,7 @@ CONTROL_PLANE_PATHS: tuple[str, ...] = (
     "tests/fixtures/github/review_pending_real.*",
     "conftest.py",
     "tests/conftest.py",
-    "(private path)",
+    "private-path-redacted",
     "tests/__init__.py",
     "tests/scripts/__init__.py",
     "pyproject.toml",
@@ -200,7 +200,7 @@ CONTROL_PLANE_PATHS: tuple[str, ...] = (
     "pytest.ini",
     "setup.cfg",
     "tox.ini",
-    "(private path)",
+    "private-path-redacted",
 )
 #: REVIEW-24: a control-plane file whose diff changes ONLY these declaration lines does
 #: not make the PR control plane. A PR registering its own tests in `pytest_scope` needs
@@ -227,7 +227,7 @@ AUTHOR_EXCLUDES: Mapping[str, frozenset[str]] = {
     "Codex": frozenset({"Codex", "Sol"}),
     "Cursor": frozenset({"Cursor"}),
     "Grok": frozenset({"Grok"}),
-    #: Hermes on bifrost-1 runs DeepSeek ((private path)), which backs no
+    #: Hermes on bifrost-1 runs DeepSeek (private-path-redacted), which backs no
     #: reviewer lane, so it excludes none; it still needs two independent reviews like any author.
     "Hermes": frozenset(),
 }
@@ -358,7 +358,7 @@ def append_author_trailer_owner_path(detail: str) -> str:
         "cherry-pick the commits onto a fresh branch from main, give that commit a harness "
         "trailer (`-Claude`/`-Codex`/`-Cursor`/`-Grok` on its own line in the final block, real "
         "newlines, never a literal `\\n`) and open a replacement PR, or ask CORE for a "
-        "force-push exception (see (private path))"
+        "force-push exception (see private-path-redacted)"
     )
 
 

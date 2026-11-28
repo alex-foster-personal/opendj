@@ -21,7 +21,7 @@ globalThis.location ??= { search: '' };
 const SSR_ENTRY = [
 	"export { default as OjTopBarButton } from '$lib/components/rb/OjTopBarButton.svelte';",
 	"export { default as AgentSidebarMount } from '$lib/components/assistant/AgentSidebarMount.svelte';",
-	"export { setOjSidebarOpen, toggleOjSidebar } from '$lib/assistant/oj-sidebar.svelte';",
+	"export { setOjSidebarOpen, setOjView, toggleOjSidebar } from '$lib/assistant/oj-sidebar.svelte';",
 	"export { fakeAssistantProbe } from '$lib/assistant/status-probe.svelte';",
 	"export { render } from 'svelte/server';"
 ].join('\n');
@@ -41,12 +41,10 @@ before(async () => {
 	});
 });
 
-test('if the assistant is unconfigured, unread, failing or the flag is off then no OJ button renders', () => {
-	assert.equal(rules.ojTopBarButtonVisible(true, { configured: true }, null), true);
-	assert.equal(rules.ojTopBarButtonVisible(true, { configured: false }, null), false);
-	assert.equal(rules.ojTopBarButtonVisible(true, null, null), false, 'still checking');
-	assert.equal(rules.ojTopBarButtonVisible(true, null, 'boom'), false, 'status read failed');
-	assert.equal(rules.ojTopBarButtonVisible(false, { configured: true }, null), false, 'flag off');
+/** NEWUSER #16209: a new user with no model set up must still find OJ, so the button follows the flag only. */
+test('if the OJ button hides while the assistant is unconfigured, unread or failing, or shows with the flag off, then broken', () => {
+	assert.equal(rules.ojTopBarButtonVisible(true), true);
+	assert.equal(rules.ojTopBarButtonVisible(false), false, 'flag off');
 });
 
 test('if a deck plays on /performance or reduced motion is on then the panel opens with no animation', () => {
@@ -81,16 +79,30 @@ test('if the performance query or the oj_toggle result hides the sidebar open st
 	const uninstall = perf.installPerformanceBrowserIpc();
 	try {
 		const before = perf.queryPerformanceState();
-		assert.deepEqual(before.oj, { open: false }, 'closed at start');
+		const idle = { busy: false, held: 0, unread: 0 };
+		const ojAt = (open, view) => ({
+			open,
+			view,
+			icon: null,
+			popover: null,
+			panel: { docked: false, width: null },
+			activity: idle,
+			conversation: null
+		});
+		assert.deepEqual(before.oj, ojAt(false, 'closed'), 'closed at start');
 		const opened = await perf.dispatchPerformanceCommand({ type: 'oj_toggle' });
-		assert.deepEqual(opened.oj, { open: true }, 'the oj_toggle result reads back open');
-		assert.deepEqual(perf.queryPerformanceState().oj, { open: true }, 'the query agrees');
+		assert.deepEqual(
+			opened.oj,
+			ojAt(true, 'popover'),
+			'the oj_toggle result reads back open, as the popover'
+		);
+		assert.deepEqual(perf.queryPerformanceState().oj, ojAt(true, 'popover'), 'the query agrees');
 		assert.doesNotThrow(
 			() => structuredClone(perf.queryPerformanceState().oj),
 			'cloneable over IPC'
 		);
 		const closed = await perf.dispatchPerformanceCommand({ type: 'oj_toggle' });
-		assert.deepEqual(closed.oj, { open: false }, 'a second toggle reads back closed');
+		assert.deepEqual(closed.oj, ojAt(false, 'icon'), 'a second toggle minimises OJ to his icon');
 	} finally {
 		if (perf.queryPerformanceState().oj.open)
 			await perf.dispatchPerformanceCommand({ type: 'oj_toggle' });
@@ -104,36 +116,57 @@ test('if oj_toggle stops reaching the shared sidebar state then broken', async (
 	assert.match(ipcSource, /command\.type === 'oj_toggle'\) \{\n\t\ttoggleOjSidebar\(\);/);
 });
 
-test('if the OJ button renders before the assistant reports configured, or ignores the open state, then broken', () => {
+test('if the OJ button hides before the assistant reports configured, or ignores the open state, then broken', () => {
 	const html = (props) =>
 		ssr.render(ssr.OjTopBarButton, { props: { ontoggle: () => {}, ...props } }).body;
 	const on = () => true;
 	ssr.setOjSidebarOpen(false);
 	ssr.fakeAssistantProbe.status = null;
 	ssr.fakeAssistantProbe.statusError = null;
-	assert.doesNotMatch(html({ isEnabled: on }), /oj-topbar-button/, 'still checking');
-	ssr.fakeAssistantProbe.status = { configured: true };
+	assert.match(html({ isEnabled: on }), /oj-topbar-button/, 'still checking');
+	ssr.fakeAssistantProbe.status = { configured: false };
+	assert.match(html({ isEnabled: on }), /oj-topbar-button/, 'no model set up (#16209)');
 	assert.doesNotMatch(html({ isEnabled: () => false }), /oj-topbar-button/, 'flag off');
+	ssr.fakeAssistantProbe.status = { configured: true };
 	const closed = html({ isEnabled: on });
 	assert.match(closed, /data-testid="oj-topbar-button"/);
-	assert.match(closed, /aria-label="Open OJ"/);
+	assert.match(closed, /aria-label="Toggle OJ chat"/);
+	assert.doesNotMatch(closed, /aria-label="Open OJ"/);
 	assert.match(closed, /aria-pressed="false"/);
 	ssr.setOjSidebarOpen(true);
 	const opened = html({ isEnabled: on });
-	assert.match(opened, /aria-label="Close OJ"/);
+	assert.match(opened, /aria-label="Toggle OJ chat"/);
 	assert.match(opened, /aria-pressed="true"/);
 	ssr.fakeAssistantProbe.statusError = 'boom';
-	assert.doesNotMatch(html({ isEnabled: on }), /oj-topbar-button/, 'status read failed');
+	assert.match(html({ isEnabled: on }), /oj-topbar-button/, 'status read failed');
 	ssr.setOjSidebarOpen(false);
+});
+
+test('OJ-15592: if the top bar OJ button stops drawing his face, or animates, then broken', () => {
+	ssr.setOjSidebarOpen(false);
+	ssr.fakeAssistantProbe.status = { configured: true };
+	ssr.fakeAssistantProbe.statusError = null;
+	const html = ssr.render(ssr.OjTopBarButton, {
+		props: { ontoggle: () => {}, isEnabled: () => true }
+	}).body;
+	assert.match(html, /aria-label="OJ"/);
+	assert.match(html, /class="mouth/);
+	assert.match(html, /class="oj-glass idle still/);
 });
 
 test('if the sidebar mount does not follow the shared open state then broken', () => {
 	const html = (enabled) =>
 		ssr.render(ssr.AgentSidebarMount, { props: { isEnabled: () => enabled } }).body;
-	ssr.setOjSidebarOpen(false);
-	assert.match(html(true), /aria-label="Open the assistant"/, 'closed: the edge tab shows');
+	ssr.setOjView('closed');
+	assert.equal(html(true).match(/aria-label="Open OJ"/g)?.length, 1, 'one root opener');
 	assert.doesNotMatch(html(false), /assistant-tab/, 'flag off: no tab');
 	ssr.toggleOjSidebar();
 	assert.doesNotMatch(html(true), /assistant-tab/, 'opened by the shared toggle: tab hides');
 	ssr.setOjSidebarOpen(false);
+	assert.doesNotMatch(
+		html(true),
+		/assistant-tab/,
+		'closed after opening: OJ stays as his icon, no tab'
+	);
+	ssr.setOjView('closed');
 });

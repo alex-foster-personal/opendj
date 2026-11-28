@@ -397,6 +397,7 @@ test('a handover the await chain started late still waits out the whole fade bef
 	assert.equal(port.decks[1].stable_id, null);
 });
 
+// requirement: RBPERFORMANCE-13960
 test('playing move releases sync before waitUntilContextSec: another deck can play during the held wait', async () => {
 	const waitGate = deferred();
 	const port = fakePort({ waitGate });

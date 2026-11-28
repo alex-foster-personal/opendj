@@ -1,7 +1,7 @@
 """Fast, scoped pre-PR gate: the commands a build factory runs before it opens a PR.
 
 The repository owns these commands; the factory only calls them (OPS-44, and
-(private path)). IDD's SSSF quality phase
+private-path-redacted). IDD's SSSF quality phase
 reads `[tool.sssf.quality]` in pyproject.toml, runs one block per call and reads the
 exit code. GitHub CI stays the authoritative gate. This is the cheap catch
 that runs first, on the files the change touched, in well under five minutes.
@@ -13,17 +13,20 @@ merge base with `--base`, minus the factory scaffolding stamped into the worktre
                on a rule whose count rose against the merge base, the same delta the
                quality ratchet scores, so pre-existing debt in a touched file is not the
                builder's to fix.
-    typecheck  svelte-check (`pnpm run check`) when a frontend file changed.
-    build      the frontend production build (`pnpm run build`) when a frontend file changed.
-    test       affected pytest modules (scripts/affected_tests.py, the static import graph),
-               the new-module registry guards when the change adds a `.py` file under apps/ or
-               scripts/ (scripts/ci_test_selection_rules.py `NEW_MODULE_REGISTRY_GUARDS`, the
-               rule CI's PR-head selection applies), plus any changed frontend unit test file.
-               Never the full suite.
+    typecheck  svelte-check and the React tsc (the two halves of `pnpm run check`), concurrently
+               and incrementally, when a frontend file changed. A fresh worktree starts from the
+               build info the last clean run on this host published, so only files whose content
+               differs, and what depends on their types, are checked again.
+    build      the frontend production build (`pnpm run build`), not minified, when a frontend
+               file changed.
+    test       the change-scoped pytest modules CI's selector picks, fitted to CI's cap
+               (scripts/pre_pr_selection.py; it names every set it leaves to CI), plus the
+               frontend unit files CI's selector reaches from the changed frontend files
+               (scripts/ci_frontend_unit_selection.py), capped. Never the full suite. A selection that cannot
+               be computed is FAIL, never an empty run.
 
 Exit codes: 0 PASS, 1 FAIL, 3 UNMEASURED. UNMEASURED covers a block with nothing to check in
-this change, a selection of zero tests, a selection over the time budget, and a tool that ran
-but could not produce a verdict. It is never a pass: a gate that selected nothing says so.
+this change, a selection of zero tests, and a tool that ran but could not produce a verdict. It is never a pass: a gate that selected nothing says so.
 
 Usage:
     uv run --extra dev python -m scripts.pre_pr_gate test [--base origin/main]
@@ -37,10 +40,14 @@ Requirements (statuses: ? todo, done, done+ran, done+ran+tests):
       [if] no test module reaches the change [then] exit 3 and say 0 tests selected [then ⛔️]
       [if] every selected test is skipped [then] exit 3, not 0 [then ⛔️]
       [if] a block has nothing to check [then] exit 3 naming why [then ⛔️]
-  - done+ran+tests: an added module runs the registry guards it must be classified in.
+  - done+ran+tests: the test block runs CI's change-scoped selection (issue #16876).
+      [if] the selector cannot answer [then] exit 1 naming why, pytest never starts [then ⛔️]
       [if] the change adds a .py file under apps/ or scripts/ [then] both registry guards are selected [then ⛔️]
-      [if] the change only modifies existing modules [then] neither registry guard is selected [then ⛔️]
-      [if] a new module is untracked, uncommitted or a rename target [then] it counts as added [then ⛔️]
+      [if] the log does not name every selected module [then] fail [then ⛔️]
+  - done+ran+tests: typecheck is incremental across worktrees (issue #16876).
+      [if] build info published under another lockfile is reused [then] fail [then ⛔️]
+      [if] a type error in either half [then] exit 1 [then ⛔️]
+      [if] a seeded run misses an error a cold run finds [then] fail [then ⛔️]
   - done+ran+tests: lint scores the delta, not the debt.
       [if] a touched file already had violations and gained none [then] PASS [then ⛔️]
       [if] a rule count rises in a changed file [then] FAIL naming the new finding [then ⛔️]
@@ -51,19 +58,26 @@ from __future__ import annotations
 
 import argparse
 import collections
+import concurrent.futures
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from scripts.affected_tests import UnresolvedPaths, affected_tests
-from scripts.ci_test_selection_rules import new_module_guards_for
+from scripts.ci_frontend_unit_selection import reverse_graph
+from scripts.ci_frontend_unit_selection import select as select_frontend_units
 
+GATE_STARTED = time.monotonic()
 REPO = Path(__file__).resolve().parents[1]
 # Self-hosted runner fixture root (ci/runner-toolset.yml item 10).
 _CI_FIXTURE_HOST = Path("/opt/mdt-fixtures")
@@ -83,10 +97,12 @@ class CFG:
     FRONTEND = "apps/webui/frontend"
     FRONTEND_UNIT_TEST = re.compile(r"^apps/webui/frontend/tests/unit/(slow/)?[^/]+\.test\.mjs$")
     RUFF_REQUIREMENTS = "ops/quality/requirements.txt"
-    DURATIONS_LEDGER = ".test_durations"
-    #: Ledger seconds (CI-runner speed) past which the affected selection is not run pre-PR.
-    #: Measured Sat 26 Sep 2026 on nucbox: see the ADR for the ratio behind this number.
-    PYTEST_BUDGET_LEDGER_SECONDS = 600.0
+    #: Unit test files per lane run. CI's whole suite is about 0.72 s a file on a loaded agentbox
+    #: (24 min, 2,003 files), so this is about 3 minutes of the block's 960 s.
+    FRONTEND_UNIT_CAP = 250
+    #: Seconds kept back from the factory's limit on the test block, so the gate itself reports
+    #: which tests were still running instead of the factory killing it with no names.
+    TEST_BLOCK_MARGIN_SECONDS = 45
     PYTEST_WORKERS = "4"
     PYTEST_TIMEOUT_SECONDS = "120"
     #: The pytest environment CI builds (ci.yml "Provision isolated Python test environment"),
@@ -96,6 +112,13 @@ class CFG:
     #: from the hash-pinned lock, which also carries modal and the observability extra.
     CI_PYTHON = "3.11"
     CI_LOCK = "pylock.ci.toml"
+    #: What a published typecheck state is valid for; any change starts cold. tsc itself rechecks
+    #: every source and declaration file by content hash, so these only cover the tools.
+    TYPECHECK_KEY_FILES = ("pnpm-lock.yaml", "svelte.config.js", "tsconfig.json", "tsconfig.react.json")
+    #: A change more files than this read, directly or not, does not replace the published state:
+    #: undoing its hub edit would recheck them all in the next worktree (hub 1833, leaf 179 files).
+    TYPECHECK_SEED_MAX_READERS = 400
+    TYPECHECK_CACHE_VARIABLE = "ODJ_PRE_PR_TYPECHECK_CACHE"
 
 
 @dataclass(frozen=True)
@@ -257,6 +280,28 @@ class Lint:
 # ----- frontend ------------------------------------------------------------------
 
 
+#: `pnpm run check` is these four commands in sequence, with svelte-check not incremental
+#: (private-path-redacted pins it). Here the last two run together.
+BIN = "node_modules/.bin"
+TYPECHECK_PREPARE = (
+    ("pnpm", "run", "ensure:worktree-node-modules"),
+    (f"{BIN}/svelte-kit", "sync"),
+)
+SVELTE_CHECK = (f"{BIN}/svelte-check", "--tsconfig", "./tsconfig.json", "--incremental", "--output", "human")
+REACT_CHECK = (f"{BIN}/tsc", "-p", "tsconfig.react.json")
+
+
+#: `pnpm run build` without its terser pass, which is 72% of the CPU (133 s against 37 s, Wed 25
+#: Nov 2026) and reads only text the bundler already accepted. CI builds the minified bundle.
+BUILD_PREPARE = (("pnpm", "run", "ensure:worktree-node-modules"),)
+BUILD = (f"{BIN}/vite", "build", "--minify=false")
+BUILD_OUTPUT = ("build", ".svelte-kit/output")
+
+
+#: CI's own runner for a list of unit test files.
+UNIT_FILES = ("pnpm", "test:unit:files")
+
+
 class Front:
     @staticmethod
     def root() -> Path:
@@ -282,9 +327,31 @@ class Front:
             return Verdict("UNMEASURED", "N/A: no changed frontend file to typecheck")
         if (blocked := Front.install()) is not None:
             return blocked
-        completed = _run(["pnpm", "run", "check"], cwd=Front.root())
-        _echo(completed)
-        return Front.read_svelte_check(completed.returncode, completed.stdout + completed.stderr)
+        for prepare in TYPECHECK_PREPARE:
+            completed = _run(list(prepare), cwd=Front.root())
+            if completed.returncode != 0:
+                _echo(completed)
+                return Verdict("UNMEASURED", f"`{' '.join(prepare)}` exited {completed.returncode}")
+        halves = (
+            TypecheckHalf("svelte", SVELTE_CHECK, ".svelte-kit/.svelte-check", "tsbuildinfo.json", Front.read_svelte_check),
+            TypecheckHalf("react", REACT_CHECK, "node_modules/.cache/tsc-react.tsbuildinfo", "", Front.read_tsc),
+        )
+        cache = typecheck_cache(Front.root())
+        for half in halves:
+            print(f"# typecheck {half.name}: {half.restore(Front.root(), cache)}")
+        sys.stdout.flush()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(halves)) as pool:
+            return combine(list(pool.map(lambda half: half.run(Front.root(), cache, changed), halves)))
+
+    @staticmethod
+    def read_tsc(returncode: int, output: str) -> Verdict:
+        """tsc prints nothing on success, so PASS is exit 0 alone; FAIL needs a named diagnostic."""
+        errors = len(re.findall(r"\berror TS\d+:", output))
+        if errors:
+            return Verdict("FAIL", f"React tsc found {errors} error(s)")
+        if returncode != 0:
+            return Verdict("UNMEASURED", f"React tsc exited {returncode} without a diagnostic")
+        return Verdict("PASS", "React tsc found 0 errors")
 
     @staticmethod
     def read_svelte_check(returncode: int, output: str) -> Verdict:
@@ -305,37 +372,52 @@ class Front:
             return Verdict("UNMEASURED", "N/A: no changed frontend file to build")
         if (blocked := Front.install()) is not None:
             return blocked
-        completed = _run(["pnpm", "run", "build"], cwd=Front.root())
+        for prepare in BUILD_PREPARE:
+            completed = _run(list(prepare), cwd=Front.root())
+            if completed.returncode != 0:
+                _echo(completed)
+                return Verdict("UNMEASURED", f"`{' '.join(prepare)}` exited {completed.returncode}")
+        completed = _run(list(BUILD), cwd=Front.root())
         _echo(completed)
         if completed.returncode != 0:
             return Verdict("FAIL", f"frontend build exited {completed.returncode}")
         if not (Front.root() / "build" / "index.html").is_file():
             return Verdict("UNMEASURED", "frontend build exited 0 but wrote no build/index.html")
+        # Not minified, so not the artifact the bundle budget tests measure when one is on disk.
+        for output in BUILD_OUTPUT:
+            shutil.rmtree(Front.root() / output)
         return Verdict("PASS", "frontend build wrote build/index.html")
 
     @staticmethod
     def unit_tests(files: list[str]) -> Verdict:
         if (blocked := Front.install()) is not None:
             return blocked
-        sync = _run(["pnpm", "exec", "svelte-kit", "sync"], cwd=Front.root())
-        if sync.returncode != 0:
-            _echo(sync)
-            return Verdict("UNMEASURED", f"svelte-kit sync exited {sync.returncode}")
         relative = [str(Path(f).relative_to(CFG.FRONTEND)) for f in files]
-        completed = _run(
-            [
-                "node",
-                "--test",
-                "--test-reporter=tap",
-                "--experimental-strip-types",
-                "--test-concurrency=4",
-                "--test-timeout=120000",
-                *relative,
-            ],
-            cwd=Front.root(),
-        )
+        completed = _run([*UNIT_FILES, *relative], cwd=Front.root())
         _echo(completed)
         return Front.read_node_tap(completed.returncode, completed.stdout, len(files))
+
+    @staticmethod
+    def select_units(changed: list[str]) -> UnitSelection | Verdict:
+        """The unit test files CI's frontend selector picks, nearest the change first up to the cap.
+
+        Only frontend paths are asked about, so a Python-only change runs none; CI boots the
+        real daemon for those. A selector that raises is FAIL, never an empty selection.
+        """
+        frontend = _frontend(changed)
+        if not frontend:
+            return UnitSelection((), 0, "no frontend file changed")
+        try:
+            picked = select_frontend_units(Front.root(), frontend)
+            readers = reverse_graph(Front.root().resolve())
+        except (OSError, RuntimeError, ValueError) as error:
+            return Verdict("FAIL", f"the frontend unit selection could not be computed: {error!r}")
+        direct = {reader for path in frontend for reader in readers.get((REPO / path).resolve(), ())}
+        own = set(_existing([p for p in changed if CFG.FRONTEND_UNIT_TEST.match(p)]))
+        chosen = own | {f"{CFG.FRONTEND}/{test}" for test in picked.tests}
+        ranked = sorted(chosen, key=lambda p: (p not in own, (REPO / p).resolve() not in direct, p))
+        kept = tuple(ranked[: CFG.FRONTEND_UNIT_CAP])
+        return UnitSelection(kept, len(ranked) - len(kept), f"mode={picked.mode}: {picked.reason}")
 
     @staticmethod
     def read_node_tap(returncode: int, stdout: str, files: int) -> Verdict:
@@ -353,7 +435,140 @@ class Front:
             )
         if not tally["pass"]:
             return Verdict("UNMEASURED", f"frontend unit: 0 passed in {files} file(s)")
-        return Verdict("PASS", f"frontend unit: {tally['pass']} passed in {files} changed file(s)")
+        return Verdict("PASS", f"frontend unit: {tally['pass']} passed in {files} file(s)")
+
+
+@dataclass(frozen=True)
+class UnitSelection:
+    files: tuple[str, ...]
+    left_to_ci: int
+    reason: str
+
+
+def typecheck_cache(frontend: Path) -> Path:
+    """Where this host keeps build info for this toolchain (CFG.TYPECHECK_KEY_FILES)."""
+    home = os.environ.get(CFG.TYPECHECK_CACHE_VARIABLE)
+    base = Path(home) if home else Path.home() / ".cache" / "odj-pre-pr-gate" / "typecheck"
+    digest = hashlib.sha256()
+    for name in CFG.TYPECHECK_KEY_FILES:
+        digest.update(name.encode() + b"\0" + (frontend / name).read_bytes() + b"\0")
+    return base / digest.hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class TypecheckHalf:
+    """One half of `pnpm run check`, and the build info it carries from one lane worktree to the next.
+
+    Build info is a speed cache, never a verdict: the checkers re-hash every file against it, so
+    a stale copy costs a longer check, not a missed error. Only a clean half publishes, each on
+    its own, so one half killed at the block's deadline does not cost the other its state.
+    """
+
+    name: str
+    argv: tuple[str, ...]
+    state: str
+    #: The file inside `state` the checker writes last; empty when `state` is itself that file.
+    marker: str
+    read: Callable[[int, str], Verdict]
+
+    def current(self, cache: Path) -> Path:
+        return cache / f"{self.name}-current.txt"
+
+    def published_state(self, cache: Path) -> Path:
+        holder = self.current(cache).read_text(encoding="utf-8").strip()
+        if not re.fullmatch(re.escape(self.name) + r"-state-[A-Za-z0-9_-]+", holder):
+            raise ValueError("invalid cache holder basename")
+        return self.complete_state(cache / holder / "state")
+
+    def complete_state(self, state: Path) -> Path:
+        if not (state / self.marker).is_file():
+            raise FileNotFoundError("cache state is incomplete or missing")
+        return state
+
+    def run(self, frontend: Path, cache: Path, changed: list[str]) -> Verdict:
+        completed = _run(list(self.argv), cwd=frontend)
+        _echo(completed)
+        verdict = self.read(completed.returncode, completed.stdout + completed.stderr)
+        if verdict.status == "PASS":
+            try:
+                if not self.current(cache).exists() or is_seed_worthy(frontend, changed):
+                    self.publish(frontend, cache)
+            except OSError as error:
+                print(f"# typecheck {self.name}: cache publication unavailable: {error}")
+        return verdict
+
+    def restore(self, frontend: Path, cache: Path) -> str:
+        """Read one regular pointer and seed unfinished state; optional I/O failures run cold."""
+        target = frontend / self.state
+        copying = False
+        try:
+            if (target / self.marker).is_file():
+                return "incremental on this worktree's own earlier run"
+            if target.is_dir():
+                shutil.rmtree(target)  # a killed run: the marker is written last
+            # Read once: replacing the pointer during the copy cannot change this source.
+            source = self.published_state(cache)
+            copying = True
+            _copy(source, target)
+            self.complete_state(target)
+        except (OSError, UnicodeError, ValueError) as error:
+            if copying:
+                try:
+                    (target / self.marker).unlink(missing_ok=True)
+                    if target.is_dir():
+                        shutil.rmtree(target)
+                except OSError as cleanup_error:
+                    print(f"# typecheck {self.name}: partial cache cleanup unavailable: {cleanup_error}")
+            return f"cold, cache unavailable: {error}"
+        return f"seeded from {source}"
+
+    def publish(self, frontend: Path, cache: Path) -> None:
+        """Atomically replace a regular pointer, retaining two older states for readers."""
+        cache.mkdir(parents=True, exist_ok=True)
+        holder = Path(tempfile.mkdtemp(prefix=f"{self.name}-state-", dir=cache))
+        pointer = cache / f"{holder.name}.txt"
+        published = False
+        try:
+            _copy(frontend / self.state, holder / "state")
+            self.complete_state(holder / "state")
+            with pointer.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(holder.name + "\n")
+            pointer.replace(self.current(cache))
+            published = True
+            states = sorted(
+                (path for path in cache.glob(f"{self.name}-state-*/") if path != holder),
+                key=lambda path: path.stat().st_mtime,
+            )
+            for old in states[:-2]:
+                shutil.rmtree(old)
+        finally:
+            try:
+                pointer.unlink(missing_ok=True)
+                if not published:
+                    shutil.rmtree(holder)
+            except OSError as error:
+                print(f"# typecheck {self.name}: cache cleanup unavailable: {error}")
+
+
+def is_seed_worthy(frontend: Path, changed: list[str]) -> bool:
+    """Whether few enough files read this change for its state to be a good start elsewhere."""
+    readers = reverse_graph(frontend.resolve())
+    queue = [(frontend / path.removeprefix(CFG.FRONTEND + "/")).resolve() for path in _frontend(changed)]
+    reached: set[Path] = set()
+    while queue:
+        node = queue.pop()
+        if node not in reached:
+            reached.add(node)
+            queue.extend(readers.get(node, ()))
+    return len(reached) <= CFG.TYPECHECK_SEED_MAX_READERS
+
+
+def _copy(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source.is_dir():
+        shutil.copytree(source, target)
+    else:
+        shutil.copy2(source, target)
 
 
 # ----- test ----------------------------------------------------------------------
@@ -361,22 +576,9 @@ class Front:
 
 class Tests:
     @staticmethod
-    def venv_python() -> Path:
-        return REPO / ".venv" / "bin" / "python"
-
-    @staticmethod
-    def ledger_estimate(selection: list[str], ledger: dict[str, float]) -> tuple[float, list[str]]:
-        """CI-recorded seconds for the selected modules, and the modules the ledger lacks.
-
-        An unrecorded module (typically one the change adds) counts 0s and is NOT a reason to
-        skip it: the budget only keeps a pre-PR run short, and each test is still bounded by
-        PYTEST_TIMEOUT_SECONDS. The caller prints the unrecorded list, so the estimate always
-        names what it could not measure.
-        """
-        chosen = set(selection)
-        seconds = sum(s for node, s in ledger.items() if node.split("::", 1)[0] in chosen)
-        recorded = {node.split("::", 1)[0] for node in ledger}
-        return seconds, sorted(chosen - recorded)
+    def venv_python(platform: str | None = None) -> Path:
+        layout = ("Scripts", "python.exe") if (platform or os.name) == "nt" else ("bin", "python")
+        return REPO.joinpath(".venv", *layout)
 
     @staticmethod
     def provision_argv() -> list[str]:
@@ -400,27 +602,11 @@ class Tests:
     def pytest(selection: list[str]) -> Verdict:
         _bootstrap_mux_fixture_host()
         _bootstrap_ci_test_env()
-        ledger = json.loads((REPO / CFG.DURATIONS_LEDGER).read_text(encoding="utf-8"))
-        estimate, unrecorded = Tests.ledger_estimate(selection, ledger)
-        print(
-            f"# budget: {estimate:.0f}s recorded for {len(selection) - len(unrecorded)} of "
-            f"{len(selection)} module(s); {len(unrecorded)} unrecorded, counted as 0s: "
-            f"{' '.join(unrecorded) or '-'}"
-        )
-        if estimate > CFG.PYTEST_BUDGET_LEDGER_SECONDS:
-            return Verdict(
-                "UNMEASURED",
-                f"pytest: {len(selection)} affected module(s) record {estimate:.0f}s in "
-                f"{CFG.DURATIONS_LEDGER}, over the {CFG.PYTEST_BUDGET_LEDGER_SECONDS:.0f}s "
-                "pre-PR budget; CI runs them",
-            )
-        if (blocked := Tests.provision()) is not None:
-            return blocked
         argv = [
             str(Tests.venv_python()),
             "-m",
             "pytest",
-            "-q",
+            "-v",
             "-p",
             "no:cacheprovider",
             "--timeout",
@@ -428,9 +614,49 @@ class Tests:
         ]
         if len(selection) > 1:
             argv += ["-n", CFG.PYTEST_WORKERS, "--dist", "loadfile"]
-        completed = _run([*argv, *selection])
-        _echo(completed)
-        return Tests.read_pytest(completed.returncode, completed.stdout, len(selection))
+        left = Tests.seconds_left()
+        with tempfile.TemporaryFile(mode="w+") as log:
+            child = subprocess.Popen(
+                [*argv, *selection], cwd=REPO, stdout=log, stderr=subprocess.STDOUT,
+                text=True, start_new_session=True,
+            )  # fmt: skip
+            try:
+                returncode: int | None = child.wait(timeout=left)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, 9)
+                child.wait()
+                returncode = None
+            log.seek(0)
+            output = log.read()
+        sys.stdout.write("".join(Tests.quiet_lines(output)))
+        if returncode is None:
+            return Tests.read_unfinished(output, selection, left)
+        return Tests.read_pytest(returncode, output, len(selection))
+
+    @staticmethod
+    def seconds_left() -> float:
+        """What the factory's limit on the test block leaves, less the margin, from the gate's start."""
+        declared = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+        limit = declared["tool"]["sssf"]["quality"]["blocks"]["test"]["timeout_seconds"]
+        return limit - CFG.TEST_BLOCK_MARGIN_SECONDS - (time.monotonic() - GATE_STARTED)
+
+    @staticmethod
+    def quiet_lines(output: str) -> list[str]:
+        """The verbose log without its one-line passes and skips; failures and the summary stay."""
+        return [line for line in output.splitlines(keepends=True) if not re.search(r" (PASSED|SKIPPED) ", line)]
+
+    @staticmethod
+    def read_unfinished(output: str, selection: list[str], seconds: float) -> Verdict:
+        """FAIL naming what had failed (a per-test timeout too) and the modules that never finished."""
+        failed = sorted(set(re.findall(r"\b(?:FAILED|ERROR) (\S+::\S+)", output)))
+        reported = set(re.findall(r"\b(?:PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS) ([^\s:]+)::", output))
+        unfinished = [module for module in selection if module not in reported]
+        return Verdict(
+            "FAIL",
+            f"pytest did not finish within {seconds:.0f}s, the block's limit less its margin; "
+            f"{len(failed)} test(s) failed or timed out: {' '.join(failed) or '-'}; "
+            f"{len(unfinished)} module(s) reported nothing: {' '.join(unfinished) or '-'}",
+        )
 
     @staticmethod
     def read_pytest(returncode: int, stdout: str, modules: int) -> Verdict:
@@ -448,37 +674,56 @@ class Tests:
         return Verdict("PASS", f"pytest: {summary} across {modules} affected module(s)")
 
     @staticmethod
-    def selection(changed: list[str], added: list[str]) -> list[str]:
-        """Affected modules plus the registry guards an added module feeds; UnresolvedPaths propagates."""
-        python_changed = _python(changed)
-        affected = affected_tests(python_changed, root=REPO) if python_changed else []
-        guards = [guard.module for guard in new_module_guards_for(added)]
-        return sorted({*affected, *guards})
+    def select(changed: list[str], added: list[str], merge_base: str) -> dict | Verdict:
+        """CI's change-scoped selection (scripts/pre_pr_selection.py), or the FAIL that says why not."""
+        argv = [str(Tests.venv_python()), "-m", "scripts.pre_pr_selection", "--base", merge_base]
+        completed = _run(argv, stdin=json.dumps({"changed": changed, "added": added}))
+        sys.stderr.write(completed.stderr)
+        try:
+            selected = json.loads(completed.stdout) if completed.returncode == 0 else None
+        except json.JSONDecodeError:
+            selected = None
+        if not isinstance(selected, dict):
+            last = (completed.stderr.strip().splitlines() or ["no output"])[-1]
+            return Verdict("FAIL", f"the test selection could not be computed (exit {completed.returncode}): {last}")
+        return selected
 
     @staticmethod
-    def run(changed: list[str], added: list[str]) -> Verdict:
-        python_changed = _python(changed)
-        try:
-            selection = Tests.selection(changed, added)
-        except UnresolvedPaths as unresolved:
-            return Verdict(
-                "UNMEASURED",
-                f"affected tests unknown: {len(unresolved.paths)} changed Python path(s) are not "
-                f"modules in the import graph: {', '.join(unresolved.paths)}",
-            )
-        frontend_tests = _existing([p for p in changed if CFG.FRONTEND_UNIT_TEST.match(p)])
-        if not selection and not frontend_tests:
-            return Verdict(
-                "UNMEASURED",
-                f"0 tests selected: {len(python_changed)} changed Python file(s) reach no test "
-                "module and no frontend unit test file changed",
-            )
-        print(f"# selected: {len(selection)} pytest module(s), {len(frontend_tests)} frontend unit")
+    def report(selected: dict, units: UnitSelection) -> None:
+        """The log names every module it runs and counts every set it leaves to CI."""
+        print(
+            f"# selected: {len(selected['selected_modules'])} pytest module(s), {len(units.files)} frontend unit; "
+            f"{selected['planned_seconds']:.0f}s planned, {len(selected['unpriced'])} unrecorded at CI's price"
+        )
+        for module in [*selected["selected_modules"], *units.files]:
+            print(f"#   run {module}")
+        print(
+            f"# left to CI: {len(selected['guards_left_to_ci'])} whole-tree guard(s), "
+            f"{len(selected['weak_left_to_ci'])} weakly linked, {len(selected['dropped_by_cap'])} past the cap, "
+            f"{units.left_to_ci} frontend unit file(s) past the cap"
+        )
+        print(f"# frontend unit: {units.reason}")
+        if selected["not_narrowed"]:
+            print(f"# CI cannot narrow this change: {selected['not_narrowed']}")
+
+    @staticmethod
+    def run(changed: list[str], added: list[str], merge_base: str) -> Verdict:
+        if (blocked := Tests.provision()) is not None:
+            return blocked
+        selected = Tests.select(changed, added, merge_base)
+        if isinstance(selected, Verdict):
+            return selected
+        units = Front.select_units(changed)
+        if isinstance(units, Verdict):
+            return units
+        Tests.report(selected, units)
+        if not selected["selected_modules"] and not units.files:
+            return Verdict("UNMEASURED", f"{selected['empty_reason']}; frontend unit: {units.reason}")
         verdicts = []
-        if selection:
-            verdicts.append(Tests.pytest(selection))
-        if frontend_tests:
-            verdicts.append(Front.unit_tests(frontend_tests))
+        if selected["selected_modules"]:
+            verdicts.append(Tests.pytest(selected["selected_modules"]))
+        if units.files:
+            verdicts.append(Front.unit_tests(list(units.files)))
         return combine(verdicts)
 
 
@@ -497,7 +742,7 @@ BLOCKS: dict[str, Callable[[list[str], str], Verdict]] = {
     "lint": Lint.run,
     "typecheck": lambda changed, _merge_base: Front.typecheck(changed),
     "build": lambda changed, _merge_base: Front.build(changed),
-    "test": lambda changed, merge_base: Tests.run(changed, added_paths(merge_base)),
+    "test": lambda changed, merge_base: Tests.run(changed, added_paths(merge_base), merge_base),
 }
 
 

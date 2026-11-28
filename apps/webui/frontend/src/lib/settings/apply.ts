@@ -5,6 +5,9 @@
 import { parseWaveHeight } from '$lib/rb/wave-height';
 import { parseWaveformDesignPref } from '$lib/rb/waveform-design';
 import { reportSettingSaveError } from '$lib/settings/setting-save-errors';
+import { setTailDuckDepthDb, tailDuckDepthDb } from '$lib/rb/tail-duck-prefs';
+import { bassClash, setBassClashAutoDuck } from '$lib/rb/bass-clash-runtime.svelte';
+import { TAIL_DUCK_MAX_DB } from '$lib/rb/tail-duck';
 import {
 	artThumbnailsAvailable,
 	setSidebarArt,
@@ -21,6 +24,7 @@ import { parseWavePlayheadMode, parseWaveZoom } from '$lib/rb/wave-zoom';
 import { parseSpeakerAutoRecover, SPEAKER_AUTO_RECOVER_PREFS } from '$lib/rb/speaker-link-prefs';
 import { isKeymapPresetId } from '$lib/keyboard/presets/index';
 import { parseTempoLaneScale } from '$lib/rb/tempo-lane-prefs';
+import { isStemRowMode } from '$lib/rb/stem-row-mode';
 import { requireWaveGridLines } from '$lib/rb/wave-grid-lines';
 import {
 	requireSectionsMainStyle,
@@ -34,8 +38,15 @@ import {
 	setAutoPlayMaximizeReach,
 	setAutoSyncDestination,
 	setBeatSyncMax,
+	setMasterMono,
+	setEqVoicing,
+	setMasterAttenuatorDb,
+	setTrimRangeDb,
+	setMicTalkover,
 	setDeckDefaultQuantize,
 	setDeckNeedleLock,
+	setAutoCueLevel,
+	setHotCueAutoLoad,
 	setPreviewBeatSync,
 	clearConfirmPref,
 	setConfirmPref,
@@ -46,6 +57,8 @@ import {
 	setDeckLeftMirror,
 	setPlaylistTreeView,
 	setCrossfadeCurve,
+	setChannelFaderCurve,
+	setMixerMode,
 	setHideBrokenLinks,
 	setHideTodoSettings,
 	setHorizontalWheelKnob,
@@ -55,13 +68,17 @@ import {
 	setPinVisibleDays,
 	setReduceMotion,
 	setShowStems,
+	setStemRowMode,
 	setWaveStemFollow,
 	setWaveEqReflect,
 	setMixerStems,
 	setMixerPlacement,
 	isMixerPlacement,
+	setSamplerRevealPref,
+	isSamplerReveal,
 	setDeckHoverLink,
 	setCompactDecks,
+	setStartMenuSkip,
 	setShowSections,
 	setSectionsMainStyle,
 	setSectionsStickyTitle,
@@ -74,6 +91,8 @@ import {
 	setAutoAnalyzeKey,
 	setAutoAnalyzeSections,
 	setAutoAnalyzeVocals,
+	setAnalysisBpmRange,
+	setAnalysisGridMode,
 	setDeckNumberArt,
 	requireDeckNumberArt,
 	setSpeakerAutoRecover,
@@ -84,6 +103,8 @@ import {
 	setShowMemoryCueMarkers,
 	setShowLoopMarkers,
 	setShowVocalLane,
+	setWaveClickBeats,
+	setWaveClickPhrases,
 	setWaveGridLines,
 	setWaveformDesign,
 	setWaveHeight,
@@ -129,6 +150,7 @@ import {
 } from '$lib/rb/prefs.svelte';
 import { isKeyNotation, KEY_NOTATIONS } from '$lib/rb/key-notation';
 import {
+	rustCommandUnsupported,
 	setStoredEngineChoice,
 	storedEngineChoice,
 	type EngineChoice
@@ -161,8 +183,11 @@ import { AUTO_GAIN_TARGET_MAX_LUFS, AUTO_GAIN_TARGET_MIN_LUFS } from '$lib/rb/au
 import { dropModePrefFromSetting, dropModeSettingValue } from './confirm-drop-mode';
 import { isVariantSettingId, type VariantSettingId } from '$lib/settings/variant-setting';
 import { readVariant, setVariant } from '$lib/rb/prefs.svelte';
+import { requireAnalysisBpmRange, requireAnalysisGridMode } from '$lib/rb/analysis-choice-prefs';
 
 import { reportMidiLoadFailure } from './midi-load-failure-reporter';
+import { faderStartEnabled, setFaderStart } from '$lib/rb/fader-start.svelte';
+import type { DeckId } from '$lib/rb/deck-id';
 
 export { setMidiLoadFailureReporter } from './midi-load-failure-reporter';
 
@@ -196,8 +221,16 @@ export const ALLOWED_SETTING_KEYS = [
 	'key_notation',
 	'keyboard_preset',
 	'beat_sync_max',
+	'master_mono',
+	'eq_voicing',
+	'master_attenuator_db',
+	'trim_range_db',
+	'mic_talkover_mode',
+	'mic_talkover_level_db',
 	'deck_default_quantize',
 	'deck_needle_lock',
+	'deck_autocue_level',
+	'hot_cue_auto_load',
 	'preview_beat_sync',
 	'auto_play_enabled',
 	'auto_play_enforce_order',
@@ -222,10 +255,12 @@ export const ALLOWED_SETTING_KEYS = [
 	'technically_working_animate',
 	'jog_radial_waveform',
 	'show_stems',
+	'stem_row_mode',
 	'wave_stem_follow',
 	'reduce_motion',
 	'deck_hover_link',
 	'compact_decks',
+	'start_menu_skip',
 	'show_sections',
 	'sections_main_style',
 	'sections_sticky_title',
@@ -238,11 +273,15 @@ export const ALLOWED_SETTING_KEYS = [
 	'auto_analyze_key',
 	'auto_analyze_sections',
 	'auto_analyze_vocals',
+	'analysis_bpm_range',
+	'analysis_grid_mode',
 	'deck_number_art',
 	'speaker_auto_recover',
 	'show_tempo_lane',
 	'tempo_lane_scale',
 	'show_vocal_lane',
+	'wave_click_beats',
+	'wave_click_phrases',
 	'wave_height',
 	'wave_grid_lines',
 	'show_hot_cue_markers',
@@ -259,6 +298,7 @@ export const ALLOWED_SETTING_KEYS = [
 	'deck_layout',
 	'mixer_stems',
 	'mixer_placement',
+	'sampler_reveal',
 	'deck_layout_animate',
 	'deck_layout_duration_ms',
 	'deck_right_mirror',
@@ -268,6 +308,10 @@ export const ALLOWED_SETTING_KEYS = [
 	'auto_sync.rekordbox',
 	'auto_sync.djay',
 	'auto_sync.open_dj',
+	'fader_start.1',
+	'fader_start.2',
+	'fader_start.3',
+	'fader_start.4',
 	'confirm.delete_playlist',
 	'confirm.dblclick_load_play',
 	'confirm.playlist_drop_mode',
@@ -281,12 +325,16 @@ export const ALLOWED_SETTING_KEYS = [
 	'layout_override.library',
 	'layout_variant.library_first',
 	'crossfade_curve',
+	'channel_fader_curve',
+	'mixer_mode',
 	'horizontal_wheel_knob',
 	'perf_tier',
 	'app_posture',
 	'rb.midi_enabled',
 	'auto_gain.enabled',
 	'auto_gain.target_lufs',
+	'fx.tail_duck_db',
+	'bass_clash_auto_duck',
 	'gig_helper',
 	'usb_toast_enabled',
 	'usb_auto_open_panel',
@@ -305,6 +353,13 @@ export function isKnownSettingKey(key: string): key is AllowedSettingKey | Varia
 
 export type SettingValue = boolean | string;
 
+/** Resolves once ui-prefs disk writes queued by applySettingChange have settled. */
+export async function awaitSettingPersist(): Promise<void> {
+	await syncDiskPrefs.awaitIdle();
+}
+
+export type SettingChangePersist = void | Promise<void>;
+
 /** Why a setting's shown value is not the saved one right now, or null.
  * The overlay prints it under the row instead of passing a fallback off as read. */
 export function settingUnavailable(key: string): string | null {
@@ -313,7 +368,17 @@ export function settingUnavailable(key: string): string | null {
 			? null
 			: 'Playlist art is turned off by the library.art_thumbnails flag.';
 	}
-	if (key !== 'auto_gain.enabled' && key !== 'auto_gain.target_lufs') return null;
+	if (key === 'fx.tail_duck_db' && storedEngineChoice() === 'rust' && tailDuckDepthDb() > 0) {
+		return 'Tail duck is Web Audio only in Rust engine preview.';
+	}
+	// Issue #16037: the master mono and attenuator stages are Web Audio graph nodes.
+	if (key === 'master_mono' && rustCommandUnsupported('master_mono')) {
+		return 'Master output mono is Web Audio only in Rust engine preview.';
+	}
+	if (key === 'master_attenuator_db' && rustCommandUnsupported('master_attenuator')) {
+		return 'Master attenuator is Web Audio only in Rust engine preview.';
+	}
+	if (key !== 'auto_gain.enabled' && key !== 'auto_gain.target_lufs' && key !== 'fx.tail_duck_db') return null;
 	const why = autoGainPrefsUnavailable();
 	return why === null ? null : `Auto gain settings ${why}.`;
 }
@@ -328,8 +393,16 @@ const _LIBRARY_UI_PREF_KEYS = [
 	'library_density',
 	'key_notation',
 	'beat_sync_max',
+	'master_mono',
+	'eq_voicing',
+	'master_attenuator_db',
+	'trim_range_db',
+	'mic_talkover_mode',
+	'mic_talkover_level_db',
 	'deck_default_quantize',
 	'deck_needle_lock',
+	'deck_autocue_level',
+	'hot_cue_auto_load',
 	'preview_beat_sync',
 	'auto_play_enabled',
 	'auto_play_enforce_order',
@@ -369,10 +442,26 @@ function _readLibraryUiPref(key: _LibraryUiPrefKey): SettingValue {
 			return uiPrefs.key_notation;
 		case 'beat_sync_max':
 			return uiPrefs.beat_sync_max;
+		case 'master_mono':
+			return uiPrefs.master_mono;
+		case 'eq_voicing':
+			return uiPrefs.eq_voicing;
+		case 'master_attenuator_db':
+			return String(uiPrefs.master_attenuator_db);
+		case 'trim_range_db':
+			return String(uiPrefs.trim_range_db);
+		case 'mic_talkover_mode':
+			return uiPrefs.mic_talkover_mode;
+		case 'mic_talkover_level_db':
+			return String(uiPrefs.mic_talkover_level_db);
 		case 'deck_default_quantize':
 			return uiPrefs.deck_default_quantize;
 		case 'deck_needle_lock':
 			return uiPrefs.deck_needle_lock;
+		case 'deck_autocue_level':
+			return uiPrefs.deck_autocue_level;
+		case 'hot_cue_auto_load':
+			return uiPrefs.hot_cue_auto_load;
 		case 'auto_play_enabled':
 			return uiPrefs.auto_play_enabled;
 		case 'auto_play_enforce_order':
@@ -422,7 +511,9 @@ const _ANALYSIS_AUTO_PREF_KEYS = [
 	'auto_analyze_grid',
 	'auto_analyze_key',
 	'auto_analyze_sections',
-	'auto_analyze_vocals'
+	'auto_analyze_vocals',
+	'analysis_bpm_range',
+	'analysis_grid_mode'
 ] as const satisfies readonly AllowedSettingKey[];
 
 type _AnalysisAutoPrefKey = (typeof _ANALYSIS_AUTO_PREF_KEYS)[number];
@@ -441,6 +532,10 @@ function _readAnalysisAutoPref(key: _AnalysisAutoPrefKey): SettingValue {
 			return uiPrefs.auto_analyze_sections;
 		case 'auto_analyze_vocals':
 			return uiPrefs.auto_analyze_vocals;
+		case 'analysis_bpm_range':
+			return uiPrefs.analysis_bpm_range;
+		case 'analysis_grid_mode':
+			return uiPrefs.analysis_grid_mode;
 		default: {
 			const _exhaustive: never = key;
 			return _unhandledSettingKey(_exhaustive);
@@ -451,10 +546,12 @@ function _readAnalysisAutoPref(key: _AnalysisAutoPrefKey): SettingValue {
 const _APPEARANCE_AND_DECK_UI_PREF_KEYS = [
 	'jog_radial_waveform',
 	'show_stems',
+	'stem_row_mode',
 	'wave_stem_follow',
 	'reduce_motion',
 	'deck_hover_link',
 	'compact_decks',
+	'start_menu_skip',
 	'show_sections',
 	'sections_main_style',
 	'sections_sticky_title',
@@ -469,6 +566,8 @@ const _APPEARANCE_AND_DECK_UI_PREF_KEYS = [
 	'show_tempo_lane',
 	'tempo_lane_scale',
 	'show_vocal_lane',
+	'wave_click_beats',
+	'wave_click_phrases',
 	'wave_height',
 	'wave_grid_lines',
 	'show_hot_cue_markers',
@@ -485,6 +584,7 @@ const _APPEARANCE_AND_DECK_UI_PREF_KEYS = [
 	'deck_layout',
 	'mixer_stems',
 	'mixer_placement',
+	'sampler_reveal',
 	'deck_layout_animate',
 	'deck_right_mirror',
 	'deck_left_mirror',
@@ -493,6 +593,8 @@ const _APPEARANCE_AND_DECK_UI_PREF_KEYS = [
 	'auto_sync.djay',
 	'auto_sync.open_dj',
 	'crossfade_curve',
+	'channel_fader_curve',
+	'mixer_mode',
 	'horizontal_wheel_knob',
 	'perf_tier',
 	'app_posture',
@@ -511,6 +613,8 @@ function _readAppearanceAndDeckUiPref(key: _AppearanceAndDeckUiPrefKey): Setting
 			return uiPrefs.jog_radial_waveform;
 		case 'show_stems':
 			return uiPrefs.show_stems;
+		case 'stem_row_mode':
+			return uiPrefs.stem_row_mode;
 		case 'wave_stem_follow':
 			return uiPrefs.wave_stem_follow;
 		case 'reduce_motion':
@@ -519,6 +623,8 @@ function _readAppearanceAndDeckUiPref(key: _AppearanceAndDeckUiPrefKey): Setting
 			return uiPrefs.deck_hover_link;
 		case 'compact_decks':
 			return uiPrefs.compact_decks;
+		case 'start_menu_skip':
+			return uiPrefs.start_menu_skip;
 		case 'show_sections':
 			return uiPrefs.show_sections;
 		case 'sections_main_style':
@@ -545,6 +651,10 @@ function _readAppearanceAndDeckUiPref(key: _AppearanceAndDeckUiPrefKey): Setting
 			return uiPrefs.show_tempo_lane;
 		case 'show_vocal_lane':
 			return uiPrefs.show_vocal_lane;
+		case 'wave_click_beats':
+			return uiPrefs.wave_click_beats;
+		case 'wave_click_phrases':
+			return uiPrefs.wave_click_phrases;
 		case 'tempo_lane_scale':
 			return uiPrefs.tempo_lane_scale;
 		case 'wave_height':
@@ -579,6 +689,8 @@ function _readAppearanceAndDeckUiPref(key: _AppearanceAndDeckUiPrefKey): Setting
 			return uiPrefs.mixer_stems;
 		case 'mixer_placement':
 			return uiPrefs.mixer_placement;
+		case 'sampler_reveal':
+			return uiPrefs.sampler_reveal;
 		case 'deck_layout_animate':
 			return uiPrefs.deck_layout_animate;
 		case 'deck_right_mirror':
@@ -595,6 +707,10 @@ function _readAppearanceAndDeckUiPref(key: _AppearanceAndDeckUiPrefKey): Setting
 			return uiPrefs.auto_sync.open_dj;
 		case 'crossfade_curve':
 			return uiPrefs.crossfade_curve;
+		case 'channel_fader_curve':
+			return uiPrefs.channel_fader_curve;
+		case 'mixer_mode':
+			return uiPrefs.mixer_mode;
 		case 'horizontal_wheel_knob':
 			return uiPrefs.horizontal_wheel_knob;
 		case 'perf_tier':
@@ -681,8 +797,17 @@ function _readNumericAndExternalSetting(key: _NumericAndExternalSettingKey): Set
 			return autoGainPrefs.enabled;
 		case 'auto_gain.target_lufs':
 			return String(autoGainPrefs.target_lufs);
+		case 'fx.tail_duck_db':
+			return String(tailDuckDepthDb());
+		case 'bass_clash_auto_duck':
+			return bassClash.auto_duck;
 		case 'audio_engine':
 			return storedEngineChoice();
+		case 'fader_start.1':
+		case 'fader_start.2':
+		case 'fader_start.3':
+		case 'fader_start.4':
+			return faderStartEnabled(_faderStartDeck(key));
 		default: {
 			const _exhaustive: never = key;
 			return _unhandledSettingKey(_exhaustive);
@@ -705,14 +830,14 @@ export function readSettingValue(key: AllowedSettingKey | VariantSettingId): Set
 function _applyCompatibleFilterSetting(
 	key: CompatibleFilterSettingKey,
 	value: boolean | string
-): void {
+): SettingChangePersist {
 	const patch = compatibleFilterSettingPatch(key, value);
-	patchCompatibleFilter(patch).catch((err: unknown) =>
-		reportSettingSaveError(`Compatible filter setting not saved: ${err}`, err)
-	);
+	return patchCompatibleFilter(patch).catch((err: unknown) => {
+		reportSettingSaveError(`Compatible filter setting not saved: ${err}`, err);
+	});
 }
 
-export function applySettingChange(key: string, value: SettingValue): void {
+export function applySettingChange(key: string, value: SettingValue): SettingChangePersist {
 	if (isVariantSettingId(key)) {
 		if (typeof value !== 'string') {
 			throw new Error(`${key} must be a string variant value, got ${String(value)}`);
@@ -735,10 +860,9 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			setHideBrokenLinks(_asBool(value, key));
 			return;
 		case 'library_sidebar_art':
-			void setSidebarArt(_asBool(value, key)).catch((exc: unknown) =>
-				reportSettingSaveError(`Playlist art setting not saved: ${String(exc)}`, exc)
-			);
-			return;
+			return setSidebarArt(_asBool(value, key)).catch((exc: unknown) => {
+				reportSettingSaveError(`Playlist art setting not saved: ${String(exc)}`, exc);
+			});
 		case 'library_density': {
 			if (value !== 'compact' && value !== 'cosy') {
 				throw new Error(`library_density must be compact|cosy, got ${String(value)}`);
@@ -756,11 +880,39 @@ export function applySettingChange(key: string, value: SettingValue): void {
 		case 'beat_sync_max':
 			setBeatSyncMax(_asBool(value, key));
 			return;
+		case 'master_mono':
+			if (rustCommandUnsupported('master_mono'))
+				throw new Error('master_mono is Web Audio only until the Rust engine ports the master stage (RUST_ENGINE_UNAVAILABLE)');
+			setMasterMono(_asBool(value, key));
+			return;
+		case 'eq_voicing':
+			setEqVoicing(value);
+			return;
+		case 'master_attenuator_db':
+			if (rustCommandUnsupported('master_attenuator'))
+				throw new Error('master_attenuator_db is Web Audio only until the Rust engine ports the master stage (RUST_ENGINE_UNAVAILABLE)');
+			setMasterAttenuatorDb(Number(value));
+			return;
+		case 'trim_range_db':
+			setTrimRangeDb(Number(value));
+			return;
+		case 'mic_talkover_mode':
+			setMicTalkover({ mode: value });
+			return;
+		case 'mic_talkover_level_db':
+			setMicTalkover({ level_db: Number(value) });
+			return;
 		case 'deck_default_quantize':
 			setDeckDefaultQuantize(_asBool(value, key));
 			return;
 		case 'deck_needle_lock':
 			setDeckNeedleLock(_asBool(value, key));
+			return;
+		case 'deck_autocue_level':
+			setAutoCueLevel(value);
+			return;
+		case 'hot_cue_auto_load':
+			setHotCueAutoLoad(_asBool(value, key));
 			return;
 		case 'auto_play_enabled':
 			setAutoPlayEnabled(_asBool(value, key));
@@ -837,6 +989,12 @@ export function applySettingChange(key: string, value: SettingValue): void {
 		case 'show_stems':
 			setShowStems(_asBool(value, key));
 			return;
+		case 'stem_row_mode':
+			if (!isStemRowMode(value)) {
+				throw new Error(`stem_row_mode must be mute|solo, got ${String(value)}`);
+			}
+			setStemRowMode(value);
+			return;
 		case 'wave_stem_follow':
 			setWaveStemFollow(_asBool(value, key));
 			return;
@@ -851,6 +1009,9 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			return;
 		case 'compact_decks':
 			setCompactDecks(_asBool(value, key));
+			return;
+		case 'start_menu_skip':
+			setStartMenuSkip(_asBool(value, key));
 			return;
 		case 'show_sections':
 			setShowSections(_asBool(value, key));
@@ -888,6 +1049,12 @@ export function applySettingChange(key: string, value: SettingValue): void {
 		case 'auto_analyze_vocals':
 			setAutoAnalyzeVocals(_asBool(value, key));
 			return;
+		case 'analysis_bpm_range':
+			setAnalysisBpmRange(requireAnalysisBpmRange(value, key));
+			return;
+		case 'analysis_grid_mode':
+			setAnalysisGridMode(requireAnalysisGridMode(value, key));
+			return;
 		case 'deck_number_art':
 			setDeckNumberArt(requireDeckNumberArt(value, key));
 			return;
@@ -913,6 +1080,12 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			return;
 		case 'show_vocal_lane':
 			setShowVocalLane(_asBool(value, key));
+			return;
+		case 'wave_click_beats':
+			setWaveClickBeats(_asBool(value, key));
+			return;
+		case 'wave_click_phrases':
+			setWaveClickPhrases(_asBool(value, key));
 			return;
 		case 'tempo_lane_scale': {
 			const scale = parseTempoLaneScale(value);
@@ -1003,6 +1176,11 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			setMixerPlacement(value);
 			return;
 		}
+		case 'sampler_reveal': {
+			if (!isSamplerReveal(value)) throw new Error(`sampler_reveal must be hover|hold_option, got ${String(value)}`);
+			setSamplerRevealPref(value);
+			return;
+		}
 		case 'deck_layout_animate':
 			setDeckLayoutAnimate(_asBool(value, key));
 			return;
@@ -1032,6 +1210,12 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			setPlaylistTreeView(value);
 			return;
 		}
+		case 'fader_start.1':
+		case 'fader_start.2':
+		case 'fader_start.3':
+		case 'fader_start.4':
+			setFaderStart(_faderStartDeck(key), _asBool(value, key));
+			return;
 		case 'auto_sync.rekordbox':
 		case 'auto_sync.djay':
 		case 'auto_sync.open_dj': {
@@ -1050,9 +1234,9 @@ export function applySettingChange(key: string, value: SettingValue): void {
 				// Verified (PR #4014, Sol P1): the reset commits only after the disk
 				// delete lands, and a failure is shown rather than left for the next
 				// hydration to quietly restore Add or Move.
-				clearConfirmPref('playlist_drop_mode').catch((err: unknown) =>
-					reportSettingSaveError(`Could not reset playlist drop to Ask: ${err}`, err)
-				);
+				return clearConfirmPref('playlist_drop_mode').catch((err: unknown) => {
+					reportSettingSaveError(`Could not reset playlist drop to Ask: ${err}`, err);
+				});
 			} else {
 				const remembered = dropModePrefFromSetting(value);
 				if (remembered === undefined) {
@@ -1062,8 +1246,7 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			}
 			return;
 		case 'auto_gain.enabled':
-			void saveAutoGainPrefs({ enabled: _asBool(value, key) });
-			return;
+			return saveAutoGainPrefs({ enabled: _asBool(value, key) });
 		case 'auto_gain.target_lufs': {
 			const target = _asFactor(value, key);
 			if (target < AUTO_GAIN_TARGET_MIN_LUFS || target > AUTO_GAIN_TARGET_MAX_LUFS) {
@@ -1071,7 +1254,20 @@ export function applySettingChange(key: string, value: SettingValue): void {
 					`${key} must be ${AUTO_GAIN_TARGET_MIN_LUFS}..${AUTO_GAIN_TARGET_MAX_LUFS} LUFS, got ${target}`
 				);
 			}
-			void saveAutoGainPrefs({ target_lufs: target });
+			return saveAutoGainPrefs({ target_lufs: target });
+		}
+		case 'bass_clash_auto_duck':
+			setBassClashAutoDuck(_asBool(value, key));
+			return;
+		case 'fx.tail_duck_db': {
+			const depth = _asFactor(value, key);
+			if (depth < 0 || depth > TAIL_DUCK_MAX_DB) {
+				throw new RangeError(`${key} must be 0..${TAIL_DUCK_MAX_DB} dB, got ${depth}`);
+			}
+			if (storedEngineChoice() === 'rust' && depth > 0) {
+				throw new Error('fx.tail_duck_db is Web Audio only until the Rust engine ports transition FX');
+			}
+			setTailDuckDepthDb(depth, 'applySettingChange');
 			return;
 		}
 		case 'wheel_sensitivity.mouse':
@@ -1108,12 +1304,24 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			setLibraryFirstVariant(value);
 			return;
 		case 'crossfade_curve': {
-			if (value !== 'magic') {
-				throw new Error(
-					`crossfade_curve must be magic until curves are built, got ${String(value)}`
-				);
+			if (value !== 'magic' && value !== 'linear' && value !== 'sharp_cut') {
+				throw new Error(`crossfade_curve must be magic, linear or sharp_cut, got ${String(value)}`);
 			}
-			setCrossfadeCurve('magic');
+			setCrossfadeCurve(value);
+			return;
+		}
+		case 'channel_fader_curve': {
+			if (value !== 'slow' && value !== 'linear' && value !== 'fast') {
+				throw new Error(`channel_fader_curve must be slow, linear or fast, got ${String(value)}`);
+			}
+			setChannelFaderCurve(value);
+			return;
+		}
+		case 'mixer_mode': {
+			if (value !== 'internal' && value !== 'external') {
+				throw new Error(`mixer_mode must be internal|external, got ${String(value)}`);
+			}
+			setMixerMode(value);
 			return;
 		}
 		case 'horizontal_wheel_knob': {
@@ -1148,8 +1356,7 @@ export function applySettingChange(key: string, value: SettingValue): void {
 			const enabled = _asBool(value, key);
 			// The local choice lands now, so readSettingValue() reflects it at once.
 			persistMidiEnabled(enabled);
-			void _applyMidiEnabledChoice(enabled);
-			return;
+			return _applyMidiEnabledChoice(enabled);
 		}
 		case 'gig_helper': {
 			if (value !== 'unset' && value !== 'off' && value !== 'on') {
@@ -1178,6 +1385,11 @@ function _asFactor(value: SettingValue, key: string): number {
 		throw new Error(`${key} expects a number, got ${String(value)}`);
 	}
 	return parsed;
+}
+
+/** MIXUX-15649: the channel a `fader_start.<n>` key names. */
+function _faderStartDeck(key: `fader_start.${1 | 2 | 3 | 4}`): DeckId {
+	return Number(key.slice('fader_start.'.length)) as DeckId;
 }
 
 function _asBool(value: SettingValue, key: string): boolean {

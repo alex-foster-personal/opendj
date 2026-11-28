@@ -148,5 +148,5 @@ test('if a device change that puts CUE on MAIN keeps the CUE live or restores it
 	);
 	assert.match(refresh, /rememberedCueId: cueSafeForRestore,/);
 	assert.match(refresh, /cueSafeForRestore = rememberedCueIdForRestore\(/);
-	assert.match(refresh, /access\.notices\.push\(assignment\.cueRefusal\);/);
+	assert.doesNotMatch(refresh, /access\.notices\.push\(assignment\.cueRefusal\);/);
 });

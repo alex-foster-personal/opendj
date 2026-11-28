@@ -1,6 +1,6 @@
 """Canonical sync stamps + the machine-local changelog.
 
-Contract under test: ``(private path)`` points 2 and 3, answering
+Contract under test: ``private-path-redacted`` points 2 and 3, answering
 round 1 findings 2 (ISO8601 string comparison is not an ordering over
 instants) and 3 (a wall-clock push watermark silently drops local edits).
 

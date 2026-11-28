@@ -21,6 +21,7 @@ TWO ARRIVAL STAMPS, ONE PER KIND OF READER
 Both are stamped on ingest and never on read or on a server-side merge, so a
 mirror nobody is publishing only ever gets older.
 """
+
 from __future__ import annotations
 
 import logging
@@ -35,12 +36,12 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from apps.webui.server import pair_capture
-from apps.webui.server.headphone_reports import client_id_of, headphone_reports
-from apps.webui.server.routes.commands import order_loop_state
-
+from apps.shared.room_state import master_level_window, summarize_room
 from apps.shared.sync_runtime_gates import mirror_is_stale
 from apps.shared.telemetry import MIRROR_RECEIVED_MONOTONIC_KEY
+from apps.webui.server import autoplay_health, pair_capture
+from apps.webui.server.headphone_reports import client_id_of, headphone_reports
+from apps.webui.server.routes.commands import order_loop_state
 
 router = APIRouter(prefix="/state", tags=["agent-state"])
 MOUNT_UNDER_API_PREFIX = True
@@ -249,14 +250,34 @@ def _autoplay_refusal(request: Request, body: dict[str, Any]) -> JSONResponse | 
 
 
 def _received_at() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace(
-        "+00:00", "Z"
-    )
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _received_monotonic_s() -> float:
-    """The engine's monotonic clock at ingest; the one read a test may place in the past."""
+    """The engine's monotonic clock at ingest."""
     return time.monotonic()
+
+
+def _restamp_ui_mirror_for_tests(
+    app: Any,
+    *,
+    monotonic_s: float | None = None,
+    received_at: str | None = None,
+) -> None:
+    """After a real PUT, place the stored mirror at a chosen ingest time.
+
+    Tests call this instead of patching clock readers: the route still stamps
+    with the real clocks on ingest, then the helper moves only the stored copy
+    to the age under test.
+    """
+    mirror = getattr(app.state, "ui_mirror", None)
+    if not isinstance(mirror, dict):
+        raise TypeError("app.state.ui_mirror must exist before restamping")
+    if monotonic_s is not None:
+        mirror[MIRROR_RECEIVED_MONOTONIC_KEY] = monotonic_s
+        app.state.ui_mirror_received_monotonic = monotonic_s
+    if received_at is not None:
+        mirror["received_at"] = received_at
 
 
 def _mirror_store(request: Request) -> dict[str, Any] | None:
@@ -274,11 +295,19 @@ def _last_stop(document: dict[str, Any] | None, deck_id: str) -> dict[str, Any] 
     stop = deck.get("last_stop") if isinstance(deck, dict) else None
     return stop if isinstance(stop, dict) else None
 
+
 #: PLAY-18: the page's stop-cause vocabulary (DECK_STOP_CAUSES in deck-stop-log.ts).
 #: Expected stops log at INFO; only a stop nobody asked for is a WARNING.
 DECK_STOP_CAUSES = (
-    "user-ui", "agent-command", "autoplay-handoff", "app-command",
-    "end-of-track", "engine", "reload", "unattributed", "replay",
+    "user-ui",
+    "agent-command",
+    "autoplay-handoff",
+    "app-command",
+    "end-of-track",
+    "engine",
+    "reload",
+    "unattributed",
+    "replay",
 )
 DECK_STOP_WARN_CAUSES = frozenset({"unattributed", "engine", "reload"})
 
@@ -389,11 +418,14 @@ async def publish_ui_mirror(
             lease_id, monotonic() + LEASE_TTL_S, operator_claimed=operator_claimed
         )
     _log_new_deck_stops(current_doc, body)
+    autoplay_health.announce_new_fallback(current_doc, body)
     stored = deepcopy(body)
     stored["received_at"] = _received_at()
     stored[MIRROR_RECEIVED_MONOTONIC_KEY] = _received_monotonic_s()
     request.app.state.ui_mirror = stored
     request.app.state.ui_mirror_received_monotonic = monotonic()
+    # OJ8: the master level window the room read judges audibility from.
+    master_level_window(request.app).observe(body)
     pair_capture.observe_mirror(request, body)
     from apps.webui.server.routes.now_playing import observe_now_playing
 
@@ -406,7 +438,7 @@ async def publish_ui_mirror(
     booth = mixer.get("booth") if isinstance(mixer, dict) else None
     if isinstance(headphones, dict):
         headphone_reports(request.app).record(
-            client_id_of(body), headphones, booth if isinstance(booth, dict) else None
+            client_id_of(body), headphones, booth if isinstance(booth, dict) else None, mixer=mixer
         )
     return {"accepted": True}
 
@@ -439,6 +471,16 @@ async def get_ui_mirror_lease(request: Request) -> dict[str, Any]:
     return _lease_body(request, _live_lease(request))
 
 
+@router.get("/room", response_model=None)
+async def get_room(request: Request) -> dict[str, Any] | JSONResponse:
+    """OJ8: what the room hears (measured master level, live decks, Auto DJ arming, per-deck time left)."""
+    mirror = _mirror_store(request)
+    if mirror is None:
+        return JSONResponse(status_code=409, content={"client_open": False})
+    document = {**mirror, "mirror_stale": mirror_is_stale(mirror, None)}
+    return summarize_room(document, master_level_window(request.app).peak())
+
+
 @router.get("/ui-mirror", response_model=None)
 async def get_ui_mirror(request: Request) -> dict[str, Any] | JSONResponse:
     """Return the latest page mirror, or fail explicitly when no page is open."""
@@ -455,7 +497,5 @@ async def get_ui_mirror(request: Request) -> dict[str, Any] | JSONResponse:
     document["mirror_stale"] = mirror_is_stale(mirror, None)
     # AGENT-22: engine-observed, never page-reported: a dead order loop keeps
     # publishing this mirror, so only the engine can say it stopped asking.
-    document["last_order_poll_at"], document["order_loop_state"] = order_loop_state(
-        request, datetime.now(UTC)
-    )
+    document["last_order_poll_at"], document["order_loop_state"] = order_loop_state(request, datetime.now(UTC))
     return document

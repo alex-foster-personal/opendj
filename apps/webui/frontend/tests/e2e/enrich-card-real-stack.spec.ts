@@ -21,7 +21,7 @@
  *
  * Issue #8738: live on the root suite after f31668eebb (ENRICH-08 warning
  * lines match EnrichCardView). No in-file quarantine mark, not in
- * playwright.config.ts testIgnore, and not in (private path).
+ * playwright.config.ts testIgnore, and not in private-path-redacted.
  *
  * Regression lines:
  * - if the pill shows when the summary says show=false, or is absent when it says show=true, then broken

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483752,
+  "measured_with_pr": 484053,
+  "sha": "031d13a1b5",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-12957--test-library-hygiene-cover-empty-search--work grows the performance surface; measured +301 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

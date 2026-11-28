@@ -1,0 +1,693 @@
+{
+ "schema": 1,
+ "what": "region-list IoU (temporal intersection-over-union of vocal presence intervals), production maths from scripts/vocal_region_worker.py, no new separation compute",
+ "params": {
+  "hop_s": 0.5,
+  "on_ratio": 0.1,
+  "off_ratio": 0.05,
+  "merge_gap_s": 1.5,
+  "min_region_s": 1.0
+ },
+ "verdict": {
+  "primary_tracks": [
+   "al-james-schoolboy-facination",
+   "zeno-signs"
+  ],
+  "max_spread_across_configs": 0.0896,
+  "config_choice_material": true,
+  "any_track_where_best_config_beats_degenerate": true
+ },
+ "tracks": [
+  {
+   "track": "al-james-schoolboy-facination",
+   "reference_kind": "truth",
+   "reference": "MUSDB true vocal stem",
+   "duration_s": 75.0,
+   "truth_regions": 1,
+   "truth_coverage_pct": 99.3,
+   "arms": [
+    {
+     "arm": "rung-01",
+     "kind": "config",
+     "params": "mdx_q overlap=0.1",
+     "iou": 0.9732,
+     "precision": 1.0,
+     "recall": 0.9732,
+     "coverage_pct": 96.7,
+     "n_regions": 2
+    },
+    {
+     "arm": "rung-02",
+     "kind": "config",
+     "params": "mdx_extra_q overlap=0.1",
+     "iou": 0.9799,
+     "precision": 1.0,
+     "recall": 0.9799,
+     "coverage_pct": 97.3,
+     "n_regions": 2
+    },
+    {
+     "arm": "rung-03",
+     "kind": "config",
+     "params": "htdemucs overlap=0.1",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-04",
+     "kind": "config",
+     "params": "htdemucs overlap=0.25",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-05",
+     "kind": "config",
+     "params": "htdemucs overlap=0.5",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-06",
+     "kind": "config",
+     "params": "htdemucs overlap=0.25 shifts=2",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-07",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.25",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-08",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-09",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5 shifts=2",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-10",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5 shifts=5",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE do-nothing (raw mixture as stem)",
+     "kind": "degenerate",
+     "params": "no separation at all",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE all-vocal-everywhere",
+     "kind": "degenerate",
+     "params": "single region spanning the clip",
+     "iou": 0.9933,
+     "precision": 0.9933,
+     "recall": 1.0,
+     "coverage_pct": 100.0,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE anti-config (instrumental of rung-10)",
+     "kind": "degenerate",
+     "params": "mixture minus vocals, scored as if it were vocals",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    }
+   ],
+   "spread": {
+    "min_iou": 0.9732,
+    "max_iou": 1.0,
+    "range": 0.0268,
+    "stdev": 0.0095,
+    "n_configs": 10
+   },
+   "degenerate_iou": {
+    "DEGENERATE do-nothing (raw mixture as stem)": 1.0,
+    "DEGENERATE all-vocal-everywhere": 0.9933,
+    "DEGENERATE anti-config (instrumental of rung-10)": 1.0
+   },
+   "best_config_beats_all_degenerate": false,
+   "distinct_region_lists": 3,
+   "identical_config_groups": [
+    {
+     "configs": [
+      "rung-03",
+      "rung-04",
+      "rung-05",
+      "rung-06",
+      "rung-07",
+      "rung-08",
+      "rung-09",
+      "rung-10"
+     ],
+     "n_regions": 1,
+     "spans": [
+      [
+       0.0,
+       74.5
+      ]
+     ]
+    },
+    {
+     "configs": [
+      "rung-01"
+     ],
+     "n_regions": 2,
+     "spans": [
+      [
+       0.0,
+       19.0
+      ],
+      [
+       21.0,
+       74.5
+      ]
+     ]
+    },
+    {
+     "configs": [
+      "rung-02"
+     ],
+     "n_regions": 2,
+     "spans": [
+      [
+       0.0,
+       19.0
+      ],
+      [
+       20.5,
+       74.5
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "track": "zeno-signs",
+   "reference_kind": "truth",
+   "reference": "MUSDB true vocal stem",
+   "duration_s": 75.0,
+   "truth_regions": 7,
+   "truth_coverage_pct": 76.7,
+   "arms": [
+    {
+     "arm": "rung-01",
+     "kind": "config",
+     "params": "mdx_q overlap=0.1",
+     "iou": 0.8321,
+     "precision": 0.872,
+     "recall": 0.9478,
+     "coverage_pct": 83.3,
+     "n_regions": 6
+    },
+    {
+     "arm": "rung-02",
+     "kind": "config",
+     "params": "mdx_extra_q overlap=0.1",
+     "iou": 0.8957,
+     "precision": 1.0,
+     "recall": 0.8957,
+     "coverage_pct": 68.7,
+     "n_regions": 10
+    },
+    {
+     "arm": "rung-03",
+     "kind": "config",
+     "params": "htdemucs overlap=0.1",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-04",
+     "kind": "config",
+     "params": "htdemucs overlap=0.25",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-05",
+     "kind": "config",
+     "params": "htdemucs overlap=0.5",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-06",
+     "kind": "config",
+     "params": "htdemucs overlap=0.25 shifts=2",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-07",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.25",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-08",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-09",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5 shifts=2",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "rung-10",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5 shifts=5",
+     "iou": 0.9217,
+     "precision": 1.0,
+     "recall": 0.9217,
+     "coverage_pct": 70.7,
+     "n_regions": 9
+    },
+    {
+     "arm": "DEGENERATE do-nothing (raw mixture as stem)",
+     "kind": "degenerate",
+     "params": "no separation at all",
+     "iou": 0.7718,
+     "precision": 0.7718,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE all-vocal-everywhere",
+     "kind": "degenerate",
+     "params": "single region spanning the clip",
+     "iou": 0.7667,
+     "precision": 0.7667,
+     "recall": 1.0,
+     "coverage_pct": 100.0,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE anti-config (instrumental of rung-10)",
+     "kind": "degenerate",
+     "params": "mixture minus vocals, scored as if it were vocals",
+     "iou": 0.7718,
+     "precision": 0.7718,
+     "recall": 1.0,
+     "coverage_pct": 99.3,
+     "n_regions": 1
+    }
+   ],
+   "spread": {
+    "min_iou": 0.8321,
+    "max_iou": 0.9217,
+    "range": 0.0896,
+    "stdev": 0.0271,
+    "n_configs": 10
+   },
+   "degenerate_iou": {
+    "DEGENERATE do-nothing (raw mixture as stem)": 0.7718,
+    "DEGENERATE all-vocal-everywhere": 0.7667,
+    "DEGENERATE anti-config (instrumental of rung-10)": 0.7718
+   },
+   "best_config_beats_all_degenerate": true,
+   "distinct_region_lists": 3,
+   "identical_config_groups": [
+    {
+     "configs": [
+      "rung-03",
+      "rung-04",
+      "rung-05",
+      "rung-06",
+      "rung-07",
+      "rung-08",
+      "rung-09",
+      "rung-10"
+     ],
+     "n_regions": 9,
+     "spans": [
+      [
+       0.0,
+       22.0
+      ],
+      [
+       26.0,
+       28.5
+      ],
+      [
+       30.0,
+       32.5
+      ],
+      [
+       34.5,
+       36.0
+      ],
+      [
+       38.5,
+       40.0
+      ],
+      [
+       42.5,
+       44.5
+      ],
+      [
+       46.0,
+       54.0
+      ],
+      [
+       60.0,
+       62.5
+      ],
+      [
+       64.0,
+       74.5
+      ]
+     ]
+    },
+    {
+     "configs": [
+      "rung-01"
+     ],
+     "n_regions": 6,
+     "spans": [
+      [
+       0.0,
+       22.0
+      ],
+      [
+       23.5,
+       33.0
+      ],
+      [
+       34.5,
+       37.0
+      ],
+      [
+       38.5,
+       41.0
+      ],
+      [
+       42.5,
+       54.0
+      ],
+      [
+       60.0,
+       74.5
+      ]
+     ]
+    },
+    {
+     "configs": [
+      "rung-02"
+     ],
+     "n_regions": 10,
+     "spans": [
+      [
+       0.0,
+       22.0
+      ],
+      [
+       26.0,
+       28.5
+      ],
+      [
+       30.0,
+       32.5
+      ],
+      [
+       34.5,
+       36.0
+      ],
+      [
+       38.5,
+       40.0
+      ],
+      [
+       42.5,
+       44.5
+      ],
+      [
+       46.0,
+       48.5
+      ],
+      [
+       50.0,
+       54.0
+      ],
+      [
+       60.0,
+       62.5
+      ],
+      [
+       64.0,
+       74.5
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "track": "musdb-short",
+   "reference_kind": "truth",
+   "reference": "MUSDB true vocal stem (6.8 s excerpt)",
+   "duration_s": 6.803,
+   "truth_regions": 1,
+   "truth_coverage_pct": 88.2,
+   "arms": [
+    {
+     "arm": "rung-01",
+     "kind": "config",
+     "params": "mdx_q overlap=0.1",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-02",
+     "kind": "config",
+     "params": "mdx_extra_q overlap=0.1",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-03",
+     "kind": "config",
+     "params": "htdemucs overlap=0.1",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-04",
+     "kind": "config",
+     "params": "htdemucs overlap=0.25",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-05",
+     "kind": "config",
+     "params": "htdemucs overlap=0.5",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-06",
+     "kind": "config",
+     "params": "htdemucs overlap=0.25 shifts=2",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-07",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.25",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-08",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-09",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5 shifts=2",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "rung-10",
+     "kind": "config",
+     "params": "htdemucs_ft overlap=0.5 shifts=5",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE do-nothing (raw mixture as stem)",
+     "kind": "degenerate",
+     "params": "no separation at all",
+     "iou": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "coverage_pct": 88.2,
+     "n_regions": 1
+    },
+    {
+     "arm": "DEGENERATE all-vocal-everywhere",
+     "kind": "degenerate",
+     "params": "single region spanning the clip",
+     "iou": 0.8824,
+     "precision": 0.8824,
+     "recall": 1.0,
+     "coverage_pct": 100.0,
+     "n_regions": 1
+    }
+   ],
+   "spread": {
+    "min_iou": 1.0,
+    "max_iou": 1.0,
+    "range": 0.0,
+    "stdev": 0.0,
+    "n_configs": 10
+   },
+   "degenerate_iou": {
+    "DEGENERATE do-nothing (raw mixture as stem)": 1.0,
+    "DEGENERATE all-vocal-everywhere": 0.8824
+   },
+   "best_config_beats_all_degenerate": false,
+   "distinct_region_lists": 1,
+   "identical_config_groups": [
+    {
+     "configs": [
+      "rung-01",
+      "rung-02",
+      "rung-03",
+      "rung-04",
+      "rung-05",
+      "rung-06",
+      "rung-07",
+      "rung-08",
+      "rung-09",
+      "rung-10"
+     ],
+     "n_regions": 1,
+     "spans": [
+      [
+       0.0,
+       6.0
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "excluded_tracks": [
+  {
+   "track": "kamili",
+   "excluded": true,
+   "reason": "per-file peak normalisation destroys the vocals/mix ratio",
+   "rescaled_stems": "19/20 pinned to peak 0.99",
+   "mixture_reconstruction_drift": 0.053005,
+   "detail": "instrumental = mixture - vocals, so rung + inst should rebuild one identical mixture for every config; it does not, because each stem was rescaled by its own gain. The ratio the region maths thresholds is therefore not recoverable from these clips at any reference choice.",
+   "consequence": "the Kamili ladder can support SI-SDR (scale invariant) but CANNOT support any ratio-based or region-based metric. Regenerate without the _write_flac peak-normalise to use it here."
+  }
+ ]
+}

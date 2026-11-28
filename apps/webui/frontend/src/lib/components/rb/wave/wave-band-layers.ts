@@ -16,6 +16,7 @@ import type { BandGains } from '$lib/rb/wave-eq-gains.svelte';
 import type { WaveHeight } from '$lib/rb/wave-height';
 import type { WaveformDesign } from '$lib/rb/waveform-design';
 import { MARKER_BAND_PX, type WavePalette } from './cues';
+import { sectionSpanAtTime, type SectionRecolorCtx } from './section-span';
 import {
 	ampOf,
 	bandHeightScale,
@@ -43,6 +44,7 @@ export interface BandLayers {
 	liveH: number;
 	liveFrames: number;
 	waveHeight: WaveHeight;
+	sectionRecolor: SectionRecolorCtx | null;
 }
 
 /** Height bookkeeping both band caches carry (PERF-PAINT-10529): the css px height
@@ -125,7 +127,8 @@ export function cachedBandLayers(
 	reusable: (builtPxPerS: number, livePxPerS: number) => boolean,
 	tilePx: number,
 	heightReuse: { ratio: number; settleFrames: number },
-	waveHeight: WaveHeight = 'full'
+	waveHeight: WaveHeight = 'full',
+	sectionRecolor: SectionRecolorCtx | null = null
 ): BandLayers {
 	const hit = _layerCache.get(waveform);
 	if (
@@ -147,7 +150,8 @@ export function cachedBandLayers(
 		h,
 		liveH: h,
 		liveFrames: 0,
-		waveHeight
+		waveHeight,
+		sectionRecolor
 	};
 	_layerCache.set(waveform, { layers, key });
 	return layers;
@@ -171,7 +175,8 @@ function _bandTiles(layers: BandLayers, index: number): BandCanvases {
 			1,
 			x0,
 			x0 + tileW,
-			layers.waveHeight
+			layers.waveHeight,
+			layers.sectionRecolor
 		);
 		return canvas;
 	};
@@ -296,6 +301,23 @@ export function rgbColumnColor(b: { low: number; mid: number; high: number }): s
 	return `#${ch(b.low)}${ch(b.mid)}${ch(b.high)}`;
 }
 
+const M2_MID_FILL = 'rgba(255,255,255,0.35)';
+const M2_HIGH_FILL = 'rgba(255,255,255,0.7)';
+
+function _layerFill(
+	recolor: SectionRecolorCtx | null,
+	x: number,
+	band: BandName,
+	defaultFill: string
+): string {
+	if (recolor === null) return defaultFill;
+	const span = sectionSpanAtTime(recolor.spans, x / recolor.pxPerS);
+	if (span === null) return defaultFill;
+	if (band === 'mid') return M2_MID_FILL;
+	if (band === 'high') return M2_HIGH_FILL;
+	return recolor.sectionsPalette[span.family];
+}
+
 export function drawBandLayer(
 	ctx: CanvasRenderingContext2D,
 	waveform: AnlzWaveform,
@@ -307,7 +329,8 @@ export function drawBandLayer(
 	gain: number,
 	x0 = 0,
 	x1 = w,
-	waveHeight: WaveHeight = 'full'
+	waveHeight: WaveHeight = 'full',
+	sectionRecolor: SectionRecolorCtx | null = null
 ): void {
 	// The rgb design mixes the bands per column, so it bakes gains instead.
 	if (design === 'rgb') throw new Error('wave band layer: design rgb has no per-band layers');
@@ -322,6 +345,25 @@ export function drawBandLayer(
 	const mono = design === 'mono';
 	const norm = mono ? Math.max(norms.low, norms.mid, norms.high) : norms[band];
 	const style = mono ? 1 : band === 'mid' ? MID_BAND_SCALE : band === 'high' ? HIGH_BAND_SCALE : 1;
+	if (sectionRecolor !== null) {
+		ctx.globalAlpha = 1;
+		for (let x = x0; x < x1; x++) {
+			const p0 = Math.max(0, Math.floor((x / w) * n));
+			const p1 = Math.min(n - 1, Math.max(p0, Math.ceil(((x + 1) / w) * n) - 1));
+			const v = Math.min(1, ampOf(bucketMax(values, p0, p1), norm) * bandHeightScale(gain));
+			if (v <= 0) continue;
+			ctx.fillStyle = _layerFill(sectionRecolor, x, band, mono ? palette.mono : palette[band]);
+			const px = x - x0;
+			if (half) {
+				const bh = v * fullH * style;
+				ctx.fillRect(px, h - bh, 1, bh);
+			} else {
+				const hh = v * halfH * style;
+				ctx.fillRect(px, centerY - hh, 1, hh * 2);
+			}
+		}
+		return;
+	}
 	const path = new Path2D();
 	for (let x = x0; x < x1; x++) {
 		const p0 = Math.max(0, Math.floor((x / w) * n));

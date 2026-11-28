@@ -61,6 +61,7 @@ from apps.opendj_cli.kinds import (
     sampler_settings_value,
     sampler_unit_db_value,
     sampler_unit_index_value,
+    sampler_vector_value,
     text_value,
     unit_value,
 )
@@ -71,7 +72,8 @@ SLOT_VALUES: tuple[str, ...] = tuple("ABCDEFGH")
 ASSIGN_VALUES: tuple[str, ...] = ("A", "B", "THRU")
 EDGE_VALUES: tuple[str, ...] = ("top", "left", "right", "bottom")
 # PERFDRAWER-12580: top-bar drawers drawer_open / drawer_close reach (the JOBS drawer).
-DRAWER_VALUES: tuple[str, ...] = ("jobs",)
+# MIXUX-15653: "levels" is the Levels modal (per channel auto gain, R/M meter calibration).
+DRAWER_VALUES: tuple[str, ...] = ("jobs", "levels")
 PANEL_VALUES: tuple[str, ...] = ("next", "recommended")
 VOTE_VALUES: tuple[str, ...] = ("bad", "good", "great")
 SYNC_MODE_VALUES: tuple[str, ...] = ("beat", "bar")
@@ -81,9 +83,9 @@ HEADPHONE_ALIGNMENT_MODE_VALUES: tuple[str, ...] = ("headphones_only", "delay_al
 CALIBRATION_PROBE_VALUES: tuple[str, ...] = ("chirp", "click_train")
 BOOTH_SIGNAL_MODE_VALUES: tuple[str, ...] = ("off", "follows_master", "independent")
 MIDI_TAKEOVER_MODE_VALUES: tuple[str, ...] = ("pickup", "jump")
-PITCH_RANGE_VALUES: tuple[int, ...] = (8, 16, 100)
+PITCH_RANGE_VALUES: tuple[int, ...] = (6, 10, 16, 100)
 KEY_NUDGE_VALUES: tuple[int, ...] = (-1, 1)
-# SAMPLER: edge sampler ((private path) section 10); twin of sampler-ipc-guards.ts.
+# SAMPLER: edge sampler (private-path-redacted section 10); twin of sampler-ipc-guards.ts.
 SAMPLER_EDGE_VALUES: tuple[str, ...] = ("L", "R")
 SAMPLER_FILTER_VALUES: tuple[str, ...] = ("broken", "remixes", "vocals", "offline", "compatible")
 KEY_SYNC_MODE_VALUES: tuple[str, ...] = ("exact", "relative", "compatible")
@@ -111,6 +113,7 @@ ANALYSIS_SOURCE_VALUES: tuple[str, ...] = ("rekordbox", "own")
 WAVEFORM_SEEK_SNAP_VALUES: tuple[str, ...] = ("downbeat", "beat", "exact")
 COLOR_FX_EFFECT_VALUES: tuple[str, ...] = ("filter", "space", "echo", "crush", "next")
 COLOR_FX_ECHO_BEAT_VALUES: tuple[float, ...] = (0.25, 0.5, 0.75, 1.0)
+ECHO_OUT_BEAT_VALUES: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0)
 # Keep in sync with BEAT_FX_EFFECT_NAMES in apps/webui/frontend/src/lib/rb/fx/beat-fx-effects/index.ts.
 BEAT_FX_EFFECT_VALUES: tuple[str, ...] = (
     "delay",
@@ -146,6 +149,8 @@ BEAT_FX_RELEASE_KIND_VALUES: tuple[str, ...] = ("echo",)
 WAVEFORM_DESIGN_VALUES: tuple[str, ...] = ("auto", "tri-band", "mono", "line", "blocks", "rgb")
 WAVE_HEIGHT_VALUES: tuple[str, ...] = ("full", "half")
 DECK_NUMBER_ART_VALUES: tuple[str, ...] = ("off", "halo", "glow", "tinted")
+DIAL_DIGIT_VALUES: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+DIAL_QUEUE_AT_VALUES: tuple[str, ...] = ("now", "beat", "bar", "phrase")
 #: WAVEQS-8348e: mirrors WAVEFORM_OVERLAYS in src/lib/rb/waveform-overlay-command.ts.
 WAVEFORM_OVERLAY_VALUES: tuple[str, ...] = (
     "sections",
@@ -156,6 +161,8 @@ WAVEFORM_OVERLAY_VALUES: tuple[str, ...] = (
     "memory_cues",
     "loop_cues",
     "vocal_lane",
+    "click_beats",
+    "click_phrases",
     "grid_lines",
 )
 #: issue #10244: mirrors WAVE_GRID_LINES_VALUES in src/lib/rb/wave-grid-lines.ts.
@@ -172,6 +179,7 @@ AUTOPLAY_VERDICT_VALUES: tuple[str, ...] = (
 TRANSITION_INTENT_VALUES: tuple[str, ...] = ("smooth", "energy_up", "wind_down", "showy", "vocals_clean")
 PERF_VIEW_VALUES: tuple[str, ...] = ("waveform", "list", "phase-scope", "phase-meter")
 DECK_LAYOUT_VALUES: tuple[str, ...] = ("two-deck", "four-deck")
+GIG_LEAVE_CHOICE_VALUES: tuple[str, ...] = ("return", "go", "keep")
 UI_SKIN_VALUES: tuple[str, ...] = ("default", "mono-dev", "light", "green-room", "practice-ddj-flx4")
 WAVE_PALETTE_VALUES: tuple[str, ...] = ("auto", "rekordbox", "legacy", "mono", "blue")
 WAVE_SPLIT_MASTER_VALUES: tuple[str, ...] = ("auto", "on", "off")
@@ -183,9 +191,20 @@ LAYOUT_PRESET_VALUES: tuple[str, ...] = ("auto", *_PERFORMANCE_LAYOUT_VALUES, *_
 LAYOUT_REGION_VALUES: tuple[str, ...] = tuple(LAYOUT_REGION_BOUNDS)
 # Issue #10263: mirrors SectionJumpDirection in apps/webui/frontend/src/lib/rb/section-jump.ts.
 SECTION_JUMP_DIRECTION_VALUES: tuple[str, ...] = ("next", "previous")
+# Issue #10113: TALK OVER modes and levels (mic-channel.ts).
+MIC_TALKOVER_MODE_VALUES: tuple[str, ...] = ("normal", "advanced")
+MIC_TALKOVER_LEVEL_DB_VALUES: tuple[int, ...] = (-6, -12, -18, -24)
+# Issue #10098: master attenuator values in dB (master-attenuator.ts).
+MASTER_ATTENUATOR_DB_VALUES: tuple[int, ...] = (0, -6, -12)
+# Issue #10108: TRIM range values in dB (trim-law.ts).
+TRIM_RANGE_DB_VALUES: tuple[int, ...] = (6, 9)
 #: Issue #9434 / epic #9371: mixer column layout (rendering in MX-2/MX-3).
 MIXER_PLACEMENT_VALUES: tuple[str, ...] = ("center", "sides")
+#: Issue #14912: mirrors SamplerReveal in apps/webui/frontend/src/lib/player/sampler/sampler-reveal.ts.
+SAMPLER_REVEAL_VALUES: tuple[str, ...] = ("hover", "hold_option")
 MIXER_DECK_PAIR_VALUES: tuple[str, ...] = ("1-3", "2-4")
+#: Issue #10119: Mixer Mode, mirrors MixerMode in apps/webui/frontend/src/lib/rb/mixer-mode.ts.
+MIXER_MODE_VALUES: tuple[str, ...] = ("internal", "external")
 #: OJ-13717: transition preset ids, in TRANSITION_PRESETS order (transition-presets.ts).
 TRANSITION_PRESET_VALUES: tuple[str, ...] = ("bass-swap-8", "filter-out-16", "fader-blend-16")
 
@@ -193,9 +212,28 @@ TRANSITION_PRESET_VALUES: tuple[str, ...] = ("bass-swap-8", "filter-out-16", "fa
 # be one of these, mirroring the guard in the page's own ramp executor
 # (apps/webui/frontend/src/lib/rb/agent-orders.ts). AGENT-24 added crossfader
 # and tempo (the canon AutoDJ doc's first gap); tempo travels as a ratio.
+# Request deadlines for a tempo ramp on its own clock deck are sized from the
+# slowest effective tempo that ramp can reach, not the tempo at dispatch alone.
 RAMPABLE_TYPES: frozenset[str] = frozenset(
     {"eq", "fader", "trim", "filter", "stem_gain", "stem_fx_send", "crossfader", "tempo"}
 )
+
+
+def _ui_pref_value(key: str, raw: str) -> bool | int | float | str:
+    """Issue #10204: true/false as a bool, a numeral as a number, else the text; the page checks it against the entry."""
+    if raw == "":
+        raise ValueError(f"{key} must not be empty")
+    if raw in ("true", "false"):
+        return raw == "true"
+    try:
+        return int(raw)
+    except ValueError:
+        pass
+    try:
+        number = float(raw)
+    except ValueError:
+        return raw
+    return number if number == number and number not in (float("inf"), float("-inf")) else raw
 
 
 def _stable_ids_value(key: str, raw: str) -> list[str]:
@@ -208,6 +246,12 @@ def _stable_ids_value(key: str, raw: str) -> list[str]:
 
 _DECK = arg("deck", "deck", deck_value, "1-4")
 _ENABLED = arg("enabled", "bool", bool_value, "true|false")
+# Issue #10111: the mic verb takes enabled and/or level.
+_OPTIONAL_ENABLED_MIC = arg("enabled", "bool", bool_value, "true|false", optional=True)
+
+OJ_DECISION_VALUES: tuple[str, ...] = ("approve", "decline")
+OJ_VIEW_VALUES: tuple[str, ...] = ("closed", "icon", "popover", "panel")
+OJ_PLACE_TARGETS: tuple[str, ...] = ("icon", "popover")
 _SLOT = arg("slot", "enum", enum_value(SLOT_VALUES), "A-H")
 _BAND = arg("band", "enum", enum_value(BAND_VALUES), "low|mid|high")
 _STEM = arg("stem", "enum", enum_value(STEM_VALUES), "vocal|instrumental|drums|bass|other")
@@ -236,6 +280,13 @@ class Expectation:
 
 PRESENT = Expectation("present and not null")
 NULL = Expectation("null")
+
+
+#: LAUNCH-MON16: app mode ids the start menu opens, in its order (Practice, Gig, Library, Player).
+START_MENU_MODE_VALUES = ("library-management", "performance", "library", "music-player")
+#: view_open (OJ3): the places OJ and agents can take the user, and the app modes a mode jump names.
+VIEW_OPEN_PLACES: tuple[str, ...] = ("playlist", "set", "track", "deck", "mode", "skills")
+VIEW_OPEN_MODES: tuple[str, ...] = START_MENU_MODE_VALUES
 
 
 @dataclass(frozen=True)
@@ -417,7 +468,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         "grid_jump",
         "grid_jump",
-        (_DECK, arg("bars", "int", int_value)),
+        (_DECK, arg("bars", "int", nonzero_int_value)),
         note="DECKUX-6794: snapped jump on the fixed bar grid; -4 back, 4 forward, 8 with Shift.",
     ),
     Verb(
@@ -451,7 +502,34 @@ _VERBS: tuple[Verb, ...] = (
         note="PADFX-11718: the deck's performance-pad mode (HOT CUE menu); Pad FX refuses with the beat FX unit's reason.",
         observes=(Observe(("decks", "{deck}", "pad_mode", "selected"), "mode"),),
     ),
+    Verb(
+        "fader_start",
+        "fader_start",
+        (_DECK, _ENABLED),
+        note="MIXUX-15649: rekordbox Fader Start for one channel: fader up from 0 plays a cued deck, down to 0 cues it.",
+        observes=(Observe(("decks", "{deck}", "fader_start"), "enabled"),),
+    ),
+    Verb(
+        "pad_keyboard_cue",
+        "pad_keyboard_cue",
+        (_DECK, _SLOT),
+        note="DECKUX-15649c: the hot cue the Keyboard pad mode plays at -3 to +4 semitones (key_shift, then hot_cue_trigger).",
+        observes=(Observe(("decks", "{deck}", "pad_mode", "keyboard_cue"), "slot"),),
+    ),
     Verb("loop_interval_base", "loop_interval_base", (_DECK, arg("base", "number", number_value))),
+    Verb(
+        "set_variant",
+        "set_variant",
+        (
+            arg("id", "text", text_value, "variant_<family>_<name>"),
+            arg("value", "text", text_value, "one of its options"),
+        ),
+        observes=(Observe(("variants", "{id}", "value"), "value"),),
+        note="Issue #10057 (epic #10045): flip a taste variant as the developer-only settings row does; an unknown "
+        "id or a value outside its options is refused naming both, and nothing changes. `opendj variants` prints "
+        "every variant (value, default, options, active); `opendj variants report` prints dwell seconds from the "
+        "mirror export; a sound variant set while the Rust engine plays is kept as a preference and reads active false.",
+    ),
     Verb(
         "tempo",
         "tempo",
@@ -464,7 +542,7 @@ _VERBS: tuple[Verb, ...] = (
         "pitch_range",
         (
             _DECK,
-            arg("range", "int", int_enum_value(PITCH_RANGE_VALUES), "8|16|100"),
+            arg("range", "int", int_enum_value(PITCH_RANGE_VALUES), "6|10|16|100"),
         ),
     ),
     # ----- deck mode toggles -------------------------------------------
@@ -630,7 +708,116 @@ _VERBS: tuple[Verb, ...] = (
         (arg("muted", "bool", bool_value, "true|false"),),
         observes=(Observe(("master", "muted"), "muted"),),
     ),
+    Verb(
+        "mixer_mode",
+        "mixer_mode",
+        (
+            arg("mode", "enum", enum_value(MIXER_MODE_VALUES), "give as mode=internal|external", optional=True),
+            arg(
+                "outputs", "text", any_text_value, "give as outputs=1:1,2:3 (deck:usbLeft); empty clears", optional=True
+            ),
+        ),
+        observes=(Observe(("mixer", "mixer_mode", "mode"), "mode"),),
+        note="Issue #10119 (rekordbox Mixer Mode): internal is the software mixer (the default); external "
+        "sends each deck in the saved map to its own output pair (left channel odd, distinct, 1..31), past "
+        "the crossfader, for a hardware mixer. Saved in ui-prefs and applied at the next engine start; a "
+        "?extroute= page address still overrides it for one load. The mirror's mixer.mixer_mode shows the "
+        "saved and live maps and restart_required.",
+    ),
+    Verb(
+        "audio_output_mode",
+        "audio_output_mode",
+        (arg("mode", "enum", enum_value(("internal", "external_mixer")), "internal|external_mixer"),),
+        note="Issue #11690: external_mixer sends each deck, past every software stage, to its own fixed USB "
+        "pair for a hardware mixer when the output has enough channels; internal is the software mixer. "
+        "A change rebuilds the audio graph.",
+    ),
     Verb("headphone_mix", "headphone_mix", (_UNIT,)),
+    Verb(
+        "master_cue",
+        "master_cue",
+        (_ENABLED,),
+        observes=(Observe(("mixer", "headphones", "master_cue"), "enabled"),),
+        note="Issue #10088 (DJM / rekordbox MASTER CUE): true puts the master bus into the cue bus at unity, so "
+        "the headphones hear it beside cued channels; MIX keeps its own position. GET "
+        "/api/v1/performance/headphones reports master_cue.",
+    ),
+    Verb(
+        "master_mono",
+        "master_mono",
+        (_ENABLED,),
+        observes=(Observe(("mixer", "master_mono"), "enabled"),),
+        note="Issue #10095 (club mixer MONO / STEREO): true sums the master output so both channels carry "
+        "0.5 L + 0.5 R, for a mono PA or one speaker; false is stereo (the default). Persists as the "
+        "master_mono setting. The headphones, the cue bus and the split-cable path stay stereo.",
+    ),
+    Verb(
+        "eq_voicing",
+        "eq_voicing",
+        (arg("set", "enum", enum_value(("current", "djm")), "current|djm"),),
+        observes=(Observe(("mixer", "eq_voicing"), "set"),),
+        note="Issue #10127: picks the channel EQ corner set: current (250 Hz / 1.2 kHz / 5 kHz, the default) or "
+        "djm (reference corners, 70 Hz / 1 kHz / 13 kHz). The corners ramp; the gain law and the knob values are "
+        "unchanged. Persists as the eq_voicing setting; GET /api/v1/performance/headphones reports "
+        "mixer.eq_voicing.",
+    ),
+    Verb(
+        "master_attenuator",
+        "master_attenuator",
+        (arg("db", "number", int_enum_value(MASTER_ATTENUATOR_DB_VALUES), "0|-6|-12"),),
+        observes=(Observe(("mixer", "master_attenuator_db"), "db"),),
+        note="Issue #10098 (XDJ-XZ / DJM master attenuator): a fixed 0, -6 or -12 dB under the master volume and "
+        "the calibrated ceiling, for a hot amplifier; the master meter reads after it. Persists as the "
+        "master_attenuator_db setting; any other value is refused naming the set.",
+    ),
+    Verb(
+        "trim_range",
+        "trim_range",
+        (arg("db", "number", int_enum_value(TRIM_RANGE_DB_VALUES), "6|9"),),
+        observes=(Observe(("mixer", "trim_range_db"), "db"),),
+        note="Issue #10108 (rekordbox / DJM TRIM range): 6 keeps the TRIM knob linear in gain, silence to +6 dB "
+        "(the default); 9 is silence to unity at the centre, then linear in dB to +9 dB. Both engines apply it. "
+        "Persists as the trim_range_db setting; any other value is refused naming the set.",
+    ),
+    Verb(
+        "mic",
+        "mic",
+        (
+            _OPTIONAL_ENABLED_MIC,
+            arg("level", "dial", dial_value, "0..1 (0.5 unity, 1 = +12 dB)", optional=True),
+            arg("eq_high", "dial", dial_value, "0..1 (0.5 flat, -12..+12 dB)", optional=True),
+            arg("eq_low", "dial", dial_value, "0..1 (0.5 flat, -12..+12 dB)", optional=True),
+        ),
+        observes=(Observe(("mixer", "mic", "enabled"), "enabled"),),
+        note="Issue #10111 (DJM / rekordbox MIC): the selected AUDIO IN with ON/OFF and LEVEL, echo "
+        "cancellation, noise suppression and auto gain off, summed into the master bus ahead of the master "
+        "volume and never into the headphone cue. mixer.mic.state reads off, live, permission_denied or "
+        "no_input (GET /api/v1/performance/headphones/mic). Refused in Rust engine mode. Issue #10116: eq_high and "
+        "eq_low are the MIC HI and LOW shelves (at the channel EQ corners), 0.5 flat, linear -12..+12 dB.",
+    ),
+    Verb(
+        "mic_talkover",
+        "mic_talkover",
+        (
+            _OPTIONAL_ENABLED_MIC,
+            arg("mode", "enum", enum_value(MIC_TALKOVER_MODE_VALUES), "normal|advanced", optional=True),
+            arg("level_db", "number", int_enum_value(MIC_TALKOVER_LEVEL_DB_VALUES), "-6|-12|-18|-24", optional=True),
+        ),
+        observes=(Observe(("mixer", "mic", "talkover", "enabled"), "enabled"),),
+        note="Issue #10113 (DJM / XDJ-XZ TALK OVER): while the mic carries signal (RMS over 20 ms above -40 dBFS; "
+        "attack 10 ms, hold 300 ms, release 500 ms) the non-mic master sum is ducked by level_db (default -18), "
+        "or in advanced mode only its mid range (1 kHz peaking, Q 0.7). mode and level_db persist as settings; "
+        "mixer.mic.talkover.engaged reads the detector. Does nothing while the mic is off.",
+    ),
+    Verb(
+        "headphone_mono_split",
+        "headphone_mono_split",
+        (_ENABLED,),
+        observes=(Observe(("mixer", "headphones", "mono_split"), "enabled"),),
+        note="Issue #10092 (DJM / XDJ-XZ MONO SPLIT): in two_outputs mode the headphones hear the cue summed to "
+        "mono on the left and the master summed to mono on the right, MIX setting the balance and LEVEL scaling "
+        "both; false is STEREO (the default). One output and Split L/R ignore it; MAIN is never touched.",
+    ),
     Verb("headphone_level", "headphone_level", (_UNIT,)),
     Verb(
         "headphone_booth_level",
@@ -696,6 +883,13 @@ _VERBS: tuple[Verb, ...] = (
         ),
         observes=(Observe(("browser", "playlist"), "playlist_id"),),
         note="LIBUX/PLAYLIST: selected pane; confirmed against mirror browser.playlist.",
+    ),
+    Verb(
+        "browser_deselect_playlist",
+        "browser_deselect_playlist",
+        (),
+        observes=(Observe(("browser", "playlist"), NULL),),
+        note="PARITY: return the active pane to a blank list (no playlist), the state the browser starts in.",
     ),
     Verb(
         "browser_related",
@@ -893,6 +1087,13 @@ _VERBS: tuple[Verb, ...] = (
         note="Issue #9432: right Option's large library toggle; read back as ui.large_library.",
     ),
     Verb(
+        "gig_leave_choose",
+        "gig_leave_choose",
+        (arg("choice", "enum", enum_value(GIG_LEAVE_CHOICE_VALUES), "return|go|keep"),),
+        note="GIGLEAVE-16473: answer the leave modal Gig opens for a navigation while a deck plays; "
+        "read back as gig_leave.pending and gig_leave.kept_playing.",
+    ),
+    Verb(
         "show_pads",
         "show_pads",
         (_ENABLED,),
@@ -954,8 +1155,17 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         "auto_play_next_intent",
         "auto_play_next_intent",
-        (arg("intent", "enum", enum_value(TRANSITION_INTENT_VALUES), "smooth|energy_up|wind_down|showy|vocals_clean"),),
-        note="The AutoPlay menu Intent selector: set the next planned transition's intent without arming.",
+        (
+            arg(
+                "intent", "enum", enum_value(TRANSITION_INTENT_VALUES), "smooth|energy_up|wind_down|showy|vocals_clean"
+            ),
+            arg("bars", "int", positive_int_value, "1..64, the wished length", optional=True),
+            arg("style", "text", text_value, "a style name from opendj dj styles, e.g. bass_swap_blend", optional=True),
+        ),
+        note="The AutoPlay menu Intent selector: set the next planned transition's intent without arming. "
+        "AUTOPLAY-16291: bars and style are a person's wish for the next transition ('16 bars, swap the bass': "
+        "bars=16 style=bass_swap_blend); the planner takes it when the pair can play it, and the wish is spent "
+        "when that plan ends. Leaving both out clears an earlier wish.",
     ),
     Verb(
         "autoplay_verdict",
@@ -1090,6 +1300,28 @@ _VERBS: tuple[Verb, ...] = (
         "while the dry cuts; holding twice or letting go unheld is refused. The mirror beat_fx "
         "field reports release_held. Refused while fx.beat_rack is off, and in Rust engine mode.",
     ),
+    Verb(
+        "echo_out",
+        "echo_out",
+        (
+            _DECK,
+            arg("beats", "number", number_enum_value(ECHO_OUT_BEAT_VALUES), "1|2|4|8, default 2", optional=True),
+            arg(
+                "division",
+                "number",
+                number_enum_value(COLOR_FX_ECHO_BEAT_VALUES),
+                "0.25|0.5|0.75|1, default 0.5",
+                optional=True,
+            ),
+            arg("at", "int", int_value, "bar number to exit on", optional=True),
+        ),
+        note="FXTRANS-01: leave the deck on its echo tail. The color ECHO send opens over <beats>, the "
+        "dry and the echo input close on the exit downbeat (the first bar line at or after <beats>, "
+        "or bar <at>), the deck pauses and the tail rings out on the master; the color effect and "
+        "knob return after the tail. The mirror's echo_out carries state idle|sending|tail, exit_bar "
+        "and division per deck. ECHO_OUT_NO_TEMPO with no BPM, ECHO_OUT_ACTIVE while one runs. "
+        "Refused in Rust engine mode.",
+    ),
     Verb("show_stems", "show_stems", (_ENABLED,), note="DECKUX-19: per-stem mini-waveforms under the deck wavestack."),
     Verb(
         "wave_eq_reflect",
@@ -1105,6 +1337,43 @@ _VERBS: tuple[Verb, ...] = (
         "on every channel with stems; read back as ui.mixer_stems.",
     ),
     Verb(
+        "link_tempo",
+        "link_tempo",
+        (_ENABLED,),
+        note="LINK-10/11: join or leave the Ableton Link session through a Carabiner sidecar on "
+        "localhost; the master deck follows session tempo changes and leads its own. "
+        "Refused while the link.tempo_sync flag is off (it is off by default).",
+    ),
+    Verb(
+        "link_role",
+        "link_role",
+        (arg("role", "enum", enum_value(("on_air", "following")), "on_air|following"),),
+        note="LINK-20 (B2B Link): take the ON AIR role (the session follows this laptop's master "
+        "deck and its bar 1) or drop to FOLLOWING; the B2B panel's Take over button.",
+    ),
+    Verb(
+        "link_session",
+        "link_session",
+        (_ENABLED,),
+        note="LINK-20 (B2B Link): the B2B panel's JOIN / LEAVE. true joins LINK if needed and "
+        "starts the phase session (tempo AND bar shared, startLinkSession); false stops it "
+        "and leaves LINK. LINK alone (link_tempo) stays tempo-only.",
+    ),
+    Verb(
+        "link_arm",
+        "link_arm",
+        (
+            _DECK,
+            arg("armed", "bool", bool_value, "true|false"),
+            arg("play_now", "bool", bool_value, "true|false", optional=True),
+        ),
+        note="LINK-22 (B2B Link): arm a quantized play that starts the deck on the next Link "
+        "session bar (quantum 4), or cancel it; the deck badge counts 4-3-2-1. Refused "
+        "unless this laptop is connected to a Link session. LINK-115: an arm is bounded "
+        "(two bars plus 1 s); past that it plays now and the mirror's link_session.last_arm "
+        "says why. armed=false play_now=true drops an armed start and plays now (Shift+click).",
+    ),
+    Verb(
         "autoplay",
         "autoplay",
         (
@@ -1114,6 +1383,41 @@ _VERBS: tuple[Verb, ...] = (
         observes=(Observe(("autoplay_enabled",), "enabled"),),
         note="AGENT-20: the AutoPlay switch; the mirror's autoplay_armed says if it will hand off. "
         "PLAY-18: off is refused unless by_user is true (a person asked).",
+    ),
+    Verb(
+        "autoplay_set",
+        "autoplay_set",
+        (
+            arg("playlist_id", "text", text_value),
+            arg("set_id", "int", positive_int_value),
+        ),
+        note="AUTOPLAY-16274: Auto DJ plays exactly this Set (GET /api/v1/playlists/{id}/sets), in "
+        "the Set's order, and stops at its end; the pane no longer feeds it until Auto DJ is turned "
+        "off. Turns Auto DJ on. Then load and play the Set's first entry on a deck.",
+    ),
+    Verb(
+        "dial_select",
+        "dial_select",
+        (arg("control", "text", text_value, "1:low|2:fader|crossfader|none"),),
+        note="DIALQ-16568: select one dial or fader as a plain click does; none clears the selection.",
+    ),
+    Verb(
+        "dial_queue",
+        "dial_queue",
+        (
+            arg("control", "text", text_value, "1:low|2:fader|crossfader"),
+            arg("digit", "int", int_enum_value(DIAL_DIGIT_VALUES), "1..9 (1 = 0, 5 = centre, 9 = full)"),
+            arg("at", "enum", enum_value(DIAL_QUEUE_AT_VALUES), "now|beat|bar|phrase"),
+            arg("in_beats", "int", positive_int_value, "start N master beats from now", optional=True),
+        ),
+        note="DIALQ-16568: glide one control to a digit position over the move length, now or at the "
+        "next master beat, bar or 4-bar phrase (in_beats wins); seconds when the master has no grid.",
+    ),
+    Verb(
+        "dial_cancel",
+        "dial_cancel",
+        (arg("control", "text", text_value, "1:low|2:fader|crossfader"),),
+        note="DIALQ-16568: stop a queued or running move on one control.",
     ),
     Verb(
         "set_deck_number_art",
@@ -1160,8 +1464,22 @@ _VERBS: tuple[Verb, ...] = (
         note="WAVEQS-8348e: the waveform quick-settings popover's switches: sections, lyrics on the waveform, "
         "lyrics while hover-scrubbing, the radial jog waveform, hot cue, memory cue and loop markers (#10248). "
         "WAVEQS-11734: vocal_lane shows or hides the blue vocal bars. "
+        "DECKUX-16564: click_beats and click_phrases show or hide the master click track's beat and phrase lines. "
         "WAVEQS-11736: grid_lines takes value=beats_bars|bars|off (beat and bar lines, bar lines only, none), "
         "as in: set_waveform_overlay grid_lines value=bars.",
+    ),
+    Verb(
+        "ui-pref",
+        "ui_pref",
+        (
+            arg("id", "text", text_value, "a Settings catalog id, e.g. library_density"),
+            arg("value", "text", _ui_pref_value, "true|false, a number, or an enum option"),
+        ),
+        note="Issue #10204: sets any implemented boolean, enum or number Settings catalog entry through the "
+        "same path the Settings overlay uses. The id is a Settings catalog id (apps/webui/frontend/src/lib/"
+        "settings/catalog.ts); an unknown, unimplemented or link/path/multi entry, an enum value outside its "
+        "options, or a number outside min..max is refused with the reason. The waveform quick-settings rows "
+        "keep their own verbs; ui-pref is the twin for every other row, as in: ui-pref library_density compact.",
     ),
     Verb(
         "set_wave_zoom",
@@ -1261,6 +1579,33 @@ _VERBS: tuple[Verb, ...] = (
     # PERFREADOUT-12579 HTTP parity (top-bar perf card rows, read-only):
     #   opendj perf_readouts
     #   opendj api GET /api/v1/performance/telemetry/readouts
+    # LINK-12/14 B2B HTTP parity (link_role is the bus verb above; it POSTs the route via the page):
+    #   opendj link_clock                      -> GET /api/v1/link/clock (apps/opendj_cli/link_cli.py)
+    #   opendj link_transports                 -> GET /api/v1/link/transports (LINK-32, same file)
+    #   opendj link_continuity [since=N] [limit=M] -> GET /api/v1/link/continuity (B2BSLO-05, same file)
+    #   opendj b2b_multicast                   -> GET /api/v1/b2b/multicast (B2BMCAST-05, network blocks Link?)
+    #   opendj link_relay                      -> GET /api/v1/link/relay (B2BRELAY-04, Link relay status)
+    #   opendj b2b_peer [--overview]           -> GET /api/v1/b2b/peer/now-playing (LINK-26, PEER row)
+    #   opendj b2b_pair status|invite|cancel|accept <code>|forget -> /api/v1/b2b/{pairing,invite,accept} (B2BPAIR-01..03)
+    #   opendj b2b_internet status|invite|cancel|accept <code>|door GET|POST <path> [json]|forget
+    #                                          -> /api/v1/b2b/internet* (B2BNET-02..05, pair over the internet relay)
+    #   opendj b2b_nearby list|accepting on|off|ask <id>|cancel|requests|accept <rid>|decline <rid>|reconnect <id>
+    #                                          -> /api/v1/b2b/nearby* (B2BNEAR-02..05, Nearby list + Accept prompt)
+    #   opendj b2b_demo status|start [speed=X] [start-at=S]|stop -> /api/v1/b2b/demo (B2BDEMO-04)
+    #   opendj b2b_shout list|presets|send <preset> [--stable-id X]|reply <id> up|wait|down|dismiss|ack <id>
+    #                                          -> /api/v1/b2b/shout* (LINK-29..31, shout bubbles)
+    #   opendj b2b_usb shares|share ID|unshare ID|peer|library|fetch TRACK|cache [--clear]
+    #                                          -> /api/v1/b2b/usb/* (VUSB-08, virtual USB; apps/opendj_cli/b2b_usb_cli.py)
+    #   opendj b2b_cursor peer|own|send <anchor> <fx> <fy> <vx> <vy> [hidden]
+    #                                          -> /api/v1/b2b/cursor* (B2BCURSOR-01..03, peer cursor overlay)
+    #   opendj b2b_room [speakers on|off]     -> GET /api/v1/b2b/room, PUT /api/v1/b2b/speakers (B2BROOM-01..03)
+    #   opendj b2b_partner_audio [send on|off|receive on|off|gain X] -> GET/PUT /api/v1/b2b/partner-audio (B2BAUDIO-06)
+    #   opendj b2b_booth state|start [this|partner]|open|close|op <json>|grab|release|yield|refuse <unit>|loop-off <deck>|onair <side>
+    #                    |control <unit> <ctl> <v>|lock-half on|off|audio-laptop inviter|joiner|two-outputs on|off|log|transfer|quality|quality-clear
+    #                                          -> /api/v1/b2b/booth* (B2BBOOTH-18, shared booth; apps/opendj_cli/b2b_booth_cli.py)
+    #   opendj api PUT /api/v1/b2b/peer --json '{"url":"http://127.0.0.1:17711"}'   (LINK-25, panel SET)
+    #   opendj api POST /api/v1/link/role --json '{"role":"on_air"}'   (route only, no page force)
+    #   opendj api POST /api/v1/link/beat --json '{"beat":0,"at_link_us":N,"force":true}'
     # FB-20 HTTP parity (issue #4085, not command-bus verbs):
     #   opendj feedback comments summary
     #   opendj api GET /api/v1/feedback/comments/summary
@@ -1292,7 +1637,43 @@ _VERBS: tuple[Verb, ...] = (
             arg("reversal_id", "text", text_value),
         ),
     ),
-    Verb("hot_cue_trigger", "hot_cue_trigger", (_DECK, _SLOT)),
+    # CUES-15649: rekordbox MEMORY (no in_ms: the engaged loop or the playhead) and DELETE.
+    Verb(
+        "memory_cue_add",
+        "memory_cue_add",
+        (
+            _DECK,
+            arg("in_ms", "int", non_negative_int_value, "ms; omit for the playhead or engaged loop", optional=True),
+            arg("out_ms", "int", non_negative_int_value, "ms; stores a memory loop", optional=True),
+        ),
+    ),
+    Verb("memory_cue_delete", "memory_cue_delete", (_DECK, arg("in_ms", "int", non_negative_int_value, "ms"))),
+    # CUES-16920: rekordbox cue list convert, `opendj hot_cue_to_memory 1 A <rev>`, `opendj memory_cue_to_hot_cue 1 9000 C`.
+    Verb("hot_cue_to_memory", "hot_cue_to_memory", (_DECK, _SLOT, arg("revision", "text", text_value))),
+    Verb(
+        "memory_cue_to_hot_cue",
+        "memory_cue_to_hot_cue",
+        (
+            _DECK,
+            arg("in_ms", "int", non_negative_int_value, "ms"),
+            _SLOT,
+            arg("replace", "bool", bool_value, "true|false: overwrite an occupied slot", optional=True),
+        ),
+    ),
+    Verb(
+        "hot_cue_trigger",
+        "hot_cue_trigger",
+        (_DECK, _SLOT, arg("held", "bool", bool_value, "true|false: SLIP pad press|release", optional=True)),
+    ),
+    Verb(
+        "hot_cue_hold",
+        "hot_cue_trigger",
+        (_DECK, _SLOT),
+        fixed=(("held", True),),
+        note="#9970: with SLIP armed, plays from the cue while held; end with hot_cue_release, "
+        "and the deck returns to where the track would have been. Without SLIP it is a plain trigger.",
+    ),
+    Verb("hot_cue_release", "hot_cue_trigger", (_DECK, _SLOT), fixed=(("held", False),)),
     # CUES-10639: the deck loop menu's Set active / Clear active flag.
     Verb(
         "active_memory_loop",
@@ -1337,6 +1718,14 @@ _VERBS: tuple[Verb, ...] = (
         note="Where the mixer sits: one center column or mirrored halves beside the decks "
         "(#9371); read back as ui.mixer_placement.",
     ),
+    Verb(
+        "sampler_reveal",
+        "sampler_reveal",
+        (arg("mode", "enum", enum_value(SAMPLER_REVEAL_VALUES), "hover|hold_option"),),
+        observes=(Observe(("sampler_reveal",), "mode"),),
+        note="Issue #14912: how the edge sampler wakes; hold_option = only while Left Option is held "
+        "(a loop drag still wakes it), hover = the pointer alone.",
+    ),
     Verb("track_info_open", "track_info_open", (arg("stable_id", "text", text_value),)),
     Verb("track_info_close", "track_info_close", ()),
     Verb(
@@ -1351,6 +1740,105 @@ _VERBS: tuple[Verb, ...] = (
         "read back as mixer_selection.selected.",
     ),
     Verb("oj_toggle", "oj_toggle", ()),
+    Verb(
+        "launch_skip",
+        "launch_skip",
+        (),
+        note="LAUNCH-MON16: lift the launch screen now, as any key does; refused until the engine "
+        "has answered. Read launch.phase (lifted) and launch.lift_reason (skipped).",
+    ),
+    Verb(
+        "start_menu_choose",
+        "start_menu_choose",
+        (arg("mode", "enum", enum_value(START_MENU_MODE_VALUES), "|".join(START_MENU_MODE_VALUES)),),
+        observes=(Observe(("start_menu", "chosen"), "mode"),),
+        note="LAUNCH-MON16: open an app mode from the start menu, exactly as the top-bar mode "
+        "dropdown does (library-management is Practice, music-player is Player). Refused when the "
+        "menu is not showing; read start_menu.shown first.",
+    ),
+    Verb(
+        "start_menu_skip_pref",
+        "start_menu_skip_pref",
+        (arg("on", "bool", bool_value, "true|false"),),
+        observes=(Observe(("start_menu", "skip_pref"), "on"),),
+        note="LAUNCH-MON16: ui-prefs start_menu_skip, the Settings row 'Skip the start menu': "
+        "when true the app opens the last mode directly after the launch screen.",
+    ),
+    Verb(
+        "oj_send",
+        "oj_send",
+        (
+            arg("text", "text", text_value, "the message, quoted"),
+            arg("hold_all", "bool", bool_value, "true|false", optional=True),
+        ),
+        note="Type and send a message in the OJ panel, as a person does (#15164); opens the panel "
+        "first. Refused while OJ is answering or an action is held. Read the reply from "
+        "oj.conversation in ui-mirror (opendj dj state). hold_all=true makes every action in "
+        "that turn wait for oj_answer, whatever is ticked under Approvals.",
+    ),
+    Verb(
+        "oj_answer",
+        "oj_answer",
+        (
+            arg("call_id", "text", text_value, "a held call id from oj.conversation.held"),
+            arg("decision", "enum", enum_value(OJ_DECISION_VALUES), "approve|decline"),
+        ),
+        note="Answer a held OJ action as Do it (approve) or Don't (decline) (#15164).",
+    ),
+    Verb("oj_new_chat", "oj_new_chat", (), note="Clear the OJ conversation, as New chat does (#15164)."),
+    Verb(
+        "oj_panel",
+        "oj_panel",
+        (
+            arg("width", "number", number_value, "300-760 px, the side panel width", optional=True),
+            arg("docked", "bool", bool_value, "true|false", optional=True),
+        ),
+        note="OJ3: the OJ side panel's width and dock, as dragging its edge and its Dock button do. Docked, "
+        "every mode lays out beside OJ instead of under him. Remembered per computer; read back as "
+        "oj.panel {width, docked} in opendj dj state.",
+    ),
+    Verb(
+        "oj_press",
+        "oj_press",
+        (arg("id", "text", text_value, "button id from oj.conversation.buttons"),),
+        note="OJ3: press one of the buttons under an OJ reply, exactly as clicking it does: a jump moves "
+        "the screen, a tool call runs once (deleting tracks needs a second press). Refused at once for "
+        "an unknown or spent button; otherwise read the outcome as the button's status in opendj dj state.",
+    ),
+    Verb(
+        "oj_view",
+        "oj_view",
+        (arg("view", "enum", enum_value(OJ_VIEW_VALUES), "|".join(OJ_VIEW_VALUES)),),
+        note="Show OJ as his icon, the floating chat popover or the side panel, or close him "
+        "(OJ-MON16). Read back as oj.view in ui-mirror (opendj dj state).",
+    ),
+    Verb(
+        "view_open",
+        "view_open",
+        (
+            arg("place", "enum", enum_value(VIEW_OPEN_PLACES), "|".join(VIEW_OPEN_PLACES)),
+            arg("playlist_id", "text", text_value, "playlist and set", optional=True),
+            arg("set_id", "int", int_value, "set", optional=True),
+            arg("stable_id", "text", text_value, "track", optional=True),
+            arg("deck", "deck", deck_value, "1-4, deck", optional=True),
+            arg("mode", "enum", enum_value(VIEW_OPEN_MODES), "|".join(VIEW_OPEN_MODES), optional=True),
+            arg("skill", "text", text_value, "skills (optional)", optional=True),
+        ),
+        note="OJ3: take the user to a playlist, a named set's tab, a track, a deck, an app mode or the "
+        "skill editor (optionally on one skill), from any mode, as OJ's view_open tool and its Show it "
+        "buttons do. A playlist, set or track that is gone is refused and nothing moves.",
+    ),
+    Verb(
+        "oj_place",
+        "oj_place",
+        (
+            arg("target", "enum", enum_value(OJ_PLACE_TARGETS), "|".join(OJ_PLACE_TARGETS)),
+            arg("x", "number", number_value, "left edge, window pixels"),
+            arg("y", "number", number_value, "top edge, window pixels"),
+        ),
+        note="Move OJ's icon or chat popover, as dragging it does; kept inside the window and "
+        "remembered (OJ-MON16). Read back as oj.icon / oj.popover {x, y, w, h}.",
+    ),
     Verb(
         "transition_preset",
         "transition_preset",
@@ -1383,8 +1871,8 @@ _VERBS: tuple[Verb, ...] = (
     ),
     Verb("cmdk_close", "cmdk_close", (), note="Requires the Cmd K v2 bar (flag cmdk.v2) on /performance."),
     # ----- top-bar drawers (PERFDRAWER-12580), read back as drawers.<name>.open -----
-    Verb("drawer_open", "drawer_open", (arg("drawer", "enum", enum_value(DRAWER_VALUES), "jobs"),)),
-    Verb("drawer_close", "drawer_close", (arg("drawer", "enum", enum_value(DRAWER_VALUES), "jobs"),)),
+    Verb("drawer_open", "drawer_open", (arg("drawer", "enum", enum_value(DRAWER_VALUES), "jobs|levels"),)),
+    Verb("drawer_close", "drawer_close", (arg("drawer", "enum", enum_value(DRAWER_VALUES), "jobs|levels"),)),
     Verb(
         "cmdk_pick",
         "cmdk_pick",
@@ -1452,7 +1940,7 @@ _VERBS: tuple[Verb, ...] = (
         "window",
         (
             arg("action", "enum", enum_value(("open", "close", "focus")), "open|close|focus"),
-            arg("label", "enum", enum_value(("second-screen",)), "second-screen"),
+            arg("label", "enum", enum_value(("second-screen", "oj-skills")), "second-screen|oj-skills"),
         ),
         note="Open, close or focus a labelled desktop-shell window. "
         "In a browser tab the page refuses with a reason that names the shell. "
@@ -1461,7 +1949,7 @@ _VERBS: tuple[Verb, ...] = (
 )
 
 # SAMPLER: a slot is addressed by a positional ref (S1-05, R-03) or by slot_id=<id>; exactly one.
-_SAMPLER_REF = arg("ref", "text", sampler_ref_value, "S<set>-<nn>|R-<nn>", optional=True)
+_SAMPLER_REF = arg("ref", "text", sampler_ref_value, "S<group>-<nn>|R-<nn>", optional=True)
 _SAMPLER_SLOT_ID = arg("slot_id", "text", text_value, "give as slot_id=<id>", optional=True)
 _SAMPLER_EDGE = arg("edge", "enum", enum_value(SAMPLER_EDGE_VALUES), "L|R")
 _SAMPLER_ADDRESS = (("ref", "slot_id"),)
@@ -1490,11 +1978,11 @@ _SAMPLER_VERBS: tuple[Verb, ...] = (
         "sampler_set_page",
         (
             _SAMPLER_EDGE,
-            arg("set", "int", non_negative_int_value, "0-based set index", optional=True),
+            arg("set", "int", non_negative_int_value, "0-based group index", optional=True),
             arg("delta", "int", nonzero_int_value, "give as delta=<+-n> to flip", optional=True),
         ),
         exactly_one=(("set", "delta"),),
-        note="SAMPLER: show a set on an edge (set) or flip pages (delta=).",
+        note="SAMPLER: show a group on an edge (set=) or flip groups (delta=).",
     ),
     _sampler_slot_verb(
         "sampler_pin",
@@ -1521,7 +2009,7 @@ _SAMPLER_VERBS: tuple[Verb, ...] = (
         "sampler_results",
         "sampler_results",
         (_SAMPLER_EDGE, arg("show", "bool", bool_value, "true|false")),
-        note="SAMPLER: show all search results on an edge (true) or go back to its set (false).",
+        note="SAMPLER: show all search results on an edge (true) or go back to its group (false).",
     ),
     Verb(
         "sampler_slot_update",
@@ -1531,12 +2019,14 @@ _SAMPLER_VERBS: tuple[Verb, ...] = (
             arg("name", "text", any_text_value, "give as name=<text>; empty clears", optional=True),
             arg("description", "text", any_text_value, "give as description=<text>", optional=True),
             arg("settings", "settings", sampler_settings_value, "launch:bar,level:80,...", optional=True),
+            arg("vector", "vector", sampler_vector_value, "a SamplerVector JSON object, or clear", optional=True),
             _SAMPLER_SLOT_ID,
         ),
         exactly_one=_SAMPLER_ADDRESS,
-        at_least_one=("name", "description", "settings"),
+        at_least_one=("name", "description", "settings", "vector"),
         note="SAMPLER: the slot editor; name=, description= and settings=field:value,... (launch, key, "
-        "tempo, mode, repeat, downbeat_offset, level).",
+        "tempo, mode, repeat, downbeat_offset, level); vector=<JSON with trim_db, eq_db {low,mid,high}, "
+        "filter, stems, key_shift_st, master_tempo> saves the slot's mix vector, vector=clear restores the original.",
     ),
     Verb(
         "sampler_set_name",
@@ -1546,21 +2036,27 @@ _SAMPLER_VERBS: tuple[Verb, ...] = (
             arg("name", "text", text_value),
             arg("description", "text", any_text_value),
         ),
-        note="SAMPLER: name and describe a set.",
+        note="SAMPLER: name and describe a group.",
     ),
     Verb(
         "sampler_capture",
         "sampler_capture",
         (
             _DECK,
-            arg("set", "int", non_negative_int_value, "0-based set index"),
+            arg("set", "int", non_negative_int_value, "0-based group index"),
             arg("index", "int", non_negative_int_value, "0-based slot index"),
         ),
-        note="SAMPLER: save the deck's engaged loop into a set slot (the loop drag).",
+        note="SAMPLER: save the deck's engaged loop into a group slot (the loop drag).",
     ),
     _sampler_slot_verb("sampler_edit", note="SAMPLER: open the slot editor."),
     Verb("sampler_edit_close", "sampler_edit", (), fixed=(("close", True),), note="SAMPLER: close the slot editor."),
     _sampler_slot_verb("sampler_delete", note="SAMPLER: delete a captured slot (a cue slot is refused)."),
+    Verb(
+        "sampler_set_delete",
+        "sampler_set_delete",
+        (arg("set_id", "text", text_value),),
+        note="SAMPLER: delete a stored group layout (its slots stay); an unknown group id is refused.",
+    ),
 )
 
 # SAMPLER: the classic 4 x 16 unit (#9987, #9989); twin of classic-sampler-ipc-guards.ts. Named
@@ -1617,6 +2113,20 @@ _SAMPLER_UNIT_VERBS: tuple[Verb, ...] = (
         (arg("gain_db", "number", sampler_unit_db_value("master"), "-60..0"),),
         note="SAMPLER: the sampler unit's master gain in dB, from each slot's next trigger.",
     ),
+    Verb(
+        "sampler_unit_bank",
+        "sampler_unit_bank",
+        (arg("bank", "int", sampler_unit_index_value, "0..3"),),
+        note="SAMPLER #9991: the unit's active bank (0..3 = A..D), the one the Sampler pads play.",
+        observes=(Observe(("sampler_unit", "bank"), "bank"),),
+    ),
+    Verb(
+        "sampler_unit_page",
+        "sampler_unit_page",
+        (arg("page", "int", sampler_unit_index_value, "0|1"),),
+        note="SAMPLER #9991: the Sampler pads play slots 1-8 (page 0) or 9-16 (page 1) of the active bank.",
+        observes=(Observe(("sampler_unit", "page"), "page"),),
+    ),
 )
 _VERBS = (*_VERBS, *_SAMPLER_VERBS, *_SAMPLER_UNIT_VERBS)
 
@@ -1629,9 +2139,23 @@ MIDI_MONITOR_USAGE = "opendj midi monitor --device <name-match> [--seconds N]"
 MIDI_MONITOR_DEVICE_HELP = "substring match against a MIDI input port name"
 MIDI_MONITOR_SECONDS_HELP = "stop after N seconds and print fader verdicts (default: until interrupt)"
 
+# CLI-only (issue #10096, PRD-CTRL-02): installed controller maps over /api/v1/midi/maps and
+# /api/v1/midi/catalog, one line per verb (midi_maps_cli.py; README and --list-verbs print these).
+MIDI_MAPS_VERB_LINES: tuple[str, ...] = (
+    "opendj midi-maps list                     # id, vendor, model, nameMatch, bindings, provenance",
+    "opendj midi-maps show <id>                # the installed map document",
+    "opendj midi-maps export <id> --out FILE   # write that document to FILE",
+    "opendj midi-maps import FILE              # install FILE (its own id); install FILE is the same",
+    "opendj midi-maps remove <id>              # uninstall the map",
+    "opendj midi-maps catalog [--q TEXT]       # device catalog with each quality grade",
+)
+MIDI_MAPS_USAGE = "usage: opendj midi-maps list|show <id>|export <id> --out FILE|import FILE|install FILE|remove <id>|catalog [--q TEXT]"
+
 # Re-exported so callers that only need "is this a deck?" do not import kinds.
 __all__ = [
     "DECK_VALUES",
+    "MIDI_MAPS_USAGE",
+    "MIDI_MAPS_VERB_LINES",
     "MIDI_MONITOR_DEVICE_HELP",
     "MIDI_MONITOR_SECONDS_HELP",
     "MIDI_MONITOR_USAGE",

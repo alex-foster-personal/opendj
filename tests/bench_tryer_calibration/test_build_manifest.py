@@ -443,6 +443,7 @@ def test_the_live_source_turns_missing_audio_into_a_pair_skip(monkeypatch: pytes
     assert isinstance(gone.value, bm.SKIPPABLE_PAIR_ERRORS) and "/srv" not in str(gone.value)
 
 
+@pytest.mark.requirement("TRYER-15014")
 @pytest.mark.requirement("TRYER-22")
 def test_deck_slices_are_bit_exact_and_the_anchor_delays_only_its_incoming_deck(tmp_path: Path) -> None:
     """[if] decks are copied beside a clip [then] each is its exact int16 slice, the anchor's incoming 40 ms late, [else stop].
@@ -490,6 +491,7 @@ def _write_pcm16_deck(render: Path, n: int, rate: int = 48000) -> None:
     soundfile.write(str(decks / f"deck{n}.wav"), samples, rate, subtype="PCM_16")
 
 
+@pytest.mark.requirement("TRYER-15014")
 @pytest.mark.requirement("TRYER-22")
 def test_copy_decks_raises_when_only_the_outgoing_deck_wav_is_kept(tmp_path: Path) -> None:
     """[if] a clip's incoming deck render is missing [then] ClipError names the candidate and file, [else stop]."""
@@ -502,12 +504,48 @@ def test_copy_decks_raises_when_only_the_outgoing_deck_wav_is_kept(tmp_path: Pat
     assert ClipError not in builder.SKIPPABLE_PAIR_ERRORS
 
 
+@pytest.mark.requirement("TRYER-15014")
+@pytest.mark.requirement("TRYER-22")
+def test_copy_decks_raises_when_only_the_incoming_deck_wav_is_kept(tmp_path: Path) -> None:
+    """[if] a clip's outgoing deck render is missing [then] ClipError names the candidate and file, [else stop]."""
+    candidate, render = _kept_candidate(tmp_path)
+    _write_pcm16_deck(render, 2)
+    clips = tmp_path / "clips"
+    with pytest.raises(ClipError, match=r"candidate c1 missing deck1\.wav"):
+        builder._copy_decks(candidate, clips, "aa", (1.0, 3.0))
+    assert not (clips / "aa" / "decks").exists()
+
+
 @pytest.mark.requirement("TRYER-22")
 def test_copy_decks_raises_when_the_decks_directory_is_missing(tmp_path: Path) -> None:
     """[if] a clip's decks directory is missing [then] ClipError names the candidate and first missing file, [else stop]."""
     candidate, _render = _kept_candidate(tmp_path)
     clips = tmp_path / "clips"
     with pytest.raises(ClipError, match=r"candidate c1 missing deck1\.wav"):
+        builder._copy_decks(candidate, clips, "aa", (1.0, 3.0))
+    assert not (clips / "aa" / "decks").exists()
+
+
+@pytest.mark.requirement("TRYER-14987")
+def test_copy_decks_raises_when_no_deck_wavs_are_kept(tmp_path: Path) -> None:
+    """[if] the kept decks folder has no deck wavs [then] ClipError before publishing, [else stop]."""
+    candidate, render = _kept_candidate(tmp_path)
+    (render / "decks").mkdir(parents=True)
+    clips = tmp_path / "clips"
+    with pytest.raises(ClipError, match=r"missing deck1\.wav"):
+        builder._copy_decks(candidate, clips, "aa", (1.0, 3.0))
+    assert not (clips / "aa").exists()
+
+
+@pytest.mark.requirement("TRYER-14987")
+def test_copy_decks_raises_when_extra_deck_wavs_are_present(tmp_path: Path) -> None:
+    """[if] extra deck wavs exist beyond the plan decks [then] ClipError names them, [else stop]."""
+    candidate, render = _kept_candidate(tmp_path)
+    _write_pcm16_deck(render, 1)
+    _write_pcm16_deck(render, 2)
+    _write_pcm16_deck(render, 3)
+    clips = tmp_path / "clips"
+    with pytest.raises(ClipError, match=r"extra deck renders: deck3\.wav"):
         builder._copy_decks(candidate, clips, "aa", (1.0, 3.0))
     assert not (clips / "aa" / "decks").exists()
 
@@ -536,6 +574,7 @@ def test_a_lull_then_drop_candidate_is_added_beside_the_taste_variants_never_int
     assert lull_candidate(TryResult("o", "i", ranked[:3]), selection.variants) is None
 
 
+@pytest.mark.requirement("TRYER-15014")
 @pytest.mark.requirement("AGENT-39")
 def test_lull_then_drop_stays_out_of_taste_when_only_one_core_lane_family() -> None:
     """[if] only one core-lane family is rendered plus a lull [then] the lull stays out of taste, [else stop].

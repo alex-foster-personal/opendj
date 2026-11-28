@@ -5,6 +5,10 @@ explainer, detail), posted with the browser's client performance sample and
 served back by ``GET /api/v1/performance/telemetry/readouts``. The MCP tool
 ``perf_readouts`` calls :func:`read_perf_readouts` too, so both surfaces return
 the same serialized rows. Neither surface writes the telemetry sink.
+
+``opendj perf_readouts orders`` (issue #15339) prints order round-trip timings
+(AGENT-10047) from ``GET /api/v1/commands/timings``: the body as is with
+``--json``, else the overall total p50/p95 and one line per command type.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from apps.opendj_cli.origin import EngineNotRunning
 from apps.opendj_cli.refusal import fail as _fail
 
 PERF_READOUTS_PATH = "/api/v1/performance/telemetry/readouts"
+ORDER_TIMINGS_PATH = "/api/v1/commands/timings"
 REQUEST_TIMEOUT_S = 3.0
 
 
@@ -51,8 +56,44 @@ def read_perf_readouts(base_url: str) -> dict[str, Any]:
     return body
 
 
+def _spread_text(spread: dict[str, Any]) -> str:
+    return f"p50 {spread.get('p50')} ms, p95 {spread.get('p95')} ms"
+
+
+def _orders_text(body: dict[str, Any]) -> str:
+    """The timings summary as lines; no orders yet is one line, never a made-up percentile."""
+    count = body.get("count") or 0
+    if count == 0:
+        return f"no orders timed yet (window: last {body.get('max_orders')} answered orders)"
+    lines = [f"orders: {count} (last {body.get('max_orders')}), total {_spread_text(body.get('total_ms') or {})}"]
+    for type_key, bucket in sorted((body.get("by_type") or {}).items()):
+        lines.append(f"  {type_key}: {bucket.get('count')}, total {_spread_text(bucket.get('total_ms') or {})}")
+    return "\n".join(lines)
+
+
+def _run_orders(*, as_json: bool, lock: Path | None) -> int:
+    try:
+        target = resolve_backend_base_url(lock_path=lock)
+    except (UsageError, EngineNotRunning) as error:
+        return _fail(as_json, "engine_not_running", str(error), EXIT_NO_ENGINE)
+    try:
+        with httpx.Client(timeout=REQUEST_TIMEOUT_S) as client:
+            response = client.get(f"{target.base_url.rstrip('/')}{ORDER_TIMINGS_PATH}")
+    except httpx.HTTPError as error:
+        return _fail(as_json, "request_failed", str(error), EXIT_FAILED)
+    if not response.is_success:
+        return _fail(
+            as_json, "request_failed", f"GET {ORDER_TIMINGS_PATH} returned {response.status_code}", EXIT_FAILED
+        )
+    body: dict[str, Any] = response.json()
+    print(json.dumps(body, indent=2, sort_keys=True) if as_json else _orders_text(body))
+    return EXIT_CONFIRMED
+
+
 def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None) -> int:
     """Print the card rows, or refuse with a clear reason when none were posted."""
+    if list(rest) == ["orders"]:
+        return _run_orders(as_json=as_json, lock=lock)
     if rest:
         return _fail(as_json, "usage", f"perf_readouts takes no arguments, got {rest[0]!r}", EXIT_FAILED)
     try:

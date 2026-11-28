@@ -1,0 +1,9 @@
+{
+  "bytes": 1536,
+  "measured_main": 324631,
+  "measured_with_pr": 325655,
+  "sha": "15d1b5015e",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16489 adds the rekordbox folders offer row, two client calls and withFolderSeq to the library sidebar; an estimate of about +1 KiB gzip, not a measured build; ceiled with headroom to 1.5 KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

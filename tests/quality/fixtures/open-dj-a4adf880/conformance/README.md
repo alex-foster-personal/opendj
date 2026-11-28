@@ -6,9 +6,7 @@ Seed corpus for the spec. Each version's corpus lives under `corpus-<VERSION>/`.
 
 - `corpus-0.2/` -- first seed corpus (Phase 15, this repo).
   Covers Appendix B cases 1, 2, 3, 4, 5, 8, 10, 11, 13 from the spec.
-  The original seed workflow used private library captures. Those inputs are
-  unavailable in this public copy; retained protocol examples do not establish
-  real-library conformance acceptance.
+  10 tracks drawn from the user's real library via the Phase 2 matched-tracks set.
   Phase 16 adds cases 6, 7, 9, 12, 14, 15 (needs Serato / Traktor / variable-tempo
   source data).
 
@@ -26,7 +24,7 @@ directory and assert every file is canon-idempotent and schema-valid.
 
 ## Adding a case
 
-1. Pick a qualifying track from the real library (see `data/sync/matches.csv`).
+1. Pick a qualifying track from the real library (see `(private path)`).
 2. Export it via an adapter (`cli export --adapter rekordbox --tracks <stable_id>`).
 3. Strip `file_path` to a relative path rooted at `/music/`.
 4. Name the file `case-<NN>-<slug>.open-dj.json`.

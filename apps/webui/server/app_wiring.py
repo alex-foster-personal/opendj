@@ -69,7 +69,6 @@ from .backend import (
 from .cloudsync_scheduler import CloudSyncScheduler
 from .deps import get_write_state
 from .errors import (
-    PROBLEM_DETAILS_MEDIA_TYPE,
     handle_already_exists,
     handle_backend_error,
     handle_bulk_limit,
@@ -82,15 +81,24 @@ from .errors import (
     handle_sqlite_busy_operational_error,
     handle_state_store_busy,
     handle_target_inside_slice,
+    install_problem_details_openapi,
 )
 from .http_guards import HttpGuardMiddleware
 from .playlist_add import AlreadyExistsError, BulkLimitError, SmartlistImmutableError
 from .playlist_move import SliceNotContiguousError, TargetInsideSliceError
 from . import routes as routes_package
+from .request_id import RequestIdMiddleware
+from .routes import b2b_booth as b2b_booth_routes
+from .routes import b2b_demo as b2b_demo_routes
+from .routes import b2b_internet as b2b_internet_routes
+from .routes import b2b_nearby as b2b_nearby_routes
+from .routes import b2b_pairing as b2b_pairing_routes
 from .routes import client_errors as client_errors_routes
 from .routes import client_events as client_events_routes
 from .routes import ingest_cli_procs
 from .routes import library_edits as library_edits_routes
+from .routes import link_relay as link_relay_routes
+from .routes import link_tempo as link_tempo_routes
 from .routes import performance_remote_speaker as performance_remote_speaker_routes
 from .routes import performance_remote_control as performance_remote_control_routes
 from .routes import playlist_write as playlist_write_routes
@@ -201,6 +209,7 @@ def _retained_library_jobs_watcher(app: FastAPI) -> library_jobs_autostart.Libra
             stems_root=stems_root,
             data_dir=data_dir,
             enabled=enabled,
+            grace=boot_grace.for_app(app),
         )
         app.state.library_jobs_watcher = jobs_watcher
     return jobs_watcher
@@ -233,6 +242,17 @@ def _start_grid_phase_precompute_if_armed(app: FastAPI) -> None:
     if getattr(app.state, "grid_phase_precompute", None) is None:
         app.state.grid_phase_precompute = grid_phase_precompute.build_for_app(app)
     app.state.grid_phase_precompute.start()
+
+
+def _start_sampler_prerender_if_armed(app: FastAPI) -> None:
+    # Issue 15145: renders sampler clips that have no cached file yet, only while no deck plays.
+    if not getattr(app.state, "sampler_prerender_armed", False):
+        return
+    if getattr(app.state, "sampler_prerender", None) is None:
+        from . import sampler_prerender_idle
+
+        app.state.sampler_prerender = sampler_prerender_idle.build_for_app(app)
+    app.state.sampler_prerender.start()
 
 
 def _settle_orphaned_drains(app: FastAPI) -> None:
@@ -317,15 +337,28 @@ async def _lifespan_context(app: FastAPI) -> AsyncIterator[None]:
         _start_coverage_drain_if_armed(app)
         _start_ahead_analysis_if_armed(app)
         _start_grid_phase_precompute_if_armed(app)
+        _start_sampler_prerender_if_armed(app)
         _start_ingest_enrichment_if_armed(app)
+        from apps.shared import listing_contention
         from . import path_availability_refresh
 
+        app.state.listing_contention = listing_contention
         path_availability_refresh.start_for_state_db(
             Path(app.state.state_db_path), grace=boot_grace.for_app(app)
         )
         from . import state_maintenance
 
         state_maintenance.start_for_state_db(Path(app.state.state_db_path))
+        # B2BPAIR-03: a saved B2B pairing reopens its LAN door (only with the Link flag on).
+        b2b_pairing_routes.restore_on_boot(app)
+        # B2BNET-04: a saved internet pairing reopens its sealed channel through the relay.
+        b2b_internet_routes.restore_on_boot(app)
+        # B2BBOOTH-121: with the shared booth on, the door can carry a partner's "Start shared booth" at once.
+        b2b_booth_routes.start_on_boot(app)
+        # B2BNEAR-04: a laptop that remembers a partner is listed nearby so the partner can Reconnect.
+        b2b_nearby_routes.start_on_boot(app)
+        # B2BRELAY-01: the Link relay answers the partner on the door and engages on multicast_blocked.
+        link_relay_routes.start_on_boot(app)
         # REMOTE-CTL restart: reopen the phone-remote listener when it was on at quit.
         await performance_remote_control_routes.restore_remote_control(app)
         # CLOUDSYNC-4686b: a hub says at boot whether it can presign R2 assets.
@@ -338,6 +371,10 @@ async def _lifespan_context(app: FastAPI) -> AsyncIterator[None]:
         # workers. First, before the thread joins below (CloudSync waits up
         # to 30 s), so they cannot push it past the shell's grace.
         ingest_cli_procs.stop_all()
+        # LINK-122: link_tempo leaves Link and terminates the Carabiner child this engine started.
+        for b2b_routes in (link_relay_routes, link_tempo_routes, b2b_nearby_routes, b2b_internet_routes,
+                           b2b_pairing_routes, b2b_demo_routes):
+            b2b_routes.shutdown(app)
         from . import path_availability_refresh, state_maintenance
 
         # W43: all at once under one deadline, not one after another. Each
@@ -354,6 +391,7 @@ async def _lifespan_context(app: FastAPI) -> AsyncIterator[None]:
             ("coverage-drain", "coverage_drain"),
             ("ahead-analysis", "ahead_analysis"),
             ("grid-phase-precompute", "grid_phase_precompute"),
+            ("sampler-prerender", "sampler_prerender"),
             ("ingest-enrichment", "ingest_enrichment"),
             ("library-jobs-watcher", "library_jobs_watcher"),
         ):
@@ -545,93 +583,6 @@ def _bind_stem_hydration(app: FastAPI, *, data_dir: Path, enabled: bool) -> None
     _install_armed_stem_hydration(app, data_dir=data_dir, source=armed.source)
 
 
-_ERROR_BODY_REF_SUFFIX = "/ErrorBody"
-
-
-def _schema_ref_name(schema: object) -> str | None:
-    if not isinstance(schema, dict):
-        return None
-    ref = schema.get("$ref")
-    if isinstance(ref, str) and ref.endswith(_ERROR_BODY_REF_SUFFIX):
-        return ref
-    any_of = schema.get("anyOf")
-    if isinstance(any_of, list):
-        for shape in any_of:
-            if isinstance(shape, dict):
-                ref = shape.get("$ref")
-                if isinstance(ref, str) and ref.endswith(_ERROR_BODY_REF_SUFFIX):
-                    return ref
-    return None
-
-
-def _rewrite_response_content(content: dict[str, Any]) -> None:
-    json_body = content.get("application/json")
-    if not isinstance(json_body, dict):
-        return
-    schema = json_body.get("schema")
-    if not isinstance(schema, dict):
-        return
-    error_ref = _schema_ref_name(schema)
-    if error_ref is None:
-        return
-    any_of = schema.get("anyOf")
-    if isinstance(any_of, list):
-        error_shapes = [
-            shape
-            for shape in any_of
-            if isinstance(shape, dict)
-            and isinstance(shape.get("$ref"), str)
-            and shape["$ref"].endswith(_ERROR_BODY_REF_SUFFIX)
-        ]
-        other_shapes = [
-            shape
-            for shape in any_of
-            if shape not in error_shapes
-        ]
-        content[PROBLEM_DETAILS_MEDIA_TYPE] = {"schema": {"$ref": error_ref}}
-        del content["application/json"]
-        if other_shapes:
-            content["application/json"] = {"schema": {"anyOf": other_shapes}}
-        return
-    content[PROBLEM_DETAILS_MEDIA_TYPE] = json_body
-    del content["application/json"]
-
-
-def _patch_openapi_problem_details(schema: dict[str, Any]) -> None:
-    for path_item in schema.get("paths", {}).values():
-        if not isinstance(path_item, dict):
-            continue
-        for operation in path_item.values():
-            if not isinstance(operation, dict):
-                continue
-            responses = operation.get("responses")
-            if not isinstance(responses, dict):
-                continue
-            for response in responses.values():
-                if not isinstance(response, dict):
-                    continue
-                content = response.get("content")
-                if isinstance(content, dict):
-                    _rewrite_response_content(content)
-
-
-def _install_problem_details_openapi(app: FastAPI) -> None:
-    if getattr(app, "_problem_details_openapi_installed", False):
-        return
-    app._problem_details_openapi_installed = True
-    original_openapi = app.openapi
-
-    def custom_openapi() -> dict[str, Any]:
-        if app.openapi_schema:
-            return app.openapi_schema
-        schema = original_openapi()
-        _patch_openapi_problem_details(schema)
-        app.openapi_schema = schema
-        return schema
-
-    app.openapi = custom_openapi  # type: ignore[method-assign]
-
-
 def _install_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFoundError, handle_not_found)
     app.add_exception_handler(
@@ -649,7 +600,7 @@ def _install_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         sqlite3.OperationalError, handle_sqlite_busy_operational_error,
     )
-    _install_problem_details_openapi(app)
+    install_problem_details_openapi(app)
 
 
 def _configure_cors(app: FastAPI) -> None:
@@ -689,6 +640,8 @@ def _configure_http_middleware(app: FastAPI, bind_host: str) -> None:
     app.add_middleware(HttpGuardMiddleware, bind_host=bind_host)
     # Outermost, so its dur covers the guards too: the engine's whole service time (PERF-DIAG, issue #9698).
     app.add_middleware(ServerTimingMiddleware)
+    # Outside the guards too, so a refusal carries an X-Request-Id (#15617).
+    app.add_middleware(RequestIdMiddleware)
 
 
 def _routers_under(package: ModuleType) -> list[APIRouter]:

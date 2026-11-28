@@ -1,8 +1,8 @@
 # Error telemetry (Sentry)
 
 Open DJ reports uncaught exceptions to Sentry so a tester does not have to be
-talked through finding a log file. Before a tester accepts the terms nothing
-leaves the machine at all. After acceptance a packaged build sends errors AND
+talked through finding a log file. Before a tester accepts the terms, nothing
+is sent as diagnostics. After acceptance a packaged build sends errors AND
 session replays (masked text and attributes, no media, no waveforms; every
 consented session by default, `SENTRY_REPLAY_SESSION_SAMPLE_RATE` to lower
 it, see "Session replay"); a checkout sends errors only when it opts in. No
@@ -19,7 +19,25 @@ were switched OFF the same day: no loader script is embedded anywhere in the
 app, so they controlled nothing, and a pasted loader would bypass the
 scrubber and record the library through replay. Keep them off.
 
-This document covers how the integration behaves and what leaves the machine.
+Policy for which signal belongs in Sentry versus a PR comment or a local bug
+bundle lives in `(private path)`. This
+document covers how the integration behaves and what leaves the machine.
+
+## Local API completion logs
+
+Every completed request under `/api` emits one local structured
+`http_request_completed` record through the `uvicorn.error.request_completion`
+logger. The JSON record contains the request ID, standard HTTP method, matched
+route template (or `unmatched`), response status, duration in milliseconds
+through the final response body chunk, and the running app build version. It is
+handled by the normal local uvicorn logging configuration and is independent
+of sampled access-log lines. Route parameters use the registered template, so
+queries and concrete path values never enter the record.
+
+The completion record is an operational log only: request and response bodies,
+headers, cookies, credentials, query strings, and exception text are excluded.
+Token-shaped inbound request IDs are replaced before the response header and
+completion record are written, keeping their correlation safe.
 
 ## On or off
 
@@ -126,19 +144,103 @@ mirrors (`[perf-event]` in a console-warn or console-error) never leave the
 machine, because the perf-event log already escalates the real fault as a
 `ui-error`. The local JSONL sink is written first and still records every
 event, so Sentry counts are a lower bound and the sink is the full count.
-The limits came from replaying a real sink; see `specs/sentry-quota-spec.md`
+The limits came from replaying a real sink; see `the private lane plan for sentry-quota-spec.md (not in the public mirror)`
 and `scripts/sentry_budget_replay.py` before changing them.
 
 Logging never creates Sentry events (`LoggingIntegration(event_level=None)`);
 log lines ride along as breadcrumbs. An error reaches Sentry only through an
 explicit capture or `warning_log`'s ERROR forward, so the client-errors route
-logs at WARNING. `logentry` (template, params, formatted) is scrubbed like
+logs at WARNING. uvicorn's unhandled-ASGI ERROR (`Exception in ASGI
+application` plus `exc_info`) is forwarded as `capture_exception` of the
+inner fault (OBS-5452 / OPEN-DJ-BE-8Z), not as a message titled on the wrapper
+line; the local JSONL still stores the uvicorn line. The engine availability
+worker's lock-retry give-up stays local too (OBS-5412 / LIBM-09): it is still
+an ERROR in the JSONL sink, but `maybe_send_sentry` drops the designed
+"unchecked rows stay queued" message so SQLITE_BUSY storms during boot do not
+open Sentry issues. `logentry` (template, params, formatted) is scrubbed like
 `message`. Vite dev-server console lines (`[hmr]`, `[vite]`) stay local.
+
+## Free text is an allowlist too (OBS-6393)
+
+A rendered log line, a breadcrumb and an exception message are free text,
+and free text is where a track title travels. The path and token filter
+(`scrub_string`) only recognizes the shapes it was taught: it reduced
+`Artist - Some Title.mp3: decode failed` to `Artist - Some <path.mp3>:
+decode failed`, artist and most of the title intact, and it cannot
+recognize a title with no extension at all. So these channels forward
+only what is known to be code, and the filter runs afterwards as a second
+layer:
+
+| Channel | Forwarded | Withheld |
+|---|---|---|
+| ERROR log via `warning_log` | the logging template, plain `int`/`float`/`bool` arguments, the exception type name, logger name in `source_site` | every other argument (`<arg>`), the traceback text |
+| Log breadcrumb (up to 25 per event) | the same, plus level and logger name | the same |
+| Captured exception | type, module, stack frames (module-relative file, function, line) | the message, unless the type is in `SAFE_EXCEPTION_TYPES` (empty today); each frame's `abs_path`, which sits under the home directory and names the account, its locals and its source context lines |
+| Top-level message | a source literal, or text one of the rows above built | anything built at run time (`[log text withheld: template not proven a source literal]`) |
+
+A template travels only when it is proven a source literal: the handler
+runs inside the logging call, and `record.msg` must be the very object found
+in the calling frame's `co_consts`. A local alias of a literal written in
+the same function is still that constant and travels; a module constant or
+anything built at run time is not. Whether the call passes arguments does
+not matter. A template built at run time (an f-string, a pre-formatted or
+concatenated message, with or without arguments, so
+`log.error(f"{title}: %s", exc)` too) and a record handled where no calling
+frame is found are forwarded as
+`LEVEL logger.name: [log text withheld: template not proven a source literal]
+(file.py:LINE in function)`, plus ` [ExceptionType]` when the record carries
+one. A literal template with no arguments travels as written. To get a
+readable Sentry issue, log with a literal template:
+`log.error("decode failed after %d tries", tries)`. A breadcrumb that did
+not come from a log record carries `[breadcrumb text withheld]`. `logentry`
+keeps its template only when its log record proves it the same way
+(otherwise `[log text withheld: template not proven a source literal]`),
+keeps numeric params (every other param becomes `<arg>`), and loses
+`formatted`.
+
+A top-level Sentry message (`capture_message`, or `message.formatted`) obeys
+the same rule. It travels only when it is a source literal of a frame on the
+stack when `before_send` runs, or text an allowlist above already built: the
+forwarded ERROR log, and a browser error. A browser error sends its type
+only when it is a standard JavaScript or DOM error name (otherwise
+`[error name withheld]`), its message replaced by
+`[exception message withheld]`, and its stack rebuilt from the lines that
+parse as frames: the app's code path, line and column only (a source map
+recovers the function), and `at [frame withheld]` for a frame whose URL is
+not the app's code. An exception entry keeps only its type, module, value,
+stacks and the structural fields of its mechanism, so a mechanism
+description or its data never travels. Anything else, such as
+`capture_message(f"now playing {title}")`, is replaced by
+`[log text withheld: template not proven a source literal]`. A mapping
+message is rebuilt as `formatted` alone; its `message` and `params` are
+dropped. A build failure
+forwarded by `post_build_failure` is free text, so Sentry gets the
+placeholder and the local sink keeps the line.
+
+Nothing is withheld locally: `engine-warn.log` and the error sink keep the
+rendered line, which is where a diagnosis that needs the text starts. The
+error id of a forwarded log is minted from the forwarded text, so it does not
+encode an argument either. Decision record: `(private path)/` (free-text
+allowlist).
 Transient browser fetch/abort TypeErrors stay local too (OBS-07): Safari
 `Load failed`, Chromium `Failed to fetch`, Firefox's network TypeError, and
 abort strings. Exact match only, so a missing dynamically imported module
 still ships. The loader SDK `beforeSend` on `open-dj-fe` applies the same
 drop so GlobalHandlers cannot open a second issue for the same blip.
+SQLite writer-lock exhaustion (`database is locked` / `StateStoreBusyError`)
+stays local too (OBS-5380 / STATE-14): the HTTP handler already returns 503,
+and `before_send` drops the captured exception so contention is not a Sentry
+issue. Other OperationalErrors still ship.
+Expected library play-refusals stay local as well (OBS-5422):
+`CLOUD_ASSET_UNAVAILABLE` and sibling deck-load codes (token plus colon),
+or the known plain sentences after the deck rewrite. `AUDIO_FILE_MISSING`
+still ships. The local JSONL sink still records the refusal.
+Browser `RbApiError` events that token-match `STATE_STORE_BUSY`
+stay local as well (OBS-5454; Sentry OPEN-DJ-FE-P, sibling OPEN-DJ-BE-7B): that
+is STATE-14's HTTP 503 after sqlite `busy_timeout`, not a new product bug.
+Token match only, so a bare `database is locked` still ships. Do not raise
+`busy_timeout`. The local JSONL sink still records every dropped event, and
+the loader SDK `beforeSend` applies the same drop.
 
 Org-side settings that complete the guard (Sentry org, not code). State as
 applied and measured Wed 16 Sep 2026, org `maintainer`, region `de.sentry.io`:
@@ -211,7 +313,10 @@ diagnostic costs one PR; a leaked track title cannot be taken back.
 
 **Sent**
 
-- Exception type, message and stack frames (file, line, function).
+- Exception type, module and stack frames (file, line, function). Not the
+  message (OBS-6393).
+- Log templates with their numeric arguments, as breadcrumbs and as
+  forwarded ERROR logs (OBS-6393).
 - The allowlisted context keys in `ALLOWED_CONTEXT_KEYS`: route, method,
   status, error code, engine version, contract rev, boot id, build source,
   job id and kind, deck id, adapter, sample rate, channels, duration, counts,
@@ -223,6 +328,8 @@ diagnostic costs one PR; a leaked track title cannot be taken back.
 
 - Track titles, artists, album names, playlist names, or any other library
   content. Any context key not on the allowlist becomes `[redacted]`.
+- Rendered log text, non-numeric log arguments and exception messages
+  (OBS-6393). They stay in the local logs.
 - Filesystem paths. Paths rooted at a real filesystem root, and any bare
   filename with an audio extension, are reduced to `<path.mp3>` in exception
   messages, breadcrumbs and context alike. App routes such as `/performance`
@@ -298,7 +405,7 @@ Consent is the install: a tester who runs the dmg is running telemetry until
 they create the marker. What leaves the machine is unchanged (see "What is
 sent, and what is not"), and the live-set gate holds mid-mix.
 
-## Consent: nothing leaves until the tester agrees (OBS-05)
+## Consent: no diagnostics leave until the tester agrees (OBS-05)
 
 A packaged build starts its SDK at boot, but a tester has not agreed to
 anything by double-clicking a dmg. `apps/shared/telemetry/consent.py` is the
@@ -309,7 +416,7 @@ until `<data-dir>/telemetry-consent.json` says `accepted` for the current
 preview host) is not a test user and is never held.
 
 The page asks once, after the boot window, with the text in
-`docs/legal/test-user-terms.md`, and only when there is something an
+`(private path)`, and only when there is something an
 acceptance would turn on (`telemetry_active` or a replay loader URL on
 `GET /api/v1/telemetry/consent`). The consent module and the dialog are
 imported from a deferred boot task and mounted into `<body>` on demand, so
@@ -346,7 +453,8 @@ fixture title is absent. The loader SDK's own error events pass a path-scrubbing
 the engine scrub's path rule) and carry `origin=browser-sdk`, so the
 engine-forwarded copy of the same error is told apart. Transient fetch
 TypeErrors (`Load failed` / `Failed to fetch`) are dropped in that
-`beforeSend` as well (OBS-07). Sampling is
+`beforeSend` as well (OBS-07), and so is a token-matched `STATE_STORE_BUSY`
+`RbApiError` (OBS-5454); a bare `database is locked` still ships. Sampling is
 `replaysSessionSampleRate` 1.0 by default (`SENTRY_REPLAY_SESSION_SAMPLE_RATE`
 to lower it; the test cohort is small) and `replaysOnErrorSampleRate` 1.0.
 
@@ -377,6 +485,16 @@ are copied from `scrub.py` and a unit test fails if they drift.
 Quota: replay is billed per replay, separately from errors. Read the org's
 usage before widening the cohort; lower `SENTRY_REPLAY_SESSION_SAMPLE_RATE` on
 the build host if it climbs.
+
+## Inbound automation
+
+Cursor Sentry automations classify the issue with
+`python -m apps.shared.telemetry.sentry_issue_intake` before opening a
+product-fix PR. `TEST-` short ids, title `Test Sentry issue`, and project
+`test-project` are probes. A real short id with no exception type or culprit
+is `missing_stack` until Sentry MCP (`https://mcp.sentry.dev/mcp`) or the
+REST API can load the event. This repo still does not hold a Sentry auth
+token; GitHub filing from floods stays on the local JSONL sink (OPS-34).
 
 ## Known gaps
 

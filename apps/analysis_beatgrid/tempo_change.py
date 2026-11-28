@@ -4,12 +4,13 @@ v1 IBI tags (``TempoMarker``, ``static_grid_untrusted``) live here. v2 multi-
 anchor tempo maps live in ``tempo_map.py`` and must not be merged into
 ``detect_tempo_changes``.
 
-WHAT THIS ANSWERS. A single global BPM cannot describe every track with
-dynamic tempo. Quantize, Beat Sync and beat loops can drift when consumers
-treat such a track as fixed-tempo. This module's job is to say WHEN one number is
+WHAT THIS ANSWERS. A single global BPM describes 2023 of the 2161 gradable
+tracks in this library (private-path-redacted section 3.1). For the other
+138 it is a lie that no downstream reader can detect, so quantize, Beat Sync
+and beat loops silently drift. This module's job is to say WHEN one number is
 not enough, and to hand the caller the marker positions so the payload can set
 `beatgrid.static_grid_untrusted` and `performance_hints.dynamic_tempo`
-(specs/native-analysis-v1.md section 2).
+(private-path-redacted section 2).
 
 WHY CHANGEPOINTS OVER INTER-BEAT INTERVALS AND NOT A TEMPOGRAM. The beats are
 already tracked. An inter-beat interval series IS the tempo curve, sampled once
@@ -17,7 +18,7 @@ per beat, so the question reduces to the classic change-in-mean segmentation
 problem and needs no second pass over audio. The research survey looked for a
 published algorithm for fitting a minimal set of piecewise-constant tempo
 anchors to a beat sequence and did not find one
-(docs/research/beatgrid-and-segmentation-sota-20260906-a-beat-tracking.md
+(private-path-redacted
 section 2.4); it is a segmented-regression problem, not a research risk.
 
 TWO GATES, BOTH REQUIRED, AND THEY FAIL IN DIFFERENT DIRECTIONS. A split is
@@ -26,7 +27,10 @@ one-segment fit, which asks "is this step bigger than this track's own beat
 jitter") AND musically material (a relative tempo delta above the floor, which
 asks "would a DJ's grid actually drift"). The statistical gate alone fires on a
 0.02 BPM step in an extremely quiet, extremely regular track; the delta gate
-alone fires on jitter in a loose live recording. Requiring both guards against accepting tracker jitter as a tempo change.
+alone fires on jitter in a loose live recording. Requiring both is what keeps
+the false-positive rate on the 2023 fixed-tempo tracks near zero, and the
+false-positive rate is the number that decides whether any reader can trust the
+flag at all.
 
 MINIMUM SEGMENT LENGTH IS EIGHT BARS, which is 32 beats in 4/4. Shorter than
 that and a changepoint is not describing a tempo section, it is describing a
@@ -86,6 +90,67 @@ class TempoAnalysis:
     segments: tuple[tuple[int, int, float], ...]
 
 
+@dataclass(frozen=True)
+class TempoBoundaryScore:
+    """Whether one detected boundary matches an annotated tempo step."""
+
+    within_one_bar: bool
+    bpm_before_ok: bool
+    bpm_after_ok: bool
+
+    @property
+    def accepted(self) -> bool:
+        return self.within_one_bar and self.bpm_before_ok and self.bpm_after_ok
+
+
+def one_bar_duration_s(reference_bpm: float) -> float:
+    """Seconds spanned by one 4/4 bar at ``reference_bpm``."""
+    if reference_bpm <= 0:
+        raise ValueError("reference_bpm must be positive")
+    return BEATS_PER_BAR * 60.0 / reference_bpm
+
+
+def boundary_within_one_bar(
+    detected_at_s: float,
+    annotated_at_s: float,
+    *,
+    reference_bpm: float,
+    tolerance_bars: float = 1.0,
+) -> bool:
+    """Whether two boundary times fall within ``tolerance_bars`` bars at ``reference_bpm``."""
+    tolerance_s = tolerance_bars * one_bar_duration_s(reference_bpm)
+    return abs(detected_at_s - annotated_at_s) <= tolerance_s
+
+
+def score_tempo_boundary(
+    marker: TempoMarker,
+    annotated_at_s: float,
+    expected_bpm_before: float,
+    expected_bpm_after: float,
+    *,
+    reference_bpm: float,
+    bpm_abs_tol: float = 0.05,
+    tolerance_bars: float = 1.0,
+) -> TempoBoundaryScore:
+    """Score one marker against an annotated step: 1 bar placement plus side BPM."""
+    within = boundary_within_one_bar(
+        marker.at_s, annotated_at_s, reference_bpm=reference_bpm, tolerance_bars=tolerance_bars
+    )
+    before_ok = abs(marker.bpm_before - expected_bpm_before) <= bpm_abs_tol
+    after_ok = abs(marker.bpm_after - expected_bpm_after) <= bpm_abs_tol
+    return TempoBoundaryScore(within_one_bar=within, bpm_before_ok=before_ok, bpm_after_ok=after_ok)
+
+
+def max_pairwise_interval_jump(intervals: Sequence[float]) -> float:
+    """Largest relative jump between consecutive inter-beat intervals."""
+    best = 0.0
+    for earlier, later in itertools.pairwise(intervals):
+        if earlier <= 0:
+            continue
+        best = max(best, abs(later - earlier) / earlier)
+    return best
+
+
 # ----- Cost model ---------------------------------------------------------
 
 
@@ -135,9 +200,7 @@ def _is_material(intervals: Sequence[float], start: int, split: int, end: int) -
     return abs(bpm_after - bpm_before) / bpm_before >= MIN_RELATIVE_BPM_DELTA
 
 
-def _accepted_split(
-    intervals: Sequence[float], start: int, end: int
-) -> tuple[int, float] | None:
+def _accepted_split(intervals: Sequence[float], start: int, end: int) -> tuple[int, float] | None:
     """The best split among those clearing BOTH gates, or None.
 
     BOTH GATES ARE APPLIED PER CANDIDATE, NOT TO THE WINNER ONLY. This used to
@@ -160,9 +223,7 @@ def _accepted_split(
     whole = _segment_cost(intervals, start, end)
     best: tuple[int, float] | None = None
     for split in range(start + MIN_SEGMENT_BEATS, end - MIN_SEGMENT_BEATS + 1):
-        gain = whole - _segment_cost(intervals, start, split) - _segment_cost(
-            intervals, split, end
-        )
+        gain = whole - _segment_cost(intervals, start, split) - _segment_cost(intervals, split, end)
         if gain <= penalty:
             continue
         if not _is_material(intervals, start, split, end):
@@ -181,9 +242,7 @@ def _validated(beat_times: Sequence[float]) -> list[float]:
     beats = [float(t) for t in beat_times]
     for earlier, later in itertools.pairwise(beats):
         if later <= earlier:
-            raise ValueError(
-                f"beat times must be strictly increasing: {later} follows {earlier}"
-            )
+            raise ValueError(f"beat times must be strictly increasing: {later} follows {earlier}")
     return beats
 
 
@@ -204,9 +263,7 @@ def _segments_for(intervals: Sequence[float], boundaries: list[tuple[int, float]
     return [(lo, hi, _mean_bpm(intervals, lo, hi)) for lo, hi in itertools.pairwise(edges)]
 
 
-def _final_gates(
-    intervals: Sequence[float], segments: list[tuple], index: int
-) -> tuple[bool, float]:
+def _final_gates(intervals: Sequence[float], segments: list[tuple], index: int) -> tuple[bool, float]:
     """`(clears both gates, confidence)` for one boundary against its FINAL pair.
 
     BOTH gates are recomputed, not just the tempo one. The BIC gain and its
@@ -226,19 +283,13 @@ def _final_gates(
         return False, 0.0
 
     penalty = BIC_PENALTY_MULTIPLIER * math.log(hi - lo)
-    gain = (
-        _segment_cost(intervals, lo, hi)
-        - _segment_cost(intervals, lo, split)
-        - _segment_cost(intervals, split, hi)
-    )
+    gain = _segment_cost(intervals, lo, hi) - _segment_cost(intervals, lo, split) - _segment_cost(intervals, split, hi)
     if gain <= penalty:
         return False, 0.0
     return True, _confidence(gain, penalty)
 
 
-def _revalidated(
-    intervals: Sequence[float], boundaries: list[tuple[int, float]]
-) -> list[tuple[int, float]]:
+def _revalidated(intervals: Sequence[float], boundaries: list[tuple[int, float]]) -> list[tuple[int, float]]:
     """Re-test every boundary against its FINAL neighbours, and restate confidence.
 
     Both gates are applied while splitting, against the segment being split.
@@ -261,10 +312,13 @@ def _revalidated(
         verdicts = [_final_gates(intervals, segments, i) for i in range(len(boundaries))]
         offenders = [i for i, (ok, _) in enumerate(verdicts) if not ok]
         if not offenders:
-            return [
-                (split, verdicts[i][1]) for i, (split, _) in enumerate(boundaries)
-            ]
+            return [(split, verdicts[i][1]) for i, (split, _) in enumerate(boundaries)]
         boundaries.pop(min(offenders, key=lambda i: boundaries[i][1]))
+
+
+def marker_times_s(analysis: TempoAnalysis) -> tuple[float, ...]:
+    """Tempo-change candidate times in seconds (one per published marker)."""
+    return tuple(marker.at_s for marker in analysis.markers)
 
 
 def detect_tempo_changes(beat_times: Sequence[float]) -> TempoAnalysis:
@@ -293,9 +347,7 @@ def detect_tempo_changes(beat_times: Sequence[float]) -> TempoAnalysis:
 
     boundaries.sort()
     boundaries = _revalidated(intervals, boundaries)
-    segments = tuple(
-        (lo, hi, round(bpm, 4)) for lo, hi, bpm in _segments_for(intervals, boundaries)
-    )
+    segments = tuple((lo, hi, round(bpm, 4)) for lo, hi, bpm in _segments_for(intervals, boundaries))
 
     markers = tuple(
         TempoMarker(

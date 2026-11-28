@@ -1,6 +1,6 @@
 """``python -m apps.stems`` - htdemucs 4-stem bundle trickle CLI.
 
-Writes ``(private path)/<stable_id>/`` bundles for the webui mute/solo
+Writes ``private-path-redacted/<stable_id>/`` bundles for the webui mute/solo
 path (PR #228). Reuses track loading from ``apps.vocals.cli``. Torch stays
 out of the repo venv via ``uv run scripts/stem_bundle_worker.py``.
 
@@ -613,6 +613,39 @@ def cmd_audit_quality(args: argparse.Namespace) -> int:
     return run_audit_quality(data_dir=args.data_dir, json_output=args.json)
 
 
+def _add_cache_subparsers(sub: Any) -> None:
+    """STEM-43: engine HTTP cache verbs (no --data-dir)."""
+    from apps.stems.cache_cli import cmd_cache_enforce, cmd_cache_settings, cmd_cache_status
+
+    cache_status = sub.add_parser(
+        "cache-status",
+        help="read stem cache health (GET /api/v1/stems/cache/status)",
+    )
+    cache_status.add_argument(
+        "--fail-on-low-disk",
+        action="store_true",
+        help="exit 3 when state is low_disk",
+    )
+    cache_status.set_defaults(func=cmd_cache_status)
+
+    cache_enforce = sub.add_parser(
+        "cache-enforce",
+        help="run stem cache enforcement (POST /api/v1/stems/cache/enforce)",
+    )
+    cache_enforce.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report the eviction plan without removing bundles",
+    )
+    cache_enforce.set_defaults(func=cmd_cache_enforce)
+
+    cache_settings = sub.add_parser(
+        "cache-settings",
+        help="read persisted stem cache knobs (GET /api/v1/stems/cache/settings)",
+    )
+    cache_settings.set_defaults(func=cmd_cache_settings)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m apps.stems")
     common = argparse.ArgumentParser(add_help=False)
@@ -726,6 +759,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     audit.add_argument("--json", action="store_true")
     audit.set_defaults(func=cmd_audit_quality)
+
+    _add_cache_subparsers(sub)
 
     return p
 

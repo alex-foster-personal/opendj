@@ -9,7 +9,7 @@
 	});
 </script>
 
-<a href="/smartlists">&larr; back</a>
+<p><a href="/smartlists">&larr; All smartlists</a></p>
 
 {#key smartlistId}
 	<SmartlistRuleEditor {smartlistId} />

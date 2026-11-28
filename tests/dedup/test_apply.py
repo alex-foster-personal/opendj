@@ -10,6 +10,7 @@ import pytest
 
 from apps.dedup import apply as apply_mod
 from apps.dedup import schema as dedup_schema
+from apps.dedup.clusters_write import record_hash_duplicate
 
 # This module exercises live-write MECHANICS against tmp fixtures, so it runs
 # with the one-way rekordbox import gate ON (root conftest reads the marker).
@@ -31,6 +32,20 @@ def _seed_cluster(dedup_db: Path, *, canonical: str, alias: str, cluster_id: int
         conn.commit()
     finally:
         conn.close()
+
+
+@pytest.mark.requirement("SETPREP-10626")
+def test_audio_hash_cluster_plans_one_rewrite_without_the_self_alias(tmp_path: Path) -> None:
+    """[if] an audio_hash cluster carries the canonical self-alias [then] the plan rewrites only the copy, [else stop]."""
+    conn = dedup_schema.ensure_schema(tmp_path / "dedup.sqlite")
+    try:
+        record_hash_duplicate(
+            conn, "new-id", "old-id", "sha256:" + "ab" * 32, new_path="/b/copy.mp3", existing_path="/a/orig.mp3"
+        )
+        plan = apply_mod._load_rewrite_plan(conn)
+    finally:
+        conn.close()
+    assert [(row.canonical_path, row.alias_path) for row in plan] == [("/a/orig.mp3", "/b/copy.mp3")]
 
 
 def _peek(db: Path, cid: str) -> str | None:
@@ -336,3 +351,153 @@ def test_reversal_script_written_before_write(tmp_path: Path, tmp_rb_db: Path, m
     # Keep the unused original binding silenced; we intentionally did
     # not call it (the monkeypatch replaces it for the duration).
     del original_apply
+
+
+CANON_SID = "merge-canon"
+ALIAS_SID = "merge-alias"
+OTHER_SID = "merge-other"
+
+
+def _seed_opendj_state(path: Path) -> None:
+    from apps.shared.state import db as state_db_mod
+    from apps.shared.state.events import FakeEventBus
+    from apps.shared.state.writer import StateWriter, compute_playlist_id
+
+    conn = state_db_mod.open_rw(path)
+    writer = StateWriter(conn, bus=FakeEventBus(), actor="test")
+    try:
+        for sid, title in (
+            (CANON_SID, "Canon"),
+            (ALIAS_SID, "Alias"),
+            (OTHER_SID, "Other"),
+        ):
+            writer.upsert_track(
+                stable_id=sid,
+                stable_id_tier="inferred",
+                title=title,
+                artists=["Test"],
+                album=None,
+                isrc=None,
+                duration_ms=180_000,
+                file_path=f"/music/{sid}.flac",
+            )
+        pl_a = compute_playlist_id("test", "pla")
+        pl_b = compute_playlist_id("test", "plb")
+        writer.insert_playlist(playlist_id=pl_a, name="Pl-A", vendor="test", vendor_pl_id="pla")
+        writer.insert_playlist(playlist_id=pl_b, name="Pl-B", vendor="test", vendor_pl_id="plb")
+        writer.set_playlist_memberships(pl_a, [ALIAS_SID, OTHER_SID, ALIAS_SID])
+        writer.set_playlist_memberships(pl_b, [ALIAS_SID])
+    finally:
+        writer.close()
+        conn.close()
+
+
+def _run_opendj_merge(path: Path) -> set[str]:
+    from apps.dedup import schema as dedup_schema
+    from apps.shared.state.events import FakeEventBus
+    from apps.webui.server.dedup_decisions import DecisionStore
+    from apps.webui.server.dedup_review_ops import cluster_key, prepare_merge_apply
+    from apps.webui.server.playlist_store import PlaylistStore
+    from apps.webui.server.sqlite_backend import SqliteBackend
+
+    dedup_db = path / "dedup.sqlite"
+    dedup_schema.ensure_schema(dedup_db).close()
+    conn = sqlite3.connect(dedup_db)
+    try:
+        conn.execute(
+            "INSERT INTO duplicate_clusters "
+            "(cluster_id, canonical_stable_id, canonical_path, rationale) VALUES (?, ?, ?, ?)",
+            (1, CANON_SID, f"/music/{CANON_SID}.flac", "test"),
+        )
+        conn.execute(
+            "INSERT INTO track_aliases "
+            "(alias_stable_id, alias_path, cluster_id, canonical_stable_id, similarity) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (ALIAS_SID, f"/music/{ALIAS_SID}.flac", 1, CANON_SID, 0.99),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    state_path = path / "state.db"
+    _seed_opendj_state(state_path)
+    backend = SqliteBackend(state_path)
+    with PlaylistStore(state_path, bus=FakeEventBus()) as store:
+        snap = DecisionStore(schema_version=2, decisions={}, applies={})
+        member_ids = [CANON_SID, ALIAS_SID]
+        current_cluster_key = cluster_key(member_ids)
+        record, _apply_row, _journal = prepare_merge_apply(
+            snap=snap,
+            current_revision='"empty"',
+            current_cluster_key=current_cluster_key,
+            cluster_id=1,
+            survivor=CANON_SID,
+            member_ids=member_ids,
+            backend=backend,
+            store=store,
+        )
+        assert record.survivor == CANON_SID
+        conn = sqlite3.connect(state_path)
+        try:
+            rows = conn.execute(
+                "SELECT stable_id FROM playlist_memberships WHERE deleted_at IS NULL ORDER BY playlist_id, position"
+            ).fetchall()
+        finally:
+            conn.close()
+        return {str(row[0]) for row in rows}
+
+
+@pytest.mark.requirement("LIBM-14083")
+def test_losing_duplicate_belongs_to_multiple_playlists(tmp_path: Path) -> None:
+    """[if] a losing duplicate belongs to multiple playlists [then] both list the alias, [else stop]."""
+    state_path = tmp_path / "state.db"
+    _seed_opendj_state(state_path)
+    conn = sqlite3.connect(state_path)
+    try:
+        counts = conn.execute(
+            "SELECT COUNT(DISTINCT playlist_id) FROM playlist_memberships WHERE deleted_at IS NULL AND stable_id = ?",
+            (ALIAS_SID,),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert counts == 2
+
+
+@pytest.mark.requirement("LIBM-14083")
+def test_successful_merge_leaves_no_orphan_memberships(tmp_path: Path) -> None:
+    """[if] the duplicate merge succeeds [then] no membership names the alias, [else stop]."""
+    stable_ids = _run_opendj_merge(tmp_path)
+    assert ALIAS_SID not in stable_ids
+    apply_mod.verify_opendj_merge_membership_integrity(
+        tmp_path / "state.db",
+        removed_stable_ids=frozenset({ALIAS_SID}),
+    )
+
+
+@pytest.mark.requirement("LIBM-14083")
+def test_membership_referencing_removed_stable_id_fails_integrity(tmp_path: Path) -> None:
+    """[if] a membership references the removed stable id after merge [then] verify fails, [else stop]."""
+    state_path = tmp_path / "state.db"
+    _seed_opendj_state(state_path)
+    with pytest.raises(apply_mod.MergeMembershipIntegrityError, match=ALIAS_SID):
+        apply_mod.verify_opendj_merge_membership_integrity(
+            state_path,
+            removed_stable_ids=frozenset({ALIAS_SID}),
+        )
+
+
+@pytest.mark.requirement("LIBM-14083")
+def test_broken_rewrite_leaves_alias_in_membership(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] merge rewrite is broken [then] integrity verify rejects the alias id, [else stop]."""
+    import apps.webui.server.dedup_review_ops as review_ops
+
+    def _broken(items, alias_ids, survivor):
+        del alias_ids, survivor
+        return list(items)
+
+    monkeypatch.setattr(review_ops, "rewrite_items", _broken)
+    with pytest.raises(apply_mod.MergeMembershipIntegrityError, match=ALIAS_SID):
+        _run_opendj_merge(tmp_path)

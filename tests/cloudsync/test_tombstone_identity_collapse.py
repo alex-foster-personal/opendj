@@ -1,6 +1,6 @@
 """CLOUDSYNC-31: a removed track never takes part in a content-identity collapse.
 
-Contract: ``(private path)``, "Removed and
+Contract: ``private-path-redacted``, "Removed and
 re-added copies". Every scenario runs real folder ingest of a real WAV, the
 real writer's remove, the real hub router and the real ``run_sync``; a sync
 that leaves the two sides different raises ``SyncDigestMismatch``.

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 324631,
+  "measured_with_pr": 325255,
+  "sha": "a132dc903a",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16515 adds three playlist menu bindings and a small download helper to the library surface; an estimate of about +624 B gzip, not a measured build; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

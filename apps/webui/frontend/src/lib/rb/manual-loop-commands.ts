@@ -73,9 +73,7 @@ export async function manualReloop(port: ManualLoopPort, deck: DeckId): Promise<
 	await port.jumpIntoLoop(
 		deck,
 		{
-			in_ms: d.loop.in_ms,
-			out_ms: d.loop.out_ms,
-			beat_length: d.loop.beat_length,
+			...d.loop,
 			engaged: true
 		},
 		'reloop'

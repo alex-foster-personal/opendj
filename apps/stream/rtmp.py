@@ -61,10 +61,10 @@ from typing import IO, Any, Literal
 
 from apps.sets import master_mix
 from apps.shared import ffmpeg as ffmpeg_mod
+from apps.stream._proc_io import _feed, _read_stderr
 from apps.stream.config import RtmpConfig, RtmpConfigRefused, redact
 from apps.stream.encoder import (
     QUEUE_MAX_CHUNKS,
-    STDERR_TAIL_BYTES,
     STOP_GRACE_S,
     EncoderUnavailable,
 )
@@ -128,10 +128,7 @@ def missing_rtmp_capabilities(protocols: str, muxers: str, encoders: str, *, sch
     if RTMP_MUXER not in _listed_names(muxers):
         missing.append("flv muxer")
     enc = _listed_names(encoders)
-    if "libx264" not in enc:
-        missing.append("libx264 encoder")
-    if "aac" not in enc:
-        missing.append("aac encoder")
+    missing.extend(f"{name} encoder" for name in RTMP_ENCODERS if name not in enc)
     return missing
 
 
@@ -381,28 +378,8 @@ class RtmpPush:
             self._bytes_in += len(pcm)
             self._cond.notify_all()
 
-    def _feed(self) -> None:
-        stdin = self._pipe("stdin")
-        while True:
-            with self._cond:
-                while not self._queue and not self._stopping:
-                    self._cond.wait()
-                if not self._queue:
-                    break
-                pcm = self._queue.popleft()
-            try:
-                stdin.write(pcm)
-            except (BrokenPipeError, ValueError):
-                return
-        with contextlib.suppress(BrokenPipeError):
-            stdin.close()
-
-    def _read_stderr(self) -> None:
-        stderr = self._pipe("stderr")
-        while data := stderr.read(4096):
-            with self._cond:
-                self._stderr_tail += data
-                del self._stderr_tail[:-STDERR_TAIL_BYTES]
+    _feed = _feed
+    _read_stderr = _read_stderr
 
     def _watch(self) -> None:
         proc = self._proc

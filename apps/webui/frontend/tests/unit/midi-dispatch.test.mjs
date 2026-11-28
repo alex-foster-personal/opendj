@@ -3,7 +3,7 @@
 // initMidi() -> _rescanPorts -> _dispatch path by patching
 // navigator.requestMIDIAccess with a fake MIDIAccess (fake input/output
 // ports). Nothing in src/ is stubbed - the registered device maps
-// (FLX10 + Mixtour) and the full binding/pairing/learn-log logic run
+// (FLX10 + an input-only fixture) and the full binding/pairing/learn-log logic run
 // exactly as they would in Chrome.
 //
 // Task scenarios covered (controller P0 integration step 2):
@@ -11,7 +11,7 @@
 //   FLX10 pad note         -> deck_hot_cue action w/ correct slot
 //   FLX10 14-bit tempo pair-> ONE deck_pitch emit w/ combined value
 //   unmapped message       -> learn-log entry (never silent)
-//   Mixtour fader CC       -> mixer_channel fader action
+//   input-only fader CC    -> mixer_channel fader action
 //   LED rule               -> correct outbound [0x9n, note, vel] bytes
 //   installed map (#10058) -> init triples once on resolve, again on hot-plug,
 //                             never on a plain rescan; deck_playing LED lights
@@ -21,7 +21,7 @@
 //   if [0x9B,0x03,0x7F] isn't deck_hot_cue deck 3 slot D then broken
 //   if MSB 0x40 + LSB 0x00 on ch2 CC0/32 isn't ONE raw-8192 pitch then broken
 //   if an unmapped note doesn't land in learnLog as mapped:false then broken
-//   if [0xB0,0x05,64] on Mixtour isn't deck 1 fader 64/127 then broken
+//   if [0xB0,0x05,64] on the input-only fixture isn't deck 1 fader 64/127 then broken
 //   if a queued LED write doesn't flush as [0x90|ch-1,note,vel] then broken
 //   if two LED writes to one (ch,note) within a window send twice then broken
 //   if an installed map's init triples are not sent in order on resolve then broken
@@ -31,19 +31,20 @@
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { INPUT_ONLY_TEST_MAP } from './fixtures/input-only-test-map.mjs';
 
 const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 let vite;
 let webmidi; // $lib/rb/midi/webmidi.svelte.ts
 let flx10; // $lib/rb/midi/maps/ddj-flx10.ts
-let mixtour; // $lib/rb/midi/maps/reloop-mixtour.ts
 let mixtourPro; // $lib/rb/midi/maps/reloop-mixtour-pro.ts
 let ddj400; // $lib/rb/midi/maps/ddj-400.ts
 let flx4; // $lib/rb/midi/maps/ddj-flx4.ts
@@ -51,6 +52,8 @@ let installed; // $lib/rb/midi/installed-maps.ts
 let glue; // $lib/rb/midi/action-glue.svelte.ts
 let audioEngine; // $lib/rb/audio-engine.svelte.ts
 let padRuntime; // $lib/rb/midi/controller-pad-runtime.svelte.ts
+let rollPads; // $lib/rb/beat-loop-roll-pads.ts
+let prefs; // prefs singleton from the same Vite module graph as webmidi
 let initSentAtConnect = [];
 
 // ------------------------------------------------------- fake WebMIDI ports
@@ -73,7 +76,7 @@ function _fakeOutput(id, name) {
 
 const flxIn = _fakeInput('flx-in', 'DDJ-FLX10', 'AlphaTheta');
 const flxOut = _fakeOutput('flx-out', 'DDJ-FLX10');
-const mixIn = _fakeInput('mix-in', 'Mixtour', 'Reloop');
+const mixIn = _fakeInput('mix-in', 'Input Only Test Device', 'TestVendor');
 const mixProIn = _fakeInput('mix-pro-in', 'Reloop Mixtour Pro', 'Reloop');
 const mixProOut = _fakeOutput('mix-pro-out', 'Reloop Mixtour Pro');
 const ddjIn = _fakeInput('ddj-in', 'DDJ-400', 'Pioneer DJ');
@@ -160,7 +163,6 @@ before(async () => {
 	});
 	webmidi = await vite.ssrLoadModule('/src/lib/rb/midi/webmidi.svelte.ts');
 	flx10 = await vite.ssrLoadModule('/src/lib/rb/midi/maps/ddj-flx10.ts');
-	mixtour = await vite.ssrLoadModule('/src/lib/rb/midi/maps/reloop-mixtour.ts');
 	mixtourPro = await vite.ssrLoadModule('/src/lib/rb/midi/maps/reloop-mixtour-pro.ts');
 	ddj400 = await vite.ssrLoadModule('/src/lib/rb/midi/maps/ddj-400.ts');
 	flx4 = await vite.ssrLoadModule('/src/lib/rb/midi/maps/ddj-flx4.ts');
@@ -168,6 +170,8 @@ before(async () => {
 	glue = await vite.ssrLoadModule('/src/lib/rb/midi/action-glue.svelte.ts');
 	audioEngine = await vite.ssrLoadModule('/src/lib/rb/audio-engine.svelte.ts');
 	padRuntime = await vite.ssrLoadModule('/src/lib/rb/midi/controller-pad-runtime.svelte.ts');
+	rollPads = await vite.ssrLoadModule('/src/lib/rb/beat-loop-roll-pads.ts');
+	prefs = await vite.ssrLoadModule('/src/lib/rb/prefs.svelte.ts');
 
 	// Patch navigator.requestMIDIAccess (Node 22 ships a navigator object;
 	// fall back to redefining the global if it rejects new properties).
@@ -186,7 +190,7 @@ before(async () => {
 
 	webmidi._resetMidiForTests();
 	webmidi.registerDeviceMap(flx10.FLX10_MAP);
-	webmidi.registerDeviceMap(mixtour.RELOOP_MIXTOUR_MAP);
+	webmidi.registerDeviceMap(INPUT_ONLY_TEST_MAP);
 	webmidi.registerDeviceMap(mixtourPro.RELOOP_MIXTOUR_PRO_MAP);
 	webmidi.registerDeviceMap(ddj400.DDJ400_MAP);
 	webmidi.registerDeviceMap(flx4.FLX4_MAP);
@@ -216,7 +220,7 @@ test('initMidi requested sysex:false and resolved both fake devices to maps', ()
 	const byId = new Map(webmidi.midiState.devices.map((d) => [d.id, d]));
 	assert.equal(byId.get('flx-in').mapVendor, 'Pioneer DJ');
 	assert.equal(byId.get('flx-in').hasOutput, true);
-	assert.equal(byId.get('mix-in').mapVendor, 'Reloop');
+	assert.equal(byId.get('mix-in').mapVendor, 'TestVendor');
 	assert.equal(byId.get('mix-in').hasOutput, false);
 	assert.equal(byId.get('mix-pro-in').mapVendor, 'Reloop');
 	assert.equal(byId.get('mix-pro-in').hasOutput, true);
@@ -230,6 +234,84 @@ test('initMidi requested sysex:false and resolved both fake devices to maps', ()
 	assert.ok(flx4Map.bindings.length > 0);
 	assert.equal(byId.get('inst-in').mapVendor, 'OpenDJ Installed');
 	assert.equal(byId.get('inst-in').hasOutput, true);
+});
+
+test('ignored ports log without dispatching, share name policy, then resume immediately', () => {
+	const name = flxIn.name;
+	const actionCount = actions.length;
+	const normalLogCount = webmidi.learnLog.length;
+	wire(flxIn, 0x90, 0x0b, 0x7f);
+	assert.equal(actions.length, actionCount + 1, 'the mapped port dispatches before it is ignored');
+	const duplicate = _fakeInput('flx-duplicate', name, 'AlphaTheta');
+	try {
+		fakeAccess.inputs.set(duplicate.id, duplicate);
+		fakeAccess.onstatechange({});
+		prefs.uiPrefs.midi_ignored_ports = [name];
+		wire(flxIn, 0x90, 0x0b, 0x7f);
+		wire(duplicate, 0x90, 0x0b, 0x7f);
+		assert.equal(actions.length, actionCount + 1);
+		assert.equal(webmidi.learnLog.length, normalLogCount + 3);
+		const ignoredLogs = webmidi.learnLog.filter(
+			(entry) => entry.note === 'port ignored by MIDI preference'
+		);
+		assert.equal(ignoredLogs.length, 2);
+		assert.deepEqual(
+			new Set(ignoredLogs.map((entry) => entry.deviceId)),
+			new Set([flxIn.id, duplicate.id])
+		);
+		for (const entry of ignoredLogs) {
+			assert.equal(entry.mapped, false);
+			assert.equal(entry.deviceName, name);
+			assert.equal(entry.status, 0x90);
+			assert.equal(entry.data1, 0x0b);
+			assert.equal(entry.data2, 0x7f);
+		}
+
+		wire(mixIn, 0x90, 0x03, 0x7f);
+		assert.equal(actions.length, actionCount + 2, 'a different port still dispatches');
+		prefs.uiPrefs.midi_ignored_ports = [];
+		wire(flxIn, 0x90, 0x0b, 0x7f);
+		wire(duplicate, 0x90, 0x0b, 0x7f);
+		assert.equal(actions.length, actionCount + 4, 'both same-name ports resume together');
+	} finally {
+		fakeAccess.inputs.delete(duplicate.id);
+		fakeAccess.onstatechange({});
+		prefs.uiPrefs.midi_ignored_ports = [];
+	}
+});
+
+test('a previously absent ignored name is honoured when its mapped port is plugged in', () => {
+	const hot = _fakeInput('ddj-hot-ignored', 'DDJ-400', 'Pioneer DJ');
+	const actionCount = actions.length;
+	ddjIn.state = 'disconnected';
+	fakeAccess.inputs.delete(ddjIn.id);
+	fakeAccess.onstatechange({});
+	prefs.uiPrefs.midi_ignored_ports = ['DDJ-400'];
+	try {
+		fakeAccess.inputs.set(hot.id, hot);
+		fakeAccess.onstatechange({});
+		assert.equal(
+			webmidi.midiState.devices.some((device) => device.id === hot.id),
+			true
+		);
+		wire(hot, 0x90, 0x0b, 0x7f);
+		assert.equal(actions.length, actionCount);
+		assert.equal(webmidi.learnLog[0].deviceName, 'DDJ-400');
+		assert.equal(webmidi.learnLog[0].status, 0x90);
+		assert.equal(webmidi.learnLog[0].data1, 0x0b);
+		assert.equal(webmidi.learnLog[0].data2, 0x7f);
+		assert.equal(webmidi.learnLog[0].note, 'port ignored by MIDI preference');
+		prefs.uiPrefs.midi_ignored_ports = [];
+		wire(hot, 0x90, 0x0b, 0x7f);
+		assert.equal(actions.length, actionCount + 1);
+	} finally {
+		fakeAccess.inputs.delete(hot.id);
+		hot.state = 'disconnected';
+		ddjIn.state = 'connected';
+		fakeAccess.inputs.set(ddjIn.id, ddjIn);
+		fakeAccess.onstatechange({});
+		prefs.uiPrefs.midi_ignored_ports = [];
+	}
 });
 
 // ------------------------------------------------------------ FLX10 inbound
@@ -298,11 +380,11 @@ test('undecoded status family -> learn-log entry flagged out of P0 scope', () =>
 	assert.match(webmidi.learnLog[0].note, /out of P0 scope/);
 });
 
-// ----------------------------------------------------------- Mixtour inbound
+// ------------------------------------------------- input-only device inbound
 
-test('Mixtour fader CC -> mixer_channel fader action', () => {
+test('input-only device fader CC -> mixer_channel fader action', () => {
 	const n = actions.length;
-	// [S4] deck 1 channel fader: ch 1 (status 0xB0), CC 5 (0x05).
+	// Fixture wire: ch 1 (status 0xB0), CC 5 -> deck 1 channel fader.
 	wire(mixIn, 0xb0, 0x05, 64);
 	assert.equal(actions.length, n + 1);
 	assert.deepEqual(actions[n].action, { type: 'mixer_channel', deck: 1, target: 'fader' });
@@ -312,9 +394,9 @@ test('Mixtour fader CC -> mixer_channel fader action', () => {
 	assert.equal(actions[n].deviceId, 'mix-in');
 });
 
-test('Mixtour pitch bend -> single-message 14-bit deck_pitch', () => {
+test('input-only device pitch bend -> single-message 14-bit deck_pitch', () => {
 	const n = actions.length;
-	// [S4] deck 1 rate: Pitch Bend ch 1 (status 0xE0), d1=LSB d2=MSB.
+	// Fixture wire: Pitch Bend ch 1 (status 0xE0), d1=LSB d2=MSB -> deck 1 rate.
 	wire(mixIn, 0xe0, 0x00, 0x40);
 	assert.equal(actions.length, n + 1);
 	assert.equal(actions[n].action.type, 'deck_pitch');
@@ -335,7 +417,7 @@ test('FLX10 cue-surface wire numbers stay unmapped (per-map, never global)', () 
 	}
 });
 
-test('Mixtour PFL note 0x03 -> channel_cue deck 1', () => {
+test('input-only device note 0x03 -> channel_cue deck 1', () => {
 	const n = actions.length;
 	wire(mixIn, 0x90, 0x03, 0x7f);
 	assert.equal(actions.length, n + 1);
@@ -356,6 +438,41 @@ test('Mixtour Pro messages resolve to the Pro map and normalize browse to one ro
 	assert.deepEqual(actions[n].value, { kind: 'relative', delta: -1 });
 	wire(mixProIn, 0xbf, 0x00, 0x7e);
 	assert.deepEqual(actions[n + 1].value, { kind: 'relative', delta: 1 });
+});
+
+test('Mixtour Pro bounce pads use the shared momentary roll path', () => {
+	const runtime = readFileSync(
+		fileURLToPath(
+			new URL('../../src/lib/rb/midi/controller-pad-runtime.svelte.ts', import.meta.url)
+		),
+		'utf8'
+	);
+	const bounce = runtime.slice(
+		runtime.indexOf("if (mode === 'bounce_loop')"),
+		runtime.indexOf("if (mode === 'neural_mix')")
+	);
+	assert.match(bounce, /pressBeatLoopRoll/);
+	assert.match(runtime, /releaseBeatLoopRoll/);
+	assert.doesNotMatch(bounce, /beat_loop/);
+	assert.doesNotMatch(bounce, /type: 'loop'/);
+});
+
+test('Mixtour Pro bounce pad holds emit the shared roll stack sequence', () => {
+	const controller = new rollPads.BeatLoopRollPadController();
+	const six = { source: 'mix-pro-in', pad: 6, identity: 'midi' };
+	const three = { source: 'mix-pro-in', pad: 3, identity: 'midi' };
+	const commands = [
+		controller.press(1, six, 1, 3).transition.command,
+		controller.press(1, three, 0.125, 3).transition.command,
+		...controller.release(1, three).map((item) => item.command),
+		...controller.release(1, six).map((item) => item.command)
+	];
+	assert.deepEqual(commands, [
+		{ type: 'roll', deck: 1, beats: 1 },
+		{ type: 'roll', deck: 1, beats: 0.125 },
+		{ type: 'roll', deck: 1, beats: null },
+		{ type: 'roll', deck: 1, beats: null }
+	]);
 });
 
 test('FLX4 play note -> deck_play_toggle and CFX CC -> filter action', () => {

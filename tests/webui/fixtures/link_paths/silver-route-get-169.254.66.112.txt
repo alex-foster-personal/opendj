@@ -1,0 +1,6 @@
+   route to: 169.254.66.112
+destination: 169.254.66.112
+  interface: en4
+      flags: <UP,HOST,DONE,LLINFO,STATIC,b016,WASCLONED>
+ recvpipe  sendpipe  ssthresh  rtt,msec    rttvar  hopcount      mtu     expire
+       0         0         0         0         0         0      1500     -1887 

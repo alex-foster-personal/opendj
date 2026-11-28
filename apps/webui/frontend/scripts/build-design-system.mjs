@@ -6,7 +6,7 @@
  * React component libraries (its runtime renders `window.<ns>.*` React elements).
  * This script is the sanctioned "off-script layout" instead: it assembles the
  * exact upload layout the Claude Design app self-checks, from the CSS the app
- * actually ships, with zero reimplementation. See (private path).
+ * actually ships, with zero reimplementation. See private-path-redacted.
  *
  * Requirements (mini-PRD, statuses per file-docstring convention):
  *   ☑️✅🧪 DS-01 deterministic assembly from shipped sources into `ds-bundle/`
@@ -97,6 +97,22 @@ function blockFor(css, selector) {
 		else if (css[i] === '}' && --depth === 0) return css.slice(open + 1, i);
 	}
 	throw new Error(`[DS_PARSE] unbalanced block for ${selector}`);
+}
+
+/** Custom properties of every top-level `.perf-root {` block, in file order, first declaration
+ * wins: the main palette, then the feature blocks that keep their tokens beside their rules (the
+ * B2B partner colour and the Link palette, PR #16134). */
+function perfRootProps(css) {
+	const props = [];
+	const seen = new Set();
+	for (const m of css.matchAll(/^\.perf-root \{$/gm)) {
+		for (const prop of parseCustomProps(css.slice(m.index), '.perf-root')) {
+			if (seen.has(prop.name)) continue;
+			seen.add(prop.name);
+			props.push(prop);
+		}
+	}
+	return props;
 }
 
 function inferType(name, value) {
@@ -349,7 +365,7 @@ export function buildDesignSystem({ frontendDir = DEFAULT_FRONTEND, outDir = DEF
 		}));
 
 	const app = parseCustomProps(appCss, ':root');
-	const perfDark = parseCustomProps(themeCss, '.perf-root');
+	const perfDark = perfRootProps(themeCss);
 	const perfLight = parseCustomProps(themeCss, "html[data-theme='light'] .perf-root");
 	const handCards = collectHandAuthoredCards(frontendDir);
 

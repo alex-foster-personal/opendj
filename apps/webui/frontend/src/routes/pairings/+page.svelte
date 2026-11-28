@@ -120,20 +120,28 @@
 				: id}>{labels[id] ?? id}</a></td>
 {/snippet}
 
-<h2>Pairings</h2>
-<form onsubmit={(e) => { e.preventDefault(); create(); }}>
-	<input placeholder="From track ID" aria-label="From track ID" title="The track ID shown in the track's page address (/track/ID)" bind:value={fromId} />
-	<input placeholder="To track ID" aria-label="To track ID" title="The track ID shown in the track's page address (/track/ID)" bind:value={toId} />
-	<input placeholder="Notes (optional, max 1000)" bind:value={notes} maxlength="1000" />
+<header class="admin-page-head">
+	<div>
+		<h2>Pairings</h2>
+		<p class="admin-lede">
+			Tracks you know mix well into each other. Open DJ suggests the paired track when the first
+			one is on a deck.
+		</p>
+	</div>
+</header>
+<form class="pair-form" onsubmit={(e) => { e.preventDefault(); create(); }}>
+	<input placeholder="First track ID" aria-label="From track ID" title="The track ID shown in the track's page address (/track/ID)" bind:value={fromId} />
+	<input placeholder="Next track ID" aria-label="To track ID" title="The track ID shown in the track's page address (/track/ID)" bind:value={toId} />
+	<input placeholder="Notes (optional)" bind:value={notes} maxlength="1000" />
 	<button class="primary" type="submit">Add pairing</button>
 </form>
 
-<div style="margin-top: 1rem;">
-	<label>Filter source: <select bind:value={source} onchange={load}>
+<div class="spaced">
+	<label class="filter">Show <select bind:value={source} onchange={load}>
 		<option value="">all</option>
-		<option value="manual">manual</option>
-		<option value="learned">learned</option>
-		<option value="ai">ai</option>
+		<option value="manual">added by you</option>
+		<option value="learned">learned from your sets</option>
+		<option value="ai">suggested by the assistant</option>
 	</select></label>
 </div>
 
@@ -145,10 +153,10 @@
 {:else if loading && pairings.length === 0}
 	<p class="muted spaced">Loading pairings...</p>
 {:else if pairings.length === 0}
-	<p class="muted spaced">
+	<p class="admin-empty" role="status">
 		{source === ''
-			? 'No pairings yet. Add your first one above.'
-			: `No ${source} pairings. Choose "all" to see every source.`}
+			? 'No pairings yet. Paste two track IDs above (each track page address ends in its ID), or load two tracks in Gig and press Create pairing.'
+			: 'No pairings of this kind. Choose all to see every pairing.'}
 	</p>
 {:else}
 	<table class="library spaced">
@@ -175,13 +183,32 @@
 		color: var(--muted);
 	}
 	.spaced {
-		margin-top: 1rem;
+		margin-top: 12px;
+	}
+	.pair-form {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.pair-form input {
+		min-width: 200px;
+	}
+	.filter {
+		color: var(--rb-text-dim);
+		font-size: var(--rb-fs-label);
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+	}
+	.filter select {
+		margin-left: 6px;
+		text-transform: none;
+		letter-spacing: 0;
 	}
 	.load-error {
-		margin-top: 1rem;
+		margin-top: 12px;
 		display: flex;
 		align-items: center;
-		gap: 0.75rem;
+		gap: 8px;
 		color: var(--danger);
 	}
 	.load-error p {

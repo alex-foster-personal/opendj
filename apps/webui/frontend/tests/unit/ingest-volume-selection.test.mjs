@@ -4,7 +4,7 @@
 // [if] the selected volume requires a prompt [then] the panel opens on that volume's first-seen prompt, [else stop].
 // [if] no removable volumes are listed [then] the list says so and offers no row to click, [else stop].
 /**
- * Issue #13407 ((private path) section 3, FLOW-01):
+ * Issue #13407 (private-path-redacted section 3, FLOW-01):
  * a USB row click must target the selected volume. Pinned on the real
  * UsbSourceListView (client mount, synthetic DOM) and the real tracker's
  * openUsbPanel, independently from any import rendering.

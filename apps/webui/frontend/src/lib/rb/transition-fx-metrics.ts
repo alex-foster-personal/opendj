@@ -13,8 +13,8 @@
  *
  * Mimicked (hygiene, no calibration): K-weighting is ITU-R BS.1770-4 Annex 1 (pre-filter
  * shelf plus RLB high-pass, coefficients re-derived per sample rate as libebur128 does).
- * Spec `(private path)` section 6; TIR defined in
- * `(private path)` section 7.
+ * Spec `private-path-redacted` section 6; TIR defined in
+ * `private-path-redacted` section 7.
  */
 
 /** One deck rendered alone: its channels at one sample rate. */

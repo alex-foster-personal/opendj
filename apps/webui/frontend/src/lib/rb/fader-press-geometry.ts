@@ -20,5 +20,10 @@ export function faderValueFromPress(
 	thumbH: number = FADER_THUMB_H
 ): number {
 	const y = clientY - rect.top - thumbH / 2;
-	return Math.min(1, Math.max(0, 1 - y / Math.max(1, rect.height - thumbH)));
+	return Math.min(1, Math.max(0, 1 - y / faderTravelPx(rect.height, thumbH)));
+}
+
+/** Usable vertical travel for thumb position and drag integration (live VFader trackH minus thumb). */
+export function faderTravelPx(trackHeightPx: number, thumbH: number = FADER_THUMB_H): number {
+	return Math.max(1, trackHeightPx - thumbH);
 }

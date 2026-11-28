@@ -25,7 +25,7 @@ from apps.autodj.http import build_service
 from apps.shared.engine_origin import EngineOrigin
 from apps.transition_score.contract import SCORER_VERSION, Candidate, TryResult
 from apps.transition_score.tryer import TryError, odj_audio_binary
-from apps.webui.server.app_wiring import _install_problem_details_openapi
+from apps.webui.server.errors import PROBLEM_DETAILS_MEDIA_TYPE, install_problem_details_openapi
 from apps.webui.server.routes import dj_try
 from tests.webui.dj_try_support import (
     LANE_ENGINE,
@@ -156,7 +156,7 @@ def test_missing_render_404_names_no_server_path(
     """[if] a render file is gone [then] the 404 says render_missing without the server path, [else stop]."""
     test_client, _ = client
     job = _start(test_client)
-    next(tmp_path.rglob("A.wav")).unlink()
+    next(tmp_path.rglob("A/A.wav")).unlink()
     response = test_client.get(job["candidates"][0]["render_url"])
     assert response.status_code == 404 and response.json()["error"] == "render_missing"
     assert str(tmp_path) not in response.text
@@ -290,7 +290,7 @@ def test_a_try_keeps_its_renders_under_its_job_folder(
     job = _start(test_client)
     kept = calls[0]["keep_renders_in"]
     assert kept == calls[0]["data_dir"] / dj_try.TRY_JOB_RENDERS / job["job_id"]
-    assert sorted(p.name for p in kept.iterdir()) == [dj_try.JOB_DONE_MARKER, "A.wav", "B.wav", "C.wav"]
+    assert sorted(p.name for p in kept.iterdir()) == [dj_try.JOB_DONE_MARKER, "A", "B", "C", "render-batch.json"]
     assert test_client.get(job["candidates"][0]["render_url"]).status_code == 200
 
 
@@ -415,6 +415,29 @@ def _engine_answers(response: Any, autodj: object | None = None) -> Any:
     return read
 
 
+@pytest.mark.requirement("WEBUI-14900")
+def test_publication_failure_after_prune_stores_nothing_and_keeps_cap(
+    client: tuple[TestClient, list[dict[str, Any]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] publication fails after prune succeeded [then] nothing is stored and every kept job still has renders, [else stop]."""
+    test_client, calls = client
+    monkeypatch.setattr(dj_try, "TRY_JOB_RENDERS_KEPT", 2)
+    kept = [_start(test_client)["job_id"] for _ in range(2)]
+    root = calls[0]["keep_renders_in"].parent
+
+    def failing_insert(conn: sqlite3.Connection, job: try_picks.TryJob) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(try_picks, "insert_job", failing_insert)
+    with pytest.raises(sqlite3.OperationalError):
+        test_client.post("/api/v1/dj/try", json={"out": "o", "in": "i", "n": 1, "context_bars": 4})
+    assert _stored_jobs(tmp_path) == 2
+    assert sorted(
+        p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(dj_try.RETIRED_PREFIX)
+    ) == sorted(kept)
+
+
+@pytest.mark.requirement("WEBUI-14900")
 @pytest.mark.requirement("TRYER-9315")
 def test_an_engine_failure_reading_a_profile_is_try_failed_not_track_unavailable(
     client: tuple[TestClient, list[dict[str, Any]]],
@@ -429,6 +452,7 @@ def test_an_engine_failure_reading_a_profile_is_try_failed_not_track_unavailable
     assert "500" in response.json()["message"]
 
 
+@pytest.mark.requirement("WEBUI-14900")
 @pytest.mark.requirement("TRYER-9315")
 def test_unusable_analysis_or_a_missing_track_still_reads_track_unavailable(
     client: tuple[TestClient, list[dict[str, Any]]],
@@ -490,24 +514,29 @@ def test_every_pick_and_undo_error_status_is_declared_in_openapi() -> None:
     """[if] the OpenAPI document is generated [then] pick declares 404 409 412 428 and undo 404 409 412 428, each an ErrorBody, [else stop]."""
     app = FastAPI()
     app.include_router(dj_try.router, prefix="/api/v1")
-    _install_problem_details_openapi(app)
+    install_problem_details_openapi(app)
     paths = app.openapi()["paths"]["/api/v1/dj/try/{job_id}/pick"]
     for method in ("post", "delete"):
         declared = paths[method]["responses"]
         for code in ("404", "409", "412", "428"):
             assert code in declared, (method, code)
-            assert declared[code]["content"]["application/problem+json"]["schema"]["$ref"].endswith("/ErrorBody")
+            problem = declared[code]["content"][PROBLEM_DETAILS_MEDIA_TYPE]["schema"]
+            assert problem["$ref"].endswith("/ErrorBody")
     document = app.openapi()
     start = document["paths"]["/api/v1/dj/try"]["post"]["responses"]
-    error_ref = start["422"]["content"]["application/problem+json"]["schema"]["$ref"]
     validation_schema = start["422"]["content"]["application/json"]["schema"]
     if "$ref" in validation_schema:
         validation_names = {validation_schema["$ref"].rsplit("/", 1)[1]}
     else:
         validation_names = {shape["$ref"].rsplit("/", 1)[1] for shape in validation_schema["anyOf"]}
-    names = {error_ref.rsplit("/", 1)[1], *validation_names}
-    assert names == {"ErrorBody", "HTTPValidationError"}
-    assert names <= set(document["components"]["schemas"])  # both refs resolve
+    assert validation_names == {"HTTPValidationError"}
+    problem_schema = start["422"]["content"][PROBLEM_DETAILS_MEDIA_TYPE]["schema"]
+    if "anyOf" in problem_schema:
+        problem_names = {shape["$ref"].rsplit("/", 1)[1] for shape in problem_schema["anyOf"]}
+    else:
+        problem_names = {problem_schema["$ref"].rsplit("/", 1)[1]}
+    assert problem_names == {"ErrorBody"}
+    assert validation_names | problem_names <= set(document["components"]["schemas"])  # refs resolve
 
 
 @pytest.mark.requirement("TRYER-10")
@@ -662,9 +691,9 @@ def test_an_unexpected_runner_failure_leaves_no_render_folder(
     assert sorted(p.name for p in root.iterdir() if p.is_dir()) == before
 
 
-@pytest.mark.requirement("TRYER-10")
+@pytest.mark.requirement("WEBUI-14900")
 def test_a_failed_insert_retires_no_kept_render(
-    client: tuple[TestClient, list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+    client: tuple[TestClient, list[dict[str, Any]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """[if] the job cannot be stored [then] its own renders go and every older job keeps its renders, [else stop]."""
     test_client, calls = client
@@ -678,7 +707,10 @@ def test_a_failed_insert_retires_no_kept_render(
     monkeypatch.setattr(try_picks, "insert_job", failing_insert)
     with pytest.raises(sqlite3.OperationalError):
         test_client.post("/api/v1/dj/try", json={"out": "o", "in": "i", "n": 1, "context_bars": 4})
-    assert sorted(p.name for p in root.iterdir() if p.is_dir()) == [kept]
+    assert _stored_jobs(tmp_path) == 1
+    assert sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(dj_try.RETIRED_PREFIX)) == [
+        kept
+    ]
 
 
 @pytest.mark.requirement("TRYER-16")
@@ -693,22 +725,20 @@ def test_lanes_refuse_bad_columns_unknown_candidates_and_missing_renders(
     assert bad.status_code == 422 and bad.json()["error"] == "invalid_columns"
     unknown = test_client.get(f"{lanes}/Z/lanes")
     assert unknown.status_code == 404 and unknown.json()["error"] == "candidate_not_found"
-    next(tmp_path.rglob("A.wav")).unlink()
+    next(tmp_path.rglob("A/A.wav")).unlink()
     gone = test_client.get(f"{lanes}/A/lanes")
     assert gone.status_code == 404 and gone.json()["error"] == "render_missing"
     assert str(tmp_path) not in gone.text, "if the 404 names a server path then it leaks the library location"
 
 
 # ----- lanes against a real serving engine on loopback (#12514) --------------------------------
-@pytest.mark.requirement("PLATFORM-14524")
-def test_lanes_answer_a_retryable_engine_unavailable_when_a_profile_read_gets_a_500(tmp_path: Path) -> None:
-    """[if] the lanes route's profile read gets an engine 500 [then] it answers 503 engine_unavailable, never track_unavailable, [else stop]."""
+@pytest.mark.requirement("TRYER-16702")
+def test_lanes_use_saved_profiles_when_a_live_profile_read_gets_a_500(tmp_path: Path) -> None:
+    """[if] saved render profiles exist [then] lanes do not read a live engine that answers 500, [else stop]."""
     with _lanes_engine(tmp_path) as lanes:
         LANE_ENGINE["profile"] = "engine_500"
-        broken = httpx.get(lanes, timeout=30.0)
-    assert broken.status_code == 503, broken.text
-    assert broken.json()["error"] == "engine_unavailable" and "retry" in broken.json()["message"]
-    assert "state.db" not in broken.text, "if the 503 relays the upstream body then it can leak server detail"
+        drawn = httpx.get(lanes, timeout=30.0)
+    assert drawn.status_code == 200, drawn.text
 
 
 @pytest.mark.requirement("PLATFORM-14524")
@@ -729,14 +759,13 @@ def test_the_serving_source_turns_an_unreachable_engine_into_engine_unavailable(
     assert str(tmp_path) not in str(down.value), "if the error names the lock path then a response leaks it"
 
 
-@pytest.mark.requirement("PLATFORM-14524")
-def test_lanes_answer_track_unavailable_when_the_engine_has_no_analysis_for_a_track(tmp_path: Path) -> None:
-    """[if] the lanes route's analysis read for a track answers 404 [then] it answers 422 track_unavailable naming it, [else stop]."""
+@pytest.mark.requirement("TRYER-16702")
+def test_lanes_use_saved_profiles_when_live_analysis_is_missing(tmp_path: Path) -> None:
+    """[if] saved render profiles exist [then] lanes do not read live analysis that answers 404, [else stop]."""
     with _lanes_engine(tmp_path) as lanes:
         LANE_ENGINE["profile"] = "no_analysis"
-        missing = httpx.get(lanes, timeout=30.0)
-    assert missing.status_code == 422, missing.text
-    assert missing.json()["error"] == "track_unavailable" and LANE_IN in missing.json()["message"]
+        drawn = httpx.get(lanes, timeout=30.0)
+    assert drawn.status_code == 200, drawn.text
 
 
 @pytest.mark.requirement("PLATFORM-14524")
@@ -797,11 +826,11 @@ def _try_folders(root: Path) -> list[str]:
     return sorted(p.name for p in root.iterdir() if p.is_dir())
 
 
-@pytest.mark.requirement("PLATFORM-14542")
-def test_a_prune_that_cannot_delete_an_older_job_still_publishes_and_retires_it_whole(
+@pytest.mark.requirement("WEBUI-14900")
+def test_a_prune_that_cannot_delete_an_older_job_still_publishes_the_new_job(
     client: tuple[TestClient, list[dict[str, Any]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """[if] pruning an older job's render folder fails [then] the new job answers 200 and the old job's renders all go, [else stop]."""
+    """[if] deleting a retired folder fails after the job is stored [then] the try answers 200 and the new job is kept, [else stop]."""
     import os
 
     test_client, calls = client
@@ -810,13 +839,13 @@ def test_a_prune_that_cannot_delete_an_older_job_still_publishes_and_retires_it_
     root = calls[0]["keep_renders_in"].parent
     os.utime(root / old["job_id"] / dj_try.JOB_DONE_MARKER, (1_000_000, 1_000_000))
     with _undeletable(root / old["job_id"]):
-        new = _start(test_client)  # before #12502 the rmtree error escaped as a 500 after the job was stored
-        assert _stored_jobs(tmp_path) == 2
-        assert test_client.get(new["candidates"][0]["render_url"]).status_code == 200
-        for candidate in old["candidates"]:
-            gone = test_client.get(candidate["render_url"])
-            assert gone.status_code == 404 and gone.json()["error"] == "render_missing", candidate["id"]
-        assert _try_folders(root) == sorted([new["job_id"], f"{dj_try.RETIRED_PREFIX}{old['job_id']}"])
+        new = _start(test_client)
+    assert _stored_jobs(tmp_path) == 2
+    assert test_client.get(new["candidates"][0]["render_url"]).status_code == 200
+    for candidate in old["candidates"]:
+        gone = test_client.get(candidate["render_url"])
+        assert gone.status_code == 404 and gone.json()["error"] == "render_missing", candidate["id"]
+    assert _try_folders(root) == sorted([new["job_id"], f"{dj_try.RETIRED_PREFIX}{old['job_id']}"])
 
 
 @pytest.mark.requirement("PLATFORM-14542")

@@ -55,6 +55,8 @@ export const WAVE_QS_GROUPS: readonly WaveQsGroup[] = [
 			{ kind: 'setting', id: 'show_memory_cue_markers' },
 			{ kind: 'setting', id: 'show_loop_markers' },
 			{ kind: 'setting', id: 'show_vocal_lane' },
+			{ kind: 'setting', id: 'wave_click_beats' },
+			{ kind: 'setting', id: 'wave_click_phrases' },
 			_inert('tempo_lane')
 		]
 	},
@@ -105,11 +107,13 @@ export function resolveWaveQsInertDisplay(
 	throw new Error(`waveform quick settings: no inert display rule for ${rowId}`);
 }
 
-/** The hover title for a live row: the setting's summary, then its agent twin. */
+/**
+ * The hover title for a live row: the setting's summary, then its agent twin.
+ * Issue #10204: a row without its own verb names the generic `opendj ui-pref`.
+ */
 export function waveQsRowTitle(def: SettingDef): string {
 	const verb = WAVE_QS_VERBS[def.id];
-	if (verb === undefined)
-		throw new Error(`waveform quick settings: ${def.id} has no command-bus verb`);
+	if (verb === undefined) return `${def.title}. Agents: opendj ui-pref ${def.id} <value>`;
 	return `${def.title}. Agents: opendj ${verb}`;
 }
 
@@ -150,6 +154,8 @@ export const WAVE_QS_VERBS: Readonly<Record<string, string>> = {
 	show_stems: 'show_stems',
 	show_sections: 'set_waveform_overlay',
 	show_vocal_lane: 'set_waveform_overlay',
+	wave_click_beats: 'set_waveform_overlay',
+	wave_click_phrases: 'set_waveform_overlay',
 	lyrics_waveform_overlay: 'set_waveform_overlay',
 	lyrics_hover_scrub: 'set_waveform_overlay',
 	jog_radial_waveform: 'set_waveform_overlay',

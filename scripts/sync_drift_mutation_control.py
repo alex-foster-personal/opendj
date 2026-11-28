@@ -2,7 +2,7 @@
 
 The drift linter guards OMISSIONS, and an omission raises nothing. That makes
 a green run indistinguishable from a linter pointed at the wrong thing unless
-each check has been SHOWN to fire (``(private path)``). The
+each check has been SHOWN to fire (``private-path-redacted``). The
 per-check tests next to it do that at the assertion level; this does it at the
 whole-file level, by injecting the exact defect the file exists to prevent:
 one check made to ``return []`` before it measures anything.
@@ -49,8 +49,8 @@ LINT: Path = REPO / "scripts" / "sync_drift_lint.py"
 PYCACHE: Path = LINT.parent / "__pycache__"
 TESTS: tuple[str, ...] = (
     "tests/quality/test_sync_drift_lint.py",
-    "(private path)",
-    "(private path)",
+    "tests/quality/test_sync_drift_declarations.py",
+    "private-path-redacted",
     "tests/quality/test_sync_drift_floors.py",
     "tests/quality/test_sync_drift_sources.py",
     "tests/quality/test_sync_drift_wire.py",

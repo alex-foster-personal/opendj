@@ -28,6 +28,7 @@ def _build_default_app() -> FastAPI:
         grid_phase_precompute,
         library_jobs_autostart,
         lyric_index_autostart,
+        sampler_prerender_idle,
     )
     from .app import create_app
     from .cloud_sync import probe_syncthing_status
@@ -46,7 +47,7 @@ def _build_default_app() -> FastAPI:
     stems = stem_storage()
     ensure_stem_storage(stems)
     hostname = os.environ.get("MUSIC_DJ_HOSTNAME")
-    # Phase 5 wiring: prefer SqliteBackend when ``(private path)`` exists,
+    # Phase 5 wiring: prefer SqliteBackend when ``private-path-redacted`` exists,
     # else fall back to the in-memory backend (keeps dev + tests fast).
     # ``make_backend()`` itself already returns InMemoryBackend when no db
     # file exists; it only raises for a real construction/migration failure,
@@ -62,7 +63,7 @@ def _build_default_app() -> FastAPI:
     # froze to at whatever module happened to import it first.
     #
     # Without this, create_app()'s own default for state_db_path is the
-    # literal "(private path)", resolved relative to CWD rather than
+    # literal "private-path-redacted", resolved relative to CWD rather than
     # MDT_DATA_DIR. That mismatch was silent until debc73644 started binding
     # app.state.analysis_db_path to state_db_path unconditionally: before
     # that commit, the analysis routes' _analysis_db_path() saw no override
@@ -90,6 +91,7 @@ def _build_default_app() -> FastAPI:
         # NATIVE-21: the ahead-of-time analysis drain; create_app leaves it off.
         auto_ahead_analysis=ahead_analysis.arm_from_environ(os.environ),
         auto_grid_phase_precompute=grid_phase_precompute.arm_from_environ(os.environ),
+        auto_sampler_prerender=sampler_prerender_idle.arm_from_environ(os.environ),
         stem_hydration=True,
     )
     # PERF-BOOT-01: the background scanners hold their first pass until the

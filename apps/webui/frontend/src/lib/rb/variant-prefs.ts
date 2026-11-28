@@ -5,12 +5,27 @@
  * the server's ui-prefs file.
  */
 import { checkVariantValue, variantSetting } from '../settings/variant-setting';
+import { appendVariantPick, type VariantPick } from './variant-picks-core';
+
+let _anyDeckPlaying: () => boolean = () => false;
+
+/** Registered from app-init once the audio transport read is live. */
+export function installVariantPickPlayingGate(isPlaying: () => boolean): void {
+	_anyDeckPlaying = isPlaying;
+}
+
+export type { VariantPick };
 
 export interface VariantPrefs {
 	variants: Record<string, string>;
+	variant_picks: VariantPick[];
 }
 
-export const VARIANT_PREF_DEFAULTS: VariantPrefs = { variants: {} };
+export const VARIANT_PREF_DEFAULTS: VariantPrefs = { variants: {}, variant_picks: [] };
+
+/** Accessor state: the pick ring is optional so a bare `{ variants }` state still works. */
+export type VariantAccessorState = Pick<VariantPrefs, 'variants'> &
+	Partial<Pick<VariantPrefs, 'variant_picks'>>;
 
 export type VariantChangeListener = (id: string, from: string, to: string) => void;
 
@@ -31,7 +46,7 @@ export function onVariantChange(id: string, cb: VariantChangeListener): () => vo
 }
 
 export function makeVariantPrefAccessors(
-	state: VariantPrefs,
+	state: VariantAccessorState,
 	persist: () => void
 ): { readVariant(id: string): string; setVariant(id: string, value: string): void } {
 	function readVariant(id: string): string {
@@ -46,6 +61,13 @@ export function makeVariantPrefAccessors(
 		checkVariantValue(id, value, 'setVariant');
 		const from = readVariant(id);
 		if (from === value) return;
+		state.variant_picks = appendVariantPick(state.variant_picks ?? [], {
+			id,
+			from,
+			to: value,
+			at: new Date().toISOString(),
+			any_deck_playing: _anyDeckPlaying()
+		});
 		state.variants = { ...state.variants, [id]: value };
 		persist();
 		const listeners = _listeners.get(id);

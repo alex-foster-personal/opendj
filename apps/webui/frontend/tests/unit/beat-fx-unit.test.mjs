@@ -68,7 +68,14 @@ function fakeContext() {
 			Object.assign(ctx._node('delay', { delayTime: 0 }), { maxDelayTime: max }),
 		createBiquadFilter: () => ctx._node('biquad', { frequency: 350, Q: 1, gain: 0 }),
 		createWaveShaper: () => Object.assign(ctx._node('waveshaper', {}), { curve: null }),
-		createChannelMerger: () => ctx._node('merger', {})
+		createChannelMerger: () => ctx._node('merger', {}),
+		createConstantSource: () =>
+			Object.assign(ctx._node('retirement', {}), {
+				start() {},
+				stop(at) {
+					this.stopAt = at;
+				}
+			})
 	};
 	Object.defineProperty(ctx, 'created', { value: [], enumerable: false });
 	return ctx;
@@ -92,6 +99,7 @@ function buildChannels(on) {
 	const masterGain = ctx.createGain();
 	const cueSum = ctx.createGain();
 	channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState: { channels: { 1: STRIP, 2: STRIP, 3: STRIP, 4: STRIP }, crossfader: 0.5 },
 		masterGain,
@@ -127,9 +135,11 @@ before(async () => {
 		}
 	));
 });
-beforeEach(() =>
-	live.applyBeatFx({ enabled: false, level: 0.5, target: 'master', effect: 'echo', beats: 1 })
-);
+beforeEach(() => {
+	// Direct slot tests also publish the live insert. Do not drive a previous test's graph.
+	insert.clearLiveBeatFxInsert();
+	live.applyBeatFx({ enabled: false, level: 0.5, target: 'master', effect: 'echo', beats: 1 });
+});
 
 test('flag off: no beat FX node, each fader feeds only its crossfader gain', () => {
 	const { byDeck, unit } = buildChannels(false);
@@ -167,14 +177,57 @@ test('channel echo is timed to the division at the tempo; a tempo change steps t
 	for (const line of [line0, line1]) assert.ok(line.delayTime.events.every((e) => e[0] === 'set'));
 });
 
+test('reverse delay with a refused triplet preserves the unit and graph with sub-window free TIME', () => {
+	// [if] a refused triplet selects reverse delay with ECHO's 1 ms [then] sync throws, [else stop].
+	const { ctx, unit } = buildChannels(true);
+	// Keep worklet loading pending, as in the time-slot tests; timing validation is synchronous.
+	ctx.audioWorklet = { addModule: () => new Promise(() => {}) };
+	// OFF: no kernel exists yet, so the 1 ms free TIME is held without reaching a kernel.
+	live.applyBeatFx({ effect: 'echo', time_ms: 1, target: '1', level: 0.7, enabled: false });
+	const before = { ...live.beatFxUnit };
+	const hostBefore = { ...before.host };
+	const slot = unit.slot;
+	const graphState = () =>
+		ctx.created.map((node) => ({
+			node,
+			outputs: [...node.outputs],
+			disconnects: node.disconnects,
+			events: Object.fromEntries(
+				Object.entries(node)
+					.filter(([, value]) => value instanceof FakeParam)
+					.map(([name, value]) => [name, structuredClone(value.events)])
+			)
+		}));
+	const graphBefore = graphState();
+	assert.doesNotThrow(() =>
+		live.applyBeatFx({
+			effect: 'reverse_delay',
+			beats: 1 / 12,
+			triplet: true,
+			target: '3',
+			level: 0.2,
+			enabled: true,
+			quantize: true
+		})
+	);
+	const refusal = live.beatFxUnit.refusal;
+	assert.match(refusal, /reverse_delay refused triplet division 0\.083/);
+	assert.match(refusal, /outside 0\.125\.\.16 beats/);
+	assert.deepEqual({ ...live.beatFxUnit, refusal: before.refusal }, before);
+	assert.deepEqual({ ...live.beatFxUnit.host }, hostBefore, 'the original host is untouched');
+	assert.equal(unit.slot, slot);
+	assert.deepEqual(graphState(), graphBefore, 'no kernel swap, disposal or automation on refusal');
+});
+
 test('send is post-fader and the wet bypasses every fader and cue, so a fader cut leaves the tail', () => {
 	const { byDeck, cueSum, masterGain, unit } = buildChannels(true);
 	live.applyBeatFx({ target: '1', level: 0.7, enabled: true });
 	assert.ok(byDeck[1].fader.outputs.has(unit.sends.get(1)));
-	assert.ok(byDeck[1].colorBus.outputs.has(byDeck[1].cue));
+	// FXTRANS-01: dry reaches cue through dryGate, not directly from colorBus.
+	assert.ok(byDeck[1].dryGate.outputs.has(byDeck[1].cue));
 	assert.equal(reaches(unit.unitIn, cueSum), false);
 	assert.deepEqual([...unit.slot.kernel.output.outputs].length, 1);
-	assert.ok([...unit.slot.kernel.output.outputs][0] === masterGain);
+	assert.ok(reaches(unit.slot.kernel.output, masterGain));
 	for (const deck of [1, 2, 3, 4])
 		assert.equal(reaches(unit.slot.kernel.output, byDeck[deck].fader), false);
 });
@@ -183,7 +236,7 @@ test('master target opens every send; its wet joins masterGain only and never re
 	const { masterGain, unit } = buildChannels(true);
 	live.applyBeatFx({ target: 'master', level: 0.7, enabled: true });
 	for (const send of unit.sends.values()) assert.equal(send.gain.settled(), 1);
-	assert.ok([...unit.slot.kernel.output.outputs][0] === masterGain);
+	assert.ok(reaches(unit.slot.kernel.output, masterGain));
 	assert.equal(reaches(unit.slot.kernel.output, unit.unitIn), false);
 });
 
@@ -198,12 +251,86 @@ test('target switch while on ramps the old send to 0 and the new to 1 over 12 ms
 	for (const deck of [1, 3]) assert.ok(Math.abs(ramp(deck)[2] - 11.012) < 1e-9);
 });
 
+test('kernel swaps smoothly fade sends and tails for 12 ms before audio-clock disposal', () => {
+	// [if] a live swap disconnects before its fade ends [then] the tail clicks, [else stop].
+	const ctx = fakeContext();
+	const unit = insert.buildBeatFxInsert(ctx, ctx.createGain());
+	const makeKernel = () => ({
+		input: ctx.createGain(),
+		output: ctx.createGain(),
+		setTiming() {},
+		setDepth() {},
+		disposed: false,
+		dispose() {
+			this.disposed = true;
+			this.input.disconnect();
+			this.output.disconnect();
+		}
+	});
+	const first = makeKernel();
+	insert.setBeatFxKernel(unit, 'helix', first);
+	const old = unit.slot;
+	ctx.currentTime = 11;
+	insert.setBeatFxKernel(unit, 'spiral', makeKernel());
+	assert.equal(first.disposed, false);
+	assert.ok(unit.unitIn.outputs.has(old.send));
+	// The production fade now eases its endpoints, still completing within 12 ms.
+	// Pin every scheduled sample and both endpoint slopes, not just the final gain.
+	const assertFade = (node, from, to) => {
+		const events = node.gain.events.slice(-65);
+		assert.equal(events.length, 65);
+		assert.deepEqual(events[0], ['set', from, 11]);
+		for (let i = 1; i <= 64; i++) {
+			const t = i / 64;
+			assert.deepEqual(events[i], [
+				'linear',
+				from + (to - from) * t * t * (3 - 2 * t),
+				11 + (0.012 * i) / 64
+			]);
+		}
+		assert.ok(Math.abs(events[1][1] - from) < 0.001);
+		assert.ok(Math.abs(to - events[63][1]) < 0.001);
+		assert.deepEqual(events[64], ['linear', to, 11.012]);
+	};
+	for (const node of [old.send, old.returnGain]) assertFade(node, 1, 0);
+	for (const node of [unit.slot.send, unit.slot.returnGain]) {
+		assert.equal(node.gain.events.length, 65);
+		assertFade(node, 0, 1);
+	}
+	const clock = ctx.created.find((node) => node.kind === 'retirement');
+	assert.equal(clock.stopAt, 11.012);
+	clock.onended();
+	assert.equal(first.disposed, true);
+	assert.equal(unit.unitIn.outputs.has(old.send), false);
+	assert.ok(unit.unitIn.outputs.has(unit.slot.send));
+	assert.equal(old.returnGain.disconnects, 1);
+});
+
+test('rapid swaps hold the interpolated gain of an unfinished incoming fade', () => {
+	// [if] a swap during fade-in starts at 1 [then] rapid selection steps the tail, [else stop].
+	const ctx = fakeContext();
+	const unit = insert.buildBeatFxInsert(ctx, ctx.createGain());
+	const makeKernel = () => ({
+		input: ctx.createGain(),
+		output: ctx.createGain(),
+		setTiming() {},
+		setDepth() {},
+		dispose() {}
+	});
+	insert.setBeatFxKernel(unit, 'tape', makeKernel());
+	const old = unit.slot;
+	ctx.currentTime += 0.003;
+	insert.setBeatFxKernel(unit, 'multitap', makeKernel());
+	for (const node of [old.send, old.returnGain])
+		assert.ok(Math.abs(node.gain.events.at(-65)[1] - 0.15625) < 1e-9);
+});
+
 test('the echo row exports a BeatFxKernel with input, output, setTiming, setDepth and dispose', () => {
 	const kernel = fx.beatFxEffectDef('echo').createKernel(fakeContext());
 	assert.ok(kernel.input instanceof FakeNode && kernel.output instanceof FakeNode);
 	for (const name of ['setTiming', 'setDepth', 'dispose'])
 		assert.equal(typeof kernel[name], 'function');
-	assert.equal(fx.beatFxEffectDef('spiral').createKernel, undefined);
+	assert.equal(fx.beatFxEffectDef('roll').createKernel, undefined);
 });
 
 test('beat_fx delay, echo and pingpong each build the slot echo kernel in their own mode', () => {

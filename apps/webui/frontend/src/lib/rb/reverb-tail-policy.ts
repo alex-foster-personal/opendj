@@ -2,8 +2,8 @@
  * Reverb tail policy (FXVERB-05, #9822): what a reverb tail does on each deck
  * event, in one table that every reverb host calls, so a tail never leaks into
  * the next track and is never cut where it should ring. Hygiene, the house
- * table of `(private path)` section 4
- * ("Tails on events"), which closes item 6 of (private path).
+ * table of `private-path-redacted` section 4
+ * ("Tails on events"), which closes item 6 of private-path-redacted.
  *
  *   track load, eject  -> cut: the return ramps from its current gain to 0
  *                         over 10 ms, the reverb node detaches (its tail state

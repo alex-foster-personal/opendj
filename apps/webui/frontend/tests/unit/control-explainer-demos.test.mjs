@@ -14,7 +14,7 @@ import {
 } from './explainer-keyframes-parse.mjs';
 
 const EXPLAINER = readFileSync(
-	fileURLToPath(new URL('../../src/lib/components/rb/deck/ControlExplainer.svelte', import.meta.url)),
+	fileURLToPath(new URL('../../src/lib/components/rb/deck/ControlExplainerDemo.svelte', import.meta.url)),
 	'utf8'
 );
 const TOPBAR = readFileSync(

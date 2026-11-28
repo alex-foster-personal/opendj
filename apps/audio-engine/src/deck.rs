@@ -28,6 +28,13 @@ pub const AUDIBLE_GAIN: f64 = 1e-3;
 /// beat-index arithmetic on it cannot overflow or saturate.
 pub const MAX_BEATS: f64 = 65536.0;
 
+/// The deck's pitch fader ranges in percent, rekordbox's TEMPO range set (100 is WIDE).
+pub const PITCH_RANGES: [f64; 4] = [6.0, 10.0, 16.0, 100.0];
+
+/// A locked shadow within this many source frames of its parent's playhead
+/// is in step and keeps its stretcher history; further off, it hard-seeks.
+const CLOCK_FOLLOW_TOLERANCE_FRAMES: f64 = 1.0;
+
 /// A decoded track. Immutable once built, shared into the audio thread as an
 /// `Arc` and handed back out when replaced, so it is never freed there.
 #[derive(Debug)]
@@ -323,7 +330,10 @@ pub struct Deck {
     pub trim: f64,
     /// Auto gain in dB under the TRIM knob (AUTOGAIN-02); 0 until the page sends one.
     pub auto_gain_db: f64,
+    /// The TRIM range law (issue #10108); the engine sets it on every deck.
+    pub trim_range: mixer::TrimRange,
     pub eq: [f64; 3],
+    pub eq_voicing: mixer::EqVoicing,
     pub filter: f64,
     pub fader: f64,
     pub assign: Assign,
@@ -357,6 +367,11 @@ struct Strip {
     sr: f64,
     trim: Smoothed,
     eq_db: [LinearRamp; 3],
+    /// Issue #10127: corners and mid Q use a 10 ms one-pole glide. A fixed-length
+    /// Hz sweep stops abruptly at the LOW corner and excites its long tail.
+    /// Match Web Audio's setTargetAtTime so the rate eases into the new corner.
+    eq_hz: [Smoothed; 3],
+    eq_q: Smoothed,
     eq: [StereoBiquad; 3],
     lp_hz: CornerGlide,
     hp_hz: CornerGlide,
@@ -374,6 +389,8 @@ struct Strip {
     /// While a parameter glides its filter is rebuilt every frame, as Web
     /// Audio's a-rate biquad does; at rest nothing is recomputed.
     eq_built: [f64; 3],
+    eq_hz_built: [f64; 3],
+    eq_q_built: f64,
     lp_built: f64,
     hp_built: f64,
     /// Frames rendered since the deck last played a frame of its track.
@@ -389,6 +406,7 @@ impl Strip {
         let corner = |hz: f64| CornerGlide::new(hz, sr, mixer::FILTER_GLIDE_S, glide);
         let e = |v: f64| LinearRamp::new(v, sr, mixer::EQ_RAMP_S);
         let fp = mixer::filter_params(0.5);
+        let corners = mixer::EQ_VOICING_DEFAULT.set();
         let second = match slope_db_oct {
             12 => None,
             24 => Some(StereoBiquad::new(Coeffs::IDENTITY)),
@@ -396,8 +414,10 @@ impl Strip {
         };
         let mut strip = Strip {
             sr,
-            trim: s(mixer::trim_gain_from_knob(0.5)),
+            trim: s(mixer::trim_gain_from_knob(0.5, mixer::TrimRange::Db6)),
             eq_db: [e(0.0), e(0.0), e(0.0)],
+            eq_hz: [s(corners.low_hz), s(corners.mid_hz), s(corners.high_hz)],
+            eq_q: s(corners.mid_q),
             eq: [StereoBiquad::new(Coeffs::IDENTITY); 3],
             lp_hz: corner(fp.lp_hz),
             hp_hz: corner(fp.hp_hz),
@@ -411,6 +431,8 @@ impl Strip {
             fader: s(1.0),
             xf: s(1.0),
             eq_built: [f64::NAN; 3],
+            eq_hz_built: [f64::NAN; 3],
+            eq_q_built: f64::NAN,
             lp_built: f64::NAN,
             hp_built: f64::NAN,
             // A new strip has never carried audio, so it starts quiet.
@@ -418,25 +440,39 @@ impl Strip {
             quiet_after: sr as u64,
         };
         let db = [0.0; 3];
-        strip.build(db, fp.lp_hz, fp.hp_hz);
+        let hz = [corners.low_hz, corners.mid_hz, corners.high_hz];
+        strip.build(db, hz, corners.mid_q, fp.lp_hz, fp.hp_hz);
         strip
+    }
+
+    /// Issue #10127: ramp the band corners to `voicing`; the gains (`eq_db`) are not touched.
+    fn set_eq_voicing(&mut self, voicing: mixer::EqVoicing) {
+        let c = voicing.set();
+        for (ramp, hz) in self.eq_hz.iter_mut().zip([c.low_hz, c.mid_hz, c.high_hz]) {
+            ramp.set(hz);
+        }
+        self.eq_q.set(c.mid_q);
     }
 
     /// Rebuild the coefficients of each filter whose parameter moved.
     #[inline]
-    fn build(&mut self, db: [f64; 3], lp_hz: f64, hp_hz: f64) {
+    fn build(&mut self, db: [f64; 3], hz: [f64; 3], mid_q: f64, lp_hz: f64, hp_hz: f64) {
         let sr = self.sr;
-        if db[0] != self.eq_built[0] {
-            self.eq[0].c = Coeffs::lowshelf(sr, mixer::EQ_FREQ_LOW_HZ, db[0]);
+        if db[0] != self.eq_built[0] || hz[0] != self.eq_hz_built[0] {
+            self.eq[0].c = Coeffs::lowshelf(sr, hz[0], db[0]);
             self.eq_built[0] = db[0];
+            self.eq_hz_built[0] = hz[0];
         }
-        if db[1] != self.eq_built[1] {
-            self.eq[1].c = Coeffs::peaking(sr, mixer::EQ_FREQ_MID_HZ, mixer::EQ_MID_Q, db[1]);
+        if db[1] != self.eq_built[1] || hz[1] != self.eq_hz_built[1] || mid_q != self.eq_q_built {
+            self.eq[1].c = Coeffs::peaking(sr, hz[1], mid_q, db[1]);
             self.eq_built[1] = db[1];
+            self.eq_hz_built[1] = hz[1];
+            self.eq_q_built = mid_q;
         }
-        if db[2] != self.eq_built[2] {
-            self.eq[2].c = Coeffs::highshelf(sr, mixer::EQ_FREQ_HIGH_HZ, db[2]);
+        if db[2] != self.eq_built[2] || hz[2] != self.eq_hz_built[2] {
+            self.eq[2].c = Coeffs::highshelf(sr, hz[2], db[2]);
             self.eq_built[2] = db[2];
+            self.eq_hz_built[2] = hz[2];
         }
         if lp_hz != self.lp_built {
             self.lp.c = Coeffs::lowpass(sr, lp_hz, mixer::FILTER_Q_DB);
@@ -456,6 +492,8 @@ impl Strip {
 
     fn at_rest(&self) -> bool {
         self.eq_db.iter().all(LinearRamp::settled)
+            && self.eq_hz.iter().all(Smoothed::settled)
+            && self.eq_q.settled()
             && self.lp_hz.settled()
             && self.hp_hz.settled()
             && self.trim.settled()
@@ -489,8 +527,10 @@ impl Strip {
     #[inline]
     fn process(&mut self, l: f64, r: f64) -> (f64, f64) {
         let db = [self.eq_db[0].tick(), self.eq_db[1].tick(), self.eq_db[2].tick()];
+        let hz = [self.eq_hz[0].tick(), self.eq_hz[1].tick(), self.eq_hz[2].tick()];
+        let mid_q = self.eq_q.tick();
         let (lp_hz, hp_hz) = (self.lp_hz.tick(), self.hp_hz.tick());
-        self.build(db, lp_hz, hp_hz);
+        self.build(db, hz, mid_q, lp_hz, hp_hz);
 
         let trim = self.trim.tick();
         let (mut l, mut r) = (l * trim, r * trim);
@@ -547,7 +587,9 @@ impl Deck {
             loop_beats: None,
             trim: 0.5,
             auto_gain_db: 0.0,
+            trim_range: mixer::TrimRange::default(),
             eq: [0.5; 3],
+            eq_voicing: mixer::EQ_VOICING_DEFAULT,
             filter: 0.5,
             fader: 1.0,
             assign: Assign::Thru,
@@ -648,6 +690,11 @@ impl Deck {
         self.track.as_ref()
     }
 
+    #[cfg(test)]
+    pub(crate) fn stretch_warm(&self) -> bool {
+        self.stretch_warm
+    }
+
     /// Pause stores the cue at the pause position (snapped when Quantize is
     /// on, as the page's pause does); play at the end restarts
     /// from 0 (`audio-engine.svelte.ts` CUE and transport semantics).
@@ -746,6 +793,19 @@ impl Deck {
         let to = self.track()?.ms_to_frames(to_ms);
         self.move_to(to);
         Ok(())
+    }
+
+    /// Shadow clock-lock only: follow a parent's playhead and tempo. A playhead
+    /// already within one frame of the parent's is left alone, so the stretcher
+    /// keeps its history; a larger gap (seek, loop wrap, drift) is a real
+    /// discontinuity and hard-seeks, which re-primes it.
+    pub(crate) fn follow_clock(&mut self, ms: f64, tempo: f64) -> Result<(), EngineError> {
+        self.set_tempo_unchecked(tempo);
+        let target = self.track()?.ms_to_frames(ms);
+        if (target - self.pos).abs() <= CLOCK_FOLLOW_TOLERANCE_FRAMES {
+            return Ok(());
+        }
+        self.seek_with_quantize(ms, false)
     }
 
     /// Put the playhead at `to`. Landing outside an engaged loop exits it, as
@@ -937,6 +997,11 @@ impl Deck {
     /// As the page's `setTempoRatio`: an empty deck is refused before the
     /// ratio is looked at, so a tempo is never taken only for the next load
     /// to set it back to 1.
+    /// Shadow clock-lock only: parent's tempo is copied without pitch-range checks.
+    pub(crate) fn set_tempo_unchecked(&mut self, ratio: f64) {
+        self.tempo = ratio;
+    }
+
     pub fn set_tempo(&mut self, ratio: f64) -> Result<(), EngineError> {
         self.track()?;
         if !(ratio.is_finite() && ratio > 0.0) {
@@ -950,17 +1015,13 @@ impl Deck {
     }
 
     pub fn set_pitch_range(&mut self, range: f64) -> Result<(), EngineError> {
-        if range != 8.0 && range != 16.0 && range != 100.0 {
-            return Err(EngineError::new(ErrorCode::Invalid, "pitch range must be 8, 16 or 100"));
+        if !PITCH_RANGES.contains(&range) {
+            return Err(EngineError::new(ErrorCode::Invalid, "pitch range must be 6, 10, 16 or 100"));
         }
-        // As the page engine: refuse a range the current tempo does not fit,
-        // rather than clamp the tempo silently.
-        if (self.tempo - 1.0).abs() > range / 100.0 + 1e-9 {
-            return Err(EngineError::new(
-                ErrorCode::Invalid,
-                "the current tempo is outside that pitch range; reset the tempo first",
-            ));
-        }
+        // As the page engine (DECKCTL-16903, rekordbox TEMPO range): keep the
+        // tempo, clamping it to the new range's edge only when it is outside.
+        let edge = range / 100.0;
+        self.tempo = 1.0 + (self.tempo - 1.0).clamp(-edge, edge);
         self.pitch_range = range;
         Ok(())
     }
@@ -988,17 +1049,40 @@ impl Deck {
 
     pub fn set_trim(&mut self, v: f64) {
         self.trim = v;
-        self.strip.trim.set(mixer::trim_stage_gain(v, self.auto_gain_db));
+        self.strip.trim.set(mixer::trim_stage_gain(v, self.auto_gain_db, self.trim_range));
     }
 
     pub fn set_auto_gain_db(&mut self, db: f64) {
         self.auto_gain_db = db;
-        self.strip.trim.set(mixer::trim_stage_gain(self.trim, db));
+        self.strip.trim.set(mixer::trim_stage_gain(self.trim, db, self.trim_range));
+    }
+
+    /// Issue #10108: a TRIM range change re-applies the stage from the knob as set.
+    pub fn set_trim_range(&mut self, range: mixer::TrimRange) {
+        self.trim_range = range;
+        self.strip.trim.set(mixer::trim_stage_gain(self.trim, self.auto_gain_db, range));
     }
 
     pub fn set_eq(&mut self, band: usize, v: f64) {
         self.eq[band] = v;
         self.strip.eq_db[band].set(mixer::eq_db_from_knob(v));
+    }
+
+    /// Issue #10127: ramp this channel's EQ corners to `voicing`; the knobs and gains stay.
+    pub fn set_eq_voicing(&mut self, voicing: mixer::EqVoicing) {
+        self.eq_voicing = voicing;
+        self.strip.set_eq_voicing(voicing);
+    }
+
+    /// The EQ corner targets (low, mid, high Hz, mid Q) and gain targets (dB) the strip ramps to.
+    #[cfg(test)]
+    pub(crate) fn eq_targets(&self) -> ([f64; 3], f64, [f64; 3]) {
+        let s = &self.strip;
+        (
+            [s.eq_hz[0].target, s.eq_hz[1].target, s.eq_hz[2].target],
+            s.eq_q.target,
+            [s.eq_db[0].target, s.eq_db[1].target, s.eq_db[2].target],
+        )
     }
 
     pub fn set_filter(&mut self, v: f64) {
@@ -1241,6 +1325,70 @@ fn hermite(pcm: &[f32], frames: usize, pos: f64, looping: Option<(f64, f64)>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ----- EQ voicing (issue #10127) -----
+
+    // [if] a voicing switch moves a knob or a gain, or the built corners never reach the new set [then] broken, [else stop].
+    #[test]
+    fn eq_voicing_moves_only_the_corners() {
+        let mut d = Deck::new(48000.0);
+        d.set_eq(0, 0.0);
+        d.set_eq(1, 1.0);
+        let (hz, q, db) = d.eq_targets();
+        assert_eq!((hz, q), ([250.0, 1200.0, 5000.0], 1.0), "starts on the current set");
+        d.set_eq_voicing(mixer::EqVoicing::Djm);
+        let (hz_after, q_after, db_after) = d.eq_targets();
+        assert_eq!((hz_after, q_after), ([70.0, 1000.0, 13000.0], 1.0));
+        assert_eq!(db_after, db, "gains untouched");
+        assert_eq!(d.eq, [0.0, 1.0, 0.5], "knobs untouched");
+        // One-pole smoothing has a 10 ms time constant, not a 10 ms deadline.
+        // Keep the exact corner assertions below and allow the real tail to settle.
+        for _ in 0..48000 {
+            d.strip.process(0.0, 0.0);
+        }
+        assert!(d.strip.at_rest(), "corner smoothing must settle within one second");
+        assert_eq!(d.strip.eq_hz_built, [70.0, 1000.0, 13000.0]);
+        assert_eq!(d.strip.eq_built, [mixer::EQ_MIN_DB, mixer::EQ_MAX_DB, 0.0]);
+    }
+
+    /// Largest sample-to-sample step of a 150 Hz sine through a strip with LOW cut, switched
+    /// from current to djm mid-render with corner ramps of `ramp_s`.
+    fn largest_step_across_a_voicing_switch(ramp_s: f64) -> (f64, f64) {
+        let sr = 48000.0;
+        let mut strip = Strip::new(sr, mixer::FILTER_GLIDE_DOMAIN, 12);
+        let c = mixer::EQ_VOICING_DEFAULT.set();
+        let e = |v: f64| Smoothed::new(v, sr, ramp_s);
+        strip.eq_hz = [e(c.low_hz), e(c.mid_hz), e(c.high_hz)];
+        strip.eq_q = e(c.mid_q);
+        strip.eq_db[0] = LinearRamp::new(mixer::EQ_MIN_DB, sr, mixer::EQ_RAMP_S);
+        strip.idle_run = 0;
+        let sine = |n: usize| 0.5 * (2.0 * std::f64::consts::PI * 150.0 * n as f64 / sr).sin();
+        let mut prev = 0.0;
+        let (mut steady, mut across) = (0.0_f64, 0.0_f64);
+        for n in 0..24000 {
+            if n == 12000 {
+                strip.set_eq_voicing(mixer::EqVoicing::Djm);
+            }
+            let (l, _) = strip.process(sine(n), sine(n));
+            let step = (l - prev).abs();
+            prev = l;
+            if (12000..12000 + 2400).contains(&n) {
+                across = across.max(step);
+            } else if n >= 20000 {
+                steady = steady.max(step);
+            }
+        }
+        (across, steady)
+    }
+
+    // [if] the LOW corner switch steps the output past its settled sine slope, or is no smoother than an instant switch [then] broken, [else stop].
+    #[test]
+    fn eq_voicing_switch_does_not_click() {
+        let (ramped, steady) = largest_step_across_a_voicing_switch(mixer::EQ_RAMP_S);
+        let (instant, _) = largest_step_across_a_voicing_switch(0.0);
+        assert!(ramped <= steady * 1.05, "ramped switch step {ramped} vs settled {steady}");
+        assert!(ramped <= instant, "ramp {ramped} must not be worse than instant {instant}");
+    }
 
     fn grid_120(bars: usize) -> Vec<Beat> {
         (0..bars * 4).map(|i| Beat { time_ms: i as f64 * 500.0, downbeat: i % 4 == 0, bpm: None }).collect()
@@ -1590,7 +1738,8 @@ mod tests {
         let sr = 48000.0;
         let hz = mixer::filter_params(0.75).hp_hz;
         let mut strip = Strip::new(sr, mixer::FILTER_GLIDE_DOMAIN, 24);
-        strip.build([0.0; 3], mixer::FILTER_LP_CEILING_HZ, hz);
+        let c = mixer::EQ_VOICING_DEFAULT.set();
+        strip.build([0.0; 3], [c.low_hz, c.mid_hz, c.high_hz], c.mid_q, mixer::FILTER_LP_CEILING_HZ, hz);
         let (one, two) = (strip.hp.c, strip.hp2.unwrap().c);
         let db = |f: f64| 20.0 * (one.magnitude_at(sr, f) * two.magnitude_at(sr, f)).log10();
         let slope = db(hz / 2.0) - db(hz / 4.0);
@@ -1748,7 +1897,7 @@ mod tests {
         let mut d = Deck::new(48000.0);
         d.set_auto_gain_db(-6.0);
         d.set_trim(0.75);
-        let want = mixer::trim_stage_gain(0.75, -6.0);
+        let want = mixer::trim_stage_gain(0.75, -6.0, mixer::TrimRange::Db6);
         for _ in 0..48000 {
             let mut buf = vec![0.0f32; 2];
             d.render_add(&mut buf, 48000.0);
@@ -1759,10 +1908,26 @@ mod tests {
     }
 
     #[test]
+    fn a_trim_range_change_recomputes_the_trim_stage() {
+        // [if] switching to +9 dB leaves the stage on the +6 law, or the knob and auto gain are lost [then] fail, [else stop].
+        let mut d = Deck::new(48000.0);
+        d.set_auto_gain_db(-6.0);
+        d.set_trim(1.0);
+        d.set_trim_range(mixer::TrimRange::Db9);
+        for _ in 0..48000 {
+            let mut buf = vec![0.0f32; 2];
+            d.render_add(&mut buf, 48000.0);
+        }
+        let want = 10f64.powf(3.0 / 20.0);
+        assert!((d.strip.trim.value - want).abs() < 1e-6, "{} vs {want}", d.strip.trim.value);
+        assert_eq!((d.trim, d.auto_gain_db, d.trim_range), (1.0, -6.0, mixer::TrimRange::Db9));
+    }
+
+    #[test]
     fn a_new_track_starts_at_unity_tempo_like_the_pages() {
         let mut d = Deck::new(48000.0);
         d.load(Arc::new(silent(48000, 2.0, vec![])));
-        d.set_pitch_range(8.0).unwrap();
+        d.set_pitch_range(10.0).unwrap();
         d.set_tempo(1.05).unwrap();
         d.set_quantize(false);
         d.set_quantize_grid(4).unwrap();
@@ -1770,12 +1935,12 @@ mod tests {
         // Loading over it: unity tempo; range, Quantize and strip kept.
         d.load(Arc::new(silent(48000, 2.0, vec![])));
         assert_eq!(d.tempo, 1.0);
-        assert_eq!((d.pitch_range, d.quantize, d.quantize_grid, d.trim), (8.0, false, 4, 0.25));
+        assert_eq!((d.pitch_range, d.quantize, d.quantize_grid, d.trim), (10.0, false, 4, 0.25));
         // Unloading: the page's empty deck, Quantize back on at grid 1.
         d.set_tempo(0.95).unwrap();
         d.unload();
         assert_eq!((d.tempo, d.quantize, d.quantize_grid), (1.0, true, 1));
-        assert_eq!((d.pitch_range, d.trim), (8.0, 0.25));
+        assert_eq!((d.pitch_range, d.trim), (10.0, 0.25));
     }
 
     #[test]
@@ -2373,17 +2538,38 @@ mod tests {
     }
 
     #[test]
-    fn pitch_range_refuses_a_range_the_tempo_does_not_fit() {
+    fn pitch_range_clamps_a_tempo_it_does_not_fit_and_keeps_one_it_does() {
         let mut d = Deck::new(48000.0);
         d.load(Arc::new(silent(48000, 10.0, vec![])));
         d.set_pitch_range(16.0).unwrap();
         d.set_tempo(1.12).unwrap();
-        assert!(d.set_pitch_range(8.0).is_err());
-        assert_eq!(d.pitch_range, 16.0);
-        // Control: a range the tempo fits is taken.
+        d.set_pitch_range(6.0).unwrap();
+        assert_eq!(d.pitch_range, 6.0);
+        assert!((d.tempo - 1.06).abs() < 1e-12, "tempo {}", d.tempo);
+        d.set_pitch_range(16.0).unwrap();
+        d.set_tempo(0.9).unwrap();
+        d.set_pitch_range(6.0).unwrap();
+        assert!((d.tempo - 0.94).abs() < 1e-12, "the clamp keeps the sign: {}", d.tempo);
+        // Control: a range the tempo fits keeps it exactly.
+        d.set_pitch_range(16.0).unwrap();
         d.set_tempo(1.05).unwrap();
-        d.set_pitch_range(8.0).unwrap();
-        assert_eq!(d.pitch_range, 8.0);
+        d.set_pitch_range(10.0).unwrap();
+        assert_eq!((d.pitch_range, d.tempo), (10.0, 1.05));
+    }
+
+    #[test]
+    fn pitch_range_offers_6_10_16_and_wide_and_refuses_the_retired_8() {
+        let mut d = Deck::new(48000.0);
+        for range in [6.0, 10.0, 16.0, 100.0] {
+            d.set_pitch_range(range).unwrap();
+            assert_eq!(d.pitch_range, range);
+        }
+        for range in [8.0, 12.0, 0.0] {
+            let err = d.set_pitch_range(range).unwrap_err();
+            assert_eq!(err.code, ErrorCode::Invalid, "range {range}");
+            assert!(err.message.contains("6, 10, 16 or 100"), "{}", err.message);
+        }
+        assert_eq!(d.pitch_range, 100.0, "a refused range changes nothing");
     }
 
     #[test]

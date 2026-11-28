@@ -44,7 +44,6 @@
 	import {
 		setAutoPlayEnabled,
 		setAutoPlayEnforceOrder,
-		setAppMode,
 		setAutoPlayMaximizeReach,
 		setBeatSyncMax,
 		describeTwoDeckToggle,
@@ -134,6 +133,8 @@
 	import JobsDrawer from '$lib/components/rb/JobsDrawer.svelte';
 	import { jobsRefusal } from '$lib/api/capabilities.svelte';
 	import { jobsDrawerToggleCommand, jobsStore } from '$lib/rb/jobs-store.svelte';
+	import { jobsTooltipText } from '$lib/rb/jobs-tooltip';
+	import { ojSidebar } from '$lib/assistant/oj-sidebar.svelte';
 	import MidiPanelLoader from '$lib/components/rb/midi/MidiPanelLoader.svelte';
 	import { maybeAutoEnableMidi } from '$lib/components/rb/midi/midi-ui-state.svelte';
 	import { midiTakeoverGhost } from '$lib/rb/midi/takeover-ui.svelte';
@@ -148,10 +149,21 @@
 	} from '$lib/rb/app-mode';
 	import ModeThumbnail from './ModeThumbnail.svelte';
 	import { topbarSelectorNode } from './topbar-selector-node';
-	import { markLibraryModeExit } from '$lib/rb/library-mode-runtime';
+	import { applyAppModeSelection } from '$lib/rb/app-mode-select';
+	import LevelsModal from './mixer/LevelsModal.svelte';
+	import { levelsModal } from '$lib/rb/levels-modal.svelte';
 
 	/** ENRICH-01: the route's enrich pill, rendered in flow in this row (a snippet, so this file adds no import). */
-	const { enrich }: { enrich?: Snippet } = $props();
+	const {
+		enrich,
+		linkControl
+	}: {
+		enrich?: Snippet;
+		/** LINK-10/11: the route's live B2B LINK slot; handed the inert button and the panel-open callback. */
+		linkControl?: Snippet<[Snippet<[string]>, (open: boolean) => void]>;
+	} = $props();
+	/** LINK-33: the LINK hover explainer hides while the B2B Link panel is open. */
+	let linkPanelOpen = $state(false);
 
 	/** Why the JOBS toggle is inert, or null when the daemon offers jobs. A
 	 * different category from the planned-explainer catalogue: those describe
@@ -215,7 +227,7 @@
 
 	const activeMode = $derived.by(() => {
 		try {
-			return appModeForPath($page.url.pathname);
+			return appModeForPath($page.url.pathname, $page.url.search);
 		} catch {
 			return APP_MODES.find((mode) => mode.id === uiPrefs.app_mode) ?? liveAppMode;
 		}
@@ -228,8 +240,7 @@
 	);
 
 	function _selectAppMode(modeId: (typeof APP_MODES)[number]['id']): void {
-		if (modeId === 'library') markLibraryModeExit();
-		setAppMode(modeId);
+		applyAppModeSelection(modeId);
 	}
 
 	const autoPlayTitle: string = $derived.by(() => {
@@ -637,6 +648,7 @@
 />
 
 <header
+	data-app-topbar
 	class="rb-topbar rb-panel"
 	class:less-view={uiPrefs.deck_layout === 'less'}
 	class:view-chosen={uiPrefs.perf_view !== 'waveform'}
@@ -644,30 +656,8 @@
 	class:pads-off={!uiPrefs.show_pads}
 	bind:this={topBarRowEl}
 >
-	<!-- top-left: PARITY-02 rbx-vs-own source A/B toggle (issue #1002),
-	     ahead of the live audio health + prefetch count and mode dropdown. -->
-	<AnalysisSourceToggle />
-
-	<!-- The meters are a dev readout off the initial load: their component and
-	     its own helpers load in a chunk of their own, after the shell paints. -->
-	{#await import('./PerfMeters.svelte') then loaded}
-		{@const PerfMeters = loaded.default}
-		<PerfMeters />
-	{:catch}
-		<!-- A failed chunk load (stale deploy, transient asset error) costs the meters only, never the header. -->
-		<span
-			class="perf-meters-unavailable"
-			title="The performance meters did not load. Reload the app to try again.">meters off</span
-		>
-	{/await}
-
-	<!-- Stems separation, aggregate and live off jobs.updated. Renders nothing
-	     while no stems job is active, so it costs no space the rest of the
-	     time; clicking it opens the JOBS drawer for the per-job detail. -->
-	{#if stemsProgressLive}
-		<StemsProgress />
-	{/if}
-
+	<!-- top-left: the four-mode selector (PERFMODE-16136), then the PARITY-02
+	     rbx-vs-own analysis source A/B toggle (issue #1002, reads SRC). -->
 	<details
 		class="mode-picker"
 		bind:this={modePickerEl}
@@ -675,6 +665,7 @@
 		use:topbarSelectorNode={{ name: 'mode', disabled: false }}
 	>
 		<summary class="mode-dd" aria-label="Choose app mode" title={modePickerTitle}>
+			<span class="mode-caption">Mode</span>
 			{activeMode.label.toUpperCase()}
 			<svg width="7" height="5" viewBox="0 0 7 5" aria-hidden="true">
 				<path d="M0.5 1 L3.5 4 L6.5 1" fill="none" stroke="currentColor" stroke-width="1.2" />
@@ -700,6 +691,28 @@
 			{/each}
 		</div>
 	</details>
+	<AnalysisSourceToggle />
+
+	<!-- The meters are a dev readout off the initial load: their component and
+	     its own helpers load in a chunk of their own, after the shell paints. -->
+	{#await import('./PerfMeters.svelte') then loaded}
+		{@const PerfMeters = loaded.default}
+		<PerfMeters />
+	{:catch}
+		<!-- A failed chunk load (stale deploy, transient asset error) costs the meters only, never the header. -->
+		<span
+			class="perf-meters-unavailable"
+			title="The performance meters did not load. Reload the app to try again.">meters off</span
+		>
+	{/await}
+
+	<!-- Stems separation, aggregate and live off jobs.updated. Renders nothing
+	     while no stems job is active, so it costs no space the rest of the
+	     time; clicking it opens the JOBS drawer for the per-job detail. -->
+	{#if stemsProgressLive}
+		<StemsProgress />
+	{/if}
+
 	<AppPostureChip showRecordControl={$page.url.pathname.startsWith('/performance')} />
 	{#if isPerformance && lightingChip}
 		<span
@@ -789,14 +802,19 @@
 			     Cmd/Ctrl+4 use (deck-layout-hotkeys.ts) - see two-deck-toggle.ts.
 			     In the one-button strip it is inert (no tab stop, no accessibility node); the menu
 			     (or single-click mode) still reaches setDeckLayoutMode. -->
-			<ControlExplainer title="2-deck view" demo="2-deck-view" tooltip={TOOLTIP_SKIM_ROW}>
+			<ControlExplainer
+				title="2-deck view"
+				bullets={[twoDeck.title]}
+				demo="2-deck-view"
+				tooltip={TOOLTIP_SKIM_ROW}
+			>
 				<button
 					type="button"
 					class="tb-icon tb-deck-layout"
 					class:active={twoDeck.pressed}
 					aria-label="2 deck view"
 					aria-pressed={twoDeck.pressed}
-					aria-keyshortcuts="Meta+2 Control+2 Meta+4 Control+4"
+					aria-keyshortcuts="\ Meta+2 Control+2 Meta+4 Control+4"
 					onclick={(event) => {
 						event.stopPropagation();
 						void runPerformanceCommandFromUi({
@@ -951,10 +969,15 @@
 	     (SCREENSHOT-SPEC 1). -->
 	<div class="spacer-left"></div>
 
-	<ControlExplainer title="LINK" bullets={linkBullets} demo="link" tooltip={TOOLTIP_SKIM_ROW}>
-		<button type="button" class="link-btn rb-inert" aria-disabled="true" aria-label="LINK"
+	{#snippet inertLink(reason: string)}
+		<button type="button" class="link-btn rb-inert" aria-disabled="true" aria-label="LINK" title={reason}
 			>LINK</button
 		>
+	{/snippet}
+	<!-- LINK-33: the explainer stays off while the B2B Link panel is open (the panel renders
+	     inside this wrapper, so hovering it would re-open the explainer over it). -->
+	<ControlExplainer title="LINK" bullets={linkBullets} demo="link" tooltip={TOOLTIP_SKIM_ROW} disabled={linkPanelOpen}>
+		{#if linkControl}{@render linkControl(inertLink, (open) => (linkPanelOpen = open))}{:else}{@render inertLink('LINK is off on this page')}{/if}
 	</ControlExplainer>
 
 	<div class="spacer"></div>
@@ -1277,19 +1300,27 @@
 
 	<!-- JOBS: LIVE (build unit: T5 jobs) - engine job list, opens the drawer.
 	     Inert on a daemon with no jobs API, and the title says which. -->
-	<button
-		class="midi-label topbar-slot-jobs"
-		class:rb-inert={jobsUnavailable !== null}
-		disabled={jobsUnavailable !== null}
-		title={jobsUnavailable ??
-			'Engine jobs: what the daemon is running right now (live over the jobs.updated topic)'}
-		aria-label="Jobs drawer"
-		aria-expanded={jobsStore.drawerOpen}
-		use:topbarSelectorNode={{ name: 'jobs', disabled: jobsUnavailable !== null }}
-		onclick={() => void runPerformanceCommandFromUi(jobsDrawerToggleCommand())}
+	<!-- F7: plain-word hover text placed below the button, and hidden while
+	     the OJ panel is open so it never covers that panel's header. -->
+	<ControlExplainer
+		title="Background work"
+		bullets={[jobsUnavailable ?? jobsTooltipText(jobsStore.jobs)]}
+		placement="below"
+		disabled={ojSidebar.open}
+		tooltip={TOOLTIP_SKIM_ROW}
 	>
-		JOBS
-	</button>
+		<button
+			class="midi-label topbar-slot-jobs"
+			class:rb-inert={jobsUnavailable !== null}
+			disabled={jobsUnavailable !== null}
+			aria-label="Jobs drawer"
+			aria-expanded={jobsStore.drawerOpen}
+			use:topbarSelectorNode={{ name: 'jobs', disabled: jobsUnavailable !== null }}
+			onclick={() => void runPerformanceCommandFromUi(jobsDrawerToggleCommand())}
+		>
+			JOBS
+		</button>
+	</ControlExplainer>
 
 	<!-- text-command entry: closest rekordbox-parity hook for apps/voice
 	     (no mic UI in rekordbox); REAL -> POST /api/v1/voice/probe -->
@@ -1410,6 +1441,7 @@
 		<MasterLevelMeter
 			active={masterMeterActive}
 			redDbfs={uiPrefs.level_calibration.red_enabled ? uiPrefs.level_calibration.red_dbfs : null}
+			attenuatorDb={uiPrefs.master_attenuator_db}
 		/>
 
 		<!-- output-to-device bar: REAL -> audio-output-liveness verdict (pin
@@ -1464,6 +1496,10 @@
 			: 'Master audible. Click to mute the speaker feed - the audio graph keeps running, so nothing else changes.'}
 		onclick={() =>
 			void runPerformanceCommandFromUi({ type: 'master_mute', muted: !isMasterMuted() })}
+		oncontextmenu={(event) => {
+			event.preventDefault();
+			void runPerformanceCommandFromUi({ type: 'drawer_open', drawer: 'levels' });
+		}}
 	>
 		<!-- Muted says MUTED, because the button reports a STATE, not an
 		     action; audible shows the speaker glyph, because there is no state
@@ -1485,6 +1521,29 @@
 			</svg>
 		{/if}
 	</button>
+
+	<!-- MIXUX-15653: the speaker's click stays master mute (a live control); this
+	     arrow (or a right-click on the speaker) opens the Levels modal: per channel
+	     auto gain and the R/M meter calibration that used to sit on every strip. -->
+	<button
+		type="button"
+		class="tb-icon levels-btn"
+		aria-label="levels"
+		aria-haspopup="dialog"
+		aria-expanded={levelsModal.open}
+		data-testid="levels-open"
+		title="Levels: auto gain per channel and meter calibration (R red mark, M master ceiling)"
+		onclick={() =>
+			void runPerformanceCommandFromUi({
+				type: levelsModal.open ? 'drawer_close' : 'drawer_open',
+				drawer: 'levels'
+			})}
+	>
+		<svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true">
+			<path d="M1.5 4.5 4 7l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+		</svg>
+	</button>
+	<LevelsModal />
 
 	<!-- CloudSync, then PLUG-6522i module chips (topbar.end slot). -->
 	<TopBarStatusChips />
@@ -1872,9 +1931,9 @@
 	   READ-ONLY chrome only: max-height 799px includes Playwright's default
 	   1280x720 and many laptop windows, so no control may yield here that the
 	   width tiers above keep. Re-swept at 600, 720 and 800px high after that
-	   narrowing: 0 crushed widths, overflow only at 790-791px (1-2px). Below
-	   1023px nothing evictable is left, so SOURCE abbreviates the way BSM
-	   and AP already do; it keeps its aria-label and its menu. Placed after
+	   narrowing: 0 crushed widths, overflow only at 790-791px (1-2px). The
+	   analysis source control reads SRC at every width (PERFMODE-16136), so it
+	   needs no narrow tier of its own. Placed after
 	   the base rules so the pair-long/pair-short swap wins. */
 	@media (max-height: 799px) and (max-width: 1795px) {
 		.rb-topbar .topbar-slot-thumbs {
@@ -1916,15 +1975,6 @@
 		.rb-topbar :global(.perf-meters-root),
 		.rb-topbar :global(.cloudsync-status) {
 			display: none;
-		}
-	}
-	@media (max-height: 799px) and (max-width: 833px) {
-		.rb-topbar :global(.src-toggle) {
-			font-size: 0;
-		}
-		.rb-topbar :global(.src-toggle)::after {
-			content: 'SRC';
-			font-size: 9px;
 		}
 	}
 	/* Issue #13543: the compact lyric chip (~58px) stays visible at 800x600;
@@ -2075,6 +2125,10 @@
 		line-height: 1;
 		cursor: pointer;
 		list-style: none;
+	}
+	.mode-caption {
+		color: var(--rb-text-dim);
+		font-size: 0.85em;
 	}
 	.mode-dd::-webkit-details-marker {
 		display: none;
@@ -2287,6 +2341,13 @@
 	.tb-icon.fx.on {
 		color: var(--rb-accent);
 		border-color: var(--rb-accent);
+	}
+	/* MIXUX-15653: the arrow sits flush against the speaker, a 14 px wide hit area. */
+	.tb-icon.levels-btn {
+		min-width: 14px;
+		width: 14px;
+		margin-left: -4px;
+		padding: 0;
 	}
 	.tb-icon.mute-btn {
 		border: 1px solid var(--rb-border);
@@ -2536,25 +2597,7 @@
 		flex: 0 0 22px;
 		height: 20px;
 	}
-	/* Reclaimed title bar (packaged macOS app, overlay title bar): leave room for the traffic lights. */
-	:global(html[data-titlebar='overlay']) .rb-topbar {
-		padding-left: 78px;
-		-webkit-app-region: drag;
-	}
-	/* Fully global on purpose: a scoped selector only matches TopBar's own markup,
-	   and a control from a child component inside the drag region would read
-	   clicks as window drags. */
-	:global(html[data-titlebar='overlay'] .rb-topbar button),
-	:global(html[data-titlebar='overlay'] .rb-topbar a),
-	:global(html[data-titlebar='overlay'] .rb-topbar input),
-	:global(html[data-titlebar='overlay'] .rb-topbar select),
-	:global(html[data-titlebar='overlay'] .rb-topbar textarea),
-	:global(html[data-titlebar='overlay'] .rb-topbar summary),
-	:global(html[data-titlebar='overlay'] .rb-topbar details),
-	:global(html[data-titlebar='overlay'] .rb-topbar [role='button']),
-	:global(html[data-titlebar='overlay'] .rb-topbar [role='slider']) {
-		-webkit-app-region: no-drag;
-	}
+	/* The traffic-light inset and drag region come from the shell (lib/shell/titlebar-inset.css, #16454). */
 
 	a.mode-card:focus-visible {
 		/* A11Y-11403: keyboard focus ring paired with this file's outline reset. */

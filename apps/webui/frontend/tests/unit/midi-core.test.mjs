@@ -634,26 +634,21 @@ test('headphone_mix and headphone_level dispatch through the performance command
 	_restoreCueGlueState();
 });
 
-test('master_cue latch forces mix to 1 then restores on second press', async () => {
+// Issue #10088: MASTER CUE is engine state; the glue dispatches master_cue and never rewrites MIX.
+test('master_cue latch toggles the engine flag on each press and leaves MIX alone', async () => {
 	_restoreCueGlueState();
 	audioEngine.mixerState.headphones.mix = 0.3;
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'latch' },
-		{ kind: 'button', pressed: true, velocity: 127 }
-	);
+	const press = { kind: 'button', pressed: true, velocity: 127 };
+	glue.handleMidiAction({ type: 'master_cue', mode: 'latch' }, press);
 	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(audioEngine.mixerState.headphones.mix, 1);
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'latch' },
-		{ kind: 'button', pressed: false, velocity: 0 }
-	);
+	assert.equal(audioEngine.mixerState.headphones.master_cue, true);
+	assert.equal(audioEngine.mixerState.headphones.mix, 0.3);
+	glue.handleMidiAction({ type: 'master_cue', mode: 'latch' }, { kind: 'button', pressed: false, velocity: 0 });
 	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(audioEngine.mixerState.headphones.mix, 1);
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'latch' },
-		{ kind: 'button', pressed: true, velocity: 127 }
-	);
+	assert.equal(audioEngine.mixerState.headphones.master_cue, true, 'a latch release is ignored');
+	glue.handleMidiAction({ type: 'master_cue', mode: 'latch' }, press);
 	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(audioEngine.mixerState.headphones.master_cue, false);
 	assert.equal(audioEngine.mixerState.headphones.mix, 0.3);
 	_restoreCueGlueState();
 });
@@ -672,45 +667,31 @@ test('master_cue_active LED is lit while the MASTER CUE latch is engaged (#10114
 	_restoreCueGlueState();
 });
 
-test('master_cue hold engages on press and restores on release', async () => {
+test('master_cue hold is on while held and off on release', async () => {
 	_restoreCueGlueState();
 	audioEngine.mixerState.headphones.mix = 0.4;
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'hold' },
-		{ kind: 'button', pressed: true, velocity: 127 }
-	);
+	glue.handleMidiAction({ type: 'master_cue', mode: 'hold' }, { kind: 'button', pressed: true, velocity: 127 });
 	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(audioEngine.mixerState.headphones.mix, 1);
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'hold' },
-		{ kind: 'button', pressed: false, velocity: 0 }
-	);
+	assert.equal(audioEngine.mixerState.headphones.master_cue, true);
+	glue.handleMidiAction({ type: 'master_cue', mode: 'hold' }, { kind: 'button', pressed: false, velocity: 0 });
 	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(audioEngine.mixerState.headphones.master_cue, false);
 	assert.equal(audioEngine.mixerState.headphones.mix, 0.4);
 	_restoreCueGlueState();
 });
 
-test('headphone_mix while master_cue latched updates saved restore mix only', async () => {
+test('MIX moved while master_cue is held keeps the new value after release', async () => {
 	_restoreCueGlueState();
 	audioEngine.mixerState.headphones.mix = 0.2;
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'latch' },
-		{ kind: 'button', pressed: true, velocity: 127 }
-	);
+	glue.handleMidiAction({ type: 'master_cue', mode: 'hold' }, { kind: 'button', pressed: true, velocity: 127 });
 	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(audioEngine.mixerState.headphones.mix, 1);
-	glue.handleMidiAction(
-		{ type: 'headphone_mix' },
-		{ kind: 'continuous', value01: 0.8, raw: 102 }
-	);
+	glue.handleMidiAction({ type: 'headphone_mix' }, { kind: 'continuous', value01: 0.8, raw: 102 });
 	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(audioEngine.mixerState.headphones.mix, 1);
-	glue.handleMidiAction(
-		{ type: 'master_cue', mode: 'latch' },
-		{ kind: 'button', pressed: true, velocity: 127 }
-	);
+	assert.equal(audioEngine.mixerState.headphones.mix, 0.8, 'MIX moves while MASTER CUE is on');
+	glue.handleMidiAction({ type: 'master_cue', mode: 'hold' }, { kind: 'button', pressed: false, velocity: 0 });
 	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(audioEngine.mixerState.headphones.mix, 0.8);
+	assert.equal(audioEngine.mixerState.headphones.mix, 0.8, 'and keeps it after release');
+	assert.equal(audioEngine.mixerState.headphones.master_cue, false);
 	_restoreCueGlueState();
 });
 
@@ -720,7 +701,7 @@ test('headphone_mix while master_cue latched updates saved restore mix only', as
 // without editing the bundle, and to be removed again without a page reload.
 // Precedence is TIERED, not array-order: installed always beats builtin, so
 // resolution does not depend on which module happened to register first.
-// Design: (private path) section 3.3.
+// Design: private-path-redacted section 3.3.
 //
 //   if an installed map loses to a builtin on the same port name then broken
 //   if unregisterDeviceMap leaves the map resolvable then broken

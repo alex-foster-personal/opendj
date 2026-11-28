@@ -2,7 +2,7 @@
 
 [if] write order changes the canonical pointer or the projection [then] fail, [else stop].
 
-Spec: `(private path)` section 3 ("Record"). Requirements:
+Spec: `private-path-redacted` section 3 ("Record"). Requirements:
 NATIVE-09 (order independence), NATIVE-04 and NATIVE-07 (the read model).
 
 Acceptance lines exercised here:
@@ -25,7 +25,7 @@ import sqlite3
 import pytest
 
 from apps.analysis import store as store_mod
-from apps.analysis.canonical import canonical_pointer
+from apps.analysis.canonical import CanonicalError, canonical_pointer, canonical_record_json
 from apps.analysis.lanes import LaneResult
 from apps.analysis.record import RecordContractError
 from tests.analysis_contract.conftest import key_payload, own_record
@@ -76,6 +76,47 @@ def test_version_ordering_is_numeric_not_lexical(db) -> None:
     store_mod.upsert_record(own_record(producer="inapp", version="0.9.0"), conn=db)
     store_mod.upsert_record(own_record(producer="backfill", version="0.10.0"), conn=db)
     assert canonical_pointer(db, "t1", "beatgrid") == ("own_beatgrid.backfill", "0.10.0")
+
+
+def test_canonical_record_json_does_not_elect_a_missing_pointer(db) -> None:
+    """[if] a pointer is absent [then] lookup leaves it absent, [else stop]."""
+    store_mod.upsert_record(own_record(), conn=db)
+    db.execute("DELETE FROM analysis_canonical WHERE stable_id = 't1'")
+    before_changes = db.total_changes
+
+    assert canonical_record_json(db, "t1", "beatgrid") is None
+    assert canonical_pointer(db, "t1", "beatgrid") is None
+    assert db.total_changes == before_changes
+
+
+def test_canonical_record_json_reads_exact_pointer_without_parsing(db) -> None:
+    """[if] a pointer names legacy JSON [then] lookup returns it verbatim, [else stop]."""
+    store_mod.upsert_record(own_record(version="1.0.0"), conn=db)
+    store_mod.upsert_record(own_record(version="2.0.0"), conn=db)
+    raw_json = '{"features_blob":{"beat_activations":"retained.npz"}}'
+    db.execute(
+        "UPDATE analysis SET record_json = ? WHERE stable_id = 't1' AND backend_version = '1.0.0'",
+        (raw_json,),
+    )
+    db.execute("UPDATE analysis_canonical SET backend_version = '1.0.0' WHERE stable_id = 't1' AND lane = 'beatgrid'")
+    before_changes = db.total_changes
+
+    assert canonical_record_json(db, "t1", "beatgrid") == (
+        "own_beatgrid.inapp",
+        "1.0.0",
+        raw_json,
+    )
+    assert canonical_pointer(db, "t1", "beatgrid") == ("own_beatgrid.inapp", "1.0.0")
+    assert db.total_changes == before_changes
+
+
+def test_canonical_record_json_refuses_a_dangling_pointer(db) -> None:
+    """[if] a pointer names no row [then] lookup raises corruption, [else stop]."""
+    store_mod.upsert_record(own_record(), conn=db)
+    db.execute("UPDATE analysis_canonical SET backend_version = 'missing' WHERE stable_id = 't1' AND lane = 'beatgrid'")
+
+    with pytest.raises(CanonicalError, match="no such analysis row exists"):
+        canonical_record_json(db, "t1", "beatgrid")
 
 
 # REQ: NATIVE-11

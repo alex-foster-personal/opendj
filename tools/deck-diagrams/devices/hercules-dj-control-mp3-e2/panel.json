@@ -1,0 +1,1152 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "hercules-dj-control-mp3-e2",
+ "display_name": "2-deck USB DJ controller",
+ "units": "mm",
+ "panel": {
+  "w": 265.0,
+  "d": 187.0
+ },
+ "device_map": "HERCULES_MP3_E2_MAP",
+ "sources": {
+  "panel_size": "DJResource Gearbase, Hercules DJ Control MP3 e2 specifications: 265 x 187 x 64 mm (W x D x H)",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-control-mp3-e2.ts",
+  "positions": "Measured trace of the official manual top-face drawing; reference: devices/hercules-dj-control-mp3-e2/panel.reference.json"
+ },
+ "out_of_scope": [
+  "The two latch-state reports (ch 1 notes 20 and 40) are not physical targets",
+  "FX pad wires are hints and remain inert until a matching action exists",
+  "PITCH CC 50/51, master tempo, previous and next are hints documented by the app map",
+  "Vendor logos, wordmarks, decorative text and rear-panel controls"
+ ],
+ "pad_layer_groups": {
+  "d1": {
+   "label": "Left pad layer",
+   "default_mode": "loops",
+   "modes": [
+    {
+     "id": "loops",
+     "label": "Loops"
+    },
+    {
+     "id": "effects",
+     "label": "Effects"
+    }
+   ]
+  },
+  "d2": {
+   "label": "Right pad layer",
+   "default_mode": "loops",
+   "modes": [
+    {
+     "id": "loops",
+     "label": "Loops"
+    },
+    {
+     "id": "effects",
+     "label": "Effects"
+    }
+   ]
+  }
+ },
+ "controls": [
+  {
+   "id": "d1-master-tempo",
+   "fig": "2",
+   "type": "button",
+   "label": "MASTER TEMPO",
+   "does": "Keep pitch changes from altering tone (deck 1)",
+   "x": 18.0,
+   "y": 14.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 19
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch",
+   "fig": "3",
+   "type": "knob",
+   "label": "PITCH",
+   "does": "Adjust deck tempo (deck 1)",
+   "x": 18.0,
+   "y": 28.5,
+   "w": 14.0,
+   "h": 15.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 50
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-loops-fx",
+   "fig": "4",
+   "type": "button",
+   "label": "LOOPS/FX",
+   "does": "Toggle the documented loop/effects layer hint (deck 1)",
+   "x": 61.5,
+   "y": 14.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-treble",
+   "fig": "5",
+   "type": "knob",
+   "label": "TREBLE",
+   "does": "Adjust the high EQ band (deck 1)",
+   "x": 94.0,
+   "y": 13.5,
+   "w": 13.0,
+   "h": 13.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 53
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-minus",
+   "fig": "1-",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "Nudge the deck tempo down (deck 1)",
+   "x": 8.0,
+   "y": 53.0,
+   "w": 15.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-plus",
+   "fig": "1+",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "Nudge the deck tempo up (deck 1)",
+   "x": 29.0,
+   "y": 53.0,
+   "w": 15.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 11
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync",
+   "fig": "13",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Match the deck to the shared beat grid (deck 1)",
+   "x": 18.5,
+   "y": 69.0,
+   "w": 13.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 18
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-mid",
+   "fig": "5",
+   "type": "knob",
+   "label": "MID",
+   "does": "Adjust the mid EQ band (deck 1)",
+   "x": 94.0,
+   "y": 34.5,
+   "w": 13.0,
+   "h": 13.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 54
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-bass",
+   "fig": "5",
+   "type": "knob",
+   "label": "BASS",
+   "does": "Adjust the low EQ band (deck 1)",
+   "x": 94.0,
+   "y": 54.5,
+   "w": 13.0,
+   "h": 13.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 55
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-prev",
+   "fig": "21",
+   "type": "button",
+   "label": "PREVIOUS",
+   "does": "Inspect the previous-track hint (deck 1)",
+   "x": 50.5,
+   "y": 69.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 12
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-next",
+   "fig": "12",
+   "type": "button",
+   "label": "NEXT",
+   "does": "Inspect the next-track hint (deck 1)",
+   "x": 72.0,
+   "y": 69.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-listen",
+   "fig": "20",
+   "type": "button",
+   "label": "LISTEN",
+   "does": "Cue this deck in headphones (deck 1)",
+   "x": 95.5,
+   "y": 82.0,
+   "w": 12.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-load",
+   "fig": "18",
+   "type": "button",
+   "label": "LOAD",
+   "does": "Load the selected track to this deck (deck 1)",
+   "x": 118.0,
+   "y": 82.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-volume",
+   "fig": "17",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Set the deck channel volume (deck 1)",
+   "x": 93.5,
+   "y": 100.0,
+   "w": 9.0,
+   "h": 52.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 52
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-jog",
+   "fig": "16",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge the deck (deck 1)",
+   "x": 14.5,
+   "y": 88.5,
+   "w": 74.0,
+   "h": 75.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 48
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "15",
+   "type": "button",
+   "label": "CUE",
+   "does": "Set or return to the cue point (deck 1)",
+   "x": 12.0,
+   "y": 164.5,
+   "w": 13.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-play",
+   "fig": "14",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause the deck (deck 1)",
+   "x": 39.5,
+   "y": 164.5,
+   "w": 13.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-1",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 1",
+   "does": "Trigger the selected loop or effects layer (deck 1)",
+   "x": 50.5,
+   "y": 30.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 1
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 5
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 1",
+     "does": "Trigger the 4-beat loop on deck 1",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 1
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 1",
+     "does": "Inspect the effects pad wire on deck 1; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 5
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d1-pad-2",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 2",
+   "does": "Trigger the selected loop or effects layer (deck 1)",
+   "x": 72.0,
+   "y": 30.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 2
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 6
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 2",
+     "does": "Trigger the 8-beat loop on deck 1",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 2
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 2",
+     "does": "Inspect the effects pad wire on deck 1; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 6
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d1-pad-3",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 3",
+   "does": "Trigger the selected loop or effects layer (deck 1)",
+   "x": 50.5,
+   "y": 48.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 7
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 3",
+     "does": "Trigger the 16-beat loop on deck 1",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 3
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 3",
+     "does": "Inspect the effects pad wire on deck 1; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 7
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d1-pad-4",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 4",
+   "does": "Trigger the selected loop or effects layer (deck 1)",
+   "x": 72.0,
+   "y": 48.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 8
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 4",
+     "does": "Trigger the 32-beat loop on deck 1",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 4
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 4",
+     "does": "Inspect the effects pad wire on deck 1; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 8
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-master-tempo",
+   "fig": "2",
+   "type": "button",
+   "label": "MASTER TEMPO",
+   "does": "Keep pitch changes from altering tone (deck 2)",
+   "x": 232.0,
+   "y": 14.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 39
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch",
+   "fig": "3",
+   "type": "knob",
+   "label": "PITCH",
+   "does": "Adjust deck tempo (deck 2)",
+   "x": 232.0,
+   "y": 28.5,
+   "w": 14.0,
+   "h": 15.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 51
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-loops-fx",
+   "fig": "4",
+   "type": "button",
+   "label": "LOOPS/FX",
+   "does": "Toggle the documented loop/effects layer hint (deck 2)",
+   "x": 194.5,
+   "y": 14.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 29
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-treble",
+   "fig": "5",
+   "type": "knob",
+   "label": "TREBLE",
+   "does": "Adjust the high EQ band (deck 2)",
+   "x": 163.5,
+   "y": 13.5,
+   "w": 13.0,
+   "h": 13.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 58
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-minus",
+   "fig": "1-",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "Nudge the deck tempo down (deck 2)",
+   "x": 220.0,
+   "y": 53.0,
+   "w": 15.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 30
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-plus",
+   "fig": "1+",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "Nudge the deck tempo up (deck 2)",
+   "x": 241.5,
+   "y": 53.0,
+   "w": 15.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 31
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync",
+   "fig": "13",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Match the deck to the shared beat grid (deck 2)",
+   "x": 232.5,
+   "y": 69.0,
+   "w": 13.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-mid",
+   "fig": "5",
+   "type": "knob",
+   "label": "MID",
+   "does": "Adjust the mid EQ band (deck 2)",
+   "x": 163.5,
+   "y": 34.5,
+   "w": 13.0,
+   "h": 13.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 59
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-bass",
+   "fig": "5",
+   "type": "knob",
+   "label": "BASS",
+   "does": "Adjust the low EQ band (deck 2)",
+   "x": 163.5,
+   "y": 54.5,
+   "w": 13.0,
+   "h": 13.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 60
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-prev",
+   "fig": "21",
+   "type": "button",
+   "label": "PREVIOUS",
+   "does": "Inspect the previous-track hint (deck 2)",
+   "x": 178.0,
+   "y": 69.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 32
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-next",
+   "fig": "12",
+   "type": "button",
+   "label": "NEXT",
+   "does": "Inspect the next-track hint (deck 2)",
+   "x": 199.5,
+   "y": 69.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-listen",
+   "fig": "20",
+   "type": "button",
+   "label": "LISTEN",
+   "does": "Cue this deck in headphones (deck 2)",
+   "x": 164.0,
+   "y": 82.0,
+   "w": 12.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-load",
+   "fig": "18",
+   "type": "button",
+   "label": "LOAD",
+   "does": "Load the selected track to this deck (deck 2)",
+   "x": 141.5,
+   "y": 82.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-volume",
+   "fig": "17",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Set the deck channel volume (deck 2)",
+   "x": 161.5,
+   "y": 100.0,
+   "w": 9.0,
+   "h": 52.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 57
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-jog",
+   "fig": "16",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge the deck (deck 2)",
+   "x": 176.5,
+   "y": 88.5,
+   "w": 74.0,
+   "h": 75.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "15",
+   "type": "button",
+   "label": "CUE",
+   "does": "Set or return to the cue point (deck 2)",
+   "x": 211.5,
+   "y": 164.5,
+   "w": 13.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play",
+   "fig": "14",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause the deck (deck 2)",
+   "x": 240.0,
+   "y": 164.5,
+   "w": 13.0,
+   "h": 11.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 35
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-1",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 1",
+   "does": "Trigger the selected loop or effects layer (deck 2)",
+   "x": 178.0,
+   "y": 30.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 21
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 25
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 1",
+     "does": "Trigger the 4-beat loop on deck 2",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 21
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 1",
+     "does": "Inspect the effects pad wire on deck 2; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 25
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-pad-2",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 2",
+   "does": "Trigger the selected loop or effects layer (deck 2)",
+   "x": 199.5,
+   "y": 30.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 22
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 26
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 2",
+     "does": "Trigger the 8-beat loop on deck 2",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 22
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 2",
+     "does": "Inspect the effects pad wire on deck 2; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 26
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-pad-3",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 3",
+   "does": "Trigger the selected loop or effects layer (deck 2)",
+   "x": 178.0,
+   "y": 48.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 23
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 27
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 3",
+     "does": "Trigger the 16-beat loop on deck 2",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 23
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 3",
+     "does": "Inspect the effects pad wire on deck 2; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 27
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-pad-4",
+   "fig": "11",
+   "type": "pad",
+   "label": "PAD 4",
+   "does": "Trigger the selected loop or effects layer (deck 2)",
+   "x": 199.5,
+   "y": 48.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 24
+   },
+   "shift_midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 28
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "loops": {
+     "label": "LOOP PAD 4",
+     "does": "Trigger the 32-beat loop on deck 2",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 24
+     },
+     "shift_midi": null
+    },
+    "effects": {
+     "label": "FX PAD 4",
+     "does": "Inspect the effects pad wire on deck 2; no effect action is implemented",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 28
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "scratch",
+   "fig": "7",
+   "type": "button",
+   "label": "SCRATCH",
+   "does": "Inspect scratch mode",
+   "x": 125.0,
+   "y": 14.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 45
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "automix",
+   "fig": "9",
+   "type": "button",
+   "label": "AUTOMIX",
+   "does": "Inspect automix mode",
+   "x": 143.0,
+   "y": 14.5,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 46
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-up",
+   "fig": "8",
+   "type": "button",
+   "label": "BROWSE UP",
+   "does": "Move the browser selection upward",
+   "x": 125.0,
+   "y": 33.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 41
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "folders",
+   "fig": "6",
+   "type": "button",
+   "label": "FOLDERS",
+   "does": "Inspect the folder view hint",
+   "x": 110.5,
+   "y": 50.0,
+   "w": 14.0,
+   "h": 13.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 44
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "files",
+   "fig": "10",
+   "type": "button",
+   "label": "FILES",
+   "does": "Inspect the file view hint",
+   "x": 143.0,
+   "y": 50.0,
+   "w": 14.0,
+   "h": 13.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 43
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-down",
+   "fig": "8",
+   "type": "button",
+   "label": "BROWSE DOWN",
+   "does": "Move the browser selection downward",
+   "x": 125.0,
+   "y": 69.0,
+   "w": 14.0,
+   "h": 11.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 42
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "19",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend deck 1 and deck 2",
+   "x": 109.0,
+   "y": 151.0,
+   "w": 56.0,
+   "h": 16.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 56
+   },
+   "shift_midi": null
+  }
+ ]
+}

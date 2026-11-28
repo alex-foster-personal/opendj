@@ -8,6 +8,7 @@ threaded through every handler call.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +39,8 @@ class VoiceContext:
     mute_duration_s: float = DEFAULT_MUTE_DURATION_S
     settings: dict[str, Any] = field(default_factory=dict)
     settings_store: settings_mod.SettingsStore | None = None
+    # R-VOICE-1: reads the UI mirror for the transition gate; None turns the gate off.
+    mirror_reader: Callable[[], Mapping[str, Any] | None] | None = None
 
     @classmethod
     def from_env(

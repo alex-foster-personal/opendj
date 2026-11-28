@@ -4,7 +4,7 @@ The page records what it measures while a B2B Link session runs (``link-continui
 and posts it to its own engine (``POST /api/v1/link/continuity/samples``); agents and the soak
 harness read it back through ``GET /api/v1/link/continuity`` (MCP ``b2b_continuity``, CLI
 ``opendj link_continuity``). The soak (``tests/b2b_e2e/test_continuity_soak.py``) and the route's
-summary both score with the functions below, so every round in ``(private path)``
+summary both score with the functions below, so every round in ``private-path-redacted``
 is scored by the same code against the same thresholds.
 
 Sample kinds (each stamped by the page with its Link host time estimate ``t_link_us`` and the

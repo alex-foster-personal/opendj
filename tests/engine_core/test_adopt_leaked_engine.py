@@ -124,7 +124,9 @@ def test_a_holder_with_an_unreachable_health_endpoint_is_never_adopted(
         assert holder.pid == dark.pid
         assert holder.port is not None
 
-        with pytest.raises(urllib.error.URLError):
+        # A dark holder may refuse (URLError) or reset mid-request; urllib raises the
+        # reset bare (ConnectionResetError, nucbox-wsl runs 44739932666, 44748449329).
+        with pytest.raises((urllib.error.URLError, ConnectionResetError)):
             _http_get(f"http://127.0.0.1:{holder.port}/api/v1/health")
 
         with pytest.raises(EngineLockError):

@@ -166,11 +166,7 @@ pub fn resolve_engine_origin() -> Result<EngineOrigin, String> {
 }
 
 /// Loopback GET returning HTTP status and body (stdlib only, no HTTP crate).
-pub(crate) fn loopback_get(
-    host: &str,
-    port: u16,
-    path: &str,
-) -> Result<(u16, String), String> {
+pub(crate) fn loopback_get(host: &str, port: u16, path: &str) -> Result<(u16, String), String> {
     let addr: SocketAddr = format!("{host}:{port}")
         .parse()
         .map_err(|e| format!("invalid engine address {host}:{port}: {e}"))?;
@@ -235,6 +231,8 @@ mod tests {
         pub lock_path: PathBuf,
         pub port: u16,
         pub smartlist_id: Option<String>,
+        pub expected_members: Vec<String>,
+        pub expected_paths: std::collections::HashMap<String, Option<String>>,
     }
 
     impl Drop for DisposableEngine {
@@ -285,9 +283,7 @@ mod tests {
         {
             let mut stdout = child.stdout.take().expect("stdout");
             let mut reader = std::io::BufReader::new(&mut stdout);
-            reader
-                .read_line(&mut line)
-                .expect("read readiness json");
+            reader.read_line(&mut line).expect("read readiness json");
         }
         let doc: serde_json::Value = serde_json::from_str(line.trim()).expect("readiness json");
         let port = doc["port"].as_u64().expect("port") as u16;
@@ -304,16 +300,22 @@ mod tests {
                 .get("smartlist_id")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
+            expected_members: doc
+                .get("expected_members")
+                .map(|v| serde_json::from_value(v.clone()).expect("expected_members"))
+                .unwrap_or_default(),
+            expected_paths: doc
+                .get("expected_paths")
+                .map(|v| serde_json::from_value(v.clone()).expect("expected_paths"))
+                .unwrap_or_default(),
             child,
         }
     }
 
     #[test]
     fn missing_lock_refuses_and_names_path() {
-        let missing = std::env::temp_dir().join(format!(
-            "launcher-missing-lock-{}.lock",
-            std::process::id()
-        ));
+        let missing =
+            std::env::temp_dir().join(format!("launcher-missing-lock-{}.lock", std::process::id()));
         let _ = fs::remove_file(&missing);
         let err = resolve_engine_origin_impl(&missing).unwrap_err();
         assert!(err.contains(&missing.display().to_string()));
@@ -323,10 +325,8 @@ mod tests {
 
     #[test]
     fn unusable_lock_json_refuses_and_names_path() {
-        let lock = std::env::temp_dir().join(format!(
-            "launcher-bad-lock-{}.lock",
-            std::process::id()
-        ));
+        let lock =
+            std::env::temp_dir().join(format!("launcher-bad-lock-{}.lock", std::process::id()));
         fs::write(&lock, "not-json").expect("write lock");
         let err = resolve_engine_origin_impl(&lock).unwrap_err();
         assert!(err.contains(&lock.display().to_string()));
@@ -356,10 +356,49 @@ mod tests {
         let engine = spawn_disposable("with-db");
         let origin = resolve_engine_origin_impl(&engine.lock_path).expect("resolve");
         let sid = engine.smartlist_id.as_deref().expect("smartlist id");
-        let tracks =
-            super::super::smartlists::smartlist_tracks_impl(&origin, sid).expect("tracks");
+        let tracks = super::super::smartlists::smartlist_tracks_impl(&origin, sid).expect("tracks");
         assert_eq!(tracks.smartlist_id, sid);
-        assert!(!tracks.items.is_empty());
+        // Membership is what the engine's own evaluator returned for the
+        // seeded rule, not a list written down in this test.
+        assert!(!engine.expected_members.is_empty());
+        assert_eq!(tracks.items, engine.expected_members);
+        let row_ids: Vec<String> = tracks.tracks.iter().map(|t| t.stable_id.clone()).collect();
+        assert_eq!(row_ids, engine.expected_members);
+        assert_eq!(tracks.total, engine.expected_members.len() as u64);
+        assert!(!row_ids.iter().any(|sid| sid == "sl-track-003"));
+        for row in &tracks.tracks {
+            assert_eq!(
+                Some(&row.file_path),
+                engine.expected_paths.get(&row.stable_id)
+            );
+        }
+        let with_file = tracks
+            .tracks
+            .iter()
+            .find(|t| t.stable_id == "sl-track-001")
+            .expect("sl-track-001 is a member");
+        let path = with_file
+            .file_path
+            .as_deref()
+            .expect("sl-track-001 has a path");
+        assert!(std::path::Path::new(path).is_file());
+    }
+
+    #[test]
+    fn smartlist_tracks_unknown_id_surfaces_not_found() {
+        let engine = spawn_disposable("with-db");
+        let origin = resolve_engine_origin_impl(&engine.lock_path).expect("resolve");
+        let err = super::super::smartlists::smartlist_tracks_impl(&origin, "nope").unwrap_err();
+        assert!(err.contains("SMARTLIST_NOT_FOUND"), "{err}");
+    }
+
+    #[test]
+    fn smartlist_tracks_eval_failure_surfaces_code() {
+        let engine = spawn_disposable("eval-broken");
+        let origin = resolve_engine_origin_impl(&engine.lock_path).expect("resolve");
+        let sid = engine.smartlist_id.as_deref().expect("smartlist id");
+        let err = super::super::smartlists::smartlist_tracks_impl(&origin, sid).unwrap_err();
+        assert!(err.contains("SMARTLIST_EVAL_UNAVAILABLE"), "{err}");
     }
 
     #[test]

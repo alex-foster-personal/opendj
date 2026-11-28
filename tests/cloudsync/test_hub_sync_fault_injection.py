@@ -36,7 +36,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.sync_hub import client, engine, service, wire_version
+from apps.sync_hub import (
+    client,
+    client_hello,
+    client_orchestration,
+    client_transport_ops,
+    engine,
+    service,
+    wire_version,
+)
 
 from .enrollment_transport import TestClientTransport
 from .fault_transport import FaultInjected, FaultTransport
@@ -61,8 +69,9 @@ def _no_hub_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _small_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Chunk sizes the client reads at call time, lowered so faults can land mid-stream."""
-    monkeypatch.setattr(client, "PUSH_BATCH_ROWS", PUSH_CHUNK_ROWS)
-    monkeypatch.setattr(client, "PULL_LIMIT", PULL_CHUNK_ROWS)
+    # run_sync reads the chunk sizes from client_orchestration since the client split (#14883).
+    monkeypatch.setattr(client_orchestration, "PUSH_BATCH_ROWS", PUSH_CHUNK_ROWS)
+    monkeypatch.setattr(client_orchestration, "PULL_LIMIT", PULL_CHUNK_ROWS)
 
 
 @pytest.fixture
@@ -349,14 +358,12 @@ def test_a_fault_preempted_by_a_real_hub_error_stays_pending(
     # (wire_version.incompatibility): a matching wire lets rows cross even
     # when SCHEMA_VERSION differs, so patching schema would not 409. The
     # hub must refuse hello itself before the armed drop can count as fired.
-    monkeypatch.setattr(
-        client,
-        "wire_version",
-        SimpleNamespace(
-            WIRE_VERSION=wire_version.WIRE_VERSION + 1,
-            incompatibility=wire_version.incompatibility,
-        ),
+    moved_wire = SimpleNamespace(
+        WIRE_VERSION=wire_version.WIRE_VERSION + 1,
+        incompatibility=wire_version.incompatibility,
     )
+    for module in (client_hello, client_transport_ops):
+        monkeypatch.setattr(module, "wire_version", moved_wire)
     faulty = FaultTransport(hub)
     faulty.drop_response_after_commit(1, path="hello")
     with pytest.raises(client.SyncTransportError, match="SYNC_WIRE_VERSION") as excinfo:

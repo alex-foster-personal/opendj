@@ -1,6 +1,8 @@
 /** Runtime-lite shared state for banner warnings + toast stack.
  * Uses Svelte 5 runes so components can `$derive` and re-render cheaply.
  */
+import { systemClipboard } from './clipboard';
+import { isNetworkFailure, noteEngineUnreachable } from './rb/engine-connection.svelte';
 import { getHealth, getSettings, type HealthOut } from './api';
 import {
 	entryFromHealth,
@@ -10,6 +12,7 @@ import {
 import { auth } from './auth.svelte';
 import {
 	onClientErrorAck,
+	pageIsUnloading,
 	reportClientError,
 	type ClientErrorContext
 } from './client-error-reporting';
@@ -212,6 +215,8 @@ export function pushToastForFailure(exc: unknown, message?: string): void {
  * it here rather than firing a second reportClientError of its own - two
  * reports per failure would land as two JSONL rows with the diagnosis on
  * neither, because reportClientError dedupes on `source`.
+ *
+ * An error toast raised while the page is unloading is dropped at source.
  */
 export function pushToast(
 	message: string,
@@ -226,6 +231,10 @@ export function pushToast(
 	if (!Number.isFinite(dismissMs) || dismissMs <= 0) {
 		throw new RangeError(`pushToast: dismissMs must be a positive finite number, got ${dismissMs}`);
 	}
+	// A dying page cannot show this toast, so raising it only runs the toast
+	// pipeline and files a ui-error row nobody asked for (#15810). The window is
+	// bounded: a beforeunload that did not leave (a download) re-arms after 10 s.
+	if (kind === 'error' && pageIsUnloading()) return;
 	// P11-F03: capture *this* toast's id in the closure. The previous
 	// implementation closed over a module-level counter, which meant
 	// overlapping toasts would cause each timer to dismiss the
@@ -543,7 +552,7 @@ export async function copyToast(logId: string): Promise<string> {
 	});
 	await writeToastReport(
 		text,
-		typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+		systemClipboard(),
 		typeof window !== 'undefined' && window.isSecureContext === true
 	);
 	armToastCommentPin(toast.logId, text, TOAST_COPIED_NOTE_MS);
@@ -580,5 +589,8 @@ export async function refreshHealth(): Promise<void> {
 		health.data = null;
 		health.lastAttemptAt = now;
 		health.lastError = exc instanceof Error ? exc.message : String(exc);
+		const status = (exc as { status?: unknown } | null)?.status;
+		if (isNetworkFailure(exc, typeof status === 'number' ? status : undefined))
+			noteEngineUnreachable();
 	}
 }

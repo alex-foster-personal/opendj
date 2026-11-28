@@ -9,6 +9,8 @@ import {
 	FORCE_SYNC_LABEL,
 	envOverrideNotes,
 	forceSyncNowRequest,
+	hashBackfillHolderNote,
+	hashBackfillProgressNote,
 	identityBacklogNote,
 	presentCloudSyncResultError,
 	syncNowRequest
@@ -111,6 +113,11 @@ const meta = {
 		saving: false,
 		syncing: false,
 		backlogNote: null,
+		hashBackfillHoldersNote: null,
+		hashBackfillProgressLine: null,
+		showHashBackfillStart: false,
+		hashBackfillStarting: false,
+		startHashBackfill: fn(),
 		technicalDetailsLabel: CLOUDSYNC_TECHNICAL_DETAILS_LABEL,
 		forceSyncLabel: FORCE_SYNC_LABEL,
 		presentCloudSyncResultError,
@@ -149,6 +156,46 @@ export const EnvOverride: Story = {
 /** Tracks waiting on a content hash: enrichment note sits in the secondary block, not the headline strip. */
 export const IdentityBacklog: Story = {
 	args: { ...derive(status({ hash_pending: 37 }), config()), backlogNote: identityBacklogNote(37) }
+};
+
+/** This machine can hash: Start fingerprinting posts the HTTP twin. */
+export const HashBackfillCanStart: Story = {
+	args: {
+		...derive(status({ hash_pending: 37 }), config()),
+		backlogNote: identityBacklogNote(37),
+		showHashBackfillStart: true
+	}
+};
+
+/** Hub or spoke without local audio: names the fleet holder, no start button. */
+export const HashBackfillRemoteHolder: Story = {
+	args: {
+		...derive(status({ hash_pending: 12 }), config()),
+		backlogNote: identityBacklogNote(12),
+		hashBackfillHoldersNote: hashBackfillHolderNote(['nucbox', 'gig-laptop'])
+	}
+};
+
+/** Backfill running: progress from the GET progress twin. */
+export const HashBackfillInProgress: Story = {
+	args: {
+		...derive(status({ hash_pending: 80 }), config()),
+		backlogNote: identityBacklogNote(80),
+		showHashBackfillStart: false,
+		hashBackfillProgressLine: hashBackfillProgressNote({
+			state: 'running',
+			live: true,
+			total: 80,
+			processed: 25,
+			remaining: 55,
+			hashed: 20,
+			resolvable: 22,
+			unresolvable: 3,
+			resolved_via_location: 18,
+			resolved_via_track_path: 4,
+			last_error: null
+		})
+	}
 };
 
 /** A Sync now result with its counts in the hover. */

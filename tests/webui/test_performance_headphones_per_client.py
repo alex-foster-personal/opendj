@@ -228,3 +228,119 @@ def test_with_every_client_stale_the_freshest_is_returned_with_its_real_age() ->
     best = reports.best()
     assert best is not None
     assert reports.age_ms(best) == pytest.approx(HEADPHONE_REPORT_STALE_S * 3000)
+
+
+@pytest.mark.requirement("MIXUX-16943")
+@pytest.mark.parametrize("range_db", [6, 9])
+def test_the_mixer_mirror_carries_the_trim_range(range_db: int) -> None:
+    """[if] TRIM range is published [then] headphones exposes that page's range, [else stop]."""
+
+    async def run() -> None:
+        app, clock = _app_with_clock()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            body = {
+                "client_open": True,
+                "client_id": "operator-tab",
+                "mixer": {
+                    "headphones": _headphones("listed", _NINE_OUTPUTS),
+                    "channels": dict(_DEFAULT_CHANNELS),
+                    "trim_range_db": range_db,
+                },
+            }
+            assert (await client.put("/api/v1/state/ui-mirror", json=body)).status_code == 202
+            # A less informed tab must not supply the chosen page's mixer settings.
+            clock.now_s += 1.0
+            other = {
+                "client_open": True,
+                "client_id": "automation-tab",
+                "mixer": {
+                    "headphones": _headphones("permission_denied", _ONE_OUTPUT),
+                    "channels": dict(_DEFAULT_CHANNELS),
+                    "trim_range_db": 15 - range_db,
+                },
+            }
+            assert (await client.put("/api/v1/state/ui-mirror", json=other)).status_code == 202
+            mirror = await client.get("/api/v1/state/ui-mirror")
+            headphones = await client.get("/api/v1/performance/headphones")
+        assert mirror.json()["mixer"]["trim_range_db"] == 15 - range_db
+        assert headphones.status_code == 200, headphones.text
+        assert headphones.json()["mixer"]["trim_range_db"] == range_db
+        assert headphones.json()["mixer"]["channels"] == _DEFAULT_CHANNELS
+        assert headphones.json()["reporting_client_id"] == "operator-tab"
+
+    asyncio.run(run())
+
+
+@pytest.mark.requirement("MIXUX-16943")
+def test_mixer_reports_copy_merge_and_replace_without_inventing_a_trim_range() -> None:
+    """[if] a mixer report changes [then] only that client's retained fields change, [else stop]."""
+    reports = HeadphoneReports()
+    mixer = {"trim_range_db": 9, "channels": {"1": {"cue_enabled": False}}}
+    reports.record("operator", _headphones("listed", _NINE_OUTPUTS), mixer=mixer)
+    mixer["trim_range_db"] = 6
+    reports.merge_mixer("operator", {"channels": {"1": {"cue_enabled": True}}})
+    reports.merge_mixer("unknown", {"trim_range_db": 6})
+    report = reports.best()
+    assert report is not None
+    assert report.mixer == {"trim_range_db": 9, "channels": {"1": {"cue_enabled": True}}}
+    reports.record("operator", _headphones("listed", _NINE_OUTPUTS))
+    report = reports.best()
+    assert report is not None
+    assert report.mixer == {}, "an older page must not inherit a stale range"
+
+
+@pytest.mark.requirement("MIXUX-16943")
+@pytest.mark.parametrize("range_db", [9, 6])
+def test_trim_range_cli_command_crosses_the_http_bus(range_db: int) -> None:
+    """[if] CLI sends a TRIM range [then] HTTP delivers it and exposes the page report, [else stop]."""
+    from apps.opendj_cli.verbs import parse_invocation
+
+    async def run() -> None:
+        app, _clock = _app_with_clock()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            await _publish(client, "operator-tab", _headphones("listed", _NINE_OUTPUTS))
+            command = parse_invocation(["trim_range", str(range_db)]).command
+            order = asyncio.create_task(client.post("/api/v1/commands", json={"single": command}))
+            try:
+                claimed = None
+                for _ in range(200):
+                    await asyncio.sleep(0.01)
+                    response = await client.get("/api/v1/commands/next")
+                    assert response.status_code == 200
+                    if response.json() is not None:
+                        claimed = response.json()
+                        break
+                assert claimed is not None, "the page was not offered the TRIM command"
+                assert claimed["kind"] == "single"
+                assert claimed["payload"] == {"type": "trim_range", "db": range_db}
+                # Synthesized page dependency. The real TS dispatcher has its own unit coverage.
+                result = {
+                    "steps": [{"status": "succeeded"}],
+                    "mirror_delta": {"changed": {"mixer": {"trim_range_db": range_db}}},
+                }
+                ack = await client.post(f"/api/v1/commands/{claimed['id']}/result", json=result)
+                assert ack.status_code == 202
+                response = await asyncio.wait_for(order, timeout=2)
+                assert response.status_code == 200
+                assert response.json()["mirror_delta"] == result["mirror_delta"]
+                published = await client.put(
+                    "/api/v1/state/ui-mirror",
+                    json={
+                        "client_open": True,
+                        "client_id": "operator-tab",
+                        "mixer": {
+                            "headphones": _headphones("listed", _NINE_OUTPUTS),
+                            "trim_range_db": range_db,
+                        },
+                    },
+                )
+                assert published.status_code == 202
+                response = await client.get("/api/v1/performance/headphones")
+                assert response.status_code == 200
+                assert response.json()["mixer"]["trim_range_db"] == range_db
+            finally:
+                if not order.done():
+                    order.cancel()
+                    await asyncio.gather(order, return_exceptions=True)
+
+    asyncio.run(run())

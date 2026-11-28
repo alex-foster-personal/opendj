@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import shutil
 import sys
@@ -12,11 +13,13 @@ from typing import Any
 
 from apps.shared.hashing import sha256_file_hex
 from apps.stems import stem_size_policy as pol
+from apps.stems.artifact_quality import read_audio_quality
 from apps.stems.artifacts import (
     StemArtifactError,
     StemBundle,
     load_stem_bundle,
 )
+from apps.stems.bundle_lock import is_shared_store_bundle
 from apps.stems.recompress_classify import (
     ELIGIBLE,
     MP3_MAX_EXTRA_FRAMES,
@@ -33,7 +36,7 @@ from apps.stems.recompress_snapshot import (
     _decoded_frames,
     _require_recorded_source,
 )
-from apps.stems.stem_encode import encode_part, require_mp3_encoder
+from apps.stems.stem_encode import encode_mp3, require_mp3_encoder
 
 
 def _require_still_eligible(snapshot_root: Path, stable_id: str, planned: Candidate, library_path: str | None) -> Path:
@@ -73,9 +76,8 @@ def _encode_part_to_mp3(
     part: str,
     out: Path,
     rung1: str,
-    source_bytes: int,
-    source_kbps: float,
     frame_count: int,
+    output_sample_rate: int,
 ) -> tuple[int, str]:
     """Decode one part (lossless, or an over-budget MP3), encode it to ``out``
     and check its frames.
@@ -97,22 +99,23 @@ def _encode_part_to_mp3(
         raise StemArtifactError(
             f"{label}: decoded {rate} Hz x {data.shape} does not match {frame_count} frames of the manifest's {align}"
         )
-    encoded, rung2 = encode_part(
-        data,
-        align.sample_rate,
-        codec="mp3",
-        part=part,
-        mp3_settings=rung1,
-        source_bytes=source_bytes,
-        source_kbps=source_kbps,
-        out_path=out,
-    )
+    # The legacy whole-set encoder raises low source rates to a fixed
+    # quality floor. New store generations must instead stay below the
+    # byte-probed source, as enforced again by the shared publisher.
+    output_frames = round(frame_count * output_sample_rate / align.sample_rate)
+    if output_sample_rate != align.sample_rate:
+        from scipy.signal import resample_poly
+
+        divisor = math.gcd(align.sample_rate, output_sample_rate)
+        data = resample_poly(data, output_sample_rate // divisor, align.sample_rate // divisor, axis=0)
+        data = data[:output_frames]
+    encoded = encode_mp3(data, output_sample_rate, out, cbr_kbps=pol.mp3_cbr_kbps_from_settings(rung1))
     frames = _decoded_frames(out)
-    if not frame_count <= frames <= frame_count + MP3_MAX_EXTRA_FRAMES:
+    if not output_frames <= frames <= output_frames + MP3_MAX_EXTRA_FRAMES:
         raise StemArtifactError(
-            f"{label}: mp3 decodes to {frames} frames, expected {frame_count}..{frame_count + MP3_MAX_EXTRA_FRAMES}"
+            f"{label}: mp3 decodes to {frames} frames, expected {output_frames}..{output_frames + MP3_MAX_EXTRA_FRAMES}"
         )
-    return len(encoded), rung2 or rung1
+    return len(encoded), rung1
 
 
 def _true_frame_count(bundle: StemBundle, stable_id: str) -> int:
@@ -199,7 +202,8 @@ def _write_mp3_bundle(
     manifest and re-read it strictly. Returns (part_bytes, mp3_settings, violations)."""
     align = bundle.alignment
     source_kbps = pol.effective_bitrate_kbps(source_bytes, duration_s)
-    rung1 = pol.mp3_lame_settings_for_source_kbps(source_kbps)
+    output_spec = pol.stem_output_spec(read_audio_quality(source_path).as_source_quality())
+    rung1 = f"lame_{output_spec.bitrate_kbps}kbps_cbr"
 
     new_dir = new_root / stable_id
     new_dir.mkdir()
@@ -208,7 +212,13 @@ def _write_mp3_bundle(
     frame_count = _true_frame_count(bundle, stable_id)
     for part in bundle.parts:
         part_bytes[part], settings[part] = _encode_part_to_mp3(
-            bundle, stable_id, part, new_dir / f"{part}.mp3", rung1, source_bytes, source_kbps, frame_count
+            bundle,
+            stable_id,
+            part,
+            new_dir / f"{part}.mp3",
+            rung1,
+            frame_count,
+            output_spec.sample_rate_hz,
         )
     violations = [
         dataclasses.asdict(v)
@@ -231,6 +241,8 @@ def _write_mp3_bundle(
         },
         frame_count,
     )
+    output_frames = round(frame_count * output_spec.sample_rate_hz / align.sample_rate)
+    manifest["audio"].update(sample_rate=output_spec.sample_rate_hz, frame_count=output_frames)
     # Every part's hash, as register-stems writes them: the lyrics stems
     # hydrate path fetches parts by these and refuses a manifest without
     # them (Codex on #6820).
@@ -239,7 +251,9 @@ def _write_mp3_bundle(
 
     write_manifest(new_dir, manifest)
     reread = load_stem_bundle(stable_id, roots=[new_root])
-    if reread.media_type != "audio/mpeg" or reread.alignment != dataclasses.replace(align, frame_count=frame_count):
+    if reread.media_type != "audio/mpeg" or reread.alignment != dataclasses.replace(
+        align, sample_rate=output_spec.sample_rate_hz, frame_count=output_frames
+    ):
         raise StemArtifactError(f"{stable_id}: re-read bundle is {reread.media_type} {reread.alignment}")
     return part_bytes, settings, violations
 
@@ -280,6 +294,10 @@ def reencode_staged_bundle(candidate: Candidate) -> StagedOutcome:
     """
     if candidate.verdict != ELIGIBLE or candidate.source_path is None:
         raise ValueError(f"{candidate.stable_id} is not eligible: {candidate.verdict}")
+    if is_shared_store_bundle(candidate.root / candidate.stable_id):
+        raise ValueError(
+            "reencode_staged_bundle requires a private staging root; use guarded publication for the store"
+        )
     require_mp3_encoder()
     root, stable_id, source_path = candidate.root, candidate.stable_id, candidate.source_path
     bundle_dir = root / stable_id

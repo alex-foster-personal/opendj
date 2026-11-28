@@ -88,6 +88,7 @@ def test_an_improved_plan_sticks_and_its_count_starts_again(conn: sqlite3.Connec
 
 
 def test_played_without_a_plan_needs_a_saved_one(conn: sqlite3.Connection) -> None:
+    """[if] record_played no plan source or style on an existing pair [then] times_played bumps, [else stop]."""
     with pytest.raises(PairNotFound):
         record_played(conn, "out-track", "in-track")
     save_pair_transition(conn, plan_document(), source="planner", style="crossfade")
@@ -103,6 +104,7 @@ def test_played_without_a_plan_needs_a_saved_one(conn: sqlite3.Connection) -> No
     ],
 )
 def test_played_source_or_style_without_a_plan_is_refused(conn: sqlite3.Connection, kwargs: dict[str, str]) -> None:
+    """[if] record_played with source or style and plan is None [then] PlanError, [else stop]."""
     save_pair_transition(conn, plan_document(), source="planner", style="crossfade")
     with pytest.raises(PlanError, match="without a plan"):
         record_played(conn, "out-track", "in-track", **kwargs)
@@ -131,14 +133,17 @@ def test_clear_says_whether_there_was_one(conn: sqlite3.Connection) -> None:
     assert clear_pair_transition(conn, "out-track", "in-track") is False
 
 
-def test_on_decks_moves_every_event_and_mirrors_the_crossfader_across_it() -> None:
+def test_on_decks_across_the_crossfader_mirrors_every_event() -> None:
+    """[if] on_decks out_deck=2 in_deck=1 opposite sides [then] crossfader mirrors, [else stop]."""
     moved = on_decks(plan_document(), out_deck=2, in_deck=1)
     assert (moved["out"]["deck"], moved["in"]["deck"]) == (2, 1)
     assert [event["deck"] for event in moved["events"]] == [1, None, 1, 2]
     assert moved["events"][1]["ramp"] == {"crossfader": 0.0}
 
 
-def test_on_decks_on_the_same_side_leaves_the_crossfader() -> None:
-    moved = on_decks(plan_document(), out_deck=3, in_deck=4)
-    assert [event["deck"] for event in moved["events"]] == [4, None, 4, 3]
-    assert moved["events"][1]["ramp"] == {"crossfader": 1.0}
+def test_on_decks_same_side_of_the_crossfader_is_refused() -> None:
+    """[if] on_decks out_deck=1 in_deck=3 [then] PlanError, [else stop]."""
+    with pytest.raises(PlanError, match="opposite sides"):
+        on_decks(plan_document(), out_deck=1, in_deck=3)
+    with pytest.raises(PlanError, match="opposite sides"):
+        on_decks(plan_document(), out_deck=2, in_deck=4)

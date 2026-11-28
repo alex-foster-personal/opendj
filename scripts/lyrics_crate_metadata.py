@@ -1,12 +1,12 @@
 """Enrich the crate corpus tracks.json with artist/title metadata from state.db.
 
-A staged crate corpus can contain only
-{track_id, source_path, folder, basename} per row, without the artist/title
-metadata the lyric fetch stages need. The private corpus is not included
-in the public source. This script joins each row onto state.db's `tracks`
+The crate corpus (private-path-redacted/, 60 tracks sampled at random
+from the maintainer's library for novox round 1) was staged with only
+{track_id, source_path, folder, basename} per row - no artist/title, which the
+lyric fetch stages need. This script joins each row onto state.db's `tracks`
 table BY FILE PATH and rewrites crate/tracks.json in place as a SUPERSET of
 the original rows, adding the OLTF-shaped fields the parametrized
-scripts/lyrics_oltf_spike.py subcommands read (artist, title, path, exists,
+private-path-redacted subcommands read (artist, title, path, exists,
 length_s) plus join provenance (stable_id, db_file_path, meta_join).
 
 Join tiers, DETERMINISTIC only - never fuzzy:
@@ -46,9 +46,17 @@ from pathlib import Path
 AIR_PREFIX: str = str(Path.home() / "Music" / "air-library") + "/"
 DEV_PREFIX: str = "/Users/dev/"
 # Keys this script derives; stripped before re-deriving so reruns are idempotent.
-DERIVED_KEYS: tuple[str, ...] = ("artist", "title", "path", "exists", "length_s",
-                                 "stable_id", "db_file_path", "meta_join",
-                                 "excluded_reason")
+DERIVED_KEYS: tuple[str, ...] = (
+    "artist",
+    "title",
+    "path",
+    "exists",
+    "length_s",
+    "stable_id",
+    "db_file_path",
+    "meta_join",
+    "excluded_reason",
+)
 
 
 def _artist_str(artists_json: str | None) -> str:
@@ -58,16 +66,16 @@ def _artist_str(artists_json: str | None) -> str:
 
 def _db_rows(conn: sqlite3.Connection, file_path: str) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT stable_id, title, artists_json, duration_ms, file_path "
-        "FROM tracks WHERE file_path = ?", (file_path,)).fetchall()
+        "SELECT stable_id, title, artists_json, duration_ms, file_path FROM tracks WHERE file_path = ?", (file_path,)
+    ).fetchall()
 
 
 def _join_one(conn: sqlite3.Connection, source_path: str) -> tuple[str, sqlite3.Row | None, str | None]:
     """(tier, row, error) for one crate row. Exactly one of row/error is set."""
-    for tier, candidate in (("exact", source_path),
-                            ("air-mirror",
-                             DEV_PREFIX + source_path[len(AIR_PREFIX):]
-                             if source_path.startswith(AIR_PREFIX) else None)):
+    for tier, candidate in (
+        ("exact", source_path),
+        ("air-mirror", DEV_PREFIX + source_path[len(AIR_PREFIX) :] if source_path.startswith(AIR_PREFIX) else None),
+    ):
         if candidate is None:
             continue
         rows = _db_rows(conn, candidate)
@@ -77,8 +85,7 @@ def _join_one(conn: sqlite3.Connection, source_path: str) -> tuple[str, sqlite3.
             ids = sorted({r["stable_id"] for r in rows})
             if len(ids) == 1:
                 return tier, rows[0], None
-            return tier, None, (f"ambiguous: {len(ids)} distinct stable_ids share "
-                                f"file_path at tier {tier}")
+            return tier, None, (f"ambiguous: {len(ids)} distinct stable_ids share file_path at tier {tier}")
     return "none", None, "no state.db row matches source_path (exact or air-mirror)"
 
 
@@ -86,8 +93,7 @@ def main() -> int:
     from apps.shared.paths import STATE_DIR as DEFAULT_STATE_DIR
 
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--corpus", default="crate",
-                    help="corpus dir name under lyrics-eval/ (default: crate)")
+    ap.add_argument("--corpus", default="crate", help="corpus dir name under lyrics-eval/ (default: crate)")
     ap.add_argument(
         "--state-dir",
         type=Path,
@@ -122,24 +128,27 @@ def main() -> int:
             continue
         assert db_row is not None
         if db_row["stable_id"] in seen_stable:
-            raise SystemExit(f"[ERROR] {t['track_id']} and {seen_stable[db_row['stable_id']]} "
-                             f"both resolve to stable_id {db_row['stable_id']} -- staging bug")
+            raise SystemExit(
+                f"[ERROR] {t['track_id']} and {seen_stable[db_row['stable_id']]} "
+                f"both resolve to stable_id {db_row['stable_id']} -- staging bug"
+            )
         seen_stable[db_row["stable_id"]] = t["track_id"]
         duration_ms = db_row["duration_ms"]
-        t.update({
-            "artist": _artist_str(db_row["artists_json"]),
-            "title": db_row["title"] or "",
-            "path": t["source_path"],
-            "exists": Path(t["source_path"]).is_file(),
-            "length_s": None if duration_ms is None else round(duration_ms / 1000),
-            "stable_id": db_row["stable_id"],
-            "db_file_path": db_row["file_path"],
-            "meta_join": tier,
-        })
+        t.update(
+            {
+                "artist": _artist_str(db_row["artists_json"]),
+                "title": db_row["title"] or "",
+                "path": t["source_path"],
+                "exists": Path(t["source_path"]).is_file(),
+                "length_s": None if duration_ms is None else round(duration_ms / 1000),
+                "stable_id": db_row["stable_id"],
+                "db_file_path": db_row["file_path"],
+                "meta_join": tier,
+            }
+        )
         tiers[tier] = tiers.get(tier, 0) + 1
     tracks_json.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-    print(f"[OK] {tracks_json} rewritten -- join tiers: {tiers} "
-          f"(denominator: {len(rows)} {args.corpus} rows)")
+    print(f"[OK] {tracks_json} rewritten -- join tiers: {tiers} (denominator: {len(rows)} {args.corpus} rows)")
     for line in excluded:
         print(f"  [excluded] {line}")
     return 0

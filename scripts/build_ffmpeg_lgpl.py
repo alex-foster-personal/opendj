@@ -30,7 +30,9 @@ the notice and the source offer that travel next to it, nothing more. The
 configuration is minimal on purpose: it enables exactly what the analysis
 lanes' command lines use (apps/analysis_waveform/decode.py,
 apps/analysis/pcm_fingerprint.py, apps/loudness/scan.py,
-apps/shared/ffmpeg.probe_duration_s), so a feature that needs more fails
+apps/shared/ffmpeg.probe_duration_s), the sampler's clip renders
+(apps/webui/server/sampler_clips.py) and the set recorder's segments
+(apps/sets/master_mix.py), so a feature that needs more fails
 loudly here rather than shipping a bigger surface by accident.
 
 Usage::
@@ -120,14 +122,26 @@ FILTERS = (
     "volume",
     "anull",
     "atrim",
+    # The sampler's clip renders (sampler_clips.py, sampler_classic_clips.py).
+    "asetpts",
+    "adelay",
+    "apad",
     "format",
     "null",
     "trim",
     "sine",
 )
 # Configure names, not -f names: the -f s16le muxer is pcm_s16le_muxer.
-MUXERS = ("pcm_s16le", "pcm_f32le", "wav", "null")
-ENCODERS = ("pcm_s16le", "pcm_f32le")
+# flac (ffmpeg's own LGPL encoder) is what the sampler renders its clips as
+# (apps/webui/server/sampler_clips.py); without it every clip render fails in
+# the packaged app, which carries only this ffmpeg.
+# pcm_s32le is what the audio quality scan reads integer PCM sources as
+# (apps/shared/audio_scan.py); without it every WAV and AIFF scan fails.
+# aac (ffmpeg's NATIVE LGPL encoder, not libfdk) in an adts stream is the set
+# recorder's default segment format (apps/sets/recording_quality.py): ADTS has
+# no index to finalise, so a crash mid-file leaves every whole frame readable.
+MUXERS = ("pcm_s16le", "pcm_s32le", "pcm_f32le", "wav", "flac", "adts", "null")
+ENCODERS = ("pcm_s16le", "pcm_s32le", "pcm_f32le", "flac", "aac")
 PROTOCOLS = ("file", "pipe")
 
 
@@ -473,7 +487,9 @@ def build() -> Path:
     return prefix
 
 
-LICENSES_RELATIVE = "(private path)"
+#: Env var the bundled-ffmpeg guard tests read to test a fresh build, not the installed app.
+TEST_FFMPEG_ENV = "ODJ_TEST_BUNDLED_FFMPEG"
+LICENSES_RELATIVE = "private-path-redacted"
 LICENSE_FILES = ("LICENSE-ffmpeg", "LICENSE-soxr", "NOTICE-ffmpeg")
 
 
@@ -518,6 +534,9 @@ def main(argv: list[str] | None = None) -> int:
             found = build()
         print(verify_lgpl_binary(found / "bin/ffmpeg"))
         print(found)
+        # Points the bundled-ffmpeg guard tests at this build instead of the
+        # installed app's copy (tests/sets/test_recording_quality.py).
+        print(f"export {TEST_FFMPEG_ENV}={found / 'bin/ffmpeg'}")
     except FfmpegBuildError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1

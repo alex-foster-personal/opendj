@@ -161,7 +161,7 @@ def test_require_materialized_names_skipped_paths(primary: Path, tmp_path: Path)
     """[if] a disk-only scope holds skipped paths [then] the refusal names them, [else stop]."""
     worktree = tmp_path / "wt-req"
     add_worktree(primary, worktree)
-    with pytest.raises(sw.SparseCheckoutError, match=r"(private path)\.png") as raised:
+    with pytest.raises(sw.SparseCheckoutError, match=r"private-path-redacted\.png") as raised:
         sw.require_materialized(worktree, [*KEPT, EXCLUDED[0]], purpose="probe")
     assert sw.CFG.RESTORE_COMMAND in str(raised.value)
     sw.require_materialized(worktree, list(KEPT), purpose="probe")
@@ -171,10 +171,10 @@ def test_tracked_bytes_keeps_reading_local_edits_from_disk(primary: Path, tmp_pa
     """[if] a materialized file has a local edit [then] the reader sees the edit, [else stop]."""
     worktree = tmp_path / "wt-edit"
     add_worktree(primary, worktree)
-    (worktree / "(private path)").write_text("edited\n")
+    (worktree / "private-path-redacted").write_text("edited\n")
     content = sw.tracked_bytes(worktree, sw.tracked_entries(worktree, "blog"))
-    assert content["(private path)"] == b"edited\n"
-    assert content["(private path)"].startswith(b"render notes"), "control"
+    assert content["private-path-redacted"] == b"edited\n"
+    assert content["private-path-redacted"].startswith(b"render notes"), "control"
 
 
 def test_install_hook_copies_and_refuses_to_clobber(

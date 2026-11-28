@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 414004,
+  "measured_with_pr": 414524,
+  "sha": "bfae699d5f",
+  "date": "Mon 16 Nov 2026",
+  "reason": "branch af--cloud-11690--audio-external-mixer-mode-each-deck-to-i grows the library surface; measured +520 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

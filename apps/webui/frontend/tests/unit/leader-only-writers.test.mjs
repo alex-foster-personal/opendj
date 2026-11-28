@@ -158,6 +158,60 @@ function fakeRescueHold(held, { urlDeck = true } = {}) {
 	return hold;
 }
 
+for (const initiallyLeading of [true, false]) {
+	test(`a live arrival ${initiallyLeading ? 'leading now' : 'promoted later'} skips restores, keeps writers and recovers on re-promotion`, async () => {
+		const leadership = fakeLeadership(initiallyLeading);
+		const r = recorder({ rescueHandled: true });
+		const hold = fakeRescueHold(true, { urlDeck: false });
+		const stop = installBoth(leadership, {
+			...r.deps,
+			libraryRescueHold: hold,
+			preserveLiveEngineOnArrival: true
+		});
+		if (!initiallyLeading) {
+			await flush();
+			assert.deepEqual(r.log, []);
+			leadership.set(true);
+		}
+		await flush();
+		assert.equal(r.log.includes('rescue restore'), false);
+		assert.ok(r.log.includes('session restore skipDeckRestore=true'));
+		assert.equal(hold.value, false, 'even a skipped restore releases the Library hold');
+		assert.equal(r.live.size, 4, 'all writers still install');
+		leadership.set(false);
+		assert.equal(r.live.size, 0, 'demotion disposes every writer');
+		leadership.set(true);
+		await flush();
+		assert.equal(r.log.filter((line) => line === 'rescue restore').length, 1);
+		assert.equal(r.log.includes('session restore resumes the URL decks'), false);
+		assert.equal(r.live.size, 4, 'promotion reinstalls the writers');
+		stop();
+		assert.equal(r.live.size, 0);
+		assert.equal(leadership.listenerCount(), 0);
+	});
+}
+
+test('a live arrival disposed before promotion runs no restore or writer', async () => {
+	const leadership = fakeLeadership(false);
+	const r = recorder();
+	const stop = installBoth(leadership, { ...r.deps, preserveLiveEngineOnArrival: true });
+	stop();
+	leadership.set(true);
+	await flush();
+	assert.deepEqual(r.log, []);
+	assert.equal(leadership.listenerCount(), 0);
+});
+
+test('an explicitly non-live arrival retains rescue and session deck restoration', async () => {
+	const leadership = fakeLeadership(true);
+	const r = recorder();
+	const stop = installBoth(leadership, { ...r.deps, preserveLiveEngineOnArrival: false });
+	await flush();
+	assert.ok(r.log.includes('rescue restore'));
+	assert.ok(r.log.includes('session restore skipDeckRestore=false'));
+	stop();
+});
+
 test('LIBWS-06: arriving from Library skips the rescue replay so the URL deck loads', async () => {
 	const leadership = fakeLeadership(true);
 	const r = recorder({ rescueHandled: true });

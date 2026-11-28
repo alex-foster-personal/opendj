@@ -4,7 +4,7 @@
  },
  "files": [
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": ".github/workflows/ci.yml"
@@ -22,13 +22,13 @@
    "filename": ".planning/REQUIREMENTS.md"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "AGENTS.md"
@@ -40,10 +40,10 @@
    "filename": "Makefile"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "reqs.json"
@@ -70,10 +70,10 @@
    "filename": "tests/cloudsync/stem_rearm_hub_rig.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "tests/cloudsync/test_cli_sync_live_deck_gate.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "tests/cloudsync/test_feedback_pin_sync.py"
@@ -97,34 +97,34 @@
    "filename": "tests/scripts/test_ci_fast_tier_job.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "tests/scripts/test_ci_tree_read_census.py"
   },
   {
    "filename": "tests/scripts/test_ci_tree_read_census_programs.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "tests/scripts/test_ci_trunk_quarantine.py"
   },
   {
    "filename": "tests/scripts/test_ci_trunk_quarantine_cache.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "tests/scripts/test_ci_trunk_quarantine_nextest.py"
   },
   {
    "filename": "tests/scripts/test_e2e_trunk_quarantine.py"
@@ -133,10 +133,10 @@
    "filename": "tests/scripts/test_redteam_fixture_library.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "tests/scripts/tree_read_census_runs.py"

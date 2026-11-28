@@ -15,7 +15,10 @@
  *     [if] a visible row has no strip [then] it is in the next batch
  *     [if] an id is already in flight [then] it is not asked again
  *   ✔︎ pending ids back off, then stop
- *     [if] an id stays pending [then] it is re-asked after 2 s, 4 s, ... 15 s
+ *     [if] an id stays pending [then] it is re-asked after 1 s, 2 s, 4 s, then every 4 s
+ *       (a strip written after a poll repaints within 5 s, #9571)
+ *     [if] the server stops listing an id as pending (its decode failed) [then] it
+ *       settles and is not asked again while in view
  *     [if] an id scrolls away [then] it is no longer asked
  */
 
@@ -24,8 +27,8 @@ import { bootScheduler, type BootScheduler } from './boot-scheduler';
 
 export const STRIP_FILL_DEBOUNCE_MS = 150;
 export const STRIP_FILL_MAX_IDS = 200;
-export const STRIP_FILL_FIRST_RETRY_MS = 2000;
-export const STRIP_FILL_MAX_RETRY_MS = 15000;
+export const STRIP_FILL_FIRST_RETRY_MS = 1000;
+export const STRIP_FILL_MAX_RETRY_MS = 4000;
 
 export interface StripWire {
 	preview_b64: string;
@@ -55,7 +58,7 @@ export interface StripFillDeps {
 	clearTimer(handle: unknown): void;
 }
 
-/** Backoff before re-asking a pending id: 2 s, 4 s, 8 s, then 15 s. */
+/** Backoff before re-asking a pending id: 1 s, 2 s, 4 s, then 4 s. */
 export function stripRetryDelayMs(attempts: number): number {
 	return Math.min(
 		STRIP_FILL_MAX_RETRY_MS,

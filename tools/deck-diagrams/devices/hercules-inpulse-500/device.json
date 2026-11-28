@@ -1,0 +1,9 @@
+{
+ "map_name": "Inpulse\\s*500",
+ "map_const": "HERCULES_INPULSE_500_MAP",
+ "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-inpulse-500.ts",
+ "panel_w": 542.0,
+ "panel_d": 296.0,
+ "panel_size_source": "Hercules DJControl Inpulse 500 user manual section 3.1 (54 x 29.6 cm width x depth, feet retracted)",
+ "display_name": "2-deck USB controller"
+}

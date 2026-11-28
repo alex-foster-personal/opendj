@@ -16,7 +16,7 @@ id-window and once when the daily cap trips, so a quiet Sentry is never
 mistaken for a healthy app.
 
 The limits come from replaying a real sink (``scripts/sentry_budget_replay.py``);
-change them only with a new round in ``(private path)``.
+change them only with a new round in ``private-path-redacted``.
 
 Stdlib only, like the sink, so it imports without sentry-sdk.
 """

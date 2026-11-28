@@ -11,15 +11,17 @@ foreign, or dirty build could silently pass as the named commit.
 
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
-from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from scripts.perf.engine_http import PROBE_TIMEOUT_S, http_json, probe_engine
+
 _REPO = Path(__file__).resolve().parents[2]
-_PROBE_TIMEOUT_S = 10.0
+_PROBE_TIMEOUT_S = PROBE_TIMEOUT_S
+_http_json = http_json
+_probe_engine = probe_engine
 _VITE_DEV_MARKER = "/@vite/client"
 # Matches svelte.config.js's kit.version.name suffix for an uncommitted tree
 # (Codex P1/BLOCKING, PR #4034, discussion_r4132707456). Spelled once here and
@@ -87,36 +89,6 @@ def _verify_capturing_checkout_at(expected_sha: str, repo_root: Path = _REPO) ->
             f"the capturing checkout at {repo_root} is at {checkout_sha}, not "
             f"{expected_sha}: the harness that ran is not the build the rows name"
         )
-    return None
-
-
-def _http_json(method: str, url: str, timeout_s: float = _PROBE_TIMEOUT_S) -> tuple[int, Any]:
-    request = Request(url, headers={"Accept": "application/json"}, method=method)
-    try:
-        with urlopen(request, timeout=timeout_s) as response:
-            raw = response.read().decode("utf-8")
-            payload = json.loads(raw) if raw else None
-            return response.status, payload
-    except HTTPError as exc:
-        raw = exc.read().decode("utf-8")
-        try:
-            payload = json.loads(raw) if raw else None
-        except json.JSONDecodeError:
-            payload = raw
-        return exc.code, payload
-    except URLError as exc:
-        raise ConnectionError(str(exc.reason)) from exc
-    except OSError as exc:
-        raise ConnectionError(f"{type(exc).__name__}: {exc}") from exc
-
-
-def _probe_engine(engine: str, timeout_s: float = _PROBE_TIMEOUT_S) -> str | None:
-    try:
-        status, _payload = _http_json("GET", f"{engine.rstrip('/')}/api/v1/health", timeout_s=timeout_s)
-    except ConnectionError as exc:
-        return f"engine unreachable: {exc}"
-    if status != 200:
-        return f"engine health returned HTTP {status}"
     return None
 
 

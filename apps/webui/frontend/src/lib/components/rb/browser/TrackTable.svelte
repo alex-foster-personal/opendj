@@ -5,7 +5,9 @@
 </script>
 
 <script lang="ts">
-	// Browser track table (SCREENSHOT-SPEC 5c). Columns in screenshot order:
+	import { deleteKeyAction } from './track-library-menu';
+	// Browser track table (SCREENSHOT-SPEC 5c). Mounted from BrowserPanel on
+	// /performance and /practice (PRACTICE-15080). Columns in screenshot order:
 	// funnel | cloud | # | Preview | Artwork | Track Title | Artist | K | B |
 	// Rating | Comments | Time | Venue (quality badge) | Energy | Genre | Stems.
 	// Preview strips + file_exists arrive
@@ -155,6 +157,7 @@
 	import { dateAddedCellText } from '$lib/rb/date-added-cell';
 	import { bitrateCellText, kindCellText } from '$lib/rb/bitrate-kind-cells';
 	import { lastPlayedCellText } from '$lib/rb/last-played-day-cell';
+	import SourceCell from './SourceCell.svelte';
 	import { playedAtCellText, rowsArePlays } from '$lib/history/history-night-pane';
 	import { sortCycleHint } from './browser-sort-ipc';
 	import { revealTrack } from '$lib/rb/api-track-reveal';
@@ -195,6 +198,7 @@
 		rowInsertGapTransform,
 		type RowInsertGap
 	} from '$lib/motion/row-insert-gap';
+	import { reorderDragBlock } from './reorder-drag-block';
 	import TrackSectionRow from './TrackSectionRow.svelte';
 	import {
 		computeVirtualWindow,
@@ -210,6 +214,7 @@
 		shouldApplyBrowseScroll,
 		shouldRestorePaneScroll
 	} from './browse-scroll';
+	import { selId, selectorNode } from '$lib/keyboard/selector-register';
 	import type { BrowserRow, RowProvider, SortDir, SortKey } from './pane-contract.svelte';
 	import { smartlistTruncationNote } from '$lib/rb/smartlist-preview';
 	import AutoPlayExplainer from './AutoPlayExplainer.svelte';
@@ -225,6 +230,14 @@
 		PreviewStripFiller,
 		stripLessIdsNear
 	} from '$lib/rb/preview-strip-fill';
+	import {
+		barsToFirstDropCell,
+		structureColumnVisible,
+		structurePaintBlocks
+	} from './structure-column';
+	import { fetchLibraryStructure } from '$lib/rb/api-rb';
+	import { StructureFiller, structureLessIdsNear } from '$lib/rb/structure-fill';
+	import { subscribeKind } from '$lib/api/events-bus';
 	import { applyRowAssetsRefresh } from '$lib/rb/library-row-assets-refresh';
 	import { subscribeLibraryRowAssetsRefreshRequest } from '$lib/rb/library-row-assets-refresh-request';
 	import QualityBadge from '../QualityBadge.svelte';
@@ -263,6 +276,7 @@
 	import { minorIssuesFor } from '$lib/rb/track-minor-issues';
 	import { PLAY_TRIANGLE_PATH } from '$lib/ui/icon-glyphs';
 	import { isSetSkipShortcut, setTargetState } from '$lib/rb/set-target-state.svelte';
+	import { isTextEntryTarget } from '$lib/keyboard/text-entry-target';
 	import BpmDisputeMarker from '../BpmDisputeMarker.svelte';
 	import BpmDisputeCard from '../BpmDisputeCard.svelte';
 	import { putBpmPick } from '$lib/rb/api-rb';
@@ -413,12 +427,8 @@
 		commentEditOrder = row.order;
 	}
 
-	async function saveComment(row: BrowserRow, next: string): Promise<void> {
-		try {
-			await oncomment?.(row, next);
-		} finally {
-			if (commentEditOrder === row.order) commentEditOrder = null;
-		}
+	function closeCommentEdit(row: BrowserRow): void {
+		if (commentEditOrder === row.order) commentEditOrder = null;
 	}
 
 	function cellEditInitial(target: CellEditTarget): string {
@@ -757,12 +767,15 @@
 		sortKey,
 		sortDir,
 		emptyMessage,
+		missingTracksExplanation = null,
 		onemptyretry = undefined,
+		onemptyclear = undefined,
 		filterBypassNote = null,
 		restoreKey,
 		scrollTop,
 		browseScroll = null,
 		removable = false,
+		collectionAll = false,
 		readOnly = false,
 		reorderable = false,
 		reorderBlocked = null,
@@ -826,6 +839,7 @@
 		onrelocated = undefined,
 		oneditrefresh = undefined,
 		onaddtoplaylist = undefined,
+		onnewplaylistfromselection = undefined,
 		shuffleDeps = null
 	}: {
 		/** Read contract: { rows, total, truncated, fetchWindow } - see
@@ -850,8 +864,12 @@
 		sortKey: SortKey | null;
 		sortDir: SortDir;
 		emptyMessage: string | null;
+		/** Explanation shown for the reserved Missing Tracks pane. */
+		missingTracksExplanation?: string | null;
 		/** Retry a failed whole-collection search from the empty state. */
 		onemptyretry?: (() => void) | undefined;
+		/** Clear active library filters (and the search query) from a zero-hit empty state. */
+		onemptyclear?: (() => void) | undefined;
 		/** Honest note when a tiny search result bypasses the compatible filter. */
 		filterBypassNote?: string | null;
 		/** Identity of the pane being rendered (e.g. pane index) - the
@@ -866,6 +884,8 @@
 		/** add-remove-reorder-tracks: true when the pane is a real playlist
 		 * (not All Tracks / blank) - shows the per-row remove control. */
 		removable?: boolean;
+		/** True on All Tracks: Delete removes the selection from the library (confirmed). */
+		collectionAll?: boolean;
 		/** True when the pane is read-only (Spotify, a taglist, an autolist). */
 		readOnly?: boolean;
 		/** True when removable AND the pane is in its natural membership
@@ -963,6 +983,8 @@
 		oneditrefresh?: (() => void) | undefined;
 		/** Open the add-to-playlist picker for the selected tracks. */
 		onaddtoplaylist?: (stableIds: string[]) => void;
+		/** LIBM-16518: New playlist from selection. */
+		onnewplaylistfromselection?: (stableIds: string[]) => void;
 		/** Playlist # header Shuffle (issue #11325). */
 		shuffleDeps?: import('./track-context-menu').PlaylistShuffleDeps | null;
 		/** Genre chip / post-filter gestures. */
@@ -1392,14 +1414,8 @@
 	);
 
 	function onTrackKeydown(event: KeyboardEvent, row: BrowserRow): void {
-		const target = event.target;
-		if (
-			target instanceof HTMLInputElement ||
-			target instanceof HTMLTextAreaElement ||
-			(target instanceof HTMLElement && target.isContentEditable)
-		) {
-			return;
-		}
+		if (event.defaultPrevented || event.target !== event.currentTarget) return;
+		if (isTextEntryTarget(event.target)) return;
 		if (
 			isSetSkipShortcut(event) &&
 			setTargetState.playlistId !== null &&
@@ -1448,6 +1464,19 @@
 				y: rect !== undefined ? rect.bottom + 20 : 0,
 				fromKeyboard: true
 			});
+			return;
+		}
+		if (
+			(event.key === 'Delete' || event.key === 'Backspace') &&
+			deleteKeyAction({ removable, collectionAll }) === 'remove-from-library' &&
+			onremovefromlibrary
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+			const doomed = selectedOrderSet.has(row.order)
+				? rows.filter((visible) => selectedOrderSet.has(visible.order))
+				: [row];
+			onremovefromlibrary(doomed.map((visible) => visible.stable_id));
 			return;
 		}
 		if (
@@ -1553,6 +1582,12 @@
 
 	/** Scroll the virtualized window so the row is mounted and fully in view,
 	 * then move DOM focus to it (roving tabindex) once it has rendered. */
+	/** Virtualized library rows: scroll and roving-focus after selector-tree restore. */
+	export function revealAndFocusSelectorTrack(stableId: string): void {
+		const index = rows.findIndex((r) => r.stable_id === stableId);
+		if (index >= 0) _revealAndFocusRow(index);
+	}
+
 	function _revealAndFocusRow(index: number): void {
 		const el = wrapEl;
 		if (el === null) return;
@@ -1579,6 +1614,7 @@
 	let hoveredApId = $state<string | null>(null);
 	const autoPlayMode = $derived(describeAutoPlayMode(uiPrefs).mode);
 	const showLyricsCol = $derived(uiPrefs.lyrics_library_col && uiPrefs.lyrics_global);
+	const showStructureCols = $derived(structureColumnVisible(uiPrefs));
 	/** PLAYS-9745: Played at shows only while the rows are a History night's plays. */
 	const showPlayedAtCol = $derived(rowsArePlays(rows));
 	/** R-TT-1: columns come from tag type rows, so a new type needs no code here. */
@@ -1586,6 +1622,7 @@
 	const colCount = $derived(
 		(autoPlayMode === 'off' ? AUTOPLAY_COL_COUNT - 1 : AUTOPLAY_COL_COUNT) +
 			(showLyricsCol ? 1 : 0) +
+			(showStructureCols ? 2 : 0) +
 			(showPlayedAtCol ? 1 : 0) +
 			typeCols.length -
 			uiPrefs.library_hidden_columns.length
@@ -1657,7 +1694,11 @@
 		Object.entries(shownWidths).reduce(
 			(sum, [id, w]) =>
 				sum +
-				((id === 'lyrics' && !showLyricsCol) || (id === 'played_at' && !showPlayedAtCol) ? 0 : w),
+				((id === 'lyrics' && !showLyricsCol) ||
+				(id === 'played_at' && !showPlayedAtCol) ||
+				((id === 'structure' || id === 'bars_to_first_drop') && !showStructureCols)
+					? 0
+					: w),
 			typeCols.reduce((sum, col) => sum + col.width, 0)
 		)
 	);
@@ -1902,6 +1943,52 @@
 		});
 	});
 
+	const structureFiller = new StructureFiller({
+		fetchBatch: (ids) => fetchLibraryStructure(ids),
+		onSummary: (id, summary) => {
+			if (onpatchrow === undefined) {
+				throw new Error('TrackTable: structure landed but no onpatchrow host publishes it');
+			}
+			onpatchrow(id, (row) => ({ ...row, structure_summary: summary }));
+		},
+		onError: (error) =>
+			console.warn('[library-structure] batch read failed; retrying', error),
+		now: () => Date.now(),
+		setTimer: (fn, ms) => setTimeout(fn, ms),
+		clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>)
+	});
+	$effect(() => () => structureFiller.dispose());
+	$effect(() => {
+		if (!showStructureCols) return;
+		const missing = structureLessIdsNear(
+			rows,
+			windowInfo.startIndex,
+			windowInfo.endIndex,
+			renderedRowCapacity
+		);
+		untrack(() => {
+			structureFiller.reopen(missing);
+			structureFiller.setVisible(missing);
+		});
+	});
+	$effect(() => {
+		if (!showStructureCols) return () => {};
+		return subscribeKind('sections', (ids) => {
+			const list = untrack(() => rows);
+			const targets =
+				ids.length === 0 ? list.map((row) => row.stable_id) : ids.filter((id) => list.some((r) => r.stable_id === id));
+			if (targets.length === 0 || onpatchrow === undefined) return;
+			for (const id of targets) {
+				onpatchrow(id, (row) => {
+					const next = { ...row };
+					delete next.structure_summary;
+					return next;
+				});
+			}
+			structureFiller.nudge(targets);
+		});
+	});
+
 	/** Jump to first in-place find match when the query becomes active. */
 	$effect(() => {
 		const q = findQuery;
@@ -2140,12 +2227,7 @@
 	}
 
 	function _rowBlock(row: BrowserRow): { item_ids: string[]; section_ids: string[] } | null {
-		const picked = selectedOrderSet.has(row.order)
-			? rows.filter((r) => selectedOrderSet.has(r.order))
-			: [row];
-		const itemIds = picked.map((r) => r.item_id);
-		if (itemIds.includes(null)) return null;
-		return { item_ids: itemIds as string[], section_ids: [] };
+		return reorderDragBlock(row, rows, selectedOrders);
 	}
 
 	function _endEntriesDrag(): void {
@@ -2571,6 +2653,7 @@
 		{onselectrow}
 		{onloadrow}
 		{onaddtoplaylist}
+		{onnewplaylistfromselection}
 		{onstemsdonext}
 		{onlyricsdonext}
 		{onopeneditmodal}
@@ -2664,6 +2747,11 @@
 			onopen={openColumnFunnel}
 		/>
 	{/if}
+	{#if missingTracksExplanation !== null}
+		<p class="missing-tracks-explanation" role="status" data-testid="missing-tracks-retention-explanation">
+			{missingTracksExplanation}
+		</p>
+	{/if}
 	<div
 		class="table-wrap"
 		style:--tt-gap-ms={`${rowInsertGapDuration(gapMotionRows, false)}ms`}
@@ -2698,6 +2786,12 @@
 				<col style={`width:${colWidths.order}px`} />
 				{#if autoPlayMode !== 'off'}<col style={`width:${colWidths.autoplay}px`} />{/if}
 				{#if !hiddenCols.has('preview')}<col style={`width:${colWidths.preview}px`} />{/if}
+				{#if showStructureCols && !hiddenCols.has('structure')}
+					<col style={`width:${colWidths.structure}px`} />
+				{/if}
+				{#if showStructureCols && !hiddenCols.has('bars_to_first_drop')}
+					<col style={`width:${colWidths.bars_to_first_drop}px`} />
+				{/if}
 				{#if !hiddenCols.has('art')}<col style={`width:${colWidths.art}px`} />{/if}
 				<col style={`width:${colWidths.title}px`} />
 				{#if !hiddenCols.has('artist')}<col style={`width:${colWidths.artist}px`} />{/if}
@@ -2716,6 +2810,7 @@
 				{#if !hiddenCols.has('genre')}<col style={`width:${colWidths.genre}px`} />{/if}
 				{#if !hiddenCols.has('stems')}<col style={`width:${colWidths.stems}px`} />{/if}
 				{#if !hiddenCols.has('tags')}<col style={`width:${colWidths.tags}px`} />{/if}
+				{#if !hiddenCols.has('source')}<col style={`width:${colWidths.source}px`} />{/if}
 				{#if !hiddenCols.has('filename')}<col style={`width:${colWidths.filename}px`} />{/if}
 				{#if !hiddenCols.has('location')}<col style={`width:${colWidths.location}px`} />{/if}
 				{#if !hiddenCols.has('date_added')}<col style={`width:${colWidths.date_added}px`} />{/if}
@@ -2856,6 +2951,26 @@
 							onpointercancel={onColResizeEnd}
 						></span>
 					</th>
+					{#if showStructureCols && !hiddenCols.has('structure')}
+						<th
+							class="h-structure"
+							style={`width:${colWidths.structure}px`}
+							use:columnExplainer={{ text: columnHeaderTitle('structure') }}
+						>
+							<span class="th-label"><span>Structure</span></span>
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<span
+								class="col-resize"
+								onpointerdown={(e) => onColResizeStart(e, 'structure')}
+								onpointermove={onColResizeMove}
+								onpointerup={onColResizeEnd}
+								onpointercancel={onColResizeEnd}
+							></span>
+						</th>
+					{/if}
+					{#if showStructureCols && !hiddenCols.has('bars_to_first_drop')}
+						{@render sortableTh('bars_to_first_drop', 'Bars to drop', 'bars_to_first_drop')}
+					{/if}
 					<th
 						class="h-icon h-art"
 						style={`width:${colWidths.art}px`}
@@ -3065,8 +3180,8 @@
 							if ((e.target as HTMLElement).closest('.col-resize')) return;
 							onsort('energy');
 						}}
-						title="Energy 1-9, from Mixed In Key - sort ascending, descending, then clear"
-						aria-label="Energy 1-9, from Mixed In Key"
+						title="Energy 1-9 from Mixed In Key, or your own value 1-10 - sort ascending, descending, then clear"
+						aria-label="Energy 1-9 from Mixed In Key, or your own value 1-10"
 					>
 						<span class="th-label"
 							><svg class="energy-icon" aria-hidden="true" viewBox="0 0 24 24"
@@ -3118,6 +3233,7 @@
 							onpointercancel={onColResizeEnd}
 						></span>
 					</th>
+					{@render sortableTh('source', 'Source', 'source')}
 					{@render sortableTh('filename', 'File name', 'filename')}
 					{@render sortableTh('location', 'Location', 'location')}
 					{@render sortableTh('date_added', 'Date Added', 'date_added')}
@@ -3198,6 +3314,11 @@
 					<!-- Svelte reuses this keyed node across pane switches; observeRow.update() rebinds the WeakMap + observer. Pane identity stays out of the each-key so rows are not remounted and focus is not dropped. -->
 					<tr
 						use:observeRow={row}
+						use:selectorNode={{
+							id: selId.libraryTrack(row.stable_id),
+							kind: 'leaf',
+							enabled: true
+						}}
 						data-testid="track-row"
 						data-canonical-camelot-key={rowCanonicalCamelotKey(row)}
 						data-stable-id={row.stable_id}
@@ -3379,6 +3500,31 @@
 								onseek={(ratio) => onpreviewseek?.(row, ratio)}
 							/>
 						</td>
+						{#if showStructureCols && !hiddenCols.has('structure')}
+							{@const structureBlocks = structurePaintBlocks(
+								row.structure_summary,
+								uiPrefs.sections_uncertain
+							)}
+							<td class="c-structure">
+								{#if structureBlocks.length > 0}
+									<div class="structure-blocks" aria-hidden="true">
+										{#each structureBlocks as block (`${block.label}-${block.title}`)}
+											<span
+												class="structure-block"
+												class:faded={block.faded}
+												style:flex-grow={block.flexGrow}
+												style:background={`var(--rb-section-${block.family})`}
+												title={block.title}
+											></span>
+										{/each}
+									</div>
+								{/if}
+							</td>
+						{/if}
+						{#if showStructureCols && !hiddenCols.has('bars_to_first_drop')}
+							{@const barsCell = barsToFirstDropCell(row.structure_summary)}
+							<td class="c-bars_to_first_drop" title={barsCell.title}>{barsCell.text}</td>
+						{/if}
 						<td
 							class="c-art"
 							title={row.artwork_available !== true
@@ -3651,10 +3797,9 @@
 							{#if commentEditOrder === row.order}
 								<CommentCellEditor
 									initial={row.comments ?? ''}
-									oncommit={(next) => saveComment(row, next)}
-									oncancel={() => {
-										if (commentEditOrder === row.order) commentEditOrder = null;
-									}}
+									oncommit={(next) => oncomment?.(row, next) ?? Promise.resolve()}
+									onsuccess={() => closeCommentEdit(row)}
+									oncancel={() => closeCommentEdit(row)}
 								/>
 							{:else}
 								{#each hl(row.comments) as part, i (i)}
@@ -3720,12 +3865,13 @@
 							{/if}
 						</td>
 						<td class="c-stems">
-							<StemTags stems={row.stems} />
+							<StemTags stems={row.stems} remoteStemStatus={row.remote_stem_status} />
 							<VocalAnalyzeButton stableId={row.stable_id} stems={row.stems} />
 						</td>
 						<td class="c-tags">
 							<span class="tags-cell-text">{formatTagsCell(tagsCellFor(row.stable_id))}</span>
 						</td>
+						<td class="c-source"><SourceCell sources={row.sources} /></td>
 						<td class="c-filename c-path" title={pathCells.fileName}>
 							<span class="path-cell-text">{pathCells.fileName}</span>
 						</td>
@@ -3792,7 +3938,14 @@
 		<WorksModals bind:this={worksModals} />
 		{#if rows.length === 0 && emptyMessage !== null}
 			<div class="empty">
-				<span data-testid="track-table-empty-message">{emptyMessage}</span>{#if onemptyretry !== undefined}
+				<span data-testid="track-table-empty-message">{emptyMessage}</span>{#if onemptyclear !== undefined}
+					<button
+						type="button"
+						class="empty-retry"
+						data-testid="track-table-empty-clear-filters"
+						aria-label="Clear filters"
+						onclick={onemptyclear}>Clear filters</button>
+				{/if}{#if onemptyretry !== undefined}
 					<button
 						type="button"
 						class="empty-retry"
@@ -4592,6 +4745,7 @@
 	}
 	.h-plays .th-label {
 		justify-content: center;
+		padding: 0 2px;
 	}
 	/* The header glyph has a viewBox and no intrinsic size, so without an
 	 * explicit box it stretches to fill its flex label. */
@@ -5592,6 +5746,19 @@
 		color: var(--rb-orange);
 		font-size: var(--rb-fs-label);
 	}
+	.missing-tracks-explanation {
+		flex: none;
+		margin: 0;
+		padding: 5px 8px;
+		border-top: 1px solid var(--rb-border);
+		border-bottom: 1px solid var(--rb-border);
+		background: var(--rb-panel);
+		color: var(--rb-text-dim);
+		font-size: var(--rb-fs-label);
+		line-height: 1.35;
+		text-align: left;
+		white-space: normal;
+	}
 	/* Declared height, not font-metric height: `.tt-root`'s min-height floor
 	 * and `+page.svelte`'s library reservation both have to add this exact
 	 * number, and a box whose height depends on the rendered line box cannot
@@ -5674,6 +5841,12 @@
 	table.hide-preview :is(th.h-preview, td.c-preview) {
 		display: none;
 	}
+	table.hide-structure :is(th.h-structure, td.c-structure) {
+		display: none;
+	}
+	table.hide-bars_to_first_drop :is(th.h-bars_to_first_drop, td.c-bars_to_first_drop) {
+		display: none;
+	}
 	table.hide-art :is(th.h-art, td.c-art) {
 		display: none;
 	}
@@ -5746,6 +5919,12 @@
 	table.hide-tags :is(th.h-tags, td.c-tags) {
 		display: none;
 	}
+	table.hide-source :is(th.h-source, td.c-source) {
+		display: none;
+	}
+	td.c-source {
+		overflow: hidden;
+	}
 	table.hide-filename :is(th.h-filename, td.c-filename) {
 		display: none;
 	}
@@ -5789,6 +5968,30 @@
 	}
 	table.hide-stems :is(th.h-stems, td.c-stems) {
 		display: none;
+	}
+	.c-structure {
+		vertical-align: middle;
+		padding-block: 3px;
+	}
+	.structure-blocks {
+		display: flex;
+		gap: 1px;
+		align-items: stretch;
+		height: 14px;
+		min-width: 0;
+	}
+	.structure-block {
+		flex: 1 1 0;
+		min-width: 3px;
+		border-radius: 1px;
+	}
+	.structure-block.faded {
+		opacity: 0.45;
+	}
+	td.c-bars_to_first_drop {
+		font-variant-numeric: tabular-nums;
+		text-align: right;
+		white-space: nowrap;
 	}
 
 	tbody tr.rb-row-job:focus-visible {

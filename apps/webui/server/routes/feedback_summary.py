@@ -3,7 +3,7 @@
 Correlates comment pins with the progress-tree ledger when an issue_url matches
 ``links.issues`` on a node in ``building`` or ``partial`` status.
 
-The ledger is a dev-checkout file (``(private path)``); a packaged
+The ledger is a dev-checkout file (``private-path-redacted``); a packaged
 desktop payload does not stage it. Its absence is reported as
 ``fleet_correlation: "ledger_missing"`` rather than read as "no fleet work", so
 the UI can say the in-progress count excludes fleet correlation instead of
@@ -28,7 +28,7 @@ MOUNT_UNDER_API_PREFIX = True
 _ISSUE_URL_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/(\d+)(?:$|[/?#])")
 _REPO_REF_RE = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b")
 # Bare ledger refs ("151", "#151") belong to this repository.
-_HOME_REPO = "private_owner/music-dj-tools"
+_HOME_REPO = "maintainer/music-dj-tools"
 _KNOWN_STATUSES = frozenset({"open", "issued", "blocked", "fixed", "merged", "harvested", "archived"})
 
 #: An issue identity: (lowercased "owner/repo", number). The number alone is

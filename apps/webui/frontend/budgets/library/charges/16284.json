@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 479240,
+  "measured_with_pr": 479765,
+  "sha": "289eeeea25",
+  "date": "Thu 19 Nov 2026",
+  "reason": "PR 16284 (view jumps and panel dock): the jump targets and dock width wiring on the initial load; measured +525 B gzip over main in CI, ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

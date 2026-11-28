@@ -37,7 +37,7 @@
 //! edit list is applied (encoder priming trimmed) so it starts where ffmpeg
 //! and a deck start it. It never replaces a file: OUT must not exist. This is how the stems and vocals
 //! workers read compressed audio in the installed app, which ships no ffmpeg
-//! (`(private path)/*-odj-audio-decode-for-workers.md`).
+//! (`private-path-redacted/*-odj-audio-decode-for-workers.md`).
 //! `input-devices` (build feature `device`) prints the audio inputs as one
 //! JSON line, and `record` records one of them into DIR as rolling 16-bit WAV
 //! segments named by their UTC start (`src/record.rs`), printing a JSON line
@@ -46,7 +46,7 @@
 //! when it stops. It stops, closing
 //! the last segment, when stdin reaches end of file or reads `stop`. This is
 //! how REC records a set in the installed app, which ships no ffmpeg
-//! (`(private path)/*-set-recording-without-ffmpeg.md`).
+//! (`private-path-redacted/*-set-recording-without-ffmpeg.md`).
 
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};

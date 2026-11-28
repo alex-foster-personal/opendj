@@ -12,7 +12,8 @@ import json
 import os
 from pathlib import Path
 
-from apps.feature_flags.profiles import profile_path, selected_profile
+from apps.feature_flags.profiles import DEFAULT_PROFILE, profile_path, selected_profile
+from apps.shared.atomic_text import write_atomic
 
 #: Where the file lives inside the data dir, unless the env var overrides it.
 FLAGS_FILENAME: str = "feature-flags.json"
@@ -22,6 +23,14 @@ FLAGS_FILE_ENV: str = "MDT_FEATURE_FLAGS_FILE"
 
 class FlagFileError(RuntimeError):
     """The flag file exists but this process will not guess what it meant."""
+
+
+class FlagWriteRefused(RuntimeError):
+    """An override write was refused: unknown id, non-boolean, or a shipped profile is the source."""
+
+
+#: Flags are read once at engine start (FLAG-02), so a write never changes the running process.
+APPLIES_NEXT_START: str = "next_start"
 
 
 def flags_path(data_dir: Path | str) -> Path:
@@ -74,10 +83,42 @@ def read_overrides(path: Path, declared: frozenset[str]) -> dict[str, bool]:
     return overrides
 
 
+def write_override(path: Path, declared: frozenset[str], flag_id: str, value: object) -> dict[str, object]:
+    """Set (``True``/``False``) or remove (``None``) ONE override in the flag file at ``path``.
+
+    Validation is the reader's: the merged document is re-parsed by
+    :func:`read_overrides` before it is written, so the writer cannot store
+    anything the next start would refuse. Refused when a named build profile
+    (the App Store one included) is the resolved source: a shipped profile is
+    the build's contract, not a per-machine setting. Atomic (temp + rename).
+    """
+    profile = selected_profile()
+    if profile != DEFAULT_PROFILE and Path(path) == profile_path(profile):
+        raise FlagWriteRefused(
+            f"build profile {profile!r} supplies this process's flags ({path}); a shipped profile "
+            "cannot be overridden per machine, so a store build stays the store build"
+        )
+    if flag_id not in declared:
+        raise FlagWriteRefused(f"unknown flag {flag_id!r}. Declared flags: {sorted(declared) or ['<none declared>']}")
+    if value is not None and not isinstance(value, bool):
+        raise FlagWriteRefused(f"{flag_id!r} value must be true, false or null (back to default), got {value!r}")
+    current = read_overrides(path, declared) if path.is_file() else {}
+    if value is None:
+        current.pop(flag_id, None)
+    else:
+        current[flag_id] = value
+    write_atomic(path, json.dumps(current, indent=2, sort_keys=True) + "\n")
+    stored = read_overrides(path, declared)
+    return {"flag_id": flag_id, "override": stored.get(flag_id), "path": str(path), "applies": APPLIES_NEXT_START}
+
+
 __all__ = [
+    "APPLIES_NEXT_START",
     "FLAGS_FILENAME",
     "FLAGS_FILE_ENV",
     "FlagFileError",
+    "FlagWriteRefused",
     "flags_path",
     "read_overrides",
+    "write_override",
 ]

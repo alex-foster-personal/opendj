@@ -1,0 +1,9 @@
+{
+ "map_name": "DJ\\s*Control\\s*MP3\\s*e2",
+ "map_const": "HERCULES_MP3_E2_MAP",
+ "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-control-mp3-e2.ts",
+ "panel_w": 265.0,
+ "panel_d": 187.0,
+ "panel_size_source": "DJResource Gearbase, Hercules DJ Control MP3 e2 specifications: dimensions (W x D x H) 265 x 187 x 64 mm (https://www.djresource.eu/Gearbase/gear/2809/Hercules-DJ-Control-MP3-E2/); the manual does not publish chassis dimensions",
+ "display_name": "2-deck USB DJ controller"
+}

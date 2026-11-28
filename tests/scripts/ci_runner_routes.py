@@ -198,14 +198,47 @@ PRE_ROUTE_FAST = (
 #: Wed 4 Nov 2026: the main-fix seats win on a repair PR; CI_RUNS_ON_TRUNK is its fallback.
 FAST_RUNS_ON = with_main_fix(PRE_ROUTE_FAST)
 
+#: The lander train reserve (Mon 16 Nov 2026, ADR-NEW-lander-train-ci-priority): a lander
+#: bundle train prefers the opt-in `CI_RUNS_ON_TRAIN` pool on every ci.yml job that
+#: carries the merge-queue route, right after that route. A train is identified by all
+#: four facts, never its branch name alone (any PR author controls a branch name): the
+#: event is a pull_request, the head is `lander-train/*`, the head lives in this
+#: repository, and the author is the lander's GitHub App (REST login
+#: `opendj-devops-trunk-merge[bot]`, the same guard ci.yml's charge step reads). Train
+#: #15420 sat queued 20 min behind about 213 PR runs while 11 landable PRs waited on it.
+#: Unset, the disjunct is falsy and every route resolves exactly as before.
+LANDER_APP_LOGIN = "opendj-devops-trunk-merge[bot]"
+TRAIN_GUARD = (
+    "(github.event_name == 'pull_request' && "
+    "startsWith(github.head_ref, 'lander-train/') && "
+    "github.event.pull_request.head.repo.full_name == github.repository && "
+    f"github.event.pull_request.user.login == '{LANDER_APP_LOGIN}')"
+)
+TRAIN_DISJUNCT = f"{TRAIN_GUARD} && vars.CI_RUNS_ON_TRAIN"
+
+
+def with_train(runs_on: str) -> str:
+    """`runs_on` with the train reserve right after its one merge-queue disjunct."""
+    anchor = f"{MERGE_QUEUE_DISJUNCT} || "
+    assert runs_on.count(anchor) == 1, runs_on
+    assert "vars.CI_RUNS_ON_TRAIN" not in runs_on, runs_on
+    return runs_on.replace(anchor, f"{anchor}{TRAIN_DISJUNCT} || ", 1)
+
+
+def without_train(runs_on: str) -> str:
+    """`runs_on` with the one train reserve removed: the route before it."""
+    return runs_on.replace(f"{TRAIN_DISJUNCT} || ", "", 1)
+
+
 #: MAIN_* routes: the main-push reserve first, the repair reserve second (SHARD_RUNS_ON
-#: already carries the repair reserve first, so only the main-push one is added there).
-MAIN_LIGHT_RUNS_ON = with_main_fix(with_main_reserve(LIGHT_RUNS_ON))
-MAIN_GATE_RUNS_ON = with_main_fix(with_main_reserve(GATE_RUNS_ON))
-MAIN_HEAVY_RUNS_ON = with_main_fix(with_main_reserve(HEAVY_RUNS_ON))
-MAIN_TOKEN_RUNS_ON = with_main_fix(with_main_reserve(TOKEN_RUNS_ON))
-MAIN_SHARD_RUNS_ON = with_main_reserve(SHARD_RUNS_ON)
-MAIN_QUALITY_RUNS_ON = with_main_fix(with_main_reserve(QUALITY_RUNS_ON))
+#: already carries the repair reserve first, so only the main-push one is added there),
+#: and the train reserve right after the merge-queue route (Mon 16 Nov 2026).
+MAIN_LIGHT_RUNS_ON = with_train(with_main_fix(with_main_reserve(LIGHT_RUNS_ON)))
+MAIN_GATE_RUNS_ON = with_train(with_main_fix(with_main_reserve(GATE_RUNS_ON)))
+MAIN_HEAVY_RUNS_ON = with_train(with_main_fix(with_main_reserve(HEAVY_RUNS_ON)))
+MAIN_TOKEN_RUNS_ON = with_train(with_main_fix(with_main_reserve(TOKEN_RUNS_ON)))
+MAIN_SHARD_RUNS_ON = with_train(with_main_reserve(SHARD_RUNS_ON))
+MAIN_QUALITY_RUNS_ON = with_train(with_main_fix(with_main_reserve(QUALITY_RUNS_ON)))
 #: The ci.yml jobs that carry the main-push reserve, and the exact route each carries.
 MAIN_RESERVED_JOBS = {
     "scope": MAIN_GATE_RUNS_ON,

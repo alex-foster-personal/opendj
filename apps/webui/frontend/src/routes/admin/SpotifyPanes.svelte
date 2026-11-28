@@ -20,6 +20,7 @@
 	 *   GET /api/v1/spotify/recently-played?limit=N
 	 * and a CLI twin: `python -m apps.spotify recent [--unowned-only] [--json]`.
 	 */
+	import { copyText } from '$lib/clipboard';
 	import {
 		PURCHASE_SOURCE_LABELS,
 		SPOTIFY_PURCHASE_SOURCES,
@@ -42,7 +43,7 @@
 
 	async function copyAuthCommand(): Promise<void> {
 		try {
-			await navigator.clipboard.writeText(SPOTIFY_AUTH_COMMAND);
+			await copyText(SPOTIFY_AUTH_COMMAND);
 			copied = true;
 			setTimeout(() => (copied = false), 2000);
 		} catch {

@@ -168,7 +168,7 @@ test('LIBUX-50: idle renders the status root alone; a load renders the strip ins
 });
 
 /**
- * Sol P2 on #5657 (debt-logged in (private path)): the overlay strip
+ * Sol P2 on #5657 (debt-logged in private-path-redacted): the overlay strip
  * ignores the pointer so header clicks fall through, but the progress track
  * and the rows/s figure carry hover titles (house rule: numeric readouts have
  * a title), so those two must take the pointer back.

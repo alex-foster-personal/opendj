@@ -32,7 +32,7 @@
 // the engine's answers: every request is checked against, and every answer
 // is taken from, fixtures/stems-separate-wire.json, which was captured from
 // the real routes and is re-checked against them by
-// (private path). What the double changes, and why:
+// tests/stems/test_stems_separate_wire.py. What the double changes, and why:
 // a POST answer gets a fresh id and created_at (the engine mints both) and
 // the requested stable_ids in place of the captured track (the engine echoes
 // the request's ids into its canonical payload, which that pytest asserts).
@@ -48,9 +48,10 @@
 // same seam tests/unit/stem-retry.test.mjs uses.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
+import { loadSvelteSsrModule } from './load-svelte-ssr.mjs';
 
 const API_BASE = 'https://stem-separate.example.test';
 /** The engine's own library; its health names `<data_dir>/state/state.db`. */
@@ -758,7 +759,7 @@ test('a 409 duplicate carrying a library-wide scope job is adopted as scope pend
 });
 
 // Sol on #6819: the engine's atomic duplicate check now refuses a second
-// scope request beside a queued scope job ((private path)),
+// scope request beside a queued scope job (tests/stems/test_stems_separate_wire.py),
 // so the library prompt adopts that job instead of reporting a failure.
 test('the library prompt adopts the queued scope job a duplicate 409 hands back', async () => {
 	postAnswer = 'duplicate';
@@ -1542,4 +1543,106 @@ test('a track the engine took a job for forgets the queued library job it was se
 	assert.equal(mod.stemSeparate.job(stableId)?.id, started.job_id, 'the track follows its own job');
 	// Control: a track seen beside it that asked nothing still follows the library job.
 	assert.equal(mod.stemSeparate.job('track-beside-scope')?.id, scope.id);
+});
+
+// STEM-77, #12430: execute the real Deck -> StemRow templates, not just the IPC
+// refusal. Each SSR render reads current state; this does not test mounted reactivity.
+describe('rendered deck separation action', () => {
+	let rendered;
+	const animationGlobals = new Map();
+
+	before(async () => {
+		for (const name of ['requestAnimationFrame', 'cancelAnimationFrame']) {
+			animationGlobals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+		}
+		globalThis.requestAnimationFrame = () => 0;
+		globalThis.cancelAnimationFrame = () => {};
+		rendered = await loadSvelteSsrModule([
+			"export { default as Deck } from '$lib/components/rb/Deck.svelte';",
+			"export { deckStates } from '$lib/rb/audio-engine.svelte';",
+			"export { loadingStemDeckState, readyStemDeckState, unavailableStemDeckState } from '$lib/rb/stem-graph';",
+			"export { render } from 'svelte/server';"
+		].join('\n'));
+	});
+
+	after(() => {
+		for (const [name, descriptor] of animationGlobals) {
+			if (descriptor === undefined) delete globalThis[name];
+			else Object.defineProperty(globalThis, name, descriptor);
+		}
+	});
+
+	function withDeck(check) {
+		// This is the SSR graph's singleton, independent of the TypeScript graph above.
+		const deck = rendered.deckStates[1];
+		const saved = { stable_id: deck.stable_id, stems: deck.stems };
+		try {
+			check((stableId, stems, expectedActions, expectedState) => {
+				deck.stable_id = stableId;
+				deck.stems = stems;
+				const html = rendered.render(rendered.Deck, { props: { deckId: 1 } }).body;
+				const row = html.match(/<div class="stems[^"]*"[^>]*>/);
+				assert.ok(row, 'the real Deck must render its StemRow');
+				assert.match(row[0], new RegExp(`data-stems-state="${expectedState}"`));
+				assert.equal(
+					[...html.matchAll(/data-testid="stem-separate-deck-1"/g)].length,
+					expectedActions,
+					`${stableId ?? 'empty deck'} with ${expectedState} stems`
+				);
+				if (expectedActions === 1) {
+					assert.match(html, /<button\b[^>]*data-testid="stem-separate-deck-1"/);
+				}
+				return html;
+			});
+		} finally {
+			Object.assign(deck, saved);
+		}
+	}
+
+	test('an empty deck has no separate action, even with stale no-stems metadata', () => {
+		withDeck((render) => {
+			render(null, rendered.unavailableStemDeckState(null), 0, 'empty');
+			render(null, rendered.unavailableStemDeckState('no stem bundle for this track'), 0, 'none');
+		});
+	});
+
+	test('a loaded no-stems track renders exactly one separate action', () => {
+		withDeck((render) => {
+			const html = render(
+				'track-rendered', rendered.unavailableStemDeckState('no stem bundle for this track'), 1, 'none'
+			);
+			assert.match(html, /data-testid="stem-status-deck-1"[^>]*>\s*NO STEMS\s*</);
+		});
+	});
+
+	test('a failed stem load offers retry instead of separation', () => {
+		withDeck((render) => {
+			const failed = { ...rendered.unavailableStemDeckState('decode failed: bad frame'), status: 'error' };
+			const html = render('track-rendered', failed, 0, 'error');
+			assert.match(
+				html,
+				/<button\b[^>]*data-testid="stem-status-deck-1"[^>]*data-stems-action="retry"[^>]*>\s*STEMS FAILED - RETRY\s*</
+			);
+		});
+	});
+
+	test('ready, loading and switched-off stems never offer separation', () => {
+		withDeck((render) => {
+			const alignment = { sample_rate_hz: 44100, frame_count: 100, channel_count: 2, duration_ms: 2 };
+			render('track-rendered', rendered.readyStemDeckState(
+				{ source: 'demucs', model: 'htdemucs', layout: 'demucs4' }, alignment
+			), 0, 'ready');
+			render('track-rendered', rendered.loadingStemDeckState(), 0, 'probing');
+			render('track-rendered', rendered.unavailableStemDeckState('stems disabled: less mode'), 0, 'off');
+		});
+	});
+
+	test('empty -> loaded no-stems -> unloaded renders action counts 0 -> 1 -> 0', () => {
+		withDeck((render) => {
+			const missing = rendered.unavailableStemDeckState('no stem bundle for this track');
+			render(null, rendered.unavailableStemDeckState(null), 0, 'empty');
+			render('track-rendered', missing, 1, 'none');
+			render(null, missing, 0, 'none');
+		});
+	});
 });

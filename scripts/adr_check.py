@@ -1,12 +1,12 @@
 """PR-body ADR gate (issue #1489, widened by issue #2678, merge gate #3076).
 
 A PR that touches an architecturally significant path must carry either
-``ADR: NNNN`` naming a file under ``(private path)/``, ``ADR: NEW`` when
+``ADR: NNNN`` naming a file under ``private-path-redacted/``, ``ADR: NEW`` when
 the PR adds ``ADR-NEW-<slug>.md``, or ``ADR: none, because <reason>`` with
 a non-empty reason on the SAME line. Surrounding markdown backticks,
 asterisks, or underscores on the marker are stripped before the
 none/because matcher runs.
-Independently of any gated path, ``(private path)/`` itself must never
+Independently of any gated path, ``private-path-redacted/`` itself must never
 carry two ``ADR-NNNN-*.md`` files sharing a number (issue #2678).
 
     python -m scripts.adr_check --pr 1234 --base origin/main
@@ -70,11 +70,15 @@ from scripts.adr_ref_freshness import (
     emit_gate_result,
     git_rev_parse,
 )
+from scripts.git_merge_tree import (  # noqa: F401 (re-exported: importable from here)
+    DEEPEN_HINT,
+    git_stdout,
+    merged_tree_sha,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ADR_DIR = REPO_ROOT / "docs" / "decisions"
 DEFAULT_BASE = "origin/main"
-DEEPEN_HINT = "git fetch --deepen=900 origin main"
 
 # Prefixes: any path under these trees is gated.
 GATED_PREFIXES: tuple[str, ...] = (
@@ -164,7 +168,7 @@ def existing_adr_ids(adr_dir: Path) -> set[str]:
 def existing_adr_ids_on_git_ref(ref: str, repo_root: Path) -> set[str]:
     """Numeric ADR ids present on a resolved git ref (live ``origin/main``)."""
     tree_sha = git_rev_parse(ref, repo_root)
-    prefix = "(private path)/"
+    prefix = "private-path-redacted/"
     proc = subprocess.run(
         ["git", "ls-tree", "-r", "--name-only", tree_sha, "--", prefix],
         cwd=repo_root,
@@ -190,7 +194,7 @@ def pending_new_adr_paths(changed: list[str]) -> list[str]:
     return sorted(
         posix_path(p)
         for p in changed
-        if posix_path(p).startswith("(private path)") and p.endswith(".md")
+        if posix_path(p).startswith("private-path-redacted") and p.endswith(".md")
     )
 
 
@@ -366,7 +370,7 @@ def evaluate_tree_entries(entries: dict[str, bytes]) -> Verdict:
 
 
 def adr_paths_in_tree(repo_root: Path, tree_sha: str) -> dict[str, bytes]:
-    prefix = "(private path)/"
+    prefix = "private-path-redacted/"
     proc = subprocess.run(
         ["git", "ls-tree", "-r", "--name-only", tree_sha, "--", prefix],
         cwd=repo_root,
@@ -402,37 +406,6 @@ def adr_paths_in_tree(repo_root: Path, tree_sha: str) -> dict[str, bytes]:
     return entries
 
 
-def merged_tree_sha(base_sha: str, head_sha: str, repo_root: Path) -> str:
-    for sha in (base_sha, head_sha):
-        probe = subprocess.run(
-            ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if probe.returncode != 0:
-            raise RuntimeError(f"commit {sha[:12]} is not present locally. Run: {DEEPEN_HINT}")
-
-    proc = subprocess.run(
-        ["git", "merge-tree", "--write-tree", base_sha, head_sha],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    if proc.returncode > 1:
-        raise RuntimeError(
-            f"git merge-tree --write-tree failed rc={proc.returncode}: {proc.stderr.strip()}"
-        )
-    tree = proc.stdout.splitlines()[0].strip() if proc.stdout else ""
-    if not tree:
-        raise RuntimeError("git merge-tree --write-tree printed no tree oid")
-    return tree
-
-
 def evaluate_merged_tree(base_sha: str, head_sha: str, repo_root: Path) -> Verdict:
     tree = merged_tree_sha(base_sha, head_sha, repo_root)
     entries = adr_paths_in_tree(repo_root, tree)
@@ -440,35 +413,13 @@ def evaluate_merged_tree(base_sha: str, head_sha: str, repo_root: Path) -> Verdi
 
 
 def git_changed(base: str, repo_root: Path) -> list[str]:
-    proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"git diff --name-only {base}...HEAD failed rc={proc.returncode}: {proc.stderr.strip()}"
-        )
-    return [line for line in proc.stdout.splitlines() if line.strip()]
+    return [
+        line for line in git_stdout(["diff", "--name-only", f"{base}...HEAD"], repo_root).splitlines() if line.strip()
+    ]
 
 
 def git_commit_body(base: str, repo_root: Path) -> str:
-    proc = subprocess.run(
-        ["git", "log", "--format=%B", f"{base}..HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"git log {base}..HEAD failed rc={proc.returncode}: {proc.stderr.strip()}"
-        )
-    return proc.stdout
+    return git_stdout(["log", "--format=%B", f"{base}..HEAD"], repo_root)
 
 
 def _resolve_changed_paths(

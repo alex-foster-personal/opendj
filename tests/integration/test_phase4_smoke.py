@@ -96,4 +96,4 @@ def test_full_phase4_smoke(tmp_path: Path, capsys):
 
     # The smoke is green: the pipeline completes without live writes or
     # exceptions. Live-DB validation is a user-driven runbook (see
-    # ``(private path)`` and ``phase-04-probe-o2-runbook.md``).
+    # ``private-path-redacted`` and ``phase-04-probe-o2-runbook.md``).

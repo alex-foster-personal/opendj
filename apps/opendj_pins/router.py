@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import re
-import uuid
 import warnings
 from datetime import UTC, datetime
 from typing import Annotated
@@ -13,6 +12,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
 
+from apps.opendj_pins.ids import new_short_hex_id
 from apps.opendj_pins.merge import keep_unknown_fields
 from apps.opendj_pins.models import (
     AttachmentOut,
@@ -24,7 +24,11 @@ from apps.opendj_pins.models import (
     CommentUpdateIn,
     PinEnvironmentOut,
 )
-from apps.opendj_pins.replies import append_agent_note_to_replies, seed_replies_from_agent_note
+from apps.opendj_pins.replies import (
+    append_agent_note_to_replies,
+    reply_document,
+    seed_replies_from_agent_note,
+)
 from apps.opendj_pins.store import PinsStore, filter_comments_by_state, utc_now
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
@@ -54,6 +58,13 @@ def _store(request: Request) -> PinsStore:
     return store
 
 
+def _comment_not_found(comment_id: str) -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail={"code": "COMMENT_NOT_FOUND", "message": f"no comment with id {comment_id!r}"},
+    )
+
+
 def default_build_stamp() -> BuildStampOut:
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return BuildStampOut(git_sha="opendj-pins", built_at_utc=stamp, source="package")
@@ -70,15 +81,11 @@ def pin_environment_for_request(body: CommentCreateIn, request: Request) -> PinE
     factory = getattr(request.app.state, "opendj_pins_environment", None)
     if callable(factory):
         return factory(body, request)
-    machine = getattr(request.app.state, "hostname", None) or "mountable-host"
-    version = getattr(request.app.state, "version", None) or "opendj-pins"
+    # Browser layout facts only: no machine name or version (#15276).
     return PinEnvironmentOut(
         ui=body.ui,
         viewport_width=body.viewport_width,
         viewport_height=body.viewport_height,
-        machine=str(machine),
-        release_version=str(version),
-        user_email=None,
         ui_config=body.ui_config,
     )
 
@@ -104,7 +111,7 @@ def list_comments(request: Request, state: str | None = None) -> CommentListOut:
 def create_comment(body: CommentCreateIn, request: Request) -> CommentOut:
     store = _store(request)
     comment = CommentOut(
-        id=uuid.uuid4().hex[:12],
+        id=new_short_hex_id(),
         x_pct=body.x_pct,
         y_pct=body.y_pct,
         anchor=body.anchor,
@@ -118,6 +125,7 @@ def create_comment(body: CommentCreateIn, request: Request) -> CommentOut:
         agent_kind=body.agent_kind,
         element_offset=body.element_offset,
         nearby_anchors=body.nearby_anchors,
+        perf_snapshot=body.perf_snapshot,
     )
     store.put_comment(comment.id, comment.model_dump())
     return comment
@@ -128,10 +136,7 @@ def update_comment(comment_id: str, body: CommentUpdateIn, request: Request) -> 
     store = _store(request)
     item = store.get_comment(comment_id)
     if item is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "COMMENT_NOT_FOUND", "message": f"no comment with id {comment_id!r}"},
-        )
+        raise _comment_not_found(comment_id)
     changes = body.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(
@@ -173,22 +178,18 @@ def add_reply(comment_id: str, body: CommentReplyIn, request: Request) -> Commen
     store = _store(request)
     item = store.get_comment(comment_id)
     if item is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "COMMENT_NOT_FOUND", "message": f"no comment with id {comment_id!r}"},
-        )
+        raise _comment_not_found(comment_id)
     now = utc_now()
     merged = dict(item)
     seed_replies_from_agent_note(merged, now)
     replies = list(merged.get("replies") or [])
     replies.append(
-        {
-            "id": uuid.uuid4().hex[:12],
-            "author": body.author,
-            "text": text,
-            "created_at": now,
-            "agent_kind": body.agent_kind,
-        }
+        reply_document(
+            author=body.author,
+            text=text,
+            created_at=now,
+            agent_kind=body.agent_kind,
+        )
     )
     merged["replies"] = replies
     if body.author == "agent":
@@ -240,11 +241,8 @@ async def upload_attachment(comment_id: str, request: Request, file: Annotated[U
     store = _store(request)
     item = store.get_comment(comment_id)
     if item is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "COMMENT_NOT_FOUND", "message": f"no comment with id {comment_id!r}"},
-        )
-    attachment_id = uuid.uuid4().hex[:12]
+        raise _comment_not_found(comment_id)
+    attachment_id = new_short_hex_id()
     path = store.attachments_dir / f"{attachment_id}.{ext}"
     path.write_bytes(data)
     attachment = AttachmentOut(

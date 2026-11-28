@@ -8,6 +8,7 @@
 		type PlaylistSet
 	} from '$lib/rb/api-playlist-sets';
 	import { pushToast } from '$lib/stores.svelte';
+	import { ojSetRequest } from '$lib/assistant/oj-set-request.svelte';
 	import { setRoutesViewEnabled } from '$lib/sets/routes-view-flag';
 	import type { BrowserRow } from './pane-contract.svelte';
 	import PlaylistSetTabsView from './PlaylistSetTabsView.svelte';
@@ -27,6 +28,14 @@
 
 	let sets: PlaylistSet[] = $state([]);
 	let selectedId = $state<number | null>(null);
+	// OJ3: a set OJ was asked to show is picked once this playlist's sets have loaded.
+	$effect(() => {
+		const wanted = ojSetRequest.current;
+		if (wanted === null || wanted.playlistId !== playlistId) return;
+		if (!sets.some((set) => set.id === wanted.setId)) return;
+		selectedId = wanted.setId;
+		ojSetRequest.current = null;
+	});
 	let mode: 'practice' | 'performance' = $state('practice');
 	let newName = $state('');
 	let creating = $state(false);

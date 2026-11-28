@@ -156,7 +156,8 @@ test('[if] a schema mismatch, a missing option or no render path passes unnamed 
 	const probe = join(tmpdir(), `echo-cli-${process.pid}-${Date.now()}`);
 	const unavail = runCli(['--out', probe]);
 	assert.equal(unavail.status, 2);
-	assert.match(unavail.stderr, /^\[UNAVAILABLE\].*#9774/);
+	// The #9774 harness and #9776 page schema are present; the required bridge is not.
+	assert.match(unavail.stderr, /^\[UNAVAILABLE\].*no harness adapter/);
 	assert.equal(existsSync(probe), false);
 	assert.equal(runCli([]).status, 1);
 });

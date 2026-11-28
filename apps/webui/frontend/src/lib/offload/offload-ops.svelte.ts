@@ -6,9 +6,11 @@
  * number shown is the engine's own (`GET /api/v1/offload/operations/{id}`),
  * polled while the operation runs; nothing is estimated.
  */
+import { OFFLOAD_NOT_SET_UP_REASON, OFFLOAD_SET_UP_WHERE } from './offload-reason';
 import { pushToast } from '../stores.svelte';
 import {
 	cancelOperation,
+	getOffloadConfig,
 	getOperation,
 	getTrackOffloadStates,
 	isFinished,
@@ -18,6 +20,7 @@ import {
 	operationLabel,
 	restorePlaylist,
 	restoreTracks,
+	type OffloadConfig,
 	type OffloadOperation,
 	type RestoreMode
 } from './api-offload';
@@ -33,7 +36,33 @@ class OffloadOps {
 	ops = $state<OffloadOperation[]>([]);
 	/** The download a deck is waiting on before it loads (the deck's bar). */
 	deckDownloads = $state<Partial<Record<DeckId, { stableId: string; op: OffloadOperation }>>>({});
+	/** `GET /offload/config`, read once per page; null until read, or when it could not be read. */
+	config = $state<OffloadConfig | null>(null);
+	#configLoad: Promise<OffloadConfig | null> | null = null;
 	#listeners = new Set<() => void>();
+
+	/**
+	 * Read whether cloud offload is set up, once per page: the credentials come
+	 * from the engine's environment, which cannot change while it runs. An
+	 * unreadable answer leaves the menu as it was (enabled) and is retried on
+	 * the next call, so a brief engine blip never disables offload.
+	 */
+	loadConfig(): Promise<OffloadConfig | null> {
+		this.#configLoad ??= getOffloadConfig().then(
+			(config) => (this.config = config),
+			(error) => {
+				console.warn('cloud offload: config unreadable, leaving the menu enabled', error);
+				this.#configLoad = null;
+				return null;
+			}
+		);
+		return this.#configLoad;
+	}
+
+	/** True only when the engine said offload is NOT set up; unknown reads as set up. */
+	get notSetUp(): boolean {
+		return this.config?.configured === false;
+	}
 
 	onFinished(listener: () => void): () => void {
 		this.#listeners.add(listener);
@@ -85,6 +114,15 @@ class OffloadOps {
 		start: () => Promise<OffloadOperation>,
 		quiet = false
 	): Promise<OffloadOperation | null> {
+		const config = await this.loadConfig();
+		if (config !== null && !config.configured) {
+			// Nothing is sent: the engine would answer 503 for the same reason.
+			pushToast(
+				`${OFFLOAD_NOT_SET_UP_REASON} (missing ${config.missing.join(', ')}). ${OFFLOAD_SET_UP_WHERE}.`,
+				'warn'
+			);
+			return null;
+		}
 		let op: OffloadOperation;
 		try {
 			op = await start();

@@ -45,13 +45,40 @@ def test_full_cube_assert_and_genres() -> None:
         )
 
 
+def test_missing_stem_raises_paired_deltas() -> None:
+    z = _zeros()
+    cube: dict[str, dict[str, dict[str, float]]] = {
+        "T1": {
+            "hdemucs_mmi": z.copy(),
+            "htdemucs": {k: v for k, v in z.items() if k != "vocals"},
+        },
+    }
+    flags = {"T1": {"stem_passed": {s: True for s in c.STEMS}}}
+    with pytest.raises(RuntimeError, match="cube hole"):
+        c.paired_deltas(cube, flags, models=("hdemucs_mmi", "htdemucs"))
+
+
+def test_missing_stem_raises_paired_deltas_by_genre() -> None:
+    z = _zeros()
+    cube: dict[str, dict[str, dict[str, float]]] = {
+        "T1": {
+            "hdemucs_mmi": z.copy(),
+            "htdemucs": {k: v for k, v in z.items() if k != "vocals"},
+        },
+    }
+    flags = {"T1": {"stem_passed": {s: True for s in c.STEMS}}}
+    tg = {"T1": "pop"}
+    with pytest.raises(RuntimeError, match="cube hole"):
+        c.paired_deltas_by_genre(cube, flags, tg, models=("hdemucs_mmi", "htdemucs"))
+
+
 def test_missing_cell_raises_paired_by_genre() -> None:
     cube: dict[str, dict[str, dict[str, float]]] = {
         "T1": {"hdemucs_mmi": {s: 0.0 for s in c.STEMS}, "htdemucs": {s: 0.0 for s in c.STEMS}},
     }
     flags = {"T1": {"stem_passed": {s: True for s in c.STEMS}}}
     tg = {"T1": "pop"}
-    with pytest.raises(RuntimeError, match="cube has a hole"):
+    with pytest.raises(RuntimeError, match="cube hole"):
         c.paired_deltas_by_genre(
             cube,
             flags,

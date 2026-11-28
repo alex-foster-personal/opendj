@@ -6,6 +6,7 @@ import type { DeckChannelNodes as _ChannelNodes } from '$lib/rb/deck-channel-gra
 import { createPresentedTransportTimeline, type PresentedTransportTimeline, type SlipAnchor, type SlipTempoBoundary } from '$lib/player/transport/presentation';
 import type { StemDeckState } from '$lib/rb/stem-types';
 import type { _ClockSegment } from '$lib/player/transport/schedule-math';
+export { createDeckReverseController } from '$lib/rb/deck-reverse'; // DECKUX-16907: re-exported so the engine's fan-out does not grow
 
 export interface DeckTransportClock {
 	source: 'paused_cursor' | 'audio_output';

@@ -6,10 +6,13 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import pytest
 
+from apps.audit.sync_diff import DiffRow, write_diff_csv
 from apps.sync.apply_ratings import _plan_rating_targets
+from apps.sync.diff_csv import load_diff_rows
 from apps.sync.djay_sync_service import unmatched_rating_rows
 from apps.sync.matcher import MatchedPair, MatchResult
 from apps.sync.ratings import compute_rating_diffs, unmatched_rating_diffs
@@ -100,3 +103,36 @@ def test_service_unmatched_rows_are_never_apply_targets() -> None:
     assert rows[0].rb_value == "4" and rows[0].djay_value == ""
     csv_rows = [{k: str(v) for k, v in asdict(r).items()} for r in rows]
     assert _plan_rating_targets(csv_rows, None) == ([], [])
+
+
+@pytest.mark.parametrize("prefer", ["rb", "djay"])
+def test_csv_report_with_unmatched_rows_plans_only_matched_targets(tmp_path: Path, prefer: str) -> None:
+    """[if] a CSV mixes report and matched rows [then] only matched rows plan, [else stop]."""
+    rows = [
+        *unmatched_rating_rows({"rb-only": 4}, {"djay-only": 3}, []),
+        DiffRow(
+            rb_content_id="rb-write",
+            djay_uuid="djay-write",
+            field="rating",
+            rb_value="0",
+            djay_value="5",
+            resolution="accept_djay",
+            action_hint="write djay -> RB",
+        ),
+        DiffRow(
+            rb_content_id="rb-djay-write",
+            djay_uuid="djay-write-2",
+            field="rating",
+            rb_value="2",
+            djay_value="0",
+            resolution="accept_rb",
+            action_hint="write RB -> djay",
+        ),
+    ]
+    path = tmp_path / "ratings-diff.csv"
+    write_diff_csv(rows, path)
+
+    targets_rb, targets_djay = _plan_rating_targets(load_diff_rows(path), None, prefer)
+
+    assert targets_rb == [("rb-write", 5)]
+    assert targets_djay == [("djay-write-2", 2)]

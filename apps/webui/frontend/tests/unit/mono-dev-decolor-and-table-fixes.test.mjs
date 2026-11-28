@@ -103,6 +103,7 @@ test('if the play-count header label is not centered then its icon sits off the 
 	const body = ruleBodies(TABLE, '.h-plays .th-label')[0];
 	assert.ok(body, 'expected a .h-plays .th-label rule');
 	assert.match(body, /justify-content:\s*center/);
+	assert.match(body, /padding:\s*0\s+2px/);
 });
 
 test('if mono-dev leaves status dots, rail icons, knob arcs, key ring or vocal bars colored then the skin is not monochrome', () => {

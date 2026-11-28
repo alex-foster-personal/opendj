@@ -1,7 +1,7 @@
 // requirement: EDGESAMP-14586, EDGESAMP-14600
 /**
  * Issue #10784 / #10785 (F21): the mock parity sweep. The rows that still differed from the
- * approved mock ((private path), variant D)
+ * approved mock (private-path-redacted, variant D)
  * at the head of the stack now render the mock's structure, labels and tokens.
  *
  * Regression lines:
@@ -100,16 +100,19 @@ test('the top tab no longer mounts the library compatible panel', () => {
 	assert.doesNotMatch(body, /compat-filter-panel|Compatible with master/);
 });
 
-test('the deck drag chip reads like the mock: deck loop, bars and the drag tag', () => {
-	/** [if] deck 2 has a 16 beat loop engaged in the desktop shell [then] the chip reads "Deck 2 loop . 4 bars" then the tag, [else stop]. */
+test('the deck drag chip reads the selected beat count and the drag tag', () => {
+	/** [if] a 16-beat loop is engaged [then] its chip reads 16 beats and the drag tag, [else stop]. */
 	const had = { window: globalThis.window, shell: globalThis.opendjShell };
 	globalThis.window = globalThis;
 	globalThis.opendjShell = { kind: 'electron' };
 	try {
 		const deck = { loop: { engaged: true, beat_length: 16 } };
 		const { body, css } = renderWith(ssr.DeckLoopDragHandle, { deck, deckId: 2 });
-		assert.match(body, /class="what[^"]*">Deck 2 loop \. 4 bars<\/span>/);
-		assert.match(body, /<\/span>\s*<span class="tag[^"]*">drag to an edge<\/span>/);
+		assert.match(body, /class="what[^"]*">Deck 2 loop \. 16 beats<\/span>/);
+		assert.match(
+			body.replace(/<!--[\s\S]*?-->/g, ''),
+			/<\/span>\s*<span class="tag[^"]*">drag to an edge<\/span>/
+		);
 		rule(css, '\\.loop-drag', 'gap: ?8px');
 		rule(css, '\\.loop-drag', 'padding: ?6px 10px');
 		rule(css, '\\.loop-drag', 'border-radius: ?5px');

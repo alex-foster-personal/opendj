@@ -1,7 +1,8 @@
 """Single-pin archive and follow-on (#858), the two buttons a done pin carries.
 
-The bulk ``POST /feedback/archive`` empties the board; these move one completed
-pin or create a follow-on issue while preserving the parent.
+The bulk ``POST /feedback/archive`` empties the board; these move ONE pin, which
+is what the maintainer asked for: "see it was fixed and either archive it or open a
+follow-on issue if more work is needed".
 
 [if] Archive is pressed on a fixed/merged pin [then] it leaves comments.json and
     lands in an archive file with its status, issue_url and agent_note intact
@@ -67,7 +68,7 @@ def test_archive_moves_one_pin_with_its_full_history(client: TestClient, tmp_pat
         f"/api/v1/feedback/comments/{pin['id']}",
         json={
             "status": "fixed",
-            "issue_url": "https://github.com/private_owner/music-dj-tools/issues/888",
+            "issue_url": "https://github.com/maintainer/music-dj-tools/issues/888",
             "agent_note": "Fixed in 0980e915 on branch af--pin-review-2sep.",
         },
     )
@@ -91,9 +92,7 @@ def test_archive_moves_one_pin_with_its_full_history(client: TestClient, tmp_pat
     assert archived[0]["created_at"] == pin["created_at"], "history, not a fresh record"
 
 
-def test_a_second_archive_joins_the_newest_file_rather_than_making_another(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_a_second_archive_joins_the_newest_file_rather_than_making_another(client: TestClient, tmp_path: Path) -> None:
     first = _create(client, "one")
     second = _create(client, "two")
     for pin in (first, second):
@@ -111,9 +110,7 @@ def test_a_second_archive_joins_the_newest_file_rather_than_making_another(
     assert _comments(tmp_path) == []
 
 
-def test_archiving_an_unknown_pin_is_404_and_writes_nothing(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_archiving_an_unknown_pin_is_404_and_writes_nothing(client: TestClient, tmp_path: Path) -> None:
     _create(client)
     before = (tmp_path / "feedback" / "comments.json").read_text()
     r = client.post("/api/v1/feedback/comments/nope/archive")
@@ -123,9 +120,7 @@ def test_archiving_an_unknown_pin_is_404_and_writes_nothing(
 
 
 @pytest.mark.parametrize("status", ["open", "issued", "blocked"])
-def test_archiving_an_unfinished_pin_is_rejected(
-    client: TestClient, tmp_path: Path, status: str
-) -> None:
+def test_archiving_an_unfinished_pin_is_rejected(client: TestClient, tmp_path: Path, status: str) -> None:
     # This endpoint is agent-facing (AGENTS.md), so the "only done work is
     # archived" invariant has to hold here even though the widget already
     # hides the button before fixed/merged.
@@ -164,18 +159,13 @@ def test_patch_rejects_an_explicit_null_text(client: TestClient, tmp_path: Path)
     r = client.patch(f"/api/v1/feedback/comments/{pin['id']}", json={"text": None})
     assert r.status_code == 422
     assert _comments(tmp_path)[0]["text"] == "original text"
-    text_schema = client.get("/openapi.json").json()["components"]["schemas"]["CommentUpdateIn"][
-        "properties"
-    ]["text"]
+    text_schema = client.get("/openapi.json").json()["components"]["schemas"]["CommentUpdateIn"]["properties"]["text"]
     assert "anyOf" not in text_schema, (
-        "if text accepts null in OpenAPI then typed clients can send a request "
-        "the server cannot store - broken"
+        "if text accepts null in OpenAPI then typed clients can send a request the server cannot store - broken"
     )
 
 
-def test_concurrent_archive_of_different_pins_loses_nothing(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_concurrent_archive_of_different_pins_loses_nothing(client: TestClient, tmp_path: Path) -> None:
     # Two agents archiving two different DONE pins at close to the same
     # moment must not interleave their read/append/delete/save sequence and
     # silently drop one of them, even though both calls report success.
@@ -193,24 +183,20 @@ def test_concurrent_archive_of_different_pins_loses_nothing(
 
     assert codes == [200] * len(pins)
     assert _comments(tmp_path) == [], "every archived pin must leave the live board"
-    archived_texts = {
-        c["text"] for f in _archives(tmp_path) for c in json.loads(f.read_text())["comments"]
-    }
+    archived_texts = {c["text"] for f in _archives(tmp_path) for c in json.loads(f.read_text())["comments"]}
     assert archived_texts == {f"pin {i}" for i in range(len(pins))}, (
         "a lost interleave would drop one pin's write even though its request returned 200"
     )
 
 
 # ----- follow-on ----------------------------------------------------------
-def test_follow_on_makes_a_new_open_pin_at_the_same_anchor(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_follow_on_makes_a_new_open_pin_at_the_same_anchor(client: TestClient, tmp_path: Path) -> None:
     parent = _create(client, "jump to master button misaligned")
     client.patch(
         f"/api/v1/feedback/comments/{parent['id']}",
         json={
             "status": "merged",
-            "issue_url": "https://github.com/private_owner/music-dj-tools/issues/888",
+            "issue_url": "https://github.com/maintainer/music-dj-tools/issues/888",
         },
     )
 
@@ -226,7 +212,7 @@ def test_follow_on_makes_a_new_open_pin_at_the_same_anchor(
         parent["page"],
     )
     assert child["text"].startswith(
-        "Follow-on to https://github.com/private_owner/music-dj-tools/issues/888:"
+        "Follow-on to https://github.com/maintainer/music-dj-tools/issues/888:"
     ), "a follow-on that does not name its parent is an orphan - broken"
     assert child["status"] == "open"
 
@@ -248,9 +234,7 @@ def test_follow_on_falls_back_to_the_pin_id_and_carries_any_extra_text(
 
 
 @pytest.mark.parametrize("status", ["open", "issued", "blocked"])
-def test_follow_on_of_an_unfinished_pin_is_rejected(
-    client: TestClient, tmp_path: Path, status: str
-) -> None:
+def test_follow_on_of_an_unfinished_pin_is_rejected(client: TestClient, tmp_path: Path, status: str) -> None:
     # The widget only offers Follow-on once a pin is fixed/merged, but this
     # endpoint is agent-facing (AGENTS.md) too, so the same invariant has to
     # be enforced here or an API caller can fork work still in flight.
@@ -273,9 +257,7 @@ def test_follow_on_of_an_unknown_pin_is_404(client: TestClient) -> None:
 
 
 # ----- the bulk archive still works, and keeps live pin status ------------
-def test_bulk_archive_marks_each_pin_harvested_and_keeps_it_on_the_board(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_bulk_archive_marks_each_pin_harvested_and_keeps_it_on_the_board(client: TestClient, tmp_path: Path) -> None:
     # FB-06 (amended) / FB-18b, issue #3981: the harvest snapshot carries the pin,
     # and the live pin stays in comments.json with operator status unchanged;
     # only the explicit per-pin archive removes one from the canvas.

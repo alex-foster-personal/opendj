@@ -1,7 +1,7 @@
 """Persistent contract for WORD-level karaoke timings (artifact kind
 ``karaoke_words``).
 
-Entries live at ``(private path)/{stable_id}.json``. This module is
+Entries live at ``private-path-redacted/{stable_id}.json``. This module is
 the deliberate sibling of :mod:`apps.lyrics.cache`, which holds LINE-level
 lyrics and carries no word timestamps by design: neither file widens into the
 other (operational-plan D13.2).

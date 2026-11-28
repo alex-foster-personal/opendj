@@ -3,7 +3,7 @@
 Mini-PRD
 ========
 
-Public NI Stems layout (see (private path), "Two layouts, no fake controls"):
+Public NI Stems layout (see docs/prd/stems.md, "Two layouts, no fake controls"):
 track 0 is a stereo master mix for plain players; tracks 1-4 are the four stems
 in fixed container order ``drums``, ``bass``, ``other``, ``vocals`` (Mixxx and
 the NI Stems ecosystem use this ordering).

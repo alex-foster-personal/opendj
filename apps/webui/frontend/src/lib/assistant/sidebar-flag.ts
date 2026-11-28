@@ -1,5 +1,5 @@
 /** AISIDE-7892j: the agent sidebar ships behind the `assistant.sidebar` build flag,
- *  default OFF. It shows only when the daemon DECLARES the flag on; while the
+ *  default ON since WEBUI-16290, kept as a kill switch. It shows only when the daemon DECLARES the flag on; while the
  *  flags are unread, or the daemon is older and does not declare it, there is
  *  no tab, no chord and no hotkeys row. */
 import { buildFlags } from '$lib/api/store-build.svelte';

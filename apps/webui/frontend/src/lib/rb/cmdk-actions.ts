@@ -180,6 +180,22 @@ export function settingVerb(def: SettingDef, value: SettingValue, tokens: readon
 	return 'Enter to open';
 }
 
+/**
+ * The value Enter would write when a row is built for the list. Invalid stored values
+ * omit `next` so the row still appears; activation still refuses through `settingNextValue`.
+ */
+export function settingListedNext(
+	def: SettingDef,
+	value: SettingValue,
+	tokens: readonly string[]
+): SettingValue | null | undefined {
+	try {
+		return settingNextValue(def, value, tokens);
+	} catch {
+		return undefined;
+	}
+}
+
 /** The value Enter writes on a setting row; a link row writes nothing (null). */
 export function settingNextValue(def: SettingDef, value: SettingValue, tokens: readonly string[]): SettingValue | null {
 	// Like an enum row, a value that is not what the row holds throws rather than overwriting it with a guess (Sol P1, #6689).
@@ -346,20 +362,6 @@ export function actionRows(
 /** What picking an eject does: ask first on a playing deck, else run. */
 export function ejectAction(deck: { playing: boolean }, confirmed: boolean): 'ask' | 'run' {
 	return deck.playing && !confirmed ? 'ask' : 'run';
-}
-
-/** The platform's quick-pick modifier: Cmd on macOS, Ctrl elsewhere. */
-export function quickPickModifier(platform: string): 'Meta' | 'Control' {
-	return /mac|iphone|ipad/i.test(platform) ? 'Meta' : 'Control';
-}
-
-/**
- * Whether the quick-pick modifier is still down on the chord that opened the bar: the
- * modifier's own keydown came while the bar was closed, so the numbers show from the
- * opening chord rather than only after the modifier is pressed again.
- */
-export function quickModifierHeld(event: { metaKey: boolean; ctrlKey: boolean }, modifier: 'Meta' | 'Control'): boolean {
-	return modifier === 'Meta' ? event.metaKey : event.ctrlKey;
 }
 
 /**

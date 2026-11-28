@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 485669,
+  "measured_with_pr": 486080,
+  "sha": "c90916c005",
+  "date": "Sat 21 Nov 2026",
+  "reason": "branch af--idd-762eb285-issue-11635-resolve-github-issue-11635-https-github grows the library surface; measured +411 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -39,7 +39,7 @@ So: no 3.10+/3.11+ runtime syntax, whatever ruff's ``target-version`` says.
 proposing; both carry a ``noqa`` and a reason. Annotations are exempt, because
 ``from __future__ import annotations`` defers them.
 
-Install and uninstall are documented in ``(private path)``.
+Install and uninstall are documented in ``private-path-redacted``.
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ from .probe_process_family import (
     process_table,
     suspected_orphans,
 )
+from .probe_retention import prune_old_daily_jsonl
 from .probe_trend_report import TrendReportError, report_red_trend
 from .probe_types import (
     DEFAULT_BUNDLE_IDS,
@@ -336,6 +337,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--max-log-mb", type=float, default=DEFAULT_LOG_CAP_BYTES / MIB)
     parser.add_argument(
+        "--retention-apply",
+        action="store_true",
+        help="move daily JSONL older than 14 days to the Trash at each rotation; "
+        "without it (or MDT_AGE_RETENTION=apply) retention only logs what it would move",
+    )
+    parser.add_argument(
         "--max-samples",
         type=int,
         default=0,
@@ -492,6 +499,7 @@ def _run_sampling_loop(probe: OpenDJProbe, args: argparse.Namespace) -> int:
     sample_count = 0
     next_deep = time.monotonic()
     cap_bytes = int(args.max_log_mb * MIB)
+    current_day: Path | None = None
     try:
         while True:
             started = time.monotonic()
@@ -500,6 +508,10 @@ def _run_sampling_loop(probe: OpenDJProbe, args: argparse.Namespace) -> int:
             if deep:
                 next_deep = started + args.deep_every
             path, stored = append_bounded_jsonl(args.output_dir, record, cap_bytes)
+            if path != current_day:
+                # A new daily file is the rotation: age out old days (issue #14919).
+                prune_old_daily_jsonl(args.output_dir, apply=args.retention_apply or None)
+                current_day = path
             _print_loop_line(record, path, stored)
             sample_count += 1
             if args.max_samples > 0 and sample_count >= args.max_samples:

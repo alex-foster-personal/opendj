@@ -41,6 +41,7 @@ from tests.webui.sql_trace import SqlTrace, trace_sqlite
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: ``apps.webui.server.path_availability_refresh``'s worker thread name.
 REFRESH_THREAD = "path-availability-refresh"
+#: Issue #11328: both workers yield while :mod:`apps.shared.listing_contention` is held.
 
 
 # -----

@@ -69,8 +69,7 @@ export function applyLevelCalibration(
 	// severe master attenuation. `playing` is the only signal that says the
 	// level means something right now.
 	if (!_sources.playingOf(deck)) return refused;
-	// R and M capture the post-channel-fader level the bar draws (`db`, pin
-	// 3dc62dbb909c); the clip pip alone uses post-crossfader heard peaks.
+	// R captures the heard level the bar draws; M captures the post-fader tap.
 	const db = calibrationCaptureDb(kind, _sources.readingOf(deck));
 	// Belt and braces: a playing deck can still sit at the floor (silence in
 	// the track, or a graph not yet producing), and a -60 dBFS ceiling is a

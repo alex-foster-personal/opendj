@@ -28,6 +28,7 @@
  */
 
 import { API_BASE } from './base';
+import { noteEngineAnswered } from './engine-heard';
 import { detectSurface, type ShellScope } from '$lib/rb/usage-heartbeat';
 
 export const EVENTS_PATH = '/api/v1/events';
@@ -42,6 +43,8 @@ export const TOPIC_ANALYSIS_CHANGED = 'analysis.changed';
 export const TOPIC_JOBS_UPDATED = 'jobs.updated';
 export const TOPIC_HEALTH_CHANGED = 'health.changed';
 export const TOPIC_SHELL_QUIT = 'shell.quit';
+/** LINK-118: Carabiner reported a Link session tempo or timeline move; re-read GET /link/clock. */
+export const TOPIC_LINK_CHANGED = 'link.changed';
 /** Desktop shell -> engine: confirms a shell.quit frame was received (issue #6262). */
 export const TOPIC_SHELL_QUIT_ACK = 'shell.quit.ack';
 
@@ -540,6 +543,8 @@ function _open(): void {
 	};
 	socket.onmessage = (event) => {
 		if (_socket !== socket) return;
+		// HEALTH-16486: a frame is the engine answering, on a socket outside the HTTP pool.
+		noteEngineAnswered(Date.now());
 		_onFrame(event.data);
 	};
 	socket.onerror = () => {

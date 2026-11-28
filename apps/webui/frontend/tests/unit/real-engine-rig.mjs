@@ -25,6 +25,10 @@
  * import with the engine, see background-shed-jobs.test.mjs), so the rig
  * installs the same shape over the real ScopedCommandScheduler.
  *
+ * A track spec can also give its own length (`seconds`, default 4) and its own
+ * grid, so position tests can check against known beat times: `beatTimeMs` and
+ * `barTimeMs` read the same beats /anlz serves.
+ *
  * The STEM-39 file keeps its inline copy for now: it belongs to PR #4756, which
  * this work is stacked on, and moving its scaffolding from under an open pull
  * request would only manufacture a conflict.
@@ -41,8 +45,8 @@ export const SAMPLE_RATE_HZ = 48_000;
 // The fake decodeAudioData derives the frame count from byteLength / 4, so the
 // mix and every stem part are the same length: the real alignment check passes
 // for the reason it passes in the app (same frames, same rate).
+/** A track's length when its spec gives no `seconds`. */
 export const TRACK_SECONDS = 4;
-const AUDIO_BYTES = SAMPLE_RATE_HZ * 4 * TRACK_SECONDS;
 // What getOutputTimestamp reports behind the render clock: the device latency
 // the presentation clock exists to honor.
 const OUTPUT_LAG_S = 0.032;
@@ -117,11 +121,87 @@ function makeGate(initiallyHeld) {
 	};
 }
 
-/** A track with a real grid (the default), so the deferred beatgrid upgrade has
+// ---- track spec
+
+const DEFAULT_BPM = 120;
+const DEFAULT_BEATS_PER_BAR = 4;
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+/** Frames the fake decode yields for a spec: `seconds` (default TRACK_SECONDS) at SAMPLE_RATE_HZ. */
+function trackFrames(spec) {
+	const seconds = spec.seconds ?? TRACK_SECONDS;
+	if (!(isNumber(seconds) && seconds > 0)) {
+		throw new Error(`real-engine-rig: seconds must be a positive number, got ${seconds}`);
+	}
+	return Math.round(seconds * SAMPLE_RATE_HZ);
+}
+
+/** Bytes of the fake audio and of every stem part: 4 bytes per frame, which decodeAudioData reads back. */
+const trackBytes = (spec) => trackFrames(spec) * 4;
+
+/** Evenly spaced beats from `bar1_s`, every one before the end of the track. */
+function evenBeats(seconds, bpm, bar1_s, beatsPerBar) {
+	const spacing_s = 60 / bpm;
+	const count = Math.max(0, Math.ceil((seconds - bar1_s) / spacing_s));
+	return Array.from({ length: count }, (_unused, i) => ({ n: (i % beatsPerBar) + 1, bpm, t: bar1_s + i * spacing_s }))
+		.filter((beat) => beat.t < seconds);
+}
+
+/**
+ * The beats /anlz serves for a spec, `{ n, bpm, t }` with `t` in seconds.
+ * `'real'` (default): 120 BPM from t = 0. `'none'`: no beats.
+ * `{ bpm, bar1_ms = 0, beats_per_bar = 4 }`: evenly spaced from bar1_ms.
+ * `{ beats }`: served verbatim. Anything else throws.
+ */
+function gridBeats(spec) {
+	const seconds = trackFrames(spec) / SAMPLE_RATE_HZ;
+	const grid = spec.grid ?? 'real';
+	if (grid === 'real') return evenBeats(seconds, DEFAULT_BPM, 0, DEFAULT_BEATS_PER_BAR);
+	if (grid === 'none') return [];
+	if (typeof grid === 'object' && grid !== null && 'beats' in grid) {
+		const valid =
+			Array.isArray(grid.beats) &&
+			grid.beats.length > 0 &&
+			grid.beats.every((beat) => isNumber(beat?.n) && isNumber(beat?.bpm) && isNumber(beat?.t));
+		if (!valid) throw new Error('real-engine-rig: grid.beats must be a non-empty array of { n, bpm, t } numbers');
+		return grid.beats.map((beat) => ({ n: beat.n, bpm: beat.bpm, t: beat.t }));
+	}
+	if (typeof grid === 'object' && grid !== null && 'bpm' in grid) {
+		const { bpm, bar1_ms = 0, beats_per_bar = DEFAULT_BEATS_PER_BAR } = grid;
+		if (!(isNumber(bpm) && bpm > 0)) throw new Error(`real-engine-rig: grid.bpm must be a positive number, got ${bpm}`);
+		if (!(isNumber(bar1_ms) && bar1_ms >= 0)) throw new Error(`real-engine-rig: grid.bar1_ms must be >= 0, got ${bar1_ms}`);
+		if (!(Number.isInteger(beats_per_bar) && beats_per_bar >= 1)) {
+			throw new Error(`real-engine-rig: grid.beats_per_bar must be an integer >= 1, got ${beats_per_bar}`);
+		}
+		return evenBeats(seconds, bpm, bar1_ms / 1000, beats_per_bar);
+	}
+	throw new Error(`real-engine-rig: unknown grid ${JSON.stringify(grid)}`);
+}
+
+/** Pick `items[index]` for an integer index in range, or throw naming `what`. */
+function pickIndexed(items, index, what) {
+	if (!(Number.isInteger(index) && index >= 0 && index < items.length)) {
+		throw new Error(`real-engine-rig: ${what} ${index} is out of range (the grid has ${items.length})`);
+	}
+	return items[index];
+}
+
+/** Time in ms of beat `beatIndex` (0-based: beat 0 is the first grid beat) of a track spec's grid. */
+export function beatTimeMs(spec, beatIndex) {
+	return pickIndexed(gridBeats(spec), beatIndex, 'beat index').t * 1000;
+}
+
+/** Time in ms of bar `barIndex` (1-based, as in `bar1_ms`: bar 1 starts on the first downbeat, n === 1). */
+export function barTimeMs(spec, barIndex) {
+	const downbeats = gridBeats(spec).filter((beat) => beat.n === 1);
+	return pickIndexed(downbeats, barIndex - 1, 'bar index (1-based) minus one').t * 1000;
+}
+
+/** A track with a grid (the default is 'real'), so the deferred beatgrid upgrade has
  * nothing to fetch and the only background work after `load` is the stem upgrade. */
-function griddedAnlz(sid) {
+function griddedAnlz(sid, spec) {
 	const bands = { length: 0, low: [], mid: [], high: [] };
-	const beats = Array.from({ length: TRACK_SECONDS * 2 }, (_unused, i) => ({ n: (i % 4) + 1, bpm: 120, t: i * 0.5 }));
+	const beats = gridBeats(spec);
 	return {
 		stable_id: sid,
 		points: 38_400,
@@ -157,7 +237,7 @@ function gridlessAnlz(sid) {
 /** A captured body re-addressed to `sid`: only the id differs from the real bytes. */
 const capturedFor = (capture, sid) => json({ ...capture.body, stable_id: sid }, capture.status);
 
-function stemManifest(sid) {
+function stemManifest(sid, spec) {
 	return {
 		schema: 1,
 		stable_id: sid,
@@ -165,7 +245,7 @@ function stemManifest(sid) {
 		model: 'hdemucs_mmi',
 		layout: 'demucs4',
 		sample_rate_hz: SAMPLE_RATE_HZ,
-		frame_count: AUDIO_BYTES / 4,
+		frame_count: trackFrames(spec),
 		channel_count: 2,
 		parts: {
 			vocals: { media_type: 'audio/mpeg' },
@@ -179,21 +259,27 @@ function stemManifest(sid) {
 /**
  * Stand up the platform and import a fresh copy of the engine.
  *
- * `tracks` maps a 40-hex stable id to `{ title, audio, listed_duration_ms, grid, fallback }`.
+ * `tracks` maps a 40-hex stable id to `{ title, audio, listed_duration_ms, seconds, grid, fallback }`.
  * `audio` is `'ok'` (default) or `'fail'` (the audio endpoint answers 500).
- * `grid` is `'real'` (default) or `'none'` (a locally imported file: /anlz has
- * no grid, so `load` starts the beatgrid fallback upgrade). `fallback` is what
+ * `seconds` is the decoded length (default TRACK_SECONDS): the audio bytes, the
+ * stem parts and the stem manifest `frame_count` all follow it.
+ * `grid` is `'real'` (default: 120 BPM from t = 0), `'none'` (a locally imported
+ * file: /anlz has no grid, so `load` starts the beatgrid fallback upgrade),
+ * `{ bpm, bar1_ms?, beats_per_bar? }` (evenly spaced from bar1_ms, default 0 and 4)
+ * or `{ beats: [{ n, bpm, t }] }` (served verbatim, t in seconds). A bad spec
+ * throws here, at rig start. `fallback` is what
  * /beatgrid-fallback answers for it: `'ok'` (default, the captured analysis
  * grid) or `'missing'` (the captured 404: no analysis yet).
  * `listed_duration_ms` is the library's listed length, when a test needs it to
- * differ from the 4 s that is actually decoded. Every track has a ready demucs4
+ * differ from the length that is actually decoded. Every track has a ready demucs4
  * stem bundle whose four part downloads are HELD until the test calls
  * `stemParts(sid).release()`, so the stem decode finishes on cue.
  *
  * @param {string} bundleText from bundleRealEngine()
- * @param {{ tracks: Record<string, { title: string, audio?: 'ok' | 'fail', listed_duration_ms?: number, grid?: 'real' | 'none', fallback?: 'ok' | 'missing' }> }} options
+ * @param {{ tracks: Record<string, { title: string, audio?: 'ok' | 'fail', listed_duration_ms?: number, seconds?: number, grid?: 'real' | 'none' | { bpm: number, bar1_ms?: number, beats_per_bar?: number } | { beats: Array<{ n: number, bpm: number, t: number }> }, fallback?: 'ok' | 'missing' }> }} options
  */
 export async function startRealEngine(bundleText, { tracks }) {
+	for (const track of Object.values(tracks)) gridBeats(track);
 	/** Render-clock seconds; the test is the only thing that advances it. */
 	let contextNowSec = 1;
 	/** requestAnimationFrame callbacks waiting for the next stepped frame. */
@@ -335,6 +421,10 @@ export async function startRealEngine(bundleText, { tracks }) {
 			createBuffer(_channels, length) {
 				return fakePcmBuffer(length);
 			}
+			// DECKUX-16907: REV plays a reversed copy of the mix through a buffer source.
+			createBufferSource() {
+				return { ...this.#node(), buffer: null, playbackRate: makeAudioParam(1), start() {}, stop() {}, onended: null };
+			}
 			async decodeAudioData(bytes) {
 				return fakePcmBuffer(Math.max(1, Math.floor((bytes.byteLength ?? 0) / 4)));
 			}
@@ -358,7 +448,7 @@ export async function startRealEngine(bundleText, { tracks }) {
 		const sid = match[1];
 		const rest = match[2] ?? '';
 		const track = trackOf(sid);
-		if (rest === '/anlz') return json(track.grid === 'none' ? gridlessAnlz(sid) : griddedAnlz(sid));
+		if (rest === '/anlz') return json(track.grid === 'none' ? gridlessAnlz(sid) : griddedAnlz(sid, track));
 		if (rest === '/rb-meta') {
 			track.rbMetaRequested += 1;
 			return capturedFor(CAPTURED.rb_meta_ok, sid);
@@ -378,13 +468,13 @@ export async function startRealEngine(bundleText, { tracks }) {
 			if (track.audio === 'fail') {
 				return json({ detail: { code: 'AUDIO_FILE_MISSING', message: 'the audio file is not on this machine (test)' } }, 500);
 			}
-			return new Response(new Uint8Array(AUDIO_BYTES));
+			return new Response(new Uint8Array(trackBytes(track)));
 		}
-		if (rest === '/stems') return json(stemManifest(sid));
+		if (rest === '/stems') return json(stemManifest(sid, track));
 		if (rest.startsWith('/stems/')) {
 			track.stemPartsRequested += 1;
 			await track.stemGate.wait();
-			return new Response(new Uint8Array(AUDIO_BYTES));
+			return new Response(new Uint8Array(trackBytes(track)));
 		}
 		if (rest === '') {
 			const listed = track.listed_duration_ms === undefined ? {} : { duration_ms: track.listed_duration_ms };

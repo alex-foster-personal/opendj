@@ -121,12 +121,14 @@ def run(tokens: Sequence[str], *, as_json: bool, state_db: Path | None) -> int:
         "playlists": export.playlist_count,
         "skipped_no_location": export.skipped_no_location,
         "skipped_streaming": export.skipped_streaming,
+        "skipped_orphaned_sets": export.skipped_orphaned_sets,
     }
     if as_json:
         print(json.dumps(summary, indent=2, sort_keys=True))
     else:
         print(
             f"wrote {export.track_count} tracks, {export.playlist_count} playlists to {out} "
-            f"(skipped: {export.skipped_no_location} without a file, {export.skipped_streaming} streaming)"
+            f"(skipped: {export.skipped_no_location} without a file, {export.skipped_streaming} streaming, "
+            f"{export.skipped_orphaned_sets} orphaned sets)"
         )
     return EXIT_CONFIRMED

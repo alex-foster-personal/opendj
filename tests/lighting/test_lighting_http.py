@@ -81,7 +81,27 @@ def _app(
     app.state.feature_flags = load_flags(flag_dir)
     bind_lighting_runtime(app, runtime)
     app.include_router(router, prefix="/api/v1")
+
+    @app.post("/_test/lighting/burst")
+    async def burst(count: int, *, pad: int = 0) -> dict[str, int]:
+        bound = bind_lighting_runtime(app)
+        padding = "x" * pad
+        for index in range(count):
+            body: dict[str, Any] = {"type": "test_pulse", "index": index}
+            if pad > 0:
+                body["pad"] = padding
+            bound.hub.publish(body)
+        return {"published": count}
+
     return app, runtime
+
+
+def _close_code(ws: Any, *, attempts: int = QUEUE_SIZE + 40) -> int | None:
+    for _ in range(attempts):
+        frame = ws.receive()
+        if frame["type"] == "websocket.close":
+            return int(frame["code"])
+    return None
 
 
 def _drain(ws: Any) -> tuple[list[dict[str, Any]], int | None]:
@@ -217,7 +237,57 @@ def test_crossing_a_section_boundary_gives_one_section_change(tmp_path: Path) ->
     assert weights[0]["weights"] == {"1": 1.0}
 
 
+@pytest.mark.requirement("TESTINFRA-14123")
 @pytest.mark.timeout(20)
+def test_slow_consumer_socket_closes_with_1013(tmp_path: Path) -> None:
+    """[if] a subscriber stops reading until its queue overflows [then] the socket closes 1013."""
+    app, _runtime = _app(tmp_path, flag_on=True)
+    burst_n = QUEUE_SIZE + 8
+    with TestClient(app) as client, client.websocket_connect("/api/v1/lighting/events") as ws:
+        client.post("/_test/lighting/burst", params={"count": burst_n})
+        code = _close_code(ws)
+    assert code == SLOW_CONSUMER_CODE
+
+
+@pytest.mark.requirement("TESTINFRA-14123")
+def test_disconnect_detaches_subscriber_from_hub(tmp_path: Path) -> None:
+    """[if] the events socket disconnects cleanly [then] the hub subscriber count returns to zero."""
+    app, runtime = _app(tmp_path, flag_on=True)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/v1/lighting/events") as _ws:
+            assert runtime.hub.subscriber_count == 1
+    assert runtime.hub.subscriber_count == 0
+
+
+@pytest.mark.requirement("TESTINFRA-14123")
+@pytest.mark.timeout(20)
+def test_fast_subscriber_keeps_ordered_events_when_peer_overflows(tmp_path: Path) -> None:
+    """[if] one peer stops reading until overflow [then] the other still gets ordered events."""
+    app, runtime = _app(tmp_path, flag_on=True)
+    published = QUEUE_SIZE + 8
+    batch = 32
+    fast_messages: list[dict[str, Any]] = []
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/v1/lighting/events") as ws_slow:
+            with client.websocket_connect("/api/v1/lighting/events") as ws_fast:
+                remaining = published
+                while remaining > 0:
+                    chunk = min(batch, remaining)
+                    client.post("/_test/lighting/burst", params={"count": chunk})
+                    for _ in range(chunk):
+                        fast_messages.append(ws_fast.receive_json())
+                    remaining -= chunk
+                assert sum(1 for sub in runtime.hub._subscribers if sub.overflow.is_set()) == 0
+                client.post("/_test/lighting/burst", params={"count": published})
+                assert sum(1 for sub in runtime.hub._subscribers if sub.overflow.is_set()) >= 1
+                assert _close_code(ws_slow) == SLOW_CONSUMER_CODE
+                subs = [sub for sub in runtime.hub._subscribers if not sub.overflow.is_set()]
+                if subs:
+                    tail = [ws_fast.receive_json() for _ in range(published)]
+                    assert [row["seq"] for row in tail] == list(range(published + 1, 2 * published + 1))
+    assert [row["seq"] for row in fast_messages] == list(range(1, published + 1))
+
+
 def test_two_clients_receive_the_same_sequence(tmp_path: Path) -> None:
     """[if] two clients connect [then] both get the same beat sequence."""
     frames = _bar_frames()

@@ -4,7 +4,7 @@
 turns each run's jobs into `ShardRow`s. It decides what a job's outcome is (green, red,
 infra, dropped, ours, pending), which vendor shards a gate-passed run owed, and counts every
 owed shard GitHub never created as a lost job. Decision record:
-(private path).
+private-path-redacted.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ BASELINE_SIDE = "self-hosted"
 GATE_JOB = "canary: budget gate"
 # The annotation a passing budget gate leaves on its own job, naming the vendors whose shards
 # the run owes (scripts/runner_canary_budget.py GateDecision.planned_vendors_notice; the two
-# spellings are pinned equal by (private path)).
+# spellings are pinned equal by private-path-redacted).
 PLANNED_VENDORS_TITLE = "runner-canary planned vendors"
 #: The annotation GitHub writes for a failed run step, carrying its exit code. The pytest
 #: step exits with pytest's own code (ci.yml and the canary share it), so only 1, pytest's

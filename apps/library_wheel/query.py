@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.shared.state import play_log
+from apps.shared.state.user_values import user_values_for
 
 from .contract import AXES, AxisInfo, LibraryWheelError
 from .genre_families import simple_genre_family
@@ -56,12 +57,18 @@ def _chunked(seq: list[str], size: int = _SQL_CHUNK) -> list[list[str]]:
     return [seq[i : i + size] for i in range(0, len(seq), size)]
 
 
-def _decode_field_json(value_json: str | None) -> str | None:
+def _loads_json(value_json: str | None) -> Any | None:
     if not value_json:
         return None
     try:
-        decoded = json.loads(value_json)
+        return json.loads(value_json)
     except (json.JSONDecodeError, TypeError):
+        return None
+
+
+def _decode_field_json(value_json: str | None) -> str | None:
+    decoded = _loads_json(value_json)
+    if decoded is None:
         return None
     if isinstance(decoded, str):
         stripped = decoded.strip()
@@ -70,11 +77,8 @@ def _decode_field_json(value_json: str | None) -> str | None:
 
 
 def _artist_of(artists_json: str | None) -> str | None:
-    if not artists_json:
-        return None
-    try:
-        decoded = json.loads(artists_json)
-    except (json.JSONDecodeError, TypeError):
+    decoded = _loads_json(artists_json)
+    if decoded is None:
         return None
     if isinstance(decoded, list):
         joined = ", ".join(str(a) for a in decoded if a)
@@ -86,11 +90,14 @@ def _artist_of(artists_json: str | None) -> str | None:
 
 def _load_tracks(state: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     rows = state.execute("SELECT stable_id, title, artists_json FROM tracks WHERE deleted_at IS NULL").fetchall()
+    overrides = user_values_for(state, [str(row["stable_id"]) for row in rows])
     return {
         str(row["stable_id"]): {
             "stable_id": str(row["stable_id"]),
-            "title": row["title"],
-            "artist": _artist_of(row["artists_json"]),
+            "title": overrides.get(str(row["stable_id"]), {}).get("title", row["title"]),
+            "artist": _artist_of(json.dumps(overrides[str(row["stable_id"])]["artist"]))
+            if "artist" in overrides.get(str(row["stable_id"]), {})
+            else _artist_of(row["artists_json"]),
         }
         for row in rows
     }
@@ -104,9 +111,7 @@ def _load_vendor_ids(state: sqlite3.Connection) -> dict[str, str]:
 
 
 def _load_local_genres(state: sqlite3.Connection) -> dict[str, str]:
-    rows = state.execute(
-        "SELECT stable_id, value_json FROM track_fields WHERE field_name = 'genre' AND deleted_at IS NULL"
-    ).fetchall()
+    rows = state.execute("SELECT stable_id, value_json FROM track_effective WHERE field_name = 'genre'").fetchall()
     out: dict[str, str] = {}
     for row in rows:
         genre = _decode_field_json(row["value_json"])
@@ -155,6 +160,7 @@ class _LoadedLibrary:
     local_genre_by_stable_id: dict[str, str]
     # PLAYS-01: Open DJ's own plays, added to DJPlayCount.
     own_plays_by_stable_id: dict[str, int]
+    user_genres: dict[str, str]
 
 
 def _load_library(state_db: Path, master_db: Path) -> _LoadedLibrary:
@@ -164,6 +170,9 @@ def _load_library(state_db: Path, master_db: Path) -> _LoadedLibrary:
         vendor_id_by_stable_id = _load_vendor_ids(state)
         playlist_count_by_stable_id = _load_playlist_counts(state)
         local_genre_by_stable_id = _load_local_genres(state)
+        user_genres = {
+            sid: values["genre"] for sid, values in user_values_for(state, list(tracks)).items() if "genre" in values
+        }
         own_plays = {sid: plays.count for sid, plays in play_log.bulk_own_plays(state, list(tracks)).items()}
     except sqlite3.Error as exc:
         raise LibraryWheelError(f"state.db query failed: {exc}") from exc
@@ -187,6 +196,7 @@ def _load_library(state_db: Path, master_db: Path) -> _LoadedLibrary:
         genre_and_plays=genre_and_plays,
         local_genre_by_stable_id=local_genre_by_stable_id,
         own_plays_by_stable_id=own_plays,
+        user_genres=user_genres,
     )
 
 
@@ -211,6 +221,13 @@ def _resolve_genre(library: _LoadedLibrary, stable_id: str) -> tuple[str | None,
     own = library.own_plays_by_stable_id.get(stable_id, 0)
     vendor_id = library.vendor_id_by_stable_id.get(stable_id)
     content = library.genre_and_plays.get(vendor_id) if vendor_id is not None else None
+    override = library.user_genres.get(stable_id)
+    if override is not None:
+        return (
+            override,
+            (content[1] if content is not None else 0) + own,
+            "rekordbox" if content is not None else "local",
+        )
     if content is not None:
         # Live rekordbox content wins over any local track_fields genre.
         return content[0], content[1] + own, "rekordbox"

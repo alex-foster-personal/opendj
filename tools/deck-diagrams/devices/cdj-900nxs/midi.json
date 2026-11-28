@@ -1,0 +1,355 @@
+{
+  "source": "https://downloads.support.alphatheta.com/manuals/CDJ_900NXS_DRI1168_manual.pdf",
+  "archived": "source/CDJ_900NXS_DRI1168_manual.pdf",
+  "fetched": "Sat 21 Nov 2026",
+  "device": "CDJ-900NXS",
+  "channel_conventions": {
+    "channel_assignment": "Single player, configurable channel 1-16. All entries use channel 1 explicitly; choose the configured channel when using hardware.",
+    "status": "Bn is CC and 9n is note-on; n is the zero-based channel nibble, so ch=1 means B0/90. All note rows use data value 127 for press and 0 for release.",
+    "shift": "No SHIFT rows are documented in DRI1168 p. 36; all rows are base layer."
+  },
+  "controls": [
+    {
+      "name": "jog_touch_rotate",
+      "section": "jog",
+      "type": "cc",
+      "ch": 1,
+      "code": 16,
+      "layer": "base",
+      "notes": "[jog_wheel] Centered speed: 64 stopped; forward 65-127 for 0.06X-4X, reverse 63-0 for 0.06X-4X. Panel callout G / 42; MIDI table p. 36."
+    },
+    {
+      "name": "tempo_slider",
+      "section": "tempo",
+      "type": "cc",
+      "ch": 1,
+      "code": 29,
+      "layer": "base",
+      "notes": "[tempo_slider] Absolute 0-127, from minus to plus. Panel callout F / 41; MIDI table p. 36."
+    },
+    {
+      "name": "touch_release",
+      "section": "jog",
+      "type": "cc",
+      "ch": 1,
+      "code": 30,
+      "layer": "base",
+      "notes": "[touch_release] Absolute 0-127, left minimum to right maximum. Panel callout w / 32; MIDI table p. 36."
+    },
+    {
+      "name": "jog_ring",
+      "section": "jog",
+      "type": "cc",
+      "ch": 1,
+      "code": 48,
+      "layer": "base",
+      "notes": "[jog_wheel] Centered speed: 64 below 0.49X; forward 65-127 for 0.5X-4X, reverse 63-0 for 0.5X-4X. Panel callout G / 42; MIDI table p. 36."
+    },
+    {
+      "name": "browse_rotate",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 79,
+      "layer": "base",
+      "notes": "[browse_encoder] Relative steps: clockwise 1-30, counterclockwise 127-98; magnitude saturates at 30. Panel callout t / 29; MIDI table p. 36."
+    },
+    {
+      "name": "play_pause",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 0,
+      "layer": "base",
+      "notes": "[play_pause] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 1; MIDI table p. 36."
+    },
+    {
+      "name": "cue",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 1,
+      "layer": "base",
+      "notes": "[cue] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 2; MIDI table p. 36."
+    },
+    {
+      "name": "search_fwd",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 2,
+      "layer": "base",
+      "notes": "[search_fwd] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 3; MIDI table p. 36."
+    },
+    {
+      "name": "search_rev",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 3,
+      "layer": "base",
+      "notes": "[search_rev] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 3; MIDI table p. 36."
+    },
+    {
+      "name": "track_search_next",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 4,
+      "layer": "base",
+      "notes": "[track_search_next] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 4; MIDI table p. 36."
+    },
+    {
+      "name": "track_search_prev",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 5,
+      "layer": "base",
+      "notes": "[track_search_prev] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 4; MIDI table p. 36."
+    },
+    {
+      "name": "loop_in",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 6,
+      "layer": "base",
+      "notes": "[loop_in] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 8; MIDI table p. 36."
+    },
+    {
+      "name": "loop_out",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 7,
+      "layer": "base",
+      "notes": "[loop_out] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 9; MIDI table p. 36."
+    },
+    {
+      "name": "reloop_exit",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 8,
+      "layer": "base",
+      "notes": "[reloop_exit] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout a / 10; MIDI table p. 36."
+    },
+    {
+      "name": "quantize",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 9,
+      "layer": "base",
+      "notes": "[quantize] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout g / 16; MIDI table p. 36."
+    },
+    {
+      "name": "memory",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 10,
+      "layer": "base",
+      "notes": "[memory] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout z / 35; MIDI table p. 36."
+    },
+    {
+      "name": "call_next",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 11,
+      "layer": "base",
+      "notes": "[call_next] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout x / 33; MIDI table p. 36."
+    },
+    {
+      "name": "call_prev",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 12,
+      "layer": "base",
+      "notes": "[call_prev] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout x / 33; MIDI table p. 36."
+    },
+    {
+      "name": "delete",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 13,
+      "layer": "base",
+      "notes": "[delete] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout y / 34; MIDI table p. 36."
+    },
+    {
+      "name": "time_auto_cue",
+      "section": "display",
+      "type": "note",
+      "ch": 1,
+      "code": 14,
+      "layer": "base",
+      "notes": "[time_auto_cue] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout h / 17; MIDI table p. 36."
+    },
+    {
+      "name": "tempo_range",
+      "section": "tempo",
+      "type": "note",
+      "ch": 1,
+      "code": 16,
+      "layer": "base",
+      "notes": "[tempo_range] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout D / 39; MIDI table p. 36."
+    },
+    {
+      "name": "master_tempo",
+      "section": "tempo",
+      "type": "note",
+      "ch": 1,
+      "code": 17,
+      "layer": "base",
+      "notes": "[master_tempo] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout E / 40; MIDI table p. 36."
+    },
+    {
+      "name": "jog_mode",
+      "section": "jog",
+      "type": "note",
+      "ch": 1,
+      "code": 18,
+      "layer": "base",
+      "notes": "[jog_mode] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout A / 36; MIDI table p. 36."
+    },
+    {
+      "name": "master",
+      "section": "sync",
+      "type": "note",
+      "ch": 1,
+      "code": 30,
+      "layer": "base",
+      "notes": "[master] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout B / 37; MIDI table p. 36."
+    },
+    {
+      "name": "sync",
+      "section": "sync",
+      "type": "note",
+      "ch": 1,
+      "code": 31,
+      "layer": "base",
+      "notes": "[sync] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout C / 38; MIDI table p. 36."
+    },
+    {
+      "name": "jog_touch",
+      "section": "jog",
+      "type": "note",
+      "ch": 1,
+      "code": 32,
+      "layer": "base",
+      "notes": "[jog_wheel] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout G / 42; MIDI table p. 36."
+    },
+    {
+      "name": "reverse",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 33,
+      "layer": "base",
+      "notes": "[reverse] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 5; MIDI table p. 36."
+    },
+    {
+      "name": "beat_divide_3_4",
+      "section": "beat_divide",
+      "type": "note",
+      "ch": 1,
+      "code": 35,
+      "layer": "base",
+      "notes": "[beat_divide_3_4] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout c / 12; MIDI table p. 36."
+    },
+    {
+      "name": "beat_divide_1_3",
+      "section": "beat_divide",
+      "type": "note",
+      "ch": 1,
+      "code": 36,
+      "layer": "base",
+      "notes": "[beat_divide_1_3] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout c / 12; MIDI table p. 36."
+    },
+    {
+      "name": "beat_divide_1_2",
+      "section": "beat_divide",
+      "type": "note",
+      "ch": 1,
+      "code": 37,
+      "layer": "base",
+      "notes": "[beat_divide_1_2] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout c / 12; MIDI table p. 36."
+    },
+    {
+      "name": "beat_divide_1_4",
+      "section": "beat_divide",
+      "type": "note",
+      "ch": 1,
+      "code": 38,
+      "layer": "base",
+      "notes": "[beat_divide_1_4] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout c / 12; MIDI table p. 36."
+    },
+    {
+      "name": "beat_divide_1_8",
+      "section": "beat_divide",
+      "type": "note",
+      "ch": 1,
+      "code": 39,
+      "layer": "base",
+      "notes": "[beat_divide_1_8] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout c / 12; MIDI table p. 36."
+    },
+    {
+      "name": "four_beat_loop",
+      "section": "loop",
+      "type": "note",
+      "ch": 1,
+      "code": 42,
+      "layer": "base",
+      "notes": "[four_beat_loop] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 7; MIDI table p. 36."
+    },
+    {
+      "name": "slip",
+      "section": "transport",
+      "type": "note",
+      "ch": 1,
+      "code": 44,
+      "layer": "base",
+      "notes": "[slip] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout 6; MIDI table p. 36."
+    },
+    {
+      "name": "eject",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 47,
+      "layer": "base",
+      "notes": "[eject] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout v / 31; MIDI table p. 36."
+    },
+    {
+      "name": "tag_track",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 48,
+      "layer": "base",
+      "notes": "[tag_track] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout s / 28; MIDI table p. 36."
+    },
+    {
+      "name": "back",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 50,
+      "layer": "base",
+      "notes": "[back] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout r / 27; MIDI table p. 36."
+    },
+    {
+      "name": "browse_push",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 51,
+      "layer": "base",
+      "notes": "[browse_encoder] Note-on value 127 pressed, 0 released; status 9n for both. Panel callout t / 29; MIDI table p. 36."
+    }
+  ]
+}

@@ -308,6 +308,15 @@ def run(
     try:
         with httpx.Client(timeout=REQUEST_TIMEOUT_S) as client:
             response = client.request(parsed.method, url, headers=headers, content=body)
+    except httpx.ReadTimeout:
+        return _fail_structured(
+            as_json,
+            code="engine_timeout",
+            message=(
+                f"engine is running but did not answer {parsed.method} {parsed.path} within {REQUEST_TIMEOUT_S:g} s"
+            ),
+            exit_code=EXIT_FAILED,
+        )
     except (httpx.TransportError, httpx.TimeoutException) as error:
         if target.origin is not None:
             print(f"opendj api: {unreachable(target.origin, error)}", file=sys.stderr)

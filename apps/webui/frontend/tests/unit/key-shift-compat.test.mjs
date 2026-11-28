@@ -49,16 +49,19 @@ describe('compatibleKeyShift', () => {
 
 	it('an unshifted match always wins and carries shift 0', () => {
 		assert.deepEqual(camelot.compatibleKeyShift('8A', '8A', MASHUP, 3), { shift: 0, key: '8A' });
-		assert.deepEqual(camelot.compatibleKeyShift('9A', '8A', TRANSITION, 3), { shift: 0, key: '9A' });
+		assert.deepEqual(camelot.compatibleKeyShift('9A', '8A', TRANSITION, 3), {
+			shift: 0,
+			key: '9A'
+		});
 	});
 
 	it('Mashup is the exact key only: adjacent and relative keys do not match unshifted', () => {
 		assert.equal(camelot.compatibleKeyShift('9A', '8A', MASHUP, 0), null);
 		assert.equal(camelot.compatibleKeyShift('8B', '8A', MASHUP, 0), null);
-		assert.deepEqual(
-			camelot.compatibleKeyShift('8B', '8A', { ...MASHUP, relative: true }, 0),
-			{ shift: 0, key: '8B' }
-		);
+		assert.deepEqual(camelot.compatibleKeyShift('8B', '8A', { ...MASHUP, relative: true }, 0), {
+			shift: 0,
+			key: '8B'
+		});
 	});
 
 	it('the smallest shift wins, and up beats down at equal size', () => {
@@ -77,14 +80,23 @@ describe('compatibleKeyShift', () => {
 			}
 			if (m.shift < 0) {
 				const up = camelot.effectiveCamelotKey(k, -m.shift);
-				assert.equal(camelot.camelotRulesAllow('8A', up, DEFAULT_RULES), false, `${k}: up ${-m.shift} also matched; up must win the tie`);
+				assert.equal(
+					camelot.camelotRulesAllow('8A', up, DEFAULT_RULES),
+					false,
+					`${k}: up ${-m.shift} also matched; up must win the tie`
+				);
 			}
 		}
 		assert.deepEqual(camelot.compatibleShiftOrder(2), [0, 1, -1, 2, -2]);
 	});
 
 	it('with no shift, Transition equals the Camelot rule checkboxes (camelotRulesAllow) for every pair', () => {
-		for (const rules of [DEFAULT_RULES, ['same_key'], ['diagonal', 'energy_boost'], camelot.CAMELOT_RULE_IDS]) {
+		for (const rules of [
+			DEFAULT_RULES,
+			['same_key'],
+			['diagonal', 'energy_boost'],
+			camelot.CAMELOT_RULE_IDS
+		]) {
 			for (const a of KEYS) {
 				for (const b of KEYS) {
 					assert.equal(
@@ -98,8 +110,14 @@ describe('compatibleKeyShift', () => {
 	});
 
 	it('matches the counts the research note and Settings copy state (of 24 keys)', () => {
-		assert.deepEqual([0, 1, 2, 3].map((n) => matchCount(MASHUP, n)), [1, 3, 5, 7]);
-		assert.deepEqual([0, 1, 2, 3].map((n) => matchCount(TRANSITION, n)), [4, 11, 17, 19]);
+		assert.deepEqual(
+			[0, 1, 2, 3].map((n) => matchCount(MASHUP, n)),
+			[1, 3, 5, 7]
+		);
+		assert.deepEqual(
+			[0, 1, 2, 3].map((n) => matchCount(TRANSITION, n)),
+			[4, 11, 17, 19]
+		);
 	});
 
 	it('refuses an out-of-range shift max and returns null for unparseable keys', () => {
@@ -127,17 +145,33 @@ describe('filter wiring', () => {
 	it('isAppropriateNext follows the mode: 9A passes Transition and fails Mashup', () => {
 		const ref = { key: '8A', bpm: 124 };
 		assert.equal(filter.isAppropriateNext({ key: '9A', bpm: 124 }, ref, base()), true);
-		assert.equal(filter.isAppropriateNext({ key: '9A', bpm: 124 }, ref, { ...base(), mode: 'mashup' }), false);
-		assert.equal(filter.isAppropriateNext({ key: '3A', bpm: 124 }, ref, { ...base(), mode: 'mashup' }), true);
 		assert.equal(
-			filter.isAppropriateNext({ key: '3A', bpm: 124 }, ref, { ...base(), mode: 'mashup', key_shift_max: 0 }),
+			filter.isAppropriateNext({ key: '9A', bpm: 124 }, ref, { ...base(), mode: 'mashup' }),
+			false
+		);
+		assert.equal(
+			filter.isAppropriateNext({ key: '3A', bpm: 124 }, ref, { ...base(), mode: 'mashup' }),
+			true
+		);
+		assert.equal(
+			filter.isAppropriateNext({ key: '3A', bpm: 124 }, ref, {
+				...base(),
+				mode: 'mashup',
+				key_shift_max: 0
+			}),
 			false
 		);
 	});
 
 	it('the BPM window still applies to a shifted key match', () => {
 		const ref = { key: '8A', bpm: 124 };
-		const p = { ...base(), mode: 'mashup', bpm_enabled: true, bpm_window_bpm: 10, allow_half_double: false };
+		const p = {
+			...base(),
+			mode: 'mashup',
+			bpm_enabled: true,
+			bpm_window_bpm: 10,
+			allow_half_double: false
+		};
 		assert.equal(filter.isAppropriateNext({ key: '3A', bpm: 160 }, ref, p), false);
 	});
 
@@ -146,15 +180,29 @@ describe('filter wiring', () => {
 			prefs.validateCompatibleFilterPrefs({ mode: 'mashup', key_shift_max: 3 }, 'k'),
 			{ mode: 'mashup', key_shift_max: 3 }
 		);
-		assert.throws(() => prefs.validateCompatibleFilterPrefs({ mode: 'blend' }, 'k'), /compatible_filter.mode invalid/);
-		assert.throws(() => prefs.validateCompatibleFilterPrefs({ key_shift_max: 4 }, 'k'), /key_shift_max invalid/);
+		assert.throws(
+			() => prefs.validateCompatibleFilterPrefs({ mode: 'blend' }, 'k'),
+			/compatible_filter.mode invalid/
+		);
+		assert.throws(
+			() => prefs.validateCompatibleFilterPrefs({ key_shift_max: 4 }, 'k'),
+			/key_shift_max invalid/
+		);
 	});
 });
 
 describe('copy', () => {
 	it('key hover: lettered left, Camelot right, minor with a lowercase m', () => {
-		assert.deepEqual(copy.letteredAndCamelot('2A'), { lettered: 'Ebm', quality: 'Eb minor', camelot: '2A' });
-		assert.deepEqual(copy.letteredAndCamelot('8B'), { lettered: 'C', quality: 'C major', camelot: '8B' });
+		assert.deepEqual(copy.letteredAndCamelot('2A'), {
+			lettered: 'Ebm',
+			quality: 'Eb minor',
+			camelot: '2A'
+		});
+		assert.deepEqual(copy.letteredAndCamelot('8B'), {
+			lettered: 'C',
+			quality: 'C major',
+			camelot: '8B'
+		});
 		assert.equal(copy.letteredAndCamelot('??'), null);
 	});
 
@@ -171,14 +219,24 @@ describe('copy', () => {
 
 	it('a shifted key renders in the chosen notation and fails loudly when it cannot (review 4395715256)', () => {
 		assert.equal(copy.shiftedKeyText('8A', 'camelot'), '8A');
-		assert.notEqual(copy.shiftedKeyText('8A', 'musical'), '8A', 'musical notation must not fall back to Camelot');
+		assert.notEqual(
+			copy.shiftedKeyText('8A', 'musical'),
+			'8A',
+			'musical notation must not fall back to Camelot'
+		);
 		assert.throws(() => copy.shiftedKeyText('not-a-key', 'musical'), /does not render/);
 		assert.throws(() => copy.shiftedKeyText('', 'camelot'), /does not render/);
 	});
 
 	it('compatibleRowKeyShift has no default prefs (review 4395715251)', async () => {
-		const src = await readFile(new URL('../../src/lib/rb/next-only-filter.ts', import.meta.url), 'utf8');
-		const sig = src.slice(src.indexOf('export function compatibleRowKeyShift('), src.indexOf('): CompatibleKeyShift | null {'));
+		const src = await readFile(
+			new URL('../../src/lib/rb/next-only-filter.ts', import.meta.url),
+			'utf8'
+		);
+		const sig = src.slice(
+			src.indexOf('export function compatibleRowKeyShift('),
+			src.indexOf('): CompatibleKeyShift | null {')
+		);
 		assert.match(sig, /prefs: CompatibleFilterPrefs\n/);
 		assert.doesNotMatch(sig, /= COMPATIBLE_FILTER_DEFAULTS/);
 	});
@@ -239,7 +297,13 @@ describe('load command parsing', () => {
 	it('refuses a key_shift outside ±3 or not an integer', () => {
 		for (const bad of [4, -4, 1.5, '1']) {
 			assert.throws(
-				() => ipc.parsePerformanceCommandForTest({ type: 'load', deck: 2, stable_id: 'a', key_shift: bad }),
+				() =>
+					ipc.parsePerformanceCommandForTest({
+						type: 'load',
+						deck: 2,
+						stable_id: 'a',
+						key_shift: bad
+					}),
 				RangeError,
 				String(bad)
 			);
@@ -256,22 +320,44 @@ describe('UI wiring (source)', () => {
 		assert.match(src, /onmouseenter=\{_openSoon\}/);
 	});
 
-	it("a shifted row renders its superscript and the hover card replaces the native title", async () => {
+	it('a shifted row renders its superscript and the hover card replaces the native title', async () => {
 		const table = await read('components/rb/browser/TrackTable.svelte');
-		assert.match(table, /<sup\s+class="key-shift-sup">\{keyShiftSuperscript\(match\.shift\)\}<\/sup\s*>/);
+		assert.match(
+			table,
+			/<sup\s+class="key-shift-sup">\{keyShiftSuperscript\(match\.shift\)\}<\/sup\s*>/
+		);
 		assert.match(table, /<KeyHoverCard/);
 		const cell = table.slice(table.indexOf('class="c-key"'), table.indexOf('class="c-key"') + 600);
 		assert.doesNotMatch(cell.slice(0, cell.indexOf('>')), /\btitle=/);
 		assert.match(cell, /data-custom-tip=""/);
 		assert.match(table, /getBoundingClientRect\(\)/);
-		assert.match(table, /anchor:\s*\{\s*left:\s*rect\.left,\s*top:\s*rect\.top,\s*width:\s*rect\.width,\s*height:\s*rect\.height\s*\}/);
+		assert.match(
+			table,
+			/anchor:\s*\{\s*left:\s*rect\.left,\s*top:\s*rect\.top,\s*width:\s*rect\.width,\s*height:\s*rect\.height\s*\}/
+		);
 		assert.match(table, /anchor=\{keyHover\.anchor\}/);
 		assert.equal((table.match(/<KeyHoverCard/g) ?? []).length, 1);
 
 		const card = await read('components/rb/browser/KeyHoverCard.svelte');
-		assert.match(card, /placeFloating\(/);
+		assert.match(card, /placeFloatingCenteredOnTrigger\(/);
 		assert.match(card, /preferred:\s*'above'/);
 		assert.match(card, /gap:\s*6/);
+		assert.match(card, /width:\s*anchor\.width/);
+		assert.doesNotMatch(card, /width:\s*cardW,\s*\n\s*height:\s*anchor\.height/);
+		assert.doesNotMatch(card, /translate\(-50%/);
+	});
+
+	it('[if] placeFloating is called with a trigger whose width equals the card instead of the cell [then stop]', async () => {
+		const card = await read('components/rb/browser/KeyHoverCard.svelte');
+		assert.doesNotMatch(card, /width:\s*cardW,\s*\n\s*height:\s*anchor\.height/);
+		assert.doesNotMatch(
+			card,
+			/left:\s*anchor\.left\s*\+\s*anchor\.width\s*\/\s*2\s*-\s*cardW\s*\/\s*2/
+		);
+	});
+
+	it('[if] the card uses translate(-50%) after clamp [then stop]', async () => {
+		const card = await read('components/rb/browser/KeyHoverCard.svelte');
 		assert.doesNotMatch(card, /translate\(-50%/);
 	});
 
@@ -290,7 +376,10 @@ describe('UI wiring (source)', () => {
 		const panel = await read('components/rb/BrowserPanel.svelte');
 		assert.match(panel, /\.\.\.\(keyShift !== 0 \? \{ key_shift: keyShift \} : \{\}\)/);
 		const ipc = await read('rb/performance-ipc.svelte.ts');
-		assert.match(ipc, /deckLoadSettled\(\);\s*\}\s*if \(command\.key_shift !== undefined && command\.key_shift !== 0\) \{\s*await _applyLoadKeyShift/);
+		assert.match(
+			ipc,
+			/deckLoadSettled\(\);\s*\}\s*if \(command\.key_shift !== undefined && command\.key_shift !== 0\) \{\s*await _applyLoadKeyShift/
+		);
 		const rust = await read('audio-engine/rust-mode.svelte.ts');
 		assert.match(rust, /command\.type === 'load' && command\.key_shift !== undefined/);
 	});
@@ -305,9 +394,11 @@ describe('BrowserPanel shifted load', () => {
 			new URL('../../src/lib/components/rb/BrowserPanel.svelte', import.meta.url),
 			'utf8'
 		);
-		const snapshot = src.indexOf('const keyShift = opts.noKeyShift === true ? 0 : _compatibleLoadKeyShift(row);');
+		const snapshot = src.indexOf(
+			'const keyShift = opts.noKeyShift === true ? 0 : _compatibleLoadKeyShift(row);'
+		);
 		const unload = src.indexOf("type: 'unload', deck: target, refuseIfMaster: true");
-		const load = src.indexOf("...(keyShift !== 0 ? { key_shift: keyShift } : {})");
+		const load = src.indexOf('...(keyShift !== 0 ? { key_shift: keyShift } : {})');
 		assert.ok(snapshot > 0 && unload > 0 && load > 0, 'all three markers present');
 		assert.equal(src.indexOf('_compatibleLoadKeyShift(row)', snapshot + 70), -1);
 		assert.ok(snapshot < unload && unload < load);
@@ -318,7 +409,8 @@ describe('compatible reference callers', () => {
 	// Cmd-K built its reference slice without the shift, so it filtered
 	// against the source key (Codex P1 on #6574). Every caller must pass it.
 	it('every computeNextOnlyRef caller passes the deck key shift', async () => {
-		const read = (p) => readFile(new URL(`../../src/lib/components/rb/${p}`, import.meta.url), 'utf8');
+		const read = (p) =>
+			readFile(new URL(`../../src/lib/components/rb/${p}`, import.meta.url), 'utf8');
 		for (const [file, slice] of [
 			['CommandBarV2.svelte', /key_shift_semitones: decks\[d\]\.key_shift_semitones/],
 			['BrowserPanel.svelte', /key_shift_semitones: s\.key_shift_semitones/]
@@ -329,7 +421,11 @@ describe('compatible reference callers', () => {
 			assert.match(src, slice, `${file} passes key_shift_semitones`);
 			// COMPATBPM-01/03: the heard tempo and the loaded track's BPM confidence.
 			assert.match(src, /pitch: (decks\[d\]|s)\.pitch/, `${file} passes the deck tempo ratio`);
-			assert.match(src, /bpm_confidence: bpmConfidenceIn\(/, `${file} passes the deck BPM confidence`);
+			assert.match(
+				src,
+				/bpm_confidence: bpmConfidenceIn\(/,
+				`${file} passes the deck BPM confidence`
+			);
 		}
 	});
 });
@@ -344,7 +440,10 @@ describe('Cmd-K shows and loads no key shift', () => {
 			'utf8'
 		);
 		for (const fn of ['commandBarLoad', 'commandBarV2Load']) {
-			const body = src.slice(src.indexOf(`export async function ${fn}(`), src.indexOf(`export async function ${fn}(`) + 200);
+			const body = src.slice(
+				src.indexOf(`export async function ${fn}(`),
+				src.indexOf(`export async function ${fn}(`) + 200
+			);
 			// The options literal may carry more than `noKeyShift`: commandBarV2Load
 			// also forwards `stillNewest`, and command-bar-v2.test.mjs pins that
 			// exact shape. What this test owns is the shift decision, so it asserts
@@ -367,7 +466,13 @@ describe('Cmd-K shows and loads no key shift', () => {
 		};
 		const ref = { key: '8A', bpm: 124 };
 		const keep = filters.cmdkKeep(barPrefs, ref, false);
-		const row = (key) => ({ stable_id: key, key, bpm: 124, file_exists: true, is_streaming: false });
+		const row = (key) => ({
+			stable_id: key,
+			key,
+			bpm: 124,
+			file_exists: true,
+			is_streaming: false
+		});
 		assert.equal(keep(row('8A')), true, 'exact key kept');
 		assert.equal(keep(row('3A')), false, '3A matches 8A only after a -1 shift');
 		// Control: the library predicate with the same prefs does keep 3A.
@@ -376,7 +481,8 @@ describe('Cmd-K shows and loads no key shift', () => {
 });
 
 describe('Sol P1 fixes on #6574', () => {
-	const read = (p) => readFile(new URL(`../../src/lib/components/rb/${p}`, import.meta.url), 'utf8');
+	const read = (p) =>
+		readFile(new URL(`../../src/lib/components/rb/${p}`, import.meta.url), 'utf8');
 
 	it('the dropdown keys reach the panel from the checkbox, handled once', async () => {
 		// Keyboard focus opens the dropdown but stays on the checkbox; T / M and
@@ -385,22 +491,7 @@ describe('Sol P1 fixes on #6574', () => {
 		assert.match(pop, /bind:this=\{panelRef\}/);
 		assert.match(pop, /onkeydown=\{_onKeydown\}/);
 		assert.match(pop, /panelRef\.handleKey\(e\);/);
-		// Behaviour: a key pressed before the lazy panel binds is held, then
-		// handled exactly once by the panel when it binds (review 4395514044).
-		const { PendingKeyBuffer } = await loadTypeScriptModule('src/lib/components/rb/browser/pending-key-buffer.ts');
-		const buffer = new PendingKeyBuffer();
-		const handled = [];
-		const panelRef = { handleKey: (e) => handled.push(e.key) };
-		const press = (k, bound) => {
-			const e = { key: k, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} };
-			if (bound) panelRef.handleKey(e);
-			else buffer.hold(e);
-		};
-		press('m', false);
-		assert.deepEqual(handled, [], 'nothing reaches the panel before it binds');
-		buffer.flush((e) => panelRef.handleKey(e));
-		press('t', true);
-		assert.deepEqual(handled, ['m', 't'], 'the held M lands once on bind, then T goes straight through');
+		// Issue #11518: DOM dispatch is exercised in compatible-filter-options.spec.ts.
 		const panel = await read('browser/CompatibleFilterPanel.svelte');
 		assert.match(panel, /export function handleKey\(e: KeyboardEvent\): void/);
 		assert.doesNotMatch(panel, /onkeydown=/);
@@ -411,7 +502,10 @@ describe('Sol P1 fixes on #6574', () => {
 		// The toast lives in BrowserPanel; TrackTable reports through a prop so
 		// it adds no import (the fan-out ratchet is at its ceiling).
 		const table = await read('browser/TrackTable.svelte');
-		assert.match(table, /onkeycardfailed\(`Key card failed to load: \$\{detail\}\. Hover the key again to retry\.`\);/);
+		assert.match(
+			table,
+			/onkeycardfailed\(`Key card failed to load: \$\{detail\}\. Hover the key again to retry\.`\);/
+		);
 		assert.doesNotMatch(table, /console\.warn\('key hover card failed to load'/);
 		assert.match(table, /keyHoverCardLoad = null;/);
 		const panel = await read('BrowserPanel.svelte');

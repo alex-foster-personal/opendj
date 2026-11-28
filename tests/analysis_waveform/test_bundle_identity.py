@@ -2,7 +2,7 @@
 
 Codex P1 BLOCKING (PR #1536, thread on ``scripts/build_waveform_bundle.py:274``):
 ``--sample-size``, ``--seed``, or a changed library let the builder overwrite
-``(private path)`` with a DIFFERENT truth set while
+``private-path-redacted`` with a DIFFERENT truth set while
 ``score.verify_bundle()`` accepted any self-consistent bundle merely named
 ``waveform/v1``, so two rounds could claim "the same fixture" while scoring
 different tracks. The fix is an identity derived from the truth itself (seed,

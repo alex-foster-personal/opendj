@@ -4,6 +4,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { EngineShellState } from './supervisor';
 
 // ----- diagnostic flags (INSTALL-24, issue #2868) ---------------------------
 export const USAGE = `usage: opendj-desktop [-h] [--version]
@@ -474,7 +475,8 @@ export interface PageInit {
 	/** Present only while the supervisor has declared the engine dead. */
 	supervisor: { engine: 'dead'; exit_code: number; lock_pid: number; lock_port: number; health_port: number } | null;
 	/** OPENDJ_AUDIO_ENGINE_CHOICE: the audio engine last chosen in Settings, or null when none was. */
-	audioEngineChoice: AudioEngineChoice | null;
+	audioEngineChoice: AudioEngineChoice | null;	/** Last engine state the supervisor pushed (ENGINE-SUPERVISE-BACKOFF); null before the first. */
+	engineState: EngineShellState | null;
 }
 
 // ----- audio engine choice -------------------------------------------------------

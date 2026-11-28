@@ -231,7 +231,7 @@ export async function startOnboardingEngine(
 		// Always wait, also when the guard already exited by itself: every member of
 		// the group gets the SIGKILL at once but dies on its own schedule.
 		// Regression line: if dispose() deletes the data dir while the engine can
-		// still write into it then broken (rmdir ENOTEMPTY on (private path)).
+		// still write into it then broken (rmdir ENOTEMPTY on private-path-redacted).
 		await everyHolderGone;
 		child = null;
 	};

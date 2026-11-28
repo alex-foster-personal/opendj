@@ -202,7 +202,7 @@ def judge(probe: PresignProbe, stems: int | None, lyrics: int) -> tuple[R2Verdic
                 "DEGRADED",
                 f"hub cannot presign R2 assets with {_assets_phrase(stems, lyrics)}: "
                 f"{probe.reason} Re-run `cloudsync_hub.sh start` with the serve options "
-                "((private path), Upgrade order).",
+                "(private-path-redacted, Upgrade order).",
             )
         return "OK", f"R2 presign off and no assets indexed ({_assets_phrase(stems, lyrics)})"
     raise R2CapabilityError(f"unhandled R2 state {probe.state!r}")

@@ -12,8 +12,9 @@ calling __iter__ and __next__".
 
 So a feeder generator that calls ``read_bytes()`` per item stops Modal's blob
 uploads, input pumping AND output fetching for the whole duration of that read.
-An evicted network-backed file can block while materialising on first read,
-so a serial feeder can constrain container fan-out: Modal's 20-way upload parallelism
+On an iCloud-backed library, where an evicted file takes 1.2-1.8s to
+materialise on first read, the feeder alone caps fan-out at roughly one
+container: Modal's 20-way upload parallelism
 (``parallel_map.py``, ``concurrency=BLOB_MAX_PARALLELISM``) can never hold more
 than the single item its starved source has produced.
 
@@ -51,14 +52,21 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-# Read concurrency overlaps network-backed materialisation waits rather than
-# CPU work. The private tuning corpus and timing results are not included
-# in the public source; these defaults are configuration, not a public
-# throughput acceptance claim.
+# Tuned against real iCloud-evicted library files, not guessed
+# (scripts/bench/input_pipeline_bench.py, cold disjoint samples):
+#   serial          0.40-0.46 items/s -> feeds 3.0-3.4 containers
+#   8 workers       1.17 items/s      -> feeds 8.7 containers
+#   16 workers      1.61 items/s      -> feeds 12.0 containers
+# The farm's cap is 10 containers at ~7.45s each, so it needs one input every
+# 0.74s. 8 workers still leaves the feeder as the binding constraint; 16 clears
+# it with margin, which is the point at which the GPU becomes the bottleneck
+# again. Workers far exceed the container cap because a read is almost entirely
+# iCloud materialisation wait, not CPU.
 DEFAULT_DEPTH: int = 32
 DEFAULT_WORKERS: int = 16
-# The byte ceiling bounds memory independently of depth, which only bounds
-# the item count. Large files must not silently multiply the resident set.
+# The REAL memory ceiling; depth only bounds the count. At this library's ~9 MB
+# mean that is a ~290 MB window at depth 32, so the budget rarely binds -- it
+# exists so a batch of 50 MB files cannot quietly become a 1.6 GB resident set.
 DEFAULT_MAX_BYTES: int = 512_000_000
 
 
@@ -74,10 +82,11 @@ class ReadyFile:
 def _read_one(path: Path) -> ReadyFile:
     """Read the bytes, THEN stat.
 
-    Order matters: reading an evicted network-backed file can materialise it
-    and assign a new inode. A stat taken before that read can describe a
-    generation that no longer exists when its bytes are published. Take the
-    signature after the read so the publication guard checks that generation.
+    Order matters and is not incidental. Much of this library lives in iCloud
+    Drive, where reading an evicted file materialises it and assigns a NEW
+    inode. A stat taken before the read describes a generation that no longer
+    exists by the time the bytes are published, which is what made a previous
+    run discard 39 of 157 correctly-computed results at the publication guard.
     """
     data = path.read_bytes()
     return ReadyFile(path=path, data=data, stat=path.stat())

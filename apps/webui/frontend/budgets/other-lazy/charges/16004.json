@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 601940,
+  "measured_with_pr": 602621,
+  "sha": "398117c1b9",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #16004 grows the other-lazy surface; measured +681 B gzip over main for the start menu montage wiring (run 44175303992, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

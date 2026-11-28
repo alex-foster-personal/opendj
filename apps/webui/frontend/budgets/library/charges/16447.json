@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 481762,
+  "measured_with_pr": 483209,
+  "sha": "619023b2ab",
+  "date": "Thu 19 Nov 2026",
+  "reason": "WAVE-EQ-16447: the Web Audio engine's waveform band gains (wave-eq-webaudio.ts plus its registration) ride the engine on the library surface; measured +1447 B gzip over main, ceiled to KiB.",
+  "payback": "none planned; the bytes are the feature's own code and the engine is shared by every surface"
+}

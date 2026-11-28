@@ -52,12 +52,19 @@ export default defineConfig(({ command, mode }) => {
 	if (setAutoRec !== 'on' && setAutoRec !== 'off') {
 		throw new Error(`MUSIC_DJ_SET_AUTO_REC must be on or off, got ${setAutoRec}`);
 	}
+	const viteOdjEnv = loadEnv(mode, REPOSITORY_ROOT, 'VITE_');
+	const odjModeRaw = process.env.VITE_ODJ_MODE ?? viteOdjEnv.VITE_ODJ_MODE ?? '';
+	const odjMode = odjModeRaw === '' ? '' : odjModeRaw;
+	if (odjMode !== '' && odjMode !== 'replay') {
+		throw new Error(`VITE_ODJ_MODE must be replay or unset, got ${odjModeRaw}`);
+	}
 	return {
 		envDir: REPOSITORY_ROOT,
 		define: {
 			'import.meta.env.VITE_IO_DEVICE_ACCESS_ON_OPEN': JSON.stringify(ioDeviceAccessOnOpen),
 			'import.meta.env.VITE_REMOTE_SPEAKER': JSON.stringify(remoteSpeaker),
 			'import.meta.env.VITE_SET_AUTO_REC': JSON.stringify(setAutoRec),
+			'import.meta.env.VITE_ODJ_MODE': JSON.stringify(odjMode),
 			'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersionFromAppPackage(REPOSITORY_ROOT))
 		},
 		// e2eFootprintsPlugin is empty unless E2E_FOOTPRINTS_DIR is set (the e2e

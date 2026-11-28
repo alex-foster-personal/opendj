@@ -96,6 +96,64 @@ test('listTracks emits no question mark when every filter is dropped', async () 
 	assert.equal(seen.request.url, `${API_BASE}/api/v1/tracks`);
 });
 
+test('searchCollection uses the generated route and preserves query/result fields', async () => {
+	const response = {
+		query: 'signal: velvet',
+		items: [{ stable_id: 's-1', match_context: 'Signal: Velvet', match_provenance: 'metadata' }],
+		total: 1,
+		next_offset: null
+	};
+	const seen = captureRequest(response);
+
+	const result = await api.searchCollection({
+		q: response.query,
+		limit: 2,
+		offset: 4,
+		reference_bpm: 128,
+		reference_key: '8A'
+	});
+
+	assert.equal(
+		seen.request.url,
+		`${API_BASE}/api/v1/search?q=signal%3A%20velvet&limit=2&offset=4&reference_bpm=128&reference_key=8A`
+	);
+	assert.equal(seen.request.method, 'GET');
+	assert.deepEqual(result, response);
+});
+
+test('searchCollection exposes structured 422 and 503 ApiErrors', async () => {
+	for (const [status, code] of [
+		[422, 'SEARCH_QUERY_INVALID'],
+		[503, 'SEARCH_INDEX_UNAVAILABLE']
+	]) {
+		globalThis.fetch = async () =>
+			jsonResponse({ detail: { code, message: 'search failed' } }, { status });
+		const caught = await api.searchCollection({ q: 'signal:' }).then(() => null, (error) => error);
+		assert.equal(caught.name, 'ApiError');
+		assert.equal(caught.status, status);
+		assert.equal(caught.code, code);
+	}
+});
+
+test('the api-rb collection wrapper delegates and preserves RbApiError fields', async () => {
+	const apiRb = await loadTypeScriptModule('src/lib/rb/api-rb.ts', { viteApiBase: API_BASE });
+	const seen = captureRequest({ query: 'lantern', items: [], total: 0, next_offset: null });
+
+	await apiRb.searchCollection({ q: 'lantern', limit: 5 });
+	assert.equal(seen.request.url, `${API_BASE}/api/v1/search?q=lantern&limit=5`);
+
+	globalThis.fetch = async () =>
+		jsonResponse(
+			{ detail: { code: 'SEARCH_INDEX_UNAVAILABLE', message: 'index missing' } },
+			{ status: 503 }
+		);
+	const caught = await apiRb.searchCollection({ q: 'lantern' }).then(() => null, (error) => error);
+	assert.equal(caught.name, 'RbApiError');
+	assert.equal(caught.status, 503);
+	assert.equal(caught.code, 'SEARCH_INDEX_UNAVAILABLE');
+	assert.equal(caught.message, 'SEARCH_INDEX_UNAVAILABLE: index missing');
+});
+
 test('getTrack encodes the stable id in the path and returns the ETag', async () => {
 	const seen = captureRequest({ stable_id: 'sid/1' }, { headers: { etag: '"rev-1"' } });
 

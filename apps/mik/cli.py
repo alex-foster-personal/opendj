@@ -29,7 +29,7 @@ Requirements (mini-PRD):
   ✔︎ ✅ ``load``: plan + optionally write scalars, the energy time series and
     the unmatched staging rows. DRY-RUN by default, ``--live`` writes.
     EVERY field is gated on the equivalence verdict file
-    (``(private path)``); absent file means every field
+    (``private-path-redacted``); absent file means every field
     is untested and NOTHING is written.
     [if] the verdict file is absent and no override flag [then] zero rows
       written, and stdout says so per field

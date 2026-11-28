@@ -18,13 +18,13 @@ GATED (a bug here can damage the user's library):
 
 NOT GATED (the app's own working copies; losing them costs a re-import):
 
-  * ``(private path)`` -- decrypted working copy.  ``rb_vendor`` and the
+  * ``private-path-redacted`` -- decrypted working copy.  ``rb_vendor`` and the
     hot-cue routes write here on purpose.  ``python -m apps.sync.apply_analysis``
     without ``--live`` opens that file ``mode=ro`` and is not a write surface;
     the gated surface ``module.sync.apply_analysis`` remains the ``--live`` path
     through ``_live_rb_db_path(live=True)``.
-  * ``(private path)`` (``REKORDBOX_WORKING_DB``), ``(private path)``,
-    ``(private path)/``, ``(private path)/``, the anlz cache.
+  * ``private-path-redacted`` (``REKORDBOX_WORKING_DB``), ``private-path-redacted``,
+    ``private-path-redacted/``, ``private-path-redacted/``, the anlz cache.
   * djay Pro's ``MediaLibrary.db`` and audio-file ID3 tags -- different vendors,
     a different decision, out of scope for THIS gate.
 
@@ -34,7 +34,7 @@ THE MAP
 gated set above.  Most carry ``gated=True`` and refuse while the flag is off; a
 few carry ``gated=False`` with a written reason (see RECOVERY PATHS below) and
 are enumerated anyway, so the map stays the whole truth rather than only the
-blocked half.  ``(private path)`` iterates it, so:
+blocked half.  ``tests/test_rekordbox_writeback_gate.py`` iterates it, so:
 
   * a gated surface that stops calling the guard fails the static test;
   * an UNgated surface that quietly grows a guard also fails it, so the
@@ -53,6 +53,12 @@ blocked half.  ``(private path)`` iterates it, so:
                                               the ANALYSE-ME playlist
   http.relocate.apply                         live master.db djmdContent.FolderPath
   http.usb-export.apply                       USB volume exportLibrary.db
+  http.rb_djay_sync.analysis.apply            live master.db bpm/key/loudness
+                                              and CSV analysis sync
+  http.rb_djay_sync.ratings.apply             live master.db and djay
+                                              MediaLibrary.db ratings
+  http.rb_djay_sync.cues.apply                live master.db djmdCue (scaffold
+                                              live path only)
   module.relocate.write_folder_path           live master.db FolderPath patch
   module.playlist_writeback.service_apply     live master.db (service layer)
   module.playlist_writeback.service_rollback  live master.db  [UNGATED]

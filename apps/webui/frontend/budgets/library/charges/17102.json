@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 522002,
+  "measured_with_pr": 524136,
+  "sha": "4c1419762a",
+  "date": "Sat 28 Nov 2026",
+  "reason": "PR #17102 (live bass clash detector, LD auto-duck toggle and Settings row) grows the library surface; measured +2134 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

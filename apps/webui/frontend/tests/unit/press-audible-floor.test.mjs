@@ -383,7 +383,11 @@ test('every P0 press path threads the DOM event stamp, none re-takes the clock',
 		'the play button must hand on its own event stamp'
 	);
 	assert.ok(
-		cluster.includes('onclick={async (event) => await onCue(event.timeStamp)}'),
+		// DECKUX-16904: pointer presses go through the CUE hold gesture with their own stamps; the
+		// keyboard click (detail 0) still hands on its stamp.
+		cluster.includes('if (event.detail === 0) await onCue(event.timeStamp);') &&
+			cluster.includes('cuePress.down(event.timeStamp, !deck.playing)') &&
+			cluster.includes('onpointerup={async (event) => await cuePress.up(event.timeStamp)}'),
 		'and so must cue'
 	);
 
@@ -426,7 +430,7 @@ test('every P0 press path threads the DOM event stamp, none re-takes the clock',
 	// silently does not.
 	const bank = readSource('src/lib/components/rb/deck/HotCueBank.svelte');
 	assert.ok(
-		bank.includes('onJump: (slot: HotCueSlot, pressT0Ms?: number) => Promise<void>;'),
+		bank.includes('onJump: (slot: HotCueSlot, pressT0Ms?: number, held?: boolean) => Promise<void>;'),
 		'HotCueBank must declare its onJump callback wide enough to carry a stamp'
 	);
 	assert.ok(
@@ -437,15 +441,19 @@ test('every P0 press path threads the DOM event stamp, none re-takes the clock',
 		/await onJump\(entry\.slot, pressT0Ms\);/.test(bank),
 		'onSlotClick must forward the stamp into onJump, or the parameter is decorative'
 	);
+	assert.ok(
+		/void onJump\(entry\.slot, event\.timeStamp, true\);/.test(bank),
+		'and the SLIP pad press (#9970) must hand on its own pointer event stamp'
+	);
 
 	assert.ok(
 		deck.includes(
-			'async function triggerHotCue(slot: HotCueSlot, pressT0Ms?: number): Promise<void> {'
+			'async function triggerHotCue(slot: HotCueSlot, pressT0Ms?: number, held?: boolean): Promise<void> {'
 		),
 		'Deck.svelte must accept the stamp rather than dropping it on the floor'
 	);
 	assert.ok(
-		deck.includes("{ type: 'hot_cue_trigger', deck: deckId, slot }, pressT0Ms"),
+		deck.includes("{ type: 'hot_cue_trigger', deck: deckId, slot, ...(held === undefined ? {} : { held }) }, pressT0Ms"),
 		'and forward it into the command'
 	);
 

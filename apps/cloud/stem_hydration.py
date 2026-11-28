@@ -119,12 +119,16 @@ from apps.stems.artifacts import (
 from apps.stems.bundle_lock import (
     StagingCleanupError,
     bundle_lock_path,
+    is_shared_store_bundle,
+    publish_bundle,
     readers_held_off,
     remove_staging,
     replace_bundle_dir,
     restore_orphaned_swap,
 )
+from apps.stems.bundle_publish import STEM_PARTS
 from apps.stems.recompress import restore_orphaned_recompress_swap
+from apps.stems.stem_size_policy import StemQualityError
 
 log = logging.getLogger(__name__)
 
@@ -140,6 +144,10 @@ def _is_local(stable_id: str, stems_dir: Path) -> bool:
     except (StemBundleNotFoundError, StemArtifactError):
         return False
     return True
+
+
+class _HydrationSuperseded(Exception):
+    """A writer published a valid local generation while hydration fetched."""
 
 
 def _publish_fetched(stable_id: str, *, data_dir: Path, root: Path, tmp_dir: Path) -> tuple[bool, str | None]:
@@ -168,30 +176,45 @@ def _publish_fetched(stable_id: str, *, data_dir: Path, root: Path, tmp_dir: Pat
     container.mkdir()
     staged = container / stable_id
     tmp_dir.rename(staged)
+    published = False
     try:
         load_stem_bundle(stable_id, roots=[container])  # strict verify, never mocked
         policy_note = conform_fetched_bundle(container, stable_id, data_dir=data_dir)
-        with exclusive_file_lock(bundle_lock_path(data_dir, stable_id)):
-            # A writer killed between a swap's two renames left the only good
-            # copy aside, possibly a render never uploaded. Put it back before
-            # the keep check, or the swap below restores it and then deletes
-            # it as the old bundle (Codex P1 on #6821).
+
+        def require_unpublished() -> None:
+            # Restore interrupted transactions before deciding whether another
+            # writer has already supplied the valid local generation.
             with readers_held_off(bundle_dir):
                 restore_orphaned_swap(bundle_dir, data_dir)
                 restore_orphaned_recompress_swap(bundle_dir, data_dir)
-            # Cross-process race: something else already published a valid
-            # bundle while we were fetching. Keep the winner, discard our own
-            # copy rather than clobbering it.
             if bundle_dir.exists() and _is_local(stable_id, root):
-                return False, None
-            bundle_dir.parent.mkdir(parents=True, exist_ok=True)
-            replace_bundle_dir(staged, bundle_dir)
+                raise _HydrationSuperseded
+
+        try:
+            if is_shared_store_bundle(bundle_dir):
+
+                def replaced(entry: Path) -> bool:
+                    return entry.name == "manifest.json" or (entry.is_file() and entry.stem in STEM_PARTS)
+
+                publish_bundle(bundle_dir, replaced=replaced, staged_dir=staged, before_commit=require_unpublished)
+            else:
+                with exclusive_file_lock(bundle_lock_path(data_dir, stable_id)):
+                    require_unpublished()
+                    bundle_dir.parent.mkdir(parents=True, exist_ok=True)
+                    replace_bundle_dir(staged, bundle_dir)
+        except _HydrationSuperseded:
+            return False, None
+        published = True
         return True, policy_note
     finally:
         try:
-            if staged.exists():
+            if published:
+                remove_staging(container, "hydration verify container")
+            elif staged.exists():
                 staged.rename(tmp_dir)
-            container.rmdir()
+                container.rmdir()
+            elif container.exists():
+                container.rmdir()
         except OSError:
             # The copy cannot be handed back: removed here with its
             # container, or named by StagingCleanupError, never left where
@@ -310,9 +333,7 @@ def _hydrate_valid_one(  # noqa: PLR0911, PLR0913, C901 - one outcome per branch
         return already_local()
 
     if skip_reserved:
-        reserved = (
-            reserved_ids if reserved_ids is not None else load_reserved_ids(data_dir)
-        )
+        reserved = reserved_ids if reserved_ids is not None else load_reserved_ids(data_dir)
         if stable_id in reserved:
             return HydrationOutcome(stable_id, "reserved_skip", reason="reserved")
 
@@ -327,19 +348,12 @@ def _hydrate_valid_one(  # noqa: PLR0911, PLR0913, C901 - one outcome per branch
             "error",
             reason="index has no manifest.json hash for this bundle",
         )
-    bad_filenames = sorted(
-        filename
-        for filename in file_hashes
-        if not stem_index.is_allowed_stem_filename(filename)
-    )
+    bad_filenames = sorted(filename for filename in file_hashes if not stem_index.is_allowed_stem_filename(filename))
     if bad_filenames:
         return HydrationOutcome(
             stable_id,
             "error",
-            reason=(
-                "index has disallowed filename(s): "
-                + ", ".join(bad_filenames)
-            ),
+            reason=("index has disallowed filename(s): " + ", ".join(bad_filenames)),
         )
 
     bundle_dir = root / stable_id
@@ -368,9 +382,7 @@ def _hydrate_valid_one(  # noqa: PLR0911, PLR0913, C901 - one outcome per branch
             # file, so another process's hydrate of this id cannot drop it.
             pin = pin_for_hydrate(bundle_dir)
             with bundle_publish_window(data_dir, stable_id):
-                published, policy_note = _publish_fetched(
-                    stable_id, data_dir=data_dir, root=root, tmp_dir=tmp_dir
-                )
+                published, policy_note = _publish_fetched(stable_id, data_dir=data_dir, root=root, tmp_dir=tmp_dir)
                 if not published:
                     outcome = already_local()
                     unpin_hydrate(pin)
@@ -380,14 +392,8 @@ def _hydrate_valid_one(  # noqa: PLR0911, PLR0913, C901 - one outcome per branch
             # under the writer lock; only OUR OWN temp dir can be left.
             reason = _discard_failed_copy(tmp_dir, exc.message)
             unpin_hydrate(pin)
-            status = (
-                "hub_error"
-                if hub_transport_failure_kind(exc) is not None
-                else "error"
-            )
-            return HydrationOutcome(
-                stable_id, status, reason=reason, code=exc.code
-            )
+            status = "hub_error" if hub_transport_failure_kind(exc) is not None else "error"
+            return HydrationOutcome(stable_id, status, reason=reason, code=exc.code)
         except StemPolicyRefusedError as exc:
             reason = _discard_failed_copy(tmp_dir, str(exc))
             unpin_hydrate(pin)
@@ -396,6 +402,7 @@ def _hydrate_valid_one(  # noqa: PLR0911, PLR0913, C901 - one outcome per branch
             HydrationError,
             asset_store.AssetStoreError,
             StemArtifactError,
+            StemQualityError,
             StemBundleNotFoundError,
             OSError,
         ) as exc:
@@ -469,17 +476,13 @@ def bulk_hydrate(
     root = stems_dir or DEFAULT_STEMS_DIR
     for idx, stable_id in enumerate(stable_ids):
         if bytes_used >= byte_budget:
-            skipped.append(
-                HydrationOutcome(stable_id, "unavailable", reason="byte_budget exhausted")
-            )
+            skipped.append(HydrationOutcome(stable_id, "unavailable", reason="byte_budget exhausted"))
             continue
         if not _is_local(stable_id, root):
             file_hashes = index.get(stable_id)
             if file_hashes and stem_index.MANIFEST_FILENAME in file_hashes:
                 try:
-                    bundle_size = source.bundle_remote_size(
-                        file_hashes, stable_id=stable_id
-                    )
+                    bundle_size = source.bundle_remote_size(file_hashes, stable_id=stable_id)
                 except StemSourceError as exc:
                     if hub_transport_failure_kind(exc) is None:
                         raise
@@ -498,10 +501,7 @@ def bulk_hydrate(
                         HydrationOutcome(
                             stable_id,
                             "unavailable",
-                            reason=(
-                                f"byte_budget exhausted (bundle needs {bundle_size} bytes, "
-                                f"{remaining} remaining)"
-                            ),
+                            reason=(f"byte_budget exhausted (bundle needs {bundle_size} bytes, {remaining} remaining)"),
                         )
                     )
                     continue
@@ -534,9 +534,7 @@ def bulk_hydrate(
             fetched.append(outcome)
         else:
             skipped.append(outcome)
-    return BulkHydrateReport(
-        fetched=tuple(fetched), skipped=tuple(skipped), bytes_fetched=bytes_used
-    )
+    return BulkHydrateReport(fetched=tuple(fetched), skipped=tuple(skipped), bytes_fetched=bytes_used)
 
 
 __all__ = [

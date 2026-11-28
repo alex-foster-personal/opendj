@@ -7,7 +7,7 @@ The reported defect: on an empty data dir with no rekordbox, the librosa drain
 writes a key, but the listing row carries a blank `key` cell. The producer half
 (record -> ``analysis_projection``) is already covered by
 ``tests/analysis/test_key_projection_no_track_fields_write.py`` and
-``(private path)``. This module pins the WIRE half, which
+``tests/webui/test_effective_fields.py``. This module pins the WIRE half, which
 is where the row is assembled: ``rb_vendor.build_track_rows`` ->
 ``_lane_or_track_value`` -> ``TrackListItemOut``.
 
@@ -52,7 +52,7 @@ from apps.webui.server.app import create_app
 from apps.webui.server.sqlite_backend import SqliteBackend
 
 #: No ``pytest.mark.requirement``: GB-1 is an issue, not a reqs.json requirement,
-#: and ``(private path)::test_no_orphan_requirement_markers``
+#: and ``private-path-redacted::test_no_orphan_requirement_markers``
 #: refuses an ID that is not registered there (measured on PR #7309, shard 4).
 
 STABLE_ID = "d" * 40

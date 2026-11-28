@@ -5,7 +5,7 @@
  * When on, each deck's track artwork (deck header, waveform gutter, mixer
  * column) carries the deck number as a white outline with a dark halo, so
  * the art identifies the deck. Default off so nothing changes for an
- * existing user. Spec: (private path).
+ * existing user. Spec: private-path-redacted.
  *
  * Split out of prefs.svelte.ts the way section-overlay-prefs.ts is. Pure
  * module: no runes, so the unit suite and stories import it directly.

@@ -63,6 +63,7 @@ def whole_source_argv(source: Path, out: str) -> list[str]:
         "-y",
         "-i",
         str(source),
+        "-vn",  # cover art is a video stream; a clip is audio only
         "-af",
         f"adelay={GUARD_MS}:all=1,apad=pad_dur={guard_s}",
         "-ar",

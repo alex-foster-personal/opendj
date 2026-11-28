@@ -32,8 +32,10 @@
 	import { needleLockRefusal } from '$lib/rb/needle-lock';
 	import { pushToast } from '$lib/stores.svelte';
 	import { effectiveWaveformDesign, effectiveWavePalette, effectiveWaveScheme } from '$lib/rb/ui-skin';
-	import { resolveStripBandColors } from '$lib/rb/wave-palette';
+	import { resolvePartnerStripBandColors, resolveStripBandColors } from '$lib/rb/wave-palette';
+	import { partnerDecks } from '$lib/rb/link/partner-decks.svelte';
 	import { paintBandGains } from '$lib/rb/wave-eq-gains.svelte';
+	import { placeViewportBand, readWaveVisibleSpan, styleViewportBand } from '$lib/rb/wave-visible-span';
 	import { keyAtPlayheadNow } from '$lib/player/key-playhead-lazy.svelte';
 	import type { DeckState } from '$lib/rb/deck-state-types';
 	import type { HotCueSlot } from '$lib/rb/hot-cue-types';
@@ -51,6 +53,7 @@
 	import { gridProviderChip } from './strip-grid-provider';
 	import { phraseMomentTicks } from '$lib/rb/phrase-moment-ticks';
 	import { snapFractionToPixels } from '$lib/ui/pixel-snap';
+	import { SLIP_MARKER_ALPHA, slipStripX } from '../wave/slip-marker';
 	import { effectiveQuantize } from '$lib/player/grid-features';
 	import { overviewSeekMs, waveSnapModeFromModifiers } from '../wave/wave-scrub';
 	import { devicePixelRatioNow, startDevicePixelRatioWatch } from '$lib/ui/device-pixel-ratio.svelte';
@@ -109,6 +112,13 @@
 			? 0
 			: snapFractionToPixels(overviewPositionMs / deck.duration_ms, stripBoxW * devicePixelRatioNow()) * 100
 	);
+	// DECKUX-16910: the hidden SLIP head, a dimmed copy of the playhead moved by transform only
+	// (device column back to CSS px); null, and so unmounted, the frame slip ends.
+	const slipPx: number | null = $derived.by(() => {
+		const dpr = devicePixelRatioNow();
+		const x = slipStripX(deck, Math.round(stripBoxW * dpr));
+		return x === null ? null : x / dpr;
+	});
 
 	// Validated vocals of the loaded analysis; null while no anlz payload.
 	const vocals: Vocals | null = $derived(deck.anlz === null ? null : vocalsOf(deck.anlz));
@@ -255,7 +265,11 @@
 					? { spans: sectionSpansNow, palette: readPalette(c).sections, drawBands: sectionsApi.drawSectionBands }
 					: null,
 			waveformDesign: effectiveWaveformDesign(uiPrefs.waveform_design, uiPrefs.ui_skin),
-			bandColors: resolveStripBandColors(effectiveWaveScheme(uiPrefs.theme, uiPrefs.ui_skin), effectiveWavePalette(uiPrefs.wave_palette, uiPrefs.ui_skin)),
+			// B2BBOOTH-16134c: the other DJ's track draws in the partner bands.
+			bandColors:
+				partnerDecks[deck.deck_id] !== null
+					? resolvePartnerStripBandColors(effectiveWaveScheme(uiPrefs.theme, uiPrefs.ui_skin))
+					: resolveStripBandColors(effectiveWaveScheme(uiPrefs.theme, uiPrefs.ui_skin), effectiveWavePalette(uiPrefs.wave_palette, uiPrefs.ui_skin)),
 			bandGains: paintBandGains(deck.deck_id, uiPrefs.wave_eq_reflect),
 			tempo: uiPrefs.show_tempo_lane ? tempoCurveData(tempoView) : null,
 			tempoColors: TEMPO_LANE_COLORS[effectiveWaveScheme(uiPrefs.theme, uiPrefs.ui_skin)],
@@ -270,6 +284,23 @@
 
 	$effect(() => {
 		if (deck.playing || deck.stable_id === null) playHintPct = null;
+	});
+
+	// WAVEZOOM-16449: the zoomed row's on-screen span, moved per frame on its
+	// own layer so the strip canvas is never repainted for it.
+	let viewportBand: HTMLSpanElement | undefined = $state();
+	$effect(() => {
+		const el = viewportBand;
+		if (el === undefined) return;
+		styleViewportBand(el);
+		const id = deck.deck_id;
+		let raf = 0;
+		const tick = (): void => {
+			placeViewportBand(el, readWaveVisibleSpan(id), deck.duration_ms);
+			raf = requestAnimationFrame(tick);
+		};
+		raf = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(raf);
 	});
 
 	function _pointAt(e: MouseEvent): { x: number; t: number } | null {
@@ -372,6 +403,7 @@
 		bind:clientHeight={stripBoxH}
 	>
 		<canvas bind:this={canvas} width={W} height={H}></canvas>
+		<span class="viewport-band" bind:this={viewportBand} data-testid={`strip-viewport-band-${deck.deck_id}`} aria-hidden="true" style="display: none"></span>
 
 		{#if stripPreview.loading}
 			<span class="strip-loading" aria-busy="true" title="Loading waveform preview">…</span>
@@ -431,6 +463,14 @@
 		{#if deck.stable_id !== null}
 			<span class="played" style={`width:${posPct}%`} aria-hidden="true"></span>
 			<span class="pos" style={`left:${posPct}%`}></span>
+			{#if slipPx !== null}
+				<span
+					class="pos slip"
+					data-testid={`slip-marker-strip-deck-${deck.deck_id}`}
+					style={`transform:translateX(${slipPx}px);opacity:${SLIP_MARKER_ALPHA}`}
+					aria-hidden="true"
+				></span>
+			{/if}
 		{/if}
 	</button>
 
@@ -613,5 +653,8 @@
 		background: var(--rb-strip-pos, #ff2d2d);
 		box-shadow: 0 0 3px var(--rb-strip-pos-glow, rgba(255, 45, 45, 0.95));
 		pointer-events: none;
+	}
+	.pos.slip {
+		left: 0;
 	}
 </style>

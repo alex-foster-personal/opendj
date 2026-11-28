@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from apps.cloud.config import CloudConfig
 from apps.cloud.lock import FakeS3Client
 from apps.cloud.s3_audio import (
     AudioUploadError,
@@ -16,17 +15,7 @@ from apps.cloud.s3_audio import (
     upload_audio,
 )
 
-
-def make_cfg() -> CloudConfig:
-    return CloudConfig(
-        r2_account_id="acct",
-        r2_access_key_id="id",
-        r2_secret_access_key="secret",
-        state_bucket="test-state",
-        audio_bucket="test-audio",
-        hostname="host",
-        bind_host="127.0.0.1",
-    )
+from tests.cloud.support import make_cloud_config as make_cfg
 
 
 @pytest.mark.requirement("CAT-04")

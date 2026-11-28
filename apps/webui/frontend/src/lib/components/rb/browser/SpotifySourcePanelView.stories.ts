@@ -179,6 +179,11 @@ export const AccountWhileImportsLoad: Story = {
 	args: { account: signedIn, playlistsLoading: true }
 };
 
+/** SPOT-15068: a failed imported fetch still lists the account's playlists. */
+export const AccountWhileImportsFail: Story = {
+	args: { account: signedIn, playlistsError: 'state timeout', playlists: [] }
+};
+
 /** SPOT-6555: signed out, the panel says why and offers Connect Spotify. */
 export const AccountSignedOut: Story = {
 	args: {

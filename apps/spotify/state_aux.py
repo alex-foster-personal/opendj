@@ -9,6 +9,10 @@ Phase 5 state layer doesn't own:
   suggested purchase sources (acquisition queue).
 * ``spotify_playlist_links`` -- durable ODJ (webui) playlist ↔ Spotify
   playlist link. Unlinked imports create a same-name ODJ twin.
+* ``track_sources`` -- which source playlist a track was found in (CAT-16794,
+  DDL and queries in :mod:`apps.spotify.track_sources`).
+* ``spotify_link_sync_seen`` -- which Spotify tracks a link's additive sync
+  has already handled (:mod:`apps.spotify.link_sync`).
 
 Split out of :mod:`state_writer` (which keeps the backup / reversal /
 live-write orchestration) so each module stays holdable-in-head; the
@@ -26,6 +30,8 @@ from pathlib import Path
 
 from apps.shared.state import db as state_db
 from apps.shared.state.writer import compute_playlist_id, next_playlist_revision
+
+from .track_sources import TRACK_SOURCES_DDL, TRACK_SOURCES_INDEX
 
 __all__ = [
     "AUX_MIGRATIONS",
@@ -106,6 +112,15 @@ _AUX_IDX_PLAYLIST_LINKS_ODJ = (
     "CREATE INDEX IF NOT EXISTS idx_spotify_playlist_links_odj ON spotify_playlist_links(odj_playlist_id)"
 )
 
+_AUX_DDL_LINK_SYNC_SEEN = """
+CREATE TABLE IF NOT EXISTS spotify_link_sync_seen (
+    vendor_pl_id     TEXT NOT NULL,
+    spotify_uri      TEXT NOT NULL,
+    first_seen_at    TEXT NOT NULL,
+    PRIMARY KEY (vendor_pl_id, spotify_uri)
+)
+"""
+
 AUX_MIGRATIONS: tuple[str, ...] = (
     _AUX_DDL_PLAYLIST_META,
     _AUX_DDL_PENDING,
@@ -114,6 +129,9 @@ AUX_MIGRATIONS: tuple[str, ...] = (
     _AUX_IDX_PENDING_STATUS,
     _AUX_DDL_PLAYLIST_LINKS,
     _AUX_IDX_PLAYLIST_LINKS_ODJ,
+    TRACK_SOURCES_DDL,
+    TRACK_SOURCES_INDEX,
+    _AUX_DDL_LINK_SYNC_SEEN,
 )
 
 

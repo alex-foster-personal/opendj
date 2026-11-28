@@ -3,7 +3,7 @@
 AutoPlay used to decide 16 s before the end. It now decides around minute three, so it has to look ahead: every phrase
 start past the earliest bar it can still reach is ranked by structure (outro or breakdown over chorus), vocals, falling
 energy and the drop's position, and by how far past the soft target it sits. The weights are mimicked hygiene from the
-canon doc and Mixxx's outro cue, round 0 in (private path), not fitted to anything.
+canon doc and Mixxx's outro cue, round 0 in private-path-redacted, not fitted to anything.
 
 The track comes from the bundle's chooser (ADR-0130) run over the proposals of a shortlist AutoPlay's own rules built: the
 intent's style order, then variety, then M as a floor. Nothing is rendered here, so the proposal's rule score stands in

@@ -101,7 +101,7 @@ def test_per_workflow_event_counts_and_kinds() -> None:
         return RECORDED_PAGE
 
     result = census(
-        "private_owner/music-dj-tools",
+        "maintainer/music-dj-tools",
         start=start,
         end=end,
         get_json=get_json,

@@ -22,7 +22,6 @@ import json
 import subprocess
 import sys
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 from apps.adapters.rekordbox import config as rb_config
@@ -32,6 +31,7 @@ from apps.shared.state.locations import bulk_local_audio_paths
 
 from . import cli_genres, jev, jev_store, store
 from .classify import GenreModel, suggest, train
+from .clock import utc_now_iso_seconds
 
 RUNNER = Path(__file__).with_name("clap_runner.py")
 
@@ -198,7 +198,7 @@ def _cmd_suggest(args: argparse.Namespace) -> int:
         store.suggestions_path(data_dir),
         {
             "schema": "genre-suggestions/v1",
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "created_at": utc_now_iso_seconds(),
             "model_digest": model.trainset_digest,
             "cv_accuracy": model.cv_accuracy,
             "min_confidence": args.min_confidence,
@@ -259,7 +259,7 @@ def _jev_write(data_dir: Path, results: dict, tags: list[jev.TagQuestion], min_c
         jev_store.suggestions_path(data_dir),
         {
             "schema": jev.SCHEMA,
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "created_at": utc_now_iso_seconds(),
             "model": served,
             "min_confidence": min_confidence,
             "tags": _tag_doc(tags),

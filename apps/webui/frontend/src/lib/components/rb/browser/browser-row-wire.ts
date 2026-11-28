@@ -23,6 +23,7 @@ import {
 	type TrackListItemWire
 } from '$lib/rb/api-rb';
 import { normalizeRating } from '$lib/rating';
+import { CLOUD_STEMS_ROW_TITLE, stemCellKind, type StemCellFacts } from '$lib/rb/stem-cell';
 import { playFactsFromUnknown } from './last-played';
 import type { BrowserRow } from './pane-contract.svelte';
 import {
@@ -110,12 +111,12 @@ export function libraryAudioLoadRefusal(row: DeckLoadRowFacts): string | null {
 	return 'cannot load: audio on this machine has not been confirmed';
 }
 
-/** Row tooltip: the streaming sentence, the missing-file sentence, or pending. */
+/** Row tooltip: the streaming sentence, the missing-file sentence, pending, or cloud-only stems. */
 export function libraryRowHoverTitle(
 	row: StreamingRowFacts & {
 		file_exists: boolean | null;
 		offload?: { state: string } | null | undefined;
-	}
+	} & Partial<StemCellFacts>
 ): string | undefined {
 	if (isStreamingAvailability(row)) return streamingLoadRefusal(row);
 	if (rowIsOffloaded(row))
@@ -123,6 +124,9 @@ export function libraryRowHoverTitle(
 	if (row.file_exists === false) return 'cannot load: audio file missing on disk (broken link)';
 	if (row.file_availability === 'AVAILABILITY_PENDING') {
 		return 'cannot load: audio on this machine has not been confirmed';
+	}
+	if (row.stems !== undefined && stemCellKind({ ...row, stems: row.stems }) === 'cloud') {
+		return CLOUD_STEMS_ROW_TITLE;
 	}
 	return undefined;
 }
@@ -277,6 +281,7 @@ export function rowFromPlaylistWire(wire: PlaylistTrackRowWire, order: number): 
 		year: wire.year ?? null,
 		label: wire.label ?? null,
 		last_played_at: wire.last_played_at ?? null,
+		sources: wire.sources ?? [],
 		key: wire.key,
 		bpm: wire.bpm,
 		rating: normalizeRating(wire.rating),
@@ -397,6 +402,7 @@ export function rowFromListWire(track: TrackListItemWire, order: number): Browse
 		year: track.year ?? null,
 		label: track.label ?? null,
 		last_played_at: track.last_played_at ?? null,
+		sources: track.sources ?? [],
 		key: track.key ?? null,
 		bpm: track.bpm ?? null,
 		rating: normalizeRating(track.rating ?? null),
@@ -530,4 +536,35 @@ export function rowFromIndexWire(
 	const row = rowFromListWire({ ...item, ...INDEX_ROW_DEFERRED, ...INDEX_ROW_UNREAD }, order);
 	row.stems = null;
 	return row;
+}
+
+/**
+ * #14915 (the maintainer, Fri 13 Nov 2026: waveforms "so they appear when app opens"):
+ * the boot first page is a full listing, strips and cover verdicts included,
+ * while the index that replaces it seconds later carries none. A fresh index
+ * row keeps the row assets its painted row already holds, so the first
+ * screen's strips stay drawn instead of blanking and being asked for again.
+ * Only a painted row with a strip carries: one without stays strip-less, and
+ * the strip filler asks for it as before.
+ */
+export function carryRowAssets(fresh: BrowserRow, painted: BrowserRow | undefined): BrowserRow {
+	if (painted === undefined || fresh.strip !== null || painted.strip === null) return fresh;
+	return {
+		...fresh,
+		strip: painted.strip,
+		vocals: painted.vocals,
+		stems: painted.stems,
+		artwork_available: painted.artwork_available,
+		artwork_status: painted.artwork_status,
+		tempo_curve: painted.tempo_curve ?? null
+	};
+}
+
+/** Each fresh row with the row assets of the painted row for the same track (#14915). */
+export function carryPaintedRowAssets(
+	fresh: readonly BrowserRow[],
+	painted: readonly BrowserRow[]
+): BrowserRow[] {
+	const byId = new Map(painted.map((row) => [row.stable_id, row]));
+	return fresh.map((row) => carryRowAssets(row, byId.get(row.stable_id)));
 }

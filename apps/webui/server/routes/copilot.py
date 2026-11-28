@@ -61,16 +61,17 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from apps.analysis_structure.http import build_niche_intel
+from apps.genre_infer import jev_search
 from apps.dj_copilot.peak_pressure import PeakPlay, compute_peak_pressure
 from apps.dj_copilot.play_it import InsufficientDataError
 from apps.dj_copilot.session_context import PlayedTrack, SessionContext
@@ -192,6 +193,64 @@ class FindSimilarOut(BaseModel):
     provider: str
     query_labels: list[str] = Field(default_factory=list)
     candidates: list[FindSimilarCandidateOut]
+
+
+NicheForumResearchStatus = Literal["hits", "no_research_hits"]
+
+
+class NicheForumHitOut(BaseModel):
+    url: str
+    title: str
+    quote: str
+    label: str
+
+
+class NicheForumResearchIn(BaseModel):
+    stable_id: str = Field(..., description="Loaded or selected library track")
+    labels: list[str] | None = Field(
+        None,
+        description="Accepted niche labels; when omitted, uses persisted accept verdicts.",
+    )
+    limit: int = Field(20, ge=1, le=50)
+
+
+class NicheForumResearchOut(BaseModel):
+    stable_id: str
+    query_labels: list[str]
+    status: NicheForumResearchStatus
+    hits: list[NicheForumHitOut]
+    message: str | None = None
+
+
+class NicheForumPostPreviewIn(BaseModel):
+    target_url: str = Field(..., min_length=1, max_length=2000)
+    body: str = Field(..., min_length=1, max_length=8000)
+
+
+class NicheForumPostPreviewOut(BaseModel):
+    preview_id: str
+    target_url: str
+    body: str
+    confirm_token: str
+
+
+class NicheForumPostSendIn(BaseModel):
+    preview_id: str = Field(..., min_length=1, max_length=200)
+    confirm_token: str = Field(..., min_length=1, max_length=200)
+
+
+class NicheForumPostSendOut(BaseModel):
+    status: Literal["sent"]
+    target_url: str
+    body: str
+
+
+SerperPost = Callable[[dict[str, Any], str], dict[str, Any]]
+
+
+def get_serper_post() -> SerperPost:
+    """The Serper POST niche forum research uses; tests override this dependency."""
+    return jev_search._default_serper_post
 
 
 # ----------------------------------------------------------- _helpers
@@ -459,6 +518,117 @@ def find_similar_tracks_route(
             for row in raw_candidates
         ],
     )
+
+
+def _niche_query_labels(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    stable_id: str,
+    explicit: list[str] | None,
+) -> list[str]:
+    if explicit is not None:
+        return [label.strip() for label in explicit if label.strip()]
+    state = _niche_intel.read_state(conn, stable_id)
+    suggestions = _niche_intel.suggestions_for_track(data_dir, stable_id)
+    return list(_niche_intel.accepted_query_labels(state, suggestions))
+
+
+@router.post(
+    "/niche-forum-research",
+    response_model=NicheForumResearchOut,
+    responses={
+        404: {"model": ErrorBody, "description": "unknown track"},
+        409: {"model": ErrorBody, "description": "Serper key missing"},
+        502: {"model": ErrorBody, "description": "upstream search failed"},
+    },
+)
+def niche_forum_research_route(
+    body: NicheForumResearchIn,
+    request: Request,
+    search_post: SerperPost = Depends(get_serper_post),  # noqa: B008
+    backend: StateBackend = _read_state,
+) -> NicheForumResearchOut | JSONResponse:
+    try:
+        backend.get_track(body.stable_id)
+    except NotFoundError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=ErrorBody(error="not_found", message=str(exc)).model_dump(),
+        )
+    state_db_path = get_library_state_db(request)
+    data_dir = get_library_data_dir(request)
+    try:
+        with _library_read(state_db_path) as conn:
+            query_labels = _niche_query_labels(conn, data_dir, body.stable_id, body.labels)
+        doc = jev_search.research_forum(
+            query_labels,
+            search_post=search_post,
+            limit=body.limit,
+        )
+    except FileNotFoundError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=ErrorBody(error="no_library_db", message=str(exc)).model_dump(),
+        )
+    except jev_search.ForumSearchKeyMissing as exc:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=ErrorBody(error="forum_search_key_missing", message=str(exc)).model_dump(),
+        )
+    except jev_search.ForumSearchFailed as exc:
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content=ErrorBody(error="forum_search_upstream_error", message=str(exc)).model_dump(),
+        )
+    return NicheForumResearchOut(
+        stable_id=body.stable_id,
+        query_labels=list(doc["query_labels"]),
+        status=doc["status"],
+        hits=[NicheForumHitOut(**row) for row in doc["hits"]],
+        message=doc.get("message"),
+    )
+
+
+@router.post(
+    "/niche-forum-post/preview",
+    response_model=NicheForumPostPreviewOut,
+    responses={422: {"model": ErrorBody, "description": "invalid preview body"}},
+)
+def niche_forum_post_preview_route(
+    body: NicheForumPostPreviewIn,
+) -> NicheForumPostPreviewOut | JSONResponse:
+    try:
+        preview = jev_search.preview_forum_post(body.target_url, body.body)
+    except ValueError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content=ErrorBody(error="invalid", message=str(exc)).model_dump(),
+        )
+    return NicheForumPostPreviewOut(
+        preview_id=preview.preview_id,
+        target_url=preview.target_url,
+        body=preview.body,
+        confirm_token=preview.confirm_token,
+    )
+
+
+@router.post(
+    "/niche-forum-post/send",
+    response_model=NicheForumPostSendOut,
+    responses={
+        403: {"model": ErrorBody, "description": "confirm token refused"},
+        503: {"model": ErrorBody, "description": "live forum post not available"},
+    },
+)
+def niche_forum_post_send_route(body: NicheForumPostSendIn) -> NicheForumPostSendOut | JSONResponse:
+    try:
+        doc = jev_search.send_forum_post(body.preview_id, body.confirm_token)
+    except jev_search.ForumPostRefused as exc:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content=ErrorBody(error="forum_post_refused", message=str(exc)).model_dump(),
+        )
+    return NicheForumPostSendOut(status="sent", target_url=doc["target_url"], body=doc["body"])
 
 
 @router.post(

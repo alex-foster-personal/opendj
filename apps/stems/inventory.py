@@ -5,9 +5,12 @@
 # ///
 """Inventory every stem bundle on this machine, wherever it drifted to.
 
-Stem bundles may be stored in different directories and naming formats.
-Only validated bundle directories are loadable by ``apps.stems.artifacts``;
-this inventory reports other forms so they can be identified and repaired.
+WHY THIS EXISTS. Stem bundles were produced by four different efforts (the
+RoFormer library spike, an A/B render, a review-clip batch, and a bought-in
+acapella pack) and each landed in its own directory with its own naming. Only
+one of those stores is a shape ``apps.stems.artifacts`` can load,
+so bundles that cost GPU hours are sitting on disk invisible to the app. You
+cannot centralize what you have not counted, so counting is step one.
 
 TWO BUNDLE FORMS, and the reason both must be understood:
 
@@ -21,7 +24,7 @@ Loose bundles are therefore reported with the stable_id they RESOLVE to, via
 the source path recorded at render time joined against the state database.
 That join is what turns a pile of title-named mp3s back into library coverage.
 
-HONEST DENOMINATOR (docs/library-availability.md). Coverage is quoted against
+HONEST DENOMINATOR (private-path-redacted). Coverage is quoted against
 tracks whose audio actually resolves -- ``present``, or ``present`` plus
 ``awaiting_volume`` -- never against every row in ``tracks``. The denominator
 is re-measured on every run and printed beside the figure, because it moves.
@@ -50,7 +53,7 @@ must never be hardcoded in tracked code (#910), and the script fails fast
 if it is unset rather than silently scanning zero external roots.
 
 Run:
-  MDT_EXTERNAL_STEM_ROOTS=/Users/you/Music/_incoming/pack/stems \
+  MDT_EXTERNAL_STEM_ROOTS=/Users/you/Music/_incoming/clubsauna-acapella-techno-100/stems \
     uv run scripts/stem_inventory.py
   uv run scripts/stem_inventory.py --json out.json
   doppler run --project general --config dev_personal -- \
@@ -58,6 +61,7 @@ Run:
 
 -Claude
 """
+
 from __future__ import annotations
 
 import argparse
@@ -67,12 +71,13 @@ import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from apps.shared.paths import PROJECT_ROOT
+from apps.stems.constants import STEM_MANIFEST_FILENAME, STEM_META_FILENAME
 from apps.stems.external_roots import EXTERNAL_ROOTS_ENV
 from apps.stems.inventory_report import (
     build_report,
@@ -92,8 +97,8 @@ LAYOUT_PARTS: dict[str, frozenset[str]] = {
     "demucs4": frozenset({"bass", "drums", "other", "vocals"}),
 }
 AUDIO_SUFFIXES: frozenset[str] = frozenset({".mp3", ".flac", ".wav", ".opus"})
-MANIFEST: str = "manifest.json"
-META: str = "meta.json"
+MANIFEST: str = STEM_MANIFEST_FILENAME
+META: str = STEM_META_FILENAME
 UNKNOWN_PRESET: str = "unknown"
 
 # A stem part name optionally preceded by the separator the various renderers
@@ -106,12 +111,13 @@ _LOOSE_RE = re.compile(
 )
 _STABLE_ID_RE = re.compile(r"^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$")
 
-# Stores may exist outside any data directory, including external packs
-# unpacked next to their source audio.
+# Stores that exist outside any data directory. The acapella pack was bought
+# in and unpacked next to the audio it came with, so it never had a reason to
+# live under data/, which is precisely why it went uncounted for so long.
 # There is no portable default (#910): the location is wherever THIS machine
 # unpacked the pack, so it comes from MDT_EXTERNAL_STEM_ROOTS, os.pathsep-
 # separated absolute paths, e.g.
-# "/Users/you/Music/_incoming/pack/stems". Unset is
+# "/Users/you/Music/_incoming/clubsauna-acapella-techno-100/stems". Unset is
 # a hard error rather than an empty tuple: an empty tuple would make the
 # inventory silently stop counting this store's bundles and still print a
 # healthy-looking report, which is exactly the failure #910 introduced.
@@ -134,23 +140,21 @@ def _external_roots() -> tuple[Path, ...]:
             f"{EXTERNAL_ROOTS_ENV} is not set -- export this machine's "
             "external stem store path(s), os.pathsep-separated (e.g. "
             f"{EXTERNAL_ROOTS_ENV}=/Users/you/Music/_incoming/"
-            "pack/stems); there is no safe default"
+            "clubsauna-acapella-techno-100/stems); there is no safe default"
         )
     roots = tuple(Path(p) for p in raw.split(os.pathsep) if p)
     for root in roots:
         if not root.is_dir():
-            raise FileNotFoundError(
-                f"{EXTERNAL_ROOTS_ENV} entry does not exist: {root}"
-            )
+            raise FileNotFoundError(f"{EXTERNAL_ROOTS_ENV} entry does not exist: {root}")
     return roots
 
 
 def default_roots(data_dir: Path) -> tuple[Path, ...]:
     """Every store known to hold renders, relative to one data directory.
 
-    Review and bench directories are included deliberately: they hold real
-    renders, and the point of the exercise is to find what drifted, not to
-    re-confirm the one store we already knew about.
+    Spike output and the pleasure-review scratch hold real renders worth
+    counting when they still exist; spent verify and demucs A/B bench dirs
+    are omitted because nothing production reads them (issue #11402).
 
     The scratch root hangs off the data directory's OWNING checkout rather
     than this file's, so a worktree pointed at the primary data directory
@@ -158,28 +162,30 @@ def default_roots(data_dir: Path) -> tuple[Path, ...]:
     ``__file__`` instead would silently report an empty worktree scratch as
     the truth, which is the class of error this whole script exists to end.
     """
+    from apps.stems.artifacts import PRODUCTION_ROFORMER_STEMS_DIR
+
+    production_roformer = data_dir / "state" / PRODUCTION_ROFORMER_STEMS_DIR.name
     return (
         data_dir / "state/stems",
-        data_dir / "state/stems-roformer-spike",
-        data_dir / "state/stems-roformer-spike-verify",
-        data_dir / "state/stems-demucs-ab",
+        production_roformer,
         data_dir.parent / ".tmp/.tmp_pleasure_stem_review",
         *_external_roots(),
     )
 
 
-#----- model ------------------------------------------------------------------
+# ----- model ------------------------------------------------------------------
+
 
 @dataclass
 class Bundle:
     """One track's stems in one store, in whichever form they landed."""
 
     root: Path
-    form: str                              # "directory" | "loose"
-    slug: str                              # dir name, or the loose filename stem
-    layout: str                            # roformer2 | demucs4 | unknown
-    preset: str                            # R2 key segment; UNKNOWN_PRESET if unproven
-    files: dict[str, Path] = field(default_factory=dict)   # dest name -> source
+    form: str  # "directory" | "loose"
+    slug: str  # dir name, or the loose filename stem
+    layout: str  # roformer2 | demucs4 | unknown
+    preset: str  # R2 key segment; UNKNOWN_PRESET if unproven
+    files: dict[str, Path] = field(default_factory=dict)  # dest name -> source
     stable_id: str | None = None
     source_path: str | None = None
     # Every id the source path could belong to. Length > 1 means the library
@@ -227,21 +233,13 @@ class Bundle:
         real renders, and synthesizing a manifest for them is follow-on work
         someone has to be able to see.
         """
-        return (
-            self.is_complete
-            and self.stable_id is not None
-            and self.preset != UNKNOWN_PRESET
-            and self.has_manifest
-        )
+        return self.is_complete and self.stable_id is not None and self.preset != UNKNOWN_PRESET and self.has_manifest
 
     @property
     def needs_manifest(self) -> bool:
         """Recoverable, but blocked on a manifest it never had written."""
         return (
-            self.is_complete
-            and self.stable_id is not None
-            and self.preset != UNKNOWN_PRESET
-            and not self.has_manifest
+            self.is_complete and self.stable_id is not None and self.preset != UNKNOWN_PRESET and not self.has_manifest
         )
 
     def key_for(self, filename: str) -> str:
@@ -252,7 +250,8 @@ class Bundle:
         return f"{R2_STEM_PREFIX}/{self.preset}/{self.stable_id}/{filename}"
 
 
-#----- identity ---------------------------------------------------------------
+# ----- identity ---------------------------------------------------------------
+
 
 class TrackResolver:
     """Maps a render's recorded source path back to a library stable_id.
@@ -261,8 +260,9 @@ class TrackResolver:
     a track that has since moved keeps its old path as an alternate location,
     and that alternate is often exactly the path a months-old render recorded.
 
-    ONE PATH CAN CARRY SEVERAL IDS. A re-import can mint a fresh id while
-    the old row keeps the same file_path. An earlier draft of this class kept a
+    ONE PATH CAN CARRY SEVERAL IDS. 785 paths in this library resolve to more
+    than one stable_id, because a re-import mints a fresh id while the old row
+    keeps the same file_path. An earlier draft of this class kept a
     ``dict[path, id]`` and let one of them win by insertion order, which
     silently attributed a bundle to whichever row happened to be read first
     and made the answer depend on the query plan. Candidates are therefore
@@ -282,15 +282,10 @@ class TrackResolver:
         try:
             for table in ("tracks", "track_locations"):
                 for path, stable_id in connection.execute(
-                    f"SELECT file_path, stable_id FROM {table} "
-                    "WHERE file_path IS NOT NULL AND file_path != ''"
+                    f"SELECT file_path, stable_id FROM {table} WHERE file_path IS NOT NULL AND file_path != ''"
                 ):
                     self._by_path[path].add(stable_id)
-            self.availability = dict(
-                connection.execute(
-                    "SELECT stable_id, state FROM track_availability"
-                )
-            )
+            self.availability = dict(connection.execute("SELECT stable_id, state FROM track_availability"))
         finally:
             connection.close()
 
@@ -315,7 +310,8 @@ def looks_like_stable_id(value: str) -> bool:
     return bool(_STABLE_ID_RE.fullmatch(value))
 
 
-#----- scanning ---------------------------------------------------------------
+# ----- scanning ---------------------------------------------------------------
+
 
 def _read_json(path: Path) -> dict[str, Any]:
     """Malformed sidecars are a finding, not a crash: return {} and let the
@@ -327,9 +323,7 @@ def _read_json(path: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def _layout_and_preset(
-    manifest: dict[str, Any], meta: dict[str, Any], parts: set[str]
-) -> tuple[str, str]:
+def _layout_and_preset(manifest: dict[str, Any], meta: dict[str, Any], parts: set[str]) -> tuple[str, str]:
     """Prefer what the renderer declared; fall back to what the files prove.
 
     The preset is the R2 key's middle segment, so it is taken only from a
@@ -468,10 +462,7 @@ def _attach_identity(bundle: Bundle, resolver: TrackResolver | None) -> None:
     if len(bundle.candidate_ids) > 1:
         # Publishing under a guessed id files the stems against the wrong
         # track, which is harder to notice than not publishing at all.
-        bundle.issues.append(
-            f"source path maps to {len(bundle.candidate_ids)} stable_ids, "
-            "so the owner is ambiguous"
-        )
+        bundle.issues.append(f"source path maps to {len(bundle.candidate_ids)} stable_ids, so the owner is ambiguous")
     else:
         bundle.issues.append("source path matches no track row")
 
@@ -484,9 +475,37 @@ def scan_root(root: Path, resolver: TrackResolver | None) -> list[Bundle]:
     return scan_directory_bundles(root) + scan_loose_bundles(root, resolver)
 
 
-def scan_roots(
-    roots: Iterable[Path], resolver: TrackResolver | None
-) -> tuple[list[Bundle], list[Path], list[str]]:
+def live_track_ids(db_path: Path) -> frozenset[str]:
+    """Every ``stable_id`` with a live library row (``deleted_at IS NULL``).
+
+    The store-trim denominator counts stem bundles whose id is in this set,
+    never every directory name under ``state/stems``.
+    """
+    if not db_path.is_file():
+        return frozenset()
+    connection = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True)
+    try:
+        rows = connection.execute("SELECT stable_id FROM tracks WHERE deleted_at IS NULL").fetchall()
+    finally:
+        connection.close()
+    return frozenset(stable_id for (stable_id,) in rows)
+
+
+def stem_bundle_dirs(roots: Sequence[Path]) -> list[tuple[Path, str]]:
+    """Directory-form stem bundles under ``roots``: ``(root, stable_id)``."""
+    found: list[tuple[Path, str]] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for child in sorted(root.iterdir()):
+            if child.name.startswith(".") or not child.is_dir() or child.is_symlink():
+                continue
+            if looks_like_stable_id(child.name):
+                found.append((root, child.name.lower()))
+    return found
+
+
+def scan_roots(roots: Iterable[Path], resolver: TrackResolver | None) -> tuple[list[Bundle], list[Path], list[str]]:
     """Scan every root, collecting missing ones rather than dying on the first.
 
     A store that has been cleaned up is a normal state and should not stop the
@@ -507,7 +526,8 @@ def scan_roots(
     return found, scanned, missing
 
 
-#----- cli --------------------------------------------------------------------
+# ----- cli --------------------------------------------------------------------
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -515,26 +535,36 @@ def build_parser() -> argparse.ArgumentParser:
         description="Inventory every stem bundle on this machine",
     )
     parser.add_argument(
-        "--data-dir", type=Path, default=REPO_ROOT / "data",
+        "--data-dir",
+        type=Path,
+        default=REPO_ROOT / "data",
         help="data directory holding state/. Worktrees point this at the "
-             "primary checkout, which is where the stems actually live.",
+        "primary checkout, which is where the stems actually live.",
     )
     parser.add_argument(
-        "--root", action="append", type=Path, default=None,
+        "--root",
+        action="append",
+        type=Path,
+        default=None,
         help="stem store to scan; repeatable. Defaults to the known stores.",
     )
     parser.add_argument(
-        "--db", type=Path, default=None,
+        "--db",
+        type=Path,
+        default=None,
         help="state database; defaults to <data-dir>/state/state.db",
     )
     parser.add_argument(
-        "--json", type=Path, default=None,
+        "--json",
+        type=Path,
+        default=None,
         help="also write the full report, including every duplicate, here",
     )
     parser.add_argument(
-        "--check-r2", action="store_true",
+        "--check-r2",
+        action="store_true",
         help="list the bucket and report which bundles are already published. "
-             "Needs R2 credentials and fails loudly without them.",
+        "Needs R2 credentials and fails loudly without them.",
     )
     parser.add_argument("--bucket", default=DEFAULT_BUCKET)
     return parser

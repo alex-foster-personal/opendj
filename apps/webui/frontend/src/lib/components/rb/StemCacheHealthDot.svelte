@@ -13,6 +13,7 @@
 	import { onMount } from 'svelte';
 	import { api, unwrap } from '$lib/api/rb-http';
 	import { bootScheduler } from '$lib/rb/boot-scheduler';
+	import { publishStemCacheStatusDot } from '$lib/rb/status-dots-mirror';
 	import {
 		stemCacheHealthDot,
 		type StemCacheStatusView
@@ -23,6 +24,8 @@
 	let status = $state<StemCacheStatusView | null>(null);
 	let loadError = $state<string | null>(null);
 	const dot = $derived(stemCacheHealthDot(status, loadError));
+	// HEALTH-16486: the ui-mirror publishes what this dot says.
+	$effect(() => publishStemCacheStatusDot(dot));
 
 	async function load(): Promise<void> {
 		try {

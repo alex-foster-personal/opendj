@@ -7,7 +7,7 @@ Requirements:
 ✔︎ PCO2 (.EXT) cues win over PCOB (.DAT); PCOB only fills a list PCO2 cannot.
 ✔︎ Every file must resolve under <volume>/PIONEER/USBANLZ.
 ✔︎ The payload is the library /anlz shape (build_anlz_payload) minus stable_id/points
-  (held by (private path), which reads the web UI's builder).
+  (held by tests/webui/test_stick_anlz_parity.py, which reads the web UI's builder).
 
 Acceptance tests (single-line intent):
 

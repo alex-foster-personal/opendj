@@ -9,13 +9,14 @@ import os
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.cloud import asset_store, stem_index
 from apps.cloud.asset_store import AssetStoreError
-from apps.cloud.config import CloudConfig, MissingEnvError
+from apps.cloud.config import CloudConfig
 from apps.cloud.stem_source import STEM_BUNDLE_NOT_INDEXED, STEM_BUNDLE_PRESIGN_FAILED
 from apps.shared.stable_id import is_safe_stable_id_segment
 from apps.sync_hub import entitlement_gate, service_credentials, stem_meter
@@ -25,6 +26,7 @@ from apps.sync_hub.service_request import (
 from apps.sync_hub.service_request import (
     _data_dir,
     _require_credential,
+    hub_r2_clients,
 )
 
 StemIndexFetcher = Callable[[], stem_index.StemAssetIndex]
@@ -283,19 +285,7 @@ class StemBundlePresignResponse(BaseModel):
     files: tuple[StemPresignFileOut, ...]
 
 
-def _hub_r2_clients() -> tuple[CloudConfig, asset_store.AssetS3Client]:
-    try:
-        cfg = CloudConfig.from_env()
-        asset_store.require_credentials(cfg)
-    except MissingEnvError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": STEM_BUNDLE_PRESIGN_FAILED,
-                "message": f"hub has no R2 credentials configured: {exc}",
-            },
-        ) from exc
-    return cfg, asset_store.boto3_asset_client(cfg)
+_hub_r2_clients = partial(hub_r2_clients, STEM_BUNDLE_PRESIGN_FAILED)
 
 
 def _validated_stable_id(stable_id: str) -> None:

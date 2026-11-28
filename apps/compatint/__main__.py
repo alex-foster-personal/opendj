@@ -12,6 +12,12 @@ from apps.compatint.discover_mixxx import (
     discover_mixxx_from_archive_index,
     fetch_official_archive_index,
 )
+from apps.compatint.discover_vendors import (
+    discover_all_vendors,
+    load_vendor_stubs,
+    render_vendor_discovery_report,
+    report_to_corpus_dict,
+)
 from apps.compatint.schema import MIXXX_ARCHIVE_BASE_URL
 
 
@@ -48,6 +54,21 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="write corpus JSON to this path",
     )
+    vendors = sub.add_parser(
+        "discover-vendors",
+        help="parse captured vendor listing stubs and emit coverage report",
+    )
+    vendors.add_argument(
+        "--stubs",
+        type=Path,
+        required=True,
+        help="JSON map of vendor/channel captured listing HTML",
+    )
+    vendors.add_argument(
+        "--json-out",
+        type=Path,
+        help="write vendor discovery corpus JSON to this path",
+    )
     args = parser.parse_args(argv)
 
     if args.cmd == "discover-mixxx":
@@ -62,6 +83,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.json_out is not None:
             args.json_out.write_text(
                 json.dumps(result.to_corpus_dict(), indent=2) + "\n",
+                encoding="utf-8",
+            )
+        return 0
+    if args.cmd == "discover-vendors":
+        stubs = load_vendor_stubs(args.stubs)
+        report = discover_all_vendors(stubs)
+        sys.stdout.write(render_vendor_discovery_report(report))
+        if args.json_out is not None:
+            args.json_out.write_text(
+                json.dumps(report_to_corpus_dict(report), indent=2) + "\n",
                 encoding="utf-8",
             )
         return 0

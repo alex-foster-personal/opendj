@@ -1,6 +1,7 @@
 // PERF-GRID-03 regression lines:
 // - if a deck component $derives the whole queryPerformanceState() again then broken
 // - if a narrow accessor disagrees with the snapshot field it replaces then broken
+// - if queryDeckRoll disagrees with the snapshot roll fields then broken
 // - if an expired armed countdown reads non-null through a narrow accessor then broken
 // - if readTransition remaps a deck's whole beat grid on every tick then broken
 //
@@ -82,6 +83,14 @@ function assertParity(label) {
 			ipc.queryQuantizedLaunchArmed(deck),
 			snapshot.decks[deck].quantized_launch_armed,
 			`${label}: launch ${deck}`
+		);
+		assert.deepEqual(
+			ipc.queryDeckRoll(deck),
+			{
+				roll_beats: snapshot.decks[deck].roll_beats,
+				roll_stack: snapshot.decks[deck].roll_stack
+			},
+			`${label}: roll ${deck}`
 		);
 	}
 }

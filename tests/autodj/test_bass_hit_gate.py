@@ -24,12 +24,16 @@ from apps.autodj.propose import (
 )
 from apps.autodj.styles import (
     CROSSOVER_MIN_BARS,
+    DEFAULT_PRE_HIT_DB,
     FLAT,
+    HIGHPASS_SWEEP,
     HIT_GATED,
     KILL,
+    LOW_BAND_TARGET,
     PRE_HIT_LOW,
     STYLES,
     StyleParams,
+    body_start,
     crossover_bars,
     default_hit_bar,
     exit_bar,
@@ -42,8 +46,13 @@ from tests.autodj.fixtures import CHORUS, DOWN, INTRO, OUTRO, UP, profile
 
 OUT_DECK, IN_DECK = 1, 2
 GATED = sorted(name for name, s in STYLES.items() if s.available and s.hit == HIT_GATED)
-# Three-band fade has explicit per-band power coverage below; these laws assume flat incoming mids.
-LEGACY_GATED = [name for name in GATED if name not in ("three_band_fade", "bass_phrase_swap")]
+# The three-band builder has its own successive-band law; every other available gated catalog style uses _gated_blend.
+# #10154: center_cut cuts both decks on the hit (one full deck, no body fade, no low overlap), pinned on its own below.
+CUT_GATED = ("center_cut",)
+CAP_BOUNDED_GATED = [name for name in GATED if name not in ("three_band_fade", *CUT_GATED)]
+# Three-band fade has explicit per-band power coverage below; these laws assume flat incoming mids. cut_in_fade_out
+# holds the incoming at KILL until the hit (no pre-hit level), so the smash law below skips it; the swap laws cover it.
+LEGACY_GATED = [name for name in GATED if name not in ("three_band_fade", "bass_phrase_swap", *CUT_GATED)]
 #: An incoming track whose steady bass starts at its bar 33 (the chorus), after a bass-light intro and build.
 LATE_DROP = (
     (INTRO, 16, 0.4, 0.2, False),
@@ -111,12 +120,13 @@ def test_a_long_silent_run_then_bass_enters_on_the_first_bass_bars() -> None:
 
 @pytest.mark.requirement("AGENT-37")
 @pytest.mark.requirement("AGENT-9355")
+@pytest.mark.requirement("AUTODJ-16700")
 def test_an_all_zero_bass_series_has_no_entry() -> None:
     """[if] bar_bass is all zeros [then] incoming_bass_entry returns None, [else stop]."""
     silent = profile("trk-in", arrangement=((INTRO, 64, 0.4, 0.0, False),))
     assert incoming_bass_entry(silent, 1) is None
     refused = place_hit(STYLES["bass_swap_blend"], _out_window(), silent, 1, 16)
-    assert refused.refused is not None and "never lands" in refused.refused
+    assert refused.refused is not None and "nonpositive bass evidence" in refused.refused
 
 
 # ----- D11: every style gives way only after the hit ---------------------------------------------------------------
@@ -131,7 +141,12 @@ def test_no_gated_style_touches_the_outgoing_deck_before_the_hit(name: str) -> N
     low, high = hit_bounds(bars, style.min_body_fade_bars)
     for hit in sorted({low, high, (low + high) / 2}):
         plan = parse_plan(_plan_doc(name, bars, hit))
-        assert validate_plan(plan, profile("trk-out", arrangement=WITH_LULL), profile("trk-in")).errors == [], name
+        # A stem style (stem_swap, #15599) is refused on decks without ready stems; give it decks that have them.
+        ready = style.params is not None and style.params.stems is not None
+        out_p, in_p = profile("trk-out", arrangement=WITH_LULL), profile("trk-in")
+        if ready:
+            out_p, in_p = replace(out_p, stems_available=True), replace(in_p, stems_available=True)
+        assert validate_plan(plan, out_p, in_p).errors == [], name
         previous = state_at(plan, 0.0, bar=0)
         for step in range(1, int(hit * 16)):
             now = state_at(plan, step / 16, bar=math.floor(step / 16))
@@ -143,7 +158,16 @@ def test_no_gated_style_touches_the_outgoing_deck_before_the_hit(name: str) -> N
             else hit + crossover_bars(bars - hit)
         )
         after = state_at(plan, crossed, bar=math.floor(crossed))
-        assert after.out_low < FLAT and after.in_low == pytest.approx(FLAT), f"{name}: no bass crossover after {hit}"
+        if name in CUT_GATED:
+            # A cut: the incoming lows land flat on the hit and the outgoing fader is cut (its lows untouched).
+            assert after.in_low == pytest.approx(FLAT), f"{name}: the incoming lows are not in after {hit}"
+            assert after.out_fader == KILL, f"{name}: the outgoing is not cut after {hit}"
+            continue
+        if name == "three_band_fade":
+            assert after.in_low == pytest.approx(FLAT), f"{name}: no bass crossover after {hit}"
+        else:
+            assert KILL < after.in_low < FLAT, f"{name}: no capped bass crossover after {hit}"
+        assert after.out_low < FLAT, f"{name}: no bass crossover after {hit}"
 
 
 @pytest.mark.requirement("AGENT-37")
@@ -168,7 +192,7 @@ def test_validation_refuses_an_outgoing_move_before_the_recorded_hit_and_allows_
 
 
 @pytest.mark.requirement("AGENT-41")
-@pytest.mark.parametrize("name", LEGACY_GATED)
+@pytest.mark.parametrize("name", [name for name in LEGACY_GATED if name != "cut_in_fade_out"])
 def test_the_incoming_smashes_in_while_the_outgoing_fades_long_inside_one_deck_of_lows(name: str) -> None:
     """[if] a gated blend's hit lands late [then] the incoming smashes in inside one deck of lows, [else stop].
 
@@ -185,7 +209,9 @@ def test_the_incoming_smashes_in_while_the_outgoing_fades_long_inside_one_deck_o
     plan = parse_plan(_plan_doc(name, bars, hit))
     pre = state_at(plan, hit - 1 / 64, bar=math.floor(hit - 1 / 64)).in_fader
     assert pre == pytest.approx(10 ** (-6 / 20), abs=2e-2)
-    switch = hit + (crossover_bars(bars - hit) if "swap" not in name else 1.0)
+    # The swap styles switch a bar after the hit; stem_swap's volume lane is a crossfade (#15599).
+    swap = "swap" in name and name != "stem_swap"
+    switch = hit + (crossover_bars(bars - hit) if not swap else 1.0)
     # Round 20: the crossover trim (at most 2 dB) is released as the outgoing low leaves its hold, within a bar.
     at_switch = state_at(plan, switch + 1.0, bar=math.floor(switch + 1.0))
     # r7: unity less the headroom trim, which is under 1 dB once the outgoing mids have given way to -6 dB.
@@ -205,10 +231,9 @@ def test_the_incoming_smashes_in_while_the_outgoing_fades_long_inside_one_deck_o
         assert row.in_fader >= pre - 1e-6, f"{name}: the incoming dips below its pre-hit level at {s / 32}"
         # Inside the crossover the maintainer's knob positions stand (r7); the outgoing LO then leaves its 1/3 hold within half
         # a bar.
-        if s / 32 > switch + 0.5:
+        if s / 32 >= switch:
             worst = max(worst, row.out_fader * knob_amp(row.out_low) + row.in_fader * knob_amp(row.in_low))
-    # 0.05 (0.4 dB): a killed LO is -26 dB on the knob law, not silence, so a still-loud outgoing leaks about 0.03.
-    assert worst <= 1.0 + 0.05, f"{name}: the low band sums to {worst:.3f} of one deck"
+    assert worst <= LOW_BAND_TARGET + 1e-6, f"{name}: the low band sums to {worst:.3f} of one deck"
     # Control: the outgoing is still audible past the switch (the fade is long, not a second cut).
     assert state_at(plan, switch + 1, bar=math.floor(switch + 1)).out_fader > 0.3
 
@@ -233,18 +258,82 @@ def test_a_late_bass_entry_moves_the_in_window_and_says_so() -> None:
 
 @pytest.mark.requirement("AGENT-37")
 def test_a_bass_that_never_lands_or_a_missing_series_is_said_never_guessed() -> None:
-    """[if] the bass never lands or its series is missing [then] a refusal or an unknown entry is said, [else stop]."""
+    """[if] bass never lands or is missing [then] placement refuses with its reason, [else stop]."""
     flat = profile("trk-in", arrangement=((INTRO, 64, 0.4, 0.2, False),))
     gone = replace(flat, bar_bass=tuple(1.0 if b < 8 else 0.1 for b in range(64)))  # the bassline ends at bar 8
     refused = place_hit(STYLES["bass_swap_blend"], _out_window(), gone, 20, 16)
     assert refused.refused is not None and "never lands" in refused.refused
-    unknown = place_hit(STYLES["bass_swap_blend"], _out_window(), replace(flat, bar_bass=None), 1, 16)
-    assert unknown.refused is None and unknown.entry is not None
-    assert unknown.entry["in_bar"] is None and "unknown" in unknown.entry["note"]
+    missing = place_hit(STYLES["bass_swap_blend"], _out_window(), replace(flat, bar_bass=None), 1, 16)
+    assert missing.refused is not None and "missing" in missing.refused
+    assert missing.entry is None
 
 
 def _bar_bass_from(first_bar: int, length: int = 64) -> tuple[float, ...]:
     return tuple(0.2 if bar < first_bar else 1.0 for bar in range(1, length + 1))
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.parametrize("name", sorted(name for name, style in STYLES.items() if style.available))
+@pytest.mark.parametrize(
+    ("series", "reason"),
+    [(None, "missing"), ((), "empty"), ((0.0,) * 80, "nonpositive"), ((-1.0,) * 80, "nonpositive")],
+)
+@pytest.mark.requirement("AUTODJ-16700")
+def test_every_hit_kind_refuses_without_positive_bass_evidence(
+    name: str, series: tuple[float, ...] | None, reason: str
+) -> None:
+    """[if] bass evidence is absent or nonpositive [then] every style refuses, [else stop]."""
+    incoming = replace(profile("trk-in", arrangement=LATE_DROP), bar_bass=series)
+    style = STYLES[name]
+    placed = place_hit(style, _out_window("breakdown", 0.3), incoming, 1, style.default_bars)
+    assert placed.refused is not None and reason in placed.refused, name
+    assert placed.entry is None
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.parametrize("name", ["bass_swap_blend", "lull_then_drop", "dissolve"])
+@pytest.mark.parametrize("fold", [1.0, 2.0])
+@pytest.mark.requirement("AUTODJ-16700")
+def test_entry_one_plan_bar_after_handover_never_swaps_early(name: str, fold: float) -> None:
+    """[if] bass enters one bar after handover [then] relocate safely or refuse, [else stop]."""
+    bars = 16
+    entry = int((bars + 1) * fold) + 1
+    incoming = replace(profile("trk-in", arrangement=LATE_DROP), bar_bass=_bar_bass_from(entry, 80))
+    placed = place_hit(STYLES[name], _out_window("breakdown", 0.3), incoming, 1, bars, fold)
+    if placed.refused is not None:
+        assert placed.entry is None
+        return
+    actual_entry = (entry - placed.in_start_bar) / fold
+    assert 0 <= actual_entry <= placed.hit_bar <= bars
+    assert placed.in_start_bar != 1
+    plan = parse_plan(_plan_doc(name, bars, placed.hit_bar, placed.in_start_bar) | {"bass_entry": placed.entry})
+    for step in range(math.ceil(actual_entry * 16)):
+        row = state_at(plan, step / 16, bar=step // 16)
+        assert row.out_low == FLAT and row.out_fader == 1.0
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.parametrize("fold", [0.5, 1.0, 2.0])
+@pytest.mark.requirement("AUTODJ-16700")
+def test_end_swap_requires_a_real_runup_and_keeps_an_exact_handover(fold: float) -> None:
+    """[if] an end swap lacks run-up [then] refuse; an exact handover survives, [else stop]."""
+    bars = 16
+    base = profile("trk-in", arrangement=LATE_DROP)
+    style = STYLES["lull_then_drop"]
+    early = replace(base, bar_bass=_bar_bass_from(4, 80))
+    refused = place_hit(style, _out_window("breakdown", 0.3), early, 1, bars, fold)
+    assert refused.refused is not None and "run-up" in refused.refused
+    entry = int(bars * fold) + 1
+    timely = replace(base, bar_bass=_bar_bass_from(entry, 80))
+    placed = place_hit(style, _out_window("breakdown", 0.3), timely, 1, bars, fold)
+    assert placed.refused is None and placed.entry is not None
+    actual_entry = (entry - placed.in_start_bar) / fold
+    assert actual_entry == placed.hit_bar == bars
+    plan = parse_plan(_plan_doc(style.name, bars, placed.hit_bar) | {"bass_entry": placed.entry})
+    for step in range(bars * 16):
+        row = state_at(plan, step / 16, bar=step // 16)
+        assert row.out_low == FLAT and row.out_fader == 1.0
+    assert state_at(plan, bars, bar=bars).in_fader == 1.0
 
 
 @pytest.mark.requirement("AUTODJ-11838")
@@ -282,18 +371,16 @@ def test_phrase_swap_refuses_a_missing_bar_bass_series() -> None:
 
 
 @pytest.mark.requirement("AUTODJ-11838")
-def test_center_swap_uses_unknown_entry_when_bar_bass_is_missing() -> None:
-    """[if] center swap has no bar_bass [then] unknown entry not refusal, [else stop]."""
+@pytest.mark.requirement("AUTODJ-16700")
+def test_center_swap_refuses_when_bar_bass_is_missing() -> None:
+    """[if] center swap has no bar_bass [then] it refuses without a midpoint fallback, [else stop]."""
     flat = profile("trk-in", arrangement=((INTRO, 64, 0.4, 0.2, False),))
     missing = replace(flat, bar_bass=None)
     bars = 16
     style = STYLES["bass_swap_blend"]
     placed = place_hit(style, _out_window(), missing, 1, bars)
-    assert placed.refused is None
-    assert placed.entry is not None
-    assert placed.entry["in_bar"] is None
-    assert "unknown" in placed.entry["note"]
-    assert placed.hit_bar == default_hit_bar("overlap", bars, style.min_body_fade_bars)
+    assert placed.refused is not None and "missing" in placed.refused
+    assert placed.entry is None
     phrase = place_hit(STYLES["bass_phrase_swap"], _out_window(), missing, 1, bars)
     assert phrase.refused is not None and "phrase swap cannot be placed" in phrase.refused
     assert phrase.entry is None
@@ -497,8 +584,75 @@ def test_a_folded_lull_lands_the_drop_exactly_on_the_handover() -> None:
 #: Styles whose point is a killed or filtered entry keep the incoming lows killed before the hit.
 KILLED_ENTRY = {"filter_sweep", "melt", "rise", "wave"}
 #: Styles that swap the lows ON the hit instead of crossing them over (D14: a first-class choice, not the default).
-SWAPS = {"bass_swap_blend"}
+SWAPS = {"bass_swap_blend", "cut_in_fade_out"}
 CROSSOVERS = sorted(set(LEGACY_GATED) - SWAPS)
+
+
+# ----- #11564: gated blends enforce conserving fade laws from the hit ---------------------------------------------
+
+
+@pytest.mark.requirement("AGENT-14994")
+def test_a_linear_fade_shape_is_refused_on_a_gated_parametric_blend() -> None:
+    """[if] a gated blend is built with fade_shape linear and default -6 dB pre-hit [then] it is refused, [else stop]."""
+    params = StyleParams(volume="crossfade", fade_shape="linear", pre_hit_db=DEFAULT_PRE_HIT_DB)
+    with pytest.raises(ValueError, match="gated blends"):
+        parametric_builder(params)(16, OUT_DECK, IN_DECK, 8.0)
+
+
+@pytest.mark.requirement("AGENT-14994")
+def test_linear_fade_shape_is_refused_on_three_band_fade() -> None:
+    """[if] three_band_fade is built with fade_shape linear [then] it is refused, [else stop]."""
+    from apps.autodj.styles import _three_band_builder
+
+    params = StyleParams(volume="overlap", fade_shape="linear")
+    with pytest.raises(ValueError, match="gated blends"):
+        _three_band_builder(params)(16, OUT_DECK, IN_DECK, 8.0)
+
+
+@pytest.mark.requirement("AGENT-14994")
+def test_linear_body_start_on_the_hit_would_exceed_one_deck() -> None:
+    """[if] on the hit of a gated blend the two faders' power sums above one full deck [then] it fails, [else stop]."""
+    pre = 10 ** (DEFAULT_PRE_HIT_DB / 20.0)
+    assert body_start("linear", pre) == pytest.approx(1.0)
+    assert pre**2 + body_start("linear", pre) ** 2 > 1.2
+
+
+@pytest.mark.requirement("AGENT-14994")
+@pytest.mark.parametrize("shape", ["equal_power", "smooth", "dipped"])
+def test_conserving_fade_laws_keep_hit_fader_power_within_one_deck(shape: str) -> None:
+    """[if] a gated blend uses equal_power smooth or dipped [then] body_start keeps fader power within one deck, [else stop]."""
+    pre = 10 ** (DEFAULT_PRE_HIT_DB / 20.0)
+    assert body_start(shape, pre) ** 2 + pre**2 <= 1.0 + 0.03
+
+
+@pytest.mark.requirement("AGENT-14994")
+@pytest.mark.parametrize("name", CROSSOVERS)
+def test_crossover_gated_styles_start_the_outgoing_body_on_the_hit_curve(name: str) -> None:
+    """[if] a crossover gated blend reaches its hit [then] the outgoing fader is on the conserving curve not unity, [else stop]."""
+    style = STYLES[name]
+    bars = style.default_bars
+    low, high = hit_bounds(bars, style.min_body_fade_bars)
+    hit = (low + high) / 2
+    plan = parse_plan(_plan_doc(name, bars, hit))
+    row = state_at(plan, hit, bar=math.floor(hit))
+    pre = 10 ** (DEFAULT_PRE_HIT_DB / 20.0)
+    shape = style.params.fade_shape if style.params is not None else "equal_power"
+    assert row.out_fader == pytest.approx(body_start(shape, pre), abs=0.02)
+    assert row.in_fader**2 + row.out_fader**2 <= 1.0 + 0.03
+
+
+@pytest.mark.requirement("AGENT-14994")
+def test_no_gated_catalog_style_ships_linear_fade_shape() -> None:
+    """[if] a gated catalog style still ships params.fade_shape as linear [then] it fails, [else stop]."""
+    linear_gated = [
+        name
+        for name, style in STYLES.items()
+        if style.available
+        and style.hit == HIT_GATED
+        and style.params is not None
+        and style.params.fade_shape == "linear"
+    ]
+    assert linear_gated == [], f"gated styles still ship linear: {linear_gated}"
 
 
 def _low_db(knob: float) -> float:
@@ -532,7 +686,8 @@ def test_incoming_filter_holds_its_low_park_until_the_hit(
     ]
     assert state_at(plan, hit, bar=math.floor(hit)).in_low > KILL
     opened = hit + crossover_bars(bars - hit)
-    assert state_at(plan, opened, bar=math.floor(opened)).in_low == pytest.approx(FLAT)
+    assert KILL < state_at(plan, opened, bar=math.floor(opened)).in_low < FLAT
+    assert state_at(plan, bars, bar=bars).in_low == pytest.approx(FLAT)
 
 
 @pytest.mark.requirement("AGENT-40")
@@ -557,7 +712,8 @@ def test_the_incoming_lows_wait_a_third_down_and_cross_over_without_both_near_fu
         assert not near_full, f"{name}: both lows near full at bar {step / 16}"
     # r5: the outgoing LO may sit below the plain crossover where the faders leave no room (the low-band law).
     end = state_at(plan, hit + cross, bar=math.floor(hit + cross))
-    assert end.out_low <= PRE_HIT_LOW + 1e-6 and end.in_low == pytest.approx(FLAT), name
+    assert end.out_low <= PRE_HIT_LOW + 1e-6 and KILL < end.in_low < FLAT, name
+    assert state_at(plan, bars, bar=bars).in_low == pytest.approx(FLAT)
 
 
 @pytest.mark.requirement("AGENT-40")
@@ -589,12 +745,42 @@ def test_the_bass_swap_stays_a_hard_swap_on_the_hit(name: str) -> None:
     hit = (low + high) / 2
     plan = parse_plan(_plan_doc(name, bars, hit))
     assert state_at(plan, hit - 0.25, bar=math.floor(hit - 0.25)).in_low == 0.0
-    assert state_at(plan, hit, bar=math.floor(hit)).in_low == pytest.approx(FLAT)
+    assert KILL < state_at(plan, hit, bar=math.floor(hit)).in_low < FLAT
     gone = hit + SWAP_EDGE_BARS
     assert state_at(plan, gone, bar=math.floor(gone)).out_low == pytest.approx(0.0)
 
 
+@pytest.mark.requirement("AUTODJ-15036")
+@pytest.mark.parametrize("name", sorted(SWAPS))
+def test_swap_body_power_clamp_leaves_incoming_at_unity_on_the_hit(name: str) -> None:
+    """[if] a swap style is compiled [then] incoming fader is 1.0 on the hit after BODY_POWER, [else stop]."""
+    style = STYLES[name]
+    bars = style.default_bars
+    low, high = hit_bounds(bars, style.min_body_fade_bars)
+    hit = (low + high) / 2
+    plan = parse_plan(_plan_doc(name, bars, hit))
+    on_hit = state_at(plan, hit, bar=math.floor(hit))
+    assert on_hit.in_fader == pytest.approx(1.0), f"{name}: BODY_POWER trimmed the hit below unity"
+
+
+@pytest.mark.requirement("AUTODJ-15036")
+@pytest.mark.parametrize("name", sorted(SWAPS))
+def test_swap_outgoing_fader_holds_through_swap_edge_after_the_hit(name: str) -> None:
+    """[if] swap edge is unchanged [then] outgoing fader holds through SWAP_EDGE_BARS, [else stop]."""
+    from apps.autodj.styles import SWAP_EDGE_BARS
+
+    style = STYLES[name]
+    bars = style.default_bars
+    low, high = hit_bounds(bars, style.min_body_fade_bars)
+    hit = (low + high) / 2
+    plan = parse_plan(_plan_doc(name, bars, hit))
+    on_hit = state_at(plan, hit, bar=math.floor(hit))
+    edge = state_at(plan, hit + SWAP_EDGE_BARS - 1 / 32, bar=math.floor(hit + SWAP_EDGE_BARS - 1 / 32))
+    assert edge.out_fader == pytest.approx(on_hit.out_fader, abs=1e-6), f"{name}: outgoing faded across the hit"
+
+
 @pytest.mark.requirement("AGENT-42")
+@pytest.mark.requirement("AUTODJ-15036")
 @pytest.mark.parametrize("name", sorted(SWAPS))
 def test_a_swap_lands_its_hit_at_full_and_starts_the_fade_after_it(name: str) -> None:
     """[if] a swap style runs [then] its hit lands at full before the outgoing fades, [else stop].
@@ -609,7 +795,7 @@ def test_a_swap_lands_its_hit_at_full_and_starts_the_fade_after_it(name: str) ->
     hit = (low + high) / 2
     plan = parse_plan(_plan_doc(name, bars, hit))
     on_hit = state_at(plan, hit, bar=math.floor(hit))
-    assert on_hit.in_fader >= 0.89, f"{name}: the incoming is not at full (less headroom) on the hit"
+    assert on_hit.in_fader == pytest.approx(1.0), f"{name}: the incoming is not at unity on the hit"
     edge = state_at(plan, hit + SWAP_EDGE_BARS - 1 / 32, bar=math.floor(hit + SWAP_EDGE_BARS - 1 / 32))
     assert edge.out_fader == pytest.approx(on_hit.out_fader, abs=1e-6), f"{name}: the outgoing faded across the hit"
     # Control: the outgoing does fade after the edge (the hold is not a stuck fader).
@@ -631,20 +817,22 @@ def test_the_two_bodies_never_sum_above_one_deck_after_the_hit(name: str) -> Non
     low, high = hit_bounds(bars, style.min_body_fade_bars)
     hit = (low + high) / 2
     plan = parse_plan(_plan_doc(name, bars, hit))
+    # AGENT-42 (D16): swap lands at unity on the hit, so the swap edge may run up to 1.12 decks in power.
+    power_ceil = 1.12 if name in SWAPS else 1.03
     for s in range(int(hit * 32) + 1, bars * 32 - 1):
         mid = _Replay(list(plan.events)).value(OUT_DECK, "eq_mid", s / 32, FLAT)
         row = state_at(plan, s / 32, bar=math.floor(s / 32))
         power = row.in_fader**2 + (row.out_fader * knob_amp(mid)) ** 2
-        assert power <= 1.0 + 0.03, f"{name}: bodies sum to {power:.3f} of one deck at {s / 32}"
+        assert power <= power_ceil, f"{name}: bodies sum to {power:.3f} of one deck at {s / 32}"
         assert knob_amp(mid) >= 0.5 - 0.02, f"{name}: the outgoing mids drop below -6 dB at {s / 32}"
 
 
 @pytest.mark.requirement("AGENT-45")
 @pytest.mark.parametrize("name", CROSSOVERS)
-def test_the_outgoing_lows_hold_a_third_down_until_the_incoming_is_flat(name: str) -> None:
-    """[if] a crossover runs [then] the outgoing LO holds 1/3 until the incoming LO is flat, [else stop].
+def test_the_outgoing_lows_hold_a_third_down_through_the_switch(name: str) -> None:
+    """[if] a crossover runs [then] the outgoing LO holds through the capped switch, [else stop].
 
-    Never killed on the hit (the maintainer's rule; r7 p15: two bars with nobody carrying the bass)."""
+    Never killed on the hit; the incoming low is near-flat but trims for the 0.97 target."""
     if name in KILLED_ENTRY:
         pytest.skip("a killed entry crosses from KILL, not from the park")
     style = STYLES[name]
@@ -656,7 +844,8 @@ def test_the_outgoing_lows_hold_a_third_down_until_the_incoming_is_flat(name: st
     for s in range(int(hit * 32), int((hit + cross) * 32) + 1):
         row = state_at(plan, s / 32, bar=math.floor(s / 32))
         assert row.out_low >= PRE_HIT_LOW - 1e-6, f"{name}: outgoing LO {row.out_low:.3f} below 1/3 at {s / 32}"
-    assert state_at(plan, hit + cross, bar=math.floor(hit + cross)).in_low == pytest.approx(FLAT)
+    assert KILL < state_at(plan, hit + cross, bar=math.floor(hit + cross)).in_low < FLAT
+    assert state_at(plan, bars, bar=bars).in_low == pytest.approx(FLAT)
     # Control: after the crossover the outgoing LO does fall away (the hold is not a stuck knob).
     end = bars - 0.25
     assert state_at(plan, end, bar=math.floor(end)).out_low < PRE_HIT_LOW - 0.1
@@ -687,8 +876,11 @@ def test_the_crossover_lows_stay_at_one_deck_unless_the_trim_cap_binds(name: str
         untrimmed = pre + (1.0 - pre) * min(1.0, (s / 64 - hit) / cross)
         at_cap = row.in_fader <= max(pre, untrimmed * CROSSOVER_TRIM_FLOOR) + 0.02
         capped += at_cap
-        # 0.05: the -26 dB knob floor and the straight ramps between breakpoints.
-        assert lows <= 1.0 + 0.05 or at_cap, f"{name}: lows {lows:.3f} with the trim under its cap at {s / 64}"
+        if s / 64 >= hit + cross:
+            assert lows <= LOW_BAND_TARGET + 1e-6, f"{name}: lows {lows:.3f} after the switch at {s / 64}"
+        else:
+            # Before the nominal switch the legacy 2 dB fader trim may bind while the knob trajectory is preserved.
+            assert lows <= 1.0 + 0.05 or at_cap, f"{name}: lows {lows:.3f} with the trim under its cap at {s / 64}"
     # Control: the trim is not always at its cap (it bounds the lows, it is not a blanket 2 dB cut).
     assert capped < (cross * 64) / 2, f"{name}: the trim sits at its cap for most of the crossover"
 
@@ -723,6 +915,133 @@ def _compiled_band_replay(bars: int, hit: float, out_deck: int, in_deck: int) ->
                 )
             )
     return _Replay(events)
+
+
+def _compiled_gated_replay(
+    name: str,
+    bars: int,
+    hit: float,
+    out_deck: int,
+    in_deck: int,
+    *,
+    authored_events: list[dict[str, Any]] | None = None,
+) -> _Replay:
+    """Replay the compiled fader and low-EQ commands for a real gated style."""
+    document = _plan_doc(name, bars, hit)
+    document["out"]["deck"], document["in"]["deck"] = out_deck, in_deck
+    document["events"] = (
+        STYLES[name].build(bars, out_deck, in_deck, hit) if authored_events is None else authored_events
+    )
+    order = compile_plan(parse_plan(document), profile("trk-in"), plan_id=f"{name}-low-ceiling")["plan"]
+    events: list[PlanEvent] = []
+    rows = [{"at_bar": 0.0, "command": command} for command in order["prepare"]] + order["events"]
+    for row in rows:
+        ramp = row.get("ramp")
+        command = ramp["command"] if ramp is not None else row["command"]
+        kind = command["type"]
+        if kind == "play":
+            events.append(PlanEvent(row["at_bar"], command["deck"], "do", "play" if command["playing"] else "stop"))
+        elif kind in {"eq", "fader"} and (kind == "fader" or command["band"] == "low"):
+            name = "eq_low" if kind == "eq" else "fader"
+            events.append(
+                PlanEvent(
+                    row["at_bar"],
+                    command["deck"],
+                    "ramp" if ramp is not None else "set",
+                    name,
+                    ramp["to"] if ramp is not None else command["value"],
+                    ramp["over_bars"] if ramp is not None else 0.0,
+                )
+            )
+    return _Replay(events)
+
+
+@pytest.mark.parametrize("name", CAP_BOUNDED_GATED)
+@pytest.mark.parametrize("edge", ["earliest", "latest"])
+@pytest.mark.parametrize(("out_deck", "in_deck"), [(1, 2), (2, 1)])
+@pytest.mark.requirement("AUTODJ-16691")
+def test_compiled_gated_low_band_ceiling_covers_switch_and_ramps(
+    name: str, edge: str, out_deck: int, in_deck: int
+) -> None:
+    """[if] a gated plan is compiled [then] each capped ramp segment stays below 0.97, [else stop]."""
+    chosen = STYLES[name]
+    bars = chosen.default_bars
+    low, high = hit_bounds(bars, chosen.min_body_fade_bars)
+    hit = low if edge == "earliest" else high
+    replay = _compiled_gated_replay(name, bars, hit, out_deck, in_deck)
+    start = hit if name == "bass_swap_blend" else hit + crossover_bars(bars - hit)
+    samples = {start, bars - 1e-6}
+    samples.update(step / 64 for step in range(math.ceil(start * 64), bars * 64))
+    maxima = max(_compiled_low_sum(replay, out_deck, in_deck, at) for at in samples)
+    assert maxima <= LOW_BAND_TARGET + 1e-6
+    boundaries = _compiled_low_ramp_boundaries(replay, out_deck, in_deck, start, bars)
+    assert len(boundaries) >= 2
+    for left, right in pairwise(boundaries):
+        right_probe = right - 1e-9
+        f_out = max(replay.value(out_deck, "fader", left, 1.0), replay.value(out_deck, "fader", right_probe, 1.0))
+        f_in = max(replay.value(in_deck, "fader", left, 1.0), replay.value(in_deck, "fader", right_probe, 1.0))
+        out_low = max(
+            knob_amp(replay.value(out_deck, "eq_low", left, FLAT)),
+            knob_amp(replay.value(out_deck, "eq_low", right_probe, FLAT)),
+        )
+        in_low = max(
+            knob_amp(replay.value(in_deck, "eq_low", left, FLAT)),
+            knob_amp(replay.value(in_deck, "eq_low", right_probe, FLAT)),
+        )
+        envelope = f_out * out_low + f_in * in_low
+        assert envelope <= LOW_BAND_TARGET + 2e-6, (name, edge, left, right, envelope)
+        for fraction in (0.25, 0.5, 0.75):
+            at = left + (right - left) * fraction
+            assert _compiled_low_sum(replay, out_deck, in_deck, at) <= envelope + 2e-6, (
+                name,
+                edge,
+                left,
+                right,
+                at,
+            )
+    on_switch = start
+    if name == "bass_swap_blend":
+        assert replay.value(in_deck, "fader", on_switch, 1.0) == pytest.approx(1.0)
+        assert replay.value(out_deck, "eq_low", on_switch, FLAT) == pytest.approx(KILL)
+        assert knob_amp(replay.value(in_deck, "eq_low", on_switch, FLAT)) >= 0.9
+    assert KILL < replay.value(in_deck, "eq_low", on_switch, FLAT) < FLAT
+    assert replay.value(in_deck, "eq_low", bars, FLAT) == pytest.approx(FLAT)
+
+
+def _compiled_low_sum(replay: _Replay, out_deck: int, in_deck: int, at: float) -> float:
+    return replay.value(out_deck, "fader", at, 1.0) * knob_amp(
+        replay.value(out_deck, "eq_low", at, FLAT)
+    ) + replay.value(in_deck, "fader", at, 1.0) * knob_amp(replay.value(in_deck, "eq_low", at, FLAT))
+
+
+def _compiled_low_ramp_boundaries(
+    replay: _Replay, out_deck: int, in_deck: int, start: float, end: float
+) -> list[float]:
+    boundaries = {start, end}
+    for event in replay._events:
+        if event.deck not in (out_deck, in_deck) or event.name not in {"fader", "eq_low"} or event.kind != "ramp":
+            continue
+        if start <= event.at_bar <= end:
+            boundaries.add(event.at_bar)
+        finish = event.at_bar + event.over_bars
+        if start <= finish <= end:
+            boundaries.add(finish)
+    return sorted(boundaries)
+
+
+@pytest.mark.parametrize("fade_shape", ["equal_power", "smooth", "dipped"])
+@pytest.mark.requirement("AUTODJ-16691")
+def test_compiled_parametric_shapes_bound_a_high_prehit_gain_at_the_no_tail_edge(fade_shape: str) -> None:
+    """[if] a gated shape has 0.9 pre-hit gain and no tail [then] its low ceiling still holds, [else stop]."""
+    pre_hit_db = 20.0 * math.log10(0.9)
+    params = StyleParams(volume="crossfade", fade_shape=fade_shape, min_body_fade_bars=2, pre_hit_db=pre_hit_db)
+    bars, hit = 4, 2.0
+    assert crossover_bars(bars - hit) == bars - hit
+    events = parametric_builder(params)(bars, OUT_DECK, IN_DECK, hit)
+    replay = _compiled_gated_replay("crossfade", bars, hit, OUT_DECK, IN_DECK, authored_events=events)
+    assert _compiled_low_sum(replay, OUT_DECK, IN_DECK, bars - 1e-6) <= LOW_BAND_TARGET + 1e-6
+    assert replay.value(IN_DECK, "eq_low", hit, FLAT) < FLAT
+    assert replay.value(IN_DECK, "eq_low", bars, FLAT) == pytest.approx(FLAT)
 
 
 def _compiled_band_gain(replay: _Replay, deck: int, band: str, at: float, *, outgoing: bool) -> float:
@@ -805,3 +1124,31 @@ def test_three_band_fade_compiled_crossings_keep_one_deck_of_power(
     assert replay.value(out_deck, "fader", bars, 1.0) == 1.0
     for band in ("low", "mid", "high"):
         assert replay.value(out_deck, "eq_" + band, bars, FLAT) == FLAT
+
+
+# ----- #10154: the dissolve (Spotify Dissolve and Surge) ------------------------------------------------------------
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_dissolve_lands_the_bass_swap_on_the_handover_without_a_lull() -> None:
+    """[if] no lull exists [then] dissolve swaps at the end but lull_then_drop is refused, [else stop]."""
+    incoming = profile("trk-in", arrangement=LATE_DROP)
+    placed = place_hit(STYLES["dissolve"], _out_window("outro", 0.9), incoming, 17, 16)
+    assert placed.refused is None, placed.refused
+    assert placed.hit_bar == 16.0
+    refused = place_hit(STYLES["lull_then_drop"], _out_window("outro", 0.9), incoming, 17, 16)
+    assert refused.refused is not None and "not a lull" in refused.refused
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_dissolve_half_highpass_is_the_only_outgoing_move_before_its_hit() -> None:
+    """[if] dissolve runs [then] only its half highpass may move before the hit, [else stop]."""
+    out, inc = profile("trk-out"), profile("trk-in", arrangement=LATE_DROP)
+    document = _plan_doc("dissolve", 16, 16.0)
+    assert not [e for e in validate_plan(parse_plan(document), out, inc).errors if "D11" in e]
+    for extra in (
+        {"at_bar": 8.0, "deck": OUT_DECK, "set": {"filter": HIGHPASS_SWEEP}},
+        {"at_bar": 8.0, "deck": OUT_DECK, "set": {"fader": 0.5}},
+    ):
+        refused = validate_plan(parse_plan(document | {"events": [*document["events"], extra]}), out, inc)
+        assert any("before the incoming bass lands at bar 16 (D11)" in e for e in refused.errors), extra

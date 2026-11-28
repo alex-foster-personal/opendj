@@ -1,6 +1,6 @@
 """Prove an Electron update installs: N -> N+1 from a private local feed, in a throwaway home.
 
-Spec: ``(private path)`` section (e), parity matrix
+Spec: ``private-path-redacted`` section (e), parity matrix
 row 37. Runs ON the test Mac (the Air), never on silver, and never touches
 ``/Applications``. Stdlib only, so it runs under any python3.
 

@@ -1,7 +1,9 @@
 /**
  * MIDI browse-step and LOAD selection. Pulled out of BrowserPanel so that
- * component stays within the file-size ratchet. A context menu owns arrow
- * and Enter while it is open (IOPIN-01), so both helpers no-op then.
+ * component stays within the file-size ratchet. BrowserPanel on /performance
+ * and /practice share these helpers through registerBrowseAdapter (PRACTICE-15080).
+ * A context menu owns arrow and Enter while it is open (IOPIN-01), so both
+ * helpers no-op then.
  */
 import { browseWheelMayAdvance } from '$lib/rb/midi/browse-adapter';
 import type { BrowserRow } from './pane-contract.svelte';

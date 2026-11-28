@@ -1,6 +1,6 @@
 /**
  * Performance-bus handlers for the edge sampler's commands
- * ((private path) section 10, agent parity; #10786).
+ * (private-path-redacted section 10, agent parity; #10786).
  *
  * Requirements (mini-PRD):
  *   ✔︎ each sampler_* command calls the same store action the UI calls (sampler-store.svelte.ts)
@@ -18,10 +18,14 @@
  *     [if] the deck has no engaged loop [then ⛔️ the bus sees an error, nothing is posted]
  *   ✔︎ delete calls the client API and reloads the store: the store has no deleteSlot action yet
  *     [if] sampler_delete names a cue slot [then ⛔️ the server's 409 reaches the bus]
+ *   ✔︎ sampler_set_delete calls DELETE /sets/{id} and reloads the store (#15178)
+ *     [if] the set id is unknown [then ⛔️ the server's 404 reaches the bus]
+ *   ✔︎ a slot_id the store does not know refetches the catalogue once before rejecting
+ *     [if] a loop hot cue saved after load is triggered by slot_id [then] it plays [else ⛔️]
  *   → engine rejections after registration are toasted by the store wrappers, not rethrown
  */
 
-import { deleteSamplerSlot } from './api-sampler';
+import { deleteSamplerSet, deleteSamplerSlot } from './api-sampler';
 import { SamplerNoEngineError } from './sampler-engine-seam';
 import type { SamplerCommand } from './sampler-ipc-guards';
 import {
@@ -33,6 +37,7 @@ import {
 	nameSet,
 	openSlotEditor,
 	pinSlot,
+	refreshSamplerCatalogue,
 	releaseSlot,
 	resolveRef,
 	sampler,
@@ -50,9 +55,15 @@ import type { SamplerSlot } from './sampler-types';
 
 //----- helpers
 
-function _slot(address: { slot_id?: string; ref?: string }): SamplerSlot {
+/** A slot_id the store does not know refetches the catalogue once: a hot cue saved after load. */
+async function _slot(address: { slot_id?: string; ref?: string }): Promise<SamplerSlot> {
 	if (address.slot_id !== undefined) {
-		const slot = sampler.slots.find((s) => s.slot_id === address.slot_id);
+		const find = () => sampler.slots.find((s) => s.slot_id === address.slot_id);
+		let slot = find();
+		if (slot === undefined) {
+			await refreshSamplerCatalogue();
+			slot = find();
+		}
 		if (slot === undefined) throw new Error(`sampler: no slot ${address.slot_id}`);
 		return slot;
 	}
@@ -87,24 +98,24 @@ export async function applySamplerCommand(command: SamplerCommand): Promise<void
 			setSamplerEnabled(command.on);
 			return;
 		case 'sampler_trigger': {
-			const slot = _slot(command);
+			const slot = await _slot(command);
 			_requireEngine(`play ${slot.slot_id}`);
 			await fireSlot(slot);
 			return;
 		}
 		case 'sampler_stop':
 			if (command.all === true) _stopAll();
-			else stopSampleSlot(_slot(command).slot_id);
+			else stopSampleSlot((await _slot(command)).slot_id);
 			return;
 		case 'sampler_release':
-			releaseSlot(_slot(command).slot_id);
+			releaseSlot((await _slot(command)).slot_id);
 			return;
 		case 'sampler_preview': {
 			if (command.stop === true) {
 				await _stopPreview();
 				return;
 			}
-			const slot = _slot(command);
+			const slot = await _slot(command);
 			_requireEngine(`preview ${slot.slot_id}`);
 			await togglePreview(slot, false);
 			return;
@@ -115,7 +126,7 @@ export async function applySamplerCommand(command: SamplerCommand): Promise<void
 			else throw new Error('sampler_set_page needs set or delta');
 			return;
 		case 'sampler_pin':
-			await pinSlot(_slot(command).slot_id, command.pinned);
+			await pinSlot((await _slot(command)).slot_id, command.pinned);
 			return;
 		case 'sampler_search':
 			setEdgeSearch(command.edge, command.query);
@@ -128,12 +139,13 @@ export async function applySamplerCommand(command: SamplerCommand): Promise<void
 			else clearEdgeResults(command.edge);
 			return;
 		case 'sampler_slot_update': {
-			const slot = _slot(command);
-			const { name, description, settings } = command;
+			const slot = await _slot(command);
+			const { name, description, settings, vector } = command;
 			await updateSlot(slot.slot_id, {
 				...(name !== undefined ? { name } : {}),
 				...(description !== undefined ? { description } : {}),
-				...(settings !== undefined ? { settings: { ...slot.settings, ...settings } } : {})
+				...(settings !== undefined ? { settings: { ...slot.settings, ...settings } } : {}),
+				...(vector !== undefined ? { vector } : {})
 			});
 			return;
 		}
@@ -144,10 +156,14 @@ export async function applySamplerCommand(command: SamplerCommand): Promise<void
 			await captureToSet(command.deck, command.set, command.index);
 			return;
 		case 'sampler_edit':
-			openSlotEditor(command.close === true ? null : _slot(command).slot_id);
+			openSlotEditor(command.close === true ? null : (await _slot(command)).slot_id);
 			return;
 		case 'sampler_delete':
-			await deleteSamplerSlot(_slot(command).slot_id);
+			await deleteSamplerSlot((await _slot(command)).slot_id);
+			await loadSampler();
+			return;
+		case 'sampler_set_delete':
+			await deleteSamplerSet(command.set_id);
 			await loadSampler();
 			return;
 		default: {

@@ -67,6 +67,24 @@ def bundled_media_paths(bundle_root: Path) -> list[str]:
 def load_manifest(manifest_path: Path) -> DemoTracksManifest:
     import json
 
+    def _non_empty_text(value: object, *, field: str, label: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise DemoTrackLicenceError(f"{label}: {field} must be a non-empty string")
+        return value.strip()
+
+    def _licence_strings(item: dict[str, object], label: str) -> tuple[str, str]:
+        missing: list[str] = []
+        values: dict[str, str] = {}
+        for name in _REQUIRED_LICENCE_FIELDS:
+            raw = item.get(name)
+            if not isinstance(raw, str) or not raw.strip():
+                missing.append(name)
+            else:
+                values[name] = raw.strip()
+        if missing:
+            raise DemoTrackLicenceError(f"{label}: missing or empty {', '.join(missing)}")
+        return values["licence_source"], values["attribution"]
+
     with manifest_path.open("r", encoding="utf-8") as fh:
         raw = json.load(fh)
     if not isinstance(raw, dict):
@@ -86,13 +104,8 @@ def load_manifest(manifest_path: Path) -> DemoTracksManifest:
         label = f"{manifest_path}: tracks[{index}]"
         if not isinstance(item, dict):
             raise DemoTrackLicenceError(f"{label} must be an object")
-        track_id = item.get("id")
-        media = item.get("media")
-        if not isinstance(track_id, str) or not track_id.strip():
-            raise DemoTrackLicenceError(f"{label}: id must be a non-empty string")
-        if not isinstance(media, str) or not media.strip():
-            raise DemoTrackLicenceError(f"{label}: media must be a non-empty string")
-        media_norm = media.replace("\\", "/").lstrip("./")
+        track_id = _non_empty_text(item.get("id"), field="id", label=label)
+        media_norm = _non_empty_text(item.get("media"), field="media", label=label).replace("\\", "/").lstrip("./")
         if ".." in media_norm.split("/"):
             raise DemoTrackLicenceError(f"{label}: media must stay inside the bundle ({media!r})")
         if track_id in seen_ids:
@@ -101,24 +114,13 @@ def load_manifest(manifest_path: Path) -> DemoTracksManifest:
             raise DemoTrackLicenceError(f"{manifest_path}: duplicate media path {media_norm!r}")
         seen_ids.add(track_id)
         seen_media.add(media_norm)
-        licence_source = item.get("licence_source")
-        attribution = item.get("attribution")
-        missing = [
-            name
-            for name, value in (
-                ("licence_source", licence_source),
-                ("attribution", attribution),
-            )
-            if not isinstance(value, str) or not value.strip()
-        ]
-        if missing:
-            raise DemoTrackLicenceError(f"{label}: missing or empty {', '.join(missing)}")
+        licence_source, attribution = _licence_strings(item, label)
         entries.append(
             DemoTrackEntry(
                 id=track_id,
                 media=media_norm,
-                licence_source=str(licence_source).strip(),
-                attribution=str(attribution).strip(),
+                licence_source=licence_source,
+                attribution=attribution,
             )
         )
     return DemoTracksManifest(schema_version=1, tracks=tuple(entries))

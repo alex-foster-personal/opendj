@@ -1,7 +1,7 @@
 """Build the data manifest for scripts/bench/lyrics_align_verifier.html.
 
 Joins JamendoLyrics ground truth (apps.lyrics.jamendo) to a predictions dir written by an
-aligner run (contract in (private path)) and emits ONE JSON the karaoke
+aligner run (contract in private-path-redacted) and emits ONE JSON the karaoke
 verification page fetches. Metrics come from apps.lyrics.metrics, never recomputed here, so
 the page and `python -m apps.lyrics score` can never disagree.
 
@@ -230,7 +230,7 @@ def _stem_url(stem_dir: Path, name: str) -> str:
         raise FileNotFoundError(
             f"no vocal stem for {name} in {stem_dir} (looked for "
             f"{name}-vocals{{{','.join(STEM_EXTENSIONS)}}}) -- the MIX/VOCALS toggle needs one "
-            f"per song, see (private path)"
+            f"per song, see private-path-redacted"
         )
     if len(hits) > 1:
         raise ValueError(
@@ -285,7 +285,7 @@ def _song_entry(song: JamendoSong, pred_path: Path | None, stem_dir: Path) -> di
 def build_manifest(dataset_dir: Path, pred_dir: Path, stem_dir: Path) -> dict[str, Any]:
     if not pred_dir.is_dir():
         raise FileNotFoundError(
-            f"predictions dir {pred_dir} missing -- run the aligner first, see (private path)"
+            f"predictions dir {pred_dir} missing -- run the aligner first, see private-path-redacted"
         )
     if not stem_dir.is_dir():
         raise FileNotFoundError(

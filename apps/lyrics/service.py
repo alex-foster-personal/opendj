@@ -26,6 +26,7 @@ from apps.lyrics.cache import LyricLine, Lyrics
 from apps.lyrics.fetch_verdicts import FetchVerdict, utc_now_iso, write_verdict
 from apps.lyrics.lookup_metadata import lookup_metadata_problem
 from apps.lyrics.lrclib_query import asr_cache_upgrade, lrclib_query_params, mark_asr_rechecked
+from apps.shared.state.user_values import effective_identity_sql
 
 LRCLIB_GET_URL = "https://lrclib.net/api/get"
 USER_AGENT = "music-dj-tools-lyrics/1.0"
@@ -330,7 +331,7 @@ def load_track(state_db: Path, stable_id: str) -> Track:
     connection = sqlite3.connect(f"file:{state_db}?mode=ro", uri=True)
     try:
         row = connection.execute(
-            "SELECT title, artists_json, duration_ms FROM tracks"
+            f"SELECT {effective_identity_sql('title')}, {effective_identity_sql('artist')}, duration_ms FROM tracks"
             " WHERE stable_id = ? AND deleted_at IS NULL",
             (stable_id,),
         ).fetchone()

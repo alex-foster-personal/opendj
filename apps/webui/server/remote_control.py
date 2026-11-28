@@ -134,6 +134,8 @@ class RemoteSession:
     _background: set[asyncio.Task[None]] = field(default_factory=set)
     _command_windows: dict[str, list[float | int]] = field(default_factory=dict, repr=False)
     _command_http: Any = field(default=None, repr=False)
+    #: Issue #10436: the last command forwarded to the bus, as ``{device_id, device_name, type, at}``.
+    last_command: dict[str, str] | None = None
 
     def __post_init__(self) -> None:
         if not self._canonical_code:
@@ -417,7 +419,8 @@ def _bearer_token(request: Request) -> str | None:
 
 
 def build_listener_app(session: RemoteSession, engine_url: str) -> FastAPI:
-    """LAN app: pair, ping, public request routes, the /request page, /now-playing, and the phone Requests tab."""
+    """LAN app: pair, ping, public request routes, the /request page, /now-playing and its display feed, and the phone Requests tab."""
+    from apps.webui.server.remote_control_display import mount_display_routes
     from apps.webui.server.remote_control_phone_requests import mount_phone_request_routes
     from apps.webui.server.remote_control_requests import mount_public_request_routes
 
@@ -454,6 +457,7 @@ def build_listener_app(session: RemoteSession, engine_url: str) -> FastAPI:
         return PingOut(device_id=record.device_id, device_name=record.device_name)
 
     mount_public_request_routes(app, engine_url)
+    mount_display_routes(app, engine_url)
 
     @app.get(REQUEST_PAGE_PATH)
     @app.get(f"{REQUEST_PAGE_PATH}/")

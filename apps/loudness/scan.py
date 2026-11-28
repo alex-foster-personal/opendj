@@ -22,7 +22,7 @@ Acceptance
 
 Why ffmpeg as a subprocess and not a library: an arm's-length CLI invocation is
 not linking, so this stays clean under Apache-2.0 regardless of how the local
-ffmpeg was built. See (private path).
+ffmpeg was built. See private-path-redacted.
 """
 
 from __future__ import annotations
@@ -169,7 +169,7 @@ def _parse_summary(stderr: str, path: Path) -> dict[str, float]:
 def require_ffmpeg() -> str:
     """Resolve the ffmpeg binary, or raise. The one resolution path every
     caller in this lane shares, so executable selection cannot drift between
-    the measurements that need it ((private path):601).
+    the measurements that need it (private-path-redacted:601).
 
     Delegates to :func:`apps.shared.ffmpeg.resolve_ffmpeg` so this lane honors
     ``MDT_FFMPEG`` like every other decoder caller: an installed app has no

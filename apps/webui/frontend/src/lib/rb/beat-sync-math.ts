@@ -259,7 +259,9 @@ function _enclosingBeatIndex(
 	return atOrAfterIndex - 1;
 }
 
-function _tempoRatioWithinRangeOrNull(
+/** The raw tempo ratio, else half time, else double time: the first that fits [minRatio, maxRatio],
+ * or null. Beat Sync's one fold rule; the Link start and hold reuse it (PLAY-29). */
+export function foldTempoRatioIntoRange(
 	rawRatio: number,
 	minRatio: number,
 	maxRatio: number
@@ -381,7 +383,7 @@ function _bestFollowerAnchor(
 		const beat = beats[index];
 		const followerBpm = _windowedIntervalBpm(beats, index);
 		const rawRatio = (masterBpm * masterTempoRatio) / followerBpm;
-		const tempo = _tempoRatioWithinRangeOrNull(rawRatio, minRatio, maxRatio);
+		const tempo = foldTempoRatioIntoRange(rawRatio, minRatio, maxRatio);
 		if (tempo === null) continue;
 		const foldedBar = mode === 'bar' && tempo.normalization !== 1;
 		// The PQTZ bar-number constraint belongs to the EXACT lock alone. A
@@ -397,7 +399,7 @@ function _bestFollowerAnchor(
 		//
 		// The cost is that BAR now measures the local BPM at every beat rather
 		// than at one in four, because normalization is not known until after
-		// `_tempoRatioWithinRangeOrNull` has run. That is the price of asking
+		// `foldTempoRatioIntoRange` has run. That is the price of asking
 		// the right question in the right order.
 		if (mode === 'bar' && !foldedBar && !barPhaseUntrusted && beat.n !== masterBeatNumber) continue;
 		const subBeatIndex = tempo.normalization === 0.5 ? masterBeatIndex & 1 : 0;
@@ -1023,7 +1025,7 @@ export function followerAnchorReachableNear(request: {
 	) {
 		const rawRatio = (masterBpm * request.masterTempoRatio) / _windowedIntervalBpm(follower, index);
 		if (
-			_tempoRatioWithinRangeOrNull(
+			foldTempoRatioIntoRange(
 				rawRatio,
 				request.minFollowerTempoRatio,
 				request.maxFollowerTempoRatio

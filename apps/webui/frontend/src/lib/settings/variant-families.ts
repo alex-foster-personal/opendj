@@ -9,7 +9,15 @@
  */
 import '$lib/assistant/oj-agent-mood';
 import '$lib/components/assistant/oj-agent-header';
+import '$lib/rb/beat-fx-variants';
 import '$lib/rb/color-fx-noise-variants';
+import '$lib/rb/color-fx-variants';
 import '$lib/rb/commanded-move-presentation';
+import '$lib/rb/filter-variants';
+import '$lib/rb/fx/echo-variants';
 import '$lib/rb/pitch-fx-variants';
+import '$lib/rb/reverb-variants';
+import '$lib/rb/roll-variants';
+import '$lib/rb/shimmer-fx-variants';
 import '$lib/rb/stutter-fx-variants';
+import '$lib/rb/transition-fx-variants';

@@ -6,8 +6,8 @@ gate). Same contract, same fixtures (``tests/cloudsync/conftest.py``), same
 helpers -- imported from ``test_asset_tier`` rather than duplicated so the two
 files cannot drift on what a seeded track/policy/pin looks like.
 
-Contract under test: ``(private path)`` over the v6 policy
-tables of ``(private path)``. Acceptance criteria, one
+Contract under test: ``private-path-redacted`` over the v6 policy
+tables of ``private-path-redacted``. Acceptance criteria, one
 assertion block each:
 
 - if the policy matrix resolves any of pinned/cached/stream/excluded, or a

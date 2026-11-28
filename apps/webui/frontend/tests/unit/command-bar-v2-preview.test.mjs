@@ -2,6 +2,7 @@
 // requirement: CMDK-08
 // requirement: CMDK-09
 // requirement: CMDK-10
+// requirement: CMDK-15024
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { before, mock, test } from 'node:test';
@@ -38,6 +39,9 @@ let beatgridFallback;
 let cuePreview;
 let picker;
 let flag;
+
+/** After jump(), wait until the queued seek has started its live grid read. */
+const waitQueuedSeek = () => new Promise((resolve) => setImmediate(resolve));
 
 before(async () => {
 	grid = await loadTypeScriptModule('src/lib/rb/cmdk-preview-grid.ts');
@@ -480,6 +484,7 @@ test('a slow first start is restarted once from the cache, back in phase', async
 	h.cue.setTrack(cueTrack());
 	const release = h.holdNext();
 	const pending = h.cue.jump(1, false);
+	await waitQueuedSeek();
 	h.tick(cuePreview.COLD_START_RESEEK_MS + 200);
 	release();
 	await pending;
@@ -498,22 +503,25 @@ test('a slow first start is restarted once from the cache, back in phase', async
 	await warm.cue.jump(1, false);
 	const hold = warm.holdNext();
 	const later = warm.cue.jump(1, false);
+	await waitQueuedSeek();
 	warm.tick(cuePreview.COLD_START_RESEEK_MS + 200);
 	hold();
 	await later;
 	assert.equal(warm.sent.length, 2, 'the start and the jump, no reseek');
 });
 
-test('presses during a cold start move the anchor and the latest one is the seek that follows', async () => {
+test('presses during a cold start keep the strip on the committed bar until dispatch lands', async () => {
 	const h = harness();
 	h.cue.setTrack(cueTrack());
 	const release = h.holdNext();
 	const first = h.cue.jump(1, false);
+	await waitQueuedSeek();
 	const second = h.cue.jump(1, false);
 	const third = h.cue.jump(1, false);
-	assert.equal(h.cue.state.anchor, 6, 'two presses after the start: 0, 4, 6');
+	assert.equal(h.cue.state.anchor, 0, 'the strip stays on the last landed bar while seeks queue');
 	release();
 	await Promise.all([first, second, third]);
+	assert.equal(h.cue.state.anchor, 6, 'the latest landed seek commits its bar');
 	assert.equal(h.sent.length, 2, 'the start and one seek, not one per press');
 	assert.ok(Math.abs(h.sent[1].ratio - at(6, 0.5) / cueTrack().duration_s) < 1e-12);
 });
@@ -530,6 +538,7 @@ test('Esc stops a sounding preview; a stop during a decode waits for it instead 
 	cold.cue.setTrack(cueTrack());
 	const release = cold.holdNext();
 	const pending = cold.cue.jump(1, false);
+	await waitQueuedSeek();
 	// Esc during a cold decode still belongs to the preview, so it does not also clear or close the bar.
 	assert.equal(cold.cue.stop(), true, 'a start on its way counts as sounding for Esc');
 	assert.equal(cold.cue.stop(), false, 'the second Esc goes on to the bar');
@@ -551,6 +560,7 @@ test('Esc stops a sounding preview; a stop during a decode waits for it instead 
 	await warm.cue.jump(1, false);
 	const releaseSeek = warm.holdNext();
 	const seeking = warm.cue.jump(1, false);
+	await waitQueuedSeek();
 	warm.cue.stop();
 	assert.deepEqual(
 		warm.sent.map((c) => c.type),
@@ -798,7 +808,7 @@ test('a strip still being analyzed is asked for again, a bounded number of times
 	// The retry refetches into the held entry, so the strip never drops back to loading.
 	assert.match(
 		data,
-		/if \(_assets\.get\(stable_id\) !== entry\) return;\s*if \(_watched === stable_id\) _fetchInto\(stable_id\);/
+		/_retryTimers\.get\(stable_id\) !== timer\) return;\s*_retryTimers\.delete\(stable_id\);\s*if \(_assets\.get\(stable_id\) !== entry\) return;\s*if \(_watched === stable_id\) _fetchInto\(stable_id\);/
 	);
 	assert.doesNotMatch(data.slice(data.indexOf('function _fetchInto')), /status: 'loading'/);
 });
@@ -811,7 +821,7 @@ test('a strip still pending when its retries run out is asked for again on the n
 	// The cap remembers the track only while analysis was still pending.
 	assert.match(
 		data,
-		/if \(!asset\.pending \|\| tries > PENDING_TRIES\) \{\s*_tries\.delete\(stable_id\);\s*if \(asset\.pending\) _capped\.add\(stable_id\);\s*return;/
+		/if \(!asset\.pending \|\| tries > PENDING_TRIES\) \{\s*_tries\.delete\(stable_id\);\s*_cancelRetry\(stable_id\);\s*if \(asset\.pending\) _capped\.add\(stable_id\);\s*return;/
 	);
 	// A revisit keeps the held strip on screen and fetches once more, without dropping to loading.
 	const request = data.slice(
@@ -823,7 +833,10 @@ test('a strip still pending when its retries run out is asked for again on the n
 		/_assets\.set\(stable_id, held\);\s*(?:\/\/[^\n]*\n\s*)*if \(_capped\.delete\(stable_id\)\) _fetchInto\(stable_id\);\s*return;/
 	);
 	// An evicted track forgets its cap with its entry.
-	assert.match(request, /_assets\.delete\(oldest\);\s*_capped\.delete\(oldest\);/);
+	assert.match(
+		request,
+		/_leavePending\(oldest\);\s*_assets\.delete\(oldest\);\s*_capped\.delete\(oldest\);/
+	);
 });
 
 test('a pending strip polls only while the bar rests on it; a row left behind asks again on its next dwell (Sol r4278366209)', () => {
@@ -836,13 +849,11 @@ test('a pending strip polls only while the bar rests on it; a row left behind as
 		data.indexOf('}, PENDING_RETRY_MS);')
 	);
 	// Only the watched track is asked for again; any other one stops and is capped for its next visit.
-	assert.match(
-		retry,
-		/if \(_watched === stable_id\) _fetchInto\(stable_id\);\s*else \{\s*_tries\.delete\(stable_id\);\s*_capped\.add\(stable_id\);\s*\}/
-	);
+	assert.match(retry, /if \(_watched === stable_id\) _fetchInto\(stable_id\);/);
+	assert.match(data, /if \(_watched !== stable_id\) \{[\s\S]*_capped\.add\(stable_id\);/);
 	assert.match(
 		data,
-		/export function watchPreview\(stable_id: string \| null\): void \{\s*_watched = stable_id;\s*\}/
+		/for \(const id of _retryTimers\.keys\(\)\) if \(id !== stable_id\) _leavePending\(id\);/
 	);
 	// The bar names the row only once its dwell fires, and clears it as the highlight moves or the bar closes.
 	const bar = readFileSync(
@@ -1163,7 +1174,7 @@ test('CMDK-10: the inline overview draws every layer and the cue status, scaled 
 		'utf8'
 	);
 	const inline =
-		/: \{ H: (\d+), ribbonH: (\d+), waveTop: (\d+), waveH: (\d+), vocalTop: (\d+), vocalH: (\d+), flag: (\d+), font: (\d+), label: 0 \}/.exec(
+		/H:\s*(\d+),\s*ribbonH:\s*(\d+),\s*waveTop:\s*(\d+),\s*waveH:\s*(\d+),\s*vocalTop:\s*(\d+),\s*vocalH:\s*(\d+),\s*flag:\s*(\d+),\s*font:\s*(\d+),\s*label:\s*0\s*\}/.exec(
 			strip
 		);
 	assert.ok(inline, 'the inline geometry');
@@ -1182,12 +1193,12 @@ test('CMDK-10: the inline overview draws every layer and the cue status, scaled 
 	);
 	assert.match(
 		strip,
-		/\{#if variant === 'inline' && message !== ''\}\s*<!--[^>]*-->\s*<span class="pv-msg inline-msg" data-testid="command-bar-preview-inline-message">\{message\}<\/span>/
+		/\{#if variant === 'inline' && message !== ''\}[\s\S]*data-testid="command-bar-preview-inline-message"/
 	);
 	// Control: the strip above the bar keeps its labeled ribbon and header message.
 	assert.match(
 		strip,
-		/\? \{ H: 64, ribbonH: 13, waveTop: 15, waveH: 41, vocalTop: 59, vocalH: 5, flag: 11, font: 9, label: 9 \}/
+		/\?\s*\{\s*H:\s*64,\s*ribbonH:\s*13,\s*waveTop:\s*15,\s*waveH:\s*41,\s*vocalTop:\s*59,\s*vocalH:\s*5,\s*flag:\s*11,\s*font:\s*9,\s*label:\s*9\s*\}/
 	);
 	assert.match(strip, /data-testid="command-bar-preview-message">\{message\}/);
 });
@@ -1219,6 +1230,7 @@ test('a start answered after a stop is stopped, even once a newer jump has start
 	});
 	cue.setTrack(cueTrack(A));
 	const first = cue.jump(1, false);
+	await waitQueuedSeek();
 	cue.setTrack(cueTrack(B));
 	const second = cue.jump(1, false);
 	releaseA();
@@ -1294,7 +1306,64 @@ test('the strip shows bank slots A to F by letter, hot loops included (Sol r4280
 		'utf8'
 	);
 	assert.match(strip, /stripHotCues\(anlz\.cues\)/);
-	assert.match(strip, /ctx\.fillStyle = cue\.is_loop \? palette\.cueLoop : palette\.cueHotCue;/);
+	assert.match(strip, /stripLoopOutMs\(cue\)/);
+	assert.match(strip, /CMDK_PREVIEW_LABEL_FONT_FAMILY/);
+});
+
+test('[if] a bank slot A-F stores a valid loop by kind or flag [then] the strip gets one loop span, [else stop].', () => {
+	const cue = (kind, is_loop, out_ms) => ({ kind, is_loop, in_ms: 1000, out_ms });
+	assert.equal(grid.stripLoopOutMs(cue('loop', false, 3000)), 3000);
+	assert.equal(grid.stripLoopOutMs(cue('hot_cue', true, 3000)), 3000);
+	for (const invalid of [
+		cue('loop', false, null),
+		cue('loop', false, 1000),
+		cue('loop', false, 500),
+		cue('hot_cue', false, 3000)
+	]) {
+		assert.equal(grid.stripLoopOutMs(invalid), null);
+	}
+	const shown = grid.stripHotCues([
+		{ slot: 'A', ...cue('loop', false, 3000) },
+		{ slot: 'B', ...cue('hot_cue', true, 3000) },
+		{ slot: null, ...cue('memory', false, 3000) },
+		{ slot: 'G', ...cue('loop', true, 3000) }
+	]);
+	assert.deepEqual(
+		shown.map((item) => item.slot),
+		['A', 'B']
+	);
+});
+
+test('[if] a cue path refuses in the inline variant [then] the strip renders the refusal below the row, [else stop].', () => {
+	const strip = readFileSync(
+		new URL('../../src/lib/components/rb/cmdk/CmdkPreviewStrip.svelte', import.meta.url),
+		'utf8'
+	);
+	assert.match(strip, /variant === 'inline'/);
+	assert.match(strip, /command-bar-preview-inline-message/);
+	assert.match(strip, /message !== ''/);
+});
+
+test('[if] a canvas font is assigned [then] its family has no CSS var() token, [else stop].', () => {
+	const strip = readFileSync(
+		new URL('../../src/lib/components/rb/cmdk/CmdkPreviewStrip.svelte', import.meta.url),
+		'utf8'
+	);
+	const paint = strip.slice(strip.indexOf('function paint('), strip.indexOf('const pct ='));
+	assert.doesNotMatch(paint, /ctx\.font\s*=\s*[`'"].*var\(/);
+	assert.equal(grid.CMDK_PREVIEW_LABEL_FONT_FAMILY.includes('var('), false);
+	assert.equal((paint.match(/ctx\.font\s*=/g) ?? []).length, 2);
+	assert.equal((paint.match(/CMDK_PREVIEW_LABEL_FONT_FAMILY/g) ?? []).length, 2);
+});
+
+test('[if] a pending highlight moves away [then] its retry is canceled before the next delay, [else stop].', () => {
+	const data = readFileSync(
+		new URL('../../src/lib/rb/cmdk-preview-data.svelte.ts', import.meta.url),
+		'utf8'
+	);
+	assert.match(data, /_retryTimers = new Map<string, ReturnType<typeof setTimeout>>/);
+	assert.match(data, /clearTimeout\(timer\)/);
+	assert.match(data, /if \(_watched !== stable_id\) \{/);
 });
 
 test('a deck load mark needs the deck play state: it is not optional (Sol r4280385219)', () => {
@@ -1370,6 +1439,7 @@ test('a refused corrective reseek stops the first source instead of leaving it a
 	h.cue.setTrack(cueTrack());
 	const release = h.holdNext();
 	const pending = h.cue.jump(1, false);
+	await waitQueuedSeek();
 	h.tick(cuePreview.COLD_START_RESEEK_MS + 200);
 	h.refuseSend(1);
 	release();
@@ -1391,6 +1461,7 @@ test('Esc during a seek that is then refused still stops the sounding preview', 
 	await h.cue.jump(1, false);
 	const release = h.holdNext();
 	const seek = h.cue.jump(1, false);
+	await waitQueuedSeek();
 	assert.equal(h.cue.stop(), true);
 	h.refuseSend(1);
 	release();
@@ -1475,7 +1546,13 @@ test('a picker pick is refused while its deck still has a command queued, so no 
 	assert.ok(load.indexOf('deckPending(deck.id)') < load.indexOf('pickerAction(deck, confirmed)'));
 	// The bar takes the count as a prop, as it takes the dispatcher, and the page passes it.
 	assert.match(bar, /deckPending: \(deck: DeckId\) => number;/);
-	assert.match(readFileSync(new URL('../../src/lib/components/rb/CommandPaletteHost.svelte', import.meta.url), 'utf8'), /deckPending=\{\(deck\) => performanceCommandStatus\.deck_pending\[deck\]\}/);
+	assert.match(
+		readFileSync(
+			new URL('../../src/lib/components/rb/CommandPaletteHost.svelte', import.meta.url),
+			'utf8'
+		),
+		/deckPending=\{\(deck\) => performanceCommandStatus\.deck_pending\[deck\]\}/
+	);
 });
 
 test('CMDK-19: a pick refuses when a command is queued on its deck during the rb-meta settle (Codex P1, #6687)', () => {
@@ -1516,23 +1593,18 @@ test('an untrusted beat grid is refused by name, never derived into bars (Sol P1
 	);
 });
 
-test('a refused jump puts back the bar that still sounds (Sol P2, #6687)', () => {
+test('a refused jump leaves the committed bar until dispatch lands (Sol P2, #6687)', () => {
 	const cue = readFileSync(
 		new URL('../../src/lib/rb/cmdk-cue-preview.svelte.ts', import.meta.url),
 		'utf8'
 	);
+	assert.match(cue, /let pendingAnchor: number \| null = null;/);
 	assert.match(
 		cue,
-		/const before = \{ anchor: state\.anchor, history: \[\.\.\.history\], message: state\.message \};/
+		/if \(job\.ask === ask\) commitPending\(job\.bar, job\.commitHistory, job\.commitMessage\);/
 	);
-	assert.match(
-		cue,
-		/const restore: JumpRestore = fresh \? null : \{ \.\.\.before, landed: state\.message \};/
-	);
-	assert.match(
-		cue,
-		/else if \(job\.restore !== null\) \{\s*state\.anchor = job\.restore\.anchor;\s*history = job\.restore\.history;/
-	);
+	assert.match(cue, /pendingAnchor = targetBar;/);
+	assert.doesNotMatch(cue, /state\.anchor = jumpTarget/);
 });
 
 test('a stop is sent only for a source this controller owns (Sol P2, #6687)', () => {

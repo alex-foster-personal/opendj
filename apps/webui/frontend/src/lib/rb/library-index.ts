@@ -14,7 +14,13 @@
  * No $state here, so node:test loads it directly.
  */
 
-import { fetchTrackIndex, type TrackIndexItemWire, type TrackIndexWire } from './api-rb';
+import {
+	fetchCachedTrackIndex,
+	fetchTrackIndex,
+	revalidateTrackIndex,
+	type TrackIndexItemWire,
+	type TrackIndexWire
+} from './api-rb';
 
 export interface LibraryIndex {
 	readonly revision: string;
@@ -23,11 +29,19 @@ export interface LibraryIndex {
 }
 
 type FetchTrackIndex = () => Promise<TrackIndexWire>;
+type FetchCachedTrackIndex = () => Promise<{ wire: TrackIndexWire; etag: string } | null>;
+type RevalidateTrackIndex = (etag: string) => Promise<TrackIndexWire | null>;
 
 let fetchIndex: FetchTrackIndex = fetchTrackIndex;
+let fetchCached: FetchCachedTrackIndex = fetchCachedTrackIndex;
+let revalidate: RevalidateTrackIndex = revalidateTrackIndex;
 let generation = 0;
 let held: LibraryIndex | null = null;
-let inflight: { generation: number; promise: Promise<LibraryIndex> } | null = null;
+type Inflight = { generation: number; promise: Promise<LibraryIndex> };
+
+let inflight: Inflight | null = null;
+/** The page's first load reads the browser's cached copy once; later loads always ask the engine. */
+let cachedCopyTried = false;
 
 /** The held index, current or not; null before the first load lands. */
 export function peekLibraryIndex(): LibraryIndex | null {
@@ -56,23 +70,73 @@ export function onLibraryIndexInvalidated(listener: () => void): () => void {
 	};
 }
 
+const replacedListeners = new Set<() => void>();
+
+/** Calls `listener` when a launch's revalidation found the painted (cached) copy out of date and replaced
+ * it, so a view showing those rows refreshes them. Returns the unsubscribe. */
+export function onLibraryIndexReplaced(listener: () => void): () => void {
+	replacedListeners.add(listener);
+	return () => {
+		replacedListeners.delete(listener);
+	};
+}
+
 /** The current index: the held one, or one shared request for it. A failed
  * request rejects and leaves the held copy (and its staleness) as it was. */
 export function loadLibraryIndex(): Promise<LibraryIndex> {
 	if (held !== null && held.generation === generation) return Promise.resolve(held);
 	if (inflight !== null && inflight.generation === generation) return inflight.promise;
 	const wanted = generation;
-	const promise = fetchIndex()
-		.then((wire) => {
-			const index: LibraryIndex = { revision: wire.revision, items: wire.items, generation: wanted };
-			if (held === null || held.generation <= wanted) held = index;
-			return index;
-		})
+	const first = held === null && !cachedCopyTried;
+	cachedCopyTried = true;
+	const fetched = first ? fetchCached() : Promise.resolve(null);
+	let entry: Inflight | null = null;
+	const promise = fetched
+		.then((cached) =>
+			cached === null ? fetchIndex().then((wire) => _hold(wire, wanted)) : _paint(cached, wanted)
+		)
 		.finally(() => {
-			if (inflight?.generation === wanted) inflight = null;
+			if (inflight === entry) inflight = null;
 		});
-	inflight = { generation: wanted, promise };
+	entry = { generation: wanted, promise };
+	inflight = entry;
 	return promise;
+}
+
+function _hold(wire: TrackIndexWire, wanted: number): LibraryIndex {
+	const index: LibraryIndex = { revision: wire.revision, items: wire.items, generation: wanted };
+	if (held === null || held.generation <= wanted) held = index;
+	return index;
+}
+
+/** Stale-while-revalidate for a launch (PERF-MON16 round 10): the browser's cached copy is the first
+ * paint, held as NOT current, and the engine revalidates it by ETag behind it. Unchanged (the usual
+ * case: a 304) promotes the painted copy to current with no second parse; changed replaces it and
+ * tells `onLibraryIndexReplaced` listeners. A failed revalidation leaves the copy held and not current, and
+ * the next load asks the engine again. Loads made meanwhile share the revalidation. */
+function _paint(cached: { wire: TrackIndexWire; etag: string }, wanted: number): LibraryIndex {
+	const painted: LibraryIndex = {
+		revision: cached.wire.revision,
+		items: cached.wire.items,
+		generation: wanted - 1
+	};
+	held = painted;
+	const settled = revalidate(cached.etag).then((fresh): LibraryIndex => {
+		if (held !== painted) return held ?? painted; // a newer load already replaced it
+		held =
+			fresh === null
+				? { ...painted, generation: wanted }
+				: { revision: fresh.revision, items: fresh.items, generation: wanted };
+		if (fresh !== null) for (const listener of [...replacedListeners]) listener();
+		return held;
+	});
+	const entry: Inflight = { generation: wanted, promise: settled };
+	inflight = entry;
+	const release = (): void => {
+		if (inflight === entry) inflight = null;
+	};
+	settled.then(release, release);
+	return painted;
 }
 
 /** Test seam: a fake index fetch without mocking api-rb. */
@@ -80,10 +144,23 @@ export function setFetchTrackIndexForTests(fn: FetchTrackIndex | null): void {
 	fetchIndex = fn ?? fetchTrackIndex;
 }
 
-/** Test-only reset of the held index and its generation. */
+/** Test seam: the browser's cached copy and its revalidation, without mocking api-rb. */
+export function setCachedTrackIndexForTests(
+	cached: FetchCachedTrackIndex,
+	check: RevalidateTrackIndex
+): void {
+	fetchCached = cached;
+	revalidate = check;
+}
+
+/** Test-only reset of the held index and its generation; the cached copy reads as a miss. */
 export function resetLibraryIndexForTests(): void {
 	generation = 0;
 	held = null;
 	inflight = null;
+	cachedCopyTried = false;
+	replacedListeners.clear();
 	fetchIndex = fetchTrackIndex;
+	fetchCached = async () => null;
+	revalidate = revalidateTrackIndex;
 }

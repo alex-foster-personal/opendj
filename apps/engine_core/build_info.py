@@ -114,6 +114,20 @@ class LineageOut(BaseModel):
     missing_from: str | None
 
 
+class HotfixOut(BaseModel):
+    """Set when the installed bundle was patched in place after its full build.
+
+    Written by ``scripts/hotfix_installed_app.py`` as the manifest's ``hotfix``
+    list. ``git_sha_full`` on the parent is then the PATCHED commit;
+    ``base_git_sha_full`` is the commit of the last full build underneath it.
+    """
+
+    base_git_sha_full: str
+    patches: int
+    last_patched_at_utc: str
+    spa_rebuilt: bool
+
+
 class BuildInfoOut(BaseModel):
     """The identity contract the UI and any agent read.
 
@@ -157,6 +171,8 @@ class BuildInfoOut(BaseModel):
     #: before the stamp existed, or a checkout git could not place on a line.
     lineage: LineageOut | None = None
     lineage_unavailable: str | None = None
+    #: DEVLOOP-15167. Null for a bundle exactly as its full build left it.
+    hotfix: HotfixOut | None = None
 
 
 @dataclass(frozen=True)
@@ -191,8 +207,32 @@ class BuildIdentity:
             raise BuildInfoUnavailable(self.failure)
         return self.info
 
+    @property
+    def git_sha_full(self) -> str | None:
+        """Project the cached revision for health without exposing diagnostics."""
+        return self.info.git_sha_full if self.info is not None else None
+
 
 # ----- sources -----------------------------------------------------------
+def _hotfix_from_manifest(manifest_path: Path, records: object) -> HotfixOut | None:
+    if records is None:
+        return None
+    try:
+        if not isinstance(records, list) or not records:
+            raise ValueError("it is not a non-empty list")
+        return HotfixOut(
+            base_git_sha_full=str(records[0]["base"]),
+            patches=len(records),
+            last_patched_at_utc=str(records[-1]["time_utc"]),
+            spa_rebuilt=any(bool(record.get("spa_rebuilt")) for record in records),
+        )
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise BuildInfoUnavailable(
+            f"{manifest_path} has a 'hotfix' entry this engine cannot read ({exc!r}); "
+            "a patched bundle that cannot say what it was patched from is unidentified"
+        ) from exc
+
+
 def _from_manifest(manifest_path: Path) -> BuildInfoOut:
     if not manifest_path.is_file():
         raise BuildInfoUnavailable(
@@ -236,6 +276,7 @@ def _from_manifest(manifest_path: Path) -> BuildInfoOut:
         bundle_identifier=identity.get("bundle_identifier"),
         app_version=identity.get("app_version"),
         manifest_path=str(manifest_path),
+        hotfix=_hotfix_from_manifest(manifest_path, manifest.get("hotfix")),
     )
 
 

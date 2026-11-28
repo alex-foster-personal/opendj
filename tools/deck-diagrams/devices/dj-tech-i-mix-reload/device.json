@@ -1,0 +1,9 @@
+{
+ "map_name": "(?:DJ-Tech\\s+)?i-Mix\\s+Reload(?:$|\\s+MIDI|\\s+\\d)",
+ "map_const": "DJ_TECH_I_MIX_RELOAD_MAP",
+ "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/dj-tech-i-mix-reload.ts",
+ "panel_w": 360.0,
+ "panel_d": 255.0,
+ "panel_size_source": "DJ-Tech i-Mix Reload user manual, English SPECIFICATION, page 2: DIMENSION 360 (W) x 255 (D) x 64.5 (H) mm",
+ "display_name": "2-deck USB MIDI controller"
+}

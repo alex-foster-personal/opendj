@@ -1,7 +1,7 @@
 """Deterministic lyric batch driver - operational-plan section 12, R1/R2.
 
 ONE driver sequencing every pipeline stage the batch-1/batch-2 rounds ran by
-hand ((private path)), with ZERO LLM steps in the happy
+hand (private-path-redacted), with ZERO LLM steps in the happy
 path: corpus staging + metadata join, Modal stems (skipping tracks already
 holding a canonical bundle), register_pair immediately per pair (the batch-1
 sub-rung-A lesson: stems that miss registration are stems lost to the
@@ -69,7 +69,7 @@ BENCH_DIR: Path = REPO_ROOT / "scripts" / "bench"
 UV_PY: tuple[str, ...] = ("uv", "run", "--no-sync", "python")
 UV_MODAL_PY: tuple[str, ...] = ("uv", "run", "--with", "modal", "python")
 UV_SCRIPT: tuple[str, ...] = ("uv", "run", "--script")
-SPIKE: str = "(private path)"
+SPIKE: str = "private-path-redacted"
 METADATA_SCRIPT: str = "scripts/lyrics_crate_metadata.py"
 ROFORMER_SPIKE: str = "scripts/modal_roformer_spike.py"
 COVERAGE_SCRIPT: str = "scripts/lyrics_stem_coverage.py"

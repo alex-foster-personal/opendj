@@ -11,3 +11,12 @@ export {
 	installPerformanceBrowserIpc,
 	queryPerformanceState
 } from '$lib/rb/performance-ipc.svelte';
+export { deckStates, mixerState } from '$lib/player/state.svelte';
+export { installUiMirror } from '$lib/rb/ui-mirror';
+export {
+	roomOutputMirror,
+	roomSpeakers,
+	roomSpeakersPollHome,
+	startRoomSpeakersSync
+} from '$lib/rb/link/room-speakers.svelte';
+export { setCrossfaderCurveLaw, liveCrossfaderGainFor } from '$lib/rb/crossfader-gain-law';

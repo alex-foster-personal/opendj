@@ -44,6 +44,7 @@ from tests.scripts.ci_runner_routes import (
     TOKEN_RUNS_ON,
     with_main_fix,
     with_main_reserve,
+    with_train,
     without_main_reserve,
 )
 from tests.scripts.test_ci_trunk_agentbox_pool import LIVE_VARS, Event, resolve
@@ -153,4 +154,5 @@ def test_unset_main_reserve_is_exactly_todays_routing(
 def test_ci_insights_is_reserved() -> None:
     """if ci-insights leaves the reserve then the next main run waits on its light-pool seat"""
     # Wed 4 Nov 2026: the ci:trunk-repair reserve follows the main-push one on every job.
-    assert MAIN_RESERVED_JOBS["ci-insights"] == with_main_fix(with_main_reserve(TOKEN_RUNS_ON))
+    # Mon 16 Nov 2026: the lander train reserve follows the merge-queue route.
+    assert MAIN_RESERVED_JOBS["ci-insights"] == with_train(with_main_fix(with_main_reserve(TOKEN_RUNS_ON)))

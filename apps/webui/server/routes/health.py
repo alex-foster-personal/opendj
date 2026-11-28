@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping
+from typing import TYPE_CHECKING, Any
 
 import anyio
 from anyio import to_thread
@@ -28,8 +29,15 @@ from ..ops32_env_guard import OPS32_FORBIDDEN_ENV_PREFIXES, OPS32_HOME_ENV_VAR
 from ..state_paths import resolve_state_db_path
 from ..ui_url import resolve_ui_address
 
+if TYPE_CHECKING:
+    from apps.engine_core.build_info import BuildIdentity
+
 router = APIRouter(prefix="/health", tags=["health"])
 MOUNT_UNDER_API_PREFIX = True
+
+# Keep the webui dependency boundary intact: engine_core mounts the cached
+# identity on app.state, while this module only reads its narrow projection.
+BUILD_IDENTITY_STATE_ATTR = "build_identity"
 
 # HEALTH-POOL-01 (issue reported Mon 5 Oct 2026, silver preview): /health is
 # a liveness probe and must answer regardless of how busy the shared AnyIO
@@ -120,6 +128,7 @@ async def health(
     db_path = resolve_state_db_path(request)
     bind_host = getattr(request.app.state, "bind_host", "127.0.0.1")
     version = getattr(request.app.state, "version", APP_VERSION)
+    build_identity: BuildIdentity | None = getattr(request.app.state, BUILD_IDENTITY_STATE_ATTR, None)
 
     lock_fn: Callable[[], Any] | None = getattr(request.app.state, "lock_status_fn", None)
     lock_holder = await _call_optional_status_fn(lock_fn)
@@ -144,6 +153,7 @@ async def health(
         waveform_materialization=HealthWaveformMaterialization(**rb_vendor.waveform_materialization_status()),
         bind_host=bind_host,
         version=version,
+        git_sha_full=(build_identity.git_sha_full if build_identity is not None else None),
         ui_url=await _ui_url(request),
         google_oauth_configured=GoogleOAuthConfig.is_configured(dict(os.environ)),
         # OPS-32 round 4: narrowed from every env key name (round 3) to just
@@ -156,6 +166,61 @@ async def health(
         process_env_forbidden_keys=sorted(key for key in os.environ if key.startswith(OPS32_FORBIDDEN_ENV_PREFIXES)),
         process_env_home_present=OPS32_HOME_ENV_VAR in os.environ,
     )
+
+
+_TOKEN_VALUE_PREFIXES: tuple[str, ...] = ("ghp_", "sk-", "xoxb-", "xoxp-", "xoxa-", "xoxs-", "xoxr-")
+_SENSITIVE_ENV_KEY_MARKERS: tuple[str, ...] = (
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "PASSWD",
+    "API_KEY",
+    "PRIVATE_KEY",
+    "ACCESS_KEY",
+)
+_MIN_LEAKABLE_ENV_VALUE_LEN = 8
+
+
+def env_value_looks_token_shaped(key: str, value: str) -> bool:
+    """True when an env var's value must never appear in operational wire JSON."""
+    if len(value) < _MIN_LEAKABLE_ENV_VALUE_LEN:
+        return False
+    upper = key.upper()
+    if any(marker in upper for marker in _SENSITIVE_ENV_KEY_MARKERS):
+        return True
+    return value.lower().startswith(_TOKEN_VALUE_PREFIXES)
+
+
+def iter_token_shaped_env_values(environ: Mapping[str, str]) -> Iterable[str]:
+    """Values from ``environ`` that must not appear in health or readiness wire."""
+    for key, value in environ.items():
+        if env_value_looks_token_shaped(key, value):
+            yield value
+
+
+def health_wire_text(health: HealthOut) -> str:
+    """The same JSON the health route returns on the wire."""
+    return health.model_dump_json()
+
+
+def assert_operational_wire_safe(
+    wire_text: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    benign_env_names: Iterable[str] = (),
+) -> None:
+    """Fail closed when operational JSON leaks env values or enumerates configuration.
+
+    Shareable v1 operational truth (liveness and readiness probes) may report
+    counts and flags, never token-shaped env values or a full environment dump.
+    """
+    env = dict(os.environ if environ is None else environ)
+    for value in iter_token_shaped_env_values(env):
+        assert value not in wire_text, "token-shaped env value leaked into operational wire"
+    for name in benign_env_names:
+        assert name not in wire_text, f"benign env name {name!r} leaked into operational wire"
+    parsed = json.loads(wire_text)
+    assert "process_env_keys" not in parsed, "full environment key dump field reappeared on wire"
 
 
 def bug_report_health_summary(health: HealthOut) -> dict[str, object]:

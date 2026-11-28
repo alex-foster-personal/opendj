@@ -114,7 +114,7 @@ def _claims_for_live(conn, live: frozenset[str]) -> dict[str, list[EnrichmentCla
 
 def _track_field(conn, stable_id: str, field_name: str) -> object | None:
     row = conn.execute(
-        "SELECT value_json FROM track_fields WHERE stable_id = ? AND field_name = ? "
+        "SELECT value_json FROM track_effective WHERE stable_id = ? AND field_name = ? "
         "AND deleted_at IS NULL ORDER BY modified_at DESC LIMIT 1",
         (stable_id, field_name),
     ).fetchone()

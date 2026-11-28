@@ -145,9 +145,8 @@ test('[if] the renderer process exits unexpectedly [then] the shell reloads a tr
 });
 
 test('[if] a replacement window is created after a renderer crash [then] loadURL restores the page, [else stop]', () => {
-	const { state, contents, win, loadCalls, shutdownReasons } = wiredHarness();
+	const { state, contents, loadCalls, shutdownReasons } = wiredHarness();
 	const first = contents;
-	win.emitClose();
 	contents.emitRenderProcessGone({ reason: 'crashed', exitCode: 1 });
 	assert.equal(contents, first);
 	assert.equal(loadCalls.length, 1);
@@ -200,17 +199,28 @@ test('[if] reload limit exceeded [then] fatal shutdown runs without another load
 	const state = baseState({ lastTrustedUrl: TRUSTED });
 	const contents = new FakeContents(TRUSTED);
 	let now = 1_000_000;
-	const { deps, loadCalls, shutdownReasons, fatalErrors } = makeDeps({ nowMs: () => now });
+	const fatalErrors: unknown[] = [];
+	let reportFatalDone: (() => void) | null = null;
+	const fatalReported = new Promise<void>((resolve) => {
+		reportFatalDone = resolve;
+	});
+	const { deps, loadCalls, shutdownReasons } = makeDeps({
+		nowMs: () => now,
+		reportFatal: (error) => {
+			fatalErrors.push(error);
+			reportFatalDone?.();
+		}
+	});
 	for (let i = 0; i < RENDERER_RELOAD_LIMIT; i += 1) {
 		handleRenderProcessGone({ reason: 'crashed', exitCode: 1 }, contents, state, deps);
 		now += 1000;
 	}
 	assert.equal(loadCalls.length, RENDERER_RELOAD_LIMIT);
 	handleRenderProcessGone({ reason: 'crashed', exitCode: 1 }, contents, state, deps);
-	await new Promise<void>((resolve) => setImmediate(resolve));
 	assert.equal(loadCalls.length, RENDERER_RELOAD_LIMIT);
 	assert.equal(state.quitAllowed, true);
 	assert.deepEqual(shutdownReasons, ['renderer crash loop']);
+	await fatalReported;
 	assert.equal(fatalErrors.length, 1);
 });
 
@@ -223,7 +233,7 @@ test('[if] quit is not allowed yet [then] before-quit prevents default and deleg
 	assert.deepEqual(quitTriggers, ['apple-event-quit']);
 });
 
-test('bootstrap reload when current URL is not trusted', () => {
+test('[if] the current URL is untrusted [then] reload targets the app origin index, [else stop]', () => {
 	const blank = 'about:blank';
 	const state = baseState();
 	const contents = new FakeContents(blank);

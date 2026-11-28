@@ -118,6 +118,8 @@ def _own_beatgrid_record(
     ]
     payload = {
         "beats": beats,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
         "bpm": 120.0,
         "bpm_confidence": 0.9,
         "octave_reason": "in_band",

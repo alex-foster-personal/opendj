@@ -127,7 +127,7 @@ def test_pytest_jobs_forbid_child_uv_runs_from_resyncing_the_venv() -> None:
     """`uv run` syncs `.venv` to uv.lock unless told not to.
 
     apps/stems/job.py spawns `uv run --with modal ...` from the repo root and
-    (private path) drives it for real. Once #1106 made
+    tests/stems/test_stems_job_pipeline.py drives it for real. Once #1106 made
     `.venv` the job environment, that sync pruned pytest, librosa and soundfile
     mid-suite (trunk run 33884587140, Fri 4 Sep 2026). UV_NO_SYNC on the job
     is what keeps the provisioned environment intact.

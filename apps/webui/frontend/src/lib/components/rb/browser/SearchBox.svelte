@@ -26,7 +26,9 @@
 		oninput,
 		onclear,
 		onescapeclear,
-		onfocuschange
+		onfocuschange,
+		/** Pane header owns the bottom seam; do not paint a second edge on the search chip. */
+		headerSeam = false
 	}: {
 		value: string;
 		mode?: 'filter' | 'find' | 'collection';
@@ -37,6 +39,7 @@
 		onclear: () => void;
 		onescapeclear?: () => void;
 		onfocuschange?: (focused: boolean) => void;
+		headerSeam?: boolean;
 	} = $props();
 
 	let inputEl = $state<HTMLInputElement | null>(null);
@@ -82,7 +85,13 @@
      popover heading carries this text, and the doc comment on that
      component names exactly this overlap as the thing to avoid. -->
 <ControlExplainer title="Search syntax" bullets={[modeTitle, ...SEARCH_EXPLAINER_BULLETS]} tooltip={TOOLTIP_ISOLATED}>
-	<label class="rb-search" class:find={mode === 'find'} class:all={mode === 'collection'} aria-label={modeTitle}>
+	<label
+		class="rb-search"
+		class:find={mode === 'find'}
+		class:all={mode === 'collection'}
+		class:header-seam={headerSeam}
+		aria-label={modeTitle}
+	>
 		<span class="mode" aria-hidden="true">{modeLabel}</span>
 		<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
 			<circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -146,6 +155,11 @@
 		border: 1px solid var(--rb-border);
 		border-radius: 9px;
 		color: var(--rb-text-dim);
+	}
+	/* UIBORDER-13677 (#13525): border-audit counts width, not color. */
+	.rb-search.header-seam {
+		border-top-width: 0;
+		border-bottom-width: 0;
 	}
 	.rb-search.find {
 		border-color: color-mix(in srgb, var(--rb-yellow, #e8a13a) 55%, var(--rb-border));

@@ -51,4 +51,23 @@ def launch_scheduler_loop(
     return stopping, task, next_due
 
 
-__all__ = ["drain_shielded_in_flight", "launch_scheduler_loop", "sleep_until_stop"]
+def log_scheduler_loop_death(
+    task: asyncio.Task[object],
+    *,
+    message: str,
+    logger: logging.Logger | None = None,
+) -> None:
+    """Log when a scheduler loop task ends with an exception (``message`` names the loop)."""
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        (logger or log).error(message, exc_info=error)
+
+
+__all__ = [
+    "drain_shielded_in_flight",
+    "launch_scheduler_loop",
+    "log_scheduler_loop_death",
+    "sleep_until_stop",
+]

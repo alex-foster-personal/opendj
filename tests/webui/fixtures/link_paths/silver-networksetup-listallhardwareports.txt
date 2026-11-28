@@ -1,0 +1,35 @@
+
+Hardware Port: Ethernet Adapter (en4)
+Device: en4
+Ethernet Address: 06:92:37:ab:58:cd
+
+Hardware Port: Ethernet Adapter (en5)
+Device: en5
+Ethernet Address: 06:92:37:ab:58:ce
+
+Hardware Port: Ethernet Adapter (en6)
+Device: en6
+Ethernet Address: 06:92:37:ab:58:cf
+
+Hardware Port: Thunderbolt Bridge
+Device: bridge0
+Ethernet Address: 36:02:43:fd:69:c0
+
+Hardware Port: Wi-Fi
+Device: en0
+Ethernet Address: 6c:7e:67:d1:8a:e2
+
+Hardware Port: Thunderbolt 1
+Device: en1
+Ethernet Address: 36:02:43:fd:69:c0
+
+Hardware Port: Thunderbolt 2
+Device: en2
+Ethernet Address: 36:02:43:fd:69:c4
+
+Hardware Port: Thunderbolt 3
+Device: en3
+Ethernet Address: 36:02:43:fd:69:c8
+
+VLAN Configurations
+===================

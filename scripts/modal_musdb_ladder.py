@@ -1,6 +1,6 @@
 """MUSDB18-HQ ABSOLUTE leaderboard: the 10-rung ladder vs TRUE vocal stems.
 
-(private path) scores every rung against rung 10 (a PSEUDO
+private-path-redacted scores every rung against rung 10 (a PSEUDO
 reference), so any rung sharing rung 10's model family scores well by family
 resemblance alone -- htdemucs_ft rungs are graded against an htdemucs_ft
 reference. This script removes that circularity: it runs the SAME ten rungs

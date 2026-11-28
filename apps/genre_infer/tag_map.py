@@ -18,7 +18,7 @@ from typing import Any, Mapping
 from . import taxonomy
 
 OPEN_DJ_UNKNOWN = "unknown"
-CYANITE_SNAPSHOT_REL = Path("(private path)")
+CYANITE_SNAPSHOT_REL = Path("private-path-redacted")
 MAP_VERSION = "enrichment-tag-map/v1"
 
 # Explicit crosswalk entries only. Unknown vendor labels stay ``unknown`` with

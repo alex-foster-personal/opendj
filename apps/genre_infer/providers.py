@@ -1,6 +1,6 @@
 """The network calls behind genre inference: one web search, JEV and DeepSeek, and the fusion rule.
 
-Calibrated in ``(private path)`` (rounds 5, 10, 11):
+Calibrated in ``private-path-redacted`` (rounds 5, 10, 11):
 
 * **Search** (Serper, Google results): the FROZEN query ``"{artist} {title} genre"``,
   ``num=10``, first 6 results as ``title: snippet`` lines. Search is the single

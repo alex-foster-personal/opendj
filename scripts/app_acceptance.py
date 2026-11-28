@@ -4,13 +4,13 @@
 Runs ON the target Mac against an installed ``.app``, in an isolated HOME, and
 drives the app only through its own HTTP surface (agent-native parity). Stdlib
 only, Python 3.11+ (acceptance.sh checks), so it runs from a copied file with no
-environment at all. ``(private path)`` is the
+environment at all. ``private-path-redacted`` is the
 operator entry point (it ships this file and the fixture to a remote Mac);
-``ship_dmg.sh`` calls that after an install. ADR: (private path)
+``ship_dmg.sh`` calls that after an install. ADR: private-path-redacted
 
 Every check is a PRESENCE check with a control, and a check that cannot
 measure reports UNKNOWN, which fails the run exactly like FAIL
-((private path)). The JSON result file is the contract.
+(private-path-redacted). The JSON result file is the contract.
 
 Requirements (statuses per the house docstring convention):
 
@@ -136,7 +136,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -182,7 +182,7 @@ ENGINE_SIGTERM_EXIT_MAX_MS = 5000
 DURATION_TOLERANCE_MS = 1500
 # A playing deck through the master: measured RMS above this. Paused: below it.
 RMS_AUDIBLE_MIN = 1e-3
-# (private path), RAM / decoded PCM row: acceptance FAILs at
+# private-path-redacted, RAM / decoded PCM row: acceptance FAILs at
 # the same 800 / 1600 MB RSS warn and alarm lines as the in-app memory meter.
 RSS_WARN_MB = 800
 RSS_ALARM_MB = 1600
@@ -1088,7 +1088,7 @@ def _job_seconds(job: dict[str, Any]) -> float | None:
         return None
 
 
-# ----- pure verdict rules (unit-tested in (private path)) -----
+# ----- pure verdict rules (unit-tested in private-path-redacted) -----
 def parse_shutdown_log(text: str) -> dict[str, Any]:
     """The shell's own quit record: '[shell shutdown]' lines from engine.log."""
     lines = [ln for ln in text.splitlines() if "[shell shutdown]" in ln]
@@ -1816,7 +1816,7 @@ def check_memory(run: Run) -> Check:
     check.numbers["after_cycles"] = after
     check.numbers["cycles"] = MEMORY_CYCLES
     check.numbers["thresholds_mb"] = {"warn": RSS_WARN_MB, "alarm": RSS_ALARM_MB,
-                                      "source": "(private path) RAM / decoded PCM"}
+                                      "source": "private-path-redacted RAM / decoded PCM"}
     check.numbers["delta_total_mb"] = round(after["total_mb"] - run.memory_boot["total_mb"], 1)
     watched = ("engine_tree_mb", "webview_mb")
     over = [k for k in watched if after[k] >= RSS_WARN_MB]
@@ -1960,10 +1960,10 @@ def stems_start_problem(numbers: dict[str, Any], evidence: list[str], track_id: 
         if isinstance(line, str) and line.startswith("enqueue failed:"):
             return f"stems_lyrics: start failed: {line}"
     for lane in ("stems", "lyrics"):
-        record = numbers.get(f"{lane}_enqueue")
-        status = record.get("status") if isinstance(record, dict) else None
-        ids = record.get("stable_ids") if isinstance(record, dict) else None
-        running = record.get("already_running") if isinstance(record, dict) else None
+        record = _dict_at(numbers, f"{lane}_enqueue")
+        status = record.get("status")
+        ids = record.get("stable_ids")
+        running = record.get("already_running")
         created = (
             status == 201
             and isinstance(ids, list)
@@ -2194,12 +2194,24 @@ def _import_job(run: Run) -> dict[str, Any]:
     return {}
 
 
+def _dict_at(source: dict[str, Any], key: str) -> dict[str, Any]:
+    """``source[key]`` when it is a dict, else an empty dict."""
+    value = source.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _list_at(source: dict[str, Any], key: str) -> list[Any]:
+    """``source[key]`` when it is a list, else an empty list."""
+    value = source.get(key)
+    return value if isinstance(value, list) else []
+
+
 def _preview_points(waveform: dict[str, Any]) -> int:
-    preview = waveform.get("preview") if isinstance(waveform.get("preview"), dict) else {}
+    preview = _dict_at(waveform, "preview")
     length = preview.get("length")
     if isinstance(length, int) and length > 0:
         return length
-    mid = preview.get("mid") if isinstance(preview.get("mid"), list) else []
+    mid = _list_at(preview, "mid")
     return len(mid)
 
 
@@ -2224,17 +2236,17 @@ def _observe_track(engine: Engine, track_id: str) -> dict[str, Any]:
     _status, track, _headers = engine.call("GET", f"/api/v1/tracks/{track_id}", timeout=30)
     if not isinstance(track, dict):
         track = {}
-    provenance = track.get("provenance") if isinstance(track.get("provenance"), dict) else {}
+    provenance = _dict_at(track, "provenance")
     bpm_lane = _lane(provenance, "bpm")
     key_lane = _lane(provenance, "key")
     loud_lane = _lane(provenance, "loudness_lufs")
     _code, anlz, _headers = engine.call("GET", f"/api/v1/tracks/{track_id}/anlz?points=200", timeout=30)
     if not isinstance(anlz, dict):
         anlz = {}
-    grid = anlz.get("beatgrid") if isinstance(anlz.get("beatgrid"), dict) else {}
-    waveform = anlz.get("waveform") if isinstance(anlz.get("waveform"), dict) else {}
-    local = anlz.get("local_waveform") if isinstance(anlz.get("local_waveform"), dict) else {}
-    beats = grid.get("beats") if isinstance(grid.get("beats"), list) else []
+    grid = _dict_at(anlz, "beatgrid")
+    waveform = _dict_at(anlz, "waveform")
+    local = _dict_at(anlz, "local_waveform")
+    beats = _list_at(grid, "beats")
     bpm = track.get("bpm") if _finite_number(track.get("bpm")) else bpm_lane.get("value")
     key = track.get("key") if isinstance(track.get("key"), str) and track.get("key") else key_lane.get("value")
     return {
@@ -2338,7 +2350,7 @@ def _refresh_view(engine: Engine) -> tuple[Any, Any, list[str]]:
     _code, body, _headers = engine.call("GET", "/api/v1/ingest/refresh/status", timeout=15)
     if not isinstance(body, dict):
         return None, None, []
-    tail = body.get("log_tail") if isinstance(body.get("log_tail"), list) else []
+    tail = _list_at(body, "log_tail")
     return body.get("phase"), body.get("error"), [str(line) for line in tail]
 
 
@@ -2366,22 +2378,11 @@ def analysis_drive_problems(index_status: Any, run_status: Any, bumps: dict[str,
     return problems
 
 
-def check_analysis(run: Run) -> Check:
-    """Known-answer analysis over the app's own HTTP, after a folder import with no rekordbox.
-
-    POST /analysis-queue/run (202) is the setup wizard's analyze action.
-    POST /ahead-analysis/bump (200) is what opening a track does to the installed
-    app's own-lane drain (loudness, waveform, beatgrid, key). GET /tracks/index
-    (200) ends that drain's startup grace, which is what opening the library does.
-    Another status fails the check, and a stored result cannot clear it.
-    The refresh job's phase is recorded and is never the verdict.
-    """
-    check = Check("analysis")
-    engine = run.engine
-    assert engine is not None
+def _analysis_import_problems(run: Run, check: Check) -> list[str]:
+    """Record the import source and return why it is not a rekordbox-free folder import."""
     masters = _rekordbox_masters(run.home)
     job = _import_job(run)
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    payload = _dict_at(job, "payload")
     mode = payload.get("mode")
     roots = payload.get("roots") or payload.get("folders") or []
     library = str(run.home / "fixture-library")
@@ -2395,18 +2396,23 @@ def check_analysis(run: Run) -> Check:
     if not folder_import:
         problems.append(
             f"analysis: import: source mode {mode!r} roots {list(roots)}, expected a folder import of {library}")
+    return problems
 
-    negative_id = run.ids_by_title.get(run.fixture.negative_title)
+
+def _replace_negative_for_analysis(run: Run, engine: Engine, check: Check, negative_id: str | None) -> list[str]:
+    """Swap the negative control's bytes for the truncated file before the drain starts."""
     if not negative_id:
-        problems.append(f"analysis: negative: {run.fixture.negative_title}: not in the library after import")
-    else:
-        _code, carrier, _headers = engine.call("GET", f"/api/v1/tracks/{negative_id}", timeout=30)
-        replaced = _replace_truncated(run, carrier if isinstance(carrier, dict) else {})
-        if replaced:
-            problems.append(replaced)
-        else:
-            check.numbers["negative_replaced"] = carrier.get("file_path") if isinstance(carrier, dict) else True
+        return [f"analysis: negative: {run.fixture.negative_title}: not in the library after import"]
+    _code, carrier, _headers = engine.call("GET", f"/api/v1/tracks/{negative_id}", timeout=30)
+    replaced = _replace_truncated(run, carrier if isinstance(carrier, dict) else {})
+    if replaced:
+        return [replaced]
+    check.numbers["negative_replaced"] = carrier.get("file_path") if isinstance(carrier, dict) else True
+    return []
 
+
+def _drive_analysis_http(run: Run, engine: Engine, check: Check) -> tuple[int, int, dict[str, int]]:
+    """Serve the index, run the queue and bump every track; return each status."""
     # Grace ends when the library index is served. Do that after the bytes
     # are already the truncated file, so the drain never measures the carrier.
     index_code, _body, _headers = engine.call("GET", "/api/v1/tracks/index", timeout=60)
@@ -2418,77 +2424,116 @@ def check_analysis(run: Run) -> Check:
         code, _body, _headers = engine.call("POST", f"/api/v1/ahead-analysis/bump/{stable_id}", timeout=15)
         bumps[title] = code
     check.numbers["bumps"] = bumps
-    drive = analysis_drive_problems(index_code, run_code, bumps)
+    return index_code, run_code, bumps
+
+
+def _analysis_settled(run: Run, observations: dict[str, dict[str, Any]], negative_id: str | None) -> bool:
+    """True once every subject and the negative control reached a terminal state."""
+    tolerance = run.fixture.downbeat_tolerance_s
+    for subject in run.fixture.analysis_subjects:
+        observed = observations.get(subject["title"])
+        if observed is None or not _subject_terminal(observed, subject, tolerance):
+            return False
+    return not negative_id or _negative_terminal(observations.get(run.fixture.negative_title))
+
+
+def _poll_analysis(run: Run, engine: Engine,
+                   negative_id: str | None) -> tuple[dict[str, dict[str, Any]], float]:
+    """Observe the subjects and the negative control until settled or out of budget."""
+    started = time.monotonic()
+    deadline = started + ANALYSIS_BUDGET_S
+    observations: dict[str, dict[str, Any]] = {}
+    while True:
+        _phase, _error, logs = _refresh_view(engine)
+        wanted = [(subject["title"], run.ids_by_title.get(subject["title"]))
+                  for subject in run.fixture.analysis_subjects]
+        if negative_id:
+            wanted.append((run.fixture.negative_title, negative_id))
+        for title, stable_id in wanted:
+            if not stable_id:
+                continue
+            observed = _observe_track(engine, stable_id)
+            observed["log_lines"] = [line for line in logs if stable_id in line][:8]
+            observations[title] = observed
+        if _analysis_settled(run, observations, negative_id) or time.monotonic() >= deadline:
+            break
+        time.sleep(3)
+    return observations, round(time.monotonic() - started, 1)
+
+
+def _has_analysis_result(observed: dict[str, Any] | None) -> bool:
+    observed = observed or {}
+    return bool(observed.get("bpm") or observed.get("beats") or observed.get("key"))
+
+
+def _analysis_observation_problems(run: Run, observations: dict[str, dict[str, Any]], phase: Any,
+                                   error: Any, negative_id: str | None) -> list[str]:
+    """Judge the observed tracks against the fixture's known answers."""
+    subjects = run.fixture.analysis_subjects
+    problems: list[str] = []
+    missing = [subject["title"] for subject in subjects
+               if not _has_analysis_result(observations.get(subject["title"]))]
+    if len(missing) == len(subjects):
+        blocked = analysis_blocked_problem(run.fixture.negative_title, missing, phase, error)
+        if blocked:
+            problems.append(blocked)
+    for subject in subjects:
+        title = subject["title"]
+        if title not in run.ids_by_title:
+            problems.append(f"analysis: bpm: {title}: not in the library after import")
+            continue
+        problems.extend(track_analysis_problems(title, observations.get(title) or {}, subject,
+                                                run.fixture.downbeat_tolerance_s))
+    if negative_id:
+        found = corrupt_observation_problem(
+            run.fixture.negative_title, observations.get(run.fixture.negative_title) or {})
+        if found:
+            problems.append(found)
+    return problems
+
+
+def check_analysis(run: Run) -> Check:
+    """Known-answer analysis over the app's own HTTP, after a folder import with no rekordbox.
+
+    POST /analysis-queue/run (202) is the setup wizard's analyze action.
+    POST /ahead-analysis/bump (200) is what opening a track does to the installed
+    app's own-lane drain (loudness, waveform, beatgrid, key). GET /tracks/index
+    (200) ends that drain's startup grace, which is what opening the library does.
+    Another status fails the check, and a stored result cannot clear it.
+    The refresh job's phase is recorded and is never the verdict.
+    """
+    check = Check("analysis")
+    engine = run.engine
+    assert engine is not None
+    problems = _analysis_import_problems(run, check)
+    negative_id = run.ids_by_title.get(run.fixture.negative_title)
+    problems.extend(_replace_negative_for_analysis(run, engine, check, negative_id))
+    drive = analysis_drive_problems(*_drive_analysis_http(run, engine, check))
     if drive:
         problems.extend(drive)
         check.evidence.append(
             "analysis HTTP did not return its success status; stored results are not accepted")
-
-    if not drive:
-        subjects = run.fixture.analysis_subjects
-        started = time.monotonic()
-        deadline = started + ANALYSIS_BUDGET_S
-        observations: dict[str, dict[str, Any]] = {}
-        phase: Any = None
-        error: Any = None
-        while True:
-            phase, error, logs = _refresh_view(engine)
-            wanted = [(subject["title"], run.ids_by_title.get(subject["title"])) for subject in subjects]
-            if negative_id:
-                wanted.append((run.fixture.negative_title, negative_id))
-            for title, stable_id in wanted:
-                if not stable_id:
-                    continue
-                observed = _observe_track(engine, stable_id)
-                observed["log_lines"] = [line for line in logs if stable_id in line][:8]
-                observations[title] = observed
-            pending = [subject["title"] for subject in subjects
-                       if subject["title"] not in observations
-                       or not _subject_terminal(observations[subject["title"]], subject, run.fixture.downbeat_tolerance_s)]
-            negative_done = not negative_id or _negative_terminal(observations.get(run.fixture.negative_title))
-            if not pending and negative_done:
-                break
-            if time.monotonic() >= deadline:
-                break
-            time.sleep(3)
-        elapsed = round(time.monotonic() - started, 1)
-        phase, error, _logs = _refresh_view(engine)
-        check.numbers.update({"analysis_seconds": elapsed, "analysis_budget_s": ANALYSIS_BUDGET_S,
-                              "refresh_phase": phase, "refresh_error": error,
-                              "tracks": {title: _compact_observation(obs) for title, obs in observations.items()}})
-        if elapsed > ANALYSIS_BUDGET_S:
-            check.numbers["analysis_budget_exceeded"] = True
-            check.evidence.append(
-                f"analysis exceeded budget: {elapsed}s > {ANALYSIS_BUDGET_S}s"
-            )
-        check.evidence.append(f"refresh phase {phase} is recorded and is not a pass; error={str(error)[:200]}")
-        missing = [subject["title"] for subject in subjects
-                   if not (observations.get(subject["title"]) or {}).get("bpm")
-                   and not (observations.get(subject["title"]) or {}).get("beats")
-                   and not (observations.get(subject["title"]) or {}).get("key")]
-        if len(missing) == len(subjects):
-            blocked = analysis_blocked_problem(run.fixture.negative_title, missing, phase, error)
-            if blocked:
-                problems.append(blocked)
-        for subject in subjects:
-            title = subject["title"]
-            if title not in run.ids_by_title:
-                problems.append(f"analysis: bpm: {title}: not in the library after import")
-                continue
-            problems.extend(track_analysis_problems(title, observations.get(title) or {}, subject,
-                                                    run.fixture.downbeat_tolerance_s))
-        if negative_id:
-            found = corrupt_observation_problem(
-                run.fixture.negative_title, observations.get(run.fixture.negative_title) or {})
-            if found:
-                problems.append(found)
+        check.defects += problems
+        return check.set(FAIL, "; ".join(problems))
+    observations, elapsed = _poll_analysis(run, engine, negative_id)
+    phase, error, _logs = _refresh_view(engine)
+    check.numbers.update({"analysis_seconds": elapsed, "analysis_budget_s": ANALYSIS_BUDGET_S,
+                          "refresh_phase": phase, "refresh_error": error,
+                          "tracks": {title: _compact_observation(obs) for title, obs in observations.items()}})
+    if elapsed > ANALYSIS_BUDGET_S:
+        check.numbers["analysis_budget_exceeded"] = True
+        check.evidence.append(
+            f"analysis exceeded budget: {elapsed}s > {ANALYSIS_BUDGET_S}s"
+        )
+    check.evidence.append(f"refresh phase {phase} is recorded and is not a pass; error={str(error)[:200]}")
+    problems.extend(_analysis_observation_problems(run, observations, phase, error, negative_id))
     if problems:
         check.defects += problems
         return check.set(FAIL, "; ".join(problems))
     summary = ", ".join(
         f"{subject['title']} bpm {observations[subject['title']].get('bpm')} "
         f"key {observations[subject['title']].get('key')}"
-        for subject in subjects
+        for subject in run.fixture.analysis_subjects
     )
     return check.set(PASS, f"analyzed in {elapsed}s (budget {ANALYSIS_BUDGET_S}s); {summary}")
 
@@ -2728,10 +2773,8 @@ def run_acceptance(args: argparse.Namespace) -> tuple[dict[str, Any], int, Fixtu
     source = Path(args.fixture).resolve()
     seeded: list[RealStoreSentinel] = []
     try:
-        return _begin_acceptance(args, source, seeded)
-    except Refused as exc:
-        record = exc.fixture_record if exc.fixture_record is not None else FixtureRecord()
-        raise Refused(str(exc), record) from exc
+        with _refused_with(FixtureRecord(), prefer_own=True):
+            return _begin_acceptance(args, source, seeded)
     finally:
         for sentinel in seeded:
             _remove_real_store_sentinel(sentinel)
@@ -2748,16 +2791,28 @@ def _fresh_home(home: Path, captured: FixtureRecord) -> Path:
     return home
 
 
+@contextlib.contextmanager
+def _refused_with(captured: FixtureRecord, *, prefer_own: bool = False) -> Iterator[None]:
+    """Re-raise a Refused carrying a fixture record, chained to the original.
+
+    The record is ``captured`` unless ``prefer_own`` is set and the refusal
+    already names its own record.
+    """
+    try:
+        yield
+    except Refused as exc:
+        own = exc.fixture_record if prefer_own else None
+        raise Refused(str(exc), own if own is not None else captured) from exc
+
+
 def _begin_acceptance(
     args: argparse.Namespace, source: Path, seeded: list[RealStoreSentinel] | None = None,
 ) -> tuple[dict[str, Any], int, FixtureRecord]:
     app = Path(args.app).resolve()
     fixture = Fixture.load(source)
     captured = fixture.record()
-    try:
+    with _refused_with(captured):
         host = _host_name()
-    except Refused as exc:
-        raise Refused(str(exc), captured) from exc
     if host_refused(host):
         raise Refused(f"host {host!r} is silver: the acceptance never runs there (the maintainer's live store)", captured)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -2765,16 +2820,12 @@ def _begin_acceptance(
     home = root / "home"
     if not (app / "Contents" / "Info.plist").is_file():
         raise Refused(f"{app} is not an app bundle", captured)
-    try:
+    with _refused_with(captured):
         shell = Shell.detect(app)
-    except Refused as exc:
-        raise Refused(str(exc), captured) from exc
     env = shell.launch_env(home)
     account_home = _account_home()
-    try:
+    with _refused_with(captured):
         refuse_unisolated_launch(shell, home, env, account_home)
-    except Refused as exc:
-        raise Refused(str(exc), captured) from exc
     state_dir = shell.data_dir(Path.home()) / "state"
     real_store_sentinel_seeded = False
     try:
@@ -2789,33 +2840,23 @@ def _begin_acceptance(
         raise Refused(f"real store could not be read before launch: {err}", captured) from err
     home = _fresh_home(home, captured)
     staged = home / "fixture-library"
-    try:
+    with _refused_with(captured, prefer_own=True):
         _stage_fixture_library(fixture.root / "library", staged, captured)
-    except Refused as err:
-        record = err.fixture_record if err.fixture_record is not None else captured
-        raise Refused(str(err), record) from err
-    try:
+    with _refused_with(captured):
         running = _running_same_identifier(shell)
-    except Refused as err:
-        raise Refused(str(err), captured) from err
     if running:
         raise Refused(f"another {shell.identifier} instance is running ({'; '.join(running)}); "
                       "the single-instance plugin would swallow the launch. Quit it first.", captured)
 
-    try:
+    with _refused_with(captured, prefer_own=True):
         fixture = stage_negative_control(fixture, home)
         verify_staged_library(staged, fixture)
         captured = bind_staged_fixture_identity(staged, captured)
-    except Refused as exc:
-        record = exc.fixture_record if exc.fixture_record is not None else captured
-        raise Refused(str(exc), record) from exc
     run = Run(shell=shell, fixture=fixture, home=home, env=env, account_home=account_home,
               expect_sha=args.expect_sha, stems_timeout_s=args.stems_timeout, lyrics_timeout_s=args.lyrics_timeout,
               real_store_sentinel_seeded=real_store_sentinel_seeded)
-    try:
+    with _refused_with(captured):
         identity = shell.manifest_identity()
-    except Refused as exc:
-        raise Refused(str(exc), captured) from exc
     result: dict[str, Any] = {"schema": SCHEMA, "started_at": _now(), "host": host, "app": str(app),
                               "identifier": shell.identifier, "shell": type(shell).__name__,
                               "run_root": str(root), "identity": identity, "checks": []}
@@ -2921,6 +2962,18 @@ def _quit_quietly(run: Run) -> None:
 
 
 
+def _unchanged_store_summary(before: dict[str, str | None], sentinel_seeded: bool) -> str:
+    """Name what an unchanged real-store digest actually covered."""
+    has_webkit = any(name.startswith("webkit.") for name in before)
+    if sentinel_seeded and not has_webkit:
+        return "acceptance state.db sentinel and WAL sidecars unchanged"
+    if has_webkit and before.get("state.db"):
+        return "real state.db, WAL sidecars, and WebKit Default plus real-store UUID unchanged"
+    if has_webkit:
+        return "WebKit Default plus real-store UUID unchanged"
+    return "real state.db and its WAL sidecars unchanged"
+
+
 def judge_real_store(
     before: dict[str, str | None] | None,
     before_problem: str | None,
@@ -2955,21 +3008,7 @@ def judge_real_store(
             "no real state.db on this host to protect (acceptance sentinel not written)",
         )
     if before == after:
-        webkit_keys = sorted(name for name in before if name.startswith("webkit."))
-        if sentinel_seeded and not webkit_keys:
-            summary = "acceptance state.db sentinel and WAL sidecars unchanged"
-        elif before.get("state.db"):
-            if webkit_keys:
-                summary = (
-                    "real state.db, WAL sidecars, and WebKit Default plus real-store UUID unchanged"
-                )
-            else:
-                summary = "real state.db and its WAL sidecars unchanged"
-        elif webkit_keys:
-            summary = "WebKit Default plus real-store UUID unchanged"
-        else:
-            summary = "real state.db and its WAL sidecars unchanged"
-        return guard.set(PASS, summary)
+        return guard.set(PASS, _unchanged_store_summary(before, sentinel_seeded))
     changed = [name for name in after if before.get(name) != after[name]]
     return guard.set(FAIL, f"the real app data dir CHANGED during the run: {changed}")
 

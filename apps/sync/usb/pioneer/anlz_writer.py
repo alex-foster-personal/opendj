@@ -1,6 +1,7 @@
 """Encode rekordbox stick ANLZ files and synthetic PMAI bytes for classic USB export.
 
 Production ``build_dat`` / ``build_ext`` use library analysis inputs (USBEXP-10746).
+``build_dat`` also writes PPTH, PVBR and PWAV preview tags (USBEXP-10745, issue #10033).
 Classic directory export uses :func:`build_dat_ext` and :func:`write_track` with
 simpler :class:`TrackAnlzInput`. Tag layouts follow pyrekordbox and Deep Symmetry.
 Low-level public builders (``pmai``, ``pqtz``, ``pwav``, ...) support stick tests.
@@ -8,18 +9,48 @@ Low-level public builders (``pmai``, ``pqtz``, ``pwav``, ...) support stick test
 
 from __future__ import annotations
 
+import argparse
+import json
 import struct
+import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
 from pyrekordbox.anlz.file import XOR_MASK
 
+PWAV_POINTS = 400
+PVBR_ENTRIES = 400
 _DETAIL_RATE: int = 150
 _HOT_LIST: int = 1
 _MEMORY_LIST: int = 0
+
+
+class AnlzWriterError(ValueError):
+    """A refused cue index, beat grid input, or stick analysis field."""
+
+
+# ----- shared PMAI helpers (also used from tests/sync/usb/anlz_bytes.py) -------
+
+
+def _tag(fourcc: bytes, header_rest: bytes, body: bytes = b"") -> bytes:
+    head_len = 12 + len(header_rest)
+    return fourcc + struct.pack(">II", head_len, head_len + len(body)) + header_rest + body
+
+
+def anlz_tag(fourcc: bytes, header_rest: bytes, body: bytes = b"") -> bytes:
+    return _tag(fourcc, header_rest, body)
+
+
+def _pmai(*tags: bytes) -> bytes:
+    body = b"".join(tags)
+    return b"PMAI" + struct.pack(">II", 28, 28 + len(body)) + bytes(16) + body
+
+
+def pmai(*tags: bytes) -> bytes:
+    return _pmai(*tags)
 
 
 @dataclass(frozen=True)
@@ -27,6 +58,9 @@ class BeatInput:
     beat_in_bar: int
     bpm: float
     time_ms: int
+
+
+BeatGridBeat = BeatInput
 
 
 @dataclass(frozen=True)
@@ -42,6 +76,21 @@ class CueInput:
 
 
 @dataclass(frozen=True)
+class StickCueInput:
+    """One hot cue (``pad`` 0..7) or memory cue (``pad`` None) for legacy JSON parity."""
+
+    position_ms: int
+    pad: int | None = None
+    loop_end_ms: int | None = None
+
+
+@dataclass(frozen=True)
+class WaveformSample:
+    height: int
+    whiteness: int = 0
+
+
+@dataclass(frozen=True)
 class PhraseInput:
     start_beat: int
     kind: int
@@ -49,33 +98,18 @@ class PhraseInput:
 
 @dataclass(frozen=True)
 class TrackAnalysisInput:
-    duration_s: float
     beats: tuple[BeatInput, ...]
-    hot_cues: tuple[CueInput, ...]
-    memory_cues: tuple[CueInput, ...]
-    detail_low: tuple[int, ...]
-    detail_mid: tuple[int, ...]
-    detail_high: tuple[int, ...]
-    phrases: tuple[PhraseInput, ...] | None
+    hot_cues: tuple[CueInput, ...] = ()
+    memory_cues: tuple[CueInput, ...] = ()
+    stick_relative_path: str = ""
+    waveform: tuple[WaveformSample, ...] = ()
+    duration_s: float = 0.0
+    detail_low: tuple[int, ...] = ()
+    detail_mid: tuple[int, ...] = ()
+    detail_high: tuple[int, ...] = ()
+    phrases: tuple[PhraseInput, ...] | None = None
     phrase_end_beat: int = 0
     phrase_mood: int = 1
-
-
-# ----- PMAI container ---------------------------------------------------------
-
-
-def _tag(fourcc: bytes, header_rest: bytes, body: bytes = b"") -> bytes:
-    head_len = 12 + len(header_rest)
-    return fourcc + struct.pack(">II", head_len, head_len + len(body)) + header_rest + body
-
-
-def _pmai(*tags: bytes) -> bytes:
-    body = b"".join(tags)
-    return b"PMAI" + struct.pack(">II", 28, 28 + len(body)) + bytes(16) + body
-
-
-def pmai(*tags: bytes) -> bytes:
-    return _pmai(*tags)
 
 
 # ----- shared validation ------------------------------------------------------
@@ -83,7 +117,7 @@ def pmai(*tags: bytes) -> bytes:
 
 def _checked_pad(pad: int) -> int:
     if not 0 <= pad <= 7:
-        raise ValueError(f"hot cue pad must be 0..7, got {pad}")
+        raise AnlzWriterError(f"hot cue pad must be 0..7, got {pad}")
     return pad
 
 
@@ -287,6 +321,48 @@ def pvdi(envelope: bytes) -> bytes:
     return _tag(b"PVDI", fixed, envelope)
 
 
+def _encode_ppth(stick_relative_path: str) -> bytes:
+    path16 = stick_relative_path.encode("utf-16-be")
+    len_path = len(path16) + 2
+    header = struct.pack(">I", len_path) + path16 + b"\x00\x00"
+    return _tag(b"PPTH", header, b"")
+
+
+def _encode_pvbr() -> bytes:
+    header = struct.pack(">I", 0)
+    body = b"".join(struct.pack(">I", 0) for _ in range(PVBR_ENTRIES)) + struct.pack(">I", 0)
+    return _tag(b"PVBR", header, body)
+
+
+def _bucket_waveform(samples: tuple[WaveformSample, ...], points: int) -> bytes:
+    if len(samples) <= points:
+        heights = [s.height for s in samples]
+        whites = [s.whiteness for s in samples]
+        while len(heights) < points:
+            heights.append(0)
+            whites.append(0)
+    else:
+        heights = []
+        whites = []
+        n = len(samples)
+        for bucket in range(points):
+            start = bucket * n // points
+            end = (bucket + 1) * n // points
+            chunk = samples[start:end] or (samples[-1:],)
+            best = max(chunk, key=lambda s: s.height)
+            heights.append(best.height)
+            whites.append(best.whiteness)
+    return bytes(((h & 0x1F) << 2) | (w & 0x7) for h, w in zip(heights, whites, strict=True))
+
+
+def _encode_pwav(samples: tuple[WaveformSample, ...]) -> bytes:
+    if not samples:
+        entries = bytes(PWAV_POINTS)
+    else:
+        entries = _bucket_waveform(samples, PWAV_POINTS)
+    return _tag(b"PWAV", struct.pack(">II", PWAV_POINTS, 0x10000), entries)
+
+
 # ----- PSSI phrases -----------------------------------------------------------
 
 
@@ -350,10 +426,26 @@ def grid(first_ms: int, bpm: float, count: int) -> list[tuple[int, float, int]]:
 
 
 def build_dat(track: TrackAnalysisInput) -> bytes:
-    """Write ANLZ0000.DAT: PQTZ and legacy PCOB cue lists (no PCO2)."""
+    """Write ANLZ0000.DAT: PPTH/PVBR/PQTZ/PWAV preview and legacy PCOB cue lists (no PCO2)."""
+    for beat in track.beats:
+        if not 1 <= beat.beat_in_bar <= 4:
+            raise AnlzWriterError(f"beat_in_bar {beat.beat_in_bar} is outside 1..4")
+    used_pads: set[int] = set()
+    for cue in track.hot_cues:
+        if cue.kind != "hot":
+            continue
+        pad = _checked_pad(cue.pad)
+        if pad in used_pads:
+            raise AnlzWriterError(f"hot cue pad {pad} is named twice")
+        used_pads.add(pad)
     hot = b"".join(_pcpt(_hot_index(c), c.position_ms, c.loop_end_ms) for c in track.hot_cues)
     mem = b"".join(_pcpt(0, c.position_ms, c.loop_end_ms) for c in track.memory_cues)
-    tags = [_pqtz_tag(track.beats)]
+    tags: list[bytes] = []
+    if track.stick_relative_path:
+        tags.append(_encode_ppth(track.stick_relative_path))
+    tags.append(_encode_pvbr())
+    tags.append(_pqtz_tag(track.beats))
+    tags.append(_encode_pwav(track.waveform))
     tags.append(_pcob(b"hotcue", hot))
     tags.append(_pcob(b"memory", mem))
     return _pmai(*tags)
@@ -428,18 +520,87 @@ def analyze_paths(*, pdb_track_id: int, content_sha256_hex: str) -> tuple[str, s
     return rel, f"/{rel}"
 
 
+# ----- JSON CLI (agent parity, issue #10033) ------------------------------------
+
+
+def _cue_from_stick(row: dict[str, Any], *, memory: bool) -> CueInput:
+    pad = row.get("pad")
+    loop_end_ms = row.get("loop_end_ms")
+    return CueInput(
+        "memory" if memory or pad is None else "hot",
+        0 if memory or pad is None else int(pad),
+        int(row["position_ms"]),
+        loop_end_ms=int(loop_end_ms) if loop_end_ms is not None else None,
+    )
+
+
+def _track_from_json(raw: dict[str, Any]) -> TrackAnalysisInput:
+    beats = tuple(
+        BeatInput(
+            beat_in_bar=int(row["beat_in_bar"]),
+            bpm=float(row["bpm"]),
+            time_ms=int(row["time_ms"]),
+        )
+        for row in raw.get("beats", [])
+    )
+    hot_cues = tuple(_cue_from_stick(row, memory=False) for row in raw.get("hot_cues", []))
+    memory_cues = tuple(_cue_from_stick(row, memory=True) for row in raw.get("memory_cues", []))
+    waveform = tuple(
+        WaveformSample(height=int(row["height"]), whiteness=int(row.get("whiteness", 0)))
+        for row in raw.get("waveform", [])
+    )
+    return TrackAnalysisInput(
+        stick_relative_path=str(raw["stick_relative_path"]),
+        beats=beats,
+        hot_cues=hot_cues,
+        memory_cues=memory_cues,
+        waveform=waveform,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m apps.sync.usb.pioneer.anlz_writer",
+        description="Build ANLZ0000.DAT from library analysis JSON (issue #10033).",
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    build = sub.add_parser("build", help="Write a .DAT file from analysis JSON.")
+    build.add_argument("--input", required=True, help="JSON file describing TrackAnalysisInput.")
+    build.add_argument("--output", required=True, help="Destination .DAT path.")
+    args = parser.parse_args(argv)
+    if args.cmd != "build":
+        return 2
+    try:
+        raw = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        dat = build_dat(_track_from_json(raw))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AnlzWriterError, ValueError) as exc:
+        json.dump({"error": "anlz_build_refused", "message": str(exc)}, sys.stderr)
+        sys.stderr.write("\n")
+        return 1
+    Path(args.output).write_bytes(dat)
+    json.dump({"output": args.output, "bytes": len(dat)}, sys.stdout)
+    sys.stdout.write("\n")
+    return 0
+
+
 __all__ = [
+    "AnlzWriterError",
+    "BeatGridBeat",
     "BeatInput",
     "CueInput",
     "PhraseInput",
+    "StickCueInput",
     "TrackAnalysisInput",
     "TrackAnlzInput",
+    "WaveformSample",
     "analyze_paths",
+    "anlz_tag",
     "build_anlz_pair",
     "build_dat",
     "build_dat_ext",
     "build_ext",
     "grid",
+    "main",
     "pco2",
     "pcob",
     "pcp2",
@@ -455,3 +616,7 @@ __all__ = [
     "pwv7",
     "write_track",
 ]
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -8,7 +8,7 @@ through :func:`apps.shared.state.sync_stamp.stamp_and_log` inside one
 the same proposals. There is no SQL editing path for these tables.
 
 Gate semantics (clean-as-you-code ratchet; a deviation from "refuse on any
-error", pending the maintainer's sign-off, recorded in ``(private path)`` D5a).
+error", pending the maintainer's sign-off, recorded in ``private-path-redacted`` D5a).
 :func:`evaluate` runs :func:`apps.sync_hub.policy_rules.validate_fleet_policy`
 twice: on the stored fleet, and on the fleet with the proposal applied. A
 violation is ``introduced`` when the second run has it and the first does not.

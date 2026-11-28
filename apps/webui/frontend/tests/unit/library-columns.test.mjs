@@ -40,7 +40,7 @@ describe('library-columns', () => {
 		for (const id of ['funnel', 'err', 'cloud', 'order', 'title', 'autoplay', 'lyrics']) {
 			assert.equal(cols.isHideableColumn(id), false, id);
 		}
-		assert.equal(cols.HIDEABLE_COLUMNS.length, 23);
+		assert.equal(cols.HIDEABLE_COLUMNS.length, 26);
 		assert.equal(cols.isHideableColumn('colour'), true);
 		assert.equal(cols.HIDEABLE_COLUMN_LABELS.colour, 'Colour');
 		for (const col of cols.HIDEABLE_COLUMNS) assert.ok(cols.HIDEABLE_COLUMN_LABELS[col], col);
@@ -202,7 +202,12 @@ describe('TrackTable wiring', () => {
 
 	it('every hideable column has a <col> guard and a hide rule for header and cells', () => {
 		for (const col of cols.HIDEABLE_COLUMNS) {
-			assert.ok(table.includes(`{#if !hiddenCols.has('${col}')}<col`), `<col> guard for ${col}`);
+			const structureCols = col === 'structure' || col === 'bars_to_first_drop';
+			const colGuard = structureCols
+				? table.includes(`showStructureCols && !hiddenCols.has('${col}')`) &&
+					table.includes(`colWidths.${col}`)
+				: table.includes(`{#if !hiddenCols.has('${col}')}<col`);
+			assert.ok(colGuard, `<col> guard for ${col}`);
 			assert.ok(
 				table.includes(`table.hide-${col} :is(th.h-${col}, td.c-${col})`),
 				`hide rule for ${col}`

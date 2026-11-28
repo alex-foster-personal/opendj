@@ -1,4 +1,4 @@
-"""Re-runnable fixture scenario harness for CLOUDSYNC (``(private path)``
+"""Re-runnable fixture scenario harness for CLOUDSYNC (``private-path-redacted``
 point 3: named, re-runnable scenarios that run in two modes with the SAME
 assertions -- ``sim`` (this module, N data-dirs behind one in-process hub,
 fast) and ``fleet`` (real machines, real daemons, wired below but not yet
@@ -11,8 +11,11 @@ A scenario is a YAML file under ``tests/cloudsync/scenarios/``:
     machines: [{id: str, role: hub|spoke}, ...]   # exactly one hub
     seed: {tracks: [...], playlists: [...], policies: [...]}   # all optional
     steps: [{on: <machine id>, action: edit|sync|assert_converged|
-             assert_digest|partition, args: {...}}, ...]
+             assert_digest|partition|reorder|<adversarial verb>|
+             list_conflicts|resolve_conflict|restore_trash, args: {...}}, ...]
     expected: {digest_converged: bool}             # optional, checked last
+    trash: bool          # optional; arms the hub's conflict trash for the
+                         # conflict verbs (scenario_runner_conflicts)
 
 Sim mode never touches the network: the hub is the real ``apps.sync_hub``
 FastAPI router behind a ``TestClient``, and every machine is a real migrated
@@ -64,18 +67,21 @@ from .scenario_runner_common import (
     Step,
     _sim_run,
     discover_scenarios,
-    load_scenario,
 )
+from .scenario_runner_conflicts import CONFLICT_ACTIONS, execute_conflict_step, install_hub_trash, load_scenario
 
 # ----- entry points ------------------------------------------------------
 
 
 def run_scenario_sim(scenario: Scenario, tmp_path: Path) -> None:
     """Execute one scenario end to end in sim mode. Raises on the first failure."""
-    with _sim_run(scenario, tmp_path) as run:
+    with _sim_run(scenario, tmp_path) as run, install_hub_trash(run) as trash:
         _seed(run)
         for index, step in enumerate(scenario.steps):
-            _execute_step(run, index, step)
+            if step.action in CONFLICT_ACTIONS:
+                execute_conflict_step(run, trash, index, step)
+            else:
+                _execute_step(run, index, step)
         _assert_expected(run)
 
 
@@ -92,7 +98,7 @@ def _find_scenario(name: str) -> Scenario:
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m tests.cloudsync.scenario_runner",
-        description=("Run one CLOUDSYNC fixture scenario ((private path) point 3)."),
+        description=("Run one CLOUDSYNC fixture scenario (private-path-redacted point 3)."),
     )
     parser.add_argument("--scenario", required=True, help="scenario name (the YAML's 'name' field)")
     parser.add_argument("--mode", choices=("sim", "fleet"), default="sim")
@@ -124,10 +130,10 @@ def _run_fleet_cli(scenario: Scenario, args: argparse.Namespace) -> None:
     if args.data_dir is None:
         raise ScenarioError("--mode fleet needs --data-dir (this machine's real data root)")
     raise NotImplementedError(
-        f"fleet mode is not implemented yet ((private path) point "
+        f"fleet mode is not implemented yet (private-path-redacted point "
         f"3). Running scenario {scenario.name!r} for real would need machine "
         f"{args.machine!r} (choices: {', '.join(FLEET_MACHINE_IDS)}; agentbox "
-        f"is the hub per the D7 decision in (private path)) running "
+        f"is the hub per the D7 decision in private-path-redacted) running "
         f"the real daemon against its own --data-dir {args.data_dir}, "
         f"reachable at --hub-url {args.hub_url!r}, coordinated with the other "
         f"fleet members by hand or by an orchestrating agent. Sim mode "

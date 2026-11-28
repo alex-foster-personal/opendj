@@ -2,7 +2,7 @@
 
 THE GAP THIS CLOSES: ``apps.stems.r2_migration`` content-addresses every
 pushed stem file and journals the (legacy_key, key) mapping to
-``(private path)`` -- but that journal lives only on the
+``private-path-redacted`` -- but that journal lives only on the
 machine that ran the push. A machine with no local bundle (silver, or any
 future machine) has no way to learn which R2 object holds which part of
 which track's stems. This module builds that mapping from the journal and
@@ -49,6 +49,8 @@ retry) instead of the asset tier's conditional create or a blind overwrite.
   :func:`sync_bundle_into_cached_index` / :func:`rebuild_cached_index_from_local_manifests`
   rehash the bundle through :func:`save_cached_index` so eviction and
   republish see the new names and manifest digest (STEM-61).
+* [if] a local bundle manifest lacks an exact ``quality_policy.verdict`` of
+  ``"compliant"`` [then] local index rebuild skips it with a named warning.
 * [if] a refresh fetches the R2 (or hub) index [then] it is three-way merged
   into the local cache against the last fetched remote, so an entry recorded
   here but not yet published survives (issue #8891, STEM-8894).
@@ -64,6 +66,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -75,6 +78,8 @@ from apps.cloud.config import CloudConfig
 from apps.cloud.lock import S3Client
 from apps.cloud.r2_keys import R2KeyError, parse_legacy_stem_key
 from apps.stems.artifacts import PRODUCTION_ROFORMER_STEMS_DIR, ROFORMER_PARTS, STEM_PARTS
+
+_LOGGER = logging.getLogger(__name__)
 
 #: A fixed, mutable pointer key. NOT content-addressed: unlike every other
 #: object under ``assets/``, this one is replaced in place as new bundles
@@ -417,12 +422,14 @@ def entry_from_bundle_dir(bundle_dir: Path) -> StemFileHashes:
 
 
 def build_index_from_local_manifests(stems_dirs: list[Path] | tuple[Path, ...]) -> StemAssetIndex:
-    """Fold every on-disk bundle that has a manifest into an index.
+    """Fold every eligible on-disk bundle that has a manifest into an index.
 
     Later roots win for the same directory name. A root that is not a
     directory is skipped (that store is not on this machine). A child
-    without ``manifest.json`` is skipped; a present but unreadable
-    manifest or a missing declared part raises.
+    without ``manifest.json`` is skipped. A manifest is eligible only when
+    its ``quality_policy.verdict`` is exactly ``"compliant"``; other
+    manifests are skipped with a warning. Malformed JSON or a missing
+    declared part still raises.
     """
     index: StemAssetIndex = {}
     for root in stems_dirs:
@@ -436,7 +443,33 @@ def build_index_from_local_manifests(stems_dirs: list[Path] | tuple[Path, ...]) 
                 or any(marker in child.name for marker in _SKIP_DIR_MARKERS)
             ):
                 continue
-            if not (child / MANIFEST_FILENAME).is_file():
+            manifest_path = child / MANIFEST_FILENAME
+            if not manifest_path.is_file():
+                continue
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                raise StemIndexError(f"{manifest_path} is not valid JSON") from exc
+            quality_policy = (
+                manifest.get("quality_policy") if isinstance(manifest, dict) else None
+            )
+            if not isinstance(quality_policy, dict):
+                reason = (
+                    "missing quality_policy"
+                    if isinstance(manifest, dict) and "quality_policy" not in manifest
+                    else "invalid quality_policy"
+                )
+                _LOGGER.warning("skipping stem bundle %s: %s", child.name, reason)
+                continue
+            if quality_policy.get("verdict") != "compliant":
+                if "verdict" not in quality_policy:
+                    reason = "missing quality_policy.verdict"
+                else:
+                    reason = (
+                        "quality_policy.verdict is "
+                        f"{quality_policy['verdict']!r}, expected 'compliant'"
+                    )
+                _LOGGER.warning("skipping stem bundle %s: %s", child.name, reason)
                 continue
             index[child.name] = entry_from_bundle_dir(child)
     return index

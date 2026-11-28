@@ -2,9 +2,9 @@
 
 Reads the places CI can reach an external executable from and reports each
 executable, apt package and Playwright browser it names, with the file and
-line that names it. `(private path)` compares
+line that names it. `private-path-redacted` compares
 that against `ci/runner-toolset.yml`, the declared toolset
-((private path)), so a tool a job needs is
+(private-path-redacted), so a tool a job needs is
 declared before a host first fails on it rather than after.
 
 Surfaces scanned:
@@ -85,11 +85,15 @@ WRAPPERS: dict[str, tuple[set[str], int, bool]] = {
     "nice": ({"-n"}, 0, True),
     "timeout": ({"-s", "-k", "--signal", "--kill-after"}, 1, True),
     "stdbuf": ({"-i", "-o", "-e"}, 0, True),
-    "xargs": ({"-I", "-n", "-P", "-d", "-L", "-s", "-E", "-a"}, 0, True),
+    "xargs": ({"-I", "-n", "-P", "-d", "-L", "-s", "-E", "-a", "--arg-file"}, 0, True),
     "setsid": (set(), 0, True),
     "flock": ({"-w", "-E", "-c"}, 1, True),
     "ci_host_lock.sh": (set(), 1, False),
 }
+# `flock FILE -c "cmd"` runs its option's value as a shell command string.
+FLOCK_COMMAND_FLAGS = {"-c", "--command"}
+# Commands that read `--` as the end of their own options, not as a command boundary.
+OPTION_TERMINATOR_COMMANDS = {"apt-get", "apt"}
 RECIPE_FLAGS_WITH_VALUE = {"-f", "-C", "--justfile", "--working-directory", "-j", "--jobs"}
 WORD_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$")
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*(\[[^]]*\])?\+?=.*", re.S)
@@ -340,7 +344,10 @@ class _Walker:
                 rel = str(Path(tok).resolve().relative_to(REPO_ROOT.resolve()))
             except ValueError:
                 rel = ""
-            if rel and not rel.startswith("..") and (REPO_ROOT / rel).is_file():
+            # node_modules/.bin/<tool> is an installed tool, not a repo script (see
+            # runner_toolset_python._is_installed_package_file).
+            installed = "node_modules" in Path(rel).parts
+            if rel and not rel.startswith("..") and not installed and (REPO_ROOT / rel).is_file():
                 _queue_repo_file(rel, self.ctx)
                 self.k += 1
                 return
@@ -378,9 +385,21 @@ class _Walker:
                 break
             if not (tok.startswith("-") or (name == "env" and "=" in tok)):
                 break
+            if name == "flock" and self._flock_command():
+                return
             self.k += 2 if tok in flags_with_value else 1
         self.k += positional
-        self.at_command = True
+        self.at_command = not (name == "flock" and self._flock_command())
+
+    def _flock_command(self) -> bool:
+        """`flock FILE -c "cmd"`: scan the command string; True when there was one."""
+        if self.k + 1 >= len(self.toks) or self.toks[self.k][0] not in FLOCK_COMMAND_FLAGS:
+            return False
+        source, line = self._where().rsplit(":", 1)
+        scan_shell(self.toks[self.k + 1][0], source, int(line) - 1, self.ctx, frozenset(self.functions))
+        self.k += 2
+        self.at_command = False
+        return True
 
     def _after_reaper(self, base: str) -> None:
         """`ci_reap_port_holders.sh PORTS -- CMD`: CMD is a command."""
@@ -395,10 +414,13 @@ class _Walker:
 def _scan_arguments(name: str, toks: list[tuple[str, int]], k: int, where: str, ctx: _Ctx) -> int:
     """Hand the arguments of `name` to its handler; return where they end.
 
-    For the reaper, stops at its `--` so the wrapped command is walked.
+    For the reaper, stops at its `--` so the wrapped command is walked; apt keeps
+    its `--` (the end of its options) and the operands after it.
     """
     end = k
-    while end < len(toks) and not lex.is_separator(toks[end][0]) and toks[end][0] != "--":
+    while end < len(toks) and not lex.is_separator(toks[end][0]):
+        if toks[end][0] == "--" and name not in OPTION_TERMINATOR_COMMANDS:
+            break
         end += 1
     args = [tok for tok, _ in toks[k:end]]
     _note_argument_paths(args, where.rsplit(":", 1)[0], ctx)

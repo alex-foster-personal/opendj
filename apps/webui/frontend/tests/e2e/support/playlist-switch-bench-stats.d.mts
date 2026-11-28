@@ -22,5 +22,6 @@ export function summarizeSamples(samples: readonly number[]): { p50: number; p95
 export const THRESHOLDS_P50_MS: {
 	readonly playlist_tree_ready_ms: number;
 	readonly playlist_switch_first_rows_ms: number;
+	readonly playlist_switch_rows_complete_ms: number;
 	readonly all_tracks_first_rows_ms: number;
 };

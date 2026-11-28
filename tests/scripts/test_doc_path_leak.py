@@ -27,7 +27,7 @@ from scripts.doc_path_leak import find_leaks, transcript_fence_lines
 
 REPO = Path(__file__).resolve().parents[2]
 CONTROL = REPO / "tests" / "fixtures" / "security" / "doc-path-leak-control"
-EXPECTED = [("(private path)", 2), ("(private path)", 3), ("(private path)", 9)]
+EXPECTED = [("private-path-redacted", 2), ("private-path-redacted", 3), ("private-path-redacted", 9)]
 
 
 def _login() -> str:
@@ -104,7 +104,7 @@ def test_cli_through_git_fails_with_file_line_and_fix(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 1, result.stderr
-    assert "(private path):2: real home path" in result.stdout
+    assert "private-path-redacted:2: real home path" in result.stdout
     assert "use a repo-relative path" in result.stdout
     assert "doc-path-leak: 1 finding(s)" in result.stdout
 
@@ -161,5 +161,5 @@ def test_report_md_and_non_ascii_doc_path_are_reported(tmp_path: Path) -> None:
     report = tmp_path / "report.md"
     result = _cli("--root", str(repo), "--base", base, "--head", head, "--report-md", str(report))
     assert result.returncode == 1, "if a git-quoted (non-ASCII) doc path escapes the scan then broken"
-    assert "(private path)\u00e9.md:1: real home path" in result.stdout
+    assert "private-path-redacted\u00e9.md:1: real home path" in result.stdout
     assert "### doc-path-leak (1)" in report.read_text(), "if --report-md does not append the section then broken"

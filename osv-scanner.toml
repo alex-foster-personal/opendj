@@ -2,21 +2,17 @@
 #
 # Every IgnoredVulns entry needs `reason` AND `ignoreUntil`, at most 90 days out
 # (scripts/security/secscan.py osv-lint-config fails the scan otherwise).
-# Priorities follow (private path)#patch-priority:
+# Priorities follow private-path-redacted#patch-priority:
 #   P1 -> 30 days    P2 / P3 -> 90 days, counted from the day the entry was written or renewed.
 # Baseline measured Mon 14 Sep 2026 on main e869c78b3 with osv-scanner 2.6.0.
 # Re-measured Thu 15 Oct 2026 (osv-scanner 2.6.0, every manifest, empty config): 20 of the 29
 # P1 entries that expired Wed 14 Oct were already fixed and were removed; rustls and the
 # python-multipart floor were fixed in the same change; esbuild was renewed; the entries
 # dated 2027-01-13 below are findings that appeared since the baseline.
+# Re-measured Mon 16 Nov 2026 (osv-scanner 2.6.0, every pnpm lockfile, empty config, main 8353e8e1):
+# the esbuild entry GHSA-67mh-4wv8-2f99 that expired Sat 14 Nov is fixed (the webui frontend is on
+# vite 6, every lockfile resolves esbuild 0.25.0 or newer) and was removed, not renewed.
 # An expired entry stops ignoring, so the daily scan reopens its issue by itself.
-
-# ----- P1: webui dev servers, Vite / esbuild chain (30 days) ------------------------------------------
-# Dev-only (devDependencies), but dev servers run on machines that also browse the web.
-[[IgnoredVulns]]
-id = "GHSA-67mh-4wv8-2f99"
-ignoreUntil = 2026-11-14
-reason = "P1 esbuild 0.21.5 (webui devDependency, pulled in by vite 5): any website can send requests to the dev server. Fixed in 0.25.0, which needs the vite 6 upgrade. Renewed Thu 15 Oct 2026, still present on re-measure; the dev servers bind loopback only."
 
 # ----- P2: requirements.txt resolves h11 / idna / tqdm at old floors (90 days) ------------------------
 [[IgnoredVulns]]

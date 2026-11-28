@@ -1,6 +1,6 @@
 /**
  * Wire guards for the edge sampler's commands on the performance bus
- * ((private path) section 10, agent parity; #10786).
+ * (private-path-redacted section 10, agent parity; #10786).
  *
  * Requirements (mini-PRD):
  *   ✔︎ every sampler_* command is parsed with exact keys; an unknown field is refused
@@ -28,7 +28,7 @@
 import { NO_FILTERS, type EdgeFilters } from './edge-search';
 import { REPEAT_CYCLE } from './sampler-repeat';
 import { parseRef } from './sampler-store-logic';
-import type { Edge, SlotSettings } from './sampler-types';
+import type { Edge, SamplerVector, SlotSettings } from './sampler-types';
 
 type Rec = Record<string, unknown>;
 
@@ -50,11 +50,14 @@ export type SamplerCommand =
 			name?: string;
 			description?: string;
 			settings?: Partial<SlotSettings>;
+			/** a whole SamplerVector saves it, null clears it (the route validates it) */
+			vector?: SamplerVector | null;
 	  }
 	| { type: 'sampler_set_name'; set_id: string; name: string; description: string }
 	| { type: 'sampler_capture'; deck: 1 | 2 | 3 | 4; set: number; index: number }
 	| { type: 'sampler_edit'; slot_id?: string; ref?: string; close?: true }
-	| { type: 'sampler_delete'; slot_id?: string; ref?: string };
+	| { type: 'sampler_delete'; slot_id?: string; ref?: string }
+	| { type: 'sampler_set_delete'; set_id: string };
 
 const SAMPLER_COMMAND_TYPES: readonly SamplerCommand['type'][] = [
 	'sampler_enabled',
@@ -71,7 +74,8 @@ const SAMPLER_COMMAND_TYPES: readonly SamplerCommand['type'][] = [
 	'sampler_set_name',
 	'sampler_capture',
 	'sampler_edit',
-	'sampler_delete'
+	'sampler_delete',
+	'sampler_set_delete'
 ];
 
 const SETTINGS_ENUMS: Record<'launch' | 'key' | 'tempo' | 'mode', readonly string[]> = {
@@ -131,6 +135,13 @@ function _address(r: Rec): { slot_id: string } | { ref: string } {
 }
 
 /** A partial SlotSettings: each field in its sampler-types domain, at least one field. */
+function _vector(v: unknown): SamplerVector | null {
+	if (v === null) return null;
+	if (typeof v !== 'object' || Array.isArray(v))
+		throw new TypeError('vector must be an object or null');
+	return v as SamplerVector;
+}
+
 function _settings(v: unknown): Partial<SlotSettings> {
 	if (typeof v !== 'object' || v === null || Array.isArray(v))
 		throw new TypeError('settings must be an object');
@@ -220,14 +231,24 @@ export function parseSamplerCommand(r: Rec): SamplerCommand {
 		return { type, edge: _edge(r.edge), show: _bool('show', r.show) };
 	}
 	if (type === 'sampler_slot_update') {
-		_exact(r, ['type', 'slot_id', 'ref', 'name', 'description', 'settings']);
+		_exact(r, ['type', 'slot_id', 'ref', 'name', 'description', 'settings', 'vector']);
 		const out: SamplerCommand = { type, ..._address(r) };
 		if (r.name !== undefined) out.name = _text('name', r.name, true);
 		if (r.description !== undefined) out.description = _text('description', r.description, true);
 		if (r.settings !== undefined) out.settings = _settings(r.settings);
-		if (out.name === undefined && out.description === undefined && out.settings === undefined)
-			throw new TypeError('sampler_slot_update needs name, description or settings');
+		if (r.vector !== undefined) out.vector = _vector(r.vector);
+		if (
+			out.name === undefined &&
+			out.description === undefined &&
+			out.settings === undefined &&
+			out.vector === undefined
+		)
+			throw new TypeError('sampler_slot_update needs name, description, settings or vector');
 		return out;
+	}
+	if (type === 'sampler_set_delete') {
+		_exact(r, ['type', 'set_id']);
+		return { type, set_id: _text('set_id', r.set_id) };
 	}
 	if (type === 'sampler_set_name') {
 		_exact(r, ['type', 'set_id', 'name', 'description']);

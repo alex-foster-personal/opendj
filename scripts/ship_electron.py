@@ -94,7 +94,6 @@ import platform
 import plistlib
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -109,9 +108,10 @@ if __name__ == "__main__" and not __package__:
     os.execv(sys.executable, [sys.executable, "-m", "scripts.ship_electron", *sys.argv[1:]])
 
 try:
-    from scripts import build_ffmpeg_lgpl, desktop_lane_config, electron_local_sign, electron_payload
+    from scripts import asar_archive, build_ffmpeg_lgpl, desktop_lane_config, electron_local_sign, electron_payload
     from scripts import electron_post_install as post
 except ImportError:  # run as a file: scripts/ship_electron.py
+    import asar_archive  # type: ignore[no-redef,import-not-found]
     import build_ffmpeg_lgpl  # type: ignore[no-redef,import-not-found]
     import desktop_lane_config  # type: ignore[no-redef,import-not-found]
     import electron_local_sign  # type: ignore[no-redef,import-not-found]
@@ -135,7 +135,7 @@ QUARANTINE_XATTR = "com.apple.quarantine"
 PERSONA_NOT_INSTALLED = "Could not find service"
 PACKED_APP_REL = f"{ELECTRON_DIR_REL}/out/mac-arm64/{APP_NAME}"  # the product's; a lane's is Bundle.packed_rel
 PAYLOAD_STAGE_REL = f"{ELECTRON_DIR_REL}/out/payload-stage"
-SHELL_STAMP_IN_ASAR = "dist/build-identity.json"
+SHELL_STAMP_IN_ASAR = asar_archive.SHELL_STAMP_IN_ASAR
 STAMP_LANE = "electron"
 STAMP_CHANNEL = "dev"
 
@@ -280,39 +280,11 @@ def local_machine_name(env: Mapping[str, str] | None = None) -> str:
 
 
 def read_asar_file(asar: Path, inner: str) -> bytes:
-    """Read one file out of an Electron ``app.asar`` archive.
-
-    Format (electron/asar): a Chromium pickle holding the header size, then a
-    pickle holding the JSON header string, then the file bytes. Offsets in the
-    header are relative to the end of the header pickle.
-    """
-    with asar.open("rb") as handle:
-        prefix = handle.read(16)
-        if len(prefix) < 16:
-            raise ShipError(f"{asar} is too short to be an asar archive")
-        _size_pickle_payload, header_pickle_size, _payload, json_size = struct.unpack("<4I", prefix)
-        header_json = handle.read(json_size)
-        if len(header_json) != json_size:
-            raise ShipError(f"{asar} header is truncated")
-        try:
-            header = json.loads(header_json.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ShipError(f"{asar} header is not JSON: {exc}") from exc
-        node = header
-        for part in inner.split("/"):
-            files = node.get("files") if isinstance(node, dict) else None
-            if not isinstance(files, dict) or part not in files:
-                raise ShipError(f"{inner} is not in {asar}")
-            node = files[part]
-        if not isinstance(node, dict) or "offset" not in node or "size" not in node:
-            raise ShipError(f"{inner} in {asar} is not a packed file")
-        if node.get("unpacked"):
-            raise ShipError(f"{inner} in {asar} is unpacked; read it from app.asar.unpacked")
-        handle.seek(8 + header_pickle_size + int(node["offset"]))
-        data = handle.read(int(node["size"]))
-        if len(data) != int(node["size"]):
-            raise ShipError(f"{inner} in {asar} is truncated")
-        return data
+    """Read one file from an ASAR, preserving the public ``ShipError`` contract."""
+    try:
+        return asar_archive.read_asar_file(asar, inner)
+    except (asar_archive.AsarError, OSError) as exc:
+        raise ShipError(str(exc)) from exc
 
 
 # ----- stamps ------------------------------------------------------------
@@ -497,7 +469,7 @@ def _q(path: str) -> str:
 
 
 def _engine_payload_label_flag(lane: str | None) -> str:
-    """Dry-run plan text pinned by ``(private path)`` (unquoted lane labels)."""
+    """Dry-run plan text pinned by ``private-path-redacted`` (unquoted lane labels)."""
     if lane:
         return f"--label {lane}"
     return "--label ''"

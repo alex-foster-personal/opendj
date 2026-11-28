@@ -125,7 +125,7 @@ def test_an_unread_log_on_a_fix_horizon_head_makes_the_fix_unreadable() -> None:
     red = _head("a", "s1", 1, "quality:x")
     blind = dataclasses.replace(_head("a", "s2", 12), log_jobs=1, unread_logs=1)
     green = _head("a", "s3", 14)
-    files = lambda red_sha, fix_sha: ["(private path)"]  # noqa: E731
+    files = lambda red_sha, fix_sha: ["private-path-redacted"]  # noqa: E731
     gate = rs.score(_complete([red, blind, green]), Counter(), files, end, (T0, end), rs.LOOKAHEAD)["quality:x"]
     assert dict(gate.fixes) == {"unreadable": 1} and gate.unresolved == 0
     # Control: read, the same head is the fix; and an unread head after the fix is not consulted.

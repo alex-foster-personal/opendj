@@ -1,14 +1,21 @@
 <script lang="ts">
 	import '../app.css';
-	import '$lib/audio-engine/engine-bridge';
+	import '$lib/rb/theme.css';
+	import '$lib/shell/admin-shell.css';
+	import '$lib/shell/titlebar-inset.css';
+	import { isReplayBuild } from '$lib/odj/odj-mode';
 	import { onMount, setContext } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
+	import { settleParkedGigEngine } from '$lib/rb/gig-engine-park';
+	import { installGigLeaveHandle, syncGigKeptPlaying } from '$lib/rb/gig-leave-guard.svelte';
 	import { page } from '$app/stores';
 	import ToastStack from '$lib/components/rb/ToastStack.svelte';
 	import { announcer } from '$lib/a11y/announce';
 	import { health, pushToast, refreshHealth, TOAST_DEFAULT_MS, toasts } from '$lib/stores.svelte';
 	import { selectVisibleToasts } from '$lib/toast-tray-policy';
 	import BannerWarning from '$lib/components/BannerWarning.svelte';
+	import EngineReconnectBanner from '$lib/components/EngineReconnectBanner.svelte';
+	import { connectShellEngineState } from '$lib/rb/engine-connection.svelte';
 	import {
 		isSettingsOverlayOpen,
 		loadSettingsOverlay,
@@ -20,7 +27,7 @@
 		prefetchStageOverlay
 	} from '$lib/components/lyrics/stage-overlay-loader';
 	import UserBauble from '$lib/components/UserBauble.svelte';
-	import CloudSyncStatusChip from '$lib/components/CloudSyncStatusChip.svelte';
+	import LibraryTopBar from '$lib/components/library/LibraryTopBar.svelte';
 	import AccountOverlay from '$lib/components/account/AccountOverlay.svelte';
 	import SignInOverlay from '$lib/components/account/SignInOverlay.svelte';
 	import {
@@ -54,8 +61,10 @@
 	import { preserveUrlSearchOnRedirect } from '$lib/setup/wizard-rules';
 	import { installBootLandingRedirect } from '$lib/rb/boot-landing';
 	import { readBootStampMirror, touchLastGigAt } from '$lib/rb/last-gig-stamp';
+	import { performanceContextFromSearch } from '$lib/rb/app-mode';
 	import {
 		isLibraryWorkspaceRoutePath,
+		isOjSkillsRoutePath,
 		isSecondScreenRoutePath,
 		isPerformanceRoutePath,
 		isTrackifyRoutePath,
@@ -67,14 +76,7 @@
 		setReduceMotionPref,
 		watchReducedMotionMedia
 	} from '$lib/motion/reduced-motion';
-	import {
-		headerPlaylistCountTitle,
-		headerTrackCountTitle,
-		isCurrentNavLink,
-		SHELL_NAV_CONTEXT,
-		sidebarNavLinks,
-		type ShellNav
-	} from '$lib/shell/sidebar-nav';
+	import { SHELL_NAV_CONTEXT, sidebarNavLinks, type ShellNav } from '$lib/shell/sidebar-nav';
 	import { startAppInstruments } from '$lib/rb/app-init';
 	import { installShellCommandPoll } from '$lib/rb/shell-commands';
 	import { installShellNavigationPoll } from '$lib/rb/shell-navigation';
@@ -88,10 +90,16 @@
 		runButtonActionGate
 	} from '$lib/ui/run-button-action';
 	import { connect as connectEventsBus, subscribeKind } from '$lib/api/events-bus';
-	import { capabilities, progressRefusal } from '$lib/api/capabilities.svelte';
+	import { capabilities } from '$lib/api/capabilities.svelte';
 	import { entitlements } from '$lib/api/entitlements.svelte';
 	import BuildIdentity from '$lib/components/rb/BuildIdentity.svelte';
 	import BrandLaunch from '$lib/components/BrandLaunch.svelte';
+	import BootGlass from '$lib/launch/BootGlass.svelte';
+	import { noteLaunchMilestone, startLaunch } from '$lib/launch/launch-state.svelte';
+	import { resolveLaunchEnable } from '$lib/launch/launch-enable';
+	import { nativeShellKind } from '$lib/shell/native-shell';
+	import { prefersReducedMotion } from '$lib/motion/reduced-motion';
+	import { bootTracksPrefetch } from '$lib/rb/library-boot-hydration';
 	import type { Component } from 'svelte';
 	import { deferFeedbackPinShell } from '$lib/rb/feedback-pin-shell-boot';
 	import { bootScheduler } from '$lib/rb/boot-scheduler';
@@ -100,8 +108,20 @@
 	import { installSingleHoverTooltip } from '$lib/ui/single-hover-tooltip';
 
 	const visibleToasts = $derived(selectVisibleToasts(toasts));
+	const replayShell = isReplayBuild();
+
+	if (!replayShell) {
+		void import('$lib/audio-engine/engine-bridge').then((bridge) => bridge.installAudioEngineBridge());
+	}
 
 	let { children } = $props();
+
+	// PERFMODE-16116: a Gig left for a backstage page kept playing; settle it on the next real destination.
+	afterNavigate(({ to }) => {
+		if (to !== null) settleParkedGigEngine(to.url.pathname);
+		// GIGLEAVE-16473: the green RETURN TO GIG follows whether a kept set still plays.
+		syncGigKeptPlaying();
+	});
 
 	// The comment-pin layer (markers, the reopened card, the draft bubble) and
 	// the topbar pin button are imported inside a deferred boot task, like the
@@ -116,17 +136,18 @@
 	let FeedbackPinLayer: Component | null = $state(null);
 	let FeedbackPinShellButton: Component | null = $state(null);
 	let FeedbackDock: Component | null = $state(null);
+	/** LAUNCH-MON16 start menu, loaded only when the launch screen plays. */
+	let StartMenu: Component | null = $state(null);
 	/** Why the pin shell never arrived, or null while it is loading or loaded. */
 	let pinShellError: string | null = $state(null);
 
-	/** Why the Progress link goes nowhere useful, or null when it works. */
-	const ledgerRefusal = $derived(progressRefusal());
 	const navLinks = $derived(sidebarNavLinks(uiPrefs.show_dev_ui));
 	/** shell.backstage (default OFF): the Backstage sidebar replaces the flat list. */
 	const backstageOn = $derived(backstageEnabled());
 	// Lazy so the flag-off default keeps the "library" initial-load bundle budget.
 	let BackstageNav = $state<typeof import('$lib/shell/BackstageNav.svelte').default>();
 	$effect(() => {
+		if (replayShell) return;
 		if (backstageOn) void import('$lib/shell/BackstageNav.svelte').then((m) => (BackstageNav = m.default));
 	});
 	// #9467: the v2 Cmd K palette on every route. Lazy so neither the bar nor its
@@ -136,6 +157,7 @@
 	>(null);
 	let commandPaletteRequested = false;
 	$effect(() => {
+		if (replayShell) return;
 		if (commandPaletteRequested || (buildFlags.loaded && !cmdkV2Enabled())) return;
 		commandPaletteRequested = true;
 		void import('$lib/components/rb/CommandPaletteHost.svelte').then(
@@ -163,11 +185,34 @@
 	// browser chrome as Gig.
 	const isLibraryWorkspace = $derived(isLibraryWorkspaceRoutePath($page.url.pathname));
 	const isSecondScreen = $derived(isSecondScreenRoutePath($page.url.pathname));
-	const isFullBleedRoute = $derived(isPerformance || isTrackify || isLibraryWorkspace || isSecondScreen);
+	const isOjSkillsWindow = $derived(isOjSkillsRoutePath($page.url.pathname));
+	const isFullBleedRoute = $derived(
+		isPerformance || isTrackify || isLibraryWorkspace || isSecondScreen || isOjSkillsWindow
+	);
 
 	/** The assistant's door, loaded by a deferred boot task; see the template note. */
 	let AgentSidebarMount: typeof import('$lib/components/assistant/AgentSidebarMount.svelte').default | null =
 		$state(null);
+
+	// OJ is mirrored on every main-window route. The performance installer has
+	// priority over this fallback, independent of the current route pathname.
+	$effect(() => {
+		if (replayShell || !rootLayoutRunsMainWindowLoops($page.url.pathname)) return;
+		let disposed = false;
+		let stop: (() => Promise<void>) | null = null;
+		void import('$lib/assistant/oj-ui-mirror')
+			.then((module) => {
+				if (!disposed) stop = module.installOjUiMirror();
+			})
+			.catch((error: unknown) => {
+				if (!disposed)
+					pushToast('OJ state mirror failed to load. Reload the page to retry.', 'error', TOAST_DEFAULT_MS, error);
+			});
+		return () => {
+			disposed = true;
+			void stop?.();
+		};
+	});
 
 	const setupOpen = $derived(setupOverlay.open);
 	// The wizard component also draws the "Setup incomplete" note, which lives
@@ -262,6 +307,7 @@
 
 	// Keep html[data-theme] in sync (prefs module also applies on load/set).
 	$effect(() => {
+		if (replayShell) return;
 		if (typeof document === 'undefined') return;
 		document.documentElement.dataset.theme = uiPrefs.theme;
 		document.documentElement.style.colorScheme = uiPrefs.theme;
@@ -269,6 +315,7 @@
 
 	// A11Y-11811: html[data-reduce-motion] follows the OS media query OR the Appearance pref.
 	$effect(() => {
+		if (replayShell) return;
 		if (typeof document === 'undefined') return;
 		setReduceMotionPref(uiPrefs.reduce_motion);
 		applyReducedMotionAttr(document.documentElement);
@@ -280,12 +327,18 @@
 		};
 	});
 
+	// OPS-10 launch screen: the engine's first answer is a real milestone.
+	$effect(() => {
+		if (health.lastOkAt !== null) noteLaunchMilestone('engine_health');
+	});
+
 	// The events socket exists on the engine only. Connecting against a legacy
 	// boot buys nothing but a reconnect loop against a route that is not there,
 	// so the bus waits for the probe. connect() is idempotent, and this effect
 	// re-runs if a later probe finally identifies an engine, so a daemon that
 	// was down at page load still gets a bus without any polling here.
 	$effect(() => {
+		if (replayShell) return;
 		if (!capabilities.events) return;
 		// One bus for the page lifetime: never torn down on navigation.
 		connectEventsBus();
@@ -293,7 +346,10 @@
 
 	// PERFMODE-11: stamp Gig activity at most once per minute without blocking paint.
 	$effect(() => {
+		if (replayShell) return;
 		if (!isPerformance) return;
+		// PERFMODE-16456: Practice shares the route but is not a gig.
+		if (performanceContextFromSearch($page.url.search) === 'practice') return;
 		touchLastGigAt();
 	});
 
@@ -330,7 +386,9 @@
 	// Empty-library auto-open. holdEmptyReopen blocks the stale `fail` that
 	// is still on screen for one poll after Skip or Start playing (#3422).
 	$effect(() => {
+		if (replayShell) return;
 		if (isSecondScreen) return;
+		if (isOjSkillsWindow) return;
 		const open = shouldAutoOpenEmptyLibrarySetup(
 			preflightGate.checks,
 			setupOpen,
@@ -342,6 +400,7 @@
 
 	// Poll while the incomplete note is up, same 3s cadence as the boot gate.
 	$effect(() => {
+		if (replayShell) return;
 		if (!setupOverlay.incomplete) return;
 		void checkPreflight();
 		const preflightId = setInterval(() => void checkPreflight(), 3_000);
@@ -351,6 +410,7 @@
 	// Run as soon as the client router is live; onMount alone is too late for
 	// domcontentloaded e2e and causes a visible library flash on cold open.
 	$effect(() => {
+		if (replayShell) return;
 		if (typeof window === 'undefined') return;
 		installBootLandingRedirect({
 			goto,
@@ -361,6 +421,7 @@
 	});
 
 	onMount(() => {
+		if (replayShell) return () => {};
 		// THE capability probe: one health GET, before anything daemon-specific
 		// decides whether it is real. Every other surface reads the answer.
 		void capabilities.probe();
@@ -370,6 +431,36 @@
 		void entitlements.load();
 		// SECONDSCREEN-11713: rootLayoutRunsMainWindowLoops gates shell polls, instruments, quit, setup.
 		const mainWindow = rootLayoutRunsMainWindowLoops($page.url.pathname);
+		// OPS-10 / OPS-33 amended Mon 16 Nov 2026: the launch screen, every launch,
+		// lifted by real readiness. It only OBSERVES the boot prefetch that
+		// +layout.ts already started at module load (PERF-UI-03): nothing waits for it.
+		const launchSetup = resolveLaunchEnable({
+			shellKind: nativeShellKind(),
+			search: window.location.search,
+			pathname: window.location.pathname,
+			mainWindow
+		});
+		// The start menu is its own chunk, fetched only when the launch screen plays
+		// (it lifts after 2.4 s at the earliest), so it costs first paint nothing.
+		let uninstallStartMenu: () => void = () => {};
+		if (launchSetup.enabled) {
+			void import('$lib/launch/start-menu-chunk').then((chunk) => {
+				if (unmounted) return;
+				StartMenu = chunk.StartMenu;
+				uninstallStartMenu = chunk.installStartMenu(
+					// Path plus search: Practice and Gig share /performance (PERFMODE-16467).
+					() => $page.url.pathname + $page.url.search,
+					(href) => goto(href)
+				);
+			});
+		}
+		startLaunch({ ...launchSetup, reducedMotion: prefersReducedMotion() });
+		noteLaunchMilestone('engine_origin');
+		const boot = bootTracksPrefetch();
+		void boot.prefsPromise.finally(() => noteLaunchMilestone('ui_prefs')).catch(() => undefined);
+		void boot.tracksPromise.finally(() => noteLaunchMilestone('library_rows')).catch(() => undefined);
+		if (boot.indexSettled === null) noteLaunchMilestone('library_index', 'not_needed');
+		else void boot.indexSettled.then(() => noteLaunchMilestone('library_index'));
 		if (mainWindow) raiseSetupOnFirstRun();
 		refreshHealth();
 		const uninstallSettings = installSettingsHotkeys();
@@ -383,6 +474,8 @@
 		const stopInstruments = mainWindow ? startAppInstruments() : () => {};
 		const uninstallShellNavigation = mainWindow ? installShellNavigationPoll() : () => {};
 		const uninstallShellCommands = mainWindow ? installShellCommandPoll() : () => {};
+		const uninstallGigLeave = installGigLeaveHandle((href) => goto(href));
+		const disconnectEngineState = connectShellEngineState();
 		let unmounted = false;
 		let uninstallCommentPinHotkeys: (() => void) | null = null;
 		deferFeedbackPinShell(
@@ -403,9 +496,11 @@
 			'assistant-mount:load',
 			() => import('$lib/components/assistant/AgentSidebarMount.svelte'),
 			(mount) => {
+				noteLaunchMilestone('oj');
 				if (!unmounted) AgentSidebarMount = mount.default;
 			},
 			(error) => {
+				noteLaunchMilestone('oj');
 				if (unmounted) return;
 				const message = error instanceof Error ? error.message : String(error);
 				pushToast(`Assistant failed to load: ${message}`, 'error', TOAST_DEFAULT_MS, error);
@@ -414,16 +509,26 @@
 		);
 		// Set notes (SETNOTE-6340/6340b): mounts itself after boot, see set-notes/loader.ts.
 		const stopSetNotes = deferSetNotesHost(overlayLoadFailureReporter('Set notes'));
+		// CRASH-16130: one quiet line when crashes were recorded since last launch; its own chunk, after boot.
+		if (mainWindow)
+			bootScheduler.defer('crash-launch-notice', () => {
+				void import('$lib/crash/crash-launch-notice')
+					.then((mod) => mod.offerCrashesOnLaunch({ fetch: (url, init) => fetch(url, init), toast: (m, level) => pushToast(m, level) }))
+					.catch((error: unknown) => pushToast(`Could not check for recorded crashes: ${String(error)}`, 'warn'));
+			});
 		const id = setInterval(refreshHealth, 30_000);
 		const uninstallHoverTooltip = installSingleHoverTooltip();
 		return () => {
 			uninstallHoverTooltip();
+			uninstallStartMenu();
 			uninstallSettings();
 			uninstallHotkeysOverlay();
 			uninstallQuitGate();
 			stopInstruments();
 			uninstallShellNavigation();
 			uninstallShellCommands();
+			uninstallGigLeave();
+			disconnectEngineState();
 			unmounted = true;
 			uninstallCommentPinHotkeys?.();
 			stopSetNotes();
@@ -436,7 +541,10 @@
 	<title>Open DJ</title>
 </svelte:head>
 
-{#if blockOnPreflight}
+{#if replayShell}
+	{@render children()}
+	<ToastStack items={visibleToasts} />
+{:else if blockOnPreflight}
 	<!-- PREFLIGHT-01 (#771): the boot gate. Nothing else renders until a real
 	     `pass` arrives from GET /api/v1/preflight -- no skip/continue-anyway,
 	     see PreflightScreen.svelte for the polling policy. While first-run
@@ -453,6 +561,7 @@
 {#if health.bindWarning}
 	<BannerWarning message={health.bindWarning} />
 {/if}
+<EngineReconnectBanner />
 
 {#if isFullBleedRoute}
 	<!-- Nothing but the route: the way out of /performance is the top bar's
@@ -460,70 +569,15 @@
 	     too (LIBWS-01), so its top bar's Pages menu carries the sidebar links. -->
 	{@render children()}
 {:else}
-<div class="app-shell">
-	<aside class="sidebar">
-		{#if backstageOn && BackstageNav}
-		<BackstageNav showDev={uiPrefs.show_dev_ui} url={$page.url} />
-		{:else}
-		<h1>Open DJ</h1>
-		<nav>
-			<!-- Links come from $lib/shell/sidebar-nav: developer pages (Queues,
-			     Progress, Admin) only while "Show developer pages" is on, one
-			     Settings entry, and the current page marked. -->
-			{#each navLinks as link (link.href)}
-				{@const current = isCurrentNavLink(link.href, $page.url.pathname)}
-				{#if link.href === '/progress-tree'}
-					<!-- Ledger route: legacy-daemon only, so the link says so rather than
-					     leading to a page that can only apologize. -->
-					<a
-						href={link.href}
-						class:active={current}
-						class:nav-unavailable={ledgerRefusal !== null}
-						aria-current={current ? 'page' : undefined}
-						title={ledgerRefusal ?? 'Fan-out progress ledger (GET /api/v1/progress)'}
-					>
-						{link.label}
-					</a>
-				{:else}
-					<a
-						href={link.href}
-						class:active={current}
-						aria-current={current ? 'page' : undefined}
-						title={link.title}
-					>
-						{link.label}
-					</a>
-				{/if}
-			{/each}
-		</nav>
-		{/if}
-	</aside>
-	<main>
-		<div class="topbar">
-			<div class="status-strip" data-testid="header-status-strip">
-				{#if health.data}
-					<span class="readout readout-numeric" title={headerTrackCountTitle(health.data.state_db.tracks, health.data.state_db.tracks_playable ?? 0)}>{health.data.state_db.tracks} tracks ({health.data.state_db.tracks_playable ?? 0} playable)</span>
-					<span class="sep" aria-hidden="true">{' · '}</span>
-					<span class="readout readout-numeric" title={headerPlaylistCountTitle(health.data.state_db.playlists)}>{health.data.state_db.playlists} playlists</span>
-					<span class="sep" aria-hidden="true">{' · '}</span>
-					{#if health.data.cloud.lock_holder}
-						<span class="readout">lock: {health.data.cloud.lock_holder.holder}</span>
-					{:else}
-						<span class="readout">lock: free</span>
-					{/if}
-					{#if health.data.syncthing}
-						<span class="sep" aria-hidden="true">{' · '}</span>
-						<span class="readout">syncthing: {health.data.syncthing.peers_connected} peers - {health.data.syncthing.folder_state}</span>
-					{/if}
-					<span class="sep" aria-hidden="true">{' · '}</span>
-					<span class="readout">bind: {health.data.bind_host}</span>
-				{:else}
-					<span class="readout">Connecting to configured worktree daemon...</span>
-				{/if}
-			</div>
-			<!-- SETNOTE-6340g: upgraded by the set-notes app once it loads (lib/set-notes/toggle-element.ts). -->
-			<set-notes-toggle></set-notes-toggle>
-			<CloudSyncStatusChip />
+<!-- WEBUI-ADMIN-01: backstage pages wear the product: .perf-root carries the
+     rb skin tokens, admin-shell.css maps the old shell tokens onto them, and
+     the bar is Library's own (mode selector first, MORE PAGES). Engine
+     internals (lock holder, bind host) live in GET /api/v1/health and on the
+     backstage Health page, not in the header. -->
+<div class="admin-shell perf-root" class:with-backstage-nav={backstageOn && BackstageNav} data-testid="admin-shell">
+	<div class="admin-topbar">
+		<LibraryTopBar />
+		<div class="admin-topbar-tail">
 			<FeedbackPinTopbarControls />
 			{#if FeedbackPinShellButton}
 				<FeedbackPinShellButton />
@@ -540,15 +594,16 @@
 			{/if}
 			<UserBauble />
 		</div>
-		<div class="content">
-			{@render children()}
-		</div>
+	</div>
+	{#if backstageOn && BackstageNav}
+		<aside class="sidebar">
+			<BackstageNav showDev={uiPrefs.show_dev_ui} url={$page.url} />
+		</aside>
+	{/if}
+	<main class="content">
+		{@render children()}
 	</main>
-	<!-- The app shell's bottom tray. It exists so the build identity has a
-	     place of its own instead of floating over the sidebar, and it spans
-	     both columns so the chip sits in the window's bottom RIGHT corner.
-	     /performance has its own tray (the browser panel's bottom bar) and
-	     mounts the chip there, so exactly one is ever on screen. -->
+	<!-- The bottom tray: the build identity, out of the header. -->
 	<footer class="app-tray" aria-label="status tray">
 		<BuildIdentity />
 	</footer>
@@ -655,7 +710,7 @@
 <!-- The assistant (Cmd+I, AISIDE-7892j): at the root so full-bleed routes get it
      too. Imported by a deferred boot task, so it and its flag read cost first
      paint nothing; the mount shows nothing unless `assistant.sidebar` is on. -->
-{#if AgentSidebarMount}
+{#if AgentSidebarMount && !isOjSkillsWindow}
 	<AgentSidebarMount />
 {/if}
 <!-- The diagnostics consent dialog (OBS-05) is mounted by $lib/telemetry-consent
@@ -670,61 +725,31 @@
 	data-testid="a11y-announcer"
 	use:announcer
 ></div>
-{#if FeedbackPinLayer}
-	<FeedbackPinLayer />
+<!-- OJ-SKILLS: the skills editor window is a tool window; the launch, start menu and feedback
+     layers belong to the main window and would cover its footer. -->
+{#if !isOjSkillsWindow}
+	{#if FeedbackPinLayer}
+		<FeedbackPinLayer />
+	{/if}
+	{#if FeedbackDock}
+		<FeedbackDock />
+	{/if}
+	{#if StartMenu}
+		<StartMenu />
+	{/if}
+	<BrandLaunch />
+	<BootGlass />
 {/if}
-{#if FeedbackDock}
-	<FeedbackDock />
-{/if}
-<BrandLaunch />
 
 <style>
-	/* One extra row for the tray. Declared here rather than in app.css so the
-	   blast radius of the tray is this component; Svelte's scoping class wins
-	   over the base rule on specificity. */
-	.app-shell {
-		grid-template-rows: minmax(0, 1fr) auto;
-	}
-	.app-shell > .sidebar,
-	.app-shell > main {
-		grid-row: 1;
-	}
 	.app-tray {
 		grid-column: 1 / -1;
 		display: flex;
 		align-items: center;
 		min-height: 20px;
 		padding: 0 0.35rem;
-		background: var(--surface);
-		border-top: 1px solid var(--border);
-	}
-	/* The page on screen: aria-current="page" plus a visible accent bar and
-	   color, on top of app.css's shared .active background. */
-	.sidebar nav a[aria-current='page'] {
-		color: var(--accent);
-		font-weight: 600;
-		box-shadow: inset 3px 0 0 var(--accent);
-	}
-	/* Still navigable (the page explains itself), just visibly not on offer. */
-	.nav-unavailable {
-		opacity: 0.45;
-	}
-	.status-strip {
-		flex: 1 1 auto;
-		min-width: 0;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-	}
-	.status-strip .readout {
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		max-width: 100%;
-	}
-	.status-strip .sep {
-		flex: none;
-		white-space: pre;
+		background: var(--rb-panel);
+		border-top: 1px solid var(--rb-border);
 	}
 	/* Same box as FeedbackPinShellButton's .fb-shell-pin, empty until it loads. */
 	.fb-shell-pin-slot {

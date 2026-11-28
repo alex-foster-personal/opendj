@@ -43,11 +43,11 @@ def test_two_trees_holding_one_skill_name_both_keep_their_references(tmp_path: P
     repo = _repo(tmp_path)
     _skill(repo, "leaf-skill-c", "Does the work.")
     _skill(repo, "dup-skill", "Hand off to [[leaf-skill-c]].")
-    _skill(repo, "dup-skill", "No references.", tree="(private path)")
+    _skill(repo, "dup-skill", "No references.", tree="private-path-redacted")
     report = measure(repo)
     assert report.skills_scanned == CFG.MIN_SKILLS + 3
     assert report.skill_ref_depth_max == 1
-    assert report.skill_ref_worst == ["(private path)", "leaf-skill-c"]
+    assert report.skill_ref_worst == ["private-path-redacted", "leaf-skill-c"]
 
     # Control: once neither copy names the leaf, nothing is left to measure.
     _skill(repo, "dup-skill", "No references.")
@@ -60,9 +60,9 @@ def test_a_path_reference_points_at_its_own_copy_of_a_shared_name(tmp_path: Path
     repo = _repo(tmp_path)
     _skill(repo, "caller-skill", "Use the [local](../dup-skill/SKILL.md) one.")
     _skill(repo, "dup-skill", "No references.")
-    _skill(repo, "dup-skill", "Hand back to [[caller-skill]].", tree="(private path)")
+    _skill(repo, "dup-skill", "Hand back to [[caller-skill]].", tree="private-path-redacted")
     graph = skill_graph(discover(repo), repo)
-    assert graph["caller-skill"] == {"(private path)"}
+    assert graph["caller-skill"] == {"private-path-redacted"}
     report = measure(repo)
     assert report.skill_ref_cycles == []
     assert report.cyclic_skill_refs == 0
@@ -70,7 +70,7 @@ def test_a_path_reference_points_at_its_own_copy_of_a_shared_name(tmp_path: Path
     # Codex P2 BLOCKING on #3846: a label that restates the skill's name is
     # still a link to one copy, not a mention of every copy.
     _skill(repo, "caller-skill", "Use the [dup-skill](../dup-skill/SKILL.md) one.")
-    assert skill_graph(discover(repo), repo)["caller-skill"] == {"(private path)"}
+    assert skill_graph(discover(repo), repo)["caller-skill"] == {"private-path-redacted"}
     # Codex P2 BLOCKING on #3846: a raw HTML anchor pairs its label the same way.
     for body in (
         'Use the <a href="../dup-skill/SKILL.md">dup-skill</a> one.',
@@ -79,26 +79,26 @@ def test_a_path_reference_points_at_its_own_copy_of_a_shared_name(tmp_path: Path
         "Use the [`skills/dup-skill`](../dup-skill/SKILL.md) one.",
     ):
         _skill(repo, "caller-skill", body)
-        assert skill_graph(discover(repo), repo)["caller-skill"] == {"(private path)"}, body
+        assert skill_graph(discover(repo), repo)["caller-skill"] == {"private-path-redacted"}, body
     assert measure(repo).skill_ref_cycles == []
     # Control: a block anchor's `</a>` ends its label, so a name after it is
     # prose again and names every copy.
     _skill(repo, "caller-skill", '<p>Use the <a href="../dup-skill/SKILL.md">local</a> one, not any dup-skill.</p>')
     graph = skill_graph(discover(repo), repo)
-    assert graph["caller-skill"] == {"(private path)", "(private path)"}
+    assert graph["caller-skill"] == {"private-path-redacted", "private-path-redacted"}
 
     # Control: the same label on a link to something that is not a skill still
     # names the skill, and so every copy of it.
-    (repo / "(private path)").write_text("Notes.\n", encoding="utf-8")
+    (repo / "private-path-redacted").write_text("Notes.\n", encoding="utf-8")
     _skill(repo, "caller-skill", "Use [dup-skill](notes.md) first.")
     graph = skill_graph(discover(repo), repo)
-    assert graph["caller-skill"] == {"(private path)", "(private path)"}
+    assert graph["caller-skill"] == {"private-path-redacted", "private-path-redacted"}
 
     # Control: a bare wiki link cannot say which copy it means, so it names both.
     _skill(repo, "caller-skill", "Use [[dup-skill]].")
     graph = skill_graph(discover(repo), repo)
-    assert graph["caller-skill"] == {"(private path)", "(private path)"}
-    assert measure(repo).skill_ref_cycles == ["(private path) <-> caller-skill"]
+    assert graph["caller-skill"] == {"private-path-redacted", "private-path-redacted"}
+    assert measure(repo).skill_ref_cycles == ["private-path-redacted <-> caller-skill"]
 
 
 def test_a_path_or_label_names_only_what_it_says(tmp_path: Path) -> None:
@@ -109,7 +109,7 @@ def test_a_path_or_label_names_only_what_it_says(tmp_path: Path) -> None:
 
     # Codex P2 BLOCKING on #3846: `../target-skill.md` is a file beside the
     # skill directory, not the skill.
-    (repo / "(private path)").write_text("A note.\n", encoding="utf-8")
+    (repo / "private-path-redacted").write_text("A note.\n", encoding="utf-8")
     _skill(repo, "caller-skill", "Read the [note](../target-skill.md).")
     assert skill_graph(discover(repo), repo)["caller-skill"] == set()
     _skill(repo, "caller-skill", "Read the [note](../target-skill/SKILL.md).")
@@ -209,10 +209,10 @@ def test_a_link_into_a_nested_skill_directory_is_a_reference(tmp_path: Path) -> 
     # the exporter's `_vendored/pdf`, matched no path pattern, and a short name
     # under a descriptive label cannot fall back to a bare-name match.
     repo = _repo(tmp_path)
-    _skill(repo, "pdf", "Does the work.", tree="(private path)")
+    _skill(repo, "pdf", "Does the work.", tree="private-path-redacted")
     for body in (
         "Hand off to the [exporter output](../_vendored/pdf/SKILL.md).",
-        "Then see (private path).",
+        "Then see private-path-redacted.",
     ):
         _skill(repo, "docs", body)
         assert skill_graph(discover(repo), repo)["docs"] == {"pdf"}, body
@@ -220,7 +220,7 @@ def test_a_link_into_a_nested_skill_directory_is_a_reference(tmp_path: Path) -> 
     # Codex P2 BLOCKING on #3846: a skill nested directly inside another is
     # linked as a direct child, with no parent directory before its name.
     _skill(repo, "nesting-skill", "Hand off to the [specialist](lint/SKILL.md).")
-    _skill(repo, "lint", "Does the work.", tree="(private path)")
+    _skill(repo, "lint", "Does the work.", tree="private-path-redacted")
     assert skill_graph(discover(repo), repo)["nesting-skill"] == {"lint"}
     # Codex P2 BLOCKING on #3846: a link destination is a path even with no
     # `/` in it.
@@ -229,7 +229,7 @@ def test_a_link_into_a_nested_skill_directory_is_a_reference(tmp_path: Path) -> 
         assert skill_graph(discover(repo), repo)["nesting-skill"] == {"lint"}, body
     # Codex P2 BLOCKING on #3846: a destination is resolved whole, whatever
     # its parent directories are called, and a file inside a skill leads to it.
-    _skill(repo, "spdf", "Does the work.", tree="(private path) folder")
+    _skill(repo, "spdf", "Does the work.", tree="private-path-redacted folder")
     for body in (
         "Hand off to the [specialist](<../some folder/spdf/SKILL.md>).",
         "Hand off to the [specialist](../some%20folder/spdf/SKILL.md).",
@@ -240,11 +240,11 @@ def test_a_link_into_a_nested_skill_directory_is_a_reference(tmp_path: Path) -> 
         "Hand off to `../some folder/spdf/SKILL.md`.",
         "Hand off to `../some folder/spdf`, then stop.",
         "Hand off to `../some%20folder/spdf/SKILL.md`.",
-        "Hand off to `(private path) folder/spdf/SKILL.md`.",
+        "Hand off to `private-path-redacted folder/spdf/SKILL.md`.",
         # Codex P2 BLOCKING on #3846: so is a quoted path in prose.
         'Hand off to "../some folder/spdf/SKILL.md".',
         "Hand off to \u201c../some folder/spdf\u201d, then stop.",
-        'Hand off to "(private path) folder/spdf/SKILL.md".',
+        'Hand off to "private-path-redacted folder/spdf/SKILL.md".',
         "Hand off to '../some folder/spdf/SKILL.md'.",
         "Hand off to \u2018../some folder/spdf\u2019, then stop.",
     ):
@@ -252,15 +252,15 @@ def test_a_link_into_a_nested_skill_directory_is_a_reference(tmp_path: Path) -> 
         assert skill_graph(discover(repo), repo)["docs"] == {"spdf"}, body
     # Control: code is literal, so a `%20` that is part of a real directory
     # name still resolves as written.
-    _skill(repo, "lit-skill", "Does the work.", tree="(private path)%20dir")
+    _skill(repo, "lit-skill", "Does the work.", tree="private-path-redacted%20dir")
     _skill(repo, "docs", "Hand off to `../odd%20dir/lit-skill/SKILL.md`.")
     assert skill_graph(discover(repo), repo)["docs"] == {"lit-skill"}
     # A label restating the name of a skill linked that way still names only
     # the copy it links to.
-    _skill(repo, "far-skill", "Does the work.", tree="(private path) folder")
-    _skill(repo, "far-skill", "Does the work.", tree="(private path)")
+    _skill(repo, "far-skill", "Does the work.", tree="private-path-redacted folder")
+    _skill(repo, "far-skill", "Does the work.", tree="private-path-redacted")
     _skill(repo, "docs", "Hand off to [far-skill](<../some folder/far-skill/SKILL.md>).")
-    assert skill_graph(discover(repo), repo)["docs"] == {"(private path) folder/far-skill"}
+    assert skill_graph(discover(repo), repo)["docs"] == {"private-path-redacted folder/far-skill"}
     # Control: a link to a skill's own file is not a reference to itself.
     _skill(repo, "docs", "Read the [notes](reference.md) and [this](SKILL.md).")
     assert skill_graph(discover(repo), repo)["docs"] == set()
@@ -284,7 +284,7 @@ def test_a_nested_skill_is_not_part_of_its_parents_files(tmp_path: Path) -> None
     repo = _repo(tmp_path)
     _skill(repo, "parent-skill", "Hand off to the [linter](lint/SKILL.md).")
     lint = _skill(
-        repo, "lint", "Read [the rules](rules.md), then skill:other-skill.", tree="(private path)"
+        repo, "lint", "Read [the rules](rules.md), then skill:other-skill.", tree="private-path-redacted"
     )
     (lint / "rules.md").write_text("The rules.\n", encoding="utf-8")
     _skill(repo, "other-skill", "Does the work.")

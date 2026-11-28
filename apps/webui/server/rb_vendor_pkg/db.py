@@ -1,15 +1,15 @@
 """Read-only master.plain.db access: playlist order + cue reads.
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C4 (lines 845-948 on
-``af--t4-design``), per ``(private path)`` target #9
+``af--t4-design``), per ``private-path-redacted`` target #9
 (``adapters/rekordbox/db.py``, budget 130 lines). rb_vendor.py re-exports
 these three names so the 10 route importers and the pinning test suite
-(``(private path)``, ``tests/webui/conftest.py``'s
+(``tests/webui/test_rb_vendor_cache.py``, ``tests/webui/conftest.py``'s
 ``_stub_rb_vendor`` fixture) see no behavior change.
 
 ``MASTER_PLAIN_DB`` is read as ``config.MASTER_PLAIN_DB`` inside each
 function body, never imported by value. That is required, not stylistic: it
-is a rebindable override both ``(private path)`` and the
+is a rebindable override both ``private-path-redacted`` and the
 test suite assign to (map section 2, target #2), and a
 ``from .config import MASTER_PLAIN_DB`` here would capture the value at
 import time and silently stop honoring them. Until wave 4 the same lookup
@@ -25,13 +25,16 @@ when C4 moved. Wave 4 deleted the copy: the one definition lives in
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from apps.adapters.rekordbox import config
 from apps.shared.mp3_lead_in import rekordbox_lead_in_s, to_our_ms
 from apps.adapters.rekordbox.cue_kind import is_mapped_kind, kind_to_slot
 from apps.adapters.rekordbox.cues import _cue_snapshot_from_row
 from apps.adapters.rekordbox.errors import _open_ro
+
+if TYPE_CHECKING:
+    from apps.shared.platform_paths import AssetResolver
 
 # ----- playlist ordering (djmdPlaylist Seq) -----------------------------------
 
@@ -75,7 +78,7 @@ def playlist_order_index() -> dict[str, int]:
 # ----- cues (djmdCue, NOT ANLZ) ----------------------------------------------
 
 
-def fetch_cues(vendor_id: str) -> list[dict[str, Any]]:
+def fetch_cues(vendor_id: str, *, resolver: AssetResolver | None = None) -> list[dict[str, Any]]:
     """Live djmdCue rows mapped to the COMPONENT-MAP 2.3 cue shape, on OUR timeline.
 
     rekordbox stores positions from the first sample of a raw decode; our
@@ -98,7 +101,7 @@ def fetch_cues(vendor_id: str) -> list[dict[str, Any]]:
     finally:
         master.close()
 
-    lead_in_s = rekordbox_lead_in_s(folder[0] if folder else None) or 0.0
+    lead_in_s = rekordbox_lead_in_s(folder[0] if folder else None, resolver=resolver) or 0.0
     cues: list[dict[str, Any]] = []
     for row in rows:
         snapshot = _cue_snapshot_from_row(row)

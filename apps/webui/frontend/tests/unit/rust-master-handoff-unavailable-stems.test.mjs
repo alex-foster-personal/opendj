@@ -1,7 +1,7 @@
 /**
  * Rust engine mode: unavailable stems never block a level MASTER handoff (issue #13213).
  *
- * (private path), "Why this is a wiring job": Rust mode has no
+ * private-path-redacted, "Why this is a wiring job": Rust mode has no
  * stems, so `_stemPowerShare` must read an unavailable stem state as the full mix.
  *
  * [if] both Rust-mode decks have unavailable stems [then] a valid level handoff still runs.

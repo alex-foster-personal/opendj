@@ -1,5 +1,5 @@
 {
-  "_doc": "ANIM-01/ANIM-03: one table both parsers are held to. Python: (private path). Page: apps/webui/frontend/tests/unit/animate-expr.test.mjs. An accept row gives the ramp `to` and AGENT-04 Duration; a refuse row gives the failing token (null when none) and the message.",
+  "_doc": "ANIM-01/ANIM-03: one table both parsers are held to. Python: tests/opendj_cli/test_animate_expr.py. Page: apps/webui/frontend/tests/unit/animate-expr.test.mjs. An accept row gives the ramp `to` and AGENT-04 Duration; a refuse row gives the failing token (null when none) and the message.",
   "accept": [
     {"expr": "0 --over 8bars --anchor next_downbeat", "to": 0, "over": {"unit": "bars", "n": 8, "anchor": "next_downbeat"}},
     {"expr": "0 --over 8bars", "to": 0, "over": {"unit": "bars", "n": 8}},

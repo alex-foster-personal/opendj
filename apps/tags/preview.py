@@ -1,6 +1,6 @@
 """Dry-run preview for tag unification.
 
-Writes ``(private path)`` with one row per (track, field)
+Writes ``private-path-redacted`` with one row per (track, field)
 where the unified value differs from the current file / RB / djay value.
 Never mutates any file. Idempotent.
 """
@@ -17,6 +17,16 @@ from apps.shared.tag_writer import TagRead
 
 from . import collect as tag_collect
 from . import unify as tag_unify
+
+PREVIEW_CSV_FIELDNAMES: tuple[str, ...] = (
+    "path",
+    "field",
+    "current_file_value",
+    "unified_value",
+    "source",
+    "confidence",
+    "would_change_file",
+)
 
 
 class PreviewRow(TypedDict):
@@ -63,17 +73,8 @@ def build_preview_rows(
 
 def write_csv(rows: list[PreviewRow], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
-    cols = [
-        "path",
-        "field",
-        "current_file_value",
-        "unified_value",
-        "source",
-        "confidence",
-        "would_change_file",
-    ]
     with open(out, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=cols)
+        w = csv.DictWriter(fh, fieldnames=PREVIEW_CSV_FIELDNAMES)
         w.writeheader()
         for r in rows:
             w.writerow(r)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -484,6 +485,77 @@ def test_put_client_id_reports_cache_delete_failure(tmp_path: Path) -> None:
         assert token.is_dir()
     finally:
         client.close()
+
+
+@pytest.mark.requirement("SPOT-15069")
+def test_concurrent_connect_posts_store_one_app_state_flow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] two Connect POSTs race before app.state has a flow [then] one ConnectFlow is stored, [else stop]."""
+    from http.server import HTTPServer
+
+    from apps.spotify import account
+    from apps.webui.server.routes import spotify as spotify_routes
+
+    built: list[account.ConnectFlow] = []
+    original = account.ConnectFlow
+
+    def ephemeral_server(_addr: tuple[str, int], handler: type) -> HTTPServer:
+        return HTTPServer(("127.0.0.1", 0), handler)
+
+    cid = tmp_path / "cid.json"
+    cid.write_text(
+        json.dumps({"client_id": "0123456789abcdef0123456789abcdef"}),
+        encoding="utf-8",
+        newline="\n",
+    )
+    token = tmp_path / "spotify" / "token.json"
+
+    class TrackedConnectFlow(original):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            kwargs.setdefault("token_path", token)
+            kwargs.setdefault("client_id_path", cid)
+            kwargs.setdefault("server_factory", ephemeral_server)
+            super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+            built.append(self)
+
+    monkeypatch.setattr(spotify_routes.spotify_account, "ConnectFlow", TrackedConnectFlow)
+
+    app = FastAPI()
+    app.state.spotify_client_id_path = cid
+    app.state.spotify_token_path = token
+    app.state.spotify_account_opener = lambda: account.open_account_client(env={}, token_path=token, client_id_path=cid)
+    app.include_router(router, prefix="/api/v1")
+    client = TestClient(app)
+    responses: list = []
+    errors: list[BaseException] = []
+    start_gate = threading.Barrier(2, timeout=5)
+
+    def post_connect() -> None:
+        try:
+            start_gate.wait()
+            responses.append(client.post("/api/v1/spotify/account/connect"))
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=post_connect), threading.Thread(target=post_connect)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+    assert not errors
+    assert len(built) == 1
+    flow = getattr(app.state, "spotify_connect_flow", None)
+    assert flow is built[0]
+    assert len(responses) == 2
+    assert {resp.status_code for resp in responses} <= {200, 409}
+    for resp in responses:
+        if resp.status_code == 200:
+            assert "authorize_url" in resp.json()
+        else:
+            assert resp.json()["detail"]["code"] == "SPOTIFY_CONNECT_BUSY"
+    flow._cancel_waiting()
 
 
 @pytest.mark.requirement("SPOT-9359")

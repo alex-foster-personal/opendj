@@ -1,6 +1,6 @@
 // Reloop Mixtour Pro map acceptance at the production map/registry boundary.
 //
-//   if a Pro port resolves to the classic map then AC1 is broken
+//   if a classic Mixtour port resolves to the Pro map then AC1 is broken
 //   if deck d does not use N=d and P=4+d then four-deck routing is broken
 //   if Pro SYNC/LOOP/SHIFT+PLAY/SHIFT+CUE resolve as legacy actions then broken
 //   if pads 1..8 or their SHIFT bank are missing on any deck then broken
@@ -20,7 +20,6 @@ const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 let vite;
 let webmidi;
 let pro;
-let classic;
 
 before(async () => {
 	vite = await createServer({
@@ -34,7 +33,6 @@ before(async () => {
 	});
 	webmidi = await vite.ssrLoadModule('/src/lib/rb/midi/webmidi.svelte.ts');
 	pro = await vite.ssrLoadModule('/src/lib/rb/midi/maps/reloop-mixtour-pro.ts');
-	classic = await vite.ssrLoadModule('/src/lib/rb/midi/maps/reloop-mixtour.ts');
 });
 
 after(async () => {
@@ -48,20 +46,15 @@ function binding(ch, kind, id) {
 	);
 }
 
-test('classic and Pro identities are mutually exclusive and resolver-safe', () => {
+test('Pro identity does not claim a classic Mixtour port (classic is not supported yet)', () => {
 	const proName = 'Reloop Mixtour Pro';
 	assert.equal(new RegExp(pro.RELOOP_MIXTOUR_PRO_MAP.nameMatch, 'i').test(proName), true);
-	assert.equal(new RegExp(classic.RELOOP_MIXTOUR_MAP.nameMatch, 'i').test(proName), false);
 	assert.equal(new RegExp(pro.RELOOP_MIXTOUR_PRO_MAP.nameMatch, 'i').test('Reloop Mixtour'), false);
 
 	webmidi._resetMidiForTests();
-	webmidi.registerDeviceMap(classic.RELOOP_MIXTOUR_MAP);
 	webmidi.registerDeviceMap(pro.RELOOP_MIXTOUR_PRO_MAP);
 	assert.equal(webmidi.resolveMapForPort(proName)?.nameMatch, pro.RELOOP_MIXTOUR_PRO_MAP.nameMatch);
-	assert.equal(
-		webmidi.resolveMapForPort('Reloop Mixtour')?.nameMatch,
-		classic.RELOOP_MIXTOUR_MAP.nameMatch
-	);
+	assert.equal(webmidi.resolveMapForPort('Reloop Mixtour') ?? null, null);
 	webmidi._resetMidiForTests();
 });
 

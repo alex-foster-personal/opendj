@@ -1,4 +1,4 @@
-"""Blocking, process-local gate notifications; see (private path).
+"""Blocking, process-local gate notifications; see private-path-redacted.
 
 A wake requests an existing gate re-check, never certifies a passing gate.
 The caller supplies trusted normalized updates and owns durable delivery.

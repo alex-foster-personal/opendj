@@ -1,6 +1,6 @@
 """Conservative ``djmdCue.Kind`` D-H handling in the rekordbox cue parsers (issue #13394).
 
-Spec ``(private path)`` section 2 routes every reader
+Spec ``private-path-redacted`` section 2 routes every reader
 through ``cue_kind`` without changing the mapping: A-H stay Kind 1-8 until the
 issue #4069 rekordbox-UI experiment records the real D-H integers. These tests
 feed fixture ``djmdCue`` rows (no controller, no rekordbox database) through the

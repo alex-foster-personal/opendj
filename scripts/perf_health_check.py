@@ -11,8 +11,8 @@ WHY THIS EXISTS
     sink, installs nothing, and calls no network.
 
     A finding is not an incident. The escalation contract is in
-    (private path): [ERROR] and [WARN] findings get triaged into
-    (private path) by the perf owner thread, which is where they become work.
+    private-path-redacted: [ERROR] and [WARN] findings get triaged into
+    private-path-redacted by the perf owner thread, which is where they become work.
 
 INTERPRETER FLOOR: this file runs under ``/usr/bin/python3``, which is 3.9 on current
 macOS, and it is deliberately stdlib-only, exactly like
@@ -121,7 +121,7 @@ MINI-PRD
     R7 Remediation of what it finds .............................. out of scope
        This check DETECTS and POINTS. It does not restart probes, install launchd jobs,
        or edit the queue. Triage is a human/owner-thread decision, per
-       (private path).
+       private-path-redacted.
 
 -Claude
 """
@@ -240,7 +240,7 @@ def _emit_text(results: list[CheckResult], days: int) -> None:
     triage = [r.check for r in results if r.severity in (SEVERITY_WARN, SEVERITY_ERROR)]
     if triage:
         print(
-            f"[WARN] triage: {', '.join(triage)} -> escalate into {QUEUE_DOC}, contract in (private path)"
+            f"[WARN] triage: {', '.join(triage)} -> escalate into {QUEUE_DOC}, contract in private-path-redacted"
         )
 
 

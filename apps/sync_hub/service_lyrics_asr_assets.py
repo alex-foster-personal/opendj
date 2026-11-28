@@ -6,13 +6,13 @@ spokes receive only short-lived GET URLs and content digests, never bucket keys.
 from __future__ import annotations
 
 import hashlib
+from functools import partial
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.cloud import asset_store
 from apps.cloud.asset_store import AssetStoreError
-from apps.cloud.config import CloudConfig, MissingEnvError
 from apps.cloud.lyrics_asr_source import (
     LYRICS_ASR_NOT_FOUND,
     LYRICS_ASR_PRESIGN_FAILED,
@@ -25,6 +25,7 @@ from apps.sync_hub.service_request import (
 )
 from apps.sync_hub.service_request import (
     _require_credential,
+    hub_r2_clients,
 )
 
 router = APIRouter(prefix="/lyrics-asr", tags=["sync-lyrics-asr"])
@@ -43,19 +44,7 @@ class LyricsAsrPresignResponse(BaseModel):
     size_bytes: int
 
 
-def _hub_r2_clients() -> tuple[CloudConfig, asset_store.AssetS3Client]:
-    try:
-        cfg = CloudConfig.from_env()
-        asset_store.require_credentials(cfg)
-    except MissingEnvError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": LYRICS_ASR_PRESIGN_FAILED,
-                "message": f"hub has no R2 credentials configured: {exc}",
-            },
-        ) from exc
-    return cfg, asset_store.boto3_asset_client(cfg)
+_hub_r2_clients = partial(hub_r2_clients, LYRICS_ASR_PRESIGN_FAILED)
 
 
 def _validated_stable_id(stable_id: str) -> None:

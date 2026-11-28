@@ -90,6 +90,7 @@ except ModuleNotFoundError as exc:
         raise SystemExit("uv run --no-sync python -m scripts.sol_review") from None
     raise
 from scripts.codex_home import CANDIDATE_HOMES, CodexHomeUnavailable, select_codex_home
+from scripts.review_control_plane_carry import SUBMITTED_REVIEW_STATES
 from scripts.review_lane import (
     BADGE_COLORS,
     CARRIED_FINDINGS_HEADER,
@@ -213,8 +214,10 @@ _RESET_AT = re.compile(r"try again at ([^.\n]+)", re.IGNORECASE)
 
 def _existing_sol_review(pr: str, sha: str) -> bool:
     reviews = _paginated_json_list(f"repos/{REPO}/pulls/{pr}/reviews")
+    # A PENDING or DISMISSED marker review is not coverage, so it must not skip the run.
     return any(
-        is_sol_artifact((r.get("user") or {}).get("login", ""), r.get("body") or "", sha)
+        str(r.get("state") or "").upper() in SUBMITTED_REVIEW_STATES
+        and is_sol_artifact((r.get("user") or {}).get("login", ""), r.get("body") or "", sha)
         for r in reviews
     )
 
@@ -559,6 +562,45 @@ def summary_body(
     lines += unreviewed_note(unreviewed)
     lines += ["", marker(sha, seat, model, skipped=frozenset(unreviewed))]
     return "\n".join(lines)
+
+
+# ----- canary (no GitHub IO, no posting) ----------------------------------
+
+
+def review_diff(
+    pr: str,
+    sha: str,
+    title: str,
+    body: str,
+    diff: str,
+    *,
+    seat: str = "auto",
+    withheld: list[str] | None = None,
+) -> list[Finding]:
+    """Run build_prompt, review_with_codex, require_pinned_config, and parse_findings only."""
+    dropped = withheld or []
+    if len(diff.encode()) > CFG.MAX_DIFF_BYTES:
+        raise TriageError(
+            f"fixture diff is {len(diff.encode())} bytes, over the {CFG.MAX_DIFF_BYTES} limit"
+        )
+    run_id = uuid.uuid4().hex[:12]
+    prompt, _ = build_prompt(
+        pr,
+        sha,
+        title,
+        diff,
+        ReviewPromptConfig(
+            run_id=run_id,
+            max_diff_bytes=CFG.MAX_DIFF_BYTES,
+            max_findings=CFG.MAX_FINDINGS,
+            fence=SOL_FENCE,
+            withheld=dropped,
+        ),
+        body=body,
+    )
+    output, _, _ = review_with_codex(prompt, seat)
+    require_pinned_config(output)
+    return parse_findings(output, run_id, SOL_FENCE, CFG.MAX_FINDINGS)
 
 
 # ----- CLI ----------------------------------------------------------------

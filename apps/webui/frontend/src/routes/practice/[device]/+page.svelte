@@ -19,7 +19,10 @@
 		installDrillHardwareHits,
 		installPracticeSession
 	} from '$lib/components/rb/practice/practice-session';
+	import BrowserPanel from '$lib/components/rb/BrowserPanel.svelte';
 	import { onMount } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import '$lib/rb/theme.css';
 
 	import type { PanelLayout } from '$lib/components/rb/practice/practice-bindings';
 
@@ -70,8 +73,15 @@
 		);
 	});
 
-	// Replica controls dispatch performance commands, which need a live command session.
-	onMount(() => installPracticeSession());
+	// Command session, gig teardown, the rust-engine claim, replica browse/load and mixer moves
+	// share installPracticeSession() and BrowserPanel's BrowseAdapter registration
+	// (PRACTICE-15080, issue #11678).
+	// PRACTICE-16545: Library and Player continue the track Practice was playing.
+	let exitDestination: string | null = null;
+	beforeNavigate((navigation) => {
+		exitDestination = navigation.type === 'leave' ? null : (navigation.to?.url.pathname ?? null);
+	});
+	onMount(() => installPracticeSession(() => exitDestination));
 
 	function onHit(controlId: string): void {
 		drillState = drill.press(controlId, performance.now());
@@ -86,13 +96,13 @@
 
 <svelte:head><title>Practice - {device}</title></svelte:head>
 
-<main class="practice" data-testid="practice-page">
+<main class="practice perf-root" data-testid="practice-page">
 	{#if loadError !== null}
 		<p class="error" role="alert">Could not open practice for {device}: {loadError}</p>
 	{:else if layout === null}
 		<p>Loading the {device} panel...</p>
 	{:else}
-		<header>
+		<header class="practice-head">
 			<h1>Practice: {layout.display_name}</h1>
 			<p class="note">
 				Schematic replica. Works with {layout.device.toUpperCase()} MIDI. Hover any control to see what
@@ -112,19 +122,44 @@
 				</p>
 			{/if}
 		</header>
-		<DeviceReplica bind:this={replica} {layout} map={practiceMapFor(layout)} {target} {onHit} />
+		<div class="practice-replica">
+			<DeviceReplica bind:this={replica} {layout} map={practiceMapFor(layout)} {target} {onHit} />
+		</div>
+		<BrowserPanel />
 	{/if}
 </main>
 
 <style>
 	.practice {
-		padding: 16px;
-		max-width: 1400px;
-		margin: 0 auto;
-		background: #121418;
-		color: #e8ebf0;
-		min-height: 100vh;
 		box-sizing: border-box;
+		display: grid;
+		grid-template-areas:
+			'head'
+			'replica'
+			'browser';
+		grid-template-rows: auto auto minmax(280px, 1fr);
+		gap: 8px;
+		padding: 8px 12px 12px;
+		width: 100%;
+		max-width: none;
+		margin: 0;
+		min-height: min(100vh, 100dvh);
+		background: var(--rb-bg, #121418);
+		color: var(--rb-fg, #e8ebf0);
+	}
+	.practice-head {
+		grid-area: head;
+	}
+	.practice-replica {
+		grid-area: replica;
+		max-width: 1400px;
+		width: 100%;
+		margin: 0 auto;
+		overflow: auto;
+	}
+	.practice :global(.rb-browser) {
+		grid-area: browser;
+		min-height: 0;
 	}
 	h1 {
 		font-size: 16px;

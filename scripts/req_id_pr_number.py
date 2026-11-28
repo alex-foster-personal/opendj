@@ -6,7 +6,7 @@ GitHub hands out PR numbers one at a time, so an id built from the PR number
 cannot collide. A requirement first defined by PR #7101 is ``LIBM-7101``; a
 second one in the same category and PR is ``LIBM-7101b`` (the letter suffix
 ``scripts/build_reqs_json`` already accepts). Ids that exist on the base keep
-their numbers. So do ids listed in ``(private path)``: ids a
+their numbers. So do ids listed in ``private-path-redacted``: ids a
 long-lived branch already defined, carried unchanged onto main by its slice PRs
 (the B2B branch, #7955), because that branch's code markers and its preview build
 use those numbers. A second definition of a carried id still fails.
@@ -27,7 +27,7 @@ the batch number is not theirs. The workflow passes ``--head-ref`` only when the
 that ref's bot (trunk-io[bot], opendj-devops-trunk-merge[bot]) in this repo.
 
 From PR #12882 on, a NEW id may not be a bullet in REQUIREMENTS.md itself: it lives
-in ``(private path)/<ID>.md`` (issue #10541 format). Every open PR that
+in ``private-path-redacted/<ID>.md`` (issue #10541 format). Every open PR that
 appended to the one ledger conflicted with every other one that did (59 of 203
 conflicting PRs on Wed 11 Nov 2026), and the fragment README and lane prompts alone
 did not stop it (132 ledger commits on main against 77 fragment commits in its first
@@ -57,7 +57,7 @@ from scripts.build_reqs_json import _REQ_ID, FRAGMENTS_REL, fragments_text_at, f
 SOURCE = ".planning/REQUIREMENTS.md"
 #: First PR number whose new ids may not be bullets in SOURCE itself (fragments only).
 MONOLITH_CLOSED_FROM_PR = 12882
-CARRIED = "(private path)"
+CARRIED = "private-path-redacted"
 #: Head refs of PRs that batch already-checked members: Trunk merge-queue drafts and lander
 #: bundle trains. Only the workflow decides the author is trusted; this only matches the ref.
 BATCH_HEAD_REF_PREFIXES = ("trunk-merge/", "lander-train/")
@@ -92,7 +92,7 @@ def _show(git: str, rev: str, path: str = SOURCE) -> tuple[str | None, str]:
 
 
 def _with_fragments(git: str, rev: str, shown: tuple[str | None, str]) -> tuple[str | None, str]:
-    """REQUIREMENTS.md text at rev plus every (private path) fragment there (issue #10541)."""
+    """REQUIREMENTS.md text at rev plus every private-path-redacted fragment there (issue #10541)."""
     text, err = shown
     if text is None:
         return None, err

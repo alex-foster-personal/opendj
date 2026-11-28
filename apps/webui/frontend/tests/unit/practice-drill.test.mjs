@@ -21,6 +21,7 @@ import { resolve } from 'node:path';
 
 import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { INPUT_ONLY_TEST_MAP } from './fixtures/input-only-test-map.mjs';
 
 const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PANEL = resolve(FRONTEND_ROOT, '../../../tools/deck-diagrams/devices/ddj-flx4/panel.json');
@@ -36,7 +37,7 @@ function _fakeInput(id, name, manufacturer) {
 	return { id, name, manufacturer, state: 'connected', onmidimessage: null };
 }
 const flx4In = _fakeInput('flx4-in', 'DDJ-FLX4', 'Pioneer DJ');
-const mixIn = _fakeInput('mix-in', 'Mixtour', 'Reloop');
+const mixIn = _fakeInput('mix-in', 'Input Only Test Device', 'TestVendor');
 const fakeAccess = {
 	inputs: new Map([
 		[flx4In.id, flx4In],
@@ -65,7 +66,6 @@ before(async () => {
 	session = await vite.ssrLoadModule('/src/lib/components/rb/practice/practice-session.ts');
 	webmidi = await vite.ssrLoadModule('/src/lib/rb/midi/webmidi.svelte.ts');
 	({ FLX4_MAP } = await vite.ssrLoadModule('/src/lib/rb/midi/maps/ddj-flx4.ts'));
-	const mixtour = await vite.ssrLoadModule('/src/lib/rb/midi/maps/reloop-mixtour.ts');
 	const request = async () => fakeAccess;
 	try {
 		globalThis.navigator.requestMIDIAccess = request;
@@ -77,7 +77,7 @@ before(async () => {
 	}
 	webmidi._resetMidiForTests();
 	webmidi.registerDeviceMap(FLX4_MAP);
-	webmidi.registerDeviceMap(mixtour.RELOOP_MIXTOUR_MAP);
+	webmidi.registerDeviceMap(INPUT_ONLY_TEST_MAP);
 	webmidi.registerActionHandler(() => {});
 	await webmidi.initMidi();
 });

@@ -113,7 +113,9 @@ test('app_posture is searchable under gig and prep', async () => {
 // if CloudSync catalog link rows drift or lose their hrefs then broken
 test('filterSettings returns three implemented CloudSync link rows', async () => {
 	const mod = await loadTypeScriptModule('src/lib/settings/search.ts');
-	const hits = mod.filterSettings('cloudsync', { hideTodo: true, group: 'cloudsync' });
+	const found = mod.filterSettings('cloudsync', { hideTodo: true, group: 'cloudsync' });
+	// The group also holds the Cloud offload credentials row (OFFLOAD-16557), which is not a link.
+	const hits = { all: found.all.filter((s) => s.control.kind === 'link') };
 	const ids = hits.all.map((s) => s.id);
 	assert.deepEqual(ids, ['cloudsync.machines', 'cloudsync.playlist_pins', 'cloudsync.overview']);
 	for (const def of hits.all) {
@@ -141,4 +143,16 @@ test('keyboard helpers move and toggle booleans', async () => {
 	assert.equal(mod.booleanKeyAction('ArrowLeft'), 'off');
 	assert.equal(mod.applyBooleanAction(false, 'toggle'), true);
 	assert.equal(mod.applyBooleanAction(true, 'off'), false);
+});
+
+/** NEWUSER #16209: Settings search for OJ by any of the words a new user tries. */
+test('if settings search for oj, assistant, ai or chat misses the OJ row then broken', async () => {
+	const mod = await loadTypeScriptModule('src/lib/settings/search.ts');
+	for (const query of ['oj', 'OJ', 'assistant', 'ai', 'chat']) {
+		const hit = mod.filterSettings(query, { hideTodo: true, group: null, showDev: false });
+		assert.ok(
+			hit.keyword.some((s) => s.id === 'assistant.oj'),
+			`query ${query}`
+		);
+	}
 });

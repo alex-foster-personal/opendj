@@ -243,7 +243,7 @@ test("anchor: a fully anonymous chain yields null, never a fabricated selector",
 
 // ----- startsPanelDrag ----------------------------------------------------
 /**
- * Regression: a close-button click must dismiss the panel.
+ * Regression, the maintainer Mon 31 Aug 2026, verbatim: "X doesn't work to dismiss it."
  *
  * The panel close X is a <button> nested INSIDE .fb-panel-head, and the head
  * is the drag handle. Its pointerdown handler called setPointerCapture on the
@@ -326,7 +326,33 @@ test("drag: the close X still carries the selectors the panel is driven by", () 
   assert.match(PANEL_SOURCE, /onclick=\{toggleFeedbackPanel\}/);
 });
 
-// ----- pin visibility preference -----------------------
+// ----- todo detail URLs (issue #11210) ------------------------------------
+test("todo detail: localhost http URLs linkify through linkifyAgentNote, not plain text", () => {
+  assert.match(
+    PANEL_SOURCE,
+    /import\s*\{[^}]*linkifyAgentNote[^}]*\}\s*from\s*'\$lib\/rb\/feedback'/s,
+  );
+  const detailBlock = PANEL_SOURCE.slice(
+    PANEL_SOURCE.indexOf("fb-todo-detail"),
+    PANEL_SOURCE.indexOf("fb-todo-detail") + 500,
+  );
+  assert.match(detailBlock, /linkifyAgentNote\(todo\.detail\)/);
+  assert.match(detailBlock, /segment\.type === 'link'/);
+  assert.doesNotMatch(detailBlock, /\{@html/);
+});
+
+test("todo detail: linkifyAgentNote turns http://127.0.0.1:8690 into a link segment", () => {
+  const detail = "Open http://127.0.0.1:8690/performance first";
+  const segments = fb.linkifyAgentNote(detail);
+  assert.ok(
+    segments.some(
+      (s) => s.type === "link" && s.value === "http://127.0.0.1:8690/performance",
+    ),
+  );
+  assert.equal(segments.map((s) => s.value).join(""), detail);
+});
+
+// ----- pin visibility preference (pin 88e3abec02a0) -----------------------
 // [if] a brand-new viewer with no stored preference sees pins already drawn
 //   [then ⛔️] the "default OFF for a new viewer" requirement is broken
 // [if] a viewer who already opted in loses that choice on reload
@@ -351,7 +377,7 @@ test("parsePinsVisible: an existing viewer's stored choice round-trips both ways
   assert.equal(fb.parsePinsVisible(fb.serializePinsVisible(false)), false);
 });
 
-// ----- linkifying an agent's plain-text note -----------
+// ----- linkifying an agent's plain-text note (pin 27fe1e3e61b5) -----------
 // [if] linkifyAgentNote drops or mangles any of the original characters
 //   [then ⛔️] an agent note renders with lost or corrupted text
 // [if] a bare https URL is not recognised as a link segment
@@ -425,4 +451,67 @@ test("linkifyAgentNote: trailing punctuation trimming still reconstructs the ori
   const original = "See https://example.com/a?b=1(x), (y). end.";
   const segments = fb.linkifyAgentNote(original);
   assert.equal(segments.map((s) => s.value).join(""), original);
+});
+
+// ----- issue #11208 review panel layout -----------------------------------
+test("[if] no stored pos [then] default sits left of thumbs not viewport-centered", () => {
+  const viewport = { w: 1280, h: 800 };
+  const size = fb.defaultPanelSize(viewport);
+  const anchor = { thumbsLeft: 645, top: 34 };
+  const pos = fb.defaultPanelPos(anchor, size, viewport);
+  assert.ok(fb.panelOpensLeftOfThumbs(pos, anchor));
+  const centered = Math.round(viewport.w / 2 - size.w / 2);
+  assert.notEqual(pos.x, centered, "centered default regressed");
+});
+
+test("[if] first open width [then] half viewport not legacy 272px", () => {
+  const size = fb.defaultPanelSize({ w: 1440, h: 900 });
+  assert.equal(size.w, 720);
+  assert.notEqual(size.w, fb.PANEL_LEGACY_FIXED_W);
+});
+
+test("[if] resize size is stored [then] parsePanelSize round-trips finite w/h", () => {
+  const raw = fb.serializePanelSize({ w: 501.2, h: 388.8 });
+  assert.deepEqual(fb.parsePanelSize(raw), { w: 501, h: 389 });
+  assert.equal(fb.parsePanelSize('{"w":272,"h":0}'), null);
+});
+
+test("[if] todo title is nowrap ellipsized [then] broken", () => {
+  const titleRule = PANEL_SOURCE.match(/\t\.fb-todo-title \{[\s\S]*?\n\t\}/)?.[0] ?? "";
+  assert.ok(titleRule.length > 0, "if .fb-todo-title rule is missing then this guard asserts nothing");
+  assert.doesNotMatch(titleRule, /white-space:\s*nowrap/);
+  assert.match(titleRule, /white-space:\s*normal/);
+});
+
+test("[if] detail lacks pre-wrap [then] numbered steps collapse", () => {
+  const detailRule = PANEL_SOURCE.slice(
+    PANEL_SOURCE.indexOf(".fb-todo-detail {"),
+    PANEL_SOURCE.indexOf("}", PANEL_SOURCE.indexOf(".fb-todo-detail {")) + 1,
+  );
+  assert.match(detailRule, /white-space:\s*pre-wrap/);
+});
+
+test("[if] resize does not persist [then] PANEL_SIZE_KEY wiring is missing", () => {
+  assert.match(PANEL_SOURCE, /PANEL_SIZE_KEY/);
+  assert.match(PANEL_SOURCE, /serializePanelSize/);
+  assert.match(PANEL_SOURCE, /_persistSize\(\)/);
+  assert.match(PANEL_SOURCE, /class="fb-panel-resize"/);
+});
+
+test("[if] placeholders match body text [then] placeholder dim styles are absent", () => {
+  assert.match(PANEL_SOURCE, /\.fb-todo-input::placeholder[\s\S]*opacity:\s*0\.55/);
+  assert.match(PANEL_SOURCE, /\.fb-general-text::placeholder[\s\S]*opacity:\s*0\.55/);
+});
+
+test("[if] panel lacks rainbow border [then] animated gradient hook is missing", () => {
+  assert.match(PANEL_SOURCE, /@keyframes fb-panel-rainbow/);
+  assert.match(PANEL_SOURCE, /animation:\s*fb-panel-rainbow/);
+});
+
+test("TopBar marks the thumbs anchor used for first-open panel placement", () => {
+  const topbar = readFileSync(
+    fileURLToPath(new URL("../../src/lib/components/rb/TopBar.svelte", import.meta.url)),
+    "utf8",
+  );
+  assert.match(topbar, /data-feedback-thumbs-anchor/);
 });

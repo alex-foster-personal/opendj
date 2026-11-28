@@ -159,6 +159,7 @@ test('buildDeckChannelGraph seeds per-deck cue gain from cue_enabled', async () 
 	};
 	let deck1Cue = null;
 	graph.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState,
 		masterGain: ctx.createGain(),

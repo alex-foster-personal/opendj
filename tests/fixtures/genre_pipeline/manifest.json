@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "why": "Real provider replies for the genre pipeline tests (GENRE-03), served by a local HTTP server so the pipeline, store and routes run on what the services returned rather than hand-written replies.",
+  "files": {
+    "deepseek_chat.json": {
+      "sha256": "b48de5bcf9b9f64503d59ca40d4359108d0e00e21f26a0a34f7de6bba0dcd954",
+      "bytes": 2393,
+      "captured": "Mon 12 Oct 2026, live Serper search and OpenRouter (JEV decisions, DeepSeek V4.1 Flash chat with reasoning off), one public track; artist, title and related names replaced with invented ones (#16217)"
+    },
+    "jev_decision.json": {
+      "sha256": "e18493a9e3d32f33aa71ffa4f4f7b7e18921094dab91f67d5d9f15f8f8aa6f44",
+      "bytes": 2944,
+      "captured": "Mon 12 Oct 2026, live Serper search and OpenRouter (JEV decisions, DeepSeek V4.1 Flash chat with reasoning off), one public track; artist, title and related names replaced with invented ones (#16217)"
+    },
+    "serper_search.json": {
+      "sha256": "6278b1b1991ee8e9b47d52cde8e759fd0b23f99e16a30efca9ce9c8fc259fcfd",
+      "bytes": 4157,
+      "captured": "Mon 12 Oct 2026, live Serper search and OpenRouter (JEV decisions, DeepSeek V4.1 Flash chat with reasoning off), one public track; artist, title and related names replaced with invented ones (#16217)"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 528581,
+  "measured_with_pr": 528880,
+  "sha": "e235eedb66",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16240 (issue 16210): Start playing wiring in the setup overlay; CI measured +299 B gzip against a 265 B noise floor. One KiB charge.",
+  "payback": "none planned"
+}

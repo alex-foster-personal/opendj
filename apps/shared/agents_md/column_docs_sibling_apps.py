@@ -405,6 +405,42 @@ SIBLING_APP_COLUMN_DOCS: dict[str, dict[str, str]] = {
             "layer's updated_at, because the table is not in SYNC_TABLES."
         ),
     },
+    "spotify_link_sync_seen": {
+        "vendor_pl_id": (
+            "Spotify's playlist id of the link (spotify_playlist_links."
+            "vendor_pl_id); part of the primary key (vendor_pl_id, spotify_uri)."
+        ),
+        "spotify_uri": "The Spotify track URI (spotify:track:...) the sync handled.",
+        "first_seen_at": "When a sync first handled it, sync_stamp canonical format.",
+    },
+    "track_sources": {
+        "stable_id": (
+            "FK -> tracks(stable_id), ON DELETE CASCADE. The library track; "
+            "part of the primary key (stable_id, service, source_id)."
+        ),
+        "service": (
+            "Where the source lives: spotify, soundcloud, beatport, bandcamp, "
+            "youtube, itunes, rekordbox or local (CHECK-constrained). Picks "
+            "the icon the Source column draws."
+        ),
+        "source_id": (
+            "The service's own id for the source playlist (a Spotify playlist "
+            "id); indexed with service by idx_track_sources_source."
+        ),
+        "source_name": "The source playlist's name as last seen; the Source cell's link text.",
+        "source_url": "The source playlist's web page, or NULL when the service has none.",
+        "matched_by": (
+            "How the track was tied to the source: isrc, artist_title (title, "
+            "artist and duration agreed) or placeholder (an unmatched Spotify "
+            "track the importer added as a pending row). An isrc row is never "
+            "downgraded."
+        ),
+        "added_at": (
+            "When the row was first written (sync_stamp canonical format); "
+            "kept on later writes, so the first source found sorts first."
+        ),
+        "updated_at": "When an import or backfill last saw this pair, same format.",
+    },
     "sync_identity_remap": {
         "loser_pk": (
             "Primary key. The content-identity duplicate's stable_id that "

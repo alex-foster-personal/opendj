@@ -91,6 +91,48 @@ export async function runTempoWrites(
 	return true;
 }
 
+/** What one key press does in the tempo edit modal: `commit` sends `raw`
+ * through the same parse and writes as a blur, `close` discards the draft. */
+export type TempoEditKeyAction =
+	{ kind: 'commit'; raw: string } | { kind: 'close' } | { kind: 'none' };
+
+/** Map a key press in the tempo edit modal to its action: Enter commits the draft, an arrow commits a nudged BPM, Escape closes with no write. */
+export function tempoEditKeyAction(
+	press: { key: string; shiftKey: boolean },
+	draft: string,
+	liveBpm: number | null
+): TempoEditKeyAction {
+	if (press.key === 'Escape') return { kind: 'close' };
+	if (press.key === 'Enter') return { kind: 'commit', raw: draft };
+	if (press.key === 'ArrowUp' || press.key === 'ArrowDown') {
+		const base = parseTempoBpmInput(draft) ?? liveBpm;
+		if (base === null) return { kind: 'none' };
+		const step = press.shiftKey ? 5 : 1;
+		return { kind: 'commit', raw: String(nudgeBpm(base, press.key === 'ArrowUp' ? step : -step)) };
+	}
+	return { kind: 'none' };
+}
+
+export type TempoDraftCommit = { kind: 'write'; writes: TempoWrite[] } | { kind: 'revert' };
+
+/** Resolve committing a typed BPM draft: the writes to send, or revert (no write, the field shows the live BPM again) when it cannot apply. */
+export function tempoDraftCommit(input: {
+	deck: DeckId;
+	raw: string;
+	baseBpm: number | null;
+	currentRange: PitchRange;
+}): TempoDraftCommit {
+	const targetBpm = parseTempoBpmInput(input.raw);
+	if (targetBpm === null || input.baseBpm === null) return { kind: 'revert' };
+	const writes = tempoWritesFromTargetBpm({
+		deck: input.deck,
+		targetBpm,
+		baseBpm: input.baseBpm,
+		currentRange: input.currentRange
+	});
+	return writes === null ? { kind: 'revert' } : { kind: 'write', writes };
+}
+
 /** A gap longer than this between taps starts a new tap run. */
 export const TAP_TEMPO_RESET_MS = 2000;
 /** Taps needed before a tapped tempo is applied (three intervals). */
@@ -115,4 +157,70 @@ export function tapTempoBpm(taps: readonly number[]): number | null {
 	const spanMs = recent[recent.length - 1] - recent[0];
 	if (!(spanMs > 0)) return null;
 	return (60000 * (recent.length - 1)) / spanMs;
+}
+
+/** Issue #10118: the tempo a tap run stores as the track's grid BPM. Rounded
+ * to 0.01 BPM, then snapped to the nearest 0.5 BPM when within 0.03 of one:
+ * DJ tempos are usually whole or half numbers, so this mimics how a tap
+ * readout settles. Compared in hundredths so float noise never decides. */
+export function snapTappedBpm(bpm: number): number {
+	if (!Number.isFinite(bpm)) throw new RangeError(`tapped bpm must be finite, got ${bpm}`);
+	const hundredths = Math.round(bpm * 100);
+	const nearestHalf = Math.round(hundredths / 50) * 50;
+	return (Math.abs(hundredths - nearestHalf) <= 3 ? nearestHalf : hundredths) / 100;
+}
+
+/** What "Write to grid" needs from the page: the grid PUT (rejects with the
+ * route's reason), the deck tempo reset to 0 percent, and the grid re-read. */
+export type TapToGridPorts = {
+	putGridBpm: (bpm: number) => Promise<unknown>;
+	resetTempo: () => Promise<{ ok: boolean }>;
+	refresh: () => Promise<unknown>;
+};
+
+export type TapToGridResult =
+	| { kind: 'written'; bpm: number }
+	| { kind: 'grid_refused'; reason: string }
+	| { kind: 'tempo_reset_refused'; bpm: number };
+
+/** Issue #10118 (rekordbox grid edit TAP): store the snapped tapped BPM as the
+ * track's grid BPM, then reset the deck to 0 percent so it plays at that grid
+ * tempo. A refused grid write sends no tempo write; a refused reset leaves the
+ * stored grid (the user's intent; undo exists) and says so. */
+export async function writeTappedBpmToGrid(
+	tappedBpm: number,
+	ports: TapToGridPorts
+): Promise<TapToGridResult> {
+	const bpm = snapTappedBpm(tappedBpm);
+	try {
+		await ports.putGridBpm(bpm);
+	} catch (error) {
+		return { kind: 'grid_refused', reason: _refusalReason(error) };
+	}
+	const reset = await ports.resetTempo();
+	await ports.refresh();
+	return reset.ok ? { kind: 'written', bpm } : { kind: 'tempo_reset_refused', bpm };
+}
+
+/** The route's refusal as `CODE: message` (an ApiError carries `code`), else the message. */
+function _refusalReason(error: unknown): string {
+	if (!(error instanceof Error)) return String(error);
+	const code = (error as Error & { code?: unknown }).code;
+	return typeof code === 'string' && code !== '' ? `${code}: ${error.message}` : error.message;
+}
+
+/** The tap panel's status line for one Write to grid result. */
+export function tapToGridStatus(result: TapToGridResult): string {
+	switch (result.kind) {
+		case 'written':
+			return `Grid set to ${result.bpm.toFixed(2)} BPM; the deck plays at it (0 percent)`;
+		case 'grid_refused':
+			return `Grid not written: ${result.reason}`;
+		case 'tempo_reset_refused':
+			return `Grid set to ${result.bpm.toFixed(2)} BPM, but the tempo reset was refused`;
+		default: {
+			const _exhaustive: never = result;
+			throw new Error(`Unhandled tap-to-grid result: ${JSON.stringify(_exhaustive)}`);
+		}
+	}
 }

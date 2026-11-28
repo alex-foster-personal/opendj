@@ -18,10 +18,13 @@ import pytest
 
 from tests.health_lights.test_ahead_analysis_live_engine import (
     _answers_health,
+    _live_engine_timeout_probe,
     _logged_boot_id,
     _lost_port_race,
     _own_job,
+    _python_worker_pids,
     _SpawnedEngine,
+    _wait_for,
 )
 
 pytestmark = pytest.mark.requirement("NATIVE-25")
@@ -198,3 +201,147 @@ def test_a_job_404_names_the_responding_server(tmp_path: Path) -> None:
         sleeper.terminate()
         sleeper.wait(timeout=10)
         server.shutdown()
+
+
+def test_wait_for_timeout_uses_structured_probe_not_none() -> None:
+    """[if] a 360 s wait expires [then] last probe is structured, not None, [else stop]."""
+
+    def probe() -> None:
+        return None
+
+    snapshot = {
+        "engine_poll": None,
+        "coverage_state": "paused_playing",
+        "queue": [],
+        "child_pids": [],
+    }
+
+    with pytest.raises(AssertionError, match="last probe:") as exc_info:
+        _wait_for("probe", 0.05, probe, sleep_s=0.01, timeout_probe=lambda: snapshot)
+    message = str(exc_info.value)
+    assert "last probe: None" not in message
+    assert "coverage_state" in message
+    assert "engine_poll" in message
+    assert "child_pids" in message
+
+
+def test_wait_for_success_skips_timeout_probe() -> None:
+    """[if] the wait succeeds within budget [then] timeout_probe is not called, [else stop]."""
+    calls: list[str] = []
+
+    def probe() -> str:
+        return "ok"
+
+    _wait_for(
+        "probe",
+        1.0,
+        probe,
+        sleep_s=0.01,
+        timeout_probe=lambda: calls.append("nope") or {},
+    )
+    assert calls == []
+
+
+def test_timeout_probe_names_worker_pid_and_log_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a forked python worker is still alive [then] failure names pid and log tail, [else stop]."""
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    log_path = tmp_path / "engine.log"
+    log_path.write_text(("x" * 2500) + "tail-marker", encoding="utf-8")
+    spawned = _SpawnedEngine(
+        origin="http://127.0.0.1:1",
+        proc=parent,
+        log_path=log_path,
+        port=1,
+    )
+    monkeypatch.setattr(
+        "tests.health_lights.test_ahead_analysis_live_engine._http",
+        lambda *_a, **_k: {"state": "idle"},
+    )
+    monkeypatch.setattr(
+        "tests.health_lights.test_ahead_analysis_live_engine._python_worker_pids",
+        lambda _pid: [worker.pid],
+    )
+    try:
+        probe = _live_engine_timeout_probe(
+            spawned,
+            base="http://127.0.0.1:1/api/v1",
+            db=tmp_path / "missing.db",
+            next_up="next-1",
+        )
+        assert probe["child_pids"] == [worker.pid]
+        assert "engine_log_tail" in probe
+        assert "tail-marker" in probe["engine_log_tail"]
+    finally:
+        worker.terminate()
+        worker.wait(timeout=10)
+        parent.terminate()
+        parent.wait(timeout=10)
+
+
+def test_timeout_probe_includes_while_playing_beatgrid_last_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] last_job is while_playing beatgrid for next-up [then] dump includes it, [else stop]."""
+    job = {
+        "lane": "beatgrid",
+        "while_playing": True,
+        "ids": ["next-1"],
+        "errors": {},
+    }
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    log_path = tmp_path / "engine.log"
+    log_path.write_text("", encoding="utf-8")
+    spawned = _SpawnedEngine(
+        origin="http://127.0.0.1:1",
+        proc=sleeper,
+        log_path=log_path,
+        port=1,
+    )
+    monkeypatch.setattr(
+        "tests.health_lights.test_ahead_analysis_live_engine._http",
+        lambda *_a, **_k: {"state": "paused_playing", "last_job": job},
+    )
+    monkeypatch.setattr(
+        "tests.health_lights.test_ahead_analysis_live_engine._python_worker_pids",
+        lambda _pid: [],
+    )
+    try:
+        probe = _live_engine_timeout_probe(
+            spawned,
+            base="http://127.0.0.1:1/api/v1",
+            db=tmp_path / "missing.db",
+            next_up="next-1",
+        )
+        assert probe.get("last_job") == job
+        assert probe["coverage_state"] == "paused_playing"
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=10)
+
+
+def test_python_worker_pids_lists_live_python_descendants() -> None:
+    """[if] a live python grandchild exists [then] _python_worker_pids names it, [else stop]."""
+    marker = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import subprocess, sys, time\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                "print(child.pid, flush=True)\n"
+                "time.sleep(60)\n"
+            ),
+        ],
+        text=True,
+        stdout=subprocess.PIPE,
+    )
+    assert marker.stdout is not None
+    child_line = marker.stdout.readline().strip()
+    child_pid = int(child_line)
+    try:
+        live = _python_worker_pids(marker.pid)
+        assert child_pid in live
+    finally:
+        marker.terminate()
+        marker.wait(timeout=10)

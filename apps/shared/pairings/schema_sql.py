@@ -220,47 +220,50 @@ def ensure_phase08_tables(conn: sqlite3.Connection) -> None:
         raise
 
 
-def _assert_capture_table_shapes(conn: sqlite3.Connection) -> None:
-    for table_name, required_columns in _CAPTURE_REQUIRED_COLUMNS.items():
-        row = conn.execute(
-            "SELECT type FROM sqlite_master WHERE name = ?", (table_name,)
-        ).fetchone()
-        if row is None or row[0] != "table":
+def _validate_capture_table(
+    conn: sqlite3.Connection,
+    table_name: str,
+    required_columns: frozenset[str],
+    *,
+    require_present: bool,
+) -> None:
+    row = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = ?", (table_name,)
+    ).fetchone()
+    if row is None:
+        if require_present:
             raise RuntimeError(
                 f"pairing capture schema requires table {table_name!r}, found {row!r}"
             )
-        actual_columns = {
-            column[1] for column in conn.execute(f"PRAGMA table_info({table_name})")
-        }
-        missing_columns = sorted(required_columns - actual_columns)
-        if missing_columns:
-            raise RuntimeError(
-                f"pairing capture table {table_name!r} missing required columns: "
-                f"{', '.join(missing_columns)}"
-            )
+        return
+    if row[0] != "table":
+        raise RuntimeError(
+            f"pairing capture schema requires table {table_name!r}, found {row!r}"
+        )
+    actual_columns = {
+        column[1] for column in conn.execute(f"PRAGMA table_info({table_name})")
+    }
+    missing_columns = sorted(required_columns - actual_columns)
+    if missing_columns:
+        raise RuntimeError(
+            f"pairing capture table {table_name!r} missing required columns: "
+            f"{', '.join(missing_columns)}"
+        )
+
+
+def _assert_capture_table_shapes(conn: sqlite3.Connection) -> None:
+    for table_name, required_columns in _CAPTURE_REQUIRED_COLUMNS.items():
+        _validate_capture_table(
+            conn, table_name, required_columns, require_present=True
+        )
 
 
 def _assert_existing_capture_table_shapes(conn: sqlite3.Connection) -> None:
     """Fail before index DDL can mask an incompatible live table."""
     for table_name, required_columns in _CAPTURE_REQUIRED_COLUMNS.items():
-        row = conn.execute(
-            "SELECT type FROM sqlite_master WHERE name = ?", (table_name,)
-        ).fetchone()
-        if row is None:
-            continue
-        if row[0] != "table":
-            raise RuntimeError(
-                f"pairing capture schema requires table {table_name!r}, found {row!r}"
-            )
-        actual_columns = {
-            column[1] for column in conn.execute(f"PRAGMA table_info({table_name})")
-        }
-        missing_columns = sorted(required_columns - actual_columns)
-        if missing_columns:
-            raise RuntimeError(
-                f"pairing capture table {table_name!r} missing required columns: "
-                f"{', '.join(missing_columns)}"
-            )
+        _validate_capture_table(
+            conn, table_name, required_columns, require_present=False
+        )
 
 
 def apply_pairing_capture_migrations(conn: sqlite3.Connection) -> int:

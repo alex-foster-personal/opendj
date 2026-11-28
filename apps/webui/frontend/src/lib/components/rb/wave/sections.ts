@@ -8,10 +8,11 @@
  *   1. `sectionSpans(phrases)` turns an `/anlz` phrases array into display
  *      spans (label text, color family, ambient flag). It runs ONCE per
  *      phrases array identity (WeakMap memo), never per frame.
- *   2. `drawSectionBands(...)` paints those spans. It runs inside the
- *      wavestack rAF loop, so it allocates nothing: no arrays, objects,
- *      closures or strings per frame, and it visits only the visible spans
- *      (binary search to the first one, stop past the right edge).
+ *   2. `drawSectionBands(...)` paints those spans per `sections_main_style`
+ *      (M1 tint, M2 off, M3 lines, M4 base). It runs inside the wavestack
+ *      rAF loop, so it allocates nothing: no arrays, objects, closures or
+ *      strings per frame, and it visits only the visible spans (binary search
+ *      to the first one, stop past the right edge).
  *
  * Rendering honesty: a band paints only for a section the analysis actually
  * returned. An unknown PSSI kind/mood or an unrecognized own label renders
@@ -19,6 +20,7 @@
  * guessed name.
  */
 import type { AnlzPhrase } from '$lib/rb/anlz-types';
+import type { SectionsMainStyle } from '$lib/rb/section-overlay-prefs';
 
 // ------------------------------------------------------------- families
 
@@ -26,6 +28,8 @@ import type { AnlzPhrase } from '$lib/rb/anlz-types';
 // imports statically for every palette read; this module itself loads lazily
 // (sections-lazy.svelte.ts) so it stays out of the "/" first-paint bundle.
 import type { SectionFamily, SectionPalette } from './section-palette';
+import { type SectionSpan } from './section-span';
+export type { SectionRecolorCtx, SectionSpan } from './section-span';
 export { SECTION_FAMILIES, readSectionPalette } from './section-palette';
 export type { SectionFamily, SectionPalette } from './section-palette';
 
@@ -35,7 +39,7 @@ export type { SectionFamily, SectionPalette } from './section-palette';
  * to DJ vocabulary (intro, buildup, drop, breakdown, cooldown, outro); the
  * rekordbox PSSI names (below) reduce to their first word (Up, Down,
  * Verse 3, ...). The mood-1 mapping follows
- * (private path)
+ * private-path-redacted
  * "Mapping label vocabularies onto rekordbox PSSI": Up -> buildup,
  * Down -> breakdown/cooldown, Chorus -> drop.
  */
@@ -78,7 +82,7 @@ export const PSSI_MOOD_LOW = 3;
 // Phrase kind ids per mood, verified against Deep-Symmetry crate-digger
 // src/main/kaitai/rekordbox_anlz.ksy enums mood_high_phrase /
 // mood_mid_phrase / mood_low_phrase (fetched Wed 30 Sep 2026) and
-// (private path)
+// private-path-redacted
 // Table "Moods and phrase labels". pyrekordbox 0.4.4 (anlz/structs.py
 // SongStructureEntry) parses `kind` as a bare Int16ub and carries no name
 // table of its own. Low mood has three ids each that rekordbox displays as
@@ -133,21 +137,6 @@ export function pssiPhraseName(mood: number, kind: number): string | null {
 }
 
 // ------------------------------------------------------- display spans
-
-/** One section ready to paint. Built once per phrases array. */
-export interface SectionSpan {
-	start_s: number;
-	end_s: number;
-	/** Display text, e.g. "Drop", "Verse 2", "Phrase 4". */
-	label: string;
-	family: SectionFamily;
-	/** Own-section ambient intro/outro: painted lighter and hatched. */
-	ambient: boolean;
-	/** Label width in px at SECTION_LABEL_FONT; -1 until first measured.
-	 * Cached here so the rAF loop calls measureText once per span, not
-	 * once per frame. */
-	labelWidthPx: number;
-}
 
 function _displayLabel(raw: string): string {
 	const text = raw.trim().replace(/_/g, ' ');
@@ -298,10 +287,12 @@ export function drawSectionBands(
 	w: number,
 	h: number,
 	palette: SectionPalette,
-	labelBandPx: number
+	labelBandPx: number,
+	mainStyle: SectionsMainStyle = 'm1_tint'
 ): void {
 	const n = spans.length;
 	if (n === 0 || !(pxPerS > 0) || w <= 0 || h <= 0) return;
+	if (mainStyle === 'm2_recolor') return;
 	const tRight = tLeft + w / pxPerS;
 	for (let i = _firstVisible(spans, tLeft); i < n; i++) {
 		const span = spans[i];
@@ -313,6 +304,21 @@ export function drawSectionBands(
 		const right = Math.min(w, x1);
 		if (right - left < 0.5) continue;
 		const color = palette[span.family];
+		if (mainStyle === 'm3_lines') {
+			if (x0 >= 0) {
+				ctx.globalAlpha = SECTION_EDGE_ALPHA;
+				ctx.fillStyle = color;
+				ctx.fillRect(x0, 0, 3, h);
+			}
+			continue;
+		}
+		if (mainStyle === 'm4_base') {
+			ctx.globalAlpha = span.ambient ? SECTION_AMBIENT_FILL_ALPHA : 1;
+			ctx.fillStyle = color;
+			ctx.fillRect(left, h - 4, right - left, 4);
+			continue;
+		}
+		// M1: tinted bands (default).
 		ctx.fillStyle = color;
 		ctx.globalAlpha = span.ambient ? SECTION_AMBIENT_FILL_ALPHA : SECTION_FILL_ALPHA;
 		ctx.fillRect(left, 0, right - left, h);
@@ -339,6 +345,12 @@ export function drawSectionBands(
  * wavestack's CSS-px band image, which the DPR transform would blur):
  * O(visible sections), no allocation, measureText once per span ever.
  */
+function _abbrevLabel(span: SectionSpan): string {
+	const word = span.label.trim().split(/[\s_]+/)[0] ?? '';
+	const base = word.slice(0, 2).toUpperCase();
+	return span.ambient ? `${base}?` : base;
+}
+
 export function drawSectionLabels(
 	ctx: CanvasRenderingContext2D,
 	spans: readonly SectionSpan[],
@@ -346,14 +358,54 @@ export function drawSectionLabels(
 	pxPerS: number,
 	w: number,
 	palette: SectionPalette,
-	labelBandPx: number
+	labelBandPx: number,
+	mainStyle: SectionsMainStyle = 'm1_tint',
+	h = 0
 ): void {
 	const n = spans.length;
-	if (n === 0 || !(pxPerS > 0) || w <= 0 || labelBandPx <= 0) return;
+	if (n === 0 || !(pxPerS > 0) || w <= 0) return;
 	const tRight = tLeft + w / pxPerS;
 	ctx.font = SECTION_LABEL_FONT;
 	ctx.textBaseline = 'alphabetic';
 	ctx.globalAlpha = _LABEL_ALPHA;
+	if (mainStyle === 'm3_lines') {
+		if (labelBandPx <= 0) {
+			ctx.globalAlpha = 1;
+			return;
+		}
+		for (let i = _firstVisible(spans, tLeft); i < n; i++) {
+			const span = spans[i];
+			if (span.start_s >= tRight) break;
+			const x0 = (span.start_s - tLeft) * pxPerS;
+			if (x0 < 0) continue;
+			const color = palette[span.family];
+			ctx.fillStyle = color;
+			ctx.fillText(_abbrevLabel(span), x0 + 2, labelBandPx - 2);
+		}
+		ctx.globalAlpha = 1;
+		return;
+	}
+	if (mainStyle === 'm4_base') {
+		if (!(h > 0)) {
+			ctx.globalAlpha = 1;
+			return;
+		}
+		for (let i = _firstVisible(spans, tLeft); i < n; i++) {
+			const span = spans[i];
+			if (span.start_s >= tRight) break;
+			const x1 = (span.end_s - tLeft) * pxPerS;
+			if (x1 <= 0) continue;
+			const left = Math.max(0, (span.start_s - tLeft) * pxPerS);
+			_label(ctx, span, left + _LABEL_PAD_PX, Math.min(w, x1), h, palette.text);
+		}
+		ctx.globalAlpha = 1;
+		return;
+	}
+	// M1/M2: top marker strip labels.
+	if (labelBandPx <= 0) {
+		ctx.globalAlpha = 1;
+		return;
+	}
 	for (let i = _firstVisible(spans, tLeft); i < n; i++) {
 		const span = spans[i];
 		if (span.start_s >= tRight) break;

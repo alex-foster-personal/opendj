@@ -1,0 +1,1184 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "dj-tech-i-mix-reload",
+ "display_name": "2-deck USB MIDI controller",
+ "units": "mm",
+ "panel": {
+  "w": 360.0,
+  "d": 255.0
+ },
+ "device_map": "DJ_TECH_I_MIX_RELOAD_MAP",
+ "sources": {
+  "panel_size": "DJ-Tech i-Mix Reload user manual, English SPECIFICATION, page 2: DIMENSION 360 (W) x 255 (D) x 64.5 (H) mm",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/dj-tech-i-mix-reload.ts (user manual MIDI MAP hex table)",
+  "positions": "measured trace of the manual MIDI MAP top-panel drawing, normalised for the renderer; reference: devices/dj-tech-i-mix-reload/panel.reference.json (ADR-0137)"
+ },
+ "out_of_scope": [
+  "SHIFT layer: the MIDI MAP prints no shifted rows, so every shift_midi is null",
+  "jog CCW, touch and touch-off pulses: each platter carries its CW pulse note",
+  "CENTER detent CCs: each fader and EQ knob carries its main CC",
+  "KEY23 and KEY27: the chart prints 0x12 for both, so both are drawn unwired",
+  "KEY44 (deck 2 SET) and KEY45 (deck 2 platter touch): no hex row on the chart",
+  "POWER LED and the rear connector panel: no performance input"
+ ],
+ "controls": [
+  {
+   "id": "d1-key-lock",
+   "fig": "KEY37",
+   "type": "button",
+   "label": "KEY LOCK",
+   "does": "Key lock on or off (deck 1)",
+   "x": 12.0,
+   "y": 13.5,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-set",
+   "fig": "KEY38",
+   "type": "button",
+   "label": "SET",
+   "does": "SET key (deck 1)",
+   "x": 36.0,
+   "y": 55.0,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-point-1",
+   "fig": "KEY5",
+   "type": "button",
+   "label": "1",
+   "does": "Numbered key 1 (deck 1)",
+   "x": 59.0,
+   "y": 55.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-point-2",
+   "fig": "KEY6",
+   "type": "button",
+   "label": "2",
+   "does": "Numbered key 2 (deck 1)",
+   "x": 84.0,
+   "y": 55.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-point-3",
+   "fig": "KEY7",
+   "type": "button",
+   "label": "3",
+   "does": "Numbered key 3 (deck 1)",
+   "x": 108.5,
+   "y": 55.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 20
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-loop",
+   "fig": "KEY8",
+   "type": "button",
+   "label": "LOOP",
+   "does": "Loop key (deck 1)",
+   "x": 34.0,
+   "y": 75.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-loop-size-down",
+   "fig": "KEY9",
+   "type": "button",
+   "label": "LOOP SIZE -",
+   "does": "Shorter loop size (deck 1)",
+   "x": 59.0,
+   "y": 75.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-loop-size-up",
+   "fig": "KEY10",
+   "type": "button",
+   "label": "LOOP SIZE +",
+   "does": "Longer loop size (deck 1)",
+   "x": 84.0,
+   "y": 75.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-reloop",
+   "fig": "KEY11",
+   "type": "button",
+   "label": "RELOOPER",
+   "does": "Reloop key (deck 1)",
+   "x": 108.5,
+   "y": 75.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 19
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-search",
+   "fig": "KEY12",
+   "type": "button",
+   "label": "SEARCH",
+   "does": "Search mode for the jog (deck 1)",
+   "x": 108.5,
+   "y": 95.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 12
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-downbeat",
+   "fig": "KEY16",
+   "type": "button",
+   "label": "DOWNBEAT",
+   "does": "Downbeat key (deck 1)",
+   "x": 115.5,
+   "y": 217.0,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 23
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync",
+   "fig": "KEY13",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat sync on or off (deck 1)",
+   "x": 27.5,
+   "y": 229.5,
+   "w": 23.0,
+   "h": 17.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "KEY14",
+   "type": "button",
+   "label": "CUE",
+   "does": "Cue: set and return to the cue point (deck 1)",
+   "x": 56.0,
+   "y": 229.5,
+   "w": 24.0,
+   "h": 17.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 11
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-play",
+   "fig": "KEY15",
+   "type": "button",
+   "label": "PLAY / PAUSE",
+   "does": "Play or pause (deck 1)",
+   "x": 85.5,
+   "y": 229.5,
+   "w": 23.0,
+   "h": 17.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch",
+   "fig": "VR5",
+   "type": "fader",
+   "label": "PITCH",
+   "does": "Tempo fader (deck 1)",
+   "x": 11.0,
+   "y": 34.0,
+   "w": 16.0,
+   "h": 68.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 69
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-jog",
+   "fig": "ENC2 / KEY39",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Platter: nudge the tempo while playing (deck 1)",
+   "x": 5.5,
+   "y": 99.5,
+   "w": 125.0,
+   "h": 126.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 96
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-key-lock",
+   "fig": "KEY41",
+   "type": "button",
+   "label": "KEY LOCK",
+   "does": "Key lock on or off (deck 2)",
+   "x": 334.0,
+   "y": 13.5,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 40
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-set",
+   "fig": "KEY44",
+   "type": "button",
+   "label": "SET",
+   "does": "SET key (deck 2)",
+   "x": 235.0,
+   "y": 55.0,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": null,
+   "shift_midi": null
+  },
+  {
+   "id": "d2-point-1",
+   "fig": "KEY25",
+   "type": "button",
+   "label": "1",
+   "does": "Numbered key 1 (deck 2)",
+   "x": 258.0,
+   "y": 55.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 32
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-point-2",
+   "fig": "KEY26",
+   "type": "button",
+   "label": "2",
+   "does": "Numbered key 2 (deck 2)",
+   "x": 283.0,
+   "y": 55.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-point-3",
+   "fig": "KEY27",
+   "type": "button",
+   "label": "3",
+   "does": "Numbered key 3 (deck 2)",
+   "x": 307.5,
+   "y": 55.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": null,
+   "shift_midi": null
+  },
+  {
+   "id": "d2-loop",
+   "fig": "KEY28",
+   "type": "button",
+   "label": "LOOP",
+   "does": "Loop key (deck 2)",
+   "x": 233.0,
+   "y": 75.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 25
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-loop-size-down",
+   "fig": "KEY29",
+   "type": "button",
+   "label": "LOOP SIZE -",
+   "does": "Shorter loop size (deck 2)",
+   "x": 258.0,
+   "y": 75.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 31
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-loop-size-up",
+   "fig": "KEY30",
+   "type": "button",
+   "label": "LOOP SIZE +",
+   "does": "Longer loop size (deck 2)",
+   "x": 283.0,
+   "y": 75.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-reloop",
+   "fig": "KEY31",
+   "type": "button",
+   "label": "RELOOPER",
+   "does": "Reloop key (deck 2)",
+   "x": 307.5,
+   "y": 75.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 43
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-search",
+   "fig": "KEY32",
+   "type": "button",
+   "label": "SEARCH",
+   "does": "Search mode for the jog (deck 2)",
+   "x": 233.0,
+   "y": 95.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 42
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-downbeat",
+   "fig": "KEY33",
+   "type": "button",
+   "label": "DOWNBEAT",
+   "does": "Downbeat key (deck 2)",
+   "x": 231.0,
+   "y": 217.0,
+   "w": 13.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 29
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync",
+   "fig": "KEY34",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat sync on or off (deck 2)",
+   "x": 251.0,
+   "y": 229.5,
+   "w": 24.0,
+   "h": 17.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 35
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "KEY35",
+   "type": "button",
+   "label": "CUE",
+   "does": "Cue: set and return to the cue point (deck 2)",
+   "x": 280.0,
+   "y": 229.5,
+   "w": 24.0,
+   "h": 17.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 41
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play",
+   "fig": "KEY36",
+   "type": "button",
+   "label": "PLAY / PAUSE",
+   "does": "Play or pause (deck 2)",
+   "x": 309.0,
+   "y": 229.5,
+   "w": 24.0,
+   "h": 17.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 47
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch",
+   "fig": "VR19",
+   "type": "fader",
+   "label": "PITCH",
+   "does": "Tempo fader (deck 2)",
+   "x": 333.0,
+   "y": 34.0,
+   "w": 16.0,
+   "h": 68.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 75
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-jog",
+   "fig": "ENC3 / KEY45",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Platter: nudge the tempo while playing (deck 2)",
+   "x": 229.5,
+   "y": 99.5,
+   "w": 125.0,
+   "h": 126.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 98
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-x",
+   "fig": "VR1",
+   "type": "knob",
+   "label": "FX X",
+   "does": "Deck A effect X (drives the channel filter)",
+   "x": 37.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 68
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-y",
+   "fig": "VR2",
+   "type": "knob",
+   "label": "FX Y",
+   "does": "Deck A effect Y",
+   "x": 62.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 64
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-x",
+   "fig": "VR3",
+   "type": "knob",
+   "label": "FX X",
+   "does": "Deck B effect X (drives the channel filter)",
+   "x": 87.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 70
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-y",
+   "fig": "VR4",
+   "type": "knob",
+   "label": "FX Y",
+   "does": "Deck B effect Y",
+   "x": 112.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 76
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-down",
+   "fig": "KEY1",
+   "type": "button",
+   "label": "FX DOWN",
+   "does": "Previous deck A effect",
+   "x": 34.0,
+   "y": 34.5,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-up",
+   "fig": "KEY2",
+   "type": "button",
+   "label": "FX UP",
+   "does": "Next deck A effect",
+   "x": 59.0,
+   "y": 34.5,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-down",
+   "fig": "KEY3",
+   "type": "button",
+   "label": "FX DOWN",
+   "does": "Previous deck B effect",
+   "x": 84.0,
+   "y": 34.5,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-up",
+   "fig": "KEY4",
+   "type": "button",
+   "label": "FX UP",
+   "does": "Next deck B effect",
+   "x": 108.5,
+   "y": 34.5,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 22
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-gain",
+   "fig": "VR6",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "Channel gain (channel 1)",
+   "x": 146.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 71
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-pfl",
+   "fig": "KEY17",
+   "type": "button",
+   "label": "PFL",
+   "does": "Headphone cue for this channel (channel 1)",
+   "x": 162.5,
+   "y": 12.5,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 21
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-high",
+   "fig": "VR8",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "High EQ (channel 1)",
+   "x": 146.5,
+   "y": 39.0,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 78
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-high-kill",
+   "fig": "KEY19",
+   "type": "button",
+   "label": "HIGH KILL",
+   "does": "Kill the high band (channel 1)",
+   "x": 162.5,
+   "y": 37.5,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 28
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-mid",
+   "fig": "VR10",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid EQ (channel 1)",
+   "x": 146.5,
+   "y": 64.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 79
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-mid-kill",
+   "fig": "KEY21",
+   "type": "button",
+   "label": "MID KILL",
+   "does": "Kill the mid band (channel 1)",
+   "x": 162.5,
+   "y": 63.0,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 24
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-low",
+   "fig": "VR12",
+   "type": "knob",
+   "label": "LOW",
+   "does": "Low EQ (channel 1)",
+   "x": 146.5,
+   "y": 89.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 77
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-low-kill",
+   "fig": "KEY23",
+   "type": "button",
+   "label": "LOW KILL",
+   "does": "Kill the low band (channel 1)",
+   "x": 162.5,
+   "y": 88.0,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": null,
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-fader",
+   "fig": "VR14",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Channel volume (channel 1)",
+   "x": 146.5,
+   "y": 125.5,
+   "w": 22.0,
+   "h": 74.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 67
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-gain",
+   "fig": "VR7",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "Channel gain (channel 2)",
+   "x": 202.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 81
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-pfl",
+   "fig": "KEY18",
+   "type": "button",
+   "label": "PFL",
+   "does": "Headphone cue for this channel (channel 2)",
+   "x": 181.5,
+   "y": 12.5,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 27
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-high",
+   "fig": "VR9",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "High EQ (channel 2)",
+   "x": 202.5,
+   "y": 39.0,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 80
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-high-kill",
+   "fig": "KEY20",
+   "type": "button",
+   "label": "HIGH KILL",
+   "does": "Kill the high band (channel 2)",
+   "x": 181.5,
+   "y": 37.5,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-mid",
+   "fig": "VR11",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid EQ (channel 2)",
+   "x": 202.5,
+   "y": 64.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 72
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-mid-kill",
+   "fig": "KEY22",
+   "type": "button",
+   "label": "MID KILL",
+   "does": "Kill the mid band (channel 2)",
+   "x": 181.5,
+   "y": 63.0,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 30
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-low",
+   "fig": "VR13",
+   "type": "knob",
+   "label": "LOW",
+   "does": "Low EQ (channel 2)",
+   "x": 202.5,
+   "y": 89.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 82
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-low-kill",
+   "fig": "KEY24",
+   "type": "button",
+   "label": "LOW KILL",
+   "does": "Kill the low band (channel 2)",
+   "x": 181.5,
+   "y": 88.0,
+   "w": 16.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-fader",
+   "fig": "VR15",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Channel volume (channel 2)",
+   "x": 191.5,
+   "y": 125.5,
+   "w": 22.0,
+   "h": 74.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 66
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "VR16",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend between the two decks",
+   "x": 151.0,
+   "y": 224.0,
+   "w": 58.0,
+   "h": 22.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 65
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "phones-mix",
+   "fig": "VR17",
+   "type": "knob",
+   "label": "PH MIX",
+   "does": "Blend cue and master in the headphones",
+   "x": 236.5,
+   "y": 13.5,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 74
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "phones-level",
+   "fig": "VR18",
+   "type": "knob",
+   "label": "PH VOL",
+   "does": "Headphone level",
+   "x": 236.5,
+   "y": 35.0,
+   "w": 11.0,
+   "h": 11.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 73
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browser",
+   "fig": "KEY40",
+   "type": "button",
+   "label": "BROWSER",
+   "does": "Browser key",
+   "x": 260.5,
+   "y": 13.5,
+   "w": 13.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 45
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "song-select",
+   "fig": "ENC1",
+   "type": "encoder",
+   "label": "SONG SELECT",
+   "does": "Turn to move through the library",
+   "x": 283.5,
+   "y": 10.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 100
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "load-a",
+   "fig": "KEY42",
+   "type": "button",
+   "label": "LOAD A",
+   "does": "Load the selected track on deck 1",
+   "x": 275.0,
+   "y": 34.5,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 46
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "load-b",
+   "fig": "KEY43",
+   "type": "button",
+   "label": "LOAD B",
+   "does": "Load the selected track on deck 2",
+   "x": 295.0,
+   "y": 34.5,
+   "w": 14.0,
+   "h": 12.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 26
+   },
+   "shift_midi": null
+  }
+ ]
+}

@@ -209,7 +209,7 @@ def add_track(state_conn: sqlite3.Connection):
 
 @pytest.fixture
 def write_verdicts(data_dir: Path):
-    """Factory writing ``(private path)``."""
+    """Factory writing ``private-path-redacted``."""
 
     def _write(statuses: dict[str, str]) -> Path:
         payload = {

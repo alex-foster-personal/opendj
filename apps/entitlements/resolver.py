@@ -103,7 +103,7 @@ class EntitlementProviderError(RuntimeError):
 def _runbook(raw: str) -> str:
     return (
         f"{PROVIDER_ENV}={raw!r} but no entitlement provider is implemented in "
-        "this build. Every BILL-* requirement in (private path) is "
+        "this build. Every BILL-* requirement in private-path-redacted is "
         "DEFERRED on purpose: there is no paid feature to gate, and payment "
         "plumbing built before one exists is a toll booth before a road. "
         f"RUNBOOK: unset {PROVIDER_ENV} (or set it to an empty string) to run "

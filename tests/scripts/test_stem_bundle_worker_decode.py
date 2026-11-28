@@ -152,9 +152,9 @@ def _noise(np: Any, seconds: float, rate: int = 44100) -> Any:
 @pytest.mark.requirement("STEM-57")
 @pytest.mark.requires_audio_stack
 @pytest.mark.parametrize(
-    ("source_kbps", "settings"), [(320.0, "lame_80kbps_cbr"), (256.0, "lame_64kbps_cbr"), (192.0, "lame_64kbps_cbr")]
+    ("source_kbps", "settings"), [(320.0, "lame_256kbps_cbr"), (256.0, "lame_256kbps_cbr"), (192.0, "lame_256kbps_cbr")]
 )
-def test_mp3_parts_encode_with_no_ffmpeg_and_never_exceed_the_source(
+def test_mp3_parts_encode_with_no_ffmpeg_at_the_quality_floor(
     no_ffmpeg: None, tmp_path: Path, source_kbps: float, settings: str
 ) -> None:
     """The real encode chain, with no ffmpeg anywhere, writes an MP3 part no
@@ -181,10 +181,6 @@ def test_mp3_parts_encode_with_no_ffmpeg_and_never_exceed_the_source(
     )
 
     assert out.read_bytes() == encoded
-    if source_kbps >= 256:
-        assert 4 * len(encoded) <= source_bytes, f"{len(encoded)}B part over a quarter of a {source_bytes}B source"
-    else:  # the 64 kbps floor wins over the size rule
-        assert len(encoded) <= source_bytes, f"{len(encoded)}B floor part over a {source_bytes}B source"
     info = sf.info(str(out))
     assert (info.format, info.samplerate, info.channels) == ("MP3", rate, 2)
     # Count DECODED frames: a low-rate CBR part carries no Info header, so
@@ -256,46 +252,46 @@ def _encode_against(
 @pytest.mark.requirement("STEM-57")
 @pytest.mark.requires_audio_stack
 def test_a_part_still_over_the_source_at_rung_2_steps_down_until_it_fits(no_ffmpeg: None, tmp_path: Path) -> None:
-    """A source a hair above 512 kbps (rung 1: 128 per part) whose QUARTER
-    sits between a 128 and a 112 kbps part: 128 is over the part's budget, so
-    the part is written at 112 (the STEM-8231 safety rung)."""
+    """A CD WAV source (rung 1: 320 per part) whose QUARTER sits between a
+    320 and a 256 kbps part: 320 is over the part's budget, so the part is
+    written at 256 (the safety rung, stopping at the quality floor)."""
     import numpy as np
     seconds = 3.0
-    at_128 = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "at128.mp3", cbr_kbps=128))
-    at_112 = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "at112.mp3", cbr_kbps=112))
-    source_bytes = 2 * (at_128 + at_112)
+    at_320 = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "at320.mp3", cbr_kbps=320))
+    at_256 = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "at256.mp3", cbr_kbps=256))
+    source_bytes = 2 * (at_320 + at_256)
     budget = pol.whole_set_part_budget_bytes(source_bytes)
-    assert at_112 < budget < at_128, "control: the part budget really sits between the two rungs"
+    assert at_256 < budget < at_320, "control: the part budget really sits between the two rungs"
 
-    out, encoded, settings = _encode_against(tmp_path, np, source_bytes=source_bytes, source_kbps=512.04)
+    out, encoded, settings = _encode_against(tmp_path, np, source_bytes=source_bytes, source_kbps=1411.2)
 
-    assert settings == "lame_112kbps_cbr"
-    assert len(encoded) == at_112 <= budget
+    assert settings == "lame_256kbps_cbr"
+    assert len(encoded) == at_256 <= budget
     assert out.read_bytes() == encoded
 
 
 @pytest.mark.requirement("STEM-57")
 @pytest.mark.requires_audio_stack
-def test_a_part_over_its_quarter_at_the_floor_is_kept_at_64_kbps(no_ffmpeg: None, tmp_path: Path) -> None:
-    """[if] the safety rung steps under 64 kbps or drops the part [then] broken:
-    the maintainer chose the 64 kbps floor over the size rule, so a part still over its
-    quarter at 64 is written at 64."""
+def test_a_part_over_its_quarter_at_the_floor_is_kept_at_the_quality_floor(no_ffmpeg: None, tmp_path: Path) -> None:
+    """[if] the safety rung steps under 256 kbps or drops the part [then] broken:
+    the quality floor wins over the size rule (STEM-8686), so a part
+    still over its quarter at 256 is written at 256 (rung 1 held: None)."""
     import numpy as np
     seconds = 3.0
-    at_floor = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "floor.mp3", cbr_kbps=64))
+    at_floor = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "floor.mp3", cbr_kbps=256))
     source_bytes = 4 * at_floor - 4  # each part's budget is one byte short of the floor part
 
     out, encoded, settings = _encode_against(tmp_path, np, source_bytes=source_bytes, source_kbps=320.0)
 
-    assert (len(encoded), settings) == (at_floor, "lame_64kbps_cbr")
+    assert (len(encoded), settings) == (at_floor, None)
     assert out.read_bytes() == encoded
 
 
 @pytest.mark.requirement("STEM-8231")
 @pytest.mark.requires_audio_stack
 @pytest.mark.parametrize(("part", "source_kbps", "want"), [
-    ("bass", 320.0, "lame_96kbps_cbr"),  # rung 1 is 80: lifted to the 96 kbps floor
-    ("drums", 192.0, "lame_96kbps_cbr"),  # rung 1 is the 64 floor: lifted to 96
+    ("bass", 320.0, None),  # rung 1 is the 256 quality floor, above 96: it holds
+    ("drums", 192.0, None),
     ("drums", 896.0, None),  # 224 is above 96: rung 1 holds
     ("vocals", 320.0, None),  # vocals keep 80
     ("other", 192.0, None),  # other keeps the 64 floor

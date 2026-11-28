@@ -1,10 +1,9 @@
 // requirement: TRACKIFY-13653, PERFMODE-15
 // [if] Trackify route is opened from the mode chooser [then] the listening shell renders
+// requirement: PERFMODE-16543
 // [if] a Trackify load fails [then] exactly one toast shows, the skip toast (#4036)
-//   [⛔️ if the engine's own load-failure toast for Deck 1 shows as well, or none]
-// [if] that engine toast is muted for Trackify [then] the real backend still stores
-//   exactly one deck-load report carrying deck and stage_failedAt
-//   [⛔️ if muting the toast drops the report]
+//   [⛔️ if the light player's own failure toast shows as well, or none]
+// [if] Player view is open [then] no Gig command session runs: it plays on the light player
 // [if] an ordinary (non-Trackify) load fails [then] the engine toast still shows,
 //   once, with the reason in its headline (pin a4898e22), and reports once, and
 //   its message names the error code once
@@ -102,7 +101,7 @@ async function _openTrackifyFromGig(page: import('@playwright/test').Page): Prom
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 	const picker = page.locator('details.mode-picker');
 	await picker.locator('summary[aria-label="Choose app mode"]').click();
-	await picker.locator('a.mode-card').filter({ hasText: 'Trackify' }).click();
+	await picker.locator('a.mode-card').filter({ hasText: 'Player' }).click();
 	await page.waitForURL((url) => url.pathname === '/music-player');
 	await expect(page.getByTestId('trackify-player')).toBeVisible();
 	await page.waitForFunction(() => window.musicDjToolsTrackify?.version === 1);
@@ -127,7 +126,9 @@ test('entering Trackify stamps uiPrefs app_mode to music-player', async ({ page 
 	expect(appMode).toBe('music-player');
 });
 
-test('position bar binds deck 1 duration_ms and position_ms after load', async ({ page }) => {
+test('position bar binds the light player duration_ms and position_ms after load', async ({
+	page
+}) => {
 	test.setTimeout(120_000);
 	await page.goto('/music-player?muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsTrackify?.version === 1);
@@ -141,13 +142,11 @@ test('position bar binds deck 1 duration_ms and position_ms after load', async (
 	});
 	await page.evaluate(async (stableId) => {
 		const ipc = window.musicDjToolsTrackify;
-		const perf = window.musicDjToolsPerformance;
-		if (ipc === undefined || perf === undefined)
-			throw new Error('Trackify or performance IPC missing');
+		if (ipc === undefined) throw new Error('Trackify IPC missing');
+		// PERFMODE-16543: Player starts no performance command session.
+		if (window.musicDjToolsPerformance !== undefined)
+			throw new Error('Player view must not start the Gig command session');
 		ipc.toggle_autoplay(false, true);
-		if (perf.query().decks[1].stable_id !== null) {
-			await perf.dispatch({ type: 'unload', deck: 1 });
-		}
 		await ipc.e2e_force_load?.(stableId);
 	}, goodId);
 	await expect
@@ -166,7 +165,7 @@ test('position bar binds deck 1 duration_ms and position_ms after load', async (
 		return {
 			positionMs: deck.position_ms ?? 0,
 			durationMs: deck.duration_ms ?? 0,
-			width: fill instanceof HTMLElement ? Number.parseFloat(fill.style.width) : 0
+			width: fill instanceof HTMLElement ? Number.parseFloat(fill.dataset.pct ?? '0') : 0
 		};
 	});
 	const expectedPct = Math.min(100, Math.max(0, (snapshot.positionMs / snapshot.durationMs) * 100));
@@ -175,10 +174,14 @@ test('position bar binds deck 1 duration_ms and position_ms after load', async (
 	await expect(page.locator('.trackify-player .times span').nth(1)).not.toHaveText('-:--');
 });
 
-test('unmounting Trackify stops deck 1 and tears down Trackify IPC', async ({ page }) => {
+test('unmounting Trackify tears down Trackify IPC and leaves Gig deck 1 empty', async ({
+	page
+}) => {
 	test.setTimeout(120_000);
 	await page.goto('/music-player?muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsTrackify?.version === 1);
+	// PERFMODE-16543: Player plays on the light player, not on Gig deck 1.
+	expect(await page.evaluate(() => window.musicDjToolsPerformance === undefined)).toBe(true);
 	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsTrackify === undefined);
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
@@ -200,7 +203,6 @@ test('failed load skips to the next track with a dismissible toast within 2 s', 
 		if (items.length === 0) throw new Error('fixture library has no tracks');
 		return items[0].stable_id as string;
 	});
-	const reports = _recordDeckLoadReports(page);
 	await _recordAddedToasts(page);
 	const startedAt = await page.evaluate(
 		async ({ missingId, goodId }) => {
@@ -209,10 +211,6 @@ test('failed load skips to the next track with a dismissible toast within 2 s', 
 				throw new Error('Trackify e2e hooks are unavailable');
 			}
 			ipc.toggle_autoplay(false, true);
-			const perf = window.musicDjToolsPerformance;
-			if (perf !== undefined && perf.query().decks[1].stable_id !== null) {
-				await perf.dispatch({ type: 'unload', deck: 1 });
-			}
 			ipc.e2e_prime_feed([
 				{
 					stable_id: missingId,
@@ -250,27 +248,15 @@ test('failed load skips to the next track with a dismissible toast within 2 s', 
 		1
 	);
 	expect(added[0]).toMatch(/^Trackify: skipped track/);
-	// The muted toast still owes the server its report: the only record of which
-	// stage the load died in.
-	await _waitForReportQuiescence(page, reports);
-	expect(
-		reports.deckLoad,
-		'one failed load, one deck-load report on the real backend'
-	).toHaveLength(1);
-	expect(reports.deckLoad[0].stored, 'the real backend must have stored the report').toBe(true);
-	expect(reports.deckLoad[0].context.deck).toBe(1);
-	expect(
-		Number.isFinite(reports.deckLoad[0].context.stage_failedAt),
-		JSON.stringify(reports.deckLoad[0].context)
-	).toBe(true);
+	// PERFMODE-16543: Player loads on the light player, not a Gig deck, so a failed
+	// load sends no deck-load report; the skip toast above is its one record.
 	await page.waitForFunction(
 		(goodId) => window.musicDjToolsTrackify?.query().deck.stable_id === goodId,
 		goodId,
 		{ timeout: 10_000 }
 	);
-	// Still one after the advance: nothing reports the same failure late.
-	await _waitForReportQuiescence(page, reports);
-	expect(reports.deckLoad, 'no second deck-load report arrived after the advance').toHaveLength(1);
+	const after = await _readAddedToasts(page);
+	expect(after, 'no second toast for the same failure after the advance').toHaveLength(1);
 });
 
 test('control: an ordinary failed load keeps the engine toast and reports once', async ({

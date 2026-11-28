@@ -47,7 +47,8 @@ export function splitDeckLoadStageMap(combined: Readonly<Record<string, number>>
 
 /**
  * Parse `[perf] deck-load ... stretchCreate=45 facts.audioBytes=5059178`.
- * Ms tokens land in `stagesMs`; `facts.*` tokens land in `facts`.
+ * Ms tokens land in `stagesMs`; modern `facts.*` and legacy bare fact keys
+ * land in `facts`.
  */
 export function parseDeckLoadPerfConsoleLine(text: string): {
 	stagesMs: DeckLoadStagesMs;
@@ -67,6 +68,8 @@ export function parseDeckLoadPerfConsoleLine(text: string): {
 			if (isDeckLoadStageFactKey(factKey)) {
 				facts[factKey] = value;
 			}
+		} else if (isDeckLoadStageFactKey(key)) {
+			facts[key] = value;
 		} else {
 			stagesMs[key] = value;
 		}

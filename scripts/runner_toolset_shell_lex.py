@@ -336,14 +336,21 @@ def join_literal_argv(argv: list[str]) -> str:
 
 def operand_words(args: list[str], value_options: frozenset[str] = frozenset()) -> list[str]:
     """The operands in `args`: not options or their values, redirects, redirect
-    targets, or the fd shlex splits off `2>&1`."""
+    targets, or the fd shlex splits off `2>&1`. After a first `--` every word but
+    a redirect is an operand."""
     words: list[str] = []
     idx = 0
+    options = True
     while idx < len(args):
         tok, following = args[idx], args[idx + 1] if idx + 1 < len(args) else ""
-        takes_value = tok in value_options or is_redirect(tok)
+        if options and tok == "--":
+            options = False
+            idx += 1
+            continue
+        takes_value = (options and tok in value_options) or is_redirect(tok)
         idx += 2 if takes_value else 1
-        if not (takes_value or tok.startswith("-") or (tok.isdigit() and is_redirect(following))):
+        option = options and tok.startswith("-")
+        if not (takes_value or option or (tok.isdigit() and is_redirect(following))):
             words.append(tok)
     return words
 

@@ -6,6 +6,7 @@ executes commands such as ``apply-update`` (the release channel) and
 that require Tauri plugins. The performance-page command bus is separate so
 the two pollers never steal work.
 """
+
 from __future__ import annotations
 
 import logging
@@ -36,6 +37,22 @@ SHELL_COMPLETED_RETENTION: int = 20
 APPLY_UPDATE_TYPE: str = "apply-update"
 INSTALL_LOCAL_UPDATE_TYPE: str = "install-local-update"
 _INSTALL_TYPES: frozenset[str] = frozenset({APPLY_UPDATE_TYPE, INSTALL_LOCAL_UPDATE_TYPE})
+#: Window capture (``opendj capture still|frames``): the shell's main process
+#: saves what the app window shows. Several may queue; the shell runs one at a time.
+CAPTURE_STILL_TYPE: str = "capture-still"
+CAPTURE_FRAMES_TYPE: str = "capture-frames"
+CAPTURE_TYPES: frozenset[str] = frozenset({CAPTURE_STILL_TYPE, CAPTURE_FRAMES_TYPE})
+SET_NOTES_PAD_OPEN_TYPE: str = "set-notes-pad-open"
+SET_NOTES_DARK_PAPER_TYPE: str = "set-notes-dark-paper"
+SET_NOTES_PAD_TYPES: frozenset[str] = frozenset({SET_NOTES_PAD_OPEN_TYPE, SET_NOTES_DARK_PAPER_TYPE})
+#: OJ's SoundCloud browser (SC-16798): one step in the shell-owned SoundCloud window.
+SC_BROWSER_TYPE: str = "sc-browser"
+#: Every outcome a shell may report in a command result.
+SHELL_RESULT_OUTCOMES: frozenset[str] = frozenset(
+    {"installed", "no-update", "refused", "captured", "applied", "browsed"}
+)
+#: Seconds a capture may wait for the shell to claim it.
+CAPTURE_CLAIM_TTL_S: float = 15.0
 
 
 class ShellCommandConflictError(RuntimeError):
@@ -56,13 +73,12 @@ class _PendingShellCommand:
     #: reaches it, so the in-app countdown can be cancelled. None = claim now.
     not_before_monotonic: float | None = None
     countdown_ends_at_utc: str | None = None
+    #: A capture nobody claimed by then is dropped as failed, so a capture asked
+    #: for while no app window was open never fires minutes later.
+    expires_monotonic: float | None = None
 
     def counting_down(self, now: float) -> bool:
-        return (
-            not self.claimed
-            and self.not_before_monotonic is not None
-            and now < self.not_before_monotonic
-        )
+        return not self.claimed and self.not_before_monotonic is not None and now < self.not_before_monotonic
 
 
 @dataclass
@@ -79,9 +95,7 @@ class _CompletedShellCommand:
 class _ShellCommandBroker:
     def __init__(self) -> None:
         self.pending: dict[str, _PendingShellCommand] = {}
-        self.completed: deque[_CompletedShellCommand] = deque(
-            maxlen=SHELL_COMPLETED_RETENTION
-        )
+        self.completed: deque[_CompletedShellCommand] = deque(maxlen=SHELL_COMPLETED_RETENTION)
 
     def inflight_apply_id(self) -> str | None:
         for command_id, pending in self.pending.items():
@@ -106,13 +120,9 @@ class _ShellCommandBroker:
         return command_id
 
     def enqueue_apply(self, available_version: str) -> str:
-        return self._enqueue_install(
-            {"type": APPLY_UPDATE_TYPE, "available_version": available_version}
-        )
+        return self._enqueue_install({"type": APPLY_UPDATE_TYPE, "available_version": available_version})
 
-    def enqueue_install_local(
-        self, manifest_url: str, git_sha_full: str, *, countdown_s: float
-    ) -> str:
+    def enqueue_install_local(self, manifest_url: str, git_sha_full: str, *, countdown_s: float) -> str:
         """Order the shell to install the flagged local build (INSTALL-40).
 
         ``countdown_s`` holds the order back from the shell (INSTALL-43): the
@@ -126,6 +136,70 @@ class _ShellCommandBroker:
             },
             countdown_s,
         )
+
+    def enqueue_capture(self, command: dict[str, Any]) -> str:
+        """Order the shell to capture its window; ``command`` was checked by the route."""
+        if command.get("type") not in CAPTURE_TYPES:
+            raise ValueError(f"not a capture command: {command.get('type')!r}")
+        command_id = uuid4().hex
+        self.pending[command_id] = _PendingShellCommand(
+            command=command,
+            enqueued_at_utc=utc_now_iso_ms(),
+            expires_monotonic=time.monotonic() + CAPTURE_CLAIM_TTL_S,
+        )
+        return command_id
+
+    def enqueue_set_notes_pad(self, command: dict[str, Any]) -> str:
+        """Order one typed pad mutation; an absent shell must not replay it later."""
+        if command.get("type") not in SET_NOTES_PAD_TYPES:
+            raise ValueError(f"not a set-notes pad command: {command.get('type')!r}")
+        return self._enqueue_expiring(command)
+
+    def enqueue_sc_browser(self, command: dict[str, Any]) -> str:
+        """Order one SoundCloud browser step; like a capture, an absent shell fails it, never replays it."""
+        if command.get("type") != SC_BROWSER_TYPE:
+            raise ValueError(f"not a SoundCloud browser command: {command.get('type')!r}")
+        return self._enqueue_expiring(command)
+
+    def _enqueue_expiring(self, command: dict[str, Any]) -> str:
+        command_id = uuid4().hex
+        self.pending[command_id] = _PendingShellCommand(
+            command=command,
+            enqueued_at_utc=utc_now_iso_ms(),
+            expires_monotonic=time.monotonic() + CAPTURE_CLAIM_TTL_S,
+        )
+        return command_id
+
+    def _expire_unclaimed(self, now: float) -> None:
+        for command_id, pending in list(self.pending.items()):
+            if pending.claimed or pending.expires_monotonic is None or now < pending.expires_monotonic:
+                continue
+            stamp = utc_now_iso_ms()
+            self.completed.append(
+                _CompletedShellCommand(
+                    command_id=command_id,
+                    command=pending.command,
+                    result={
+                        "status": "failed",
+                        "outcome": "refused",
+                        "error": (
+                            f"no desktop shell claimed the command within {CAPTURE_CLAIM_TTL_S:g} s; "
+                            "is the Open DJ app window open?"
+                        ),
+                    },
+                    enqueued_at_utc=pending.enqueued_at_utc,
+                    claimed_at_utc=stamp,
+                    completed_at_utc=stamp,
+                )
+            )
+            self.pending.pop(command_id)
+
+    def result_of(self, command_id: str) -> dict[str, Any] | None:
+        """The result body the shell posted, or None while pending or unknown."""
+        for record in reversed(self.completed):
+            if record.command_id == command_id:
+                return record.result
+        return None
 
     def cancel(self, command_id: str, reason: str) -> dict[str, Any]:
         """Withdraw an install still counting down (INSTALL-43).
@@ -166,6 +240,7 @@ class _ShellCommandBroker:
 
     def claim(self) -> tuple[str, dict[str, Any]] | None:
         now = time.monotonic()
+        self._expire_unclaimed(now)
         for command_id, pending in self.pending.items():
             if not pending.claimed and not pending.counting_down(now):
                 pending.claimed = True
@@ -210,6 +285,7 @@ class _ShellCommandBroker:
         return status
 
     def get_status(self, command_id: str) -> dict[str, Any] | None:
+        self._expire_unclaimed(time.monotonic())
         pending = self.pending.get(command_id)
         if pending is not None:
             remaining = (
@@ -219,6 +295,7 @@ class _ShellCommandBroker:
             )
             return {
                 "command_id": command_id,
+                "command_type": pending.command.get("type"),
                 "state": "claimed" if pending.claimed else "pending",
                 "outcome": None,
                 "error": None,
@@ -232,12 +309,11 @@ class _ShellCommandBroker:
             if record.command_id == command_id:
                 status = record.result.get("status")
                 if status not in {"succeeded", "failed"}:
-                    raise RuntimeError(
-                        f"shell command {command_id} has invalid completed status: {status!r}"
-                    )
+                    raise RuntimeError(f"shell command {command_id} has invalid completed status: {status!r}")
                 error = record.result.get("error")
                 return {
                     "command_id": command_id,
+                    "command_type": record.command.get("type"),
                     "state": status,
                     "outcome": record.result.get("outcome"),
                     "error": error if isinstance(error, str) else None,

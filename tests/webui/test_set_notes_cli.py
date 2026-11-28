@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -92,3 +93,32 @@ def test_negative_base_rev_is_rejected(data_dir: Path) -> None:
     """[if] --base-rev is negative [then] argparse exits 2, [else stop]."""
     bad = _cli(data_dir, "put", "scratch", "--body-file", "-", "--base-rev", "-1", stdin="x")
     assert bad.returncode == 2, bad.stderr
+
+
+@pytest.mark.requirement("SETNOTE-15019")
+def test_cli_concurrent_create_reports_stale_rev(data_dir: Path, tmp_path: Path) -> None:
+    """[if] two creates race at base_rev 0 [then] exit 3 carries current_rev, [else stop]."""
+    body_a = tmp_path / "a.md"
+    body_b = tmp_path / "b.md"
+    body_a.write_text("a", encoding="utf-8")
+    body_b.write_text("b", encoding="utf-8")
+
+    def _create(body_file: Path) -> subprocess.CompletedProcess[str]:
+        return _cli(
+            data_dir,
+            "put",
+            "playlist:race-cli",
+            "--body-file",
+            str(body_file),
+            "--base-rev",
+            "0",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(_create, body_a).result()
+        second = pool.submit(_create, body_b).result()
+
+    outcomes = sorted([first.returncode, second.returncode])
+    assert outcomes == [0, 3], (first.stderr, second.stderr)
+    stale = first if first.returncode == 3 else second
+    assert json.loads(stale.stderr) == {"error": "stale_rev", "current_rev": 1}

@@ -1,6 +1,6 @@
 """The ci.yml `fast` job runs the whole fast tier first, on a pool of its own, and can cancel.
 
-SMARTEST-CI round 6a ((private path)). This pins the job's SHAPE, the part a
+SMARTEST-CI round 6a (private-path-redacted). This pins the job's SHAPE, the part a
 reviewer cannot see from a green run: which pool it asks for, that it may cancel the run,
 that a thin selection or a thin ledger fails loud, and that the sharded lane is unchanged
 except for the ledger guard.
@@ -92,7 +92,7 @@ def test_fast_job_runs_only_on_the_fast_tier_dispatch_with_two_legs() -> None:
 
     Since Wed 4 Nov 2026 (ADR-NEW-fast-tier-not-on-pull-requests) the `tier: fast`
     `workflow_dispatch` is the ONLY admitted event: main-control.yml dispatches the
-    tier on main every six hours ((private path) pins the
+    tier on main every six hours (private-path-redacted pins the
     input that keeps the full lane out). On a pull request the two legs ran 20 to 29
     min each, about three quarters of all pytest seat-minutes, and gated nothing.
     """
@@ -105,7 +105,7 @@ def test_fast_job_runs_only_on_the_fast_tier_dispatch_with_two_legs() -> None:
         "github.event_name == 'workflow_dispatch' && inputs.tier == 'fast'"
     )
     assert "pull_request" not in job["if"] and "push" not in job["if"]
-    assert job["strategy"]["matrix"]["leg"] == [1, 2], "TEST-CUT round 3: two legs, was four"
+    assert job["strategy"]["matrix"]["leg"] == [1, 2, 3], "three legs since Fri 20 Nov 2026, was two"
     assert job["strategy"]["fail-fast"] is False, "legs must all report; the cancel step decides"
 
 
@@ -119,7 +119,7 @@ def test_fast_job_is_a_signal_not_a_gate_in_round_6a() -> None:
     """
     # Pull requests only: the six-hour `tier: fast` control dispatch on main
     # (main-control.yml) has nothing but this job, so there a red leg must
-    # fail the run ((private path) pins that half).
+    # fail the run (private-path-redacted pins that half).
     assert _jobs()["fast"]["continue-on-error"] == "${{ github.event_name == 'pull_request' }}"
 
 
@@ -159,7 +159,7 @@ def test_fast_job_pytest_flags_fail_loud_and_never_write_the_ledger() -> None:
         "--fast-tier-max-seconds 0.5",
         "--ledger-coverage-min 0.30 --ledger-coverage-warn 0.95",
         "--tier-min-selected 2000",
-        "--splits 2 --group ${{ matrix.leg }}",
+        "--splits 3 --group ${{ matrix.leg }}",
         "--durations-path .test_durations",
     ):
         assert flag in run, flag
@@ -184,8 +184,9 @@ def test_fast_job_ignores_match_the_shard_job() -> None:
     # playlist-switch bench (e2e.yml extended), the GUARD-8229 seam gate (needs
     # frontend node_modules; runs in ci.yml `quality` instead), NATIVE-25 live-engine
     # (fail-closed when loudness unavailable; not on fast lane). The nextest
-    # quarantine probe left with the Trunk quarantine on Wed 4 Nov 2026.
-    assert len(ignores(fast)) == 10
+    # quarantine probe left with the Trunk quarantine on Wed 4 Nov 2026. The
+    # performance HTTP parity file runs in its own lane since Thu 19 Nov 2026 (01ddffc7e3).
+    assert len(ignores(fast)) == 11
 
 
 def test_shard_job_gains_only_the_ledger_guard() -> None:

@@ -3,7 +3,7 @@ import { before, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
-// Issue #13232 ((private path), Verification).
+// Issue #13232 (private-path-redacted, Verification).
 // A shared engine process is counted once in the memory figure, and the page
 // term is added at most once: a renderer-owned term never duplicates it.
 //

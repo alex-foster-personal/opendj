@@ -1,5 +1,5 @@
 /**
- * #12602 ((private path) section 5): the typed page command path keeps
+ * #12602 (private-path-redacted section 5): the typed page command path keeps
  * who asked, so the page capture point (the control-event recorder) can tell
  * UI, agent and replay commands apart.
  *

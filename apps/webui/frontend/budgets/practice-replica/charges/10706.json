@@ -1,0 +1,9 @@
+{
+	"bytes": 7168,
+	"measured_main": 24461,
+	"measured_with_pr": 30673,
+	"sha": "24eb8271ea",
+	"date": "Tue 10 Nov 2026",
+	"reason": "PR #10706 merge-main stack growth on practice-replica.",
+	"payback": "none planned until parent stack lands and rebaseline folds charges"
+}

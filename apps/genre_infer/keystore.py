@@ -28,6 +28,8 @@ BUNDLE_ID = "com.opendj.desktop"
 KEYCHAIN_SERVICE = f"{BUNDLE_ID}.genre-keys"
 # Tests point this at a throwaway service so a developer's real keys never leak in.
 KEYCHAIN_SERVICE_ENV = "MDT_GENRE_KEYCHAIN_SERVICE"
+# Same key as genre web search (:data:`apps.genre_infer.providers.SERPER_KEY_ENV`).
+SERPER_KEY_ENV = "SERPER_API_KEY"
 SECURITY_BIN = "/usr/bin/security"
 # security(1) exits 44 when the item does not exist.
 SECURITY_NOT_FOUND = 44
@@ -92,13 +94,20 @@ def resolve(name: str, environ: Mapping[str, str] | None = None) -> str:
     return read(name) or ""
 
 
+def serper_configured(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether a Serper key is set for engine web search (genre and niche forum research)."""
+    return bool(resolve(SERPER_KEY_ENV, environ))
+
+
 __all__ = [
     "BUNDLE_ID",
     "KEYCHAIN_SERVICE",
     "KEYCHAIN_SERVICE_ENV",
     "KeystoreError",
+    "SERPER_KEY_ENV",
     "available",
     "read",
     "resolve",
+    "serper_configured",
     "write",
 ]

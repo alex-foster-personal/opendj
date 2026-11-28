@@ -19,9 +19,13 @@ import { before, test } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let shedModule;
+let gateModule;
 
 before(async () => {
 	shedModule = await loadTypeScriptModule('src/lib/rb/stem-decode-shed.ts');
+	gateModule = await loadTypeScriptModule('src/lib/rb/playing-gate.ts', {
+		viteApiBase: 'https://stem-decode-shed.example.test'
+	});
 });
 
 /** Mirrors createBackgroundDemandShed's request(id) contract for one job id. */
@@ -271,4 +275,112 @@ test('a timed-out hold leaves other decodes held and countable', async () => {
 	assert.equal(shedModule.releaseEagerStemDecodeNow(), 1, 'only the decode still held is counted');
 	assert.equal(await held, 'forced');
 	shedModule.setEagerStemDecodeShed(null);
+});
+
+// ------------------------------------------------- live-generation-off stays plumbing
+//
+// private-path-redacted, "Shed-list position" and "Implementation blockers":
+// [if] the live-generation-off toast action is rendered [then] it is more than
+//   description-only data (a handler, an extra key, mutable, or a shed job) - broken
+// [if] the toast action is invoked [then] it starts a job or changes live-stems
+//   state - broken
+// [if] a shed event names another job [then] it emits or runs a live-generation
+//   action - broken
+
+/** A real background demand shed whose transport, pressure, toasts and job the test owns. */
+function makeRealShed() {
+	const state = { playing: true, elevated: true, runs: 0, notified: [] };
+	const shed = gateModule.createBackgroundDemandShed({
+		isPlaying: () => state.playing,
+		pressureElevated: () => state.elevated,
+		readXruns: () => 0,
+		notify: (suggestion) => state.notified.push(suggestion),
+		jobs: [
+			{
+				id: 'eager-stem-decode',
+				run: async () => {
+					state.runs += 1;
+				}
+			}
+		],
+		schedule: (task) => task(),
+		record: () => {}
+	});
+	return { state, shed };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function liveGenerationOffEntry() {
+	const entries = gateModule.SHED_TOAST_SUGGESTIONS.filter(
+		(suggestion) => suggestion.action === 'live-generation-off'
+	);
+	assert.equal(entries.length, 1, 'exactly one live-generation-off suggestion is rendered');
+	return entries[0];
+}
+
+test('the live-generation-off toast entry is description-only data', () => {
+	const entry = liveGenerationOffEntry();
+	assert.deepEqual(Object.keys(entry).sort(), ['action', 'message']);
+	assert.equal(typeof entry.action, 'string');
+	assert.equal(typeof entry.message, 'string');
+	for (const value of Object.values(entry)) {
+		assert.notEqual(typeof value, 'function', 'the toast must not carry a handler');
+	}
+	assert.ok(Object.isFrozen(entry), 'a consumer could turn the suggestion into state');
+	assert.ok(Object.isFrozen(gateModule.SHED_TOAST_SUGGESTIONS));
+	assert.ok(!gateModule.BACKGROUND_SHED_JOBS.includes('live-generation-off'));
+	assert.ok(!gateModule.P0_NEVER_SHED.includes('live-generation-off'));
+});
+
+test('invoking the live-generation-off suggestion runs no job and changes no stem state', async () => {
+	const { state, shed } = makeRealShed();
+	shedModule.setEagerStemDecodeShed(shed);
+	const entry = liveGenerationOffEntry();
+	const pendingBefore = shed.pending;
+	const liveBefore = shedModule.eagerStemDecodeIsLive();
+	const suggestionsBefore = JSON.stringify(gateModule.SHED_TOAST_SUGGESTIONS);
+
+	shed.sync();
+	const delivered = state.notified.find(
+		(suggestion) => suggestion.action === 'live-generation-off'
+	);
+	assert.equal(delivered, entry, 'notify must hand over the frozen module entry itself');
+	assert.throws(() => {
+		delivered.action = 'live-generation-on';
+	}, TypeError);
+	assert.throws(() => {
+		delivered.run = () => {};
+	}, TypeError);
+
+	await flush();
+	assert.equal(state.runs, 0, 'the toast started a job');
+	assert.equal(shed.pending, pendingBefore);
+	assert.equal(shedModule.eagerStemDecodeIsLive(), liveBefore);
+	assert.equal(JSON.stringify(gateModule.SHED_TOAST_SUGGESTIONS), suggestionsBefore);
+	shedModule.setEagerStemDecodeShed(null);
+});
+
+test('a shed episode for another job never emits or runs a live-generation action', async () => {
+	const { state, shed } = makeRealShed();
+	shed.sync();
+	shed.request('eager-stem-decode');
+	shed.sync();
+	assert.equal(state.runs, 0, 'the eager-stem-decode run is owed, not dropped or run early');
+	assert.deepEqual(
+		state.notified.map((suggestion) => suggestion.action),
+		gateModule.SHED_TOAST_SUGGESTIONS.map((suggestion) => suggestion.action),
+		'one round of suggestions per episode, nothing more'
+	);
+	for (const suggestion of state.notified) {
+		assert.ok(gateModule.SHED_TOAST_SUGGESTIONS.includes(suggestion));
+	}
+	assert.throws(() => shed.request('live-generation-off'), /Unknown shed job id/);
+	assert.throws(() => shed.request('live-generation'), /Unknown shed job id/);
+
+	state.elevated = false;
+	shed.sync();
+	await flush();
+	assert.equal(state.runs, 1, 'only the owed eager-stem-decode run fired');
+	assert.equal(shed.pending, false);
 });

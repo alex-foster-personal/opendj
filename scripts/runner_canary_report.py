@@ -23,7 +23,7 @@ it reports:
 - outcome agreement: the share of shard pairs that agree, over paired commits only, as is
   the push-to-verdict ratio.
 
-Verdicts, per vendor (decision record: (private path)):
+Verdicts, per vendor (decision record: private-path-redacted):
 - FAIL when a known-red SHA comes back green on the vendor (the canary cannot go red), or
   when at least `min_paired_commits` pairs exist, a known-red SHA came back red on the
   vendor, and a bar in ci/runner-canary.json is missed;

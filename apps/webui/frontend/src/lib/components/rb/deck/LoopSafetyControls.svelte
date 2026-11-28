@@ -3,9 +3,9 @@
 	// arm-toggle / clear trio for the one safety-loop slot is a self-contained
 	// concern from the rest of the cluster (readout, halve/double, interval
 	// grid), sharing only `pending` and the deck-command noteLoopInteraction
-	// convention.
+	// convention, which LoopCluster.svelte hands in as `onInteraction`.
 	import type { SafetyLoopSlot } from '$lib/rb/deck-state-types';
-	import { noteLoopInteraction, type DeckId } from '$lib/rb/performance-hotkeys';
+	import type { DeckId } from '$lib/rb/performance-hotkeys';
 
 	let {
 		deckId,
@@ -15,7 +15,8 @@
 		safetyTip,
 		onSafetySave,
 		onSafetyArm,
-		onSafetyClear
+		onSafetyClear,
+		onInteraction
 	}: {
 		deckId: DeckId;
 		pending: boolean;
@@ -28,23 +29,25 @@
 		onSafetyArm: (armed: boolean) => Promise<void>;
 		/** Drop the saved safety loop entirely. */
 		onSafetyClear: () => Promise<void>;
+		/** Any safety control was used (keyboard loop focus follows it). */
+		onInteraction: () => void;
 	} = $props();
 
 	async function saveSafety(): Promise<void> {
 		if (!canSaveSafety) return;
-		noteLoopInteraction(deckId);
+		onInteraction();
 		await onSafetySave();
 	}
 
 	async function toggleSafetyArmed(): Promise<void> {
 		if (pending || safety === null) return;
-		noteLoopInteraction(deckId);
+		onInteraction();
 		await onSafetyArm(!safety.armed);
 	}
 
 	async function clearSafety(): Promise<void> {
 		if (pending || safety === null) return;
-		noteLoopInteraction(deckId);
+		onInteraction();
 		await onSafetyClear();
 	}
 </script>
@@ -96,6 +99,8 @@
 		display: flex;
 		gap: 2px;
 		width: 100%;
+		/* Keeps the save-safety border inside loop-col padding (ui-border-audit, #13525). */
+		margin-bottom: 1px;
 	}
 	.safety button {
 		background: var(--rb-panel-raised);

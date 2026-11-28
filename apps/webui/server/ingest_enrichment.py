@@ -52,7 +52,7 @@ import sqlite3
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal
@@ -793,14 +793,17 @@ PLACEHOLDER_SQL = (
 )
 
 
-def placeholder_grid_ids(conn_factory: Callable[[], sqlite3.Connection]) -> set[str]:
-    """Current own beatgrid records whose grid is a placeholder (no BPM or zero confidence)."""
-    from apps.webui.server.ahead_analysis_records import producer_version
+def placeholder_grid_ids(
+    conn_factory: Callable[[], sqlite3.Connection], ids: Collection[str] | None = None
+) -> set[str]:
+    """Current own beatgrid records whose grid is a placeholder (no BPM or zero confidence); ``ids`` limits the read."""
+    from apps.webui.server.ahead_analysis_records import ids_filter, producer_version
 
     backend = LANE_BACKENDS["beatgrid"]
+    only, only_args = ids_filter(ids)
     conn = conn_factory()
     try:
-        rows = conn.execute(PLACEHOLDER_SQL, (backend, producer_version(backend))).fetchall()
+        rows = conn.execute(PLACEHOLDER_SQL + only, (backend, producer_version(backend), *only_args)).fetchall()
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):
             return set()
@@ -895,9 +898,11 @@ def build_for_app(app: Any) -> EnrichmentCoordinator:
             blank_tags=blank,
             mapped=mapped,
             has_strip={sid for sid in present - mapped if local_waveform.local_preview_strip(sid)[0] is not None},
-            done={backend: done_ids(open_ro, backend) for backend in LANE_BACKENDS.values()},
-            declined={lane: declined_ids(open_ro, lane, backend) for lane, backend in LANE_BACKENDS.items()},
-            placeholder=placeholder_grid_ids(open_ro),
+            # Only this batch's rows: whole-table reads here cost about 4 s a call on a
+            # 15k-track library and ran twice per waiting batch every tick (PERF-MON16 round 1).
+            done={backend: done_ids(open_ro, backend, ids) for backend in LANE_BACKENDS.values()},
+            declined={lane: declined_ids(open_ro, lane, backend, ids) for lane, backend in LANE_BACKENDS.items()},
+            placeholder=placeholder_grid_ids(open_ro, ids),
             failures=running.failures() if running is not None else {},
             unavailable=dict(running.status().unavailable) if running is not None else {},
             drain_running=running is not None,

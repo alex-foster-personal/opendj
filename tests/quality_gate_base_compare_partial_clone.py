@@ -14,8 +14,8 @@ This runs a REAL local partial clone against a REAL (if tiny) authenticated
 git-over-HTTP server -- no mocked git output anywhere -- so a passing test
 proves the fix actually authenticates a real lazy fetch, not merely that some
 code path was exercised. The body lives here rather than in
-(private path) (already 1245 lines, over the 600-line split
-gate); imported there so both `pytest (private path)` and a
+private-path-redacted (already 1245 lines, over the 600-line split
+gate); imported there so both `pytest private-path-redacted` and a
 bare `pytest tests/quality_gate_base_compare_partial_clone.py` collect it.
 """
 

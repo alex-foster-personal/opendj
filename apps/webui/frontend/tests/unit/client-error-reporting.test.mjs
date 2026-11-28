@@ -372,6 +372,44 @@ test('a report raised during an in-flight POST is not erased by the flush', asyn
 	}
 });
 
+// requirement: ERRCAP-16950
+// The browser's ResizeObserver loop notice (issue #16149): a window error event
+// with this exact text and no error object, deferred notifications, not a failure.
+const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
+
+function collectPosts(posted) {
+	return async (input) => {
+		posted.push(await input.clone().json());
+		return new Response(JSON.stringify({ event_id: 'e16149', stored: true }), {
+			status: 200,
+			headers: { 'content-type': 'application/json' }
+		});
+	};
+}
+
+test('[if] the browser raises its ResizeObserver loop notice with no error object [then] no window-error is posted, [else stop] (issue #16149)', async () => {
+	const posted = [];
+	globalThis.fetch = collectPosts(posted);
+	reporting.installClientErrorReporting();
+	fire('error', { error: null, message: RO_LOOP });
+	fire('error', { error: null, message: 'Script error.' });
+	await waitFor(() => posted.length > 0, 'control window-error POST');
+	assert.deepEqual(
+		posted.map((row) => [row.kind, row.message]),
+		[['window-error', 'Script error.']]
+	);
+});
+
+test('[if] a script throws an Error carrying the ResizeObserver loop text [then] it is still posted, [else stop] (issue #16149)', async () => {
+	const posted = [];
+	globalThis.fetch = collectPosts(posted);
+	reporting.installClientErrorReporting();
+	fire('error', { error: new Error(RO_LOOP), message: `Uncaught Error: ${RO_LOOP}` });
+	await waitFor(() => posted.length > 0, 'thrown Error POST');
+	assert.equal(posted[0].kind, 'window-error');
+	assert.match(posted[0].message, /ResizeObserver loop completed/);
+});
+
 test('valued artwork-404 mark skips resource-error only when confirm GET is ARTWORK_NOT_FOUND 404 (issue #8025)', async () => {
 	const posted = [];
 	globalThis.fetch = fetchWithArtworkConfirm(
@@ -401,6 +439,61 @@ test('valued artwork-404 mark skips resource-error only when confirm GET is ARTW
 		posted.map((r) => r.context?.resource),
 		[UNMARKED_ARTWORK_URL]
 	);
+});
+
+// requirement: ERRCAP-16948
+// The deck artwork of a borrowed virtual USB track (issues #16165, #16148): the
+// borrower's /b2b/usb/tracks/{id}/artwork always 404s VUSB_NO_ARTWORK, because
+// artwork is not lent in virtual USB v0, so DeckHeader (size=orig) and
+// WaveTrackSummary / Mixer (size=s) posted a "Failed to load img" row per load.
+const VUSB_ARTWORK_URL =
+	'http://127.0.0.1:18621/api/v1/b2b/usb/tracks/usb-peer-5926d927d8f8-b674d723e0cc89d5d3b439e25cf03aff05d483ea/artwork?size=orig&online=true';
+
+function json404(code) {
+	return new Response(JSON.stringify({ detail: { code, message: 'no cover' } }), {
+		status: 404,
+		headers: { 'content-type': 'application/json' }
+	});
+}
+
+test('[if] a marked deck artwork of a borrowed virtual USB track 404s VUSB_NO_ARTWORK [then] no resource-error is posted, [else stop] (issues #16165, #16148)', async () => {
+	const posted = [];
+	globalThis.fetch = fetchWithArtworkConfirm(posted, () => json404('VUSB_NO_ARTWORK'));
+	reporting.installClientErrorReporting();
+	fire(
+		'error',
+		{ target: markedArtworkImg(VUSB_ARTWORK_URL), message: 'Failed to load resource' },
+		true
+	);
+	fire(
+		'error',
+		{ target: { tagName: 'IMG', src: UNMARKED_ARTWORK_URL }, message: 'Failed to load resource' },
+		true
+	);
+	await waitFor(
+		() => posted.some((row) => row.context?.resource === UNMARKED_ARTWORK_URL),
+		'unmarked control POST'
+	);
+	assert.deepEqual(
+		posted.map((r) => r.context?.resource),
+		[UNMARKED_ARTWORK_URL]
+	);
+});
+
+test('[if] a marked artwork confirm GET is a 404 with any other code [then] the resource-error is still posted, [else stop] (issues #16165, #16148)', async () => {
+	const posted = [];
+	globalThis.fetch = fetchWithArtworkConfirm(posted, () => json404('TRACK_NOT_FOUND'));
+	reporting.installClientErrorReporting();
+	fire(
+		'error',
+		{ target: markedArtworkImg(VUSB_ARTWORK_URL), message: 'Failed to load resource' },
+		true
+	);
+	await waitFor(
+		() => posted.some((row) => row.context?.resource === VUSB_ARTWORK_URL),
+		'other-code 404 POST'
+	);
+	assert.equal(posted[0].kind, 'resource-error');
 });
 
 test('valued artwork-404 mark still POSTs when confirm GET is 500 (issue #8025)', async () => {

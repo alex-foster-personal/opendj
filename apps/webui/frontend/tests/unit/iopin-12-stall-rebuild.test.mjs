@@ -10,7 +10,7 @@
 // output-stall rebuild under a playing deck) and
 // tests/e2e/audio-output-topology.spec.ts (master 1/2 and cue 3/4 routing on a
 // real four-channel graph). The claims that still have only these wiring
-// checks are listed in (private path).
+// checks are listed in private-path-redacted.
 //
 // The output-stall rebuild (issue #2155: a new AudioContext with the loaded
 // decks re-attached) is the one graph build that runs while decks are loaded.

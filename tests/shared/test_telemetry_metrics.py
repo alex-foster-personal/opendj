@@ -337,3 +337,94 @@ def test_the_production_app_mounts_the_metrics_route() -> None:
     from apps.webui.server.app_wiring import _routers_under
 
     assert telemetry_metrics.router in _routers_under(routes_package)
+
+
+# ----- http request metrics ----------------------------------------------------
+def _http_app() -> TestClient:
+    """A client for an app behind ServerTimingMiddleware with ok, 404 and raising routes."""
+    from fastapi import HTTPException
+
+    from apps.webui.server.server_timing import ServerTimingMiddleware
+
+    app = FastAPI()
+    app.add_middleware(ServerTimingMiddleware)
+    app.include_router(telemetry_metrics.router, prefix="/api/v1")
+
+    @app.get("/items/{item_id}")
+    def read_item(item_id: str) -> dict[str, str]:
+        return {"id": item_id}
+
+    @app.get("/missing")
+    def missing() -> None:
+        raise HTTPException(status_code=404)
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("boom")
+
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _http_rows() -> list[dict[str, Any]]:
+    return _series(telemetry_metrics.HTTP_REQUEST_METRIC)
+
+
+@pytest.mark.requirement("PLATFORM-16071")
+class TestHttpRequestMetrics:
+    def test_successful_request_records_ok_sample_with_route_template(self) -> None:
+        """if a 2xx request records no ok sample, or tags the concrete path, then broken."""
+        assert _http_app().get("/items/42").status_code == 200
+        (row,) = _http_rows()
+        assert row["tags"] == {"method": "GET", "route": "/items/{item_id}", "status": "2xx", "outcome": "ok"}
+        assert row["count"] == 1
+        assert row["errors"] == 0
+        assert row["max_ms"] > 0
+        assert all("/items/42" not in row["tags"].values() for row in METRICS.snapshot())
+
+    def test_4xx_response_counts_as_client_error_not_server_error(self) -> None:
+        """if a 4xx response is counted as a server error, or not at all, then broken."""
+        client = _http_app()
+        assert client.get("/missing").status_code == 404
+        (row,) = _http_rows()
+        assert row["tags"]["status"] == "4xx"
+        assert row["tags"]["outcome"] == "ok"
+        assert row["errors"] == 0
+        totals = client.get("/api/v1/telemetry/metrics").json()["http_requests"]
+        assert totals["client_errors"] == 1
+        assert totals["server_errors"] == 0
+
+    def test_5xx_exception_records_server_error_and_still_returns_500(self) -> None:
+        """if a raising route is not counted as a server error, or the 500 is swallowed, then broken."""
+        client = _http_app()
+        assert client.get("/boom").status_code == 500
+        (row,) = _http_rows()
+        assert row["tags"]["status"] == "5xx"
+        assert row["tags"]["outcome"] == "error"
+        assert row["tags"]["route"] == "/boom"
+        assert row["errors"] == 1
+        assert client.get("/api/v1/telemetry/metrics").json()["http_requests"]["server_errors"] == 1
+
+    def test_unmatched_paths_share_one_bounded_series(self) -> None:
+        """if each unmatched path opens its own series then broken (unbounded cardinality)."""
+        client = _http_app()
+        for index in range(50):
+            assert client.get(f"/nope/{index}").status_code == 404
+        (row,) = _http_rows()
+        assert row["tags"]["route"] == telemetry_metrics.UNMATCHED_ROUTE
+        assert row["count"] == 50
+
+    def test_unknown_method_is_bucketed_as_other(self) -> None:
+        """if an arbitrary method name becomes its own tag value then broken."""
+        _http_app().request("PROPFIND", "/items/1")
+        (row,) = _http_rows()
+        assert row["tags"]["method"] == "OTHER"
+
+    def test_metrics_route_exposes_http_totals(self) -> None:
+        """if GET /telemetry/metrics does not total requests, client and server errors then broken."""
+        client = _http_app()
+        client.get("/items/1")
+        client.get("/missing")
+        client.get("/boom")
+        body = client.get("/api/v1/telemetry/metrics").json()
+        # The metrics GET itself records only after its response, so it is not in this body.
+        assert body["http_requests"] == {"count": 3, "client_errors": 1, "server_errors": 1}

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 504118,
+  "measured_with_pr": 504512,
+  "sha": "7f4ac046ca",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15581 grows the performance surface; measured +394 B gzip over main for the hot bundle's three Settings catalog changes (colour variants and customise screens); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

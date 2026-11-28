@@ -4,8 +4,10 @@ Nothing outside this package imports this module: delivery layers and compositio
 ``apps.autodj.http``, which loads this module on first use of a name it re-exports. It lives apart
 so that importing ``http`` for the try-picks DDL alone pulls in no third-party package (see that
 module's docstring). The planner re-exports below are a stopgap, not the pattern: they widen the
-surface the contract narrows, and (private path) owes the move of those operations behind
-``AutoDjService``.
+surface the contract narrows, and private-path-redacted owes the move of those operations behind
+``AutoDjService``. Names used only as re-exports are imported from
+:mod:`apps.autodj.composition_reexports` so this module's fan-out stays on the
+modules ``build_service`` needs.
 """
 
 from __future__ import annotations
@@ -14,15 +16,47 @@ from collections.abc import Mapping
 
 from pydantic import JsonValue
 
-from apps.autodj import styles, try_picks
-from apps.autodj.capture import ClosedMix, TransitionCapture, in_bars
+from apps.autodj import styles
 from apps.autodj.choose import choose_for_set
 from apps.autodj.compile import compile_plan, control_command
+from apps.autodj.composition_reexports import (
+    BEATS_PER_BAR,
+    ROLES,
+    ClosedMix,
+    Decision,
+    MirrorError,
+    MixScript,
+    MixScriptError,
+    MixWindow,
+    Performer,
+    ScoreError,
+    SetPlan,
+    SimplifyError,
+    TransitionCapture,
+    check_mirror,
+    decide,
+    in_bars,
+    looks_like_score,
+    mix_windows,
+    next_transition,
+    parse_mix_script,
+    parse_set,
+    plan_set,
+    print_score,
+    print_set_score,
+    read_set,
+    render_grid,
+    score_document,
+    score_pair,
+    score_windows,
+    simplify,
+    start_values_from_mirror,
+    try_picks,
+    window_at,
+)
 from apps.autodj.contract.models import StyleSummary, ValidationResult
 from apps.autodj.contract.service import AutoDjService
 from apps.autodj.live import ANCHOR_LEAD_BARS, heard_on_deck, lead_short, live_bar, with_in_track
-from apps.autodj.lookahead import Decision, decide
-from apps.autodj.notation import ScoreError, looks_like_score, print_score, render_grid, score_document
 from apps.autodj.pair_memory import (
     PairNotFound,
     PairTransition,
@@ -56,6 +90,7 @@ from apps.autodj.profile import (
     snap_to_downbeat,
 )
 from apps.autodj.propose import (
+    in_window_starts,
     match_live_trim_db,
     parse_intent,
     propose_parity_bytes,
@@ -70,30 +105,21 @@ from apps.autodj.render_plan import (
     layout_of,
     renders_at_start,
 )
-from apps.autodj.scoring import score_pair, score_windows
-from apps.autodj.setscore import (
-    MirrorError,
-    SetPlan,
-    check_mirror,
-    next_transition,
-    parse_set,
-    plan_set,
-    print_set_score,
-    read_set,
-)
-from apps.autodj.simplify import SimplifyError, simplify
-from apps.autodj.windows import ROLES, MixWindow, mix_windows, window_at
 
 __all__ = [
     "ANCHOR_LEAD_BARS",
+    "BEATS_PER_BAR",
     "RENDER_SAMPLE_RATE",
     "ROLES",
     "ClosedMix",
     "Decision",
     "MirrorError",
+    "MixScript",
+    "MixScriptError",
     "MixWindow",
     "PairNotFound",
     "PairTransition",
+    "Performer",
     "PlanError",
     "ProfileError",
     "RenderPlanError",
@@ -132,6 +158,7 @@ __all__ = [
     "next_transition",
     "on_decks",
     "parse_intent",
+    "parse_mix_script",
     "parse_plan",
     "parse_set",
     "plan_set",
@@ -153,6 +180,7 @@ __all__ = [
     "set_verdict",
     "simplify",
     "snap_to_downbeat",
+    "start_values_from_mirror",
     "try_picks",
     "validate_plan",
     "window_at",
@@ -187,6 +215,7 @@ class _Service:
 
     match_live_trim_db = staticmethod(match_live_trim_db)
     parse_intent = staticmethod(parse_intent)
+    in_window_starts = staticmethod(in_window_starts)
     propose_transition = staticmethod(propose_transition)
     profile_from_payloads = staticmethod(profile_from_payloads)
     compile_render_plan = staticmethod(compile_render_plan)

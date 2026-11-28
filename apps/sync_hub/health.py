@@ -336,7 +336,7 @@ class FleetHealth:
         ``unknown`` is a first-class answer, not a fallback: watermarks with
         no recorded outcome mean somebody ran a sync before anything kept
         the result, and reporting that as ``converged`` would be a verdict
-        rendered from an unmeasured subject ((private path)).
+        rendered from an unmeasured subject (private-path-redacted).
         The order below is a precedence, worst first, because a machine can
         legitimately be several of these at once and only the worst one is
         worth a DJ's attention before a set.
@@ -365,7 +365,7 @@ class FleetHealth:
         #    unknown rather than positive, and treating unknown as a
         #    quarantine here would replace one unmeasured verdict with
         #    another (see ``SyncResult.hub_quarantined`` and
-        #    (private path)).
+        #    private-path-redacted).
         # 3. The digest comparison that would have caught a real divergence
         #    did not run to a conclusive result (a peer's quarantined rows
         #    were excluded from it); "converged" would be rendered from a

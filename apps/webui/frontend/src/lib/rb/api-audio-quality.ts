@@ -9,14 +9,15 @@ import { isPageGoingAway } from '$lib/api/lifecycle-abort';
 import { API_BASE } from '$lib/api/base';
 import { requestCoalescer, type Coalescer } from '$lib/api/request-coalescer';
 import { bootScheduler } from '$lib/rb/boot-scheduler';
+import { HOVER_TTL_MS } from '$lib/rb/quality-grade';
+
+export { HOVER_TTL_MS };
 
 let _scanRequested: Promise<void> | null = null;
 let _scanAttempts = 0;
 /** A failed request is retried this many times, this far apart, then reported. */
 const SCAN_RETRY_LIMIT = 3;
 const SCAN_RETRY_DELAY_MS = 30_000;
-
-export const HOVER_TTL_MS = 30_000;
 
 /**
  * Ask the engine, once per page session, to scan the library's audio in the

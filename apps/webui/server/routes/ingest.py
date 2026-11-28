@@ -16,7 +16,7 @@ Design constraints honoured here:
     under ``INGEST_INBOX`` (``~/Music/Manual Library/_ingest/<batch>/`` when
     ``MDT_DATA_DIR`` is unset; ``<data_dir>/Manual Library/_ingest/<batch>/``
     when it is set) and RB import stays a human step (see
-    (private path)).
+    private-path-redacted).
   * The refresh job shells out to the existing CLIs (apps.analysis.run,
     apps.stems trickle, apps.vocals from-stems) rather than reimplementing
     them - one code path per pipeline, real data only.

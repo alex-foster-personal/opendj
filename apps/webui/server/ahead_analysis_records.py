@@ -13,7 +13,7 @@ import sqlite3
 import statistics
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from apps.analysis.canonical import dependency_stale_row
 from apps.analysis.lanes import parse_own_backend
@@ -22,33 +22,48 @@ from apps.analysis_key import key_guess
 from apps.shared.state import analysis_stale
 
 
-def done_ids(conn_factory: Callable[[], sqlite3.Connection], backend: str) -> set[str]:
+def ids_filter(ids: Collection[str] | None, column: str = "stable_id") -> tuple[str, tuple[str, ...]]:
+    """An ``AND <column> IN (...)`` clause and its parameter, empty when ``ids`` is None (whole library).
+
+    The ingest enrichment loop asks about one batch of tracks every 5 s; without this every
+    question was a whole-table scan of ``analysis`` (PERF-MON16 round 1).
+    """
+    if ids is None:
+        return "", ()
+    return f" AND {column} IN (SELECT value FROM json_each(?))", (json.dumps(sorted(set(ids))),)
+
+
+def done_ids(
+    conn_factory: Callable[[], sqlite3.Connection], backend: str, ids: Collection[str] | None = None
+) -> set[str]:
     """Ids with a record at the lane's current version that is still current.
 
     A row the canonical pointer dropped because its dependency moved (a key
     computed on a beatgrid that has since been re-analyzed) is NOT done: the
     drain must re-run it (NATIVE-36). Only rows with no pointer for their
     lane are re-checked, so a library whose keys are current pays one query.
+    ``ids`` limits every read to those tracks; None reads the whole library.
     """
     version = producer_version(backend)
     lane = _lane_of(backend)
+    only, only_args = ids_filter(ids)
     conn = conn_factory()
     try:
         rows = conn.execute(
-            "SELECT DISTINCT stable_id FROM analysis WHERE backend = ? AND backend_version = ?",
-            (backend, version),
+            "SELECT DISTINCT stable_id FROM analysis WHERE backend = ? AND backend_version = ?" + only,
+            (backend, version, *only_args),
         ).fetchall()
         done = {row[0] for row in rows}
         if lane in LANE_DEPENDENCIES and done:
-            done -= _dependency_stale_ids(conn, lane, backend, version)
+            done -= _dependency_stale_ids(conn, lane, backend, version, ids)
         if lane == "key" and done:
             # KEY-GUESS-01: a declined key saved before guesses existed runs
             # once more so it gains one; the new record carries it, so never twice.
             done -= {
                 row[0] for row in conn.execute(
                     "SELECT stable_id FROM analysis WHERE backend = ? AND backend_version = ? AND "
-                    + key_guess.declined_without_guess_sql(),
-                    (backend, version),
+                    + key_guess.declined_without_guess_sql() + only,
+                    (backend, version, *only_args),
                 )
             }
     except sqlite3.OperationalError as exc:
@@ -68,18 +83,19 @@ def _lane_of(backend: str) -> str:
 
 
 def _dependency_stale_ids(
-    conn: sqlite3.Connection, lane: str, backend: str, version: str
+    conn: sqlite3.Connection, lane: str, backend: str, version: str, ids: Collection[str] | None = None
 ) -> set[str]:
     has_pointer_table = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_canonical'"
     ).fetchone()
     if has_pointer_table is None:
         return set()
+    only, only_args = ids_filter(ids, "a.stable_id")
     unpointed = conn.execute(
         "SELECT a.stable_id, a.record_json FROM analysis AS a "
         "LEFT JOIN analysis_canonical AS c ON c.stable_id = a.stable_id AND c.lane = ? "
-        "WHERE a.backend = ? AND a.backend_version = ? AND c.stable_id IS NULL",
-        (lane, backend, version),
+        "WHERE a.backend = ? AND a.backend_version = ? AND c.stable_id IS NULL" + only,
+        (lane, backend, version, *only_args),
     ).fetchall()
     return {
         str(sid) for sid, record_json in unpointed
@@ -89,16 +105,21 @@ def _dependency_stale_ids(
 
 
 def declined_ids(
-    conn_factory: Callable[[], sqlite3.Connection], lane: str, backend: str
+    conn_factory: Callable[[], sqlite3.Connection],
+    lane: str,
+    backend: str,
+    ids: Collection[str] | None = None,
 ) -> dict[str, str]:
+    """Ids whose current-version lane block failed, with the reason; ``ids`` limits the read to those tracks."""
     version = producer_version(backend)
+    only, only_args = ids_filter(ids)
     conn = conn_factory()
     try:
         rows = conn.execute(
             "SELECT stable_id, json_extract(record_json, '$.lanes.' || ? || '.reason') FROM analysis "
             "WHERE backend = ? AND backend_version = ? "
-            "AND json_extract(record_json, '$.lanes.' || ? || '.status') = 'failed'",
-            (lane, backend, version, lane),
+            "AND json_extract(record_json, '$.lanes.' || ? || '.status') = 'failed'" + only,
+            (lane, backend, version, lane, *only_args),
         ).fetchall()
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):

@@ -1,6 +1,6 @@
 """Offload a track's local files to R2, restore them, and re-offload on a timer.
 
-OFFLOAD (spec ``(private path)``). Built from existing parts:
+OFFLOAD (spec ``private-path-redacted``). Built from existing parts:
 :func:`apps.cloud.asset_store.push_asset` uploads under the one
 content-addressed layout (``r2_keys``), :mod:`apps.cloud.offload_verify` proves
 the copy before anything is deleted, the synced ``track_locations`` rows are
@@ -163,6 +163,15 @@ def local_files(ctx: OffloadContext, stable_id: str) -> list[_LocalFile]:
 
 
 # --- guards -----------------------------------------------------------------
+
+
+def _require_track(ctx: OffloadContext, stable_id: str) -> None:
+    with state_db.connect_ro(ctx.state_db) as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM tracks WHERE stable_id = ? AND deleted_at IS NULL", (stable_id,)
+        ).fetchone()
+    if exists is None:
+        raise OffloadRefused("TRACK_NOT_FOUND", f"track {stable_id} was not found in the library")
 
 
 def _refuse_if_busy(ctx: OffloadContext, stable_id: str) -> None:
@@ -347,6 +356,7 @@ def _delete_verified(
 
 def offload_track(ctx: OffloadContext, stable_id: str) -> TrackOutcome:
     """Upload, verify, then delete every local file of ``stable_id`` (idempotent)."""
+    _require_track(ctx, stable_id)
     with ledger.open_ledger(ctx.data_dir) as conn:
         row = ledger.get_track(conn, stable_id)
         if row is not None and row.state == "offloaded":
@@ -525,6 +535,7 @@ def restore_track(ctx: OffloadContext, stable_id: str, mode: ledger.RestoreMode)
     """Bring ``stable_id``'s files back; ``temporary`` re-offloads after 24 h."""
     if mode not in ledger.RESTORE_MODES:
         raise OffloadRefused("BAD_RESTORE_MODE", f"mode must be one of {ledger.RESTORE_MODES}")
+    _require_track(ctx, stable_id)
     moment = ctx.now()
     expiry = ledger.iso(moment + timedelta(hours=TEMPORARY_RESTORE_HOURS))
     with ledger.open_ledger(ctx.data_dir) as conn:

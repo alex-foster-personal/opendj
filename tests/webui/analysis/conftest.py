@@ -51,7 +51,7 @@ def app(tmp_path, monkeypatch):
     created by the production migrations, ``MDT_DATA_DIR`` points the drain's
     subprocess at that same file, and the drain runs the real
     ``apps.analysis.run`` CLI. Same fixture main already uses for this router
-    in (private path).
+    in tests/webui/test_ingest_routes.py.
     """
     data_dir = tmp_path / "data"
     state_db = data_dir / "state" / "state.db"

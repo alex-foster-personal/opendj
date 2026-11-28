@@ -1,7 +1,7 @@
 /**
  * FILTER corner glide (FXFILT-10611): schedules a knob move's corner frequency on
  * an AudioParam, in Hz (today's `setTargetAtTime`) or in octaves (a one-pole on
- * log2 of the corner, `(private path)` section 7.4).
+ * log2 of the corner, `private-path-redacted` section 7.4).
  *
  * The octave glide is a per-frame curve (`setValueCurveAtTime`, one point per
  * frame, so the browser's linear interpolation never acts between frames) of

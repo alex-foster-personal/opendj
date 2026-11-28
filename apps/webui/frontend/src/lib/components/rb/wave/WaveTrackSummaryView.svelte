@@ -16,6 +16,7 @@
 		liveBpm,
 		onArtworkLoad,
 		onArtworkError,
+		titleIsFallback = false,
 		deckNumber = null,
 		deckNumberArt = 'off',
 		deckStableId = null,
@@ -31,6 +32,8 @@
 		keyColor: string | null;
 		/** Tempo now, in BPM, or null when unknown. */
 		liveBpm: number | null;
+		/** #14916: fullTitle is the file name or "Untitled", not a title tag. */
+		titleIsFallback?: boolean;
 		/** The artwork image loaded. */
 		onArtworkLoad: () => void;
 		/** The artwork image failed to load. */
@@ -109,6 +112,7 @@
 		<span
 			bind:this={trackNameEl}
 			class="wave-track-name"
+			class:fallback={titleIsFallback}
 			class:scrubbing={trackNameScrubbing}
 			style:--track-name-scrub-px={`${trackNameScrubPx}px`}
 			style:animation-duration={`${Math.max(trackNameScrubPx / 30, 0.6)}s`}
@@ -184,6 +188,11 @@
 		white-space: nowrap;
 		-webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
 		mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
+	}
+	/* #14916: a file name or "Untitled" stands in for a missing title tag. */
+	.wave-track-name.fallback {
+		color: var(--rb-text-dim);
+		font-style: italic;
 	}
 	.wave-track-name > span {
 		display: inline-block;

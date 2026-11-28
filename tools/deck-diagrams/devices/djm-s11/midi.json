@@ -1,0 +1,3491 @@
+{
+  "source": "https://downloads.support.alphatheta.com/midi-mapping/dj-mixers/DJM-S11/DJM-S11_MIDI_Message_v100_E.pdf",
+  "archived": "private-path-redacted",
+  "fetched": "Sat 21 Nov 2026",
+  "sha256": "e0b2b8eefd96b71756119639e3e3a8871aff7a7e319c7de141d2ba6ca63ab8f6",
+  "device": "DJM-S11",
+  "vendor": "Pioneer DJ / AlphaTheta",
+  "channel_conventions": {
+    "deck": "n=0..3 gives channels 1..4. Shared physical side rows use the channels explicitly printed for that group.",
+    "fx": "94/95 gives channels 5/6; global 96/B6 gives channel 7.",
+    "pads": "Physical pad table specifies 8/9 (p=7/8). Touchscreen deck3/4 hot cues specify 10/11. Do not infer additional physical pad modes.",
+    "pad_mode": "Double-press shared rows literally print channels 14 and 12 (m=D/B); no inferred right-side 15/13 variants.",
+    "precedence": "Hex status/Data1 are authoritative where decimal labels conflict; see footnotes."
+  },
+  "controls": [
+    {
+      "name": "m2_1_trim_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 4,
+      "layer": "base",
+      "notes": "[m2_1] PDF p2, TRIM. Status B0h, Data1 04h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m2_1_trim_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 36,
+      "layer": "base",
+      "notes": "[m2_1] PDF p2, TRIM. Status B0h, Data1 24h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m3_1_iso_high_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 7,
+      "layer": "base",
+      "notes": "[m3_1] PDF p2, ISO HIGH. Status B0h, Data1 07h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m3_1_iso_high_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 39,
+      "layer": "base",
+      "notes": "[m3_1] PDF p2, ISO HIGH. Status B0h, Data1 27h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m4_1_iso_mid_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 11,
+      "layer": "base",
+      "notes": "[m4_1] PDF p2, ISO MID. Status B0h, Data1 0Bh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m4_1_iso_mid_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 43,
+      "layer": "base",
+      "notes": "[m4_1] PDF p2, ISO MID. Status B0h, Data1 2Bh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m5_1_iso_low_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 15,
+      "layer": "base",
+      "notes": "[m5_1] PDF p2, ISO LOW. Status B0h, Data1 0Fh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m5_1_iso_low_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 47,
+      "layer": "base",
+      "notes": "[m5_1] PDF p2, ISO LOW. Status B0h, Data1 2Fh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m6_1_filter_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 1,
+      "layer": "base",
+      "notes": "[m6_1] PDF p2, FILTER. Status B0h, Data1 01h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m6_1_filter_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 33,
+      "layer": "base",
+      "notes": "[m6_1] PDF p2, FILTER. Status B0h, Data1 21h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m2_2_trim_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 4,
+      "layer": "base",
+      "notes": "[m2_2] PDF p2, TRIM. Status B1h, Data1 04h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m2_2_trim_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 36,
+      "layer": "base",
+      "notes": "[m2_2] PDF p2, TRIM. Status B1h, Data1 24h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m3_2_iso_high_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 7,
+      "layer": "base",
+      "notes": "[m3_2] PDF p2, ISO HIGH. Status B1h, Data1 07h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m3_2_iso_high_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 39,
+      "layer": "base",
+      "notes": "[m3_2] PDF p2, ISO HIGH. Status B1h, Data1 27h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m4_2_iso_mid_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 11,
+      "layer": "base",
+      "notes": "[m4_2] PDF p2, ISO MID. Status B1h, Data1 0Bh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m4_2_iso_mid_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 43,
+      "layer": "base",
+      "notes": "[m4_2] PDF p2, ISO MID. Status B1h, Data1 2Bh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m5_2_iso_low_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 15,
+      "layer": "base",
+      "notes": "[m5_2] PDF p2, ISO LOW. Status B1h, Data1 0Fh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m5_2_iso_low_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 47,
+      "layer": "base",
+      "notes": "[m5_2] PDF p2, ISO LOW. Status B1h, Data1 2Fh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m6_2_filter_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 1,
+      "layer": "base",
+      "notes": "[m6_2] PDF p2, FILTER. Status B1h, Data1 01h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m6_2_filter_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 33,
+      "layer": "base",
+      "notes": "[m6_2] PDF p2, FILTER. Status B1h, Data1 21h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m7_booth_level_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 9,
+      "layer": "base",
+      "notes": "[m7] PDF p2, BOOTH LEVEL. Status B6h, Data1 09h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m7_booth_level_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 41,
+      "layer": "base",
+      "notes": "[m7] PDF p2, BOOTH LEVEL. Status B6h, Data1 29h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m8_master_level_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 8,
+      "layer": "base",
+      "notes": "[m8] PDF p2, MASTER LEVEL. Status B6h, Data1 08h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m8_master_level_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 40,
+      "layer": "base",
+      "notes": "[m8] PDF p2, MASTER LEVEL. Status B6h, Data1 28h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m12_headphone_vol_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 13,
+      "layer": "base",
+      "notes": "[m12] PDF p2, HEADPHONE VOL. Status B6h, Data1 0Dh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m12_headphone_vol_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 45,
+      "layer": "base",
+      "notes": "[m12] PDF p2, HEADPHONE VOL. Status B6h, Data1 2Dh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m13_headphone_mix_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 12,
+      "layer": "base",
+      "notes": "[m13] PDF p2, HEADPHONE MIX. Status B6h, Data1 0Ch.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m13_headphone_mix_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 44,
+      "layer": "base",
+      "notes": "[m13] PDF p2, HEADPHONE MIX. Status B6h, Data1 2Ch.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m14_headphone_cuefader_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 14,
+      "layer": "base",
+      "notes": "[m14] PDF p2, HEADPHONE CUEFADER. Status B6h, Data1 0Eh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m14_headphone_cuefader_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 46,
+      "layer": "base",
+      "notes": "[m14] PDF p2, HEADPHONE CUEFADER. Status B6h, Data1 2Eh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m18_mic_eq_hi_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 4,
+      "layer": "base",
+      "notes": "[m18] PDF p2, MIC EQ HI. Status B6h, Data1 04h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m18_mic_eq_hi_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 36,
+      "layer": "base",
+      "notes": "[m18] PDF p2, MIC EQ HI. Status B6h, Data1 24h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m19_mic_eq_low_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 5,
+      "layer": "base",
+      "notes": "[m19] PDF p3, MIC EQ LOW. Status B6h, Data1 05h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m19_mic_eq_low_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 37,
+      "layer": "base",
+      "notes": "[m19] PDF p3, MIC EQ LOW. Status B6h, Data1 25h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m20_mic_echo_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 6,
+      "layer": "base",
+      "notes": "[m20] PDF p3, MIC ECHO. Status B6h, Data1 06h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m20_mic_echo_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 38,
+      "layer": "base",
+      "notes": "[m20] PDF p3, MIC ECHO. Status B6h, Data1 26h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m21_aux_level_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 11,
+      "layer": "base",
+      "notes": "[m21] PDF p3, AUX LEVEL. Status B6h, Data1 0Bh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m21_aux_level_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 43,
+      "layer": "base",
+      "notes": "[m21] PDF p3, AUX LEVEL. Status B6h, Data1 2Bh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m24_crossfader_curve_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 1,
+      "layer": "base",
+      "notes": "[m24] PDF p3, CROSSFADER CURVE. Status B6h, Data1 01h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m24_crossfader_curve_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 33,
+      "layer": "base",
+      "notes": "[m24] PDF p3, CROSSFADER CURVE. Status B6h, Data1 21h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m25_channel1_fader_curve_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 2,
+      "layer": "base",
+      "notes": "[m25] PDF p3, CHANNEL1 FADER CURVE. Status B6h, Data1 02h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m25_channel1_fader_curve_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 34,
+      "layer": "base",
+      "notes": "[m25] PDF p3, CHANNEL1 FADER CURVE. Status B6h, Data1 22h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m28_channel2_fader_curve_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 7,
+      "layer": "base",
+      "notes": "[m28] PDF p3, CHANNEL2 FADER CURVE. Status B6h, Data1 07h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m28_channel2_fader_curve_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 39,
+      "layer": "base",
+      "notes": "[m28] PDF p3, CHANNEL2 FADER CURVE. Status B6h, Data1 27h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "d5_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 7,
+      "code": 63,
+      "layer": "base",
+      "notes": "[d5] PDF p2, SHIFT. Status 96h, Data1 3Fh. "
+    },
+    {
+      "name": "m15_mic_on_off",
+      "section": "mixer",
+      "type": "note",
+      "ch": 7,
+      "code": 18,
+      "layer": "base",
+      "notes": "[m15] PDF p2, MIC ON OFF. Status 96h, Data1 12h. Switch state: 0 off, 127 on."
+    },
+    {
+      "name": "m16_mic_echo_on_off",
+      "section": "mixer",
+      "type": "note",
+      "ch": 7,
+      "code": 19,
+      "layer": "base",
+      "notes": "[m16] PDF p2, MIC ECHO ON OFF. Status 96h, Data1 13h. Switch state: 0 off, 127 on."
+    },
+    {
+      "name": "m23_crossfader_reverse",
+      "section": "mixer",
+      "type": "note",
+      "ch": 7,
+      "code": 24,
+      "layer": "base",
+      "notes": "[m23] PDF p3, CROSSFADER REVERSE. Status 96h, Data1 18h. Switch state: 0 off, 127 on."
+    },
+    {
+      "name": "m26_channel1_fader_reverse",
+      "section": "mixer",
+      "type": "note",
+      "ch": 7,
+      "code": 25,
+      "layer": "base",
+      "notes": "[m26] PDF p3, CHANNEL1 FADER REVERSE. Status 96h, Data1 19h. Switch state: 0 off, 127 on."
+    },
+    {
+      "name": "m27_channel2_fader_reverse",
+      "section": "mixer",
+      "type": "note",
+      "ch": 7,
+      "code": 32,
+      "layer": "base",
+      "notes": "[m27] PDF p3, CHANNEL2 FADER REVERSE. Status 96h, Data1 20h. Switch state: 0 off, 127 on."
+    },
+    {
+      "name": "m9_ch_fader_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 19,
+      "layer": "base",
+      "notes": "[m9] PDF p2, CH FADER. Status B0h, Data1 13h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m9_ch_fader_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 1,
+      "code": 51,
+      "layer": "base",
+      "notes": "[m9] PDF p2, CH FADER. Status B0h, Data1 33h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m9_sync_start_ch1_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 102,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, sync_start. Status 90h, Data1 66h. SHIFT fader-start condition; deck 1; leave bottom."
+    },
+    {
+      "name": "m9_cue_start_ch1_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 81,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, cue_start. Status 90h, Data1 51h. SHIFT fader-start condition; deck 1; leave bottom."
+    },
+    {
+      "name": "m9_hotcue1_start_ch1_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 83,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, hotcue1_start. Status 90h, Data1 53h. SHIFT fader-start condition; deck 1; leave bottom."
+    },
+    {
+      "name": "m9_return_to_zero_ch1_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 82,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, return_to_zero. Status 90h, Data1 52h. SHIFT fader-start condition; deck 1; return to bottom."
+    },
+    {
+      "name": "m9_sync_start_ch3_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 3,
+      "code": 102,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, sync_start. Status 92h, Data1 66h. SHIFT fader-start condition; deck 3; leave bottom."
+    },
+    {
+      "name": "m9_cue_start_ch3_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 3,
+      "code": 81,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, cue_start. Status 92h, Data1 51h. SHIFT fader-start condition; deck 3; leave bottom."
+    },
+    {
+      "name": "m9_hotcue1_start_ch3_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 3,
+      "code": 83,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, hotcue1_start. Status 92h, Data1 53h. SHIFT fader-start condition; deck 3; leave bottom."
+    },
+    {
+      "name": "m9_return_to_zero_ch3_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 3,
+      "code": 82,
+      "layer": "shift_mode",
+      "notes": "[m9] PDF p2, return_to_zero. Status 92h, Data1 52h. SHIFT fader-start condition; deck 3; return to bottom."
+    },
+    {
+      "name": "m10_ch_fader_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 19,
+      "layer": "base",
+      "notes": "[m10] PDF p2, CH FADER. Status B1h, Data1 13h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m10_ch_fader_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 2,
+      "code": 51,
+      "layer": "base",
+      "notes": "[m10] PDF p2, CH FADER. Status B1h, Data1 33h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m10_sync_start_ch2_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 102,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, sync_start. Status 91h, Data1 66h. SHIFT fader-start condition; deck 2; leave bottom."
+    },
+    {
+      "name": "m10_cue_start_ch2_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 81,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, cue_start. Status 91h, Data1 51h. SHIFT fader-start condition; deck 2; leave bottom."
+    },
+    {
+      "name": "m10_hotcue1_start_ch2_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 83,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, hotcue1_start. Status 91h, Data1 53h. SHIFT fader-start condition; deck 2; leave bottom."
+    },
+    {
+      "name": "m10_return_to_zero_ch2_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 82,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, return_to_zero. Status 91h, Data1 52h. SHIFT fader-start condition; deck 2; return to bottom."
+    },
+    {
+      "name": "m10_sync_start_ch4_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 4,
+      "code": 102,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, sync_start. Status 93h, Data1 66h. SHIFT fader-start condition; deck 4; leave bottom."
+    },
+    {
+      "name": "m10_cue_start_ch4_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 4,
+      "code": 81,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, cue_start. Status 93h, Data1 51h. SHIFT fader-start condition; deck 4; leave bottom."
+    },
+    {
+      "name": "m10_hotcue1_start_ch4_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 4,
+      "code": 83,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, hotcue1_start. Status 93h, Data1 53h. SHIFT fader-start condition; deck 4; leave bottom."
+    },
+    {
+      "name": "m10_return_to_zero_ch4_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 4,
+      "code": 82,
+      "layer": "shift_mode",
+      "notes": "[m10] PDF p2, return_to_zero. Status 93h, Data1 52h. SHIFT fader-start condition; deck 4; return to bottom."
+    },
+    {
+      "name": "m11_crossfader_msb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 31,
+      "layer": "base",
+      "notes": "[m11] PDF p2, CROSSFADER. Status B6h, Data1 1Fh.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m11_crossfader_lsb",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 7,
+      "code": 63,
+      "layer": "base",
+      "notes": "[m11] PDF p2, CROSSFADER. Status B6h, Data1 3Fh.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "m11_min_sync_start_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 102,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, min_sync_start. Status 91h, Data1 66h. SHIFT crossfader-start condition at min edge. Printed channel 2; status byte retained."
+    },
+    {
+      "name": "m11_min_cue_start_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 81,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, min_cue_start. Status 91h, Data1 51h. SHIFT crossfader-start condition at min edge. Printed channel 2; status byte retained."
+    },
+    {
+      "name": "m11_min_hotcue1_start_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 83,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, min_hotcue1_start. Status 91h, Data1 53h. SHIFT crossfader-start condition at min edge. Printed channel 2; status byte retained."
+    },
+    {
+      "name": "m11_min_return_to_edge_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 82,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, min_return_to_edge. Status 91h, Data1 52h. SHIFT crossfader-start condition at min edge. Printed channel 2; status byte retained."
+    },
+    {
+      "name": "m11_max_sync_start_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 102,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, max_sync_start. Status 90h, Data1 66h. SHIFT crossfader-start condition at max edge. Printed channel 1; status byte retained."
+    },
+    {
+      "name": "m11_max_cue_start_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 81,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, max_cue_start. Status 90h, Data1 51h. SHIFT crossfader-start condition at max edge. Printed channel 1; status byte retained."
+    },
+    {
+      "name": "m11_max_hotcue1_start_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 2,
+      "code": 83,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, max_hotcue1_start. Status 91h, Data1 53h. SHIFT crossfader-start condition at max edge. Printed channel 1; status byte retained."
+    },
+    {
+      "name": "m11_max_return_to_edge_shift_mode",
+      "section": "mixer",
+      "type": "note",
+      "ch": 1,
+      "code": 82,
+      "layer": "shift_mode",
+      "notes": "[m11] PDF p2, max_return_to_edge. Status 90h, Data1 52h. SHIFT crossfader-start condition at max edge. Printed channel 1; status byte retained."
+    },
+    {
+      "name": "e1_bfx1",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 0,
+      "layer": "base",
+      "notes": "[e1] PDF p3, BFX1. Status 96h, Data1 00h.  Feedback uses the same address."
+    },
+    {
+      "name": "e1_bfx1_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 12,
+      "layer": "shift",
+      "notes": "[e1] PDF p3, BFX1. Status 96h, Data1 0Ch.  Feedback uses the same address."
+    },
+    {
+      "name": "e2_bfx2",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 1,
+      "layer": "base",
+      "notes": "[e2] PDF p3, BFX2. Status 96h, Data1 01h.  Feedback uses the same address."
+    },
+    {
+      "name": "e2_bfx2_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 13,
+      "layer": "shift",
+      "notes": "[e2] PDF p3, BFX2. Status 96h, Data1 0Dh.  Feedback uses the same address."
+    },
+    {
+      "name": "e3_bfx3",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 2,
+      "layer": "base",
+      "notes": "[e3] PDF p3, BFX3. Status 96h, Data1 02h.  Feedback uses the same address."
+    },
+    {
+      "name": "e3_bfx3_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 14,
+      "layer": "shift",
+      "notes": "[e3] PDF p3, BFX3. Status 96h, Data1 0Eh.  Feedback uses the same address."
+    },
+    {
+      "name": "e4_bfx4",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 3,
+      "layer": "base",
+      "notes": "[e4] PDF p3, BFX4. Status 96h, Data1 03h.  Feedback uses the same address."
+    },
+    {
+      "name": "e4_bfx4_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 15,
+      "layer": "shift",
+      "notes": "[e4] PDF p3, BFX4. Status 96h, Data1 0Fh.  Feedback uses the same address."
+    },
+    {
+      "name": "e5_bfx5",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 4,
+      "layer": "base",
+      "notes": "[e5] PDF p3, BFX5. Status 96h, Data1 04h.  Feedback uses the same address."
+    },
+    {
+      "name": "e5_bfx5_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 16,
+      "layer": "shift",
+      "notes": "[e5] PDF p3, BFX5. Status 96h, Data1 10h.  Feedback uses the same address."
+    },
+    {
+      "name": "e6_bfx6",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 5,
+      "layer": "base",
+      "notes": "[e6] PDF p3, BFX6. Status 96h, Data1 05h.  Feedback uses the same address."
+    },
+    {
+      "name": "e6_bfx6_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 17,
+      "layer": "shift",
+      "notes": "[e6] PDF p3, BFX6. Status 96h, Data1 11h.  Feedback uses the same address."
+    },
+    {
+      "name": "e7_fx1_1",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 112,
+      "layer": "base",
+      "notes": "[e7] PDF p3, FX1_1. Status 94h, Data1 70h.  Feedback uses the same address."
+    },
+    {
+      "name": "e7_fx1_1_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 99,
+      "layer": "shift",
+      "notes": "[e7] PDF p3, FX1_1. Status 94h, Data1 63h.  Feedback uses the same address."
+    },
+    {
+      "name": "e8_fx1_2",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 113,
+      "layer": "base",
+      "notes": "[e8] PDF p3, FX1_2. Status 94h, Data1 71h.  Feedback uses the same address."
+    },
+    {
+      "name": "e8_fx1_2_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 100,
+      "layer": "shift",
+      "notes": "[e8] PDF p3, FX1_2. Status 94h, Data1 64h.  Feedback uses the same address."
+    },
+    {
+      "name": "e9_fx1_3",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 114,
+      "layer": "base",
+      "notes": "[e9] PDF p3, FX1_3. Status 94h, Data1 72h.  Feedback uses the same address."
+    },
+    {
+      "name": "e9_fx1_3_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 101,
+      "layer": "shift",
+      "notes": "[e9] PDF p3, FX1_3. Status 94h, Data1 65h.  Feedback uses the same address."
+    },
+    {
+      "name": "e10_fx2_1",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 112,
+      "layer": "base",
+      "notes": "[e10] PDF p3, FX2_1. Status 95h, Data1 70h.  Feedback uses the same address."
+    },
+    {
+      "name": "e10_fx2_1_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 99,
+      "layer": "shift",
+      "notes": "[e10] PDF p3, FX2_1. Status 95h, Data1 63h.  Feedback uses the same address."
+    },
+    {
+      "name": "e11_fx2_2",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 113,
+      "layer": "base",
+      "notes": "[e11] PDF p3, FX2_2. Status 95h, Data1 71h.  Feedback uses the same address."
+    },
+    {
+      "name": "e11_fx2_2_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 100,
+      "layer": "shift",
+      "notes": "[e11] PDF p3, FX2_2. Status 95h, Data1 64h.  Feedback uses the same address."
+    },
+    {
+      "name": "e12_fx2_3",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 114,
+      "layer": "base",
+      "notes": "[e12] PDF p3, FX2_3. Status 95h, Data1 72h.  Feedback uses the same address."
+    },
+    {
+      "name": "e12_fx2_3_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 101,
+      "layer": "shift",
+      "notes": "[e12] PDF p3, FX2_3. Status 95h, Data1 65h.  Feedback uses the same address."
+    },
+    {
+      "name": "e13_beat_left",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 6,
+      "layer": "base",
+      "notes": "[e13] PDF p3, BEAT LEFT. Status 96h, Data1 06h. "
+    },
+    {
+      "name": "e13_beat_left_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 21,
+      "layer": "shift",
+      "notes": "[e13] PDF p3, BEAT LEFT. Status 96h, Data1 15h. "
+    },
+    {
+      "name": "e14_beat_right",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 7,
+      "layer": "base",
+      "notes": "[e14] PDF p3, BEAT RIGHT. Status 96h, Data1 07h. "
+    },
+    {
+      "name": "e14_beat_right_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 23,
+      "layer": "shift",
+      "notes": "[e14] PDF p3, BEAT RIGHT. Status 96h, Data1 17h. "
+    },
+    {
+      "name": "e15_tap",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 10,
+      "layer": "base",
+      "notes": "[e15] PDF p3, TAP. Status 96h, Data1 0Ah. "
+    },
+    {
+      "name": "e15_tap_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 22,
+      "layer": "shift",
+      "notes": "[e15] PDF p3, TAP. Status 96h, Data1 16h. "
+    },
+    {
+      "name": "e16_ch1_effect_lever",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 80,
+      "layer": "base",
+      "notes": "[e16] PDF p3, CH1 EFFECT LEVER. Status 94h, Data1 50h. "
+    },
+    {
+      "name": "e16_ch1_effect_lever_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 102,
+      "layer": "shift",
+      "notes": "[e16] PDF p4, CH1 EFFECT LEVER. Status 94h, Data1 66h. "
+    },
+    {
+      "name": "e16_fx1_1_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 71,
+      "layer": "mode",
+      "notes": "[e16] PDF p3, FX1_1 selected. Status 94h, Data1 47h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e16_fx1_2_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 72,
+      "layer": "mode",
+      "notes": "[e16] PDF p3, FX1_2 selected. Status 94h, Data1 48h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e16_fx1_3_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 73,
+      "layer": "mode",
+      "notes": "[e16] PDF p3, FX1_3 selected. Status 94h, Data1 49h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e16_fx2_1_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 71,
+      "layer": "mode",
+      "notes": "[e16] PDF p3, FX2_1 selected. Status 95h, Data1 47h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e16_fx2_2_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 72,
+      "layer": "mode",
+      "notes": "[e16] PDF p3, FX2_2 selected. Status 95h, Data1 48h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e16_fx2_3_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 73,
+      "layer": "mode",
+      "notes": "[e16] PDF p4, FX2_3 selected. Status 95h, Data1 49h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e17_ch2_effect_lever",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 80,
+      "layer": "base",
+      "notes": "[e17] PDF p4, CH2 EFFECT LEVER. Status 95h, Data1 50h. "
+    },
+    {
+      "name": "e17_ch2_effect_lever_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 102,
+      "layer": "shift",
+      "notes": "[e17] PDF p4, CH2 EFFECT LEVER. Status 95h, Data1 66h. "
+    },
+    {
+      "name": "e17_fx1_1_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 71,
+      "layer": "mode",
+      "notes": "[e17] PDF p4, FX1_1 selected. Status 94h, Data1 47h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e17_fx1_2_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 72,
+      "layer": "mode",
+      "notes": "[e17] PDF p4, FX1_2 selected. Status 94h, Data1 48h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e17_fx1_3_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 73,
+      "layer": "mode",
+      "notes": "[e17] PDF p4, FX1_3 selected. Status 94h, Data1 49h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e17_fx2_1_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 71,
+      "layer": "mode",
+      "notes": "[e17] PDF p4, FX2_1 selected. Status 95h, Data1 47h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e17_fx2_2_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 72,
+      "layer": "mode",
+      "notes": "[e17] PDF p4, FX2_2 selected. Status 95h, Data1 48h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e17_fx2_3_selected_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 73,
+      "layer": "mode",
+      "notes": "[e17] PDF p4, FX2_3 selected. Status 95h, Data1 49h. Conditional lever message; selected software FX."
+    },
+    {
+      "name": "e18_beat_fx_level_depth_msb",
+      "section": "effect",
+      "type": "cc",
+      "ch": 7,
+      "code": 10,
+      "layer": "base",
+      "notes": "[e18] PDF p4, BEAT FX LEVEL DEPTH. Status B6h, Data1 0Ah. BEAT FX selected. Printed decimal 2/34 disagrees with hex 0A/2A. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_beat_fx_level_depth_lsb",
+      "section": "effect",
+      "type": "cc",
+      "ch": 7,
+      "code": 42,
+      "layer": "base",
+      "notes": "[e18] PDF p4, BEAT FX LEVEL DEPTH. Status B6h, Data1 2Ah. BEAT FX selected. Printed decimal 2/34 disagrees with hex 0A/2A. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx1_1_level_depth_msb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 2,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX1_1 LEVEL DEPTH. Status B4h, Data1 02h. Selected software FX. FX1_1 prints decimal 4/36 but hex 02/22. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx1_1_level_depth_lsb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 34,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX1_1 LEVEL DEPTH. Status B4h, Data1 22h. Selected software FX. FX1_1 prints decimal 4/36 but hex 02/22. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx1_2_level_depth_msb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 4,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX1_2 LEVEL DEPTH. Status B4h, Data1 04h. Selected software FX. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx1_2_level_depth_lsb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 36,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX1_2 LEVEL DEPTH. Status B4h, Data1 24h. Selected software FX. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx1_3_level_depth_msb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 6,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX1_3 LEVEL DEPTH. Status B4h, Data1 06h. Selected software FX. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx1_3_level_depth_lsb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 38,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX1_3 LEVEL DEPTH. Status B4h, Data1 26h. Selected software FX. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx2_1_level_depth_msb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 6,
+      "code": 2,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX2_1 LEVEL DEPTH. Status B5h, Data1 02h. Selected software FX. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx2_1_level_depth_lsb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 6,
+      "code": 34,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX2_1 LEVEL DEPTH. Status B5h, Data1 22h. Selected software FX. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx2_2_level_depth_msb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 6,
+      "code": 4,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX2_2 LEVEL DEPTH. Status B5h, Data1 04h. Selected software FX. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx2_2_level_depth_lsb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 6,
+      "code": 36,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX2_2 LEVEL DEPTH. Status B5h, Data1 24h. Selected software FX. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx2_3_level_depth_msb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 6,
+      "code": 6,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX2_3 LEVEL DEPTH. Status B5h, Data1 06h. Selected software FX. MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e18_fx2_3_level_depth_lsb_mode",
+      "section": "effect",
+      "type": "cc",
+      "ch": 6,
+      "code": 38,
+      "layer": "mode",
+      "notes": "[e18] PDF p4, FX2_3 LEVEL DEPTH. Status B5h, Data1 26h. Selected software FX. LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "e19_smooth_echo",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 33,
+      "layer": "base",
+      "notes": "[e19] PDF p4, SMOOTH ECHO. Status 96h, Data1 21h. "
+    },
+    {
+      "name": "e19_smooth_echo_shift",
+      "section": "effect",
+      "type": "note",
+      "ch": 7,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[e19] PDF p4, SMOOTH ECHO. Status 96h, Data1 09h. Press sends 127; no release value documented."
+    },
+    {
+      "name": "e19_fx1_1_fx_on_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 71,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX1_1_fx_on. Status 94h, Data1 47h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx1_1_select_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 93,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX1_1_select. Status 94h, Data1 5Dh. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx1_2_fx_on_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 72,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX1_2_fx_on. Status 94h, Data1 48h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx1_2_select_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 94,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX1_2_select. Status 94h, Data1 5Eh. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx1_3_fx_on_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 73,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX1_3_fx_on. Status 94h, Data1 49h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx1_3_select_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 5,
+      "code": 95,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX1_3_select. Status 94h, Data1 5Fh. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx2_1_fx_on_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 71,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX2_1_fx_on. Status 95h, Data1 47h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx2_1_select_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 96,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX2_1_select. Status 95h, Data1 60h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx2_2_fx_on_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 72,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX2_2_fx_on. Status 95h, Data1 48h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx2_2_select_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 97,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX2_2_select. Status 95h, Data1 61h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx2_3_fx_on_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 73,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX2_3_fx_on. Status 95h, Data1 49h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "e19_fx2_3_select_shift_mode",
+      "section": "effect",
+      "type": "note",
+      "ch": 6,
+      "code": 98,
+      "layer": "shift_mode",
+      "notes": "[e19] PDF p4, FX2_3_select. Status 95h, Data1 62h. SHIFT with selected FX; both documented messages retained; press sends 127."
+    },
+    {
+      "name": "d1_1_browse_rotate",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 64,
+      "layer": "base",
+      "notes": "[d1_1] PDF p4, BROWSE rotate. Status B0h, Data1 40h. Printed channel 7 but status Bn/9n; n resolved per side. Relative rotate: CW 1..30, CCW 127..98."
+    },
+    {
+      "name": "d1_1_browse_rotate_shift",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 100,
+      "layer": "shift",
+      "notes": "[d1_1] PDF p4, BROWSE rotate. Status B0h, Data1 64h. Printed channel 7 but status Bn/9n; n resolved per side. Relative rotate: CW 1..30, CCW 127..98."
+    },
+    {
+      "name": "d1_1_browse_push",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 65,
+      "layer": "base",
+      "notes": "[d1_1] PDF p4, BROWSE push. Status 90h, Data1 41h. Printed channel 7 but status 9n; n resolved per side."
+    },
+    {
+      "name": "d1_1_browse_push_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 66,
+      "layer": "shift",
+      "notes": "[d1_1] PDF p4, BROWSE push. Status 90h, Data1 42h. Printed channel 7 but status 9n; n resolved per side."
+    },
+    {
+      "name": "d1_2_back",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 104,
+      "layer": "base",
+      "notes": "[d1_2] PDF p4, BACK. Status 90h, Data1 68h. Printed channel 7 but status 9n; n resolved per side."
+    },
+    {
+      "name": "d1_2_back_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 7,
+      "code": 103,
+      "layer": "shift",
+      "notes": "[d1_2] PDF p4, BACK. Status 96h, Data1 67h. Explicit status 96, shared global SHIFT BACK."
+    },
+    {
+      "name": "d1_3_load",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 70,
+      "layer": "base",
+      "notes": "[d1_3] PDF p4, LOAD. Status 90h, Data1 46h. "
+    },
+    {
+      "name": "d1_3_load_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 103,
+      "layer": "shift",
+      "notes": "[d1_3] PDF p4, LOAD. Status 90h, Data1 67h.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_4_4beat_loop_ch1",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 68,
+      "layer": "base",
+      "notes": "[d1_4] PDF p4, 4BEAT LOOP. Status 90h, Data1 44h. LOOP OPTION on. Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_4_4beat_loop_ch1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 80,
+      "layer": "shift",
+      "notes": "[d1_4] PDF p4, 4BEAT LOOP. Status 90h, Data1 50h. Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_4_4beat_loop_ch1_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 20,
+      "layer": "mode",
+      "notes": "[d1_4] PDF p4, 4BEAT LOOP. Status 90h, Data1 14h. LOOP OPTION off; deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_4_4beat_loop_ch3",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 68,
+      "layer": "base",
+      "notes": "[d1_4] PDF p4, 4BEAT LOOP. Status 92h, Data1 44h. LOOP OPTION on. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_4_4beat_loop_ch3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 80,
+      "layer": "shift",
+      "notes": "[d1_4] PDF p4, 4BEAT LOOP. Status 92h, Data1 50h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_4_4beat_loop_ch3_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 20,
+      "layer": "mode",
+      "notes": "[d1_4] PDF p4, 4BEAT LOOP. Status 92h, Data1 14h. LOOP OPTION off; deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_5_loop_half_ch1",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 18,
+      "layer": "base",
+      "notes": "[d1_5] PDF p4, LOOP HALF. Status 90h, Data1 12h.  Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_5_loop_half_ch1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 16,
+      "layer": "shift",
+      "notes": "[d1_5] PDF p4, LOOP HALF. Status 90h, Data1 10h. Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_5_loop_half_ch3",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 18,
+      "layer": "base",
+      "notes": "[d1_5] PDF p4, LOOP HALF. Status 92h, Data1 12h.  Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_5_loop_half_ch3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 16,
+      "layer": "shift",
+      "notes": "[d1_5] PDF p4, LOOP HALF. Status 92h, Data1 10h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_6_loop_double_ch1",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 19,
+      "layer": "base",
+      "notes": "[d1_6] PDF p5, LOOP DOUBLE. Status 90h, Data1 13h.  Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_6_loop_double_ch1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 17,
+      "layer": "shift",
+      "notes": "[d1_6] PDF p5, LOOP DOUBLE. Status 90h, Data1 11h. Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_6_loop_double_ch3",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 19,
+      "layer": "base",
+      "notes": "[d1_6] PDF p5, LOOP DOUBLE. Status 92h, Data1 13h.  Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_6_loop_double_ch3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 17,
+      "layer": "shift",
+      "notes": "[d1_6] PDF p5, LOOP DOUBLE. Status 92h, Data1 11h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_7_param1_left_ch1",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 36,
+      "layer": "base",
+      "notes": "[d1_7] PDF p5, PARAM1 LEFT. Status 90h, Data1 24h.  Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_7_param1_left_ch1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 1,
+      "layer": "shift",
+      "notes": "[d1_7] PDF p5, PARAM1 LEFT. Status 90h, Data1 01h. Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_7_param1_left_ch3",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 36,
+      "layer": "base",
+      "notes": "[d1_7] PDF p5, PARAM1 LEFT. Status 92h, Data1 24h.  Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_7_param1_left_ch3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 1,
+      "layer": "shift",
+      "notes": "[d1_7] PDF p5, PARAM1 LEFT. Status 92h, Data1 01h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_8_param1_right_ch1",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 44,
+      "layer": "base",
+      "notes": "[d1_8] PDF p5, PARAM1 RIGHT. Status 90h, Data1 2Ch.  Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_8_param1_right_ch1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[d1_8] PDF p5, PARAM1 RIGHT. Status 90h, Data1 09h. Deck 1. Feedback uses the same address."
+    },
+    {
+      "name": "d1_8_param1_right_ch3",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 44,
+      "layer": "base",
+      "notes": "[d1_8] PDF p5, PARAM1 RIGHT. Status 92h, Data1 2Ch.  Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_8_param1_right_ch3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 3,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[d1_8] PDF p5, PARAM1 RIGHT. Status 92h, Data1 09h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "d1_9_hot_cue",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 27,
+      "layer": "base",
+      "notes": "[d1_9] PDF p5, HOT CUE. Status 90h, Data1 1Bh.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_9_hot_cue_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 105,
+      "layer": "shift",
+      "notes": "[d1_9] PDF p5, HOT CUE. Status 90h, Data1 69h.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_9_hot_cue_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 64,
+      "layer": "mode",
+      "notes": "[d1_9] PDF p5, HOT CUE. Status 9Dh, Data1 40h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d1_9_hot_cue_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 64,
+      "layer": "shift_mode",
+      "notes": "[d1_9] PDF p5, HOT CUE. Status 9Bh, Data1 40h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d1_10_roll",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 30,
+      "layer": "base",
+      "notes": "[d1_10] PDF p5, ROLL. Status 90h, Data1 1Eh.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_10_roll_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 107,
+      "layer": "shift",
+      "notes": "[d1_10] PDF p5, ROLL. Status 90h, Data1 6Bh.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_10_roll_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 65,
+      "layer": "mode",
+      "notes": "[d1_10] PDF p5, ROLL. Status 9Dh, Data1 41h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d1_10_roll_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 65,
+      "layer": "shift_mode",
+      "notes": "[d1_10] PDF p5, ROLL. Status 9Bh, Data1 41h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d1_11_slicer",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 32,
+      "layer": "base",
+      "notes": "[d1_11] PDF p5, SLICER. Status 90h, Data1 20h.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_11_slicer_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 109,
+      "layer": "shift",
+      "notes": "[d1_11] PDF p5, SLICER. Status 90h, Data1 6Dh.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_11_slicer_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 66,
+      "layer": "mode",
+      "notes": "[d1_11] PDF p5, SLICER. Status 9Dh, Data1 42h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d1_11_slicer_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 66,
+      "layer": "shift_mode",
+      "notes": "[d1_11] PDF p5, SLICER. Status 9Bh, Data1 42h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d1_12_sampler",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 34,
+      "layer": "base",
+      "notes": "[d1_12] PDF p5, SAMPLER. Status 90h, Data1 22h.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_12_sampler_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 111,
+      "layer": "shift",
+      "notes": "[d1_12] PDF p5, SAMPLER. Status 90h, Data1 6Fh.  Feedback uses the same address."
+    },
+    {
+      "name": "d1_12_sampler_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 67,
+      "layer": "mode",
+      "notes": "[d1_12] PDF p5, SAMPLER. Status 9Dh, Data1 43h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d1_12_sampler_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 67,
+      "layer": "shift_mode",
+      "notes": "[d1_12] PDF p5, SAMPLER. Status 9Bh, Data1 43h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d1_13_pad1",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 0,
+      "layer": "base",
+      "notes": "[d1_13] PDF p5, PAD1. Status 97h, Data1 00h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_13_pad1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 8,
+      "layer": "shift",
+      "notes": "[d1_13] PDF p5, PAD1. Status 97h, Data1 08h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_14_pad2",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 1,
+      "layer": "base",
+      "notes": "[d1_14] PDF p5, PAD2. Status 97h, Data1 01h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_14_pad2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[d1_14] PDF p5, PAD2. Status 97h, Data1 09h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_15_pad3",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 2,
+      "layer": "base",
+      "notes": "[d1_15] PDF p5, PAD3. Status 97h, Data1 02h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_15_pad3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[d1_15] PDF p5, PAD3. Status 97h, Data1 0Ah. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_16_pad4",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 3,
+      "layer": "base",
+      "notes": "[d1_16] PDF p5, PAD4. Status 97h, Data1 03h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_16_pad4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 11,
+      "layer": "shift",
+      "notes": "[d1_16] PDF p5, PAD4. Status 97h, Data1 0Bh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_17_pad5",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 4,
+      "layer": "base",
+      "notes": "[d1_17] PDF p5, PAD5. Status 97h, Data1 04h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_17_pad5_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 12,
+      "layer": "shift",
+      "notes": "[d1_17] PDF p5, PAD5. Status 97h, Data1 0Ch. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_18_pad6",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 5,
+      "layer": "base",
+      "notes": "[d1_18] PDF p5, PAD6. Status 97h, Data1 05h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_18_pad6_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 13,
+      "layer": "shift",
+      "notes": "[d1_18] PDF p5, PAD6. Status 97h, Data1 0Dh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_19_pad7",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 6,
+      "layer": "base",
+      "notes": "[d1_19] PDF p5, PAD7. Status 97h, Data1 06h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_19_pad7_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 14,
+      "layer": "shift",
+      "notes": "[d1_19] PDF p5, PAD7. Status 97h, Data1 0Eh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_20_pad8",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 7,
+      "layer": "base",
+      "notes": "[d1_20] PDF p5, PAD8. Status 97h, Data1 07h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d1_20_pad8_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 8,
+      "code": 15,
+      "layer": "shift",
+      "notes": "[d1_20] PDF p5, PAD8. Status 97h, Data1 0Fh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_1_browse_rotate",
+      "section": "deck",
+      "type": "cc",
+      "ch": 2,
+      "code": 64,
+      "layer": "base",
+      "notes": "[d2_1] PDF p4, BROWSE rotate. Status B1h, Data1 40h. Printed channel 7 but status Bn/9n; n resolved per side. Relative rotate: CW 1..30, CCW 127..98."
+    },
+    {
+      "name": "d2_1_browse_rotate_shift",
+      "section": "deck",
+      "type": "cc",
+      "ch": 2,
+      "code": 100,
+      "layer": "shift",
+      "notes": "[d2_1] PDF p4, BROWSE rotate. Status B1h, Data1 64h. Printed channel 7 but status Bn/9n; n resolved per side. Relative rotate: CW 1..30, CCW 127..98."
+    },
+    {
+      "name": "d2_1_browse_push",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 65,
+      "layer": "base",
+      "notes": "[d2_1] PDF p4, BROWSE push. Status 91h, Data1 41h. Printed channel 7 but status 9n; n resolved per side."
+    },
+    {
+      "name": "d2_1_browse_push_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 66,
+      "layer": "shift",
+      "notes": "[d2_1] PDF p4, BROWSE push. Status 91h, Data1 42h. Printed channel 7 but status 9n; n resolved per side."
+    },
+    {
+      "name": "d2_2_back",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 104,
+      "layer": "base",
+      "notes": "[d2_2] PDF p4, BACK. Status 91h, Data1 68h. Printed channel 7 but status 9n; n resolved per side."
+    },
+    {
+      "name": "d2_2_back_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 7,
+      "code": 103,
+      "layer": "shift",
+      "notes": "[d2_2] PDF p4, BACK. Status 96h, Data1 67h. Explicit status 96, shared global SHIFT BACK."
+    },
+    {
+      "name": "d2_3_load",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 70,
+      "layer": "base",
+      "notes": "[d2_3] PDF p4, LOAD. Status 91h, Data1 46h. "
+    },
+    {
+      "name": "d2_3_load_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 71,
+      "layer": "shift",
+      "notes": "[d2_3] PDF p4, LOAD. Status 91h, Data1 47h.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_4_4beat_loop_ch2",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 68,
+      "layer": "base",
+      "notes": "[d2_4] PDF p4, 4BEAT LOOP. Status 91h, Data1 44h. LOOP OPTION on. Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_4_4beat_loop_ch2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 80,
+      "layer": "shift",
+      "notes": "[d2_4] PDF p4, 4BEAT LOOP. Status 91h, Data1 50h. Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_4_4beat_loop_ch2_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 20,
+      "layer": "mode",
+      "notes": "[d2_4] PDF p4, 4BEAT LOOP. Status 91h, Data1 14h. LOOP OPTION off; deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_4_4beat_loop_ch4",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 68,
+      "layer": "base",
+      "notes": "[d2_4] PDF p4, 4BEAT LOOP. Status 93h, Data1 44h. LOOP OPTION on. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_4_4beat_loop_ch4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 80,
+      "layer": "shift",
+      "notes": "[d2_4] PDF p4, 4BEAT LOOP. Status 93h, Data1 50h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_4_4beat_loop_ch4_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 20,
+      "layer": "mode",
+      "notes": "[d2_4] PDF p4, 4BEAT LOOP. Status 93h, Data1 14h. LOOP OPTION off; deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_5_loop_half_ch2",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 18,
+      "layer": "base",
+      "notes": "[d2_5] PDF p4, LOOP HALF. Status 91h, Data1 12h.  Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_5_loop_half_ch2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 16,
+      "layer": "shift",
+      "notes": "[d2_5] PDF p4, LOOP HALF. Status 91h, Data1 10h. Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_5_loop_half_ch4",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 18,
+      "layer": "base",
+      "notes": "[d2_5] PDF p4, LOOP HALF. Status 93h, Data1 12h.  Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_5_loop_half_ch4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 16,
+      "layer": "shift",
+      "notes": "[d2_5] PDF p4, LOOP HALF. Status 93h, Data1 10h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_6_loop_double_ch2",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 19,
+      "layer": "base",
+      "notes": "[d2_6] PDF p5, LOOP DOUBLE. Status 91h, Data1 13h.  Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_6_loop_double_ch2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 17,
+      "layer": "shift",
+      "notes": "[d2_6] PDF p5, LOOP DOUBLE. Status 91h, Data1 11h. Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_6_loop_double_ch4",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 19,
+      "layer": "base",
+      "notes": "[d2_6] PDF p5, LOOP DOUBLE. Status 93h, Data1 13h.  Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_6_loop_double_ch4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 17,
+      "layer": "shift",
+      "notes": "[d2_6] PDF p5, LOOP DOUBLE. Status 93h, Data1 11h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_7_param1_left_ch2",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 36,
+      "layer": "base",
+      "notes": "[d2_7] PDF p5, PARAM1 LEFT. Status 91h, Data1 24h.  Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_7_param1_left_ch2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 1,
+      "layer": "shift",
+      "notes": "[d2_7] PDF p5, PARAM1 LEFT. Status 91h, Data1 01h. Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_7_param1_left_ch4",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 36,
+      "layer": "base",
+      "notes": "[d2_7] PDF p5, PARAM1 LEFT. Status 93h, Data1 24h.  Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_7_param1_left_ch4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 1,
+      "layer": "shift",
+      "notes": "[d2_7] PDF p5, PARAM1 LEFT. Status 93h, Data1 01h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_8_param1_right_ch2",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 44,
+      "layer": "base",
+      "notes": "[d2_8] PDF p5, PARAM1 RIGHT. Status 91h, Data1 2Ch.  Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_8_param1_right_ch2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[d2_8] PDF p5, PARAM1 RIGHT. Status 91h, Data1 09h. Deck 2. Feedback uses the same address."
+    },
+    {
+      "name": "d2_8_param1_right_ch4",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 44,
+      "layer": "base",
+      "notes": "[d2_8] PDF p5, PARAM1 RIGHT. Status 93h, Data1 2Ch.  Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_8_param1_right_ch4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 4,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[d2_8] PDF p5, PARAM1 RIGHT. Status 93h, Data1 09h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "d2_9_hot_cue",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 27,
+      "layer": "base",
+      "notes": "[d2_9] PDF p5, HOT CUE. Status 91h, Data1 1Bh.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_9_hot_cue_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 105,
+      "layer": "shift",
+      "notes": "[d2_9] PDF p5, HOT CUE. Status 91h, Data1 69h.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_9_hot_cue_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 64,
+      "layer": "mode",
+      "notes": "[d2_9] PDF p5, HOT CUE. Status 9Dh, Data1 40h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d2_9_hot_cue_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 64,
+      "layer": "shift_mode",
+      "notes": "[d2_9] PDF p5, HOT CUE. Status 9Bh, Data1 40h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d2_10_roll",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 30,
+      "layer": "base",
+      "notes": "[d2_10] PDF p5, ROLL. Status 91h, Data1 1Eh.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_10_roll_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 107,
+      "layer": "shift",
+      "notes": "[d2_10] PDF p5, ROLL. Status 91h, Data1 6Bh.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_10_roll_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 65,
+      "layer": "mode",
+      "notes": "[d2_10] PDF p5, ROLL. Status 9Dh, Data1 41h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d2_10_roll_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 65,
+      "layer": "shift_mode",
+      "notes": "[d2_10] PDF p5, ROLL. Status 9Bh, Data1 41h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d2_11_slicer",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 32,
+      "layer": "base",
+      "notes": "[d2_11] PDF p5, SLICER. Status 91h, Data1 20h.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_11_slicer_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 109,
+      "layer": "shift",
+      "notes": "[d2_11] PDF p5, SLICER. Status 91h, Data1 6Dh.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_11_slicer_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 66,
+      "layer": "mode",
+      "notes": "[d2_11] PDF p5, SLICER. Status 9Dh, Data1 42h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d2_11_slicer_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 66,
+      "layer": "shift_mode",
+      "notes": "[d2_11] PDF p5, SLICER. Status 9Bh, Data1 42h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d2_12_sampler",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 34,
+      "layer": "base",
+      "notes": "[d2_12] PDF p5, SAMPLER. Status 91h, Data1 22h.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_12_sampler_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 2,
+      "code": 111,
+      "layer": "shift",
+      "notes": "[d2_12] PDF p5, SAMPLER. Status 91h, Data1 6Fh.  Feedback uses the same address."
+    },
+    {
+      "name": "d2_12_sampler_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 14,
+      "code": 67,
+      "layer": "mode",
+      "notes": "[d2_12] PDF p5, SAMPLER. Status 9Dh, Data1 43h. Double press. Publication prints channel 14 for the shared left/right row; 9m resolves m=D. Feedback uses the same address."
+    },
+    {
+      "name": "d2_12_sampler_shift_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 12,
+      "code": 67,
+      "layer": "shift_mode",
+      "notes": "[d2_12] PDF p5, SAMPLER. Status 9Bh, Data1 43h. SHIFT double press. Publication prints channel 12 for the shared left/right row; 9m resolves m=B. Feedback uses the same address."
+    },
+    {
+      "name": "d2_13_pad1",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 0,
+      "layer": "base",
+      "notes": "[d2_13] PDF p5, PAD1. Status 98h, Data1 00h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_13_pad1_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 8,
+      "layer": "shift",
+      "notes": "[d2_13] PDF p5, PAD1. Status 98h, Data1 08h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_14_pad2",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 1,
+      "layer": "base",
+      "notes": "[d2_14] PDF p5, PAD2. Status 98h, Data1 01h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_14_pad2_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[d2_14] PDF p5, PAD2. Status 98h, Data1 09h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_15_pad3",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 2,
+      "layer": "base",
+      "notes": "[d2_15] PDF p5, PAD3. Status 98h, Data1 02h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_15_pad3_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[d2_15] PDF p5, PAD3. Status 98h, Data1 0Ah. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_16_pad4",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 3,
+      "layer": "base",
+      "notes": "[d2_16] PDF p5, PAD4. Status 98h, Data1 03h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_16_pad4_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 11,
+      "layer": "shift",
+      "notes": "[d2_16] PDF p5, PAD4. Status 98h, Data1 0Bh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_17_pad5",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 4,
+      "layer": "base",
+      "notes": "[d2_17] PDF p5, PAD5. Status 98h, Data1 04h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_17_pad5_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 12,
+      "layer": "shift",
+      "notes": "[d2_17] PDF p5, PAD5. Status 98h, Data1 0Ch. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_18_pad6",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 5,
+      "layer": "base",
+      "notes": "[d2_18] PDF p5, PAD6. Status 98h, Data1 05h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_18_pad6_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 13,
+      "layer": "shift",
+      "notes": "[d2_18] PDF p5, PAD6. Status 98h, Data1 0Dh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_19_pad7",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 6,
+      "layer": "base",
+      "notes": "[d2_19] PDF p5, PAD7. Status 98h, Data1 06h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_19_pad7_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 14,
+      "layer": "shift",
+      "notes": "[d2_19] PDF p5, PAD7. Status 98h, Data1 0Eh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_20_pad8",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 7,
+      "layer": "base",
+      "notes": "[d2_20] PDF p5, PAD8. Status 98h, Data1 07h. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d2_20_pad8_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 9,
+      "code": 15,
+      "layer": "shift",
+      "notes": "[d2_20] PDF p5, PAD8. Status 98h, Data1 0Fh. Generic pad address; publication gives no per-pad-mode address table. Feedback uses the same address."
+    },
+    {
+      "name": "d3_sampler_volume_msb",
+      "section": "deck",
+      "type": "cc",
+      "ch": 7,
+      "code": 3,
+      "layer": "base",
+      "notes": "[d3] PDF p5, SAMPLER VOLUME. Status B6h, Data1 03h.  MSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "d3_sampler_volume_lsb",
+      "section": "deck",
+      "type": "cc",
+      "ch": 7,
+      "code": 35,
+      "layer": "base",
+      "notes": "[d3] PDF p5, SAMPLER VOLUME. Status B6h, Data1 23h.  LSB of 14-bit value (0..16383)."
+    },
+    {
+      "name": "g_1_sync_deck1",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 1,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_1] PDF p6, SYNC DECK1. Status 90h, Data1 58h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_1_sync_deck1_shift",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 1,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[g_1] PDF p6, SYNC DECK1. Status 90h, Data1 0Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_2_sync_deck2",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 2,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_2] PDF p6, SYNC DECK2. Status 91h, Data1 58h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_2_sync_deck2_shift",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 2,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[g_2] PDF p6, SYNC DECK2. Status 91h, Data1 0Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_3_key_lock_deck1",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 1,
+      "code": 26,
+      "layer": "base",
+      "notes": "[g_3] PDF p6, KEY LOCK DECK1. Status 90h, Data1 1Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_4_key_lock_deck2",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 2,
+      "code": 26,
+      "layer": "base",
+      "notes": "[g_4] PDF p6, KEY LOCK DECK2. Status 91h, Data1 1Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_5_bend_plus_deck1",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 1,
+      "code": 33,
+      "layer": "base",
+      "notes": "[g_5] PDF p6, BEND PLUS DECK1. Status 90h, Data1 21h. "
+    },
+    {
+      "name": "g_6_bend_minus_deck1",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 1,
+      "code": 35,
+      "layer": "base",
+      "notes": "[g_6] PDF p6, BEND MINUS DECK1. Status 90h, Data1 23h. "
+    },
+    {
+      "name": "g_7_bend_plus_deck2",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 2,
+      "code": 33,
+      "layer": "base",
+      "notes": "[g_7] PDF p6, BEND PLUS DECK2. Status 91h, Data1 21h. "
+    },
+    {
+      "name": "g_8_bend_minus_deck2",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 2,
+      "code": 35,
+      "layer": "base",
+      "notes": "[g_8] PDF p6, BEND MINUS DECK2. Status 91h, Data1 23h. "
+    },
+    {
+      "name": "g_9_needle_search_deck1",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 1,
+      "code": 67,
+      "layer": "base",
+      "notes": "[g_9] PDF p6, NEEDLE SEARCH DECK1. Status B0h, Data1 43h. Printed decimal channel 2 disagrees with B0; status retained."
+    },
+    {
+      "name": "g_10_needle_search_deck2",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 2,
+      "code": 67,
+      "layer": "base",
+      "notes": "[g_10] PDF p6, NEEDLE SEARCH DECK2. Status B1h, Data1 43h. "
+    },
+    {
+      "name": "g_11_deck_move_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_11] PDF p6, DECK MOVE. Status 92h, Data1 59h. Alias of G26 on p7; deck 3."
+    },
+    {
+      "name": "g_11_deck_move_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_11] PDF p6, DECK MOVE. Status 93h, Data1 59h. Alias of G26 on p7; deck 4."
+    },
+    {
+      "name": "g_12_deck_move_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_12] PDF p6, DECK MOVE. Status 92h, Data1 59h. Alias of G26 on p7; deck 3."
+    },
+    {
+      "name": "g_12_deck_move_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_12] PDF p6, DECK MOVE. Status 93h, Data1 59h. Alias of G26 on p7; deck 4."
+    },
+    {
+      "name": "g_21_sync_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_21] PDF p7, SYNC. Status 92h, Data1 58h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_21_sync_ch3_shift",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[g_21] PDF p7, SYNC. Status 92h, Data1 0Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_21_sync_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_21] PDF p7, SYNC. Status 93h, Data1 58h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_21_sync_ch4_shift",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[g_21] PDF p7, SYNC. Status 93h, Data1 0Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_22_4_beat_loop_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 69,
+      "layer": "base",
+      "notes": "[g_22] PDF p7, 4 BEAT LOOP. Status 92h, Data1 45h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_22_4_beat_loop_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 69,
+      "layer": "base",
+      "notes": "[g_22] PDF p7, 4 BEAT LOOP. Status 93h, Data1 45h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_23_hot_cue1_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 0,
+      "layer": "base",
+      "notes": "[g_23] PDF p7, HOT CUE1. Status 99h, Data1 00h. Deck 3."
+    },
+    {
+      "name": "g_23_hot_cue1_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 0,
+      "layer": "base",
+      "notes": "[g_23] PDF p7, HOT CUE1. Status 9Ah, Data1 00h. Deck 4."
+    },
+    {
+      "name": "g_24_mute_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 101,
+      "layer": "base",
+      "notes": "[g_24] PDF p7, MUTE. Status 92h, Data1 65h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_24_mute_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 101,
+      "layer": "base",
+      "notes": "[g_24] PDF p7, MUTE. Status 93h, Data1 65h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_25_play_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 11,
+      "layer": "base",
+      "notes": "[g_25] PDF p7, PLAY. Status 92h, Data1 0Bh. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_25_play_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 11,
+      "layer": "base",
+      "notes": "[g_25] PDF p7, PLAY. Status 93h, Data1 0Bh. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_26_deck_move_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_26] PDF p7, DECK MOVE. Status 92h, Data1 59h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_26_deck_move_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_26] PDF p7, DECK MOVE. Status 93h, Data1 59h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_27_sync_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_27] PDF p7, SYNC. Status 92h, Data1 58h. Deck 3. Alias of G21. Feedback uses the same address."
+    },
+    {
+      "name": "g_27_sync_ch3_shift",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[g_27] PDF p7, SYNC. Status 92h, Data1 0Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_27_sync_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_27] PDF p7, SYNC. Status 93h, Data1 58h. Deck 4. Alias of G21. Feedback uses the same address."
+    },
+    {
+      "name": "g_27_sync_ch4_shift",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[g_27] PDF p7, SYNC. Status 93h, Data1 0Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_28_key_lock_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 26,
+      "layer": "base",
+      "notes": "[g_28] PDF p7, KEY LOCK. Status 92h, Data1 1Ah. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_28_key_lock_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 26,
+      "layer": "base",
+      "notes": "[g_28] PDF p7, KEY LOCK. Status 93h, Data1 1Ah. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_29_dual_control_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 98,
+      "layer": "base",
+      "notes": "[g_29] PDF p7, DUAL CONTROL. Status 92h, Data1 62h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_29_dual_control_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 98,
+      "layer": "base",
+      "notes": "[g_29] PDF p7, DUAL CONTROL. Status 93h, Data1 62h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_30_bend_plus_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 33,
+      "layer": "base",
+      "notes": "[g_30] PDF p7, BEND PLUS. Status 92h, Data1 21h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_30_bend_plus_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 33,
+      "layer": "base",
+      "notes": "[g_30] PDF p7, BEND PLUS. Status 93h, Data1 21h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_31_bend_minus_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 35,
+      "layer": "base",
+      "notes": "[g_31] PDF p7, BEND MINUS. Status 92h, Data1 23h. Deck 3. Feedback uses the same address."
+    },
+    {
+      "name": "g_31_bend_minus_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 35,
+      "layer": "base",
+      "notes": "[g_31] PDF p7, BEND MINUS. Status 93h, Data1 23h. Deck 4. Feedback uses the same address."
+    },
+    {
+      "name": "g_32_hot_cue1_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 0,
+      "layer": "base",
+      "notes": "[g_32] PDF p7, HOT CUE1. Status 99h, Data1 00h. Deck 3. Alias of G23."
+    },
+    {
+      "name": "g_32_hot_cue1_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 0,
+      "layer": "base",
+      "notes": "[g_32] PDF p7, HOT CUE1. Status 9Ah, Data1 00h. Deck 4. Alias of G23."
+    },
+    {
+      "name": "g_33_hot_cue2_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 1,
+      "layer": "base",
+      "notes": "[g_33] PDF p7, HOT CUE2. Status 99h, Data1 01h. Deck 3."
+    },
+    {
+      "name": "g_33_hot_cue2_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 1,
+      "layer": "base",
+      "notes": "[g_33] PDF p7, HOT CUE2. Status 9Ah, Data1 01h. Deck 4."
+    },
+    {
+      "name": "g_34_hot_cue3_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 2,
+      "layer": "base",
+      "notes": "[g_34] PDF p7, HOT CUE3. Status 99h, Data1 02h. Deck 3."
+    },
+    {
+      "name": "g_34_hot_cue3_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 2,
+      "layer": "base",
+      "notes": "[g_34] PDF p7, HOT CUE3. Status 9Ah, Data1 02h. Deck 4."
+    },
+    {
+      "name": "g_35_hot_cue4_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 3,
+      "layer": "base",
+      "notes": "[g_35] PDF p7, HOT CUE4. Status 99h, Data1 03h. Deck 3."
+    },
+    {
+      "name": "g_35_hot_cue4_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 3,
+      "layer": "base",
+      "notes": "[g_35] PDF p7, HOT CUE4. Status 9Ah, Data1 03h. Deck 4."
+    },
+    {
+      "name": "g_36_hot_cue5_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 4,
+      "layer": "base",
+      "notes": "[g_36] PDF p7, HOT CUE5. Status 99h, Data1 04h. Deck 3."
+    },
+    {
+      "name": "g_36_hot_cue5_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 4,
+      "layer": "base",
+      "notes": "[g_36] PDF p7, HOT CUE5. Status 9Ah, Data1 04h. Deck 4."
+    },
+    {
+      "name": "g_37_hot_cue6_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 5,
+      "layer": "base",
+      "notes": "[g_37] PDF p7, HOT CUE6. Status 99h, Data1 05h. Deck 3."
+    },
+    {
+      "name": "g_37_hot_cue6_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 5,
+      "layer": "base",
+      "notes": "[g_37] PDF p7, HOT CUE6. Status 9Ah, Data1 05h. Deck 4."
+    },
+    {
+      "name": "g_38_hot_cue7_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 6,
+      "layer": "base",
+      "notes": "[g_38] PDF p7, HOT CUE7. Status 99h, Data1 06h. Deck 3."
+    },
+    {
+      "name": "g_38_hot_cue7_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 6,
+      "layer": "base",
+      "notes": "[g_38] PDF p7, HOT CUE7. Status 9Ah, Data1 06h. Deck 4."
+    },
+    {
+      "name": "g_39_hot_cue8_ch10",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 10,
+      "code": 7,
+      "layer": "base",
+      "notes": "[g_39] PDF p7, HOT CUE8. Status 99h, Data1 07h. Deck 3."
+    },
+    {
+      "name": "g_39_hot_cue8_ch11",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 11,
+      "code": 7,
+      "layer": "base",
+      "notes": "[g_39] PDF p7, HOT CUE8. Status 9Ah, Data1 07h. Deck 4."
+    },
+    {
+      "name": "g_40_crossfader_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 22,
+      "layer": "base",
+      "notes": "[g_40] PDF p7, CROSSFADER. Status 92h, Data1 16h. Deck 3."
+    },
+    {
+      "name": "g_40_crossfader_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 22,
+      "layer": "base",
+      "notes": "[g_40] PDF p7, CROSSFADER. Status 93h, Data1 16h. Deck 4."
+    },
+    {
+      "name": "g_41_headphone_cue_ch3",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 3,
+      "code": 84,
+      "layer": "base",
+      "notes": "[g_41] PDF p7, HEADPHONE CUE. Status 92h, Data1 54h. Deck 3."
+    },
+    {
+      "name": "g_41_headphone_cue_ch4",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 4,
+      "code": 84,
+      "layer": "base",
+      "notes": "[g_41] PDF p7, HEADPHONE CUE. Status 93h, Data1 54h. Deck 4."
+    },
+    {
+      "name": "g_42_trim_ch3",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 3,
+      "code": 4,
+      "layer": "base",
+      "notes": "[g_42] PDF p7, TRIM. Status B2h, Data1 04h. Deck 3."
+    },
+    {
+      "name": "g_42_trim_ch4",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 4,
+      "code": 4,
+      "layer": "base",
+      "notes": "[g_42] PDF p7, TRIM. Status B3h, Data1 04h. Deck 4."
+    },
+    {
+      "name": "g_43_ch_fader_ch3",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 3,
+      "code": 66,
+      "layer": "base",
+      "notes": "[g_43] PDF p7, CH FADER. Status B2h, Data1 42h. Deck 3. Printed NOTE conflicts with B2/B3; CC retained from status."
+    },
+    {
+      "name": "g_43_ch_fader_ch4",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 4,
+      "code": 66,
+      "layer": "base",
+      "notes": "[g_43] PDF p7, CH FADER. Status B3h, Data1 42h. Deck 4. Printed NOTE conflicts with B2/B3; CC retained from status."
+    },
+    {
+      "name": "g_50_a_type_a",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 74,
+      "layer": "base",
+      "notes": "[g_50] PDF p8, A TYPE A. Status 96h, Data1 4Ah. "
+    },
+    {
+      "name": "g_51_b_type_b",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 75,
+      "layer": "base",
+      "notes": "[g_51] PDF p8, B TYPE B. Status 96h, Data1 4Bh. "
+    },
+    {
+      "name": "g_52_c_type_c",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 76,
+      "layer": "base",
+      "notes": "[g_52] PDF p8, C TYPE C. Status 96h, Data1 4Ch. "
+    },
+    {
+      "name": "g_53_d_type_d",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 77,
+      "layer": "base",
+      "notes": "[g_53] PDF p8, D TYPE D. Status 96h, Data1 4Dh. "
+    },
+    {
+      "name": "g_54_int_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 78,
+      "layer": "base",
+      "notes": "[g_54] PDF p8, INT LEFT. Status 96h, Data1 4Eh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_55_key_lock_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 79,
+      "layer": "base",
+      "notes": "[g_55] PDF p8, KEY LOCK LEFT. Status 96h, Data1 4Fh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_56_key_up_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 80,
+      "layer": "base",
+      "notes": "[g_56] PDF p8, KEY UP LEFT. Status 96h, Data1 50h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_57_key_down_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 81,
+      "layer": "base",
+      "notes": "[g_57] PDF p8, KEY DOWN LEFT. Status 96h, Data1 51h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_58_int_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 82,
+      "layer": "base",
+      "notes": "[g_58] PDF p8, INT RIGHT. Status 96h, Data1 52h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_59_key_lock_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 83,
+      "layer": "base",
+      "notes": "[g_59] PDF p8, KEY LOCK RIGHT. Status 96h, Data1 53h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_60_key_up_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 84,
+      "layer": "base",
+      "notes": "[g_60] PDF p8, KEY UP RIGHT. Status 96h, Data1 54h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_61_key_down_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 85,
+      "layer": "base",
+      "notes": "[g_61] PDF p8, KEY DOWN RIGHT. Status 96h, Data1 55h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_62_beat_sync_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 86,
+      "layer": "base",
+      "notes": "[g_62] PDF p8, BEAT SYNC LEFT. Status 96h, Data1 56h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_63_sync_off_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 87,
+      "layer": "base",
+      "notes": "[g_63] PDF p8, SYNC OFF LEFT. Status 96h, Data1 57h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_64_key_sync_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 88,
+      "layer": "base",
+      "notes": "[g_64] PDF p8, KEY SYNC LEFT. Status 96h, Data1 58h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_65_key_reset_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 89,
+      "layer": "base",
+      "notes": "[g_65] PDF p8, KEY RESET LEFT. Status 96h, Data1 59h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_66_silent_cue_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 90,
+      "layer": "base",
+      "notes": "[g_66] PDF p8, SILENT CUE LEFT. Status 96h, Data1 5Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_67_beat_sync_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 91,
+      "layer": "base",
+      "notes": "[g_67] PDF p8, BEAT SYNC RIGHT. Status 96h, Data1 5Bh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_68_sync_off_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 92,
+      "layer": "base",
+      "notes": "[g_68] PDF p8, SYNC OFF RIGHT. Status 96h, Data1 5Ch.  Feedback uses the same address."
+    },
+    {
+      "name": "g_69_key_sync_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 93,
+      "layer": "base",
+      "notes": "[g_69] PDF p8, KEY SYNC RIGHT. Status 96h, Data1 5Dh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_70_key_reset_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 94,
+      "layer": "base",
+      "notes": "[g_70] PDF p8, KEY RESET RIGHT. Status 96h, Data1 5Eh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_71_silent_cue_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 95,
+      "layer": "base",
+      "notes": "[g_71] PDF p8, SILENT CUE RIGHT. Status 96h, Data1 5Fh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_72_int_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 96,
+      "layer": "base",
+      "notes": "[g_72] PDF p8, INT LEFT. Status 96h, Data1 60h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_73_tempo_reset_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 97,
+      "layer": "base",
+      "notes": "[g_73] PDF p8, TEMPO RESET LEFT. Status 96h, Data1 61h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_74_sync_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 98,
+      "layer": "base",
+      "notes": "[g_74] PDF p8, SYNC LEFT. Status 96h, Data1 62h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_75_play_left",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 99,
+      "layer": "base",
+      "notes": "[g_75] PDF p8, PLAY LEFT. Status 96h, Data1 63h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_76_quantize",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 100,
+      "layer": "base",
+      "notes": "[g_76] PDF p8, QUANTIZE. Status 96h, Data1 64h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_77_library_view",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 101,
+      "layer": "base",
+      "notes": "[g_77] PDF p8, LIBRARY VIEW. Status 96h, Data1 65h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_78_rec_start",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 102,
+      "layer": "base",
+      "notes": "[g_78] PDF p8, REC START. Status 96h, Data1 66h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_79_rec_save",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 103,
+      "layer": "base",
+      "notes": "[g_79] PDF p8, REC SAVE. Status 96h, Data1 67h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_80_int_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 104,
+      "layer": "base",
+      "notes": "[g_80] PDF p8, INT RIGHT. Status 96h, Data1 68h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_81_tempo_reset_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 105,
+      "layer": "base",
+      "notes": "[g_81] PDF p8, TEMPO RESET RIGHT. Status 96h, Data1 69h.  Feedback uses the same address."
+    },
+    {
+      "name": "g_82_sync_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 106,
+      "layer": "base",
+      "notes": "[g_82] PDF p9, SYNC RIGHT. Status 96h, Data1 6Ah.  Feedback uses the same address."
+    },
+    {
+      "name": "g_83_play_right",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 107,
+      "layer": "base",
+      "notes": "[g_83] PDF p9, PLAY RIGHT. Status 96h, Data1 6Bh.  Feedback uses the same address."
+    },
+    {
+      "name": "g_84_fx1_1_slider",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 7,
+      "code": 80,
+      "layer": "base",
+      "notes": "[g_84] PDF p9, FX1_1 SLIDER. Status B6h, Data1 50h. Continuous value 0..127."
+    },
+    {
+      "name": "g_86_fx1_1_select",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 109,
+      "layer": "base",
+      "notes": "[g_86] PDF p9, FX1_1 SELECT. Status 96h, Data1 6Dh. "
+    },
+    {
+      "name": "g_87_fx1_2_slider",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 7,
+      "code": 81,
+      "layer": "base",
+      "notes": "[g_87] PDF p9, FX1_2 SLIDER. Status B6h, Data1 51h. Continuous value 0..127."
+    },
+    {
+      "name": "g_89_fx1_2_select",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 111,
+      "layer": "base",
+      "notes": "[g_89] PDF p9, FX1_2 SELECT. Status 96h, Data1 6Fh. "
+    },
+    {
+      "name": "g_90_fx1_3_slider",
+      "section": "touchscreen",
+      "type": "cc",
+      "ch": 7,
+      "code": 82,
+      "layer": "base",
+      "notes": "[g_90] PDF p9, FX1_3 SLIDER. Status B6h, Data1 52h. Continuous value 0..127."
+    },
+    {
+      "name": "g_92_fx1_3_select",
+      "section": "touchscreen",
+      "type": "note",
+      "ch": 7,
+      "code": 113,
+      "layer": "base",
+      "notes": "[g_92] PDF p9, FX1_3 SELECT. Status 96h, Data1 71h. "
+    }
+  ]
+}

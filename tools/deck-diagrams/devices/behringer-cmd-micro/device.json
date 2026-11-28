@@ -1,0 +1,9 @@
+{
+  "map_name": "\\bCMD\\s*Micro\\b",
+  "map_const": "BEHRINGER_CMD_MICRO_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/behringer-cmd-micro.ts",
+  "panel_w": 381.0,
+  "panel_d": 102.0,
+  "panel_size_source": "Behringer CMD Micro Quick Start Guide, Specifications: Dimensions (W x D x H) 381 x 102 x 54 mm",
+  "display_name": "2-deck compact DJ controller"
+}

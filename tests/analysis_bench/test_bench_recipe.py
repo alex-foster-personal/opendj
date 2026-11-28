@@ -36,7 +36,7 @@ def _argv_reaching_uv(tmp_path: Path, *extra: str) -> list[str]:
     clone = tmp_path / "clone"
     (clone / "scripts").mkdir(parents=True)
     shutil.copy2(BENCH_RUN, clone / "scripts/bench_run.sh")
-    bundle = clone / "(private path)" / LANE / "v1"
+    bundle = clone / "private-path-redacted" / LANE / "v1"
     bundle.mkdir(parents=True)
     (bundle / "BUNDLE_ID").write_text("probe\n", encoding="utf-8")
     bin_dir = tmp_path / "bin"

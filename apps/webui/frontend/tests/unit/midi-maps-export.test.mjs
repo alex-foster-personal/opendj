@@ -8,7 +8,7 @@
 //   if a TS device map changes without rerunning the export then broken
 //   if the export drops a registry map or departs from registry order then broken
 //   if an exported nameMatch uses look-around, a backreference or \\p{..} then broken
-//   if a Mixtour Pro port resolves to the classic map, or the reverse, then broken
+//   if a classic Mixtour port resolves to the Mixtour Pro map then broken
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +18,6 @@ import { test } from 'node:test';
 import { EXPORT_PATH, loadRegistry, renderExport } from '../../scripts/export-midi-maps.mjs';
 
 const PRO = '\\bMixtour\\s+Pro\\b';
-const CLASSIC = '\\bMixtour\\b(?:$|\\S|\\s+(?:$|[^\\sP]|P(?:$|[^r])|Pr(?:$|[^o])|Pro\\w))';
 // Port names and the map each resolves to, shared with the Rust engine's own
 // tests (apps/audio-engine/src/midi.rs) so both matchers answer one list.
 const NAME_MATCH_CASES = resolve(dirname(EXPORT_PATH), '../tests/fixtures/name-match-cases.json');
@@ -57,7 +56,7 @@ test('the export holds every registry map, in registry order', async () => {
 		names,
 		DEVICE_MAP_REGISTRY.map((m) => m.nameMatch)
 	);
-	for (const want of ['DDJ-FLX10', 'DDJ-400', PRO, CLASSIC, 'DDJ-FLX4']) {
+	for (const want of ['DDJ-FLX10', 'DDJ-400', PRO, 'DDJ-FLX4']) {
 		assert.ok(names.includes(want), `${want} missing from the export`);
 	}
 	for (const m of doc.maps) assert.ok(m.bindings.length > 0, `${m.nameMatch} has no bindings`);
@@ -84,17 +83,16 @@ test('no exported nameMatch uses syntax the engine matcher rejects', async () =>
 	assert.deepEqual(engineRejects('(?<v>DDJ)-(?:FLX4|400)'), []);
 });
 
-test('classic Mixtour and Mixtour Pro ports resolve as the engine resolves them, in either map order', async () => {
+test('Mixtour Pro ports resolve to the Pro map and classic Mixtour ports to none as the engine resolves them, in either map order', async () => {
 	const { cases } = JSON.parse(readFileSync(NAME_MATCH_CASES, 'utf8'));
-	for (const want of ['classic', 'pro', 'none']) {
+	for (const want of ['pro', 'none']) {
 		assert.ok(
 			cases.some((c) => c.want === want),
 			`the fixture holds no ${want} case`
 		);
 	}
 	const { DEVICE_MAP_REGISTRY, webmidi } = await loadRegistry();
-	const kindOf = { [CLASSIC]: 'classic', [PRO]: 'pro' };
-	const classic = new RegExp(CLASSIC, 'i');
+	const kindOf = { [PRO]: 'pro' };
 	const pro = new RegExp(PRO, 'i');
 	for (const order of [DEVICE_MAP_REGISTRY, [...DEVICE_MAP_REGISTRY].reverse()]) {
 		webmidi._resetMidiForTests();
@@ -107,12 +105,7 @@ test('classic Mixtour and Mixtour Pro ports resolve as the engine resolves them,
 				want,
 				`${JSON.stringify(port)} with ${order[0].nameMatch} registered first`
 			);
-			// Each pattern on its own, in both directions.
-			assert.equal(
-				classic.test(port),
-				want === 'classic',
-				`classic pattern alone, ${JSON.stringify(port)}`
-			);
+			// The Pro pattern on its own, in both directions.
 			assert.equal(pro.test(port), want === 'pro', `Pro pattern alone, ${JSON.stringify(port)}`);
 		}
 	}

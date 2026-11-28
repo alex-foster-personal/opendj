@@ -398,13 +398,40 @@ def _openrouter_classify(text: str) -> PromptAskClassification:
         raise PromptAskModelUnavailable(f"OpenRouter content failed validation: {exc}") from exc
 
 
+def stored_row_verdict(result: PromptAskResult) -> dict[str, Any]:
+    """JSON persisted on a provenance ledger row as ``prompt_ask``."""
+    return result.model_dump_public()
+
+
+def provenance_test_llm(text: str) -> PromptAskClassification:
+    """Stand-in when ``PROMPT_ASKS_PROVENANCE_TEST_LLM=1`` (provenance suite only)."""
+    lowered = text.lower()
+    if any(word in lowered for word in ("improve", "correct", "protect", "introduce")):
+        return PromptAskClassification(
+            behaviour_bearing=True,
+            reason="provenance test stub: behaviour verb",
+        )
+    return PromptAskClassification(
+        behaviour_bearing=False,
+        reason="provenance test stub: inconclusive prompt",
+    )
+
+
+def resolve_llm(llm: LlmClassifier | None) -> LlmClassifier:
+    if llm is not None:
+        return llm
+    if os.environ.get("PROMPT_ASKS_PROVENANCE_TEST_LLM") == "1":
+        return provenance_test_llm
+    return _openrouter_classify
+
+
 def classify_prompt(text: str, *, llm: LlmClassifier | None = None) -> PromptAskResult:
     """Classify ``text`` with regex first, then ``llm`` when the regex is inconclusive."""
     state = classify(text)
     if state in (ASK, NOT_ASK):
         verdict = _regex_verdict(text, state)
         return PromptAskResult(classification=verdict, source="regex")
-    llm_fn = llm if llm is not None else _openrouter_classify
+    llm_fn = resolve_llm(llm)
     try:
         verdict = llm_fn(text)
     except PromptAskModelUnavailable as exc:

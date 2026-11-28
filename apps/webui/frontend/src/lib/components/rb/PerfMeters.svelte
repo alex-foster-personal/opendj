@@ -5,18 +5,13 @@
 	 * Extracted from TopBar so health/cache chrome stays out of the mode
 	 * dropdown / layout icon cluster. Readout only - does not alter audio.
 	 *
-	 * - Left number: presentation publish Hz (audio FPS analogue).
-	 * - Middle number: ArrayBuffers in the row-select prefetch cache.
-	 * - Right number: approx retained MB = JS heap + decoded PCM (often
-	 *   outside the heap). ANLZ/prefetch are already inside the heap - do
-	 *   not sum them again. The readouts carry no per-item title: one shared
-	 *   card (PERF-UI-10, $lib/rb/perf-readout-card) explains all of them
-	 *   (CLAUDE.md rule), opens on hover and pins on click.
-	 *   On a webview without performance.memory (WKWebView - the shipping
-	 *   Tauri shell) the heap term does not exist, so the figure is decoded
-	 *   PCM only, wears a '*' and carries its own threshold pair. The model
-	 *   and the arithmetic behind those thresholds live in
-	 *   $lib/rb/memory-meter-model (PERF-R5 Q10).
+	 * Compact: presentation publish Hz, prefetched tracks, waveform stutters.
+	 * Memory stays in the shared details card (issue #16310), with its live
+	 * history and process breakdown. It includes the measured app process
+	 * family plus page heap/decoded PCM unless a matching native renderer is
+	 * already measured. Warning bands judge the page term alone; missing heap
+	 * readings and stale process walks remain explicit in memory-meter-model.
+	 * One shared card (PERF-UI-10) opens on hover and pins on click.
 	 */
 	import { untrack } from 'svelte';
 	import {
@@ -407,6 +402,7 @@
 	<button
 		type="button"
 		class="perf-meters-compact"
+		aria-label="Performance details including memory"
 		data-custom-tip=""
 		aria-expanded={cardOpen}
 		aria-controls="perf-meters-panel"
@@ -416,11 +412,6 @@
 		<span class="perf-meter" class:warn={hzDisplayLevel === 'warn'} class:crit={hzDisplayLevel === 'crit'}>{hzText}</span>
 		<span class="perf-meter cache-n">{cacheN}</span>
 		<span class="perf-meter" class:warn={waveformStutterWarn}>{waveformText}</span>
-		<span
-			class="perf-meter memory-mb"
-			class:warn={memoryLevel === 'warn'}
-			class:crit={memoryLevel === 'crit'}
-		>{memoryText}</span>
 	</button>
 
 	<!-- PERF-UI-11: fixed and placed from the readouts' rect, because the top
@@ -475,7 +466,7 @@
 			</ul>
 			<p
 				class="perf-meters-chrome-tm-hint"
-				title="Chromium sessions only. Capture renderer vs GPU vs Browser per (private path). Packaged WKWebView has no Chrome Task Manager."
+				title="Chromium sessions only. Capture renderer vs GPU vs Browser per private-path-redacted. Packaged WKWebView has no Chrome Task Manager."
 			>
 				For Chromium dev sessions, use Chrome Task Manager (Shift+Esc) to capture
 				tab-renderer CPU and memory; see the performance register.
@@ -512,10 +503,6 @@
 	}
 	.perf-meter.cache-n {
 		min-width: 0.8em;
-		margin-right: 2px;
-	}
-	.perf-meter.memory-mb {
-		min-width: 3em;
 		margin-right: 2px;
 	}
 	.perf-meter.warn {

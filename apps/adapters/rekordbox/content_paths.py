@@ -3,14 +3,14 @@
 The resolution chain is unchanged:
 
     state.db ``tracks`` -> ``track_vendor_ids`` (vendor='rekordbox')
-    -> vendor_id -> ``djmdContent`` row in ``(private path)``
+    -> vendor_id -> ``djmdContent`` row in ``private-path-redacted``
     (decrypted copy, opened read-only) -> FolderPath / ImagePath /
     AnalysisDataPath resolved on disk via the share-root rule.
 
 Fail-fast: every unresolved step raises with an explicit ``{"code",
 "message"}`` detail; there is no silent None anywhere. The symlink-escape
 guards live in :mod:`apps.shared.platform_paths` and are pinned by
-``(private path)``, which this move keeps green.
+``tests/webui/test_rb_vendor_portability.py``, which this move keeps green.
 
 Config constants are read as ``config.<NAME>`` inside function bodies rather
 than imported by value, because they are rebindable overrides -- see
@@ -91,7 +91,7 @@ def resolve_share_path(path: str) -> Path:
 
     Kept ONLY for the legacy non-owned call sites that still expect a bare
     ``Path`` back (``apps/webui/server/routes/rb_assets.py``,
-    ``(private path)``) -- new code in this module calls
+    ``private-path-redacted``) -- new code in this module calls
     :func:`resolve_asset_path` directly so it can see the explicit
     unmapped state. Mirrors the pre-portability behaviour when the shared
     resolver reports "unmapped" by falling back to ``Path(path)`` verbatim
@@ -220,14 +220,14 @@ def artwork_file(content: RbContent, size: str) -> Path:
     return path
 
 
-def anlz_dir(content: RbContent) -> Path:
+def anlz_dir(content: RbContent, *, resolver: platform_paths.AssetResolver | None = None) -> Path:
     """Resolve the ANLZ directory (contains ANLZ0000.DAT/.EXT/.2EX), or 404."""
     if not content.analysis_data_path:
         raise not_found(
             "ANALYSIS_NOT_FOUND",
             f"track {content.stable_id} has no AnalysisDataPath in rekordbox",
         )
-    mapped = resolve_asset_path(content.analysis_data_path)
+    mapped = resolve_asset_path(content.analysis_data_path, resolver=resolver)
     if mapped.resolved is None:
         raise not_found(
             "ANALYSIS_NOT_FOUND",

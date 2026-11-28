@@ -17,7 +17,8 @@ function styleOf(src) {
 
 test('the pin layer mounts on the root layout, outside .perf-root', () => {
 	assert.match(LAYOUT, /<FeedbackPinLayer \/>/);
-	assert.doesNotMatch(LAYOUT, /perf-root/);
+	// WEBUI-ADMIN-01: the admin shell wears .perf-root; the layer stays after it, at the root.
+	assert.ok(LAYOUT.indexOf('<FeedbackPinLayer />') > LAYOUT.lastIndexOf('</footer>'));
 });
 
 test('the shell tokens the pins read are defined for dark, light theme and Light skin', () => {

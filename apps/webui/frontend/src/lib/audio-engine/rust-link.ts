@@ -29,6 +29,14 @@ export const link: {
  */
 export const loadFences: Partial<Record<DeckId, number>> = {};
 
+/**
+ * #14911: engine loads in flight per deck. The deck can show its new track
+ * (waveform, title, key) before the engine has decoded it, so transport
+ * commands are refused while this is above zero rather than reaching an
+ * engine that has not swapped the track yet.
+ */
+export const engineLoadsInFlight: Partial<Record<DeckId, number>> = {};
+
 /** Loop the anlz memory cue shows, to restore when an engine loop ends. */
 export const displayLoops: Partial<Record<DeckId, DeckState['loop']>> = {};
 

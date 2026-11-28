@@ -123,14 +123,36 @@ import psutil
 
 from apps.analysis import queue_store
 from apps.shared.env_on_off import read_on_off_environ
-from apps.shared.events import publish as publish_engine_event
+from apps.shared.events import relay_queue_run_committed
 from apps.shared.process_priority import background_argv, lowered_priority
 from apps.shared.shutdown_bound import SpawnAfterQuit
 from apps.shared.state.db import StateStoreBusyError, is_sqlite_busy
+from apps.sync.usb.stick_model import TRACK_ID_PREFIX as STICK_TRACK_ID_PREFIX
 from apps.webui.server import backfill_drain, enrich_songs, enrich_sources
 from apps.webui.server.ahead_analysis_duds import FILENAME as DUDS_FILENAME
 from apps.webui.server.ahead_analysis_duds import DudLedger, is_dud
+from apps.webui.server.ahead_analysis_mirror import (
+    MIRROR_MAX_AGE_S,
+    XRUN_DETECTOR_ARMED,
+    XRUN_DETECTOR_STATES,
+    MirrorContractError,
+    mirror_age_s,
+    mirror_deck_tracks,
+    mirror_xruns,
+)
 from apps.webui.server.ahead_analysis_phases import PhaseRunner, PhaseStillRunning, PhaseTimeout
+from apps.webui.server.ahead_analysis_reasons import (  # noqa: F401 - re-exported, the module's public names
+    KNOWN_HOST_CAUSES,
+    PER_TRACK_REASON_PREFIXES,
+    PLAYING_RETRY_REASONS,
+    TIMEOUT_REASON,
+    reason_kind,
+)
+from apps.webui.server.ahead_analysis_reasons import batch_timed_out as _batch_timed_out
+from apps.webui.server.ahead_analysis_reasons import is_known_host_cause as _is_known_host_cause
+from apps.webui.server.ahead_analysis_reasons import is_per_track_reason as _is_per_track_reason
+from apps.webui.server.ahead_analysis_reasons import is_playing_retry_reason as _is_playing_retry_reason
+from apps.webui.server.ahead_analysis_reasons import shared_reason as _shared_reason
 from apps.webui.server.ahead_analysis_records import (
     ThroughputRing,
     declined_ids,
@@ -205,17 +227,6 @@ NEXT_UP_MAX: int = 4
 INGEST_PRIORITY_MAX: int = 5000
 #: Any new xrun stops while-playing work this long: playback always wins.
 XRUN_COOLDOWN_S: float = 60.0
-#: The detector state a page publishes in ``xrun_sentinel.detector`` while its
-#: xrun sentinel is installed and has not failed. Only this state makes the
-#: published count a live counter (xrun-sentinel.ts ``XrunDetectorState``).
-XRUN_DETECTOR_ARMED: str = "armed"
-#: Every detector state a page may publish (xrun-sentinel.ts
-#: ``XrunDetectorState``). Any other string is contract drift and raises.
-XRUN_DETECTOR_STATES: frozenset[str] = frozenset({"unarmed", XRUN_DETECTOR_ARMED, "failed"})
-#: A mirror received longer ago than this is no xrun counter. The page
-#: publishes once a second and ten seconds is the mirror lease's own TTL
-#: (routes/state.py LEASE_TTL_S), so a page past it has stopped publishing.
-MIRROR_MAX_AGE_S: float = 10.0
 #: How often an in-flight queue child is checked for a new xrun.
 XRUN_POLL_S: float = 0.25
 #: How long a stopped queue child or worker gets to exit after each signal.
@@ -365,57 +376,6 @@ def next_lane_work(
     return (lane, chunk)
 
 
-#: Host-level causes worth naming verbatim when ffmpeg buries them in stderr.
-KNOWN_HOST_CAUSES: tuple[str, ...] = (
-    "Requested resampling engine is unavailable",
-    "cannot run the pinned resample",
-)
-
-
-def reason_kind(reason: str) -> str:
-    """A failure with its track-specific part removed, so a host-wide cause
-    (every track failing the same way) is recognisable across a chunk.
-
-    A known host cause anywhere in the text wins (``Cls: <cause>``); else
-    ``Cls: <file>: <what failed>: <stderr...>`` becomes ``Cls: <what failed>``;
-    anything shaped otherwise
-    (e.g. ``TrackVanished: <path> was gone``) is kept whole, i.e. per track.
-    """
-    # Queue-process failures are already batch-wide. Argparse diagnostics are
-    # colon-delimited, so normalizing them would discard the actionable flag.
-    if reason.startswith("queue run exit "):
-        return reason
-    parts = reason.split(": ")
-    causes = [cause for cause in KNOWN_HOST_CAUSES if cause in reason]
-    if causes:
-        label = parts[0] if len(parts) > 1 and " " not in parts[0] else None
-        joined = "; ".join(causes)
-        return f"{label}: {joined}" if label else joined
-    if len(parts) < 3:
-        return reason
-    return f"{parts[0]}: {parts[2]}"
-
-
-def _is_known_host_cause(reason: str) -> bool:
-    return any(cause in reason for cause in KNOWN_HOST_CAUSES)
-
-
-#: Queue admission refusals name one track's own facts (its length), never the
-#: host: a chunk of duration-less tracks closed beatgrid, loudness and waveform
-#: library-wide on silver (Wed 4 Nov 2026). They fail the track, never the lane.
-#: ``already_current_version`` is the runner skipping a track the drain thought
-#: was not done: a disagreement about one track, never a host fault.
-PER_TRACK_REASON_PREFIXES: tuple[str, ...] = ("duration_unknown", "already_current_version")
-
-
-def _is_per_track_reason(reason: str) -> bool:
-    return reason.startswith(PER_TRACK_REASON_PREFIXES)
-
-
-#: How ``run_lane_via_queue`` words a queue call that outlived QUEUE_TIMEOUT_S.
-TIMEOUT_REASON: str = "queue call timed out"
-
-
 #: Exit codes from which a batch ran to completion: 0, or 1 (the queue CLI's
 #: EXIT_TRACK_FAILURES) when at least one track's backend failed. A batch that
 #: exited 1 still finished and stored the tracks that succeeded. Exit 1 can
@@ -423,19 +383,6 @@ TIMEOUT_REASON: str = "queue call timed out"
 #: are still current. Do not import EXIT_TRACK_FAILURES: this module never
 #: imports the CLI into the engine process.
 BATCH_COMPLETED_EXIT_CODES: tuple[int, ...] = (0, 1)
-
-
-def _batch_timed_out(chunk: Sequence[str], errors: Mapping[str, str]) -> bool:
-    """A multi-track batch whose every track carries the queue-timeout reason."""
-    return len(chunk) > 1 and all(errors.get(sid, "").startswith(TIMEOUT_REASON) for sid in chunk)
-
-
-def _shared_reason(chunk: Sequence[str], errors: Mapping[str, str]) -> str | None:
-    """The one reason kind every track of a multi-track chunk failed with, else None."""
-    distinct = {reason_kind(why) for why in errors.values()}
-    if len(chunk) > 1 and len(errors) == len(chunk) and len(distinct) == 1:
-        return distinct.pop()
-    return None
 
 
 def coverage_counts(
@@ -555,6 +502,8 @@ class AheadDrain:
         #: Ingest-written ids waiting for a strip, in ingest order (#9422).
         #: Strip phase only; deck bumps still go first.
         self._strip_queue: list[str] = []
+        # Mapped tracks whose ANLZ has no preview strip (#4510): the strip phase writes ours (#9569).
+        self._strip_mapped: list[str] = []
         #: Ingest batches' ids, oldest batch first (ENRICH-06).
         self._ingest_priority: list[str] = []
         self._next_up: list[str] = []
@@ -582,7 +531,13 @@ class AheadDrain:
 
     # --- control ----------------------------------------------------------
     def bump(self, stable_id: str) -> None:
-        """Move one track to the front of both phases (deck load, /anlz read)."""
+        """Move one track to the front of both phases (deck load, /anlz read).
+
+        A USB stick track (``usb-`` id) carries rekordbox analysis and is never
+        analyzed here, so it is not queued (#11462).
+        """
+        if stable_id.startswith(STICK_TRACK_ID_PREFIX):
+            return
         with self._bump_lock:
             if stable_id in self._bumped:
                 self._bumped.remove(stable_id)
@@ -627,6 +582,17 @@ class AheadDrain:
             self._wake.set()
         return pending
 
+    def want_strips(self, stable_ids: Sequence[str]) -> None:
+        """Let the strip phase write strips for mapped tracks whose ANLZ has none (#9569).
+
+        The strip phase skips mapped tracks, whose ANLZ strip is read, never written;
+        a mapped row with no ANLZ preview would otherwise never get one.
+        """
+        ids = list(dict.fromkeys(stable_ids))
+        with self._bump_lock:
+            self._strip_mapped = [sid for sid in self._strip_mapped if sid not in ids] + ids
+            del self._strip_mapped[:-INGEST_PRIORITY_MAX]
+
     def _ranking(self) -> list[str]:
         """Deck bumps first (latest first), then ingest batches in order, as ``front_first`` reads it."""
         with self._bump_lock:
@@ -641,9 +607,13 @@ class AheadDrain:
             ]
 
     def set_next_up(self, stable_ids: Sequence[str]) -> list[str]:
-        """Replace AutoPlay's next-up tracks, the ones analyzed while a deck plays (NATIVE-5886)."""
+        """Replace AutoPlay's next-up tracks, the ones analyzed while a deck plays (NATIVE-5886).
+
+        USB stick tracks (``usb-`` ids) are dropped: their rekordbox analysis is used as is.
+        """
+        ids = [sid for sid in dict.fromkeys(stable_ids) if not sid.startswith(STICK_TRACK_ID_PREFIX)]
         with self._bump_lock:
-            self._next_up = list(dict.fromkeys(stable_ids))[:NEXT_UP_MAX]
+            self._next_up = ids[:NEXT_UP_MAX]
             kept = list(self._next_up)
         self._wake.set()
         return kept
@@ -817,11 +787,38 @@ class AheadDrain:
                 continue
             # An unavailable lane is not scheduled. Its missing set is still
             # read so key does not run for a track whose beatgrid is neither
-            # current nor a terminal per-track failure.
+            # current nor a terminal per-track failure while idle.
             done = self._lane_done(lane, backend)
             missing[lane] = [sid for sid in targets if sid not in done]
-        work = next_lane_work(targets, missing, self._lane_failed, self._status.unavailable, [], limit=1)
+        failed = self._playing_lane_failed(targets)
+        work = next_lane_work(targets, missing, failed, self._status.unavailable, [], limit=1)
         return None if work is None else (work[0], work[1][0])
+
+    def _playing_lane_failed(self, targets: Sequence[str]) -> dict[str, dict[str, str]]:
+        """``_lane_failed`` with playing-only retries for set next tracks."""
+        wanted = set(targets)
+        filtered: dict[str, dict[str, str]] = {lane: {} for lane in PLAYING_LANES}
+        for lane, failures in self._lane_failed.items():
+            if lane not in PLAYING_LANES:
+                continue
+            for sid, why in failures.items():
+                if sid not in wanted or _is_playing_retry_reason(lane, why):
+                    continue
+                filtered[lane][sid] = why
+        return filtered
+
+    def _ids_needing_playing_lanes(self) -> set[str]:
+        """Next-up and deck tracks that still lack a playing-lane result."""
+        targets = self._priority_ids()
+        if not targets:
+            return set()
+        need: set[str] = set()
+        for lane, backend in LANE_ORDER:
+            if lane not in PLAYING_LANES:
+                continue
+            done = self._lane_done(lane, backend)
+            need.update(sid for sid in targets if sid not in done)
+        return need
 
     def _run_priority(self, lane: str, backend: str, sid: str) -> None:
         """One track alone: its failure fails that track, never the lane.
@@ -846,6 +843,8 @@ class AheadDrain:
                                  "while_playing": True}
         self._record_done(lane, [sid] if sid not in errors else [], started)
         _chunk, errors = self._set_aside_duds(lane, [sid], errors)
+        _per_track, errors = self._fail_matching(lane, errors, _is_per_track_reason)
+        _guess_only, errors = self._fail_matching(lane, errors, lambda why: _is_playing_retry_reason(lane, why))
         self._lane_failed[lane].update(errors)
         if sid in self._lane_failed[lane] and sid in self._lane_set_aside[lane]:
             # This was the track's one retry alone (NATIVE-33).
@@ -867,8 +866,10 @@ class AheadDrain:
 
     def _strip_phase(self, present: list[str], bumped: list[str]) -> bool:
         mapped = self._src.mapped_fn(present)
-        unmapped = [sid for sid in present if sid not in mapped]
-        targets = strip_targets(unmapped, self._src.has_strip_fn, self._strip_failed, bumped)
+        with self._bump_lock:
+            wanted = set(self._strip_mapped)
+        candidates = [sid for sid in present if sid not in mapped or sid in wanted]
+        targets = strip_targets(candidates, self._src.has_strip_fn, self._strip_failed, bumped)
         if targets:
             self._phases.mark(STRIP_LANE, targets)
             self._write_strips(targets)
@@ -876,6 +877,11 @@ class AheadDrain:
             self._strip_queue = [
                 sid
                 for sid in self._strip_queue
+                if not self._src.has_strip_fn(sid) and sid not in self._strip_failed
+            ]
+            self._strip_mapped = [
+                sid
+                for sid in self._strip_mapped
                 if not self._src.has_strip_fn(sid) and sid not in self._strip_failed
             ]
         return bool(targets)
@@ -933,13 +939,7 @@ class AheadDrain:
         the lane's own reason rather than wait forever.
         """
         unavailable = self._status.unavailable
-        for lane, held in self._lane_set_aside.items():
-            held[:] = [sid for sid in held if sid in missing[lane]]
-            if lane in unavailable and held:
-                self._lane_failed[lane].update(
-                    dict.fromkeys(held, f"lane unavailable on this host: {unavailable[lane]}")
-                )
-                held.clear()
+        self._prune_set_aside(missing)
         retries = [(lane, sid) for lane, _b in LANE_ORDER for sid in self._lane_set_aside[lane]]
         if not retries:
             return next_lane_work(present, missing, self._lane_failed, unavailable, bumped)
@@ -961,14 +961,7 @@ class AheadDrain:
             lane: {sid for need in waits_on[lane] for sid in self._lane_set_aside[need]} for lane in missing
         }
         rest = {lane: [sid for sid in ids if sid not in held_for[lane]] for lane, ids in missing.items()}
-        # Also a track whose solo retry already timed out: it is no longer set
-        # aside, and its other lanes are as suspect as its batch mates' are.
-        aside = {sid for _lane, sid in retries} | {
-            sid
-            for failed in self._lane_failed.values()
-            for sid, why in failed.items()
-            if why.startswith(TIMEOUT_REASON)
-        }
+        aside = self._timeout_suspects(retries)
         others_first = {lane: [sid for sid in ids if sid not in aside] for lane, ids in quick.items()}
         for candidates in (others_first, quick, rest):
             work = next_lane_work(present, candidates, self._lane_failed, unavailable, bumped)
@@ -976,10 +969,43 @@ class AheadDrain:
                 return work
         return retry_alone(retries[0][1])
 
+    def _prune_set_aside(self, missing: Mapping[str, list[str]]) -> None:
+        """Keep only set-aside tracks still missing; a closed lane fails its own with its reason."""
+        unavailable = self._status.unavailable
+        for lane, held in self._lane_set_aside.items():
+            held[:] = [sid for sid in held if sid in missing[lane]]
+            if lane in unavailable and held:
+                self._lane_failed[lane].update(
+                    dict.fromkeys(held, f"lane unavailable on this host: {unavailable[lane]}")
+                )
+                held.clear()
+
+    def _timeout_suspects(self, retries: Sequence[tuple[str, str]]) -> set[str]:
+        """Set-aside tracks, and any track whose solo retry already timed out.
+
+        The latter is no longer set aside, and its other lanes are as suspect
+        as its batch mates' are.
+        """
+        return {sid for _lane, sid in retries} | {
+            sid
+            for failed in self._lane_failed.values()
+            for sid, why in failed.items()
+            if why.startswith(TIMEOUT_REASON)
+        }
+
     def _tag_targets(self, present: list[str], bumped: list[str]) -> list[str]:
         blank = self._src.blank_tags_fn()
         never_read = [sid for sid in present if sid in blank]
-        return [sid for sid in front_first(never_read, bumped) if sid not in self._tags_failed][:TAG_BATCH]
+        skip = set()
+        gate = self._src.playing_fn
+        playback = getattr(gate, "playback", None) if callable(gate) else None
+        if callable(playback) and playback():
+            skip = self._ids_needing_playing_lanes()
+        return [
+            sid
+            for sid in front_first(never_read, bumped)
+            if sid not in self._tags_failed and sid not in skip
+        ][:TAG_BATCH]
 
     def _refresh_tags(self, targets: list[str]) -> None:
         errors: dict[str, str] = {}
@@ -1046,11 +1072,8 @@ class AheadDrain:
         self._status.last_job = {"lane": lane, "ids": chunk, "at": self._clock(), "errors": errors}
         self._record_done(lane, [sid for sid in chunk if sid not in errors], started)
         chunk, errors = self._set_aside_duds(lane, chunk, errors)
-        per_track = {sid: why for sid, why in errors.items() if _is_per_track_reason(why)}
-        if per_track:
-            self._lane_failed[lane].update(per_track)
-            chunk = [sid for sid in chunk if sid not in per_track]
-            errors = {sid: why for sid, why in errors.items() if sid not in per_track}
+        per_track, errors = self._fail_matching(lane, errors, _is_per_track_reason)
+        chunk = [sid for sid in chunk if sid not in per_track]
         if _batch_timed_out(chunk, errors):
             log.warning(
                 "ahead analysis: lane %s set aside %s after a timeout; other work runs first, then each alone",
@@ -1074,6 +1097,14 @@ class AheadDrain:
             self._status.unavailable[lane] = reason
             return
         self._lane_failed[lane].update(errors)
+
+    def _fail_matching(
+        self, lane: str, errors: dict[str, str], matches: Callable[[str], bool]
+    ) -> tuple[set[str], dict[str, str]]:
+        """Fail ``lane`` for the tracks whose reason ``matches``; return them and the other errors."""
+        picked = {sid: why for sid, why in errors.items() if matches(why)}
+        self._lane_failed[lane].update(picked)
+        return set(picked), {sid: why for sid, why in errors.items() if sid not in picked}
 
     def _paths(self) -> Mapping[str, str]:
         return {} if self._src.paths_fn is None else self._src.paths_fn()
@@ -1118,6 +1149,10 @@ class AheadDrain:
             for sid in ids & set(failures):
                 failures.pop(sid)
         self._wake.set()
+
+    def strip_failed_among(self, stable_ids: Iterable[str]) -> set[str]:
+        """The ids in ``stable_ids`` whose strip decode failed and waits for a retry (#9571)."""
+        return {sid for sid in stable_ids if sid in self._strip_failed}
 
     def failures(self) -> dict[str, dict[str, str]]:
         """lane -> {stable_id: reason} for every per-track failure the drain holds now."""
@@ -1273,83 +1308,6 @@ class AheadDrain:
 #-----------------------------------------------------------------------------
 # engine wiring: real sources
 #-----------------------------------------------------------------------------
-class MirrorContractError(RuntimeError):
-    """The page's ui-mirror carries a field this drain reads, in the wrong shape."""
-
-
-def mirror_deck_tracks(mirror: Mapping[str, Any] | None) -> list[str]:
-    """stable_ids loaded on any deck of the page's ui-mirror (NATIVE-5886).
-
-    No mirror, no ``decks`` and a deck with no track all report nothing. A
-    ``decks`` or deck that is present in another shape raises.
-    """
-    decks = (mirror or {}).get("decks")
-    if decks is None:
-        return []
-    if not isinstance(decks, dict):
-        raise MirrorContractError(f"ui-mirror decks is {type(decks).__name__}, expected an object")
-    loaded: list[str] = []
-    for deck_id, deck in decks.items():
-        if not isinstance(deck, dict):
-            raise MirrorContractError(f"ui-mirror deck {deck_id!r} is {type(deck).__name__}, expected an object")
-        stable_id = deck.get("stable_id")
-        if stable_id is None:
-            continue
-        if not isinstance(stable_id, str):
-            raise MirrorContractError(
-                f"ui-mirror deck {deck_id!r} stable_id is {type(stable_id).__name__}, expected a string"
-            )
-        loaded.append(stable_id)
-    return loaded
-
-
-def mirror_age_s(received_monotonic: float | None, *, now: float) -> float:
-    """Seconds since the mirror was received. Infinite when none ever was."""
-    return float("inf") if received_monotonic is None else now - received_monotonic
-
-
-def mirror_xruns(mirror: Mapping[str, Any] | None, *, age_s: float) -> int | None:
-    """The page's session xrun counter, when it can still rise (NATIVE-5886).
-
-    None when there is no counter to guard with: no mirror, no
-    ``xrun_sentinel``, a sentinel with no ``xruns``, a detector that is not
-    armed (``failed``, ``unarmed``, or a page too old to say), or a mirror
-    received more than MIRROR_MAX_AGE_S ago. A dead detector and a hung page
-    both keep showing their last count, so that count is not read as "no new
-    xruns". A count or detector state that is present in the wrong shape,
-    including a detector string outside XRUN_DETECTOR_STATES, raises, because
-    reading it as absent would hide the contract break.
-    """
-    sentinel = (mirror or {}).get("xrun_sentinel")
-    if sentinel is None:
-        return None
-    if not isinstance(sentinel, dict):
-        raise MirrorContractError(f"ui-mirror xrun_sentinel is {type(sentinel).__name__}, expected an object")
-    if "xruns" not in sentinel:
-        return None
-    # XRUNHOLD-01: a page that counts xruns beyond its clock's resolution
-    # (``hold_xruns``) is guarded by that count; an older page by every xrun.
-    count = sentinel["hold_xruns"] if "hold_xruns" in sentinel else sentinel["xruns"]
-    # type() and not isinstance(): JSON true is a bool, and bool is an int.
-    if type(count) is not int or count < 0:
-        field = "hold_xruns" if "hold_xruns" in sentinel else "xruns"
-        raise MirrorContractError(f"ui-mirror xrun_sentinel.{field} is {count!r}, expected a non-negative integer")
-    if "detector" not in sentinel:
-        return None
-    detector = sentinel["detector"]
-    if not isinstance(detector, str):
-        raise MirrorContractError(f"ui-mirror xrun_sentinel.detector is {detector!r}, expected a string")
-    if detector not in XRUN_DETECTOR_STATES:
-        raise MirrorContractError(
-            f"ui-mirror xrun_sentinel.detector is {detector!r}, expected one of {sorted(XRUN_DETECTOR_STATES)}"
-        )
-    if detector != XRUN_DETECTOR_ARMED:
-        return None
-    if age_s > MIRROR_MAX_AGE_S:
-        return None
-    return count
-
-
 class LaneAbandoned(Exception):
     """The page's xrun counter rose while a queue child was still running."""
 
@@ -1727,12 +1685,7 @@ def run_lane_via_queue(
         # The analyzer has returned. A counter rise during this cheap read
         # must not discard the reasons the run already recorded.
         if code in BATCH_COMPLETED_EXIT_CODES:
-            for stable_id in ids:
-                if stable_id in done:
-                    publish_engine_event(
-                        "analysis.changed",
-                        {"stable_id": stable_id, "lane": lane},
-                    )
+            relay_queue_run_committed(out)
         reasons = _item_reasons(db, batch_id)
         fallback = f"queue run exit {code}: {_last_line(_failure_text(out, err))}"
         return {sid: reasons.get(sid) or fallback for sid in ids if sid not in done}
@@ -1846,14 +1799,16 @@ class PlayableRows:
 
 
 def build_for_app(app: Any) -> AheadDrain:
-    from apps.analysis_waveform import local_waveform
-    from apps.shared.state import db as state_db
-    from apps.shared.state.ingest import tag_refresh
-    from apps.shared.state.writer import StateWriter
-    from apps.webui.server.anlz_prewarm import AnlzPrewarm
-    from apps.webui.server.coverage_drain_analysis import DeckGate
-    from apps.webui.server.rb_vendor_pkg.track_rows import bulk_rb_meta
-    from apps.webui.server.routes import ingest as ingest_routes
+    from apps.webui.server.ahead_analysis_build_deps import (
+        AnlzPrewarm,
+        DeckGate,
+        StateWriter,
+        bulk_rb_meta,
+        ingest_routes,
+        local_waveform,
+        state_db,
+        tag_refresh,
+    )
 
     db = str(app.state.state_db_path)
     rows = PlayableRows(
@@ -1958,6 +1913,7 @@ __all__ = [
     "PAUSED_NO_XRUN_COUNTER_STATE",
     "PAUSED_XRUN_STATE",
     "PLAYING_LANES",
+    "PLAYING_RETRY_REASONS",
     "STARTUP_GRACE_S",
     "STARTUP_GRACE_STATE",
     "XRUN_COOLDOWN_S",

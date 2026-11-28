@@ -46,10 +46,15 @@
 	});
 </script>
 
-<h2>Smartlists</h2>
-<p style="color: var(--muted);">
-	Name a new smartlist to open the rule editor. Saving is wired through the editor.
-</p>
+<header class="admin-page-head">
+	<div>
+		<h2>Smartlists</h2>
+		<p class="admin-lede">
+			Playlists that fill themselves from rules, such as rating, BPM or genre. Name one to open its
+			rule editor.
+		</p>
+	</div>
+</header>
 
 <form
 	class="create-row"
@@ -71,16 +76,18 @@
 </form>
 
 {#if loading}
-	<p>Loading...</p>
+	<p class="admin-lede">Loading...</p>
 {:else if smartlists.length === 0}
-	<p style="color: var(--muted);">No smartlists yet.</p>
+	<p class="admin-empty" role="status">
+		No smartlists yet. Type a name above and press Create smartlist.
+	</p>
 {:else}
 	<table class="library">
 		<thead>
 			<tr>
 				<th>Name</th>
 				<th>Order by</th>
-				<th>Referenced fields</th>
+				<th>Uses</th>
 				<th>Last evaluated</th>
 			</tr>
 		</thead>
@@ -105,14 +112,18 @@
 	.create-row {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem;
+		gap: 8px;
 		align-items: end;
-		margin: 0.5rem 0 1rem 0;
+		margin: 0 0 14px;
 	}
 	.create-row label {
 		display: flex;
 		flex-direction: column;
-		gap: 0.25rem;
+		gap: 3px;
+		color: var(--rb-text-dim);
+		font-size: var(--rb-fs-label);
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
 	}
 	.create-error {
 		color: var(--danger);

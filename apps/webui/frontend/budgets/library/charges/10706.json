@@ -1,0 +1,9 @@
+{
+	"bytes": 4096,
+	"measured_main": 373495,
+	"measured_with_pr": 377085,
+	"sha": "1d5e101704",
+	"date": "Thu 12 Nov 2026",
+	"reason": "PR #10706 stacks echo-out (#10609) and tail-duck prefs on the library surface.",
+	"payback": "none planned until parent stack lands and rebaseline folds charges"
+}

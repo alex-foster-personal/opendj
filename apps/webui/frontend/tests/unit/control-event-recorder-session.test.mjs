@@ -86,7 +86,7 @@ test('samples count from the tap origin, not context creation', () => {
 	assert.equal(origin.recordedSampleAt(rebuilt, 1), 144_000);
 });
 
-test('origin clears only for its own session', () => {
+test('origin clears only for its own capture attachment', () => {
 	const tap = {
 		sessionId: 's',
 		context: {},
@@ -95,8 +95,8 @@ test('origin clears only for its own session', () => {
 		sampleRate: 48_000
 	};
 	origin.setMasterMixOrigin(tap);
-	origin.clearMasterMixOrigin('other');
+	origin.clearMasterMixOrigin({ ...tap });
 	assert.equal(origin.masterMixOrigin(), tap);
-	origin.clearMasterMixOrigin('s');
+	origin.clearMasterMixOrigin(tap);
 	assert.equal(origin.masterMixOrigin(), null);
 });

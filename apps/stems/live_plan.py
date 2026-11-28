@@ -1,4 +1,4 @@
-"""Live-stems lookahead planning and CPU deadline policy ((private path)).
+"""Live-stems lookahead planning and CPU deadline policy (private-path-redacted).
 
 Lookahead calculator (LATENCY-04 deck windows):
   No capability record, HTTP, CLI, or filesystem access. Locks four- and eight-bar
@@ -22,6 +22,12 @@ Working-set RSS evaluator (RB-PERFORMANCE-12829):
   lookahead PCM; not decoded playback PCM) with the inclusive quality ceiling.
   Excess returns False; disabled quality and invalid inputs raise. It collects no
   measurements and makes no claim that a live generator has been benchmarked.
+
+Request window guard (L13, no whole-track buffers):
+  [if] a live-stems request declares a window within the plan's lookahead [then] accept it.
+  [if] a live-stems request declares a window longer than the lookahead, such as
+       the whole track [then] raise rather than allocate that PCM.
+  [if] a live-stems request omits its window bound [then] raise.
 """
 
 from __future__ import annotations
@@ -162,3 +168,17 @@ def evaluate_live_generation_rss(quality: LiveStemsQuality, *, working_set_rss_m
             f"live-generation working-set RSS must be a finite nonnegative number in MiB, got {working_set_rss_mib!r}"
         )
     return working_set_rss_mib <= ceiling_mib
+
+
+def require_bounded_live_stems_window(plan: LiveStemsLookaheadPlan, *, window_ms: int | None) -> int:
+    """Return window_ms when it fits the plan's lookahead; refuse unbounded or whole-track windows."""
+    if window_ms is None:
+        raise LiveStemsPlanError("live-stems request must declare a window bound in ms")
+    if isinstance(window_ms, bool) or not isinstance(window_ms, int) or window_ms <= 0:
+        raise LiveStemsPlanError(f"live-stems window must be a positive int in ms, got {window_ms!r}")
+    if window_ms > plan.lookahead_ms:
+        raise LiveStemsPlanError(
+            f"live-stems window {window_ms} ms exceeds the {plan.lookahead_ms} ms lookahead; "
+            "whole-track audio buffers are not allowed"
+        )
+    return window_ms

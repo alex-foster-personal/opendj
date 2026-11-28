@@ -8,6 +8,8 @@
 export type PlaylistAvailability = {
 	available_count: number;
 	track_count: number;
+	/** GET /api/v1/playlists row kind; a folder holds no tracks of its own. */
+	kind?: 'folder' | 'playlist' | 'set';
 };
 
 export type PlaylistWithId = PlaylistAvailability & { playlist_id: string };
@@ -24,6 +26,16 @@ export function playlistMostlyBroken(availableCount: number, minVisibleTracks: n
 	return availableCount < minVisibleTracks;
 }
 
+/** The Broken filter's verdict on one summary row: a folder is never broken
+ * (it holds lists, not tracks), so hiding it would strand its lists at the root. */
+export function summaryMostlyBroken(
+	playlist: PlaylistAvailability,
+	minVisibleTracks: number
+): boolean {
+	if (playlist.kind === 'folder') return false;
+	return playlistMostlyBroken(playlist.available_count, minVisibleTracks);
+}
+
 export function isPlaylistVisibleWithBrokenFilter(
 	playlist: PlaylistAvailability,
 	hideBrokenLinks: boolean,
@@ -32,7 +44,7 @@ export function isPlaylistVisibleWithBrokenFilter(
 ): boolean {
 	if (!hideBrokenLinks) return true;
 	if (withinCreateGrace) return true;
-	return !playlistMostlyBroken(playlist.available_count, minVisibleTracks);
+	return !summaryMostlyBroken(playlist, minVisibleTracks);
 }
 
 export function countHiddenBrokenPlaylists(
@@ -43,8 +55,6 @@ export function countHiddenBrokenPlaylists(
 ): number {
 	if (!hideBrokenLinks) return 0;
 	return playlists.filter(
-		(p) =>
-			!isWithinCreateGrace(p.playlist_id) &&
-			playlistMostlyBroken(p.available_count, minVisibleTracks)
+		(p) => !isWithinCreateGrace(p.playlist_id) && summaryMostlyBroken(p, minVisibleTracks)
 	).length;
 }

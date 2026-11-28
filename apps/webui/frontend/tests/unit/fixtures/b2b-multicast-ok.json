@@ -1,0 +1,37 @@
+{
+  "hold_s": 10.0,
+  "peer_channel": {
+    "state": "up",
+    "url": "http://10.0.0.5:7711",
+    "source": "paired",
+    "http_status": 200,
+    "rtt_ms": 3.2,
+    "report": "known",
+    "reason": "The other laptop answered in 3.2 ms with its own Link and Nearby state."
+  },
+  "peer": {
+    "label": "Peter",
+    "link": {
+      "enabled": true,
+      "connected": true,
+      "peers": 1,
+      "connected_for_s": 120.0
+    },
+    "nearby": {
+      "listed": true
+    }
+  },
+  "link": {
+    "state": "ok",
+    "reason": "Carabiner counts 1 Link peer(s).",
+    "for_s": null,
+    "remaining_s": null
+  },
+  "nearby": {
+    "state": "ok",
+    "reason": "Nearby lists the remembered partner.",
+    "for_s": null,
+    "remaining_s": null
+  },
+  "message": null
+}

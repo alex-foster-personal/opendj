@@ -56,7 +56,7 @@ def test_skey_windows_segment_scores_hit_and_miss() -> None:
             "error": None,
         },
     )
-    block = segment_from_skey_windows(wins, grid, duration_s=duration_s)
+    block = segment_from_skey_windows(wins, grid, duration_s=duration_s, split_bars=frozenset({16}))
     assert block.status == "ok"
     assert len(block.segments) == 2
 

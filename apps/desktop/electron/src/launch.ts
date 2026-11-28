@@ -282,8 +282,17 @@ export function originForAdopt(host: string, port: number): string {
  * `?perfprobe=1`, which turns on the in-page frame probe (PERFPROBE-02):
  * packaged builds have no devtools, so this is the only way to opt in there.
  */
-export function performancePageUrl(origin: string, env: NodeJS.ProcessEnv = process.env): string {
-	return env.OPENDJ_PERF_PROBE === '1' ? `${origin}/performance?perfprobe=1` : `${origin}/performance`;
+export function performancePageUrl(
+	origin: string,
+	env: NodeJS.ProcessEnv = process.env,
+	afterEngineRestart = false
+): string {
+	const query = [
+		...(env.OPENDJ_PERF_PROBE === '1' ? ['perfprobe=1'] : []),
+		// RESCUE-16276: the page restarts the decks that were playing instead of offering a click.
+		...(afterEngineRestart ? ['resume=engine-restart'] : [])
+	];
+	return query.length === 0 ? `${origin}/performance` : `${origin}/performance?${query.join('&')}`;
 }
 
 /**

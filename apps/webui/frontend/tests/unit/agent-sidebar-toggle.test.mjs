@@ -276,6 +276,7 @@ test('AISIDE-7892i: a failed draft check is a note on the draft, not a disabled 
 		'the assistant is not reported down'
 	);
 	assert.ok(body.includes('only instant commands work'), 'still the keyless notice');
+	assert.match(body, /class="composer-note[^"]*"[^>]*>Could not check whether/);
 });
 
 test('a keyless draft with no check failure carries no check note (control)', () => {
@@ -302,6 +303,55 @@ test('AISIDE-7892i: a failed check refuses the draft instead of queueing it fore
 		'a model needs no check'
 	);
 	assert.equal(labels.sendOutcome(at({ instantCheckFailed: true, instantDraft: true })), 'send');
+});
+
+test('AISIDE-7892i: keyless empty and unsupported drafts explain disabled Send before any attempt', () => {
+	for (const props of [{ draft: '' }, { draft: 'What should I play?', instantDraft: false }]) {
+		const body = view({ availability: 'keyless', ...props });
+		const note = body.match(/<p[^>]*id="([^"]+)"[^>]*class="composer-note[^"]*"[^>]*>(.*?)<\/p>/);
+		assert.ok(note, 'a visible paragraph, not only a tooltip');
+		assert.equal(note[2], labels.KEYLESS_SEND_TITLE);
+		assert.match(body, new RegExp('<textarea[^>]*aria-describedby="' + note[1] + '"'));
+		const send = body.match(/<button[^>]*type="submit"[^>]*>/)?.[0];
+		assert.match(send, / disabled/);
+		assert.ok(send.includes('aria-describedby="' + note[1] + '"'));
+	}
+});
+
+test('AISIDE-7892i: accepted and pending instant drafts remain usable without a generic hint', () => {
+	for (const instantDraft of [true, null]) {
+		const body = view({ availability: 'keyless', draft: 'pause deck 1', instantDraft });
+		assert.doesNotMatch(body, /class="composer-note[^"]*"/);
+		assert.doesNotMatch(body.match(/<button[^>]*type="submit"[^>]*>/)?.[0], / disabled/);
+	}
+});
+
+test('AISIDE-7892i: configured, busy, checking and unreachable controls do not claim a missing model', () => {
+	for (const props of [
+		{ availability: 'ready' },
+		{ availability: 'keyless', busy: true },
+		{ availability: 'checking' },
+		{ availability: 'unreachable' }
+	]) {
+		assert.doesNotMatch(view(props), /class="composer-note[^"]*"/);
+	}
+});
+
+test('AISIDE-7892i: setup instructions are a closed disclosure only in keyless OJ', () => {
+	const body = view({ availability: 'keyless' });
+	const disclosure = body.match(
+		/<details([^>]*)>\s*<summary[^>]*>For setup<\/summary>(.*?)<\/details>/s
+	);
+	assert.ok(disclosure, body);
+	assert.doesNotMatch(disclosure[1], /\bopen\b/);
+	assert.ok(disclosure[2].includes(labels.KEYLESS_SETUP_DETAILS));
+	assert.doesNotMatch(
+		body.match(/<p[^>]*notice-keyless[^>]*>(.*?)<\/p>/s)?.[1],
+		/OpenRouter key|gateway address|install token|engine environment/
+	);
+	for (const availability of ['ready', 'checking', 'unreachable']) {
+		assert.ok(!view({ availability }).includes('For setup'));
+	}
 });
 
 //----- the recorded stories

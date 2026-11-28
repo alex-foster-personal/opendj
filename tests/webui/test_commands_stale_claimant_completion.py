@@ -1,6 +1,6 @@
 """A closed claimant's late completion cannot touch a newer live claimant's order.
 
-Race regression for ``(private path)`` ("Scope and
+Race regression for ``private-path-redacted`` ("Scope and
 diagnosis", issue #13210): a page claims an order, closes before answering, a
 second live page takes the lease and polls for work, and the closed page's
 result finally lands. That late result must not complete, overwrite or strand

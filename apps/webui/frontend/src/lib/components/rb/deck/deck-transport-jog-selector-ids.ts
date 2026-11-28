@@ -1,7 +1,7 @@
 /**
  * Selector node ids for a deck's transport and jog parts (#14331, epic #9372).
  *
- * `deck.<n>.transport` is a group holding one leaf per button (CUE, CALL <, CALL >, play).
+ * `deck.<n>.transport` is a group holding one leaf per button (CUE, CALL <, CALL >, MEMORY, REV, play).
  * `deck.<n>.jog` is a group holding the dial readout (the nudge target) and one leaf per
  * side button (Q, SLIP, MT, AU, MA). Each leaf wraps exactly one control, so Enter on a
  * leaf presses that button and no other. Ids compose under the existing deck part ids,
@@ -11,7 +11,14 @@ import { selId } from '$lib/keyboard/selector-register';
 import type { SelectorNodeKind } from '$lib/keyboard/selector-tree';
 import type { DeckId } from '$lib/rb/deck-slots';
 
-export const TRANSPORT_SEL_CONTROLS = ['cue', 'call-prev', 'call-next', 'play'] as const;
+export const TRANSPORT_SEL_CONTROLS = [
+	'cue',
+	'call-prev',
+	'call-next',
+	'memory',
+	'reverse',
+	'play'
+] as const;
 export type TransportSelControl = (typeof TRANSPORT_SEL_CONTROLS)[number];
 export const JOG_SEL_CONTROLS = [
 	'dial',

@@ -394,7 +394,7 @@
 				{:else if audioOk === false}
 					<p class="stage-msg small">
 						Audio for this track could not be resolved on disk, so the stage cannot play or
-						follow it (library relink problem - see (private path)). The lines
+						follow it (library relink problem - see private-path-redacted). The lines
 						above are shown at position 0:00 and will not move.
 					</p>
 				{:else}

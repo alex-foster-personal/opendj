@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 606599,
+  "measured_with_pr": 608539,
+  "sha": "a023ceec3c",
+  "date": "Mon 16 Nov 2026",
+  "reason": "PR #15157 (issue #10993) splits usb-export.svelte.ts into sibling modules; Vite emits extra lazy chunks (+1940 B gzip other-lazy over merge base); ceiled to KiB.",
+  "payback": "none planned; module split is the intended shape for the 600-line gate; extra bytes are chunk boundaries, not new product surface"
+}

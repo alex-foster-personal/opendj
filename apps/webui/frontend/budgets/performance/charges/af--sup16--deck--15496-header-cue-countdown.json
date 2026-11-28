@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 504609,
+  "measured_with_pr": 504888,
+  "sha": "cb58211240",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--sup16--deck--15496-header-cue-countdown grows the performance surface; measured +279 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -27,7 +27,7 @@ Target discovery (documented per the FB-06 brief):
   actually answer /api/v1/feedback/todos. Agents open these on arbitrary
   ports to put a build in front of the maintainer, so his feedback lands there.
 - Installed apps (local Mac AND silver over ssh): the ship-dmg probe, reused
-  verbatim from (private path) - pgrep the
+  verbatim from private-path-redacted - pgrep the
   bundled engine python, then lsof its listening TCP port. The engine binds
   an OS-assigned ephemeral port (apps/desktop/src-tauri/src/engine.rs), so
   the live socket is the only truth; nothing hardcoded.
@@ -64,7 +64,7 @@ SILVER_HOST: str = "silver"
 DEFAULT_DEV_PORT: int = 8585
 TIMEOUT_S: int = 6
 
-# Reused verbatim from (private path): the
+# Reused verbatim from private-path-redacted: the
 # bundled engine's listening socket via lsof on its pid. The [3] bracket
 # defeats pgrep -f matching its own command line.
 PORT_PROBE: str = (

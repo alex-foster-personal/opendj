@@ -53,10 +53,12 @@ GOOD_IDENTITY: dict[str, object] = {
 }
 
 
-def _manifest(tmp_path: Path, identity: dict[str, object] | None) -> Path:
+def _manifest(tmp_path: Path, identity: dict[str, object] | None, hotfix: object = None) -> Path:
     body: dict[str, object] = {"schema": 1, "kind": "opendj-engine-payload"}
     if identity is not None:
         body["identity"] = identity
+    if hotfix is not None:
+        body["hotfix"] = hotfix
     tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(body), encoding="utf-8")
@@ -81,6 +83,38 @@ def test_manifest_is_served_as_the_payload_identity(tmp_path: Path) -> None:
     assert info.product_name == "Open DJ (B)"
     assert info.built_at_kind == "payload-build"
     assert info.manifest_path == str(path)
+
+
+@pytest.mark.requirement("DEVLOOP-15167")
+def test_hot_patched_bundle_names_its_base_build(tmp_path: Path) -> None:
+    """[if] the manifest carries hot fix records [then] build-info names the base build, [else stop]."""
+    records = [
+        {"base": "a" * 40, "head": "b" * 40, "time_utc": "2026-11-16T14:33:34Z", "files": ["apps/x.py"]},
+        {"base": "b" * 40, "head": "c" * 40, "time_utc": "2026-11-16T14:36:24Z", "files": [], "spa_rebuilt": True},
+    ]
+    info = resolve_build_info({MANIFEST_ENV: str(_manifest(tmp_path, GOOD_IDENTITY, records))}, REPO_ROOT)
+    assert info.hotfix is not None
+    assert info.hotfix.model_dump() == {
+        "base_git_sha_full": "a" * 40,
+        "patches": 2,
+        "last_patched_at_utc": "2026-11-16T14:36:24Z",
+        "spa_rebuilt": True,
+    }
+
+
+@pytest.mark.requirement("DEVLOOP-15167")
+def test_full_build_reports_no_hot_fix(tmp_path: Path) -> None:
+    """[if] the manifest has no hot fix record [then] build-info reports hotfix null, [else stop]."""
+    info = resolve_build_info({MANIFEST_ENV: str(_manifest(tmp_path, GOOD_IDENTITY))}, REPO_ROOT)
+    assert info.hotfix is None
+
+
+@pytest.mark.requirement("DEVLOOP-15167")
+@pytest.mark.parametrize("bad", [[], "yes", [{"head": "b" * 40}]])
+def test_unreadable_hot_fix_record_is_a_named_fault(tmp_path: Path, bad: object) -> None:
+    """[if] the hot fix record is unreadable [then] identity is refused by name, [else stop]."""
+    with pytest.raises(BuildInfoUnavailable, match="hotfix"):
+        resolve_build_info({MANIFEST_ENV: str(_manifest(tmp_path, GOOD_IDENTITY, bad))}, REPO_ROOT)
 
 
 @pytest.mark.requirement("INSTALL-07")
@@ -225,7 +259,7 @@ def test_identity_is_resolved_once_not_per_request(tmp_path: Path) -> None:
 @pytest.mark.requirement("INSTALL-07")
 def test_engine_registers_build_info_ahead_of_the_spa_mount() -> None:
     """A Mount at "/" matches everything, so ordering is the whole contract."""
-    source = (REPO_ROOT / "apps/engine_core/app.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "apps/engine_core/app_wiring.py").read_text(encoding="utf-8")
     assert source.index("add_build_info_route(") < source.index("_mount_spa(app)")
     assert source.index("add_host_info_route(") < source.index("_mount_spa(app)")
     assert source.index("add_perf_tier_route(") < source.index("_mount_spa(app)")

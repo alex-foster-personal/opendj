@@ -36,12 +36,12 @@
 	 * which would need the amp's gain and the speakers' power handling.
 	 *
 	 * ONE MORE EXCEPTION, and it is real: when external routing sends a deck
-	 * straight to its own USB output (`parseExternalRouting()` in
+	 * straight to its own USB output (`resolveExternalRouting()` read by
 	 * audio-engine.svelte.ts), that deck bypasses `_masterGain` and the
 	 * crossfader entirely, so this meter can read near-silence while that
 	 * deck plays audibly loud. This meter is a reading of the master bus,
 	 * not of every deck's actual output.
-	 * See (private path).
+	 * See private-path-redacted.
 	 */
 	import { onDestroy } from 'svelte';
 
@@ -56,6 +56,7 @@
 		segmentsLitFromDbfs,
 		segmentThresholdsForRed
 	} from '$lib/rb/meter-math';
+	import { masterAttenuatorNote, type MasterAttenuatorDb } from '$lib/rb/master-attenuator';
 
 	interface Props {
 		/** Gate for the RAF loop below. TopBar mounts this for the whole
@@ -68,9 +69,11 @@
 		 * calibration is off. TopBar reads it from prefs and passes it in so
 		 * this meter does not import prefs itself (prefs fan-in ratchet). */
 		redDbfs?: number | null;
+		/** Issue #10098: the master attenuator, named in the hover text when it is not 0 dB. */
+		attenuatorDb?: MasterAttenuatorDb;
 	}
 
-	let { active = false, redDbfs = null }: Props = $props();
+	let { active = false, redDbfs = null, attenuatorDb = 0 }: Props = $props();
 
 	// Same red anchor as the channel meters (the R button). A fixed scale here
 	// and a shifted scale on the channel is how the two bars disagreed about
@@ -142,7 +145,7 @@
 	const label = $derived(
 		unavailable
 			? 'level unavailable - the meter failed to start'
-			: `Master output level, post master gain: ${readout}. Moves with the master volume control. Closer to what reaches the speakers than a channel meter, but still not a speaker-damage reading -- OS volume, the interface, the amp and its limiter are all downstream and invisible from here. Red means digital clipping / out of headroom, not confirmed speaker risk. Reads the master bus only: a deck routed to its own USB output skips this bus entirely and will not move this meter.`
+			: `Master output level, post master gain: ${readout}. Moves with the master volume control. Closer to what reaches the speakers than a channel meter, but still not a speaker-damage reading -- OS volume, the interface, the amp and its limiter are all downstream and invisible from here. Red means digital clipping / out of headroom, not confirmed speaker risk. Reads the master bus only: a deck routed to its own USB output skips this bus entirely and will not move this meter.${masterAttenuatorNote(attenuatorDb)}`
 	);
 </script>
 

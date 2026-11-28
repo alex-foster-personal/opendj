@@ -1,6 +1,6 @@
 """Select derived media roots without mixing local and remote libraries.
 
-The ordinary Mac application owns ``(private path)``.  A remote library is
+The ordinary Mac application owns ``private-path-redacted``.  A remote library is
 a replica and keeps its derived media below ``MDT_CRATE_ROOT``.  Keeping this
 decision in one module prevents agentbox paths from leaking into stem parsing,
 the browser API, or local development.

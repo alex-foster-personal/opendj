@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 415510,
+  "measured_with_pr": 415853,
+  "sha": "05f72af81d",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15762 grows the library surface; measured +343 B gzip over main for painting the library from the cached index at launch; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

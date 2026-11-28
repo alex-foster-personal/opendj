@@ -116,3 +116,10 @@ export function applyAnlzCaps(): void {
 	}
 	applyAnlzCapsToCache(_boundCache, (entry) => entry.status === 'ready');
 }
+
+/**
+ * #14914: byte cap of the /anlz bodies kept in IndexedDB across restarts
+ * (anlz-idb-cache.ts). A deck body is about 1 MB at the default points, so
+ * this keeps the waveforms of roughly the last 60 tracks loaded.
+ */
+export const ANLZ_PERSIST_BYTE_CAP = 64 * 1024 * 1024;

@@ -1,5 +1,5 @@
 {
-  "note": "all other routes plus deferred shell",
+  "note": "all other routes plus deferred shell; merge4 record in budgets/other-lazy/HISTORY.md",
   "order": 90,
   "attribution": {
     "graph": "other"

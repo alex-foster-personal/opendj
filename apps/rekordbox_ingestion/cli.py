@@ -1,4 +1,4 @@
-"""CLI for the rekordbox-ingestion skill ((private path)).
+"""CLI for the rekordbox-ingestion skill (private-path-redacted).
 
     uv run python -m apps.rekordbox_ingestion <command> --batch <name> ...
 
@@ -17,7 +17,6 @@ Exit codes: 0 done, 1 error, 2 watch timed out, 3 needs the maintainer (AuthQueu
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import json
 import sys
 import time
@@ -25,6 +24,7 @@ from pathlib import Path
 
 from apps.rekordbox_ingestion import desktop, playlists, stage, status
 from apps.rekordbox_ingestion.config import CFG
+from apps.rekordbox_ingestion.utc import LOG_STAMP_FMT, REPORT_STAMP_FMT, utc_stamp
 from apps.shared import platform_paths
 from apps.shared.rekordbox_writeback import RekordboxWritebackDisabled
 
@@ -48,13 +48,9 @@ def _db_path(args: argparse.Namespace) -> Path:
     return Path(args.db).expanduser() if args.db else platform_paths.REKORDBOX_LIVE_DB
 
 
-def _utc_stamp(fmt: str) -> str:
-    return dt.datetime.now(dt.UTC).strftime(fmt)
-
-
 def _write_report(kind: str, batch_dir: Path, payload: dict) -> Path:
     CFG.REPORT_ROOT.mkdir(parents=True, exist_ok=True)
-    stamp = _utc_stamp("%Y%m%dT%H%M%SZ")
+    stamp = utc_stamp(REPORT_STAMP_FMT)
     out = CFG.REPORT_ROOT / f"{batch_dir.name}-{kind}-{stamp}.json"
     out.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
     return out
@@ -210,7 +206,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
                 return 1
         else:
             unreadable = 0
-            stamp = _utc_stamp("%H:%M:%SZ")
+            stamp = utc_stamp(LOG_STAMP_FMT)
             print(f"{stamp} {_summary_line(st)}", flush=True)
             stable = stable + 1 if st.complete and st.counts == last_counts else (1 if st.complete else 0)
             last_counts = st.counts

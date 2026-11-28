@@ -108,7 +108,7 @@ test('if the color knob tap is deferred or a drag stops turning it then broken',
 	);
 	assert.match(
 		finish,
-		/if \(!live \|\| wasDrag\) return;\n\t\tontap\?\.\(\);/,
+		/if \(!live \|\| wasDrag\) return;\n(?:\t\t\/\/[^\n]*\n)?(?:\t\tclickSelectKnob\(knobId\);\n)?\t\tontap\?\.\(\);/,
 		'the tap fires on release, not after the double-click delay'
 	);
 });

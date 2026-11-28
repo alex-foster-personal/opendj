@@ -1,6 +1,6 @@
 """TEST-CUT items 2 and 3 narrow a PR head further (item 3 walkers, item 2; split from test_ci_test_cut_items_2_3.py).
 
-(private path): item 3 selects workflows, CI scripts and deleted modules by name
+private-path-redacted: item 3 selects workflows, CI scripts and deleted modules by name
 (`ci/*` and shared fixtures stay FULL) instead of forcing the full suite; item 2 leaves tests that a
 change reaches only through a weak link (a name, a tree coupling, a conftest, test-area
 data) to the merge-queue draft. Both are policies on scripts/ci_test_selection_rules.py,

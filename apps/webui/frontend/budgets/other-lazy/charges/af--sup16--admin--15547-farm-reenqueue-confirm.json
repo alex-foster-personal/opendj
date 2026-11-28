@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 606895,
+  "measured_with_pr": 607435,
+  "sha": "de559286f7",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--sup16--admin--15547-farm-reenqueue-confirm grows the other-lazy surface; measured +540 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

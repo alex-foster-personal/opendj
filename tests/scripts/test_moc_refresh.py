@@ -4,7 +4,7 @@ Three fixture cases the checker must distinguish, per issue #1473: a present
 path, a missing path, and a changed (drifted) threshold. Each case is built
 twice -- once in the state the checker should pass, once mutated so the
 checker must fail -- so a test that never goes red on the mutated state would
-be caught rather than silently passing for the wrong reason (`(private path)/
+be caught rather than silently passing for the wrong reason (`private-path-redacted/
 verification.md` "mutate the guard, in BOTH directions").
 """
 

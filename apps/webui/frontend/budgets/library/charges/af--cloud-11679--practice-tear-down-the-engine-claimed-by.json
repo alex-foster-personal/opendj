@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 415477,
+  "measured_with_pr": 415709,
+  "sha": "4f161b20ca",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--cloud-11679--practice-tear-down-the-engine-claimed-by grows the library surface; measured +232 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

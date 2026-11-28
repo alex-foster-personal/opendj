@@ -56,7 +56,7 @@ startup -- :mod:`apps.sync_hub.hosted_config`):
   user who has signed in through the webui. Hub-local, because minting a
   credential is an act of hub authority. HTTP twin: ``POST
   /api/v1/cloudsync/enrollment-grants`` (loopback-only, hub-only).
-* **enroll** is the DEV half of ``(private path)``: the
+* **enroll** is the DEV half of ``private-path-redacted``: the
   formalized single method for adding a machine to cloudsync. It is a thin
   shell over ``POST /api/v1/sync/enroll`` -- it opens no database and holds
   no enrollment logic of its own, so it cannot drift from the endpoint the
@@ -220,7 +220,7 @@ def sync(
             # second process's error write land in the gap between release
             # and this write, and then get silently overwritten by this
             # round's now-stale success -- the exact "failed measurement
-            # rendered as a clean result" (private path)
+            # rendered as a clean result" private-path-redacted
             # exists to stop. A complete journaled round -- success or the
             # error path just above -- now stays atomic under one lock.
             sync_status.write_result(
@@ -244,7 +244,7 @@ def _journal_entry(
     so the tables that differ differ for a reason nobody measured. It is not
     an error (rows moved, nothing raised) and it is not ``ok`` either, and
     stamping ``ok`` on it is exactly the "failed measurement rendered as a
-    clean result" ``(private path)`` exists to stop. So the
+    clean result" ``private-path-redacted`` exists to stop. So the
     journal carries the third verdict rather than rounding to one of two.
 
     A refused push is ``error``: rows came IN, but this machine's edits did

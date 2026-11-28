@@ -125,7 +125,7 @@
 		aria-expanded={menuOpen}
 		aria-label="Analysis source (rbx vs own)"
 	>
-		SOURCE
+		SRC
 		<svg width="7" height="5" viewBox="0 0 7 5" aria-hidden="true">
 			<path d="M0.5 1 L3.5 4 L6.5 1" fill="none" stroke="currentColor" stroke-width="1.2" />
 		</svg>

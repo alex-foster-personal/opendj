@@ -12,7 +12,7 @@ Each test maps to one plain-English acceptance criterion:
 
 There is deliberately NO capture-time dwell gate: a brief audition
 writes a row too, carrying a small ``audible_s`` for a read-time filter
-to judge. See (private path).
+to judge. See private-path-redacted.
 
 The wire contract is a periodic deck-state snapshot at
 :data:`SNAPSHOT_INTERVAL_S`-ish cadence, so the fixtures below feed

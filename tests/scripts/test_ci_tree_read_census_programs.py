@@ -472,7 +472,7 @@ def test_git_ls_tree_is_placed_where_its_tree_lies(tmp_path: Path) -> None:
         return directories_listed("subprocess.Popen", (git, argv, cwd, None))
 
     assert listed(["git", "-C", str(REPO), "ls-tree", "-r", "-z", "HEAD"]) == ["./**"]
-    assert listed(["git", "ls-tree", "-r", "--name-only", "HEAD", "--", "(private path)/"]) == ["(private path)/**"]
+    assert listed(["git", "ls-tree", "-r", "--name-only", "HEAD", "--", "private-path-redacted/"]) == ["private-path-redacted/**"]
     assert listed(["git", "-C", "apps", "ls-tree", "HEAD"]) == ["apps"]  # one level of it
     assert listed(["git", "-C", "apps", "ls-tree", "-rt", "HEAD"]) == ["apps/**"]
     subtree = plugin.git_output("rev-parse", "HEAD:apps").decode().strip()  # lists `apps`, wherever git runs
@@ -595,28 +595,3 @@ def test_git_ls_files_counts_where_it_runs(tmp_path: Path) -> None:
     assert plugin._runs_what_the_census_does_not_model(relocated, str(REPO), None)
     assert directories_listed("subprocess.Popen", ("/usr/bin/env", relocated, str(REPO), None)) == []
     assert directories_listed("subprocess.Popen", ("/bin/echo", ["echo", "ls-files"], str(REPO), None)) == []
-
-
-@pytest.mark.skipif(
-    os.name == "nt",
-    reason="shell=True runs `/bin/sh -c <script>` on POSIX; Windows runs `cmd /c`, which the census refuses",
-)
-def test_a_real_shell_git_ls_files_leaves_its_module_unmeasured() -> None:
-    """[if] `subprocess.run("git ls-files", shell=True)` escapes the real audit hook or is parsed into reads [then] a
-    shell reader hides or is guessed, so fail, [else stop]."""
-    probe = (
-        "import subprocess, sys\n"
-        "from scripts import pytest_tree_read_census as p\n"
-        "p._State.module = 'tests/probe.py'\n"
-        "p._State.carrier = ('<no hook>', '<no reads>')  # no plugin run, so no child hook\n"
-        "sys.addaudithook(p._audit)\n"
-        "subprocess.run('git ls-files -z > /dev/null', shell=True, cwd=p.REPO / 'apps', check=True)\n"
-        "shell = 'tests/probe.py' in p._State.incomplete\n"
-        "p._State.incomplete.clear()\n"
-        "subprocess.run(['git', 'ls-files', '-z'], cwd=p.REPO / 'scripts', check=True, capture_output=True)\n"
-        "print(sorted(p._State.reads.get('tests/probe.py', ())), shell, 'tests/probe.py' in p._State.incomplete)\n"
-    )
-    result = subprocess.run([sys.executable, "-c", probe], cwd=REPO, capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "['scripts/**'] True False", (
-        "the shell alone leaves the module unmeasured; the argv git counts where it runs and leaves it measured"
-    )

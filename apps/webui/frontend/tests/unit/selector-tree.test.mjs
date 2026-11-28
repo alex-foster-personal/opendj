@@ -18,6 +18,7 @@ import { test } from 'node:test';
 import {
 	createSelectorTree,
 	pickNeighbour,
+	planSelectorFocusAfterRefresh,
 	spatialScore
 } from '../../src/lib/keyboard/selector-tree.ts';
 
@@ -225,6 +226,73 @@ test('validation: duplicate id throws naming the id', () => {
 	assert.throws(() => createSelectorTree([goodParent, goodChild, twin], 'c'), {
 		message: 'Duplicate selector node id: c'
 	});
+});
+
+test('planSelectorFocusAfterRefresh restores when prior id still exists', () => {
+	const root = {
+		id: 'library',
+		parentId: null,
+		kind: 'section',
+		rect: { x: 0, y: 0, width: 400, height: 400 }
+	};
+	const keep = leaf('library.track.a', 0, 40, 'library');
+	const plan = planSelectorFocusAfterRefresh({
+		priorSelectedId: 'library.track.a',
+		priorNodes: [root, keep],
+		nextNodes: [root, keep, leaf('library.track.b', 0, 80, 'library')]
+	});
+	assert.deepEqual(plan, { action: 'restore', id: 'library.track.a' });
+});
+
+test('planSelectorFocusAfterRefresh falls back to spatial sibling', () => {
+	const root = {
+		id: 'library',
+		parentId: null,
+		kind: 'section',
+		rect: { x: 0, y: 0, width: 400, height: 400 }
+	};
+	const gone = leaf('library.track.gone', 0, 40, 'library');
+	const near = leaf('library.track.near', 120, 40, 'library');
+	const plan = planSelectorFocusAfterRefresh({
+		priorSelectedId: 'library.track.gone',
+		priorNodes: [root, gone, near],
+		nextNodes: [root, near]
+	});
+	assert.deepEqual(plan, { action: 'fallback', id: 'library.track.near' });
+});
+
+test('planSelectorFocusAfterRefresh falls back to parent when no siblings', () => {
+	const root = {
+		id: 'library',
+		parentId: null,
+		kind: 'section',
+		rect: { x: 0, y: 0, width: 400, height: 400 }
+	};
+	const gone = leaf('library.track.only', 0, 40, 'library');
+	const plan = planSelectorFocusAfterRefresh({
+		priorSelectedId: 'library.track.only',
+		priorNodes: [root, gone],
+		nextNodes: [root]
+	});
+	assert.deepEqual(plan, { action: 'fallback', id: 'library' });
+});
+
+test('planSelectorFocusAfterRefresh returns null when next tree is empty', () => {
+	const root = {
+		id: 'library',
+		parentId: null,
+		kind: 'section',
+		rect: { x: 0, y: 0, width: 10, height: 10 }
+	};
+	const gone = leaf('library.track.x', 0, 0, 'library');
+	assert.equal(
+		planSelectorFocusAfterRefresh({
+			priorSelectedId: 'library.track.x',
+			priorNodes: [root, gone],
+			nextNodes: []
+		}),
+		null
+	);
 });
 
 test('validation: unknown parent id throws naming node and parent', () => {

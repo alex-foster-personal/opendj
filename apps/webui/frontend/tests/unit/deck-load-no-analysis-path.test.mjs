@@ -5,7 +5,7 @@
  * [if] /anlz 200 for a mapped track with no AnalysisDataPath [then] load
  * publishes the deck and Play is enableable, [else stop].
  *
- * Backend contract: (private path).
+ * Backend contract: private-path-redacted.
  * Deferred grid upgrade: deck-beatgrid-fallback-upgrade.test.mjs.
  * H10 / other 404 rejection: audio-engine-controller.test.mjs.
  */

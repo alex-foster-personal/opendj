@@ -33,7 +33,7 @@ description = """\
   Fixture digest constants (API_CHANGELOG_SHA256 = "<64 hex>"): the sha256 of a \
   committed test fixture, recomputable from the tree, not a credential. Matched only as \
   a NAME_SHA256 assignment of exactly 64 lowercase hex digits. First hit Fri 16 Oct 2026 \
-  (PR #6833, (private path)). Scoped to that file with AND, so a \
+  (PR #6833, tests/entitlements/test_polar_source.py). Scoped to that file with AND, so a \
   real secret named *_SHA256 anywhere else is still reported. Review by Sun 13 Dec 2026."""
 condition = "AND"
 paths = [
@@ -73,6 +73,19 @@ regexes = [
 
 [[allowlists]]
 description = """\
+  The ui-prefs localStorage key in the Library OJ and details e2e spec \
+  (const key = 'mdt.rb.ui-prefs.v1'): an identifier, not a credential. Flagged as \
+  generic-api-key in PR #16155 history (757d30c4f). Path AND the key literal, so the same shape \
+  elsewhere still reports. Review by Sat 6 Feb 2027."""
+condition = "AND"
+regexTarget = "line"
+paths = ['''^apps/webui/frontend/tests/e2e/library-oj-details-coexist\.spec\.ts$''']
+regexes = [
+  '''mdt\.rb\.ui-prefs\.v1''',
+]
+
+[[allowlists]]
+description = """\
   The pyrekordbox SQLCipher test key in tests/smartlists/test_writeback_read_members.py \
   (_PYREKORDBOX_TEST_KEY = "402fd" then a sequential hex run): a placeholder that opens a \
   throwaway test database, not a credential. It went unflagged while ruff wrapped it in \
@@ -88,6 +101,19 @@ regexes = [
 
 [[allowlists]]
 description = """\
+  Synthetic env canary assignments in tests/webui/test_health_response_redaction.py (issue #12953, \
+  PR #14434): wire-redaction regressions, not credentials. An early commit on that branch briefly used a \
+  ghp_-shaped literal; gitleaks generic-api-key still reports it when scanning the PR commit range. \
+  Path AND the _TOKEN_CANARY_VALUE assignment line only. Review by Fri 13 Nov 2027."""
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests/webui/test_health_response_redaction\.py$''']
+regexes = [
+  '''^_TOKEN_CANARY_VALUE = "ghp_''',
+]
+
+[[allowlists]]
+description = """\
   The embed-picture import inside the rescue artwork script of the deck-load browser fixture \
   (from tests.support.embed_picture import apic_frame, insert_wav_id3): an import line, not a \
   credential. generic-api-key reads "apic_frame, insert_wav_id3" as a key name and its value. \
@@ -99,4 +125,31 @@ regexTarget = "line"
 paths = ['''^apps/webui/frontend/tests/e2e/support/deckload_fixture_artwork\.py$''']
 regexes = [
   '''from tests\.support\.embed_picture import apic_frame, insert_wav_id3''',
+]
+
+[[allowlists]]
+description = """\
+  Placeholder secret in tests/cloud/test_offload_credentials.py (SECRET = "r2-secret-that-must-never-be-echoed"): \
+  a readable marker the test asserts never leaks into a response, repr or log, not a credential. \
+  First hit Fri 20 Nov 2026 (PR #16557). Path AND line, so the same shape anywhere else still reports. \
+  Review by Sun 20 Jun 2027."""
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/cloud/test_offload_credentials\.py$''']
+regexes = [
+  '''SECRET = "r2-secret-that-must-never-be-echoed"''',
+]
+
+[[allowlists]]
+description = """\
+  The app's UI-prefs localStorage key in the embed image compare script \
+  (const STORAGE_KEY = 'mdt.rb.ui-prefs.v1'): an identifier, not a credential. Flagged as \
+  generic-api-key in PR #17116 history, where the constant was first named `key`; the current \
+  name is covered by the storage_key entry above. Path AND the key literal, so the same shape \
+  elsewhere still reports. Review by Sat 27 Feb 2027."""
+condition = "AND"
+regexTarget = "line"
+paths = ['''^apps/webui/frontend/scripts/embed-replay-compare\.mjs$''']
+regexes = [
+  '''mdt\.rb\.ui-prefs\.v1''',
 ]

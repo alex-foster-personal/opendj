@@ -187,11 +187,13 @@ export class ScheduledSteps {
 		return this.#states.get(stepId) ?? null;
 	}
 
-	/** A plain set on `key`: cancels its waiting steps and, when there were any, the param's automation; true when any waited. */
-	cancelPlain(key: string, param: AudioParam | null): boolean {
+	/** A plain set on `key`: cancels its waiting steps and, when there were any, the param's automation (every param of
+	 * a key that moves several, such as the crossfader's per-channel gains); true when any waited. */
+	cancelPlain(key: string, param: AudioParam | readonly AudioParam[] | null): boolean {
 		const now = this.contextNowSec();
 		const cancelled = this.#writes.cancel(key);
-		if (cancelled && param !== null && now !== null) param.cancelScheduledValues(now);
+		const params = param === null ? [] : 'cancelScheduledValues' in param ? [param] : param;
+		if (cancelled && now !== null) for (const each of params) each.cancelScheduledValues(now);
 		return cancelled;
 	}
 

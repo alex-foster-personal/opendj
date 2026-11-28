@@ -2,12 +2,13 @@
 
 Subcommands (built up across Phase 5 plans):
 
-* ``init``       -- create/migrate ``(private path)`` (plan 05-01).
+* ``init``       -- create/migrate ``private-path-redacted`` (plan 05-01).
 * ``stats``      -- print table counts + source breakdown (plan 05-01/03).
 * ``inspect``    -- pretty-print one track as open-dj JSON (plan 05-02).
 * ``ingest-rb``  -- Rekordbox -> state.db, dry-run by default (plan 05-03).
 * ``deleted``    -- list the tracks the user removed (LIBM-140).
 * ``undelete``   -- restore one removed track (LIBM-140).
+* ``trim``       -- dry-run store trim report (CORE-14948).
 """
 from __future__ import annotations
 
@@ -134,6 +135,24 @@ def _cmd_deleted(args: argparse.Namespace) -> int:
     return 0
 
 
+def _data_dir_from_db(db: Path | None) -> Path:
+    if db is not None:
+        return db.parent.parent
+    return state_paths.DATA_DIR
+
+
+def _cmd_trim(args: argparse.Namespace) -> int:
+    """Print reclaimable bytes per store category; default is dry-run (no writes)."""
+    if args.live:
+        print("error: --live is not implemented yet; omit it for a dry-run report", file=sys.stderr)
+        return 1
+    import importlib
+
+    store_trim = importlib.import_module("apps.stems.store_trim")
+    data_dir = _data_dir_from_db(Path(args.db) if args.db else None)
+    return int(store_trim.run_trim_cli(data_dir=data_dir, live=args.live))
+
+
 def _cmd_undelete(args: argparse.Namespace) -> int:
     """Restore one removed track (the CLI twin of ``POST /tracks/{id}:undelete``)."""
     target = Path(args.db) if args.db else state_paths.STATE_DB
@@ -242,7 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "re-decrypt the encrypted snapshot even when a plain copy exists "
-            "(then rm -rf (private path)/, which embeds djmdCue data)"
+            "(then rm -rf private-path-redacted/, which embeds djmdCue data)"
         ),
     )
     ing.add_argument(
@@ -292,6 +311,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="override LIBM-41: allow a scan that drops more than 50%% of a "
         "previously populated root (including to zero)",
     )
+
+    trim = sub.add_parser(
+        "trim",
+        help="report reclaimable store bytes per category (dry-run by default)",
+        description=(
+            "Dry-run store trim report against an honest denominator: stem bundles "
+            "whose track row still exists in state.db. Prints every category even "
+            "when reclaimable bytes are zero; writes nothing unless --live lands later."
+        ),
+    )
+    trim.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="explicit dry-run (default when --live is absent)",
+    )
+    trim.add_argument(
+        "--live",
+        action="store_true",
+        help="apply trims (not implemented in this issue)",
+    )
     return parser
 
 
@@ -303,6 +342,7 @@ _COMMANDS = {
     "ingest-folder": _cmd_ingest_folder,
     "deleted": _cmd_deleted,
     "undelete": _cmd_undelete,
+    "trim": _cmd_trim,
 }
 
 

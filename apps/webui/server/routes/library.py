@@ -110,13 +110,16 @@ def post_preview_strips(body: PreviewStripsIn, request: Request) -> PreviewStrip
 
     Same reads as a listing row, never a decode. A long-lived page's rows
     keep the strip they were listed with; this is how rows in view catch up
-    with strips written since, without a click or a full re-list.
+    with strips written since, without a click or a full re-list. A strip-less id the
+    drain has failed is not pending until ``POST /ahead-analysis/retry`` (#9571).
     """
     found = bulk_preview_strips(body.ids)
     drain = getattr(request.app.state, "ahead_analysis", None)
     pending: list[str] = []
     if drain is not None:
-        pending = [sid for sid, strip in found.strips.items() if strip is None and sid in found.unmapped]
+        missing = [sid for sid, strip in found.strips.items() if strip is None and sid in found.unmapped]
+        failed = drain.strip_failed_among(missing)
+        pending = [sid for sid in missing if sid not in failed]
         for sid in pending:
             drain.bump(sid)
     return PreviewStripsOut(
@@ -228,8 +231,9 @@ def export_library_xml(
 
     Streamed from one read snapshot, so a 10k-track library never sits in memory.
     BPM and key are the values the library shows (the selected analysis source).
+    Saved sets become playlists inside Sets; orphaned sets are skipped and counted.
     [if] the state DB is missing [then] 503 STATE_DB_MISSING
-    [if] two sibling playlists share a name, or a parent is not a live folder [then] 409 LIBRARY_EXPORT_REFUSED
+    [if] two sibling playlists share a name, or an ordinary parent is not a live folder [then] 409 LIBRARY_EXPORT_REFUSED
     """
     try:
         conn = open_ro(state_db, check_same_thread=False)
@@ -247,6 +251,7 @@ def export_library_xml(
             "X-Export-Tracks": str(export.track_count),
             "X-Export-Skipped-No-Location": str(export.skipped_no_location),
             "X-Export-Skipped-Streaming": str(export.skipped_streaming),
+            "X-Export-Skipped-Orphaned-Sets": str(export.skipped_orphaned_sets),
         },
     )
 
@@ -264,14 +269,21 @@ def post_row_assets(
     Preview strip, vocal regions, cover verdict and stem bundle summary, read exactly as a
     ``GET /tracks`` row reads them. The browser asks for the rows in view only, so a 9,713-row
     index never pays these reads up front. An id that is not a library track is absent.
-    Strip-less unmapped ids bump the ahead-analysis drain, as ``/preview-strips`` does.
+    Strip-less unmapped ids bump the ahead-analysis drain, as ``/preview-strips`` does. A
+    strip-less id the drain has failed is not pending until ``POST /ahead-analysis/retry`` (#9571).
     """
     found = backend.get_tracks_bulk(body.ids)
     tracks = [found[sid] for sid in dict.fromkeys(body.ids) if sid in found]
     rows = rb_vendor.build_track_rows(tracks, data_dir=data_dir, state_db_path=state_db)
     drain = getattr(request.app.state, "ahead_analysis", None)
-    pending = [r["stable_id"] for r in rows if r["preview_b64"] is None and not r["has_rb_mapping"]]
+    # A mapped row with no strip has no usable ANLZ preview (#4510), so ours is written too (#9569).
+    pending: list[str] = []
     if drain is not None:
+        stripless = [r for r in rows if r["preview_b64"] is None]
+        failed = drain.strip_failed_among(r["stable_id"] for r in stripless)
+        live = [r for r in stripless if r["stable_id"] not in failed]
+        pending = [r["stable_id"] for r in live]
+        drain.want_strips([r["stable_id"] for r in live if r["has_rb_mapping"]])
         for sid in pending:
             drain.bump(sid)
     return RowAssetsOut(
@@ -287,7 +299,7 @@ def post_row_assets(
             )
             for r in rows
         },
-        pending=pending if drain is not None else [],
+        pending=pending,
     )
 
 
@@ -333,7 +345,12 @@ def get_library_readiness(
         description="Which present tracks appear in items.",
     )] = "not_ready",
 ) -> LibraryReadinessOut:
-    """Per-present-track readiness across beatgrid, waveform, stems, analysis, sync.
+    """Stored-artifact readiness and explicit HQ-stems/lyric-match completeness.
+
+    Completeness is derived on every read, including when the expectation
+    flag is disabled. When enabled, done/NA axes satisfy readiness and only
+    incomplete axes add stems or lyric_match gaps. The lyric_match filter
+    lists incomplete lyric matches; counts always cover all present audio.
 
     Requirements (mini-PRD):
       READY-01: GET /api/v1/library/readiness reports per-present-track and
@@ -354,7 +371,9 @@ def get_library_readiness(
         sync_compatible is true without anyone engaging Beat Sync
     """
     return query_library_readiness(
-        open_ro, _stem_roots(request), limit=limit, axis=axis
+        partial(open_ro, get_library_state_db(request)), _stem_roots(request),
+        data_dir=get_library_data_dir(request), state_db=get_library_state_db(request),
+        limit=limit, axis=axis,
     )
 
 

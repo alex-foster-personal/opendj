@@ -1,0 +1,7 @@
+{
+  "name": "opendj-montage-recorder",
+  "private": true,
+  "type": "module",
+  "description": "Records the start menu montage scenes headless. See README.md.",
+  "dependencies": { "playwright-core": "1.61.1" }
+}

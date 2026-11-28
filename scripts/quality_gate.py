@@ -1848,7 +1848,7 @@ def _run_in_base(
     """Run `cmd` in the merge-base tree, with pnpm barred from installing through the link.
 
     The one launcher for the base run, so the real-pnpm test in
-    (private path) exercises exactly what the gate runs.
+    private-path-redacted exercises exactly what the gate runs.
     """
     return subprocess.run(
         cmd, cwd=base_dir, capture_output=True, text=True, check=False,
@@ -2002,7 +2002,7 @@ def _measure_owners_at_base(
         proc = _run_in_base(cmd, base_dir, base_env)
         if not out_json.exists():
             # Base's own gate can abort before --json (mypy follow-import into
-            # (private path) is the live case). Overlay this
+            # private-path-redacted is the live case). Overlay this
             # run's gate onto the throwaway worktree and retry so trunk debt
             # can still inherit. The tree being measured stays the merge-base.
             dest = base_dir / "scripts" / "quality_gate.py"
@@ -2238,7 +2238,7 @@ def _write_trend_summary(trend_lines: list[str]) -> None:
             "These plain-ratchet metrics are above their `ops/quality/baseline.json` "
             "allowance on main. This is a REPORT, not a gate: the enforced check is the "
             "per-PR delta vs merge-base (see "
-            "(private path)).\n\n"
+            "private-path-redacted).\n\n"
             f"{body}\n"
         )
 

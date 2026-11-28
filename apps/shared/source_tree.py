@@ -14,7 +14,7 @@ Two kinds of writer, two rules:
 * runtime state (voice settings and logs): resolve under ``DATA_DIR`` at call
   time. In a checkout ``DATA_DIR`` is ``<repo>/data`` unless ``MDT_DATA_DIR``
   overrides it, so development paths do not move.
-* repo-tracked dev ledgers (``(private path)``,
+* repo-tracked dev ledgers (``private-path-redacted``,
   ``scripts/bench/ratings/``): developers commit these files, so the writer
   keeps its repo path in a checkout and refuses in the packaged app, before
   touching disk, with :data:`DEV_ONLY_CODE` and a sentence naming why.

@@ -127,7 +127,7 @@ def _candidate_measure_shas(cwd: Path, pr: int, head_sha: str) -> list[str]:
 
 
 def _fetch_frontend_log(head_sha: str) -> str:
-    repo = "private_owner/music-dj-tools"
+    repo = "maintainer/music-dj-tools"
     listed = _run(
         [
             "gh",

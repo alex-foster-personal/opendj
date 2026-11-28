@@ -113,9 +113,20 @@ def test_type_checking_imports_are_excluded_by_the_config() -> None:
 def test_every_layers_contract_is_exhaustive_and_names_every_package_under_apps() -> None:
     contracts = _contracts()
     layered = [s for s in contracts.sections() if contracts[s].get("type") == "layers"]
-    assert layered, "no layers contract in .importlinter"
     for section in layered:
         contract = contracts[section]
         assert contract["containers"].split() == ["apps"], section
         assert contract.get("exhaustive") == "true", section
         assert _layered_packages(contract["layers"]) == _packages(), section
+
+
+def test_every_discovered_layers_contract_names_only_packages_under_apps() -> None:
+    """A discovered contract takes the rest from disk, so its named layers must exist there."""
+    contracts = _contracts()
+    discovered = [s for s in contracts.sections() if contracts[s].get("type") == "discovered_layers"]
+    assert discovered, "no discovered_layers contract in .importlinter"
+    for section in discovered:
+        contract = contracts[section]
+        assert contract["container"].split() == ["apps"], section
+        named = _layered_packages(contract.get("top", "") + "\n" + contract.get("bottom", ""))
+        assert named and named <= _packages(), section

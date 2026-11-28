@@ -5,7 +5,11 @@
 	 * configured. The container probes status and streams replies; this file
 	 * draws them. The draft and the log element are bindable.
 	 */
-	import type { AssistantPanelMode, AssistantStatus, ChatMessage } from '$lib/assistant/assistant-api';
+	import type {
+		AssistantPanelMode,
+		AssistantStatus,
+		ChatMessage
+	} from '$lib/assistant/assistant-api';
 	import { AGENT_DETAILS_LABEL, humanAssistantStatusError } from '$lib/setup/present';
 	import OjGlass from './OjGlass.svelte';
 	import {
@@ -82,27 +86,31 @@
 				style:--oj-fill-ms="{fillMs}ms"
 			>
 				{#if showBubbles}
-					<span class="oj-bubble"></span><span class="oj-bubble"></span><span class="oj-bubble"></span>
+					<span class="oj-bubble"></span><span class="oj-bubble"></span><span class="oj-bubble"
+					></span>
 				{/if}
 			</div>
 		{/if}
 		<header>
 			<span class="title">
-				<OjGlass state={streaming !== null ? 'think' : 'idle'} bubbles={streaming !== null && fillMode === 'animated'} size={28} />
+				<OjGlass
+					state={streaming !== null ? 'think' : 'idle'}
+					bubbles={streaming !== null && fillMode === 'animated'}
+					size={40}
+					sloshTarget="panel"
+				/>
 				<h2>OJ</h2>
 			</span>
 			{#if status}
-				<span class="model" title="The model answering these questions">
-					OJ is ready
-				</span>
+				<span class="model" title="The model answering these questions"> OJ is ready </span>
 			{/if}
 		</header>
 
 		<div class="log" role="log" aria-live="polite" aria-label="Conversation" bind:this={log}>
 			{#if messages.length === 0 && streaming === null}
 				<p class="muted intro">
-					Your library is importing. Ask anything about it, or about DJ libraries in
-					general, while you wait.
+					Your library is importing. Ask anything about it, or about DJ libraries in general, while
+					you wait.
 				</p>
 			{/if}
 			{#each messages as message, index (index)}
@@ -134,19 +142,13 @@
 				onkeydown={onKeydown}
 				rows="2"
 				placeholder="Ask about your library..."
-				aria-label="Message OJ, your DJ assistant"
-			></textarea>
+				aria-label="Message OJ, your DJ assistant"></textarea>
 			<div class="composer-row">
-				<span
-					class="counter"
-					title="Characters streamed back so far in the reply being written."
-				>
+				<span class="counter" title="Characters streamed back so far in the reply being written.">
 					{streaming !== null ? `${streaming.length} chars` : ''}
 				</span>
 				{#if streaming !== null}
-					<button type="button" class="ghost" onclick={() => onStop()}>
-						Stop
-					</button>
+					<button type="button" class="ghost" onclick={() => onStop()}> Stop </button>
 				{:else}
 					<button type="submit" disabled={!canSend}>Send</button>
 				{/if}

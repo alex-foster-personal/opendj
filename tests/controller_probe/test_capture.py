@@ -40,6 +40,8 @@ def _load_probe() -> Any:
     return module
 
 
+# The probe imports rtmidi at load: a host without the driver skips this module rather than failing collection.
+pytest.importorskip("rtmidi", reason="python-rtmidi is not installed; the capture probe imports it at load")
 probe = _load_probe()
 
 

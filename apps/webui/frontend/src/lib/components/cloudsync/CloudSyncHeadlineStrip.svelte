@@ -15,11 +15,13 @@
 
 	import {
 		CHIP_POLL_MS,
+		HEADLINE_FORCE_SYNC_LABEL,
 		HEADLINE_REFRESH_LABEL,
 		SET_UP_LABEL,
 		STATUS_CHANGED_EVENT,
 		SYNC_NOW_LABEL,
 		fetchUiMirrorForGate,
+		forceSyncNowRequest,
 		headlineStripAction,
 		refreshStatusNotice,
 		statusHeadline,
@@ -28,6 +30,7 @@
 		syncRefusedNotice,
 		syncResultNotice,
 		type CloudSyncNotice,
+		type SyncNowDecision,
 		type UiMirrorGateDoc
 	} from './cloudsync-view';
 	import CloudSyncHeadlineStripView from './CloudSyncHeadlineStripView.svelte';
@@ -50,6 +53,7 @@
 		uiMirror
 	});
 	const syncDecision = $derived(syncNowRequest(config, syncGate));
+	const forceSyncDecision = $derived(forceSyncNowRequest(config));
 	const headline = $derived(
 		statusLoadError !== null && status === null
 			? { tone: 'error' as const, text: `Could not load CloudSync status. ${statusLoadError}` }
@@ -107,14 +111,14 @@
 		}
 	}
 
-	async function syncNow(): Promise<void> {
-		if (syncDecision.kind === 'refuse') {
-			notice = syncRefusedNotice(syncDecision);
+	async function syncNow(decision: SyncNowDecision = syncDecision): Promise<void> {
+		if (decision.kind === 'refuse') {
+			notice = syncRefusedNotice(decision);
 			return;
 		}
 		syncing = true;
 		try {
-			notice = syncResultNotice(await runCloudSyncNow(syncDecision.body));
+			notice = syncResultNotice(await runCloudSyncNow(decision.body));
 		} catch (exc) {
 			notice = syncFailureNotice(exc);
 		} finally {
@@ -152,4 +156,7 @@
 	onSyncNow={() => void syncNow()}
 	onRefresh={() => void refreshStatus()}
 	onSetUp={() => onSelectStatusTab()}
+	forceSyncLabel={HEADLINE_FORCE_SYNC_LABEL}
+	{forceSyncDecision}
+	onForceSync={() => void syncNow(forceSyncDecision)}
 />

@@ -1,0 +1,9 @@
+{
+  "bytes": 59392,
+  "measured_main": 602335,
+  "measured_with_pr": 660038,
+  "sha": "7a6d3f4967",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #16134 lands the B2B Link panel, shared booth and partner colour on main (behind link.tempo_sync): measured +57703 B gzip on other-lazy over main at the merge base, both builds on megamac; ceiled to KiB plus 1 KiB for build-host spread.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -269,9 +269,7 @@ async function waitForFourDecksLoaded(
 async function selectLibraryMode(page: import('@playwright/test').Page): Promise<void> {
 	const picker = page.locator('details.mode-picker');
 	await picker.locator('summary[aria-label="Choose app mode"]').click();
-	const libraryCard = picker
-		.locator('a.mode-card[data-testid="mode-card"]')
-		.filter({ hasText: 'Library' });
+	const libraryCard = picker.locator('a.mode-card[data-testid="mode-card"][href="/"]');
 	await libraryCard.click();
 	await page.waitForURL((url) => url.pathname === '/');
 }
@@ -289,7 +287,7 @@ test('captures Gig vs Library steady-state footprint and CPU medians', async ({
 
 	try {
 		const stableIds = await resolveDeckStableIds(request, API_BASE);
-		await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+		await page.goto('/performance?muted=1&library_grace_ms=0', { waitUntil: 'domcontentloaded' });
 		await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 
 		for (const [index, stableId] of stableIds.entries()) {

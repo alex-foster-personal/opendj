@@ -32,7 +32,7 @@
 		startLogin
 	} from '$lib/auth.svelte';
 	import { beginSignIn, failSignIn, signInOverlay } from '$lib/auth/sign-in-overlay.svelte';
-	import { runSignInAfterStartLogin } from '$lib/auth/sign-in-flow';
+	import { runSignInAfterStartLogin, wantsHandoff } from '$lib/auth/sign-in-flow';
 	import { capabilities } from '$lib/api/capabilities.svelte';
 	import { openAccountOverlay } from '$lib/account/overlay.svelte';
 	import { bootScheduler } from '$lib/rb/boot-scheduler';
@@ -81,8 +81,9 @@
 		}
 		beginSignIn();
 		try {
-			const { authorization_url } = await startLogin();
-			await runSignInAfterStartLogin(authorization_url);
+			// #14907: in the desktop shell the app claims the session itself.
+			const login = await startLogin({ handoff: wantsHandoff() });
+			await runSignInAfterStartLogin(login);
 		} catch (exc) {
 			// Most likely cause is a daemon with no OAuth client configured;
 			// its 503 message is the provisioning runbook, so show it rather

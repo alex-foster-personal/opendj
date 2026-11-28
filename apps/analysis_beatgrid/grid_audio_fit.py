@@ -3,8 +3,8 @@
 The shape rule (`grid_quality.py`, GRIDFLAG-01) says whether a grid is evenly
 spaced and says outright that it cannot tell whether the grid matches the
 music. This module is the other half: it listens. Method, thresholds and the
-rounds that set them: `(private path)`; decision:
-`(private path)`.
+rounds that set them: `private-path-redacted`; decision:
+`private-path-redacted`.
 
 Pipeline, pure and deterministic (PCM in, verdict out, no I/O):
 

@@ -311,3 +311,15 @@ ceiled to KiB (481,280) plus 1 KiB of jitter => 482,304. Payback: none planned.
 ```
 
 REBASELINED Thu 5 Nov 2026 (preventive rebaseline, surface within 3% of ceiling, Thu 5 Nov 2026; main 86084188b4, #8869, run 42023794899, frontend job 127238947586): CI measured 485,775 B gzip, 97.2% of base 482,304 + charges 17,408 (6529, 6555, 8342, 8801) = 499,712 (99.8% on an earlier run, 888 B left). Measured ceiled to KiB (486,400) plus 1 KiB => 487,424 by the README rule, superseded by measured plus 2% (485,775 x 1.02 = 495,490 => 495,616); the four charges are folded into the base and deleted. Payback: none planned. Headroom note: the README's "next KiB plus 1 KiB" rule leaves headroom below build noise on large surfaces (local other-lazy read 486,102 against CI 485,775; library tipped on 15 B of noise on Thu 5 Nov 2026), so this preventive rebaseline uses CI measured plus 2%, rounded up to the next KiB: 485,775 x 1.02 = 495,490 => 495,616.
+
+
+## Merge4 correction recorded Sat 21 Nov 2026 (issue #11530)
+
+PR #7574 merge4 at `0f403cb7cc`, Wed 28 Oct 2026: measured 382057, limit 382976.
+This corrects the historical PR #7574 record; the performance +2 KiB entry for
+that PR was superseded by merge4's +1 KiB delta allowance. The rejected performance
+pair was 291224 / 294912; the corrected pair is 291002 / 293888.
+See [the review](https://github.com/maintainer/music-dj-tools/pull/7574#discussion_r4411069465)
+and `budgets/HISTORY.md` for all three surfaces and the arithmetic.
+Later PR revisions (including merge6) and main rebaselines supersede these
+absolute figures. The later entries above and current base plus charges remain intact.

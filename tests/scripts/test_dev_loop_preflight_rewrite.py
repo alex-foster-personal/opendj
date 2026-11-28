@@ -45,7 +45,7 @@ def rewritten_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _git(repo, "config", "user.name", "t")
     old_base = _commit(repo, "apps/a.py", "base")
     _git(repo, "checkout", "-q", "-b", "ship-lane")
-    ship_tooling = _commit(repo, "(private path)", "ship tooling")
+    ship_tooling = _commit(repo, "private-path-redacted", "ship tooling")
     _git(repo, "checkout", "-q", "main")
     ship_runtime = _commit(repo, "apps/hotfix.py", "ship runtime")  # a second 'shipped' candidate
     _git(repo, "checkout", "-q", "--orphan", "rewritten")
@@ -105,7 +105,7 @@ def shared_root_rewrite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _commit(repo, "apps/root.py", "root")
     _git(repo, "checkout", "-q", "-b", "stale-pre-rewrite")
     old_base = _commit(repo, "apps/a.py", "base")
-    ship_tooling = _commit(repo, "(private path)", "ship tooling")
+    ship_tooling = _commit(repo, "private-path-redacted", "ship tooling")
     _git(repo, "checkout", "-q", "main")
     new_base = _commit(repo, "apps/a.py", "base rewritten")
     _commit(repo, "apps/fix.py", "fix on new main")

@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 501740,
+  "measured_with_pr": 503553,
+  "sha": "e19e758b5a",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--oj16--float adds OJ's floating icon, the popover host, drag and placement code and the oj_view / oj_place commands to the performance surface; measured +1813 B gzip over main (includes the stacked face change); ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -40,7 +40,7 @@ def test_a_first_publish_creates_no_swap_directory(tmp_path: Path) -> None:
     publish to a shallow ``--out-dir`` such as ``/tmp/bundle`` tries to create
     ``/.stem-bundle-swap`` and fails without root (Codex on #6820).
     """
-    from apps.stems.bundle_lock import replace_bundle_dir, swap_backup_path
+    from apps.stems.bundle_lock import _replace_bundle_dir, swap_backup_path
 
     new = tmp_path / "staged"
     new.mkdir()
@@ -48,7 +48,7 @@ def test_a_first_publish_creates_no_swap_directory(tmp_path: Path) -> None:
     dest = tmp_path / "data" / "state" / "stems" / "bundle"
     dest.parent.mkdir(parents=True)
 
-    replace_bundle_dir(new, dest)
+    _replace_bundle_dir(new, dest)
 
     assert (dest / "manifest.json").read_text() == "{}"
     assert not swap_backup_path(dest).parent.parent.exists(), "no .stem-bundle-swap created"
@@ -61,7 +61,7 @@ def test_a_bundle_outside_the_store_keeps_its_swap_backup_beside_it(tmp_path: Pa
     publish to a shallow --out-dir such as /tmp/bundle tries to create
     /.stem-bundle-swap and fails without root (Codex on #6820).
     """
-    from apps.stems.bundle_lock import replace_bundle_dir, swap_backup_path
+    from apps.stems.bundle_lock import _replace_bundle_dir, swap_backup_path
 
     out = tmp_path / "out"
     out.mkdir()
@@ -73,7 +73,7 @@ def test_a_bundle_outside_the_store_keeps_its_swap_backup_beside_it(tmp_path: Pa
     (new / "manifest.json").write_text("new")
 
     assert swap_backup_path(dest).parent == out
-    replace_bundle_dir(new, dest)
+    _replace_bundle_dir(new, dest)
 
     assert (dest / "manifest.json").read_text() == "new"
     assert sorted(p.name for p in out.iterdir()) == ["bundle"], "no backup left, and none outside out/"
@@ -102,7 +102,7 @@ def test_two_data_dirs_on_sibling_stem_roots_never_share_a_swap_backup(tmp_path:
     """
     import os
 
-    from apps.stems.bundle_lock import replace_bundle_dir, restore_orphaned_swap, swap_backup_path
+    from apps.stems.bundle_lock import _replace_bundle_dir, restore_orphaned_swap, swap_backup_path
 
     disk = tmp_path / "disk"
     datas = {}
@@ -126,7 +126,7 @@ def test_two_data_dirs_on_sibling_stem_roots_never_share_a_swap_backup(tmp_path:
     for i, part in enumerate(PARTS):
         sf.write(staged / f"{part}.flac", _noise(i + 7), RATE, format="FLAC", subtype="PCM_16")
     b_new = _snapshot(staged)
-    replace_bundle_dir(staged, b_dest)
+    _replace_bundle_dir(staged, b_dest)
 
     assert _snapshot(b_dest) == b_new, "B holds its own render, not A's old bundle"
     assert _snapshot(a_backup) == a_before, "A's only good copy is still aside"
@@ -230,7 +230,7 @@ def test_every_swap_rename_and_journal_removal_is_flushed_before_the_next_step()
             or (isinstance(c.func, ast.Attribute) and c.func.attr == name)
         ]
 
-    for fn in (rc._swap_in, rc.recover_orphaned_swaps):
+    for fn in (rc._commit_retained_bundle, rc.recover_orphaned_swaps):
         found = calls(fn)
         assert named(found, "_rename_durably") and named(found, "_remove_journal"), (
             f"{fn.__name__}: the probe found no durable step"
@@ -268,7 +268,7 @@ def test_the_new_bundle_is_flushed_before_its_swap_is_journaled() -> None:
     import inspect
     import textwrap
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(rc._swap_in)))
+    tree = ast.parse(textwrap.dedent(inspect.getsource(rc._commit_retained_bundle)))
     lines = {
         name: [
             n.lineno
@@ -289,7 +289,7 @@ def test_the_new_bundle_is_flushed_before_its_swap_is_journaled() -> None:
 
 
 def test_a_published_bundle_is_flushed_before_its_backup_is_deleted() -> None:
-    """[if] replace_bundle_dir swaps a bundle in [then] the new tree and both renames reach the disk before the old bundle is deleted, [else stop].
+    """[if] _replace_bundle_dir swaps a bundle in [then] the new tree and both renames reach the disk before the old bundle is deleted, [else stop].
 
     A power loss after that delete must not keep the renames and lose the
     new parts, leaving no usable bundle and no backup (Codex on #6820).
@@ -306,7 +306,7 @@ def test_a_published_bundle_is_flushed_before_its_backup_is_deleted() -> None:
 
     from apps.stems import bundle_lock
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(bundle_lock.replace_bundle_dir)))
+    tree = ast.parse(textwrap.dedent(inspect.getsource(bundle_lock._replace_bundle_dir)))
     calls: dict[str, list[int]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
@@ -321,7 +321,7 @@ def test_a_published_bundle_is_flushed_before_its_backup_is_deleted() -> None:
         and isinstance(node.func.value, ast.Name)
         and node.func.value.id == "new_dir"
     ]
-    assert calls.get("fsync_tree"), "replace_bundle_dir does not flush the new bundle"
+    assert calls.get("fsync_tree"), "_replace_bundle_dir does not flush the new bundle"
     assert max(calls["fsync_tree"]) < swap_rename
     (aside_rename,) = [
         node.lineno
@@ -348,7 +348,7 @@ def test_a_published_bundle_is_flushed_before_its_backup_is_deleted() -> None:
 
 
 def test_a_rollback_or_repair_of_a_swap_is_flushed_before_it_reports() -> None:
-    """[if] replace_bundle_dir rolls a failed swap back, or repairs an orphaned one [then] the rename back is flushed in both parents, [else stop].
+    """[if] _replace_bundle_dir rolls a failed swap back, or repairs an orphaned one [then] the rename back is flushed in both parents, [else stop].
 
     A power loss after an unflushed rename back could leave the bundle path
     empty although the call reported the old bundle kept (Sol on #6820).
@@ -371,7 +371,7 @@ def test_a_rollback_or_repair_of_a_swap_is_flushed_before_it_reports() -> None:
         return [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
 
     for function, expected in (
-        (bundle_lock.replace_bundle_dir, 1),
+        (bundle_lock._replace_bundle_dir, 1),
         (bundle_lock.restore_orphaned_swap, 1),
     ):
         found = calls(function)

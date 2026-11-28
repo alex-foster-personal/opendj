@@ -10,6 +10,7 @@ import pytest
 from tests.webui.app_fixtures import client_fixture  # noqa: F401  (pytest fixtures)
 
 from .conftest import current_etag
+from .test_edit_suite_atomic import _mytag_scope
 
 pytestmark = pytest.mark.requirement("LIBM-127")
 
@@ -138,14 +139,6 @@ def test_mytag_rename_to_unique_name_rewrites_every_member(client, seed_backend)
     after = _tag_snapshot(seed_backend)
     expected = {sid: [("house" if tag == "deep-house" else tag) for tag in tags] for sid, tags in before.items()}
     assert {sid: sorted(tags) for sid, tags in after.items()} == {sid: sorted(tags) for sid, tags in expected.items()}
-
-
-def _mytag_scope(client) -> tuple[str, dict[str, int]]:
-    """Read the current MyTag catalog revision and per-tag track counts."""
-    response = client.get("/api/v1/mytags")
-    assert response.status_code == 200
-    body = response.json()
-    return body["catalog_revision"], {tag["name"]: tag["track_count"] for tag in body["tags"]}
 
 
 @pytest.mark.requirement("CAT-05")

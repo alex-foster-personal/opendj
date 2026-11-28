@@ -1,4 +1,4 @@
-"""The one place a machine becomes owned. Contract: ``(private path)``.
+"""The one place a machine becomes owned. Contract: ``private-path-redacted``.
 
 the maintainer's requirement has two paths and one mechanism:
 

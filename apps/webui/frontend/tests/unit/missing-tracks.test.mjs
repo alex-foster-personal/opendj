@@ -55,6 +55,9 @@ test('isMissingTracksId matches only the reserved sentinel', () => {
 	assert.equal(missing.isMissingTracksId(null), false);
 	assert.equal(missing.MISSING_TRACKS_ID, 'missing');
 	assert.equal(missing.MISSING_TRACKS_NAME, 'Missing Tracks');
+	assert.match(missing.MISSING_TRACKS_RETENTION_EXPLANATION, /not auto-deleted/);
+	assert.match(missing.MISSING_TRACKS_RETENTION_EXPLANATION, /Relocate/);
+	assert.match(missing.MISSING_TRACKS_RETENTION_EXPLANATION, /Remove selected/);
 });
 
 test('missingTracksNode uses the reserved id and missing_tracks kind', () => {

@@ -7,7 +7,7 @@ Usage: python scripts/fmt_catchup.py [--main <ref>] <branch|PR-number> [<format-
 branch's own changes are the diff from its merge-base with that ref to its head. Run it from a
 clean worktree whose current branch is the target. With no SHA it takes every commit listed in
 the trunk's .git-blame-ignore-revs that the branch does not contain yet, in file order. For each
-format commit F it runs the recipe in (private path) ("Blast radius"):
+format commit F it runs the recipe in private-path-redacted ("Blast radius"):
 
   1. merge F^ into the branch (a real conflict here is not a format conflict: stop);
   2. run the pinned formatter on the files the branch itself changes (not files main changed

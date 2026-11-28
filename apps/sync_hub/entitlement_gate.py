@@ -5,7 +5,7 @@ Two kinds of hub, one rule each:
   * SELF-HOSTED -- the only kind that exists today: a user's own daemon with
     ``MDT_IS_HUB`` set, on their own tailnet, against their own bucket. It is
     ALWAYS entitled and NEVER consults a source. Gating it would be the
-    client-side DRM ``(private path)`` rejects permanently: the operator
+    client-side DRM ``private-path-redacted`` rejects permanently: the operator
     is the user, and the flag is one line in source they already hold.
   * HOSTED -- a hub we operate (``MDT_SYNC_HUB_HOSTED=1``, default off, read
     strictly at startup by :mod:`apps.sync_hub.hosted_config` into
@@ -72,7 +72,7 @@ from apps.sync_hub.hosted_config import HOSTED_FLAG_ATTR, SOURCE_ATTR
 HOSTED_HUB_FEATURE: str = "cloudsync.hosted_hub"
 #: Hosted CloudStems (hub stem index and bundle presign reads). Polar maps a
 #: product id to this feature via ``MDT_POLAR_PRODUCTS`` (see
-#: ``(private path)``).
+#: ``private-path-redacted``).
 CLOUDSTEMS_HOSTED_FEATURE: str = "cloudstems.hosted"
 
 #: Paid plugin catalog access on a hosted hub (CSPAY-06). Polar maps a product

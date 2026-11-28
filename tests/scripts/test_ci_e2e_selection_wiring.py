@@ -1,7 +1,7 @@
 """Wiring of the root Playwright spec selection in e2e.yml and durations-ledger.yml
 (DEVOPS-28, TEST-BUDGET round 3).
 
-`(private path)` covers the decision; this file pins the YAML
+`private-path-redacted` covers the decision; this file pins the YAML
 that feeds it and the step that consumes it, so the selection cannot silently stop
 reaching the root step, and the Trunk quarantine verdict keeps reading the same report.
 
@@ -194,7 +194,7 @@ GATE_STEPS: dict[str, tuple[str, bool]] = {
 }
 
 
-#: Gates that also run on the smoke tier (TEST-BUDGET round 2, (private path)
+#: Gates that also run on the smoke tier (TEST-BUDGET round 2, private-path-redacted
 #: SMOKE_STEPS): every other gate carries the tier guard before the selection clause.
 SMOKE_TIER_GATES = frozenset({"deckload-smoke", "preflight", "master12"})
 TIER_GUARD = "needs.scope.outputs.e2e_tier != 'smoke'"

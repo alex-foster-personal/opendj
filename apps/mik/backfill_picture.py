@@ -2,7 +2,7 @@
 
 The denominator is named and fixed: ``present`` (``track_availability.state =
 'present'`` on a live row). A row with no resolvable audio cannot be analyzed,
-so it is never counted here (house rule: ``(private path)``).
+so it is never counted here (house rule: ``private-path-redacted``).
 
 Each present row lands in exactly ONE bucket, and the buckets must sum to the
 denominator or :class:`BackfillError` is raised:

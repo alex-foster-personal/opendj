@@ -21,7 +21,7 @@ metric can ever return is covered.
 
 THE ONE DOCUMENTED, EXPECTED DIVERGENCE. `key_lane.py`'s module docstring
 records that this scorer deliberately credits BOTH directions of the fifth
-(issue #1584 and (private path) both ask for
+(issue #1584 and private-path-redacted both ask for
 "MIREX weighted, descending fifths allowed"), while the real, installed
 mir_eval 0.8.2 credits the ascending fifth only. This script asserts that
 divergence is the ONLY one: every other one of the 576 pairs must agree with

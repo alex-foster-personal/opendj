@@ -1,13 +1,13 @@
-"""Build the data manifest for (private path).
+"""Build the data manifest for private-path-redacted.
 
-Round 3b of the lyrics-align experiment ((private path)) took the maintainer's own
+Round 3b of the lyrics-align experiment (private-path-redacted) took the maintainer's own
 27 club tracks through rekordbox pick -> LRCLIB lyrics -> Modal RoFormer vocal stems -> Modal
 MMS forced alignment. There is NO ground truth for these tracks, so unlike
 lyrics_align_manifest.py this join computes NO error metric: it carries the aligner's own
 per-word confidence scores, the round-4a ASR WITNESS verdicts, and the LRCLIB metadata flags,
 and nothing that could be mistaken for measured error.
 
-Joins four sources under (private path)/:
+Joins four sources under private-path-redacted/:
   jobs.json          the reference word list, line breaks, LRCLIB metadata, durations
   pred-r3b/<id>.json the aligner output, 1:1 with jobs.json words
   asr-r4a/<id>.json  faster-whisper transcript of the vocal stem (the independent witness)
@@ -88,7 +88,7 @@ DEFAULT_ASR_DIR: Path = OWN_CRATE_DIR / "asr-r4a"
 DEFAULT_AUDIO_DIR: Path = OWN_CRATE_DIR / "audio"
 DEFAULT_STEM_DIR: Path = OWN_CRATE_DIR / "stems"
 DEFAULT_OUT: Path = BENCH_DIR / "lyrics_owncrate_manifest.json"
-# serve.py mounts (private path)/ here, so both the mixes and the stems below
+# serve.py mounts private-path-redacted/ here, so both the mixes and the stems below
 # it are reachable through the one mount. --mount swaps the prefix for sibling corpora with the
 # same layout (the OLTF run uses /oltf); it is process-global state set once in main().
 AUDIO_URL_PREFIX: str = "/owncrate/audio"
@@ -163,7 +163,7 @@ def _stem_url(stem_dir: Path, name: str) -> str:
         raise FileNotFoundError(
             f"no vocal stem for track {name} in {stem_dir} (looked for "
             f"{name}-vocals{{{','.join(STEM_EXTENSIONS)}}}) -- the MIX/VOCALS toggle needs one "
-            f"per track, see (private path)"
+            f"per track, see private-path-redacted"
         )
     if len(hits) > 1:
         raise ValueError(
@@ -254,7 +254,7 @@ def _track_entry(job: dict[str, Any], pred_dir: Path, asr_dir: Path, audio_dir: 
     pred_path = pred_dir / f"{name}.json"
     if not pred_path.is_file():
         raise FileNotFoundError(
-            f"no prediction {pred_path} for track {name} -- re-run the aligner, see (private path)"
+            f"no prediction {pred_path} for track {name} -- re-run the aligner, see private-path-redacted"
         )
     words = _join_words(job, _read_pred_words(pred_path))
     witness_report = _attach_witness(name, words, asr_dir)
@@ -343,7 +343,7 @@ def build_manifest(
 ) -> dict[str, Any]:
     if not jobs_path.is_file():
         raise FileNotFoundError(
-            f"{jobs_path} missing -- run scripts/lyrics_owncrate_spike.py first, see (private path)"
+            f"{jobs_path} missing -- run scripts/lyrics_owncrate_spike.py first, see private-path-redacted"
         )
     if not pred_dir.is_dir():
         raise FileNotFoundError(f"predictions dir {pred_dir} missing -- run the aligner first")

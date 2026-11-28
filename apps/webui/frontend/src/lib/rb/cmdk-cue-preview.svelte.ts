@@ -105,11 +105,44 @@ export function createCuePreview(ports: CuePreviewPorts) {
 	 * Cleared with the anchor on a fresh start and on a track change.
 	 */
 	let history: number[] = [];
+	/** Latest jump target not yet committed: chains presses while a seek waits without lying on the strip. */
+	let pendingAnchor: number | null = null;
+	let pendingHistory: number[] | null = null;
+	let pendingMessage: string | null = null;
 
 	/** The bar as it stood before a jump: a refused jump puts it back (Sol P2, #6687). Null for a fresh start. */
-	type JumpRestore = { anchor: number; history: number[]; message: string; landed: string } | null;
+	type JumpRestore = { anchor: number; history: number[]; message: string } | null;
 
-	const seek = latestOnly(async (job: { stable_id: string; bar: number; ask: number; fresh: boolean; restore: JumpRestore; owned: boolean }) => {
+	const commitPending = (
+		bar: number,
+		nextHistory: number[],
+		message: string
+	): void => {
+		state.anchor = bar;
+		history = nextHistory;
+		state.message = message;
+		pendingAnchor = null;
+		pendingHistory = null;
+		pendingMessage = null;
+	};
+
+	const clearPending = (): void => {
+		pendingAnchor = null;
+		pendingHistory = null;
+		pendingMessage = null;
+	};
+
+	const seek = latestOnly(async (job: {
+		stable_id: string;
+		bar: number;
+		ask: number;
+		fresh: boolean;
+		restore: JumpRestore;
+		owned: boolean;
+		commitHistory: number[];
+		commitMessage: string;
+	}) => {
+		await Promise.resolve();
 		const current = track;
 		if (job.ask !== ask) return;
 		if (current === null || current.stable_id !== job.stable_id || current.duration_s === null) return;
@@ -165,7 +198,10 @@ export function createCuePreview(ports: CuePreviewPorts) {
 		};
 		const t0 = ports.now();
 		const ok = await send();
-		if (ok) sourceLanded = true;
+		if (ok) {
+			sourceLanded = true;
+			if (job.ask === ask) commitPending(job.bar, job.commitHistory, job.commitMessage);
+		}
 		if (!(await stillWanted(ok))) return;
 		// A refused first start owns nothing. A refused later jump can leave the preview that was
 		// already sounding in place (the dispatcher returns before replacing it), so the controller
@@ -174,13 +210,12 @@ export function createCuePreview(ports: CuePreviewPorts) {
 			if (job.fresh) {
 				state.started = false;
 				sourceLanded = false;
+				if (job.ask === ask) clearPending();
 			}
-			// A refused jump puts back the bar that still sounds: its anchor and trail, and its line unless
-			// something newer has written one, such as the reason send() set (Sol P2 and Codex, #6687).
-			else if (job.restore !== null) {
-				state.anchor = job.restore.anchor;
-				history = job.restore.history;
-				if (state.message === job.restore.landed) state.message = job.restore.message;
+			// A refused jump leaves the committed bar where the audio is; only the refusal reason updates
+			// the strip (Sol P2 and Codex, #6687). Pending targets for this ask are dropped.
+			else if (job.ask === ask) {
+				clearPending();
 			}
 			return;
 		}
@@ -204,6 +239,7 @@ export function createCuePreview(ports: CuePreviewPorts) {
 	function stopSounding(): void {
 		ask += 1;
 		stoppedAt = ask;
+		clearPending();
 		if (inFlight === 0 && state.started && state.stable_id !== null && ports.sounding(state.stable_id)) {
 			void ports.dispatch({ type: 'preview_stop' });
 		}
@@ -232,30 +268,47 @@ export function createCuePreview(ports: CuePreviewPorts) {
 		// Still running means started here and either sounding or on its way (a
 		// cold decode); a preview that ended or was stopped elsewhere starts over.
 		const fresh = !state.started || (inFlight === 0 && !ports.sounding(current.stable_id));
-		// What a refused jump puts back: the bar as it stood before this press.
-		const before = { anchor: state.anchor, history: [...history], message: state.message };
+		const fromAnchor = pendingAnchor ?? state.anchor;
+		const fromHistory = pendingHistory ?? history;
+		let targetBar: number;
+		let targetHistory: number[];
+		let targetMessage: string;
 		if (fresh) {
-			state.anchor = 0;
-			history = [];
-			state.message = 'Bar 1';
+			targetBar = 0;
+			targetHistory = [];
+			targetMessage = 'Bar 1';
 		} else {
 			const stops = current.stops.map((stop) => stop.bar);
 			const grid = jumpGrid(current.downbeats.length, stops, big ? PREVIEW_BIG_STEP_BARS : PREVIEW_STEP_BARS);
+			targetHistory = [...fromHistory];
 			if (dir === 1) {
-				history.push(state.anchor);
-				state.anchor = jumpTarget(grid, state.anchor, 1);
-			} else if (history.length > 0) {
-				state.anchor = history.pop() as number;
+				targetHistory.push(fromAnchor);
+				targetBar = jumpTarget(grid, fromAnchor, 1);
+			} else if (targetHistory.length > 0) {
+				targetBar = targetHistory.pop() as number;
 			} else {
-				state.anchor = jumpTarget(grid, state.anchor, -1);
+				targetBar = jumpTarget(grid, fromAnchor, -1);
 			}
-			const stop = current.stops.find((s) => s.bar === state.anchor);
-			state.message = stop !== undefined ? `${stop.label} at bar ${state.anchor + 1}` : `Bar ${state.anchor + 1}`;
+			const stop = current.stops.find((s) => s.bar === targetBar);
+			targetMessage =
+				stop !== undefined ? `${stop.label} at bar ${targetBar + 1}` : `Bar ${targetBar + 1}`;
 		}
+		pendingAnchor = targetBar;
+		pendingHistory = targetHistory;
+		pendingMessage = targetMessage;
 		state.started = true;
 		ask += 1;
-		const restore: JumpRestore = fresh ? null : { ...before, landed: state.message };
-		return seek({ stable_id: current.stable_id, bar: state.anchor, ask, fresh, restore, owned: !fresh && sourceLanded });
+		const restore: JumpRestore = fresh ? null : { anchor: state.anchor, history: [...history], message: state.message };
+		return seek({
+			stable_id: current.stable_id,
+			bar: targetBar,
+			ask,
+			fresh,
+			restore,
+			owned: !fresh && sourceLanded,
+			commitHistory: targetHistory,
+			commitMessage: targetMessage
+		});
 	}
 
 	return {
@@ -266,6 +319,7 @@ export function createCuePreview(ports: CuePreviewPorts) {
 				stopSounding();
 				held = null;
 				history = [];
+				clearPending();
 				state.anchor = 0;
 				state.message = '';
 				state.stable_id = next?.stable_id ?? null;

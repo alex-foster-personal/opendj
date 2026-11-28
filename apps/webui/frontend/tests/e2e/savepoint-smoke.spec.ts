@@ -79,7 +79,7 @@ const FADER_KEY_STEP = 0.02;
  * unfiltered console gate would be red on a perfectly healthy stack.
  *
  * - artwork/stems 404: this track genuinely has no embedded art or stem bundle.
- * - smartlists 503: the smartlists router resolves ``(private path)``
+ * - smartlists 503: the smartlists router resolves ``private-path-redacted``
  *   relative to the process cwd instead of the shared paths module, so it is
  *   always unavailable when the gate runs from a worktree. The UI renders the
  *   honest "smartlists unavailable" row rather than faking a list.

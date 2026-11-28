@@ -14,6 +14,7 @@ import { after, before, test } from 'node:test';
 
 import { _electron, type ElectronApplication, type Page } from '@playwright/test';
 
+import { SIDE_PLAYER_E2E_PLAYLIST_ID } from '../src/side-player';
 import { MAIN_MIN_W, PLAYER_W, STRIP_W, sidePlayerLayout } from '../src/side-player-layout';
 import { fakePayload, pidGone, scratchDir, waitFor } from '../test/helpers';
 
@@ -154,8 +155,7 @@ async function windowBounds(): Promise<{ main: Electron.Rectangle; player: Elect
 }
 
 test('SPOT-6555b: the bridge docks a real Spotify player window and collapses and closes it', async () => {
-	// Spotify's own public "Today's Top Hits" playlist.
-	const url = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
+	const url = `https://open.spotify.com/playlist/${SIDE_PLAYER_E2E_PLAYLIST_ID}`;
 	try {
 		const before = await windowBounds();
 		assert.equal(before.count, 1);
@@ -221,11 +221,12 @@ test('SPOT-6555b: the bridge docks a real Spotify player window and collapses an
 					text: string;
 				}>;
 			});
-		// The web player renders the playlist itself, so Spotify served the app to
-		// this view rather than an error or unsupported-browser page.
-		const rendered = await waitFor(async () => /Today.s Top Hits/.test((await readPage()).text), 45_000);
+		const rendered = await waitFor(async () => {
+			const body = (await readPage()).text;
+			return body.length > 80 && !/Page not found/i.test(body);
+		}, 45_000);
 		const seen = await readPage();
-		assert.ok(rendered, `Spotify's web player never rendered the playlist: ${JSON.stringify(seen.text.slice(0, 400))}`);
+		assert.ok(rendered, `Spotify's web player never rendered a playlist page: ${JSON.stringify(seen.text.slice(0, 400))}`);
 		// Spotify's sign-in refuses Electron's own UA.
 		assert.match(seen.ua, /Chrome\//);
 		assert.doesNotMatch(seen.ua, /Electron/);

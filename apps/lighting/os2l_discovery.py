@@ -166,7 +166,10 @@ def _stream_for(argv: list[str], window_s: float) -> list[str]:
             proc.kill()
             proc.wait()
         os.close(master)
-    return [line.rstrip("\r") for line in buffer.decode(errors="replace").split("\n") if line.strip()]
+    lines = [line.rstrip("\r") for line in buffer.decode(errors="replace").split("\n") if line.strip()]
+    if not lines and (rc := proc.returncode) is not None and rc > 0:
+        raise Os2lDiscoveryUnavailable(f"{DNS_SD} exited {rc}")
+    return lines
 
 
 def _discover_with_dns_sd(exe: str, browse_s: float) -> list[Os2lServer]:

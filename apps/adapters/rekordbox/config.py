@@ -1,11 +1,11 @@
 """Path constants, cache schemas, and the in-process file-existence cache.
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C0 (source lines
-75-169 on ``af--t4-design``) per ``(private path)``
+75-169 on ``af--t4-design``) per ``private-path-redacted``
 section 2 target #2.
 
 **Every constant here is a rebindable module attribute, on purpose.**
-``(private path)`` and the test suite point the adapter
+``private-path-redacted`` and the test suite point the adapter
 at a different library by assigning to these names on the module object.
 That only works while every reader dereferences ``config.<NAME>`` at call
 time; a ``from .config import MASTER_PLAIN_DB`` in a consumer captures the

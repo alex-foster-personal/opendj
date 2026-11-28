@@ -1,0 +1,536 @@
+{
+  "source": "https://www.allen-heath.com/content/uploads/2023/06/XoneK2_UG_AP8509_3.pdf",
+  "archived": "local only (not committed): XoneK2_UG_AP8509_3.pdf",
+  "fetched": "Fri 13 Nov 2026",
+  "device": "Xone:K2",
+  "vendor": "Allen & Heath",
+  "channel_conventions": {
+    "channel": "default MIDI channel 15 (user settable in setup mode)",
+    "layers": "rows are the default (red) layer from the MIDI Implementation Send pages 14 to 16; amber and green latching layers are listed in footnotes.md",
+    "notes": "note numbers use C-1 = 0 per page 19 table (C3 = 48)"
+  },
+  "controls": [
+    {
+      "name": "encoder_1",
+      "section": "top",
+      "type": "cc",
+      "ch": 15,
+      "code": 0,
+      "layer": "base",
+      "notes": "relative encoder, two's complement [E1]"
+    },
+    {
+      "name": "encoder_1_push",
+      "section": "top",
+      "type": "note",
+      "ch": 15,
+      "code": 52,
+      "layer": "base",
+      "notes": "encoder push switch, Note On/Off [E1]"
+    },
+    {
+      "name": "encoder_2",
+      "section": "top",
+      "type": "cc",
+      "ch": 15,
+      "code": 1,
+      "layer": "base",
+      "notes": "relative encoder, two's complement [E2]"
+    },
+    {
+      "name": "encoder_2_push",
+      "section": "top",
+      "type": "note",
+      "ch": 15,
+      "code": 53,
+      "layer": "base",
+      "notes": "encoder push switch, Note On/Off [E2]"
+    },
+    {
+      "name": "encoder_3",
+      "section": "top",
+      "type": "cc",
+      "ch": 15,
+      "code": 2,
+      "layer": "base",
+      "notes": "relative encoder, two's complement [E3]"
+    },
+    {
+      "name": "encoder_3_push",
+      "section": "top",
+      "type": "note",
+      "ch": 15,
+      "code": 54,
+      "layer": "base",
+      "notes": "encoder push switch, Note On/Off [E3]"
+    },
+    {
+      "name": "encoder_4",
+      "section": "top",
+      "type": "cc",
+      "ch": 15,
+      "code": 3,
+      "layer": "base",
+      "notes": "relative encoder, two's complement [E4]"
+    },
+    {
+      "name": "encoder_4_push",
+      "section": "top",
+      "type": "note",
+      "ch": 15,
+      "code": 55,
+      "layer": "base",
+      "notes": "encoder push switch, Note On/Off [E4]"
+    },
+    {
+      "name": "pot_1",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 4,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P1]"
+    },
+    {
+      "name": "pot_switch_1",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 48,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B1]"
+    },
+    {
+      "name": "pot_2",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 5,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P2]"
+    },
+    {
+      "name": "pot_switch_2",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 49,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B2]"
+    },
+    {
+      "name": "pot_3",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 6,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P3]"
+    },
+    {
+      "name": "pot_switch_3",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 50,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B3]"
+    },
+    {
+      "name": "pot_4",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 7,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P4]"
+    },
+    {
+      "name": "pot_switch_4",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 51,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B4]"
+    },
+    {
+      "name": "pot_5",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 8,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P5]"
+    },
+    {
+      "name": "pot_switch_5",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 44,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B5]"
+    },
+    {
+      "name": "pot_6",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 9,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P6]"
+    },
+    {
+      "name": "pot_switch_6",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 45,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B6]"
+    },
+    {
+      "name": "pot_7",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 10,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P7]"
+    },
+    {
+      "name": "pot_switch_7",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 46,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B7]"
+    },
+    {
+      "name": "pot_8",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 11,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P8]"
+    },
+    {
+      "name": "pot_switch_8",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 47,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B8]"
+    },
+    {
+      "name": "pot_9",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 12,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P9]"
+    },
+    {
+      "name": "pot_switch_9",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 40,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B9]"
+    },
+    {
+      "name": "pot_10",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 13,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P10]"
+    },
+    {
+      "name": "pot_switch_10",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 41,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B10]"
+    },
+    {
+      "name": "pot_11",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 14,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P11]"
+    },
+    {
+      "name": "pot_switch_11",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 42,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B11]"
+    },
+    {
+      "name": "pot_12",
+      "section": "pots",
+      "type": "cc",
+      "ch": 15,
+      "code": 15,
+      "layer": "base",
+      "notes": "absolute pot 0-127 [P12]"
+    },
+    {
+      "name": "pot_switch_12",
+      "section": "pots",
+      "type": "note",
+      "ch": 15,
+      "code": 43,
+      "layer": "base",
+      "notes": "pot switch, Note On/Off [B12]"
+    },
+    {
+      "name": "fader_1",
+      "section": "faders",
+      "type": "cc",
+      "ch": 15,
+      "code": 16,
+      "layer": "base",
+      "notes": "linear fader 0 (bottom) to 127 (top) [F1]"
+    },
+    {
+      "name": "fader_2",
+      "section": "faders",
+      "type": "cc",
+      "ch": 15,
+      "code": 17,
+      "layer": "base",
+      "notes": "linear fader 0 (bottom) to 127 (top) [F2]"
+    },
+    {
+      "name": "fader_3",
+      "section": "faders",
+      "type": "cc",
+      "ch": 15,
+      "code": 18,
+      "layer": "base",
+      "notes": "linear fader 0 (bottom) to 127 (top) [F3]"
+    },
+    {
+      "name": "fader_4",
+      "section": "faders",
+      "type": "cc",
+      "ch": 15,
+      "code": 19,
+      "layer": "base",
+      "notes": "linear fader 0 (bottom) to 127 (top) [F4]"
+    },
+    {
+      "name": "matrix_a",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 36,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M1]"
+    },
+    {
+      "name": "matrix_b",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 37,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M2]"
+    },
+    {
+      "name": "matrix_c",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 38,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M3]"
+    },
+    {
+      "name": "matrix_d",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 39,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M4]"
+    },
+    {
+      "name": "matrix_e",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 32,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M5]"
+    },
+    {
+      "name": "matrix_f",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 33,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M6]"
+    },
+    {
+      "name": "matrix_g",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 34,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M7]"
+    },
+    {
+      "name": "matrix_h",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 35,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M8]"
+    },
+    {
+      "name": "matrix_i",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 28,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M9]"
+    },
+    {
+      "name": "matrix_j",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 29,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M10]"
+    },
+    {
+      "name": "matrix_k",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 30,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M11]"
+    },
+    {
+      "name": "matrix_l",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 31,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M12]"
+    },
+    {
+      "name": "matrix_m",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 24,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M13]"
+    },
+    {
+      "name": "matrix_n",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 25,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M14]"
+    },
+    {
+      "name": "matrix_o",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 26,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M15]"
+    },
+    {
+      "name": "matrix_p",
+      "section": "matrix",
+      "type": "note",
+      "ch": 15,
+      "code": 27,
+      "layer": "base",
+      "notes": "switch matrix, Note On/Off [M16]"
+    },
+    {
+      "name": "layer",
+      "section": "bottom",
+      "type": "note",
+      "ch": 15,
+      "code": 12,
+      "layer": "base",
+      "notes": "Layer button (user assignable or embedded latching layer) [B13]"
+    },
+    {
+      "name": "encoder_5",
+      "section": "bottom",
+      "type": "cc",
+      "ch": 15,
+      "code": 20,
+      "layer": "base",
+      "notes": "relative encoder, two's complement [E5]"
+    },
+    {
+      "name": "encoder_5_push",
+      "section": "bottom",
+      "type": "note",
+      "ch": 15,
+      "code": 13,
+      "layer": "base",
+      "notes": "encoder push switch, Note On/Off [E5]"
+    },
+    {
+      "name": "encoder_6",
+      "section": "bottom",
+      "type": "cc",
+      "ch": 15,
+      "code": 21,
+      "layer": "base",
+      "notes": "relative encoder, two's complement [E6]"
+    },
+    {
+      "name": "encoder_6_push",
+      "section": "bottom",
+      "type": "note",
+      "ch": 15,
+      "code": 14,
+      "layer": "base",
+      "notes": "encoder push switch, Note On/Off [E6]"
+    },
+    {
+      "name": "exit_setup",
+      "section": "bottom",
+      "type": "note",
+      "ch": 15,
+      "code": 15,
+      "layer": "base",
+      "notes": "Exit Setup button, Note On/Off [B14]"
+    }
+  ]
+}

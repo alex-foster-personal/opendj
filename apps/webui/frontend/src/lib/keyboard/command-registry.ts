@@ -190,7 +190,7 @@ const SELECTOR_LEAF_COMMAND_DEFINITIONS: readonly KeyboardCommandDefinition[] = 
 	},
 	{
 		id: 'selector.shift-activate',
-		label: 'Shift-click selected control',
+		label: 'Shift-click selected control (for example solo a stem)',
 		defaultKeys: ['Shift+Enter'],
 		scopes: ['global'],
 		scope: 'global',
@@ -198,7 +198,7 @@ const SELECTOR_LEAF_COMMAND_DEFINITIONS: readonly KeyboardCommandDefinition[] = 
 	},
 	{
 		id: 'selector.adjust.up',
-		label: 'Adjust selected control up',
+		label: 'Adjust selected control up: knob, fader, crossfader, tempo fader or jog nudge',
 		defaultKeys: ['ArrowUp', 'ArrowRight'],
 		scopes: ['global'],
 		scope: 'global',
@@ -206,7 +206,7 @@ const SELECTOR_LEAF_COMMAND_DEFINITIONS: readonly KeyboardCommandDefinition[] = 
 	},
 	{
 		id: 'selector.adjust.down',
-		label: 'Adjust selected control down',
+		label: 'Adjust selected control down: knob, fader, crossfader, tempo fader or jog nudge',
 		defaultKeys: ['ArrowDown', 'ArrowLeft'],
 		scopes: ['global'],
 		scope: 'global',

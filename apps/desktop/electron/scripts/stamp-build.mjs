@@ -24,6 +24,8 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { resolveProgram as resolveProgramOnPath } from './resolve-program.mjs';
+
 const root = path.resolve(import.meta.dirname, '..');
 
 const REQUIRED_ENV = { lane_label: 'OPENDJ_BUILD_LANE_LABEL', release_channel: 'OPENDJ_BUILD_CHANNEL' };
@@ -45,22 +47,15 @@ function fail(message) {
 	process.exit(1);
 }
 
-/** Absolute path of `name` on an absolute PATH entry, so a shadow in the working directory never runs (AGENTS.md). */
-function resolveProgram(name) {
-	const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [''];
-	for (const dir of (process.env.PATH ?? process.env.Path ?? '').split(path.delimiter)) {
-		if (!dir || !path.isAbsolute(dir)) continue;
-		for (const ext of exts) {
-			const candidate = path.join(dir, name + ext);
-			if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
-		}
-	}
-	fail(`${name} not found on an absolute PATH entry`);
-}
-
 let gitPath = null;
 function git(args) {
-	gitPath ??= resolveProgram('git');
+	if (gitPath === null) {
+		try {
+			gitPath = resolveProgramOnPath('git');
+		} catch (error) {
+			fail(error instanceof Error ? error.message : String(error));
+		}
+	}
 	return execFileSync(gitPath, args, { cwd: root, encoding: 'utf8' }).trim();
 }
 

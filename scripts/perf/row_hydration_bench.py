@@ -2,7 +2,7 @@
 
 Mini-PRD
 --------
-The playlist pane fill at 10k is over Acceptable and ``(private path)`` puts what
+The playlist pane fill at 10k is over Acceptable and ``private-path-redacted`` puts what
 remains on per-row hydration (about 0.34 ms per row). This command measures that cost in isolation
 so a fix can show a delta. Target for the follow-up fix: 0.17 ms per row.
 

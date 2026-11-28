@@ -148,7 +148,7 @@ test('a user off holds within the track and logs no revert', async () => {
 	assert.equal(quantizeOn(1), false, 'if a user off (by_user: true) does not land then broken');
 	// Unrelated commands on the same track must not bring it back.
 	await dispatchViaBridge({ type: 'quantize_grid', deck: 1, beats: 4 });
-	await dispatchViaBridge({ type: 'pitch_range', deck: 1, range: 8 });
+	await dispatchViaBridge({ type: 'pitch_range', deck: 1, range: 10 });
 	assert.equal(quantizeOn(1), false, 'if a user off does not hold within the track then broken');
 	assert.deepEqual(quantizeWarnings(), [], 'a user off is not a revert and must not WARN');
 });

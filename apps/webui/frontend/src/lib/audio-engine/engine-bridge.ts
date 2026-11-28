@@ -3,7 +3,8 @@
  * the moment the root layout loads, on every route (Sol P1, PR #6829).
  *
  * rust-mode.svelte.ts holds the engine state but is only reached through the
- * deferred Settings prefetch or the performance page, so installing the bridge
+ * deferred Settings prefetch, the performance page, or `/practice` (which claims
+ * and releases odj-audio through the same rust-engine client), so installing the bridge
  * from there left `window.__mdtAudioEngine` undefined for the first seconds of
  * boot. This module is tiny and eager; each call loads rust-mode on first use
  * and answers from it, so both methods return promises.
@@ -22,7 +23,9 @@ export const audioEngineBridge: AudioEngineBridge = {
 	restartToLoad: async () => (await loadRustMode()).restartToLoadEngine()
 };
 
-if (typeof window !== 'undefined') {
+/** Side effect used by the root layout on live builds only. */
+export function installAudioEngineBridge(): void {
+	if (typeof window === 'undefined') return;
 	(window as Window & { __mdtAudioEngine?: AudioEngineBridge }).__mdtAudioEngine =
 		audioEngineBridge;
 }

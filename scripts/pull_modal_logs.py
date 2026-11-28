@@ -45,7 +45,7 @@ works as expected.
     [if] `modal app list` itself fails [then ⛔️] raise with modal's stderr,
          never silently return zero apps
 
-  ✔︎ ✅ pull full logs per app into (private path)/<app>/<date>.log
+  ✔︎ ✅ pull full logs per app into private-path-redacted/<app>/<date>.log
     [if] an app has already been pulled (app_id header present) [then] skip
          it without re-fetching or duplicating lines
     [if] `modal app logs <id>` fails for one app [then ⛔️] raise immediately;
@@ -56,7 +56,7 @@ works as expected.
 
   ✔︎ ✅ --dry-run lists what would be pulled without calling `modal app
     logs` or touching the filesystem, for a cheap parity/smoke check
-    [if] --dry-run is passed [then] no file under (private path)/
+    [if] --dry-run is passed [then] no file under private-path-redacted/
          is created or modified
 
 Run (repo already has the `modal` CLI authenticated as this Mac's profile):

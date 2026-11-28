@@ -2,7 +2,7 @@
  * PLAY-27: a follower that cannot phase-lock still starts, unsynced (#5735).
  *
  * Tue 6 Oct 2026 21:21:58Z, silver preview, build 18, Beat Sync Max on:
- * "auto-play: deck 1 loaded 96450fe4ef37... but the handoff did not finish:
+ * "auto-play: deck 1 loaded 3445f42c22f3... but the handoff did not finish:
  * Beat Sync: no followers could phase-lock (deck 1: follower grid has no
  * phase-capable bar anchor with tempo ratio within [0.84, 1.16] for beat n=1)".
  * Under Max, AutoPlay KEEPS the follower's Beat Sync on when its preflight

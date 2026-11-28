@@ -70,6 +70,11 @@ function baseViewProps(backlogNote) {
 		forceSyncDecision: { kind: 'refuse', reason: 'story only' },
 		showForceSync: false,
 		backlogNote,
+		hashBackfillHoldersNote: null,
+		hashBackfillProgressLine: null,
+		showHashBackfillStart: false,
+		hashBackfillStarting: false,
+		startHashBackfill: () => {},
 		technicalDetailsLabel: 'Technical details',
 		forceSyncLabel: 'Force sync',
 		presentCloudSyncResultError: view.presentCloudSyncResultError,
@@ -123,5 +128,102 @@ test('zero or missing hash_pending hides the backlog secondary block', () => {
 	const { body } = ssr.render(ssr.CloudSyncStatusTabView, { props: baseViewProps(null) });
 	assert.doesNotMatch(body, /data-testid="cloudsync-hash-backfill-secondary"/);
 	assert.doesNotMatch(body, /data-testid="cloudsync-identity-backlog-note"/);
-	assert.match(TAB, /identityBacklogNote\(identityBacklogCount\)/);
+	assert.match(TAB, /identityBacklogNote\(identityBacklog/);
+});
+
+/** [if] this machine can hash and hash_pending > 0 [then] Start POSTs via api-cloudsync-ops, [else stop] */
+test('can-hash machines get a start control that posts the backfill twin', () => {
+	assert.match(TAB_VIEW, /data-testid="cloudsync-hash-backfill-start"/);
+	assert.match(TAB_VIEW, /POST \/api\/v1\/cloudsync\/hash-pending-backfill/);
+	assert.match(TAB, /startHashPendingBackfill/);
+	assert.doesNotMatch(TAB_VIEW, /python -m/);
+	const decision = view.hashBackfillStartDecision(
+		{
+			unsyncable_inferred: 0,
+			hash_pending: 5,
+			this_machine_can_hash: true,
+			audio_holder_machine_names: ['spoke']
+		},
+		{
+			path: '/x',
+			file: { enabled: true, hub_url: 'http://hub:8686', machine_name: 'spoke' },
+			effective: {
+				configured: true,
+				enabled: true,
+				enabled_source: 'file',
+				hub_url: 'http://hub:8686',
+				hub_url_source: 'file',
+				machine_name: 'spoke'
+			}
+		},
+		null
+	);
+	assert.equal(decision.kind, 'post');
+	assert.equal(decision.body.live, true);
+	assert.equal(decision.body.hub_url, 'http://hub:8686');
+});
+
+/** [if] backfill runs [then] progress line renders from GET twin fields, [else stop] */
+test('running backfill SSR-renders hashed vs remaining progress', () => {
+	const progressLine = view.hashBackfillProgressNote({
+		state: 'running',
+		live: true,
+		total: 10,
+		processed: 4,
+		remaining: 6,
+		hashed: 3,
+		resolvable: 3,
+		unresolvable: 1,
+		resolved_via_location: 2,
+		resolved_via_track_path: 1,
+		last_error: null
+	});
+	assert.match(progressLine, /3 hashed/);
+	assert.match(progressLine, /6 remaining/);
+	const { body } = ssr.render(ssr.CloudSyncStatusTabView, {
+		props: {
+			...baseViewProps(view.identityBacklogNote(10)),
+			hashBackfillProgressLine: progressLine,
+			showHashBackfillStart: false
+		}
+	});
+	assert.match(body, /data-testid="cloudsync-hash-backfill-progress"/);
+});
+
+/** [if] this machine lacks audio [then] holders are named and start is hidden, [else stop] */
+test('remote machines see holder names and no start control', () => {
+	const holders = view.hashBackfillHolderNote(['nucbox', 'gig-laptop']);
+	assert.match(holders, /nucbox/);
+	assert.match(holders, /gig-laptop/);
+	assert.doesNotMatch(holders, /python -m/);
+	const hidden = view.hashBackfillStartDecision(
+		{
+			unsyncable_inferred: 0,
+			hash_pending: 3,
+			this_machine_can_hash: false,
+			audio_holder_machine_names: ['nucbox']
+		},
+		null,
+		null
+	);
+	assert.equal(hidden.kind, 'hidden');
+	const { body } = ssr.render(ssr.CloudSyncStatusTabView, {
+		props: {
+			...baseViewProps(view.identityBacklogNote(3)),
+			hashBackfillHoldersNote: holders,
+			showHashBackfillStart: false
+		}
+	});
+	assert.match(body, /data-testid="cloudsync-hash-backfill-holders"/);
+	assert.doesNotMatch(body, /data-testid="cloudsync-hash-backfill-start"/);
+});
+
+/** [if] agents POST the backfill twin [then] route is shared typed client not UI-only, [else stop] */
+test('hash backfill HTTP twin stays on api-cloudsync-ops for agent parity', () => {
+	const ops = readFileSync(
+		fileURLToPath(new URL('../../src/lib/api-cloudsync-ops.ts', import.meta.url)),
+		'utf8'
+	);
+	assert.match(ops, /export async function startHashPendingBackfill/);
+	assert.match(ops, /POST\('\/api\/v1\/cloudsync\/hash-pending-backfill'/);
 });

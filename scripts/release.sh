@@ -9,7 +9,7 @@
 # Requirements:
 # - macOS with the Developer ID identity and notarytool profile configured.
 # - TAURI_SIGNING_PRIVATE_KEY supplied through Doppler by the invoking shell.
-# - gh authenticated with write access to alex-foster-personal/issue-assets.
+# - gh authenticated with write access to maintainer/issue-assets.
 #
 # Acceptance:
 # - [if] MDT_SHIP_UNSIGNED is set [then] release exits before building -> broken.
@@ -18,10 +18,18 @@
 #   refuses it rather than replacing published bytes -> broken.
 # - [if] tauri.conf.json version is not strictly greater than the latest
 #   published release [then] release exits before building -> broken.
+# - [if] --verify-build-info names a deployment whose build-info SHA differs
+#   from HEAD, is dirty, or omits build identity [then] release exits 0 -> broken.
+#
+# Post-deploy identity: --verify-build-info <URL of GET /api/v1/build-info>
+# proves the deployed build is exactly this release SHA (fail closed). A
+# desktop release has no server it deploys to itself, so after the in-app
+# update rerun `just release --verify-build-info <url>`: the retry takes the
+# existing-release path and probes without rebuilding.
 
 set -euo pipefail
 
-PUBLIC_REPO="alex-foster-personal/issue-assets"
+PUBLIC_REPO="maintainer/issue-assets"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONF="$ROOT/apps/desktop/src-tauri/tauri.conf.json"
 MACOS_DIR="$ROOT/apps/desktop/src-tauri/target/release/bundle/macos"
@@ -36,9 +44,19 @@ require_command() {
     command -v "$1" >/dev/null 2>&1 || die "required command is unavailable: $1"
 }
 
+probe_deployed_identity() {
+    if [ -z "$VERIFY_BUILD_INFO_URL" ]; then
+        echo "[WARN] deployed build identity not probed: pass --verify-build-info <build-info URL> after installing $tag"
+        return 0
+    fi
+    python3 -m scripts.release_identity --probe-url "$VERIFY_BUILD_INFO_URL" --expect-sha "$git_sha" \
+        || die "deployed build at $VERIFY_BUILD_INFO_URL is not $git_sha"
+}
+
 require_command python3
 
 CHANNEL="nightly"
+VERIFY_BUILD_INFO_URL=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --)
@@ -51,6 +69,15 @@ while [ $# -gt 0 ]; do
             ;;
         --channel=*)
             CHANNEL="${1#--channel=}"
+            shift
+            ;;
+        --verify-build-info)
+            [ $# -ge 2 ] || die "--verify-build-info needs the deployed build-info URL"
+            VERIFY_BUILD_INFO_URL="$2"
+            shift 2
+            ;;
+        --verify-build-info=*)
+            VERIFY_BUILD_INFO_URL="${1#--verify-build-info=}"
             shift
             ;;
         *)
@@ -128,6 +155,7 @@ if not isinstance(entry.get("signature"), str) or not entry["signature"].strip()
 if release_asset_url(os.environ["PUBLIC_REPO"], os.environ["VERSION"], "") not in str(entry.get("url", "")):
     raise SystemExit("existing latest.json does not point at its immutable release tag")
 PY
+    probe_deployed_identity
     echo "[OK] release $tag already exists with a valid manifest"
     exit 0
 fi
@@ -202,3 +230,4 @@ PY
 assets=("$dmg" "$archive" "$signature" "$manifest")
 gh release create "$tag" "${assets[@]}" --repo "$PUBLIC_REPO" --title "Open DJ $version" --notes "built from $git_sha"
 echo "[OK] published $tag to $PUBLIC_REPO"
+probe_deployed_identity

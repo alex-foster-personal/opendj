@@ -389,9 +389,9 @@ def _analysis_notes(
     """What the analysis could not say, in the words a planner reads."""
     notes: list[str] = []
     if energy is None:
-        notes.append("no waveform detail: energy and bass are unknown")
+        notes.append("no waveform detail: energy, bass, mid and high per bar are unknown")
     elif bass is None:
-        notes.append("mono waveform: bass per bar is unknown")
+        notes.append("mono waveform: bass, mid and high per bar are unknown")
     if vocal_series is None:
         notes.append("vocals not analyzed: vocal clashes cannot be checked")
     if not sections:
@@ -794,13 +794,12 @@ def trim_db_of_knob(knob: float) -> float:
     return 20.0 * math.log10(knob * TRIM_MAX_GAIN)
 
 
-#: Round 21 (ADR-0135): every deck loads at this headroom pre-gain, so two decks of masters near 0 dBFS can overlap
-#: under the -1 dBTP ceiling. Mimicked, not chosen: Mixxx's ReplayGain "initial boost without ReplayGain data"
-#: (`[ReplayGain] DefaultBoost`) resets to -6 dB (mixxx 2.4 src/preferences/dialog/dlgprefreplaygain.cpp,
-#: slotResetToDefaults: `SliderDefaultBoost->setValue(-6)`).
+#: Mixxx ReplayGain "initial boost without ReplayGain data" (`[ReplayGain] DefaultBoost`): reset is -6 dB
+#: (mixxx 2.4 src/preferences/dialog/dlgprefreplaygain.cpp, slotResetToDefaults). Opt-in only since ADR-0135 round 22:
+#: set ``DECK_LOAD_TRIM_DB`` to this value to restore the round-21 headroom load path.
 HEADROOM_DB = -6.0
-#: Every deck loads at the same headroom default as the live mixer.
-DECK_LOAD_TRIM_DB = HEADROOM_DB
+#: Default deck load trim for offline propose, plan simulation, and render (ADR-0135 round 22: unity).
+DECK_LOAD_TRIM_DB = 0.0
 
 
 def trim_knob(trim_db: float) -> float:

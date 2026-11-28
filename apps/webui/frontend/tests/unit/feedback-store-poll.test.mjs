@@ -540,11 +540,31 @@ test('pin 6af63c5e9b7c a successful addPin refreshes the operator summary at onc
 	});
 	store.feedbackState.availability = 'ok';
 	store.feedbackState.pinSummary = { ...EMPTY_PIN_SUMMARY, fleet_correlation: 'ok' };
-	const created = await store.addPin({ text: 'hi', x: 0, y: 0 });
+	const created = await store.addPin({ text: 'hi', x: 0, y: 0, page: '/performance' });
 	assert.equal(created?.id, 'new1');
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert.equal(summaryGets, 1, 'a mutation must schedule exactly one summary refresh');
 	assert.deepEqual(store.feedbackState.pinSummary, after);
+});
+
+test('PERF-16844 addPin attaches a bounded perf snapshot, and a supplied one wins', async () => {
+	const posted = [];
+	globalThis.fetch = mockFeedbackFetch({
+		summary: () => jsonResponse(EMPTY_PIN_SUMMARY),
+		comments: (_input, init, method) => {
+			if (method !== 'POST') return jsonResponse({ comments: [] });
+			posted.push(JSON.parse(init.body));
+			return jsonResponse({ id: `p${posted.length}`, status: null });
+		}
+	});
+	store.feedbackState.availability = 'ok';
+	await store.addPin({ text: 'laggy', x: 0, y: 0, page: '/performance' });
+	assert.equal(posted[0].perf_snapshot.surface, '/performance');
+	assert.ok(Array.isArray(posted[0].perf_snapshot.deck_loads));
+	assert.ok(Array.isArray(posted[0].perf_snapshot.transport));
+	const supplied = { deck_loads: [], transport: [], hz: 1, memory_mb: 2, surface: '/agent' };
+	await store.addPin({ text: 'agent', x: 0, y: 0, page: '/performance', perf_snapshot: supplied });
+	assert.deepEqual(posted[1].perf_snapshot, supplied);
 });
 
 test('pin 6af63c5e9b7c a failed addPin does not refresh the summary', async () => {
@@ -558,7 +578,7 @@ test('pin 6af63c5e9b7c a failed addPin does not refresh the summary', async () =
 			method === 'POST' ? errorEnvelope(422, 'bad_pin', 'no') : jsonResponse({ comments: [] })
 	});
 	store.feedbackState.availability = 'ok';
-	assert.equal(await store.addPin({ text: 'hi', x: 0, y: 0 }), null);
+	assert.equal(await store.addPin({ text: 'hi', x: 0, y: 0, page: '/performance' }), null);
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert.equal(summaryGets, 0);
 	store.feedbackState.error = null;

@@ -341,7 +341,7 @@ async def _events_pump(websocket: WebSocket, sub: Any) -> None:
                 await websocket.close(code=sub.close_code, reason=sub.close_reason)
                 return
             await websocket.send_text(json.dumps(item, separators=(",", ":")))
-        await websocket.close(code=SLOW_CONSUMER_CODE, reason=sub.close_reason or "slow consumer")
+        await websocket.close(code=sub.close_code, reason=sub.close_reason or "slow consumer")
     except WebSocketDisconnect:
         return
 

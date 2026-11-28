@@ -4,7 +4,7 @@
  },
  "files": [
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "apps/webui/frontend/src/lib/components/rb/CommandBarV2.svelte"

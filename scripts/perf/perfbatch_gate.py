@@ -21,7 +21,7 @@ file, a ``tests/`` path the PR itself changes, and a bounded number of changed
 lines in pre-existing pipeline files. Outside that scope the marker is refused
 and the idle plus quality-ok pair is still required.
 
-Allowlist (see (private path) for the reasoning and residuals):
+Allowlist (see private-path-redacted for the reasoning and residuals):
 
     Python   judged against exact ``tokenize``/``ast`` facts for the WHOLE
              file on both sides (merge base and head): blank lines; ``#``
@@ -81,7 +81,7 @@ from scripts.perf.perfbatch_hunks import (
 
 T = TypeVar("T")
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 DEFAULT_BASE = "origin/main"
 POLICY_PATH = Path(__file__).with_name("perfbatch_policy.toml")
 

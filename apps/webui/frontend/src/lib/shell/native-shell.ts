@@ -55,11 +55,18 @@ interface ElectronShellBridge {
 		onChange?(listener: (labels: string[]) => void): () => void;
 	};
 	listCoreAudioOutputs(): Promise<unknown[]>;
+	/** Version 4+: save what this window shows (agent `opendj capture`). */
+	capture?(request: unknown): Promise<unknown>;
+	/** Version 5+: the system clipboard via the main process ($lib/clipboard uses it). */
+	clipboard?: { writeText(text: string): Promise<void> };
+	/** Version 7+: one step in OJ's SoundCloud window (SC-16798). */
+	soundcloudBrowser?(request: unknown): Promise<unknown>;
 }
 
 export type WindowAction = 'open' | 'close' | 'focus';
-export type WindowLabel = 'second-screen';
-export const WINDOW_LABELS: readonly WindowLabel[] = ['second-screen'];
+/** OJ-SKILLS: `oj-skills` is OJ's skills editor in its own window (shells from this label on). */
+export type WindowLabel = 'second-screen' | 'oj-skills';
+export const WINDOW_LABELS: readonly WindowLabel[] = ['second-screen', 'oj-skills'];
 
 export type SideLoginImportOutcome =
 	| { kind: 'imported'; browser: string; cookies: number; sites: string[] }
@@ -218,4 +225,42 @@ export async function controlShellWindow(
 	throw new Error(
 		'no desktop shell: the window command needs the Open DJ desktop shell, not a browser tab'
 	);
+}
+
+/**
+ * Hand a window capture order to the Electron main process, which checks it,
+ * captures and writes the PNGs. Null in a browser tab or Tauri; rejects when
+ * the shell predates the capture bridge (version 4).
+ */
+export function electronCapture(
+	request: unknown,
+	scope: Scope = globalThis
+): Promise<unknown> | null {
+	const electron = electronBridge(scope);
+	if (electron === null) return null;
+	if (typeof electron.capture !== 'function') {
+		return Promise.reject(
+			new Error('this Electron shell cannot capture its window; update the Open DJ app')
+		);
+	}
+	return electron.capture(request);
+}
+
+/**
+ * Hand one SoundCloud browser step to the Electron main process, which owns the
+ * SoundCloud window, checks the step and answers what it did (SC-16798). Null in a
+ * browser tab or Tauri; rejects when the shell predates the bridge (version 7).
+ */
+export function electronSoundcloudBrowser(
+	request: unknown,
+	scope: Scope = globalThis
+): Promise<unknown> | null {
+	const electron = electronBridge(scope);
+	if (electron === null) return null;
+	if (typeof electron.soundcloudBrowser !== 'function') {
+		return Promise.reject(
+			new Error('this Electron shell has no SoundCloud browser; update the Open DJ app')
+		);
+	}
+	return electron.soundcloudBrowser(request);
 }

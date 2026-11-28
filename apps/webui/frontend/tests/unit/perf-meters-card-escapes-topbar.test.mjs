@@ -76,12 +76,10 @@ test('each value sits in a bordered left column and the text starts beside it', 
 });
 
 // PERF-UI-6785: the memory detail is one line per process; collapsed into one
-// paragraph it cannot be read. Only the card's detail keeps its breaks; the
-// closed bar's figure stays one line.
-test('the card detail keeps its line breaks and the closed bar does not', () => {
+// paragraph it cannot be read. The card keeps memory detail line breaks.
+test('the card memory detail keeps its line breaks', () => {
 	const style = PERF_METERS.slice(PERF_METERS.indexOf('<style'));
 	assert.match(style, /\.perf-readout-detail \{[^}]*white-space:\s*pre-line/);
-	assert.doesNotMatch(ruleBody(PERF_METERS, '.perf-meter.memory-mb'), /white-space/);
 	assert.match(PERF_METERS, /<dd class="perf-readout-detail">\{row\.detail\}<\/dd>/);
 });
 

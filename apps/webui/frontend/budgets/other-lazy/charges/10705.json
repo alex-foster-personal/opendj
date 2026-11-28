@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557179,
+  "measured_with_pr": 557356,
+  "sha": "f05f5aab93",
+  "date": "Thu 12 Nov 2026",
+  "reason": "branch csr/10270-pink-noise-567f grows the other-lazy surface; measured +177 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

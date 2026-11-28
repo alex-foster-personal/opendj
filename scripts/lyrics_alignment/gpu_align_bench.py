@@ -20,7 +20,7 @@
 """Word-aligner bake-off on a local CUDA GPU: same songs, same stems, same scorer, many models.
 
 The lyric word aligner today is MMS-300M, whose weights are CC-BY-NC 4.0 and so
-outside the shipping standard ((private path), NATIVE-08). This runs
+outside the shipping standard (private-path-redacted, NATIVE-08). This runs
 the permissive candidates the licence survey shortlisted against MMS on the SAME
 vocal stems, so the choice of replacement rests on one measurement rather than a
 CPU full-mix hint. Scoring is the repo's own: `python -m apps.lyrics score` and
@@ -46,8 +46,8 @@ Requirements
 
 Usage (repo root; stems from gpu_separate_vocals.py):
   uv run --script scripts/lyrics_alignment/gpu_align_bench.py --candidate mms \\
-      --audio-dir (private path) --pred-dir (private path)
-  uv run --no-sync python -m apps.lyrics score --pred (private path)
+      --audio-dir private-path-redacted --pred-dir private-path-redacted
+  uv run --no-sync python -m apps.lyrics score --pred private-path-redacted
 
 -Claude
 """

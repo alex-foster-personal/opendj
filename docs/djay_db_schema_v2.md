@@ -2,75 +2,75 @@
 
 > **Source DB:** `~/Music/djay/djay Media Library.djayMediaLibrary/MediaLibrary.db`  
 > **Format:** [YapDatabase](https://github.com/yapstudios/YapDatabase) — a plain SQLite file with a KV-collection store. Values are encoded in Algoriddim's proprietary **TSAF** binary serialisation.  
-> **Scope:** Collection schemas and decoding rules; captured library contents and row counts are not included.  
+> **Captured:** 2026-04-16 (live DB + companion repo `~/Desktop/music-dj/` as reference).  
 > **Read-only access:** `sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)`
 
 ---
 
-## 1. Table Inventory
+## 1. Full Table Inventory (row counts from live DB)
 
 ### `database2` — primary domain table
 
-| `collection` | Description |
-|---|---|
-| `mediaItemUserData` | All tracks — play history, rating, color, tags, cue points |
-| `contentPacks` | Looper/stem packs (ADCLooperPack) |
-| `contentPackMediaItems` | Individual samples inside content packs |
-| `historySessionItems` | Individual play events (title, deck, startTime) |
-| `mediaItemAnalyzedData` | BPM/key analysis results |
-| `mediaItemTitleIDs` | Stand-alone TitleID records (ISRC + title/artist) |
-| `globalMediaItemLocations` | Streaming tracks (Spotify URIs etc.) |
-| `localMediaItemLocations` | Local file tracks (`file:///` URIs + bookmark blob) |
-| `cloudKit` | CloudKit sync state (zone, subscription, changeToken, userRecordID) |
-| `databaseInfo` | DB format version, model version, platform (NSKeyedArchiver blobs) |
-| `historySessions` | Per-session containers (deviceName, startDate/endDate, itemUUIDs) |
-| `products` | Installed app product IDs (`ADCProduct`) |
-| `backfillTitleIDMigratorTask` | Migration task record |
-| `dataMigrator` | Data migration state |
-| `mediaItemPlaylists` | Root playlist (`ADCMediaItemPlaylist`) |
-| `queues` | DJ queue state |
+| `collection` | rows | Description |
+|---|---|---|
+| `mediaItemUserData` | **6 574** | All tracks — play history, rating, color, tags, cue points |
+| `contentPacks` | 99 | Looper/stem packs (ADCLooperPack) |
+| `contentPackMediaItems` | 64 | Individual samples inside content packs |
+| `historySessionItems` | 31 | Individual play events (title, deck, startTime) |
+| `mediaItemAnalyzedData` | 24 | BPM/key analysis results |
+| `mediaItemTitleIDs` | 24 | Stand-alone TitleID records (ISRC + title/artist) |
+| `globalMediaItemLocations` | 18 | Streaming tracks (Spotify URIs etc.) |
+| `localMediaItemLocations` | 6 | Local file tracks (`file:///` URIs + bookmark blob) |
+| `cloudKit` | 4 | CloudKit sync state (zone, subscription, changeToken, userRecordID) |
+| `databaseInfo` | 3 | DB format version, model version, platform (NSKeyedArchiver blobs) |
+| `historySessions` | 2 | Per-session containers (deviceName, startDate/endDate, itemUUIDs) |
+| `products` | 2 | Installed app product IDs (`ADCProduct`) |
+| `backfillTitleIDMigratorTask` | 1 | Migration task record |
+| `dataMigrator` | 1 | Data migration state |
+| `mediaItemPlaylists` | 1 | Root playlist (`ADCMediaItemPlaylist`) |
+| `queues` | 1 | DJ queue state |
 
 ### Auxiliary SQLite tables
 
-| Table | Schema |
-|---|---|
-| `relationship_relationship` | `(rowid, name, src INT, dst BLOB, rules INT, manual INT)` |
-| `secondaryIndex_contentPackIndex` | `(rowid PK, name TEXT, type TEXT, addedDate REAL)` |
-| `secondaryIndex_mediaItemAnalyzedDataIndex` | `(rowid PK, bpm REAL, manualBPM REAL, keySignatureIndex INT)` |
-| `secondaryIndex_mediaItemIndex` | `(rowid PK, titleID TEXT, bpm REAL, musicalKeySignatureIndex INT)` |
-| `secondaryIndex_mediaItemLocationIndex` | `(rowid PK, fileName TEXT)` |
-| `secondaryIndex_mediaItemPlaylistIndex` | `(rowid PK, name TEXT)` |
-| `secondaryIndex_mediaItemUserDataIndex` | `(rowid PK, tags TEXT, manualBPM REAL)` |
-| `cloudKit_mapping_cloudKit` | `(rowid PK, recordTable_hash TEXT)` — maps database2.rowid → CKRecord hash |
-| `cloudKit_queue_cloudKit` | `(uuid PK, prev, databaseIdentifier, deletedRecordIDs BLOB, modifiedRecords BLOB)` |
-| `cloudKit_record_cloudKit` | `(hash PK, databaseIdentifier TEXT, ownerCount INT, record BLOB)` — NSKeyedArchive CKRecord |
-| `fts_searchIndex` | FTS4 virtual table: `title, artist, genre, album, grouping, comments, composer, playlist` |
-| `fts_searchIndex_content` | shadow table |
-| `fts_mediaItemTitleIDSearchIndex` | FTS4 virtual table: `titleIDs, isrcs` |
-| `fts_mediaItemTitleIDSearchIndex_content` | shadow table |
-| `yap2` | `(extension, key, data)` — YapDatabase extension registry + snapshot |
+| Table | rows | Schema |
+|---|---|---|
+| `relationship_relationship` | 31 | `(rowid, name, src INT, dst BLOB, rules INT, manual INT)` |
+| `secondaryIndex_contentPackIndex` | 99 | `(rowid PK, name TEXT, type TEXT, addedDate REAL)` |
+| `secondaryIndex_mediaItemAnalyzedDataIndex` | 24 | `(rowid PK, bpm REAL, manualBPM REAL, keySignatureIndex INT)` |
+| `secondaryIndex_mediaItemIndex` | 0 | `(rowid PK, titleID TEXT, bpm REAL, musicalKeySignatureIndex INT)` |
+| `secondaryIndex_mediaItemLocationIndex` | 6 | `(rowid PK, fileName TEXT)` |
+| `secondaryIndex_mediaItemPlaylistIndex` | 1 | `(rowid PK, name TEXT)` |
+| `secondaryIndex_mediaItemUserDataIndex` | 0 | `(rowid PK, tags TEXT, manualBPM REAL)` |
+| `cloudKit_mapping_cloudKit` | 6 576 | `(rowid PK, recordTable_hash TEXT)` — maps database2.rowid → CKRecord hash |
+| `cloudKit_queue_cloudKit` | 0 | `(uuid PK, prev, databaseIdentifier, deletedRecordIDs BLOB, modifiedRecords BLOB)` |
+| `cloudKit_record_cloudKit` | 6 576 | `(hash PK, databaseIdentifier TEXT, ownerCount INT, record BLOB)` — NSKeyedArchive CKRecord |
+| `fts_searchIndex` | 1 | FTS4 virtual table: `title, artist, genre, album, grouping, comments, composer, playlist` |
+| `fts_searchIndex_content` | 1 | shadow table |
+| `fts_mediaItemTitleIDSearchIndex` | 6 621 | FTS4 virtual table: `titleIDs, isrcs` |
+| `fts_mediaItemTitleIDSearchIndex_content` | 6 621 | shadow table |
+| `yap2` | 87 | `(extension, key, data)` — YapDatabase extension registry + snapshot |
 
 ### YapDatabase view tables (all have `_map` + `_page` variants)
 
-| Base name | Purpose |
-|---|---|
-| `view_allAvailableContentPacksView` | All content packs (downloaded or not) |
-| `view_allInstalledContentPacksView` | Installed content packs |
-| `view_contentPackMediaItemsView` | Samples grouped by pack |
-| `view_contentPacksView` | Content pack listing |
-| `view_fileSystemMetadataWriterTasksView` | Pending file-metadata write tasks |
-| `view_historySessionView` | History session listing |
-| `view_installedContentPacksView` | Installed packs (subset) |
-| `view_mediaItemKeySignatureIndexView` | Tracks grouped by key signature index |
-| `view_mediaItemOriginalSourceView` | Tracks grouped by origin source |
-| `view_mediaItemPlaylistView` | Playlist contents (int64-LE rowid arrays in `data`) |
-| `view_mediaItemPlaylistsView` | Playlist listing |
-| `view_mediaItemsView` | All media items |
-| `view_mediaView` | Media display view |
-| `view_queueView` | DJ queue |
-| `view_recentlyAddedMediaItemsView` | Recently added tracks |
-| `view_userContentPackMediaItemsView` | User-created pack samples |
-| `view_userContentPacksView` | User-created packs |
+| Base name | `_map` rows | `_page` rows | Purpose |
+|---|---|---|---|
+| `view_allAvailableContentPacksView` | 28 | 4 | All content packs (downloaded or not) |
+| `view_allInstalledContentPacksView` | 2 | 2 | Installed content packs |
+| `view_contentPackMediaItemsView` | 64 | 2 | Samples grouped by pack |
+| `view_contentPacksView` | 99 | 4 | Content pack listing |
+| `view_fileSystemMetadataWriterTasksView` | 0 | 0 | Pending file-metadata write tasks |
+| `view_historySessionView` | 2 | 1 | History session listing |
+| `view_installedContentPacksView` | 2 | 2 | Installed packs (subset) |
+| `view_mediaItemKeySignatureIndexView` | 6 | 5 | Tracks grouped by key signature index |
+| `view_mediaItemOriginalSourceView` | 0 | 0 | Tracks grouped by origin source |
+| `view_mediaItemPlaylistView` | 0 | 0 | Playlist contents (int64-LE rowid arrays in `data`) |
+| `view_mediaItemPlaylistsView` | 1 | 1 | Playlist listing |
+| `view_mediaItemsView` | 0 | 0 | All media items |
+| `view_mediaView` | 0 | 0 | Media display view |
+| `view_queueView` | 0 | 0 | DJ queue |
+| `view_recentlyAddedMediaItemsView` | 0 | 0 | Recently added tracks |
+| `view_userContentPackMediaItemsView` | 0 | 0 | User-created pack samples |
+| `view_userContentPacksView` | 0 | 0 | User-created packs |
 
 ---
 
@@ -145,7 +145,7 @@ All tokens are **value-first, key-second**: the value payload precedes the field
 | `0x00` | `1` | (no payload) | Null value / end-of-object terminator |
 | `0x25` | `1` | (no payload) | Unknown (seen at offset 0x10 in some historySessions) |
 
-> **Important:** The `0x13` float32 token is **8 bytes total**: `0x13` + 3 zero-pad bytes + 4-byte LE float32. The 4 value bytes are always the 4 bytes immediately preceding `\x08fieldName\x00`. Read those bytes relative to the field-name token.
+> **Important:** The `0x13` float32 token is **8 bytes total**: `0x13` + 3 zero-pad bytes + 4-byte LE float32. The 4 value bytes are always the 4 bytes immediately preceding `\x08fieldName\x00`. Use the "8 bytes before field name" scanning trick from `~/Desktop/music-dj/src/monitor.py`.
 
 > **`0x30` timestamps:** Core Data NSDate format — seconds since 2001-01-01 UTC as float64 LE. The 8 data bytes are the 8 bytes immediately preceding `\x08fieldName\x00`. Convert: `datetime(2001,1,1) + timedelta(seconds=value)`.
 
@@ -156,6 +156,16 @@ Hex:  13  00 00 00  be df 9c 43  08 64 75 72 61 74 69 6f 6e 00
       ↑   ↑-------  ↑---------  ↑ d u r  a  t  i  o  n
       tok 3-byte    float32 LE  \x08 field-name string
           padding   = 313.748 s
+```
+
+### 2.5 Timestamp (`0x30`) — Annotated
+
+```
+Hex:  30  00 00 00 00 00  f4 4f a4 4c 94 b7 c7 41  08 73 74 61 72 74 44 61 74 65 00
+      ↑   ↑-------------  ↑-----------------------  s  t  a  r  t  D  a  t  e
+      tok unknown bytes   float64 LE                \x08 field-name
+                          = 795814041.28 s
+                          → 2026-03-21 19:27:21 UTC
 ```
 
 > Note: The bytes between `0x30` and the float64 value are variable-length. The reliable extraction method is "read 8 bytes immediately before `\x08fieldName\x00`".
@@ -170,7 +180,16 @@ The rating is stored in the **value section** at the blob tail, not near the `"r
      tok uint8 1-5       tok field ref for "rating"
 ```
 
-**Extraction algorithm:**
+**Confirmed examples:**
+
+| Track | Rating | Tail hex (last 20 bytes) |
+|---|---|---|
+| 7A (Tarantula) | ★★★★★ | `... 00 05 04 0f 05 05 06 00` |
+| 3A (Down the Line) | ★★★ | `... 0f 03 05 03 13 ...manualGain 00` |
+| 02 Lux | unrated | `... 00 05 04 00` |
+| 13931714 Ocean Drive | unrated | `... 00 05 04 00` |
+
+**Extraction algorithm** (from `~/Desktop/music-dj/src/extract_djay.py:76–88`):
 ```python
 def extract_rating_from_tsaf(data: bytes) -> int:
     tail = data[-30:]
@@ -207,7 +226,7 @@ def extract_rating_from_tsaf(data: bytes) -> int:
 
 ## 3. Per-Collection Field Maps
 
-### 3.1 `globalMediaItemLocations`
+### 3.1 `globalMediaItemLocations` (streaming tracks, 18 rows)
 
 **Class:** `ADCMediaItemLocation`  
 **Key:** 32-char hex UUID (lowercase, no dashes)
@@ -218,7 +237,7 @@ def extract_rating_from_tsaf(data: bytes) -> int:
 | `title` | `0x08` | string | Track title |
 | `artist` | `0x08` | string | Artist name(s), comma-separated |
 | `duration` | `0x13` | float32 | Duration in seconds |
-| `isrc` | `0x08` | string | ISRC code |
+| `isrc` | `0x08` | string | ISRC code (e.g. `NLEW22100004`) |
 | `titleIDs` | `0x0b` | array | Array of nested `ADCMediaItemTitleID` objects |
 | `sourceURIs` | `0x08` | string | Streaming URI: `spotify:track:...` |
 
@@ -232,8 +251,33 @@ def extract_rating_from_tsaf(data: bytes) -> int:
 | `duration` | `0x13` | float32 | Duration in seconds |
 | `isrc` | `0x08` | string | ISRC code |
 
+**Annotated hex sample** (308-byte streaming track `00f35a...`):
+```
+0000: 54 53 41 46 03 00 03 00  04 00 00 00 00 00 00 00  TSAF............
+0010: 0f 00 00 00 2b 08 41 44  43 4d 65 64 69 61 49 74  ....+.ADCMediaIt
+0020: 65 6d 4c 6f 63 61 74 69  6f 6e 00                 emLocation.
+                               [class = ADCMediaItemLocation, field_count=4]
 
-### 3.2 `localMediaItemLocations`
+0050: 2b 08 41 44 43 4d 65 64  69 61 49 74 65 6d 54 69  +.ADCMediaItemTi
+0060: 74 6c 65 49 44 00                                  tleID.
+      [nested object ADCMediaItemTitleID]
+0062: 05 01                    [field_ref=1 → titleIDs]
+0064: 05 02                    [field_ref=2 → unknown]
+
+...
+00c0: 13 ...  be df 9c 43  08 64 75 72 61 74 69 6f 6e 00
+      [0x13 float32=313.748s → "duration"]
+
+00d6: 08 4e 4c 45 57 32 32 31  30 30 30 30 34 00        NLEW22100004.
+      [ISRC string]
+00e5: 08 69 73 72 63 00        [field-name "isrc"]
+
+00f0: 0b 00 00 01 00 00 00 21  08 73 70 6f 74 69 66 ...
+      [0x0b array, count=0x01000000? or count=0 followed by 0x21 magic?]
+      [then "spotify:track:..." string = sourceURIs value]
+```
+
+### 3.2 `localMediaItemLocations` (local files, 6 rows)
 
 **Class:** `ADCMediaItemLocation`  
 Same fields as `globalMediaItemLocations` plus:
@@ -245,7 +289,7 @@ Same fields as `globalMediaItemLocations` plus:
 
 The `urlBookmarkData` is stored as raw bytes in the TSAF stream, not as a string. It follows the field-name string `"urlBookmarkData"` in the value section.
 
-### 3.3 `mediaItemUserData`
+### 3.3 `mediaItemUserData` (all tracks, 6 574 rows)
 
 **Class:** `ADCMediaItemUserData`  
 **Key:** 32-char hex UUID  
@@ -303,7 +347,7 @@ UUID value + "uuid" key
 [key]        08 74 7970 65 00                            "type"
 ```
 
-### 3.5 `mediaItemAnalyzedData`
+### 3.5 `mediaItemAnalyzedData` (24 rows)
 
 **Class:** `ADCMediaItemAnalyzedData`  
 **Key:** 32-char hex UUID (same UUID as matching `globalMediaItemLocations`/`localMediaItemLocations` row)
@@ -325,7 +369,7 @@ JOIN secondaryIndex_mediaItemAnalyzedDataIndex s ON d.rowid = s.rowid
 WHERE d.collection = 'mediaItemAnalyzedData';
 ```
 
-### 3.6 `mediaItemTitleIDs`
+### 3.6 `mediaItemTitleIDs` (24 rows)
 
 **Class:** `ADCMediaItemTitleID`  
 **Key:** 32-char hex UUID (same UUID as track)
@@ -342,10 +386,10 @@ These are "flat" TitleID records (not nested inside a location blob). They conta
 
 **Also indexed in:** `fts_mediaItemTitleIDSearchIndex` — `titleIDs` column contains `{{uuid}}`, `isrcs` column contains `{{ISRC}}`.
 
-### 3.7 `historySessions`
+### 3.7 `historySessions` (2 rows)
 
 **Class:** `ADCHistorySession`  
-**Key:** UUID in uppercase dash format
+**Key:** UUID in uppercase dash format (e.g. `7AA1C5FB-C070-49E9-A8E0-C64D1BB850EE`)
 
 | Field | Token | Type | Semantic |
 |---|---|---|---|
@@ -365,7 +409,7 @@ seconds = struct.unpack('<d', raw)[0]
 ts = datetime.datetime(2001, 1, 1) + datetime.timedelta(seconds=seconds)
 ```
 
-### 3.8 `historySessionItems`
+### 3.8 `historySessionItems` (31 rows)
 
 **Class:** `ADCHistorySessionItem`  
 **Key:** UUID uppercase dash format
@@ -382,9 +426,9 @@ ts = datetime.datetime(2001, 1, 1) + datetime.timedelta(seconds=seconds)
 | `startTime` | `0x30` | float64 | Play start — Core Data timestamp |
 | `originSourceID` | `0x08` | string | Source identifier (e.g. `"finder"`) |
 
-**Relationship table:** `relationship_relationship` links type `"historySessionItemSession"` with `src = historySessionItem.rowid` and `dst = historySession.rowid` (encoded as BLOB integer).
+**Relationship table:** `relationship_relationship` has 31 rows of type `"historySessionItemSession"` with `src = historySessionItem.rowid` and `dst = historySession.rowid` (encoded as BLOB integer).
 
-### 3.9 `contentPacks` / `contentPackMediaItems`
+### 3.9 `contentPacks` (99 rows) / `contentPackMediaItems` (64 rows)
 
 **Class:** `ADCLooperPack` / `ADCLooperPackMediaItem`  
 **Key:** human-readable slug (e.g. `looper-pack-80s-retro-bounces-110`)
@@ -414,7 +458,7 @@ for group, count, data in rows:
     print(f"playlist '{group}': {count} tracks, rowids={rowids}")
 ```
 
-Playlist membership pages and the playlist-listing pages are separate views; a root playlist need not have member tracks.
+**Note:** In this library `view_mediaItemPlaylistView_page` has 0 rows (only the root playlist exists; it has no member tracks in the view). The `view_mediaItemPlaylistsView_page` has 1 row (the playlist listing itself).
 
 ### Resolving rowid → UUID → track
 
@@ -495,10 +539,10 @@ WHERE loc.collection IN ('localMediaItemLocations','globalMediaItemLocations');
 | Table | Purpose |
 |---|---|
 | `cloudKit_mapping_cloudKit` | Maps `database2.rowid` → CKRecord hash (SHA-1 base64). One row per synced database2 row. |
-| `cloudKit_record_cloudKit` | Cached CKRecord blobs (NSKeyedArchive binary plists, `bplist00` header). `databaseIdentifier = 'iCloud.com.algoriddim.userdata'`. |
-| `cloudKit_queue_cloudKit` | Pending upload/delete operations queued between sync cycles. |
+| `cloudKit_record_cloudKit` | Cached CKRecord blobs (NSKeyedArchive binary plists, `bplist00` header). 6 576 rows — one per `mediaItemUserData` row plus a few extras. `databaseIdentifier = 'iCloud.com.algoriddim.userdata'`. |
+| `cloudKit_queue_cloudKit` | Pending upload/delete operations. **Currently empty** (0 rows). Operations are queued here between sync cycles. |
 
-### `database2.collection = 'cloudKit'`
+### `database2.collection = 'cloudKit'` (4 rows)
 
 | key | Content |
 |---|---|
@@ -533,16 +577,16 @@ The `data` blob in `_page` is a **packed int64 LE array** of `database2.rowid` v
 
 | Extension | YapDatabase Class | Status |
 |---|---|---|
-| `mediaItemPlaylistView` | `YapDatabaseAutoView` | Playlist membership |
-| `mediaItemPlaylistsView` | `YapDatabaseAutoView` | Playlist listing |
-| `mediaItemsView` | `YapDatabaseAutoView` | Media items |
-| `mediaItemKeySignatureIndexView` | `YapDatabaseAutoView` | Tracks grouped by key |
-| `historySessionView` | `YapDatabaseAutoView` | History sessions |
-| `contentPacksView` | `YapDatabaseAutoView` | Content packs |
-| `mediaView` | `YapDatabaseAutoView` | Media display |
-| `recentlyAddedMediaItemsView` | `YapDatabaseAutoView` | Recently added items |
-| `queueView` | `YapDatabaseAutoView` | Queue |
-| `mediaItemOriginalSourceView` | `YapDatabaseAutoView` | Original-source grouping |
+| `mediaItemPlaylistView` | `YapDatabaseAutoView` | 0 pages — populated when playlists have tracks |
+| `mediaItemPlaylistsView` | `YapDatabaseAutoView` | 1 page — lists the single root playlist |
+| `mediaItemsView` | `YapDatabaseAutoView` | 0 pages — all media items (currently empty, not used) |
+| `mediaItemKeySignatureIndexView` | `YapDatabaseAutoView` | 5 pages — tracks grouped by key |
+| `historySessionView` | `YapDatabaseAutoView` | 1 page — history sessions |
+| `contentPacksView` | `YapDatabaseAutoView` | 4 pages — content packs |
+| `mediaView` | `YapDatabaseAutoView` | 0 pages |
+| `recentlyAddedMediaItemsView` | `YapDatabaseAutoView` | 0 pages |
+| `queueView` | `YapDatabaseAutoView` | 0 pages |
+| `mediaItemOriginalSourceView` | `YapDatabaseAutoView` | 0 pages |
 
 ### Do we need to invalidate views after writes?
 
@@ -557,12 +601,12 @@ However, leaving stale view data does no harm (djay ignores stale pages that don
 ### `fts_searchIndex`
 
 FTS4 virtual table with columns: `title, artist, genre, album, grouping, comments, composer, playlist`.  
-This index can include playlist documents; inspect the collection and use the title-ID index for title-ID search.
+**Currently has only 1 row** (rowid=6, group="Playlists" — the root playlist document). Track search is not using this FTS index in this library (tracks are searched by title ID instead).
 
 ### `fts_mediaItemTitleIDSearchIndex`
 
 FTS4 virtual table with columns: `titleIDs, isrcs`.  
-Rows index title-ID and location records.
+**6 621 rows** — one per `mediaItemTitleIDs` + `globalMediaItemLocations` + `localMediaItemLocations` row.
 
 Format: `titleIDs = {{uuid}}` and `isrcs = {{ISRC_CODE}}` (double-brace format is Algoriddim's token delimiter for FTS).
 
@@ -590,7 +634,7 @@ All secondary indexes share `rowid` with `database2`:
 | `secondaryIndex_mediaItemUserDataIndex` | `tags, manualBPM` | By extension | No |
 | `secondaryIndex_mediaItemIndex` | `titleID, bpm, musicalKeySignatureIndex` | By extension | No |
 | `secondaryIndex_contentPackIndex` | `name, type, addedDate` | By extension | No |
-| `secondaryIndex_userContentPackIndex` | (unknown columns) | By extension | No |
+| `secondaryIndex_userContentPackIndex` | (unknown columns — 0 rows) | By extension | No |
 
 **Version tag checking:** YapDatabase extensions check `yap2(extension, key='versionTag')` on open. If our write changes the data but not the versionTag, the extension will see the modified data and rebuild its index on next djay launch.
 
@@ -609,7 +653,7 @@ All secondary indexes share `rowid` with `database2`:
    ```sql
    BEGIN IMMEDIATE;
    UPDATE database2 SET data = ? WHERE collection = 'mediaItemUserData' AND key = ?;
-    -- secondaryIndex_mediaItemUserDataIndex is rebuilt by YapDatabase
+   -- secondaryIndex_mediaItemUserDataIndex is currently empty and rebuilt by YapDatabase
    -- cloudKit_record_cloudKit: ideally update but leave for now (djay will re-upload)
    COMMIT;
    ```
@@ -649,18 +693,49 @@ Windows djay and macOS djay produce DB files with different table counts (Win: 5
 |---|---|---|---|
 | `0x0d` | Before `\x08isStraightGrid\x00` in analyzed data | Boolean marker (false/absent) | Medium |
 | `0x02` | After `0x00` in some blob tails | Boolean false or end-of-section | Low |
-| `0x06` | After field references in a blob tail | Unknown field separator or padding | Low |
+| `0x06` | After `0x05 0x05` in 5-star tail: `... 0f 05 05 06 00` | Unknown field separator or padding | Low |
 | `0x25` | At offset 0x10 in some `historySessions` (preceding `0x00`) | Unknown header extension | Low |
 | `0x2e` | Before field names in `contentPacks` (`access`, `owner`, `source`, `state`) | Secondary enum type (different from `0x2d`) | Medium |
 | `0x0b` with count `01000000` (LE) | Before nested `ADCMediaItemTitleID` in location blobs | Array count = 1 (endian already correct: value 1) | High |
 | Bytes `be df 9c 43` etc. | In `0x13` token payload regions | Part of float32 value payload | High — confirmed |
 
+**Hex dumps of unknown regions for future analysis:**
+
+From 5-star `mediaItemUserData` tail:
+```
+010c: 08 64 75 72 61 74 69 6f 6e 00    "duration" key
+0116: 00                                NULL
+0117: 05 04                             field_ref = 4 (beyond schema size = UNKNOWN field)
+0119: 0f 05                             uint8 = 5 (rating = 5 ★)
+011b: 05 06                             field_ref = 6 (UNKNOWN)
+011d: 00                                NULL/END
+```
+
+From 3-star `mediaItemUserData` tail (from research doc):
+```
+... 0f 07 05 07  0f 03 05 03  13 ...manualGain... 02 06 05 1a 00
+    ↑  ↑         ↑  ↑
+    7? field7    3  field3=rating
+```
 
 The `0x05 04`, `0x05 06`, `0x05 07` etc. are field references **beyond the declared schema size** — suggesting there are additional fields not listed in the `0x0b` schema array (possibly a v2 extension of the schema block). They likely correspond to `userChangedCloudKeys`, `cuePoints`, `loopRegions`, `startPoint`, etc.
 
 ---
 
 ## 12. Appendix: Quick Reference
+
+### Reading a color label (`colorIndex`)
+
+Schema-indexed small ints use value-first encoding: ``0x0f <uint8> 0x05 <schema_idx>``. The
+``colorIndex`` field is usually schema index ``0`` in the standard four-field
+``mediaItemUserData`` layout (see section 3.3). ``_tsaf_kv`` does not surface these values because
+it only pairs adjacent string tokens.
+
+```python
+from apps.shared.djay_db import extract_color_index_from_tsaf
+
+color_index = extract_color_index_from_tsaf(user_data_blob)  # None when unset or 0
+```
 
 ### Reading a rating
 ```python
@@ -712,4 +787,4 @@ def find_uuid_by_isrc(db_path, isrc: str) -> str | None:
 
 ---
 
-*This reference preserves schema and decoding notes. Original research captures and private companion sources are withheld from the public derivative.*
+*Generated 2026-04-16. Sources: live `~/Music/djay/djay Media Library.djayMediaLibrary/MediaLibrary.db`, companion repo `~/Desktop/music-dj/` (`src/extract_djay.py`, `tests/test_tsaf_format.py`, `CLAUDE.md`), and `(private path)`.*

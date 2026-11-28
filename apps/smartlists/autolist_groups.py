@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from apps.analysis.selection import Selection, field_column_sql
+from apps.smartlists.sql_fragments import eav_scalar_subquery
 
 GROUP_IDS: tuple[str, ...] = ("genre", "rating", "bpm")
 AutolistGroupId = Literal["genre", "rating", "bpm"]
@@ -56,15 +57,6 @@ def rating_bucket_key(rating: float | None) -> str:
     return str(int(rating))
 
 
-def _eav_scalar_sql(field_name: str) -> str:
-    """Correlated subquery for one ``track_fields`` scalar column."""
-    return (
-        "(SELECT json_extract(tf.value_json, '$') FROM track_fields tf "
-        "WHERE tf.stable_id = tracks.stable_id AND tf.field_name = "
-        f"'{field_name}' LIMIT 1)"
-    )
-
-
 def _bpm_col_sql(conn: sqlite3.Connection) -> str:
     """The effective bpm, from the module a bucket's membership rule reads through."""
     return field_column_sql("bpm", Selection.resolve(conn))
@@ -95,7 +87,7 @@ _VALID_BPM_IDS = frozenset(b.id for b in static_bpm_buckets())
 
 
 def genre_buckets(conn: sqlite3.Connection) -> list[Bucket]:
-    col = _eav_scalar_sql("genre")
+    col = eav_scalar_subquery("genre")
     rows = conn.execute(
         f"SELECT {col} AS genre, COUNT(*) AS cnt "
         "FROM tracks WHERE tracks.deleted_at IS NULL "
@@ -206,7 +198,7 @@ def bucket_counts_for_group(
 ) -> dict[str, int]:
     if group == "genre":
         return {b.id: (b.count or 0) for b in genre_buckets(conn)}
-    col = _eav_scalar_sql("rating") if group == "rating" else _bpm_col_sql(conn)
+    col = eav_scalar_subquery("rating") if group == "rating" else _bpm_col_sql(conn)
     key_fn = rating_bucket_key if group == "rating" else bpm_bucket_key
     rows = conn.execute(
         f"SELECT {col} AS val, COUNT(*) AS cnt "
@@ -230,8 +222,8 @@ def buckets_with_counts(conn: sqlite3.Connection, group: AutolistGroupId) -> lis
 
 def compact_index_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Compact {stable_id, genre, rating, bpm} rows for the client worker."""
-    genre_col = _eav_scalar_sql("genre")
-    rating_col = _eav_scalar_sql("rating")
+    genre_col = eav_scalar_subquery("genre")
+    rating_col = eav_scalar_subquery("rating")
     bpm_col = _bpm_col_sql(conn)
     rows = conn.execute(
         f"SELECT tracks.stable_id, {genre_col}, {rating_col}, {bpm_col} "

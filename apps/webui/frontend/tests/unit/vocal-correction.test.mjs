@@ -17,7 +17,7 @@ import { before, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
-const STABLE_ID = 'b21e3436628ac518dd8a219b26d301629d82256c';
+const STABLE_ID = '1fdbb7490c9ba159b1e3a9997eaada598d9ed9f2';
 
 let vocal;
 let scrub;

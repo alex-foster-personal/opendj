@@ -1,4 +1,4 @@
-"""LIGHT-9945: section resolver maps PSSI phrases and own sections onto the lighting vocabulary.
+"""LIGHT-9945 and TESTINFRA-14101: lighting section resolver vocabulary and boundary events.
 
 [if] a phrase or section maps to the wrong lighting section, or a bad payload is not refused [then] fail, [else stop].
 [if] a PSSI Up-mood chorus is not chorus/high, an own buildup is not build, a payload with no
@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 
 from apps.lighting.sections import (
+    _OWN,
+    _PSSI,
     LightSection,
     TrackMood,
     resolve_sections,
@@ -22,7 +24,40 @@ from apps.lighting.sections import (
     track_mood,
 )
 
-pytestmark = [pytest.mark.requirement("LIGHT-9945")]
+pytestmark = [
+    pytest.mark.requirement("LIGHT-9945"),
+    pytest.mark.requirement("TESTINFRA-14101"),
+]
+
+_MOOD_CODE: dict[TrackMood, int] = {
+    TrackMood.HIGH: 1,
+    TrackMood.MID: 2,
+    TrackMood.LOW: 3,
+}
+
+_PSSI_VOCAB_CASES = [
+    pytest.param(
+        _MOOD_CODE[mood],
+        kind,
+        word,
+        section,
+        mood,
+        id=f"pssi-m{_MOOD_CODE[mood]}-k{kind}",
+    )
+    for mood, kinds in _PSSI.items()
+    for kind, (word, section) in kinds.items()
+]
+
+_OWN_LABEL_CASES = [pytest.param(label, section, id=f"own-{label}") for label, section in _OWN.items()]
+
+_UNKNOWN_OWN_LABELS = ("solo", "prechorus", "all-in-one-guess", "warp")
+
+_UNMAPPED_PSSI_KINDS = [
+    pytest.param(_MOOD_CODE[mood], kind, mood, id=f"unmapped-m{_MOOD_CODE[mood]}-k{kind}")
+    for mood in (TrackMood.HIGH, TrackMood.MID, TrackMood.LOW)
+    for kind in range(16)
+    if kind not in _PSSI[mood]
+]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -79,3 +114,54 @@ def test_unknown_pssi_kind_maps_to_unknown_never_a_guess() -> None:
     (bad_mood,) = resolve_sections({"phrases": [{"start_s": 0.0, "end_s": 8.0, "kind": 1, "mood": 9}]})
     assert (bad_mood.section, bad_mood.mood) == (LightSection.UNKNOWN, TrackMood.UNKNOWN)
     assert track_mood(None) is TrackMood.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("mood_code", "kind", "expected_word", "expected_section", "expected_mood"),
+    _PSSI_VOCAB_CASES,
+)
+def test_every_documented_pssi_kind_resolves_to_one_known_section_and_mood(
+    mood_code: int,
+    kind: int,
+    expected_word: str,
+    expected_section: LightSection,
+    expected_mood: TrackMood,
+) -> None:
+    """[if] a documented PSSI kind is resolved [then] it has one known section and mood, [else stop]."""
+    phrase = {"start_s": 0.0, "end_s": 8.0, "kind": kind, "mood": mood_code}
+    (span,) = resolve_sections({"phrases": [phrase]})
+    assert span.section is expected_section
+    assert span.mood is expected_mood
+    assert span.raw == expected_word
+    assert span.section is not LightSection.UNKNOWN
+
+
+@pytest.mark.parametrize(("label", "expected_section"), _OWN_LABEL_CASES)
+def test_every_supported_own_section_label_resolves_without_silent_fallthrough(
+    label: str,
+    expected_section: LightSection,
+) -> None:
+    """[if] a supported own-section label is resolved [then] it maps to that section only, [else stop]."""
+    (span,) = resolve_sections({"phrases": [{"start_s": 0.0, "end_s": 8.0, "label": label}]})
+    assert span.section is expected_section
+    assert span.mood is TrackMood.UNKNOWN
+
+
+@pytest.mark.parametrize("label", _UNKNOWN_OWN_LABELS)
+def test_unknown_own_section_label_stays_unknown_never_guessed(label: str) -> None:
+    """[if] an unknown own-section label is resolved [then] section and mood stay unknown, [else stop]."""
+    (span,) = resolve_sections({"phrases": [{"start_s": 0.0, "end_s": 8.0, "label": label}]})
+    assert span.section is LightSection.UNKNOWN
+    assert span.mood is TrackMood.UNKNOWN
+
+
+@pytest.mark.parametrize(("mood_code", "kind", "expected_mood"), _UNMAPPED_PSSI_KINDS)
+def test_unmapped_pssi_kind_stays_unknown_never_guessed(
+    mood_code: int,
+    kind: int,
+    expected_mood: TrackMood,
+) -> None:
+    """[if] an unmapped PSSI kind is resolved [then] section is unknown and mood is not guessed, [else stop]."""
+    (span,) = resolve_sections({"phrases": [{"start_s": 0.0, "end_s": 8.0, "kind": kind, "mood": mood_code}]})
+    assert span.section is LightSection.UNKNOWN
+    assert span.mood is expected_mood

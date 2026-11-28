@@ -1,6 +1,6 @@
 """Structural diff for Pioneer USB exports (``exportLibrary.db`` focus).
 
-This module is the typed successor of ``(private path)``.
+This module is the typed successor of ``private-path-redacted``.
 That script grew organically while we chased the writer-vs-real-export
 divergence for CAT-06; the logic is sound but the outputs were ad-hoc
 markdown strings, which is awkward to consume from pytest or from a
@@ -32,7 +32,7 @@ Here we split the work into three layers:
 
 Plus :func:`diff_pair_cli` — the original ad-hoc markdown report that
 the scratch tool used to emit. Kept working so existing docs
-(``(private path)``) can be regenerated
+(``private-path-redacted``) can be regenerated
 byte-identically; the scratch CLI now delegates to this function.
 
 Why keep both shapes?
@@ -695,7 +695,7 @@ def diff_pair_cli(argv: list[str] | None = None) -> int:
 
     Preserved so ``scripts.scratch.diff_usb_exports`` keeps working for
     humans regenerating pair-wise reports (e.g. the existing
-    ``(private path)``).
+    ``private-path-redacted``).
     """
     ap = argparse.ArgumentParser(
         description="Compare two Pioneer USB export trees (pair-wise)."

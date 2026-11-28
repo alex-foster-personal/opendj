@@ -1,6 +1,6 @@
 """Turning a credential into an owner, for :mod:`apps.sync_hub.enrollment`.
 
-Contract: ``(private path)`` section B. This is the layer that
+Contract: ``private-path-redacted`` section B. This is the layer that
 authenticates; :func:`apps.sync_hub.enrollment.enroll_machine` is the layer
 that writes, and it never sees a credential. Two kinds resolve to the same
 :class:`~apps.sync_hub.enrollment.OwnerIdentity`, which is what lets the dev

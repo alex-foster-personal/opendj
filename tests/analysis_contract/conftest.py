@@ -5,7 +5,7 @@ does ``pytest.importorskip("soundfile")`` at MODULE level, so a venv without
 the analysis extra skips the entire directory and pytest still exits 0 with
 "no tests ran". The fast CI lane also passes ``--ignore=tests/analysis``.
 Either would turn every test below into a check that cannot fail, which is
-exactly what `(private path)` forbids. These tests need no
+exactly what `private-path-redacted` forbids. These tests need no
 audio stack at all -- they are pure dataclass, SQL and selection logic -- so
 they live where they actually run.
 
@@ -24,6 +24,7 @@ import pytest
 from apps.analysis import store as store_mod
 from apps.analysis.lanes import LaneResult
 from apps.analysis.record import AnalysisRecord
+from tests.fixtures.beatgrid_lane_payload import beatgrid_payload
 
 STAMP = datetime(2026, 9, 9, 12, 0, 0, tzinfo=UTC)
 
@@ -33,14 +34,6 @@ STAMP = datetime(2026, 9, 9, 12, 0, 0, tzinfo=UTC)
 DECODE_FINGERPRINT = "sha256:663de53948b9c9d36e558f3db58a301677b498eb67da9637338ea0ba296965e8"
 MODEL_SHA256 = "sha256:227e7b8b1facb2a9684479407fb7869ae9500a22f70f0af9d43d6984edf96ebb"
 
-
-# `own_record`'s duration_s is 300.0. The default grid below ends EXACTLY
-# there -- not past it -- because `beats_within_duration` (Codex P2, PR
-# #1562, round two: the first fix's own grid ran to 310.312s against a
-# 300s record) now refuses a grid that outlives the record. Ending exactly
-# on the boundary, rather than short of it, keeps a tempo change legally
-# placeable at the boundary itself (`at_s == duration_s`).
-_FIXTURE_GRID_SPAN_S = 300.0
 
 # Stand-in beatgrid dependency for key payloads: contract tests validate shape,
 # not staleness against a live canonical beatgrid row.
@@ -53,54 +46,8 @@ _DEPENDS_ON_BEATGRID = {
 }
 
 
-def beatgrid_payload(
-    bpm: float = 128.0,
-    tempo_changes: int = 0,
-    grid_span_s: float = _FIXTURE_GRID_SPAN_S,
-) -> dict[str, Any]:
-    """A beatgrid payload with a real 1-2-3-4 cadence spanning ``[0, grid_span_s]``.
-
-    The next-to-last beat falls out of the regular `interval` cadence; the
-    LAST beat is then pinned to exactly ``grid_span_s`` regardless of where
-    that cadence lands, so the grid never exceeds it (whatever `bpm` is) and
-    a caller can still place a marker on the boundary itself. Pass a
-    `grid_span_s` past `own_record`'s 300.0 to build a grid that
-    deliberately outlives the record, for a test of `beats_within_duration`
-    itself.
-    """
-    interval = 60.0 / bpm
-    beats: list[dict[str, Any]] = []
-    n = 1
-    i = 0
-    while i * interval < grid_span_s:
-        beats.append({"t": round(i * interval, 3), "n": n, "bpm": bpm})
-        n = 1 if n == 4 else n + 1
-        i += 1
-    if beats[-1]["t"] < grid_span_s:
-        # Rounding the regular cadence to 3 decimals can itself land exactly
-        # on grid_span_s (e.g. 299.9996 rounds to 300.0); only append the
-        # boundary beat when that has not already happened, or the two
-        # would tie and fail the strictly-increasing check below.
-        beats.append({"t": grid_span_s, "n": n, "bpm": bpm})
-    # A tempo change is only ever a real one when it sits AT a beat (P2,
-    # PR #1562): the producer, apps.analysis_beatgrid.tempo_change
-    # .detect_tempo_changes, emits every marker at `beats[split]`. Spreading
-    # `tempo_changes` interior beats evenly across the grid (never the first
-    # or last -- the boundary tests exercise those directly) keeps this
-    # fixture a payload the contract actually accepts.
-    marker_indices = [round((i + 1) * (len(beats) - 1) / (tempo_changes + 1)) for i in range(tempo_changes)]
-    return {
-        "beats": beats,
-        "bpm": bpm,
-        "bpm_confidence": 0.93,
-        "octave_reason": "beat interval admits only one octave in 60..200",
-        "first_downbeat_s": 0.0,
-        "tempo_changes": [
-            {"at_s": beats[idx]["t"], "bpm_before": bpm, "bpm_after": bpm * 1.03, "confidence": 0.8}
-            for idx in marker_indices
-        ],
-        "static_grid_untrusted": tempo_changes > 0,
-    }
+# beatgrid_payload lives in tests.fixtures.beatgrid_lane_payload so
+# helpers outside this directory can import the same builder.
 
 
 def key_payload(camelot: str = "8A", segments: int = 1) -> dict[str, Any]:

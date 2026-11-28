@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 606522,
+  "measured_with_pr": 606881,
+  "sha": "27ef5b804b",
+  "date": "Mon 16 Nov 2026",
+  "reason": "branch af--sup16--a11y--12258-hotkeys-tabs grows the other-lazy surface; measured +359 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -9,6 +9,7 @@ import { API_BASE } from '$lib/api/base';
 import type {
 	CaptureRequest,
 	SamplerSlot,
+	SamplerVector,
 	SetMeta,
 	SlotSettings,
 	SlotSort,
@@ -37,6 +38,8 @@ export interface SlotPatch {
 	name?: string | null;
 	description?: string;
 	settings?: SlotSettings;
+	/** saves the slot's vector; null clears it back to the original */
+	vector?: SamplerVector | null;
 }
 
 /** PUT /sets/{id} body (sampler_models.SetPut). */
@@ -55,6 +58,49 @@ export class SamplerApiError extends Error {
 	) {
 		super(`sampler ${what} failed: HTTP ${status} ${body.slice(0, 200)}`);
 	}
+}
+
+/** 404 codes the clip routes and the deck audio resolver (rb_vendor.resolve_playable_audio) send. */
+const AUDIO_MISSING_CODES = new Set([
+	'AUDIO_NOT_FOUND',
+	'AUDIO_FILE_MISSING',
+	'AUDIO_NOT_ON_THIS_MACHINE',
+	'CLOUD_ASSET_UNAVAILABLE'
+]);
+
+/** The `detail.code` of a FastAPI error body, or null when the body has none. */
+function _errorCode(body: string): string | null {
+	try {
+		const code = (JSON.parse(body) as { detail?: { code?: unknown } } | null)?.detail?.code;
+		return typeof code === 'string' ? code : null;
+	} catch {
+		return null; // a non-JSON body (a proxy page, an empty 502) has no code
+	}
+}
+
+/**
+ * One plain sentence for a failed sampler action on `track` (its title, or its id when untitled):
+ * no raw body, internal code or file path. `verb` is what failed, e.g. 'play' or 'preview'.
+ */
+export function samplerFailureText(verb: string, track: string, err: unknown): string {
+	const name = `"${track}"`;
+	if (!(err instanceof SamplerApiError)) {
+		const why = err instanceof Error ? err.message : String(err);
+		return `Could not ${verb} ${name}: ${why}`;
+	}
+	const code = _errorCode(err.body);
+	if (err.status === 404 && code !== null && AUDIO_MISSING_CODES.has(code))
+		return `Could not ${verb} ${name}: its audio file is not on this machine.`;
+	if (err.status === 404 && code === 'TRACK_NOT_FOUND')
+		return `Could not ${verb} ${name}: the track is not in the library on this machine.`;
+	if (err.status === 404 && code === 'STEMS_NOT_READY')
+		return `Could not ${verb} ${name}: the track has no stems yet.`;
+	if (err.status === 409 && code === 'TRACK_OFFLOADED')
+		return `Could not ${verb} ${name}: the track is offloaded to the cloud.`;
+	if (err.status === 503 && code === 'CLOUD_HYDRATING')
+		return `Could not ${verb} ${name}: its audio is still downloading, try again shortly.`;
+	if (err.status === 404) return `Could not ${verb} ${name}: the engine could not find it.`;
+	return `Could not ${verb} ${name}: the engine answered with an error (HTTP ${err.status}).`;
 }
 
 async function _send<T>(
@@ -120,6 +166,13 @@ export function postSamplerCapture(
 /** DELETE /slots/{id}: remove a capture (204); a cue slot is 409 NOT_A_CAPTURE. */
 export async function deleteSamplerSlot(slotId: string, fetchFn: FetchFn = fetch): Promise<void> {
 	await _send<unknown>(fetchFn, 'delete slot', slotPath(slotId), { method: 'DELETE' });
+}
+
+/** DELETE /sets/{id}: remove a stored set (204); an unknown id is 404 SET_NOT_FOUND. */
+export async function deleteSamplerSet(id: string, fetchFn: FetchFn = fetch): Promise<void> {
+	await _send<unknown>(fetchFn, 'delete set', `/sets/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
 }
 
 /** GET /sets answers `{ sets: [...] }` (sampler.py list_sets), not a bare array. */

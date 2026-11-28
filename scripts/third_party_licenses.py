@@ -28,7 +28,7 @@ WHERE EACH ECOSYSTEM'S INVENTORY COMES FROM (the shipped artifact, not the decla
 
 Industry-standard equivalents (pip-licenses, license-checker, cargo-about) were considered; this stays
 one stdlib-only module because the build already stages every ecosystem and a second tool per ecosystem
-would be three more things to pin. See (private path).
+would be three more things to pin. See private-path-redacted.
 
 Requirements:
 

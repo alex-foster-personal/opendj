@@ -64,7 +64,9 @@ function _referencePitch(ref: WaveZoomRef): number {
  * rather than painting a synthetic window. */
 function _referenceDurationMs(ref: WaveZoomRef): number {
 	if (ref.durationMs === null || !Number.isFinite(ref.durationMs) || ref.durationMs <= 0) {
-		throw new RangeError(`wave zoom: reference duration must be finite and > 0, got ${ref.durationMs}`);
+		throw new RangeError(
+			`wave zoom: reference duration must be finite and > 0, got ${ref.durationMs}`
+		);
 	}
 	return ref.durationMs;
 }
@@ -105,7 +107,11 @@ function _smoothstep(u: number): number {
  * window passes half the reference track, then a smoothstep glide to the
  * reference's own place in its track, reached when the window fits the whole
  * track. Every deck uses the same fraction, so beats still line up. */
-export function wavePlayheadFrac(mode: WavePlayheadMode, windowS: number, ref: WaveZoomRef | null): number {
+export function wavePlayheadFrac(
+	mode: WavePlayheadMode,
+	windowS: number,
+	ref: WaveZoomRef | null
+): number {
 	if (mode === 'center' || ref === null) return 0.5;
 	const durationMs = _referenceDurationMs(ref);
 	const durS = durationMs / 1000 / _referencePitch(ref);
@@ -129,7 +135,11 @@ function _easeOutCubic(t: number): number {
 }
 
 /** Whether the step animation is still running at nowMs. */
-export function waveZoomAnimating(anim: WaveZoomAnim | null, nowMs: number, durationMs = WAVE_ZOOM_ANIM_MS): boolean {
+export function waveZoomAnimating(
+	anim: WaveZoomAnim | null,
+	nowMs: number,
+	durationMs = WAVE_ZOOM_ANIM_MS
+): boolean {
 	return anim !== null && anim.from !== anim.to && nowMs - anim.startMs < durationMs;
 }
 
@@ -143,7 +153,10 @@ export function waveZoomAnimFromS(anim: WaveZoomAnim, ref: WaveZoomRef | null): 
  * before timeS, the first beat's before the grid starts. Null only when the grid
  * is empty, so the caller falls back to the track's BPM. A beat with a
  * non-finite or non-positive bpm is corrupt grid data and throws. */
-export function beatgridTempoAt(beats: readonly { t: number; bpm: number }[], timeS: number): number | null {
+export function beatgridTempoAt(
+	beats: readonly { t: number; bpm: number }[],
+	timeS: number
+): number | null {
 	if (beats.length === 0) return null;
 	let low = 0;
 	let high = beats.length - 1;
@@ -168,12 +181,33 @@ export function beatgridVariesTempo(beats: readonly { t: number; bpm: number }[]
 	return beats.some((beat) => Math.abs(beat.bpm - first) > 0.01);
 }
 
+/** Whether every row should keep repainting while the reference plays a grid whose
+ * local tempo can change (WAVEZOOM-15075). A stopped reference or a constant grid
+ * costs no extra per-frame overlay work. */
+export function waveZoomRefTempoLive(
+	refPlaying: boolean,
+	beats: readonly { t: number; bpm: number }[] | null
+): boolean {
+	return refPlaying && beatgridVariesTempo(beats);
+}
+
+/** Whether lyric lanes, stem rows and stopped followers bump `zoomFrame` this frame,
+ * so their `windowS` tracks a live reference window without waiting on transport. */
+export function waveZoomOverlayFrameTick(
+	zoomAnimActive: boolean,
+	elasticFollowing: boolean,
+	refMoving: boolean,
+	refTempoLive: boolean
+): boolean {
+	return zoomAnimActive || elasticFollowing || refMoving || refTempoLive;
+}
+
 /** The reference deck at a position: its bar tempo is the local tempo of the
  * beats its row paints there (`beats`), falling back to the reference's track BPM. */
 export function waveZoomRefAt(
 	ref: WaveZoomDeck,
 	positionMs: number,
-	beats: readonly { t: number; bpm: number }[] | null,
+	beats: readonly { t: number; bpm: number }[] | null
 ): WaveZoomRef {
 	const gridBpm = beats === null ? null : beatgridTempoAt(beats, positionMs / 1000);
 	return { ...ref, positionMs, bpm: gridBpm ?? ref.bpm };
@@ -190,9 +224,18 @@ export function setWaveZoomGlide(deckId: DeckId, anim: WaveZoomAnim, durationMs:
 
 /** The window the shared playhead is placed from: the deck's glide to `step`
  * while it animates, else the live window of `step`. */
-export function waveZoomSharedWindowS(deckId: DeckId, step: WaveZoom, ref: WaveZoomRef | null, nowMs: number): number {
+export function waveZoomSharedWindowS(
+	deckId: DeckId,
+	step: WaveZoom,
+	ref: WaveZoomRef | null,
+	nowMs: number
+): number {
 	const glide = _glides.get(deckId);
-	if (glide !== undefined && glide.anim.to === step && waveZoomAnimating(glide.anim, nowMs, glide.durationMs)) {
+	if (
+		glide !== undefined &&
+		glide.anim.to === step &&
+		waveZoomAnimating(glide.anim, nowMs, glide.durationMs)
+	) {
 		return waveZoomAnimatedWindowS(glide.anim, ref, nowMs, glide.durationMs);
 	}
 	return waveZoomWindowS(step, ref);
@@ -218,7 +261,11 @@ export function waveZoomAnimatedWindowS(
 /** A wheel event's vertical delta in pixels. Line mode (1) is about 40 px a line
  * and page mode (2) is one whole canvas height, so a page-mode notch of 1 still
  * counts as a step. Pixel mode (0) passes through. */
-export function waveZoomWheelDeltaPx(deltaY: number, deltaMode: number, pageHeightPx: number): number {
+export function waveZoomWheelDeltaPx(
+	deltaY: number,
+	deltaMode: number,
+	pageHeightPx: number
+): number {
 	if (deltaMode === 1) return deltaY * 40;
 	if (deltaMode === 2) return deltaY * pageHeightPx;
 	return deltaY;

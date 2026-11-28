@@ -213,12 +213,13 @@ describe('right-click "Pair these 2 tracks"', () => {
 	const item = (count, ctx = TRACK_CTX, rows = count) =>
 		registry.menuFor({ kind: 'track', count, rows }, ctx).find((i) => i.id === 'pair');
 
-	it('is enabled for exactly 2 rows and names the POST route', () => {
+	it('is enabled for exactly 2 rows with a friendly title and the pair command', () => {
 		const it2 = item(2);
 		assert.ok(it2, 'pair item must exist for a two-row selection');
 		assert.equal(it2.label, 'Pair these 2 tracks');
 		assert.equal(it2.enabled, true);
-		assert.match(it2.title, /POST \/api\/v1\/pairings/);
+		assert.equal(it2.title, 'Pair these 2 tracks');
+		assert.equal(it2.command, 'track.pair');
 	});
 
 	it('is hidden for one row, disabled with a reason for three, hidden on a stick', () => {

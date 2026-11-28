@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 538593,
+  "measured_with_pr": 539198,
+  "sha": "4bda2619a1",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR 16564 adds the master click track to every deck waveform row: master-clock.ts (the one beat, bar and phrase clock rows and queued control moves share) and the phrase pass in the row painter, on the performance surface because WaveRow paints there. Measured +605 B gzip by the CI bundle gate at 4bda2619a1, ceiled to KiB.",
+  "payback": "none planned; queued control moves reuse this clock instead of adding their own beat maths"
+}

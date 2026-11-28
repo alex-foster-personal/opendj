@@ -1,5 +1,6 @@
-// requirement: TRYER-14
+// requirement: TRYER-14 TRYER-15
 // tryer-model.ts createAuditioner: a new job never resumes or hears the previous job's audio.
+// tryer-model.ts useBestTarget: Use best follows server job.best for mixed ineligible candidates.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 
@@ -45,6 +46,82 @@ function auditionRig(playResult = () => Promise.resolve()) {
 	);
 	return { auditioner, made, ended, failures };
 }
+
+function candidate(id, score, vetoes = [], unknown = {}, opts = {}) {
+	const refused = opts.refused ?? null;
+	const rank_group =
+		opts.rank_group ?? (refused ? 'refused' : unknown.alignment ? 'alignment unknown' : 'measured');
+	return {
+		id,
+		plan: {},
+		plan_sha256: `sha-${id}`,
+		style: 'blend',
+		bars: 16,
+		metrics: {},
+		factors: {},
+		vetoes,
+		measured: { k: 5, n: 7 },
+		unknown,
+		score: refused ? null : score,
+		scorer_version: '0.1.0',
+		render_ms: refused ? null : 10,
+		score_ms: refused ? null : 2,
+		refused,
+		rank_group,
+		render_url: `/api/v1/dj/try/j/candidates/${id}/audio`
+	};
+}
+
+function jobShell(candidates, best, best_reason = '') {
+	return {
+		job_id: 'j',
+		etag: '"try-j-r0"',
+		out: 'o',
+		in: 'i',
+		n: candidates.length,
+		context_bars: 4,
+		scorer_version: '0.1.0',
+		created_at: '2026-10-27T14:00:00+00:00',
+		candidates,
+		best,
+		best_reason,
+		pick: null
+	};
+}
+
+test('[if] the top-looking card is refused or unknown [then] Use best is the server best M not R or U, [else stop].', () => {
+	const R = candidate('R', null, [], {}, { refused: 'renderer timeout' });
+	const U = candidate('U', 0.95, [], { alignment: 'too few beats' });
+	const M = candidate('M', 0.4);
+	const job = jobShell([R, U, M], 'M');
+	assert.equal(model.useBestTarget(job), 'M', 'client must not promote refused R or unknown U');
+	assert.equal(M.score < U.score, true, 'fixture: U would win a local sort but is ineligible');
+	assert.equal(model.useBestTarget({ ...job, pick: { picked_candidate_id: 'M' } }), null);
+});
+
+test('[if] every candidate has unknown alignment [then] Use best is null like the server, [else stop].', () => {
+	const job = jobShell(
+		[
+			candidate('U1', 0.8, [], { alignment: 'too few beats' }),
+			candidate('U2', 0.9, [], { alignment: 'grid gap' })
+		],
+		null,
+		'no measured scored unvetoed candidate'
+	);
+	assert.equal(model.useBestTarget(job), null);
+});
+
+test('[if] one measured unvetoed candidate exists [then] Use best is that server id, [else stop].', () => {
+	const job = jobShell(
+		[
+			candidate('V', 0.99, [{ name: 'kick_flam_ms', value: 18, threshold: 10 }]),
+			candidate('R', null, [], {}, { refused: 'no audio' }),
+			candidate('E', 0.55)
+		],
+		'E'
+	);
+	assert.equal(model.useBestTarget(job), 'E');
+});
 
 test('[if] a new render starts while an old candidate is playing [then] the new job starts at 0 and old events are ignored, [else stop].', () => {
 	const { auditioner, made, ended } = auditionRig();
@@ -104,4 +181,52 @@ test('[if] a new job reuses candidate id c1 [then] position and failures follow 
 		['c1'],
 		"control: the new c1's own error is reported"
 	);
+});
+
+test('[if] Enter targets a focused Pick button [then] panel shortcuts yield, [else stop].', () => {
+	const pickButton = { tagName: 'BUTTON', isContentEditable: false };
+	assert.equal(model.shortcutsYieldTo(pickButton), true);
+	assert.equal(model.resolveTryerAction('Enter', pickButton), null);
+	assert.deepEqual(model.keyAction('Enter'), { kind: 'pick' });
+});
+
+test('[if] Space targets editable content [then] panel shortcuts yield, [else stop].', () => {
+	const editable = { tagName: 'DIV', isContentEditable: true };
+	assert.equal(model.shortcutsYieldTo(editable), true);
+	assert.equal(model.resolveTryerAction(' ', editable), null);
+});
+
+test('[if] X is pressed with no focused control [then] swap is still routed, [else stop].', () => {
+	assert.equal(model.shortcutsYieldTo(null), false);
+	assert.deepEqual(model.resolveTryerAction('X', null), { kind: 'swap' });
+	assert.deepEqual(model.resolveTryerAction('x', null), { kind: 'swap' });
+});
+
+test('[if] focus is on a control or editable element [then] all panel shortcuts yield, [else stop].', () => {
+	for (const tag of ['BUTTON', 'A', 'INPUT', 'TEXTAREA', 'SELECT']) {
+		assert.equal(model.shortcutsYieldTo({ tagName: tag, isContentEditable: false }), true, tag);
+		for (const key of ['Enter', ' ', 'X'])
+			assert.equal(
+				model.resolveTryerAction(key, { tagName: tag, isContentEditable: false }),
+				null,
+				tag
+			);
+	}
+	const editable = { tagName: 'DIV', isContentEditable: true };
+	assert.equal(model.shortcutsYieldTo(editable), true, 'editable');
+	for (const key of ['Enter', ' ', 'X'])
+		assert.equal(model.resolveTryerAction(key, editable), null, key);
+});
+
+test('[if] focus is on inert content or absent [then] panel shortcuts resolve, [else stop].', () => {
+	const inert = { tagName: 'DIV', isContentEditable: false };
+	assert.equal(model.shortcutsYieldTo(inert), false, 'control: the page body keeps the shortcuts');
+	assert.equal(model.shortcutsYieldTo(null), false);
+	for (const target of [inert, null]) {
+		assert.deepEqual(model.resolveTryerAction('Enter', target), { kind: 'pick' });
+		assert.deepEqual(model.resolveTryerAction(' ', target), { kind: 'toggle' });
+		assert.deepEqual(model.resolveTryerAction('X', target), { kind: 'swap' });
+		assert.deepEqual(model.resolveTryerAction('x', target), { kind: 'swap' });
+		assert.equal(model.resolveTryerAction('?', target), null);
+	}
 });

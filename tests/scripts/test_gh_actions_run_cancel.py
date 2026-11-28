@@ -45,7 +45,7 @@ def test_append_cancel_log_uses_unix_newlines(tmp_path: Path) -> None:
         reason="manual-e2e",
         actor="tester",
         workflow="E2E",
-        repo="private_owner/music-dj-tools",
+        repo="maintainer/music-dj-tools",
         log_path=log,
     )
     assert b"\r" not in log.read_bytes()
@@ -59,7 +59,7 @@ def test_append_cancel_log_writes_a_structured_line(tmp_path: Path) -> None:
         reason="manual-e2e",
         actor="tester",
         workflow="E2E",
-        repo="private_owner/music-dj-tools",
+        repo="maintainer/music-dj-tools",
         log_path=log,
     )
     text = log.read_text(encoding="utf-8")
@@ -132,7 +132,7 @@ _SELF_CANCEL_GH = textwrap.dedent(
         "api",
         "--method",
         "POST",
-        "repos/private_owner/music-dj-tools/actions/runs/9/cancel",
+        "repos/maintainer/music-dj-tools/actions/runs/9/cancel",
     ]
 
     if sys.argv[1:] != _EXPECTED:
@@ -188,7 +188,7 @@ def test_cancel_run_publishes_github_notice_before_post(tmp_path: Path) -> None:
     assert "outcome=cancel_requested" in audit
     assert "outcome=cancelled" not in audit
     assert gh_log.read_text(encoding="utf-8").strip() == (
-        "api --method POST repos/private_owner/music-dj-tools/actions/runs/9/cancel"
+        "api --method POST repos/maintainer/music-dj-tools/actions/runs/9/cancel"
     )
 
 

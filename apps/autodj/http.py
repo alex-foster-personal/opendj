@@ -2,7 +2,7 @@
 
 Delivery layers call :func:`build_service` and hold the result as the contract's
 :class:`~apps.autodj.contract.service.AutoDjService` Protocol; the planner names a delivery layer
-drives directly are re-exported here too (the stopgap (private path) owes).
+drives directly are re-exported here too (the stopgap private-path-redacted owes).
 
 Standard library at import time, because the schema-drift gate imports this module for the
 try-picks DDL entry point and may pull in no third-party package (scripts/quality_gate.py runs it
@@ -22,14 +22,18 @@ from apps.autodj.try_picks import TRY_PICKS_SCHEMA_SOURCE
 if TYPE_CHECKING:
     from apps.autodj.composition import (
         ANCHOR_LEAD_BARS,
+        BEATS_PER_BAR,
         RENDER_SAMPLE_RATE,
         ROLES,
         ClosedMix,
         Decision,
         MirrorError,
+        MixScript,
+        MixScriptError,
         MixWindow,
         PairNotFound,
         PairTransition,
+        Performer,
         PlanError,
         ProfileError,
         RenderPlanError,
@@ -68,6 +72,7 @@ if TYPE_CHECKING:
         next_transition,
         on_decks,
         parse_intent,
+        parse_mix_script,
         parse_plan,
         parse_set,
         plan_set,
@@ -89,6 +94,7 @@ if TYPE_CHECKING:
         set_verdict,
         simplify,
         snap_to_downbeat,
+        start_values_from_mirror,
         validate_plan,
         window_at,
         with_in_track,
@@ -96,15 +102,19 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ANCHOR_LEAD_BARS",
+    "BEATS_PER_BAR",
     "RENDER_SAMPLE_RATE",
     "ROLES",
     "TRY_PICKS_SCHEMA_SOURCE",
     "ClosedMix",
     "Decision",
     "MirrorError",
+    "MixScript",
+    "MixScriptError",
     "MixWindow",
     "PairNotFound",
     "PairTransition",
+    "Performer",
     "PlanError",
     "ProfileError",
     "RenderPlanError",
@@ -143,6 +153,7 @@ __all__ = [
     "next_transition",
     "on_decks",
     "parse_intent",
+    "parse_mix_script",
     "parse_plan",
     "parse_set",
     "plan_set",
@@ -164,6 +175,7 @@ __all__ = [
     "set_verdict",
     "simplify",
     "snap_to_downbeat",
+    "start_values_from_mirror",
     "try_picks",
     "validate_plan",
     "window_at",

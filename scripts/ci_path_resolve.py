@@ -3,6 +3,11 @@
 Callers use either :func:`resolve_on_path`, which raises ``SystemExit`` with the
 ``[ERROR] ...`` sentence CI gates expect, or :func:`require_on_path` with a
 caller-supplied exception type and message (git/pnpm wrappers in scripts).
+
+:func:`require_on_path` is the stdlib twin of ``apps.shared.program_path``. The
+twin stays because ``ci_cmdk_pick_race_gate.py`` and ``ci_cmdk_preview_cue_gate.py``
+run as bare file paths and import this module as a sibling, so it cannot import
+``apps``; it can go once those gates run as ``python -m scripts.<gate>``.
 """
 
 from __future__ import annotations

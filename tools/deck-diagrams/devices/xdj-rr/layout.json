@@ -1,0 +1,1904 @@
+{
+  "device": "XDJ-RR",
+  "vendor": "Pioneer DJ / AlphaTheta",
+  "plate": {
+    "image": "source/plate-top.png",
+    "width": 1125,
+    "height": 713
+  },
+  "layers": [
+    "base",
+    "shift"
+  ],
+  "out_of_scope": [
+    "3-3 CROSS FADER ASSIGN: front-edge switch not visible in the page-1 top-panel plate; MIDI input retained without a target over its printed callout.",
+    "3-11 MIC LEVEL, 3-12 MIC EQ HI, 3-13 MIC EQ LOW, 3-14 MIC SWITCH: crossed-out MIDI columns, hardware-only.",
+    "3-16 CH LEVEL METER: MIDI OUT CC2 on deck channels 1-4, no input.",
+    "Main screen, master meter, unlisted screen/source/USB/record controls and connectors: no documented MIDI input.",
+    "Physical SHIFT keys: no standalone input row; layer exposed by HTML toolbar.",
+    "Channel-12 LOAD illumination: MIDI OUT only.",
+    "PC control and mixer modes: menu sequences, retained as untagged MIDI rows without physical targets."
+  ],
+  "controls": [
+    {
+      "id": "xdj-rr-left-jog",
+      "fig": "1-1",
+      "label": "LEFT JOG",
+      "kind": "jog",
+      "x": 10.756,
+      "y": 40.813,
+      "w": 21.689,
+      "h": 34.222,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "jog_platter_rotate",
+        "type": "cc",
+        "ch": 1,
+        "code": 34,
+        "shift_name": "jog_platter_rotate_shift"
+      },
+      "notes": "[1-1] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-tempo",
+      "fig": "1-2",
+      "label": "LEFT TEMPO",
+      "kind": "fader",
+      "x": 33.6,
+      "y": 71.529,
+      "w": 3.022,
+      "h": 15.849,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "tempo_msb",
+        "type": "cc",
+        "ch": 1,
+        "code": 0,
+        "shift_name": null
+      },
+      "notes": "[1-2] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-master-tempo",
+      "fig": "1-3",
+      "label": "LEFT MASTER TEMPO",
+      "kind": "button",
+      "x": 34.222,
+      "y": 65.919,
+      "w": 1.6,
+      "h": 2.384,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "master_tempo",
+        "type": "note",
+        "ch": 1,
+        "code": 17,
+        "shift_name": null
+      },
+      "notes": "[1-3] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-tempo-range",
+      "fig": "1-4",
+      "label": "LEFT TEMPO RANGE",
+      "kind": "button",
+      "x": 34.222,
+      "y": 60.168,
+      "w": 1.6,
+      "h": 2.384,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "tempo_range",
+        "type": "note",
+        "ch": 1,
+        "code": 16,
+        "shift_name": null
+      },
+      "notes": "[1-4] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-sync",
+      "fig": "1-5",
+      "label": "LEFT SYNC",
+      "kind": "button",
+      "x": 32.711,
+      "y": 49.229,
+      "w": 2.311,
+      "h": 3.506,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "sync",
+        "type": "note",
+        "ch": 1,
+        "code": 31,
+        "shift_name": null
+      },
+      "notes": "[1-5] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-master",
+      "fig": "1-6",
+      "label": "LEFT MASTER",
+      "kind": "button",
+      "x": 35.289,
+      "y": 49.229,
+      "w": 2.311,
+      "h": 3.506,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "master",
+        "type": "note",
+        "ch": 1,
+        "code": 30,
+        "shift_name": null
+      },
+      "notes": "[1-6] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-jog-mode",
+      "fig": "1-7",
+      "label": "LEFT JOG MODE",
+      "kind": "button",
+      "x": 33.6,
+      "y": 42.496,
+      "w": 3.022,
+      "h": 3.226,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "jog_mode",
+        "type": "note",
+        "ch": 1,
+        "code": 18,
+        "shift_name": null
+      },
+      "notes": "[1-7] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-track-search-fwd",
+      "fig": "1-8",
+      "label": "LEFT TRACK SEARCH FWD",
+      "kind": "button",
+      "x": 8.089,
+      "y": 53.857,
+      "w": 2.044,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "track_search_fwd",
+        "type": "note",
+        "ch": 1,
+        "code": 4,
+        "shift_name": null
+      },
+      "notes": "[1-8] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-track-search-rev",
+      "fig": "1-8",
+      "label": "LEFT TRACK SEARCH REV",
+      "kind": "button",
+      "x": 5.6,
+      "y": 53.857,
+      "w": 2.044,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "track_search_rev",
+        "type": "note",
+        "ch": 1,
+        "code": 5,
+        "shift_name": null
+      },
+      "notes": "[1-8] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-search-fwd",
+      "fig": "1-9",
+      "label": "LEFT SEARCH FWD",
+      "kind": "button",
+      "x": 8.089,
+      "y": 59.607,
+      "w": 2.044,
+      "h": 3.226,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "search_fwd",
+        "type": "note",
+        "ch": 1,
+        "code": 2,
+        "shift_name": null
+      },
+      "notes": "[1-9] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-search-rev",
+      "fig": "1-9",
+      "label": "LEFT SEARCH REV",
+      "kind": "button",
+      "x": 5.6,
+      "y": 59.607,
+      "w": 2.044,
+      "h": 3.226,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "search_rev",
+        "type": "note",
+        "ch": 1,
+        "code": 3,
+        "shift_name": null
+      },
+      "notes": "[1-9] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-loop-in",
+      "fig": "1-10",
+      "label": "LEFT LOOP IN",
+      "kind": "button",
+      "x": 6.667,
+      "y": 35.203,
+      "w": 2.489,
+      "h": 3.787,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "loop_in",
+        "type": "note",
+        "ch": 1,
+        "code": 6,
+        "shift_name": null
+      },
+      "notes": "[1-10] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-loop-out",
+      "fig": "1-11",
+      "label": "LEFT LOOP OUT",
+      "kind": "button",
+      "x": 10.489,
+      "y": 35.203,
+      "w": 2.489,
+      "h": 3.787,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "loop_out",
+        "type": "note",
+        "ch": 1,
+        "code": 7,
+        "shift_name": null
+      },
+      "notes": "[1-11] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-reloop-exit",
+      "fig": "1-12",
+      "label": "LEFT RELOOP EXIT",
+      "kind": "button",
+      "x": 15.556,
+      "y": 35.344,
+      "w": 1.689,
+      "h": 2.805,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "reloop_exit",
+        "type": "note",
+        "ch": 1,
+        "code": 8,
+        "shift_name": null
+      },
+      "notes": "[1-12] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-cue-loop-next",
+      "fig": "1-13",
+      "label": "LEFT CUE LOOP NEXT",
+      "kind": "button",
+      "x": 24.8,
+      "y": 35.905,
+      "w": 1.511,
+      "h": 2.525,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_next",
+        "type": "note",
+        "ch": 1,
+        "code": 11,
+        "shift_name": null
+      },
+      "notes": "[1-13] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-cue-loop-prev",
+      "fig": "1-14",
+      "label": "LEFT CUE LOOP PREV",
+      "kind": "button",
+      "x": 27.733,
+      "y": 35.905,
+      "w": 1.511,
+      "h": 2.525,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_prev",
+        "type": "note",
+        "ch": 1,
+        "code": 12,
+        "shift_name": null
+      },
+      "notes": "[1-14] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-cue-loop-delete",
+      "fig": "1-15",
+      "label": "LEFT CUE LOOP DELETE",
+      "kind": "button",
+      "x": 31.2,
+      "y": 35.624,
+      "w": 1.867,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_delete",
+        "type": "note",
+        "ch": 1,
+        "code": 13,
+        "shift_name": null
+      },
+      "notes": "[1-15] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-cue-loop-memory",
+      "fig": "1-16",
+      "label": "LEFT CUE LOOP MEMORY",
+      "kind": "button",
+      "x": 34.222,
+      "y": 35.624,
+      "w": 1.956,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_memory",
+        "type": "note",
+        "ch": 1,
+        "code": 10,
+        "shift_name": null
+      },
+      "notes": "[1-16] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-play-pause",
+      "fig": "1-17",
+      "label": "LEFT PLAY PAUSE",
+      "kind": "button",
+      "x": 6.133,
+      "y": 82.188,
+      "w": 4.533,
+      "h": 7.153,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "play_pause",
+        "type": "note",
+        "ch": 1,
+        "code": 0,
+        "shift_name": null
+      },
+      "notes": "[1-17] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-cue",
+      "fig": "1-18",
+      "label": "LEFT CUE",
+      "kind": "button",
+      "x": 6.133,
+      "y": 73.212,
+      "w": 4.533,
+      "h": 7.153,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue",
+        "type": "note",
+        "ch": 1,
+        "code": 1,
+        "shift_name": null
+      },
+      "notes": "[1-18] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-left-load",
+      "fig": "1-19",
+      "label": "LEFT LOAD",
+      "kind": "button",
+      "x": 63.733,
+      "y": 27.069,
+      "w": 2.222,
+      "h": 2.244,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "load",
+        "type": "note",
+        "ch": 1,
+        "code": 81,
+        "shift_name": null
+      },
+      "notes": "[1-19] Physical left side; logical deck 1."
+    },
+    {
+      "id": "xdj-rr-right-jog",
+      "fig": "1-1",
+      "label": "RIGHT JOG",
+      "kind": "jog",
+      "x": 69.511,
+      "y": 40.813,
+      "w": 21.689,
+      "h": 34.222,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "jog_platter_rotate",
+        "type": "cc",
+        "ch": 2,
+        "code": 34,
+        "shift_name": "jog_platter_rotate_shift"
+      },
+      "notes": "[1-1] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-tempo",
+      "fig": "1-2",
+      "label": "RIGHT TEMPO",
+      "kind": "fader",
+      "x": 92.356,
+      "y": 71.529,
+      "w": 3.022,
+      "h": 15.849,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "tempo_msb",
+        "type": "cc",
+        "ch": 2,
+        "code": 0,
+        "shift_name": null
+      },
+      "notes": "[1-2] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-master-tempo",
+      "fig": "1-3",
+      "label": "RIGHT MASTER TEMPO",
+      "kind": "button",
+      "x": 93.067,
+      "y": 65.919,
+      "w": 1.6,
+      "h": 2.384,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "master_tempo",
+        "type": "note",
+        "ch": 2,
+        "code": 17,
+        "shift_name": null
+      },
+      "notes": "[1-3] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-tempo-range",
+      "fig": "1-4",
+      "label": "RIGHT TEMPO RANGE",
+      "kind": "button",
+      "x": 93.067,
+      "y": 60.168,
+      "w": 1.6,
+      "h": 2.384,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "tempo_range",
+        "type": "note",
+        "ch": 2,
+        "code": 16,
+        "shift_name": null
+      },
+      "notes": "[1-4] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-sync",
+      "fig": "1-5",
+      "label": "RIGHT SYNC",
+      "kind": "button",
+      "x": 91.556,
+      "y": 49.229,
+      "w": 2.311,
+      "h": 3.506,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "sync",
+        "type": "note",
+        "ch": 2,
+        "code": 31,
+        "shift_name": null
+      },
+      "notes": "[1-5] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-master",
+      "fig": "1-6",
+      "label": "RIGHT MASTER",
+      "kind": "button",
+      "x": 94.133,
+      "y": 49.229,
+      "w": 2.311,
+      "h": 3.506,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "master",
+        "type": "note",
+        "ch": 2,
+        "code": 30,
+        "shift_name": null
+      },
+      "notes": "[1-6] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-jog-mode",
+      "fig": "1-7",
+      "label": "RIGHT JOG MODE",
+      "kind": "button",
+      "x": 92.444,
+      "y": 42.496,
+      "w": 3.022,
+      "h": 3.226,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "jog_mode",
+        "type": "note",
+        "ch": 2,
+        "code": 18,
+        "shift_name": null
+      },
+      "notes": "[1-7] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-track-search-fwd",
+      "fig": "1-8",
+      "label": "RIGHT TRACK SEARCH FWD",
+      "kind": "button",
+      "x": 66.844,
+      "y": 53.857,
+      "w": 2.044,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "track_search_fwd",
+        "type": "note",
+        "ch": 2,
+        "code": 4,
+        "shift_name": null
+      },
+      "notes": "[1-8] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-track-search-rev",
+      "fig": "1-8",
+      "label": "RIGHT TRACK SEARCH REV",
+      "kind": "button",
+      "x": 64.444,
+      "y": 53.857,
+      "w": 2.044,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "track_search_rev",
+        "type": "note",
+        "ch": 2,
+        "code": 5,
+        "shift_name": null
+      },
+      "notes": "[1-8] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-search-fwd",
+      "fig": "1-9",
+      "label": "RIGHT SEARCH FWD",
+      "kind": "button",
+      "x": 66.844,
+      "y": 59.607,
+      "w": 2.044,
+      "h": 3.226,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "search_fwd",
+        "type": "note",
+        "ch": 2,
+        "code": 2,
+        "shift_name": null
+      },
+      "notes": "[1-9] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-search-rev",
+      "fig": "1-9",
+      "label": "RIGHT SEARCH REV",
+      "kind": "button",
+      "x": 64.444,
+      "y": 59.607,
+      "w": 2.044,
+      "h": 3.226,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "search_rev",
+        "type": "note",
+        "ch": 2,
+        "code": 3,
+        "shift_name": null
+      },
+      "notes": "[1-9] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-loop-in",
+      "fig": "1-10",
+      "label": "RIGHT LOOP IN",
+      "kind": "button",
+      "x": 65.511,
+      "y": 35.203,
+      "w": 2.489,
+      "h": 3.787,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "loop_in",
+        "type": "note",
+        "ch": 2,
+        "code": 6,
+        "shift_name": null
+      },
+      "notes": "[1-10] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-loop-out",
+      "fig": "1-11",
+      "label": "RIGHT LOOP OUT",
+      "kind": "button",
+      "x": 69.333,
+      "y": 35.203,
+      "w": 2.489,
+      "h": 3.787,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "loop_out",
+        "type": "note",
+        "ch": 2,
+        "code": 7,
+        "shift_name": null
+      },
+      "notes": "[1-11] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-reloop-exit",
+      "fig": "1-12",
+      "label": "RIGHT RELOOP EXIT",
+      "kind": "button",
+      "x": 74.4,
+      "y": 35.344,
+      "w": 1.689,
+      "h": 2.805,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "reloop_exit",
+        "type": "note",
+        "ch": 2,
+        "code": 8,
+        "shift_name": null
+      },
+      "notes": "[1-12] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-cue-loop-next",
+      "fig": "1-13",
+      "label": "RIGHT CUE LOOP NEXT",
+      "kind": "button",
+      "x": 83.556,
+      "y": 35.905,
+      "w": 1.511,
+      "h": 2.525,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_next",
+        "type": "note",
+        "ch": 2,
+        "code": 11,
+        "shift_name": null
+      },
+      "notes": "[1-13] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-cue-loop-prev",
+      "fig": "1-14",
+      "label": "RIGHT CUE LOOP PREV",
+      "kind": "button",
+      "x": 86.578,
+      "y": 35.905,
+      "w": 1.511,
+      "h": 2.525,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_prev",
+        "type": "note",
+        "ch": 2,
+        "code": 12,
+        "shift_name": null
+      },
+      "notes": "[1-14] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-cue-loop-delete",
+      "fig": "1-15",
+      "label": "RIGHT CUE LOOP DELETE",
+      "kind": "button",
+      "x": 89.956,
+      "y": 35.624,
+      "w": 1.867,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_delete",
+        "type": "note",
+        "ch": 2,
+        "code": 13,
+        "shift_name": null
+      },
+      "notes": "[1-15] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-cue-loop-memory",
+      "fig": "1-16",
+      "label": "RIGHT CUE LOOP MEMORY",
+      "kind": "button",
+      "x": 92.978,
+      "y": 35.624,
+      "w": 1.956,
+      "h": 3.086,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue_loop_memory",
+        "type": "note",
+        "ch": 2,
+        "code": 10,
+        "shift_name": null
+      },
+      "notes": "[1-16] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-play-pause",
+      "fig": "1-17",
+      "label": "RIGHT PLAY PAUSE",
+      "kind": "button",
+      "x": 64.889,
+      "y": 82.188,
+      "w": 4.533,
+      "h": 7.153,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "play_pause",
+        "type": "note",
+        "ch": 2,
+        "code": 0,
+        "shift_name": null
+      },
+      "notes": "[1-17] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-cue",
+      "fig": "1-18",
+      "label": "RIGHT CUE",
+      "kind": "button",
+      "x": 64.889,
+      "y": 73.212,
+      "w": 4.533,
+      "h": 7.153,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "cue",
+        "type": "note",
+        "ch": 2,
+        "code": 1,
+        "shift_name": null
+      },
+      "notes": "[1-18] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-right-load",
+      "fig": "1-19",
+      "label": "RIGHT LOAD",
+      "kind": "button",
+      "x": 67.289,
+      "y": 27.069,
+      "w": 2.222,
+      "h": 2.244,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "load",
+        "type": "note",
+        "ch": 2,
+        "code": 81,
+        "shift_name": null
+      },
+      "notes": "[1-19] Physical right side; logical deck 2."
+    },
+    {
+      "id": "xdj-rr-beat-left",
+      "fig": "2-1",
+      "label": "BEAT LEFT",
+      "kind": "button",
+      "x": 58.044,
+      "y": 61.01,
+      "w": 2.044,
+      "h": 2.384,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "beat_left",
+        "type": "cc",
+        "ch": 5,
+        "code": 76,
+        "shift_name": "beat_left_shift"
+      },
+      "notes": "[2-1] "
+    },
+    {
+      "id": "xdj-rr-beat-right",
+      "fig": "2-1",
+      "label": "BEAT RIGHT",
+      "kind": "button",
+      "x": 60.178,
+      "y": 61.01,
+      "w": 2.044,
+      "h": 2.384,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "beat_right",
+        "type": "cc",
+        "ch": 5,
+        "code": 77,
+        "shift_name": "beat_right_shift"
+      },
+      "notes": "[2-1] "
+    },
+    {
+      "id": "xdj-rr-effect-select",
+      "fig": "2-2",
+      "label": "EFFECT SELECT",
+      "kind": "switch",
+      "x": 58.667,
+      "y": 66.62,
+      "w": 2.756,
+      "h": 2.525,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "effect_select_echo",
+        "type": "cc",
+        "ch": 5,
+        "code": 55,
+        "shift_name": "effect_select_echo_shift"
+      },
+      "notes": "[2-2] "
+    },
+    {
+      "id": "xdj-rr-effect-channel",
+      "fig": "2-3",
+      "label": "EFFECT CHANNEL",
+      "kind": "switch",
+      "x": 58.667,
+      "y": 71.248,
+      "w": 2.756,
+      "h": 2.525,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "effect_channel_1",
+        "type": "cc",
+        "ch": 5,
+        "code": 34,
+        "shift_name": "effect_channel_1_shift"
+      },
+      "notes": "[2-3] "
+    },
+    {
+      "id": "xdj-rr-level-depth",
+      "fig": "2-4",
+      "label": "LEVEL DEPTH",
+      "kind": "knob",
+      "x": 58.667,
+      "y": 74.755,
+      "w": 2.756,
+      "h": 4.488,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "effect_level_depth",
+        "type": "cc",
+        "ch": 5,
+        "code": 91,
+        "shift_name": "effect_level_depth_shift"
+      },
+      "notes": "[2-4] "
+    },
+    {
+      "id": "xdj-rr-beat-effect-on-off",
+      "fig": "2-5",
+      "label": "BEAT EFFECT ON OFF",
+      "kind": "button",
+      "x": 58.667,
+      "y": 81.627,
+      "w": 2.933,
+      "h": 4.769,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "beat_effect_on",
+        "type": "cc",
+        "ch": 5,
+        "code": 64,
+        "shift_name": "beat_effect_on_shift"
+      },
+      "notes": "[2-5] "
+    },
+    {
+      "id": "xdj-rr-color-left",
+      "fig": "2-6",
+      "label": "COLOR LEFT",
+      "kind": "knob",
+      "x": 46.489,
+      "y": 59.607,
+      "w": 2.756,
+      "h": 4.348,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "color_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 5,
+        "shift_name": null
+      },
+      "notes": "[2-6] "
+    },
+    {
+      "id": "xdj-rr-color-right",
+      "fig": "2-6",
+      "label": "COLOR RIGHT",
+      "kind": "knob",
+      "x": 52.622,
+      "y": 59.607,
+      "w": 2.756,
+      "h": 4.348,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "color_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 10,
+        "shift_name": null
+      },
+      "notes": "[2-6] "
+    },
+    {
+      "id": "xdj-rr-color-pitch",
+      "fig": "2-7",
+      "label": "COLOR PITCH",
+      "kind": "button",
+      "x": 42.133,
+      "y": 56.241,
+      "w": 1.778,
+      "h": 2.104,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "color_pitch",
+        "type": "cc",
+        "ch": 5,
+        "code": 86,
+        "shift_name": "color_pitch_shift"
+      },
+      "notes": "[2-7] "
+    },
+    {
+      "id": "xdj-rr-color-dub-echo",
+      "fig": "2-8",
+      "label": "COLOR DUB ECHO",
+      "kind": "button",
+      "x": 39.911,
+      "y": 56.241,
+      "w": 1.778,
+      "h": 2.104,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "color_dub_echo",
+        "type": "cc",
+        "ch": 5,
+        "code": 106,
+        "shift_name": "color_dub_echo_shift"
+      },
+      "notes": "[2-8] "
+    },
+    {
+      "id": "xdj-rr-color-noise",
+      "fig": "2-9",
+      "label": "COLOR NOISE",
+      "kind": "button",
+      "x": 39.911,
+      "y": 60.87,
+      "w": 1.778,
+      "h": 2.104,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "color_noise",
+        "type": "cc",
+        "ch": 5,
+        "code": 85,
+        "shift_name": "color_noise_shift"
+      },
+      "notes": "[2-9] "
+    },
+    {
+      "id": "xdj-rr-color-filter",
+      "fig": "2-10",
+      "label": "COLOR FILTER",
+      "kind": "button",
+      "x": 42.133,
+      "y": 60.87,
+      "w": 1.778,
+      "h": 2.104,
+      "layer": "base",
+      "section": "effect",
+      "midi": {
+        "name": "color_filter",
+        "type": "cc",
+        "ch": 5,
+        "code": 87,
+        "shift_name": "color_filter_shift"
+      },
+      "notes": "[2-10] "
+    },
+    {
+      "id": "xdj-rr-crossfader",
+      "fig": "3-1",
+      "label": "CROSSFADER",
+      "kind": "fader",
+      "x": 47.289,
+      "y": 85.694,
+      "w": 7.556,
+      "h": 6.311,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "crossfader",
+        "type": "cc",
+        "ch": 5,
+        "code": 11,
+        "shift_name": null
+      },
+      "notes": "[3-1] "
+    },
+    {
+      "id": "xdj-rr-headphones-mixing",
+      "fig": "3-8",
+      "label": "HEADPHONES MIXING",
+      "kind": "knob",
+      "x": 40.533,
+      "y": 67.461,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "headphones_mixing",
+        "type": "cc",
+        "ch": 5,
+        "code": 27,
+        "shift_name": null
+      },
+      "notes": "[3-8] "
+    },
+    {
+      "id": "xdj-rr-headphones-level",
+      "fig": "3-9",
+      "label": "HEADPHONES LEVEL",
+      "kind": "knob",
+      "x": 40.533,
+      "y": 74.334,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "headphones_level",
+        "type": "cc",
+        "ch": 5,
+        "code": 26,
+        "shift_name": null
+      },
+      "notes": "[3-9] "
+    },
+    {
+      "id": "xdj-rr-master-level",
+      "fig": "3-15",
+      "label": "MASTER LEVEL",
+      "kind": "knob",
+      "x": 58.756,
+      "y": 34.642,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "master_level",
+        "type": "cc",
+        "ch": 5,
+        "code": 24,
+        "shift_name": null
+      },
+      "notes": "[3-15] "
+    },
+    {
+      "id": "xdj-rr-aux-select",
+      "fig": "3-17",
+      "label": "AUX SELECT",
+      "kind": "switch",
+      "x": 40.533,
+      "y": 35.905,
+      "w": 2.489,
+      "h": 2.384,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "aux_select_line",
+        "type": "cc",
+        "ch": 5,
+        "code": 89,
+        "shift_name": null
+      },
+      "notes": "[3-17] "
+    },
+    {
+      "id": "xdj-rr-aux-trim",
+      "fig": "3-18",
+      "label": "AUX TRIM",
+      "kind": "knob",
+      "x": 40.444,
+      "y": 41.374,
+      "w": 2.756,
+      "h": 4.348,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "aux_trim",
+        "type": "cc",
+        "ch": 5,
+        "code": 93,
+        "shift_name": null
+      },
+      "notes": "[3-18] "
+    },
+    {
+      "id": "xdj-rr-channel-fader-deck-1",
+      "fig": "3-2",
+      "label": "CHANNEL FADER DECK 1",
+      "kind": "fader",
+      "x": 45.867,
+      "y": 68.864,
+      "w": 3.911,
+      "h": 12.763,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "channel_fader_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 17,
+        "shift_name": null
+      },
+      "notes": "[3-2] "
+    },
+    {
+      "id": "xdj-rr-trim-deck-1",
+      "fig": "3-4",
+      "label": "TRIM DECK 1",
+      "kind": "knob",
+      "x": 46.489,
+      "y": 35.063,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "trim_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 1,
+        "shift_name": null
+      },
+      "notes": "[3-4] "
+    },
+    {
+      "id": "xdj-rr-eq-high-deck-1",
+      "fig": "3-5",
+      "label": "EQ HIGH DECK 1",
+      "kind": "knob",
+      "x": 46.489,
+      "y": 41.374,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "eq_high_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 2,
+        "shift_name": null
+      },
+      "notes": "[3-5] "
+    },
+    {
+      "id": "xdj-rr-eq-mid-deck-1",
+      "fig": "3-6",
+      "label": "EQ MID DECK 1",
+      "kind": "knob",
+      "x": 46.489,
+      "y": 47.826,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "eq_mid_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 3,
+        "shift_name": null
+      },
+      "notes": "[3-6] "
+    },
+    {
+      "id": "xdj-rr-eq-low-deck-1",
+      "fig": "3-7",
+      "label": "EQ LOW DECK 1",
+      "kind": "knob",
+      "x": 46.489,
+      "y": 54.137,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "eq_low_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 4,
+        "shift_name": null
+      },
+      "notes": "[3-7] "
+    },
+    {
+      "id": "xdj-rr-headphone-cue-deck-1",
+      "fig": "3-10",
+      "label": "HEADPHONE CUE DECK 1",
+      "kind": "button",
+      "x": 39.911,
+      "y": 81.346,
+      "w": 1.778,
+      "h": 2.104,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "headphone_cue_deck1",
+        "type": "cc",
+        "ch": 5,
+        "code": 70,
+        "shift_name": null
+      },
+      "notes": "[3-10] "
+    },
+    {
+      "id": "xdj-rr-channel-fader-deck-2",
+      "fig": "3-2",
+      "label": "CHANNEL FADER DECK 2",
+      "kind": "fader",
+      "x": 52.0,
+      "y": 68.864,
+      "w": 3.911,
+      "h": 12.763,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "channel_fader_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 18,
+        "shift_name": null
+      },
+      "notes": "[3-2] "
+    },
+    {
+      "id": "xdj-rr-trim-deck-2",
+      "fig": "3-4",
+      "label": "TRIM DECK 2",
+      "kind": "knob",
+      "x": 52.622,
+      "y": 35.063,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "trim_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 6,
+        "shift_name": null
+      },
+      "notes": "[3-4] "
+    },
+    {
+      "id": "xdj-rr-eq-high-deck-2",
+      "fig": "3-5",
+      "label": "EQ HIGH DECK 2",
+      "kind": "knob",
+      "x": 52.622,
+      "y": 41.374,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "eq_high_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 7,
+        "shift_name": null
+      },
+      "notes": "[3-5] "
+    },
+    {
+      "id": "xdj-rr-eq-mid-deck-2",
+      "fig": "3-6",
+      "label": "EQ MID DECK 2",
+      "kind": "knob",
+      "x": 52.622,
+      "y": 47.826,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "eq_mid_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 8,
+        "shift_name": null
+      },
+      "notes": "[3-6] "
+    },
+    {
+      "id": "xdj-rr-eq-low-deck-2",
+      "fig": "3-7",
+      "label": "EQ LOW DECK 2",
+      "kind": "knob",
+      "x": 52.622,
+      "y": 54.137,
+      "w": 2.667,
+      "h": 4.208,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "eq_low_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 9,
+        "shift_name": null
+      },
+      "notes": "[3-7] "
+    },
+    {
+      "id": "xdj-rr-headphone-cue-deck-2",
+      "fig": "3-10",
+      "label": "HEADPHONE CUE DECK 2",
+      "kind": "button",
+      "x": 42.133,
+      "y": 81.346,
+      "w": 1.778,
+      "h": 2.104,
+      "layer": "base",
+      "section": "mixer",
+      "midi": {
+        "name": "headphone_cue_deck2",
+        "type": "cc",
+        "ch": 5,
+        "code": 71,
+        "shift_name": null
+      },
+      "notes": "[3-10] "
+    },
+    {
+      "id": "xdj-rr-browse-rotary",
+      "fig": "4-1",
+      "label": "BROWSE ROTARY",
+      "kind": "encoder",
+      "x": 63.733,
+      "y": 13.043,
+      "w": 5.956,
+      "h": 9.397,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "browse_rotate",
+        "type": "cc",
+        "ch": 1,
+        "code": 79,
+        "shift_name": "browse_rotate_shift"
+      },
+      "notes": "[4-1] "
+    },
+    {
+      "id": "xdj-rr-back",
+      "fig": "4-2",
+      "label": "BACK",
+      "kind": "button",
+      "x": 64.356,
+      "y": 10.799,
+      "w": 2.133,
+      "h": 2.525,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "back",
+        "type": "note",
+        "ch": 1,
+        "code": 50,
+        "shift_name": "back_shift"
+      },
+      "notes": "[4-2] "
+    },
+    {
+      "id": "xdj-rr-tag-track",
+      "fig": "4-3",
+      "label": "TAG TRACK",
+      "kind": "button",
+      "x": 66.844,
+      "y": 10.799,
+      "w": 2.133,
+      "h": 2.525,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "tag_track",
+        "type": "note",
+        "ch": 1,
+        "code": 48,
+        "shift_name": "tag_track_shift"
+      },
+      "notes": "[4-3] "
+    },
+    {
+      "id": "xdj-rr-deck-select",
+      "fig": "4-4",
+      "label": "DECK SELECT",
+      "kind": "button",
+      "x": 65.067,
+      "y": 4.769,
+      "w": 3.022,
+      "h": 1.964,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "deck_select",
+        "type": "cc",
+        "ch": 1,
+        "code": 102,
+        "shift_name": null
+      },
+      "notes": "[4-4] "
+    },
+    {
+      "id": "xdj-rr-quantize",
+      "fig": "4-5",
+      "label": "QUANTIZE",
+      "kind": "button",
+      "x": 34.578,
+      "y": 27.069,
+      "w": 1.333,
+      "h": 2.104,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "quantize",
+        "type": "note",
+        "ch": 1,
+        "code": 9,
+        "shift_name": null
+      },
+      "notes": "[4-5] "
+    },
+    {
+      "id": "xdj-rr-time-mode",
+      "fig": "4-6",
+      "label": "TIME MODE",
+      "kind": "button",
+      "x": 34.578,
+      "y": 22.16,
+      "w": 1.422,
+      "h": 2.244,
+      "layer": "base",
+      "section": "browser",
+      "midi": {
+        "name": "time_mode",
+        "type": "note",
+        "ch": 1,
+        "code": 14,
+        "shift_name": null
+      },
+      "notes": "[4-6] "
+    },
+    {
+      "id": "xdj-rr-left-mode-hot_cue",
+      "fig": "5-1",
+      "label": "LEFT MODE HOT_CUE",
+      "kind": "button",
+      "x": 13.778,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_hot_cue",
+        "type": "note",
+        "ch": 1,
+        "code": 34,
+        "shift_name": "mode_hot_cue_shift"
+      },
+      "notes": "[5-1] "
+    },
+    {
+      "id": "xdj-rr-left-mode-beat_loop",
+      "fig": "5-2",
+      "label": "LEFT MODE BEAT_LOOP",
+      "kind": "button",
+      "x": 17.867,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_beat_loop",
+        "type": "note",
+        "ch": 1,
+        "code": 35,
+        "shift_name": "mode_beat_loop_shift"
+      },
+      "notes": "[5-2] "
+    },
+    {
+      "id": "xdj-rr-left-mode-slip_loop",
+      "fig": "5-3",
+      "label": "LEFT MODE SLIP_LOOP",
+      "kind": "button",
+      "x": 21.956,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_slip_loop",
+        "type": "note",
+        "ch": 1,
+        "code": 36,
+        "shift_name": "mode_slip_loop_shift"
+      },
+      "notes": "[5-3] "
+    },
+    {
+      "id": "xdj-rr-left-mode-beat_jump",
+      "fig": "5-4",
+      "label": "LEFT MODE BEAT_JUMP",
+      "kind": "button",
+      "x": 26.044,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_beat_jump",
+        "type": "note",
+        "ch": 1,
+        "code": 37,
+        "shift_name": "mode_beat_jump_shift"
+      },
+      "notes": "[5-4] "
+    },
+    {
+      "id": "xdj-rr-left-pad-1",
+      "fig": "5-5",
+      "label": "LEFT PAD 1",
+      "kind": "pad",
+      "x": 13.778,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad1_hot_cue",
+        "type": "note",
+        "ch": 6,
+        "code": 0,
+        "shift_name": "pad1_hot_cue_shift"
+      },
+      "notes": "[5-5] "
+    },
+    {
+      "id": "xdj-rr-left-pad-2",
+      "fig": "5-6",
+      "label": "LEFT PAD 2",
+      "kind": "pad",
+      "x": 17.867,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad2_hot_cue",
+        "type": "note",
+        "ch": 6,
+        "code": 1,
+        "shift_name": "pad2_hot_cue_shift"
+      },
+      "notes": "[5-6] "
+    },
+    {
+      "id": "xdj-rr-left-pad-3",
+      "fig": "5-7",
+      "label": "LEFT PAD 3",
+      "kind": "pad",
+      "x": 21.956,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad3_hot_cue",
+        "type": "note",
+        "ch": 6,
+        "code": 2,
+        "shift_name": "pad3_hot_cue_shift"
+      },
+      "notes": "[5-7] "
+    },
+    {
+      "id": "xdj-rr-left-pad-4",
+      "fig": "5-8",
+      "label": "LEFT PAD 4",
+      "kind": "pad",
+      "x": 26.044,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad4_hot_cue",
+        "type": "note",
+        "ch": 6,
+        "code": 3,
+        "shift_name": "pad4_hot_cue_shift"
+      },
+      "notes": "[5-8] "
+    },
+    {
+      "id": "xdj-rr-right-mode-hot_cue",
+      "fig": "5-1",
+      "label": "RIGHT MODE HOT_CUE",
+      "kind": "button",
+      "x": 72.533,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_hot_cue",
+        "type": "note",
+        "ch": 2,
+        "code": 34,
+        "shift_name": "mode_hot_cue_shift"
+      },
+      "notes": "[5-1] "
+    },
+    {
+      "id": "xdj-rr-right-mode-beat_loop",
+      "fig": "5-2",
+      "label": "RIGHT MODE BEAT_LOOP",
+      "kind": "button",
+      "x": 76.622,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_beat_loop",
+        "type": "note",
+        "ch": 2,
+        "code": 35,
+        "shift_name": "mode_beat_loop_shift"
+      },
+      "notes": "[5-2] "
+    },
+    {
+      "id": "xdj-rr-right-mode-slip_loop",
+      "fig": "5-3",
+      "label": "RIGHT MODE SLIP_LOOP",
+      "kind": "button",
+      "x": 80.711,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_slip_loop",
+        "type": "note",
+        "ch": 2,
+        "code": 36,
+        "shift_name": "mode_slip_loop_shift"
+      },
+      "notes": "[5-3] "
+    },
+    {
+      "id": "xdj-rr-right-mode-beat_jump",
+      "fig": "5-4",
+      "label": "RIGHT MODE BEAT_JUMP",
+      "kind": "button",
+      "x": 84.8,
+      "y": 78.541,
+      "w": 3.378,
+      "h": 1.964,
+      "layer": "base",
+      "section": "deck",
+      "midi": {
+        "name": "mode_beat_jump",
+        "type": "note",
+        "ch": 2,
+        "code": 37,
+        "shift_name": "mode_beat_jump_shift"
+      },
+      "notes": "[5-4] "
+    },
+    {
+      "id": "xdj-rr-right-pad-1",
+      "fig": "5-5",
+      "label": "RIGHT PAD 1",
+      "kind": "pad",
+      "x": 72.533,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad1_hot_cue",
+        "type": "note",
+        "ch": 7,
+        "code": 0,
+        "shift_name": "pad1_hot_cue_shift"
+      },
+      "notes": "[5-5] "
+    },
+    {
+      "id": "xdj-rr-right-pad-2",
+      "fig": "5-6",
+      "label": "RIGHT PAD 2",
+      "kind": "pad",
+      "x": 76.622,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad2_hot_cue",
+        "type": "note",
+        "ch": 7,
+        "code": 1,
+        "shift_name": "pad2_hot_cue_shift"
+      },
+      "notes": "[5-6] "
+    },
+    {
+      "id": "xdj-rr-right-pad-3",
+      "fig": "5-7",
+      "label": "RIGHT PAD 3",
+      "kind": "pad",
+      "x": 80.711,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad3_hot_cue",
+        "type": "note",
+        "ch": 7,
+        "code": 2,
+        "shift_name": "pad3_hot_cue_shift"
+      },
+      "notes": "[5-7] "
+    },
+    {
+      "id": "xdj-rr-right-pad-4",
+      "fig": "5-8",
+      "label": "RIGHT PAD 4",
+      "kind": "pad",
+      "x": 84.8,
+      "y": 83.731,
+      "w": 3.378,
+      "h": 4.628,
+      "layer": "base",
+      "section": "pads",
+      "midi": {
+        "name": "pad4_hot_cue",
+        "type": "note",
+        "ch": 7,
+        "code": 3,
+        "shift_name": "pad4_hot_cue_shift"
+      },
+      "notes": "[5-8] "
+    }
+  ]
+}

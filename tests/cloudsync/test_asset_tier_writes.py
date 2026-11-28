@@ -1,16 +1,19 @@
-"""R2 asset tier: push-then-delete + hydration write-path regressions (ADR 06).
+"""R2 asset tier: hydration write-path regressions (ADR 06).
 
 Download hydration pool tests (CLOUDSYNC-09) live in the same file because they
 share ``InMemoryAssetS3`` fixtures from ``conftest.py``.
 
 Split out of ``test_asset_tier.py`` (round 4 quality-gate ratchet: that file
 crossed 1070 lines, well past the 600-line "too long to hold in your head"
-gate). Same contract, same fixtures (``tests/cloudsync/conftest.py``), same
+gate). Push-then-delete cases live in
+:mod:`tests.cloudsync.test_asset_tier_push_then_delete` (issue #11063).
+
+Same contract, same fixtures (``tests/cloudsync/conftest.py``), same
 helpers -- imported from ``test_asset_tier`` rather than duplicated so the two
 files cannot drift on what a seeded track/policy/pin looks like.
 
-Contract under test: ``(private path)`` over the v6 policy
-tables of ``(private path)``. Acceptance criteria, one
+Contract under test: ``private-path-redacted`` over the v6 policy
+tables of ``private-path-redacted``. Acceptance criteria, one
 assertion block each:
 
 - if push-then-delete removes a local file whose upload did not land, the
@@ -43,32 +46,16 @@ from .test_asset_tier import (
     _sha,
     _write,
 )
+from .test_asset_tier_writes_support import (
+    _ObservingDownloadS3,
+    _ObservingTransferS3,
+    _changelog,
+)
 
 pytestmark = pytest.mark.requirement("CAT-04")
 
 
-# --- push-then-delete ----------------------------------------------------
-
-
-class _ObservingTransferS3(InMemoryAssetS3):
-    """Consume the production progress body while observing its real ledger."""
-
-    def __init__(self, stable_id: str) -> None:
-        super().__init__()
-        self.stable_id = stable_id
-        self.snapshots: list[transfer_status.CloudTransfer] = []
-
-    def put_object_if_none_match(self, bucket: str, key: str, body):
-        first = transfer_status.transfer_for(self.stable_id)
-        assert first is not None
-        self.snapshots.append(first)
-        chunks: list[bytes] = []
-        while chunk := body.read(4):
-            chunks.append(chunk)
-            current = transfer_status.transfer_for(self.stable_id)
-            assert current is not None
-            self.snapshots.append(current)
-        return super().put_object_if_none_match(bucket, key, b"".join(chunks))
+# --- upload/download progress ------------------------------------------------
 
 
 @pytest.mark.requirement("LIBUX-13")
@@ -107,28 +94,6 @@ def test_real_hydration_upload_publishes_byte_progress_and_clears_terminally(
     assert transferred[-1] == len(body)
     assert transferred == sorted(transferred)
     assert transfer_status.transfer_for(stable_id) is None
-
-
-class _ObservingDownloadS3(InMemoryAssetS3):
-    """Observe download transfer ledger while serving GET bytes."""
-
-    def __init__(self, stable_id: str, body: bytes, bucket: str) -> None:
-        super().__init__()
-        self.stable_id = stable_id
-        self.snapshots: list[transfer_status.CloudTransfer] = []
-        digest = hashlib.sha256(body).hexdigest()
-        key = asset_store.asset_object_key(digest)
-        self.store[(bucket, key)] = (body, self._etag(body))
-
-    def get_object(self, bucket: str, key: str):
-        first = transfer_status.transfer_for(self.stable_id)
-        assert first is not None
-        self.snapshots.append(first)
-        result = super().get_object(bucket, key)
-        current = transfer_status.transfer_for(self.stable_id)
-        assert current is not None
-        self.snapshots.append(current)
-        return result
 
 
 @pytest.mark.requirement("CLOUDSYNC-09")
@@ -213,208 +178,6 @@ def test_concurrent_downloads_respect_pool_cap(
     hydration_pool.reset_for_tests()
 
 
-def test_push_then_delete_keeps_a_pinned_local_file(
-    conn: sqlite3.Connection,
-    cfg: CloudConfig,
-    fake_s3: InMemoryAssetS3,
-    tmp_path: Path,
-):
-    body = b"produced stems"
-    produced = _write(tmp_path / "out" / "bundle.zip", body)
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", "pinned", asset_kind="stem_bundle")
-
-    outcome = hydration.apply_policy_after_produce(
-        conn,
-        fake_s3,
-        cfg,
-        stable_id="t1",
-        machine_id="m1",
-        local_path=produced,
-        asset_kind="stem_bundle",
-    )
-    assert outcome.local_action == "kept"
-    assert outcome.uploaded is True
-    assert outcome.local_path == produced
-    assert produced.exists()
-    assert asset_store.object_exists(cfg, fake_s3, _sha(body)) is True
-
-    row = conn.execute(
-        "SELECT remote_url, content_hash, available, origin_device_id "
-        "FROM track_locations WHERE stable_id = 't1' AND kind = 'remote'"
-    ).fetchone()
-    assert row == (outcome.object_key, _sha(body), 1, "m1")
-
-
-def test_push_then_delete_moves_a_cached_file_into_the_cache(
-    conn: sqlite3.Connection,
-    cfg: CloudConfig,
-    fake_s3: InMemoryAssetS3,
-    tmp_path: Path,
-):
-    body = b"produced stems"
-    produced = _write(tmp_path / "out" / "bundle.zip", body)
-    cache_dir = tmp_path / "cache"
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", "cached", asset_kind="stem_bundle")
-    _seed_local_location(conn, "t1", produced)
-
-    outcome = hydration.apply_policy_after_produce(
-        conn,
-        fake_s3,
-        cfg,
-        stable_id="t1",
-        machine_id="m1",
-        local_path=produced,
-        asset_kind="stem_bundle",
-        cache_dir=cache_dir,
-    )
-    assert outcome.local_action == "cached"
-    assert not produced.exists()
-    assert outcome.local_path == hydration.cache_path(cache_dir, _sha(body))
-    assert outcome.local_path is not None
-    assert outcome.local_path.read_bytes() == body
-    available = conn.execute("SELECT available FROM track_locations WHERE stable_id='t1' AND kind='local'").fetchone()
-    assert available == (0,)
-
-
-def test_push_then_delete_needs_a_cache_dir_before_it_moves_anything(
-    conn: sqlite3.Connection,
-    cfg: CloudConfig,
-    fake_s3: InMemoryAssetS3,
-    tmp_path: Path,
-):
-    produced = _write(tmp_path / "out" / "bundle.zip", b"produced stems")
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", "cached", asset_kind="stem_bundle")
-    with pytest.raises(hydration.HydrationError):
-        hydration.apply_policy_after_produce(
-            conn,
-            fake_s3,
-            cfg,
-            stable_id="t1",
-            machine_id="m1",
-            local_path=produced,
-            asset_kind="stem_bundle",
-        )
-    assert produced.exists()
-
-
-@pytest.mark.parametrize("mode", ["stream", "excluded"])
-def test_push_then_delete_removes_the_local_copy_under_stream_and_excluded(
-    conn: sqlite3.Connection,
-    cfg: CloudConfig,
-    fake_s3: InMemoryAssetS3,
-    tmp_path: Path,
-    mode: str,
-):
-    body = b"produced stems"
-    produced = _write(tmp_path / "out" / "bundle.zip", body)
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", mode, asset_kind="stem_bundle")
-
-    outcome = hydration.apply_policy_after_produce(
-        conn,
-        fake_s3,
-        cfg,
-        stable_id="t1",
-        machine_id="m1",
-        local_path=produced,
-        asset_kind="stem_bundle",
-    )
-    assert outcome.local_action == "deleted"
-    assert outcome.local_path is None
-    assert not produced.exists()
-    # Deleted locally ONLY because the bytes are readable back from R2.
-    assert asset_store.object_exists(cfg, fake_s3, _sha(body)) is True
-
-
-@pytest.mark.requirement("LIBUX-13")
-def test_a_failed_upload_never_deletes_or_leaves_active_transfer_state(
-    conn: sqlite3.Connection, cfg: CloudConfig, tmp_path: Path
-):
-    """The single irreversible step in the write path, guarded."""
-    s3 = InMemoryAssetS3(fail_puts=True)
-    produced = _write(tmp_path / "out" / "bundle.zip", b"produced stems")
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", "stream", asset_kind="stem_bundle")
-
-    with pytest.raises((asset_store.AssetStoreError, hydration.HydrationError)):
-        hydration.apply_policy_after_produce(
-            conn,
-            s3,
-            cfg,
-            stable_id="t1",
-            machine_id="m1",
-            local_path=produced,
-            asset_kind="stem_bundle",
-        )
-    assert produced.exists()
-    assert conn.execute("SELECT COUNT(*) FROM track_locations WHERE kind='remote'").fetchone() == (0,)
-    assert transfer_status.transfer_for("t1") is None
-
-
-def test_push_then_delete_is_idempotent_for_a_second_producer_run(
-    conn: sqlite3.Connection,
-    cfg: CloudConfig,
-    fake_s3: InMemoryAssetS3,
-    tmp_path: Path,
-):
-    body = b"produced stems"
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", "pinned", asset_kind="stem_bundle")
-
-    first = hydration.apply_policy_after_produce(
-        conn,
-        fake_s3,
-        cfg,
-        stable_id="t1",
-        machine_id="m1",
-        local_path=_write(tmp_path / "a" / "bundle.zip", body),
-        asset_kind="stem_bundle",
-    )
-    second = hydration.apply_policy_after_produce(
-        conn,
-        fake_s3,
-        cfg,
-        stable_id="t1",
-        machine_id="m1",
-        local_path=_write(tmp_path / "b" / "bundle.zip", body),
-        asset_kind="stem_bundle",
-    )
-    assert first.object_key == second.object_key
-    assert first.uploaded is True
-    assert second.uploaded is False
-    assert conn.execute("SELECT COUNT(*) FROM track_locations WHERE kind='remote'").fetchone() == (1,)
-
-
-def test_push_then_delete_fails_loudly_on_a_missing_produced_file(
-    conn: sqlite3.Connection,
-    cfg: CloudConfig,
-    fake_s3: InMemoryAssetS3,
-    tmp_path: Path,
-):
-    _seed_track(conn, "t1")
-    _seed_machine(conn, "m1")
-    _seed_policy(conn, "m1", "pinned", asset_kind="stem_bundle")
-    with pytest.raises(hydration.HydrationError):
-        hydration.apply_policy_after_produce(
-            conn,
-            fake_s3,
-            cfg,
-            stable_id="t1",
-            machine_id="m1",
-            local_path=tmp_path / "never-written.zip",
-            asset_kind="stem_bundle",
-        )
-
-
 @pytest.mark.requirement("CLOUDSYNC-10")
 def test_run_hydrate_job_downloads_into_cache(
     conn: sqlite3.Connection,
@@ -476,13 +239,6 @@ def test_produced_asset_becomes_a_cache_hit_on_the_next_read(
 
 
 # --- round 2 finding N1b: hydration must stamp, log and stay in its lane ---
-
-
-def _changelog(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
-    return [
-        (str(r[0]), str(r[1]), str(r[2]))
-        for r in conn.execute("SELECT table_name, row_pk, origin_device_id FROM local_changelog ORDER BY seq")
-    ]
 
 
 def test_a_hydrated_remote_row_is_visible_to_the_machine_that_hydrated_it(

@@ -19,7 +19,7 @@ ENROLLMENT_TABLE_DOCS: dict[str, str] = {
     "machine_owners": (
         "Which user owns which machine, one live row per machine. "
         "Hub-authoritative and deliberately OUTSIDE the sync set "
-        "((private path) section A): ownership is asserted only "
+        "(private-path-redacted section A): ownership is asserted only "
         "by a call that carried a live credential to the hub holding the row, "
         "so a restored or hostile spoke cannot push itself an owner under "
         "last-writer-wins. Separate from machines rather than a column on it "

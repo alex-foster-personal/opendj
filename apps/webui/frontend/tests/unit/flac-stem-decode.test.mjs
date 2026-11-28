@@ -9,7 +9,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
  * The defect this rung fixes is not a bug, it is a ceiling: WebKit decodes on
  * ONE thread, so `Promise.all` over four `decodeAudioData` calls buys 1.0x to
  * 1.3x and the operator waits ~1.4-1.9s for a decode that four workers finish
- * in ~0.7-1.1s ((private path)).
+ * in ~0.7-1.1s (private-path-redacted).
  *
  * The dangerous part is not the speed-up, it is the three refusals. A WASM
  * decoder does NOT resample and `decodeAudioData` does, so a 48kHz bundle in a
@@ -1548,6 +1548,108 @@ test(
 );
 
 test(
+	'MPEG lane trials stay keyed by codec and width with an existing FLAC verdict',
+	withMpegRung(async () => {
+		mpegBytes = mpegBytes ?? new Uint8Array(await readFileAsync(MPEG_FIXTURE));
+		decode.stemDecodeSession.resetLane();
+		const flacCtx = fakeContext();
+		const TWO = ['vocals', 'instrumental'];
+		const allMpeg = () =>
+			Object.fromEntries(PARTS.map((part) => [part, mpegBytes.buffer.slice(0)]));
+		const twoMpeg = () => Object.fromEntries(TWO.map((part) => [part, mpegBytes.buffer.slice(0)]));
+		const widthClock = (parts, wholeLoadMs) => {
+			let calls = 0;
+			return () => ((calls += 1) >= 1 + 2 * parts.length + 1 ? wholeLoadMs : 0);
+		};
+
+		await decode.decodeStemParts(flacCtx, allFlac(), PARTS, {
+			makeDecoder: fakeDecoderFactory().factory,
+			decodeFallback: countingFallback().fn,
+			now: stepClock(400)
+		});
+		decode.stemDecodeSession.resetPool();
+		await decode.decodeStemParts(flacCtx, allFlac(), PARTS, {
+			makeDecoder: fakeDecoderFactory().factory,
+			decodeFallback: countingFallback().fn,
+			now: stepClock(100)
+		});
+		assert.equal(
+			decode.stemDecodeSession.lane(PARTS.length, 'flac'),
+			'workers',
+			'FLAC 4-part verdict already exists'
+		);
+
+		const mpegCtx = fakeContext(22050);
+		const mpeg4Main = fakeDecoderFactory({ sampleRate: 22050 });
+		const mpeg4MainRun = await decode.decodeStemParts(mpegCtx, allMpeg(), PARTS, {
+			makeDecoder: mpeg4Main.factory,
+			decodeFallback: countingFallback().fn,
+			now: widthClock(PARTS, 400)
+		});
+		assert.equal(mpeg4Main.state.made, 0, 'MPEG 4-part main-thread trial uses fallback');
+		assert.equal(
+			decode.stemDecodeSession.lane(PARTS.length, 'mpeg'),
+			null,
+			'MPEG 4-part needs both trials'
+		);
+		assert.ok(mpeg4MainRun.reports.every((r) => r.refusal === 'calibrating'));
+
+		decode.stemDecodeSession.resetPool();
+		const mpeg4Workers = fakeDecoderFactory({ sampleRate: 22050, concurrent: PARTS.length });
+		const mpeg4WorkersRun = await decode.decodeStemParts(mpegCtx, allMpeg(), PARTS, {
+			makeDecoder: mpeg4Workers.factory,
+			decodeFallback: countingFallback().fn,
+			now: widthClock(PARTS, 100)
+		});
+		assert.equal(mpeg4Workers.state.made, PARTS.length, 'MPEG 4-part worker trial wins');
+		assert.ok(mpeg4WorkersRun.reports.every((r) => r.viaWorker));
+		assert.equal(
+			decode.stemDecodeSession.lane(PARTS.length, 'mpeg'),
+			'workers',
+			'four-part MPEG trial settles on workers'
+		);
+		assert.equal(
+			decode.stemDecodeSession.lane(TWO.length, 'mpeg'),
+			null,
+			'two-part MPEG trial has not run'
+		);
+
+		decode.stemDecodeSession.resetPool();
+		const mpeg2Main = fakeDecoderFactory({ sampleRate: 22050, concurrent: TWO.length });
+		const mpeg2MainRun = await decode.decodeStemParts(mpegCtx, twoMpeg(), TWO, {
+			makeDecoder: mpeg2Main.factory,
+			decodeFallback: countingFallback().fn,
+			now: widthClock(TWO, 100)
+		});
+		assert.equal(mpeg2Main.state.made, 0, 'MPEG 2-part main-thread trial uses fallback');
+		assert.ok(mpeg2MainRun.reports.every((r) => r.refusal === 'calibrating'));
+
+		decode.stemDecodeSession.resetPool();
+		const mpeg2Workers = fakeDecoderFactory({ sampleRate: 22050, concurrent: TWO.length });
+		await decode.decodeStemParts(mpegCtx, twoMpeg(), TWO, {
+			makeDecoder: mpeg2Workers.factory,
+			decodeFallback: countingFallback().fn,
+			now: widthClock(TWO, 110)
+		});
+		assert.equal(
+			decode.stemDecodeSession.lane(TWO.length, 'mpeg'),
+			'main-thread',
+			'two-part MPEG trial settles on main-thread'
+		);
+		assert.equal(
+			decode.stemDecodeSession.lane(PARTS.length, 'mpeg'),
+			'workers',
+			'MPEG 4-part keeps workers after 2-part settles'
+		);
+		assert.equal(
+			decode.stemDecodeSession.lane(PARTS.length, 'flac'),
+			'workers',
+			'FLAC 4-part unchanged after MPEG calibrations'
+		);
+	})
+);
+
+test(
 	'MPEG at the wrong rate is sample-rate-mismatch without taking a decoder',
 	withMpegRung(async () => {
 		mpegBytes = mpegBytes ?? new Uint8Array(await readFileAsync(MPEG_FIXTURE));
@@ -1566,6 +1668,70 @@ test(
 		assert.equal(labels.stem_decode_codec, 'mpeg');
 		assert.equal(labels.stem_decode_refused, 'sample-rate-mismatch');
 		assert.equal(labels.stem_decode_lane, undefined);
+		assert.equal(decode.stemDecodeSession.trialing(), false);
+		assert.equal(
+			decode.stemDecodeSession.lane(PARTS.length, 'mpeg'),
+			null,
+			'no verdict from an ineligible MPEG bundle'
+		);
+	})
+);
+
+test(
+	'ineligible MPEG wrong-rate never trials; matching-rate MPEG still can',
+	withMpegRung(async () => {
+		mpegBytes = mpegBytes ?? new Uint8Array(await readFileAsync(MPEG_FIXTURE));
+		decode.stemDecodeSession.resetLane();
+		const allMpeg = () =>
+			Object.fromEntries(PARTS.map((part) => [part, mpegBytes.buffer.slice(0)]));
+		const wrongCtx = fakeContext(44100);
+		const wrongRun = fakeDecoderFactory({ sampleRate: 22050 });
+		const wrong = await decode.decodeStemParts(wrongCtx, allMpeg(), PARTS, {
+			makeDecoder: wrongRun.factory,
+			decodeFallback: countingFallback().fn
+		});
+		assert.equal(wrongRun.state.made, 0, 'wrong-rate MPEG must not spend workers');
+		assert.ok(wrong.reports.every((r) => r.refusal === 'sample-rate-mismatch' && !r.viaWorker));
+		assert.equal(decode.stemDecodeSession.trialing(), false);
+		assert.equal(decode.stemDecodeSession.lane(PARTS.length, 'mpeg'), null);
+
+		decode.stemDecodeSession.forceLane('workers');
+		decode.stemDecodeSession.resetPool();
+		const matchingCtx = fakeContext(22050);
+		const matching = fakeDecoderFactory({ sampleRate: 22050 });
+		const ok = await decode.decodeStemParts(matchingCtx, allMpeg(), PARTS, {
+			makeDecoder: matching.factory,
+			decodeFallback: countingFallback().fn
+		});
+		assert.equal(matching.state.made, PARTS.length, 'eligible MPEG still runs in workers');
+		assert.ok(ok.reports.every((r) => r.viaWorker && r.refusal === null));
+	})
+);
+
+test(
+	'a mixed FLAC and MPEG bundle never claims a lane trial',
+	withMpegRung(async () => {
+		mpegBytes = mpegBytes ?? new Uint8Array(await readFileAsync(MPEG_FIXTURE));
+		decode.stemDecodeSession.resetLane();
+		const mixed = {
+			vocals: flacAt(22050),
+			drums: flacAt(22050),
+			bass: mpegBytes.buffer.slice(0),
+			other: mpegBytes.buffer.slice(0)
+		};
+		const ctx = fakeContext(22050);
+		const { factory, state } = fakeDecoderFactory({ sampleRate: 22050 });
+		const fallback = countingFallback();
+		const result = await decode.decodeStemParts(ctx, mixed, PARTS, {
+			makeDecoder: factory,
+			decodeFallback: fallback.fn
+		});
+		assert.equal(state.made, 0, 'mixed codec bundle must not take workers');
+		assert.equal(decode.stemDecodeSession.trialing(), false);
+		assert.equal(decode.stemDecodeSession.lane(PARTS.length, 'mpeg'), null);
+		assert.equal(decode.stemDecodeSession.lane(PARTS.length, 'flac'), null);
+		assert.equal(fallback.calls.length, PARTS.length, 'ineligible bundle decodes on main thread');
+		assert.ok(result.reports.every((r) => !r.viaWorker));
 	})
 );
 
@@ -1610,3 +1776,66 @@ test('resolveStemLoadPolicy: stale deck load (null probe) aborts without fallbac
 	assert.equal(stemGraph.resolveStemLoadPolicy(null, fallback.fn), 'aborted-stale');
 	assert.equal(fallback.callCount(), 0);
 });
+
+test(
+	'an MPEG worker that cannot reset is discarded without touching the FLAC pool',
+	withMpegRung(async () => {
+		mpegBytes = mpegBytes ?? new Uint8Array(await readFileAsync(MPEG_FIXTURE));
+		decode.stemDecodeSession.resetPool();
+		const flacCtx = fakeContext();
+		const flac = lifecycleDecoderFactory();
+		await decode.decodeStemParts(flacCtx, allFlac(), PARTS, {
+			makeDecoder: flac.factory,
+			decodeFallback: countingFallback().fn
+		});
+		assert.equal(decode.stemDecodeSession.pooled('flac'), 4, 'the FLAC pool is primed');
+
+		const mpegCtx = fakeContext(22050);
+		const allMpeg = () =>
+			Object.fromEntries(PARTS.map((part) => [part, mpegBytes.buffer.slice(0)]));
+		const brokenMpeg = (() => {
+			const state = { made: 0, freed: 0, resets: 0 };
+			const factory = () => {
+				state.made += 1;
+				return {
+					ready: Promise.resolve(),
+					async decodeFile() {
+						return {
+							channelData: [new Float32Array(64), new Float32Array(64)],
+							samplesDecoded: 64,
+							sampleRate: 22050
+						};
+					},
+					async reset() {
+						state.resets += 1;
+						throw new Error('mpeg worker is gone');
+					},
+					free() {
+						state.freed += 1;
+					}
+				};
+			};
+			return { factory, state };
+		})();
+		await decode.decodeStemParts(mpegCtx, allMpeg(), PARTS, {
+			makeDecoder: brokenMpeg.factory,
+			decodeFallback: countingFallback().fn
+		});
+		assert.equal(decode.stemDecodeSession.pooled('mpeg'), 4, 'the MPEG pool is primed');
+
+		// The next MPEG decode begins: every parked MPEG worker rejects its reset.
+		const fallback = countingFallback();
+		const result = await decode.decodeStemParts(mpegCtx, allMpeg(), PARTS, {
+			makeDecoder: brokenMpeg.factory,
+			decodeFallback: fallback.fn
+		});
+		assert.equal(brokenMpeg.state.resets, 4, 'each pooled MPEG worker was asked to reset');
+		assert.equal(brokenMpeg.state.freed, 4, 'and each one that could not is destroyed');
+		assert.ok(result.reports.every((r) => r.refusal === 'decode-failed'));
+
+		assert.equal(flac.state.resets, 0, 'no FLAC decoder was borrowed to cover the MPEG failure');
+		assert.equal(flac.state.freed, 0, 'and none was destroyed with it');
+		assert.equal(decode.stemDecodeSession.pooled('mpeg'), 0, 'the broken MPEG workers are gone');
+		assert.equal(decode.stemDecodeSession.pooled('flac'), 4, 'the FLAC pool is still whole');
+	})
+);

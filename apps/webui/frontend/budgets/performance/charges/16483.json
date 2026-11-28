@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 529945,
+  "measured_with_pr": 530247,
+  "sha": "c771e1eb36",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR 16483 grows the performance surface by its status dot hover words: CI measured +302 B gzip (run 44665581973, the frontend job's budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the honest per-state wording the owner asked for"
+}

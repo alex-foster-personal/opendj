@@ -1,7 +1,7 @@
 """Store requirements that live in the Tauri config, pinned.
 
 These are not a test of the publishing pipeline, which is deliberately out of
-CI (see (private path)). They pin the two facts in
+CI (see private-path-redacted). They pin the two facts in
 ``tauri.conf.json`` that App Store Connect refuses a build over, because both
 are one-line reverts away and neither failure is visible until an upload is
 rejected 20 minutes into a release.

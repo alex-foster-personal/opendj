@@ -17,6 +17,10 @@ analyzed copies is gated like every destructive call
 (``OPENDJ_MCP_ENABLE_DESTRUCTIVE``). A non-2xx answer is a tool error carrying
 the engine's ``code``, never an empty result.
 
+``energy_peak_pressure`` (issue #15332) is the read-only twin of the peak
+energy pressure coach (AI-05): one ``POST /api/v1/copilot/peak-pressure``,
+which is not under the energy routes.
+
 -Claude
 """
 
@@ -37,6 +41,7 @@ _READ_ONLY = ToolAnnotations(read_only_hint=True)
 _MUTATING = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 _DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 ENERGY_PATH = "/api/v1/energy"
+PEAK_PRESSURE_PATH = "/api/v1/copilot/peak-pressure"
 # Reading a MIK store and matching it against the library takes seconds; a
 # live stage copies up to a few hundred audio files.
 PLAN_TIMEOUT_S = 120.0
@@ -50,15 +55,17 @@ class _Hooks:
     engine_not_running: Callable[[EngineNotRunning], ToolError]
 
 
-def _call(hooks: _Hooks, method: str, path: str, *, json_body: Any, params: Any, timeout: float) -> Any:
-    """One request to the engine's energy routes; a non-2xx answer is a tool error with its code."""
+def _call(
+    hooks: _Hooks, method: str, path: str, *, json_body: Any, params: Any, timeout: float, prefix: str = ENERGY_PATH
+) -> Any:
+    """One request to the engine's energy routes (or ``prefix``); a non-2xx answer is a tool error with its code."""
     try:
         origin = resolve_origin(hooks.lock_path())
     except EngineNotRunning as error:
         raise hooks.engine_not_running(error) from error
     try:
         with httpx.Client(timeout=timeout) as client:
-            response = client.request(method, f"{origin.base_url}{ENERGY_PATH}{path}", json=json_body, params=params)
+            response = client.request(method, f"{origin.base_url}{prefix}{path}", json=json_body, params=params)
     except httpx.TransportError as error:
         raise hooks.tool_error(
             {"error": "engine_unreachable", "message": str(error), "origin": origin.base_url}
@@ -193,6 +200,25 @@ def register_energy_tools(
         """
         body = {"live": live, "share_across_duplicates": share_across_duplicates, "store": store}
         return call("POST", "/backfill/share", json_body=body, timeout=COPY_TIMEOUT_S)
+
+    @server.tool(annotations=_READ_ONLY)
+    def energy_peak_pressure(session_ids: list[str]) -> dict[str, Any]:
+        """Peak energy pressure coach (AI-05): keep building, hold or release a little, for the recent plays.
+
+        ``session_ids`` are recently played stable_ids, oldest first, most recent
+        last; an unknown id is a refusal, never silently dropped. Educational,
+        from track metadata: the result carries the coach's advisory and
+        limitation text.
+        """
+        return _call(
+            hooks,
+            "POST",
+            PEAK_PRESSURE_PATH,
+            json_body={"session_ids": session_ids},
+            params=None,
+            timeout=PLAN_TIMEOUT_S,
+            prefix="",
+        )
 
 
 __all__ = ["register_energy_tools"]

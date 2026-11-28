@@ -8,6 +8,7 @@ import { customiseScreen } from '$lib/settings/customise-screens';
 import { EMPTY_OVERLAY } from '$lib/rb/library-works';
 import { browserRows } from '../../../../sandbox/fixtures/browser-rows';
 import { createPaneStore, makeClientRowProvider } from './pane-contract.svelte';
+import { MISSING_TRACKS_RETENTION_EXPLANATION } from './missing-tracks';
 import { applyOptimisticEntriesMove } from '$lib/library/entries-move-local';
 import { arrangeSections } from '$lib/library/playlist-sections';
 import { browseScrollTarget } from './browse-scroll';
@@ -22,6 +23,12 @@ import { scrollTopForRowIndex, TRACK_TABLE_THEAD_PX } from './virtual-window';
  * `pnpm test:contracts src/lib/components/rb/browser/TrackTable.stories.ts`.
  */
 const FORTY = browserRows(40);
+const MISSING_TRACK_ROWS = FORTY.slice(0, 2).map((row) => ({
+	...row,
+	file_exists: false,
+	file_availability: 'absent' as const,
+	artwork_status: 'file_missing' as const
+}));
 
 /** The table asks `POST /library/row-assets` for strip-less rows in view
  * (LIBM-172). `assets` holds only ids that are library tracks, and no fixture
@@ -117,6 +124,7 @@ const meta = {
 		pairPartners: new Map<string, ReadonlySet<string>>(),
 		pairError: null,
 		emptyMessage: null,
+		missingTracksExplanation: null,
 		restoreKey: 0,
 		scrollTop: 0,
 		onscrollcursor: fn(),
@@ -238,6 +246,9 @@ export const RendersEveryRow: Story = {
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByText('Track 1')).toBeVisible();
 		await waitFor(() => expect(canvas.getAllByText(/^Track \d+$/)).toHaveLength(40));
+		await expect(
+			canvas.queryByTestId('missing-tracks-retention-explanation')
+		).not.toBeInTheDocument();
 	}
 };
 
@@ -340,6 +351,41 @@ export const EmptyStatesTheReason: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByText('No tracks in this playlist yet.')).toBeVisible();
+	}
+};
+
+/** The reserved Missing Tracks pane explains retention while unavailable rows are visible. */
+export const MissingTracksWithRows: Story = {
+	args: {
+		provider: makeClientRowProvider(
+			() => MISSING_TRACK_ROWS,
+			() => false
+		),
+		missingTracksExplanation: MISSING_TRACKS_RETENTION_EXPLANATION
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(await canvas.findByText('Track 1')).toBeVisible();
+		const explanation = await canvas.findByTestId('missing-tracks-retention-explanation');
+		await expect(explanation).toBeVisible();
+		await expect(explanation).toHaveTextContent('Missing files are not auto-deleted');
+	}
+};
+
+/** The reserved Missing Tracks pane keeps the explanation alongside its empty state. */
+export const MissingTracksEmpty: Story = {
+	args: {
+		provider: makeClientRowProvider(
+			() => [],
+			() => false
+		),
+		emptyMessage: 'no missing tracks',
+		missingTracksExplanation: MISSING_TRACKS_RETENTION_EXPLANATION
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(await canvas.findByText('no missing tracks')).toBeVisible();
+		await expect(await canvas.findByTestId('missing-tracks-retention-explanation')).toBeVisible();
 	}
 };
 

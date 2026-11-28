@@ -19,6 +19,7 @@ import {
 } from './fx-control-events';
 import { eventsFromHotCueTrigger } from './loop-cue-control-events';
 import { eventsFromStemCommand, type StemCaptureCommand } from './stem-control-events';
+import { eventsFromMixerCommand, type MixerCaptureCommand } from './mixer-control-events';
 
 export const CONTROL_EVENT_POST_PATH = '/api/sets/control-events';
 
@@ -188,6 +189,19 @@ export async function captureFxCommand(
 		return;
 	}
 
+	await _captureAndPost(raw, nowMs);
+}
+
+/** SETREC-05 on Web Audio: log a mixer command the page applied itself (the engine did not take it). */
+export async function captureMixerCommand(
+	command: MixerCaptureCommand,
+	source: CommandSource,
+	nowMs: number = performance.now()
+): Promise<void> {
+	if (_sessionId === null) return;
+	const stamp = _stampOrSkip();
+	if (stamp === null) return;
+	const raw = eventsFromMixerCommand(command, source, stamp, _sessionId, _wallClock());
 	await _captureAndPost(raw, nowMs);
 }
 

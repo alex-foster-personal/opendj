@@ -110,7 +110,7 @@ def test_bridge_manifest_points_at_the_immutable_tag() -> None:
     entry = manifest["platforms"]["darwin-aarch64"]
     assert entry == {
         "signature": "sig",
-        "url": "https://github.com/alex-foster-personal/issue-assets/releases/download/app-v1.0.0-alpha.2/OpenDJ-1.0.0-alpha.2-aarch64.app.tar.gz",
+        "url": "https://github.com/maintainer/issue-assets/releases/download/app-v1.0.0-alpha.2/OpenDJ-1.0.0-alpha.2-aarch64.app.tar.gz",
     }
     assert manifest["version"] == "1.0.0-alpha.2" and SHA in manifest["notes"]
     assert manifest["pub_date"] == "2026-11-03T04:05:06Z" and manifest["channel"] == "nightly"
@@ -319,7 +319,7 @@ def test_publish_uploads_all_six_assets_to_one_latest_release(tmp_path: Path, no
     out = _built(tmp_path)
     fake = _FakeGitHub(out, lag=3)
     url = electron_publish.publish(out, fake.gh, fake.fetch, sleep=lambda s: None)
-    assert url == "https://github.com/alex-foster-personal/issue-assets/releases/tag/app-v1.0.0-alpha.2"
+    assert url == "https://github.com/maintainer/issue-assets/releases/tag/app-v1.0.0-alpha.2"
     creates = [c for c in fake.calls if c[:2] == ["release", "create"]]
     assert len(creates) == 1
     create = creates[0]

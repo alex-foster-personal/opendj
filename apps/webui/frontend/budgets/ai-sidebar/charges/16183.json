@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 43023,
+  "measured_with_pr": 45532,
+  "sha": "2bcc3acdaf",
+  "date": "Wed 18 Nov 2026",
+  "reason": "branch af--oj18--glass-r grows the ai-sidebar surface; measured +2509 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

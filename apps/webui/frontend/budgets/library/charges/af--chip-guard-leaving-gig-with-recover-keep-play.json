@@ -1,0 +1,9 @@
+{
+  "bytes": 5120,
+  "measured_main": 483273,
+  "measured_with_pr": 488030,
+  "sha": "0bb5e65581",
+  "date": "Sat 21 Nov 2026",
+  "reason": "branch af--chip-guard-leaving-gig-with-recover-keep-play grows the library surface; measured +4757 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

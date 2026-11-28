@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483648,
+  "measured_with_pr": 483864,
+  "sha": "37ab01b3b4",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-12266--area-test-infra-test-selector-controls-a--work grows the performance surface; measured +216 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -1,0 +1,9 @@
+{
+  "bytes": 512,
+  "measured_main": 42774,
+  "measured_with_pr": 43023,
+  "sha": "86bd28975f",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 15435 grows the ai-sidebar surface by +249 B gzip (CI measurement at 86bd28975f): plain track names on OJ cards, the two-line card sentence, the busy fill gradient and the speed chip words. Ceiled to 512 B for runner spread.",
+  "payback": "none planned; the growth is the panel's own visible fixes"
+}

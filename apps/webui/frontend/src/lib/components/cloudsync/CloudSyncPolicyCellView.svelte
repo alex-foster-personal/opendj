@@ -83,7 +83,7 @@
 		border: 1px solid var(--border);
 		border-radius: 6px;
 		padding: 3px 6px;
-		font-size: 0.82rem;
+		font-size: 11px;
 	}
 	select.unset {
 		color: var(--muted);

@@ -115,9 +115,9 @@ _require_notary_profile() {
     [ -n "${MDT_MACOS_NOTARY_KEYCHAIN_PROFILE:-}" ] || die \
         "MDT_MACOS_NOTARY_KEYCHAIN_PROFILE is not set. Create one with: xcrun notarytool store-credentials"
     [ -n "${MDT_MACOS_NOTARY_KEYCHAIN:-}" ] || die \
-        "MDT_MACOS_NOTARY_KEYCHAIN is not set: name the keychain FILE that holds profile '$MDT_MACOS_NOTARY_KEYCHAIN_PROFILE'. A build host gets it from (private path) apply --host-label <host>; a GUI Mac whose profile is in its login keychain sets it to \$HOME/Library/Keychains/login.keychain-db."
+        "MDT_MACOS_NOTARY_KEYCHAIN is not set: name the keychain FILE that holds profile '$MDT_MACOS_NOTARY_KEYCHAIN_PROFILE'. A build host gets it from private-path-redacted apply --host-label <host>; a GUI Mac whose profile is in its login keychain sets it to \$HOME/Library/Keychains/login.keychain-db."
     [ -f "$MDT_MACOS_NOTARY_KEYCHAIN" ] || die \
-        "MDT_MACOS_NOTARY_KEYCHAIN=$MDT_MACOS_NOTARY_KEYCHAIN does not exist. Run (private path) apply --host-label <host>, or point it at the keychain that holds the profile."
+        "MDT_MACOS_NOTARY_KEYCHAIN=$MDT_MACOS_NOTARY_KEYCHAIN does not exist. Run private-path-redacted apply --host-label <host>, or point it at the keychain that holds the profile."
 }
 
 # notarytool's --keychain, as an argument list, when MDT_MACOS_NOTARY_KEYCHAIN

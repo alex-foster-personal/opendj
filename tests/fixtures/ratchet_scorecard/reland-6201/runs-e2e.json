@@ -9,7 +9,7 @@
       "event": "pull_request",
       "head_branch": "af--reland-6201",
       "head_repository": {
-        "full_name": "private_owner/music-dj-tools"
+        "full_name": "maintainer/music-dj-tools"
       },
       "head_sha": "00159db8c5a6a444a7c1460a78532a22c2a78503",
       "id": 38888830700,
@@ -25,7 +25,7 @@
       "event": "pull_request",
       "head_branch": "af--reland-6201",
       "head_repository": {
-        "full_name": "private_owner/music-dj-tools"
+        "full_name": "maintainer/music-dj-tools"
       },
       "head_sha": "bc6b59d350449d95dd88ff11853c9c2e67bcf13e",
       "id": 38879100702,
@@ -41,7 +41,7 @@
       "event": "pull_request",
       "head_branch": "af--reland-6201",
       "head_repository": {
-        "full_name": "private_owner/music-dj-tools"
+        "full_name": "maintainer/music-dj-tools"
       },
       "head_sha": "9c0c468abb4cfb5b207e225377205807342426fb",
       "id": 38877072489,

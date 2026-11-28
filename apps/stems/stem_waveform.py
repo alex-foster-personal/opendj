@@ -1,7 +1,9 @@
 """Mono peak envelopes for performance stem mini-waveforms (issue #1036).
 
 Decodes each validated stem part once via the shared ffmpeg peak path, downsamples
-to a fixed point count, and caches JSON under ``(private path)/``.
+to a point count that follows the track's length (DECKUX-16127: the rows draw a
+zoomed window, so a fixed count was stretched to about 18 px per point on a 6 min
+track), and caches JSON under ``private-path-redacted/``.
 Never buffers whole PCM in the HTTP handler beyond what decode already streams.
 """
 
@@ -21,12 +23,17 @@ from typing import Any, cast
 import numpy as np
 
 from apps.analysis_waveform.bands import _downsample_max
-from apps.analysis_waveform.decode import LocalDecodeUnavailable, decode_peaks
+from apps.analysis_waveform.decode import DETAIL_COLUMNS_PER_S, LocalDecodeUnavailable, decode_peaks
 from apps.stems.artifacts import StemArtifactError, StemBundle, StemPart, load_stem_bundle
 from apps.stems.bundle_lock import PUBLISH_DIR_NAME, beside_stem_root
 
-STEM_WAVEFORM_POINTS: int = 512
-STEM_WAVEFORM_SCHEMA: int = 1
+# Envelope points per second of track: a 24 s row about 600 CSS px wide is
+# 25 px/s, 50 device px/s on a Retina screen.
+STEM_WAVEFORM_POINTS_PER_S: int = 50
+# Short stems keep the old fixed count as a floor.
+STEM_WAVEFORM_MIN_POINTS: int = 512
+# 2: the point count follows track length (1 was a fixed 512).
+STEM_WAVEFORM_SCHEMA: int = 2
 _CACHE_DIR_NAME = "stem-waveform-cache"
 _WRITE_LOCK = threading.Lock()
 
@@ -34,18 +41,25 @@ _WRITE_LOCK = threading.Lock()
 _INSTRUMENTAL_PART = "instrumental"
 
 
+def stem_waveform_points(column_count: int) -> int:
+    """Envelope length for a stem decoded to ``column_count`` peak columns."""
+    seconds = column_count / DETAIL_COLUMNS_PER_S
+    return max(STEM_WAVEFORM_MIN_POINTS, round(seconds * STEM_WAVEFORM_POINTS_PER_S))
+
+
 def _normalize_peaks(peaks: np.ndarray) -> list[float]:
-    """Mono peaks in ``0..1``, length ``STEM_WAVEFORM_POINTS``."""
+    """Mono peaks in ``0..1``, ``stem_waveform_points`` long."""
     mono = peaks.max(axis=1) if peaks.ndim == 2 else peaks.reshape(-1)
-    down = _downsample_max(mono.astype(np.float64), STEM_WAVEFORM_POINTS)
+    points = stem_waveform_points(int(mono.size))
+    down = _downsample_max(mono.astype(np.float64), points)
     peak = float(down.max()) if down.size else 0.0
     if peak <= 0:
-        return [0.0] * STEM_WAVEFORM_POINTS
+        return [0.0] * points
     scaled = (down / peak).clip(0.0, 1.0)
-    values = [round(float(v), 6) for v in scaled.tolist()]
-    if len(values) < STEM_WAVEFORM_POINTS:
-        values.extend([0.0] * (STEM_WAVEFORM_POINTS - len(values)))
-    return values[:STEM_WAVEFORM_POINTS]
+    values = [round(float(v), 4) for v in scaled.tolist()]
+    if len(values) < points:
+        values.extend([0.0] * (points - len(values)))
+    return values[:points]
 
 
 class StemPartChangedError(StemArtifactError):
@@ -150,7 +164,7 @@ def _read_cache(path: Path) -> dict[str, Any] | None:
     if not isinstance(payload, dict):
         return None
     envelope = payload.get("envelope")
-    if not isinstance(envelope, list):
+    if not isinstance(envelope, list) or payload.get("schema") != STEM_WAVEFORM_SCHEMA:
         return None
     return payload
 
@@ -340,7 +354,7 @@ def build_stem_waveform_payload(
         "stable_id": bundle.manifest.stable_id,
         "part": part,
         "layout": bundle.layout,
-        "points": STEM_WAVEFORM_POINTS,
+        "points": len(envelope),
         "envelope": envelope,
     }
     if cache_path is not None:
@@ -363,7 +377,8 @@ def load_stem_waveform_payload(
 
 
 __all__ = [
-    "STEM_WAVEFORM_POINTS",
+    "STEM_WAVEFORM_MIN_POINTS",
+    "STEM_WAVEFORM_POINTS_PER_S",
     "STEM_WAVEFORM_SCHEMA",
     "WAVEFORM_PIN_STALE_S",
     "StemPinCleanupError",
@@ -371,5 +386,6 @@ __all__ = [
     "load_stem_waveform_payload",
     "pin_files",
     "remove_waveform_pins",
+    "stem_waveform_points",
     "sweep_stale_waveform_pins",
 ]

@@ -1,5 +1,6 @@
-"""``opendj ingest``: HTTP parity for the ingest drop modal staging workflow.
+"""``opendj ingest``: HTTP parity for direct-file adds and the ingest drop modal.
 
+    opendj ingest add ABSOLUTE_PATH
     opendj ingest stage PATH [PATH ...] [--batch B] [--force] [--no-refresh] [--dry-run]
 
 Multipart upload to ``POST /api/v1/ingest/upload``, then the same conditional
@@ -147,9 +148,11 @@ def _text(upload: dict[str, Any], refresh: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def _stage_parser() -> argparse.ArgumentParser:
+def _ingest_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opendj ingest", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="verb", required=True)
+    add = sub.add_parser("add", help="add one absolute audio path on the engine filesystem")
+    add.add_argument("path", type=Path)
     stage = sub.add_parser("stage", help="upload audio paths and maybe start batch refresh")
     stage.add_argument("paths", nargs="+", type=Path)
     stage.add_argument("--batch")
@@ -159,22 +162,20 @@ def _stage_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _parse_stage_args(
+def _parse_ingest_args(
     rest: Sequence[str],
     *,
     as_json: bool,
 ) -> tuple[argparse.Namespace | None, int | None]:
     try:
-        args = _stage_parser().parse_args(list(rest))
+        args = _ingest_parser().parse_args(list(rest))
     except SystemExit:
         return None, _fail(
             as_json,
             "usage",
-            "usage: opendj ingest stage PATH [PATH ...] [--batch B] [--force] [--no-refresh] [--dry-run]",
+            "usage: opendj ingest add ABSOLUTE_PATH | stage PATH... [--batch B] [--dry-run]",
             EXIT_FAILED,
         )
-    if args.verb != "stage":
-        return None, _fail(as_json, "usage", f"unknown ingest verb {args.verb!r}", EXIT_FAILED)
     return args, None
 
 
@@ -252,9 +253,13 @@ def _print_stage_result(
 
 
 def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None) -> int:
-    args, parse_code = _parse_stage_args(rest, as_json=as_json)
+    args, parse_code = _parse_ingest_args(rest, as_json=as_json)
     if parse_code is not None:
         return parse_code
+    assert args is not None
+
+    if args.verb == "add":
+        return _add_file(args.path, as_json=as_json, lock=lock)
 
     batch = (args.batch or default_batch_name()).strip()
 
@@ -292,4 +297,31 @@ def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None)
         return refresh_code
 
     _print_stage_result(upload, refresh, as_json=as_json)
+    return EXIT_CONFIRMED
+
+
+def _add_file(path: Path, *, as_json: bool, lock: Path | None) -> int:
+    if not path.is_absolute():
+        return _fail(as_json, "usage", "path must be absolute on the engine's filesystem", EXIT_FAILED)
+    try:
+        target = resolve_backend_base_url(lock_path=lock)
+    except (UsageError, EngineNotRunning) as error:
+        return _fail(as_json, "engine_not_running", str(error), EXIT_NO_ENGINE)
+    try:
+        with httpx.Client(timeout=UPLOAD_TIMEOUT_S) as client:
+            response = client.post(
+                f"{target.base_url.rstrip('/')}/api/v1/ingest/track",
+                json={"path": str(path)},
+            )
+    except httpx.HTTPError as error:
+        return _fail(as_json, "request_failed", str(error), EXIT_FAILED)
+    if not response.is_success:
+        _emit_response_error(response)
+        return exit_for_status(response.status_code)
+    if as_json:
+        print(response.text)
+    else:
+        result = response.json()
+        status = "inserted" if result["inserted"] else "already present"
+        print(f"{result['stable_id']}: {result['file_path']} ({status})")
     return EXIT_CONFIRMED

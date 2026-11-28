@@ -1,6 +1,6 @@
 """Edge sampler pure slot core: grid snap, region peaks, Camelot distance, ranking, slot ids.
 
-Spec: ``(private path)`` sections 3.2 (what a slot carries, grid rule) and 3.4 (ranking).
+Spec: ``private-path-redacted`` sections 3.2 (what a slot carries, grid rule) and 3.4 (ranking).
 No I/O: the catalogue (``sampler_catalogue.py``) feeds it grids, waveforms and slot rows.
 
 Mini-PRD:
@@ -9,7 +9,8 @@ Mini-PRD:
     [if] a grid has under 2 beats or a non-increasing beat [then] it is not usable [else ⛔️]
     [if] a region is shorter than one beat or runs past the grid [then] it yields no region [else ⛔️]
   ✔︎ ✅ 🎯 peaks are PEAK_POINTS max-peaks per band over exactly the region, 0..1
-    [if] a band value is outside 0..1 or a band is empty [then] ValueError [else ⛔️]
+    [if] a band is empty or holds a negative or non-number value [then] ValueError [else ⛔️]
+    [if] an own waveform holds values above 1 (0 dBFS) [then] peaks are scaled by the track's peak into 0..1 [else ⛔️]
   ✔︎ ✅ 🎯 slot_id is "<stable_id>:<source>:<in_ms>-<out_ms>" and parses back, ':' in stable ids included
   ✔︎ ✅ 🎯 ``compat`` ranks BPM ratio inside BPM_WINDOW first, then Camelot distance, then BPM distance
     [if] an out-of-window slot would rank above an in-window one [then] broken [else ⛔️]
@@ -106,21 +107,31 @@ def snap_region(beats_ms: Sequence[float], in_ms: float, out_ms: float, beats: i
 
 
 def region_peaks(analysis: TrackAnalysis, in_ms: float, out_ms: float) -> dict[str, list[float]]:
-    """PEAK_POINTS max-peaks per band over exactly [in_ms, out_ms]."""
+    """PEAK_POINTS max-peaks per band over exactly [in_ms, out_ms], scaled into 0..1.
+
+    A rekordbox waveform is already 0..1. This repo's own detail waveform is measured with
+    1.0 = 0 dBFS and keeps band overshoot above it (``measured_peak_bands``), so a loud track
+    holds values above 1. Those bands are divided by the track's own highest value, the same
+    for all three so the band balance a tab draws is unchanged.
+    """
+    for band, values in analysis.bands.items():
+        if len(values) == 0:
+            raise ValueError(f"detail waveform band {band} is empty")
+    ceiling = max(1.0, *(max(values) for values in analysis.bands.values()))
     out: dict[str, list[float]] = {}
     for band, values in analysis.bands.items():
         n = len(values)
-        if n == 0:
-            raise ValueError(f"detail waveform band {band} is empty")
         scale = n / analysis.duration_ms
         span = (out_ms - in_ms) / PEAK_POINTS
         pts: list[float] = []
         for k in range(PEAK_POINTS):
             lo = min(n - 1, int((in_ms + k * span) * scale))
             hi = max(lo + 1, min(n, int((in_ms + (k + 1) * span) * scale + 0.999999)))
-            v = max(values[lo:hi])
-            if not 0.0 <= v <= 1.0:
-                raise ValueError(f"detail waveform {band} value {v} is outside 0..1")
+            v = max(values[lo:hi]) / ceiling
+            if not 0.0 <= v <= 1.0:  # negative or not a number: a corrupt waveform, never drawn
+                raise ValueError(
+                    f"detail waveform {band} value {max(values[lo:hi])} is not a level (track peak {ceiling})"
+                )
             pts.append(round(float(v), 4))
         out[band] = pts
     return out

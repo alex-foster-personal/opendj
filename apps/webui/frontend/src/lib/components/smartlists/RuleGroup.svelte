@@ -63,8 +63,10 @@
 		{#each group.children as child, i (child.id)}
 			{#if child.kind === 'group'}
 				<RuleGroup group={child} onRemove={() => removeChild(i)} />
-			{:else}
+			{:else if child.kind === 'predicate'}
 				<RulePredicate predicate={child} onRemove={() => removeChild(i)} />
+			{:else}
+				<p class="rule-top-n">Top {child.n} by {child.sort_field} (kept as saved)</p>
 			{/if}
 		{/each}
 	</div>

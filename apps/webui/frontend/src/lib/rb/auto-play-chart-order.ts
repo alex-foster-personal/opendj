@@ -12,7 +12,8 @@ import {
 	pickNextStableId,
 	simulateAutoPlayChain,
 	tempoBoundsFromPitchRange,
-	type AutoPlayDeckSnap
+	type AutoPlayDeckSnap,
+	autoPlayEnforcesOrder
 } from '$lib/rb/auto-play';
 import { publishAutoPlayOrder } from '$lib/rb/autoplay-queue.svelte';
 import { uiPrefs } from '$lib/rb/prefs.svelte';
@@ -67,8 +68,8 @@ export function refreshChartedAutoPlayOrder(input: {
 		source_stable_id: input.source.stable_id,
 		source_key: heard.key,
 		source_bpm: heard.bpm,
-		enforce_play_order: uiPrefs.auto_play_enforce_order,
-		maximize_reach: !uiPrefs.auto_play_enforce_order && uiPrefs.auto_play_maximize_reach,
+		enforce_play_order: autoPlayEnforcesOrder(uiPrefs),
+		maximize_reach: !autoPlayEnforcesOrder(uiPrefs) && uiPrefs.auto_play_maximize_reach,
 		min_tempo_ratio: bounds.min,
 		max_tempo_ratio: bounds.max,
 		exclude_ids: input.excludeIds,
@@ -87,8 +88,8 @@ export function refreshChartedAutoPlayOrder(input: {
 		start_key: deckStates[input.source.id].key,
 		start_bpm: heard.bpm,
 		start_heard_key: heard.key,
-		enforce_play_order: uiPrefs.auto_play_enforce_order,
-		maximize_reach: !uiPrefs.auto_play_enforce_order && uiPrefs.auto_play_maximize_reach,
+		enforce_play_order: autoPlayEnforcesOrder(uiPrefs),
+		maximize_reach: !autoPlayEnforcesOrder(uiPrefs) && uiPrefs.auto_play_maximize_reach,
 		min_tempo_ratio: bounds.min,
 		max_tempo_ratio: bounds.max,
 		exclude_ids: input.excludeIds,

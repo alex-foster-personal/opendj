@@ -1,4 +1,4 @@
-"""REQHYG-03: disposition hooks for harvested prompts (issue #11334: pytest TEST run gate)."""
+"""REQHYG-03: disposition hooks for harvested prompts (#11334 pytest, #11335 vitest/Playwright)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from scripts.prompt_targets import target_test_problem
+from scripts.prompt_targets import EXIT_UNAVAILABLE, target_test_problem
 from scripts.reqs_registry import requirement_ids
 
 DISPOSITIONS = frozenset({"REQ", "TEST", "NOTE"})

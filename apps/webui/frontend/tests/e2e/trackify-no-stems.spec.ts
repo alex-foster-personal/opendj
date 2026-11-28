@@ -1,16 +1,14 @@
-// requirement: PERFMODE-15
-// [if] Trackify loads and plays a track [then] no stem request leaves the page and the deck reads
-//   stems unavailable naming Trackify [⛔️ if the request counter cannot see a stem request at all]
+// requirement: PERFMODE-15, PERFMODE-16543
+// [if] Trackify loads and plays a track [then] no stem request leaves the page and no Gig deck
+//   holds it (it plays on the light player) [⛔️ if the request counter cannot see a stem request at all]
 //
 // Real engine, API and decoder end to end (Codex review, PR #4039). The unit layer
-// (tests/unit/trackify-no-stems.test.mjs) owns the Gig control, in-flight cancellation and the
-// decks Trackify unloads on mount; this spec proves the Trackify half on the real stack.
+// (tests/unit/trackify-no-stems.test.mjs) owns the Gig control and in-flight cancellation; this
+// spec proves the Trackify half on the real stack.
 
 import { expect, test } from '@playwright/test';
 
-test('Trackify loads a track without any stem request, and its deck reads stems unavailable', async ({
-	page
-}) => {
+test('Trackify plays a track without any stem request and without a Gig deck', async ({ page }) => {
 	test.setTimeout(120_000);
 	const stemRequests: string[] = [];
 	page.on('request', (request) => {
@@ -19,10 +17,7 @@ test('Trackify loads a track without any stem request, and its deck reads stems 
 	});
 
 	await page.goto('/music-player?muted=1', { waitUntil: 'domcontentloaded' });
-	await page.waitForFunction(
-		() =>
-			window.musicDjToolsTrackify?.version === 1 && window.musicDjToolsPerformance?.version === 1
-	);
+	await page.waitForFunction(() => window.musicDjToolsTrackify?.version === 1);
 	const trackId = await page.evaluate(async () => {
 		const response = await fetch('/api/v1/tracks?limit=1');
 		if (!response.ok) throw new Error(`tracks list failed (${response.status})`);
@@ -47,9 +42,7 @@ test('Trackify loads a track without any stem request, and its deck reads stems 
 		trackId,
 		{ timeout: 15_000 }
 	);
-	const stems = await page.evaluate(() => window.musicDjToolsPerformance!.query().decks[1].stems);
-	expect(stems.status).toBe('unavailable');
-	expect(stems.error ?? '').toMatch(/stems disabled: Trackify/);
+	expect(await page.evaluate(() => window.musicDjToolsPerformance === undefined)).toBe(true);
 	// A Gig load probes stems right after the swap; give a leaked Trackify probe the same chance.
 	await page.waitForTimeout(3_000);
 	expect(stemRequests).toEqual([]);

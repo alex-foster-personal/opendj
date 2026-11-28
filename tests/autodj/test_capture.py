@@ -55,6 +55,8 @@ def profile(stable_id: str, *, bars: int = 200) -> TrackProfile:
         sections_source="none",
         bar_energy=None,
         bar_bass=None,
+        bar_mid=None,
+        bar_high=None,
         bar_vocals=None,
         vocals_status="missing",
     )
@@ -371,6 +373,42 @@ def test_an_incoming_on_or_after_bar_1_is_unchanged() -> None:
     """[if] the projected incoming bar is 1 or more [then] it is kept as projected."""
     mix = in_bars(_pre_grid_mix(in_start_s=4 * BAR_S), profile("out"), _late_grid_profile("in"))
     assert (mix.out_start_bar, mix.in_start_bar) == (65, 1)
+
+
+@pytest.mark.requirement("MEMORY-15032")
+def test_in_bars_never_silent_clamps_incoming_start_to_bar_one() -> None:
+    """[if] in_bars would clamp with max(1,...) [then] PreGridIncomingError at bar 0, [else stop]."""
+    with pytest.raises(PreGridIncomingError) as refused:
+        in_bars(_pre_grid_mix(in_start_s=3.5 * BAR_S), profile("out"), _late_grid_profile("in"))
+    assert refused.value.projected_bar == 0
+
+
+@pytest.mark.requirement("MEMORY-15032")
+def test_an_incoming_playhead_before_grid_bar_one_is_not_saved(tmp_path: Path) -> None:
+    """[if] incoming playhead is before grid bar 1 [then] not_saved and no db write, [else stop]."""
+    capture = TransitionCapture()
+    _crossfade(capture)
+    assert _stop(capture) is not None
+    db_path = tmp_path / "state.db"
+    profiles = {"out": profile("out"), "in": _late_grid_profile("in")}
+    finish_capture(_pre_grid_mix(in_start_s=2 * BAR_S), capture, db_path, profiles.__getitem__)
+    last = capture.status()["last"]
+    assert last["status"] == "not_saved" and "before its grid's bar 1" in last["reason"]
+    assert not (tmp_path / "state.db").exists()
+
+
+@pytest.mark.requirement("MEMORY-15032")
+def test_an_older_finish_capture_verdict_never_overwrites_a_newer_close() -> None:
+    """[if] older note_result lands after a newer close [then] newer status stays, [else stop]."""
+    capture = TransitionCapture()
+    _crossfade(capture)
+    mix_a = _stop(capture)
+    mix_b = _second_mix(capture)
+    assert mix_a is not None and mix_b is not None
+    capture.note_result(mix_a.capture_id, "saved", "blend")
+    assert capture.status()["last"]["status"] == "closed"
+    capture.note_result(mix_b.capture_id, "refused", "too short")
+    assert capture.status()["last"]["status"] == "refused"
 
 
 @pytest.mark.requirement("PAIR-9954")

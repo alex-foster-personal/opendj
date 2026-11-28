@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -131,6 +132,78 @@ def test_switching_active_leaves_previous_patch_unchanged_on_disk(tmp_path: Path
     assert reloaded.active == "home"
     assert reloaded.patch("club") == store.patch("club")
     assert json.loads(path.read_text())["patches"][0] == club_json
+
+
+# ----- atomic persistence failures (issue #12346) -------------------------
+
+
+def test_write_failure_before_replace_leaves_prior_venue_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] a replacement write fails before os.replace [then] the prior patch stays readable and unchanged, [else stop]."""
+    path = tmp_path / "lighting" / "patch.json"
+    store = _store()
+    save_store(path, store, PROFILES)
+    before_bytes = path.read_bytes()
+
+    def fail_fsync(_fd: int) -> None:
+        raise OSError("simulated fsync failure before replace")
+
+    monkeypatch.setattr(os, "fsync", fail_fsync)
+    replacement = replace(store, active="home")
+    with pytest.raises(OSError, match="simulated fsync"):
+        save_store(path, replacement, PROFILES)
+    assert path.read_bytes() == before_bytes
+    assert load_store(path) == store
+    assert list(path.parent.glob("*.tmp")) == []
+
+
+def test_replace_failure_after_temp_write_exposes_no_malformed_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] os.replace fails after the temp file is written [then] the destination file is not malformed, [else stop]."""
+    path = tmp_path / "lighting" / "patch.json"
+    store = _store()
+    save_store(path, store, PROFILES)
+    before_bytes = path.read_bytes()
+    real_replace = os.replace
+
+    def fail_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if str(src).endswith(".tmp"):
+            raise OSError("simulated crash on replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError, match="simulated crash"):
+        save_store(path, replace(store, active="home"), PROFILES)
+    assert path.read_bytes() == before_bytes
+    assert load_store(path) == store
+    assert list(path.parent.glob("*.tmp")) == []
+
+
+def test_valid_save_after_replace_failure_replaces_old_patch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a valid save follows an injected replace failure [then] it replaces the old patch and validates, [else stop]."""
+    path = tmp_path / "lighting" / "patch.json"
+    store = _store()
+    save_store(path, store, PROFILES)
+    real_replace = os.replace
+    failed_once = {"done": False}
+
+    def fail_once_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if not failed_once["done"] and str(src).endswith(".tmp"):
+            failed_once["done"] = True
+            raise OSError("simulated one-shot replace failure")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail_once_replace)
+    updated = replace(store, active="home")
+    with pytest.raises(OSError, match="simulated one-shot"):
+        save_store(path, updated, PROFILES)
+    assert load_store(path) == store
+    save_store(path, updated, PROFILES)
+    reloaded = load_store(path)
+    assert reloaded.active == "home"
+    validate_store(reloaded, PROFILES)
 
 
 # ----- validation surface -------------------------------------------------

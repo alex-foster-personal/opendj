@@ -192,14 +192,18 @@
 	});
 </script>
 
-<h2>Missing tracks</h2>
-<p style="color: var(--muted);">
-	Local tracks whose recorded path no longer resolves on disk. Streaming tracks and pathless rows
-	never appear here. Remove from library drops the track from OpenDJ only; the file stays on disk.
-</p>
+<header class="admin-page-head">
+	<div>
+		<h2>Missing tracks</h2>
+		<p class="admin-lede">
+			Tracks whose file has moved or gone. Relocate finds the file again; Remove from library drops
+			the track from Open DJ and leaves any file on disk alone.
+		</p>
+	</div>
+</header>
 
 {#if view === 'loading'}
-	<p style="color: var(--muted); margin-top: 1rem;" data-testid="missing-loading">
+	<p class="admin-lede" data-testid="missing-loading">
 		Checking the first {MISSING_PAGE_SIZE} recorded paths...
 	</p>
 {:else if view === 'error'}
@@ -215,11 +219,11 @@
 		</button>
 	</p>
 {:else if view === 'empty'}
-	<p style="color: var(--muted); margin-top: 1rem;" data-testid="missing-empty">
-		No missing tracks. Every recorded local path resolves on this machine.
+	<p class="admin-empty" data-testid="missing-empty">
+		No missing tracks. Every track's file is where Open DJ expects it.
 	</p>
 {:else}
-	<p style="color: var(--muted); margin-top: 1rem;" data-testid="missing-count">
+	<p class="admin-lede" data-testid="missing-count">
 		<span title={measuredAt ? missingCountTitle(total, measuredAt) : undefined}>
 			{missingCountLabel(broken.length, total)}
 		</span>
@@ -239,12 +243,12 @@
 			</button>
 		{/if}
 	</p>
-	<table class="library" style="margin-top: 1rem;">
+	<table class="library missing-table">
 		<thead>
 			<tr>
 				<th>Title</th>
 				<th>Artist</th>
-				<th>Original path</th>
+				<th>Last known location</th>
 				<th></th>
 			</tr>
 		</thead>
@@ -253,19 +257,21 @@
 				<tr>
 					<td><a href={`/track/${track.stable_id}`}>{track.title ?? track.stable_id}</a></td>
 					<td>{track.artist ?? ''}</td>
-					<td><code style="font-size: 0.8rem;">{track.original_path}</code></td>
-					<td class="actions">
-						<button onclick={() => toggle(track)}>
-							{expanded === track.stable_id ? 'Hide' : 'Relocate'}
-						</button>
-						<button
-							disabled={removing === track.stable_id}
-							title="Remove from library (file stays on disk)"
-							onclick={() => void removeFromLibraryRow(track)}
-						>
-							{removing === track.stable_id ? 'Removing...' : 'Remove from library'}
-						</button>
-					</td>
+					<td class="path">{track.original_path}</td>
+					<td
+						><div class="actions">
+							<button onclick={() => toggle(track)}>
+								{expanded === track.stable_id ? 'Hide' : 'Relocate'}
+							</button>
+							<button
+								disabled={removing === track.stable_id}
+								title="Remove from library (file stays on disk)"
+								onclick={() => void removeFromLibraryRow(track)}
+							>
+								{removing === track.stable_id ? 'Removing...' : 'Remove from library'}
+							</button>
+						</div></td
+					>
 				</tr>
 				{#if expanded === track.stable_id}
 					<tr>
@@ -280,10 +286,10 @@
 								<ul class="candidate-list">
 									{#each candidates as cand}
 										<li>
-											<code style="font-size: 0.8rem;">{cand.path}</code>
+											<span class="path">{cand.path}</span>
 											<span style="color: var(--muted);">
 												({(cand.confidence * 100).toFixed(0)}%{cand.triple_validated
-													? ', triple-validated'
+													? ', size and length match'
 													: ''})
 											</span>
 											<button
@@ -329,9 +335,16 @@
 		gap: 0.5rem;
 		padding: 0.3rem 0;
 	}
+	.missing-table {
+		margin-top: 10px;
+	}
+	.path {
+		color: var(--rb-text-dim);
+		overflow-wrap: anywhere;
+	}
 	.actions {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
+		justify-content: flex-end;
+		gap: 6px;
 	}
 </style>

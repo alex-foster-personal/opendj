@@ -4,6 +4,7 @@
 	// and notes through the same If-Match PATCH the track page uses. Several
 	// selected tracks show a summary where a field the rows disagree on reads
 	// "Multiple values", never one row's value standing in for all.
+	import { openTrackDetailFromLink } from '$lib/library/track-detail-drawer.svelte';
 	import { ConflictError, getTrack, patchTrack, type Track } from '$lib/api';
 	import ConflictDialog from '$lib/components/ConflictDialog.svelte';
 	import TempoPrefPopover from '$lib/components/TempoPrefPopover.svelte';
@@ -11,6 +12,7 @@
 	import { libraryWorkspace } from '$lib/library/library-workspace.svelte';
 	import { summarizeSelection } from '$lib/library/inspector-summary';
 	import { shownKey } from '$lib/rb/key-notation';
+	import { setLibraryKeyFilter } from '$lib/rb/prefs.svelte';
 	import { artworkUrl } from '$lib/rb/artwork-url';
 	import { coverFailed, coverLoaded, coverSrc, coverVisible } from '$lib/rb/artwork-cover.svelte';
 	import TrackInspectorView from './TrackInspectorView.svelte';
@@ -196,6 +198,8 @@
 	{applyPatch}
 	{addTag}
 	onTempoPref={(x, y) => (tempoAnchor = { x, y })}
+	onOpenDetail={openTrackDetailFromLink}
+	onPickKey={(key) => void setLibraryKeyFilter([key])}
 />
 
 {#if tempoAnchor !== null && single !== null}

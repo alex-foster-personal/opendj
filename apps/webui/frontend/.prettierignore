@@ -1,5 +1,5 @@
 # Prettier formats only this app's ts, js, mjs and svelte sources (issue #4456,
-# (private path)). Markdown, YAML, JSON and HTML stay unformatted, as do
+# private-path-redacted). Markdown, YAML, JSON and HTML stay unformatted, as do
 # CSS and MDX, which the ratified config does not cover.
 *.md
 *.mdx
@@ -29,6 +29,7 @@ node_modules/
 storybook-static/
 storybook-static-react/
 story-parity/
+story-diff/
 .storybook/msw/
 test-results/
 playwright-report/

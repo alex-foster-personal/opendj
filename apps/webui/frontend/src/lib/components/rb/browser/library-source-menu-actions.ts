@@ -5,6 +5,7 @@ import { reportMenuLoadFailure } from './track-context-menu';
 import { startIngestRefresh } from '$lib/rb/api-ingest';
 import { openSettings } from '$lib/settings/overlay.svelte';
 import { pushToast } from '$lib/stores.svelte';
+import { collectionXmlExportUrl, downloadFrom } from '$lib/rb/library-file-export';
 
 async function refreshLibrary(): Promise<void> {
 	try {
@@ -23,7 +24,8 @@ export async function librarySourceMenuItems(): Promise<ContextMenuItem[] | null
 		if (reg !== null) {
 			return bindMenuItems(reg.menuFor({ kind: 'library-source' }, {}), {
 				'source-refresh': () => void refreshLibrary(),
-				'source-settings': () => openSettings('folder watch rescan')
+				'source-settings': () => openSettings('folder watch rescan'),
+				'source-export-xml': () => downloadFrom(collectionXmlExportUrl())
 			});
 		}
 		await new Promise<void>((resolve) => setTimeout(resolve, 16));

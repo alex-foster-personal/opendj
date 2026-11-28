@@ -1,4 +1,4 @@
-"""Migration 8 -> 9: machine enrollment (``(private path)``).
+"""Migration 8 -> 9: machine enrollment (``private-path-redacted``).
 
 Two tables, and deliberately nothing else. No existing table is altered, so
 :func:`apps.sync_hub.protocol.sync_digest` produces the same bytes over the

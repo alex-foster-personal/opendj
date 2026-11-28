@@ -1,4 +1,4 @@
-"""Playlist WRITE store over the shared state DB (``(private path)``).
+"""Playlist WRITE store over the shared state DB (``private-path-redacted``).
 
 CONTRACT -- playlists-router lane owner (see also ``routes/playlist_write``)
 =============================================================================
@@ -18,14 +18,14 @@ import json
 import sqlite3
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from apps.shared.state import db as _state_db
-from apps.shared.state import library_entries
+from apps.shared.state import library_entries, library_org
 from apps.shared.state.events import EventBus, FakeEventBus
 from apps.shared.state.writer import StateWriter, compute_playlist_id
 from apps.shared.state.writer_playlists import (
@@ -233,6 +233,28 @@ class PlaylistStore:
         if strip_quotes(row.etag) != strip_quotes(expected_etag):
             raise ConflictError(current=row.to_dict(), etag=row.etag)
 
+    def _check_tombstone_etag(self, playlist_id: str, expected_etag: str) -> None:
+        """Raise unless ``expected_etag`` matches the tombstoned playlist row (#12560)."""
+        row = self._conn.execute(
+            "SELECT name, updated_at, deleted_at FROM playlists WHERE playlist_id = ?",
+            (playlist_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(f"playlist not found: {playlist_id}")
+        if row["deleted_at"] is None:
+            raise PlaylistNotDeletedError(playlist_id)
+        current = compute_etag(playlist_id, row["updated_at"])
+        if strip_quotes(current) != strip_quotes(expected_etag):
+            raise ConflictError(
+                current={
+                    "playlist_id": playlist_id,
+                    "name": row["name"],
+                    "updated_at": row["updated_at"],
+                    "deleted_at": row["deleted_at"],
+                },
+                etag=current,
+            )
+
     def _validated_name(self, name: str) -> str:
         cleaned = name.strip()
         if not cleaned:
@@ -376,8 +398,14 @@ class PlaylistStore:
     # --- mutations --------------------------------------------------------
     def create_playlist(
         self, name: str, *, record_edit: bool = True,
+        place: Mapping[str, Any] | None = None, undo_session: str = "",
     ) -> PlaylistRow:
-        """Create an empty playlist owned by the ``webui`` vendor."""
+        """Create an empty playlist owned by the ``webui`` vendor.
+
+        ``place`` (``parent_id`` / ``kind``) is applied by
+        ``library_org.organize_playlist`` in the same transaction, so a refused
+        parent raises ``OrgError`` and nothing is created (#15606).
+        """
         cleaned = self._validated_name(name)
         with self._lock:
             with self._writer.playlist_transaction():
@@ -387,6 +415,10 @@ class PlaylistStore:
                     playlist_id=playlist_id, name=cleaned,
                     vendor=WEBUI_VENDOR, vendor_pl_id=vendor_pl_id,
                 )
+                if place:
+                    library_org.organize_playlist(
+                        self._writer, undo_session, playlist_id, place,
+                    )
                 row = self._load(playlist_id)
                 if record_edit:
                     self._record_edit("create", playlist_id, None, self._snapshot(row))
@@ -459,7 +491,12 @@ class PlaylistStore:
                     )
 
     def undelete_playlist(self, playlist_id: str, *, expected_etag: str) -> PlaylistRow:
-        """Restore a tombstoned playlist after CAS-checking its deleted-row etag."""
+        """Restore a tombstoned playlist after CAS-checking its deleted-row etag (#12560).
+
+        The tombstone etag is ``compute_etag(playlist_id, updated_at)`` and is
+        exposed on ``GET /playlists/deleted``. A live playlist raises
+        :class:`PlaylistNotDeletedError`; a stale etag raises :class:`ConflictError`.
+        """
         with self._lock:
             with self._writer.playlist_transaction():
                 deleted = self._try_load_deleted_header(playlist_id)

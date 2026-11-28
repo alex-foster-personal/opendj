@@ -18,7 +18,7 @@ silently reported as if trustworthy.
 
 Usage:
     uv run scripts/bench/mp3_companion_sisdr.py \
-        (private path) (private path) [--out results.json]
+        private-path-redacted private-path-redacted [--out results.json]
 
 Requirements (mini-PRD)
   ✔︎ ✅ per-stem SI-SDR of decoded-mp3 vs its own flac, sample-aligned

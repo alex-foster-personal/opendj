@@ -18,7 +18,7 @@
 		showStems: boolean;
 		scrollPx: number;
 		canvasWidth: number;
-		/** The main row's zoom window and playhead place (WAVEZOOM-6802/05). */
+		/** Live zoom window from the row's `laneView` (ticks each overlay frame on variable grids, WAVEZOOM-15075). */
 		windowS: number;
 		playheadFrac: number;
 		onSolo?: ((command: StemWaveRowCommand, pressT0Ms: number) => void) | undefined;

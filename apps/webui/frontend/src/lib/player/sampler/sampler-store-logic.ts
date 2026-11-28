@@ -1,5 +1,5 @@
 /**
- * Edge sampler store: the pure parts ((private path) 7.4, 10; issue #11102).
+ * Edge sampler store: the pure parts (private-path-redacted 7.4, 10; issue #11102).
  * No runes, no DOM, no fetch: the store core feeds state in.
  *
  * Requirements (mini-PRD):
@@ -91,6 +91,12 @@ export function rerankDelay(lastRankAt: number, now: number): number {
 
 //----- sets layout
 
+/** The name a group shows: its own name, else "Group n". A stored old default ("Set n") reads
+ * as "Group n" too, since "set" means a DJ set elsewhere in the app. */
+export function groupName(stored: string | null | undefined, n: number): string {
+	return stored && !/^Set \d+$/.test(stored) ? stored : `Group ${n}`;
+}
+
 /**
  * Sets in order `set-1`, `set-2`, ...: a set whose server meta has `slot_ids` keeps that
  * layout (unknown ids become empty slots); every other set takes the next `perSet`
@@ -122,7 +128,7 @@ export function layoutSets(
 			meta?.slot_ids != null
 				? meta.slot_ids.map((sid) => (sid === null ? null : (byId.get(sid) ?? null)))
 				: free.slice(next, (next += perSet));
-		sets.push({ id, name: meta?.name || `Set ${n}`, description: meta?.description ?? '', items });
+		sets.push({ id, name: groupName(meta?.name, n), description: meta?.description ?? '', items });
 	}
 	return sets;
 }
@@ -182,11 +188,17 @@ export function dropTargetOf(data: { dropEdge?: string; dropIndex?: string }): D
 	return { edge, index };
 }
 
-/** A deck loop's length for the drag chip: "4 bars", "1 bar", or "loop" with no beat length. */
+/** A sampler loop's length: "4 bars", "1 bar", or "loop" with no beat length. */
 export function loopBarsLabel(beatLength: number | null | undefined): string {
 	if (beatLength == null) return 'loop';
 	const bars = Math.max(1, Math.round(beatLength / 4));
 	return `${bars} ${bars === 1 ? 'bar' : 'bars'}`;
+}
+
+/** The deck chip uses the same beat unit as the loop selector, preserving fractions. */
+export function loopBeatsLabel(beatLength: number | null | undefined): string {
+	if (beatLength == null) return 'loop';
+	return `${beatLength} ${beatLength === 1 ? 'beat' : 'beats'}`;
 }
 
 //----- optimistic patch

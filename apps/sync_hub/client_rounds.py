@@ -36,6 +36,8 @@ class _Round:
     ceiling: int
     #: Rows the fence selected but this machine could not put on the wire.
     quarantined: int = 0
+    #: ``local_changelog`` entries the fence selected whose row is gone.
+    orphaned: int = 0
     #: ``local_changelog`` entries THIS round wrote to re-queue rows a full
     #: offer held back (:func:`apps.sync_hub.engine.relog_held`). Counted so
     #: :func:`_still_moving` can tell this machine's own bookkeeping from a
@@ -174,6 +176,7 @@ def _result_from_rounds(
         hub_restore_detected=restored,
         rounds=len(rounds),
         quarantined=sum(round_.quarantined for round_ in rounds),
+        orphaned=sum(round_.orphaned for round_ in rounds),
         # Off the digest, not the rounds: the fence-scoped sum above reads 0
         # on a machine whose selection was empty, which says nothing about
         # how many rows are outside the sync set.

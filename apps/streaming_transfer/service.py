@@ -18,7 +18,12 @@ from apps.spotify.client import SpotifyPlaylist, SpotifyTrack
 from apps.spotify.matcher_adapter import LocalTrack, score_spotify_candidate
 
 from .llm import LlmDecision, OpenRouterBatchMatcher
-from .params import confidence_threshold_error, duration_tolerance_ms_error
+from .params import (
+    confidence_threshold_error,
+    duration_delta_ms,
+    duration_exceeds_tolerance,
+    duration_tolerance_ms_error,
+)
 from .soundcloud import SoundCloudClient, SoundCloudTrack
 
 
@@ -50,7 +55,9 @@ class TransferRecord:
 
     @property
     def duration_delta_ms(self) -> int | None:
-        return abs(self.source.duration_ms - self.target.duration_ms) if self.target else None
+        if self.target is None:
+            return None
+        return duration_delta_ms(self.source.duration_ms, self.target.duration_ms)
 
     @property
     def duration_within_tolerance(self) -> bool | None:
@@ -170,10 +177,6 @@ def _target_as_local(target: SoundCloudTrack) -> LocalTrack:
         artists=target.artists,
         duration_ms=target.duration_ms,
     )
-
-
-def _duration_exceeds_tolerance(source_ms: int, target_ms: int, tolerance_ms: int) -> bool:
-    return abs(source_ms - target_ms) > tolerance_ms
 
 
 def _incomplete_source_reason(track: SpotifyTrack) -> str | None:
@@ -333,7 +336,7 @@ def resolve_transfer(
         selected = targets.get(decision.target_id) if decision.target_id else None
         if decision.target_id is not None and selected is None:
             raise TransferContractError(f"LLM selected an unoffered target: {decision.target_id!r}")
-        duration_mismatch = selected is not None and _duration_exceeds_tolerance(
+        duration_mismatch = selected is not None and duration_exceeds_tolerance(
             escalation.source.duration_ms,
             selected.duration_ms,
             plan.duration_tolerance_ms,

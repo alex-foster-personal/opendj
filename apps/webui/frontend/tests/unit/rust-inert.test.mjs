@@ -64,4 +64,7 @@ test('control names resolve to their command; an explicit opt-in wins', () => {
 	assert.equal(m.commandForControl(undefined, 'channel_cue'), 'channel_cue');
 	assert.equal(m.commandForControl('play', 'channel_cue'), 'channel_cue');
 	assert.equal(m.commandForControl(undefined), null);
+	// Issue #16037: the master stages Rust mode refuses go inert too.
+	assert.equal(m.commandForControl('master-cue'), 'master_cue');
+	assert.ok(sources.includes('data-rust-command="headphone_mono_split"'), 'MONO SPLIT opts in');
 });

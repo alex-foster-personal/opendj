@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483535,
+  "measured_with_pr": 483855,
+  "sha": "1a876fad5b",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16556 grows the library surface; measured +320 B gzip over main; the one clipboard helper with its shell bridge and textarea paths; ceiled to KiB.",
+  "payback": "none planned; the growth is the helper every copy button now shares"
+}

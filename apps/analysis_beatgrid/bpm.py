@@ -7,7 +7,7 @@ the derived tempo snaps to whatever `60 / (k * 0.02)` happens to be nearest and
 lands a clean fraction of a BPM away from the truth. A least-squares fit of
 beat TIME against beat INDEX averages the quantization out across the whole
 window instead of inheriting it from one interval. Measured in round 0 of
-(private path) on identical committed beat times: 47.0 percent of
+private-path-redacted on identical committed beat times: 47.0 percent of
 fixed grids within 1.0 BPM by median interval, 82.5 percent by least squares.
 The estimator, not the model, was 35 points of the answer.
 
@@ -18,7 +18,7 @@ estimate carries `octave_reason`, a short string naming which rule fired, and
 `octave_ambiguous`, the spec's uncertainty flag for this lane.
 
 THE REKORDBOX PRIOR IS A SCORING-ONLY INPUT AND THE CODE ENFORCES THAT.
-(private path) demotes rekordbox from source to reference: an own
+private-path-redacted demotes rekordbox from source to reference: an own
 producer that consulted rekordbox's stored BPM at runtime would not be an own
 producer, it would be rekordbox laundered through a neural network, and the
 whole benchmark would be measuring agreement with an input it was given. So
@@ -123,8 +123,8 @@ def least_squares_bpm(times: Sequence[float]) -> tuple[float, float] | None:
 # ----- The octave policy --------------------------------------------------
 
 
-def _in_range(bpm: float) -> bool:
-    return OCTAVE_RANGE_MIN_BPM <= bpm <= OCTAVE_RANGE_MAX_BPM
+def _in_range(bpm: float, min_bpm: float = OCTAVE_RANGE_MIN_BPM, max_bpm: float = OCTAVE_RANGE_MAX_BPM) -> bool:
+    return min_bpm <= bpm <= max_bpm
 
 
 def _log_distance(a: float, b: float) -> float:
@@ -138,8 +138,13 @@ def choose_octave(
     *,
     scoring: bool = False,
     family: TempoFamily | None = None,
+    min_bpm: float = OCTAVE_RANGE_MIN_BPM,
+    max_bpm: float = OCTAVE_RANGE_MAX_BPM,
 ) -> tuple[float, float, str, bool]:
     """Pick a metrical level for `raw_bpm`; return `(bpm, multiple, reason, ambiguous)`.
+
+    `min_bpm`/`max_bpm` move the band of rules 3-6 (a Settings > Analysis BPM
+    range preset, #10256); the defaults are the [70, 180] band below.
 
     Rule order, and it never changes:
       1. When SCORING, the rekordbox prior picks the octave (attribution only).
@@ -164,14 +169,16 @@ def choose_octave(
     if prior_bpm is not None and not scoring:
         raise ValueError(
             "prior_bpm is a scoring-only input: the own producer must never consult "
-            "rekordbox's stored BPM at runtime ((private path) section 2). "
+            "rekordbox's stored BPM at runtime (private-path-redacted section 2). "
             "Pass scoring=True to use it for benchmark octave attribution."
         )
     if raw_bpm <= 0:
         raise ValueError(f"raw_bpm must be positive, got {raw_bpm}")
+    if not 0 < min_bpm < max_bpm:
+        raise ValueError(f"the BPM band must satisfy 0 < min_bpm < max_bpm, got {min_bpm}..{max_bpm}")
 
     candidates = [(m, raw_bpm * m) for m in OCTAVE_MULTIPLES]
-    in_range = [(m, bpm) for m, bpm in candidates if _in_range(bpm)]
+    in_range = [(m, bpm) for m, bpm in candidates if _in_range(bpm, min_bpm, max_bpm)]
 
     if prior_bpm is not None:
         pool = in_range or candidates
@@ -183,7 +190,7 @@ def choose_octave(
         chosen = _family_octave(candidates, family)
         if chosen is not None:
             return chosen
-    return _band_octave(candidates, in_range)
+    return _band_octave(candidates, in_range, math.sqrt(min_bpm * max_bpm))
 
 
 _Octave = tuple[float, float, str, bool]
@@ -199,8 +206,12 @@ def _family_octave(candidates: Sequence[tuple[float, float]], family: TempoFamil
     return bpm, multiple, REASON_GENRE_FAMILY, False
 
 
-def _band_octave(candidates: Sequence[tuple[float, float]], in_range: Sequence[tuple[float, float]]) -> _Octave:
-    """Rules 3-6: the [70, 180] band, the model's own level, then the band center."""
+def _band_octave(
+    candidates: Sequence[tuple[float, float]],
+    in_range: Sequence[tuple[float, float]],
+    center: float = _OCTAVE_BAND_CENTER_BPM,
+) -> _Octave:
+    """Rules 3-6: the band ([70, 180] by default), the model's own level, then the band center."""
     if len(in_range) == 1:
         multiple, bpm = in_range[0]
         return bpm, multiple, REASON_SINGLE_OCTAVE_IN_RANGE, False
@@ -208,7 +219,6 @@ def _band_octave(candidates: Sequence[tuple[float, float]], in_range: Sequence[t
     if model_level:
         multiple, bpm = model_level[0]
         return bpm, multiple, REASON_AMBIGUOUS_MODEL_LEVEL, True
-    center = _OCTAVE_BAND_CENTER_BPM
     reason = REASON_AMBIGUOUS_NEAREST_CENTER if in_range else REASON_NO_OCTAVE_IN_RANGE
     multiple, bpm = min(in_range or candidates, key=lambda mb: _log_distance(mb[1], center))
     return bpm, multiple, reason, True

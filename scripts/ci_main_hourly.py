@@ -132,7 +132,7 @@ ATTRIBUTION_BUDGET_S = 150
 CUT_TITLE = "main-hourly-selected cut"
 
 
-#: Same as .github/workflows/main-hourly-selected.yml `LANE_IGNORES` (ten `--ignore=` tokens).
+#: Same as .github/workflows/main-hourly-selected.yml `LANE_IGNORES` (eleven `--ignore=` tokens).
 LANE_IGNORES: tuple[str, ...] = (
     "--ignore=tests/analysis",
     "--ignore=tests/vocals",
@@ -144,6 +144,7 @@ LANE_IGNORES: tuple[str, ...] = (
     "--ignore=tests/quality/test_mypy_cache.py",
     "--ignore=tests/perf/test_library_playlist_switch_bench.py",
     "--ignore=tests/health_lights/test_ahead_analysis_live_engine.py",
+    "--ignore=tests/webui/test_performance_http_parity.py",
 )
 
 

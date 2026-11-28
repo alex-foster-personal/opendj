@@ -27,6 +27,7 @@ try:
         ZIP_ASSET,
         ZIP_STAMP,
         LOCATION_RECORD,
+        _importer_bundle_names,
         _sha256,
     )
 except ImportError:
@@ -46,6 +47,7 @@ except ImportError:
         ZIP_ASSET,
         ZIP_STAMP,
         LOCATION_RECORD,
+        _importer_bundle_names,
         _sha256,
     )
 
@@ -149,7 +151,7 @@ def _drop_mismatched(tag: str, d: Path) -> None:
     the shared pack.json, so a damaged session cache never destroys the project
     copy, and a damaged project copy is not copied straight back on the rerun.
     """
-    for n in (ZIP_ASSET, IMPORTER_ASSET, META_ASSET):
+    for n in (ZIP_ASSET, META_ASSET, *_importer_bundle_names(d)):
         (d / n).unlink(missing_ok=True)
     shared = SHARED / tag
     if shared == d:
@@ -239,7 +241,7 @@ def _library_gaps(
     still have the FolderPath and AnalysisDataPath the import left, as the
     completion marker records them (the rekordbox adapter resolves the audio and
     the ANLZ through them). The recorded value,
-    not (private path), is the reference: the pack's own importer decides the
+    not private-path-redacted, is the reference: the pack's own importer decides the
     path (the first pack's matched rows by path and left some unrewritten), so
     the check catches what changed since the import, and a marker without the
     record means importing again. A full integrity check reads every

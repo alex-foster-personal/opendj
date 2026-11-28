@@ -35,14 +35,14 @@ Three properties make the destructive half safe:
   mapping to DIFFERENT content is REFUSED as a conflict rather than deleting
   the legacy key under a stale ledger.
 
-Live migration requires an enabled R2 account and credentials. No public
-end-to-end acceptance is established by the private account history.
+R2 is not enabled on this account (#373), so no live migration can run yet.
 The logic is written against a narrow object-store protocol
 (:class:`LegacyStemsObjectStore`) and driven by ``scripts/rekey_stems_layout.py``
 with a boto3 R2 adapter; the same logic is exercised here against a
 dict-backed store so the ORDER (ledger -> write-new -> verify -> delete-old)
 is what a test proves, not a mock's cooperation.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -99,9 +99,7 @@ def _sha256_filelike(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
-def _object_holds_digest(
-    store: LegacyStemsObjectStore, bucket: str, new_key: str, digest: str
-) -> bool:
+def _object_holds_digest(store: LegacyStemsObjectStore, bucket: str, new_key: str, digest: str) -> bool:
     """The object under ``new_key`` must contain exactly the re-keyed body.
 
     ``digest`` is the content address embedded in ``new_key`` (the sha256 the
@@ -113,9 +111,7 @@ def _object_holds_digest(
     return got is not None and _sha256_filelike(got) == digest
 
 
-def _ledger_body(
-    entries: list[dict[str, str]], bucket: str
-) -> bytes:
+def _ledger_body(entries: list[dict[str, str]], bucket: str) -> bytes:
     """Serialize one rekey ledger object.
 
     Every migrated old -> new pair plus the parsed preset/stable_id/filename,
@@ -130,9 +126,7 @@ def _ledger_body(
     return (json.dumps(ledger, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def _validate_delete_after_cfg(
-    delete_after: bool, dry_run: bool, ledger_key: str | None, prefix: str
-) -> None:
+def _validate_delete_after_cfg(delete_after: bool, dry_run: bool, ledger_key: str | None, prefix: str) -> None:
     """Refuse a delete_after run that cannot be made safe.
 
     Two preconditions: a live destructive run needs a ledger key (without it
@@ -150,12 +144,7 @@ def _validate_delete_after_cfg(
             "delete_after requires ledger_key so the old -> new mapping is "
             "durably recorded before the legacy keys are removed"
         )
-    if (
-        delete_after
-        and not dry_run
-        and ledger_key is not None
-        and ledger_key.startswith((prefix, LEGACY_STEMS_PREFIX))
-    ):
+    if delete_after and not dry_run and ledger_key is not None and ledger_key.startswith((prefix, LEGACY_STEMS_PREFIX)):
         raise ValueError(
             f"ledger_key {ledger_key!r} lies under the legacy stems namespace "
             f"({LEGACY_STEMS_PREFIX!r}): the ledger records the mapping the "
@@ -250,9 +239,7 @@ def migrate_legacy_stems(
         )
 
     assert ledger_key is not None  # _validate_delete_after_cfg already rejected it
-    return _commit_delete_after(
-        store, bucket, ledger_key, ledger_entries, migrated, failures
-    )
+    return _commit_delete_after(store, bucket, ledger_key, ledger_entries, migrated, failures)
 
 
 def _merge_into_prior_ledger(
@@ -345,10 +332,7 @@ def _verified_rekeys(
         if _object_holds_digest(store, bucket, new_key, digest):
             verified.append((old_key, new_key, entry))
         else:
-            failures.append(
-                f"{old_key}: new object {new_key} failed byte-identical "
-                "verification; legacy key kept"
-            )
+            failures.append(f"{old_key}: new object {new_key} failed byte-identical verification; legacy key kept")
     return verified
 
 
@@ -415,9 +399,7 @@ def _commit_delete_after(
 
     entries = [entry for _old_key, _new_key, entry in verified]
     existing = store.get_object(bucket, ledger_key)
-    merged, reason = _merge_into_prior_ledger(
-        existing, entries, bucket, ledger_key
-    )
+    merged, reason = _merge_into_prior_ledger(existing, entries, bucket, ledger_key)
     if reason is not None:
         failures.append(reason)
         return RekeyResult(
@@ -440,8 +422,7 @@ def _commit_delete_after(
             store.put_object(bucket, ledger_key, existing)
         failures.append(
             f"{ledger_key}: rekey ledger did not persist byte-identical; "
-            "nothing was deleted"
-            + ("" if existing is None else "; prior ledger restore attempted")
+            "nothing was deleted" + ("" if existing is None else "; prior ledger restore attempted")
         )
         return RekeyResult(
             migrated=len(migrated),

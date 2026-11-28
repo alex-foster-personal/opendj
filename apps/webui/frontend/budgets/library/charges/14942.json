@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 414006,
+  "measured_with_pr": 414302,
+  "sha": "1b25fdc4d6",
+  "date": "Mon 16 Nov 2026",
+  "reason": "PR 14942 (empty-tab digits, with the Option reveal from closed #14953 folded in) grows the library surface; CI measured +296 B gzip over main (414006 -> 414302); ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

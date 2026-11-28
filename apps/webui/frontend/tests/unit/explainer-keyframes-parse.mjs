@@ -1,5 +1,5 @@
 /**
- * Parse @keyframes blocks from ControlExplainer.svelte style text.
+ * Parse @keyframes blocks from ControlExplainerDemo.svelte style text.
  */
 
 const ALLOWED = new Set(['transform', 'opacity']);
@@ -12,7 +12,7 @@ export function extractStyleBlock(svelteSource) {
 	const start = svelteSource.indexOf('<style>');
 	const end = svelteSource.indexOf('</style>');
 	if (start === -1 || end === -1 || end <= start) {
-		throw new Error('ControlExplainer.svelte: missing <style> block');
+		throw new Error('ControlExplainerDemo.svelte: missing <style> block');
 	}
 	return svelteSource.slice(start + '<style>'.length, end);
 }
@@ -135,7 +135,7 @@ export function assertKeyframesSync(declared, parsed) {
 	for (const name of declaredNames) {
 		if (!parsedNames.has(name)) {
 			throw new Error(
-				`EXPLAINER_DEMO_ANIMATIONS declares @keyframes ${name} but ControlExplainer.svelte has no matching block`
+				`EXPLAINER_DEMO_ANIMATIONS declares @keyframes ${name} but ControlExplainerDemo.svelte has no matching block`
 			);
 		}
 	}
@@ -143,7 +143,7 @@ export function assertKeyframesSync(declared, parsed) {
 	for (const name of parsedNames) {
 		if (!declaredNames.has(name)) {
 			throw new Error(
-				`ControlExplainer.svelte defines @keyframes ${name} but EXPLAINER_DEMO_ANIMATIONS has no entry (add it to explainer-demo-keyframes.ts)`
+				`ControlExplainerDemo.svelte defines @keyframes ${name} but EXPLAINER_DEMO_ANIMATIONS has no entry (add it to explainer-demo-keyframes.ts)`
 			);
 		}
 	}

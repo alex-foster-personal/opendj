@@ -1,0 +1,1 @@
+{"error":"PolarRequestValidationError","detail":[{"type":"value_error","loc":["body","external_customer_id"],"msg":"Customer does not exist.","input":"zz-capture-20261016"}]}

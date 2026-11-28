@@ -6,6 +6,8 @@ serving the image bytes a pin can carry. ``comments.json`` only ever holds the
 small ``AttachmentOut`` record (id, content_type, size_bytes, url,
 content_hash); the bytes
 themselves live one level down, under ``<data-dir>/feedback/attachments/``.
+Upload pushes them to the R2 asset tier by ``content_hash``; a GET on a
+machine that only has the synced metadata fetches them back (FBSYNC-16841).
 
 Endpoints (all under /api/v1/feedback):
 
@@ -20,6 +22,7 @@ every check, so a rejected upload leaves no orphan file behind.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import logging
@@ -99,20 +102,20 @@ def _find_attachment_file(request: Request, attachment_id: str) -> Path | None:
 
 
 def _cloud_config_for_attachment_push() -> "CloudConfig":
-    """Load R2 config for a post-upload asset push (tests may replace this)."""
+    """Load R2 config for the asset push and hydrate (tests may replace this)."""
     from apps.cloud.config import CloudConfig
 
     return CloudConfig.from_env()
 
 
 def _asset_client_for_upload(cfg: "CloudConfig") -> "AssetS3Client":
-    """Build the S3 client for ``push_asset`` (tests may replace this)."""
+    """Build the S3 client for push and hydrate (tests may replace this)."""
     from apps.cloud.asset_store import AssetS3Client, boto3_asset_client
 
     return boto3_asset_client(cfg)
 
 
-def _attachment_r2_push_allowed() -> bool:
+def _attachment_r2_allowed() -> bool:
     """Skip R2 during pytest unless ``MDT_FEEDBACK_ATTACHMENT_R2_PUSH=1``."""
     if "PYTEST_CURRENT_TEST" not in os.environ:
         return True
@@ -124,7 +127,7 @@ def _push_feedback_attachment_to_r2(local_path: Path) -> None:
     from apps.cloud.asset_store import AssetStoreError, push_asset
     from apps.cloud.config import MissingEnvError
 
-    if not _attachment_r2_push_allowed():
+    if not _attachment_r2_allowed():
         return
     try:
         cfg = _cloud_config_for_attachment_push()
@@ -132,7 +135,7 @@ def _push_feedback_attachment_to_r2(local_path: Path) -> None:
         return
     try:
         push_asset(cfg, _asset_client_for_upload(cfg), local_path)
-    except AssetStoreError as exc:
+    except (AssetStoreError, FileNotFoundError) as exc:
         log.warning("feedback attachment R2 push failed for %s: %s", local_path.name, exc)
 
 
@@ -148,6 +151,42 @@ def _delete_attachment_file(attachments_dir: Path, attachment_id: str) -> None:
         return
     for stale in attachments_dir.glob(f"{attachment_id}.*"):
         stale.unlink(missing_ok=True)
+
+
+def _hydrate_attachment_from_r2(request: Request, attachment: dict) -> Path | None:
+    """Fetch a synced pin's screenshot from the R2 asset tier (FBSYNC-16841).
+
+    Returns the local path once the verified bytes are in place, or ``None``
+    when they cannot travel: no ``content_hash`` (a pin from before #12073),
+    an unknown content type, R2 off or unconfigured, or no such object. The
+    temp name does not start with ``<id>.``, so ``_find_attachment_file``
+    never reads a partial download as present.
+    """
+    from apps.cloud.asset_store import AssetStoreError, fetch_asset
+    from apps.cloud.config import MissingEnvError
+
+    content_hash = attachment.get("content_hash")
+    ext = _EXT_BY_CONTENT_TYPE.get(attachment.get("content_type") or "")
+    attachment_id = attachment.get("id") or ""
+    if not _ATTACHMENT_ID_RE.match(attachment_id):
+        return None
+    if not content_hash or ext is None or not _attachment_r2_allowed():
+        return None
+    try:
+        cfg = _cloud_config_for_attachment_push()
+    except MissingEnvError:
+        return None
+    attachments_dir = _attachments_dir(request)
+    tmp = attachments_dir / f".hydrate-{attachment_id}.{ext}"
+    try:
+        fetch_asset(cfg, _asset_client_for_upload(cfg), content_hash, tmp)
+    except AssetStoreError as exc:
+        log.warning("feedback attachment R2 hydrate failed for %s: %s", attachment_id, exc)
+        tmp.unlink(missing_ok=True)
+        return None
+    target = attachments_dir / f"{attachment_id}.{ext}"
+    os.replace(tmp, target)
+    return target
 
 
 # ----- upload -----------------------------------------------------------------
@@ -253,7 +292,6 @@ async def upload_attachment(comment_id: str, request: Request, file: Annotated[U
             attachment_id = uuid.uuid4().hex[:12]
             local_path = attachments_dir / f"{attachment_id}.{ext}"
             local_path.write_bytes(data)
-            _push_feedback_attachment_to_r2(local_path)
             attachment = AttachmentOut(
                 id=attachment_id,
                 content_type=content_type,
@@ -267,11 +305,17 @@ async def upload_attachment(comment_id: str, request: Request, file: Annotated[U
             _save(comments_path, "comments", items)
             if old_attachment is not None and old_attachment.get("id"):
                 _delete_attachment_file(attachments_dir, old_attachment["id"])
-            return validated
-    raise HTTPException(
-        status_code=404,
-        detail={"code": "COMMENT_NOT_FOUND", "message": f"no comment with id {comment_id!r}"},
-    )
+            break
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "COMMENT_NOT_FOUND", "message": f"no comment with id {comment_id!r}"},
+            )
+
+    # The local attachment transaction is complete; release the comments lock
+    # before offloading the synchronous network push to a worker thread.
+    await asyncio.to_thread(_push_feedback_attachment_to_r2, local_path)
+    return validated
 
 
 # ----- fetch ------------------------------------------------------------------
@@ -284,32 +328,39 @@ def get_attachment(attachment_id: str, request: Request) -> FileResponse:
     """Stream a stored attachment's bytes back - the agent-native fetch half."""
     path = _find_attachment_file(request, attachment_id)
     if path is None:
-        # FBSYNC-05: a pin synced from another machine carries its attachment
-        # METADATA but not the bytes, so a pin here can name a file this
-        # machine never received. That is a known sync gap, not a missing
-        # upload, and the answer says which one it is.
-        referenced = any(
-            (comment.get("attachment") or {}).get("id") == attachment_id
-            for comment in _load(_dir(request) / _COMMENTS_FILE, "comments")
+        # FBSYNC-05/FBSYNC-16841: a pin synced from another machine carries
+        # its attachment METADATA; the bytes travel through the R2 asset tier
+        # and are fetched here on first GET. When they cannot be (no
+        # content_hash, no R2, no object) that is a known sync gap, not a
+        # missing upload, and the answer says which one it is.
+        attachment = next(
+            (
+                comment["attachment"]
+                for comment in _load(_dir(request) / _COMMENTS_FILE, "comments")
+                if (comment.get("attachment") or {}).get("id") == attachment_id
+            ),
+            None,
         )
-        if referenced:
+        if attachment is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "ATTACHMENT_NOT_FOUND",
+                    "message": f"no attachment with id {attachment_id!r}",
+                },
+            )
+        path = _hydrate_attachment_from_r2(request, attachment)
+        if path is None:
             raise HTTPException(
                 status_code=404,
                 detail={
                     "code": "ATTACHMENT_BYTES_NOT_SYNCED",
                     "message": (
                         f"attachment {attachment_id!r} belongs to a pin synced from "
-                        f"another machine; CloudSync carries attachment metadata but "
-                        f"not the image bytes yet (FBSYNC-05)"
+                        f"another machine and its bytes are not on this machine or in "
+                        f"the R2 asset tier (no content_hash, no R2 credentials, or no object)"
                     ),
                 },
             )
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": "ATTACHMENT_NOT_FOUND",
-                "message": f"no attachment with id {attachment_id!r}",
-            },
-        )
     content_type = _CONTENT_TYPE_BY_EXT.get(path.suffix.lstrip("."), "application/octet-stream")
     return FileResponse(path, media_type=content_type)

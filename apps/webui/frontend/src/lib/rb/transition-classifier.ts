@@ -7,7 +7,7 @@
  * sticky timer is how you get the false positive the acceptance line forbids.
  *
  * Room-heard gain copies the engine equal-power law (`_xfGainFor`) and the
- * master-path chain in `sets/deck-audibility.ts` (trim * TRIM_MAX_GAIN *
+ * master-path chain in `sets/deck-audibility.ts` (the selected trim law *
  * fader * xfader * master). This module does not import deck-audibility:
  * that file imports PerformanceState from performance-ipc, and the IPC
  * query path reads this classifier, so the cycle is forbidden. `?extroute=`
@@ -15,7 +15,7 @@
  * path only. EQ-kill as silence is the same exclusion as deck-audibility.
  */
 
-import { TRIM_MAX_GAIN } from '$lib/player/constants';
+import { DEFAULT_TRIM_RANGE_DB, trimGainFromKnob, type TrimRangeDb } from './trim-law';
 
 export type TransitionState = 'idle' | 'approaching' | 'transitioning';
 
@@ -26,6 +26,7 @@ export interface TransitionDeckInput {
 	audible: boolean;
 	fader: number;
 	trim: number;
+	auto_gain_linear?: number;
 	assign: 'A' | 'B' | 'THRU';
 	beat_sync_enabled: boolean;
 	is_master: boolean;
@@ -38,6 +39,7 @@ export interface TransitionDeckInput {
 
 export interface TransitionInput {
 	now_ms: number;
+	trim_range_db?: TrimRangeDb;
 	crossfader: number;
 	master: number;
 	master_muted: boolean;
@@ -87,9 +89,10 @@ function _crossfaderGain(assign: TransitionDeckInput['assign'], x: number): numb
 function _masterPathGain(
 	deck: TransitionDeckInput,
 	crossfader: number,
-	master: number
+	master: number,
+	rangeDb: TrimRangeDb
 ): number {
-	return deck.trim * TRIM_MAX_GAIN * deck.fader * _crossfaderGain(deck.assign, crossfader) * master;
+	return trimGainFromKnob(deck.trim, rangeDb) * (deck.auto_gain_linear ?? 1) * deck.fader * _crossfaderGain(deck.assign, crossfader) * master;
 }
 
 function _isActive(deck: TransitionDeckInput): boolean {
@@ -179,7 +182,7 @@ export function classifyTransition(input: TransitionInput): TransitionStatus {
 
 	const scored: ScoredDeck[] = input.decks.map((deck) => ({
 		deck,
-		gain: _masterPathGain(deck, input.crossfader, input.master),
+		gain: _masterPathGain(deck, input.crossfader, input.master, input.trim_range_db ?? DEFAULT_TRIM_RANGE_DB),
 		active: _isActive(deck)
 	}));
 	const heard = scored.filter((row) => row.active && row.gain >= HEARD_GAIN);

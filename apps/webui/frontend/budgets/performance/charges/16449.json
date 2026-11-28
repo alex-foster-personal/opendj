@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 529675,
+  "measured_with_pr": 530253,
+  "sha": "d41eea5a70",
+  "date": "Thu 19 Nov 2026",
+  "reason": "WAVEZOOM-16449: the overview strip's viewport band (wave-visible-span.ts, the strip layer and the row's span publish) rides the performance surface; measured +578 B gzip over main, ceiled to KiB.",
+  "payback": "none planned; the bytes are the feature's own code on the surface that draws it"
+}

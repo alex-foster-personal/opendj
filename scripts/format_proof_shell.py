@@ -62,7 +62,7 @@ from apps.shared.posix_shell import resolve_posix_bash
 
 class CFG:
     SHFMT_VERSION: str = "3.14.1"
-    # The ratified style ((private path), decision 3). Flags make shfmt ignore EditorConfig.
+    # The ratified style (private-path-redacted, decision 3). Flags make shfmt ignore EditorConfig.
     SHFMT_FLAGS: tuple[str, ...] = ("-i", "4", "-ci")
     SUFFIXES: tuple[str, ...] = (".sh", ".bash")
     SHEBANG_RE: re.Pattern[bytes] = re.compile(

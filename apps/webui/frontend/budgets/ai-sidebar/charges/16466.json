@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 53239,
+  "measured_with_pr": 53397,
+  "sha": "c244aa3070",
+  "date": "Sat 21 Nov 2026",
+  "reason": "PR #16466 grows the ai-sidebar surface; measured +158 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

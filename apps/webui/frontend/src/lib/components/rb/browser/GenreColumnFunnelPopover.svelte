@@ -116,34 +116,13 @@
 </span>
 
 <style>
+	@import './ColumnFunnelPopover.css';
+
 	.genre-funnel-pop {
 		position: relative;
 		display: inline-flex;
 		align-items: center;
 		margin-left: 2px;
-	}
-
-	.funnel-trigger {
-		padding: 0 1px;
-		border: none;
-		background: transparent;
-		color: var(--rb-text-dim, #888);
-		cursor: pointer;
-		line-height: 0;
-	}
-
-	.funnel-trigger.lit {
-		color: var(--rb-accent, #4fb2ff);
-	}
-
-	.funnel-float {
-		z-index: 40;
-		padding: 6px;
-		min-width: 140px;
-		background: var(--rb-panel-bg, #1a1a1a);
-		border: 1px solid var(--rb-border, #444);
-		border-radius: 4px;
-		font-size: 10px;
 	}
 
 	.genre-list {
@@ -160,31 +139,5 @@
 		gap: 4px;
 		cursor: pointer;
 		white-space: nowrap;
-	}
-
-	.name {
-		flex: 1;
-	}
-
-	.count,
-	.empty {
-		color: var(--rb-text-dim, #888);
-	}
-
-	.actions {
-		margin-top: 6px;
-		display: flex;
-		justify-content: flex-end;
-	}
-
-	.clear {
-		font: inherit;
-		padding: 2px 6px;
-		cursor: pointer;
-	}
-
-	.clear:disabled {
-		opacity: 0.4;
-		cursor: default;
 	}
 </style>

@@ -1,18 +1,28 @@
 <!--
 	Stems column tags: [V][I][D] = vocals / instruments (bass+other) / drums.
 	Renders only what the listing hydrate measured; empty when status is none.
+	A row with no ready local bundle whose stems are ready in the cloud index
+	shows a cloud badge instead of the dash (issue #14910).
 -->
 <script lang="ts">
 	import type { StemSummary } from '$lib/rb/api-rb';
 	import { stemCssColor } from '$lib/rb/stem-colors';
 	import ControlExplainer from '../deck/ControlExplainer.svelte';
 	import { TOOLTIP_ISOLATED } from '$lib/ui/tooltip-timing';
+	import {
+		CLOUD_STEMS_BULLETS,
+		CLOUD_STEMS_HEADING,
+		CLOUD_STEMS_LABEL,
+		stemCellKind,
+		type RemoteStemStatus
+	} from '$lib/rb/stem-cell';
 
 	interface Props {
 		stems: StemSummary | null;
+		remoteStemStatus?: RemoteStemStatus | undefined;
 	}
 
-	const { stems }: Props = $props();
+	const { stems, remoteStemStatus = 'unknown' }: Props = $props();
 
 	const GROUPS = ['V', 'I', 'D'] as const;
 
@@ -38,6 +48,7 @@
 	}
 
 	function _title(s: StemSummary | null): string {
+		if (cloud) return CLOUD_STEMS_LABEL;
 		if (s === null) return 'stems not loaded for this row';
 		if (s.status === 'none') return 'no local stem bundle';
 		if (s.status === 'invalid') return `stem bundle invalid: ${s.error ?? 'unknown'}`;
@@ -54,12 +65,14 @@
 	}
 
 	function _heading(s: StemSummary | null): string {
+		if (cloud) return CLOUD_STEMS_HEADING;
 		if (s === null || s.status === 'none') return 'STEMS unavailable';
 		if (s.status === 'invalid') return 'STEMS invalid';
 		return 'STEMS ready';
 	}
 
 	function _bullets(s: StemSummary | null): string[] {
+		if (cloud) return [...CLOUD_STEMS_BULLETS];
 		if (s === null) return ['Status: not loaded for this row'];
 		if (s.status === 'none') return ['Status: no local stem bundle'];
 		if (s.status === 'invalid') return [`Status: invalid - ${s.error ?? 'unknown error'}`];
@@ -78,6 +91,7 @@
 	}
 
 	const ready = $derived(stems !== null && stems.status === 'ready' ? stems : null);
+	const cloud = $derived(stemCellKind({ stems, remote_stem_status: remoteStemStatus }) === 'cloud');
 	const meta = $derived(
 		ready === null
 			? ''
@@ -92,11 +106,35 @@
 
 {#if ready === null}
 	<ControlExplainer title={_heading(stems)} bullets={_bullets(stems)} tooltip={TOOLTIP_ISOLATED}>
-		<span class="stem-tags empty" tabindex="0" aria-label={_title(stems)}>-</span>
+		<span
+			class="stem-tags {cloud ? 'cloud' : 'empty'}"
+			data-stems={cloud ? 'cloud' : 'none'}
+			tabindex="0"
+			aria-label={_title(stems)}
+		>
+			{#if cloud}
+				<!-- The hollow cloud CloudStatusIcon uses for offloaded audio, no arrow. -->
+				<svg class="cloud-glyph" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+					<path
+						d="M4.5 12a3 3 0 0 1-.4-5.97A4 4 0 0 1 12 6.5 2.75 2.75 0 0 1 11.5 12z"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.25"
+					/>
+				</svg>
+				<span class="meta">cloud</span>
+			{:else}-{/if}
+		</span>
 	</ControlExplainer>
 {:else}
 	<ControlExplainer title={_heading(ready)} bullets={_bullets(ready)} tooltip={TOOLTIP_ISOLATED}>
-		<span class="stem-tags" style={colorStyle} tabindex="0" aria-label={_title(ready)}>
+		<span
+			class="stem-tags"
+			data-stems="local"
+			style={colorStyle}
+			tabindex="0"
+			aria-label={_title(ready)}
+		>
 			{#each GROUPS as g (g)}
 				<span class="tag" class:on={(ready.groups[g]?.bytes ?? 0) > 0} data-g={g}>{g}</span>
 			{/each}
@@ -119,6 +157,12 @@
 	}
 	.stem-tags.empty {
 		color: color-mix(in srgb, var(--rb-text, #888) 35%, transparent);
+	}
+	.stem-tags.cloud {
+		color: var(--rb-text, #c8cdd2);
+	}
+	.cloud-glyph {
+		flex: none;
 	}
 	.tag {
 		display: inline-flex;

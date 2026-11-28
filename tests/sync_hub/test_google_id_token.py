@@ -19,6 +19,15 @@ from apps.webui.server.auth import AuthConfigError, GoogleOAuthConfig
 _SECRETS: dict[str, str] = {CLIENT_SECRET_ENV_NAMES[0]: "secret"}
 
 
+@pytest.fixture(autouse=True)
+def _no_bundled_oauth_in_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sign-in tests must not pick up a local baked client from the tree."""
+    monkeypatch.setattr(
+        "apps.webui.server.auth.env_with_bundled",
+        lambda env: dict(env),
+    )
+
+
 def _hub_client_id(env: dict[str, str]) -> str:
     """The audience the hub verifier pins for ``env``."""
     return GoogleIdTokenConfig.from_env(env).client_id
@@ -55,7 +64,7 @@ def test_later_client_id_is_used_when_earlier_is_absent_or_blank(
 
 
 def test_no_client_id_keeps_each_callers_failure() -> None:
-    """if no client-id name is set then the helper returns None and both callers still fail loudly"""
+    """[if] no client-id name is set [then] both callers still fail loudly, [else stop]."""
     blank = {CLIENT_ID_ENV_NAMES[0]: "", CLIENT_ID_ENV_NAMES[1]: "   "}
     assert first_present({}, CLIENT_ID_ENV_NAMES) is None
     assert first_present(blank, CLIENT_ID_ENV_NAMES) is None

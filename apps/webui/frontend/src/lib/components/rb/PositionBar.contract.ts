@@ -18,26 +18,26 @@ export const contracts = {
 		play: async ({ canvasElement }: Ctx) => {
 			await expect(bar(canvasElement)).toHaveAttribute('aria-label', 'Track position');
 			await expect(bar(canvasElement)).toHaveAttribute('data-testid', 'trackify-position-bar');
-			await expect(fill(canvasElement).style.width).toBe('50%');
+			await expect(fill(canvasElement).style.transform).toBe('scaleX(0.5)');
 			await expect(fill(canvasElement)).toHaveAttribute('title', '30000 ms of 60000 ms');
 		}
 	},
-	/** Unknown duration: empty fill, the title rounds the position and says unknown, custom label. */
+	/** Unknown duration: empty fill, the title shows the whole second and says unknown, custom label. */
 	UnknownDuration: {
 		// Story parity: the end state draws nothing visible (EMPTY, not BLANK).
 		tags: ['flat-frame'],
 		args: { positionMs: 1234.4, durationMs: null, label: 'Deck 2 position' } satisfies Args,
 		play: async ({ canvasElement }: Ctx) => {
 			await expect(bar(canvasElement)).toHaveAttribute('aria-label', 'Deck 2 position');
-			await expect(fill(canvasElement).style.width).toBe('0%');
-			await expect(fill(canvasElement)).toHaveAttribute('title', '1234 ms of unknown ms');
+			await expect(fill(canvasElement).style.transform).toBe('scaleX(0)');
+			await expect(fill(canvasElement)).toHaveAttribute('title', '1000 ms of unknown ms');
 		}
 	},
 	/** A position past the end clamps the fill to 100%. */
 	PastEnd: {
 		args: { positionMs: 90000, durationMs: 60000 } satisfies Args,
 		play: async ({ canvasElement }: Ctx) => {
-			await expect(fill(canvasElement).style.width).toBe('100%');
+			await expect(fill(canvasElement).style.transform).toBe('scaleX(1)');
 			await expect(fill(canvasElement)).toHaveAttribute('title', '90000 ms of 60000 ms');
 		}
 	}

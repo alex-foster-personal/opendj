@@ -4,7 +4,7 @@
  * `audio-engine.svelte.ts` is the largest hand-written frontend module and sits
  * near the quality ratchet's `file_size.max_frontend` cap, so instrumentation
  * lives beside it rather than in it - the same convention (D5,
- * (private path)) that produced
+ * private-path-redacted) that produced
  * `audio-context-instrumentation.ts` and `press-stamp.ts`.
  *
  * What it owns is the EDGE: `observePresentedTransportTimeline` returns a

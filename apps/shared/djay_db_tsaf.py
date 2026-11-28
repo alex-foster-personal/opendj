@@ -116,17 +116,18 @@ def extract_strings_from_tsaf(data: bytes) -> list[tuple[int, str]]:
 
 
 def extract_rating_from_tsaf(data: bytes) -> int:
-    """Extract star rating from a TSAF blob tail.
+    """Extract star rating from a ``mediaItemUserData`` TSAF blob.
 
-    Scans the last 30 bytes for the first ``0x0f <uint8>`` pair whose uint8
-    value is in the range 1..5. Returns ``0`` if no rating marker is present.
-
-    Ported verbatim from the companion repo
-    (``~/Desktop/music-dj/src/extract_djay.py``) where it matched 310+ rated
-    tracks in a real 6,574-row djay library.
+    Prefers schema-indexed ``rating`` (``0x0f <uint8> 0x05 <rating idx>``), same
+    preference as :func:`locate_rating_value_offset`. When no schema-indexed
+    rating is readable, scans the last 30 bytes for legacy ``0x0f <1-5>``.
+    Returns ``0`` when unrated or out-of-range.
     """
     if not data:
         return 0
+    indexed = extract_schema_indexed_uint8(data, "rating")
+    if indexed is not None:
+        return int(indexed) if 1 <= indexed <= 5 else 0
     tail = data[-30:]
     for i in range(len(tail) - 1):
         if tail[i] == 0x0F:
@@ -136,8 +137,8 @@ def extract_rating_from_tsaf(data: bytes) -> int:
     return 0
 
 
-def _tsaf_schema_field_names(blob: bytes) -> list[str]:
-    """Return ordered schema field names from a ``mediaItemUserData`` TSAF blob."""
+def _tsaf_schema_fields(blob: bytes) -> list[tuple[int, str]]:
+    """Return schema key offsets and names, distinct from keys in the body."""
     if len(blob) < 20 or blob[:4] != b"TSAF":
         return []
     header_count = struct.unpack_from("<I", blob, 8)[0]
@@ -151,7 +152,7 @@ def _tsaf_schema_field_names(blob: bytes) -> list[str]:
             pos += 2
         else:
             pos += 1
-    names: list[str] = []
+    names: list[tuple[int, str]] = []
     if pos < len(blob) and blob[pos] == 0x0B:
         if pos + 5 > len(blob):
             # The 0x0b marker has no full uint32 count after it: the blob names no schema fields.
@@ -164,7 +165,7 @@ def _tsaf_schema_field_names(blob: bytes) -> list[str]:
             end = blob.find(b"\x00", pos + 1)
             if end < 0:
                 break
-            names.append(blob[pos + 1 : end].decode("utf-8", errors="replace"))
+            names.append((pos, blob[pos + 1 : end].decode("utf-8", errors="replace")))
             pos = end + 1
         return names
     for _ in range(header_count):
@@ -173,9 +174,14 @@ def _tsaf_schema_field_names(blob: bytes) -> list[str]:
         end = blob.find(b"\x00", pos + 1)
         if end < 0:
             break
-        names.append(blob[pos + 1 : end].decode("utf-8", errors="replace"))
+        names.append((pos, blob[pos + 1 : end].decode("utf-8", errors="replace")))
         pos = end + 1
     return names
+
+
+def _tsaf_schema_field_names(blob: bytes) -> list[str]:
+    """Return ordered schema field names from a ``mediaItemUserData`` TSAF blob."""
+    return [name for _, name in _tsaf_schema_fields(blob)]
 
 
 def extract_schema_indexed_uint8(blob: bytes, field_name: str) -> int | None:
@@ -200,8 +206,9 @@ def locate_rating_value_offset(blob: bytes) -> int | None:
     """Return the offset of the one rating value byte safe to mutate, or ``None``.
 
     Prefers a schema-indexed ``0x0f <uint8> 0x05 <rating idx>`` field; when the
-    schema names no indexed rating, falls back to the legacy ``0x0f <1-5>``
-    tail marker in the last 30 bytes, ignoring pairs indexed to another schema
+    schema names no indexed rating, recognizes named legacy uint8 ratings
+    (including zero and invalid values) and anonymous ``0x0f <uint8>`` tail
+    markers in the last 30 bytes, ignoring pairs indexed to another schema
     field. ``None`` means no rating field exists (an insert is safe). Raises
     :class:`AmbiguousRatingFieldError` when two or more candidates exist, so a
     caller never guesses which byte is the rating.
@@ -220,20 +227,64 @@ def locate_rating_value_offset(blob: bytes) -> int | None:
             )
         if indexed:
             return indexed[0]
-    start = max(0, len(blob) - 30)
-    tail_hits: list[int] = []
+    # Named legacy values must stay locatable after clearing a rating to zero.
+    # Include out-of-domain bytes so freshness readers can reject them rather
+    # than treating an explicit invalid rating as an absent/unrated field.
+    tail_hits = {
+        i + 1 for i in range(16, len(blob) - 9) if blob[i] == 0x0F and blob[i + 2 : i + 10] == b"\x08rating\x00"
+    }
+    start = max(16, len(blob) - 30)
     for i in range(start, len(blob) - 1):
-        if blob[i] != 0x0F or not 1 <= blob[i + 1] <= 5:
+        if blob[i] != 0x0F:
             continue
         indexed_elsewhere = i + 3 < len(blob) and blob[i + 2] == 0x05 and blob[i + 3] < len(names)
         if indexed_elsewhere and blob[i + 3] != rating_idx:
             continue
-        tail_hits.append(i + 1)
+        tail_hits.add(i + 1)
     if len(tail_hits) > 1:
         raise AmbiguousRatingFieldError(
-            f"{len(tail_hits)} tail rating markers at offsets {tail_hits}; refusing to guess"
+            f"{len(tail_hits)} tail rating markers at offsets {sorted(tail_hits)}; refusing to guess"
         )
-    return tail_hits[0] if tail_hits else None
+    return next(iter(tail_hits)) if tail_hits else None
+
+
+def _tsaf_has_patch_tail_boundary(blob: bytes) -> bool:
+    """True when a rating splice has the same tail boundary as patch_rating."""
+    n = len(blob)
+    for i in range(n - 2, max(0, n - 60) - 1, -1):
+        if blob[i] == 0x0B and blob[i + 1] == 0x05:
+            return True
+    return bool(blob) and blob[-1] == 0x00
+
+
+def read_rating_value_from_tsaf(blob: bytes) -> int | None:
+    """Read star rating using the same field locator as :func:`patch_rating`.
+
+    Returns ``None`` when the blob is ambiguous, malformed, or not a
+    ``mediaItemUserData`` shape; never guesses from unrelated ``0x0f`` tokens.
+    """
+    if len(blob) < 16 or blob[:4] != b"TSAF" or not _tsaf_has_patch_tail_boundary(blob):
+        return None
+    # Only schema declarations may lack a preceding value. Explicit body keys
+    # must be complete uint8 fields even when the schema also names rating.
+    schema_offsets = {pos for pos, _ in _tsaf_schema_fields(blob)}
+    pos = blob.find(b"\x08rating", 16)
+    while pos >= 0:
+        if pos not in schema_offsets and (
+            blob[pos : pos + 8] != b"\x08rating\x00" or pos < 18 or blob[pos - 2] != 0x0F or blob[pos - 1] > 5
+        ):
+            return None
+        pos = blob.find(b"\x08rating", pos + 8)
+    try:
+        offset = locate_rating_value_offset(blob)
+    except AmbiguousRatingFieldError:
+        return None
+    if offset is not None:
+        value = blob[offset]
+        return int(value) if 0 <= value <= 5 else None
+    # A supported blob with no rating field is legitimately unrated, with or
+    # without a UUID token (the writer supports both legacy and indexed shapes).
+    return 0
 
 
 def extract_color_index_from_tsaf(blob: bytes) -> int | None:

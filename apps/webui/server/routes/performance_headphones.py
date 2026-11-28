@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from pydantic import BaseModel
@@ -23,6 +23,9 @@ MOUNT_UNDER_API_PREFIX = True
 HEADPHONE_IPC_ROUTES: dict[str, tuple[str, str]] = {
     "headphone_mix": ("POST", "/api/v1/performance/headphones/mix"),
     "headphone_level": ("POST", "/api/v1/performance/headphones/level"),
+    # Issue #10088 MASTER CUE and #10092 MONO SPLIT: headphone-bus switches.
+    "master_cue": ("POST", "/api/v1/performance/headphones/master-cue"),
+    "headphone_mono_split": ("POST", "/api/v1/performance/headphones/mono-split"),
     "headphone_booth_level": ("POST", "/api/v1/performance/headphones/booth-level"),
     "booth_level": ("POST", "/api/v1/performance/headphones/booth/level"),
     "booth_select": ("POST", "/api/v1/performance/headphones/booth/outputs/select"),
@@ -128,6 +131,15 @@ class IoDeviceAccessOut(BaseModel):
     notices: list[str]
 
 
+class IoRoutingRefusalOut(BaseModel):
+    """AUDFID: an operator-correctable audio I/O combination refusal."""
+
+    bus: Literal["master", "cue", "booth", "input"]
+    device_id: str
+    message: str
+    code: Literal["invalid", "unsupported"]
+
+
 class BoothRouteHealthOut(BaseModel):
     state: str
     selected: bool
@@ -147,6 +159,10 @@ class BoothStateOut(BaseModel):
 class HeadphoneStateOut(BaseModel):
     mix: float
     level: float
+    # Issue #10088: MASTER CUE, the master bus feeds the cue bus at unity; a page before it omits the field.
+    master_cue: bool = False
+    # Issue #10092: headphone MONO SPLIT in two_outputs (cue L, master R); false is STEREO.
+    mono_split: bool = False
     head_delay_ms: float
     alignment_mode: str
     master_delay_ms: float
@@ -173,10 +189,14 @@ class HeadphoneStateOut(BaseModel):
     active: bool
     error: str | None
     device_access: IoDeviceAccessOut
+    routing_refusal: IoRoutingRefusalOut | None = None
     # CUEOUT-18: which open page this state came from, and how old its report
     # is. Both null only when the state came from a mirror with no report.
     reporting_client_id: str | None = None
     report_age_ms: float | None = None
+    # Issue #10108: mixer settings and channels from the reporting page.
+    # Monitor buses keep their existing sibling read models.
+    mixer: dict[str, Any] | None = None
 
 
 def _require_page(request: Request) -> None:
@@ -195,6 +215,28 @@ def _booth_from_mirror(request: Request) -> dict[str, Any]:
     if not isinstance(booth, dict):
         raise HTTPException(status_code=503, detail=_PAGE_REQUIRED)
     return booth
+
+
+class MicTalkoverOut(BaseModel):
+    """Issue #10113: TALK OVER; engaged is the live detector."""
+
+    enabled: bool
+    mode: Literal["normal", "advanced"]
+    level_db: Literal[-6, -12, -18, -24]
+    engaged: bool
+
+
+class MicStateOut(BaseModel):
+    """Issue #10111: the MIC channel as the mixer mirror carries it."""
+
+    enabled: bool
+    level: float
+    state: Literal["off", "live", "permission_denied", "no_input"]
+    # Issue #10116: the MIC EQ shelves, 0..1 with 0.5 flat; a page before them reads flat.
+    eq_high: float = 0.5
+    eq_low: float = 0.5
+    # Issue #10113: absent on a page from before TALK OVER.
+    talkover: MicTalkoverOut | None = None
 
 
 def _booth_state_out(request: Request) -> BoothStateOut:
@@ -230,7 +272,12 @@ def _headphones_from_mirror(request: Request) -> dict[str, Any]:
 
 def _headphone_state_out(request: Request) -> HeadphoneStateOut:
     """The state after a command: the mirror the command's delta was merged into."""
-    return HeadphoneStateOut.model_validate(deepcopy(_headphones_from_mirror(request)))
+    headphones = deepcopy(_headphones_from_mirror(request))
+    mixer = request.app.state.ui_mirror["mixer"]
+    headphones["mixer"] = {
+        key: deepcopy(value) for key, value in mixer.items() if key not in ("headphones", "booth")
+    }
+    return HeadphoneStateOut.model_validate(headphones)
 
 
 def _best_headphone_state_out(request: Request) -> HeadphoneStateOut:
@@ -242,6 +289,7 @@ def _best_headphone_state_out(request: Request) -> HeadphoneStateOut:
     return HeadphoneStateOut.model_validate(
         {
             **deepcopy(report.headphones),
+            "mixer": deepcopy(report.mixer),
             "reporting_client_id": report.client_id,
             "report_age_ms": round(reports.age_ms(report), 1),
         }
@@ -263,6 +311,7 @@ def _merge_mirror_delta(request: Request, result: dict[str, Any]) -> None:
     # from, so a read straight after a command sees it (CUEOUT-18).
     mixer = changed.get("mixer")
     if isinstance(mixer, dict):
+        headphone_reports(request.app).merge_mixer(client_id_of(mirror), mixer)
         headphones = mixer.get("headphones")
         if isinstance(headphones, dict):
             headphone_reports(request.app).merge(client_id_of(mirror), headphones)
@@ -426,6 +475,18 @@ async def _submit_headphone_command(request: Request, command: dict[str, Any]) -
     return _headphone_state_out(request)
 
 
+@router.get("/mic", response_model=MicStateOut)
+async def get_mic(request: Request) -> MicStateOut:
+    """Issue #10111: the MIC channel (ON/OFF, LEVEL, named state) from the page's mixer mirror."""
+    _require_page(request)
+    mirror = getattr(request.app.state, "ui_mirror", None)
+    mixer = mirror.get("mixer") if isinstance(mirror, dict) else None
+    mic = mixer.get("mic") if isinstance(mixer, dict) else None
+    if not isinstance(mic, dict):
+        raise HTTPException(status_code=503, detail=_PAGE_REQUIRED)
+    return MicStateOut.model_validate(deepcopy(mic))
+
+
 @router.get("/booth", response_model=BoothStateOut, tags=["performance-booth"])
 async def get_booth(request: Request) -> BoothStateOut:
     """Return the live booth monitor state beside the headphone routes (#11257)."""
@@ -550,6 +611,36 @@ async def post_channel_cue(
     return await _submit_headphone_command(
         request, {"type": "channel_cue", "deck": deck, "enabled": enabled}
     )
+
+
+@router.post(
+    "/master-cue",
+    response_model=HeadphoneStateOut,
+    response_description="Headphone state after switching MASTER CUE",
+)
+async def post_master_cue(
+    request: Request,
+    body: Annotated[dict[str, Any], Body(..., title="HeadphoneMasterCueBody")],
+) -> HeadphoneStateOut:
+    """Issue #10088: the master bus into the cue bus at unity while on; MIX keeps its position."""
+    _require_page(request)
+    enabled = _validate_boolean("enabled", body.get("enabled"))
+    return await _submit_headphone_command(request, {"type": "master_cue", "enabled": enabled})
+
+
+@router.post(
+    "/mono-split",
+    response_model=HeadphoneStateOut,
+    response_description="Headphone state after switching MONO SPLIT or STEREO",
+)
+async def post_headphone_mono_split(
+    request: Request,
+    body: Annotated[dict[str, Any], Body(..., title="HeadphoneMonoSplitBody")],
+) -> HeadphoneStateOut:
+    """Issue #10092: in two_outputs, mono cue in the left ear and mono master in the right."""
+    _require_page(request)
+    enabled = _validate_boolean("enabled", body.get("enabled"))
+    return await _submit_headphone_command(request, {"type": "headphone_mono_split", "enabled": enabled})
 
 
 @router.post(

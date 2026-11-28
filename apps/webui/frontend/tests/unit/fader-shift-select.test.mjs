@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { before, beforeEach, test } from 'node:test';
 
+import { driveClock } from './driven-clock.mjs';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 // Channel LEVEL faders join the knob selection (MIXUX-13) under <deck>:fader.
@@ -18,6 +19,7 @@ const MIXER = fileURLToPath(new URL('../../src/lib/components/rb/mixer', import.
 const RB = fileURLToPath(new URL('../../src/lib/components/rb', import.meta.url));
 
 let knobs;
+let ghost;
 let dials;
 
 class FakeHTMLElement {
@@ -42,6 +44,7 @@ before(async () => {
 	globalThis.HTMLElement = FakeHTMLElement;
 	globalThis.__faderSelectListeners = listeners;
 	knobs = await loadTypeScriptModule('src/lib/rb/knob-control.svelte.ts');
+	ghost = await loadTypeScriptModule('src/lib/rb/fader-ghost.svelte.ts');
 });
 
 beforeEach(() => {
@@ -50,6 +53,7 @@ beforeEach(() => {
 	knobs.knobUi.hoveredId = null;
 	knobs._resetKnobRegistryForTests();
 	dials = new Map();
+	for (const deck of [1, 2, 3, 4]) ghost.clearGhost(deck);
 });
 
 function addDial(id, value) {
@@ -58,6 +62,9 @@ function addDial(id, value) {
 		id,
 		getValue: () => dials.get(id).value,
 		setValue: (next) => {
+			if (id.endsWith(':fader')) {
+				ghost.onIndirectFaderAdjust(Number(id.split(':')[0]), valueOf(id), next);
+			}
 			dials.set(id, { value: next });
 		}
 	});
@@ -133,6 +140,11 @@ test('a drag on one selected control moves every selected fader and knob, each c
 	assert.equal(valueOf(first), 1, 'the fader near the top was not clamped to 1');
 	assert.ok(near(valueOf(dragged), 0.4), `the dragged fader did not move by the full delta (${valueOf(dragged)})`);
 	assert.ok(near(valueOf(eq), 0.3), `the EQ knob did not move by the full delta (${valueOf(eq)})`);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, 0.95);
+	assert.equal(ghost.faderGhostByDeck[2].ghostValue, 0.2);
+	knobs.stepSelectionDrag(start, 0.3, false);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, 0.95);
+	assert.equal(ghost.faderGhostByDeck[2].ghostValue, 0.2);
 });
 
 test('control: a drag does not move a fader that was left out of the selection', () => {
@@ -178,6 +190,7 @@ test('the global wheel moves a mixed fader and EQ selection together', () => {
 	const step = knobs.KNOB_CFG.scrollStep;
 	assert.ok(near(valueOf(fader), 0.5 + step), `fader ended at ${valueOf(fader)}`);
 	assert.ok(near(valueOf(eq), 0.5 + step), `EQ ended at ${valueOf(eq)}`);
+	assert.equal(ghost.faderGhostByDeck[3].ghostValue, 0.5);
 });
 
 test('the existing agent bridge drives a mounted fader id', () => {
@@ -189,8 +202,36 @@ test('the existing agent bridge drives a mounted fader id', () => {
 	assert.deepEqual(bridge.get(), [fader, eq]);
 	bridge.nudge(0.1);
 	assert.ok(near(bridge.value(fader), 0.6) && near(bridge.value(eq), 0.6));
+	assert.equal(ghost.faderGhostByDeck[2].ghostValue, 0.5);
+	bridge.nudge(-0.1);
+	assert.equal(ghost.faderGhostByDeck[2].ghostValue, null);
 	bridge.clear();
 	assert.deepEqual(bridge.get(), []);
+});
+
+test('group nudges and absolute registry writes preserve an existing follower anchor', () => {
+	// Driven clock (issues #16882, #16954): whole-millisecond stamps, so idleSince + FADER_IDLE_MS
+	// is exactly the deadline on every run, not one ulp under it for a fractional real stamp.
+	const clock = driveClock();
+	try {
+		const leader = addDial(knobs.faderControlId(1), 0.8);
+		const follower = addDial(knobs.faderControlId(2), 0.6);
+		knobs.shiftClickKnob(leader);
+		knobs.shiftClickKnob(follower);
+		knobs.nudgeKnobOrSelection(leader, -0.1);
+		assert.ok(near(valueOf(follower), 0.5));
+		assert.equal(ghost.faderGhostByDeck[2].ghostValue, 0.6);
+		ghost.tickFaderGhostIdle(ghost.faderGhostByDeck[2].idleSince + ghost.FADER_IDLE_MS);
+		const shown = ghost.faderGhostByDeck[2];
+		knobs.setKnobAbsolute(follower, 0.3);
+		assert.equal(valueOf(follower), 0.3);
+		assert.equal(ghost.faderGhostByDeck[2], shown);
+		assert.equal(ghost.guidanceVisible(2), true);
+		knobs.setKnobAbsolute(follower, 0.6);
+		assert.equal(ghost.faderGhostByDeck[2].ghostValue, null);
+	} finally {
+		clock.restore();
+	}
 });
 
 test('VFader registers the channel fader and stops only a shift-click from selecting the deck', () => {
@@ -211,11 +252,17 @@ test('VFader registers the channel fader and stops only a shift-click from selec
 	]) {
 		assert.ok(source.includes(`${fn}(`), `VFader.svelte does not call ${fn}`);
 	}
-	assert.match(source, /setValue: \(next\) => onchange\(next\)/);
+	assert.match(source, /setValue: handleRegistryAdjust/);
+	assert.match(source, /onIndirectFaderAdjust\(deckId, value, next\);\s*onchange\(next\)/);
+	assert.match(source, /untrack\(\(\) => clearGhostIfReconciled\(deck, software\)\)/);
 	assert.match(source, /data-knob-id=\{controlId\}/);
 	assert.match(source, /class:fader-selected=\{selected\}/);
 	assert.match(source, /onclick=\{handleClick\}/);
-	assert.doesNotMatch(source, /clickSelect/);
+	// DIALQ (the maintainer, Fri 20 Nov 2026): a plain click selects the fader on release without travel,
+	// and never in the click handler, so the strip's MIXUX-08 deck select still sees it.
+	const release = source.slice(source.indexOf('function handlePointerUp('), source.indexOf('function handlePointerEnter('));
+	assert.match(release, /if \(!pointerTravelIsDrag\(e\.clientX - pressX, e\.clientY - pressY\)\) clickSelectKnob\(controlId\);/);
+	assert.doesNotMatch(source.slice(source.indexOf('function handleClick('), source.indexOf('function handlePointerDown(')), /clickSelect/);
 
 	const click = source.slice(source.indexOf('function handleClick('), source.indexOf('function handlePointerDown('));
 	assert.match(click, /if \(!shiftSelect\.click\(e\.shiftKey\)\) return;/);

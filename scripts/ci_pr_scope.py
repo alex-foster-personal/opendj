@@ -7,7 +7,7 @@ waits forever on a docs-only batch, because nothing ever reports. Both workflows
 trigger on every pull request and decide scope INSIDE the run: a cheap `scope` job
 evaluates the lists below against the merge commit's changed files, the heavy jobs
 run only when it says in-scope, and one always-created aggregator check-run (`ci gate`,
-`e2e verdict`) reports the verdict either way. ADR: (private path)/
+`e2e verdict`) reports the verdict either way. ADR: private-path-redacted/
 ADR-NEW-required-check-aggregators.md.
 
 Supersedes: the `pull_request` `paths` / `paths-ignore` trigger filters that ci.yml and
@@ -21,13 +21,13 @@ Both lists keep GitHub's own filter semantics, evaluated by
   exclusions because it is a CI input, not documentation: `reqs.json` is generated
   from it and gated against it, and three commits that drifted the ledger (fa98ffda,
   643f896b, 9bc4128f) touched only `.planning` and so skipped the PR gate. The per-id
-  fragments under `(private path)/` (issue #10541) are the same input.
+  fragments under `private-path-redacted/` (issue #10541) are the same input.
   `docs/perf/*.json` is written back in for the same reason: the perf KPI ledger, cards
-  and map are read by the test suite (`(private path)` serves the real ledger
+  and map are read by the test suite (`private-path-redacted` serves the real ledger
   against the real cards), so the nightly ledger PR (#4473) that only appends ledger rows
   was docs-only, ran no pytest, and could land undeclared KPIs that break that test on main.
-  `(private path)`, the fan-out ledger, is excluded (Tue 27 Oct 2026, bundle
-  merges, (private path)): PR #7592 changed only it and a spec and ran the
+  `private-path-redacted`, the fan-out ledger, is excluded (Tue 27 Oct 2026, bundle
+  merges, private-path-redacted): PR #7592 changed only it and a spec and ran the
   whole fast lane, every fast-tier leg, the frontend job and the e2e gate, because the
   selector's `data/` coupling reached 221 modules. Seven test modules do read it as a
   seed, so this is a measured trade, not an oversight: a ledger edit is normally written
@@ -42,7 +42,7 @@ Both lists keep GitHub's own filter semantics, evaluated by
 - `E2E_PATHS_IGNORE` is a `paths-ignore` list: in scope when at least one changed file
   is not ignored. `e2e.yml`'s `push` trigger must carry the same list as a literal,
   because GitHub reads trigger filters from the workflow file and nowhere else;
-  `(private path)` pins that copy equal to this one.
+  `private-path-redacted` pins that copy equal to this one.
 
 Every consumer reads these constants (the scope job, `scripts.review_docs_only`
 through `WorkflowCatalog`, `scripts.ci_wait`, and the planner's tests). Nothing
@@ -70,9 +70,9 @@ CI_PULL_REQUEST_PATHS: tuple[str, ...] = (
     "!.planning/**",
     "!specs/**",
     "!blog/**",
-    "!(private path)",
+    "!private-path-redacted",
     ".planning/REQUIREMENTS.md",
-    "(private path)/**",
+    "private-path-redacted/**",
     "docs/perf/*.json",
 )
 
@@ -98,7 +98,7 @@ E2E_PATHS_IGNORE: tuple[str, ...] = (
     "app_docs/**",
     # The fan-out ledger (bundle merges, Tue 27 Oct 2026): the frontend names the
     # `/progress-tree` route, never this file, and no Playwright run reads it.
-    "(private path)",
+    "private-path-redacted",
     # TEST-BUDGET round 1 (Fri 30 Oct 2026): the pytest tree and the agent skills. No
     # Playwright run imports `tests/` (the specs live in apps/webui/frontend/tests/e2e and
     # e2e.yml shells out to `scripts/`, never `tests/`), and `.agents/` is read by coding
@@ -128,12 +128,15 @@ E2E_PATHS_IGNORE: tuple[str, ...] = (
 #:   scores the whole tree, the openapi dump imports every router), so under the cap
 #:   they move to main entirely.
 #: - `frontend` (unit + check + build; 3.2 min) runs only when `apps/webui/frontend/**`,
-#:   `apps/desktop/electron/**` or `apps/webui/openapi.json` changes (the job also runs the
+#:   `apps/desktop/electron/**`, `apps/webui/openapi.json` or the unit test selector (#10882, so a
+#:   selector change runs through the step that uses it) changes (the job also runs the
 #:   Electron shell's `pnpm test`, which nothing else runs on a pull request). The contract is
 #:   listed because the job's "Contract drift - TS client" step is the one check that the TS
 #:   client was regenerated from it: #11489 changed openapi.json alone, skipped this job and
 #:   left main red at 09:59Z Tue 10 Nov 2026 (#11842, issue #11975). A PR that regenerates both
-#:   files touches the frontend tree and ran the job already, so only a contract-only diff pays. Its unit tests also read a few files outside that tree (the Tauri shell,
+#:   files touches the frontend tree and ran the job already, so only a contract-only diff pays.
+#:   The shared EQ voicing fixture also selects frontend to check its cross-language contract.
+#:   Its unit tests read a few other files outside that tree (the Tauri shell,
 #:   the entitlements resolver, perf helpers; tests/scripts/
 #:   test_ci_fixed_jobs_by_footprint.py keeps the list); a change there is caught on
 #:   main, by decision.
@@ -163,12 +166,29 @@ E2E_PATHS_IGNORE: tuple[str, ...] = (
 #:
 #: `test` keeps its own selector (scripts/ci_test_selection.py) and is never listed here.
 #: Pushes and dispatches run every job but `CI_JOBS_ONLY_ON_PULL_REQUEST`: the footprint
-#: decision is pull_request only. ADR: (private path).
+#: decision is pull_request only. ADR: private-path-redacted.
 CI_JOB_PATHS: dict[str, tuple[str, ...]] = {
-    "audio-rust": ("apps/audio-engine/**", "(private path)", "scripts/ci_cargo_selfheal.sh"),
+    "audio-rust": ("apps/audio-engine/**", "private-path-redacted", "scripts/ci_cargo_selfheal.sh"),
     "contracts": (),
-    "frontend": ("apps/webui/frontend/**", "apps/desktop/electron/**", "apps/webui/openapi.json"),
-    "frontend-build": ("apps/webui/frontend/**", "apps/desktop/electron/**", "apps/webui/openapi.json"),
+    "frontend": (
+        "apps/webui/frontend/**",
+        "apps/desktop/electron/**",
+        "apps/webui/openapi.json",
+        # Shared EQ voicing contract is read by both the frontend and Rust suites.
+        "apps/audio-engine/tests/fixtures/eq-voicings.json",
+        "tests/webui/test_performance_http_parity.py",
+        "ci/frontend-unit-*.txt",
+        "scripts/ci_frontend_unit_selection.py",
+    ),
+    "frontend-build": (
+        "apps/webui/frontend/**",
+        "apps/desktop/electron/**",
+        "apps/webui/openapi.json",
+        "apps/audio-engine/tests/fixtures/eq-voicings.json",
+        "tests/webui/test_performance_http_parity.py",
+        "ci/frontend-unit-*.txt",
+        "scripts/ci_frontend_unit_selection.py",
+    ),
     "import-contracts": ("**.py", ".importlinter", "ops/quality/requirements.txt"),
     "quality": (),
 }
@@ -194,7 +214,7 @@ IN_RUN_PULL_REQUEST_SCOPES: dict[str, tuple[tuple[str, ...] | None, tuple[str, .
 }
 
 
-#: e2e.yml tiers (TEST-BUDGET round 2, Fri 30 Oct 2026; (private path)/
+#: e2e.yml tiers (TEST-BUDGET round 2, Fri 30 Oct 2026; private-path-redacted/
 #: ADR-NEW-e2e-smoke-tier-by-footprint.md). An in-scope pull request runs the FULL gate
 #: unless every in-scope file lies under one of these roots, none lies under a full-tier
 #: root, and none is a script the gate itself runs: then the gate runs its SMOKE tier only,
@@ -345,3 +365,33 @@ def ci_fixed_jobs_to_skip(changed_files: Sequence[str], *, e2e_opted_in: bool) -
     if "frontend-build" in skipped and e2e_opted_in and e2e_gate_will_run(changed_files):
         del skipped["frontend-build"]
     return skipped
+
+
+def ordered_ci_fixed_jobs_to_skip(changed_files: Sequence[str], *, e2e_opted_in: bool) -> tuple[str, ...]:
+    """Footprint skip names in `CI_FIXED_JOBS` order for the scope job's `skip_jobs` output."""
+    skipped = ci_fixed_jobs_to_skip(changed_files, e2e_opted_in=e2e_opted_in)
+    return tuple(job for job in CI_FIXED_JOBS if job in skipped)
+
+
+class SkipJobsPublishError(ValueError):
+    """The scope job would publish `skip_jobs` names the allowlist or footprint rejects."""
+
+
+def reject_skip_jobs_outside_fixed_allowlist(names: Collection[str]) -> None:
+    """Fail closed before writing `skip_jobs` (DEVOPS-15049, amends DEVOPS-27)."""
+    unknown = sorted(set(names) - set(CI_FIXED_JOBS))
+    if unknown:
+        raise SkipJobsPublishError(f"skip_jobs names {unknown}, not in CI_FIXED_JOBS allowlist {CI_FIXED_JOBS}")
+
+
+def reject_skip_jobs_outside_footprint(
+    names: Collection[str],
+    changed_files: Sequence[str],
+    *,
+    e2e_opted_in: bool,
+) -> None:
+    """Every published name must come from `ci_fixed_jobs_to_skip` for this change set."""
+    decided = frozenset(ci_fixed_jobs_to_skip(changed_files, e2e_opted_in=e2e_opted_in))
+    extra = sorted(set(names) - decided)
+    if extra:
+        raise SkipJobsPublishError(f"skip_jobs names {extra}, which CI_JOB_PATHS did not decide for this change set")

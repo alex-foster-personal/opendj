@@ -1,6 +1,6 @@
 """Wire format, canonical row serialization and per-table digest.
 
-Contract: ``(private path)``. Everything here is pure -- it
+Contract: ``private-path-redacted``. Everything here is pure -- it
 reads a connection to introspect columns and to hash rows, and never
 writes. The merge rules live in :mod:`apps.sync_hub.engine`.
 

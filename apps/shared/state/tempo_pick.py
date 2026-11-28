@@ -17,9 +17,10 @@ This module owns no connection and opens no transaction.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from typing import Final, Literal, get_args
+
+from apps.shared.state.provenance import read_versioned_choice
 
 FIELD: Final = "grid_tempo_pick"
 BLOB_VERSION: Final = 1
@@ -39,19 +40,9 @@ def read(conn: sqlite3.Connection, stable_id: str) -> TempoPick | None:
     Raises ValueError for a stored value this version cannot read, rather than
     serving a grid the user did not choose.
     """
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='track_fields'").fetchone():
-        return None
-    row = conn.execute(
-        "SELECT value_json FROM track_fields WHERE stable_id = ? AND field_name = ? AND deleted_at IS NULL",
-        (stable_id, FIELD),
-    ).fetchone()
-    if row is None:
-        return None
-    value = json.loads(str(row[0]))
-    pick = value.get("source") if isinstance(value, dict) else None
-    if not (isinstance(value, dict) and value.get("v") == BLOB_VERSION) or (pick is not None and pick not in TEMPO_PICKS):
-        raise ValueError(f"{FIELD} for {stable_id} is not a v{BLOB_VERSION} pick: {row[0]!r}")
-    return pick
+    return read_versioned_choice(  # type: ignore[return-value]  # narrowed by its membership check
+        conn, stable_id, field_name=FIELD, version=BLOB_VERSION, key="source", allowed=TEMPO_PICKS, kind="pick"
+    )
 
 
 __all__ = ["BLOB_VERSION", "FIELD", "OWN_SOURCE", "TEMPO_PICKS", "TempoPick", "blob", "read"]

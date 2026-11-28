@@ -320,26 +320,26 @@ def _itunes(*items: tuple[str, str, int, str]) -> tuple[int, bytes]:
     ]}).encode()
 
 
-PHANTOM = TrackQuery(artist="Charles B, MOR3L, Amero",
-                     title="The Phantom of the Opera - Techno Remix", duration_ms=167_915)
+LANTERN = TrackQuery(artist="Rowan K, VELT4, Osmer",
+                     title="The Lantern Keeper - Techno Remix", duration_ms=167_915)
 
 
 @pytest.mark.requirement("LIBM-188")
 def test_store_hit_is_a_suggestion_never_a_cached_cover(tmp_path: Path) -> None:
-    """Shape of Viva - The cut's Phantom remix: no MusicBrainz recording, on Deezer.
+    """Shape of Viva - The cut's Lantern Keeper remix: no MusicBrainz recording, on Deezer.
 
     [if] only a store (Deezer) has the cover [then] it is kept as a pending suggestion and nothing is fetched or cached, [else stop].
     """
     http = RecordingHttp({
         art.MB_URL: MB_EMPTY,
         art.DEEZER_URL: _deezer(
-            ("O Fortuna", "Charles B", 168, DEEZER_COVER + "?wrong"),
-            ("The Phantom of the Opera (Techno Remix)", "Charles B", 152, DEEZER_COVER),
-            ("Phantom of the Opera Overture", "Charles B. Ancheta", 229, DEEZER_COVER + "?x"),
+            ("Iron Hymn", "Rowan K", 168, DEEZER_COVER + "?wrong"),
+            ("The Lantern Keeper (Techno Remix)", "Rowan K", 152, DEEZER_COVER),
+            ("Lantern Keeper Overture", "Rowan K. Dalisay", 229, DEEZER_COVER + "?x"),
         ),
     })
     cache = ArtworkCache(tmp_path / "artwork-cache")
-    assert art.online_cover(cache, "sid", PHANTOM, http) is None
+    assert art.online_cover(cache, "sid", LANTERN, http) is None
     assert DEEZER_COVER not in http.calls, "no store image is fetched without consent"
     assert not any(url.startswith(art.ITUNES_URL) for url in http.calls)
     assert not list((tmp_path / "artwork-cache").glob("*.img")), "nothing from a store is cached"
@@ -347,7 +347,7 @@ def test_store_hit_is_a_suggestion_never_a_cached_cover(tmp_path: Path) -> None:
     assert suggestion is not None
     assert (suggestion.source, suggestion.cover_url) == ("deezer", DEEZER_COVER)
     assert set(cache.pending_suggestions()) == {"sid"}
-    assert art.online_cover(cache, "sid", PHANTOM, http) is None
+    assert art.online_cover(cache, "sid", LANTERN, http) is None
     assert len(http.calls) == 2, "a pending suggestion is not searched again on the next view"
 
 
@@ -356,10 +356,10 @@ def test_accepting_a_suggestion_fetches_and_caches_the_cover(tmp_path: Path) -> 
     """[if] the user accepts a store suggestion [then] the cover is fetched and cached with its store source, [else stop]."""
     cover = _image("JPEG")
     http = RecordingHttp({art.MB_URL: MB_EMPTY, art.DEEZER_URL: _deezer(
-        ("The Phantom of the Opera (Techno Remix)", "Charles B", 152, DEEZER_COVER)),
+        ("The Lantern Keeper (Techno Remix)", "Rowan K", 152, DEEZER_COVER)),
         DEEZER_COVER: (200, cover)})
     cache = ArtworkCache(tmp_path / "artwork-cache")
-    art.online_cover(cache, "sid", PHANTOM, http)
+    art.online_cover(cache, "sid", LANTERN, http)
     art.accept_suggestion(cache, "sid", http)
     assert cache.get("sid") == (cover, "image/jpeg")
     assert cache.pending_suggestions() == {}
@@ -371,13 +371,13 @@ def test_accepting_a_suggestion_fetches_and_caches_the_cover(tmp_path: Path) -> 
 def test_skipping_a_suggestion_is_remembered_for_good(tmp_path: Path) -> None:
     """[if] the user skips a store suggestion [then] the track is never suggested again, even after a rerun, [else stop]."""
     http = RecordingHttp({art.MB_URL: MB_EMPTY, art.DEEZER_URL: _deezer(
-        ("The Phantom of the Opera (Techno Remix)", "Charles B", 152, DEEZER_COVER))})
+        ("The Lantern Keeper (Techno Remix)", "Rowan K", 152, DEEZER_COVER))})
     cache = ArtworkCache(tmp_path / "artwork-cache")
-    art.online_cover(cache, "sid", PHANTOM, http)
+    art.online_cover(cache, "sid", LANTERN, http)
     art.skip_suggestion(cache, "sid")
     assert cache.pending_suggestions() == {} and not cache.has("sid")
     cache.forget_miss("sid")  # a rerun forgets the miss, never the user's "no"
-    art.online_cover(cache, "sid", PHANTOM, http)
+    art.online_cover(cache, "sid", LANTERN, http)
     assert cache.suggestion("sid") is None
     assert "you skipped a store cover" in str(cache.miss_reason("sid"))
     assert sum(u.startswith(art.DEEZER_URL) for u in http.calls) == 1

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -10,6 +12,8 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from apps.webui.server.remote_control_phone_requests import ENGINE_TIMEOUT_S, PhoneRequestRoutes
+
+logger = logging.getLogger("apps.webui.server.remote_control")
 
 COMMAND_PATH = "/remote/api/command"
 COMMAND_RATE_LIMIT = 20
@@ -43,6 +47,11 @@ def validate_remote_command(body: object) -> dict[str, Any]:
     raise HTTPException(status_code=422, detail="command type not allowed on the phone remote")
 
 
+def _log_safe(name: str) -> str:
+    """A device name with its control characters replaced, so one log line stays one line."""
+    return "".join(ch if ch.isprintable() else "?" for ch in name)
+
+
 def take_command_token(session: Any, device_id: str) -> bool:
     """Return whether this device may forward another command in the current window."""
     now = time.monotonic()
@@ -67,6 +76,15 @@ async def post_remote_command(api: PhoneRequestRoutes, request: Request) -> JSON
     except ValueError:
         body = None
     forward = validate_remote_command(body)
+    kind = forward["single"]["type"]
+    # Issue #10436: the page sees no origin field, so the listener names the device in the log and the engine status.
+    api.session.last_command = {
+        "device_id": record.device_id,
+        "device_name": record.device_name,
+        "type": kind,
+        "at": datetime.now(UTC).isoformat(),
+    }
+    logger.info("remote command device=%s type=%s", _log_safe(record.device_name), kind)
     client = api.session._command_http
     if client is None:
         client = httpx.AsyncClient(

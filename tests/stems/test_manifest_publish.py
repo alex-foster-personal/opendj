@@ -5,55 +5,32 @@
 
 from __future__ import annotations
 
-import io
 import json
 import threading
-import wave
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from apps.stems.artifacts import StemArtifactError, load_stem_bundle
-from apps.stems.bundle_lock import publish_bundle, replace_bundle_dir
+from apps.stems.bundle_lock import _replace_bundle_dir, publish_bundle
+from apps.stems.bundle_publish import PRESETS, stem_manifest
 from apps.stems.manifest import read_manifest_document
+from tests.stems.stem_set_support import mp3_parts_at, mp3_source, publish_result
 
-pytestmark = pytest.mark.requirement("STEM-58")
+pytestmark = [pytest.mark.requirement("STEM-58"), pytest.mark.requires_audio_stack]
 
 _STABLE_ID = "manifest-race-sid"
 _PARTS = ("vocals", "drums", "bass", "other")
 
 
-def _wav_bytes(*, frames: int = 8) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as out:
-        out.setnchannels(2)
-        out.setsampwidth(2)
-        out.setframerate(44_100)
-        out.writeframes(b"\x00\x00" * frames * 2)
-    return buf.getvalue()
-
-
-def _manifest_dict(stable_id: str, generation: str) -> dict:
-    return {
-        "schema_version": 1,
-        "stable_id": stable_id,
-        "model": {"name": "htdemucs", "version": generation},
-        "source": {"path": "/music/x.wav", "sha256": "a" * 64},
-        "files": {part: f"{part}.wav" for part in _PARTS},
-    }
-
-
-def _write_bundle(bundle_dir: Path, stable_id: str, generation: str) -> None:
+def _write_bundle(bundle_dir: Path, stable_id: str, generation: str, source: Path, parts: dict[str, bytes]) -> None:
     bundle_dir.mkdir(parents=True, exist_ok=True)
-    for part in _PARTS:
-        (bundle_dir / f"{part}.wav").write_bytes(_wav_bytes())
-    manifest_text = json.dumps(_manifest_dict(stable_id, generation), separators=(",", ":"))
-    (bundle_dir / "manifest.json").write_text(manifest_text + "\n", encoding="utf-8")
-
-
-def _replaced(entry: Path) -> bool:
-    return entry.name == "manifest.json" or entry.stem in _PARTS
+    for part, payload in parts.items():
+        (bundle_dir / f"{part}.mp3").write_bytes(payload)
+    manifest = stem_manifest(stable_id, str(source), publish_result(parts, "mp3"), PRESETS["htdemucs-ov0.25"].stamp())
+    manifest["model"]["version"] = generation
+    (bundle_dir / "manifest.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
 
 
 def test_a_concurrent_manifest_read_never_sees_the_next_generation_mid_publish(tmp_path: Path) -> None:
@@ -63,13 +40,15 @@ def test_a_concurrent_manifest_read_never_sees_the_next_generation_mid_publish(t
     """
     data_dir = tmp_path / "data"
     bundle = data_dir / "state" / "stems" / _STABLE_ID
-    _write_bundle(bundle, _STABLE_ID, "generation-a")
+    source = mp3_source(tmp_path / "music" / "source.mp3", kbps=192)
+    parts = mp3_parts_at(dict.fromkeys(_PARTS, 128), seed=1, tmp=tmp_path / "parts")
+    _write_bundle(bundle, _STABLE_ID, "generation-a", source, parts)
 
     swap_reached = threading.Event()
     allow_swap = threading.Event()
     publish_error: list[BaseException] = []
 
-    real_replace = replace_bundle_dir
+    real_replace = _replace_bundle_dir
 
     def gated_replace(new_dir: Path, dest: Path) -> None:
         swap_reached.set()
@@ -77,12 +56,12 @@ def test_a_concurrent_manifest_read_never_sees_the_next_generation_mid_publish(t
         real_replace(new_dir, dest)
 
     def write_staging(staging: Path) -> None:
-        _write_bundle(staging, _STABLE_ID, "generation-b")
+        _write_bundle(staging, _STABLE_ID, "generation-b", source, parts)
 
     def publish_worker() -> None:
         try:
-            with patch("apps.stems.bundle_lock.replace_bundle_dir", gated_replace):
-                publish_bundle(bundle, write_staging, _replaced)
+            with patch("apps.stems.bundle_lock._replace_bundle_dir", gated_replace):
+                publish_bundle(bundle, write=write_staging, source_path=source)
         except BaseException as exc:  # noqa: BLE001 - surfaced on the main thread
             publish_error.append(exc)
 
@@ -118,12 +97,14 @@ def test_control_publish_without_a_concurrent_reader_lands_generation_b(tmp_path
     """[if] publish runs alone [then] the live manifest is generation B and loads, [else stop]."""
     data_dir = tmp_path / "data"
     bundle = data_dir / "state" / "stems" / _STABLE_ID
-    _write_bundle(bundle, _STABLE_ID, "generation-a")
+    source = mp3_source(tmp_path / "music" / "source.mp3", kbps=192)
+    parts = mp3_parts_at(dict.fromkeys(_PARTS, 128), seed=1, tmp=tmp_path / "parts")
+    _write_bundle(bundle, _STABLE_ID, "generation-a", source, parts)
 
     def write_staging(staging: Path) -> None:
-        _write_bundle(staging, _STABLE_ID, "generation-b")
+        _write_bundle(staging, _STABLE_ID, "generation-b", source, parts)
 
-    publish_bundle(bundle, write_staging, _replaced)
+    publish_bundle(bundle, write=write_staging, source_path=source)
 
     live = read_manifest_document(data_dir, _STABLE_ID, bundle)
     assert live["model"]["version"] == "generation-b"

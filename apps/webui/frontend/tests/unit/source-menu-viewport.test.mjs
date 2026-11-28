@@ -1,5 +1,5 @@
 /**
- * Viewport placement of the PARITY-02 SOURCE menu ((private path)).
+ * Viewport placement of the PARITY-02 SOURCE menu (private-path-redacted).
  *
  * AnalysisSourceToggle._show measures the trigger, runs placeFloating with
  * `preferred: 'below'` and `gap: 0` (the flush edge keeps pointerleave from

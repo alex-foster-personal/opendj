@@ -5,7 +5,7 @@ thread. Every other open bot thread -- P1, P2, P3, bot BLOCKING, or a debt-log r
 PR's debt file does not hold -- would otherwise be lost at merge, so triage writes them
 here, at triage time, before it returns a pass.
 
-Why an issue and not `(private path)/<pr>.md`: the debt file lives on the PR branch, so
+Why an issue and not `private-path-redacted/<pr>.md`: the debt file lives on the PR branch, so
 writing it means a push, which moves the head the nucbox trunk-bridge pinned its verdict
 to and races the author's own pushes. An issue is written without touching the branch.
 

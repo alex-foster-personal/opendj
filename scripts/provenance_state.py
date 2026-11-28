@@ -27,7 +27,7 @@ from scripts.provenance_probe import generation_conflict
 # Advisory whole-file locking, which POSIX and Windows spell differently and
 # neither of which is importable on the other. Imported at module scope, and
 # branched on explicitly, because `import fcntl` alone raised ModuleNotFoundError
-# on every Windows checkout - and `(private path)` runs this module from
+# on every Windows checkout - and `private-path-redacted` runs this module from
 # the Stop hook, so the sweep died before argument parsing on bifrost2 rather
 # than reporting anything. Codex found it on #708.
 if sys.platform == "win32":

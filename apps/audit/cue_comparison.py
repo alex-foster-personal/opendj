@@ -1,7 +1,7 @@
 """Phase 4 audit: per-track RB vs djay cue comparison.
 
-Reads ``(private path)`` (from Phase 2's matcher), loads cues from
-both sides, and emits ``(private path)`` with per-track summary
+Reads ``private-path-redacted`` (from Phase 2's matcher), loads cues from
+both sides, and emits ``private-path-redacted`` with per-track summary
 columns. Position tolerance: ±20 ms per D6.
 
 Run via ``python -m apps.audit.cue_comparison``.
@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from apps.audit.csv_util import SYNC_CSV_ENCODING, ensure_parent_dir
 from apps.audit.matches_csv import DEFAULT_MIN_MATCH_CONFIDENCE, iter_match_pairs
 from apps.audit.rekordbox_db_util import close_db_quietly
 from apps.shared import paths
@@ -121,8 +122,8 @@ def build_diff_rows(
 
 def write_diff_csv(rows: Iterable[CueDiffRow], out_path: Path) -> None:
     """Emit ``cue-diff.csv``."""
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", newline="", encoding="utf-8") as fp:
+    ensure_parent_dir(out_path)
+    with out_path.open("w", newline="", encoding=SYNC_CSV_ENCODING) as fp:
         writer = csv.writer(fp)
         writer.writerow(
             [

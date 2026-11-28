@@ -25,6 +25,7 @@ export type KeymapLegacyName =
 	| 'comment.pin'
 	| 'layout.deck_less'
 	| 'layout.deck_more'
+	| 'layout.deck_toggle'
 	| 'grid.jump_back_4'
 	| 'grid.jump_forward_4'
 	| 'grid.jump_back_8'
@@ -57,6 +58,9 @@ export type KeymapCommandTarget =
 			band?: EqBand;
 			delta: number;
 	  }
+	| { kind: 'mixer'; target: 'crossfader_snap'; value: 0 | 1 }
+	| { kind: 'mixer'; target: 'channel_cue_recent' }
+	| { kind: 'mixer'; target: 'master_mute_toggle' }
 	| { kind: 'legacy'; name: KeymapLegacyName };
 
 const HOT_CUE_SLOTS: readonly HotCueSlot[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -84,6 +88,12 @@ const GLOBAL_COMMANDS: KeymapCommand[] = [
 	{ id: 'comment.pin', label: 'Place comment pin', group: 'Comments', scope: 'global' },
 	{ id: 'layout.deck_less', label: 'Fewer visible decks', group: 'View', scope: 'global' },
 	{ id: 'layout.deck_more', label: 'More visible decks', group: 'View', scope: 'global' },
+	{
+		id: 'layout.deck_toggle',
+		label: 'Flip MORE and LESS decks',
+		group: 'View',
+		scope: 'global'
+	},
 	{ id: 'grid.jump_back_4', label: 'Grid jump back 4 bars', group: 'Transport', scope: 'global' },
 	{
 		id: 'grid.jump_forward_4',
@@ -293,7 +303,26 @@ const MIXER_COMMANDS: KeymapCommand[] = [
 	{ id: 'mixer.eq_high_up.4', label: 'Channel 4 EQ high up', group: 'Mixer', scope: 'global' },
 	{ id: 'mixer.eq_high_down.4', label: 'Channel 4 EQ high down', group: 'Mixer', scope: 'global' },
 	{ id: 'mixer.crossfader_left', label: 'Crossfader left', group: 'Mixer', scope: 'global' },
-	{ id: 'mixer.crossfader_right', label: 'Crossfader right', group: 'Mixer', scope: 'global' }
+	{ id: 'mixer.crossfader_right', label: 'Crossfader right', group: 'Mixer', scope: 'global' },
+	{
+		id: 'mixer.crossfader_snap_left',
+		label: 'Crossfader snap left',
+		group: 'Mixer',
+		scope: 'global'
+	},
+	{
+		id: 'mixer.crossfader_snap_right',
+		label: 'Crossfader snap right',
+		group: 'Mixer',
+		scope: 'global'
+	},
+	{
+		id: 'mixer.channel_cue_recent',
+		label: 'Headphone cue, recent deck',
+		group: 'Mixer',
+		scope: 'global'
+	},
+	{ id: 'mixer.master_mute_toggle', label: 'Master mute', group: 'Mixer', scope: 'global' }
 ];
 
 export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
@@ -318,6 +347,7 @@ export function keymapCommandTarget(id: string): KeymapCommandTarget | null {
 	if (id === 'comment.pin') return { kind: 'legacy', name: 'comment.pin' };
 	if (id === 'layout.deck_less') return { kind: 'legacy', name: 'layout.deck_less' };
 	if (id === 'layout.deck_more') return { kind: 'legacy', name: 'layout.deck_more' };
+	if (id === 'layout.deck_toggle') return { kind: 'legacy', name: 'layout.deck_toggle' };
 	if (id === 'grid.jump_back_4') return { kind: 'legacy', name: 'grid.jump_back_4' };
 	if (id === 'grid.jump_forward_4') return { kind: 'legacy', name: 'grid.jump_forward_4' };
 	if (id === 'grid.jump_back_8') return { kind: 'legacy', name: 'grid.jump_back_8' };
@@ -618,7 +648,14 @@ export function keymapCommandTarget(id: string): KeymapCommandTarget | null {
 		return { kind: 'mixer', target: 'eq', deck: 4, band: 'high', delta: 0.1 };
 	if (id === 'mixer.eq_high_down.4')
 		return { kind: 'mixer', target: 'eq', deck: 4, band: 'high', delta: -0.1 };
-	if (id === 'mixer.crossfader_left') return { kind: 'mixer', target: 'crossfader', delta: -0.1 };
-	if (id === 'mixer.crossfader_right') return { kind: 'mixer', target: 'crossfader', delta: 0.1 };
+	// #10360 (Mixxx Z/X crossfader, mimicked): a finer 0.05 step, plus snaps to either side.
+	if (id === 'mixer.crossfader_left') return { kind: 'mixer', target: 'crossfader', delta: -0.05 };
+	if (id === 'mixer.crossfader_right') return { kind: 'mixer', target: 'crossfader', delta: 0.05 };
+	if (id === 'mixer.crossfader_snap_left')
+		return { kind: 'mixer', target: 'crossfader_snap', value: 0 };
+	if (id === 'mixer.crossfader_snap_right')
+		return { kind: 'mixer', target: 'crossfader_snap', value: 1 };
+	if (id === 'mixer.channel_cue_recent') return { kind: 'mixer', target: 'channel_cue_recent' };
+	if (id === 'mixer.master_mute_toggle') return { kind: 'mixer', target: 'master_mute_toggle' };
 	return null;
 }

@@ -89,7 +89,7 @@ function stemTags(stems) {
 
 // StemTags: apps/stems/artifacts.py summaries captured in
 // ../fixtures/stem-summaries-captured.json (bundles in
-// (private path)/). (private path)
+// tests/fixtures/stems/summary-capture/). tests/stems/test_stem_summary_fixture.py
 // re-runs the summarizer and fails if the summary file drifts.
 const SUMMARIES = JSON.parse(
 	readFileSync(new URL('../fixtures/stem-summaries-captured.json', import.meta.url), 'utf8')

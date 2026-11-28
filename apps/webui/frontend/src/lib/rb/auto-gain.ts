@@ -149,10 +149,12 @@ export function autoGainReadout(deck: DeckAutoGain): { label: string; title: str
 		case 'off':
 			return { label: 'AG OFF', title: `Auto gain is off (Settings). ${measured}.`, tone: 'muted' };
 		case 'not_analysed':
+			// Not a fault and nothing to act on mid-set, so it reads quietly and in
+			// words: most of a library has no loudness analysis until the scan runs.
 			return {
-				label: 'AG N/A',
-				title: `Auto gain: not analysed, playing at 0 dB. ${v.loudness_reason ?? 'no loudness analysis'}. Click to set your own offset.`,
-				tone: 'warn'
+				label: 'no AG',
+				title: `Auto gain has nothing to apply to this track: its loudness has not been measured yet (${v.loudness_reason ?? 'no loudness analysis'}), so it plays unchanged at 0 dB. Click to set your own offset.`,
+				tone: 'muted'
 			};
 		case 'user':
 			return {

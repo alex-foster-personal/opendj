@@ -36,7 +36,7 @@ from typing import Literal
 from apps.adapters.rekordbox import config
 from apps.adapters.rekordbox.errors import _open_ro
 from apps.adapters.rekordbox.paths import is_streaming_path
-from apps.shared import fs_residency, remote_status
+from apps.shared import fs_residency, listing_contention, remote_status
 from apps.shared.platform_paths import PathMap, load_path_map, may_remap, resolve_asset_path
 from apps.shared.state import db as state_db
 from apps.shared.state import locations as track_locations
@@ -258,6 +258,9 @@ def _record_stats(
         for path, result in measured.items()
     ]
     if path_availability_refresh.record(namespace, rows, state_db_path=state_db_path):
+        return
+    if listing_contention.active():
+        # Answers are in L1; never open_rw on the listing thread (STATE-18, #11328).
         return
     _persist_path_stats(
         namespace,

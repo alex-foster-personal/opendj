@@ -149,6 +149,7 @@ function buildChannels(ctx, filter = 0.5) {
 	const byDeck = {};
 	const channels = { 1: channelState(filter), 2: channelState(), 3: channelState(), 4: channelState() };
 	channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState: { channels, crossfader: 0.5 },
 		masterGain: ctx.createGain(),
@@ -308,15 +309,19 @@ describe('live channel', () => {
 		nodes = buildChannels(ctx)[1];
 	});
 
-	test('the filter branches feed one color bus, which alone feeds the cue and the fader', () => {
+	test('the filter branches feed one color bus, whose dry gate alone feeds the cue and the fader', () => {
 		for (const branch of [nodes.filterDry, nodes.filterLpWet, nodes.filterHpWet]) {
 			assert.ok(branch.outputs.has(nodes.colorBus), 'branch feeds the color bus');
 			assert.equal(branch.outputs.has(nodes.fader), false, 'branch no longer feeds the fader directly');
 			assert.equal(branch.outputs.has(nodes.cue), false, 'branch no longer feeds the cue directly');
 		}
-		assert.ok(nodes.colorBus.outputs.has(nodes.fader));
-		assert.ok(nodes.colorBus.outputs.has(nodes.cue));
+		assert.equal(nodes.colorBus.outputs.has(nodes.fader), false, 'the dry reaches the fader through the gate');
+		assert.ok(nodes.colorBus.outputs.has(nodes.dryGate));
+		assert.ok(nodes.dryGate.outputs.has(nodes.fader));
+		assert.ok(nodes.dryGate.outputs.has(nodes.cue));
 		assert.equal(nodes.colorBus.gain.value, 1, 'unity, so FILTER mode is untouched');
+		assert.equal(nodes.dryGate.gain.value, 1, 'FXTRANS-01: the dry gate idles at unity');
+		assert.equal(nodes.dryGate.gain.events.length, 0, 'FXTRANS-01: and carries no automation');
 	});
 
 	test('FILTER never builds the space/echo nodes', () => {

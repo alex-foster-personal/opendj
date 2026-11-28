@@ -1,7 +1,7 @@
 """Test-suite census: per-test coverage redundancy, unmeasured share and time concentration.
 
 A report, never a gate. It answers "which tests could go, and which are slow" with evidence,
-for the test-cull workstream (``(private path)``) and its nightly run on
+for the test-cull workstream (``private-path-redacted``) and its nightly run on
 nucbox (fleet-af ``tenants/open-dj``).
 
 ``run`` executes pytest under coverage with one context per test (``--cov-context=test``),

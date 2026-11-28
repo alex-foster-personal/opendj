@@ -5,7 +5,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 // EL-17-F11: the installed Electron shell carries MIDI on WebMIDI, not on
 // Tauri's CoreMIDI snapshot, so the Mixtour Pro's declared master12-cue34
-// topology ((private path) AC5) must be applied on the WebMIDI
+// topology (private-path-redacted AC5) must be applied on the WebMIDI
 // path too. Drives the module's real initMidi against a fake MIDIAccess and a
 // recorded location.replace; nothing in webmidi.svelte.ts is stubbed.
 //

@@ -1336,6 +1336,122 @@ test('own-fast sections landing refetch the deck holding that track, whatever th
 	}
 });
 
+test('[if] a beatgrid landing refresh runs while the holder is Beat Sync master with a follower [then] reconciliation runs under every deck plus sync, [else stop].', async () => {
+	const { ScopedCommandScheduler, claimsAllDecksPlusSync } = await loadTypeScriptModule(
+		'src/lib/rb/performance-command-scheduler.ts'
+	);
+	const scheduler = new ScopedCommandScheduler();
+	const ALL_DECKS = [1, 2, 3, 4];
+	await daemonSelect('own');
+	analysisSource.analysisSourceState.features = mirrorFeatures({ beatgrid: 'own' });
+	analysisSource.analysisSourceState.deckFeatures = { beatgrid: 'own' };
+	const { socket, unsubscribe } = _subscribedBus();
+	analysisSource.deckStates[1].stable_id = 'real-track-a-own-grid';
+	analysisSource.deckStates[1].anlz = { beatgrid: { beat_count: 4, beats: [] } };
+	analysisSource.deckStates[1].beat_sync_enabled = true;
+	analysisSource.deckStates[2].stable_id = 'real-track-b';
+	analysisSource.deckStates[2].anlz = { beatgrid: { beat_count: 4, beats: [] } };
+	analysisSource.deckStates[2].beat_sync_enabled = true;
+	const claimed = [];
+	runnerOverride = (work, scopes) => {
+		claimed.push(scopes);
+		return scheduler.run(scopes ?? [...ALL_DECKS, 'sync'], async () => null);
+	};
+	try {
+		socket.deliver('analysis.changed', ++busSeq, { stable_id: 'real-track-a-own-grid', lane: 'beatgrid' });
+		for (let i = 0; i < 200 && claimed.length === 0; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		assert.equal(claimed.length, 1, 'analysis.changed must start one serialized refresh');
+		assert.ok(
+			claimsAllDecksPlusSync(claimed[0], ALL_DECKS, 'sync'),
+			'a master-plus-follower landing refresh must claim every deck and sync before grid reconciliation'
+		);
+	} finally {
+		for (const deck of [1, 2]) {
+			analysisSource.deckStates[deck].stable_id = null;
+			analysisSource.deckStates[deck].anlz = null;
+			analysisSource.deckStates[deck].beat_sync_enabled = false;
+		}
+		unsubscribe();
+	}
+});
+
+test('[if] an independent follower command is issued during a beatgrid landing refresh [then] it queues until the refresh ends, [else stop].', async () => {
+	const { ScopedCommandScheduler } = await loadTypeScriptModule('src/lib/rb/performance-command-scheduler.ts');
+	const scheduler = new ScopedCommandScheduler();
+	const ALL = [1, 2, 3, 4, 'sync'];
+	await daemonSelect('own');
+	analysisSource.analysisSourceState.features = mirrorFeatures({ beatgrid: 'own' });
+	analysisSource.analysisSourceState.deckFeatures = { beatgrid: 'own' };
+	const { socket, unsubscribe } = _subscribedBus();
+	analysisSource.deckStates[1].stable_id = 'real-track-a-own-grid';
+	analysisSource.deckStates[1].anlz = { beatgrid: { beat_count: 4, beats: [] } };
+	await holdNextAnlz('real-track-a-own-grid');
+	let openGate;
+	const gate = new Promise((resolve) => (openGate = resolve));
+	let entered;
+	const inFlight = new Promise((resolve) => (entered = resolve));
+	let done = false;
+	runnerOverride = (work, scopes) =>
+		scheduler.run(scopes ?? ALL, async () => {
+			entered();
+			await gate;
+			const out = await work();
+			done = true;
+			return out;
+		});
+	try {
+		socket.deliver('analysis.changed', ++busSeq, { stable_id: 'real-track-a-own-grid', lane: 'beatgrid' });
+		await inFlight;
+		const followerDuring = await Promise.race([
+			scheduler.run([2], async () => 'deck-2 ran'),
+			new Promise((resolve) => setTimeout(() => resolve('deck-2 blocked'), 500))
+		]);
+		assert.equal(followerDuring, 'deck-2 blocked', 'deck 2 must not run while beatgrid landing reconciliation is in flight');
+		openGate();
+		await releaseHeldAnlz();
+		for (let i = 0; i < 200 && !done; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(done, true);
+	} finally {
+		openGate();
+		await releaseHeldAnlz().catch(() => {});
+		analysisSource.deckStates[1].stable_id = null;
+		analysisSource.deckStates[1].anlz = null;
+		unsubscribe();
+	}
+});
+
+test('[if] _refreshRunner is invoked for a beatgrid landing [then] it is passed every deck plus sync explicitly, [else stop].', async () => {
+	const { claimsAllDecksPlusSync } = await loadTypeScriptModule('src/lib/rb/performance-command-scheduler.ts');
+	await daemonSelect('own');
+	analysisSource.analysisSourceState.features = mirrorFeatures({ beatgrid: 'own' });
+	analysisSource.analysisSourceState.deckFeatures = { beatgrid: 'own' };
+	const { socket, unsubscribe } = _subscribedBus('ws://analysis-source-beatgrid-landing-scopes.test/events');
+	analysisSource.deckStates[1].stable_id = 'real-track-a-own-grid';
+	analysisSource.deckStates[1].anlz = { beatgrid: { beat_count: 4, beats: [] } };
+	const scopesSeen = [];
+	runnerOverride = async (work, scopes) => {
+		scopesSeen.push(scopes);
+		return null;
+	};
+	try {
+		socket.deliver('analysis.changed', ++busSeq, { stable_id: 'real-track-a-own-grid', lane: 'beatgrid' });
+		for (let i = 0; i < 200 && scopesSeen.length === 0; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		assert.equal(scopesSeen.length, 1);
+		assert.ok(
+			claimsAllDecksPlusSync(scopesSeen[0], [1, 2, 3, 4], 'sync'),
+			'beatgrid landing must not pass holder-only scopes to _refreshRunner'
+		);
+	} finally {
+		analysisSource.deckStates[1].stable_id = null;
+		analysisSource.deckStates[1].anlz = null;
+		unsubscribe();
+	}
+});
+
 test('own-fast sections landing hold ONLY their deck, so other decks run during the refetch (discussion_r4253771060, #6505)', async () => {
 	const { ScopedCommandScheduler } = await loadTypeScriptModule('src/lib/rb/performance-command-scheduler.ts');
 	const scheduler = new ScopedCommandScheduler();
@@ -1386,7 +1502,7 @@ test('own-fast sections landing hold ONLY their deck, so other decks run during 
 		const logBefore = (await requestLog()).length;
 		socket.deliver('library.changed', ++busSeq, { kind: 'sections', ids: ['real-track-a-own-grid'] });
 		await inFlight;
-		assert.deepEqual(claimed, [[1]], 'only the deck holding the track is claimed, not every deck plus sync');
+		assert.deepEqual(claimed, [[1]], '[if] sections-only refresh [then] only holder deck scopes are claimed, [else stop].');
 		const play = await Promise.race([
 			scheduler.run([2], async () => 'deck-2 ran'),
 			new Promise((resolve) => setTimeout(() => resolve('deck-2 blocked'), 500))

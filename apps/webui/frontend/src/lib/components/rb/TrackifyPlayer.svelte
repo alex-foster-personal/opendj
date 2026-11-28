@@ -7,34 +7,80 @@
 	import PositionBar from '$lib/components/rb/PositionBar.svelte';
 	import { artworkUrl } from '$lib/rb/artwork-url';
 	import { coverFailed, coverLoaded, coverSrc, coverVisible } from '$lib/rb/artwork-cover.svelte';
-	import { deckAudioClockPositionMs, deckStates } from '$lib/rb/audio-engine.svelte';
-	import { runPerformanceCommandFromUi } from '$lib/rb/performance-ipc.svelte';
-	import { requestTrackifySkipNext } from '$lib/rb/trackify-autoplay.svelte';
-	import { TRACKIFY_DECK_ID } from '$lib/rb/trackify-autoplay';
+	import {
+		playerDeckPositionMs,
+		readPlayerDeck,
+		setPlayerPlaying
+	} from '$lib/player/player-deck.svelte';
+	import { pushToast } from '$lib/rb/performance-ipc.svelte';
+	import {
+		removeFromTrackifyQueue,
+		requestTrackifyPrevious,
+		requestTrackifySkipNext,
+		setTrackifyShuffleMode,
+		trackifyQueueView
+	} from '$lib/rb/trackify-autoplay.svelte';
 	import { formatMsAsClock } from '$lib/rb/unexpected-pause';
+	import type { TrackifyShuffleMode } from '$lib/rb/trackify-queue';
+	import {
+		TRACKIFY_NEXT_PATH,
+		TRACKIFY_PAUSE_PATH,
+		TRACKIFY_PLAY_PATH,
+		TRACKIFY_PREVIOUS_PATH,
+		TRACKIFY_SHUFFLE_PATH,
+		TRACKIFY_SPARKLE_PATH
+	} from '$lib/rb/trackify-icons';
 
-	const deck = $derived(deckStates[TRACKIFY_DECK_ID]);
-	const positionMs = $derived(deckAudioClockPositionMs(TRACKIFY_DECK_ID));
+	// PERFMODE-16543: the shared light player, never a Gig deck.
+	const deck = $derived(readPlayerDeck());
+	const positionMs = $derived(playerDeckPositionMs());
 	const loaded = $derived(deck.stable_id !== null);
 	const playTitle = $derived(
-		!loaded ? 'no track loaded - nothing to play' : deck.playing ? 'Pause' : 'Play'
+		!loaded
+			? 'no track loaded - nothing to play'
+			: deck.loading
+				? 'Loading'
+				: deck.playing
+					? 'Pause'
+					: 'Play'
 	);
 
 	// The artwork route 404s when a track has none; the slate stays, never a
 	// fabricated cover; the shared cover retry (LIBM-185) tries again later.
 
 	async function togglePlay(): Promise<void> {
-		if (deck.stable_id === null) return;
-		await runPerformanceCommandFromUi({
-			type: 'play',
-			deck: TRACKIFY_DECK_ID,
-			playing: !deck.playing
-		});
+		if (deck.stable_id === null || deck.loading) return;
+		try {
+			await setPlayerPlaying(!deck.playing);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			pushToast(`Player: could not ${deck.playing ? 'pause' : 'play'} (${reason})`, 'error');
+		}
 	}
 
 	function skipNext(): void {
 		requestTrackifySkipNext();
 	}
+
+	function skipPrevious(): void {
+		requestTrackifyPrevious().catch((error: unknown) => {
+			const reason = error instanceof Error ? error.message : String(error);
+			pushToast(`Trackify: could not go back (${reason})`, 'error');
+		});
+	}
+
+	// PLAY-16457: one button cycles Spotify's three states.
+	const NEXT_SHUFFLE: Record<TrackifyShuffleMode, TrackifyShuffleMode> = {
+		off: 'shuffle',
+		shuffle: 'smart',
+		smart: 'off'
+	};
+	const SHUFFLE_TITLE: Record<TrackifyShuffleMode, string> = {
+		off: 'Shuffle is off: tracks play in playlist order. Click for shuffle',
+		shuffle: 'Shuffle is on: random order. Click for smart shuffle',
+		smart: 'Smart shuffle is on: the next track fits the key and tempo. Click to turn shuffle off'
+	};
+	const shuffleMode = $derived(trackifyQueueView.shuffle_mode);
 </script>
 
 <section class="perf-root trackify-player" data-testid="trackify-player">
@@ -55,27 +101,40 @@
 	</div>
 
 	<div class="now-playing">
-		<p class="eyebrow">{deck.playing ? 'Now playing' : loaded ? 'Paused' : 'Trackify'}</p>
+		<p class="eyebrow" data-testid="trackify-status">
+			{deck.loading ? 'Loading' : deck.playing ? 'Now playing' : loaded ? 'Paused' : 'Player'}
+		</p>
 		<h1 title="Now playing track title">{deck.title ?? 'No track loaded'}</h1>
 		<p class="artist" title="Now playing artist">
-			{deck.artist ?? (loaded ? 'Unknown artist' : 'Autoplay picks the next track from your last playlist')}
+			{deck.artist ??
+				(loaded ? 'Unknown artist' : 'Autoplay picks the next track from your last playlist')}
 		</p>
 		{#if loaded}
 			<p class="chips">
 				{#if deck.bpm !== null}
-					<span class="chip" title="Track tempo in beats per minute, from the library">{deck.bpm.toFixed(1)} BPM</span>
+					<span class="chip" title="Track tempo in beats per minute, from the library"
+						>{deck.bpm.toFixed(1)} BPM</span
+					>
 				{/if}
 				{#if deck.key !== null}
-					<span class="chip" title="Track key in Camelot notation, from the library">{deck.key}</span>
+					<span class="chip" title="Track key in Camelot notation, from the library"
+						>{deck.key}</span
+					>
 				{/if}
 			</p>
 		{/if}
 	</div>
 
 	<div class="progress">
-		<PositionBar positionMs={positionMs} durationMs={deck.duration_ms} />
+		<!-- #16213: until the carried track plays its position is unknown, not 0:00. -->
+		<PositionBar
+			positionMs={deck.loading ? 0 : positionMs}
+			durationMs={deck.loading ? null : deck.duration_ms}
+		/>
 		<p class="times">
-			<span title="Playback position (minutes:seconds)">{formatMsAsClock(positionMs)}</span>
+			<span title="Playback position (minutes:seconds)"
+				>{deck.loading ? '-:--' : formatMsAsClock(positionMs)}</span
+			>
 			<span title="Track duration (minutes:seconds)">
 				{deck.duration_ms !== null ? formatMsAsClock(deck.duration_ms) : '-:--'}
 			</span>
@@ -83,10 +142,109 @@
 	</div>
 
 	<div class="transport">
-		<button type="button" class="play" onclick={() => void togglePlay()} disabled={!loaded} title={playTitle}>
-			{deck.playing ? 'Pause' : 'Play'}
+		<button
+			type="button"
+			class="play"
+			onclick={() => void togglePlay()}
+			disabled={!loaded || deck.loading}
+			title={playTitle}
+			aria-label={deck.loading ? 'Loading' : deck.playing ? 'Pause' : 'Play'}
+			data-testid="trackify-play"
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path
+					d={deck.playing && !deck.loading ? TRACKIFY_PAUSE_PATH : TRACKIFY_PLAY_PATH}
+					fill="currentColor"
+				/>
+			</svg>
 		</button>
-		<button type="button" class="skip" onclick={skipNext} title="Skip to next track">Skip</button>
+		<button
+			type="button"
+			class="icon shuffle"
+			class:on={shuffleMode !== 'off'}
+			onclick={() => setTrackifyShuffleMode(NEXT_SHUFFLE[shuffleMode])}
+			title={SHUFFLE_TITLE[shuffleMode]}
+			aria-label={SHUFFLE_TITLE[shuffleMode]}
+			data-testid="trackify-shuffle"
+			data-mode={shuffleMode}
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path
+					d={TRACKIFY_SHUFFLE_PATH}
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+				{#if shuffleMode === 'smart'}
+					<path d={TRACKIFY_SPARKLE_PATH} fill="currentColor" />
+				{/if}
+			</svg>
+		</button>
+		<button
+			type="button"
+			class="icon"
+			onclick={skipPrevious}
+			title="Previous track (restarts this one after 3 seconds)"
+			aria-label="Previous track"
+			data-testid="trackify-previous"
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true"
+				><path d={TRACKIFY_PREVIOUS_PATH} fill="currentColor" /></svg
+			>
+		</button>
+		<button
+			type="button"
+			class="icon skip"
+			onclick={skipNext}
+			title="Skip to next track"
+			aria-label="Skip to next track"
+			data-testid="trackify-next"
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true"
+				><path d={TRACKIFY_NEXT_PATH} fill="currentColor" /></svg
+			>
+		</button>
+	</div>
+
+	<div class="up-next" data-testid="trackify-up-next">
+		<p
+			class="eyebrow"
+			title="What autoplay plays next: your queue first, then the playlist under the shuffle mode"
+		>
+			Up next
+		</p>
+		{#if trackifyQueueView.up_next.length === 0}
+			<p class="empty">Nothing planned yet: pick a playlist from the left</p>
+		{:else}
+			<ol>
+				{#each trackifyQueueView.up_next as row (row.stable_id)}
+					{@const queued = trackifyQueueView.queue.some((q) => q.stable_id === row.stable_id)}
+					<li class:queued data-testid="trackify-up-next-row" data-stable-id={row.stable_id}>
+						<span class="t">{row.title ?? row.stable_id}</span>
+						<span class="a">{row.artist ?? ''}</span>
+						{#if queued}
+							<button
+								type="button"
+								class="unqueue"
+								onclick={() => removeFromTrackifyQueue(row.stable_id)}
+								title="Remove from your queue"
+								aria-label="Remove from your queue"
+								><svg viewBox="0 0 24 24" aria-hidden="true"
+									><path
+										d="M6 6l12 12M18 6 6 18"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+									/></svg
+								></button
+							>
+						{/if}
+					</li>
+				{/each}
+			</ol>
+		{/if}
 	</div>
 </section>
 
@@ -99,7 +257,8 @@
 		grid-template-areas:
 			'cover info'
 			'cover progress'
-			'cover transport';
+			'cover transport'
+			'cover up-next';
 		align-content: center;
 		justify-content: center;
 		column-gap: 2rem;
@@ -112,7 +271,7 @@
 	@media (max-width: 640px) {
 		.trackify-player {
 			grid-template-columns: minmax(0, 1fr);
-			grid-template-areas: 'cover' 'info' 'progress' 'transport';
+			grid-template-areas: 'cover' 'info' 'progress' 'transport' 'up-next';
 		}
 		.cover {
 			max-width: 14rem;
@@ -190,22 +349,89 @@
 	.transport {
 		grid-area: transport;
 		display: flex;
-		gap: 0.75rem;
+		align-items: center;
+		gap: 1rem;
 	}
 	.transport button {
-		min-width: 6rem;
-		padding: 0.5rem 1rem;
-		border-radius: 4px;
-		border: 1px solid var(--rb-border);
-		background: var(--rb-panel-raised);
-		color: var(--rb-text);
-		font: inherit;
+		display: grid;
+		place-items: center;
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--rb-text-dim);
 		cursor: pointer;
 	}
+	.transport button svg {
+		width: 1.5rem;
+		height: 1.5rem;
+	}
+	.transport button.icon:hover {
+		color: var(--rb-text);
+	}
+	.transport button.shuffle.on {
+		color: var(--rb-accent);
+	}
+	/* Spotify order puts Play in the middle; source order keeps Play first. */
+	.transport button.shuffle {
+		order: 0;
+	}
+	.transport button[data-testid='trackify-previous'] {
+		order: 1;
+	}
 	.transport button.play {
+		order: 2;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 50%;
 		background: var(--rb-accent);
-		border-color: var(--rb-accent);
 		color: var(--rb-on-accent);
+	}
+	.transport button.play svg {
+		width: 1.4rem;
+		height: 1.4rem;
+	}
+	.transport button.skip {
+		order: 3;
+	}
+	.up-next {
+		grid-area: up-next;
+		min-width: 0;
+	}
+	.up-next ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		max-height: 12rem;
+		overflow-y: auto;
+	}
+	.up-next li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto;
+		gap: 0.6rem;
+		align-items: center;
+		padding: 0.25rem 0;
+		font-size: var(--rb-fs-browser);
+		border-bottom: 1px solid var(--rb-border);
+	}
+	.up-next li.queued .t {
+		color: var(--rb-accent-text);
+	}
+	.up-next .t,
+	.up-next .a {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.up-next .a,
+	.up-next .empty {
+		color: var(--rb-text-dim);
+	}
+	.up-next .unqueue {
+		border: none;
+		background: none;
+		color: var(--rb-text-dim);
+		cursor: pointer;
+		font: inherit;
 	}
 	.transport button:disabled {
 		opacity: 0.45;
@@ -214,5 +440,9 @@
 	.transport button:focus-visible {
 		outline: 2px solid var(--rb-accent-glow);
 		outline-offset: 2px;
+	}
+	.unqueue svg {
+		width: 0.8em;
+		height: 0.8em;
 	}
 </style>

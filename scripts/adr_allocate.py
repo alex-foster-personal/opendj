@@ -1,8 +1,8 @@
 """Allocate numeric ADR ids at merge time (issue #3076).
 
-Feature branches author ``(private path)<slug>.md`` placeholders.
+Feature branches author ``private-path-redacted<slug>.md`` placeholders.
 The merge lane runs ``--finalize`` to assign monotonic ``ADR-NNNN-<slug>.md``
-names and regenerate ``(private path)``.
+names and regenerate ``private-path-redacted``.
 
     python -m scripts.adr_allocate --check
     python -m scripts.adr_allocate --finalize
@@ -126,14 +126,14 @@ def _adr_rows(adr_dir: Path) -> list[tuple[str, str, str, str, str]]:
 
 
 def build_adr_index(adr_dir: Path, readme_path: Path) -> str:
-    """Regenerate the ``## Index`` block in ``(private path)``."""
+    """Regenerate the ``## Index`` block in ``private-path-redacted``."""
     readme = readme_path.read_text(encoding="utf-8")
     marker = "## Index"
     if marker not in readme:
         raise ValueError(f"{readme_path} is missing a {marker!r} section")
 
     before, _rest = readme.split(marker, 1)
-    tail_marker = "When `(private path)` lands"
+    tail_marker = "When `private-path-redacted` lands"
     tail = ""
     if tail_marker in _rest:
         _, tail = _rest.split(tail_marker, 1)

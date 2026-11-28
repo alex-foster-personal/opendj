@@ -25,3 +25,14 @@ export {
 } from '$lib/rb/trackify-autoplay.svelte';
 export { e2ePrimeTrackifyFeed } from '$lib/rb/trackify-feed.svelte';
 export { executeSilenceDropoutPlan } from '$lib/rb/silence-dropout-act';
+export {
+	clearTrackifyQueue,
+	enqueueTrackify,
+	enqueueTrackifyRow,
+	removeFromTrackifyQueue,
+	requestTrackifyPlayNow,
+	requestTrackifyPrevious,
+	setTrackifyShuffleMode,
+	trackifyQueueView
+} from '$lib/rb/trackify-autoplay.svelte';
+export { installTrackifyBrowserIpc } from '$lib/rb/trackify-ipc.svelte';

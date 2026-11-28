@@ -95,9 +95,10 @@ test('practice blend sits on the master mute path, never a second sink', async (
 	assert.match(hpSrc, /practiceMasterMix\.connect\(muteGain\)/);
 	assert.match(hpSrc, /cueSum\.connect\(nodes\.practiceCueMix\)/);
 	assert.match(hpSrc, /masterGain\.connect\(nodes\.practiceMasterMix\)/);
+	// Issue #10095: the practice master leg takes the MONO / STEREO stage's output (masterOut).
 	assert.match(
 		engineSrc,
-		/wirePracticeBlendIntoMasterPath\(_masterGain, _masterMuteGain, headphones\)/
+		/wirePracticeBlendIntoMasterPath\(masterOut, _masterMuteGain, headphones\)/
 	);
 	assert.match(hpSrc, /_setOutputMode\('two_outputs', 'cue_pick'\)/);
 	assert.match(hpSrc, /'practice'/);

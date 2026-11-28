@@ -44,14 +44,52 @@ export function clipSuffix(clipEvents: number | null | undefined): string {
 	return clipEvents === 1 ? 'clipped 1 time' : `clipped ${clipEvents} times`;
 }
 
-/** `Recording 12:34, 1.2 GB, clipped 3 times`; null without an elapsed time. */
+/** Predicted size per hour, decimal SI: `86 MB per hour` under 1 GB, else `1.2 GB per hour`. */
+export function formatBytesPerHour(bytesPerHour: number): string {
+	if (bytesPerHour < 1e9) return `${Math.round(bytesPerHour / 1e6)} MB per hour`;
+	return `${(bytesPerHour / 1e9).toFixed(1)} GB per hour`;
+}
+
+/** Warn on the REC tip below this many recording minutes left on disk. */
+const LOW_DISK_MINUTES = 10;
+
+/** `Recording 12:34, 1.2 GB, clipped 3 times, low disk: 9 min left`; null without an elapsed time.
+ *  The size is the file size on disk (recorded_bytes), else the PCM accepted. */
 export function recordingTip(status: RecorderStatus): string | null {
 	if (status.elapsed_s == null) return null;
 	const parts = [`Recording ${formatRecordingElapsed(status.elapsed_s)}`];
-	if (status.audio_bytes != null) parts.push(formatRecordingBytes(status.audio_bytes));
+	const size = status.recorded_bytes ?? status.audio_bytes;
+	if (size != null) parts.push(formatRecordingBytes(size));
 	const clipped = clipSuffix(status.clip_events);
 	if (clipped) parts.push(clipped);
+	const minutesLeft = status.disk_minutes_left;
+	if (
+		typeof minutesLeft === 'number' &&
+		Number.isFinite(minutesLeft) &&
+		minutesLeft < LOW_DISK_MINUTES
+	) {
+		parts.push(`low disk: ${Math.floor(minutesLeft)} min left`);
+	}
 	return parts.join(', ');
+}
+
+/** Warn on the /sets disk line below this much free space (1 GiB). */
+const LOW_DISK_FREE_BYTES = 1024 ** 3;
+
+/** The /sets disk line (#10366): `Disk: 48.2 GB free`, or a warning under 1 GiB free or
+ *  ten minutes left that names the minutes when known; null without a free-space reading. */
+export function recorderDiskLine(
+	status: RecorderStatus
+): { text: string; warning: boolean } | null {
+	const free = status.disk_free_bytes;
+	if (free == null) return null;
+	const minutesLeft = status.disk_minutes_left;
+	const minutesKnown = typeof minutesLeft === 'number' && Number.isFinite(minutesLeft);
+	const warning = free < LOW_DISK_FREE_BYTES || (minutesKnown && minutesLeft < LOW_DISK_MINUTES);
+	const size = formatRecordingBytes(free);
+	if (!warning) return { text: `Disk: ${size} free`, warning: false };
+	const minutes = minutesKnown ? `, ${Math.floor(minutesLeft)} min of recording left` : '';
+	return { text: `Low disk: ${size} free${minutes}`, warning: true };
 }
 
 /** Session-scoped capture failure the daemon may stop sending on later polls. */

@@ -92,12 +92,14 @@ test('#13703: the waveforms section lists one leaf per lane, top to bottom', asy
 	for (const id of lanes.slice(1)) expect(await move(page, 'down')).toBe(id);
 });
 
-test('#13703: the library section lists tree, search and tracks leaves', async ({ page }) => {
+test('#13703: the library section lists tree, search and tracks panes', async ({ page }) => {
 	test.setTimeout(90_000);
 	await boot(page, 'MORE');
 	const panes = ['library.search', 'library.tracks', 'library.tree'];
 	expect((await childIds(page, 'library')).sort()).toEqual(panes);
-	for (const id of panes) expect(await kindOf(page, id)).toBe('leaf');
+	expect(await kindOf(page, 'library.tree')).toBe('leaf');
+	expect(await kindOf(page, 'library.search')).toBe('leaf');
+	expect(await kindOf(page, 'library.tracks')).toBe('group');
 	await start(page, 'library');
 	expect(panes).toContain(await drillIn(page));
 });

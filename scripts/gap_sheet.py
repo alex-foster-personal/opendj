@@ -2,7 +2,7 @@
 
 Mini-PRD
 --------
-R1 ✔︎ Read (private path) (produced by
+R1 ✔︎ Read private-path-redacted (produced by
      missing_by_playcount.py) and enrich each row with purchase deep-links,
      reusing SOURCE_TEMPLATES from apps.spotify.acquisition so the sheet and
      the in-repo acquisition queue can never drift apart.

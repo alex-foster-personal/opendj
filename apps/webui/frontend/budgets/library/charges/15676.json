@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 415415,
+  "measured_with_pr": 415747,
+  "sha": "3a422f1ba2",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15676 grows the library surface; measured +332 B gzip over main for the control explainers placed outside modals (run 43980973851, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

@@ -1,6 +1,6 @@
 """Cancel the rest of a CI run when the fast tier found a failure that is NEW against main.
 
-SMARTEST-CI round 6 ((private path), part 4). A fast-tier leg that goes red on a
+SMARTEST-CI round 6 (private-path-redacted, part 4). A fast-tier leg that goes red on a
 test main is already red on says nothing about the pull request; one that goes red on a
 GENUINE identity says everything, and the slow shards would only repeat it fifteen minutes
 later while holding runners. This step reads the leg's own pytest output, subtracts main's

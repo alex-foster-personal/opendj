@@ -26,6 +26,9 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         "hide_broken_links",
         "library_density",
         "beat_sync_max",
+        "master_mono",
+        "eq_voicing",
+        "mic_talkover_mode",
         "deck_default_quantize",
         "deck_needle_lock",
         "next_only_filter",
@@ -50,9 +53,13 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         "auto_analyze_key",
         "auto_analyze_sections",
         "auto_analyze_vocals",
+        "analysis_bpm_range",
+        "analysis_grid_mode",
         "speaker_auto_recover",
         "show_tempo_lane",
         "show_vocal_lane",
+        "wave_click_beats",
+        "wave_click_phrases",
         "tempo_lane_scale",
         "wave_height",
         "wave_grid_lines",
@@ -71,6 +78,7 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
 _ENUM_VALUES: dict[str, frozenset[str]] = {
     "theme": frozenset({"dark", "light"}),
     "library_density": frozenset({"compact", "cosy"}),
+    "mic_talkover_mode": frozenset({"normal", "advanced"}),
     "speaker_auto_recover": frozenset({"auto", "on", "off"}),
     "tempo_lane_scale": frozenset({"fixed_10", "relative"}),
     "wave_height": frozenset({"full", "half"}),
@@ -79,6 +87,8 @@ _ENUM_VALUES: dict[str, frozenset[str]] = {
     "sections_overview_style": frozenset({"o1_strip", "o2_tint", "o3_recolor"}),
     "sections_uncertain": frozenset({"hide", "show_faded"}),
     "confirm.playlist_drop_mode": frozenset({"ask", "add", "move"}),
+    "analysis_bpm_range": frozenset({"70-180", "70-140", "78-156", "85-170", "93-186"}),
+    "analysis_grid_mode": frozenset({"auto", "fixed", "dynamic"}),
 }
 
 

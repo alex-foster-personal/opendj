@@ -11,6 +11,7 @@ import type { SortKey } from './browser-sort-ipc';
 const SORT_LABELS: Readonly<Record<SortKey, string>> = {
 	order: '#',
 	plays: 'Plays',
+	bars_to_first_drop: 'Bars to drop',
 	title: 'Track Title',
 	artist: 'Artist',
 	album: 'Album',
@@ -18,6 +19,7 @@ const SORT_LABELS: Readonly<Record<SortKey, string>> = {
 	bitrate: 'Bitrate',
 	kind: 'Kind',
 	last_played: 'Last Played',
+	source: 'Source',
 	played_at: 'Played at',
 	key: 'Key',
 	bpm: 'BPM',

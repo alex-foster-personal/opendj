@@ -20,8 +20,10 @@ FEEDBACK_COLUMN_DOCS: dict[str, dict[str, str]] = {
             "(machine name, UI kind, viewport, release) and attachment "
             "metadata (id, content type, size, url, and when present a "
             "lowercase hex SHA-256 content_hash of the bytes). Attachment "
-            "BYTES do not sync yet (FBSYNC-05); content_hash is for a later "
-            "asset-tier push."
+            "bytes are not in this row: they travel through the R2 asset tier "
+            "keyed by content_hash, pushed on upload and fetched on the first "
+            "attachment GET (FBSYNC-16841). Pins without content_hash keep "
+            "the FBSYNC-05 gap."
         ),
         "updated_at": (
             "NOT NULL. The pin's own last-edit time (its updated_at, else its "

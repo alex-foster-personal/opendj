@@ -39,9 +39,9 @@ MANIFEST_PATH = (
 )
 
 SOURCE_PATHS: dict[str, str] = {
-    "mixture": "(private path)",
-    "vocals": "(private path)",
-    "instrumental": "(private path)",
+    "mixture": "private-path-redacted",
+    "vocals": "private-path-redacted",
+    "instrumental": "private-path-redacted",
     "silentIntro": "tests/fixtures/phase7-dedup/other-silent-intro.mp3",
 }
 

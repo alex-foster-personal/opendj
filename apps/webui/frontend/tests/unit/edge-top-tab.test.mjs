@@ -1,4 +1,4 @@
-// requirement: EDGESAMP-14302
+// requirement: EDGESAMP-14302, EDGESAMP-15652, EDGESAMP-16117
 /**
  * Issue #10784 (S7, S7b): the top tab shows the mock's head (variant D `.whead`): set name,
  * `set n / N`, paging arrows, search, the library's filter icons, compatible and its caret,
@@ -101,12 +101,12 @@ test('a named set shows its name and description on the top tab', async () => {
 	await load([{ id: 'set-1', name: 'Warmup', description: 'Rolling drums', slot_ids: null }]);
 	const { top } = renderHead('R');
 	assert.match(top, /class="setname[^"]*">Warmup</);
-	assert.match(top, /class="pg[^"]*">set 1 \/ 3</);
-	assert.match(top, /title="Rolling drums\nRight-click to name this set"/);
+	assert.match(top, /class="pg[^"]*">group 1 \/ 3</);
+	assert.match(top, /title="Rolling drums\nRight-click to name this group"/);
 	assert.match(top, /class="counts[^"]*"><!--\[\d--><span[^>]*>Rolling drums</);
 	const other = renderHead('L').top;
-	assert.match(other, /class="setname[^"]*">Set 2</);
-	assert.match(other, /<span[^>]*>Right-click the set name to name it</);
+	assert.match(other, /class="setname[^"]*">Group 2</);
+	assert.match(other, /<span[^>]*>Right-click the group name to name it</);
 });
 
 test('the wheel flips at most one set per 260 ms', () => {
@@ -181,8 +181,8 @@ test('the top tab carries the mock head elements, order, labels and tokens', asy
 			/class="tick/,
 			/class="setname/,
 			/class="pg/,
-			/aria-label="Previous set"/,
-			/aria-label="Next set"/,
+			/aria-label="Previous group"/,
+			/aria-label="Next group"/,
 			/type="search"/,
 			/class="hrow filt/,
 			/class="compat/,
@@ -207,7 +207,7 @@ test('the top tab carries the mock head elements, order, labels and tokens', asy
 			['broken', 'remixes', 'vocals', 'offline'].map((f) => L[f].tip)
 		);
 		assert.match(top, /<input type="checkbox"[^>]*\/?>\s*compatible/);
-		assert.match(top, /1 here \. 1 in all sets/);
+		assert.match(top, /1 here \. 1 in all groups/);
 		const rule = (sel, decl) =>
 			assert.match(css, new RegExp(`${sel}[^{]*\\{[^}]*${decl}`), `${sel} { ${decl} }`);
 		rule('\\.setname', 'font: ?18px var\\(--es-font-display\\)');
@@ -224,4 +224,38 @@ test('the top tab carries the mock head elements, order, labels and tokens', asy
 	} finally {
 		ssr.ui.setEdgeSearch('R', '');
 	}
+});
+
+test('the search options show only while the field has focus, in a reserved place', async () => {
+	/** [if] the R field has no focus [then] the options row is hidden (visibility, no shift); [if] it has focus [then] it shows, and option presses keep the focus, [else stop]. */
+	await load();
+	const st = ssr.ui.sampler.edges.R;
+	try {
+		const blurred = renderHead('R');
+		assert.match(blurred.top, /class="hrow filt[^"]*"[^>]*aria-hidden="true"/);
+		assert.doesNotMatch(blurred.top, /class="hrow filt[^"]*\bopen\b/);
+		assert.match(blurred.css, /\.filt[^{]*:not\(\.open\)[^{]*\{[^}]*visibility: ?hidden/);
+		assert.doesNotMatch(
+			blurred.css,
+			/\.filt[^{]*\{[^}]*display: ?none/,
+			'hidden without a layout shift'
+		);
+		st.searchFocus = true;
+		const focused = renderHead('R');
+		assert.match(focused.top, /class="hrow filt[^"]*\bopen\b/);
+	} finally {
+		st.searchFocus = false;
+	}
+});
+
+test('[if] both edges render [then] only the right edge carries the search field and its options', async () => {
+	/** item 11 (Wed 18 Nov): the search shows on one side only, the right edge. */
+	await load();
+	const right = renderHead('R').top;
+	const left = renderHead('L').top;
+	assert.match(right, /type="search"/);
+	assert.match(right, /data-testid="edge-search-options-R"/);
+	assert.doesNotMatch(left, /type="search"/);
+	assert.doesNotMatch(left, /edge-search-options-L/);
+	assert.match(left, /aria-label="Next group"/, 'the left edge still pages its groups');
 });

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 496822,
+  "measured_with_pr": 497097,
+  "sha": "2ee87cfd1d",
+  "date": "Wed 25 Nov 2026",
+  "reason": "branch af--9978--cue-convert-routes grows the library surface; measured +275 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -12,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from .config import CFG
-from .params import is_strict_positive_int
+from .params import is_closed_unit_interval_confidence, is_strict_positive_int
 
 if TYPE_CHECKING:
     from .service import Escalation
@@ -32,6 +31,13 @@ def _is_http_url(url: object) -> bool:
 
 def _escalation_prompt_batch(escalations: Sequence[Escalation]) -> list[dict[str, Any]]:
     return [row.as_prompt_dict() for row in escalations]
+
+
+def _escalation_batch_and_id(
+    escalations: Sequence[Escalation],
+) -> tuple[list[dict[str, Any]], str]:
+    batch = _escalation_prompt_batch(escalations)
+    return batch, _canonical_batch_digest(batch)
 
 
 def _canonical_batch_digest(batch: Sequence[dict[str, Any]]) -> str:
@@ -58,12 +64,7 @@ class LlmDecision:
             raise LlmMatchError("LLM decision source_id must not be empty")
         if self.target_id is not None and (not isinstance(self.target_id, str) or not self.target_id.strip()):
             raise LlmMatchError("LLM decision target_id must be null or non-empty")
-        if (
-            not isinstance(self.confidence, (int, float))
-            or isinstance(self.confidence, bool)
-            or not math.isfinite(self.confidence)
-            or not 0.0 <= self.confidence <= 1.0
-        ):
+        if not is_closed_unit_interval_confidence(self.confidence):
             raise LlmMatchError(f"invalid LLM confidence: {self.confidence!r}")
         object.__setattr__(self, "confidence", float(self.confidence))
         if not self.evidence_urls or any(not _is_http_url(url) for url in self.evidence_urls):
@@ -103,7 +104,8 @@ _DECISION_SCHEMA: dict[str, Any] = {
 
 
 def batch_id_for(escalations: Sequence[Escalation]) -> str:
-    return _canonical_batch_digest(_escalation_prompt_batch(escalations))
+    _, batch_id = _escalation_batch_and_id(escalations)
+    return batch_id
 
 
 def build_batch_request(escalations: Sequence[Escalation], *, model: str) -> dict[str, Any]:
@@ -111,8 +113,7 @@ def build_batch_request(escalations: Sequence[Escalation], *, model: str) -> dic
         raise LlmMatchError("cannot build an empty LLM match batch")
     if not model.strip():
         raise LlmMatchError("LLM model must be explicitly configured")
-    batch = _escalation_prompt_batch(escalations)
-    batch_id = _canonical_batch_digest(batch)
+    batch, batch_id = _escalation_batch_and_id(escalations)
     return {
         "model": model.strip(),
         "messages": [

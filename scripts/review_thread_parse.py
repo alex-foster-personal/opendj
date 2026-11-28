@@ -12,7 +12,7 @@ ships a JSON envelope in an HTML comment plus a headline colour, with an
 optional emoji-prefixed P-level and verdict on later threads. CodeRabbit is
 governed but has emitted no threads here yet.
 
-Acceptance tests live in (private path) and run
+Acceptance tests live in private-path-redacted and run
 against real captured payloads pinned by checksum.
 """
 
@@ -308,7 +308,7 @@ class PullRequest:
     head_sha: str
     threads: tuple[Thread, ...]
     # The branch this PR merges into. A DEBT-LOGGED claim may be indexed here
-    # rather than at the head, because `(private path)` sanctions
+    # rather than at the head, because `private-path-redacted` sanctions
     # appends pushed straight to main; the default is what every caller before
     # #805 was implicitly assuming.
     base_ref: str = "main"

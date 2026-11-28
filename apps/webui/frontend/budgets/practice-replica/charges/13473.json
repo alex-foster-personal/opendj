@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 35135,
+  "measured_with_pr": 36376,
+  "sha": "b30d1290f1",
+  "date": "Thu 12 Nov 2026",
+  "reason": "PR 13473 (branch af--cloud-10916--skins-hercules-hercules-dj-console-4-mx) grows the practice-replica surface; measured +1241 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -1,7 +1,7 @@
 """Hot-cue modelling and validation -- pure, owns no connection.
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C10 (source lines
-1613-1766 and 1807-1876) per ``(private path)`` section 2
+1613-1766 and 1807-1876) per ``private-path-redacted`` section 2
 row 10. Everything here either transforms a row/dict or reads through a
 caller-supplied connection; nothing opens, commits, or closes one.
 

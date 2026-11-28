@@ -106,7 +106,7 @@ describe('DECKCTL-6235 auto cue', () => {
 		assert.match(ipc, /if \(!uiPrefs\.deck_autocue\) return;[\s\S]{0,200}engine\.parkAtCue\(deck, target\)/);
 		const engine = read('lib/rb/audio-engine.svelte.ts');
 		assert.match(engine, /autoCueRestartSec\(uiPrefs\.deck_autocue, st\.cue_ms, rt\.durationSec\)/);
-		assert.equal((engine.match(/st\.loop,\s*restartSec\s*\)/g) ?? []).length, 2, 'both play() resume paths restart at the cue');
+		assert.equal((engine.match(/st\.loop,\s*restartSec\s*\)/g) ?? []).length, 3, 'all three play() resume paths (plain, scheduled, SLIP pause) restart at the cue');
 		const jog = read('lib/components/rb/deck/JogDial.svelte');
 		// Codex P1 on PR #6235: AU goes through the dispatcher, so a preset's
 		// lifecycle lock rejects it like any other control.
@@ -389,7 +389,7 @@ describe('DECKCTL-6235d loop source', () => {
 	});
 
 	test('wiring: the menu engages through the loop command, and INT is no longer inert', () => {
-		const cluster = read('lib/components/rb/deck/LoopCluster.svelte');
+		const cluster = read('lib/components/rb/deck/LoopClusterView.svelte');
 		assert.match(cluster, /<LoopSourceMenu \{deck\} \{deckId\} \{pending\} \{onStoredLoop\} \{onDisengage\} \{onSetActive\} \/>/);
 		assert.doesNotMatch(cluster, /plannedTitle\('loop-source'\)/);
 		const menu = read('lib/components/rb/deck/LoopSourceMenu.svelte');

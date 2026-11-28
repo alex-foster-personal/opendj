@@ -3,7 +3,7 @@
  * beat FX send's ON, OFF and X-PAD moves on the target's beat grid, and the hold-to-apply
  * Release FX echo that drops the beat FX and leaves only a beat echo of the target.
  *
- * Spec: `(private path)` section 4.3 (Quantize, Release FX rows).
+ * Spec: `private-path-redacted` section 4.3 (Quantize, Release FX rows).
  * Mimicked: DJM-A9 manual p. 46 and p. 49 item 1 (quantize on red, gray with no GRID,
  * hidden off); rekordbox 7.2.8 manual p. 179 (Release FX) and p. 183 (pad hold semantics).
  * The boundary rule (next boundary of min(division, 1 beat)) is an Open DJ hygiene choice,

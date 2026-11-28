@@ -31,7 +31,7 @@ const HOOKS = {
 		files: [
 			'lib/components/rb/browser/SearchBox.svelte',
 			'lib/components/rb/CommandEntry.svelte',
-			'lib/components/rb/deck/LoopCluster.svelte',
+			'lib/components/rb/deck/LoopClusterView.svelte',
 			'lib/components/rb/deck/StripWaveform.svelte',
 			'lib/components/rb/deck/ControlExplainer.svelte',
 			'lib/components/rb/browser/AutoPlayExplainer.svelte',
@@ -226,7 +226,7 @@ test('if the Light skin does not select the light shell then the footer, sync ch
 });
 
 test('if the loop restart overlay keeps its dark literal then its glyph vanishes on the Light well', () => {
-	const src = read('lib/components/rb/deck/LoopCluster.svelte');
+	const src = read('lib/components/rb/deck/LoopClusterView.svelte');
 	const rule = src.slice(src.indexOf('.restart-btn {'), src.indexOf('}', src.indexOf('.restart-btn {')));
 	// 75% of the old #080a0d literal is the old rgba(8, 10, 13, 0.75), so Default and Gothic do not move.
 	assert.match(rule, /background: color-mix\(in srgb, var\(--rb-well, #080a0d\) 75%, transparent\);/);

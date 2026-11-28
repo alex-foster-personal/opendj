@@ -11,7 +11,7 @@ silently make `--only-missing` match nothing.
 
 ## What this producer is, exactly
 
-The classical profile DSP of `(private path)` section 5:
+The classical profile DSP of `private-path-redacted` section 5:
 `librosa.feature.chroma_cqt` over a full-track decode (the same call
 `scripts/keybench/run_krumhansl.py` scores the `krumhansl` bench arm with, 36
 bins per octave and automatic tuning), Krumhansl-Kessler 1982 profiles from
@@ -74,6 +74,7 @@ from apps.analysis_key.lane_payload import (
     KeyLane,
     build_key_lane,
     depends_on_identity,
+    tempo_seeded_split_bars,
 )
 from apps.analysis_key.version import LANE, PRODUCER, PRODUCER_VERSION
 from apps.shared import engine_decode
@@ -411,8 +412,14 @@ def analyze_audio(
         block = segments.missing_block(REASON_STALE_DEPENDENCY)
     else:
         beatgrid_lane = beatgrid_record.lanes["beatgrid"]
+        beats = beatgrid_lane.payload["beats"]
+        split_bars = tempo_seeded_split_bars(beats, duration_s=duration_s)
         block = segments.segment_audio(
-            chroma, times, beatgrid_lane.payload["beats"], duration_s=duration_s
+            chroma,
+            times,
+            beats,
+            duration_s=duration_s,
+            split_bars=split_bars if split_bars is not None else frozenset(),
         )
         if block.status == "ok":
             depends_on_beatgrid = depends_on_identity(

@@ -1,6 +1,6 @@
 """e2e.yml main pushes are tip-only; pull requests still supersede their own runs.
 
-TEST-CUT ((private path), Fri 2 Oct 2026). Every main push is a tree a Trunk queue
+TEST-CUT (private-path-redacted, Fri 2 Oct 2026). Every main push is a tree a Trunk queue
 draft already ran the e2e gate on, so a per-SHA push group tested each merge twice on
 the four `e2e` runners drafts wait for (14 push gates in 6.7 h waited a median 79 min).
 

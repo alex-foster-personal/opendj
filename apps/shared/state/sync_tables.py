@@ -50,6 +50,9 @@ SYNC_TABLES: tuple[TableSpec, ...] = (
     TableSpec("work_member", ("work_id", "member_kind", "member_id")),
     TableSpec("work_dismissal", ("a_member", "b_member")),
     TableSpec("work_pref", ("work_id",)),
+    # v33 (#7880). References tracks(stable_id), which is first, so the end
+    # of the order is FK-safe and every existing table keeps its rank.
+    TableSpec("track_user_value", ("track_id", "field")),
 )
 
 SPEC_BY_TABLE: dict[str, TableSpec] = {spec.name: spec for spec in SYNC_TABLES}

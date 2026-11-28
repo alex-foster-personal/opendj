@@ -118,6 +118,11 @@ ACTIVE_INTERVAL_S: float = 1.0
 IDLE_INTERVAL_S: float = 60.0
 PAUSED_INTERVAL_S: float = 5.0
 STOP_JOIN_S: float = 5.0
+#: The longest a measured snapshot is reused by the next tick instead of measuring again. A snapshot
+#: is a whole-library pass (about 5 s on a 15k-track library), and the job just run either produced
+#: its artifact (the after-snapshot is carried) or failed and changed nothing (the before-snapshot is
+#: carried; its target is now backed off in the ledger). PERF-MON16 round 3.
+CARRY_MAX_AGE_S: float = 30.0
 #: Ids listed in a status response; the count is always exact.
 STATUS_ID_LIMIT: int = 200
 #: Job order. Stems is deliberately absent: see the module docstring.
@@ -190,6 +195,9 @@ class CoverageDrain:
         #: The snapshot taken to verify the last job, reused once as the next
         #: tick's input so a run of jobs costs one snapshot each, not two.
         self._carried: CoverageSnapshot | None = None
+        self._carried_at: float = 0.0
+        #: The snapshot the running tick measured; carried when its job fails (None between ticks).
+        self._before: CoverageSnapshot | None = None
         self._tick_lock = threading.Lock()
         self._wake = threading.Event()
         self._halt = threading.Event()
@@ -258,7 +266,9 @@ class CoverageDrain:
     def _tick(self) -> str:
         if (idle := self._idle_reason()) is not None:
             return self._settle(idle)
-        snapshot, self._carried = self._carried or self._snapshot_fn(), None
+        carried = self._carried if self._clock() - self._carried_at <= CARRY_MAX_AGE_S else None
+        snapshot, self._carried = carried or self._snapshot_fn(), None
+        self._before = snapshot
         self._absorb(snapshot)
         steps_on = self._config.steps()
         if self._green(snapshot, steps_on):
@@ -276,10 +286,17 @@ class CoverageDrain:
                 signature = outcomes_mod.audio_token(Path(audio_path))
                 prior = ledger.get((step, stable_id))
                 if outcomes_mod.may_attempt(prior, signature, now=now):
-                    return self._run_unless_yielding(step, stable_id, audio_path, signature)
+                    try:
+                        return self._run_unless_yielding(step, stable_id, audio_path, signature)
+                    finally:
+                        self._before = None
                 if prior is not None and prior.attempts < outcomes_mod.MAX_ATTEMPTS:
                     retry_times.append(outcomes_mod.next_attempt_at(prior))
         return self._settle_blocked(snapshot, retry_times)
+
+    def _carry(self, snapshot: CoverageSnapshot | None) -> None:
+        self._carried = snapshot
+        self._carried_at = self._clock()
 
     def _run_unless_yielding(
         self, step: str, stable_id: str, audio_path: str, signature: str
@@ -469,12 +486,15 @@ class CoverageDrain:
         except Exception as failure:  # noqa: BLE001 - recorded, backed off, surfaced in status
             log.warning("coverage drain %s job failed for %s: %s", step, stable_id, failure)
             error = f"{type(failure).__name__}: {failure}"
+            # The job raised and wrote nothing: the snapshot this tick measured still holds, and
+            # the failure below backs this target off. Carry it rather than measuring again.
+            self._carry(self._before)
         if error is None:
             after = self._snapshot_fn()
             if any(sid == stable_id for sid, _path in after.pending[step]):
                 error = "the job finished without producing its artifact"
             else:
-                self._carried = after
+                self._carry(after)
                 self._absorb(after)
         self._status.cloud_vocals.update(cloud.status() if cloud else {})   # after this fetch
         self._status.last_job = {

@@ -38,6 +38,7 @@ from tests.stems.recompress_support import FRAMES, PARTS, RATE, _noise, _source
 pytestmark = [pytest.mark.requirement("STEM-8231"), pytest.mark.requires_audio_stack]
 
 AT_RULE_192 = {"vocals": 64, "other": 64, "drums": 96, "bass": 96}
+AT_SOURCE_192 = {part: 192 for part in PARTS}
 SID = "remote-track"
 
 
@@ -105,7 +106,7 @@ def _assert_reencoded(outcome, stems_dir: Path) -> None:
     assert names == sorted(["manifest.json", *(f"{p}.mp3" for p in PARTS)]), names
     raw = json.loads((stems_dir / SID / "manifest.json").read_text())
     assert raw["codec"] == "mp3"
-    assert raw["size_policy"]["mp3_settings"] == {p: f"lame_{k}kbps_cbr" for p, k in AT_RULE_192.items()}
+    assert raw["size_policy"]["mp3_settings"] == {p: f"lame_{k}kbps_cbr" for p, k in AT_SOURCE_192.items()}
     assert raw["recompressed_from"]["media_type"] == "audio/flac"
     for part in PARTS:
         frames = sf.read(str(stems_dir / SID / f"{part}.mp3"))[0].shape[0]

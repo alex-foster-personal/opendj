@@ -170,6 +170,42 @@ test('second press while loading cancels', async (t) => {
 	assert.equal(bank.phase('a'), 'free');
 });
 
+test('stop while the clip loads cancels the start', async (t) => {
+	/** [if] a stop arrives before the slot's clip has loaded [then] no voice starts and the slot reads free, [else stop]. */
+	timers(t);
+	const { bank, made } = rig({ master: master() });
+	const pending = bank.toggle(slot('a'));
+	bank.stop('a');
+	await pending;
+	assert.equal(made.length, 0);
+	assert.equal(bank.phase('a'), 'free');
+});
+
+test('a sounding loop changed to one shot ends after its pass', async (t) => {
+	/** [if] a looping slot is changed to one shot while it sounds [then] its voice stops at the end of the current pass, not later and not never, [else stop]. */
+	timers(t);
+	const { bank, clock, made } = rig();
+	await bank.toggle(slot('a'));
+	const start = made[0].starts[0].at;
+	clock.now = start + 3.1; // in the second 2 s pass of the 4-beat 120 BPM loop
+	bank.retune(slot('a', { mode: 'one_shot' }));
+	t.mock.timers.tick(800);
+	assert.equal(made[0].stops, 0, 'still inside the pass');
+	t.mock.timers.tick(200);
+	assert.equal(made[0].stops, 1, 'ends at the pass boundary');
+	assert.equal(bank.phase('a'), 'free');
+});
+
+test('a retune that keeps looping leaves the voice sounding', async (t) => {
+	/** [if] a looping slot's level changes while it sounds [then] the voice keeps looping, [else stop]. */
+	timers(t);
+	const { bank, made } = rig();
+	await bank.toggle(slot('a'));
+	bank.retune(slot('a', { level: 40 }));
+	t.mock.timers.tick(10_000);
+	assert.equal(made[0].stops, 0);
+});
+
 test('armed turns playing on the tick', async (t) => {
 	/** [if] the clock passes the launch time [then] the next 10 Hz tick marks the voice playing, [else stop]. */
 	timers(t);

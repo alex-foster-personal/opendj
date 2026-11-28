@@ -2,12 +2,13 @@
 
 Per Plan 01 Step 6: against a populated state DB, evaluate three rules
 (genre=House, bpm between 120-128, rating>=4), assert each returns a
-proper subset in <100ms. Uses the existing synthetic 20-track fixture;
-this smoke test does not establish performance on a user's real library.
+proper subset in <100ms. Uses a synthetic 20-track fixture because the
+live 1,707-track library isn't in the repo.
 
 Plan 02 Step 5: add a demo-style end-to-end that creates 3 smartlists,
 5 pairings, and materialises via the FakeWriter (no live DB writes).
 """
+
 from __future__ import annotations
 
 import time
@@ -27,15 +28,17 @@ def populated_library(fixture_library):
     rows = []
     genres = ["House", "Techno", "Disco", "Ambient"]
     for i in range(20):
-        rows.append({
-            "stable_id": f"t{i:02d}",
-            "title": f"track {i}",
-            "fields": {
-                "genre": genres[i % 4],
-                "bpm": 100 + i * 2,
-                "rating": (i % 5) + 1,
-            },
-        })
+        rows.append(
+            {
+                "stable_id": f"t{i:02d}",
+                "title": f"track {i}",
+                "fields": {
+                    "genre": genres[i % 4],
+                    "bpm": 100 + i * 2,
+                    "rating": (i % 5) + 1,
+                },
+            }
+        )
     fixture_library.add_many(rows)
     return fixture_library
 
@@ -52,15 +55,13 @@ def test_three_rules_each_filter_properly(populated_library, state_conn) -> None
         start = time.perf_counter()
         result = evaluate(rule, state_conn)
         elapsed = time.perf_counter() - start
-        assert 0 < len(result) < total, (
-            f"rule {rule} returned {len(result)}/{total}; "
-            "expected proper subset"
-        )
+        assert 0 < len(result) < total, f"rule {rule} returned {len(result)}/{total}; expected proper subset"
         assert elapsed < 0.100, f"eval took {elapsed:.3f}s > 100ms"
 
 
 def test_combined_rule_returns_intersection(
-    populated_library, state_conn,
+    populated_library,
+    state_conn,
 ) -> None:
     result = evaluate(
         {
@@ -89,7 +90,9 @@ def test_evaluator_output_stable(populated_library, state_conn) -> None:
 
 
 def test_end_to_end_demo(
-    populated_library, smartlists_repo, pairings_repo_slm,
+    populated_library,
+    smartlists_repo,
+    pairings_repo_slm,
 ) -> None:
     """Demo flow: create smartlists, add pairings, materialise."""
     smartlists_repo.create(
@@ -103,10 +106,12 @@ def test_end_to_end_demo(
         },
     )
     smartlists_repo.create(
-        "Top Rated", {"field": "rating", "op": ">=", "value": 4},
+        "Top Rated",
+        {"field": "rating", "op": ">=", "value": 4},
     )
     smartlists_repo.create(
-        "Techno", {"field": "genre", "op": "=", "value": "Techno"},
+        "Techno",
+        {"field": "genre", "op": "=", "value": "Techno"},
     )
     # 5 pairings.
     pairings_repo_slm.add("t00", "t01", direction="into")
@@ -133,14 +138,19 @@ def test_end_to_end_demo(
     # Simulate a track tag edit -> trigger re-materialises the rule that
     # references "genre" but not the unrelated ones.
     runner = TriggerRunner(
-        smartlists_repo, mat, debounce_seconds=0.0,
-        dry_run=False, live=True,
+        smartlists_repo,
+        mat,
+        debounce_seconds=0.0,
+        dry_run=False,
+        live=True,
     )
-    runner.handle_event(StateEvent(
-        kind="track.tag_edited",
-        stable_id="t01",
-        changed_fields=frozenset({"genre"}),
-    ))
+    runner.handle_event(
+        StateEvent(
+            kind="track.tag_edited",
+            stable_id="t01",
+            changed_fields=frozenset({"genre"}),
+        )
+    )
     # debounce_seconds=0.0 above → event is immediately "ready"; no sleep
     # needed (avoids wall-clock flake).
     second = runner.run_ready()

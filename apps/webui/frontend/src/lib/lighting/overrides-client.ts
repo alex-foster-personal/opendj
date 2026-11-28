@@ -60,6 +60,11 @@ export class LightingOverridesHttpError extends Error {
 	}
 }
 
+/** The optional overrides capability is absent from this daemon build. */
+export function isOverridesUnavailable(error: unknown): boolean {
+	return error instanceof LightingOverridesHttpError && error.status === 404;
+}
+
 //----- parsing
 
 const HEX_COLOUR = /^#[0-9a-f]{6}$/;

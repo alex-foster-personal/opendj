@@ -137,7 +137,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--db",
         type=Path,
         default=None,
-        help="SQLite cache DB. Defaults to (private path).",
+        help="SQLite cache DB. Defaults to private-path-redacted.",
     )
     p.add_argument(
         "--force-recompute",

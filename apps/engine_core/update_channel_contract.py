@@ -24,7 +24,7 @@ from pydantic import BaseModel
 #: deliberately not used here: unauthenticated clients receive a 404.
 #: ``issue-assets`` is public and holds only signed release artifacts and their
 #: manifests. See docs/auto-update.md.
-UPDATE_FEED_URL: str = "https://github.com/alex-foster-personal/issue-assets/releases/latest/download"
+UPDATE_FEED_URL: str = "https://github.com/maintainer/issue-assets/releases/latest/download"
 
 #: The two feed files one release writes into that directory
 #: (``scripts/electron_release.py``), naming one version and one sha. Both
@@ -36,7 +36,7 @@ TAURI_FEED_FILE: str = "latest.json"
 #: deleting the Tauri shell. It was ``latest.json`` until the first Electron
 #: release (1.0.0-alpha.2, Thu 5 Nov 2026) published ``latest-mac.yml``; it was
 #: a 404 before that, and the e2e gate fetches whatever this names.
-#: (private path) section (d).
+#: private-path-redacted section (d).
 CHECKED_FEED_FILE: str = ELECTRON_FEED_FILE
 UPDATE_ENDPOINT: str = f"{UPDATE_FEED_URL}/{CHECKED_FEED_FILE}"
 

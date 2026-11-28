@@ -33,8 +33,8 @@ const [portArg, label = 'run', splitArg = '0', backend = 'http://127.0.0.1:8728'
 	process.argv.slice(2);
 const PORT = Number(portArg);
 const SPLIT = splitArg === '1';
-const MASTER = '66b83341e26c955be715f46bf6c8f9f67722fb33'; // Adieu, 126 bpm
-const FOLLOWER = 'fafa16b3781d1058fbd0c301a5c9c12cd0c2c915'; // Along Came Polly, 124 bpm
+const MASTER = '0148a22559a18074a0004c3eb7a4a80d99d8919c'; // Adieu, 126 bpm
+const FOLLOWER = '03e1eae74fe84dbaa73a49e046fd6461d65580b9'; // Along Came Polly, 124 bpm
 const SETTLE_MS = 6000;
 const MEASURE_MS = 15000;
 if (!Number.isInteger(PORT))

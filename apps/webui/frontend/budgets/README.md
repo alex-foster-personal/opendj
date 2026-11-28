@@ -23,6 +23,15 @@ surface. Since Wed 4 Nov 2026 (ADR-NEW-bundle-budget-pr-delta) that ceiling is r
   crossing. Main's absolute size is a nightly ratchet; the repair is a rebaseline (below). Before Tue 3 Nov 2026 every PR that grew a surface rewrote one shared `limit:` number, so
 that file sat in 60 of 293 conflicting re-merges of main in a week. A PR now only ADDS a file.
 
+## Historical merge4 correction
+
+The corrected PR #7574 merge4 measurement (head `0f403cb7cc`, Wed 28 Oct 2026)
+is recorded in `scripts/bundle-budget-merge4.mjs`, `budgets/HISTORY.md` and each named
+surface's history (issue #11530). It is historical metadata, not an active limit source.
+The PR's later merge6 measurement and subsequent main rebaselines supersede merge4;
+current limits still come only from `base.json` plus charges. Correcting a historical
+measurement creates no charge and does not undo later rebaselines.
+
 ## Build-noise floor
 
 Two builds of the same source do not gzip to the same bytes. Content-hash file names change from

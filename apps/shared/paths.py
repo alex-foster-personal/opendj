@@ -50,8 +50,11 @@ __all__ = [
     "REKORDBOX_PLAIN_DB",
     "REKORDBOX_WORKING_DB",
     "STATE_AUTHORITATIVE_BACKUP_DIR",
+    "STATE_ANLZ_CACHE_DIR",
     "STATE_DB",
     "STATE_DIR",
+    "STATE_STEMS_DIR",
+    "DATA_LOGS_DIR",
     "TAGS_BACKUPS_DIR",
     "TAGS_DIR",
     "TAGS_REVERSAL_DIR",
@@ -73,7 +76,7 @@ REKORDBOX_WORKING_DB: Path = DATA_DIR / "master.db.copy"
 # The decrypted working copy every reader in this repo actually consumes.
 # Static by convention: refresh means re-decrypt (see
 # ``apps.shared.rekordbox_db.ensure_plain_db``) and then
-# ``rm -rf (private path)/``.
+# ``rm -rf private-path-redacted/``.
 REKORDBOX_PLAIN_DB: Path = DATA_DIR / "master.plain.db"
 
 # ----- djay Pro ----------------------------------------------------------
@@ -84,7 +87,10 @@ DJAY_WORKING_DB: Path = DATA_DIR / "djay_MediaLibrary.db.copy"
 # Always gitignored under ``data/``. Phase 11 (Litestream) may relocate.
 STATE_DIR: Path = DATA_DIR / "state"
 STATE_DB: Path = STATE_DIR / "state.db"
+STATE_STEMS_DIR: Path = STATE_DIR / "stems"
+STATE_ANLZ_CACHE_DIR: Path = STATE_DIR / "anlz-cache"
 STATE_AUTHORITATIVE_BACKUP_DIR: Path = DATA_DIR / "backup" / "state-authoritative"
+DATA_LOGS_DIR: Path = DATA_DIR / "logs"
 
 # ----- Phase 7 dedup + tag unification ----------------------------------
 # Fallback SQLite store used when the Phase 5 shared-state DB is not yet

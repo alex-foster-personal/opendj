@@ -1,6 +1,6 @@
 """Own beat-grid analysis: BPM, tempo-change tags and the uncertainty flags.
 
-Lane `nav1-beatgrid` of (private path). This package holds the
+Lane `nav1-beatgrid` of private-path-redacted. This package holds the
 BACKFILL PRODUCER LOGIC and nothing else: it turns beat times (from
 `beat_this_runner.py`, or from any other source that emits beat times) into the
 numbers the record will eventually carry. Writing `AnalysisRecord` rows is the

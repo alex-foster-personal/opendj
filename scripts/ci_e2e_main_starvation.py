@@ -68,7 +68,6 @@ from __future__ import annotations
 import argparse
 import functools
 import json
-import shutil
 import subprocess
 import sys
 import time
@@ -76,7 +75,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-DEFAULT_REPO = "private_owner/music-dj-tools"
+from scripts.ci_path_resolve import require_on_path
+
+DEFAULT_REPO = "maintainer/music-dj-tools"
 WORKFLOW_FILE = "e2e.yml"
 GATE_JOB_PREFIX = "e2e gate"
 THRESHOLD = timedelta(minutes=30)
@@ -298,10 +299,7 @@ def report_body(item: Starved, now: datetime, failure: Failure | None = None) ->
 @functools.cache
 def _gh_path() -> str:
     """gh by resolved path, looked up once; absent is unmeasured (UNKNOWN), never the alarm."""
-    gh = shutil.which("gh")
-    if gh is None:
-        raise MeasurementError("gh is not on PATH; the runner image must provide it")
-    return gh
+    return require_on_path("gh", MeasurementError, "gh is not on PATH; the runner image must provide it")
 
 
 def _gh(args: list[str]) -> str:

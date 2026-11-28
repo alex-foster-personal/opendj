@@ -29,13 +29,26 @@ third-party app mapping, not a manufacturer chart, so it is no source either (se
 - MixVibes Cross bundled controller XML (third-party app mapping, not a manufacturer publication).
 - VirtualDJ and forum byte traces (community reverse engineering).
 
+## Practice panel descriptions
+
+Reviewed Wed 25 Nov 2026 for #10935: the Quickstart Guide's English transport list on PDF
+page 4 conflicts with its drawing. The Spanish and French sections on PDF pages 6 and 8
+match the drawing: callout 4 is PLAY/PAUSE (pausing sets the cue point), 5 is CUE and 6 is
+REV (reverse playback). The replica uses those descriptions. A readable copy of the
+manufacturer's guide is at https://assets.sonicelectronix.com/manuals/ion/discoverdj.pdf;
+its text was inspected through the browser, but this copy's checksum was not verified.
+
 ## Consequence
 
-- No `apps/webui/frontend/src/lib/rb/midi/maps/ion-discover-dj.ts` map, no
-  `DEVICE_MAP_ENTRIES` entry, no `apps/audio-engine/maps/device-maps.json` entry, no practice
-  fragment, no `panel.json` (`new_panel.py` reads its map from the registry export, so the
-  scaffold follow-up is blocked).
-- Guard: `apps/webui/frontend/tests/unit/midi-map-ion-discover-dj.test.mjs`.
+- No wired or live map and no `apps/audio-engine/maps/device-maps.json` entry. Issue #10935
+  ships a layout-only practice map, `ION_DISCOVER_DJ_MAP` in
+  `apps/webui/frontend/src/lib/rb/midi/maps/ion-discover-dj.ts` (no bindings, no hints,
+  `live: false`, a `nameMatch` that matches no port, never registered for WebMIDI or exported),
+  and an all-unwired `panel.json` traced from the quickstart page 3 drawing by
+  `tools/deck-diagrams/scripts/build_ion_discover_dj_panel.py` (every `midi` and `shift_midi`
+  is null).
+- Guard: `apps/webui/frontend/tests/unit/midi-map-ion-discover-dj.test.mjs` (a Discover DJ map
+  may exist only while it has no binding and no hint).
 - Unblocking needs a hardware capture (`tools/controller-probe/capture.py`, the TIER 3 path in
   `(private path)`) or an ION/inMusic publication. The capture
   must also record the USB port name the unit announces, because no ION document gives one,

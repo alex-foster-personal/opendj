@@ -19,9 +19,11 @@ rather than a second copy).
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import sqlite3
+import sys
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -32,6 +34,7 @@ from fastapi.testclient import TestClient
 
 from apps.adapters.rekordbox import config as rb_config
 from apps.shared.state import db as state_db
+from apps.webui.server import preflight_checks
 from apps.webui.server.app import create_app
 from apps.webui.server.backend import InMemoryBackend
 from apps.webui.server.preflight_checks import AUDIO_ACCESS_TIMEOUT_S, run_preflight
@@ -40,9 +43,7 @@ from tests.test_schema_time_travel import _verified_v5_sql
 pytestmark = [pytest.mark.requirement("PREFLIGHT-01"), pytest.mark.requirement("PREFLIGHT-03")]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REAL_AUDIO_FIXTURE = (
-    REPO_ROOT / "tests" / "fixtures" / "conformance" / "03-8-hot-cues" / "audio" / "cues.mp3"
-)
+REAL_AUDIO_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "conformance" / "03-8-hot-cues" / "audio" / "cues.mp3"
 # Same pinned fixture and checksum as test_audio_deck_load_contract.py.
 REAL_AUDIO_FIXTURE_SHA256 = "922d6cfa0886ef5a6ae195af01d992782d2680bc40244940254934c9aee7c4d0"
 
@@ -85,7 +86,7 @@ def _build_client(monkeypatch: pytest.MonkeyPatch, state_path: Path) -> TestClie
         # (via resolve_state_db_path), the SAME value health reads, instead
         # of the rb_config.STATE_DB module constant patched above. Without
         # this, every fixture here would silently point preflight at
-        # create_app's own relative default ("data/state/state.db") rather
+        # create_app's own relative default ("private-path-redacted") rather
         # than the tmp_path fixture -- the exact divergence issue #2589 is
         # about, reproduced by omission if this line is removed.
         state_db_path=str(state_path),
@@ -168,9 +169,10 @@ def test_missing_audio_is_pending_not_fail_and_stays_within_timeout_bound(
     missing_audio_client: TestClient,
 ) -> None:
     """A missing file must come back fast (open() raises ENOENT immediately,
-    the bound below proves it is not a hang) and must NOT hold the boot gate.
-    A sampled file under an old home directory may no longer resolve.
-    Moved files are a library problem, so the row is ``pending``
+    the bound below proves it is not a hang) and must NOT hold the boot gate:
+    Sat 5 Sep 2026 a real library with 6,286 of 8,558 tracks recorded under an
+    old home directory could not boot at all because the first sampled row was
+    one of them. Moved files are a library problem, so the row is ``pending``
     with a relink remediation and the overall verdict stays ``pass``."""
     start = time.monotonic()
     r = missing_audio_client.get("/api/v1/preflight")
@@ -209,11 +211,19 @@ def test_missing_then_readable_sample_passes_and_reports_the_skip(
     assert "1 sampled location(s) missing on disk" in row["detail"]
 
 
-def test_permission_denied_still_fails_with_media_remediation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "chmod(0) cannot deny reads on Windows (it only sets the read-only "
+        "attribute) and os.geteuid does not exist; the EACCES remediation under "
+        "test is the macOS Media Library privacy denial"
+    ),
+)
+def test_permission_denied_still_fails_with_media_remediation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """EACCES is the shape a macOS Media Library denial takes: that must stay a
     red light with the privacy-pane remediation, unlike a missing file."""
+    if not hasattr(os, "geteuid"):
+        pytest.skip("chmod(0) does not deny reads on Windows; no EACCES shape to stage")
     if os.geteuid() == 0:
         pytest.skip("root ignores file modes")
     state_path = tmp_path / "state.db"
@@ -252,9 +262,16 @@ def test_openapi_schema_carries_preflight(healthy_client: TestClient) -> None:
     assert "/api/v1/preflight" in r.json()["paths"]
 
 
-def test_fifo_open_times_out_without_hanging_the_request(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "os.mkfifo does not exist on Windows, and no Windows file type blocks "
+        "open() in-kernel the way a writerless FIFO does; the bounded-open "
+        "timeout path under test is platform-neutral (its taskkill branch is "
+        "not exercised here)"
+    ),
+)
+def test_fifo_open_times_out_without_hanging_the_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A FIFO with no writer blocks ``open()`` in-kernel like #766's shape.
     [if] the request takes longer than the bound plus slack [then] the boot
     gate hangs - broken."""
@@ -265,10 +282,13 @@ def test_fifo_open_times_out_without_hanging_the_request(
     monkeypatch.setattr(preflight_checks, "AUDIO_ACCESS_TIMEOUT_S", 0.5)
     state_path = tmp_path / "state.db"
     _insert_track(state_path, "d" * 40, str(fifo))
-    start = time.monotonic()
     with _build_client(monkeypatch, state_path) as client:
+        # Clock only the request: app construction and lifespan startup and
+        # shutdown are not what the bound is about, and on a loaded runner
+        # they alone pushed the old whole-block timing past 3.0s (#7607).
+        start = time.monotonic()
         body = client.get("/api/v1/preflight").json()
-    elapsed = time.monotonic() - start
+        elapsed = time.monotonic() - start
     assert elapsed < 3.0, f"preflight waited {elapsed:.1f}s for a blocked fifo open()"
     row = _check(body, "audio-access")
     assert row["status"] == "fail"
@@ -301,9 +321,16 @@ def test_empty_library_user_copy_offers_import_path(tmp_path: Path) -> None:
     assert "Import your music" in row["user_remediation"]
 
 
-def test_blocked_open_does_not_starve_following_preflight(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "os.mkfifo does not exist on Windows, and no Windows file type blocks "
+        "open() in-kernel the way a writerless FIFO does; the bounded-open "
+        "timeout path under test is platform-neutral (its taskkill branch is "
+        "not exercised here)"
+    ),
+)
+def test_blocked_open_does_not_starve_following_preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] a blocked first sample leaves a wedged worker [then] the next
     preflight cannot finish within the timeout budget - broken."""
     from apps.webui.server import preflight_checks
@@ -335,3 +362,47 @@ def test_blocked_open_does_not_starve_following_preflight(
     assert second["status"] == "pass"
     second_row = _check(second, "audio-access")
     assert second_row["status"] == "pass"
+
+
+def test_streaming_uri_rows_are_not_probed_as_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``tidal:tracks:...`` row is not a file to open.
+
+    On Windows opening it is ERROR_INVALID_NAME (the URI's colon), which read
+    as a permission failure and held the setup gate on a real 8263-track
+    library (spike S8, Tue 15 Sep 2026). [if] a streaming row can turn the
+    audio-access check red on any platform [then] broken.
+    """
+    state_path = tmp_path / "state.db"
+    _insert_track(state_path, "d" * 40, "tidal:tracks:93736136")
+    with _build_client(monkeypatch, state_path) as client:
+        body = client.get("/api/v1/preflight").json()
+    assert body["status"] == "pass"
+    row = _check(body, "audio-access")
+    assert row["status"] == "pending", row
+    assert "recorded file location" in row["detail"], row
+
+
+def test_invalid_name_errno_counts_as_missing_not_denied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """EINVAL is what Windows returns for a name NTFS cannot hold, where POSIX
+    returns ENOENT; both mean no such local file, never a permission denial.
+    Driven through the probe result so the assertion holds on every host."""
+    from apps.shared.bounded_file_open import BoundedOpenResult
+
+    state_path = tmp_path / "state.db"
+    _insert_track(state_path, "e" * 40, str(tmp_path / "bad:name.mp3"))
+
+    def _einval(path: Path, *, timeout_s: float) -> BoundedOpenResult:
+        return BoundedOpenResult(
+            outcome="error",
+            elapsed_s=0.0,
+            errno=errno.EINVAL,
+            message="[Errno 22] Invalid argument",
+        )
+
+    monkeypatch.setattr(preflight_checks, "probe_readable_byte", _einval)
+    with _build_client(monkeypatch, state_path) as client:
+        body = client.get("/api/v1/preflight").json()
+    assert body["status"] == "pass", "an unopenable name must not hold the boot gate"
+    row = _check(body, "audio-access")
+    assert row["status"] == "pending", row
+    assert "Media" not in (row["remediation"] or ""), "not a permission problem"

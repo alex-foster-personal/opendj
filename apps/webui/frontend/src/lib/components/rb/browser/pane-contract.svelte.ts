@@ -31,6 +31,7 @@ import { untrack } from 'svelte';
 import type { BpmAlternative, BpmAlternativeSource } from '$lib/rb/bpm-dispute';
 import {
 	type CloudTransferWire,
+	type LibraryStructureSummary,
 	type OffloadWire,
 	previewStripsEqual,
 	type PreviewStripData,
@@ -49,6 +50,7 @@ import { albumSortValue } from '$lib/rb/album-cell';
 import { dateAddedSortValue } from '$lib/rb/date-added-cell';
 import { bitrateSortValue, kindSortValue } from '$lib/rb/bitrate-kind-cells';
 import { lastPlayedSortValue } from '$lib/rb/last-played-day-cell';
+import { sourceSortValue, type TrackSourceWire } from '$lib/rb/source-cell';
 import { listingGenre } from '$lib/rb/genre-source';
 import { colourSortValue } from './track-table-column-filters';
 import { sortRowsByAutoPlayOrder } from '$lib/rb/auto-play';
@@ -58,6 +60,7 @@ import type { TempoCurveData } from '$lib/components/rb/wave/tempo-marks';
 import { rowRendersUnavailable } from './browser-row-wire';
 import type { PlayFacts } from './last-played';
 import { lyricsSortValue } from './lyric-column';
+import { barsToFirstDropSortValue } from './structure-column';
 import { applySelect } from './pane-row-selection';
 import type { SortDir, SortKey } from './browser-sort-ipc';
 import { firstSortDir } from './browser-sort-ipc';
@@ -117,6 +120,8 @@ export interface BrowserRow extends Pick<
 	played_at?: string | null;
 	/** Last play timestamp (LIBUX-13845), play-log aware; null when never played. */
 	last_played_at?: string | null;
+	/** Where the track was sourced from (LIBUX-16794); first source first, empty when none. */
+	sources?: readonly TrackSourceWire[] | null;
 	key: string | null;
 	bpm: number | null;
 	rating: number | null;
@@ -124,10 +129,10 @@ export interface BrowserRow extends Pick<
 	color_id?: number | null;
 	/** Inline listing tags for column funnels and the Tags column. */
 	tags?: readonly string[];
-	/** MIK energy on the display's explicit 1-9 scale. */
+	/** MIK energy (1-9) or the user's own value (1-10). */
 	energy: number | null;
 	/** `mik` only. A future computed value must not masquerade as MIK. */
-	energy_source: 'mik' | null;
+	energy_source: 'mik' | 'user' | null;
 	/** Honest reason shown when energy is null, never a fallback value. */
 	energy_reason: string;
 	/** '' for All Tracks rows (listing carries no ETag) - rating edits
@@ -185,6 +190,8 @@ export interface BrowserRow extends Pick<
 	/** Decoded 120-col preview strip; null = no ANLZ preview (real
 	 * state, renders the explicit dash). */
 	strip: PreviewStripData | null;
+	/** Own-fast structure for the library column (#15210); undefined = not fetched yet. */
+	structure_summary?: LibraryStructureSummary | null;
 	/** Inline vocals from listing hydrate (PVDI or demucs cache); drives
 	 * PreviewStrip blue bars without a per-row /anlz fetch. */
 	vocals: Vocals;
@@ -670,9 +677,11 @@ export function sortValue(row: BrowserRow, key: SortKey): string | number | null
 	else if (key === 'bitrate') return bitrateSortValue(row);
 	else if (key === 'kind') return kindSortValue(row);
 	else if (key === 'last_played') return lastPlayedSortValue(row);
+	else if (key === 'source') return sourceSortValue(row);
 	// PLAYS-9745: canonical UTC ISO strings, so text order is play order.
 	else if (key === 'played_at') return row.played_at ?? null;
 	else if (key === 'lyrics') return lyricsSortValue(row.lyrics);
+	else if (key === 'bars_to_first_drop') return barsToFirstDropSortValue(row);
 	else if (key === 'grid') return gridFlagSortValue(row);
 	throw new Error('AutoPlay ranks are not cell values');
 }

@@ -24,7 +24,7 @@ That needs a real file-backed, writable connection with the machine-id file
 beside it. A router MUST therefore pass the cloudsync-style write connection
 (``apps/webui/server/routes/cloudsync.py:get_cloudsync_write_conn``, which
 resolves the DB path from ``request.app.state``), never a connection opened
-from a hardcoded ``"(private path)"`` default: that default writes one
+from a hardcoded ``"private-path-redacted"`` default: that default writes one
 machine's verdicts into whichever DB the process happened to start next to.
 
 **Tombstones.** Deletes do not exist; ``apps.lyrics.purge`` sets
@@ -306,7 +306,7 @@ def upsert_stem_coverage_verdict(
     with no word alignment, or a legacy-migrated row all pass that same test
     without ever having been written by this backfill. The guard now also
     requires ``source`` to start with :data:`STEM_COVERAGE_SOURCE_PREFIX`
-    (see :func:`_row_is_coverage_only`) -- absence of word-level (private path)
+    (see :func:`_row_is_coverage_only`) -- absence of word-level private-path-redacted
     is necessary but not sufficient; ownership of the row is what makes it
     overwritable. All three conditions are guarded together, in the SAME
     statement.

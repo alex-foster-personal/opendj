@@ -23,7 +23,7 @@ test('playlistMostlyBroken delegates to playlist-broken-filter with hydrated min
 	assert.match(source, /from '\$lib\/rb\/playlist-broken-filter'/);
 	assert.match(
 		source,
-		/playlistMostlyBrokenByCount\(\s*p\.available_count,\s*runtimePolicy\.hide_broken_playlist_min_available_tracks\s*\)/
+		/summaryMostlyBroken\(\s*p,\s*runtimePolicy\.hide_broken_playlist_min_available_tracks\s*\)/
 	);
 	const filter = readFileSync(FILTER_SOURCE, 'utf8');
 	assert.match(filter, /return availableCount < minVisibleTracks;/);

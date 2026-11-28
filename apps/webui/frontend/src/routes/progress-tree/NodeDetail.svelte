@@ -7,6 +7,7 @@
 	 * click-to-copy + note), build metadata, the test list, links
 	 * (issues/specs/refs), and the verified by/date/method line.
 	 */
+	import { copyText } from '$lib/clipboard';
 	import TierIcon from './TierIcon.svelte';
 	import {
 		BUILD_STATE_GLYPH,
@@ -36,7 +37,7 @@
 	const staleLabel = $derived(staleBuildLabel(node.build?.updated ?? null));
 
 	async function copySha(sha: string): Promise<void> {
-		await navigator.clipboard.writeText(sha);
+		await copyText(sha);
 		copiedSha = sha;
 		setTimeout(() => {
 			if (copiedSha === sha) copiedSha = null;
@@ -44,7 +45,7 @@
 	}
 
 	async function copySpec(spec: string): Promise<void> {
-		await navigator.clipboard.writeText(spec);
+		await copyText(spec);
 		copiedSpec = spec;
 		setTimeout(() => {
 			if (copiedSpec === spec) copiedSpec = null;

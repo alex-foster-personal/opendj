@@ -19,7 +19,11 @@ from pathlib import Path
 
 from apps.cloud import stem_index
 from apps.cloud.stem_source import StemSourceError, resolve_stem_hydration_source
-from apps.stems.hydrate_runner import HydrateRunnerError, hydrate_stable_ids
+from apps.stems.hydrate_runner import (
+    HydrateRunnerError,
+    HydrateRunReport,
+    hydrate_stable_ids,
+)
 from apps.stems.job import SCOPE_PENDING, StemsJobPayloadError, compute_argv
 
 
@@ -140,10 +144,23 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"error: {exc.code}: {exc.message}") from exc
 
     if indexed:
+
+        def _hydrate_summary(report: HydrateRunReport) -> None:
+            done = report.hydrated + report.already_local
+            print(
+                f"[stems-r2-first] {done} hydrated, {report.policy_refused} policy refused, "
+                f"{report.other_errors} failed",
+                file=sys.stderr,
+                flush=True,
+            )
+
         try:
-            hydrate_stable_ids(indexed, data_dir, refresh_index=False)
+            report = hydrate_stable_ids(indexed, data_dir, refresh_index=False)
         except HydrateRunnerError as exc:
+            if exc.report is not None:
+                _hydrate_summary(exc.report)
             raise SystemExit(f"error: {exc}") from exc
+        _hydrate_summary(report)
 
     if not unindexed:
         return 0

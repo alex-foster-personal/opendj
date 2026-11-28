@@ -20,6 +20,8 @@ import json
 import sqlite3
 from typing import Final, Literal, get_args
 
+from apps.shared.state.provenance import read_versioned_choice
+
 FIELD: Final = "analysis_bpm_range"
 BLOB_VERSION: Final = 1
 OWN_SOURCE: Final = "webui"
@@ -51,21 +53,9 @@ def read(conn: sqlite3.Connection, stable_id: str) -> BpmRange | None:
 
     Raises ValueError for a stored value this version cannot read.
     """
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='track_fields'").fetchone():
-        return None
-    row = conn.execute(
-        "SELECT value_json FROM track_fields WHERE stable_id = ? AND field_name = ? AND deleted_at IS NULL",
-        (stable_id, FIELD),
-    ).fetchone()
-    if row is None:
-        return None
-    value = json.loads(str(row[0]))
-    stored = value.get("range") if isinstance(value, dict) else None
-    if not (isinstance(value, dict) and value.get("v") == BLOB_VERSION) or (
-        stored is not None and stored not in BPM_RANGES
-    ):
-        raise ValueError(f"{FIELD} for {stable_id} is not a v{BLOB_VERSION} range: {row[0]!r}")
-    return stored
+    return read_versioned_choice(  # type: ignore[return-value]  # narrowed by its membership check
+        conn, stable_id, field_name=FIELD, version=BLOB_VERSION, key="range", allowed=BPM_RANGES, kind="range"
+    )
 
 
 def needs_range_rerun(conn: sqlite3.Connection, stable_id: str, lane: str, record_json: str) -> bool:

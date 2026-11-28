@@ -8,6 +8,7 @@ import { encodeBeatStamp, type RescueBeatStamp } from '$lib/rb/rescue-beat-stamp
 import type { PerformanceState } from '$lib/rb/performance-ipc.svelte';
 import type { DeckLayoutMode } from '$lib/rb/deck-layout-prefs';
 import type { HeadphoneOutputMode } from '$lib/rb/mixer-types';
+import { migrateStoredPitchRange, type PitchRange } from '$lib/player/constants';
 
 const DECK_IDS: DeckId[] = [1, 2, 3, 4];
 
@@ -24,7 +25,7 @@ export interface RescueDeckSnapshot {
 	position_ms: number;
 	beat_stamp: RescueBeatStamp;
 	pitch: number;
-	pitch_range: 8 | 16 | 100;
+	pitch_range: PitchRange;
 	master_tempo_enabled: boolean;
 	key_sync_enabled: boolean;
 	/** KEYSYNC-01: absent on older blobs. */
@@ -195,6 +196,21 @@ export function serializeRescueSnapshot(snapshot: RescueSnapshot): string {
 	return JSON.stringify(snapshot);
 }
 
+/** DECKCTL-16903: a rescue blob saved with the retired 8% range restores as 10. */
+function _migrateRescuePitchRanges(snapshot: RescueSnapshot): RescueSnapshot {
+	if (snapshot.decks === null || typeof snapshot.decks !== 'object') return snapshot;
+	const decks = { ...snapshot.decks };
+	for (const deckId of DECK_IDS) {
+		const deck = decks[deckId];
+		if (deck === undefined || deck === null) continue;
+		decks[deckId] = {
+			...deck,
+			pitch_range: migrateStoredPitchRange(deck.pitch_range) ?? deck.pitch_range
+		};
+	}
+	return { ...snapshot, decks };
+}
+
 export function parseRescueSnapshot(raw: string | unknown): RescueSnapshot | null {
 	try {
 		const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -202,7 +218,7 @@ export function parseRescueSnapshot(raw: string | unknown): RescueSnapshot | nul
 		if (snapshot?.schema !== 1) return null;
 		if (typeof snapshot.captured_at_ms !== 'number') return null;
 		if (snapshot.app_posture !== 'gig') return null;
-		return snapshot;
+		return _migrateRescuePitchRanges(snapshot);
 	} catch {
 		return null;
 	}

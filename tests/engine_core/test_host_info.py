@@ -176,9 +176,9 @@ def test_cli_main_exit_zero_json(
 @pytest.mark.requirement("PERFMODE-01")
 def test_engine_registers_host_and_perf_tier_before_spa_mount() -> None:
     """
-    [if] app.py is read [then] host-info and perf-tier register before the spa mount, [else stop].
+    [if] app_wiring.py is read [then] host-info and perf-tier register before the spa mount, [else stop].
     """
-    source = (REPO_ROOT / "apps/engine_core/app.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "apps/engine_core/app_wiring.py").read_text(encoding="utf-8")
     spa = source.index("_mount_spa(app)")
     assert source.index("add_host_info_route(") < spa
     assert source.index("add_perf_tier_route(") < spa

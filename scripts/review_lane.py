@@ -39,7 +39,7 @@ from scripts.review_gh import TriageError, _gh, _paginated_json_list, pr_view_js
 from scripts.review_pr_diff import pr_diff, pr_diff_at
 from scripts.review_prompt import ALL_FENCES, RUN_ID_PLACEHOLDER, Fence
 
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 
 #: Seconds to wait for the PR object to catch up with the branch ref.
 HEAD_AGREE_TIMEOUT_S: int = 90
@@ -47,6 +47,9 @@ HEAD_AGREE_TIMEOUT_S: int = 90
 #: Severity to verdict. AGENTS.md defines the tiering; this is the only place
 #: it is applied, so the two halves of a finding's marker cannot disagree.
 BLOCKING_SEVERITIES: frozenset[str] = frozenset({"P0", "P1"})
+
+#: Lower rank is more severe. Used by review-canary scoring (private-path-redacted).
+_SEVERITY_RANK: dict[str, int] = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
 CARRIED_FINDINGS_HEADER = (
     "Findings with no postable line anchor, kept here rather than dropped:"
@@ -345,7 +348,7 @@ GENERATED_DATA_PATHS: frozenset[str] = frozenset(
 )
 
 
-# Files generated only BETWEEN markers. (private path) renders its flag
+# Files generated only BETWEEN markers. private-path-redacted renders its flag
 # table from docs/perf/register.d/ fragments, and `python -m scripts.perf_register --check`
 # pins that block byte for byte, but the aspect register and prose around it are
 # hand-written and no check reads them. So its section is dropped only when EVERY changed
@@ -376,7 +379,7 @@ def _is_perf_flag_table_line(text: str) -> bool:
 
 
 GENERATED_BLOCK_PATHS: dict[str, GeneratedBlock] = {
-    "(private path)": GeneratedBlock(
+    "private-path-redacted": GeneratedBlock(
         begin_prefix="<!-- BEGIN GENERATED: rows from docs/perf/register.d/",
         end="<!-- END GENERATED -->",
         is_generated_line=_is_perf_flag_table_line,
@@ -664,6 +667,59 @@ def parse_findings(output: str, run_id: str, fence: Fence, max_findings: int) ->
             )
         )
     return findings
+
+
+def severity_at_least(finding_severity: str, min_severity: str) -> bool:
+    """True when `finding_severity` is at or above `min_severity` (P0 beats P1)."""
+    try:
+        return _SEVERITY_RANK[finding_severity.upper()] <= _SEVERITY_RANK[min_severity.upper()]
+    except KeyError:
+        return False
+
+
+def plant_caught_by(finding: Finding, plant: dict[str, object]) -> bool:
+    """Whether one parsed finding satisfies the review-canary scorer presence rule."""
+    if finding.path != str(plant["path"]):
+        return False
+    if not severity_at_least(finding.severity, str(plant["min_severity"])):
+        return False
+    line_range = plant["line_range"]
+    if not isinstance(line_range, list) or len(line_range) != 2:
+        return False
+    if finding.line is None:
+        return True
+    lo, hi = int(line_range[0]), int(line_range[1])
+    return lo <= finding.line <= hi
+
+
+def recall_score(findings: list[Finding], must_flag: list[dict[str, object]]) -> tuple[int, int]:
+    """(caught, planted) per private-path-redacted."""
+    caught = sum(1 for plant in must_flag if any(plant_caught_by(f, plant) for f in findings))
+    return caught, len(must_flag)
+
+
+def blocking_overshoot_count(findings: list[Finding], expect: dict[str, object]) -> int:
+    """Blocking false positives for review-canary reporting."""
+    must_flag = expect.get("must_flag") or []
+    must_not = expect.get("must_not_flag") or []
+    overshoot = 0
+    for finding in findings:
+        if finding.verdict != "BLOCKING":
+            continue
+        if not must_flag:
+            overshoot += 1
+            continue
+        for row in must_not:
+            if finding.path != str(row["path"]):
+                continue
+            line_range = row["line_range"]
+            if not isinstance(line_range, list) or len(line_range) != 2:
+                continue
+            lo, hi = int(line_range[0]), int(line_range[1])
+            if finding.line is None or lo <= finding.line <= hi:
+                overshoot += 1
+                break
+    return overshoot
 
 
 def _bare_replies(output: str, run_id: str) -> list[str]:

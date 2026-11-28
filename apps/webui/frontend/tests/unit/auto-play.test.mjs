@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { before, describe, it } from 'node:test';
+import { before, after, describe, it } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let mod;
@@ -1555,5 +1555,81 @@ describe('auto-play live-set replay (bugs 1 and 2, Mon 31 Aug 2026)', () => {
 			assert.equal(tickDecision(state, unknown), null);
 		}
 		assert.equal(state.claimed.size, 0);
+	});
+});
+
+describe('auto-play skips lyrics fetch for known-absent analysis (#15340)', () => {
+	const API_BASE = 'https://autoplay-lyrics-absent.example.test';
+	let availability;
+	let apiRb;
+	let originalFetch;
+	let fetchCalls;
+
+	before(async () => {
+		availability = await loadTypeScriptModule('src/lib/rb/optional-resource-availability.ts');
+		apiRb = await loadTypeScriptModule('src/lib/rb/api-rb.ts', { viteApiBase: API_BASE });
+		originalFetch = globalThis.fetch;
+	});
+
+	after(() => {
+		globalThis.fetch = originalFetch;
+	});
+
+	function resetFetch() {
+		fetchCalls = 0;
+		globalThis.fetch = async (input) => {
+			fetchCalls += 1;
+			const url = input instanceof Request ? input.url : String(input);
+			assert.match(url, /\/lyrics/, url);
+			return Response.json(
+				{ detail: 'no cached lyrics' },
+				{ status: 404, headers: { 'content-type': 'application/json' } }
+			);
+		};
+	}
+
+	it('eligible pick with lyrics_available false yields no lyrics GET after handoff caps', async () => {
+		availability.resetOptionalResourcesForTests();
+		resetFetch();
+		const { setAutoPlayTrackFeed, pickNextStableId, rememberAutoPlayHandoffCaps } = mod;
+		setAutoPlayTrackFeed('pl-lyrics', [
+			{ stable_id: 'master', key: '8A', bpm: 124, file_exists: true },
+			{
+				stable_id: 'next-no-lyrics',
+				key: '8A',
+				bpm: 124,
+				file_exists: true,
+				lyrics_available: false
+			}
+		]);
+		const next = pickNextStableId({
+			playlist: mod.getAutoPlayPlaylist(),
+			current_stable_id: 'master',
+			current_key: '8A',
+			current_bpm: 124,
+			exclude_ids: new Set(),
+			played_ids: new Set(),
+			enforce_play_order: false,
+			min_tempo_ratio: 0.84,
+			max_tempo_ratio: 1.16
+		});
+		assert.equal(next, 'next-no-lyrics');
+		rememberAutoPlayHandoffCaps(next);
+		const result = await apiRb.fetchTrackLyrics(next);
+		assert.equal(result, null);
+		assert.equal(fetchCalls, 0);
+	});
+
+	it('feed rows without lyrics_available do not invent an absent cap', async () => {
+		availability.resetOptionalResourcesForTests();
+		resetFetch();
+		const { setAutoPlayTrackFeed, rememberAutoPlayHandoffCaps } = mod;
+		setAutoPlayTrackFeed('pl-unknown', [
+			{ stable_id: 'unknown-lyrics', key: '8A', bpm: 124, file_exists: true }
+		]);
+		rememberAutoPlayHandoffCaps('unknown-lyrics');
+		assert.equal(availability.optionalResources('unknown-lyrics').lyrics, 'unknown');
+		await apiRb.fetchTrackLyrics('unknown-lyrics');
+		assert.equal(fetchCalls, 1);
 	});
 });

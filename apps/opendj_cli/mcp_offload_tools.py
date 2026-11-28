@@ -1,4 +1,4 @@
-"""MCP cloud offload tools (OFFLOAD, spec ``(private path)``).
+"""MCP cloud offload tools (OFFLOAD, spec ``private-path-redacted``).
 
 One tool per context-menu action, each a single call to the running engine's
 ``/api/v1/offload`` routes, so the MCP, HTTP and CLI (``opendj offload``)

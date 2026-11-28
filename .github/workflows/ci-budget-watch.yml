@@ -4,7 +4,11 @@ name: CI Budget Watch
 # beside it was retired (ADR-0121): nearly every runner is self-hosted and
 # prices at $0, so it priced one run at a time and alerted on nothing real.
 #
-# Individual run costs can still exhaust a cumulative allowance.
+# In August 2026 ~10,700 allowance-minutes across ~1,600 individually-cheap
+# runs exhausted the account's included minutes, and GitHub silently stopped
+# scheduling runners mid-afternoon. Every job then "failed" in 4 seconds with
+# no logs, which read like a test breakage for hours. Nothing was summing the
+# month.
 #
 # This workflow sums the month, twice a day, and fails loudly with a tracking
 # issue while there is still headroom to react. The error sink that rode the
@@ -12,7 +16,15 @@ name: CI Budget Watch
 
 on:
   schedule:
-    # Run twice daily; dispatch manually for additional measurements.
+    # Every 12 hours, measured rather than guessed. The first real run
+    # (31 Aug 2026) took 565s -- 10 billed minutes, not the "~1 minute" this
+    # comment originally claimed -- because it priced 1,000 uncached runs at
+    # one API call each. Steady state with a warm cache is ~2 billed minutes.
+    #
+    # Premium, stated so it stays a deliberate choice: 2 runs/day x ~2 billed
+    # minutes = ~120 allowance-min/month, ~6% of the 2,000 Free allowance, to
+    # protect the other 94%. At the 6h cadence it was ~12%, which is too much
+    # to spend watching. This workflow can be dispatched by hand any time.
     - cron: "0 */12 * * *"
   workflow_dispatch:
     inputs:
@@ -33,6 +45,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  CI_ARTIFACT_R2_ACCOUNT_ID: ${{ secrets.ARTIFACT_ARCHIVE_R2_ACCOUNT_ID }}
+  CI_ARTIFACT_R2_ACCESS_KEY_ID: ${{ secrets.ARTIFACT_ARCHIVE_R2_ACCESS_KEY_ID }}
+  CI_ARTIFACT_R2_SECRET_ACCESS_KEY: ${{ secrets.ARTIFACT_ARCHIVE_R2_SECRET_ACCESS_KEY }}
+  CI_ARTIFACT_R2_BUCKET: ${{ vars.ARTIFACT_ARCHIVE_R2_BUCKET }}
   # Keep .pyc out of the workspace: root-owned bytecode under .venv is what
   # made actions/checkout fail with EACCES and skip every test step (#1338).
   # This covers interpreters these workflows start directly. It does NOT reach
@@ -44,9 +60,13 @@ env:
 jobs:
   watch:
     name: Month-to-date allowance ledger
+    # Private-source guard: the public mirror (opendj) and its forks have no CI_BILLING_READ_TOKEN or private-repo minute allowance, so
+    # this job skips there instead of failing. endsWith survives the mirror's owner rewrite;
+    # it is true in music-dj-tools, so private behavior is unchanged.
+    if: endsWith(github.repository, '/music-dj-tools')
     # Runner is a repo-variable switch; see ci.yml's `test` job for the full
-    # rationale. Empty vars.CI_RUNS_ON_LINUX -> hosted ubuntu-latest.
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    # rationale. Empty vars.CI_RUNS_ON_LINUX fails the job closed (no hosted fallback, #11342).
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 10
 
     steps:
@@ -96,14 +116,29 @@ jobs:
             echo "::error::mount point(s) beneath the workspace, refusing to chown across them: $nested"
             exit 1
           }
-          foreign() { sudo env TZ=UTC find "$ws" -xdev \( ! -user "$uid" -o ! -group "$gid" \) "$@"; }
-          entries() { tr -cd '\0' | wc -c; }
-          scanned=$(sudo find "$ws" -xdev -print0 | entries)
-          reclaimed=$(foreign -print0 | entries)
+          # fleet-af #742: on the fleet's CI hosts sudo allows only this helper for workspace ownership.
+          # A runner without it (GitHub-hosted) has unrestricted sudo, so the same verbs run through find.
+          if [ -x /usr/local/sbin/ci-workspace-own ]; then
+            own() { sudo -n /usr/local/sbin/ci-workspace-own "$1" "$ws"; }
+          else
+            foreign() { sudo env TZ=UTC find "$ws" -xdev \( ! -user "$uid" -o ! -group "$gid" \) "$@"; }
+            entries() { tr -cd '\0' | wc -c; }
+            own() {
+              case "$1" in
+                count) sudo find "$ws" -xdev -print0 | entries ;;
+                foreign) foreign -print0 | entries ;;
+                list) foreign -printf '  %u:%g %TY-%Tm-%TdT%TH:%TM:%.2TSZ %p\n' ;;
+                reclaim) foreign -exec chown -h "$uid:$gid" {} + ;;
+                *) echo "::error::own: unknown verb $1"; return 1 ;;
+              esac
+            }
+          fi
+          scanned=$(own count)
+          reclaimed=$(own foreign)
           offenders="$(mktemp)"
           trap 'rm -f "$offenders"' EXIT
           name_offenders() {
-            foreign -printf '  %u:%g %TY-%Tm-%TdT%TH:%TM:%.2TSZ %p\n' >"$offenders"
+            own list >"$offenders"
             head -n "$LIST_CAP" "$offenders"
             [ "$1" -le "$LIST_CAP" ] || echo "  ... and $(( $1 - LIST_CAP )) more"
           }
@@ -111,15 +146,18 @@ jobs:
             echo "[hygiene] entries not owned by uid $uid, listed before the repair:"
             name_offenders "$reclaimed"
           }
-          [ "$reclaimed" -eq 0 ] || foreign -exec chown -h "$uid:$gid" {} +
-          remaining=$(foreign -print0 | entries)
+          [ "$reclaimed" -eq 0 ] || own reclaim >/dev/null
+          remaining=$(own foreign)
           echo "[hygiene] scanned=$scanned reclaimed=$reclaimed remaining=$remaining"
           [ "$remaining" -eq 0 ] || {
             echo "::error::$remaining of $scanned workspace entries are not owned by uid $uid; checkout would fail with EACCES"
             name_offenders "$remaining"
             exit 1
           }
-          # A cancelled checkout can leave locks; require no live workspace git.
+          # A cancelled run can kill checkout's fetch mid ref-update and leave a .git/**/*.lock behind; every
+          # later checkout on this runner then dies in seconds ("reference already exists"), draining the queue
+          # as instant reds (nucbox-wsl-14, Fri 11 Sep 2026: 4 jobs in 5 min). This job has started no git
+          # process yet, so a lock with no live git inside the workspace is stale by construction.
           if [ -d "$ws/.git" ]; then
             live=$(for p in $(pgrep -x git || true); do if [[ $(readlink -f "/proc/$p/cwd" 2>/dev/null) == "$ws"* ]]; then echo "$p"; fi; done)
             if [ -z "$live" ]; then
@@ -136,7 +174,7 @@ jobs:
       # fixed overhead; the variable cost is API calls, bounded above.
       #
       # SHA-pinned to the v4 tag commit (resolved 2026-04-17).
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Full history on every persistent runner: a shallow fetch here makes the next job --unshallow (test_ci_workspace_reuse.py).
           fetch-depth: 0
@@ -152,9 +190,14 @@ jobs:
           # parses ci.yml's own pull_request paths filter from THIS checkout, and
           # a sparse cone that omits the directory leaves ci.yml invisible to that
           # parser, raising RuntimeError on every run.
+          #
+          # .github/actions holds the r2-artifact action the ledger upload runs.
+          # Without it the step cannot start, and continue-on-error reads that
+          # as success (Fri 30 Oct 2026).
           sparse-checkout: |
             scripts
             .github/workflows
+            .github/actions
           # false on purpose: the next step cleans all but the dependency trees.
           clean: false
 
@@ -179,18 +222,26 @@ jobs:
 
       - name: Build the spend ledger
         id: ledger
-        # Continue on measurement failure so the alarm can report UNKNOWN.
-        # Alarms use steps.ledger.outcome to distinguish WARN/STOP/HOSTED
-        # from unavailable measurement, even when no output was set.
+        # A bad credential (e.g. GH_TOKEN missing billing-read scope) exits
+        # this step non-zero before it sets any output. Without
+        # continue-on-error, GitHub skips every later step in the job --
+        # including the alarm that exists specifically to report a broken
+        # credential (#3166: 11 days and 26 runs blind, nobody told). The
+        # alarm steps below key off `steps.ledger.outcome`, not this
+        # continue-on-error, to tell WARN/STOP apart from cannot-measure.
         continue-on-error: true
         env:
-          # Billing requires the scoped CI_BILLING_READ_TOKEN; missing credentials fail loudly.
+          # The billing usage API refuses GITHUB_TOKEN (blind Sat 5 Sep to
+          # Thu 1 Oct 2026, #692, #4264 F1). CI_BILLING_READ_TOKEN is a
+          # fine-grained token with Plan: read, and only this step receives
+          # it (ADR-NEW-ci-budget-ledger-billing-token). No fallback: an unset
+          # secret must fail this step and alarm as BLIND.
           GH_TOKEN: ${{ secrets.CI_BILLING_READ_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           MONTH: ${{ inputs.month }}
         run: |
           # --plan free = 2,000 included minutes/month. This repo is private
-          # on GitHub Free: docs/branching.md and CONTRIBUTING.md both record
+          # on GitHub Free: private-path-redacted and CONTRIBUTING.md both record
           # that the protection API returns "Upgrade to GitHub Pro or make
           # this repository public", which is only returned below Pro. If the
           # account moves to Pro/Team, change this to `--plan pro` (3,000).
@@ -214,8 +265,9 @@ jobs:
         # SHA-pinned to the v4 tag commit (resolved 2026-04-17).
         # Non-fatal: a byproduct upload must not red a job on a storage 403.
         continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: ./.github/actions/r2-artifact
         with:
+          mode: upload
           name: ci-cost-ledger
           path: |
             ci-cost-ledger.md
@@ -224,7 +276,6 @@ jobs:
           if-no-files-found: error
           # 90 days of history is enough to see a month-over-month trend
           # without paying storage for a year of it.
-          retention-days: 2
 
       - name: Open or update the budget alert issue
         # One code path, five reasons: WARN, STOP and HOSTED are the ledger's
@@ -236,7 +287,7 @@ jobs:
         # nor this repo currently alerts on either, which is the actual bug.
         # HOSTED is named here, not only reached through the ledger's exit 1:
         # BLIND means "no state was set", never "the step exited non-zero"
-        # BLIND is unavailable measurement, never a successful hosted verdict.
+        # (a measured HOSTED month was posted as BLIND on Thu 1 Oct 2026).
         if: steps.ledger.outcome == 'failure' || steps.ledger.outputs.state == 'UNKNOWN' || steps.ledger.outputs.state == 'WARN' || steps.ledger.outputs.state == 'STOP' || steps.ledger.outputs.state == 'HOSTED'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -325,6 +376,12 @@ jobs:
           fi
 
           if [[ -n "$existing" ]]; then
+            # The title is the headline state, so it moves with every alerting
+            # reading. A comment alone left #4569 titled BLIND under six HOSTED
+            # readings (Sat 3 to Mon 5 Oct 2026). An OK reading never reaches
+            # this step, so a month that starts BLIND and then measures OK
+            # keeps its BLIND title until a human closes the issue.
+            gh issue edit "$existing" --title "$title"
             gh issue comment "$existing" --body-file "$body_file"
             echo "Updated issue #${existing}"
           else
@@ -374,7 +431,12 @@ jobs:
       #
       # This step is a reporting gate that FAILS the job, and GitHub skips every
       # remaining step of a job the moment one fails. Placed above the two alarm
-      # Keep the reporting sentinel below the spend report and alarms.
+      # steps above, one uncovered PR head silenced the month-to-date spend report
+      # and the over-threshold stop: both were skipped on every run from Tue 8 Sep
+      # 2026, because thirteen merge-conflicted PRs can never produce an Actions
+      # run at their head, so the sentinel could not be satisfied and the alarm
+      # could not run. Two days of unmeasured spend, found by a person reading the
+      # step list rather than by the watchdog that exists to do that reading.
       #
       # So the sentinel runs after everything it could otherwise suppress. It
       # still fails the run -- that has not changed and must not -- but nothing

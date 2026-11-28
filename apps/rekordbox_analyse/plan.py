@@ -4,7 +4,7 @@ Given Open DJ's tracks and a read-only snapshot of Rekordbox's collection,
 decide what one guarded write must do so Rekordbox can analyse every Open DJ
 track it has not analysed yet. No I/O beyond the injected ``file_exists``.
 
-Spec: ``(private path)``.
+Spec: ``private-path-redacted``.
 
 -Claude
 """

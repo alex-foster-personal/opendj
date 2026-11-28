@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, Header, Query, Response, status
 
 from apps.shared.events import publish
 
-from ..backend import Pairing, StateBackend
+from ..backend import ConflictError, Pairing, StateBackend
 from ..deps import get_read_state, get_write_state
-from ..errors import precondition_required
-from ..models import PairingCreate, PairingOut
+from ..errors import ConflictBody, ErrorBody, precondition_failed, precondition_required
+from ..models import PairingCreate, PairingNotesPatch, PairingOut
 
 router = APIRouter(prefix="/pairings", tags=["pairings"])
 MOUNT_UNDER_API_PREFIX = True
@@ -67,6 +67,33 @@ def create_pairing(
     created = backend.create_pairing(p)
     publish("library.changed", {"kind": "pairings", "ids": [created.pairing_id]})
     return _to_out(created)
+
+
+@router.patch(
+    "/{pairing_id}",
+    response_model=PairingOut,
+    responses={
+        404: {"model": ErrorBody},
+        412: {"model": ConflictBody},
+        428: {"model": ErrorBody},
+    },
+)
+def update_pairing_notes(
+    pairing_id: str,
+    body: PairingNotesPatch,
+    if_match: str | None = Header(None, alias="If-Match"),
+    backend: StateBackend = Depends(get_write_state),  # noqa: B008  # FastAPI DI
+):
+    """Replace one pairing's transition note; a blank note is stored as none."""
+    if not if_match:
+        return precondition_required("PATCH /pairings/{id} requires If-Match header")
+    notes = body.notes.strip() if body.notes else None
+    try:
+        updated = backend.update_pairing_notes(pairing_id, notes or None, expected_etag=if_match)
+    except ConflictError as exc:
+        return precondition_failed(exc)
+    publish("library.changed", {"kind": "pairings", "ids": [updated.pairing_id]})
+    return _to_out(updated)
 
 
 @router.delete("/{pairing_id}", status_code=status.HTTP_204_NO_CONTENT)

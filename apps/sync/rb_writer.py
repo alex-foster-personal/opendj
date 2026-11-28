@@ -15,7 +15,7 @@ from apps.adapters.rekordbox.cue_kind import HOT_CUE_SLOTS, slot_to_kind
 from apps.shared.normalised import NormalisedCue
 from apps.shared.rb_color_palette import rgb_to_color_index
 
-# D3 ((private path) section 3): this module and
+# D3 (private-path-redacted section 3): this module and
 # rb_vendor's hot-cue writer carried byte-identical copies of the 44.1 kHz
 # frame heuristic, and rb_vendor's docstring named this file as its twin
 # without either ever being consolidated. apps.shared.rb_frames is now the one

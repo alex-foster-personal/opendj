@@ -2,7 +2,7 @@
  * A KEY-LOCKED Beat Sync follower (Master Tempo on) corrects phase by tempo,
  * not by seeking (`rb/phase-lock.ts`, PHASE_LOCK_KEYLOCK_*). Its tempo does not
  * move its pitch, so the 0.3% varispeed cap has nothing to protect, and a seek
- * is an audible discontinuity a bend is not ((private path)).
+ * is an audible discontinuity a bend is not (private-path-redacted).
  *
  * Regression lines:
  * - if a key-locked follower 15 ms to a quarter beat off is re-seeked instead

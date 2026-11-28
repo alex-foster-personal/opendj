@@ -22,7 +22,7 @@ LEGACY_LOG_DIR = HOME / ".local" / "share" / "music-dj-tools" / "webui"
 CLIENT_LOG_DIRS = (*ENGINE_LOG_DIRS, LEGACY_LOG_DIR)
 
 CLIENT_ERROR_PREFIX = "webui-client-errors"
-# Q5 in (private path). Probed leniently so the check reports the day it lands.
+# Q5 in private-path-redacted. Probed leniently so the check reports the day it lands.
 CLIENT_PERF_PREFIX = "webui-client-perf"
 LOG_DATE_RE = re.compile(r"-(\d{4}-\d{2}-\d{2})\.log$")
 
@@ -51,9 +51,9 @@ PROBE_DIR = HOME / "Library" / "Application Support" / "OpenDJ Diagnostics" / "p
 # The probe samples every 15 seconds under launchd, so a newest sample older than a day
 # means it stopped, not that it is quiet.
 PROBE_MAX_SAMPLE_AGE_HOURS = 24.0
-PROBE_INSTALL_DOC = "(private path)"
+PROBE_INSTALL_DOC = "private-path-redacted"
 
-QUEUE_DOC = "(private path)"
+QUEUE_DOC = "private-path-redacted"
 
 SEVERITY_OK = "OK"
 SEVERITY_INFO = "INFO"

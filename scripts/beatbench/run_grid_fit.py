@@ -46,8 +46,8 @@ than dropping the row, so no variant shrinks its own denominator.
 
 Usage:
   python -m scripts.beatbench.run_grid_fit \\
-      --candidate (private path) \\
-      --out-dir (private path)
+      --candidate private-path-redacted \\
+      --out-dir private-path-redacted
 """
 
 from __future__ import annotations

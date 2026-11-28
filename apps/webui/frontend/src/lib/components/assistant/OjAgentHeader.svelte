@@ -39,7 +39,13 @@
 		{/if}
 	</div>
 {/if}
-<OjGlass state={look.glass} bubbles={look.glassBubbles} policy={look.motion} size={24} />
+<OjGlass
+	state={look.glass}
+	bubbles={look.glassBubbles}
+	policy={look.motion}
+	size={48}
+	sloshTarget="panel"
+/>
 <h2>OJ</h2>
 {#if mode === 'gateway'}
 	<span class="plan" title="OJ is free during the preview; a spend cap per install applies.">
@@ -68,10 +74,18 @@
 		overflow: hidden;
 		pointer-events: none;
 	}
+	/* OJ visual F4: a flat 14% block read as a stray amber band. The juice now fades in from
+	 * a soft surface line, faint at the top and deepest at the bottom, so it reads as the
+	 * panel filling while OJ works (the "Working" line names it), never as an overlay. */
 	.oj-agent-juice {
 		position: absolute;
 		inset: 0;
-		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--accent) 22%, transparent) 0 2px,
+			color-mix(in srgb, var(--accent) 3%, transparent) 2px,
+			color-mix(in srgb, var(--accent) 9%, transparent) 100%
+		);
 		transform: translateY(calc((1 - var(--oj-fill-level, 0)) * 100%));
 		will-change: transform;
 	}

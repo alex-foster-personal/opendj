@@ -16,7 +16,7 @@ Q2. The rater asked whether the pipeline only does a vocal stem. Production writ
     the blind spot rather than measuring quality inside it.
 
 Reads only local files. No GPU, no network, no iCloud-evicted material (the evicted pool is
-source mp3s under ~/Documents; (private path) is repo-local and already materialised).
+source mp3s under ~/Documents; private-path-redacted is repo-local and already materialised).
 
 Requirements (mini-PRD):
   ✔︎ ✅ Q1 compares every arm pair, so the ov0/ov25 number is read against a scale rather

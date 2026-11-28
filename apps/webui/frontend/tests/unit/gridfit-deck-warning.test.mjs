@@ -7,7 +7,7 @@
 // - if a wrong-BPM finding does not lead the warning then the drift is hidden
 //   behind the shape sentence or not shown at all
 // - if `shifted` warns on the deck then a library-only finding nags live
-// - if a track is requested twice then every reactive read hits the engine
+// - if a judged track is loaded again then the engine revalidates that verdict
 // - if the request is made before REQUEST_DELAY_MS then it races the deck load
 // - if a failed request produces a warning then no-verdict reads as a bad grid
 // - if a failed request is never asked again then a transient engine miss
@@ -87,7 +87,7 @@ test('a wrong-BPM finding leads the warning; shifted and no answer add nothing',
 	assert.equal(fit.deckGridWarningText(null, null), null);
 });
 
-test('one request per track, made only after the delay, and its answer is kept', async () => {
+test('the first request waits for the delay; a second load revalidates at once', async () => {
 	replies.set(WRONG.stable_id, WRONG);
 	const started = performance.now();
 	fit.requestGridAudioFit(WRONG.stable_id);
@@ -101,9 +101,14 @@ test('one request per track, made only after the delay, and its answer is kept',
 	);
 	assert.match(calls[0].url, /\/api\/v1\/beatgrid-flags\/b{40}\/audio-fit$/);
 	assert.deepEqual(fit.gridAudioFitFor(WRONG.stable_id), WRONG);
+	const revalidatedAt = performance.now();
 	fit.requestGridAudioFit(WRONG.stable_id);
-	await wait(fit.REQUEST_DELAY_MS + 100);
-	assert.equal(calls.length, 1, 'a judged track was asked again');
+	await wait(100);
+	assert.equal(calls.length, 2, 'a judged track revalidates on the next deck load');
+	assert.ok(
+		calls[1].at - revalidatedAt < fit.REQUEST_DELAY_MS - 50,
+		'revalidation does not wait the load delay'
+	);
 });
 
 test('a failed request gives no answer and so no warning', async () => {
@@ -158,17 +163,70 @@ test('a request cancelled before REQUEST_DELAY_MS elapses sends no fetch', async
 	assert.equal(calls.length, 1);
 });
 
-test('a done entry is not re-requested', async () => {
+test('revalidation keeps the prior verdict visible through the round-trip', async () => {
 	const id = 'f'.repeat(40);
+	const first = { ...WRONG, stable_id: id, message: 'first verdict' };
+	const second = { ...WRONG, stable_id: id, message: 'updated verdict' };
+	replies.set(id, first);
+	fit.requestGridAudioFit(id);
+	await wait(fit.REQUEST_DELAY_MS + 100);
+	assert.deepEqual(fit.gridAudioFitFor(id), first);
+	const priorFetch = globalThis.fetch;
+	globalThis.fetch = async (url) => {
+		calls.push({ url: String(url), at: performance.now() });
+		await wait(120);
+		return new Response(JSON.stringify(second), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' }
+		});
+	};
+	try {
+		fit.requestGridAudioFit(id);
+		await wait(20);
+		assert.equal(calls.length, 2);
+		assert.deepEqual(
+			fit.gridAudioFitFor(id),
+			first,
+			'the deck still reads the stored verdict while revalidation is in flight'
+		);
+		await wait(200);
+		assert.deepEqual(fit.gridAudioFitFor(id), second);
+	} finally {
+		globalThis.fetch = priorFetch;
+	}
+});
+
+test('in-flight revalidation is not duplicated for the same track id', async () => {
+	const id = 'h'.repeat(40);
 	const body = { ...WRONG, stable_id: id };
 	replies.set(id, body);
 	fit.requestGridAudioFit(id);
 	await wait(fit.REQUEST_DELAY_MS + 100);
 	assert.equal(calls.length, 1);
-	assert.deepEqual(fit.gridAudioFitFor(id), body);
-	fit.requestGridAudioFit(id);
-	await wait(fit.REQUEST_DELAY_MS + 100);
-	assert.equal(calls.length, 1);
+	let resolveGate;
+	const gate = new Promise((resolve) => {
+		resolveGate = resolve;
+	});
+	const priorFetch = globalThis.fetch;
+	globalThis.fetch = async (url) => {
+		calls.push({ url: String(url), at: performance.now() });
+		await gate;
+		return new Response(JSON.stringify(body), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' }
+		});
+	};
+	try {
+		fit.requestGridAudioFit(id);
+		fit.requestGridAudioFit(id);
+		fit.requestGridAudioFit(id);
+		await wait(30);
+		assert.equal(calls.length, 2, 'only one revalidation fetch while the first is in flight');
+	} finally {
+		resolveGate();
+		await wait(50);
+		globalThis.fetch = priorFetch;
+	}
 });
 
 test('the last waiter cancelling still leaves a remaining waiter fetching', async () => {

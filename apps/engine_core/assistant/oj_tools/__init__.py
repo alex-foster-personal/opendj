@@ -16,7 +16,7 @@ Adding a domain is one new file and nothing shared:
    (:class:`RegistryError`) on a module with no ``TOOLS`` tuple of
    :class:`ToolSpec`, an empty one, or a tool name already exported by another
    module; the message names both modules. Names must also not repeat a core or
-   machine tool (``(private path)``).
+   machine tool (``tests/engine_core/test_oj_tools_registry.py``).
 
 Conventions every module follows:
 

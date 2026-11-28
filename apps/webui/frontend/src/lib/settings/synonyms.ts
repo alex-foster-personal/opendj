@@ -23,6 +23,7 @@ export const SETTINGS_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
 	musical: ['key_notation'],
 	remix: ['remixes_filter', 'bootleg', 'vip'],
 	vocals: ['vocals_filter', 'show_vocal_lane', 'lyrics', 'lines'],
+	click: ['wave_click_beats', 'wave_click_phrases', 'master', 'beats', 'phrases'],
 	segments: [
 		'show_sections',
 		'sections_main_style',

@@ -14,8 +14,8 @@ from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-# Hosted billing through the configured cutover is expected; a net-positive
-# hosted row after the cutover is a leak.
+# Runner vars switched to self-hosted on Wed 3 Sep 2026. Hosted billing on or
+# before this day is expected; any net-positive hosted row after it is a leak.
 SELF_HOSTED_CUTOVER = date(2026, 9, 3)
 
 HOSTED_ACTIONS_PREFIXES = ("Actions Linux", "Actions Windows", "Actions macOS")
@@ -117,10 +117,7 @@ def fetch_billing_usage(
     month: int,
     token: str,
 ) -> tuple[list[dict[str, Any]], int]:
-    url = (
-        f"https://api.github.com/users/{billing_user}/settings/billing/usage"
-        f"?year={year}&month={month}"
-    )
+    url = f"https://api.github.com/users/{billing_user}/settings/billing/usage?year={year}&month={month}"
     payload = _get(url, token)
     items = payload.get("usageItems")
     if items is None:
@@ -141,10 +138,7 @@ def _freshness_reason(items: list[dict[str, Any]], now: datetime) -> str | None:
         return "billing usage returned no dated rows"
     age = now.date() - latest
     if age > FRESHNESS_MAX_AGE:
-        return (
-            f"latest billing row is {latest.isoformat()} "
-            f"({age.days}d old, limit {FRESHNESS_MAX_AGE.days * 24}h)"
-        )
+        return f"latest billing row is {latest.isoformat()} ({age.days}d old, limit {FRESHNESS_MAX_AGE.days * 24}h)"
     return None
 
 
@@ -161,8 +155,7 @@ def build_billing_ledger(
     repo_rows = [
         row
         for row in items
-        if repository_matches(row.get("repositoryName"), repository)
-        and str(row.get("date", "")).startswith(month)
+        if repository_matches(row.get("repositoryName"), repository) and str(row.get("date", "")).startswith(month)
     ]
 
     freshness = _freshness_reason(items, now)
@@ -218,14 +211,8 @@ def build_billing_ledger(
         for row in rows:
             day = parse_usage_date(str(row["date"]))
             measured_days.append(day)
-            if (
-                is_hosted_actions_sku(sku)
-                and float(row.get("netAmount") or 0) > 0
-                and day > SELF_HOSTED_CUTOVER
-            ):
-                violations.append(
-                    HostedViolation(day=day.isoformat(), sku=sku, net_usd=float(row["netAmount"]))
-                )
+            if is_hosted_actions_sku(sku) and float(row.get("netAmount") or 0) > 0 and day > SELF_HOSTED_CUTOVER:
+                violations.append(HostedViolation(day=day.isoformat(), sku=sku, net_usd=float(row["netAmount"])))
 
     measured_at = max(measured_days).isoformat() if measured_days else None
 

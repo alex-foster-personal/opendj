@@ -3,8 +3,8 @@
  *
  * Wire shapes mirror `apps/webui/server/routes/sampler.py` and `apps/webui/server/sampler_models.py`
  * (snake_case on the wire). Hand-written: the sampler routes are not in the generated api-types.ts yet.
- * Spec: `(private path)` sections 3.2 (slot, vector), 7.4 (UI), 10 (parity).
- * UI contract: `(private path)` (mock v12).
+ * Spec: `private-path-redacted` sections 3.2 (slot, vector), 7.4 (UI), 10 (parity).
+ * UI contract: `private-path-redacted` (mock v12).
  */
 
 import type { Repeat } from './sampler-repeat';

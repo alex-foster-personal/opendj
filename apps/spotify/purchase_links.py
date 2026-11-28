@@ -13,17 +13,27 @@ from __future__ import annotations
 
 from urllib.parse import quote_plus
 
-__all__ = ["SUGGESTED_SOURCE_KEYS", "SUGGESTED_SOURCE_TEMPLATES", "suggested_sources"]
+__all__ = [
+    "PURCHASE_STORE_ROWS",
+    "SUGGESTED_SOURCE_KEYS",
+    "SUGGESTED_SOURCE_TEMPLATES",
+    "suggested_sources",
+]
 
-SUGGESTED_SOURCE_TEMPLATES: tuple[tuple[str, str], ...] = (
-    ("beatport", "https://www.beatport.com/search?q={q}"),
-    ("bandcamp", "https://bandcamp.com/search?q={q}&item_type=t"),
-    ("qobuz", "https://www.qobuz.com/us-en/search?q={q}"),
-    ("apple_music", "https://music.apple.com/us/search?term={q}"),
-    ("discogs", "https://www.discogs.com/search?q={q}&type=release"),
+#: (display_name, store_key, url_template) in stable store order.
+PURCHASE_STORE_ROWS: tuple[tuple[str, str, str], ...] = (
+    ("Beatport", "beatport", "https://www.beatport.com/search?q={q}"),
+    ("Bandcamp", "bandcamp", "https://bandcamp.com/search?q={q}&item_type=t"),
+    ("Qobuz", "qobuz", "https://www.qobuz.com/us-en/search?q={q}"),
+    ("Apple Music", "apple_music", "https://music.apple.com/us/search?term={q}"),
+    ("Discogs", "discogs", "https://www.discogs.com/search?q={q}&type=release"),
 )
 
-SUGGESTED_SOURCE_KEYS: tuple[str, ...] = tuple(name for name, _ in SUGGESTED_SOURCE_TEMPLATES)
+SUGGESTED_SOURCE_TEMPLATES: tuple[tuple[str, str], ...] = tuple(
+    (key, template) for _display, key, template in PURCHASE_STORE_ROWS
+)
+
+SUGGESTED_SOURCE_KEYS: tuple[str, ...] = tuple(key for _display, key, _ in PURCHASE_STORE_ROWS)
 
 
 def suggested_sources(artist: str, title: str) -> dict[str, str]:

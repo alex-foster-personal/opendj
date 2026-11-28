@@ -23,7 +23,7 @@ PAGE_SIZE = 100
 MAX_PAGES = 10
 INFLIGHT = frozenset({"queued", "in_progress"})
 BOOKKEEPING_MARKERS = ("cost guard", "budget watch", "stable evidence", "error sink", "label")
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 DEFAULT_WINDOW_HOURS = 168
 
 

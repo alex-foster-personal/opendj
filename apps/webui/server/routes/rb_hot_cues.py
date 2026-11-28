@@ -17,6 +17,13 @@ until issue #4069's rekordbox-UI experiment (see ``cue_kind.KIND_BY_SLOT``).
   * ``GET    /api/v1/tracks/{stable_id}/memory-cues`` -> memory cues/loops + loop revision
   * ``PUT    /api/v1/tracks/{stable_id}/memory-cues/{in_ms}/active`` -> flag the one
     active memory loop (body ``{active: bool}``, same If-Match rule)
+  * ``POST   /api/v1/tracks/{stable_id}/memory-cues`` -> add a memory cue, or a memory
+    loop with ``out_ms`` (CUES-15649, same If-Match rule; 409 within 10 ms of one)
+  * ``DELETE /api/v1/tracks/{stable_id}/memory-cues/{in_ms}`` -> delete the one there
+  * ``POST   /api/v1/tracks/{stable_id}/hot-cues/{slot}/to-memory`` -> the slot's hot cue
+    becomes a memory cue or loop (CUES-16920, slot If-Match; reversal token restores it)
+  * ``POST   /api/v1/tracks/{stable_id}/memory-cues/{in_ms}/to-hot-cue`` -> the memory cue
+    fills body ``slot`` (memory If-Match; 409 on an occupied slot unless ``replace``)
 
 ``slot`` is a ``Literal['A'..'H']`` at the route level, so an unverified
 Kind 9-11 slot is unreachable via the API rather than silently guessed at.
@@ -30,6 +37,7 @@ alongside the existing rb_assets router (same ``/tracks`` prefix)::
     from .routes import rb_hot_cues as rb_hot_cues_routes
     app.include_router(rb_hot_cues_routes.router, prefix=api_prefix)
 """
+
 from __future__ import annotations
 
 import sqlite3
@@ -37,7 +45,7 @@ from collections.abc import Callable
 from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal, NoReturn
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from apps.adapters.rekordbox import config as rb_config
@@ -76,15 +84,15 @@ class HotCueSaveIn(BaseModel):
     in_ms: StrictInt = Field(
         ge=0,
         description="Cue position in ms. Already quantized to the beatgrid "
-                    "by the caller when quantize is enabled -- this "
-                    "endpoint never guesses at beat alignment.",
+        "by the caller when quantize is enabled -- this "
+        "endpoint never guesses at beat alignment.",
     )
     out_ms: StrictInt | None = Field(
         None,
         description="Loop end in ms (HOTCUE-LOOP-01). Set it to save a loop "
-                    "hot cue, the loop that was active when the cue was set; "
-                    "must be after in_ms and inside the track. Omit or null "
-                    "for a point cue.",
+        "hot cue, the loop that was active when the cue was set; "
+        "must be after in_ms and inside the track. Omit or null "
+        "for a point cue.",
     )
     comment: str | None = None
     color_table_index: int | None = Field(None, ge=0)
@@ -146,9 +154,7 @@ def _mutation_response(result: dict[str, Any], response: Response) -> HotCueMuta
 
 
 def _raise_store_error(exc: cue_store.CueStoreError) -> NoReturn:
-    headers = (
-        {"ETag": exc.current_revision} if exc.current_revision is not None else None
-    )
+    headers = {"ETag": exc.current_revision} if exc.current_revision is not None else None
     raise HTTPException(status_code=exc.status, detail=exc.detail(), headers=headers) from exc
 
 
@@ -205,18 +211,18 @@ def _write_op(
     conn = state_db.open_rw(_state_db_path(request))
     try:
         with StateWriter(conn, actor="webui") as writer, writer.transaction():
-                state = cue_store.load(conn, stable_id, _vendor_cues(content))
+            state = cue_store.load(conn, stable_id, _vendor_cues(content))
 
-                def write(blob: dict[str, Any]) -> None:
-                    writer.set_field(
-                        stable_id,
-                        cue_store.CUE_FIELD,
-                        blob,
-                        source=cue_store.OWN_SOURCE,
-                        modified_at=canonical_now(),
-                    )
+            def write(blob: dict[str, Any]) -> None:
+                writer.set_field(
+                    stable_id,
+                    cue_store.CUE_FIELD,
+                    blob,
+                    source=cue_store.OWN_SOURCE,
+                    modified_at=canonical_now(),
+                )
 
-                result = op(conn, state, content, write)
+            result = op(conn, state, content, write)
     except cue_store.CueStoreError as exc:
         if conn.in_transaction:
             conn.rollback()
@@ -229,6 +235,14 @@ def _write_op(
         conn.close()
     publish("library.changed", {"kind": "hot_cues", "ids": [stable_id]})
     return result
+
+
+def _prerender_track_clips(request: Request, stable_id: str) -> None:
+    """Warm the track's sampler clips on disk (EDGESAMP pre-render); runs after the save's response."""
+    # Deferred: sampler_clips imports the catalogue, whose import chain reaches this module.
+    from ..sampler_clips import prerender_track_clips
+
+    prerender_track_clips(request, stable_id)
 
 
 @router.get("/{stable_id}/hot-cues", response_model=list[HotCueSlotOut])
@@ -262,6 +276,7 @@ def save_hot_cue(
     body: HotCueSaveIn,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     if_match: str = Depends(_require_if_match),
     _backend: StateBackend = Depends(get_write_state),  # noqa: B008  # FastAPI DI
 ) -> HotCueMutationOut:
@@ -280,6 +295,8 @@ def save_hot_cue(
             write=write,
         ),
     )
+    if body.out_ms is not None:  # a loop hot cue is a sampler slot: warm its clip on disk after the response
+        background_tasks.add_task(_prerender_track_clips, request, stable_id)
     return _mutation_response(result, response)
 
 
@@ -364,6 +381,14 @@ class ActiveLoopIn(BaseModel):
     active: StrictBool
 
 
+class MemoryCueAddIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    in_ms: StrictInt = Field(ge=0, description="Memory cue position in ms, already quantized by the caller.")
+    out_ms: StrictInt | None = Field(
+        None, description="Loop end in ms: set it to store a memory loop; omit or null for a point cue."
+    )
+
+
 @router.get("/{stable_id}/memory-cues", response_model=MemoryCuesOut)
 def list_memory_cues(
     stable_id: str,
@@ -406,6 +431,138 @@ def set_active_memory_loop(
     )
     response.headers["ETag"] = result["revision"]
     return MemoryCuesOut(**result)
+
+
+@router.post(
+    "/{stable_id}/memory-cues",
+    response_model=MemoryCuesOut,
+    responses=_MUTATION_RESPONSES,
+    openapi_extra={"parameters": [_IF_MATCH_OPENAPI_PARAMETER]},
+)
+def add_memory_cue(
+    stable_id: str,
+    body: MemoryCueAddIn,
+    request: Request,
+    response: Response,
+    if_match: str = Depends(_require_if_match),
+    _backend: StateBackend = Depends(get_write_state),  # noqa: B008  # FastAPI DI
+) -> MemoryCuesOut:
+    """CUES-15649: rekordbox MEMORY, a memory cue (or loop) at the given position."""
+    result = _write_op(
+        request,
+        stable_id,
+        lambda conn, state, content, write: cue_store.add_memory_cue(
+            state,
+            body.in_ms,
+            out_ms=body.out_ms,
+            expected_revision=if_match,
+            duration_ms=_duration_ms(conn, stable_id, content),
+            write=write,
+        ),
+    )
+    response.headers["ETag"] = result["revision"]
+    return MemoryCuesOut(**result)
+
+
+@router.delete(
+    "/{stable_id}/memory-cues/{in_ms}",
+    response_model=MemoryCuesOut,
+    responses={**_MUTATION_RESPONSES, 404: {"description": "No memory cue starts at in_ms"}},
+    openapi_extra={"parameters": [_IF_MATCH_OPENAPI_PARAMETER]},
+)
+def delete_memory_cue(
+    stable_id: str,
+    in_ms: Annotated[int, Path(ge=0)],
+    request: Request,
+    response: Response,
+    if_match: str = Depends(_require_if_match),
+    _backend: StateBackend = Depends(get_write_state),  # noqa: B008  # FastAPI DI
+) -> MemoryCuesOut:
+    """CUES-15649: rekordbox DELETE, the memory cue or loop that starts at ``in_ms``."""
+    result = _write_op(
+        request,
+        stable_id,
+        lambda _conn, state, _content, write: cue_store.delete_memory_cue(
+            state, in_ms, expected_revision=if_match, write=write
+        ),
+    )
+    response.headers["ETag"] = result["revision"]
+    return MemoryCuesOut(**result)
+
+
+# ---------- convert hot cue <-> memory cue (CUES-16920) ----------------------
+
+
+class CueConvertOut(BaseModel):
+    """A convert's result: the cue in its new kind and both scopes' revisions after the write."""
+
+    slot: HotCueSlot
+    cue: AnlzCueOut | MemoryCueOut
+    revision: str = Field(description="Slot revision after the write")
+    memory_revision: str = Field(description="Memory cue revision after the write")
+    reversal: HotCueReversalOut
+
+
+class MemoryCueToHotCueIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slot: HotCueSlot
+    replace: StrictBool = Field(False, description="Overwrite a hot cue already in the slot")
+
+
+@router.post(
+    "/{stable_id}/hot-cues/{slot}/to-memory",
+    response_model=CueConvertOut,
+    responses={**_MUTATION_RESPONSES, 404: {"description": "The slot holds no hot cue"}},
+    openapi_extra={"parameters": [_IF_MATCH_OPENAPI_PARAMETER]},
+)
+def hot_cue_to_memory(
+    stable_id: str,
+    slot: HotCueSlot,
+    request: Request,
+    response: Response,
+    if_match: str = Depends(_require_if_match),
+    _backend: StateBackend = Depends(get_write_state),  # noqa: B008  # FastAPI DI
+) -> CueConvertOut:
+    """CUES-16920: rekordbox cue list convert, the slot's hot cue to a memory cue (If-Match: slot revision)."""
+    result = _write_op(
+        request,
+        stable_id,
+        lambda _conn, state, _content, write: cue_store.hot_cue_to_memory(
+            state, slot, expected_revision=if_match, write=write
+        ),
+    )
+    response.headers["ETag"] = result["revision"]
+    return CueConvertOut(**result)
+
+
+@router.post(
+    "/{stable_id}/memory-cues/{in_ms}/to-hot-cue",
+    response_model=CueConvertOut,
+    responses={**_MUTATION_RESPONSES, 404: {"description": "No memory cue starts at in_ms"}},
+    openapi_extra={"parameters": [_IF_MATCH_OPENAPI_PARAMETER]},
+)
+def memory_cue_to_hot_cue(
+    stable_id: str,
+    in_ms: Annotated[int, Path(ge=0)],
+    body: MemoryCueToHotCueIn,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    if_match: str = Depends(_require_if_match),
+    _backend: StateBackend = Depends(get_write_state),  # noqa: B008  # FastAPI DI
+) -> CueConvertOut:
+    """CUES-16920: the memory cue at ``in_ms`` into hot cue ``slot`` (If-Match: memory revision)."""
+    result = _write_op(
+        request,
+        stable_id,
+        lambda _conn, state, _content, write: cue_store.memory_cue_to_hot_cue(
+            state, in_ms, body.slot, replace_existing=body.replace, expected_revision=if_match, write=write
+        ),
+    )
+    if result["cue"]["out_ms"] is not None:  # a loop hot cue is a sampler slot: warm its clip on disk
+        background_tasks.add_task(_prerender_track_clips, request, stable_id)
+    response.headers["ETag"] = result["memory_revision"]
+    return CueConvertOut(**result)
 
 
 # ---------- niche labels (parent #345, issue #11190) ------------------------
@@ -504,13 +661,13 @@ def put_niche_region(
 ) -> NicheLabelsOut:
     _ = _backend.get_track(stable_id)
     if body.end_s <= body.start_s:
-        raise HTTPException(status_code=422, detail={"code": "invalid_region", "message": "end_s must be after start_s"})
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_region", "message": "end_s must be after start_s"}
+        )
 
     def mutate(state: dict[str, Any], _suggestions: list[dict[str, Any]]) -> dict[str, Any]:
         try:
-            return _niche_intel.record_user_region(
-                state, start_s=body.start_s, end_s=body.end_s, label=body.label
-            )
+            return _niche_intel.record_user_region(state, start_s=body.start_s, end_s=body.end_s, label=body.label)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "invalid_region", "message": str(exc)}) from exc
 
@@ -532,10 +689,7 @@ def put_niche_suggestion_verdict(
     data_dir = get_library_data_dir(request)
     conn = state_db.open_ro(_state_db_path(request))
     try:
-        known = {
-            row["suggestion_id"]
-            for row in _niche_intel.suggestions_for_track(data_dir, stable_id)
-        }
+        known = {row["suggestion_id"] for row in _niche_intel.suggestions_for_track(data_dir, stable_id)}
     finally:
         conn.close()
     if suggestion_id not in known:

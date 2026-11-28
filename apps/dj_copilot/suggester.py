@@ -9,7 +9,7 @@ The optional ``explain=True`` path is synchronous in Phase 13: it calls
 the deterministic explainer inline. Missing key, BPM or energy terms are
 named in ``unscored``, not neutralised. The documented event-bus contract
 (``ai.explain_requested`` / ``ai.explain_response``) is shipped in
-``(private path)`` for Phase 14 / Phase 17 consumers.
+``private-path-redacted`` for Phase 14 / Phase 17 consumers.
 """
 
 from __future__ import annotations

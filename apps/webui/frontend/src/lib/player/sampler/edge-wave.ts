@@ -1,5 +1,5 @@
 /**
- * Edge wave geometry and arming for the edge sampler ((private path) 7.1, 7.4).
+ * Edge wave geometry and arming for the edge sampler (private-path-redacted 7.1, 7.4).
  * Pure: no DOM, no clock reads except through arguments.
  */
 
@@ -11,6 +11,11 @@ export const HEAD_OPEN_W = 476;
 export const HEAD_H = 132;
 /** Empty slots grow along the same Gaussian, capped here (mock `tabTarget`). */
 export const EMPTY_POP_W = 300;
+/**
+ * A sounding tab on a resting edge shows only its waveform strip and its pencil, this wide (items
+ * 1+2, Mon 16 Nov; pencil EDGESAMP-16448b, Thu 19 Nov). At least CLICK_MIN_W, so the pencil clicks.
+ */
+export const HELD_STRIP_W = 150;
 /** A tab click counts only from this width (EDGESAMP-11872g). */
 export const CLICK_MIN_W = 150;
 /** ...and only this long after the edge woke (EDGESAMP-11872g). */
@@ -52,8 +57,10 @@ export interface TabWidthInput {
 	/** pointer y minus tab centre y, px */
 	dy: number;
 	tabH: number;
-	/** pinned, armed, playing, previewing, or being edited */
+	/** pinned or being edited: the full card stays popped */
 	held: boolean;
+	/** sounding (armed, playing, previewing): full card while awake, waveform strip at rest; omitted = false */
+	strip?: boolean;
 	/** slot has a sample (empty slots rest hidden until awake) */
 	filled: boolean;
 	/** 0..1 flip stagger progress (1 = settled), see flipRamp */
@@ -66,17 +73,29 @@ export interface TabWidthInput {
 	editingOther?: boolean;
 }
 
+/** Tabs within this many tab heights of the pointer show on an awake edge; the next tab fades (item 11, Wed 18 Nov). */
+export const NEAR_TABS = 2;
+
+/** How shown a tab is on an awake edge by its distance from the pointer: 1 within NEAR_TABS, 0 one tab beyond, linear between. */
+export function proximityShown(dy: number, tabH: number): number {
+	return clamp01(NEAR_TABS + 1 - Math.abs(dy) / tabH);
+}
+
 export function tabTargetWidth(t: TabWidthInput, p: WaveParams): number {
 	if (!t.filled && !t.awake) return 0;
 	const base = t.awake ? AWAKE_W : REST_W;
+	if (!t.awake && t.strip === true && t.held !== true) return HELD_STRIP_W;
 	if (t.matches === false) return base;
-	if (t.held && t.filled) return p.pop;
+	if (t.filled && t.held) return p.pop;
+	const shown = t.awake ? proximityShown(t.dy, t.tabH) : 0;
+	if (t.filled && t.strip === true) return HELD_STRIP_W + (p.pop - HELD_STRIP_W) * shown;
 	if (t.editingOther) return base;
 	if (t.searchOpen) return t.filled ? p.pop : EMPTY_POP_W;
 	if (!t.awake) return base;
 	const peak = t.filled ? p.pop : EMPTY_POP_W;
 	const k = t.dy / (p.spread * t.tabH);
-	return base + (peak - base) * Math.exp(-k * k) * t.ramp;
+	const near = base + (peak - base) * Math.exp(-k * k) * t.ramp;
+	return REST_W + (near - REST_W) * shown;
 }
 
 /** Flip stagger progress of tab `index`: new sets pop top to bottom (mock 18 ms per tab, 140 ms ramp). */
@@ -132,10 +151,13 @@ export interface WakeInput {
 	/** false after a press or edge-origin drag until the pointer leaves the zone */
 	armed: boolean;
 	dwellMs: number;
+	/** the reveal mode lets the pointer wake an edge now (sampler-reveal.ts); omitted = true (hover) */
+	revealOpen?: boolean;
 }
 
 export function shouldWake(w: WakeInput, p: WaveParams): boolean {
 	if (!w.enabled || w.fromEdgePx > ZONE_PX) return false;
+	if (!w.appDrag && w.revealOpen === false) return false;
 	if (!w.armed && !w.appDrag) return false;
 	if (!w.appDrag && w.buttonsHeld) return false;
 	return w.dwellMs >= p.delay;
@@ -201,6 +223,8 @@ export interface EdgeMotionInput {
 	t: number;
 	appDrag: boolean;
 	held: readonly boolean[];
+	/** per tab: sounding (engine phase not free); omitted = none */
+	strip?: readonly boolean[];
 	filled: readonly boolean[];
 	/** per tab: false when this edge's query or filters hide it; omitted = every tab matches */
 	matches?: readonly boolean[];
@@ -210,6 +234,8 @@ export interface EdgeMotionInput {
 	searchOpen?: boolean;
 	/** keep an awake edge open wherever the pointer is (search box focused); omitted = false */
 	hold?: boolean;
+	/** the pointer may wake or keep the edge awake (reveal key held, or hover mode); omitted = true */
+	revealOpen?: boolean;
 	params: WaveParams;
 	reduceMotion: boolean;
 	dtMs: number;
@@ -245,12 +271,20 @@ export function createEdgeMotion(tabCount: number): EdgeMotionResult {
 /** Advance one edge for a single frame. Independent per edge (EDGESAMP-11954). */
 export function stepEdgeMotion(m: EdgeMotionResult, frame: EdgeMotionInput): void {
 	let busy = frame.appDrag;
-	const anyHeldVisible = frame.held.some((h, i) => h && frame.filled[i]);
 	const fe = frame.fromEdgePx;
 	const inZone = fe <= ZONE_PX;
 
+	// Hold mode with the key up: no dwell is counted, so a pointer resting at the edge spins no frames.
+	const pointerMayWake = frame.revealOpen !== false || frame.appDrag;
+
 	if (!m.awake) {
-		if (frame.enabled && frame.inWindow && frame.pointerY >= frame.top && inZone) {
+		if (
+			frame.enabled &&
+			frame.inWindow &&
+			frame.pointerY >= frame.top &&
+			inZone &&
+			pointerMayWake
+		) {
 			if (m.enterT === 0) m.enterT = frame.t;
 			const dwellMs = m.enterT > 0 ? frame.t - m.enterT : 0;
 			if (
@@ -261,7 +295,8 @@ export function stepEdgeMotion(m: EdgeMotionResult, frame: EdgeMotionInput): voi
 						buttonsHeld: frame.buttons !== 0,
 						appDrag: frame.appDrag,
 						armed: frame.armed,
-						dwellMs
+						dwellMs,
+						revealOpen: frame.revealOpen !== false
 					},
 					frame.params
 				)
@@ -285,7 +320,7 @@ export function stepEdgeMotion(m: EdgeMotionResult, frame: EdgeMotionInput): voi
 		);
 		if (frame.hold === true) {
 			m.leaveT = 0;
-		} else if (!frame.inWindow || fe > reach || !frame.enabled) {
+		} else if (!frame.inWindow || fe > reach || !frame.enabled || !pointerMayWake) {
 			if (m.leaveT === 0) m.leaveT = frame.t;
 			if (frame.t - m.leaveT > LEAVE_MS) {
 				m.awake = false;
@@ -297,7 +332,9 @@ export function stepEdgeMotion(m: EdgeMotionResult, frame: EdgeMotionInput): voi
 		}
 	}
 
-	const visualAwake = m.awake || anyHeldVisible;
+	// Only the pointer, keyboard or a hold engage an edge; a held or sounding tab never wakes the
+	// whole edge, so it neither opens the top tab nor follows the shared pointer y (items 1+2).
+	const visualAwake = m.awake;
 	if (m.enterT !== 0) busy = true;
 	if (m.leaveT !== 0) busy = true;
 
@@ -315,6 +352,7 @@ export function stepEdgeMotion(m: EdgeMotionResult, frame: EdgeMotionInput): voi
 				dy: cy,
 				tabH: frame.tabH,
 				held: frame.held[i] ?? false,
+				strip: frame.strip?.[i] ?? false,
 				filled: frame.filled[i] ?? false,
 				ramp,
 				searchOpen: visualAwake && frame.searchOpen === true,

@@ -180,7 +180,7 @@
 		<p class="muted small">
 			Audio for this track could not be played ({audioReason ?? 'reason not recorded'}), so the
 			words cannot be followed. The timings below are still the aligner's output. This is the
-			library relink problem, not a lyrics one - see (private path).
+			library relink problem, not a lyrics one - see private-path-redacted.
 		</p>
 	{/if}
 

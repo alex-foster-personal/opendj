@@ -120,7 +120,7 @@ MANIFEST: str = "manifest.json"
 # enough that a leaked URL is near-worthless.
 URL_TTL_SECONDS: int = 3600
 UPLOAD_PARALLELISM: int = 8
-JOURNAL: Path = REPO_ROOT / "(private path)"
+JOURNAL: Path = REPO_ROOT / "private-path-redacted"
 # Windows CreateProcess (bifrost2's OpenSSH/MSYS2 shell, see scripts/b2store.py)
 # has a practical argv limit around 8191 chars; the default all-preset run
 # feeds ~895 paths into one sha256sum command, which can exceed it before

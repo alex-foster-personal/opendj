@@ -9,11 +9,11 @@ Merges sqlite introspection (``sqlite_master``, ``PRAGMA table_info``,
 :mod:`apps.database.column_docs`, so the generated file cannot silently omit
 a column's meaning: a live column with no curated description makes the
 whole run fail (:class:`MissingColumnDocsError`), rather than quietly
-generating an incomplete file. That is the drift guard (private path)
+generating an incomplete file. That is the drift guard private-path-redacted
 spec.md D3 asks for.
 
 This is the SECOND half of the two-file AGENTS.md pattern
-((private path) section 2, D3). The FIRST half is
+(private-path-redacted section 2, D3). The FIRST half is
 ``apps/database/AGENTS.md`` -- authored, git-tracked prose, including the
 verbatim founding brief. This module produces the copy that travels with a
 specific machine's live DB file and is regenerated whenever migrations run,
@@ -105,7 +105,7 @@ def agents_md_cache_marker(
     script). The app's own ``SCHEMA_VERSION`` constant only advances on a
     migration and would miss all of those, silently caching a stale
     AGENTS.md past the drift guard's whole purpose
-    (:class:`MissingColumnDocsError`, (private path) D3). It costs
+    (:class:`MissingColumnDocsError`, private-path-redacted D3). It costs
     one pragma read, not a walk of ``sqlite_master``, so the cache still
     pays for itself against the introspect-and-render cost this exists to
     skip.

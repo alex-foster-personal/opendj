@@ -7,6 +7,8 @@ export { libraryEditShortcut } from './library-edit-shortcut';
 export const loadTrackClipboard = () => import('./track-clipboard');
 // The delete/drop confirm dialog loads on first use, for the same reason.
 export const loadBrowserConfirmDialog = () => import('./BrowserConfirmDialog.svelte');
+/** PLNAME-16491: the in-theme name prompt for Save as playlist (window.prompt is dead in Electron). */
+export const loadNamePromptDialog = () => import('./NamePromptDialog.svelte');
 export { enqueueLibraryJobsBatched } from '$lib/rb/api-library-jobs';
 export { libraryJobsStore } from '$lib/rb/library-jobs-store.svelte';
 export { default as LibraryJobsChrome } from '../library-jobs/LibraryJobsChrome.svelte';
@@ -14,6 +16,7 @@ export { anyDeckPlaying, createPlayingGate } from '$lib/rb/playing-gate';
 // LIBTREE-01/02: the tree order rules (pure).
 export {
 	compareTreeOrder,
+	withFolderSeq,
 	createLatestRead,
 	createTreeOrderWriter,
 	movePlaylistInOrder,
@@ -85,7 +88,7 @@ export { ensureAudioPrefetch } from '$lib/rb/audio-prefetch-cache.svelte';
 export { clearSelection, pruneSelection, selectAllRows } from './pane-row-selection';
 export { fetchAllPages } from './virtual-window';
 // prettier-ignore
-export { libraryAudioLoadRefusal, rowFromIndexWire, rowFromListWire, rowFromPlaylistWire } from './browser-row-wire';
+export { carryPaintedRowAssets, libraryAudioLoadRefusal, rowFromIndexWire, rowFromListWire, rowFromPlaylistWire } from './browser-row-wire';
 export { applySettledAvailability } from './browser-row-wire';
 export { isTransientListingBusy, startPendingSettle } from './pending-availability-settle';
 export { default as PlaylistSetTabs } from './PlaylistSetTabs.svelte';
@@ -140,3 +143,11 @@ export { openUsbExport } from '$lib/rb/usb-export.svelte';
 export { default as UsbExportScreenLoader } from '../UsbExportScreenLoader.svelte';
 // The filter labels shared with the Cmd K bar (CMDK-05).
 export { LIBRARY_FILTER_LABELS } from '$lib/rb/library-filter-labels';
+
+export { fetchHistorySession } from '$lib/history/history-api';
+export {
+	historySessionAddress,
+	historySessionId,
+	historySessionLabel,
+	historySessionNode
+} from '$lib/history/history-session-pane';

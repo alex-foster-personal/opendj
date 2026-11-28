@@ -2,7 +2,7 @@
 
 The grid judged is the one the deck plays for v1: rekordbox's PQTZ, read with
 pyrekordbox from the track's ANLZ `.DAT` (decided in
-`(private path)`: decks stay on rekordbox's
+`private-path-redacted`: decks stay on rekordbox's
 grid for v1). A track with no rekordbox analysis has no grid to judge and is
 `unknown`, never `ok`.
 
@@ -60,7 +60,7 @@ from apps.analysis_beatgrid.grid_quality import (
 from apps.analysis_beatgrid.tempo_stability import TempoStability, tempo_stability
 from apps.shared.events import publish
 from apps.shared.platform_paths import AssetResolver
-from apps.webui.server import grid_quality_store, library_playable
+from apps.webui.server import boot_grace, grid_quality_store, library_playable
 from apps.webui.server.grid_quality_store import StoredGridQuality, StoredTempoStability
 from apps.webui.server.rb_vendor_pkg.track_rows import bulk_rb_meta
 from apps.webui.server.scan_runner import ScanRunner as SharedScanRunner
@@ -310,6 +310,7 @@ class ScanRunner(SharedScanRunner[ScanResult]):
         *,
         thread_name: str = SCAN_THREAD_NAME,
         label: str = "grid-quality",
+        grace: boot_grace.BootGrace = boot_grace.NO_GRACE,
     ) -> None:
         # The audio-fit scan (GRIDFIT-02) reuses this runner with its own scan.
         self._scan_fn = scan_fn or scan_library
@@ -319,6 +320,7 @@ class ScanRunner(SharedScanRunner[ScanResult]):
             on_busy="wait",
             extra_status=lambda _running, _stop, extra: {"running_scope": extra},
             on_result=_publish_grid_result,
+            grace=grace,
         )
 
     def start(self, scope: ScanScope) -> dict[str, Any]:
@@ -345,7 +347,7 @@ def runner_for(app_state: Any) -> ScanRunner:
     with _RUNNER_GUARD:
         runner = getattr(app_state, "grid_quality_runner", None)
         if runner is None:
-            runner = ScanRunner()
+            runner = ScanRunner(grace=boot_grace.for_state(app_state))
             app_state.grid_quality_runner = runner
         return runner
 

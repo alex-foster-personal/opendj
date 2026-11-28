@@ -52,6 +52,8 @@ def _own_beatgrid_record(stable_id: str) -> AnalysisRecord:
         "first_downbeat_s": 0.0,
         "tempo_changes": [],
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
     }
     return AnalysisRecord(
         stable_id=stable_id,

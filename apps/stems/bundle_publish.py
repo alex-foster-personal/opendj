@@ -74,9 +74,7 @@ PRESETS: dict[str, Preset] = {
 def resolve_preset(name: str) -> Preset:
     """The preset ``name``, refusing one the farm image has no weights for."""
     if name not in PRESETS:
-        raise SystemExit(
-            f"error: unknown preset {name!r}; known: {', '.join(sorted(PRESETS))}"
-        )
+        raise SystemExit(f"error: unknown preset {name!r}; known: {', '.join(sorted(PRESETS))}")
     preset = PRESETS[name]
     if preset.model not in BAKED_MODELS:
         raise SystemExit(
@@ -181,10 +179,7 @@ def separate_track_args(
         stem_codec,
     )
     if len(args) != len(SEPARATE_TRACK_PARAMS):
-        raise RuntimeError(
-            f"separate_track takes {len(SEPARATE_TRACK_PARAMS)} arguments, "
-            f"built {len(args)}"
-        )
+        raise RuntimeError(f"separate_track takes {len(SEPARATE_TRACK_PARAMS)} arguments, built {len(args)}")
     return args
 
 
@@ -194,7 +189,13 @@ def stem_manifest(
     result: dict[str, Any],
     preset_stamp: dict[str, Any],
 ) -> dict[str, Any]:
-    """Bundle manifest, schema 3; byte-for-byte the farm's ``_stem_manifest``."""
+    """Build the schema-v3 base manifest; publication stamps measured quality.
+
+    The base constructor remains pure so the farm mirror and relay path can
+    build it without opening files. The local publication boundary measures
+    the source and final parts and adds the additive ``source.quality`` and
+    ``stem_quality`` blocks before the bundle is swapped into place.
+    """
     return {
         "schema_version": STEM_BUNDLE_SCHEMA,
         "stable_id": stable_id,
@@ -292,16 +293,15 @@ def publish_stems_local(
     up in ``scan_bundles()`` against the cloud index (STEM-75); any other
     file in the directory is carried over.
 
-    ``requested_codec`` is the codec the caller asked the separator for
-    (``by-source`` or a codec by name). It has no default: FLAC or WAV parts
-    publish only when asked for by name. The staged parts are measured from
-    their own bytes at the end of staging and a set that breaks STEM-8231
-    raises StemQualityError before the lock and the swap, so the store keeps
-    what it held (#9664); nothing between that check and the rename touches
-    the part bytes, and the measuring stays out of the lock-held window.
+    ``requested_codec`` records the separator request. It cannot exempt a
+    canonical-store generation from the shared byte-derived quality guard.
+    Every part must be MP3 CBR within source ceilings, regardless of the
+    request or incoming size_policy. Admission measures the final staged
+    bytes under the writer lock and stamps schema-v3 quality evidence.
     """
     from apps.stems.bundle_lock import publish_bundle
 
+    _ = requested_codec  # Compatibility input; byte-derived admission decides compliance.
     started = time.perf_counter()
     bundle = data_dir / "state" / "stems" / stable_id
     manifest_doc = stem_manifest(stable_id, str(audio_path), result, preset.stamp())
@@ -314,7 +314,6 @@ def publish_stems_local(
             part_path = staging / f"{part}.{ext}"
             part_path.write_bytes(result["stems"][part])
             written += part_path.stat().st_size
-        refuse_breaking_stem_set(staging, ext, audio_path, result, requested_codec=requested_codec)
         (staging / "manifest.json").write_text(
             json.dumps(manifest_doc, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
@@ -325,7 +324,7 @@ def publish_stems_local(
         # does the old manifest; any other top-level file is carried over.
         return entry.name == "manifest.json" or (entry.is_file() and entry.stem in STEM_PARTS)
 
-    publish_bundle(bundle, write, replaced)
+    publish_bundle(bundle, write, replaced, source_path=audio_path)
     return written, time.perf_counter() - started
 
 

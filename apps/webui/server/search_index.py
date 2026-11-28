@@ -2,12 +2,18 @@
 
 Constraint: never mutate state.db's own schema. The index lives in a
 separate sqlite file next to the source DB (``ensure_index`` derives the
-name), rebuilt lazily whenever SQLite's source state changes. The freshness
-token covers both ``state.db`` and its active ``state.db-wal`` sidecar, so
-committed WAL writes are visible before a checkpoint updates the main file.
-Every call performs only cheap file metadata reads; a full re-ingest happens
-only when that source state changed (or the index does not exist yet, or its
-schema version is stale).
+name), rebuilt lazily whenever the indexed content changes. The freshness
+label has two parts. The file part covers ``state.db`` and its active
+``state.db-wal`` sidecar, so committed WAL writes are noticed before a
+checkpoint updates the main file; an unchanged file part costs only file
+metadata reads. The content part is only read when the file part moved: the
+``sync_write_tokens`` of the tables the index reads (re-randomised by trigger
+on every insert, update and delete), an in-SQL digest of the genre tables that
+carry no token, and the rekordbox database's file metadata. A write elsewhere
+in state.db (analysis, jobs, play history) then only relabels the index; a
+full re-ingest happens only when indexed content changed (or the index does
+not exist yet, or its schema version is stale, or the library predates the
+write tokens).
 
 Metadata FTS5 lives here only; audio-reference, free-text and hybrid semantic
 retrieval are separate HTTP routes via ``semantic_search.py`` (issue #11247).
@@ -27,6 +33,7 @@ query syntax.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -39,9 +46,24 @@ from apps.genre_infer import library_tags
 from apps.shared.state.db import DEFAULT_BUSY_TIMEOUT_S, is_sqlite_busy
 from apps.webui.soft_deletes import has_soft_deletes
 
-_SCHEMA_VERSION = 6
+_SCHEMA_VERSION = 7
 _EAV_FIELDS: tuple[str, ...] = ("comments", "notes", "tags", "label")
 _SOURCE_READ_ATTEMPTS = 3
+# Tables ``_read_source`` reads that carry a write token (schema v21+).
+_TOKENED_SOURCE_TABLES: tuple[str, ...] = ("track_fields", "track_user_value", "track_vendor_ids", "tracks")
+# Tables ``_read_source`` reads with no write token: digested whole, in SQL.
+_UNTOKENED_SOURCE_DIGEST_SQL: dict[str, str] = {
+    "genre_findings": (
+        "SELECT group_concat(r, char(30)) FROM (SELECT quote(stable_id) || quote(provider) "
+        "|| quote(status) || quote(genre) || quote(confidence) || quote(reason) "
+        "|| quote(evidence_json) || quote(model) || quote(version) || quote(request_digest) "
+        "|| quote(cost_usd) || quote(created_at) AS r FROM genre_findings ORDER BY stable_id, provider)"
+    ),
+    "genre_config": (
+        "SELECT group_concat(r, char(30)) FROM (SELECT quote(key) || quote(value_json) AS r "
+        "FROM genre_config ORDER BY key)"
+    ),
+}
 
 
 class SearchIndexUnavailable(RuntimeError):
@@ -119,6 +141,49 @@ def _source_fingerprint(state_db_path: Path) -> str:
     )
 
 
+def _content_fingerprint(state_db_path: Path) -> str | None:
+    """Exact change marker for everything ``_read_source`` reads; None if state.db has no write tokens."""
+    conn = sqlite3.connect(f"file:{state_db_path}?mode=ro", uri=True)
+    try:
+        conn.execute("BEGIN")
+        tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "sync_write_tokens" not in tables:
+            return None
+        placeholders = ",".join("?" * len(_TOKENED_SOURCE_TABLES))
+        tokens = conn.execute(
+            f"SELECT table_name, token FROM sync_write_tokens WHERE table_name IN ({placeholders}) "
+            "ORDER BY table_name",
+            _TOKENED_SOURCE_TABLES,
+        ).fetchall()
+        if len(tokens) != len(_TOKENED_SOURCE_TABLES):
+            return None
+        digest = hashlib.blake2b(repr(tokens).encode(), digest_size=16)
+        for table, sql in _UNTOKENED_SOURCE_DIGEST_SQL.items():
+            value = conn.execute(sql).fetchone()[0] if table in tables else None
+            digest.update(repr((table, value)).encode())
+    finally:
+        conn.close()
+    digest.update(repr(_file_fingerprint(rb_config.MASTER_PLAIN_DB)).encode())
+    return digest.hexdigest()
+
+
+def _source_label(file_fingerprint: str, content_fingerprint: str | None) -> str:
+    return json.dumps({"file": file_fingerprint, "content": content_fingerprint}, separators=(",", ":"))
+
+
+def _label_parts(meta: tuple[int, str] | None) -> tuple[str | None, str | None]:
+    """(file, content) parts of a current-schema label; (None, None) when stale or unreadable."""
+    if meta is None or meta[0] != _SCHEMA_VERSION:
+        return None, None
+    try:
+        label = json.loads(meta[1])
+    except json.JSONDecodeError:
+        return None, None
+    if not isinstance(label, dict):
+        return None, None
+    return label.get("file"), label.get("content")
+
+
 def _file_fingerprint(path: Path) -> tuple[int, int, int, int] | None:
     try:
         stat = path.stat()
@@ -191,14 +256,8 @@ def _read_source(
             tracks_sql = "SELECT stable_id, title, artists_json, album FROM tracks"
         tracks = state.execute(tracks_sql).fetchall()
         stable_ids = [str(row["stable_id"]) for row in tracks]
-        eav: dict[str, dict[str, str]] = {}
-        placeholders = ",".join("?" * len(_EAV_FIELDS))
-        for row in state.execute(
-            f"SELECT stable_id, field_name, value_json FROM track_fields "
-            f"WHERE field_name IN ({placeholders})",
-            _EAV_FIELDS,
-        ):
-            eav.setdefault(row["stable_id"], {})[row["field_name"]] = row["value_json"]
+        effective = _has_view(state, "track_effective")
+        eav = _read_eav(state, effective)
         if modern_schema:
             row_genres = genre_display.read_for_rows(state, stable_ids)
             genre_fields = library_tags.field_genres(state, stable_ids)
@@ -219,9 +278,43 @@ def _read_source(
                 "SELECT stable_id, value_json FROM track_fields WHERE field_name = 'genre'"
             ):
                 eav.setdefault(row["stable_id"], {})["genre"] = row["value_json"]
+        if effective:
+            _overlay_user_values(state, eav)
     finally:
         state.close()
     return tracks, eav
+
+
+def _read_eav(state: sqlite3.Connection, effective: bool) -> dict[str, dict[str, str]]:
+    """The EAV text fields: through track_effective (issue #7880), whose user
+    value comes first, or track_fields on a pre-v33 state.db with no view."""
+    placeholders = ",".join("?" * len(_EAV_FIELDS))
+    source = "track_effective" if effective else "track_fields"
+    eav: dict[str, dict[str, str]] = {}
+    for row in state.execute(
+        f"SELECT stable_id, field_name, value_json FROM {source} WHERE field_name IN ({placeholders})",
+        _EAV_FIELDS,
+    ):
+        eav.setdefault(row["stable_id"], {})[row["field_name"]] = row["value_json"]
+    return eav
+
+
+def _overlay_user_values(state: sqlite3.Connection, eav: dict[str, dict[str, str]]) -> None:
+    """Put the user's own title, artist and genre over the stored ones."""
+    for row in state.execute(
+        "SELECT stable_id, field_name, value_json FROM track_effective "
+        "WHERE origin = 'user' AND field_name IN ('title', 'artist', 'genre')"
+    ):
+        value = row["value_json"]
+        eav.setdefault(row["stable_id"], {})[row["field_name"]] = (
+            _eav_text(value) if row["field_name"] == "genre" else value
+        )
+
+
+def _has_view(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = ?", (name,)
+    ).fetchone() is not None
 
 
 def _rebuild(conn: sqlite3.Connection, state_db_path: Path) -> None:
@@ -232,9 +325,10 @@ def _rebuild(conn: sqlite3.Connection, state_db_path: Path) -> None:
     # at worst labelled older than its content and the next search rebuilds.
     # It never labels stale content as current, and it never refuses a search.
     for _ in range(_SOURCE_READ_ATTEMPTS):
-        source_fingerprint = _source_fingerprint(state_db_path)
+        file_fingerprint = _source_fingerprint(state_db_path)
+        source_label = _source_label(file_fingerprint, _content_fingerprint(state_db_path))
         tracks, eav = _read_source(state_db_path)
-        if _source_fingerprint(state_db_path) == source_fingerprint:
+        if _source_fingerprint(state_db_path) == file_fingerprint:
             break
 
     try:
@@ -254,8 +348,8 @@ def _rebuild(conn: sqlite3.Connection, state_db_path: Path) -> None:
         rows = [
             (
                 r["stable_id"],
-                r["title"] or "",
-                _artist_of(r["artists_json"]),
+                _eav_text(eav.get(r["stable_id"], {}).get("title")) or r["title"] or "",
+                _artist_of(eav.get(r["stable_id"], {}).get("artist") or r["artists_json"]),
                 r["album"] or "",
                 _eav_text(eav.get(r["stable_id"], {}).get("genre")),
                 _eav_text(eav.get(r["stable_id"], {}).get("comments")),
@@ -272,7 +366,7 @@ def _rebuild(conn: sqlite3.Connection, state_db_path: Path) -> None:
         )
         conn.execute(
             "INSERT INTO search_meta(id, schema, source_fingerprint) VALUES (1, ?, ?)",
-            (_SCHEMA_VERSION, source_fingerprint),
+            (_SCHEMA_VERSION, source_label),
         )
         conn.commit()
     except Exception:
@@ -291,16 +385,28 @@ def ensure_index(state_db_path: Path, index_db_path: Path | None = None) -> Path
         if not state_db_path.exists():
             raise SearchIndexUnavailable(f"state.db not found at {state_db_path}")
         target = index_db_path or index_path_for(state_db_path)
-        source_fingerprint = _source_fingerprint(state_db_path)
+        file_fingerprint = _source_fingerprint(state_db_path)
         conn = _open_index(target)
-        if _current_meta(conn) == (_SCHEMA_VERSION, source_fingerprint):
+        if _label_parts(_current_meta(conn))[0] == file_fingerprint:
             return target
 
         conn.execute("BEGIN IMMEDIATE")
         try:
-            source_fingerprint = _source_fingerprint(state_db_path)
-            if _current_meta(conn) == (_SCHEMA_VERSION, source_fingerprint):
+            # File part first, content second: a write landing between them
+            # leaves the label's file part older, so the next search re-checks.
+            file_fingerprint = _source_fingerprint(state_db_path)
+            content_fingerprint = _content_fingerprint(state_db_path)
+            stored_file, stored_content = _label_parts(_current_meta(conn))
+            if stored_file == file_fingerprint:
                 conn.rollback()
+                return target
+            if content_fingerprint is not None and stored_content == content_fingerprint:
+                # The file moved but no indexed content did: relabel, no re-ingest.
+                conn.execute(
+                    "UPDATE search_meta SET source_fingerprint = ? WHERE id = 1",
+                    (_source_label(file_fingerprint, content_fingerprint),),
+                )
+                conn.commit()
                 return target
             _rebuild(conn, state_db_path)
         except Exception:

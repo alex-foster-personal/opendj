@@ -1,7 +1,7 @@
 """On-disk UI prefs (confirm skips / theme / sync destinations / settings UI).
 
 GET  /api/v1/ui-prefs
-PUT  /api/v1/ui-prefs  - merge patch into (private path)
+PUT  /api/v1/ui-prefs  - merge patch into private-path-redacted
 POST /api/v1/ui-prefs/library-key-filter - the library key wheel's actions
      (toggle / compatible / reset / set), the HTTP twin of each wheel control
 """
@@ -26,9 +26,9 @@ from pydantic import (
     Field,
     StrictBool,
     StrictFloat,
+    StrictInt,
     StrictStr,
     field_validator,
-    model_serializer,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
@@ -65,6 +65,11 @@ _write_lock = threading.Lock()
 _FILENAME = "ui-prefs.json"
 UiTheme = Literal["dark", "light"]
 PerfTierPref = Literal["auto", "low", "standard", "high"]
+# Settings > Analysis (#10256); mirrors apps.analysis.backends.analysis_prefs, which the producer reads.
+AnalysisBpmRangePref = Literal["70-180", "70-140", "78-156", "85-170", "93-186"]
+AnalysisGridModePref = Literal["auto", "fixed", "dynamic"]
+_DEFAULT_ANALYSIS_BPM_RANGE: AnalysisBpmRangePref = "70-180"
+_DEFAULT_ANALYSIS_GRID_MODE: AnalysisGridModePref = "auto"
 AppPosturePref = Literal["prep", "gig"]
 GigHelperPref = Literal["unset", "off", "on"]
 _DEFAULT_GIG_HELPER: GigHelperPref = "unset"
@@ -84,6 +89,9 @@ _DEFAULT_TECH_WORKING_ANIMATE = True
 _DEFAULT_JOG_RADIAL_WAVEFORM = False
 _DEFAULT_SHOW_AGENT_PINS = True
 _DEFAULT_SHOW_STEMS = False
+# STEMPERF-11755 / issue #10316: deck stem row MUTE vs SOLO click semantics.
+StemRowMode = Literal["mute", "solo"]
+_DEFAULT_STEM_ROW_MODE: StemRowMode = "mute"
 # STEMPERF: main waveform follows the sole audible stem (rekordbox ACTIVE STEM, mimicked).
 _DEFAULT_WAVE_STEM_FOLLOW = False
 # A11Y-11811: Appearance > Reduce motion; OR'd with the OS media query in the browser.
@@ -102,8 +110,11 @@ _DEFAULT_DECK_AUTOCUE = False
 # TOPVIEW-04 / TOPVIEW-06: the PAD toggle and two-deck AutoPlay.
 _DEFAULT_SHOW_PADS = True
 _DEFAULT_AUTO_PLAY_TWO_DECK = False
+# Issue #10095: master output MONO (0.5 L + 0.5 R on both channels); off is today's stereo.
+_DEFAULT_MASTER_MONO = False
 _TOPBAR_BOOL_DEFAULTS: dict[str, bool] = {
     "beat_sync_max": _DEFAULT_BEAT_SYNC_MAX,
+    "master_mono": _DEFAULT_MASTER_MONO,
     "auto_play_enabled": _DEFAULT_AUTO_PLAY_ENABLED,
     "auto_play_enforce_order": _DEFAULT_AUTO_PLAY_ENFORCE_ORDER,
     "auto_play_maximize_reach": _DEFAULT_AUTO_PLAY_MAXIMIZE_REACH,
@@ -115,15 +126,41 @@ _TOPBAR_BOOL_DEFAULTS: dict[str, bool] = {
 # TOPVIEW-01..03: what the /performance wavestack area shows.
 PerfView = Literal["waveform", "list", "phase-scope", "phase-meter"]
 _DEFAULT_PERF_VIEW: PerfView = "waveform"
+# Issue #10098: the master attenuator under the master volume (XDJ-XZ / DJM utility setting).
+MasterAttenuatorDb = Literal[0, -6, -12]
+_DEFAULT_MASTER_ATTENUATOR_DB: MasterAttenuatorDb = 0
+# Issue #10127: the channel EQ corner set; `current` (250 / 1200 / 5000 Hz) is today's voicing.
+EqVoicing = Literal["current", "djm"]
+_DEFAULT_EQ_VOICING: EqVoicing = "current"
+# Issue #10108: the TRIM range, +6 dB (linear in gain) or +9 dB (rekordbox / DJM).
+TrimRangeDb = Literal[6, 9]
+_DEFAULT_TRIM_RANGE_DB: TrimRangeDb = 6
+# Issue #10113: TALK OVER mode and level (DJM / XDJ-XZ utility settings).
+MicTalkoverMode = Literal["normal", "advanced"]
+MicTalkoverLevelDb = Literal[-6, -12, -18, -24]
+_DEFAULT_MIC_TALKOVER_MODE: MicTalkoverMode = "normal"
+_DEFAULT_MIC_TALKOVER_LEVEL_DB: MicTalkoverLevelDb = -18
+# DECKCTL-9768: rekordbox Auto Cue Level; MEMORY (first memory cue, else first beat) is today's AU.
+DeckAutocueLevel = Literal["memory", "-36", "-42", "-48", "-54", "-60", "-66", "-72", "-78"]
+_DEFAULT_DECK_AUTOCUE_LEVEL: DeckAutocueLevel = "memory"
 # SETSTUB-02: the Quantize state a deck starts with when the page opens or the
 # deck is ejected ("Quantize on new decks"). Default on, the value every deck
 # was hardcoded to before this pref existed.
 _DEFAULT_DECK_DEFAULT_QUANTIZE = True
 # DECKCTL-10421: Needle Lock, a playing deck's overview strip ignores clicks (rekordbox). Default off.
 _DEFAULT_DECK_NEEDLE_LOCK = False
+# DECKCTL-9769: Hot Cue Auto Load, a loaded track's stored hot cues fill its pads (rekordbox). Default on.
+_DEFAULT_HOT_CUE_AUTO_LOAD = True
 _DECK_DEFAULT_BOOL_DEFAULTS: dict[str, bool] = {
     "deck_default_quantize": _DEFAULT_DECK_DEFAULT_QUANTIZE,
     "deck_needle_lock": _DEFAULT_DECK_NEEDLE_LOCK,
+    "hot_cue_auto_load": _DEFAULT_HOT_CUE_AUTO_LOAD,
+}
+# LAUNCH-MON16 (STARTMENU): open the last app mode directly and skip the start
+# menu after the launch screen. Default off, so the owner sees the menu.
+_DEFAULT_START_MENU_SKIP = False
+_LAUNCH_BOOL_DEFAULTS: dict[str, bool] = {
+    "start_menu_skip": _DEFAULT_START_MENU_SKIP,
 }
 # STRUCT-05: translucent labeled section bands over the deck strip, the main
 # scrolling waveform and the browser preview. Default off so nothing changes
@@ -155,6 +192,9 @@ _WAVE_OVERLAY_BOOL_DEFAULTS: dict[str, bool] = {
     "show_memory_cue_markers": True,
     "show_loop_markers": True,
     "show_vocal_lane": _DEFAULT_SHOW_VOCAL_LANE,
+    # DECKUX-16564: the master click track's beat and phrase lines.
+    "wave_click_beats": True,
+    "wave_click_phrases": True,
 }
 # The tempo curve's vertical scale: fixed_10 = full height is 10 percent off
 # nominal BPM; relative = full height is the track's own largest change,
@@ -186,6 +226,8 @@ PlaylistTreeView = Literal["tree", "column"]
 # HIDEABLE_COLUMNS in apps/webui/frontend/src/lib/rb/library-columns.ts.
 LibraryHideableColumn = Literal[
     "preview",
+    "structure",
+    "bars_to_first_drop",
     "art",
     "artist",
     "album",
@@ -202,6 +244,7 @@ LibraryHideableColumn = Literal[
     "genre",
     "stems",
     "tags",
+    "source",
     "filename",
     "location",
     "date_added",
@@ -217,7 +260,8 @@ LibraryOptionalColumn = Literal["work", "composer", "ensemble", "label", "year"]
 _LIBRARY_OPTIONAL_COLUMNS: tuple[str, ...] = get_args(LibraryOptionalColumn)
 CompatibleBpmDirection = Literal["both", "above", "below", "same"]
 _DEFAULT_HIDE_BROKEN_LINKS = False
-_DEFAULT_DECK_RIGHT_MIRROR = False
+# The mirrored view (deck 2 and 4 core controls toward the centre) is the house look.
+_DEFAULT_DECK_RIGHT_MIRROR = True
 _DEFAULT_PLAYLIST_TREE_VIEW: PlaylistTreeView = "tree"
 _DEFAULT_LIBRARY_DENSITY: LibraryDensity = "compact"
 _DEFAULT_KEY_NOTATION: KeyNotation = "camelot_musical"
@@ -475,12 +519,30 @@ def _parse_perf_tier(raw: dict[str, Any]) -> str:
     return value
 
 
+def _parse_literal_pref(raw: dict[str, Any], key: str, allowed: Any, default: str) -> str:
+    """An enum pref: absent is `default`; a value outside the Literal `allowed` is a 422."""
+    if key not in raw:
+        return default
+    value = raw[key]
+    options = get_args(allowed)
+    if value not in options:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": f"{key} must be {'|'.join(options)}"},
+        )
+    return value
+
+
 def _parse_topbar_bool_prefs(raw: dict[str, Any]) -> dict[str, bool]:
     return _parse_bool_prefs(raw, _TOPBAR_BOOL_DEFAULTS)
 
 
 def _parse_deck_default_bool_prefs(raw: dict[str, Any]) -> dict[str, bool]:
     return _parse_bool_prefs(raw, _DECK_DEFAULT_BOOL_DEFAULTS)
+
+
+def _parse_launch_bool_prefs(raw: dict[str, Any]) -> dict[str, bool]:
+    return _parse_bool_prefs(raw, _LAUNCH_BOOL_DEFAULTS)
 
 
 def _parse_bool_prefs(raw: dict[str, Any], defaults: dict[str, bool]) -> dict[str, bool]:
@@ -510,6 +572,65 @@ def _parse_bool_pref(raw: dict[str, Any], key: str, default: bool) -> bool:
             detail={"code": "UI_PREFS_INVALID", "message": f"{key} must be a boolean"},
         )
     return val
+
+
+def _parse_mic_talkover(raw: dict[str, Any]) -> dict[str, Any]:
+    """Issue #10113: normal|advanced and -6|-12|-18|-24 dB; absent reads as the defaults."""
+    mode = raw.get("mic_talkover_mode", _DEFAULT_MIC_TALKOVER_MODE)
+    level = raw.get("mic_talkover_level_db", _DEFAULT_MIC_TALKOVER_LEVEL_DB)
+    if mode not in ("normal", "advanced") or isinstance(level, bool) or level not in (-6, -12, -18, -24):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "UI_PREFS_INVALID",
+                "message": "mic_talkover_mode must be normal|advanced and mic_talkover_level_db -6|-12|-18|-24",
+            },
+        )
+    return {"mic_talkover_mode": mode, "mic_talkover_level_db": int(level)}
+
+
+def _parse_master_attenuator_db(raw: dict[str, Any]) -> int:
+    """Issue #10098: 0, -6 or -12 dB; absent reads as 0 (a file from before the setting)."""
+    value = raw.get("master_attenuator_db", _DEFAULT_MASTER_ATTENUATOR_DB)
+    if isinstance(value, bool) or value not in (0, -6, -12):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": "master_attenuator_db must be 0|-6|-12"},
+        )
+    return int(value)
+
+
+def _parse_trim_range_db(raw: dict[str, Any]) -> int:
+    """Issue #10108: 6 or 9 dB; absent reads as 6 (a file from before the setting)."""
+    value = raw.get("trim_range_db", _DEFAULT_TRIM_RANGE_DB)
+    if isinstance(value, bool) or value not in (6, 9):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": "trim_range_db must be 6|9"},
+        )
+    return int(value)
+
+
+def _parse_deck_autocue_level(raw: dict[str, Any]) -> str:
+    """DECKCTL-9768: memory or -36..-78 dB; absent reads as memory (a file from before the setting)."""
+    value = raw.get("deck_autocue_level", _DEFAULT_DECK_AUTOCUE_LEVEL)
+    if value not in get_args(DeckAutocueLevel):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": "deck_autocue_level must be memory|-36|-42|...|-78"},
+        )
+    return str(value)
+
+
+def _parse_eq_voicing(raw: dict[str, Any]) -> str:
+    """Issue #10127: current or djm; absent reads as current (a file from before the setting)."""
+    value = raw.get("eq_voicing", _DEFAULT_EQ_VOICING)
+    if value not in get_args(EqVoicing):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": "eq_voicing must be current|djm"},
+        )
+    return value
 
 
 def _parse_perf_view(raw: dict[str, Any]) -> str:
@@ -1084,6 +1205,8 @@ def _parse_library_watcher_folders(raw: dict[str, Any]) -> list[str]:
 _MIDI_SETUP_DISMISSED_MESSAGE = (
     "midi_setup_dismissed_ports must be a list of non-empty port-name strings"
 )
+_MIDI_IGNORED_MESSAGE = "midi_ignored_ports must be a list of non-empty port-name strings"
+_MIDI_DECK_OFFSETS_MESSAGE = "midi_deck_offsets must map non-empty port-name strings to 0 or 2"
 
 
 def _parse_midi_setup_dismissed_ports(raw: dict[str, Any]) -> list[str]:
@@ -1114,10 +1237,60 @@ def _parse_midi_setup_dismissed_ports(raw: dict[str, Any]) -> list[str]:
     return out
 
 
+def _parse_midi_ignored_ports(raw: dict[str, Any]) -> list[str]:
+    if "midi_ignored_ports" not in raw:
+        return []
+    value = raw["midi_ignored_ports"]
+    if not isinstance(value, list):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": _MIDI_IGNORED_MESSAGE},
+        )
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or item.strip() == "":
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "UI_PREFS_INVALID", "message": _MIDI_IGNORED_MESSAGE},
+            )
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def _parse_midi_deck_offsets(raw: dict[str, Any]) -> dict[str, int]:
+    """CTRL-16893: port name -> deck offset (2 = the device drives decks 3-4)."""
+    if "midi_deck_offsets" not in raw:
+        return {}
+    value = raw["midi_deck_offsets"]
+    if not isinstance(value, dict):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "UI_PREFS_INVALID", "message": _MIDI_DECK_OFFSETS_MESSAGE},
+        )
+    for name, offset in value.items():
+        if not isinstance(name, str) or name.strip() == "" or type(offset) is not int or offset not in (0, 2):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "UI_PREFS_INVALID", "message": _MIDI_DECK_OFFSETS_MESSAGE},
+            )
+    return dict(value)
+
+
 _LIBRARY_KEY_WHEEL_ORDER: tuple[str, ...] = tuple(
     f"{number}{mode}" for number in range(1, 13) for mode in ("B", "A")
 )
 _LIBRARY_KEY_FILTER_CODE_RE = re.compile(r"^(?:1[0-2]|[1-9])[AB]$")
+
+
+def _parse_playlist_folder_pins(raw: dict[str, Any]) -> dict[str, bool]:
+    """Issue #15610: folder id to pinned open (True) or closed (False); other values drop."""
+    value = raw.get("playlist_folder_pins")
+    if not isinstance(value, dict):
+        return {}
+    return {key: pin for key, pin in value.items() if isinstance(key, str) and isinstance(pin, bool)}
 
 
 def _parse_library_key_filter(raw: dict[str, Any]) -> list[str]:
@@ -1314,6 +1487,21 @@ def _parse_gig_helper(raw: dict[str, Any]) -> str:
     return value
 
 
+def _parse_stem_row_mode(raw: dict[str, Any]) -> str:
+    if "stem_row_mode" not in raw:
+        return _DEFAULT_STEM_ROW_MODE
+    value = raw["stem_row_mode"]
+    if value not in ("mute", "solo"):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "UI_PREFS_INVALID",
+                "message": "stem_row_mode must be mute|solo",
+            },
+        )
+    return value
+
+
 def _load(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {
@@ -1325,6 +1513,7 @@ def _load(path: Path) -> dict[str, Any]:
             "jog_radial_waveform": _DEFAULT_JOG_RADIAL_WAVEFORM,
             "show_agent_pins": _DEFAULT_SHOW_AGENT_PINS,
             "show_stems": _DEFAULT_SHOW_STEMS,
+            "stem_row_mode": _DEFAULT_STEM_ROW_MODE,
             "wave_stem_follow": _DEFAULT_WAVE_STEM_FOLLOW,
             "reduce_motion": _DEFAULT_REDUCE_MOTION,
             "deck_hover_link": _DEFAULT_DECK_HOVER_LINK,
@@ -1332,11 +1521,14 @@ def _load(path: Path) -> dict[str, Any]:
             "level_calibration": dict(_DEFAULT_LEVEL_CALIBRATION),
             "auto_gain": dict(DEFAULT_AUTO_GAIN),
             "perf_tier": _DEFAULT_PERF_TIER,
+            "analysis_bpm_range": _DEFAULT_ANALYSIS_BPM_RANGE,
+            "analysis_grid_mode": _DEFAULT_ANALYSIS_GRID_MODE,
             "app_posture": _DEFAULT_APP_POSTURE,
             "gig_helper": _DEFAULT_GIG_HELPER,
             "app_mode": dict(_DEFAULT_APP_MODE),
             **_TOPBAR_BOOL_DEFAULTS,
             **_DECK_DEFAULT_BOOL_DEFAULTS,
+            **_LAUNCH_BOOL_DEFAULTS,
             **_WAVE_OVERLAY_BOOL_DEFAULTS,
             **AUTO_ANALYZE_BOOL_DEFAULTS,
             **_lyrics_defaults(),
@@ -1345,6 +1537,12 @@ def _load(path: Path) -> dict[str, Any]:
             "sort_within_sections": False,
             "collapsed_sections": [],
             "perf_view": _DEFAULT_PERF_VIEW,
+            "master_attenuator_db": _DEFAULT_MASTER_ATTENUATOR_DB,
+            "eq_voicing": _DEFAULT_EQ_VOICING,
+            "trim_range_db": _DEFAULT_TRIM_RANGE_DB,
+            "deck_autocue_level": _DEFAULT_DECK_AUTOCUE_LEVEL,
+            "mic_talkover_mode": _DEFAULT_MIC_TALKOVER_MODE,
+            "mic_talkover_level_db": _DEFAULT_MIC_TALKOVER_LEVEL_DB,
             "speaker_auto_recover": _DEFAULT_SPEAKER_AUTO_RECOVER,
             "keyboard": dict(_DEFAULT_KEYBOARD),
             "tempo_lane_scale": _DEFAULT_TEMPO_LANE_SCALE,
@@ -1365,7 +1563,10 @@ def _load(path: Path) -> dict[str, Any]:
             "beat_jump_sizes": dict(_DEFAULT_BEAT_JUMP_SIZES),
             "library_watcher_folders": [],
             "midi_setup_dismissed_ports": [],
+            "midi_ignored_ports": [],
+            "midi_deck_offsets": {},
             "library_key_filter": [],
+            "playlist_folder_pins": {},
             "compatible_filter": dict(_DEFAULT_COMPATIBLE_FILTER),
             "lighting": dict(_DEFAULT_LIGHTING),
             "library_tabs": parse_library_tabs(None),
@@ -1479,6 +1680,7 @@ def _load(path: Path) -> dict[str, Any]:
         "jog_radial_waveform": jog_radial,
         "show_agent_pins": show_agent_pins,
         "show_stems": show_stems,
+        "stem_row_mode": _parse_stem_row_mode(raw),
         "wave_stem_follow": wave_stem_follow,
         "reduce_motion": reduce_motion,
         "deck_hover_link": deck_hover_link,
@@ -1486,11 +1688,14 @@ def _load(path: Path) -> dict[str, Any]:
         "level_calibration": _parse_level_calibration(raw.get("level_calibration")),
         "auto_gain": parse_auto_gain(raw.get("auto_gain")),
         "perf_tier": _parse_perf_tier(raw),
+        "analysis_bpm_range": _parse_literal_pref(raw, "analysis_bpm_range", AnalysisBpmRangePref, _DEFAULT_ANALYSIS_BPM_RANGE),
+        "analysis_grid_mode": _parse_literal_pref(raw, "analysis_grid_mode", AnalysisGridModePref, _DEFAULT_ANALYSIS_GRID_MODE),
         "app_posture": _parse_app_posture(raw),
         "gig_helper": _parse_gig_helper(raw),
         "app_mode": _parse_app_mode(raw.get("app_mode")),
         **_parse_topbar_bool_prefs(raw),
         **_parse_deck_default_bool_prefs(raw),
+        **_parse_launch_bool_prefs(raw),
         **_parse_bool_prefs(raw, _WAVE_OVERLAY_BOOL_DEFAULTS),
         **_parse_bool_prefs(raw, AUTO_ANALYZE_BOOL_DEFAULTS),
         **_parse_lyrics(raw),
@@ -1498,6 +1703,11 @@ def _load(path: Path) -> dict[str, Any]:
         "library_density": _parse_library_density(raw),
         **_parse_section_view_prefs(raw),
         "perf_view": _parse_perf_view(raw),
+        "master_attenuator_db": _parse_master_attenuator_db(raw),
+        "eq_voicing": _parse_eq_voicing(raw),
+        "trim_range_db": _parse_trim_range_db(raw),
+        "deck_autocue_level": _parse_deck_autocue_level(raw),
+        **_parse_mic_talkover(raw),
         # DECKUX-8360: read back what PUT wrote, or every boot's GET resets the mirror.
         **_parse_bool_prefs(raw, {"deck_right_mirror": _DEFAULT_DECK_RIGHT_MIRROR}),
         "speaker_auto_recover": _parse_speaker_auto_recover(raw),
@@ -1528,7 +1738,10 @@ def _load(path: Path) -> dict[str, Any]:
         "beat_jump_sizes": _parse_beat_jump_sizes(raw.get("beat_jump_sizes")),
         "library_watcher_folders": _parse_library_watcher_folders(raw),
         "midi_setup_dismissed_ports": _parse_midi_setup_dismissed_ports(raw),
+        "midi_ignored_ports": _parse_midi_ignored_ports(raw),
+        "midi_deck_offsets": _parse_midi_deck_offsets(raw),
         "library_key_filter": _parse_library_key_filter(raw),
+        "playlist_folder_pins": _parse_playlist_folder_pins(raw),
         "compatible_filter": _parse_compatible_filter(raw.get("compatible_filter")),
         "lighting": _parse_lighting(raw.get("lighting")),
         "library_tabs": parse_library_tabs(raw.get("library_tabs")),
@@ -1593,15 +1806,8 @@ class LightingOut(BaseModel):
 
     enabled: bool = False
     protocol: LightingProtocol = "off"
+    # enabled and protocol stay on the wire while output is off, so an agent or the CLI reads "off" (LIGHT-15121).
     clock_source: StrictStr = "master"
-
-    @model_serializer(mode="plain")
-    def _wire_minimal_when_output_off(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"clock_source": self.clock_source}
-        if self.enabled or self.protocol != "off":
-            out["enabled"] = self.enabled
-            out["protocol"] = self.protocol
-        return out
 
 
 class LightingPatch(BaseModel):
@@ -1681,6 +1887,7 @@ class UiPrefsOut(BaseModel):
     jog_radial_waveform: bool = _DEFAULT_JOG_RADIAL_WAVEFORM
     show_agent_pins: bool = _DEFAULT_SHOW_AGENT_PINS
     show_stems: bool = _DEFAULT_SHOW_STEMS
+    stem_row_mode: StemRowMode = _DEFAULT_STEM_ROW_MODE
     wave_stem_follow: bool = _DEFAULT_WAVE_STEM_FOLLOW
     reduce_motion: bool = _DEFAULT_REDUCE_MOTION
     deck_hover_link: bool = _DEFAULT_DECK_HOVER_LINK
@@ -1694,10 +1901,13 @@ class UiPrefsOut(BaseModel):
     lyrics_waveform_overlay: bool = _DEFAULT_LYRICS_BOOLS["lyrics_waveform_overlay"]
     lyrics_deck_line: bool = _DEFAULT_LYRICS_BOOLS["lyrics_deck_line"]
     perf_tier: PerfTierPref = _DEFAULT_PERF_TIER
+    analysis_bpm_range: AnalysisBpmRangePref = _DEFAULT_ANALYSIS_BPM_RANGE
+    analysis_grid_mode: AnalysisGridModePref = _DEFAULT_ANALYSIS_GRID_MODE
     app_posture: AppPosturePref = _DEFAULT_APP_POSTURE
     gig_helper: GigHelperPref = _DEFAULT_GIG_HELPER
     app_mode: AppModeOut = Field(default_factory=AppModeOut)
     beat_sync_max: bool = _DEFAULT_BEAT_SYNC_MAX
+    master_mono: bool = _DEFAULT_MASTER_MONO
     auto_play_enabled: bool = _DEFAULT_AUTO_PLAY_ENABLED
     auto_play_enforce_order: bool = _DEFAULT_AUTO_PLAY_ENFORCE_ORDER
     auto_play_maximize_reach: bool = _DEFAULT_AUTO_PLAY_MAXIMIZE_REACH
@@ -1705,8 +1915,15 @@ class UiPrefsOut(BaseModel):
     show_pads: bool = _DEFAULT_SHOW_PADS
     auto_play_two_deck: bool = _DEFAULT_AUTO_PLAY_TWO_DECK
     perf_view: PerfView = _DEFAULT_PERF_VIEW
+    master_attenuator_db: MasterAttenuatorDb = _DEFAULT_MASTER_ATTENUATOR_DB
+    eq_voicing: EqVoicing = _DEFAULT_EQ_VOICING
+    trim_range_db: TrimRangeDb = _DEFAULT_TRIM_RANGE_DB
+    mic_talkover_mode: MicTalkoverMode = _DEFAULT_MIC_TALKOVER_MODE
+    mic_talkover_level_db: MicTalkoverLevelDb = _DEFAULT_MIC_TALKOVER_LEVEL_DB
     deck_default_quantize: bool = _DEFAULT_DECK_DEFAULT_QUANTIZE
     deck_needle_lock: bool = _DEFAULT_DECK_NEEDLE_LOCK
+    hot_cue_auto_load: bool = _DEFAULT_HOT_CUE_AUTO_LOAD
+    start_menu_skip: bool = _DEFAULT_START_MENU_SKIP
     show_sections: bool = _DEFAULT_SHOW_SECTIONS
     sections_main_style: SectionsMainStyle = _DEFAULT_SECTIONS_MAIN_STYLE
     sections_sticky_title: bool = _DEFAULT_SECTIONS_STICKY_TITLE
@@ -1723,6 +1940,8 @@ class UiPrefsOut(BaseModel):
     keyboard: KeyboardPrefsOut = Field(default_factory=KeyboardPrefsOut)
     show_tempo_lane: bool = _DEFAULT_SHOW_TEMPO_LANE
     show_vocal_lane: bool = _DEFAULT_SHOW_VOCAL_LANE
+    wave_click_beats: bool = _WAVE_OVERLAY_BOOL_DEFAULTS["wave_click_beats"]
+    wave_click_phrases: bool = _WAVE_OVERLAY_BOOL_DEFAULTS["wave_click_phrases"]
     tempo_lane_scale: TempoLaneScale = _DEFAULT_TEMPO_LANE_SCALE
     wave_height: WaveHeight = _DEFAULT_WAVE_HEIGHT
     wave_grid_lines: WaveGridLines = _DEFAULT_WAVE_GRID_LINES
@@ -1730,6 +1949,7 @@ class UiPrefsOut(BaseModel):
     show_memory_cue_markers: bool = _WAVE_OVERLAY_BOOL_DEFAULTS["show_memory_cue_markers"]
     show_loop_markers: bool = _WAVE_OVERLAY_BOOL_DEFAULTS["show_loop_markers"]
     deck_autocue: bool = _DEFAULT_DECK_AUTOCUE
+    deck_autocue_level: DeckAutocueLevel = _DEFAULT_DECK_AUTOCUE_LEVEL
     hide_broken_links: bool = _DEFAULT_HIDE_BROKEN_LINKS
     library_density: LibraryDensity = _DEFAULT_LIBRARY_DENSITY
     sort_within_sections: bool = False
@@ -1749,9 +1969,15 @@ class UiPrefsOut(BaseModel):
     library_sidebar_art: bool = _DEFAULT_LIBRARY_SIDEBAR_ART
     deck_right_mirror: bool = _DEFAULT_DECK_RIGHT_MIRROR
     playlist_tree_view: PlaylistTreeView = _DEFAULT_PLAYLIST_TREE_VIEW
+    # Issue #15610 (R-FOLD-2): folder id to chevron pin, open (True) or closed (False).
+    playlist_folder_pins: dict[str, bool] = Field(default_factory=dict)
     library_watcher_folders: list[str] = Field(default_factory=list)
     # CTRL first-run prompt (#10076): port names the DJ dismissed or finished setting up.
     midi_setup_dismissed_ports: list[str] = Field(default_factory=list)
+    # CTRL-16281: port names whose messages are ignored while learn logging remains active.
+    midi_ignored_ports: list[str] = Field(default_factory=list)
+    # CTRL-16893: port name -> deck offset; 2 = the device drives decks 3-4, absent = decks 1-2.
+    midi_deck_offsets: dict[str, Literal[0, 2]] = Field(default_factory=dict)
     library_key_filter: list[str] = Field(default_factory=list)
     compatible_filter: CompatibleFilterOut = Field(default_factory=CompatibleFilterOut)
     lighting: LightingOut = Field(default_factory=LightingOut)
@@ -1770,6 +1996,7 @@ class UiPrefsPatch(BaseModel):
     jog_radial_waveform: bool | None = None
     show_agent_pins: bool | None = None
     show_stems: bool | None = None
+    stem_row_mode: StemRowMode | None = None
     wave_stem_follow: bool | None = None
     reduce_motion: StrictBool | SkipJsonSchema[None] = None
     deck_hover_link: bool | None = None
@@ -1783,10 +2010,13 @@ class UiPrefsPatch(BaseModel):
     lyrics_waveform_overlay: bool | None = None
     lyrics_deck_line: bool | None = None
     perf_tier: PerfTierPref | None = None
+    analysis_bpm_range: AnalysisBpmRangePref | None = None
+    analysis_grid_mode: AnalysisGridModePref | None = None
     app_posture: AppPosturePref | None = None
     gig_helper: GigHelperPref | None = None
     app_mode: AppModeOut | None = None
     beat_sync_max: bool | None = None
+    master_mono: StrictBool | None = None
     auto_play_enabled: bool | None = None
     auto_play_enforce_order: bool | None = None
     auto_play_maximize_reach: bool | None = None
@@ -1799,9 +2029,16 @@ class UiPrefsPatch(BaseModel):
     show_pads: StrictBool | SkipJsonSchema[None] = None
     auto_play_two_deck: StrictBool | SkipJsonSchema[None] = None
     perf_view: PerfView | SkipJsonSchema[None] = None
+    master_attenuator_db: MasterAttenuatorDb | SkipJsonSchema[None] = None
+    eq_voicing: EqVoicing | SkipJsonSchema[None] = None
+    trim_range_db: TrimRangeDb | SkipJsonSchema[None] = None
+    mic_talkover_mode: MicTalkoverMode | SkipJsonSchema[None] = None
+    mic_talkover_level_db: MicTalkoverLevelDb | SkipJsonSchema[None] = None
     # Strict: lax bool would coerce "yes" or 1 to True and seed every deck from it.
     deck_default_quantize: StrictBool | None = None
     deck_needle_lock: StrictBool | None = None
+    hot_cue_auto_load: StrictBool | None = None
+    start_menu_skip: StrictBool | None = None
     show_sections: bool | None = None
     sections_main_style: SectionsMainStyle | None = None
     sections_sticky_title: StrictBool | None = None
@@ -1820,6 +2057,9 @@ class UiPrefsPatch(BaseModel):
     show_tempo_lane: StrictBool | None = None
     # Strict: lax bool would coerce "yes" or 1 into a write that hides the vocal bars.
     show_vocal_lane: StrictBool | None = None
+    # Strict: lax bool would coerce "yes" or 1 into a write that hides the click lines.
+    wave_click_beats: StrictBool | None = None
+    wave_click_phrases: StrictBool | None = None
     tempo_lane_scale: TempoLaneScale | None = None
     wave_height: WaveHeight | None = None
     wave_grid_lines: WaveGridLines | None = None
@@ -1831,6 +2071,7 @@ class UiPrefsPatch(BaseModel):
     # Omitted means unchanged; an explicit null is refused (Sol P1, PR #6235),
     # so the contract advertises it as omittable but never nullable.
     deck_autocue: StrictBool | SkipJsonSchema[None] = None
+    deck_autocue_level: DeckAutocueLevel | SkipJsonSchema[None] = None
     hide_broken_links: bool | None = None
     library_density: LibraryDensity | None = None
     sort_within_sections: bool | None = None
@@ -1850,8 +2091,11 @@ class UiPrefsPatch(BaseModel):
     library_sidebar_art: bool | None = None
     deck_right_mirror: bool | None = None
     playlist_tree_view: PlaylistTreeView | None = None
+    playlist_folder_pins: dict[str, StrictBool] | None = None
     library_watcher_folders: list[str] | None = None
     midi_setup_dismissed_ports: list[StrictStr] | SkipJsonSchema[None] = None
+    midi_ignored_ports: list[StrictStr] | SkipJsonSchema[None] = None
+    midi_deck_offsets: dict[StrictStr, StrictInt] | SkipJsonSchema[None] = None
     library_key_filter: list[str] | None = None
     compatible_filter: CompatibleFilterOut | None = None
     lighting: LightingPatch | None = None
@@ -1873,15 +2117,21 @@ class UiPrefsPatch(BaseModel):
 
 # library_key_filter (#7599): [] clears it, so an explicit null is never "clear" (Sol P1, #7743).
 # midi_setup_dismissed_ports (#10076): same; [] clears dismissed ports.
+# midi_ignored_ports (#15312): same; [] clears ignored ports.
+# midi_deck_offsets (CTRL-16893): same; {} resets every port to decks 1-2.
 # deck_autocue: omitted means unchanged, so an explicit null is refused too (Sol P1, PR #6235).
 _NON_NULL_VIEW_PREF_KEYS = (
     "show_pads",
     "auto_play_two_deck",
     "perf_view",
+    "eq_voicing",
     "library_key_filter",
     "deck_autocue",
+    "deck_autocue_level",
     "reduce_motion",
     "midi_setup_dismissed_ports",
+    "midi_ignored_ports",
+    "midi_deck_offsets",
 )
 
 
@@ -1890,6 +2140,7 @@ def _merge_topbar_bool_prefs(current: dict[str, Any], body: UiPrefsPatch) -> Non
     for key in (
         *_TOPBAR_BOOL_DEFAULTS,
         *_DECK_DEFAULT_BOOL_DEFAULTS,
+        *_LAUNCH_BOOL_DEFAULTS,
         *_WAVE_OVERLAY_BOOL_DEFAULTS,
         *AUTO_ANALYZE_BOOL_DEFAULTS,
     ):
@@ -1920,12 +2171,19 @@ def _merge_lyrics(current: dict[str, Any], body: UiPrefsPatch) -> None:
 
 
 def _merge_midi_prefs(current: dict[str, Any], body: UiPrefsPatch) -> None:
-    """Replace midi_setup_dismissed_ports when the PATCH names it (#10076)."""
-    if body.midi_setup_dismissed_ports is None:
-        return
-    current["midi_setup_dismissed_ports"] = _parse_midi_setup_dismissed_ports(
-        {"midi_setup_dismissed_ports": list(body.midi_setup_dismissed_ports)}
-    )
+    """Replace the named per-port MIDI preference lists."""
+    if body.midi_setup_dismissed_ports is not None:
+        current["midi_setup_dismissed_ports"] = _parse_midi_setup_dismissed_ports(
+            {"midi_setup_dismissed_ports": list(body.midi_setup_dismissed_ports)}
+        )
+    if body.midi_ignored_ports is not None:
+        current["midi_ignored_ports"] = _parse_midi_ignored_ports(
+            {"midi_ignored_ports": list(body.midi_ignored_ports)}
+        )
+    if body.midi_deck_offsets is not None:
+        current["midi_deck_offsets"] = _parse_midi_deck_offsets(
+            {"midi_deck_offsets": dict(body.midi_deck_offsets)}
+        )
 
 
 def _merge_compatible_filter(current: dict[str, Any], body: UiPrefsPatch) -> None:
@@ -2127,8 +2385,15 @@ def post_library_tabs(body: LibraryTabsActionIn, request: Request) -> LibraryTab
 _VIEW_SCALAR_PREFS = (
     "library_density",
     "perf_view",
+    "master_attenuator_db",
+    "eq_voicing",
+    "trim_range_db",
+    "deck_autocue_level",
+    "mic_talkover_mode",
+    "mic_talkover_level_db",
     "deck_right_mirror",
     "playlist_tree_view",
+    "playlist_folder_pins",
     "speaker_auto_recover",
     "tempo_lane_scale",
     "wave_height",
@@ -2166,6 +2431,8 @@ def _merge_ui_prefs_patch(current: dict[str, Any], body: UiPrefsPatch) -> dict[s
         current["show_agent_pins"] = body.show_agent_pins
     if body.show_stems is not None:
         current["show_stems"] = body.show_stems
+    if body.stem_row_mode is not None:
+        current["stem_row_mode"] = body.stem_row_mode
     if body.wave_stem_follow is not None:
         current["wave_stem_follow"] = body.wave_stem_follow
     if body.reduce_motion is not None:
@@ -2177,6 +2444,10 @@ def _merge_ui_prefs_patch(current: dict[str, Any], body: UiPrefsPatch) -> dict[s
     _merge_lyrics(current, body)
     if body.perf_tier is not None:
         current["perf_tier"] = body.perf_tier
+    if body.analysis_bpm_range is not None:
+        current["analysis_bpm_range"] = body.analysis_bpm_range
+    if body.analysis_grid_mode is not None:
+        current["analysis_grid_mode"] = body.analysis_grid_mode
     if body.app_posture is not None:
         current["app_posture"] = body.app_posture
     if body.gig_helper is not None:

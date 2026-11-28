@@ -5,7 +5,7 @@ STEM QUALITY RATER -- mini-PRD
 =============================================================================
 A standalone, no-build listening harness for putting a HUMAN EAR on stem
 separation output, so machine scores (SI-SDR, region-IoU) can be calibrated
-against human listening judgments.
+against the only judge that ships: the maintainer.
 
 Serve it with `uv run scripts/bench/serve.py <port>`, then open
 `/vocal_quality_rater.html?manifest=<name>.json`. NEVER `python -m http.server`
@@ -17,6 +17,8 @@ as expected | `✔︎ ✅ 🎯` done + working + regression tests.
 -----------------------------------------------------------------------------
 R1. STANDALONE, REUSABLE, IN THE APP'S VISUAL LANGUAGE                 ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "Super quick HTML for capturing that and playing the files plz.
+         Re-usable asset (use same style as app)."
 
   Design tokens are lifted from apps/webui/frontend/src/app.css and INLINED on
   purpose. One file, no build step, no imports, no network beyond the clips.
@@ -43,6 +45,9 @@ R2. BLIND CAPTURE OF A 1-10 SCORE PER ARM                              ✔︎ �
 -----------------------------------------------------------------------------
 R3. SAVE BUTTON, WITH DOWNLOAD AS THE FAILSAFE                         ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "probably add a save button btw even if it's automatic ... Save button
+         actually [save (& download)] with short line 'download is just a
+         failsafe...'"
 
   Ratings post to the local server AND fall to a file download, because a lost
   labelling session costs an hour of the only scarce input in the loop.
@@ -55,8 +60,9 @@ R3. SAVE BUTTON, WITH DOWNLOAD AS THE FAILSAFE                         ✔︎ �
 -----------------------------------------------------------------------------
 R4. ALL FOUR STEMS IN ONE PASS, COLOUR CODED                           ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "We should review all stems in one go, colored blue for vocals"
 
-  Two palettes ship: `rekordbox` (vocals green, matching the rekordbox deck convention)
+  Two palettes ship: `rekordbox` (vocals green, matching the decks the maintainer knows)
   and `ni_okabe_ito` (vocals #56B4E9 blue, colour-blind safe). Blue-for-vocals
   is the Native Instruments convention, green-for-vocals is Pioneer's, so the
   page carries both rather than picking a side.
@@ -71,6 +77,7 @@ R4. ALL FOUR STEMS IN ONE PASS, COLOUR CODED                           ✔︎ �
 -----------------------------------------------------------------------------
 R5. THE WAVEFORM IS THE PLAYER -- NO NATIVE TRANSPORT                  ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "can we hide the MP3 player bar itself and just keep the waveforms?"
 
   The <audio> element stays in the DOM because it is what actually decodes, but
   it renders nothing. Click a waveform to seek and play. Playback is EXCLUSIVE:
@@ -88,6 +95,9 @@ R5. THE WAVEFORM IS THE PLAYER -- NO NATIVE TRANSPORT                  ✔︎ �
 -----------------------------------------------------------------------------
 R6. CMD+CLICK PLAYS THE TRUTH AT THE SAME POSITION                     ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "Or just have cmd click play that stem and that point in the perfect
+         control example for quick switching? (that's actually more idea -
+         that plz)"
 
   Plain click plays the CANDIDATE, cmd+click plays the GROUND TRUTH at the
   identical timestamp. The whole judgement is "is this the same as the real
@@ -101,6 +111,7 @@ R6. CMD+CLICK PLAYS THE TRUTH AT THE SAME POSITION                     ✔︎ �
 -----------------------------------------------------------------------------
 R7. REFERENCE STAYS REACHABLE WHILE SCROLLING                          ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "Can the ideal one be sticky to the top after scrolling past it?"
   [if] the page is scrolled past the reference card [then] a compact reference
        row sticks to the top and remains playable
   [if] the viewport is short [then] the sticky row does not eat more than one
@@ -109,16 +120,19 @@ R7. REFERENCE STAYS REACHABLE WHILE SCROLLING                          ✔︎ �
        comparison costs more attention than the judgement is worth
 
 -----------------------------------------------------------------------------
-R8. A INDEPENDENT VIEW FIRST, THEN 1-2 TARGETED QUESTIONS                 ✔︎ ✅
+R8. A NON-MAINTAINER VIEW FIRST, THEN 1-2 TARGETED QUESTIONS                 ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "Instead of just calibrating, you could have a non-maintainer view on your
+         comparison and then just ask the 1-2 questions and what to listen to
+         to clear up some ambiguity you're less confident about"
 
   Each set carries a stated machine prediction plus focus questions naming
-  WHAT TO LISTEN FOR and WHY it is uncertain. the listener's answer is then scored as
+  WHAT TO LISTEN FOR and WHY it is uncertain. the maintainer's answer is then scored as
   hit or miss against the prediction, which is what makes a labelling session
   informative rather than merely confirmatory.
   [if] a set is generated [then] it carries a prediction and at most two focus
        questions
-  [if] the listener's answer contradicts the prediction [then] it renders as a MISS and
+  [if] the maintainer's answer contradicts the prediction [then] it renders as a MISS and
        the miss is the finding
   [if] the page asks for a full calibration sweep with no prior view [then ⛔️]
        it is spending the scarcest resource in the loop on something a machine
@@ -127,6 +141,8 @@ R8. A INDEPENDENT VIEW FIRST, THEN 1-2 TARGETED QUESTIONS                 ✔︎
 -----------------------------------------------------------------------------
 R9. MANY EXPERIMENTS, ONE PAGE                                         ✔︎ ✅
 -----------------------------------------------------------------------------
+  the maintainer: "Maybe also generate multiple labelling experiments at once to explore
+         faster?" and "we can always have a backlog of labelling experiments."
 
   `?manifest=` selects the set, so a backlog of ladders can queue up against
   one asset. Sets are content-addressed in scripts/bench/stem-sets.json with a
@@ -1516,10 +1532,14 @@ window.addEventListener("resize", () => { syncStickyTop(); refMiniSync(); });
 
 
 //----- four-stem mode --------------------------------------------------------
-// Four-stem mode compares one arm's four outputs on one card. The content
-// gate rejects near-empty stems before encoding; per-stem content measurements
-// travel in the caller-supplied manifest and appear on screen. Private selection
-// and listening histories are not included in this public copy.
+// The three complaints this answers, all from the same round:
+//   1. four separate manifests, one per stem, meant four pages and no way to
+//      hear what an arm did to a track as a whole. One arm, four stems, one card.
+//   2. the shipped BASS stem was near-empty, so rating it measured nothing.
+//      stem_content_gate.py now rejects a track before any clip is encoded, and
+//      the per-stem content numbers ride along in the manifest and on screen.
+//   3. one candidate track was picked and never sanity-checked. Eight were
+//      measured in parallel; four were rejected, and the table is in the JSON.
 // Everything the single-stem path guarantees still holds: blind by default,
 // exclusive playback across every player, waveforms drawn on load with
 // preload="none", flat factual params strings.

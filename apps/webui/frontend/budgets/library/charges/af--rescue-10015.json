@@ -1,0 +1,9 @@
+{
+  "bytes": 6144,
+  "measured_main": 496804,
+  "measured_with_pr": 502302,
+  "sha": "f353239093",
+  "date": "Wed 25 Nov 2026",
+  "reason": "branch af--rescue-10015 grows the library surface; measured +5498 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

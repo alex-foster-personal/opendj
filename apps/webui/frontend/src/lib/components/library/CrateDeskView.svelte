@@ -8,6 +8,7 @@
 	// same regions; 'three-panel' adds the nowplaying and playingon regions.
 	import type { Snippet } from 'svelte';
 	import type { LibraryLayout } from '$lib/rb/skin-layout';
+	import { libraryDeskArrangement } from '$lib/library/library-desk-layout';
 
 	let {
 		layout = 'crate-desk',
@@ -16,7 +17,9 @@
 		browser,
 		inspector,
 		nowplaying,
-		playingon
+		playingon,
+		overlay,
+		ojOpen = false
 	}: {
 		layout?: LibraryLayout;
 		topbar: Snippet;
@@ -25,7 +28,25 @@
 		inspector: Snippet;
 		nowplaying?: Snippet;
 		playingon?: Snippet;
+		/** TRACKDRAWER-16488: drawn over the desk inside the library theme (the track detail drawer). */
+		overlay?: Snippet;
+		/** OJ's full panel is open: the desk gives up the dock's width so the details stay beside it. */
+		ojOpen?: boolean;
 	} = $props();
+	// Measured in the browser; until then (and in SSR) the two-column layout of old.
+	let deskWidth = $state<number | undefined>(undefined);
+	let deskEl = $state<HTMLDivElement | undefined>(undefined);
+	/** Rail and playlist tree left of the track list; fixed while the desk reflows. */
+	function listInset(desk: HTMLDivElement): number {
+		const list = desk.querySelector('.list-panel');
+		if (list === null) return 0;
+		return list.getBoundingClientRect().left - desk.getBoundingClientRect().left;
+	}
+	const arrangement = $derived(
+		deskWidth === undefined || deskEl === undefined
+			? 'columns'
+			: libraryDeskArrangement(deskWidth, listInset(deskEl))
+	);
 	const threePanel = $derived(
 		layout === 'three-panel' && nowplaying !== undefined && playingon !== undefined
 	);
@@ -35,6 +56,7 @@
 	class="perf-root library-root"
 	data-testid="library-workspace"
 	data-layout={threePanel ? 'three-panel' : 'crate-desk'}
+	data-oj={ojOpen ? 'docked' : 'closed'}
 >
 	{@render topbar()}
 	{#if threePanel}
@@ -48,11 +70,17 @@
 		</div>
 	{:else}
 		{@render preview()}
-		<div class="desk">
+		<div
+			class="desk"
+			data-arrangement={arrangement}
+			bind:clientWidth={deskWidth}
+			bind:this={deskEl}
+		>
 			{@render browser()}
 			{@render inspector()}
 		</div>
 	{/if}
+	{@render overlay?.()}
 </div>
 
 <style>
@@ -73,6 +101,16 @@
 		grid-template-areas: 'browser inspector';
 		grid-template-columns: minmax(0, 1fr) 300px;
 		min-height: 0;
+	}
+	/* OJ's panel is a fixed right dock; the desk ends where it starts, so details and OJ sit side by side. */
+	.library-root[data-oj='docked'] {
+		padding-right: var(--assistant-dock-width, 0px);
+	}
+	/* Too narrow for the list's minimum beside the details: details go under the list. */
+	.desk[data-arrangement='stacked'] {
+		grid-template-areas: 'browser' 'inspector';
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr) minmax(0, 40%);
 	}
 	/* Three-panel: Your Library (the browser's tree, left) and the track list
 	 * (center) stay one BrowserPanel; Now Playing sits right at 320 px; the

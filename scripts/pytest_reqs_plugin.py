@@ -6,7 +6,8 @@ Loaded from ``conftest.py`` at repo root via ``pytest_plugins``. The plugin:
   * Collects every ``@pytest.mark.requirement("<ID>")`` marker during
     collection (both module-level and parametrize-level are honored).
   * On session finish, writes ``coverage-matrix.md`` with one row per
-    requirement: IDs are sourced from ``reqs.json`` so orphan markers
+    requirement: IDs are built from ``.planning/`` via
+    ``scripts.build_reqs_json.build_payload`` so orphan markers
     (ID not in reqs.json) get flagged with ❌.
   * Also flags requirements with zero covering tests (⚠️).
 
@@ -26,14 +27,14 @@ coverage. Line coverage runs separately via ``pytest --cov``.
 """
 from __future__ import annotations
 
-import json
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from scripts import build_reqs_json
+
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
-REQS_JSON: Path = REPO_ROOT / "reqs.json"
 OUTPUT: Path = REPO_ROOT / "coverage-matrix.md"
 
 # Node ids whose collection failed this session. Populated by
@@ -191,9 +192,7 @@ def _collect_markers(items) -> dict[str, list[str]]:  # type: ignore[no-untyped-
 
 def _load_reqs() -> dict[str, dict[str, Any]]:
     """Return ``{requirement_id: {desc, status, phase, category}}``."""
-    if not REQS_JSON.exists():
-        return {}
-    data = json.loads(REQS_JSON.read_text(encoding="utf-8"))
+    data = build_reqs_json.build_payload()
     out: dict[str, dict[str, Any]] = {}
     for bucket_name in ("v1", "v1.1", "v2", "v3"):
         bucket = data.get(bucket_name, {})
@@ -246,7 +245,7 @@ def _run_scope(config, n_items: int) -> tuple[bool, str]:  # type: ignore[no-unt
     # --ignore / --ignore-glob / --deselect drop items during collection while
     # leaving config.args equal to testpaths, so without these the run reports
     # itself as a full suite while whole files' markers are missing. Not a
-    # hypothetical: .claude/rules/python-backend.md tells contributors to run
+    # hypothetical: private-path-redacted tells contributors to run
     # `--ignore=` for the two tests/vocals modules that need modal.
     for dest, flag in (
         ("ignore", "--ignore"),

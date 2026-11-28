@@ -22,6 +22,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from apps.adapters.rekordbox import config
+from apps.shared import listing_contention
 from apps.shared.state import db as state_db
 
 from .boot_grace import NO_GRACE, BootGrace
@@ -113,15 +114,24 @@ class PathAvailabilityRefresher:
             if len(batch) < _BATCH_SIZE and item != "tick" and not self._stop.is_set():
                 continue
             if batch:
-                self._flush(batch)
-                batch.clear()
+                if listing_contention.wait_for_clearance(stop=self._stop):
+                    self._flush(batch)
+                    batch.clear()
+                elif self._stop.is_set():
+                    break
+            if listing_contention.wait_for_clearance(stop=self._stop):
+                self._persist_unpersisted()
+            elif self._stop.is_set():
+                break
+
+        if batch and listing_contention.wait_for_clearance(stop=self._stop):
+            self._flush(batch)
+        if listing_contention.wait_for_clearance(stop=self._stop):
             self._persist_unpersisted()
 
-        if batch:
-            self._flush(batch)
-        self._persist_unpersisted()
-
     def _flush(self, paths: Sequence[str]) -> None:
+        if listing_contention.active():
+            return
         now = time.monotonic()
         namespace = path_index.resolver_namespace(self._data_dir)
         path_map = path_index.load_path_map(self._data_dir)
@@ -159,6 +169,10 @@ class PathAvailabilityRefresher:
             taken = self._unpersisted
             self._unpersisted = {}
         if not taken:
+            return
+        if listing_contention.active():
+            with self._lock:
+                self._unpersisted.update(taken)
             return
         try:
             self._persist(taken)

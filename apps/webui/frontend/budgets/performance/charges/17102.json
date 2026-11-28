@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 525174,
+  "measured_with_pr": 525610,
+  "sha": "4c1419762a",
+  "date": "Sat 28 Nov 2026",
+  "reason": "PR #17102 (live bass clash detector, LD auto-duck toggle and Settings row) grows the performance surface; measured +436 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -4,8 +4,9 @@
 	 * All controls serialize to GET /api/play-analytics for agent parity.
 	 */
 	import { onMount } from 'svelte';
-	import { NoEventStoreError, fetchPlayAnalytics } from './analytics-api';
+	import { NoEventStoreError, fetchPlayAnalytics, shortLoadsNote } from './analytics-api';
 	import { type PlayAnalyticsResponse, type ShareState } from './types';
+	import ReportPageHeader from '$lib/components/ReportPageHeader.svelte';
 
 	const LIMIT = 50;
 	let data = $state<PlayAnalyticsResponse | null>(null);
@@ -74,22 +75,23 @@
 </svelte:head>
 
 <section class="analytics-page">
-	<header>
-		<div>
-			<p class="eyebrow">SESSION HISTORY</p>
-			<h2>Play analytics</h2>
-			<p class="subtitle">Track loads captured by the local set event store.</p>
-		</div>
-		<label>
-			<span>Visibility</span>
-			<select value={shareState} onchange={applyShareState} aria-label="Session visibility">
-				<option value="">All sessions</option>
-				<option value="private">Private</option>
-				<option value="shared_local">Shared local</option>
-				<option value="shared_cloud">Shared cloud</option>
-			</select>
-		</label>
-	</header>
+	<ReportPageHeader
+		eyebrow="SESSION HISTORY"
+		title="Play analytics"
+		subtitle="Track loads captured by the local set event store."
+	>
+		{#snippet controls()}
+			<label>
+				<span>Visibility</span>
+				<select value={shareState} onchange={applyShareState} aria-label="Session visibility">
+					<option value="">All sessions</option>
+					<option value="private">Private</option>
+					<option value="shared_local">Shared local</option>
+					<option value="shared_cloud">Shared cloud</option>
+				</select>
+			</label>
+		{/snippet}
+	</ReportPageHeader>
 
 	{#if error}
 		<div class="error" role="alert">Play analytics unavailable: {error}</div>
@@ -117,6 +119,10 @@
 				<span>completed time</span>
 			</div>
 		</div>
+		{@const shortNote = shortLoadsNote(data.summary, data.filters)}
+		{#if shortNote}
+			<p class="short-loads-note" data-testid="play-analytics-short-loads">{shortNote}</p>
+		{/if}
 
 		<div class="panels">
 			<section class="panel">
@@ -169,20 +175,16 @@
 
 <style>
 	.analytics-page { max-width: 1180px; margin: 0 auto; }
-	header { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.3rem; }
-	h2 { margin: 0.1rem 0 0.25rem; font-size: 1.75rem; letter-spacing: -0.03em; }
-	.eyebrow { margin: 0; color: var(--accent); font-size: 0.68rem; font-weight: 800; letter-spacing: 0.16em; }
-	.subtitle, .empty { margin: 0; color: var(--muted); }
-	label { display: grid; gap: 0.3rem; color: var(--muted); font-size: 0.72rem; }
-	label select { min-width: 150px; }
-	.error { padding: 0.7rem 0.9rem; margin-bottom: 1rem; background: color-mix(in srgb, var(--danger) 15%, var(--surface)); border: 1px solid var(--danger); border-radius: 7px; }
-	.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border); background: var(--surface); border-radius: 9px; margin-bottom: 1rem; }
+	.empty { margin: 0; color: var(--muted); }
+	.error { padding: 0.7rem 0.9rem; margin-bottom: 1rem; background: color-mix(in srgb, var(--danger) 15%, var(--surface)); border: 1px solid var(--danger); border-radius: 2px; }
+	.short-loads-note { margin: -0.5rem 0 1rem; color: var(--muted); }
+	.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border); background: var(--surface); border-radius: 2px; margin-bottom: 1rem; }
 	.summary div { display: grid; gap: 0.15rem; padding: 1rem 1.15rem; border-right: 1px solid var(--border); }
 	.summary div:last-child { border-right: 0; }
 	.summary strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
 	.summary span, .panel-title span { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
 	.panels { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, 0.85fr); gap: 1rem; }
-	.panel { border: 1px solid var(--border); background: var(--surface); border-radius: 9px; overflow: hidden; }
+	.panel { border: 1px solid var(--border); background: var(--surface); border-radius: 2px; overflow: hidden; }
 	.panel-title { display: flex; align-items: baseline; justify-content: space-between; padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); }
 	.panel-title h3 { margin: 0; font-size: 0.92rem; }
 	.table-wrap { overflow-x: auto; }

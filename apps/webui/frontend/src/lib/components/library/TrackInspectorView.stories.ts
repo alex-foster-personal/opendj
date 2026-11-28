@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/sveltekit';
 import type { ComponentProps } from 'svelte';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 
 import { summarizeSelection } from '$lib/library/inspector-summary';
 
@@ -79,7 +79,9 @@ const meta = {
 		newTag: '',
 		applyPatch: fn(async () => {}),
 		addTag: fn(),
-		onTempoPref: fn()
+		onTempoPref: fn(),
+		onOpenDetail: fn(),
+		onPickKey: fn()
 	}
 } satisfies Meta<typeof TrackInspectorView>;
 
@@ -114,6 +116,30 @@ export const MultiSelect: Story = {
 			row({ stable_id: 'b'.repeat(40), artist: 'Quiet Atlas', key: '9A', bpm: 126, duration_ms: null }),
 			row({ stable_id: 'c'.repeat(40), key: '8B', bpm: 122, rating: 5 })
 		])
+	}
+};
+
+/** Issue #15722: the 8A track's Camelot wheel; picking the lit 9A segment hands 9A to the key filter. */
+export const KeyWheel: Story = {
+	args: { single: row({ key: '8A' }) },
+	play: async ({ canvasElement, args }) => {
+		const current = canvasElement.querySelector<SVGGElement>('[data-camelot-key="8A"]');
+		await expect(current?.getAttribute('data-state')).toBe('current');
+		const lit = canvasElement.querySelector<SVGGElement>('[data-camelot-key="9A"]');
+		await expect(lit?.getAttribute('data-state')).toBe('lit');
+		lit!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		await expect(args.onPickKey).toHaveBeenCalledTimes(1);
+		await expect(args.onPickKey).toHaveBeenCalledWith('9A');
+	}
+};
+
+/** A track with no key: the wheel is inert and titled No key. */
+export const NoKey: Story = {
+	args: { single: row({ key: null }), keyShown: null },
+	play: async ({ canvasElement }) => {
+		const wheel = canvasElement.querySelector('[data-testid="inspector-key-wheel"]');
+		await expect(wheel?.getAttribute('aria-label')).toBe('No key');
+		await expect(wheel?.querySelector('[role="button"]')).toBeNull();
 	}
 };
 

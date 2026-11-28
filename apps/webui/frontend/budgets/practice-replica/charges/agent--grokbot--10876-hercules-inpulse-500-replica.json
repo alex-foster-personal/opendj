@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 35461,
+  "measured_with_pr": 36338,
+  "sha": "88366b2448",
+  "date": "Thu 19 Nov 2026",
+  "reason": "branch agent--grokbot--10876-hercules-inpulse-500-replica grows the practice-replica surface; measured +877 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

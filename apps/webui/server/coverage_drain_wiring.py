@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from apps.lyrics.service import LyricsFetchService
 from apps.shared.events import publish
+from apps.shared.state.user_values import effective_identity_sql
 from apps.webui.server import boot_grace, coverage_memory, coverage_recency, stem_cache_enforcer
 from apps.webui.server import coverage_cloud_vocals as cloud_vocals_mod
 from apps.webui.server import coverage_drain_analysis as analysis_step
@@ -61,7 +62,7 @@ def build_for_app(app: FastAPI) -> CoverageDrain:
         conn = ingest_routes.open_ro()
         try:
             row = conn.execute(
-                "SELECT title FROM tracks WHERE stable_id = ? AND deleted_at IS NULL",
+                f"SELECT {effective_identity_sql('title')} FROM tracks WHERE stable_id = ? AND deleted_at IS NULL",
                 (stable_id,),
             ).fetchone()
         finally:

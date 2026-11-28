@@ -10,7 +10,7 @@ the PR-head selector pick every test under tests/scripts/ whenever the audit cha
 The kernel helpers are split out so the expensive tracked-tree parity test can live in a module of its own
 (tests/scripts/test_oss_tip_audit_native_tree.py), which the PR-head selector reaches
 only through the kernel and the audit modules, while the cheap seeded-tree parity and
-the UNKNOWN cases stay in (private path).
+the UNKNOWN cases stay in private-path-redacted.
 """
 
 from __future__ import annotations

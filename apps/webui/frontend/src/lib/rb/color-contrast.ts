@@ -349,7 +349,7 @@ export const PAIRINGS: ContrastPairing[] = [
     fg: "rb-pair",
     bg: "rb-bg",
     level: "non-text",
-    label: "PAIR fold arrow, opaque --rb-pair (PAIR-09); the subdued row ring is not covered here, see (private path)",
+    label: "PAIR fold arrow, opaque --rb-pair (PAIR-09); the subdued row ring is not covered here, see private-path-redacted",
   },
   // #10370: --rb-accent-text (top-bar on-state toggle text) and --rb-warn-text
   // (enrich pill "needs you" flag) are body text on panel and raised chips.

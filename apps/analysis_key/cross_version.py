@@ -3,8 +3,8 @@
 Pairs titles that denote the same musical work (extended vs radio, clean vs
 explicit, etc.), excludes remix/VIP-style releases that may transpose or
 replace harmony, and scores whether decoded key segments agree after a simple
-bar-length alignment. See ``(private path)
-20260906-d-key-detection.md`` section 3.2 and ``(private path)/
+bar-length alignment. See ``private-path-redacted
+20260906-d-key-detection.md`` section 3.2 and ``private-path-redacted/
 nav1-key-record.md``.
 """
 

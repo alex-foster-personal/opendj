@@ -331,7 +331,7 @@ test('legacy flavor never requests setup status', async () => {
 		if (path === '/api/v1/health') {
 			return jsonResponse({
 				status: 'ok',
-				state_db: { path: '(private path)', tracks: 0, playlists: 0 },
+				state_db: { path: 'private-path-redacted', tracks: 0, playlists: 0 },
 				cloud: { lock_holder: null },
 				syncthing: null,
 				bind_host: '127.0.0.1',

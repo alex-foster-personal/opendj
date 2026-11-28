@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 461147,
+  "measured_with_pr": 461809,
+  "sha": "64d612b1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16122 (PERFMODE-16122, Library and Player keep the master track): the Crate Desk starts the carried track and freezes its read-back on destroy (startGigCarryInLibrary, freezeGigCarryPlayback) and the park module the root layout loads. CI measured +662 B gzip over main (run 44283239820, frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the owner asked for the feature"
+}

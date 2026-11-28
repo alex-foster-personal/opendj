@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 491497,
+  "measured_with_pr": 491823,
+  "sha": "f7e52c0613",
+  "date": "Mon 23 Nov 2026",
+  "reason": "PR #16799 (Web Audio mixer control capture for set recording) grows the library surface; measured +326 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

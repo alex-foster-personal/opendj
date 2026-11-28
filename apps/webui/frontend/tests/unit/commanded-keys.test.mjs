@@ -11,6 +11,8 @@
  * - if - from 1 beat goes below 1 then broken (#9455)
  * - if a digit glide ignores the stored length then broken (#9455)
  * - if = or - is claimed with nothing selected (loop resize must keep them) then broken (#9455)
+ * - if Opt+3, Shift+3 or Cmd+Opt+3 do not queue a glide for the next bar, phrase or beat then broken (DIALQ)
+ * - if Opt+digit is read from event.key (a Mac gives '£') instead of event.code then broken (DIALQ)
  */
 
 import assert from 'node:assert/strict';
@@ -185,12 +187,12 @@ test('unreadable selected id is skipped; all unreadable yields null', () => {
 	assert.equal(none.prevented, false);
 });
 
-test('typing, settings, Alt, Shift and 0 do not claim', () => {
+test('typing, settings, Cmd+Shift, Alt+Shift and 0 do not claim (DIALQ: Opt and Shift alone now queue)', () => {
 	const blocked = [
 		{ isTyping: () => true },
 		{ settingsOpen: () => true },
-		{ partial: { altKey: true } },
-		{ partial: { shiftKey: true } },
+		{ partial: { metaKey: true, shiftKey: true } },
+		{ partial: { altKey: true, shiftKey: true } },
 		{ partial: { key: '0' } }
 	];
 	for (const row of blocked) {
@@ -482,5 +484,53 @@ test('the registry runs dial.duration.longer and .shorter in dial and fader scop
 	assert.throws(
 		() => registry.runCommand('dial.duration.longer', { timeStamp: 0 }),
 		/no dial or fader host/
+	);
+});
+
+test('DIALQ: Opt, Shift and Cmd+Opt with a digit queue the glide for the next bar, phrase and beat', () => {
+	const rows = [
+		[{ altKey: true, key: '£', code: 'Digit3' }, 'bar'],
+		[{ shiftKey: true, key: '#', code: 'Digit3' }, 'phrase'],
+		[{ metaKey: true, altKey: true, key: '£', code: 'Digit3' }, 'beat']
+	];
+	for (const [partial, at] of rows) {
+		const { calls, result, prevented } = makeDeps({
+			selectedIds: ['1:low'],
+			values: new Map([['1:low', 0.5]])
+		}).run({
+			key: '3',
+			metaKey: false,
+			ctrlKey: false,
+			altKey: false,
+			shiftKey: false,
+			...partial
+		});
+		assert.ok(prevented, `${at}: claimed`);
+		assert.equal(result.length, 1);
+		assert.equal(calls.startGlides.length, 1, `${at}: one glide started`);
+		assert.deepEqual(calls.startGlides[0][0], {
+			controlId: '1:low',
+			from: 0.5,
+			to: 0.25,
+			beats: 4,
+			at
+		});
+		assert.equal(calls.setAbsolute.length, 0, `${at}: never a jump`);
+	}
+});
+
+test('DIALQ: Cmd+digit stays the #9453 jump, never a queue', () => {
+	const command = ck.resolveCommandedKey({
+		key: '7',
+		code: 'Digit7',
+		metaKey: true,
+		ctrlKey: false,
+		altKey: false,
+		shiftKey: false
+	});
+	assert.equal(command.id, 'dial.jump.7');
+	assert.equal(
+		ck.resolveCommandedQueueAt({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }),
+		'now'
 	);
 });

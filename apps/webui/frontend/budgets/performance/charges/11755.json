@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 425383,
+  "measured_with_pr": 425839,
+  "sha": "1cc6308b22",
+  "date": "Tue 10 Nov 2026",
+  "reason": "PR #11755 grows the performance surface; measured +456 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

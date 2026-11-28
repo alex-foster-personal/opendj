@@ -1,6 +1,6 @@
 """Fail-fast CI watcher for a pull request: stream new failures, stop on the first GENUINE one.
 
-`just ci-watch <PR>` is the merging agent's single wait (spec: (private path), parts 1
+`just ci-watch <PR>` is the merging agent's single wait (spec: private-path-redacted, parts 1
 and 2, SMARTEST-CI round 3). Measured Wed 16 Sep 2026 over 30 failing PR runs: the first
 failed job landed at a median 4.4 min, the last job at 211 min, and agents waited for the
 last. This polls the pinned head every 30 s, prints each newly finished non-passing check as
@@ -95,7 +95,7 @@ from scripts.review_gate_freshness import CHECKOUT_ROOT
 from scripts.review_gh import TriageError, _gh
 from scripts.trunk_job_verdict_core import PASSING_JOB_CONCLUSIONS
 
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 POLL_INTERVAL_S = 30.0
 TIMEOUT_S = 4 * 3600.0
 NO_RUNS_GRACE_S = 600.0

@@ -174,6 +174,16 @@ test('the performance page adds the frame probe only when OPENDJ_PERF_PROBE is 1
 	assert.equal(performancePageUrl(origin, { OPENDJ_PERF_PROBE: '0' }), `${origin}/performance`);
 });
 
+test('[RESCUE-16276] the page reloaded after an engine restart says so, and a first open does not', () => {
+	const origin = 'http://engine.invalid';
+	assert.equal(performancePageUrl(origin, {}, true), `${origin}/performance?resume=engine-restart`);
+	assert.equal(
+		performancePageUrl(origin, { OPENDJ_PERF_PROBE: '1' }, true),
+		`${origin}/performance?perfprobe=1&resume=engine-restart`
+	);
+	assert.equal(performancePageUrl(origin, {}), `${origin}/performance`, 'if a first open resumes then a launch plays by itself');
+});
+
 test('an adopted Windows engine is stopped through the tree seam, for both signals', () => {
 	const sent: Array<[number, NodeJS.Signals]> = [];
 	const record = (pid: number, signal: NodeJS.Signals): boolean => (sent.push([pid, signal]), true);

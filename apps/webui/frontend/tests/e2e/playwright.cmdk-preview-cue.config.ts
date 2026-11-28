@@ -26,7 +26,10 @@
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
-import { CMDK_PREVIEW_CUE_API_PORT, CMDK_PREVIEW_CUE_FRONTEND_PORT } from './vite.cmdk-preview-cue.config';
+import {
+	CMDK_PREVIEW_CUE_API_PORT,
+	CMDK_PREVIEW_CUE_FRONTEND_PORT
+} from './vite.cmdk-preview-cue.config';
 import { guardedWebServerCommand, shellArgument } from './support/guarded-web-server';
 import { resolveProgram } from './support/resolve-program';
 
@@ -56,44 +59,54 @@ export default defineConfig({
 	globalTimeout: 600_000,
 	expect: { timeout: 15_000 },
 	reporter: [['list']],
-	...(NO_POSIX_LAUNCHER ? {} : { webServer: [
-		{
-			command: guardedWebServerCommand('cmdk-preview-cue-engine', [
-				// The fixture builder (Python) also creates the sandbox HOME: no shell-specific step here.
-				`${shellArgument(UV)} run --no-sync --extra analysis python -m ${FIXTURE_BUILDER_MODULE} --data-dir ${shellArgument(FIXTURE_DATA_DIR)} --home ${shellArgument(SANDBOX_HOME)}`,
-				'&&',
-				// The engine, not apps.webui.server: it serves /api/v1/flags, which turns the v2 bar on.
-				`${shellArgument(UV)} run --no-sync python -m apps.engine_core serve --data-dir ${shellArgument(FIXTURE_DATA_DIR)}`,
-				'--host 127.0.0.1',
-				`--port ${CMDK_PREVIEW_CUE_API_PORT}`
-			].join(' ')),
-			cwd: REPOSITORY_ROOT,
-			url: `${API_ORIGIN}/api/v1/health`,
-			reuseExistingServer: false,
-			// The fixture ingests and analyzes two generated tracks before the engine starts.
-			timeout: 180_000,
-			// A stray MDT_DATA_DIR from a lane .env must not outrank this fixture dir,
-			// and the daemon must know its paired frontend (request_guard.py, #2689).
-			env: {
-				...process.env,
-				MDT_DATA_DIR: FIXTURE_DATA_DIR,
-				MDT_LIBRARY_MODE: 'local',
-				MDT_FEATURE_FLAGS_FILE: '',
-				HOME: SANDBOX_HOME,
-				WEB_CONCURRENCY: '',
-				MUSIC_DJ_AUTO_ANALYZE: 'off',
-				MUSIC_DJ_FRONTEND_PORT: String(CMDK_PREVIEW_CUE_FRONTEND_PORT),
-				MUSIC_DJ_BACKEND_PORT: String(CMDK_PREVIEW_CUE_API_PORT)
-			}
-		},
-		{
-			command: guardedWebServerCommand('cmdk-preview-cue-vite', `${shellArgument(PNPM)} exec vite --config tests/e2e/vite.cmdk-preview-cue.config.ts`),
-			cwd: FRONTEND_ROOT,
-			url: `${FRONTEND_ORIGIN}/performance`,
-			reuseExistingServer: false,
-			timeout: 90_000
-		}
-	] }),
+	...(NO_POSIX_LAUNCHER
+		? {}
+		: {
+				webServer: [
+					{
+						command: guardedWebServerCommand(
+							'cmdk-preview-cue-engine',
+							[
+								// The fixture builder (Python) also creates the sandbox HOME: no shell-specific step here.
+								`${shellArgument(UV)} run --no-sync --extra analysis python -m ${FIXTURE_BUILDER_MODULE} --data-dir ${shellArgument(FIXTURE_DATA_DIR)} --home ${shellArgument(SANDBOX_HOME)}`,
+								'&&',
+								// The engine, not apps.webui.server: it serves /api/v1/flags, which turns the v2 bar on.
+								`${shellArgument(UV)} run --no-sync python -m apps.engine_core serve --data-dir ${shellArgument(FIXTURE_DATA_DIR)}`,
+								'--host 127.0.0.1',
+								`--port ${CMDK_PREVIEW_CUE_API_PORT}`
+							].join(' ')
+						),
+						cwd: REPOSITORY_ROOT,
+						url: `${API_ORIGIN}/api/v1/health`,
+						reuseExistingServer: false,
+						// The fixture ingests and analyzes two generated tracks before the engine starts.
+						timeout: 180_000,
+						// A stray MDT_DATA_DIR from a lane .env must not outrank this fixture dir,
+						// and the daemon must know its paired frontend (request_guard.py, #2689).
+						env: {
+							...process.env,
+							MDT_DATA_DIR: FIXTURE_DATA_DIR,
+							MDT_LIBRARY_MODE: 'local',
+							MDT_FEATURE_FLAGS_FILE: '',
+							HOME: SANDBOX_HOME,
+							WEB_CONCURRENCY: '',
+							MUSIC_DJ_AUTO_ANALYZE: 'off',
+							MUSIC_DJ_FRONTEND_PORT: String(CMDK_PREVIEW_CUE_FRONTEND_PORT),
+							MUSIC_DJ_BACKEND_PORT: String(CMDK_PREVIEW_CUE_API_PORT)
+						}
+					},
+					{
+						command: guardedWebServerCommand(
+							'cmdk-preview-cue-vite',
+							`${shellArgument(PNPM)} exec vite --config tests/e2e/vite.cmdk-preview-cue.config.ts`
+						),
+						cwd: FRONTEND_ROOT,
+						url: `${FRONTEND_ORIGIN}/performance`,
+						reuseExistingServer: false,
+						timeout: 90_000
+					}
+				]
+			}),
 	use: {
 		baseURL: FRONTEND_ORIGIN,
 		trace: 'retain-on-failure',

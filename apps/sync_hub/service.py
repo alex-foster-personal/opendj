@@ -16,8 +16,8 @@ and ``digest`` by :mod:`apps.sync_hub.service_credentials`. The default
 OBSERVE mode refuses nothing (it logs the verdict and ``hello`` reports it);
 only ``MDT_SYNC_CREDENTIAL_MODE=enforce`` answers 401. Until then trust is
 tailnet membership (ADR 04 c7), and reading this file as "the hub is
-authenticated" would be exactly the error ``(private path)``
-is about. Multi-user: ``(private path)``.
+authenticated" would be exactly the error ``private-path-redacted``
+is about. Multi-user: ``private-path-redacted``.
 
 ``push``, ``pull`` and ``status`` all take a ``machine_id`` and all refuse a
 machine that never said hello (ADR 08 point 6, round 1 finding 7b). That is a

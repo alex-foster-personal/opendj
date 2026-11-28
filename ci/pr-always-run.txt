@@ -31,6 +31,9 @@ tests/scripts/test_oss_private_refs_kept_markdown.py
 # The requirement-marker ratchet re-runs the marker scan over the whole tree.
 (private path)
 
+# OBS streaming guide pins routes by walking every apps/**/*.py module (issue #15400).
+(private path)
+
 # Every .gitignore pattern is classified exactly by the CloudSync data-class registry.
 (private path)
 
@@ -76,6 +79,17 @@ tests/scripts/test_node_test_tap_reporter.py
 # It is the one entry over the 8 s admission line (about 14 s locally): the list stays complete
 # only if it runs on every narrowed head.
 (private path)
+
+# The Denon practice-panel audit recursively scans every shipped device asset for vendor artwork.
+# A new asset can otherwise select only its own test and skip that repository-tree guard.
+(private path)
+# DJM-101 replica scans its device and skin trees for vendor artwork; the derived
+# tree-reader guard requires explicit selection coverage for this recursive scan.
+(private path)
+# B2B transport contract purity audits every source module under apps/b2b_transport/contract.
+tests/b2b_transport/test_b2b_transport_contract.py
+# Stems single-writer policy scans every apps/ and scripts/ Python module for bundle landings.
+tests/stems/test_stems_single_writer.py
 # TEST-BUDGET round 4: sweeps every frontend unit-test source under apps/webui/frontend/tests/unit
 # and the repository root for the files those tests read outside their tree, so no import or
 # coupling link from a change reaches it ((private path)).
@@ -84,10 +98,10 @@ tests/scripts/test_node_test_tap_reporter.py
 # Subtree scans of every `apps/**/*.py`: vendored licenses, native tool paths, GPL tag
 # libraries, rekordbox writeback surfaces, function-body `scripts` imports. Of 12 sampled
 # `apps/` edits, none selected the first three (Tue 13 Oct 2026); each runs under 5 s.
-tests/scripts/test_third_party_licenses.py
+(private path)
 tests/shared/test_native_tool_paths.py
 tests/shared/test_no_gpl_tag_library.py
-(private path)
+tests/test_rekordbox_writeback_surfaces.py
 tests/scripts/test_apps_scripts_import_audit.py
 
 # Lints every shell file and justfile recipe in the tree (`discover(REPO)`); under 1 s.
@@ -100,8 +114,7 @@ tests/scripts/test_shell_construct_lint.py
 # agentic-testing driver verdicts, the security status table against the repository, and an
 # ADR-check replay over the real `(private path)`.
 tests/quality/test_importlinter_contracts.py
-(private path)
-tests/quality/test_module_surface_contract.py
+tests/quality/test_importlinter_layers_exhaustive.py
 tests/quality/test_module_surface_contract_enforcement.py
 tests/quality/test_module_surface_contract_source_reads.py
 tests/quality/test_module_surface_contract_call_loads.py
@@ -112,6 +125,11 @@ tests/quality/test_module_surface_contract_declarations_tree.py
 tests/quality/test_autodj_module_contract.py
 # FILETREE.md must name every tracked top-level entry; it lists git's whole index (#5829).
 tests/quality/test_filetree.py
+# Frontend typing ratchet is input-pinned on apps/webui/frontend/**, not listed here: the fast
+# lane --ignore's it (quality job runs it with node_modules); always-run would execute it bare.
+# Parses every .github/workflows/*.yml for ownership reclaim and hygiene steps; workflow
+# edits reach it by name at best and main-hourly-selected drift skipped it on narrowed heads.
+tests/quality/test_workspace_ownership_hygiene.py
 tests/quality/test_gate_generated_dup.py
 tests/scripts/test_ci_lock.py
 tests/open_dj/test_glossary.py
@@ -161,7 +179,7 @@ tests/open_dj/test_corpus_roundtrip.py
 # from those packages' own `__file__` (a subtree root, outside the derived check's contract, so
 # listed by hand). A new, otherwise unreferenced module there selects nothing else. It is the only
 # test module that lists from another module's `__file__` (9 candidates read, Tue 13 Oct 2026). 3.4 s.
-(private path)
+tests/webui/test_rb_vendor_hot_cue_split.py
 
 # Found by the run-time tree-read census (#6539), not the derived check,
 # Tue 13 Oct 2026. The license gate runs `git ls-files` at the root (scripts/license_gate.py
@@ -180,13 +198,13 @@ tests/onboarding/test_demo_track_licences.py
 # Python file under apps/ for synced-table reads that do not filter `deleted_at`. A new module in a package neither
 # test imports selects neither. 4.2 s and 4.7 s.
 (private path)
-(private path)
+tests/cloudsync/test_soft_delete_read_guard.py
 
 # Every test module under tests/webui and tests/engine_core imports a full-app fixture by name
 # (BigRfc-1): it walks both subtrees, so a new test there that leans on the conftest re-export
 # selects only itself and never reaches this guard. Arrived from main on Wed 14 Oct 2026, caught by
 # the derived check on merge. 1.3 s.
-(private path)
+tests/webui/test_app_fixtures_imported_by_name.py
 
 # The skill-tree lint test scans every SKILL.md and markdown file under the repo's skill roots
 # (test_the_real_repo_is_scanned), so a PR that adds or edits a skill reaches it by no import
@@ -221,6 +239,9 @@ tests/scripts/test_ci_plan_carry_paths.py
 # Round-23 dependent-scope narrowing: `read_reach_index` and declared-walk fixtures; the module text
 # names `git ls-files` in parametrized scanner samples, so the derived index-reader check lists it.
 tests/scripts/test_ci_plan_narrow.py
+tests/scripts/test_ci_plan_narrow_reach_imports.py
+tests/scripts/test_ci_plan_narrow_reach_walks.py
+tests/scripts/test_ci_plan_narrow_reach_loaders.py
 
 # OSSPUB-01 companion to test_oss_tip_audit.py: proves audit_index reads indexed blobs, not the
 # working tree; names git ls-files in docstrings and tmp_path subprocess fixtures.
@@ -264,4 +285,11 @@ tests/quality/test_no_tracked_ignored_files.py
 
 # The 06:00 play-log rollover lives in one constant: an AST scan of every tracked apps/*.py (git ls-files),
 # so a new module anywhere under apps/ can break it without an import link.
-(private path)
+tests/now_playing/test_night_tracklist.py
+
+# Every function-level third-party import under apps/ resolves in the locked payload closure
+# (PAYLOAD-16588). Any PR adding a lazy import can break it; cloud offload shipped with no boto3.
+tests/scripts/test_payload_lazy_imports.py
+
+# No Mixxx-derived (GPL) controller asset outside docs (OSSPUB-17061, issue #16971); scans every tracked file.
+tests/quality/test_no_mixxx_derived_files.py

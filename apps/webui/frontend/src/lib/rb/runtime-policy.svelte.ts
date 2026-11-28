@@ -6,10 +6,7 @@
 
 import { getSettings, type SettingItem } from '$lib/api';
 import { defaultAnlzPoints, setAnlzPointsDefault } from '$lib/rb/runtime-policy-points';
-import {
-	playlistMostlyBroken as playlistMostlyBrokenByCount,
-	type PlaylistAvailability
-} from '$lib/rb/playlist-broken-filter';
+import { summaryMostlyBroken, type PlaylistAvailability } from '$lib/rb/playlist-broken-filter';
 
 /** Shipped server defaults; used until hydration succeeds. */
 const SHIPPED_HIDE_BROKEN_MIN_TRACKS = 4;
@@ -60,10 +57,7 @@ export async function hydrateRuntimePolicy(): Promise<void> {
 export { defaultAnlzPoints };
 
 export function playlistMostlyBroken(p: PlaylistAvailability): boolean {
-	return playlistMostlyBrokenByCount(
-		p.available_count,
-		runtimePolicy.hide_broken_playlist_min_available_tracks
-	);
+	return summaryMostlyBroken(p, runtimePolicy.hide_broken_playlist_min_available_tracks);
 }
 
 function _hideBrokenMinTracks(): number {

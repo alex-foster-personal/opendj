@@ -1,5 +1,6 @@
 import { useState, type MouseEvent } from 'react';
 
+import { normalizeRating } from '$lib/rating';
 import { STAR_FILLED_PATH, STAR_OUTLINE_PATH } from '$lib/ui/icon-glyphs';
 
 import './RatingStars.react.css';
@@ -18,8 +19,9 @@ export type RatingStarsProps = {
 export default function RatingStars({ rating, onrate, disabledReason = null }: RatingStarsProps) {
 	const [hoverN, setHoverN] = useState<number | null>(null);
 	const stop = (e: MouseEvent) => e.stopPropagation();
-	const lit = (n: number): boolean => (hoverN !== null ? n <= hoverN : rating !== null && rating >= n);
-	const unrated = rating === null || rating === 0;
+	const stars = normalizeRating(rating);
+	const lit = (n: number): boolean => (hoverN !== null ? n <= hoverN : stars !== null && stars >= n);
+	const unrated = stars === null || stars === 0;
 
 	return (
 		<span
@@ -39,7 +41,7 @@ export default function RatingStars({ rating, onrate, disabledReason = null }: R
 						key={n}
 						className={cls}
 						role="radio"
-						aria-checked={rating !== null && rating >= n}
+						aria-checked={stars !== null && stars >= n}
 						aria-label={`Set rating ${n}`}
 						title={disabledReason ?? `Set rating ${n}`}
 						disabled={disabledReason !== null}
@@ -47,7 +49,7 @@ export default function RatingStars({ rating, onrate, disabledReason = null }: R
 						onClick={(e) => {
 							// Keep row click/dblclick (select / deck load) out of rating edits.
 							e.stopPropagation();
-							onrate(rating === n ? 0 : n);
+							onrate(stars === n ? 0 : n);
 						}}
 						onDoubleClick={stop}
 					>

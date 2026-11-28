@@ -16,7 +16,7 @@ Exit 0 when no link is broken, 1 when any is, 2 when the inputs are unusable
 (an empty or unreadable public list, a ref that does not resolve, git missing
 from PATH, or no public markdown found).
 
-Acceptance ((private path)):
+Acceptance (private-path-redacted):
 - [if] a public doc links a file that exists but is not in the public list [then] it is reported
 - [if] a public doc links a file that does not exist at the ref [then] it is reported
 - [if] a link points at a public file, a public directory, a URL or an anchor [then] it is not reported
@@ -28,11 +28,12 @@ from __future__ import annotations
 import argparse
 import posixpath
 import re
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+from scripts.ci_path_resolve import require_on_path
 
 PUBLIC_DOC_ROOTS = ("docs/", "open-dj/")
 # A destination is either `<...>` (may hold spaces) or a bare run of non-space characters.
@@ -61,10 +62,7 @@ class CannotMeasure(Exception):
 
 
 def _git_executable() -> str:
-    git = shutil.which("git")
-    if git is None:
-        raise CannotMeasure("git is not on PATH")
-    return git
+    return require_on_path("git", CannotMeasure, "git is not on PATH")
 
 
 def _git(repo: Path, *args: str) -> str:

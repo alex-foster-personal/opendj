@@ -34,6 +34,7 @@ from apps.shared.smartlists import (
 )
 from apps.shared.state.play_log import PLAY_KIND
 from apps.smartlists.order_by import ORDER_BY_SQL
+from apps.smartlists.sql_fragments import SqlFragmentError, eav_scalar_subquery, sql_string_literal
 from apps.smartlists.text_fields import TEXT_FIELDS, compile_text_predicate
 
 # Keep aligned with materializer.DEFAULT_MARKER_PREFIX (avoid import cycle).
@@ -50,9 +51,10 @@ _TRACKS_NATIVE: dict[str, str] = {
 
 
 def _sql_literal(s: str) -> str:
-    if not s.replace("_", "").isalnum():
-        raise EvaluatorError(f"refusing unsafe identifier {s!r}")
-    return "'" + s + "'"
+    try:
+        return sql_string_literal(s)
+    except SqlFragmentError as exc:
+        raise EvaluatorError(str(exc)) from exc
 
 
 def _smartlist_field_sql(field: str) -> str:
@@ -77,14 +79,6 @@ def _smartlist_field_sql(field: str) -> str:
         return mapping[field]
     except KeyError as exc:
         raise EvaluatorError(f"no smartlist SQL for field {field!r}") from exc
-
-
-def _eav_scalar(field: str) -> str:
-    return (
-        "(SELECT json_extract(tf.value_json, '$') FROM track_fields tf "
-        "WHERE tf.stable_id = tracks.stable_id AND tf.field_name = "
-        f"{_sql_literal(field)} LIMIT 1)"
-    )
 
 
 def _resolve_relative_date(expr: dict) -> str:
@@ -170,7 +164,7 @@ def _compile_scalar_op(
     if op == "contains":
         if ftype == "list":
             sql = (
-                "EXISTS (SELECT 1 FROM track_fields tf2, "
+                "EXISTS (SELECT 1 FROM track_effective tf2, "
                 "json_each(tf2.value_json) je "
                 "WHERE tf2.stable_id = tracks.stable_id "
                 f"AND tf2.field_name = {_sql_literal(field)} "
@@ -202,7 +196,7 @@ def _compile_predicate(node: dict, selection: Selection) -> tuple[str, list[Any]
     if field in PROJECTION_FIELDS:
         col = field_column_sql(field, selection)
     else:
-        col = _TRACKS_NATIVE.get(field) or _eav_scalar(field)
+        col = _TRACKS_NATIVE.get(field) or eav_scalar_subquery(field)
     ftype = FIELD_TYPES[field]
 
     if ftype == "date":
@@ -216,7 +210,7 @@ def _compile_top_n(node: dict, selection: Selection) -> tuple[str, list[Any]]:
     if sort_field in PROJECTION_FIELDS:
         sort_col = field_column_sql(sort_field, selection)
     else:
-        sort_col = _TRACKS_NATIVE.get(sort_field) or _eav_scalar(sort_field)
+        sort_col = _TRACKS_NATIVE.get(sort_field) or eav_scalar_subquery(sort_field)
     if "children" in node:
         inner_sql, params = compile_rule(node["children"][0], selection=selection)
     else:
@@ -304,7 +298,7 @@ def evaluate(
             order_col = (
                 field_column_sql(eav_order_field, selection)
                 if eav_order_field in PROJECTION_FIELDS
-                else _eav_scalar(eav_order_field)
+                else eav_scalar_subquery(eav_order_field)
             )
         select = f"SELECT tracks.stable_id, {order_col} AS _{eav_order_field} "
     else:

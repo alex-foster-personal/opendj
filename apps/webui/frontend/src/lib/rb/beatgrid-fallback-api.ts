@@ -104,6 +104,20 @@ export async function deleteKeyEdit(stableId: string) {
 	return unwrap(api.DELETE(_KEY_EDIT, { params: { path: { stable_id: stableId } } }));
 }
 
+/** Issue #10118: store a constant-tempo BPM override (the tapped tempo), the
+ * same PUT as `opendj track grid-edit <id> bpm <bpm> <anchor_t>`. PUT is
+ * absolute, so the caller passes the edit in force's offset and shift. */
+export async function putGridEditBpm(
+	stableId: string,
+	source: GridEditSource,
+	edit: { offset_ms: number; beat_shift: number; bpm: number; anchor_t: number }
+) {
+	refuseStickWrite(stableId, 'grid edit');
+	return unwrap(
+		api.PUT(_GRID_EDIT, { params: { path: { stable_id: stableId } }, body: { source, ...edit } })
+	);
+}
+
 export async function resetGridEditPart(
 	stableId: string,
 	source: GridEditSource,

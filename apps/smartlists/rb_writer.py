@@ -26,7 +26,7 @@ When ``live=True``, the writer refuses to mutate until:
    (pyrekordbox holds an exclusive handle; writing while the app is
    open would corrupt master.db).
 2. A timestamped copy of ``master.db`` has been stored under
-   ``(private path)/`` (mirrors :mod:`apps.reconcile.apply`).
+   ``private-path-redacted/`` (mirrors :mod:`apps.reconcile.apply`).
 
 Both guards run lazily once per writer instance, right before the first
 mutation; repeated ``create_playlist`` / ``apply_diff`` calls on the

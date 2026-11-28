@@ -423,6 +423,27 @@ test('sortRows: numeric asc/desc with nulls last in BOTH directions, input not m
 	);
 });
 
+test('sortRows: bars_to_first_drop keeps nulls last ascending and descending', () => {
+	const rows = [
+		_row({
+			stable_id: 'none',
+			structure_summary: null
+		}),
+		_row({
+			stable_id: 'near',
+			structure_summary: { segments: [], bars_to_first_drop: 8 }
+		}),
+		_row({
+			stable_id: 'far',
+			structure_summary: { segments: [], bars_to_first_drop: 32 }
+		})
+	];
+	const asc = contract.sortRows(rows, 'bars_to_first_drop', 1);
+	assert.deepEqual(asc.map((r) => r.stable_id), ['near', 'far', 'none']);
+	const desc = contract.sortRows(rows, 'bars_to_first_drop', -1);
+	assert.deepEqual(desc.map((r) => r.stable_id), ['far', 'near', 'none']);
+});
+
 test('sortRows: string keys use locale compare; null key returns rows unsorted', () => {
 	const rows = [
 		_row({ stable_id: 'b', title: 'Beta' }),

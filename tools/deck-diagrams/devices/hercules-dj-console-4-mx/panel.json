@@ -1,0 +1,1733 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "hercules-dj-console-4-mx",
+ "display_name": "4-deck MIDI controller",
+ "units": "mm",
+ "panel": {
+  "w": 400.0,
+  "d": 250.0
+ },
+ "device_map": "HERCULES_DJ_CONSOLE_4MX_MAP",
+ "sources": {
+  "panel_size": "Hercules DJ Console 4-Mx User Manual ch.1 (400 x 250 mm); figure 4.1",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-console-4-mx.ts",
+  "positions": "measured trace of the official top-panel figure; reference: devices/hercules-dj-console-4-mx/panel.reference.json"
+ },
+ "out_of_scope": [
+  "Mic jack, browse arrows, scratch, automix, source, kill, deck-switch: map hints only",
+  "Stop buttons: hint only",
+  "Decks C/D share the A/B physical controls on the two-platter faceplate"
+ ],
+ "controls": [
+  {
+   "id": "ch1-ch-cue",
+   "fig": "33",
+   "type": "button",
+   "label": "CUE SEL",
+   "does": "channel_cue {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 137.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-high",
+   "fig": "18",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "mixer_channel {\"band\": \"high\", \"deck\": 1, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 64.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-low",
+   "fig": "18",
+   "type": "knob",
+   "label": "LOW",
+   "does": "mixer_channel {\"band\": \"low\", \"deck\": 1, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 101.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-mid",
+   "fig": "18",
+   "type": "knob",
+   "label": "MID",
+   "does": "mixer_channel {\"band\": \"mid\", \"deck\": 1, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 83.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-fader",
+   "fig": "32",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "mixer_channel {\"deck\": 1, \"target\": \"fader\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 158.5,
+   "y": 124.0,
+   "w": 15.0,
+   "h": 107.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-filter",
+   "fig": "19",
+   "type": "knob",
+   "label": "FX",
+   "does": "mixer_channel {\"deck\": 1, \"target\": \"filter\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 119.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-trim",
+   "fig": "17",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "mixer_channel {\"deck\": 1, \"target\": \"trim\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 46.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-ch-cue",
+   "fig": "33",
+   "type": "button",
+   "label": "CUE SEL",
+   "does": "channel_cue {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 236.5,
+   "y": 137.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 47
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-high",
+   "fig": "",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "mixer_channel {\"band\": \"high\", \"deck\": 2, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 64.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-low",
+   "fig": "",
+   "type": "knob",
+   "label": "LOW",
+   "does": "mixer_channel {\"band\": \"low\", \"deck\": 2, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 101.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-mid",
+   "fig": "",
+   "type": "knob",
+   "label": "MID",
+   "does": "mixer_channel {\"band\": \"mid\", \"deck\": 2, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 83.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-fader",
+   "fig": "33",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "mixer_channel {\"deck\": 2, \"target\": \"fader\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 255.5,
+   "y": 124.0,
+   "w": 15.0,
+   "h": 107.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 11
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-filter",
+   "fig": "",
+   "type": "knob",
+   "label": "FX",
+   "does": "mixer_channel {\"deck\": 2, \"target\": \"filter\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 119.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-trim",
+   "fig": "",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "mixer_channel {\"deck\": 2, \"target\": \"trim\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 46.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 12
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-ch-cue",
+   "fig": "33",
+   "type": "button",
+   "label": "CUE SEL",
+   "does": "channel_cue {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 137.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-eq-high",
+   "fig": "18",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "mixer_channel {\"band\": \"high\", \"deck\": 3, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 64.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 22
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-eq-low",
+   "fig": "18",
+   "type": "knob",
+   "label": "LOW",
+   "does": "mixer_channel {\"band\": \"low\", \"deck\": 3, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 101.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 24
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-eq-mid",
+   "fig": "18",
+   "type": "knob",
+   "label": "MID",
+   "does": "mixer_channel {\"band\": \"mid\", \"deck\": 3, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 83.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 23
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-fader",
+   "fig": "32",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "mixer_channel {\"deck\": 3, \"target\": \"fader\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 158.5,
+   "y": 124.0,
+   "w": 15.0,
+   "h": 107.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 19
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-filter",
+   "fig": "19",
+   "type": "knob",
+   "label": "FX",
+   "does": "mixer_channel {\"deck\": 3, \"target\": \"filter\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 119.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 18
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch3-trim",
+   "fig": "17",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "mixer_channel {\"deck\": 3, \"target\": \"trim\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 204.0,
+   "y": 46.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 20
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-ch-cue",
+   "fig": "33",
+   "type": "button",
+   "label": "CUE SEL",
+   "does": "channel_cue {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 236.5,
+   "y": 137.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 47
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-eq-high",
+   "fig": "",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "mixer_channel {\"band\": \"high\", \"deck\": 4, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 64.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 30
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-eq-low",
+   "fig": "",
+   "type": "knob",
+   "label": "LOW",
+   "does": "mixer_channel {\"band\": \"low\", \"deck\": 4, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 101.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 32
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-eq-mid",
+   "fig": "",
+   "type": "knob",
+   "label": "MID",
+   "does": "mixer_channel {\"band\": \"mid\", \"deck\": 4, \"target\": \"eq\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 83.0,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 31
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-fader",
+   "fig": "33",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "mixer_channel {\"deck\": 4, \"target\": \"fader\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 255.5,
+   "y": 124.0,
+   "w": 15.0,
+   "h": 107.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 27
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-filter",
+   "fig": "",
+   "type": "knob",
+   "label": "FX",
+   "does": "mixer_channel {\"deck\": 4, \"target\": \"filter\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 119.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 26
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch4-trim",
+   "fig": "",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "mixer_channel {\"deck\": 4, \"target\": \"trim\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 237.0,
+   "y": 46.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 28
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "31",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "mixer_global {\"target\": \"crossfader\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 122.0,
+   "y": 238.0,
+   "w": 156.0,
+   "h": 10.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "34",
+   "type": "button",
+   "label": "CUE",
+   "does": "deck_cue {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 37.5,
+   "y": 220.0,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-a",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE A",
+   "does": "deck_hot_cue {\"deck\": 1, \"slot\": \"A\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 132.5,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-b",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE B",
+   "does": "deck_hot_cue {\"deck\": 1, \"slot\": \"B\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 158.5,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-c",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE C",
+   "does": "deck_hot_cue {\"deck\": 1, \"slot\": \"C\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 185.0,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-d",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE D",
+   "does": "deck_hot_cue {\"deck\": 1, \"slot\": \"D\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 132.5,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-e",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE E",
+   "does": "deck_hot_cue {\"deck\": 1, \"slot\": \"E\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 158.5,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-hot-cue-f",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE F",
+   "does": "deck_hot_cue {\"deck\": 1, \"slot\": \"F\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 185.0,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-jog-c1-cc1",
+   "fig": "28",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 38.0,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-jog-c1-cc36",
+   "fig": "28",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 38.0,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-load-1",
+   "fig": "15",
+   "type": "button",
+   "label": "LOAD",
+   "does": "browse_load {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 172.0,
+   "y": 77.0,
+   "w": 29.0,
+   "h": 14.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 74
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch",
+   "fig": "23",
+   "type": "fader",
+   "label": "TEMPO",
+   "does": "deck_pitch {\"deck\": 1, \"lsbOffset\": 35} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 10.0,
+   "y": 67.0,
+   "w": 18.0,
+   "h": 153.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-play-toggle",
+   "fig": "26",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "deck_play_toggle {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 16.0,
+   "y": 226.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync-toggle",
+   "fig": "27",
+   "type": "button",
+   "label": "SYNC",
+   "does": "deck_sync_toggle {\"deck\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 16.0,
+   "y": 208.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-tempo-nudge-c1-note29",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "deck_tempo_nudge {\"deck\": 1, \"direction\": -1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 27.5,
+   "y": 71.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 29
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-tempo-nudge-c1-note30",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "deck_tempo_nudge {\"deck\": 1, \"direction\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 27.5,
+   "y": 86.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 30
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "34",
+   "type": "button",
+   "label": "CUE",
+   "does": "deck_cue {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 341.5,
+   "y": 220.0,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 45
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-a",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE A",
+   "does": "deck_hot_cue {\"deck\": 2, \"slot\": \"A\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 222.5,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-b",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE B",
+   "does": "deck_hot_cue {\"deck\": 2, \"slot\": \"B\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 249.0,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-c",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE C",
+   "does": "deck_hot_cue {\"deck\": 2, \"slot\": \"C\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 275.0,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 35
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-d",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE D",
+   "does": "deck_hot_cue {\"deck\": 2, \"slot\": \"D\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 222.5,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-e",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE E",
+   "does": "deck_hot_cue {\"deck\": 2, \"slot\": \"E\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 249.0,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-hot-cue-f",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE F",
+   "does": "deck_hot_cue {\"deck\": 2, \"slot\": \"F\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 275.0,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-jog-c1-cc37",
+   "fig": "",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 283.5,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-jog-c1-cc9",
+   "fig": "",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 283.5,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-load-2",
+   "fig": "15",
+   "type": "button",
+   "label": "LOAD",
+   "does": "browse_load {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 231.0,
+   "y": 77.0,
+   "w": 29.0,
+   "h": 14.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 75
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch",
+   "fig": "23",
+   "type": "fader",
+   "label": "TEMPO",
+   "does": "deck_pitch {\"deck\": 2, \"lsbOffset\": 28} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 372.0,
+   "y": 67.0,
+   "w": 18.0,
+   "h": 153.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play-toggle",
+   "fig": "26",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "deck_play_toggle {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 363.5,
+   "y": 226.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 46
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync-toggle",
+   "fig": "27",
+   "type": "button",
+   "label": "SYNC",
+   "does": "deck_sync_toggle {\"deck\": 2} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 363.5,
+   "y": 208.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-tempo-nudge-c1-note67",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "deck_tempo_nudge {\"deck\": 2, \"direction\": -1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 354.5,
+   "y": 71.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 67
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-tempo-nudge-c1-note68",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "deck_tempo_nudge {\"deck\": 2, \"direction\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 354.5,
+   "y": 86.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 68
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-cue",
+   "fig": "34",
+   "type": "button",
+   "label": "CUE",
+   "does": "deck_cue {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 37.5,
+   "y": 220.0,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-hot-cue-a",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE A",
+   "does": "deck_hot_cue {\"deck\": 3, \"slot\": \"A\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 132.5,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-hot-cue-b",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE B",
+   "does": "deck_hot_cue {\"deck\": 3, \"slot\": \"B\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 158.5,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-hot-cue-c",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE C",
+   "does": "deck_hot_cue {\"deck\": 3, \"slot\": \"C\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 185.0,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-hot-cue-d",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE D",
+   "does": "deck_hot_cue {\"deck\": 3, \"slot\": \"D\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 132.5,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-hot-cue-e",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE E",
+   "does": "deck_hot_cue {\"deck\": 3, \"slot\": \"E\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 158.5,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-hot-cue-f",
+   "fig": "7",
+   "type": "pad",
+   "label": "HOT CUE F",
+   "does": "deck_hot_cue {\"deck\": 3, \"slot\": \"F\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 185.0,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-jog-c1-cc17",
+   "fig": "",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 38.0,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-jog-c1-cc38",
+   "fig": "",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 38.0,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-load-3",
+   "fig": "",
+   "type": "button",
+   "label": "LOAD",
+   "does": "browse_load {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 172.0,
+   "y": 77.0,
+   "w": 29.0,
+   "h": 14.0,
+   "section": "browse",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 74
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-pitch",
+   "fig": "23",
+   "type": "fader",
+   "label": "TEMPO",
+   "does": "deck_pitch {\"deck\": 3, \"lsbOffset\": 21} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 10.0,
+   "y": 67.0,
+   "w": 18.0,
+   "h": 153.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 21
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-play-toggle",
+   "fig": "26",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "deck_play_toggle {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 16.0,
+   "y": 226.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-sync-toggle",
+   "fig": "27",
+   "type": "button",
+   "label": "SYNC",
+   "does": "deck_sync_toggle {\"deck\": 3} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 16.0,
+   "y": 208.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-tempo-nudge-c2-note29",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "deck_tempo_nudge {\"deck\": 3, \"direction\": -1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 27.5,
+   "y": 71.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 29
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d3-tempo-nudge-c2-note30",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "deck_tempo_nudge {\"deck\": 3, \"direction\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 27.5,
+   "y": 86.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 30
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-cue",
+   "fig": "",
+   "type": "button",
+   "label": "D4-CUE",
+   "does": "deck_cue {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 341.5,
+   "y": 220.0,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 45
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-hot-cue-a",
+   "fig": "",
+   "type": "pad",
+   "label": "HOT CUE A",
+   "does": "deck_hot_cue {\"deck\": 4, \"slot\": \"A\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 222.5,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-hot-cue-b",
+   "fig": "",
+   "type": "pad",
+   "label": "HOT CUE B",
+   "does": "deck_hot_cue {\"deck\": 4, \"slot\": \"B\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 249.0,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-hot-cue-c",
+   "fig": "",
+   "type": "pad",
+   "label": "HOT CUE C",
+   "does": "deck_hot_cue {\"deck\": 4, \"slot\": \"C\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 275.0,
+   "y": 94.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 35
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-hot-cue-d",
+   "fig": "",
+   "type": "pad",
+   "label": "HOT CUE D",
+   "does": "deck_hot_cue {\"deck\": 4, \"slot\": \"D\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 222.5,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-hot-cue-e",
+   "fig": "",
+   "type": "pad",
+   "label": "HOT CUE E",
+   "does": "deck_hot_cue {\"deck\": 4, \"slot\": \"E\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 249.0,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-hot-cue-f",
+   "fig": "",
+   "type": "pad",
+   "label": "HOT CUE F",
+   "does": "deck_hot_cue {\"deck\": 4, \"slot\": \"F\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 275.0,
+   "y": 112.5,
+   "w": 24.0,
+   "h": 16.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-jog-c1-cc25",
+   "fig": "",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 283.5,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 25
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-jog-c1-cc39",
+   "fig": "",
+   "type": "jog",
+   "label": "JOG",
+   "does": "deck_jog {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 283.5,
+   "y": 115.0,
+   "w": 79.0,
+   "h": 84.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 39
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-load-4",
+   "fig": "",
+   "type": "button",
+   "label": "LOAD",
+   "does": "browse_load {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 231.0,
+   "y": 77.0,
+   "w": 29.0,
+   "h": 14.0,
+   "section": "browse",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 75
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-pitch",
+   "fig": "",
+   "type": "fader",
+   "label": "TEMPO",
+   "does": "deck_pitch {\"deck\": 4, \"lsbOffset\": 14} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 372.0,
+   "y": 67.0,
+   "w": 18.0,
+   "h": 153.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 29
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-play-toggle",
+   "fig": "",
+   "type": "button",
+   "label": "D4-PLAY-TOGGLE",
+   "does": "deck_play_toggle {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 363.5,
+   "y": 226.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 46
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-sync-toggle",
+   "fig": "",
+   "type": "button",
+   "label": "D4-SYNC-TOGGLE",
+   "does": "deck_sync_toggle {\"deck\": 4} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 363.5,
+   "y": 208.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-tempo-nudge-c2-note67",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND -",
+   "does": "deck_tempo_nudge {\"deck\": 4, \"direction\": -1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 354.5,
+   "y": 71.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 67
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d4-tempo-nudge-c2-note68",
+   "fig": "",
+   "type": "button",
+   "label": "PITCH BEND +",
+   "does": "deck_tempo_nudge {\"deck\": 4, \"direction\": 1} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 354.5,
+   "y": 86.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 68
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "master",
+   "fig": "13",
+   "type": "knob",
+   "label": "MASTER",
+   "does": "mixer_global {\"target\": \"master\"} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 190.5,
+   "y": 8.5,
+   "w": 21.0,
+   "h": 16.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "phones-mix",
+   "fig": "20",
+   "type": "knob",
+   "label": "CUE/MIX",
+   "does": "headphone_mix {} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 352.5,
+   "y": 9.5,
+   "w": 18.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 35
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "shift-modifier-c1-note28",
+   "fig": "6",
+   "type": "button",
+   "label": "SHIFT",
+   "does": "shift_modifier {} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 97.5,
+   "y": 102.0,
+   "w": 24.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 28
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "shift-modifier-c1-note66",
+   "fig": "19",
+   "type": "button",
+   "label": "SHIFT",
+   "does": "shift_modifier {} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 279.0,
+   "y": 102.0,
+   "w": 24.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 66
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "shift-modifier-c2-note28",
+   "fig": "6",
+   "type": "button",
+   "label": "SHIFT",
+   "does": "shift_modifier {} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 97.5,
+   "y": 102.0,
+   "w": 24.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 28
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "shift-modifier-c2-note66",
+   "fig": "19",
+   "type": "button",
+   "label": "SHIFT",
+   "does": "shift_modifier {} via HERCULES_DJ_CONSOLE_4MX_MAP",
+   "x": 279.0,
+   "y": 102.0,
+   "w": 24.0,
+   "h": 14.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 66
+   },
+   "shift_midi": null
+  }
+ ]
+}

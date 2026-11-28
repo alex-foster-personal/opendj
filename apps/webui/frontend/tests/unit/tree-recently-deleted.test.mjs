@@ -83,7 +83,7 @@ test('playlist events reload the list', async () => {
 	store.destroy();
 });
 
-test('restore calls undelete and drops the row locally', async () => {
+test('restore calls undelete with the row etag and drops the row locally', async () => {
 	const TreeRecentlyDeleted = await loadClass();
 	const subscriptions = makeSubscriptions();
 	const restored = [];

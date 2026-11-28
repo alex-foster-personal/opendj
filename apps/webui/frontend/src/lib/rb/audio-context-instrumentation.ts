@@ -2,7 +2,7 @@
  * LATENCY-03 / S1 / Q2: everything the audio graph MEASURES about its context.
  *
  * Extracted from `audio-engine.svelte.ts` under convention D5
- * ((private path)): instrumentation lives in its own module
+ * (private-path-redacted): instrumentation lives in its own module
  * and the engine keeps only the call sites, so the formulas can be read, tested
  * and changed without touching the file that owns playback.
  *

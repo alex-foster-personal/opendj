@@ -186,7 +186,7 @@ def path_key(path: str | None, *, platform: str) -> str | None:
     kept. The rule is the platform's DEFAULT volume: a stored path may come
     from another machine, so its volume cannot be probed. A case-sensitive
     APFS or external volume holding ``Track.mp3`` and ``track.mp3`` as two
-    files is a known limit (``(private path)``). Works on a bare file name too (a batch is flat, so a copy's name is
+    files is a known limit (``private-path-redacted``). Works on a bare file name too (a batch is flat, so a copy's name is
     its key inside the batch).
     """
     spelled = path_spelling(path)

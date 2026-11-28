@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 399916,
+  "measured_with_pr": 400399,
+  "sha": "a7acc5dd04",
+  "date": "Sat 14 Nov 2026",
+  "reason": "branch af--pf13--cloudsync--14908-paused-chip grows the library surface; measured +483 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

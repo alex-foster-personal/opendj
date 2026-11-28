@@ -157,7 +157,12 @@ function roomContext() {
 	ctx.createDelay = () => node('delay');
 	ctx.createChannelSplitter = () => node('splitter');
 	ctx.createChannelMerger = () => node('merger');
-	ctx.createAnalyser = () => node('analyser');
+	ctx.createAnalyser = () => ({
+		...node('analyser'),
+		getFloatTimeDomainData(buffer) {
+			buffer.fill(0);
+		}
+	});
 	return ctx;
 }
 
@@ -1084,6 +1089,102 @@ test('a MAIN re-pin stays pending output work through its room reopen (browser p
 				false,
 				'control: a settled reopen leaves nothing pending'
 			);
+		}
+	);
+});
+
+// [if] an unchanged device-list refresh runs while a MAIN re-pin is still reopening [then] the re-pin still reopens the room
+test('an unchanged device-list refresh does not retire a MAIN re-pin mid-reopen (browser path, issue #11657)', async () => {
+	const state = hp.mixerState.headphones;
+	const cue = browserCueContext();
+	await onBrowserPath(
+		() => cue,
+		async () => {
+			browserOutputs(state);
+			ctx.setSinkId = async () => {};
+			await hp.selectMasterOutput(DOCK, source);
+			const suspendsBefore = ctx.suspends;
+			const resume = ctx.resume;
+			let landResume;
+			ctx.resume = () =>
+				new Promise((resolve) => (landResume = () => resume.call(ctx).then(resolve)));
+			listOutputs([ROOM, PHONES]);
+			const first = hp.refreshHeadphoneOutputs(source);
+			await waitFor(() => landResume !== undefined, "the re-pin's reopen to reach resume");
+			assert.equal(hp.outputSwitchesPending().master, true, 'precondition: MAIN is reopening');
+			listOutputs([ROOM, PHONES]);
+			await hp.refreshHeadphoneOutputs(source);
+			landResume();
+			await first;
+			ctx.resume = resume;
+			assert.equal(ctx.suspends, suspendsBefore + 1, 'the re-pin must still reopen the room');
+			assert.equal(hp.outputSwitchesPending().master, false);
+		}
+	);
+});
+
+// [if] the CUE vanishes from the device list [then] a later pick refused by validation leaves the cleared CUE shown
+test('a CUE pick refused by validation after the CUE vanished keeps the cleared menu (browser path, issue #11657)', async () => {
+	const state = hp.mixerState.headphones;
+	const cue = browserCueContext();
+	await onBrowserPath(
+		() => cue,
+		async () => {
+			browserOutputs(state);
+			ctx.setSinkId = async () => {};
+			ctx.setSinkId = async () => {};
+			await hp.selectMasterOutput(ROOM, source);
+			await hp.selectHeadphoneOutput(PHONES, source);
+			listOutputs([ROOM]);
+			await hp.refreshHeadphoneOutputs(source);
+			assert.equal(
+				state.selected_output_device_id,
+				null,
+				'precondition: vanished CUE cleared the menu'
+			);
+			await assert.rejects(
+				hp.selectHeadphoneOutput(PHONES, source),
+				/not an enumerated headphone output/
+			);
+			assert.equal(
+				state.selected_output_device_id,
+				null,
+				'validation must not restore a missing CUE id'
+			);
+			assert.equal(state.active, false);
+		}
+	);
+});
+
+// [if] the CUE disappears from the device list [then] a failing pick rolls back to the cleared CUE, not the vanished device
+test('a failing CUE pick after the CUE vanished rolls back to the cleared route (browser path, issue #11657)', async () => {
+	const state = hp.mixerState.headphones;
+	const cue = browserCueContext();
+	await onBrowserPath(
+		() => cue,
+		async () => {
+			browserOutputs(state);
+			ctx.setSinkId = async () => {};
+			await hp.selectMasterOutput(ROOM, source);
+			await hp.selectHeadphoneOutput(PHONES, source);
+			listOutputs([ROOM, DOCK]);
+			await hp.refreshHeadphoneOutputs(source);
+			assert.equal(
+				state.selected_output_device_id,
+				null,
+				'precondition: vanished CUE cleared the menu'
+			);
+			cue.hold(DOCK);
+			const pick = hp.selectHeadphoneOutput(DOCK, source);
+			await waitFor(() => cue.isHeld(DOCK), 'the pick to reach setSinkId');
+			cue.release(DOCK, false);
+			await assert.rejects(pick, /setSinkId dock-out refused/);
+			assert.equal(
+				state.selected_output_device_id,
+				null,
+				'rollback must not name the vanished CUE'
+			);
+			assert.equal(state.active, false);
 		}
 	);
 });

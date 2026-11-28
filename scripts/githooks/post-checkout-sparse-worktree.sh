@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Make every NEW linked worktree sparse: blog and (private path) images stay in
+# Make every NEW linked worktree sparse: blog and private-path-redacted images stay in
 # the index as skip-worktree entries instead of on disk (OPS-45,
-# (private path)). Policy lives in
+# private-path-redacted). Policy lives in
 # scripts/sparse_worktree.py; this file only finds a Python interpreter and
 # dispatches to the checked-out worktree's own copy, so a branch without that
 # module is left untouched.

@@ -58,6 +58,11 @@ class SyncResult:
     #: while rows still sit outside the sync set; :attr:`quarantined_rows`
     #: is that number. Non-zero is not a failure -- every other row synced.
     quarantined: int = 0
+    #: ``local_changelog`` entries this sync's fence selected and skipped
+    #: because the row they name no longer exists (a hard delete; round 2
+    #: finding 4a). Reported every sync even when the log stays quiet
+    #: (:mod:`apps.sync_hub.orphan_log`), so the count is never only in a log.
+    orphaned: int = 0
     #: Rows outside this machine's sync set ALTOGETHER, off the local digest
     #: every sync computes. Fence-independent, which is why it is the number
     #: that belongs beside :attr:`digest_inconclusive`: "nothing held back,

@@ -1,8 +1,8 @@
 """Round 2 hardening: findings 1/7a, 3 and 2, as permanent tests.
 
 Every test here is one reproduction sketch from
-``(private path)`` turned into a regression, and
-the fix it guards is specified in ``(private path)``. The
+``private-path-redacted`` turned into a regression, and
+the fix it guards is specified in ``private-path-redacted``. The
 mapping, so a failure names the defect it just let back in:
 
 - finding 1 / 7a  -> two machines minting a ``track_locations`` row for the

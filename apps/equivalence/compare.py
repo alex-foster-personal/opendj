@@ -274,8 +274,8 @@ def compare_pair(pairings: list[Pairing], spec: FieldPair) -> tuple[Agreement, l
                     title=pairing.right.title or pairing.left.title or "",
                     left_raw=raw_left,
                     right_raw=raw_right,
-                    left_canonical=_render(canon_left),
-                    right_canonical=_render(canon_right),
+                    left_canonical=format_canonical(canon_left, detailed_key=True),
+                    right_canonical=format_canonical(canon_right, detailed_key=True),
                     agree=False,
                     delta=delta,
                     signature=signature,
@@ -323,10 +323,6 @@ def _judge(left: Any, right: Any, spec: FieldPair) -> tuple[bool, float | None, 
     if abs(delta) <= spec.tolerance:
         return True, delta, "equal"
     return False, delta, _numeric_signature(float(left), float(right))
-
-
-def _render(value: Key | float) -> str:
-    return format_canonical(value, detailed_key=True)
 
 
 # --------------------------------------------------------- offset clusters

@@ -147,11 +147,8 @@ test('if the engine lands a neutral bundle instead of holding it, or the engage 
 	assert.match(engage.slice(0, 1400), /engageStemsOnDeck\(/);
 	assert.match(
 		engage.slice(0, 1400),
-		/_stemUpgradeLandingPort\(deck, \{ token: held\.token, processor: held\.processor, state \}, ctx, stale, \{\n\t\t\tdeferBundle: false/
+		/_stemUpgradeLandingPort\(deck, upgrade, ctx, stale, \{\n\t\t\tdeferBundle: false/
 	);
 	assert.match(engage.slice(0, 1200), /playback: 'stems'/);
-	assert.match(
-		engine,
-		/heldStems: \(d: DeckId\) => _rt\[d\]\.heldNeutralStems\?\.processor \?\? null/
-	);
+	assert.match(engine, /heldStems: _heldOrEngagingStems,/);
 });

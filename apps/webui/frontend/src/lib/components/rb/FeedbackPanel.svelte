@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * The draggable review-todo panel (FB-01, FB-02, FB-04): todo list with
-	 * done checks / option modal / per-item feedback, and the general note.
+	 * done checks / inline or modal options / per-item feedback, and the general note.
 	 * Split out of FeedbackWidget.svelte, which owns the topbar cluster and
 	 * the comment pins; this component owns everything that renders while
 	 * feedbackState.panelOpen is true.
@@ -290,14 +290,28 @@
 						</p>
 					{/if}
 					{#if todo.options.length > 0}
-						<button
-							type="button"
-							class="fb-mini"
-							title="Pick one of the options the agent offered"
-							onclick={() => (optionModalTodo = todo)}
-						>
-							{todo.chosen_option ?? 'choose...'}
-						</button>
+						{#if todo.options_display === 'inline'}
+							<div class="fb-inline-options" role="group" aria-label={`Options for ${todo.title}`}>
+								{#each todo.options as option, i (i)}
+									<button
+										type="button"
+										class="fb-option"
+										class:on={todo.chosen_option === option}
+										aria-pressed={todo.chosen_option === option}
+										onclick={() => chooseTodoOption(todo.id, option)}>{option}</button
+									>
+								{/each}
+							</div>
+						{:else}
+							<button
+								type="button"
+								class="fb-mini"
+								title="Pick one of the options the agent offered"
+								onclick={() => (optionModalTodo = todo)}
+							>
+								{todo.chosen_option ?? 'choose...'}
+							</button>
+						{/if}
 					{/if}
 					<input
 						class="fb-todo-input"
@@ -580,6 +594,15 @@
 		font-size: 10px;
 	}
 
+	.fb-inline-options {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.fb-inline-options .fb-option {
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
 	.fb-option {
 		background: var(--rb-panel-raised);
 		border: 1px solid var(--rb-border);

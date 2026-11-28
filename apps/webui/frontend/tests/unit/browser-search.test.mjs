@@ -166,10 +166,10 @@ test('command searches report only once the collection search they asked for has
 	// A superseded FTS must drop its answer rather than throw on the stale
 	// guard inside an unawaited promise.
 	assert.match(panel, /if \(!isCurrentBrowserSearch\(request\)\) return;/);
-	// Programmatic writes must still cancel the pending burst FIRST, or the
-	// burst overwrites them (library-perf-wiring asserts the same pair).
+	// Programmatic writes snapshot selector focus, then cancel the pending burst
+	// before setSearch (#13428 / SEARCH-NAV-14786); cancel must still hug setSearch.
 	assert.match(
 		panel,
-		/_filterDebounceFor\(activePane\)\.cancel\(\);\n\t+panes\[activePane\]\.setSearch\(next\);/
+		/captureSelectorRefreshSnapshot\(\);\s*\n\t+_filterDebounceFor\(activePane\)\.cancel\(\);\n\t+panes\[activePane\]\.setSearch\(next\);/
 	);
 });

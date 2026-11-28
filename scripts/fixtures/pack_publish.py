@@ -116,7 +116,12 @@ def cmd_publish(a: argparse.Namespace) -> int:
             )
         )
         _upload(rel, zpath, ZIP_ASSET)
-        _upload(rel, importer, IMPORTER_ASSET)
+        try:
+            from scripts.fixtures.pack_common import _importer_bundle_destinations
+        except ImportError:
+            from pack_common import _importer_bundle_destinations
+        for src, asset in _importer_bundle_destinations(importer):
+            _upload(rel, src, asset)
         _upload(rel, Path(tmp) / META_ASSET, META_ASSET)
         # Visibility can change during a long upload; recheck before the release goes live.
         if problem := _private_repo_problem(REPO):
@@ -141,10 +146,15 @@ def cmd_adopt(a: argparse.Namespace) -> int:
         _log(f"{dest} already exists; pick another --tag")
         return 2
     dest.mkdir(parents=True)
-    for src, n in ((Path(a.zip), ZIP_ASSET), (importer, IMPORTER_ASSET)):
-        _copy_atomic(src, dest / n)
+    _copy_atomic(Path(a.zip), dest / ZIP_ASSET)
     try:
-        meta = _meta(dest / ZIP_ASSET, importer, tag, a.note, a.allow_unanalyzed)
+        from scripts.fixtures.pack_common import _importer_bundle_destinations
+    except ImportError:
+        from pack_common import _importer_bundle_destinations
+    for src, asset in _importer_bundle_destinations(importer):
+        _copy_atomic(src, dest / asset)
+    try:
+        meta = _meta(dest / ZIP_ASSET, dest / IMPORTER_ASSET, tag, a.note, a.allow_unanalyzed)
     except ValueError as e:
         shutil.rmtree(dest)
         _log(str(e))

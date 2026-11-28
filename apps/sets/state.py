@@ -1,7 +1,7 @@
 """Per-set SQLite shim (session + event timeline).
 
 Plan 12-01 Step 1. By default this shim lives in its own file
-(``(private path)``) so Phase 12 can ship without a hard dep on
+(``private-path-redacted``) so Phase 12 can ship without a hard dep on
 Phase 5's ``apps.shared.state``. Event shape is per CONTEXT D3:
 
     {session_id, timestamp_s, wall_clock, deck, track_stable_id,

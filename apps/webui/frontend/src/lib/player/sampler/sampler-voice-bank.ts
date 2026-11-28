@@ -17,6 +17,9 @@
  *   ✔︎ ✅ 🎯 no master: free at native tempo
  *     [if] no deck plays as master [then] rate 1 and the voice state says free [else ⛔️]
  *   ✔︎ ✅ 🎯 a fifth trigger steals the oldest voice; a second trigger of a sounding slot stops it
+ *   ✔︎ a stop while the clip loads cancels the start; a loop changed to play once ends after its pass
+ *     [if] stop arrives before the clip has loaded [then] no voice starts [else ⛔️]
+ *     [if] a sounding loop is changed to one shot [then] it stops at the end of its current pass [else ⛔️]
  *     [if] four voices sound and a fifth slot fires [then] the first is stopped and reused [else ⛔️]
  *   ✔︎ ✅ 🎯 a locked voice is trimmed on the tick and re-phased at the next beat after a master jump
  *     [if] the master seeks while a loop sounds [then] the voice re-phases inside its loop window [else ⛔️]
@@ -67,6 +70,8 @@ export interface BankMaster extends MasterTempoKey {
 /** A prepared voice: everything async is done, `start` schedules synchronously. */
 export interface BankVoice {
 	applyVector(vector: SamplerSlot['vector'], level: number): void;
+	/** post-level peak, linear; makes its meter on the first read */
+	meterPeak(): number;
 	start(at: number): void;
 	setRate(rate: number, semitones: number): void;
 	/** a sounding loop plays clip second `clipSec` from context time `at` (phase lock re-phase) */
@@ -210,7 +215,7 @@ export class SamplerVoiceBank {
 	/** slot id -> trigger token while its clip loads or its voice prepares */
 	readonly #loading = new Map<string, number>();
 	readonly #reserved = new Set<VoiceId>();
-	#preview: { voice: BankVoice | null; token: number } | null = null;
+	#preview: { voice: BankVoice | null; token: number; slotId: string } | null = null;
 	#token = 0;
 	#tick: ReturnType<typeof setInterval> | null = null;
 
@@ -274,10 +279,54 @@ export class SamplerVoiceBank {
 		}
 	}
 
-	/** Stop the slot's voice with the stop ramp. */
+	/** Stop the slot's voice with the stop ramp; a stop while its clip still loads cancels the start. */
 	stop(slotId: string): void {
+		this.#loading.delete(slotId);
 		const id = this.#voiceOf(slotId);
 		if (id !== null) this.#stopVoice(id);
+	}
+
+	/**
+	 * The slot's saved settings changed (edit, mode change): a sounding voice takes the new slot, and
+	 * a loop changed to play once ends at the end of the pass it is in, as a one shot would.
+	 */
+	retune(slot: SamplerSlot): void {
+		const id = this.#voiceOf(slot.slot_id);
+		if (id === null) return;
+		const l = this.#live.get(id)!;
+		l.slot = slot;
+		l.voice.applyVector(slot.vector, slot.settings.level);
+		const repeat = slot.settings.mode === 'one_shot' ? 'once' : slot.settings.repeat;
+		if (!l.plan.loop || repeat !== 'once') return;
+		const now = this.#ports.now();
+		const start = this.#find(id).start_ctx_sec ?? now;
+		const pass = passSecOf(l.plan);
+		const endAt = start + Math.max(1, Math.ceil((now - start) / pass)) * pass;
+		const token = l.token;
+		setTimeout(
+			() => {
+				if (this.#live.get(id)?.token === token) this.#stopVoice(id);
+			},
+			Math.max(0, endAt - now) * 1000
+		);
+	}
+
+	/**
+	 * A live edit (EDGESAMP-16448): the slot's sounding voice and its preview take this mix now,
+	 * before any save. A slot that is not sounding has no nodes, so it costs nothing.
+	 */
+	mix(slotId: string, vector: SamplerSlot['vector'], level: number): void {
+		const id = this.#voiceOf(slotId);
+		if (id !== null) this.#live.get(id)!.voice.applyVector(vector, level);
+		if (this.#preview?.slotId === slotId) this.#preview.voice?.applyVector(vector, level);
+	}
+
+	/** Post-level peak of the slot's sounding voice (master first, else its preview); null when silent. */
+	meter(slotId: string): number | null {
+		const id = this.#voiceOf(slotId);
+		if (id !== null) return this.#live.get(id)!.voice.meterPeak();
+		const p = this.#preview;
+		return p?.slotId === slotId && p.voice !== null ? p.voice.meterPeak() : null;
 	}
 
 	/** Stop every voice and the preview, and drop pending loads. */
@@ -291,7 +340,7 @@ export class SamplerVoiceBank {
 	async preview(slot: SamplerSlot): Promise<void> {
 		this.stopPreview();
 		const token = ++this.#token;
-		this.#preview = { voice: null, token };
+		this.#preview = { voice: null, token, slotId: slot.slot_id };
 		const current = (): boolean => this.#preview?.token === token;
 		const buffer = await this.#ports.buffer(slot, 'cue');
 		if (!current()) return;
@@ -308,7 +357,7 @@ export class SamplerVoiceBank {
 		});
 		// The cue bus may run on its own context: launch on the master clock, shifted to the cue clock.
 		voice.start(at + this.#ports.cueOffsetSec());
-		this.#preview = { voice, token };
+		this.#preview = { voice, token, slotId: slot.slot_id };
 		this.state.preview = { slot_id: slot.slot_id, start_ctx_sec: at, pass_sec: passSecOf(plan) };
 	}
 

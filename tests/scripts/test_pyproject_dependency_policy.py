@@ -2,7 +2,7 @@
 
 The block is the single place a reader (human or agent) learns that uv is the
 only installer, pyproject.toml the only declaration and uv.lock the only lock
-(ADR (private path)*-uv-lock-single-python-lock.md). These tests pin that
+(ADR private-path-redacted*-uv-lock-single-python-lock.md). These tests pin that
 it stays at the top, keeps its load-bearing rules, and cites only https URLs
 on documentation hosts, so a link cannot quietly rot into a non-doc host.
 """

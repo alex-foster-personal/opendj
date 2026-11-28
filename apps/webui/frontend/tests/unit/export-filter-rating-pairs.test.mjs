@@ -443,19 +443,18 @@ test('the CLI rejects unknown flags with [ERROR] and writes nothing', () => {
 	assert.equal(existsSync(out), false);
 });
 
-// Holds while any real-path dependency is absent from the checkout; rewrite it when the harness
-// adapter lands in resolveRealRenderer.
-test('the CLI reports UNAVAILABLE and writes nothing while the real render path is missing', () => {
+// All named dependencies are present; this holds until the harness adapter lands in resolveRealRenderer.
+test('the CLI reports UNAVAILABLE and writes nothing while the real render adapter is missing', () => {
 	const repoRoot = fileURLToPath(new URL('../../../../../', import.meta.url));
 	const missing = REAL_PATH_DEPENDENCIES.filter((d) => !existsSync(join(repoRoot, d.path)));
-	assert.ok(missing.length > 0, 'every dependency is present: rewrite this test for the adapter');
+	assert.deepEqual(missing, [], 'a real-path dependency disappeared');
 	const out = join(freshDir(), 'round1');
 	const res = spawnSync(process.execPath, [fileURLToPath(SCRIPT_URL), '--out', out], {
 		encoding: 'utf8'
 	});
 	assert.equal(res.status, 2);
 	assert.match(res.stderr, /^\[UNAVAILABLE\]/);
-	for (const d of missing) assert.ok(res.stderr.includes(d.issue), d.issue);
+	assert.match(res.stderr, /no adapter/);
 	assert.equal(existsSync(out), false);
 });
 

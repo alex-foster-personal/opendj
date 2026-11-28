@@ -1,6 +1,6 @@
 """B2BNEAR-02..04: Open DJs nearby, Ask to B2B with Accept / Decline, and Reconnect.
 
-ADR-NEW ((private path)). One per engine, beside the pairing
+ADR-NEW (private-path-redacted). One per engine, beside the pairing
 service (``b2b_service.PairingService``), whose LAN door and pairing record it reuses:
 
 - **Listed nearby.** While running it advertises ``_opendj-b2b._tcp`` with TXT ``v``, ``id``

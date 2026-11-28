@@ -983,7 +983,7 @@ test('the injected resync ports wire the real engine sync primitives, not stand-
 
 // ----- behaviour: the resync port's real-grid predicate across an upgrade (issue #13230) -----
 //
-// The port above is wired to deckHasRealBeatGrid ((private path), issue #1943),
+// The port above is wired to deckHasRealBeatGrid (private-path-redacted, issue #1943),
 // not deckHasTrustedBeatGrid. The source-text guard pins WHICH predicate is
 // wired; these pin what that predicate answers on the deck states the upgrade
 // actually produces, so a fallback grid upgrades followers when real data

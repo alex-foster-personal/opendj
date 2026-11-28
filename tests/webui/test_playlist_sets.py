@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -49,15 +50,14 @@ def _create_playlist(client: TestClient, name: str) -> str:
     return r.json()["playlist_id"]
 
 
-def _put_tracks(client: TestClient, playlist_id: str, stable_ids: list[str]) -> None:
-    detail = client.get(f"/api/v1/playlists/{playlist_id}").json()
-    etag = detail["updated_at"]
-    r = client.put(
-        f"/api/v1/playlists/{playlist_id}/tracks",
-        json={"stable_ids": stable_ids},
-        headers={"If-Match": etag},
+def _seed_set_entries(db_path: Path, set_id: int, stable_ids: list[str]) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.executemany(
+        "INSERT INTO playlist_set_entries(set_id, stable_id, position) VALUES (?, ?, ?)",
+        [(set_id, sid, i) for i, sid in enumerate(stable_ids)],
     )
-    assert r.status_code == 200, r.text
+    conn.commit()
+    conn.close()
 
 
 def test_create_two_sets_and_list(client: TestClient, db_path: Path) -> None:
@@ -127,6 +127,66 @@ def test_practice_run_does_not_increment(client: TestClient) -> None:
     assert runs[0]["kind"] == "practice"
 
 
+@pytest.mark.requirement("SET-16223")
+def test_remove_entry_success(client: TestClient, db_path: Path) -> None:
+    """[if] DELETE targets an existing position [then] 200 and shorter entries."""
+    playlist_id = _create_playlist(client, "Remix")
+    created = client.post(
+        f"/api/v1/playlists/{playlist_id}/sets",
+        json={"name": "Main"},
+    )
+    assert created.status_code == 201, created.text
+    set_id = created.json()["id"]
+    _seed_set_entries(db_path, set_id, ["t-a", "t-b", "t-c"])
+    removed = client.delete(
+        f"/api/v1/playlists/{playlist_id}/sets/{set_id}/entries/1",
+    )
+    assert removed.status_code == 200, removed.text
+    body = removed.json()
+    assert [e["stable_id"] for e in body["entries"]] == ["t-a", "t-c"]
+    assert [e["position"] for e in body["entries"]] == [0, 1]
+
+
+@pytest.mark.requirement("SET-16223")
+def test_remove_last_entry_refused(client: TestClient, db_path: Path) -> None:
+    """[if] DELETE would clear the final entry [then] 422, [else stop]."""
+    playlist_id = _create_playlist(client, "One")
+    set_id = client.post(
+        f"/api/v1/playlists/{playlist_id}/sets",
+        json={"name": "Solo"},
+    ).json()["id"]
+    _seed_set_entries(db_path, set_id, ["t-a"])
+    resp = client.delete(f"/api/v1/playlists/{playlist_id}/sets/{set_id}/entries/0")
+    assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.requirement("SET-16223")
+def test_remove_entry_wrong_playlist_or_set(client: TestClient) -> None:
+    """[if] set_id is not on the playlist [then] 404, [else stop]."""
+    playlist_id = _create_playlist(client, "Mine")
+    other_id = _create_playlist(client, "Other")
+    set_id = client.post(
+        f"/api/v1/playlists/{playlist_id}/sets",
+        json={"name": "Gig"},
+    ).json()["id"]
+    assert client.delete(f"/api/v1/playlists/{other_id}/sets/{set_id}/entries/0").status_code == 404
+    assert client.delete(f"/api/v1/playlists/{playlist_id}/sets/99999/entries/0").status_code == 404
+
+
+@pytest.mark.requirement("SET-16223")
+def test_remove_unknown_position(client: TestClient, db_path: Path) -> None:
+    """[if] position is missing on the set [then] 404, [else stop]."""
+    playlist_id = _create_playlist(client, "Sparse")
+    set_id = client.post(
+        f"/api/v1/playlists/{playlist_id}/sets",
+        json={"name": "Pair"},
+    ).json()["id"]
+    _seed_set_entries(db_path, set_id, ["t-a", "t-b"])
+    assert client.delete(
+        f"/api/v1/playlists/{playlist_id}/sets/{set_id}/entries/9",
+    ).status_code == 404
+
+
 def test_openapi_operation_ids() -> None:
     paths = create_app(mount_frontend=False).openapi()["paths"]
     list_path = paths["/api/v1/playlists/{playlist_id}/sets"]
@@ -134,3 +194,5 @@ def test_openapi_operation_ids() -> None:
     assert list_path["post"]["operationId"] == "create_playlist_set"
     run_path = paths["/api/v1/playlists/{playlist_id}/sets/{set_id}/runs"]
     assert run_path["post"]["operationId"] == "create_playlist_set_run"
+    entry_path = paths["/api/v1/playlists/{playlist_id}/sets/{set_id}/entries/{position}"]
+    assert entry_path["delete"]["operationId"] == "remove_playlist_set_entry"

@@ -163,6 +163,19 @@ def _lookup_in_vendor_index(
     return index.get(vendor_path_key(str(path)))
 
 
+def _safe_vendor_fetch(
+    name: str,
+    fetch: Callable[[Path], TagRead | None],
+    path: Path,
+) -> TagRead | None:
+    """Call ``fetch``; log and return ``None`` on failure."""
+    try:
+        return fetch(path)
+    except Exception as exc:
+        _LOG.debug("fetch_%s raised %s for %s", name, exc, path)
+        return None
+
+
 def default_fetch_rb(path: Path) -> TagRead | None:
     """Default RB fetcher: look up the Rekordbox working-copy by path.
 
@@ -206,7 +219,7 @@ def _djay_build_index() -> dict[str, TagRead] | None:
             title=track.title or None,
             artist=track.artist or None,
             isrc=track.isrc or None,
-            rating=track.rating if track.rating is not None else None,
+            rating=track.rating,
         ),
     )
 
@@ -285,21 +298,9 @@ def collect_for(
     djay_fn = fetch_djay if fetch_djay is not None else default_fetch_djay
     mik_fn = fetch_mik if fetch_mik is not None else default_fetch_mik
 
-    try:
-        rb = rb_fn(path)
-    except Exception as exc:
-        _LOG.debug("fetch_rb raised %s for %s", exc, path)
-        rb = None
-    try:
-        djay = djay_fn(path)
-    except Exception as exc:
-        _LOG.debug("fetch_djay raised %s for %s", exc, path)
-        djay = None
-    try:
-        mik = mik_fn(path)
-    except Exception as exc:
-        _LOG.debug("fetch_mik raised %s for %s", exc, path)
-        mik = None
+    rb = _safe_vendor_fetch("rb", rb_fn, path)
+    djay = _safe_vendor_fetch("djay", djay_fn, path)
+    mik = _safe_vendor_fetch("mik", mik_fn, path)
 
     return TagSources(rb=rb, mik=mik, djay=djay, file=file_tags, filename=filename_tags)
 

@@ -24,12 +24,30 @@ def test_a_deck_scope_prefix_lands_on_the_deck_slot_when_deck_is_not_first() -> 
     assert command == {"type": "cmdk_pick", "index": 0, "deck": 3}
 
 
-def test_a_deck_given_both_as_scope_and_by_name_is_refused() -> None:
+@pytest.mark.requirement("CLI-15061")
+def test_a_scope_deck_conflicts_with_a_different_named_deck() -> None:
+    """[if] deck 3 cmdk_pick 0 deck=2 [then] InvocationError, [else stop]."""
     with pytest.raises(InvocationError, match="deck was given twice"):
         parse_invocation(["deck", "3", "cmdk_pick", "0", "deck=2"])
 
 
-def test_a_named_token_twice_is_refused() -> None:
+@pytest.mark.requirement("CLI-15061")
+def test_a_matching_named_deck_beside_scope_binds_once() -> None:
+    """[if] deck 3 cmdk_pick 0 deck=3 [then] one deck 3 bind, [else stop]."""
+    command = parse_invocation(["deck", "3", "cmdk_pick", "0", "deck=3"]).command
+    assert command == {"type": "cmdk_pick", "index": 0, "deck": 3}
+
+
+@pytest.mark.requirement("CLI-15061")
+def test_a_deck_scope_alone_names_play_without_a_redundant_deck_equals() -> None:
+    """[if] deck 1 play names no deck= [then] play targets deck 1, [else stop]."""
+    command = parse_invocation(["deck", "1", "play"]).command
+    assert command == {"type": "play", "playing": True, "deck": 1}
+
+
+@pytest.mark.requirement("CLI-15061")
+def test_a_named_deck_twice_without_scope_is_refused() -> None:
+    """[if] deck= appears twice without scope [then] InvocationError, [else stop]."""
     with pytest.raises(InvocationError, match="deck was given twice"):
         parse_invocation(["cmdk_pick", "0", "deck=1", "deck=2"])
 

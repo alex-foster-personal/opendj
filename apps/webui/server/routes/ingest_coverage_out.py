@@ -98,6 +98,9 @@ def cache_for(app: FastAPI) -> coverage_cache.CoverageCache:
             cache = app.state.coverage_cache = coverage_cache.CoverageCache(
                 # PERF-BOOT-01: a background re-measure waits for the launch's index.
                 background_gate=lambda: boot_grace.for_app(app).wait(),
+                # PERF-MON16 round 5: so does the first cached read, which measures the
+                # whole library and ran beside the page's boot index (32 s against 15 s).
+                first_read_gate=lambda: boot_grace.for_app(app).wait(),
             )
         return cache
 

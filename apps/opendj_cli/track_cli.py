@@ -10,7 +10,7 @@ write state the engine owns. ``mytag-rename`` and ``mytag-delete`` likewise
 call the modal's existing HTTP routes, including its undo-session contract.
 
 ``opendj track key-segments <stable_id>`` is nav1-key-record's own scope-lock
-line ((private path) item 3): it must
+line (private-path-redacted item 3): it must
 print the SAME `key_segments` block the `/anlz` payload carries, reusing the
 identical overlay function rather than a second read of the record.
 
@@ -36,7 +36,7 @@ from urllib.parse import quote
 
 import httpx
 
-from apps.opendj_cli import EXIT_FAILED, EXIT_NO_ENGINE, api_cli
+from apps.opendj_cli import EXIT_FAILED, EXIT_NO_ENGINE, api_cli, handoff_cli
 from apps.opendj_cli.kinds import grid_bpm_override_parts
 from apps.opendj_cli.origin import EngineNotRunning
 from apps.opendj_cli.refusal import fail as _fail
@@ -65,6 +65,10 @@ BPM_PICK_VERB = "bpm-pick"
 #: KEY-10229: the CLI twin of the library key cell's edit, over
 #: `/api/v1/tracks/{id}/key-edit`.
 KEY_EDIT_VERB = "key-edit"
+#: Issue #7880: the CLI twin of `/api/v1/tracks/{id}/user-values` (your own
+#: value for a track field, beside the imported and analysed one).
+USER_VALUE_VERB = "user-value"
+_USER_VALUE_SESSION = "X-Undo-Session:opendj-cli"
 _GRID_FLAGS_PATH = "/api/v1/beatgrid-flags"
 #: SRCFLAG-01..03: the CLI twin of `/api/v1/source-flags` (flag-only source checks).
 SOURCE_FLAGS_VERB = "source-flags"
@@ -115,6 +119,7 @@ _USAGE = (
     "                              anchor T_S BPM | unanchor T_S] [rekordbox|own]\n"
     "       opendj track bpm-pick <stable_id> own|mik|clear\n"
     "       opendj track key-edit <stable_id> [show | set KEY | clear]\n"
+    "       opendj track user-value <stable_id> [list | set FIELD VALUE | revert FIELD]\n"
     "       opendj track analysis-range <stable_id> show|set <range>|clear|reanalyze\n"
     "       opendj track grid-fit [findings|wrong_bpm|off_beat|shifted|no_verdict|fit|unknown|all] [limit N]\n"
     "       opendj track grid-fit <stable_id> [force]\n"
@@ -136,7 +141,9 @@ _USAGE = (
     "       opendj track relocate-nearby <stable_id>\n"
     "       opendj track delete <stable_id> [delete-file] yes\n"
     "       opendj track related <stable_id> [limit N] [bpm-percent N]\n"
-    "                            [key|genre|color|rating|mytag|artist 0|1]..."
+    "                            [key|genre|color|rating|mytag|artist 0|1]...\n"
+    "       opendj track open-in <stable_id> rekordbox|djay\n"
+    "       opendj track handoff-apps [--json]"
 )
 
 
@@ -155,6 +162,8 @@ def run(
         return _key_segments(args, as_json=as_json, default_state_db=state_db)
     if verb in (MYTAG_RENAME_VERB, MYTAG_DELETE_VERB):
         return _mytag_mutation(verb, args, as_json=as_json, lock=lock)
+    if verb == handoff_cli.HANDOFF_APPS_VERB:
+        return handoff_cli.handoff_apps(args, as_json=as_json)
     handler = _API_VERBS.get(verb)
     if handler is not None:
         return handler(args)
@@ -355,6 +364,31 @@ def _key_edit(args: Sequence[str]) -> int:
     if len(args) == 1 or (len(args) == 2 and args[1] == "show"):
         return api_cli.run(["GET", path], as_json=True)
     return _usage_error()
+
+
+def _user_value_json(raw: str) -> object:
+    """VALUE as JSON when it parses (128, ["A", "B"]), else the raw text."""
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return raw
+
+
+def _user_value(args: Sequence[str]) -> int:
+    """List, set or revert the user's own values for one track (issue #7880)."""
+    if not args:
+        return _usage_error()
+    path = f"/api/v1/tracks/{quote(args[0], safe='')}/user-values"
+    match list(args[1:]):
+        case [] | ["list"]:
+            return api_cli.run(["GET", path], as_json=True)
+        case ["set", field, value]:
+            body = json.dumps({"value": _user_value_json(value)})
+            return api_cli.run(["PUT", f"{path}/{field}", "-H", _USER_VALUE_SESSION, "--json", body], as_json=True)
+        case ["revert", field]:
+            return api_cli.run(["DELETE", f"{path}/{field}", "-H", _USER_VALUE_SESSION], as_json=True)
+        case _:
+            return _usage_error()
 
 
 def _analysis_range(args: Sequence[str]) -> int:
@@ -781,6 +815,7 @@ __all__ = [
 #: Verbs that only wrap an engine route. `run` looks them up here, so a new
 #: verb is one line rather than another branch.
 _API_VERBS: dict[str, Callable[[Sequence[str]], int]] = {
+    USER_VALUE_VERB: _user_value,
     FIND_REPLACE_VERB: _find_replace,
     GRID_FLAGS_VERB: _grid_flags,
     SOURCE_FLAGS_VERB: _source_flags,
@@ -806,6 +841,7 @@ _API_VERBS: dict[str, Callable[[Sequence[str]], int]] = {
     "relocate-folder": _relocate_folder,
     "relocate-nearby": _relocate_nearby,
     "delete": _delete,
+    handoff_cli.OPEN_IN_VERB: handoff_cli.open_in,
 }
 
 _HISTORY_USAGE = (

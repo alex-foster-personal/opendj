@@ -9,7 +9,8 @@
  * it restores nothing, loads no deck, and writes no session, rescue ring, play
  * or set-recorder event until it becomes the leader.
  *
- * Rescue auto-restore runs on EVERY promotion: a demoted tab is silenced (bug
+ * Rescue auto-restore runs on every promotion except the first installation
+ * adopting a live kept/held engine. Later, a demoted tab is silenced (bug
  * #31), so on regaining the lease it continues the set from the engine's rescue
  * ring rather than from its own stale decks. The browser-local session snapshot
  * restores decks on the FIRST promotion only, unless that first deck restore
@@ -23,6 +24,8 @@ import { whileLeader, type TabLeadership } from './tab-leadership';
 
 export interface LeaderOnlyWriterDeps {
 	leadership: Pick<TabLeadership, 'isLeader' | 'subscribe'>;
+	/** Adopt a reclaimed live engine on the first installation; later promotions recover normally. */
+	preserveLiveEngineOnArrival?: boolean;
 	/** Loads decks from the rescue ring; resolves true when it handled the restore. */
 	runRescueAutoRestore: () => Promise<boolean>;
 	/**
@@ -32,7 +35,7 @@ export interface LeaderOnlyWriterDeps {
 	 * the URL names a deck (Load to deck): the rescue ring then holds the Gig the
 	 * operator LEFT, and replaying it would reload the old set and, being
 	 * rescue-handled, skip the requested `dN` load. A plain return from Library
-	 * (no deck in the URL) still gets RESCUE-02, as PERFMODE-14 says.
+	 * (no deck in the URL) still gets RESCUE-02 unless adopting a live engine.
 	 */
 	libraryRescueHold?: { handoff: () => boolean; release: () => void };
 	/** Restores the session snapshot (unless skipped) and starts its writer. */
@@ -66,6 +69,7 @@ export function installLeaderOnlyRestore(
 		LeaderOnlyWriterDeps,
 		| 'leadership'
 		| 'runRescueAutoRestore'
+		| 'preserveLiveEngineOnArrival'
 		| 'libraryRescueHold'
 		| 'installSessionRestore'
 		| 'installRescueRingWriter'
@@ -79,14 +83,18 @@ export function installLeaderOnlyRestore(
 		let uninstallSession: (() => void) | null = null;
 		let uninstallRescueWriter: (() => void) | null = null;
 		void (async () => {
-			// Every promotion resumes from the engine's rescue ring (written every 2 s by
+			const preserveLiveEngine = deps.preserveLiveEngineOnArrival === true && priorRuns === 0;
+			// After a live arrival, every later promotion resumes from the engine's rescue ring (written every 2 s by
 			// the previous leader), so Take control continues the set rather than starting
 			// it again; a demoted tab was silenced, so there is nothing local to keep. The
 			// browser-local session snapshot only restores decks on the first promotion.
 			// LIBWS-06: a Load to deck hand-off from Library skips the ring, which holds
-			// the set the operator left; a plain return from Library keeps RESCUE-02.
+			// the set the operator left. A live arrival also skips rescue so it cannot
+			// rewind or pause the engine that kept playing while the writer was stopped.
 			const rescueHandled =
-				deps.libraryRescueHold?.handoff() === true ? false : await deps.runRescueAutoRestore();
+				preserveLiveEngine || deps.libraryRescueHold?.handoff() === true
+					? false
+					: await deps.runRescueAutoRestore();
 			// Leadership can be lost (or the route unmount) while the rescue
 			// fetch is in flight; nothing installed after that would be undone.
 			if (stopped) return;
@@ -94,7 +102,7 @@ export function installLeaderOnlyRestore(
 			uninstallSession = deps.installSessionRestore({
 				// A re-promotion resumed from the rescue ring above; the session snapshot only
 				// restores decks on the first promotion, or to finish one cut short (#5491).
-				skipDeckRestore: (rescueHandled || priorRuns > 0) && !resume,
+				skipDeckRestore: preserveLiveEngine || ((rescueHandled || priorRuns > 0) && !resume),
 				resumeInterruptedRestore: resume,
 				onDeckRestoreSettled: () => {
 					deckRestoreSettled = true;

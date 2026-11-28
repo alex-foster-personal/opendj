@@ -1,7 +1,7 @@
 /** Where the live master-mix tap's first frame sits on its AudioContext clock (SETREC-08).
  *
  * Control events carry `sample` = the frame index into the recorded WAV
- * ((private path)), not frames since the context was created. The
+ * (private-path-redacted), not frames since the context was created. The
  * master tap records its origin here when it attaches (and again on each
  * graph rebuild, carrying the frames already captured), so the control-event
  * recorder can stamp against the recording without importing the lazily
@@ -24,9 +24,9 @@ export function setMasterMixOrigin(origin: MasterMixOrigin | null): void {
 	_origin = origin;
 }
 
-/** Clear the origin only when it still belongs to `sessionId`. */
-export function clearMasterMixOrigin(sessionId: string): void {
-	if (_origin?.sessionId === sessionId) _origin = null;
+/** Clear the origin only when it still belongs to this capture attachment. */
+export function clearMasterMixOrigin(origin: MasterMixOrigin): void {
+	if (_origin === origin) _origin = null;
 }
 
 /** The live master tap's origin, or null when no tap is feeding a recording. */

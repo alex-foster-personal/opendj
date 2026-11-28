@@ -1,6 +1,6 @@
 {
- "_provenance": "REAL timings: GET /api/v1/tracks/c78318d3b5302a60ecd6f05ea47c90e82fa2ad13/lyrics (source lrclib, 100 lines), captured from the live daemon Mon 5 Oct 2026. Line TEXT is masked (every non-space character replaced by 'x', length and word breaks kept) so no lyric text is committed; the lane math depends only on start_ms and text length. Chosen as the densest cached track: 99 of 100 adjacent lines collide on one row at WAVE_WINDOW_S zoom.",
- "stable_id": "c78318d3b5302a60ecd6f05ea47c90e82fa2ad13",
+ "_provenance": "REAL timings: GET /api/v1/tracks/54179d621466ee5c0d2013a90cf2acc5e9c6e8b1/lyrics (source lrclib, 100 lines), captured from the live daemon Mon 5 Oct 2026. Line TEXT is masked (every non-space character replaced by 'x', length and word breaks kept) so no lyric text is committed; the lane math depends only on start_ms and text length. Chosen as the densest cached track: 99 of 100 adjacent lines collide on one row at WAVE_WINDOW_S zoom.",
+ "stable_id": "54179d621466ee5c0d2013a90cf2acc5e9c6e8b1",
  "source": "lrclib",
  "lines": [
   {

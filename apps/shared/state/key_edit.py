@@ -55,6 +55,9 @@ def read_row(conn: sqlite3.Connection, stable_id: str) -> tuple[str | None, str 
     Raises ValueError for a stored value this version cannot read, rather than
     serving a key the user did not type.
     """
+    own = _user_keys(conn, [stable_id]).get(stable_id)
+    if own is not None:
+        return own
     if not _table_present(conn):
         return None, None
     row = conn.execute(
@@ -87,6 +90,28 @@ def read_many(conn: sqlite3.Connection, stable_ids: Sequence[str]) -> dict[str, 
             key = _parse(str(sid), value_json)
             if key is not None:
                 out[str(sid)] = key
+    out.update({sid: value[0] for sid, value in _user_keys(conn, stable_ids).items()})
+    return out
+
+
+def _user_keys(conn: sqlite3.Connection, stable_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """The source-independent field override, above the older key-cell edit (#7880)."""
+    if (
+        not stable_ids
+        or conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'track_effective'").fetchone()
+        is None
+    ):
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    for start in range(0, len(stable_ids), _SQLITE_VARS):
+        chunk = list(stable_ids[start : start + _SQLITE_VARS])
+        marks = ",".join("?" * len(chunk))
+        for sid, raw, stamp in conn.execute(
+            "SELECT stable_id, value_json, modified_at FROM track_effective "
+            f"WHERE origin = 'user' AND field_name = 'key' AND stable_id IN ({marks})",
+            chunk,
+        ):
+            out[str(sid)] = (str(json.loads(raw)), str(stamp))
     return out
 
 

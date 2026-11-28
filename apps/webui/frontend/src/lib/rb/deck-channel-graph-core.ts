@@ -15,13 +15,11 @@ import type { CrossfaderAssign, MixerState } from '$lib/rb/mixer-types';
 import {
 	ANALYSER_FFT_SIZE,
 	DECK_IDS,
-	EQ_FREQ_HIGH_HZ,
-	EQ_FREQ_LOW_HZ,
-	EQ_FREQ_MID_HZ,
-	EQ_MID_Q,
+	EQ_VOICINGS,
 	FILTER_Q_DB,
 	FILTER_SLOPE_DB_OCT,
-	eqDbFromKnob
+	eqDbFromKnob,
+	type EqVoicing
 } from '$lib/player/constants';
 
 export interface DeckChannelNodes {
@@ -40,11 +38,16 @@ export interface DeckChannelNodes {
 	filterHpWet: GainNode;
 	/** COLORFX-01: unity sum of the FILTER branches; the SPACE / ECHO sends tap it. */
 	colorBus: GainNode;
+	/** FXTRANS-01: unity gate between the color bus and cue / fader, after the
+	 * send taps; idle at 1.0 with no automation, echo_out closes it. */
+	dryGate: GainNode;
 	cue: GainNode;
 	fader: GainNode;
 	xf: GainNode;
 	/** STEMPERF-11663: unity sum of the deck's per-stem FX sends; the colour FX graph feeds it into fxIn when spliced. */
 	stemFxSend: GainNode;
+	/** Unity post-stem tap to the external merger when software EQ/fader is bypassed. */
+	extDirect: GainNode | null;
 	extsplit: ChannelSplitterNode | null;
 }
 
@@ -63,6 +66,10 @@ export interface DeckChannelGraphDeps {
 	masterGain: GainNode;
 	externalMerger: ChannelMergerNode | null;
 	routing: ReadonlyMap<DeckId, number> | null;
+	/** Issue #11690: post-stem pairs with no software trim, EQ, fader or crossfader. */
+	externalMixerBypass?: boolean;
+	/** Issue #10127: the channel EQ corner set the bands are built at (`EQ_VOICINGS`). */
+	eqVoicing: EqVoicing;
 	cueSum: AudioNode;
 	xfGainFor: (assign: CrossfaderAssign, x: number) => number;
 	onDeck: (deck: DeckId, nodes: DeckChannelNodes, tap: MeterTap) => void;
@@ -75,14 +82,24 @@ export interface DeckChannelGraphHooks {
 	colorFxChannelBuilt: (deck: DeckId, nodes: DeckChannelNodes, value: number) => void;
 	/** Issue #9782: what feeds the crossfader on the master route; the fader itself, or the beat FX unit's channel insert. */
 	postFaderInsert: (deck: DeckId, fader: GainNode) => AudioNode;
+	/** Issue #9773: fader position to fader gain (the channel fader curve); the harness passes identity. */
+	faderGainFor: (position: number) => number;
 }
 
 /** Build every deck's channel strip, wire it to master / cue / external outs, and return its meter taps. */
 export function buildDeckChannelGraphCore(
 	deps: DeckChannelGraphDeps & DeckChannelGraphHooks
 ): MeterTapSource[] {
-	const { trimStageGain, colorFilterParamsForBuild, colorFxChannelBuilt, postFaderInsert } = deps;
+	const {
+		trimStageGain,
+		colorFilterParamsForBuild,
+		colorFxChannelBuilt,
+		postFaderInsert,
+		faderGainFor
+	} = deps;
 	const meterSources: MeterTapSource[] = [];
+	const corners = EQ_VOICINGS[deps.eqVoicing];
+	if (corners === undefined) throw new TypeError(`unknown eq_voicing ${String(deps.eqVoicing)}`);
 	for (const deck of DECK_IDS) {
 		const ch = deps.mixerState.channels[deck];
 		const analyser = deps.ctx.createAnalyser();
@@ -94,16 +111,16 @@ export function buildDeckChannelGraphCore(
 		trim.gain.value = trimStageGain(ch.trim, deck);
 		const low = deps.ctx.createBiquadFilter();
 		low.type = 'lowshelf';
-		low.frequency.value = EQ_FREQ_LOW_HZ;
+		low.frequency.value = corners.lowHz;
 		low.gain.value = eqDbFromKnob(ch.eq_low);
 		const mid = deps.ctx.createBiquadFilter();
 		mid.type = 'peaking';
-		mid.frequency.value = EQ_FREQ_MID_HZ;
-		mid.Q.value = EQ_MID_Q;
+		mid.frequency.value = corners.midHz;
+		mid.Q.value = corners.midQ;
 		mid.gain.value = eqDbFromKnob(ch.eq_mid);
 		const high = deps.ctx.createBiquadFilter();
 		high.type = 'highshelf';
-		high.frequency.value = EQ_FREQ_HIGH_HZ;
+		high.frequency.value = corners.highHz;
 		high.gain.value = eqDbFromKnob(ch.eq_high);
 		const { lpHz, hpHz, dryGain, lpWetGain, hpWetGain } = colorFilterParamsForBuild(
 			deck,
@@ -124,11 +141,12 @@ export function buildDeckChannelGraphCore(
 		const filterHpWet = deps.ctx.createGain();
 		filterHpWet.gain.value = hpWetGain;
 		const colorBus = deps.ctx.createGain();
+		const dryGate = deps.ctx.createGain();
 		const stemFxSend = deps.ctx.createGain();
 		const cue = deps.ctx.createGain();
 		cue.gain.value = ch.cue_enabled ? 1 : 0;
 		const fader = deps.ctx.createGain();
-		fader.gain.value = ch.fader;
+		fader.gain.value = faderGainFor(ch.fader);
 		const xf = deps.ctx.createGain();
 		xf.gain.value = deps.xfGainFor(ch.assign, deps.mixerState.crossfader);
 		analyser.connect(trim);
@@ -139,17 +157,27 @@ export function buildDeckChannelGraphCore(
 		const filterLp2 = wireFilterSide(deps.ctx, filterLp, filterLpWet, FILTER_SLOPE_DB_OCT);
 		const filterHp2 = wireFilterSide(deps.ctx, filterHp, filterHpWet, FILTER_SLOPE_DB_OCT);
 		for (const branch of [filterDry, filterLpWet, filterHpWet]) branch.connect(colorBus);
-		colorBus.connect(cue);
+		colorBus.connect(dryGate);
+		dryGate.connect(cue);
 		cue.connect(deps.cueSum);
-		colorBus.connect(fader);
+		dryGate.connect(fader);
 		const usbLeft = deps.routing?.get(deck) ?? null;
+		let extDirect: GainNode | null = null;
 		let extsplit: ChannelSplitterNode | null = null;
 		if (usbLeft !== null && deps.externalMerger !== null) {
 			extsplit = deps.ctx.createChannelSplitter(2);
-			fader.connect(extsplit);
+			if (deps.externalMixerBypass === true) {
+				extDirect = deps.ctx.createGain();
+				extDirect.gain.value = 1;
+				analyser.connect(extDirect);
+				extDirect.connect(extsplit);
+			} else {
+				fader.connect(extsplit);
+			}
 			extsplit.connect(deps.externalMerger, 0, usbLeft - 1);
 			extsplit.connect(deps.externalMerger, 1, usbLeft);
-		} else {
+		}
+		if (usbLeft === null || deps.externalMerger === null) {
 			postFaderInsert(deck, fader).connect(xf);
 			xf.connect(deps.masterGain);
 		}
@@ -167,10 +195,12 @@ export function buildDeckChannelGraphCore(
 			filterLpWet,
 			filterHpWet,
 			colorBus,
+			dryGate,
 			cue,
 			fader,
 			xf,
 			stemFxSend,
+			extDirect,
 			extsplit
 		};
 		const tap = createMeterTap();
@@ -181,8 +211,13 @@ export function buildDeckChannelGraphCore(
 		// same audible channel level. The clip pip judges the level heard after
 		// the crossfader, measured on the audio thread from `xf` itself, so the
 		// gain is the one those samples played under (Sol P1, PR #6829); a deck
-		// routed out past the crossfader is heard at its fader.
-		meterSources.push({ tap, source: fader, heardSource: extsplit === null ? xf : fader });
+		// routed out past the crossfader is heard at its fader (issue #11690: at the
+		// post-stem tap when the external mixer bypasses the software fader).
+		meterSources.push({
+			tap,
+			source: fader,
+			heardSource: extsplit === null ? xf : (extDirect ?? fader)
+		});
 	}
 	return meterSources;
 }

@@ -1,6 +1,6 @@
 /**
  * Practice replica read side: what each on-screen control SHOWS, from the state the engine
- * already publishes (issue #8884, spec (private path)). The input side
+ * already publishes (issue #8884, spec private-path-redacted). The input side
  * is untouched (ADR-0137): this module never dispatches.
  *
  * Requirements (mini-PRD):

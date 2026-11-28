@@ -66,6 +66,10 @@ const LOWER_PX = 76;
 // CH_NUM_PX (10) exactly, which is what makes the cal reading trustworthy
 // despite the fixture's hand-copied CSS and missing Inter/SF Pro font.
 const CAL_CONTROLS_PX = 11;
+// MIXUX-15653 (Mon 16 Nov 2026): R|M left the strip for the Levels modal, so the
+// head row is `.ch-num` alone; the floors above keep the measured 11 px as slack.
+const CAL_CONTROLS_PX_NOW = 0;
+void CAL_CONTROLS_PX;
 
 const CHANNEL_STRIP_PATH = fileURLToPath(
 	new URL('../../src/lib/components/rb/mixer/ChannelStrip.svelte', import.meta.url)
@@ -178,13 +182,8 @@ test('ChannelStrip.svelte keeps FILTER in both modes and shrinks every dial in L
 	// Every named area is used by exactly one child.
 	const areaNames = new Set(rows.flat());
 	assert.equal(areaNames.size, 8, 'the LESS grid names exactly eight areas');
-	// LESSV-02: R|M is hidden in LESS (never unmounted), which is also why the
-	// LESS floor below counts `.ch-num` alone for the head row.
-	assert.match(
-		src,
-		/\.strip\.less \.cal-controls\s*\{[^}]*display:\s*none/,
-		'R|M must be hidden in LESS'
-	);
+	// MIXUX-15653: R|M is not on the strip in either mode (it moved to the Levels modal).
+	assert.doesNotMatch(src, /class="cal-controls"|class="cal-btn"/, 'R|M must not be on the strip');
 	// Five stems (VOC INS DRU BASS HARM) do not fit one 100px row, so the row
 	// must be allowed to wrap rather than spill past the strip.
 	assert.match(src, /\.strip\.less \.stem-slot :global\(\.stems\)\s*\{[^}]*flex-wrap:\s*wrap/);
@@ -492,7 +491,7 @@ test('the mixer MORE floor (+page.svelte) covers the real ChannelStrip MORE-mode
 	const flexGapsTotalPx = (CHILD_COUNT_MORE - 1) * stripFlexGapPx;
 
 	const stripContentPx =
-		Math.max(CH_NUM_PX, CAL_CONTROLS_PX) +
+		Math.max(CH_NUM_PX, CAL_CONTROLS_PX_NOW) +
 		(knobBoxPx(trimSize) + trimMarginPx) +
 		(3 * knobBoxPx(eqSize) + 2 * eqGapPx) +
 		(knobBoxPx(filterSize) + filterMarginPx) +
@@ -566,7 +565,7 @@ test('the mixer compact MORE floor (+page.svelte) covers the real compact Channe
 	const flexGapsTotalPx = (CHILD_COUNT_MORE - 1) * stripFlexGapPx;
 
 	const stripContentPx =
-		Math.max(CH_NUM_PX, CAL_CONTROLS_PX) +
+		Math.max(CH_NUM_PX, CAL_CONTROLS_PX_NOW) +
 		(knobBoxPx(trimSize) + trimMarginPx) +
 		(3 * knobBoxPx(eqSize) + 2 * eqGapPx) +
 		(knobBoxPx(filterSize) + filterMarginPx) +
@@ -608,4 +607,19 @@ test('the MORE/LESS toggle is compact (pin 246b0f5: "toggle is too big ... pushi
 	const btnRule = firstMatch(src, /\.deck-layout-btn\s*\{([^}]*)\}/, 'a .deck-layout-btn rule');
 	const fontMatch = firstMatch(btnRule[1], /font-size:\s*(\d+)px/, 'toggle button font-size');
 	assert.ok(Number(fontMatch[1]) <= 9, 'toggle button font-size must be shrunk to <= 9px');
+});
+
+// MIXUX-15733 (owner, Mon 16 Nov 2026: "dials are different sizes"): every LESS
+// mixer dial is the same size. The strip's LESS dials cannot grow (the floor above),
+// so the headphone MIX and VOL follow them in LESS.
+test('if a LESS mixer dial differs in size from its peers then the LESS dial hygiene is broken', () => {
+	const strip = readFileSync(CHANNEL_STRIP_PATH, 'utf8');
+	const mixer = readFileSync(MIXER_PATH, 'utf8');
+	const trim = Number(firstMatch(strip, /const LESS_TRIM_SIZE = (\d+);/, 'LESS_TRIM_SIZE')[1]);
+	const eq = Number(firstMatch(strip, /const LESS_EQ_SIZE = (\d+);/, 'LESS_EQ_SIZE')[1]);
+	const hp = Number(firstMatch(mixer, /const LESS_HEADPHONE_KNOB_PX = (\d+);/, 'LESS_HEADPHONE_KNOB_PX')[1]);
+	assert.equal(eq, trim, 'EQ and TRIM');
+	assert.equal(hp, trim, 'MIX/VOL and the strip dials');
+	assert.match(strip, /const filterSize = \$derived\(trimSize\);/, 'FILTER follows TRIM (MIXUX-12)');
+	assert.match(mixer, /knobSize=\{deckLayoutLess \? LESS_HEADPHONE_KNOB_PX : 30\}/);
 });

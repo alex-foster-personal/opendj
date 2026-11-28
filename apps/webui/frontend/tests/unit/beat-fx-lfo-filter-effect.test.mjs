@@ -66,6 +66,13 @@ function fakeContext() {
 		createBiquadFilter: () => ctx._node('biquad', { frequency: 350, Q: 1, gain: 0, detune: 0 }),
 		createWaveShaper: () => Object.assign(ctx._node('waveshaper', {}), { curve: null }),
 		createChannelMerger: () => ctx._node('merger', {}),
+		createConstantSource: () =>
+			Object.assign(ctx._node('retirement', {}), {
+				start() {},
+				stop(at) {
+					this.stopAt = at;
+				}
+			}),
 		createPeriodicWave: (real, imag) => ({ real: [...real], imag: [...imag] }),
 		createOscillator: () =>
 			Object.assign(ctx._node('osc', { frequency: 440 }), {
@@ -100,6 +107,7 @@ function buildChannels() {
 	const ctx = fakeContext();
 	const masterGain = ctx.createGain();
 	channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState: { channels: { 1: STRIP, 2: STRIP, 3: STRIP, 4: STRIP }, crossfader: 0.5 },
 		masterGain,
@@ -177,8 +185,8 @@ test('dry plus the slot return is the filter balance, and level 0 returns exactl
 	assert.deepEqual(transfer(unit.slot.kernel.input, unit.slot.kernel.output), { x: 0, lp: 0 });
 });
 
-test('FILTER off closes every send and leaves dry exact; another effect disposes the LFO', () => {
-	// [if] OFF leaves a send open or a dry off 1, or a swap leaves the LFO running [then] FILTER leaks after release, [else stop].
+test('FILTER off closes every send and leaves dry exact; a swap disposes the LFO after its fade', () => {
+	// [if] OFF leaks or the LFO outlives its 12 ms swap fade [then] FILTER leaks after release, [else stop].
 	const { ctx, unit } = buildChannels();
 	live.applyBeatFx({ effect: 'filter', level: 0.7, enabled: true });
 	live.applyBeatFx({ enabled: false });
@@ -186,6 +194,11 @@ test('FILTER off closes every send and leaves dry exact; another effect disposes
 	for (const dry of unit.drys.values()) assert.equal(dry.gain.settled(), 1);
 	live.applyBeatFx({ effect: 'echo', enabled: true });
 	assert.equal(unit.slot.effect, 'echo');
+	assert.equal(oscillators(ctx)[0].stoppedAt, undefined);
+	const retirement = ctx.created.find((node) => node.kind === 'retirement');
+	assert.equal(retirement.stopAt, 10.012);
+	ctx.currentTime = retirement.stopAt;
+	retirement.onended();
 	assert.notEqual(oscillators(ctx)[0].stoppedAt, undefined);
 });
 

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 53658,
+  "measured_with_pr": 53804,
+  "sha": "cd380bbee8",
+  "date": "Tue 24 Nov 2026",
+  "reason": "PR #16816 (card labels for the five OJ skill tools and the skills place) grows the ai-sidebar surface; measured +146 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

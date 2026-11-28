@@ -16,9 +16,9 @@ name: Durations ledger (main)
 # is kept, with a warning, until it is 14 days old; only then does this go red.
 #
 # Supersedes: the artifact publish (`test-durations-ledger`, 7-day retention) and,
-# before it, the hand-made refresh PR ((private path), round 4).
-# Decision records: (private path),
-# (private path).
+# before it, the hand-made refresh PR (private-path-redacted, round 4).
+# Decision records: private-path-redacted,
+# private-path-redacted.
 
 on:
   schedule:
@@ -148,7 +148,7 @@ jobs:
 
       # CIPAR-12899: both CI planners price a selection from this ledger, so its seconds
       # must be what a pull request run really pays. The nightly full lane times some
-      # tests 10x that on its loaded hosts ((private path) 658 s against
+      # tests 10x that on its loaded hosts (private-path-redacted 658 s against
       # 59 s, Wed 11 Nov 2026). Each row becomes its median JUnit time over the newest
       # green PR runs; a row they never timed is scaled by their median ratio. Red, and
       # nothing is published, when too few rows were timed or R2 fails: a nightly-only

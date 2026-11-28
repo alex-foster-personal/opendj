@@ -10,14 +10,17 @@
 
 import { libraryAudioLoadRefusal } from '$lib/components/rb/browser/browser-row-wire';
 import type { BrowserRow } from '$lib/components/rb/browser/pane-contract.svelte';
-import { fetchAudioArrayBuffer } from '$lib/rb/api-rb';
 import { pushToast } from '$lib/stores.svelte';
-import {
-	createLibraryPreviewPlayer,
-	type LibraryPreviewPlayer,
-	type LibraryPreviewSnapshot,
-	type PreviewContext
-} from './library-preview-player';
+import type { LibraryPreviewPlayer } from './library-preview-player';
+import { libraryPreview, lightPlayer as player } from '$lib/player/light-player.svelte';
+import type { CarriedPreview } from './preview-other-label';
+import { carryPlaybackFor, registerCarryPlayback, takeCarryToStart } from '$lib/rb/gig-engine-park';
+
+export { libraryPreview };
+
+/** The track Gig last handed to the light player (PERFMODE-16526), so the
+ * preview bar can name it: the DJ never selected it in Library. */
+export const gigCarriedPreview: CarriedPreview = $state({ stable_id: null, title: null });
 
 type DeckId = 1 | 2 | 3 | 4;
 
@@ -27,28 +30,6 @@ export type LibraryAudioRow = Pick<BrowserRow, 'stable_id' | 'file_exists' | 'is
 	file_availability?: BrowserRow['file_availability'];
 	file_path?: string | null;
 };
-
-export const libraryPreview: LibraryPreviewSnapshot = $state({
-	stable_id: null,
-	status: 'idle',
-	position_ms: 0,
-	duration_ms: 0,
-	error: null
-});
-
-const player = createLibraryPreviewPlayer({
-	fetchAudio: fetchAudioArrayBuffer,
-	createContext: () => new AudioContext({ latencyHint: 'playback' }),
-	onchange: (next) => {
-		const failed = next.status === 'error' && libraryPreview.status !== 'error';
-		Object.assign(libraryPreview, next);
-		if (failed && next.error !== null) pushToast(next.error, 'error');
-	},
-	setInterval: (fn, ms) => setInterval(fn, ms),
-	clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
-	setTimeout: (fn, ms) => setTimeout(fn, ms),
-	clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
-});
 
 /** Null when the row has local audio, else the reason (toasted by callers). */
 export function libraryAudioRefusal(row: LibraryAudioRow): string | null {
@@ -88,4 +69,61 @@ export function gigDeckLoadHref(stable_id: string, deck: DeckId): string {
 	const params = new URLSearchParams();
 	params.set(`d${deck}`, stable_id);
 	return `/performance?${params.toString()}`;
+}
+
+/**
+ * PERFMODE-16122: Library's mount continues the track Gig's master deck was
+ * playing, from where it was, through this player (no EQ, FX or stems), and
+ * registers the read-back a return to Gig uses to pick it up again.
+ */
+export function startGigCarryInLibrary(): void {
+	const carry = takeCarryToStart();
+	if (carry === null) return;
+	gigCarriedPreview.stable_id = carry.stable_id;
+	gigCarriedPreview.title = carry.title ?? null;
+	const ownsCarry = (): boolean => player.snapshot().stable_id === carry.stable_id;
+	registerCarryPlayback({
+		stable_id: carry.stable_id,
+		read: () => {
+			if (!ownsCarry()) return { position_ms: carry.position_ms, playing: false };
+			const now = player.snapshot();
+			return {
+				position_ms: now.position_ms,
+				playing: now.status === 'playing' || now.status === 'loading'
+			};
+		},
+		stop: () => {
+			if (ownsCarry()) player.stop();
+		}
+	});
+	// PERFMODE-16526: Gig's handover may already have the light player playing
+	// the carried track at the room's position; replaying it would jump back.
+	const held = player.snapshot();
+	if (
+		held.stable_id === carry.stable_id &&
+		(held.status === 'playing' || held.status === 'loading')
+	)
+		return;
+	void player.play(carry.stable_id, carry.position_ms / carry.duration_ms);
+}
+
+/**
+ * The desk is going (its destroy stops the preview before Gig mounts): fix the
+ * carried track's read-back at this moment, still advancing while it was
+ * playing, so the return to Gig picks it up where the room heard it.
+ */
+export function freezeGigCarryPlayback(): void {
+	const live =
+		libraryPreview.stable_id === null ? null : carryPlaybackFor(libraryPreview.stable_id);
+	if (live === null) return;
+	const at = live.read();
+	const frozenAtMs = performance.now();
+	registerCarryPlayback({
+		stable_id: live.stable_id,
+		read: () => ({
+			position_ms: at.playing ? at.position_ms + (performance.now() - frozenAtMs) : at.position_ms,
+			playing: at.playing
+		}),
+		stop: () => {}
+	});
 }

@@ -1,18 +1,23 @@
 """Copy the iCloud-evicted tail of the library to an external drive, one file at a time.
 
-WHY ONE AT A TIME. Evicted files can show a size while occupying zero blocks.
-A storage-constrained system can re-evict rehydrated files before a batch is
-copied. Materialise one file, copy it, verify it, and hand the space back
-with an evict before moving on.
+WHY ONE AT A TIME. These files are evicted: they show a size in a listing but
+occupy zero blocks. "Optimise Mac Storage" is ON and the internal disk sits near
+full, so macOS re-evicts anything rehydrated within minutes -- a previous run
+pulled back 414 files and lost 285 of them again before it could copy. Batching
+the rehydration therefore does not work, and it fills the disk while failing.
+The only cycle that survives is: materialise ONE file, copy it, verify it, hand
+the space straight back with an evict, move on.
 
-WHY THE SIZE CHECK IS NOT OPTIONAL. A successful copy exit code does not
-establish that bytes landed: a source can be re-evicted during the copy.
-Every destination size is compared with the source size, and a short or empty
-destination is a failure regardless of the copy call's exit code.
+WHY THE SIZE CHECK IS NOT OPTIONAL. This project has already had scp exit 0
+while writing zero bytes, because the source was re-evicted mid-copy. An exit
+code says a call returned, not that bytes landed. Every copy here is compared
+byte-for-byte on size, and a short or empty destination is a failure regardless
+of what the copy call claimed.
 
 WHY FILENAMES ARE SANITISED. The default destination is exFAT, which rejects
-characters including colon, question mark, asterisk and path separators.
-The progress log records the original absolute path for each destination.
+: ? * < > | " \\ / -- and real track names in this library contain several of
+them. The original absolute path is recorded in the progress log for every file,
+because after sanitising, that log is the only route back to the source.
 
 MINI-PRD
 --------
@@ -48,10 +53,13 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.backup_manifest import MUSIC_MANIFEST_REL
+
 # ----- CFG -------------------------------------------------------------------
 DEST_ROOT: Path = Path("/Volumes/one-tera/music-dj-tools/music")
-MANIFEST: Path = Path(__file__).resolve().parents[1] / "data/backup/bifrost2-music-manifest.json"
-PROGRESS: Path = Path(__file__).resolve().parents[1] / "data/backup/usb-backup.progress.jsonl"
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
+MANIFEST: Path = REPO_ROOT / MUSIC_MANIFEST_REL
+PROGRESS: Path = Path(__file__).resolve().parents[1] / "private-path-redacted"
 DISK_FLOOR_GB: float = 8.0
 MATERIALISE_TIMEOUT_S: float = 240.0
 POLL_S: float = 2.0
@@ -95,9 +103,7 @@ def _materialise(src: Path) -> tuple[bool, str]:
     """Ask iCloud for the file and wait for blocks to appear. Never blocks forever."""
     if _is_materialised(src):
         return True, ""
-    proc = subprocess.run(
-        ["brctl", "download", str(src)], capture_output=True, text=True, check=False
-    )
+    proc = subprocess.run(["brctl", "download", str(src)], capture_output=True, text=True, check=False)
     deadline = time.monotonic() + MATERIALISE_TIMEOUT_S
     while time.monotonic() < deadline:
         if _is_materialised(src):
@@ -146,8 +152,9 @@ def copy_one(src_str: str, evict: bool) -> Result:
     got = target.stat().st_size
     if got != want:
         target.unlink(missing_ok=True)
-        return Result(src_str, str(target), got, "failed",
-                      f"size mismatch: source {want}, copy {got} -- re-evicted mid-copy")
+        return Result(
+            src_str, str(target), got, "failed", f"size mismatch: source {want}, copy {got} -- re-evicted mid-copy"
+        )
 
     if evict:
         subprocess.run(["brctl", "evict", str(src)], capture_output=True, check=False)
@@ -173,8 +180,9 @@ def main() -> int:
     # because each evicts before moving on, so this does not cost disk.
     ap.add_argument("--shard", type=int, default=0, help="this worker's index")
     ap.add_argument("--of", type=int, default=1, help="total workers")
-    ap.add_argument("--no-evict", action="store_true",
-                    help="keep files local after copying (fills the disk; for debugging)")
+    ap.add_argument(
+        "--no-evict", action="store_true", help="keep files local after copying (fills the disk; for debugging)"
+    )
     args = ap.parse_args()
 
     if not DEST_ROOT.parent.parent.exists():
@@ -216,12 +224,17 @@ def main() -> int:
             if res.status == "copied":
                 total_bytes += res.bytes
             if i % 10 == 0 or res.status == "failed":
-                print(f"  {i}/{len(todo)} {res.status:<8}{Path(src).name[:52]}"
-                      f"{' -- ' + res.reason if res.reason else ''}", flush=True)
+                print(
+                    f"  {i}/{len(todo)} {res.status:<8}{Path(src).name[:52]}"
+                    f"{' -- ' + res.reason if res.reason else ''}",
+                    flush=True,
+                )
 
     end_free = _free_gb(Path("/"))
-    print(f"\ncopied {counts['copied']}, skipped {counts['skipped']}, failed {counts['failed']}"
-          f"; {total_bytes / 1e9:.2f} GB")
+    print(
+        f"\ncopied {counts['copied']}, skipped {counts['skipped']}, failed {counts['failed']}"
+        f"; {total_bytes / 1e9:.2f} GB"
+    )
     print(f"internal free: {start_free:.1f} -> {end_free:.1f} GB")
     return 1 if counts["failed"] else 0
 

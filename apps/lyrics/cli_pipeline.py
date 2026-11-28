@@ -36,7 +36,7 @@ def add_pipeline_commands(subcommands: argparse._SubParsersAction) -> None:
             "--state-dir",
             type=Path,
             default=STATE_DIR,
-            help="directory holding state.db (default: repo (private path))",
+            help="directory holding state.db (default: repo private-path-redacted)",
         )
         if name == "run":
             p.add_argument("--live", action="store_true", help="execute stages")
@@ -49,7 +49,7 @@ def add_pipeline_commands(subcommands: argparse._SubParsersAction) -> None:
         "--state-dir",
         type=Path,
         default=STATE_DIR,
-        help="directory holding state.db (default: repo (private path))",
+        help="directory holding state.db (default: repo private-path-redacted)",
     )
 
     reg = subcommands.add_parser(

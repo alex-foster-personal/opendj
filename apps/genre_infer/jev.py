@@ -54,6 +54,8 @@ DEFAULT_MODEL = "~typesafe/jev-latest"
 KEY_ENV = "OPENROUTER_API_KEY"
 MODEL_ENV = "JEV_MODEL"
 SCHEMA = "jev-suggestions/v1"
+# Wire label for niche forum research hits (issue #11191, parent #345).
+FORUM_RESEARCH_SCHEMA = "niche-forum-research/v1"
 # JEV's context is 32k tokens; estimate 3.5 characters a token and refuse
 # anything that would not fit with headroom instead of letting it truncate.
 MAX_STATE_CHARS = int(30000 * 3.5)
@@ -282,6 +284,7 @@ __all__ = [
     "DEFAULT_MIN_CONFIDENCE",
     "DEFAULT_MODEL",
     "FAMILY_CRITERIA",
+    "FORUM_RESEARCH_SCHEMA",
     "KEY_ENV",
     "SCHEMA",
     "TagQuestion",

@@ -3,7 +3,7 @@
 A user with nobody to play with presses "Try a demo" (or ``POST /api/v1/b2b/demo``) and
 gets a full B2B session against a DEMO peer that lives inside this engine. Nothing here is
 a parallel fake UI: the demo serves the SAME two surfaces a real paired laptop serves, so
-every real code path runs (ADR: (private path)):
+every real code path runs (ADR: private-path-redacted):
 
 - :class:`DemoPeerDoor`, a loopback HTTP server with the paired door's two read routes,
   ``GET /api/v1/b2b/now-playing`` (built by the real ``shape_now_playing`` from a scripted

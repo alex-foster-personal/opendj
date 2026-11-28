@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 41958,
+  "measured_with_pr": 42444,
+  "sha": "7ea080663d",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15196 grows the ai-sidebar surface; measured +486 B gzip over main for OJ's plain one-sentence failures with Try again (run 43960027213, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

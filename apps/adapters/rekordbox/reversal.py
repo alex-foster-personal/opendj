@@ -1,7 +1,7 @@
 """Hot-cue reversal tokens and slot generations (the CAS undo ledger).
 
 Moved from ``apps/webui/server/rb_vendor.py`` C10 (source lines 1919-2030) per
-``(private path)`` section 2 row 11.
+``private-path-redacted`` section 2 row 11.
 
 D2 (map section 3): ``_ensure_reversal_tables`` was **deleted** rather than
 moved. ``apps/engine_core/store/schema.py`` already carried byte-identical DDL

@@ -2,13 +2,13 @@
 
 Preference order (matches ``apps/launcher/src-tauri/src/state.rs``):
 
-1. If ``(private path)`` (Phase 5 shared-state) exists:
+1. If ``private-path-redacted`` (Phase 5 shared-state) exists:
    a. Apply the launcher-scoped additive migration -- create
       ``tracks_fts`` and ``tracks_frecency`` if the launcher's palette
       needs them and Phase 5 hasn't shipped them (Phase 5 owns the core
       schema; we only ever add, never rename/drop).
    b. Print ``SHARED_STATE_READY`` + exit 0.
-2. Otherwise, build ``(private path)`` from:
+2. Otherwise, build ``private-path-redacted`` from:
    * ``apps.shared.rekordbox_db.iter_tracks(open_db())`` when Rekordbox is
      readable;
    * ``apps.shared.djay_db.iter_tracks(paths.DJAY_WORKING_DB)`` when djay is

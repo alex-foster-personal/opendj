@@ -10,7 +10,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Time-to-wizard budget for a cold first open, in ms. Measured first (see
- * (private path), round 0), then set with headroom for a loaded
+ * private-path-redacted, round 0), then set with headroom for a loaded
  * CI host. Ratchets with the experiment rounds, never silently. */
 export const TIME_TO_WIZARD_BUDGET_MS = 15_000;
 

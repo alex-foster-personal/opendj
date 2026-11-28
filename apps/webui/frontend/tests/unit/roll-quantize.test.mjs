@@ -1,5 +1,5 @@
 // requirement: FXROLL-02
-// Grid-boundary cases for the quantized roll engage planner ((private path), #13379).
+// Grid-boundary cases for the quantized roll engage planner (private-path-redacted, #13379).
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 

@@ -39,7 +39,7 @@ how they choose the line and nothing else.
 A track with no steady span covering `MIN_COVERAGE` of it is not a constant
 tempo, and the recipe has nothing to say about it; the served fit hands it to
 `grid_fit.fit_grid`, which splits at tempo changes, and says so in
-`GridFit.fitter`. Round 5 (`(private path)/`) scores both halves.
+`GridFit.fitter`. Round 5 (`private-path-redacted/`) scores both halves.
 
 -Claude
 """

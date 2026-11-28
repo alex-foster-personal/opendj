@@ -33,6 +33,7 @@
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
 	import { pushToast } from '$lib/stores.svelte';
 	import { runButtonAction, runButtonActionGate } from '$lib/ui/run-button-action';
+	import { pluginsEmptyLine } from '$lib/shell/admin-empty-states';
 
 	let store = $state<PluginsOut | null>(null);
 	let loadError = $state<string | null>(null);
@@ -154,16 +155,12 @@
 
 <svelte:window onkeydown={confirming || details ? onDialogKey : undefined} />
 
-<header class="store-head">
+<header class="admin-page-head">
 	<div>
 		<h2>Plugins</h2>
-		<p class="lede">
-			Optional modules for Open DJ. Anything you install or turn on here takes effect the next
+		<p class="admin-lede">
+			Optional add-ons for Open DJ. Anything you install or turn on here starts working the next
 			time Open DJ starts, so nothing changes under a playing deck.
-		</p>
-		<p class="lede">
-			Not every module adds buttons. Some work in the background, and some you use by asking in
-			the AI sidebar, where they add skills and MCP tools.
 		</p>
 	</div>
 	<button
@@ -187,24 +184,12 @@
 		</p>
 	{/if}
 
-	{#each faults as channel (channel.channel)}
-		<p class="fault" title={channel.url}>
-			{channel.channel === 'labs' ? 'Labs' : 'Store'} catalog unavailable
-			<code>{channel.fault?.code}</code>: {channel.fault?.message}
-			{#if channel.stale && channel.fetched_at}
-				<br />Showing the last verified copy from {channel.fetched_at}.
-			{/if}
-		</p>
-	{/each}
-
 	<section aria-label="Plugins" class="grid">
 		{#each stable as row (row.plugin_id)}
 			{@render card(row)}
 		{:else}
-			<p class="empty">
-				{faults.some((f) => f.channel === 'stable')
-					? 'No verified catalog yet, so there is nothing to list.'
-					: 'The store lists no plugins yet.'}
+			<p class="admin-empty" role="status">
+				{pluginsEmptyLine(faults.some((f) => f.channel === 'stable'))}
 			</p>
 		{/each}
 	</section>
@@ -223,9 +208,8 @@
 			</label>
 		</div>
 		<p class="lede">
-			Experimental modules live here and stay off until you install one. Some work with outside
-			services or content whose terms may limit how you can use them; each of those says so
-			before you install it.
+			Experimental add-ons stay off until you install one. Any that uses an outside service with
+			its own terms says so before you install it.
 		</p>
 		{#if store.labs_opt_in}
 			<div class="grid">
@@ -243,6 +227,21 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if faults.length > 0}
+		<details class="admin-tech">
+			<summary>Technical detail</summary>
+			{#each faults as channel (channel.channel)}
+				<p class="lede" title={channel.url}>
+					{channel.channel === 'labs' ? 'Labs' : 'Store'} catalog unavailable:
+					<code>{channel.fault?.code}</code> {channel.fault?.message}
+					{#if channel.stale && channel.fetched_at}
+						<br />Showing the last verified copy from {channel.fetched_at}.
+					{/if}
+				</p>
+			{/each}
+		</details>
+	{/if}
 
 	{#if store.dev_mode}
 		<section class="dev" aria-label="Developer sideload">
@@ -501,12 +500,6 @@
 {/if}
 
 <style>
-	.store-head {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 1rem;
-	}
 	.lede {
 		color: var(--muted);
 		max-width: 46rem;
@@ -515,7 +508,7 @@
 		border: 1px solid var(--accent-dim);
 		background: var(--surface);
 		padding: 0.5rem 0.75rem;
-		border-radius: 6px;
+		border-radius: 2px;
 	}
 	.fault {
 		color: var(--warning);
@@ -540,7 +533,7 @@
 		gap: 0.4rem;
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-radius: 8px;
+		border-radius: 2px;
 		padding: 0.85rem 0.95rem;
 	}
 	.card.terms {
@@ -572,7 +565,7 @@
 	.badge {
 		font-size: 0.7rem;
 		padding: 0.1rem 0.45rem;
-		border-radius: 999px;
+		border-radius: 2px;
 		background: var(--surface-raised);
 		color: var(--muted);
 	}
@@ -621,20 +614,19 @@
 	}
 	.labs,
 	.dev {
-		margin-top: 2rem;
+		margin-top: 20px;
 	}
 	.labs-head {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 1rem;
-		max-width: 46rem;
+		gap: 16px;
 	}
 	.labs h3,
 	.dev h3 {
-		color: var(--accent);
-		font-size: 0.95rem;
 		margin: 0;
+	}
+	.grid > .admin-empty {
+		grid-column: 1 / -1;
 	}
 	.dev form {
 		display: flex;
@@ -656,7 +648,7 @@
 		max-width: 46rem;
 		padding: 0.75rem 1rem;
 		border: 1px solid var(--border);
-		border-radius: 8px;
+		border-radius: 2px;
 	}
 	.sideload-preview p {
 		margin: 0 0 0.5rem;
@@ -675,7 +667,7 @@
 	.dialog {
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-radius: 10px;
+		border-radius: 2px;
 		padding: 1.1rem 1.25rem;
 		width: min(28rem, 92vw);
 	}
@@ -694,7 +686,7 @@
 		height: auto;
 		aspect-ratio: 16 / 9;
 		object-fit: cover;
-		border-radius: 6px;
+		border-radius: 2px;
 		border: 1px solid var(--border);
 	}
 	.dialog.details {
@@ -721,7 +713,7 @@
 	.gallery img {
 		width: 100%;
 		height: auto;
-		border-radius: 6px;
+		border-radius: 2px;
 		border: 1px solid var(--border);
 	}
 	.dialog-actions {

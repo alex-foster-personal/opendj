@@ -1,6 +1,6 @@
 """The five-field dependency identity a downstream lane records.
 
-Spec `(private path)` defines the block a
+Spec `private-path-redacted` defines the block a
 key record carries so a later reader can tell whether the beatgrid it was
 computed against is still the canonical one::
 

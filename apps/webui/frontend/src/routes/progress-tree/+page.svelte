@@ -2,7 +2,7 @@
 	/**
 	 * /progress-tree - canonical feature-progress ledger viewer.
 	 *
-	 * Renders GET /api/v1/progress (backed by (private path)):
+	 * Renders GET /api/v1/progress (backed by private-path-redacted):
 	 * sticky header with per-status rollup chips that double as status
 	 * filter toggles, effort toggles, text filter; collapsible areas of
 	 * node rows; footer with meta.updated + file git provenance.
@@ -265,7 +265,7 @@
 			<p class="inert-detail">
 				The fan-out ledger lives on the legacy daemon. Nothing was fetched for this page, so there
 				is no ledger data to show and no stale data to mistake for live.
-				<code>(private path)</code>
+				<code>private-path-redacted</code>
 			</p>
 		</section>
 	{:else if data}
@@ -346,7 +346,7 @@
 		</div>
 
 		{#if data.areas.length === 0}
-			<p class="empty">Ledger is empty: no areas in (private path) yet.</p>
+			<p class="empty">Ledger is empty: no areas in private-path-redacted yet.</p>
 		{:else if activeTab === 'tree'}
 			{#each data.areas as area (area.id)}
 				<AreaSection
@@ -381,7 +381,7 @@
 			{:else}
 				<span>file has no committed git history yet</span>
 			{/if}
-			<code>(private path)</code>
+			<code>private-path-redacted</code>
 		</footer>
 	{:else if !error}
 		<p class="empty">Loading progress tree from the configured daemon...</p>

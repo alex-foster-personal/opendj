@@ -3,8 +3,12 @@
 	 * Edit sample modal (spec 7.4, mock `openSlotPop`): the name and description behind
 	 * pencils (Enter or blur saves, Escape cancels), the source line always shown, the
 	 * CUE-only deck, the captured mix chips (or one neutral line), the play info line, the
-	 * settings rows (SampleSettingsRows) and one explainer row for the hovered or focused
+	 * settings rows (SampleSettingsRows), the slot's own EQ and stems (SampleMixRows) and one explainer row for the hovered or focused
 	 * control. 600 px wide, beside the tab, never over it. Edits go through the store's `updateSlot`, so the tab renames at once.
+	 * The mix (EQ, filter, level, stems) sits in a one-column channel strip on the right and is live
+	 * (EDGESAMP-16448): a move reaches the playing sample at once and saves 500 ms after the last
+	 * move or when the page closes; Cancel puts the mix back to how the page opened, in the audio
+	 * and on disk; a failed save toasts, rolls the slot back and puts the audio back too.
 	 * A pointer press anywhere else or Escape (outside an input) closes it.
 	 */
 	import { HEAD_OPEN_W } from '$lib/player/sampler/edge-wave';
@@ -19,17 +23,22 @@
 		vectorChips,
 		type EditField
 	} from '$lib/player/sampler/sample-edit';
+	import { createLiveMix, liveMixPatch, type LiveMix } from '$lib/player/sampler/sample-live-mix';
 	import { keyPlanFor, stemsPending } from '$lib/player/sampler/sampler-store-logic';
 	import {
+		mixSlotLive,
 		sampler,
 		slotPhase,
 		slotPlayhead,
 		updateSlot
 	} from '$lib/player/sampler/sampler-store.svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { displayName, type Edge, type SamplerSlot } from '$lib/player/sampler/sampler-types';
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
 	import { PENCIL_PATH } from '$lib/ui/icon-glyphs';
 	import CueOnlyDeck from './CueOnlyDeck.svelte';
+	import SampleMixRows from './SampleMixRows.svelte';
+	import SampleMixStrip from './SampleMixStrip.svelte';
 	import SampleSettingsRows from './SampleSettingsRows.svelte';
 
 	let {
@@ -58,6 +67,42 @@
 	let explain = $state(IDLE);
 	let editing = $state<EditField | null>(null);
 	let draft = $state('');
+
+	//----- the live mix (EDGESAMP-16448): one session per open page, keyed on the slot by EdgeWave
+
+	const slotId = untrack(() => slot.slot_id);
+	const opening: LiveMix = untrack(() => ({ vector: slot.vector, level: slot.settings.level }));
+	let mix = $state<LiveMix>(opening);
+	const live = createLiveMix(
+		opening,
+		{
+			apply: (m) => mixSlotLive(slotId, m.vector, m.level),
+			// updateSlot toasts and rolls back on failure, then rethrows so the session reverts the audio.
+			save: (m) => {
+				const patch = liveMixPatch(slot, m);
+				return Object.keys(patch).length === 0 ? Promise.resolve() : updateSlot(slotId, patch);
+			},
+			setTimeout: (fn, ms) => setTimeout(fn, ms),
+			clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
+		},
+		(m) => (mix = m)
+	);
+	let dirty = $state(false);
+	function moveMix(m: LiveMix): void {
+		live.move(m);
+		dirty = live.dirty;
+	}
+	async function resetMix(): Promise<void> {
+		await live.flush();
+		const saved = await updateSlot(slotId, { vector: null }).catch(() => undefined);
+		if (saved) live.adopt({ vector: saved.vector, level: saved.settings.level });
+		dirty = live.dirty;
+	}
+	function cancelMix(): void {
+		void live.cancel().then(() => (dirty = live.dirty));
+		dirty = false;
+	}
+	onDestroy(() => void live.flush());
 
 	const plan = $derived(keyPlanFor(slot, sampler.master, uiPrefs.compatible_filter));
 	const masterBpm = $derived(sampler.master?.bpm ?? null);
@@ -219,7 +264,24 @@
 		</div>
 	{/if}
 	<div class="sum">{playInfo(slot, masterBpm, plan)}</div>
-	<SampleSettingsRows {slot} />
+	<div class="body">
+		<div class="left">
+			<SampleSettingsRows {slot} />
+			<SampleMixRows {slot} {mix} onmove={moveMix} onreset={() => void resetMix()} />
+			<div class="mixbar">
+				<span class="live">Mix changes play at once and save as you go.</span>
+				<button
+					type="button"
+					class="cancel"
+					disabled={!dirty}
+					data-testid="edit-sample-mix-cancel"
+					data-tip="Put the EQ, filter, level and stems back to how they were when you opened this page."
+					onclick={cancelMix}>Cancel</button
+				>
+			</div>
+		</div>
+		<SampleMixStrip slotId={slot.slot_id} {mix} onmove={moveMix} />
+	</div>
 	<div class="explain" class:idle={explain === IDLE}>{explain}</div>
 </div>
 
@@ -332,6 +394,40 @@
 	.sum {
 		font: 12px var(--es-font-mono);
 		color: var(--es-muted);
+	}
+	.body {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 64px;
+		gap: 12px;
+		align-items: start;
+	}
+	.left {
+		display: grid;
+		gap: 10px;
+		min-width: 0;
+	}
+	.mixbar {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.live {
+		flex: 1;
+		font: 12px var(--es-font-body);
+		color: var(--es-dim);
+	}
+	.cancel {
+		font: 13px var(--es-font-body);
+		background: transparent;
+		color: var(--es-muted);
+		border: 1px solid var(--es-line);
+		border-radius: 4px;
+		padding: 3px 9px;
+		cursor: pointer;
+	}
+	.cancel:disabled {
+		color: var(--es-dim);
+		cursor: default;
 	}
 	.explain {
 		border-top: 1px solid var(--es-line);

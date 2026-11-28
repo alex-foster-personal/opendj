@@ -52,6 +52,11 @@ class XmlTrack:
     bpm: float | None
     tonality: str | None
     rating_stars: int | None
+    genre: str | None = None
+    comments: str | None = None
+    composer: str | None = None
+    label: str | None = None
+    year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +107,12 @@ def iter_dj_playlists_xml(
 # helpers
 
 
+def _count_mismatch_message(label: str, declared: int, unit: str, written: int, *, overflow: bool) -> str:
+    if overflow:
+        return f"{label} declared {declared} {unit} but more were given"
+    return f"{label} declared {declared} {unit} but {written} were given"
+
+
 def _iter_parts(
     track_count: int,
     tracks: Iterable[XmlTrack],
@@ -115,10 +126,10 @@ def _iter_parts(
     for track in tracks:
         written += 1
         if written > track_count:
-            raise ValueError(f"COLLECTION declared {track_count} tracks but more were given")
+            raise ValueError(_count_mismatch_message("COLLECTION", track_count, "tracks", written, overflow=True))
         yield _track_element(track)
     if written != track_count:
-        raise ValueError(f"COLLECTION declared {track_count} tracks but {written} were given")
+        raise ValueError(_count_mismatch_message("COLLECTION", track_count, "tracks", written, overflow=False))
     yield "  </COLLECTION>\n  <PLAYLISTS>\n"
     yield f'    <NODE Type="0" Name="ROOT" Count="{len(tree)}">\n'
     for node in tree:
@@ -140,10 +151,12 @@ def _node_parts(node: XmlNode, entries_of: Callable[[str], Iterable[int]], depth
     for track_id in entries_of(node.key):
         written += 1
         if written > node.entry_count:
-            raise ValueError(f"playlist {node.name!r} declared {node.entry_count} entries but more were given")
+            label = f"playlist {node.name!r}"
+            raise ValueError(_count_mismatch_message(label, node.entry_count, "entries", written, overflow=True))
         yield f'{pad}  <TRACK Key="{int(track_id)}"/>\n'
     if written != node.entry_count:
-        raise ValueError(f"playlist {node.name!r} declared {node.entry_count} entries but {written} were given")
+        label = f"playlist {node.name!r}"
+        raise ValueError(_count_mismatch_message(label, node.entry_count, "entries", written, overflow=False))
     yield f"{pad}</NODE>\n"
 
 
@@ -158,6 +171,11 @@ def _track_element(track: XmlTrack) -> str:
         ("Tonality", track.tonality),
         ("Rating", str(track.rating_stars * 51) if track.rating_stars is not None else None),
         ("Location", track.location),
+        ("Genre", track.genre),
+        ("Comments", track.comments),
+        ("Composer", track.composer),
+        ("Label", track.label),
+        ("Year", str(track.year) if track.year is not None else None),
     ]
     try:
         body = " ".join(f"{key}={_attr(value)}" for key, value in attrs if value)

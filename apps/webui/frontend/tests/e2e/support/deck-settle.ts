@@ -1,6 +1,6 @@
 /**
  * Pure decision step behind quickload-dblclick-guard.spec.ts's
- * `_waitForDeckLoaded` (#6242, (private path)).
+ * `_waitForDeckLoaded` (#6242, private-path-redacted).
  *
  * Kept free of Playwright so tests/unit/quickload-deck2-settle.test.mjs can
  * pin the fail-fast contract without a browser: a deck that SETTLES on a

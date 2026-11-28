@@ -10,7 +10,7 @@ Ship-day guard (CORE): never merge or delete rows; the drain instead treats a
 row as done for a lane when another present row with the SAME file path has
 that lane's result. Selection and coverage both read the widened set, so the
 lane neither re-enqueues the sibling nor reports it as work left forever.
-The row merge is post-v1 (``(private path)``).
+The row merge is post-v1 (``private-path-redacted``).
 
 Requirements (mini-PRD):
   ✔︎ a covered sibling is never re-enqueued (#5578)

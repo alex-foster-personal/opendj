@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
-const STUB_IPC = fileURLToPath(
-	new URL('./fixtures/auto-play-next-stub-ipc.ts', import.meta.url)
-);
+const STUB_IPC = fileURLToPath(new URL('./fixtures/auto-play-next-stub-ipc.ts', import.meta.url));
 
 let entry;
 
@@ -129,7 +127,9 @@ test('arm dispatches beat_loop on a downbeat instead of raw loop', async () => {
 	assert.equal(beats[startIdx].n, 1);
 	assert.ok(startIdx + 8 < beats.length);
 	assert.equal(
-		entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'loop' && cmd.loop !== null),
+		entry
+			.getDispatchPerformanceCommandCalls()
+			.some((cmd) => cmd.type === 'loop' && cmd.loop !== null),
 		false,
 		'raw loop engage must not be used'
 	);
@@ -198,6 +198,7 @@ function _planner(harness, answer) {
 			return new Response('{}', { status: 200 });
 		}
 		calls.requests.push(JSON.parse(init.body));
+		const reqN = calls.requests.length;
 		if (queueHolds) {
 			await new Promise((resolve) => {
 				holdSlots.push(resolve);
@@ -205,7 +206,6 @@ function _planner(harness, answer) {
 		} else if (answer.hold) {
 			await answer.hold;
 		}
-		const reqN = calls.requests.length;
 		const planId = queueHolds ? `plan-${reqN}` : 'plan-1';
 		return new Response(
 			JSON.stringify({
@@ -214,7 +214,14 @@ function _planner(harness, answer) {
 				intent: 'smooth',
 				pick: answer.noOrder
 					? null
-					: { candidate: 'c1', style: 'long_blend', bars: 32, score: 0.4, out_start_bar: 9, rationale: 'r' },
+					: {
+							candidate: 'c1',
+							style: 'long_blend',
+							bars: 32,
+							score: 0.4,
+							out_start_bar: 9,
+							rationale: 'r'
+						},
 				out_bar_now: 1,
 				considered: 4,
 				rendered: 4,
@@ -255,7 +262,10 @@ test('a planned answer runs on the plan runner, not the loop, and its style join
 		assert.equal(planner.calls.requests[0].intent, 'energy_up');
 		assert.equal(entry.autoPlayNextState.phase, 'planned');
 		assert.equal(entry.autoPlayNextState.run.path, 'planner');
-		assert.equal(entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'beat_loop'), false);
+		assert.equal(
+			entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'beat_loop'),
+			false
+		);
 		planner.state.status = { id: 'plan-1', status: 'done' };
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		assert.equal(entry.autoPlayNextState.armed, false);
@@ -292,8 +302,8 @@ test('no eligible pick and a refused plan both fall back to the loop and say why
 });
 
 test('cancel while the fallback beat_loop is pending releases the loop and stays disarmed', async () => {
-	// requirement: AGENT-8383
-	// [if] cancel arrives while fallback beat_loop is pending [then] the late loop is released and armed is false, [else stop].
+	// requirement: WEBUI-15028
+	// [if] cancel fires while fallback beat_loop is pending [then] the late loop is released and armed is false with no poll timer, [else stop].
 	_setupLoadedDecks(entry);
 	const { releaseBeatLoop } = _holdFirstBeatLoopStub(entry);
 	const arming = entry.armAutoPlayNext();
@@ -333,7 +343,9 @@ test('a cancelled fallback does not reset a later arm', async () => {
 	const calls = entry.getDispatchPerformanceCommandCalls();
 	const beatLoopIdx = calls.findLastIndex((cmd) => cmd.type === 'beat_loop');
 	assert.ok(beatLoopIdx >= 0);
-	const trailingNull = calls.slice(beatLoopIdx + 1).some((cmd) => cmd.type === 'loop' && cmd.loop === null);
+	const trailingNull = calls
+		.slice(beatLoopIdx + 1)
+		.some((cmd) => cmd.type === 'loop' && cmd.loop === null);
 	assert.equal(trailingNull, false, 'stale fallback must not strip the second arm loop');
 });
 
@@ -361,39 +373,85 @@ test('cancel while planning drops the late answer: no plan, no loop', async () =
 
 test('stale planner completion cannot replace a newer handoff plan', async () => {
 	// requirement: AGENT-48
-	// [if] arm1 planner pending then cancel and arm2 plans [then] arm1 resolving last does not replace handoff, [else stop].
+	// [if] an older plan resolves after rearm [then] the current plan stays active, [else stop].
 	_setupLoadedDecks(entry);
 	const planner = _planner(entry, { holds: 'queue' });
+	let arm1;
+	let arm2;
 	try {
-		const arm1 = entry.armAutoPlayNext({ intent: 'smooth' });
+		arm1 = entry.armAutoPlayNext({ intent: 'smooth' });
 		await Promise.resolve();
+		assert.equal(planner.calls.requests.length, 1);
 		assert.equal(entry.autoPlayNextState.phase, 'planning');
 		await entry.cancelAutoPlayNext();
 		assert.equal(entry.autoPlayNextState.armed, false);
-		const arm2 = entry.armAutoPlayNext({ intent: 'energy_up' });
+		arm2 = entry.armAutoPlayNext({ intent: 'energy_up' });
 		assert.equal(planner.calls.requests.length, 2);
+		assert.deepEqual(
+			planner.calls.requests.map((request) => request.intent),
+			['smooth', 'energy_up']
+		);
+		assert.equal(entry.autoPlayNextState.phase, 'planning');
 		planner.releaseHold(1);
 		assert.equal(await arm2, true);
-		assert.equal(planner.calls.scheduled.length, 1);
-		assert.equal(entry.autoPlayNextState.phase, 'planned');
-		assert.equal(entry.autoPlayNextState.run.path, 'planner');
-		assert.equal(planner.calls.requests[1].intent, 'energy_up');
-		assert.deepEqual(planner.calls.scheduled[0], { id: 'plan-2' });
-		const livePlanId = 'plan-2';
-		planner.releaseHold(0);
-		assert.equal(await arm1, false);
-		assert.equal(planner.calls.scheduled.length, 1, 'stale arm must not schedule again');
+		assert.deepEqual(planner.calls.scheduled, [{ id: 'plan-2' }]);
+		assert.deepEqual(planner.state.status, { id: 'plan-2', status: 'scheduled' });
 		assert.equal(entry.autoPlayNextState.armed, true);
 		assert.equal(entry.autoPlayNextState.phase, 'planned');
-		assert.equal(entry.autoPlayNextState.run.style, 'long_blend');
-		assert.equal(
-			planner.calls.aborted.includes(livePlanId),
-			false,
-			'stale completion must not abort the live plan'
+		assert.equal(entry.autoPlayNextState.run.path, 'planner');
+		assert.equal(entry.autoPlayNextState.intent, 'energy_up');
+		const runReference = entry.autoPlayNextState.run;
+		const runSnapshot = { ...runReference };
+		const stateSnapshot = {
+			armed: entry.autoPlayNextState.armed,
+			phase: entry.autoPlayNextState.phase,
+			intent: entry.autoPlayNextState.intent,
+			outgoing: entry.autoPlayNextState.outgoing,
+			incoming: entry.autoPlayNextState.incoming,
+			ended: entry.autoPlayNextState.ended
+		};
+		const scheduledSnapshot = planner.calls.scheduled.map((plan) => ({ ...plan }));
+		const abortedSnapshot = [...planner.calls.aborted];
+		const commandSnapshot = entry.getDispatchPerformanceCommandCalls().map((command) => ({ ...command }));
+		planner.releaseHold(0);
+		assert.equal(await arm1, false);
+		assert.deepEqual(planner.calls.scheduled, scheduledSnapshot, 'stale arm must not schedule again');
+		assert.deepEqual(planner.state.status, { id: 'plan-2', status: 'scheduled' });
+		assert.deepEqual(planner.calls.aborted, abortedSnapshot, 'stale completion must not abort the live plan');
+		assert.deepEqual(
+			entry.getDispatchPerformanceCommandCalls().map((command) => ({ ...command })),
+			commandSnapshot,
+			'stale completion must not dispatch performance commands'
 		);
-	} finally {
-		planner.restore();
+		assert.deepEqual(
+			{
+				armed: entry.autoPlayNextState.armed,
+				phase: entry.autoPlayNextState.phase,
+				intent: entry.autoPlayNextState.intent,
+				outgoing: entry.autoPlayNextState.outgoing,
+				incoming: entry.autoPlayNextState.incoming,
+				ended: entry.autoPlayNextState.ended
+			},
+			stateSnapshot
+		);
+		assert.equal(entry.autoPlayNextState.run, runReference, 'stale completion must not replace the run');
+		assert.deepEqual(entry.autoPlayNextState.run, runSnapshot);
+
 		await entry.cancelAutoPlayNext();
+		assert.deepEqual(planner.calls.aborted, ['plan-2']);
+		assert.equal(planner.calls.aborted.includes('plan-1'), false);
+		assert.equal(entry.autoPlayNextState.armed, false);
+		assert.equal(entry.autoPlayNextState.phase, 'idle');
+	} finally {
+		planner.releaseHold(0);
+		planner.releaseHold(1);
+		try {
+			await entry.cancelAutoPlayNext();
+			if (arm1 !== undefined) await arm1;
+			if (arm2 !== undefined) await arm2;
+		} finally {
+			planner.restore();
+		}
 	}
 });
 
@@ -424,6 +482,54 @@ test('a fallback that throws never leaves the button armed', async () => {
 	}
 });
 
+test('cancel while runner.schedule is pending restores a taken incoming deck', async () => {
+	// requirement: AUTOPLAY-15037
+	// [if] cancel during pending schedule after a taken stop [then] incoming plays again, [else stop].
+	_setupLoadedDecks(entry);
+	entry.deckStates[3].stable_id = 'third-track';
+	entry.deckStates[3].playing = true;
+	entry.deckStates[3].duration_ms = 200_000;
+	const planner = _planner(entry, {});
+	let release;
+	const taking = new Promise((resolve) => {
+		release = resolve;
+	});
+	const unregister = entry.registerAutoPlayNextPlanRunner({
+		schedule: async () => {
+			await taking;
+			return { failed: null };
+		},
+		abort: async (id) => {
+			planner.calls.aborted.push(id);
+		},
+		status: () => planner.state.status
+	});
+	try {
+		const arming = entry.armAutoPlayNext({ outDeck: 1, inDeck: 3, fromMs: 61_000 });
+		const plays = () =>
+			entry
+				.getDispatchPerformanceCommandCalls()
+				.filter((cmd) => cmd.type === 'play' && cmd.deck === 3);
+		for (let i = 0; i < 50 && plays().length === 0; i += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		assert.deepEqual(
+			plays().map((cmd) => cmd.playing),
+			[false]
+		);
+		await entry.cancelAutoPlayNext();
+		release();
+		assert.equal(await arming, false);
+		assert.deepEqual(
+			plays().map((cmd) => cmd.playing),
+			[false, true]
+		);
+	} finally {
+		unregister();
+		planner.restore();
+	}
+});
+
 test('cancel while the runner is taking the plan aborts the plan it armed', async () => {
 	_setupLoadedDecks(entry);
 	const planner = _planner(entry, {});
@@ -443,7 +549,8 @@ test('cancel while the runner is taking the plan aborts the plan it armed', asyn
 	});
 	try {
 		const arming = entry.armAutoPlayNext();
-		while (entry.autoPlayNextState.run === null) await new Promise((resolve) => setTimeout(resolve, 5));
+		while (entry.autoPlayNextState.run === null)
+			await new Promise((resolve) => setTimeout(resolve, 5));
 		await entry.cancelAutoPlayNext();
 		take();
 		assert.equal(await arming, false);
@@ -469,8 +576,14 @@ test('a named point plans between the named decks, takes a playing deck, and nev
 		assert.equal(sent.in_deck, 3);
 		assert.equal(sent.from_ms, 61_000);
 		assert.equal(sent.take_incoming, true);
-		const stops = entry.getDispatchPerformanceCommandCalls().filter((cmd) => cmd.type === 'play' && cmd.deck === 3);
-		assert.deepEqual(stops.map((cmd) => cmd.playing), [false], 'the taken deck is stopped once, before the plan');
+		const stops = entry
+			.getDispatchPerformanceCommandCalls()
+			.filter((cmd) => cmd.type === 'play' && cmd.deck === 3);
+		assert.deepEqual(
+			stops.map((cmd) => cmd.playing),
+			[false],
+			'the taken deck is stopped once, before the plan'
+		);
 		await entry.cancelAutoPlayNext();
 	} finally {
 		planner.restore();
@@ -481,8 +594,14 @@ test('a named point plans between the named decks, takes a playing deck, and nev
 	try {
 		assert.equal(await entry.armAutoPlayNext({ outDeck: 1, inDeck: 2, fromMs: 61_000 }), false);
 		assert.equal(entry.autoPlayNextState.run.path, 'none');
-		assert.match(entry.autoPlayNextState.run.reason, /no planned transition here: nothing eligible/);
-		assert.equal(entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'beat_loop'), false);
+		assert.match(
+			entry.autoPlayNextState.run.reason,
+			/no planned transition here: nothing eligible/
+		);
+		assert.equal(
+			entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'beat_loop'),
+			false
+		);
 		assert.equal(entry.autoPlayNextState.armed, false);
 		// Control: the >| button with no named point still falls back to the loop.
 		assert.equal(await entry.armAutoPlayNext(), true);
@@ -509,7 +628,10 @@ test('>| never takes a playing deck, and a failed plan gives a taken deck back',
 	try {
 		assert.equal(await entry.armAutoPlayNext(), true);
 		assert.equal(planner.calls.requests[0].take_incoming, undefined);
-		assert.equal(entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'play'), false);
+		assert.equal(
+			entry.getDispatchPerformanceCommandCalls().some((cmd) => cmd.type === 'play'),
+			false
+		);
 		await entry.cancelAutoPlayNext();
 	} finally {
 		planner.restore();
@@ -517,14 +639,49 @@ test('>| never takes a playing deck, and a failed plan gives a taken deck back',
 	planner = _planner(entry, { refuse: 'no_grid' });
 	try {
 		assert.equal(await entry.armAutoPlayNext({ outDeck: 1, inDeck: 2, fromMs: 1000 }), false);
-		const plays = entry.getDispatchPerformanceCommandCalls().filter((cmd) => cmd.type === 'play' && cmd.deck === 2);
-		assert.deepEqual(plays.map((cmd) => cmd.playing), [false, true]);
+		const plays = entry
+			.getDispatchPerformanceCommandCalls()
+			.filter((cmd) => cmd.type === 'play' && cmd.deck === 2);
+		assert.deepEqual(
+			plays.map((cmd) => cmd.playing),
+			[false, true]
+		);
 	} finally {
 		planner.restore();
 	}
 });
 
+test('runner schedule failure restores a taken playing incoming deck', async () => {
+	// requirement: WEBUI-15028
+	// [if] schedule fails after stopping a playing incoming deck [then] that deck is playing again before disarm, [else stop].
+	_setupLoadedDecks(entry);
+	entry.deckStates[3].stable_id = 'third-track';
+	entry.deckStates[3].playing = true;
+	entry.deckStates[3].duration_ms = 200_000;
+	const planner = _planner(entry, { refuse: 'no_slots' });
+	const unregister = entry.registerAutoPlayNextPlanRunner({
+		schedule: async () => ({ failed: 'no_slots' }),
+		abort: async (id) => {
+			planner.calls.aborted.push(id);
+		},
+		status: () => planner.state.status
+	});
+	try {
+		assert.equal(await entry.armAutoPlayNext({ outDeck: 1, inDeck: 3, fromMs: 61_000 }), false);
+		const plays = entry
+			.getDispatchPerformanceCommandCalls()
+			.filter((cmd) => cmd.type === 'play' && cmd.deck === 3);
+		assert.deepEqual(plays.map((cmd) => cmd.playing), [false, true]);
+		assert.equal(entry.autoPlayNextState.armed, false);
+	} finally {
+		unregister();
+		planner.restore();
+	}
+});
+
 test('a refused abort leaves the plan cancellable', async () => {
+	// requirement: WEBUI-15028
+	// [if] cancel runs while planned and abort refuses then succeeds [then] plan id stays until abort succeeds then clears, [else stop].
 	_setupLoadedDecks(entry);
 	const planner = _planner(entry, {});
 	let refuse = true;
@@ -550,6 +707,66 @@ test('a refused abort leaves the plan cancellable', async () => {
 	}
 });
 
+test('a transient reportPlayed failure is retried after the plan completes', async () => {
+	// requirement: AUTOPLAY-15037
+	// [if] reportPlayed fails once [then] save retries and pendingSaves clears, [else stop].
+	_setupLoadedDecks(entry);
+	let playedCalls = 0;
+	const planner = _planner(entry, {});
+	const plannerFetch = globalThis.fetch;
+	globalThis.fetch = async (url, init) => {
+		if (String(url).endsWith('/pair-transition/played')) {
+			playedCalls += 1;
+			if (playedCalls === 1) return new Response('down', { status: 503 });
+			return new Response('{}', { status: 200 });
+		}
+		return plannerFetch(url, init);
+	};
+	try {
+		assert.equal(await entry.armAutoPlayNext(), true);
+		planner.state.status = { id: 'plan-1', status: 'done' };
+		await new Promise((resolve) => setTimeout(resolve, 350));
+		assert.equal(entry.autoPlayNextState.pendingSaves, 1);
+		await new Promise((resolve) => setTimeout(resolve, 1100));
+		assert.equal(playedCalls, 2);
+		assert.equal(entry.autoPlayNextState.pendingSaves, 0);
+	} finally {
+		planner.restore();
+	}
+});
+
+test('prepare watcher retries after a failed prepare body then accepts ready', async () => {
+	// requirement: AUTOPLAY-15037
+	// [if] prepare later returns ready for the same pair [then] the watcher posts prepare again, [else stop].
+	_setupLoadedDecks(entry);
+	const realFetch = globalThis.fetch;
+	let prepareCalls = 0;
+	globalThis.fetch = async (url) => {
+		if (String(url).endsWith('/transition/prepare')) {
+			prepareCalls += 1;
+			const state = prepareCalls === 1 ? 'failed' : 'ready';
+			return new Response(
+				JSON.stringify({
+					state,
+					candidates: prepareCalls,
+					reason: 'warm',
+					in_track: 'incoming-track'
+				}),
+				{ status: 200 }
+			);
+		}
+		return realFetch(url);
+	};
+	const uninstall = entry.installAutoPlayNextPrepare();
+	try {
+		await new Promise((resolve) => setTimeout(resolve, 2500));
+		assert.equal(prepareCalls, 2);
+	} finally {
+		uninstall();
+		globalThis.fetch = realFetch;
+	}
+});
+
 // requirement: AGENT-49
 test('only a completed plan is saved, and a replay sends no plan', async () => {
 	_setupLoadedDecks(entry);
@@ -564,7 +781,13 @@ test('only a completed plan is saved, and a replay sends no plan', async () => {
 		planner.state.status = { id: 'plan-1', status: 'done' };
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		assert.deepEqual(planner.calls.played, [
-			{ out: 'outgoing-track', in: 'incoming-track', plan: { id: 'doc' }, source: 'planner', style: 'long_blend' }
+			{
+				out: 'outgoing-track',
+				in: 'incoming-track',
+				plan: { id: 'doc' },
+				source: 'planner',
+				style: 'long_blend'
+			}
 		]);
 	} finally {
 		planner.restore();

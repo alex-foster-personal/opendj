@@ -1,6 +1,6 @@
 """Adversarial hardening round 1 -- library management surface (LIBMX-01..10 wave).
 
-See (private path) for the round log. Each
+See private-path-redacted for the round log. Each
 test below reproduces one concrete finding from direct code reading, not a
 hypothesis -- run against ``origin/main`` before any fix lands here to get
 the round's "before" score, then again after the fix for "after".

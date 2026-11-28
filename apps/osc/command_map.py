@@ -75,12 +75,16 @@ def osc_address_for(verb_name: str) -> str:
     return OSC_ADDRESS_PREFIX + verb_name
 
 
+def _osc_argument(arg: ArgLike) -> OscArgument:
+    return OscArgument(arg.key, arg.kind, arg.optional, arg.arity)
+
+
 def _command_for(verb: VerbLike) -> OscCommand:
     return OscCommand(
         address=osc_address_for(verb.name),
         verb=verb.name,
         command_type=verb.command_type,
-        arguments=tuple(OscArgument(a.key, a.kind, a.optional, a.arity) for a in verb.args),
+        arguments=tuple(_osc_argument(a) for a in verb.args),
     )
 
 
@@ -105,5 +109,5 @@ def registry_coverage(command_map: Mapping[str, OscCommand], verbs: Mapping[str,
     """Return the fraction of CLI verbs that have an OSC address in ``command_map``."""
     if not verbs:
         raise ValueError("the CLI verb registry is empty")
-    mapped = {command.verb for command in command_map.values()}
-    return sum(1 for name in verbs if name in mapped) / len(verbs)
+    mapped_verbs = {command.verb for command in command_map.values()}
+    return len(mapped_verbs & verbs.keys()) / len(verbs)

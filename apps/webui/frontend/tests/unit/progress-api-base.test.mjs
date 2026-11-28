@@ -22,7 +22,7 @@ before(async () => {
 			JSON.stringify({
 				status: 'ok',
 				state_db: {
-					path: '(private path)',
+					path: 'private-path-redacted',
 					tracks: 1,
 					playlists: 1,
 					pairings: 0,

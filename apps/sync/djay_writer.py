@@ -201,9 +201,12 @@ def patch_rating(blob: bytes, rating: int) -> bytes:
     """Set the blob's single rating field.
 
     - If exactly one rating field exists (schema-indexed, else the legacy
-      tail marker), replace its value byte.
+      tail marker), replace its value byte when the new value differs.
     - Else insert ``0x0f <rating> 0x08 rating 0x00`` before the tail
-      terminator block.
+      terminator block. An absent rating on a real ``mediaItemUserData`` blob
+      (contains ``0x08uuid 0x00``) patched to ``0`` is a noop; synthetic stubs
+      without ``uuid`` still splice ``0x0f 0x00`` so domain bound ``0`` is writable.
+    - Writes that would not change the stored rating return ``blob`` unchanged.
     - Raises :class:`AmbiguousRatingFieldError` (blob untouched) when more
       than one candidate rating field exists.
     - Raises ``ValueError`` for a rating outside the integer 0..5 domain
@@ -216,7 +219,11 @@ def patch_rating(blob: bytes, rating: int) -> bytes:
         return blob
     value_offset = locate_rating_value_offset(blob)
     if value_offset is not None:
+        if int(blob[value_offset]) == rating:
+            return blob
         return blob[:value_offset] + bytes([rating]) + blob[value_offset + 1 :]
+    if rating == 0 and b"\x08uuid\x00" in blob:
+        return blob
     # Insert new.
     insert_at = _find_insertion_point(blob)
     new_field = _emit_uint8(rating) + _emit_string("rating")

@@ -76,7 +76,7 @@ def claim_parity(lane: str, *, threshold: float, maintainer_agreed: bool) -> Non
         )
     raise ParityThresholdNotCalibrated(
         f"lane {lane!r}: even with the maintainer-gated agreement recorded, this scorer "
-        "does not declare parity; lock the threshold in (private path) first"
+        "does not declare parity; lock the threshold in private-path-redacted first"
     )
 
 

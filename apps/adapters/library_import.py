@@ -41,8 +41,8 @@ date added, mix, bit rate, sample rate and size are read but not stored (no stat
 field holds them yet); they are counted in the summary as "carried, not stored".
 
 Run it as ``python -m apps.adapters.library_import serato|traktor|rekordbox-xml|djay|virtualdj|mixxx
-[--source P] [--write]``. VirtualDJ's BPM, key, rating, comments, genre and cues are counted
-as read, not stored, until DJIMPORT-10056b widens ``track_fields.source``.
+[--source P] [--write]``. VirtualDJ's BPM, key, rating, comments, genre and cues are written
+under ``source='virtualdj'`` (DJIMPORT-10056b), fill-never-fight like the other own-label imports.
 ``serato-history [--source <_Serato_>] [--write]`` appends Serato's played history to the play
 log (DJIMPORT-10066, :func:`import_serato_history`); ``traktor-history [--source <Traktor dir>]
 [--zone IANA] [--write]`` appends Traktor's session history the same way (DJIMPORT-10069,
@@ -59,12 +59,12 @@ import datetime as _dt
 import os
 import sys
 import time
-import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from apps.adapters.path_nfc import nfc
 from apps.adapters.serato import history as serato_history
 from apps.open_dj import AdapterReport, CuePoint, OpenDjLibrary, Playlist, Track
 from apps.shared import hashing
@@ -93,12 +93,9 @@ _SOURCE: dict[str, str] = {
     "traktor": "traktor",
     "rekordbox-xml": "rekordbox",
     "djay": "djay",
+    "virtualdj": "virtualdj",
     "mixxx": "open-dj-tool",
 }
-
-#: Vendors whose field/cue provenance label is not in ``track_fields`` yet (DJIMPORT-10056b).
-#: Fields and cues are counted, not written, and never under another app's label.
-_SOURCE_PENDING: frozenset[str] = frozenset({"virtualdj"})
 
 #: Maps a path as the app stored it to a local absolute path.
 PathResolver = Callable[[str], str]
@@ -160,19 +157,12 @@ class VendorIngestReport:
     reader_notes: dict[str, int] = dataclasses.field(default_factory=dict)
     #: Values the reader carried that no state field stores yet, per name (label, year, ...).
     extensions_carried: dict[str, int] = dataclasses.field(default_factory=dict)
-    #: Values read but not written because the vendor has no provenance label in track_fields yet.
-    fields_not_stored: dict[str, int] = dataclasses.field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
 
 
 # ---------- path resolution -------------------------------------------------
-
-
-def nfc(path: str) -> str:
-    """The comparison form of a path: Unicode NFC, forward slashes kept."""
-    return unicodedata.normalize("NFC", path)
 
 
 def serato_path_resolver(
@@ -328,9 +318,8 @@ def ingest_library(  # noqa: PLR0913 - one keyword per import option, all option
     """
     if vendor not in VENDORS:
         raise ValueError(f"unknown vendor {vendor!r}; expected one of {VENDORS}")
-    field_source = _SOURCE.get(vendor)
-    fill_only = field_source is not None and field_source != vendor
-    pending_fields = vendor in _SOURCE_PENDING
+    field_source = _SOURCE[vendor]
+    fill_only = field_source != vendor
     start = time.perf_counter()
     now_fn = clock or (lambda: _dt.datetime.now(_dt.UTC))
     report = VendorIngestReport(vendor=vendor, source=source, dry_run=dry_run)
@@ -354,11 +343,7 @@ def ingest_library(  # noqa: PLR0913 - one keyword per import option, all option
                     continue
                 seen.add(sid)
                 entry_to_sid[track.track_id] = sid
-                if pending_fields:
-                    _count_not_stored(track, report)
-                else:
-                    assert field_source is not None
-                    _write_fields(writer, sid, track, field_source, fill_only, stamp, report, write_cues)
+                _write_fields(writer, sid, track, field_source, fill_only, stamp, report, write_cues)
                 _count_carried(track, report)
             _write_playlists(writer, library.playlists, vendor, entry_to_sid, deleted_entries, report)
             writer.register_adapter(
@@ -482,15 +467,6 @@ def _field_values(track: Track) -> Iterator[tuple[str, Any]]:
     genre = track.extensions.get("x_genre")
     if isinstance(genre, str) and genre.strip():
         yield "genre", genre.strip()
-
-
-def _count_not_stored(track: Track, report: VendorIngestReport) -> None:
-    for name, _ in _field_values(track):
-        report.fields_not_stored[name] = report.fields_not_stored.get(name, 0) + 1
-    if track.cues:
-        report.fields_not_stored["cues"] = report.fields_not_stored.get("cues", 0) + 1
-    if track.beats:
-        report.fields_not_stored["beats"] = report.fields_not_stored.get("beats", 0) + 1
 
 
 def _count_carried(track: Track, report: VendorIngestReport) -> None:
@@ -799,9 +775,6 @@ def _print_summary(report: VendorIngestReport) -> None:
         )
     carried = [f"{name} {report.extensions_carried[name]}" for name, _ in _CARRIED_EXTENSIONS if report.extensions_carried.get(name)]
     print(f"  carried, not stored:  {', '.join(carried) if carried else 'none'}")
-    if report.fields_not_stored:
-        parts = [f"{name} {report.fields_not_stored[name]}" for name in sorted(report.fields_not_stored)]
-        print(f"  read, not stored yet: {', '.join(parts)}")
     print(f"  cue sets written:     {report.cue_sets_written}")
     print(f"  cues with no kind:    {report.cues_skipped}")
     print(f"  playlists written:    {report.playlists_written}")

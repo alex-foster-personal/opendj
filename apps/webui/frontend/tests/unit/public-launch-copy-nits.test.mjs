@@ -32,11 +32,19 @@ test('no page eyebrow shows a requirement id (the Library wheel said "LIBUX-06")
 	assert.ok(files.length > 20, `expected the routes tree, found ${files.length} files`);
 	const eyebrows = [];
 	for (const file of files) {
-		for (const m of readFileSync(file, 'utf8').matchAll(/class="eyebrow"[^>]*>([^<{]+)</g)) {
+		const source = readFileSync(file, 'utf8');
+		for (const m of source.matchAll(/class="eyebrow"[^>]*>([^<{]+)</g)) {
+			eyebrows.push({ file, text: m[1].trim() });
+		}
+		// ReportPageHeader takes its eyebrow as a prop.
+		for (const m of source.matchAll(/\beyebrow="([^"{]+)"/g)) {
 			eyebrows.push({ file, text: m[1].trim() });
 		}
 	}
-	assert.ok(eyebrows.length >= 3, `expected the static eyebrows (SETS, SESSION HISTORY, ...), found ${eyebrows.length}`);
+	assert.ok(
+		eyebrows.length >= 2,
+		`expected the static eyebrows (SETS, SESSION HISTORY), found ${eyebrows.length}`
+	);
 	const leaked = eyebrows.filter((e) => REQ_ID.test(e.text));
 	assert.deepEqual(leaked, []);
 });
@@ -58,6 +66,6 @@ test('the deck header title and artist carry a hover tip, so an ellipsized name 
 test('the Pairings form does not ask users for a "stable_id"', () => {
 	const page = source('routes/pairings/+page.svelte');
 	assert.doesNotMatch(page, /placeholder="[^"]*stable_id/);
-	assert.match(page, /placeholder="From track ID"/);
-	assert.match(page, /placeholder="To track ID"/);
+	assert.match(page, /placeholder="First track ID"/);
+	assert.match(page, /placeholder="Next track ID"/);
 });

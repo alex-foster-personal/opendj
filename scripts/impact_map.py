@@ -1,6 +1,6 @@
 """Merge per-process traces from `scripts.impact_trace_plugin` into one impact map, and select.
 
-SMARTEST-CI ((private path), part 3). Pure except for the CLI at the bottom.
+SMARTEST-CI (private-path-redacted, part 3). Pure except for the CLI at the bottom.
 
 The map is keyed by test module. `select_modules` answers "which test modules could a change
 to these paths affect" from what the modules were OBSERVED to touch:
@@ -173,7 +173,7 @@ def _is_test_module(path: str) -> bool:
     """A file pytest would actually collect: inside a configured test root AND named the way
     pytest names tests.
 
-    The naming half alone is not enough. `(private path)` matches
+    The naming half alone is not enough. `private-path-redacted` matches
     the pattern and is NOT collected, because `pyproject.toml` sets `testpaths = ["tests"]`.
     Emitted as a test to run, pytest imports its top-level benchmark code and the job fails
     rather than running a test, so a selector that widened to be safe would break the build.

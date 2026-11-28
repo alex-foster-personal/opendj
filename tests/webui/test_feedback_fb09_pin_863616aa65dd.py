@@ -55,15 +55,31 @@ def test_pin_863616aa65dd_comment_carries_environment_and_utc_created_at(
         "ui": "chrome-loop",
         "viewport_width": 1280,
         "viewport_height": 800,
-        "machine": "test-host",
-        # create_app() defaults to the one app version (INSTALL-37).
-        "release_version": APP_VERSION,
+        # Machine and version are no longer stamped on the environment (#15276).
+        "machine": None,
+        "release_version": None,
         "user_email": None,
         "ui_config": None,
     }
     git_sha = pin["build"]["git_sha"]
     assert git_sha
-    assert git_sha != pin["environment"]["release_version"]
+
+    consented = fb.post(
+        "/api/v1/feedback/comments",
+        json={
+            "x_pct": 10,
+            "y_pct": 20,
+            "page": "/performance",
+            "text": "pin provenance",
+            "ui": "chrome-loop",
+            "viewport_width": 1280,
+            "viewport_height": 800,
+            "feedback_consent": True,
+        },
+    ).json()
+    # create_app() defaults to the one app version (INSTALL-37); it is not the git sha.
+    assert consented["support"]["app_version"] == APP_VERSION
+    assert consented["build"]["git_sha"] != consented["support"]["app_version"]
 
 
 @pytest.mark.requirement("FB-09")

@@ -64,3 +64,27 @@ export function segmentsWithin(points: readonly Point[], spans: readonly Span[])
 		[end, valueAt(points, end, 'before')] as Point
 	]);
 }
+
+/** Playhead seconds passed to TryerLanes, or null when this chip is not the playing candidate (TRYER-14982). */
+export function tryerLanesPlayhead(
+	chipId: string,
+	currentId: string | null,
+	playing: boolean,
+	playhead: number | null
+): number | null {
+	return chipId === currentId && playing ? playhead : null;
+}
+
+/** `artist - title` for the try-er pair header; missing display metadata is refused (TRYER-14982). */
+export function formatTryTrackLabel(
+	artist: string | null | undefined,
+	title: string | null | undefined
+): string {
+	if (typeof artist !== 'string' || artist.trim() === '') {
+		throw new Error('track is missing artist');
+	}
+	if (typeof title !== 'string' || title.trim() === '') {
+		throw new Error('track is missing title');
+	}
+	return `${artist} - ${title}`;
+}

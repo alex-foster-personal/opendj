@@ -1,6 +1,6 @@
 """Load average and free physical memory, added to the machine sampler.
 
-These two are the conditions ``(private path)`` blames most
+These two are the conditions ``private-path-redacted`` blames most
 often for a number the program cannot trust (a waveform decode measured 0.73 s
 and 7.53 s in one evening on load alone; a beatgrid lane taken at load average
 554 with roughly 71 MB free). They now live in the one existing sampler rather

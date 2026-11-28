@@ -27,7 +27,13 @@ import { DECK_DEFAULT_PRE_GAIN, type PitchRange } from '$lib/player/constants';
 import type { DeckId } from '$lib/rb/deck-slots';
 import type { DeckState } from '$lib/rb/deck-state-types';
 import type { HotCueSlot } from '$lib/rb/hot-cue-types';
-import type { BoothState, HeadphoneState, MixerChannelState, MixerState } from '$lib/rb/mixer-types';
+import type {
+	BoothState,
+	HeadphoneState,
+	MixerChannelState,
+	MixerState,
+	PerformanceAudioOutputMode
+} from '$lib/rb/mixer-types';
 
 /** Exported (name kept) so dispose and unload reset through one definition. */
 export function _emptyDeckState(deck_id: DeckId): DeckState {
@@ -62,6 +68,7 @@ export function _emptyDeckState(deck_id: DeckId): DeckState {
 		slip_enabled: false,
 		slip_active: false,
 		slip_position_ms: null,
+		reverse_enabled: false,
 		sync_mode: 'bar',
 		sync_error: null,
 		processor_error: null,
@@ -142,6 +149,8 @@ export function _defaultHeadphones(): HeadphoneState {
 	return {
 		mix: 0,
 		level: 0.5,
+		master_cue: false,
+		mono_split: false,
 		selected_output_device_id: null,
 		selected_master_output_device_id: null,
 		selected_input_device_id: null,
@@ -203,7 +212,8 @@ export function _defaultHeadphones(): HeadphoneState {
 		device_access: ioDeviceAccessNotChecked(),
 		supported: false,
 		active: false,
-		error: null
+		error: null,
+		routing_refusal: null
 	};
 }
 
@@ -240,7 +250,7 @@ export const deckLoadErrors: Record<DeckId, string | null> = $state({
 	4: null
 });
 
-/** Selected pitch range per deck (jog dial readout: +-8 / +-16 / WIDE). */
+/** Selected pitch range per deck (jog dial readout: +-6 / +-10 / +-16 / WIDE). */
 export const pitchRanges: Record<DeckId, PitchRange> = $state({
 	1: 16,
 	2: 16,
@@ -261,8 +271,20 @@ function _createMixerState(): MixerState {
 		},
 		crossfader: 0.5,
 		master: 1,
+		audio_output_mode: 'internal' as PerformanceAudioOutputMode,
 		headphones: _defaultHeadphones(),
-		booth: _defaultBooth()
+		booth: _defaultBooth(),
+		// Issue #10111: the MIC channel, off until switched on (mic-channel.ts).
+		mic: {
+			enabled: false,
+			level: 0.5,
+			state: 'off' as const,
+			// Issue #10116: flat MIC EQ on every session.
+			eq_high: 0.5,
+			eq_low: 0.5,
+			// Issue #10113: mode and level are seeded from the settings when the graph builds.
+			talkover: { enabled: false, mode: 'normal' as const, level_db: -18 as const, engaged: false }
+		}
 	});
 	return mixer;
 }

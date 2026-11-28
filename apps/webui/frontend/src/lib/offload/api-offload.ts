@@ -1,5 +1,5 @@
 /**
- * Cloud offload client (OFFLOAD, spec (private path)).
+ * Cloud offload client (OFFLOAD, spec private-path-redacted).
  *
  * One function per `/api/v1/offload` route, the same routes the `opendj
  * offload` CLI and the `offload_*` MCP tools call. Every call either returns
@@ -76,6 +76,17 @@ export async function restorePlaylist(
 			})
 		)
 	);
+}
+
+/** `GET /api/v1/offload/config`: whether R2 credentials reach this engine. Names only, never values. */
+export interface OffloadConfig {
+	configured: boolean;
+	missing: string[];
+}
+
+/** Whether cloud offload is set up on this machine (the check every offload submit makes). */
+export async function getOffloadConfig(): Promise<OffloadConfig> {
+	return (await unwrap(api.GET('/api/v1/offload/config', {}))) as OffloadConfig;
 }
 
 /** Per-track offload state (null: never offloaded here), the `opendj offload status` twin. */

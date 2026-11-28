@@ -1,9 +1,10 @@
 // requirement: MIDI-11953
 // ION Discover DJ (#10849): ION never published a MIDI chart for this unit, so no map may claim it.
 // The research note docs/controller/research/ION-DISCOVER-DJ-MIDI-sources.md records the search.
+// #10935 ships a layout-only practice map (live false, no bindings, no hints) for the replica panel.
 //
 // Regression lines (single-line format per CLAUDE.md):
-//   if a map module or DEVICE_MAP_ENTRIES key names the Discover DJ before a chart or capture exists then broken
+//   if a Discover DJ map module or entry carries any binding or hint before a chart or capture exists then broken
 //   if any registered or exported nameMatch claims an "ION Discover DJ" port then wires were invented
 //   if device-maps.json carries a map that claims a Discover DJ port then the engine binds invented wires
 //   if the research note loses the official quickstart sha256 then the no-chart finding has no record
@@ -28,6 +29,8 @@ let registry;
 let webmidi;
 /** Every DeviceMap any map module exports, by export name. */
 const exportedMaps = new Map();
+/** The DeviceMaps each map module exports, by file name. */
+const exportedMapsByFile = new Map();
 
 const isDeviceMap = (v) =>
 	v !== null &&
@@ -58,9 +61,14 @@ before(async () => {
 	registry = await vite.ssrLoadModule(`${MAPS}/index.ts`);
 	for (const file of tsFiles(MAPS)) {
 		const mod = await vite.ssrLoadModule(`${MAPS}/${file}`);
+		const maps = [];
 		for (const [name, value] of Object.entries(mod)) {
-			if (isDeviceMap(value)) exportedMaps.set(name, value);
+			if (isDeviceMap(value)) {
+				exportedMaps.set(name, value);
+				maps.push(value);
+			}
 		}
+		exportedMapsByFile.set(file, maps);
 	}
 });
 
@@ -70,13 +78,33 @@ after(async () => {
 	await vite.close();
 });
 
-test('no map module or DEVICE_MAP_ENTRIES key names the Discover DJ unit', () => {
+/** A Discover DJ entry is allowed only while it is layout only: not live, no binding, no hint. */
+const isLayoutOnly = (entry) =>
+	entry.live === false && entry.map.bindings.length === 0 && (entry.map.hints ?? []).length === 0;
+
+test('isLayoutOnly rejects a Discover DJ entry with a binding, a hint or live true', () => {
+	const map = { vendor: 'x', nameMatch: '(?!)', bindings: [] };
+	assert.ok(isLayoutOnly({ key: 'K', map, live: false }));
+	assert.ok(!isLayoutOnly({ key: 'K', map, live: true }));
+	assert.ok(!isLayoutOnly({ key: 'K', map: { ...map, bindings: [{}] }, live: false }));
+	assert.ok(!isLayoutOnly({ key: 'K', map: { ...map, hints: [{}] }, live: false }));
+});
+
+test('a Discover DJ map module or DEVICE_MAP_ENTRIES key is layout only', () => {
 	assert.ok(exportedMaps.has('FLX4_MAP'), 'control: the directory sweep finds FLX4_MAP');
-	for (const file of tsFiles(MAPS)) {
-		assert.ok(!/discover/i.test(file), `${file} must not name Discover DJ before a chart exists`);
+	const discoverEntries = entries.DEVICE_MAP_ENTRIES.filter(({ key }) => /DISCOVER/i.test(key));
+	const layout = discoverEntries.find(({ key }) => key === 'ION_DISCOVER_DJ_MAP');
+	assert.ok(layout !== undefined, 'control: the layout-only practice map is registered');
+	for (const entry of discoverEntries) {
+		assert.ok(isLayoutOnly(entry), `${entry.key} must stay layout only until a chart exists`);
 	}
-	for (const { key } of entries.DEVICE_MAP_ENTRIES) {
-		assert.ok(!/DISCOVER/i.test(key), `${key} must not name Discover DJ before a chart exists`);
+	const discoverMaps = new Set(discoverEntries.map(({ map }) => map));
+	for (const file of tsFiles(MAPS).filter((f) => /discover/i.test(f))) {
+		const mod = exportedMapsByFile.get(file);
+		assert.ok(mod.length > 0, `${file} exports no DeviceMap`);
+		for (const map of mod) {
+			assert.ok(discoverMaps.has(map), `${file} exports a map with no layout-only entry`);
+		}
 	}
 });
 

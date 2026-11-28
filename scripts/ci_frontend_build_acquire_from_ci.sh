@@ -2,7 +2,7 @@
 # Download the CI workflow's shared production frontend artifact from R2 for
 # this commit, or use the validated local build when the producer permits it.
 #
-# Measured Mon 14 Sep 2026 ((private path)): under a deep queue, 15
+# Measured Mon 14 Sep 2026 (private-path-redacted): under a deep queue, 15
 # of 17 failed E2E `gate` jobs burned their whole 900s poll budget because
 # CI's build job for the SHA had not even started on CI's own pool -- 385
 # runner-minutes of vacuous red. This script now reads that job's live state
@@ -18,7 +18,7 @@
 #   - job completed any other conclusion     -> refuse, never guess
 #   - CI's state cannot be read at all       -> refuse, never guess
 #
-# Pinned by (private path).
+# Pinned by private-path-redacted.
 set -euo pipefail
 
 REPO="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"

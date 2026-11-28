@@ -1,10 +1,10 @@
 <script lang="ts">
 	// Pitch fader + range switcher (pitch-slider, ledger issue 186): vertical
 	// centered-zero fader drives the real engine tempo ratio (setTempoRatio),
-	// 8/16/WIDE buttons drive setPitchRange. JogDial renders the resulting
-	// pitch%/range readout; this component is the only writer of both.
-	import { PITCH_RANGES } from '$lib/rb/audio-engine.svelte';
-	import type { PitchRange } from '$lib/rb/audio-engine.svelte';
+	// one range button cycles 6/10/16/WIDE (rekordbox TEMPO range, DECKCTL-16903)
+	// and drives setPitchRange. JogDial renders the resulting pitch%/range
+	// readout; this component is the only writer of both.
+	import { nextPitchRangeInCycle, type PitchRange } from '$lib/player/constants';
 	import type { DeckState } from '$lib/rb/deck-state-types';
 	import { coalesceLatest } from '$lib/rb/coalesce';
 	import { WHEEL_STEP, wheelAdjust } from '$lib/rb/wheel-adjust';
@@ -28,6 +28,10 @@
 	} = $props();
 
 	const KEY_STEP_PCT = 0.1; // ArrowUp/Down nudges pitch by 0.1%
+
+	const nextRange = $derived(nextPitchRangeInCycle(pitchRange));
+	const rangeSpoken = (range: PitchRange): string => (range === 100 ? 'wide' : `${range} percent`);
+	const rangeTitle = (range: PitchRange): string => (range === 100 ? 'WIDE' : `+-${range}%`);
 
 	const pitchPct = $derived(Number(((deck.pitch - 1) * 100).toFixed(2)));
 
@@ -177,23 +181,19 @@
 	</div>
 
 	<div class="range-buttons">
-		{#each PITCH_RANGES as range (range)}
-			<button
-				class="rb-lit-button small"
-				class:lit={pitchRange === range}
-				disabled={pending}
-				aria-pressed={pitchRange === range}
-				data-performance-control="pitch-range"
-				data-testid={`pitch-range-${range}-deck-${deck.deck_id}`}
-				aria-label={`pitch range ${range === 100 ? 'wide' : `${range} percent`} deck ${deck.deck_id}`}
-				data-range={range}
-				data-state={pitchRange === range ? 'on' : 'off'}
-				title={`pitch range ${range === 100 ? 'WIDE' : `+-${range}%`}`}
-				onclick={async () => await onRangeChange(range)}
-			>
-				{range === 100 ? 'W' : range}
-			</button>
-		{/each}
+		<button
+			class="rb-lit-button small lit"
+			disabled={pending}
+			data-performance-control="pitch-range"
+			data-testid={`pitch-range-deck-${deck.deck_id}`}
+			aria-label={`pitch range ${rangeSpoken(pitchRange)}, click for ${rangeSpoken(nextRange)}, deck ${deck.deck_id}`}
+			data-range={pitchRange}
+			data-next-range={nextRange}
+			title={`pitch range ${rangeTitle(pitchRange)}, click for ${rangeTitle(nextRange)}`}
+			onclick={async () => await onRangeChange(nextRange)}
+		>
+			{pitchRange === 100 ? 'W' : pitchRange}
+		</button>
 	</div>
 </div>
 

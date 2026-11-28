@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from apps.cloud.config import CloudConfig
 from apps.cloud.lock import (
     LOCK_KEY,
     FakeS3Client,
@@ -19,18 +18,7 @@ from apps.cloud.lock import (
     LockHolder,
     LockLostError,
 )
-
-
-def make_cfg(hostname: str = "host-a") -> CloudConfig:
-    return CloudConfig(
-        r2_account_id="acct",
-        r2_access_key_id="id",
-        r2_secret_access_key="secret",
-        state_bucket="test-state",
-        audio_bucket="test-audio",
-        hostname=hostname,
-        bind_host="127.0.0.1",
-    )
+from tests.cloud.support import make_cloud_config as make_cfg
 
 
 class Clock:

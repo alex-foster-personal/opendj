@@ -8,14 +8,22 @@
 	 *   GET/PUT /api/v1/cloudsync/config <- python -m apps.sync_hub config show|set
 	 *   POST /api/v1/cloudsync/sync     <- python -m apps.sync_hub sync
 	 */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
-	import { getIdentityBacklog, getStatus, type CloudSyncStatus } from '$lib/api-cloudsync';
+	import {
+		getIdentityBacklog,
+		getStatus,
+		type CloudSyncIdentityBacklog,
+		type CloudSyncStatus
+	} from '$lib/api-cloudsync';
 	import {
 		getCloudSyncConfig,
+		getHashPendingBackfillProgress,
 		putCloudSyncConfig,
 		runCloudSyncNow,
-		type CloudSyncConfigOut
+		startHashPendingBackfill,
+		type CloudSyncConfigOut,
+		type HashPendingBackfillProgressOut
 	} from '$lib/api-cloudsync-ops';
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
 
@@ -29,6 +37,9 @@
 		fetchUiMirrorForGate,
 		forceSyncNowRequest,
 		formFromConfig,
+		hashBackfillHolderNote,
+		hashBackfillProgressNote,
+		hashBackfillStartDecision,
 		identityBacklogNote,
 		presentCloudSyncError,
 		presentCloudSyncResultError,
@@ -54,8 +65,11 @@
 	}
 
 	let status = $state<CloudSyncStatus | null>(null);
-	/** null = not yet loaded (or failed to load); the note stays hidden either way. */
-	let identityBacklogCount = $state<number | null>(null);
+	/** null = not yet loaded or identity-backlog fetch failed. */
+	let identityBacklog = $state<CloudSyncIdentityBacklog | null>(null);
+	let hashBackfillProgress = $state<HashPendingBackfillProgressOut | null>(null);
+	let hashBackfillStarting = $state(false);
+	let hashBackfillPollTimer: ReturnType<typeof setInterval> | null = null;
 	let config = $state<CloudSyncConfigOut | null>(null);
 	let loadError = $state<string | null>(null);
 	let form = $state<ConfigFormFields>({ enabled: false, hubUrl: '', machineName: '' });
@@ -85,12 +99,42 @@
 	 * core status, so a failure here must never block the status panel from
 	 * rendering (same reasoning as `fetchUiMirrorForGate`).
 	 */
-	async function fetchIdentityBacklog(): Promise<number | null> {
+	async function fetchIdentityBacklog(): Promise<CloudSyncIdentityBacklog | null> {
 		try {
-			return (await getIdentityBacklog()).hash_pending;
+			return await getIdentityBacklog();
 		} catch {
 			return null;
 		}
+	}
+
+	async function fetchHashBackfillProgress(): Promise<void> {
+		try {
+			hashBackfillProgress = await getHashPendingBackfillProgress();
+		} catch {
+			hashBackfillProgress = null;
+		}
+	}
+
+	function stopHashBackfillPoll(): void {
+		if (hashBackfillPollTimer !== null) {
+			clearInterval(hashBackfillPollTimer);
+			hashBackfillPollTimer = null;
+		}
+	}
+
+	function syncHashBackfillPoll(): void {
+		stopHashBackfillPoll();
+		if (hashBackfillProgress?.state !== 'running') return;
+		hashBackfillPollTimer = setInterval(() => {
+			void (async () => {
+				await fetchHashBackfillProgress();
+				if (hashBackfillProgress?.state !== 'running') {
+					stopHashBackfillPoll();
+					await refresh();
+					announceStatusChanged();
+				}
+			})();
+		}, 500);
 	}
 
 	async function refresh(): Promise<void> {
@@ -99,13 +143,15 @@
 				getStatus(),
 				getCloudSyncConfig(),
 				fetchUiMirrorForGate(),
-				fetchIdentityBacklog()
+				fetchIdentityBacklog(),
+				fetchHashBackfillProgress()
 			]);
 			status = nextStatus;
 			config = nextConfig;
 			uiMirror = nextMirror;
-			identityBacklogCount = nextBacklog;
+			identityBacklog = nextBacklog;
 			loadError = null;
+			syncHashBackfillPoll();
 		} catch (exc) {
 			loadError = message(exc);
 		}
@@ -114,6 +160,10 @@
 	onMount(async () => {
 		await refresh();
 		if (config !== null) form = formFromConfig(config);
+	});
+
+	onDestroy(() => {
+		stopHashBackfillPoll();
 	});
 
 	async function saveConfig(): Promise<void> {
@@ -192,7 +242,42 @@
 		}
 	}
 
-	const backlogNote = $derived(identityBacklogNote(identityBacklogCount));
+	async function startHashBackfill(): Promise<void> {
+		const decision = hashBackfillStartDecision(identityBacklog, config, hashBackfillProgress);
+		if (decision.kind === 'refuse') {
+			notice = { kind: 'error', text: decision.reason };
+			return;
+		}
+		if (decision.kind !== 'post') return;
+		hashBackfillStarting = true;
+		try {
+			hashBackfillProgress = await startHashPendingBackfill(decision.body);
+			syncHashBackfillPoll();
+		} catch (exc) {
+			const presented = presentCloudSyncError(exc);
+			notice = {
+				kind: 'error',
+				text: `Fingerprinting failed: ${presented.summary}`,
+				details: presented.details
+			};
+		} finally {
+			hashBackfillStarting = false;
+		}
+	}
+
+	const backlogNote = $derived(identityBacklogNote(identityBacklog?.hash_pending ?? null));
+	const hashBackfillHoldersNote = $derived(
+		identityBacklog !== null &&
+			identityBacklog.hash_pending > 0 &&
+			!identityBacklog.this_machine_can_hash
+			? hashBackfillHolderNote(identityBacklog.audio_holder_machine_names)
+			: null
+	);
+	const hashBackfillProgressLine = $derived(hashBackfillProgressNote(hashBackfillProgress));
+	const hashBackfillStart = $derived(
+		hashBackfillStartDecision(identityBacklog, config, hashBackfillProgress)
+	);
+	const showHashBackfillStart = $derived(hashBackfillStart.kind === 'post');
 </script>
 
 <CloudSyncStatusTabView
@@ -207,6 +292,11 @@
 	{forceSyncDecision}
 	{showForceSync}
 	{backlogNote}
+	{hashBackfillHoldersNote}
+	{hashBackfillProgressLine}
+	{showHashBackfillStart}
+	{hashBackfillStarting}
+	{startHashBackfill}
 	technicalDetailsLabel={CLOUDSYNC_TECHNICAL_DETAILS_LABEL}
 	forceSyncLabel={FORCE_SYNC_LABEL}
 	{presentCloudSyncResultError}

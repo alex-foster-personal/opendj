@@ -2,7 +2,7 @@
 /**
  * Palette exclusion reasons stay actionable (issue #13195).
  *
- * (private path), "Implementation": a menu id left out
+ * private-path-redacted, "Implementation": a menu id left out
  * of the palette carries a real reason that tells the user where the omitted action
  * lives instead (a right-click menu, a dialog, the bar's own rows, and so on).
  *

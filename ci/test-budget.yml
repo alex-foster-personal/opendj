@@ -7,19 +7,19 @@
 # are listed in selection.json so an escape can be attributed to the budget; the nightly full
 # runs (ci.yml schedule, full-ci.yml) still run everything, and what escapes is fixed forward.
 # A push to main is priced as `pr_head` over every change since main's last green `ci gate`
-# (Tue 3 Nov 2026, (private path)). Decision records:
-# (private path), (private path).
+# (Tue 3 Nov 2026, private-path-redacted). Decision records:
+# private-path-redacted, private-path-redacted.
 #
 # Why 10 (the maintainer, Fri 30 Oct 2026): "What if we set max 10 total runner minutes as a rule and
 # intelligent selection just gets to choose which tests it's allowed to run?" The queue
-# simulator (fleet-af ci--whatif, (private path) round 2) says 10 runner-minutes a run
+# simulator (fleet-af ci--whatif, private-path-redacted round 2) says 10 runner-minutes a run
 # merges 460 a day on the 14 seats that work with a 57 minute median wait; the test rounds
 # before this one left a run at about 53, which the same seats turn into 220 to 290 a day.
-# Measured on the last 80 merged PRs (59 selections): the direct importers of a change run
-# median 0.1, p90 3.1, max 10.3 ledger-min against the 9.25 ledger-min a 10 runner-min run leaves
-# after shard overhead (the max prices at 10.84 runner-min), so the cap cuts at most 6 of the 59
-# (the count above 9.25 was not re-measured; p90 bounds it). The whole import reach exceeds it
-# on 25 of 59.
+# Measured on the last 80 merged PRs (59 selections), at the round-5 cap of 10 runner-minutes:
+# five shards cost 2.6 of the 10 (0.52 overhead each), leaving 9.25 ledger-minutes for tests.
+# The direct importers of a change run median 0.1, p90 3.1, max 10.3 ledger-min against that
+# 9.25 ledger-min after shard overhead (the max prices at 10.84 runner-min), so the cap cuts at most 6 of the 59
+# (the count above 9.25 was not re-measured; p90 bounds it). The whole import reach exceeds the cap on 25 of 59.
 # Raised to 13 (Wed 11 Nov 2026): #12392 made every ci/pr-always-run.txt entry must-keep and
 # refreshed timings (#12667) price always-run at 11.77 runner-min, so a 10 cap left wide
 # selections nothing beyond always-run. 13 leaves about 1.2 runner-min for the change itself.

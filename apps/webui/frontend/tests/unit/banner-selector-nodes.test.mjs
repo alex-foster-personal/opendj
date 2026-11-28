@@ -114,6 +114,16 @@ function showBanner(t, name) {
 			client.offerReloadResume({ decks: [1, 2], captured_at_ms: 0 }, false);
 			t.after(() => client.dismissReloadResume());
 			return mountBanner(t, client.ReloadResumeBanner);
+		case 'recording-continue':
+			client.reloadResume.recording_continue = {
+				session_id: '2026-11-16T22-40-09',
+				interrupted_at: '2026-11-16T23:15:32.396+00:00'
+			};
+			t.after(() => {
+				client.reloadResume.recording_continue = null;
+				client.flushSync();
+			});
+			return mountBanner(t, client.ReloadResumeBanner);
 		case 'autoplay-stall':
 			client.raiseAutoPlayStall(stallWith([{ stable_id: 'a', title: 'A', artist: null }]));
 			t.after(() => {

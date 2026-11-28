@@ -44,14 +44,34 @@ test('pending import: T then M are held and replay in order, once, when the pane
 	assert.deepEqual(seen, ['t', 'M'], 'a second flush replays nothing');
 });
 
-test('keys the panel ignores, and modified chords, are never held', () => {
+test('every supported key, uppercase and repeated keydown replays in FIFO order once', () => {
 	const buffer = new m.PendingKeyBuffer();
-	assert.equal(buffer.hold(key('x')), false);
-	assert.equal(buffer.hold(key('Tab')), false);
-	assert.equal(buffer.hold(key('m', { metaKey: true })), false);
+	const events = [...m.COMPAT_PANEL_KEYS].flatMap((name) => [key(name), key(name.toUpperCase())]);
+	events.push(key('t', { repeat: true }), key('t', { repeat: true }));
+	for (const event of events) {
+		assert.equal(buffer.hold(event), true);
+		assert.equal(event.prevented, 1);
+	}
+	const seen = [];
+	buffer.flush((event) => {
+		assert.equal(buffer.size, 0, 'drain before invoking handlers');
+		seen.push(event);
+	});
+	assert.deepEqual(seen, events);
+	buffer.flush(() => assert.fail('a second flush must be empty'));
+});
+
+test('ignored keys and every modified chord keep their native default', () => {
+	const buffer = new m.PendingKeyBuffer();
+	const events = [key('x'), key('Tab'), key('Escape')];
+	for (const modifier of ['metaKey', 'ctrlKey', 'altKey']) {
+		for (const name of m.COMPAT_PANEL_KEYS) events.push(key(name, { [modifier]: true }));
+	}
+	for (const event of events) {
+		assert.equal(buffer.hold(event), false);
+		assert.equal(event.prevented, 0);
+	}
 	assert.equal(buffer.size, 0);
-	// Control: an arrow key is held.
-	assert.equal(buffer.hold(key('ArrowDown')), true);
 });
 
 test('closing before the panel arrives drops held keys', () => {

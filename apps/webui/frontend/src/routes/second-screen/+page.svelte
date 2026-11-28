@@ -99,7 +99,7 @@
 <svelte:head><title>Open DJ - Library (second screen)</title></svelte:head>
 
 <div class="perf-root second-screen" data-testid="second-screen">
-	<header class="ss-decks" aria-label="Decks">
+	<header class="ss-decks" aria-label="Decks" data-app-topbar>
 		{#each DECK_NUMBERS as n (n)}
 			{@const d = decks[String(n)]}
 			<div class="ss-deck" class:playing={d?.playing === true} data-testid="ss-deck-{n}">

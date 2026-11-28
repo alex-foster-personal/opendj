@@ -27,6 +27,10 @@ class StreamService:
         self._rtmp_config: RtmpConfig | None = None
         self._push: RtmpPush | None = None
 
+    def _push_running_locked(self) -> bool:
+        """Return whether an RTMP push is active; caller must hold ``_lock``."""
+        return self._push is not None and self._push.status().state == "running"
+
     def configure_rtmp(
         self,
         *,
@@ -37,7 +41,7 @@ class StreamService:
         audio_kbps: int | None = None,
     ) -> dict[str, Any]:
         with self._lock:
-            if self._push is not None and self._push.status().state == "running":
+            if self._push_running_locked():
                 raise StreamConflict("cannot change rtmp config while a stream push is running")
         fields: dict[str, Any] = {"url": url, "key": key, "image": image}
         if video_size is not None:
@@ -46,7 +50,7 @@ class StreamService:
             fields["audio_kbps"] = audio_kbps
         config = parse_rtmp_config(**fields)
         with self._lock:
-            if self._push is not None and self._push.status().state == "running":
+            if self._push_running_locked():
                 raise StreamConflict("cannot change rtmp config while a stream push is running")
             self._rtmp_config = config
         return config.to_public_dict()
@@ -61,13 +65,13 @@ class StreamService:
         with self._lock:
             if self._rtmp_config is None:
                 raise StreamConflict("configure the rtmp sink first: PUT /api/sets/recorder/stream/rtmp")
-            if self._push is not None and self._push.status().state == "running":
+            if self._push_running_locked():
                 raise StreamConflict("a stream sink is already running")
             config = self._rtmp_config
         push = RtmpPush(config, sample_rate=sample_rate)
         push.start()
         with self._lock:
-            if self._push is not None and self._push.status().state == "running":
+            if self._push_running_locked():
                 push.stop()
                 raise StreamConflict("a stream sink is already running")
             self._push = push
@@ -88,9 +92,7 @@ class StreamService:
 
     def is_running(self) -> bool:
         with self._lock:
-            if self._push is None:
-                return False
-            return self._push.status().state == "running"
+            return self._push_running_locked()
 
 
 __all__ = [

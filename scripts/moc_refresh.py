@@ -3,9 +3,9 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""Re-check every (private path)/*.md citation against the live tree.
+"""Re-check every private-path-redacted/*.md citation against the live tree.
 
-A MOC (map of content, see (private path)) cites its claims
+A MOC (map of content, see private-path-redacted) cites its claims
 two ways, both backtick-delimited so they are trivial to find in prose:
 
   1. Path citation: a backtick path, optionally with a line or line range,

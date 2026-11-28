@@ -4,7 +4,7 @@ Kept apart from the generator because these are the only hand-written words in
 ``AGENTS.md``; everything else is introspected from the live database and
 cannot go stale.  A table added to the schema without a line here shows up in
 the rendered document as ``UNDOCUMENTED`` and fails
-``(private path)``, which is the point: a schema an agent
+``private-path-redacted``, which is the point: a schema an agent
 cannot read is a schema an agent will guess at.
 
 Write for a reader who has never seen this project and is about to write a
@@ -28,7 +28,7 @@ TABLES: dict[str, str] = {
         "One place a track's audio has been seen, so a track can have several "
         "(a local copy, a USB export, a since-deleted path). Absence of a row "
         "means the audio is unresolvable, which is what the 'present' "
-        "denominator in (private path) counts."
+        "denominator in private-path-redacted counts."
     ),
     "track_availability": (
         "One track's current playability verdict (present, absent, "
@@ -292,6 +292,10 @@ TABLES: dict[str, str] = {
     "work_dismissal": "A pair the user said is not a version of each other.",
     "work_pref": "Which member a work shows first. Display only.",
     "track_edit": "A non-destructive playback window and FX parameters over one source track; no audio is copied or changed.",
+    "track_user_value": (
+        "Your own value for one track field (title, artist, key, bpm, genre, comment, composer, "
+        "label, year, energy); imported and analysed data stay untouched. Read through track_effective."
+    ),
     "library_completeness_config": (
         "Singleton row for whether this library expects HQ stems and a lyric "
         "match on every track that can have them. Machine-local until "
@@ -355,6 +359,8 @@ TABLES: dict[str, str] = {
     "playlist_set_run_entries": "One track a playlist set run actually played, frozen at record time.",
     # ----- spotify -------------------------------------------------------
     "spotify_playlist_links": "One mapping between a local playlist and a Spotify playlist.",
+    "spotify_link_sync_seen": "One Spotify track a playlist link's sync has already handled.",
+    "track_sources": "One source playlist (Spotify and so on) a track was found in: the Source column.",
     "spotify_playlist_meta": "One Spotify playlist's cached metadata (name, owner, snapshot id).",
     "pending_tracks": (
         "One track seen on Spotify that has no local counterpart yet: the "

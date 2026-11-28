@@ -9,10 +9,10 @@ Entry point::
 Why a second scanner when :func:`apps.shared.audio_files.scan_music_files`
 already exists: that one yields ``(path, size, mtime, ext)`` only and is
 re-walked on every call. The candidate matcher in :mod:`apps.reconcile.match`
-needs tag-level evidence (duration, ISRC, title, artist), which should not
-be recomputed for every unchanged file on every invocation. This module
+needs tag-level evidence (duration, ISRC, title, artist) for ~7k files across
+four home roots, which is far too slow to redo per invocation. This module
 adds the tag read plus a persistent cache at
-``data/state/disk-audio-index.json`` keyed on ``(size, mtime)`` so a rescan
+``private-path-redacted`` keyed on ``(size, mtime)`` so a rescan
 only re-reads tags for files that actually changed.
 
 Read-only: this module never writes, moves, renames or re-encodes an audio
@@ -35,13 +35,13 @@ Requirements (mini-PRD)
    - [if] a file carries a TSRC/ISRC tag [then] ``isrc`` is upper-cased and
      stripped of separators.
    - [if] the file has an audio header [then] ``duration_s`` is a float.
-3. Cache to ``data/state/disk-audio-index.json`` with mtime invalidation.  OK
+3. Cache to ``private-path-redacted`` with mtime invalidation.  OK
    - [if] nothing on disk changed [then] a rebuild re-reads zero tags.
    - [if] a file's size or mtime changed [then] its tags are re-read.
    - [if] a cached file no longer exists [then] its entry is dropped.
 
 Status: OK ran-script works-as-expected, regression tests in
-``tests/reconcile/test_link_repair.py``.
+``private-path-redacted``.
 """
 from __future__ import annotations
 
@@ -61,6 +61,7 @@ from rich.table import Table
 from apps.shared import _tagreader, paths
 from apps.shared._tagreader import HAS_TAG_READER
 from apps.shared.scan_mass_missing import MassMissingError, guard_roots
+from apps.shared.text import as_text
 
 console = Console(width=120)
 
@@ -73,8 +74,10 @@ CACHE_PATH: Path = paths.STATE_DIR / "disk-audio-index.json"
 
 # macOS ``SF_DATALESS``: the file is an APFS placeholder whose bytes live in
 # iCloud ("Optimise Mac Storage" evicted them). ``stat`` is free but ANY read
-# blocks on a network download. A naive tag pass can silently materialise
-# evicted files. Index dataless files by name and size without opening them.
+# blocks on a network download. On this machine every audio file under
+# ~/Documents is dataless, so a naive tag pass would silently pull thousands of
+# files down. We index dataless files (name + size are trustworthy) but never
+# open them. See ~/.claude/skills/af-icloud-recover for the wider hazard.
 SF_DATALESS: int = 0x40000000
 
 DEFAULT_ROOTS: tuple[Path, ...] = (
@@ -98,7 +101,7 @@ MTIME_EPSILON: float = 1e-3
 
 # ----- normalisation (shared with apps.reconcile.match) ------------------
 
-# Supported leading track-number forms: "01 - ", "6. ", "12_", and "01 ".
+# "01 - ", "6. ", "12_", and the bare "01 " form this library is full of.
 _LEADING_TRACKNO = re.compile(r"^\s*\d{1,3}(?:\s*[-._)\]]+\s*|\s+)")
 # Never let the track-number strip eat the whole title ("7" -> "").
 MIN_LEN_AFTER_TRACKNO_STRIP: int = 2
@@ -190,7 +193,7 @@ def read_tags(path: Path) -> TagRead:
 
     Returns ``TagRead(ok=False)`` when the tag reader is absent or the file
     is not parseable as audio. A parse failure is surfaced as data
-    (``ok=False``) rather than aborting the entire walk on one corrupt mp3.
+    (``ok=False``) rather than aborting a 7k-file walk on one corrupt mp3.
     Every other failure mode in this package fails fast.
     """
     if not HAS_TAG_READER:
@@ -203,17 +206,10 @@ def read_tags(path: Path) -> TagRead:
     return TagRead(
         ok=True,
         duration_s=float(tag.duration) if tag.duration else None,
-        title=_clean(tag.title),
-        artist=_clean(tag.artist),
+        title=as_text(tag.title),
+        artist=as_text(tag.artist),
         isrc=normalise_isrc(_tagreader.first_other(tag, "isrc")),
     )
-
-
-def _clean(value: str | None) -> str | None:
-    if value is None:
-        return None
-    text = str(value).strip()
-    return text or None
 
 
 # ----- index entries -----------------------------------------------------
@@ -245,7 +241,7 @@ class DiskAudio:
     @property
     def stem_key(self) -> str:
         """Normalised filename stem, used as fuzzy fallback text when a file
-        carries no usable title tag (a supported missing-tag case)."""
+        carries no usable title tag (very common in this library)."""
         return normalise_text(os.path.splitext(self.basename)[0])
 
     @property
@@ -347,8 +343,8 @@ class DiskIndex:
     """Lookup structures over the indexed files.
 
     Every dict here is a blocking index: the matcher must never do an O(N)
-    scan per broken row; repeatedly comparing every row with every file
-    scales as their product.
+    scan per broken row (6.5k rows x 7k files of SequenceMatcher would take
+    hours).
     """
 
     entries: list[DiskAudio]
@@ -502,7 +498,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--allow-mass-missing",
         action="store_true",
-        help="override LIBM-41: allow a scan that drops more than 50% of a "
+        help="override LIBM-41: allow a scan that drops more than 50%% of a "
         "previously populated root (including to zero)",
     )
     return p

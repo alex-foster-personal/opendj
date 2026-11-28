@@ -130,7 +130,7 @@ def test_frontend_still_builds_an_audio_health_block() -> None:
     Matched as a KEY, not a substring. Found by mutation: `"audio_health" in
     body` passed against a mutation renaming the key to `audio_health_REMOVED`,
     because the longer identifier still contains the shorter one. A substring
-    matching a longer identifier is listed in (private path) as
+    matching a longer identifier is listed in private-path-redacted as
     a way a true positive answers the wrong question, and it made this test
     unable to detect the very removal it exists to catch.
     """

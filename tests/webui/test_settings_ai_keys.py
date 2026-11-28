@@ -83,3 +83,16 @@ def test_a_drop_mode_proposal_outside_the_enum_is_refused() -> None:
         settings_ai._validate_proposal("confirm.playlist_drop_mode", "copy")
     with pytest.raises(ValueError, match="must be one of"):
         settings_ai._validate_proposal("confirm.playlist_drop_mode", True)
+
+
+@pytest.mark.parametrize(
+    ("key", "good", "bad"),
+    [("analysis_bpm_range", "85-170", "60-120"), ("analysis_grid_mode", "fixed", "tempo_map")],
+)
+def test_the_analysis_settings_are_settable_as_their_enums(key: str, good: str, bad: str) -> None:
+    """[if] the settings AI proposes an Analysis setting (#10256) [then] its presets validate, others are refused, and the catalog has the id, [else stop]."""
+    assert key in _client_keys()
+    assert key in _catalog_ids()
+    assert settings_ai._validate_proposal(key, good) == good
+    with pytest.raises(ValueError, match=key):
+        settings_ai._validate_proposal(key, bad)

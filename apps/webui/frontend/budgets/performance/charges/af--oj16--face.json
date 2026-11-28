@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 503138,
+  "measured_with_pr": 504860,
+  "sha": "1c2ced95a2",
+  "date": "Mon 16 Nov 2026",
+  "reason": "branch af--oj16--face draws OJ's glass (design A, inline SVG plus its motion CSS) in the performance top bar button instead of a 14 px outline; measured +1722 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

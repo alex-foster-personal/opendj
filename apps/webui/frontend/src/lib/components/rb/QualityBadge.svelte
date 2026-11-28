@@ -13,7 +13,13 @@
 -->
 <script lang="ts">
 	import type { TrackQuality } from '$lib/rb/library-types';
-	import { gradeView, qualityHoverStateKey } from '$lib/rb/quality-grade';
+	import {
+		gradeView,
+		hoverIsFresh,
+		hoverTitle,
+		qualityHoverStateKey,
+		type LoadedHover
+	} from '$lib/rb/quality-grade';
 
 	interface Props {
 		quality: TrackQuality | null;
@@ -32,19 +38,24 @@
 		loadHover?: (() => Promise<string>) | undefined;
 	}
 
-	const { quality, trackKey = '', showContainer = true, compact = false, loadHover }: Props = $props();
-	let hoverText = $state<string | null>(null);
-	let hoverKey = $state<string | null>(null);
+	const {
+		quality,
+		trackKey = '',
+		showContainer = true,
+		compact = false,
+		loadHover
+	}: Props = $props();
+	// The loaded hover is tied to the track+grade it describes: a reused row
+	// falls back to its summary, a reply for an older key is dropped, and a
+	// hover older than the TTL is asked for again.
+	let loaded = $state<LoadedHover | null>(null);
 	const hoverStateKey = $derived(qualityHoverStateKey(trackKey, quality?.grade));
 
 	function _requestHover(): void {
-		if (loadHover === undefined) return;
+		if (loadHover === undefined || hoverIsFresh(loaded, hoverStateKey, Date.now())) return;
 		const key = hoverStateKey;
 		void loadHover().then((text) => {
-			if (key === hoverStateKey) {
-				hoverText = text;
-				hoverKey = key;
-			}
+			if (key === hoverStateKey) loaded = { key, at: Date.now(), text };
 		});
 	}
 
@@ -83,7 +94,7 @@
 {#if graded}
 	<span
 		class={graded.classes}
-		title={hoverKey === hoverStateKey && hoverText ? hoverText : graded.title}
+		title={hoverTitle(loaded, hoverStateKey, graded.title)}
 		data-venue={rung}
 		data-grade={graded.dataGrade}
 		onmouseenter={_requestHover}

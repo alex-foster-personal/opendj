@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "sampleRate": 48000,
+  "glideS": 0.01,
+  "cases": {
+    "hp-150ms-hz-res0": {
+      "clickRatio": 1.016,
+      "residualDb": {
+        "100": -69.927,
+        "160": -61.752,
+        "250": -54.049
+      },
+      "spanDeliveredPct": 86.682,
+      "timeToSemitoneSec": 0.022,
+      "vetoed": []
+    },
+    "hp-150ms-hz-res1": {
+      "clickRatio": 1.165,
+      "residualDb": {
+        "100": -69.927,
+        "160": -61.755,
+        "250": -54.056
+      },
+      "spanDeliveredPct": 86.682,
+      "timeToSemitoneSec": 0.022,
+      "vetoed": []
+    },
+    "hp-150ms-octave-res0": {
+      "clickRatio": 1.555,
+      "residualDb": {
+        "100": -69.132,
+        "160": -60.97,
+        "250": -53.273
+      },
+      "spanDeliveredPct": 85.93,
+      "timeToSemitoneSec": 0.026,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-150ms-octave-res1": {
+      "clickRatio": 1.142,
+      "residualDb": {
+        "100": -69.132,
+        "160": -60.972,
+        "250": -53.279
+      },
+      "spanDeliveredPct": 85.93,
+      "timeToSemitoneSec": 0.026,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-400ms-hz-res0": {
+      "clickRatio": 1.005,
+      "residualDb": {
+        "100": -71.86,
+        "160": -63.753,
+        "250": -56.059
+      },
+      "spanDeliveredPct": 95.034,
+      "timeToSemitoneSec": 0.014,
+      "vetoed": []
+    },
+    "hp-400ms-hz-res1": {
+      "clickRatio": 1.036,
+      "residualDb": {
+        "100": -71.861,
+        "160": -63.754,
+        "250": -56.059
+      },
+      "spanDeliveredPct": 95.034,
+      "timeToSemitoneSec": 0.014,
+      "vetoed": []
+    },
+    "hp-400ms-octave-res0": {
+      "clickRatio": 1.005,
+      "residualDb": {
+        "100": -71.762,
+        "160": -63.656,
+        "250": -55.963
+      },
+      "spanDeliveredPct": 94.925,
+      "timeToSemitoneSec": 0.015,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-400ms-octave-res1": {
+      "clickRatio": 1.042,
+      "residualDb": {
+        "100": -71.762,
+        "160": -63.658,
+        "250": -55.963
+      },
+      "spanDeliveredPct": 94.925,
+      "timeToSemitoneSec": 0.015,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-60ms-hz-res0": {
+      "clickRatio": 1.054,
+      "residualDb": {
+        "100": -55.535,
+        "160": -61.009,
+        "250": -61.381
+      },
+      "spanDeliveredPct": 71.209,
+      "timeToSemitoneSec": 0.026,
+      "vetoed": []
+    },
+    "hp-60ms-hz-res1": {
+      "clickRatio": 1.118,
+      "residualDb": {
+        "100": -55.538,
+        "160": -60.95,
+        "250": -61.312
+      },
+      "spanDeliveredPct": 71.209,
+      "timeToSemitoneSec": 0.026,
+      "vetoed": []
+    },
+    "hp-60ms-octave-res0": {
+      "clickRatio": 1.037,
+      "residualDb": {
+        "100": -57.401,
+        "160": -84.029,
+        "250": -50.742
+      },
+      "spanDeliveredPct": 67.73,
+      "timeToSemitoneSec": 0.034,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-60ms-octave-res1": {
+      "clickRatio": 1.097,
+      "residualDb": {
+        "100": -57.413,
+        "160": -91.494,
+        "250": -50.629
+      },
+      "spanDeliveredPct": 67.73,
+      "timeToSemitoneSec": 0.034,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-step64-hz-res0": {
+      "clickRatio": 1.002,
+      "residualDb": {
+        "100": -72.62,
+        "160": -64.458,
+        "250": -56.682
+      },
+      "vetoed": []
+    },
+    "hp-step64-hz-res1": {
+      "clickRatio": 1.012,
+      "residualDb": {
+        "100": -72.62,
+        "160": -64.458,
+        "250": -56.681
+      },
+      "vetoed": []
+    },
+    "hp-step64-octave-res0": {
+      "clickRatio": 1.002,
+      "residualDb": {
+        "100": -72.607,
+        "160": -64.445,
+        "250": -56.668
+      },
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-step64-octave-res1": {
+      "clickRatio": 1.012,
+      "residualDb": {
+        "100": -72.607,
+        "160": -64.445,
+        "250": -56.668
+      },
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "hp-sweep2s-hz-res0": {
+      "clickRatio": 1,
+      "residualDb": {
+        "100": -72.771,
+        "160": -64.615,
+        "250": -56.868
+      },
+      "vetoed": []
+    },
+    "hp-sweep2s-hz-res1": {
+      "clickRatio": 1.008,
+      "residualDb": {
+        "100": -72.771,
+        "160": -64.615,
+        "250": -56.868
+      },
+      "vetoed": []
+    },
+    "hp-sweep2s-octave-res0": {
+      "clickRatio": 11.248,
+      "residualDb": {
+        "100": -72.767,
+        "160": -64.611,
+        "250": -56.864
+      },
+      "vetoed": [
+        "click",
+        "corner"
+      ]
+    },
+    "hp-sweep2s-octave-res1": {
+      "clickRatio": 11.233,
+      "residualDb": {
+        "100": -72.767,
+        "160": -64.611,
+        "250": -56.864
+      },
+      "vetoed": [
+        "click",
+        "corner"
+      ]
+    },
+    "lp-150ms-hz-res0": {
+      "clickRatio": 0.997,
+      "spanDeliveredPct": 84.691,
+      "timeToSemitoneSec": 0.03,
+      "vetoed": []
+    },
+    "lp-150ms-hz-res1": {
+      "clickRatio": 1.232,
+      "spanDeliveredPct": 84.691,
+      "timeToSemitoneSec": 0.03,
+      "vetoed": []
+    },
+    "lp-150ms-octave-res0": {
+      "clickRatio": 5.868,
+      "spanDeliveredPct": 85.93,
+      "timeToSemitoneSec": 0.025,
+      "vetoed": [
+        "clip",
+        "corner"
+      ]
+    },
+    "lp-150ms-octave-res1": {
+      "clickRatio": 4.065,
+      "spanDeliveredPct": 85.93,
+      "timeToSemitoneSec": 0.025,
+      "vetoed": [
+        "clip",
+        "corner"
+      ]
+    },
+    "lp-400ms-hz-res0": {
+      "clickRatio": 1,
+      "spanDeliveredPct": 94.795,
+      "timeToSemitoneSec": 0.016,
+      "vetoed": []
+    },
+    "lp-400ms-hz-res1": {
+      "clickRatio": 1.516,
+      "spanDeliveredPct": 94.795,
+      "timeToSemitoneSec": 0.016,
+      "vetoed": []
+    },
+    "lp-400ms-octave-res0": {
+      "clickRatio": 13.175,
+      "spanDeliveredPct": 94.925,
+      "timeToSemitoneSec": 0.015,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "lp-400ms-octave-res1": {
+      "clickRatio": 1.475,
+      "spanDeliveredPct": 94.925,
+      "timeToSemitoneSec": 0.015,
+      "vetoed": [
+        "corner"
+      ]
+    },
+    "lp-60ms-hz-res0": {
+      "clickRatio": 0.967,
+      "spanDeliveredPct": 57.545,
+      "timeToSemitoneSec": 0.048,
+      "vetoed": []
+    },
+    "lp-60ms-hz-res1": {
+      "clickRatio": 0.902,
+      "spanDeliveredPct": 57.545,
+      "timeToSemitoneSec": 0.048,
+      "vetoed": []
+    },
+    "lp-60ms-octave-res0": {
+      "clickRatio": 16.139,
+      "spanDeliveredPct": 67.73,
+      "timeToSemitoneSec": 0.033,
+      "vetoed": [
+        "click",
+        "clip",
+        "corner"
+      ]
+    },
+    "lp-60ms-octave-res1": {
+      "clickRatio": 5.855,
+      "spanDeliveredPct": 67.73,
+      "timeToSemitoneSec": 0.033,
+      "vetoed": [
+        "click",
+        "clip",
+        "corner"
+      ]
+    },
+    "lp-step64-hz-res0": {
+      "clickRatio": 1.004,
+      "vetoed": []
+    },
+    "lp-step64-hz-res1": {
+      "clickRatio": 1.621,
+      "vetoed": [
+        "click"
+      ]
+    },
+    "lp-step64-octave-res0": {
+      "clickRatio": 9.249,
+      "vetoed": [
+        "click",
+        "corner"
+      ]
+    },
+    "lp-step64-octave-res1": {
+      "clickRatio": 3.058,
+      "vetoed": [
+        "click",
+        "corner"
+      ]
+    }
+  }
+}

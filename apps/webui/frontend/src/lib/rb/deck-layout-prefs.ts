@@ -35,6 +35,11 @@ export function parseDeckLayoutChoice(raw: unknown): DeckLayoutChoice {
 	throw new DeckLayoutValidationError(raw);
 }
 
+/** DECKUX-15587: the layout one press of the MORE/LESS toggle key lands on. */
+export function flippedDeckLayout(mode: DeckLayoutMode): DeckLayoutMode {
+	return mode === 'less' ? 'more' : 'less';
+}
+
 export function deckLayoutModeFor(choice: DeckLayoutChoice): DeckLayoutMode {
 	return choice === 'two-deck' ? 'less' : 'more';
 }
@@ -190,4 +195,27 @@ export function makeDeckLayoutSetters(
 		setDeckRightMirror,
 		setDeckLeftMirror
 	};
+}
+
+/**
+ * LESSV-15737 (owner, Mon 16 Nov 2026: "The LESS view is cramped and ugly ... needs
+ * fixing and space re-imagining"): three candidate LESS layouts for him to pick,
+ * behind the page query `?less=a|b|c`, none of them the default.
+ *   a: thin waveform rows (24 px each), decks and mixer unchanged.
+ *   b: the library on top, where the eye starts; the waveforms and the decks
+ *      sit at the bottom, near the hands (the library-first preset's order).
+ *   c: no waveform row in LESS; the decks keep their own overview strip.
+ * An unknown value is refused loudly and no mock applies.
+ */
+export const LESS_MOCK_VARIANTS = ['a', 'b', 'c'] as const;
+export type LessMockVariant = (typeof LESS_MOCK_VARIANTS)[number];
+
+export function lessMockVariantFromSearch(search: string): LessMockVariant | null {
+	const raw = new URLSearchParams(search).get('less');
+	if (raw === null) return null;
+	if ((LESS_MOCK_VARIANTS as readonly string[]).includes(raw)) return raw as LessMockVariant;
+	console.error(
+		`?less= must be one of ${LESS_MOCK_VARIANTS.join('|')}; got ${raw}, no LESS mock applied`
+	);
+	return null;
 }

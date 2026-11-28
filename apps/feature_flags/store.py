@@ -19,10 +19,10 @@ every failure loud:
     (a flag nobody declared must not read as "off by default", which would
     disable a code path silently and permanently).
 
-WHY THE REGISTRY IS EMPTY.  There is no flag today.  Shipping a fabricated one
-so the file "does something" would be exactly the mocked state the house rules
-ban.  The mechanism is here, under test through an injected registry, and the
-first real flag is one :class:`FlagDef` away.
+WHY THE REGISTRY IS EXPLICIT.  Every entry represents a real shipped code path,
+with ownership, a retirement date and a note explaining its refusal behavior.
+The file may only override these declared definitions; it cannot create a new
+capability by naming an undeclared key.
 
 READ AT STARTUP, NOT PER CALL.  ``apps.engine_core.app.create_app`` calls
 :func:`load_flags` once and mounts the store on ``app.state``.  A flag is a
@@ -86,7 +86,7 @@ class FlagState:
     sandbox_gated: bool
 
 
-#: Every declared flag. Empty on purpose; see the module docstring.
+#: Every declared production flag; see the module docstring.
 FLAGS: tuple[FlagDef, ...] = (
     FlagDef(
         flag_id="usb.export",
@@ -100,7 +100,7 @@ FLAGS: tuple[FlagDef, ...] = (
             "feature cannot work there and must not appear to. Turning the "
             "flag off is what makes the store build a CONFIG of this build "
             "rather than a fork of it. See SAND-02 in "
-            "(private path)."
+            "private-path-redacted."
         ),
         retire_by="2027-03-01",
         sandbox_gated=True,
@@ -114,7 +114,7 @@ FLAGS: tuple[FlagDef, ...] = (
             "and show routes under /api/v1/lighting. OFF until the feed and the "
             "flash limiter have landed; while off every lighting route refuses "
             "explicitly with this flag id, never a silent empty stream. Specs: "
-            "(private path)/."
+            "private-path-redacted/."
         ),
         retire_by="2027-06-01",
         sandbox_gated=False,
@@ -173,6 +173,47 @@ FLAGS: tuple[FlagDef, ...] = (
         sandbox_gated=False,
     ),
     FlagDef(
+        flag_id="b2b.partner_audio",
+        default=False,
+        owner="maintainer",
+        note=(
+            "B2BAUDIO-01..06: stream the paired partner's master into this laptop's room "
+            "output over WebRTC, delaying this laptop's own room output by the measured "
+            "stream latency. The stopgap before the shared booth. Needs link.tempo_sync "
+            "(pairing) too. OFF by default; the shared booth replaces it. OFF: every "
+            "/api/v1/b2b/partner-audio route answers 403 with the reason."
+        ),
+        retire_by="2027-03-01",
+        sandbox_gated=False,
+    ),
+    FlagDef(
+        flag_id="b2b.shared_booth",
+        default=True,
+        owner="maintainer",
+        note=(
+            "B2BBOOTH-01..19: the shared booth, one booth and four decks driven from both "
+            "paired laptops (ordered log on the inviter, grab lease, turn lock, audio laptop). "
+            "ON since the two-host acceptance walk passed (B2BBOOTH-16134f, Wed 18 Nov 2026). Needs link.tempo_sync "
+            "(pairing) too. OFF: every /api/v1/b2b/booth route answers 403 with the reason."
+        ),
+        retire_by="2027-03-01",
+        sandbox_gated=False,
+    ),
+    FlagDef(
+        flag_id="link.tempo_sync",
+        default=True,
+        owner="maintainer",
+        note=(
+            "Ableton Link tempo sync and B2B Link pairing, through a Carabiner sidecar on "
+            "localhost (LINK-10, LINK-11; GPL stays out of this binary, LINK-05 D1). ON since "
+            "Wed 18 Nov 2026. OFF: the B2B LINK button stays inert and /api/v1/link and "
+            "/api/v1/b2b answer 403 with the reason. Disabling also closes "
+            "GET /api/v1/link/clock/ws with RFC 6455 code 1008 (issue #13575)."
+        ),
+        retire_by="2027-03-01",
+        sandbox_gated=False,
+    ),
+    FlagDef(
         flag_id="cmdk.v2",
         default=True,
         owner="maintainer",
@@ -200,14 +241,29 @@ FLAGS: tuple[FlagDef, ...] = (
         sandbox_gated=False,
     ),
     FlagDef(
-        flag_id="deck.snapped_jump",
+        flag_id="sets.replay_live",
         default=False,
         owner="maintainer",
         note=(
-            "Snapped deck jumps (DECKUX-6794, (private path)): "
+            "Live set replay (SETREC-17109): /performance?replay=<session id or bundle URL> "
+            "loads a recorded set into the real deck page, plays the recorded mix and "
+            "drives every deck load, play and mixer control at its recorded time. OFF "
+            "(default) ignores the replay parameter and the replay-live bundle route "
+            "answers 404."
+        ),
+        retire_by="2027-05-01",
+        sandbox_gated=False,
+    ),
+    FlagDef(
+        flag_id="deck.snapped_jump",
+        default=True,
+        owner="maintainer",
+        note=(
+            "Snapped deck jumps (DECKUX-6794, private-path-redacted): "
             "Cmd/Ctrl+Left and Right (and Cmd+A/D) jump the selected deck on a "
             "fixed 4-bar grid from bar 1 (Shift 8), stopping at section starts, "
-            "so Right then Left replays the same block. OFF leaves the keys unbound."
+            "so Right then Left replays the same block. ON binds the keys; OFF "
+            "is the kill switch."
         ),
         retire_by="2027-03-01",
         sandbox_gated=False,
@@ -318,11 +374,12 @@ FLAGS: tuple[FlagDef, ...] = (
     ),
     FlagDef(
         flag_id="assistant.sidebar",
-        default=False,
+        default=True,
         owner="maintainer",
         note=(
             "The agent sidebar (AISIDE-7892f, AISIDE-7892j): the right-edge tab, the "
-            "Cmd+I chord and its hotkeys row. OFF hides all three; the HTTP "
+            "Cmd+I chord and its hotkeys row. ON by default so a new user "
+            "finds OJ (WEBUI-16290); OFF hides all three; the HTTP "
             "assistant routes stay on for agents, and the gateway Worker is "
             "not deployed by this code."
         ),

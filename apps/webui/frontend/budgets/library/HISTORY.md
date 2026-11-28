@@ -265,3 +265,15 @@ REBASELINED Tue 3 Nov 2026 (main 9a76938d0e, PR #8464): one clean vite build of 
 REBASELINED Thu 5 Nov 2026 (trunk repair, main 92a114192d): CI frontend job 127221268821 (run 42019847721) measured 324,612, 4 B over base 315,392 + charges 9,216 (#6529, #8728, #8801) = 324,608, which failed `ci gate` on main. Main 46a46568d0 measured 324,170 on CI; the +442 B is #8868 (autoplay heard key, `src/lib/rb/auto-play*`, no charge): one local vite build each of 46a46568d0, 7e395ae5e0 (#8872) and d88ece8f98 (#8868) measured 323,801, 323,801 and 324,190 (+389 B, all of it #8868). The same source measured 324,597 on CI at c56f7bec23, so the surface sat within build jitter of its limit. Main 86084188b4 (#8869, run 42023794899, frontend job 127238947586) then measured 324,629, 21 B over. That tip measurement, ceiled to KiB plus 1 KiB => 326,656; the three library charges are folded into the base and deleted. Payback: none planned.
 
 REBASELINED Thu 5 Nov 2026 (preventive, main 20a77a0b3e, run 42045526507, frontend job 127309376521): CI measured 324,631 B gzip, 99.4% of base 326,656 (no charges), 2,025 B left. Preventive, measured + 2% until #8534 (per-PR delta plus nightly ratchet) lands: 324,631 x 1.02 = 331,123.6 => ceiled to the next KiB 331,776 (was 326,656, +5,120). Same policy as the performance and other-lazy rebaselines of Thu 5 Nov 2026 (#8908). Payback: none planned.
+
+
+## Merge4 correction recorded Sat 21 Nov 2026 (issue #11530)
+
+PR #7574 merge4 at `0f403cb7cc`, Wed 28 Oct 2026: measured 293390, limit 295936.
+This corrects the historical PR #7574 record; the performance +2 KiB entry for
+that PR was superseded by merge4's +1 KiB delta allowance. The rejected performance
+pair was 291224 / 294912; the corrected pair is 291002 / 293888.
+See [the review](https://github.com/maintainer/music-dj-tools/pull/7574#discussion_r4411069465)
+and `budgets/HISTORY.md` for all three surfaces and the arithmetic.
+Later PR revisions (including merge6) and main rebaselines supersede these
+absolute figures. The later entries above and current base plus charges remain intact.

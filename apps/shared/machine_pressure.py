@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS. Deck-load timing rows in the browser's perf ring record what
 happened and never the conditions it happened under, and
-``(private path)`` is a list of numbers that cost the
+``private-path-redacted`` is a list of numbers that cost the
 program because of it: a waveform decode measured 0.73 s and 7.53 s in one
 evening on nothing but the machine's load average, a beatgrid lane whose whole
 runtime budget is documented as untested because it was taken at load average
@@ -28,7 +28,7 @@ scripts/build_engine_payload.py). ``available: false`` is for ``OSError`` or
 unreadable native tools, not for a missing checkout. ``ImportError`` remains
 the defensive path if the sampler module cannot load. It never reports zeros.
 An unmeasured condition that renders as a real reading is precisely the
-defect (private path) exists to forbid.
+defect private-path-redacted exists to forbid.
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ from typing import Any
 
 from apps.shared import process_family_rule
 from apps.shared.machine_pressure_signal import (
+    PRESSURE_CHURN_EARLY_WARNING,
     pressure_is_elevated,
 )
 from apps.shared.process_family_rule import (
@@ -69,7 +70,7 @@ named_child_role = process_family_rule.named_child_role
 
 _WEBKIT_FAMILY_ROLES = frozenset((*WEBKIT_ROLES.values(), "webkit-other"))
 
-# Locked signals ((private path) Pressure cluster, PERFMODE-05).
+# Locked signals (private-path-redacted Pressure cluster, PERFMODE-05).
 PRESSURE_CHURN_WEIGHT_SWAP = 10
 PRESSURE_CHURN_WINDOW_S = 1
 PRESSURE_SAMPLE_IDLE_MS = 1000
@@ -210,11 +211,18 @@ def _overlay_from_raw(
 ) -> dict[str, float | int | str]:
     overlay: dict[str, float | int | str] = {}
     kernel = valid_kernel_pressure_level(raw.get("kernel_memory_pressure_level"))
+    if current_vm_stat is not None:
+        overlay.update(_churn_overlay(prior_vm_stat, prior_vm_stat_at, now, current_vm_stat))
     if kernel is not None:
         overlay["kernel_memory_pressure_level"] = kernel
         overlay["band"] = pressure_band_for_level(kernel)
-    if current_vm_stat is not None:
-        overlay.update(_churn_overlay(prior_vm_stat, prior_vm_stat_at, now, current_vm_stat))
+        overlay["band_reason"] = "kernel"
+        # A fine kernel level can hide hard swapping; the locked churn early
+        # warning lifts the band to warning (never to critical).
+        churn = overlay.get("churn_score")
+        if kernel == 1 and isinstance(churn, (int, float)) and churn >= PRESSURE_CHURN_EARLY_WARNING:
+            overlay["band"] = "warning"
+            overlay["band_reason"] = "churn"
     return overlay
 
 

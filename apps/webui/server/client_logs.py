@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from apps.shared import private_files
+from apps.shared.age_retention import prune_daily_logs
 
 DEFAULT_LOG_DIR = Path.home() / ".local/share/music-dj-tools/webui"
 MAX_DAILY_LOG_BYTES = 10 * 1024 * 1024
@@ -46,4 +47,6 @@ def append_json_record(path: Path, record: dict[str, object]) -> bool:
         os.close(descriptor)
     if is_new_file:
         private_files.restrict_to_owner(path)
+        # A new daily file is the rotation: age out the old days (issue #14919).
+        prune_daily_logs(path.parent)
     return True

@@ -7,7 +7,7 @@ tags stripped for mp3, so a repaired, relinked or re-encoded track changes
 the identity even when its rekordbox row does not. This file pins the
 ID3-stripping logic itself, independent of the bundle builder, against
 synthetic mp3 bytes built the same way
-``(private path)`` (the reference
+``private-path-redacted`` (the reference
 implementation this reuses) constructs its ID3v2/ID3v1 envelope.
 
   - [if] the same audio payload is wrapped in two DIFFERENT tag sets [then]

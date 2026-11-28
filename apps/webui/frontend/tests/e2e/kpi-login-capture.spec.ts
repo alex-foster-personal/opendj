@@ -1,267 +1,28 @@
-import { test, type Locator, type Page, type Request } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
-import { kpiCaptureTimeoutS } from './kpi-capture-timeouts.mjs';
-
-const RESULT_PATH = process.env.KPI_CAPTURE_RESULT;
-const FRONTEND_ORIGIN = (
-	process.env.KPI_CAPTURE_FRONTEND ??
-	process.env.PERFORMANCE_E2E_BASE_URL ??
-	'http://127.0.0.1:5273'
-).replace(/\/$/, '');
-const TIMEOUT_S = kpiCaptureTimeoutS(process.env.KPI_CAPTURE_TIMEOUT_S);
-const LOGIN_SUBMIT_KEY = 'mdt.loginSubmitAt';
-const AUTH_ME_PATH = '/api/v1/auth/me';
-const CLIENT_EVENTS_PATH = '/api/v1/client-events';
-const AUTH_LOGIN_PATH = '/api/v1/auth/login';
-const GOOGLE_HOST_FRAGMENT = 'accounts.google.com';
-/** A click that really submitted produces this POST within a second or two. */
-const LOGIN_POST_WAIT_MS = 20_000;
-/** One retry is enough for the bauble race; more would mask a real fault. */
-const SIGN_IN_CLICK_ATTEMPTS = 2;
-/** Consent-screen affordances, by exact visible label. */
-const GOOGLE_PROCEED = /^(continue|allow|next|confirm)$/i;
-/** Chooser controls that are NOT an account row. `remove` is load-bearing:
- * the chooser carries a hidden "Yes, remove" dialog we must never click. */
-const GOOGLE_CHOOSER_NOISE = /use another account|remove|cancel|done|sign out|forgot/i;
-/** Google's own screens are not the KPI; cap the time spent on them. */
-const GOOGLE_DRIVE_MAX_MS = 45_000;
-const GOOGLE_DRIVE_MAX_ROUNDS = 8;
-
-interface CaptureResult {
-	ok: boolean;
-	span: Record<string, unknown> | null;
-	reason: string | null;
-}
-
-let resultWritten = false;
-
-function writeResult(result: CaptureResult): void {
-	if (!RESULT_PATH) {
-		throw new Error('KPI_CAPTURE_RESULT is required');
-	}
-	writeFileSync(RESULT_PATH, JSON.stringify(result), 'utf-8');
-	resultWritten = true;
-}
-
-function isLoginPerfSpan(body: Record<string, unknown> | null | undefined): boolean {
-	return body?.kind === 'perf-span' && body?.name === 'login-submit-to-library-usable';
-}
-
-/**
- * The page's own `Date.now()` at the moment it built the span, or null.
- *
- * `recordPerfSpan` writes `client_timestamp` as an ISO string from that
- * clock. Anything else -- absent, not a string, unparseable -- yields null,
- * and a null is treated as "cannot prove this span is ours".
- */
-function spanClientTimestampMs(body: Record<string, unknown>): number | null {
-	const raw = body.client_timestamp;
-	if (typeof raw !== 'string') return null;
-	const parsed = Date.parse(raw);
-	return Number.isFinite(parsed) ? parsed : null;
-}
-
-function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-// ----- budget ------------------------------------------------------------
-
-interface Budget {
-	/** Milliseconds left, floored at 0. Zero means the deadline has passed. */
-	remainingMs(): number;
-	expired(): boolean;
-	/**
-	 * A timeout to hand Playwright. Never 0, because Playwright reads 0 as
-	 * "no timeout" -- which is why callers must check `expired()` FIRST rather
-	 * than relying on a small number to fail fast for them.
-	 */
-	waitMs(): number;
-}
-
-/**
- * ONE deadline across every phase of the capture.
- *
- * The config's Playwright test timeout is this budget plus fixed headroom
- * (see kpi-capture-timeouts.mjs), so the spec always reaches its own withhold
- * path before the context is torn down. That only holds if no phase can run
- * PAST the deadline: an earlier version floored every remaining-time at
- * 1000ms, so each of a dozen waits could overrun by a second and a short
- * budget drifted well beyond what the operator asked for.
- */
-function makeBudget(totalMs: number): Budget {
-	const deadline = Date.now() + totalMs;
-	const remainingMs = (): number => Math.max(0, deadline - Date.now());
-	return {
-		remainingMs,
-		expired: () => remainingMs() === 0,
-		waitMs: () => Math.max(1, remainingMs())
-	};
-}
-
-/** Withhold naming the phase that ran out, so a short --timeout-s is legible. */
-function withholdExpired(phase: string): void {
-	writeResult({
-		ok: false,
-		span: null,
-		reason: `capture budget of ${TIMEOUT_S}s expired before ${phase}`
-	});
-}
-
-// ----- span collection ---------------------------------------------------
-
-interface SpanCollector {
-	take(): Record<string, unknown> | null;
-	/**
-	 * Accept only spans the page itself stamped at or after `gatePageMs`.
-	 *
-	 * Arming the listener early is what makes the span impossible to MISS;
-	 * this gate is what makes it impossible to attribute the WRONG one. A
-	 * restored session's own library load posts a span from the PREVIOUS
-	 * login, and the window between arming and the click is seconds long
-	 * (waitForSignInReady, the sign-out dance, clearing the mark). A stale
-	 * span scored as this run's KPI would be a wrong NUMBER, which is worse
-	 * than the UNKNOWN this capture exists to remove.
-	 *
-	 * The gate is the span's OWN `client_timestamp`, not the order in which
-	 * Playwright delivered it. Request events cross CDP asynchronously, so a
-	 * POST the page issued microseconds BEFORE the gate opened can still be
-	 * handed to this listener after it: a flag flipped in the driver is a
-	 * fact about the driver, never about the span. `recordPerfSpan` stamps
-	 * `client_timestamp` from the page's `Date.now()` at the moment it
-	 * builds the payload, and `gatePageMs` is read from that same clock
-	 * immediately before the click, so the comparison is total and
-	 * monotonic. A span with no usable stamp is REJECTED rather than
-	 * guessed at; withholding is the safe direction.
-	 */
-	openAtClick(gatePageMs: number): void;
-	/**
-	 * How many login spans were seen but refused as older than the gate.
-	 *
-	 * Nonzero means the telemetry lifecycle WORKED and the only spans on the
-	 * wire belonged to an earlier login, which is a different fault from
-	 * telemetry never firing. Reporting one as the other sends the next
-	 * reader to the wrong file.
-	 */
-	staleRejected(): number;
-}
-
-/**
- * Arm span collection BEFORE the click that can produce one.
- *
- * The span is posted the moment the library reaches first paint, which is
- * inside the post-login boot -- earlier than any code that runs after
- * `waitForURL` resolves. A one-shot `page.waitForRequest` registered after the
- * fact therefore misses a span that DID fire and reports missing-telemetry.
- * A page-level listener armed before the click cannot miss it: page events
- * survive navigation, including the round trip through Google.
- */
-function armLoginSpanCollector(page: Page): SpanCollector {
-	let captured: Record<string, unknown> | null = null;
-	let gatePageMs: number | null = null;
-	let staleRejected = 0;
-	page.on('request', (request: Request) => {
-		if (gatePageMs === null) return;
-		if (request.method() !== 'POST') return;
-		if (!request.url().includes(CLIENT_EVENTS_PATH)) return;
-		let body: Record<string, unknown>;
-		try {
-			body = request.postDataJSON() as Record<string, unknown>;
-		} catch {
-			return;
-		}
-		if (!isLoginPerfSpan(body)) return;
-		const stampedAt = spanClientTimestampMs(body);
-		if (stampedAt === null || stampedAt < gatePageMs) {
-			staleRejected += 1;
-			return;
-		}
-		captured = body;
-	});
-	return {
-		take: () => captured,
-		staleRejected: () => staleRejected,
-		openAtClick: (openedAtPageMs: number) => {
-			captured = null;
-			staleRejected = 0;
-			gatePageMs = openedAtPageMs;
-		}
-	};
-}
-
-async function waitForCollectedSpan(
-	page: Page,
-	collector: SpanCollector,
-	budget: Budget
-): Promise<Record<string, unknown> | null> {
-	for (;;) {
-		const span = collector.take();
-		if (span !== null) return span;
-		if (page.isClosed()) return null;
-		if (budget.expired()) return null;
-		await sleep(Math.min(100, budget.waitMs()));
-	}
-}
-
-// ----- navigation evidence -----------------------------------------------
-
-interface NavigationLog {
-	/** A main-frame navigation to an origin OTHER than the SPA's. */
-	reachedOffOrigin(): boolean;
-	lastOffOrigin(): string | null;
-}
-
-/**
- * Record every main-frame navigation from arming onward.
- *
- * Same discipline as the login POST below, one hop later: waiting for the SPA
- * URL to come BACK cannot prove the page ever left, because the predicate is
- * already satisfied by the URL the page is sitting on. A discarded
- * `waitForURL(google)` left that hole open -- a login POST whose client-side
- * redirect never fired fell straight through to the span wait and was
- * misreported as restored-session or missing-telemetry. An OFF-ORIGIN hop is
- * the positive evidence; "some navigation happened" is not, because a reload
- * or an in-app navigation would satisfy it while the page never left.
- */
-function armNavigationLog(page: Page): NavigationLog {
-	const seen: string[] = [];
-	page.on('framenavigated', (frame) => {
-		if (frame !== page.mainFrame()) return;
-		seen.push(frame.url());
-	});
-	const offOrigin = (): string[] =>
-		seen.filter((raw) => {
-			try {
-				return new URL(raw).origin !== FRONTEND_ORIGIN;
-			} catch {
-				return false;
-			}
-		});
-	return {
-		reachedOffOrigin: () => offOrigin().length > 0,
-		lastOffOrigin: () => offOrigin().at(-1) ?? null
-	};
-}
-
-/** Wait for the post-login redirect to actually leave the SPA. */
-async function waitForRedirectAway(
-	navLog: NavigationLog,
-	page: Page,
-	budget: Budget,
-	windowMs: number
-): Promise<boolean> {
-	const deadline = Date.now() + windowMs;
-	for (;;) {
-		// Only an off-origin hop counts. Every sign-in goes through Google's
-		// authorize endpoint even when consent is already granted and Google
-		// bounces straight back, so nothing legitimate is lost by refusing to
-		// accept a navigation that stayed on the SPA.
-		if (navLog.reachedOffOrigin()) return true;
-		if (page.isClosed()) return false;
-		if (budget.expired() || Date.now() >= deadline) return false;
-		await sleep(100);
-	}
-}
+import { test, type Page } from '@playwright/test';
+import {
+	AUTH_LOGIN_PATH,
+	AUTH_ME_PATH,
+	FRONTEND_ORIGIN,
+	isResultWritten,
+	LOGIN_POST_WAIT_MS,
+	LOGIN_SUBMIT_KEY,
+	RESULT_PATH,
+	sleep,
+	SIGN_IN_CLICK_ATTEMPTS,
+	TIMEOUT_S,
+	writeResult
+} from './kpi-login-capture-helpers';
+import { driveGoogleInterstitials } from './support/kpi-login-google';
+import {
+	armLoginSpanCollector,
+	armNavigationLog,
+	makeBudget,
+	type SpanCollector,
+	waitForCollectedSpan,
+	waitForRedirectAway,
+	withholdExpired,
+	type Budget
+} from './support/kpi-login-spans';
 
 // ----- sign-in ------------------------------------------------------------
 
@@ -312,96 +73,6 @@ async function waitForSignInReady(page: Page, budget: Budget) {
 		{ timeout: budget.waitMs() }
 	);
 	return signInButton;
-}
-
-// ----- Google interstitials ----------------------------------------------
-
-interface GoogleClickOutcome {
-	clicked: boolean;
-	/** Set when a control was FOUND but its click failed; null otherwise. */
-	error: string | null;
-}
-
-/** Click `locator`, distinguishing "did not click" from "was not there". */
-async function clickGoogleControl(locator: Locator, label: string): Promise<GoogleClickOutcome> {
-	try {
-		await locator.click({ timeout: 5_000 });
-		return { clicked: true, error: null };
-	} catch (exc) {
-		const detail = exc instanceof Error ? exc.message.split('\n')[0] : String(exc);
-		return { clicked: false, error: `${label}: ${detail}` };
-	}
-}
-
-/**
- * Click through Google's account chooser and consent screen.
- *
- * `build_authorization_url` sends `prompt=consent` (apps/webui/server/auth.py),
- * which makes Google park on the chooser and then the consent screen on EVERY
- * sign-in, live session or not. So replaying a pre-consented storageState --
- * the only way this capture can run unattended -- stalls on a screen that
- * needs a click, and the capture withheld with "stuck on Google" while the
- * session was in fact perfectly valid.
- *
- * Driving these clicks does not touch the scored number: the KPI is
- * `pre_navigate_ms + post_navigate_ms`, which excludes Google by construction.
- */
-async function clickOneGoogleAffordance(page: Page): Promise<GoogleClickOutcome> {
-	const proceed = page.getByRole('button', { name: GOOGLE_PROCEED });
-	const proceedCount = await proceed.count().catch(() => 0);
-	for (let index = 0; index < proceedCount; index += 1) {
-		const button = proceed.nth(index);
-		if (!(await button.isVisible().catch(() => false))) continue;
-		return clickGoogleControl(button, 'consent button');
-	}
-	// An account row is the one control carrying an email address; matching on
-	// that rather than on a name keeps a real identity out of this repository.
-	const rows = page.locator('[role="link"], [role="button"], li');
-	const rowCount = Math.min(await rows.count().catch(() => 0), 40);
-	for (let index = 0; index < rowCount; index += 1) {
-		const row = rows.nth(index);
-		if (!(await row.isVisible().catch(() => false))) continue;
-		const text = (await row.innerText().catch(() => '')).trim();
-		if (text === '' || !text.includes('@')) continue;
-		if (GOOGLE_CHOOSER_NOISE.test(text)) continue;
-		return clickGoogleControl(row, 'account row');
-	}
-	return { clicked: false, error: null };
-}
-
-/**
- * Returns the last FAILED click, if any, so the caller can name the real
- * cause instead of the generic "stuck on Google" it would otherwise reach.
- * A click that did not happen is never counted as a round of progress: a
- * blocked or detached control would otherwise burn the round budget while
- * looking like forward motion.
- */
-async function driveGoogleInterstitials(page: Page, budget: Budget): Promise<string | null> {
-	const deadline = Date.now() + Math.min(budget.remainingMs(), GOOGLE_DRIVE_MAX_MS);
-	let lastError: string | null = null;
-	for (let round = 0; round < GOOGLE_DRIVE_MAX_ROUNDS; round += 1) {
-		if (page.isClosed()) return lastError;
-		if (budget.expired() || Date.now() >= deadline) return lastError;
-		if (!page.url().includes(GOOGLE_HOST_FRAGMENT)) return null;
-		await page
-			.waitForLoadState('domcontentloaded', { timeout: Math.min(10_000, budget.waitMs()) })
-			.catch(() => null);
-		const outcome = await clickOneGoogleAffordance(page);
-		if (outcome.error !== null) lastError = outcome.error;
-		if (!outcome.clicked) {
-			round -= 1;
-			if (outcome.error === null) {
-				// Nothing actionable on screen yet; wait for it to render.
-				await sleep(1_000);
-				continue;
-			}
-			// A control was there and refused the click. Retrying the same
-			// control cannot help, so stop and let the caller report it.
-			return lastError;
-		}
-		await sleep(1_500);
-	}
-	return lastError;
 }
 
 // ----- submit marks -------------------------------------------------------
@@ -553,6 +224,7 @@ test('capture S13 login submit-to-library-usable span', async ({ page }) => {
 	}
 	const budget = makeBudget(TIMEOUT_S * 1000);
 	try {
+		// Arm span collection BEFORE the click that can produce one (see armLoginSpanCollector).
 		const collector = armLoginSpanCollector(page);
 
 		const authSettled = waitForAuthSettled(page, budget);
@@ -693,7 +365,7 @@ test('capture S13 login submit-to-library-usable span', async ({ page }) => {
 		// a closed context -- and an unwritten KPI_CAPTURE_RESULT would leave
 		// capture_s13.py guessing from an exit code. The contract is that a
 		// capture that cannot measure still says WHY, so say why here too.
-		if (!resultWritten) {
+		if (!isResultWritten()) {
 			const detail = exc instanceof Error ? exc.message.split('\n')[0] : String(exc);
 			writeResult({ ok: false, span: null, reason: `capture aborted before a verdict: ${detail}` });
 		}

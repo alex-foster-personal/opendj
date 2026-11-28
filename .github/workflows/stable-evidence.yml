@@ -1,7 +1,7 @@
 name: Stable evidence
 
 # OPS-18. Merge-append each completed CI / Full CI / E2E / macOS Packaging
-# run's conclusion onto (private path)/<head_sha>.json on the runner.
+# run's conclusion onto private-path-redacted/<head_sha>.json on the runner.
 #
 # One scheduled pass, not one job per completion (RUN-COUNT round 2, issue
 # #2196). The Actions queue is per job: a workflow_run job that fired on every
@@ -15,14 +15,14 @@ name: Stable evidence
 # is one cadence of delay on the evidence file; release.sh gates on that file
 # from a human's terminal, and workflow_dispatch below is the catch-up before
 # a release. Rejected alternatives and the measurement are in
-# (private path).
+# private-path-redacted.
 #
 # The pass runs this branch's code against run METADATA only; it never
 # executes a recorded sha (it may be an untrusted PR).
 
 on:
   schedule:
-    # Hourly at :07 (RUN-COUNT round 6, (private path)).
+    # Hourly at :07 (RUN-COUNT round 6, private-path-redacted).
     # A release that cannot wait runs `gh workflow run stable-evidence.yml` first.
     - cron: "7 * * * *"
     # Daily reconcile pass: the plain pass plus every re-run of a run created up to

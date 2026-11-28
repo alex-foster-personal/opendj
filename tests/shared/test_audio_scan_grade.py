@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import IO, cast
 
 import numpy as np
 import pytest
@@ -288,8 +289,10 @@ def test_a_stalled_decode_is_killed_at_the_deadline(tmp_path: Path, monkeypatch:
     fifo = tmp_path / "stalled.wav"
     os.mkfifo(fifo)  # nothing ever writes, so ffmpeg blocks opening it
     monkeypatch.setattr(audio_scan, "DECODE_TIMEOUT_S", 1.0)
+    started = time.monotonic()
     with pytest.raises(ScanError, match="no progress"):
         audio_scan._decode(fifo, 2, False, audio_scan._Fold(2, THRESHOLDS))
+    assert time.monotonic() - started < 5, "a stalled decoder was not reaped promptly"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX FIFO")
@@ -468,7 +471,166 @@ def test_clipping_runs_are_counted_per_signed_channel() -> None:
     block[30:33, 1] = -1.0  # a real negative flat top on the right channel
     fold2 = audio_scan._Fold(2, THRESHOLDS)
     fold2.feed(block, None)
-    assert fold2.clipping(44100)[0] == 1
+    assert fold2.clipping(44100) == (1, round(3 / 44100 * 1000, 3))
+
+
+def test_stereo_clipping_deduplicates_only_identical_signed_intervals() -> None:
+    """Same physical stereo runs count once; distinct intervals still count."""
+    single = audio_scan._Fold(2, THRESHOLDS)
+    one_channel = np.zeros((8, 2))
+    one_channel[2:5, 0] = 1.0
+    single.feed(one_channel, None)
+    assert single.clipping(44100) == (1, round(3 / 44100 * 1000, 3))
+
+    fold = audio_scan._Fold(2, THRESHOLDS)
+    first = np.zeros((4, 2))
+    first[2:4, 0] = 1.0
+    first[2:4, 1] = -1.0
+    second = np.zeros((4, 2))
+    second[0:2, 0] = 1.0  # completes the shared run at frames 2-5
+    second[0:2, 1] = -1.0
+    fold.feed(first, None)
+    fold.feed(second, None)
+    fold.feed(np.zeros((1, 2)), None)  # closes the shared run in a later chunk
+    assert fold.clipping(44100) == (1, round(4 / 44100 * 1000, 3))
+    assert fold.clipping(44100) == (1, round(4 / 44100 * 1000, 3))
+
+    distinct = audio_scan._Fold(2, THRESHOLDS)
+    block = np.zeros((24, 2))
+    block[3:6, 0] = 1.0
+    block[5:8, 1] = -1.0  # overlaps, but its inclusive interval differs
+    block[15:19, 0] = 1.0
+    distinct.feed(block, None)
+    assert distinct.clipping(44100) == (3, round(4 / 44100 * 1000, 3))
+
+
+def test_stereo_clipping_deduplicates_an_open_interval_at_eof() -> None:
+    fold = audio_scan._Fold(2, THRESHOLDS)
+    first = np.zeros((8, 2))
+    first[-1, 0] = 1.0
+    first[-1, 1] = -1.0
+    second = np.zeros((4, 2))
+    second[:, 0] = 1.0
+    second[:, 1] = -1.0
+    fold.feed(first, None)
+    fold.feed(second, None)
+    assert fold.clipping(44100) == (1, round(5 / 44100 * 1000, 3))
+
+
+def test_stereo_clipping_counts_equal_shared_intervals_at_each_time() -> None:
+    fold = audio_scan._Fold(2, THRESHOLDS)
+    block = np.zeros((20, 2))
+    block[2:5, 0] = 1.0
+    block[2:5, 1] = -1.0
+    block[11:14, 0] = 1.0
+    block[11:14, 1] = -1.0
+    fold.feed(block, None)
+    assert fold.clipping(44100) == (2, round(3 / 44100 * 1000, 3))
+    assert fold.clipping(44100) == (2, round(3 / 44100 * 1000, 3))
+
+
+def test_grouped_clipping_state_is_bounded_across_frequent_closures() -> None:
+    fold = audio_scan._Fold(2, THRESHOLDS)
+    state_shape = (
+        fold.clip_closed.shape,
+        fold.clip_longest.shape,
+        tuple(array.shape for clips in fold.clips for array in (clips.open_len, clips.open_end)),
+        tuple(len(events) for clips in fold.clips for events in clips.closed_events),
+    )
+    for _ in range(50):
+        block = np.zeros((4, 2))
+        block[:3, 0] = 1.0
+        block[:3, 1] = -1.0
+        fold.feed(block, None)
+        assert all(not events for clips in fold.clips for events in clips.closed_events)
+    assert (
+        fold.clip_closed.shape,
+        fold.clip_longest.shape,
+        tuple(array.shape for clips in fold.clips for array in (clips.open_len, clips.open_end)),
+        tuple(len(events) for clips in fold.clips for events in clips.closed_events),
+    ) == state_shape
+    assert fold.clipping(44100)[0] == 50
+
+
+def test_scan_algorithm_is_part_of_the_rule_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = rule_version()
+    monkeypatch.setattr(audio_scan, "SCAN_ALGORITHM", "audio-scan-test")
+    assert rule_version() != base
+
+
+class _WatchdogClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.watchdog_polls = 0
+        self.two_polls = threading.Event()
+
+    def monotonic(self) -> float:
+        if threading.current_thread().name == "audio-scan-stall":
+            self.watchdog_polls += 1
+            if self.watchdog_polls >= 2:
+                self.two_polls.set()
+        return self.now
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(time, name)
+
+
+class _DelegatingStdout:
+    def __init__(self, stream: IO[bytes], clock: _WatchdogClock, deadline_s: float) -> None:
+        self.stream = stream
+        self.clock = clock
+        self.deadline_s = deadline_s
+        self.reads = 0
+
+    def read(self, size: int) -> bytes:
+        if self.reads:
+            self.clock.now += self.deadline_s * 0.6
+            assert self.clock.two_polls.wait(2), "watchdog did not complete two bounded polls"
+        self.reads += 1
+        return self.stream.read(size)
+
+    def close(self) -> None:
+        self.stream.close()
+
+
+class _DelegatingProcess:
+    def __init__(self, process: subprocess.Popen[bytes], clock: _WatchdogClock, deadline_s: float) -> None:
+        self.process = process
+        self.stdout = _DelegatingStdout(cast(IO[bytes], process.stdout), clock, deadline_s)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.process, name)
+
+
+@pytest.mark.requires_ffmpeg
+def test_decode_watchdog_resets_after_completed_fold(media: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A slow fold refreshes inactivity even when the next read is delayed."""
+    deadline_s = 0.3
+    clock = _WatchdogClock()
+    real_spawn = audio_scan._spawn
+    processes: list[_DelegatingProcess] = []
+
+    def spawn(argv: list[str], stderr: IO[bytes]) -> _DelegatingProcess:
+        process = _DelegatingProcess(real_spawn(argv, stderr), clock, deadline_s)
+        processes.append(process)
+        return process
+
+    real_feed = audio_scan._Fold.feed
+
+    def feed(self, block: np.ndarray, raw: np.ndarray | None) -> None:
+        real_feed(self, block, raw)
+        clock.now += deadline_s * 0.6
+
+    monkeypatch.setattr(audio_scan, "time", clock)
+    monkeypatch.setattr(audio_scan, "DECODE_TIMEOUT_S", deadline_s)
+    monkeypatch.setattr(audio_scan, "CHUNK_SECONDS", 0.05)
+    monkeypatch.setattr(audio_scan, "_spawn", spawn)
+    monkeypatch.setattr(audio_scan._Fold, "feed", feed)
+    fold = audio_scan._Fold(2, THRESHOLDS)
+    audio_scan._decode(media["clean.flac"], 2, False, fold)
+    assert fold.frames > 0
+    assert clock.watchdog_polls >= 2
+    assert len(processes) == 1 and processes[0].poll() == 0
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX FIFO")

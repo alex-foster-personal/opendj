@@ -1,5 +1,5 @@
 // requirement: PARITY-13833
-// [if] right Option does not toggle the large library, or left Option / typing triggers it [then] the library hotkey misfires, [else stop].
+// [if] Shift+right Option does not toggle the large library, or a lone right Option (the Set notes tap, SETNOTE-17115), left Option or typing triggers it [then] the library hotkey misfires, [else stop].
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -11,19 +11,24 @@ const ev = (over = {}) => ({
 	code: 'AltRight',
 	metaKey: false,
 	ctrlKey: false,
-	shiftKey: false,
+	shiftKey: true,
 	target: null,
 	...over
 });
 
-test('AltRight alone toggles; AltLeft and chords do not', () => {
+test('Shift+AltRight toggles; a lone AltRight, AltLeft and other chords do not', () => {
 	assert.equal(H.isLargeLibraryHotkey(ev()), true);
+	assert.equal(
+		H.isLargeLibraryHotkey(ev({ shiftKey: false })),
+		false,
+		'a lone right Option is the Set notes tap (SETNOTE-17115)'
+	);
 	assert.equal(H.isLargeLibraryHotkey(ev({ code: 'AltLeft' })), false);
 	assert.equal(H.isLargeLibraryHotkey(ev({ metaKey: true })), false);
 	assert.equal(H.isLargeLibraryHotkey(ev({ repeat: true })), false);
 });
 
-test('AltRight inside an input does nothing', () => {
+test('Shift+AltRight inside an input does nothing', () => {
 	const input = {
 		tagName: 'INPUT',
 		type: 'text',

@@ -18,7 +18,7 @@ from apps.autodj.profile import (
     profile_from_payloads,
     resolve_key_at_bar,
 )
-from apps.autodj.sections import own_label, phrase_label, pssi_label
+from apps.autodj.sections import MIK_ENERGY_SOURCE, own_label, phrase_label, pssi_label
 from apps.autodj.windows import USER_CUE_SCORE, _in_position_prior, mix_windows, window_at
 from tests.autodj.fixtures import CHORUS, DOWN, INTRO, OUTRO, UP, anlz_payload, profile, track_row
 
@@ -146,11 +146,11 @@ _GOLDEN_WITHOUT_MID_HIGH: dict[str, str] = {
     "trk-a": "6832985b9ac258511784a97c62c537722ee34fce14f86695b56972ed8c30c001",
     "trk-b": "d46d5e9f9ed93a2cfb87da31ab866040634ff17550cd4ab5624af770861d33e0",
     "trk-a-no-vocals": "362e1625e88e9cebebc009115875b93629ed343289c8deb444bad71b1c34e4ae",
-    "mono": "451851e330bd511dd61ec4a1459c9339c202e28433025eec8d1c9a32914d253b",
-    "absent": "36eae0f865f7b795bc6234258154cd4909dcdc5b236226c6ca6f302d07961dd9",
+    "mono": "73cd9b9bb0be89d733b35344f089ead80d5905c71de789f007f2677315e1aa30",
+    "absent": "99897269f16ecd06e686fc4a8d0395315348f49323e8cb3e3672a1f1f4ef7531",
 }
 _TRK_A_SUMMARY_DIGEST = "4364c044b3f99574c3f5566daed1250b4d2dbf6cc48fa58b087ca8915b01c4c4"
-_TRANSAI_REQ = "TRANSAI-10505"
+_AUTODJ_MID_HIGH_REQ = "AUTODJ-14984"
 _BITTNER_PRIOR_REQ = "AUTODJ-11849"
 
 
@@ -174,7 +174,7 @@ def _profile_digest_without_new_bands(p) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-@pytest.mark.requirement(_TRANSAI_REQ)
+@pytest.mark.requirement(_AUTODJ_MID_HIGH_REQ)
 def test_profile_carries_mid_and_high_per_bar() -> None:
     """[if] the waveform has three bands [then] bar_mid and bar_high are per-bar 0..1 series, [else stop]."""
     track = profile("trk-a")
@@ -204,7 +204,7 @@ def test_mid_and_high_use_their_own_peak() -> None:
     assert adjusted.bar_mid == baseline.bar_mid
 
 
-@pytest.mark.requirement(_TRANSAI_REQ)
+@pytest.mark.requirement(_AUTODJ_MID_HIGH_REQ)
 def test_mono_and_absent_waveforms_leave_mid_and_high_unknown() -> None:
     """[if] the waveform is mono or absent [then] bar_mid and bar_high are None, [else stop]."""
     anlz = anlz_payload("trk-a")
@@ -218,6 +218,7 @@ def test_mono_and_absent_waveforms_leave_mid_and_high_unknown() -> None:
     assert mono_track.bar_mid is None
     assert mono_track.bar_high is None
     assert mono_track.bar_energy is not None
+    assert "mid and high per bar are unknown" in " ".join(mono_track.notes)
     absent = dict(anlz)
     absent["waveform"] = {}
     absent_track = profile_from_payloads(absent, track_row("trk-a"))
@@ -225,9 +226,10 @@ def test_mono_and_absent_waveforms_leave_mid_and_high_unknown() -> None:
     assert absent_track.bar_bass is None
     assert absent_track.bar_mid is None
     assert absent_track.bar_high is None
+    assert "mid and high per bar are unknown" in " ".join(absent_track.notes)
 
 
-@pytest.mark.requirement(_TRANSAI_REQ)
+@pytest.mark.requirement(_AUTODJ_MID_HIGH_REQ)
 @pytest.mark.parametrize(
     ("case", "builder"),
     [
@@ -551,6 +553,64 @@ def _mik_anlz(
     anlz["energy_level"] = level
     anlz["energy_segments"] = segments
     return anlz
+
+
+_BAR_S_128 = 4 * 60.0 / 128.0
+_FALLBACK_MIK_LEVELS = [(1, 5), (33, 8), (65, 6), (97, 6)]
+
+
+def _fallback_anlz(stable_id: str, *, phrases: bool, mik: bool) -> dict:
+    """Default 128-bar fixture, optionally stripped of phrases and optionally carrying MIK segments."""
+    anlz = anlz_payload(stable_id)
+    if not phrases:
+        anlz["phrases"] = []
+        anlz["phrases_source"] = "none"
+    if mik:
+        ends = [bar for bar, _ in _FALLBACK_MIK_LEVELS[1:]] + [129]
+        anlz["energy_source"] = "mik"
+        anlz["energy_level"] = _FALLBACK_MIK_LEVELS[0][1]
+        anlz["energy_segments"] = [
+            {"start_s": (bar - 1) * _BAR_S_128, "end_s": (end - 1) * _BAR_S_128, "level": level, "source": "mik"}
+            for (bar, level), end in zip(_FALLBACK_MIK_LEVELS, ends, strict=True)
+        ]
+    return anlz
+
+
+@pytest.mark.requirement("TRANSAI-14224")
+@pytest.mark.parametrize(("phrases", "mik"), [(True, True), (False, True), (False, False)])
+def test_mik_boundaries_are_sections_only_when_phrases_are_absent(phrases: bool, mik: bool) -> None:
+    """[if] phrases exist [then] MIK never replaces them; [if] only MIK [then] it is the fallback, [else stop].
+
+    [if] neither phrases nor MIK [then] windows fall back to the bar grid, [else stop].
+    """
+    stable_id = "mik-fallback"
+    track = profile_from_payloads(_fallback_anlz(stable_id, phrases=phrases, mik=mik), track_row(stable_id))
+    if phrases and mik:
+        assert track.mik_boundaries, "MIK must be supplied, or this case passes vacuously"
+        assert track.sections_source == "rekordbox"
+        no_mik = profile_from_payloads(_fallback_anlz(stable_id, phrases=True, mik=False), track_row(stable_id))
+        assert track.sections == no_mik.sections
+        assert all(not section.label.startswith("energy_") for section in track.sections)
+        assert all(not window.label.startswith("energy_") for window in mix_windows(track, "out", limit=50))
+    elif mik:
+        assert track.sections_source == MIK_ENERGY_SOURCE
+        assert [(s.label, s.start_bar) for s in track.sections] == [
+            ("energy_up", 33),
+            ("energy_down", 65),
+            ("energy_flat", 97),
+        ]
+        labels = {section.label for section in track.sections} | {"unknown"}
+        windows = mix_windows(track, "out")
+        assert windows and all(window.label in labels for window in windows)
+    elif not phrases and not mik:
+        assert track.mik_boundaries == ()
+        assert track.mik_bar_level is None
+        assert track.sections == ()
+        assert track.sections_source == "none"
+        (out,) = mix_windows(track, "out")
+        assert out.label == "unknown" and (out.start_bar - 1) % 8 == 0
+        (in_,) = mix_windows(track, "in")
+        assert in_.start_bar == 1
 
 
 _TRANSAI_MIK_REQ = "TRANSAI-10662"

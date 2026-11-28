@@ -1,6 +1,6 @@
 """Dedicated future live-stems scheduling boundary (issue #12448, PERFBATCH-06).
 
-Implements the worker separation in (private path), CPU budget.
+Implements the worker separation in private-path-redacted, CPU budget.
 No inference, model loading, audio context, transport or batch-worker dependency.
 The injected inference implementation is trusted to honor its declared role.
 Thread isolation alone proves no CPU, GIL, XRUN or audible-latency budget.

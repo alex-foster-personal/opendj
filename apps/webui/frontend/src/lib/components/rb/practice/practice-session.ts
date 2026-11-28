@@ -6,11 +6,18 @@
  * performance mount first so a retiring page's teardown sees a newer owner.
  *
  * Requirements (mini-PRD):
+ *   ✔︎ Practice browse/load (PRACTICE-15080): /practice/<device> mounts BrowserPanel so
+ *     browse_encoder and browse_load use the same BrowseAdapter as /performance
+ *     (browser-midi-selection.ts); until the panel mounts, action-glue keeps the
+ *     existing track-browser-not-ready toast.
  *   ✔︎ installPracticeSession starts a command session and returns its uninstall.
  *     [if] a fader move on /practice is refused for want of a command session [then] ⛔️
  *     [if] uninstall leaves the session active after the route unmounts [then] ⛔️
  *     [if] leaving /practice leaves the engine it took over playing [then] ⛔️
  *     [if] leaving /practice for /performance disposes the engine the new mount owns [then] ⛔️
+ *     [if] the user leaves /practice after a rust engine claim [then] the claim is released [⛔️ if held]
+ *     [if] practice-session is destroyed mid-claim [then] rust teardown still runs [⛔️ if client open]
+ *     [if] the rust claim failed [then] rust teardown is a no-op and does not throw [⛔️ if leave crashes]
  *   ✔︎ Drill hardware hits (#10251): a real-controller press from the drilled device that
  *     resolves by panel wire to a control feeds onPress; read-only, sends no MIDI, and the
  *     engine is reached only by dynamic import.
@@ -18,29 +25,77 @@
  *     [if] one knob twist counts as more than one press [then] ⛔️
  */
 
+import { engine } from '$lib/rb/audio-engine.svelte';
+import { createGigExitPlan } from '$lib/rb/gig-carry';
+import { leavePracticeForLightPlayer } from '$lib/rb/gig-engine-park';
+import { handOverMasterToLightPlayer, readEngineCarryDeck } from '$lib/rb/gig-light-handover';
 import { noteGigRuntimeMounted } from '$lib/rb/library-mode-runtime';
 import {
 	claimPerformanceMount,
 	currentPerformanceMount,
-	installPerformanceBrowserIpc
+	installPerformanceBrowserIpc,
+	pushToast
 } from '$lib/rb/performance-ipc.svelte';
 import { createPerformanceRouteTeardown } from '$lib/rb/performance-route-teardown';
 import { controlIdForWire, type PanelLayout } from './practice-bindings';
 
 import type { DeviceMap, MidiInputMessage } from '$lib/rb/midi/midi-types';
 
-export function installPracticeSession(): () => void {
+function _reportCarryError(message: string): void {
+	console.error(message);
+	pushToast(message, 'error');
+}
+
+/** `readExitDestination` is where the route is going (null: unknown or a window
+ * close); Library and Player take Practice's playing track (PRACTICE-16545). */
+export function installPracticeSession(
+	readExitDestination: () => string | null = () => null
+): () => void {
 	// A fresh gig generation, or releaseGigRuntime skips the dispose of a second practice visit.
 	noteGigRuntimeMounted();
 	const mountGeneration = claimPerformanceMount();
 	const beginTeardown = createPerformanceRouteTeardown();
 	const uninstallIpc = installPerformanceBrowserIpc();
+	let rustEngineClaim: import('$lib/audio-engine/rust-mode.svelte').PracticeRustEngineClaim | null =
+		null;
+	void import('$lib/audio-engine/rust-mode.svelte').then((mode) => {
+		rustEngineClaim = mode.beginRustEngineClaimForPractice();
+	});
+	const releaseRustEngineClaim = (): void => {
+		void (async () => {
+			try {
+				const claim = rustEngineClaim;
+				if (claim === null) return;
+				await claim.ready;
+				claim.release();
+			} catch {
+				// A failed claim leaves nothing connected; leaving must not throw.
+			}
+		})();
+	};
 	return () => {
 		try {
 			uninstallIpc();
 		} finally {
 			// A /performance remount owns the engine now: leave it playing.
-			if (currentPerformanceMount() === mountGeneration) void beginTeardown();
+			const teardown = (): void => {
+				if (currentPerformanceMount() !== mountGeneration) return;
+				void beginTeardown();
+				releaseRustEngineClaim();
+			};
+			if (currentPerformanceMount() === mountGeneration) {
+				const plan = createGigExitPlan(
+					{
+						read: readEngineCarryDeck,
+						pause: (deck) => engine.pause(deck),
+						reportError: _reportCarryError,
+						handOver: handOverMasterToLightPlayer
+					},
+					teardown,
+					0
+				);
+				if (!leavePracticeForLightPlayer(readExitDestination(), plan)) teardown();
+			}
 		}
 	};
 }

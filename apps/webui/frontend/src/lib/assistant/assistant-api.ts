@@ -52,6 +52,10 @@ export type AssistantCode = (typeof ASSISTANT_CODES)[number];
 export interface AssistantStatus {
 	/** False when the engine has no API key. There is no partial state. */
 	configured: boolean;
+	/** The provider's cost of the last OJ message on this engine, USD; null before one or when unknown. */
+	last_turn_cost_usd?: number | null;
+	/** How many model calls that message made. */
+	last_turn_calls?: number | null;
 	/** The OpenRouter slug that would answer, e.g. `google/gemini-3.7-flash`. */
 	model: string;
 	/** Who answers: the user's own key or the Open DJ gateway; null when not configured. */
@@ -115,6 +119,77 @@ export async function getAssistantStatus(signal?: AbortSignal): Promise<Assistan
 	});
 	if (!response.ok) throw await assistantRefusal(response);
 	return (await response.json()) as AssistantStatus;
+}
+
+//----- approval modes (the panel's Approvals button)
+
+export const ASSISTANT_APPROVAL_MODES_PATH = '/api/v1/assistant/approval-modes';
+
+export interface ApprovalGroup {
+	id: string;
+	label: string;
+	preapproved: boolean;
+}
+
+export interface ApprovalModes {
+	groups: ApprovalGroup[];
+	/** Every group ticked, stored so groups a later update adds are ticked too. */
+	all: boolean;
+	always_asks: { tool: string; why: string }[];
+	path: string;
+}
+
+export async function getApprovalModes(signal?: AbortSignal): Promise<ApprovalModes> {
+	const response = await fetch(`${API_BASE}${ASSISTANT_APPROVAL_MODES_PATH}`, {
+		signal: signal ?? null
+	});
+	if (!response.ok) throw await assistantRefusal(response);
+	return (await response.json()) as ApprovalModes;
+}
+
+/** Replace the ticked groups on this machine; answers the stored state. */
+export async function putApprovalModes(preapproved: string[]): Promise<ApprovalModes> {
+	const response = await fetch(`${API_BASE}${ASSISTANT_APPROVAL_MODES_PATH}`, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ preapproved })
+	});
+	if (!response.ok) throw await assistantRefusal(response);
+	return (await response.json()) as ApprovalModes;
+}
+
+//----- model choice (the panel's Model menu, OJ backlog B8)
+
+export const ASSISTANT_MODEL_PATH = '/api/v1/assistant/model';
+
+export interface ModelChoice {
+	id: string;
+	label: string;
+	note: string;
+}
+
+export interface ModelState {
+	/** The model that answers: the env override when set, else the stored choice. */
+	model: string;
+	choices: ModelChoice[];
+	env_override?: string | null;
+}
+
+export async function getModelChoice(signal?: AbortSignal): Promise<ModelState> {
+	const response = await fetch(`${API_BASE}${ASSISTANT_MODEL_PATH}`, { signal: signal ?? null });
+	if (!response.ok) throw await assistantRefusal(response);
+	return (await response.json()) as ModelState;
+}
+
+/** Choose one of the listed models for the next message; answers the stored state. */
+export async function putModelChoice(model: string): Promise<ModelState> {
+	const response = await fetch(`${API_BASE}${ASSISTANT_MODEL_PATH}`, {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ model })
+	});
+	if (!response.ok) throw await assistantRefusal(response);
+	return (await response.json()) as ModelState;
 }
 
 /** Whether `text` would run as an instant command: the engine's own rules, no model or key. */

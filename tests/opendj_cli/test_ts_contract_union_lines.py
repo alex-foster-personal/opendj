@@ -86,3 +86,25 @@ def test_a_comment_with_a_semicolon_is_dropped_but_a_url_literal_survives(tmp_pa
     )
     [member] = ts_contract._union_lines(source, ts_contract._COMMAND_UNION)
     assert member == "| { type: 'open'; href: 'https://example.com/a'; suppressToast?: boolean };"
+
+
+def test_a_block_comment_in_front_of_a_field_keeps_the_field(tmp_path: Path) -> None:
+    """[if] a wrapped member puts a `/** ... */` doc comment in front of a field [then] the
+    field is still read as a field the wire validator accepts, [else stop].
+
+    sampler_slot_update's `vector` was dropped this way, so the bus parity test said the
+    page would refuse a field it actually accepts."""
+    source = tmp_path / "ipc.ts"
+    source.write_text(
+        "export type PerformanceCommand =\n"
+        "\t| {\n"
+        "\t\t\ttype: 'slot';\n"
+        "\t\t\tname?: string;\n"
+        "\t\t\t/** a whole vector saves it, null clears it (the route validates it) */\n"
+        "\t\t\tvector?: Vector | null;\n"
+        "\t  };\n",
+        encoding="utf-8",
+    )
+    [member] = ts_contract._union_lines(source, ts_contract._COMMAND_UNION)
+    assert member == "| { type: 'slot'; name?: string; vector?: Vector | null };"
+    assert ts_contract.command_fields()["sampler_slot_update"]["vector"] is True

@@ -34,7 +34,8 @@ rules:
       # Repinned Tue 10 Nov 2026 (were 962 and 2151): hygiene steps above the lane writer moved again (#11114).
       - e2e.yml:1007
       # Repinned Thu 12 Nov 2026 (was 2255): the second lane writer moved down two lines.
-      - e2e.yml:2257
+      # Repinned Mon 16 Nov 2026 (was 2257): the same step, now at 2272 on main.
+      - e2e.yml:2272
   artipacked:
     ignore:
       # These checkouts keep credentials because a later step runs git fetch

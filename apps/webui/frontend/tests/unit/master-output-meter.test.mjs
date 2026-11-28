@@ -142,7 +142,9 @@ describe('master meter taps the master bus post master-gain, reusing meter-tap.t
 	const engineSource = readSrc('lib/rb/audio-engine.svelte.ts');
 
 	it('creates one master tap through the same createMeterTap used for decks', () => {
-		assert.match(engineSource, /meterSources\.push\(createMasterMeterSource\(_masterGain\)\)/);
+		// Issue #10095: post the MONO / STEREO stage, so the meter reads what the speakers get.
+		assert.match(engineSource, /meterSources\.push\(createMasterMeterSource\(masterOut\)\)/);
+		assert.match(engineSource, /const \{ masterOut, deckInput \} = wireMasterStages\(/);
 	});
 
 	it('releases the master tap on dispose, matching the _masterGain null contract', () => {
@@ -381,7 +383,11 @@ describe('the master meter RAF loop is gated on deck-playing state, not always-o
 	const topbar = readSrc('lib/components/rb/TopBar.svelte');
 
 	it('defaults `active` to false, so an unwired instantiation cannot silently run forever', () => {
-		assert.match(meter, /let\s*\{\s*active\s*=\s*false\s*,\s*redDbfs\s*=\s*null\s*\}\s*:\s*Props\s*=\s*\$props\(\)/);
+		// Issue #10098 adds attenuatorDb (default 0 dB) after redDbfs.
+		assert.match(
+			meter,
+			/let\s*\{\s*active\s*=\s*false\s*,\s*redDbfs\s*=\s*null\s*,\s*attenuatorDb\s*=\s*0\s*\}\s*:\s*Props\s*=\s*\$props\(\)/
+		);
 	});
 
 	it('takes the red anchor from TopBar instead of importing prefs (fan-in ratchet)', () => {

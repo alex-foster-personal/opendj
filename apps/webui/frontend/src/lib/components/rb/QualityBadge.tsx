@@ -1,7 +1,13 @@
 import { useRef, useState } from 'react';
 
 import type { TrackQuality } from '$lib/rb/library-types';
-import { gradeView, qualityHoverStateKey } from '$lib/rb/quality-grade';
+import {
+	gradeView,
+	hoverIsFresh,
+	hoverTitle,
+	qualityHoverStateKey,
+	type LoadedHover
+} from '$lib/rb/quality-grade';
 
 import './QualityBadge.react.css';
 
@@ -36,13 +42,23 @@ function _title(q: TrackQuality | null): string {
 		return `Quality unknown -- ${q.blurb}${ext ? `, ${ext}` : ''}.`;
 	}
 	const measured = q.kbps === null ? 'bitrate not measurable' : `Effective ${q.kbps} kbps`;
-	const lossless = q.lossless ? ' Lossless container, so the rung is set by format, not bitrate.' : '';
-	return `${q.label} -- ${q.blurb}. ${measured}${ext ? `, ${ext}` : ''}.` + ` Rung ${q.rank === null ? 'unknown' : q.rank + 1} of ${q.of}.${lossless}`;
+	const lossless = q.lossless
+		? ' Lossless container, so the rung is set by format, not bitrate.'
+		: '';
+	return (
+		`${q.label} -- ${q.blurb}. ${measured}${ext ? `, ${ext}` : ''}.` +
+		` Rung ${q.rank === null ? 'unknown' : q.rank + 1} of ${q.of}.${lossless}`
+	);
 }
 
-export default function QualityBadge({ quality, trackKey = '', showContainer = true, compact = false, loadHover }: QualityBadgeProps) {
-	const [hoverText, setHoverText] = useState<string | null>(null);
-	const [hoverKey, setHoverKey] = useState<string | null>(null);
+export default function QualityBadge({
+	quality,
+	trackKey = '',
+	showContainer = true,
+	compact = false,
+	loadHover
+}: QualityBadgeProps) {
+	const [loaded, setLoaded] = useState<LoadedHover | null>(null);
 	const hoverStateKey = qualityHoverStateKey(trackKey, quality?.grade);
 	const currentKey = useRef(hoverStateKey);
 	currentKey.current = hoverStateKey;
@@ -53,19 +69,16 @@ export default function QualityBadge({ quality, trackKey = '', showContainer = t
 	if (quality?.grade) {
 		const graded = gradeView(quality.grade, compact);
 		const requestHover = () => {
-			if (loadHover === undefined) return;
+			if (loadHover === undefined || hoverIsFresh(loaded, hoverStateKey, Date.now())) return;
 			const key = hoverStateKey;
 			void loadHover().then((text) => {
-				if (key === currentKey.current) {
-					setHoverText(text);
-					setHoverKey(key);
-				}
+				if (key === currentKey.current) setLoaded({ key, at: Date.now(), text });
 			});
 		};
 		return (
 			<span
 				className={graded.classes}
-				title={hoverKey === hoverStateKey && hoverText ? hoverText : graded.title}
+				title={hoverTitle(loaded, hoverStateKey, graded.title)}
 				data-venue={rung}
 				data-grade={graded.dataGrade}
 				onMouseEnter={requestHover}
@@ -77,7 +90,11 @@ export default function QualityBadge({ quality, trackKey = '', showContainer = t
 		);
 	}
 	return (
-		<span className={`q-badge q-${rung}${compact ? ' compact' : ''}`} title={_title(quality)} data-venue={rung}>
+		<span
+			className={`q-badge q-${rung}${compact ? ' compact' : ''}`}
+			title={_title(quality)}
+			data-venue={rung}
+		>
 			<span className="q-label">{label}</span>
 			{showContainer && ext ? <span className="q-ext">{ext}</span> : null}
 		</span>

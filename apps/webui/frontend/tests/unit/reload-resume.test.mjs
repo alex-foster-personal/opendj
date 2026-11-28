@@ -34,7 +34,7 @@ function _deck(overrides = {}) {
 		stable_id: null,
 		position_ms: 0,
 		pitch: 1,
-		pitch_range: 8,
+		pitch_range: 10,
 		quantize_enabled: true,
 		beat_sync_enabled: false,
 		master_tempo_enabled: true,
@@ -305,4 +305,121 @@ test('[RESCUE-07] RUNNING it: a remount over a live engine restores nothing and 
 	assert.deepEqual(commands, [], 'no load, seek, tempo or mixer command replayed over live decks');
 	assert.ok(infos.some((m) => /skipped: deck\(s\) 1,2 already loaded/.test(m)), JSON.stringify(infos));
 	assert.deepEqual(session.liveDecksAtRestore({ 1: { stable_id: null }, 2: { stable_id: 'x' }, 3: { stable_id: null }, 4: { stable_id: null } }), [2]);
+});
+
+// SETREC-15677: the recording a restart closed is asked about only when a session was restored.
+test('a recording a restart closed is asked about after a restore and stopped without one', () => {
+	assert.equal(plan.recordingContinueAction({ pending: false, session_restored: true }), 'none');
+	assert.equal(
+		plan.recordingContinueAction({ pending: true, session_restored: true }),
+		'ask',
+		'if a restored session does not ask then the owner cannot continue the set'
+	);
+	assert.equal(
+		plan.recordingContinueAction({ pending: true, session_restored: false }),
+		'stop',
+		'if no restored session leaves the question open then the default is not Stop'
+	);
+});
+
+// ----- RESCUE-16276: an engine restart mid-play resumes by itself ---------------------------
+// Wed 18 Nov 2026: the engine died mid-set twice; the shell restarted it and reloaded the page, the
+// decks came back loaded but stopped behind the Resume offer, and the room heard 40 s and 25 s of
+// silence until someone clicked.
+
+function _runRestore(search, offsetMs = 0) {
+	const raw = snap.serializePerformanceSession(_snapshotInput());
+	const store = new Map([['mdt.rb.performance-session.v1', raw]]);
+	const loaded = { 1: null, 2: null, 3: null, 4: null };
+	const playing = { 1: false, 2: false, 3: false, 4: false };
+	const commands = [];
+	const warnings = [];
+	const query = () => {
+		const decks = {};
+		for (const deckId of [1, 2, 3, 4]) {
+			decks[deckId] = {
+				..._deck({ stable_id: loaded[deckId], playing: playing[deckId] }),
+				stems: { available_controls: ['vocal', 'instrumental', 'drums'], controls: _stems() }
+			};
+		}
+		return {
+			browser: { active_playlist: null },
+			master_deck: null,
+			mixer: { crossfader: 0.5, master: 0.8, channels: { 1: _channel(), 2: _channel(), 3: _channel(), 4: _channel() } },
+			decks
+		};
+	};
+	return (async () => {
+		const warn = mock.method(console, 'warn', (message) => warnings.push(String(message)));
+		let dispose = () => {};
+		try {
+			dispose = session.installPerformanceSessionRestore({
+				location: { pathname: '/performance', search, href: `http://x/performance${search}` },
+				storage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) },
+				replaceState: () => {},
+				commandSession: () => 1,
+				operatorMaster: () => null,
+				now: () => NOW + offsetMs,
+				autoPlayEnabled: () => false,
+				document: { hidden: false, addEventListener: () => {}, removeEventListener: () => {} },
+				window: { addEventListener: () => {}, removeEventListener: () => {} },
+				setInterval: () => 0,
+				clearInterval: () => {},
+				onDeckRestoreSettled: () => {},
+				dispatch: async (command) => {
+					commands.push(command);
+					if (command.type === 'load') loaded[command.deck] = command.stable_id;
+					if (command.type === 'play') playing[command.deck] = command.playing;
+				},
+				query
+			});
+			for (let i = 0; i < 100 && !warnings.some((w) => w.startsWith('[reload-resume]')); i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+			for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+		} finally {
+			dispose();
+			warn.mock.restore();
+		}
+		return { commands, warnings };
+	})();
+}
+
+test('[RESCUE-16276] only the shell restart query is an engine restart reload', () => {
+	assert.equal(plan.isEngineRestartReload('?resume=engine-restart'), true);
+	assert.equal(plan.isEngineRestartReload('?perfprobe=1&resume=engine-restart&d1=a'), true);
+	assert.equal(plan.isEngineRestartReload(''), false, 'if a plain reload counts then any reload plays by itself');
+	assert.equal(plan.isEngineRestartReload('?resume=other'), false);
+});
+
+test('[RESCUE-16276] an engine restart plays a fresh offer at once; a reload or a stale one only offers', () => {
+	const offer = { decks: [2, 1], captured_at_ms: NOW };
+	assert.equal(plan.reloadResumeAction({ offer, engine_restart: true, now_ms: NOW + 30_000 }), 'play');
+	assert.equal(plan.reloadResumeAction({ offer, engine_restart: false, now_ms: NOW + 30_000 }), 'offer');
+	assert.equal(
+		plan.reloadResumeAction({ offer, engine_restart: true, now_ms: NOW + plan.ENGINE_RESTART_RESUME_WINDOW_MS + 1 }),
+		'offer',
+		'if a stale session starts playing by itself then an old set blares out after a long outage'
+	);
+	assert.equal(plan.reloadResumeAction({ offer: null, engine_restart: true, now_ms: NOW }), 'none');
+});
+
+test('[RESCUE-16276] RUNNING it: after an engine restart the playing decks play again, master first, no click', async () => {
+	const { commands, warnings } = await _runRestore('?resume=engine-restart', 20_000);
+	const plays = commands.filter((c) => c.type === 'play');
+	assert.deepEqual(
+		plays.map((c) => [c.deck, c.playing]),
+		[[2, true], [1, true]],
+		`if no play is sent then the room stays silent until a click: ${JSON.stringify(commands.map((c) => c.type))}`
+	);
+	const lastLoad = commands.map((c) => c.type).lastIndexOf('load');
+	assert.ok(commands.indexOf(plays[0]) > lastLoad, 'if a deck plays before every deck is loaded then it plays from 0');
+	assert.ok(warnings.some((w) => /\[engine-restart-resume\] .*resumed deck\(s\) 2,1/.test(w)), JSON.stringify(warnings));
+});
+
+test('[RESCUE-16276] RUNNING it: a plain reload still sends no play and leaves the offer', async () => {
+	const { commands, warnings } = await _runRestore('', 20_000);
+	assert.deepEqual(commands.filter((c) => c.type === 'play'), [], 'if a reload starts audio then a refresh blares mid-prep');
+	assert.ok(warnings.some((w) => w.startsWith('[reload-resume]')), 'if no offer then a reload lands silently stopped');
+	assert.ok(!warnings.some((w) => w.startsWith('[engine-restart-resume]')), JSON.stringify(warnings));
 });

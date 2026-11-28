@@ -71,7 +71,7 @@ test('IOPIN-03: click opens the persistent panel with X, Esc hint, and WIP outpu
 	await expect(panel.getByRole('button', { name: 'Practice output mode' })).toBeVisible();
 	await expect(panel.getByRole('button', { name: 'Split cable output mode' })).toBeVisible();
 	const future = panel.locator('[data-io-wip-output]');
-	await expect(future).toHaveCount(3);
+	await expect(future).toHaveCount(2);
 	await expect(future.first()).toContainText('BOOTH / MONITOR');
 	await expect(future.first()).toContainText('WIP');
 	const boothWipY = await future
@@ -163,6 +163,23 @@ test('I/O rows expose signal meters on master cue and input', async ({ page }) =
 	const panel = page.getByRole('dialog', { name: 'Audio I/O settings' });
 	for (const bus of ['master', 'cue', 'input']) {
 		await expect(panel.locator(`[data-signal-bus="${bus}"][role="meter"]`)).toBeVisible();
+	}
+});
+
+test('the I/O panel exposes capability guidance without a retry error', async ({ page }) => {
+	await page.goto('/performance');
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
+	const trigger = page.getByRole('button', { name: 'SHOW AUDIO I/O' });
+	await trigger.click();
+	const panel = page.getByRole('dialog', { name: 'Audio I/O settings' });
+	const state = await page.evaluate(() => window.musicDjToolsPerformance!.query().mixer.headphones);
+	if (!state.device_access.output_pinning) {
+		await expect(panel.locator('[data-io-output-pinning-unavailable]')).toContainText(
+			'Use Chrome or the installed app'
+		);
+		await expect(panel.getByText('Retry device access')).toHaveCount(0);
+	} else {
+		await expect(panel.locator('[data-io-routing-refusal]')).toHaveCount(0);
 	}
 });
 

@@ -290,7 +290,7 @@ def eta_s(snapshot: RunSnapshot, containers_live: int) -> float:
 
 def gpu_s_spent(snapshot: RunSnapshot) -> float:
     """Container-active seconds, summed across DONE tracks (load_s + sep_s +
-    encode_s). Same lower-bound proxy (private path)'s own
+    encode_s). Same lower-bound proxy private-path-redacted's own
     cost table uses when the full separate_track wrapper timing (gpu_s) is
     not directly available to a reader -- see its 'Library render' cost row
     for the precedent."""

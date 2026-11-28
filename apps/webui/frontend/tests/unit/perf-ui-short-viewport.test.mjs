@@ -136,7 +136,7 @@ test('MORE-mode compact wavestack at max-height 799px leaves room for one track 
 	);
 });
 
-test('BrowserPanel auto-collapses Next/Recommended at the same 799px breakpoint and keeps the header to one line', () => {
+test('BrowserPanel auto-collapses Next/Recommended at the 800px pane-header breakpoint and keeps the header to one line', () => {
 	const panel = readFileSync(BROWSER_PANEL_PATH, 'utf8');
 	const support = readFileSync(SUPPORT_PATH, 'utf8');
 
@@ -147,8 +147,13 @@ test('BrowserPanel auto-collapses Next/Recommended at the same 799px breakpoint 
 	);
 	assert.match(
 		panel,
-		/matchMedia\(\s*['"]\(max-height:\s*799px\)['"]\s*\)/,
-		'BrowserPanel must observe max-height 799px (same breakpoint as the compact wavestack)'
+		/matchMedia\(\s*['"]\(max-height:\s*800px\)['"]\s*\)/,
+		'BrowserPanel must observe max-height 800px (LIBUX-17 performance-library-panels gate)'
+	);
+	assert.match(
+		panel,
+		/@media\s*\(max-height:\s*800px\),\s*\(min-height:\s*1003px\)/,
+		'LIBUX-02 strip reclaim must keep the pane header on one line when strips unmount at 1680x1003'
 	);
 	assert.match(
 		panel,
@@ -158,12 +163,12 @@ test('BrowserPanel auto-collapses Next/Recommended at the same 799px breakpoint 
 
 	assert.match(
 		panel,
-		/@media\s*\(max-height:\s*799px\)[\s\S]*?\.pane-header[\s\S]*?max-height:\s*24px/,
+		/@media\s*\(max-height:\s*800px\)[\s\S]*?\.pane-header[\s\S]*?max-height:\s*24px/,
 		'.pane-header must stay on its 24px floor at short height (no wrap stealing the track row)'
 	);
 	assert.match(
 		panel,
-		/@media\s*\(max-height:\s*799px\)[\s\S]*?\.header-controls-cluster[\s\S]*?flex-wrap:\s*nowrap/,
+		/@media\s*\(max-height:\s*800px\)[\s\S]*?\.header-controls-cluster[\s\S]*?flex-wrap:\s*nowrap/,
 		'.header-controls-cluster must not wrap at short height'
 	);
 });

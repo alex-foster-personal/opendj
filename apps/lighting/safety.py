@@ -66,7 +66,10 @@ def load_safety_settings(settings_path: Path) -> SafetySettings:
     """Read ``flash_limit_per_second`` from the lighting settings file (default 3)."""
     if not settings_path.exists():
         return SafetySettings()
-    raw = json.loads(settings_path.read_text())
+    try:
+        raw = json.loads(settings_path.read_text())
+    except json.JSONDecodeError as exc:
+        raise SafetySettingsError(f"{settings_path} is not valid JSON") from exc
     if not isinstance(raw, dict):
         raise SafetySettingsError(f"{settings_path} must hold a JSON object")
     if SETTINGS_KEY not in raw:

@@ -1,5 +1,5 @@
 /**
- * SETREC (#12602, (private path) section 5): the command sources the
+ * SETREC (#12602, private-path-redacted section 5): the command sources the
  * typed page dispatcher accepts. A UI call that names none dispatches as
  * `user-ui`, an agent order as `agent-command`, the replay player as `replay`;
  * the recorder maps them to v2 `user` / `agent` / `replay`. Anything else is

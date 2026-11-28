@@ -32,6 +32,7 @@
 	$lib/rb/build-identity.ts, which the unit tests drive).
 -->
 <script lang="ts">
+	import { systemClipboard } from '$lib/clipboard';
 	import { onMount } from 'svelte';
 
 	import {
@@ -168,7 +169,7 @@
 	async function copyAllDetails(): Promise<void> {
 		copyNote = await copyBuildIdentityToClipboard(
 			{ shell, engine, engineUrl, drift, updateSummary },
-			navigator.clipboard
+			systemClipboard()
 		);
 	}
 

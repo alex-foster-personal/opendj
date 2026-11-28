@@ -74,6 +74,7 @@ const deckWith = (stems: StemDeckState): DeckState =>
 		slip_enabled: false,
 		slip_active: false,
 		slip_position_ms: null,
+		reverse_enabled: false,
 		sync_mode: 'bar',
 		sync_error: null,
 		processor_error: null,
@@ -119,6 +120,7 @@ export const FailedRetry: Story = contracts.FailedRetry;
 export const Fetching: Story = contracts.Fetching;
 export const Probing: Story = contracts.Probing;
 export const Downloading: Story = contracts.Downloading;
+export const LoadingNotPending: Story = contracts.LoadingNotPending;
 export const Decoding: Story = contracts.Decoding;
 export const Waiting: Story = contracts.Waiting;
 export const Switching: Story = contracts.Switching;
@@ -132,6 +134,13 @@ export const QuickAca: Story = contracts.QuickAca;
 export const QuickInst: Story = contracts.QuickInst;
 export const QuickCustom: Story = contracts.QuickCustom;
 export const QuickLoading: Story = contracts.QuickLoading;
+export const ModeMute: Story = contracts.ModeMute;
+export const ModeSolo: Story = contracts.ModeSolo;
+export const ModeSoloRoformer: Story = contracts.ModeSoloRoformer;
+export const ResetOff: Story = contracts.ResetOff;
+export const ResetArmed: Story = contracts.ResetArmed;
+export const ResetChipUnarmed: Story = contracts.ResetChipUnarmed;
+export const ResetChipArmed: Story = contracts.ResetChipArmed;
 
 /** Four-stem Demucs bundle, all live and unmuted. */
 export const Ready: Story = {

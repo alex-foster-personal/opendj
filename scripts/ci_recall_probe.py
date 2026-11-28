@@ -23,7 +23,7 @@ a one-file change to that file.
   collection that loads only the root conftest are its pairs, phase `collect`, scored with the run
   phase because a broken import errors the module. The sample is drawn from every test module.
 
-Shadow only: nothing in CI reads it. `(private path)` round 24 logs its numbers.
+Shadow only: nothing in CI reads it. `private-path-redacted` round 24 logs its numbers.
 
 [if] a module whose tests ran a file in the run phase is not selected for a change to that file [then] it prints as a run-phase MISS.
 [if] that module run alone no longer runs the file outside setup and teardown [then] it prints as SPILL, not as a reproduced miss.

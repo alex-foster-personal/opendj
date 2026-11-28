@@ -1,7 +1,7 @@
 """Measure loop seam clicks and reverse playback from probe-loop-seam-click renders (spike, issue #9843).
 
 Reads the manifest written by ``apps/webui/frontend/scripts/probe-loop-seam-click.mjs`` and prints the
-Markdown tables that ``(private path)`` records.
+Markdown tables that ``private-path-redacted`` records.
 
 Usage, from the repo root::
 

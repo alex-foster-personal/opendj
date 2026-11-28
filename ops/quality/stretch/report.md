@@ -1,6 +1,6 @@
 # Stretch-quality table, lane agentB
 
-Generated Wed 19 Aug 2026 10:34 UTC at commit `10e6f6859fc08a2db17a6a0b32950f20ff049580`. Binding spec: `.planning/QUALITY-METHODOLOGY-RECONCILED.md`.
+Generated Wed 19 Aug 2026 10:34 UTC at commit `10e6f6859fc08a2db17a6a0b32950f20ff049580`. Binding spec: `(private path)`.
 
 **This table is the gate for the `STRETCH_BLOCK_MS` flip.** Per the methodology, no latency number may be quoted in any gate, PR body or status report without the same-commit quality table beside it.
 
@@ -28,8 +28,8 @@ Generated Wed 19 Aug 2026 10:34 UTC at commit `10e6f6859fc08a2db17a6a0b32950f20f
 |---|----------------|-----------|-----|--------|----------|-----------|--------|
 | F1 | transient-heavy | `002acb181dce` | 174 | 441000 | -6.0 | 0.0 | `815ef8ec8134` |
 | F2 | sustained / tonal | `0017e657b28e` | 126 | 441000 | -17.3 | -0.7 | `49f50a79df93` |
-| F3 | full mix with vocal | `ad7bb55bdc2f` | 123 | 441000 | -10.4 | -0.0 | `2320042d77cf` |
-| F4 | bass-heavy | `daacfd89fb24` | 122 | 441000 | -9.1 | -0.3 | `b5081fd217c1` |
+| F3 | full mix with vocal | `003d86548610` | 123 | 441000 | -10.4 | -0.0 | `2320042d77cf` |
+| F4 | bass-heavy | `00cdd8551d6d` | 122 | 441000 | -9.1 | -0.3 | `b5081fd217c1` |
 | F5 | vocal-forward pop | `00b089ed7360` | 142.99 | 441000 | -16.0 | -0.2 | `b5be594c45f9` |
 | F6 | acoustic / broadband | `01404696daea` | 88.30 | 441000 | -22.8 | -7.8 | `4a8af679755d` |
 

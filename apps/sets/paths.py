@@ -5,7 +5,8 @@ session occupies ``<SETS_DIR>/<session_id>/``:
 
   * ``audio_YYYY-MM-DDTHH-MM-SS.wav`` -- rolling 5-minute segments, 16-bit
     PCM from odj-audio's capture; ``.mp3`` from the ffmpeg capture a
-    checkout without a capture-capable odj-audio build falls back to
+    checkout without a capture-capable odj-audio build falls back to;
+    ``.flac`` / ``.aac`` (ADTS) from the master mix in a compressed quality
   * ``<session_id>.wav``              -- joined recording (#10079)
   * ``NN Artist - Title.wav``         -- per-track splits (#10378)
   * ``timeline.jsonl``                -- append-only event log
@@ -53,7 +54,12 @@ def resolve_sets_root(sets_root: Path | None = None) -> Path:
 #: The segment suffixes the recorder writes and the media type each is served
 #: as. Names are ``audio_<UTC start>`` plus one of these, so sorting by name
 #: is sorting by start even in a session resumed on the other backend.
-SEGMENT_MEDIA_TYPES: dict[str, str] = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
+SEGMENT_MEDIA_TYPES: dict[str, str] = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+}
 
 
 def is_segment_name(name: str) -> bool:

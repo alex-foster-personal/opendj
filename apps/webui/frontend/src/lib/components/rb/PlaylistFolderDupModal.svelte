@@ -39,6 +39,7 @@
 	<div
 		class="modal"
 		role="dialog"
+		data-explainer-modal
 		aria-label="Resolve possible duplicates"
 		data-testid="playlist-folder-dup-modal"
 		tabindex="-1"

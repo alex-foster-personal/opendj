@@ -36,6 +36,7 @@ import { viteUrlSuffixPlugin } from './vite-url-suffix-plugin.mjs';
 const FRONTEND_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LIB_ROOT = fileURLToPath(new URL('../../src/lib', import.meta.url));
 const FAKE_STORES = fileURLToPath(new URL('./fake-app-stores.mjs', import.meta.url));
+const FAKE_NAVIGATION = fileURLToPath(new URL('./fake-app-navigation.mjs', import.meta.url));
 
 /**
  * Compile `.svelte` components and `.svelte.ts` rune modules for the server.
@@ -67,7 +68,7 @@ const sveltePlugin = (css) => ({
  *
  * Re-export the component under test plus whatever module state the test needs
  * to set before rendering, exactly as loadRuneModule's entry does. `alias`
- * adds import aliases on top of `$lib`. `$app/stores` is stubbed by default;
+ * adds import aliases on top of `$lib`. `$app/stores` and `$app/navigation` are stubbed by default;
  * pass `alias` to override or add other SvelteKit runtime modules such as
  * `$app/navigation`, for a component that imports one this harness has no build of.
  * `css: 'injected'` puts component styles in `render(...).head`, for tests of
@@ -82,7 +83,12 @@ export async function loadSvelteSsrModule(entrySource, { alias = {}, css = 'exte
 			sourcefile: 'ssr-entry.ts'
 		},
 		absWorkingDir: FRONTEND_ROOT,
-		alias: { $lib: LIB_ROOT, '$app/stores': FAKE_STORES, ...alias },
+		alias: {
+			$lib: LIB_ROOT,
+			'$app/stores': FAKE_STORES,
+			'$app/navigation': FAKE_NAVIGATION,
+			...alias
+		},
 		bundle: true,
 		// DEV: prefs.svelte.ts gates its dev-only contrast diagnostic on it at
 		// import time; the harness renders as a production build would.

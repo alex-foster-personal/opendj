@@ -29,7 +29,8 @@
  *     [if] pitch fader value 1.0 arrives with range 16 [then] setPitch
  *       receives 1.16 exactly (never out-of-range throw from rounding)
  *   ✔︎ Browse encoder/load delegate to a registered BrowseAdapter (the
- *     browser-panel unit owns selection state); absence is logged loudly.
+ *     BrowserPanel on /performance and /practice, PRACTICE-15080); absence is
+ *     logged loudly with a toast.
  *   ✔︎ LED feedback: LedRule triggers evaluated reactively against
  *     deckStates -> sendLed queue.
  *     [if] deck 1 starts playing and a deck_playing LedRule exists [then]
@@ -57,6 +58,7 @@ import { onMidiFaderMove } from '$lib/rb/fader-ghost.svelte';
 import { dispatchPerformanceCommand } from '$lib/rb/performance-ipc.svelte';
 import {
 	activeMidiControlId,
+	getDeviceDeckOffset,
 	getDeviceMap,
 	midiState,
 	registerActionHandler,
@@ -65,6 +67,7 @@ import {
 	unregisterActionHandler
 } from '$lib/rb/midi/webmidi.svelte';
 import type { DeviceMap, LedTrigger, MidiAction, MidiInputValue } from '$lib/rb/midi/midi-types';
+import { offsetLedTrigger, offsetMeterOutput } from '$lib/rb/midi/deck-offset';
 import {
 	controllerPadMode,
 	clearControllerManualLoop,
@@ -133,32 +136,18 @@ function _pressed(value: MidiInputValue): boolean {
 	return value.pressed;
 }
 
-/** Glue-local overlay while MASTER CUE is engaged (no IPC command). */
-let _masterCue: { savedMix: number } | null = $state(null);
-
-/** Test-only reset for master_cue latch/hold state. */
+/** Test-only reset: MASTER CUE off (issue #10088 moved it into mixer state). */
 export function _resetMasterCueForTests(): void {
-	_masterCue = null;
+	mixerState.headphones.master_cue = false;
 }
 
-function _engageMasterCue(): void {
-	if (_masterCue !== null) return;
-	_masterCue = { savedMix: mixerState.headphones.mix };
-	void dispatchPerformanceCommand({ type: 'headphone_mix', value: 1 });
-}
-
-function _disengageMasterCue(): void {
-	if (_masterCue === null) return;
-	const savedMix = _masterCue.savedMix;
-	_masterCue = null;
-	void dispatchPerformanceCommand({ type: 'headphone_mix', value: savedMix });
+/** Issue #10088: MASTER CUE is engine state (`master_cue`); the glue only dispatches it. */
+function _setMasterCue(enabled: boolean): void {
+	if (mixerState.headphones.master_cue === enabled) return;
+	void dispatchPerformanceCommand({ type: 'master_cue', enabled });
 }
 
 function _dispatchHeadphoneMix(value: number): void {
-	if (_masterCue !== null) {
-		_masterCue.savedMix = value;
-		return;
-	}
 	void dispatchPerformanceCommand({ type: 'headphone_mix', value });
 }
 
@@ -618,11 +607,9 @@ function _handleMasterCue(
 ): void {
 	if (action.mode === 'latch') {
 		if (!_pressed(value)) return;
-		if (_masterCue === null) _engageMasterCue();
-		else _disengageMasterCue();
+		_setMasterCue(!mixerState.headphones.master_cue);
 	} else if (action.mode === 'hold') {
-		if (_pressed(value)) _engageMasterCue();
-		else _disengageMasterCue();
+		_setMasterCue(_pressed(value));
 	} else {
 		const _exhaustive: never = action.mode;
 		throw new Error(`Unhandled master_cue mode: ${_exhaustive}`);
@@ -839,7 +826,7 @@ export function ledTriggerActive(trigger: LedTrigger, deviceId?: string): boolea
 	} else if (trigger.kind === 'shift_held') {
 		return deviceId !== undefined && midiState.shiftHeldByDevice[deviceId] === true;
 	} else if (trigger.kind === 'master_cue_active') {
-		return _masterCue !== null;
+		return mixerState.headphones.master_cue;
 	} else if (trigger.kind === 'sync_master') {
 		return beatSyncMasterDeck() === trigger.deck;
 	}
@@ -848,24 +835,28 @@ export function ledTriggerActive(trigger: LedTrigger, deviceId?: string): boolea
 }
 
 /** Engine-backed, mode-resolved output snapshot. Last matching rule owns an
- * address, just as the bounded MIDI writer coalesces writes to that address. */
+ * address, just as the bounded MIDI writer coalesces writes to that address.
+ * A connected device's deck offset shifts each rule's trigger deck (#10105);
+ * without a device id (practice replica) the map's native decks are used. */
 export function midiLedFeedback(
 	map: DeviceMap,
 	deviceId?: string
 ): { ch: number; note: number; velocity: number }[] {
+	const offset = deviceId === undefined ? 0 : getDeviceDeckOffset(deviceId);
 	const outputs = new Map<string, { ch: number; note: number; velocity: number }>();
 	for (const rule of map.leds ?? []) {
+		const trigger = offsetLedTrigger(rule.trigger, offset);
 		if (
 			rule.padMode !== undefined &&
-			'deck' in rule.trigger &&
-			controllerPadMode(deviceId, rule.trigger.deck) !== rule.padMode
+			'deck' in trigger &&
+			controllerPadMode(deviceId, trigger.deck) !== rule.padMode
 		)
 			continue;
 		const { ch, note, velocityOn, velocityOff } = rule.out;
 		outputs.set(`${ch}:${note}`, {
 			ch,
 			note,
-			velocity: ledTriggerActive(rule.trigger, deviceId) ? velocityOn : velocityOff
+			velocity: ledTriggerActive(trigger, deviceId) ? velocityOn : velocityOff
 		});
 	}
 	return [...outputs.values()];
@@ -891,8 +882,10 @@ function _syncMeters(forceZero = false): void {
 		const map = getDeviceMap(device.id);
 		if (map === null || map.meters === undefined || map.meters.length === 0) continue;
 		if (!device.hasOutput) continue;
+		const offset = getDeviceDeckOffset(device.id);
 		for (const meter of map.meters) {
-			const segments = forceZero ? 0 : peekDeckMeterReading(meter.deck).segments;
+			const deck = offsetMeterOutput(meter, offset).deck;
+			const segments = forceZero ? 0 : peekDeckMeterReading(deck).segments;
 			const value = midiMeterValue(segments, meter.out.maxValue);
 			sendCc(device.id, meter.out.ch, meter.out.cc, value);
 		}

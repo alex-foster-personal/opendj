@@ -2,8 +2,8 @@
 
 Supersedes: nothing. A new read-only report; the numbers it prints had no runnable home.
 
-The analysis behind finding 4 of `(private path)`, committed in round 12 of
-the SMARTEST-CI counter so the numbers in `(private path)` can be re-run rather than
+The analysis behind finding 4 of `private-path-redacted`, committed in round 12 of
+the SMARTEST-CI counter so the numbers in `private-path-redacted` can be re-run rather than
 trusted. Read-only; prints a report. Same readers as `scripts/ci_plan.py`, so it cannot
 disagree with the plan.
 

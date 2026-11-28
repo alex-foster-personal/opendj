@@ -310,6 +310,10 @@ def selection_tag(fields: dict[str, EffectiveField]) -> str:
         )
         and (view.modified_at or view.status == "missing")
     )
+    own.extend(
+        f"{name}=user@{view.modified_at}:{view.value!r}"
+        for name, view in sorted(fields.items()) if view.source == "user"
+    )
     return "|".join(own)
 
 

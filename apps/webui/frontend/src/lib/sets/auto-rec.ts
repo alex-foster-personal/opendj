@@ -1,7 +1,15 @@
 /** SETREC-11802b: start REC once on the first play of a /performance session. */
 
 import { rustMode } from '$lib/audio-engine/rust-mode.svelte';
-import { getRecorderStatus } from '../../routes/sets/sets-api';
+import {
+	getRecorderAutoSettings,
+	getRecorderAutoStart,
+	getRecorderStatus,
+	stopRecorder
+} from '../../routes/sets/sets-api';
+import { DECK_IDS } from '$lib/player/constants';
+import { deckWasHeard, externallyRoutedDecks } from './deck-audibility';
+import { createSilenceAutoStop } from './silence-auto-stop';
 import { setRecordingEnabled } from './recording-flag';
 import {
 	defaultChoiceForMode,
@@ -33,13 +41,23 @@ let autoRecEnabled =
 	setAutoRecFlag(import.meta.env === undefined ? undefined : import.meta.env.VITE_SET_AUTO_REC) ===
 	'on';
 let autoRecConsumed = false;
+let sessionGeneration = 0;
+let disposeSilenceStop: (() => void) | null = null;
 
 /** Test seam: default on in production (SETREC-11802b). */
 export function setSetAutoRecEnabledForTest(enabled: boolean): void {
 	autoRecEnabled = enabled;
 }
 
+/** Cancel page-owned work before the SPA's deferred IPC cleanup completes. */
+export function retireSetAutoRecSession(): void {
+	sessionGeneration += 1;
+	disposeSilenceStop?.();
+	autoRecConsumed = true;
+}
+
 export function resetSetAutoRecSession(): void {
+	retireSetAutoRecSession();
 	autoRecConsumed = false;
 }
 
@@ -49,6 +67,12 @@ export function setAutoRecConsumedForTest(consumed: boolean): void {
 
 export function autoRecSessionConsumed(): boolean {
 	return autoRecConsumed;
+}
+
+/** SETREC-15677: the plays a session restore makes (the reload Resume
+ *  click) are not a first play, so they never start a recording. */
+export function consumeAutoRecForSessionRestore(): void {
+	autoRecConsumed = true;
 }
 
 async function choiceForAutoRec(): Promise<{ choice: RecordInputChoice; mode: RecordMode } | null> {
@@ -62,20 +86,113 @@ async function choiceForAutoRec(): Promise<{ choice: RecordInputChoice; mode: Re
 	return fallback === null ? null : { choice: fallback, mode: 'loopback' };
 }
 
+/** Page-owned, one-shot stop using the existing room-audibility and timer contracts. */
+async function armSilenceStop(sessionId: string, generation: number): Promise<void> {
+	const ipc = typeof window === 'undefined' ? undefined : window.musicDjToolsPerformance;
+	const current = (): boolean =>
+		generation === sessionGeneration && ipc !== undefined && window.musicDjToolsPerformance === ipc;
+	let timeout: ReturnType<typeof setTimeout> | null = null;
+	let disposed = false;
+	const dispose = (): void => {
+		disposed = true;
+		if (timeout !== null) clearTimeout(timeout);
+		if (typeof window !== 'undefined') window.removeEventListener('pagehide', dispose);
+		if (disposeSilenceStop === dispose) disposeSilenceStop = null;
+	};
+	disposeSilenceStop?.();
+	disposeSilenceStop = dispose;
+	if (typeof window !== 'undefined') window.addEventListener('pagehide', dispose);
+	try {
+		const { silence_stop_min: minutes } = await getRecorderAutoSettings();
+		if (disposed || minutes === null || !current()) {
+			dispose();
+			return;
+		}
+		// A missing setting is a broken response, not an implicit opt-out.
+		if (minutes === undefined) throw new Error('silence_stop_min missing from auto-REC settings');
+		const timer = createSilenceAutoStop({ minutes });
+		const routedDecks = externallyRoutedDecks(window.location.search);
+		const sample = (): 'stop' | null => {
+			if (ipc === undefined) throw new Error('performance IPC unavailable');
+			const state = ipc.query();
+			return timer.observe(
+				DECK_IDS.some((deck) => deckWasHeard(state, deck, routedDecks)),
+				performance.now()
+			);
+		};
+		const tick = async (): Promise<void> => {
+			if (disposed || !current()) {
+				dispose();
+				return;
+			}
+			try {
+				const decision = sample();
+				// No next tick is scheduled until this work settles, including the stop.
+				timeout = null;
+				const status = await getRecorderStatus();
+				if (
+					!current() ||
+					disposed ||
+					!status.active ||
+					!status.owned ||
+					status.session_id !== sessionId
+				) {
+					dispose();
+					return;
+				}
+				if (decision === 'stop') {
+					dispose();
+					await stopRecorder(sessionId);
+				} else
+					timeout = setTimeout(() => {
+						void tick();
+					}, 1000);
+			} catch (error) {
+				dispose();
+				console.error(`set auto-REC silence stop failed for ${sessionId}`, error);
+			}
+		};
+		// Establish the silence origin now, rather than one sampling interval late.
+		sample();
+		timeout = setTimeout(() => {
+			void tick();
+		}, 1000);
+	} catch (error) {
+		dispose();
+		console.error(`set auto-REC silence stop failed for ${sessionId}`, error);
+	}
+}
+
 /** Fire-and-forget: never block play latency (SETREC-11802b). */
 export function maybeStartAutoRecOnFirstPlay(): void {
 	if (!autoRecEnabled || autoRecConsumed || !setRecordingEnabled()) return;
 	autoRecConsumed = true;
+	const generation = sessionGeneration;
 	void (async () => {
 		try {
 			const status = await getRecorderStatus();
+			if (generation !== sessionGeneration) return;
 			if (status.active) return;
+			// SETREC-15677: a recording a restart closed waits on the owner's
+			// answer, and an agent or the owner can switch the first-play start off.
+			// Either way this play starts nothing; a later play asks again.
+			const autoStart =
+				(status.continue_pending ?? null) === null && (await getRecorderAutoStart());
+			if (generation !== sessionGeneration) return;
+			if (!autoStart) {
+				autoRecConsumed = false;
+				return;
+			}
 			const picked = await choiceForAutoRec();
-			if (picked === null) return;
+			if (picked === null || generation !== sessionGeneration) return;
 			const started = await startPerformanceRecorder(picked.choice, picked.mode);
-			if (started.session_id === null || started.capture_source !== 'master') return;
-			const capture = await import('./master-mix-capture');
-			await capture.ensureMasterMixCapture(started.session_id);
+			if (started.session_id === null || generation !== sessionGeneration) return;
+			if (started.capture_source === 'master') {
+				const capture = await import('./master-mix-capture');
+				if (generation !== sessionGeneration) return;
+				await capture.ensureMasterMixCapture(started.session_id);
+			}
+			if (generation === sessionGeneration) await armSilenceStop(started.session_id, generation);
 		} catch (error) {
 			console.warn('set auto-REC failed', error);
 		}

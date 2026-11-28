@@ -19,6 +19,9 @@ and an owner change there changes this module's ``content`` for playlists.
 :func:`read_versions` is the only sqlite in here: it reads one machine's rows
 into the same ``Version`` shape so the simulation can compare what a machine
 holds against what the oracle says, row by row.
+
+Deep-profile wall-clock sampling for issue #11493 lives in
+:mod:`tests.cloudsync.sim_deep_profile` and hooks through :mod:`tests.cloudsync.sim_fleet`.
 """
 
 from __future__ import annotations

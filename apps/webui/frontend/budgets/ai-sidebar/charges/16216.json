@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 45532,
+  "measured_with_pr": 46380,
+  "sha": "4439953cb1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16216 drops the status probe from the top-bar OJ button, so the probe now ships in the ai-sidebar chunk instead of performance (performance -935 B, ai-sidebar +848 B gzip, net smaller); ceiled to KiB.",
+  "payback": "none needed; the bytes moved from the performance surface, the app total shrank"
+}

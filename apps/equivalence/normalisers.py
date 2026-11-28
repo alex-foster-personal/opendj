@@ -204,6 +204,11 @@ def pair_notation_form(left_raw: Any, right_raw: Any, kind: str) -> str:
     return f"rb={raw_notation_form(left_raw, kind)}|mik={raw_notation_form(right_raw, kind)}"
 
 
+def _raise_if_bool(kind: str, unit: str, value: Any, *, label: str) -> None:
+    if isinstance(value, bool):
+        raise NormaliseError(kind, unit, value, f"bool is not a {label}")
+
+
 def _clean(value: Any) -> str:
     """NFC, trimmed, with unicode accidentals folded to ASCII."""
     text = unicodedata.normalize("NFC", str(value)).strip()
@@ -365,8 +370,7 @@ def normalise_rating_popm(value: Any) -> float | _Missing:
     """ID3 POPM byte -> stars 0-5. Only the six legal steps are accepted."""
     if value is None:
         return MISSING
-    if isinstance(value, bool):
-        raise NormaliseError("rating", "rekordbox_popm_0_255", value, "bool is not a rating")
+    _raise_if_bool("rating", "rekordbox_popm_0_255", value, label="rating")
     try:
         as_int = int(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -389,8 +393,7 @@ def normalise_rating_linear_255(value: Any) -> float | _Missing:
     """A genuinely linear 0-255 rating -> stars 0-5."""
     if value is None:
         return MISSING
-    if isinstance(value, bool):
-        raise NormaliseError("rating", "linear_0_255", value, "bool is not a rating")
+    _raise_if_bool("rating", "linear_0_255", value, label="rating")
     try:
         as_num = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -437,8 +440,7 @@ def _validated_numeric_value(kind: str, unit: str, value: Any) -> float | _Missi
     the value AS A FLOAT, un-scaled; the caller applies the unit factor."""
     if value is None:
         return MISSING
-    if isinstance(value, bool):
-        raise NormaliseError(kind, unit, value, "bool is not a measurement")
+    _raise_if_bool(kind, unit, value, label="measurement")
     try:
         as_float = float(value)
     except (TypeError, ValueError) as exc:
@@ -467,7 +469,7 @@ def normalise_numeric(value: Any, kind: str, unit: str) -> float | _Missing:
         return special(value)
     factor = _numeric_scale_factor(kind, unit, value)
     validated = _validated_numeric_value(kind, unit, value)
-    if isinstance(validated, _Missing):
+    if validated is MISSING:
         return MISSING
     return validated * factor
 
@@ -485,8 +487,7 @@ def normalise_time(value: Any, unit: str, *, bpm: float | None = None) -> float 
                 "beat-indexed time cannot be converted without a positive BPM; "
                 "converting anyway is how beat-indexed sources silently drift",
             )
-        if isinstance(value, bool):
-            raise NormaliseError("time", unit, value, "bool is not a beat index")
+        _raise_if_bool("time", unit, value, label="beat index")
         try:
             beats = float(value)
         except (TypeError, ValueError) as exc:

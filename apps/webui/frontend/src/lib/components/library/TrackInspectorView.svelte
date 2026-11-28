@@ -7,6 +7,7 @@
 	// pref popover and the conflict dialog stay in the container.
 	import type { components } from '$lib/api-types';
 	import RatingStars from '$lib/components/rb/browser/RatingStars.svelte';
+	import InspectorKeyWheel from './InspectorKeyWheel.svelte';
 	import { normalizeRating } from '$lib/rating';
 	import { CLOSE_PATH } from '$lib/ui/icon-glyphs';
 	import type { TrackPlaylistHit } from '$lib/rb/track-playlists';
@@ -39,7 +40,9 @@
 		newTag = $bindable(),
 		applyPatch,
 		addTag,
-		onTempoPref
+		onTempoPref,
+		onOpenDetail,
+		onPickKey
 	}: {
 		rowCount: number;
 		paneTitle: string;
@@ -64,6 +67,10 @@
 		addTag: () => void;
 		/** Open the Tempo pref editor anchored at the click. */
 		onTempoPref: (x: number, y: number) => void;
+		/** TRACKDRAWER-16488: the full-details link's click; opens the drawer in place of navigating. */
+		onOpenDetail: (event: MouseEvent, stableId: string) => void;
+		/** Issue #15722: a wheel segment's Camelot key; the container sets the library key filter to it. */
+		onPickKey: (key: string) => void;
 	} = $props();
 
 	/** Provenance chip text for a field, or null when nothing recorded who set it. */
@@ -171,6 +178,9 @@
 			<dd title="Musical key in Camelot notation">
 				{keyShown ?? ''}
 				{#if sourceOf('key') !== null}<span class="src" title={sourceTitle('key')}>{sourceOf('key')}</span>{/if}
+				<div class="key-wheel" data-testid="inspector-key-wheel-slot">
+					<InspectorKeyWheel trackKey={single.key} size={120} onpick={onPickKey} />
+				</div>
 			</dd>
 			<dt>Genre</dt>
 			<dd>
@@ -249,7 +259,12 @@
 			</ul>
 		{/if}
 
-		<a class="detail-link" href={`/track/${encodeURIComponent(single.stable_id)}`}>Open full track page</a>
+		<a
+			class="detail-link"
+			href={`/track/${encodeURIComponent(single.stable_id)}`}
+			onclick={(event) => single !== null && onOpenDetail(event, single.stable_id)}
+			>Open full track details</a
+		>
 	{/if}
 </aside>
 
@@ -258,7 +273,8 @@
 		grid-area: inspector;
 		overflow-y: auto;
 		padding: 10px 12px;
-		border-left: 1px solid var(--rb-border);
+		/* Crate Desk grid supplies the browser/inspector seam (#13525, #5729). */
+		border-left: none;
 		font-family: var(--rb-font);
 		font-size: var(--rb-fs-browser);
 		color: var(--rb-text);
@@ -326,6 +342,9 @@
 		gap: 6px;
 		min-width: 0;
 		font-variant-numeric: tabular-nums;
+	}
+	.key-wheel {
+		margin-top: 4px;
 	}
 	.fields dd.mixed {
 		color: var(--rb-text-dim);

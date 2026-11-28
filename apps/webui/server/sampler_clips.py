@@ -1,6 +1,6 @@
 """Edge sampler clip renderer: a slot's region plus a 20 ms guard, cut once into a FLAC s16 clip (EDGESAMP-03).
 
-Spec: ``(private path)`` sections 5.1 (clip render) and 10 (clip route).
+Spec: ``private-path-redacted`` sections 5.1 (clip render) and 10 (clip route).
 The route is ``GET /api/v1/sampler/clips/{slot_id}`` in ``routes/sampler.py``; this module renders,
 keys and serves the file. A clip is decoded by the same ffmpeg the server decodes everything with
 (``apps.shared.ffmpeg.resolve_ffmpeg``) and lands under ``<state dir>/sampler-clip-cache/<stable_id>/``.
@@ -27,6 +27,8 @@ Mini-PRD:
   ✔︎ ✅ 🎯 while a deck plays: no background pre-render, on-demand renders one at a time at low priority
     [if] a deck is playing [then] prerender_clips renders nothing [else ⛔️]
     [if] three new clips are asked for while a deck plays [then] never two renders at once [else ⛔️]
+  ✔︎ ✅ 🎯 saving a loop hot cue pre-renders that track's clips to disk after the response (EDGESAMP-15173)
+    [if] a loop hot cue is saved [then] its clip is on disk before the first press and that press renders nothing [else ⛔️]
   ? the key uses the source file's size+mtime, not the engine's decode fingerprint (fingerprint.rs)
 """
 
@@ -39,7 +41,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
@@ -47,9 +49,14 @@ from fastapi import HTTPException, Request, Response
 
 from apps.shared.ffmpeg import resolve_ffmpeg
 from apps.shared.process_priority import background_argv, lowered_priority
+from apps.shared.state import cue_store, sampler_store
+from apps.shared.state import db as state_db
 from apps.shared.sync_runtime_gates import any_deck_playing
 
+from . import sampler_rekordbox
 from .routes.grid_edit import state_db_path
+from .sampler_catalogue import _RawRegion, loop_regions
+from .sampler_core import SOURCE_CAPTURE, slot_id_of, snap_region, usable_grid
 from .sampler_sources import sources_for
 
 _log = logging.getLogger(__name__)
@@ -101,6 +108,7 @@ def render_argv(source: Path, in_ms: int, out_ms: int, out: str) -> list[str]:
         *seek,
         "-i",
         str(source),
+        "-vn",  # cover art is a video stream; a clip is audio only
         "-af",
         ",".join(filters),
         "-ar",
@@ -275,8 +283,8 @@ def render_once(request: Request, dest: Path, render: Callable[[bool], None], la
     return dest
 
 
-def prerender_clips(request: Request, slots: Iterable[dict[str, Any]]) -> int:
-    """Background pre-render of the slots' missing mix clips; stops (or never starts) while a deck plays."""
+def prerender_clips(request: Request, slots: Iterable[dict[str, Any]], *, background: bool = True) -> int:
+    """Pre-render of the slots' missing mix clips (low priority when ``background``); stops while a deck plays."""
     rendered = 0
     for slot in slots:
         if deck_playing(request):  # checked per clip: a deck that starts mid-batch stops the batch
@@ -284,6 +292,47 @@ def prerender_clips(request: Request, slots: Iterable[dict[str, Any]]) -> int:
             break
         source = clip_source(request, slot["stable_id"], None)
         if not clip_dest(request, slot["stable_id"], slot["in_ms"], slot["out_ms"], source, None).is_file():
-            rendered_clip(request, slot, None, background=True)
+            rendered_clip(request, slot, None, background=background)
             rendered += 1
     return rendered
+
+
+_OWN_CUES_SQL = (
+    "SELECT f.value_json FROM track_fields f JOIN tracks t ON t.stable_id = f.stable_id "
+    "WHERE f.field_name = ? AND f.stable_id = ? AND t.deleted_at IS NULL"
+)
+
+
+def track_slots(request: Request, stable_id: str) -> list[dict[str, Any]]:
+    """One track's slots (slot id, region) derived the catalogue's way, without building the whole catalogue."""
+    with closing(state_db.open_ro(state_db_path(request))) as conn:
+        row = conn.execute(_OWN_CUES_SQL, (cue_store.CUE_FIELD, stable_id)).fetchone()
+        rb_loops = sampler_rekordbox.loops_by_stable_id(conn, sampler_rekordbox.loop_cues()).get(stable_id, ())
+    captures = (
+        sampler_store.load_all(state_db_path(request)).get(stable_id) or sampler_store.TrackSamplerData()
+    ).captures
+    regions = loop_regions(row[0] if row else None, rb_loops) + [
+        _RawRegion(SOURCE_CAPTURE, None, c["in_ms"], c["out_ms"], c["beats"], None) for c in captures
+    ]
+    if not regions:
+        return []
+    beats_ms = sources_for(request).analysis(request, stable_id).beats_ms
+    if not usable_grid(beats_ms):
+        return []
+    slots = []
+    for raw in regions:
+        region = snap_region(beats_ms, raw.in_ms, raw.out_ms, raw.beats)
+        if region is not None:  # under a beat or off the grid: the catalogue lists no slot for it either
+            slot_id = slot_id_of(stable_id, raw.source, region)
+            slots.append({"slot_id": slot_id, "stable_id": stable_id, "in_ms": region.in_ms, "out_ms": region.out_ms})
+    return slots
+
+
+def prerender_track_clips(request: Request, stable_id: str) -> int:
+    """Render one track's missing mix clips to disk at normal priority (after a loop hot cue save; the DJ is
+    about to press it). Derives that track's slots only: no library-wide catalogue rebuild."""
+    try:
+        return prerender_clips(request, track_slots(request, stable_id), background=False)
+    except HTTPException as exc:  # e.g. AUDIO_NOT_FOUND: the press answers the same error, nothing to warm
+        _log.warning("sampler: clip pre-render for %s skipped: %s", stable_id, exc.detail)
+        return 0

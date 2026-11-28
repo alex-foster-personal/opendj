@@ -9,16 +9,23 @@ with the internet token standing in for the LAN one.
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from apps.b2b_pairing.b2b_pairing import PairingError
 from apps.b2b_pairing.b2b_service import PairingService
 from apps.b2b_transport.channel import InternetChannel
-from apps.b2b_transport.door import DoorAnswer, DoorRequest, Method, serve_door_request
+from apps.b2b_transport.contract import InternetState
+from apps.b2b_transport.door import (
+    APPLICATION_JSON,
+    DoorAnswer,
+    DoorRequest,
+    Method,
+    encode_json_body,
+    serve_door_request,
+)
 from apps.b2b_transport.internet import (
     INTERNET_PAIRING_FILE,
     DoorChannel,
@@ -34,10 +41,6 @@ from apps.b2b_transport.internet import (
 
 #: How long ``accept`` waits for the first sealed session before answering (the pairing itself is done).
 FIRST_SESSION_WAIT_S = 10.0
-
-InternetState = Literal["unconfigured", "idle", "inviting", "expired", "burned", "connecting",
-                        "waiting_for_partner", "connected", "relay_unreachable"]
-
 
 def derive_state(status: dict[str, Any]) -> tuple[InternetState, str | None]:
     """B2BNET-12: the one named state the panel, the CLI and agents read, and why (None = nothing to add).
@@ -219,7 +222,7 @@ class InternetService:
     def _serve(self, request: DoorRequest) -> DoorAnswer:
         pairing = self.pairing
         if pairing is None:
-            return DoorAnswer(401, "application/json", b'{"detail": "not paired over the internet"}')
+            return DoorAnswer(401, APPLICATION_JSON, b'{"detail": "not paired over the internet"}')
         return serve_door_request(_InternetHost(self._lan, pairing.token), self._engine_url(), pairing.token, request)
 
     def _on_hello(self, hello: Hello) -> None:
@@ -246,7 +249,7 @@ class InternetService:
 
     def door(self, method: Method, path: str, query: str, body: Any, timeout: float) -> dict[str, Any]:
         """Send one door message to the partner over the internet channel; their door's answer back."""
-        raw = b"" if body is None else json.dumps(body).encode()
+        raw = encode_json_body(body)
         answer = self.request(DoorRequest(method=method, path=path, query=query, body=raw), timeout)
         try:
             parsed: Any = answer.json()

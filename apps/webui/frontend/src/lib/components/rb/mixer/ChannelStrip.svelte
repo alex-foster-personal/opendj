@@ -7,15 +7,21 @@
 	 * a column beside HI/MID/LOW and DRUMS beside FILTER (stem-dial-map.ts).
 	 * Decks 3/4 render slightly lighter so 1/2 stay the visual focus.
 	 */
-	import AutoGainReadout from './AutoGainReadout.svelte';
 	import { getDeckState } from '$lib/rb/audio-engine.svelte';
 	import { deckHoverLinkId, deckHoverUi, setHoveredDeck } from '$lib/rb/deck-hover.svelte';
 	import { clickSelect, isSelected } from '$lib/rb/mixer-selection.svelte';
 	import type { DeckId } from '$lib/rb/deck-slots';
-	import { LEVEL_CALIBRATION_REFUSAL, applyLevelCalibration } from '$lib/rb/level-calibration-command';
+	import { autoGainReadout } from '$lib/rb/auto-gain';
+	import { autoGainLinear, deckAutoGain } from '$lib/rb/auto-gain.svelte';
+	import {
+		trimAutoGainGhost,
+		trimHoverDetail
+	} from '$lib/rb/trim-auto-gain-view';
+	import { trimDbLabel } from '$lib/rb/trim-law';
 	import type { EqBand } from '$lib/rb/mixer-types';
 	import { knobId, stemKnobRole, type KnobRole } from '$lib/rb/knob-control.svelte';
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
+	import { isCompactDecksActive } from '$lib/rb/compact-decks-auto.svelte';
 	import type { StemControl } from '$lib/rb/stem-types';
 	import { stemCssColor } from '$lib/rb/stem-colors';
 	import { STEM_DIAL_LABELS, channelShowsStemDials, stemDialLayout } from '$lib/rb/stem-dial-map';
@@ -43,7 +49,7 @@
 		colorFxMenuOnTap
 	} from '$lib/rb/color-fx-menu';
 	import { dialClockLabel } from '$lib/rb/dial-clock';
-	import { quickPickModifier } from '$lib/rb/cmdk-actions';
+	import { quickPickModifier } from '$lib/rb/quick-pick-modifier';
 	import StemRow from '../deck/StemRow.svelte';
 	import {
 		toggleTrackLoadResetPanel,
@@ -53,6 +59,7 @@
 	import VFader from './VFader.svelte';
 	import { selId, selectorNode } from '$lib/keyboard/selector-register';
 	import { channelButtonSelectorIds } from './channel-button-selector-ids';
+	import { partnerDecks } from '$lib/rb/link/partner-decks.svelte';
 
 	interface Props {
 		/** The deck this strip controls (screen order is 3 1 2 4). */
@@ -90,11 +97,6 @@
 		commandPending: boolean;
 		commandError: string | null;
 		ontrim: (value: number) => void;
-		/** AUTOGAIN-04: set (dB) or clear (null) the user's auto gain via the dispatcher. */
-		onAutoGainOffset: (
-			offsetDb: number | null,
-			stableId: string
-		) => Promise<{ ok: boolean; error?: unknown }>;
 		oneq: (band: EqBand, value: number) => void;
 		onfilter: (value: number) => void;
 		/** COLORFX-02: pick what the color knob plays on this channel; COLORFX-8341: `next` cycles. */
@@ -125,7 +127,6 @@
 		commandPending,
 		commandError,
 		ontrim,
-		onAutoGainOffset,
 		oneq,
 		onfilter,
 		oncolorfx,
@@ -275,50 +276,25 @@
 	 * smaller LESS_TRIM_SIZE below. */
 	const TRIM_SIZE = 24;
 
-	// ------------------------------------------------------- level calibration (#1475)
+	// ------------------------------------------------- trim and auto gain (MIXUX-15653)
 
-	/** Off -> click (re)captures this channel's current tap level and arms it.
-	 * On -> click disarms, keeping the captured number per prefs.svelte's
-	 * `setLevelCalibrationDisabled` contract. The `level_calibration`
-	 * performance command (#5586) runs the same `applyLevelCalibration`, so a
-	 * stopped or silent deck is refused the same way; here the refusal is
-	 * silent because the button title already explains it. */
-	function handleCalibrationClick(kind: 'red' | 'ceiling'): void {
-		const enabled =
-			kind === 'red'
-				? uiPrefs.level_calibration.red_enabled
-				: uiPrefs.level_calibration.ceiling_enabled;
-		applyLevelCalibration(deckId, kind, !enabled);
-	}
-
-	/** Every numeric readout carries a title explaining the number (house rule). */
-	function calibrationTitle(label: string, dbfs: number | null, enabled: boolean): string {
-		if (dbfs === null) {
-			return (
-				`${label}: not captured. Click while a loud passage plays on this channel. ` +
-				LEVEL_CALIBRATION_REFUSAL
-			);
-		}
-		const action = enabled
-			? 'Click to disable (keeps the captured level).'
-			: 'Click to re-capture and enable.';
-		return `${label}: ${dbfs.toFixed(1)} dBFS, captured at this channel's tap, currently ${enabled ? 'ON' : 'OFF'}. ${action}`;
-	}
-
-	const redTitle = $derived(
-		calibrationTitle(
-			'Meter red anchor',
-			uiPrefs.level_calibration.red_dbfs,
-			uiPrefs.level_calibration.red_enabled
-		)
+	/** The knob is drawn where the channel's gain sits (trim times auto gain), with a
+	 * ghost at the centre while auto gain moved it. Turning maps back to the user's own
+	 * trim, so nothing needs a pickup or a return to zero. The R/M calibration buttons
+	 * and the auto gain editor moved to the Levels modal (MIXUX-15653). */
+	const agLinear = $derived(autoGainLinear(deckId));
+	// MIXUX-17100: the knob shows the user's trim (centre = 0 dB); auto gain is the ghost.
+	const trimGhost = $derived(trimAutoGainGhost(trim, agLinear, uiPrefs.trim_range_db));
+	const trimHover = $derived(
+		trimHoverDetail({
+			// Issue #10108: the user's own trim in dB under the TRIM range, not the auto gain product.
+			trimDb: trimDbLabel(trim, uiPrefs.trim_range_db),
+			autoGainTitle: autoGainReadout(deckAutoGain[deckId]).title,
+			redDbfs: uiPrefs.level_calibration.red_dbfs,
+			ceilingDbfs: uiPrefs.level_calibration.ceiling_dbfs
+		})
 	);
-	const ceilingTitle = $derived(
-		calibrationTitle(
-			'Master output ceiling',
-			uiPrefs.level_calibration.ceiling_dbfs,
-			uiPrefs.level_calibration.ceiling_enabled
-		)
-	);
+
 	const chNumTitle = $derived(`Mixer channel ${deckId} (deck ${deckId})`);
 	const cueTitle = $derived(
 		cueEnabled
@@ -347,7 +323,7 @@
 	 * `eqSize` must always resolve to a concrete number, same as `trimSize`. */
 	const EQ_SIZE = 30;
 	const COMPACT_EQ_SIZE = 24;
-	const compact = $derived(uiPrefs.compact_decks && !less);
+	const compact = $derived(isCompactDecksActive() && !less);
 	const trimSize = $derived(less ? LESS_TRIM_SIZE : TRIM_SIZE);
 	const eqSize = $derived(less ? LESS_EQ_SIZE : compact ? COMPACT_EQ_SIZE : EQ_SIZE);
 	/** MIXUX-12 (the maintainer, Tue 6 Oct 2026: "let's make the filter/color knob the
@@ -365,8 +341,9 @@
 </script>
 
 <div
-	class="strip"
+	class="strip rb-partner-strip"
 	class:secondary
+	data-partner-deck={partnerDecks[deckId] !== null ? 'true' : undefined}
 	class:less
 	class:compact={compact}
 	class:deck-focus={focused}
@@ -384,34 +361,6 @@
 >
 	<div class="strip-head">
 		<span class="ch-num" title={chNumTitle}>{deckId}</span>
-		<!-- #13696: LESS hides R|M (LESSV-02), so the group leaves the selector there. -->
-		<div
-			class="cal-controls"
-			role="group"
-			aria-label={`level calibration channel ${deckId}`}
-			use:selectorNode={{ id: buttonSel.cal, kind: 'group', enabled: !less }}
-		>
-			<button
-				type="button"
-				class="cal-btn"
-				use:selectorNode={{ id: buttonSel.calRed, kind: 'leaf', enabled: true }}
-				class:active={uiPrefs.level_calibration.red_enabled}
-				aria-pressed={uiPrefs.level_calibration.red_enabled}
-				aria-label={`meter red anchor channel ${deckId}`}
-				title={redTitle}
-				onclick={() => handleCalibrationClick('red')}>R</button
-			>
-			<button
-				type="button"
-				class="cal-btn"
-				use:selectorNode={{ id: buttonSel.calCeiling, kind: 'leaf', enabled: true }}
-				class:active={uiPrefs.level_calibration.ceiling_enabled}
-				aria-pressed={uiPrefs.level_calibration.ceiling_enabled}
-				aria-label={`master ceiling channel ${deckId}`}
-				title={ceilingTitle}
-				onclick={() => handleCalibrationClick('ceiling')}>M</button
-			>
-		</div>
 	</div>
 	<!-- MIXUX-9832: TRIM, CUE and the fader render in a per-mode DOM spot so Tab
 	     follows what the user sees. MORE is a flex column (DOM order = visual
@@ -429,9 +378,11 @@
 				value={trim}
 				tone="white"
 				size={trimSize}
-				onchange={ontrim}
+				resetValue={0.5}
+				restGhost={trimGhost}
+				hoverDetail={trimHover}
+				onchange={(position) => ontrim(position)}
 			/>
-			<AutoGainReadout {deckId} onoffset={onAutoGainOffset} />
 		</div>
 	{/snippet}
 	{#snippet cueBlock()}
@@ -740,12 +691,6 @@
 	.strip.less .strip-head {
 		grid-area: head;
 	}
-	/* LESSV-02: the R|M calibration buttons are hidden in LESS, not removed.
-	 * They stay mounted (and stay in MORE), so the prefs they drive and
-	 * every other path to them are untouched. */
-	.strip.less .cal-controls {
-		display: none;
-	}
 	.strip.less .eq-stack {
 		grid-area: eq;
 	}
@@ -808,26 +753,6 @@
 		font-size: 10px;
 		color: var(--rb-text);
 		line-height: 1;
-	}
-	/* #1475: R/M by-ear calibration - OTT, takes no space. */
-	.cal-controls {
-		display: flex;
-		gap: 1px;
-	}
-	.cal-btn {
-		background: transparent;
-		border: 1px solid var(--rb-border);
-		border-radius: 2px;
-		color: var(--rb-text-dim);
-		font-family: var(--rb-font);
-		font-size: 7px;
-		line-height: 1;
-		padding: 1px 3px;
-		cursor: pointer;
-	}
-	.cal-btn.active {
-		color: var(--rb-accent);
-		border-color: var(--rb-accent);
 	}
 	/* Pin 246b0f5 FIX ROUND 3 (Sol P1/P2 BLOCKING, both on +page.svelte:281):
 	 * this margin (and filter-slot's/cue-btn's/fader-slot's/stem-label's

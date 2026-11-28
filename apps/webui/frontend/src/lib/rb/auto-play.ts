@@ -8,8 +8,8 @@
  * SCENARIO MATRIX - read this before changing any AutoPlay logic.
  * =====================================================================
  *
- * THE INVARIANT:
- *   Load a new track only when the playing master enters its ending window.
+ * THE INVARIANT (operator's words, Mon 31 Aug 2026):
+ *   "it should only be loading a new track when the MASTER gets to the end."
  *
  * So: exactly one load, per master track, when that master track is ending.
  * Never off a non-master deck, never twice, never the same track twice.
@@ -69,6 +69,8 @@
  *     deck (unload/load rejected)                   Nothing was committed. Quarantine
  *                                                   the candidate, re-arm, try another.
  *                                                   Bounded by MAX_HANDOFF_ATTEMPTS.
+ *     Follower-unload has its own consecutive-pair
+ *     budget; load/commit failures reset that budget.
  * 17  Handoff fails AFTER the track is on the
  *     deck (beat_sync / play / master rejected)     The track IS on the deck. NEVER
  *                                                   re-arm, NEVER load anything else.
@@ -78,17 +80,23 @@
  * 19  Track shorter than 2x the constant window     Window clamps to duration/2, so
  *     (duration <= 32s)                             play never arms at t=0. Handoff
  *                                                   arms once half the track played.
- *                                                   A short track must not load
- *                                                   its successor over its intro.
+ *                                                   (the maintainer, Tue 1 Sep 2026; before
+ *                                                   this, a <=16s track loaded the
+ *                                                   next track over its own intro.)
  * 20  Feed observed EMPTY while enabled             Never snapshot an empty view -
  *     (pane not hydrated yet at activation)         keep tracking live, arm on the
  *                                                   first observation WITH rows.
- *                                                   An empty mount snapshot must
- *                                                   not freeze the whole session.
+ *                                                   (Tue 1 Sep 2026 incident: froze
+ *                                                   [] at mount, whole session dead.)
  * 21  Candidate is another library copy of a        Not pickable (PLAY-16): same title
  *     recording on a deck, played or claimed        once "N - " prefixes go, same lead
- *                                                   artist, so one song cannot sit
- *                                                   on several decks at once.
+ *                                                   artist. (Mon 5 Oct 2026: four
+ *                                                   copies of one song on four decks.)
+ *
+ * t=0 BOOT (must not arm a snapshot or handoff at play/mount start):
+ *   t0-1   row 1  - no playing master / master empty at first poll.
+ *   t0-3   row 3  - master playing, duration unknown at position_ms=0.
+ *   t0-19  row 19 - master playing, duration <= 32s at position_ms=0.
  *
  * CONVERGENCE - the simple logic all twenty rows reduce to:
  *   a. Source = the playing master, or nothing.                 (pickSourceDeck)
@@ -103,24 +111,31 @@
  *   f. Master promotion is a separate idempotent deferred step, not the last
  *      await of the handoff.                                (decideMasterPromotion)
  *
- * (c)+(d) prevent duplicate track claims across decks; (e)+(f) prevent
- * a deferred master promotion from re-arming an already committed handoff.
+ * Rows 1-15 were already satisfied. (c)+(d) fix "loaded the SAME song into two
+ * decks"; (e)+(f) fix "contact and acid rain both loaded after hypnosis ... and
+ * got an error re set deck master".
  */
 import type { AutoPlayTrackRow } from '$lib/rb/auto-play-chain';
+import { rememberOptionalResources } from '$lib/rb/optional-resource-availability';
 import {
 	pickNextStableId as pickCompatibleNextStableId,
 	sameRecordingAsSpent
 } from '$lib/rb/auto-play-chain';
 export { createAutoPlayFeedSnapshot } from '$lib/rb/autoplay-feed';
+import { PLANNER_TIMEOUT_MS } from '$lib/rb/auto-play-next-plan';
 import type { DeckId } from '$lib/rb/deck-slots';
 
 /** Remaining presentation time that arms a handoff (~8 bars at 120 BPM). */
 export const AUTO_PLAY_THRESHOLD_MS = 16_000;
 
+/** Info toast when the picker dead-ends with no hydrated rows yet (PLAY-06). */
+export const AUTO_PLAY_EMPTY_CANDIDATE_FEED_TOAST =
+	'auto-play: candidate feed is empty - waiting for playlist rows';
+
 /**
  * Trigger window for one track: min(AUTO_PLAY_THRESHOLD_MS, duration/2).
  *
- * Without the duration/2 clamp a track
+ * Rule from the maintainer, Tue 1 Sep 2026. Without the duration/2 clamp a track
  * shorter than the constant window is in-window at t=0, so pressing play
  * armed a handoff INSTANTLY and the next track started over it. Short
  * tracks (edits, stings) still hand off, but only after at least half of
@@ -192,18 +207,32 @@ export function pickSourceDeck(decks: readonly AutoPlayDeckSnap[]): AutoPlayDeck
 export const AUTOPLAY_PARTNER_DECK: Readonly<Record<DeckId, DeckId>> = { 1: 2, 2: 1, 3: 4, 4: 3 };
 
 /**
- * PLAY-22: AutoPlay prefers the two decks visible in LESS view. It plays the
- * next track on the source's partner deck (clearing it if needed) rather than
- * on an empty deck 3/4 that LESS view hides.
+ * PLAY-22 (the maintainer, Tue 6 Oct 2026): "Autoplay uses all four decks instead of the
+ * two that are visible. When in LESS view it's just a view but I think autoplay
+ * should prefer to play next track by clearing 1/2 and playing there than an
+ * empty 3/4."
  *
  * The source's partner (1<->2, 3<->4) whenever it is not playing, empty or
  * loaded (the handoff unloads a loaded one first). Only when the partner is
  * playing: an empty other deck, else a stopped one. Never steals a playing deck.
+ *
+ * `twoDeck` is required: pass `uiPrefs.auto_play_two_deck`, or `false` to ask
+ * for the four-deck choice on purpose.
  */
 export function pickFollowerDeck(
 	decks: readonly AutoPlayDeckSnap[],
-	sourceId: DeckId
+	sourceId: DeckId,
+	twoDeck: boolean
 ): DeckId | null {
+	// Required, and checked at run time too: a caller that forgets it (an
+	// untyped .mjs, an `as any`) must fail loud rather than silently get the
+	// four-deck choice while the DJ has two-track AutoPlay on (TOPVIEW-06).
+	if (typeof twoDeck !== 'boolean') {
+		throw new TypeError(
+			`pickFollowerDeck: twoDeck must be the auto_play_two_deck pref (true or false), got ${String(twoDeck)}`
+		);
+	}
+	if (twoDeck) return _pickTwoDeckFollower(decks, sourceId);
 	const partner = decks.find((d) => d.id === AUTOPLAY_PARTNER_DECK[sourceId]);
 	if (partner !== undefined && !partner.playing) return partner.id;
 	const others = decks.filter((d) => d.id !== sourceId);
@@ -211,6 +240,24 @@ export function pickFollowerDeck(
 	if (empty !== undefined) return empty.id;
 	const stopped = others.find((d) => d.stable_id !== null && !d.playing);
 	return stopped?.id ?? null;
+}
+
+/** TOPVIEW-06: the decks two-track AutoPlay plays the set on. */
+export const AUTOPLAY_TWO_DECK_IDS: readonly DeckId[] = [1, 2];
+
+/**
+ * TOPVIEW-06 two-track AutoPlay: the follower is always deck 1 or 2, never 3
+ * or 4, so those stay free for the DJ's own loads. From deck 1 or 2 that is
+ * the other one whenever it is not playing (loaded or not; the handoff
+ * unloads it first, exactly as PLAY-22's partner rule). From a master the DJ
+ * started on deck 3 or 4, an empty deck 1 or 2 first, else a stopped one.
+ * Null when both are playing: AutoPlay waits rather than reach for 3 or 4.
+ */
+function _pickTwoDeckFollower(decks: readonly AutoPlayDeckSnap[], sourceId: DeckId): DeckId | null {
+	const pool = decks.filter(
+		(d) => d.id !== sourceId && AUTOPLAY_TWO_DECK_IDS.includes(d.id) && !d.playing
+	);
+	return (pool.find((d) => d.stable_id === null) ?? pool[0])?.id ?? null;
 }
 
 // ----- handoff commit point (scenarios 16, 17) ---------------------------
@@ -231,7 +278,8 @@ export type AutoPlayHandoffPhase = 'follower-unload' | 'load' | 'commit';
  * Only while nothing has landed on the deck. Re-arming after the track is
  * already loaded is what produced the live duplicate: the master promotion
  * threw, the catch reset the trigger, and 250 ms later AutoPlay loaded a
- * second track onto a second deck. After 'commit' the operator has a loaded, started deck - that
+ * SECOND track onto a SECOND deck ("contact and acid rain both loaded after
+ * hypnosis"). After 'commit' the operator has a loaded, started deck - that
  * handoff is spent whether or not every optional step succeeded.
  */
 export function handoffFailureIsRetryable(phase: AutoPlayHandoffPhase): boolean {
@@ -240,6 +288,33 @@ export function handoffFailureIsRetryable(phase: AutoPlayHandoffPhase): boolean 
 	if (phase === 'load') return true;
 	if (phase === 'commit') return false;
 	const _exhaustive: never = phase;
+	throw new Error(`unhandled handoff phase: ${String(_exhaustive)}`);
+}
+
+export type FollowerUnloadStreak = {
+	count: number;
+	source: DeckId;
+	follower: DeckId;
+};
+
+/**
+ * Consecutive follower-clear failures for one source/follower pair (#5691).
+ *
+ * A non-unload phase clears. A pair change starts a new streak at 1.
+ * The controller disarms when count >= MAX_HANDOFF_ATTEMPTS (3).
+ */
+export function nextFollowerUnloadStreak(
+	prior: FollowerUnloadStreak | null,
+	event: { phase: AutoPlayHandoffPhase; source: DeckId; follower: DeckId }
+): FollowerUnloadStreak | null {
+	if (event.phase === 'follower-unload') {
+		if (prior === null || prior.source !== event.source || prior.follower !== event.follower) {
+			return { count: 1, source: event.source, follower: event.follower };
+		}
+		return { count: prior.count + 1, source: event.source, follower: event.follower };
+	}
+	if (event.phase === 'load' || event.phase === 'commit') return null;
+	const _exhaustive: never = event.phase;
 	throw new Error(`unhandled handoff phase: ${String(_exhaustive)}`);
 }
 
@@ -368,22 +443,24 @@ export function queueEntriesForChain(
  * The fallback deliberately preserves playlist order and all no-repeat
  * exclusions. It is a last resort, not a replacement for the optimized plan.
  */
-export function pickNextStableId(input: Parameters<typeof pickCompatibleNextStableId>[0]): string | null {
+export function pickNextStableId(
+	input: Parameters<typeof pickCompatibleNextStableId>[0]
+): string | null {
 	const compatible = pickCompatibleNextStableId(input);
 	if (compatible !== null || input.enforce_play_order) return compatible;
 	const repeatsARecording = sameRecordingAsSpent(input);
-	for (const row of input.playlist) {
-		if (
-			row.stable_id !== input.current_stable_id &&
-			row.file_exists &&
-			!input.exclude_ids.has(row.stable_id) &&
-			!input.played_ids.has(row.stable_id) &&
-			!repeatsARecording(row)
-		) {
-			return row.stable_id;
-		}
+	const playable = (row: AutoPlayTrackRow): boolean =>
+		row.stable_id !== input.current_stable_id &&
+		row.file_exists &&
+		!input.exclude_ids.has(row.stable_id) &&
+		!input.played_ids.has(row.stable_id) &&
+		!repeatsARecording(row);
+	// PLAY-5884: under Beat Sync Max a gridded fallback row beats a gridless one; a gridless row still plays last.
+	if (input.prefer_beatgrid) {
+		const gridded = input.playlist.find((row) => row.has_beatgrid !== false && playable(row));
+		if (gridded !== undefined) return gridded.stable_id;
 	}
-	return null;
+	return input.playlist.find(playable)?.stable_id ?? null;
 }
 
 /** Ascending chart rank, retaining source order for equal and unranked rows. */
@@ -408,6 +485,59 @@ export function sortRowsByAutoPlayOrder<T extends { stable_id: string }>(
 	return rows.slice().sort((a, b) => compareAutoPlayOrder(a.stable_id, b.stable_id, rankOf));
 }
 
+// ----- planner cleanup timeout (playlist switch) ---------------------------
+
+/** Same window as planner HTTP requests; abort on cancel must not hang longer. */
+export const AUTOPLAY_PLANNER_CLEANUP_TIMEOUT_MS = PLANNER_TIMEOUT_MS;
+
+export class AutoPlayPlannerCleanupTimeoutError extends Error {
+	readonly operation: string;
+	readonly timeoutMs: number;
+
+	constructor(operation: string, timeoutMs: number) {
+		super(`AutoPlay ${operation} timed out after ${timeoutMs}ms`);
+		this.name = 'AutoPlayPlannerCleanupTimeoutError';
+		this.operation = operation;
+		this.timeoutMs = timeoutMs;
+	}
+}
+
+export interface AutoPlayPlannerCleanupTimeoutScheduler {
+	setTimeout(fn: () => void, ms: number): unknown;
+	clearTimeout(handle: unknown): void;
+}
+
+const defaultPlannerCleanupScheduler: AutoPlayPlannerCleanupTimeoutScheduler = {
+	setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+	clearTimeout: (handle) =>
+		globalThis.clearTimeout(handle as unknown as ReturnType<typeof globalThis.setTimeout>)
+};
+
+export async function withAutoPlayPlannerCleanupTimeout<T>(
+	operation: string,
+	promise: Promise<T>,
+	timeoutMs: number = AUTOPLAY_PLANNER_CLEANUP_TIMEOUT_MS,
+	scheduler: AutoPlayPlannerCleanupTimeoutScheduler = defaultPlannerCleanupScheduler
+): Promise<T> {
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+		throw new RangeError(`timeoutMs must be a finite positive number, got ${timeoutMs}`);
+	}
+	let timer: unknown;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_resolve, reject) => {
+				timer = scheduler.setTimeout(
+					() => reject(new AutoPlayPlannerCleanupTimeoutError(operation, timeoutMs)),
+					timeoutMs
+				);
+			})
+		]);
+	} finally {
+		if (timer !== undefined) scheduler.clearTimeout(timer);
+	}
+}
+
 // ----- browser feed (playlist membership + key/BPM) -----------------------
 
 let _playlist: AutoPlayTrackRow[] = [];
@@ -420,6 +550,39 @@ let _playlistScope: string | null | undefined;
 
 const EMPTY_AUTOPLAY_RANKS: ReadonlyMap<string, number> = new Map();
 let _rankProvider: (() => ReadonlyMap<string, number>) | null = null;
+
+let _feedCleanup: ((epoch: number) => void | Promise<void>) | null = null;
+let _feedCleanupGeneration = 0;
+
+/** Tear down an in-flight AutoPlay decision when membership feed identity changes. */
+export function registerAutoPlayFeedEpochCleanup(
+	handler: (epoch: number) => void | Promise<void>
+): () => void {
+	if (_feedCleanup !== null) throw new Error('AutoPlay feed epoch cleanup already installed');
+	_feedCleanup = handler;
+	return () => {
+		if (_feedCleanup === handler) _feedCleanup = null;
+	};
+}
+
+async function _promptFeedEpochCleanup(epoch: number): Promise<void> {
+	const handler = _feedCleanup;
+	if (handler === null) return;
+	const work = Promise.resolve(handler(epoch));
+	void work.catch(() => {});
+	try {
+		await withAutoPlayPlannerCleanupTimeout('feed-epoch-cleanup', work);
+	} catch (error) {
+		if (error instanceof AutoPlayPlannerCleanupTimeoutError) {
+			console.warn('auto-play: feed epoch cleanup timed out', {
+				epoch,
+				timeoutMs: error.timeoutMs
+			});
+			return;
+		}
+		throw error;
+	}
+}
 
 /** Install the controller's reactive chart rank reader for BrowserPanel. */
 export function registerAutoPlayRankProvider(
@@ -437,30 +600,94 @@ export function getAutoPlayRankOf(): ReadonlyMap<string, number> {
 	return _rankProvider?.() ?? EMPTY_AUTOPLAY_RANKS;
 }
 
+// ----- Set source (AUTOPLAY-16274) ---------------------------------------
+
+/** The Set Auto DJ is playing: its entries are the whole feed, in its order. */
+export type AutoPlaySetSource = {
+	playlist_id: string;
+	set_id: number;
+	name: string;
+	stable_ids: readonly string[];
+};
+
+let _setSource: AutoPlaySetSource | null = null;
+
+/** Make a Set the feed; the pane's publishes are ignored until it is cleared. */
+export function installAutoPlaySetSource(
+	set: { id: number; playlist_id: string; name: string },
+	rows: readonly AutoPlayTrackRow[]
+): void {
+	_setSource = {
+		playlist_id: set.playlist_id,
+		set_id: set.id,
+		name: set.name,
+		stable_ids: rows.map((r) => r.stable_id)
+	};
+	_publishFeed(`set:${set.playlist_id}:${set.id}`, rows);
+}
+
+/** Back to the pane's feed (Auto DJ off, or a person picks another source). */
+export function clearAutoPlaySetSource(): void {
+	_setSource = null;
+}
+
+export function getAutoPlaySetSource(): AutoPlaySetSource | null {
+	return _setSource;
+}
+
+/** A Set always plays in its own order, whatever the keep-order pref says. */
+export function autoPlayEnforcesOrder(prefs: { auto_play_enforce_order: boolean }): boolean {
+	return prefs.auto_play_enforce_order || _setSource !== null;
+}
+
 /** Browser publishes open-playlist membership order with key/BPM/file_exists. */
 export function setAutoPlayTrackFeed(
 	playlistScope: string | null,
 	playlist: readonly AutoPlayTrackRow[]
 ): void {
+	if (_setSource !== null) return;
+	_publishFeed(playlistScope, playlist);
+}
+
+function _publishFeed(playlistScope: string | null, playlist: readonly AutoPlayTrackRow[]): void {
 	_playlist = playlist.map((r) => ({
 		stable_id: r.stable_id,
 		key: r.key,
 		bpm: r.bpm,
 		file_exists: r.file_exists === true,
+		...(typeof r.has_beatgrid === 'boolean' ? { has_beatgrid: r.has_beatgrid } : {}),
 		...(r.title === undefined ? {} : { title: r.title }),
-		...(r.artist === undefined ? {} : { artist: r.artist })
+		...(r.artist === undefined ? {} : { artist: r.artist }),
+		...(r.edit_id == null ? {} : { edit_id: r.edit_id }),
+		...(r.in_ms == null ? {} : { in_ms: r.in_ms }),
+		...(r.out_ms == null ? {} : { out_ms: r.out_ms }),
+		...(r.is_edit === true ? { is_edit: true } : {}),
+		...(typeof r.lyrics_available === 'boolean' ? { lyrics_available: r.lyrics_available } : {})
 	}));
 	// Scope is part of feed identity because distinct playlists may contain the
 	// same stable IDs in the same order. Rating/key edits within one playlist
 	// must not wipe AutoPlay played history mid-set.
-	const identity = _playlist.map((r) => r.stable_id).join('\0');
+	const identity = _playlist
+		.map((r) => (r.edit_id ? `${r.stable_id}#${r.edit_id}` : r.stable_id))
+		.join('\0');
 	if (playlistScope !== _playlistScope || identity !== _playlistIdentity) {
 		_playlistScope = playlistScope;
 		_playlistIdentity = identity;
+		_feedCleanupGeneration += 1;
 		_feedEpoch += 1;
+		// Late abort from the prior feed cleanup generation must not reset this epoch (see cancelAutoPlayNext).
+		void _promptFeedEpochCleanup(_feedEpoch);
 	}
 	const selectorIdentity = _playlist
-		.map((r) => [r.stable_id, r.key, r.bpm, r.file_exists ? 1 : 0].join('\0'))
+		.map((r) =>
+			[
+				r.edit_id ? `${r.stable_id}#${r.edit_id}` : r.stable_id,
+				r.key,
+				r.bpm,
+				r.file_exists ? 1 : 0,
+				r.has_beatgrid === false ? 0 : 1
+			].join('\0')
+		)
 		.join('\x01');
 	if (selectorIdentity !== _playlistSelectorIdentity) {
 		_playlistSelectorIdentity = selectorIdentity;
@@ -508,12 +735,23 @@ export function getAutoPlayPlaylistRevision(): number {
 	return _playlistRevision;
 }
 
+/** Seed optional-resource caps from the frozen feed row before handoff load. */
+export function rememberAutoPlayHandoffCaps(stableId: string): void {
+	const row = _playlist.find((r) => r.stable_id === stableId);
+	if (row === undefined) return;
+	if (typeof row.lyrics_available === 'boolean') {
+		rememberOptionalResources(stableId, { lyrics: row.lyrics_available });
+	}
+}
+
 // ----- Beat Sync handoff policy -------------------------------------------
 
 /** Pitch-range percent -> closed tempo-ratio bounds (matches audio-engine). */
 export function tempoBoundsFromPitchRange(pitchRangePct: number): { min: number; max: number } {
 	if (!Number.isFinite(pitchRangePct) || pitchRangePct < 0) {
-		throw new RangeError(`pitchRangePct must be a finite non-negative number, got ${pitchRangePct}`);
+		throw new RangeError(
+			`pitchRangePct must be a finite non-negative number, got ${pitchRangePct}`
+		);
 	}
 	const range = pitchRangePct / 100;
 	return { min: Math.max(0.01, 1 - range), max: 1 + range };
@@ -525,8 +763,8 @@ export function tempoBoundsFromPitchRange(pitchRangePct: number): { min: number;
  * BAR/BEAT lock math stays in beat-sync-math; AutoPlay only chooses whether
  * to request sync. Never auto-switches to BEAT mode.
  *
- * PLAY-23: AutoPlay used to turn a follower's Beat Sync off even with Beat Sync
- * Max on. While Beat Sync Max is on, AutoPlay never turns a
+ * PLAY-23 (the maintainer, Tue 6 Oct 2026: "Beatsync turns off despite BeatSyncMax being
+ * on during Autoplay."): while Beat Sync Max is on, AutoPlay never turns a
  * follower's sync off. The load already enabled it (beat-sync-max-enable.ts);
  * AutoPlay enables it if the lock can be planned and otherwise leaves it as is.
  */
@@ -554,14 +792,13 @@ export function formatAutoPlaySyncSkipToast(input: {
 	// One tip, because BAR now has exactly one way to refuse. It used to have
 	// two: a plan needing 0.5x/2x threw a message carrying
 	// `tempoNormalization=...`, and this branched on that substring to say
-	// "Select BEAT mode for half/double tempo matching". BAR now FOLDS
-	// instead of throwing there, so `computeFollowerSyncPlan`'s only
+	// "Select BEAT mode for half/double tempo matching". Pin 9bf12adccb45 made
+	// BAR FOLD instead of throwing there, so `computeFollowerSyncPlan`'s only
 	// remaining BAR throw is the pitch-range-exhausted message - which never
 	// contains that substring. The branch was dead, and its test proved
 	// nothing because it hand-built the impossible error string rather than
-	// deriving one.
-	const tip =
-		` BAR needs a twin within pitch range [${input.min_ratio}, ${input.max_ratio}]; Beat Sync left off.`;
+	// deriving one. Blinded review, Thu 10 Sep 2026.
+	const tip = ` BAR needs a twin within pitch range [${input.min_ratio}, ${input.max_ratio}]; Beat Sync left off.`;
 	return (
 		`auto-play: deck ${input.follower_deck} Beat Sync skipped (${input.mode}): ` +
 		`${input.plan_error}.${tip}`
@@ -570,9 +807,9 @@ export function formatAutoPlaySyncSkipToast(input: {
 
 /**
  * Identity of everything the charted AutoPlay order depends on. The 250 ms poll
- * must not re-simulate an unchanged chain over the open playlist on every tick,
- * so the controller recomputes only when this key changes. Private library
- * census and timing measurements are not included in the public source.
+ * re-simulated the whole chain over the open playlist on EVERY tick (8558 rows
+ * on the maintainer's library = ~1.5 s of main thread per tick, Wed 2 Sep 2026: 1.5 fps),
+ * so the controller now recomputes only when this key changes.
  */
 export function chartedOrderKey(input: {
 	feed_epoch: number;
@@ -588,6 +825,10 @@ export function chartedOrderKey(input: {
 	played_ids: ReadonlySet<string>;
 	follower_deck: DeckId;
 	follower_pitch_range: number;
+	/** AUTOPLAY-8868c: the user's max key shift, which widens every pick. */
+	key_shift_max: number;
+	/** PLAY-5884: Beat Sync Max ranks gridless rows last, so toggling it re-charts. */
+	prefer_beatgrid?: boolean;
 }): string {
 	const ids = (s: ReadonlySet<string>) => [...s].sort().join(',');
 	return [
@@ -603,6 +844,8 @@ export function chartedOrderKey(input: {
 		ids(input.exclude_ids),
 		ids(input.played_ids),
 		input.follower_deck,
-		input.follower_pitch_range
+		input.follower_pitch_range,
+		input.key_shift_max,
+		input.prefer_beatgrid ? 1 : 0
 	].join('|');
 }

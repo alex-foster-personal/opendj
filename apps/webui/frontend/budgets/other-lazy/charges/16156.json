@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 602257,
+  "measured_with_pr": 602981,
+  "sha": "a26fa401a5",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16156: the admin shell (rb skin tokens and admin-shell.css imported by the root layout, the Library top bar in the app shell); CI measured +724 B gzip.",
+  "payback": "none planned; the shell is what puts admin pages in the product look"
+}

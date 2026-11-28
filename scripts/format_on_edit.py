@@ -3,7 +3,7 @@
     python3 -m scripts.format_on_edit < payload.json     # run from the repo root (issue #4456 part 9)
 
 Reads the PostToolUse JSON on stdin and formats `tool_input.file_path`, the way the ratified layers say
-("rewrite only inside the agent's own edit loop, check everywhere else", (private path)):
+("rewrite only inside the agent's own edit loop, check everywhere else", private-path-redacted):
 ruff from ops/quality/requirements.txt for .py/.pyi, the frontend's pinned prettier for ts, tsx, mts, cts,
 js, mjs, cjs and svelte under apps/webui/frontend (its .prettierignore decides; .css, .json and the rest
 are ignored there), and the pinned shfmt `-i 4 -ci` for *.sh, *.bash and sh/bash shebang scripts. The
@@ -20,7 +20,7 @@ Requirements (mini-PRD):
       [if] the path is outside this checkout, missing, or of another type [then ⛔️] no-op, exit 0
       [if] the formatter fails (parse error, tool missing, wrong version) [then ⛔️] the error on stderr, exit 1
       [if] stdin is not a PostToolUse payload with tool_input.file_path [then ⛔️] the error on stderr, exit 1
-Pinned by (private path).
+Pinned by private-path-redacted.
 """
 
 from __future__ import annotations

@@ -2,6 +2,20 @@
  * Disk-backed ui-prefs hydration + PUT merge, split out of prefs.svelte.ts
  * so the reactive singleton stays under the 600-line file-size gate.
  */
+import { announceMasterMono } from './master-mono';
+import { announceEqVoicing } from './eq-voicing';
+import { isEqVoicing, type EqVoicing } from '$lib/player/constants';
+import {
+	announceTalkoverSettings,
+	type TalkoverSettingsLevelDb,
+	type TalkoverSettingsMode
+} from './talkover-settings';
+import {
+	MASTER_ATTENUATOR_DB_VALUES,
+	announceMasterAttenuator,
+	type MasterAttenuatorDb
+} from './master-attenuator';
+import { TRIM_RANGE_DB_VALUES, announceTrimRange, type TrimRangeDb } from './trim-law';
 import type { components } from '../api-types';
 import { api, unwrap } from '../api/rb-http';
 import {
@@ -17,6 +31,7 @@ import {
 } from './beat-jump-size.svelte';
 import { makeKeyFilterReadGuard } from './library-key-filter';
 import { makeDiskWriteChain } from './disk-write-chain';
+import type { DeckOffset } from './midi/deck-offset';
 import {
 	LYRICS_BOOLEAN_KEYS,
 	LYRICS_LOAD_STRATEGIES,
@@ -31,7 +46,14 @@ import { PERF_TIER_PREFS, type PerfTierPref } from './perf-tier-prefs';
 import { parseSpeakerAutoRecover, type SpeakerAutoRecoverPref } from './speaker-link-prefs';
 import { parseWaveHeight, type WaveHeight } from '$lib/rb/wave-height';
 import { parseTempoLaneScale, type TempoLaneScale } from './tempo-lane-prefs';
+import { isStemRowMode, type StemRowMode } from './stem-row-mode';
+import { isAutoCueLevel, type AutoCueLevel } from '$lib/player/auto-cue-level';
 import { hydrateCueMarkerPrefs } from './cue-marker-prefs';
+import {
+	hydrateAnalysisChoicePrefs,
+	type AnalysisBpmRange,
+	type AnalysisGridMode
+} from './analysis-choice-prefs';
 import { parseWaveGridLines, type WaveGridLines } from './wave-grid-lines';
 import {
 	parseSectionsMainStyle,
@@ -65,6 +87,7 @@ export type UiTheme = 'dark' | 'light';
 
 export type TopbarDiskPrefKey =
 	| 'beat_sync_max'
+	| 'master_mono'
 	| 'deck_autocue'
 	| 'auto_play_enabled'
 	| 'auto_play_enforce_order'
@@ -122,11 +145,13 @@ export type DiskPrefsPatch = {
 	technically_working_animate?: boolean;
 	show_agent_pins?: boolean;
 	show_stems?: boolean;
+	stem_row_mode?: StemRowMode;
 	wave_stem_follow?: boolean;
 	/** A11Y-11811: Appearance > Reduce motion; OR'd with the OS media query. */
 	reduce_motion?: boolean;
 	deck_hover_link?: boolean;
 	compact_decks?: boolean;
+	start_menu_skip?: boolean;
 	show_sections?: boolean;
 	sections_main_style?: string;
 	sections_sticky_title?: boolean;
@@ -139,11 +164,15 @@ export type DiskPrefsPatch = {
 	auto_analyze_key?: boolean;
 	auto_analyze_sections?: boolean;
 	auto_analyze_vocals?: boolean;
+	analysis_bpm_range?: AnalysisBpmRange;
+	analysis_grid_mode?: AnalysisGridMode;
 	speaker_auto_recover?: SpeakerAutoRecoverPref;
 	keyboard?: { preset?: string; overrides?: Record<string, string[]> };
 	show_tempo_lane?: boolean;
 	tempo_lane_scale?: TempoLaneScale;
 	show_vocal_lane?: boolean;
+	wave_click_beats?: boolean;
+	wave_click_phrases?: boolean;
 	wave_height?: WaveHeight;
 	wave_grid_lines?: WaveGridLines;
 	show_hot_cue_markers?: boolean;
@@ -167,13 +196,21 @@ export type DiskPrefsPatch = {
 	app_posture?: AppPosturePref;
 	gig_helper?: GigHelperPref;
 	beat_sync_max?: boolean;
+	master_mono?: boolean;
+	eq_voicing?: EqVoicing;
+	master_attenuator_db?: MasterAttenuatorDb;
+	trim_range_db?: TrimRangeDb;
+	mic_talkover_mode?: TalkoverSettingsMode;
+	mic_talkover_level_db?: TalkoverSettingsLevelDb;
 	deck_autocue?: boolean;
+	deck_autocue_level?: AutoCueLevel;
 	auto_play_enabled?: boolean;
 	auto_play_enforce_order?: boolean;
 	auto_play_maximize_reach?: boolean;
 	master_muted?: boolean;
 	deck_default_quantize?: boolean;
 	deck_needle_lock?: boolean;
+	hot_cue_auto_load?: boolean;
 	beat_jump_sizes?: BeatJumpSizesByDeck;
 	hide_broken_links?: boolean;
 	library_density?: LibraryDensity;
@@ -196,6 +233,8 @@ export type DiskPrefsPatch = {
 	library_related_criteria?: RelatedCriteriaPrefs;
 	library_watcher_folders?: string[];
 	midi_setup_dismissed_ports?: string[];
+	midi_ignored_ports?: string[];
+	midi_deck_offsets?: Record<string, DeckOffset>;
 	library_key_filter?: string[];
 };
 
@@ -251,10 +290,12 @@ export interface PrefsHydrateTarget {
 	technically_working_animate: boolean;
 	show_agent_pins: boolean;
 	show_stems: boolean;
+	stem_row_mode: StemRowMode;
 	wave_stem_follow: boolean;
 	reduce_motion: boolean;
 	deck_hover_link: boolean;
 	compact_decks: boolean;
+	start_menu_skip: boolean;
 	show_sections: boolean;
 	sections_main_style: SectionsMainStyle;
 	sections_sticky_title: boolean;
@@ -267,11 +308,15 @@ export interface PrefsHydrateTarget {
 	auto_analyze_key: boolean;
 	auto_analyze_sections: boolean;
 	auto_analyze_vocals: boolean;
+	analysis_bpm_range: AnalysisBpmRange;
+	analysis_grid_mode: AnalysisGridMode;
 	speaker_auto_recover: SpeakerAutoRecoverPref;
 	keyboard: { preset: import('$lib/keyboard/presets/index').KeymapPresetId; overrides: Record<string, string[]> };
 	show_tempo_lane: boolean;
 	tempo_lane_scale: TempoLaneScale;
 	show_vocal_lane: boolean;
+	wave_click_beats: boolean;
+	wave_click_phrases: boolean;
 	wave_height: WaveHeight;
 	wave_grid_lines: WaveGridLines;
 	show_hot_cue_markers: boolean;
@@ -299,12 +344,20 @@ export interface PrefsHydrateTarget {
 	gig_helper: GigHelperPref;
 	app_mode: AppModePrefs['app_mode'];
 	beat_sync_max: boolean;
+	master_mono: boolean;
+	eq_voicing: EqVoicing;
+	master_attenuator_db: MasterAttenuatorDb;
+	trim_range_db: TrimRangeDb;
+	mic_talkover_mode: TalkoverSettingsMode;
+	mic_talkover_level_db: TalkoverSettingsLevelDb;
 	deck_autocue: boolean;
+	deck_autocue_level: AutoCueLevel;
 	auto_play_enabled: boolean;
 	auto_play_enforce_order: boolean;
 	auto_play_maximize_reach: boolean;
 	deck_default_quantize: boolean;
 	deck_needle_lock: boolean;
+	hot_cue_auto_load: boolean;
 	beat_jump_sizes?: BeatJumpSizesByDeck;
 	hide_broken_links: boolean;
 	library_density: LibraryDensity;
@@ -318,6 +371,8 @@ export interface PrefsHydrateTarget {
 	available_offline_filter: boolean;
 	library_watcher_folders: string[];
 	midi_setup_dismissed_ports: string[];
+	midi_ignored_ports: string[];
+	midi_deck_offsets: Record<string, DeckOffset>;
 	library_key_filter: string[];
 	compatible_filter: CompatibleFilterPrefs;
 	library_related_criteria: RelatedCriteriaPrefs;
@@ -343,6 +398,30 @@ export function hydrateMidiSetupDismissedPorts(
 	uiPrefs.midi_setup_dismissed_ports = union;
 	const diskSet = new Set(disk);
 	return union.length !== disk.length || union.some((n) => !diskSet.has(n));
+}
+
+/** Issue #10105: keep only string port names mapped to 0 or 2; anything else is dropped. */
+export function parseMidiDeckOffsets(raw: unknown): Record<string, DeckOffset> {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+	const out: Record<string, DeckOffset> = {};
+	for (const [name, offset] of Object.entries(raw)) {
+		if (name.trim() !== '' && (offset === 0 || offset === 2)) out[name] = offset;
+	}
+	return out;
+}
+
+/** Issue #10105: the daemon record is authoritative, including an explicit empty record. */
+export function hydrateMidiDeckOffsets(uiPrefs: PrefsHydrateTarget, body: DiskPrefsPatch): void {
+	if (body.midi_deck_offsets === undefined) return;
+	uiPrefs.midi_deck_offsets = parseMidiDeckOffsets(body.midi_deck_offsets);
+}
+
+/** CTRL-16281: the daemon list is authoritative, including an explicit empty list. */
+export function hydrateMidiIgnoredPorts(uiPrefs: PrefsHydrateTarget, body: DiskPrefsPatch): void {
+	if (!Array.isArray(body.midi_ignored_ports)) return;
+	uiPrefs.midi_ignored_ports = [
+		...new Set(body.midi_ignored_ports.filter((p): p is string => typeof p === 'string'))
+	];
 }
 
 /** The five boolean lyric prefs hydrate in one loop rather than five ifs. */
@@ -433,7 +512,8 @@ export function makeDiskBoolPrefRefresher<K extends 'deck_autocue' | 'reduce_mot
 	uiPrefs: Pick<PrefsHydrateTarget, K>,
 	persist: () => void,
 	report: (message: string, cause: unknown) => void,
-	retryDelayMs = 1000
+	retryDelayMs = 1000,
+	alsoRead: (body: DiskPrefsPatch) => boolean = () => false
 ): () => Promise<boolean> {
 	let inFlight: Promise<boolean> | null = null;
 	let owed = false;
@@ -445,7 +525,7 @@ export function makeDiskBoolPrefRefresher<K extends 'deck_autocue' | 'reduce_mot
 		if (typeof value !== 'boolean') {
 			throw new Error(`ui-prefs answered without a boolean ${key}: ${JSON.stringify(value)}`);
 		}
-		if (value !== uiPrefs[key]) {
+		if (alsoRead(body) || value !== uiPrefs[key]) {
 			uiPrefs[key] = value;
 			persist();
 		}
@@ -486,7 +566,7 @@ export function makeDiskBoolPrefRefresher<K extends 'deck_autocue' | 'reduce_mot
 }
 
 export function makeAutoCueRefresher(
-	uiPrefs: Pick<PrefsHydrateTarget, 'deck_autocue'>,
+	uiPrefs: Pick<PrefsHydrateTarget, 'deck_autocue' | 'deck_autocue_level'>,
 	persist: () => void,
 	report: (message: string, cause: unknown) => void,
 	retryDelayMs = 1000
@@ -497,7 +577,14 @@ export function makeAutoCueRefresher(
 		uiPrefs,
 		persist,
 		report,
-		retryDelayMs
+		retryDelayMs,
+		// DECKCTL-9768: an agent's PUT of the Auto Cue Level rides the same read.
+		(body) => {
+			const level = body.deck_autocue_level;
+			if (!isAutoCueLevel(level) || level === uiPrefs.deck_autocue_level) return false;
+			uiPrefs.deck_autocue_level = level;
+			return true;
+		}
 	);
 }
 
@@ -574,6 +661,9 @@ export function makePrefsHydrator(deps: PrefsHydrateDeps): () => Promise<void> {
 		if (typeof body.show_stems === 'boolean') {
 			uiPrefs.show_stems = body.show_stems;
 		}
+		if (isStemRowMode(body.stem_row_mode)) {
+			uiPrefs.stem_row_mode = body.stem_row_mode;
+		}
 		if (typeof body.wave_stem_follow === 'boolean') {
 			uiPrefs.wave_stem_follow = body.wave_stem_follow;
 		}
@@ -585,6 +675,9 @@ export function makePrefsHydrator(deps: PrefsHydrateDeps): () => Promise<void> {
 		}
 		if (typeof body.compact_decks === 'boolean') {
 			uiPrefs.compact_decks = body.compact_decks;
+		}
+		if (typeof body.start_menu_skip === 'boolean') {
+			uiPrefs.start_menu_skip = body.start_menu_skip;
 		}
 		if (typeof body.show_sections === 'boolean') {
 			uiPrefs.show_sections = body.show_sections;
@@ -636,11 +729,18 @@ export function makePrefsHydrator(deps: PrefsHydrateDeps): () => Promise<void> {
 		if (typeof body.show_vocal_lane === 'boolean') {
 			uiPrefs.show_vocal_lane = body.show_vocal_lane;
 		}
+		if (typeof body.wave_click_beats === 'boolean') {
+			uiPrefs.wave_click_beats = body.wave_click_beats;
+		}
+		if (typeof body.wave_click_phrases === 'boolean') {
+			uiPrefs.wave_click_phrases = body.wave_click_phrases;
+		}
 		const tempoLaneScale = parseTempoLaneScale(body.tempo_lane_scale);
 		if (tempoLaneScale !== undefined) {
 			uiPrefs.tempo_lane_scale = tempoLaneScale;
 		}
 		hydrateCueMarkerPrefs(body, uiPrefs);
+		hydrateAnalysisChoicePrefs(uiPrefs, body);
 		const waveHeight = parseWaveHeight(body.wave_height);
 		if (waveHeight !== undefined) {
 			uiPrefs.wave_height = waveHeight;
@@ -740,6 +840,38 @@ export function makePrefsHydrator(deps: PrefsHydrateDeps): () => Promise<void> {
 		} else if (typeof body.auto_play_enabled === 'boolean') {
 			uiPrefs.auto_play_enabled = body.auto_play_enabled;
 		}
+		if (
+			(MASTER_ATTENUATOR_DB_VALUES as readonly unknown[]).includes(body.master_attenuator_db) &&
+			body.master_attenuator_db !== uiPrefs.master_attenuator_db
+		) {
+			uiPrefs.master_attenuator_db = body.master_attenuator_db as MasterAttenuatorDb;
+			announceMasterAttenuator();
+		}
+		if (
+			(TRIM_RANGE_DB_VALUES as readonly unknown[]).includes(body.trim_range_db) &&
+			body.trim_range_db !== uiPrefs.trim_range_db
+		) {
+			uiPrefs.trim_range_db = body.trim_range_db as TrimRangeDb;
+			announceTrimRange();
+		}
+		if (
+			(body.mic_talkover_mode === 'normal' || body.mic_talkover_mode === 'advanced') &&
+			[-6, -12, -18, -24].includes(body.mic_talkover_level_db as number) &&
+			(body.mic_talkover_mode !== uiPrefs.mic_talkover_mode || body.mic_talkover_level_db !== uiPrefs.mic_talkover_level_db)
+		) {
+			uiPrefs.mic_talkover_mode = body.mic_talkover_mode;
+			uiPrefs.mic_talkover_level_db = body.mic_talkover_level_db as TalkoverSettingsLevelDb;
+			announceTalkoverSettings(uiPrefs.mic_talkover_mode, uiPrefs.mic_talkover_level_db);
+		}
+		if (isAutoCueLevel(body.deck_autocue_level)) uiPrefs.deck_autocue_level = body.deck_autocue_level;
+		if (typeof body.master_mono === 'boolean' && body.master_mono !== uiPrefs.master_mono) {
+			uiPrefs.master_mono = body.master_mono;
+			announceMasterMono(body.master_mono);
+		}
+		if (isEqVoicing(body.eq_voicing) && body.eq_voicing !== uiPrefs.eq_voicing) {
+			uiPrefs.eq_voicing = body.eq_voicing;
+			announceEqVoicing(body.eq_voicing);
+		}
 		for (const key of [
 			'beat_sync_max',
 			'deck_autocue',
@@ -779,6 +911,10 @@ export function makePrefsHydrator(deps: PrefsHydrateDeps): () => Promise<void> {
 			body.deck_needle_lock !== uiPrefs.deck_needle_lock
 		) {
 			uiPrefs.deck_needle_lock = body.deck_needle_lock;
+			announceDeckDefaults(uiPrefs);
+		}
+		if (typeof body.hot_cue_auto_load === 'boolean' && body.hot_cue_auto_load !== uiPrefs.hot_cue_auto_load) {
+			uiPrefs.hot_cue_auto_load = body.hot_cue_auto_load;
 			announceDeckDefaults(uiPrefs);
 		}
 		// DECKUX-10470: the disk copy wins over this browser's, as for other prefs.
@@ -833,6 +969,8 @@ export function makePrefsHydrator(deps: PrefsHydrateDeps): () => Promise<void> {
 		if (hydrateMidiSetupDismissedPorts(uiPrefs, body)) {
 			void syncDiskPrefs({ midi_setup_dismissed_ports: uiPrefs.midi_setup_dismissed_ports });
 		}
+		hydrateMidiIgnoredPorts(uiPrefs, body);
+		hydrateMidiDeckOffsets(uiPrefs, body);
 		hydrateCompatibleFilter(uiPrefs, body);
 		hydrateRelatedCriteria(uiPrefs, body);
 		try {

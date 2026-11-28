@@ -4,9 +4,10 @@ rekordbox intelligent-playlist text conditions, mimicked: every op compares
 case-insensitively (SQLite ``lower``, ASCII folding) after trimming
 surrounding whitespace on both the rule value and the stored value.
 
-* ``title`` and ``album`` are native ``tracks`` columns.
-* ``comments`` is the ``track_fields`` EAV row of that name.
-* ``artist`` matches ANY credited artist in the ``tracks.artists_json`` list.
+* ``album`` is a native ``tracks`` column.
+* ``title`` and ``comments`` are the ``track_effective`` rows of that name, so
+  the user's own value (issue #7880) wins over the stored one.
+* ``artist`` matches ANY credited artist in the effective artist list.
 
 ``!=`` keeps tracks whose value is absent (rekordbox "is not" does), and
 ``missing`` treats NULL, empty and whitespace-only alike.
@@ -17,18 +18,18 @@ from __future__ import annotations
 from typing import Any
 
 from apps.shared.smartlists import SmartlistRuleError
+from apps.smartlists.sql_fragments import eav_scalar_subquery
 
 TEXT_FIELDS: tuple[str, ...] = ("title", "artist", "album", "comments")
 
-_COMMENTS_SQL = (
-    "(SELECT json_extract(tf.value_json, '$') FROM track_fields tf "
-    "WHERE tf.stable_id = tracks.stable_id AND tf.field_name = 'comments' LIMIT 1)"
-)
 _SCALAR_COLUMNS: dict[str, str] = {
-    "title": "tracks.title",
+    "title": eav_scalar_subquery("title"),
     "album": "tracks.album",
-    "comments": _COMMENTS_SQL,
+    "comments": eav_scalar_subquery("comments"),
 }
+_EFFECTIVE_ARTISTS = (
+    "(SELECT ea.value_json FROM track_effective ea WHERE ea.stable_id = tracks.stable_id AND ea.field_name = 'artist')"
+)
 _ARTIST_ELEMENT = "je.value"
 _ARTIST_PRESENT = "NULLIF(trim(je.value), '') IS NOT NULL"
 
@@ -67,7 +68,7 @@ def _positive_condition(expr: str, op: str, value: Any) -> tuple[str, list[Any]]
 
 
 def _any_artist(condition: str) -> str:
-    return f"EXISTS (SELECT 1 FROM json_each(tracks.artists_json) je WHERE {condition})"
+    return f"EXISTS (SELECT 1 FROM json_each({_EFFECTIVE_ARTISTS}) je WHERE {condition})"
 
 
 def _compile_artist(op: str, value: Any) -> tuple[str, list[Any]]:

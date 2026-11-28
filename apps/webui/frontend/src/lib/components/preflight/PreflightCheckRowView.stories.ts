@@ -10,7 +10,7 @@ const check = (over: Partial<Check> = {}): Check => ({
 	id: 'state-db',
 	status: 'pass',
 	label: 'State database',
-	detail: '(private path) opened read-write.',
+	detail: 'private-path-redacted opened read-write.',
 	severity: 'blocking',
 	explainer: 'Where Open DJ keeps your library, cues and analysis.',
 	remediation: null,

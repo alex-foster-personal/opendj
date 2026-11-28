@@ -1,0 +1,9 @@
+{
+  "bytes": 12288,
+  "measured_main": 660422,
+  "measured_with_pr": 672279,
+  "sha": "e235eedb66",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16240 (issue 16210): the setup overlay now imports the library preview player so Start playing can play the first track. That pulls the preview player module, which three-panel-layout used to own alone, into other-lazy: CI measured +11857 B here while three-panel-layout fell 11294 B, so the real growth is about 560 B; the charge is the KiB ceiling of the other-lazy delta.",
+  "payback": "none planned; the module moved between surfaces rather than grew"
+}

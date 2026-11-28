@@ -5,7 +5,7 @@ the foreign authorities that write into the same file),
 ``apps.engine_core.store.schema.ALL_TABLES`` (the consolidated engine
 ladder), its ``ALL_CACHE_TABLES`` (``cache.db``) and its
 ``VENDOR_SIDECAR_TABLES`` (rekordbox ``master.db``). Coverage is enforced by
-``(private path)``, which derives the table sets from
+``private-path-redacted``, which derives the table sets from
 that schema code, never from this file.
 """
 
@@ -53,6 +53,15 @@ CHANGELOG_CLASSES: tuple[DataClass, ...] = (
         "sync_hub_changelog",
         "Edit labels, bounded playback windows and stored FX metadata; the "
         f"source audio never rides in this row. {_LIBRARY_RULE}",
+        (fk("library-tracks"),),
+    ),
+    fixed(
+        "track-user-values",
+        "Your own track field values",
+        state_tables("track_user_value"),
+        "sync_hub_changelog",
+        "One row per (track, field), last writer wins like tags; a revert is a "
+        f"tombstone so it syncs too (issue #7880). {_LIBRARY_RULE}",
         (fk("library-tracks"),),
     ),
     fixed(
@@ -530,7 +539,10 @@ UNBUILT_TABLE_CLASSES: tuple[DataClass, ...] = (
     fixed(
         "spotify-links",
         "Spotify playlist links and acquisition queue",
-        state_tables("spotify_playlist_meta", "spotify_playlist_links", "pending_tracks"),
+        state_tables(
+            "spotify_playlist_meta", "spotify_playlist_links", "pending_tracks", "track_sources",
+            "spotify_link_sync_seen",
+        ),
         "not_yet_built",
         f"User-linked playlists and a wanted-tracks queue. {_OUTSIDE_SYNC_SET}",
         (fk("library-playlists"), fk("library-tracks")),

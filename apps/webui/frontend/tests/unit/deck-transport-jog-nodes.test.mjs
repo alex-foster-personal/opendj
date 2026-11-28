@@ -7,7 +7,7 @@
  * kind from `deckTransportJogPartKind`, checked directly.
  *
  * Regression lines:
- * - if deck 1 transport does not hold the cue, call-prev, call-next and play leaves then broken
+ * - if deck 1 transport does not hold the cue, call-prev, call-next, memory, reverse and play leaves then broken
  * - if Enter on the play leaf presses anything but the play button then broken
  * - if deck 1 jog does not hold dial, quantize, slip and master-tempo leaves of one control each then broken
  */
@@ -162,8 +162,8 @@ function loadedDeck() {
 
 const noop = async () => {};
 
-test('KEYB-14374 transport: deck 1 transport is a group of cue, call-prev, call-next and play leaves', (t) => {
-	// [if] a deck renders [then] deck.<n>.transport is a group whose children are the cue, call-prev, call-next and play leaves, [else stop].
+test('KEYB-14374 transport: deck 1 transport is a group of cue, call-prev, call-next, memory, reverse and play leaves', (t) => {
+	// [if] a deck renders [then] deck.<n>.transport is a group whose children are the cue, call-prev, call-next, memory, reverse (DECKUX-16907) and play leaves, [else stop].
 	const deck = loadedDeck();
 	const props = {
 		deck,
@@ -171,6 +171,8 @@ test('KEYB-14374 transport: deck 1 transport is a group of cue, call-prev, call-
 		quantizedLaunchArmed: null,
 		onCue: noop,
 		onMemoryCueCall: noop,
+		onMemoryCue: noop,
+		onReverse: noop,
 		onPlayPause: noop
 	};
 	const root = mountInPart(t, client.TransportCluster, 'deck.1.transport', props);
@@ -189,6 +191,8 @@ test('KEYB-14374 transport: deck 1 transport is a group of cue, call-prev, call-
 		['cue-deck-1'],
 		['memory-cue-call-prev-deck-1'],
 		['memory-cue-call-next-deck-1'],
+		['memory-cue-store-deck-1'],
+		['reverse-deck-1'],
 		['play-deck-1']
 	]);
 	assert.equal(

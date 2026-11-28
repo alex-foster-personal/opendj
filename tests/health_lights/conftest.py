@@ -64,3 +64,6 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Library
             vocal_cache=state / "vocal-cache",
             lyrics_cache=state / "lyrics-cache",
         )
+
+
+from tests.health_lights.cloud_vocals_rig import cfg as cfg  # noqa: F811 -- register rig fixture

@@ -24,6 +24,7 @@ from apps.shared.events import publish
 from apps.shared.state import db as state_db
 from apps.shared.state import taglist
 from apps.shared.state.sync_stamp import canonical_now
+from apps.shared.state.user_values import effective_identity_sql
 
 from ..backend import StateBackend
 from ..deps import get_read_state, get_write_state
@@ -83,7 +84,7 @@ def _titles(conn: sqlite3.Connection, stable_ids: list[str]) -> dict[str, str | 
     return {
         str(sid): title
         for sid, title in conn.execute(
-            f"SELECT stable_id, title FROM tracks WHERE deleted_at IS NULL AND stable_id IN ({placeholders})",
+            f"SELECT stable_id, {effective_identity_sql('title')} FROM tracks WHERE deleted_at IS NULL AND stable_id IN ({placeholders})",
             stable_ids,
         )
     }

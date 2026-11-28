@@ -1,0 +1,1263 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "hercules-dj-control-air",
+ "display_name": "2-channel DJ controller with motion sensor",
+ "units": "mm",
+ "panel": {
+  "w": 350.0,
+  "d": 220.0
+ },
+ "device_map": "HERCULES_DJ_CONTROL_AIR_MAP",
+ "sources": {
+  "panel_size": "Hercules DJ Control AIR product page, Mechanical specifications: casing 13.78 x 8.66 x 1.18 in / 35 x 22 x 3 cm (W x D x H)",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-control-air.ts",
+  "positions": "measured trace of the quick-start sheet top-panel drawing, normalised for the renderer; reference: devices/hercules-dj-control-air/panel.reference.json"
+ },
+ "out_of_scope": [
+  "headphone Cue, Mix and volume -/+ buttons are on the front face, not the top panel (hint-only wires)",
+  "jog scratch-mode CC and jog pressure note fold into the jog control",
+  "pads mode display, beat LEDs and the proximity meter LEDs are indicators only",
+  "EFFECTS and SAMPLE pad layers, browse, mode, REC, MAGIC, SCRATCH and the AIR sensor are hint-only",
+  "no SHIFT layer: the D.2 chart publishes none"
+ ],
+ "pad_layer_groups": {
+  "d1": {
+   "label": "Deck 1 pad layer",
+   "default_mode": "beat_loop",
+   "modes": [
+    {
+     "id": "beat_loop",
+     "label": "LOOPS"
+    },
+    {
+     "id": "instant_fx",
+     "label": "EFFECTS"
+    },
+    {
+     "id": "sampler",
+     "label": "SAMPLE"
+    }
+   ]
+  },
+  "d2": {
+   "label": "Deck 2 pad layer",
+   "default_mode": "beat_loop",
+   "modes": [
+    {
+     "id": "beat_loop",
+     "label": "LOOPS"
+    },
+    {
+     "id": "instant_fx",
+     "label": "EFFECTS"
+    },
+    {
+     "id": "sampler",
+     "label": "SAMPLE"
+    }
+   ]
+  }
+ },
+ "controls": [
+  {
+   "id": "d1-jog",
+   "fig": "1",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge; scratch mode sends cc 0x32 and a press sends note 0x16 (deck 1)",
+   "x": 6.5,
+   "y": 95.0,
+   "w": 100.0,
+   "h": 100.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 48
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync-toggle",
+   "fig": "16",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat sync (deck 1)",
+   "x": 15.0,
+   "y": 5.5,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 19
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-minus",
+   "fig": "17",
+   "type": "button",
+   "label": "PITCH -",
+   "does": "Pitch bend down (deck 1)",
+   "x": 5.0,
+   "y": 17.5,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 13
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-bend-plus",
+   "fig": "17",
+   "type": "button",
+   "label": "PITCH +",
+   "does": "Pitch bend up (deck 1)",
+   "x": 25.0,
+   "y": 17.5,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 14
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pitch-fader",
+   "fig": "18",
+   "type": "fader",
+   "label": "PITCH",
+   "does": "Tempo fader (deck 1)",
+   "x": 9.5,
+   "y": 40.0,
+   "w": 27.0,
+   "h": 45.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 52
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-rewind",
+   "fig": "19",
+   "type": "button",
+   "label": "REWIND",
+   "does": "Fast rewind (deck 1)",
+   "x": 66.0,
+   "y": 81.0,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-forward",
+   "fig": "19",
+   "type": "button",
+   "label": "FORWARD",
+   "does": "Fast forward (deck 1)",
+   "x": 86.0,
+   "y": 81.0,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "20",
+   "type": "button",
+   "label": "CUE",
+   "does": "Cue point (deck 1)",
+   "x": 11.5,
+   "y": 201.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 17
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-play-toggle",
+   "fig": "21",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause (deck 1)",
+   "x": 44.5,
+   "y": 201.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 18
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-listen",
+   "fig": "10",
+   "type": "button",
+   "label": "PFL",
+   "does": "Headphone pre-listen (deck 1)",
+   "x": 131.0,
+   "y": 111.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 20
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-load",
+   "fig": "9",
+   "type": "button",
+   "label": "LOAD A",
+   "does": "Load the browsed track (deck 1)",
+   "x": 149.5,
+   "y": 106.5,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 21
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-fader",
+   "fig": "14",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Channel volume (deck 1)",
+   "x": 128.5,
+   "y": 131.5,
+   "w": 19.0,
+   "h": 46.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 54
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-high",
+   "fig": "7",
+   "type": "knob",
+   "label": "TREBLE",
+   "does": "Treble EQ (deck 1)",
+   "x": 129.0,
+   "y": 23.5,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 55
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-mid",
+   "fig": "7",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid EQ (deck 1)",
+   "x": 129.0,
+   "y": 45.0,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 56
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-low",
+   "fig": "7",
+   "type": "knob",
+   "label": "BASS",
+   "does": "Bass EQ (deck 1)",
+   "x": 129.0,
+   "y": 67.5,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 57
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-1",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 1",
+   "does": "Performance pad 1 (deck 1; Loops / Effects / Sample select the layer)",
+   "x": 49.5,
+   "y": 20.5,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 9
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 1",
+     "does": "LOOPS pad 1 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 9
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 1",
+     "does": "EFFECTS pad 1 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 1
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 1",
+     "does": "SAMPLE pad 1 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 5
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d1-pad-2",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 2",
+   "does": "Performance pad 2 (deck 1; Loops / Effects / Sample select the layer)",
+   "x": 78.0,
+   "y": 20.5,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 10
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 2",
+     "does": "LOOPS pad 2 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 10
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 2",
+     "does": "EFFECTS pad 2 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 2
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 2",
+     "does": "SAMPLE pad 2 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 6
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d1-pad-3",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 3",
+   "does": "Performance pad 3 (deck 1; Loops / Effects / Sample select the layer)",
+   "x": 49.5,
+   "y": 49.0,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 11
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 3",
+     "does": "LOOPS pad 3 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 11
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 3",
+     "does": "EFFECTS pad 3 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 3
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 3",
+     "does": "SAMPLE pad 3 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 7
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d1-pad-4",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 4",
+   "does": "Performance pad 4 (deck 1; Loops / Effects / Sample select the layer)",
+   "x": 78.0,
+   "y": 49.0,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 12
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 4",
+     "does": "LOOPS pad 4 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 12
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 4",
+     "does": "EFFECTS pad 4 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 4
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 4",
+     "does": "SAMPLE pad 4 (deck 1)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 8
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-jog",
+   "fig": "1",
+   "type": "jog",
+   "label": "JOG",
+   "does": "Scratch or nudge; scratch mode sends cc 0x33 and a press sends note 0x2c (deck 2)",
+   "x": 243.0,
+   "y": 95.0,
+   "w": 101.0,
+   "h": 100.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync-toggle",
+   "fig": "16",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat sync (deck 2)",
+   "x": 319.0,
+   "y": 5.5,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 41
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-minus",
+   "fig": "17",
+   "type": "button",
+   "label": "PITCH -",
+   "does": "Pitch bend down (deck 2)",
+   "x": 309.0,
+   "y": 17.5,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 35
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-bend-plus",
+   "fig": "17",
+   "type": "button",
+   "label": "PITCH +",
+   "does": "Pitch bend up (deck 2)",
+   "x": 329.0,
+   "y": 17.5,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pitch-fader",
+   "fig": "18",
+   "type": "fader",
+   "label": "PITCH",
+   "does": "Tempo fader (deck 2)",
+   "x": 313.5,
+   "y": 40.0,
+   "w": 27.0,
+   "h": 45.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 53
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-rewind",
+   "fig": "19",
+   "type": "button",
+   "label": "REWIND",
+   "does": "Fast rewind (deck 2)",
+   "x": 248.0,
+   "y": 81.0,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 37
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-forward",
+   "fig": "19",
+   "type": "button",
+   "label": "FORWARD",
+   "does": "Fast forward (deck 2)",
+   "x": 268.0,
+   "y": 81.0,
+   "w": 16.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 38
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "20",
+   "type": "button",
+   "label": "CUE",
+   "does": "Cue point (deck 2)",
+   "x": 286.5,
+   "y": 201.0,
+   "w": 19.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 39
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play-toggle",
+   "fig": "21",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause (deck 2)",
+   "x": 320.5,
+   "y": 201.0,
+   "w": 18.0,
+   "h": 12.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 40
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-listen",
+   "fig": "10",
+   "type": "button",
+   "label": "PFL",
+   "does": "Headphone pre-listen (deck 2)",
+   "x": 206.0,
+   "y": 111.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 42
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-load",
+   "fig": "9",
+   "type": "button",
+   "label": "LOAD B",
+   "does": "Load the browsed track (deck 2)",
+   "x": 186.5,
+   "y": 106.5,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 43
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-fader",
+   "fig": "14",
+   "type": "fader",
+   "label": "VOLUME",
+   "does": "Channel volume (deck 2)",
+   "x": 203.5,
+   "y": 131.5,
+   "w": 19.0,
+   "h": 46.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 59
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-high",
+   "fig": "7",
+   "type": "knob",
+   "label": "TREBLE",
+   "does": "Treble EQ (deck 2)",
+   "x": 205.5,
+   "y": 23.5,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 60
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-mid",
+   "fig": "7",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid EQ (deck 2)",
+   "x": 205.5,
+   "y": 45.0,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 61
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-low",
+   "fig": "7",
+   "type": "knob",
+   "label": "BASS",
+   "does": "Bass EQ (deck 2)",
+   "x": 205.5,
+   "y": 67.5,
+   "w": 15.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 62
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-1",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 1",
+   "does": "Performance pad 1 (deck 2; Loops / Effects / Sample select the layer)",
+   "x": 248.0,
+   "y": 20.5,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 31
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 1",
+     "does": "LOOPS pad 1 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 31
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 1",
+     "does": "EFFECTS pad 1 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 23
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 1",
+     "does": "SAMPLE pad 1 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 27
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-pad-2",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 2",
+   "does": "Performance pad 2 (deck 2; Loops / Effects / Sample select the layer)",
+   "x": 276.0,
+   "y": 20.5,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 32
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 2",
+     "does": "LOOPS pad 2 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 32
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 2",
+     "does": "EFFECTS pad 2 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 24
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 2",
+     "does": "SAMPLE pad 2 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 28
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-pad-3",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 3",
+   "does": "Performance pad 3 (deck 2; Loops / Effects / Sample select the layer)",
+   "x": 248.0,
+   "y": 49.0,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 33
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 3",
+     "does": "LOOPS pad 3 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 33
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 3",
+     "does": "EFFECTS pad 3 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 25
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 3",
+     "does": "SAMPLE pad 3 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 29
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "d2-pad-4",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 4",
+   "does": "Performance pad 4 (deck 2; Loops / Effects / Sample select the layer)",
+   "x": 276.0,
+   "y": 49.0,
+   "w": 24.0,
+   "h": 24.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null,
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "beat_loop": {
+     "label": "LOOPS PAD 4",
+     "does": "LOOPS pad 4 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 34
+     },
+     "shift_midi": null
+    },
+    "instant_fx": {
+     "label": "EFFECTS PAD 4",
+     "does": "EFFECTS pad 4 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 26
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLE PAD 4",
+     "does": "SAMPLE pad 4 (deck 2)",
+     "midi": {
+      "ch": 1,
+      "kind": "note",
+      "id": 30
+     },
+     "shift_midi": null
+    }
+   }
+  },
+  {
+   "id": "crossfader",
+   "fig": "15",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend decks",
+   "x": 148.5,
+   "y": 190.5,
+   "w": 53.0,
+   "h": 20.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 58
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "air-sensor",
+   "fig": "4",
+   "type": "knob",
+   "label": "AIR SENSOR",
+   "does": "Hand-distance proximity sensor (0 to 10 cm)",
+   "x": 165.5,
+   "y": 6.0,
+   "w": 19.0,
+   "h": 9.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 63
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "loops-mode",
+   "fig": "6",
+   "type": "button",
+   "label": "LOOPS",
+   "does": "Pads play loops",
+   "x": 152.5,
+   "y": 48.5,
+   "w": 12.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 55
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "effects-mode",
+   "fig": "6",
+   "type": "button",
+   "label": "EFFECTS",
+   "does": "Pads trigger effects",
+   "x": 169.0,
+   "y": 48.5,
+   "w": 12.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 56
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "sample-mode",
+   "fig": "6",
+   "type": "button",
+   "label": "SAMPLE",
+   "does": "Pads trigger samples",
+   "x": 185.5,
+   "y": 48.5,
+   "w": 12.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 47
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "select-up",
+   "fig": "6",
+   "type": "button",
+   "label": "SELECT UP",
+   "does": "Step the pad selection up",
+   "x": 168.0,
+   "y": 36.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 50
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "select-down",
+   "fig": "6",
+   "type": "button",
+   "label": "SELECT DOWN",
+   "does": "Step the pad selection down",
+   "x": 168.0,
+   "y": 61.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "performance",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 49
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-up",
+   "fig": "8",
+   "type": "button",
+   "label": "BROWSE UP",
+   "does": "Move up in the browser",
+   "x": 168.0,
+   "y": 79.5,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 51
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-down",
+   "fig": "8",
+   "type": "button",
+   "label": "BROWSE DOWN",
+   "does": "Move down in the browser",
+   "x": 168.0,
+   "y": 94.5,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 52
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "folders",
+   "fig": "8",
+   "type": "button",
+   "label": "FOLDERS",
+   "does": "Folder browser; press again to expand",
+   "x": 149.5,
+   "y": 87.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 54
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "files",
+   "fig": "8",
+   "type": "button",
+   "label": "FILES",
+   "does": "Files browser",
+   "x": 186.5,
+   "y": 87.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 53
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "record",
+   "fig": "11",
+   "type": "button",
+   "label": "REC",
+   "does": "Record the mix",
+   "x": 168.0,
+   "y": 138.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 48
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "magic",
+   "fig": "12",
+   "type": "button",
+   "label": "MAGIC",
+   "does": "Split the loop into 4 samples",
+   "x": 168.0,
+   "y": 150.5,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "effect",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 46
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "scratch-toggle",
+   "fig": "13",
+   "type": "button",
+   "label": "SCRATCH",
+   "does": "Jog scratch mode on/off",
+   "x": 168.0,
+   "y": 163.0,
+   "w": 14.0,
+   "h": 8.0,
+   "section": "deck",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 45
+   },
+   "shift_midi": null
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 540349,
+  "measured_with_pr": 540842,
+  "sha": "db989be5dc",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR 16567 adds the master_clock block to the UI mirror (master-clock-mirror.ts) so agents read the next master beat, bar and phrase start; the mirror is built on the performance surface. Measured +493 B gzip by the CI bundle gate at db989be5dc, ceiled to KiB.",
+  "payback": "none planned; agent parity for the click track"
+}

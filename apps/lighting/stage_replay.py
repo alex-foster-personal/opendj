@@ -100,6 +100,12 @@ def parse_frame_message(raw: object) -> dict[str, Any]:
     if patch_version is not None and not isinstance(patch_version, (str, int, float)):
         patch_version = None
     fixtures = [_parse_fixture_state(item, i) for i, item in enumerate(fixtures_raw)]
+    seen: set[str] = set()
+    for fixture in fixtures:
+        fid = fixture["id"]
+        if fid in seen:
+            raise ValueError(f"fixtures: duplicate id {fid!r}")
+        seen.add(fid)
     return {"t_ns": float(t_ns), "patch_version": patch_version, "fixtures": fixtures}
 
 

@@ -4,7 +4,7 @@ Narrow surface:
 * OAuth PKCE via ``spotipy.oauth2.SpotifyPKCE`` (token at
   ``~/.music-dj-tools/spotify-token.json``, outside the repo).
 * Typed ``SpotifyPlaylist`` + ``SpotifyTrack`` dataclasses.
-* 24 h JSON cache at ``(private path)/<playlist_id>.json``.
+* 24 h JSON cache at ``private-path-redacted/<playlist_id>.json``.
 * Pagination for ``GET /v1/playlists/{id}/tracks``.
 * One retry on 401 to absorb stale-token after sleep.
 
@@ -29,6 +29,7 @@ __all__ = [
     "CONNECT_WEB_PLAYBACK_SCOPES",
     "DEFAULT_REDIRECT_URI",
     "DEFAULT_SCOPES",
+    "PLAYLIST_SCOPES",
     "SCOPE_STREAMING",
     "SCOPE_USER_MODIFY_PLAYBACK_STATE",
     "SCOPE_USER_READ_CURRENTLY_PLAYING",
@@ -49,7 +50,7 @@ _CACHE_TTL_SECONDS: int = 24 * 60 * 60
 # Spotify playlist IDs are base62; accept alphanumerics plus dash to stay
 # compatible with legacy/test fixtures while still blocking traversal
 # primitives (``/``, ``\``, ``..``, leading ``.``, absolute paths). See
-# (private path) finding 2.
+# private-path-redacted finding 2.
 _SPOTIFY_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-]{0,63}$")
 
 
@@ -75,6 +76,11 @@ DEFAULT_REDIRECT_URI: str = "http://127.0.0.1:8888/callback"
 # changed and re-runs the PKCE browser flow ONCE. That is deliberate and
 # visible, not something to work around by keeping two token caches.
 DEFAULT_SCOPES: str = "playlist-read-private playlist-read-collaborative user-read-recently-played"
+# What a playlist import or link sync needs. Asked for alone, a token cached
+# before user-read-recently-played was added still serves playlist reads
+# (spotipy accepts a cached token whose scopes cover the request), so the
+# daemon's import and sync work without a fresh browser sign-in.
+PLAYLIST_SCOPES: str = "playlist-read-private playlist-read-collaborative"
 
 # Connect / Web Playback SDK single-stream CUE (SPOT sprint, parent #305). Login
 # and DEFAULT_SCOPES do not request these yet; a later change extends scopes and
@@ -109,6 +115,10 @@ class SpotifyTrack:
     album: str
     duration_ms: int
     is_local: bool
+    #: When the track was added to the playlist (Spotify's item ``added_at``,
+    #: ISO 8601 UTC); None when Spotify did not say (CAT-16794: the Source
+    #: column's first source is the playlist the track was added to first).
+    added_at: str | None = None
 
     @property
     def artists_joined(self) -> str:
@@ -165,6 +175,8 @@ class SpotifyClientProtocol(Protocol):
 
     def me(self) -> dict: ...  # pragma: no cover -- protocol
 
+    def current_user_playlists(self, limit: int = 50, offset: int = 0) -> dict: ...  # pragma: no cover -- protocol
+
 
 # ---------------------------------------------------------------------------
 # Cache helpers
@@ -218,6 +230,7 @@ def parse_track_item(item: dict) -> SpotifyTrack | None:
     album_obj = track.get("album") or {}
     album = album_obj.get("name", "") if isinstance(album_obj, dict) else ""
     duration_ms = int(track.get("duration_ms") or 0)
+    added_at = item.get("added_at")
 
     return SpotifyTrack(
         spotify_id=spotify_id,
@@ -228,6 +241,7 @@ def parse_track_item(item: dict) -> SpotifyTrack | None:
         album=album,
         duration_ms=duration_ms,
         is_local=is_local,
+        added_at=added_at if isinstance(added_at, str) and added_at else None,
     )
 
 
@@ -329,11 +343,14 @@ class SpotifyClient:
         interactive: bool = True,
         client_id_path: Path | None = None,
         token_path: Path | None = None,
+        scope: str = DEFAULT_SCOPES,
     ) -> SpotifyClient:
         """Build a client from the saved Client ID file or ``SPOTIFY_CLIENT_ID``.
 
         Same PKCE and ``interactive`` semantics as :meth:`from_env`; only the
         client-id source differs (``resolve_client_id`` instead of env-only).
+        ``scope`` narrows the request: :data:`PLAYLIST_SCOPES` for playlist
+        reads, so a token without the newer scopes still serves them.
         """
         from apps.spotify.account import resolve_client_id
 
@@ -352,14 +369,14 @@ class SpotifyClient:
         auth = SpotifyPKCE(
             client_id=client_id,
             redirect_uri=DEFAULT_REDIRECT_URI,
-            scope=DEFAULT_SCOPES,
+            scope=scope,
             cache_path=str(token_cache),
             open_browser=interactive,
         )
         if not interactive and auth.get_cached_token() is None:
             raise ReauthorizationRequired(
                 "No usable cached Spotify token for scopes "
-                f"'{DEFAULT_SCOPES}'. Expected after a scope change. Run "
+                f"'{scope}'. Expected after a scope change. Run "
                 "`doppler run -p construct -c dev_af -- python -m apps.spotify "
                 "recent --limit 1` once in a terminal to complete the browser "
                 "sign-in, then retry."
@@ -415,6 +432,10 @@ class SpotifyClient:
     def current_user(self) -> dict:
         """The authenticated Spotify profile. Raises if the token is unusable."""
         return self._call(self._sp.me)
+
+    def current_user_playlists(self, limit: int = 50, offset: int = 0) -> dict:
+        """One page of ``/me/playlists`` (so the client is an ``account.AccountApi``)."""
+        return self._call(lambda: self._sp.current_user_playlists(limit=limit, offset=offset))
 
     def recently_played(self, *, limit: int = 50) -> list[dict]:
         """Raw ``/me/player/recently-played`` items, newest first.

@@ -1,7 +1,9 @@
 """Tests for ``scripts/ci_health_notify.sh``, the watchdog's alert dispatcher.
 
-These pin the primary-email/secondary-notification delivery contract. The exit
-code follows primary delivery; secondary failures never imply email success.
+These pin the channel-priority contract introduced Thu 20 Aug 2026, when email
+became the PRIMARY alert channel on the maintainer's instruction: desktop notifications and
+Pushcut pushes are both easy to miss, so the run's exit code must follow the
+channel he actually reads.
 
 The natural-language acceptance tests, one assertion each:
 
@@ -20,8 +22,9 @@ Two layers, because stubbing everything would let the real send path rot unseen:
   difference between a working mailer and one that deletes its own
   credentials.
 
-Authenticated end-to-end delivery requires separately retained operator evidence.
-These tests perform no real network delivery.
+The genuine gws OAuth path cannot run in CI (no credentials on the runner,
+and a test that mails the maintainer on every push would be its own bug); that leg was
+verified live on Steve-Silver-Pro Thu 20 Aug 2026 through the launchd job.
 
 No network, no mail, no notifications: the script is sourced with its ``_main``
 call stripped so nothing self-executes.
@@ -89,9 +92,7 @@ def test_primary_failure_exits_nonzero_even_when_secondaries_deliver(tmp_path: P
     [(1, 0), (0, 1), (1, 1)],
     ids=["macos-down", "pushcut-down", "both-secondaries-down"],
 )
-def test_secondary_failure_alone_never_fails_the_run(
-    tmp_path: Path, macos: int, pushcut: int
-) -> None:
+def test_secondary_failure_alone_never_fails_the_run(tmp_path: Path, macos: int, pushcut: int) -> None:
     code, _ = _dispatch(tmp_path, email=0, macos=macos, pushcut=pushcut)
     assert code == 0
 
@@ -190,9 +191,7 @@ def test_alert_email_fails_loudly_when_no_alert_address_is_configured(
     it asserts both that the run fails AND that gws was never invoked, so a
     fallback recipient cannot satisfy it.
     """
-    code, output, invocation = _run_real_alert_email(
-        tmp_path, gws_exit=0, alert_email=None
-    )
+    code, output, invocation = _run_real_alert_email(tmp_path, gws_exit=0, alert_email=None)
     assert code != 0
     assert "[ERROR] channel email (PRIMARY)" in output
     assert "MDT_ALERT_EMAIL" in output
@@ -205,11 +204,7 @@ def test_required_config_precondition_reports_an_unset_alert_address(tmp_path: P
     loadable = tmp_path / "notify_loadable.sh"
     loadable.write_text(source.replace('_main "$@"', ":"))
     script = tmp_path / "precondition_harness.sh"
-    script.write_text(
-        f'set -uo pipefail\nsource "{loadable}"\n'
-        "_require_alert_email\n"
-        'printf "exit=%s" "$?"\n'
-    )
+    script.write_text(f'set -uo pipefail\nsource "{loadable}"\n_require_alert_email\nprintf "exit=%s" "$?"\n')
     result = subprocess.run(
         ["/bin/bash", str(script)],
         capture_output=True,
@@ -264,8 +259,9 @@ def test_notifier_resolves_gws_by_absolute_path_first() -> None:
 def test_notifier_pins_user_so_gws_cannot_delete_its_own_credentials() -> None:
     """Without USER, gws misses its keychain entry and deletes credentials.enc.
 
-    Missing USER may prevent the configured keychain lookup. Export it before
-    invoking the mailer in a bare scheduled-job environment.
+    Confirmed on Steve-Silver-Pro Thu 20 Aug 2026. Losing that file costs a full
+    interactive OAuth round, which a 4-hourly unattended job cannot perform, so the
+    primary alert channel would stay dead until a human noticed.
     """
     source = NOTIFY_SCRIPT.read_text()
     assert ': "${USER:=$(id -un)}"' in source
@@ -306,8 +302,10 @@ def test_bounded_command_kills_the_stuck_process_group_with_a_json_receipt(tmp_p
 
 # ----- self-update -------------------------------------------------------------------
 #
-# These pin refresh behavior for a static machine-local launchd checkout.
-# A clean fast-forward advances source; a refusal is loud and does not stop checks.
+# scripts/ci_health_notify.sh runs from a static, machine-local clone that launchd never
+# refreshes on its own (confirmed live Sun 31 Aug 2026: 476 commits behind origin/main
+# with 11 days of green '[OK] all checks passed' log lines masking the drift). These
+# pin the self-update contract added to close that gap:
 #
 #     if the pull is a clean fast-forward, it logs [OK] and the checkout advances
 #     if the pull is NOT a clean fast-forward, it logs [ERROR], never silently
@@ -354,9 +352,7 @@ def _run_self_update(
     repo_dir.mkdir()
 
     script = tmp_path / "self_update_harness.sh"
-    script.write_text(
-        _SELF_UPDATE_HARNESS.format(loadable=loadable, fake_git=fake_git, repo_dir=repo_dir)
-    )
+    script.write_text(_SELF_UPDATE_HARNESS.format(loadable=loadable, fake_git=fake_git, repo_dir=repo_dir))
     result = subprocess.run(["/bin/bash", str(script)], capture_output=True, text=True, check=False)
     assert "exit=" in result.stdout, f"harness produced no verdict: {result.stderr}"
     log_output, _, tail = result.stdout.rpartition("exit=")
@@ -376,9 +372,7 @@ def test_self_update_runs_in_the_repo_working_directory(tmp_path: Path) -> None:
 
 
 def test_self_update_success_logs_ok_and_returns_zero(tmp_path: Path) -> None:
-    code, log_output, _, _ = _run_self_update(
-        tmp_path, git_exit=0, git_stdout="Updating 8c9f8cc..b336512"
-    )
+    code, log_output, _, _ = _run_self_update(tmp_path, git_exit=0, git_stdout="Updating 8c9f8cc..b336512")
     assert code == 0
     assert "[OK] self-update:" in log_output
     assert "Updating 8c9f8cc..b336512" in log_output
@@ -400,10 +394,7 @@ def test_self_update_reports_error_when_git_is_absent(tmp_path: Path) -> None:
     loadable = tmp_path / "notify_loadable.sh"
     loadable.write_text(source.replace('_main "$@"', ":"))
     script = tmp_path / "no_git_harness.sh"
-    script.write_text(
-        f'set -uo pipefail\nsource "{loadable}"\nGIT_BIN=""\n'
-        '_self_update\nprintf \'exit=%s\' "$?"\n'
-    )
+    script.write_text(f'set -uo pipefail\nsource "{loadable}"\nGIT_BIN=""\n_self_update\nprintf \'exit=%s\' "$?"\n')
     result = subprocess.run(["/bin/bash", str(script)], capture_output=True, text=True, check=False)
     assert result.stdout.rsplit("exit=", 1)[1] != "0"
     assert "[ERROR] self-update: git not found" in result.stdout
@@ -419,9 +410,7 @@ def test_self_update_runs_before_the_check_starts() -> None:
     """Ordering is the whole point: self-update must happen first, every run."""
     source = NOTIFY_SCRIPT.read_text()
     main_body = source[source.index("_main() {") :]
-    assert main_body.index("_self_update") < main_body.index(
-        "starting check for the music-dj-tools repo"
-    )
+    assert main_body.index("_self_update") < main_body.index("starting check for the music-dj-tools repo")
 
 
 _INTEGRATION_HARNESS = """

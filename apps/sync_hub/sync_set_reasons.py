@@ -51,13 +51,14 @@ _MISSING_ROW: str = "no row stores this key"
 #: Every parent key a sync-set row must not outrun, as
 #: ``child table -> ((parent table, referencing column), ...)``. Mirrors the
 #: ``REFERENCES`` clauses in ``apps/shared/state/schema.py``; pinned against
-#: them by ``(private path)``.
+#: them by ``private-path-redacted``.
 PARENT_KEYS: dict[str, tuple[tuple[str, str], ...]] = {
     "lyric_verdict": (("tracks", "stable_id"),),
     "track_vendor_ids": (("tracks", "stable_id"),),
     "track_fields": (("tracks", "stable_id"),),
     "track_locations": (("tracks", "stable_id"),),
     "track_edit": (("tracks", "source_track_id"),),
+    "track_user_value": (("tracks", "track_id"),),
     "playlist_pins": (("playlists", "playlist_id"),),
     MEMBERSHIP_TABLE: (
         ("track_edit", "edit_id"),

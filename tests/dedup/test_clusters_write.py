@@ -21,10 +21,10 @@ def _open(tmp_path: Path):
     return db, dedup_schema.ensure_schema(db)
 
 
-def test_same_audio_hash_pair_writes_one_cluster_and_alias(
+def test_same_audio_hash_pair_writes_one_cluster_and_aliases_for_both_members(
     tmp_path: Path,
 ) -> None:
-    """[if] a new id shares audio_hash with a live row [then] one audio_hash cluster is written, [else stop]."""
+    """[if] a new id shares audio_hash with a live row [then] one audio_hash cluster and an alias per member are written, [else stop]."""
     _, conn = _open(tmp_path)
     try:
         assert record_hash_duplicate(
@@ -40,8 +40,11 @@ def test_same_audio_hash_pair_writes_one_cluster_and_alias(
         row = conn.execute("SELECT rationale, canonical_stable_id FROM duplicate_clusters").fetchone()
         assert row[0] == "audio_hash"
         assert row[1] == "old-id"
-        alias = conn.execute("SELECT alias_stable_id, similarity FROM track_aliases").fetchone()
-        assert alias == ("new-id", 1.0)
+        aliases = conn.execute(
+            "SELECT alias_stable_id, alias_path, canonical_stable_id, similarity "
+            "FROM track_aliases ORDER BY alias_stable_id"
+        ).fetchall()
+        assert aliases == [("new-id", "/b/copy.mp3", "old-id", 1.0), ("old-id", "/a/orig.mp3", "old-id", 1.0)]
     finally:
         conn.close()
 
@@ -62,7 +65,52 @@ def test_repeating_the_same_pair_writes_nothing_new(tmp_path: Path) -> None:
         assert record_hash_duplicate(*args, **kwargs) is False
         conn.commit()
         assert conn.execute("SELECT COUNT(*) FROM duplicate_clusters").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 2
+    finally:
+        conn.close()
+
+
+def _self_alias_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM track_aliases WHERE alias_stable_id = canonical_stable_id").fetchone()[0]
+
+
+def test_third_copy_joins_the_cluster_without_a_second_self_alias(tmp_path: Path) -> None:
+    """[if] a third id shares the canonical's audio_hash [then] it joins the one cluster, [else stop]."""
+    _, conn = _open(tmp_path)
+    digest = "sha256:" + "ab" * 32
+    try:
+        assert record_hash_duplicate(
+            conn, "new-id", "old-id", digest, new_path="/b/copy.mp3", existing_path="/a/orig.mp3"
+        )
+        assert record_hash_duplicate(
+            conn, "third-id", "old-id", digest, new_path="/c/again.mp3", existing_path="/a/orig.mp3"
+        )
+        conn.commit()
+        assert conn.execute("SELECT COUNT(*) FROM duplicate_clusters").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM track_aliases").fetchone()[0] == 3
+        assert _self_alias_count(conn) == 1
+    finally:
+        conn.close()
+
+
+def test_copy_matching_an_alias_joins_that_cluster(tmp_path: Path) -> None:
+    """[if] a third id matches a member that is already an alias [then] it joins that cluster under its canonical, [else stop]."""
+    _, conn = _open(tmp_path)
+    digest = "sha256:" + "ab" * 32
+    try:
+        assert record_hash_duplicate(
+            conn, "new-id", "old-id", digest, new_path="/b/copy.mp3", existing_path="/a/orig.mp3"
+        )
+        assert record_hash_duplicate(
+            conn, "third-id", "new-id", digest, new_path="/c/again.mp3", existing_path="/b/copy.mp3"
+        )
+        conn.commit()
+        assert conn.execute("SELECT COUNT(*) FROM duplicate_clusters").fetchone()[0] == 1
+        assert _self_alias_count(conn) == 1
+        third = conn.execute(
+            "SELECT canonical_stable_id FROM track_aliases WHERE alias_stable_id = 'third-id'"
+        ).fetchone()
+        assert third == ("old-id",)
     finally:
         conn.close()
 
@@ -81,6 +129,8 @@ def test_recorder_from_the_http_surface_records_commits_and_closes(tmp_path: Pat
     conn = dedup_schema.ensure_schema(db)
     try:
         assert conn.execute("SELECT COUNT(*) FROM duplicate_clusters").fetchone()[0] == 1
-        assert conn.execute("SELECT alias_stable_id, similarity FROM track_aliases").fetchone() == ("new-id", 1.0)
+        assert conn.execute(
+            "SELECT alias_stable_id, similarity FROM track_aliases ORDER BY alias_stable_id"
+        ).fetchall() == [("new-id", 1.0), ("old-id", 1.0)]
     finally:
         conn.close()

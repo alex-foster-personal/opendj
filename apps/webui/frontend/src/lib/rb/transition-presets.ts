@@ -78,7 +78,7 @@ export class TransitionPresetError extends Error {
 	}
 }
 
-// Values: (private path),
+// Values: private-path-redacted,
 // 03-filter-lane-transitions.md, 01-volume-lane-transitions.md; apps/autodj/styles.py.
 // bass-swap: swap on the last whole beat (startBeat 7 of 8); grid has no half beats.
 export const TRANSITION_PRESETS: readonly TransitionPreset[] = [

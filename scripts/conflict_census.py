@@ -53,7 +53,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
-REPO_SLUG: str = "private_owner/music-dj-tools"
+REPO_SLUG: str = "maintainer/music-dj-tools"
 MAIN_REF: str = "refs/heads/main"
 # merge-tree exits 0 clean, 1 on conflicts, >1 on error. Only 1 carries a census.
 MERGE_TREE_CONFLICT: int = 1
@@ -142,6 +142,7 @@ def _dirty_prs(limit: int | None) -> tuple[list[dict[str, object]], int, int]:
     cursor: str | None = None
     while True:
         variables: dict[str, object] = {"owner": owner, "repo": repo}
+        prior_cursor = cursor
         if cursor:
             variables["cursor"] = cursor
         block = _gh_graphql(_OPEN_PR_QUERY, **variables)["pullRequests"]
@@ -150,13 +151,22 @@ def _dirty_prs(limit: int | None) -> tuple[list[dict[str, object]], int, int]:
             total_count = page_total
         elif page_total != total_count:
             raise SystemExit(f"open-PR totalCount moved underfoot: was {total_count}, now {page_total}")
+        if not block["nodes"]:
+            if prior_cursor is None:
+                if page_total == 0:
+                    break
+                raise SystemExit("open-PR listing returned zero open PRs on the first page")
+            raise SystemExit("open-PR listing returned zero open PRs on a later page")
         nodes.extend(block["nodes"])
         if limit is not None and len(nodes) >= limit:
             nodes = nodes[:limit]
             break
         if not block["pageInfo"]["hasNextPage"]:
             break
-        cursor = block["pageInfo"]["endCursor"]
+        next_cursor = block["pageInfo"]["endCursor"]
+        if prior_cursor is not None and (not next_cursor or next_cursor == prior_cursor):
+            raise SystemExit("open-PR pagination stuck: endCursor did not advance")
+        cursor = next_cursor
     assert total_count is not None  # one page always runs
     listed = len(nodes)
     expected = total_count if limit is None else min(limit, total_count)

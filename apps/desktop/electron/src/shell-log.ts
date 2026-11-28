@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { appendRotated } from './engine-log';
+import { recordCrash } from './crash-log';
 
 export class EngineError extends Error {
 	constructor(
@@ -90,6 +91,7 @@ export function installShellLogging(logPath: string): void {
 	process.on('uncaughtExceptionMonitor', (error, origin) => {
 		const detail = `${origin}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
 		appendShellLog('panic', detail);
+		recordCrash({ kind: 'main-exception', reason: origin, detail });
 		process.stderr.write(`[PANIC] ${detail}\n`);
 	});
 }

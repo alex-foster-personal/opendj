@@ -146,7 +146,9 @@ export class ScopedCommandScheduler<Scope extends PropertyKey> {
 
 /** A scheduler that tells `onSchedule` the scopes of everything it queues, and
  * `onInvalidate` when its queue is dropped, before either takes effect. */
-export class ObservedCommandScheduler<Scope extends PropertyKey> extends ScopedCommandScheduler<Scope> {
+export class ObservedCommandScheduler<
+	Scope extends PropertyKey
+> extends ScopedCommandScheduler<Scope> {
 	readonly #onSchedule: (scopes: readonly Scope[]) => void;
 	readonly #onInvalidate: () => void;
 
@@ -197,7 +199,20 @@ export function scopesOutsideHold<Scope>(
 	if (!hold.open) throw new Error(`${label}: its coordinated operation has already ended`);
 	const outside = scopes.filter((scope) => !hold.scopes.has(scope));
 	if (outside.length > 0) {
-		throw new Error(`${label} needs ${outside.map(String).join(', ')}, which its coordinated operation does not hold`);
+		throw new Error(
+			`${label} needs ${outside.map(String).join(', ')}, which its coordinated operation does not hold`
+		);
 	}
 	return null;
+}
+
+/** True when `claimed` holds every deck in `deckIds` plus `syncScope` and nothing else. */
+export function claimsAllDecksPlusSync<DeckId extends PropertyKey, SyncScope extends PropertyKey>(
+	claimed: readonly (DeckId | SyncScope)[],
+	deckIds: readonly DeckId[],
+	syncScope: SyncScope
+): boolean {
+	if (!claimed.includes(syncScope)) return false;
+	if (claimed.length !== deckIds.length + 1) return false;
+	return deckIds.every((deck) => claimed.includes(deck));
 }

@@ -75,14 +75,28 @@ test('HEALTH-15: a summary with no scan yet is warming, never zero counts', asyn
 		refresh_error: null
 	};
 	globalThis.fetch = async () => Response.json(warming);
-	await assert.rejects(api.getReconcileSummary(), (error) => error instanceof api.ReconcileSummaryWarming);
+	await assert.rejects(
+		api.getReconcileSummary(),
+		(error) => error instanceof api.ReconcileSummaryWarming
+	);
 	// Mutation control: a finished scan with counts is a summary, not "still warming".
 	globalThis.fetch = async () =>
-		Response.json({ ...warming, total_tracks: 4, total_broken: 1, orphan_broken: 0, computed_at: 1.5, age_s: 2 });
+		Response.json({
+			...warming,
+			total_tracks: 4,
+			total_broken: 1,
+			orphan_broken: 0,
+			computed_at: 1.5,
+			age_s: 2
+		});
 	assert.equal((await api.getReconcileSummary()).total_broken, 1);
 	// A server error is a failure, not warming.
-	globalThis.fetch = async () => Response.json({ detail: { code: 'BOOM', message: 'x' } }, { status: 500 });
-	await assert.rejects(api.getReconcileSummary(), (error) => !(error instanceof api.ReconcileSummaryWarming));
+	globalThis.fetch = async () =>
+		Response.json({ detail: { code: 'BOOM', message: 'x' } }, { status: 500 });
+	await assert.rejects(
+		api.getReconcileSummary(),
+		(error) => !(error instanceof api.ReconcileSummaryWarming)
+	);
 });
 
 test('stem artifact probe validates the exact real Demucs contract', async () => {
@@ -109,10 +123,7 @@ test('stem artifact probe validates the exact real Demucs contract', async () =>
 	const probe = await api.probeStemArtifact('track-1');
 	assert.equal(probe.status, 'ready');
 	assert.equal(probe.manifest.model, 'htdemucs');
-	assert.equal(
-		requestedUrls.at(-1),
-		`${API_BASE}/api/v1/tracks/track-1/stems`
-	);
+	assert.equal(requestedUrls.at(-1), `${API_BASE}/api/v1/tracks/track-1/stems`);
 });
 
 test('missing stem artifacts stay explicit while malformed successful payloads fail', async () => {
@@ -179,8 +190,7 @@ test('a manifest that does not declare its layout is rejected, never assumed', a
 });
 
 test('a manifest whose parts contradict its declared layout is rejected', async () => {
-	globalThis.fetch = async () =>
-		Response.json({ ...ROFORMER_MANIFEST, layout: 'demucs4' });
+	globalThis.fetch = async () => Response.json({ ...ROFORMER_MANIFEST, layout: 'demucs4' });
 	await assert.rejects(api.probeStemArtifact('track-3'), /parts/i);
 });
 
@@ -254,7 +264,7 @@ test('_throwRbApiError turns a text/plain 500 into an informative RbApiError', a
 	// body for any truly unhandled exception is text/plain, not the
 	// {"detail": {code, message}} contract every other error path here
 	// assumes; that shape crashed `_throwRbApiError` into a bare, cryptic
-	// SyntaxError on WebKit (#767).
+	// SyntaxError on WebKit (#767, the maintainer's feedback round, Tue 1 Sep 2026).
 	// Real production function (`fetchAudioArrayBuffer`), real `Response`
 	// object, no application state fabricated -- the same fetch-stubbing
 	// idiom every other test in this file already uses -- but a stubbed

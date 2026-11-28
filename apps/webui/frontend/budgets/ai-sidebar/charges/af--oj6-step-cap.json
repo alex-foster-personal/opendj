@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 46360,
+  "measured_with_pr": 46518,
+  "sha": "e4ae82948e",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16244 (step cap: steps_left on tool cards, the three warning colours, steps_raise label) grows the ai-sidebar surface; measured +158 B gzip over main in CI run 44375167650; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

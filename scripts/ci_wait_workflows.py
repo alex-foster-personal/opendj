@@ -30,7 +30,7 @@ from scripts.ci_pr_scope import IN_RUN_PULL_REQUEST_SCOPES, workflow_would_run_f
 #: is kept on purpose, because a deleted workflow is not the same as a finished one). A
 #: retired name is the one case where "absent from the catalog" is known, not unknown, so
 #: it is dropped here and nowhere else. Append, never remove: a name can be retired again
-#: by a later rename. Round 6a ((private path)) retired the affected-test canary.
+#: by a later rename. Round 6a (private-path-redacted) retired the affected-test canary.
 #: A job that still exists under new names (a renamed matrix, issue #5205) does not belong
 #: here: `derive_expected_for_changed_paths` maps it through the baseline head's catalog.
 RETIRED_CHECK_NAMES: frozenset[str] = frozenset(

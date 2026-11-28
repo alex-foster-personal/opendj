@@ -6,18 +6,19 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 
 import { ENGINE_LOG_MIN_FREE_BYTES } from '../src/engine-log';
-import { freeLoopbackPort, spawnEngine } from '../src/engine';
+import { engineHealthProbe, freeLoopbackPort, spawnEngine } from '../src/engine';
 import { makeLockProbe } from '../src/launch';
 import { ShellHealthServer } from '../src/shell-health';
 import { installShellLogging } from '../src/shell-log';
 import {
 	EngineSupervisor,
+	type EngineShellState,
 	PARENT_FILE,
-	RECOVERY_TIMEOUT_MS,
 	type SupervisorDeps,
 	type SupervisorPhase,
 	type SupervisorSurface,
 	defaultDeps,
+	engineDeathRecord,
 	exitReason,
 	fatalDialogDetail,
 	readParentFilePid,
@@ -27,6 +28,7 @@ import {
 	supervisedOrigin,
 	writeParentFile
 } from '../src/supervisor';
+import { RESTART_BACKOFF } from '../src/restart-backoff';
 import { REPO_ROOT, fakePayload, killEngine, KILLED, pidGone, PYTHON, resolveRepoPython, scratchDir, waitFor } from './helpers';
 
 // Supervisor decisions go to the shell log, as in the Tauri shell.
@@ -66,10 +68,11 @@ interface Recorded {
 	fatal: { exitCode: number; pid: number; port: number; healthPort: number }[];
 	dialogs: string[];
 	quits: number[];
+	states: EngineShellState[];
 }
 
 function recordingSurface(choice: 'relaunch' | 'quit' = 'quit'): { surface: SupervisorSurface; seen: Recorded } {
-	const seen: Recorded = { titles: [], origins: [], fatal: [], dialogs: [], quits: [] };
+	const seen: Recorded = { titles: [], origins: [], fatal: [], dialogs: [], quits: [], states: [] };
 	return {
 		seen,
 		surface: {
@@ -80,6 +83,7 @@ function recordingSurface(choice: 'relaunch' | 'quit' = 'quit'): { surface: Supe
 				seen.dialogs.push(detail);
 				return choice;
 			},
+			engineState: (state) => seen.states.push(state),
 			quit: (code) => seen.quits.push(code)
 		}
 	};
@@ -94,7 +98,13 @@ async function running(mode = 'healthy', overrides: Partial<SupervisorDeps> = {}
 	await engine.waitUntilHealthy(10_000);
 	const health = await ShellHealthServer.start(dataDir, () => '{}');
 	const { surface, seen } = recordingSurface(choice);
-	const deps: SupervisorDeps = { ...defaultDeps(makeLockProbe(PYTHON)), bootTimeoutMs: 5_000, ...overrides };
+	// No backoff wait by default, so one tick is one restart attempt; backoff has its own tests below.
+	const deps: SupervisorDeps = {
+		...defaultDeps(makeLockProbe(PYTHON)),
+		bootTimeoutMs: 5_000,
+		backoff: { ...RESTART_BACKOFF, initialMs: 0 },
+		...overrides
+	};
 	// The restart payload is `mode`; the first engine is always healthy.
 	fs.rmSync(payload, { recursive: true });
 	fakePayload(dir, mode);
@@ -129,8 +139,8 @@ test('a killed engine is detected, reaped, and restarted on a fresh port', async
 		await engine.waitReap();
 		await supervisor.tick();
 		assert.equal(supervisor.phase, 'restarting');
-		assert.equal(seen.fatal.length, 1, 'the dead state is shown before the restart');
-		assert.equal(seen.fatal[0]?.healthPort, health.port);
+		assert.equal(seen.fatal.length, 0, 'the page stays put while the engine restarts; no fatal page');
+		assert.equal(seen.states.at(-1)?.phase, 'restarting', 'the page is told the backend is restarting');
 		await supervisor.tick();
 		assert.equal(supervisor.phase, 'running');
 		const current = supervisor.current();
@@ -146,17 +156,23 @@ test('a killed engine is detected, reaped, and restarted on a fresh port', async
 	}
 });
 
-test('a restart that fails goes fatal and shows the relaunch page, not a spinner', async () => {
-	const { supervisor, engine, health, seen } = await running('exit');
+test('[ENGINE-SUPERVISE-BACKOFF] a restart that fails is retried with backoff, never left fatal', async () => {
+	const { supervisor, engine, health, seen } = await running('exit', { backoff: { ...RESTART_BACKOFF, initialMs: 0 } });
 	try {
 		killEngine(engine.pid);
 		await engine.waitReap();
 		await supervisor.tick(); // dead -> restarting
 		await supervisor.tick(); // restart attempt fails
-		assert.equal(supervisor.phase, 'fatal');
-		assert.equal(health.current().engine, 'dead');
-		assert.equal(seen.fatal.length, 2);
-		assert.equal(seen.titles.at(-1), 'Open DJ - engine dead');
+		assert.equal(supervisor.phase, 'restarting', 'a failed attempt schedules the next one');
+		assert.equal(health.current().engine, 'restarting');
+		assert.equal(seen.fatal.length, 0);
+		assert.match(seen.titles.at(-1) ?? '', /^Open DJ - engine restarting/);
+		const state = seen.states.at(-1);
+		assert.equal(state?.phase, 'restarting');
+		assert.equal(state?.failedAttempts, 1);
+		await supervisor.tick(); // second attempt also fails
+		assert.equal(seen.states.at(-1)?.failedAttempts, 2);
+		assert.equal(seen.dialogs.length, 0, 'no dialog before eight failures');
 	} finally {
 		await supervisor.shutdown();
 		await health.close();
@@ -197,9 +213,32 @@ test('once disk space is back, the waiting engine is restarted', async () => {
 	}
 });
 
-test('still restarting after the recovery timeout raises the native fatal dialog', async () => {
-	let now = 0;
-	const dir = scratchDir('supervisor-timeout');
+test('[ENGINE-SUPERVISE-BACKOFF] eight failed restarts raise the dialog once and retries continue', async () => {
+	const { supervisor, engine, health, seen } = await running('exit', {}, 'quit');
+	try {
+		killEngine(engine.pid);
+		await engine.waitReap();
+		await supervisor.tick(); // -> restarting
+		for (let attempt = 1; attempt <= 7; attempt += 1) await supervisor.tick();
+		assert.equal(seen.dialogs.length, 0, 'not told after seven failures');
+		await supervisor.tick(); // eighth failure
+		assert.ok(await waitFor(() => seen.quits.length === 1), 'the user is asked; choosing Quit quits');
+		assert.equal(seen.dialogs.length, 1);
+		assert.match(seen.dialogs[0] as string, new RegExp(`The engine exited with code ${KILLED.code}`));
+		assert.match(seen.dialogs[0] as string, /8 restarts in a row failed\. Open DJ keeps retrying every 60 s\./);
+		await supervisor.tick();
+		assert.equal(seen.dialogs.length, 1, 'told once per failure streak, not every retry');
+		assert.equal(supervisor.phase, 'restarting', 'still retrying behind the dialog');
+	} finally {
+		await supervisor.shutdown();
+		await health.close();
+	}
+});
+
+test('[ENGINE-SUPERVISE-BACKOFF] the next attempt waits out the backoff delay', async () => {
+	let now = 1_000_000;
+	let spawns = 0;
+	const dir = scratchDir('supervisor-backoff-wait');
 	const dataDir = path.join(dir, 'data');
 	const logPath = path.join(dataDir, 'logs/engine.log');
 	const engine = spawnEngine(fakePayload(dir), dataDir, logPath, await freeLoopbackPort());
@@ -211,24 +250,30 @@ test('still restarting after the recovery timeout raises the native fatal dialog
 		{ payload: path.join(dir, 'payload'), dataDir, logPath, productName: 'Open DJ' },
 		health,
 		surface,
-		defaultDeps(makeLockProbe(PYTHON)),
+		{
+			...defaultDeps(makeLockProbe(PYTHON)),
+			bootTimeoutMs: 5_000,
+			spawn: (payload, d, l, port) => {
+				spawns += 1;
+				return spawnEngine(payload, d, l, port);
+			}
+		},
 		() => now
 	);
 	try {
 		killEngine(engine.pid);
 		await engine.waitReap();
-		await supervisor.tick(); // -> restarting, dead_at = 0
-		supervisor.phase = 'restarting';
-		(supervisor as unknown as { autoRestartAttempted: boolean }).autoRestartAttempted = true;
-		now = RECOVERY_TIMEOUT_MS - 1;
+		await supervisor.tick(); // -> restarting, first attempt due in 1 s
+		assert.equal(seen.states.at(-1)?.nextRetryAt, now + 1_000);
+		assert.match(seen.titles.at(-1) ?? '', /engine restarting \(attempt 1 in 1 s\)/);
+		now += 999;
 		await supervisor.tick();
-		assert.equal(supervisor.phase, 'restarting', 'not fatal one millisecond early');
-		now = RECOVERY_TIMEOUT_MS;
+		assert.equal(spawns, 0, 'no attempt one millisecond early');
+		now += 1;
 		await supervisor.tick();
-		assert.equal(supervisor.phase, 'fatal');
-		assert.ok(await waitFor(() => seen.quits.length === 1));
-		assert.match(seen.dialogs[0] as string, new RegExp(`The engine exited with code ${KILLED.code}`));
-		assert.deepEqual(seen.quits, [1]);
+		assert.equal(spawns, 1);
+		assert.equal(supervisor.phase, 'running');
+		assert.equal(seen.states.at(-1)?.phase, 'running');
 	} finally {
 		await supervisor.shutdown();
 		await health.close();
@@ -249,7 +294,7 @@ const POSIX_LAUNCHER = process.platform === 'win32' && 'fakePayload launcher is 
 
 // Pinned to the Tauri shell's UNRESPONSIVE_AFTER_MISSES. A literal, so that moving the constant cannot move the test with it.
 test('a live engine that misses fewer than six health probes stays running', { skip: POSIX_LAUNCHER }, async () => {
-	const { supervisor, health } = await running('healthy', { health: async () => false });
+	const { supervisor, health } = await running('healthy', { health: async () => ({ ok: false, version: null }) });
 	try {
 		for (let miss = 1; miss < 6; miss += 1) {
 			await supervisor.tick();
@@ -265,7 +310,7 @@ test('a live engine that misses fewer than six health probes stays running', { s
 
 test('a live engine that misses six probes is reported unresponsive in the death reason and the dialog', { skip: POSIX_LAUNCHER }, async () => {
 	const logOffset = fs.statSync(shellLog).size;
-	const { supervisor, engine, health, seen } = await running('healthy', { health: async () => false });
+	const { supervisor, engine, health, seen } = await running('healthy', { health: async () => ({ ok: false, version: null }) });
 	try {
 		for (let miss = 0; miss < 6; miss += 1) await supervisor.tick();
 		assert.equal(supervisor.phase, 'restarting');
@@ -556,14 +601,14 @@ test('a shell-health relaunch while the engine is healthy is consumed and ignore
 	}
 });
 
-test('a user relaunch from fatal shows restarting before the new engine is ready', { skip: POSIX_LAUNCHER }, async () => {
+test('a user relaunch after a failed restart shows restarting before the new engine is ready', { skip: POSIX_LAUNCHER }, async () => {
 	const { supervisor, engine, health, seen } = await running('exit', { bootTimeoutMs: 60_000 });
 	try {
 		process.kill(engine.pid, 'SIGKILL');
 		await engine.waitReap();
 		await supervisor.tick();
 		await supervisor.tick();
-		assert.equal(supervisor.phase, 'fatal');
+		assert.equal(supervisor.phase, 'restarting');
 		const payloadRoot = path.dirname(supervisor.paths.payload);
 		fs.rmSync(supervisor.paths.payload, { recursive: true });
 		fakePayload(payloadRoot, 'never-ready');
@@ -580,16 +625,21 @@ test('a user relaunch from fatal shows restarting before the new engine is ready
 	}
 });
 
-test('a shell-health relaunch after fatal starts a fresh engine', { skip: POSIX_LAUNCHER }, async () => {
-	const { supervisor, engine, health, seen } = await running('exit', { bootTimeoutMs: 1_000 });
+test('a shell-health relaunch during backoff starts a fresh engine now', { skip: POSIX_LAUNCHER }, async () => {
+	// A one-hour backoff, so only the relaunch request can restart it inside the test.
+	const { supervisor, engine, health, seen } = await running('exit', {
+		bootTimeoutMs: 1_000,
+		backoff: { ...RESTART_BACKOFF, initialMs: 1, maxMs: 3_600_000, factor: 3_600_000 }
+	});
 	const originalPid = engine.pid;
 	const logOffset = fs.statSync(shellLog).size;
 	try {
 		process.kill(engine.pid, 'SIGKILL');
 		await engine.waitReap();
 		await supervisor.tick();
+		await new Promise((resolve) => setTimeout(resolve, 5)); // past the 1 ms first delay
 		await supervisor.tick();
-		assert.equal(supervisor.phase, 'fatal');
+		assert.equal(supervisor.phase, 'restarting');
 		const payloadRoot = path.dirname(supervisor.paths.payload);
 		fs.rmSync(supervisor.paths.payload, { recursive: true });
 		fakePayload(payloadRoot, 'healthy');
@@ -605,9 +655,70 @@ test('a shell-health relaunch after fatal starts a fresh engine', { skip: POSIX_
 		assert.ok(current !== null && current.kind === 'spawned');
 		assert.notEqual(current.engine.pid, originalPid);
 		const slice = shellLogSince(logOffset);
-		assert.match(slice, /relaunch requested over shell health \(phase fatal\)/);
+		assert.match(slice, /relaunch requested over shell health \(phase restarting\)/);
 		assert.match(slice, /engine restarted after exit code/);
 		assert.deepEqual(seen.origins, [supervisedOrigin(current)]);
+	} finally {
+		await supervisor.shutdown();
+		await health.close();
+	}
+});
+
+test('[CRASH-16283] an engine death record carries the signal for the error sink', () => {
+	assert.deepEqual(engineDeathRecord({ exitCode: -1, signal: 'SIGBUS', unresponsive: false }), {
+		kind: 'engine-exit',
+		reason: 'exit code -1',
+		detail: 'engine-exited(signal SIGBUS)'
+	});
+	const hang = engineDeathRecord({ exitCode: null, signal: null, unresponsive: true });
+	assert.equal(hang.kind, 'engine-hang');
+	assert.match(hang.detail, /engine-unresponsive/, 'if a hang reads as an exit then triage chases a crash that never happened');
+});
+
+// ----- ENGINE-SUPERVISE-BACKOFF: the running loop brings a killed engine back ----------
+test('[ENGINE-SUPERVISE-BACKOFF] kill -9 the engine under the running loop and it comes back answering health', { skip: POSIX_LAUNCHER }, async () => {
+	const { supervisor, engine, health, seen } = await running('healthy', { backoff: { ...RESTART_BACKOFF, initialMs: 20 } });
+	try {
+		supervisor.start(25);
+		assert.ok(await waitFor(() => seen.states.at(-1)?.phase === 'running'), 'publishes running first');
+		process.kill(engine.pid, 'SIGKILL');
+		const back = await waitFor(() => {
+			const current = supervisor.current();
+			return supervisor.phase === 'running' && current !== null && current.kind === 'spawned' && current.engine.pid !== engine.pid;
+		}, 15_000);
+		assert.ok(back, 'the engine came back without any user action');
+		const current = supervisor.current();
+		assert.ok(current !== null && current.kind === 'spawned');
+		assert.equal((await engineHealthProbe(current.engine.port)).ok, true, 'the new engine answers /api/v1/health');
+		const phases = seen.states.map((state) => state.phase);
+		assert.ok(phases.indexOf('restarting') > 0 && phases.lastIndexOf('running') > phases.indexOf('restarting'), `restarting then running, got ${phases.join(',')}`);
+	} finally {
+		await supervisor.shutdown();
+		await health.close();
+	}
+});
+
+test('[ENGINE-SUPERVISE-BACKOFF] an engine that keeps failing to start is retried with growing delays until it starts', { skip: POSIX_LAUNCHER }, async () => {
+	const logOffset = fs.statSync(shellLog).size;
+	const { supervisor, engine, health, seen } = await running('exit', {
+		bootTimeoutMs: 2_000,
+		backoff: { ...RESTART_BACKOFF, initialMs: 10, maxMs: 40 }
+	});
+	try {
+		supervisor.start(10);
+		process.kill(engine.pid, 'SIGKILL');
+		assert.ok(await waitFor(() => (seen.states.at(-1)?.failedAttempts ?? 0) >= 3, 15_000), 'three failed attempts');
+		assert.equal(supervisor.phase, 'restarting', 'never parked in fatal');
+		const slice = shellLogSince(logOffset);
+		assert.match(slice, /engine restart failed 1 time\(s\) in a row; next attempt in 20 ms/);
+		assert.match(slice, /engine restart failed 2 time\(s\) in a row; next attempt in 40 ms/);
+		assert.match(slice, /engine restart failed 3 time\(s\) in a row; next attempt in 40 ms/, 'capped');
+		const payloadRoot = path.dirname(supervisor.paths.payload);
+		fs.rmSync(supervisor.paths.payload, { recursive: true });
+		fakePayload(payloadRoot, 'healthy');
+		assert.ok(await waitFor(() => supervisor.phase === 'running', 15_000), 'recovers on its own once the engine can start');
+		assert.equal(seen.states.at(-1)?.phase, 'running');
+		assert.equal(seen.states.at(-1)?.failedAttempts, 0);
 	} finally {
 		await supervisor.shutdown();
 		await health.close();

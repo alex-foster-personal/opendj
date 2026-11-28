@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from apps.shared.state import db as state_db
 from apps.shared.state import library_edits
@@ -197,6 +197,8 @@ def _playlist_summaries(
             updated_at=pl.updated_at,
             forbid_duplicates=pl.forbid_duplicates,
             seq=seq_by_id[pl.playlist_id],
+            parent_id=pl.parent_id,
+            kind=pl.kind,
         )
         for pl in playlists
     ]
@@ -234,7 +236,7 @@ def list_deleted_playlists(
     request: Request,
     _backend: StateBackend = Depends(get_read_state),  # noqa: B008  # FastAPI DI
 ) -> list[DeletedPlaylistOut]:
-    db_path = Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    db_path = Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
     if not db_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

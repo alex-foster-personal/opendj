@@ -1,10 +1,10 @@
-"""FB-22 (pin 49f9d217): a comment pin records who was signed in and a UI config snapshot.
+"""FB-22 (pin 49f9d217): a comment pin carries no account and a UI config snapshot.
 
 Requirements (mini-PRD):
-  - The signed-in user is stamped by the daemon from the session cookie, never
-    taken from the request body.
+  - No account email is stamped on a new pin, signed in or not (#15276
+    supersedes the session stamp), and a request body can never set one.
     [if] a signed-out pin carries a user [then] broken
-    [if] a signed-in pin carries no user [then] broken
+    [if] a signed-in pin carries the account email [then] broken
     [if] a body field can set the user [then] broken
   - The UI config snapshot is a closed set of slugs and booleans, so it cannot
     carry a secret, a path under the user's home, or a track title.
@@ -99,14 +99,15 @@ def test_pin_49f9d217_signed_out_pin_has_no_user(fb: TestClient) -> None:
 
 
 @pytest.mark.requirement("FB-22")
-def test_pin_49f9d217_signed_in_pin_is_stamped_from_the_session(fb: TestClient, state_db_path: Path) -> None:
-    """[if] a signed-in pin carries no user [then] broken, [else stop]."""
+def test_pin_49f9d217_signed_in_pin_carries_no_account_email(fb: TestClient, state_db_path: Path) -> None:
+    """[if] a signed-in pin carries the account email [then] broken, [else stop]."""
     _sign_in(fb, state_db_path)
-    r = fb.post("/api/v1/feedback/comments", json=_pin(ui_config=UI_CONFIG))
+    r = fb.post("/api/v1/feedback/comments", json=_pin(ui_config=UI_CONFIG, feedback_consent=True))
     assert r.status_code == 201, r.text
-    assert r.json()["environment"]["user_email"] == "sub-123@example.com"
+    assert r.json()["environment"]["user_email"] is None
     stored = fb.get("/api/v1/feedback/comments").json()["comments"][0]
-    assert stored["environment"]["user_email"] == "sub-123@example.com"
+    assert stored["environment"]["user_email"] is None
+    assert "sub-123@example.com" not in r.text, "if the account email reaches the pin then personal data leaks"
     assert "token" not in r.text, "no session or OAuth token may reach the pin store"
 
 

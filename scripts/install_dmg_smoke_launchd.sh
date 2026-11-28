@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Render (private path) and optionally install
+# Render private-path-redacted and optionally install
 # the Air dmg-smoke launchd agent.
 #
 # Loading the job needs the maintainer's explicit say-so plus --install. Default and
@@ -47,14 +47,14 @@ if [ "$INSTALL" = 1 ] && [ "$(uname -s)" != "Darwin" ]; then
   exit 2
 fi
 
-# Supersedes: the implicit "air" attribution in (private path)
+# Supersedes: the implicit "air" attribution in private-path-redacted
 # (`${MDT_DMG_SMOKE_HOST_LABEL:-air}`), deleted there; run.sh now requires the
 # variable this flag renders into the plist.
 # --host-label has no hidden default (claude-review, PR #3827, round 2, P2):
 # a silent "air" fallback would attribute a second Mac's dmg-smoke runs to
 # Air in the ledger/evidence with no error, exactly the corruption
 # perf_kpi_job's own --host-label review finding describes for the sibling
-# perf-kpi installer (see (private path)).
+# perf-kpi installer (see private-path-redacted).
 if [ -z "$HOST_LABEL" ]; then
   echo "[ERROR] --host-label is required (e.g. --host-label air, --host-label silver)" >&2
   exit 2

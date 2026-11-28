@@ -1,8 +1,9 @@
 <script lang="ts">
 	/**
 	 * Props-only half of the LIBUX-04 hotkeys overlay. Two views behind a tab
-	 * control (grid default, searchable list). Header tab order: search, Grid,
-	 * List, close. Live type-to-filter with yellow
+	 * control (grid default, searchable list). Header tab order: search, the
+	 * selected view tab (arrows, Home and End switch Grid and List, #12258),
+	 * Print, close. Live type-to-filter with yellow
 	 * match highlighting in both views. X button always hides; Esc is handled
 	 * globally by installHotkeysOverlayHotkeys. HotkeysOverlay.svelte reads the
 	 * overlay store and passes its state and setters in.
@@ -11,6 +12,7 @@
 	import { focusTrap } from '$lib/keyboard/focus-trap';
 	import {
 		filterHotkeys,
+		hotkeysViewForTabKey,
 		shortcutCountAnnouncement,
 		visibleShortcutCount,
 		type FilteredHotkey,
@@ -43,6 +45,15 @@
 	} = $props();
 
 	let searchEl = $state<HTMLInputElement | null>(null);
+
+	async function onTabKeydown(event: KeyboardEvent): Promise<void> {
+		const next = hotkeysViewForTabKey(view, event.key);
+		if (next === null) return;
+		event.preventDefault();
+		onSetView(next);
+		await tick();
+		document.getElementById(`hk-tab-${next}`)?.focus();
+	}
 
 	const filtered = $derived(filterHotkeys(entries, query));
 	// #12288: one polite summary of the result; the rows themselves are never read out twice.
@@ -115,24 +126,37 @@
 					oninput={onQueryInput}
 					aria-label="Filter hotkeys"
 				/>
-				<div class="hk-tabs" aria-label="Hotkeys view">
+				<div class="hk-tabs" role="tablist" aria-label="Hotkeys view">
 					<button
 						type="button"
+						role="tab"
+						id="hk-tab-grid"
 						class="hk-tab"
 						class:on={view === 'grid'}
+						aria-selected={view === 'grid'}
+						aria-controls="hk-view-panel"
+						tabindex={view === 'grid' ? 0 : -1}
 						onclick={() => onSetView('grid')}
+						onkeydown={onTabKeydown}
 					>
 						Grid
 					</button>
 					<button
 						type="button"
+						role="tab"
+						id="hk-tab-list"
 						class="hk-tab"
 						class:on={view === 'list'}
+						aria-selected={view === 'list'}
+						aria-controls="hk-view-panel"
+						tabindex={view === 'list' ? 0 : -1}
 						onclick={() => onSetView('list')}
+						onkeydown={onTabKeydown}
 					>
 						List
 					</button>
 				</div>
+				<button type="button" class="hk-print" onclick={() => window.print()}>Print</button>
 				<button
 					type="button"
 					class="hk-close"
@@ -149,7 +173,7 @@
 				{resultSummary}
 			</p>
 
-			<div class="hk-body">
+			<div class="hk-body" role="tabpanel" id="hk-view-panel" aria-labelledby="hk-tab-{view}">
 				{#if entries.length === 0}
 					<p class="hk-empty">no bindings registered</p>
 				{:else if filtered.length === 0}
@@ -220,6 +244,7 @@
 		gap: 2px;
 	}
 	.hk-tab,
+	.hk-print,
 	.hk-close {
 		height: 32px;
 		min-width: 32px;
@@ -237,6 +262,7 @@
 	}
 	.hk-search {
 		flex: 1;
+		min-width: 0;
 		height: 40px;
 		padding: 0 14px;
 		border-radius: 10px;
@@ -353,5 +379,153 @@
 		/* A11Y-11403: keyboard focus ring paired with this file's outline reset. */
 		outline: 2px solid var(--rb-focus-ring);
 		outline-offset: 2px;
+	}
+	.hk-tab:focus-visible,
+	.hk-print:focus-visible,
+	.hk-close:focus-visible {
+		outline: 2px solid var(--rb-focus-ring);
+		outline-offset: 2px;
+	}
+
+	@media print {
+		@page {
+			margin: 6mm;
+		}
+
+		:global(html:has(.hk-backdrop)),
+		:global(body:has(.hk-backdrop)),
+		:global(body:has(.hk-backdrop) > div) {
+			background: #fff !important;
+			color: #000 !important;
+			color-scheme: light;
+			height: auto !important;
+			min-height: 0 !important;
+			overflow: visible !important;
+		}
+
+		:global(body:has(.hk-backdrop)) {
+			margin: 0 !important;
+		}
+
+		:global(body:has(.hk-backdrop) > div > :not(.hk-backdrop)) {
+			display: none !important;
+		}
+
+		.hk-backdrop {
+			position: static;
+			inset: auto;
+			display: block;
+			padding: 0;
+			background: transparent;
+		}
+
+		.hk-panel,
+		.hk-body {
+			width: 100%;
+			max-width: none;
+			flex: none;
+			height: auto;
+			max-height: none;
+			min-height: 0;
+			overflow: visible;
+		}
+
+		.hk-panel {
+			display: block;
+			background: #fff;
+			border: 0;
+			border-radius: 0;
+			box-shadow: none;
+		}
+
+		.hk-head,
+		.hk-search,
+		.hk-tabs,
+		.hk-print,
+		.hk-close,
+		.hk-sr-only,
+		.hk-group {
+			display: none !important;
+		}
+
+		.hk-body {
+			display: block;
+			padding: 0;
+		}
+
+		.hk-grid,
+		.hk-list {
+			display: block;
+			column-count: 2;
+			column-gap: 6mm;
+			column-fill: balance;
+			margin: 0;
+			padding: 0;
+		}
+
+		.hk-section {
+			break-inside: avoid;
+			page-break-inside: avoid;
+			margin: 0 0 3pt;
+		}
+
+		.hk-section-title {
+			margin: 0 0 2pt;
+			break-after: avoid;
+			page-break-after: avoid;
+			color: #000;
+			font-size: 7pt;
+			line-height: 1.05;
+		}
+
+		.hk-cards {
+			display: block;
+			margin: 0;
+			padding: 0;
+		}
+
+		.hk-card,
+		.hk-row {
+			display: grid;
+			grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+			gap: 2mm;
+			align-items: baseline;
+			break-inside: avoid;
+			page-break-inside: avoid;
+			padding: 0.5pt 0;
+			border: 0;
+			border-radius: 0;
+			background: transparent;
+			color: #000;
+			font-size: 7pt;
+			line-height: 1.05;
+		}
+
+		.hk-chord {
+			min-width: 0;
+			max-width: 100%;
+			padding: 0;
+			border: 0;
+			background: transparent;
+			color: #000;
+			font-size: 7pt;
+			white-space: normal;
+			overflow-wrap: anywhere;
+			word-break: break-word;
+		}
+
+		.hk-desc {
+			color: #000;
+			font-size: 7pt;
+		}
+
+		.hk-mark {
+			background: transparent;
+			color: inherit;
+		}
+
+		.hk-empty {
+			color: #000;
+		}
 	}
 </style>

@@ -42,6 +42,7 @@ from typing import Any
 import psutil
 import pytest
 
+from apps.engine_core.jobs import runner as runner_module
 from apps.engine_core.jobs.reap import group_has_live_member
 from apps.engine_core.jobs.runner import (
     JobRunner,
@@ -217,6 +218,56 @@ def test_cancel_reaches_cancelled_only_after_the_group_is_dead(
     assert not group_has_live_member(pgid)
     assert "process group" in final["error"], final["error"]
     store.close()
+
+
+@pytest.mark.requirement("PROCTREE-7105")
+def test_live_cancel_and_shutdown_pin_the_worker_root(
+    tmp_path: Path, kinds: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] live cancel/shutdown calls reap [then] pinned=True is forwarded, [else stop]."""
+    store = _store(tmp_path)
+    calls: list[tuple[int, bool]] = []
+    real_reap = runner_module.reap
+
+    def recording_reap(identity: Any, *, pinned: bool = False) -> str:
+        calls.append((int(identity.pgid), pinned))
+        return real_reap(identity, pinned=pinned)
+
+    monkeypatch.setattr(runner_module, "reap", recording_reap)
+
+    async def drive() -> tuple[int, int, dict[str, Any], dict[str, Any]]:
+        runner = JobRunner(store, poll_s=0.01)
+        await runner.start()
+        try:
+            first = store.enqueue("cancel-sleeper", {})
+            first_running = await _await(store, first["id"], {"running"})
+            first_final = await runner.cancel(first["id"])
+
+            second = store.enqueue("cancel-sleeper", {})
+            second_running = await _await(store, second["id"], {"running"})
+            store.finish(second["id"], "failed", error="raced to a terminal status")
+            await runner.stop()
+            return (
+                int(first_running["worker_pgid"]),
+                int(second_running["worker_pgid"]),
+                first_final,
+                store.get(second["id"]),
+            )
+        finally:
+            if runner._supervisor is not None:
+                await runner.stop()
+
+    try:
+        first_pgid, second_pgid, first_final, second_final = asyncio.run(drive())
+        assert first_final["status"] == "cancelled", first_final
+        assert second_final["status"] == "failed", second_final
+        assert second_final["error"] == "raced to a terminal status", second_final
+        assert (first_pgid, True) in calls, calls
+        assert (second_pgid, True) in calls, calls
+        assert not group_has_live_member(first_pgid)
+        assert not group_has_live_member(second_pgid)
+    finally:
+        store.close()
 
 
 def test_a_queued_job_cancels_without_ever_spawning_a_worker(

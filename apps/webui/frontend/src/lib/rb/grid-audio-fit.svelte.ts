@@ -2,15 +2,17 @@
  * Grid vs audio on the deck (GRIDFIT-03): does this track's beatgrid match its
  * music? The engine judges it (`GET /api/v1/beatgrid-flags/{id}/audio-fit`,
  * `apps/analysis_beatgrid/grid_audio_fit.py`), so the answer is identical in
- * the Tauri and Electron shells; this module asks once per successful verdict
- * per page session and keeps the answer. A `failed` entry is asked again on
- * the next `requestGridAudioFit`.
+ * the Tauri and Electron shells; this module revalidates on each deck load
+ * (stored verdicts return in milliseconds) and keeps the last answer visible
+ * through the round-trip. A `failed` entry is asked again on the next
+ * `requestGridAudioFit`.
  *
  * WHEN IT ASKS. Judging a track the engine has never judged costs it about
  * 1 to 2 s of one core (decode plus fold). A deck load is latency-sensitive
- * and shares that engine, so the request is made only after the deck's grid
- * has arrived and then after `REQUEST_DELAY_MS`: the warning is a few seconds
- * late, the load is never slower. A stored verdict comes back in milliseconds.
+ * and shares that engine, so the first request waits until the deck's grid
+ * has arrived and then until `REQUEST_DELAY_MS`: the warning is a few seconds
+ * late, the load is never slower. Each later deck load revalidates at once;
+ * a stored verdict comes back in milliseconds.
  * The function returns a cancel: the last waiter that cancels before the
  * delay elapses drops the pending entry and the engine is not asked.
  *
@@ -41,8 +43,11 @@ type Entry = { state: 'pending' } | { state: 'done'; fit: GridAudioFit } | { sta
 const _entries: Record<string, Entry> = $state({});
 const _timers = new Map<string, ReturnType<typeof setTimeout>>();
 const _waiters = new Map<string, number>();
+const _inFlight = new Set<string>();
 
 async function _request(stableId: string): Promise<void> {
+	if (_inFlight.has(stableId)) return;
+	_inFlight.add(stableId);
 	try {
 		const response = await fetch(
 			`${API_BASE}/api/v1/beatgrid-flags/${encodeURIComponent(stableId)}/audio-fit`
@@ -50,9 +55,13 @@ async function _request(stableId: string): Promise<void> {
 		if (!response.ok) throw new Error(`HTTP ${response.status} ${await response.text()}`);
 		_entries[stableId] = { state: 'done', fit: (await response.json()) as GridAudioFit };
 	} catch (error: unknown) {
-		_entries[stableId] = { state: 'failed' };
+		const previous = _entries[stableId];
+		if (previous?.state !== 'done') {
+			_entries[stableId] = { state: 'failed' };
+		}
 		console.error(`[grid-audio-fit] could not judge ${stableId}`, error);
 	} finally {
+		_inFlight.delete(stableId);
 		_waiters.delete(stableId);
 		_timers.delete(stableId);
 	}
@@ -78,14 +87,18 @@ function release(stableId: string): void {
 }
 
 /**
- * Ask the engine about this track after `REQUEST_DELAY_MS`. One ask per
- * successful verdict per page session; a `failed` entry is asked again.
- * Returns a cancel that drops this waiter's claim; the last waiter before
- * the delay elapses prevents the fetch.
+ * Ask the engine about this track. A first judgment waits `REQUEST_DELAY_MS`
+ * after the grid arrives; a stored verdict revalidates at once. A `failed`
+ * entry is asked again on the next call. Returns a cancel that drops this
+ * waiter's claim; the last waiter before the delay elapses prevents the fetch.
  */
 export function requestGridAudioFit(stableId: string): () => void {
 	const existing = _entries[stableId];
-	if (existing?.state === 'done') return () => {};
+	if (existing?.state === 'done') {
+		if (_inFlight.has(stableId)) return () => {};
+		void _request(stableId);
+		return () => {};
+	}
 	if (existing?.state === 'pending') {
 		_waiters.set(stableId, (_waiters.get(stableId) ?? 1) + 1);
 		return () => release(stableId);

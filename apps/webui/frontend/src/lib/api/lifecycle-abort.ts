@@ -6,14 +6,27 @@
  * not exception message text -- see issue #8817.
  */
 
-let goingAway = false;
+/**
+ * How long an unload signal counts as "going away". A signal does not prove the
+ * page left (a download or an external-protocol link fires beforeunload and the
+ * document lives on), so the silence it grants expires. Matches the shared
+ * sink's UNLOAD_NOISE_WINDOW_MS.
+ */
+export const PAGE_GOING_AWAY_WINDOW_MS = 10_000;
+
 /** In-flight client navigations tear down the same fetches as a full unload. */
 let softNavigationHandoffs = 0;
 /** Date.now() at the latest unload signal, null until one fires. */
 let goingAwayAtMs: number | null = null;
 
+/**
+ * True during a soft navigation handoff, or within PAGE_GOING_AWAY_WINDOW_MS of
+ * the latest unload signal.
+ */
 export function isPageGoingAway(): boolean {
-	return goingAway || softNavigationHandoffs > 0;
+	if (softNavigationHandoffs > 0) return true;
+	const sinceMs = msSincePageGoingAway();
+	return sinceMs !== null && sinceMs < PAGE_GOING_AWAY_WINDOW_MS;
 }
 
 /** Call before `goto` / `navigate`; run the returned end callback after the route settles. */
@@ -38,12 +51,10 @@ export function msSincePageGoingAway(): number | null {
 
 /** Test hook: simulate document teardown without depending on browser events. */
 export function markPageGoingAwayForTests(): void {
-	goingAway = true;
 	goingAwayAtMs = Date.now();
 }
 
 export function _resetPageGoingAwayForTests(): void {
-	goingAway = false;
 	softNavigationHandoffs = 0;
 	goingAwayAtMs = null;
 }
@@ -51,7 +62,6 @@ export function _resetPageGoingAwayForTests(): void {
 /** Register capture-phase listeners so the flag is set before fetch rejections run. */
 export function installPageGoingAwayListener(target: EventTarget): void {
 	const onGoingAway = (): void => {
-		goingAway = true;
 		goingAwayAtMs = Date.now();
 	};
 	target.addEventListener('pagehide', onGoingAway, true);

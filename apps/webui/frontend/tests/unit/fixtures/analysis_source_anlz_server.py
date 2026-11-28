@@ -35,6 +35,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from apps.adapters.rekordbox import config as rb_config
 from apps.analysis.lanes import LaneResult
@@ -107,6 +108,8 @@ def _beatgrid_payload(bar_count: int) -> dict:
     ]
     return {
         "beats": beats,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
         "bpm": BPM,
         "bpm_confidence": 0.93,
         "octave_reason": "measured",
@@ -218,6 +221,7 @@ def create_app() -> FastAPI:
     app.state.state_db_path = str(_DB_PATH)
     app.state.analysis_db_path = _DB_PATH
     app.state.requests = []
+    app.state.failures = {}
     app.state.delay_next_analysis_source_get = False
     # Plain assignments: mypy rejects an annotation on a non-self attribute
     # ("Type cannot be declared in assignment to non-self attribute"), and the
@@ -259,6 +263,11 @@ def create_app() -> FastAPI:
         # of a source switch" thrown by a superseded switch).
         await _hold_if_armed(app, "anlz", request, lambda sid: f"/{sid}/anlz")
         await _hold_if_armed(app, "track", request, lambda sid: f"/tracks/{sid}")
+        if request.method == "GET":
+            remaining = app.state.failures.get(request.url.path, 0)
+            if remaining > 0:
+                app.state.failures[request.url.path] = remaining - 1
+                return JSONResponse({"detail": "test transient failure"}, status_code=503)
         response = await call_next(request)
         if (
             request.method == "GET"
@@ -277,6 +286,15 @@ def create_app() -> FastAPI:
             # test needs to seed a same-generation cache entry.
             await asyncio.sleep(0.15)
         return response
+
+    @app.post("/test/fail-next")
+    async def _fail_next(request: Request) -> dict[str, bool]:
+        """Fail bounded real requests without changing any stored analysis input."""
+        body = await request.json()
+        stable_id = body["stable_id"]
+        suffix = "/anlz" if body["kind"] == "anlz" else ""
+        app.state.failures[f"/api/v1/tracks/{stable_id}{suffix}"] = int(body["count"])
+        return {"armed": True}
 
     @app.get("/test/requests")
     def _get_requests() -> list[str]:

@@ -19,7 +19,7 @@ coverage snapshot so the card, ``GET /ahead-analysis/coverage``,
   missing work is running.
 
 Every count's denominator is ``present`` (tracks whose audio is on this Mac),
-per the house rule in ``(private path)``.
+per the house rule in ``private-path-redacted``.
 
 Requirements (mini-PRD):
   ✔︎ a value from any source counts as ready

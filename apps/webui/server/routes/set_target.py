@@ -66,7 +66,7 @@ class SetSkipIn(BaseModel):
 
 
 def _open_conn(request: Request) -> sqlite3.Connection:
-    db_path = Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    db_path = Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
     if not db_path.exists():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail={"error": "state_db_missing", "message": f"missing {db_path}"})

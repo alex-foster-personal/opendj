@@ -24,9 +24,30 @@ def _diff_csv(tmp_path: Path) -> Path:
     """Write a three-row ratings diff CSV with two accept_rb rows and one conflict."""
     path = tmp_path / "ratings-diff.csv"
     rows = [
-        {"rb_content_id": "11", "djay_uuid": "u1", "rb_value": "4", "djay_value": "0", "resolution": "accept_rb"},
-        {"rb_content_id": "12", "djay_uuid": "u2", "rb_value": "5", "djay_value": "0", "resolution": "accept_rb"},
-        {"rb_content_id": "13", "djay_uuid": "u3", "rb_value": "2", "djay_value": "3", "resolution": "conflict"},
+        {
+            "rb_content_id": "11",
+            "djay_uuid": "u1",
+            "field": "rating",
+            "rb_value": "4",
+            "djay_value": "0",
+            "resolution": "accept_rb",
+        },
+        {
+            "rb_content_id": "12",
+            "djay_uuid": "u2",
+            "field": "rating",
+            "rb_value": "5",
+            "djay_value": "0",
+            "resolution": "accept_rb",
+        },
+        {
+            "rb_content_id": "13",
+            "djay_uuid": "u3",
+            "field": "rating",
+            "rb_value": "2",
+            "djay_value": "3",
+            "resolution": "conflict",
+        },
     ]
     with path.open("w", newline="", encoding="utf-8") as fp:
         writer = csv.DictWriter(fp, fieldnames=list(rows[0]))

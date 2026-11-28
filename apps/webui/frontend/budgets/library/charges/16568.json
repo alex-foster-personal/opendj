@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483896,
+  "measured_with_pr": 484420,
+  "sha": "f648466ba2",
+  "date": "Fri 20 Nov 2026",
+  "reason": "DIALQ-16568: click select, queue modifiers and the dial_select, dial_queue and dial_cancel commands in the shared knob selection and bus modules the library surface also loads; CI measured +524 B gzip over main (run on head f648466ba2, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

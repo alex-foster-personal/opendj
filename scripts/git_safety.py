@@ -1,6 +1,6 @@
 """Classify shell commands for destructive `git reset --hard` (house git-safety rule).
 
-Policy: NEVER `git reset --hard` in any worktree (`(private path)`, Thu
+Policy: NEVER `git reset --hard` in any worktree (`private-path-redacted`, Thu
 15 Oct 2026). This module parses argv and common shell wrappers; it does not scan
 tracked files for substrings.
 
@@ -29,7 +29,7 @@ from scripts.sparse_worktree import is_linked_worktree
 
 Classification = Literal["allow", "block", "unknown"]
 
-_RULE_DOC = "(private path)"
+_RULE_DOC = "private-path-redacted"
 
 _GIT_GLOBAL_OPTS_ONE_ARG = frozenset(
     {

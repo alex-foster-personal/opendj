@@ -11,7 +11,7 @@
  *
  * SCOPE: exactly the two calls PR-4a's UI makes. The router also serves the
  * triage listing, the verdict summary, the source-order config, the job queue
- * and the purge, all covered by (private path) and reachable
+ * and the purge, all covered by private-path-redacted and reachable
  * by an agent over HTTP today; their typed wrappers land in PR-4b NEXT TO the
  * panels that call them, because a client function with no caller is dead code
  * the dead-export ratchet is right to count.

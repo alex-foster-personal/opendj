@@ -23,7 +23,7 @@ from apps.engine_core.build_info import BuildIdentity, BuildInfoOut
 # engine_core imports this webui module directly (the stems finish observer),
 # and nothing under tests.webui.conftest reaches it, so import it here: CI's
 # PR test selection must run the engine_core tests when it changes
-# ((private path)).
+# (tests/scripts/test_ci_selection_engine_core_reach.py).
 from apps.webui.server import coverage_stems_jobs  # noqa: F401
 from tests.engine_core.availability_test_support import (  # noqa: F401
     data_dir,

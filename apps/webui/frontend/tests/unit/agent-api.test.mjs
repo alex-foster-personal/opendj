@@ -107,6 +107,19 @@ const VALID = [
 	{ type: 'tool_call', call: CALL, gate: 'confirm' },
 	{ type: 'confirm', call: CALL, reason: 'r' },
 	{
+		type: 'confirm',
+		call: CALL,
+		reason: 'r',
+		alternatives: [
+			{
+				id: 'c1:alt-deck-3',
+				label: 'Load onto deck 3',
+				style: 'alternative',
+				call: { id: 'c1:alt-deck-3', name: 'deck_load', arguments: { deck: 3 } }
+			}
+		]
+	},
+	{
 		type: 'tool_result',
 		call_id: 'c1',
 		ok: false,
@@ -141,6 +154,7 @@ const MALFORMED = [
 	{ type: 'tool_call', call: { id: 'c', name: 'x' }, gate: 'read' },
 	{ type: 'tool_call', call: { id: 'c', name: 'x', arguments: [] }, gate: 'read' },
 	{ type: 'confirm', call: CALL },
+	{ type: 'confirm', call: CALL, reason: 'r', alternatives: [{ id: 'x' }] },
 	{ type: 'tool_result', ok: true, result: 1, error: null },
 	{ type: 'tool_result', call_id: 'c', ok: 'yes', result: 1, error: null },
 	{ type: 'tool_result', call_id: 'c', ok: true, error: null },

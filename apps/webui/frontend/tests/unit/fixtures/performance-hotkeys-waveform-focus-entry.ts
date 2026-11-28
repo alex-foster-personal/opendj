@@ -7,6 +7,7 @@
 export { installPerformanceHotkeys } from '$lib/rb/performance-hotkeys';
 export {
 	isNativeInteractiveTarget,
+	isNativeSpaceTarget,
 	POINTER_ONLY_HOTKEY_PASSTHROUGH_ATTR
 } from '$lib/rb/performance-hotkeys-target';
 export { isTextEntryTarget } from '$lib/keyboard/text-entry-target';

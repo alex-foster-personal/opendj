@@ -451,6 +451,7 @@ function buildChannels(ctx) {
 	const byDeck = {};
 	const channels = { 1: channelState(), 2: channelState(), 3: channelState(), 4: channelState() };
 	channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState: { channels, crossfader: 0.5 },
 		masterGain: ctx.createGain(),

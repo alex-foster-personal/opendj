@@ -4,15 +4,17 @@
  * SOURCE-SHAPE ON PURPOSE (see capability-gating-markup.test.mjs): no
  * component mount infra here, and the fact under test is a CSS contract.
  *
- * The rating cell must reduce star gaps, then glyph size, before truncating.
+ * Pin 8f60606750c6 (the maintainer, Wed 2 Sep 2026): "Rating shows '..' despite I can
+ * see all 5 stars. Stars should defualt get clsoer together (then smaller)
+ * instead of truncating."
  *
- * Five ★ at 11px with 1px gaps come to
+ * The "despite" is the whole diagnosis. Five ★ at 11px with 1px gaps come to
  * about 67px of advance width inside 68px of usable cell, so the row sits a
  * hair over the edge - the stars all paint, and the generic `td` rule
  * (white-space: nowrap; overflow: hidden; text-overflow: ellipsis) then adds
  * an ellipsis for the sliver that did not fit. Truncation was never the right
  * answer for a fixed five-glyph control: it has two ways to give ground
- * first: reduce gaps, then glyph size.
+ * first, and the pin names both in order.
  *
  * Regression lines:
  * - if .c-rating inherits text-overflow: ellipsis again then five visible
@@ -65,11 +67,17 @@ test('stage one closes the gaps before stage two shrinks the glyphs', () => {
 
 test('unrated stars reserve all four tripled gaps within the cell budget', () => {
 	assert.match(stars, /gap:\s*calc\(3 \* var\(--rb-star-gap,/);
-	assert.match(ratingRule(), /calc\(\(var\(--rating-avail\) - 5 \* 1\.2 \* var\(--rb-fs-browser\)\) \/ 12\)/);
+	assert.match(
+		ratingRule(),
+		/calc\(\(var\(--rating-avail\) - 5 \* 1\.2 \* var\(--rb-fs-browser\)\) \/ 12\)/
+	);
 });
 
 test('the star glyph reads both variables, with safe standalone fallbacks', () => {
-	assert.match(theme, /\.perf-root \.rb-star \{[^}]*font-size:\s*var\(--rb-star-size,\s*var\(--rb-fs-browser\)\)/s);
+	assert.match(
+		theme,
+		/\.perf-root \.rb-star \{[^}]*font-size:\s*var\(--rb-star-size,\s*var\(--rb-fs-browser\)\)/s
+	);
 	assert.match(stars, /gap:\s*var\(--rb-star-gap,/);
 });
 

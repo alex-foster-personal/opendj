@@ -19,6 +19,8 @@ import type { ColId } from './library-column-widths';
 
 export const HIDEABLE_COLUMNS = [
 	'preview',
+	'structure',
+	'bars_to_first_drop',
 	'art',
 	'artist',
 	'album',
@@ -35,6 +37,7 @@ export const HIDEABLE_COLUMNS = [
 	'genre',
 	'stems',
 	'tags',
+	'source',
 	'filename',
 	'location',
 	'date_added',
@@ -58,6 +61,8 @@ export const DEFAULT_HIDDEN_LIBRARY_COLUMNS: readonly HideableColumn[] = [
 
 export const HIDEABLE_COLUMN_LABELS: Readonly<Record<HideableColumn, string>> = {
 	preview: 'Preview',
+	structure: 'Structure',
+	bars_to_first_drop: 'Bars to drop',
 	art: 'Artwork',
 	artist: 'Artist',
 	album: 'Album',
@@ -74,6 +79,7 @@ export const HIDEABLE_COLUMN_LABELS: Readonly<Record<HideableColumn, string>> = 
 	genre: 'Genre',
 	stems: 'Stems',
 	tags: 'Tags',
+	source: 'Source',
 	filename: 'File name',
 	location: 'Location',
 	date_added: 'Date Added',

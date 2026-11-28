@@ -3,7 +3,7 @@
 A playlist can hold >= 1 named play-orders plus a virtual ``"default"``
 ordering that mirrors the native ``TrackNo`` sequence. Each named order is
 a complete, independent permutation of the same tracks (open-dj v0
-`PlayOrder`, (private path) §4.6).
+`PlayOrder`, private-path-redacted §4.6).
 
 Module layout:
 

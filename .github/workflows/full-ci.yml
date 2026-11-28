@@ -9,7 +9,7 @@ name: Full CI (on-demand)
 #
 # NIGHTLY since Tue 27 Oct 2026 (bundle merges, the maintainer: "Full-suite runs belong
 # to scheduled nightly jobs and to a stated hypothesis, never to merging";
-# (private path), ADR-NEW-bundle-merges-run-selected-tests). PR heads
+# private-path-redacted, ADR-NEW-bundle-merges-run-selected-tests). PR heads
 # and merge-queue bundles run only their selected tests, so this run on main is
 # what catches a regression a selection missed; it is fixed forward. There is
 # still NO push trigger. The cron is 03:11 UTC, off the hour, before e2e.yml's
@@ -123,8 +123,8 @@ jobs:
     # rationale. Shards prefer vars.CI_RUNS_ON_FULL (the fast pytest/ci-fast
     # seats) because the linux-light pool behind CI_RUNS_ON_LINUX includes
     # slow hosts (2 to 5x) that time shards out; see fleet-af
-    # inventory/RUNNER-CLASSES.md. Both empty -> hosted ubuntu-latest.
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_FULL || vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    # inventory/RUNNER-CLASSES.md. If both are empty the job fails closed (no hosted fallback, #11342).
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_FULL || vars.CI_RUNS_ON_LINUX) }}
     # 45, not 20: the periodic row-1 run hit 20 on 7/7 nights (21-28 Sep
     # 2026, audit #4264 F5) and produced no result. Pinned by
     # tests/quality/test_periodic_checks_window_failure_alarm.py. Now per
@@ -289,7 +289,7 @@ jobs:
         # its test landed on the host that lacked it, green on the PR because
         # that shard had landed on the other host. The list is pinned by
         # tests/scripts/test_ci_shard_binary_preflight.py; provisioning lives in
-        # (private path) item 7.
+        # private-path-redacted item 7.
         run: scripts/ci_runner_preflight.sh file bwrap just pkg-config cargo uv ffmpeg
 
       - name: Keep the numba JIT cache across jobs on this runner
@@ -413,7 +413,7 @@ jobs:
     # Combine whatever the shards wrote even when one went red, so a test
     # failure does not also hide the coverage number.
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_LINUX) }}
     timeout-minutes: 15
     env:
       # Must equal the length of the `test` matrix (tests/scripts/test_full_ci_shards.py).

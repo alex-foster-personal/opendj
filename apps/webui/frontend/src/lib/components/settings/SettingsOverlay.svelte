@@ -52,7 +52,14 @@
 		visibleGroups
 	} from '$lib/settings/search';
 	import { startsPanelDrag, type DragNode } from '$lib/rb/feedback';
-	import { attachSettingsPanel, clampPanelOffset, type PanelOffset } from '$lib/settings/panel-offset';
+	import {
+		attachSettingsPanel,
+		clampPanelOffset,
+		resetSettingsPanelState,
+		settingsPanelViewport,
+		subscribeSettingsPanelResize,
+		type PanelOffset
+	} from '$lib/settings/panel-offset';
 	import { subscribeWheelSensitivity } from '$lib/rb/wheel-adjust';
 	import {
 		setAutoSyncDestination,
@@ -124,14 +131,18 @@
 	}
 
 	/** Clamp and apply an offset. The header drag, the agent bridge, and a
-	 * window resize (while open) all land here, so they share one set of bounds. */
+	 * layout or visual viewport resize (while open) all land here. */
 	function placePanel(want: PanelOffset): PanelOffset {
 		if (panelEl === null) throw new Error('settings panel is not open');
 		const rect = panelEl.getBoundingClientRect();
+		const viewport = settingsPanelViewport(
+			{ width: window.innerWidth, height: window.innerHeight },
+			window.visualViewport
+		);
 		const next = clampPanelOffset(
 			want,
 			{ left: rect.left - panelDx, top: rect.top - panelDy, width: rect.width },
-			{ width: window.innerWidth, height: window.innerHeight }
+			viewport
 		);
 		panelDx = next.dx;
 		panelDy = next.dy;
@@ -152,16 +163,15 @@
 		return attachSettingsPanel({ offset: () => ({ dx: panelDx, dy: panelDy }), place: placePanel });
 	});
 
-	/** A window shrink after the panel was parked near an edge can leave less
+	/** A layout or visual viewport shrink after the panel was parked near an edge can leave less
 	 * than the promised 64 px of header on screen: re-apply the current offset
-	 * through the one placement rule (issue #9321). */
+	 * through the one placement rule (issues #9321, #11534). */
 	$effect(() => {
 		if (!settingsOverlay.open || panelEl === null) return;
 		const onResize = (): void => {
 			placePanel({ dx: panelDx, dy: panelDy });
 		};
-		window.addEventListener('resize', onResize);
-		return () => window.removeEventListener('resize', onResize);
+		return subscribeSettingsPanelResize(window, window.visualViewport, onResize);
 	});
 
 	function onHeadPointerUp(e: PointerEvent): void {
@@ -176,10 +186,11 @@
 		if (!settingsOverlay.open) {
 			// The panel node is destroyed with the {#if}. Zero the offset so the
 			// next open does not jump on the first drag.
-			panelDx = 0;
-			panelDy = 0;
-			panelDrag = null;
-			headDragging = false;
+			const reset = resetSettingsPanelState();
+			panelDx = reset.offset.dx;
+			panelDy = reset.offset.dy;
+			panelDrag = reset.drag;
+			headDragging = reset.dragging;
 			return;
 		}
 		aiIds = [];
@@ -303,8 +314,13 @@
 		actionResults = { ...actionResults, [def.id]: 'Running...' };
 		let message: string;
 		try {
-			const { runSettingAction } = await import('$lib/settings/ratings-sync-actions');
-			message = await runSettingAction(action);
+			if (action === 'variant_picks_export') {
+				const { runVariantPicksExportAction } = await import('$lib/settings/variant-picks-actions');
+				message = await runVariantPicksExportAction();
+			} else {
+				const { runSettingAction } = await import('$lib/settings/ratings-sync-actions');
+				message = await runSettingAction(action);
+			}
 		} catch (exc) {
 			message = `${def.label} did not run: ${exc instanceof Error ? exc.message : String(exc)}`;
 		}
@@ -444,6 +460,21 @@
 
 	// The watcher-folders row loads on demand (it is drawn only while settings
 	// are open, and the overlay rides the library first paint; PR #4014).
+	let recordingQualityPicker: Promise<typeof import('./RecordingQualityPicker.svelte')> | null = null;
+	function loadRecordingQualityPicker(): Promise<typeof import('./RecordingQualityPicker.svelte')> {
+		recordingQualityPicker ??= import('./RecordingQualityPicker.svelte');
+		return recordingQualityPicker;
+	}
+	let streamingSettings: Promise<typeof import('./StreamingSettings.svelte')> | null = null;
+	function loadStreamingSettings(): Promise<typeof import('./StreamingSettings.svelte')> {
+		streamingSettings ??= import('./StreamingSettings.svelte');
+		return streamingSettings;
+	}
+	let cloudOffloadCredentials: Promise<typeof import('./CloudOffloadCredentials.svelte')> | null = null;
+	function loadCloudOffloadCredentials(): Promise<typeof import('./CloudOffloadCredentials.svelte')> {
+		cloudOffloadCredentials ??= import('./CloudOffloadCredentials.svelte');
+		return cloudOffloadCredentials;
+	}
 	let watcherFoldersEditor: Promise<typeof import('./WatcherFoldersEditor.svelte')> | null = null;
 	function loadWatcherFoldersEditor(): Promise<typeof import('./WatcherFoldersEditor.svelte')> {
 		watcherFoldersEditor ??= import('./WatcherFoldersEditor.svelte');
@@ -696,6 +727,7 @@
 												<div class="so-multi" role="group" aria-label={def.label}>
 													{#each def.control.keys as key (key.id)}
 														<label class="so-chip" title={key.title}>
+															{#if def.id === 'auto_sync'}
 															<input
 																type="checkbox"
 																checked={uiPrefs.auto_sync[key.id as AutoSyncDestination]}
@@ -705,6 +737,18 @@
 																		!uiPrefs.auto_sync[key.id as AutoSyncDestination]
 																	)}
 															/>
+															{:else}
+															<!-- MIXUX-15649: other multi_bool rows read and write `<id>.<key>` through apply.ts. -->
+															<input
+																type="checkbox"
+																checked={readSettingValue(`${def.id}.${key.id}` as AllowedSettingKey) === true}
+																onchange={() =>
+																	applySettingChange(
+																		`${def.id}.${key.id}`,
+																		readSettingValue(`${def.id}.${key.id}` as AllowedSettingKey) !== true
+																	)}
+															/>
+															{/if}
 															{key.label}
 														</label>
 													{/each}
@@ -742,6 +786,24 @@
 														Reset
 													</button>
 												</div>
+											{:else if def.control.kind === 'recording_quality'}
+												{#await loadRecordingQualityPicker() then { default: RecordingQualityPicker }}
+													<RecordingQualityPicker label={def.label} />
+												{:catch err}
+													<span title={String(err)}>Recording quality failed to load: {String(err)}</span>
+												{/await}
+											{:else if def.control.kind === 'streaming'}
+												{#await loadStreamingSettings() then { default: StreamingSettings }}
+													<StreamingSettings label={def.label} />
+												{:catch err}
+													<span title={String(err)}>Streaming settings failed to load: {String(err)}</span>
+												{/await}
+											{:else if def.control.kind === 'cloud_offload_credentials'}
+												{#await loadCloudOffloadCredentials() then { default: CloudOffloadCredentials }}
+													<CloudOffloadCredentials label={def.label} />
+												{:catch err}
+													<span title={String(err)}>Cloud offload failed to load: {String(err)}</span>
+												{/await}
 											{:else if def.control.kind === 'path_lines'}
 												{#await loadWatcherFoldersEditor() then { default: WatcherFoldersEditor }}
 													<WatcherFoldersEditor {def} />

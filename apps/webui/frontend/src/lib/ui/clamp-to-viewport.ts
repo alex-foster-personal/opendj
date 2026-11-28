@@ -1,5 +1,7 @@
 /** UX-FLOAT-01: shared viewport clamp for trigger-relative floating surfaces. */
 
+import { createFloatingViewportSettler } from '../rb/floating-surfaces';
+
 export const VIEWPORT_MARGIN_PX = 8;
 export const DEFAULT_FLOAT_GAP_PX = 4;
 
@@ -121,6 +123,33 @@ export function placeFloating(input: {
 	return clampToViewport(pos.x, pos.y, size, viewport, margin);
 }
 
+/**
+ * Pick a side of the real trigger, center the floating box on the trigger's
+ * horizontal midpoint, then clamp. Surfaces wider than the trigger (the library
+ * Key column hover card) must not pass a trigger as wide as the card: flip and
+ * clamp then treat the card as its own anchor.
+ */
+export function placeFloatingCenteredOnTrigger(input: {
+	trigger: TriggerRect;
+	size: Size;
+	viewport: ViewportSize;
+	preferred?: FloatingPlacement;
+	gap?: number;
+	margin?: number;
+}): FloatingBox {
+	const {
+		trigger,
+		size,
+		viewport,
+		preferred = 'below',
+		gap = DEFAULT_FLOAT_GAP_PX,
+		margin = VIEWPORT_MARGIN_PX
+	} = input;
+	const placed = placeFloating({ trigger, size, viewport, preferred, gap, margin });
+	const centeredX = trigger.left + trigger.width / 2 - size.width / 2;
+	return clampToViewport(centeredX, placed.y, size, viewport, margin);
+}
+
 export interface TriggerFloatingOptions {
 	getTrigger: () => HTMLElement | null;
 	preferred?: FloatingPlacement;
@@ -163,9 +192,17 @@ export function triggerFloatingAction(
 
 	const ro = new ResizeObserver(() => place());
 	ro.observe(node);
-	const onViewportChange = (): void => place();
-	window.addEventListener('resize', onViewportChange);
-	window.addEventListener('scroll', onViewportChange, true);
+	const settle = createFloatingViewportSettler(
+		() => ({ width: window.innerWidth, height: window.innerHeight }),
+		() => place()
+	);
+	const onResize = (): void => {
+		place();
+		settle.schedule();
+	};
+	const onScroll = (): void => place();
+	window.addEventListener('resize', onResize);
+	window.addEventListener('scroll', onScroll, true);
 	requestAnimationFrame(() => place());
 
 	return {
@@ -174,9 +211,10 @@ export function triggerFloatingAction(
 			place();
 		},
 		destroy(): void {
+			settle.destroy();
 			ro.disconnect();
-			window.removeEventListener('resize', onViewportChange);
-			window.removeEventListener('scroll', onViewportChange, true);
+			window.removeEventListener('resize', onResize);
+			window.removeEventListener('scroll', onScroll, true);
 		}
 	};
 }
@@ -222,7 +260,15 @@ export function pointFloatingAction(
 
 	const ro = new ResizeObserver(() => place());
 	ro.observe(node);
-	window.addEventListener('resize', place);
+	const settle = createFloatingViewportSettler(
+		() => ({ width: window.innerWidth, height: window.innerHeight }),
+		() => place()
+	);
+	const onResize = (): void => {
+		place();
+		settle.schedule();
+	};
+	window.addEventListener('resize', onResize);
 	place();
 
 	return {
@@ -231,8 +277,9 @@ export function pointFloatingAction(
 			place();
 		},
 		destroy(): void {
+			settle.destroy();
 			ro.disconnect();
-			window.removeEventListener('resize', place);
+			window.removeEventListener('resize', onResize);
 		}
 	};
 }
@@ -293,4 +340,58 @@ export function viewportFloatingPopover(
 			window.removeEventListener('resize', place);
 		}
 	};
+}
+
+// ------------------------------------------------- explainers inside modals (UX-FLOAT-15676)
+
+/**
+ * The modal box an explainer's trigger sits in, or null: the nearest
+ * `[data-explainer-modal]` (the opt-in a modal without `aria-modal` uses, e.g.
+ * the sampler edit modal), `[aria-modal="true"]` or open `<dialog>`.
+ */
+export const EXPLAINER_MODAL_SELECTOR = '[data-explainer-modal], [aria-modal="true"], dialog[open]';
+
+export function explainerModalRect(trigger: Element): TriggerRect | null {
+	const modal = trigger.closest(EXPLAINER_MODAL_SELECTOR);
+	if (modal === null) return null;
+	const r = modal.getBoundingClientRect();
+	return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+/**
+ * Owner, Mon 16 Nov 2026: "explainers for items in modals should appear
+ * outside of those modals". Beside the modal box at the trigger's height
+ * (right first, then left), else below it, else above it; never over the
+ * modal's own content. Only when the modal leaves no room on any side (it
+ * fills the window) does it fall back to placing beside the trigger.
+ */
+export function placeOutsideModal(input: {
+	trigger: TriggerRect;
+	modal: TriggerRect;
+	size: Size;
+	viewport: ViewportSize;
+	gap?: number;
+	margin?: number;
+}): FloatingBox & { side: FloatingPlacement | 'fallback' } {
+	const { trigger, modal, size, viewport, gap = 8, margin = VIEWPORT_MARGIN_PX } = input;
+	const modalRight = modal.left + modal.width;
+	const modalBottom = modal.top + modal.height;
+	const clampY = (y: number): number =>
+		Math.min(Math.max(y, margin), Math.max(margin, viewport.height - size.height - margin));
+	const clampX = (x: number): number =>
+		Math.min(Math.max(x, margin), Math.max(margin, viewport.width - size.width - margin));
+	const rightX = modalRight + gap;
+	if (rightX + size.width <= viewport.width - margin) {
+		return { x: rightX, y: clampY(trigger.top), side: 'right' };
+	}
+	const leftX = modal.left - gap - size.width;
+	if (leftX >= margin) return { x: leftX, y: clampY(trigger.top), side: 'left' };
+	const belowY = modalBottom + gap;
+	if (belowY + size.height <= viewport.height - margin) {
+		return { x: clampX(trigger.left), y: belowY, side: 'below' };
+	}
+	const aboveY = modal.top - gap - size.height;
+	if (aboveY >= margin) return { x: clampX(trigger.left), y: aboveY, side: 'above' };
+	const box = placeFloating({ trigger, size, viewport, preferred: 'right', gap, margin });
+	return { ...box, side: 'fallback' };
 }

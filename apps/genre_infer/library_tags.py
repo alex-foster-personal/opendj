@@ -17,7 +17,7 @@ from pathlib import Path
 
 from apps.shared.state import db as state_db
 
-_CHUNK = 500
+from .constants import SQL_IN_CLAUSE_CHUNK
 
 
 def rekordbox_genres(conn: sqlite3.Connection, stable_ids: Sequence[str], master_path: Path) -> dict[str, str]:
@@ -28,8 +28,8 @@ def rekordbox_genres(conn: sqlite3.Connection, stable_ids: Sequence[str], master
     """
     ids = list(dict.fromkeys(stable_ids))
     vendor_by_sid: dict[str, str] = {}
-    for start in range(0, len(ids), _CHUNK):
-        chunk = ids[start : start + _CHUNK]
+    for start in range(0, len(ids), SQL_IN_CLAUSE_CHUNK):
+        chunk = ids[start : start + SQL_IN_CLAUSE_CHUNK]
         marks = ",".join("?" * len(chunk))
         for sid, vid in conn.execute(
             "SELECT stable_id, vendor_id FROM track_vendor_ids "
@@ -45,8 +45,8 @@ def rekordbox_genres(conn: sqlite3.Connection, stable_ids: Sequence[str], master
     try:
         genre_by_vid: dict[str, str] = {}
         vids = sorted(set(vendor_by_sid.values()))
-        for start in range(0, len(vids), _CHUNK):
-            chunk = vids[start : start + _CHUNK]
+        for start in range(0, len(vids), SQL_IN_CLAUSE_CHUNK):
+            chunk = vids[start : start + SQL_IN_CLAUSE_CHUNK]
             marks = ",".join("?" * len(chunk))
             for vid, genre in master.execute(
                 "SELECT c.ID, g.Name FROM djmdContent c "
@@ -77,8 +77,8 @@ def genre_text(value_json: str | None) -> str | None:
 def field_genres(conn: sqlite3.Connection, stable_ids: Sequence[str]) -> dict[str, tuple[str | None, str | None]]:
     """stable_id -> (user genre typed in the library, imported tag genre) from ``track_fields``."""
     out: dict[str, tuple[str | None, str | None]] = {}
-    for start in range(0, len(stable_ids), _CHUNK):
-        chunk = list(stable_ids[start : start + _CHUNK])
+    for start in range(0, len(stable_ids), SQL_IN_CLAUSE_CHUNK):
+        chunk = list(stable_ids[start : start + SQL_IN_CLAUSE_CHUNK])
         marks = ",".join("?" * len(chunk))
         for sid, value_json, source in conn.execute(
             f"SELECT stable_id, value_json, source FROM track_fields "

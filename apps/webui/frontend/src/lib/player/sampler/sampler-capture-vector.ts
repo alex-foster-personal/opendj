@@ -10,7 +10,8 @@
  *     [if] stems are not 'ready' [then] stems is null [else ⛔️]
  */
 
-import { TRIM_MAX_GAIN, eqDbFromKnob, stemLinearFromKnob } from '$lib/player/constants';
+import { eqDbFromKnob, stemLinearFromKnob } from '$lib/player/constants';
+import { DEFAULT_TRIM_RANGE_DB, trimGainFromKnob, type TrimRangeDb } from '$lib/rb/trim-law';
 import type { SamplerVector } from './sampler-types';
 
 /** A silent gain (knob at 0) is stored as this floor; JSON cannot carry -Infinity. */
@@ -21,6 +22,7 @@ export type StemKnob = { muted: boolean; solo: boolean; gain: number };
 /** The deck mix state a capture reads (trim, EQ, filter, stems, key shift, Master Tempo). */
 export interface DeckMixInput {
 	trimKnob: number;
+	trimRangeDb?: TrimRangeDb;
 	eqKnobs: { low: number; mid: number; high: number };
 	filterKnob: number;
 	/** null unless the deck's stems are ready */
@@ -39,8 +41,8 @@ export function linearToDb(linear: number): number {
 }
 
 /** Trim knob (0..1) to dB through the channel strip's trim law. */
-export function trimDbFromKnob(knob: number): number {
-	return linearToDb(knob * TRIM_MAX_GAIN);
+export function trimDbFromKnob(knob: number, rangeDb: TrimRangeDb = DEFAULT_TRIM_RANGE_DB): number {
+	return linearToDb(trimGainFromKnob(knob, rangeDb));
 }
 
 /** Filter knob (0..1, centre off) to the vector's bipolar -1..1 filter. */
@@ -65,7 +67,7 @@ const _stem = (k: StemKnob) => ({
 /** The SamplerVector a capture stores for a deck's mix state at that moment. */
 export function vectorFromDeckMix(m: DeckMixInput): SamplerVector {
 	return {
-		trim_db: _db(trimDbFromKnob(m.trimKnob)),
+		trim_db: _db(trimDbFromKnob(m.trimKnob, m.trimRangeDb)),
 		eq_db: {
 			low: _db(eqDbFromKnob(m.eqKnobs.low)),
 			mid: _db(eqDbFromKnob(m.eqKnobs.mid)),

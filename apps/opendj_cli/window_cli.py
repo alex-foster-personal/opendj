@@ -2,7 +2,7 @@
 
     opendj window state     print each window's saved geometry, per monitor
     opendj window reset     forget it; the next launch opens at the default size
-    opendj window open|close|focus second-screen
+    opendj window open|close|focus second-screen|oj-skills
                             post a window command on the order bus and
                             confirm the order result
 
@@ -49,7 +49,7 @@ WINDOW_STATE_FILE = "window-state.json"
 WINDOW_LABELS = ("main", "second-screen")
 USAGE = "usage: opendj window state | reset | open|close|focus <label>"
 WINDOW_ACTIONS = ("open", "close", "focus")
-KNOWN_LABELS = ("second-screen",)
+KNOWN_LABELS = ("second-screen", "oj-skills")
 
 
 def window_state_path(lock: Path | None) -> Path:

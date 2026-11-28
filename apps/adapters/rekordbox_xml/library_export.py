@@ -17,8 +17,10 @@ each in COLLECTION, and ROOT holding only that playlist with every entry in orde
 - BPM and key are the values the library shows: ``track_fields`` overridden by the injected
   ``lane_fields`` read model (selected analysis source), resolved per 500-row batch. A failed or
   missing own lane is omitted, never filled back with the rekordbox value.
+- The user's own title, artist, BPM and key (``track_effective``, issue #7880) are exported by
+  default and beat both the imported and the analysed value.
 - A stored BPM of 0 (rekordbox's "not analysed") exports as unknown tempo.
-- ``set`` rows are not exported (rekordbox has no set); their tracks stay in COLLECTION.
+- Saved sets export as ordinary playlists inside Sets; orphaned sets are skipped and counted.
 
 Requirements:
 - ✔︎ ✅ 🎯 Refuses before streaming.
@@ -31,6 +33,8 @@ Requirements:
     [if] an ok own bpm 128 sits beside a track_fields bpm 120 and 120 is written [then ⛔️]
     [if] a failed own lane exports the rekordbox value [then ⛔️]
 - ✔︎ ✅ 🎯 [if] a stored bpm 0.0 aborts the export [then ⛔️]
+- ✔︎ ✅ 🎯 The user's own value is exported (issue #7880).
+    [if] a user bpm 130 sits beside an ok own bpm 128 and 128 is written [then ⛔️]
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from apps.adapters.rekordbox_xml.library_set_export import SetEntries, add_set_playlists
 from apps.adapters.rekordbox_xml.writer import XmlNode, XmlTrack, iter_dj_playlists_xml, path_to_location
 from apps.shared.state.ingest.path_collisions import STREAMING_URI_PREFIXES
 
@@ -88,12 +93,22 @@ _SQL_ITER_PLAYLIST_ENTRIES = (
     + "t.file_path GLOB 'http://*' OR t.file_path GLOB 'https://*'"
     + ") ORDER BY COALESCE(m.order_key, printf('%08d', m.position)), m.position"
 )
+# Issue #7880: export the user's own value by default, through track_effective
+# (user value, then the imported one; ``lane_fields`` owns the analysed layer). Keeping rekordbox's own value
+# instead is a setting that follows separately.
+_EFFECTIVE_FIELD_JOINS = (
+    "LEFT JOIN track_effective ti ON ti.stable_id = t.stable_id AND ti.field_name = 'title' "
+    + "LEFT JOIN track_effective ar ON ar.stable_id = t.stable_id AND ar.field_name = 'artist' "
+    + "LEFT JOIN track_effective bpm ON bpm.stable_id = t.stable_id AND bpm.field_name = 'bpm' "
+    + "LEFT JOIN track_effective k ON k.stable_id = t.stable_id AND k.field_name = 'key' "
+    + "LEFT JOIN track_effective r ON r.stable_id = t.stable_id AND r.field_name = 'rating' "
+)
 _SQL_ITER_EXPORTABLE_TRACKS = (
-    "SELECT t.rowid, t.stable_id, t.file_path, t.title, t.artists_json, t.album, t.duration_ms, "
-    + "bpm.value_json, k.value_json, r.value_json FROM tracks t "
-    + "LEFT JOIN track_fields bpm ON bpm.stable_id = t.stable_id AND bpm.field_name = 'bpm' "
-    + "LEFT JOIN track_fields k ON k.stable_id = t.stable_id AND k.field_name = 'key' "
-    + "LEFT JOIN track_fields r ON r.stable_id = t.stable_id AND r.field_name = 'rating' "
+    "SELECT t.rowid, t.stable_id, t.file_path, COALESCE(json_extract(ti.value_json, '$'), t.title), "
+    + "COALESCE(ar.value_json, t.artists_json), t.album, t.duration_ms, "
+    + "bpm.value_json, k.value_json, r.value_json, "
+    + "bpm.origin, k.origin FROM tracks t "
+    + _EFFECTIVE_FIELD_JOINS
     + "WHERE t.deleted_at IS NULL AND COALESCE(t.file_path, '') <> '' AND NOT ("
     + "t.file_path GLOB 'spotify:*' OR t.file_path GLOB 'tidal:*' OR "
     + "t.file_path GLOB 'http://*' OR t.file_path GLOB 'https://*'"
@@ -118,11 +133,11 @@ _SQL_COUNT_PLAYLIST_SKIPPED = (
     + "WHERE m.playlist_id = ? AND m.deleted_at IS NULL AND t.deleted_at IS NULL"
 )
 _SQL_ITER_PLAYLIST_TRACKS = (
-    "SELECT t.rowid, t.stable_id, t.file_path, t.title, t.artists_json, t.album, t.duration_ms, "
-    + "bpm.value_json, k.value_json, r.value_json FROM tracks t "
-    + "LEFT JOIN track_fields bpm ON bpm.stable_id = t.stable_id AND bpm.field_name = 'bpm' "
-    + "LEFT JOIN track_fields k ON k.stable_id = t.stable_id AND k.field_name = 'key' "
-    + "LEFT JOIN track_fields r ON r.stable_id = t.stable_id AND r.field_name = 'rating' "
+    "SELECT t.rowid, t.stable_id, t.file_path, COALESCE(json_extract(ti.value_json, '$'), t.title), "
+    + "COALESCE(ar.value_json, t.artists_json), t.album, t.duration_ms, "
+    + "bpm.value_json, k.value_json, r.value_json, "
+    + "bpm.origin, k.origin FROM tracks t "
+    + _EFFECTIVE_FIELD_JOINS
     + "WHERE t.deleted_at IS NULL AND COALESCE(t.file_path, '') <> '' AND NOT ("
     + "t.file_path GLOB 'spotify:*' OR t.file_path GLOB 'tidal:*' OR "
     + "t.file_path GLOB 'http://*' OR t.file_path GLOB 'https://*'"
@@ -148,6 +163,8 @@ class LibraryExport:
     skipped_no_location: int
     skipped_streaming: int
     playlist_count: int
+    skipped_orphaned_sets: int
+    set_entries: Mapping[str, SetEntries]
     lane_fields: LaneFieldsResolver
 
     def iter_bytes(self) -> Iterator[bytes]:
@@ -157,7 +174,11 @@ class LibraryExport:
                 track_count=self.track_count,
                 tracks=_iter_tracks(self.conn, self.lane_fields, _SQL_ITER_EXPORTABLE_TRACKS, ()),
                 tree=self.tree,
-                entries_of=lambda key: _iter_entries(self.conn, key),
+                entries_of=lambda key: (
+                    self.set_entries[key].iter_entries(self.conn)
+                    if key in self.set_entries
+                    else _iter_entries(self.conn, key)
+                ),
             )
         finally:
             self.close()
@@ -179,12 +200,24 @@ def plan_library_export(conn: sqlite3.Connection, *, lane_fields: LaneFieldsReso
         skipped = conn.execute(_SQL_COUNT_SKIPPED_NO_LOCATION).fetchone()[0]
         streaming = conn.execute(_SQL_COUNT_STREAMING).fetchone()[0]
         tree, playlist_count = _load_tree(conn)
+        tree, set_entries, orphaned_sets = add_set_playlists(conn, tree, _SQL_ITER_PLAYLIST_ENTRIES)
+        playlist_count += len(set_entries)
     except BaseException:
         if conn.in_transaction:
             conn.rollback()
         conn.close()
         raise
-    return LibraryExport(conn, int(track_count), tree, int(skipped), int(streaming), playlist_count, lane_fields)
+    return LibraryExport(
+        conn,
+        int(track_count),
+        tree,
+        int(skipped),
+        int(streaming),
+        playlist_count,
+        orphaned_sets,
+        set_entries,
+        lane_fields,
+    )
 
 
 @dataclass(frozen=True)
@@ -319,19 +352,64 @@ def _iter_tracks(
 ) -> Iterator[XmlTrack]:
     cursor = conn.execute(sql, params)
     while batch := cursor.fetchmany(_FETCH_BATCH):
-        resolved = lane_fields(conn, [row[1] for row in batch])
+        ids = [row[1] for row in batch]
+        resolved = lane_fields(conn, ids)
+        extra = _extra_fields(conn, ids)
         for row in batch:
-            yield _xml_track(row, resolved.get(row[1], {}))
+            yield _xml_track(row, resolved.get(row[1], {}), extra.get(row[1], {}))
 
 
-_TrackRow = tuple[int, str, str, str | None, str | None, str | None, int | None, str | None, str | None, str | None]
+def _extra_fields(conn: sqlite3.Connection, ids: list[str]) -> dict[str, dict[str, Any]]:
+    marks = ",".join("?" * len(ids))
+    out: dict[str, dict[str, Any]] = {}
+    for sid, field, raw in conn.execute(
+        "SELECT stable_id, field_name, value_json FROM track_effective "
+        f"WHERE stable_id IN ({marks}) AND field_name IN ('genre', 'comments', 'composer', 'label', 'year')",
+        ids,
+    ):
+        out.setdefault(sid, {})[field] = json.loads(raw)
+    return out
 
 
-def _xml_track(row: _TrackRow, lane: Mapping[str, EffectiveField]) -> XmlTrack:
-    rowid, stable_id, file_path, title, artists_json, album, duration_ms, bpm_json, key_json, rating_json = row
+_TrackRow = tuple[
+    int,
+    str,
+    str,
+    str | None,
+    str | None,
+    str | None,
+    int | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+]
+
+
+def _xml_track(
+    row: _TrackRow,
+    lane: Mapping[str, EffectiveField],
+    extra: Mapping[str, Any] | None = None,
+) -> XmlTrack:
+    (
+        rowid,
+        stable_id,
+        file_path,
+        title,
+        artists_json,
+        album,
+        duration_ms,
+        bpm_json,
+        key_json,
+        rating_json,
+        bpm_origin,
+        key_origin,
+    ) = row
+    extra = extra or {}
     try:
-        bpm = _effective(lane, "bpm", _decode(bpm_json))
-        key = _effective(lane, "key", _decode(key_json))
+        bpm = _effective(lane, "bpm", _decode(bpm_json), bpm_origin)
+        key = _effective(lane, "key", _decode(key_json), key_origin)
         return XmlTrack(
             track_id=int(rowid),
             location=path_to_location(file_path),
@@ -342,6 +420,11 @@ def _xml_track(row: _TrackRow, lane: Mapping[str, EffectiveField]) -> XmlTrack:
             bpm=_bpm(bpm),
             tonality=_key(key),
             rating_stars=_rating(_decode(rating_json)),
+            genre=extra.get("genre"),
+            comments=extra.get("comments"),
+            composer=extra.get("composer"),
+            label=extra.get("label"),
+            year=extra.get("year"),
         )
     except ValueError as exc:
         raise ValueError(f"track {stable_id}: {exc}") from exc
@@ -360,9 +443,10 @@ def _decode(raw: str | None) -> Any:
     return None if raw is None else json.loads(raw)
 
 
-def _effective(lane: Mapping[str, EffectiveField], name: str, stored: Any) -> Any:
-    """Mirror ``sqlite_backend._fetch_fields``: a resolved lane field replaces the stored one."""
-    if name not in lane:
+def _effective(lane: Mapping[str, EffectiveField], name: str, stored: Any, origin: str | None) -> Any:
+    """Mirror ``sqlite_backend._fetch_fields``: a resolved lane field replaces the stored one,
+    and the user's own value (issue #7880) replaces both."""
+    if origin == "user" or name not in lane:
         return stored
     field = lane[name]
     return field.value if field.status == "ok" else None

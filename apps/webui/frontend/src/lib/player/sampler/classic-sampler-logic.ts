@@ -1,6 +1,6 @@
 /**
  * Classic sampler unit core (issue #9987, rekordbox parity): four banks of sixteen slots, pure.
- * (private path) section 2: one sampler engine, two surfaces. This module holds no audio;
+ * private-path-redacted section 2: one sampler engine, two surfaces. This module holds no audio;
  * a trigger becomes a SamplerSlot that the edge sampler's engine (voices 5..8, master bus)
  * plays through the same seam the edge panel uses, so there is never a second engine.
  *

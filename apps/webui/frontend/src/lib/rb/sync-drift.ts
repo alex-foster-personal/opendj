@@ -51,7 +51,8 @@ export interface SyncDeckView {
 export interface SyncDriftMeasure {
 	/** Signed beat-phase error, wall-clock ms; positive = follower ahead. */
 	driftMs: number;
-	/** The same error in master beats, in [-0.5, 0.5). */
+	/** The same error in master beats, wrapped to the lock's own interval:
+	 * [-0.5, 0.5) at 1:1, [-0.25, 0.25) for a double-tempo follower. */
 	driftBeats: number;
 	/** Whole beats the follower's bar sits off the master's, in -1..2; null
 	 * when bar numbers are not comparable (folded tempo or untrusted bars). */
@@ -105,7 +106,10 @@ export function measureSyncDrift(
 	const mi = Math.floor(m);
 	const beatWallMs = ((master.beats[mi + 1].t - master.beats[mi].t) / master.tempo) * 1000;
 	const diff = f / normalization - m;
-	const driftBeats = diff - Math.round(diff);
+	// Wrap to the lock's own interval, as phase-lock.ts does: a double-tempo
+	// follower locked on an odd master beat is in phase, not half a beat off.
+	const unit = Math.min(1, 1 / normalization);
+	const driftBeats = diff - unit * Math.round(diff / unit);
 	const masterBarPhase = _barPhase(master.beats, m);
 	const followerBarPhase = _barPhase(follower.beats, f);
 	const barSlipBeats =

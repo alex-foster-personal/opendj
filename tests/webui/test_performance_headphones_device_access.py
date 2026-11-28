@@ -42,3 +42,40 @@ def test_get_returns_the_device_list_and_why_it_is_short() -> None:
         assert body["device_access"] == headphones["device_access"]
 
     asyncio.run(run())
+
+
+def test_routing_refusal_is_structured_and_defaults_to_null() -> None:
+    async def run() -> None:
+        refusal = {
+            "bus": "cue",
+            "device_id": "room",
+            "message": "MAIN and CUE are the same output (Room); pick another CUE device.",
+            "code": "invalid",
+        }
+        headphones = {**_DEFAULT_HEADPHONES, "routing_refusal": refusal}
+        async with AsyncClient(
+            transport=ASGITransport(app=_app()), base_url="http://test"
+        ) as client:
+            await _open_page(client, headphones=headphones)
+            got = await client.get("/api/v1/performance/headphones")
+        assert got.status_code == 200
+        assert got.json()["routing_refusal"] == refusal
+
+        app = _app()
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            # An older snapshot omits the field; the read model normalizes it.
+            await _open_page(client, headphones=_DEFAULT_HEADPHONES)
+            omitted = await client.get("/api/v1/performance/headphones")
+            assert omitted.status_code == 200
+            assert omitted.json()["routing_refusal"] is None
+            await _open_page(client, headphones={**_DEFAULT_HEADPHONES, "routing_refusal": refusal})
+            refused = await client.get("/api/v1/performance/headphones")
+            assert refused.json()["routing_refusal"] == refusal
+            await _open_page(client, headphones={**_DEFAULT_HEADPHONES, "routing_refusal": None})
+            cleared = await client.get("/api/v1/performance/headphones")
+        assert cleared.status_code == 200
+        assert cleared.json()["routing_refusal"] is None
+
+    asyncio.run(run())

@@ -48,11 +48,12 @@ from __future__ import annotations
 import functools
 import json
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from apps.shared.program_path import require_on_path
 
 LINEAGE_CONFIG_PATH: Path = Path(__file__).with_name("build_lineage.json")
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
@@ -147,10 +148,7 @@ def lineage_color(config: LineageConfig, shares: dict[str, float]) -> tuple[str,
 # ----- git ------------------------------------------------------------------
 @functools.cache
 def _git_executable() -> str:
-    git = shutil.which("git")
-    if git is None:
-        raise LineageError("git is not on PATH, so lineage cannot be stated")
-    return git
+    return require_on_path("git", LineageError, "git is not on PATH, so lineage cannot be stated")
 
 
 def _git(repo_root: Path, *args: str) -> str:
@@ -167,7 +165,10 @@ def _count(repo_root: Path, *revs: str) -> int:
 def _resolve(repo_root: Path, ref: str) -> str | None:
     result = subprocess.run(
         [_git_executable(), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
-        cwd=repo_root, capture_output=True, text=True, check=False,
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     return result.stdout.strip() if result.returncode == 0 else None
 

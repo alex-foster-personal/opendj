@@ -20,6 +20,7 @@ from pathlib import Path
 
 from apps.adapters.rekordbox import config as rb_config
 from apps.shared.state import db as state_db
+from apps.shared.state.user_values import user_values_for
 
 from . import findings, groups, library_tags
 
@@ -30,6 +31,7 @@ class RowGenres:
     by_track: dict[str, list[findings.Finding]] = field(default_factory=dict)
     #: GENRE-08: stable_id -> the genre typed in the Library on any copy of the track.
     typed: dict[str, str] = field(default_factory=dict)
+    overrides: dict[str, str] = field(default_factory=dict)
 
     @property
     def shows_library_tag(self) -> bool:
@@ -37,6 +39,8 @@ class RowGenres:
 
     def chosen(self, stable_id: str, *, user_genre: str | None, library_genre: str | None) -> findings.Chosen | None:
         """The one genre the row shows. A genre typed on a duplicate counts as typed here."""
+        if stable_id in self.overrides:
+            return findings.Chosen(self.overrides[stable_id], "user", 1.0)
         return findings.choose(
             self.by_track.get(stable_id, ()),
             self.precedence,
@@ -49,15 +53,16 @@ def read_for_rows(conn: sqlite3.Connection, stable_ids: Sequence[str]) -> RowGen
     """Read the row projection from an existing SQLite snapshot."""
     if not stable_ids:
         return RowGenres()
+    overrides = {sid: values["genre"] for sid, values in user_values_for(conn, stable_ids).items() if "genre" in values}
     grp = groups.load(conn)
     typed = groups.user_genres(conn, grp, stable_ids)
     if not findings.has_schema(conn):
-        return RowGenres(typed=typed)
+        return RowGenres(typed=typed, overrides=overrides)
     cfg = findings.read_config(conn)
     stored = [p for p in cfg.precedence if p not in findings.VIRTUAL_PROVIDERS]
     by_track = groups.findings_for(conn, grp, stable_ids, providers=stored) if stored else {}
     ok = {sid: [f for f in rows if f.status == findings.STATUS_OK] for sid, rows in by_track.items()}
-    return RowGenres(cfg.precedence, {sid: rows for sid, rows in ok.items() if rows}, typed)
+    return RowGenres(cfg.precedence, {sid: rows for sid, rows in ok.items() if rows}, typed, overrides)
 
 
 def load_for_rows(state_db_path: Path, stable_ids: Sequence[str]) -> RowGenres:

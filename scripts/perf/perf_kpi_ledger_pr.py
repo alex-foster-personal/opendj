@@ -34,11 +34,11 @@ from scripts.perf.perf_kpi_ledger_local import (
     outbox_dir_for,
 )
 
-REPOSITORY = "private_owner/music-dj-tools"
+REPOSITORY = "maintainer/music-dj-tools"
 
 
 def _ledger_entries_at_ref(repo_root: Path, ref: str) -> list:
-    """``docs/perf/kpi-ledger.json``'s entries at ``ref``, or ``[]`` if the
+    """``private-path-redacted``'s entries at ``ref``, or ``[]`` if the
     path genuinely doesn't exist there.
 
     The ``f"{ref}:docs/perf/kpi-ledger.json"`` argument IS a Python
@@ -163,7 +163,7 @@ def _parse_pr_list_result(stdout: str) -> bool:
     #3827, P1/BLOCKING, review comment 4106092917) so the interesting part
     -- parsing GitHub's real response shape -- has its own direct test
     against REAL captured `gh pr list` output
-    (``tests/fixtures/github/perf_kpi_pr_list_exchanges.json``), with no
+    (``private-path-redacted``), with no
     subprocess, no monkeypatch, and nothing simulated: this function never
     touches a process at all.
 
@@ -397,7 +397,7 @@ def _update_ledger_pr_publish(repo_root: Path, worktree_dir: Path, candidate_ent
         # reviving whatever main looked like when the branch was cut.
         # `-X ours` on conflicts because this branch, by construction,
         # never carries a change to any file this bot did not itself
-        # commit -- docs/perf/kpi-ledger.json is the only file it ever
+        # commit -- private-path-redacted is the only file it ever
         # touches, and that file's real reconciliation is done explicitly
         # below via `_new_entries_since`, not left to git's text merge.
         # A no-op ("Already up to date") whenever the worktree was already
@@ -444,7 +444,7 @@ def _update_ledger_pr_publish(repo_root: Path, worktree_dir: Path, candidate_ent
             if main_only_entries:
                 append_entries(dest, main_only_entries)
                 subprocess.run(
-                    ["git", "add", "docs/perf/kpi-ledger.json"], check=True, cwd=worktree_dir
+                    ["git", "add", "private-path-redacted"], check=True, cwd=worktree_dir
                 )
                 subprocess.run(
                     [
@@ -460,7 +460,7 @@ def _update_ledger_pr_publish(repo_root: Path, worktree_dir: Path, candidate_ent
             if new_entries:
                 append_entries(dest, new_entries)
                 subprocess.run(
-                    ["git", "add", "docs/perf/kpi-ledger.json"], check=True, cwd=worktree_dir
+                    ["git", "add", "private-path-redacted"], check=True, cwd=worktree_dir
                 )
                 subprocess.run(
                     [

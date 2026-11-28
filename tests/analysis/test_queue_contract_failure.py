@@ -9,6 +9,7 @@ the lane for the session, so 900 tracks never got a BPM or key.
 
 -Claude
 """
+
 from __future__ import annotations
 
 from concurrent.futures import Future
@@ -18,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from apps.analysis import admission, queue_runner, queue_store
+from apps.analysis import admission, queue_store
 from apps.analysis import queue as queue_api
 from apps.analysis.lanes import LaneContractError, LaneResult
 from apps.analysis.queue_runner import RunSummary, _RunContext, _settle_one, run_batch
@@ -59,7 +60,10 @@ def _future_with(stable_id: str, *, last_beat_t: float) -> Future:
     payload = _beatgrid_payload()
     payload["beats"][-1]["t"] = last_beat_t  # type: ignore[index]
     record = _base_record(
-        stable_id, BeatgridProbeV1.name, BeatgridProbeV1.version, "beatgrid",
+        stable_id,
+        BeatgridProbeV1.name,
+        BeatgridProbeV1.version,
+        "beatgrid",
         LaneResult(status="ok", confidence=0.9, payload=payload),
     )
     fut: Future = Future()
@@ -104,9 +108,7 @@ def test_a_valid_record_still_commits_done(tmp_path: Path) -> None:
     conn.close()
 
 
-def test_an_unexpected_crash_returns_claimed_items_to_pending(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_unexpected_crash_returns_claimed_items_to_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     conn = open_conn(tmp_path / "state.db")
     batch = queue_api.enqueue(conn, [_candidate("a", tmp_path), _candidate("b", tmp_path)])
 
@@ -114,7 +116,9 @@ def test_an_unexpected_crash_returns_claimed_items_to_pending(
         queue_store.claim_next(ctx.conn, ctx.batch_id, runner_id=ctx.runner_id)
         raise RuntimeError("runner bug")
 
-    monkeypatch.setattr(queue_runner, "_pump_pool", boom)
+    from apps.analysis import queue_runner_pool
+
+    monkeypatch.setattr(queue_runner_pool, "_pump_pool", boom)
     with pytest.raises(RuntimeError, match="runner bug"):
         run_batch(conn, batch.batch_id, backend_cls=BeatgridProbeV1)
 
@@ -149,9 +153,7 @@ def test_a_malformed_stored_record_fails_that_track_and_keeps_the_batch(tmp_path
     assert "StoredRecordError" in (rows[item.stable_id].reason or "")
     other = "b" if item.stable_id == "a" else "a"
     assert rows[other].state == queue_store.ITEM_PENDING, "the sibling claim must be untouched"
-    stored = conn.execute(
-        "SELECT record_json FROM analysis WHERE stable_id = ?", (item.stable_id,)
-    ).fetchone()[0]
+    stored = conn.execute("SELECT record_json FROM analysis WHERE stable_id = ?", (item.stable_id,)).fetchone()[0]
     assert stored == '{"lanes": []}', "the malformed row must not be overwritten"
     conn.close()
 
@@ -252,9 +254,7 @@ def test_upsert_ok_beatgrid_without_beats_leaves_seeded_row(tmp_path: Path) -> N
     upsert_record(good, db_path=db, cascade=False, publish_live_event=False)
     conn = open_conn(db)
     try:
-        seeded = conn.execute(
-            "SELECT record_json FROM analysis WHERE stable_id = ?", ("t1",)
-        ).fetchone()[0]
+        seeded = conn.execute("SELECT record_json FROM analysis WHERE stable_id = ?", ("t1",)).fetchone()[0]
     finally:
         conn.close()
     bad = _non_own_beatgrid_record("t1", {"bpm": 129.0, "static_grid_untrusted": False})
@@ -262,12 +262,7 @@ def test_upsert_ok_beatgrid_without_beats_leaves_seeded_row(tmp_path: Path) -> N
         upsert_record(bad, db_path=db, cascade=False, publish_live_event=False)
     conn = open_conn(db)
     try:
-        assert (
-            conn.execute(
-                "SELECT record_json FROM analysis WHERE stable_id = ?", ("t1",)
-            ).fetchone()[0]
-            == seeded
-        )
+        assert conn.execute("SELECT record_json FROM analysis WHERE stable_id = ?", ("t1",)).fetchone()[0] == seeded
     finally:
         conn.close()
 

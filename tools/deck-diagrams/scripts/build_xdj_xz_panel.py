@@ -1,6 +1,6 @@
 """Build tools/deck-diagrams/devices/xdj-xz/panel.json and panel.reference.json (practice replica).
 
-Panel layout format v1 ((private path)): one entry per
+Panel layout format v1 (private-path-redacted): one entry per
 physical control on the XDJ-XZ top panel that the vendor MIDI list gives a wire, with its rectangle
 in millimetres (origin top-left, panel = the published width x depth), a label, hover text and the
 wire identity (channel, note|cc, number) the unit sends. The two physical decks carry deck 1 (left)

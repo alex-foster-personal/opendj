@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 530014,
+  "measured_with_pr": 532783,
+  "sha": "cb7ceb94ea",
+  "date": "Fri 20 Nov 2026",
+  "reason": "branch af--player-seamless-handover grows the performance surface; measured +2769 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

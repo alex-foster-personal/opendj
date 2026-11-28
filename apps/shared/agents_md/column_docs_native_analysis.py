@@ -7,7 +7,7 @@ so callers still read one map.
 
 Schema authority: ``apps/analysis/store.py`` (``_ANALYSIS_TABLES_SQL``),
 mirrored into the consolidated engine schema's ``native_analysis_v1`` domain.
-Design: ``(private path)`` section 3.
+Design: ``private-path-redacted`` section 3.
 
 -Claude
 """

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 460938,
+  "measured_with_pr": 461312,
+  "sha": "2429455ad3",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16072 (issue #9768) adds the Auto Cue level Settings row, its apply case, the deck_autocue_level pref and hydrate, and the level scan on load: CI measured +374 B gzip on the library surface at head 2429455ad3 (run 44269366934, the frontend job's budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

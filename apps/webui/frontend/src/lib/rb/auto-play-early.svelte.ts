@@ -18,12 +18,14 @@
  *   [if] the plan fails or is cancelled [then] phase is fallback, the reason names it, and the cued track is kept
  *   [if] the follower is replaced while it prepares [then] nothing is armed, and the phase is fallback
  */
+import { noteAutoPlayFallback } from '$lib/rb/autoplay-fallback-log';
 import { rustCommandUnsupported } from '$lib/audio-engine/rust-mode.svelte';
 import { deckStates } from '$lib/rb/audio-engine.svelte';
-import { getAutoPlayPlaylist } from '$lib/rb/auto-play';
+import { autoPlayEnforcesOrder, getAutoPlayPlaylist } from '$lib/rb/auto-play';
 import {
 	armAutoPlayNext,
 	autoPlayNextState,
+	autoPlayNextWishBody,
 	cancelAutoPlayNext,
 	holdAutoPlayNextPrepare,
 	recentAutoPlayStyles,
@@ -112,6 +114,8 @@ export interface EarlyPoll {
 	pick: (taken: ReadonlySet<string>) => string | null;
 	/** A decided track is spoken for: it goes in AutoPlay's claimed and played sets. */
 	claim: (source: string, track: string) => void;
+	/** A failed or dropped decision gives its track back, unless it is cued on the follower. */
+	release: (track: string) => void;
 	/** AUTOPLAY-HEARD: the key shift `track` loads with to fit the master's heard key (0: none). */
 	keyShiftFor: (track: string) => number;
 	stillArmed: () => boolean;
@@ -125,6 +129,28 @@ let _loading = false;
 let _token = 0;
 /** True only while this decision is the caller that armed AutoPlay Next. */
 let _ownsArm = false;
+/** The track this decision claimed, and the deck it was meant for. */
+let _claim: { track: string; deck: DeckId; release: (track: string) => void } | null = null;
+/** Decide now waits for the poll it forced: it settles when a decision starts or cannot. */
+let _forceWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null;
+/** A forced decision that no poll takes within this is refused, never left to hang. */
+const DECIDE_NOW_WAIT_MS = 2_000;
+
+/** Give a claimed track back to the feed unless it sits on its deck (then the old handoff plays it). */
+function _releaseClaimUnlessCued(): void {
+	const claim = _claim;
+	_claim = null;
+	if (claim !== null && deckStates[claim.deck].stable_id !== claim.track)
+		claim.release(claim.track);
+}
+
+function _settleForce(failure: string | null): void {
+	const waiter = _forceWaiter;
+	_forceWaiter = null;
+	if (waiter === null) return;
+	if (failure === null) waiter.resolve();
+	else waiter.reject(new Error(`auto_play_decide_now: nothing was decided: ${failure}`));
+}
 
 export function autoPlayDecisionLoading(): boolean {
 	return _loading;
@@ -137,11 +163,13 @@ function _replace(next: Partial<AutoPlayDecision>): void {
 function _endWithFallback(reason: string, token?: number): void {
 	if (token !== undefined && token !== _token) return;
 	_ownsArm = false;
+	_releaseClaimUnlessCued();
 	console.info(
 		`[autoplay] no planned handoff for ${autoPlayDecision.source?.slice(0, 12)}: ${reason}`
 	);
 	_replace({ phase: 'fallback', reason });
 	_running = null;
+	noteAutoPlayFallback('plain_blend', reason);
 }
 
 function _stale(token: number, poll: EarlyPoll): string | null {
@@ -211,6 +239,7 @@ async function _awaitPrepare(
 			out_deck: source.deck,
 			in_deck: deck,
 			intent: autoPlayNextState.intent,
+			...autoPlayNextWishBody(),
 			from_ms: fromMs
 		};
 		const status = await requestPrepareStatus(request).catch((error: unknown) => {
@@ -237,6 +266,7 @@ async function _run(
 		shortlist,
 		in_key_shifts: Object.fromEntries(shortlist.map((track) => [track, poll.keyShiftFor(track)])),
 		intent: autoPlayNextState.intent,
+		...autoPlayNextWishBody(),
 		recent_styles: recentAutoPlayStyles(),
 		earliest_ms: earliestWindowMs(source.position_ms, targetMs),
 		target_ms: targetMs
@@ -245,6 +275,7 @@ async function _run(
 	if (staleAfterAsk !== null) return _endWithFallback(staleAfterAsk, token);
 	if (answer.track === null) return _endWithFallback(answer.reason, token);
 	poll.claim(source.stable_id, answer.track);
+	_claim = { track: answer.track, deck: follower, release: poll.release };
 	_replace({
 		phase: 'cueing',
 		track: answer.track,
@@ -326,17 +357,23 @@ function _start(poll: EarlyPoll, dueMs: number): void {
 	if (rustCommandUnsupported('auto_play_next_arm')) {
 		_replace({ source: source.stable_id });
 		_endWithFallback('the Rust engine mode does not run planned transitions yet');
+		_force = false;
+		_settleForce('the Rust engine mode does not run planned transitions yet');
 		return;
 	}
 	if (poll.follower === null) {
 		_replace({ source: source.stable_id, reason: 'no free deck for the next track yet' });
 		_retryAtMs = performance.now() + RETRY_MS;
+		_force = false;
+		_settleForce('no free deck for the next track yet');
 		return;
 	}
-	const shortlist = buildShortlist(poll.pick, uiPrefs.auto_play_enforce_order ? 1 : SHORTLIST_SIZE);
+	const shortlist = buildShortlist(poll.pick, autoPlayEnforcesOrder(uiPrefs) ? 1 : SHORTLIST_SIZE);
 	if (shortlist.length === 0) {
 		_replace({ source: source.stable_id, reason: 'no playable next track in the feed yet' });
 		_retryAtMs = performance.now() + RETRY_MS;
+		_force = false;
+		_settleForce('no playable next track in the feed yet');
 		return;
 	}
 	const follower = poll.follower;
@@ -354,6 +391,7 @@ function _start(poll: EarlyPoll, dueMs: number): void {
 		decided_at_ms: Math.round(source.position_ms),
 		in_deck: follower
 	});
+	_settleForce(null);
 	void _run(poll, shortlist, follower, targetMs, token)
 		.catch((error: unknown) => {
 			if (token === _token)
@@ -378,6 +416,7 @@ export function syncAutoPlayDecision(): void {
 	const { ended } = autoPlayNextState;
 	if (ended === 'done') {
 		_ownsArm = false;
+		_claim = null;
 		_replace({ phase: 'done' });
 		_running = null;
 		return;
@@ -443,8 +482,21 @@ export async function decideAutoPlayNow(): Promise<void> {
 	if (autoPlayDecision.phase === 'running')
 		throw new Error('auto_play_decide_now: a planned transition is running');
 	await cancelAutoPlayDecision();
+	_settleForce('replaced by a newer Decide now');
 	_force = true;
 	_retryAtMs = 0;
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			_force = false;
+			_settleForce(
+				`no AutoPlay poll took it within ${DECIDE_NOW_WAIT_MS} ms (${autoPlayDecision.reason ?? 'is the master playing?'})`
+			);
+		}, DECIDE_NOW_WAIT_MS);
+		_forceWaiter = {
+			resolve: () => (clearTimeout(timer), resolve()),
+			reject: (error) => (clearTimeout(timer), reject(error))
+		};
+	});
 }
 
 /** Drop the decision: a plan that has not started is aborted, one that is running plays out. */
@@ -452,6 +504,7 @@ export async function cancelAutoPlayDecision(): Promise<void> {
 	_token += 1;
 	_running = null;
 	_loading = false;
+	_releaseClaimUnlessCued();
 	holdAutoPlayNextPrepare(false);
 	const { phase } = autoPlayDecision;
 	if (phase === 'running') return;

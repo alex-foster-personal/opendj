@@ -14,6 +14,8 @@ STARTED a download as a side effect and reported a failed fetch forever.
   progress, and the manifest envelope carries the same progress.
 * [if] a fetch failed [then] the state is ``error`` with the code and message,
   and ``POST .../stems/hydrate`` clears it and tries again.
+* [if] the state is read in any situation, once or many times [then] nothing
+  is enqueued, retried or cleared.
 """
 from __future__ import annotations
 
@@ -27,7 +29,8 @@ import sys
 import tempfile
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +45,7 @@ from apps.cloud.stem_index import load_cached_index, save_cached_index
 from apps.cloud.stem_source import DirectR2Source, HubPresignedSource
 from apps.cloud.stem_upload_queue import exclusive_file_lock
 from apps.stems.artifacts import StemArtifactError, load_stem_bundle
+from apps.webui.server.routes import stems_files, stems_hydration, stems_prefetch
 from apps.webui.server.routes.stems import router
 from tests.cloudsync.conftest import InMemoryAssetS3
 from tests.webui.test_stems_hydration import (  # noqa: F401 - fixture import
@@ -62,6 +66,74 @@ def _write_local_bundle(stems_dir: Path, stable_id: str) -> None:
     (bundle / "manifest.json").write_bytes(_manifest_bytes(stable_id))
     for part in ("vocals", "drums", "bass", "other"):
         (bundle / f"{part}.wav").write_bytes(_wav_bytes())
+
+
+# ----- read-only proof: what a state read must leave untouched
+
+READS = 5
+
+
+@dataclass(frozen=True)
+class _HydrationWork:
+    inflight: frozenset[str]
+    file_totals: dict[str, int]
+    errors: dict[str, Any]
+
+
+def _hydration_work() -> _HydrationWork:
+    with stems_module._INFLIGHT_LOCK:
+        return _HydrationWork(
+            frozenset(stems_module._INFLIGHT),
+            dict(stems_module._INFLIGHT_FILE_TOTALS),
+            dict(stems_module._LAST_HYDRATE_ERROR),
+        )
+
+
+@dataclass
+class _EnqueueSpy:
+    enqueues: list[str]
+    submits: list[Any]
+
+
+def _spy_on_enqueue(monkeypatch: pytest.MonkeyPatch) -> _EnqueueSpy:
+    """Record every enqueue and executor submit; the real functions still run."""
+    spy = _EnqueueSpy(enqueues=[], submits=[])
+    real_enqueue = stems_hydration._enqueue_hydration
+
+    def _recording_enqueue(stable_id: str, *args: Any, **kwargs: Any) -> Future | None:
+        spy.enqueues.append(stable_id)
+        return real_enqueue(stable_id, *args, **kwargs)
+
+    for module in (stems_module, stems_files, stems_prefetch, stems_hydration):
+        monkeypatch.setattr(module, "_enqueue_hydration", _recording_enqueue, raising=True)
+    executor = stems_hydration._HYDRATE_EXECUTOR
+    real_submit = executor.submit
+
+    def _recording_submit(fn: Any, *args: Any, **kwargs: Any) -> Future:
+        spy.submits.append(fn)
+        return real_submit(fn, *args, **kwargs)
+
+    monkeypatch.setattr(executor, "submit", _recording_submit)
+    return spy
+
+
+def _tree(root: Path) -> set[str]:
+    if not root.exists():
+        return set()
+    return {str(p.relative_to(root)) for p in root.rglob("*")}
+
+
+def _read_states(client: TestClient, stable_id: str, reads: int = READS) -> list[dict]:
+    return [client.get(f"/api/v1/tracks/{stable_id}/stems/state").json() for _ in range(reads)]
+
+
+def _assert_read_only(
+    spy: _EnqueueSpy, before: _HydrationWork, stems_dir: Path, tree_before: set[str]
+) -> None:
+    assert spy.enqueues == [], f"a state read enqueued hydration: {spy.enqueues}"
+    assert spy.submits == [], f"a state read submitted hydration work: {spy.submits}"
+    assert _hydration_work() == before, "a state read changed the hydration registries"
+    assert _tree(stems_dir) == tree_before, "a state read wrote under the stems dir"
 
 
 @pytest.mark.requirement("STEM-44")
@@ -1364,6 +1436,28 @@ def test_hydrate_on_an_invalid_bundle_with_no_cloud_copy_names_the_bundle(tmp_pa
     assert resp.json()["detail"]["code"] == "STEM_ARTIFACT_INVALID"
 
 
+@pytest.mark.requirement("STEM-46")
+def test_hydrate_on_a_corrupt_bundle_with_unarmed_hydration_is_artifact_invalid(
+    tmp_path: Path,
+):
+    """[if] corrupt local bundle cannot enqueue hydration [then] 422 artifact invalid, [else stop]."""
+    stems_dir = tmp_path / "stems"
+    data_dir = tmp_path / "data"
+    cfg = _cfg()
+    s3 = InMemoryAssetS3()
+    save_cached_index(data_dir, {SID: _seed_bundle(s3, cfg, SID)})
+    _write_local_bundle(stems_dir, SID)
+    (stems_dir / SID / "vocals.wav").write_bytes(b"not a wav")
+    with _client(stems_dir, data_dir=data_dir) as client:
+        resp = client.post(f"/api/v1/tracks/{SID}/stems/hydrate")
+        after = client.get(f"/api/v1/tracks/{SID}/stems/state").json()
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["code"] == "STEM_ARTIFACT_INVALID"
+    assert SID not in stems_module._INFLIGHT
+    assert after["state"] == "error"
+    assert after["error_code"] == "STEM_ARTIFACT_INVALID"
+
+
 @pytest.mark.requirement("STEM-45")
 def test_unarmed_state_is_none_only_when_the_cached_index_lacks_the_track(tmp_path: Path):
     """[if] arming failed and the cached index lacks it [then] none; no cache, error, [else stop]."""
@@ -1615,6 +1709,28 @@ def test_a_corrupt_index_during_a_fetch_is_a_named_error_not_missing_progress(
 
 
 @pytest.mark.requirement("STEM-46")
+def test_hydrate_on_a_corrupt_bundle_with_a_corrupt_index_raises_index_corrupt(
+    tmp_path: Path,
+):
+    """[if] hydrate retry hits a corrupt index [then] POST answers index corrupt, [else stop]."""
+    stems_dir = tmp_path / "stems"
+    data_dir = tmp_path / "data"
+    cfg = _cfg()
+    s3 = InMemoryAssetS3()
+    save_cached_index(data_dir, {SID: _seed_bundle(s3, cfg, SID)})
+    _write_local_bundle(stems_dir, SID)
+    (stems_dir / SID / "vocals.wav").write_bytes(b"not a wav")
+    stems_module.stem_index.local_index_cache_path(data_dir).write_text(
+        "not json at all", encoding="utf-8", newline="\n"
+    )
+    with _client(stems_dir, data_dir=data_dir, hydration_cfg=cfg, hydration_s3=s3) as client:
+        resp = client.post(f"/api/v1/tracks/{SID}/stems/hydrate")
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["detail"]["code"] == "STEM_INDEX_CORRUPT"
+    assert resp.json()["detail"]["code"] != "STEM_ARTIFACT_INVALID"
+
+
+@pytest.mark.requirement("STEM-46")
 def test_a_new_owner_is_not_read_as_finished_by_a_stale_tombstone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1672,3 +1788,122 @@ def test_a_missing_part_of_a_local_bundle_is_a_404_and_never_hydrates(tmp_path: 
     assert missing.json()["detail"]["code"] == "STEM_PART_NOT_FOUND"
     assert SID not in stems_module._INFLIGHT
     assert present.status_code == 200, present.text
+
+
+@pytest.mark.requirement("STEM-44")
+def test_cloud_only_state_read_enqueues_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """[if] an indexed cloud-only bundle is queried [then] cloud on every read, nothing enqueued, [else stop]."""
+    stems_dir = tmp_path / "stems"
+    data_dir = tmp_path / "data"
+    cfg = _cfg()
+    s3 = InMemoryAssetS3()
+    save_cached_index(data_dir, {SID: _seed_bundle(s3, cfg, SID)})
+    spy = _spy_on_enqueue(monkeypatch)
+    with _client(stems_dir, data_dir=data_dir, hydration_cfg=cfg, hydration_s3=s3) as client:
+        before, tree_before = _hydration_work(), _tree(stems_dir)
+        bodies = _read_states(client, SID)
+        _assert_read_only(spy, before, stems_dir, tree_before)
+        assert SID not in stems_module._INFLIGHT
+
+        # Control: the manifest GET does enqueue, so the spy is live.
+        client.get(f"/api/v1/tracks/{SID}/stems")
+        assert spy.enqueues == [SID], "control: the manifest GET never reached the spy"
+        assert spy.submits, "control: the manifest GET never reached the executor"
+        stems_module._INFLIGHT[SID].result(timeout=20)
+
+    assert [b["state"] for b in bodies] == ["cloud"] * READS, bodies
+
+
+@pytest.mark.requirement("STEM-44")
+def test_missing_bundle_state_read_enqueues_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """[if] a missing bundle is queried, armed or not [then] none, nothing enqueued or written, [else stop]."""
+    stems_dir = tmp_path / "stems"
+    data_dir = tmp_path / "data"
+    cfg = _cfg()
+    s3 = InMemoryAssetS3()
+    save_cached_index(data_dir, {})
+    spy = _spy_on_enqueue(monkeypatch)
+    before, tree_before = _hydration_work(), _tree(stems_dir)
+    with _client(stems_dir, data_dir=data_dir, hydration_cfg=cfg, hydration_s3=s3) as client:
+        armed = _read_states(client, "truly-nowhere")
+    with _client(stems_dir, data_dir=data_dir) as client:
+        unarmed = _read_states(client, "truly-nowhere")
+
+    _assert_read_only(spy, before, stems_dir, tree_before)
+    assert [(b["state"], b["hydration_armed"]) for b in armed] == [("none", True)] * READS, armed
+    assert [(b["state"], b["hydration_armed"]) for b in unarmed] == [("none", False)] * READS, unarmed
+
+
+@pytest.mark.requirement("STEM-44")
+def test_prior_failure_state_read_neither_retries_nor_clears_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """[if] a prior hydration failure is queried [then] error each read, kept, not retried, [else stop]."""
+    stems_dir = tmp_path / "stems"
+    data_dir = tmp_path / "data"
+    cfg = _cfg()
+    s3 = InMemoryAssetS3()
+    save_cached_index(data_dir, {SID: _seed_bundle(s3, cfg, SID), "capped": _seed_bundle(s3, cfg, "capped")})
+    stems_module._remember_hydrate_error(SID, "STEM_BUNDLE_HYDRATION_FAILED", "seeded failure")
+    cap = stems_module._HydrateError("STEM_MONTHLY_CAP_REACHED", "seeded cap", expires_at=time.time() + 3600)
+    with stems_module._INFLIGHT_LOCK:
+        stems_module._LAST_HYDRATE_ERROR["capped"] = cap
+        seeded = stems_module._LAST_HYDRATE_ERROR[SID]
+    spy = _spy_on_enqueue(monkeypatch)
+    with _client(stems_dir, data_dir=data_dir, hydration_cfg=cfg, hydration_s3=s3) as client:
+        before, tree_before = _hydration_work(), _tree(stems_dir)
+        failed = _read_states(client, SID)
+        capped = _read_states(client, "capped")
+        _assert_read_only(spy, before, stems_dir, tree_before)
+        assert stems_module._LAST_HYDRATE_ERROR[SID] is seeded, "the recorded failure was replaced"
+        assert stems_module._LAST_HYDRATE_ERROR["capped"] is cap, "the unexpired refusal was cleared"
+
+        # Control: POST hydrate does clear and retry, so the spy is live.
+        retried = client.post(f"/api/v1/tracks/{SID}/stems/hydrate")
+        assert retried.status_code == 200, retried.text
+        assert spy.enqueues == [SID], "control: POST hydrate never reached the spy"
+        stems_module._INFLIGHT[SID].result(timeout=20)
+        assert stems_module._LAST_HYDRATE_ERROR.get(SID) is not seeded, "control: hydrate kept the error"
+
+    assert [(b["state"], b["error_code"], b["message"]) for b in failed] == [
+        ("error", "STEM_BUNDLE_HYDRATION_FAILED", "seeded failure")
+    ] * READS, failed
+    assert all(b == capped[0] for b in capped), capped
+    assert capped[0]["error_code"] == "STEM_MONTHLY_CAP_REACHED", capped[0]
+
+
+def _seed_state(seed: str, stems_dir: Path, data_dir: Path, cfg: Any, s3: Any) -> None:
+    if seed == "local":
+        save_cached_index(data_dir, {})
+        _write_local_bundle(stems_dir, SID)
+    elif seed == "cloud":
+        save_cached_index(data_dir, {SID: _seed_bundle(s3, cfg, SID)})
+    elif seed == "none":
+        save_cached_index(data_dir, {})
+    elif seed == "error":
+        save_cached_index(data_dir, {SID: _seed_bundle(s3, cfg, SID)})
+        stems_module._remember_hydrate_error(SID, "STEM_BUNDLE_HYDRATION_FAILED", "seeded failure")
+    else:
+        raise AssertionError(f"unknown seed {seed!r}")
+
+
+@pytest.mark.requirement("STEM-44")
+@pytest.mark.parametrize("seed", ["local", "cloud", "none", "error"])
+def test_repeated_state_reads_are_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: str):
+    """[if] state is queried repeatedly, in sequence or at once [then] same answer, no work, [else stop]."""
+    stems_dir = tmp_path / "stems"
+    data_dir = tmp_path / "data"
+    cfg = _cfg()
+    s3 = InMemoryAssetS3()
+    _seed_state(seed, stems_dir, data_dir, cfg, s3)
+    spy = _spy_on_enqueue(monkeypatch)
+    with _client(stems_dir, data_dir=data_dir, hydration_cfg=cfg, hydration_s3=s3) as client:
+        before, tree_before = _hydration_work(), _tree(stems_dir)
+        sequential = _read_states(client, SID)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            concurrent = list(pool.map(lambda _n: _read_states(client, SID, reads=1)[0], range(READS)))
+        _assert_read_only(spy, before, stems_dir, tree_before)
+
+    bodies = [{k: v for k, v in b.items() if k != "deck_open"} for b in sequential + concurrent]
+    assert all(b == bodies[0] for b in bodies), bodies
+    assert bodies[0]["state"] == seed, bodies[0]

@@ -1,5 +1,5 @@
 /**
- * Edge sampler key policy (spec `(private path)` 7.3, 7.4; issue #13720).
+ * Edge sampler key policy (spec `private-path-redacted` 7.3, 7.4; issue #13720).
  *
  * Existing bindings win. Digits 1 to 8 are the transport deck's hot cues
  * (#10354) and `[` / `]` zoom the main waveform (WAVEZOOM-6802b), so the
@@ -7,7 +7,9 @@
  * edge zone or a tab popped): digits 1 to 9 and 0 fire that edge's tabs 1 to
  * 10, PageUp / PageDown page its set. `[` and `]` are never sampler keys. A
  * key an earlier handler already claimed (preventDefault), a modifier chord or
- * a focused text field gives no action. Keys reach the store as performance
+ * a focused text field gives no action, except that Option held as the sampler
+ * reveal key (#14912) lets digits through, matched on `code` because macOS
+ * turns Option+digit into a symbol in `key`. Keys reach the store as performance
  * bus commands (samplerKeyDown, samplerKeyUp), the ones agents send: a fire key's
  * keyup sends sampler_release for the slot its press fired, which stops a gate
  * slot (#12169). Pure: no store import, the caller passes the awake edge and the
@@ -24,6 +26,7 @@ export type SamplerKeyAction =
 
 export interface SamplerKeyEvent {
 	key: string;
+	code: string;
 	metaKey: boolean;
 	ctrlKey: boolean;
 	altKey: boolean;
@@ -36,6 +39,8 @@ export interface SamplerKeyContext {
 	inTextField: boolean;
 	/** The edge that is awake now, or null when both edges rest. */
 	awakeEdge: SamplerEdge | null;
+	/** Left Option is held as the reveal key (sampler-reveal.ts); omitted = false. */
+	revealHeld?: boolean;
 }
 
 export const SAMPLER_FIRE_KEYS = '1234567890';
@@ -61,24 +66,30 @@ export function samplerKeyAction(
 ): SamplerKeyAction | null {
 	const edge = ctx.awakeEdge;
 	if (edge === null || ev.defaultPrevented || ctx.inTextField) return null;
-	if (ev.metaKey || ev.ctrlKey || ev.altKey) return null;
+	if (ev.metaKey || ev.ctrlKey || (ev.altKey && ctx.revealHeld !== true)) return null;
 	const delta = FLIP_KEYS[ev.key];
 	if (delta !== undefined) return { kind: 'flip', edge, delta };
-	const index = ev.key.length === 1 ? SAMPLER_FIRE_KEYS.indexOf(ev.key) : -1;
+	const digit = ev.altKey ? (/^Digit([0-9])$/.exec(ev.code)?.[1] ?? '') : ev.key;
+	const index = digit.length === 1 ? SAMPLER_FIRE_KEYS.indexOf(digit) : -1;
 	return index >= 0 ? { kind: 'fire', edge, index } : null;
 }
 
 /** Fire keys held down now, each mapped to the slot id its press fired. */
 export type SamplerKeyHolds = Map<string, string>;
 
-/** Whether the sampler claims a keydown, and the bus command it sends (none for a repeat or an empty tab). */
+/**
+ * Whether the sampler claims a keydown, and the bus command it sends (none for a repeat). A digit
+ * on an empty tab is not claimed (#14906): it falls through to the deck hot cue binding.
+ */
 export function samplerKeyDown(
 	ev: SamplerKeyEvent,
 	ctx: SamplerKeyContext,
 	slotIdAt: (edge: SamplerEdge, index: number) => string | null,
 	holds: SamplerKeyHolds
 ): { claimed: boolean; command: SamplerCommand | null } {
-	if (ev.repeat === true && holds.has(ev.key)) return { claimed: true, command: null };
+	// With Option held the hold is keyed by `code`: `key` is a symbol that changes if Option lifts first.
+	const holdKey = ev.altKey ? ev.code : ev.key;
+	if (ev.repeat === true && holds.has(holdKey)) return { claimed: true, command: null };
 	const action = samplerKeyAction(ev, ctx);
 	if (action === null) return { claimed: false, command: null };
 	if (action.kind === 'flip') {
@@ -88,8 +99,8 @@ export function samplerKeyDown(
 		};
 	}
 	const slotId = slotIdAt(action.edge, action.index);
-	if (slotId === null) return { claimed: true, command: null };
-	holds.set(ev.key, slotId);
+	if (slotId === null) return { claimed: false, command: null };
+	holds.set(holdKey, slotId);
 	return { claimed: true, command: { type: 'sampler_trigger', slot_id: slotId } };
 }
 

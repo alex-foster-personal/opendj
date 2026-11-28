@@ -4,7 +4,7 @@
 	 * on, and exactly what is stored about you on this machine.
 	 *
 	 * SHAPE. An OVERLAY over the live app, following SetupOverlay rather than
-	 * the settings catalog (constraint 5 in (private path)). Account
+	 * the settings catalog (constraint 5 in private-path-redacted). Account
 	 * management is a stateful flow that ends in an irreversible action, not a
 	 * flat searchable preference, and it is raised through the one
 	 * `openAccountOverlay()` door so more entry points cannot drift apart.

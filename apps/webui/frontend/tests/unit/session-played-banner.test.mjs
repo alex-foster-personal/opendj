@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { before, test } from 'node:test';
+import { before, beforeEach, test } from 'node:test';
 
 import { bundleSvelteEntry, renderToHtml } from './mount-svelte.mjs';
 
@@ -19,15 +19,19 @@ let bundle;
 before(async () => {
 	bundle = await bundleSvelteEntry(`
 		export { default as SessionPlayedBanner } from '$lib/components/rb/browser/SessionPlayedBanner.svelte';
-		export { sessionPlayed } from '$lib/rb/session-played.svelte';
+		export { dismissSessionPlayedBanner, sessionPlayed } from '$lib/rb/session-played.svelte';
 	`);
 });
 
-function setSession(phase, ids) {
+beforeEach(() => {
+	bundle.sessionPlayed.dismissedSessionId = null;
+});
+
+function setSession(phase, ids, sessionId = 'session-1') {
 	bundle.sessionPlayed.phase = phase;
 	bundle.sessionPlayed.visible = new Set(ids);
 	bundle.sessionPlayed.doc = {
-		session_id: 'session-1',
+		session_id: sessionId,
 		started_at_ms: 1_799_942_400_000,
 		last_activity_ms: 1_799_946_000_000,
 		expired: phase === 'expired',
@@ -83,8 +87,112 @@ test('live New session remains an enabled one-click action', async () => {
 	);
 });
 
+test('dismissing the live banner hides it without changing the session played set', async () => {
+	setSession('live', ['track-a', 'track-b']);
+	const beforeDismiss = await renderToHtml(bundle.SessionPlayedBanner);
+	assert.match(
+		beforeDismiss,
+		/data-testid="session-played-dismiss"/,
+		'the live dismiss action is missing'
+	);
+	assert.doesNotMatch(buttonTag(beforeDismiss, 'session-played-dismiss'), /\sdisabled(?:[= >])/);
+	assert.match(
+		buttonTag(beforeDismiss, 'session-played-dismiss'),
+		/type="button"[^>]*aria-label="Dismiss session played banner"/,
+		'dismiss must remain a native accessible button'
+	);
+
+	bundle.dismissSessionPlayedBanner();
+	const afterDismiss = await renderToHtml(bundle.SessionPlayedBanner);
+	assert.doesNotMatch(
+		afterDismiss,
+		/data-testid="session-played-line"/,
+		'dismissed live banner is still visible'
+	);
+	assert.doesNotMatch(
+		afterDismiss,
+		/class="session-live-anchor"/,
+		'dismissed banner still reserves its anchor'
+	);
+	assert.equal(bundle.sessionPlayed.doc?.session_id, 'session-1');
+	assert.deepEqual([...bundle.sessionPlayed.visible], ['track-a', 'track-b']);
+	assert.match(
+		componentSource,
+		/onclick=\{dismissSessionPlayedBanner\}/,
+		'dismiss must call the shared synchronous action directly'
+	);
+});
+
+test('dismissing persists across same-session updates and rerenders', async () => {
+	setSession('live', ['track-a'], 'session-a');
+	bundle.dismissSessionPlayedBanner();
+	assert.doesNotMatch(await renderToHtml(bundle.SessionPlayedBanner), /session-played-line/);
+
+	setSession('live', ['track-a', 'track-b'], 'session-a');
+	assert.doesNotMatch(
+		await renderToHtml(bundle.SessionPlayedBanner),
+		/session-played-line/,
+		'same-session updates must not restore the dismissed banner'
+	);
+	assert.doesNotMatch(
+		await renderToHtml(bundle.SessionPlayedBanner),
+		/session-played-line/,
+		'same-session rerenders must not restore the dismissed banner'
+	);
+	assert.equal(
+		bundle.sessionPlayed.dismissedSessionId,
+		'session-a',
+		'same-session updates must retain the original dismissal key'
+	);
+});
+
+test('a populated new session brings the dismissed banner back', async () => {
+	setSession('live', ['track-a'], 'session-a');
+	bundle.dismissSessionPlayedBanner();
+	setSession('live', [], 'session-b');
+	assert.doesNotMatch(await renderToHtml(bundle.SessionPlayedBanner), /session-played-line/);
+
+	setSession('live', ['track-b', 'track-c'], 'session-b');
+	const html = await renderToHtml(bundle.SessionPlayedBanner);
+	assert.match(html, />2 played this session</, 'new session banner count is wrong');
+	assert.match(
+		html,
+		/data-testid="session-played-dismiss"/,
+		'new session dismiss action is missing'
+	);
+	assert.equal(bundle.sessionPlayed.dismissedSessionId, 'session-a');
+});
+
+test('a live banner with no session ID stays visible but cannot be dismissed', async () => {
+	setSession('live', ['track-a'], null);
+	const html = await renderToHtml(bundle.SessionPlayedBanner);
+	const dismiss = buttonTag(html, 'session-played-dismiss');
+
+	assert.match(html, /data-testid="session-played-line"/);
+	assert.match(dismiss, /\sdisabled(?:[= >])/);
+	bundle.dismissSessionPlayedBanner();
+	assert.equal(bundle.sessionPlayed.dismissedSessionId, null);
+
+	setSession('live', ['track-a'], 'session-c');
+	const assignedHtml = await renderToHtml(bundle.SessionPlayedBanner);
+	assert.doesNotMatch(
+		buttonTag(assignedHtml, 'session-played-dismiss'),
+		/\sdisabled(?:[= >])/,
+		'dismiss must become available once the session receives an ID'
+	);
+	bundle.dismissSessionPlayedBanner();
+	assert.equal(bundle.sessionPlayed.dismissedSessionId, 'session-c');
+	assert.doesNotMatch(
+		await renderToHtml(bundle.SessionPlayedBanner),
+		/session-played-line/,
+		'a session with an assigned ID must dismiss through the real action'
+	);
+});
+
 test('expired session keeps the in-flow Restore and New session choices', async () => {
-	setSession('expired', ['track-a', 'track-b']);
+	setSession('live', ['track-a'], 'session-a');
+	bundle.dismissSessionPlayedBanner();
+	setSession('expired', ['track-a', 'track-b'], 'session-a');
 	const html = await renderToHtml(bundle.SessionPlayedBanner);
 
 	assert.match(html, /data-testid="session-restore-banner"/, 'the recovery prompt is obscured');
@@ -94,5 +202,10 @@ test('expired session keeps the in-flow Restore and New session choices', async 
 		html,
 		/session-live-anchor/,
 		'the expired recovery choice must stay in flow instead of using the zero-height anchor'
+	);
+	assert.doesNotMatch(
+		html,
+		/session-played-dismiss/,
+		'expired recovery must not show the live dismiss action'
 	);
 });

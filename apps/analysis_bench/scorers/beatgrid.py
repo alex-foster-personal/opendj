@@ -52,6 +52,7 @@ data.
 from __future__ import annotations
 
 import bisect
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -80,20 +81,24 @@ from apps.analysis_bench.scorers.continuity import (  # noqa: F401
 #     replacing the median inter-beat interval. v1.0.0's estimator inherited
 #     the analyzer's frame quantization and understated EVERY candidate;
 #     measured on identical committed beat times, beat_this moved from 47.0%
-#     to 82.5% within 1.0 BPM on fixed grids. See (private path)
+#     to 82.5% within 1.0 BPM on fixed grids. See private-path-redacted
 #     round 0, "The BPM columns above are an ESTIMATOR ARTIFACT".
 #   - CMLt and AMLt join F-measure. F at a fixed +/-70 ms says how many beats
 #     landed; the continuity metrics say whether they landed CONSECUTIVELY at
 #     a tempo that tracks the reference, which is the thing a DJ grid has to
 #     do and the thing round 0 could not measure.
 #   - F is now reported shift-corrected as well as raw, closing the known gap
-#     recorded in (private path) section 4.2: a correct grid at
+#     recorded in private-path-redacted section 4.2: a correct grid at
 #     the wrong phase scored badly on raw F alone.
 SCORER_VERSION = "1.1.0"
 
 # The MIR-standard beat-tracking tolerance. Used for both the F-measure and
 # downbeat agreement so the two figures are on the same footing.
 BEAT_TOLERANCE_S = 0.070
+
+# NATIVE-13 cross-host parity is deliberately tighter than the scorer's
+# ordinary beat agreement tolerance.
+PARITY_BEATS_TOLERANCE_MS = 5.0
 
 # rekordbox stores tempo as int(BPM x100), so this is the storage granularity.
 BPM_EXACT_TOL = 0.01
@@ -146,6 +151,58 @@ def percentile(values: Sequence[float], q: float) -> float | None:
     high = min(low + 1, len(ordered) - 1)
     frac = pos - low
     return float(ordered[low] + (ordered[high] - ordered[low]) * frac)
+
+
+def parity_bpms_agree(left: float, right: float, *, tolerance: float = BPM_EXACT_TOL) -> bool:
+    """True when finite BPM values agree at the exact storage tolerance."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return False
+    try:
+        left_value, right_value = float(left), float(right)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(left_value) or not math.isfinite(right_value):
+        return False
+    return abs(left_value - right_value) <= tolerance + _EPS
+
+
+def _normalise_parity_beats(values: Sequence[float]) -> list[float]:
+    if any(isinstance(value, bool) for value in values):
+        raise ValueError("beat timestamps must be numeric")
+    try:
+        normalised = sorted(float(value) for value in values)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("beat timestamps must be numeric") from exc
+    if any(not math.isfinite(value) for value in normalised):
+        raise ValueError("beat timestamps must be finite")
+    return normalised
+
+
+def _nearest_beat_gap_ms(source: Sequence[float], target: Sequence[float]) -> float:
+    worst = 0.0
+    for value in source:
+        index = bisect.bisect_left(target, value)
+        nearest = math.inf
+        if index < len(target):
+            nearest = min(nearest, abs(value - target[index]))
+        if index:
+            nearest = min(nearest, abs(value - target[index - 1]))
+        worst = max(worst, nearest * 1000.0)
+    return worst
+
+
+def parity_worst_beat_gap_ms(left: Sequence[float], right: Sequence[float]) -> float | None:
+    """Return the symmetric worst nearest-neighbour beat gap in milliseconds.
+
+    Both directions are measured so dropped beats and extra beats are visible;
+    sorting plus binary search keeps the comparison linearithmic without an
+    all-pairs distance matrix.
+    """
+    if not left or not right:
+        return None
+    left_values = _normalise_parity_beats(left)
+    right_values = _normalise_parity_beats(right)
+    return max(_nearest_beat_gap_ms(left_values, right_values), _nearest_beat_gap_ms(right_values, left_values))
 
 
 def _median(values: Sequence[float]) -> float | None:

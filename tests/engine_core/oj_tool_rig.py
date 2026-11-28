@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
+from fastapi import APIRouter
 
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolSpec
 from apps.engine_core.assistant.api import ALL_TOOLS
@@ -50,6 +51,7 @@ class SeedTrack:
     rating: int | None = None
     tags: tuple[str, ...] = ()
     duration_ms: int = 300_000
+    key: str | None = None
 
 
 #: The default library: two "Night" titles far apart in BPM, two artists, two tags.
@@ -66,6 +68,7 @@ class OjRig:
 
     base_url: str
     audible: bool = False
+    audible_decks: frozenset[int] = frozenset()
 
     def tool(self, name: str) -> ToolSpec:
         """The registered tool called ``name``; KeyError when ALL_TOOLS has none."""
@@ -74,7 +77,7 @@ class OjRig:
     def run_tool(self, name: str, args: dict[str, Any]) -> Any:
         """Run one registered tool's real ``run`` against this engine and return its result."""
         spec = self.tool(name)
-        ctx = ToolContext(base_url=self.base_url, audible=self.audible)
+        ctx = ToolContext(base_url=self.base_url, audible=self.audible, audible_decks=self.audible_decks)
 
         async def _call() -> Any:
             return await spec.run(ctx, args)
@@ -112,6 +115,8 @@ def seed_library(db: Path, tracks: Sequence[SeedTrack]) -> None:
                 _field(conn, track.stable_id, "bpm", track.bpm, "rekordbox")
             if track.rating is not None:
                 _field(conn, track.stable_id, "rating", track.rating, "rekordbox")
+            if track.key is not None:
+                _field(conn, track.stable_id, "key", track.key, "rekordbox")
             if track.tags:
                 _field(conn, track.stable_id, "tags", list(track.tags), "manual")
         conn.commit()
@@ -120,8 +125,13 @@ def seed_library(db: Path, tracks: Sequence[SeedTrack]) -> None:
 
 
 @contextmanager
-def oj_rig(tmp_path: Path, tracks: Sequence[SeedTrack] = SEED_TRACKS) -> Iterator[OjRig]:
-    """Serve the webui app over a state.db seeded with ``tracks`` on loopback for the block's length."""
+def oj_rig(
+    tmp_path: Path, tracks: Sequence[SeedTrack] = SEED_TRACKS, extra_routers: Sequence[APIRouter] = ()
+) -> Iterator[OjRig]:
+    """Serve the webui app over a state.db seeded with ``tracks`` on loopback for the block's length.
+
+    ``extra_routers`` mounts engine-only routers (under ``/api/v1``) the webui app lacks.
+    """
     db = tmp_path / "state.db"
     seed_library(db, tracks)
     app = create_app(
@@ -132,6 +142,8 @@ def oj_rig(tmp_path: Path, tracks: Sequence[SeedTrack] = SEED_TRACKS) -> Iterato
         client_error_log_dir=tmp_path / "client-errors",
         client_event_log_dir=tmp_path / "client-events",
     )
+    for router in extra_routers:
+        app.include_router(router, prefix="/api/v1")
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     server, thread = start_uvicorn_in_thread(config, what="the OJ tool rig engine")
     port = server.servers[0].sockets[0].getsockname()[1]

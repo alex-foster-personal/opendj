@@ -1,0 +1,9 @@
+{
+ "map_name": "DJ Console 4-Mx",
+ "map_const": "HERCULES_DJ_CONSOLE_4MX_MAP",
+ "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-console-4-mx.ts",
+ "panel_w": 400.0,
+ "panel_d": 250.0,
+ "panel_size_source": "Hercules DJ Console 4-Mx User Manual, chapter 1 INTRODUCTION: \"DJ Console 4-Mx measures 40cm x 25cm (15.7 in x 9.8 in)\"; top-panel figure chapter 4.1 OVERVIEW",
+ "display_name": "4-deck MIDI controller"
+}

@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 from apps.loudness.scan import (
     DEFAULT_CEILING_DBTP,
@@ -25,16 +26,39 @@ from apps.loudness.scan import (
 # rendering
 # --------------------------------------------------------------------------
 
+_HUMAN_LABEL_WIDTH = 13
+_HUMAN_VALUE_WIDTH = 8
+_CLAMPED_BY_PEAK_SUFFIX = " (clamped by peak ceiling)"
 
-def _render_human(path: Path, scan_json: dict[str, object]) -> str:
-    clamped = " (clamped by peak ceiling)" if scan_json["gain_clamped"] else ""
-    return (
-        f"{path.name}\n"
-        f"  integrated   {scan_json['integrated_lufs']:>8} LUFS\n"
-        f"  range        {scan_json['loudness_range_lu']:>8} LU\n"
-        f"  true peak    {scan_json['true_peak_dbtp']:>8} dBTP\n"
-        f"  gain         {scan_json['gain_db']:>8} dB{clamped}"
-    )
+_HUMAN_ROWS: tuple[tuple[str, str, str], ...] = (
+    ("integrated", "integrated_lufs", "LUFS"),
+    ("range", "loudness_range_lu", "LU"),
+    ("true peak", "true_peak_dbtp", "dBTP"),
+    ("gain", "gain_db", "dB"),
+)
+
+
+class _HumanRenderPayload(TypedDict):
+    integrated_lufs: float
+    loudness_range_lu: float
+    true_peak_dbtp: float
+    gain_db: float
+    gain_clamped: bool
+
+
+def _render_human(path: Path, scan_json: _HumanRenderPayload) -> str:
+    numeric_by_key = {
+        "integrated_lufs": scan_json["integrated_lufs"],
+        "loudness_range_lu": scan_json["loudness_range_lu"],
+        "true_peak_dbtp": scan_json["true_peak_dbtp"],
+        "gain_db": scan_json["gain_db"],
+    }
+    lines = [path.name]
+    for label, key, unit in _HUMAN_ROWS:
+        suffix = _CLAMPED_BY_PEAK_SUFFIX if key == "gain_db" and scan_json["gain_clamped"] else ""
+        value = numeric_by_key[key]
+        lines.append(f"  {label:<{_HUMAN_LABEL_WIDTH}}{value:>{_HUMAN_VALUE_WIDTH}} {unit}{suffix}")
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------
@@ -86,4 +110,6 @@ def run_scan_command(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return run_scan_command(args)
+    if args.command == "scan":
+        return run_scan_command(args)
+    raise AssertionError(f"unhandled command {args.command!r}")

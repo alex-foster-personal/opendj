@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 /**
- * Play from USB, lane D ((private path) 4b "Frontend guards"):
+ * Play from USB, lane D (private-path-redacted 4b "Frontend guards"):
  * a stick id must never produce a request to /api/v1/tracks/{usb-...}.
  *
  * Source scan over every src file: each place that builds a /api/v1/tracks/

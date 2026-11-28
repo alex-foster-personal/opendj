@@ -9,12 +9,23 @@ import { before, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
-const REQUIRED_VIEW_FIELDS = ['id', 'title', 'cssPack', 'layoutSlots', 'flags', 'wavestackMount'];
+const REQUIRED_VIEW_FIELDS = [
+	'id',
+	'title',
+	'cssPack',
+	'layoutSlots',
+	'flags',
+	'wavestackMount',
+	'sourceModules',
+	'commandTypes',
+	'noSourceModuleReason'
+];
 const REQUIRED_FLAG_FIELDS = [
 	'mountsWaveformStack',
 	'collapsesWavestackTrack',
 	'lazyViewChunk',
-	'phaseViewRegion'
+	'phaseViewRegion',
+	'allowsForkPerformanceIpc'
 ];
 const REQUIRED_SKIN_FIELDS = ['id', 'title', 'cssPack', 'layoutSlots', 'flags', 'layout'];
 const REQUIRED_SKIN_FLAGS = ['setsDataSkinAttribute', 'declaresWaveformChrome'];
@@ -33,6 +44,20 @@ test('[if] a registered view is missing id, title, CSS pack, layout slots, or ca
 		assert.ok(Array.isArray(entry.layoutSlots), entry.id);
 		for (const flag of REQUIRED_FLAG_FIELDS)
 			assert.ok(flag in entry.flags, `${entry.id}: missing flag ${flag}`);
+		assert.equal(
+			entry.flags.allowsForkPerformanceIpc,
+			false,
+			`${entry.id}: IPC forks are forbidden`
+		);
+		assert.ok(Array.isArray(entry.sourceModules), `${entry.id}: source modules`);
+		assert.ok(Array.isArray(entry.commandTypes), `${entry.id}: command types`);
+		if (entry.sourceModules.length === 0) {
+			assert.equal(entry.id, 'list');
+			assert.ok(entry.noSourceModuleReason?.trim(), `${entry.id}: explain empty source modules`);
+		} else {
+			assert.equal(entry.noSourceModuleReason, null, `${entry.id}: source reason must be null`);
+			for (const source of entry.sourceModules) assert.match(source, /^src\//);
+		}
 	}
 	for (const entry of R.listSkinPackRegistry()) {
 		for (const key of REQUIRED_SKIN_FIELDS) assert.ok(key in entry, `${entry.id}: missing ${key}`);

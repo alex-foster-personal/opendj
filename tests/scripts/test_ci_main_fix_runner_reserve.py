@@ -90,6 +90,7 @@ from tests.scripts.ci_runner_routes import (
     REPAIR_ROUTED_JOBS,
     SHARD_TAIL,
     without_main_fix,
+    without_train,
 )
 from tests.scripts.test_ci_trunk_agentbox_pool import (
     LIVE_VARS,
@@ -201,7 +202,8 @@ def test_guard_checks_event_name_before_dereferencing_pull_request(job_id: str) 
 
 def test_unset_or_non_matching_falls_back_to_the_2654_chain() -> None:
     """[if] the shard fallback tail is dropped or reordered [then] #2654 routing is lost, [else stop]."""
-    raw = _raw_runs_on(SHARD_JOB)
+    # The lander train reserve (Mon 16 Nov 2026) sits between the merge-queue route and the tail.
+    raw = without_train(_raw_runs_on(SHARD_JOB))
     assert raw.endswith(f"&& vars.CI_RUNS_ON_MERGE_QUEUE || {SHARD_TAIL}"), (
         f"fallback chain must degrade through PYTEST/E2E/LINUX to ubuntu-latest, got: {raw}"
     )

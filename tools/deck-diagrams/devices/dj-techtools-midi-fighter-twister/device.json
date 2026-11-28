@@ -1,0 +1,9 @@
+{
+  "map_name": "Midi Fighter Twister",
+  "map_const": "MIDI_FIGHTER_TWISTER_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/dj-techtools-midi-fighter-twister.ts",
+  "panel_w": 154.0,
+  "panel_d": 154.0,
+  "panel_size_source": "Thomann UK and Woodbrass retailer listings, Midi Fighter Twister: 154 x 154 x 57 mm (W x D x H); the vendor guide gives no size; the Fig 1 plate aspect 1.0 agrees",
+  "display_name": "16-encoder MIDI controller"
+}

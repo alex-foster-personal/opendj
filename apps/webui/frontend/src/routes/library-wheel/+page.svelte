@@ -11,6 +11,8 @@
 	import { fetchLibraryWheel } from './wheel-api';
 	import { buildWheelLayout, wedgePath, type WheelWedge } from './wheel-layout';
 	import { type AxisKey, type LibraryWheelResponse } from './types';
+	import { wheelEmptyState } from '$lib/shell/admin-empty-states';
+	import ReportPageHeader from '$lib/components/ReportPageHeader.svelte';
 
 	const VIEWBOX_SIZE = 420;
 	const CENTER = VIEWBOX_SIZE / 2;
@@ -54,6 +56,11 @@
 	}
 
 	const layout = $derived(data ? buildWheelLayout(data) : null);
+	const emptyState = $derived(
+		data
+			? wheelEmptyState({ total_tracks: data.total_tracks, family_count: data.families.length })
+			: null
+	);
 
 	onMount(() => void load());
 </script>
@@ -63,27 +70,28 @@
 </svelte:head>
 
 <section class="wheel-page">
-	<header>
-		<div>
-			<p class="eyebrow">LIBRARY</p>
-			<h2>Library wheel</h2>
-			<p class="subtitle">A radial explorer of the real library, grouped by genre family.</p>
-		</div>
-		<label>
-			<span>Axis</span>
-			<select value={axis} onchange={applyAxis} aria-label="Wheel axis">
-				{#each data?.axes ?? [] as axisOption (axisOption.key)}
-					<option
-						value={axisOption.key}
-						disabled={!axisOption.enabled}
-						title={axisOption.reason ?? undefined}
-					>
-						{axisOption.label}{axisOption.enabled ? '' : ' (disabled)'}
-					</option>
-				{/each}
-			</select>
-		</label>
-	</header>
+	<ReportPageHeader
+		title="Library wheel"
+		subtitle="Your library as a wheel: genre families, then genres, then tracks."
+		controlMinWidth="170px"
+	>
+		{#snippet controls()}
+			<label>
+				<span>Axis</span>
+				<select value={axis} onchange={applyAxis} aria-label="Wheel axis">
+					{#each data?.axes ?? [] as axisOption (axisOption.key)}
+						<option
+							value={axisOption.key}
+							disabled={!axisOption.enabled}
+							title={axisOption.reason ?? undefined}
+						>
+							{axisOption.label}{axisOption.enabled ? '' : ' (disabled)'}
+						</option>
+					{/each}
+				</select>
+			</label>
+		{/snippet}
+	</ReportPageHeader>
 
 	{#if error}
 		<div class="error" role="alert" title="not implemented - see PARITY-TODO (library unavailable)">
@@ -99,7 +107,7 @@
 				{currentData.selected_axis_reason}
 			</p>
 		{/if}
-		<div class="summary" aria-label="Library summary">
+		<div class="admin-tiles" aria-label="Library summary">
 			<div title="Tracks in the library from state.db">
 				<strong>{data.total_tracks}</strong><span>tracks</span>
 			</div>
@@ -111,11 +119,13 @@
 			</div>
 		</div>
 
-		{#if data.total_tracks === 0}
-			<p class="empty" title="not implemented - see PARITY-TODO (empty library)">
-				No tracks in this library.
-			</p>
-		{:else if data.families.length > 0}
+		{#if emptyState}
+			<div class="admin-empty" role="status" data-empty={emptyState.kind}>
+				<strong>{emptyState.title}</strong>
+				<p>{emptyState.line}</p>
+				<p><a href="/">{emptyState.action}</a></p>
+			</div>
+		{:else}
 			<svg
 				class="wheel"
 				viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
@@ -157,107 +167,28 @@
 			</svg>
 		{/if}
 	{:else if loading && !error}
-		<p class="empty">Loading library...</p>
+		<p class="admin-lede">Loading library...</p>
 	{/if}
 </section>
 
 <style>
 	.wheel-page {
 		max-width: 1180px;
-		margin: 0 auto;
-	}
-	header {
-		display: flex;
-		align-items: end;
-		justify-content: space-between;
-		gap: 1rem;
-		margin-bottom: 1.3rem;
-	}
-	h2 {
-		margin: 0.1rem 0 0.25rem;
-		font-size: 1.75rem;
-		letter-spacing: -0.03em;
-	}
-	.eyebrow {
-		margin: 0;
-		color: var(--accent);
-		font-size: 0.68rem;
-		font-weight: 800;
-		letter-spacing: 0.16em;
-	}
-	.subtitle,
-	.empty {
-		margin: 0;
-		color: var(--muted);
-	}
-	label {
-		display: grid;
-		gap: 0.3rem;
-		color: var(--muted);
-		font-size: 0.72rem;
-	}
-	label select {
-		min-width: 170px;
 	}
 	.error {
-		padding: 0.7rem 0.9rem;
-		margin-bottom: 1rem;
-		background: color-mix(in srgb, var(--danger) 15%, var(--surface));
+		padding: 8px 12px;
+		margin-bottom: 12px;
 		border: 1px solid var(--danger);
-		border-radius: 7px;
+		color: var(--rb-text);
 	}
 	.axis-note {
-		margin: 0 0 1rem;
-		padding: 0.6rem 0.85rem;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 7px;
-		color: var(--muted);
-		font-size: 0.82rem;
-	}
-	.summary {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		border: 1px solid var(--border);
-		background: var(--surface);
-		border-radius: 9px;
-		margin-bottom: 1rem;
-	}
-	.summary div {
-		display: grid;
-		gap: 0.15rem;
-		padding: 1rem 1.15rem;
-		border-right: 1px solid var(--border);
-	}
-	.summary div:last-child {
-		border-right: 0;
-	}
-	.summary strong {
-		font-size: 1.45rem;
-		font-variant-numeric: tabular-nums;
-	}
-	.summary span {
-		color: var(--muted);
-		font-size: 0.72rem;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		margin: 0 0 12px;
+		color: var(--rb-text-dim);
 	}
 	.wheel {
 		display: block;
 		width: 100%;
 		max-width: 620px;
 		margin: 0 auto;
-	}
-	@media (max-width: 900px) {
-		.summary {
-			grid-template-columns: 1fr;
-		}
-		.summary div {
-			border-right: 0;
-			border-bottom: 1px solid var(--border);
-		}
-		.summary div:last-child {
-			border-bottom: 0;
-		}
 	}
 </style>

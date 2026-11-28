@@ -233,6 +233,7 @@ const TRACK = {
 
 test('null artwork availability identifies an unavailable reader without requesting artwork', async ({ page }) => {
 	const artworkRequests: string[] = [];
+	const lightingStatusRequests: string[] = [];
 	const unexpectedRequests: string[] = [];
 	const nextUpRequests: { method: string; body: { stable_ids: string[] } }[] = [];
 	const pageErrors: string[] = [];
@@ -534,9 +535,10 @@ test('null artwork availability identifies an unavailable reader without request
 	// every 5 s (LIGHTING_STATUS_POLL_MS) only while that flag is on. Kept
 	// declared as a KNOWN request for a flag-on run, answered 409, the daemon's
 	// answer while the lighting.output flag is off.
-	await page.route('**/api/v1/lighting/status', (route) =>
-		route.fulfill({ status: 409, json: { detail: 'lighting.output is off' } })
-	);
+	await page.route('**/api/v1/lighting/status', (route) => {
+		lightingStatusRequests.push(route.request().method());
+		return route.fulfill({ status: 409, json: { detail: 'lighting.output is off' } });
+	});
 
 	// The Tag List rail badge (BrowserPanel.svelte onMount ->
 	// tag-list-ops.svelte.ts refreshTagListCount, issue #10028) mounts in the
@@ -802,6 +804,7 @@ test('null artwork availability identifies an unavailable reader without request
 	await page.waitForTimeout(PAST_BOOT_BURST_MS);
 
 	expect(artworkRequests).toEqual([]);
+	expect(lightingStatusRequests).toEqual([]);
 	expect(unexpectedRequests).toEqual([]);
 	// Presence, not absence: the panel did ask for pairings, and was told no.
 	expect(pairingRequests).toContain('GET');

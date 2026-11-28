@@ -155,7 +155,7 @@ def test_bridge_manifest_is_pointed_at_the_local_feed(tmp_path: Path) -> None:
     archive = tmp_path / "OpenDJ-1.0.0-alpha.1.950-aarch64.app.tar.gz"
     archive.write_bytes(b"\x1f\x8b")
     url = (
-        f"https://github.com/alex-foster-personal/issue-assets/releases/download/app-v1.0.0-alpha.1.950/{archive.name}"
+        f"https://github.com/maintainer/issue-assets/releases/download/app-v1.0.0-alpha.1.950/{archive.name}"
     )
     manifest = {"version": "1.0.0-alpha.1.950", "platforms": {"darwin-aarch64": {"signature": "s", "url": url}}}
     (tmp_path / "latest.json").write_text(json.dumps(manifest), encoding="utf-8")

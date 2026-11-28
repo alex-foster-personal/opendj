@@ -5,7 +5,7 @@ inside :func:`load_match_set`). It takes flattened RB playlists + djay
 playlists + a match-set, and produces a :class:`PlaylistPlan` tree that the
 CLI/artefact writers (``apps.sync.playlist_diff``) serialise.
 
-Design decisions inherited from ``(private path)``:
+Design decisions inherited from ``private-path-redacted``:
 
 * D1: Rekordbox is canonical; djay is reconciled to RB.
 * D2: only tracks with a confirmed Phase 2 match are written; unmatched
@@ -270,7 +270,7 @@ def load_match_set(path: Path) -> MatchSet:
     if not path.exists():
         raise FileNotFoundError(
             f"matches.csv not found at {path}. Run the Phase 2 matcher first: "
-            "`python -m apps.sync.matcher --out (private path)`."
+            "`python -m apps.sync.matcher --out private-path-redacted`."
         )
 
     raw = path.read_bytes()

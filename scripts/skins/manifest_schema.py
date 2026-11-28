@@ -1,11 +1,11 @@
-"""Strict top-level schema check for a skin manifest (``(private path)/<id>/skin.json``).
+"""Strict top-level schema check for a skin manifest (``private-path-redacted/<id>/skin.json``).
 
-Follows the draft manifest in ``(private path)`` section 2, plus
+Follows the draft manifest in ``private-path-redacted`` section 2, plus
 ``contrast_pairs`` which ``scripts/skins/contrast_check.py`` reads. A bad manifest
 raises ``SkinManifestError`` naming the key path and the allowed values.
 
 Usage:
-  uv run --locked python -m scripts.skins.manifest_schema (private path)/*/skin.json
+  uv run --locked python -m scripts.skins.manifest_schema private-path-redacted/*/skin.json
 """
 
 from __future__ import annotations

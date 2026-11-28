@@ -4,7 +4,7 @@ The fingerprint compare is the strongest "same-audio-different-encoding"
 signal but it's expensive (~1 track/s on M2) and requires ``fpcalc`` +
 ``libchromaprint`` to be installed system-wide. Per Phase 2 CONTEXT D4 we:
 
-* Cache fingerprints in ``(private path)`` keyed by absolute
+* Cache fingerprints in ``private-path-redacted`` keyed by absolute
   path, and only re-fingerprint if the cached row is missing or stale.
 * Degrade silently (5-signal matching) when the native backend is absent.
   One :mod:`warnings` emission per process so logs stay clean.

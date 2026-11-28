@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 603235,
+  "measured_with_pr": 604926,
+  "sha": "243293cdc6",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16160 (Sessions waveform player, admin page restyles) grows the other-lazy surface; measured +1691 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

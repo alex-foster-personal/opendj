@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 527820,
+  "measured_with_pr": 528173,
+  "sha": "3f737e376c",
+  "date": "Wed 18 Nov 2026",
+  "reason": "branch af--idd-2cfa6acb-issue-15368-resolve-github-issue-15368-https-github grows the performance surface; measured +353 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

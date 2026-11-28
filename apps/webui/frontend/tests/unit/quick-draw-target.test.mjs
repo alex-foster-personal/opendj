@@ -11,14 +11,24 @@ let mod;
 
 function target(
 	tagName,
-	{ inPerfRoot = true, type = null, contentEditable = false, role = null } = {}
+	{
+		inPerfRoot = true,
+		inCommandBarTrackRow = false,
+		type = null,
+		contentEditable = false,
+		role = null
+	} = {}
 ) {
 	return {
 		tagName,
 		type,
 		isContentEditable: contentEditable,
 		getAttribute: (name) => (name === 'role' ? role : null),
-		closest: (selector) => (selector === '.perf-root' && inPerfRoot ? {} : null)
+		closest: (selector) => {
+			if (selector === '.perf-root' && inPerfRoot) return {};
+			if (selector === '[data-testid="command-bar-row"]' && inCommandBarTrackRow) return {};
+			return null;
+		}
 	};
 }
 
@@ -52,4 +62,24 @@ test('if quick-draw stops taking right-clicks on decks and rows then the perform
 
 test('if quick-draw claims a right-click outside .perf-root then other pages lose their menu', () => {
 	assert.equal(mod.quickDrawClaimsContextMenu(target('DIV', { inPerfRoot: false })), false);
+});
+
+test('if quick-draw ignores Cmd K rows in the root-mounted bar then track-chip menus are gone', () => {
+	assert.equal(
+		mod.quickDrawClaimsContextMenu(target('LI', { inPerfRoot: false, inCommandBarTrackRow: true })),
+		true
+	);
+	assert.equal(
+		mod.quickDrawClaimsContextMenu(
+			target('INPUT', { inPerfRoot: false, inCommandBarTrackRow: true, type: 'search' })
+		),
+		false
+	);
+});
+
+test('if quick-draw claims non-track Cmd K chrome then playlist rows get a perf-empty menu', () => {
+	assert.equal(
+		mod.quickDrawClaimsContextMenu(target('LI', { inPerfRoot: false, inCommandBarTrackRow: false })),
+		false
+	);
 });

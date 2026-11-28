@@ -13,7 +13,7 @@ import pytest
 
 from apps.autodj.compile import _compile_event, noise_command
 from apps.autodj.contract.models import PlanError
-from apps.autodj.plan import DECK_CONTROLS, FX_CONTROLS, PAGE_PENDING_FX, parse_plan, validate_plan
+from apps.autodj.plan import DECK_CONTROLS, FX_CONTROLS, parse_plan, validate_plan
 from apps.autodj.render_plan import TRANSITION_FX_REFUSAL, RenderPlanError, compile_render_plan
 from apps.autodj.styles import style
 from tests.autodj.test_plan_propose_compile import IN, OUT, _live, _plan
@@ -30,10 +30,9 @@ def _doc(*events: dict[str, Any], bars: int = 5) -> dict[str, Any]:
 
 
 def test_fx_noise_is_a_deck_fx_control() -> None:
-    """[if] the control sets are read [then] fx_noise is a deck FX control the page is not pending on, [else stop]."""
+    """[if] the control sets are read [then] fx_noise is a deck FX control, [else stop]."""
     assert "fx_noise" in DECK_CONTROLS
     assert "fx_noise" in FX_CONTROLS
-    assert "fx_noise" not in PAGE_PENDING_FX
 
 
 def test_a_set_and_a_ramp_split_into_one_event_per_field() -> None:
@@ -135,8 +134,7 @@ def test_the_offline_render_refuses_fx_noise_by_name() -> None:
     assert TRANSITION_FX_REFUSAL in str(caught.value)
 
 
-def test_live_validation_names_only_fx_reset_as_page_pending() -> None:
-    """[if] noise_build is validated live [then] fx_reset is refused naming #9848 and fx_noise is not, [else stop]."""
+def test_live_validation_names_no_fx_step_as_page_pending() -> None:
+    """[if] noise_build is validated live [then] neither fx_reset nor fx_noise is refused as page pending (#9848), [else stop]."""
     errors = validate_plan(_noise_plan(), OUT, IN, live=_live()).errors
-    assert any("fx_reset" in err and "#9848" in err for err in errors)
-    assert not any("fx_noise" in err and "#9848" in err for err in errors)
+    assert not any("#9848" in err for err in errors)

@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 557341,
+  "measured_with_pr": 558399,
+  "sha": "c2c5c8fb2b",
+  "date": "Fri 13 Nov 2026",
+  "reason": "PR #13773 grows the other-lazy surface; measured +1058 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

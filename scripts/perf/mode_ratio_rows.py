@@ -33,7 +33,7 @@ _MIN_SCORED_SETTLE_S = 60
 
 #: Rows whose ratio is over the PERFMODE-14 family carry this, and only these
 #: rows can satisfy the PERFMODE-15 ratio clauses (the requirement reader in
-#: (private path) ignores ratio rows without it).
+#: private-path-redacted ignores ratio rows without it).
 PROCESS_FAMILY = "chromium+engine"
 
 RATIO_METHOD = (

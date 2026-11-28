@@ -912,6 +912,45 @@ test('identityBacklogNote states the consequence and hands over no command (#325
 	assert.doesNotMatch(one, /are waiting/);
 });
 
+test('hashBackfillStartDecision posts live when this machine can hash', () => {
+	const decision = view.hashBackfillStartDecision(
+		{
+			unsyncable_inferred: 0,
+			hash_pending: 2,
+			this_machine_can_hash: true,
+			audio_holder_machine_names: []
+		},
+		config({ hub_url: 'http://hub:8686', configured: true }),
+		null
+	);
+	assert.equal(decision.kind, 'post');
+	assert.equal(decision.body.live, true);
+});
+
+test('hashBackfillHolderNote quotes fleet machine names without a CLI', () => {
+	const note = view.hashBackfillHolderNote(['studio-mac']);
+	assert.match(note, /"studio-mac"/);
+	assert.doesNotMatch(note, /python -m/);
+});
+
+test('hashBackfillProgressNote reports hashed and remaining while running', () => {
+	const line = view.hashBackfillProgressNote({
+		state: 'running',
+		live: true,
+		total: 5,
+		processed: 2,
+		remaining: 3,
+		hashed: 2,
+		resolvable: 2,
+		unresolvable: 0,
+		resolved_via_location: 2,
+		resolved_via_track_path: 0,
+		last_error: null
+	});
+	assert.match(line, /2 hashed/);
+	assert.match(line, /3 remaining/);
+});
+
 test('env overrides are named when they mask the saved config', () => {
 	/** if an env-won field is silently shown as the saved value then broken */
 	assert.deepEqual(view.envOverrideNotes(config()), []);

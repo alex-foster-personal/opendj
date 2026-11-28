@@ -21,18 +21,65 @@ export { ENGINE_DECK_IDS, SHADOW_DECK_IDS };
 /** Live performance surface channels only; shadow slots 5-8 are engine-only. */
 export const DECK_IDS: readonly DeckId[] = [1, 2, 3, 4] as const;
 
-/** Pitch fader range in percent; 100 renders as WIDE in the jog readout. */
-export type PitchRange = 8 | 16 | 100;
-export const PITCH_RANGES: readonly PitchRange[] = [8, 16, 100] as const;
+/** Pitch fader range in percent; 100 renders as WIDE in the jog readout.
+ *  Same set and cycle order as the rekordbox TEMPO range button (mimicked). */
+export type PitchRange = 6 | 10 | 16 | 100;
+export const PITCH_RANGES: readonly PitchRange[] = [6, 10, 16, 100] as const;
 
-export const EQ_FREQ_LOW_HZ = 250;
-export const EQ_FREQ_MID_HZ = 1200;
-export const EQ_FREQ_HIGH_HZ = 5000;
-export const EQ_MID_Q = 1.0;
+/** The range the range button steps to from `current`, wrapping WIDE back to 6. */
+export function nextPitchRangeInCycle(current: PitchRange): PitchRange {
+	const index = PITCH_RANGES.indexOf(current);
+	if (index < 0) throw new RangeError(`nextPitchRangeInCycle: invalid range ${current}`);
+	return PITCH_RANGES[(index + 1) % PITCH_RANGES.length];
+}
+
+/** Read a stored pitch range. The retired 8% range loads as 10 (the smallest
+ *  current range that still holds every tempo an 8 could hold); a current
+ *  range passes through; anything else is null so the caller refuses it. */
+export function migrateStoredPitchRange(raw: unknown): PitchRange | null {
+	if (raw === 8) return 10;
+	return PITCH_RANGES.find((range) => range === raw) ?? null;
+}
+
+/** Clamp a tempo ratio into `1 +- range/100`, keeping its sign. */
+export function clampRatioToPitchRange(ratio: number, range: PitchRange): number {
+	const limit = range / 100;
+	return 1 + Math.min(limit, Math.max(-limit, ratio - 1));
+}
+
+/** Channel EQ corner set id (issue #10127); the setting `eq_voicing`. */
+export type EqVoicing = 'current' | 'djm';
+export interface EqVoicingSet {
+	lowHz: number;
+	midHz: number;
+	highHz: number;
+	midQ: number;
+}
+/** Channel EQ corner sets (issue #10127). `current` is the original voicing and the default;
+ * `djm` uses the requested reference corners (LOW 70 Hz, MID 1 kHz, HI 13 kHz),
+ * not the manual's gain-range measurement frequencies or a measured hardware response.
+ * Both share the gain law below and the mid Q.
+ * Pinned with odj-audio by apps/audio-engine/tests/fixtures/eq-voicings.json. */
+export const EQ_VOICINGS: Readonly<Record<EqVoicing, Readonly<EqVoicingSet>>> = {
+	current: { lowHz: 250, midHz: 1200, highHz: 5000, midQ: 1.0 },
+	djm: { lowHz: 70, midHz: 1000, highHz: 13000, midQ: 1.0 }
+};
+export const EQ_VOICING_IDS: readonly EqVoicing[] = ['current', 'djm'] as const;
+export const EQ_VOICING_DEFAULT: EqVoicing = 'current';
+/** Whether `value` names a corner set. */
+export function isEqVoicing(value: unknown): value is EqVoicing {
+	return typeof value === 'string' && (EQ_VOICING_IDS as readonly string[]).includes(value);
+}
+// The mic channel and the sampler keep the `current` corners (not channel EQ).
+export const EQ_FREQ_LOW_HZ = EQ_VOICINGS.current.lowHz;
+export const EQ_FREQ_MID_HZ = EQ_VOICINGS.current.midHz;
+export const EQ_FREQ_HIGH_HZ = EQ_VOICINGS.current.highHz;
+export const EQ_MID_Q = EQ_VOICINGS.current.midQ;
 /** Knob 0 -> full cut (DJ-mixer style deep cut), knob 1 -> gentle boost. */
 export const EQ_MIN_DB = -26;
 export const EQ_MAX_DB = 6;
-/** TRIM knob 0..1 maps linearly to 0..2x amplitude (0.5 = unity). */
+/** TRIM knob 0..1 maps linearly to 0..2x amplitude (0.5 = unity): the top of the +6 dB range.
+ * The range-aware law (+6 or +9 dB, issue #10108) lives in rb/trim-law.ts. */
 export const TRIM_MAX_GAIN = 2;
 /** Every newly loaded deck starts 6 dB below unity, matching AutoDJ's renderer. */
 export const DECK_DEFAULT_PRE_GAIN_DB = -6;
@@ -68,7 +115,7 @@ export function assertUnitRange(name: string, value: number): void {
 /**
  * FILTER knob law: one BiquadFilterNode per side (lowpass for CCW, highpass
  * for CW), swept exponential-in-Hz (== linear-in-octaves, the L2 law from
- * `(private path)` section 1/6). Endpoints are that
+ * `private-path-redacted` section 1/6). Endpoints are that
  * doc's recommended constants, chosen so full travel never reaches silence
  * (LP floor keeps kick/sub, HP ceiling keeps hats/air) -- doc section on
  * calibration finding 4. This is the mechanism only: one fixed Q
@@ -103,11 +150,14 @@ export const FILTER_SECOND_SECTION_Q_DB = -3.010299956639812;
  * Domain the FILTER corner glides in on a knob move: 'hz' (shipped, a one-pole
  * on the frequency) or 'octave' (a one-pole on log2 of it, so LP and HP glide
  * symmetrically). The choice is calibration round filter-6 (MIXUX-05); mirrored
- * in `apps/audio-engine/src/mixer.rs`.
+ * in `apps/audio-engine/src/mixer.rs`. It is the default of the dev-only
+ * `variant_filter_glide_domain` (#10081), which the web engine reads live; the
+ * Rust engine keeps this value.
  */
 export type FilterGlideDomain = 'hz' | 'octave';
 export const FILTER_GLIDE_DOMAIN: FilterGlideDomain = 'hz';
-/** Time constant of the FILTER corner glide, either domain. */
+/** Time constant of the FILTER corner glide, either domain; the default of the dev-only
+ * `variant_filter_glide_time` (#10081), web engine only. */
 export const FILTER_GLIDE_S = 0.01;
 /** Smoothing time-constant for AudioParam changes (anti-zipper). */
 export const PARAM_SMOOTH_S = 0.01;
@@ -190,7 +240,7 @@ export const TRANSPORT_IMMEDIATE_SAFETY_S = 0.008;
  * plain play/pause was ~73ms of dead weight.
  *
  * Apparatus, the per-block sweep, the knee sweep and the falsification checks:
- * `(private path)`.
+ * `private-path-redacted`.
  */
 export const PROCESSOR_ONSET_RAMP_FACTOR = 0.39;
 /**
@@ -204,7 +254,7 @@ export const PROCESSOR_ONSET_RAMP_FACTOR = 0.39;
  * unset), and the only real win - 0.002, giving 2.9/24.0ms against 5.8/32.0ms -
  * shrinks the output buffer and so raises underrun probability under four decks
  * of worklets. A mid-set dropout costs more than the ~11ms it buys. Full probe
- * table: `(private path)`, appendix.
+ * table: `private-path-redacted`, appendix.
  *
  * It is a named constant rather than a bare `new AudioContext()` because every
  * shipping DJ application (rekordbox, Serato, Traktor) exposes a user-facing

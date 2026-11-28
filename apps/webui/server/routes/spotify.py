@@ -33,6 +33,7 @@ from apps.spotify import account as spotify_account
 from apps.spotify.acquisition import SOURCE_KEYS
 from apps.spotify.client import (
     DEFAULT_SCOPES,
+    PLAYLIST_SCOPES,
     TOKEN_CACHE_PATH,
     MissingCredentialsError,
     ReauthorizationRequired,
@@ -673,7 +674,9 @@ def _import_status_of(job: _ImportJob | None) -> ImportJobOut:
 
 def _spotify_import_client(*, interactive: bool) -> SpotifyClient:
     try:
-        return SpotifyClient.from_saved(interactive=interactive)
+        # SPOT-16794: playlist reads ask only for the playlist scopes, so a
+        # token cached before user-read-recently-played still serves imports.
+        return SpotifyClient.from_saved(interactive=interactive, scope=PLAYLIST_SCOPES)
     except MissingCredentialsError as exc:
         raise HTTPException(
             status_code=503,

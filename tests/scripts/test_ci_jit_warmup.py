@@ -164,7 +164,7 @@ def test_some_per_pr_job_runs_the_jit_guards_the_sharded_lane_ignores() -> None:
     The sharded `test` job carries `--ignore=tests/analysis`, which would
     silently take the lock, ordering and fingerprint guards out of every PR and
     leave them only in on-demand Full CI - the same as not gating them. It
-    cannot host the scoped step itself: (private path)
+    cannot host the scoped step itself: private-path-redacted
     requires that job to hold exactly ONE pytest step so `--splits`, `--group`
     and `.test_durations` stay unambiguous. So the step lives in `contracts`,
     the non-sharded per-PR job.

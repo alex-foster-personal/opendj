@@ -101,7 +101,7 @@ def render_report(payload: dict[str, Any]) -> str:
         "now a least-squares fit of beat time against beat index rather than the "
         "median inter-beat interval, which quantization biased; CMLt and AMLt are new; "
         "and F is reported shift-corrected alongside raw. See "
-        "(private path).",
+        "private-path-redacted.",
         "",
         "## Denominator",
         "",
@@ -197,7 +197,7 @@ def render_report(payload: dict[str, Any]) -> str:
         "condition under which they are the honest per-track cost. Round 0 measured contention "
         "understating librosa by roughly 85x when five candidates ran concurrently, so a figure "
         "from a loaded host is not a slower measurement, it is not a measurement. The round's "
-        "entry in (private path) is authoritative on the load actually carried. "
+        "entry in private-path-redacted is authoritative on the load actually carried. "
         "Parallel wall is the same pass with several workers, useful only for planning batch "
         "duration, under the same caveat.",
     ]

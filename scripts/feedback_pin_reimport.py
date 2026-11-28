@@ -3,7 +3,7 @@
 Usage::
 
     uv run python -m scripts.feedback_pin_reimport \\
-        --audit (private path) \\
+        --audit private-path-redacted \\
         --data-dir /path/to/data \\
         --archive /path/to/data/feedback/archive-20250912*.json
 """

@@ -1,0 +1,130 @@
+{
+ "transports": [
+  {
+   "id": "bridge",
+   "label": "Cable (Thunderbolt Bridge)",
+   "available": true,
+   "in_use": "yes",
+   "interfaces": [
+    {
+     "device": "bridge0",
+     "port": "Thunderbolt Bridge",
+     "ipv4": [
+      "10.250.77.1"
+     ],
+     "self_assigned": false,
+     "netmasks": [
+      "255.255.255.252"
+     ]
+    },
+    {
+     "device": "en4",
+     "port": "Ethernet Adapter (en4)",
+     "ipv4": [
+      "169.254.205.33"
+     ],
+     "self_assigned": true,
+     "netmasks": [
+      "255.255.0.0"
+     ]
+    }
+   ],
+   "rtt_ms": 1.71,
+   "note": "Up on this laptop: bridge0 10.250.77.1, en4 169.254.205.33 (self-assigned). Peer channel: The route to the peer 10.250.77.2 (10.250.77.2) leaves on bridge0 (Thunderbolt Bridge); TCP connect round trip p50 1.71 ms, p90 2.78 ms over the last 3 samples.",
+   "peer_channel": "yes",
+   "link": "no",
+   "link_nodes": 0,
+   "link_note": "No Link peer heard on this path.",
+   "rtt_p90_ms": 2.78,
+   "rtt_samples": 3
+  },
+  {
+   "id": "wired",
+   "label": "Wired LAN",
+   "available": false,
+   "in_use": "no",
+   "interfaces": [],
+   "rtt_ms": null,
+   "note": "No up interface of this kind on this laptop.",
+   "peer_channel": "no",
+   "link": "no",
+   "link_nodes": 0,
+   "link_note": "No Link peer heard on this path.",
+   "rtt_p90_ms": null,
+   "rtt_samples": 0
+  },
+  {
+   "id": "wifi",
+   "label": "Wi-Fi LAN",
+   "available": true,
+   "in_use": "no",
+   "interfaces": [
+    {
+     "device": "en0",
+     "port": "Wi-Fi",
+     "ipv4": [
+      "192.168.0.52"
+     ],
+     "self_assigned": false,
+     "netmasks": [
+      "255.255.255.0"
+     ]
+    }
+   ],
+   "rtt_ms": null,
+   "note": "Up on this laptop: en0 192.168.0.52.",
+   "peer_channel": "no",
+   "link": "yes",
+   "link_nodes": 1,
+   "link_note": "Link peers heard on this path: 1.",
+   "rtt_p90_ms": null,
+   "rtt_samples": 0
+  },
+  {
+   "id": "internet",
+   "label": "Internet",
+   "available": false,
+   "in_use": "no",
+   "interfaces": [],
+   "rtt_ms": null,
+   "note": "Not available: Ableton Link finds peers by UDP multicast on the local network only. Over the internet it needs a VPN that carries multicast (ZeroTier does); Tailscale does not carry multicast, so Link cannot cross it.",
+   "peer_channel": "no",
+   "link": "no",
+   "link_nodes": 0,
+   "link_note": "No Link peer heard on this path.",
+   "rtt_p90_ms": null,
+   "rtt_samples": 0
+  }
+ ],
+ "peer": {
+  "peer_url": "http://10.250.77.2:22",
+  "host": "10.250.77.2",
+  "ip": "10.250.77.2",
+  "device": "bridge0",
+  "kind": "bridge",
+  "rtt_ms": 1.71,
+  "reason": "The route to the peer 10.250.77.2 (10.250.77.2) leaves on bridge0 (Thunderbolt Bridge); TCP connect round trip p50 1.71 ms, p90 2.78 ms over the last 3 samples.",
+  "rtt": {
+   "p50_ms": 1.71,
+   "p90_ms": 2.78,
+   "samples": 3,
+   "failures": 0,
+   "last_error": null
+  },
+  "connect_error": null
+ },
+ "link_reach": {
+  "state": "heard",
+  "carabiner_connected": null,
+  "carabiner_peers": null,
+  "heard_nodes": 1,
+  "own_nodes": 0,
+  "devices_heard": [
+   "en0"
+  ],
+  "reason": "Link peers heard by multicast on: en0 (1)."
+ },
+ "warnings": [],
+ "basis": "peer_channel = the route to the PEER row's host (HTTP between the laptops); link = where Ableton Link peers' multicast is heard (receive-only listener); in_use = peer_channel (deprecated)",
+ "age_s": 0.0
+}

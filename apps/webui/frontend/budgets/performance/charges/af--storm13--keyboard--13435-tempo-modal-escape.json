@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 483673,
+  "measured_with_pr": 483933,
+  "sha": "9dc602e9aa",
+  "date": "Sat 14 Nov 2026",
+  "reason": "branch af--storm13--keyboard--13435-tempo-modal-escape grows the performance surface; measured +260 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

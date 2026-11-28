@@ -28,7 +28,7 @@ from scripts.skill_tree_lint import (
 REPO = Path(__file__).resolve().parents[2]
 
 
-def _skill(repo: Path, name: str, body: str = "", tree: str = "(private path)") -> Path:
+def _skill(repo: Path, name: str, body: str = "", tree: str = "private-path-redacted") -> Path:
     root = repo / tree / name
     root.mkdir(parents=True, exist_ok=True)
     (root / "SKILL.md").write_text(f"---\nname: {name}\n---\n{body}\n", encoding="utf-8")

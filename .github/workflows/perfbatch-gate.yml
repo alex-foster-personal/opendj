@@ -15,7 +15,7 @@ name: PERFBATCH Gate
 #    (`verdict` returns measurement-only before it reads the body), so the
 #    filter drops only runs whose answer is already known to be green; before
 #    it, every PR head spent a linux-light seat on that answer.
-#    (private path)
+#    private-path-redacted
 #    pins every policy prefix to a line here, so the two lists cannot drift.
 #
 # 2. STALE relative to the metadata it reads. Title and body change with no

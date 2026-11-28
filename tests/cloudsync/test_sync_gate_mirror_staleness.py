@@ -8,13 +8,17 @@ engine process. Before this file existed the gate read that document with no
 age bound, and the scheduler journaled ``deferred: deck_playing`` every round
 until the engine restarted.
 
-Every mirror below is written by the real route, so the stamp under test is the
-one the engine really writes. The only seam is the writer's clock read: a test
-places the page's last publish in the past instead of sleeping through the bound.
+Every mirror below is written by the real route, then aged by restamping the
+stored copy (never by patching process clocks). Gate unit cases may also pass
+``now_monotonic_s`` without moving the stored stamp.
 
 [if] the page last published longer ago than the bound [then] its playing mirror stops deferring sync, [else stop].
 [if] a playing mirror is fresh, exactly at the bound, or of unknown age [then] sync still defers, [else stop].
 [if] the wall clock steps after the last publish [then] the verdict does not move, [else stop].
+
+CLOUDSYNC-15055 (issue #11641) locks the unknown-age fail-closed contract named in
+PR #4796 review r4170596252; unit acceptance lives in
+``tests/cloudsync/test_sync_runtime_gates.py``.
 
 -Claude
 """
@@ -22,6 +26,7 @@ places the page's last publish in the past instead of sleeping through the bound
 from __future__ import annotations
 
 import math
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -58,6 +63,11 @@ _PLAYING: dict[str, Any] = {
 _CALM = {"available": True}
 _ELEVATED = {"available": True, "kernel_memory_pressure_level": 2}
 
+_FORBIDDEN_STAMP_SEAM = re.compile(
+    r"setattr\s*\([^)]*_(?:received_monotonic_s|received_at)|"
+    r"monkeypatch\.(?:setattr|context)[^;\n]*(?:\btime\b|\bdatetime\b|_received_)"
+)
+
 
 def _iso(moment: datetime) -> str:
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -65,54 +75,58 @@ def _iso(moment: datetime) -> str:
 
 def _put_mirror(
     http: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
     body: dict[str, Any],
     *,
-    monotonic_s: float,
-    wall_clock: datetime | None = None,
+    monotonic_s: float | None = None,
+    received_at: str | None = None,
 ) -> dict[str, Any]:
-    """Publish ``body`` through the real route with the engine's clocks reading these values.
-
-    Returns the document the engine now holds, which is exactly what the
-    scheduler's provider reads (``apps/engine_core/app.py``). The assertion is
-    the positive control on the seam: a renamed clock read would otherwise
-    leave every "old" mirror below freshly stamped.
-    """
-    with monkeypatch.context() as clocks:
-        clocks.setattr(state_routes, "_received_monotonic_s", lambda: monotonic_s)
-        if wall_clock is not None:
-            clocks.setattr(state_routes, "_received_at", lambda: _iso(wall_clock))
-        response = http.put(_MIRROR_URL, json=body)
+    """Publish ``body`` through the real route, then restamp the stored copy if asked."""
+    response = http.put(_MIRROR_URL, json=body)
     assert response.status_code == 202, response.text
+    if monotonic_s is not None or received_at is not None:
+        state_routes._restamp_ui_mirror_for_tests(http.app, monotonic_s=monotonic_s, received_at=received_at)
     stored = http.app.state.ui_mirror  # type: ignore[attr-defined]
-    assert stored[MIRROR_RECEIVED_MONOTONIC_KEY] == monotonic_s
+    if monotonic_s is not None:
+        assert stored[MIRROR_RECEIVED_MONOTONIC_KEY] == monotonic_s
+    else:
+        assert math.isfinite(stored[MIRROR_RECEIVED_MONOTONIC_KEY])
     return dict(stored)
 
 
 def _published(
-    monkeypatch: pytest.MonkeyPatch,
     body: dict[str, Any],
     *,
     seconds_ago: float = 0.0,
     monotonic_s: float | None = None,
-    wall_clock: datetime | None = None,
+    received_at: str | None = None,
 ) -> dict[str, Any]:
-    """The engine's stored mirror after one real publish ``seconds_ago``, then silence."""
+    """The engine's stored mirror after one real publish, optionally restamped older."""
     app = FastAPI()
     app.include_router(state_routes.router, prefix="/api/v1")
     stamp = time.monotonic() - seconds_ago if monotonic_s is None else monotonic_s
     with TestClient(app) as http:
-        return _put_mirror(http, monkeypatch, body, monotonic_s=stamp, wall_clock=wall_clock)
+        return _put_mirror(
+            http,
+            body,
+            monotonic_s=None if seconds_ago == 0.0 and monotonic_s is None else stamp,
+            received_at=received_at,
+        )
 
 
-def test_get_serves_the_gate_verdict_so_the_ui_agrees(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_staleness_suite_does_not_patch_process_clocks() -> None:
+    """[if] this file is read for clock monkeypatch seams [then] none are present, [else stop]."""
+    source = Path(__file__).read_text(encoding="utf-8")
+    assert _FORBIDDEN_STAMP_SEAM.search(source) is None
+
+
+def test_get_serves_the_gate_verdict_so_the_ui_agrees() -> None:
     """[if] the server gate calls a mirror stale [then] GET says so for the UI gate, [else stop]."""
     app = FastAPI()
     app.include_router(state_routes.router, prefix="/api/v1")
     with TestClient(app) as http:
-        _put_mirror(http, monkeypatch, _PLAYING, monotonic_s=time.monotonic() - 60.0)
+        _put_mirror(http, _PLAYING, monotonic_s=time.monotonic() - 60.0)
         assert http.get(_MIRROR_URL).json()["mirror_stale"] is True
-        _put_mirror(http, monkeypatch, _PLAYING, monotonic_s=time.monotonic())
+        _put_mirror(http, _PLAYING)
         assert http.get(_MIRROR_URL).json()["mirror_stale"] is False
 
 
@@ -121,22 +135,20 @@ def test_get_serves_the_gate_verdict_so_the_ui_agrees(monkeypatch: pytest.Monkey
 
 @pytest.mark.parametrize("seconds_ago", [MIRROR_LIVE_MAX_AGE_S + 1.0, 60.0, 3600.0, 86400.0])
 def test_playing_mirror_from_a_page_that_stopped_publishing_releases_the_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds_ago: float
+    tmp_path: Path, seconds_ago: float
 ) -> None:
     """[if] the last publish is past the bound [then] the gate stops deferring, [else stop]."""
-    mirror = _published(monkeypatch, _PLAYING, seconds_ago=seconds_ago)
+    mirror = _published(_PLAYING, seconds_ago=seconds_ago)
 
     assert mirror["decks"]["1"]["playing"] is True  # control: the document still says playing
     assert any_deck_playing(mirror) is False
     assert refuse_sync_round(tmp_path, mirror, pressure_payload=_CALM) is None
 
 
-def test_stale_playing_mirror_does_not_shed_for_pressure_either(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stale_playing_mirror_does_not_shed_for_pressure_either(tmp_path: Path) -> None:
     """[if] a dead page's mirror meets elevated pressure [then] no pressure_shed deferral, [else stop]."""
-    stale = _published(monkeypatch, {**_PLAYING, "xrun_sentinel": {"xruns": 3}}, seconds_ago=60.0)
-    fresh = _published(monkeypatch, {**_PLAYING, "xrun_sentinel": {"xruns": 3}})
+    stale = _published({**_PLAYING, "xrun_sentinel": {"xruns": 3}}, seconds_ago=60.0)
+    fresh = _published({**_PLAYING, "xrun_sentinel": {"xruns": 3}})
 
     assert refuse_sync_round(tmp_path, stale, pressure_payload=_ELEVATED) is None
     assert session_xruns_elevated(stale) is False
@@ -148,22 +160,22 @@ def test_stale_playing_mirror_does_not_shed_for_pressure_either(
 # ----- the overshoot: a live set must still defer ----------------------------
 
 
-def test_fresh_playing_mirror_still_defers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fresh_playing_mirror_still_defers(tmp_path: Path) -> None:
     """[if] a deck is playing on a page that is still publishing [then] sync defers, [else stop]."""
-    mirror = _published(monkeypatch, _PLAYING)
+    mirror = _published(_PLAYING)
 
     assert any_deck_playing(mirror) is True
     assert refuse_sync_round(tmp_path, mirror, pressure_payload=_CALM) == DEFER_REASON_DECK_PLAYING
 
 
-def test_the_bound_is_inclusive_and_is_the_telemetry_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_bound_is_inclusive_and_is_the_telemetry_bound(tmp_path: Path) -> None:
     """[if] a playing mirror is exactly the bound old [then] it still defers and one tick later it does not, [else stop].
 
     Exactly representable floats on purpose: ``(stamp + 15.0) - stamp`` is not
     15.0 for an arbitrary monotonic reading, and a boundary test that is off by
     one ulp tests nothing.
     """
-    mirror = _published(monkeypatch, _PLAYING, monotonic_s=1000.0)
+    mirror = _published(_PLAYING, monotonic_s=1000.0)
     at_bound = 1000.0 + MIRROR_LIVE_MAX_AGE_S
     past_bound = math.nextafter(at_bound, math.inf)
 
@@ -203,7 +215,7 @@ def test_playing_mirror_of_unknown_age_still_defers(tmp_path: Path, stamp: Any) 
 # ----- the clock: a wall-clock step must not move the verdict ----------------
 
 
-def test_wall_clock_stepping_back_does_not_revive_a_dead_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wall_clock_stepping_back_does_not_revive_a_dead_page(tmp_path: Path) -> None:
     """[if] the wall clock steps back after the last publish [then] the dead page's mirror still goes stale, [else stop].
 
     The stored ``received_at`` reads an hour AHEAD of now, which is what a
@@ -211,18 +223,16 @@ def test_wall_clock_stepping_back_does_not_revive_a_dead_page(tmp_path: Path, mo
     and a negative age passes any ``age > bound`` test as fresh for an hour.
     """
     ahead = datetime.now(UTC) + timedelta(hours=1)
-    mirror = _published(monkeypatch, _PLAYING, seconds_ago=60.0, wall_clock=ahead)
+    mirror = _published(_PLAYING, seconds_ago=60.0, received_at=_iso(ahead))
 
     assert mirror["received_at"] == _iso(ahead)  # control: the wall stamp really is in the future
     assert refuse_sync_round(tmp_path, mirror, pressure_payload=_CALM) is None
 
 
-def test_wall_clock_stepping_forward_does_not_release_a_live_page(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_wall_clock_stepping_forward_does_not_release_a_live_page(tmp_path: Path) -> None:
     """[if] the wall clock steps forward under a publishing page [then] its playing mirror still defers, [else stop]."""
     behind = datetime.now(UTC) - timedelta(hours=1)
-    mirror = _published(monkeypatch, _PLAYING, seconds_ago=1.0, wall_clock=behind)
+    mirror = _published(_PLAYING, seconds_ago=1.0, received_at=_iso(behind))
 
     assert mirror["received_at"] == _iso(behind)  # control: the wall stamp really is an hour old
     assert refuse_sync_round(tmp_path, mirror, pressure_payload=_CALM) == DEFER_REASON_DECK_PLAYING
@@ -231,9 +241,7 @@ def test_wall_clock_stepping_forward_does_not_release_a_live_page(
 # ----- end to end: the scheduler and the Sync now route -----------------------
 
 
-def test_scheduler_syncs_again_once_the_page_is_gone(
-    enroll_live_hub: str, enroll_spoke_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_scheduler_syncs_again_once_the_page_is_gone(enroll_live_hub: str, enroll_spoke_dir: Path) -> None:
     """[if] the page dies mid-track [then] the scheduler defers while it is fresh and syncs once it is stale, [else stop].
 
     The real scheduler, reading the mirror the way the engine wires it, running
@@ -256,13 +264,13 @@ def test_scheduler_syncs_again_once_the_page_is_gone(
         pressure_reader=lambda: _CALM,
     )
     with TestClient(app) as http:
-        _put_mirror(http, monkeypatch, _PLAYING, monotonic_s=time.monotonic())
+        _put_mirror(http, _PLAYING)
         live_outcome = scheduler.run_round(enroll_live_hub, "spoke")
         live_journal = [(row.status, row.message) for row in sync_status.read_results(enroll_spoke_dir)]
         live_calls = list(calls)
         # The state a minute after the page was killed: no DELETE ever arrived, and
         # the engine's last receipt of the same playing document is 60 s behind its clock.
-        _put_mirror(http, monkeypatch, _PLAYING, monotonic_s=time.monotonic() - 60.0)
+        _put_mirror(http, _PLAYING, monotonic_s=time.monotonic() - 60.0)
         dead_outcome = scheduler.run_round(enroll_live_hub, "spoke")
 
     assert (live_outcome, live_calls) == ("deferred", [])
@@ -273,9 +281,7 @@ def test_scheduler_syncs_again_once_the_page_is_gone(
     assert sync_status.read_results(enroll_spoke_dir)[0].status in {"ok", "inconclusive"}
 
 
-def test_sync_now_route_runs_once_the_page_is_gone(
-    enroll_live_hub: str, enroll_spoke_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_sync_now_route_runs_once_the_page_is_gone(enroll_live_hub: str, enroll_spoke_dir: Path) -> None:
     """[if] Sync now is pressed after the page died mid-track [then] it is not refused as deck_playing, [else stop].
 
     The real webui app: the same process holds the mirror route and the sync
@@ -284,9 +290,9 @@ def test_sync_now_route_runs_once_the_page_is_gone(
     """
     with ops_client(enroll_spoke_dir) as http:
         http.app.state.machine_pressure = _CALM  # type: ignore[attr-defined]
-        _put_mirror(http, monkeypatch, _PLAYING, monotonic_s=time.monotonic())
+        _put_mirror(http, _PLAYING)
         live = http.post("/api/v1/cloudsync/sync", json={"hub_url": enroll_live_hub, "name": "spoke"})
-        _put_mirror(http, monkeypatch, _PLAYING, monotonic_s=time.monotonic() - 60.0)
+        _put_mirror(http, _PLAYING, monotonic_s=time.monotonic() - 60.0)
         dead = http.post("/api/v1/cloudsync/sync", json={"hub_url": enroll_live_hub, "name": "spoke"})
 
     assert live.status_code == 409, live.text

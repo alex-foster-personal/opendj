@@ -8,7 +8,7 @@
  * a factory the reactive singleton in prefs.svelte.ts calls into.
  *
  * Agent parity is GET/PUT /api/v1/ui-prefs (disk-backed in
- * (private path)). The settings overlay is a second consumer of
+ * private-path-redacted). The settings overlay is a second consumer of
  * the same setters, not the external agent path.
  */
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+
 import pytest
 
 from tests.test_smartlists_route import (
@@ -13,6 +16,15 @@ from tests.test_smartlists_route import (
 pytest_plugins = ["tests.test_smartlists_route"]
 
 
+def _events_after(path, cursor=0):
+    conn = sqlite3.connect(str(path))
+    try:
+        rows = conn.execute("SELECT id, kind, payload_json FROM events WHERE id > ? ORDER BY id", (cursor,)).fetchall()
+        return [(event_id, kind, json.loads(payload)) for event_id, kind, payload in rows]
+    finally:
+        conn.close()
+
+
 @pytest.mark.requirement("LIBMX-01")
 def test_rename_smartlist_with_if_match(client, state_db_path):
     """[if] PUT includes name + If-Match [then] GET round-trips the new name, [else stop]."""
@@ -20,6 +32,7 @@ def test_rename_smartlist_with_if_match(client, state_db_path):
     detail = client.get(f"/api/v1/smartlists/{sid}")
     assert detail.status_code == 200
     etag = detail.headers["etag"]
+    cursor = _events_after(state_db_path)[-1][0]
     r = client.put(
         f"/api/v1/smartlists/{sid}",
         json={"rule": _BPM_RULE, "name": "after"},
@@ -28,6 +41,8 @@ def test_rename_smartlist_with_if_match(client, state_db_path):
     assert r.status_code == 200
     assert r.json()["name"] == "after"
     assert r.headers["etag"] != etag
+    events = _events_after(state_db_path, cursor)
+    assert [(kind, payload) for _, kind, payload in events] == [("smartlist.update", {"id": sid, "name": "after"})]
 
     listed = client.get("/api/v1/smartlists")
     assert listed.json()[0]["name"] == "after"
@@ -52,6 +67,7 @@ def test_rename_missing_if_match_428(client, state_db_path):
 def test_rename_stale_if_match_409(client, state_db_path):
     """[if] If-Match is stale [then] 409 conflict and name unchanged, [else stop]."""
     sid = _create_smartlist(state_db_path, "stale", _BPM_RULE)
+    cursor = _events_after(state_db_path)[-1][0]
     r = client.put(
         f"/api/v1/smartlists/{sid}",
         json={"rule": _BPM_RULE, "name": "new"},
@@ -60,6 +76,12 @@ def test_rename_stale_if_match_409(client, state_db_path):
     assert r.status_code == 409
     detail = client.get(f"/api/v1/smartlists/{sid}")
     assert detail.json()["name"] == "stale"
+    assert _events_after(state_db_path, cursor) == []
+    conn = sqlite3.connect(str(state_db_path))
+    try:
+        assert conn.execute("SELECT name FROM smartlists WHERE id=?", (sid,)).fetchone() == ("stale",)
+    finally:
+        conn.close()
 
 
 @pytest.mark.requirement("LIBMX-01")

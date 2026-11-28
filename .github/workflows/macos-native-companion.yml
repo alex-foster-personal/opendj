@@ -24,7 +24,7 @@ on:
       - scripts/check_waveform_installed_consumer.py
       - apps/sync/usb/pioneer/fixture_resolver.py
       - tests/fixtures/rb-usb-export.manifest.json
-      - (private path)
+      - tests/webui/test_waveform_native.py
       - Makefile
       - MANIFEST.in
       - pyproject.toml
@@ -44,7 +44,7 @@ on:
       - scripts/check_waveform_installed_consumer.py
       - apps/sync/usb/pioneer/fixture_resolver.py
       - tests/fixtures/rb-usb-export.manifest.json
-      - (private path)
+      - tests/webui/test_waveform_native.py
       - Makefile
       - MANIFEST.in
       - pyproject.toml

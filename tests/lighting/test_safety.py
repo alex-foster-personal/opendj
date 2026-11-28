@@ -246,15 +246,56 @@ def test_subthreshold_red_peak_extension_preserves_saturation_for_flash_counting
     assert _max_changes_per_window(times, reds, 20.0) <= 6
 
 
-def test_a_cap_setting_of_5_fails_naming_the_3_per_second_maximum(tmp_path: Path) -> None:
-    """[if] flash_limit_per_second is 5 [then] load fails naming the 3 per second maximum."""
-    path = tmp_path / "lighting.json"
-    path.write_text(json.dumps({"sacn_cid": "00112233-4455-6677-8899-aabbccddeeff", "flash_limit_per_second": 5}))
-    with pytest.raises(SafetySettingsError, match=r"3 flashes per second"):
-        load_safety_settings(path)
+@pytest.mark.requirement("TESTINFRA-14218")
+def test_missing_safety_settings_file_returns_documented_safe_default(tmp_path: Path) -> None:
+    """[if] the safety settings file is missing [then] loading returns safe default 3 per second."""
     missing = tmp_path / "missing.json"
     assert load_safety_settings(missing).flash_limit_per_second == 3.0
 
+    bare = tmp_path / "bare.json"
+    bare.write_text("{}")
+    assert load_safety_settings(bare).flash_limit_per_second == 3.0
+
+
+@pytest.mark.requirement("TESTINFRA-14218")
+def test_malformed_or_wrong_shaped_safety_settings_file_fails_naming_path(tmp_path: Path) -> None:
+    """[if] the safety settings file is malformed or wrong-shaped [then] load fails naming its path."""
+    bad_json = tmp_path / "broken.json"
+    bad_json.write_text("{not-json")
+    with pytest.raises(SafetySettingsError, match=str(bad_json)):
+        load_safety_settings(bad_json)
+
+    as_list = tmp_path / "list.json"
+    as_list.write_text("[]")
+    with pytest.raises(SafetySettingsError, match=str(as_list)):
+        load_safety_settings(as_list)
+
+    as_string = tmp_path / "string.json"
+    as_string.write_text(json.dumps("only-a-string"))
+    with pytest.raises(SafetySettingsError, match=str(as_string)):
+        load_safety_settings(as_string)
+
+
+@pytest.mark.requirement("TESTINFRA-14218")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"flash_limit_per_second": 5},
+        {"flash_limit_per_second": -1},
+        {"flash_limit_per_second": float("nan")},
+        {"flash_limit_per_second": float("inf")},
+    ],
+)
+def test_invalid_flash_cap_refuses_before_any_frame_is_limited(tmp_path: Path, payload: dict) -> None:
+    """[if] flash cap is negative, non-finite, or above three [then] load fails before limiting."""
+    path = tmp_path / "cap.json"
+    path.write_text(json.dumps(payload))
+    with pytest.raises(SafetySettingsError):
+        load_safety_settings(path)
+
+
+def test_a_lower_cap_setting_limits_stricter_than_default(tmp_path: Path) -> None:
+    """[if] flash_limit_per_second is 2 [then] the limiter enforces the lower cap on frames."""
     low_path = tmp_path / "low.json"
     low_path.write_text(json.dumps({"flash_limit_per_second": 2}))
     limiter = FlashLimiter(load_safety_settings(low_path))

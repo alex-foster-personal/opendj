@@ -1,0 +1,9 @@
+{
+	"bytes": 1024,
+	"measured_main": 677296,
+	"measured_with_pr": 677721,
+	"sha": "f61ea00a51",
+	"date": "Fri 20 Nov 2026",
+	"reason": "PR 16451 regenerates src/lib/api-types.ts for the three mix-script routes; that is the PR's only frontend change and the lazily loaded chunk measured 425 B gzip larger",
+	"payback": "none planned; the routes are new API surface the generated types must describe"
+}

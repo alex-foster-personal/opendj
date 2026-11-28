@@ -8,7 +8,7 @@ folders). Counting rows told the maintainer he had "2k tracks"; he has about 1.2
 * ``build_song_index``: one song per group of present rows, joined when they
   share a file path (ALWAYS) or the v1 song key: normalized title + artists +
   duration in whole seconds (``SONG_KEY``). The ADR
-  ``(private path)`` records it and the
+  ``private-path-redacted`` records it and the
   post-v1 move to an acoustic fingerprint. A row missing any key part is its
   own song unless its path joins it to another.
 * ``lane_songs`` / ``usable_songs`` / ``step_songs``: the drain's and the
@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from apps.shared.song_identity import artists_from_json, song_key
+from apps.shared.state.user_values import effective_identity_sql
 
 
 class CFG:
@@ -125,7 +126,8 @@ def read_song_index(conn_factory: Callable[[], sqlite3.Connection], present: Seq
             batch = ids[start : start + CFG.ID_BIND_BATCH]
             marks = ",".join("?" * len(batch))
             for sid, title, artists_json, duration_ms in conn.execute(
-                f"SELECT stable_id, title, artists_json, duration_ms FROM tracks WHERE stable_id IN ({marks}) AND deleted_at IS NULL", batch
+                f"SELECT stable_id, {effective_identity_sql('title')}, {effective_identity_sql('artist')}, duration_ms "
+                f"FROM tracks WHERE stable_id IN ({marks}) AND deleted_at IS NULL", batch
             ):
                 meta[str(sid)] = (title, artists_from_json(artists_json), duration_ms)
     finally:

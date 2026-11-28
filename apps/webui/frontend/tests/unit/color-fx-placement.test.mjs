@@ -3,114 +3,17 @@
 // [if] colorBus is fed by anything but filterDry, filterLpWet and filterHpWet after the high shelf [then] the send tap moved
 // [if] the SPACE or ECHO return feeds anything but the channel's cue and fader [then] the insert is no longer pre-fader
 // [if] a color FX node is reachable downstream of the fader (thru or USB routing) [then] the fader no longer cuts the wet tail
-// [if] cue is fed by anything but colorBus and the two returns [then] the phones no longer hear the effect pre-fader
+// [if] cue is fed by anything but the dry gate, colorBus and the two returns [then] the phones no longer hear the effect pre-fader
 // [if] a post-fader splice passes the after-the-fader check [then] the detector is blind
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
+import { fakeContext } from './fixtures/color-fx-schedule-fakes.mjs';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let graph;
 let live;
 let channel;
-
-// Same fakes as color-fx.test.mjs. Nodes keep their context NON-enumerable:
-// compare fake nodes with assert.ok(a === b), never deepEqual on nodes.
-class FakeParam {
-	constructor(value = 0) {
-		this.value = value;
-		this.events = [];
-	}
-	cancelScheduledValues(t) {
-		this.events = this.events.filter((e) => e[2] < t);
-	}
-	setValueAtTime(v, t) {
-		this.events.push(['set', v, t]);
-	}
-	setTargetAtTime(v, t, tau) {
-		this.events.push(['target', v, t, tau]);
-	}
-	linearRampToValueAtTime(v, t) {
-		this.events.push(['linear', v, t]);
-	}
-}
-class FakeNode {
-	constructor(kind, ctx) {
-		this.kind = kind;
-		Object.defineProperty(this, 'context', { value: ctx, enumerable: false });
-		this.outputs = new Set();
-	}
-	connect(node) {
-		this.outputs.add(node);
-		return node;
-	}
-	disconnect(node) {
-		if (node === undefined) this.outputs.clear();
-		else this.outputs.delete(node);
-	}
-}
-function fakeContext() {
-	const ctx = {
-		currentTime: 10,
-		sampleRate: 8000,
-		_node(kind) {
-			const n = new FakeNode(kind, ctx);
-			ctx.created.push(n);
-			return n;
-		},
-		createGain() {
-			const n = ctx._node('gain');
-			n.gain = new FakeParam(1);
-			return n;
-		},
-		createAnalyser() {
-			return ctx._node('analyser');
-		},
-		createChannelSplitter() {
-			return ctx._node('splitter');
-		},
-		createDelay(max) {
-			const n = ctx._node('delay');
-			n.maxDelayTime = max;
-			n.delayTime = new FakeParam(0);
-			return n;
-		},
-		createBiquadFilter() {
-			const n = ctx._node('biquad');
-			n.type = 'lowpass';
-			n.frequency = new FakeParam(350);
-			n.Q = new FakeParam(1);
-			n.gain = new FakeParam(0);
-			return n;
-		},
-		createWaveShaper() {
-			const n = ctx._node('waveshaper');
-			n.curve = null;
-			n.oversample = 'none';
-			return n;
-		},
-		createChannelMerger() {
-			return ctx._node('merger');
-		},
-		createConvolver() {
-			const n = ctx._node('convolver');
-			n.buffer = null;
-			return n;
-		},
-		createBuffer(channels, length, sampleRate) {
-			const data = Array.from({ length: channels }, () => new Float32Array(length));
-			return {
-				length,
-				sampleRate,
-				numberOfChannels: channels,
-				copyToChannel: (src, ch) => data[ch].set(src),
-				data
-			};
-		}
-	};
-	Object.defineProperty(ctx, 'created', { value: [], enumerable: false });
-	return ctx;
-}
 
 function channelState() {
 	return {
@@ -133,6 +36,7 @@ function buildDeck1(ctx, usb = false) {
 	const externalMerger = usb ? ctx.createGain() : null;
 	const channels = { 1: channelState(), 2: channelState(), 3: channelState(), 4: channelState() };
 	channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx,
 		mixerState: { channels, crossfader: 0.5 },
 		masterGain,
@@ -246,9 +150,11 @@ describe('color FX placement (COLORFX-10754)', () => {
 		assertSameSet(inbound(ctx, nodes.filterHpWet), [nodes.filterHp], 'filterHpWet inputs');
 		assertSameSet(
 			[...nodes.colorBus.outputs],
-			[nodes.cue, nodes.fader, rt.graph.toneDark, rt.graph.toneBright],
+			[nodes.dryGate, rt.graph.toneDark, rt.graph.toneBright],
 			'colorBus outputs'
 		);
+		assertSameSet(inbound(ctx, nodes.dryGate), [nodes.colorBus], 'dryGate inputs');
+		assertSameSet([...nodes.dryGate.outputs], [nodes.cue, nodes.fader], 'dryGate outputs');
 	});
 
 	test('the SPACE and ECHO returns connect to exactly cue and fader', () => {
@@ -300,7 +206,7 @@ describe('color FX placement (COLORFX-10754)', () => {
 		const rt = spliceSpaceAndEcho(nodes);
 		assertSameSet(
 			inbound(ctx, nodes.cue),
-			[nodes.colorBus, rt.graph.echoReturn, rt.graph.spaceReturn],
+			[nodes.dryGate, rt.graph.echoReturn, rt.graph.spaceReturn],
 			'cue inputs'
 		);
 		assertSameSet([...nodes.cue.outputs], [cueSum], 'cue outputs');

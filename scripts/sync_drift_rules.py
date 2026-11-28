@@ -115,7 +115,7 @@ RULES: dict[str, str] = {
     ),
     "naive_stamp_default": (
         "DEFAULT CURRENT_TIMESTAMP makes SQLite write a NAIVE stamp "
-        "without a UTC offset. CloudSync cannot place that on the UTC "
+        "('2026-07-24 16:37:42'). CloudSync cannot place that on the UTC "
         "line, so every row minted by this default is quarantined out of the "
         "sync set. Default to NULL and stamp it from "
         "apps.shared.state.sync_stamp instead."
@@ -165,7 +165,7 @@ RULES: dict[str, str] = {
         "table docs. Those two are what every other reader trusts to say what "
         "is supposed to be there, so an undeclared table is invisible to the "
         "tripwire test and to anyone auditing what syncs. FIX BOTH SIDES, "
-        "not one: tests/database/test_agents_md_generator.py asserts "
+        "not one: private-path-redacted asserts "
         "set(TABLE_DOCS) EQUALS the documentable set, so adding a name to "
         "FOREIGN_AUTHORITY_TABLES without documenting it turns this "
         "violation into a red test rather than a fix. Declare the table in "
@@ -209,15 +209,15 @@ _LIVE_ORIGINAL_DEBT: str = (
 
 NAIVE_DEFAULT_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("engine_core_durable", "duplicate_clusters", "created_at"): _CONSOLIDATION_DEBT.format(
-        legacy="apps/dedup/schema.py",
+        legacy="apps/dedup/contract/schema.py",
         domain="_DEDUP is in DOMAINS, the durable ladder applied to state.db",
     ),
     ("engine_core_durable", "track_aliases", "detected_at"): _CONSOLIDATION_DEBT.format(
-        legacy="apps/dedup/schema.py",
+        legacy="apps/dedup/contract/schema.py",
         domain="_DEDUP is in DOMAINS, the durable ladder applied to state.db",
     ),
     ("engine_core_durable", "tag_provenance", "unified_at"): _CONSOLIDATION_DEBT.format(
-        legacy="apps/dedup/schema.py",
+        legacy="apps/dedup/contract/schema.py",
         domain="_DEDUP is in DOMAINS, the durable ladder applied to state.db",
     ),
     ("engine_core_cache", "fingerprints", "computed_at"): _CONSOLIDATION_DEBT.format(
@@ -229,15 +229,15 @@ NAIVE_DEFAULT_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ),
     ("dedup", "duplicate_clusters", "created_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps/dedup/apply.py and apps/dedup/find_clusters.py",
-        containment="data/dedup/phase7.sqlite, and no dedup table is in SYNC_TABLES",
+        containment="private-path-redacted, and no dedup table is in SYNC_TABLES",
     ),
     ("dedup", "track_aliases", "detected_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps/dedup/apply.py and apps/dedup/find_clusters.py",
-        containment="data/dedup/phase7.sqlite, and no dedup table is in SYNC_TABLES",
+        containment="private-path-redacted, and no dedup table is in SYNC_TABLES",
     ),
     ("dedup", "tag_provenance", "unified_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps/tags/apply.py",
-        containment="data/dedup/phase7.sqlite, and no dedup table is in SYNC_TABLES",
+        containment="private-path-redacted, and no dedup table is in SYNC_TABLES",
     ),
     ("fingerprints", "fingerprints", "computed_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps.shared.fingerprints.FingerprintCache",
@@ -248,7 +248,7 @@ NAIVE_DEFAULT_ALLOWLIST: dict[tuple[str, str, str], str] = {
 
 NAIVE_DEFAULT_SOURCES: frozenset[str] = frozenset(
     {
-        "apps/dedup/schema.py",
+        "apps/dedup/contract/schema.py",
         "apps/engine_core/store/schema.py",
         "apps/shared/fingerprints.py",
     }
@@ -269,37 +269,7 @@ three files here account for all 8 naive defaults the scan finds, and no
 other module under apps/ declares one."""
 
 
-MIRROR_VERSION_DEBT: dict[int, str] = {
-    7: (
-        "Wed 9 Sep 2026. The mirror is stuck at 7 while the shared ladder has "
-        "moved on, and this is the omission D-06 exists to catch: v8 "
-        "(analysis retention) landed on main without the "
-        "LEGACY_SHARED_STATE_VERSION bump that v7 got "
-        "(specs/cloudsync-spec.md records that reconciliation). NOT FIXED "
-        "HERE, because bumping the constant is not the fix and would assert "
-        "something false. MEASURED, not assumed: v8 creates four tables AND "
-        "THREE VIEWS (tracks_available, tracks_unavailable, "
-        "track_fields_available). The consolidated ladder builds the four "
-        "tables -- tests/engine_core/test_store_schema.py::"
-        "test_object_names_match_legacy passes -- but it builds ZERO views, "
-        "and that test cannot see the gap because its `objects()` helper "
-        "selects type IN ('table','index'). A fresh consolidated DB was "
-        "built and queried for views to confirm it, rather than trusting "
-        "the green test. Bumping the mirror to 8 would therefore declare "
-        "the consolidated ladder caught up to a version whose DDL it does "
-        "not fully create, which is exactly the shape of claim this rule "
-        "refuses. UNBLOCK ORDER: (1) teach the consolidated ladder the "
-        "three v8 views, (2) widen that test's `objects()` to include "
-        "type='view' so the next missing view fails there instead of here, "
-        "(3) bump LEGACY_SHARED_STATE_VERSION to match, (4) delete this "
-        "entry. Steps 1 and 2 are schema decisions on a dormant "
-        "consolidation target, so they are the maintainer's call rather than a lint "
-        "fix. Keyed on the MIRROR value, so moving it re-arms the check; a "
-        "later SCHEMA_VERSION bump deliberately does NOT, because it leaves "
-        "this same debt unpaid one step further behind rather than creating "
-        "a new one."
-    ),
-}
+MIRROR_VERSION_DEBT: dict[int, str] = {}
 """Known, dated cases of engine_core's mirror of the shared-state terminal
 version being STUCK BEHIND that version.
 
@@ -340,13 +310,13 @@ SHIPPED_MIGRATIONS: dict[int, str] = {
     # migrations_v6_v8.py, issue #1583): all seven still match, so the split
     # moved the statements without editing them.
     8: "102bb10ad679ecb2",
-    # v9 (MACHINE ENROLLMENT, specs/design_decision_12.md). Recorded in the
+    # v9 (MACHINE ENROLLMENT, private-path-redacted). Recorded in the
     # same commit that appends the step -- which is the whole point of D-07:
     # v8 shipped with no fingerprint at all, and nothing said so until this
     # guard was written months later.
     9: "e64477deff84f6e3",
     # v10 (karaoke lyric_verdict + the sync_policies asset_kind rebuild,
-    # specs/karaoke-lyrics-operational-plan.md D13.1-D13.2). Recorded in the
+    # private-path-redacted D13.1-D13.2). Recorded in the
     # same commit that appends the step, as D-07 asks. Landed as v10 because
     # v9 went to machine enrollment while this work was in flight.
     10: "cacbe912b516bcd4",
@@ -398,18 +368,54 @@ SHIPPED_MIGRATIONS: dict[int, str] = {
     23: "f364648aac8d9582",
     # v24 (drop the never-read idx_path_availability_checked, STATE-21).
     24: "d9a16327965bb5e0",
+    # v25 (transition memory, ADR-0129).
+    25: "e7575abd314c2a1d",
+    # v26 (library organization foundation, Library Organization PRD s6).
+    26: "66d01fdb67075203",
+    27: "32b659b290359d1d",
+    # v28 (AutoPlay decision record and verdict, ADR-0139).
+    28: "596569425ff52315",
+    # v29 (live membership lookup by stable_id, issue #8785).
+    29: "b4871d6560fb1cb5",
+    # v30 (track_edit + playlist_memberships.edit_id, LIBEDIT-9179).
+    30: "9941fe86312c8294",
+    # v31 (library_completeness_config, #11219).
+    31: "f026220492dceb4d",
+    # v32 (label_task / label_response / contribution_ledger, issue #11192).
+    32: "cee05a25e635c518",
+    # v33 (track_user_value + track_effective view, issue #7880).
+    33: "537088c1a9bddb8c",
+    # v34 (track_fields source CHECK gains 'virtualdj', issue #15951).
+    34: "1471ca70a346532e",
 }
 
 
 DDL_SOURCE_FILES: dict[str, str] = {
-    # ----- authorities over data/state/state.db ------------------------------
+    "apps/shared/state/migrations_v25.py": "AUTHORITY. Ladder step v25, transition memory table.",
+    "apps/shared/state/migrations_v28.py": "AUTHORITY. Ladder step v28, AutoPlay decision record and verdict tables.",
+    "apps/shared/state/migrations_v30.py": "AUTHORITY. Ladder step v30, track_edit virtual edits table.",
+    "apps/shared/state/migrations_v31.py": (
+        "AUTHORITY. Ladder step v31, library completeness config table (#11219)."
+    ),
+    "apps/shared/state/migrations_v32.py": (
+        "AUTHORITY. Ladder step v32, in-app labelling tables and karma ledger."
+    ),
+    "apps/shared/state/migrations_v33.py": (
+        "AUTHORITY. Ladder step v33, track_user_value and the track_effective view (#7880)."
+    ),
+    "apps/shared/state/migrations_v34.py": (
+        "AUTHORITY. Ladder step v34, track_fields rebuild adding virtualdj to its source CHECK (#15951)."
+    ),
+    # ----- authorities over private-path-redacted ------------------------------
     "apps/shared/state/schema.py": "AUTHORITY. The migration ladder itself.",
+    "apps/set_notes/schema.py": "AUTHORITY. Set notes tables, their own ladder on state.db.",
     "apps/shared/state/migrations.py": "AUTHORITY. Ladder steps v1-v5 (issue #1583 split).",
     "apps/shared/state/migrations_v6_v8.py": "AUTHORITY. Ladder steps v6-v8.",
     "apps/shared/state/migrations_v9.py": "AUTHORITY. Ladder step v9, machine enrollment.",
     "apps/shared/state/migrations_v10.py": "AUTHORITY. Ladder step v10, karaoke lyric_verdict.",
     "apps/shared/state/migrations_v11.py": "AUTHORITY. Ladder step v11, machine sync credentials.",
     "apps/shared/state/migrations_v12.py": "AUTHORITY. Ladder step v12, synced feedback_pins.",
+    "apps/shared/state/migrations_v26.py": "AUTHORITY. Ladder step v26, library organization tables.",
     "apps/shared/state/migrations_v16.py": (
         "AUTHORITY. Ladder step v16, schema_meta_markers and the changelog "
         "lookup indexes."
@@ -429,7 +435,35 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "state_db.open_rw returns, to hold identity-collapse remaps across "
         "batched hub_apply calls. Not in the sync set itself."
     ),
-    "apps/analysis/store.py": "AUTHORITY. Additive DDL on the shared connection.",
+    "apps/sync_hub/stem_meter.py": (
+        "AUTHORITY. Additive on the shared connection: apps/sync_hub/"
+        "service_stem_assets.py runs ensure_usage_table against the same "
+        "state.db before it meters a CloudStems bundle, so stem_bundle_usage "
+        "is created in the live file on the first presign of a month. Not in "
+        "the sync set itself -- a hub's own monthly quota is not replicated."
+    ),
+    "apps/sync_hub/hub_answered.py": (
+        "AUTHORITY. Additive on the shared connection: apps/sync_hub/client.py "
+        "runs ensure_answered_table against the same state.db when a hub answers "
+        "rows as not newer (issue #10304), so sync_hub_answered is created in the "
+        "live file. Machine-local bookkeeping, not in the sync set itself."
+    ),
+    "apps/analysis/analysis_records_tables_sql.py": (
+        "AUTHORITY. Holds the analysis and analysis_events CREATE TABLE text "
+        "(moved out of apps/analysis/store.py by PR #10633, which left store.py "
+        "with no DDL of its own). store._ensure_analysis_tables executes it on "
+        "the shared state.db connection, and STATE_AUTHORITIES names this file "
+        "for that entry point because the scan reads files. "
+        "apps/engine_core/store/schema.py (SEPARATE, DORMANT) also splices it "
+        "into _ANALYSIS."
+    ),
+    "apps/analysis/native_tables_sql.py": (
+        "FRAGMENT. Holds the native-analysis v1 CREATE TABLE text only. "
+        "apps/analysis/store.py splices it into "
+        "_ANALYSIS_TABLES_SQL and apps/engine_core/store/schema.py (SEPARATE, "
+        "DORMANT) splices it into _NATIVE_ANALYSIS_V1; this file executes "
+        "nothing itself, so it adds no STATE_AUTHORITIES entry."
+    ),
     "apps/analysis/queue_store.py": (
         "AUTHORITY. The backfill queue, additive on the same shared connection: "
         "apps/webui/server/routes/analysis_backfill.py and apps.analysis.queue_cli "
@@ -437,17 +471,48 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "apps.analysis.store.open_conn, so analysis_queue_batch and "
         "analysis_queue_item are created in the live file on first use."
     ),
-    "apps/analysis/queue_stale.py": (
+    "apps/shared/state/analysis_stale.py": (
         "AUTHORITY, and a SECOND file rather than a second entry point: it owns "
         "analysis_stale on its own and ensure_queue_tables runs its DDL alongside "
         "the queue's. Declared separately because the scan reads FILES -- folding "
         "it into the line above would leave a DDL-bearing file unclassified."
     ),
+    "apps/genre_infer/findings.py": (
+        "AUTHORITY. The genre findings store (GENRE-03), additive on the shared "
+        "connection: the genre routes, the genre lane and the genre CLI all call "
+        "ensure_schema on the live state.db, so genre_findings, genre_vectors, "
+        "genre_search_cache, genre_config, genre_tag_writes and enrichment_claims "
+        "are created on first use. Machine-local by decision (the genre findings ADR)."
+    ),
     "apps/shared/pairings/schema_sql.py": "AUTHORITY, TWICE. Two ladders, two entry points.",
     "apps/shared/play_orders/schema.py": "AUTHORITY. Its own private version counter.",
+    "apps/autodj/try_picks.py": "AUTHORITY. Try-er jobs and picks (TRYER-13), its own private version counter.",
+    "apps/shared/set_target/store.py": (
+        "AUTHORITY. Set target length and skip-in-set flags (LIBUX-8679), additive "
+        "on the shared connection: the set_target routes run ensure_schema on the "
+        "live state.db, so set_targets and set_skips are created on first use."
+    ),
+    "apps/webui/server/crowd_requests.py": (
+        "AUTHORITY. Crowd request session and list (CROWDREQ-10749), additive "
+        "on the shared connection: the request routes run ensure_schema on the "
+        "live state.db, so crowd_request_session and crowd_requests are created "
+        "on first use."
+    ),
     "apps/shared/playlist_sets/schema.py": "AUTHORITY. Its own private version counter.",
     "apps/spotify/state_aux.py": "AUTHORITY. Aux tables for the Spotify import.",
-    "apps/launcher/scripts/bootstrap_db.py": "AUTHORITY. The launcher's additive fts5 migration.",
+    "apps/spotify/track_sources.py": (
+        "FRAGMENT. Holds the track_sources CREATE TABLE text only (CAT-16794); "
+        "apps/spotify/state_aux.py splices it into AUX_MIGRATIONS and runs it "
+        "in ensure_aux_tables, so this file executes no DDL itself."
+    ),
+    "apps/launcher/scripts/db_schema.py": (
+        "AUTHORITY. The launcher's additive fts5 + frecency DDL (applied via "
+        "bootstrap_db.apply_launcher_migration on state.db)."
+    ),
+    "apps/launcher/scripts/bootstrap_db.py": (
+        "DELEGATES. Runtime bootstrap/migration entry point; palette CREATE "
+        "TABLE strings live in db_schema.py."
+    ),
     "apps/launcher/src-tauri/src/state.rs": (
         "AUTHORITY, AND NOT PYTHON. get_db_path prefers <repo>/data/state/state.db "
         "whenever it exists, and ensure_launcher_meta runs CREATE TABLE IF NOT "
@@ -456,11 +521,26 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "and executed by scripts.sync_drift_subject.rust_ddl_statements."
     ),
     # ----- owns a SEPARATE sqlite file ---------------------------------------
-    "apps/dedup/schema.py": "SEPARATE FILE data/dedup/phase7.sqlite. Built as its own ladder.",
+    "apps/dedup/contract/schema.py": "SEPARATE FILE private-path-redacted. Built as its own ladder.",
+    "apps/cloud/offload_ledger.py": (
+        "SEPARATE FILE private-path-redacted: the machine-local cloud offload ledger "
+        "(OFFLOAD-8598). Never synced and never state.db."
+    ),
+    "apps/ai_gateway_worker/migrations/0001_init.sql": "SEPARATE DATABASE, the hosted Worker's D1. Never on a user machine.",
+    "apps/entitlements/polar.py": (
+        "SEPARATE FILE entitlements-polar.sqlite beside the hosted hub's DB: "
+        "the Polar standing snapshot cache (CSPAY-02). Never state.db."
+    ),
     "apps/sync/analysis_writeback.py": (
         "SEPARATE FILE (sidecar odjAnalysisScalar inside rekordbox's OWN "
         "master.plain.db, same as apps/adapters/rekordbox/writer.py -- not "
         "state.db)."
+    ),
+    "apps/adapters/rekordbox/sidecar_schema.py": (
+        "SEPARATE FILE (vendor sidecar tables rb_hot_cue_reversal and "
+        "rb_hot_cue_slot_revision inside rekordbox's OWN vendor master.db, moved "
+        "verbatim out of apps/engine_core/store/schema.py Tue 22 Sep 2026 so the "
+        "adapter owns its DDL -- not state.db)."
     ),
     "apps/shared/fingerprints.py": "SEPARATE FILE, the chromaprint cache. Built as its own ladder.",
     "apps/engine_core/store/schema.py": "SEPARATE, DORMANT. The consolidation target.",
@@ -468,7 +548,18 @@ DDL_SOURCE_FILES: dict[str, str] = {
     "apps/lyrics/search_index_schema.py": "SEPARATE FILE, the lyrics search index.",
     "apps/shared/hashing.py": "SEPARATE FILE, a content-hash cache.",
     "apps/sync/fingerprint.py": "SEPARATE FILE, the sync fingerprint cache.",
-    "apps/voice/settings.py": "SEPARATE FILE data/voice/settings.sqlite.",
+    "apps/tags/title_fix_store_schema.py": (
+        "SEPARATE FILE <state_dir>/title-fix.db, the title fixer's proposal store. It only "
+        "reads state.db rows through the backend and writes tracks through update_tracks."
+    ),
+    "apps/voice/settings.py": "SEPARATE FILE private-path-redacted.",
+    "apps/opendj_pins/store.py": (
+        "SEPARATE FILE, the caller's sqlite_path handed to "
+        "apps.opendj_pins.http.mount_pins_router (PR #12172): one pins table of "
+        "JSON documents for a mountable pins service. Nothing in apps/ mounts it "
+        "yet (tests/opendj_pins only), and the webui's synced pins stay in "
+        "state.db feedback_pins (ladder v12). Never state.db."
+    ),
     "apps/webui/server/search_index.py": (
         "SEPARATE FILE. Its first line says so: never mutate state.db's own schema."
     ),
@@ -477,8 +568,29 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "Derived beatgrid-quality verdicts (GRIDFLAG-02): rebuildable from the "
         "grids, no migration, never synced."
     ),
+    "apps/shared/state/sampler_store.py": (
+        "SEPARATE FILE <state dir>/sampler.db, a sidecar next to state.db. "
+        "Edge sampler captures, slot names, descriptions, settings, sets, pins "
+        "and flags (EDGESAMP-15, EDGESAMP-20): local UI state, no migration, "
+        "never synced."
+    ),
+    "apps/webui/server/grid_audio_fit_store.py": (
+        "SEPARATE FILE <state dir>/grid-quality.db, the same sidecar as "
+        "grid_quality_store. Derived grid-vs-audio verdicts (GRIDFIT-02): "
+        "rebuildable from the grids and audio, no migration, never synced."
+    ),
+    "apps/webui/server/audio_quality_store.py": (
+        "SEPARATE FILE <state dir>/audio-quality.db, a sidecar next to state.db. "
+        "Derived audio-quality scan facts (QLTSCAN-03): rebuildable from the "
+        "audio files, no migration, never synced."
+    ),
+    "apps/webui/server/search_gaps_store.py": (
+        "SEPARATE FILE <state dir>/search-gaps.db, a sidecar next to state.db. "
+        "The log of zero-result library searches (LIBM-87b, issue #12321): machine-local, "
+        "one CREATE TABLE IF NOT EXISTS, no migration, never synced."
+    ),
     "apps/sets/state.py": (
-        "SEPARATE FILE data/sets/sets.db. Every apps/ call site constructs "
+        "SEPARATE FILE private-path-redacted. Every apps/ call site constructs "
         "SetsState() or SetsState(db_path=...) against apps.sets.paths.SETS_DB; "
         "only tests/sets/test_state.py hands it a state.db backend. A future "
         "state.db authority, not a current one -- and if one appears, both its "
@@ -486,9 +598,15 @@ DDL_SOURCE_FILES: dict[str, str] = {
     ),
     # ----- creates no durable file at all ------------------------------------
     "apps/webui/server/routes/copilot.py": "IN-MEMORY. Builds its projection in ':memory:'.",
-    "apps/launcher/scripts/latency_check.py": "THROWAWAY. A benchmark file.",
     "scripts/demo_phase08.py": "THROWAWAY. A demo fixture.",
-    "scripts/make_djay_fixture.py": "THROWAWAY. Builds a djay test fixture.",
+    "private-path-redacted": "THROWAWAY. Builds a djay test fixture.",
+    "scripts/electron_update_proof.py": (
+        "THROWAWAY. The private update proof writes a marker table into a throwaway library it creates and deletes."
+    ),
+    "scripts/app_acceptance.py": (
+        "THROWAWAY. The acceptance harness seeds a one-table sentinel state.db only where none exists, to "
+        "detect a run writing the real store, and removes it on every exit path (PR 13925). Not a schema authority."
+    ),
     "scripts/redteam_fixture_rekordbox_schema.sql": (
         "THROWAWAY. Rekordbox's schema, rendered from pyrekordbox by "
         "scripts/redteam_fixture_schema.py; scripts/redteam_fixture_library.py "
@@ -497,29 +615,50 @@ DDL_SOURCE_FILES: dict[str, str] = {
     ),
     "apps/launcher/src-tauri/src/commands/frecency.rs": "TEST FIXTURE. #[cfg(test)], in-memory.",
     "apps/launcher/src-tauri/src/commands/search.rs": "TEST FIXTURE. #[cfg(test)], in-memory.",
+    "apps/desktop/electron/test/fixtures/chrome-141/Cookies": (
+        "TEST FIXTURE. A Cookies database written by Chromium 141 (SPOT-6555c, "
+        "see its MANIFEST.json); its sqlite_master is Chrome's, never state.db."
+    ),
     # ----- names the phrase without declaring DDL ----------------------------
     "apps/analysis/selection.py": "DELEGATES to apps/analysis/store.py; declares none of its own.",
     "apps/webui/server/routes/pairing_capture.py": "CALLS an authority; declares none of its own.",
-    "apps/webui/server/pairings_sqlite.py": (
+    "apps/webui/server/http_pairings_schema.py": (
         "AUTHORITY. Additive on the shared connection: ``http_pairings`` for the "
         "PAIR-04 HTTP pairing model, created by ensure_http_pairings_table on "
         "first webui pairing write."
     ),
     "apps/webui/server/sqlite_backend.py": "COMMENT ONLY, documenting a migration hazard.",
-    "apps/database/generate_agents_md.py": "MATCHES sqlite_master rows; declares no DDL.",
+    "scripts/pre_push_guards.py": (
+        "READS branch diffs for added CREATE TABLE lines to select the data-classes "
+        "guard (GUARD-8772); the phrase appears only in docstrings here, not as DDL."
+    ),
     "apps/sync_hub/wire_version.py": (
         "READS sqlite_master CREATE TABLE text to fingerprint the synced shape "
         "(D-12); runs the ladder only in ':memory:'. Declares no DDL."
     ),
-    "apps/database/agents_md.py": "PROSE about the generated file.",
-    "apps/database/table_docs.py": "PROSE. A curated description quoting a table's DDL.",
+    "apps/shared/agents_md/sqlite_introspection.py": (
+        "READS sqlite_master sql (CREATE VIRTUAL TABLE LIKE filter) to omit "
+        "sqlite-internal tables and virtual-table shadows from generated docs "
+        "(vtab-underscore prefix for agents_md, exact fts5 suffixes for "
+        "generate_agents_md); declares no DDL."
+    ),
+    "apps/shared/agents_md/table_docs.py": (
+        "PROSE. Curated table descriptions quoting DDL; "
+        "apps/database/table_docs.py is a compatibility re-export only."
+    ),
     "apps/database/AGENTS.md": "PROSE. The authored half of the two-file pattern.",
     "apps/engine_core/store/REPORT.md": "PROSE. A design report.",
+    # ----- outside apps/: agent fleet tooling --------------------------------
+    "private-path-redacted": (
+        "SEPARATE FILE, the transcript index at the required --db path of the "
+        "tindex ingest-drain CLI (PR #12803): ingest_events rows drained from an "
+        "R2 dump. An agent-fleet tool, not Open DJ; never state.db, never synced."
+    ),
     "scripts/sync_drift_subject.py": "THIS TOOL. The Rust extractor and its own prose.",
     "scripts/sync_drift_rules.py": "THIS FILE. The declaration you are reading.",
 }
 """Every SHIPPED tracked file that names a ``CREATE TABLE``, with one line
-saying whether it writes ``data/state/state.db``.
+saying whether it writes ``private-path-redacted``.
 
 Shipped means anywhere in the tracked tree outside the prose and test
 prefixes declared in :data:`NON_SHIPPING_DDL_PREFIXES`. It is NOT a list of
@@ -535,7 +674,7 @@ apps/launcher/src-tauri/src/state.rs, which no derivation restricted to
 ``*.py`` could ever have found.
 
 So the list stopped being a method and became a declaration.
-tests/quality/test_sync_drift_authorities.py compares this dict against a
+private-path-redacted compares this dict against a
 fresh scan of the tracked tree, in EVERY language and in every directory, and
 fails by name in both directions -- a new DDL-bearing file that nobody
 classified, and an entry here for a file that no longer declares one. That
@@ -550,7 +689,7 @@ apps/shared/pairings/schema_sql.py holds two independent ladders)."""
 
 NON_SHIPPING_DDL_PREFIXES: dict[str, str] = {
     ".agents/": (
-        "PROSE. Skill files quoting schema at their readers (.claude/skills "
+        "PROSE. Skill files quoting schema at their readers (private-path-redacted "
         "is a tracked symlink here, so git ls-files names the same prose "
         "under .agents/ only)."
     ),

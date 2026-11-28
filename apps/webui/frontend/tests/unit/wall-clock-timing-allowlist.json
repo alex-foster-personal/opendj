@@ -1,0 +1,42 @@
+[
+ {
+  "file": "auto-play-next-orchestrator.test.mjs",
+  "test": "approximateDropMs null path releases the loop without waiting for incoming position",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "hotcue-arm-serialized-floor.test.mjs",
+  "test": "a hot cue armed behind an in-flight schedule re-plans on the serialized floor and returns the time it sent",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "link-beat-sync-follow.test.mjs",
+  "test": "a whole-beat bar offset on a follower is reported per deck and kept",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "link-beat-sync-follow.test.mjs",
+  "test": "a slow or silent Link clock read never stops the holds; the reason is shown",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "link-session.test.mjs",
+  "test": "no grid within one bar: plays now unsynced, with the reason toasted and recorded",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "link-session.test.mjs",
+  "test": "timeline jumps backwards right after arming: the deck still starts within the bound",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "play-phase-lock-multi-follower.test.mjs",
+  "test": "[PLAY-27] Sol r4202961938 via setDeckMaster: the plannable follower syncs, the unplannable one keeps playing unsynced",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ },
+ {
+  "file": "play-phase-lock-multi-follower.test.mjs",
+  "test": "[PLAY-27] Sol r4202961938 via the post-election re-join: the plannable follower syncs, the unplannable one keeps playing unsynced",
+  "reason": "pre-existing (ratchet seed 2026-11-25, issue #16954)"
+ }
+]

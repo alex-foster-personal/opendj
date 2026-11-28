@@ -11,7 +11,25 @@ from apps.cloud.config import (
     REQUIRED_VARS,
     CloudConfig,
     MissingEnvError,
+    env_snapshot,
+    missing_vars,
 )
+
+
+@pytest.mark.requirement("CAT-04")
+def test_env_snapshot_copies_without_mutating_caller():
+    original = {v: "x" for v in REQUIRED_VARS}
+    snap = env_snapshot(original)
+    original["R2_ACCOUNT_ID"] = ""
+    assert snap["R2_ACCOUNT_ID"] == "x"
+
+
+@pytest.mark.requirement("CAT-04")
+def test_missing_vars_lists_only_absent_required_names():
+    env = {v: "present" for v in REQUIRED_VARS}
+    env["R2_SECRET_ACCESS_KEY"] = ""
+    del env["R2_ACCESS_KEY_ID"]
+    assert set(missing_vars(env)) == {"R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"}
 
 
 @pytest.mark.requirement("CAT-04")

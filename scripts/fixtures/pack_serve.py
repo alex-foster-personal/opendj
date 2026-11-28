@@ -128,7 +128,7 @@ def _serve_env(tag: str, data: Path, meta: dict) -> dict[str, str]:
 
 
 def _map_data_dir(data: Path) -> None:
-    """Map the unpacked library onto itself in (private path), keeping its other entries.
+    """Map the unpacked library onto itself in private-path-redacted, keeping its other entries.
 
     The printed env is remote library mode, where the app's resolver refuses
     every Mac ``/Users/...`` path the path map does not rewrite (a leftover home
@@ -145,7 +145,7 @@ def _map_data_dir(data: Path) -> None:
 
 
 def _merged_map(data: Path) -> tuple[Path, dict, bool, str | None]:
-    """((private path), it with the identity entry, whether that differs, why the app would refuse it).
+    """(private-path-redacted, it with the identity entry, whether that differs, why the app would refuse it).
 
     The app loads the map before it resolves any track and refuses a malformed
     entry, so the merged map is loaded exactly as the app loads it. ensure asks

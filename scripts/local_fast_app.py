@@ -22,7 +22,7 @@ It must never pass for a shippable build, so:
 
 Stdlib only, Python 3.9 compatible (ship_dmg.sh calls it with python3).
 
-Acceptance ((private path)):
+Acceptance (private-path-redacted):
   [if] the app is ad-hoc signed (no Developer ID authority) [then] seal fails, [else stop]
   [if] the app lacks the hardened runtime flag [then] seal fails, [else stop]
   [if] the manifest's release_channel is not local-unnotarized [then] seal fails, [else stop]

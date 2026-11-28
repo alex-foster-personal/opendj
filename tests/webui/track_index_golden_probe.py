@@ -83,6 +83,7 @@ def old_index_items(request: Request, tracks: list[Any]) -> list[TrackIndexItemO
         # CMDK-04: the independent oracle includes the index comment field.
         base["comments"] = row.get("comments")
         base["last_played_at"] = row["last_played_at"]
+        base["sources"] = row["sources"]
         # Issue #9737: the Open DJ colour edit, else the rekordbox ColorID.
         base["color_id"] = row["color_id"]
         items.append(

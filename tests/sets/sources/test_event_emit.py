@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from apps.sets.sources.event_emit import emit_recorded_event
+from apps.sets.sources.event_emit import emit_recorded_event, rel_session_seconds, wall_clock_ms
 from apps.sets.state import Event, SetsState
 
 
@@ -19,6 +20,19 @@ def _sample_event() -> Event:
         action="track_loaded",
         source="djay_monitor",
     )
+
+
+def test_rel_session_seconds_floors_negative_drift() -> None:
+    """[if] wall clock is before session start [then] rel seconds is zero, [else stop]."""
+    start = datetime(2026, 4, 17, 21, 30, 0, tzinfo=UTC)
+    early = start - timedelta(seconds=5)
+    assert rel_session_seconds(start, at=early) == 0.0
+    assert rel_session_seconds(start, at=start + timedelta(seconds=2.5)) == 2.5
+
+
+def test_wall_clock_ms_millisecond_precision() -> None:
+    stamp = datetime(2026, 4, 17, 21, 30, 1, 234567, tzinfo=UTC)
+    assert wall_clock_ms(at=stamp) == "2026-04-17T21:30:01.234+00:00"
 
 
 def test_emit_recorded_event_logs_record_failure_under_passed_logger(

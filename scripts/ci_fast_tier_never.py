@@ -1,6 +1,6 @@
 """Build `ci/fast-tier-never.txt` from the JUnit reports of fast-tier legs.
 
-SMARTEST-CI round 30 ((private path), Wed 4 Nov 2026). The fast tier selects tests the
+SMARTEST-CI round 30 (private-path-redacted, Wed 4 Nov 2026). The fast tier selects tests the
 durations ledger recorded under 0.5 s, and the ledger is measured in the FULL lane. There a
 shared cost (an `lru_cache` over the repository tree, a module fixture) is paid by a slow
 sibling the fast tier deselects, so inside a leg the same cost lands on a sibling the ledger
@@ -42,7 +42,7 @@ HEADER: str = """\
 # {min_seconds:g} s together, although the durations ledger records them under it (the cost
 # of a deselected slow sibling lands on them). They still run in the sharded lane and the
 # nightly full lane, and an always-fast entry still wins. Every entry must match a collected
-# test, or the fast tier refuses to run. SMARTEST-CI round 30, (private path).
+# test, or the fast tier refuses to run. SMARTEST-CI round 30, private-path-redacted.
 # Regenerate rather than hand-edit.
 """
 

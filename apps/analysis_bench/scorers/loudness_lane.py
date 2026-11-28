@@ -14,7 +14,7 @@ pyloudnorm: scipy is a project dep so `_true_peak` can live in the
 pytest-imported scorer, pyloudnorm cannot.
 
 dBTP REFERENCE is `_true_peak` below, ported from
-`(private path):117-118` and re-homed here as spec
+`private-path-redacted:117-118` and re-homed here as spec
 section 2 requires. It is not the candidate (ffmpeg `ebur128=peak=true`). It
 is not pyloudnorm, which has no true peak. Spec section 8: "if the dBTP gate
 compares against pyloudnorm (which has no true peak) then broken". This
@@ -39,12 +39,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy import signal
 
 from apps.analysis_bench.scorers.bundle_guards import refuse_malformed_join, refuse_unknown
 
 __all__ = [
     "LUFS_TOLERANCE_LU",
+    "PARITY_DBTP_TOLERANCE_DB",
+    "PARITY_LUFS_TOLERANCE_LU",
     "SCORER_VERSION",
     "TRUE_PEAK_TOLERANCE_DB",
     "load_bundle",
@@ -56,6 +57,10 @@ SCORER_VERSION = "1.0.0"
 
 LUFS_TOLERANCE_LU = 0.1
 TRUE_PEAK_TOLERANCE_DB = 0.1
+
+# Cross-host parity is a separate, tighter gate than this lane's scoring gate.
+PARITY_LUFS_TOLERANCE_LU = 0.05
+PARITY_DBTP_TOLERANCE_DB = 0.05
 
 _ROLE_ORDER = {"negative_control": 0, "positive_control": 1}
 
@@ -75,6 +80,8 @@ def _true_peak(x: np.ndarray, sr: int) -> float:
     signature so a later reader diffing against that port sees the original,
     not a rewrite. The oversampling factor is the constant 4, never 1.
     """
+    from scipy import signal
+
     _ = sr
     up = signal.resample_poly(x, 4, 1, axis=0)
     return _db(float(np.abs(up).max()))

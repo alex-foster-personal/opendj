@@ -60,10 +60,21 @@ export async function settleForLoad<R extends SettleRow>(
  * deck state, which every load path moves, and the browser's reservations. Picks for different decks never cancel each
  * other. Resolves true only when the load committed: `loadOnto` itself reports
  * that, because the load path can refuse (the live master, Library mode) and
- * still return normally. A dropped or refused pick resolves false, so a
+ * still return normally. A dropped or refused pick names why in `PickLoadOutcome`, so a
  * follow-up (the vocals-only solo) never acts for it. `deckPending` says whether a deck has
  * queued commands; one queued during the settle wait refuses the pick too.
  */
+export type PickLoadReason = 'superseded' | 'deck_busy' | 'playing' | 'queue_timeout' | 'refused';
+
+export type PickLoadOutcome = { committed: true } | { committed: false; reason: PickLoadReason };
+
+export function pickLoadCommitted(outcome: PickLoadOutcome): boolean {
+	return outcome.committed;
+}
+
+const pickCommitted: PickLoadOutcome = { committed: true };
+const pickDropped = (reason: PickLoadReason): PickLoadOutcome => ({ committed: false, reason });
+
 export function createPickLoader<R extends SettleRow, D>(
 	fetchMeta: (stable_id: string) => Promise<SettleMeta>,
 	loadOnto: (row: R, deck: D, stillNewest: LoadGuard) => Promise<boolean>,
@@ -78,7 +89,7 @@ export function createPickLoader<R extends SettleRow, D>(
 		// on, during the rb-meta wait included, is newer than this pick (Codex r4277285037).
 		return { pick, mark: deckMark(deck), sent: queue.loadsDispatched(deck), used: queue.commandsDispatched(deck) };
 	};
-	const load = async (row: R, deck: D, start?: PickStart): Promise<boolean> => {
+	const load = async (row: R, deck: D, start?: PickStart): Promise<PickLoadOutcome> => {
 		const begun = start ?? begin(deck);
 		const { pick, sent, used, fits } = begun;
 		let mark = begun.mark;
@@ -90,7 +101,8 @@ export function createPickLoader<R extends SettleRow, D>(
 			settleForLoad(row, fetchMeta),
 			older ? queue.idle(deck) : Promise.resolve(true)
 		]);
-		if (latest.get(deck) !== pick || !drained) return false;
+		if (latest.get(deck) !== pick) return pickDropped('superseded');
+		if (!drained) return pickDropped(older ? 'queue_timeout' : 'superseded');
 		// CMDK-16: an IPC or MIDI load dispatched during the wait sits in the
 		// dispatcher's deck scope and has not moved the mark yet. Let the deck's
 		// queue drain first: a load that commits there moves the mark and stays;
@@ -98,20 +110,21 @@ export function createPickLoader<R extends SettleRow, D>(
 		// drains drops the pick rather than racing it. Loads dispatched BEFORE
 		// the pick are older than it and do not hold it back.
 		const newer = queue.loadsDispatched(deck) !== sent;
-		if (newer && !(await queue.idle(deck))) return false;
+		if (newer && !(await queue.idle(deck))) return pickDropped('queue_timeout');
 		// With only older loads in between, the deck they left is the one this pick replaces; its
 		// play state stays the one the pick began on, so a deck that started playing still drops it.
 		if (older && !newer) mark = sameLoadAs(deckMark(deck), mark);
-		if (latest.get(deck) !== pick || deckMark(deck) !== mark) return false;
+		if (latest.get(deck) !== pick || deckMark(deck) !== mark) return pickDropped('superseded');
 		// A play from MIDI or IPC is not a load, so the count above misses it, and while it is
 		// still queued the mark reads paused. Drain whatever the deck still holds, then drop the
 		// pick if the deck started playing: only a confirmed pick interrupts play (Codex r4276598137).
 		// An older load still queued is waited on but does not cancel the pick.
 		if (!newer && queue.pending(deck) > 0) {
-			if (!(await queue.idle(deck))) return false;
+			if (!(await queue.idle(deck))) return pickDropped('deck_busy');
 			// A load sent while the drain ran is newer than this pick and wins it, even when it lands paused
 			// (Codex P1 BLOCKING, #6689).
-			if (queue.loadsDispatched(deck) !== sent || latest.get(deck) !== pick || startedPlaying(mark, deckMark(deck))) return false;
+			if (queue.loadsDispatched(deck) !== sent || latest.get(deck) !== pick) return pickDropped('superseded');
+			if (startedPlaying(mark, deckMark(deck))) return pickDropped('playing');
 		}
 		// The load path can itself await (a replacement unloads first): it asks again right
 		// before sending the unload and the load, and a load or unload anyone else sent
@@ -125,20 +138,32 @@ export function createPickLoader<R extends SettleRow, D>(
 		// even when a rival then put the same track on the deck (Sol r4278366181).
 		let stood = false;
 		let cleared = -1;
+		let guardReason: PickLoadReason = 'refused';
 		const committed = await loadOnto(settled, deck, (own) => {
 			const holds =
 				latest.get(deck) === pick &&
+				queue.pending(deck) === 0 &&
 				queue.loadsDispatched(deck) === base + own &&
+				// Before this pick's own unload is out, any deck command is newer than it; after the
+				// unload the track it acted on is already gone, so only loads and pending matter (Codex r4278596582).
 				(own > 0 || queue.commandsDispatched(deck) === used) &&
 				(fits === undefined || fits());
 			if (holds) cleared = own;
-			else stood = true;
+			else {
+				stood = true;
+				if (latest.get(deck) !== pick || queue.loadsDispatched(deck) !== sent) guardReason = 'superseded';
+				else if (queue.pending(deck) > 0) guardReason = 'deck_busy';
+				else if (queue.commandsDispatched(deck) !== used) guardReason = 'superseded';
+				else if (fits !== undefined && !fits()) guardReason = 'refused';
+			}
 			return holds;
 		});
-		if (!committed || stood) return false;
+		if (!committed || stood) return pickDropped(guardReason);
 		// The load the guard cleared is the (base + cleared + 1)th: any load or unload sent after it
 		// is another one's, so the deck's state is not this pick's to report or follow up on.
-		return cleared < 0 || queue.loadsDispatched(deck) === base + cleared + 1;
+		// A load path that never asked the guard (cleared still -1) is judged only on committed.
+		if (cleared >= 0 && queue.loadsDispatched(deck) !== base + cleared + 1) return pickDropped('superseded');
+		return pickCommitted;
 	};
 	// After a wait of the caller's own (the aligned pair drains the deck's queue before it reads
 	// it), the pick keeps its place and counts while nothing newer reached the deck: only what was
@@ -171,7 +196,7 @@ export interface PickStart {
  * moment the DJ picks and passes it in, so a load dispatched during that work
  * counts as newer than the pick rather than older.
  */
-export type PickLoader<R, D> = ((row: R, deck: D, start?: PickStart) => Promise<boolean>) & {
+export type PickLoader<R, D> = ((row: R, deck: D, start?: PickStart) => Promise<PickLoadOutcome>) & {
 	begin: (deck: D) => PickStart;
 	/** The start again after the caller's own wait, with the deck's mark now, or null once a newer pick, load or deck command arrived. */
 	resume: (deck: D, start: PickStart) => PickStart | null;

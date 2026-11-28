@@ -5,7 +5,7 @@ the model's 50 fps frames (20 ms steps) and carry its per-beat jitter, while a
 rekordbox static grid is a straight line: one BPM at 0.01 precision and one
 phase. Round 0 put the cost of that difference on the table: fixed-tempo F
 0.857 as served against 0.942 once each track's median offset is removed
-(`(private path)`). This module closes it in
+(`private-path-redacted`). This module closes it in
 three steps, each measured separately by `scripts/beatbench/run_grid_fit.py`:
 
   1. LINE. Each constant-tempo segment (from `tempo_change.detect_tempo_changes`)

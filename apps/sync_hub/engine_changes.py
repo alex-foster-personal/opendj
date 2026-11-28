@@ -34,6 +34,7 @@ from apps.sync_hub.engine_common import (
 )
 from apps.sync_hub.engine_identity import _child_tables
 from apps.sync_hub.engine_watermark import Watermark, local_seq
+from apps.sync_hub.orphan_log import report_orphans
 from apps.sync_hub.protocol import (
     MEMBERSHIP_SPEC,
     MEMBERSHIP_TABLE,
@@ -92,14 +93,25 @@ class Offer:
     #: :attr:`HeldRow.settled`. Kept apart from ``held`` so neither the count
     #: nor the fence can pick them up.
     settled: tuple[HeldRow, ...] = ()
+    #: ``local_changelog`` entries a fenced walk skipped because the row they
+    #: name no longer exists (round 2 finding 4a). Counted here so the round
+    #: result reports them; the log says so once (:mod:`apps.sync_hub.orphan_log`).
+    orphaned: int = 0
 
     @classmethod
-    def of(cls, rows: list[RowChange], excluded: Sequence[HeldRow]) -> Offer:
+    def of(
+        cls,
+        rows: list[RowChange],
+        excluded: Sequence[HeldRow],
+        *,
+        orphaned: int = 0,
+    ) -> Offer:
         """An offer whose ``excluded`` rows are split into held and settled."""
         return cls(
             rows=rows,
             held=tuple(row for row in excluded if not row.settled),
             settled=tuple(row for row in excluded if row.settled),
+            orphaned=orphaned,
         )
 
     @property
@@ -261,7 +273,7 @@ def _walk_changelog_entries(
     Returns the offer (rows plus the count QUARANTINED for an unorderable
     stored stamp, round 5) and the number of entries SKIPPED because the row
     they name no longer exists (round 2 finding 4a; see the comment at the
-    skip). The two counts are deliberately separate: "the row is gone" and
+    skip, reported by :func:`apps.sync_hub.orphan_log.report_orphans`). The two counts are deliberately separate: "the row is gone" and
     "the row cannot be ordered" have different causes and different repairs.
     """
     latest: dict[tuple[str, str], int] = {}
@@ -281,7 +293,7 @@ def _walk_changelog_entries(
         latest[(table, key)] = int(seq)
 
     changes: list[RowChange] = []
-    skipped = 0
+    orphans: list[tuple[str, str]] = []
     held_rows: list[HeldRow] = []
     held = sync_set.HeldKeys(conn)
     # Parents before children, so a held-back parent is already recorded when
@@ -308,18 +320,12 @@ def _walk_changelog_entries(
             # DELETE on the hub took the whole fleet offline with no repair
             # path. The entry is bookkeeping and the row it names is gone;
             # there is nothing to serialize and nothing a peer could do with
-            # it. Skip it, loudly. A soft delete is NOT this case: a
-            # tombstoned row still exists and still travels.
-            skipped += 1
-            log.error(
-                "%s points at %s row %s which no longer exists; skipping the "
-                "entry. Deletes in the sync set are soft (ADR 04 c4), so "
-                "something hard-deleted a synced row -- that row will not "
-                "reach any peer and the digest will say so.",
-                changelog,
-                table_name,
-                row_pk,
-            )
+            # it. Skip it, loudly but once: the walk reports its orphans
+            # together when it ends (:mod:`apps.sync_hub.orphan_log`), one
+            # ERROR per new set rather than one per entry per round. A soft
+            # delete is NOT this case: a tombstoned row still exists and
+            # still travels.
+            orphans.append((table_name, row_pk))
             continue
         change = _row_change(conn, table_name, columns, spec, row, held)
         if isinstance(change, HeldRow):
@@ -333,7 +339,9 @@ def _walk_changelog_entries(
     changes.sort(
         key=lambda change: (apply_rank(change.table, source=changelog), change.pk)
     )
-    return Offer.of(changes, held_rows), skipped
+    report_orphans(conn, changelog, orphans)
+    skipped = len(orphans)
+    return Offer.of(changes, held_rows, orphaned=skipped), skipped
 
 
 def spoke_push(

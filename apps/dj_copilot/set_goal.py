@@ -8,12 +8,20 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Literal, get_args
 
 _MIN_DURATION_MIN: int = 30
 _MAX_DURATION_MIN: int = 240
 _MIN_ENERGY: int = 1
 _MAX_ENERGY: int = 10
+
+#: The named energy arcs (spec 06 section 3 "Arc", issue #10409); peak_at is the original shape.
+Arc = Literal["peak_at", "build", "plateau", "wave", "wind_down", "free"]
+ARCS: tuple[str, ...] = get_args(Arc)
+#: The wave arc swings this many energy points either side of the floor/ceiling midline...
+WAVE_AMPLITUDE: int = 2
+#: ...with one full swing every this many tracks.
+WAVE_PERIOD_TRACKS: int = 5
 
 
 def _normalize_pin_tuple(raw: tuple[str, ...] | list[str] | None) -> tuple[str, ...]:
@@ -47,8 +55,11 @@ class SetGoal:
     peak_pins: tuple[str, ...] = ()
     opener_pins: tuple[str, ...] = ()
     closer_pin: str | None = None
+    arc: Arc = "peak_at"
 
     def __post_init__(self) -> None:
+        if self.arc not in ARCS:
+            raise ValueError(f"arc must be one of {', '.join(ARCS)}, got {self.arc!r}")
         self._normalize_and_validate_pins()
         self._validate_duration_and_peak()
         self._validate_energy_bounds()
@@ -122,6 +133,7 @@ def set_goal_from_dict(d: dict[str, Any]) -> SetGoal:
         peak_pins=tuple(str(x) for x in peak_raw),
         opener_pins=tuple(str(x) for x in opener_raw),
         closer_pin=None if closer is None else str(closer),
+        arc=d.get("arc", "peak_at"),
     )
 
 

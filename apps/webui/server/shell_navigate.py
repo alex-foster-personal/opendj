@@ -8,7 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import uuid4
 
-_ALLOWED_PREFIX = "/performance"
+#: Shell pages an agent may navigate to, each with its subpaths (#11803 adds /lighting).
+_ALLOWED_PREFIXES: tuple[str, ...] = ("/performance", "/lighting")
+_ALLOWED_HINT = "route must be /performance or /lighting, or a subpath of one"
 
 
 @dataclass(frozen=True)
@@ -39,13 +41,13 @@ class ShellNavigateStore:
 
 
 def validate_shell_route(route: str) -> str:
-    """Reject external URLs and routes outside the performance allowlist."""
+    """Reject external URLs and routes outside the shell allowlist."""
     if not route or not route.startswith("/"):
         raise ValueError("route must start with /")
     if route.startswith("//"):
-        raise ValueError("route must not start with //")
+        raise ValueError(f"route must not start with //; {_ALLOWED_HINT}")
     if "://" in route:
         raise ValueError("route must be a path, not a URL")
-    if route != _ALLOWED_PREFIX and not route.startswith(f"{_ALLOWED_PREFIX}/"):
-        raise ValueError(f"route must be {_ALLOWED_PREFIX} or a subpath")
+    if not any(route == prefix or route.startswith(f"{prefix}/") for prefix in _ALLOWED_PREFIXES):
+        raise ValueError(_ALLOWED_HINT)
     return route

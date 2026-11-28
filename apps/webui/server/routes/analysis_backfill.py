@@ -57,6 +57,7 @@ from apps.analysis import queue_store, queue_targets
 from apps.analysis import store as analysis_store
 from apps.analysis.queue_cascade_note import reserved_note_reason
 from apps.shared.paths import STATE_DB
+from apps.shared.state.ingest.path_collisions import AmbiguousAnalysisPathError
 
 from .. import backfill_drain
 from ..backend import StateBackend
@@ -271,9 +272,12 @@ def enqueue_backfill(
         note = backfill_drain.drain_note(body.note) if body.drain else body.note
         result = queue_api.enqueue(conn, candidates, note=note)
     except queue_api.QueueError as exc:
+        # Two tracks on one normalized path get their own code, so an agent or
+        # the UI can tell an ambiguous-path refusal from an ordinary one (#13358).
+        code = "path_collision" if isinstance(exc.__cause__, AmbiguousAnalysisPathError) else "queue_refused"
         raise HTTPException(
             status_code=422,
-            detail={"code": "queue_refused", "message": str(exc)},
+            detail={"code": code, "message": str(exc)},
         ) from exc
     finally:
         conn.close()

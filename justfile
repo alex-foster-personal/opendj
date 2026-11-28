@@ -13,17 +13,24 @@ local-stems-bench N='2' TIMEOUT='600':
 # The pytest selection the lane gate runs, named ONCE. It used to be spelled
 # out twice inside the gate recipe (collect-only, then run), which is its own
 # small trap: widen one and forget the other and the floor stops describing
-# what actually ran. tests/quality/test_gate_scope.py parses this exact
-# assignment, so it is also the machine-readable answer to "what does the gate
-# see?".
+# what actually ran. The list now lives in ci/pytest-gate-scope.txt, one path
+# per line, LC_ALL=C sorted, with no comments (the expression has no filter).
+# Two PRs that each register a suite land on different lines there, so they
+# merge cleanly (issue #9488); before that it was one long line in this file and
+# conflicted on every pair. private-path-redacted reads that file and
+# fails when it is unsorted, has duplicates, or names a missing path.
 #
-# What is NOT here is the point. Six separate trains have now landed tests this
-# gate did not run, so the guard test turns the seventh into a red gate rather
-# than a discovery. Deliberately still out: tests/analysis, tests/stems and
-# tests/vocals import soundfile/modal, which are kept out of the repo venv on
-# purpose, so they ERROR rather than skip. Everything else on the guard's
-# known-unscoped list is unexamined, not excused.
-pytest_scope := "tests/webui tests/test_progress.py tests/engine_core tests/entitlements tests/database tests/test_conformance.py tests/open_dj tests/shared tests/scripts tests/quality tests/perf tests/loudness tests/analysis_loudness tests/cloudsync tests/dedup tests/reconcile tests/smartlists tests/sync tests/streaming_transfer tests/test_rekordbox_writeback_gate.py tests/test_rekordbox_writeback_recovery.py tests/test_rekordbox_writeback_surfaces.py tests/test_apply_analysis.py tests/test_apply_cues.py tests/test_apply_ratings.py tests/test_rb_writer.py tests/test_relocate_route.py tests/test_sync_safety.py tests/test_requirement_markers.py tests/test_requirement_intent_ratchet.py tests/test_paths_data_dir_override.py tests/test_skill_runners.py tests/test_dependency_contract.py tests/test_ci_cost_guard.py tests/test_ci_cost_ledger.py tests/test_ci_cost_ledger_cache.py tests/test_ci_cost_billing_ledger.py tests/test_feedback_harvest_discovery.py tests/test_schema_time_travel.py tests/test_security_status_doc.py tests/test_analysis_backlog.py tests/test_analysis_run_classification.py tests/test_analysis_backlog_token.py tests/test_ci_host_serialization.py tests/test_root_playwright_gate.py tests/lyrics tests/lyrics_alignment tests/lyrics_search tests/mik tests/test_equivalence_audio_probe.py tests/test_equivalence_cli.py tests/test_equivalence_contract.py tests/test_equivalence_detection.py tests/test_equivalence_known.py tests/test_equivalence_normalisers.py tests/test_equivalence_single_source.py tests/test_equivalence_sources.py tests/test_equivalence_suite.py tests/test_planning_merge_drivers.py tests/test_pairing_capture_route.py tests/test_uv_run_no_sync.py tests/analysis_beatgrid tests/analysis_waveform tests/analysis_contract tests/analysis_bench tests/analysis_key tests/analysis tests/test_analysis_source.py tests/opendj_cli tests/test_move_copy_between_playlists.py tests/test_playlist_write_persistence.py tests/test_playlist_add.py tests/test_playlist_add_member_reads.py tests/test_smartlists_delete.py tests/test_playlist_remove.py tests/agentic_testing tests/parity tests/controller_probe tests/playlist_sets tests/test_playlist_forbid_duplicates.py tests/test_playlist_memberships_scale.py tests/test_playlist_move.py tests/test_smartlists_duplicate.py tests/test_smartlists_include_counts.py tests/test_smartlists_rename.py tests/test_smartlists_soft_delete.py tests/ops tests/sync_hub tests/standalone tests/analysis_structure tests/genre_infer tests/health_lights"
+# What is NOT in the file is the point. Six separate trains have now landed
+# tests this gate did not run, so the guard test turns the seventh into a red
+# gate rather than a discovery. Deliberately still out: tests/analysis,
+# tests/stems and tests/vocals import soundfile/modal, which are kept out of the
+# repo venv on purpose, so they ERROR rather than skip. Everything else on the
+# guard's known-unscoped list is unexamined, not excused. To register a suite,
+# insert its path at its sorted position in ci/pytest-gate-scope.txt and ratchet
+# the collection floor in the gate recipe as before.
+# `cat` through a backtick rather than the read() builtin: the pytest runners still carry a just older
+# than 1.39, where read() is "unknown function" and every `just` invocation (tests/scripts/test_macos_signing.py) dies at parse time.
+pytest_scope := replace(trim(`cat ci/pytest-gate-scope.txt`), "\n", " ")
 # The engine OpenAPI dump, shared by openapi-dump and openapi-determinism.
 # Inline rather than a script module so the schema dump adds no new Python
 # source. Statement order is load bearing: apply_env_contract must set
@@ -42,7 +49,7 @@ engine-serve:
 savepoint-smoke-engine: webui-ports-check venv-ready
     cd apps/webui/frontend && SAVEPOINT_SMOKE_DATA_DIR="$MDT_DATA_DIR" ENGINE_CMD='uv run --no-sync python -m apps.engine_core serve --data-dir {data_dir} --host {host} --port {port}' pnpm exec playwright test --config tests/e2e/playwright.savepoint.config.ts
 
-vocal_cache_dir := env_var_or_default("VOCAL_CACHE_DIR", "data/state/vocal-cache")
+vocal_cache_dir := env_var_or_default("VOCAL_CACHE_DIR", "private-path-redacted")
 
 # Print the one entitlement-selected, data-only CloudSync policy. Runtime
 # callers import apps.cloud.policy.CFG; they do not choose a mode themselves.
@@ -55,37 +62,41 @@ cloudsync-policy:
 cloudsync_fast_min_selected := "375"
 
 cloudsync-fast *args:
-    uv run --no-sync python -m pytest tests/cloudsync tests/webui/test_cloudsync_routes.py -q \
+    uv run --no-sync python -m pytest tests/cloudsync tests/webui/test_cloudsync_routes.py tests/webui/test_cloudsync_routes_changelog.py -q \
         -p scripts.pytest_tier_floor -m "not live_r2 and not real_library" \
         --tier-min-selected={{ cloudsync_fast_min_selected }} {{ args }}
 
 # CloudSync SLOW tiers: live R2 plus the real library. Exits nonzero unless
 # BOTH tiers executed at least one test, so a skipped-everything run is never
 # green. Real library: the packaged app's state.db (read-only snapshot) or
-# MDT_REAL_LIBRARY_STATE_DB. Supply live R2 credentials through the configured
-# operator credential environment before invoking this command.
+# MDT_REAL_LIBRARY_STATE_DB. Live R2 creds: prefix the call with
+# `doppler run -p general -c dev_personal --`.
 cloudsync-slow *args:
     uv run --no-sync python -m pytest tests/cloudsync -q -rs \
         -p scripts.pytest_tier_floor -m "live_r2 or real_library" \
         --tier-require-executed=live_r2 --tier-require-executed=real_library {{ args }}
 
-# CloudSync hub lifecycle (docs/cloudsync/hub-runbook.md). A headless
+# CloudSync hub lifecycle (private-path-redacted). A headless
 # engine_core with MDT_IS_HUB=1 on 127.0.0.1:8870 and a dedicated data dir,
 # under systemd --user (Linux) or launchd (macOS); units are rendered from
 # apps/sync_hub/hub_deploy.py. Never the packaged app. Tailnet exposure is a
 # separate `tailscale serve` step. Overrides: OPENDJ_HUB_DATA_DIR,
 # OPENDJ_HUB_PORT, OPENDJ_HUB_BACKUP_DIR, OPENDJ_HUB_BACKUP_KEEP,
-# OPENDJ_HUB_BACKUP_R2=1 (upload using configured operator credentials),
+# OPENDJ_HUB_BACKUP_R2=1 (upload via doppler general/dev_personal),
 # OPENDJ_HUB_SERVE_R2=1 and OPENDJ_HUB_SERVE_DOPPLER_CONFIG (stem presign creds),
 # OPENDJ_HUB_ALLOWED_HOSTS (MagicDNS hostname for tailnet spokes).
-cloudsync-hub-start:
-    ./scripts/cloudsync_hub.sh start
+# The last four are remembered in ~/.config/opendj-hub/serve.env and reused by
+# every later start, so a bare re-run keeps them. Turning one off is a flag:
+# `just cloudsync-hub-start --serve-r2-off` (or --backup-r2-off, --allowed-hosts-clear).
+cloudsync-hub-start *flags:
+    ./scripts/cloudsync_hub.sh start {{flags}}
 
 cloudsync-hub-stop:
     ./scripts/cloudsync_hub.sh stop
 
-# Exit 0 OK / 2 CRITICAL / 3 UNKNOWN: is_hub true, id matches the data dir,
-# schema matches this checkout.
+# Exit 0 OK / 1 DEGRADED / 2 CRITICAL / 3 UNKNOWN: is_hub true, id matches the
+# data dir, schema matches this checkout, and one presigned R2 fetch worked.
+# DEGRADED = the hub cannot presign the stem/lyric assets it indexes.
 cloudsync-hub-status:
     ./scripts/cloudsync_hub.sh status
 
@@ -106,13 +117,19 @@ state-authoritative-restore backup table data_dir="data":
       --data-dir {{data_dir}} \
       --table {{table}}
 
+# Opt-in daily OS schedule for local state.db backup (issue #13409).
+state-authoritative-backup-schedule-install data_dir="data" keep="14":
+    uv run --no-sync python -m apps.shared.state_authoritative_backup schedule-install \
+      --data-dir {{data_dir}} \
+      --keep {{keep}}
+
 # Restore into an EMPTY data dir (default: the hub's). Refuses a live DB.
 cloudsync-hub-restore backup data_dir="":
     ./scripts/cloudsync_hub.sh restore {{quote(backup)}} {{ if data_dir == "" { "" } else { quote(data_dir) } }}
 
 # Validate and print KPIs from the current real vocal cache. Machine-local
 # acceptance gate with Make parity (make vocal-kpi-live-check); portable tests
-# use the committed sanitized fixture in tests/fixtures/vocal-kpi/ instead.
+# use the committed sanitized fixture in private-path-redacted/ instead.
 vocal-kpi-live-check:
     uv run scripts/bench/kpi_derive.py --cache-dir "{{ vocal_cache_dir }}" --window latest --json
 
@@ -126,7 +143,7 @@ interpreter-check:
 
 # The CI fast tier, locally: every test the committed ledger (.test_durations)
 # recorded under 0.5 s, plus tests it has never seen, over the same scope the
-# ci.yml `fast` job runs (SMARTEST-CI round 6, specs/ci-fail-fast.md). Refuses
+# ci.yml `fast` job runs (SMARTEST-CI round 6, private-path-redacted). Refuses
 # a ledger that names under 95% of the collection, exactly as CI does. Pass
 # `just fast-tier slow` for the complement. ~745 s of serial test time on
 # main 5cca5d21f (Wed 16 Sep 2026), so `-n auto` if pytest-xdist is installed.
@@ -144,8 +161,8 @@ fast-tier TIER="fast" *ARGS="":
         --ignore=tests/quality/test_mypy_cache.py {{ARGS}}
 
 # Re-verify a cloud agent environment with no installs: pnpm pin, then
-# tests/test_cloud_agent_env.py (deps, frontend, and a real Doppler round
-# trip when DOPPLER_TOKEN is set). See docs/cloud-agent-environments.md.
+# private-path-redacted (deps, frontend, and a real Doppler round
+# trip when DOPPLER_TOKEN is set). See private-path-redacted.
 cloud-env-doctor:
     ./scripts/cloud_agent_setup.sh --check
 
@@ -153,7 +170,7 @@ cloud-env-doctor:
 webui-ports-claim:
     uv run --no-sync python -m apps.webui.port_config claim
 
-# Regenerate `.claude/launch.json` from `.claude/dev-servers.json`.
+# Regenerate `private-path-redacted` from `private-path-redacted`.
 # Default profile writes the committed 8585/5173 pair for CI and pre-push.
 # Worktree profile reads this checkout's claimed `.env` pair for preview_start.
 launch-json PROFILE="default":
@@ -188,7 +205,7 @@ venv-ready:
     uv sync --extra dev --extra observability --quiet
 
 # Show the worktree's isolated web UI endpoints.
-# After claiming a new pair, refresh preview configs with `just launch-json PROFILE=worktree`.
+# After claiming a new pair, refresh preview configs with `just launch-json worktree`.
 webui-ports: webui-ports-claim
     uv run --no-sync python -m apps.webui.port_config show
 
@@ -198,7 +215,7 @@ webui-ports-release:
 
 # ---------------------------------------------------------------------------
 # Worktree lifecycle (OPS-21, OPS-22). Policy + derivation:
-# .planning/FANOUT-CONVENTIONS.md -> "Worktree lifecycle". The tools live in
+# private-path-redacted -> "Worktree lifecycle". The tools live in
 # fleet-af `agents_worktree_tools/` (Fri 2 Oct 2026); scripts/worktree_tools.py
 # runs that copy against this checkout and exits 2 when it is absent.
 # ---------------------------------------------------------------------------
@@ -213,8 +230,8 @@ webui-ports-release:
 wt-guard:
     uv run --no-sync python -m scripts.worktree_tools lifecycle guard
 
-# Sparse linked worktrees (OPS-45): a NEW worktree leaves blog and docs/landscape
-# images out of the checkout. Policy: .planning/FANOUT-CONVENTIONS.md -> "Worktrees".
+# Sparse linked worktrees (OPS-45, OPS-9171): a NEW worktree leaves blog and private-path-redacted
+# images out of the checkout. Policy: private-path-redacted -> "Worktrees".
 #
 # Install the post-checkout hook once per clone (by copy; never clobbers another hook).
 wt-sparse-hook-install:
@@ -227,6 +244,11 @@ wt-sparse-status:
 # Restore a full checkout in this worktree (same as `git sparse-checkout disable`).
 wt-full:
     uv run --no-sync python -m scripts.sparse_worktree full
+
+# Install frontend dependencies in a real per-worktree directory. Package bytes
+# remain shared through pnpm's content-addressed store.
+wt-frontend-deps:
+    uv run --no-sync python -m scripts.sparse_worktree frontend-deps
 
 # Refuse worker branches from a dirty or unpublished primary checkout. The
 # caller supplies the exact base and worker path so no branch source is hidden.
@@ -264,8 +286,8 @@ wt-reap *ARGS:
 
 # Back up every uncommitted path, verify the archive holds them, THEN remove.
 # Backups are stdlib tar+gzip (<branch>-<utc>.tar.gz, no host binary needed),
-# land in ~/.cache/mdt-worktree-backups; remote backup availability depends
-# on the configured operator endpoint. Run just wt-reap first.
+# land in ~/.cache/mdt-worktree-backups and are rsynced to
+# nucbox-wsl:~/wt-backups when it answers. Run `just wt-reap` first.
 #
 # Back up uncommitted work, verify it, then remove the stale worktrees.
 wt-reap-apply *ARGS:
@@ -326,6 +348,38 @@ webui-frontend: webui-frontend-port-check
     set -euo pipefail
     log=$(uv run --no-sync python -m apps.webui.run_agentbox --prepare-log webui-frontend)
     cd apps/webui/frontend && pnpm exec vite dev --host 127.0.0.1 2>&1 | tee -a "$log"
+
+# The Electron inner loop: reloading backend + Vite HMR + the unpackaged
+# Electron window on them, with a CDP port for agents (webview-mcp over CDP).
+# Shell edits rebuild and relaunch. `--fixture` uses a throwaway library;
+# Linux with no display runs under xvfb-run. See apps/desktop/electron/README.md.
+electron-dev *args: webui-ports-claim venv-ready
+    AF_SERVICE_ID=com.opendj.dev.electron-dev.controller uv run --no-sync python -m scripts.electron_dev {{args}}
+
+# Hot-patch an INSTALLED app in place from this clean worktree: Python under apps/ and the
+# SPA only; native, dependency, migration and shell changes are refused (do a full build).
+# Re-seals the outer signature, quits and reopens the app, proves /api/v1/build-info.
+# Example: just hotfix-app "/Applications/Open DJ.app" --dry-run. See docs/auto-update.md.
+hotfix-app app *args:
+    uv run --no-sync python -m scripts.hotfix_installed_app --app "{{app}}" {{args}}
+
+# The installed Electron Preview: the lane bundle "Open DJ (Preview).app"
+# (com.opendj.desktop.lane-preview, its own data dir), built unsigned and
+# installed beside the product, which it never touches. `mac` is one of
+# scripts/ship_electron.py MACHINES and defaults to this Mac; `mac=air` works
+# too. See private-path-redacted.
+electron-preview mac='':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mac="{{mac}}"
+    mac="${mac#mac=}"
+    allowed=$(uv run --no-sync python -c 'from scripts.ship_electron import MACHINES; print(" ".join(MACHINES))')
+    if [ -z "$mac" ]; then mac=$(uv run --no-sync python -c 'from scripts.ship_electron import local_machine_name; print(local_machine_name())'); fi
+    case " $allowed " in
+        *" $mac "*) ;;
+        *) echo "[ERROR] electron-preview: '$mac' is not a Mac the Preview installs on; allowed: $allowed (pass mac=<name>)" >&2; exit 2 ;;
+    esac
+    MDT_LANE_LABEL=Preview scripts/ship_dmg.sh --shell electron --unsigned --lane Preview --machine "$mac"
 
 # Run the WebKit-truthful UI loop. The watcher is a Vite production build, not
 # a Vite server, so every save gets exactly the transforms that ship. The
@@ -540,11 +594,16 @@ test-scope target:
 # CloudSync property simulation, deep profile: 5000 random examples against
 # the LWW oracle (plan W18). The ci profile (50 derandomized) runs in the
 # normal suite; this one is on demand. Prints hypothesis statistics.
+# Measured requirement (#7173): about 70 to 80 minutes for the main property
+# on an 8-core Linux builder (extrapolated from deep-shaped probes). Not
+# expected to finish inside a 900-second campaign timeout. About 40 percent
+# of per-example time is AGENTS.md regeneration during build_fleet. Keep
+# 5000 examples / 30 steps unchanged.
 cloudsync-sim-deep:
     MDT_CLOUDSYNC_SIM_PROFILE=deep uv run --no-sync pytest -q -p no:cacheprovider --no-coverage-matrix --hypothesis-show-statistics tests/cloudsync/test_sim_property.py
 
 # Bot review-thread triage gate. Every Codex/CodeRabbit/Devin thread must be
-# FIXED, REBUTTED or DEBT-LOGGED before merge (rule: .planning/DEBT-POLICY.md).
+# FIXED, REBUTTED or DEBT-LOGGED before merge (rule: private-path-redacted).
 # Nonzero exit lists the threads still sitting in silence.
 review-triage pr *args:
     uv run --no-sync python -m scripts.review_thread_triage {{pr}} {{args}}
@@ -566,12 +625,26 @@ ci-zero-step-triage pr:
 ci-wait pr *args:
     uv run --no-sync python -m scripts.ci_wait {{pr}} {{args}}
 
-# Fail-fast CI watcher (specs/ci-fail-fast.md). Polls the PR's pinned head every 30 s,
+# Fail-fast CI watcher (private-path-redacted). Polls the PR's pinned head every 30 s,
 # prints each newly failed check with the test ids that decided it, and stops on the
 # first failure that is not also red on main. Exit 0 GREEN, 1 GENUINE, 3 UNKNOWN,
 # 4 KNOWN_RED_ONLY (only main's red, flakes or ratchet debt), 5 CLOSED.
 ci-watch pr *args:
     uv run --no-sync python -m scripts.ci_watch {{pr}} {{args}}
+
+# X26: claim-before-repair lock for main-red trunk work (host file + optional GitHub
+# ci:trunk-red issue when gh is available). Agents run `try` before opening a
+# ci:trunk-repair PR and `release` when done.
+main-red-repair-claim *args:
+    uv run --no-sync python -m scripts.ci_main_red_repair_claim {{args}}
+
+# Issue #9492: merge origin/main, then regenerate the generated files it conflicted
+# on (REQUIREMENTS.md union, reqs.json, openapi.json, api-types.ts, TECH-DEBT.md) and
+# stage them. Exit 1 lists real conflicts left, 2 a generator failure. Commit yourself.
+merge-main:
+    git fetch origin main
+    git merge --no-edit origin/main || git rev-parse -q --verify MERGE_HEAD >/dev/null
+    uv run --no-sync python -m scripts.resolve_generated_conflicts
 
 # SMARTEST-CI round 7: the miss audit. Would the planner have run the tests each failed
 # pull request actually broke, and are those tests in the fast tier? Reads the newest
@@ -595,19 +668,39 @@ at-revert pr:
 at-check-ledger:
     uv run --no-sync python -m ops.agentic_testing.check_ledger
 
-# Sol review lane: use the configured Codex subscription CLI to post real
-# review threads with the same P-level and BLOCKING/NON-BLOCKING markers.
-# Availability depends on the authenticated operator subscription seat.
-# --seat auto follows the configured seat route. --dry-run prints without
-# posting. Idempotent per head SHA; missing capability is a refusal.
+# Sol review lane. GPT-5.6 through the Codex CLI on a ChatGPT subscription
+# seat, posting real review threads under the maintainer's login with the same P-level
+# and BLOCKING/NON-BLOCKING markers the Codex bot uses.
+#
+# RUN THIS WHEN COVERAGE REPORTS "MISS Codex", BEFORE DECLARING A PR BLOCKED.
+# The Codex GitHub app ran out of quota at ~18:30Z Thu 4 Sep 2026 (issue
+# #1211) and posts a usage-limit notice in place of a review; Sol is a second
+# route to the same review on a different quota bucket, so a blocked-on-
+# coverage PR is usually one `just sol-review <PR>` away from covered.
+#
+# --seat auto tries this machine's codex seat, then nucbox-wsl. Both are
+# ChatGPT subscription seats; neither can reach the OpenAI API. --dry-run
+# reviews and prints without posting. Idempotent per head SHA.
 sol-review pr *args:
     uv run --no-sync python -m scripts.sol_review {{pr}} {{args}}
 
-# Claude review lane: use the configured Claude subscription CLI to post
-# real review threads with P-level and BLOCKING/NON-BLOCKING markers.
-# Run once per head; the command is idempotent per SHA (--force to redo).
-# Exit 3 means the review could not be performed (quota, CLI error or oversized
-# diff). Missing capability must never read as a completed review.
+# Claude review lane. The THIRD alternative reviewer, authorized by the maintainer on
+# Sun 6 Sep 2026: Claude through the `claude` CLI on this Mac's own allowance,
+# posting real review threads under the maintainer's login with the same P-level and
+# BLOCKING/NON-BLOCKING markers the Codex bot uses.
+#
+# RUN THIS WHEN COVERAGE REPORTS MISS FOR CODEX **AND** SOL. By Sun 6 Sep 2026
+# the Codex GitHub app (issue #1211) and BOTH ChatGPT subscription seats Sol
+# can reach were walled at once, with a stated reset of Thu 11 Sep, so no new
+# PR head could be covered by anything. Try `just sol-review` first: its quota
+# is not the maintainer's personal Claude allowance, and this one is.
+#
+# COST: one run bills this Mac's Claude allowance, so run it ONCE PER HEAD,
+# never in a loop. It is idempotent per SHA and will refuse a second review of
+# a head it already covered (--force to redo). Exit 3 means the review could
+# NOT be performed (quota, CLI error, oversized diff), which is deliberately
+# not 0: "I could not look" must never read as "I looked and found nothing".
+#
 # --dry-run reviews and prints without posting.
 claude-review pr *args:
     uv run --no-sync python -m scripts.claude_review {{pr}} {{args}}
@@ -687,15 +780,15 @@ crate-audit *args:
     uv run --no-sync python -m apps.webui.crate_sync --audit --remote {{args}}
 
 # Print the forced-command Mac authorized_keys entry for agentbox crate pulls.
-crate-owner-key key_path:
-    @uv run --no-sync python -m apps.agentbox.crate_owner_ssh_gate --authorized-key {{quote(key_path)}}
+crate-owner-key:
+    @uv run --no-sync python -m apps.agentbox.crate_owner_ssh_gate --authorized-key /root/.ssh/agentbox_mac_sync_ed25519.pub
 
 # Prove preload1 audio, ANLZ, and route via Vite/Serve; records the spike gate.
 crate-verify *args:
     uv run --no-sync python -m apps.webui.crate_sync --verify-spike --preload1 {{args}}
 
 # ----- Security status (SEC-02) --------------------------------------------
-# Regenerate the exact-status table in docs/security/security.md from repo files.
+# Regenerate the exact-status table in private-path-redacted from repo files.
 # If the table changed, re-read the SWOT there, then: `just security-status --ack-swot`.
 security-status *args="--write":
     uv run --no-project --quiet python -m scripts.security.security_status {{args}}
@@ -816,17 +909,45 @@ blame file *args:
     if [ -f .git-blame-ignore-revs ]; then git blame --ignore-revs-file .git-blame-ignore-revs {{args}} -- "{{file}}"; \
     else git blame {{args}} -- "{{file}}"; fi
 
-# Prove base..head changed Python layout only (AST-equal modulo docstring whitespace).
+# Prove base..head changed layout only: Python by AST, frontend by pinned prettier, shell by pinned shfmt's AST.
 fmt-proof base head="HEAD":
     uv run --no-project --quiet python -m scripts.format_proof prove --base {{base}} --head {{head}}
 
-# Every SHA in .git-blame-ignore-revs is an ancestor of HEAD with a style(format): subject, proven format-only.
-fmt-ignore-revs-check:
-    uv run --no-project --quiet python -m scripts.format_proof ignore-revs
+# Blame ignore-revs: every SHA in HEAD with a style(format): subject; proves new entries only, --all re-proves every one.
+# A missing shfmt is installed on demand (pinned, sha256-checked); offline, the shell proof SKIPs loudly.
+fmt-ignore-revs-check *args:
+    uv run --no-project --quiet python -m scripts.format_proof ignore-revs --base origin/main --new-only --install-shfmt {{args}}
+
+# Bring a branch or PR past the formatter parts: merge each format commit with the branch side kept
+# after the pinned ruff formats the branch's own files (issue #4456). Merge commits only, never pushes.
+fmt-catchup target *shas:
+    uv run --no-project --quiet python scripts/fmt_catchup.py {{target}} {{shas}}
+
+# Check-only prettier (pinned version, ratified .prettierrc) on paths under apps/webui/frontend; never writes.
+fmt-frontend-check *paths=".":
+    cd apps/webui/frontend && pnpm exec prettier --check {{paths}}
+
+# Install the pinned shfmt (v3.14.1, release binary checked against its pinned sha256) into ~/.local/bin.
+shfmt-install *args:
+    uv run --no-project --quiet python -m scripts.format_proof_shell install {{args}}
+
+# Check-only shfmt in the ratified style (-i 4 -ci, issue #4456) on the given shell scripts; never writes.
+fmt-shell-check +paths:
+    shfmt -l -i 4 -ci {{paths}}
+
+# The CI "format check (changed files)" locally: ruff, prettier and shfmt on only the files this branch
+# changes since its merge-base with origin/main, skipping files unformatted on main too (issue #4456 part 9).
+# --write formats exactly the files that fail.
+fmt-changed *args:
+    uv run --no-project --quiet python -m scripts.format_check_changed {{args}}
+
+# Advisory drift check for private-path-redacted PRD pages (D1 to D6); exits 0 unless --strict is passed through.
+prd-drift *args:
+    uv run --no-project --quiet --with "PyYAML>=6.0" python scripts/prd_drift.py {{args}}
 
 # ----- Stretch-quality measurement ---------------------------------------
 # The table that gates the STRETCH_BLOCK_MS flip (latency round 2 step 2).
-# Binding spec .planning/QUALITY-METHODOLOGY-RECONCILED.md; full detail and the
+# Binding spec private-path-redacted; full detail and the
 # open questions in ops/quality/stretch/README.md.
 #
 # Roughly 70 minutes for the 6 x 9 x 4 grid: every cell is rendered TWICE and
@@ -893,6 +1014,12 @@ playlist-switch-bench *args:
     PLAYLIST_SWITCH_BENCH_OUT=tests/fixtures/library-playlist-switch-bench.json \
     pnpm exec playwright test --config tests/e2e/playwright.playlist-switch-latency.config.ts {{args}}
 
+# Library scroll frame bench (PERF-CAPTURE-04, #10230): rAF interval p95, long tasks and
+# blocking wheel listeners while All Tracks scrolls on the 1k fixture. Portable (no shell):
+# scripts/library_scroll_frames_bench.py runs sync, build and the spec from apps/webui/frontend.
+library-scroll-frames-bench *args:
+    uv run --no-sync python scripts/library_scroll_frames_bench.py {{args}}
+
 # Waveform render perf bench (#1509 row 6): native _rb_waveform_native
 # materialization. MEASUREMENT lane only; requires the release waveform wheel.
 waveform-render-bench *args:
@@ -937,6 +1064,11 @@ test-audio-soak minutes="10":
 # real engine against a 6-track throwaway fixture, starts AutoPlay, interleaves
 # seeded mixing, and fails on every error signature not named in
 # autoplay-error-hunt.allow.json. Own tier because it is measured in minutes --
+# PAIR-arrow browser spec (Codex P1, #6062): the arrow needs a partner off screen,
+# which the root 2-track fixture cannot produce. Dedicated fixture, dedicated config.
+test-pairing-arrow:
+    uv run --no-sync python scripts/pairing_arrow_e2e.py
+
 # never on the PR gate. Feeds #1778 / #1853.
 #   just test-autoplay-hunt            # 20 minutes, the default
 #   just test-autoplay-hunt 2          # green check on the Linux chromium e2e host
@@ -998,6 +1130,9 @@ real-shell-e2e:
     pnpm exec svelte-kit sync
     pnpm build
     cd ../../desktop/src-tauri
+    # tauri.conf.json bundles resources/payload, which only ship-dmg stages; the
+    # debug shell talks to an external engine, so an empty dir is enough.
+    mkdir -p payload
     cargo build
     cd ..
     pnpm install --frozen-lockfile
@@ -1039,13 +1174,13 @@ dispatch-mcp-register:
 # Prove this checkout's stub reaches the server. The server's own suite runs in
 # fleet-af: `just fleet-mcp::test` there.
 dispatch-mcp-smoke:
-    uv run --no-sync pytest tests/scripts/test_dispatch_mcp_stub.py -q
+    uv run --no-sync pytest private-path-redacted -q
 
 # ----- Longitudinal diagnostics probe -------------------------------------
 # The only per-machine longitudinal signal for the shell/engine/WebKit process
 # family: the browser cannot see any of those footprints. Full runbook, including
 # what each field means and how to reconcile a machine already running an
-# unmanaged copy: docs/perf/diagnostics-probe.md.
+# unmanaged copy: private-path-redacted.
 #
 # The launchd job runs a COPY under ~/Library/Application Support, never the
 # repo checkout, so switching branches or deleting a worktree cannot silently
@@ -1057,10 +1192,12 @@ dispatch-mcp-smoke:
 # below runs it with `-m` from the directory holding the package: the repo root
 # for the dev recipes, "$diag/bin" for the installed copy.
 probe-diag-dir := "$HOME/Library/Application Support/OpenDJ Diagnostics"
+probe-process-title := "opendj-performance-probe --name opendj-performance-probe"
 
 # One deep sample to stdout. Writes nothing, installs nothing.
 probe-once:
-    /usr/bin/python3 -m scripts.diagnostics.opendj_performance_probe --once
+    #!/usr/bin/env bash
+    exec -a "{{probe-process-title}}" /usr/bin/python3 -m scripts.diagnostics.opendj_performance_probe --once
 
 # Install or upgrade the launchd job, then show what it became.
 probe-install:
@@ -1097,13 +1234,15 @@ probe-status:
 
 # Trend summary over the installed log dir. --summary-hours defaults to 24.
 probe-summary *args:
-    /usr/bin/python3 -m scripts.diagnostics.opendj_performance_probe \
+    #!/usr/bin/env bash
+    exec -a "{{probe-process-title}}" /usr/bin/python3 -m scripts.diagnostics.opendj_performance_probe \
         --summary --output-dir "{{probe-diag-dir}}/performance" {{args}}
 
 # Read an explicit trend window from the installed JSONL. Example:
 # just probe-trend --since 2026-09-05T08:00:00Z
 probe-trend *args:
-    /usr/bin/python3 -m scripts.diagnostics.opendj_performance_probe \
+    #!/usr/bin/env bash
+    exec -a "{{probe-process-title}}" /usr/bin/python3 -m scripts.diagnostics.opendj_performance_probe \
         trend --output-dir "{{probe-diag-dir}}/performance" {{args}}
 
 # Stop sampling. Leaves the collected JSONL in place on purpose.
@@ -1116,7 +1255,7 @@ probe-uninstall:
 
 # ----- Allstack profiling harness -----------------------------------------
 # PROFILE INSTEAD OF GUESSING. Which tool reaches which layer, what needs sudo
-# and what is impossible on a Mac with no Xcode: docs/perf/profiling-harness.md.
+# and what is impossible on a Mac with no Xcode: private-path-redacted.
 # Every recipe writes under .tmp/perf/ (gitignored) and prints its output path.
 #
 # ROLE is one of the diagnostics probe's own role names -- desktop-shell,
@@ -1131,6 +1270,15 @@ probe-uninstall:
 # and this recipe was the only way in that could not pass the selector.
 perf-cpu *args="python-engine 5":
     ./scripts/perf/perf_cpu_sample.sh {{args}}
+
+# Monitor coverage and idle family RSS/CPU against the RUNNING app: sums the
+# monitor's /performance/telemetry/processes members and compares them with the
+# family the diagnostics probe builds from `ps`. Exit 1 below --min-coverage
+# (default 95), 2 when nothing could be measured. Defaults to the desktop app's
+# port 7700; pass --port for a worktree backend, --json for machine output.
+# Project env (needs psutil), so --no-sync and never --no-project.
+perf-coverage *args:
+    uv run --no-sync python -m scripts.perf.process_coverage {{args}}
 
 # Python-level frames from the live engine via py-spy. NEEDS SUDO on macOS:
 # unprivileged, this installs py-spy and prints the exact command to paste.
@@ -1147,7 +1295,7 @@ perf-alloc *args="webkit-webcontent":
 perf-trace *args="--find-localstorage":
     uv run --no-project python -m scripts.perf.export_chrome_trace {{args}}
 
-# Score every UX scenario in specs/perf-latency-program.md against what has
+# Score every UX scenario in private-path-redacted against what has
 # actually been measured. An UNMEASURED scenario is never a passing one, and a
 # KPI that measures something adjacent scores nothing at all.
 perf-kpis *args:
@@ -1189,12 +1337,12 @@ perf-harness-tests:
     uv run --no-sync pytest tests/perf -q
 
 # ----- Rebuild bake-off lane agentB gates (plan s15 K0.7; grows per tranche) --
-# v0 (T0): dataless steps only. savepoint-smoke requires an independently
-# verified snapshot (via savepoint-smoke-engine); contract-drift runs in CI.
-# Private snapshot acceptance data is unavailable in this public copy.
-# Selector note: vocals tests import modal and
+# v0 (T0): dataless steps only. savepoint-smoke joins at T1 once the verified
+# snapshot exists (K0.3 DONE Wed 19 Aug 2026: lane data dir verified, engine
+# serves 9,986 tracks; savepoint smoke runs via savepoint-smoke-engine); and
+# contract-drift run in CI. Selector note: vocals tests import modal and
 # analysis tests need the analysis extra, so v0 scoped pytest to tests/webui +
-# tests/test_progress.py + tests/engine_core (remap recorded per plan s15).
+# private-path-redacted + tests/engine_core (remap recorded per plan s15).
 #
 # T3b wave 3-4 added tests/test_conformance.py and tests/open_dj to that scope.
 # They were a real blind spot, not a theoretical one: the wave-4 rb_vendor move
@@ -1211,7 +1359,7 @@ perf-harness-tests:
 # 1381, same 28-test headroom as every ratchet before it.
 #
 # Train 29, and the blind spot AGAIN: apps/loudness put its 9 tests in
-# tests/loudness/, unscoped, and tests/quality/test_gate_scope.py caught it in
+# tests/loudness/, unscoped, and private-path-redacted caught it in
 # CI rather than a human noticing. tests/loudness is now in scope. Floor
 # ratcheted 4616 -> 4625, by exactly the 9 tests added, which preserves the
 # existing headroom instead of re-baselining against a local collect count CI
@@ -1237,7 +1385,7 @@ perf-harness-tests:
 # rekordbox gate landed 91 tests across three tests/*.py modules that this gate
 # did not name, so the gate would have blessed a write-refusal guard without
 # executing a single refusal probe. That is where the counting stopped and the
-# durable fix got written: tests/quality/test_gate_scope.py now fails when a
+# durable fix got written: private-path-redacted now fails when a
 # test directory or root module exists that pytest_scope does not cover and the
 # guard's known-unscoped list does not already name. A new suite can still be
 # left out, but only ON PURPOSE and in writing.
@@ -1249,7 +1397,7 @@ perf-harness-tests:
 # 1710 -> 2779, the same 28-test headroom as every ratchet since the
 # 480-against-508 precedent.
 #
-# The follow-up train scoped in tests/test_requirement_markers.py too, on the
+# The follow-up train scoped in private-path-redacted too, on the
 # same principle one turn later: that suite is the guard proving every
 # @pytest.mark.requirement ID resolves in reqs.json, and the train was ADDING
 # four such markers. Landing markers while the test that validates them sits
@@ -1306,11 +1454,11 @@ perf-harness-tests:
 # unscoped guard there is exactly the blind spot this file exists to close.
 # +3 collected, floor 3149 -> 3152.
 #
-# tests/test_planning_merge_drivers.py scoped in Sun 6 Sep 2026 (issue #1174):
+# private-path-redacted scoped in Sun 6 Sep 2026 (issue #1174):
 # it is the local-only driver proving the .gitattributes union merge on the
 # two append-only planning ledgers actually retains both sides on a real git
 # merge, plus the negative control that reqs.json still conflicts instead of
-# silently merging invalid JSON. tests/quality/test_gate_scope.py caught its
+# silently merging invalid JSON. private-path-redacted caught its
 # own PR landing unscoped, per this file's docstring. +3 collected, floor
 # 5547 -> 5550.
 #
@@ -1320,7 +1468,7 @@ perf-harness-tests:
 # command as a STRING (shell scripts, Playwright configs, workflow YAML, this
 # file and the Makefile) -- proving each one carries --no-sync so a bare
 # `uv run` cannot re-sync the environment and prune extras out from under the
-# live preview again. tests/quality/test_gate_scope.py caught its own PR
+# live preview again. private-path-redacted caught its own PR
 # landing unscoped, same pattern as every suite before it. 3 test functions:
 # +3 collected, floor 5564 -> 5567.
 #
@@ -1346,7 +1494,7 @@ perf-harness-tests:
 #
 # tests/parity scoped in Sat 12 Sep 2026 with PARITY-01 (#1520): the suite pins
 # per-lane scorers against committed library-shaped fixtures, and
-# tests/quality/test_gate_scope.py caught it unregistered even though it already
+# private-path-redacted caught it unregistered even though it already
 # ran in CI shards, so leaving it off pytest_scope is exactly the blind spot
 # this guard exists to close. +60 collected, floor 6941 -> 7001.
 #
@@ -1382,9 +1530,10 @@ perf-harness-tests:
 # is missing, which the `python -c 'import soundfile'` line below does before
 # the count means anything.
 #
-# tests/ops is included in the scope checked by test_gate_scope.py.
-# It is the bash-syntax /
-# fail-fast / line-format guard over ops/testmac/{setup.sh,verify.sh,
+# tests/ops scoped in Mon 14 Sep 2026 (77191afee, "bring demon-llama and
+# megamac up as usable app-test Macs"): test_gate_scope.py caught it
+# unregistered, same pattern as every suite before it. It is the bash-syntax /
+# fail-fast / line-format guard over private-path-redacted/{setup.sh,verify.sh,
 # agt-persona-loop.sh}, runs the real scripts through real bash with no live
 # Mac and no soundfile/modal dep, so there is no technical reason to leave it
 # in KNOWN_UNSCOPED. The floor itself was stale independent of this change,
@@ -1404,7 +1553,7 @@ perf-harness-tests:
 # scope alone collects 11742; adding tests/sync_hub collects 11752, a +10
 # covering its own tests. floor 11554 -> 11752.
 #
-# tests/test_security_status_doc.py scoped in Tue 15 Sep 2026 (6f5036d1b, SEC-02):
+# private-path-redacted scoped in Tue 15 Sep 2026 (6f5036d1b, SEC-02):
 # test_gate_scope.py caught it unregistered on main. Five stdlib-only tests over
 # scripts/security/security_status.py. Re-measured the whole scope with
 # `--extra dev --extra analysis`: main's scope alone collects 12127 (unrelated
@@ -1471,7 +1620,7 @@ perf-harness-tests:
 # tree.
 #
 # tests/standalone scoped in Sat 19 Sep 2026 (issue #3535, STANDALONE-01):
-# tests/quality/test_gate_scope.py caught it unregistered -- the suite IS the
+# private-path-redacted caught it unregistered -- the suite IS the
 # instrument that proves the app runs with no rekordbox artifact, so leaving
 # it outside the gate was the blind spot wearing its most on-the-nose hat yet.
 # Re-measured the whole scope: without it, 14777 collected (unrelated growth
@@ -1479,17 +1628,73 @@ perf-harness-tests:
 # covering its own tests. Floor 12213 -> 14783.
 #
 # tests/fleet_mcp left the scope Thu 1 Oct 2026 with the dispatch MCP server,
-# which moved to fleet-af (`fleet--mcp/`, private_owner/fleet-af#9).
-# Its 81 collected tests run there now; tests/scripts/test_dispatch_mcp_stub.py
+# which moved to fleet-af (`fleet--mcp/`, maintainer/fleet-af#9).
+# Its 81 collected tests run there now; private-path-redacted
 # replaces them here with 4 tests over the caller-side stub. Ratcheted by that
 # delta (-81 +4), floor 14783 -> 14706.
+#
+# tests/plugins scoped in Tue 13 Oct 2026 (PR #6522, PLUG-6522..09):
+# private-path-redacted caught it unregistered. 31 tests there
+# plus 15 the same PR adds under tests/engine_core and tests/scripts, no
+# soundfile/modal dependency. Ratcheted by that delta, floor 14706 -> 14752.
+# Re-measured on this head Sat 17 Oct 2026 (Sol review of d2de970ed): the scope collects
+# 21990 node IDs with exit 0 and private-path-redacted left out (its
+# external USB fixture is not mounted here; the module collects no IDs with or without it).
+# tests/plugins alone collects 308, not the 46 the
+# old delta counted, so the floor is the measured count, not an increment of it.
+# tests/test_ci_cmdk_pick_race_gate.py scoped in Fri 16 Oct 2026 (CMDK-16): the
+# pick-race gate helper's own tests, the same shape as the cue-preview gate's.
+# private-path-redacted fails on it unregistered. +5 collected there, +2 in
+# tests/test_ci_cmdk_preview_cue_gate.py and +1 in tests/scripts/test_ci_cargo_selfheal.py,
+# the same PR (#7958), floor 14708 -> 14716.
+# tests/test_ci_path_resolve.py scoped in Mon 3 Nov 2026 (#8200): shared cmdk gate
+# PATH resolve helper tests; test_gate_scope fails on it unregistered. +3 collected,
+# floor 14727 -> 14730.
+# tests/test_title_fix_long_recording_boundary.py scoped for issue #9300: long-recording
+# ms boundary (TFIX-07); +2 collected, floor 14730 -> 14732.
+# private-path-redacted scoped for #11261 (TRACKIFY-12103): +4 collected,
+# floor 14732 -> 14736.
+# private-path-redacted scoped for #11329 (#12649): +3 collected,
+# floor 14736 -> 14739.
+# tests/opendj_pins (+5 collected, PINS-12172); floor 14739 -> 14744.
+# tests/onboarding scoped for #12247 (#13506): +5 collected, floor 14739 -> 14744.
+# tests/test_fixtures_state.py scoped for issue #10406 (FIXT-10616): +4 collected,
+# floor 14744 -> 14748.
+# Those three were ratcheted here while their ci/pytest-gate-scope.txt lines were left out, and
+# tests/opendj_pins and tests/onboarding both claimed the same 14739 -> 14744 step, so onboarding's 5
+# were never counted. Registered together Thu 12 Nov 2026, each measured with --collect-only:
+# tests/onboarding +5 (the missed step), private-path-redacted +4 (#12102),
+# tests/transcript_index +7 (#12802, #12803), tests/audio_devices +12, tests/compatint +6,
+# tests/controllers +13, tests/desktop_mcp +25, tests/osc +167, tests/scrobble +12,
+# tests/test_analysis_grid_quality_cli.py +7, tests/test_playlist_save_order.py +12,
+# tests/transcript_hub +5: +275, floor 14748 -> 15023.
+# Bundle 1 of round 3 (PR 14801, Fri 13 Nov 2026): four suites its members added and never registered,
+# each measured with --collect-only: tests/deck_diagrams +4 (#13850), tests/test_apply_ratings_batch_commit.py
+# +3 (#14575), tests/test_apply_ratings_duplicate_targets.py +4 (#14480),
+# tests/test_generate_frontend_anlz_deck_windows.py +3 (#13807): +14, floor 15023 -> 15037.
+# Bundle 2 of round 3 (PR 14806, Fri 13 Nov 2026): tests/test_apply_ratings_field_guard.py +7 (#14488),
+# measured with --collect-only: floor 15037 -> 15044.
+# Bundle 3 of round 3 (PR 14808, Fri 13 Nov 2026): tests/test_apply_ratings_djay_reversal.py +4 (#14554),
+# tests/test_apply_ratings_exit_code.py +3 (#14585), measured with --collect-only: +7, floor 15044 -> 15051.
+# Bundle 4 of round 3 (PR 14841, Fri 13 Nov 2026): tests/test_reconcile_remove_route.py +4 (#14355),
+# floor 15051 -> 15055.
+# Bundle 5 of round 3 (PR 14874, Fri 13 Nov 2026): tests/test_apply_ratings_prefer.py +6 (#14515),
+# measured with --collect-only: floor 15055 -> 15061.
+# tests/test_title_fix_qualified_covers.py scoped for #11573 (PR #15009): +4 collected,
+# floor 15061 -> 15065.
+# private-path-redacted scoped for #15503 (PR #16364): +3 collected,
+# floor 15065 -> 15068.
+# tests/test_ci_eval_suite_submit.py scoped for #11054 (PR #15854): +3 collected,
+# floor 15068 -> 15071.
+# tests/test_djay_sync_service.py scoped for #15320 (PR #16429): +4 collected,
+# floor 15071 -> 15075.
 gate:
     test -z "$(git status --porcelain)" || { echo '[ERROR] lane not pristine'; exit 1; }
     just quality
     cd apps/webui/frontend && pnpm run check
     cd apps/webui/frontend && pnpm run test:unit
     env -u MDT_DATA_DIR uv run --no-sync python -c 'import soundfile' || { echo "[ERROR] soundfile missing: tests/analysis is in pytest_scope and needs it to collect rather than abort collection entirely. Run: uv sync --extra dev --extra analysis"; exit 1; }
-    n=$(env -u MDT_DATA_DIR uv run --no-sync python -m pytest {{pytest_scope}} --collect-only -q | grep -c '::' || true); echo "collected $n tests"; [ "$n" -ge 14706 ] || { echo "[ERROR] pytest floor: $n below 14706"; exit 1; }
+    n=$(env -u MDT_DATA_DIR uv run --no-sync python -m pytest {{pytest_scope}} --collect-only -q | grep -c '::' || true); echo "collected $n tests"; [ "$n" -ge 15075 ] || { echo "[ERROR] pytest floor: $n below 15075"; exit 1; }
     env -u MDT_DATA_DIR uv run --no-sync python -m pytest {{pytest_scope}} -q
     bash scripts/lane_commit_lint.sh
     just webkit-deckload-e2e
@@ -1525,8 +1730,8 @@ gate:
 #
 # Ordering is cheapest-first so the common failure reports fastest, and every
 # step is the same invocation CI uses:
-#   1. build_reqs_json --check        -> duplicate requirement ids, reqs.json drift
-#   2. debt_index --check             -> a malformed debt file, or a .planning/TECH-DEBT.md
+#   1. build_reqs_json --check        -> duplicate requirement ids, malformed requirements.d fragment
+#   2. debt_index --check             -> a malformed debt file, or a private-path-redacted
 #      that is hand-edited or stale for the debt files it references (a PR's own
 #      new debt file may stay unindexed - issue #1415)
 #   3. openapi.json dump + diff       -> ci.yml "Contract drift - openapi.json"
@@ -1584,31 +1789,45 @@ gate:
 review-lease-check pr *args:
     uv run --no-sync python -m scripts.review_lease check --pr {{pr}} {{args}}
 
+# Fail-closed branch-update preflight for reviewer leases and inherited parent holds.
+pr-update-check pr *args:
+    uv run --no-sync python -m scripts.review_lease check --pr {{pr}} {{args}}
+
 review-lease-check-branch *args:
     uv run --no-sync python -m scripts.review_lease check-branch {{args}}
 
 review-lease-handoff pr fleet *args:
     uv run --no-sync python -m scripts.review_lease handoff --pr {{pr}} --fleet {{fleet}} {{args}}
 
+# Step 0b of `pre-push` on its own (scripts/pre_push_guards.py): only the checks the
+# branch diff can break, in parallel, each red printing its FIX line.
+# Changed-path fast guards only: re-check in seconds after a fix.
+pre-push-guards: venv-ready
+    uv run --no-sync python -m scripts.pre_push_guards run --base origin/main
+
 pre-push: venv-ready
-    @echo '[pre-push] 0/9 reviewer lease (open PR on current branch only)'
+    @echo '[pre-push] 0/9 branch safety (reviewer lease and inherited parent holds)'
     _current=$(git branch --show-current); \
     if [ -n "$_current" ] && [ "$_current" != "main" ] && [ "$_current" != "master" ]; then \
-      uv run --no-sync python -m scripts.review_lease check-branch --branch "$_current" || { echo '[ERROR] pre-push: active reviewer lease blocks this branch. Run `just review-lease-check <pr>` for details, or complete handoff.'; exit 1; }; \
+      uv run --no-sync python -m scripts.review_lease check-branch --branch "$_current" || { echo '[ERROR] pre-push: reviewer lease, inherited parent hold, or unmeasured parent blocks this branch. Run `just pr-update-check <pr>` for details.'; exit 1; }; \
     else \
-      echo '[pre-push] reviewer lease skipped: not a feature branch'; \
+      echo '[pre-push] branch safety skipped: not a feature branch'; \
     fi
+    @echo '[pre-push] 0b/9 changed-path fast guards (carry paths, filetree, OSS audit, bundle budget, svelte text ratchet)'
+    uv run --no-sync python -m scripts.pre_push_guards run --base origin/main || { echo '[ERROR] pre-push: a fast guard failed. Each FAIL above prints its FIX line; run it, commit, push again. `just pre-push-guards` reruns only these (seconds).'; exit 1; }
     @echo '[pre-push] 1/9 requirement ids and reqs.json drift'
-    uv run --no-sync python -m scripts.build_reqs_json --check || { echo '[ERROR] pre-push: REQUIREMENTS.md has duplicate ids, or reqs.json is stale. Fix the ids, then regenerate: uv run --no-sync python -m scripts.build_reqs_json'; exit 1; }
+    uv run --no-sync python -m scripts.build_reqs_json --check || { echo '[ERROR] pre-push: REQUIREMENTS.md or a private-path-redacted fragment has a duplicate id or a malformed fragment (the traceback names it). reqs.json is a gitignored build artifact; never commit it (issue #10541).'; exit 1; }
     @echo '[pre-push] 1b/9 requirement-marker ratchets (every marked test scope carries one intent line)'
-    uv run --no-sync pytest -q -p no:cacheprovider tests/test_requirement_markers.py tests/test_requirement_intent_ratchet.py tests/quality/test_gate_scope.py || { echo '[ERROR] pre-push: a @pytest.mark.requirement scope (module pytestmark or a decorated test) has no single-line intent docstring of the form [if] X [then] Y, [else stop]. (under 100 chars), or a gate suite is unregistered. The nucbox merge gate refuses the PR for the same reason (issue #3051).'; exit 1; }
-    just launch-json-check || { echo '[ERROR] pre-push: .claude/launch.json is stale for the default profile. Regenerate from .claude/dev-servers.json with `just launch-json` or `just launch-json PROFILE=default` before committing; use `just launch-json PROFILE=worktree` only for local preview_start refresh.'; exit 1; }
+    uv run --no-sync pytest -q -p no:cacheprovider private-path-redacted private-path-redacted private-path-redacted || { echo '[ERROR] pre-push: a @pytest.mark.requirement scope (module pytestmark or a decorated test) has no single-line intent docstring of the form [if] X [then] Y, [else stop]. (under 100 chars), or a gate suite is unregistered. The nucbox merge gate refuses the PR for the same reason (issue #3051).'; exit 1; }
+    just launch-json-check || { echo '[ERROR] pre-push: private-path-redacted is stale for the default profile. Regenerate from private-path-redacted with `just launch-json` or `just launch-json default` before committing; use `just launch-json worktree` only for local preview_start refresh.'; exit 1; }
     @echo '[pre-push] 3/9 tech debt index drift'
-    uv run --no-sync python -m scripts.debt_index --check || { echo '[ERROR] pre-push: a debt file is malformed, or .planning/TECH-DEBT.md is hand-edited or stale for the debt files it references. Fix malformed debt files; regenerate the index only on main (uv run --no-sync python -m scripts.debt_index), never in a PR (issue #1415).'; exit 1; }
+    uv run --no-sync python -m scripts.debt_index --check || { echo '[ERROR] pre-push: a debt file is malformed, or private-path-redacted is hand-edited or stale for the debt files it references. Fix malformed debt files; regenerate the index only on main (uv run --no-sync python -m scripts.debt_index), never in a PR (issue #1415).'; exit 1; }
     @echo '[pre-push] 3b/9 blame ignore list names only format commits on this branch (issue #4456)'
-    uv run --no-sync python -m scripts.format_proof ignore-revs || { echo '[ERROR] pre-push: the .git-blame-ignore-revs check failed or could not measure (reason on the line above). A squash or rebase merge rewrites a format commit SHA: list the SHA main actually contains.'; exit 1; }
+    uv run --no-sync python -m scripts.format_proof ignore-revs --base origin/main --new-only --install-shfmt || { echo '[ERROR] pre-push: the .git-blame-ignore-revs check failed or could not measure (reason on the line above). A squash or rebase merge rewrites a format commit SHA: list the SHA main actually contains.'; exit 1; }
     @echo '[pre-push] 4/9 ADR line on gated paths (issue #1489)'
-    uv run --no-sync python -m scripts.adr_check --base origin/main || { echo '[ERROR] pre-push: a gated path (apps/cloud, apps/engine_core, webui server state, REQUIREMENTS.md, or a top-level lockfile) needs ADR: <id> or ADR: none, because <reason> in the PR body (commit messages stand in before a PR exists). See docs/decisions/README.md.'; exit 1; }
+    uv run --no-sync python -m scripts.adr_check --base origin/main || { echo '[ERROR] pre-push: a gated path (apps/cloud, apps/engine_core, webui server state, REQUIREMENTS.md, or a top-level lockfile) needs ADR: <id> or ADR: none, because <reason> in the PR body (commit messages stand in before a PR exists). See private-path-redacted.'; exit 1; }
+    @echo '[pre-push] 4b/9 JEV advisory review (opt-in with PRE_PUSH_JEV=1, never blocks)'
+    if [ "${PRE_PUSH_JEV:-}" = "1" ]; then just pre-push-jev; else echo '[pre-push] JEV advisory skipped: set PRE_PUSH_JEV=1 to run it'; fi
     @echo '[pre-push] 5/9 openapi.json contract drift'
     MDT_LIBRARY_MODE=local uv run --no-sync python -c "{{engine_openapi_dump}}" apps/webui/openapi.json
     git diff --exit-code apps/webui/openapi.json || { echo '[ERROR] pre-push: apps/webui/openapi.json was stale. The dump above has already rewritten it -- commit it, and commit the regenerated api-types.ts with it.'; exit 1; }
@@ -1631,12 +1850,24 @@ pre-push: venv-ready
         echo "[pre-push] bundle budget took $(( $(date +%s) - _bb_start ))s"; \
         [ "$_bb_status" -eq 0 ] || { echo '[ERROR] pre-push: bundle budget check failed (build error, or a gzip budget exceeded). See output above for which budget, the measured bytes, the limit, and the exact command to reproduce.'; exit 1; }; \
     fi
-    @echo '[pre-push] PASS: reviewer lease, reqs ids + reqs.json, launch.json registry check, tech debt index, ADR line, openapi.json, api-types.ts, full quality gate, bundle budget all clean.'
+    @echo '[pre-push] PASS: branch safety, fast guards, reqs ids + reqs.json, launch.json registry check, tech debt index, ADR line, openapi.json, api-types.ts, full quality gate, bundle budget all clean.'
+
+# JEV judgment pass over the branch diff (scripts/jev_pre_push.py; rubric and measured
+# precision in private-path-redacted/). Never blocks: a FLAG, or an UNKNOWN because Doppler gave
+# no OPENROUTER_API_KEY or a control failed, prints and the recipe still exits 0.
+# Advisory JEV review of the branch diff (never blocks the push).
+pre-push-jev: venv-ready
+    doppler run -p general -c dev_personal -- uv run --no-sync python -m scripts.jev_pre_push --base origin/main --advisory || echo '[jev-pre-push] UNKNOWN or skipped (cause above): advisory only, the push is not blocked.'
 
 # Merge-lane ADR duplicate gate (issue #3076). Nucbox requirement-marker-ratchet-gate.sh
 # should call this same command before every merge.
 adr-merge-check:
     uv run --no-sync python -m scripts.adr_check --merge-base origin/main
+
+# Merge-lane requirement duplicate gate (issue #11275). Nucbox requirement-marker-ratchet-gate.sh
+# should call this immediately before `gh pr merge` (same placement as adr-merge-check).
+reqs-merged-dup-check:
+    uv run --no-sync python -m scripts.reqs_merged_dup_gate --base origin/main
 
 # The production build + per-surface gzip budget check
 # (apps/webui/frontend/scripts/bundle-budget.mjs via check-bundle-size.sh),
@@ -1727,6 +1958,11 @@ third-party-licenses-flags payload='apps/desktop/src-tauri/payload':
 # no silent unsigned build: shipping unsigned has to be something someone
 # chose, not something that happened because a variable was missing.
 #
+# The one exception is MDT_LOCAL_FAST_UNNOTARIZED=1, set only by
+# `ship_dmg.sh --local-fast` (build and install on this same Mac): signed and
+# hardened, never notarized, no image at all, and stamped
+# release_channel=local-unnotarized so it can never pass for a deliverable.
+#
 # Signing is spread across three points in this recipe rather than one,
 # because the app carries a relocatable CPython under Contents/Resources and
 # the bundler does not walk into a resource directory:
@@ -1754,6 +1990,12 @@ third-party-licenses-flags payload='apps/desktop/src-tauri/payload':
 dmg lane='':
     #!/usr/bin/env bash
     set -euo pipefail
+    # Signing tests scrub dotenv with explicit empty exports; treat those as unset.
+    for _mdt_scrub in MDT_LANE_LABEL MDT_LOCAL_FAST_UNNOTARIZED MDT_MACOS_SIGNING_IDENTITY MDT_MACOS_NOTARY_KEYCHAIN_PROFILE MDT_SHIP_UNSIGNED OPENDJ_RELEASE_CHANNEL; do
+        if [ -n "${!_mdt_scrub+x}" ] && [ -z "${!_mdt_scrub}" ]; then
+            unset "$_mdt_scrub"
+        fi
+    done
     # FAIL BEFORE THE BUILD, not at the EXIT trap ten minutes later. A build
     # that cannot be measured is not one this repo ships evidence for, and the
     # trap alone would let `just dmg` exit 0 having recorded nothing, which is
@@ -1780,7 +2022,7 @@ dmg lane='':
         # trap and the dmg-smoke test harness's headless build shim both run,
         # so the two cannot drift apart (PR #4481 review). The script's own
         # location is resolved fresh via git-toplevel rather than through
-        # `$_root`, because tests/scripts/test_build_budget.py's
+        # `$_root`, because private-path-redacted's
         # `_run_recorder` re-executes this function body verbatim with
         # `_root` reassigned to a throwaway tmp_path (and `_budget` passed
         # separately) to exercise the real recorder without a full checkout
@@ -1788,17 +2030,66 @@ dmg lane='':
         # to the script exactly as this function received them. Exiting
         # inside an EXIT trap does not re-enter it, so the script's own
         # "unreadable budget + rc=0" failure is re-raised here rather than
-        # swallowed. MDT_DMG_SMOKE_RUN_ID, when ops/dmg-smoke/run.sh set it
+        # swallowed. MDT_DMG_SMOKE_RUN_ID, when private-path-redacted set it
         # before invoking this build, stamps the row so that script can prove
         # a row belongs to THIS build rather than trusting log position alone
         # on the shared BUILD_WORKTREE log (review round 4, P1: "correlate
         # the timing row with this build").
         "$(git rev-parse --show-toplevel)/ops/dmg-smoke/record_build_time.sh" \
-            "$_budget" "$_root" "$_elapsed" "$_rc" "${MDT_DMG_SMOKE_RUN_ID:-}" || exit 1
+            "$_budget" "$_root" "$_elapsed" "$_rc" "${MDT_DMG_SMOKE_RUN_ID:-${_ledger_run_id:-}}" || exit 1
     }
+    # LOCAL-FAST (ship_dmg.sh --local-fast only): Developer ID signed and
+    # sealed, then STOP: no app notarization, no image, no image notarization.
+    # It is never a deliverable: the manifest says release_channel
+    # local-unnotarized, no .dmg or .dmg.complete is written, and its timing
+    # row is tagged so a budget ratchet never averages it in with real builds.
+    # Every other path keeps the all-or-nothing rule above unchanged.
+    local_fast="${MDT_LOCAL_FAST_UNNOTARIZED:-0}"
+    # An empty export (tests scrub dotenv with "") must read as off, not as an
+    # invalid value that refuses before the INSTALL-04 shape guards run.
+    if [ -z "$local_fast" ]; then
+        local_fast=0
+    fi
+    _ledger_run_id=""
+    case "$local_fast" in
+        0) ;;
+        1) _ledger_run_id="local-fast-unnotarized" ;;
+        *) echo "[ERROR] MDT_LOCAL_FAST_UNNOTARIZED must be 0 or 1 (got '$local_fast')" >&2; exit 1 ;;
+    esac
+    identity="${MDT_MACOS_SIGNING_IDENTITY:-}"
+    notary="${MDT_MACOS_NOTARY_KEYCHAIN_PROFILE:-}"
+    ship_unsigned="${MDT_SHIP_UNSIGNED:-}"
+    # FAIL BEFORE THE BUILD. Same fixed order as scripts/dmg_preflight.sh
+    # check_signing_config (tests/scripts/test_macos_signing.py and
+    # test_desktop_lane_config.py): refuse on shape alone, before cargo runs.
+    # Runs before the LOCAL-FAST block so contradictory signing intent is never
+    # misread as a local-fast-only refusal when dotenv injects MDT_LOCAL_FAST_UNNOTARIZED=1.
+    if [ -n "$notary" ] && [ -z "$identity" ]; then
+        echo "[ERROR] MDT_MACOS_NOTARY_KEYCHAIN_PROFILE is set but MDT_MACOS_SIGNING_IDENTITY is not; notarization needs a Developer ID signature" >&2
+        exit 1
+    fi
+    if [ "$ship_unsigned" = "1" ] && [ -n "$identity" ]; then
+        echo "[ERROR] MDT_SHIP_UNSIGNED=1 and MDT_MACOS_SIGNING_IDENTITY are both set" >&2
+        exit 1
+    fi
+    if [ -z "$identity" ] && [ "$ship_unsigned" != "1" ]; then
+        echo "[ERROR] no Developer ID signing identity. THE DEFAULT IS REFUSAL, so an unsigned image is never fallen into" >&2
+        echo "Set MDT_MACOS_SIGNING_IDENTITY and MDT_MACOS_NOTARY_KEYCHAIN_PROFILE to sign and notarize (see the dmg recipe header and docs/operator-setup.md), or export MDT_SHIP_UNSIGNED=1 to build a deliberately unsigned dev image that testers must clear by hand." >&2
+        exit 1
+    fi
+    if [ -n "$identity" ] && [ -z "$notary" ] && [ "$local_fast" != "1" ]; then
+        echo "[ERROR] MDT_MACOS_SIGNING_IDENTITY is set but MDT_MACOS_NOTARY_KEYCHAIN_PROFILE is not. A Developer ID signature that is never notarized is still refused by Gatekeeper on a downloaded image, so it buys nothing on its own" >&2
+        exit 1
+    fi
     trap '_record_build_time $?' EXIT
-    label="${MDT_LANE_LABEL:-}"
     lane_arg="{{lane}}"
+    # dotenv-load can inject MDT_LANE_LABEL without `just dmg <label>`. Plain
+    # `just dmg` must not inherit a stray lane label (OPS-09; same rule as
+    # ship_dmg.sh unsetting it when --lane is absent).
+    if [ -z "$lane_arg" ]; then
+        unset MDT_LANE_LABEL
+    fi
+    label="${MDT_LANE_LABEL:-}"
     # Double intent required for ANY lane build: MDT_LANE_LABEL (env) and
     # lane= (explicit recipe arg) must both be set and agree. This closes
     # the class of bug where a stray/forgotten env var alone silently
@@ -1812,30 +2103,33 @@ dmg lane='':
     if [ -n "$label" ]; then
         echo "[WARN] LANE BUILD: $label"
     fi
-    # Only the identity is read here now. The notary profile is validated by
-    # the preflight and consumed directly from the environment by
-    # scripts/sign_macos_developer_id.sh, so a local copy would be a second
-    # name for one value.
-    identity="${MDT_MACOS_SIGNING_IDENTITY:-}"
-    # ONE PREFLIGHT, EVERY PRECONDITION, ONE PASS. The signing configuration,
-    # the working tree, the rust and node toolchains and the built SPA used to
-    # be four guards in a row here, so an operator with three problems learned
-    # about them one failed run at a time. scripts/dmg_preflight.sh checks all
-    # of them and reports EVERY failure before refusing, and it is read-only,
-    # so `scripts/ship_dmg.sh --dry-run` and `just dmg-preflight` can run the
-    # same checks without building anything (OPS-11).
-    #
-    # It runs BEFORE anything else here on purpose: an invalid configuration is
-    # refusable on any machine, cargo installed or not, and the tests for these
-    # refusals (tests/scripts/test_macos_signing.py and
-    # tests/scripts/test_desktop_lane_config.py) rely on exactly that.
+    # After INSTALL-04 signing guards: LOCAL-FAST rules sit on top of a valid
+    # configuration, never ahead of the contradictory-intent refusals.
+    if [ "$local_fast" = 1 ]; then
+        if [ -z "${MDT_MACOS_SIGNING_IDENTITY:-}" ] || [ "${MDT_SHIP_UNSIGNED:-}" = 1 ]; then
+            echo "[ERROR] MDT_LOCAL_FAST_UNNOTARIZED=1 needs MDT_MACOS_SIGNING_IDENTITY (a Developer ID identity) and no MDT_SHIP_UNSIGNED: an ad-hoc app loses its macOS privacy grants on every rebuild" >&2
+            exit 1
+        fi
+        if [ -n "${OPENDJ_RELEASE_CHANNEL:-}" ]; then
+            echo "[ERROR] MDT_LOCAL_FAST_UNNOTARIZED=1 with OPENDJ_RELEASE_CHANNEL='$OPENDJ_RELEASE_CHANNEL': a release is never a local, un-notarized build" >&2
+            exit 1
+        fi
+        echo '[WARN] LOCAL-FAST: Developer ID signed, NOT notarized, no dmg. For this Mac only; never ship it.'
+    fi
+    # ONE PREFLIGHT, EVERY OTHER PRECONDITION, ONE PASS. The working tree, the
+    # rust and node toolchains and the built SPA used to be four guards in a
+    # row here, so an operator with three problems learned about them one
+    # failed run at a time. scripts/dmg_preflight.sh checks all of them and
+    # reports EVERY failure before refusing, and it is read-only, so
+    # `scripts/ship_dmg.sh --dry-run` and `just dmg-preflight` can run the same
+    # checks without building anything (OPS-11).
     scripts/dmg_preflight.sh
     # Said BEFORE the build rather than after it, so nobody discovers what
     # they built once they already have an artifact in hand.
     if [ -n "$identity" ]; then
         export APPLE_SIGNING_IDENTITY="$identity"
         echo "[INFO] signing identity: $identity"
-    else
+    elif [ "$ship_unsigned" = "1" ]; then
         echo '[WARN] ============================================================'
         echo '[WARN] MDT_SHIP_UNSIGNED=1: building a DELIBERATELY UNSIGNED image.'
         echo '[WARN] Gatekeeper refuses this on any Mac that downloads it. A'
@@ -1873,7 +2167,7 @@ dmg lane='':
     # manifest cannot disagree. just release exports the two env vars.
     uv run --no-project python -m scripts.stable_evidence stamp-payload \
         --manifest "$payload/manifest.json" \
-        --channel "${OPENDJ_RELEASE_CHANNEL:-}" \
+        --channel "$([ "$local_fast" = 1 ] && echo local-unnotarized || echo "${OPENDJ_RELEASE_CHANNEL:-}")" \
         --evidence-at "${OPENDJ_EVIDENCE_WRITTEN_AT_UTC:-}"
     export OPENDJ_BUILD_GIT_SHA=$(stamp git_sha)
     export OPENDJ_BUILD_GIT_SHA_FULL=$(stamp git_sha_full)
@@ -1924,9 +2218,9 @@ dmg lane='':
     # `app` target only, because bundling a dmg means running tauri's
     # bundle_dmg.sh, which lays the window out by driving Finder over
     # AppleScript. Finder does not answer Apple events from a
-    # non-interactive context and can time out. This headless recipe avoids
-    # requiring Finder window layout. The name used to be read off the dmg
-    # tauri produced; with that
+    # non-interactive context on silver, so every headless run died there
+    # with "AppleEvent timed out. (-1712)" (four measured runs, Thu 10 Sep
+    # 2026). The name used to be read off the dmg tauri produced; with that
     # gone the architecture is stated here instead. ARM64 ONLY is the v1
     # decision (see the recipe header) and scripts/dmg_preflight.sh refuses
     # any other host before this point, so this is the one value it can be.
@@ -1965,6 +2259,24 @@ dmg lane='':
         printf '%s' "$app_entitlements" | grep -q 'com.apple.security.device.audio-input' ||
             { echo '[ERROR] the re-sealed app lost the audio-input entitlement (Entitlements.app.plist); set recording would hear silence'; exit 1; }
         echo "[TIMING] app_resealed_after_icon $(date +%s)"
+    fi
+    if [ "$local_fast" = 1 ]; then
+        uv run --no-project python -m scripts.local_fast_app seal --app "$source_app" --expect-sha "$OPENDJ_BUILD_GIT_SHA_FULL"
+        # INSTALL-41: restart-to-update installs the UPDATER ARCHIVE, and tauri
+        # packed that before the icon install and outer re-seal above, so it
+        # held a different bundle than the sealed app. Repack it from the
+        # sealed app and re-sign it with the updater key, as the release path
+        # does after stapling.
+        archive=$(find "$PWD/apps/desktop/src-tauri/target/release/bundle/macos" -maxdepth 1 -type f -name '*.app.tar.gz' -print -quit)
+        [ -n "$archive" ] || { echo '[ERROR] no updater archive produced'; exit 1; }
+        rm -f "$archive" "$archive.sig"
+        scripts/pack_updater_archive.sh "$source_app" "$archive"
+        ( cd apps/desktop/src-tauri && cargo tauri signer sign "$archive" )
+        [ -s "$archive.sig" ] || { echo '[ERROR] updater archive was not signed'; exit 1; }
+        echo "[TIMING] updater_archive_resealed $(date +%s)"
+        echo "[OK] LOCAL-FAST app (NOT notarized, no dmg): $source_app"
+        echo "[TIMING] recipe_end $(date +%s)"
+        exit 0
     fi
     dmg_dir=apps/desktop/src-tauri/target/release/bundle/dmg
     dmg_arch=aarch64
@@ -2115,21 +2427,30 @@ stable-evidence-red-team *args:
 
 # Agent parity for the semver gate inside just release. Runs on any OS with gh.
 release-check-semver:
-    uv run --no-sync python -m scripts.release_semver check --config apps/desktop/src-tauri/tauri.conf.json --repo alex-foster-personal/issue-assets
+    uv run --no-sync python -m scripts.release_semver check --config apps/desktop/src-tauri/tauri.conf.json --repo maintainer/issue-assets
 
 # ----- Preview-branch drift (DEVOPS-05) -----------------------------------
 
-preview_worktree := env_var_or_default("OPENDJ_PREVIEW_WORKTREE", "")
+preview_worktree := "/Users/dev/code/music-dj-tools-wt-p0-audio"
 
-# Audit the configured live review worktree: the head actually being served.
-# Exit 0 OK, 1 DRIFT, 2 FOSSIL, 3 UNKNOWN. Set OPENDJ_PREVIEW_WORKTREE or use
-# just preview_worktree=/some/path preview-drift. Empty configuration refuses.
-# --fetch refreshes origin/main before comparing the live head, so a stopped
-# watcher cannot make a stale tracking ref look current.
+# Audit the LIVE review preview on the Air: the head actually being served.
+# This is the authoritative half. Exit 0 OK, 1 DRIFT, 2 FOSSIL, 3 UNKNOWN.
+# `just` refuses a variadic parameter after a defaulted one ("Non-default
+# parameter `args` follows default parameter"), and it refuses it at PARSE
+# time, so the whole justfile stops loading and every unrelated `just -n`
+# test in the suite fails with it. The Air's older `just` accepted the form
+# and `just --list` looked fine locally, which is exactly why this is a
+# justfile VARIABLE rather than a recipe parameter: override with
+# `just preview_worktree=/some/path preview-drift`.
+# --fetch is not optional here even though this half reads a LOCAL worktree:
+# `main` is compared as `origin/main`, a tracking ref, and the failure this
+# check exists to catch (the Air's preview watcher stopped) also stops that ref
+# advancing. Without a fetch, HEAD matching a days-old origin/main reports OK
+# while the live preview is hundreds of commits behind. The remote recipe
+# already fetches for the same reason.
 preview-drift *args:
-    @uv run --no-project --quiet python -c "import sys; sys.exit(0 if sys.argv[1].strip() else (print('[UNKNOWN] Set OPENDJ_PREVIEW_WORKTREE or preview_worktree explicitly') or 3))" {{quote(preview_worktree)}}
     uv run --no-project --quiet python -m scripts.preview_drift_check \
-        --worktree {{quote(preview_worktree)}} --fetch {{args}}
+        --worktree "{{preview_worktree}}" --fetch {{args}}
 
 # Audit origin's preview ref from any clone. Runs hourly on nucbox as
 # preview-refresh.timer. It CANNOT see the live head; use `just preview-drift`
@@ -2140,9 +2461,8 @@ preview-drift-remote *args:
 
 # Attempt ff-only sync of the live preview worktree; file queue:ready on refuse.
 preview-sync-ff *args:
-    @uv run --no-project --quiet python -c "import sys; sys.exit(0 if sys.argv[1].strip() else (print('[UNKNOWN] Set OPENDJ_PREVIEW_WORKTREE or preview_worktree explicitly') or 3))" {{quote(preview_worktree)}}
     uv run --no-project --quiet python -m scripts.preview_ff_sync \
-        --worktree {{quote(preview_worktree)}} --fetch {{args}}
+        --worktree "{{preview_worktree}}" --fetch {{args}}
 
 # Dump the OpenAPI schema from the ENGINE app -- the app this lane ships.
 #
@@ -2157,15 +2477,20 @@ preview-sync-ff *args:
 openapi-dump out="apps/webui/openapi.json":
     uv run --no-sync python -c "{{engine_openapi_dump}}" {{out}}
 
-# Harvest configured in-app feedback (FB-06): print every reachable daemon's
+# Harvest the maintainer's in-app feedback (FB-06): print every reachable daemon's
 # review todos / pins / general note, append harvestable items to zTasks.md
 # with provenance, archive them server-side (never deletes). Targets: local
-# dev port(s), the local installed app, and configured remote installed apps.
+# dev port(s), the local installed app, and silver's installed app over ssh.
 # `just feedback-harvest --dry-run` prints without touching anything.
 # Same `-- ` stripping as `pin-merged` below (#T8 P2): a leading `-- ` is
 # tolerated but no longer required.
 feedback-harvest *args:
     uv run --no-sync python -m scripts.feedback_harvest {{trim_start_match(args, "-- ")}}
+
+# Privacy-safe local diagnostics bundle (issue #11173). Writes JSON under .tmp/;
+# refuses while any deck is playing or audible. No auto-send.
+bug-report *args:
+    uv run --no-sync python -m scripts.bug_report_bundle {{trim_start_match(args, "-- ")}}
 
 # Turn comment pins green when the PR that fixed them merges (#858). The merge
 # lane calls this ONCE with the merged PR number; it reads `pin <id> -> <sha>`
@@ -2215,7 +2540,7 @@ openapi-determinism:
 #
 # Excerpt WAVs land in a gitignored scratch dir; only the report and the
 # machine-readable JSON are committed.
-beatbench-r0 base="http://127.0.0.1:8685" scratch=".tmp/beatbench" out="ops/beatbench/round-0":
+beatbench-r0 base="http://127.0.0.1:8685" scratch=".tmp/beatbench" out="private-path-redacted":
     #!/usr/bin/env bash
     set -euo pipefail
     export CFLAGS="-Wno-incompatible-function-pointer-types -Wno-int-conversion"
@@ -2328,8 +2653,8 @@ ci-health-test-alert:
 #
 # Stdlib-only and 3.9-compatible on purpose, so a scheduled copy can run it with no repo
 # checkout and no venv. Scheduling guidance (a launchd plist example that is documented,
-# NOT installed) and the escalation contract into docs/perf/QUEUE.md live in
-# docs/perf/health-checks.md.
+# NOT installed) and the escalation contract into private-path-redacted live in
+# private-path-redacted.
 
 # Read every perf sink on this machine. Exit 1 only when a sink exists but is unreadable.
 perf-health *args:
@@ -2343,7 +2668,7 @@ perf-kpi-health *args:
     uv run --no-sync python -m scripts.perf.perf_kpi_job health {{args}}
 
 # PERFMODE-06: reproducible macOS pressure run with real WebKit/CoreAudio KPIs.
-# Read docs/perf/acid-test.md before invoking. The capture command must emit real
+# Read private-path-redacted before invoking. The capture command must emit real
 # deck_load_ms, xruns, and ui_latency_ms JSON for baseline, during, and after.
 perf-squeeze *args:
     scripts/perf_squeeze.sh {{args}}
@@ -2372,9 +2697,9 @@ perf-squeeze-compare a b:
 iteration-time step +command:
     ./scripts/iteration_metrics.sh {{step}} {{command}}
 
-# Private timing baseline seeding is unavailable in this public copy.
+# Seed the Thu 20 Aug 2026 baseline measurements. Idempotent, safe to re-run.
 iteration-metrics-seed *args:
-    @uv run --no-project --quiet python -c "import sys; print('UNKNOWN: private timing baseline seeding is unavailable in this public copy', file=sys.stderr); sys.exit(3)"
+    uv run --no-project private-path-redacted {{args}}
 
 # Per-step count, median and newest timing from the store.
 iteration-metrics-report:

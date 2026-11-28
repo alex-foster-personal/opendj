@@ -9,6 +9,11 @@
 // [if] latency exceeds 128 frames, or any sample is over 0 dBFS, NaN or subnormal [then] broken
 // [if] render allocates per quantum [then] broken
 // [if] Rust engine mode does not refuse the ROLL kernel by name [then] broken
+// requirement: FXROLL-16865
+// [if] triplet mode accepts a duple division, or does not name it as duple [then] broken
+// [if] a 1/3-beat triplet roll at 120 BPM drifts more than 0.1 ms from 166.67 ms over 64 repeats [then] broken
+// [if] flipping triplet while on (4 to 4 included) does not record again from the live input [then] broken
+// [if] dry, clip, NaN, subnormal, latency or click vetoes fail in triplet mode [then] broken
 import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
 
@@ -77,7 +82,8 @@ function makeKernel({
 	division = 1 / 4,
 	xfadeFrames,
 	levelLaw,
-	beatSecondsFn
+	beatSecondsFn,
+	triplet
 } = {}) {
 	const beatSec = 60 / bpm;
 	const k = mod.createRollFxKernel({
@@ -87,7 +93,8 @@ function makeKernel({
 		depth,
 		division,
 		xfadeFrames,
-		levelLaw
+		levelLaw,
+		triplet
 	});
 	k.setEngaged(true);
 	return { kernel: k, beatSec, beatFrames: beatSec * SR };
@@ -791,5 +798,218 @@ describe('roll-fx-kernel', () => {
 		const msg = mod.rollFxRustRefusal('B');
 		assert.ok(msg.includes('deck B'));
 		assert.ok(msg.includes(mod.ROLL_FX_EFFECT));
+	});
+});
+
+describe('roll-fx-kernel TRIPLET ROLL (issue #10231)', () => {
+	const TRIPLETS = [1 / 12, 1 / 6, 1 / 3, 2 / 3, 4 / 3, 8 / 3, 4];
+
+	test('14 triplet division set', () => {
+		assert.deepEqual([...mod.ROLL_FX_TRIPLET_DIVISIONS], TRIPLETS);
+		for (const d of TRIPLETS) assert.equal(mod.parseRollDivision(d, true), d);
+		assert.throws(
+			() => mod.parseRollDivision(1 / 4, true),
+			(err) => err instanceof RangeError && /0\.25/.test(err.message) && /duple/.test(err.message)
+		);
+		for (const bad of [3 / 4, 1 / 24, 0, NaN, '1/3']) {
+			assert.throws(() => mod.parseRollDivision(bad, true), RangeError);
+		}
+		assert.throws(() => mod.parseRollDivision(1 / 3), RangeError);
+		assert.equal(mod.parseRollDivision(4), 4);
+		assert.equal(mod.parseRollDivision(4, true), 4);
+
+		const k = mod.createRollFxKernel({
+			sampleRate: SR,
+			deck: 'A',
+			beatSeconds: () => BPM128,
+			triplet: true
+		});
+		assert.equal(k.triplet, true);
+		assert.equal(k.division, 1 / 3);
+		assert.throws(() => k.setDivision(1 / 2), /duple/);
+		assert.equal(k.division, 1 / 3);
+		assert.equal(k.triplet, true);
+		k.setDivision(2 / 3);
+		assert.equal(k.division, 2 / 3);
+
+		const duple = mod.createRollFxKernel({ sampleRate: SR, deck: 'A', beatSeconds: () => BPM128 });
+		assert.equal(duple.triplet, false);
+		assert.equal(duple.division, 1 / 4);
+		assert.throws(() => duple.setDivision(1 / 3), RangeError);
+		assert.throws(
+			() =>
+				mod.createRollFxKernel({
+					sampleRate: SR,
+					deck: 'A',
+					beatSeconds: () => BPM128,
+					triplet: 'yes'
+				}),
+			RangeError
+		);
+	});
+
+	test('15 triplet drift: 1/3 beat at 120 BPM repeats every 166.67 ms', () => {
+		const bpm = 120;
+		const L = (SR * 0.5) / 3;
+		const { kernel } = makeKernel({ bpm, depth: 1, division: 1 / 3, triplet: true });
+		assert.ok(Math.abs(kernel.repeatFrames - L) < 1e-9);
+		assert.ok(Math.abs((kernel.repeatFrames / SR) * 1000 - 166.6667) < 0.001);
+		const offset = 1000;
+		const frames = offset + 64 * L + Q * 20;
+		const burst = hannBurst(frames, offset, 32);
+		const [outL] = renderBlocks(kernel, burst, burst);
+		const budget = 0.0001 * SR;
+		const win = 48;
+		for (let k = 1; k <= 64; k += 1) {
+			const center = offset + k * L;
+			const a = Math.max(0, Math.floor(center) - win);
+			const cent = energyCentroid(outL.subarray(a, a + win * 2), a);
+			assert.ok(Math.abs(cent - center) <= budget, `repeat ${k} off by ${cent - center} frames`);
+		}
+	});
+
+	test('16 flipping triplet while on re-records from the live input', () => {
+		const Lq = Math.ceil(beatFrames128 / 4);
+		const Falign = Math.ceil((Lq * 3) / Q) * Q;
+		const L3 = beatFrames128 / 3;
+		const frames = Falign + mod.ROLL_FX_XFADE_FRAMES * 4 + Math.ceil(L3) * 6;
+		const [aL, aR] = noiseFixture(frames, 1);
+		const [bL, bR] = noiseFixture(frames, 99);
+		const mixL = new Float32Array(frames);
+		const mixR = new Float32Array(frames);
+		for (let i = 0; i < frames; i += 1) {
+			mixL[i] = i < Falign ? aL[i] : bL[i];
+			mixR[i] = i < Falign ? aR[i] : bR[i];
+		}
+		const { kernel } = makeKernel({ depth: 1, division: 1 / 4 });
+		const states = [];
+		const [outL] = renderBlocks(kernel, mixL, mixR, [
+			{
+				atFrame: Falign,
+				fn: (k) => {
+					k.setDivision(1 / 3, true);
+					states.push(k.state, k.triplet);
+				}
+			}
+		]);
+		assert.deepEqual(states, ['releasing', false]);
+		assert.equal(kernel.triplet, true);
+		assert.equal(kernel.division, 1 / 3);
+		assert.ok(Math.abs(kernel.repeatFrames - L3) < 1e-6);
+		const X = mod.ROLL_FX_XFADE_FRAMES;
+		const playStart = Falign + X + Math.ceil(L3) + X + Math.ceil(L3);
+		const p = Math.floor(L3);
+		const body = outL.subarray(playStart, playStart + p);
+		const next = outL.subarray(playStart + p, playStart + 2 * p);
+		assert.ok(xcorrPeak(body, next, 4).peak >= 0.99);
+		assert.ok(xcorrPeak(body, aL.subarray(0, p), 16).peak <= 0.2);
+
+		// 4 beats is in both sets: the flag flip alone still records again.
+		const four = makeKernel({ depth: 1, division: 4, bpm: 300 });
+		const fourFrames = Math.ceil(four.kernel.repeatFrames) + X + Q * 4;
+		const [nL, nR] = noiseFixture(fourFrames, 5);
+		renderBlocks(four.kernel, nL, nR);
+		assert.equal(four.kernel.state, 'playing');
+		four.kernel.setDivision(4, true);
+		assert.equal(four.kernel.state, 'releasing');
+		renderBlocks(four.kernel, new Float32Array(X + Q), new Float32Array(X + Q));
+		assert.equal(four.kernel.state, 'capturing');
+		assert.equal(four.kernel.triplet, true);
+		assert.equal(four.kernel.division, 4);
+
+		// Off: the flip is held for the next ON; capturing: it restarts the capture.
+		const offK = mod.createRollFxKernel({ sampleRate: SR, deck: 'A', beatSeconds: () => BPM128 });
+		offK.setDivision(1 / 6, true);
+		assert.equal(offK.triplet, true);
+		assert.equal(offK.division, 1 / 6);
+		const capK = makeKernel({ depth: 1, division: 4 }).kernel;
+		capK.setDivision(4, true);
+		assert.equal(capK.state, 'capturing');
+		assert.equal(capK.triplet, true);
+	});
+
+	test('17 vetoes hold in triplet mode', () => {
+		const X = mod.ROLL_FX_XFADE_FRAMES;
+		// Dry: off and depth 0 are bit-exact, and release is dry within one crossfade.
+		const [inL, inR] = noiseFixture(Q * 40);
+		const d0 = makeKernel({ depth: 0, division: 1 / 3, triplet: true });
+		const [dryL, dryR] = renderBlocks(d0.kernel, inL, inR);
+		assert.ok(bytesEqual(dryL, inL));
+		assert.ok(bytesEqual(dryR, inR));
+		for (const bpm of [90, 128, 200]) {
+			const [fL, fR] = musicFixture(Q * 40, bpm);
+			const { kernel } = makeKernel({ bpm, depth: 1, division: 1 / 6, triplet: true });
+			const [oL, oR] = renderBlocks(kernel, fL, fR, [
+				{ atFrame: Q * 8, fn: (k) => k.setEngaged(false) }
+			]);
+			const dryAt = Q * 8 + X + Q;
+			assert.ok(bytesEqual(oL.subarray(dryAt), fL.subarray(dryAt)));
+			assert.ok(bytesEqual(oR.subarray(dryAt), fR.subarray(dryAt)));
+		}
+
+		// Clip, NaN and subnormal grid over every triplet division.
+		for (const division of mod.ROLL_FX_TRIPLET_DIVISIONS) {
+			const bpm = division >= 4 / 3 ? 300 : 128;
+			const beatF = (60 / bpm) * SR;
+			const span = Math.min(SR * 4, Math.ceil(division * beatF) * 3 + Q * 8);
+			const fixtures = [sineFixture(span), noiseFixture(span, 3), decayTailFixture(span)];
+			for (const law of mod.ROLL_FX_LEVEL_LAWS) {
+				for (const depth of [0, 0.5, 1]) {
+					for (const [fL, fR] of fixtures) {
+						const k = mod.createRollFxKernel({
+							sampleRate: SR,
+							deck: 'A',
+							beatSeconds: () => 60 / bpm,
+							division,
+							depth,
+							levelLaw: law,
+							triplet: true
+						});
+						const [oL, oR] = renderBlocks(k, fL, fR, [
+							{ atFrame: 0, fn: (kk) => kk.setEngaged(true) },
+							{ atFrame: Q, fn: (kk) => kk.setDepth(1 - depth) },
+							{ atFrame: Q * 2, fn: (kk) => kk.setDivision(division === 1 / 12 ? 1 / 6 : 1 / 12) },
+							{ atFrame: Q * 3, fn: (kk) => kk.setEngaged(false) }
+						]);
+						for (let i = 0; i < oL.length; i += 1) {
+							for (const v of [oL[i], oR[i]]) {
+								assert.ok(Math.abs(v) <= 1 && Number.isFinite(v));
+								assert.ok(!(Math.abs(v) > 0 && Math.abs(v) < FLT_MIN));
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Latency: zero added, the captured sample passes through on its own frame.
+		const lat = makeKernel({ depth: 1, division: 1 / 3, triplet: true });
+		assert.equal(lat.kernel.latencyFrames, 0);
+		assert.ok(lat.kernel.latencyFrames <= mod.ROLL_FX_MAX_LATENCY_FRAMES);
+		const imp = new Float32Array(Q * 2);
+		imp[10] = 0.5;
+		assert.equal(renderBlocks(lat.kernel, imp, imp)[0][10], 0.5);
+
+		// Click ratio at OFF, entry and seam.
+		const [sL, sR] = sineFixture(SR * 8, 440);
+		for (const division of [1 / 6, 1 / 3, 4 / 3]) {
+			for (const depth of [0.5, 1]) {
+				const { kernel } = makeKernel({ depth, division, triplet: true });
+				const offAt = Math.ceil(kernel.repeatFrames) * 2 + X;
+				const need = offAt + X + Q * 2;
+				const padL = sL.slice(0, need);
+				const padR = sR.slice(0, need);
+				const [outL] = renderBlocks(kernel, padL, padR, [
+					{ atFrame: offAt, fn: (k) => k.setEngaged(false) }
+				]);
+				const L = kernel.repeatFrames;
+				for (const at of [offAt, Math.ceil(L), Math.ceil(3 * L)]) {
+					const c = clickRatio(outL, padL, at, X);
+					assert.ok(c <= 1.5, `division ${division} depth ${depth} at ${at}: click ${c}`);
+				}
+				assert.equal(kernel.state, 'off');
+				assert.equal(kernel.bufferFrames, 0);
+			}
+		}
 	});
 });

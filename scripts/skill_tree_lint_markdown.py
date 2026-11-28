@@ -20,6 +20,7 @@ def _urlsplit(href: str):
 from scripts.export_global_skills import doc_line_mask, is_markdown
 from scripts.skill_tree_lint_config import (
     AUTHORITY_RE,
+    LOCAL_SUFFIX_BARE_RE,
     LOCAL_SUFFIX_RE,
     MD_TOKEN_RE,
     URL_RE,
@@ -252,9 +253,27 @@ def _parse_file(path: Path) -> tuple[set[str], str, list[tuple[str, str]], list[
         raise UnparsableDestinationError(f"{path}: {exc}") from exc
 
 
+def _windows_machine_path(code: str) -> bool:
+    """Whether `code` is a drive-qualified or UNC Windows path (machine-local).
+
+      A delimited span such as ``C:\\Program Files\\x\\SKILL.md`` or
+      ``\\\\server\\share\\x`` is not a repo-relative handoff, so it must leave
+    prose before bare-name matching runs (issue #11638)."""
+    if "\n" in code:
+        return False
+    stripped = code.strip()
+    if re.match(r"(?i)[A-Za-z]:[\\/]", stripped):
+        return True
+    return bool(re.match(r"\\{1,2}[^\s\\/]+[\\/]", stripped))
+
+
 def _code_path(code: str) -> bool:
     """Whether a code span's content could be a local relative path."""
-    return "/" in code and _is_local(code) and "\n" not in code
+    if "\n" in code:
+        return False
+    if _windows_machine_path(code):
+        return True
+    return "/" in code and _is_local(code)
 
 
 def _link_event(token: Token) -> tuple[str, str] | None:
@@ -514,15 +533,30 @@ def _parse_md(
     local = {unquote(_urlsplit(href).path) for href in hrefs if _is_local(href)}
     local |= set(walker.code_paths)
     paired = [(dest, _unlinked("".join(words))) for dest, words in labels]
-    spans = [(dest, _unlinked(span)) for dest, span in walker.spans]
+    spans = [(dest, _unlink_span(span)) for dest, span in walker.spans]
     return local - {""}, _unlinked("".join(prose)), paired, spans
 
 
 def _unlinked(text: str) -> str:
     """Prose with remote references removed and each local file name's query
     or fragment dropped: `guide.md#skill:x` is a place in `guide.md`, not a
-    handoff, while the file name itself is still read."""
-    return LOCAL_SUFFIX_RE.sub(r"\1", URL_RE.sub(" ", text))
+    handoff, and so is `guide#skill:x` on an extensionless token, while the
+    file name itself is still read."""
+    stripped = URL_RE.sub(" ", text)
+    stripped = LOCAL_SUFFIX_RE.sub(r"\1", stripped)
+    return LOCAL_SUFFIX_BARE_RE.sub(r"\1", stripped)
+
+
+def _unlink_span(span: str) -> str:
+    """Like `_unlinked`, but a delimited Windows path is dropped whole.
+
+    `URL_RE` only consumes `C:\\Program` of `C:\\Program Files\\...` because
+    `\\S` stops at the space, which leaves a `skills/<name>` tail that reads as
+    a false handoff unless the span is cleared first."""
+    stripped = span.strip()
+    if stripped and _windows_machine_path(stripped):
+        return " "
+    return _unlinked(span)
 
 
 def _md_tokens(path: Path) -> set[str]:

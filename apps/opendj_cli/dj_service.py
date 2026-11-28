@@ -21,6 +21,8 @@ for the same two tracks many times while it plans.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import math
 import os
 import time
@@ -87,7 +89,9 @@ from apps.shared import file_lock
 #: Waveform points requested for a profile: about ten per bar on a six-minute
 #: track, enough for per-bar energy and bass, small enough to fetch quickly.
 PROFILE_POINTS = 2048
-AMEND_ACTIONS = ("abort", "finish_now", "extend")
+AMEND_ACTIONS = ("abort", "finish_now", "extend", "hold")
+#: AUTOPLAY-16250: Auto DJ's health read (apps/webui/server/autoplay_health.py).
+AUTOPLAY_HEALTH_PATH = "/api/v1/dj/transition/autoplay-health"
 #: How long ``schedule`` waits for the page to republish its mirror with the
 #: incoming track on its deck after the load order succeeded. The page posts the
 #: order result first and republishes after (agent-orders.ts), so the two can
@@ -154,6 +158,8 @@ class DjService:
     #: ``OPENDJ_AGENT_AUDIO`` as read when a call needs it; tests pass a dict.
     environ: Mapping[str, str] | None = None
     _profiles: dict[str, TrackProfile] = field(default_factory=dict)
+    #: Analysis revision per ``stable_id`` (HTTP ETag when present, else a body hash).
+    _profile_revisions: dict[str, str] = field(default_factory=dict)
 
     def _http(self) -> httpx.Client:
         return httpx.Client(timeout=MIRROR_TIMEOUT_S, trust_env=False, transport=self.transport)
@@ -176,6 +182,31 @@ class DjService:
                 status_code=response.status_code,
             )
         return response.json()
+
+    def _get_response(self, path: str) -> httpx.Response:
+        url = f"{self.origin.base_url}{path}"
+        try:
+            with self._http() as client:
+                response = client.get(url)
+        except httpx.TransportError as error:
+            raise unreachable(self.origin, error) from error
+        if response.status_code == 404:
+            raise DjError("not_found", f"GET {path} -> 404: {response.text[:300]}", path=path)
+        if not response.is_success:
+            raise DjError(
+                "upstream_error",
+                f"GET {path} -> {response.status_code}: {response.text[:300]}",
+                path=path,
+                status_code=response.status_code,
+            )
+        return response
+
+    @staticmethod
+    def _analysis_revision(response: httpx.Response, payload: Any) -> str:
+        etag = response.headers.get("etag")
+        if isinstance(etag, str) and etag:
+            return etag
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
     def _post(self, path: str, body: Mapping[str, Any]) -> Any:
         url = f"{self.origin.base_url}{path}"
@@ -215,23 +246,43 @@ class DjService:
         playhead as the cue, so the cue is set by seeking to it and pressing cue, then the playhead is put back.
         """
         if load:
-            self._order({"single": {"type": "load", "deck": deck, "stable_id": held["stable_id"]}})
+            try:
+                state = (self._mirror().get("decks") or {}).get(str(deck)) or {}
+            except DjError:
+                state = {}
+            if state.get("stable_id") == held["stable_id"]:
+                load = False
+            else:
+                self._order({"single": {"type": "load", "deck": deck, "stable_id": held["stable_id"]}})
         if held["cue_ms"] is not None:
-            self._order({"single": {"type": "seek", "deck": deck, "position_ms": held["cue_ms"]}})
+            self._order(
+                {"single": {"type": "seek", "deck": deck, "position_ms": held["cue_ms"], "exact": True}}
+            )
             self._order({"single": {"type": "cue", "deck": deck}})
         if held["position_ms"] is not None:
-            self._order({"single": {"type": "seek", "deck": deck, "position_ms": held["position_ms"]}})
+            self._order(
+                {"single": {"type": "seek", "deck": deck, "position_ms": held["position_ms"], "exact": True}}
+            )
         if held["pitch"] is not None:
             self._order({"single": {"type": "tempo", "deck": deck, "ratio": held["pitch"]}})
 
-    def _restore_prepare(self, deck: int, out_deck: int, snapshot: Mapping[str, Any]) -> None:
+    def _restore_prepare(
+        self, deck: int, out_deck: int, snapshot: Mapping[str, Any], *, prepared_for_master: int
+    ) -> None:
         """Put back what a plan's prepare sets on the incoming deck and master, as the mirror read them before the schedule."""
         for control, value in snapshot["mixer"].items():
             self._order({"single": control_command(deck, control, value)})
         if snapshot["sync"] is not None:
             self._order({"single": {"type": "beat_sync", "deck": deck, "enabled": snapshot["sync"]}})
         if snapshot["master"] is not None and snapshot["master"] != out_deck:
-            self._order({"single": {"type": "master", "deck": snapshot["master"]}})
+            try:
+                current_master = self._mirror().get("master_deck")
+            except DjError:
+                current_master = None
+            # The operator may have elected another deck while prepare ran: that choice wins.
+            if current_master in (snapshot["master"], prepared_for_master):
+                if current_master != snapshot["master"]:
+                    self._order({"single": {"type": "master", "deck": snapshot["master"]}})
         if snapshot["muted"] is not None:
             # The mute a muted session sends with its plan is run-only: the master goes back as it was read, never persisted.
             self._order({"single": {"type": "master_mute", "muted": snapshot["muted"], "persist": False}})
@@ -298,17 +349,41 @@ class DjService:
 
     # ----- read ----------------------------------------------------------
     def profile(self, stable_id: str) -> TrackProfile:
-        cached = self._profiles.get(stable_id)
-        if cached is not None:
-            return cached
         quoted = quote(stable_id, safe="")
+        anlz_path = f"/api/v1/tracks/{quoted}/anlz?points={PROFILE_POINTS}"
+        cached = self._profiles.get(stable_id)
+        prior_revision = self._profile_revisions.get(stable_id)
+        headers: dict[str, str] = {}
+        if cached is not None and prior_revision is not None and prior_revision.startswith('"'):
+            headers["If-None-Match"] = prior_revision
+        url = f"{self.origin.base_url}{anlz_path}"
+        try:
+            with self._http() as client:
+                anlz_response = client.get(url, headers=headers or None)
+        except httpx.TransportError as error:
+            raise unreachable(self.origin, error) from error
+        if anlz_response.status_code == 404:
+            raise DjError("not_found", f"GET {anlz_path} -> 404", path=anlz_path)
+        if anlz_response.status_code == 304 and cached is not None:
+            return cached
+        if not anlz_response.is_success:
+            raise DjError(
+                "upstream_error",
+                f"GET {anlz_path} -> {anlz_response.status_code}: {anlz_response.text[:300]}",
+                path=anlz_path,
+                status_code=anlz_response.status_code,
+            )
+        anlz = anlz_response.json()
+        revision = self._analysis_revision(anlz_response, anlz)
+        if cached is not None and self._profile_revisions.get(stable_id) == revision:
+            return cached
         track = self._get(f"/api/v1/tracks/{quoted}")
-        anlz = self._get(f"/api/v1/tracks/{quoted}/anlz?points={PROFILE_POINTS}")
         try:
             built = profile_from_payloads(anlz, track)
         except ProfileError as error:
             raise DjError("no_analysis", str(error), stable_id=stable_id) from error
         self._profiles[stable_id] = built
+        self._profile_revisions[stable_id] = revision
         return built
 
     def track_profile(self, stable_id: str) -> dict[str, Any]:
@@ -528,8 +603,9 @@ class DjService:
         bar_now = _live_bar(profile, out_state)
         if bar_now is None:
             raise DjError("usage", f"anchor {plan.anchor} needs deck {plan.out.deck}'s live position")
-        # The window must start far enough ahead that the plan's EARLIEST event (a compensated blend's bar -1 pre-roll,
-        # a launch lead) is still ANCHOR_LEAD_BARS ahead of the playhead, the margin validation demands (Codex #7595).
+        # The window must start far enough ahead that the plan's earliest dispatched command (a quantized play's
+        # launch_bar lead; D8: no style pre-rolls before the window) is still ANCHOR_LEAD_BARS ahead of the playhead,
+        # the margin validation demands (Codex #7595).
         pre_roll = max(0.0, -first_dispatch_bar(plan))
         earliest = bar_now + ANCHOR_LEAD_BARS + pre_roll
         if plan.anchor == "next_bar":
@@ -581,6 +657,7 @@ class DjService:
             mirror = self._mirror()
             _refuse_autoplay_handoff(mirror)
             parsed, validation = self._validated(parsed, mirror)
+            snapshot = _incoming_snapshot(mirror, parsed.in_.deck)
             in_profile = self.profile(parsed.in_.track)
             plan_id = f"plan-{uuid.uuid4().hex[:12]}"
             order = compile_plan(parsed, in_profile, plan_id=plan_id, live=mirror)
@@ -650,7 +727,9 @@ class DjService:
         elif evicted:
             # The deck was empty before the load, so the track this schedule put on it must come off again.
             self._order({"single": {"type": "unload", "deck": parsed.in_.deck}})
-        self._restore_prepare(parsed.in_.deck, parsed.out.deck, snapshot)
+        self._restore_prepare(
+            parsed.in_.deck, parsed.out.deck, snapshot, prepared_for_master=parsed.in_.deck
+        )
 
     def _validated(self, parsed: TransitionPlan, mirror: Mapping[str, Any]) -> tuple[TransitionPlan, Validation]:
         """The plan anchored on ``mirror`` and validated against it; refused plans raise."""
@@ -787,6 +866,10 @@ class DjService:
     def autoplay_decision(self) -> dict[str, Any]:
         """AUTOPLAN-06: AutoPlay's next decision as the page published it."""
         return {"autoplay_decision": self._mirror().get("autoplay_decision")}
+
+    def autoplay_health(self) -> dict[str, Any]:
+        """AUTOPLAY-16250: Auto DJ's health as the page published it, read from the engine's health route."""
+        return dict(self._get(AUTOPLAY_HEALTH_PATH))
 
     def autoplay_decide_now(self) -> dict[str, Any]:
         """AUTOPLAN-06: the Decide now button's twin. The page answers with the decision it starts from."""

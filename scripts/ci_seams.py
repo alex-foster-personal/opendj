@@ -1,5 +1,5 @@
 """Seam classification of a change set, and the seam plan the `scope` job logs (SMARTEST-CI
-round 13, (private path)).
+round 13, private-path-redacted).
 
 Every changed path maps to exactly one `Kind`. The code seams are webui (TypeScript/Svelte),
 engine (Rust), desktop (Tauri) and python; the other kinds are prose (exactly what
@@ -28,7 +28,7 @@ Requirements:
 - ✔︎ ✅ 🎯 Unnarrowable cases select every seam.
 - ✔︎ ✅ 🎯 Standard library only: the light pool's runner images carry a bare `python3`.
 
-Acceptance tests ((private path)):
+Acceptance tests (private-path-redacted):
 - [if] a new top-level file lands without a class [then] a test names it [⛔️ if it would
   silently select the full pipeline forever].
 - [if] a webui-only diff is planned [then] it touches only the webui seam [⛔️ if the
@@ -91,7 +91,7 @@ _PREFIXES: tuple[tuple[str, Kind], ...] = (
     (".github/", Kind.INFRA),
     ("ci/", Kind.INFRA),
     (".ci/", Kind.INFRA),
-    (".config/", Kind.INFRA),  # cargo-nextest: (private path)
+    (".config/", Kind.INFRA),  # cargo-nextest: private-path-redacted
     (".trunk/", Kind.INFRA),
     # Trees whose only CI consumers are pytest modules.
     ("apps/", Kind.PYTHON),
@@ -180,7 +180,7 @@ _ROOT_FILES: Mapping[str, Kind] = {
 
 _LEDGER = ".planning/REQUIREMENTS.md"
 #: Per-id requirement fragments (issue #10541): the same ledger, one file per id.
-_LEDGER_FRAGMENTS = "(private path)/"
+_LEDGER_FRAGMENTS = "private-path-redacted/"
 _HTTP_CONTRACT = "apps/webui/openapi.json"
 _WEBUI_TEST_SUFFIXES = (".ts", ".mjs", ".js", ".svelte")
 

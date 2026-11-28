@@ -1,12 +1,12 @@
 # Curated rekordbox master.db fixture for state-ingest tests.
-# Source: a private live rekordbox library, pruned by
+# Source: the maintainer's live rekordbox library, pruned to ~47 djmdContent rows by
 # scripts/make_rb_fixture.py (see that file for the pipeline).
 #
 # PRIVACY -- this is why the fixture is leaving the repo: the rows carry real
-# track titles, provider track IDs and filesystem paths. It is private library
-# data, not a
+# track titles, real Spotify track IDs and real home-directory paths under
+# Music/Manual Library. It is personal library data, not a
 # credential, and it must not be published. See
-# docs/oss-going-public-checklist.md blocker 2.
+# private-path-redacted blocker 2.
 #
 # Regenerable on a machine with the live library: python -m scripts.make_rb_fixture
 #

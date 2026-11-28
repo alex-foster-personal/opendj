@@ -28,6 +28,7 @@ export const SIDEBAR_NAV_LINKS: readonly SidebarNavLink[] = [
 	{ href: '/', label: 'Library' },
 	{ href: '/pairings', label: 'Pairings' },
 	{ href: '/smartlists', label: 'Smartlists' },
+	{ href: '/prep', label: 'Prep', title: 'Prep hub - analysis, stems, tagging and playlist pages' },
 	{ href: '/queues', label: 'Queues', dev: true },
 	{ href: '/reconcile', label: 'Missing tracks' },
 	{ href: '/dedup', label: 'Dedup Review' },

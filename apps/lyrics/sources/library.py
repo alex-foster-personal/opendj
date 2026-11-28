@@ -2,7 +2,7 @@
 
 Audio presence is resolved by BASENAME against an index of the local audio
 mirrors -- a pragmatic stand-in until the library-normalization thread lands
-proper relinking ((private path)). The resolution table is
+proper relinking (private-path-redacted). The resolution table is
 persisted so the enrichment thread can reuse it as relink candidates.
 """
 
@@ -28,7 +28,7 @@ def normalize_title(title: str) -> str:
     key and/or energy number, e.g. '9A - 7 - Gabriel - Soulwax Remix').
     Deliberately never strips version/remix suffixes -- they change which
     lyrics are correct. Full structured normalization is the Haiku pass
-    ((private path) capability B); this is the regex floor."""
+    (private-path-redacted capability B); this is the regex floor."""
     return re.sub(r"^(?:\d{1,2}[AB]?\s*-\s*){1,2}", "", title, flags=re.IGNORECASE).strip()
 
 

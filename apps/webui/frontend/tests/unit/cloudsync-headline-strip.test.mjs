@@ -166,3 +166,66 @@ test('update_required strip headline mentions App update required (CSSTATUS-06)'
 	}).body;
 	assert.match(html, /App update required/);
 });
+
+// ----------------------------------------------------------- paused (#14908)
+// requirement CLOUDSYNC-14950 (issue #14908): a deferred round reads Paused with its reason and one forced round
+
+/** A live, configured status whose last journaled round was deferred for `reason`. */
+function deferredStatus(reason) {
+	return {
+		enabled: true,
+		configured: true,
+		running: true,
+		heartbeat_at: null,
+		enabled_source: 'file',
+		endpoint_source: 'file',
+		reason: null,
+		signed_in_as: null,
+		last_push_at: null,
+		last_pull_at: null,
+		last_result: { status: 'deferred', message: `deferred: ${reason}` },
+		rows_pending: null,
+		hash_pending: null,
+		quarantined: null,
+		excluded_total: null,
+		endpoint: 'http://box.example-tailnet.ts.net:8686',
+		recent_results: [],
+		update_required: null
+	};
+}
+
+test('a paused headline names the deferral reason, never Syncing', () => {
+	/** [if] the deferral reason is deck_playing or pressure_shed [then] the headline names it, never "Syncing...", [else stop]. */
+	const expected = {
+		gig_posture: /Gig posture is on[\s\S]*Prep/,
+		deck_playing: /a deck is playing/,
+		pressure_shed: /under heavy load/
+	};
+	for (const [reason, pattern] of Object.entries(expected)) {
+		const headline = view.statusHeadline(deferredStatus(reason));
+		assert.match(headline.text, /^Paused: /, `${reason} headline does not say Paused`);
+		assert.match(headline.text, pattern, `${reason} headline does not name its reason`);
+		assert.doesNotMatch(headline.text, /Syncing/, `${reason} headline still says Syncing`);
+	}
+});
+
+test('a paused strip offers exactly one forced round', () => {
+	/** [if] the chip is paused [then] the headline action is a single forced round, [else stop]. */
+	const status = deferredStatus('gig_posture');
+	assert.equal(view.headlineStripAction(status), 'force-sync');
+	const html = viewMod.render(viewMod.CloudSyncHeadlineStripView, {
+		props: {
+			...baseProps(),
+			syncDecision: { kind: 'refuse', reason: 'CloudSync sync deferred (gig_posture)' },
+			headline: view.statusHeadline(status),
+			action: view.headlineStripAction(status),
+			forceSyncLabel: view.HEADLINE_FORCE_SYNC_LABEL,
+			forceSyncDecision: { kind: 'post', body: { ...post.body, force: true } },
+			onForceSync: () => {}
+		}
+	}).body;
+	assert.equal(html.match(/<button/g)?.length, 1, 'the paused strip shows more than one action');
+	assert.match(html, /data-testid="cloudsync-headline-force-sync"/);
+	assert.match(html, new RegExp(view.HEADLINE_FORCE_SYNC_LABEL));
+	assert.doesNotMatch(html, /data-testid="cloudsync-headline-force-sync"[^>]*disabled/);
+});

@@ -17,17 +17,19 @@ export interface PadModeOptionSnapshot {
 export interface PadModeSnapshot {
 	selected: string;
 	modes: PadModeOptionSnapshot[];
+	/** DECKUX-15649c: the hot cue slot the Keyboard pad mode plays; null until one is picked. */
+	keyboard_cue: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | null;
 }
 
 export const PAD_MODE_CATALOG: readonly PadModeEntry[] = [
 	{ id: 'hot-cue', label: 'Hot Cue', built: true },
-	{ id: 'beat-loop', label: 'Beat Loop / Roll', built: false },
+	{ id: 'beat-loop', label: 'Beat Loop / Roll', built: true },
 	{ id: 'beat-jump', label: 'Beat Jump', built: true },
-	{ id: 'sampler', label: 'Sampler', built: false },
+	{ id: 'sampler', label: 'Sampler', built: true },
 	{ id: 'pad-fx-1', label: 'Pad FX 1', built: true },
 	{ id: 'pad-fx-2', label: 'Pad FX 2', built: true },
-	{ id: 'key-shift', label: 'Key Shift', built: false },
-	{ id: 'keyboard', label: 'Keyboard', built: false }
+	{ id: 'key-shift', label: 'Key Shift', built: true },
+	{ id: 'keyboard', label: 'Keyboard', built: true }
 ];
 
 export const PAD_MODE_IDS: readonly string[] = PAD_MODE_CATALOG.map((entry) => entry.id);

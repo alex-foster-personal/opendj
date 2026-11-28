@@ -12,7 +12,7 @@ import random
 
 import pytest
 
-from apps.autodj.plan import _value_at, parse_plan
+from apps.autodj.plan import _value_at, parse_plan, validate_plan
 from apps.autodj.simplify import (
     BEAT_BARS,
     CAPTURED_STYLE,
@@ -23,10 +23,12 @@ from apps.autodj.simplify import (
     simplify,
 )
 from apps.autodj.styles import STYLES
+from tests.autodj.fixtures import profile
 
 pytestmark = pytest.mark.requirement("MEMORY-05")
 
 OUT_DECK, IN_DECK = 1, 2
+_OUT_PROFILE, _IN_PROFILE = profile("out-track"), profile("in-track")
 
 
 def _noisy(curve, bars: float, seed: int, noise: float = 0.012, per_bar: int = 2) -> tuple[Sample, ...]:
@@ -39,7 +41,14 @@ def _noisy(curve, bars: float, seed: int, noise: float = 0.012, per_bar: int = 2
     )
 
 
-def _mix(lanes, *, end_bar: float = 16.0) -> CapturedMix:
+def _mix(
+    lanes,
+    *,
+    end_bar: float = 16.0,
+    tempo_mode: str = "sync_to_out",
+    out_bpm: float | None = None,
+    in_bpm: float | None = None,
+) -> CapturedMix:
     return CapturedMix(
         out_deck=OUT_DECK,
         out_track="out-track",
@@ -49,7 +58,9 @@ def _mix(lanes, *, end_bar: float = 16.0) -> CapturedMix:
         in_start_bar=9,
         end_bar=end_bar,
         lanes=lanes,
-        tempo_mode="sync_to_out",
+        tempo_mode=tempo_mode,
+        out_bpm=out_bpm,
+        in_bpm=in_bpm,
     )
 
 
@@ -199,7 +210,7 @@ def test_nothing_moved_is_refused() -> None:
 
 
 def test_constant_incoming_fader_unity_is_seeded_in_prepare() -> None:
-    """Incoming fader held at 1.0 (neutral) still seeds prepare so replay does not inherit a zeroed fader."""
+    """[if] only the outgoing fader moves [then] incoming fader unity is seeded in prepare, [else stop]."""
     plan = simplify(
         _mix(
             {
@@ -214,7 +225,27 @@ def test_constant_incoming_fader_unity_is_seeded_in_prepare() -> None:
     assert presets[0].value == pytest.approx(1.0, abs=KNOB_TOLERANCE)
 
 
-def test_constant_incoming_eq_flat_and_trim_flat_are_seeded() -> None:
+def test_constant_incoming_fader_unity_validates_when_live_incoming_fader_is_zero() -> None:
+    """[if] incoming fader is seeded at unity [then] live fader at zero still validates, [else stop]."""
+    plan = simplify(
+        _mix(
+            {
+                (OUT_DECK, "fader"): _noisy(_ramp(1.0, 0.0, 0.0, 16.0), 16, seed=29),
+                (IN_DECK, "fader"): _noisy(lambda _bar: 1.0, 16, seed=30, noise=KNOB_TOLERANCE * 0.4),
+            }
+        )
+    )
+    live = {
+        "mixer": {"crossfader": 0.5, "channels": {"1": {"fader": 1.0}, "2": {"fader": 0.0}}},
+        "decks": {"1": {"playing": True}, "2": {"playing": False}},
+    }
+    errors = validate_plan(plan, _OUT_PROFILE, _IN_PROFILE, live=live).errors
+    assert not any("incoming deck" in err and "unheard" in err for err in errors)
+
+
+@pytest.mark.requirement("MEMORY-15033")
+def test_constant_incoming_trim_flat_is_still_seeded_but_eq_flat_is_not() -> None:
+    """[if] an incoming EQ lane is captured at neutral [then] simplify emits no prepare preset, [else stop]."""
     plan = simplify(
         _mix(
             {
@@ -225,14 +256,9 @@ def test_constant_incoming_eq_flat_and_trim_flat_are_seeded() -> None:
         )
     )
     prepare_bar = min(e.at_bar for e in plan.events)
-    flat_presets = [
-        e
-        for e in plan.events
-        if e.at_bar == prepare_bar and e.deck == IN_DECK and e.kind == "set" and e.name in ("eq_low", "trim")
-    ]
-    by_name = {e.name: e.value for e in flat_presets}
-    assert by_name["eq_low"] == pytest.approx(0.5, abs=KNOB_TOLERANCE)
-    assert by_name["trim"] == pytest.approx(0.5, abs=KNOB_TOLERANCE)
+    presets = [e for e in plan.events if e.at_bar == prepare_bar and e.deck == IN_DECK and e.kind == "set"]
+    assert {e.name for e in presets} == {"trim"}
+    assert presets[0].value == pytest.approx(0.5, abs=KNOB_TOLERANCE)
 
 
 def test_constant_incoming_non_neutral_value_is_seeded_as_before() -> None:
@@ -289,3 +315,54 @@ def test_a_hand_mix_two_bars_behind_a_catalog_style_stays_captured() -> None:
 def test_a_shape_no_style_has_stays_captured() -> None:
     plan = simplify(_mix({(OUT_DECK, "filter"): _noisy(_ramp(0.5, 0.9, 0.0, 16.0), 16, seed=18)}))
     assert plan.style == CAPTURED_STYLE
+
+
+@pytest.mark.requirement("MEMORY-15033")
+def test_outgoing_filter_ramp_from_off_neutral_is_refused() -> None:
+    """[if] an outgoing filter ramps from 0.8 to 0.5 [then] simplify refuses, [else stop]."""
+    with pytest.raises(SimplifyError, match="started off neutral"):
+        simplify(_mix({(OUT_DECK, "filter"): _noisy(_ramp(0.8, 0.5, 0.0, 16.0), 16, seed=30)}))
+
+
+@pytest.mark.requirement("MEMORY-15033")
+@pytest.mark.parametrize("control", ["eq_low", "filter", "trim", "fader"])
+def test_outgoing_control_starting_off_neutral_then_moving_is_refused(control: str) -> None:
+    """[if] an outgoing EQ, filter, trim, or fader starts off neutral and moves [then] simplify refuses, [else stop]."""
+    neutral = 1.0 if control == "fader" else 0.5
+    start = 0.8 if control != "fader" else 0.7
+    with pytest.raises(SimplifyError, match="started off neutral"):
+        simplify(
+            _mix(
+                {
+                    (OUT_DECK, control): _noisy(_ramp(start, neutral, 4.0, 16.0), 16, seed=31),
+                    (IN_DECK, "fader"): _noisy(_ramp(0.0, 1.0, 0.0, 8.0), 16, seed=32),
+                }
+            )
+        )
+
+
+@pytest.mark.requirement("MEMORY-15033")
+def test_half_time_quiet_lead_scales_incoming_window_start_by_bar_rate() -> None:
+    """[if] 120/60 half-time mix trims eight outgoing quiet bars from in start 9 [then] in window starts at 13, [else stop]."""
+    plan = simplify(
+        _mix(
+            {(IN_DECK, "fader"): _noisy(_ramp(0.0, 1.0, 8.0, 16.0), 16, seed=33)},
+            out_bpm=120.0,
+            in_bpm=60.0,
+        )
+    )
+    assert (plan.out.start_bar, plan.in_.start_bar, plan.bars) == (73, 13, 8)
+
+
+@pytest.mark.requirement("MEMORY-15033")
+def test_tempo_none_with_quiet_lead_is_refused() -> None:
+    """[if] tempo_mode is none and lead is greater than 0 [then] simplify refuses, [else stop]."""
+    with pytest.raises(SimplifyError, match="tempo-none capture with quiet lead"):
+        simplify(
+            _mix(
+                {(IN_DECK, "fader"): _noisy(_ramp(0.0, 1.0, 8.0, 16.0), 16, seed=34)},
+                tempo_mode="none",
+                out_bpm=120.0,
+                in_bpm=120.0,
+            )
+        )

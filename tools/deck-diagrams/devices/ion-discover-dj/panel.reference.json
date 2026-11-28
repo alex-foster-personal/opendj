@@ -1,0 +1,390 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "ion-discover-dj",
+ "units": "mm",
+ "measured": true,
+ "panel": {
+  "w": 304.8,
+  "d": 135.5
+ },
+ "trace": {
+  "source": "DISCOVER DJ Quickstart Guide v1.0 (ION Audio), page 3 TOP PANEL FEATURES, vector top-panel drawing rendered at 300 dpi (1650 x 2550 px)",
+  "source_pdf_sha256": "7e43d472db273bac0ecc57770e589470ce28a2843957856037f29fc78f6b05dc",
+  "source_page": 3,
+  "render_dpi": 300,
+  "panel_size_page_sha256": "3618cc6f34428325d73ba0dc6ec07923fbf5b0d8bce995b484465f6e6cf2d8d3",
+  "provenance": "docs/controller/research/ION-DISCOVER-DJ-MIDI-sources.md",
+  "image_px": [
+   1650,
+   2550
+  ],
+  "panel_px": {
+   "x0": 247,
+   "x1": 1402,
+   "y0": 1381,
+   "y1": 1894
+  },
+  "mm_per_px": {
+   "x": 0.26367,
+   "y": 0.26367
+  },
+  "calibration": "x from the plate width (304.8 mm over 1156 px; ION publishes no size, the width is the 12 in largest dimension of the archived Amazon B002S53CN2 listing). y set equal to x because the drawing is isotropic (jog rims 371.5 x 371.5 px, knob caps 34 x 34 px); the depth follows from the plate's 514 rows.",
+  "method": "First read: vector path bounding boxes from the PDF page (pymupdf get_drawings), scaled to the raster. Knob: cap circle. Key: rounded outline. Jog: ticked outer rim. Browse: outer ring. CROSSFADER: slot width with cap height. Second read: raster contour boxes for the browse ring and the four unoccluded deck keys, Hough circles for LOAD A, LOAD B and SCRATCH, spindle-dot centroid for the jogs.",
+  "legend_note": "the English text names callouts 4 to 7 PLAY / STUTTER, PAUSE, CUE and SYNC, but the drawing and the Spanish and French text on PDF pages 6 and 8 identify PLAY/PAUSE, CUE, REV and SYNC; descriptions follow those sections: pausing sets the cue point, CUE returns to it, REV reverses playback",
+  "repeat_spread_mm": 0.6,
+  "repeat_controls": [
+   "browse",
+   "l-jog",
+   "l-play",
+   "l-sync",
+   "load-a",
+   "load-b",
+   "r-jog",
+   "r-play",
+   "r-sync",
+   "scratch"
+  ],
+  "issue": "#10935",
+  "date": "Tue 24 Nov 2026"
+ },
+ "controls": [
+  {
+   "id": "l-jog",
+   "px": [
+    313,
+    1456,
+    684,
+    1828
+   ],
+   "x": 17.4,
+   "y": 19.8,
+   "w": 98.1,
+   "h": 98.3
+  },
+  {
+   "id": "l-pitch-minus",
+   "px": [
+    688,
+    1433,
+    708,
+    1453
+   ],
+   "x": 116.3,
+   "y": 13.7,
+   "w": 5.5,
+   "h": 5.5
+  },
+  {
+   "id": "l-pitch-plus",
+   "px": [
+    688,
+    1466,
+    708,
+    1487
+   ],
+   "x": 116.3,
+   "y": 22.4,
+   "w": 5.5,
+   "h": 5.8
+  },
+  {
+   "id": "l-sync",
+   "px": [
+    683,
+    1726,
+    727,
+    1748
+   ],
+   "x": 115.0,
+   "y": 91.0,
+   "w": 11.9,
+   "h": 6.1
+  },
+  {
+   "id": "l-rev",
+   "px": [
+    683,
+    1760,
+    727,
+    1783
+   ],
+   "x": 115.0,
+   "y": 99.9,
+   "w": 11.9,
+   "h": 6.3
+  },
+  {
+   "id": "l-cue",
+   "px": [
+    683,
+    1795,
+    727,
+    1817
+   ],
+   "x": 115.0,
+   "y": 109.2,
+   "w": 11.9,
+   "h": 6.1
+  },
+  {
+   "id": "l-play",
+   "px": [
+    683,
+    1830,
+    727,
+    1852
+   ],
+   "x": 115.0,
+   "y": 118.4,
+   "w": 11.9,
+   "h": 6.1
+  },
+  {
+   "id": "l-treble",
+   "px": [
+    726,
+    1505,
+    760,
+    1539
+   ],
+   "x": 126.3,
+   "y": 32.7,
+   "w": 9.2,
+   "h": 9.2
+  },
+  {
+   "id": "l-bass",
+   "px": [
+    726,
+    1577,
+    760,
+    1611
+   ],
+   "x": 126.3,
+   "y": 51.7,
+   "w": 9.2,
+   "h": 9.2
+  },
+  {
+   "id": "l-volume",
+   "px": [
+    726,
+    1649,
+    760,
+    1683
+   ],
+   "x": 126.3,
+   "y": 70.7,
+   "w": 9.2,
+   "h": 9.2
+  },
+  {
+   "id": "r-jog",
+   "px": [
+    965,
+    1456,
+    1336,
+    1828
+   ],
+   "x": 189.3,
+   "y": 19.8,
+   "w": 98.1,
+   "h": 98.3
+  },
+  {
+   "id": "r-pitch-minus",
+   "px": [
+    941,
+    1433,
+    962,
+    1453
+   ],
+   "x": 183.0,
+   "y": 13.7,
+   "w": 5.8,
+   "h": 5.5
+  },
+  {
+   "id": "r-pitch-plus",
+   "px": [
+    941,
+    1466,
+    962,
+    1487
+   ],
+   "x": 183.0,
+   "y": 22.4,
+   "w": 5.8,
+   "h": 5.8
+  },
+  {
+   "id": "r-sync",
+   "px": [
+    923,
+    1726,
+    966,
+    1748
+   ],
+   "x": 178.2,
+   "y": 91.0,
+   "w": 11.6,
+   "h": 6.1
+  },
+  {
+   "id": "r-rev",
+   "px": [
+    923,
+    1760,
+    966,
+    1783
+   ],
+   "x": 178.2,
+   "y": 99.9,
+   "w": 11.6,
+   "h": 6.3
+  },
+  {
+   "id": "r-cue",
+   "px": [
+    923,
+    1795,
+    966,
+    1817
+   ],
+   "x": 178.2,
+   "y": 109.2,
+   "w": 11.6,
+   "h": 6.1
+  },
+  {
+   "id": "r-play",
+   "px": [
+    923,
+    1830,
+    966,
+    1852
+   ],
+   "x": 178.2,
+   "y": 118.4,
+   "w": 11.6,
+   "h": 6.1
+  },
+  {
+   "id": "r-treble",
+   "px": [
+    889,
+    1505,
+    923,
+    1539
+   ],
+   "x": 169.3,
+   "y": 32.7,
+   "w": 9.2,
+   "h": 9.2
+  },
+  {
+   "id": "r-bass",
+   "px": [
+    889,
+    1577,
+    923,
+    1611
+   ],
+   "x": 169.3,
+   "y": 51.7,
+   "w": 9.2,
+   "h": 9.2
+  },
+  {
+   "id": "r-volume",
+   "px": [
+    889,
+    1649,
+    923,
+    1683
+   ],
+   "x": 169.3,
+   "y": 70.7,
+   "w": 9.2,
+   "h": 9.2
+  },
+  {
+   "id": "master-volume",
+   "px": [
+    808,
+    1462,
+    841,
+    1496
+   ],
+   "x": 147.9,
+   "y": 21.4,
+   "w": 9.0,
+   "h": 9.2
+  },
+  {
+   "id": "browse",
+   "px": [
+    795,
+    1550,
+    854,
+    1609
+   ],
+   "x": 144.5,
+   "y": 44.6,
+   "w": 15.8,
+   "h": 15.8
+  },
+  {
+   "id": "load-a",
+   "px": [
+    790,
+    1622,
+    811,
+    1642
+   ],
+   "x": 143.2,
+   "y": 63.5,
+   "w": 5.8,
+   "h": 5.5
+  },
+  {
+   "id": "load-b",
+   "px": [
+    838,
+    1622,
+    859,
+    1642
+   ],
+   "x": 155.8,
+   "y": 63.5,
+   "w": 5.8,
+   "h": 5.5
+  },
+  {
+   "id": "scratch",
+   "px": [
+    814,
+    1660,
+    835,
+    1681
+   ],
+   "x": 149.5,
+   "y": 73.6,
+   "w": 5.8,
+   "h": 5.8
+  },
+  {
+   "id": "crossfader",
+   "px": [
+    762,
+    1792,
+    890,
+    1844
+   ],
+   "x": 135.8,
+   "y": 108.4,
+   "w": 34.0,
+   "h": 14.0
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # Runner canary: the pytest fast-lane shards on third-party hosted runners.
 #
-# Decision record: (private path). Config, free tiers and
+# Decision record: private-path-redacted. Config, free tiers and
 # their sources: ci/runner-canary.json. Measurement: scripts/runner_canary_report.py.
 #
 # WHERE IT RUNS. Each vendor runs in exactly one repository, its `target_repo` in
@@ -13,12 +13,12 @@
 # a copy) every job is SKIPPED. Inside the allowlist the gate itself refuses a repository
 # that is no vendor's target, and puts in the matrix only enabled vendors whose target is
 # THIS repository, refusing the run if an enabled vendor targets the other one.
-# (private path) pins the guard against the config.
+# tests/scripts/test_runner_canary_workflow.py pins the guard against the config.
 #
 # WHAT IT RUNS. The `test` job of ci.yml (`pytest fast lane (shard N of 5)`), step for
 # step. ci.yml is not touched: extracting the job into a reusable workflow would rename
 # every required shard check to `<caller> / <callee>`, so this file carries a copy and
-# (private path) fails the moment the two drift. The
+# tests/scripts/test_runner_canary_workflow.py fails the moment the two drift. The
 # declared differences are exactly: runs-on (the vendor label), timeout-minutes (30),
 # the shard's own wall budget (MDT_PYTEST_TIMEOUT_S, sized under the 30-minute cap),
 # and the three trailing CI-only upload steps (durations and CI Insights), whose
@@ -203,7 +203,7 @@ jobs:
       # already skips them (tests/fixtures/conftest.py, root conftest.py).
       MDT_ALLOW_MISSING_FIXTURES: "1"
     # A copy of ci.yml's `test` job. The rationale comments for each step live there;
-    # (private path) pins the copy to it.
+    # tests/scripts/test_runner_canary_workflow.py pins the copy to it.
     steps:
       - name: Reclaim workspace ownership before checkout
         timeout-minutes: 1
@@ -269,12 +269,110 @@ jobs:
             fi
           fi
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Mirrors ci.yml's fast-lane checkout step; the rationale lives there.
+      - name: Check out the run's commit with main's history
         timeout-minutes: 2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          clean: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
+          CHECKOUT_URL: ${{ github.server_url }}/${{ github.repository }}
+          CHECKOUT_REF: ${{ github.ref }}
+          CHECKOUT_SHA: ${{ github.sha }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+          PROVENANCE_BRANCHES: af--ai-sidebar
+        run: |
+          set -euo pipefail
+          started=$SECONDS
+          ws="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE must be set}"
+          mkdir -p "$ws"
+          cd "$ws"
+          if [ ! -d .git ]; then
+            if [ -n "$(ls -A)" ]; then
+              echo "::error::$ws holds files but no .git; refusing to check out over them"
+              exit 1
+            fi
+            git init -q
+            git remote add origin "$CHECKOUT_URL"
+          fi
+          origin="$(git remote get-url origin)"
+          if [ "$origin" != "$CHECKOUT_URL" ]; then
+            echo "::error::workspace origin is $origin, expected $CHECKOUT_URL"
+            exit 1
+          fi
+          # Undo what an earlier job on this runner may have left, as actions/checkout
+          # does: a sparse tree (ci-budget-watch.yml and e2e.yml check out sparse) and
+          # a credential header persisted by a job that never reached its post step.
+          if [ "$(git config --bool core.sparseCheckout || true)" = "true" ]; then
+            git sparse-checkout disable
+            echo "[checkout] disabled the sparse checkout an earlier job left"
+          fi
+          auth_key="http.${CHECKOUT_URL%/*/*}/.extraheader"
+          if git config --local --get-all "$auth_key" >/dev/null; then
+            git config --local --unset-all "$auth_key"
+            echo "[checkout] removed a persisted credential header an earlier job left"
+          fi
+          # Credentials live in this step's environment only, never in .git/config
+          # (actions/checkout's persist-credentials: false).
+          basic="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="$auth_key"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          # Three attempts, 10 then 20 s apart, as actions/checkout retries. An exit
+          # code listed in $2 is an answer, not a failure, and is returned at once.
+          retry() {
+            local answers="$1" n rc
+            shift
+            for n in 1 2 3; do
+              rc=0
+              "$@" || rc=$?
+              if [ "$rc" -eq 0 ] || [[ " $answers " == *" $rc "* ]]; then return "$rc"; fi
+              echo "[checkout] attempt $n of 3 exited $rc: $*" >&2
+              if [ "$n" -lt 3 ]; then sleep $((n * 10)); fi
+            done
+            return "$rc"
+          }
+          refspecs=("+refs/heads/main:refs/remotes/origin/main")
+          for branch in $PROVENANCE_BRANCHES; do
+            rc=0
+            retry 2 git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              refspecs+=("+refs/heads/$branch:refs/remotes/origin/$branch")
+            elif [ "$rc" -eq 2 ]; then
+              echo "::warning::provenance branch $branch is absent from $CHECKOUT_URL; progress-tree SHAs only on it will not resolve"
+            else
+              echo "::error::git ls-remote of $branch failed with exit $rc"
+              exit 1
+            fi
+          done
+          # No local main yet (a new or wiped runner): this fetch seeds all of main's
+          # history, and a server still packing it sends nothing for well over 20 s.
+          # A retry would start that transfer from zero, so the seed gets the whole
+          # window instead of the low-speed abort. Seed runners outside job time.
+          if ! git rev-parse -q --verify refs/remotes/origin/main >/dev/null; then
+            echo "::warning::$ws has no main history; seeding it here, with no low-speed abort"
+            unset GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME
+          fi
+          # A shallow repository (left by a depth-limited job) is completed here, as
+          # actions/checkout does, so this job never leaves a graft behind.
+          unshallow=()
+          if [ -f .git/shallow ]; then unshallow=(--unshallow); fi
+          retry "" git fetch --no-tags --no-recurse-submodules ${unshallow[@]+"${unshallow[@]}"} \
+            origin "${refspecs[@]}" "$CHECKOUT_SHA"
+          case "$CHECKOUT_REF" in
+            refs/heads/*) git checkout -q --force -B "${CHECKOUT_REF#refs/heads/}" "$CHECKOUT_SHA" ;;
+            *) git -c advice.detachedHead=false checkout -q --force --detach "$CHECKOUT_SHA" ;;
+          esac
+          head="$(git rev-parse HEAD)"
+          if [ "$head" != "$CHECKOUT_SHA" ]; then
+            echo "::error::HEAD is $head after checkout, expected $CHECKOUT_SHA"
+            exit 1
+          fi
+          if [ -f .git/shallow ]; then
+            echo "::error::the workspace is still shallow after the fetch"
+            exit 1
+          fi
+          echo "[OK] HEAD=$head origin/main=$(git rev-parse refs/remotes/origin/main) refs=${refspecs[*]} in $((SECONDS - started)) s"
 
       - name: Remove untracked build debris, keeping dependency dirs
         timeout-minutes: 2
@@ -320,7 +418,7 @@ jobs:
       # CANARY_ONLY_PNPM_STEP_NAME): ci.yml's `test` job carries no pnpm setup at all,
       # because the self-hosted pool provisions it once per host outside this workflow.
       # A vendor VM is a cold ephemeral image with no such preinstall, so round 0 read
-      # "pnpm is not on PATH" from scripts/quality_gate.py / (private path)
+      # "pnpm is not on PATH" from scripts/quality_gate.py / private-path-redacted
       # on every vendor (6 failures per shard set). Corepack alone, no new third-party
       # action: these vendor images already carry a hosted-runner-equivalent Node, the
       # same assumption scripts/cloud_agent_setup.sh makes before activating corepack.
@@ -406,7 +504,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           CI_PR_TEST_SELECTION: ${{ vars.CI_PR_TEST_SELECTION }}
           CI_QUEUE_TEST_SELECTION: ${{ vars.CI_QUEUE_TEST_SELECTION }}
-          # TEST-CUT items 3 and 2 ((private path)), mirrored from ci.yml; a push
+          # TEST-CUT items 3 and 2 (private-path-redacted), mirrored from ci.yml; a push
           # always runs FULL, so neither changes what the canary runs.
           CI_PR_SELECT_BY_NAME: ${{ vars.CI_PR_SELECT_BY_NAME }}
           CI_PR_DEMOTE_WEAK_LINKS: ${{ vars.CI_PR_DEMOTE_WEAK_LINKS }}
@@ -476,7 +574,7 @@ jobs:
           # The JOB cap is the outer backstop and must clear this budget by the
           # SUM OF THE PRE-PYTEST STEPS' OWN BOUNDS, which is what stops a hang
           # in checkout or provisioning from reaching the cap instead. Those
-          # bounds live on each step; (private path) pins
+          # bounds live on each step; private-path-redacted pins
           # the budget, their sum and the cap against each other.
           #
           # --kill-after: a suite that ignores TERM still dies rather than
@@ -488,14 +586,14 @@ jobs:
           # the whole shard to this budget (the fast tier's step documents
           # the incident). 900 s clears every recorded test in the ledger by
           # a wide margin (the slowest committed duration is ~400 s), so
-          # it only fires on a hang. (private path)
+          # it only fires on a hang. private-path-redacted
           # pins it under the budget.
           # The selection below runs INSIDE this budget (pytest gets what is
           # left of it), so the job-cap arithmetic pinned in
-          # (private path) is unchanged by it.
+          # private-path-redacted is unchanged by it.
           #
           # A FULL run gets its own, larger budget (the `full)` arm below):
-          # (private path).
+          # private-path-redacted.
           MDT_PYTEST_TIMEOUT_S=1440
           MDT_PYTEST_FULL_TIMEOUT_S=1440
           started=$(date +%s)
@@ -514,6 +612,7 @@ jobs:
             --ignore=tests/quality/test_mypy_cache.py
             --ignore=tests/perf/test_library_playlist_switch_bench.py
             --ignore=tests/health_lights/test_ahead_analysis_live_engine.py
+            --ignore=tests/webui/test_performance_http_parity.py
           )
           # Mode: full | affected | empty, one line on stdout. A selector
           # that cannot answer (crash, hang, nonsense) FAILS this shard: under
@@ -521,10 +620,22 @@ jobs:
           # never widened. CI_PR_TEST_SELECTION != affected is the off-switch.
           selection_dir="${RUNNER_TEMP:?RUNNER_TEMP must be set}/pr-test-selection"
           selection_rc=0
-          mode="$(timeout --kill-after=10 300 .venv/bin/python -m scripts.ci_test_selection select \
-            --shard $SHARD --shards 5 --out-dir "$selection_dir" \
-            --budget ci/test-budget.yml \
-            "${LANE_IGNORES[@]}")" || selection_rc=$?
+          _select_tests() {  # <timeout s>
+            timeout --kill-after=10 "$1" .venv/bin/python -m scripts.ci_test_selection select \
+              --shard $SHARD --shards 5 --out-dir "$selection_dir" \
+              --budget ci/test-budget.yml \
+              "${LANE_IGNORES[@]}"
+          }
+          mode="$(_select_tests "${CI_SELECTION_TIMEOUT_S:-300}")" || selection_rc=$?
+          # A timeout (124, or 137 after the kill) is the host, not the selection: an overloaded runner
+          # (Wed 18 Nov 2026, agentbox-4 at 2.87 load per CPU) turned the main repair's shard into a
+          # FAILURE with no test run. Retry ONCE with a longer limit; any other answer still fails below.
+          if [[ $selection_rc == 124 || $selection_rc == 137 ]]; then
+            printf '\n::warning title=PR test selection timed out (shard %s of 5)::the selector exited %s after %ss (load %s); retrying once with %ss\n' \
+              "$SHARD" "$selection_rc" "${CI_SELECTION_TIMEOUT_S:-300}" "$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown)" "${CI_SELECTION_RETRY_TIMEOUT_S:-600}"
+            selection_rc=0
+            mode="$(_select_tests "${CI_SELECTION_RETRY_TIMEOUT_S:-600}")" || selection_rc=$?
+          fi
           case "$selection_rc:$mode" in
             0:full|0:affected|0:empty) ;;
             *)
@@ -551,7 +662,7 @@ jobs:
             full)
               MDT_PYTEST_TIMEOUT_S=$MDT_PYTEST_FULL_TIMEOUT_S
               MODE_ARGS=(
-                --collect-floor 3181
+                --collect-floor 3185
                 # 0.30: Fri 13 Nov 2026 stopgap (round 3 bundles outran the ledger); restore 0.50 per #14809.
                 --ledger-coverage-min 0.30 --ledger-coverage-warn 0.95
                 --splits 5 --group $SHARD

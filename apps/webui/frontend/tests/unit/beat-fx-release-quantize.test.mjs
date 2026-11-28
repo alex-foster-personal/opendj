@@ -1,7 +1,7 @@
 // requirement: BEATFX-10766
 // requirement: BEATFX-10766b
 // Pure-seam scheduling tests for beat FX quantize and Release FX timing (#13388), spec
-// (private path) sections 1b and 2. No AudioContext and no render:
+// private-path-redacted sections 1b and 2. No AudioContext and no render:
 // the render checks live in beat-fx-quantize.test.mjs.
 // [if] quantize is on before a grid boundary and the plan is not state on at that boundary [then] broken
 // [if] quantize is off and the plan is not state off at once [then] broken

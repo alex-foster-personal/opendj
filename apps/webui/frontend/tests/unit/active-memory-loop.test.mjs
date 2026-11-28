@@ -79,6 +79,32 @@ test('a grid safety slot still engages phase-locked', () => {
 	assert.deepEqual(loops.safetyLoopToEngage(GRID, slot, 60_000), loops.phaseLockedSafetyLoop(GRID, slot, 60_000));
 });
 
+test('an estimated safety loop retains its range and provenance when a grid arrives', () => {
+	const slot = { in_ms: 123, out_ms: 123 + 4 * 60_000 / 124,
+		beat_length: 4, bpm_estimate: { bpm: 124 }, armed: true };
+	for (const grid of [[], GRID]) {
+		assert.deepEqual(loops.safetyLoopToEngage(grid, slot, 60_000), {
+			in_ms: slot.in_ms, out_ms: slot.out_ms, beat_length: 4,
+			bpm_estimate: { bpm: 124 }, engaged: true
+		});
+	}
+	assert.equal(loops.safetyLoopToEngage([], slot, 1000), null);
+});
+
+test('resolved and remembered loops preserve estimates and manual replacements clear them', () => {
+	const range = { in_ms: 123, out_ms: 123 + 4 * 60_000 / 124,
+		bpm_estimate: { bpm: 124 } };
+	const resolved = loops.resolvedLoopState(range, 4, 60_000, null, null);
+	assert.deepEqual(resolved.bpm_estimate, { bpm: 124 });
+	assert.deepEqual(loops.rememberedLoop(resolved, null).bpm_estimate, { bpm: 124 });
+	const manual = loops.resolvedLoopState({ in_ms: 100, out_ms: 200 }, null, 60_000, null, null);
+	assert.equal(manual.bpm_estimate, undefined);
+	const replacement = loops.replaceMatchingSafetyLoopSnapshot(
+		{ ...range, beat_length: 4, armed: true }, resolved, manual
+	);
+	assert.equal(replacement.bpm_estimate, undefined);
+});
+
 test('playback crossing the active loop out engages it', () => {
 	const safety = loops.activeLoopSafetySlot([cue({ active_loop: true })], 60_000);
 	const reached = loops.playbackReachedSafetyLoopOut({

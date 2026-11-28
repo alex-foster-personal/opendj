@@ -1,7 +1,7 @@
 """Guarded direct write of an ANALYSE-ME plan into Rekordbox (RBXAN-8322b).
 
 Mimics Lexicon's Direct Sync guards and adds three it does not document
-(spec ``(private path)``). In order:
+(spec ``private-path-redacted``). In order:
 
 1. one-way gate (``MDT_REKORDBOX_WRITEBACK_ENABLED``), surface
    ``module.rekordbox_analyse.apply``;
@@ -43,10 +43,11 @@ from apps.rekordbox_analyse.snapshot import (
     RbSnapshot,
     copy_with_sidecars,
     integrity_ok,
+    plain_db_from_copy,
     read_plain_rekordbox,
     sha256_file,
 )
-from apps.shared.rekordbox_db import decrypt_to_plain, is_plain_sqlite
+from apps.shared.rekordbox_db import is_plain_sqlite
 from apps.shared.rekordbox_writeback import require_writeback_enabled
 
 SURFACE_ID = "module.rekordbox_analyse.apply"
@@ -308,7 +309,7 @@ def _write(db: Any, plan: AnalysePlan) -> None:
 def _read_back(live_db: Path) -> tuple[RbSnapshot, str]:
     with tempfile.TemporaryDirectory(prefix="rbx-analyse-verify-") as tmp:
         copy = copy_with_sidecars(live_db, Path(tmp))
-        plain = copy if is_plain_sqlite(copy) else decrypt_to_plain(copy, Path(tmp) / "master.plain.db")
+        plain = plain_db_from_copy(copy, Path(tmp) / "master.plain.db")
         return read_plain_rekordbox(plain, sha256_file(live_db)), integrity_ok(plain)
 
 

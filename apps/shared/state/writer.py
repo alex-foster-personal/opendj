@@ -53,6 +53,7 @@ from .writer_common import (
 from .writer_pairings import _PairingWriterMixin
 from .writer_play_orders import _PlayOrderWriterMixin
 from .writer_playlists import _PlaylistWriterMixin
+from .writer_play_orders import _PlayOrderWriterMixin
 from .writer_tracks import _TrackWriterMixin
 
 _Clock = Callable[[], datetime]
@@ -312,6 +313,19 @@ class StateWriter(
         return _sync_stamp.stamp_and_log(
             self._conn, table, row_pk, self.machine_id(), now=now,
         )
+
+    def record_event(self, *, kind: str, stable_id: str | None, payload: dict[str, Any]) -> Event:
+        """Append one ``events`` row and publish it, inside an open writer unit.
+
+        For callers outside the package that write their own rows through
+        :meth:`transaction` (smartlists, issue #9670): the event commits with
+        them and reaches the bus only after COMMIT.
+        """
+        if self._tx_depth == 0:
+            raise RuntimeError("record_event needs an open StateWriter.transaction()")
+        event = self._append_event(kind=kind, stable_id=stable_id, payload=payload)
+        self.bus.publish(event)
+        return event
 
     def _append_event(
         self,

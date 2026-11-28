@@ -181,8 +181,8 @@ function mountCluster(t) {
 	return group;
 }
 
-test('KEYB-14402 group: mixer.headphones is a group of mix, level, io and midi leaves', (t) => {
-	// [if] the mixer renders [then] mixer.headphones is a group whose children are the mix, level, io and midi leaves, [else stop].
+test('KEYB-14402 group: mixer.headphones is a group of mix, master cue, level, io and midi leaves', (t) => {
+	// [if] the mixer renders [then] mixer.headphones is a group whose children are the mix, master cue, level, io and midi leaves, [else stop].
 	const root = mountCluster(t);
 	const leaves = selectorNodes(root).filter((n) => n.id !== 'mixer.headphones');
 	assert.deepEqual(
@@ -197,6 +197,8 @@ test('KEYB-14402 group: mixer.headphones is a group of mix, level, io and midi l
 	const labels = leaves.map((n) => controlsIn(n.el).map((c) => c.getAttribute('aria-label')));
 	assert.deepEqual(labels, [
 		['Headphone CUE to MASTER mix'],
+		// Issue #10088: MASTER CUE sits beside MIX.
+		['Headphone master cue'],
 		['Headphone cue gain'],
 		['SHOW AUDIO I/O'],
 		['Open MIDI panel']

@@ -11,6 +11,7 @@ from apps.analysis import anlz_cache_job
 from apps.adapters.rekordbox import config as rb_config
 from apps.adapters.rekordbox.content_paths import resolve_asset_path
 from apps.adapters.rekordbox.paths import resolve_content
+from apps.shared import platform_paths
 from apps.webui.server.rb_vendor_pkg.anlz import build_anlz_payload
 
 ProgressFn = Callable[[float, str], None]
@@ -36,12 +37,15 @@ def run_rebuild(
         if on_progress is not None:
             on_progress(progress, message)
 
+    # One map for the whole pass (PERF-RB-01): a per-path load cost 2.53 ms
+    # each, about 40 s on a 16,082-track library.
+    resolver = platform_paths.AssetResolver(path_map=platform_paths.load_path_map())
     _emit(0.0, f"rebuilding anlz cache for {total} track(s)")
     failures: list[str] = []
     for index, stable_id in enumerate(stable_ids, start=1):
         try:
             content = resolve_content(stable_id)
-            build_anlz_payload(content, points, state_db_path=state_db)
+            build_anlz_payload(content, points, state_db_path=state_db, resolver=resolver)
         except Exception as exc:  # noqa: BLE001 -- collect per-track failures
             failures.append(f"{stable_id}: {exc}")
         frac = index / total

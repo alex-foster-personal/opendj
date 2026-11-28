@@ -3,8 +3,8 @@
 	 * /prep - Prep mode (PREPWS-01).
 	 *
 	 * Until Prep has a workspace of its own, this page is a hub of the prep
-	 * pages that already work, so choosing Prep in the mode chooser lands
-	 * somewhere useful instead of on a stub. Every link is live; nothing here
+	 * pages that already work. Since PERFMODE-16456 it is a More page, not a mode
+	 * (Practice is the performance surface); it still lands somewhere useful. Every link is live; nothing here
 	 * is inert or mocked.
 	 */
 	import { PREP_HUB_ENTRIES } from '$lib/shell/prep-hub';

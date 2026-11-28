@@ -99,8 +99,11 @@ test('compact tiers wrap controls and never hide them or scale fonts', () => {
 
 test('@media baseline unchanged in touched files', () => {
 	assert.deepEqual(mediaQueries(mixer), ['(prefers-reduced-motion: reduce)']);
+	// PERF-UI-01 pane-header uses 800px to match LIBUX-17 (performance-library-panels).
 	assert.deepEqual(mediaQueries(browser), [
-		'(max-height: 799px)',
+		'(prefers-reduced-motion: reduce)',
+		'(max-height: 800px)',
+		'(max-height: 1002px)',
 		'(prefers-reduced-motion: reduce)'
 	]);
 });

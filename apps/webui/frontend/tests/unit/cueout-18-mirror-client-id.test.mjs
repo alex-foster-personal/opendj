@@ -22,10 +22,16 @@ const SOURCE = readFileSync(
 	'utf8'
 );
 
+const OWNER = readFileSync(
+	fileURLToPath(new URL('../../src/lib/rb/ui-mirror-owner.ts', import.meta.url)),
+	'utf8'
+);
+
 test('the id is made once, at module scope, without a secure-context API', () => {
 	// Exported for the next-up writer's lease header (NATIVE-5886); still one module-scope value.
-	assert.match(SOURCE, /^(export )?const MIRROR_CLIENT_ID = /m);
-	assert.doesNotMatch(SOURCE, /randomUUID/);
+	assert.match(OWNER, /^(export )?const MIRROR_CLIENT_ID = /m);
+	assert.match(SOURCE, /import \{ MIRROR_CLIENT_ID, uiMirrorOwner \} from '\.\/ui-mirror-owner'/);
+	assert.doesNotMatch(OWNER, /randomUUID/);
 });
 
 test('the published document carries the id', () => {

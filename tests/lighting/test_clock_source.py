@@ -198,7 +198,11 @@ def test_generic_prefs_shares_validation_and_persists_on_reopen(tmp_path: Path) 
     app, _runtime = _app(tmp_path)
     with TestClient(app) as client:
         _mirror(client)
-        assert client.get("/api/v1/ui-prefs").json()["lighting"] == {"clock_source": "master"}
+        assert client.get("/api/v1/ui-prefs").json()["lighting"] == {
+            "enabled": False,
+            "protocol": "off",
+            "clock_source": "master",
+        }
         response = client.put("/api/v1/ui-prefs", json={"theme": "light", "lighting": {"clock_source": "deck-1"}})
         assert response.status_code == 200, response.text
         assert client.get(CLOCK_URL).json()["clock_source"] == "deck-1"

@@ -1,6 +1,6 @@
 """The QLT letter grade and its hover text (QLTSCAN-02).
 
-Two inputs only, as `(private path)` decides: what the
+Two inputs only, as `private-path-redacted` decides: what the
 bitrate and container say (`audio_quality.py`, no decode) and what the
 spectrum shows (`audio_scan.py`, one decode). Issues other than corruption
 never move the letter; they are a dot on the badge and a line in the hover,

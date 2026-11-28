@@ -34,7 +34,7 @@ class LyricJob:
 
 
 def jobs_path(state_dir: Path) -> Path:
-    """``state_dir`` is the directory holding state.db ((private path))."""
+    """``state_dir`` is the directory holding state.db (private-path-redacted)."""
     return state_dir / "lyrics-jobs.json"
 
 

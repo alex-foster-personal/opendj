@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from apps.shared.rekordbox_writeback import RekordboxWritebackDisabled, require_writeback_enabled
 from apps.sync.djay_sync_service import (
@@ -96,6 +96,8 @@ class AnalysisApplyRequest(BaseModel):
 
 
 class RatingsApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     dry_run: bool = True
     diff_csv: str | None = None
     live: bool = False
@@ -103,6 +105,7 @@ class RatingsApplyRequest(BaseModel):
     bulk: bool = False
     tracks: list[str] | None = None
     i_understand_the_risks: bool = False
+    prefer: Literal["rb", "djay", "newest"] = "newest"
 
 
 @router.get("/status")
@@ -244,6 +247,7 @@ def rb_djay_sync_ratings_apply(body: RatingsApplyRequest) -> dict:
             bulk=body.bulk,
             tracks=body.tracks,
             i_understand_the_risks=body.i_understand_the_risks,
+            prefer=body.prefer,
         )
     except RbDjaySyncError as exc:
         raise _http_error(exc) from exc

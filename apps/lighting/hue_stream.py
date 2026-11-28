@@ -3,7 +3,7 @@
 Pure bytes in, bytes out: no sockets, no DTLS, no pairing. Layout follows public third-party
 descriptions of HueStream v2 because the official Philips Hue Entertainment API docs need a
 developer login. Spec item L80 in
-``(private path)``: transport is
+``private-path-redacted``: transport is
 DTLS-PSK on UDP port 2100 at about 25 Hz delivered; brightness changes stay under Hue's reported
 5 Hz photosensitivity guidance via the per-channel limiter here (4 per second).
 

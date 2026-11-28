@@ -1,5 +1,8 @@
 """Adding to a playlist does work independent of its size (LIBM-132, #3963).
 
+Tracks and members come from production folder import of the LIBM-130 manifest
+corpus (LIBM-14804, issue #11333), never raw ``tracks`` INSERT rows.
+
 [if] an add's work grows with the playlist's membership [then] fail, [else stop].
 
 Found at 10k members (LIBM-120 measurement, Fri 25 Sep 2026): one
@@ -38,12 +41,15 @@ Regression one-liners:
   - if an add before an empty, beside an overlong, or between two shared legacy keys fails
     or misplaces the row then broken
   - if a move before an empty legacy key lands anywhere but first then broken
+  - if tracks are seeded by raw INSERT instead of production folder import then broken
+  - if the canonical fixture host is missing then broken
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -51,35 +57,49 @@ from pathlib import Path
 
 import pytest
 
-from apps.shared.state import db as state_db
 from apps.shared.state.order_key import MAX_ORDER_KEY_LEN
 from apps.shared.state.schema import SCHEMA_VERSION
+from apps.sync.usb.pioneer import fixture_resolver as _resolver
+from apps.sync.usb.pioneer.fixture_resolver import FixtureContractMismatch
 from apps.webui.server.backend import BackendError, ConflictError
 from apps.webui.server.playlist_add import MEMBERSHIP_ORDER_BY, _load_live_members
 from apps.webui.server.playlist_store import PlaylistStore
+from tests.fixtures import libm131_folder_import_corpus as libm131_corpus
 from tests.webui.sql_trace import RowCounter
 
-pytestmark = pytest.mark.requirement("LIBM-132")
+pytestmark = [
+    pytest.mark.requirement("LIBM-132"),
+    pytest.mark.requirement("LIBM-14804"),
+]
 
 SMALL, LARGE = 40, 4000
 NOW = "2026-09-29T00:00:00Z"
+_CORPUS_TRACKS = LARGE + 10
+
+
+class _TrackIds:
+    """Stable ids from the module corpus, indexed like the old ``_sid(i)`` helper."""
+
+    ids: tuple[str, ...] = ()
 
 
 def _sid(i: int) -> str:
-    return f"{i:040x}"
+    return _TrackIds.ids[i]
+
+
+@pytest.fixture(scope="module")
+def folder_imported_library(tmp_path_factory: pytest.TempPathFactory) -> libm131_corpus.FolderImportedLibrary:
+    """Import once; every test copies the resulting ``state.db``."""
+    root = tmp_path_factory.mktemp("libm131-folder-import")
+    library = libm131_corpus.build_folder_imported_library(root, _CORPUS_TRACKS)
+    _TrackIds.ids = library.stable_ids
+    return library
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> Iterator[PlaylistStore]:
+def store(tmp_path: Path, folder_imported_library: libm131_corpus.FolderImportedLibrary) -> Iterator[PlaylistStore]:
     path = tmp_path / "state.db"
-    conn = state_db.open_rw(path)
-    conn.executemany(
-        "INSERT INTO tracks (stable_id, stable_id_tier, duration_ms, file_path, "
-        "created_at, updated_at) VALUES (?, 'inferred', 1000, NULL, ?, ?)",
-        [(_sid(i), NOW, NOW) for i in range(LARGE + 10)],
-    )
-    conn.commit()
-    conn.close()
+    shutil.copy2(folder_imported_library.state_db, path)
     playlist_store = PlaylistStore(path)  # as routes/playlist_write.py builds it
     yield playlist_store
     playlist_store.close()
@@ -131,6 +151,40 @@ def _last_edit_payload(store: PlaylistStore) -> dict:
         "SELECT payload_json FROM events WHERE kind = 'playlist.edit' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     return json.loads(row[0])
+
+
+# ---------------------------------------------------------------------------
+# corpus
+
+
+def test_tracks_were_seeded_by_folder_import_not_raw_insert(
+    folder_imported_library: libm131_corpus.FolderImportedLibrary,
+) -> None:
+    """[if] tracks feed the add guard [then] they came from folder import only, [else stop]."""
+    conn = sqlite3.connect(f"file:{folder_imported_library.state_db}?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT file_path, stable_id_tier, duration_ms FROM tracks WHERE deleted_at IS NULL ORDER BY file_path"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == _CORPUS_TRACKS
+    for file_path, tier, duration_ms in rows:
+        assert Path(file_path).name.startswith(libm131_corpus.TRACK_NAME_PREFIX), file_path
+        assert tier == "inferred", tier
+        assert duration_ms and duration_ms > 0, duration_ms
+
+
+def test_canonical_fixture_host_missing_fails_before_import(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] the canonical fixture host is missing [then] seeding fails closed, [else stop]."""
+    missing_root = tmp_path / "missing-fixtures"
+    missing_root.mkdir()
+    monkeypatch.setattr(_resolver, "FIXTURES_ROOT", missing_root)
+    with pytest.raises((FixtureContractMismatch, FileNotFoundError)):
+        libm131_corpus.build_folder_imported_library(tmp_path / "should-not-run", 4)
 
 
 # ---------------------------------------------------------------------------
@@ -349,12 +403,15 @@ def test_add_items_command_survives_a_store_restart(store: PlaylistStore, tmp_pa
     """[if] the store is rebuilt from events [then] an add is still undoable, [else stop]."""
     playlist_id = _playlist(store, 5)
     result = store.add_memberships(playlist_id, [_sid(LARGE + 1)])
+    added_title = store._conn.execute(
+        "SELECT title FROM tracks WHERE stable_id = ?", (result.added[0].stable_id,)
+    ).fetchone()[0]
     store.close()
     reopened = PlaylistStore(tmp_path / "state.db")
     try:
         entry = reopened.history()["entries"][-1]
         assert entry["op"] == "add_items"
-        assert entry["label"] == "Add 1 track to '5 members'"
+        assert entry["label"] == f"Add '{added_title}' to '5 members'"
         reopened.undo()
         live = {m.item_id for m in _load_live_members(reopened._conn, playlist_id)}
         assert result.added[0].item_id not in live

@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 from scripts.gh_version_guard import require_gh_min_version
 
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 
 #: A commit SHA GitHub renders in backtick-quoted code, e.g. the summary
 #: table's `` `7cbe749` `` Commit column or a review body's `` **Reviewed
@@ -143,11 +143,26 @@ _PULL_FIELDS = {
 
 
 def _pull_to_gh_view(pull: dict, field_names: Sequence[str]) -> dict:
-    """The `gh pr view --json` shape for `field_names`, read from a REST pull."""
+    """The `gh pr view --json` shape for `field_names`, read from a REST pull.
+
+    A structurally malformed pull (a missing or null `head`, a label without
+    `name`) is unmeasured data, so it fails closed as TriageError naming the
+    field rather than escaping as a KeyError or TypeError traceback (#671).
+    """
     unknown = [name for name in field_names if name not in _PULL_FIELDS]
     if unknown:
         raise TriageError(f"no REST mapping for gh pr view field(s) {unknown}")
-    return {name: _PULL_FIELDS[name](pull) for name in field_names}
+    view = {}
+    for name in field_names:
+        try:
+            view[name] = _PULL_FIELDS[name](pull)
+        except (KeyError, TypeError, AttributeError) as exc:
+            number = pull.get("number", "?") if isinstance(pull, dict) else "?"
+            raise TriageError(
+                f"GitHub pull #{number} is malformed: cannot read {name} ({type(exc).__name__}: {exc}); "
+                "treating it as unmeasured"
+            ) from exc
+    return view
 
 
 # The four `gh pr` helpers go through REST only: `gh pr` subcommands use
@@ -157,7 +172,11 @@ def _pull_to_gh_view(pull: dict, field_names: Sequence[str]) -> dict:
 
 def pr_view_json(pr: str, fields: Sequence[str], *, repo: str | None = None) -> dict:
     """`gh pr view --json` fields for one PR, read from REST pulls/{n}."""
-    pull = json.loads(_gh(["api", f"repos/{_resolve_repo(repo)}/pulls/{pr}"]))
+    raw = _gh(["api", f"repos/{_resolve_repo(repo)}/pulls/{pr}"])
+    try:
+        pull = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise TriageError(f"GitHub pull #{pr} answer is not JSON ({exc}); treating it as unmeasured") from exc
     return _pull_to_gh_view(pull, fields)
 
 

@@ -1,7 +1,7 @@
 """Build tools/deck-diagrams/devices/xdj-rx3/panel.json, the XDJ-RX3 practice-replica panel layout.
 
-Panel layout format v1 ((private path)), one run of
-(private path) (epic #9366; the worked example is DDJ-FLX4, issue #9403).
+Panel layout format v1 (private-path-redacted), one run of
+private-path-redacted (epic #9366; the worked example is DDJ-FLX4, issue #9403).
 
 Sources (public, official):
 - Panel size 728.1 x 469.5 mm (W x D): XDJ-RX3 product page, Specifications (Width 728.1 mm,

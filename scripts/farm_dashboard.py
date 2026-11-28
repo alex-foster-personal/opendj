@@ -5,13 +5,17 @@
 # ///
 """Live Rich dashboard for the Modal vocal farm, rendered from its JSONL stream.
 
-Reads ``data/state/farm-logs/<run-id>.jsonl`` and nothing else. It holds no
+Reads ``private-path-redacted/<run-id>.jsonl`` and nothing else. It holds no
 private channel to the farm, so what a human watches here and what an agent
 gets from ``tail -f`` on that same file are the same numbers reduced by the
 same code (``scripts/farm_progress.py::FarmState``).
 
-The panel layout, ``_render_*`` helpers and Progress column recipe are
-vendored patterns rather than an import from an installable package.
+The panel layout, the ``_render_*`` helpers and the Progress column recipe are
+vendored from the maintainer's own pattern library, ``~/Desktop/richly-printed``
+(``agent_dashboard.py`` for the Layout split and Live loop,
+``prog_bar_advanced.py`` for the bar columns). That library is a copy-paste
+pattern set rather than an installable package, so this is a deliberate
+vendoring, not a missed import.
 
 WHY BINDING IS THE HEADLINE: the farm exists to keep GPUs busy. The one
 decision a reader must be able to make at a glance is whether the run is
@@ -31,11 +35,12 @@ Requirements (mini-PRD):
 Run:
   uv run scripts/farm_dashboard.py --demo
   uv run scripts/farm_dashboard.py --latest
-  uv run scripts/farm_dashboard.py --follow data/state/farm-logs/<id>.jsonl
+  uv run scripts/farm_dashboard.py --follow private-path-redacted/<id>.jsonl
   uv run scripts/farm_dashboard.py --latest --once     # agents
 
 -Claude
 """
+
 from __future__ import annotations
 
 import argparse
@@ -96,7 +101,8 @@ def _hms(seconds: float) -> str:
     return f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{secs:02d}s"
 
 
-# ----- panels ---------------------------------------------------------------
+# ----- panels (structure vendored from richly-printed/agent_dashboard.py) ------
+
 
 def _render_header(state: FarmState) -> Panel:
     binding_style = "bold green" if state.binding == "GPU" else "bold red"
@@ -106,12 +112,16 @@ def _render_header(state: FarmState) -> Panel:
         else "TRANSFER-bound (GPUs are waiting on the pipe)"
     )
     head = Text.assemble(
-        ("run ", "dim"), (state.run_id or "waiting", "bold white"),
-        ("  preset ", "dim"), (state.preset or "-", "white"),
-        ("  dest ", "dim"), (state.dest or "-", "white"),
-        ("  elapsed ", "dim"), (_hms(state.elapsed_s), "white"),
-        ("  ", ""), ("ENDED" if state.ended else "LIVE",
-                     "dim" if state.ended else "bold green"),
+        ("run ", "dim"),
+        (state.run_id or "waiting", "bold white"),
+        ("  preset ", "dim"),
+        (state.preset or "-", "white"),
+        ("  dest ", "dim"),
+        (state.dest or "-", "white"),
+        ("  elapsed ", "dim"),
+        (_hms(state.elapsed_s), "white"),
+        ("  ", ""),
+        ("ENDED" if state.ended else "LIVE", "dim" if state.ended else "bold green"),
     )
     return Panel(
         Group(head, Text(verdict, style=binding_style)),
@@ -121,9 +131,7 @@ def _render_header(state: FarmState) -> Panel:
     )
 
 
-def _sync_bars(
-    progress: Progress, tasks: dict[str, TaskID], state: FarmState
-) -> Panel:
+def _sync_bars(progress: Progress, tasks: dict[str, TaskID], state: FarmState) -> Panel:
     """One bar per stage. Description carries in-flight, which is the number
     that tells you where a stall is: a stage with a fat in-flight and a
     stalled bar is the one holding the run up."""
@@ -138,9 +146,7 @@ def _sync_bars(
                 f"fly[bold]{state.in_flight(stage):>3}[/]"
             ),
         )
-    return Panel(
-        progress, title="[bold]stages[/bold]", border_style="green", padding=(0, 1)
-    )
+    return Panel(progress, title="[bold]stages[/bold]", border_style="green", padding=(0, 1))
 
 
 def _render_metrics(state: FarmState) -> Panel:
@@ -153,15 +159,11 @@ def _render_metrics(state: FarmState) -> Panel:
     table.add_row("eta", _hms(state.eta_s))
     table.add_row(
         "up MB/s",
-        f"{state.mb_per_s('upload'):.1f}"
-        if state.bytes_done["upload"]
-        else "[dim]-[/dim]",
+        f"{state.mb_per_s('upload'):.1f}" if state.bytes_done["upload"] else "[dim]-[/dim]",
     )
     table.add_row(
         "stem MB/s",
-        f"{state.mb_per_s('stems'):.1f}"
-        if state.bytes_done["stems"]
-        else "[dim]-[/dim]",
+        f"{state.mb_per_s('stems'):.1f}" if state.bytes_done["stems"] else "[dim]-[/dim]",
     )
     table.add_row("stems GB", f"{state.bytes_done['stems'] / 1e9:.2f}")
     table.add_row("gpu s", f"{state.container_s:,.0f}")
@@ -170,16 +172,12 @@ def _render_metrics(state: FarmState) -> Panel:
         "failed",
         f"[red]{state.failed}[/red]" if state.failed else "0",
     )
-    return Panel(
-        table, title="[bold]rates + cost[/bold]", border_style="cyan", padding=(0, 1)
-    )
+    return Panel(table, title="[bold]rates + cost[/bold]", border_style="cyan", padding=(0, 1))
 
 
 def _render_events(lines: Deque[str]) -> Panel:
     body = "\n".join(lines) if lines else "[dim]no events yet[/dim]"
-    return Panel(
-        body, title="[bold]recent[/bold]", border_style="yellow", padding=(0, 1)
-    )
+    return Panel(body, title="[bold]recent[/bold]", border_style="yellow", padding=(0, 1))
 
 
 def _render_failures(state: FarmState) -> Panel:
@@ -187,9 +185,7 @@ def _render_failures(state: FarmState) -> Panel:
         body = "[dim]none[/dim]"
     else:
         body = "\n".join(
-            f"[red]{f['stable_id']}[/red] [dim]{f['stage']}[/dim] "
-            f"{f['error'][:70]}"
-            for f in state.failures[-6:]
+            f"[red]{f['stable_id']}[/red] [dim]{f['stage']}[/dim] {f['error'][:70]}" for f in state.failures[-6:]
         )
     return Panel(
         body,
@@ -219,22 +215,15 @@ def _event_line(event: dict[str, Any]) -> str | None:
             f"{mega:.0f}MB @ {mega / secs:.0f}MB/s -> {event.get('dest', '?')}"
         )
     if kind == "written":
-        return (
-            f"[dim]{stamp}[/dim] [green]written[/green] {track} "
-            f"regions={event.get('regions', 0)}"
-        )
+        return f"[dim]{stamp}[/dim] [green]written[/green] {track} regions={event.get('regions', 0)}"
     if kind == "failed":
         return (
-            f"[dim]{stamp}[/dim] [red]FAIL[/red] {track} "
-            f"{event.get('stage', '?')}: {str(event.get('error', ''))[:50]}"
+            f"[dim]{stamp}[/dim] [red]FAIL[/red] {track} {event.get('stage', '?')}: {str(event.get('error', ''))[:50]}"
         )
     if kind == "run_start":
         return f"[dim]{stamp}[/dim] [blue]run start[/blue] {event.get('tracks')} tracks"
     if kind == "run_end":
-        return (
-            f"[dim]{stamp}[/dim] [blue]run end[/blue] "
-            f"written={event.get('written')} failed={event.get('failed')}"
-        )
+        return f"[dim]{stamp}[/dim] [blue]run end[/blue] written={event.get('written')} failed={event.get('failed')}"
     return None
 
 
@@ -275,6 +264,7 @@ def _paint(
 
 # ----- run modes ---------------------------------------------------------------
 
+
 def render_live(path: Path, exit_on_end: bool = True) -> int:
     """Tail the stream and repaint until run_end (or Ctrl-C).
 
@@ -296,8 +286,7 @@ def render_live(path: Path, exit_on_end: bool = True) -> int:
     lines: Deque[str] = deque(maxlen=EVENT_LINES)
 
     seen = 0
-    with Live(layout, console=console, refresh_per_second=REFRESH_PER_S,
-              screen=False):
+    with Live(layout, console=console, refresh_per_second=REFRESH_PER_S, screen=False):
         while True:
             events = read_events(path)
             for event in events[seen:]:
@@ -333,8 +322,12 @@ def _demo(console: Console) -> int:
     ids = [f"demo{i:03d}" for i in range(tracks)]
     log = ProgressLog(path, run_id)
     log.emit(
-        "run_start", tracks=tracks, preset="htdemucs-ov0.1", dest="r2",
-        max_containers=10, source_bytes=tracks * 9_000_000,
+        "run_start",
+        tracks=tracks,
+        preset="htdemucs-ov0.1",
+        dest="r2",
+        max_containers=10,
+        source_bytes=tracks * 9_000_000,
     )
 
     import threading
@@ -345,15 +338,16 @@ def _demo(console: Console) -> int:
         started = time.time()
         for index, stable_id in enumerate(ids):
             time.sleep(0.10)
-            log.emit("upload", stable_id=stable_id, bytes=9_000_000,
-                     s=random.uniform(0.2, 0.5))
+            log.emit("upload", stable_id=stable_id, bytes=9_000_000, s=random.uniform(0.2, 0.5))
             if index == 7:
-                log.emit("failed", stable_id=stable_id, stage="gpu",
-                         error="RuntimeError: ffprobe failed on corrupt mp3")
+                log.emit(
+                    "failed", stable_id=stable_id, stage="gpu", error="RuntimeError: ffprobe failed on corrupt mp3"
+                )
                 failed += 1
                 continue
             log.emit(
-                "gpu", stable_id=stable_id,
+                "gpu",
+                stable_id=stable_id,
                 separate_s=round(random.uniform(18, 34), 1),
                 container_s=round(random.uniform(25, 45), 1),
                 coverage_pct=round(random.uniform(30, 70), 1),
@@ -362,18 +356,20 @@ def _demo(console: Console) -> int:
             log.emit("stems_queued", stable_id=stable_id, bytes=74_000_000)
             time.sleep(0.05)
             if index == 15:
-                log.emit("failed", stable_id=stable_id, stage="stems",
-                         error="ClientError: PutObject 503 SlowDown")
+                log.emit("failed", stable_id=stable_id, stage="stems", error="ClientError: PutObject 503 SlowDown")
                 failed += 1
                 continue
-            log.emit("stems", stable_id=stable_id, bytes=74_000_000,
-                     s=round(random.uniform(0.6, 1.4), 2), dest="r2")
-            log.emit("written", stable_id=stable_id,
-                     regions=random.randint(8, 30))
+            log.emit("stems", stable_id=stable_id, bytes=74_000_000, s=round(random.uniform(0.6, 1.4), 2), dest="r2")
+            log.emit("written", stable_id=stable_id, regions=random.randint(8, 30))
             written += 1
-        log.emit("run_end", written=written, failed=failed,
-                 wall_s=round(time.time() - started, 1),
-                 container_s=written * 35.0, usd=round(written * 35.0 * L4_USD_PER_S, 3))
+        log.emit(
+            "run_end",
+            written=written,
+            failed=failed,
+            wall_s=round(time.time() - started, 1),
+            container_s=written * 35.0,
+            usd=round(written * 35.0 * L4_USD_PER_S, 3),
+        )
         log.close()
 
     thread = threading.Thread(target=produce, daemon=True)
@@ -390,13 +386,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--follow", type=Path, help="path to a run's .jsonl")
-    source.add_argument("--latest", action="store_true",
-                        help="attach to the most recent run log")
-    source.add_argument("--demo", action="store_true",
-                        help="render synthetic events; contacts Modal not at all")
+    source.add_argument("--latest", action="store_true", help="attach to the most recent run log")
+    source.add_argument("--demo", action="store_true", help="render synthetic events; contacts Modal not at all")
     parser.add_argument("--data-dir", type=Path, default=None)
-    parser.add_argument("--once", action="store_true",
-                        help="print the agent-readable snapshot and exit")
+    parser.add_argument("--once", action="store_true", help="print the agent-readable snapshot and exit")
     return parser
 
 
@@ -417,8 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         found = latest_log(data_dir)
         if found is None:
             raise SystemExit(
-                f"error: no farm logs under {data_dir}/state/farm-logs/. "
-                "Run the farm first, or pass --follow."
+                f"error: no farm logs under {data_dir}/state/farm-logs/. Run the farm first, or pass --follow."
             )
         path = found
 

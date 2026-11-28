@@ -55,7 +55,7 @@ TRANSITION_FX_REFUSAL = "transition FX are Web Audio only until their kernels ar
 #: The renderer's rate; 48 kHz matches the engine's default and the page.
 RENDER_SAMPLE_RATE = 48000
 #: Pitch ranges the engine accepts (deck.rs ``set_pitch_range``).
-PITCH_RANGES_PCT = (8.0, 16.0, 100.0)
+PITCH_RANGES_PCT = (6.0, 10.0, 16.0, 100.0)
 #: Slack on the render's own deadline: a plan whose end never arrives stops
 #: with an error at this multiple of its nominal length, not after four hours.
 MAX_MS_FACTOR = 2.0

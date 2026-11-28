@@ -340,7 +340,7 @@ def test_candidates_json_reports_one_failure_when_every_copy_is_unreadable(
 
 # A real, end-to-end proof that run() wires purge_stale to
 # ensure_owned_numba_cache_dir()'s return value on the default (NUMBA_CACHE_DIR
-# unset) path lives in test_jit_warmup_cold_cache.py::
+# unset) path lives in test_jit_warmup_torn_cache.py::
 # test_a_real_analysis_run_self_provisions_a_cache_dir_and_purges_it_when_torn
 # (issue #1572 review round 7: a mocked backend with a monkeypatched spy on
 # warm_backend_jit proves only that a keyword moved, not that a real numba

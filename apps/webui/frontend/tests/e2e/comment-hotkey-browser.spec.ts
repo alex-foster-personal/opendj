@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { BOOT_HARD_CEILING_MS } from '../../src/lib/rb/boot-scheduler';
 
 /**
  * Exercises the real `m` hotkey against a REAL backend (r3918992947): the
@@ -17,7 +18,7 @@ import { expect, test } from '@playwright/test';
  * ever read back to assert on what the real handlers already did.
  *
  * Runs under playwright.comment-hotkey-gate.config.ts (real backend, real
- * throwaway fixture library so the real
+ * throwaway fixture library - added pin 18627f290052/PR #1337 so the real
  * /api/v1/preflight library-attached check can pass at all), not the
  * default vite-only config.
  */
@@ -36,7 +37,7 @@ async function readFeedbackState(
 
 /**
  * Seeds the per-viewer, localStorage-persisted comment-pin visibility
- * preference (FeedbackWidget.svelte's `pinsVisible`)
+ * preference (pin 88e3abec02a0, FeedbackWidget.svelte's `pinsVisible`)
  * BEFORE the page's first script runs, via `addInitScript` - not after
  * `page.goto`, which would race the widget's own `onMount` read of the same
  * key. A fresh Playwright browser context always starts with empty
@@ -92,8 +93,13 @@ test.beforeAll(async ({ browser }) => {
 // cold module compile (60-107 s on nucbox), which is not the property.
 // Healthy: ~3.5 s. With the release removed: never, and this goes red.
 const BOOT_ARMED_MARK = 'boot-scheduler:armed';
-const BOOT_HARD_CEILING_MS = 14_000;
 const CEILING_SLACK_MS = 3_000;
+// feedback:hydrate is a boot-scheduler deferral, so the product contract lets
+// its probe land as late as the scheduler's hard ceiling (quiet + idle +
+// deck-load yield, 14 s), plus the probe's own round trip. A 10 s wait after a
+// navigation sat below that ceiling and went red whenever the deck-load yield
+// ran long (Trunk run 38880689432, availability still 'unknown' at 10 s).
+const FEEDBACK_HYDRATE_WAIT_MS = BOOT_HARD_CEILING_MS + CEILING_SLACK_MS;
 test('a /performance boot requests feedback todos within the ceiling of boot start', async ({ page }) => {
 	test.setTimeout(180_000);
 	const todos = page.waitForRequest(
@@ -139,7 +145,7 @@ test.describe('comment hotkey, against a real backend', () => {
 		// The real hydrateFeedback() probe is a real network round trip; wait
 		// for it to actually resolve 'ok' rather than assuming a fixed delay.
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 	});
 
@@ -167,7 +173,8 @@ test.describe('comment hotkey, against a real backend', () => {
 	});
 
 	/**
-	 * Regression target: a focused canvas[aria-label="deck 1 waveform seek"].
+	 * Pin 18627f290052 (the maintainer): "'m' shortcut for comment pins stopped working
+	 * mysteriously", anchored on canvas[aria-label="deck 1 waveform seek"].
 	 *
 	 * The waveform seek canvas (WaveRow.svelte) is a pointer-only control -
 	 * it has no onkeydown handler at all, so it never owns any keyboard
@@ -179,8 +186,8 @@ test.describe('comment hotkey, against a real backend', () => {
 	 * command is pending, which is exactly when a click lets the browser's
 	 * default focus-on-click behavior land on a tabindex="-1" element. Every
 	 * performance hotkey, including 'm', silently stopped firing until focus
-	 * moved elsewhere. A pointer seek does not make the canvas a text-entry
-	 * widget.
+	 * moved elsewhere - "mysterious" because nothing about clicking a
+	 * waveform to scrub it looks like focusing a text field.
 	 *
 	 * Fixed with an explicit `data-hotkey-pointer-only` opt-out on this one
 	 * canvas, NOT by treating every negative tabindex as non-interactive -
@@ -207,7 +214,7 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 	});
 
@@ -221,7 +228,11 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 	}
 
 	/**
-	 * Hover coverage is separate from keyboard focus: hover must
+	 * Issue #3528's own acceptance line: "A browser test ... hovers over the
+	 * library, presses M, and asserts the pin composer opens." The pin
+	 * feedback this issue was filed from ('m still doesn't always start
+	 * comment pins - seems like hover effects ... interrupting the shortcut')
+	 * is specifically about MOUSE hover, not keyboard focus - hover must
 	 * never itself move keyboard focus onto (or off of) anything, so this
 	 * confirms the hover is real (CSS `:hover` present) and that focus stays
 	 * off text entry throughout, rather than assuming Playwright's `.hover()`
@@ -307,16 +318,29 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 
 		expect((await readFeedbackState(page)).placementArmed).toBe(true);
 		await expect(page.locator('.fb-place-overlay')).toBeVisible();
-		await expect.poll(() => readPinsVisibleTwin(page)).toBe(true);
+		// FBPEEK-01: placement draws the markers for its own duration only; it
+		// no longer writes the saved preference, so the twin still reads hidden.
 		await expect(marker).toHaveCount(1);
+		expect(await readPinsVisibleTwin(page)).toBe(false);
 
 		await page.locator('.fb-place-overlay').click({ position: { x: 80, y: 80 } });
 		await expect(page.locator('.fb-bubble-text')).toBeVisible();
+		// PGCL-7693d (Preview 3f979d486e, pin 2230ee193a61) supersedes the draft
+		// half of FBPEEK-01: markers draw only while placement is armed, so
+		// opening the draft bubble hides them again while the preference is off.
+		await expect(marker).toHaveCount(0);
+		expect(await readPinsVisibleTwin(page)).toBe(false);
+
+		// Closing the draft keeps the markers hidden, since the preference is off.
+		await page.keyboard.press('Escape');
+		await expect(page.locator('.fb-bubble-text')).toHaveCount(0);
+		await expect(marker).toHaveCount(0);
+		expect(await readPinsVisibleTwin(page)).toBe(false);
 	});
 
 	/**
-	 * The topbar "Show feedback comment pins" checkbox, the M reveal and the
-	 * agent twin all write one preference (FB-17). Before this was wired, the
+	 * The topbar "Show feedback comment pins" checkbox and the agent twin both
+	 * write one preference (FB-17); the M placement only peeks (FBPEEK-01). Before this was wired, the
 	 * widget read it only on mount, so an M reveal or a twin write left the
 	 * checkbox showing the old value and the next click wrote the value already
 	 * stored - a no-op. The click-through control keeps the original UI -> twin
@@ -335,14 +359,16 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 		await pinButton.hover();
 		await expect(checkbox).not.toBeChecked();
 
-		// The M reveal is a third writer of the same preference.
+		// FBPEEK-01: arming with M only peeks at the pins; it must NOT write the
+		// preference, so the checkbox stays off after placement closes.
 		await page.getByTestId('browser-panel').hover();
 		await page.keyboard.press('m');
 		await expect(page.locator('.fb-place-overlay')).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.locator('.fb-place-overlay')).toHaveCount(0);
 		await pinButton.hover();
-		await expect(checkbox).toBeChecked();
+		await expect(checkbox).not.toBeChecked();
+		expect(await readPinsVisibleTwin(page)).toBe(false);
 
 		const setTwin = (value: boolean) =>
 			page.evaluate((v) => {
@@ -364,7 +390,7 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 		await expect(checkbox).toBeChecked();
 	});
 
-	test('Space on a library row toggles transport instead of scrolling the page', async ({ page }) => {
+	test('Space on body toggles transport instead of scrolling the page', async ({ page }) => {
 		test.setTimeout(90_000);
 		await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1, undefined, {
 			timeout: 30_000
@@ -389,14 +415,17 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 			{ timeout: 10_000 }
 		);
 
-		await firstRow.focus();
+		// Issue5761: focused interactive rows own their keyboard behavior.
+		await page.evaluate(() => {
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		});
 		// review r3549 P3: Space's browser default scrolls the focused
 		// element's nearest scrollable ancestor - for a track row that is the
 		// library's own `.table-wrap` container, not the document, so
 		// window.scrollX/Y would read unchanged even with preventDefault()
 		// removed. Assert focus actually landed on the row (the real subject
 		// of this test) and measure the container that would actually move.
-		await expect(firstRow).toBeFocused();
+		expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 		const scrollContainerBefore = await page.evaluate(
 			() => document.querySelector('.table-wrap')?.scrollTop ?? null
 		);
@@ -425,6 +454,145 @@ test.describe('global shortcuts outside text entry (issue #3528)', () => {
 		await expect(page.locator('#space-probe-input')).toBeFocused();
 		await page.keyboard.press('Space');
 		await expect(page.locator('#space-probe-input')).toHaveValue(' ');
+	});
+});
+
+/**
+ * Issue #13269: a focused library row or rendered range is still page chrome
+ * for the registered performance shortcuts, while the real library search
+ * input keeps native text editing. These checks use the fixture track rows,
+ * master-volume range and SearchBox already rendered by /performance; no probe
+ * controls stand in for an application surface.
+ */
+test.describe('focused library controls keep the registered shortcuts (#13269)', () => {
+	test.beforeEach(async ({ page }) => {
+		await page.goto('/performance');
+		await expect
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
+			.toBe('ok');
+	});
+
+	async function selectedRowKeys(page: import('@playwright/test').Page): Promise<string[]> {
+		return page.locator('[data-testid="track-row"][aria-selected="true"]').evaluateAll((rows) =>
+			rows.map((row) => row.getAttribute('data-stable-id') ?? '')
+		);
+	}
+
+	test('[if] a focused library row receives M [then] placement opens without row type-ahead, [else stop].', async ({
+		page
+	}) => {
+		const row = page.locator('[data-testid="track-row"]').first();
+		await expect(row).toBeVisible({ timeout: 30_000 });
+		await row.focus();
+		await expect(row).toBeFocused();
+		const before = await selectedRowKeys(page);
+
+		await page.keyboard.press('m');
+		await expect(page.locator('.fb-place-overlay')).toBeVisible();
+		expect(await selectedRowKeys(page), 'M must not enter the row title prefix').toEqual(before);
+
+		await page.locator('.fb-place-overlay').click({ position: { x: 80, y: 80 } });
+		await expect(page.locator('.fb-bubble-text')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.locator('.fb-bubble-text')).toHaveCount(0);
+	});
+
+	test('[if] a real row type-ahead prefix is active and M is pressed [then] the prefix keeps ownership, [else stop].', async ({
+		page
+	}) => {
+		const row = page.locator('[data-testid="track-row"]').first();
+		await expect(row).toBeVisible({ timeout: 30_000 });
+		const title = await row.locator('.title-text').innerText();
+		const prefix = [...title.toLowerCase()].find(
+			(character) => /[a-z]/.test(character) && !'cvkpmwasd'.includes(character)
+		);
+		expect(prefix, 'the fixture title must have a non-global type-ahead character').toBeDefined();
+
+		await row.focus();
+		await page.keyboard.press(prefix!);
+		await page.keyboard.press('m');
+		expect(await page.locator('.fb-place-overlay').count()).toBe(0);
+	});
+
+	test('[if] a rendered range has focus and M is pressed [then] placement opens without changing its value, [else stop].', async ({
+		page
+	}) => {
+		const range = page.getByRole('slider', { name: 'master volume' });
+		await expect(range).toBeVisible({ timeout: 30_000 });
+		await range.focus();
+		await expect(range).toBeFocused();
+		const before = await range.getAttribute('aria-valuenow');
+
+		await page.keyboard.press('m');
+		await expect(page.locator('.fb-place-overlay')).toBeVisible();
+		expect(await range.getAttribute('aria-valuenow')).toBe(before);
+		await page.keyboard.press('Escape');
+		await expect(page.locator('.fb-place-overlay')).toHaveCount(0);
+	});
+
+	test('[if] Space is pressed on a focused row and ArrowRight on a range [then] transport toggles and the range remains usable, [else stop].', async ({
+		page,
+		request
+	}) => {
+		const response = await request.get('/api/v1/tracks?limit=50&available=true');
+		expect(response.ok(), 'the real fixture track listing must succeed').toBeTruthy();
+		const payload = (await response.json()) as {
+			items: { stable_id: string; file_exists: boolean }[];
+		};
+		const track = payload.items.find((item) => item.file_exists && item.stable_id.length > 0);
+		expect(track, 'the real fixture must include an available track').toBeDefined();
+		await page.evaluate(async (stableId) => {
+			const perf = window.musicDjToolsPerformance!;
+			await perf.dispatch({ type: 'master_volume', value: 0 });
+			await perf.dispatch({ type: 'master_mute', muted: true, persist: false });
+			await perf.dispatch({ type: 'load', deck: 1, stable_id: stableId });
+			await perf.dispatch({ type: 'play', deck: 1, playing: false });
+		}, track!.stable_id);
+		await page.waitForFunction(
+			(stableId) =>
+				window.musicDjToolsPerformance?.query().decks[1].stable_id === stableId &&
+				window.musicDjToolsPerformance.query().decks[1].playing === false,
+			track!.stable_id,
+			{ timeout: 90_000 }
+		);
+
+		const row = page.locator('[data-testid="track-row"]').first();
+		await row.focus();
+		const rowScrollBefore = await page.locator('.table-wrap').evaluate((el) => el.scrollTop);
+		await page.keyboard.press('Space');
+		await expect
+			.poll(() => page.evaluate(() => window.musicDjToolsPerformance!.query().decks[1].playing), {
+				timeout: 30_000
+			})
+			.toBe(true);
+		await page.keyboard.press('Space');
+		await expect
+			.poll(() => page.evaluate(() => window.musicDjToolsPerformance!.query().decks[1].playing), {
+				timeout: 30_000
+			})
+			.toBe(false);
+		expect(await page.locator('.table-wrap').evaluate((el) => el.scrollTop)).toBe(rowScrollBefore);
+
+		const range = page.getByRole('slider', { name: 'master volume' });
+		await range.focus();
+		const rangeBefore = await range.getAttribute('aria-valuenow');
+		await page.keyboard.press('ArrowRight');
+		const rangeAfterArrow = await range.getAttribute('aria-valuenow');
+		expect(rangeAfterArrow).not.toBe(rangeBefore);
+		expect(await range.getAttribute('aria-valuenow')).toBe(rangeAfterArrow);
+	});
+
+	test('[if] the actual library SearchBox has focus [then] M and Space edit text without placement or transport, [else stop].', async ({
+		page
+	}) => {
+		const search = page.locator('.rb-search input').first();
+		await expect(search).toBeVisible({ timeout: 30_000 });
+		await search.focus();
+		await expect(search).toBeFocused();
+		await page.keyboard.type('m ');
+		await expect(search).toHaveValue('m ');
+		expect((await readFeedbackState(page)).placementArmed).toBe(false);
+		expect(await page.evaluate(() => window.musicDjToolsPerformance?.query().decks[1].playing ?? false)).toBe(false);
 	});
 });
 
@@ -498,7 +666,7 @@ test.describe('pin draft restore, page-tagged', () => {
 		// the real hydrateFeedback() probe - waiting for that probe to resolve
 		// proves the effect has already run at least once on this load.
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 		expect(await page.evaluate(() => localStorage.getItem('odj-feedback-pin-draft'))).toBe(stored);
 	});
@@ -518,7 +686,7 @@ test.describe('pin card remeasures after a real viewport resize', () => {
 		await seedPinsVisible(page);
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		// A long pin, placed low, in a SHORT starting viewport: the card's own
@@ -592,7 +760,7 @@ test.describe('pin draft save, repeat-safe', () => {
 	test('two rapid Cmd/Ctrl+Enter presses create exactly one real pin', async ({ page }) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		await page.keyboard.press('m');
@@ -620,16 +788,24 @@ test.describe('pin draft save, repeat-safe', () => {
 	});
 
 	/**
-	 * A single Meta+Enter press must save, independently of Control+Enter.
-	 * The handler treats both modifiers identically; the repeated Control
-	 * test above does not exercise the Meta chord or a single press.
-	 * This drives that chord against the real placement UI, textarea and
-	 * backend without synthesizing a metaKey flag.
+	 * the maintainer, live report Tue 8 Sep 2026 19:11 CEST: "Cmd+Enter no longer saves
+	 * a comment in the feedback pin bubble (the Save button still works)."
+	 * The handler in FeedbackPinDraftBubble.svelte reads
+	 * `e.key === 'Enter' && (e.metaKey || e.ctrlKey)` and treats the two
+	 * modifiers identically, and the repeat-safe test directly above proves
+	 * the Control+Enter half of that condition end to end - but it never
+	 * once presses the literal Meta (Cmd) chord, which is the half the maintainer
+	 * actually uses and the half his report says is broken, and it presses
+	 * TWICE, which could mask a single-press failure either way. This drives
+	 * the exact chord the maintainer presses (`page.keyboard.press('Meta+Enter')`), a
+	 * SINGLE time, against the same real backend, real placement UI and real
+	 * textarea as every other test in this file - not a fabricated metaKey
+	 * flag on a synthetic event.
 	 */
 	test('a real Meta+Enter (Cmd) keydown saves the comment being typed', async ({ page }) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		const countPins = () =>
@@ -650,13 +826,13 @@ test.describe('pin draft save, repeat-safe', () => {
 	});
 
 	/**
-	 * Diagnostic variant of the test directly above, using natural
+	 * Diagnostic variant of the test directly above, closer to the maintainer's actual
 	 * interaction than `.fill()` (which sets the value in one programmatic
 	 * step): real per-character keystrokes via `pressSequentially`, then a
 	 * pause (a real person reads back what they typed before hitting save),
 	 * with an explicit `document.activeElement` check immediately before the
 	 * Meta+Enter press - so if focus silently left the textarea between
-	 * typing and saving, this fails ON THE ASSERTION
+	 * typing and saving (the maintainer's own suspicion), this fails ON THE ASSERTION
 	 * THAT NAMES IT, not on the save outcome three steps later.
 	 */
 	test('a real Meta+Enter still saves after natural typing and a pause, focus verified first', async ({
@@ -664,7 +840,7 @@ test.describe('pin draft save, repeat-safe', () => {
 	}) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		const countPins = () =>
@@ -708,7 +884,7 @@ test.describe('pin draft save, repeat-safe', () => {
 	}) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		await page.keyboard.press('m');
@@ -743,7 +919,7 @@ test.describe('pin draft save, repeat-safe', () => {
 	}) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		const countPins = () =>
@@ -808,7 +984,7 @@ test.describe('archived pin status styling', () => {
 		await seedPinsVisible(page);
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 
 		await page.keyboard.press('m');
@@ -850,7 +1026,7 @@ test.describe('archived pin status styling', () => {
 
 		await page.reload();
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 		// isPinDrawn() filters `archived` pins out of pagePins (feedback.ts),
 		// so the merged lifecycle implementation never renders a marker for
@@ -894,7 +1070,7 @@ test.describe('vocal-area Fix/add comment (issue #698)', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.goto('/performance');
 		await expect
-			.poll(async () => (await readFeedbackState(page)).availability, { timeout: 10_000 })
+			.poll(async () => (await readFeedbackState(page)).availability, { timeout: FEEDBACK_HYDRATE_WAIT_MS })
 			.toBe('ok');
 	});
 

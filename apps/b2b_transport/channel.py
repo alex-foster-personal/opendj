@@ -20,20 +20,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Literal, Protocol
+from typing import Protocol
 
 import httpx
 
 from apps.b2b_pairing.b2b_pairing import PairingError
-from apps.b2b_transport.door import DoorAnswer, DoorRequest
+from apps.b2b_transport.contract import INTERNET_LABEL, ChannelKind
+from apps.b2b_transport.door import APPLICATION_JSON, DoorAnswer, DoorRequest, bearer_header
 
-ChannelKind = Literal["lan", "internet"]
 #: Seconds, or an ``httpx.Timeout`` (the Link relay keeps its connect timeout apart).
 Timeout = float | httpx.Timeout
 #: What a peer answer names as "where the partner is" on the internet path. It has no host on
 #: purpose: a feature that needs the partner's LAN address (WebRTC host candidates) must refuse
 #: rather than aim at the relay.
-INTERNET_LABEL = "internet relay"
 #: PairingError codes from the internet door that mean "the partner is not reachable right now".
 _UNREACHABLE_CODES = frozenset({"peer_unreachable", "not_paired"})
 
@@ -42,7 +41,7 @@ class ChannelUnreachable(httpx.TransportError):
     """The partner did not answer on this channel (relay down, partner not on the relay)."""
 
 
-class PairedChannel(Protocol):
+class HttpPairedChannel(Protocol):
     @property
     def kind(self) -> ChannelKind: ...
 
@@ -62,7 +61,12 @@ class PairedChannel(Protocol):
 
     def post_sealed(self, path: str, body: bytes, timeout: Timeout) -> httpx.Response: ...
 
-    def bind(self, client: httpx.Client) -> PairedChannel: ...
+    def bind(self, client: httpx.Client) -> HttpPairedChannel: ...
+
+
+# Compatibility for transport-internal callers and existing tests. Application consumers use
+# ``apps.b2b_transport.contract`` or the delivery-only ``apps.b2b_transport.http`` surface.
+PairedChannel = HttpPairedChannel
 
 
 @dataclass(frozen=True)
@@ -79,7 +83,7 @@ class LanChannel:
         return self.url
 
     def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        return bearer_header(self.token) if self.token else {}
 
     def _absolute(self, path: str) -> str:
         return f"{self.url}{path}"
@@ -94,10 +98,10 @@ class LanChannel:
             return self.client.get(url, headers=headers, timeout=timeout)
 
     def post(self, path: str, body: bytes, timeout: Timeout) -> httpx.Response:
-        return self._post(path, body, timeout, {**self._headers(), "content-type": "application/json"})
+        return self._post(path, body, timeout, {**self._headers(), "content-type": APPLICATION_JSON})
 
     def post_sealed(self, path: str, body: bytes, timeout: Timeout) -> httpx.Response:
-        return self._post(path, body, timeout, {"content-type": "application/json"})
+        return self._post(path, body, timeout, {"content-type": APPLICATION_JSON})
 
     def _post(self, path: str, body: bytes, timeout: Timeout, headers: dict[str, str]) -> httpx.Response:
         return self.client.post(self._absolute(path), content=body, headers=headers, timeout=timeout)

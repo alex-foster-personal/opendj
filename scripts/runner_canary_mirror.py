@@ -2,7 +2,7 @@
 
 That repository's `push` trigger on `canary/**` then runs
 `.github/workflows/runner-canary.yml` there, for the vendors whose config `target_repo`
-it is. Decision record: (private path). Config:
+it is. Decision record: private-path-redacted. Config:
 ci/runner-canary.json.
 
 Targets:
@@ -199,7 +199,7 @@ def check_default_branch(branch: str | None, repo: str) -> None:
             f"{repo} has no default branch yet. The first branch pushed to an empty repository "
             "becomes its default, and the default branch runs every schedule and workflow_run "
             "workflow; bootstrap a workflow-free default branch first "
-            "((private path), 'Mirror bootstrap')"
+            "(private-path-redacted, 'Mirror bootstrap')"
         )
     if branch.startswith(CANARY_PREFIX):
         raise MirrorRefused(
@@ -357,7 +357,7 @@ def _mirror_destination(config: dict) -> tuple[str, str, dict[str, str]]:
     """(repo, url, auth header env for the mirror's network calls)."""
     token = require_token(dict(os.environ))
     # The mirror's owner and its distinctness from the source are config invariants,
-    # pinned by (private path).
+    # pinned by private-path-redacted.
     repo = config["mirror_repository"]
     return repo, remote_urls_of(repo, config)[0], auth_env(token)
 

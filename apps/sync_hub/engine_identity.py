@@ -350,24 +350,25 @@ def _key_held(conn: sqlite3.Connection, table: str, pk: Sequence[str], key: Sequ
 
 
 def _survivor_keys(
-    conn: sqlite3.Connection, table: str, pk: Sequence[str], loser: str, survivor: str
+    conn: sqlite3.Connection, table: str, pk: Sequence[str], column: str, loser: str, survivor: str
 ) -> list[tuple[tuple[Any, ...], tuple[Any, ...]]]:
     """Each loser row's key paired with the same key under ``survivor``."""
     rows = conn.execute(
-        f"SELECT {', '.join(_ident(column) for column in pk)} FROM {_ident(table)} WHERE stable_id = ?",
+        f"SELECT {', '.join(_ident(name) for name in pk)} FROM {_ident(table)} WHERE {_ident(column)} = ?",
         (loser,),
     ).fetchall()
     return [
-        (tuple(old), tuple(survivor if column == "stable_id" else value for column, value in zip(pk, old, strict=True)))
+        (tuple(old), tuple(survivor if name == column else value for name, value in zip(pk, old, strict=True)))
         for old in rows
     ]
 
 
-def _remap_pk_includes_stable_id(
+def _remap_pk_includes_track(
     conn: sqlite3.Connection,
     table: str,
     columns: Sequence[str],
     pk: Sequence[str],
+    column: str,
     loser: str,
     survivor: str,
 ) -> None:
@@ -377,17 +378,17 @@ def _remap_pk_includes_stable_id(
     the copy did not write (another UNIQUE index refused it) is checked
     after, so only a row that really moved keeps its changelog entries.
     """
-    planned = _survivor_keys(conn, table, pk, loser, survivor)
+    planned = _survivor_keys(conn, table, pk, column, loser, survivor)
     free = [(old, new) for old, new in planned if not _key_held(conn, table, pk, new)]
-    select_list = ", ".join("?" if column == "stable_id" else _ident(column) for column in columns)
+    select_list = ", ".join("?" if name == column else _ident(name) for name in columns)
     conn.execute(
         f"INSERT OR IGNORE INTO {_ident(table)} "
-        f"({', '.join(_ident(column) for column in columns)}) "
-        f"SELECT {select_list} FROM {_ident(table)} WHERE stable_id = ?",
+        f"({', '.join(_ident(name) for name in columns)}) "
+        f"SELECT {select_list} FROM {_ident(table)} WHERE {_ident(column)} = ?",
         (survivor, loser),
     )
     moved = {old: new for old, new in free if _key_held(conn, table, pk, new)}
-    conn.execute(f"DELETE FROM {_ident(table)} WHERE stable_id = ?", (loser,))
+    conn.execute(f"DELETE FROM {_ident(table)} WHERE {_ident(column)} = ?", (loser,))
     _rekey_child_changelog(conn, table, [(old, moved.get(old)) for old, _new in planned])
 
 
@@ -559,11 +560,14 @@ def remap_track_children(conn: sqlite3.Connection, loser: str, survivor: str) ->
             _remap_memberships(conn, loser, survivor)
             continue
         columns = _table_columns(conn, table)
+        if column in pk:
+            # Any key column, not only ``stable_id``: ``track_user_value`` is keyed by
+            # ``track_id``, and a plain UPDATE hits its PRIMARY KEY when both tracks
+            # hold a value for one field (issue #7880).
+            _remap_pk_includes_track(conn, table, columns, pk, column, loser, survivor)
+            continue
         if column != "stable_id":
             _remap_child_column(conn, table, column, loser, survivor)
-            continue
-        if "stable_id" in pk:
-            _remap_pk_includes_stable_id(conn, table, columns, pk, loser, survivor)
             continue
         _remap_update(conn, table, loser, survivor)
 

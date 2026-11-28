@@ -13,7 +13,7 @@ canary org's mirror, because their runners are organization-only. A vendor enabl
 other repository is refused, and a repository that is no vendor's target runs nothing, so
 a vendor's minutes are always summed in the one repository that can spend them.
 
-Decision record: (private path). Config: ci/runner-canary.json.
+Decision record: private-path-redacted. Config: ci/runner-canary.json.
 Standard library only: the gate job runs the hosted image's bare `python3`, with no venv.
 
 Exit codes: 0 green (writes `vendors=` and `labels=` to $GITHUB_OUTPUT), 1 red (over budget,
@@ -413,7 +413,7 @@ def fetch_month_jobs(api_url: str, repo: str, token: str, now: datetime) -> list
     """Every job (all attempts) of every canary run in `repo` that can bill this month.
 
     Only this workflow's runs: no other workflow names a vendor label, which
-    (private path) pins.
+    tests/scripts/test_runner_canary_workflow.py pins.
     """
     base = f"{api_url.rstrip('/')}/repos/{repo}/actions"
     runs = collect_paginated(

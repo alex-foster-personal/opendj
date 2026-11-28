@@ -1,0 +1,49 @@
+{
+ "state": "Artist: Juno Harte..\nTitle: Willow (lift me out of here)\nAlbum: Night Ledger 3 (March 2 - October 4 2023)\nBPM: 120.0\nWeb search results for this track:\nJuno Harte.. - Willow (lift me out of here): ❤️❤️❤️❤️❤️ Willow (lift me out of here) is out everywhere ... Unrelated comedy clip of the week!\nJuno Harte.. - Willow (lift me out of here) : r/EDM: I would think that it's in the album coming out on the 28th ... What genre best describes Juno Harte… music? 34. 41. Juno Harte..\nWillow (lift me out of here) - song and lyrics by Juno Harte.. ...: Lyrics. I came in quiet and I am leaving loud. Lift me out of here.\nWillow (lift me out of here) by Juno Harte.. ...: Willow (lift me out of here) by Juno Harte.., Wren Ashby is a bass-heavy, groove-locked Dance track at 134 BPM with moderate drive and strong groove. At ...\nJuno Harte.. – Willow (lift me out of here) Lyrics: The song samples Wren Ashbey's kitchen live performance of “Spare Rooms”. The fellow London-based artist wrote the song about feeling alone, anxious, and ...\nJuno Harte.. - Willow (lift me out of here) / Hazel (open hands): Juno Harte.. performs Willow (lift me out of here) / Hazel (open hands) at Fieldfare 2023. Watch more highlights on BBC iPlayer: ...",
+ "response": {
+  "id": "gen-1791841233-zP7Z3dGI5rW9FDbzmP9g",
+  "object": "chat.completion",
+  "created": 1791841233,
+  "model": "deepseek/deepseek-v4.1-flash",
+  "provider": "DigitalOcean",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"genre\": \"Dance / Pop\", \"confidence\": 0.3}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1779,
+   "completion_tokens": 18,
+   "total_tokens": 1797,
+   "cost": 0.00010087605,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 1280,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000101895,
+    "upstream_inference_prompt_cost": 9.0015e-05,
+    "upstream_inference_completions_cost": 1.188e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ }
+}

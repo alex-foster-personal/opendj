@@ -59,6 +59,12 @@ function fakeSteps({ occupied = null, disarmAfter = null } = {}) {
 				onDeck = 'next-1';
 			}),
 			beatSync: step('beatSync'),
+			followerReadyForPlay: () => true,
+			followerStemsSettled: () => true,
+			sleep: async () => {},
+			primeFollowerFader: step('primeFader'),
+			buildCrossfade: () => [],
+			runCrossfade: () => () => log.push('crossfadeCancel'),
 			play: step('play'),
 			notifySyncSkip: () => log.push('syncSkipToast'),
 			onPlayDispatched: () => log.push('playDispatched'),
@@ -72,7 +78,14 @@ describe('[PLAY-20] runAutoPlayHandoff re-checks the arming between steps', () =
 		const fake = fakeSteps({ occupied: 'old-1' });
 		const outcome = await handoff.runAutoPlayHandoff('next-1', fake.steps);
 		assert.equal(outcome, 'handed-off');
-		assert.deepEqual(fake.log, ['unload', 'load', 'beatSync', 'play', 'playDispatched']);
+		assert.deepEqual(fake.log, [
+			'unload',
+			'load',
+			'beatSync',
+			'primeFader',
+			'play',
+			'playDispatched'
+		]);
 		assert.equal(fake.onDeck(), 'next-1');
 	});
 
@@ -123,12 +136,15 @@ describe('[PLAY-20] runAutoPlayHandoff re-checks the arming between steps', () =
 	});
 });
 
-
 describe('[PLAY-20] abandon cleanup only touches what this handoff loaded (Sol P1)', () => {
 	it('nextId already on the follower, off during beat sync: the deck keeps it', async () => {
 		const fake = fakeSteps({ occupied: 'next-1', disarmAfter: 'beatSync' });
 		assert.equal(await handoff.runAutoPlayHandoff('next-1', fake.steps), 'abandoned-disarmed');
-		assert.deepEqual(fake.log, ['beatSync'], 'no load and, above all, no unload of a track it never loaded');
+		assert.deepEqual(
+			fake.log,
+			['beatSync'],
+			'no load and, above all, no unload of a track it never loaded'
+		);
 		assert.equal(fake.onDeck(), 'next-1');
 	});
 
@@ -148,7 +164,6 @@ describe('[PLAY-20] abandon cleanup only touches what this handoff loaded (Sol P
 	});
 });
 
-
 describe('[PLAY-20] abandon cleanup checks the deck and never blames the candidate (Sol round 2)', () => {
 	it('the follower was replaced by someone else after the load: the replacement is left alone', async () => {
 		const fake = fakeSteps({ disarmAfter: 'beatSync' });
@@ -164,7 +179,11 @@ describe('[PLAY-20] abandon cleanup checks the deck and never blames the candida
 			return beatSync();
 		};
 		assert.equal(await handoff.runAutoPlayHandoff('next-1', fake.steps), 'abandoned-disarmed');
-		assert.deepEqual(fake.log, ['load', 'beatSync'], 'no unload of a track this handoff did not put there');
+		assert.deepEqual(
+			fake.log,
+			['load', 'beatSync'],
+			'no unload of a track this handoff did not put there'
+		);
 		assert.equal(onDeck, 'user-pick');
 	});
 
@@ -178,9 +197,8 @@ describe('[PLAY-20] abandon cleanup checks the deck and never blames the candida
 	});
 });
 
-
-describe('[PLAY-22] a follower that will not clear is not the candidate\'s fault (Sol P1, #5648)', () => {
-	it('a failed unload of the follower\'s old track throws phase follower-unload, and nothing is loaded', async () => {
+describe("[PLAY-22] a follower that will not clear is not the candidate's fault (Sol P1, #5648)", () => {
+	it("a failed unload of the follower's old track throws phase follower-unload, and nothing is loaded", async () => {
 		const fake = fakeSteps({ occupied: 'old-1' });
 		fake.steps.unload = async () => {
 			fake.log.push('unload');
@@ -200,10 +218,18 @@ describe('[PLAY-22] a follower that will not clear is not the candidate\'s fault
 		);
 		const start = source.indexOf("if (phase === 'follower-unload') {");
 		const quarantine = source.indexOf('_unplayableIds.add(nextId);');
-		assert.notEqual(start, -1, 'if a follower-unload failure has no branch of its own then the candidate is quarantined - broken');
+		assert.notEqual(
+			start,
+			-1,
+			'if a follower-unload failure has no branch of its own then the candidate is quarantined - broken'
+		);
 		assert.ok(start < quarantine, 'the follower-unload branch must run before the quarantine');
 		const branch = source.slice(start, source.indexOf('\t\t\treturn;\n\t\t}', start));
-		assert.doesNotMatch(branch, /_unplayableIds/, 'a deck that will not clear must not quarantine the candidate');
+		assert.doesNotMatch(
+			branch,
+			/_unplayableIds/,
+			'a deck that will not clear must not quarantine the candidate'
+		);
 		assert.match(branch, /_claimedIds\.delete\(nextId\)/, 'the candidate must stay pickable');
 	});
 
@@ -337,7 +363,11 @@ test('[PLAY-20] RUNNING it: off through the order bus, then the window is crosse
 		mod.deckStates[1].position_ms = 290_000;
 		await settle();
 		await settle();
-		assert.equal(handoffTouched(), false, 'if AutoPlay switched off by order still hands off then broken');
+		assert.equal(
+			handoffTouched(),
+			false,
+			'if AutoPlay switched off by order still hands off then broken'
+		);
 		assert.equal(mod.deckStates[2].stable_id, null);
 		assert.equal(mod.deckStates[2].playing, false);
 	});
@@ -374,7 +404,11 @@ test('[PLAY-20] SHAPE GUARD: the controller wires stillArmed to the arming _tick
 	const start = source.indexOf('async function _handoff(');
 	assert.notEqual(start, -1, '_handoff could not be located: this guard asserts nothing');
 	const body = source.slice(start, source.indexOf('\n}\n', start));
-	assert.match(body, /\bgeneration: number\b/, '_handoff must take the arming generation from _tick');
+	assert.match(
+		body,
+		/\bgeneration: number\b/,
+		'_handoff must take the arming generation from _tick'
+	);
 	assert.match(
 		body,
 		/runAutoPlayHandoff\(nextId, \{\s*stillArmed: \(\) => _armedAt\(generation\),/,
@@ -395,7 +429,11 @@ test('[PLAY-20] SHAPE GUARD: an abandoned handoff gives back its arming claim', 
 	const start = source.indexOf("if (outcome === 'abandoned-disarmed') {");
 	assert.notEqual(start, -1, 'the abandon branch could not be located: this guard asserts nothing');
 	const branch = source.slice(start, source.indexOf('return;', start));
-	for (const reset of ['_triggeredFor = null;', '_claimedIds.delete(nextId);', '_playedIds.delete(nextId);']) {
+	for (const reset of [
+		'_triggeredFor = null;',
+		'_claimedIds.delete(nextId);',
+		'_playedIds.delete(nextId);'
+	]) {
 		assert.ok(
 			branch.includes(reset),
 			`if an abandoned handoff keeps ${reset.split(/[ .]/)[0]} then a quick re-enable on the same track goes silent - broken`

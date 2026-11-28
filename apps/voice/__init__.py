@@ -2,7 +2,7 @@
 
 Local wake-word + Whisper + grammar intent pipeline for mid-set voice
 control of the DJ booth. See ``apps/voice/README.md`` for run-book, and
-``(private path)/`` for design context.
+``private-path-redacted/`` for design context.
 
 Modules:
   audio     -- mic capture + device selection (sounddevice wrapper).

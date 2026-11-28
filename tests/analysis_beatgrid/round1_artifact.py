@@ -1,6 +1,6 @@
 """The committed round-1 runner artifact, restamped to the current producer version.
 
-`(private path)` is real Beat This! output
+`private-path-redacted` is real Beat This! output
 written by the 1.2.0 runner. `record_from_payload` refuses a payload whose
 stated `producer_version` differs from the package's, which is what re-queues
 a library on a version bump in production. The model half of the producer (the

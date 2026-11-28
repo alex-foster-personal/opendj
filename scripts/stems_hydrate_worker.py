@@ -13,19 +13,32 @@ Run directly:
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from apps.cloud.stem_source import StemSourceError
-from apps.stems.hydrate_runner import HydrateRunnerError, hydrate_stable_ids
+from apps.stems.hydrate_runner import HydrateRunnerError, HydrateRunReport, hydrate_stable_ids
+
+
+def _stderr_summary(report: HydrateRunReport) -> None:
+    done = report.hydrated + report.already_local
+    print(
+        f"[stems-hydrate] {done} hydrated, {report.policy_refused} policy refused, {report.other_errors} failed",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def _hydrate_ids(stable_ids: list[str], data_dir: Path) -> int:
     try:
-        hydrate_stable_ids(stable_ids, data_dir, refresh_index=True)
+        report = hydrate_stable_ids(stable_ids, data_dir, refresh_index=True)
     except StemSourceError as exc:
         raise SystemExit(f"error: {exc.code}: {exc.message}") from exc
     except HydrateRunnerError as exc:
+        if exc.report is not None:
+            _stderr_summary(exc.report)
         raise SystemExit(f"error: {exc}") from exc
+    _stderr_summary(report)
     return 0
 
 

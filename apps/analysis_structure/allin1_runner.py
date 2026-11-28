@@ -64,6 +64,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata as md
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -72,10 +73,18 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+# uv puts this script's directory on sys.path[0], so local ``http.py`` shadows the
+# stdlib ``http`` package when torch later imports urllib.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if sys.path[:1] == [_SCRIPT_DIR]:
+    sys.path.pop(0)
+
 MODEL = "harmonix-all"
 HOP_S = 0.1  # envelope frame; 10 frames a second keeps a 6 min track near 3600 values per lane
 FLOOR_DB = -120.0  # digital silence is clamped here instead of -inf
 STEMS = ("bass", "drums", "other", "vocals")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_ACCEPTANCE_AUDIO = REPO_ROOT / "tests/fixtures/app-acceptance/library/01-acceptance-pulse.mp3"
 
 
 def _device(requested: str) -> str:
@@ -142,6 +151,27 @@ def _envelopes_or_error(stem_dir: Path) -> dict[str, Any]:
         return {"envelopes": None, "envelopes_error": f"{type(exc).__name__}: {exc}"}
 
 
+def probe_runtime(audio: Path | None = None) -> dict[str, Any]:
+    """Report whether this runner's PEP 723 env and default audio are measurable."""
+    media = DEFAULT_ACCEPTANCE_AUDIO if audio is None else audio
+    out: dict[str, Any] = {
+        "audio_path": str(media),
+        "audio_present": media.is_file(),
+        "allin1_import": None,
+    }
+    try:
+        import allin1  # type: ignore[import-not-found]  # noqa: F401
+    except Exception as exc:  # noqa: BLE001 -- the probe names the import failure
+        out["allin1_import"] = f"{type(exc).__name__}: {exc}"
+    else:
+        out["allin1_import"] = "ok"
+    return out
+
+
+def _htdemucs_stem_dir(work: Path, path: Path) -> Path:
+    return work / "demix" / "htdemucs" / path.stem
+
+
 def _analyze_one(path: Path, device: str, work: Path) -> dict[str, Any]:
     import allin1  # type: ignore[import-not-found]
 
@@ -158,7 +188,12 @@ def _analyze_one(path: Path, device: str, work: Path) -> dict[str, Any]:
             keep_byproducts=True,  # the stems are read below, then deleted here
             multiprocess=False,
         )
-        env = _envelopes_or_error(work / "demix" / "htdemucs" / path.stem)
+        stem_dir = _htdemucs_stem_dir(work, path)
+        if os.environ.get("MDT_ALLIN1_ASSERT_STEMS_BEFORE_CLEANUP") == "1":
+            drums = stem_dir / "drums.wav"
+            if not stem_dir.is_dir() or not drums.is_file():
+                raise RuntimeError(f"positive control: expected Demucs stems under {stem_dir}")
+        env = _envelopes_or_error(stem_dir)
     finally:
         # STRUCT-03: the stems must not stay on disk. A failed delete fails the
         # track loudly (its reason names the dir) rather than passing as ok.
@@ -167,10 +202,7 @@ def _analyze_one(path: Path, device: str, work: Path) -> dict[str, Any]:
             raise RuntimeError(f"could not delete Demucs byproducts in {work}")
     return {
         "status": "ok",
-        "segments": [
-            {"start": float(s.start), "end": float(s.end), "label": str(s.label)}
-            for s in r.segments
-        ],
+        "segments": [{"start": float(s.start), "end": float(s.end), "label": str(s.label)} for s in r.segments],
         "model_bpm": r.bpm,
         "model_beats": [float(x) for x in r.beats],
         "model_downbeats": [float(x) for x in r.downbeats],
@@ -181,10 +213,39 @@ def _analyze_one(path: Path, device: str, work: Path) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--manifest", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument(
+        "--probe-runtime",
+        action="store_true",
+        help="print JSON capability probe (allin1 import and default acceptance audio)",
+    )
+    ap.add_argument(
+        "--analyze-one",
+        type=Path,
+        help="analyze one track to stdout as JSON (needs --work-dir; for acceptance tests)",
+    )
+    ap.add_argument("--work-dir", type=Path, help="per-track work directory for --analyze-one")
+    ap.add_argument("--manifest", type=Path)
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda", "mps"))
     args = ap.parse_args(argv)
+
+    if args.probe_runtime:
+        print(json.dumps(probe_runtime()))
+        return 0
+
+    if args.analyze_one is not None:
+        if args.work_dir is None:
+            ap.error("--analyze-one requires --work-dir")
+        resolved = args.analyze_one if args.analyze_one.is_file() else DEFAULT_ACCEPTANCE_AUDIO
+        if not resolved.is_file():
+            raise FileNotFoundError(f"audio not found: {resolved}")
+        args.work_dir.mkdir(parents=True, exist_ok=True)
+        doc = _analyze_one(resolved, _device(args.device), args.work_dir)
+        print(json.dumps(doc))
+        return 0 if doc["status"] == "ok" else 1
+
+    if args.manifest is None or args.out is None:
+        ap.error("batch mode requires --manifest and --out")
 
     args.out.mkdir(parents=True, exist_ok=True)
     device = _device(args.device)

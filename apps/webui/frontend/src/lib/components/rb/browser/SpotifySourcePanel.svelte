@@ -2,7 +2,13 @@
 	import { untrack } from 'svelte';
 	import type { PlaylistSummaryHydrated } from '$lib/rb/api-rb';
 	import { listPlaylistTracksPage } from '$lib/rb/api-rb';
-	import { rememberSpotifyRecent, setSpotifyShrinkMain, toggleSpotifyPinned, uiPrefs } from '$lib/rb/prefs.svelte';
+	import {
+		adoptSpotifyPreferenceKeys,
+		rememberSpotifyRecent,
+		setSpotifyShrinkMain,
+		toggleSpotifyPinned,
+		uiPrefs
+	} from '$lib/rb/prefs.svelte';
 	import {
 		SPOTIFY_PURCHASE_SOURCES,
 		getSpotifyImportStatus,
@@ -19,7 +25,7 @@
 		type SpotifyAccountListing
 	} from '$lib/rb/spotify-account-api';
 	import { playSpotifyRow, type SpotifyPanelRow } from '$lib/rb/spotify-account-merge';
-	import { importedSpotifyId } from '$lib/rb/spotify-account-merge';
+	import { importedSpotifyId, spotifyPreferenceKeyMoves } from '$lib/rb/spotify-account-merge';
 	import { ApiError, readApiErrorCode } from '$lib/api/rb-http';
 	import { nativeShellKind, openExternal } from '$lib/shell/native-shell';
 	import { hasSidePlayer, importBrowserLogins, openSpotifySidePlayer } from '$lib/shell/side-player-shell';
@@ -74,6 +80,11 @@
 
 	$effect(() => {
 		void loadAccount();
+	});
+	// #9685: a pin or recent stored under an imported playlist's state.db id
+	// moves to its spotify:<sid> key once the imported playlists are known.
+	$effect(() => {
+		adoptSpotifyPreferenceKeys(spotifyPreferenceKeyMoves(playlists));
 	});
 	// The sign-in redirect lands on the engine's loopback port, so Connect
 	// only works with the browser on the engine's machine.

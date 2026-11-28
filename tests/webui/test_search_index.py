@@ -2,7 +2,7 @@
 
 Builds its own fixture ``state.db`` under ``tmp_path`` via the real
 ``apps.shared.state`` schema/writer (never touches the repo's real
-(private path) -- absent in CI/sandbox anyway, see test_search.py's
+private-path-redacted -- absent in CI/sandbox anyway, see test_search.py's
 503 test). Exercises tokenisation/prefix-matching, bm25 ranking, EAV
 (genre/comments/notes/tags) indexing, pagination, and lazy refresh when
 SQLite's main database or active WAL changes.
@@ -132,7 +132,7 @@ def test_search_indexes_album_and_rebuilds_stale_schema_version(fixture_db: Path
         schema = int(conn.execute("SELECT schema FROM search_meta WHERE id = 1").fetchone()[0])
     finally:
         conn.close()
-    assert schema == 6
+    assert schema == search_index._SCHEMA_VERSION
 
 
 def test_search_matches_title_prefix(fixture_db: Path) -> None:
@@ -544,6 +544,61 @@ def test_index_not_rebuilt_when_source_unchanged(fixture_db: Path) -> None:
     time.sleep(0.01)
     search_index.ensure_index(fixture_db)
     assert index_path.stat().st_mtime == first_mtime
+
+
+def _count_rebuilds(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    calls: list[Path] = []
+    original = search_index._rebuild
+
+    def counting(conn: sqlite3.Connection, state_db_path: Path) -> None:
+        calls.append(state_db_path)
+        original(conn, state_db_path)
+
+    monkeypatch.setattr(search_index, "_rebuild", counting)
+    return calls
+
+
+def test_write_to_a_table_the_index_does_not_read_skips_the_reingest(
+    fixture_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] only an unindexed table is written [then] search relabels, never re-ingests, [else stop].
+
+    The live engine writes state.db every few seconds (analysis, jobs); when
+    each write forced a full FTS rebuild, ``q=house`` took 23.6 s.
+    """
+    before, _ = search_index.search(fixture_db, "house", limit=10)
+    assert {sid for sid, _ in before} == {"s1", "s5", "s6"}
+    rebuilds = _count_rebuilds(monkeypatch)
+    for n in range(3):
+        conn = state_db.open_rw(fixture_db)
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS unindexed_churn (n INTEGER)")
+            conn.execute("INSERT INTO unindexed_churn VALUES (?)", (n,))
+            conn.commit()
+        finally:
+            conn.close()
+        hits, _ = search_index.search(fixture_db, "house", limit=10)
+        assert hits == before
+    assert rebuilds == []
+
+
+def test_raw_write_to_an_indexed_table_still_reingests(
+    fixture_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] a raw UPDATE renames a track [then] the next search finds the new title, [else stop]."""
+    search_index.ensure_index(fixture_db)
+    rebuilds = _count_rebuilds(monkeypatch)
+    conn = state_db.open_rw(fixture_db)
+    try:
+        conn.execute("UPDATE tracks SET title = 'Quasar' WHERE stable_id = 's1'")
+        conn.commit()
+    finally:
+        conn.close()
+    hits, _ = search_index.search(fixture_db, "quasar", limit=10)
+    assert [sid for sid, _ in hits] == ["s1"]
+    assert rebuilds == [fixture_db]
 
 
 def test_index_stored_separately_from_state_db(fixture_db: Path) -> None:

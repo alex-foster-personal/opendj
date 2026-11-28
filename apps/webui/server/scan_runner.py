@@ -3,6 +3,12 @@
 Supersedes: the ScanRunner class bodies in audio_quality_scan.py and
 grid_quality_scan.py (issue #7646). Domain modules keep a thin adapter
 named ScanRunner so routes, tests, and grid_audio_fit_scan stay put.
+
+A runner built with the app's boot grace holds a BACKGROUND scan
+(``start_work``) until the launch's library index is served (PERF round 13:
+the page POSTs both library scans 8 s after launch, and in the installed
+app they used 17 s of CPU inside a 31 s index build). A blocking scan
+(``run_work``, the CLI) runs at once. A scan stopped while held never runs.
 """
 
 from __future__ import annotations
@@ -13,6 +19,8 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any, Generic, Literal, TypeVar, cast
+
+from apps.webui.server import boot_grace
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +37,9 @@ class ScanRunner(Generic[TResult]):
         extra_status: Callable[[bool, threading.Event, Any], dict[str, Any]] | None = None,
         on_result: Callable[[TResult], None] | None = None,
         shutdown_join_s: float = 5.0,
+        grace: boot_grace.BootGrace = boot_grace.NO_GRACE,
     ) -> None:
+        self._grace = grace
         self._thread_name = thread_name
         self._label = label
         self._on_busy = on_busy
@@ -53,7 +63,7 @@ class ScanRunner(Generic[TResult]):
             self._stop = threading.Event()
             return True
 
-    def _run(self, work: Callable[[threading.Event], TResult]) -> None:
+    def _run(self, work: Callable[[threading.Event], TResult | None]) -> None:
         stop = self._stop
         result: TResult | None = None
         error: str | None = None
@@ -87,9 +97,15 @@ class ScanRunner(Generic[TResult]):
         extra: Any = None,
     ) -> dict[str, Any]:
         if self._claim(extra):
+            grace = self._grace
+
+            def held(stop: threading.Event) -> TResult | None:
+                grace.wait(stop)
+                return None if stop.is_set() else work(stop)
+
             thread = threading.Thread(
                 target=self._run,
-                args=(work,),
+                args=(held,),
                 name=self._thread_name,
                 daemon=True,
             )

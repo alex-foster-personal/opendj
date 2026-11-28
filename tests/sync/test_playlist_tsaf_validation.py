@@ -1,6 +1,6 @@
 """Tests for TSAF PLAYLIST_TYPE_LEAF startup validation (F3-3, SYNC-02).
 
-See `(private path)` finding F3-3: the
+See `private-path-redacted` finding F3-3: the
 ``PLAYLIST_TYPE_LEAF = 0x01`` byte in :mod:`apps.sync.playlist_tsaf` is a
 best-guess that must be validated against a live djay/Rekordbox DB before
 any live apply. These tests cover the four paths of

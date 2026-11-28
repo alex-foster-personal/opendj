@@ -1,0 +1,278 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "dj-tech-djm-101",
+ "units": "mm",
+ "measured": true,
+ "panel": {
+  "w": 140.0,
+  "d": 210.0
+ },
+ "trace": {
+  "source": "DJM-101 multilingual user manual DJDJM101.pdf page 5 English FUNCTIONS top-panel line drawing (plate clip rendered at 300 dpi, 474 x 709 px)",
+  "source_pdf_sha256": "5c3159ccccd5fb41a2c9f7ee6f5c3f936d1b339646ed7ac959e089f055c09485",
+  "source_image_sha256": "d15af0265a4225542d8f38a065ad37f54a52c74909cf7e6ae013f49f7a5da3f8",
+  "image_px": [
+   474,
+   709
+  ],
+  "panel_px": {
+   "x0": 0,
+   "x1": 473,
+   "y0": 0,
+   "y1": 708
+  },
+  "mm_per_px": {
+   "x": 0.29536,
+   "y": 0.29619
+  },
+  "method": "Vector bounding boxes. Knob: outer ring circle. PFL button: cap outline. Meter switch: housing. Channel fader: tick-scale width by slot length. Crossfader: slot length by cap height.",
+  "repeat_spread_mm": 0.9,
+  "repeat_controls": [
+   "ch1-ch-cue",
+   "ch1-eq-mid",
+   "ch1-trim",
+   "ch2-ch-cue",
+   "ch2-eq-high",
+   "ch2-eq-low",
+   "master",
+   "meter-select",
+   "phones-level"
+  ],
+  "repeat_pass": [
+   "ch1-ch-cue",
+   "ch1-eq-mid",
+   "ch1-trim",
+   "ch2-ch-cue",
+   "ch2-eq-high",
+   "ch2-eq-low",
+   "master",
+   "meter-select",
+   "phones-level"
+  ],
+  "issue": "#10902",
+  "date": "Tue 24 Nov 2026"
+ },
+ "controls": [
+  {
+   "id": "ch1-trim",
+   "px": [
+    150,
+    37,
+    210,
+    98
+   ],
+   "x": 44.3,
+   "y": 11.0,
+   "w": 18.0,
+   "h": 18.4
+  },
+  {
+   "id": "ch1-eq-high",
+   "px": [
+    37,
+    37,
+    98,
+    98
+   ],
+   "x": 10.9,
+   "y": 11.0,
+   "w": 18.3,
+   "h": 18.4
+  },
+  {
+   "id": "ch1-eq-mid",
+   "px": [
+    37,
+    138,
+    98,
+    199
+   ],
+   "x": 10.9,
+   "y": 40.9,
+   "w": 18.3,
+   "h": 18.4
+  },
+  {
+   "id": "ch1-eq-low",
+   "px": [
+    37,
+    240,
+    98,
+    300
+   ],
+   "x": 10.9,
+   "y": 71.1,
+   "w": 18.3,
+   "h": 18.1
+  },
+  {
+   "id": "ch1-ch-cue",
+   "px": [
+    160,
+    248,
+    211,
+    292
+   ],
+   "x": 47.3,
+   "y": 73.5,
+   "w": 15.4,
+   "h": 13.3
+  },
+  {
+   "id": "ch1-fader",
+   "px": [
+    27,
+    375,
+    108,
+    570
+   ],
+   "x": 8.0,
+   "y": 111.1,
+   "w": 24.2,
+   "h": 58.1
+  },
+  {
+   "id": "ch2-trim",
+   "px": [
+    262,
+    37,
+    323,
+    98
+   ],
+   "x": 77.4,
+   "y": 11.0,
+   "w": 18.3,
+   "h": 18.4
+  },
+  {
+   "id": "ch2-eq-high",
+   "px": [
+    375,
+    37,
+    435,
+    98
+   ],
+   "x": 110.8,
+   "y": 11.0,
+   "w": 18.0,
+   "h": 18.4
+  },
+  {
+   "id": "ch2-eq-mid",
+   "px": [
+    375,
+    138,
+    435,
+    199
+   ],
+   "x": 110.8,
+   "y": 40.9,
+   "w": 18.0,
+   "h": 18.4
+  },
+  {
+   "id": "ch2-eq-low",
+   "px": [
+    375,
+    240,
+    435,
+    300
+   ],
+   "x": 110.8,
+   "y": 71.1,
+   "w": 18.0,
+   "h": 18.1
+  },
+  {
+   "id": "ch2-ch-cue",
+   "px": [
+    261,
+    248,
+    313,
+    292
+   ],
+   "x": 77.1,
+   "y": 73.5,
+   "w": 15.7,
+   "h": 13.3
+  },
+  {
+   "id": "ch2-fader",
+   "px": [
+    364,
+    375,
+    446,
+    570
+   ],
+   "x": 107.5,
+   "y": 111.1,
+   "w": 24.5,
+   "h": 58.1
+  },
+  {
+   "id": "crossfader",
+   "px": [
+    138,
+    607,
+    334,
+    675
+   ],
+   "x": 40.8,
+   "y": 179.8,
+   "w": 58.2,
+   "h": 20.4
+  },
+  {
+   "id": "master",
+   "px": [
+    144,
+    154,
+    172,
+    183
+   ],
+   "x": 42.5,
+   "y": 45.6,
+   "w": 8.6,
+   "h": 8.9
+  },
+  {
+   "id": "phones-mix",
+   "px": [
+    222,
+    154,
+    251,
+    183
+   ],
+   "x": 65.6,
+   "y": 45.6,
+   "w": 8.9,
+   "h": 8.9
+  },
+  {
+   "id": "phones-level",
+   "px": [
+    300,
+    154,
+    329,
+    183
+   ],
+   "x": 88.6,
+   "y": 45.6,
+   "w": 8.9,
+   "h": 8.9
+  },
+  {
+   "id": "meter-select",
+   "px": [
+    213,
+    313,
+    259,
+    342
+   ],
+   "x": 62.9,
+   "y": 92.7,
+   "w": 13.9,
+   "h": 8.9
+  }
+ ]
+}

@@ -80,10 +80,11 @@ from apps.analysis_beatgrid.version import LANE, PRODUCER, PRODUCER_VERSION
 from ..lanes import LaneResult, own_backend
 from ..record import AnalysisRecord
 from . import own_beatgrid_input, register
+from .analysis_prefs import read_analysis_prefs
 from .base import BackendNotAvailable, TrackUnreadable, TrackVanished
 from .genre_hint import library_genre
 from .grid_fit_setting import grid_fit_mode
-from .range_hint import track_bpm_range
+from .range_hint import producer_bpm_range
 
 log = logging.getLogger("apps.analysis.backends.own_beatgrid")
 
@@ -507,7 +508,9 @@ class OwnBeatgridBackfillBackend:
             ) from exc
         device = os.environ.get(DEVICE_ENV, "").strip() or DEFAULT_DEVICE
         # Before the runner, so a bad setting fails before a model run is spent.
-        grid_fit = grid_fit_mode()
+        # The Settings > Analysis prefs are read once per job (#10256).
+        prefs = read_analysis_prefs()
+        grid_fit = grid_fit_mode(prefs=prefs)
         # Fingerprint BEFORE the runner, because the record must name the
         # bytes the beats were derived FROM. Taken afterwards it names
         # whatever is on disk when the runner happens to finish, which for a
@@ -550,7 +553,7 @@ class OwnBeatgridBackfillBackend:
                 decode_fingerprint=decode_fingerprint,
                 grid_fit=grid_fit,
                 genre=library_genre(stable_id),
-                bpm_range=track_bpm_range(stable_id),
+                bpm_range=producer_bpm_range(stable_id, prefs),
             )
         except TrackUnreadable:
             # `record_from_payload` raises this specifically for a

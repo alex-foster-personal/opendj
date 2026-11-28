@@ -7,7 +7,7 @@
 safe to apply; any ``error`` means it must not be.
 
 Authority: the synced ``sync_policies`` table is the single policy authority
-(pending decision D4b, recorded in ``(private path)``);
+(pending decision D4b, recorded in ``private-path-redacted``);
 ``apps/cloud/policy.py`` machine-class defaults are seed input only and are
 not read here.
 

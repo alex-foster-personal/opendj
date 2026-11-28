@@ -338,6 +338,8 @@ def compute_argv(
             if refusal is not None:
                 raise StemsJobPayloadError(refusal)
             argv = worker_launch.script_argv(LOCAL_WORKER_SCRIPT)
+            if os.name == "posix":
+                argv = ["nice", "-n", "10", *argv]
         else:
             transport = resolve_transport()
             argv = [

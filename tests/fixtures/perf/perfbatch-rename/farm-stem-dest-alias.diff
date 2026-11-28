@@ -20,7 +20,7 @@ index fd387cb3b..2ae3c8cd2 100644
 +# artifact path; "asset-store" is the legacy direct-scp destination (the
 +# scripts/b2store.py host, MDT_B2STORE_SSH_HOST), kept because R2 is not
 +# enabled on the Cloudflare account yet.
- # "local" writes straight into (private path)/<stable_id>/, which is what the
+ # "local" writes straight into private-path-redacted/<stable_id>/, which is what the
  # webui mute/solo path reads -- so a farmed bundle is auditionable in the app
  # immediately. It is the ONLY dest that leaves bytes on this Mac on purpose, so
  # it is for showcase sets, never for a full-library run.

@@ -8,6 +8,6 @@ suites:
       - agents--transcript-index/**
     pytest:
       - tests/transcript_index
-      - (private path)
+      - private-path-redacted
     node:
-      - (private path)
+      - private-path-redacted

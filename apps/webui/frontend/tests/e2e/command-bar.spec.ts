@@ -77,10 +77,14 @@ test('Right then Enter loads the highlighted track onto deck 2', async ({ page }
 	await openGigWithAllTracks(page);
 	expect(await deckStableId(page, 2)).toBeNull();
 	await openCmdkBar(page);
-	// cmdk.v2.actions lists commands first; move the highlight onto a track row.
-	await page.keyboard.press('ArrowDown');
+	// cmdk.v2.actions lists commands above the open playlist (COMMANDS_ON_OPEN of them at most,
+	// and how many exist with nothing typed changes as commands are added): step the highlight
+	// down past each command row until it sits on a track row.
 	const highlighted = page.locator('[data-testid="command-bar-row"][aria-selected="true"]');
-	await expect(highlighted).toBeVisible();
+	await expect(async () => {
+		if ((await highlighted.count()) === 0) await page.keyboard.press('ArrowDown');
+		await expect(highlighted).toHaveCount(1, { timeout: 250 });
+	}).toPass({ timeout: 10_000 });
 	const stableId = await highlighted.getAttribute('data-stable-id');
 	expect(stableId).not.toBeNull();
 	await expect(page.getByTestId('command-bar-deck-1')).toHaveAttribute('aria-pressed', 'true');

@@ -1,6 +1,6 @@
 """Shared fixtures for the ship-dmg --build-on contract tests.
 
-Extracted from (private path) when that module
+Extracted from private-path-redacted when that module
 crossed the 600-line review limit. The two test modules that import this one
 (test_ship_dmg_build_on.py, test_ship_dmg_build_host_probe.py) drive the same
 shipped script through the same fake ssh, so the fakes belong in one place
@@ -19,7 +19,7 @@ from pathlib import Path
 from tests.platform_capabilities import posix_bash_or_skip
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "(private path)"
+SCRIPT = REPO / "private-path-redacted"
 
 
 def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

@@ -1,0 +1,31 @@
+/*
+ * #16454 (LINK-96): the shell owns the macOS traffic-light inset, so every top
+ * bar reserves the same room and no page pads for it on its own.
+ *
+ * The packaged macOS app hides the native title bar (Electron
+ * `titleBarStyle: 'hidden'`, `trafficLightPosition: { x: 12, y: 8 }` in
+ * apps/desktop/electron/src/main.ts) and its preload marks
+ * `html[data-titlebar='overlay']`. A route's top bar opts in with
+ * `data-app-topbar`; the bar then starts after the three window buttons and is
+ * the window's drag region, while every control inside it stays clickable.
+ * Imported once, by the root layout.
+ */
+:root {
+	--titlebar-inset-left: 0px;
+}
+
+html[data-titlebar='overlay'] {
+	/* 12px offset + three 14px buttons with their 6px gaps (54px) + 12px clearance. */
+	--titlebar-inset-left: 78px;
+}
+
+html[data-titlebar='overlay'] [data-app-topbar] {
+	padding-left: var(--titlebar-inset-left);
+	-webkit-app-region: drag;
+}
+
+/* Global on purpose: a control rendered by a child component inside the drag
+   region would otherwise read clicks as window drags. */
+html[data-titlebar='overlay'] [data-app-topbar] :is(button, a, input, select, textarea, summary, details, [role='button'], [role='slider']) {
+	-webkit-app-region: no-drag;
+}

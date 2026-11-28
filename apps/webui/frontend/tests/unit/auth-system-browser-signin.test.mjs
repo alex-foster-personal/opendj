@@ -158,3 +158,77 @@ test('desktop poll timeout clears timers without another refresh', async () => {
 	await timers.fireInterval();
 	assert.equal(harness.refreshCalls.length, 0);
 });
+
+// requirement PLATFORM-14965b (issue #14907): the desktop poll claims the session the system browser finished
+
+test('desktop poll after a successful callback resolves success within two ticks by claiming', async () => {
+	/** [if] the desktop poll runs after a successful callback [then] the flow resolves success within 2 poll ticks, [else stop]. */
+	const mod = await loadTypeScriptModule('src/lib/auth/system-browser-signin.ts');
+	const timers = makeTimerHarness();
+	const harness = makeDeps({ timers });
+	const answers = ['pending', 'claimed'];
+	const claims = [];
+	harness.deps.claim = async () => {
+		const answer = answers[claims.length] ?? 'claimed';
+		claims.push(answer);
+		if (answer === 'claimed') harness.setUser(SIGNED_IN_USER);
+		return answer;
+	};
+	const session = mod.startDesktopShellSignInPoll(harness.deps);
+	let result = null;
+	void session.done.then((value) => (result = value));
+	await timers.fireInterval();
+	await Promise.resolve();
+	assert.equal(result, null, 'one tick before the cookie lands must not report success');
+	await timers.fireInterval();
+	assert.equal(await session.done, 'success');
+	assert.deepEqual(claims, ['pending', 'claimed']);
+	assert.ok(harness.refreshCalls.length >= 1, 'the user is re-read once the cookie has landed');
+	assert.equal(timers.intervals.length, 0);
+	assert.equal(timers.timeouts.length, 0);
+});
+
+test('desktop poll stops at once when the claim is refused', async () => {
+	/** [if] the claim is refused (replayed, expired or unknown) [then] the poll ends failed and stops polling, [else stop]. */
+	const mod = await loadTypeScriptModule('src/lib/auth/system-browser-signin.ts');
+	const timers = makeTimerHarness();
+	const harness = makeDeps({ timers });
+	harness.deps.claim = async () => 'refused';
+	const session = mod.startDesktopShellSignInPoll(harness.deps);
+	await timers.fireInterval();
+	assert.equal(await session.done, 'failed');
+	assert.equal(timers.intervals.length, 0);
+	assert.equal(timers.timeouts.length, 0);
+	assert.equal(harness.refreshCalls.length, 0);
+});
+
+test('claimLogin posts state and secret in the body and maps each answer', async () => {
+	/** [if] the claim answers 200, 202, 404/409/410 or 5xx [then] claimLogin says claimed, pending, refused, pending, [else stop]. */
+	const auth = await loadTypeScriptModule('src/lib/auth.svelte.ts');
+	const originalFetch = globalThis.fetch;
+	const seen = [];
+	try {
+		for (const [status, expected] of [
+			[200, 'claimed'],
+			[202, 'pending'],
+			[404, 'refused'],
+			[409, 'refused'],
+			[410, 'refused'],
+			[503, 'pending']
+		]) {
+			globalThis.fetch = async (url, init) => {
+				seen.push({ url: String(url), init });
+				return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
+			};
+			assert.equal(await auth.claimLogin('st-1', 'secret-1'), expected, `HTTP ${status}`);
+		}
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+	for (const { url, init } of seen) {
+		assert.match(url, /\/api\/v1\/auth\/claim$/);
+		assert.equal(init.method, 'POST');
+		assert.deepEqual(JSON.parse(init.body), { state: 'st-1', claim_secret: 'secret-1' });
+		assert.doesNotMatch(url, /secret-1/, 'the claim secret must never ride in a URL');
+	}
+});

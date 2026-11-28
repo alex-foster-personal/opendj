@@ -15,6 +15,9 @@ import {
 import type { DeckState, LoopState } from '$lib/rb/deck-state-types';
 import type { AnlzBeat } from '$lib/rb/anlz-types';
 
+// The SLIP holds (#9970) are read beside the roll; re-exported so the dispatcher takes no new module edge.
+export { deckSlipHoldQueryFields, slipRustRefusal } from '$lib/rb/deck-slip-hold';
+
 const _rollStates: Record<DeckId, RollState | null> = { 1: null, 2: null, 3: null, 4: null };
 
 export interface DeckRollPort {

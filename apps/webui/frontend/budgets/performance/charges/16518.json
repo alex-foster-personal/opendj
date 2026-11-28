@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 529954,
+  "measured_with_pr": 530454,
+  "sha": "8a9cbd2b80",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16518 adds the 'New playlist from selection' item and its handler to the track menu that the performance surface also loads; CI measured +500 B gzip (run on head 8a9cbd2b80, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

@@ -37,7 +37,7 @@ octave policy multiplies the least-squares fit to reach the published BPM, and
 the segment means are fits of the same intervals at the raw level. Publishing
 `bpm: 140` beside per-beat BPMs near 70, or a tempo marker reading 70 -> 72
 under a 140 grid, would make the payload disagree with itself in exactly the
-way `(private path)` section 3 forbids ("the deck's public BPM
+way `private-path-redacted` section 3 forbids ("the deck's public BPM
 must agree with the beat intervals it plays against"). So `octave_multiple`
 scales the per-beat BPM and both sides of every marker.
 
@@ -58,6 +58,7 @@ from apps.analysis_beatgrid.bar_phase import BAR_BEATS, lock_bar_phase
 from apps.analysis_beatgrid.bpm import REASON_GENRE_FAMILY, estimate_bpm
 from apps.analysis_beatgrid.const_regions import fit_const_regions
 from apps.analysis_beatgrid.flags import evaluate_pulse
+from apps.analysis_beatgrid.meter import estimate_beats_per_bar
 from apps.analysis_beatgrid.grid_fit import (
     GRID_FIT_CONST_REGIONS,
     GRID_FIT_LINE,
@@ -222,6 +223,19 @@ def _pulse_and_phase(
     return _PulseCheck(beats=beats, tempo=tempo, phase=phase)
 
 
+def _meter_block(result: Mapping[str, Any], beats: Sequence[float]) -> dict[str, Any]:
+    """Meter estimate for the lane record, beside the served beat list."""
+    downbeats = [float(t) for t in result.get("downbeats") or []]
+    meter = estimate_beats_per_bar(beats, downbeats)
+    block: dict[str, Any] = {
+        "beats_per_bar": meter.beats_per_bar,
+        "beats_per_bar_status": meter.beats_per_bar_status,
+    }
+    if meter.compound_meter_note is not None:
+        block["compound_meter_note"] = meter.compound_meter_note
+    return block
+
+
 def _stamp_activations(result: Mapping[str, Any], payload: dict[str, Any]) -> None:
     """Copy the retained-logits pointer onto an ok payload without stat()ing paths."""
     activations_npz = result.get("activations_npz")
@@ -301,6 +315,7 @@ def build_beatgrid_lane(
             {"t": round(t, 5), "n": n, "bpm": bpm}
             for t, n, bpm in zip(beats, phase.beat_numbers, per_beat_bpm, strict=True)
         ],
+        **_meter_block(result, beats),
         "bpm": round(tempo.bpm, 2),
         "bpm_confidence": tempo.confidence,
         "octave_reason": tempo.octave_reason,
@@ -443,7 +458,7 @@ def _build_line_lane(
     # toward 112 BPM; the policy now keeps the model's own level in that
     # case, so the multiple is 1 unless the model's level is outside
     # [70, 180] or a genre tempo family picked another octave
-    # (`(private path)`, `tf_fold_policy`).
+    # (`private-path-redacted`, `tf_fold_policy`).
     # `const_regions` still chooses the line from the longest steady region.
     multiple = tempo.octave_multiple
     if mode == GRID_FIT_CONST_REGIONS:
@@ -467,6 +482,7 @@ def _build_line_lane(
             {"t": round(t, 5), "n": n, "bpm": line_bpm[owner]}
             for t, n, owner in zip(fit.beats, fit.beat_numbers, fit.beat_lines, strict=True)
         ],
+        **_meter_block(result, beats),
         "bpm": round(tempo.bpm, 2) if multi else line_bpm[0],
         "bpm_confidence": confidence,
         "octave_reason": tempo.octave_reason,

@@ -196,7 +196,7 @@ def stemless_profiles(s5_rows: list[dict[str, Any]]) -> dict[str, str]:
                 "stemmed_mp3": (
                     f"S5 in the same capture reports {reason}, so this timed a track "
                     "without a stem bundle, not the stemmed_mp3 population "
-                    "((private path))"
+                    "(private-path-redacted)"
                 )
             }
     return {}
@@ -527,7 +527,7 @@ def run_nightly(
     git_sha: str,
     probe: ProbeFn,
     now: dt.datetime | None = None,
-    repository: str = "private_owner/music-dj-tools",
+    repository: str = "maintainer/music-dj-tools",
     file_issue: bool = True,
 ) -> NightlyOutcome:
     now = now or dt.datetime.now(dt.UTC)

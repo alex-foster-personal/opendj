@@ -13,6 +13,7 @@ const MIRROR_FIELDS = [
 	'target',
 	'effect',
 	'beats',
+	'triplet',
 	'beat_ms',
 	'timing',
 	'level',

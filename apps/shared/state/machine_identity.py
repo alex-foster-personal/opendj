@@ -4,7 +4,7 @@
 file at ``<data-dir>/machine-id`` (mode 0600), NOT in the state DB. That
 split is the whole point: a DB restored from Litestream onto a different
 machine must not inherit the old machine's identity and start impersonating
-it in ``hub_changelog`` ((private path), section 1).
+it in ``hub_changelog`` (private-path-redacted, section 1).
 
 Nothing here guesses. An unknown platform, an unwritable data dir, a
 corrupt id file or an ambiguous ``MDT_IS_HUB`` value all raise

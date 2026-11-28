@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
 	await spendBootLanding(page);
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto(APP_SHELL_ROUTE);
-	await expect(page.getByTestId('header-status-strip')).toBeVisible();
+	await expect(page.getByTestId('library-topbar')).toBeVisible();
 	await page.mouse.move(AWAY.x, AWAY.y);
 });
 

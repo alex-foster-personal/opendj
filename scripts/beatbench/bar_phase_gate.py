@@ -1,8 +1,8 @@
 """Write the BEATMAP-01 bar-phase gate artifact from the committed round-1 raw arm.
 
-Converts every subset90 row of `(private path)`
+Converts every subset90 row of `private-path-redacted`
 with the served lane builder (`lane_payload.build_beatgrid_lane`, raw mode) and
-records what `(private path)` checks: the ok
+records what `private-path-redacted` checks: the ok
 count and failure buckets, and the served bar-1 agreement with rekordbox on
 the fixed-tempo ok rows. Round 3 wrote the same shape by hand; this is the
 generator, so a later round re-derives the numbers instead of re-typing them.
@@ -12,7 +12,7 @@ measured value may replace a higher floor is a review decision the PR makes
 in words; this script only measures.
 
 Usage:
-  python -m scripts.beatbench.bar_phase_gate --out (private path)
+  python -m scripts.beatbench.bar_phase_gate --out private-path-redacted
 """
 
 from __future__ import annotations

@@ -94,6 +94,15 @@ describe('track-table Rating funnel', () => {
 		);
 		assert.equal(filters.columnFiltersActiveCount(withFilters({ genre, rating })), 2);
 	});
+
+	it('treats POPM 255 as five stars for the minimum-rating funnel (issue #2572)', () => {
+		const rows = [...ROWS, { stable_id: 'popm-5', genre: 'House', rating: 255 }];
+		const rating = filters.ratingFilterFor(filters.EMPTY_RATING_FILTER, 5);
+		assert.deepEqual(ids(filters.applyTrackTableColumnFilters(rows, withFilters({ rating }))), [
+			'house-lower-5',
+			'popm-5'
+		]);
+	});
 });
 
 describe('Genre and Rating funnels per pane', () => {

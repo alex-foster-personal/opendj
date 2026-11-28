@@ -11,8 +11,11 @@
 import type {
 	DjOutputFallback,
 	DjOutputProfile,
-	DjOutputResolution
+	DjOutputResolution,
+	PerformanceRoutingMode,
+	ResolvedPerformanceRouting
 } from '$lib/rb/audio-output-topology';
+import type { PerformanceAudioOutputMode } from '$lib/rb/mixer-types';
 
 export { djioFallbackTitle } from '$lib/rb/audio-output-topology';
 
@@ -23,6 +26,10 @@ export interface AudioOutputStatus {
 	requested_profile: DjOutputProfile | null;
 	active_profile: DjOutputProfile | null;
 	fallback: DjOutputFallback | null;
+	audio_output_mode: PerformanceAudioOutputMode;
+	routing_mode: PerformanceRoutingMode;
+	external_mixer_wired: boolean;
+	deck_pairs: Record<string, [number, number]> | null;
 }
 
 /** Long enough to read the fix; the inline notice in I/O stays for the session. */
@@ -35,7 +42,11 @@ const DJIO_FALLBACK_TOAST_GROUP = 'djio-stereo-fallback';
 export const audioOutputStatus: AudioOutputStatus = $state({
 	requested_profile: null,
 	active_profile: null,
-	fallback: null
+	fallback: null,
+	audio_output_mode: 'internal',
+	routing_mode: 'internal',
+	external_mixer_wired: false,
+	deck_pairs: null
 });
 
 export function publishDjOutputResolution(
@@ -50,10 +61,26 @@ export function publishDjOutputResolution(
 	}
 }
 
+export function publishPerformanceAudioRouting(
+	resolution: ResolvedPerformanceRouting & {
+		audio_output_mode: PerformanceAudioOutputMode;
+		deck_pairs: Record<string, [number, number]> | null;
+	}
+): void {
+	audioOutputStatus.audio_output_mode = resolution.audio_output_mode;
+	audioOutputStatus.routing_mode = resolution.routing_mode;
+	audioOutputStatus.external_mixer_wired = resolution.external_mixer_wired;
+	audioOutputStatus.deck_pairs = resolution.deck_pairs;
+}
+
 export function clearDjOutputResolution(): void {
 	audioOutputStatus.requested_profile = null;
 	audioOutputStatus.active_profile = null;
 	audioOutputStatus.fallback = null;
+	audioOutputStatus.audio_output_mode = 'internal';
+	audioOutputStatus.routing_mode = 'internal';
+	audioOutputStatus.external_mixer_wired = false;
+	audioOutputStatus.deck_pairs = null;
 }
 
 /** Plain snapshot for the agent ui-mirror (AGENT-NATIVE parity with the I/O notice). */
@@ -62,6 +89,10 @@ export function outputTopologyMirror(): AudioOutputStatus {
 	return {
 		requested_profile: audioOutputStatus.requested_profile,
 		active_profile: audioOutputStatus.active_profile,
-		fallback: fallback === null ? null : { ...fallback }
+		fallback: fallback === null ? null : { ...fallback },
+		audio_output_mode: audioOutputStatus.audio_output_mode,
+		routing_mode: audioOutputStatus.routing_mode,
+		external_mixer_wired: audioOutputStatus.external_mixer_wired,
+		deck_pairs: audioOutputStatus.deck_pairs === null ? null : { ...audioOutputStatus.deck_pairs }
 	};
 }

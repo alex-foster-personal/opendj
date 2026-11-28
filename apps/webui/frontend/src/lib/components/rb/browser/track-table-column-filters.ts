@@ -6,6 +6,7 @@
  * Empty / inactive constraint returns the input array unchanged (same reference).
  */
 
+import { normalizeRating } from '$lib/rating';
 import { canonicalCamelotKey } from '$lib/rb/key-notation';
 import type { BrowserRow } from './pane-contract.svelte';
 
@@ -265,7 +266,7 @@ function rowMatchesRating(
 	rating: TrackTableColumnFilters['rating']
 ): boolean {
 	if (!ratingFilterActive(rating)) return true;
-	const stars = row.rating ?? 0;
+	const stars = normalizeRating(row.rating) ?? 0;
 	return stars >= rating.minStars;
 }
 

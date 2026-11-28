@@ -15,10 +15,18 @@ from apps.autodj.http import build_service
 from apps.autodj.pair_memory import PairTransition, get_pair_transition, record_played
 from apps.autodj.plan import parse_plan
 from apps.autodj.profile import trim_db_of_knob, trim_knob
-from apps.autodj.propose import propose_transition
+from apps.autodj.propose import in_window_starts, propose_transition
 from apps.transition_score import live as live_module
 from apps.transition_score.contract import SCORER_VERSION, Candidate, Measured
-from apps.transition_score.live import PREPARE_N, LiveRequest, PlanCache, PrepareKey, plan_live, prepare_live
+from apps.transition_score.live import (
+    CACHE_PAIRS,
+    PREPARE_N,
+    LiveRequest,
+    PlanCache,
+    PrepareKey,
+    plan_live,
+    prepare_live,
+)
 from apps.transition_score.tryer import TryError
 from apps.shared.state import db as state_db
 from apps.shared.state import schema as state_schema
@@ -117,6 +125,17 @@ def _prepared(monkeypatch: pytest.MonkeyPatch, score: Any = None, mirror: Any = 
     return cache, rendered
 
 
+def _seed_ready(key: PrepareKey, profiles: Any, candidates: list[Candidate]) -> PlanCache:
+    """Build a ready cache generation without bypassing the cache's ownership lifecycle."""
+    cache = PlanCache()
+    assert cache.begin(key)
+    owner = cache.claim(key, profiles)
+    assert owner is not None
+    cache.publish(key, candidates, 1.0, token=owner)
+    cache.finish(key, "ready", token=owner)
+    return cache
+
+
 def _fail_on_render(monkeypatch: pytest.MonkeyPatch) -> None:
     def render(*_args: Any, **_kwargs: Any) -> tuple[Candidate, ...]:
         raise AssertionError("a press must never render")
@@ -172,8 +191,14 @@ def test_prepare_publishes_each_window_and_a_second_claim_is_refused(monkeypatch
     monkeypatch.setattr(live_module, "try_plans", fake)
     prepare_live(_request(), key, mirror=_mirror, source=_Source(), cache=cache)
     assert seen[0] == 0 and seen[-1] > 0, "each window is published before the next renders"
+    entry = cache.get(key)
+    assert entry is not None and entry.state == "ready"
     cache.finish(key, "failed", "control")
-    assert cache.begin(key), "a failed prepare may run again"
+    assert cache.get(key).state == "ready", "a tokenless completion cannot fail a worker-owned generation"
+    assert not cache.begin(key)
+    assert cache.begin(PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=16.0)), (
+        "a failed route reservation may run again"
+    )
 
 
 @pytest.mark.requirement("AGENT-52")
@@ -302,6 +327,7 @@ def test_around_here_leaves_from_the_phrase_start_nearest_the_click(monkeypatch:
 
 
 @pytest.mark.requirement("AGENT-50")
+@pytest.mark.requirement("AGENT-15026")
 def test_a_click_inside_the_lead_is_refused_not_moved_later(monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] the nearest phrase start is inside the lead [then] no order and the reason says so, [else stop]."""
     _fail_on_render(monkeypatch)
@@ -442,6 +468,212 @@ def test_a_changed_transition_in_cue_invalidates_the_prepared_pair(monkeypatch: 
     source.tracks[IN.stable_id] = replace(IN, transition_in_bar=33)
     answer = plan_live(_request(), mirror=_mirror, source=source, cache=cache)
     assert answer.order is not None and not answer.scored
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    assert cache.get(key) is None and cache.begin(key)
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_a_profile_change_replaces_a_ready_generation_and_equal_profile_reuses_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] either heard profile changes [then] prepare replaces the cache, [else stop]."""
+    cache, rendered = _prepared(monkeypatch)
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    entry = cache.get(key)
+    assert entry is not None and entry.profiles is not None
+    first_profiles = entry.profiles
+
+    source = _Source()
+    source.tracks[IN.stable_id] = replace(IN, notes=("re-analysis",))
+    before = len(rendered)
+    prepare_live(_request(), key, mirror=_mirror, source=source, cache=cache)
+    entry = cache.get(key)
+    assert entry is not None and entry.state == "ready" and entry.profiles != first_profiles
+    assert len(rendered) > before
+
+    before = len(rendered)
+    source.tracks[IN.stable_id] = replace(source.tracks[IN.stable_id])
+    prepare_live(_request(), key, mirror=_mirror, source=source, cache=cache)
+    assert len(rendered) == before
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_a_stale_press_invalidates_then_route_prepare_reaches_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a press detects edits [then] route prepare rebuilds the generation, [else stop]."""
+    cache, _rendered = _prepared(monkeypatch)
+    source = _Source()
+    source.tracks[OUT.stable_id] = replace(OUT, grid_change_bars=(64,))
+    _fail_on_render(monkeypatch)
+    answer = plan_live(_request(), mirror=_mirror, source=source, cache=cache)
+    assert answer.order is not None and not answer.scored
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    assert cache.begin(key)
+    rendered = _patch_renders(monkeypatch)
+    prepare_live(_request(), key, mirror=_mirror, source=source, cache=cache)
+    entry = cache.get(key)
+    assert entry is not None and entry.state == "ready" and rendered
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_both_heard_profile_grid_and_analysis_changes_miss_without_render(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] either heard profile changes [then] the press rejects old scores, [else stop]."""
+    changes = (
+        (OUT.stable_id, replace(OUT, grid_change_bars=(64,))),
+        (IN.stable_id, replace(IN, grid_change_bars=(33,))),
+        (OUT.stable_id, replace(OUT, sections=(replace(OUT.sections[0], energy=0.11),))),
+        (IN.stable_id, replace(IN, notes=("re-analysis",))),
+    )
+    for stable_id, changed in changes:
+        cache, _rendered = _prepared(monkeypatch)
+        source = _Source()
+        source.tracks[stable_id] = changed
+        _fail_on_render(monkeypatch)
+        answer = plan_live(_request(), mirror=_mirror, source=source, cache=cache)
+        assert answer.order is not None and not answer.scored
+
+
+@pytest.mark.requirement("TSCORE-16675")
+@pytest.mark.parametrize("old_bar,new_bar", [(17, 33), (17, None), (None, 33)])
+def test_incoming_cue_addition_movement_and_removal_invalidate(
+    monkeypatch: pytest.MonkeyPatch, old_bar: int | None, new_bar: int | None
+) -> None:
+    """[if] the incoming cue changes [then] the press drops old scores, [else stop]."""
+    source = _Source()
+    source.tracks[IN.stable_id] = replace(IN, transition_in_bar=old_bar)
+    _patch_renders(monkeypatch)
+    cache = PlanCache()
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    assert cache.begin(key)
+    prepare_live(_request(), key, mirror=_mirror, source=source, cache=cache)
+    source.tracks[IN.stable_id] = replace(IN, transition_in_bar=new_bar)
+    _fail_on_render(monkeypatch)
+    answer = plan_live(_request(), mirror=_mirror, source=source, cache=cache)
+    assert answer.order is not None and not answer.scored
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_cache_replacement_revokes_stale_workers_and_bounds_lru() -> None:
+    """[if] a generation is replaced or evicted [then] old workers cannot mutate it, [else stop]."""
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    cache = PlanCache()
+    assert cache.begin(key)
+    first = cache.reserve(key)
+    assert first is not None
+    assert cache.claim(key, (OUT, IN), first) is first
+    replacement = cache.claim(key, (replace(OUT, notes=("new",)), IN))
+    assert replacement is not None and replacement is not first
+    cache.publish(key, [], 9.0, token=first)
+    cache.finish(key, "failed", "stale worker", token=first)
+    entry = cache.get(key)
+    assert entry is not None and entry.owner is replacement and entry.state == "warming" and entry.reason == ""
+    cache.finish(key, "ready", token=replacement)
+    cache.finish(key, "failed", "stale token after finish", token=first)
+    assert cache.get(key).state == "ready"
+    assert cache.claim(key, (replace(OUT, notes=("new",)), IN)) is None
+
+    keys = [PrepareKey(f"out-{index}", "trk-in", 1, 2, "smooth") for index in range(CACHE_PAIRS + 1)]
+    tokens = [cache.reserve(item) for item in keys]
+    assert all(token is not None for token in tokens)
+    assert cache.get(keys[0]) is None
+    cache.publish(keys[0], [], 1.0, token=tokens[0])
+    cache.finish(keys[0], "failed", "evicted", token=tokens[0])
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_duplicate_worker_and_early_profile_failure_do_not_overwrite_state() -> None:
+    """[if] a duplicate claims or loading fails [then] active state stays isolated, [else stop]."""
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    cache = PlanCache()
+    assert cache.begin(key)
+    owner = cache.reserve(key)
+    assert owner is not None
+    assert cache.claim(key, (OUT, IN), owner) is owner
+    assert cache.claim(key, (OUT, IN)) is None
+    cache.finish(key, "ready", token=owner)
+    cache.finish(key, "failed", "duplicate", token=None)
+    assert cache.get(key).state == "ready"
+
+    failed_key = PrepareKey("trk-out", "trk-in", 1, 2, "showy", in_pitch_range=8.0)
+
+    class _FailingSource(_Source):
+        def profile(self, stable_id: str) -> Any:
+            raise TryError(f"profile unavailable for {stable_id}")
+
+    failed_cache = PlanCache()
+    assert failed_cache.begin(failed_key)
+    prepare_live(_request(intent="showy"), failed_key, mirror=_mirror, source=_FailingSource(), cache=failed_cache)
+    failed = failed_cache.get(failed_key)
+    assert failed is not None and failed.state == "failed" and "profile unavailable" in failed.reason
+
+
+def _proposal_plan(style: str, intent: str = "smooth") -> Any:
+    rows = propose_transition(OUT, IN, out_deck=1, in_deck=2, intent=intent, min_out_bar=40, top=None)["proposals"]
+    return next(
+        parse_plan(row["plan"])
+        for row in rows
+        if row["style"] == style and row["plan"]["out"]["window"]["start_bar"] > 42
+    )
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_cached_window_validation_drops_invalid_then_chooses_valid_and_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[if] a cached bar is not offered [then] a valid pick or fallback is used, [else stop]."""
+    prepared, _rendered = _prepared(monkeypatch)
+    entry = prepared.get(PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0))
+    assert entry is not None and entry.profiles is not None
+    base = _proposal_plan("long_blend")
+    invalid = replace(base, in_=replace(base.in_, start_bar=10))
+    valid = replace(base, in_=replace(base.in_, start_bar=1))
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "smooth", in_pitch_range=8.0)
+    cache = _seed_ready(key, entry.profiles, [_scored(invalid, "invalid", 0.9), _scored(valid, "valid", 0.8)])
+    _fail_on_render(monkeypatch)
+    answer = plan_live(_request(), mirror=_mirror, source=_Source(), cache=cache)
+    assert (
+        answer.order is not None and answer.scored and answer.candidate is not None and answer.candidate.id == "valid"
+    )
+
+    all_invalid = _seed_ready(
+        key,
+        entry.profiles,
+        [
+            _scored(invalid, "invalid-a", 0.9),
+            _scored(replace(base, in_=replace(base.in_, start_bar=5)), "invalid-b", 0.8),
+        ],
+    )
+    fallback = plan_live(_request(), mirror=_mirror, source=_Source(), cache=all_invalid)
+    assert fallback.order is not None and not fallback.scored
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_drop_swap_scored_pick_uses_peak_and_saved_midphrase_replays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] drop_swap or a saved mid-phrase plan is valid [then] it runs, [else stop]."""
+    rendered = _patch_renders(monkeypatch)
+    key = PrepareKey("trk-out", "trk-in", 1, 2, "showy", in_pitch_range=8.0)
+    cache = PlanCache()
+    assert cache.begin(key)
+    prepare_live(_request(intent="showy"), key, mirror=_mirror, source=_Source(), cache=cache)
+    _fail_on_render(monkeypatch)
+    answer = plan_live(_request(intent="showy"), mirror=_mirror, source=_Source(), cache=cache)
+    assert rendered and answer.order is not None and answer.scored and answer.candidate is not None
+    assert answer.candidate.style == "drop_swap" and answer.candidate.plan["in"]["window"]["start_bar"] == 33
+
+    saved = _saved_document()
+    saved["in"]["window"]["start_bar"] = 10
+    replay = plan_live(
+        _request(), mirror=_mirror, source=_Source(), cache=PlanCache(), saved_for=lambda _o, _i: _saved(saved)
+    )
+    assert replay.order is not None and replay.saved and replay.unscored_plan is not None
+    assert replay.unscored_plan["in"]["window"]["start_bar"] == 10
+
+
+@pytest.mark.requirement("TSCORE-16675")
+def test_cached_window_policy_uses_the_proposers_style_specific_starts() -> None:
+    """[if] a cached window is outside its style policy [then] the helper rejects it, [else stop]."""
+    assert in_window_starts("showy", IN, "drop_swap") == frozenset({33})
+    with pytest.raises(ValueError, match="unknown style"):
+        in_window_starts("smooth", IN, "not-a-style")
 
 
 @pytest.mark.requirement("AGENT-52")
@@ -466,6 +698,7 @@ def test_a_cached_pick_takes_the_live_outgoing_trim(monkeypatch: pytest.MonkeyPa
     assert trim_of(_turned_down) != trim_of(_mirror)
 
 
+@pytest.mark.requirement("TRANSITION-15038")
 @pytest.mark.requirement("AGENT-31")
 @pytest.mark.requirement("MEMORY-03")
 def test_scored_candidate_plan_matches_live_trim_for_save_on_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -476,6 +709,8 @@ def test_scored_candidate_plan_matches_live_trim_for_save_on_run(monkeypatch: py
     answer = plan_live(_request(), mirror=_turned_down, source=source, cache=cache)
     assert answer.order is not None and answer.candidate is not None
     prepared = next(c for c in entry.candidates if c.id == answer.candidate.id)
+    prepared_document = prepared.plan
+    prepared_hash = prepared.plan_sha256
     prepared_in_trim = prepared.plan["in"]["trim_db"]
     trim_cmds = [c for c in answer.order["plan"]["prepare"] if c["type"] == "trim"]
     assert trim_cmds
@@ -483,8 +718,21 @@ def test_scored_candidate_plan_matches_live_trim_for_save_on_run(monkeypatch: py
     plan_db = answer.candidate.plan["in"]["trim_db"]
     assert plan_db is not None and played_db == pytest.approx(float(plan_db), abs=0.02)
     assert prepared_in_trim is not None and float(prepared_in_trim) != pytest.approx(float(plan_db), abs=0.02)
+    cached_again = next(c for c in entry.candidates if c.id == answer.candidate.id)
+    assert cached_again.plan == prepared_document and cached_again.plan_sha256 == prepared_hash
 
 
+@pytest.mark.requirement("TRANSITION-15038")
+def test_unscored_pick_exposes_unscored_plan_not_cache_trim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] _live_trim never ran [then] candidate is None and unscored_plan is the planned document, [else stop]."""
+    _fail_on_render(monkeypatch)
+    answer = plan_live(_request(), mirror=_mirror, source=_Source(), cache=PlanCache())
+    assert answer.order is not None and answer.candidate is None and not answer.scored
+    assert answer.unscored_plan is not None
+    assert isinstance(answer.unscored_plan["in"].get("trim_db"), (int, float, type(None)))
+
+
+@pytest.mark.requirement("TRANSITION-15038")
 @pytest.mark.requirement("AGENT-31")
 @pytest.mark.requirement("MEMORY-03")
 def test_scored_candidate_plan_unchanged_when_trim_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -556,6 +804,7 @@ def test_a_rejected_pick_never_lends_its_plan_to_the_candidate(monkeypatch: pyte
     assert trim_knob(plan["in"]["trim_db"]) == pytest.approx(_compiled_trim(answer.order))
 
 
+@pytest.mark.requirement("TRANSITION-15038")
 @pytest.mark.requirement("AGENT-31")
 @pytest.mark.requirement("MEMORY-03")
 def test_save_on_run_persists_the_live_trim_that_played(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -646,3 +895,48 @@ def test_a_reshifted_or_repitched_master_misses_the_prepared_score(monkeypatch: 
     for changed in (reshifted, repitched, reranged):
         answer = plan_live(_request(), mirror=changed, source=_Source(), cache=cache)
         assert not answer.scored, f"if a {changed.__name__} master is served the old score then broken"
+
+
+def _early_cut_score(phrase_offset_beats: float | None, *, fade: bool = True) -> Any:
+    """The synth render scored with one outgoing phrase start ``phrase_offset_beats`` after its fade completes."""
+    import dataclasses
+
+    import numpy as np
+
+    from apps.transition_score.scorer import score_render, vocal_cut_crossing_s
+    from tests.transition_score.synth import render
+
+    mix, out_deck, in_deck, ctx = render()
+    crossing = vocal_cut_crossing_s(out_deck, ctx)
+    assert crossing is not None
+    if not fade:
+        out_deck = np.full_like(out_deck, 0.1)
+    phrases = () if phrase_offset_beats is None else (crossing + phrase_offset_beats * ctx.beat_s, crossing + 64.0)
+    return score_render(mix, out_deck, in_deck, dataclasses.replace(ctx, out_phrase_starts_s=phrases))
+
+
+def test_outgoing_fade_on_a_phrase_boundary_reports_zero_early_cut_beats() -> None:
+    """[if] an outgoing fade completes on a phrase boundary [then] early_cut_beats is 0, [else stop]."""
+    result = _early_cut_score(0.0)
+    assert result.metrics["early_cut_beats"] == 0.0
+    assert "early_cut_beats" not in result.unknown
+
+
+def test_outgoing_fade_two_beats_before_its_phrase_boundary_reports_two_beats() -> None:
+    """[if] an outgoing fade completes two beats before its nearest phrase boundary [then] early_cut_beats is 2, [else stop]."""
+    result = _early_cut_score(2.0)
+    assert result.metrics["early_cut_beats"] == 2.0
+
+
+def test_outgoing_profile_without_phrases_reports_early_cut_unknown() -> None:
+    """[if] the outgoing profile has no phrase boundaries [then] early_cut_beats is unknown, never a number, [else stop]."""
+    result = _early_cut_score(None)
+    assert "early_cut_beats" not in result.metrics
+    assert result.unknown["early_cut_beats"] == "the outgoing profile has no phrase boundaries"
+
+
+def test_plan_without_a_fade_to_inaudible_reports_early_cut_unknown() -> None:
+    """[if] the plan has no outgoing fade-to-inaudible event [then] early_cut_beats is unknown, [else stop]."""
+    result = _early_cut_score(0.0, fade=False)
+    assert "early_cut_beats" not in result.metrics
+    assert "inaudible" in result.unknown["early_cut_beats"]

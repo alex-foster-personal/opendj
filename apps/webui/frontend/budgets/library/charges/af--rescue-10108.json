@@ -1,0 +1,9 @@
+{
+  "bytes": 491,
+  "measured_main": 499895,
+  "measured_with_pr": 500386,
+  "sha": "369674894e4459cc896e02d72f739070db4cb3dd",
+  "date": "Wed 25 Nov 2026",
+  "reason": "PR #16943, branch af--rescue-10108: CI measured +491 B gzip over main. The persisted TRIM range, shared gain law and mixer command state are used by the library surface.",
+  "payback": "none planned; the selected TRIM range requires this shared mixer behavior on this surface"
+}

@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -300,5 +302,29 @@ def test_new_non_duration_key_left_out_of_blind_ms_sum() -> None:
     legacy = {"stretchCreate": 10, "audioBytes": 9_999, "mysteryFlag": 1}
     assert sum_deck_stage_durations_ms(legacy) < 100
     ms_only, _facts = deck_load_stage_maps({"stages": legacy, "facts": {}})
-    assert "mysteryFlag" in unclassified_deck_stages(ms_only, is_load=True)
+    assert unclassified_deck_stages(ms_only, is_load=True) == {"mysteryFlag"}
     assert "audioBytes" in NON_DURATION_STAGES
+
+
+@pytest.mark.requirement("PERF-16755")
+def test_frontend_fact_keys_match_python_non_duration_stages() -> None:
+    """[if] frontend classifies facts [then] Python uses the same keys, [else stop]."""
+    source = (
+        Path(__file__).resolve().parents[2] / "apps/webui/frontend/src/lib/rb/deck-load-stage-units.ts"
+    ).read_text(encoding="utf-8")
+    declaration = re.search(r"export const DECK_LOAD_STAGE_FACT_KEYS = \[(.*?)\] as const;", source, re.DOTALL)
+    assert declaration is not None
+    frontend_keys = set(re.findall(r"'([^']+)'", declaration.group(1)))
+    assert frontend_keys
+    assert frontend_keys == NON_DURATION_STAGES
+
+
+@pytest.mark.parametrize("fact_key", sorted(NON_DURATION_STAGES))
+@pytest.mark.requirement("PERF-16755")
+def test_each_legacy_fact_is_excluded_from_ms_totals(fact_key: str) -> None:
+    """[if] a known fact is in legacy stages [then] ms totals exclude it, [else stop]."""
+    stages = {"stretchCreate": 45, fact_key: 5_059_178}
+    stages_ms, facts = deck_load_stage_maps({"stages": stages})
+    assert stages_ms == {"stretchCreate": 45}
+    assert facts == {fact_key: 5_059_178}
+    assert sum_deck_stage_durations_ms(stages) == 45

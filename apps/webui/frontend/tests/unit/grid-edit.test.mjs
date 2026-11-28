@@ -25,6 +25,8 @@
  * - if the deck still renders the grid buttons inert with a plannedTitle then broken
  * - if Cmd+Z on a focused grid button does not send undo then broken
  * - if plain z sends undo then broken
+ * - if a variable-tempo grid offers Write to grid then broken (issue #10118)
+ * - if the UI writes the grid BPM through any route other than the CLI's PUT grid-edit then broken
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -913,4 +915,32 @@ test('both available grid titles mention the undo chord', () => {
 	const anlz = anlzWith([{ t: 0.5, n: 1, bpm: 120 }]);
 	assert.match(edit.gridAdjustTitle(anlz, null), /Cmd\+Z/);
 	assert.match(edit.gridShiftTitle(anlz, null), /Cmd\+Z/);
+});
+
+test('issue #10118: a tapped BPM can be written only to a fixed-tempo grid', () => {
+	const { gridBpmWriteUnavailableReason, GRID_VARIABLE_TEMPO_REASON, GRID_LOCKED_REASON } = edit;
+	const sid = 'a'.repeat(40);
+	assert.equal(gridBpmWriteUnavailableReason(sid, anlzWith(BEATS), false), null);
+	assert.match(GRID_VARIABLE_TEMPO_REASON, /GRID_VARIABLE_TEMPO/);
+	const changes = { ...anlzWith(BEATS), tempo_changes: [{ at_s: 60, bpm_before: 120, bpm_after: 126, confidence: 0.9 }] };
+	assert.equal(gridBpmWriteUnavailableReason(sid, changes, false), GRID_VARIABLE_TEMPO_REASON);
+	const mixed = anlzWith([{ n: 1, bpm: 120, t: 0.5 }, { n: 2, bpm: 126, t: 1.0 }]);
+	assert.equal(gridBpmWriteUnavailableReason(sid, mixed, false), GRID_VARIABLE_TEMPO_REASON);
+	const anchored = anlzWith(BEATS, { source: 'rekordbox', offset_ms: 0, beat_shift: 0, anchors: [{ at_s: 30, bpm: 124 }] });
+	assert.equal(gridBpmWriteUnavailableReason(sid, anchored, false), GRID_VARIABLE_TEMPO_REASON);
+	const locked = anlzWith(BEATS);
+	locked.beatgrid.locked = true;
+	assert.equal(gridBpmWriteUnavailableReason(sid, locked, false), GRID_LOCKED_REASON);
+	assert.equal(gridBpmWriteUnavailableReason(null, null, false), 'no track is loaded on this deck');
+});
+
+test('issue #10118 agent parity: the tap writes the grid through the CLI bpm verb route', () => {
+	const client = readFileSync(new URL('../../src/lib/rb/beatgrid-fallback-api.ts', import.meta.url), 'utf8');
+	assert.match(client, /export async function putGridEditBpm[\s\S]*?api\.PUT\(_GRID_EDIT, \{[^}]*\} \}, body: \{ source, \.\.\.edit \} \}\)/);
+	assert.match(client, /edit: \{ offset_ms: number; beat_shift: number; bpm: number; anchor_t: number \}/);
+	const api = readFileSync(new URL('../../src/lib/rb/grid-edit-api.ts', import.meta.url), 'utf8');
+	assert.match(api, /export async function putTappedGridBpm[\s\S]*gridBpmWriteUnavailableReason[\s\S]*putGridEditBpm\(stableId, anlz\.beatgrid\.source/);
+	// The twin: `opendj track grid-edit <id> bpm <bpm> <anchor_t>` is the same PUT.
+	const cli = readFileSync(new URL('../../../../opendj_cli/track_cli.py', import.meta.url), 'utf8');
+	assert.match(cli, /if action == "bpm"[\s\S]*?return \("PUT", "", \{"offset_ms": 0, "beat_shift": 0, "bpm": bpm, "anchor_t": anchor_t\}\)/);
 });

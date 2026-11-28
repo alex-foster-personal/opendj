@@ -155,12 +155,34 @@ def test_ingest_idempotent(rb_fixture: Path, writer_and_conn) -> None:
     writer, conn = writer_and_conn
     first = rb_ingest.ingest_rb(writer, rb_fixture, dry_run=False)
     h_before = conn.execute("SELECT COUNT(*) FROM track_field_history").fetchone()[0]
+    before_members = conn.execute(
+        "SELECT playlist_id, position, stable_id FROM playlist_memberships WHERE deleted_at IS NULL"
+    ).fetchall()
     second = rb_ingest.ingest_rb(writer, rb_fixture, dry_run=False)
     h_after = conn.execute("SELECT COUNT(*) FROM track_field_history").fetchone()[0]
     assert second.tracks_inserted == 0
     assert second.tracks_unchanged == first.tracks_inserted
     # Byte-stable provenance writes mean no history churn.
     assert h_after == h_before
+    after_members = conn.execute(
+        "SELECT playlist_id, position, stable_id FROM playlist_memberships WHERE deleted_at IS NULL"
+    ).fetchall()
+    assert after_members == before_members
+
+
+@pytest.mark.requirement("LIBM-14870")
+def test_ingest_idempotent_playlist_memberships_stable_ids(rb_fixture: Path, writer_and_conn) -> None:
+    """[if] ingest-rb runs twice on unchanged RB [then] membership stable_ids match, [else stop]."""
+    writer, conn = writer_and_conn
+    rb_ingest.ingest_rb(writer, rb_fixture, dry_run=False)
+    first = conn.execute(
+        "SELECT playlist_id, position, stable_id FROM playlist_memberships WHERE deleted_at IS NULL ORDER BY 1, 2"
+    ).fetchall()
+    rb_ingest.ingest_rb(writer, rb_fixture, dry_run=False)
+    second = conn.execute(
+        "SELECT playlist_id, position, stable_id FROM playlist_memberships WHERE deleted_at IS NULL ORDER BY 1, 2"
+    ).fetchall()
+    assert second == first
 
 
 def test_ingest_appends_expected_event_kinds(rb_fixture: Path, writer_and_conn) -> None:

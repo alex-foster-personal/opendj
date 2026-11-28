@@ -1,6 +1,14 @@
 """Claude reviewer identity: what counts as a Claude-lane review artifact.
 
-A configured alternative reviewer uses the same exact-head coverage contract.
+The THIRD alternative reviewer, authorized by the maintainer on Sun 6 Sep 2026. Codex
+(`chatgpt-codex-connector[bot]`) ran out of quota at about 18:30Z on Thu 4 Sep
+2026 and has posted a usage-limit notice in place of every review since (issue
+#1211). Sol was built as a second route on a different quota bucket, and by
+Sun 6 Sep 2026 BOTH ChatGPT subscription seats it can reach were walled too,
+with a stated reset of Thu 11 Sep. With every named reviewer down, the
+coverage gate correctly reported MISS on every new PR head and therefore
+blocked all merging. Claude is a third route to the same thing -- a frontier
+model reading the diff -- on a quota bucket neither of the other two shares.
 
 This module is the SHAPE of the reviewer's mark, and nothing else. It sits
 apart from `claude_review.py` (the lane that runs the model and posts) for the
@@ -30,8 +38,11 @@ list AND a well-formed marker naming the head it reviewed. The marker also
 carries the SHA, which is what ties an ISSUE comment (GitHub attaches no
 `commit_id` to those) to a specific push.
 
-The Claude marker records model and source head; the configured lane has no
-seat field. Marker readers and writers share this schema.
+WHY THE MARKER CARRIES NO SEAT, where Sol's does. Sol can run on this Mac's
+`~/.codex` or on nucbox's, two separate subscription seats with separate quota
+windows, and which one answered is a fact a reader needs. The Claude lane has
+exactly one seat -- this machine's Claude allowance -- so a seat field would
+be a constant, and a constant in a marker is a field that stops being read.
 
 Requirements (mini-PRD):
   / A lane-written artifact at the current head is recognized.
@@ -50,6 +61,8 @@ Requirements (mini-PRD):
 from __future__ import annotations
 
 import re
+
+from scripts.review_identity import is_lane_artifact, is_lane_thread
 
 #: The reviewer name the Claude lane reports under in the coverage board.
 CLAUDE = "Claude"
@@ -92,10 +105,6 @@ def marker_skipped_mismatch(body: str, diff: str) -> str | None:
     return skipped_paths_match_diff(skipped_paths_from_marker(body), diff)
 
 
-def _normalize_login(login: str) -> str:
-    return login.removesuffix("[bot]").lower()
-
-
 def is_claude_artifact(login: str, body: str, head_sha: str) -> bool:
     """Was this artifact written by the Claude lane, against THIS push?
 
@@ -104,12 +113,7 @@ def is_claude_artifact(login: str, body: str, head_sha: str) -> bool:
     same direction `review_gh._body_is_at_head` uses, because GitHub
     abbreviates SHAs and the marker may legitimately carry a short one.
     """
-    if _normalize_login(login) not in CLAUDE_LOGINS:
-        return False
-    match = CLAUDE_MARKER.search(body or "")
-    if not match:
-        return False
-    return head_sha.lower().startswith(match.group(1).lower())
+    return is_lane_artifact(login, body, head_sha, CLAUDE_LOGINS, CLAUDE_MARKER)
 
 
 def is_claude_thread(login: str, body: str) -> bool:
@@ -126,4 +130,4 @@ def is_claude_thread(login: str, body: str) -> bool:
     a P0-shaped comment and force it into the mandatory disposition gate,
     blocking a merge with a thread no reviewer wrote.
     """
-    return _normalize_login(login) in CLAUDE_LOGINS and bool(CLAUDE_MARKER.search(body or ""))
+    return is_lane_thread(login, body, CLAUDE_LOGINS, CLAUDE_MARKER)

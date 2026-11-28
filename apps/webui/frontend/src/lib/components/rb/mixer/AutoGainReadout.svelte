@@ -2,8 +2,8 @@
 	/**
 	 * AUTOGAIN-03/04: the auto gain readout under a channel's TRIM knob, and
 	 * the editor for the user's own per-track value. `AG -3.2 dB` is what the
-	 * deck applies; `*` marks the user's own value; `AG N/A` a track with no
-	 * loudness analysis (0 dB, nothing guessed). Writes go through the shared
+	 * deck applies; `*` marks the user's own value; `no AG` (dim, not a warning) a
+	 * track with no loudness analysis (0 dB, nothing guessed). Writes go through the shared
 	 * dispatcher (`auto_gain_offset`), so a preset's lifecycle lock refuses
 	 * them like any other performance control. API twin:
 	 * PUT /api/v1/auto-gain/tracks/{id}/user-offset; CLI twin:
@@ -18,9 +18,12 @@
 
 	let {
 		deckId,
-		onoffset
+		onoffset,
+		inline = false
 	}: {
 		deckId: DeckId;
+		/** MIXUX-15653: laid out in a row (the Levels modal) instead of overlaid under TRIM. */
+		inline?: boolean;
 		/** The Mixer's `auto_gain_offset` dispatch (performance-ipc). */
 		onoffset: (
 			offsetDb: number | null,
@@ -86,7 +89,7 @@
 	}
 </script>
 
-<div class="ag" data-testid={`auto-gain-deck-${deckId}`}>
+<div class="ag" class:inline data-testid={`auto-gain-deck-${deckId}`}>
 	<button
 		type="button"
 		class={`ag-readout tone-${readout.tone}`}
@@ -135,6 +138,13 @@
 		display: flex;
 		justify-content: center;
 		z-index: 2;
+	}
+	.ag.inline {
+		position: relative;
+		left: auto;
+		bottom: auto;
+		transform: none;
+		justify-content: flex-start;
 	}
 	.ag-readout {
 		font-size: 0.6rem;

@@ -58,7 +58,7 @@ def test_p13_f02_auto_still_falls_through_to_empty() -> None:
 # -- P14-F03 --------------------------------------------------------------
 
 
-# VOICE-02 does not exist: (private path)
+# VOICE-02 does not exist: private-path-redacted
 # reserves "VOICE-02+" for future backlog items. The shipped requirement
 # this CLI-flag test defends is VOICE-01.
 @pytest.mark.requirement("VOICE-01")

@@ -41,6 +41,7 @@ from typing import IO, Any, Literal
 
 from apps.sets import master_mix
 from apps.shared import ffmpeg as ffmpeg_mod
+from apps.stream._proc_io import _feed, _read_stderr
 
 # -----
 # constants
@@ -239,28 +240,8 @@ class MasterMixEncoder:
             self._bytes_in += len(pcm)
             self._cond.notify_all()
 
-    def _feed(self) -> None:
-        stdin = self._pipe("stdin")
-        while True:
-            with self._cond:
-                while not self._queue and not self._stopping:
-                    self._cond.wait()
-                if not self._queue:
-                    break
-                pcm = self._queue.popleft()
-            try:
-                stdin.write(pcm)
-            except (BrokenPipeError, ValueError):
-                return  # the encoder died; encoded_chunks reports its exit
-        with contextlib.suppress(BrokenPipeError):
-            stdin.close()
-
-    def _read_stderr(self) -> None:
-        stderr = self._pipe("stderr")
-        while data := stderr.read(4096):
-            with self._cond:
-                self._stderr_tail += data
-                del self._stderr_tail[:-STDERR_TAIL_BYTES]
+    _feed = _feed
+    _read_stderr = _read_stderr
 
     def _pipe(self, name: str) -> IO[bytes]:
         pipe = getattr(self._proc, name, None)

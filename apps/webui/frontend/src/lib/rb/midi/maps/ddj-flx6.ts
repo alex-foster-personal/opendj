@@ -58,6 +58,7 @@ import {
 	pioneerCc,
 	pioneerDeckBindings,
 	pioneerDeckChannel,
+	pioneerMixerStripBindings,
 	pioneerNote,
 	pioneerPadBindings,
 	pioneerPadChannel,
@@ -104,23 +105,8 @@ function _deckBindings(deck: DeckId): MidiBinding[] {
 function _mixerBindings(deck: DeckId): MidiBinding[] {
 	const ch = pioneerDeckChannel(deck);
 	return [
-		// [PDF] 3-5 TRIM: CC 4 MSB.
-		{ source: pioneerCc(ch, 0x04), action: { type: 'mixer_channel', deck, target: 'trim' } },
-		// [PDF] 3-6 EQ Hi / Mid / Low: CC 7 / 11 / 15 MSB.
-		{
-			source: pioneerCc(ch, 0x07),
-			action: { type: 'mixer_channel', deck, target: 'eq', band: 'high' }
-		},
-		{
-			source: pioneerCc(ch, 0x0b),
-			action: { type: 'mixer_channel', deck, target: 'eq', band: 'mid' }
-		},
-		{
-			source: pioneerCc(ch, 0x0f),
-			action: { type: 'mixer_channel', deck, target: 'eq', band: 'low' }
-		},
-		// [PDF] 3-9 CH FADER: CC 19 MSB.
-		{ source: pioneerCc(ch, 0x13), action: { type: 'mixer_channel', deck, target: 'fader' } },
+		// [PDF] 3-5 TRIM CC 4, 3-6 EQ Hi / Mid / Low CC 7 / 11 / 15, 3-9 CH FADER CC 19 (MSB).
+		...pioneerMixerStripBindings(deck),
 		// [PDF] 3-7 FILTER: channel 7 CC 23..26.
 		{
 			source: pioneerCc(MIXER_GLOBAL_CH, FILTER_CC[deck]),

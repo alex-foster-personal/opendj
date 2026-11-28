@@ -49,7 +49,11 @@ from typing import Any
 
 import jwt
 
-from apps.shared.google_oauth_client import CLIENT_ID_ENV_NAMES, first_present
+from apps.shared import google_oauth_client
+
+# Same objects as apps.shared.google_oauth_client (issue #13081); never fork here.
+CLIENT_ID_ENV_NAMES = google_oauth_client.CLIENT_ID_ENV_NAMES
+first_present = google_oauth_client.first_present
 from apps.shared.state import sync_stamp
 from apps.sync_hub.enrollment import EnrollmentError, OwnerIdentity
 
@@ -394,6 +398,7 @@ def owner_for_verified_identity(conn: sqlite3.Connection, identity: VerifiedGoog
 
 __all__ = [
     "ACCEPTED_ALGORITHM",
+    "CLIENT_ID_ENV_NAMES",
     "CLOCK_SKEW_S",
     "GOOGLE_ISSUERS",
     "GOOGLE_JWKS_URL",
@@ -403,6 +408,7 @@ __all__ = [
     "GoogleIdTokenVerifierUnavailable",
     "JwksCache",
     "VerifiedGoogleIdentity",
+    "first_present",
     "jwks_cache_for",
     "jwks_ttl_s",
     "owner_for_verified_identity",

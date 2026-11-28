@@ -25,6 +25,8 @@
 		row,
 		playing,
 		elsewhere,
+		otherStopLabel = 'Stop the preview of the track you selected before',
+		playingFrom = null,
 		stopHere,
 		playTitle,
 		refusal,
@@ -41,6 +43,10 @@
 		row: PreviewRow | null;
 		playing: boolean;
 		elsewhere: boolean;
+		/** Title and aria-label of the stop for a preview not in focus. */
+		otherStopLabel?: string;
+		/** Names a track Gig handed over while it plays out of focus, else null. */
+		playingFrom?: string | null;
 		stopHere: boolean;
 		playTitle: string;
 		refusal: string | null;
@@ -87,8 +93,8 @@
 			class="stop-other"
 			data-testid="library-preview-stop-other"
 			data-preview-status={otherPreviewStatus}
-			title="Stop the preview of the track you selected before"
-			aria-label="Stop the preview of the track you selected before"
+			title={otherStopLabel}
+			aria-label={otherStopLabel}
 			onclick={onStop}
 		>
 			<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -111,7 +117,11 @@
 		</button>
 	{/if}
 	{#if row === null}
-		<p class="empty" data-testid="library-preview-empty">Select a track to preview its details.</p>
+		{#if playingFrom !== null}
+			<p class="empty" data-testid="library-preview-playing-from">{playingFrom}</p>
+		{:else}
+			<p class="empty" data-testid="library-preview-empty">Select a track to preview its details.</p>
+		{/if}
 	{:else}
 		<div class="art">
 			{#if artworkSrc !== null}

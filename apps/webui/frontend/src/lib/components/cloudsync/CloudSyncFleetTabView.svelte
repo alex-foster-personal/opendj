@@ -177,7 +177,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 12px;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	.table-scroll {
 		overflow-x: auto;
@@ -197,7 +197,7 @@
 	}
 	.grant h3 {
 		margin: 0 0 0.25rem;
-		font-size: 0.95rem;
+		font-size: 12px;
 	}
 	.grant-row {
 		display: flex;

@@ -1,7 +1,7 @@
 """Carry reviewer coverage from an earlier reviewed head (one mechanism, two rules).
 
 Rule 1, debt-only (issues #2907, #2871; ADR-0063): when the PR head advanced
-only via `(private path)/<pr>.md` commits, accept a reviewer artifact from an
+only via `private-path-redacted/<pr>.md` commits, accept a reviewer artifact from an
 earlier ancestor head instead of forcing a paid re-review. Local
 `git diff --name-only` is the source of truth; the PR files API is never
 consulted. When carry applies, ``review_coverage.triage()`` prints both SHAs
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
 
 def debt_file_path(pr: str) -> str:
-    return f"(private path)/{pr}.md"
+    return f"private-path-redacted/{pr}.md"
 
 
 @functools.cache

@@ -1,6 +1,6 @@
 """Stale-copy guard: a track the fleet dropped does not come back from a copy.
 
-Contract: ``(private path)`` ("Stale copies"),
+Contract: ``private-path-redacted`` ("Stale copies"),
 CLOUDSYNC-30, issue #4628 criteria 1 and 2.
 
 Requirements (status: done + ran + regression tests):

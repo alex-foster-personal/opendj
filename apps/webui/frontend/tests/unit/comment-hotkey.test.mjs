@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { before } from 'node:test';
+import { loadTypeScriptModule } from './load-typescript.mjs';
 
 function read(rel) {
 	return readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
@@ -27,6 +29,11 @@ const commentPinRouting = read('src/lib/rb/comment-pin-hotkey-routing.ts');
 // file-size gate.
 const draftBubble = read('src/lib/components/rb/FeedbackPinDraftBubble.svelte');
 
+let commentPin;
+before(async () => {
+	commentPin = await loadTypeScriptModule('src/lib/rb/comment-pin-hotkey-routing.ts');
+});
+
 test("'m' arms comment pin placement", () => {
 	assert.match(commentPinRouting, /e\.key !== 'm' && e\.key !== 'M'/);
 	assert.match(commentPinHotkeys, /resolveCommentPinHotkey\(e\)/);
@@ -43,6 +50,21 @@ test('no shortcut fires while a text field has focus, or with a modifier held', 
 	assert.doesNotMatch(commentPinHotkeys, /isNativeInteractiveTarget/);
 	assert.doesNotMatch(commentPinRouting, /isNativeInteractiveTarget/);
 	assert.doesNotMatch(hotkeys, /isNativeInteractiveTarget/);
+});
+
+test('focused select keeps native type-ahead from the comment-pin listener', () => {
+	const select = { tagName: 'SELECT' };
+	assert.equal(
+		commentPin.resolveCommentPinHotkey({
+			key: 'm',
+			target: select,
+			metaKey: false,
+			ctrlKey: false,
+			altKey: false,
+			shiftKey: false
+		}),
+		null
+	);
 });
 
 test('Cmd/Ctrl+Enter saves the comment being typed', () => {

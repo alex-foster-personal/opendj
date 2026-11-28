@@ -5,7 +5,8 @@
  * Regression lines:
  * - if a malformed server answer is accepted instead of thrown then broken
  * - if a deck that is not `ready` applies anything but unity gain then broken
- * - if an unanalysed track does not read `AG N/A` then the user cannot tell it was not matched: broken
+ * - if an unanalysed track does not read `no AG` then the user cannot tell it was not matched: broken
+ * - if an unanalysed track reads in the warning colour or as an unexplained `N/A` then it looks like a fault: broken (AUTOGAIN-15120)
  * - if the user's own value is not marked as theirs then broken
  * - if publishing a deck's auto gain does not re-apply that deck's trim then a change never reaches the audio: broken
  * - if a failed read blocks the load instead of settling to the visible error state at 0 dB then broken
@@ -137,8 +138,16 @@ test('the readout says what the deck is doing', () => {
 		effective_offset_db: 0,
 		loudness_reason: 'no own analysis record'
 	});
-	assert.equal(na.label, 'AG N/A');
-	assert.match(na.title, /not analysed, playing at 0 dB/);
+	assert.equal(na.label, 'no AG');
+	assert.equal(na.tone, 'muted');
+	assert.doesNotMatch(na.label, /N\/A/);
+	assert.match(na.title, /loudness has not been measured yet \(no own analysis record\)/);
+	assert.match(na.title, /plays unchanged at 0 dB/);
+	assert.match(na.title, /Click to set your own offset/);
+	assert.equal(
+		pure.autoGainReadout({ state: 'error', stable_id: 'x', message: 'HTTP 500' }).tone,
+		'warn'
+	);
 	assert.equal(ready({ status: 'off', effective_offset_db: 0 }).label, 'AG OFF');
 	assert.match(
 		ready({ effective_offset_db: 1, limited_by: 'true_peak' }).title,
@@ -222,11 +231,16 @@ test('the trim stage multiplies in auto gain at graph build and on every knob mo
 		readFrontendSource('src/lib/rb/deck-channel-graph.ts') +
 		'\n' +
 		readFrontendSource('src/lib/rb/deck-channel-graph-core.ts');
-	assert.match(graph, /return trimKnob \* TRIM_MAX_GAIN \* autoGainLinear\(deck\);/);
+	// Issue #10108: the knob's gain follows the TRIM range (rb/trim-law.ts).
+	assert.match(graph, /return trimStageLinear\(trimKnob, autoGainLinear\(deck\), rangeDb\);/);
 	assert.match(graph, /trim\.gain\.value = trimStageGain\(ch\.trim, deck\);/);
 	assert.match(
 		graph,
-		/if \(nodes !== null\) setParam\(nodes\.trim\.gain, trimStageGain\(trimKnob, deck\)\);/
+		/setParam\(nodes\.trim\.gain, trimStageGain\(trimKnob, deck, uiPrefs\.trim_range_db\)\);/
+	);
+	assert.match(
+		graph,
+		/trimStageGain: \(trimKnob, deck\) => trimStageGain\(trimKnob, deck, uiPrefs\.trim_range_db\)/
 	);
 	const engine = readFrontendSource('src/lib/rb/audio-engine.svelte.ts');
 	assert.match(
@@ -321,10 +335,11 @@ test('the user offset is a typed dispatcher command, so a preset lock refuses it
 		/setDeckAutoGainUserOffset|putTrackAutoGainUserOffset/,
 		'the readout must not write around the dispatcher'
 	);
-	const mixer = readFrontendSource('src/lib/components/rb/Mixer.svelte');
+	// MIXUX-15653: the editor lives in the Levels modal, which writes through the dispatcher.
+	const levels = readFrontendSource('src/lib/components/rb/mixer/LevelsModal.svelte');
 	assert.match(
-		mixer,
-		/runPerformanceCommandFromUi\(\{ type: 'auto_gain_offset', deck, offset_db: offsetDb, stable_id: stableId \}\)/
+		levels,
+		/runPerformanceCommandFromUi\(\{\s*type: 'auto_gain_offset',\s*deck,\s*offset_db: offsetDb,\s*stable_id: stableId\s*\}\)/
 	);
 	assert.match(
 		readFrontendSource('src/lib/rb/performance-ipc.svelte.ts'),

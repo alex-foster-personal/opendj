@@ -7,6 +7,7 @@
  * A command whose host is missing (no live selector, no selected leaf or dial, no shortcut
  * handlers) returns a named refusal. An unknown id throws. `selector()` (#12267) reads
  * the live selection as plain JSON: id, node kind and the selector commands that would act.
+ * `readKeyboardSelection()` (#15893) feeds the selected node id to the ui-mirror.
  */
 import type { KnobSelectionBridge } from '$lib/rb/knob-control.svelte';
 import type { PerformanceShortcutHandlers } from '$lib/rb/performance-shortcut-routing';
@@ -122,6 +123,19 @@ export function setKeyboardShortcutHandlersProvider(
 	provider: KeyboardShortcutHandlersProvider | null
 ): void {
 	shortcutHandlersProvider = provider ?? (() => null);
+}
+
+/**
+ * #15893: the live selector's selected node for the ui-mirror, or null while no selector is
+ * live, nothing is selected, or the provider throws (no tree started). Never throws.
+ */
+export function readKeyboardSelection(): { selected: string } | null {
+	try {
+		const selected = selectorProvider()?.selected() ?? null;
+		return selected === null ? null : { selected };
+	} catch {
+		return null;
+	}
 }
 
 //----- handle

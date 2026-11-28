@@ -13,7 +13,7 @@ Run::
 
     uv run --no-sync python scripts/bench/waveform_render_bench.py
 
-Acceptance tests: (private path)
+Acceptance tests: tests/scripts/test_waveform_render_bench.py
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from apps.shared.tag_writer import TagRead
-from apps.tags.preview import run_preview
+from apps.tags.preview import PREVIEW_CSV_FIELDNAMES, run_preview
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "phase7-dedup"
 
@@ -31,15 +31,7 @@ def test_preview_shape(tmp_path: Path) -> None:
     with open(out, encoding="utf-8") as fh:
         reader = csv.reader(fh)
         header = next(reader)
-    assert header == [
-        "path",
-        "field",
-        "current_file_value",
-        "unified_value",
-        "source",
-        "confidence",
-        "would_change_file",
-    ]
+    assert header == list(PREVIEW_CSV_FIELDNAMES)
 
 
 @pytest.mark.requirement("META-03")

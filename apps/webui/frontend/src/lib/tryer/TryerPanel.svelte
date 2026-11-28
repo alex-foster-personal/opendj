@@ -16,15 +16,14 @@
 		CHIP_LETTERS,
 		chipOrder,
 		isVetoed,
-		keyAction,
 		NOT_IMPLEMENTED_TITLE,
 		redFlags,
+		resolveTryerAction,
 		scoreBarPercent,
 		sharedNotes,
 		shuffledOrder,
 		unmeasured,
 		useBestTarget,
-		shortcutsYieldTo,
 		createAuditioner,
 		tryCandidatePlannerReadout,
 		type TryCandidate,
@@ -32,7 +31,7 @@
 	} from './tryer-model';
 	import TryerLanes from './TryerLanes.svelte';
 	import TryerEnergyCard from './TryerEnergyCard.svelte';
-	import { LANE_KNOBS } from './tryer-lanes';
+	import { LANE_KNOBS, tryerLanesPlayhead } from './tryer-lanes';
 
 	let {
 		outId,
@@ -180,8 +179,8 @@
 	}
 
 	function onKey(event: KeyboardEvent): void {
-		if (event.target instanceof HTMLElement && shortcutsYieldTo(event.target)) return;
-		const action = keyAction(event.key);
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const action = resolveTryerAction(event.key, target);
 		if (action === null || job === null) return;
 		event.preventDefault();
 		switch (action.kind) {
@@ -403,7 +402,7 @@
 						<TryerLanes
 							jobId={job.job_id}
 							candidateId={chip.id}
-							playhead={chip.id === currentId && playing ? playhead : null}
+							playhead={tryerLanesPlayhead(chip.id, currentId, playing, playhead)}
 							onSeek={(seconds) => playFrom(chip, seconds)}
 						/>
 					{/if}

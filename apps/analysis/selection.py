@@ -1,6 +1,6 @@
 """Per-lane source selection (rbx vs own) and the one scalar read function.
 
-`(private path)` section 3, "Effective source":
+`private-path-redacted` section 3, "Effective source":
 
     Effective source per lane = the PARITY-02 dev toggle if it is set to
     ``rbx`` or ``own``, else the persisted per-lane default (D1). The
@@ -40,12 +40,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
+from apps.shared.state.user_values import STORED_FIELD_NAME, user_value_sql
+
 from ._value_check import require_allowed_value
 from .canonical import PROJECTION_FIELDS
 from .lane_enums import SELECTION_LANES
 from .lanes import LANES, OWN_BACKEND_PREFIX, Lane
 from .serving_lanes import SERVING_LANES, register_serving_lane, serving_lanes
 from .time_iso import utc_now_iso
+
+#: Stored field names a user can keep their own value for (issue #7880).
+USER_VALUE_STORED_FIELDS: frozenset[str] = frozenset(STORED_FIELD_NAME.values())
 
 Source = Literal["rbx", "own"]
 SOURCES: tuple[Source, ...] = ("rbx", "own")
@@ -955,6 +960,18 @@ def own_projection_fields(
 
 
 def field_column_sql(field_name: str, selection: Selection, *, table: str = "tracks") -> str:
+    """The effective column for one lane-owned field: the user's own value first.
+
+    A user value (issue #7880, ``track_effective``) beats both the analysed and
+    the imported value; :func:`_analysed_or_imported_column_sql` is the rest.
+    """
+    column = _analysed_or_imported_column_sql(field_name, selection, table=table)
+    if field_name not in USER_VALUE_STORED_FIELDS:
+        return column
+    return f"COALESCE({user_value_sql(field_name, table)}, {column})"
+
+
+def _analysed_or_imported_column_sql(field_name: str, selection: Selection, *, table: str) -> str:
     """The SQL twin of :func:`effective_fields` for one lane-owned field.
 
     A smartlist filter is a query, not a row fetch, so it cannot call

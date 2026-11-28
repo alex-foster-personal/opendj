@@ -12,16 +12,7 @@ from typing import Any
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolSpec
 from apps.engine_core.assistant.core_tools import COMMANDS_PATH, engine_json, require_steps_succeeded
 from apps.engine_core.assistant.oj_tools._args import int_arg, text_arg
-from apps.opendj_cli.orders import single
-from apps.opendj_cli.verbs import InvocationError, parse_invocation
-
-
-def _order(tokens: list[str]) -> dict[str, Any]:
-    """Build exactly the single order produced by the CLI for ``tokens``."""
-    try:
-        return single(parse_invocation(tokens))
-    except (InvocationError, ValueError) as exc:
-        raise ToolFailure("invalid_arguments", str(exc)) from exc
+from apps.engine_core.assistant.oj_tools._orders import _cli_order as _order
 
 
 async def _post(ctx: ToolContext, order: dict[str, Any]) -> dict[str, Any]:

@@ -2,11 +2,13 @@
  * Rust engine mode: the performance page plays through `odj-audio` instead of
  * the in-page Web Audio engine (GSD phase 20, toward switch-over 20-07).
  *
- * On by default inside the Electron shell (Fri 9 Oct 2026, toward switch-over
- * 20-07) and opt-in everywhere else. Turn it on with `?engine=rust` (remembered
- * in this browser) and off with `?engine=webaudio`. `?engine_clock=wall` runs the
- * engine without an output device, for CI and headless boxes; the default is
- * `device`.
+ * Opt-in everywhere. Inside the Electron shell it was the default from Fri 9
+ * Oct 2026; since Fri 13 Nov 2026 (#14905) Electron defaults to Web Audio
+ * while the engine still refuses anything in `RUST_PARITY_REQUIRED`, and goes
+ * back to Rust once that set is empty. Turn it on with `?engine=rust`
+ * (remembered, in Electron by the shell) and off with `?engine=webaudio`.
+ * `?engine_clock=wall` runs the engine without an output device, for CI and
+ * headless boxes; the default is `device`.
  *
  * This module is what every page loads: the choice, the command sets, and the
  * mode's reactive state. The engine code itself (`rust-engine.ts`,
@@ -41,6 +43,7 @@
  * panels, feedback, hot-cue editing, preview) runs on the page as before.
  */
 
+import { isReplayBuild } from '$lib/odj/odj-mode';
 import { beatFxRustRefusal } from '$lib/rb/beat-fx-unit';
 import { colorFxRustRefusal } from '$lib/rb/color-fx.svelte';
 import type { PerformanceCommand } from '$lib/rb/performance-ipc.svelte';
@@ -119,6 +122,8 @@ export const WEB_AUDIO_ONLY: ReadonlySet<string> = new Set([
 	'deck_move',
 	// STEMPERF-11663: the per-stem FX send is a Web Audio graph feature, like colour FX.
 	'stem_fx_send',
+	// DECKUX-16907: REV plays a reversed copy of the decoded mix through a Web Audio voice; the native engine has no reverse yet.
+	'reverse',
 	'loop_interval_mode',
 	'loop_interval_base',
 	'safety_loop_save',
@@ -151,13 +156,27 @@ export const WEB_AUDIO_ONLY: ReadonlySet<string> = new Set([
 	'loop_in',
 	'loop_out',
 	'reloop',
+	// Issue #10111: the MIC channel is a Web Audio input on the page engine's master bus.
+	'mic',
+	// Issue #10113: TALK OVER ducks the page engine's master sum.
+	'mic_talkover',
+	// Issue #16037 (PR #15847 review): master cue, mono split, master mono and the attenuator are
+	// Web Audio graph stages; native port is a follow-up.
+	'master_cue',
+	'headphone_mono_split',
+	'master_mono',
+	'master_attenuator',
 	// CUES-10013: the page engine owns the cue point and the memory cue pick.
 	'memory_cue_call',
+	// DECKUX-16904: CUE hold composes page-engine pressCue / play; native port is a follow-up.
+	'cue_hold',
 	// GRIDEDIT-6235: the native engine keeps the grid it was given at load, so a
 	// live edit would move the waveform but not beat jump or beat loops.
 	'grid_edit',
 	// COLORFX-05: SPACE / ECHO are Web Audio nodes; the engine has the FILTER only.
 	'color_fx',
+	// FXTRANS-01: echo out is Web Audio automation on the color graph.
+	'echo_out',
 	// FXROLL-01: a roll forces SLIP, which the Rust engine has not built (protocol.rs LATER).
 	'roll',
 	// BEATFX-13: beat FX kernels play in Web Audio only (issue #9783).
@@ -166,6 +185,23 @@ export const WEB_AUDIO_ONLY: ReadonlySet<string> = new Set([
 ]);
 
 export type EngineChoice = 'webaudio' | 'rust';
+
+/** Why the page runs the engine it runs: `?engine=`, a saved choice, or the shell's default. */
+export type EngineChoiceSource = 'default' | 'url' | 'remembered';
+
+/**
+ * #14905 (the maintainer, Fri 13 Nov 2026: "tracks with stems don't show their options"):
+ * commands the Rust engine must play before it is the Electron default again.
+ * While it refuses any of these, Electron starts on Web Audio. Remove an entry
+ * in the change that makes the engine play it; an empty set flips the default
+ * back to Rust with no other edit. An explicit or saved choice always wins.
+ */
+export const RUST_PARITY_REQUIRED: ReadonlySet<string> = new Set([
+	'stem_load',
+	'stem_mute',
+	'channel_cue',
+	'headphone_output_acquire'
+]);
 
 export const rustMode = $state({
 	enabled: false,
@@ -179,7 +215,9 @@ export const rustMode = $state({
 	/** This page has locked an engine. A later save does not switch it. */
 	committed: false,
 	/** Choice last saved for the next load. Null until a read or a write. */
-	saved: null as EngineChoice | null
+	saved: null as EngineChoice | null,
+	/** Why this page runs its engine (#14905). Null until the page commits. */
+	source: null as EngineChoiceSource | null
 });
 
 /**
@@ -241,13 +279,22 @@ export function restartToLoadEngine(): void {
 // in engine-bridge.ts, which the root layout loads eagerly on every route.
 
 /**
- * The engine a page uses when nothing has chosen one: Rust inside the Electron
- * shell, Web Audio in a browser tab or the Tauri shell.
+ * The engine a page uses when nothing has chosen one: Web Audio in a browser
+ * tab or the Tauri shell, and inside the Electron shell too until the Rust
+ * engine plays every command in `parityRequired` (#14905), then Rust.
  */
 export function defaultEngineChoice(
-	scope: { readonly [key: string]: unknown } = globalThis
+	scope: { readonly [key: string]: unknown } = globalThis,
+	parityRequired: ReadonlySet<string> = RUST_PARITY_REQUIRED
 ): EngineChoice {
-	return nativeShellKind(scope) === 'electron' ? 'rust' : 'webaudio';
+	if (nativeShellKind(scope) !== 'electron') return 'webaudio';
+	return parityRequired.size === 0 ? 'rust' : 'webaudio';
+}
+
+/** Name what decides the engine: `?engine=`, else a saved choice, else the default. */
+export function readEngineChoiceSource(search: string, stored: string | null): EngineChoiceSource {
+	if (new URLSearchParams(search).has('engine')) return 'url';
+	return stored === null ? 'default' : 'remembered';
 }
 
 /** Read the choice from `?engine=` (remembered), the remembered value, or the
@@ -332,6 +379,12 @@ let initialized = false;
 export function initRustMode(): void {
 	if (initialized || typeof window === 'undefined') return;
 	initialized = true;
+	if (isReplayBuild()) {
+		rustMode.enabled = false;
+		rustMode.committed = false;
+		rustMode.saved = 'webaudio';
+		return;
+	}
 	const stored = _stored();
 	// Test stand-ins for window often carry no location.
 	const search = window.location?.search ?? '';
@@ -351,7 +404,31 @@ export function initRustMode(): void {
 	rustMode.clock = clock ?? 'device';
 	rustMode.enabled = choice === 'rust';
 	rustMode.saved = choice;
+	rustMode.source = readEngineChoiceSource(search, stored);
 	rustMode.committed = true;
+}
+
+/** What `getState().engine_choice` reports to agents: the engine and why (#14905). */
+export interface EngineChoiceSnapshot {
+	/** The engine this page plays through. */
+	effective: EngineChoice;
+	/** What chose it: `?engine=`, a saved choice, or the default. */
+	source: EngineChoiceSource;
+	/** The engine this shell starts when nothing has chosen one. */
+	default: EngineChoice;
+	/** Commands the Rust engine must play before it is the Electron default again. */
+	parity_required: string[];
+}
+
+/** Read the page's engine choice and its reason, committing the page first if needed. */
+export function engineChoiceSnapshot(): EngineChoiceSnapshot {
+	initRustMode();
+	return {
+		effective: rustMode.enabled ? 'rust' : 'webaudio',
+		source: rustMode.source ?? 'default',
+		default: defaultEngineChoice(),
+		parity_required: [...RUST_PARITY_REQUIRED]
+	};
 }
 
 /** How the dispatcher toasts; the mode's code keeps it for timers too. */
@@ -359,18 +436,70 @@ type RustToast = (message: string, kind: 'info' | 'warn' | 'error') => void;
 
 let loading: Promise<typeof import('./rust-engine')> | null = null;
 
+/** Routes that claim odj-audio while mounted; a release invalidates any in-flight connect. */
+let rustEngineClaimSeq = 0;
+
+export interface PracticeRustEngineClaim {
+	/** Settled once the claim attempt finishes (success or failure). */
+	readonly ready: Promise<void>;
+	/** Idempotent; never throws. */
+	release(): void;
+}
+
+/** Start the Rust engine for `/practice` when the saved choice is rust. */
+export function beginRustEngineClaimForPractice(): PracticeRustEngineClaim {
+	initRustMode();
+	if (typeof window === 'undefined' || !rustMode.enabled) {
+		return { ready: Promise.resolve(), release: () => {} };
+	}
+	const token = ++rustEngineClaimSeq;
+	const ready = ensureRustEngine()
+		.then((): void | Promise<void> => {
+			if (token !== rustEngineClaimSeq) {
+				return import('./rust-engine').then((engine) => engine.releaseRustEngineConnection());
+			}
+		})
+		.catch(() => undefined);
+	return {
+		ready,
+		release: () => {
+			if (token !== rustEngineClaimSeq) return;
+			rustEngineClaimSeq += 1;
+			try {
+				void import('./rust-engine').then((engine) => engine.releaseRustEngineConnection());
+			} catch {
+				// A failed claim leaves nothing connected; leaving must not throw.
+			}
+		}
+	};
+}
+
 /** Load the mode's engine code (once) and let it take the hot-cue seam. */
 async function loadRustEngineMode(
 	toast: RustToast | null = null
 ): Promise<typeof import('./rust-engine')> {
+	if (isReplayBuild()) {
+		throw new Error('the Rust engine mode is disabled in a replay build');
+	}
 	loading ??= import('./rust-engine');
 	const engine = await loading;
 	engine.activateRustEngineMode(toast);
 	return engine;
 }
 
+let ensureRustEngineForTest: (() => Promise<void>) | null = null;
+
+/** Stand in for `ensureRustEngine` in unit tests. */
+export function installEnsureRustEngineForTest(fn: (() => Promise<void>) | null): void {
+	ensureRustEngineForTest = fn;
+}
+
 /** Connect (starting the engine if needed). Reused while the socket lives. */
 export async function ensureRustEngine(): Promise<void> {
+	if (ensureRustEngineForTest !== null) {
+		await ensureRustEngineForTest();
+		return;
+	}
 	let engine: typeof import('./rust-engine');
 	try {
 		engine = await loadRustEngineMode();

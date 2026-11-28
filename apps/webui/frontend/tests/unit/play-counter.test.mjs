@@ -18,6 +18,8 @@
  * - if /performance stops installing the counter then nothing counts at all
  * - if stop does not sample once more then a play that crossed the threshold
  *   since the last tick is lost when /performance unmounts
+ * - if a load that crosses the threshold in Practice posts then a rehearsal
+ *   counts as a gig play (PERFMODE-16456)
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -41,7 +43,7 @@ after(() => {
 });
 
 /** A counter over a scripted deck 1, with every other deck empty. */
-function harness({ post, retryLater } = {}) {
+function harness({ post, retryLater, counts } = {}) {
 	const deck1 = { stable_id: 'sid-a', duration_ms: 240_000 };
 	const world = { heard: true, t: 0 };
 	const posts = [];
@@ -63,7 +65,8 @@ function harness({ post, retryLater } = {}) {
 			}),
 		now: () => world.t,
 		newPlayId: () => `play-${++ids}`,
-		retryLater
+		retryLater,
+		counts
 	});
 	/** Advance the clock in 1 s samples. */
 	const run = (seconds) => {
@@ -350,7 +353,25 @@ test('/performance installs the play counter (leader tab only, AGENT-18) and tea
 	);
 	assert.match(
 		page,
-		/installLeaderOnlyEventWriters\(\{[\s\S]*?installPlayCounter: \(\) => installPlayCounter\(\)/
+		/installLeaderOnlyEventWriters\(\{[\s\S]*?installPlayCounter: \(\) =>\s*installPlayCounter\(\{\s*counts: \(\) => performanceContextFromSearch\(window\.location\.search\) === 'gig'/
 	);
 	assert.match(page, /uninstallLeaderEventWriters\(\);/);
+});
+
+test('a load that crosses the threshold in Practice is never posted (PERFMODE-16456)', async () => {
+	const practice = { on: true };
+	const h = harness({ counts: () => !practice.on });
+	h.counter.tick();
+	h.run(mod.PLAY_THRESHOLD_S + 30);
+	await settle();
+	assert.equal(h.posts.length, 0, 'a Practice play was posted as a gig play');
+	assert.equal(h.counter.status().decks[1].phase, 'practice');
+	// Control: the same counter in Gig posts the next load, so the gate is not a dead counter.
+	practice.on = false;
+	h.deck1.stable_id = 'sid-b';
+	h.counter.tick();
+	h.run(mod.PLAY_THRESHOLD_S);
+	await settle();
+	assert.equal(h.posts.length, 1);
+	assert.equal(h.posts[0].stableId, 'sid-b');
 });

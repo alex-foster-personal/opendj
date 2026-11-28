@@ -75,8 +75,8 @@ class ReviewedLicenseText:
 
 
 _FETCHED = "Sat 3 Oct 2026"
-_ISSUE_5143 = "https://github.com/private_owner/music-dj-tools/issues/5143"
-_ISSUE_5189 = "https://github.com/private_owner/music-dj-tools/pull/5189"
+_ISSUE_5143 = "https://github.com/maintainer/music-dj-tools/issues/5143"
+_ISSUE_5189 = "https://github.com/maintainer/music-dj-tools/pull/5189"
 
 
 def _pin(
@@ -185,37 +185,37 @@ REVIEWED_LICENSE_TEXTS: tuple[ReviewedLicenseText, ...] = (
         "python",
         "setuptools vendored setuptools/config/_validate_pyproject/NOTICE",
         "84.2.1",
-        "docs/legal/setuptools-84.2.1-vendored-LICENSE.txt",
+        "private-path-redacted",
         "https://raw.githubusercontent.com/pypa/setuptools/v84.2.1/setuptools/config/_validate_pyproject/NOTICE",
         "09c9bcea95ca086f8bc5bed174e40bc835b297d40fb5f86bbbb570fe0a5581a7",
         "the upstream generated-validation NOTICE contains the complete BSD-3-Clause and MPL-2.0 "
         "license texts; identical bytes are mirrored as a license while the original notice remains",
-        issue="https://github.com/private_owner/music-dj-tools/issues/5351",
+        issue="https://github.com/maintainer/music-dj-tools/issues/5351",
         fetched="Sun 1 Nov 2026",
     ),
     _pin(
         "python",
         "setuptools vendored setuptools/config/NOTICE",
         "84.2.1",
-        "docs/legal/setuptools-84.2.1-vendored-LICENSE.txt",
+        "private-path-redacted",
         "https://raw.githubusercontent.com/pypa/setuptools/v84.2.1/setuptools/config/_validate_pyproject/NOTICE",
         "09c9bcea95ca086f8bc5bed174e40bc835b297d40fb5f86bbbb570fe0a5581a7",
         "the config NOTICE identifies validate-pyproject schemas under MPL-2.0; the same release's "
         "generated-validation NOTICE carries the complete MPL-2.0 terms and is mirrored unchanged",
-        issue="https://github.com/private_owner/music-dj-tools/issues/5351",
+        issue="https://github.com/maintainer/music-dj-tools/issues/5351",
         fetched="Sun 1 Nov 2026",
     ),
     _pin(
         "rust",
         "rusty-chromaprint",
         "0.3.0",
-        "docs/legal/rusty-chromaprint-0.3.0-LICENSE.txt",
+        "private-path-redacted",
         "https://raw.githubusercontent.com/darksv/rusty-chromaprint/97d67dfed02854ac5d5eaa9ac965b9abe3dff690/chromaprint/Cargo.toml",
         "9156dec80ec91630ebc343ca42a9994443f5f320056202fca93b4fec4054aade",
         "the locked crate and exact upstream revision declare MIT but ship no LICENSE or copyright "
         "notice; upstream Cargo metadata and canonical SPDX MIT permission text are staged, "
         "omitting the template copyright placeholder rather than inventing a holder or year",
-        issue="https://github.com/private_owner/music-dj-tools/issues/5351",
+        issue="https://github.com/maintainer/music-dj-tools/issues/5351",
         fetched="Mon 5 Oct 2026",
     ),
     _pin(
@@ -281,7 +281,7 @@ REVIEWED_LICENSE_TEXTS: tuple[ReviewedLicenseText, ...] = (
     *_each(
         "python",
         (("pywin32 vendored win32comext/mapi/NOTICE.md", "312"),),
-        text_relative="docs/legal/pywin32-mapi-stub-LICENSE.txt",
+        text_relative="private-path-redacted",
         source_url="https://raw.githubusercontent.com/mhammond/pywin32/22b0c0afa2ed0d5f2a990ee737311211f4b21913/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE",
         sha256="a46919cc8f01eb73f6e4b84af0d41b46b2a33b87c74e864279ef585079f82da4",
         reason="the NOTICE.md in the wheel only points at the MIT license of the compiled MAPIStubLibrary "
@@ -296,7 +296,7 @@ REVIEWED_LICENSE_TEXTS: tuple[ReviewedLicenseText, ...] = (
             ("webview2-com-sys", "0.38.2"),
             ("webview2-com-sys", "0.39.1"),
         ),
-        text_relative="docs/legal/webview2-rs-LICENSE.txt",
+        text_relative="private-path-redacted",
         source_url="https://raw.githubusercontent.com/wravery/webview2-rs/b74dc5e2b394044bea5191052868ce7a106c202c/LICENSE",
         sha256="0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
         reason="the crates.io packages declare MIT and ship no LICENSE; wravery/webview2-rs LICENSE (unchanged "
@@ -427,7 +427,7 @@ REVIEWED_LICENSE_TEXTS: tuple[ReviewedLicenseText, ...] = (
     *_each(
         "rust",
         (("selectors", "0.38.0"),),
-        text_relative="docs/legal/selectors-0.38.0-LICENSE.txt",
+        text_relative="private-path-redacted",
         source_url="https://raw.githubusercontent.com/servo/stylo/572ecba2d1600e7c3d490586692a209faf703baa/selectors/lib.rs",
         sha256="f9658ebcc5ca4784b44e5a22272bdc6107563ce6cd57cf79c62e12b70e61c9ed",
         reason="the crates.io package at 0.38.0 (git SHA 572ecba2, path_in_vcs selectors) ships no "

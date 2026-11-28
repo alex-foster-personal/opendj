@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "capture": {
+    "kind": "rekordbox-pqtz-window",
+    "source": "/api/v1/tracks/5a18a8b4cc6176e788e5e19e021149c61194f654/anlz?points=100",
+    "captured_on": "2026-09-04",
+    "track_stable_id": "5a18a8b4cc6176e788e5e19e021149c61194f654",
+    "selection": "The exact five PQTZ records at the stored active-loop endpoints 65486..67406 ms.",
+    "immutable": "Do not regenerate or rewrite this capture to make a test pass. Re-capture and independently review any source change."
+  },
+  "active_loop": {
+    "in_ms": 65486,
+    "out_ms": 67406,
+    "raw_rekordbox_beat_loop_size": 262145
+  },
+  "files": {
+    "active-loop-pqtz-captured.json": {
+      "bytes": 397,
+      "sha256": "f163156dcb2b81bfed5c8a4bb6fccc31e0f809259513357e891d0e8224e0f3fa"
+    }
+  }
+}

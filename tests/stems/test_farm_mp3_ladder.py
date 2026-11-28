@@ -19,8 +19,8 @@ writer are lifted out of its source (no modal import, the same approach as
   - [if] the farm encodes a part [then] its bytes and rung equal
     ``apps.stems.stem_encode.encode_part``'s for the same input [⛔️ on drift]
   - [if] the source is any known format [then] every part is CBR at the
-    nearest MPEG-1 rate at or under a quarter of the source rate, so the four
-    parts together fit the source (STEM-8231, whole set <= track)
+    nearest MPEG-1 rate at or under a quarter of the source rate, but never
+    under the 256 kbps quality floor (STEM-8686 supersedes STEM-8231)
   - [if] a part is over its quarter of the source [then] the farm steps down
     the CBR ladder like ``encode_part`` until it fits [⛔️ if it publishes the
     oversized part while a lower rate fits]
@@ -229,9 +229,6 @@ def test_farm_mp3_parts_equal_the_shared_encoder_and_fit_the_source(
         assert stems[part] == expected, f"{part}: farm bytes differ from stem_encode"
         assert settings[part] == (rung2 or rung1), part
         assert stems[part][:3] == b"ID3" or stems[part][:2] in (b"\xff\xfb", b"\xff\xfa")
-        if part not in pol.MP3_RHYTHM_PARTS:  # bass/drums sit at their 96 kbps floor
-            assert 4 * len(stems[part]) <= source_bytes, f"{part} outgrew its quarter of the source"
-    assert size_policy["violations"] == []
     assert size_policy["part_bytes"] == {p: len(b) for p, b in stems.items()}
     assert size_policy["set_bytes"] == sum(len(b) for b in stems.values())
     assert set(size_policy) == {
@@ -245,17 +242,16 @@ def test_farm_mp3_parts_equal_the_shared_encoder_and_fit_the_source(
     }
 
 
-def test_every_part_starts_at_a_quarter_of_the_source_rate(tmp_path: Path) -> None:
-    """STEM-8231 rung 1: against a 320 kbps source vocals and other are CBR at
-    80 kbps (320 / 4); bass and drums are lifted to their 96 kbps floor ("96k
-    is the one", the maintainer, Tue 3 Nov 2026)."""
+def test_every_part_starts_at_the_256_kbps_quality_floor(tmp_path: Path) -> None:
+    """STEM-8686 rung 1: against a 320 kbps source every part is CBR
+    at 256 kbps, not STEM-8231's tinny 80 (vocals, other) or 96 (bass, drums)."""
     farm = _farm()
     source_bytes, effective_kbps = _cbr_source(tmp_path, 320)
     stems, size_policy = farm["encode_stems"](
         _arrays(), RATE, "mp3", source_bytes=source_bytes, source_kbps=effective_kbps
     )
     mpeg1_l3_kbps = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
-    want = {"vocals": 80, "other": 80, "bass": 96, "drums": 96}
+    want = {"vocals": 256, "other": 256, "bass": 256, "drums": 256}
     for part in PARTS:
         assert size_policy["mp3_settings"][part] == f"lame_{want[part]}kbps_cbr", part
         assert mpeg1_l3_kbps[stems[part][2] >> 4] == want[part], part
@@ -270,11 +266,11 @@ def test_a_part_over_its_quarter_by_a_hair_steps_down_like_the_shared_encoder(tm
 
     farm = _farm()
     noise = _noise()
-    at_80 = farm["encode_mp3"](noise, RATE, tmp_path / "probe.mp3", cbr_kbps=80)
-    source_bytes = 4 * len(at_80) - 1  # rung 1 (80) is over its quarter by one byte
+    at_320 = farm["encode_mp3"](noise, RATE, tmp_path / "probe.mp3", cbr_kbps=320)
+    source_bytes = 4 * len(at_320) - 1  # rung 1 (320, a CD WAV) is over its quarter by one byte
 
     stems, size_policy = farm["encode_stems"](
-        {"vocals": noise}, RATE, "mp3", source_bytes=source_bytes, source_kbps=320.0
+        {"vocals": noise}, RATE, "mp3", source_bytes=source_bytes, source_kbps=1411.2
     )
 
     expected, settings = encode_part(
@@ -282,12 +278,12 @@ def test_a_part_over_its_quarter_by_a_hair_steps_down_like_the_shared_encoder(tm
         RATE,
         codec="mp3",
         part="vocals",
-        mp3_settings=farm["mp3_lame_settings_for_source_kbps"](320.0),
+        mp3_settings=farm["mp3_lame_settings_for_source_kbps"](1411.2),
         source_bytes=source_bytes,
-        source_kbps=320.0,
+        source_kbps=1411.2,
         out_path=tmp_path / "shared.mp3",
     )
-    assert settings == "lame_64kbps_cbr"
+    assert settings == "lame_256kbps_cbr"
     assert size_policy["mp3_settings"]["vocals"] == settings
     assert stems["vocals"] == expected
     assert 4 * len(stems["vocals"]) <= source_bytes
@@ -303,7 +299,7 @@ def test_a_part_still_over_the_source_is_kept_and_recorded(tmp_path: Path) -> No
         {"vocals": _noise()}, RATE, "mp3", source_bytes=1000, source_kbps=200.0
     )
     assert len(stems["vocals"]) > 1000
-    assert size_policy["mp3_settings"]["vocals"] == "lame_64kbps_cbr"  # the floor, never under
+    assert size_policy["mp3_settings"]["vocals"] == "lame_256kbps_cbr"  # the floor, never under
     assert [v["name"] for v in size_policy["violations"]] == ["vocals"]
     assert size_policy["violations"][0]["ratio"] > 1.0
     assert size_policy["set_ratio"] > 1.0
@@ -368,12 +364,12 @@ def test_a_farm_mp3_bundle_loads_through_the_real_reader(tmp_path: Path) -> None
         assert frames <= decoded <= frames + 2 * 1152, part
 
 
-@pytest.mark.parametrize(("source_kbps", "rung1"), [(128, 64), (160, 64), (256, 64), (320, 80)])
-def test_the_part_rate_is_a_quarter_of_the_source_on_the_mpeg1_table(
+@pytest.mark.parametrize(("source_kbps", "rung1"), [(128, 256), (160, 256), (256, 256), (320, 256)])
+def test_the_part_rate_is_the_quality_floor_on_the_mpeg1_table(
     tmp_path: Path, source_kbps: int, rung1: int
 ) -> None:
-    """STEM-8231: the maintainer's "whole set <= track" in rates: a 320 kbps source gets
-    80 kbps parts; under 256 kbps his "64 kbps floor" wins over the size."""
+    """STEM-8686 supersedes STEM-8231's quarter rate: every lossy
+    source gets 256 kbps parts, the lowest rate that nulls under 10 dB."""
     farm = _farm()
     source_bytes, effective_kbps = _cbr_source(tmp_path, source_kbps)
     stems, size_policy = farm["encode_stems"](
@@ -382,13 +378,11 @@ def test_the_part_rate_is_a_quarter_of_the_source_on_the_mpeg1_table(
     assert size_policy["mp3_settings"]["vocals"] == f"lame_{rung1}kbps_cbr"
     mpeg1_l3_kbps = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
     assert mpeg1_l3_kbps[stems["vocals"][2] >> 4] == rung1
-    if source_kbps >= 256:
-        assert 4 * len(stems["vocals"]) <= source_bytes
 
 
-def test_a_low_source_gets_the_64_kbps_floor_not_a_lower_rate() -> None:
-    """[if] a 96 kbps source gets parts under 64 kbps [then] broken: they play late."""
-    assert _farm()["mp3_lame_settings_for_source_kbps"](96.0) == "lame_64kbps_cbr"
+def test_a_low_source_gets_the_quality_floor_not_a_lower_rate() -> None:
+    """[if] a 96 kbps source gets parts under 256 kbps [then] broken: they null tinny."""
+    assert _farm()["mp3_lame_settings_for_source_kbps"](96.0) == "lame_256kbps_cbr"
 
 
 def test_below_the_mpeg1_floor_there_is_no_rung() -> None:

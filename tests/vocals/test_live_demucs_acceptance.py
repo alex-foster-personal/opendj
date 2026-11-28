@@ -7,7 +7,7 @@ Regression one-liners:
   - if a CUDA or CPU cache entry fails vcache._validate_entry or duration drifts then broken
   - if timeout cleanup leaves any uv/python/demucs/ffmpeg descendant then broken
   - manual_recovery_required is NOT a live leg (UNAVAILABLE: no unprivileged SIGKILL-survivor worker);
-    unit coverage in (private path) (claim lease in apps/vocals/cli_claims.py)
+    unit coverage in tests/vocals/test_cli_queue.py (claim lease in apps/vocals/cli_claims.py)
 """
 
 from __future__ import annotations

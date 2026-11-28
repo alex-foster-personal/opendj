@@ -11,10 +11,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote_plus
-
 from .client import SpotifyPlaylist, _track_id_from_spotify_uri
 from .matcher_adapter import MatchedPair
+from .purchase_links import PURCHASE_STORE_ROWS, SUGGESTED_SOURCE_KEYS, suggested_sources
 
 __all__ = [
     "SOURCE_TEMPLATES",
@@ -28,16 +27,10 @@ __all__ = [
 ]
 
 
-#: (display_name, key, url_template). Stable order matches the CSV cols.
-SOURCE_TEMPLATES: tuple[tuple[str, str, str], ...] = (
-    ("Beatport", "beatport", "https://www.beatport.com/search?q={q}"),
-    ("Bandcamp", "bandcamp", "https://bandcamp.com/search?q={q}&item_type=t"),
-    ("Qobuz", "qobuz", "https://www.qobuz.com/us-en/search?q={q}"),
-    ("Apple Music", "apple_music", "https://music.apple.com/us/search?term={q}"),
-    ("Discogs", "discogs", "https://www.discogs.com/search?q={q}&type=release"),
-)
+#: (display_name, key, url_template). Re-exported from :mod:`purchase_links`.
+SOURCE_TEMPLATES: tuple[tuple[str, str, str], ...] = PURCHASE_STORE_ROWS
 
-SOURCE_KEYS: tuple[str, ...] = tuple(key for _name, key, _ in SOURCE_TEMPLATES)
+SOURCE_KEYS: tuple[str, ...] = SUGGESTED_SOURCE_KEYS
 
 
 @dataclass(frozen=True)
@@ -63,8 +56,7 @@ def format_duration(ms: int) -> str:
 
 def build_search_urls(artist: str, title: str) -> dict[str, str]:
     """Deep-link search URLs for acquisition CSV/MD and pending-track JSON."""
-    q = quote_plus(f"{artist} {title}".strip())
-    return {key: template.format(q=q) for _name, key, template in SOURCE_TEMPLATES}
+    return suggested_sources(artist, title)
 
 
 def build_acquisition_entries(

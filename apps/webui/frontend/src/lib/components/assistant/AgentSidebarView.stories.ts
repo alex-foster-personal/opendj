@@ -151,7 +151,7 @@ const declined = resume(confirmHeld, [
 const decks = call('call_state_1', 'app_state');
 const NO_PAGE: ToolError = {
 	code: 'no_performance_page',
-	message: 'no performance page is open; open /performance in the app first'
+	message: 'Open Gig to control the decks, then ask again.'
 };
 const toolFailed = turn("What's loaded on each deck?", [
 	{ type: 'tier', tier: 'fast', model: FAST, reason: 'deck question' },

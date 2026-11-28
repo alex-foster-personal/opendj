@@ -18,7 +18,7 @@ is the single source; the librosa backend delegates through
 An EDM-tuned candidate (edma/bgate, Faraldo, Jorda & Herrera 2017, "A
 Multi-Profile Method for Key Estimation in EDM," AES Conference on Semantic
 Audio) was attempted in this round and removed: this repo's own
-(private path) section 5.1 states the provenance rule for those
+private-path-redacted section 5.1 states the provenance rule for those
 constants explicitly -- transcribed from the Faraldo papers themselves, never
 from Essentia's AGPL-licensed key.cpp or the unlicensed edmkey repository.
 The values previously here were sourced from Essentia's source, which

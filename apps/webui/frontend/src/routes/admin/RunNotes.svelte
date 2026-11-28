@@ -4,7 +4,7 @@
 	 *
 	 * The cards say what moved; this says why it moved and how much of it to
 	 * believe. Text comes from the snapshot's `notes` field in
-	 * (private path) (written by `kpi_append.py --note`), so a
+	 * private-path-redacted (written by `kpi_append.py --note`), so a
 	 * run with no note says so rather than showing invented commentary.
 	 */
 	import { untrack } from 'svelte';

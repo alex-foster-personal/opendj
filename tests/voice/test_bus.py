@@ -58,7 +58,7 @@ class TestMakeBus:
         """Phase 5 is shipped, so the happy path is StateBackedBus.
 
         We point the state DB at ``tmp_path`` to avoid touching the
-        developer's real ``(private path)``.
+        developer's real ``private-path-redacted``.
         """
         monkeypatch.setattr("apps.shared.state.paths.STATE_DB", tmp_path / "state.db")
         # The module-level constant used by db.open_rw's default path

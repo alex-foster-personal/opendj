@@ -2,8 +2,9 @@
 	/**
 	 * Backstage farm jobs (issue #11242, parent #2413): read-only status for long-
 	 * running engine work. Rows come from GET /api/v1/jobs (via jobsStore); the
-	 * CloudSync scheduler last result from GET /api/v1/cloudsync/status. No
-	 * re-enqueue or cancel here yet.
+	 * CloudSync scheduler last result from GET /api/v1/cloudsync/status. A
+	 * finished row re-enqueues after a second, confirming click
+	 * (farm-reenqueue-confirm.ts, issue #15547); no cancel here.
 	 */
 	import { onMount } from 'svelte';
 	import { jobsRefusal } from '$lib/api/capabilities.svelte';
@@ -14,18 +15,34 @@
 		farmActiveJobs,
 		formatDurationMs,
 		formatJobTime,
+		isTerminal,
 		jobRunDurationMs,
 		jobsStore,
 		lastFinishedFarmJob,
 		type FarmEngineJobKind,
 		type Job
 	} from '$lib/rb/jobs-store.svelte';
+	import {
+		FARM_REENQUEUE_IDLE,
+		farmReenqueueConfirm,
+		type FarmReenqueueState
+	} from './farm-reenqueue-confirm';
 
 	const POLL_MS = 10_000;
 
 	let cloudStatus = $state<CloudSyncStatus | null>(null);
 	let cloudError = $state<string | null>(null);
 	let cloudLoaded = $state(false);
+
+	let reenqueueState = $state<FarmReenqueueState>(FARM_REENQUEUE_IDLE);
+	const reenqueueConfirm = farmReenqueueConfirm((next) => (reenqueueState = next));
+
+	/** The store's re-enqueue, rethrowing the refusal it records for this row. */
+	async function storeReenqueue(id: string): Promise<void> {
+		await jobsStore.reenqueue(id);
+		const refused = jobsStore.actionError;
+		if (refused !== null && refused.id === id) throw new Error(refused.message);
+	}
 
 	const refusal = $derived(jobsRefusal());
 	const activeRows = $derived(farmActiveJobs(jobsStore.jobs));
@@ -107,6 +124,12 @@
 		</div>
 	{/if}
 
+	{#if reenqueueState.error !== null}
+		<div class="fatal" role="alert" title={reenqueueState.error}>
+			Re-enqueue refused: {reenqueueState.error}
+		</div>
+	{/if}
+
 	{#each FARM_ENGINE_JOB_KINDS as kind (kind)}
 		{@const label = FARM_JOB_KIND_LABELS[kind]}
 		{@const active = activeByKind[kind]}
@@ -142,6 +165,7 @@
 							<th scope="col">started</th>
 							<th scope="col">finished</th>
 							<th scope="col">id</th>
+							<th scope="col">action</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -153,6 +177,31 @@
 								<td>{formatJobTime(row.started_at)}</td>
 								<td>{formatJobTime(row.finished_at)}</td>
 								<td><code class="id">{row.id}</code></td>
+								<td>
+									{#if isTerminal(row)}
+										{#if reenqueueState.confirmingId === row.id}
+											<button
+												type="button"
+												disabled={jobsStore.busyId === row.id}
+												title="Queue this job again as a new attempt"
+												onclick={() => void reenqueueConfirm.confirm(row, storeReenqueue)}
+											>
+												Confirm re-enqueue
+											</button>
+											<button type="button" onclick={() => reenqueueConfirm.cancel()}>
+												Cancel
+											</button>
+										{:else}
+											<button
+												type="button"
+												title="Re-enqueue this finished job; a second click confirms"
+												onclick={() => reenqueueConfirm.ask(row)}
+											>
+												Re-enqueue
+											</button>
+										{/if}
+									{/if}
+								</td>
 							</tr>
 						{/each}
 					</tbody>

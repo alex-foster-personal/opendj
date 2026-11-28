@@ -30,7 +30,7 @@ DEMOTE_VARIABLE = "CI_PR_DEMOTE_WEAK_LINKS"
 #: `bundle_prs`. Schema 3 (Fri 30 Oct 2026, TEST-BUDGET) adds `budget`: the runner-minute
 #: budget the run was fitted to, the planned minutes before and after, and the weak-link
 #: modules it dropped (scripts/ci_test_budget.py); None when `select` ran without `--budget`.
-#: Schema 4 adds `policy` and `demoted` (TEST-CUT items 2 and 3, (private path)).
+#: Schema 4 adds `policy` and `demoted` (TEST-CUT items 2 and 3, private-path-redacted).
 #: Schema 5 (Tue 3 Nov 2026) adds `main_push_base`: the commit a main push diffed against.
 SCHEMA = 5
 RECORD_NAME = "selection.json"

@@ -329,6 +329,9 @@ def test_documented_sets_mutations_refused(method: str, path: str) -> None:
     if method == "POST" and _is_recorder_lifecycle_path(path):
         assert validate_api_path(path, method=method) == path
         return
+    if (method, path) == ("PUT", "/api/sets/recorder/auto-start"):
+        assert validate_api_path(path, method=method) == path
+        return
     with pytest.raises(SafetyRefusal) as error:
         validate_api_path(path, method=method)
     assert error.value.code == "invalid_path"
@@ -462,3 +465,15 @@ def test_a_sampler_delete_order_needs_the_destructive_switch(order: dict, audio:
     opened = {**audio, "OPENDJ_MCP_ENABLE_DESTRUCTIVE": "1"}
     assert guard_order(order, environ=opened) == (order, None)
     guard_library_request("DELETE", "/api/v1/sampler/slots/cap-1", environ=opened)
+
+
+@pytest.mark.requirement("EDGESAMP-15534")
+def test_a_sampler_set_delete_order_needs_the_destructive_switch() -> None:
+    """[if] an agent order deletes a sampler set [then] it is refused unless the destructive switch is on, as DELETE /api/v1/sampler/sets is, [else stop]."""
+    order = {"single": {"type": "sampler_set_delete", "set_id": "L1"}}
+    with pytest.raises(SafetyRefusal) as refused:
+        guard_order(order, environ={})
+    assert refused.value.code == "destructive_blocked"
+    with pytest.raises(SafetyRefusal):
+        guard_library_request("DELETE", "/api/v1/sampler/sets/L1", environ={})
+    assert guard_order(order, environ={"OPENDJ_MCP_ENABLE_DESTRUCTIVE": "1"}) == (order, None)

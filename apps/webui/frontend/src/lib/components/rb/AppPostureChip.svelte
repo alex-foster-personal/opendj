@@ -25,8 +25,13 @@
 
 	const helperActive = $derived(uiPrefs.gig_helper === 'on' && uiPrefs.app_posture === 'gig');
 	const pressureBand = $derived(readMachinePressure()?.band ?? 'unknown');
-	const recordable = $derived(
-		showRecordControl && !libraryWorkspace.active && setRecordingEnabled()
+	// SETREC-15677: a running recording keeps its REC light (and one-click
+	// stop) in the library workspace too, so audio is never written unseen.
+	const recordable = $derived.by(
+		() =>
+			showRecordControl &&
+			setRecordingEnabled() &&
+			(!libraryWorkspace.active || chrome.recorder.active)
 	);
 	const chrome = usePerformanceRecorderChrome(() => recordable);
 	const recordBullets = recordControlExplainerBullets();

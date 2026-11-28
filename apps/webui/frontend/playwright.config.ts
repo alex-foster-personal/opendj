@@ -83,8 +83,10 @@ export default defineConfig({
 		// under playwright.rekordbox-gate.config.ts (60s timeout) instead.
 		'**/artwork-reader-unavailable.spec.ts', // playwright.rekordbox-gate.config.ts (30s root timeout too tight, #1463 thread 3961468764)
 		'**/echo-headroom-real-audio.spec.ts', // playwright.echo-headroom.config.ts (real-audio echo headroom, own harness)
+		'**/fx-ab-page.spec.ts', // playwright.fx-ab.config.ts (built static page, no server)
 		'**/missing-tracks-folder.spec.ts', // playwright.rekordbox-gate.config.ts
 		'**/boot-burst.spec.ts', // playwright.boot-burst.config.ts (real library benchmark)
+		'**/shell-capture.spec.ts', // playwright.electron-shell.config.ts (Electron main-process window capture)
 		'**/library-playlist-switch-latency.spec.ts', // playwright.playlist-switch-latency.config.ts (PERF-UI-05 gate)
 		'**/library-playlist-fill-pages.spec.ts', // playwright.playlist-switch-latency.config.ts (LIBM-134, its 1k fixture)
 		'**/library-scroll-frames.spec.ts', // playwright.playlist-switch-latency.config.ts (PERF-CAPTURE-04, its 1k fixture)
@@ -101,11 +103,13 @@ export default defineConfig({
 		'**/cmdk-ttx.spec.ts', // playwright.cmdk-ttx.config.ts (real engine, cmdk.v2 + actions on, 4-track fixture)
 		'**/performance-*.spec.ts', // playwright.performance.config.ts (real library)
 		'**/leak-cycle-probe.spec.ts', // playwright.performance.config.ts (PERF-LEAK-11717 leak cycle probe; operator-only)
+		'**/autoplay-never-silent.spec.ts', // playwright.performance.config.ts (AUTOPLAY-16236 silence measured at the page output)
 		'**/pairing-arrow.spec.ts', // playwright.pairing-arrow.config.ts (seeds the 26-track fixture its webServer needs; `just test-pairing-arrow`)
 		'**/kpi-boot-library-capture.spec.ts', // playwright.kpi-boot-library-capture.config.ts (PERF-UI-03 boot KPI capture; operator-only)
 		'**/kpi-first-browse-capture.spec.ts', // playwright.kpi-first-browse-capture.config.ts (S9/S11 first-browse KPI capture; operator-only)
 		'**/js-heap-after-pane.spec.ts', // playwright.js-heap-after-pane.config.ts (PERF-CAPTURE JS heap after All Tracks fill; operator-only)
 		'**/library-mode-perf-capture.spec.ts', // playwright.library-mode-perf.config.ts (PERFMODE-14 library-mode capture; operator-only)
+		'**/player-playback-cost.spec.ts', // playwright.player-playback-cost.config.ts (PERFMODE-16521 playback cost per mode; operator-only)
 		'**/kpi-login-capture.spec.ts', // playwright.kpi-capture.config.ts (S13 login KPI capture; operator-only)
 		'**/kpi-s2-capture.spec.ts', // playwright.kpi-s2-capture.config.ts (S2 press-to-audible KPI capture; operator-only)
 		'**/library-mode-perf-capture.spec.ts', // playwright.library-mode-perf.config.ts (library-mode KPI capture; operator-only)
@@ -126,6 +130,8 @@ export default defineConfig({
 		'**/webkit-deckload.spec.ts', // playwright.webkit-deckload.config.ts (built artifact)
 		'**/stem-dial-drag-webkit.spec.ts', // playwright.webkit-deckload.config.ts (WebKit pointer capture)
 		'**/deckload-smoke.spec.ts', // playwright.webkit-deckload.config.ts (built artifact, chromium+webkit, #770)
+		'**/oj-restored-chat-mirror.spec.ts', // production fixture writer and engine-served artifact
+		'**/library-menu-presentation.spec.ts', // playwright.webkit-deckload.config.ts (production menu copy)
 		'**/playlist-detail.spec.ts', // playwright.webkit-deckload.config.ts (built artifact, fixture playlists, #859)
 		'**/desktop-setup.spec.ts', // playwright.desktop-setup.config.ts (static http.server)
 		'**/play-analytics.spec.ts', // playwright.play-analytics.config.ts (fixture server)
@@ -146,8 +152,11 @@ export default defineConfig({
 		'**/silence-expected-audible.spec.ts', // playwright.silence-expected-audible.config.ts (real backend + bench clips)
 		'**/libm120-scale-bench.spec.ts', // playwright.libm120.config.ts (production build benchmark)
 		'**/color-fx-placement-render.spec.ts', // playwright.color-fx-placement.config.ts (OfflineAudioContext render, no dev server)
+		'**/fx-render.spec.ts', // playwright.fx-render.config.ts (effect render harness, OfflineAudioContext, no dev server)
+		'**/fx-cpu.spec.ts', // playwright.fx-render.config.ts (effect CPU render harness, OfflineAudioContext, no dev server)
 		'**/synth-signals-hash.spec.ts', // playwright.synth-signals.config.ts (synth-signals hashes, no dev server)
-		'**/library-error-zoom.spec.ts' // playwright.library-error-zoom.config.ts (200% zoom search errors)
+		'**/library-error-zoom.spec.ts', // playwright.library-error-zoom.config.ts (200% zoom search errors)
+		'**/mobile-library.spec.ts' // playwright.mobile-library.config.ts (mobile WebKit fixture journey)
 	],
 	fullyParallel: false,
 	workers: 1,

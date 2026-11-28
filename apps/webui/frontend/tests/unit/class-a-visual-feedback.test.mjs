@@ -48,7 +48,7 @@ test('StemRow chips are not disabled by deck pending', () => {
 	const row = componentSource('lib/components/rb/deck/StemRow.svelte');
 	assert.match(row, /disabled=\{!ready \|\| unavailable\(stem\.id\)\}/);
 	assert.doesNotMatch(row, /disabled=\{[^}]*pending[^}]*\}/);
-	assert.match(row, /aria-busy=\{pending\}/);
+	assert.match(row, /aria-busy=\{chipBusy\}/);
 });
 
 test('mixer knobs and faders do not disable on pending', () => {

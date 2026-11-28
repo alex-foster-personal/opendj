@@ -19,7 +19,7 @@ whose words this machine cannot produce remains a 404 whose detail says WHICH
 failure it is.
 
 **Connections.** Reads use :func:`get_lyrics_read_conn`, which resolves
-``request.app.state.state_db_path`` with NO ``(private path)`` default:
+``request.app.state.state_db_path`` with NO ``private-path-redacted`` default:
 a daemon built without that attribute must raise AttributeError, not read (or
 create) a DB relative to whatever directory it was started from.
 ``lyric_verdict`` is a SYNCED table, so the two endpoints that write rows
@@ -45,6 +45,7 @@ from apps.lyrics import lines as lyric_lines
 from apps.lyrics import purge as lyric_purge
 from apps.lyrics.vocal_presence import NO_LYRICS_MAX_COVERAGE, SPARSE_MAX_COVERAGE
 from apps.shared.state.schema import LYRIC_OVERRIDES
+from apps.shared.state.user_values import effective_identity_sql
 
 from .cloudsync import get_cloudsync_write_conn
 from .lyrics_words_models import (
@@ -91,7 +92,7 @@ NO_SINGLE_TRACK_HYDRATE: str = (
 def _state_db_path(request: Request) -> Path:
     """The configured state DB. NO default, deliberately.
 
-    ``(private path)`` as a fallback is relative, so a daemon started
+    ``private-path-redacted`` as a fallback is relative, so a daemon started
     from the wrong directory would quietly serve (and write) a different
     library's verdicts. Reading the attribute directly means a misconfigured
     app raises AttributeError on the first request instead.
@@ -209,7 +210,7 @@ def _titles_by_stable_id(
     marks = ",".join("?" for _ in stable_ids)
     out: dict[str, tuple[str | None, str | None]] = {}
     for row in conn.execute(
-        f"SELECT stable_id, title, artists_json FROM tracks "
+        f"SELECT stable_id, {effective_identity_sql('title')}, {effective_identity_sql('artist')} FROM tracks "
         f"WHERE stable_id IN ({marks}) AND deleted_at IS NULL",
         stable_ids,
     ):
@@ -505,7 +506,7 @@ def post_lyrics_verdicts_backfill(
 
 @router.get("/bench/lyrics-kpi", response_model=LyricsKpiOut)
 def get_lyrics_kpi_ledger() -> LyricsKpiOut:
-    """The lyrics KPI ledger verbatim (``(private path)``).
+    """The lyrics KPI ledger verbatim (``private-path-redacted``).
 
     Read-only here: appending a snapshot is a CLI act
     (``scripts/bench/lyrics_kpi_append.py``) so the ledger keeps one writer.

@@ -81,12 +81,58 @@
 		},
 		{
 			"kind": "double",
+			"side": "bottom",
+			"otherSide": "top",
+			"selector": "div.header-controls-cluster > button.rb-lit-button.master-dd",
+			"other": "div.header-controls-cluster > button.rb-lit-button.nav-back",
+			"count": 1,
+			"skins": ["default", "mono-dev"],
+			"reason": "The Crate Desk's narrow browser pane wraps MASTER above Back; both keep theme borders until SKINLAYOUT picks a single seam (#13525). Remove when the wrap row uses horizontal rails only."
+		},
+		{
+			"kind": "double",
 			"side": "right",
 			"otherSide": "left",
 			"selector": "div.folder-path-row > input",
 			"other": "button.folder-pick",
 			"count": 4,
 			"reason": "The joined folder path field and Choose picker on /settings (MusicFolderRows.svelte) still paint a 2px seam in Chromium's border audit despite border-right: none on the input; remove when the control uses one bordered shell."
+		},
+		{
+			"kind": "double",
+			"side": "top",
+			"otherSide": "top",
+			"selector": "details.mode-picker > div.mode-menu",
+			"other": "div.deck-col > section.rb-deck.rb-panel",
+			"count": 2,
+			"reason": "The fixed mode menu's top rule meets each deck column's inset ring when two decks are loaded on /performance (#13525). Unify when TopBar and Deck share one horizontal rail under the dropdown."
+		},
+		{
+			"kind": "double",
+			"side": "bottom",
+			"otherSide": "bottom",
+			"selector": "div.icon-cluster-extra > div.icon-row",
+			"other": "span.explainer > button[data-testid=\"key-sync-deck-1\"]",
+			"count": 1,
+			"reason": "The feature-icon overflow row's bottom border stacks on the key-sync explainer button when the cluster expands on /performance (#13525). Flatten when TopBar draws one tray seam for phase icons."
+		},
+		{
+			"kind": "double",
+			"side": "bottom",
+			"otherSide": "top",
+			"selector": "div.sel-node > header.rb-topbar.rb-panel",
+			"other": "div.deck-col > section.rb-deck.rb-panel",
+			"count": 2,
+			"reason": "The selector-tree wrapper around the top bar sits above each deck column; its bottom rule meets the deck panel's top inset ring (#13525, +page.svelte sel-node). Remove when the topbar/deck vertical seam is owned in one place."
+		},
+		{
+			"kind": "double",
+			"side": "bottom",
+			"otherSide": "top",
+			"selector": "div.sel-node > header.rb-topbar.rb-panel",
+			"other": "div.deck-area > section.rb-mixer.rb-panel",
+			"count": 1,
+			"reason": "The selector-tree topbar wrapper's bottom rule meets the mixer panel's top border on /performance (#13525). Remove when the header-to-mixer seam is a single shared edge."
 		}
 	]
 }

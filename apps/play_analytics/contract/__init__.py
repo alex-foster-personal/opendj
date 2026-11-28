@@ -27,7 +27,7 @@ EventsTable = Literal["events", "set_events"]
 #: ``djay_monitor`` carry no dwell -- their upstream app already decided
 #: what earned a history row -- so they are never filtered here.
 #:
-#: 60s comes from (private path), which
+#: 60s comes from private-path-redacted, which
 #: measured 3678 real dwell gaps and found NO trough: the populations a
 #: threshold would separate are not separated in the data. 60s is where
 #: the flat sub-60s shelf gives way to the mix mode, and it sits below

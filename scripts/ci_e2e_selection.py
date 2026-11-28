@@ -14,7 +14,7 @@ named gate fetched from the dev server during a full run
 built and published by `scripts/e2e_footprints_refresh.py`), ranked and fitted into a
 runner-minute budget (`ci/e2e-budget.json`; the maintainer, Fri 30 Oct 2026: a hard cap per run,
 the e2e share about 4 minutes on a frontend PR). Decision record:
-(private path); rule: (private path).
+private-path-redacted; rule: private-path-redacted.
 
 Mode, decided once in the scope job and read by the gate's steps:
 
@@ -31,7 +31,7 @@ Candidates, each with a reason (the record names every rule that fired):
   - unmeasured: a spec the map saw fail or time out, a spec on disk the map never collected,
     a dev-server gate absent from the map, and the static gates (webkit, deck-load smoke,
     stretch, master12, onboarding, the two Cmd K gates, which no request log can footprint) when any file under
-    the frontend changed. Ranked after every overlap; a static gate is priced by static_gates_min so an unmeasured gate is never free.
+    the frontend changed. Strong: never dropped by the budget; a static gate is priced by static_gates_min.
 
 The budget (`fit`): planned minutes = root overhead + root spec seconds, plus per kept gate
 its overhead + seconds. Strong items are priced first; the weak candidates are taken in
@@ -255,7 +255,7 @@ def replay(
         "FULL causes:",
     ]
     lines += [f"- {count} x {cause}" for cause, count in sorted(causes.items(), key=lambda kv: -kv[1])]
-    lines += ["", "per merge (sha, mode, kept (private path), gates, planned min, first reason):"]
+    lines += ["", "per merge (sha, mode, kept private-path-redacted, gates, planned min, first reason):"]
     for sha, record in zip(shas_in_scope, rows, strict=True):
         planned_min = record.budget["planned_min"] if record.budget else 0.0
         lines.append(

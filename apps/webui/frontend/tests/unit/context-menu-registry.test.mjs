@@ -5,7 +5,7 @@
 //    openapi.json. Each check has a negative control so a broken parser cannot
 //    pass by finding nothing.
 // 2. Every resolved item is well formed over the pairwise context set.
-// 3. The golden matrix per target kind matches (private path)/<kind>.md.
+// 3. The golden matrix per target kind matches private-path-redacted/<kind>.md.
 //    Regenerate with UPDATE_CONTEXT_MENU_GOLDENS=1.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 const FRONTEND = fileURLToPath(new URL('../..', import.meta.url));
 const REPO = fileURLToPath(new URL('../../../../..', import.meta.url));
-const GOLDEN_DIR = `${REPO}(private path)`;
+const GOLDEN_DIR = `${REPO}private-path-redacted`;
 const UPDATE = process.env.UPDATE_CONTEXT_MENU_GOLDENS === '1';
 
 let commands;
@@ -27,7 +27,6 @@ let deckMove;
 let mixerActions;
 let targetOfMod;
 let bind;
-
 before(async () => {
 	commands = await loadTypeScriptModule('src/lib/context-menu/commands.ts');
 	registry = await loadTypeScriptModule('src/lib/context-menu/registry.ts');
@@ -296,12 +295,13 @@ test('Remove from playlist exists only inside a playlist', () => {
 test('tree folders get no Duplicate/Forbid duplicates and the root has no dead items (rows 6-8)', () => {
 	assert.deepEqual(
 		registry.menuFor({ kind: 'playlists-root' }, {}).map((i) => i.id),
-		// LIBTREE-02: Sort A-Z is a live item with a route, not a dead one.
-		['new-playlist', 'new-smartlist', 'sort-name']
+		// LIBTREE-02: Sort A-Z is a live item with a route, not a dead one. #15616: New folder
+		// is hidden by the tree menu until its callback is passed.
+		['new-playlist', 'new-smartlist', 'new-folder', 'sort-name']
 	);
 	assert.deepEqual(
 		registry.menuFor({ kind: 'playlist-folder' }, {}).map((i) => i.id),
-		['new-playlist', 'new-smartlist', 'rename', 'delete']
+		['new-playlist', 'new-smartlist', 'new-sublist', 'rename', 'delete']
 	);
 	const smartlist = registry.menuFor({ kind: 'smartlist' }, { refreshing: false }).map((i) => i.id);
 	assert.ok(!smartlist.includes('reveal'));
@@ -317,7 +317,8 @@ test('non-stick read-only trees stay empty; library source tabs offer refresh an
 		[
 			['source-refresh', true],
 			['source-finder', false],
-			['source-settings', true]
+			['source-settings', true],
+			['source-export-xml', true]
 		]
 	);
 	assert.ok((src.find((i) => i.id === 'source-finder')?.disabledReason ?? '').length > 0);
@@ -344,6 +345,15 @@ test('library source menu binds refresh and settings through the registry (#1332
 	const refresh = unwired.find((i) => i.id === 'source-refresh');
 	assert.equal(refresh?.run, undefined);
 	assert.match(refresh?.title ?? '', /not available in this view/);
+});
+
+test('library-source menu actions wire menuFor and bindMenuItems like other hosts (#13325)', () => {
+	const src = readFileSync(
+		`${FRONTEND}/src/lib/components/rb/browser/library-source-menu-actions.ts`,
+		'utf8'
+	);
+	assert.match(src, /bindMenuItems/);
+	assert.match(src, /menuFor\(\{ kind: 'library-source' \}/);
 });
 
 test('every target kind contributes at least one menu item somewhere (#9451)', () => {
@@ -479,14 +489,81 @@ test('multi-row selection disables Track info, Show in Finder and Related tracks
 	assert.equal(single.finder.enabled, true);
 });
 
-test('perf-empty: load selection, layout checks and settings (#9451)', () => {
-	const closed = registry.menuFor({ kind: 'perf-empty' }, { browser: false, view: 'waveform' });
+test('library titles describe actions without exposing transport details (#16298)', () => {
+	for (const kind of registry.LIBRARY_CONTEXT_MENU_TARGET_KINDS) {
+		for (const { items } of permutations.resolveMatrix(kind).rows) {
+			for (const item of items.filter((item) => item.enabled)) {
+				assert.doesNotMatch(
+					item.title,
+					/\/api\/v1\/|\b(?:IPC|opendj|python|GET|POST|PATCH|DELETE)\b|\{.*\}/,
+					`${kind}/${item.id}`
+				);
+			}
+		}
+	}
+	const ctx = {
+		selection: 'one',
+		source: 'playlist',
+		audio: 'present',
+		stems: 'none',
+		tracklistHidden: 'shown',
+		workspace: 'performance',
+		cloudOffload: 'ready'
+	};
+	const resolve = (context = ctx, count = 1) =>
+		Object.fromEntries(
+			registry
+				.menuFor({ kind: 'track', count, rows: count }, context)
+				.map((item) => [item.id, item])
+		);
+	const items = resolve();
+	assert.equal(items['add-playlist'].title, 'Choose a playlist for the selected tracks');
+	for (const id of ['load-1', 'load-2', 'load-3', 'load-4', 'track-info', 'add-tag-list']) {
+		assert.equal(items[id].enabled, true);
+	}
+	assert.match(items['remove-playlist'].title, /audio file is not (touched|deleted)/i);
+	assert.match(items['remove-library'].title, /audio file is not (touched|deleted)/i);
+	assert.equal(
+		resolve({ ...ctx, source: 'deleted' })['restore-library'].title,
+		'Restore the removed track and its playlist memberships'
+	);
+	assert.equal(resolve(ctx, 3).analyze.title, 'Re-analyze 3 tracks');
+	assert.equal(
+		resolve({ ...ctx, tracklistHidden: 'hidden' })['tracklist-hidden'].title,
+		'Show in tracklists'
+	);
+	assert.match(resolve({ ...ctx, audio: 'missing' })['load-1'].title, /audio file is missing/);
+	assert.match(
+		resolve({ ...ctx, selection: 'many' }, 3)['track-info'].title,
+		/select a single row/
+	);
+});
+
+test('perf-empty: production keeps settings; development retains load and layout (#16298)', () => {
+	for (const browser of [false, true]) {
+		const production = registry.menuFor(
+			{ kind: 'perf-empty' },
+			{ development: false, browser, view: 'list' }
+		);
+		assert.deepEqual(
+			production.map((item) => item.id),
+			['settings']
+		);
+		assert.equal(production[0].enabled, true);
+	}
+	const closed = registry.menuFor(
+		{ kind: 'perf-empty' },
+		{ development: true, browser: false, view: 'waveform' }
+	);
 	for (const deck of [1, 2, 3, 4]) {
 		const item = closed.find((i) => i.id === `load-selected-${deck}`);
 		assert.equal(item?.enabled, false);
 		assert.ok((item?.disabledReason ?? '').includes('browser'));
 	}
-	const open = registry.menuFor({ kind: 'perf-empty' }, { browser: true, view: 'list' });
+	const open = registry.menuFor(
+		{ kind: 'perf-empty' },
+		{ development: true, browser: true, view: 'list' }
+	);
 	for (const deck of [1, 2, 3, 4]) {
 		assert.equal(open.find((i) => i.id === `load-selected-${deck}`)?.enabled, true);
 	}
@@ -532,7 +609,7 @@ test('hot cue and mixer targets get their own items, not deck items (rows 13, 15
 	assert.ok(byId['trim-auto-gain'], 'trim-auto-gain on mixer channel');
 });
 
-/** Stands in for (private path) (#9447 not merged). */
+/** Stands in for private-path-redacted (#9447 not merged). */
 const EPIC_MIXER_REF = {
 	'mixer-channel': [
 		{ feature: 'Reset EQ', id: 'eq-reset' },
@@ -772,7 +849,7 @@ test('trackAudioOf buckets listing availability', () => {
 	);
 });
 
-test('golden matrices match (private path)/<kind>.md', () => {
+test('golden matrices match private-path-redacted/<kind>.md', () => {
 	if (UPDATE) mkdirSync(GOLDEN_DIR, { recursive: true });
 	const stale = [];
 	for (const kind of permutations.MENU_TARGET_KINDS) {
@@ -1052,4 +1129,60 @@ test("#9448: deck covers at least 80% of the epic's rekordbox / Serato deck refe
 		if (ids.has(itemId)) present += 1;
 	}
 	assert.ok(present / EPIC_DECK_REF.length >= 0.8, `${present}/${EPIC_DECK_REF.length}`);
+});
+
+// requirement CLOUDSYNC-14960 (issue #14909): offload items are off, with the reason, when R2 is not set up
+const OFFLOAD_ITEMS = ['offload', 'offload-restore-24h', 'offload-restore-permanent'];
+
+test('offload items render disabled with the not-set-up reason when cloud offload is unconfigured', () => {
+	/** [if] offload is not configured [then] the three offload items render disabled with the reason text, [else stop]. */
+	for (const audio of ['present', 'offloaded', 'temporary']) {
+		for (const selection of ['one', 'many']) {
+			const ctx = {
+				selection,
+				source: 'collection',
+				audio,
+				stems: 'none',
+				tracklistHidden: 'shown',
+				workspace: 'performance',
+				cloudOffload: 'unconfigured'
+			};
+			const count = selection === 'one' ? 1 : 3;
+			const items = registry.menuFor({ kind: 'track', count, rows: count }, ctx);
+			for (const id of OFFLOAD_ITEMS) {
+				const item = items.find((i) => i.id === id);
+				assert.ok(item, `${id} is hidden instead of disabled (${audio}, ${selection})`);
+				assert.equal(
+					item.enabled,
+					false,
+					`${id} stays enabled without R2 (${audio}, ${selection})`
+				);
+				assert.equal(item.disabledReason, registry.OFFLOAD_NOT_SET_UP_MENU_REASON);
+				// FT-offload-messages: the tooltip says where to set it up, not only that it is not.
+				assert.equal(
+					item.title,
+					'Cloud offload is not set up on this machine. Set it up in Settings > Cloud offload'
+				);
+			}
+		}
+	}
+});
+
+test('a configured machine resolves every track menu exactly as one with no offload fact', () => {
+	/** [if] offload is configured [then] every pairwise track menu matches the menu resolved without the new field, [else stop]. */
+	assert.deepEqual(permutations.MENU_CONTEXT_SPACE.track.cloudOffload, ['ready', 'unconfigured']);
+	const { rows } = permutations.pairwiseContexts('track');
+	for (const ctx of rows) {
+		const { cloudOffload: _unused, ...today } = ctx;
+		const target = {
+			kind: 'track',
+			count: ctx.selection === 'one' ? 1 : 3,
+			rows: ctx.selection === 'one' ? 1 : 3
+		};
+		assert.deepEqual(
+			registry.menuFor(target, { ...today, cloudOffload: 'ready' }),
+			registry.menuFor(target, today),
+			`a configured machine's menu changed for ${JSON.stringify(today)}`
+		);
+	}
 });

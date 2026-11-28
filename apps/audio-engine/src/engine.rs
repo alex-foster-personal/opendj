@@ -1,4 +1,4 @@
-// MOD-ZONE: RED | (private path)
+// MOD-ZONE: RED | private-path-redacted
 //! The engine actor: the single owner of playback state.
 //!
 //! Every sender (UI, MIDI, agent, CLI) reaches the engine through `apply`, one
@@ -18,6 +18,7 @@ use crate::control_capture::{self, ControlSource, ControlStamp};
 use crate::deck::{Beat, Deck, Track};
 use crate::dsp::Smoothed;
 use crate::mixer::{self, Assign};
+use crate::shadow_lock::{validate_shadow_start, ShadowLocks};
 
 /// Decks the performance surface shows and the mixer maps (channels 1-4).
 pub const LIVE_DECKS: usize = 4;
@@ -82,6 +83,11 @@ pub type DeckId = u8;
 #[inline]
 pub const fn is_shadow_deck(deck: DeckId) -> bool {
     deck as usize > LIVE_DECKS
+}
+
+#[inline]
+pub const fn is_live_deck(deck: DeckId) -> bool {
+    deck >= 1 && deck <= LIVE_DECKS as u8
 }
 
 #[inline]
@@ -225,7 +231,7 @@ impl LoopCueCapture {
 }
 
 /// Coalesce continuous mixer moves to the 10 ms render quantum in
-/// `(private path)` (via PR #10726): first and last values kept.
+/// `private-path-redacted` (via PR #10726): first and last values kept.
 pub const CAPTURE_QUANTUM_MS: u64 = 10;
 
 const MIXER_CAPTURE_SLOTS: usize = 40;
@@ -553,6 +559,14 @@ pub enum EngineCmd {
         deck: DeckId,
         track: Arc<Track>,
     },
+    ShadowStart {
+        shadow: DeckId,
+        parent: DeckId,
+        track: Arc<Track>,
+    },
+    ShadowStop {
+        shadow: DeckId,
+    },
     Unload {
         deck: DeckId,
     },
@@ -648,11 +662,19 @@ pub enum EngineCmd {
     Crossfader {
         value: f64,
     },
+    /// The TRIM range in dB, 6 or 9 (issue #10108): one law for every deck.
+    TrimRange {
+        db: f64,
+    },
     MasterVolume {
         value: f64,
     },
     MasterMute {
         muted: bool,
+    },
+    /// Issue #10127: the channel EQ corner set, for every deck (shadow slots included).
+    EqVoicing {
+        voicing: mixer::EqVoicing,
     },
 }
 
@@ -711,6 +733,7 @@ pub struct DeckSnapshot {
     pub loop_beats: Option<f64>,
     pub trim: f64,
     pub eq: [f64; 3],
+    pub eq_voicing: mixer::EqVoicing,
     pub filter: f64,
     pub fader: f64,
     pub assign: Assign,
@@ -729,6 +752,8 @@ pub struct Snapshot {
     pub crossfader: f64,
     pub master_volume: f64,
     pub master_muted: bool,
+    /// The TRIM range every deck applies, 6 or 9 dB (issue #10108).
+    pub trim_range_db: f64,
     /// RMS of the master bus over the last complete `METER_WINDOW_FRAMES`, after
     /// the master volume and BEFORE the master mute, mono-downmixed as
     /// (L + R) / 2: where the page's Web Audio meter taps (`_masterAnalyser`
@@ -774,6 +799,7 @@ pub struct Engine {
     crossfader: f64,
     master_volume: f64,
     master_muted: bool,
+    trim_range: mixer::TrimRange,
     master_gain: Smoothed,
     /// Set outright, never smoothed: the page assigns its mute node's gain
     /// exactly 0 or 1 (`master-mute.svelte.ts`), so a mute is silent from its
@@ -785,6 +811,7 @@ pub struct Engine {
     control_tx: Option<Producer<ControlStamp>>,
     mixer_capture: MixerCapture,
     loop_cue_capture: LoopCueCapture,
+    shadow_locks: ShadowLocks,
 }
 
 impl Engine {
@@ -796,6 +823,7 @@ impl Engine {
             crossfader: 0.5,
             master_volume: 1.0,
             master_muted: false,
+            trim_range: mixer::TrimRange::default(),
             master_gain: Smoothed::new(1.0, sr, mixer::PARAM_SMOOTH_S),
             mute_gain: 1.0,
             frame: 0,
@@ -804,6 +832,7 @@ impl Engine {
             control_tx: None,
             mixer_capture: MixerCapture::new(sample_rate),
             loop_cue_capture: LoopCueCapture::new(),
+            shadow_locks: ShadowLocks::default(),
         };
         // The page's default assign matrix (`_defaultChannel`): odd decks on
         // A, even decks on B. Shadow slots stay THRU, fader 0, unmapped.
@@ -918,6 +947,78 @@ impl Engine {
         self.loop_cue_capture.dropped()
     }
 
+    /// Hard sync for a transport discontinuity (shadow start, parent seek):
+    /// the shadow re-primes its stretcher at the parent's playhead.
+    fn sync_locked_shadow_to_parent(&mut self, shadow: DeckId, parent: DeckId) -> Result<(), EngineError> {
+        self.sync_shadow_clock(shadow, parent, false)
+    }
+
+    /// Per-block follow: an in-step shadow keeps its stretcher history.
+    fn follow_locked_shadow_clock(&mut self, shadow: DeckId, parent: DeckId) -> Result<(), EngineError> {
+        self.sync_shadow_clock(shadow, parent, true)
+    }
+
+    fn sync_shadow_clock(&mut self, shadow: DeckId, parent: DeckId, follow: bool) -> Result<(), EngineError> {
+        let (tempo, pos, playing) = {
+            let parent_ref = self
+                .deck(parent)
+                .ok_or(EngineError::new(ErrorCode::Invalid, "no such deck"))?;
+            if parent_ref.track.is_none() {
+                return Err(EngineError::new(ErrorCode::NoTrack, "no track loaded on parent deck"));
+            }
+            (parent_ref.tempo, parent_ref.position_ms(), parent_ref.playing)
+        };
+        let shadow_d = self.deck_mut(shadow)?;
+        if follow {
+            shadow_d.follow_clock(pos, tempo)?;
+        } else {
+            shadow_d.set_tempo_unchecked(tempo);
+            shadow_d.seek_with_quantize(pos, false)?;
+        }
+        shadow_d.play(playing)?;
+        Ok(())
+    }
+
+    fn sync_all_locked_shadows(&mut self) {
+        let pairs: Vec<_> = self.shadow_locks.locked_pairs().collect();
+        for (shadow, parent) in pairs {
+            let _ = self.follow_locked_shadow_clock(shadow, parent);
+        }
+    }
+
+    fn drop_locked_shadow(&mut self, shadow: DeckId) -> Result<Retired, Rejected> {
+        self.shadow_locks.unlink(shadow);
+        Ok(self.deck_mut(shadow)?.unload())
+    }
+
+    fn cascade_parent_seek(&mut self, parent: DeckId) -> Result<(), EngineError> {
+        for shadow in self.shadow_locks.shadows_of_parent(parent) {
+            self.sync_locked_shadow_to_parent(shadow, parent)?;
+        }
+        Ok(())
+    }
+
+    fn cascade_parent_tempo(&mut self, parent: DeckId) -> Result<(), EngineError> {
+        let tempo = self
+            .deck(parent)
+            .ok_or(EngineError::new(ErrorCode::Invalid, "no such deck"))?
+            .tempo;
+        for shadow in self.shadow_locks.shadows_of_parent(parent) {
+            self.deck_mut(shadow)?.set_tempo_unchecked(tempo);
+        }
+        Ok(())
+    }
+
+    fn cascade_parent_unload(&mut self, parent: DeckId) {
+        for shadow in self.shadow_locks.shadows_of_parent(parent) {
+            self.shadow_locks.unlink(shadow);
+            if let Ok(d) = self.deck_mut(shadow) {
+                let _ = d.unload();
+                let _ = d.play(false);
+            }
+        }
+    }
+
     /// Apply one command at the current frame (`source=user`).
     pub fn apply(&mut self, cmd: EngineCmd) -> Result<Retired, Rejected> {
         self.apply_with_source(cmd, EventSource::User)
@@ -971,7 +1072,53 @@ impl Engine {
                     }),
                 }
             }
-            Unload { deck } => return Ok(self.deck_mut(deck)?.unload()),
+            ShadowStart { shadow, parent, track } => {
+                return match validate_shadow_start(shadow, parent) {
+                    Err(error) => Err(Rejected {
+                        error,
+                        track: Some(track),
+                    }),
+                    Ok(()) => {
+                        if self.deck(parent).is_none_or(|d| d.track.is_none()) {
+                            return Err(Rejected {
+                                error: EngineError::new(ErrorCode::NoTrack, "no track loaded on parent deck"),
+                                track: Some(track),
+                            });
+                        }
+                        let parent_playing = self.deck(parent).unwrap().playing;
+                        match self.deck_mut(shadow) {
+                            Ok(d) => {
+                                let retired = d.load(track);
+                                self.shadow_locks.link(shadow, parent);
+                                self.sync_locked_shadow_to_parent(shadow, parent)
+                                    .map_err(Rejected::from)?;
+                                self.deck_mut(shadow)?.play(parent_playing)?;
+                                Ok(retired)
+                            }
+                            Err(error) => Err(Rejected {
+                                error,
+                                track: Some(track),
+                            }),
+                        }
+                    }
+                }
+            }
+            ShadowStop { shadow } => {
+                if !is_shadow_deck(shadow) {
+                    return Err(EngineError::new(ErrorCode::Invalid, "shadow_stop deck must be 5..8").into());
+                }
+                self.shadow_locks.unlink(shadow);
+                return Ok(self.deck_mut(shadow)?.unload());
+            }
+            Unload { deck } => {
+                let retired = self.deck_mut(deck)?.unload();
+                if is_live_deck(deck) {
+                    self.cascade_parent_unload(deck);
+                } else if is_shadow_deck(deck) {
+                    self.shadow_locks.unlink(deck);
+                }
+                return Ok(retired);
+            }
             Play { deck, playing } => self.deck_mut(deck)?.play(playing)?,
             PlayToggle { deck } => {
                 let d = self.deck_mut(deck)?;
@@ -995,9 +1142,13 @@ impl Engine {
                 deck,
                 position_ms,
                 quantize,
-            } => self
-                .deck_mut(deck)?
-                .seek_with_quantize(position_ms, quantize)?,
+            } => {
+                self.deck_mut(deck)?
+                    .seek_with_quantize(position_ms, quantize)?;
+                if is_live_deck(deck) {
+                    self.cascade_parent_seek(deck)?;
+                }
+            }
             Loop {
                 deck,
                 bounds_ms,
@@ -1061,11 +1212,25 @@ impl Engine {
                     );
                 }
             }
-            Tempo { deck, ratio } => self.deck_mut(deck)?.set_tempo(ratio)?,
+            Tempo { deck, ratio } => {
+                if is_shadow_deck(deck) && self.shadow_locks.is_linked(deck) {
+                    return Ok(self.drop_locked_shadow(deck)?);
+                }
+                self.deck_mut(deck)?.set_tempo(ratio)?;
+                if is_live_deck(deck) {
+                    self.cascade_parent_tempo(deck)?;
+                }
+            }
             TempoFader { deck, value } => {
+                if is_shadow_deck(deck) && self.shadow_locks.is_linked(deck) {
+                    return Ok(self.drop_locked_shadow(deck)?);
+                }
                 let v = mixer::check_unit(value)?;
                 let d = self.deck_mut(deck)?;
-                d.set_tempo(tempo_from_fader(v, d.pitch_range))?
+                d.set_tempo(tempo_from_fader(v, d.pitch_range))?;
+                if is_live_deck(deck) {
+                    self.cascade_parent_tempo(deck)?;
+                }
             }
             PitchRange { deck, range } => self.deck_mut(deck)?.set_pitch_range(range)?,
             MasterTempo { deck, enabled } => self.deck_mut(deck)?.set_master_tempo(enabled),
@@ -1114,6 +1279,13 @@ impl Engine {
                     self.capture_mixer(id, assign_to_capture_value(assign), source);
                 }
             }
+            TrimRange { db } => {
+                let range = mixer::TrimRange::parse_db(db)?;
+                self.trim_range = range;
+                for d in self.decks.iter_mut() {
+                    d.set_trim_range(range);
+                }
+            }
             Crossfader { value } => {
                 let v = mixer::check_unit(value)?;
                 self.crossfader = v;
@@ -1134,6 +1306,11 @@ impl Engine {
                     if muted { 1.0 } else { 0.0 },
                     source,
                 );
+            }
+            EqVoicing { voicing } => {
+                for d in self.decks.iter_mut() {
+                    d.set_eq_voicing(voicing);
+                }
             }
         }
         if let (Some(stamp), Some(tx)) = (record, self.control_tx.as_mut()) {
@@ -1163,6 +1340,7 @@ impl Engine {
         while off < out.len() {
             let end = (off + step).min(out.len());
             let chunk = &mut out[off..end];
+            self.sync_all_locked_shadows();
             chunk.fill(0.0);
             let sr = self.sr as f64;
             for (i, (d, s)) in self.decks.iter_mut().zip(split.iter_mut()).enumerate() {
@@ -1181,6 +1359,7 @@ impl Engine {
     }
 
     fn render_block(&mut self, out: &mut [f32]) {
+        self.sync_all_locked_shadows();
         out.fill(0.0);
         let sr = self.sr as f64;
         for (i, d) in self.decks.iter_mut().enumerate() {
@@ -1220,6 +1399,7 @@ impl Engine {
                     quantize_grid: d.quantize_grid,
                     trim: d.trim,
                     eq: d.eq,
+                    eq_voicing: d.eq_voicing,
                     filter: d.filter,
                     fader: d.fader,
                     ..DeckSnapshot::default()
@@ -1250,6 +1430,7 @@ impl Engine {
                 loop_beats: d.looping.and(d.loop_beats),
                 trim: d.trim,
                 eq: d.eq,
+                eq_voicing: d.eq_voicing,
                 filter: d.filter,
                 fader: d.fader,
             };
@@ -1261,6 +1442,7 @@ impl Engine {
             crossfader: self.crossfader,
             master_volume: self.master_volume,
             master_muted: self.master_muted,
+            trim_range_db: self.trim_range.as_db(),
             master_rms: self.meter.rms,
         }
     }
@@ -1317,6 +1499,8 @@ impl KnobTarget {
             EngineCmd::Fader { deck, .. } => KnobTarget::Fader(deck),
             EngineCmd::Tempo { deck, .. }
             | EngineCmd::Load { deck, .. }
+            | EngineCmd::ShadowStart { shadow: deck, .. }
+            | EngineCmd::ShadowStop { shadow: deck }
             | EngineCmd::Unload { deck } => KnobTarget::Tempo(deck),
             _ => return None,
         })
@@ -1327,6 +1511,23 @@ impl KnobTarget {
 mod tests {
     use super::*;
     use crate::deck::Beat;
+
+    // [if] eq_voicing djm misses a deck (shadow slots included) or moves any EQ knob or gain [then] broken, [else stop].
+    #[test]
+    fn eq_voicing_reaches_every_deck_and_leaves_the_knobs() {
+        let mut e = Engine::new(48000);
+        e.apply(EngineCmd::Eq { deck: 2, band: EqBand::Low, value: 0.0 }).unwrap();
+        let before: Vec<_> = e.decks.iter().map(|d| (d.eq, d.eq_targets().2)).collect();
+        e.apply(EngineCmd::EqVoicing { voicing: mixer::EqVoicing::Djm }).unwrap();
+        for (d, (knobs, gains)) in e.decks.iter().zip(before) {
+            let (hz, q, db) = d.eq_targets();
+            assert_eq!((hz, q), ([70.0, 1000.0, 13000.0], 1.0));
+            assert_eq!((d.eq, db), (knobs, gains));
+        }
+        assert!(e.snapshot().decks.iter().all(|d| d.eq_voicing == mixer::EqVoicing::Djm));
+        e.apply(EngineCmd::EqVoicing { voicing: mixer::EqVoicing::Current }).unwrap();
+        assert!(e.decks.iter().all(|d| d.eq_targets().0 == [250.0, 1200.0, 5000.0]));
+    }
 
     fn tone(sr: u32, hz: f64, secs: f64) -> Track {
         let frames = (sr as f64 * secs) as usize;
@@ -1424,7 +1625,7 @@ mod tests {
         .unwrap();
         e.apply(EngineCmd::PitchRange {
             deck: 1,
-            range: 8.0,
+            range: 10.0,
         })
         .unwrap();
         e.apply(EngineCmd::TempoFader {
@@ -1432,7 +1633,7 @@ mod tests {
             value: 1.0,
         })
         .unwrap();
-        assert_eq!(tempo(&e), 1.08, "the top of an 8% fader is +8%, not +16%");
+        assert_eq!(tempo(&e), 1.1, "the top of a 10% fader is +10%, not +16%");
         // Out of 0..1 is refused as a fader value, naming that, rather than
         // as the ratio it would have made; and it changes nothing.
         for v in [1.01, -0.01, f64::NAN] {
@@ -1442,7 +1643,7 @@ mod tests {
             assert_eq!(err.code, ErrorCode::Invalid);
             assert!(err.message.contains("within 0..1"), "{v}: {}", err.message);
         }
-        assert_eq!(tempo(&e), 1.08);
+        assert_eq!(tempo(&e), 1.1);
     }
 
     fn playing_tone(hz: f64, src_sr: u32) -> Engine {
@@ -2038,13 +2239,13 @@ mod tests {
         .unwrap();
         e.apply(EngineCmd::PitchRange {
             deck: 2,
-            range: 8.0,
+            range: 10.0,
         })
         .unwrap();
         let s = e.snapshot();
         assert_eq!(
             (s.decks[1].assign, s.decks[1].pitch_range),
-            (Assign::B, 8.0)
+            (Assign::B, 10.0)
         );
         assert_eq!((s.decks[0].assign, s.decks[0].cue_ms), (Assign::A, None));
     }
@@ -2292,6 +2493,151 @@ mod tests {
         );
         let d = e.snapshot().decks[4];
         assert!(d.loaded && d.playing);
+    }
+
+    fn setup_parent_shadow() -> (Engine, Arc<Track>, Arc<Track>) {
+        let mut e = Engine::new(48_000);
+        let parent_t = Arc::new(tone(48_000, 440.0, 120.0));
+        let shadow_t = Arc::new(tone(48_000, 220.0, 120.0));
+        e.apply(EngineCmd::Load {
+            deck: 1,
+            track: parent_t.clone(),
+        })
+        .unwrap();
+        e.apply(EngineCmd::Seek {
+            deck: 1,
+            position_ms: 90_000.0,
+            quantize: false,
+        })
+        .unwrap();
+        (e, parent_t, shadow_t)
+    }
+
+    #[test]
+    fn shadow_clock_lock_starts_at_parent_position() {
+        let (mut e, _, shadow_t) = setup_parent_shadow();
+        e.apply(EngineCmd::Seek {
+            deck: 1,
+            position_ms: 20_000.0,
+            quantize: false,
+        })
+        .unwrap();
+        e.apply(EngineCmd::ShadowStart {
+            shadow: 5,
+            parent: 1,
+            track: shadow_t,
+        })
+        .unwrap();
+        let pos = e.snapshot().decks[4].position_ms;
+        assert!(
+            (pos - 20_000.0).abs() < 2.0,
+            "shadow must start at parent 20s, got {pos}"
+        );
+        assert!((pos - 90_000.0).abs() > 1000.0, "shadow must not keep pre-lock offset");
+    }
+
+    #[test]
+    fn shadow_clock_lock_parent_tempo_updates_shadow() {
+        let (mut e, _, shadow_t) = setup_parent_shadow();
+        e.apply(EngineCmd::Seek {
+            deck: 1,
+            position_ms: 0.0,
+            quantize: false,
+        })
+        .unwrap();
+        e.apply(EngineCmd::ShadowStart {
+            shadow: 5,
+            parent: 1,
+            track: shadow_t,
+        })
+        .unwrap();
+        e.apply(EngineCmd::Tempo {
+            deck: 1,
+            ratio: 1.08,
+        })
+        .unwrap();
+        assert!((e.snapshot().decks[4].tempo - 1.08).abs() < 1e-9);
+    }
+
+    #[test]
+    fn shadow_clock_lock_parent_seek_moves_shadow() {
+        let (mut e, _, shadow_t) = setup_parent_shadow();
+        e.apply(EngineCmd::ShadowStart {
+            shadow: 5,
+            parent: 1,
+            track: shadow_t,
+        })
+        .unwrap();
+        e.apply(EngineCmd::Seek {
+            deck: 1,
+            position_ms: 12_345.0,
+            quantize: false,
+        })
+        .unwrap();
+        assert!((e.snapshot().decks[4].position_ms - 12_345.0).abs() < 2.0);
+    }
+
+    #[test]
+    fn shadow_clock_lock_render_keeps_shadow_stretcher_warm() {
+        let (mut e, _, shadow_t) = setup_parent_shadow();
+        e.apply(EngineCmd::ShadowStart {
+            shadow: 5,
+            parent: 1,
+            track: shadow_t,
+        })
+        .unwrap();
+        e.apply(EngineCmd::Play { deck: 1, playing: true }).unwrap();
+        let mut buf = vec![0.0f32; 256];
+        e.render(&mut buf);
+        for _ in 0..20 {
+            e.render(&mut buf);
+            // render primes a cold stretcher at once, so check straight after
+            // the per-block sync that runs ahead of it.
+            e.sync_all_locked_shadows();
+            assert!(
+                e.deck(5).unwrap().stretch_warm(),
+                "if per-block shadow sync re-primes the shadow stretcher then broken"
+            );
+            let snap = e.snapshot();
+            assert!((snap.decks[4].position_ms - snap.decks[0].position_ms).abs() < 2.0);
+        }
+        e.apply(EngineCmd::Seek {
+            deck: 1,
+            position_ms: 30_000.0,
+            quantize: false,
+        })
+        .unwrap();
+        assert!((e.snapshot().decks[4].position_ms - 30_000.0).abs() < 2.0);
+    }
+
+    #[test]
+    fn shadow_clock_lock_parent_unload_clears_shadow() {
+        let (mut e, _, shadow_t) = setup_parent_shadow();
+        e.apply(EngineCmd::ShadowStart {
+            shadow: 5,
+            parent: 1,
+            track: shadow_t,
+        })
+        .unwrap();
+        e.apply(EngineCmd::Unload { deck: 1 }).unwrap();
+        assert!(!e.snapshot().decks[4].loaded);
+    }
+
+    #[test]
+    fn shadow_clock_lock_shadow_tempo_drops_lock() {
+        let (mut e, _, shadow_t) = setup_parent_shadow();
+        e.apply(EngineCmd::ShadowStart {
+            shadow: 5,
+            parent: 1,
+            track: shadow_t,
+        })
+        .unwrap();
+        e.apply(EngineCmd::Tempo {
+            deck: 5,
+            ratio: 1.02,
+        })
+        .unwrap();
+        assert!(!e.snapshot().decks[4].loaded);
     }
 
     #[test]

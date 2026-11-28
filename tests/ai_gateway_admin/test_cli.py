@@ -29,7 +29,16 @@ import uvicorn
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse
 
-from apps.ai_gateway_admin.cli import ADMIN_TOKEN_ENV, ADMIN_URL_ENV, EXIT_REFUSED, EXIT_UNCONFIGURED, main
+from apps.ai_gateway_admin.cli import (
+    ADMIN_TOKEN_ENV,
+    ADMIN_URL_ENV,
+    EXIT_REFUSED,
+    EXIT_UNCONFIGURED,
+    AdminUnconfigured,
+    _optional_json_fields,
+    _require_env,
+    main,
+)
 from apps.engine_core.assistant.upstream import GATEWAY_URL_ENV, INSTALL_TOKEN_ENV, OPENROUTER_KEY_ENV, resolve_upstream
 from tests.waits import start_uvicorn_in_thread, wait_for_external_state
 
@@ -191,6 +200,20 @@ def _without_token(minted: dict[str, Any]) -> dict[str, Any]:
 
 
 # ----- tests ---------------------------------------------------------------
+def test_require_env_lists_every_missing_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] required admin env vars are unset [then] name them together, [else stop]."""
+    monkeypatch.delenv(ADMIN_URL_ENV, raising=False)
+    monkeypatch.delenv(ADMIN_TOKEN_ENV, raising=False)
+    with pytest.raises(AdminUnconfigured, match=f"{ADMIN_URL_ENV} and {ADMIN_TOKEN_ENV}"):
+        _require_env(ADMIN_URL_ENV, ADMIN_TOKEN_ENV)
+
+
+def test_optional_json_fields_omit_none_values() -> None:
+    """[if] mint payload fields are None [then] omit them from JSON, [else stop]."""
+    assert _optional_json_fields(plan="pro", label=None) == {"plan": "pro"}
+    assert _optional_json_fields() == {}
+
+
 def test_minted_token_streams_and_usage_reports_the_metered_cost(
     admin_env: Gateway, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

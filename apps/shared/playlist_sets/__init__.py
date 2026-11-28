@@ -28,11 +28,14 @@ from .store import (
     PlaylistSet,
     PlaylistSetEntry,
     PlaylistSetRun,
+    UnknownTracksError,
     create_playlist_set,
     list_playlist_sets,
     load_playlist_set,
     load_run_entries,
     record_run,
+    remove_set_entry,
+    replace_set_entries,
     update_set_parts,
 )
 
@@ -46,6 +49,7 @@ __all__ = [
     "PlaylistSetRun",
     "Route",
     "RouteListing",
+    "UnknownTracksError",
     "apply_playlist_set_migrations",
     "borrowing_playlists",
     "create_component",
@@ -61,6 +65,8 @@ __all__ = [
     "load_playlist_set",
     "load_run_entries",
     "record_run",
+    "remove_set_entry",
+    "replace_set_entries",
     "update_component",
     "update_set_parts",
 ]

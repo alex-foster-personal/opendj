@@ -94,7 +94,7 @@ test.skip(process.platform === 'win32', 'POSIX-only: guardedWebServerCommand lau
 
 // CMDK preview dwell never reaches POST /library/row-assets when the bar highlight lands
 // during a cold collection refresh (flat clears until the index settles).
-// https://github.com/private_owner/music-dj-tools/issues/13527
+// https://github.com/maintainer/music-dj-tools/issues/13527
 test.fixme('→ previews the highlighted track in the cue through the dispatcher, Esc and closing the bar stop it, no deck moves', async ({
 	page
 }) => {

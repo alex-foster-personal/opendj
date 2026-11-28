@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	// Issue #10118: "taps write the grid" is remembered while the page lives
+	// (closing and reopening the modal keeps it), never persisted.
+	const tapGridSession = $state({ on: false });
+</script>
+
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { clampToViewport } from '$lib/ui/clamp-to-viewport';
@@ -12,23 +18,27 @@
 	import { coalesceLatest } from '$lib/rb/coalesce';
 	import type { DeckId } from '$lib/rb/deck-slots';
 	import {
-		beatSyncClockMaster,
 		beatSyncFeaturesInert,
-		beatSyncInertTip,
-		effectiveBeatSync
+		beatSyncInertTip
 	} from '$lib/player/grid-features';
 	import { deckKeyAtPlayheadNow } from '$lib/player/key-playhead-lazy.svelte';
+	import { deckTempoLock } from '$lib/rb/deck-tempo-lock';
+	import { gridBpmWriteUnavailableReason } from '$lib/rb/grid-edit';
 	import { runPerformanceCommandFromUi } from '$lib/rb/performance-ipc.svelte';
+	import { isUsbTrackId } from '$lib/rb/track-source';
 	import {
 		halveDoubleVisibility,
-		nudgeBpm,
-		parseTempoBpmInput,
 		pushTempoTap,
+		snapTappedBpm,
 		TAP_TEMPO_MIN_TAPS,
+		TAP_TEMPO_RESET_MS,
 		runTempoWrites,
-		followerTempoLock,
+		tapToGridStatus,
 		tapTempoBpm,
-		tempoWritesFromTargetBpm
+		tempoDraftCommit,
+		tempoEditKeyAction,
+		tempoWritesFromTargetBpm,
+		writeTappedBpmToGrid
 	} from '$lib/rb/tempo-edit';
 	import {
 		faderValueFromPitchRatio,
@@ -57,7 +67,10 @@
 	});
 
 	$effect(() => {
-		return () => tempoDispatcher.cancel();
+		return () => {
+			tempoDispatcher.cancel();
+			_cancelSettledTapWrite();
+		};
 	});
 
 	const masterDeckId = $derived(DECK_IDS.find((candidate) => deckStates[candidate].is_master));
@@ -83,21 +96,9 @@
 		});
 	}
 
-	/** DECKUX-13420: why the engine refuses a tempo write on this deck now, or
-	 * null. A playing Beat Sync follower of a playing master is locked; the
-	 * master is the one the engine syncs to (a gridless master is no clock). */
+	/** DECKUX-13420: why the engine refuses a tempo write on this deck now, or null. */
 	function _tempoLock(id: DeckId): string | null {
-		const master = masterDeckId;
-		const syncMaster =
-			master !== undefined && deckStates[master].playing
-				? beatSyncClockMaster(master, deckStates[master])
-				: null;
-		return followerTempoLock({
-			deck: id,
-			playing: deckStates[id].playing,
-			beatSync: effectiveBeatSync(deckStates[id]),
-			syncMaster
-		});
+		return deckTempoLock(id, deckStates, DECK_IDS);
 	}
 
 	function _formatBpm(bpm: number | null): string {
@@ -158,13 +159,16 @@
 	}
 
 	async function commitDraft(id: DeckId, raw: string, pressT0Ms?: number): Promise<void> {
-		const parsed = parseTempoBpmInput(raw);
-		if (parsed === null) {
-			drafts[id] = _formatBpm(_effectiveBpm(id));
-			return;
+		const commit = tempoDraftCommit({
+			deck: id,
+			raw,
+			baseBpm: _baseBpm(id),
+			currentRange: pitchRanges[id]
+		});
+		if (commit.kind === 'write') {
+			await runTempoWrites(commit.writes, (write) => runPerformanceCommandFromUi(write, pressT0Ms));
 		}
-		const ok = await _dispatchWrites(id, parsed, pressT0Ms);
-		if (!ok) drafts[id] = _formatBpm(_effectiveBpm(id));
+		drafts[id] = _formatBpm(_effectiveBpm(id));
 	}
 
 	function onBpmBlur(id: DeckId, event: FocusEvent): void {
@@ -172,23 +176,13 @@
 		void commitDraft(id, (event.currentTarget as HTMLInputElement).value);
 	}
 
+	// Escape is a `close` here too, handled once by the window listener below.
 	function onBpmKeydown(id: DeckId, event: KeyboardEvent): void {
 		const input = event.currentTarget as HTMLInputElement;
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			void commitDraft(id, input.value, event.timeStamp);
-			return;
-		}
-		if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-			event.preventDefault();
-			const delta = event.shiftKey ? 5 : 1;
-			const sign = event.key === 'ArrowUp' ? 1 : -1;
-			const parsed = parseTempoBpmInput(input.value);
-			const base = parsed ?? _effectiveBpm(id);
-			if (base === null) return;
-			const target = nudgeBpm(base, sign * delta);
-			void commitDraft(id, String(target), event.timeStamp);
-		}
+		const action = tempoEditKeyAction(event, input.value, _effectiveBpm(id));
+		if (action.kind !== 'commit') return;
+		event.preventDefault();
+		void commitDraft(id, action.raw, event.timeStamp);
 	}
 
 	// I12 (TEMPO-SRC-01): tap the tempo this deck should run at. From the
@@ -200,7 +194,11 @@
 	let tapApplied = $state(true);
 	const tappedBpm: number | null = $derived(tapTempoBpm(taps));
 	const tapTitle: string = $derived(
-		tappedBpm === null
+		tapGridSession.on
+			? tappedBpm === null
+				? `Tap the beat: from the ${TAP_TEMPO_MIN_TAPS}th tap the grid takes the tapped BPM when you stop tapping (2 s)`
+				: `Tapped ${tappedBpm.toFixed(2)} BPM; the grid takes ${snapTappedBpm(tappedBpm).toFixed(2)} BPM when you stop tapping`
+			: tappedBpm === null
 			? `Tap the beat: from the ${TAP_TEMPO_MIN_TAPS}th tap this deck runs at the tapped BPM (a 2 s pause starts over)`
 			: tapApplied
 				? `Tapped ${tappedBpm.toFixed(2)} BPM over the last ${taps.length - 1} intervals; this deck now runs at it`
@@ -210,12 +208,68 @@
 	async function onTap(id: DeckId, event: MouseEvent): Promise<void> {
 		// Only the primary button taps; a right or middle click is not a beat.
 		if (event.button !== 0) return;
+		_cancelSettledTapWrite();
 		taps = pushTempoTap(taps, event.timeStamp);
 		const bpm = tapTempoBpm(taps);
 		if (bpm === null) return;
 		drafts[id] = _formatBpm(bpm);
+		if (tapGridSession.on && _gridWriteBlocked(id) === null) {
+			// The deck tempo stays put while tapping; the settled run goes to the grid.
+			settledTapTimer = setTimeout(() => {
+				settledTapTimer = null;
+				void onWriteTapToGrid(id);
+			}, TAP_TEMPO_RESET_MS);
+			return;
+		}
 		tapApplied = await _dispatchWrites(id, bpm, event.timeStamp);
 		if (!tapApplied) drafts[id] = _formatBpm(_effectiveBpm(id));
+	}
+
+	// Issue #10118 (rekordbox grid edit TAP): store the tapped BPM as the
+	// track's grid BPM through the same PUT as `opendj track grid-edit <id> bpm`,
+	// then reset this deck to 0 percent so it plays at the new grid tempo.
+	let tapGridWriting = $state(false);
+	let tapGridStatus = $state<string | null>(null);
+	let settledTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function _cancelSettledTapWrite(): void {
+		if (settledTapTimer !== null) clearTimeout(settledTapTimer);
+		settledTapTimer = null;
+	}
+
+	function _gridWriteBlocked(id: DeckId): string | null {
+		const deck = deckStates[id];
+		return gridBpmWriteUnavailableReason(
+			deck.stable_id, deck.anlz, deck.stable_id !== null && isUsbTrackId(deck.stable_id)
+		);
+	}
+
+	async function onWriteTapToGrid(id: DeckId): Promise<void> {
+		const bpm = tappedBpm;
+		const blocked = _gridWriteBlocked(id);
+		if (bpm === null || tapGridWriting) return;
+		if (blocked !== null) {
+			tapGridStatus = `Grid not written: ${blocked}`;
+			return;
+		}
+		const deck = deckStates[id];
+		const stableId = deck.stable_id;
+		const anlz = deck.anlz;
+		const anchorT = Math.max(0, deck.position_ms / 1000);
+		tapGridWriting = true;
+		try {
+			// Lazy, as GridEditButtons loads it: keeps the modal chunk flat.
+			const { putTappedGridBpm, refreshTrackGrid } = await import('$lib/rb/grid-edit-api');
+			const result = await writeTappedBpmToGrid(bpm, {
+				putGridBpm: (snapped) => putTappedGridBpm(stableId, anlz, snapped, anchorT),
+				resetTempo: () => runPerformanceCommandFromUi({ type: 'tempo', deck: id, ratio: 1 }),
+				refresh: () => (stableId === null ? Promise.resolve() : refreshTrackGrid(stableId))
+			});
+			tapGridStatus = tapToGridStatus(result);
+		} finally {
+			tapGridWriting = false;
+		}
+		drafts[id] = _formatBpm(_effectiveBpm(id));
 	}
 
 	async function onHalve(id: DeckId, event: MouseEvent): Promise<void> {
@@ -248,7 +302,7 @@
 	}
 
 	function onKeydown(event: KeyboardEvent): void {
-		if (event.key === 'Escape') {
+		if (tempoEditKeyAction(event, '', null).kind === 'close') {
 			event.preventDefault();
 			closePane();
 		}
@@ -360,6 +414,7 @@
 				</button>
 			{/if}
 			{#if id === deckId && loaded && lock === null}
+				{@const gridBlocked = _gridWriteBlocked(id)}
 				<button
 					type="button"
 					class="tap-btn"
@@ -375,6 +430,32 @@
 				>
 					TAP
 				</button>
+				<button
+					type="button"
+					class="tap-btn"
+					disabled={tappedBpm === null || gridBlocked !== null || tapGridWriting}
+					data-testid={`tempo-edit-tap-to-grid-deck-${id}`}
+					aria-label={`write tapped tempo to grid deck ${id}`}
+					title={gridBlocked ??
+						(tappedBpm === null
+							? `Tap at least ${TAP_TEMPO_MIN_TAPS} times, then store the tapped BPM as this track's grid tempo`
+							: `Store ${snapTappedBpm(tappedBpm).toFixed(2)} BPM as this track's grid tempo and reset the deck to 0 percent`)}
+					onclick={() => void onWriteTapToGrid(id)}
+				>
+					Write to grid
+				</button>
+				<label class="tap-grid-toggle" title={gridBlocked ?? 'Taps set the grid BPM, not the deck tempo'}>
+					<input
+						type="checkbox"
+						bind:checked={tapGridSession.on}
+						disabled={gridBlocked !== null}
+						data-testid={`tempo-edit-taps-write-grid-deck-${id}`}
+					/>
+					taps write the grid
+				</label>
+				{#if tapGridStatus !== null}
+					<span class="tap-grid-status" data-testid={`tempo-edit-tap-grid-status-deck-${id}`}>{tapGridStatus}</span>
+				{/if}
 				<!-- svelte-ignore a11y_no_redundant_roles -->
 				<input
 					type="range"
@@ -556,6 +637,22 @@
 	.double-btn:hover,
 	.tap-btn:hover {
 		background: var(--rb-select);
+	}
+	.tap-btn:disabled {
+		opacity: 0.4;
+		cursor: not-allowed;
+	}
+	.tap-grid-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		font-size: 10px;
+		color: var(--rb-text-dim);
+	}
+	.tap-grid-status {
+		width: 100%;
+		font-size: 10px;
+		color: var(--rb-text-dim);
 	}
 	.tempo-slider {
 		flex: 0 0 200px;

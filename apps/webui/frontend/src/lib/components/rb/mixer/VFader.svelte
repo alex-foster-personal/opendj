@@ -5,7 +5,8 @@
 	 * Optional thin green→red meter pulse from the live deck analyser.
 	 * It now renders through ChannelLevelMeter as ten discrete segments.
 	 */
-	import { FADER_THUMB_H, faderValueFromPress } from '$lib/rb/fader-press-geometry';
+	import { untrack } from 'svelte';
+	import { FADER_THUMB_H, faderTravelPx, faderValueFromPress } from '$lib/rb/fader-press-geometry';
 	import AnimRunningDot from './AnimRunningDot.svelte';
 	import { createShiftSelectPress } from '$lib/rb/shift-select-press';
 	import ChannelLevelMeter from './ChannelLevelMeter.svelte';
@@ -17,6 +18,7 @@
 		onFaderDragEnd,
 		onFaderPointerLeave,
 		onFaderPointerMove,
+		onIndirectFaderAdjust,
 		onWheelFaderAdjust,
 		rejoinGlowActive
 	} from '$lib/rb/fader-ghost.svelte';
@@ -36,6 +38,8 @@
 		commandedSettleVars
 	} from '$lib/rb/commanded-move-presentation';
 	import { prefersReducedMotion } from '$lib/motion/reduced-motion';
+	import { scheduledRampCountdown } from '$lib/rb/ramp-schedule.svelte';
+	import DialCountdown from './DialCountdown.svelte';
 	import { readVariant } from '$lib/rb/prefs.svelte';
 	import { valueText } from '$lib/a11y/value-text';
 	import {
@@ -49,11 +53,17 @@
 		selectedKnobIds,
 		setKnobHovered,
 		shiftClickKnob,
+		clickSelectKnob,
+		pointerTravelIsDrag,
 		stepSelectionDrag,
 		unregisterKnob,
 		type SelectionDragStart
 	} from '$lib/rb/knob-control.svelte';
-	import { createDragTracker, trackDragMove, type DragTracker } from '$lib/rb/drag-sensitivity.svelte';
+	import {
+		createDragTracker,
+		trackDragMove,
+		type DragTracker
+	} from '$lib/rb/drag-sensitivity.svelte';
 
 	interface Props {
 		/** 0..1; 1 = full (thumb at top). */
@@ -72,13 +82,18 @@
 
 	let { value, onchange, label, deckId, playing = false, looped = false }: Props = $props();
 	// The hover names the fader and says which chevron is which (pin 561f92dd6c12).
-	const faderTitle = $derived(`${label}. Up chevron is louder, down chevron is quieter. Drag to set the level.`);
+	const faderTitle = $derived(
+		`${label}. Up chevron is louder, down chevron is quieter. Drag to set the level.`
+	);
 
 	const THUMB_H = FADER_THUMB_H;
 
 	let trackEl: HTMLDivElement | undefined = $state();
 	let trackH = $state(96);
 	let dragging = false;
+	/** DIALQ: where the press began, so a release without travel selects the fader. */
+	let pressX = 0;
+	let pressY = 0;
 	let pointerOnFader = false;
 	let dragReleaseValue = value;
 	/** Unclamped value the single-fader drag has integrated to (R5). */
@@ -91,17 +106,18 @@
 	const controlId = $derived(faderControlId(deckId));
 	const selected = $derived(isKnobSelected(controlId));
 
-	const thumbTopPx = $derived((1 - value) * Math.max(1, trackH - THUMB_H));
+	const thumbTopPx = $derived((1 - value) * faderTravelPx(trackH, THUMB_H));
 	const takeoverGhost = $derived(midiTakeoverGhost(`mixer:${deckId}:fader`));
 	const takeoverGhostTopPx = $derived(
-		takeoverGhost === null ? null : (1 - takeoverGhost.value) * Math.max(1, trackH - THUMB_H)
+		takeoverGhost === null ? null : (1 - takeoverGhost.value) * faderTravelPx(trackH, THUMB_H)
 	);
 	const ghostTopPx = $derived(ghostThumbTopPx(deckId, trackH, THUMB_H));
 	// D6 (#9717): a commanded move's target mark; the fill is its progress. Display only.
 	const commanded = $derived(commandedMovePresentation(controlId));
+	const countdown = $derived(scheduledRampCountdown(controlId));
 	const commandedStyle = $derived(commandedGhostStyle(readVariant(COMMANDED_GHOST_VARIANT.id)));
 	const commandedTopPx = $derived(
-		commanded === null ? null : (1 - commanded.target) * Math.max(1, trackH - THUMB_H)
+		commanded === null ? null : (1 - commanded.target) * faderTravelPx(trackH, THUMB_H)
 	);
 	// #14036: a landed move's settle on the thumb, a CSS keyframe only; never the value or aria.
 	// A rising value moves the thumb up (negative y), so the overshoot side is flipped.
@@ -151,6 +167,8 @@
 			return;
 		}
 		dragging = true;
+		pressX = e.clientX;
+		pressY = e.clientY;
 		pointerOnFader = true;
 		dragTracker = createDragTracker(e.clientX, e.clientY);
 		selectionDrag = beginSelectionDrag(controlId);
@@ -170,7 +188,7 @@
 		if (dragTracker === null) return;
 		// One track height of gained travel is a full 0..1 sweep.
 		const step = trackDragMove(dragTracker, e.clientX, e.clientY);
-		const delta = step.dy / Math.max(1, trackH - THUMB_H);
+		const delta = step.dy / faderTravelPx(trackH, THUMB_H);
 		if (selectionDrag !== null) {
 			// This fader leads the group (R2); Opt held flips one side (R3).
 			stepSelectionDrag(selectionDrag, delta, e.altKey);
@@ -190,8 +208,10 @@
 		pointerOnFader = false;
 		selectionDrag = null;
 		dragTracker = null;
-		// A selection move is not a pointer-to-value map, so it must not open a ghost.
+		// A selection move has no pointer map: retain the registry's ghost anchor on release.
 		onFaderDragEnd(deckId, wasSelection ? value : dragReleaseValue, value);
+		// DIALQ: a press released where it began is a click: it selects this fader.
+		if (!pointerTravelIsDrag(e.clientX - pressX, e.clientY - pressY)) clickSelectKnob(controlId);
 		(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
 	}
 
@@ -243,13 +263,21 @@
 		handleWheelAdjust(_clamp01(value + delta));
 	}
 
+	function handleRegistryAdjust(next: number): void {
+		onIndirectFaderAdjust(deckId, value, next);
+		onchange(next);
+	}
+
 	$effect(() => {
-		clearGhostIfReconciled(deckId, value);
+		const deck = deckId;
+		const software = value;
+		// Ghost writes must not reconcile against the old prop before its round trip.
+		untrack(() => clearGhostIfReconciled(deck, software));
 	});
 
 	$effect(() => {
 		const id = controlId;
-		registerKnob({ id, getValue: () => value, setValue: (next) => onchange(next) });
+		registerKnob({ id, getValue: () => value, setValue: handleRegistryAdjust });
 		return () => unregisterKnob(id);
 	});
 
@@ -322,6 +350,12 @@
 	{:else if takeoverGhostTopPx !== null}
 		<div class="rb-fader-ghost" style={`top: ${takeoverGhostTopPx}px;`}></div>
 	{/if}
+	{#if selected}
+		<span class="dialq-fader-glow" aria-hidden="true"></span>
+	{/if}
+	{#if countdown !== null}
+		<DialCountdown testId={`dial-countdown-${controlId}`} {countdown} />
+	{/if}
 	{#if commanded !== null && commandedTopPx !== null}
 		<div
 			class="rb-fader-commanded-target"
@@ -347,7 +381,11 @@
 	{/key}
 	<AnimRunningDot animKey={controlId} />
 	{#if showGuidance && ghostTopPx !== null}
-		<FaderRejoinGuidance fromY={ghostTopPx + THUMB_H / 2} toY={thumbTopPx + THUMB_H / 2} trackWidth={30} />
+		<FaderRejoinGuidance
+			fromY={ghostTopPx + THUMB_H / 2}
+			toY={thumbTopPx + THUMB_H / 2}
+			trackWidth={30}
+		/>
 	{/if}
 </div>
 
@@ -363,8 +401,31 @@
 	.rb-fader:focus-visible .rb-fader-thumb {
 		box-shadow: 0 0 4px var(--rb-accent-glow);
 	}
+	/* DIALQ: selected reads through the thumb's own colour plus a soft pulsing glow, never a box. */
 	.rb-fader.fader-selected .rb-fader-thumb {
-		box-shadow: 0 0 0 1px var(--rb-accent);
+		background: color-mix(in srgb, var(--rb-accent) 55%, var(--rb-fader-thumb, #3a3f48));
+	}
+	.dialq-fader-glow {
+		position: absolute;
+		inset: 0 4px;
+		border-radius: 4px;
+		box-shadow: 0 0 8px 2px var(--rb-accent-glow, var(--rb-accent));
+		pointer-events: none;
+		animation: dialq-fader-glow-pulse 1.4s ease-in-out infinite alternate;
+	}
+	@keyframes dialq-fader-glow-pulse {
+		from {
+			opacity: 0.3;
+		}
+		to {
+			opacity: 0.9;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.dialq-fader-glow {
+			animation: none;
+			opacity: 0.7;
+		}
 	}
 	.rb-fader-ghost {
 		position: absolute;

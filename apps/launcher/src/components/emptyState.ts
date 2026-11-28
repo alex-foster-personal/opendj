@@ -1,6 +1,16 @@
 import type { FrecencyState } from "../hooks/useFrecency";
 import { FTS_MIN_QUERY_CHARS, type SearchState } from "../hooks/useSearch";
+import type { SmartlistsState } from "../hooks/useSmartlists";
 import type { TrackHit } from "../types";
+
+/** Smartlist status is independent of the track list and its search state. */
+export function smartlistMessage(state: SmartlistsState, query: string): string | null {
+  if (state.status === "loading") return "Loading smartlists...";
+  if (state.status === "failed") return `Could not read smartlists: ${state.error}`;
+  if (state.rows.length > 0) return null;
+  const q = query.trim();
+  return q ? `No smartlists match "${q}".` : "No smartlists yet.";
+}
 
 /** What to tell the user when the list is empty, and why it is empty.
  *

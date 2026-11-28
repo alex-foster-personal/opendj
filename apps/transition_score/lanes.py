@@ -19,6 +19,8 @@ Requirements:
       given only when both sides carry a MIK scalar, since relative energy has no cross-track scale (fan-out 17, 5d)
 Acceptance:
   [if] a deck render is missing [then ⛔️] LaneError naming the missing deckN.wav
+  [if] the two loaded decks would be returned in numeric order instead of outgoing then incoming [then ⛔️]
+      build_lanes orders by role using the outgoing deck the caller passes
   [if] a ramp is clocked on a deck other than the outgoing one [then ⛔️] LaneError
   [if] the document sets the incoming fader to 0 at bar 0 and ramps it to 1 over 8 bars [then] its curve has
       (t0, 0.0) and (t0 + 8 bars, 1.0)
@@ -303,6 +305,17 @@ def _loaded_decks(document: dict[str, Any]) -> list[int]:
     )
 
 
+def _lanes_deck_order(document: dict[str, Any], out_deck: int) -> list[int]:
+    """Outgoing deck first, then incoming: the stacked waveforms on the try-er panel, not numeric sort."""
+    loaded = _loaded_decks(document)
+    if len(loaded) != 2:
+        raise LaneError(f"try-er lanes need exactly two loaded decks in the document, got {loaded}")
+    if out_deck not in loaded:
+        raise LaneError(f"outgoing deck {out_deck} was not loaded in the render document")
+    in_deck = next(deck for deck in loaded if deck != out_deck)
+    return [out_deck, in_deck]
+
+
 def build_lanes(
     render_dir: Path,
     document: dict[str, Any],
@@ -314,7 +327,7 @@ def build_lanes(
     """Both decks' peaks and curves for one kept render folder."""
     curves = knob_curves(document, out_deck, out_profile, layout)
     decks_dir = render_dir / "decks"
-    decks = _loaded_decks(document)
+    decks = _lanes_deck_order(document, out_deck)
     if not decks:
         raise LaneError(f"the render document loads no decks, so {render_dir.name}/decks holds nothing to draw")
     missing = [f"deck{deck}.wav" for deck in decks if not (decks_dir / f"deck{deck}.wav").is_file()]

@@ -41,7 +41,8 @@ import type {
 	CrossfaderAssign,
 	EqBand,
 	HeadphoneAlignmentMode,
-	HeadphoneOutputMode
+	HeadphoneOutputMode,
+	PerformanceAudioOutputMode
 } from './mixer-types';
 import type { StemControl } from './stem-types';
 
@@ -80,7 +81,11 @@ export interface AudioEngine {
 	 * cue point (the AU button). A deck already playing is left alone. */
 	parkAtCue(deck: DeckId, ms: number): void;
 	/** Engage a loop range (ms) or disengage with null. */
-	setLoop(deck: DeckId, loop: { in_ms: number; out_ms: number } | null, quantize?: boolean): Promise<void>;
+	setLoop(
+		deck: DeckId,
+		loop: { in_ms: number; out_ms: number } | null,
+		quantize?: boolean
+	): Promise<void>;
 	/** Save current engaged loop as the one-slot safety loop (armed). */
 	saveSafetyLoop(deck: DeckId): void;
 	setSafetyLoopArmed(deck: DeckId, armed: boolean): void;
@@ -96,6 +101,9 @@ export interface AudioEngine {
 	setMasterTempo(deck: DeckId, enabled: boolean): Promise<void>;
 	/** Arm or disarm SLIP. Disarming active slip resumes through the normal schedule first. */
 	setSlip(deck: DeckId, enabled: boolean): Promise<void>;
+	/** DECKUX-16907: rekordbox REV. Plays the deck backwards at its tempo from the playhead; off resumes forward
+	 * (at the SLIP hidden position when SLIP ran). Refuses stem playback and engaged loops with REVERSE_UNSUPPORTED. */
+	setReverse(deck: DeckId, enabled: boolean): Promise<void>;
 	/** Shift the loaded deck by an integer number of semitones (non-zero, -12..12).
 	 * The resulting manual shift must still land inside -12..12. */
 	nudgeKey(deck: DeckId, semitones: number): Promise<void>;
@@ -114,7 +122,13 @@ export interface AudioEngine {
 	/** Mute one real stem group. Rejects unless aligned artifacts are ready. */
 	setStemMute(deck: DeckId, stem: StemControl, muted: boolean, pressT0Ms?: number): void;
 	/** Solo one real stem group. Rejects unless aligned artifacts are ready. */
-	setStemSolo(deck: DeckId, stem: StemControl, solo: boolean, pressT0Ms?: number, exclusive?: boolean): void;
+	setStemSolo(
+		deck: DeckId,
+		stem: StemControl,
+		solo: boolean,
+		pressT0Ms?: number,
+		exclusive?: boolean
+	): void;
 	/** Per-stem level 0..1 (0.5 = unity). Rejects unless aligned artifacts are ready. */
 	setStemGain(deck: DeckId, stem: StemControl, value: number): void;
 	setStemFxSend(deck: DeckId, stem: StemControl, value: number): void;
@@ -125,7 +139,12 @@ export interface AudioEngine {
 	/** Explicit seek entry point. cueJump delegates here so quantize is central.
 	 * pressT0Ms is Q1's operator-felt press stamp, present on the hot-cue jump
 	 * path and absent on a plain waveform seek. */
-	quantizedSeek(deck: DeckId, ms: number, skipGridQuantize?: boolean, pressT0Ms?: number): Promise<void>;
+	quantizedSeek(
+		deck: DeckId,
+		ms: number,
+		skipGridQuantize?: boolean,
+		pressT0Ms?: number
+	): Promise<void>;
 	/** DECKUX-09: defer a hot-cue jump to `armAtPositionSec` on the deck's own
 	 * transport clock; returns the absolute AudioContext time it lands at.
 	 * pressT0Ms is Q1's operator-felt press stamp. */
@@ -157,6 +176,8 @@ export interface AudioEngine {
 	/** Crossfader 0..1 (0 = full A, 1 = full B); applies the gain pair to
 	 * every channel assigned A or B. */
 	setCrossfader(value: number, pressT0Ms?: number): void;
+	/** Presentation-clock crossfader move (AGENT-30 parity for AutoPlay handoff). */
+	scheduleCrossfaderStep(value: number, atContextSec: number, stepId: string): void;
 	/** Route a channel to crossfader bus A, B, or THRU (bypass). */
 	assignChannel(deck: DeckId, assign: CrossfaderAssign): void;
 	/** Enable or disable a channel's post-EQ, pre-fader headphone cue tap. */
@@ -173,6 +194,8 @@ export interface AudioEngine {
 	setHeadphoneAlignmentMode(mode: HeadphoneAlignmentMode): void;
 	/** Practice, split-cable, or two-output routing. Unknown modes throw. */
 	setHeadphoneOutputMode(mode: HeadphoneOutputMode): void;
+	/** Issue #11690: internal master vs rekordbox-style external-mixer USB pairs. */
+	setAudioOutputMode(mode: PerformanceAudioOutputMode): void;
 	/** Enumerate browser audio-output devices for explicit sink selection. */
 	refreshHeadphoneOutputs(): Promise<void>;
 	/** Acquire an output through the browser's user-gesture permission chooser and select it. */

@@ -8,7 +8,7 @@
  * capability is absent it records UNAVAILABLE naming the capability.
  *
  * Injection and full procedure: README.md in this directory, and
- * (private path).
+ * private-path-redacted.
  *
  * Scope limits, stated so no reader over-reads a green run:
  * - `ipc.capture(deck)` reads the real analyser inside the real graph. That is

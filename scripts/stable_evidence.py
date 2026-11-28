@@ -61,7 +61,7 @@ def default_evidence_dir() -> Path:
     env = os.environ.get("OPENDJ_STABLE_EVIDENCE_DIR", "").strip()
     if env:
         return Path(env)
-    return Path("(private path)")
+    return Path("private-path-redacted")
 
 
 def require_sha(sha: str) -> str:
@@ -352,7 +352,7 @@ def _add_dir(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--evidence-dir",
         default=None,
-        help="directory of per-sha JSON files (default: OPENDJ_STABLE_EVIDENCE_DIR or (private path))",
+        help="directory of per-sha JSON files (default: OPENDJ_STABLE_EVIDENCE_DIR or private-path-redacted)",
     )
 
 

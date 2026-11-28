@@ -1,6 +1,6 @@
 name: Darwin pytest
 
-# SAFETY (as (private path)): no pull_request trigger, so no PR
+# SAFETY (as .github/workflows/airgap-mac.yml): no pull_request trigger, so no PR
 # author can put code on the persistent airgap-mac box. The lane runs main's merged
 # code on push, and trusted workflow_dispatch runs (pick a branch to check one before
 # it lands). tests/scripts/test_darwin_marker_guard.py reads the selection globs below.
@@ -19,7 +19,9 @@ on:
       - "tests/webui/test_offline*.py"
       - "pyproject.toml"
       - "apps/shared/platform_paths.py"
-      - "(private path)"
+      - "apps/shared/process_liveness.py"
+      - "tests/shared/test_process_liveness.py"
+      - "tests/shared/test_tagreader_optional.py"
       - "uv.lock"
       - ".github/workflows/darwin-pytest.yml"
 
@@ -79,7 +81,8 @@ jobs:
           shopt -s nullglob
           test_paths=(
             tests/shared/test_fs_residency.py
-            (private path)
+            tests/shared/test_process_liveness.py
+            tests/shared/test_tagreader_optional.py
             tests/shared/test_offline*.py
             tests/shared/test_icloud_zone*.py
             tests/reconcile/test_heal_icloud*.py

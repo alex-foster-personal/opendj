@@ -105,7 +105,10 @@ test('the pad mode is per deck and refuses unbuilt modes', () => {
 	state.setPadMode(1, 'beat-jump');
 	assert.equal(state.padModeFor(1), 'beat-jump');
 	assert.equal(state.padModeFor(2), 'hot-cue');
-	assert.throws(() => state.setPadMode(2, 'sampler'), /not built/);
+	// Sampler was the last unbuilt mode (#9991); refuse any that a later catalog adds unbuilt.
+	for (const unbuilt of catalog.PAD_MODE_CATALOG.filter((entry) => !entry.built)) {
+		assert.throws(() => state.setPadMode(2, unbuilt.id), /not built/);
+	}
 	assert.throws(() => state.setPadMode(2, 'nope'), /unknown pad mode/);
 	state.setPadMode(1, 'hot-cue');
 	assert.equal(state.padModeFor(1), 'hot-cue');

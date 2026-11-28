@@ -200,6 +200,66 @@ def test_503_without_state_db(tmp_path: Path) -> None:
     playlist_write.close_store(app)
 
 
+def _deleted_playlist(client: TestClient, name: str) -> tuple[str, str]:
+    """Create then delete a playlist; return its id and the tombstone etag."""
+    body, etag = _create(client, name)
+    pid = body["playlist_id"]
+    put = client.put(
+        f"/api/v1/playlists/{pid}/tracks",
+        json={"stable_ids": ["t-001", "t-002"]},
+        headers={"If-Match": etag},
+    )
+    assert put.status_code == 200, put.text
+    gone = client.delete(f"/api/v1/playlists/{pid}", headers={"If-Match": put.headers["ETag"]})
+    assert gone.status_code == 204, gone.text
+    row = next(r for r in client.get("/api/v1/playlists/deleted").json() if r["playlist_id"] == pid)
+    return pid, row["etag"]
+
+
+def _assert_still_deleted(client: TestClient, pid: str, etag: str) -> None:
+    """A rejected undelete leaves the tombstone and its etag untouched."""
+    assert client.get(f"/api/v1/playlists/{pid}").status_code == 404
+    rows = client.get("/api/v1/playlists/deleted").json()
+    assert [r["etag"] for r in rows if r["playlist_id"] == pid] == [etag]
+
+
+@pytest.mark.requirement("LIBMX-14110")
+def test_undelete_without_if_match_428_no_change(client: TestClient) -> None:
+    """[if] undelete omits If-Match [then] 428 and the playlist stays deleted, [else stop]."""
+    pid, etag = _deleted_playlist(client, "No revision")
+    r = client.post(f"/api/v1/playlists/{pid}:undelete")
+    assert r.status_code == 428, r.text
+    assert r.json()["error"] == "precondition_required"
+    _assert_still_deleted(client, pid, etag)
+
+
+@pytest.mark.requirement("LIBMX-14110")
+def test_undelete_stale_if_match_409_no_change(client: TestClient) -> None:
+    """[if] undelete sends a stale etag [then] 409 conflict with the fresh etag and no change, [else stop]."""
+    pid, etag = _deleted_playlist(client, "Stale revision")
+    r = client.post(f"/api/v1/playlists/{pid}:undelete", headers={"If-Match": '"stale"'})
+    assert r.status_code == 409, r.text
+    assert r.json()["error"] == "conflict"
+    assert r.headers["ETag"] == etag
+    _assert_still_deleted(client, pid, etag)
+
+
+@pytest.mark.requirement("LIBMX-14110")
+def test_undelete_twice_409_not_deleted_no_change(client: TestClient) -> None:
+    """[if] an already restored playlist is undeleted again [then] 409 not_deleted and no change, [else stop]."""
+    pid, etag = _deleted_playlist(client, "Twice")
+    first = client.post(f"/api/v1/playlists/{pid}:undelete", headers={"If-Match": etag})
+    assert first.status_code == 200, first.text
+    assert first.json()["items"] == ["t-001", "t-002"]
+    live = client.get(f"/api/v1/playlists/{pid}")
+    again = client.post(f"/api/v1/playlists/{pid}:undelete", headers={"If-Match": etag})
+    assert again.status_code == 409, again.text
+    assert again.json()["detail"]["error"] == "not_deleted"
+    after = client.get(f"/api/v1/playlists/{pid}")
+    assert after.headers["ETag"] == live.headers["ETag"]
+    assert after.json() == live.json()
+
+
 def test_stale_redo_409_conflict_leaves_live_and_history(
     client: TestClient,
     db_path: Path,

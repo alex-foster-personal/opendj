@@ -148,9 +148,9 @@ Against `htdemucs_ft` at 7.05 dB, the original comparison read as "a cheap 2021 
 - Full tracks. Every score is one 60s vocal-dense excerpt per song, chosen for maximum vocal energy, so quiet intros and instrumental passages are excluded and absolute dB values run optimistic.
 - Human listening. SI-SDR, SIR, SAR and LSD are all proxies, and no one has listened to these stems yet. Listening clips have NOT been generated for this run; run `shootout_clips.py` to produce them.
 - Knob sensitivity. overlap is pinned at 0.25 and shifts at 0 for every model. The earlier ladder found under 0.2 dB across the whole overlap range, which is why they are pinned, but no model was tuned individually.
-- Real DJ library material. MUSDB18-HQ is mostly live-band recordings. Electronic material with heavy sidechain and reverb-drenched vocals is under-represented, so transfer to another corpus requires evidence.
+- Real DJ library material. MUSDB18-HQ is mostly live-band recordings. Electronic material with heavy sidechain and reverb-drenched vocals is under-represented relative to the actual catalogue.
 - Any model outside demucs. No comparison against MDX23, BS-RoFormer, or the commercial separators.
-- Six of the twelve planned tracks. The fixed sample set in `shootout_spec.py` is 12 tracks; the retained run contains 6 completed entries. Hip-hop, pop rock, metal, Tamil film, Irish folk and blues are represented; produced pop, electronic, industrial rock and soul are not. The six that ran were the first six of a list fixed before any score existed, so they are a truncation rather than a selected subset.
+- Six of the twelve planned tracks. The fixed sample set in `shootout_spec.py` is 12 tracks; the run was stopped after 6 once the product owner judged existing stem quality already sufficient. Hip-hop, pop rock, metal, Tamil film, Irish folk and blues are represented; produced pop, electronic, industrial rock and soul are not. The six that ran were the first six of a list fixed before any score existed, so they are a truncation rather than a selected subset.
 
 ## Per-track windows
 

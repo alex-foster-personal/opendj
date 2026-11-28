@@ -17,9 +17,7 @@ const FIXTURE_STABLE_ID = HAS_MANIFEST ? primaryFixtureStableId(MANIFEST_PATH) :
 async function _selectLibraryMode(page: import('@playwright/test').Page): Promise<void> {
 	const picker = page.locator('details.mode-picker');
 	await picker.locator('summary[aria-label="Choose app mode"]').click();
-	const libraryCard = picker
-		.locator('a.mode-card[data-testid="mode-card"]')
-		.filter({ hasText: 'Library' });
+	const libraryCard = picker.locator('a.mode-card[data-testid="mode-card"][href="/"]');
 	await libraryCard.click();
 	await page.waitForURL((url) => url.pathname === '/');
 }
@@ -27,7 +25,7 @@ async function _selectLibraryMode(page: import('@playwright/test').Page): Promis
 test('library mode teardown clears gig resources', async ({ page, request }) => {
 	test.skip(!HAS_MANIFEST, 'fixture manifest required to load decks before library teardown');
 
-	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.goto('/performance?muted=1&library_grace_ms=0', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 
 	// Baseline process-family member count BEFORE any deck load, when no stem
@@ -36,7 +34,7 @@ test('library mode teardown clears gig resources', async ({ page, request }) => 
 	// raw command line, and nothing in apps/stems currently stamps stem
 	// workers with an opendj-* identity (set_process_identity), so every stem
 	// worker's `name` reads 'unnamed' -- a marker-string search can never
-	// match anything the endpoint actually sends ((private path),
+	// match anything the endpoint actually sends (private-path-redacted,
 	// "Stem-worker markers do not match any field the telemetry endpoint
 	// exposes"). A live leaked worker is still a live process-family member
 	// though, so comparing the LIVE member COUNT before deck loads to the count

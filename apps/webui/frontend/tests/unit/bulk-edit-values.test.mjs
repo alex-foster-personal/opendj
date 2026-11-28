@@ -200,3 +200,10 @@ test('nothing ticked and a blank rating are refused before any request', () => {
 		error: 'enter a valid rating to apply'
 	});
 });
+
+test('bulk-edit rating writes reject POPM bytes, not map 51 to 1 star (issue #2572)', () => {
+	assert.deepEqual(bulkEditPayload(draft({ rating: { set: true, text: '51' } })), {
+		ok: false,
+		error: 'enter a valid rating to apply'
+	});
+});

@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { before, describe, it } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
+import { SAMPLE_ROWS, createHostileEmptyHarness } from './hostile-empty-harness.mjs';
 
 /**
  * AutoPlay candidate order = a snapshot of the user's SORTED view, taken when
  * AutoPlay is switched on.
  *
- * Activating AutoPlay captures the current sorted order; re-activation
- * after sorting captures the new order.
+ * the maintainer, Mon 31 Aug 2026, verbatim: "I don't agree autoplay should work this
+ * way UNLESS turned on (or off then on) after sorting."
  *
  * [if] sorting then activating does not drive candidates in the sorted order
  *   [then] the user's sort is ignored, which is the original bug - broken.
@@ -28,12 +29,8 @@ before(async () => {
 
 const row = (stable_id, key, bpm) => ({ stable_id, key, bpm, file_exists: true });
 
-/** One key and a tight BPM spread, so every track is compatible with every
- * other and the ONLY thing deciding which plays next is membership order.
- * That is what makes these assertions about ORDERING rather than about key
- * compatibility, which auto-play.test.mjs already covers. */
-const BY_TITLE = [row('alpha', '8A', 124), row('bravo', '8A', 125), row('charlie', '8A', 126)];
-const BY_BPM = [row('charlie', '8A', 126), row('bravo', '8A', 125), row('alpha', '8A', 124)];
+const BY_TITLE = [...SAMPLE_ROWS.byTitle];
+const BY_BPM = [...SAMPLE_ROWS.byBpm];
 
 /** Ids in the order AutoPlay would actually walk them from `start`. */
 function chainFrom(start) {
@@ -50,52 +47,8 @@ function chainFrom(start) {
 	];
 }
 
-/** Drives the snapshot the way BrowserPanel's $effect does: every observation
- * of (enabled, current view) goes through step(), and only a non-null publish
- * reaches the real feed.
- *
- * HOSTILE-EMPTY DEFAULT (fixture rule, Tue 1 Sep 2026): the harness starts
- * with an EMPTY, un-hydrated view - the real state at mount - and every test
- * that wants rows must populate explicitly. The previous default of a
- * populated view made the mount race inexpressible, which is exactly where
- * the empty-feed freeze hid. */
 function makeHarness(initialView = [], initialScope = 'playlist-a') {
-	const snapshot = autoPlay.createAutoPlayFeedSnapshot();
-	let enabled = false;
-	let view = initialView;
-	let scope = initialScope;
-	let membershipHydrating = false;
-	const apply = () => {
-		const decision = snapshot.step(enabled, scope, view, '', membershipHydrating);
-		if (decision.publish !== null) autoPlay.setAutoPlayTrackFeed(scope, decision.publish);
-		return decision;
-	};
-	return {
-		snapshot,
-		setMembershipHydrating(next) {
-			membershipHydrating = next;
-		},
-		sort(next) {
-			view = next;
-			return apply();
-		},
-		switchPlaylist(nextScope, nextView) {
-			scope = nextScope;
-			view = nextView;
-			return apply();
-		},
-		setEnabled(next) {
-			enabled = next;
-			return apply();
-		},
-		filter(next, filterKey) {
-			view = next;
-			const decision = snapshot.step(enabled, scope, view, filterKey, membershipHydrating);
-			if (decision.publish !== null) autoPlay.setAutoPlayTrackFeed(scope, decision.publish);
-			return decision;
-		},
-		apply
-	};
+	return createHostileEmptyHarness(autoPlay, initialView, initialScope);
 }
 
 describe('createAutoPlayFeedSnapshot: activation semantics', () => {
@@ -129,13 +82,17 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
 	});
 
 	it('switching playlists while enabled restarts from the newly visible playlist', () => {
-		const h = makeHarness(BY_TITLE, 'playlist-alpha');
+		const h = makeHarness(BY_TITLE, 'wfp-extras-march');
 		h.setEnabled(true);
 		assert.deepEqual(chainFrom('alpha'), ['alpha', 'bravo', 'charlie']);
 
-		const clearing = h.switchPlaylist('playlist-beta', []);
+		const clearing = h.switchPlaylist('vas', []);
 		assert.equal(clearing.snapshotted, false);
-		assert.deepEqual(clearing.publish, [], 'the old feed must retire before the new playlist loads');
+		assert.deepEqual(
+			clearing.publish,
+			[],
+			'the old feed must retire before the new playlist loads'
+		);
 		assert.equal(h.snapshot.active, false, 'an empty loading view cannot become the new snapshot');
 
 		const decision = h.sort(BY_BPM);
@@ -183,7 +140,10 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
 			'if an active filter does not publish its visible candidates then AutoPlay can play filtered-out tracks - broken'
 		);
 		assert.equal(filtered.snapshotted, false, 'a filter update is not a new activation');
-		assert.deepEqual([...autoPlay.getAutoPlayPlaylist()].map((r) => r.stable_id), ['bravo']);
+		assert.deepEqual(
+			[...autoPlay.getAutoPlayPlaylist()].map((r) => r.stable_id),
+			['bravo']
+		);
 		assert.notEqual(
 			autoPlay.getAutoPlayFeedEpoch(),
 			fullEpoch,
@@ -258,8 +218,10 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
 	});
 
 	it('(d) enabled at mount with an EMPTY view - does not arm, first rows snapshot', () => {
-		// If enabled before the first rows arrive, the panel must not freeze
-		// an empty feed or report a key/BPM dead end for the later rows.
+		// Live incident Tue 1 Sep 2026: auto_play_enabled defaults true, the
+		// panel $effect runs before the first rows fetch resolves, and the old
+		// code froze an empty feed for the whole session. 83 eligible tracks
+		// were then reported as a key/BPM dead end.
 		const h = makeHarness(); // hostile-empty default IS the un-hydrated pane
 		const atMount = h.setEnabled(true); // observes (enabled, [])
 
@@ -343,8 +305,7 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
 		const orders = [];
 		for (const a of STEPS)
 			for (const b of STEPS)
-				for (const c of STEPS)
-					for (const d of STEPS) orders.push([a, b, c, d]);
+				for (const c of STEPS) for (const d of STEPS) orders.push([a, b, c, d]);
 
 		let armedWithRows = 0;
 		for (const order of orders) {
@@ -376,21 +337,23 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
 		assert.equal(armedWithRows, 50, 'the sweep must actually reach activation');
 	});
 
-	it('progressive playlist hydrate does not freeze AutoPlay on first page', () => {
+	it('pin e0f3a90652a9: progressive playlist hydrate does not freeze AutoPlay on first page', () => {
 		const page1 = [row('a', '8A', 120), row('b', '8A', 121), row('c', '8A', 122)];
-		const full = [
-			...page1,
-			row('d', '8A', 123),
-			row('e', '8A', 124),
-			row('f', '8A', 125)
-		];
+		const full = [...page1, row('d', '8A', 123), row('e', '8A', 124), row('f', '8A', 125)];
 		const h = makeHarness([], 'playlist-big');
 		h.setEnabled(true);
 		h.setMembershipHydrating(true);
 		const first = h.sort(page1);
-		assert.equal(first.snapshotted, false, 'first page must not snapshot while membership hydrates');
+		assert.equal(
+			first.snapshotted,
+			false,
+			'first page must not snapshot while membership hydrates'
+		);
 		assert.equal(h.snapshot.active, false);
-		assert.deepEqual(first.publish.map((r) => r.stable_id), ['a', 'b', 'c']);
+		assert.deepEqual(
+			first.publish.map((r) => r.stable_id),
+			['a', 'b', 'c']
+		);
 
 		const still = h.sort(page1);
 		assert.equal(still.snapshotted, false);
@@ -407,7 +370,7 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
 		assert.equal(h.sort([...full].reverse()).publish, null, 'sort after snapshot stays frozen');
 	});
 
-	it('control: a running snapshot survives a same-playlist refill', () => {
+	it('pin e0f3a90652a9 control: a running snapshot survives a same-playlist refill', () => {
 		// Overshoot guard: the hydrate gate must only delay ACTIVATION. A
 		// background refill of the playlist already playing must not drop the
 		// running set back to the live view.
@@ -428,6 +391,15 @@ describe('createAutoPlayFeedSnapshot: activation semantics', () => {
  * regression is invisible to every other test here.
  */
 describe('BrowserPanel feeds AutoPlay through the snapshot', () => {
+	it('routes default-config mount replay through autoplay-default-config-boot', () => {
+		const bootSource = readFileSync(
+			fileURLToPath(new URL('../../src/lib/rb/autoplay-default-config-boot.ts', import.meta.url)),
+			'utf8'
+		);
+		assert.match(bootSource, /stepAutoPlayBrowserFeed/);
+		assert.match(bootSource, /readAutoPlayDefaultConfigBootPrefs/);
+	});
+
 	const SOURCE = readFileSync(
 		fileURLToPath(new URL('../../src/lib/components/rb/BrowserPanel.svelte', import.meta.url)),
 		'utf8'
@@ -447,7 +419,7 @@ describe('BrowserPanel feeds AutoPlay through the snapshot', () => {
 	it('snapshots the sorted view, not raw pane membership', () => {
 		assert.match(
 			SOURCE,
-			/autoPlayFeed\.step\(\s*uiPrefs\.auto_play_enabled,\s*pane\.playlist_id,\s*renderedRows\.map\(/,
+			/stepAutoPlayBrowserFeed\(autoPlayFeed,\s*\{[\s\S]*renderedRows/,
 			'AutoPlay must be fed the active playlist scope and renderedRows (sorted + filtered, including explicit search recovery)'
 		);
 	});
@@ -455,7 +427,7 @@ describe('BrowserPanel feeds AutoPlay through the snapshot', () => {
 	it('passes an explicit filter identity, separate from the frozen sort order', () => {
 		assert.match(
 			SOURCE,
-			/autoPlayFeed\.step\([\s\S]*autoPlayFilterKey/,
+			/stepAutoPlayBrowserFeed\([\s\S]*autoPlayFilterKey/,
 			'AutoPlay must receive filter changes so it can replace a stale candidate set'
 		);
 	});

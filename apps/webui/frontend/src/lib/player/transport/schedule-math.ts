@@ -126,7 +126,7 @@ export function safeSyncScheduleTime(
  *
  * This is the round-2 replacement for passing the processor's own
  * `latency()` self-report as the lead. Two facts make the substitution safe,
- * both measured (`(private path)`):
+ * both measured (`private-path-redacted`):
  *
  * 1. The self-report is a LIVE-INPUT figure. In buffer mode - the only mode our
  *    decks ever use - the worklet compensates it internally, so audio scheduled

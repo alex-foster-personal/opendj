@@ -1,6 +1,6 @@
 """Issue #13158: GET /api/v1/lyrics offset must stay inside SQLite signed INTEGER.
 
-Spec: (private path) (Goal, Root cause).
+Spec: private-path-redacted (Goal, Root cause).
 
 Regression one-liners:
 - [if] offset is within signed 64-bit range [then] HTTP 200, [else stop].

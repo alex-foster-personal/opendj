@@ -40,6 +40,8 @@ from apps.opendj_cli.engine_status import build_engine_status
 from apps.opendj_cli.mcp_audio_tools import register_audio_tools
 from apps.opendj_cli.mcp_client_errors_tools import register_client_errors_tools
 from apps.opendj_cli.mcp_deck_tools import register_deck_tools
+from apps.opendj_cli.mcp_b2b_nearby_tools import register_b2b_nearby_tools
+from apps.opendj_cli.mcp_b2b_tools import register_b2b_tools
 from apps.opendj_cli.mcp_dj_tools import register_dj_tools
 from apps.opendj_cli.mcp_energy_tools import register_energy_tools
 from apps.opendj_cli.mcp_enrichment_tools import register_enrichment_tools
@@ -49,6 +51,10 @@ from apps.opendj_cli.mcp_list_totals_tools import register_list_totals_tools
 from apps.opendj_cli.mcp_offload_tools import register_offload_tools
 from apps.opendj_cli.mcp_perf_readout_tools import register_perf_readout_tools
 from apps.opendj_cli.mcp_played_length_tools import register_played_length_tools
+from apps.opendj_cli.mcp_room_tools import register_room_tools
+from apps.opendj_cli.mcp_mix_script_tools import register_mix_script_tools
+from apps.opendj_cli.mcp_playlist_folder_tools import register_playlist_folder_tools
+from apps.opendj_cli.mcp_play_it_tools import register_play_it_tools
 from apps.opendj_cli.mcp_playlist_tools import register_playlist_tools
 from apps.opendj_cli.mcp_rec_tools import register_rec_tools
 from apps.opendj_cli.mcp_recorder_tools import register_recorder_tools
@@ -65,11 +71,17 @@ from apps.opendj_cli.mcp_safety import (
 )
 from apps.opendj_cli.mcp_sdk import MCPServer, ToolAnnotations, ToolError
 from apps.opendj_cli.mcp_session_tools import register_session_tools
+from apps.opendj_cli.mcp_set_notes_tools import register_set_notes_tools
 from apps.opendj_cli.mcp_set_tools import register_set_tools
+from apps.opendj_cli.mcp_oj_tools import register_oj_tools
+from apps.opendj_cli.mcp_feature_flag_tools import register_feature_flag_tools
 from apps.opendj_cli.mcp_source_flags_tools import register_source_flags_tools
+from apps.opendj_cli.mcp_stems_tools import register_stems_tools
 from apps.opendj_cli.mcp_tempo_tools import register_tempo_tools
+from apps.opendj_cli.mcp_master_clock_tools import register_master_clock_tools
 from apps.opendj_cli.mcp_track_tools import register_track_tools
 from apps.opendj_cli.mcp_update_tools import register_update_tools
+from apps.opendj_cli.mcp_voice_tools import register_voice_tools
 from apps.opendj_cli.orders import RAMP, ramp_deadline_s, single
 from apps.opendj_cli.origin import (
     EngineIdentityMismatch,
@@ -138,6 +150,16 @@ def _engine_not_running(error: EngineNotRunning) -> ToolError:
             "error": "engine_not_running",
             "lock_path": str(error.lock_path),
             "message": str(error),
+        }
+    )
+
+
+def _engine_timeout(path: str, timeout_s: float) -> ToolError:
+    """A read timeout means the engine took the connection but was slow: not a dead engine."""
+    return _tool_error(
+        {
+            "error": "engine_timeout",
+            "message": f"engine is running but did not answer GET {path} within {timeout_s:g} s",
         }
     )
 
@@ -341,6 +363,8 @@ def _library_do_request(
 ) -> httpx.Response:
     try:
         return do_request(target_path)
+    except httpx.ReadTimeout as error:
+        raise _engine_timeout(target_path, MIRROR_TIMEOUT_S) from error
     except httpx.TransportError as error:
         raise _engine_not_running(unreachable(origin, error)) from error
     except httpx.InvalidURL as error:
@@ -405,7 +429,9 @@ def _animate_control(
     try:
         # The page holds a ramp open for its whole duration, so size the
         # deadline from the live clock exactly as the CLI's --over does.
-        client.timeout_s = ramp_deadline_s(order[RAMP]["over"], command_timeout_s, client.mirror())
+        client.timeout_s = ramp_deadline_s(
+            order[RAMP]["over"], command_timeout_s, client.mirror(), order[RAMP]["command"]
+        )
     except NoPerformancePage as error:
         raise _tool_error(
             {"error": "no_performance_page", "origin": origin.base_url, "remedy": REMEDY_VERB, "message": str(error)}
@@ -448,6 +474,8 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         try:
             with httpx.Client(timeout=PROBE_TIMEOUT_S) as client:
                 response = client.get(url)
+        except httpx.ReadTimeout as error:
+            raise _engine_timeout(path, PROBE_TIMEOUT_S) from error
         except httpx.TransportError as error:
             raise _engine_not_running(unreachable(origin, error)) from error
         if not response.is_success:
@@ -491,7 +519,10 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         drives the beat FX unit (target, effect, beats, level, enabled, quantize)
         and ``beat_fx_release`` holds or lets go of Release FX (``held``); both
         are refused while ``fx.beat_rack`` is off and read back from the
-        mirror's ``beat_fx`` field (BEATFX-12).
+        mirror's ``beat_fx`` field (BEATFX-12). ``echo_out`` leaves a deck on its
+        echo tail (``beats`` 1|2|4|8, default 2; ``division`` default 1/2;
+        optional ``at`` bar); a deck with no BPM is refused with
+        ``ECHO_OUT_NO_TEMPO`` (FXTRANS-01).
         """
         try:
             origin = _resolve_verified_origin()
@@ -693,6 +724,19 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         engine_not_running=_engine_not_running,
     )
     register_deck_tools(server, run_order=lambda order: command(order=order))
+    register_b2b_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+        command=command,
+    )
+    register_b2b_nearby_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
     register_dj_tools(
         server,
         lock_path=lambda: _state.lock_path,
@@ -724,6 +768,18 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         tool_error=_tool_error,
         engine_not_running=_engine_not_running,
     )
+    register_room_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_mix_script_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
     register_list_totals_tools(
         server,
         lock_path=lambda: _state.lock_path,
@@ -736,7 +792,25 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         tool_error=_tool_error,
         engine_not_running=_engine_not_running,
     )
+    register_feature_flag_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
     register_source_flags_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_stems_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_oj_tools(
         server,
         lock_path=lambda: _state.lock_path,
         tool_error=_tool_error,
@@ -802,6 +876,12 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         tool_error=_tool_error,
         engine_not_running=_engine_not_running,
     )
+    register_set_notes_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
     register_rec_tools(
         server,
         lock_path=lambda: _state.lock_path,
@@ -814,7 +894,31 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         tool_error=_tool_error,
         engine_not_running=_engine_not_running,
     )
+    register_master_clock_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_play_it_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
     register_playlist_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_playlist_folder_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_voice_tools(
         server,
         lock_path=lambda: _state.lock_path,
         tool_error=_tool_error,

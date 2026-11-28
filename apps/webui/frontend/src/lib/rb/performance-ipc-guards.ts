@@ -3,13 +3,23 @@
  * performance-ipc.svelte.ts. No $state, no engine writes, no command scheduler.
  */
 
+import { assertTalkoverLevelDb, assertTalkoverMode } from '$lib/player/mic-channel';
+import { assertMasterAttenuatorDb } from '$lib/rb/master-attenuator';
+import { assertTrimRangeDb } from '$lib/rb/trim-law';
+import { parseSetVariantCommand } from '$lib/rb/variant-ipc';
 import {
 	assertHeadDelayMs,
 	assertHeadphoneAlignmentMode,
-	assertMasterDelayMs
+	assertMasterDelayMs,
+	isEqVoicing,
+	PITCH_RANGES
 } from '$lib/player/constants';
+import { OJ_VIEWS, isOjView } from '$lib/assistant/oj-view';
+import { parseOjJumpTarget } from '$lib/assistant/oj-jump';
+import { isAppModeId } from '$lib/launch/start-menu';
 import { assertBoothSignalMode } from '$lib/player/booth-output';
 import { assertHeadphoneOutputMode } from '$lib/player/headphones';
+import { assertPerformanceAudioOutputMode } from '$lib/rb/audio-output-topology';
 import { assertCalibrationProbe } from '$lib/player/cue-latency';
 import {
 	COMPATIBLE_KEY_SHIFT_MAX,
@@ -27,8 +37,11 @@ import {
 } from '$lib/rb/analysis-source-state.svelte';
 import { parseBeatFxCommand, parseBeatFxReleaseCommand } from '$lib/rb/beat-fx';
 import { parseColorFxCommand } from '$lib/rb/color-fx';
+import { parseEchoOutCommand } from '$lib/rb/echo-out';
 import { parseTrackFilterState } from '$lib/components/rb/browser/track-filter-state';
 import { parseTypeAheadPrefix } from '$lib/components/rb/browser/track-table-type-ahead';
+import { ALL_STEM_PARTS } from '$lib/rb/api-rb';
+import { type ShadowDeckId } from '$lib/rb/deck-id';
 import { type DeckId } from '$lib/rb/deck-slots';
 import type { HotCueSlot } from '$lib/rb/deck-state-types';
 import { DECK_MOVE_MAX_CROSSFADE_BEATS } from '$lib/rb/deck-move';
@@ -42,11 +55,7 @@ import { isPadModeId, PAD_MODE_IDS } from '$lib/rb/pad-mode-catalog';
 import { parseTransitionPresetId } from '$lib/rb/performance-ipc-presets';
 import { assertLoopGridBase } from '$lib/rb/loop-interval-view.svelte';
 import { PERF_VIEW_IDS, isPerfViewId } from '$lib/rb/view-registry';
-import {
-	parseWavePlayheadMode,
-	parseWaveZoom,
-	requireDeckNumberArt
-} from '$lib/rb/prefs.svelte';
+import { parseWavePlayheadMode, parseWaveZoom, requireDeckNumberArt } from '$lib/rb/prefs.svelte';
 import type { EdgeRegion } from '$lib/rb/technically-working.svelte';
 import type { StemControl } from '$lib/rb/stem-types';
 import { parseSkinSettings } from '$lib/rb/ui-skin';
@@ -57,7 +66,7 @@ import { parseWaveformBoolOverlay } from '$lib/rb/waveform-overlay-command';
 import { requireWaveGridLines } from '$lib/rb/wave-grid-lines';
 import { TRACK_LOAD_RESET_IDS, type TrackLoadResetId } from '$lib/rb/track-load-reset';
 import { WINDOW_LABELS } from '$lib/shell/native-shell';
-import { isMixerPlacement } from '$lib/rb/prefs.svelte';
+import { isMixerPlacement, isSamplerReveal } from '$lib/rb/prefs.svelte';
 import { assertRollBeats, ROLL_BEATS_LABEL } from '$lib/player/transport/roll-state';
 import { MEMORY_CUE_CALL_DIRECTIONS, type MemoryCueCallDirection } from '$lib/rb/memory-cue-call';
 
@@ -89,6 +98,14 @@ function _exactKeys(record: UnknownRecord, keys: readonly string[]): void {
 }
 
 /** The range (-12..12 dB) is the setter's and the server's to refuse. */
+/** A dial or fader id as `data-knob-id` names it (`1:low`, `2:fader`, `crossfader`). */
+function _dialControl(value: unknown): string {
+	if (typeof value !== 'string' || !/^(?:[1-4]:[a-z][a-z0-9-]*|crossfader|hp:[a-z-]+|none)$/.test(value)) {
+		throw new TypeError('control must be a dial or fader id such as 1:low, 2:fader or crossfader');
+	}
+	return value;
+}
+
 function _autoGainOffset(value: unknown): number | null {
 	if (value === null) return null;
 	if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -102,6 +119,20 @@ export function _deck(value: unknown): DeckId {
 		throw new RangeError(`deck must be one of 1, 2, 3, 4; got ${String(value)}`);
 	}
 	return value;
+}
+
+export function _shadowDeck(value: unknown): ShadowDeckId {
+	if (value !== 5 && value !== 6 && value !== 7 && value !== 8) {
+		throw new RangeError(`shadow_deck must be one of 5, 6, 7, 8; got ${String(value)}`);
+	}
+	return value;
+}
+
+function _manifestStemPart(value: unknown): (typeof ALL_STEM_PARTS)[number] {
+	if (typeof value !== 'string' || !(ALL_STEM_PARTS as readonly string[]).includes(value)) {
+		throw new RangeError(`part must be one of ${ALL_STEM_PARTS.join(', ')}; got ${String(value)}`);
+	}
+	return value as (typeof ALL_STEM_PARTS)[number];
 }
 
 /** A fold a launch may carry: half or double tempo (unity is never sent). */
@@ -248,8 +279,11 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (typeof record.type !== 'string')
 		throw new TypeError('performance command type must be string');
 	const type = record.type;
+	if (type === 'crossfader') {
+		_exactKeys(record, ['type', 'value', 'at_context_sec', 'step_id']);
+		return { type, value: _unit('value', record.value), ..._atContextSec(record) };
+	}
 	if (
-		type === 'crossfader' ||
 		type === 'master_volume' ||
 		type === 'headphone_mix' ||
 		type === 'headphone_level' ||
@@ -258,6 +292,89 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	) {
 		_exactKeys(record, ['type', 'value']);
 		return { type, value: _unit('value', record.value) };
+	}
+	if (type === 'mic') {
+		// Issue #10111: at least one of enabled / level.
+		// Issue #10116: plus eq_high / eq_low (0..1, 0.5 flat).
+		_exactKeys(record, ['type', 'enabled', 'level', 'eq_high', 'eq_low']);
+		const out: { type: 'mic'; enabled?: boolean; level?: number; eq_high?: number; eq_low?: number } = { type };
+		if (record.enabled !== undefined) out.enabled = _boolean('enabled', record.enabled);
+		if (record.level !== undefined) out.level = _unit('level', record.level);
+		if (record.eq_high !== undefined) out.eq_high = _unit('eq_high', record.eq_high);
+		if (record.eq_low !== undefined) out.eq_low = _unit('eq_low', record.eq_low);
+		if (Object.keys(out).length === 1) throw new TypeError('mic needs enabled, level, eq_high or eq_low');
+		return out;
+	}
+	if (type === 'mic_talkover') {
+		// Issue #10113: at least one of enabled / mode / level_db.
+		_exactKeys(record, ['type', 'enabled', 'mode', 'level_db']);
+		const out: { type: 'mic_talkover'; enabled?: boolean; mode?: 'normal' | 'advanced'; level_db?: -6 | -12 | -18 | -24 } = { type };
+		if (record.enabled !== undefined) out.enabled = _boolean('enabled', record.enabled);
+		if (record.mode !== undefined) {
+			assertTalkoverMode(record.mode);
+			out.mode = record.mode;
+		}
+		if (record.level_db !== undefined) {
+			assertTalkoverLevelDb(record.level_db);
+			out.level_db = record.level_db;
+		}
+		if (Object.keys(out).length === 1) throw new TypeError('mic_talkover needs enabled, mode or level_db');
+		return out;
+	}
+	if (type === 'master_attenuator') {
+		_exactKeys(record, ['type', 'db']);
+		assertMasterAttenuatorDb(record.db);
+		return { type, db: record.db };
+	}
+	if (type === 'eq_voicing') {
+		_exactKeys(record, ['type', 'set']);
+		if (!isEqVoicing(record.set)) {
+			throw new TypeError(`eq_voicing set must be 'current' or 'djm'; got ${String(record.set)}`);
+		}
+		return { type, set: record.set };
+	}
+	if (type === 'trim_range') {
+		_exactKeys(record, ['type', 'db']);
+		assertTrimRangeDb(record.db);
+		return { type, db: record.db };
+	}
+	if (type === 'master_cue' || type === 'headphone_mono_split' || type === 'master_mono') {
+		_exactKeys(record, ['type', 'enabled']);
+		return { type, enabled: _boolean('enabled', record.enabled) };
+	}
+	if (type === 'ui_pref') {
+		// Issue #10204: the catalog lookup and the control's type check happen in the executor.
+		_exactKeys(record, ['type', 'id', 'value']);
+		if (typeof record.id !== 'string' || record.id === '') {
+			throw new TypeError(`ui_pref id must be a Settings catalog id; got ${String(record.id)}`);
+		}
+		const value = record.value;
+		if (
+			typeof value !== 'boolean' &&
+			typeof value !== 'string' &&
+			!(typeof value === 'number' && Number.isFinite(value))
+		) {
+			throw new TypeError(`ui_pref value must be a boolean, string or finite number; got ${String(value)}`);
+		}
+		return { type, id: record.id, value };
+	}
+	if (type === 'mixer_mode') {
+		// Issue #10119: either field alone, or both; the map is validated whole by the executor.
+		_exactKeys(record, ['type', 'mode', 'outputs']);
+		if (record.mode === undefined && record.outputs === undefined) {
+			throw new TypeError('mixer_mode needs mode (internal|external), outputs (deck:usbLeft,...) or both');
+		}
+		if (record.mode !== undefined && record.mode !== 'internal' && record.mode !== 'external') {
+			throw new RangeError(`mode must be internal or external; got ${String(record.mode)}`);
+		}
+		if (record.outputs !== undefined && typeof record.outputs !== 'string') {
+			throw new TypeError(`outputs must be a deck:usbLeft string such as 1:1,2:3; got ${String(record.outputs)}`);
+		}
+		return {
+			type,
+			...(record.mode === undefined ? {} : { mode: record.mode }),
+			...(record.outputs === undefined ? {} : { outputs: record.outputs })
+		};
 	}
 	if (type === 'master_mute') {
 		if (record.persist === undefined) {
@@ -348,7 +465,11 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (type === 'tag_list_add') {
 		_exactKeys(record, ['type', 'stable_ids']);
 		const ids = record.stable_ids;
-		if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === 'string' && id !== '')) {
+		if (
+			!Array.isArray(ids) ||
+			ids.length === 0 ||
+			!ids.every((id) => typeof id === 'string' && id !== '')
+		) {
 			throw new TypeError('stable_ids must be a non-empty array of non-empty strings');
 		}
 		return { type, stable_ids: [...ids] as string[] };
@@ -368,6 +489,10 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 			throw new TypeError('query must be a non-empty string; browser_tree_search_clear empties it');
 		}
 		return { type, query: record.query };
+	}
+	if (type === 'browser_deselect_playlist') {
+		_exactKeys(record, ['type']);
+		return { type };
 	}
 	if (type === 'browser_tree_search_clear') {
 		_exactKeys(record, ['type']);
@@ -453,6 +578,11 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		assertHeadphoneOutputMode(record.mode);
 		return { type, mode: record.mode };
 	}
+	if (type === 'audio_output_mode') {
+		_exactKeys(record, ['type', 'mode']);
+		assertPerformanceAudioOutputMode(record.mode);
+		return { type, mode: record.mode };
+	}
 	if (type === 'head_delay_ms') {
 		_exactKeys(record, ['type', 'value']);
 		assertHeadDelayMs(record.value);
@@ -510,6 +640,14 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (type === 'toggle_large_library') {
 		_exactKeys(record, ['type']);
 		return { type };
+	}
+	if (type === 'gig_leave_choose') {
+		_exactKeys(record, ['type', 'choice']);
+		const choices = ['return', 'go', 'keep'] as const;
+		if (!(choices as readonly unknown[]).includes(record.choice)) {
+			throw new TypeError(`gig_leave_choose choice must be one of ${choices.join(', ')}; got ${String(record.choice)}`);
+		}
+		return { type, choice: record.choice as (typeof choices)[number] };
 	}
 	if (type === 'set_deck_layout') {
 		_exactKeys(record, ['type', 'layout']);
@@ -600,11 +738,25 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		return { type, out: record.out, in: record.in, verdict: record.verdict as Verdict };
 	}
 	if (type === 'auto_play_next_intent') {
-		_exactKeys(record, ['type', 'intent']);
+		_exactKeys(
+			record,
+			['type', 'intent', ...(record.bars === undefined ? [] : ['bars']), ...(record.style === undefined ? [] : ['style'])]
+		);
+		if (record.bars !== undefined && (!Number.isInteger(record.bars) || (record.bars as number) < 1 || (record.bars as number) > 64)) {
+			throw new RangeError(`auto_play_next_intent: bars must be an integer 1..64; got ${String(record.bars)}`);
+		}
+		if (record.style !== undefined && (typeof record.style !== 'string' || record.style.trim() === '')) {
+			throw new TypeError('auto_play_next_intent: style must be a non-empty style name');
+		}
 		if (!TRANSITION_INTENTS.includes(record.intent as TransitionIntent)) {
 			throw new Error(`auto_play_next_intent: unknown intent ${String(record.intent)}`);
 		}
-		return { type, intent: record.intent as TransitionIntent };
+		return {
+			type,
+			intent: record.intent as TransitionIntent,
+			...(record.bars === undefined ? {} : { bars: record.bars as number }),
+			...(record.style === undefined ? {} : { style: record.style as string })
+		};
 	}
 	if (type === 'auto_play_early') {
 		_exactKeys(record, ['type', 'enabled', 'decide_after_s']);
@@ -631,7 +783,9 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		type === 'tech_mode_toggle' ||
 		type === 'track_info_toggle' ||
 		type === 'track_info_close' ||
-		type === 'oj_toggle'
+		type === 'oj_toggle' ||
+		type === 'launch_skip' ||
+		type === 'oj_new_chat'
 	) {
 		_exactKeys(record, ['type']);
 		return { type };
@@ -655,6 +809,64 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (type === 'transition_preset') {
 		_exactKeys(record, ['type', 'preset']);
 		return { type, preset: parseTransitionPresetId(record.preset) };
+	}
+	if (type === 'oj_view') {
+		_exactKeys(record, ['type', 'view']);
+		if (!isOjView(record.view)) {
+			throw new TypeError(
+				`oj_view view must be one of ${OJ_VIEWS.join(', ')}, got ${String(record.view)}`
+			);
+		}
+		return { type, view: record.view };
+	}
+	if (type === 'oj_panel') {
+		_exactKeys(record, ['type', 'width', 'docked']);
+		if (record.width === undefined && record.docked === undefined)
+			throw new TypeError('oj_panel needs width, docked or both');
+		if (record.width !== undefined && (typeof record.width !== 'number' || !Number.isFinite(record.width)))
+			throw new TypeError(`oj_panel width must be a number of px, got ${String(record.width)}`);
+		if (record.docked !== undefined && typeof record.docked !== 'boolean')
+			throw new TypeError(`oj_panel docked must be true or false, got ${String(record.docked)}`);
+		return {
+			type,
+			...(record.width === undefined ? {} : { width: record.width }),
+			...(record.docked === undefined ? {} : { docked: record.docked })
+		};
+	}
+	if (type === 'oj_press') {
+		_exactKeys(record, ['type', 'id']);
+		if (typeof record.id !== 'string' || record.id.trim() === '')
+			throw new TypeError('oj_press id must be a button id from oj.conversation.buttons');
+		return { type, id: record.id };
+	}
+	if (type === 'view_open') {
+		return { type, ...parseOjJumpTarget(record) };
+	}
+	if (type === 'oj_place') {
+		_exactKeys(record, ['type', 'target', 'x', 'y']);
+		if (record.target !== 'icon' && record.target !== 'popover') {
+			throw new TypeError("oj_place target must be 'icon' or 'popover'");
+		}
+		return { type, target: record.target, x: _finite('x', record.x), y: _finite('y', record.y) };
+	}
+	if (type === 'oj_send') {
+		_exactKeys(record, ['type', 'text', 'hold_all']);
+		if (typeof record.text !== 'string' || record.text.trim() === '') {
+			throw new TypeError('oj_send text must be a non-empty string');
+		}
+		if (record.hold_all === undefined) return { type, text: record.text };
+		if (typeof record.hold_all !== 'boolean') throw new TypeError('oj_send hold_all must be a boolean');
+		return { type, text: record.text, hold_all: record.hold_all };
+	}
+	if (type === 'oj_answer') {
+		_exactKeys(record, ['type', 'call_id', 'decision']);
+		if (typeof record.call_id !== 'string' || record.call_id.trim() === '') {
+			throw new TypeError('oj_answer call_id must be a non-empty string');
+		}
+		if (record.decision !== 'approve' && record.decision !== 'decline') {
+			throw new TypeError("oj_answer decision must be 'approve' or 'decline'");
+		}
+		return { type, call_id: record.call_id, decision: record.decision };
 	}
 	if (type === 'track_info_open') {
 		if (record.stable_id !== undefined) {
@@ -683,6 +895,17 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		_exactKeys(record, ['type', 'edge', 'hovered']);
 		return { type, edge: _edge(record.edge), hovered: _boolean('hovered', record.hovered) };
 	}
+	if (type === 'start_menu_choose') {
+		_exactKeys(record, ['type', 'mode']);
+		if (!isAppModeId(record.mode)) {
+			throw new TypeError(`start_menu_choose mode must be an app mode id, got ${String(record.mode)}`);
+		}
+		return { type, mode: record.mode };
+	}
+	if (type === 'start_menu_skip_pref') {
+		_exactKeys(record, ['type', 'on']);
+		return { type, on: _boolean('on', record.on) };
+	}
 	if (type === 'hotkeys_overlay') {
 		_exactKeys(record, ['type', 'open']);
 		return { type, open: _boolean('open', record.open) };
@@ -699,8 +922,8 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	}
 	if (type === 'drawer_open' || type === 'drawer_close') {
 		_exactKeys(record, ['type', 'drawer']);
-		if (record.drawer !== 'jobs') {
-			throw new RangeError(`drawer must be one of jobs; got ${String(record.drawer)}`);
+		if (record.drawer !== 'jobs' && record.drawer !== 'levels') {
+			throw new RangeError(`drawer must be one of jobs|levels; got ${String(record.drawer)}`);
 		}
 		return { type, drawer: record.drawer };
 	}
@@ -743,10 +966,14 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (type === 'window') {
 		_exactKeys(record, ['type', 'action', 'label']);
 		if (record.action !== 'open' && record.action !== 'close' && record.action !== 'focus') {
-			throw new TypeError(`window action must be open, close or focus, got ${String(record.action)}`);
+			throw new TypeError(
+				`window action must be open, close or focus, got ${String(record.action)}`
+			);
 		}
 		const label =
-			typeof record.label === 'string' ? WINDOW_LABELS.find((known) => known === record.label) : undefined;
+			typeof record.label === 'string'
+				? WINDOW_LABELS.find((known) => known === record.label)
+				: undefined;
 		if (label === undefined) {
 			throw new TypeError(
 				`unknown window label ${JSON.stringify(record.label)}; known: ${WINDOW_LABELS.join(', ')}`
@@ -871,13 +1098,39 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (type === 'mixer_placement') {
 		_exactKeys(record, ['type', 'placement']);
 		if (!isMixerPlacement(record.placement)) {
-			throw new TypeError(`mixer_placement placement must be center|sides, got ${String(record.placement)}`);
+			throw new TypeError(
+				`mixer_placement placement must be center|sides, got ${String(record.placement)}`
+			);
 		}
 		return { type, placement: record.placement };
 	}
+	if (type === 'sampler_reveal') {
+		_exactKeys(record, ['type', 'mode']);
+		if (!isSamplerReveal(record.mode)) {
+			throw new TypeError(`sampler_reveal mode must be hover|hold_option, got ${String(record.mode)}`);
+		}
+		return { type, mode: record.mode };
+	}
 	if (type === 'color_fx') return parseColorFxCommand(record);
+	if (type === 'echo_out') return parseEchoOutCommand(record);
 	if (type === 'beat_fx') return parseBeatFxCommand(record);
 	if (type === 'beat_fx_release') return parseBeatFxReleaseCommand(record);
+	if (type === 'link_tempo' || type === 'link_session') {
+		_exactKeys(record, ['type', 'enabled']);
+		return { type, enabled: _boolean('enabled', record.enabled) };
+	}
+	if (type === 'link_role') {
+		_exactKeys(record, ['type', 'role']);
+		if (record.role !== 'on_air' && record.role !== 'following') {
+			throw new TypeError(`link role must be on_air or following; got ${String(record.role)}`);
+		}
+		return { type, role: record.role };
+	}
+	if (type === 'link_arm') {
+		_exactKeys(record, ['type', 'deck', 'armed', 'play_now']);
+		const playNow = record.play_now === undefined ? false : _boolean('play_now', record.play_now);
+		return { type, deck: _deck(record.deck), armed: _boolean('armed', record.armed), ...(playNow ? { play_now: true as const } : {}) };
+	}
 	if (
 		type === 'show_stems' ||
 		type === 'wave_eq_reflect' ||
@@ -886,6 +1139,16 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	) {
 		_exactKeys(record, ['type', 'enabled']);
 		return { type, enabled: _boolean('enabled', record.enabled) };
+	}
+	if (type === 'autoplay_set') {
+		_exactKeys(record, ['type', 'playlist_id', 'set_id']);
+		if (typeof record.playlist_id !== 'string' || record.playlist_id.trim() === '') {
+			throw new TypeError('playlist_id must be a non-empty string');
+		}
+		if (!Number.isInteger(record.set_id) || (record.set_id as number) <= 0) {
+			throw new RangeError(`set_id must be a positive integer; got ${String(record.set_id)}`);
+		}
+		return { type, playlist_id: record.playlist_id, set_id: record.set_id as number };
 	}
 	if (type === 'autoplay') {
 		if (record.by_user === undefined) {
@@ -941,6 +1204,26 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		if (playhead === undefined) throw new TypeError('playhead is required');
 		return { type, playhead, linked: _boolean('linked', record.linked) };
 	}
+	if (type === 'dial_select' || type === 'dial_cancel') {
+		_exactKeys(record, ['type', 'control']);
+		return { type, control: _dialControl(record.control) };
+	}
+	if (type === 'dial_queue') {
+		_exactKeys(record, ['type', 'control', 'digit', 'at', 'in_beats']);
+		const digit = record.digit;
+		if (typeof digit !== 'number' || !Number.isInteger(digit) || digit < 1 || digit > 9) {
+			throw new RangeError('digit must be a whole number 1..9');
+		}
+		const at = record.at;
+		if (at !== 'now' && at !== 'beat' && at !== 'bar' && at !== 'phrase') {
+			throw new TypeError('at must be now, beat, bar or phrase');
+		}
+		const inBeats = record.in_beats;
+		if (inBeats !== undefined && (typeof inBeats !== 'number' || !Number.isInteger(inBeats) || inBeats < 1)) {
+			throw new RangeError('in_beats must be a whole number >= 1');
+		}
+		return { type, control: _dialControl(record.control), digit, at, ...(inBeats === undefined ? {} : { in_beats: inBeats }) };
+	}
 	if (type === 'set_deck_number_art') {
 		_exactKeys(record, ['type', 'mode']);
 		return { type, mode: requireDeckNumberArt(record.mode, 'mode') };
@@ -961,6 +1244,8 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	if (isSamplerCommandType(type)) return parseSamplerCommand(record);
 	// SAMPLER: classic sampler unit parity commands (classic-sampler-ipc-guards.ts).
 	if (isClassicSamplerCommandType(type)) return parseClassicSamplerCommand(record);
+	// Issue #10057: taste variants are app-wide, no deck.
+	if (type === 'set_variant') return parseSetVariantCommand(record);
 	if (type === 'set_waveform_design') {
 		_exactKeys(record, ['type', 'design', 'height']);
 		const design = parseWaveformDesignPref(record.design);
@@ -983,6 +1268,23 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 			throw new TypeError(`feedback vote must be bad, good, or great; got ${String(record.vote)}`);
 		}
 		return { type, vote: record.vote };
+	}
+	if (type === 'shadow_start') {
+		_exactKeys(record, ['type', 'shadow_deck', 'parent_deck', 'stable_id', 'part']);
+		if (typeof record.stable_id !== 'string' || record.stable_id.trim() === '') {
+			throw new TypeError('stable_id must be a non-empty string');
+		}
+		return {
+			type,
+			shadow_deck: _shadowDeck(record.shadow_deck),
+			parent_deck: _deck(record.parent_deck),
+			stable_id: record.stable_id,
+			part: _manifestStemPart(record.part)
+		};
+	}
+	if (type === 'shadow_stop') {
+		_exactKeys(record, ['type', 'shadow_deck']);
+		return { type, shadow_deck: _shadowDeck(record.shadow_deck) };
 	}
 	const deck = _deck(record.deck);
 	if (type === 'load') {
@@ -1070,6 +1372,9 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	} else if (type === 'cue') {
 		_exactKeys(record, ['type', 'deck']);
 		return { type, deck };
+	} else if (type === 'cue_hold') {
+		_exactKeys(record, ['type', 'deck', 'held']);
+		return { type, deck, held: _boolean('held', record.held) };
 	} else if (type === 'memory_cue_call') {
 		_exactKeys(record, ['type', 'deck', 'direction']);
 		if (!(MEMORY_CUE_CALL_DIRECTIONS as readonly unknown[]).includes(record.direction)) {
@@ -1219,8 +1524,16 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 	} else if (type === 'pad_mode') {
 		_exactKeys(record, ['type', 'deck', 'mode']);
 		if (!isPadModeId(record.mode))
-			throw new TypeError(`pad mode must be one of ${PAD_MODE_IDS.join('|')}; got ${String(record.mode)}`);
+			throw new TypeError(
+				`pad mode must be one of ${PAD_MODE_IDS.join('|')}; got ${String(record.mode)}`
+			);
 		return { type, deck, mode: record.mode };
+	} else if (type === 'fader_start') {
+		_exactKeys(record, ['type', 'deck', 'enabled']);
+		return { type, deck, enabled: _boolean('enabled', record.enabled) };
+	} else if (type === 'pad_keyboard_cue') {
+		_exactKeys(record, ['type', 'deck', 'slot']);
+		return { type, deck, slot: _hotCueSlot(record.slot) };
 	} else if (type === 'loop_interval_base') {
 		_exactKeys(record, ['type', 'deck', 'base']);
 		const base = _finite('base', record.base);
@@ -1233,10 +1546,11 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		return { type, deck, ratio: _finite('ratio', record.ratio) };
 	} else if (type === 'pitch_range') {
 		_exactKeys(record, ['type', 'deck', 'range']);
-		if (record.range !== 8 && record.range !== 16 && record.range !== 100) {
-			throw new RangeError(`range must be 8, 16, or 100; got ${String(record.range)}`);
+		const range = PITCH_RANGES.find((candidate) => candidate === record.range);
+		if (range === undefined) {
+			throw new RangeError(`range must be 6, 10, 16, or 100; got ${String(record.range)}`);
 		}
-		return { type, deck, range: record.range };
+		return { type, deck, range };
 	} else if (type === 'quantize' && record.by_user !== undefined) {
 		_exactKeys(record, ['type', 'deck', 'enabled', 'by_user']);
 		return {
@@ -1262,6 +1576,7 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		type === 'beat_sync' ||
 		type === 'master_tempo' ||
 		type === 'slip' ||
+		type === 'reverse' ||
 		type === 'channel_cue'
 	) {
 		_exactKeys(record, ['type', 'deck', 'enabled']);
@@ -1316,7 +1631,13 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 		return { type, deck, stable_id: record.stable_id };
 	} else if (type === 'stem_gain') {
 		_exactKeys(record, ['type', 'deck', 'stem', 'value', 'at_context_sec', 'step_id']);
-		return { type, deck, stem: _stem(record.stem), value: _unit('value', record.value), ..._atContextSec(record) };
+		return {
+			type,
+			deck,
+			stem: _stem(record.stem),
+			value: _unit('value', record.value),
+			..._atContextSec(record)
+		};
 	} else if (type === 'stem_fx_send') {
 		_exactKeys(record, ['type', 'deck', 'stem', 'value']);
 		return { type, deck, stem: _stem(record.stem), value: _unit('value', record.value) };
@@ -1424,11 +1745,50 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 			slot: _hotCueSlot(record.slot),
 			revision: _revision('revision', record.revision)
 		};
+	} else if (type === 'memory_cue_add') {
+		_exactKeys(record, ['type', 'deck', 'in_ms', 'out_ms']);
+		if (record.in_ms === undefined) {
+			if (record.out_ms !== undefined) throw new RangeError('out_ms needs in_ms');
+			return { type, deck };
+		}
+		const in_ms = _finite('in_ms', record.in_ms);
+		if (!Number.isInteger(in_ms) || in_ms < 0) throw new RangeError('in_ms must be a non-negative integer');
+		if (record.out_ms === undefined) return { type, deck, in_ms };
+		const out_ms = _finite('out_ms', record.out_ms);
+		if (!Number.isInteger(out_ms) || out_ms <= in_ms) {
+			throw new RangeError(`out_ms must be an integer after in_ms ${in_ms}, got ${out_ms}`);
+		}
+		return { type, deck, in_ms, out_ms };
+	} else if (type === 'memory_cue_delete') {
+		_exactKeys(record, ['type', 'deck', 'in_ms']);
+		const in_ms = _finite('in_ms', record.in_ms);
+		if (!Number.isInteger(in_ms) || in_ms < 0) throw new RangeError('in_ms must be a non-negative integer');
+		return { type, deck, in_ms };
+	} else if (type === 'hot_cue_to_memory') {
+		_exactKeys(record, ['type', 'deck', 'slot', 'revision']);
+		return {
+			type,
+			deck,
+			slot: _hotCueSlot(record.slot),
+			revision: _revision('revision', record.revision)
+		};
+	} else if (type === 'memory_cue_to_hot_cue') {
+		_exactKeys(record, ['type', 'deck', 'in_ms', 'slot', 'replace']);
+		const in_ms = _finite('in_ms', record.in_ms);
+		if (!Number.isInteger(in_ms) || in_ms < 0) throw new RangeError('in_ms must be a non-negative integer');
+		const base: Extract<PerformanceCommand, { type: 'memory_cue_to_hot_cue' }> = {
+			type,
+			deck,
+			in_ms,
+			slot: _hotCueSlot(record.slot)
+		};
+		return record.replace === undefined ? base : { ...base, replace: _boolean('replace', record.replace) };
 	} else if (type === 'active_memory_loop') {
 		_exactKeys(record, ['type', 'deck', 'in_ms', 'out_ms', 'active']);
 		const in_ms = _finite('in_ms', record.in_ms);
 		const out_ms = _finite('out_ms', record.out_ms);
-		if (!Number.isInteger(in_ms) || in_ms < 0) throw new RangeError('in_ms must be a non-negative integer');
+		if (!Number.isInteger(in_ms) || in_ms < 0)
+			throw new RangeError('in_ms must be a non-negative integer');
 		if (!Number.isInteger(out_ms) || out_ms <= in_ms) {
 			throw new RangeError(`out_ms must be an integer after in_ms ${in_ms}, got ${out_ms}`);
 		}
@@ -1443,8 +1803,9 @@ export function _parseCommand(message: unknown): PerformanceCommand {
 			reversal_id: _revision('reversal_id', record.reversal_id)
 		};
 	} else if (type === 'hot_cue_trigger') {
-		_exactKeys(record, ['type', 'deck', 'slot']);
-		return { type, deck, slot: _hotCueSlot(record.slot) };
+		_exactKeys(record, ['type', 'deck', 'slot', 'held']);
+		const slot = _hotCueSlot(record.slot);
+		return record.held === undefined ? { type, deck, slot } : { type, deck, slot, held: _boolean('held', record.held) };
 	}
 	throw new TypeError(`unknown performance command type: ${type}`);
 }

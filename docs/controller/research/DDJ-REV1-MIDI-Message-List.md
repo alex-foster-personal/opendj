@@ -22,7 +22,7 @@ sha256 `21723a89c12c154338cc5bb98fb18cacc0c02c3c5c45caa9b1dbf578e79c1cd9`. The p
 columns 4..2112 and rows 30..1027 of that image. The round jog platter measures 645 x 643 px and the
 square pads 72 x 72 px, so the photo is isotropic: both axes use 526.0 mm / 2109 px = 0.24941 mm/px,
 and the visible 998 rows cover 248.9 of the 255.5 mm depth (the front chamfer lies below the image).
-The traced pixel boxes live in `tools/deck-diagrams/scripts/build_ddj_rev1_panel.py`; the derived
+The traced pixel boxes live in `tools/deck-diagrams/scripts/build_ddj_rev1_panel_px.py`; the derived
 measurement is `tools/deck-diagrams/devices/ddj-rev1/panel.reference.json`.
 
 ## WebMIDI device name

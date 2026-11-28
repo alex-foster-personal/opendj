@@ -59,10 +59,17 @@ except ImportError:
     # report per test (Codex on #6821). Every use of np/sf is inside a test.
     np = sf = None  # type: ignore[assignment]
 
+from apps.cloud.stem_index import (
+    INDEX_CACHE_FILENAME,
+    MANIFEST_FILENAME,
+    entry_from_bundle_dir,
+    load_cached_index,
+    save_cached_index,
+)
 from apps.stems import recompress as rc
 from apps.stems.artifacts import load_stem_bundle
 from apps.stems.stem_encode import encode_mp3
-from apps.cloud.stem_index import INDEX_CACHE_FILENAME, MANIFEST_FILENAME, entry_from_bundle_dir, load_cached_index, save_cached_index
+from tests.stems.publication_support import compliant_bundle
 from tests.stems.recompress_support import (
     FRAMES,
     PARTS,
@@ -149,15 +156,18 @@ def test_live_pass_rewrites_as_mp3_under_the_source_and_keeps_a_backup(tmp_path:
     loaded = load_stem_bundle("mp3src", roots=[data / "state" / "stems"])
     assert loaded.media_type == "audio/mpeg"
     assert (loaded.alignment.frame_count, loaded.alignment.channels) == (FRAMES, 2)
+    mpeg1_l3_kbps = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
     for part in PARTS:
         path = bundle / f"{part}.mp3"
-        assert path.stat().st_size <= source.stat().st_size, part
+        header_kbps = mpeg1_l3_kbps[(path.read_bytes())[2] >> 4]
+        assert header_kbps == 192, part  # Publication ceilings supersede the historical quality floor.
         assert FRAMES <= sf.info(str(path)).frames <= FRAMES + rc.MP3_MAX_EXTRA_FRAMES
     manifest = json.loads((bundle / "manifest.json").read_text())
     assert manifest["schema_version"] == 3
     assert manifest["model"]["name"] == "hdemucs_mmi"
     assert manifest["recompressed_from"]["media_type"] == "audio/flac"
-    assert manifest["size_policy"]["violations"] == []
+    assert manifest["quality_policy"]["verdict"] == "compliant"
+    assert all(q["size_bytes"] <= source.stat().st_size for q in manifest["stem_quality"].values())
     assert not list(bundle.glob("*.flac"))
     assert _snapshot(backup / "stems" / "mp3src") == old
     # A second pass finds nothing left to do: the new parts are at STEM-8231.
@@ -190,7 +200,7 @@ def _mp3_bundle(data: Path, stable_id: str, source: Path, kbps: dict[str, int], 
 
 
 OLD_RULE = {part: 320 for part in PARTS}  # STEM-57: each part at 320 CBR
-AT_RULE_192 = {"vocals": 64, "other": 64, "drums": 96, "bass": 96}  # STEM-8231 for a 192 kbps source
+AT_RULE_192 = {part: 256 for part in PARTS}  # STEM-8686 floor on a 192 kbps source (was STEM-8231 64/96)
 
 
 @pytest.mark.requirement("STEM-8231")
@@ -206,7 +216,7 @@ def test_an_old_rule_mp3_bundle_is_eligible_and_a_compliant_one_is_not(tmp_path:
 @pytest.mark.requirement("STEM-8231")
 @pytest.mark.parametrize("schema", [3, 1])
 def test_live_pass_shrinks_an_old_rule_mp3_bundle_to_the_whole_set_rule(tmp_path: Path, schema: int) -> None:
-    """[if] the shrink leaves a part over STEM-8231, under-floors bass/drums, or changes frames [then] broken, [else stop]."""
+    """[if] shrink exceeds source bitrate or changes frames [then] broken, [else stop]."""
     data = _data_dir(tmp_path)
     source = _source(tmp_path, "a")  # 192 kbps
     bundle = _mp3_bundle(data, "oldrule", source, OLD_RULE, schema=schema)
@@ -219,15 +229,16 @@ def test_live_pass_shrinks_an_old_rule_mp3_bundle_to_the_whole_set_rule(tmp_path
     assert loaded.media_type == "audio/mpeg"
     assert loaded.alignment.frame_count == FRAMES
     manifest = json.loads((bundle / "manifest.json").read_text())
-    assert manifest["size_policy"]["mp3_settings"] == {p: f"lame_{k}kbps_cbr" for p, k in AT_RULE_192.items()}
+    assert manifest["quality_policy"]["verdict"] == "compliant"
+    assert all(q["bitrate_kbps"] == 192 for q in manifest["stem_quality"].values())
     assert manifest["recompressed_from"]["media_type"] == "audio/mpeg"
     mpeg1_l3_kbps = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
     for part in PARTS:
         data_bytes = (bundle / f"{part}.mp3").read_bytes()
-        assert mpeg1_l3_kbps[data_bytes[2] >> 4] == AT_RULE_192[part], part
+        assert mpeg1_l3_kbps[data_bytes[2] >> 4] == 192, part
         decoded = len(sf.read(str(bundle / f"{part}.mp3"), dtype="float32")[0])
         assert FRAMES <= decoded <= FRAMES + rc.MP3_MAX_EXTRA_FRAMES, part
-    assert _dir_bytes_of(bundle) < sum(len(b) for b in old.values()) / 2
+    assert _dir_bytes_of(bundle) < sum(len(b) for b in old.values()) * 0.85  # 256/320 under STEM-8686
     assert _snapshot(backup / "stems" / "oldrule") == old
     assert _verdicts(data) == {"oldrule": rc.SKIP_AT_POLICY}
 
@@ -516,7 +527,13 @@ def _bundle_with(data: Path, stable_id: str, source: Path, manifest: dict[str, A
 
 
 _V3 = {"schema_version": 3, "layout": "demucs4"}
-_FLAC_POLICY: dict[str, Any] = {"source_bytes": 1, "source_kbps": 192.0, "mp3_settings": None, "part_bytes": {}, "violations": []}
+_FLAC_POLICY: dict[str, Any] = {
+    "source_bytes": 1,
+    "source_kbps": 192.0,
+    "mp3_settings": None,
+    "part_bytes": {},
+    "violations": [],
+}
 
 
 def _provenance_library(tmp_path: Path) -> Path:
@@ -587,16 +604,17 @@ from apps.stems import bundle_publish
 
 data_dir, sid, parts_dir, marker = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
 result = {
-    "stems": {p: (parts_dir / f"{p}.flac").read_bytes() for p in bundle_publish.STEM_PARTS},
-    "stem_ext": "flac",
-    "stem_codec": "flac",
+    "stems": {p: (parts_dir / f"{p}.mp3").read_bytes() for p in bundle_publish.STEM_PARTS},
+    "stem_ext": "mp3",
+    "stem_codec": "mp3",
     "size_policy": None,
     "source_sha256": "1" * 64,
     "audio": {"sample_rate": 44100, "frame_count": int(sys.argv[5]), "channels": 2},
 }
 marker.write_text("publishing")
 bundle_publish.publish_stems_local(
-    sid, Path("/music/a.mp3"), result, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data_dir,
+    sid, Path(json.loads((parts_dir / "manifest.json").read_text())["source"]["path"]),
+    result, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data_dir,
     requested_codec="flac",
 )
 """
@@ -610,6 +628,20 @@ def _wait_for(predicate: Any, *, what: str, timeout_s: float = 60.0) -> None:
         if time.monotonic() > deadline:
             raise AssertionError(f"timed out waiting for {what}")
         time.sleep(0.01)
+
+
+def _fresh_mp3_result(tmp_path: Path, seed: int) -> tuple[Path, dict[str, Any]]:
+    parts = compliant_bundle(tmp_path / f"fresh-mp3-{seed}")
+    raw = json.loads((parts / "manifest.json").read_text())
+    result = {
+        "stems": {part: (parts / f"{part}.mp3").read_bytes() for part in PARTS},
+        "stem_ext": "mp3",
+        "stem_codec": "mp3",
+        "size_policy": None,
+        "source_sha256": raw["source"]["sha256"],
+        "audio": raw["audio"],
+    }
+    return Path(raw["source"]["path"]), result
 
 
 def test_a_publish_in_another_process_waits_for_the_bundle_lock(tmp_path: Path) -> None:
@@ -627,7 +659,15 @@ def test_a_publish_in_another_process_waits_for_the_bundle_lock(tmp_path: Path) 
     marker = tmp_path / "child-publishing"
     repo = Path(__file__).resolve().parents[2]
     env = {**os.environ, "PYTHONPATH": str(repo)}
-    args = [sys.executable, "-c", _PUBLISH_CHILD, str(data), "busy", str(_fresh_parts(tmp_path, 7)), str(marker)]
+    args = [
+        sys.executable,
+        "-c",
+        _PUBLISH_CHILD,
+        str(data),
+        "busy",
+        str(compliant_bundle(tmp_path / "fresh-child")),
+        str(marker),
+    ]
 
     with bundle_lock(bundle):
         child = subprocess.Popen([*args, str(FRAMES)], cwd=repo, env=env)
@@ -662,14 +702,19 @@ def test_a_publish_stages_its_parts_before_it_takes_the_bundle_lock(tmp_path: Pa
     data = _data_dir(tmp_path)
     bundle = _flac_bundle(data, "staged", _source(tmp_path, "a"))
     before = _snapshot(bundle)
-    fresh = _publish_result(_fresh_parts(tmp_path, 5))
+    fresh_source, fresh = _fresh_mp3_result(tmp_path, 5)
     staging_root = beside_stem_root(bundle.parent) / PUBLISH_DIR_NAME
     errors: list[BaseException] = []
 
     def publish() -> None:
         try:
             bundle_publish.publish_stems_local(
-                "staged", Path("/music/a.mp3"), fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data, requested_codec="flac"
+                "staged",
+                fresh_source,
+                fresh,
+                bundle_publish.PRESETS["hdemucs_mmi-ov0.25"],
+                data,
+                requested_codec="flac",
             )
         except BaseException as exc:  # noqa: BLE001 - reported below
             errors.append(exc)
@@ -678,7 +723,7 @@ def test_a_publish_stages_its_parts_before_it_takes_the_bundle_lock(tmp_path: Pa
         publisher = threading.Thread(target=publish, daemon=True)
         publisher.start()
         _wait_for(
-            lambda: sorted(p.name for p in staging_root.glob("staged-*/*.flac")) == sorted(f"{p}.flac" for p in PARTS),
+            lambda: sorted(p.name for p in staging_root.glob("staged-*/*.mp3")) == sorted(f"{p}.mp3" for p in PARTS),
             what="the publish to stage its parts while the lock is held",
             timeout_s=10,
         )
@@ -687,7 +732,7 @@ def test_a_publish_stages_its_parts_before_it_takes_the_bundle_lock(tmp_path: Pa
     assert not errors, errors
     after = _snapshot(bundle)
     assert {name: after[name] for name in after if name != "manifest.json"} == {
-        f"{p}.flac": fresh["stems"][p] for p in PARTS
+        f"{p}.mp3": fresh["stems"][p] for p in PARTS
     }, "control: once released, the staged parts land"
     assert not any(staging_root.iterdir()), "no staging directory left"
 
@@ -734,7 +779,7 @@ def test_a_publish_mid_encode_is_not_clobbered(tmp_path: Path) -> None:
     data = _data_dir(tmp_path)
     bundle = _long_flac_bundle(data, "racing", tmp_path)
     (candidate,) = rc.plan(data)
-    fresh = _publish_result(_fresh_parts(tmp_path, 3))
+    fresh_source, fresh = _fresh_mp3_result(tmp_path, 3)
     published: list[dict[str, bytes]] = []
 
     def a_stems_job_publishes_once_the_encode_starts() -> None:
@@ -744,7 +789,7 @@ def test_a_publish_mid_encode_is_not_clobbered(tmp_path: Path) -> None:
             what="the re-compress snapshot",
         )
         bundle_publish.publish_stems_local(
-            "racing", Path("/music/a.mp3"), fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data, requested_codec="flac"
+            "racing", fresh_source, fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data, requested_codec="flac"
         )
         published.append(_snapshot(bundle))
 
@@ -871,20 +916,7 @@ def test_publish_into_place_alone_does_not_refresh_the_download_index(tmp_path: 
         },
     )
     tmp = data / "state" / "stems" / ".stem-index-new"
-    tmp.mkdir()
-    for part in PARTS:
-        (tmp / f"{part}.mp3").write_bytes(b"fresh")
-    (tmp / "manifest.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 3,
-                "stable_id": "index",
-                "layout": "demucs4",
-                "files": {part: f"{part}.mp3" for part in PARTS},
-                "codec": "mp3",
-            }
-        )
-    )
+    compliant_bundle(tmp, stable_id="index")
 
     publish_into_place(tmp, bundle)
     cached = load_cached_index(data)["index"]
@@ -904,8 +936,7 @@ def test_the_local_worker_publish_waits_for_the_bundle_lock(tmp_path: Path) -> N
     bundle = _flac_bundle(data, "local", _source(tmp_path, "a"))
     before = _snapshot(bundle)
     tmp = data / "state" / "stems" / ".stem-local-new"
-    tmp.mkdir()
-    (tmp / "manifest.json").write_text("{}")
+    compliant_bundle(tmp, stable_id="local")
     done = threading.Event()
 
     def publish() -> None:
@@ -919,7 +950,9 @@ def test_the_local_worker_publish_waits_for_the_bundle_lock(tmp_path: Path) -> N
         assert not done.is_set(), "the local publish replaced a locked bundle"
         assert _snapshot(bundle) == before
     worker.join(timeout=60)
-    assert done.is_set() and _snapshot(bundle) == {"manifest.json": b"{}"}, "control: it lands once released"
+    assert (
+        done.is_set() and json.loads((bundle / "manifest.json").read_text())["quality_policy"]["verdict"] == "compliant"
+    ), "control: it lands once released"
 
 
 def _symlinked_stem_root(tmp_path: Path) -> tuple[Path, Path]:
@@ -949,8 +982,7 @@ def test_the_local_worker_keeps_the_lock_when_the_stem_root_is_a_symlink(tmp_pat
     assert (real / "linked" / "manifest.json").is_file(), "control: the bundle lives on the linked disk"
     before = _snapshot(bundle)
     tmp = data / "state" / "stems" / ".stem-linked-new"
-    tmp.mkdir()
-    (tmp / "manifest.json").write_text("{}")
+    compliant_bundle(tmp, stable_id="linked")
     out_dir = bundle_publish_dir(bundle)
     assert out_dir == bundle.absolute(), "the --out-dir keeps its <data>/state spelling"
     done = threading.Event()
@@ -966,7 +998,9 @@ def test_the_local_worker_keeps_the_lock_when_the_stem_root_is_a_symlink(tmp_pat
         assert not done.is_set(), "the local publish replaced a locked bundle"
         assert _snapshot(bundle) == before
     worker.join(timeout=60)
-    assert done.is_set() and _snapshot(bundle) == {"manifest.json": b"{}"}, "control: it lands once released"
+    assert (
+        done.is_set() and json.loads((bundle / "manifest.json").read_text())["quality_policy"]["verdict"] == "compliant"
+    ), "control: it lands once released"
 
 
 def test_a_farm_import_into_a_symlinked_stem_root_stages_and_swaps_on_its_disk(tmp_path: Path) -> None:
@@ -987,7 +1021,7 @@ def test_a_farm_import_into_a_symlinked_stem_root_stages_and_swaps_on_its_disk(t
     _flac_bundle(data, "farmed", _source(tmp_path, "a"))
     farm = tmp_path / "farm"
     (farm / "state" / "stems").mkdir(parents=True)
-    render = _flac_bundle(farm, "farmed", _source(tmp_path, "b"))
+    render = compliant_bundle(farm / "state" / "stems" / "farmed", source=_source(tmp_path, "b"))
     farmed = _snapshot(render)
     pull = tmp_path / "pull"
     pull.mkdir()
@@ -996,7 +1030,9 @@ def test_a_farm_import_into_a_symlinked_stem_root_stages_and_swaps_on_its_disk(t
             tar.add(render / name, arcname=name)
 
     assert farm_import.import_all(pull, data / "state" / "stems") == 1
-    assert _snapshot(real / "farmed") == farmed, "control: the farm bundle replaced the old one"
+    assert {k: v for k, v in _snapshot(real / "farmed").items() if k != "manifest.json"} == {
+        k: v for k, v in farmed.items() if k != "manifest.json"
+    }, "control: the farm bundle replaced the old one"
     disk = real.parent
     assert (disk / farm_import.STAGING_DIR_NAME).is_dir(), "staged beside the real stem root"
     assert (disk / SWAP_DIR_NAME / "stems").is_dir(), "the old bundle was set aside on the real root's disk"
@@ -1079,12 +1115,16 @@ def test_the_farm_local_publish_waits_for_the_bundle_lock(tmp_path: Path) -> Non
     data = _data_dir(tmp_path)
     bundle = _flac_bundle(data, "farm", _source(tmp_path, "a"))
     before = _snapshot(bundle)
-    fresh = _publish_result(_fresh_parts(tmp_path, 5))
+    fresh_source, fresh = _fresh_mp3_result(tmp_path, 5)
     done = threading.Event()
 
     def publish() -> None:
         farm_publish(
-            "farm", Path("/music/a.mp3"), fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data,
+            "farm",
+            fresh_source,
+            fresh,
+            bundle_publish.PRESETS["hdemucs_mmi-ov0.25"],
+            data,
             requested_codec="flac",
         )
         done.set()
@@ -1167,9 +1207,7 @@ def _planned_from_library(tmp_path: Path, stable_id: str) -> tuple[Path, Path, r
     [(None, "no longer eligible .*lossless source"), (192, "library source changed")],
     ids=["to-a-lossless-file", "to-another-mp3"],
 )
-def test_a_track_relinked_since_the_plan_is_left_alone(
-    tmp_path: Path, relinked_to: int | None, refusal: str
-) -> None:
+def test_a_track_relinked_since_the_plan_is_left_alone(tmp_path: Path, relinked_to: int | None, refusal: str) -> None:
     """state.db relinks the track after plan(): the pass re-reads the library row
     under the lock and refuses, instead of encoding against the planned path
     (Codex P2 on #6820)."""
@@ -1195,7 +1233,7 @@ def test_an_unchanged_library_path_is_converted_from_that_path(tmp_path: Path) -
 
     assert outcome.source_bytes == library.stat().st_size
     manifest = json.loads((data / "state" / "stems" / "steady-lib" / "manifest.json").read_text())
-    assert manifest["codec"] == "mp3" and manifest["size_policy"]["source_bytes"] == library.stat().st_size
+    assert manifest["codec"] == "mp3" and manifest["source"]["quality"]["size_bytes"] == library.stat().st_size
 
 
 @pytest.mark.parametrize(
@@ -1203,9 +1241,7 @@ def test_an_unchanged_library_path_is_converted_from_that_path(tmp_path: Path) -
     [(None, "no longer eligible .*lossless source"), (192, "library source changed")],
     ids=["to-a-lossless-file", "to-another-mp3"],
 )
-def test_a_relink_while_the_parts_encode_stops_the_swap(
-    tmp_path: Path, relinked_to: int | None, refusal: str
-) -> None:
+def test_a_relink_while_the_parts_encode_stops_the_swap(tmp_path: Path, relinked_to: int | None, refusal: str) -> None:
     """state.db relinks the track AFTER the snapshot, while the parts encode:
     the swap re-reads the library row under its lock and refuses, instead of
     swapping in parts sized against the old source (Codex P2 on #6821)."""
@@ -1300,8 +1336,14 @@ def test_a_machine_local_track_location_beats_a_foreign_tracks_file_path(tmp_pat
     writer = StateWriter(conn, actor="unit-test")
     try:
         writer.upsert_track(
-            stable_id="cloudsync-track", stable_id_tier="inferred", title="Demo",
-            artists=["X"], album=None, isrc=None, duration_ms=180_000, file_path=str(local),
+            stable_id="cloudsync-track",
+            stable_id_tier="inferred",
+            title="Demo",
+            artists=["X"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=str(local),
         )
         conn.execute(
             "UPDATE tracks SET file_path = ? WHERE stable_id = ?",
@@ -1359,8 +1401,14 @@ def test_a_source_path_this_machine_cannot_stat_is_no_source_not_a_crash(tmp_pat
     writer = StateWriter(conn, actor="unit-test")
     try:
         writer.upsert_track(
-            stable_id="library-row", stable_id_tier="inferred", title="Demo",
-            artists=["X"], album=None, isrc=None, duration_ms=180_000, file_path=str(unreachable),
+            stable_id="library-row",
+            stable_id_tier="inferred",
+            title="Demo",
+            artists=["X"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=str(unreachable),
         )
     finally:
         writer.close()
@@ -1414,7 +1462,7 @@ def test_the_size_ladder_uses_the_source_file_s_own_duration(tmp_path: Path) -> 
     duration = rc._source_duration_s(source)
     assert duration is not None, "control: the fixture source has a readable duration"
     expected = round(rc.pol.effective_bitrate_kbps(source.stat().st_size, duration), 2)
-    assert manifest["size_policy"]["source_kbps"] == expected
+    assert round(manifest["source"]["quality"]["effective_kbps"], 2) == expected
 
 
 def _record_source_sha256(bundle: Path, source: Path) -> None:
@@ -1565,7 +1613,7 @@ def test_the_gce_farm_import_waits_for_the_bundle_lock(tmp_path: Path) -> None:
     # its manifest tells it apart from the live bundle.
     farm = tmp_path / "farm"
     (farm / "state" / "stems").mkdir(parents=True)
-    render = _flac_bundle(farm, "farmed", _source(tmp_path, "b"))
+    render = compliant_bundle(farm / "state" / "stems" / "farmed", source=_source(tmp_path, "b"))
     farmed = _snapshot(render)
     assert farmed != before, "control: the farm render differs from the bundle it replaces"
     pull = tmp_path / "pull"
@@ -1587,9 +1635,11 @@ def test_the_gce_farm_import_waits_for_the_bundle_lock(tmp_path: Path) -> None:
         assert _snapshot(bundle) == before
     worker.join(timeout=60)
     assert done.is_set(), "control: it lands once released"
-    assert _snapshot(bundle) == farmed, "the farm bundle replaced the old one whole"
+    assert {k: v for k, v in _snapshot(bundle).items() if k != "manifest.json"} == {
+        k: v for k, v in farmed.items() if k != "manifest.json"
+    }, "the farm bundle replaced the old one whole"
     loaded = load_stem_bundle("farmed", roots=[data / "state" / "stems"])
-    assert loaded.media_type == "audio/flac", "and it loads as a valid stem bundle"
+    assert loaded.media_type == "audio/mpeg", "and it loads as a valid stem bundle"
     assert not any((data / "state" / farm_import.STAGING_DIR_NAME).iterdir()), "no staging left behind"
     from apps.stems.bundle_lock import swap_backup_path
 
@@ -1643,14 +1693,14 @@ def test_a_failed_bundle_swap_keeps_the_old_bundle(tmp_path: Path) -> None:
     rename (a transient filesystem error, a Windows file lock) leaves the track
     with no bundle at all (Codex on #6820).
     """
-    from apps.stems.bundle_lock import replace_bundle_dir, swap_backup_path
+    from apps.stems.bundle_lock import _replace_bundle_dir, swap_backup_path
 
     data = _data_dir(tmp_path)
     bundle = _flac_bundle(data, "kept", _source(tmp_path, "a"))
     before = _snapshot(bundle)
 
     with pytest.raises(FileNotFoundError):
-        replace_bundle_dir(tmp_path / "never-written", bundle)
+        _replace_bundle_dir(tmp_path / "never-written", bundle)
 
     assert _snapshot(bundle) == before
     assert not swap_backup_path(bundle).exists(), "no backup left behind"
@@ -1664,7 +1714,7 @@ def test_a_backup_orphaned_mid_swap_goes_back_before_the_next_swap(tmp_path: Pat
     """
     import os
 
-    from apps.stems.bundle_lock import replace_bundle_dir, swap_backup_path
+    from apps.stems.bundle_lock import _replace_bundle_dir, swap_backup_path
 
     data = _data_dir(tmp_path)
     bundle = _flac_bundle(data, "orphaned", _source(tmp_path, "a"))
@@ -1674,7 +1724,7 @@ def test_a_backup_orphaned_mid_swap_goes_back_before_the_next_swap(tmp_path: Pat
     os.rename(bundle, backup)  # exactly where a writer killed after its first rename leaves it
 
     with pytest.raises(FileNotFoundError):
-        replace_bundle_dir(tmp_path / "never-written", bundle)
+        _replace_bundle_dir(tmp_path / "never-written", bundle)
 
     assert _snapshot(bundle) == before
     assert not backup.exists()
@@ -1691,7 +1741,7 @@ def test_control_a_backup_beside_a_live_bundle_never_replaces_it(tmp_path: Path)
     """
     import shutil
 
-    from apps.stems.bundle_lock import replace_bundle_dir, swap_backup_path
+    from apps.stems.bundle_lock import _replace_bundle_dir, swap_backup_path
 
     data = _data_dir(tmp_path)
     bundle = _flac_bundle(data, "landed", _source(tmp_path, "a"))
@@ -1702,7 +1752,7 @@ def test_control_a_backup_beside_a_live_bundle_never_replaces_it(tmp_path: Path)
     (backup / "manifest.json").write_text("{}")  # the stale old bundle, not the live one
 
     with pytest.raises(FileNotFoundError):
-        replace_bundle_dir(tmp_path / "never-written", bundle)
+        _replace_bundle_dir(tmp_path / "never-written", bundle)
 
     assert _snapshot(bundle) == live
     assert not backup.exists()
@@ -1728,11 +1778,11 @@ def test_a_stale_backup_that_cannot_be_cleared_stops_the_publish_before_anything
     go, the same publish lands.
 
     MUTATION TARGET: ignore ``discard_landed_swap_backup``'s result in
-    ``replace_bundle_dir``.
+    ``_replace_bundle_dir``.
     """
     import shutil
 
-    from apps.stems.bundle_lock import SwapBackupStuckError, replace_bundle_dir, swap_backup_path
+    from apps.stems.bundle_lock import SwapBackupStuckError, _replace_bundle_dir, swap_backup_path
 
     data = _data_dir(tmp_path)
     bundle = _flac_bundle(data, "stuck", _source(tmp_path, "a"))
@@ -1749,7 +1799,7 @@ def test_a_stale_backup_that_cannot_be_cleared_stops_the_publish_before_anything
     backup.parent.chmod(0o500)
     try:
         with pytest.raises(SwapBackupStuckError) as raised:
-            replace_bundle_dir(new_dir, bundle)
+            _replace_bundle_dir(new_dir, bundle)
         assert raised.value.backup == backup
         assert _snapshot(bundle) == live
         assert _snapshot(new_dir) == fresh
@@ -1758,7 +1808,7 @@ def test_a_stale_backup_that_cannot_be_cleared_stops_the_publish_before_anything
         backup.parent.chmod(0o700)
         backup.chmod(0o700)
 
-    replace_bundle_dir(new_dir, bundle)
+    _replace_bundle_dir(new_dir, bundle)
     assert _snapshot(bundle) == fresh, "control: a removable backup lets the publish land"
     assert not backup.exists()
 
@@ -1969,13 +2019,8 @@ def test_an_interrupted_swap_is_not_repaired_while_a_stems_job_is_live(tmp_path:
 
 
 @pytest.mark.parametrize("publisher", ["bundle_publish", "modal_vocal_farm"])
-def test_a_flac_publish_over_a_recompressed_bundle_leaves_no_mp3_behind(tmp_path: Path, publisher: str) -> None:
-    """[if] a FLAC publish lands on a bundle the STEM-58 pass made MP3 [then] only the new FLAC parts remain, [else stop].
-
-    MUTATION TARGET: drop the removal of parts the new manifest does not
-    name, and the old MP3 parts stay beside the new FLAC ones, holding the storage the pass
-    reclaimed and making the bundle differ from its R2 index (Codex on #6820).
-    """
+def test_a_flac_republish_over_a_recompressed_bundle_is_refused(tmp_path: Path, publisher: str) -> None:
+    """[if] FLAC is explicitly requested over admitted MP3 [then] admission keeps MP3, [else stop]."""
     from apps.stems import bundle_publish
 
     data = _data_dir(tmp_path)
@@ -1984,17 +2029,17 @@ def test_a_flac_publish_over_a_recompressed_bundle_leaves_no_mp3_behind(tmp_path
     bundle = data / "state" / "stems" / "relayered"
     assert sorted(p.suffix for p in bundle.iterdir() if p.name != "manifest.json") == [".mp3"] * len(PARTS)
 
+    before = _snapshot(bundle)
     publish = _the_two_flac_publishers()[publisher]
-    publish(
-        "relayered",
-        Path("/music/a.mp3"),
-        _publish_result(_fresh_parts(tmp_path, 7)),
-        bundle_publish.PRESETS["hdemucs_mmi-ov0.25"],
-        data,
-    )
-
-    assert sorted(p.name for p in bundle.iterdir()) == sorted([*(f"{p}.flac" for p in PARTS), "manifest.json"])
-    assert load_stem_bundle("relayered", roots=[data / "state" / "stems"]).media_type == "audio/flac"
+    with pytest.raises(rc.pol.StemQualityError):
+        publish(
+            "relayered",
+            _source(tmp_path, "a"),
+            _publish_result(_fresh_parts(tmp_path, 7)),
+            bundle_publish.PRESETS["hdemucs_mmi-ov0.25"],
+            data,
+        )
+    assert _snapshot(bundle) == before
 
 
 def test_a_dry_run_plan_never_mints_a_machine_id(tmp_path: Path) -> None:
@@ -2020,8 +2065,14 @@ def test_a_dry_run_plan_never_mints_a_machine_id(tmp_path: Path) -> None:
     writer = StateWriter(conn, actor="unit-test")
     try:
         writer.upsert_track(
-            stable_id="snapshot-track", stable_id_tier="inferred", title="Demo",
-            artists=["X"], album=None, isrc=None, duration_ms=180_000, file_path=str(local),
+            stable_id="snapshot-track",
+            stable_id_tier="inferred",
+            title="Demo",
+            artists=["X"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=str(local),
         )
         conn.execute("UPDATE tracks SET file_path = ? WHERE stable_id = ?", (str(recorded), "snapshot-track"))
         conn.commit()
@@ -2062,8 +2113,14 @@ def test_a_live_row_with_no_source_never_falls_back_to_the_manifest(tmp_path: Pa
     writer = StateWriter(conn, actor="unit-test")
     try:
         writer.upsert_track(
-            stable_id="pathless-track", stable_id_tier="inferred", title="Demo",
-            artists=["X"], album=None, isrc=None, duration_ms=180_000, file_path=str(recorded),
+            stable_id="pathless-track",
+            stable_id_tier="inferred",
+            title="Demo",
+            artists=["X"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=str(recorded),
         )
         conn.execute("DELETE FROM track_locations WHERE stable_id = ?", ("pathless-track",))
         conn.execute("UPDATE tracks SET file_path = NULL WHERE stable_id = ?", ("pathless-track",))
@@ -2077,7 +2134,9 @@ def test_a_live_row_with_no_source_never_falls_back_to_the_manifest(tmp_path: Pa
 
     conn = state_db.open_rw(data / "state" / "state.db")
     try:
-        conn.execute("UPDATE tracks SET deleted_at = '2026-10-17T00:00:00+00:00' WHERE stable_id = ?", ("pathless-track",))
+        conn.execute(
+            "UPDATE tracks SET deleted_at = '2026-10-17T00:00:00+00:00' WHERE stable_id = ?", ("pathless-track",)
+        )
         conn.commit()
     finally:
         conn.close()
@@ -2137,13 +2196,16 @@ def test_the_swap_hashes_outside_the_bundle_lock_and_refuses_a_bundle_swapped_mi
         (bundle / "vocals.flac").write_bytes(b"old")
         os.utime(bundle / "vocals.flac", ns=(1_000_000_000, 1_000_000_000))
         new_dir = tmp_path / name / "work" / "sid"
-        new_dir.mkdir(parents=True)
-        (new_dir / "vocals.mp3").write_bytes(b"new")
+        compliant_bundle(new_dir)
         return bundle, new_dir, tmp_path / name / "backup" / "sid"
 
     bundle, new_dir, backup = _setup("untouched")
-    rc._swap_in(new_dir, bundle, backup, rc.bundle_fingerprint(bundle), None, lambda: None, source_bytes_unchanged=lambda: None)
-    assert (bundle / "vocals.mp3").read_bytes() == b"new", "control: an untouched bundle is swapped"
+    rc._swap_in(
+        new_dir, bundle, backup, rc.bundle_fingerprint(bundle), None, lambda: None, source_bytes_unchanged=lambda: None
+    )
+    assert (bundle / "vocals.mp3").read_bytes().startswith(b"ID3") or (bundle / "vocals.mp3").read_bytes()[0] == 255, (
+        "control: an untouched bundle is swapped"
+    )
 
     bundle, new_dir, backup = _setup("raced")
     fingerprint = rc.bundle_fingerprint(bundle)
@@ -2213,7 +2275,15 @@ def test_the_source_is_hashed_after_the_bundle_so_a_rewrite_during_the_bundle_ha
             os.utime(part, ns=(1_000_000_000, 1_000_000_000))
 
     with pytest.raises(rc.BundleChangedError, match="while this pass verified it"):
-        rc._swap_in(new_dir, bundle, tmp_path / "backup" / "sid", fingerprint, None, lambda: None, source_bytes_unchanged=source_check)
+        rc._swap_in(
+            new_dir,
+            bundle,
+            tmp_path / "backup" / "sid",
+            fingerprint,
+            None,
+            lambda: None,
+            source_bytes_unchanged=source_check,
+        )
     assert part.read_bytes() == b"odd" and not (bundle / "vocals.mp3").exists()
 
 
@@ -2284,7 +2354,7 @@ def test_bundle_changed_before_swap_leaves_the_download_index_unchanged(tmp_path
     stale = _stale_flac_index_entry(stable_id)
     save_cached_index(data, {stable_id: stale})
     (candidate,) = rc.plan(data)
-    fresh = _publish_result(_fresh_parts(tmp_path, 8))
+    fresh_source, fresh = _fresh_mp3_result(tmp_path, 8)
 
     def publish_mid_encode() -> None:
         _wait_for(
@@ -2292,7 +2362,7 @@ def test_bundle_changed_before_swap_leaves_the_download_index_unchanged(tmp_path
             what="the re-compress work directory",
         )
         bundle_publish.publish_stems_local(
-            stable_id, Path("/music/a.mp3"), fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data, requested_codec="flac"
+            stable_id, fresh_source, fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data, requested_codec="flac"
         )
 
     publisher = threading.Thread(target=publish_mid_encode)
@@ -2325,3 +2395,27 @@ def test_the_bundle_hash_reads_its_parts_through_the_shared_read_seam(tmp_path: 
     (bundle / "drums.flac").symlink_to(target)
     with pytest.raises(OSError):
         rc.bundle_fingerprint(bundle)
+
+
+def test_recompress_derives_sample_rate_and_bitrate_from_source_bytes(tmp_path: Path) -> None:
+    """[if] source rate is below legacy parts [then] re-encode respects both ceilings, [else stop]."""
+    from apps.stems.artifact_quality import read_audio_quality
+
+    data = _data_dir(tmp_path)
+    source = tmp_path / "source.mp3"
+    encode_mp3(_noise(41)[::2], RATE // 2, source, cbr_kbps=128)
+    bundle = _flac_bundle(data, "resampled", source)
+    (candidate,) = rc.plan(data)
+    assert candidate.verdict == rc.ELIGIBLE
+
+    rc.recompress_bundle(candidate, tmp_path / "backup")
+
+    loaded = load_stem_bundle("resampled", roots=[bundle.parent])
+    assert loaded.alignment.sample_rate == RATE // 2
+    assert loaded.alignment.frame_count == FRAMES // 2
+    measured_source = read_audio_quality(source)
+    for path in loaded.files.values():
+        measured_part = read_audio_quality(path)
+        assert measured_part.sample_rate_hz == RATE // 2
+        assert measured_part.bitrate_kbps <= measured_source.effective_kbps
+        assert measured_part.size_bytes <= source.stat().st_size

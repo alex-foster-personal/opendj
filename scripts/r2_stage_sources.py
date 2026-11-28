@@ -5,10 +5,12 @@
 # ///
 """Stage source audio into Cloudflare R2 so Modal pulls it server-to-server.
 
-Local source uploads can put an uplink on every run's critical path.
-Staging sources in R2 lets a Modal container fetch them server-to-server.
-The farm's ``--stems-dest r2`` option addresses output storage; this script
-addresses input storage.
+WHY THIS EXISTS. Today `scripts/modal_vocal_farm.py` sends the source file to
+Modal from this Mac, so the Mac's measured 14.6 MB/s uplink sits on the
+critical path of every run AND every re-run. Once a track's source lives in
+R2, a Modal container fetches it over the datacenter uplink and the Mac is out
+of the artifact path entirely. The farm already writes stems to R2
+(`--stems-dest r2`); this is the missing INPUT half of the same idea.
 
 Re-running a preset then costs GPU time and nothing else, which is the whole
 point: the expensive part of an experiment should be the experiment.
@@ -28,16 +30,19 @@ VERIFICATION is that same ContentLength, read back after the upload. Not a
 re-download (wasteful, and it would put the bytes back on the Mac's link) and
 not the local size echoed back at us (which proves nothing about R2).
 
-ICLOUD EVICTION IS A ONE-WAY DOOR. An evicted file can report its full size
-while its data is held remotely. Reading it materialises the data and
-consumes local disk. Every candidate is stat-ed before opening it;
-``os.stat().st_blocks == 0`` identifies an evicted file without reading its
-contents, and such files are skipped loudly.
+ICLOUD EVICTION IS A ONE-WAY DOOR. This library is partly evicted: the file
+exists in the directory listing and reports its full st_size, but the data
+lives only in iCloud. READING such a file silently materialises it and
+permanently consumes local disk, and this project treats that pool as
+non-renewable. os.stat().st_blocks == 0 identifies an evicted file WITHOUT
+touching its contents, so every candidate is stat-ed before it is opened and
+evicted ones are skipped loudly. Measured Fri 24 Jul 2026: 414 of 1637
+candidates were evicted, so this is the common case, not a corner case.
 
 Requirements (mini-PRD):
   ✔︎ ✅ the candidate set is tracks with duration_ms>0 and an on-disk file_path.
     [if] file_path is NULL or names a missing file [then] the row is not a candidate
-    [if] only some DB rows have existing files [then] only those files are candidates
+    [if] the DB has 8343 rows but 1637 files exist [then] 1637 candidates, not 8343
     [if] --limit N is passed [then] at most N candidates are considered
   ✔︎ ✅ an iCloud-evicted source is never opened, only stat-ed.
     [if] st_blocks == 0 [then ⛔️] skip, count it, name it in the summary
@@ -55,22 +60,25 @@ Requirements (mini-PRD):
   ✔︎ ✅ failures are loud and never silently swallowed.
     [if] any file fails [then ⛔️] it is listed and the exit status is 1
 
-STATUS NOTE: the plain ✔︎ requirements that contact R2 remain UNVERIFIED
-end to end. Removing private execution history does not supply public
-acceptance evidence for the other markers. Validate these claims on the
-intended inputs and an enabled account before promoting any marker.
+STATUS NOTE, read this before trusting the markers above. The requirements
+marked ✔︎ ✅ were executed against the real library and the real state.db. The
+four marked plain ✔︎ are the ones that talk to R2, and they are UNVERIFIED end
+to end because R2 is not yet enabled on the Cloudflare account (the API
+returns code 10042, "Please enable R2 through the Cloudflare Dashboard"; see
+issue #373). They are written but have never made a successful round trip.
+Promote them to ✔︎ ✅ only after a real run, not on the strength of a reread.
 
-Run (supply R2_* through the operator's configured credential provider;
-select its project/config explicitly. boto3 is inline; no repo venv is needed):
-  doppler run --project <operator-project> --config <operator-config> -- \
+Run (R2_* come from Doppler; boto3 is inline, so no repo venv is needed):
+  doppler run --project general --config dev_personal -- \
     uv run scripts/r2_stage_sources.py --dry-run
-  doppler run --project <operator-project> --config <operator-config> -- \
+  doppler run --project general --config dev_personal -- \
     uv run scripts/r2_stage_sources.py --limit 20
-  doppler run --project <operator-project> --config <operator-config> -- \
+  doppler run --project general --config dev_personal -- \
     uv run scripts/r2_stage_sources.py
 
 -Claude
 """
+
 from __future__ import annotations
 
 import argparse
@@ -99,7 +107,7 @@ R2_ENV_KEYS: tuple[str, str, str] = (
 DEFAULT_R2_BUCKET: str = "music-dj-audio"  # matches DEFAULT_R2_BUCKET in the farm
 R2_SOURCE_PREFIX: str = "source"  # -> source/<stable_id><ext>
 R2_MAX_ATTEMPTS: int = 3
-DEFAULT_DB_PATH: str = "data/state/state.db"
+DEFAULT_DB_PATH: str = "private-path-redacted"
 DEFAULT_WORKERS: int = 8
 PROGRESS_EVERY: int = 50
 
@@ -143,18 +151,18 @@ def _require_r2_env() -> None:
     """Fail before any work if the run cannot possibly succeed.
 
     Loud and specific by design: the alternative is discovering the gap after
-    walking the database and stat-ing candidate files.
+    walking 8343 rows and stat-ing a thousand files.
     """
     missing = [key for key in R2_ENV_KEYS if not os.environ.get(key)]
     if missing:
         raise SystemExit(
             f"error: staging to R2 needs {missing} in the environment.\n"
-            "  Run under: doppler run --project <operator-project> --config <operator-config> -- \\\n"
+            "  Run under: doppler run --project general --config dev_personal -- \\\n"
             "    uv run scripts/r2_stage_sources.py ...\n"
             "  If those secrets do not exist yet, R2 has to be enabled on the "
             "Cloudflare account and an R2 API token created first; then store "
             "the pair as R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY (and "
-            "R2_ACCOUNT_ID) in the operator's configured credential provider. See issue #373."
+            "R2_ACCOUNT_ID) in Doppler general/dev_personal. See issue #373."
         )
 
 
@@ -273,10 +281,7 @@ def _stage_one(client: Any, bucket: str, cand: Candidate, dry_run: bool) -> Outc
 
     readback = _remote_size(client, bucket, cand.key)
     if readback != cand.size:
-        raise RuntimeError(
-            f"verify failed for {cand.key}: local {cand.size} bytes, "
-            f"R2 reports {readback}"
-        )
+        raise RuntimeError(f"verify failed for {cand.key}: local {cand.size} bytes, R2 reports {readback}")
     return Outcome("uploaded", cand, "verified", sent_bytes=cand.size)
 
 
@@ -309,7 +314,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", default=DEFAULT_DB_PATH, help=f"state db (default {DEFAULT_DB_PATH})")
     parser.add_argument("--bucket", default=DEFAULT_R2_BUCKET, help=f"R2 bucket (default {DEFAULT_R2_BUCKET})")
     parser.add_argument("--limit", type=int, default=None, help="stage at most N files")
-    parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help=f"parallel uploads (default {DEFAULT_WORKERS})")
+    parser.add_argument(
+        "--workers", type=int, default=DEFAULT_WORKERS, help=f"parallel uploads (default {DEFAULT_WORKERS})"
+    )
     parser.add_argument("--dry-run", action="store_true", help="resolve the work set, mutate nothing")
     return parser
 
@@ -360,8 +367,7 @@ def main(argv: list[str] | None = None) -> int:
                 sent = sum(o.sent_bytes for o in outcomes) + outcome.sent_bytes
                 rate = sent / max(time.monotonic() - started, 1e-6) / 1e6
                 print(
-                    f"  [{done}/{len(stageable)}] {_gb(sent)} GB sent, "
-                    f"{rate:.1f} MB/s avg",
+                    f"  [{done}/{len(stageable)}] {_gb(sent)} GB sent, {rate:.1f} MB/s avg",
                     flush=True,
                 )
         return outcome

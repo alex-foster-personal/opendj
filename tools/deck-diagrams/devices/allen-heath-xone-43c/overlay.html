@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Xone:43C overlay (red recreation)</title>
+<style>
+:root {
+  --bg: #0e1114;
+  --ink: #e8eef2;
+  --muted: #8a9aa6;
+  --red: #ff2a2a;
+  --accent: #3dd6c6;
+  --panel: #1a2229;
+  --shift: #ffb020;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--ink);
+}
+header {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  padding: 10px 14px; background: var(--panel); border-bottom: 1px solid #2a3540;
+}
+header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: 0.02em; }
+header .meta { color: var(--muted); font-size: 12px; }
+.toolbar button, .toolbar label {
+  background: #24303a; color: var(--ink); border: 1px solid #3a4a57;
+  border-radius: 4px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+}
+.toolbar button.active, .toolbar button[aria-pressed="true"] {
+  background: var(--shift); color: #111; border-color: var(--shift); font-weight: 600;
+}
+.stage-wrap { padding: 12px; overflow: auto; }
+.stage {
+  position: relative; width: min(1200px, 100%);
+  margin: 0 auto; user-select: none;
+}
+.stage img.plate { width: 100%; height: auto; display: block; border-radius: 4px; }
+.stage img.plate[hidden] { display: none !important; }
+.control {
+  position: absolute; border: 2px solid var(--red); color: var(--red);
+  background: rgba(255, 40, 40, 0.12); font-size: 9px; line-height: 1.1;
+  display: flex; align-items: flex-start; justify-content: flex-start;
+  padding: 1px 2px; overflow: hidden; cursor: pointer;
+}
+.control .tag { font-weight: 700; pointer-events: none; }
+.control.kind-jog { border-radius: 50%; }
+.control.kind-knob, .control.kind-encoder { border-radius: 50%; }
+.control.kind-fader { border-radius: 2px; }
+.control.kind-pad { border-radius: 3px; }
+.control.pressed, .control:active { background: rgba(255,40,40,0.45); }
+.control.shift-hot { border-color: var(--shift); color: var(--shift); background: rgba(255,176,32,0.18); }
+#readout {
+  position: sticky; bottom: 0; background: #12181e; border-top: 1px solid #2a3540;
+  padding: 10px 14px; font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px; min-height: 52px;
+}
+#readout .k { color: var(--accent); }
+.legend { color: var(--muted); font-size: 11px; margin-left: auto; }
+.pad-modes { color: var(--ink); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+.pad-modes select {
+  background: #24303a; color: var(--ink); border: 1px solid #3a4a57;
+  border-radius: 4px; padding: 5px 8px; font-size: 12px;
+}
+.plate-missing {
+  margin: 0 auto 12px; max-width: 1200px; padding: 10px 14px;
+  background: #3a2410; border: 1px solid var(--shift); color: var(--shift);
+  border-radius: 4px; font-size: 13px;
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Xone:43C - red overlay</h1>
+  <span class="meta">Compare recreation vs official plate. Missing = no red box.</span>
+  <div class="toolbar">
+    <button type="button" id="shiftBtn" aria-pressed="false" title="Toggle SHIFT layer highlight">SHIFT</button>
+
+  </div>
+  <span class="legend">Hold keyboard Shift or click SHIFT · hover for MIDI</span>
+</header>
+<div class="stage-wrap">
+  <div class="stage" id="stage" style="aspect-ratio:816/912;">
+    <img class="plate" src="source/plate-top.png" alt="Xone:43C official plate"/>
+    <div class="control kind-fader" style="left:23.0392%;top:66.0088%;width:6.3725%;height:17.1053%;" data-fig="channel_1_fader" data-label="CH 1 FADER" data-kind="fader" data-midi-name="channel_1_fader" data-midi-type="cc" data-midi-ch="16" data-midi-code="0" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_1_fader CH 1 FADER"><span class="tag">channel_1_fader</span></div><div class="control kind-fader" style="left:40.1961%;top:66.0088%;width:6.3725%;height:17.1053%;" data-fig="channel_2_fader" data-label="CH 2 FADER" data-kind="fader" data-midi-name="channel_2_fader" data-midi-type="cc" data-midi-ch="16" data-midi-code="1" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_2_fader CH 2 FADER"><span class="tag">channel_2_fader</span></div><div class="control kind-fader" style="left:57.3529%;top:66.0088%;width:6.3725%;height:17.1053%;" data-fig="channel_3_fader" data-label="CH 3 FADER" data-kind="fader" data-midi-name="channel_3_fader" data-midi-type="cc" data-midi-ch="16" data-midi-code="2" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_3_fader CH 3 FADER"><span class="tag">channel_3_fader</span></div><div class="control kind-fader" style="left:74.3873%;top:66.0088%;width:6.3725%;height:17.1053%;" data-fig="channel_4_fader" data-label="CH 4 FADER" data-kind="fader" data-midi-name="channel_4_fader" data-midi-type="cc" data-midi-ch="16" data-midi-code="3" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_4_fader CH 4 FADER"><span class="tag">channel_4_fader</span></div><div class="control kind-button" style="left:6.3725%;top:48.9035%;width:5.2696%;height:2.7412%;" data-fig="mic_cue" data-label="MIC CUE" data-kind="button" data-midi-name="mic_cue" data-midi-type="note" data-midi-ch="16" data-midi-code="92" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="mic_cue MIC CUE"><span class="tag">mic_cue</span></div><div class="control kind-button" style="left:6.3725%;top:55.0439%;width:5.2696%;height:2.7412%;" data-fig="mic_on" data-label="MIC ON" data-kind="button" data-midi-name="mic_on" data-midi-type="note" data-midi-ch="16" data-midi-code="93" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="mic_on MIC ON"><span class="tag">mic_on</span></div><div class="control kind-button" style="left:20.098%;top:61.1842%;width:5.2696%;height:2.7412%;" data-fig="channel_1_cue" data-label="CH 1 CUE" data-kind="button" data-midi-name="channel_1_cue" data-midi-type="note" data-midi-ch="16" data-midi-code="77" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_1_cue CH 1 CUE"><span class="tag">channel_1_cue</span></div><div class="control kind-button" style="left:37.2549%;top:61.1842%;width:5.2696%;height:2.7412%;" data-fig="channel_2_cue" data-label="CH 2 CUE" data-kind="button" data-midi-name="channel_2_cue" data-midi-type="note" data-midi-ch="16" data-midi-code="57" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_2_cue CH 2 CUE"><span class="tag">channel_2_cue</span></div><div class="control kind-button" style="left:54.4118%;top:61.1842%;width:5.2696%;height:2.7412%;" data-fig="channel_3_cue" data-label="CH 3 CUE" data-kind="button" data-midi-name="channel_3_cue" data-midi-type="note" data-midi-ch="16" data-midi-code="37" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_3_cue CH 3 CUE"><span class="tag">channel_3_cue</span></div><div class="control kind-button" style="left:71.4461%;top:61.1842%;width:5.2696%;height:2.7412%;" data-fig="channel_4_cue" data-label="CH 4 CUE" data-kind="button" data-midi-name="channel_4_cue" data-midi-type="note" data-midi-ch="16" data-midi-code="17" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_4_cue CH 4 CUE"><span class="tag">channel_4_cue</span></div><div class="control kind-button" style="left:20.098%;top:55.0439%;width:5.2696%;height:2.7412%;" data-fig="channel_1_filter" data-label="CH 1 FILTER" data-kind="button" data-midi-name="channel_1_filter" data-midi-type="note" data-midi-ch="16" data-midi-code="73" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_1_filter CH 1 FILTER"><span class="tag">channel_1_filter</span></div><div class="control kind-button" style="left:37.2549%;top:55.0439%;width:5.2696%;height:2.7412%;" data-fig="channel_2_filter" data-label="CH 2 FILTER" data-kind="button" data-midi-name="channel_2_filter" data-midi-type="note" data-midi-ch="16" data-midi-code="53" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_2_filter CH 2 FILTER"><span class="tag">channel_2_filter</span></div><div class="control kind-button" style="left:54.4118%;top:55.0439%;width:5.2696%;height:2.7412%;" data-fig="channel_3_filter" data-label="CH 3 FILTER" data-kind="button" data-midi-name="channel_3_filter" data-midi-type="note" data-midi-ch="16" data-midi-code="33" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_3_filter CH 3 FILTER"><span class="tag">channel_3_filter</span></div><div class="control kind-button" style="left:71.4461%;top:55.0439%;width:5.2696%;height:2.7412%;" data-fig="channel_4_filter" data-label="CH 4 FILTER" data-kind="button" data-midi-name="channel_4_filter" data-midi-type="note" data-midi-ch="16" data-midi-code="13" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="channel_4_filter CH 4 FILTER"><span class="tag">channel_4_filter</span></div><div class="control kind-button" style="left:85.5392%;top:55.0439%;width:5.2696%;height:2.7412%;" data-fig="xfx" data-label="X:FX" data-kind="button" data-midi-name="xfx" data-midi-type="note" data-midi-ch="16" data-midi-code="4" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="xfx X:FX"><span class="tag">xfx</span></div><div class="control kind-button" style="left:85.5392%;top:61.1842%;width:5.2696%;height:2.7412%;" data-fig="hpf" data-label="HPF" data-kind="button" data-midi-name="hpf" data-midi-type="note" data-midi-ch="16" data-midi-code="1" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="hpf HPF"><span class="tag">hpf</span></div><div class="control kind-button" style="left:85.5392%;top:67.3246%;width:5.2696%;height:2.7412%;" data-fig="bpf" data-label="BPF" data-kind="button" data-midi-name="bpf" data-midi-type="note" data-midi-ch="16" data-midi-code="2" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="bpf BPF"><span class="tag">bpf</span></div><div class="control kind-button" style="left:85.5392%;top:73.4649%;width:5.2696%;height:2.7412%;" data-fig="lpf" data-label="LPF" data-kind="button" data-midi-name="lpf" data-midi-type="note" data-midi-ch="16" data-midi-code="3" data-shift-name="" data-mode-name="" data-shift-mode-name="" data-layer="base" title="lpf LPF"><span class="tag">lpf</span></div>
+  </div>
+</div>
+<div id="readout">Hover a control…</div>
+<script>
+const stage = document.getElementById('stage');
+const readout = document.getElementById('readout');
+const shiftBtn = document.getElementById('shiftBtn');
+let shift = false;
+const dials = new Map();
+
+const padModeSel = document.getElementById('padMode');
+
+function padModeReadout(el) {
+  if (!padModeSel || !el.dataset.padModes) return '';
+  const mode = JSON.parse(el.dataset.padModes).find(m => m.mode === padModeSel.value);
+  if (!mode) return ' · pad mode <span class="k">' + padModeSel.value + '</span>: no wire in midi.json';
+  const note = (n, c) => n ? `<span class="k">${n}</span> Note ${c} ch${el.dataset.midiCh}` : 'none';
+  return ` · pad mode <span class="k">${mode.mode}</span>: ${note(mode.name, mode.code)}` +
+    ` · shift twin ${note(mode.shift_name, mode.shift_code)}`;
+}
+
+function setShift(on) {
+  shift = on;
+  shiftBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  shiftBtn.classList.toggle('active', on);
+  document.querySelectorAll('.control').forEach(el => {
+    const has = !!el.dataset.shiftName;
+    el.classList.toggle('shift-hot', on && has);
+    if (on && has) {
+      el.querySelector('.tag').innerHTML = el.dataset.fig + '<br>SHIFT: ' + el.dataset.shiftName;
+    } else if (el.dataset._baseHtml) {
+      el.querySelector('.tag').innerHTML = el.dataset._baseHtml;
+    }
+  });
+}
+
+document.querySelectorAll('.control').forEach(el => {
+  el.dataset._baseHtml = el.querySelector('.tag').innerHTML;
+  el.addEventListener('pointerenter', () => {
+    const sn = el.dataset.shiftName;
+    readout.innerHTML =
+      `<span class="k">${el.dataset.fig}</span> ${el.dataset.label} · ` +
+      `<span class="k">${el.dataset.midiType.toUpperCase()}</span> ch${el.dataset.midiCh} ` +
+      `code ${el.dataset.midiCode} · name <span class="k">${el.dataset.midiName}</span>` +
+      (sn ? ` · shift twin <span class="k">${sn}</span>` : ' · (no shift twin)') +
+      (el.dataset.modeName ? ` · mode twin <span class="k">${el.dataset.modeName}</span>` : '') +
+      (el.dataset.shiftModeName ? ` · shift+mode twin <span class="k">${el.dataset.shiftModeName}</span>` : '') +
+      (shift && sn ? ' · <span class="k">SHIFT LAYER ACTIVE</span>' : '') +
+      padModeReadout(el);
+  });
+  el.addEventListener('pointerdown', (ev) => {
+    el.classList.add('pressed');
+    if (el.dataset.kind === 'knob' || el.dataset.kind === 'encoder' || el.dataset.kind === 'fader') {
+      const id = el.dataset.fig;
+      let v = dials.get(id) ?? 64;
+      v = Math.max(0, Math.min(127, v + (ev.shiftKey ? -8 : 8)));
+      dials.set(id, v);
+      const dv = el.querySelector('.dial-value');
+      if (dv) { dv.hidden = false; dv.textContent = String(v); }
+      readout.innerHTML += ` · value <span class="k">${v}</span>`;
+    }
+  });
+  el.addEventListener('pointerup', () => el.classList.remove('pressed'));
+  el.addEventListener('pointerleave', () => el.classList.remove('pressed'));
+});
+
+shiftBtn?.addEventListener('click', () => setShift(!shift));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') setShift(true);
+});
+document.addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') setShift(false);
+});
+
+document.querySelectorAll('img.plate').forEach(img => {
+  const markMissing = () => {
+    if (img.dataset.missingShown === '1') return;
+    img.dataset.missingShown = '1';
+    img.hidden = true;
+    const note = document.createElement('div');
+    note.className = 'plate-missing';
+    note.setAttribute('role', 'alert');
+    note.textContent = 'Plate image missing: ' + (img.getAttribute('src') || '') +
+      ' is not in this checkout. Control boxes still work.';
+    const host = img.closest('.stage');
+    (host || img).insertAdjacentElement('beforebegin', note);
+  };
+  img.addEventListener('error', markMissing);
+  if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) markMissing();
+});
+</script>
+</body>
+</html>

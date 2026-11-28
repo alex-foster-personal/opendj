@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 606948,
+  "measured_with_pr": 608190,
+  "sha": "7f3766d075",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #15811 grows the other-lazy surface with SampleMixRows.svelte and sample-mix.ts in the sampler's edit modal (slot EQ and stem toggles); CI measured +1242 B gzip over main at merge base 1b691d3bfe (run 44006087301, the frontend job's budget step), ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

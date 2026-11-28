@@ -22,17 +22,17 @@ exclude_type_checking_imports = True
 ; The `public_surface` contract type (ADR-NEW-module-contracts) lives in this repo.
 contract_types =
     public_surface: scripts.arch_surface_contract.PublicSurfaceContract
+    discovered_layers: scripts.arch_layers_contract.DiscoveredLayersContract
 
 ; ---------------------------------------------------------------------------
 [importlinter:contract:shared-is-the-stable-core]
 name = apps.shared imports nothing else from apps
-type = layers
-containers =
-    apps
-layers =
-    ableton_link : adapters : agentbox : ai_gateway_admin : analysis : analysis_beatgrid : analysis_bench : analysis_key : analysis_loudness : analysis_structure : analysis_waveform : audio_devices : audit : autodj : b2b_booth : b2b_pairing : b2b_session : b2b_sync : b2b_transport : cloud : compatint : controllers : database : dedup : diagnostics : dj_copilot : engine_core : entitlements : equivalence : feature_flags : genre_infer : library_wheel : lighting : loudness : lyrics : mik : native_tools : now_playing : onboarding : open_dj : opendj_cli : opendj_pins : osc : pairings : parity : play_analytics : playlist_sets : plugins : reconcile : rekordbox_analyse : rekordbox_ingestion : rescue : scrobble : set_notes : sets : smartlists : spotify : stems : stream : streaming_transfer : sync : sync_hub : tags : transition_score : vocals : voice : webui
+type = discovered_layers
+container = apps
+bottom =
     shared
-exhaustive = true
+; Since issue #9491 the layer above `shared` is every other package found on disk
+; (scripts/arch_layers.py), so a new package is checked with no edit here.
 ; Measured Sun 17 Aug 2026: apps.shared had 17 dependents and 0 dependencies on
 ; sibling packages. That is the shape a shared core should have; a single import
 ; here starts a cycle with whichever package it reaches into.
@@ -49,20 +49,19 @@ exhaustive = true
 ; ---------------------------------------------------------------------------
 [importlinter:contract:webui-is-the-top-layer]
 name = No domain package imports the web UI
-type = layers
-containers =
-    apps
-layers =
+type = discovered_layers
+container = apps
+top =
     engine_core : opendj_cli
     webui
     transition_score
-    ableton_link : adapters : agentbox : ai_gateway_admin : analysis : analysis_beatgrid : analysis_bench : analysis_key : analysis_loudness : analysis_structure : analysis_waveform : audio_devices : audit : autodj : b2b_booth : b2b_pairing : b2b_session : b2b_sync : b2b_transport : cloud : compatint : controllers : database : dedup : diagnostics : dj_copilot : entitlements : equivalence : feature_flags : genre_infer : library_wheel : lighting : loudness : lyrics : mik : native_tools : now_playing : onboarding : open_dj : opendj_pins : osc : pairings : parity : play_analytics : playlist_sets : plugins : reconcile : rekordbox_analyse : rekordbox_ingestion : rescue : scrobble : set_notes : sets : smartlists : spotify : stems : stream : streaming_transfer : sync : sync_hub : tags : vocals : voice : shared
-exhaustive = true
+; Since issue #9491 the layer below `transition_score` is every other package found
+; on disk, shared included (scripts/arch_layers.py), so a new package edits no line.
 ; apps.webui is the delivery layer: it composes domain packages behind HTTP. When a
 ; domain package imports back into it you get a cycle, and the domain package can
 ; no longer be exercised, tested, or shipped without the server. Above it sit the
 ; entry points that compose the web UI themselves: the engine shell, the CLI and
-; the fleet MCP server ((private path)).
+; the fleet MCP server (private-path-redacted).
 ;
 ; Until Thu 1 Oct 2026 this was a `forbidden` contract whose SOURCE list was written
 ; in August, so engine_core, opendj_cli, fleet_mcp, lyrics and sync_hub imported the
@@ -151,6 +150,8 @@ enforced =
     analysis_structure
     audio_devices
     autodj
+    b2b_sync
+    b2b_transport
     compatint
     controllers
     dedup
@@ -170,6 +171,7 @@ enforced =
     rescue
     scrobble
     set_notes
+    soundcloud
     streaming_transfer
     tags
     transition_score
@@ -229,6 +231,7 @@ dynamic_loaders =
     scripts.ci_plan_sources_loader_graph
     scripts.ci_stale_install_guard
     scripts.ci_test_selection_rules
+    scripts.electron_dev_launch
     scripts.lyrics_stem_coverage
     scripts.modal_align_spike
     scripts.modal_beat_farm

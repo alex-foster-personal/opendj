@@ -1,6 +1,6 @@
 """MCP AutoDJ tools (AGENT-29): the canon doc's agent tool surface.
 
-``(private path)`` ("Proposed tool surface
+``private-path-redacted`` ("Proposed tool surface
 for agents") names these tools; this module registers the ones the app can
 answer truthfully today, each a thin call into :class:`DjService` so the
 ``opendj dj`` CLI answers the same way:
@@ -12,6 +12,8 @@ answer truthfully today, each a thin call into :class:`DjService` so the
 * execute: ``schedule_plan``, ``amend_plan``
 * sets (AGENT-27): ``plan_set``, ``show_set``, ``schedule_set_next``: a whole
   set as one document, performed one due transition at a time
+* decision record (R-AUTO-1): ``why_this_track``, ``transition_verdict``, the
+  same calls ``opendj dj why`` and ``opendj dj verdict`` make
 * try-er: ``try_transitions``, ``pick_transition``, ``undo_transition_pick``,
   ``get_transition_try``, ``get_transition_lanes`` (:mod:`mcp_dj_try_tools`,
   TRYER-12, TRYER-16)
@@ -32,7 +34,8 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlencode
 
 from pydantic import StrictInt
 
@@ -50,7 +53,9 @@ from apps.autodj.http import (
     render_grid,
     score_document,
 )
+from apps.opendj_cli.dj_pair_cli import DjPairService
 from apps.opendj_cli.dj_service import DjError, DjService
+from apps.opendj_cli.dj_why_cli import RECORD_PATH
 from apps.opendj_cli.mcp_dj_try_tools import register_try_tools
 from apps.opendj_cli.mcp_sdk import MCPServer, ToolAnnotations, ToolError
 from apps.opendj_cli.origin import (
@@ -124,15 +129,17 @@ def register_dj_tools(
             services[key] = DjService(origin=origin)
         return services[key]
 
-    def _call(run: Callable[[DjService], dict[str, Any]]) -> dict[str, Any]:
+    def _call(run: Callable[[Any], dict[str, Any]], service: Callable[[], Any] = _service) -> dict[str, Any]:
         try:
-            return run(_service())
+            return run(service())
         except EngineIdentityMismatch as error:
             raise engine_identity_mismatch(error) from error
         except EngineNotRunning as error:
             raise engine_not_running(error) from error
         except DjError as error:
             raise tool_error(error.document()) from error
+
+    _register_health_tool(server, _call)
 
     @server.tool(annotations=_READ_ONLY)
     def get_mix_state() -> dict[str, Any]:
@@ -266,11 +273,15 @@ def register_dj_tools(
     @server.tool(annotations=_MUTATING)
     def amend_plan(plan_id: str, action: str, bars: int | None = None) -> dict[str, Any]:
         """Change a scheduled or running plan: "abort" (stop where it is),
-        "finish_now" (apply every remaining step at once), or "extend" with bars
-        (push every step that has not fired yet later)."""
+        "finish_now" (apply every remaining step at once), "hold" (loop the
+        outgoing deck until a later amend), or "extend" with bars (push every
+        step that has not fired yet later)."""
         return _call(lambda service: service.amend(plan_id, action, bars))
 
     _register_set_tools(server, _call, tool_error)
+    _register_record_tools(
+        server, lambda run: _call(run, lambda: DjPairService(origin=resolve_verified_origin(lock_path())))
+    )
 
 
 def _register_set_tools(
@@ -329,3 +340,42 @@ def _register_set_tools(
         the set is finished, or no outgoing track is playing). Muted agent
         sessions mute the master first, as schedule_plan does."""
         return call(lambda service: service.schedule_set_next(_set_argument(set_plan)))
+
+
+def _register_health_tool(
+    server: MCPServer,
+    call: Callable[[Callable[[DjService], dict[str, Any]]], dict[str, Any]],
+) -> None:
+    """AUTOPLAY-16250: the read ``opendj dj autoplay-health`` makes."""
+
+    @server.tool(annotations=_READ_ONLY)
+    def get_autoplay_health() -> dict[str, Any]:
+        """Auto DJ's health in one read: on or off, armed (and why not), the next
+        track, whether the next transition is armed, the last error, the last
+        fallback (its rung and why), and each deck's remaining time and ended
+        flag. Same document as ``opendj dj autoplay-health``."""
+        return call(lambda service: service.autoplay_health())
+
+
+def _register_record_tools(
+    server: MCPServer,
+    call: Callable[[Callable[[DjPairService], dict[str, Any]]], dict[str, Any]],
+) -> None:
+    """R-AUTO-1: the AutoPlay decision record and its verdict, the calls ``opendj dj why`` and ``verdict`` make."""
+
+    @server.tool(annotations=_READ_ONLY)
+    def why_this_track(pair: str | None = None) -> dict[str, Any]:
+        """Why AutoPlay chose a track: the stored decision record (shortlist,
+        rejections with reasons, each candidate's style and rule score, the
+        chosen one's warnings, played and verdict). ``pair`` is "OUT:IN" stable
+        ids; omitted, the newest decision. Same document as ``opendj dj why --json``."""
+        query = "" if pair is None else f"?{urlencode({'pair': pair})}"
+        return call(lambda service: service.send("GET", f"{RECORD_PATH}/last{query}"))
+
+    @server.tool(annotations=_MUTATING)
+    def transition_verdict(verdict: Literal["good", "meh", "bad"], out_id: str, in_id: str) -> dict[str, Any]:
+        """One-tap verdict on the transition from ``out_id`` to ``in_id``: good,
+        meh or bad. Pure logging; the planner is unchanged. Same write as
+        ``opendj dj verdict``."""
+        body = {"out": out_id, "in": in_id, "verdict": verdict}
+        return call(lambda service: service.send("POST", f"{RECORD_PATH}/verdict", body=body))

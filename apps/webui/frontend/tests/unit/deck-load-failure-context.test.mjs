@@ -127,7 +127,7 @@ test('[if] a failed load is worded [then] the title comes from the request when 
 	const text = await failureContext.failedDeckLoadMessage(
 		failed,
 		Promise.resolve({ track: { title: 'Paper Lanterns' } }),
-		'224a4561',
+		'a188376c',
 		"AUDIO_NOT_ON_THIS_MACHINE: This file isn't on this computer."
 	);
 	assert.equal(text, "Paper Lanterns: This file isn't on this computer.");

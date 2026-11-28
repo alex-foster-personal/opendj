@@ -22,8 +22,9 @@ from apps.analysis.backends.base import TrackVanished
 from apps.analysis.queue_runner import RunSummary, _RunContext, _settle_one, run_batch
 from apps.analysis.queue_targets import candidates_from_state
 from apps.analysis.store import open_conn
+from apps.shared import events as shared_events
 
-from .queue_probe_backends import BeatgridProbeV1
+from .queue_probe_backends import PROBE_DIR_ENV, BeatgridProbeV1
 
 
 def _candidate(stable_id: str, tmp_path: Path) -> admission.Candidate:
@@ -234,3 +235,56 @@ def test_track_vanished_is_deferred_and_retries_on_resume(
     revived = queue_api.resume(conn, result.batch_id)
     assert revived == 1
     conn.close()
+
+
+@pytest.mark.requirement("ANALYSIS-15050")
+def test_run_batch_records_committed_without_publishing_when_no_hub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] queue_runner runs with no hub [then] committed is recorded and publish is silent, [else stop]."""
+    probe_dir = tmp_path / "probe"
+    probe_dir.mkdir()
+    monkeypatch.setenv(PROBE_DIR_ENV, str(probe_dir))
+    published: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(
+        shared_events,
+        "publish",
+        lambda topic, payload: published.append((topic, payload)),
+    )
+    shared_events.set_hub(None)
+    db = tmp_path / "state.db"
+    conn = open_conn(db)
+    batch = queue_api.enqueue(conn, [_candidate("a", tmp_path)])
+    summary = run_batch(conn, batch.batch_id, backend_cls=BeatgridProbeV1)
+    conn.close()
+    assert published == []
+    assert summary.committed == [{"stable_id": "a", "lane": "beatgrid"}]
+
+
+@pytest.mark.requirement("ANALYSIS-15050")
+def test_run_batch_publishes_when_the_engine_hub_is_registered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] queue_runner commits with a hub [then] analysis.changed publishes in-process, [else stop]."""
+
+    class Hub:
+        def __init__(self) -> None:
+            self.published: list[tuple[str, dict[str, object]]] = []
+
+        def publish(self, topic: str, payload: dict[str, object]) -> None:
+            self.published.append((topic, payload))
+
+    hub = Hub()
+    shared_events.set_hub(hub)
+    probe_dir = tmp_path / "probe"
+    probe_dir.mkdir()
+    monkeypatch.setenv(PROBE_DIR_ENV, str(probe_dir))
+    db = tmp_path / "state.db"
+    conn = open_conn(db)
+    batch = queue_api.enqueue(conn, [_candidate("a", tmp_path)])
+    run_batch(conn, batch.batch_id, backend_cls=BeatgridProbeV1)
+    conn.close()
+    shared_events.set_hub(None)
+    assert hub.published == [
+        ("analysis.changed", {"stable_id": "a", "lane": "beatgrid"}),
+    ]

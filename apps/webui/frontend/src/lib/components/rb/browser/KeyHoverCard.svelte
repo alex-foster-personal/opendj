@@ -13,7 +13,7 @@
 		keyShiftSuperscript,
 		letteredAndCamelot
 	} from '$lib/rb/compatible-filter-copy';
-	import { placeFloating } from '$lib/ui/clamp-to-viewport';
+	import { placeFloatingCenteredOnTrigger } from '$lib/ui/clamp-to-viewport';
 
 	let {
 		ownKey,
@@ -68,11 +68,11 @@
 		if (cardW <= 0 || cardH <= 0 || winW <= 0 || winH <= 0) {
 			return null;
 		}
-		const box = placeFloating({
+		const box = placeFloatingCenteredOnTrigger({
 			trigger: {
-				left: anchor.left + anchor.width / 2 - cardW / 2,
+				left: anchor.left,
 				top: anchor.top,
-				width: cardW,
+				width: anchor.width,
 				height: anchor.height
 			},
 			size: { width: cardW, height: cardH },
@@ -106,8 +106,12 @@
 			<div class="khc-cap">{note}</div>
 		{:else if shown !== null}
 			<div class="khc-pair">
-				<span class="khc-letter">{shown.lettered}{#if sup}<sup>{sup}</sup>{/if}</span>
-				<span class="khc-camelot">{shown.camelot}{#if sup}<sup>{sup}</sup>{/if}</span>
+				<span class="khc-letter"
+					>{shown.lettered}{#if sup}<sup>{sup}</sup>{/if}</span
+				>
+				<span class="khc-camelot"
+					>{shown.camelot}{#if sup}<sup>{sup}</sup>{/if}</span
+				>
 			</div>
 			<div class="khc-cap">{shown.quality}</div>
 			{#if shiftLine !== null}

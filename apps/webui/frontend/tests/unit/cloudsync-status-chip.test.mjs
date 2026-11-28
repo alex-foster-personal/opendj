@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 
 import { loadSvelteSsrModule } from './load-svelte-ssr.mjs';
+import { loadTypeScriptModule } from './load-typescript.mjs';
 
 function source(relative) {
 	return readFileSync(fileURLToPath(new URL(`../../src/${relative}`, import.meta.url)), 'utf8');
@@ -182,15 +183,20 @@ test('Sync now and a config save tell the chip to re-read at once', () => {
 	const TAB = source('lib/components/cloudsync/CloudSyncStatusTab.svelte');
 	assert.match(CHIP, /window\.addEventListener\(STATUS_CHANGED_EVENT, onStatusChanged\)/);
 	assert.match(TAB, /window\.dispatchEvent\(new CustomEvent\(STATUS_CHANGED_EVENT\)\)/);
-	assert.equal((TAB.match(/announceStatusChanged\(\);/g) ?? []).length, 3, 'after save, Sync now, and Force sync');
+	assert.equal(
+		(TAB.match(/announceStatusChanged\(\);/g) ?? []).length,
+		4,
+		'after save, Sync now, Force sync, and hash backfill settle'
+	);
 });
 
 test('the chip is rendered immediately beside the account bauble', () => {
 	/** if the chip leaves the app shell or moves away from the bauble then broken */
-	const chipAt = LAYOUT.indexOf('<CloudSyncStatusChip />');
+	// WEBUI-ADMIN-01: the app shell's bar is LibraryTopBar, whose view renders the chip last.
+	const barAt = LAYOUT.indexOf('<LibraryTopBar />');
 	const baubleAt = LAYOUT.indexOf('<UserBauble />');
-	assert.ok(chipAt >= 0, 'the app shell must render the CloudSync status chip');
-	assert.ok(baubleAt > chipAt, 'the CloudSync chip must be beside and before the account bauble');
+	assert.ok(barAt >= 0, 'the app shell must render the Library top bar (with the CloudSync chip)');
+	assert.ok(baubleAt > barAt, 'the CloudSync chip must come before the account bauble');
 	// Match the tag, not one exact attribute list: the top bar passes props to
 	// the bauble (`size`, plus `showLabel` since issue #2357), so requiring the
 	// literal `<UserBauble size={20} />` makes indexOf return -1 and the
@@ -203,4 +209,81 @@ test('the chip is rendered immediately beside the account bauble', () => {
 	const baubleInTopbar = TOPBAR.indexOf('<UserBauble');
 	assert.ok(chipInTopbar >= 0, 'the performance top bar must render the CloudSync status chip');
 	assert.ok(baubleInTopbar > chipInTopbar, 'the chip must sit beside and before the bauble');
+});
+
+// ----------------------------------------------------------- paused (#14908)
+// requirement CLOUDSYNC-14950 (issue #14908): a deferred round is a paused chip naming its reason
+
+let chipView;
+
+before(async () => {
+	chipView = await loadTypeScriptModule('src/lib/components/cloudsync/cloudsync-view.ts');
+});
+
+/** A live, configured status whose last journaled round ended as `lastResult`. */
+function liveStatus(lastResult, extra = {}) {
+	return {
+		enabled: true,
+		configured: true,
+		running: true,
+		heartbeat_at: null,
+		enabled_source: 'file',
+		endpoint_source: 'file',
+		reason: null,
+		signed_in_as: null,
+		last_push_at: null,
+		last_pull_at: null,
+		last_result: lastResult,
+		rows_pending: null,
+		hash_pending: null,
+		quarantined: null,
+		excluded_total: null,
+		endpoint: 'http://box.example-tailnet.ts.net:8686',
+		recent_results: [],
+		update_required: null,
+		...extra
+	};
+}
+
+const GIG_DEFERRED = { status: 'deferred', message: 'deferred: gig_posture' };
+
+test('a round deferred by Gig posture reads paused and names Gig posture, never syncing', () => {
+	/** [if] the last result is deferred: gig_posture [then] chipState is paused and the chip label names Gig posture, [else stop]. */
+	const status = liveStatus(GIG_DEFERRED);
+	assert.equal(chipView.chipState(status), 'paused');
+	const label = chipView.chipFullLabel(status);
+	assert.match(label, /Gig posture/);
+	assert.doesNotMatch(label, /syncing/i);
+	assert.match(chipView.chipTitle(status, null), /paused: Gig posture is on/);
+	const button = renderChipButton({
+		chipState: () => chipView.chipState(status),
+		icon: chipView.chipIcon(status),
+		glyphs: chipView.chipGlyphs(status),
+		fullLabel: label,
+		shortLabel: chipView.chipShortLabel(status)
+	});
+	assert.match(button, /class="[^"]*\bpaused\b/, 'the paused chip carries its own style hook');
+});
+
+test('every chip state is reachable and every per-state switch answers it distinctly', () => {
+	/** [if] a ChipState value is added [then] every switch over it answers it, never a fall-through label, [else stop]. */
+	const sample = {
+		off: { ...liveStatus(null), running: false },
+		syncing: liveStatus(null),
+		paused: liveStatus(GIG_DEFERRED),
+		ok: liveStatus({ status: 'ok', message: 'ok' }),
+		error: liveStatus({ status: 'error', message: 'boom' }),
+		inconclusive: liveStatus({ status: 'inconclusive', message: 'held' }),
+		update_required: liveStatus(null, {
+			update_required: { code: 'SYNC_WIRE_VERSION', local_wire_version: 3, peer_wire_version: 4, action: 'update' }
+		})
+	};
+	assert.deepEqual([...chipView.CHIP_STATES].sort(), Object.keys(sample).sort());
+	const shortLabels = new Set();
+	for (const state of chipView.CHIP_STATES) {
+		assert.equal(chipView.chipState(sample[state]), state, `no status reaches ${state}`);
+		shortLabels.add(chipView.chipShortLabel(sample[state]));
+		assert.ok(chipView.chipIcon(sample[state]), `${state} has no icon`);
+	}
+	assert.equal(shortLabels.size, chipView.CHIP_STATES.length, 'two states share a short label');
 });

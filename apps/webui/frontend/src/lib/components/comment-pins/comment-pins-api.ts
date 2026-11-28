@@ -29,6 +29,17 @@ export interface CommentPinsApiOptions {
 	fetchFn?: typeof fetch;
 }
 
+/** An HTTP refusal from the comment routes; `status` lets callers tell 503 (engine restarting) from 400. */
+export class CommentPinsHttpError extends Error {
+	constructor(
+		readonly status: number,
+		message: string
+	) {
+		super(message);
+		this.name = 'CommentPinsHttpError';
+	}
+}
+
 async function _readJson<T>(response: Response): Promise<T> {
 	if (!response.ok) {
 		let detail = `HTTP ${response.status}`;
@@ -39,7 +50,7 @@ async function _readJson<T>(response: Response): Promise<T> {
 		} catch {
 			// keep generic detail
 		}
-		throw new Error(detail);
+		throw new CommentPinsHttpError(response.status, detail);
 	}
 	return (await response.json()) as T;
 }

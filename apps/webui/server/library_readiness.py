@@ -25,8 +25,16 @@ from pydantic import BaseModel
 from apps.adapters.rekordbox import config as rb_config
 from apps.analysis.record import AnalysisRecord
 from apps.analysis_waveform.local_waveform import local_preview_strip
+from apps.shared.library_completeness_config import read_expect_hq_stems_and_lyric_match
 from apps.shared.platform_paths import AssetResolver
 from apps.shared.state.db import open_ro
+from apps.shared.state.user_values import effective_identity_sql
+from apps.webui.server.library_completeness import (
+    LibraryCompleteness,
+    TrackCompleteness,
+    read_completeness,
+    summarize_completeness,
+)
 from apps.webui.server.rb_vendor_pkg.anlz import preview_strip
 from apps.webui.server.rb_vendor_pkg.own_beatgrid_overlay import _beatgrid_payload
 from apps.webui.server.rb_vendor_pkg.track_rows import bulk_rb_meta
@@ -42,6 +50,7 @@ ReadinessAxis = Literal[
     "waveform",
     "stems",
     "stems_corrupt",
+    "lyric_match",
     "sync",
     "analysis",
     "all",
@@ -64,6 +73,7 @@ class LibraryReadinessItem(BaseModel):
     beatgrid: BeatgridStatus
     waveform_preview: WaveformStatus
     stems: StemsStatus
+    completeness: TrackCompleteness
     has_analysis: bool
     analysis_backend: str | None
     analysis_version: str | None
@@ -98,6 +108,7 @@ class LibraryReadinessOut(BaseModel):
     total_tracks: int
     unreachable: int
     counts: LibraryReadinessCounts
+    completeness: LibraryCompleteness
     items: list[LibraryReadinessItem]
 
 
@@ -442,6 +453,8 @@ def _gaps(
     beatgrid: BeatgridStatus,
     waveform: WaveformStatus,
     stems: StemsStatus,
+    completeness: TrackCompleteness,
+    enabled: bool,
     sync_ok: bool,
     has_analysis: bool,
 ) -> list[str]:
@@ -450,8 +463,11 @@ def _gaps(
         gaps.append("beatgrid")
     if waveform != "ok":
         gaps.append("waveform")
-    if stems != "ready":
+    stems_incomplete = completeness.hq_stems.state == "incomplete" if enabled else stems != "ready"
+    if stems_incomplete:
         gaps.append("stems")
+    if enabled and completeness.lyric_match.state == "incomplete":
+        gaps.append("lyric_match")
     if not sync_ok:
         gaps.append("sync")
     if not has_analysis:
@@ -459,27 +475,28 @@ def _gaps(
     return gaps
 
 
-def _axis_match(item: LibraryReadinessItem, axis: ReadinessAxis) -> bool:
-    if axis == "all":
-        return True
-    if axis == "not_ready":
-        return (
-            item.beatgrid != "ok"
-            or item.waveform_preview != "ok"
-            or item.stems != "ready"
-            or not item.sync_compatible
-        )
-    if axis == "beatgrid":
-        return item.beatgrid != "ok"
-    if axis == "waveform":
-        return item.waveform_preview != "ok"
-    if axis == "stems":
-        return item.stems != "ready"
-    if axis == "stems_corrupt":
-        return item.stems == "corrupt"
-    if axis == "sync":
-        return not item.sync_compatible
-    return not item.has_analysis
+def _is_ready(item: LibraryReadinessItem, enabled: bool) -> bool:
+    """One readiness rule for both full-population counts and the not-ready filter."""
+    return (
+        item.beatgrid == "ok"
+        and item.waveform_preview == "ok"
+        and (item.completeness.complete if enabled else item.stems == "ready")
+        and item.sync_compatible
+    )
+
+
+def _axis_match(item: LibraryReadinessItem, axis: ReadinessAxis, enabled: bool) -> bool:
+    return {
+        "all": True,
+        "not_ready": not _is_ready(item, enabled),
+        "beatgrid": item.beatgrid != "ok",
+        "waveform": item.waveform_preview != "ok",
+        "stems": item.completeness.hq_stems.state == "incomplete" if enabled else item.stems != "ready",
+        "lyric_match": item.completeness.lyric_match.state == "incomplete",
+        "stems_corrupt": item.stems == "corrupt",
+        "sync": not item.sync_compatible,
+        "analysis": not item.has_analysis,
+    }[axis]
 
 
 def _empty_counts() -> LibraryReadinessCounts:
@@ -546,7 +563,7 @@ def _titles_and_total(
         batch = list(present_ids[start : start + chunk])
         placeholders = ",".join("?" * len(batch))
         for sid, title in conn.execute(
-            f"SELECT stable_id, title FROM tracks WHERE stable_id IN ({placeholders})",
+            f"SELECT stable_id, {effective_identity_sql('title')} FROM tracks WHERE stable_id IN ({placeholders})",
             batch,
         ):
             titles[str(sid)] = title
@@ -557,6 +574,8 @@ def query_library_readiness(
     conn_factory: Callable[[], sqlite3.Connection],
     stem_roots: Sequence[Path],
     *,
+    data_dir: Path,
+    state_db: Path,
     limit: int = 200,
     axis: ReadinessAxis = "not_ready",
 ) -> LibraryReadinessOut:
@@ -569,9 +588,11 @@ def query_library_readiness(
     try:
         titles, total_tracks = _titles_and_total(conn, present_ids)
         index = _load_analysis_index(conn)
+        enabled = read_expect_hq_stems_and_lyric_match(conn)
+        completeness = read_completeness(conn, on_disk, data_dir, stems_done, stems_corrupt)
     finally:
         conn.close()
-    rb_meta = bulk_rb_meta(present_ids) if present_ids else {}
+    rb_meta = bulk_rb_meta(present_ids, state_db_path=state_db) if present_ids else {}
     resolver = AssetResolver()
     counts = _empty_counts()
     matched: list[LibraryReadinessItem] = []
@@ -584,12 +605,6 @@ def query_library_readiness(
         sync_ok, sync_reason = _sync_verdict(beatgrid, beats)
         has_analysis = sid in index.has_row
         backend_version = index.version.get(sid)
-        ready = (
-            beatgrid == "ok"
-            and waveform == "ok"
-            and stems == "ready"
-            and sync_ok
-        )
         item = LibraryReadinessItem(
             stable_id=sid,
             title=titles.get(sid),
@@ -597,6 +612,7 @@ def query_library_readiness(
             beatgrid=beatgrid,
             waveform_preview=waveform,
             stems=stems,
+            completeness=completeness[sid],
             has_analysis=has_analysis,
             analysis_backend=backend_version[0] if backend_version else None,
             analysis_version=backend_version[1] if backend_version else None,
@@ -606,12 +622,14 @@ def query_library_readiness(
                 beatgrid=beatgrid,
                 waveform=waveform,
                 stems=stems,
+                completeness=completeness[sid],
+                enabled=enabled,
                 sync_ok=sync_ok,
                 has_analysis=has_analysis,
             ),
         )
-        _bump(counts, item, ready)
-        if _axis_match(item, axis):
+        _bump(counts, item, _is_ready(item, enabled))
+        if _axis_match(item, axis, enabled):
             matched.append(item)
     matched.sort(key=lambda item: item.stable_id)
     return LibraryReadinessOut(
@@ -620,6 +638,7 @@ def query_library_readiness(
         total_tracks=total_tracks,
         unreachable=unreachable,
         counts=counts,
+        completeness=summarize_completeness(completeness, enabled=enabled),
         items=matched[:limit],
     )
 

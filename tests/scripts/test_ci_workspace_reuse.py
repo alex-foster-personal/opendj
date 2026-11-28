@@ -13,8 +13,9 @@ Requirements:
 - ✔︎ A reused .venv is recreated when its interpreter is not the one a fresh
   job would build, and kept otherwise.
 - ✔︎ A reused .venv is installed exactly, so it holds what a fresh fill would.
-- ✔︎ Every self-hosted checkout fetches full history (`fetch-depth: 0`), so no
-  job leaves a shallow graft in a workspace the next job reuses.
+- ✔︎ Every self-hosted checkout fetches full history (`fetch-depth: 0`, or the
+  narrow full-depth step in NARROW_CHECKOUT_JOBS), so no job leaves a shallow
+  graft in a workspace the next job reuses.
 - ✔︎ Every tree the clean step keeps is gitignored at any depth, so a tool
   that honors .gitignore never scans another branch's leftover build.
 
@@ -44,7 +45,7 @@ Acceptance tests:
   [then] this fails [⛔️ a depth-1 fetch writes .git/shallow, and the next
   full-history job on that runner pays an `--unshallow` re-download: measured
   6.8 GB of the 11.2 GB of pack writes on nucbox in 48 h; see the
-  uniform-checkout-depth ADR in (private path)/].
+  uniform-checkout-depth ADR in private-path-redacted/].
 - [if] the selector stops finding the history-dependent jobs (ci.yml test,
   fast, contracts, quality; adr-check) [then] this fails [⛔️ the depth rule
   would pass vacuously for the jobs whose results depend on history].
@@ -84,9 +85,15 @@ FULL_HISTORY = 0
 # hotspot report, and the origin/main ancestry guard. A positive control for
 # the depth rule's selector.
 HISTORY_DEPENDENT = {
-    ("ci.yml", "test"), ("ci.yml", "fast"), ("ci.yml", "contracts"),
+    ("ci.yml", "fast"), ("ci.yml", "contracts"),
     ("ci.yml", "quality"), ("pr-body-gates.yml", "adr"),
 }
+#: History-dependent jobs that check out with a narrow, full-depth fetch step instead of
+#: actions/checkout (main, the run's commit and the provenance branches only). That step
+#: never leaves a shallow, filtered or sparse tree; tests/scripts/test_ci_fast_lane_checkout.py
+#: runs its body against a real reused repository.
+NARROW_CHECKOUT_STEP = "Check out the run's commit with main's history"
+NARROW_CHECKOUT_JOBS = {("ci.yml", "test"), ("runner-canary.yml", "pytest")}
 PYTHON = "3.11"
 LOCK_SYNC_RE = re.compile(rf"^\s*scripts/ci_venv\.sh {re.escape(PYTHON)} --lock (\S+)\s*$", re.M)
 
@@ -233,6 +240,20 @@ def test_depth_selector_covers_the_history_dependent_jobs() -> None:
     assert not missing, f"history-dependent jobs fell out of the self-hosted selector: {missing}"
 
 
+def test_narrow_checkout_jobs_carry_the_narrow_step_and_no_actions_checkout() -> None:
+    """A job that leaves the actions/checkout selector must still check out through the
+    one step whose reuse safety is proven, never through an untested fetch."""
+    for workflow, job in sorted(NARROW_CHECKOUT_JOBS):
+        steps = yaml.safe_load((WORKFLOW_DIR / workflow).read_text(encoding="utf-8"))["jobs"][job]["steps"]
+        names = [s.get("name") for s in steps]
+        assert names.count(NARROW_CHECKOUT_STEP) == 1, f"{workflow}:{job} lost the narrow checkout step"
+        assert not any(str(s.get("uses", "")).startswith(CHECKOUT_PREFIX) for s in steps), (
+            f"{workflow}:{job} checks out twice"
+        )
+        after = steps[names.index(NARROW_CHECKOUT_STEP) + 1].get("run")
+        assert after == CLEAN_STEP_RUN, f"{workflow}:{job} step after checkout must run {CLEAN_STEP_RUN}"
+
+
 @pytest.mark.parametrize("workflow,job", [(w, j) for w, j, _ in _checkout_jobs()])
 def test_checkout_fetches_full_history_so_no_shallow_graft_is_left(workflow: str, job: str) -> None:
     """One depth for every job that shares a persistent workspace.
@@ -343,6 +364,33 @@ def test_clean_script_removes_debris_and_keeps_dependency_trees(tmp_path: Path) 
     assert not kept_missing, f"clean removed dependency trees it must keep: {kept_missing}"
     assert not debris_left, f"clean left build debris behind: {debris_left}"
     assert (repo / "tracked.txt").exists(), "clean must never touch tracked files"
+
+
+@needs_posix_shell
+def test_clean_script_removes_stale_submodule_metadata_when_head_has_no_gitmodules(
+    tmp_path: Path,
+) -> None:
+    """[if] HEAD has no .gitmodules but the workspace still has submodule metadata [then] clean strips it."""
+    repo = tmp_path / "ws"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _touch(repo, "tracked.txt")
+    _git(repo, "add", ".")
+    _git(repo, "-c", "user.email=ci@example.invalid", "-c", "user.name=ci", "commit", "-qm", "init")
+    (repo / ".gitmodules").write_text(
+        '[submodule "vendor/foo"]\n\tpath = vendor/foo\n\turl = https://example.invalid/foo.git\n',
+        encoding="utf-8",
+    )
+    (repo / ".git" / "modules" / "vendor").mkdir(parents=True)
+
+    result = subprocess.run(
+        [str(BASH), str(CLEAN_SCRIPT)], cwd=repo, capture_output=True, text=True, check=False
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not (repo / ".gitmodules").exists()
+    assert not (repo / ".git" / "modules").exists()
+    assert "stale" in result.stdout
 
 
 @needs_posix_shell

@@ -1,6 +1,6 @@
 """Playlist thumbnails: one square image per playlist (ARTTHUMB-8728..8728c).
 
-Composition rules, mimicked from Spotify ((private path)):
+Composition rules, mimicked from Spotify (private-path-redacted):
 
 - four or more distinct covers: a 2x2 mosaic of the first four DISTINCT covers
   in playlist order;

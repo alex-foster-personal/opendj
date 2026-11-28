@@ -32,7 +32,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -40,6 +39,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from scripts.ci_path_resolve import require_on_path
 
 #: Base branches a pull request's E2E runs for: main, and the batching branch whose
 #: feature PRs land on main as one PR.
@@ -254,12 +255,20 @@ def publish_payload(inputs: PublishInputs) -> dict[str, Any] | None:
         return None
     if not inputs.head_sha:
         raise AdmissionError("a pull request's CI run named no head sha to publish the verdict on")
+    if inputs.scope_result == "cancelled":
+        # A superseded workflow_run can finish with scope cancelled; publishing here would
+        # overwrite the head with a false failure while a newer run owns the verdict.
+        return None
     if inputs.scope_result == "skipped" and inputs.run_conclusion and inputs.run_conclusion != "success":
         # e2e.yml's scope job carries `if: workflow_run.conclusion == 'success'`: a CI run
         # that ended cancelled or red schedules no E2E job at all (two thirds of the
         # workflow_run runs on Mon 9 Nov 2026 were these). The head still gets its check.
         conclusion, title = "skipped", "E2E did not run at this head"
         summary = f"CI concluded {inputs.run_conclusion}; e2e.yml admits only a green ci gate: {inputs.run_url}"
+    elif inputs.scope_result == "cancelled":
+        # Superseded by a newer workflow_run for the same pull request branch (e2e.yml
+        # cancel-in-progress). The surviving run publishes the head's verdict.
+        return None
     elif inputs.scope_result != "success":
         conclusion, title = "failure", f"e2e scope job {inputs.scope_result}: nothing was admitted"
         summary = f"The scope job did not resolve this run; see {inputs.run_url}."
@@ -299,10 +308,7 @@ def _required(env: Mapping[str, str], name: str) -> str:
 
 
 def _gh_path() -> str:
-    gh = shutil.which("gh")
-    if gh is None:
-        raise AdmissionError("gh is not on PATH; the runner image must provide it")
-    return gh
+    return require_on_path("gh", AdmissionError, "gh is not on PATH; the runner image must provide it")
 
 
 def gh_api(path: str, method: str = "GET", body: dict[str, Any] | None = None) -> Any:

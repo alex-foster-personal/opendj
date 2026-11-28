@@ -25,13 +25,13 @@ Requirements
 
 Usage:
   uv run --with modal python scripts/modal_asr_spike.py transcribe \
-      --audio-dir (private path) \
+      --audio-dir private-path-redacted \
       --audio-template "{name}-vocals.mp3,{name}-vocals.flac" \
-      --out-dir (private path)
+      --out-dir private-path-redacted
   uv run --with modal python scripts/modal_asr_spike.py transcribe-files \
-      --jobs (private path) \
+      --jobs private-path-redacted \
       --stem-key stem_audio_template \
-      --out-dir (private path)
+      --out-dir private-path-redacted
 
 -Claude
 """
@@ -55,7 +55,7 @@ DATASET_DIR: Path = REPO_ROOT / "data" / "datasets" / "jamendolyrics"
 
 GPU_KIND: str = "T4"
 TASK_TIMEOUT_S: int = 900
-# R6 wall target ((private path) section 12): ~100
+# R6 wall target (private-path-redacted section 12): ~100
 # stem-ready tracks in <= 5 min end-to-end, so the starmap fan-out below must
 # be allowed enough containers that ASR is never a serial job loop.
 MAX_CONTAINERS: int = 20

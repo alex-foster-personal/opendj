@@ -170,3 +170,57 @@ test('an unreadable offload state never blocks a deck load', async () => {
 	}
 	assert.match(warnings.join('\n'), /state of f+ unreadable, loading without a restore/);
 });
+
+// requirement CLOUDSYNC-14960 (issue #14909): no offload request leaves the page while R2 is not set up
+/** Only the offload routes: a toast may read /api/v1/settings on its own. */
+const offloadCalls = (calls) => calls.filter((call) => call.includes(' /api/v1/offload/'));
+
+test('offload and restore send nothing to /offload when the engine says offload is not set up', async () => {
+	/** [if] offload is not configured [then] an offload or restore click reaches no /offload write route, [else stop]. */
+	const ops = await loadTypeScriptModule('src/lib/offload/offload-ops.svelte.ts', {
+		viteApiBase: BASE
+	});
+	await withEngine(
+		async (_request, url) => {
+			if (url.pathname === '/api/v1/offload/config')
+				return json({ configured: false, missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID'] });
+			return json(operation(), 202);
+		},
+		async (calls) => {
+			assert.equal(await ops.offloadOps.offloadTracks([SID]), null);
+			assert.equal(await ops.offloadOps.restoreTracks([SID], 'temporary'), null);
+			assert.equal(await ops.offloadOps.restorePlaylist('pl-1', 'permanent'), null);
+			assert.deepEqual(
+				offloadCalls(calls),
+				['GET /api/v1/offload/config'],
+				'a click still reached /offload'
+			);
+			assert.equal(ops.offloadOps.notSetUp, true);
+		}
+	);
+});
+
+test('a configured engine still gets the offload request after one config read', async () => {
+	/** [if] offload is configured [then] the click posts to /offload as before, after a single config read, [else stop]. */
+	const ops = await loadTypeScriptModule('src/lib/offload/offload-ops.svelte.ts', {
+		viteApiBase: BASE
+	});
+	await withEngine(
+		async (_request, url) => {
+			if (url.pathname === '/api/v1/offload/config') return json({ configured: true, missing: [] });
+			if (url.pathname === '/api/v1/offload/tracks')
+				return json(operation({ kind: 'offload' }), 202);
+			return json({ detail: 'unexpected' }, 500);
+		},
+		async (calls) => {
+			await ops.offloadOps.offloadTracks([SID]);
+			await ops.offloadOps.offloadTracks([SID]);
+			assert.deepEqual(offloadCalls(calls), [
+				'GET /api/v1/offload/config',
+				'POST /api/v1/offload/tracks',
+				'POST /api/v1/offload/tracks'
+			]);
+			assert.equal(ops.offloadOps.notSetUp, false);
+		}
+	);
+});

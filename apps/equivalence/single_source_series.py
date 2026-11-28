@@ -14,7 +14,7 @@ from typing import Any
 from apps.equivalence.sources import MikEnergySegment
 
 # Our storage base for every time series is milliseconds
-# ((private path)).
+# (private-path-redacted).
 #
 # NOTE ON A TEST THAT LOOKED GOOD AND WAS VACUOUS: an earlier version asserted
 # that the rounding residual |x*1000 - round(x*1000)| stayed under 0.5 ms. It

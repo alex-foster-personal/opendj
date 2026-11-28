@@ -16,8 +16,12 @@
 		unregisterKnob,
 		type SelectionDragStart
 	} from '$lib/rb/knob-control.svelte';
-	import { createDragTracker, trackDragMove, type DragTracker } from '$lib/rb/drag-sensitivity.svelte';
-	import { FADER_THUMB_H, faderValueFromPress } from '$lib/rb/fader-press-geometry';
+	import {
+		createDragTracker,
+		trackDragMove,
+		type DragTracker
+	} from '$lib/rb/drag-sensitivity.svelte';
+	import { FADER_THUMB_H, faderTravelPx, faderValueFromPress } from '$lib/rb/fader-press-geometry';
 
 	interface Props {
 		controlId: string;
@@ -28,7 +32,9 @@
 
 	let { controlId, label, value, onchange }: Props = $props();
 
-	const TRACK_PX = 96;
+	/** Full control height; travel for thumb and drag is track minus thumb (VFader trackH). */
+	const TRACK_H = 96 + FADER_THUMB_H;
+	const TRAVEL_PX = faderTravelPx(TRACK_H, FADER_THUMB_H);
 	let tracker: DragTracker | null = null;
 	let group: SelectionDragStart | null = null;
 	let virtual = 0;
@@ -61,7 +67,7 @@
 
 	function handlePointerMove(e: PointerEvent): void {
 		if (tracker === null) return;
-		const delta = trackDragMove(tracker, e.clientX, e.clientY).dy / TRACK_PX;
+		const delta = trackDragMove(tracker, e.clientX, e.clientY).dy / TRAVEL_PX;
 		if (group !== null) {
 			stepSelectionDrag(group, delta, e.altKey);
 			return;
@@ -89,7 +95,7 @@
 	aria-valuenow={value}
 	data-knob-id={controlId}
 	data-testid={`drag-test-${controlId}`}
-	style={`height: ${TRACK_PX + FADER_THUMB_H}px;`}
+	style={`height: ${TRACK_H}px;`}
 	onpointerdown={handlePointerDown}
 	onpointermove={handlePointerMove}
 	onpointerup={handlePointerUp}
@@ -98,7 +104,7 @@
 	onpointerleave={() => setKnobHovered(null)}
 >
 	<div class="dtf-track"></div>
-	<div class="dtf-thumb" style={`top: ${(1 - value) * TRACK_PX}px;`}></div>
+	<div class="dtf-thumb" style={`top: ${(1 - value) * TRAVEL_PX}px;`}></div>
 </div>
 
 <style>

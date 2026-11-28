@@ -12,6 +12,9 @@ re-exported below. One home means one fix.
 
 On Windows a recorded worker has no console group of its own, so its reap has
 no polite rung: the seam forces it from the start and says so in the outcome.
+Live cancellation may pin the root while the runner still owns its spawn
+handle; boot recovery has no handle and therefore keeps dead-root children
+unattributable.
 
 A pgid recorded in the jobs db outlives the engine that wrote it. After a
 crash the OS is free to hand that number to an unrelated process, so a blind
@@ -95,13 +98,15 @@ class WorkerIdentity:
         return cls(pgid=pid, argv=tuple(argv), started_at=started_at)
 
 
-def _tree_root(identity: WorkerIdentity) -> TreeRoot:
-    return root_for_group_leader(identity.pgid, identity.started_at)
+def _tree_root(identity: WorkerIdentity, *, pinned: bool = False) -> TreeRoot:
+    return root_for_group_leader(identity.pgid, identity.started_at, pinned=pinned)
 
 
-def worker_tree_has_live_member(identity: WorkerIdentity) -> bool:
+def worker_tree_has_live_member(
+    identity: WorkerIdentity, *, pinned: bool = False
+) -> bool:
     """Is anything of the recorded worker's tree still RUNNING, on this OS?"""
-    return bool(live_tree_members(_tree_root(identity)))
+    return bool(live_tree_members(_tree_root(identity, pinned=pinned)))
 
 
 @dataclass(frozen=True)
@@ -153,7 +158,11 @@ def _readable_leader_verdict(
             "recorded spawn; the pid was recycled",
             alive=True,
         )
-    if cmdline != identity.argv and not _renamed_worker_matches(identity, cmdline):
+    if (
+        cmdline != identity.argv
+        and not _renamed_worker_matches(identity, cmdline)
+        and not _niced_worker_matches(identity, cmdline)
+    ):
         return _LeaderVerdict(
             f"pid {identity.pgid} argv {list(cmdline)!r} does not match the "
             f"recorded {list(identity.argv)!r}",
@@ -188,7 +197,40 @@ def _renamed_worker_matches(
     expected = process_command(
         "worker", invocation_argv=identity.argv
     )
-    return cmdline == (expected,)
+    return _serialized_process_command_matches(cmdline, expected)
+
+
+def _niced_worker_matches(
+    identity: WorkerIdentity, cmdline: tuple[str, ...]
+) -> bool:
+    """Accept the exact post-``exec`` argv for the local POSIX priority wrapper.
+
+    ``nice`` replaces itself with the target command, so the short pre-exec
+    interval exposes the recorded wrapper while the worker later exposes only
+    the target argv (or its exact identity title). This recognizes only the
+    wrapper emitted by ``apps.stems.job.compute_argv``; it does not normalize
+    arbitrary launchers or argument suffixes.
+    """
+    if os.name != "posix":
+        return False
+    prefix = ("nice", "-n", "10")
+    if len(identity.argv) <= len(prefix) or identity.argv[: len(prefix)] != prefix:
+        return False
+    target = identity.argv[len(prefix) :]
+    if cmdline == target:
+        return True
+    from apps.shared.process_identity import process_command
+
+    return _serialized_process_command_matches(
+        cmdline, process_command("worker", invocation_argv=target)
+    )
+
+
+def _serialized_process_command_matches(
+    cmdline: tuple[str, ...], expected: str
+) -> bool:
+    """Match a setproctitle command as returned by psutil or a test double."""
+    return cmdline == (expected,) or " ".join(cmdline) == expected
 
 
 def identity_mismatch(identity: WorkerIdentity) -> str | None:
@@ -204,7 +246,9 @@ class _GroupVerdict:
     cleared: bool
 
 
-def _inspect_survivors(identity: WorkerIdentity) -> _GroupVerdict:
+def _inspect_survivors(
+    identity: WorkerIdentity, *, pinned: bool = False
+) -> _GroupVerdict:
     """Gate a leaderless-but-live group on evidence from ANY survivor.
 
     The leader's three-way gate cannot be reproduced member for member: a
@@ -219,7 +263,7 @@ def _inspect_survivors(identity: WorkerIdentity) -> _GroupVerdict:
     group that cannot be enumerated at all is therefore refused as unreaped
     rather than killed on faith -- never silently either way.
     """
-    survivors = live_tree_members(_tree_root(identity))
+    survivors = live_tree_members(_tree_root(identity, pinned=pinned))
     floor = identity.started_at - CREATE_TIME_TOLERANCE_S
     ours: list[int] = []
     foreign: list[int] = []
@@ -257,7 +301,11 @@ def _inspect_survivors(identity: WorkerIdentity) -> _GroupVerdict:
 
 
 def terminate_group(
-    pgid: int, *, started_at: float, grace_s: float = WORKER_TERMINATE_GRACE_S
+    pgid: int,
+    *,
+    started_at: float,
+    grace_s: float = WORKER_TERMINATE_GRACE_S,
+    pinned: bool = False,
 ) -> str:
     """Polite -> forced -> confirm gone, all inside ONE ``grace_s``.
 
@@ -270,7 +318,9 @@ def terminate_group(
     Raises WorkerCleanupError when any of the tree survives the forced rung,
     because an unverifiable kill is worse than a loud one.
     """
-    return stop_tree(root_for_group_leader(pgid, started_at), grace_s=grace_s).sentence
+    return stop_tree(
+        root_for_group_leader(pgid, started_at, pinned=pinned), grace_s=grace_s
+    ).sentence
 
 
 @dataclass(frozen=True)
@@ -288,8 +338,12 @@ class ReapResult:
     group_cleared: bool
 
 
-def reap_group(identity: WorkerIdentity) -> ReapResult:
+def reap_group(identity: WorkerIdentity, *, pinned: bool = False) -> ReapResult:
     """Verify then kill, reporting whether the group is provably clear.
+
+    ``pinned`` is a transient assertion from a caller that still owns the
+    worker's live spawn handle. Boot recovery omits it because a persisted row
+    has no handle to prove that a dead root pid was not reused.
 
     Three routes to a kill decision, in descending order of proof:
 
@@ -309,23 +363,26 @@ def reap_group(identity: WorkerIdentity) -> ReapResult:
         return ReapResult(f"reap skipped: {unusable}", group_cleared=True)
     leader = _inspect_leader(identity)
     if leader.mismatch is None:
-        return _apply_ladder(identity, "leader identity verified")
+        return _apply_ladder(identity, "leader identity verified", pinned=pinned)
     if leader.alive:
         # A live pid that is NOT ours owns this pgid, and so does its tree.
         return ReapResult(f"reap skipped: {leader.mismatch}", group_cleared=True)
-    unproven = [proc.pid for proc in unattributable_orphans(_tree_root(identity))]
+    unproven = [
+        proc.pid
+        for proc in unattributable_orphans(_tree_root(identity, pinned=pinned))
+    ]
     if unproven:
-        # Windows: nothing pins a dead recorded leader's pid, so a process naming
-        # it may be the child of a stranger that reused it. Kept, named, retried.
+        # Windows recovery has no live spawn handle to pin a dead root, so a
+        # process naming it may be a stranger's child. Keep, name, and retry it.
         return ReapResult(
             f"reap skipped: {leader.mismatch}; process(es) {unproven} name it as "
             "parent but are unattributable (its pid may have been reused), so they "
             "were left UNREAPED",
             group_cleared=False,
         )
-    if not worker_tree_has_live_member(identity):
+    if not worker_tree_has_live_member(identity, pinned=pinned):
         return ReapResult(f"reap skipped: {leader.mismatch}", group_cleared=True)
-    verdict = _inspect_survivors(identity)
+    verdict = _inspect_survivors(identity, pinned=pinned)
     if verdict.refusal is not None:
         return ReapResult(
             f"reap skipped: {leader.mismatch}, and the group is still live but "
@@ -336,6 +393,7 @@ def reap_group(identity: WorkerIdentity) -> ReapResult:
         identity,
         f"{leader.mismatch}, but the group outlived it and a survivor is "
         "consistent with the recorded spawn",
+        pinned=pinned,
     )
 
 
@@ -354,20 +412,24 @@ def _unusable_pgid(pgid: int) -> str | None:
     return None
 
 
-def _apply_ladder(identity: WorkerIdentity, why: str) -> ReapResult:
+def _apply_ladder(
+    identity: WorkerIdentity, why: str, *, pinned: bool = False
+) -> ReapResult:
     try:
-        outcome = terminate_group(identity.pgid, started_at=identity.started_at)
+        outcome = terminate_group(
+            identity.pgid, started_at=identity.started_at, pinned=pinned
+        )
     except WorkerCleanupError as exc:
         return ReapResult(f"reap FAILED ({why}): {exc}", group_cleared=False)
     return ReapResult(
         f"reap: {outcome} ({why})",
-        group_cleared=not worker_tree_has_live_member(identity),
+        group_cleared=not worker_tree_has_live_member(identity, pinned=pinned),
     )
 
 
-def reap(identity: WorkerIdentity) -> str:
+def reap(identity: WorkerIdentity, *, pinned: bool = False) -> str:
     """Verify then kill. Returns a sentence for the jobs row's error column."""
-    return reap_group(identity).outcome
+    return reap_group(identity, pinned=pinned).outcome
 
 
 __all__ = [

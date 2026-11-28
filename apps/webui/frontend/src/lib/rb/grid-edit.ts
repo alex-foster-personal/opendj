@@ -252,6 +252,29 @@ export function gridEditUnavailableReason(
 	return null;
 }
 
+/** Issue #10118: why a tapped BPM cannot become the grid BPM on a grid with
+ * more than one tempo (a BPM override needs a fixed-tempo grid). */
+export const GRID_VARIABLE_TEMPO_REASON =
+	'the grid carries more than one tempo (GRID_VARIABLE_TEMPO) - a BPM override needs a fixed-tempo grid';
+
+function _gridHasVariableTempo(anlz: AnlzData): boolean {
+	if ((anlz.tempo_changes?.length ?? 0) > 0) return true;
+	if ((anlz.beatgrid.edit?.anchors?.length ?? 0) > 0) return true;
+	const tempos = new Set(anlz.beatgrid.beats.map((beat) => Math.round(beat.bpm * 100)));
+	return tempos.size > 1;
+}
+
+/** Why the tapped BPM cannot be written as this deck's grid BPM, or null when it can. */
+export function gridBpmWriteUnavailableReason(
+	stableId: string | null,
+	anlz: AnlzData | null,
+	isStickTrack: boolean
+): string | null {
+	const unavailable = gridEditUnavailableReason(stableId, anlz, isStickTrack);
+	if (unavailable !== null || anlz === null) return unavailable;
+	return _gridHasVariableTempo(anlz) ? GRID_VARIABLE_TEMPO_REASON : null;
+}
+
 /** The edit in force on `anlz`'s grid; absent means none. */
 export function currentGridEdit(anlz: AnlzData | null): AnlzBeatgridEdit | null {
 	return anlz?.beatgrid.edit ?? null;

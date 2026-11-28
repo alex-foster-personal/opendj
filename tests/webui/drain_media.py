@@ -31,8 +31,11 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
+
 from apps.engine_core.setup import importer
 from apps.engine_core.setup.detect import STATE_DB_NAME
+from apps.shared import paths
 
 REPO: Path = Path(__file__).resolve().parents[2]
 #: 16 s of a synthesized 124 BPM drum loop, AAC in MP4. The same fixture
@@ -105,7 +108,11 @@ def import_tracks(data_dir: Path, names: Sequence[str], *, long_names: Sequence[
     music = data_dir / "music"
     copies = {hydrate(music, name).resolve(): name for name in names}
     copies |= {hydrate_long(music, name).resolve(): name for name in long_names}
-    outcome = importer.run_folder_import(data_dir, emit=lambda *_: None, roots=[music])
+    # The import records hash duplicates in the dedup DB; keep it inside data_dir so
+    # parallel workers never share (and lock) the repo's private-path-redacted.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(paths, "DEDUP_FALLBACK_DB", data_dir / "dedup.sqlite")
+        outcome = importer.run_folder_import(data_dir, emit=lambda *_: None, roots=[music])
     assert outcome.tracks_written == len(copies), outcome
     conn = sqlite3.connect(f"file:{state_db(data_dir)}?mode=ro", uri=True)
     try:

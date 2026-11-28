@@ -15,6 +15,10 @@ An eject whose diskutil did not answer in time may still unmount the disk
 later, after the request has returned. So it keeps every volume held for a
 settle window past its own end, and a write in that window is refused rather
 than started on a disk that may vanish under it (Codex P1 4352472811).
+
+The agentic stick check (#11168) holds ``volume_operation`` while it reads, as
+plan and readback do, so it is refused while an export or eject holds the
+stick; :func:`fix_allowed` is the one definition the fix control is gated on.
 """
 
 from __future__ import annotations
@@ -64,6 +68,11 @@ def volume_busy(root: str | Path) -> bool:
         if key in _WRITING:
             return True
     return False
+
+
+def fix_allowed(root: str | Path) -> bool:
+    """False while any export write or eject holds this volume; the agent fix stays disabled then."""
+    return not volume_busy(root)
 
 
 def hold_unsettled_eject(root: str | Path, seconds: float) -> None:

@@ -20,7 +20,7 @@ const source = await readFile(
 test('performance unmount tears the engine down only after the mirror has closed', () => {
 	assert.match(
 		source,
-		/if \(disposeOnUnmount\)\s+void mirrorClosed\.finally\(\(\) => \{\s+if \(currentPerformanceMount\(\) === mountGeneration\) void beginTeardown\(\);\s+\}\);/
+		/if \(disposeOnUnmount\)\s+leaveGig\([\s\S]*?\(\) => \{\s+void mirrorClosed\.finally\(\(\) => \{\s+if \(currentPerformanceMount\(\) === mountGeneration\) void beginTeardown\(\);\s+\}\);\s+\},\s+libraryGraceMs\s+\)(?:,\s+undefined,\s+exitKeepPlaying)?\s+\);/
 	);
 	assert.doesNotMatch(source, /if \(disposeOnUnmount\) void beginTeardown\(\);/);
 });
@@ -37,4 +37,9 @@ test('the mount claim is taken synchronously in onMount, before the hydration aw
 	const hydrate = source.indexOf('void hydratePerformanceFeedback()');
 	assert.ok(claim > 0, 'the mount claim is missing');
 	assert.ok(hydrate > claim, 'the mount claim must precede the hydration await');
+});
+
+test('page unmount retires auto-REC synchronously before deferred IPC cleanup', () => {
+	assert.match(source, /import \{ retireSetAutoRecSession \} from '\$lib\/sets\/auto-rec';/);
+	assert.match(source, /return \(\) => \{\s+unmounted = true;\s+retireSetAutoRecSession\(\);/);
 });

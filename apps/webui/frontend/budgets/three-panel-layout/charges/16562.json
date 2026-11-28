@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 1757,
+  "measured_with_pr": 2384,
+  "sha": "1473d1d05b",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16562 (PERFMODE-16562) names the track Gig handed over in the Library preview bar: the label helper and the carried-track state. Measured +627 B gzip on three-panel-layout over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

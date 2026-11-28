@@ -125,7 +125,7 @@ def test_genuine_failure_cancels(
     rc = ci_fast_cancel.main(["--log", str(log), "--run-id", "777", "--main-red-json", str(baseline)])
     assert rc == 0
     assert gh_calls == [
-        ["api", "--method", "POST", "repos/private_owner/music-dj-tools/actions/runs/777/cancel"]
+        ["api", "--method", "POST", "repos/maintainer/music-dj-tools/actions/runs/777/cancel"]
     ]
     audit = audit_log.read_text(encoding="utf-8")
     assert "run_id=777" in audit

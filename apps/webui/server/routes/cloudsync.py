@@ -1,8 +1,8 @@
 """CloudSync config surface: fleet machines, per-machine asset policy,
 playlist pins, and a per-machine hydration overview.
 
-Contract: ``(private path)`` section D5, ``(private path)``
-(policy semantics), schema ``(private path)`` (migration v6 --
+Contract: ``private-path-redacted`` section D5, ``private-path-redacted``
+(policy semantics), schema ``private-path-redacted`` (migration v6 --
 ``machines``, ``sync_policies``, ``playlist_pins``, ``sync_state`` tables in
 ``apps/shared/state/schema.py``). Self-contained router: it does not use the
 ``StateBackend`` abstraction (CAT-05 hotspot) -- these tables are new and not
@@ -119,7 +119,7 @@ SyncMode = Literal["pinned", "cached", "stream", "excluded"]
 
 
 def _db_path(request: Request) -> Path:
-    return Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    return Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
 
 
 def _data_dir(conn: sqlite3.Connection) -> Path:

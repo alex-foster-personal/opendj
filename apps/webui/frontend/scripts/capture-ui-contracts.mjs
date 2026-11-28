@@ -1,6 +1,6 @@
 /**
  * Capture one zoomed-in image per Storybook story of a component, as the
- * evidence for a state inventory ((private path)).
+ * evidence for a state inventory (private-path-redacted).
  *
  *   pnpm build-storybook
  *   node scripts/capture-ui-contracts.mjs \

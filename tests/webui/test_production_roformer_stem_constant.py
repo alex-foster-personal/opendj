@@ -97,8 +97,8 @@ def test_shim_reexports_production_constant_only() -> None:
 
 @pytest.mark.requirement("STEMS-12730")
 def test_production_constant_comment_names_production_not_spike_only() -> None:
-    """[if] artifacts still call the tree only a spike [then] fail, [else stop]."""
-    source = (Path(__file__).resolve().parents[2] / "apps/stems/artifacts.py").read_text(encoding="utf-8")
+    """[if] artifacts_models still call the tree only a spike [then] fail, [else stop]."""
+    source = (_APPS / "stems/artifacts_models.py").read_text(encoding="utf-8")
     marker = "PRODUCTION_ROFORMER_STEMS_DIR"
     start = source.index(marker)
     snippet = source[start : start + 500]

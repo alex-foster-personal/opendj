@@ -8,6 +8,10 @@ reaching into ``native_tools``.
 
 from __future__ import annotations
 
-from apps.shared.macos_sysctl import SYSCTL, sysctl_n, try_sysctl_n
+from apps.shared import macos_sysctl as _macos_sysctl
 
-__all__ = ["SYSCTL", "sysctl_n", "try_sysctl_n"]
+SYSCTL = _macos_sysctl.SYSCTL
+sysctl_n = _macos_sysctl.sysctl_n
+try_sysctl_n = _macos_sysctl.try_sysctl_n
+
+__all__ = list(_macos_sysctl.__all__)

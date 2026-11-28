@@ -276,6 +276,12 @@ test('control: without re-seating the anchor the pane range would only span two 
 test('TrackTable routes row keydown through the keyboard helper', async () => {
 	const src = await readFile(TABLE, 'utf8');
 	assert.match(src, /from '\.\/track-table-keyboard'/);
+	assert.match(src, /from '\$lib\/keyboard\/text-entry-target'/);
+	assert.match(
+		src,
+		/if \(event\.defaultPrevented \|\| event\.target !== event\.currentTarget\) return;/
+	);
+	assert.match(src, /if \(isTextEntryTarget\(event\.target\)\) return;/);
 	assert.match(src, /const action = trackTableKeyAction\(event\);/);
 	assert.match(src, /_keyboardMove\(action\.nav, action\.extend, event\)/);
 	assert.match(src, /onkeydown=\{\(e\) => onTrackKeydown\(e, row\)\}/);

@@ -1,6 +1,6 @@
-"""The local stem publisher refuses a stem-set that breaks STEM-8231 (#9664).
+"""Publication enforces byte-derived source ceilings (#11441).
 
-[if] a staged set breaks STEM-8231 [then] publish raises StemQualityError and leaves no bundle, [else stop].
+[if] staged parts exceed the source [then] publication refuses them, [else stop].
 
 Both publishers (the app's ``bundle_publish.publish_stems_local`` and the
 farm's ``_publish_stems_local``) measure every staged part from its bytes just
@@ -80,9 +80,7 @@ def test_flac_parts_for_an_mp3_source_are_refused_and_leave_no_bundle(publish: A
 
 
 @pytest.mark.parametrize("codec", ["flac", "wav"])
-def test_lossless_parts_publish_only_when_asked_for_by_name(publish: Any, tmp_path: Path, codec: str) -> None:
-    import json
-
+def test_explicit_lossless_parts_are_also_refused(publish: Any, tmp_path: Path, codec: str) -> None:
     source = mp3_source(tmp_path / "music" / "a.mp3", kbps=320)
     result = publish_result(lossless_parts(codec, seed=1), codec)
     refused = tmp_path / "refused"
@@ -90,10 +88,9 @@ def test_lossless_parts_publish_only_when_asked_for_by_name(publish: Any, tmp_pa
         publish(SID, source, result, PRESET, refused, requested_codec="by-source")
     assert not _bundle(refused).exists()
 
-    publish(SID, source, result, PRESET, tmp_path / "asked", requested_codec=codec)
-    bundle = _bundle(tmp_path / "asked")
-    assert sorted(p.name for p in bundle.glob(f"*.{codec}")) == sorted(f"{p}.{codec}" for p in PARTS)
-    assert json.loads((bundle / "manifest.json").read_text())["codec"] == codec
+    with pytest.raises(StemQualityError):
+        publish(SID, source, result, PRESET, tmp_path / "asked", requested_codec=codec)
+    assert not _bundle(tmp_path / "asked").exists()
 
 
 def test_a_compliant_mp3_set_still_publishes(publish: Any, tmp_path: Path) -> None:
@@ -108,31 +105,31 @@ def test_a_compliant_mp3_set_still_publishes(publish: Any, tmp_path: Path) -> No
     assert load_stem_bundle(SID, stems_dir=data / "state" / "stems").media_type == "audio/mpeg"
 
 
-def test_a_floor_forced_overage_still_publishes(publish: Any, tmp_path: Path) -> None:
+def test_legacy_encoder_floor_cannot_override_source_ceiling(publish: Any, tmp_path: Path) -> None:
     source = mp3_source(tmp_path / "music" / "a.mp3", kbps=128)
     parts = compliant_mp3_parts(source, seed=1, tmp=tmp_path / "parts")
     ratio = stem_set_size_ratio(source_bytes=source.stat().st_size, part_sizes={p: len(b) for p, b in parts.items()})
     assert ratio > 1.0, "the set must really be over the source, or this test passes vacuously"
-    publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
-    assert (_bundle(tmp_path / "data") / "manifest.json").is_file()
+    with pytest.raises(StemQualityError, match=r"bitrate_kbps|size_bytes"):
+        publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
+    assert not _bundle(tmp_path / "data").exists()
 
 
-@pytest.mark.parametrize(("low_part", "kbps", "floor"), [("vocals", 48, 64), ("drums", 64, 96)])
-def test_a_part_under_its_floor_is_refused(publish: Any, tmp_path: Path, low_part: str, kbps: int, floor: int) -> None:
+@pytest.mark.parametrize(("low_part", "kbps"), [("vocals", 48), ("drums", 64)])
+def test_lower_rates_are_allowed(publish: Any, tmp_path: Path, low_part: str, kbps: int) -> None:
     source = mp3_source(tmp_path / "music" / "a.mp3", kbps=320)
     rates = {"vocals": 80, "other": 80, "bass": 96, "drums": 96} | {low_part: kbps}
     parts = mp3_parts_at(rates, seed=1, tmp=tmp_path / "parts")
-    with pytest.raises(StemQualityError, match=rf"{low_part} measures {kbps} kbps, under its {floor} kbps floor"):
-        publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
-    assert not _bundle(tmp_path / "data").exists()
+    publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
+    assert _bundle(tmp_path / "data").exists()
 
 
-def test_a_set_over_the_source_above_its_floors_is_refused(publish: Any, tmp_path: Path) -> None:
+def test_a_set_over_the_source_with_compliant_parts_publishes(publish: Any, tmp_path: Path) -> None:
     source = mp3_source(tmp_path / "music" / "a.mp3", kbps=320)
     parts = mp3_parts_at(dict.fromkeys(PARTS, 192), seed=1, tmp=tmp_path / "parts")
-    with pytest.raises(StemQualityError, match="budget"):
-        publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
-    assert not _bundle(tmp_path / "data").exists()
+    assert sum(map(len, parts.values())) > source.stat().st_size
+    publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
+    assert _bundle(tmp_path / "data").exists()
 
 
 def test_a_refused_republish_keeps_the_previous_bundle(publish: Any, tmp_path: Path) -> None:

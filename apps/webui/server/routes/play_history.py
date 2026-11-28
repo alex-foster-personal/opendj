@@ -33,6 +33,7 @@ from apps.shared.state import play_log
 from ..backend import StateBackend
 from ..deps import get_read_state, get_write_state
 from ..playlist_store import PlaylistStore
+from .history_sessions import router as sessions_router
 from .playlist_write import get_playlist_store
 from .track_plays import _state_db_path
 
@@ -163,6 +164,9 @@ def list_history_days(
         rollover_hour=play_log.HISTORY_DAY_ROLLOVER_HOUR,
         days=[HistoryDayOut(date=day.isoformat(), count=count) for day, count in days],
     )
+
+
+router.include_router(sessions_router)
 
 
 @router.get("/{day}", response_model=HistoryDayPlaysOut)

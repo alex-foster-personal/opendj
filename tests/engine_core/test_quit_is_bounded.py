@@ -46,133 +46,35 @@ import json
 import os
 import re
 import signal
-import socket
-import subprocess
-import sys
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
-import psutil
 import pytest
 from starlette.datastructures import State
 
 from apps.shared.shutdown_bound import (
-    QUIT_DEADLINE_S,
-    REAP_BUDGET_S,
     STOP_STEPS_DEADLINE_S,
     begin_stop_window,
     run_stop_steps,
+)
+from tests.engine_core.quit_bounded_helpers import (
+    QUIT_WITHIN_S,
+    REPO,
+    _alive,
+    _boot,
+    _hold_long_poll,
+    _open_page,
+    _quit,
+    _stop,
+    _windows,
+    posix_sigterm,
 )
 
 pytestmark = [
     pytest.mark.requirement("INSTALL-33"),
     pytest.mark.requirement("INSTALL-36"),
 ]
-#: Only the cases that deliver a real SIGTERM to a process are POSIX-only;
-#: the stop-window cases use threads and monotonic time and run everywhere.
-posix_sigterm = pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM delivery to the engine process")
-
-REPO = Path(__file__).resolve().parents[2]
-#: The user-visible target from the W43 order: a quit inside 3 s.
-QUIT_WITHIN_S: float = 3.0
-#: The long poll the installed app's page holds open (AGENT-19).
-LONG_POLL_MS: int = 20_000
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-def _boot(tmp_path: Path, entry: list[str] | None = None) -> tuple[subprocess.Popen[bytes], int]:
-    """The real ``serve``; ``entry`` replaces ``-m apps.engine_core`` to wrap it."""
-    port = _free_port()
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    log = (tmp_path / "engine.log").open("w")
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            *(entry or ["-m", "apps.engine_core"]),
-            "serve",
-            "--data-dir",
-            str(data_dir),
-            "--port",
-            str(port),
-        ],
-        cwd=REPO,
-        # Launched the way the desktop shell launches it (engine.rs), whose
-        # warning-log pair also turns on the INFO log the shutdown lines use.
-        env={
-            **os.environ,
-            "MDT_LIBRARY_MODE": "local",
-            "OPENDJ_ENGINE_WARN_LOG": str(tmp_path / "engine-warn.log"),
-            "OPENDJ_ENGINE_LOG_BOOT_ID": f"shell-{os.getpid()}-{int(time.time() * 1000)}",
-        },
-        stdout=log,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
-        assert proc.poll() is None, (tmp_path / "engine.log").read_text()[-2000:]
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=1)
-        except OSError:
-            time.sleep(0.2)
-        else:
-            return proc, port
-    proc.kill()
-    proc.wait()
-    raise AssertionError("the engine never answered /api/v1/health")
-
-
-def _open_page(port: int) -> None:
-    """Publish a UI mirror, which is what makes the page's long poll legal."""
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/api/v1/state/ui-mirror",
-        data=b'{"client_open": true}',
-        method="PUT",
-        headers={"Content-Type": "application/json"},
-    )
-    assert urllib.request.urlopen(request, timeout=5).status == 202
-
-
-def _hold_long_poll(port: int) -> http.client.HTTPConnection:
-    """Start the page's long poll and prove it is still held when we return."""
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-    conn.request("GET", f"/api/v1/commands/next?wait_ms={LONG_POLL_MS}")
-    time.sleep(1.0)
-    conn.sock.setblocking(False)
-    try:
-        with pytest.raises(BlockingIOError):
-            conn.sock.recv(1)  # no response yet: the poll is being held
-    finally:
-        conn.sock.setblocking(True)
-    return conn
-
-
-def _quit(proc: subprocess.Popen[bytes]) -> tuple[float | None, list[int]]:
-    """SIGTERM the engine's group as the shell does; report the time and leftovers."""
-    descendants = psutil.Process(proc.pid).children(recursive=True)
-    started = time.monotonic()
-    os.killpg(proc.pid, signal.SIGTERM)
-    try:
-        proc.wait(timeout=QUIT_WITHIN_S + 25)
-    except subprocess.TimeoutExpired:
-        return None, [child.pid for child in descendants if child.is_running()]
-    took = time.monotonic() - started
-    time.sleep(0.2)
-    return took, [child.pid for child in descendants if child.is_running()]
-
-
-def _stop(proc: subprocess.Popen[bytes]) -> None:
-    if proc.poll() is None:
-        proc.kill()
-        proc.wait()
 
 
 @posix_sigterm
@@ -192,12 +94,6 @@ def test_a_quit_with_a_page_long_poll_open_is_fast_and_clean(tmp_path: Path) -> 
         conn.close()
     finally:
         _stop(proc)
-
-
-def _windows(log_text: str) -> dict[str, str]:
-    """``{group label: "<shared|own> window <deadline>"}`` from the shutdown log."""
-    found = re.findall(r"\[shutdown\] (\w+ lifespan): .*\[(\w+ window [\d.]+)\]", log_text)
-    return dict(found)
 
 
 @posix_sigterm
@@ -318,264 +214,6 @@ def test_a_running_engine_still_holds_a_long_poll(tmp_path: Path) -> None:
         assert proc.poll() is None
     finally:
         _stop(proc)
-
-
-#: Wedges the shutdown the way an unbounded join does, with a real child
-#: process that leads its own session, so a process-group signal misses it,
-#: and that IGNORES SIGTERM, so the reap has to wait out its grace and SIGKILL.
-#: Ready is printed only after that child is ignoring SIGTERM and this
-#: process's SIGTERM handler is installed. The test waits for that line
-#: before it sends SIGTERM, so the signal cannot land in the gap and exit
-#: the process before the watchdog is armed.
-WEDGED_ENGINE = """
-import os, signal, subprocess, sys, threading, time
-from apps.shared.shutdown_bound import arm_quit_watchdog
-
-child = subprocess.Popen(
-    [sys.executable, "-c",
-     "import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-     "print('ready', flush=True); time.sleep(600)"],
-    start_new_session=True, stdout=subprocess.PIPE,
-)
-assert child.stdout is not None
-child_ready = child.stdout.readline()
-if child_ready.strip() != b"ready":
-    raise SystemExit(f"child never ignored SIGTERM: {child_ready!r}")
-stop = threading.Event()
-
-def on_term(*_):
-    arm_quit_watchdog()
-    stop.set()
-
-signal.signal(signal.SIGTERM, on_term)
-print(f"ready {child.pid}", flush=True)
-while True:
-    time.sleep(0.05)
-    if stop.is_set():
-        time.sleep(600)  # the wedged teardown the watchdog has to end
-"""
-
-
-@posix_sigterm
-def test_the_watchdog_ends_a_wedged_quit_and_reaps_its_children() -> None:
-    proc = subprocess.Popen(
-        [sys.executable, "-c", WEDGED_ENGINE],
-        cwd=REPO,
-        stdout=subprocess.PIPE,
-        start_new_session=True,
-    )
-    assert proc.stdout is not None
-    ready = proc.stdout.readline()
-    assert ready.startswith(b"ready "), f"the wedge was never established: {ready!r}"
-    child_pid = int(ready.split()[1])
-    assert psutil.pid_exists(child_pid)
-    try:
-        started = time.monotonic()
-        proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=QUIT_WITHIN_S + 5)
-        took = time.monotonic() - started
-        # Its own deadline, not just the 3 s target: the reap is budgeted
-        # inside it, so a child that ignores SIGTERM costs nothing extra.
-        assert took < QUIT_DEADLINE_S + 0.2, f"the watchdog took {took:.2f}s, past its {QUIT_DEADLINE_S}s deadline"
-        assert took >= QUIT_DEADLINE_S - REAP_BUDGET_S - 0.2, (
-            f"exited after {took:.1f}s, before the watchdog's reap could start, so the "
-            "teardown was not wedged and this case proves nothing (the control)"
-        )
-        deadline = time.monotonic() + 2.0
-        while psutil.pid_exists(child_pid) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert not _alive(child_pid), f"child {child_pid} outlived the engine"
-    finally:
-        _stop(proc)
-        if _alive(child_pid):
-            os.kill(child_pid, signal.SIGKILL)
-
-
-#: Wedged like WEDGED_ENGINE, but it forks a fresh session-leading worker
-#: AFTER the watchdog's reap has taken its first look, the way a job
-#: supervisor that has not been stopped yet still claims and forks.
-LATE_FORKING_ENGINE = """
-import signal, subprocess, sys, threading, time
-from apps.shared.shutdown_bound import QUIT_DEADLINE_S, REAP_BUDGET_S, arm_quit_watchdog
-
-WORKER = [sys.executable, "-c", "import time; time.sleep(600)"]
-WITH_EARLY_CHILD = sys.argv[1] == "early"
-stop = threading.Event()
-
-def late_fork():
-    time.sleep(QUIT_DEADLINE_S - REAP_BUDGET_S + 0.05)  # just after the first look
-    worker = subprocess.Popen(WORKER, start_new_session=True)
-    print(worker.pid, flush=True)
-
-def on_term(*_):
-    arm_quit_watchdog()
-    threading.Thread(target=late_fork, daemon=True).start()
-    stop.set()
-
-# One early child that ignores SIGTERM, so the first look finds something and
-# its grace wait is the window the late fork lands in.
-# Without it, the first look is EMPTY, and the late fork lands while the
-# reap is only watching for one.
-if WITH_EARLY_CHILD:
-    early = subprocess.Popen(
-        [sys.executable, "-c",
-         "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-         "print('ready', flush=True); time.sleep(600)"],
-        start_new_session=True, stdout=subprocess.PIPE,
-    )
-    early.stdout.readline()
-signal.signal(signal.SIGTERM, on_term)
-print("armed", flush=True)
-while True:
-    time.sleep(0.05)
-    if stop.is_set():
-        time.sleep(600)
-"""
-
-
-@posix_sigterm
-@pytest.mark.parametrize("first_look", ["early", "empty"])
-def test_the_watchdog_reaps_a_worker_forked_during_its_reap(first_look: str) -> None:
-    proc = subprocess.Popen(
-        [sys.executable, "-c", LATE_FORKING_ENGINE, first_look],
-        cwd=REPO,
-        stdout=subprocess.PIPE,
-        start_new_session=True,
-    )
-    assert proc.stdout is not None
-    assert proc.stdout.readline().strip() == b"armed"
-    late_pid = 0
-    try:
-        proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=QUIT_WITHIN_S + 5)
-        late_pid = int(proc.stdout.readline())  # presence: the late fork happened
-        deadline = time.monotonic() + 2.0
-        while _alive(late_pid) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert not _alive(late_pid), f"worker {late_pid}, forked mid-reap, outlived the engine"
-    finally:
-        _stop(proc)
-        if late_pid and _alive(late_pid):
-            os.kill(late_pid, signal.SIGKILL)
-
-
-#: The engine's server class, wired the way ``serve`` wires it, in front of
-#: a route that blocks the event loop with synchronous work: the case where
-#: uvicorn never reaches ``shutdown()``, so only the signal handler can arm
-#: the watchdog.
-BLOCKED_LOOP_ENGINE = """
-import sys, time, uvicorn
-from apps.shared.shutdown_bound import QUIT_DEADLINE_S, arm_quit_watchdog
-from apps.shared.uvicorn_shutdown import EarlyShutdownServer
-
-async def app(scope, receive, send):
-    if scope["type"] != "http":
-        return
-    time.sleep(600)  # synchronous work on the loop, the way a blocking scan is
-
-server = EarlyShutdownServer(
-    uvicorn.Config(app, host="127.0.0.1", port=int(sys.argv[1]), lifespan="off",
-                   log_level="warning", timeout_graceful_shutdown=1),
-    on_shutdown_begin=lambda: None,
-    on_exit_signal=lambda: arm_quit_watchdog(QUIT_DEADLINE_S),
-)
-server.run()
-"""
-
-
-@posix_sigterm
-def test_the_watchdog_bounds_a_quit_while_the_event_loop_is_blocked() -> None:
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, "-c", BLOCKED_LOOP_ENGINE, str(port)],
-        cwd=REPO,
-        start_new_session=True,
-    )
-    try:
-        deadline = time.monotonic() + 30
-        while True:
-            assert proc.poll() is None and time.monotonic() < deadline, "never listened"
-            try:
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-                conn.connect()
-                break
-            except OSError:
-                time.sleep(0.1)
-        conn.request("GET", "/")  # the loop is now stuck in the handler
-        time.sleep(0.5)
-        assert proc.poll() is None
-        started = time.monotonic()
-        proc.send_signal(signal.SIGTERM)
-        try:
-            proc.wait(timeout=QUIT_WITHIN_S + 3)
-        except subprocess.TimeoutExpired:
-            raise AssertionError(
-                "a blocked event loop kept the engine alive past SIGTERM: the watchdog was never armed"
-            ) from None
-        took = time.monotonic() - started
-        assert took < QUIT_DEADLINE_S + 0.2, f"took {took:.2f}s"
-        conn.close()
-    finally:
-        _stop(proc)
-
-
-#: Wedged with a thread stuck inside a real file handler's emit, holding
-#: the handler's lock the way a stalled disk write does.
-LOG_WEDGED_ENGINE = """
-import logging, signal, sys, threading, time
-from apps.shared.shutdown_bound import arm_quit_watchdog
-
-handler = logging.FileHandler(sys.argv[1])
-logging.getLogger().addHandler(handler)
-logging.getLogger().setLevel(logging.INFO)
-held = threading.Event()
-
-def stuck_emit():
-    handler.acquire()  # what emit() holds while its write is stalled
-    held.set()
-    time.sleep(600)
-
-threading.Thread(target=stuck_emit, daemon=True).start()
-held.wait()
-stop = threading.Event()
-signal.signal(signal.SIGTERM, lambda *_: (arm_quit_watchdog(), stop.set()))
-print("armed", flush=True)
-while True:
-    time.sleep(0.05)
-    if stop.is_set():
-        time.sleep(600)
-"""
-
-
-@posix_sigterm
-def test_the_watchdog_exits_even_when_a_log_handler_is_stuck(tmp_path: Path) -> None:
-    proc = subprocess.Popen(
-        [sys.executable, "-c", LOG_WEDGED_ENGINE, str(tmp_path / "engine.log")],
-        cwd=REPO,
-        stdout=subprocess.PIPE,
-        start_new_session=True,
-    )
-    assert proc.stdout is not None
-    try:
-        assert proc.stdout.readline().strip() == b"armed"
-        started = time.monotonic()
-        proc.send_signal(signal.SIGTERM)
-        try:
-            proc.wait(timeout=QUIT_WITHIN_S + 3)
-        except subprocess.TimeoutExpired:
-            raise AssertionError("a stuck log handler wedged the quit watchdog") from None
-        took = time.monotonic() - started
-        assert took < QUIT_DEADLINE_S + 0.2, f"took {took:.2f}s"
-    finally:
-        _stop(proc)
-
-
-def _alive(pid: int) -> bool:
-    """True only while ``pid`` is a live process, not a reaped zombie."""
-    try:
-        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
-    except psutil.NoSuchProcess:
-        return False
 
 
 def _slow_stop(seconds: float, started: list[str], name: str) -> tuple[str, object]:

@@ -33,6 +33,25 @@ class GatewayRefused(Exception):
         self.detail = detail
 
 
+def _require_env(*names: str) -> dict[str, str]:
+    values = {name: os.environ.get(name, "").strip() for name in names}
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        raise AdminUnconfigured(f"set {' and '.join(missing)} to reach the gateway admin API")
+    return values
+
+
+def _optional_json_fields(**fields: str | None) -> dict[str, str]:
+    return {key: value for key, value in fields.items() if value is not None}
+
+
+def _decode_admin_response(response: httpx.Response) -> dict[str, Any]:
+    body = response.json()
+    if response.is_error:
+        raise GatewayRefused(response.status_code, body.get("detail", body))
+    return body
+
+
 @dataclass(frozen=True)
 class AdminClient:
     base_url: str
@@ -40,12 +59,8 @@ class AdminClient:
 
     @classmethod
     def from_env(cls) -> AdminClient:
-        url = os.environ.get(ADMIN_URL_ENV, "").strip()
-        token = os.environ.get(ADMIN_TOKEN_ENV, "").strip()
-        missing = [name for name, value in ((ADMIN_URL_ENV, url), (ADMIN_TOKEN_ENV, token)) if not value]
-        if missing:
-            raise AdminUnconfigured(f"set {' and '.join(missing)} to reach the gateway admin API")
-        return cls(base_url=url.rstrip("/"), token=token)
+        env = _require_env(ADMIN_URL_ENV, ADMIN_TOKEN_ENV)
+        return cls(base_url=env[ADMIN_URL_ENV].rstrip("/"), token=env[ADMIN_TOKEN_ENV])
 
     def _call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         response = httpx.request(
@@ -55,14 +70,10 @@ class AdminClient:
             timeout=TIMEOUT_S,
             **kwargs,
         )
-        body = response.json()
-        if response.is_error:
-            raise GatewayRefused(response.status_code, body.get("detail", body))
-        return body
+        return _decode_admin_response(response)
 
     def mint(self, plan: str | None = None, label: str | None = None) -> dict[str, Any]:
-        payload = {k: v for k, v in (("plan", plan), ("label", label)) if v is not None}
-        return self._call("POST", "/installs", json=payload)
+        return self._call("POST", "/installs", json=_optional_json_fields(plan=plan, label=label))
 
     def revoke(self, install_id: str) -> dict[str, Any]:
         return self._call("POST", f"/installs/{install_id}/revoke")

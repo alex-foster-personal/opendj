@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 47465,
+  "measured_with_pr": 47643,
+  "sha": "16975d6c29",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16270 grows the ai-sidebar surface with the reply summary fold (summary line plus Full reply details); measured +178 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

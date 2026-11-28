@@ -340,7 +340,7 @@ def test_the_prs_own_debt_file_is_not_a_new_path(repo: Path, reviewed: str) -> N
 
     The debt file never needs review."""
     commit(repo, FILE, lines({30: "line30 pr", 6: "line6 fix-up"}))
-    head = commit(repo, "(private path)", "# PR #4426 debt log\n")
+    head = commit(repo, "private-path-redacted", "# PR #4426 debt log\n")
 
     carried = attempt(repo, reviewed, head).verdict
     assert carried is not None and "same paths since" in carried.reason
@@ -357,4 +357,4 @@ def test_a_rebased_head_on_the_same_paths_does_not_carry(repo: Path, reviewed: s
     git(repo, "checkout", "-q", "-b", "rebased", "main")
     head = commit(repo, FILE, lines({30: "line30 pr rewritten"}))
     tip = git(repo, "rev-parse", "main")
-    assert same_path_carry(repo, tip, reviewed, head, "(private path)") is None
+    assert same_path_carry(repo, tip, reviewed, head, "private-path-redacted") is None

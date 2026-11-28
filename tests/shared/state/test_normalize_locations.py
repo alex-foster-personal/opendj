@@ -1,7 +1,7 @@
 """The one-shot NFC repair for ``track_locations`` paths already stored.
 
 Contract under test: ``apps/shared/state/normalize_locations.py``, answering
-round 3 finding R3 (``(private path)``).
+round 3 finding R3 (``private-path-redacted``).
 ``locations.normalize_stored_text`` stops a NEW write minting an NFD/NFC
 duplicate; it does nothing for the rows a pre-round-3 macOS filesystem walk
 already stored in NFD. One such row plus one NFC upsert reproduces round 2's

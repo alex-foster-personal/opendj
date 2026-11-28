@@ -72,7 +72,7 @@ def _regenerate_agents_md_tolerating_sidecar_failures(
     ``playlist_memberships.edit_id`` stopped an older build starting). The
     drift guard stays strict where developers see it: the generator CLI,
     ``write_agents_md`` itself, and the coverage tests in
-    ``(private path)``.
+    ``private-path-redacted``.
     """
     from apps.shared.agents_md.generator import (
         ExistingSidecarAccessError,

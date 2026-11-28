@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 15632,
+  "measured_with_pr": 15798,
+  "sha": "64d612b1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16122 (PERFMODE-16122, Library and Player keep the master track): shares the Crate Desk carry hooks. CI measured +166 B gzip over main (run 44283239820, frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the owner asked for the feature"
+}

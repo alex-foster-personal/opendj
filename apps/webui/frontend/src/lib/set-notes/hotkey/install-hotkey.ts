@@ -1,10 +1,12 @@
 /**
- * SETNOTE-6340b window wiring: a lone right-Cmd / right-Ctrl tap toggles the pad.
+ * SETNOTE-6340b window wiring: a lone right-Cmd / right-Ctrl / right-Option
+ * (SETNOTE-17115) tap toggles the pad.
  *
  * Installed from the root layout so it works on /performance too. Taps are
  * ignored while the settings overlay is open. A tap inside a text field still
  * toggles: it types nothing, so there is no keystroke to protect, and it is
- * how the pad is dismissed from its own editor.
+ * how the pad is dismissed from its own editor. Right Option is the exception:
+ * it never arms from a text field (see right-cmd-tap.ts).
  */
 import { isSettingsOpen } from '$lib/settings/overlay.svelte';
 import { createRightCmdTapDetector } from './right-cmd-tap';

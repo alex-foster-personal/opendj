@@ -1,6 +1,6 @@
 """Merge engine: push selection, last-writer-wins apply, changelog, watermarks.
 
-Contract: ``(private path)``. Nothing in this module stamps a
+Contract: ``private-path-redacted``. Nothing in this module stamps a
 timestamp onto a domain row -- rows carry the ``updated_at`` /
 ``origin_device_id`` their originating machine wrote, and that pair is the
 only thing the merge looks at. The single clock this module reads is

@@ -14,7 +14,7 @@ import type { ProgressInfo } from 'electron-updater';
  * check (`apps/engine_core/update_channel.py` `UPDATE_FEED_URL`) reads the same directory; a test
  * asserts the two strings are identical.
  */
-export const UPDATE_FEED_URL = 'https://github.com/alex-foster-personal/issue-assets/releases/latest/download';
+export const UPDATE_FEED_URL = 'https://github.com/maintainer/issue-assets/releases/latest/download';
 
 /**
  * Replaces UPDATE_FEED_URL for this shell and its engine alike (the engine inherits the variable),

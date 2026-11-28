@@ -123,7 +123,7 @@ def _readonly_authorizer(
 
 
 def _db_path(request: Request) -> Path:
-    return Path(getattr(request.app.state, "state_db_path", "(private path)"))
+    return Path(getattr(request.app.state, "state_db_path", "private-path-redacted"))
 
 
 def _raise_http(code: str, message: str, status: int) -> None:

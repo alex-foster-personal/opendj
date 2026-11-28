@@ -682,7 +682,7 @@ test('CMDK-19: cmdk_pick rejects a plain pick that did not load, so an agent nev
 	const choose = bar.slice(bar.indexOf('async function choose('), bar.indexOf('/** The master as it plays now'));
 	assert.match(choose, /Promise<string \| null>/);
 	// A dropped or refused load resolves why; one that landed resolves null, soloed or not.
-	assert.match(choose, /const dispatched = await pickLoad\(row, deck\);\s*(?:\/\/[^\n]*\s*)*if \(!dispatched\) return `deck \$\{deck\} did not load it \(a newer load won, or the load was refused\)`;\s*if \(!vocalsOnly \|\| decks\[deck\]\.stable_id !== row\.stable_id\) return null;/);
+	assert.match(choose, /const outcome = await pickLoad\(row, deck\);\s*(?:\/\/[^\n]*\s*)*if \(!pickLoadCommitted\(outcome\)\) \{\s*if \(!outcome\.committed && outcome\.reason === 'deck_busy'\) \{\s*return `Deck \$\{deck\} is still busy; pick again once it settles`;\s*\}\s*return `deck \$\{deck\} did not load it \(a newer load won, or the load was refused\)`;\s*\}\s*if \(!vocalsOnly \|\| decks\[deck\]\.stable_id !== row\.stable_id\) return null;/);
 	assert.match(choose, /await soloVocals\(deck, settled\);\s*return null;\s*\}\s*$/);
 	// The aligned pair returns its own result: a failure the bar no longer shows (a newer opening)
 	// still reaches the caller (Codex r4278029276).
@@ -744,16 +744,16 @@ test('CMDK-19: a master tempo change that pushes the captured rate out of range 
 		{ loadsDispatched: () => state.sent.length, commandsDispatched: () => 0, pending: () => 0, idle: async () => true }
 	);
 	// Control: still fits, the load goes out.
-	assert.equal(await pick(row, 3, { ...pick.begin(3), fits: () => state.fits }), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 3, { ...pick.begin(3), fits: () => state.fits })), true);
 	// No longer fits: held back, the deck keeps what it has.
 	state.fits = false;
-	assert.equal(await pick(row, 3, { ...pick.begin(3), fits: () => state.fits }), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 3, { ...pick.begin(3), fits: () => state.fits })), false);
 	assert.deepEqual(state.sent, ['cmdk-pair']);
 	// A start without fits loads as before.
-	assert.equal(await pick(row, 3, pick.begin(3)), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 3, pick.begin(3))), true);
 	const bar = readFileSync(`${SRC}lib/components/rb/CommandBarV2.svelte`, 'utf8');
 	const body = bar.slice(bar.indexOf('async function loadAligned'), bar.indexOf('function onWindowKeyup'));
-	assert.match(body, /fits: \(\) => \{\s*holdReason = faderUntouched\(\) \? alignRefusal\(masterNow\(\)\) : [^;]+;\s*return holdReason === null;\s*\}\s*\};\s*holdReason = null;\s*const dispatched = await pickLoad\(settledRow, deck, start\);\s*if \(!dispatched \|\| decks\[deck\]\.stable_id !== row\.stable_id\) \{\s*if \(holdReason !== null\) throw new Error\(`Not loaded: \$\{holdReason\}`\);/);
+	assert.match(body, /fits: \(\) => \{\s*holdReason = faderUntouched\(\) \? alignRefusal\(masterNow\(\)\) : [^;]+;\s*return holdReason === null;\s*\}\s*\};\s*holdReason = null;\s*const outcome = await pickLoad\(settledRow, deck, start\);\s*if \(!pickLoadCommitted\(outcome\) \|\| decks\[deck\]\.stable_id !== row\.stable_id\) \{\s*if \(holdReason !== null\) throw new Error\(`Not loaded: \$\{holdReason\}`\);/);
 	// The same master deck AND track, and a plan inside the captured overlap: a stale alignment
 	// holds the load back rather than replacing the deck's track (Codex r4278029270).
 	assert.match(body, /const alignRefusal = \(now: ReturnType<typeof masterNow>\): string \| null => \{\s*if \(now === null\) return 'there is no master deck any more';\s*if \(now\.deck !== master\.deck \|\| decks\[master\.deck\]\.stable_id !== masterTrack \|\| decks\[master\.deck\]\.load_generation !== masterGeneration\) return 'the master changed';\s*const plan = alignedPlan\(snap, now, row\.duration_ms \?\? null\);\s*if \(!plan\.ok\) return plan\.reason;\s*if \(!ratioInRange\(plan\.ratio, pitchRanges\[deck\]\)\)/);

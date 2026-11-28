@@ -16,12 +16,12 @@ from apps.lyrics.json_parse import (
 
 
 def test_non_empty_string_returns_value() -> None:
-    path = Path("(private path)")
+    path = Path("private-path-redacted")
     assert non_empty_string({"stable_id": "abc"}, "stable_id", path, entry_label="lyrics-cache entry") == "abc"
 
 
 def test_non_empty_string_rejects_missing_or_blank() -> None:
-    path = Path("(private path)")
+    path = Path("private-path-redacted")
     with pytest.raises(ValueError, match=r"lyrics-fetch entry .* has invalid stable_id"):
         non_empty_string({}, "stable_id", path, entry_label="lyrics-fetch entry")
     with pytest.raises(ValueError, match=r"lyrics-fetch entry .* has invalid stable_id"):
@@ -29,13 +29,13 @@ def test_non_empty_string_rejects_missing_or_blank() -> None:
 
 
 def test_require_object_rejects_non_object() -> None:
-    path = Path("(private path)")
+    path = Path("private-path-redacted")
     with pytest.raises(TypeError, match=r"lyrics-cache entry .* must be a JSON object"):
         require_object([], path, entry_label="lyrics-cache entry")
 
 
 def test_require_schema_rejects_mismatch() -> None:
-    path = Path("(private path)")
+    path = Path("private-path-redacted")
     with pytest.raises(ValueError, match=r"lyrics-fetch entry .* has unsupported schema"):
         require_schema({"schema": 99}, path, 1, entry_label="lyrics-fetch entry")
 

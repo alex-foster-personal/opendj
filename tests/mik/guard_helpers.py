@@ -80,9 +80,11 @@ TEXT_SUFFIXES: tuple[str, ...] = (
     ".bat",
     ".cjs",
     ".cmd",
+    ".cts",
     ".js",
     ".json",
     ".mjs",
+    ".mts",
     ".ps1",
     ".rs",
     ".sh",
@@ -105,7 +107,7 @@ DEFINITION_SITES: dict[str, str] = {
         "reads the corpus location out of the registry so both suites build the same "
         "throwaway registry; it opens no corpus file"
     ),
-    "(private path)": (
+    "private-path-redacted": (
         "the scan and its synthetic control sources; every corpus path here is text "
         "fed to the scanner, not a location this module reads"
     ),
@@ -135,6 +137,14 @@ PATH_FACTORY_NAMES: frozenset[str] = frozenset(
 # Extensionless files that are executable sources, so the walk cannot skip them
 # on the "no suffix" test a source file always fails.
 TEXT_FILENAMES: frozenset[str] = frozenset({"justfile", "Justfile", "Makefile", "makefile"})
+
+
+# The registry and the key in it that states where the corpus is. A module that
+# reads that key holds the corpus location without ever spelling it out, so it
+# is a namer too. The guard itself is the one reader that is meant to.
+REGISTRY_FILENAME: str = "import_decisions.json"
+REGISTRY_CORPUS_KEY: str = "corpus_path"
+REGISTRY_OWNER: str = "apps/mik/reference_guard.py"
 
 
 TEXT_TOKEN_SEPARATORS = re.compile(r"[^A-Za-z0-9_.\-]+")
@@ -174,7 +184,7 @@ def literal_string(node: ast.AST, bindings: dict[str, list[str]] | None = None) 
     """Raw string value of a ``+``-concatenation or f-string of literals, or None.
 
     Kept separate from :func:`literal_parts`: concatenation joins characters,
-    not path segments, so ``"(private path)/" + "mik"`` must be glued into one
+    not path segments, so ``"private-path-redacted/" + "mik"`` must be glued into one
     string BEFORE it is split on ``/`` -- splitting each side first and
     rejoining the segment lists would lose the seam between "reference/" and
     "mik" and never produce the adjacent pair the tail check looks for. An
@@ -333,6 +343,22 @@ def text_sites(path: Path) -> list[str]:
     return [sites[number] for number in sorted(sites)]
 
 
+def registry_reader_sites(source: str) -> list[str]:
+    """Lines reading ``corpus_path`` out of the decision registry, or nothing.
+
+    A file counts when it names the registry file anywhere and mentions the
+    corpus key on some line; both halves are matched as text so a Python
+    module, a script and a TypeScript loader are read the same way.
+    """
+    if REGISTRY_FILENAME not in source:
+        return []
+    return [
+        f"line {number}: reads {REGISTRY_CORPUS_KEY} from {REGISTRY_FILENAME}"
+        for number, line in enumerate(source.splitlines(), 1)
+        if REGISTRY_CORPUS_KEY in line
+    ]
+
+
 def scanned_files(root: Path) -> list[Path]:
     """Every source file under the scan roots, sorted, caches and vendored trees skipped.
 
@@ -354,15 +380,23 @@ def scanned_files(root: Path) -> list[Path]:
     return sorted(files)
 
 
+def _site_line(site: str) -> int:
+    """The line number a ``line N: ...`` site description starts with."""
+    return int(site.split(":", 1)[0].removeprefix("line "))
+
+
 def corpus_namers(root: Path) -> dict[str, list[str]]:
     """Relative path -> reported sites, for every source under ``root`` naming the corpus."""
     found: dict[str, list[str]] = {}
     for path in scanned_files(root):
+        relative = path.relative_to(root).as_posix()
+        source = path.read_text(encoding="utf-8")
         if path.suffix == ".py":
-            source = path.read_text(encoding="utf-8")
             sites = corpus_sites(ast.parse(source, filename=str(path)))
         else:
             sites = text_sites(path)
+        if relative != REGISTRY_OWNER and path.name != REGISTRY_FILENAME:
+            sites = sorted({*sites, *registry_reader_sites(source)}, key=_site_line)
         if sites:
-            found[path.relative_to(root).as_posix()] = sites
+            found[relative] = sites
     return found

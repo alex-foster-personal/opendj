@@ -1,4 +1,4 @@
-"""Generate ``reqs.json`` from ``.planning/REQUIREMENTS.md`` plus ``(private path)/``.
+"""Generate ``reqs.json`` from ``.planning/REQUIREMENTS.md`` plus ``private-path-redacted/``.
 
 Usage::
 
@@ -6,7 +6,7 @@ Usage::
     python -m scripts.build_reqs_json --check    # exit 1 if the sources do not build
 
 The sources of truth are ``.planning/REQUIREMENTS.md`` and the per-id fragment
-files in ``(private path)/`` (issue #10541). ``reqs.json`` lives at the
+files in ``private-path-redacted/`` (issue #10541). ``reqs.json`` lives at the
 repo root so tests + CI can consume it without parsing markdown. It is a
 gitignored build artifact, never committed: a committed aggregate re-conflicted
 every open PR that added a requirement each time another one merged. Readers call
@@ -61,16 +61,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scripts.git_merge_tree import DEEPEN_HINT, git_rev_parse, merged_tree_sha
+
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 SOURCE: Path = REPO_ROOT / ".planning" / "REQUIREMENTS.md"
 REQS_MD_REL: str = ".planning/REQUIREMENTS.md"
 OUTPUT: Path = REPO_ROOT / "reqs.json"
 COVERAGE_MATRIX_TEMPLATE: Path = REPO_ROOT / "coverage-matrix.md"
-DEEPEN_HINT: str = "git fetch --deepen=900 origin main"
 #: Fragment directory, relative to the repo root. The live path is always derived
 #: from ``SOURCE`` (see :func:`_fragments_dir`) so a caller that points ``SOURCE`` at
 #: another checkout reads that checkout's fragments, never this one's.
-FRAGMENTS_REL = "(private path)"
+FRAGMENTS_REL = "private-path-redacted"
 
 # ------------------------------------------------------------------ parser
 
@@ -198,16 +199,32 @@ def fragments_text_at(git: str, rev: str) -> tuple[str | None, str]:
     )
     if listing.returncode != 0:
         return None, f"git ls-tree {rev} exited {listing.returncode}: {listing.stderr.strip()}"
+    rels = [r for r in sorted(listing.stdout.splitlines()) if r.endswith(".md") and not r.endswith("/README.md")]
+    if not rels:
+        return "", ""
+    # One cat-file process for every fragment: a git show each overran the 5 min job cap at 1,600 fragments.
+    batch = subprocess.run(
+        [git, "cat-file", "--batch"],
+        input="".join(f"{rev}:{rel}\n" for rel in rels).encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    if batch.returncode != 0:
+        return None, f"git cat-file --batch at {rev} exited {batch.returncode}: {batch.stderr.decode(errors=replace).strip()}"
+    return _batch_texts(batch.stdout, rev, rels)
+
+
+def _batch_texts(out: bytes, rev: str, rels: list[str]) -> tuple[str | None, str]:
     texts: list[str] = []
-    for rel in sorted(listing.stdout.splitlines()):
-        if not rel.endswith(".md") or rel.endswith("/README.md"):
-            continue
-        shown = subprocess.run(
-            [git, "show", f"{rev}:{rel}"], capture_output=True, text=True, encoding="utf-8", check=False
-        )
-        if shown.returncode != 0:
-            return None, f"git show {rev}:{rel} exited {shown.returncode}: {shown.stderr.strip()}"
-        texts.append(shown.stdout)
+    pos = 0
+    for rel in rels:
+        eol = out.index(b"\n", pos)
+        header = out[pos:eol].split()
+        if len(header) != 3:
+            return None, f"git cat-file {rev}:{rel}: {out[pos:eol].decode(errors=replace)}"
+        size = int(header[2])
+        texts.append(out[eol + 1 : eol + 1 + size].decode("utf-8"))
+        pos = eol + 1 + size + 1
     return "\n".join(texts), ""
 
 
@@ -312,50 +329,6 @@ def stitched_lines_at_commit(repo_root: Path, commit_sha: str) -> list[str]:
     return stitched_lines_at_tree(repo_root, _commit_tree(repo_root, commit_sha))
 
 
-def merged_tree_sha(base_sha: str, head_sha: str, repo_root: Path) -> str:
-    for sha in (base_sha, head_sha):
-        probe = subprocess.run(
-            ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if probe.returncode != 0:
-            raise RuntimeError(f"commit {sha[:12]} is not present locally. Run: {DEEPEN_HINT}")
-    proc = subprocess.run(
-        ["git", "merge-tree", "--write-tree", base_sha, head_sha],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    if proc.returncode > 1:
-        raise RuntimeError(
-            f"git merge-tree --write-tree failed rc={proc.returncode}: {proc.stderr.strip()}"
-        )
-    tree = proc.stdout.splitlines()[0].strip() if proc.stdout else ""
-    if not tree:
-        raise RuntimeError("git merge-tree --write-tree printed no tree oid")
-    return tree
-
-
-def _rev_parse(ref: str, repo_root: Path) -> str:
-    proc = subprocess.run(
-        ["git", "rev-parse", ref],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"git rev-parse {ref} failed rc={proc.returncode}: {proc.stderr.strip()}")
-    return proc.stdout.strip()
-
-
 def _split_merged_duplicates(
     base_dups: dict[str, int], merged_dups: dict[str, int]
 ) -> tuple[dict[str, int], dict[str, int]]:
@@ -373,8 +346,8 @@ def _split_merged_duplicates(
 def run_merged_with_check(base_ref: str, head_ref: str, repo_root: Path) -> int:
     """Fail when ``head_ref`` merged with ``base_ref`` would define any requirement id twice."""
     try:
-        base_sha = _rev_parse(base_ref, repo_root)
-        head_sha = _rev_parse(head_ref, repo_root)
+        base_sha = git_rev_parse(base_ref, repo_root)
+        head_sha = git_rev_parse(head_ref, repo_root)
         merged_tree = merged_tree_sha(base_sha, head_sha, repo_root)
         merged_lines = stitched_lines_at_tree(repo_root, merged_tree)
         merged_dups = duplicate_ids_in_lines(merged_lines)
@@ -637,6 +610,30 @@ def duplicate_ids_in_lines(lines: list[str]) -> dict[str, int]:
     return _duplicate_ids(*_present_buckets_from_lines(lines))
 
 
+def _duplicate_v1_category_codes(lines: list[str]) -> dict[str, list[int]]:
+    """V1 ``### ... (CODE)`` headers that reuse one code under different names.
+
+    Reusing a code with the same name is the supported append-only pattern
+    (``_parse_versioned_requirements`` merges bullets via ``setdefault``). Only
+    a name mismatch is unsafe: it is indistinguishable from a typo'd code and
+    would file requirements under the wrong category (PR #2803).
+    """
+    start, end = _section_bounds(lines, "v1 Requirements")
+    if start < 0:
+        return {}
+    by_code: dict[str, list[tuple[int, str]]] = {}
+    for i in range(start, end):
+        m_cat = _CATEGORY_RE.match(lines[i].rstrip())
+        if m_cat:
+            name, code = m_cat.group(1).strip(), m_cat.group(2).strip()
+            by_code.setdefault(code, []).append((i + 1, name))
+    return {
+        code: [line for line, _ in occ]
+        for code, occ in by_code.items()
+        if len(occ) > 1 and len({name for _, name in occ}) > 1
+    }
+
+
 def _duplicate_ids(*buckets: dict) -> dict[str, int]:
     """Requirement ids that ``REQUIREMENTS.md`` defines more than once.
 
@@ -661,8 +658,24 @@ def _duplicate_ids(*buckets: dict) -> dict[str, int]:
     return {rid: n for rid, n in counts.items() if n > 1}
 
 
-def _build_payload() -> dict:
+def build_payload() -> dict:
+    """Build the ``reqs.json`` payload from ``REQUIREMENTS.md`` and ``requirements.d/``.
+
+    In-repo readers on this checkout must call this instead of opening ``reqs.json``.
+    """
     lines = stitched_lines()
+    category_dups = _duplicate_v1_category_codes(lines)
+    if category_dups:
+        listed = ", ".join(
+            f"{code} x{len(occ)} (lines {', '.join(str(line) for line in occ)})"
+            for code, occ in sorted(category_dups.items())
+        )
+        raise ValueError(
+            f"{SOURCE} (with {FRAGMENTS_REL}/) defines {len(category_dups)} v1 "
+            f"category code(s) more than once under conflicting names: {listed}. "
+            f"Either match the existing heading's name verbatim or assign a "
+            f"distinct code."
+        )
     v1 = _parse_v1(lines)
     v2 = _parse_v2(lines)
     v1_1_start, _ = _section_bounds(lines, "v1.1 Requirements")
@@ -722,6 +735,10 @@ def _build_payload() -> dict:
     if v3 is not None:
         payload["v3"] = v3
     return payload
+
+
+# Backward-compatible alias for callers that still import the private name.
+_build_payload = build_payload
 
 
 def _all_ids(payload: dict) -> list[str]:
@@ -799,7 +816,7 @@ def ensure_output() -> Path:
     ``reqs.json`` is a gitignored build artifact (issue #10541), so every reader
     that wants the file calls this first. Raises on sources that do not build.
     """
-    serialized = _serialize(_build_payload())
+    serialized = _serialize(build_payload())
     if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != serialized:
         _write_text_atomic(OUTPUT, serialized)
     return OUTPUT
@@ -808,7 +825,7 @@ def ensure_output() -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="scripts.build_reqs_json",
-        description="Generate reqs.json from .planning/REQUIREMENTS.md and (private path)/",
+        description="Generate reqs.json from .planning/REQUIREMENTS.md and private-path-redacted/",
     )
     parser.add_argument(
         "--check",

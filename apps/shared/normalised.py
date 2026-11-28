@@ -4,7 +4,7 @@ These dataclasses are the lingua franca between Rekordbox and djay Pro readers
 and writers. They mirror the open-dj C5 strawman intent so Phase 15/16
 adapters won't need to re-map.
 
-See ``(private path)`` §9.
+See ``private-path-redacted`` §9.
 """
 
 from __future__ import annotations

@@ -1,0 +1,556 @@
+<meta charset="utf-8">
+<title>Demucs Farm KPI Ledger</title>
+<style>
+  /* Design tokens lifted from apps/webui/frontend/src/app.css (rekordbox-dark).
+   * Inlined on purpose -- this asset is standalone, no build step, no imports.
+   * Same token set as vocal_quality_rater.html in this dir. */
+  :root {
+    --bg: #0b0d11;
+    --fg: #e6e9ef;
+    --muted: #9aa4b2;
+    --accent: #ffb43a;
+    --accent-dim: #7a5a1f;
+    --danger: #ff5a5a;
+    --ok: #4ecb8c;
+    --border: #1c222c;
+    --surface: #121720;
+    --surface-hover: #1a212c;
+    --surface-raised: #222a38;
+    color-scheme: dark;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text",
+      "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    min-height: 100vh;
+  }
+  body { padding: 1.5rem; max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 1.2rem; color: var(--accent); margin: 0 0 0.25rem 0; }
+  .sub { color: var(--muted); font-size: 0.85rem; margin: 0 0 1.25rem 0; }
+  code { background: rgba(0,0,0,0.3); padding: 0.05rem 0.35rem; border-radius: 4px; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.75rem;
+  }
+
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.75rem 0.85rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .tile-label {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.25;
+    cursor: help;
+  }
+  .value-row { display: flex; align-items: baseline; gap: 0.3rem; flex-wrap: wrap; }
+  .value {
+    font-size: 1.7rem;
+    font-weight: 600;
+    color: var(--fg);
+    line-height: 1;
+  }
+  .value.nodata { font-size: 1rem; font-weight: 400; color: var(--muted); }
+  .unit { font-size: 0.8rem; color: var(--muted); }
+
+  .delta {
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    cursor: help;
+  }
+  .delta.good { color: var(--ok); }
+  .delta.bad { color: var(--danger); }
+  .delta.flat, .delta.first { color: var(--muted); }
+
+  .spark { width: 100%; height: 44px; display: block; overflow: visible; }
+  .spark-note { font-size: 0.7rem; color: var(--muted); }
+
+  .fatal {
+    background: var(--danger);
+    color: #fff;
+    padding: 1rem 1.25rem;
+    border-radius: 8px;
+    font-weight: 600;
+    white-space: pre-wrap;
+    line-height: 1.5;
+  }
+  .fatal code { background: rgba(0,0,0,0.3); }
+
+  .footer { color: var(--muted); font-size: 0.75rem; margin-top: 1.25rem; }
+
+  .note { color: var(--muted); font-size: 0.78rem; margin: -0.5rem 0 1.1rem 0; }
+
+  .runs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
+  .run-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+    cursor: help;
+  }
+  .run-chip:hover, .run-chip:focus { color: var(--fg); border-color: var(--accent-dim); outline: none; }
+
+  /* Custom styled tooltip -- richer than a native title (colored deltas, multi-line
+   * explanations). Native `title` attributes stay in place alongside this as a fallback. */
+  .tip {
+    position: fixed;
+    z-index: 50;
+    max-width: 260px;
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.5rem 0.65rem;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--fg);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.08s ease;
+  }
+  .tip.show { opacity: 1; }
+  .tip .tip-good { color: var(--ok); }
+  .tip .tip-bad { color: var(--danger); }
+  .tip .tip-flat { color: var(--muted); }
+</style>
+
+<h1>Demucs Farm KPI Ledger</h1>
+<p class="sub">One tile per KPI, tracked across farm runs (columns over time). Latest reading is the big number; the arrow shows the move since the previous reading, green when it moved the good way for that KPI, red when it moved the wrong way. Hover any number for what it means.</p>
+<p class="note">A dash or a hollow dashed mark in the sparkline means that KPI was not measured in that run - different from a real zero. For example <code>fixed_overhead_s</code> is genuinely 0 on Modal (no VM to boot), which is not the same thing as unmeasured.</p>
+
+<div id="app"></div>
+
+<script>
+"use strict";
+
+//----- config + fail-fast helpers -------------------------------------------
+
+const LEDGER_URL = "kpi_ledger.json";
+const NS = "http://www.w3.org/2000/svg";
+
+function fatal(msg) {
+  const app = document.getElementById("app");
+  app.innerHTML = "";
+  const box = document.createElement("div");
+  box.className = "fatal";
+  box.innerHTML = "LOAD FAILED\n\n" + msg;
+  app.appendChild(box);
+  throw new Error(msg.replace(/<[^>]+>/g, ""));
+}
+
+function assert(cond, msg) { if (!cond) fatal(msg); }
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+//----- custom hover tooltip --------------------------------------------------
+// Richer than a native title (colored deltas, multi-line explanations). Elements
+// keep their native `title` too, as a plain-text fallback for a11y/keyboard.
+
+const tipEl = document.createElement("div");
+tipEl.className = "tip";
+document.body.appendChild(tipEl);
+
+function showTip(target, html) {
+  tipEl.innerHTML = html;
+  tipEl.classList.add("show");
+  const r = target.getBoundingClientRect();
+  const tr = tipEl.getBoundingClientRect();
+  let x = r.left + r.width / 2 - tr.width / 2;
+  let y = r.top - tr.height - 8;
+  if (y < 4) y = r.bottom + 8;  // flip below the target if there's no room above
+  x = Math.max(4, Math.min(x, window.innerWidth - tr.width - 4));
+  tipEl.style.left = x + "px";
+  tipEl.style.top = y + "px";
+}
+
+function hideTip() { tipEl.classList.remove("show"); }
+
+// Wires a rich HTML tooltip onto el (in addition to any native `title` it already has).
+function richTip(el, html) {
+  el.addEventListener("mouseenter", () => showTip(el, html));
+  el.addEventListener("mouseleave", hideTip);
+  el.addEventListener("focus", () => showTip(el, html));
+  el.addEventListener("blur", hideTip);
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+}
+
+//----- run metadata -----------------------------------------------------------
+// Plain-English "what was this run" note per snapshot label, shown on the runs legend.
+// Keep accurate -- see (private path) and scripts/bench/ladder.json.
+
+const RUN_NOTES = {
+  "gcp-l4-spot-baseline":
+    "Overnight GCP L4 Spot VM farm baseline, the pre-Modal path. Real 10- and 100-track " +
+    "batches on a persistent Spot VM, paying full boot + bootstrap (VM create, SSH ready, " +
+    "apt/uv/CUDA torch) before any track separates. Peak 2 GPUs, capped by a shared " +
+    "1-GPU-per-project quota bucket across 2 GCP projects. Highest ops-incident count of " +
+    "any run: Spot preemptions and bootstrap races.",
+  "modal-l4-spike-1trk":
+    "First Modal serverless spike: a single-track invocation just to prove the platform " +
+    "works. Fixed overhead is genuinely 0s (no VM to boot), but per-track wall time is the " +
+    "worst of all four runs because that one track alone pays the full cold container " +
+    "start and model load with nothing to amortize it across.",
+  "modal-l4-fan4":
+    "Same Modal L4 path fanned out to 4 concurrent invocations sharing warm containers. " +
+    "Per-track wall time and cost both drop sharply versus the 1-track spike because " +
+    "cold-start and model-load cost now spread across more tracks; ops incidents fall to zero.",
+  "ladder-kamili-hardwindow":
+    "Vocal-quality ladder run on 'Kamili' (Francis Mercier, Nitefreak, Idd Aziz) using a " +
+    "fixed-length clip and a pseudo-reference rung. Speed numbers are carried over " +
+    "unchanged from the fan4 run; the new data here is the first SI-SDR quality score, " +
+    "for the htdemucs overlap=0.1 rung against the ladder's top rung as reference.",
+};
+
+// Why each KPI matters for the demucs iteration loop -- kept here (not in kpi_ledger.json)
+// because the ledger is a thin, machine-appended data file (see kpi_append.py); this is
+// presentation-layer copy, appended onto the ledger's own kpi.title in the tile tooltip.
+const KPI_WHY = {
+  iter_latency_10trk_s:
+    "This is the number that made small iterations painfully slow on the GCP Spot VM " +
+    "path, since a ~265s VM boot dominates a batch this small.",
+  iter_latency_100trk_s:
+    "At this size, fixed overhead is a smaller slice of the total, so this reflects real " +
+    "per-track throughput more than a small batch does.",
+  fixed_overhead_s:
+    "This is what made small 10-track iterations painfully slow.",
+  per_track_wall_s:
+    "This is the number that actually matters once a run is big enough to amortize " +
+    "startup, and the one to watch when comparing a 1-track spike against a fanned-out run.",
+  separate_p50_s:
+    "This isolates whether the model itself got faster or slower, independent of infrastructure.",
+  model_load_per_track_s:
+    "A cold container pays this in full, a warm or fanned-out one amortizes it near zero " +
+    "-- this explains most of the gap between a single-track spike and a fan-out run.",
+  cost_per_track_usd:
+    "This decides whether farming the remaining backlog (over a thousand tracks) is affordable.",
+  max_parallel_gpus:
+    "More parallel GPUs clears the backlog faster; GCP capped this at a shared " +
+    "per-project quota bucket, Modal does not.",
+  tracks_cached_total:
+    "This is the actual progress metric against the library backlog, independent of how " +
+    "fast any single run was.",
+  ops_incidents_per_run:
+    "Each incident is wall-clock time lost babysitting infrastructure instead of separating tracks.",
+  si_sdr_db:
+    "This is the quality half of the speed/quality tradeoff the ladder exists to measure, " +
+    "so a speed win only counts if this does not collapse.",
+  region_iou:
+    "This measures whether the PreviewStrip vocal bars land in the right place, separate " +
+    "from stem audio quality.",
+  human_quality_1to10:
+    "This is the ground-truth check against si_sdr_db and region_iou, since neither " +
+    "automated metric perfectly tracks what a listener hears.",
+};
+
+//----- number formatting ----------------------------------------------------
+
+function fmtValue(v) {
+  if (v === null || v === undefined) return "--";
+  const abs = Math.abs(v);
+  if (abs !== 0 && abs < 0.01) return v.toPrecision(2);   // e.g. cost 0.0006
+  if (abs >= 1000) return v.toLocaleString("en-US");
+  if (Number.isInteger(v)) return String(v);
+  return String(Math.round(v * 100) / 100);
+}
+
+function fmtDelta(d) {
+  const s = fmtValue(Math.abs(d));
+  return (d > 0 ? "+" : d < 0 ? "-" : "") + s;
+}
+
+//----- direction judgement --------------------------------------------------
+
+// returns "good" | "bad" | "flat" given the raw change and the KPI direction
+function judge(delta, direction) {
+  if (delta === 0) return "flat";
+  const up = delta > 0;
+  if (direction === "higher_better") return up ? "good" : "bad";
+  if (direction === "lower_better") return up ? "bad" : "good";
+  fatal("KPI direction must be higher_better or lower_better, got <code>" +
+    escapeHtml(String(direction)) + "</code>");
+}
+
+const ARROW = { good: "▲", bad: "▼", flat: "▬" };  // up / down / bar
+
+//----- sparkline ------------------------------------------------------------
+
+// key: the KPI's key into each snapshot's values (used to read the raw, possibly-null
+// series directly, so nulls can be told apart from real values -- see the null-vs-zero
+// note in the page header). The base line is muted; the final segment + end dot take
+// the good/bad status color, so direction reads without relying on color alone.
+function sparkline(key, kpi, snapshots, verdict) {
+  const W = 180, H = 44, PAD = 6;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "spark");
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  svg.setAttribute("preserveAspectRatio", "none");
+
+  const nSnap = snapshots.length;
+  const xs = (i) => nSnap <= 1 ? W / 2 : PAD + (W - 2 * PAD) * (i / (nSnap - 1));
+  const raw = snapshots.map(s => s.values[key]);  // may contain null -- kept in place, not filtered
+  const present = raw.map((v, i) => ({ i, v })).filter(p => typeof p.v === "number");
+  let lo = Math.min(...present.map(p => p.v)), hi = Math.max(...present.map(p => p.v));
+  if (lo === hi) { lo -= 1; hi += 1; }  // flat series -> center the dot
+  const ys = (v) => H - PAD - (H - 2 * PAD) * ((v - lo) / (hi - lo));
+
+  const statusColor = verdict === "good" ? "var(--ok)"
+    : verdict === "bad" ? "var(--danger)" : "var(--muted)";
+
+  // segments between consecutive PRESENT points. Dashed whenever one or more null
+  // snapshots sit between them, so a skipped gap never reads as continuous data.
+  for (let k = 0; k < present.length - 1; k++) {
+    const a = present[k], b = present[k + 1];
+    const isLastSeg = k === present.length - 2;
+    const gapped = b.i - a.i > 1;
+    const seg = document.createElementNS(NS, "line");
+    seg.setAttribute("x1", xs(a.i)); seg.setAttribute("y1", ys(a.v));
+    seg.setAttribute("x2", xs(b.i)); seg.setAttribute("y2", ys(b.v));
+    seg.setAttribute("stroke", isLastSeg ? statusColor : "var(--muted)");
+    seg.setAttribute("stroke-width", "2");
+    seg.setAttribute("stroke-linecap", "round");
+    seg.setAttribute("vector-effect", "non-scaling-stroke");
+    if (gapped) seg.setAttribute("stroke-dasharray", "3,3");
+    svg.appendChild(seg);
+  }
+
+  // hollow dashed ticks for null (not-measured) snapshots -- never plotted as if
+  // they were a real 0, and never joined into the value line.
+  raw.forEach((v, i) => {
+    if (typeof v === "number") return;
+    const tick = document.createElementNS(NS, "circle");
+    tick.setAttribute("cx", xs(i));
+    tick.setAttribute("cy", H / 2);
+    tick.setAttribute("r", "2.5");
+    tick.setAttribute("fill", "none");
+    tick.setAttribute("stroke", "var(--muted)");
+    tick.setAttribute("stroke-width", "1.25");
+    tick.setAttribute("stroke-dasharray", "1.5,1.5");
+    const t = document.createElementNS(NS, "title");
+    t.textContent = snapshots[i].label + ": not measured in this run.";
+    tick.appendChild(t);
+    richTip(tick, "<strong>" + escapeHtml(snapshots[i].label) + "</strong><br>" +
+      "Not measured in this run -- different from a real 0.");
+    svg.appendChild(tick);
+  });
+
+  // dots: hover target + a per-snapshot readout, including the delta vs the
+  // previous PRESENT reading with direction-aware good/bad coloring.
+  present.forEach((p, k) => {
+    const last = k === present.length - 1;
+    const prevPt = k > 0 ? present[k - 1] : null;
+    const dot = document.createElementNS(NS, "circle");
+    dot.setAttribute("cx", xs(p.i));
+    dot.setAttribute("cy", ys(p.v));
+    dot.setAttribute("r", last ? "4" : "2.5");
+    dot.setAttribute("fill", last ? statusColor : "var(--muted)");
+    dot.setAttribute("stroke", "var(--surface)");   // surface ring for legibility
+    dot.setAttribute("stroke-width", "2");
+
+    let deltaText, deltaHtml;
+    if (prevPt) {
+      const d = p.v - prevPt.v;
+      const dv = judge(d, kpi.direction);
+      const word = d === 0 ? "unchanged" : (dv === "good" ? "improved" : "regressed");
+      deltaText = " (" + fmtDelta(d) + " " + kpi.unit + " vs " + snapshots[prevPt.i].label + ", " + word + ")";
+      deltaHtml = "<br><span class=\"tip-" + dv + "\">" + escapeHtml(fmtDelta(d)) + " " +
+        escapeHtml(kpi.unit) + "</span> vs <strong>" + escapeHtml(snapshots[prevPt.i].label) +
+        "</strong> (" + word + ")";
+    } else {
+      deltaText = " (first reading)";
+      deltaHtml = "<br>First reading for this KPI.";
+    }
+
+    const t = document.createElementNS(NS, "title");
+    t.textContent = snapshots[p.i].label + ": " + fmtValue(p.v) + " " + kpi.unit + deltaText;
+    dot.appendChild(t);
+    richTip(dot, "<strong>" + escapeHtml(snapshots[p.i].label) + "</strong><br>" +
+      escapeHtml(fmtValue(p.v)) + " " + escapeHtml(kpi.unit) + deltaHtml);
+    svg.appendChild(dot);
+  });
+
+  return svg;
+}
+
+//----- tiles ----------------------------------------------------------------
+
+function tile(key, kpi, snapshots) {
+  const el = document.createElement("div");
+  el.className = "tile";
+
+  const dirText = kpi.direction === "higher_better" ? "Higher is better." : "Lower is better.";
+  const why = KPI_WHY[key] || "";
+
+  const label = document.createElement("div");
+  label.className = "tile-label";
+  label.textContent = kpi.label;
+  label.title = kpi.label + " (" + kpi.unit + "). " + dirText + " " + kpi.title +
+    (why ? " " + why : "");
+  richTip(label, "<strong>" + escapeHtml(kpi.label) + "</strong> (" + escapeHtml(kpi.unit) + ")<br>" +
+    dirText + "<br><br>" + escapeHtml(kpi.title) + (why ? "<br><br>" + escapeHtml(why) : ""));
+  el.appendChild(label);
+
+  // non-null readings, carrying their snapshot index for time positioning
+  const points = snapshots
+    .map((s, i) => ({ i, v: s.values[key] }))
+    .filter(p => typeof p.v === "number");
+
+  if (points.length === 0) {
+    const v = document.createElement("div");
+    v.className = "value nodata";
+    v.textContent = "no data yet";
+    v.title = kpi.title + " (not measured in any snapshot yet)";
+    el.appendChild(v);
+    return el;
+  }
+
+  const latest = points[points.length - 1];
+  const prev = points.length >= 2 ? points[points.length - 2] : null;
+  const delta = prev ? latest.v - prev.v : 0;
+  const verdict = prev ? judge(delta, kpi.direction) : "first";
+
+  const valueRow = document.createElement("div");
+  valueRow.className = "value-row";
+  const value = document.createElement("span");
+  value.className = "value";
+  value.textContent = fmtValue(latest.v);
+  value.title = kpi.title + " -- latest reading (" + snapshots[latest.i].label + ").";
+  richTip(value, "<strong>" + escapeHtml(fmtValue(latest.v)) + " " + escapeHtml(kpi.unit) + "</strong><br>" +
+    "Latest reading, from <strong>" + escapeHtml(snapshots[latest.i].label) + "</strong>.<br><br>" +
+    escapeHtml(kpi.title));
+  const unit = document.createElement("span");
+  unit.className = "unit";
+  unit.textContent = kpi.unit;
+  valueRow.appendChild(value);
+  valueRow.appendChild(unit);
+
+  const deltaEl = document.createElement("span");
+  deltaEl.className = "delta " + verdict;
+  if (prev) {
+    const better = kpi.direction === "higher_better" ? "higher is better" : "lower is better";
+    const verb = verdict === "good" ? "improved" : verdict === "bad" ? "regressed" : "unchanged";
+    deltaEl.textContent = ARROW[verdict] + " " + fmtDelta(delta);
+    deltaEl.title = "Change since " + snapshots[prev.i].label + " (" + better + "): " + verb + ".";
+    richTip(deltaEl, "<span class=\"tip-" + verdict + "\">" + ARROW[verdict] + " " +
+      escapeHtml(fmtDelta(delta)) + " " + escapeHtml(kpi.unit) + "</span><br>Since <strong>" +
+      escapeHtml(snapshots[prev.i].label) + "</strong> (" + better + "): " + verb + ".");
+  } else {
+    deltaEl.textContent = "first reading";
+    deltaEl.title = "Only one reading so far; no change to show.";
+    richTip(deltaEl, "Only one reading so far for this KPI; nothing to compare against yet.");
+  }
+  valueRow.appendChild(deltaEl);
+  el.appendChild(valueRow);
+
+  const drawVerdict = prev ? verdict : "flat";
+  el.appendChild(sparkline(key, kpi, snapshots, drawVerdict));
+
+  if (points.length === 1 && snapshots.length > 1) {
+    const note = document.createElement("div");
+    note.className = "spark-note";
+    note.textContent = "single reading";
+    note.title = "This KPI has one non-null reading across " + snapshots.length +
+      " snapshots, so there is no trend line yet.";
+    el.appendChild(note);
+  }
+
+  return el;
+}
+
+//----- boot -----------------------------------------------------------------
+
+function validateLedger(l) {
+  assert(l && typeof l === "object", "ledger is not a JSON object");
+  assert(l.kpis && typeof l.kpis === "object", "ledger missing <code>kpis</code> object");
+  assert(Array.isArray(l.snapshots) && l.snapshots.length > 0,
+    "ledger <code>snapshots</code> must be a non-empty array");
+  Object.entries(l.kpis).forEach(([k, kpi]) => {
+    assert(typeof kpi.label === "string", "kpi <code>" + escapeHtml(k) + "</code> missing string label");
+    assert(kpi.direction === "lower_better" || kpi.direction === "higher_better",
+      "kpi <code>" + escapeHtml(k) + "</code> direction must be lower_better or higher_better");
+  });
+}
+
+function render(ledger) {
+  const app = document.getElementById("app");
+  app.innerHTML = "";
+
+  // one chip per snapshot, hover explains what that run was
+  const runs = document.createElement("div");
+  runs.className = "runs";
+  ledger.snapshots.forEach(s => {
+    const chip = document.createElement("span");
+    chip.className = "run-chip";
+    chip.textContent = s.label;
+    const note = RUN_NOTES[s.label] || "No description recorded for this run label.";
+    chip.title = s.label + " (" + s.ts + "): " + note;
+    richTip(chip, "<strong>" + escapeHtml(s.label) + "</strong><br>" + escapeHtml(s.ts) +
+      "<br><br>" + escapeHtml(note));
+    runs.appendChild(chip);
+  });
+  app.appendChild(runs);
+
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  Object.entries(ledger.kpis).forEach(([key, kpi]) => {
+    grid.appendChild(tile(key, kpi, ledger.snapshots));
+  });
+  app.appendChild(grid);
+
+  const footer = document.createElement("div");
+  footer.className = "footer";
+  const last = ledger.snapshots[ledger.snapshots.length - 1];
+  footer.innerHTML = ledger.snapshots.length + " snapshot(s); latest <code>" +
+    escapeHtml(last.label) + "</code> at <code>" + escapeHtml(last.ts) + "</code>.";
+  app.appendChild(footer);
+}
+
+function boot() {
+  fetch(LEDGER_URL, { cache: "no-store" })
+    .then(resp => {
+      if (!resp.ok) {
+        fatal("Could not fetch <code>" + LEDGER_URL + "</code> (HTTP " + resp.status + ").\n" +
+          "Serve this directory over HTTP -- <code>file://</code> fetch is blocked.\n" +
+          "Try: <code>python3 -m http.server</code> from scripts/bench/ then open " +
+          "<code>http://localhost:8000/kpi_chart.html</code>");
+      }
+      return resp.text();
+    })
+    .then(text => {
+      let l;
+      try { l = JSON.parse(text); }
+      catch (e) { fatal("<code>" + LEDGER_URL + "</code> is not valid JSON: " + escapeHtml(e.message)); }
+      validateLedger(l);
+      render(l);
+    })
+    .catch(err => {
+      if (!document.querySelector(".grid") && !document.querySelector(".fatal")) {
+        fatal("Failed to load <code>" + LEDGER_URL + "</code>: " + escapeHtml(err.message) + "\n" +
+          "This page must be served over HTTP. Run <code>python3 -m http.server</code> " +
+          "from scripts/bench/ and open it via <code>http://localhost:8000/</code>.");
+      }
+    });
+}
+
+boot();
+</script>

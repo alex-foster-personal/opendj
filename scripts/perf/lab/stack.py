@@ -858,10 +858,11 @@ def main() -> int:
         help="run a dirty worktree; head becomes <sha>+dirty.<content hash>, never the bare SHA",
     )
     sub.add_parser("down").add_argument("--name", required=True)
-    show = sub.add_parser("show").add_mutually_exclusive_group(required=True)
-    show.add_argument("--name")
+    show = sub.add_parser("show")
+    show_group = show.add_mutually_exclusive_group(required=True)
+    show_group.add_argument("--name")
     # the state file itself (driver.mjs --stack), wherever it lives
-    show.add_argument("--state", type=Path)
+    show_group.add_argument("--state", type=Path)
     sub.add_parser("verify").add_argument("--name", required=True)
     a = ap.parse_args()
     return {"up": cmd_up, "down": cmd_down, "show": cmd_show, "verify": cmd_verify}[a.cmd](a)

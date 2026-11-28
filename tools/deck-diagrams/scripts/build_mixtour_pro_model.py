@@ -445,7 +445,7 @@ def midi_rows(cs: list[C]) -> list[dict]:
 def build_midi(cs: list[C]) -> dict:
     return {
         "source": "midimap_MIXTOURPRO.pdf (manufacturer MIDI map, 2 pages) + hardware corrections; see sources",
-        "archived": "(private path) (local only, gitignored)",
+        "archived": "private-path-redacted (local only, gitignored)",
         "device": DEVICE,
         "vendor": VENDOR,
         "deck_channels": {

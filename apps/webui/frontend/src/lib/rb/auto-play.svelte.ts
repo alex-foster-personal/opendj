@@ -35,6 +35,8 @@ import {
 	handoffFailureIsRetryable,
 	getAutoPlayFeedEpoch,
 	getAutoPlayPlaylist,
+	rememberAutoPlayHandoffCaps,
+	registerAutoPlayFeedEpochCleanup,
 	registerAutoPlayRankProvider,
 	remainingAutoPlayCandidates,
 	pickFollowerDeck,
@@ -47,7 +49,9 @@ import {
 	type AutoPlayDeckSnap,
 	type AutoPlayHandoffPhase,
 	type AutoPlayMasterPromotion,
-	type FollowerUnloadStreak
+	type FollowerUnloadStreak,
+	autoPlayEnforcesOrder,
+	clearAutoPlaySetSource
 } from '$lib/rb/auto-play';
 import {
 	clearChartedAutoPlayOrder,
@@ -72,7 +76,21 @@ import {
 	resolveAutoPlaySourceForTick
 } from '$lib/rb/autoplay-silence-recover';
 import { clearEngineRecoveryStop, engineRecoveryStopReason } from '$lib/rb/engine-recovery-stop';
-import { dispatchPerformanceCommand } from '$lib/rb/performance-ipc.svelte';
+import {
+	dispatchPerformanceCommand,
+	performanceContextTimeNowSec,
+	performanceForgetStep,
+	performancePositionAnchor
+} from '$lib/rb/performance-ipc.svelte';
+import { mixerState } from '$lib/rb/audio-engine.svelte';
+import {
+	buildAutoPlayCrossfadeSchedule,
+	buildAutoPlayTimedFadeSchedule,
+	createAutoPlayCrossfadeDispatcher,
+	type AutoPlayCrossfadeCommand
+} from '$lib/rb/auto-play-crossfade';
+import { autoPlayMixTrackInput } from '$lib/rb/auto-play-next';
+import { pickAutoPlayMixPair } from '$lib/rb/auto-play-windows';
 import { uiPrefs } from '$lib/rb/prefs.svelte';
 import { pushToast } from '$lib/stores.svelte';
 import {
@@ -94,6 +112,7 @@ import {
 } from '$lib/rb/autoplay-stall.svelte';
 import { autoPlayDeckSnaps, autoPlayExcludeIds } from '$lib/rb/auto-play-snap';
 import { AutoPlayHandoffError } from '$lib/rb/auto-play-handoff-error';
+import { noteAutoPlayFallback } from '$lib/rb/autoplay-fallback-log';
 import { runAutoPlayHandoff } from '$lib/rb/auto-play-handoff';
 import {
 	autoPlayDecisionCuedTrack,
@@ -148,6 +167,36 @@ let _waitingFollowerFor: string | null = null;
 let _waitingEmptyFeedEpoch: number | null = null;
 /** IDs claimed before dispatch, never retired by a feed epoch, prevent duplicate loads. */
 let _claimedIds = new Set<string>();
+/** AUTOPLAY-16282: each deck's track at the last poll; undefined until AutoPlay first sees it. */
+let _deckSeen: Partial<Record<DeckId, string | null>> = {};
+/** Tracks a person put on a deck while AutoPlay ran (loaded with no AutoPlay claim): played next, never unloaded. */
+let _personCued = new Map<DeckId, string>();
+
+/** A deck whose track changed without an AutoPlay claim holds a person's cue; a deck seen first is a baseline. */
+function _notePersonCues(): void {
+	for (const id of DECK_IDS) {
+		const now = deckStates[id].stable_id;
+		const before = _deckSeen[id];
+		_deckSeen[id] = now;
+		if (before === undefined || before === now) continue;
+		if (now !== null && !_claimedIds.has(now)) _personCued.set(id, now);
+		else _personCued.delete(id);
+	}
+}
+
+/** The person's cue on this follower, while it is still there and stopped. */
+function _personCueOn(follower: DeckId, sourceStableId: string): string | null {
+	const track = _personCued.get(follower) ?? null;
+	const deck = deckStates[follower];
+	return track !== null && deck.stable_id === track && !deck.playing && track !== sourceStableId
+		? track
+		: null;
+}
+
+function _forgetPersonCues(): void {
+	_deckSeen = {};
+	_personCued = new Map();
+}
 /** Deferred master promotion, retried until the follower is audible (row 18). */
 let _pendingMaster: { deck: DeckId; stable_id: string } | null = null;
 let _promoting = false;
@@ -254,12 +303,27 @@ function _syncPlayedSet(): void {
  * after is, because the operator now has a loaded deck and a second load would
  * be exactly the duplicate this module exists to prevent.
  */
+function _mixTrackInput(deck: DeckId) {
+	const st = deckStates[deck];
+	const grid = st.anlz?.beatgrid.beats ?? [];
+	return autoPlayMixTrackInput(
+		grid,
+		(st.duration_ms ?? 0) / 1000,
+		st.anlz?.phrases ?? [],
+		st.anlz?.phrases_source,
+		st.anlz?.vocals ?? null
+	);
+}
+
 async function _handoff(
 	source: AutoPlayDeckSnap,
 	follower: DeckId,
 	nextId: string,
 	generation: number
 ): Promise<void> {
+	const handoffId = `autoplay:${source.stable_id}:${nextId}:${generation}`;
+	const mixPair = pickAutoPlayMixPair(_mixTrackInput(source.id), _mixTrackInput(follower));
+	let crossfadeRunner: ReturnType<typeof createAutoPlayCrossfadeDispatcher> | null = null;
 	const outcome = await runAutoPlayHandoff(nextId, {
 		stillArmed: () => _armedAt(generation),
 		followerStableId: () => deckStates[follower].stable_id,
@@ -272,6 +336,70 @@ async function _handoff(
 				'autoplay-handoff'
 			),
 		beatSync: () => applyAutoPlayBeatSyncDecision(source, follower),
+		followerReadyForPlay: () => {
+			const st = deckStates[follower];
+			return st.stable_id === nextId && st.duration_ms !== null;
+		},
+		// Stems upgrade after the load resolves; the full mix plays meanwhile, so this is waited for, never a refusal.
+		followerStemsSettled: () => deckStates[follower].stems.status !== 'loading',
+		sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+		primeFollowerFader: () =>
+			dispatchPerformanceCommand(
+				{ type: 'fader', deck: follower, value: 0 },
+				undefined,
+				'autoplay-handoff'
+			),
+		buildCrossfade: (): AutoPlayCrossfadeCommand[] => {
+			const srcCh = mixerState.channels[source.id];
+			const folCh = mixerState.channels[follower];
+			const levels = {
+				handoff_id: handoffId,
+				source_deck: source.id,
+				follower_deck: follower,
+				source_fader: srcCh.fader,
+				follower_target_fader: folCh.fader > 0 ? folCh.fader : 1,
+				crossfader: mixerState.crossfader,
+				source_assign: srcCh.assign,
+				follower_assign: folCh.assign
+			};
+			const beatFade = buildAutoPlayCrossfadeSchedule({
+				...levels,
+				mix_pair: mixPair,
+				outgoing_beats: deckStates[source.id].anlz?.beatgrid.beats ?? [],
+				anchor: performancePositionAnchor(source.id)
+			});
+			if (beatFade.length > 0) return beatFade;
+			// No grid or no anchor on the outgoing deck: the same fade on the audio clock, so the primed follower is heard.
+			// No clock means no audio graph, so nothing is playing to fade from.
+			const nowContextSec = performanceContextTimeNowSec();
+			if (!Number.isFinite(nowContextSec)) return [];
+			console.info(
+				`[autoplay] no beat grid on deck ${source.id}: timed fade into deck ${follower}`
+			);
+			noteAutoPlayFallback(
+				'timed_fade',
+				`no beat grid on deck ${source.id}, timed fade into deck ${follower}`
+			);
+			return buildAutoPlayTimedFadeSchedule({
+				...levels,
+				now_context_sec: nowContextSec,
+				remaining_ms: remainingMs(
+					deckAudioClockPositionMs(source.id),
+					deckStates[source.id].duration_ms
+				),
+				bpm: deckStates[source.id].bpm
+			});
+		},
+		runCrossfade: (schedule) => {
+			crossfadeRunner = createAutoPlayCrossfadeDispatcher({
+				dispatch: (command) => dispatchPerformanceCommand(command, undefined, 'autoplay-handoff'),
+				forgetStep: performanceForgetStep,
+				contextNowSec: performanceContextTimeNowSec,
+				stillArmed: () => _armedAt(generation)
+			});
+			crossfadeRunner.start(schedule);
+			return () => crossfadeRunner?.cancel();
+		},
 		play: () =>
 			dispatchPerformanceCommand(
 				{ type: 'play', deck: follower, playing: true },
@@ -429,6 +557,8 @@ function _pickNext(
 	follower: DeckId,
 	excludeIds: ReadonlySet<string>
 ): string | null {
+	const personCue = _personCueOn(follower, source.stable_id!);
+	if (personCue !== null) return personCue;
 	const bounds = tempoBoundsFromPitchRange(pitchRanges[follower]);
 	const heard = _heardMaster(source.id);
 	return pickNextStableId({
@@ -439,10 +569,10 @@ function _pickNext(
 		key_shift_max: uiPrefs.compatible_filter.key_shift_max,
 		exclude_ids: excludeIds,
 		played_ids: _playedIds,
-		enforce_play_order: uiPrefs.auto_play_enforce_order,
+		enforce_play_order: autoPlayEnforcesOrder(uiPrefs),
 		min_tempo_ratio: bounds.min,
 		max_tempo_ratio: bounds.max,
-		maximize_reach: !uiPrefs.auto_play_enforce_order && uiPrefs.auto_play_maximize_reach,
+		maximize_reach: !autoPlayEnforcesOrder(uiPrefs) && uiPrefs.auto_play_maximize_reach,
 		exclude_identities: deckSongIdentities(),
 		prefer_beatgrid: uiPrefs.beat_sync_max
 	});
@@ -473,6 +603,10 @@ function _pollEarlyDecision(
 			_claimedIds.add(track);
 			_playedIds.add(sourceId);
 			_playedIds.add(track);
+		},
+		release: (track) => {
+			_claimedIds.delete(track);
+			_playedIds.delete(track);
 		},
 		stillArmed: () => _armedAt(generation)
 	});
@@ -625,7 +759,7 @@ function _resolveNextOrReportExhaustion(
 		const reason = autoPlayStallReason({
 			all_missing: allMissing,
 			load_failures: _attemptsFor.source === source.stable_id && _attemptsFor.failed_ids.length > 0,
-			enforce_order: uiPrefs.auto_play_enforce_order
+			enforce_order: autoPlayEnforcesOrder(uiPrefs)
 		});
 		pushToast(autoPlayExhaustionToast(reason), 'error');
 		// The tracks worth NAMING differ by cause: for a load failure they are
@@ -656,6 +790,7 @@ function _claimHandoff(source: AutoPlaySourceSnap, nextId: string): number {
 	_claimedIds.add(nextId);
 	_playedIds.add(source.stable_id);
 	_playedIds.add(nextId);
+	rememberAutoPlayHandoffCaps(nextId);
 	return generation;
 }
 
@@ -702,6 +837,7 @@ async function _runHandoff(
 					`did not finish: ${message}`,
 				'error'
 			);
+			noteAutoPlayFallback('handoff_failed', message);
 			noteAutoPlayHandoffStall(
 				'handoff-incomplete',
 				source.stable_id,
@@ -770,11 +906,14 @@ async function _runHandoff(
 
 async function _tick(): Promise<void> {
 	if (!uiPrefs.auto_play_enabled) {
+		_forgetPersonCues();
+		clearAutoPlaySetSource();
 		_clearChartedOrder();
 		_pendingMaster = null;
 		resetAutoPlayIdleClock();
 		return;
 	}
+	_notePersonCues();
 	// AUTOPLAN-04: before the yield, because the plan it follows is the one AutoPlay is yielding to.
 	syncAutoPlayDecision();
 	// AGENT-29: a scheduled or running agent plan owns the mix: no promotion and no handoff until it ends.
@@ -885,6 +1024,9 @@ export function installAutoPlay(): () => void {
 		throw new Error('auto-play already installed');
 	}
 	const unregisterRankProvider = registerAutoPlayRankProvider(() => autoPlayOrder.rankOf);
+	const unregisterFeedEpochCleanup = registerAutoPlayFeedEpochCleanup(() => {
+		void cancelAutoPlayDecision();
+	});
 	_stopArmWatcher = $effect.root(() => {
 		$effect(() => {
 			_followerUnloadStreak = null;
@@ -920,6 +1062,7 @@ export function installAutoPlay(): () => void {
 	});
 	return () => {
 		_generation += 1;
+		unregisterFeedEpochCleanup();
 		unregisterRankProvider();
 		_stopArmWatcher?.();
 		_stopArmWatcher = null;
@@ -936,6 +1079,7 @@ export function installAutoPlay(): () => void {
 		resetAutoPlaySilenceRecovery();
 		_noMasterSinceMs = null;
 		_claimedIds = new Set();
+		_forgetPersonCues();
 		_playedIds = new Set();
 		_unplayableIds = new Set();
 		_attemptsFor = { source: '', failed_ids: [] };

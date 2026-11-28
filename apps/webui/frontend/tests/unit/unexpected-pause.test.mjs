@@ -20,7 +20,12 @@ const base = {
 	autoplay_handoff_in_flight: false
 };
 
-const RAW_DIAGNOSTIC_TOKENS = [/cause=/, /position_ms=/, /decoded_duration_ms=/, /metadata_duration_ms=/];
+const RAW_DIAGNOSTIC_TOKENS = [
+	/cause=/,
+	/position_ms=/,
+	/decoded_duration_ms=/,
+	/metadata_duration_ms=/
+];
 
 function assertHumanMessage(message) {
 	for (const token of RAW_DIAGNOSTIC_TOKENS) {
@@ -136,8 +141,10 @@ describe('formatUnexpectedPauseDiagnostic', () => {
 	});
 });
 
-describe('formatUnexpectedPauseMessage', () => {
-	it('formats source-ended-early with deck, stop time, and listed end', () => {
+// private-path-redacted section 1: human source-ended-early copy must stay
+// truthful for every duration-evidence state (issue #13223).
+describe('source-ended-early duration evidence', () => {
+	it('[if] listed duration is available for an early source end [then] the toast names deck, stop, and listed end, [else stop].', () => {
 		const message = mod.formatUnexpectedPauseMessage({
 			cause: 'source-ended-early',
 			deck: 2,
@@ -149,10 +156,11 @@ describe('formatUnexpectedPauseMessage', () => {
 			message,
 			"Deck 2 stopped at 0:29, before the track's listed end (4:12). The audio file may be cut short."
 		);
+		assert.doesNotMatch(message, /decoded audio ends/);
 		assertHumanMessage(message);
 	});
 
-	it('labels decoded duration when metadata is unavailable', () => {
+	it('[if] only decoded duration is available for an early source end [then] the toast names decoded end not listed length, [else stop].', () => {
 		const message = mod.formatUnexpectedPauseMessage({
 			cause: 'source-ended-early',
 			deck: 1,
@@ -164,20 +172,29 @@ describe('formatUnexpectedPauseMessage', () => {
 			message,
 			'Deck 1 stopped at 0:29, before the decoded audio ends (0:30). The audio file may be cut short.'
 		);
-		assertHumanMessage(message);
-	});
-
-	it('states listed length is unavailable when both durations are missing', () => {
-		const message = mod.formatUnexpectedPauseMessage({
-			cause: 'source-ended-early',
-			deck: 2,
-			position_ms: 29_692
-		});
-		assert.match(message, /listed length is unavailable/);
 		assert.doesNotMatch(message, /listed end/);
 		assertHumanMessage(message);
 	});
 
+	it('[if] neither duration is available [then] the toast says listed length is unavailable, [else stop].', () => {
+		const message = mod.formatUnexpectedPauseMessage({
+			cause: 'source-ended-early',
+			deck: 2,
+			position_ms: 29_692,
+			decoded_duration_ms: null,
+			metadata_duration_ms: null
+		});
+		assert.match(
+			message,
+			/Deck 2 stopped at 0:29 before the track should have ended\. The listed length is unavailable\. The audio file may be cut short\./
+		);
+		assert.doesNotMatch(message, /listed end/);
+		assert.doesNotMatch(message, /decoded audio ends/);
+		assertHumanMessage(message);
+	});
+});
+
+describe('formatUnexpectedPauseMessage', () => {
 	it('formats context-suspended without diagnostic tokens', () => {
 		const message = mod.formatUnexpectedPauseMessage({
 			cause: 'context-suspended',

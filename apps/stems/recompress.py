@@ -5,7 +5,10 @@ STEM-8231 (Mon 2 Nov / Tue 3 Nov 2026): an MP3 bundle whose parts are over the
 whole-set rule (each part at max(floor(source_kbps / 4) on the ladder, its
 floor: 96 kbps bass and drums, 64 vocals and other), measured as part bytes
 over the stems' duration, is decoded and re-encoded to that rule through the
-same encoder; a compliant one is skipped as SKIP_AT_POLICY. Everything below
+same decoder. Newly encoded generations use the byte-probed source output
+specification and must pass the shared publication guard; the legacy size
+metadata is not admission evidence. A compliant existing set is skipped as
+SKIP_AT_POLICY. Everything below
 (locking, snapshot, verify, backup, journaled swap) applies to both.
 
 WHY. From Fri 2 Oct 2026 (STEM-51) until STEM-57, the installed app wrote every
@@ -39,7 +42,7 @@ SAFETY.
     ``--live`` run before it plans (the backup goes back).
   * It refuses while a stems job is queued or running in ``jobs.db``, and when
     ``jobs.db`` cannot be read (absence of evidence is not idle;
-    (private path)). ``--no-jobs-db-ok`` accepts a data dir that
+    private-path-redacted). ``--no-jobs-db-ok`` accepts a data dir that
     has never had a jobs database. The same check runs again immediately
     before EACH bundle is swapped in: a job that appeared mid-pass stops that
     swap and the rest of the pass (exit 3), leaving those bundles as they
@@ -94,6 +97,7 @@ from apps.stems.bundle_lock import (
     bundle_lock,
     data_dir_of_bundle,
     discard_landed_swap_backup,
+    publish_bundle,
     readers_held_off,
     swap_backup_path,
     undo_failed_swap,
@@ -218,7 +222,8 @@ def _swap_in(
     # long bundle hash must not land after it (Codex P1 on #6820).
     if source_bytes_unchanged is not None:
         source_bytes_unchanged()
-    with bundle_lock(bundle_dir):
+
+    def require_unchanged() -> None:
         if before_swap is not None:
             before_swap()
         source_unchanged()
@@ -227,57 +232,76 @@ def _swap_in(
                 f"{bundle_dir.name}: replaced or rewritten while this pass verified it; "
                 "left as the other writer published it"
             )
-        # A generic swap backup a publisher killed after landing this bundle
-        # left behind is an older render. Were this pass killed between its
-        # renames, the read barrier would restore that backup before this
-        # pass's own journal and serve it, stranding the newer bundle in
-        # ``backup_dir``; so it goes before anything moves (Codex on #6820).
-        if not discard_landed_swap_backup(bundle_dir):
-            raise SwapBackupStuckError(swap_backup_path(bundle_dir))
-        before = _dir_bytes(bundle_dir)
-        _mkdir_durably(backup_dir.parent)
-        if backup_dir.exists():
-            raise FileExistsError(f"backup already holds {backup_dir}")
-        # The new bundle's bytes reach the disk before anything moves: renames
-        # flush only directory entries, so without this a power loss after the
-        # journal is gone could leave the live bundle's parts empty and no
-        # record of the intact backup (Codex on #6820).
-        _fsync_tree(new_dir)
-        journal = _write_swap_journal(bundle_dir, backup_dir)
-        # Plain renames, never a copy-then-delete: each step is atomic, so a
-        # process killed between them leaves one whole bundle in exactly one
-        # of the two places the journal names. A --backup-dir on another
-        # volume fails here (EXDEV) before anything has moved. Each rename is
-        # flushed into both directories before the next step, and the journal
-        # goes only once the bundle's final place is on disk, so after a power
-        # loss the journal never outlives the moves it describes (Codex P1 on
-        # #6821).
-        # The canonical path is empty between the two renames, so readers are
-        # held off for the window (Codex on #6821).
-        # A flush can raise after its rename landed, so a failure anywhere in
-        # the two moves is undone from what is on disk, and the journal goes
-        # only once the old bundle is back (Sol on #6820).
-        with readers_held_off(bundle_dir):
-            try:
-                _rename_durably(bundle_dir, backup_dir)
-                _rename_durably(new_dir, bundle_dir)
-            except BaseException:
-                undo_failed_swap(bundle_dir, backup_dir, new_dir)
-                _remove_journal(journal)
-                raise
-        # The swap has landed: readers already get the new bundle, so a
-        # journal entry that will not go is not this bundle's failure. With
-        # the bundle in place the entry reads as landed to every later reader
-        # (recover_orphaned_swaps, clear_landed_recompress_journal), so it is
-        # left for the next pass and named here (Codex on #6820).
+
+    before = _dir_bytes(bundle_dir)
+    publish_bundle(
+        bundle_dir,
+        staged_dir=new_dir,
+        source_path=source_path,
+        before_commit=require_unchanged,
+        retained_backup=backup_dir,
+    )
+    return before
+
+
+def _commit_retained_bundle(new_dir: Path, bundle_dir: Path, backup_dir: Path) -> int:
+    """Commit an admitted generation, retaining its journaled previous generation.
+
+    Only the shared publisher calls this for new store generations, after its
+    byte-derived quality guard and while holding the writer lock. Recovery
+    operations restore already published data without readmitting it.
+    """
+    # A generic swap backup a publisher killed after landing this bundle
+    # left behind is an older render. Were this pass killed between its
+    # renames, the read barrier would restore that backup before this
+    # pass's own journal and serve it, stranding the newer bundle in
+    # ``backup_dir``; so it goes before anything moves (Codex on #6820).
+    if not discard_landed_swap_backup(bundle_dir):
+        raise SwapBackupStuckError(swap_backup_path(bundle_dir))
+    before = _dir_bytes(bundle_dir)
+    _mkdir_durably(backup_dir.parent)
+    if backup_dir.exists():
+        raise FileExistsError(f"backup already holds {backup_dir}")
+    # The new bundle's bytes reach the disk before anything moves: renames
+    # flush only directory entries, so without this a power loss after the
+    # journal is gone could leave the live bundle's parts empty and no
+    # record of the intact backup (Codex on #6820).
+    _fsync_tree(new_dir)
+    journal = _write_swap_journal(bundle_dir, backup_dir)
+    # Plain renames, never a copy-then-delete: each step is atomic, so a
+    # process killed between them leaves one whole bundle in exactly one
+    # of the two places the journal names. A --backup-dir on another
+    # volume fails here (EXDEV) before anything has moved. Each rename is
+    # flushed into both directories before the next step, and the journal
+    # goes only once the bundle's final place is on disk, so after a power
+    # loss the journal never outlives the moves it describes (Codex P1 on
+    # #6821).
+    # The canonical path is empty between the two renames, so readers are
+    # held off for the window (Codex on #6821).
+    # A flush can raise after its rename landed, so a failure anywhere in
+    # the two moves is undone from what is on disk, and the journal goes
+    # only once the old bundle is back (Sol on #6820).
+    with readers_held_off(bundle_dir):
         try:
+            _rename_durably(bundle_dir, backup_dir)
+            _rename_durably(new_dir, bundle_dir)
+        except BaseException:
+            undo_failed_swap(bundle_dir, backup_dir, new_dir)
             _remove_journal(journal)
-        except OSError as exc:
-            print(
-                f"{bundle_dir.name}: swapped in, but its journal entry {journal} was not cleared ({exc}); "
-                "the next --live pass clears it",
-                file=sys.stderr,
-            )
+            raise
+    # The swap has landed: readers already get the new bundle, so a
+    # journal entry that will not go is not this bundle's failure. With
+    # the bundle in place the entry reads as landed to every later reader
+    # (recover_orphaned_swaps, clear_landed_recompress_journal), so it is
+    # left for the next pass and named here (Codex on #6820).
+    try:
+        _remove_journal(journal)
+    except OSError as exc:
+        print(
+            f"{bundle_dir.name}: swapped in, but its journal entry {journal} was not cleared ({exc}); "
+            "the next --live pass clears it",
+            file=sys.stderr,
+        )
     return before
 
 

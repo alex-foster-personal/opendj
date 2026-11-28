@@ -4,7 +4,7 @@ When ``previewctl sync --ff-only`` cannot fast-forward the preview worktree
 from ``origin/main``, this helper refuses (leaving HEAD untouched), files one
 ``queue:ready`` issue naming the divergent commits, and exits non-zero.
 
-Recovery stays the documented R2 rebuild in ``docs/ops/periodic-checks.md``;
+Recovery stays the documented R2 rebuild in ``private-path-redacted``;
 this module never merges without ``--ff-only``, never rebases, never resets,
 and never runs ``checkout -B``.
 
@@ -27,7 +27,7 @@ from scripts.preview_drift_git import MeasurementError
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 DEFAULT_MAIN_REF = "origin/main"
-DEFAULT_REPOSITORY = "private_owner/music-dj-tools"
+DEFAULT_REPOSITORY = "maintainer/music-dj-tools"
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -140,7 +140,7 @@ def build_issue_body(
     lines.extend(
         [
             "",
-            "Recovery: see `docs/ops/periodic-checks.md` R2.",
+            "Recovery: see `private-path-redacted` R2.",
             "Capture a branch first, then `checkout -B` from `origin/main`.",
             "Never `git reset --hard`.",
         ]

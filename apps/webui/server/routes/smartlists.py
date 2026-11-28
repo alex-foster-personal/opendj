@@ -210,7 +210,7 @@ def _row_to_model(row: tuple) -> SmartlistRow:
 
 def get_smartlists_conn(request: Request) -> Iterator[sqlite3.Connection]:
     db_path = Path(
-        getattr(request.app.state, "state_db_path", "(private path)")
+        getattr(request.app.state, "state_db_path", "private-path-redacted")
     )
     if not db_path.exists():
         raise HTTPException(status_code=503, detail={
@@ -234,7 +234,7 @@ def get_smartlists_conn(request: Request) -> Iterator[sqlite3.Connection]:
 
 def get_smartlists_write_conn(request: Request) -> Iterator[sqlite3.Connection]:
     db_path = Path(
-        getattr(request.app.state, "state_db_path", "(private path)")
+        getattr(request.app.state, "state_db_path", "private-path-redacted")
     )
     if not db_path.exists():
         raise HTTPException(status_code=503, detail={

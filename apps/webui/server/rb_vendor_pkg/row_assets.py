@@ -36,7 +36,7 @@ it live on every call.
 MEMORY. One entry is two vendor path strings, a 16-byte digest of what every
 path on the row looked like, the preview strip as base64 and the vocal regions
 as JSON text. The measured figure is in
-``(private path)``. The cache is
+``private-path-redacted``. The cache is
 least-recently-used and holds at most :data:`ROW_ASSET_CACHE_MAX_ENTRIES` rows.
 """
 

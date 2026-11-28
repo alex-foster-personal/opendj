@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 503212,
+  "measured_with_pr": 504110,
+  "sha": "2b773f491d",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR 15653 (MIXUX-15653) adds the Levels modal (per channel auto gain, R, M) beside the top bar speaker and the trim knob's auto gain ghost to the performance surface: measured +898 B gzip by CI over main, ceiled to 1 KiB. The R/M buttons and auto gain readout leave every channel strip at the same time.",
+  "payback": "none planned; the growth is the modal the owner asked for"
+}

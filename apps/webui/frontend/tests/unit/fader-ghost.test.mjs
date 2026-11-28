@@ -2,14 +2,75 @@
 // [if] ghost diverges [then] idle threshold and reversal helpers fire guidance
 // [if] ghost and software values reconcile [then] ghost clears
 import assert from 'node:assert/strict';
-import { before, test } from 'node:test';
+import { before, beforeEach, test } from 'node:test';
 
+import { driveClock } from './driven-clock.mjs';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let ghost;
 
 before(async () => {
 	ghost = await loadTypeScriptModule('src/lib/rb/fader-ghost.svelte.ts');
+});
+
+beforeEach(() => {
+	for (const deck of [1, 2, 3, 4]) ghost.clearGhost(deck);
+});
+
+// [if] an indirect move diverges [then] retain its first anchor and guidance, [else stop].
+test('indirect moves preserve the first anchor, idle deadline and visible guidance', () => {
+	// Driven clock (issues #16882, #16954): whole-millisecond stamps, so idleSince + FADER_IDLE_MS
+	// is exactly the deadline on every run, not one ulp under it for a fractional real stamp.
+	const clock = driveClock();
+	try {
+		ghost.onIndirectFaderAdjust(2, 0.8, 0.6);
+		const opened = ghost.faderGhostByDeck[2];
+		assert.equal(opened.ghostValue, 0.8);
+		assert.equal(opened.diverged, true);
+		ghost.onIndirectFaderAdjust(2, 0.6, 0.4);
+		assert.equal(ghost.faderGhostByDeck[2], opened);
+		ghost.tickFaderGhostIdle(opened.idleSince + ghost.FADER_IDLE_MS);
+		const shown = ghost.faderGhostByDeck[2];
+		assert.equal(ghost.guidanceVisible(2), true);
+		assert.equal(ghost.rejoinGlowActive(2), true);
+		ghost.onIndirectFaderAdjust(2, 0.4, 0.3);
+		assert.equal(ghost.faderGhostByDeck[2], shown);
+		ghost.onIndirectFaderAdjust(2, 0.3, 0.805);
+		assert.equal(ghost.faderGhostByDeck[2].ghostValue, null);
+		assert.equal(ghost.guidanceVisible(2), false);
+		assert.equal(ghost.rejoinGlowActive(2), false);
+	} finally {
+		clock.restore();
+	}
+});
+
+test('no-op, clamped and sub-epsilon indirect writes do not create a ghost', () => {
+	for (const [before, after] of [[1, 1], [0, 0], [0.5, 0.505]]) {
+		ghost.onIndirectFaderAdjust(1, before, after);
+		assert.equal(ghost.faderGhostByDeck[1].ghostValue, null);
+	}
+	ghost.openGhost(1, 0.2, 0.8);
+	const existing = ghost.faderGhostByDeck[1];
+	ghost.onIndirectFaderAdjust(1, 0.8, 0.8);
+	assert.equal(ghost.faderGhostByDeck[1], existing);
+});
+
+test('off-track wheel shares indirect reconciliation; hover guard remains direct-only', () => {
+	ghost.onWheelFaderAdjust(1, 0.8, 0.5, true);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, null);
+	ghost.onWheelFaderAdjust(1, 0.8, 0.5, false);
+	ghost.onWheelFaderAdjust(1, 0.5, 0.3, false);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, 0.8);
+	ghost.onWheelFaderAdjust(1, 0.3, 0.8, false);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, null);
+});
+
+test('direct single-fader release keeps its pointer anchor and epsilon reconciliation', () => {
+	ghost.onFaderDragEnd(1, 0.25, 0.7);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, 0.25);
+	assert.equal(ghost.guidanceVisible(1), false);
+	ghost.onFaderDragEnd(1, 0.25, 0.255);
+	assert.equal(ghost.faderGhostByDeck[1].ghostValue, null);
 });
 
 test('values reconcile within epsilon', () => {
@@ -21,6 +82,16 @@ test('idle threshold is 2000ms', () => {
 	const now = 10_000;
 	assert.equal(ghost.shouldShowGuidanceAfterIdle(now - 1999, now), false);
 	assert.equal(ghost.shouldShowGuidanceAfterIdle(now - 2000, now), true);
+});
+
+test('idle threshold holds for a fractional stamp whose sum rounds down', () => {
+	// (51.306999999999995 + 2000) - 51.306999999999995 is 1999.9999999999998
+	// in IEEE doubles: the timer fires at idleSince + FADER_IDLE_MS and must
+	// still count as idle. This made fader-shift-select.test.mjs flaky on main.
+	const idleSince = 51.306999999999995;
+	assert.ok(idleSince + ghost.FADER_IDLE_MS - idleSince < ghost.FADER_IDLE_MS);
+	assert.equal(ghost.shouldShowGuidanceAfterIdle(idleSince, idleSince + ghost.FADER_IDLE_MS), true);
+	assert.equal(ghost.shouldShowGuidanceAfterIdle(idleSince, idleSince + ghost.FADER_IDLE_MS - 1), false);
 });
 
 test('guidance cycle constant is 3000ms', () => {

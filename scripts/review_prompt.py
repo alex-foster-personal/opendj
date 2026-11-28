@@ -56,6 +56,14 @@ CURSOR_FENCE = Fence("<<<CURSOR_JSON", "CURSOR_JSON>>>")
 #: ANY of them: a block fenced for another lane is never this lane's answer.
 ALL_FENCES = (SOL_FENCE, CLAUDE_FENCE, GROK_FENCE, CURSOR_FENCE)
 
+#: Fence per review-canary lane slug (`scripts/review_canary.py`).
+CANARY_LANE_FENCES: dict[str, Fence] = {
+    "sol": SOL_FENCE,
+    "grok": GROK_FENCE,
+    "cursor": CURSOR_FENCE,
+    "claude": CLAUDE_FENCE,
+}
+
 #: The placeholder the example block below carries where a real reply must
 #: carry this run's id. `codex exec` echoes the prompt into its own stdout, so
 #: the transcript the parser reads always contains this example verbatim -- and

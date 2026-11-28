@@ -11,9 +11,9 @@ Two tiers live here and they answer different questions:
   it fully controls, which is what makes an assertion about one merge rule
   readable;
 * the REAL tier (``real_library_db``, ``real_library_hub_and_spokes``) builds
-  a fleet from a read-only snapshot of a supplied real library. This tier
-  exercises the supplied writer history, schema migration and playlists;
-  historical private inputs are not included with this source.
+  a fleet from a private copy of the 9,986-track production library, which is
+  the only thing that can say whether the engine survives four eras of writer,
+  a v5 schema migrating under the sync set, and 160 real playlists.
 
 The real tier SKIPS where the library is absent (CI, cloud sessions) rather
 than fabricating one, mirroring ``tests/webui/test_settings.py``. Its
@@ -56,7 +56,7 @@ from apps.sync_hub import service as sync_service
 # the deletion cannot recur. A module defining its own ``hub``/``hub_dir``
 # still wins: a module-level fixture takes precedence over a conftest one.
 from tests.cloudsync.test_hub_sync import hub, hub_dir, spoke_a, spoke_b  # noqa: F401
-from tests.waits import start_uvicorn_in_thread
+from tests.waits import start_uvicorn_in_thread, stop_uvicorn_in_thread
 
 from .enrollment_transport import TestClientTransport
 from .real_library import (
@@ -80,9 +80,28 @@ LIVE_R2_ENV_VARS: tuple[str, ...] = (
     "R2_SECRET_ACCESS_KEY",
 )
 
-#: Captured private timestamp-input bindings LEGACY_STAMPS and
-#: CANONICAL_STAMPS are withheld with their exact consumer family in the
-#: public derivative. No replacement input or baseline is supplied.
+#: Stored ``updated_at`` / ``deleted_at`` spellings the protocol CANNOT order,
+#: for parametrizing an engine test canonical-vs-legacy instead of
+#: hand-writing an ``UPDATE`` at each site. The first entry is the exact shape
+#: the real 9,986-track library holds 20 of, in both ``tracks`` and
+#: ``track_locations`` -- SQLite's own ``CURRENT_TIMESTAMP`` spelling. Keeping
+#: it here means the synthetic tier can no longer miss this class of row.
+LEGACY_STAMPS: tuple[str, ...] = (
+    "2026-07-24 16:37:42",     # the real library's own shape, verbatim
+    "2024-11-01T12:00:00",     # naive ISO8601, T-separated
+    "0000-01-01T00:00:00+00:00",  # sync_stamp.EPOCH: year zero, unparseable
+    "not-a-timestamp",
+)
+
+#: The control for :data:`LEGACY_STAMPS`: spellings the protocol DOES order.
+#: A test parametrized over the legacy set alone would pass for an engine that
+#: had simply stopped syncing, so every quarantine assertion pairs with one of
+#: these (``private-path-redacted``).
+CANONICAL_STAMPS: tuple[str, ...] = (
+    "2026-07-24T16:37:42.000000+00:00",
+    "2024-11-01T12:00:00Z",
+    "0001-01-01T00:00:00.000000+00:00",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -114,8 +133,9 @@ class InMemoryAssetS3:
     """Dict-backed implementation of the narrow asset S3 protocol.
 
     Same sanctioned pattern as :class:`apps.cloud.lock.FakeS3Client`: a real
-    object store's semantics, no network. ``etag`` is ``sha1(body)`` so a
-    conditional create is predictable.
+    object store's semantics, no network. ``etag`` is ``md5(body)``, exactly what
+    R2 returns for a single-part PUT (asserted live in ``test_cloud_offload_live``),
+    so offload verification checks the fake against the same rule as R2.
 
     ``fail_puts`` exists for exactly one assertion -- that push-then-delete
     never deletes a local file whose upload did not land.
@@ -129,7 +149,7 @@ class InMemoryAssetS3:
 
     @staticmethod
     def _etag(body: bytes) -> str:
-        return '"' + hashlib.sha1(body).hexdigest() + '"'
+        return '"' + hashlib.md5(body, usedforsecurity=False).hexdigest() + '"'
 
     def head_object(self, bucket: str, key: str) -> AssetHead | None:
         self.head_calls.append((bucket, key))
@@ -161,6 +181,17 @@ class InMemoryAssetS3:
 
     def delete_object(self, bucket: str, key: str) -> bool:
         return self.store.pop((bucket, key), None) is not None
+
+    def download_to(self, bucket: str, key: str, handle, on_chunk) -> None:
+        """Stream the stored body in 256-byte chunks (the offload restore path)."""
+        got = self.store.get((bucket, key))
+        if got is None:
+            raise KeyError(f"{bucket}/{key} is not in the store")
+        body = got[0]
+        for start in range(0, len(body), 256):
+            chunk = body[start : start + 256]
+            handle.write(chunk)
+            on_chunk(len(chunk))
 
 
 @pytest.fixture
@@ -216,7 +247,7 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 def real_library_db(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[PreparedLibrary]:
-    """A private, migrated, stamp-repaired copy of a supplied real library.
+    """A private, migrated, stamp-repaired copy of the real 9,986-track library.
 
     Guarantees (all asserted in ``real_library.prepare_library``, not assumed):
     the source file is opened read-only and copied before anything touches it;
@@ -234,7 +265,7 @@ def real_library_db(
     copy plus migration costs a few seconds and nothing writes to it
     afterwards, and the copy is DELETED at the end of the session rather
     than left to pytest's keep-the-last-three temp-root policy, which
-    would retain copied state databases on disk.
+    would park ~300 MB of state DBs on the disk.
     """
     source = source_state_db()
     skip_unless_real_library(source)
@@ -465,8 +496,7 @@ def enroll_live_hub(enroll_hub_dir: Path) -> Iterator[str]:
     try:
         yield f"http://127.0.0.1:{port}"
     finally:
-        server.should_exit = True
-        thread.join(timeout=10.0)
+        stop_uvicorn_in_thread(server, thread, what="the live enrollment hub")
 
 
 @pytest.fixture

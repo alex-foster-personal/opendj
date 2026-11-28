@@ -141,7 +141,10 @@ test('prepare posts the pair and a refusal is an error the watch can retry', asy
 	let sent;
 	await plan.requestPrepare({ out_deck: 1, in_deck: 2, intent: 'smooth' }, async (url, init) => {
 		sent = { url, body: JSON.parse(init.body) };
-		return new Response('{}', { status: 200 });
+		return new Response(
+			JSON.stringify({ state: 'ready', candidates: 3, reason: '', in_track: 'x' }),
+			{ status: 200 }
+		);
 	});
 	assert.equal(sent.url, plan.PREPARE_URL);
 	assert.deepEqual(sent.body, { out_deck: 1, in_deck: 2, intent: 'smooth' });
@@ -152,6 +155,34 @@ test('prepare posts the pair and a refusal is an error the watch can retry', asy
 		),
 		/planner answered 409: no page/
 	);
+});
+
+test('prepare state failed clears the watcher key so a later ready is retried', async () => {
+	// requirement: AUTOPLAY-15037
+	// [if] prepare returns HTTP 200 with state failed [then] requestPrepare throws, [else stop].
+	let n = 0;
+	await assert.rejects(
+		plan.requestPrepare({ out_deck: 1, in_deck: 2, intent: 'smooth' }, async () => {
+			n += 1;
+			return new Response(
+				JSON.stringify({ state: 'failed', candidates: 0, reason: 'no grid', in_track: null }),
+				{ status: 200 }
+			);
+		}),
+		/no grid/
+	);
+	const ready = await plan.requestPrepare(
+		{ out_deck: 1, in_deck: 2, intent: 'smooth' },
+		async () => {
+			n += 1;
+			return new Response(
+				JSON.stringify({ state: 'ready', candidates: 2, reason: '', in_track: 'in' }),
+				{ status: 200 }
+			);
+		}
+	);
+	assert.equal(ready.state, 'ready');
+	assert.equal(n, 2);
 });
 
 test('a completed plan is saved for the pair; a replay only counts', async () => {

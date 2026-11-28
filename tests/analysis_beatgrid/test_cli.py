@@ -28,7 +28,8 @@ from typing import Any
 import pytest
 
 from apps.analysis_beatgrid.bar_phase import BAR_BEATS
-from apps.analysis_beatgrid.cli import analyze, main
+from apps.analysis_beatgrid.cli import _phase_summary, analyze, main
+from apps.analysis_beatgrid.meter import STATUS_MEASURED
 
 BEAT_S = 0.5  # 120 BPM, so the grid is unambiguous and the octave logic is idle
 
@@ -142,6 +143,26 @@ def _write_payload(path: str, *, threshold: float | None, peak: float) -> None:
         json.dump(payload, fh)
 
 
+@pytest.mark.requirement("METER-14830")
+def test_analyze_carries_beats_per_bar_beside_phase_diagnostics() -> None:
+    """[if] CLI analyze runs on 4/4 grid [then] payload has beats_per_bar measured, [else stop]."""
+    analysis = analyze(_result(), threshold=0.5)
+    assert analysis["status"] == "ok"
+    assert analysis["beats_per_bar"] == 4
+    assert analysis["beats_per_bar_status"] == STATUS_MEASURED
+    assert "n_bars_under_length" in analysis
+
+
+@pytest.mark.requirement("METER-14830")
+def test_phase_summary_prints_meter_with_short_bar_count() -> None:
+    """[if] CLI phase diagnostics run [then] beats_per_bar prints with n_bars_under_length, [else stop]."""
+    analysis = analyze(_result(), threshold=0.5)
+    summary = _phase_summary(analysis)
+    assert "beats/bar 4" in summary
+    assert "n_bars_under_length" not in summary
+    assert f"{analysis['n_bars_under_length']} short bar" in summary
+
+
 def test_main_applies_the_threshold_recorded_in_the_payload(tmp_path, capsys) -> None:
     beats_path = str(tmp_path / "beats.json")
     out_path = str(tmp_path / "analyses.json")
@@ -154,7 +175,10 @@ def test_main_applies_the_threshold_recorded_in_the_payload(tmp_path, capsys) ->
     analysis = analyses["/music/track.wav"]
     assert analysis["status"] == "ok"
     assert set(analysis["beat_numbers"]) == {1, 2, 3, 4}
-    assert "bar phase" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "bar phase" in out
+    assert "beats/bar 4" in out
+    assert "short bar" in out
 
 
 def test_main_refuses_one_prior_bpm_across_several_tracks(tmp_path) -> None:

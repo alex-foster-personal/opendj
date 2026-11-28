@@ -1,6 +1,6 @@
 """Stage-2 arbitration features: aligner behavior over a finding's sheet span.
 
-Round 2 ((private path)): text alone cannot adjudicate
+Round 2 (private-path-redacted): text alone cannot adjudicate
 missing-kind findings, so the case's SHEET is force-aligned to the stem and
 the aligner's own behavior over the finding's span testifies. A sheet block
 the audio truly lacks starves the aligner there (bad scores, words crammed or

@@ -31,9 +31,10 @@ KNOWN_LAUNCHERS = {
     "apps/webui/frontend/tests/e2e/agent-orders-hidden-tab.spec.ts",
 }
 ELECTRON_LAUNCHERS = {
-    "apps/desktop/mcp/cdp-driver.real.test.ts",
+    "apps/desktop/mcp/cdp-real-harness.ts",
     "apps/desktop/mcp/smoke.ts",
     "scripts/electron_dev.py",
+    "scripts/electron_dev_launch.py",
     "tests/scripts/test_electron_dev.py",
 }
 

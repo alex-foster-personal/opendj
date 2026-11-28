@@ -337,33 +337,30 @@ test('LIBWS-06: the rescue hold outlives the consumed exit marker until released
 	delete globalThis.sessionStorage;
 });
 
-test('clearPerformanceSessionForLibraryExit removes session only when flagged', () => {
+test('PERFMODE-16122: releasing the held Gig engine after a Library exit keeps the session snapshot for restore', async () => {
 	runtime.resetLibraryModeRuntimeForTest();
-	const sessionStore = new Map();
-	const sessionStorageStore = new Map();
-	globalThis.sessionStorage = {
-		getItem: (key) => sessionStorageStore.get(key) ?? null,
-		setItem: (key, value) => {
-			sessionStorageStore.set(key, value);
-		},
-		removeItem: (key) => {
-			sessionStorageStore.delete(key);
-		}
+	const _mapStorage = () => {
+		const store = new Map();
+		return {
+			getItem: (key) => store.get(key) ?? null,
+			setItem: (key, value) => store.set(key, value),
+			removeItem: (key) => store.delete(key)
+		};
 	};
-	const storage = {
-		getItem: (key) => sessionStore.get(key) ?? null,
-		setItem: (key, value) => {
-			sessionStore.set(key, value);
-		},
-		removeItem: (key) => {
-			sessionStore.delete(key);
-		}
-	};
-	storage.setItem('mdt.rb.performance-session.v1', '{"version":1}');
-	runtime.clearPerformanceSessionForLibraryExit(storage);
-	assert.equal(storage.getItem('mdt.rb.performance-session.v1'), '{"version":1}');
+	globalThis.sessionStorage = _mapStorage();
+	globalThis.localStorage = _mapStorage();
+	globalThis.window = {};
+	globalThis.localStorage.setItem('mdt.rb.performance-session.v1', '{"version":1}');
 	runtime.markLibraryModeExit();
-	runtime.clearPerformanceSessionForLibraryExit(storage);
-	assert.equal(storage.getItem('mdt.rb.performance-session.v1'), null);
+	await runtime.releaseGigRuntime({ disposeEngine: async () => {} });
+	assert.equal(
+		globalThis.localStorage.getItem('mdt.rb.performance-session.v1'),
+		'{"version":1}',
+		'if the snapshot is gone then the grace expiry dropped the performance configuration instead of keeping it'
+	);
+	assert.equal(globalThis.window.__mdtLibraryModeIdle, true);
+	delete globalThis.window;
 	delete globalThis.sessionStorage;
+	delete globalThis.localStorage;
+	runtime.resetLibraryModeRuntimeForTest();
 });

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557442,
+  "measured_with_pr": 557701,
+  "sha": "1f4490e0ee",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-13216--area-playlist-management-test-playlist-d grows the other-lazy surface; measured +259 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

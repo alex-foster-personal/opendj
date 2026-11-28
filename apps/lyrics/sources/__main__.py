@@ -5,10 +5,10 @@
   uv run --no-sync python -m apps.lyrics.sources fetch --provider lrclib --present-only
   uv run --no-sync python -m apps.lyrics.sources summary
 
-Per-provider JSONL ledgers under (private path)/
+Per-provider JSONL ledgers under private-path-redacted/
 are resumable (a track already in the ledger is never re-queried), and keyed
 providers hard-stop at their daily budget -- rerun tomorrow to continue.
-Fetched text lands in (private path)/<provider>/<key>.txt
+Fetched text lands in private-path-redacted/<provider>/<key>.txt
 (musixmatch = ~30% previews by plan, named preview-<key>.txt).
 """
 

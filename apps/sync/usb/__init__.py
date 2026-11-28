@@ -23,7 +23,7 @@ Modules
 * ``verify``           -- hash-compare engine + CLI.
 * ``snapshot_restore`` -- manifest-checked snapshot restore + byte compare.
 
-See ``(private path)/`` for context + plans.
+See ``private-path-redacted/`` for context + plans.
 """
 
 from __future__ import annotations

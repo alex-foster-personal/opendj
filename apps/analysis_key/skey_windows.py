@@ -7,7 +7,7 @@ per-window ``key_rekordbox_style`` labels onto the same HMM path as shipping
 (:func:`segments.segment_from_log_emissions`). It is not wired into
 ``segment_audio`` or the own-key producer until weights are licensed and the
 candidate wins the GiantSteps+ boundary-F comparison
-(``(private path)`` section 5).
+(``private-path-redacted`` section 5).
 """
 
 from __future__ import annotations
@@ -136,10 +136,13 @@ def segment_from_skey_windows(
     grid: BarGrid,
     *,
     duration_s: float,
+    split_bars: frozenset[int] | None = None,
 ) -> SegmentBlock:
     """Run the segmenter on bench S-KEY window labels (JSON shape)."""
     log_emissions = windows_to_bar_log_emissions(windows, grid)
-    return segment_from_log_emissions(log_emissions, grid, duration_s=duration_s)
+    return segment_from_log_emissions(
+        log_emissions, grid, duration_s=duration_s, split_bars=split_bars
+    )
 
 
 __all__ = [

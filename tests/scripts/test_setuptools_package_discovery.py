@@ -6,7 +6,7 @@ packages, because setuptools-rust can rewrite them during an editable install.
 
 Discovery runs in an isolated build-tool environment on purpose. setuptools is a
 requirements.txt-only entry (see ``INTENTIONAL_TXT_ONLY`` in
-(private path)), so importing it here would either fail in a
+private-path-redacted), so importing it here would either fail in a
 uv-synced venv or force a pyproject declaration that breaks that contract.
 """
 

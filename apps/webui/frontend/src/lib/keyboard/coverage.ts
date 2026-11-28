@@ -3,14 +3,17 @@
  *
  * Pure data, no DOM. The command universe is every `KEYMAP_COMMANDS` id plus every
  * `PERFORMANCE_COMMAND_REGISTRY` id. For each command it asks one question: does the preset
- * bind a chord to it (registry commands also count their own `defaultKeys`)? There is no Cmd-K
- * bucket: every one of these commands is a Cmd-K row through `palette/keyboard-command-rows.ts`
- * (#13797), so a "no palette row" count is 0 by construction and could never move (#14712).
+ * bind a chord to it (registry commands also count their own `defaultKeys`)? It also asks: does
+ * Cmd-K offer it? That answer comes from the same id listing `palette/keyboard-command-rows.ts`
+ * uses (the keyboard agent handle's `list()` plus the hand-written palette rows), so the
+ * `noPaletteRow` count is measured, not assumed (#14705).
  * The /performance letter and digit shortcuts are counted separately by probing the pure
  * router with synthetic key events.
  */
+import { cmdkCommandIds } from '$lib/palette/keyboard-command-rows';
 import { resolvePerformanceShortcutAction } from '$lib/rb/performance-shortcut-routing';
 import { PERFORMANCE_COMMAND_REGISTRY, type CommandScope } from './command-registry';
+import { createKeyboardAgentHandle } from './keyboard-agent-handle';
 import type { Keymap } from './keymap';
 import { KEYMAP_COMMANDS } from './keymap-commands';
 import { KEYMAP_PRESETS, KEYMAP_PRESET_IDS, type KeymapPresetId } from './presets/index';
@@ -26,6 +29,8 @@ export interface CoverageSources {
 	commands: readonly CoverageCommand[];
 	presets: Readonly<Record<KeymapPresetId, Keymap>>;
 	performanceShortcuts: readonly PerformanceShortcutChord[];
+	/** Every command id Cmd-K offers a row for. */
+	paletteRowIds: readonly string[];
 }
 
 export interface PerformanceShortcutChord {
@@ -37,12 +42,14 @@ export interface KeyboardCoverageCounts {
 	keymapCommands: number;
 	registryCommands: number;
 	noChord: Record<KeymapPresetId, number>;
+	noPaletteRow: number;
 	performanceLetterDigitChords: number;
 }
 
 export interface KeyboardCoverageReport {
 	counts: KeyboardCoverageCounts;
 	noChord: Record<KeymapPresetId, string[]>;
+	noPaletteRow: string[];
 	performanceShortcuts: PerformanceShortcutChord[];
 }
 
@@ -103,6 +110,13 @@ export function listPerformanceLetterDigitChords(): PerformanceShortcutChord[] {
 
 /** The shipped command and preset data the report reads, plus the probed /performance shortcuts. */
 export function shippedCoverageSources(): CoverageSources {
+	const handle = createKeyboardAgentHandle({
+		commands: KEYMAP_COMMANDS,
+		activeKeymap: () => KEYMAP_PRESETS.opendj,
+		runKeymapTarget: () => {
+			throw new Error('keyboard coverage: the listing handle never runs a command');
+		}
+	});
 	return {
 		commands: [
 			...KEYMAP_COMMANDS.map((cmd) => ({
@@ -119,7 +133,8 @@ export function shippedCoverageSources(): CoverageSources {
 			}))
 		],
 		presets: KEYMAP_PRESETS,
-		performanceShortcuts: listPerformanceLetterDigitChords()
+		performanceShortcuts: listPerformanceLetterDigitChords(),
+		paletteRowIds: cmdkCommandIds(handle)
 	};
 }
 
@@ -141,6 +156,8 @@ export function buildKeyboardCoverageReport(sources: CoverageSources): KeyboardC
 			sources.commands.filter((c) => !_hasChord(c, sources.presets[preset])).map((c) => c.id)
 		])
 	) as Record<KeymapPresetId, string[]>;
+	const paletteIds = new Set(sources.paletteRowIds);
+	const noPaletteRow = sources.commands.filter((c) => !paletteIds.has(c.id)).map((c) => c.id);
 	const performanceShortcuts = [...sources.performanceShortcuts];
 
 	return {
@@ -151,9 +168,11 @@ export function buildKeyboardCoverageReport(sources: CoverageSources): KeyboardC
 				KeymapPresetId,
 				number
 			>,
+			noPaletteRow: noPaletteRow.length,
 			performanceLetterDigitChords: performanceShortcuts.length
 		},
 		noChord,
+		noPaletteRow,
 		performanceShortcuts
 	};
 }
@@ -177,6 +196,14 @@ export function coverageBreaches(
 		const ceiling = ceilings.noChord[preset];
 		if (count > ceiling)
 			out.push({ bucket: `noChord.${preset}`, count, ceiling, ids: report.noChord[preset] });
+	}
+	if (report.counts.noPaletteRow > ceilings.noPaletteRow) {
+		out.push({
+			bucket: 'noPaletteRow',
+			count: report.counts.noPaletteRow,
+			ceiling: ceilings.noPaletteRow,
+			ids: report.noPaletteRow
+		});
 	}
 	const chords = report.counts.performanceLetterDigitChords;
 	if (chords < ceilings.performanceLetterDigitChords) {

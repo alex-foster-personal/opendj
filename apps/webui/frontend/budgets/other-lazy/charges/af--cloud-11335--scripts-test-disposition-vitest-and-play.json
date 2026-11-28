@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557420,
+  "measured_with_pr": 557613,
+  "sha": "8dbdebf95b",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-11335--scripts-test-disposition-vitest-and-play grows the other-lazy surface; measured +193 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

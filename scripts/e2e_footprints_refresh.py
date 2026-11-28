@@ -31,11 +31,12 @@ Subcommands (standard library only, so a bare runner `python3` can run them):
   nightly schedule, or a push), red or green, whose `e2e-spec-footprints` artifact is on R2 (a red root run uploads one too; its
   failed specs are `unmeasured`) and write its map to `--out`; nothing written
   when none qualifies (the published map is kept, red only past `MAX_MAP_AGE_DAYS`).
-- `run`: run the root suite locally with footprints on and build the seed. The run is
-  a full `pnpm test:e2e` (about 10 minutes on a Linux runner) and needs the engine's
-  Python environment; run it on a host that allows test browsers.
+- `run`: run the root suite locally with footprints on, then every named gate in `GATES`
+  unless `--gates` narrows the set (`--gates` alone is root only). The run is a full
+  `pnpm test:e2e` (about 10 minutes on a Linux runner) and needs the engine's Python
+  environment; run it on a host that allows test browsers.
 
-Map format (schema 1, `(private path)` pins it):
+Map format (schema 1, `private-path-redacted` pins it):
     {"schema": 1, "sha": <40 hex>, "built": <ISO-8601 UTC>, "paths": [<src/...>],
      "ignored": [<tests/e2e/*.spec.ts on disk the root config did not collect>],
      "specs": {<tests/e2e/x.spec.ts>: {"status": passed|skipped|unmeasured,
@@ -440,7 +441,12 @@ def _age_days(footprints: dict, now: datetime) -> float:
 # ---------------------------------------------------------------------------
 
 
-def run(repo_root: Path, out: Path, now: datetime, gates: Sequence[str] = ()) -> str:
+def cli_run_gates(raw: list[str] | None) -> list[str]:
+    """`None` means `--gates` was omitted: footprint every named Vite-booted gate."""
+    return sorted(GATES) if raw is None else list(raw)
+
+
+def run(repo_root: Path, out: Path, now: datetime, gates: Sequence[str]) -> str:
     """`pnpm test:e2e` with both halves on, then `build`.
 
     Exit 0 (all green) and exit 1 (some tests failed) both build: a failed spec is recorded
@@ -531,7 +537,14 @@ def main(argv: list[str] | None = None, api: Api = _gh, send: Send = _gh_send, n
     p_run = sub.add_parser("run")
     p_run.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / SEED)
     p_run.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
-    p_run.add_argument("--gates", nargs="*", default=[], choices=sorted(GATES), help="named gates to footprint too")
+    p_run.add_argument(
+        "--gates",
+        nargs="*",
+        default=None,
+        metavar="GATE",
+        choices=sorted(GATES),
+        help="named gates to footprint (default: all six Vite-booted gates in GATES)",
+    )
     args = parser.parse_args(argv)
     when = now or datetime.now(UTC)
     try:
@@ -549,7 +562,7 @@ def main(argv: list[str] | None = None, api: Api = _gh, send: Send = _gh_send, n
         elif args.command == "ledger":
             print(ledger(args.repo, args.out, when, api))
         else:
-            print(run(args.repo_root, args.out, when, args.gates))
+            print(run(args.repo_root, args.out, when, cli_run_gates(args.gates)))
     except (MapError, OSError, ValueError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         print(f"::error title=e2e footprint map::{type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

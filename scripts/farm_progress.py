@@ -2,7 +2,7 @@
 """JSONL progress stream for the Modal vocal farm, plus its reducer.
 
 ONE stream, two readers. The farm appends a line per state change to
-``(private path)/<run-id>.jsonl``; the Rich dashboard
+``private-path-redacted/<run-id>.jsonl``; the Rich dashboard
 (``scripts/farm_dashboard.py``) renders that file, and an agent tails the
 same file with ``tail -f``. Neither reader gets a private channel, so what
 a human sees on screen and what an agent parses can never disagree.
@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA: int = 1
-LOG_DIR: str = "farm-logs"  # under (private path)/
+LOG_DIR: str = "farm-logs"  # under private-path-redacted/
 
 # Below this the elapsed window is too short to divide by: a burst of events
 # landing in the same instant would otherwise report a five-figure rate, which

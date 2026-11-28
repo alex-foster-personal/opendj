@@ -242,6 +242,7 @@ def paired_deltas(
     is not evidence, but hiding it would be a silent scope cut.
     """
     model_order = _model_order_for_deltas(cube, models)
+    assert_cube_complete(cube, tuple(model_order))
     rows: list[dict[str, Any]] = []
     for model in model_order:
         if model == DEFAULT_MODEL:
@@ -293,6 +294,7 @@ def paired_deltas_by_genre(
     emit status insufficient_n instead of mean/median/t.
     """
     model_order = _model_order_for_deltas(cube, models)
+    assert_cube_complete(cube, tuple(model_order))
     genres = sorted(set(track_genre[t] for t in cube))
     rows: list[dict[str, Any]] = []
     for model in model_order:

@@ -1,0 +1,90 @@
+{
+  "changelog": {
+    "areas_changed": [
+      "license keys",
+      "webhook endpoints"
+    ],
+    "from": "2026-04",
+    "subscriptions_changed": false,
+    "to": "2026-10",
+    "url": "https://polar.sh/docs/changelog/api"
+  },
+  "list_subscriptions": {
+    "pagination_required": [
+      "max_page",
+      "total_count"
+    ],
+    "pagination_types": {
+      "max_page": "integer",
+      "total_count": "integer"
+    },
+    "query_parameters_the_client_sends_exist": true,
+    "response_required": [
+      "items",
+      "pagination"
+    ]
+  },
+  "openapi": {
+    "api_version": "2026-04",
+    "bytes": 2691391,
+    "sha256": "b5fafab90f8de4ef5cd839217229b934b6ff8862614055e6010dc03d5f8d15d7",
+    "url": "https://polar.sh/docs/openapi.json"
+  },
+  "recorded": "Fri 16 Oct 2026, facts read from Polar's published API description and API changelog; neither document is copied here",
+  "subscription_fields": {
+    "canceled_at": {
+      "always_sent": true,
+      "date_time": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "current_period_end": {
+      "always_sent": true,
+      "date_time": true,
+      "types": [
+        "string"
+      ]
+    },
+    "ended_at": {
+      "always_sent": true,
+      "date_time": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "id": {
+      "always_sent": true,
+      "date_time": false,
+      "types": [
+        "string"
+      ]
+    },
+    "product_id": {
+      "always_sent": true,
+      "date_time": false,
+      "types": [
+        "string"
+      ]
+    },
+    "status": {
+      "always_sent": true,
+      "date_time": false,
+      "types": [
+        "string"
+      ]
+    }
+  },
+  "subscription_statuses": [
+    "active",
+    "canceled",
+    "incomplete",
+    "incomplete_expired",
+    "past_due",
+    "paused",
+    "trialing",
+    "unpaid"
+  ]
+}

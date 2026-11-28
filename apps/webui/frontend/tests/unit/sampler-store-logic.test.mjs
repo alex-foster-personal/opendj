@@ -1,6 +1,6 @@
-// requirement: EDGESAMP-14011, EDGESAMP-14530
+// requirement: EDGESAMP-14011, EDGESAMP-14530, EDGESAMP-15654
 /**
- * Issue #11102 (S7/S7b): the edge sampler store's pure parts ((private path) 7.4, 10).
+ * Issue #11102 (S7/S7b): the edge sampler store's pure parts (private-path-redacted 7.4, 10).
  * Refs, the compat sort hand-off, set layout, optimistic patches, pins and compatibility.
  *
  * Regression lines:
@@ -118,7 +118,7 @@ test('sets without a saved layout are pages of the ranked catalogue', () => {
 	);
 	assert.deepEqual(
 		sets.map((s) => s.name),
-		['Set 1', 'Named', 'Set 3']
+		['Group 1', 'Named', 'Group 3']
 	);
 	assert.throws(() => L.layoutSets(catalogue, 0, []), /perSet must be positive/);
 });
@@ -296,4 +296,23 @@ test('a tab names its drop target or the drop fails loudly', () => {
 	assert.equal(L.loopBarsLabel(8), '2 bars');
 	assert.equal(L.loopBarsLabel(2), '1 bar');
 	assert.equal(L.loopBarsLabel(null), 'loop');
+});
+
+test('a group with no name, or the old default name, reads "Group n"', () => {
+	/** [if] a group has no name or a stored "Set 4" [then] it reads "Group n"; a real name stays, [else stop]. */
+	assert.equal(L.groupName(null, 2), 'Group 2');
+	assert.equal(L.groupName('', 3), 'Group 3');
+	assert.equal(L.groupName('Set 4', 4), 'Group 4');
+	assert.equal(L.groupName('Warmup horns', 1), 'Warmup horns');
+	assert.equal(L.groupName('Set closers', 5), 'Set closers');
+});
+
+test('deck loop labels preserve the selected beat unit and exact fractions', () => {
+	/** [if] a deck loop has a count [then] its exact beats are shown, [else stop]. */
+	assert.equal(L.loopBeatsLabel(4), '4 beats');
+	assert.equal(L.loopBeatsLabel(1), '1 beat');
+	assert.equal(L.loopBeatsLabel(0.25), '0.25 beats');
+	assert.equal(L.loopBeatsLabel(2), '2 beats');
+	assert.equal(L.loopBeatsLabel(null), 'loop');
+	assert.equal(L.loopBarsLabel(8), '2 bars');
 });

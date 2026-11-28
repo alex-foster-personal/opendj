@@ -37,6 +37,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 const SRC = new URL('../../src/', import.meta.url).pathname;
 const CMDK_HOST = `${SRC}lib/components/rb/CommandPaletteHost.svelte`;
 let actions;
+let quickPick;
 let search;
 let catalog;
 let load;
@@ -44,6 +45,7 @@ let ipc;
 
 before(async () => {
 	actions = await loadTypeScriptModule('src/lib/rb/cmdk-actions.ts');
+	quickPick = await loadTypeScriptModule('src/lib/rb/quick-pick-modifier.ts');
 	search = await loadTypeScriptModule('src/lib/settings/search.ts');
 	catalog = await loadTypeScriptModule('src/lib/settings/catalog.ts');
 	load = await loadTypeScriptModule('src/lib/rb/cmdk-load.ts');
@@ -256,9 +258,9 @@ test('CMDK-14: an eject is offered per loaded deck, and a playing one asks first
 });
 
 test('CMDK-13: quick pick is Cmd+1-9 on macOS and Ctrl+1-9 elsewhere, and nothing else', () => {
-	assert.equal(actions.quickPickModifier('MacIntel'), 'Meta');
-	assert.equal(actions.quickPickModifier('Win32'), 'Control');
-	assert.equal(actions.quickPickModifier('Linux x86_64'), 'Control');
+	assert.equal(quickPick.quickPickModifier('MacIntel'), 'Meta');
+	assert.equal(quickPick.quickPickModifier('Win32'), 'Control');
+	assert.equal(quickPick.quickPickModifier('Linux x86_64'), 'Control');
 	const key = (code, mods = {}) => ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 	assert.equal(actions.quickPickIndex(key('Digit1', { metaKey: true }), 'Meta'), 0);
 	assert.equal(actions.quickPickIndex(key('Digit9', { metaKey: true }), 'Meta'), 8);
@@ -271,10 +273,10 @@ test('CMDK-13: quick pick is Cmd+1-9 on macOS and Ctrl+1-9 elsewhere, and nothin
 	assert.equal(actions.quickPickIndex(key('KeyK', { metaKey: true }), 'Meta'), null);
 	assert.equal(actions.quickPickIndex(key('Digit3'), 'Meta'), null);
 	// Opened with the modifier still held, the numbers show from the opening chord.
-	assert.equal(actions.quickModifierHeld(key('KeyK', { metaKey: true }), 'Meta'), true);
-	assert.equal(actions.quickModifierHeld(key('KeyK', { ctrlKey: true }), 'Meta'), false);
-	assert.equal(actions.quickModifierHeld(key('KeyK', { ctrlKey: true }), 'Control'), true);
-	assert.equal(actions.quickModifierHeld(key('KeyK', { metaKey: true }), 'Control'), false);
+	assert.equal(quickPick.quickModifierHeld(key('KeyK', { metaKey: true }), 'Meta'), true);
+	assert.equal(quickPick.quickModifierHeld(key('KeyK', { ctrlKey: true }), 'Meta'), false);
+	assert.equal(quickPick.quickModifierHeld(key('KeyK', { ctrlKey: true }), 'Control'), true);
+	assert.equal(quickPick.quickModifierHeld(key('KeyK', { metaKey: true }), 'Control'), false);
 	const bar = readFileSync(`${SRC}lib/components/rb/CommandBarV2.svelte`, 'utf8');
 	assert.match(bar, /quickHeld = actionsOn && quickModifierHeld\(event, quickMod\);\n\t+void openBar\(\);/);
 });
@@ -360,12 +362,12 @@ test('CMDK-16: a load dispatched during the wait holds the pick until it settles
 		);
 
 	const commits = { dispatched: 0, dispatchDuringWait: 1, pending: 0, checks: 0, mark: 'old|1|0', commits: true, loaded: [] };
-	assert.equal(await make(commits)(row, 1), false);
+	assert.equal(load.pickLoadCommitted(await make(commits)(row, 1)), false);
 	assert.deepEqual(commits.loaded, [], 'the newer IPC load stays');
 	assert.equal(commits.checks, 2, 'the pick waited for the queue');
 
 	const fails = { dispatched: 0, dispatchDuringWait: 1, pending: 0, checks: 0, mark: 'old|1|0', commits: false, loaded: [] };
-	assert.equal(await make(fails)(row, 1), true);
+	assert.equal(load.pickLoadCommitted(await make(fails)(row, 1)), true);
 	assert.deepEqual(fails.loaded, [['cmdk-pick', 1]], 'a queued load that failed does not cancel the pick');
 
 	// No load dispatched during the wait: older commands still queued are drained, and an older
@@ -388,7 +390,7 @@ test('CMDK-16: a load dispatched during the wait holds the pick until it settles
 	};
 	const pick = load.createPickLoader(async () => ({ file_exists: true, is_streaming: false }), loadInto(older), () => older.mark,
 		olderPort(older, (state) => { state.mark = 'older-load|2|0|paused'; }));
-	assert.equal(await pick(row, 2), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), true);
 	assert.equal(older.waited, 1, 'the queue was drained first');
 	assert.deepEqual(older.loaded, [['cmdk-pick', 2]]);
 
@@ -397,7 +399,7 @@ test('CMDK-16: a load dispatched during the wait holds the pick until it settles
 	const play = { dispatched: 3, pending: 1, waited: 0, mark: 'old|1|0|paused', loaded: [] };
 	const playPick = load.createPickLoader(async () => ({ file_exists: true, is_streaming: false }), loadInto(play), () => play.mark,
 		olderPort(play, (state) => { state.mark = 'old|1|0|playing'; }));
-	assert.equal(await playPick(row, 2), false);
+	assert.equal(load.pickLoadCommitted(await playPick(row, 2)), false);
 	assert.equal(play.waited, 1);
 	assert.deepEqual(play.loaded, [], 'a deck that started playing is never replaced without confirmation');
 	// A load sent while the drain runs is newer than the pick and wins it, even though it lands paused
@@ -419,13 +421,13 @@ test('CMDK-16: a load dispatched during the wait holds the pick until it settles
 				return true;
 			}
 		});
-	assert.equal(await drainPick(row, 2), false);
+	assert.equal(load.pickLoadCommitted(await drainPick(row, 2)), false);
 	assert.deepEqual(newerDuringDrain.loaded, [], 'a load that lands during the drain is not replaced by the pick');
 	// Control: nothing queued, nothing waited.
 	const idle = { dispatched: 3, pending: 0, waited: 0, mark: 'old|1|0|paused', loaded: [] };
 	const idlePick = load.createPickLoader(async () => ({ file_exists: true, is_streaming: false }), loadInto(idle), () => idle.mark,
 		olderPort(idle, () => assert.fail('an idle deck is not waited on')));
-	assert.equal(await idlePick(row, 2), true);
+	assert.equal(load.pickLoadCommitted(await idlePick(row, 2)), true);
 	assert.equal(idle.waited, 0);
 	assert.equal(load.startedPlaying('a|1|0|paused', 'a|1|0|playing'), true);
 	assert.equal(load.startedPlaying('a|1|0|playing', 'a|1|0|playing'), false);
@@ -549,14 +551,14 @@ test('CMDK-19: a pick started before its prelude counts a load dispatched during
 	const start = pick.begin(3);
 	// The fader prelude runs; an IPC load for deck 3 is dispatched meanwhile.
 	early.dispatched += 1;
-	assert.equal(await pick(row, 3, start), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 3, start)), false);
 	assert.equal(early.waited, true, 'the pick waited for the newer load');
 	assert.deepEqual(early.loaded, [], 'the newer IPC load stays');
 	// Control: a pick that starts only after that dispatch takes it for an older load and goes ahead.
 	const late = { dispatched: 0, mark: 'old|1|0', loaded: [], waited: false };
 	const after = make(late);
 	late.dispatched += 1;
-	assert.equal(await after(row, 3), true);
+	assert.equal(load.pickLoadCommitted(await after(row, 3)), true);
 	assert.equal(late.waited, false);
 	assert.deepEqual(late.loaded, [['cmdk-pair', 3]]);
 	// The aligned load starts its pick before the fader moves and hands it to the load.
@@ -592,12 +594,12 @@ test('CMDK-16: a load sent while the replacement unload runs keeps the deck; the
 		idle: async () => true
 	});
 	// Control: nothing else is sent, the pick's own unload is not mistaken for a rival.
-	assert.equal(await pick(row, 2), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), true);
 	assert.deepEqual(sent, ['unload', 'load cmdk-pick']);
 	// A rival load lands during the unload: the pick stands down and never overwrites it.
 	sent.length = 0;
 	state.rival = true;
-	assert.equal(await pick(row, 2), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), false);
 	assert.deepEqual(sent, ['unload', 'rival load']);
 	// BrowserPanel counts its own unload and asks right before the load dispatch.
 	const panel = readFileSync(`${SRC}lib/components/rb/BrowserPanel.svelte`, 'utf8');
@@ -668,12 +670,12 @@ test('CMDK-16: a play, cue or seek sent to the deck while the pick waits on the 
 		idle: async () => true
 	});
 	// Control: no one else touches the deck, so the pick replaces it.
-	assert.equal(await pick(row, 2), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), true);
 	assert.deepEqual(state.sent, ['unload', 'load cmdk-pick']);
 	// A play arrives during the intent: the replacement never reaches the unload.
 	state.sent.length = 0;
 	state.playDuringIntent = true;
-	assert.equal(await pick(row, 2), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), false);
 	assert.deepEqual(state.sent, [], 'the deck the DJ just played is not replaced');
 });
 
@@ -702,13 +704,13 @@ test('CMDK-16: a play, cue or seek sent once the replacement unload went out nev
 	});
 	// A play during the unload: the old track is already gone, so the pick's load still goes out.
 	state.playDuringUnload = true;
-	assert.equal(await pick(row, 2), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), true);
 	assert.deepEqual(state.sent, ['unload', 'load cmdk-pick'], 'the deck is not left empty');
 	// Control: a newer load during the unload still wins, so the deck holds that one.
 	state.sent.length = 0;
 	state.playDuringUnload = false;
 	state.loadDuringUnload = true;
-	assert.equal(await pick(row, 2), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), false);
 	assert.deepEqual(state.sent, ['unload', 'rival load']);
 });
 
@@ -762,11 +764,11 @@ test('CMDK-16: a cue or seek sent while the pick waits on rb-meta is newer than 
 		{ loadsDispatched: () => state.loads, commandsDispatched: () => state.commands, pending: () => 0, idle: async () => true }
 	);
 	// Control: commands sent before the pick are older and do not stop it.
-	assert.equal(await pick(row, 2), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), true);
 	assert.deepEqual(state.sent, ['load cmdk-pick']);
 	state.sent.length = 0;
 	state.cueDuringWait = true;
-	assert.equal(await pick(row, 2), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), false);
 	assert.deepEqual(state.sent, [], 'the track the DJ just cued is not replaced');
 });
 
@@ -786,11 +788,11 @@ test('CMDK-19: a pick begun before its prelude dates deck commands from begin, n
 	);
 	assert.equal(pick.begin(2).used, 2);
 	// Control: nothing sent between begin and the load.
-	assert.equal(await pick(row, 2, pick.begin(2)), true);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2, pick.begin(2))), true);
 	// A seek sent during the prelude (after begin) stops it.
 	const start = pick.begin(2);
 	state.commands += 1;
-	assert.equal(await pick(row, 2, start), false);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2, start)), false);
 	assert.deepEqual(state.sent, ['cmdk-pick']);
 });
 
@@ -856,11 +858,11 @@ test('CMDK-03/16: a pick reports only its own load; a rival reload of the same t
 			{ loadsDispatched: () => state.loads, commandsDispatched: () => 0, pending: () => 0, idle: async () => true }
 		);
 	const own = { loads: 3, deck: 'old' };
-	assert.equal(await make(own)(row, 2), true, 'control: its own load, nothing else, is this pick\'s');
+	assert.equal(load.pickLoadCommitted(await make(own)(row, 2)), true, 'control: its own load, nothing else, is this pick\'s');
 	const rival = { loads: 3, deck: 'old', rivalFirst: true };
-	assert.equal(await make(rival)(row, 2), false, 'the path stood down; the same track on the deck is the rival\'s');
+	assert.equal(load.pickLoadCommitted(await make(rival)(row, 2)), false, 'the path stood down; the same track on the deck is the rival\'s');
 	const behind = { loads: 3, deck: 'old', rivalAfter: true };
-	assert.equal(await make(behind)(row, 2), false, 'a load sent after this one owns the deck now');
+	assert.equal(load.pickLoadCommitted(await make(behind)(row, 2)), false, 'a load sent after this one owns the deck now');
 });
 
 test('CMDK-16: an older load that commits during the rb-meta wait does not drop the pick (Sol r4278366185)', async () => {
@@ -891,7 +893,7 @@ test('CMDK-16: an older load that commits during the rb-meta wait does not drop 
 				}
 			}
 		);
-		return { ok: await pick(row, 2), loaded };
+		return { ok: load.pickLoadCommitted(await pick(row, 2)), loaded };
 	};
 	const older = { mark: 'old|1|0|paused', pending: 1, waited: 0, commitsDuringMeta: true };
 	const got = await run(older);
@@ -918,7 +920,7 @@ test('CMDK-12: "gothic," with punctuation picks Gothic too; ranking, hint and En
 	const bar = readFileSync(new URL('../../src/lib/components/rb/CommandBarV2.svelte', import.meta.url), 'utf8');
 	assert.match(bar, /const settingTokens = \$derived\(actionTokens\(query\)\);/);
 	assert.match(bar, /\{settingVerb\(action\.def, action\.value, settingTokens\)\}/);
-	assert.match(bar, /settingNextValue\(action\.def, action\.value, actionTokens\(query\)\)/);
+	assert.match(bar, /settingListedNext\(def, value, actionTokens\(query\)\)/);
 });
 
 test('CMDK-14: Space in the search input cancels the Eject confirm; the copy reads the deck as it is now (Sol r4278366197, r4278366191)', () => {
@@ -1026,6 +1028,94 @@ test('CMDK-14: an eject that waited out a queued command installs its confirmati
 	assert.match(body, /if \(barSession === session\) ejectGuard = null;/);
 });
 
+test('CMDK-15023: if a deck command lands while the load guard runs then the pick refuses busy', async () => {
+	const row = { stable_id: 'cmdk-busy', file_exists: true, file_availability: 'present' };
+	const state = { loads: 0, commands: 2, pending: 0 };
+	const pick = load.createPickLoader(
+		async () => ({ file_exists: true, is_streaming: false }),
+		async (_picked, _deck, stillNewest) => {
+			state.commands += 1;
+			state.pending = 1;
+			const ok = stillNewest(0);
+			state.pending = 0;
+			return ok;
+		},
+		() => 'old|1|0|paused',
+		{
+			loadsDispatched: () => state.loads,
+			commandsDispatched: () => state.commands,
+			pending: () => state.pending,
+			idle: async () => true
+		}
+	);
+	const outcome = await pick(row, 2);
+	assert.equal(load.pickLoadCommitted(outcome), false, '[if] MIDI or IPC lands in the guard gap [then] refused, [else stop].');
+	assert.equal(outcome.committed, false);
+	assert.equal(outcome.reason, 'deck_busy');
+});
+
+test('CMDK-15023: if two picks race for one deck then only one commits', async () => {
+	const row = { stable_id: 'cmdk-race', file_exists: true, file_availability: 'present' };
+	const meta = { file_exists: true, is_streaming: false };
+	const waits = [];
+	const pick = load.createPickLoader(
+		async () => new Promise((resolve) => waits.push(resolve)),
+		async () => true,
+		() => 'old|1|0|paused',
+		{ loadsDispatched: () => 0, commandsDispatched: () => 0, pending: () => 0, idle: async () => true }
+	);
+	const a = pick(row, 2);
+	const b = pick(row, 2);
+	for (const resolve of waits) resolve(meta);
+	const outcomes = await Promise.all([a, b]);
+	assert.equal(
+		outcomes.filter((o) => load.pickLoadCommitted(o)).length,
+		1,
+		'[if] two concurrent picks share a deck [then] one commits, [else stop].'
+	);
+});
+
+test('CMDK-15023: if an older queued load drains at pick start then the pick can still commit', async () => {
+	const row = { stable_id: 'cmdk-older', file_exists: true, file_availability: 'present' };
+	const state = { pending: 1, waited: 0, mark: 'old|1|0|paused', loaded: [] };
+	const pick = load.createPickLoader(
+		async () => ({ file_exists: true, is_streaming: false }),
+		async (picked, deck) => {
+			state.loaded.push([picked.stable_id, deck]);
+			return true;
+		},
+		() => state.mark,
+		{
+			loadsDispatched: () => 1,
+			commandsDispatched: () => 0,
+			pending: () => state.pending,
+			idle: async () => {
+				state.waited += 1;
+				state.pending = 0;
+				state.mark = 'older|2|0|paused';
+				return true;
+			}
+		}
+	);
+	assert.equal(load.pickLoadCommitted(await pick(row, 2)), true, '[if] an older load drains when the pick begins [then] it may commit, [else stop].');
+	assert.deepEqual(state.loaded, [['cmdk-older', 2]]);
+});
+
+test('CMDK-15023: choose names a busy deck and keeps the superseded line for other drops', () => {
+	const bar = readFileSync(new URL('../../src/lib/components/rb/CommandBarV2.svelte', import.meta.url), 'utf8');
+	const choose = bar.slice(bar.indexOf('async function choose('), bar.indexOf('/** The master as it plays now'));
+	assert.match(choose, /reason === 'deck_busy'/);
+	assert.match(
+		choose,
+		/did not load it \(a newer load won, or the load was refused\)/,
+		'[if] flag-off slice-1 sees a superseded pick [then] the old message stays, [else stop].'
+	);
+	const src = readFileSync(new URL('../../src/lib/rb/cmdk-load.ts', import.meta.url), 'utf8');
+	assert.match(src, /queue\.pending\(deck\) === 0/);
+	assert.match(src, /queue\.pending\(deck\) === 0/);
+	assert.match(src, /own > 0 \|\| queue\.commandsDispatched\(deck\) === used/);
+});
+
 test('CMDK-9600: CommandBarV2 wires palette rows without static performance-ipc import', () => {
 	const src = readFileSync(`${SRC}lib/components/rb/CommandBarV2.svelte`, 'utf8');
 	assert.ok(src.includes('paletteCommandRows('));
@@ -1034,6 +1124,26 @@ test('CMDK-9600: CommandBarV2 wires palette rows without static performance-ipc 
 	assert.ok(!src.includes("from '$lib/rb/performance-ipc.svelte'"));
 });
 
+
+test('[if] a setting row holds a value settingNextValue would throw on [then] listing still offers it without a next target, [else stop].', () => {
+	const flag = { id: 'flag', label: 'Flag', control: { kind: 'boolean' } };
+	assert.equal(actions.settingListedNext(flag, 'false', []), undefined);
+	assert.throws(() => actions.settingNextValue(flag, 'false', []), /not a boolean/);
+	const skin = catalog.SETTINGS_CATALOG.find((d) => d.id === 'ui_skin');
+	assert.equal(actions.settingListedNext(skin, 'retired-skin', ['gothic']), undefined);
+});
+
+test('[if] the DJ activates an invalid stored setting [then] settingNextValue refuses with its reason, [else stop].', () => {
+	const bar = readFileSync(new URL('../../src/lib/components/rb/CommandBarV2.svelte', import.meta.url), 'utf8');
+	const body = bar.slice(bar.indexOf('async function runAction'), bar.indexOf('const command = action.command;'));
+	assert.ok(body.indexOf('try {') < body.indexOf('settingNextValue('), 'activation reads next inside the try');
+	assert.match(body, /beginSettingSaveWatch\(\)/);
+	assert.match(body, /await api\.awaitSettingPersist\(\)/);
+	assert.match(
+		bar.slice(bar.indexOf('const settingActions = $derived.by('), bar.indexOf('const commandActions = $derived(')),
+		/settingListedNext\(def, value, actionTokens\(query\)\)/
+	);
+});
 
 test('SECONDSCREEN-11715: the second-screen row is offered only when the shell can open it', () => {
 	const ids = (opts) => actions.commandCandidates(DECKS, 'second', opts).map((c) => c.id);

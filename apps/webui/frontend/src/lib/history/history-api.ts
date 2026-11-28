@@ -6,6 +6,7 @@
  * PR #14344, which is not in this branch's base, so the generated `api-types.ts`
  * does not carry them yet. Pure: no Svelte, no DOM.
  */
+import type { components } from '$lib/api-types';
 import { API_BASE } from '$lib/api/base';
 import { apiErrorFrom } from '$lib/api/errors';
 
@@ -94,4 +95,33 @@ export async function saveHistoryDayAsPlaylist(
 		}
 	);
 	return readJson<HistoryPlaylistSaved>(response);
+}
+
+/** Additive session projections of the durable tracker and recorded sets. */
+export type HistorySessionAddress = { source: 'current' } | { source: 'set'; session_id: string };
+export type HistorySessionSummary = components['schemas']['HistorySessionSummaryOut'];
+export type HistorySessions = components['schemas']['HistorySessionsOut'];
+export type HistorySessionDetail = components['schemas']['HistorySessionDetailOut'];
+
+export async function fetchHistorySessions(
+	fetchImpl: typeof fetch = fetch
+): Promise<HistorySessions> {
+	return readJson<HistorySessions>(
+		await fetchImpl(`${API_BASE}/api/v1/history/sessions`, {
+			headers: { Accept: 'application/json' }
+		})
+	);
+}
+
+export async function fetchHistorySession(
+	address: HistorySessionAddress,
+	fetchImpl: typeof fetch = fetch
+): Promise<HistorySessionDetail> {
+	const path =
+		address.source === 'current' ? 'current' : `sets/${encodeURIComponent(address.session_id)}`;
+	return readJson<HistorySessionDetail>(
+		await fetchImpl(`${API_BASE}/api/v1/history/sessions/${path}`, {
+			headers: { Accept: 'application/json' }
+		})
+	);
 }

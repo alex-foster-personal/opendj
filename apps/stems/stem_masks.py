@@ -1,6 +1,6 @@
 """Stems stored as the source file plus compact separation masks (STEMSTORE-01, prototype).
 
-Spike: ``(private path)``. A 4-stem bundle today stores four
+Spike: ``private-path-redacted``. A 4-stem bundle today stores four
 lossy parts, about 2.5x a 128 kbps source at the 64/96 kbps size-policy rates,
 and those parts are tinny (8-16 kHz set null about 4.7 dB). The source audio is
 already on disk, so this format stores only what the source does not hold:

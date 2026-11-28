@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * CloudSync config surface ((private path) D5): per-machine
+	 * CloudSync config surface (cloudsync spec D5): per-machine
 	 * asset policy matrix, playlist pins, and a fleet hydration overview.
 	 * Every control here is backed live by /api/v1/cloudsync/* -- full
 	 * agent parity, nothing UI-only.
@@ -26,6 +26,7 @@
 		type SyncMode,
 		type SyncPolicy
 	} from '$lib/api-cloudsync';
+	import CloudSyncConflictsTab from '$lib/components/cloudsync/CloudSyncConflictsTab.svelte';
 	import CloudSyncFleetTab from '$lib/components/cloudsync/CloudSyncFleetTab.svelte';
 	import CloudSyncHeadlineStrip from '$lib/components/cloudsync/CloudSyncHeadlineStrip.svelte';
 	import CloudSyncPolicyCell from '$lib/components/cloudsync/CloudSyncPolicyCell.svelte';
@@ -198,9 +199,8 @@
 
 <h2>CloudSync</h2>
 <p style="color: var(--muted);">
-	Per-machine sync policy over R2 ((private path) D5). Machines self-register the first
-	time this page loads on them or they sync with the hub; the Status tab shows whether this
-	machine's background scheduler is actually running.
+	Keep your library in step across your machines. Each machine joins the first time it opens this
+	page or syncs; Status shows whether syncing is running on this one.
 </p>
 
 <CloudSyncHeadlineStrip onSelectStatusTab={() => selectTab('status')} />
@@ -223,6 +223,8 @@
 	<CloudSyncStatusTab />
 {:else if tab === 'fleet'}
 	<CloudSyncFleetTab />
+{:else if tab === 'conflicts'}
+	<CloudSyncConflictsTab />
 {:else if loading}
 	<p>Loading...</p>
 {:else if loadError}
@@ -437,12 +439,12 @@
 	}
 	.tabbar button {
 		padding: 6px 12px;
-		border-radius: 8px;
+		border-radius: 2px;
 		border: 1px solid var(--border);
 		background: var(--surface);
 		color: var(--muted);
 		cursor: pointer;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	.tabbar button.on {
 		color: var(--fg);
@@ -458,9 +460,9 @@
 		background: var(--bg);
 		color: var(--fg);
 		border: 1px solid var(--border);
-		border-radius: 6px;
+		border-radius: 2px;
 		padding: 3px 6px;
-		font-size: 0.82rem;
+		font-size: 11px;
 	}
 	.pin-form {
 		display: flex;
@@ -479,12 +481,12 @@
 	}
 	button.unpin {
 		padding: 3px 8px;
-		border-radius: 6px;
+		border-radius: 2px;
 		border: 1px solid var(--border);
 		background: var(--surface);
 		color: var(--fg);
 		cursor: pointer;
-		font-size: 0.8rem;
+		font-size: 11px;
 	}
 	button.unpin:disabled {
 		opacity: 0.5;
@@ -492,7 +494,7 @@
 	}
 	.pin-form button {
 		padding: 6px 12px;
-		border-radius: 8px;
+		border-radius: 2px;
 		border: 1px solid var(--border);
 		background: var(--surface);
 		color: var(--fg);

@@ -3,6 +3,7 @@ import { expect, fireEvent, fn, userEvent, within } from 'storybook/test';
 import type { DeckState } from '$lib/rb/deck-state-types';
 import { separateActionView, type SeparateActionView } from '$lib/rb/stem-separate-view';
 import type { StemQuickMode } from '$lib/rb/stem-quick-mode';
+import type { StemRowCommand, StemRowMode } from '$lib/rb/stem-row-mode';
 import type { StemControl, StemControlState, StemDeckState } from '$lib/rb/stem-types';
 
 /**
@@ -24,6 +25,11 @@ type Args = {
 	separate?: SeparateActionView | null;
 	onSeparate?: () => Promise<void>;
 	onQuickMode?: (mode: StemQuickMode) => Promise<void>;
+	mode?: StemRowMode;
+	onModeChange?: (mode: StemRowMode) => void;
+	onStemCommand?: (command: StemRowCommand) => Promise<void>;
+	stemsResetOn?: boolean;
+	onOpenResetConfig?: (el: HTMLElement) => void;
 };
 type Ctx = { canvasElement: HTMLElement; args: Args };
 
@@ -94,6 +100,38 @@ async function expectQuickActive(root: HTMLElement, deckId: number, active: Stem
 	}
 }
 
+const RESET_TIP = 'Reset level, stems, EQ, trim, or filter when a new track loads. Open DJ resets; your controller does not.';
+
+/** DECKGAP-7691: the RST chip shows its armed state, opens the panel anchored on itself, and leaves the stem callbacks alone. */
+async function expectResetChip({ canvasElement, args }: Ctx, scope: 'deck' | 'channel', deckId: number, armed: boolean): Promise<void> {
+	const canvas = within(canvasElement);
+	const reset = canvas.getByTestId(`track-load-reset-${scope}-${deckId}`);
+	await expect(reset).toHaveClass('reset-cfg');
+	await expect(reset).toHaveTextContent('RST');
+	await expect(reset).toHaveAttribute('type', 'button');
+	await expect(reset).toHaveAttribute('data-track-load-reset-open');
+	await expect(reset).toHaveAttribute('aria-label', `Reset level, stems, EQ when a new track loads, deck ${deckId}`);
+	await expect(reset).toHaveAttribute('title', RESET_TIP);
+	await expect(reset).toBeEnabled();
+	if (armed) await expect(reset).toHaveClass('armed');
+	else await expect(reset).not.toHaveClass('armed');
+
+	await userEvent.click(reset);
+	await expect(args.onOpenResetConfig).toHaveBeenCalledTimes(1);
+	await expect(args.onOpenResetConfig).toHaveBeenCalledWith(reset);
+	await expect(args.onMute).not.toHaveBeenCalled();
+	await expect(args.onSolo).not.toHaveBeenCalled();
+	await expect(args.onGain).not.toHaveBeenCalled();
+
+	await userEvent.click(canvas.getByTestId(`stem-vocal-${scope}-${deckId}`));
+	await expect(args.onMute).toHaveBeenCalledTimes(1);
+	await expect(args.onMute).toHaveBeenCalledWith('vocal');
+	await expect(args.onOpenResetConfig).toHaveBeenCalledTimes(1);
+	// The parent owns the armed state; clicks alone never flip it.
+	if (armed) await expect(reset).toHaveClass('armed');
+	else await expect(reset).not.toHaveClass('armed');
+}
+
 export const contracts = {
 	/** Four-stem bundle: five live chips, mute and solo state shown, click mutes, Shift+click solos. */
 	ReadyDemucs: {
@@ -115,7 +153,10 @@ export const contracts = {
 			await expect(group).toHaveAttribute('title', READY_TIP);
 			await expect(canvas.getByText('MUTE')).toHaveClass('mute');
 			await expect(chipText(canvasElement)).toEqual(['VOCAL', 'INST', 'DRUMS', 'BASS', 'HARM']);
-			for (const chip of chips(canvasElement)) await expect(chip).toBeEnabled();
+			for (const chip of chips(canvasElement)) {
+				await expect(chip).toBeEnabled();
+				await expect(chip).toHaveAttribute('aria-busy', 'false');
+			}
 
 			const vocal = canvas.getByTestId('stem-vocal-deck-2');
 			await expect(vocal).toHaveClass('muted');
@@ -216,7 +257,10 @@ export const contracts = {
 		play: async ({ canvasElement, args }: Ctx) => {
 			const canvas = within(canvasElement);
 			await expect(chipText(canvasElement)).toEqual(['VOCAL', 'INST', 'DRUMS']);
-			for (const chip of chips(canvasElement)) await expect(chip).toBeDisabled();
+			for (const chip of chips(canvasElement)) {
+				await expect(chip).toBeDisabled();
+				await expect(chip).toHaveAttribute('aria-busy', 'false');
+			}
 			const retry = canvas.getByRole('button', { name: 'Stems failed to load: decode failed. Click to retry. Deck 3.' });
 			await expect(retry).toHaveClass('status', 'action', 'failed');
 			await expect(retry).toHaveTextContent('STEMS FAILED - RETRY');
@@ -327,6 +371,31 @@ export const contracts = {
 			}
 			await expect(args.onLoad).not.toHaveBeenCalled();
 			await expect(canvasElement.querySelector('button[data-performance-control="stem-load"]')).toBeNull();
+		}
+	},
+	/** #12449: stems downloading with no command pending: the chips still read busy from the deck state. */
+	LoadingNotPending: {
+		args: {
+			deck: deck(2, {
+				status: 'loading',
+				available_controls: [],
+				load: { phase: 'downloading', progress: null, reason: null }
+			}),
+			pending: false,
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			onLoad: fn()
+		} satisfies Args,
+		play: async ({ canvasElement }: Ctx) => {
+			const canvas = within(canvasElement);
+			const group = canvas.getByRole('group', { name: 'stem controls deck 2' });
+			await expect(group).toHaveAttribute('data-stems-phase', 'downloading');
+			await expect(canvas.getByRole('status')).toHaveClass('status', 'busy');
+			for (const chip of chips(canvasElement)) {
+				await expect(chip).toBeDisabled();
+				await expect(chip).toHaveAttribute('aria-busy', 'true');
+			}
 		}
 	},
 	/** Stem audio decoding: busy status, chips disabled, no load action. */
@@ -562,6 +631,164 @@ export const contracts = {
 				await expect(button).toBeDisabled();
 				await expect(button.getAttribute('title') ?? '').toContain(groupTitle);
 			}
+		}
+	},
+	/** STEMPERF-11755: MUTE mode with the mode button and onStemCommand dispatch. */
+	ModeMute: {
+		args: {
+			deck: deck(2, {}),
+			pending: false,
+			mode: 'mute',
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			onModeChange: fn(),
+			onStemCommand: fn()
+		} satisfies Args,
+		play: async ({ canvasElement, args }: Ctx) => {
+			const canvas = within(canvasElement);
+			const modeBtn = canvas.getByTestId('stem-row-mode-deck-2');
+			await expect(modeBtn).toHaveTextContent('MUTE');
+			await expect(modeBtn).toHaveAttribute('data-mode', 'mute');
+			await expect(modeBtn.getAttribute('title') ?? '').toContain('Click to mute');
+			await userEvent.click(canvas.getByTestId('stem-vocal-deck-2'));
+			await expect(args.onStemCommand).toHaveBeenCalledWith({
+				type: 'stem_mute',
+				deck: 2,
+				stem: 'vocal',
+				muted: true
+			});
+			await fireEvent.click(canvas.getByTestId('stem-bass-deck-2'), { shiftKey: true });
+			await expect(args.onStemCommand).toHaveBeenCalledWith({
+				type: 'stem_solo',
+				deck: 2,
+				stem: 'bass',
+				solo: true
+			});
+			await userEvent.click(modeBtn);
+			await expect(args.onModeChange).toHaveBeenCalledWith('solo');
+		}
+	},
+	/** STEMPERF-11755: SOLO mode exclusive solo and clear-on-repeat. */
+	ModeSolo: {
+		args: {
+			deck: deck(1, {
+				controls: { vocal: ctl({ solo: true }), instrumental: ctl(), drums: ctl(), bass: ctl(), other: ctl() }
+			}),
+			pending: false,
+			mode: 'solo',
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			onModeChange: fn(),
+			onStemCommand: fn()
+		} satisfies Args,
+		play: async ({ canvasElement, args }: Ctx) => {
+			const canvas = within(canvasElement);
+			const modeBtn = canvas.getByTestId('stem-row-mode-deck-1');
+			await expect(modeBtn).toHaveTextContent('SOLO');
+			await userEvent.click(canvas.getByTestId('stem-vocal-deck-1'));
+			await expect(args.onStemCommand).toHaveBeenCalledWith({
+				type: 'stem_solo',
+				deck: 1,
+				stem: 'vocal',
+				solo: false
+			});
+			await userEvent.click(canvas.getByTestId('stem-drums-deck-1'));
+			await expect(args.onStemCommand).toHaveBeenCalledWith({
+				type: 'stem_solo',
+				deck: 1,
+				stem: 'drums',
+				solo: true,
+				exclusive: true
+			});
+			await fireEvent.click(canvas.getByTestId('stem-bass-deck-1'), { shiftKey: true });
+			await expect(args.onStemCommand).toHaveBeenCalledWith({
+				type: 'stem_mute',
+				deck: 1,
+				stem: 'bass',
+				muted: true
+			});
+			await userEvent.click(modeBtn);
+			await expect(args.onModeChange).toHaveBeenCalledWith('mute');
+		}
+	},
+	/** STEMPERF-11755: roformer2 DRUMS chip stays inert in SOLO mode. */
+	ModeSoloRoformer: {
+		args: {
+			deck: deck(1, { source: 'roformer', model: 'roformer', layout: 'roformer2', available_controls: ['vocal', 'instrumental'] }),
+			pending: false,
+			mode: 'solo',
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			onModeChange: fn(),
+			onStemCommand: fn()
+		} satisfies Args,
+		play: async ({ canvasElement, args }: Ctx) => {
+			const drums = within(canvasElement).getByTestId('stem-drums-deck-1');
+			await expect(drums).toBeDisabled();
+			await userEvent.click(drums);
+			await expect(args.onStemCommand).not.toHaveBeenCalled();
+		}
+	},
+	/** #12456: the RST chip with the stems reset off. */
+	ResetOff: {
+		args: {
+			deck: deck(1, {}),
+			pending: false,
+			stemsResetOn: false,
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			onOpenResetConfig: fn()
+		} satisfies Args,
+		play: async (ctx: Ctx) => {
+			const chip = within(ctx.canvasElement).getByTestId('track-load-reset-deck-1');
+			await expect(chip).not.toHaveClass('armed');
+			await expectResetChip(ctx, 'deck', 1, false);
+		}
+	},
+	/** #12456: the RST chip armed while the stems reset is on. */
+	ResetArmed: {
+		args: {
+			deck: deck(1, {}),
+			pending: false,
+			stemsResetOn: true,
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			onOpenResetConfig: fn()
+		} satisfies Args,
+		play: async (ctx: Ctx) => {
+			const chip = within(ctx.canvasElement).getByTestId('track-load-reset-deck-1');
+			await expect(chip).toHaveClass('armed');
+			await expectResetChip(ctx, 'deck', 1, true);
+		}
+	},
+	/** DECKGAP-7691: the RST chip unarmed on a loaded deck; a click opens the panel on the chip, a stem click does not. */
+	ResetChipUnarmed: {
+		args: { deck: deck(2, {}), pending: false, onMute: fn(), onSolo: fn(), onGain: fn(), stemsResetOn: false, onOpenResetConfig: fn() } satisfies Args,
+		play: async (ctx: Ctx) => {
+			await expect(within(ctx.canvasElement).getByTestId('track-load-reset-deck-2')).toHaveTextContent('RST');
+			await expectResetChip(ctx, 'deck', 2, false);
+		}
+	},
+	/** The stems reset is on: the RST chip shows armed on a mixer channel, with the same callbacks. */
+	ResetChipArmed: {
+		args: {
+			deck: deck(3, {}),
+			pending: false,
+			testIdScope: 'channel',
+			onMute: fn(),
+			onSolo: fn(),
+			onGain: fn(),
+			stemsResetOn: true,
+			onOpenResetConfig: fn()
+		} satisfies Args,
+		play: async (ctx: Ctx) => {
+			await expect(within(ctx.canvasElement).getByTestId('track-load-reset-channel-3')).toHaveTextContent('RST');
+			await expectResetChip(ctx, 'channel', 3, true);
 		}
 	}
 };

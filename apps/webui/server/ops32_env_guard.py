@@ -8,8 +8,8 @@ counts as forbidden here" -- never the route body, which changes for
 unrelated reasons.
 
 Mirrored 1:1 by ``FORBIDDEN_ENV_PREFIXES`` in
-``(private path)``. The two are pinned equal by
-``(private path)``'s
+``private-path-redacted``. The two are pinned equal by
+``private-path-redacted``'s
 ``test_forbidden_env_prefixes_bash_and_python_agree``, which parses BOTH
 real files rather than trusting a copied value in either direction.
 """

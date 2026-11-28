@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 from .models_grid_quality import GridQualityRowOut, TempoCurveRowOut, TrackAnalysisHintsOut
@@ -13,6 +22,7 @@ from .models_grid_quality import GridQualityRowOut, TempoCurveRowOut, TrackAnaly
 # re-exported here so every existing import keeps working.
 from .models_preflight import PreflightCheckOut, PreflightOut
 from .models_tempo_pref import TempoPrefOut, TempoPrefPatch
+from .models_track_source import TrackSourceOut
 
 FileAvailabilityStatus = Literal[
     "present",
@@ -54,7 +64,7 @@ class AnlzMikEnergyOut(BaseModel):
 
     energy_segments: list[AnlzMikEnergySegmentOut]
     energy_level: int | None = Field(default=None, ge=1, le=10)
-    energy_source: Literal["mik", "none"]
+    energy_source: Literal["mik", "user", "none"]
 
 
 class ProvenanceOut(BaseModel):
@@ -305,6 +315,8 @@ def compact_listing_analysis_wire(data: dict[str, Any]) -> dict[str, Any]:
     for guess_key in ("key_guess", "key_guess_confidence", "key_source"):
         if data.get(guess_key) is None:
             data.pop(guess_key, None)
+    if data.get("enrichment") is None:
+        data.pop("enrichment", None)
     return data
 
 
@@ -314,6 +326,19 @@ class SourceFlagOut(BaseModel):
     code: Literal["length_mismatch", "stems_other_recording", "hardlinked_write"]
     severity: Literal["warning", "info"]
     message: str
+
+
+class TrackListingEnrichmentFieldsOut(BaseModel):
+    """Proposed title-fix metadata carried on a listing row (#15393, part 2 renders it)."""
+
+    proposed_title: str
+    proposed_artist: str
+    tags: list[str]
+
+
+class TrackListingEnrichmentOut(BaseModel):
+    state: Literal["proposed", "approved"]
+    fields: TrackListingEnrichmentFieldsOut
 
 
 class TrackListItemOut(TrackOut):
@@ -338,6 +363,8 @@ class TrackListItemOut(TrackOut):
     preview_max: int | None
     # LIBUX-13803: the Date Added column, same value and rule as TrackRowOut.
     date_added: str | None = None
+    # LIBUX-16794: the Source column, stored sources first-found first, else one derived.
+    sources: list[TrackSourceOut] = []
     file_availability: FileAvailabilityStatus
     file_exists: bool | None
     # LIBUX-07: our own audio in non-local storage, not streaming and not
@@ -371,7 +398,7 @@ class TrackListItemOut(TrackOut):
     # Energy cell and use energy_reason rather than inventing a number. The
     # TIME SERIES rides ``/anlz`` (``AnlzEnergySegmentOut``), not the row.
     energy: int | None
-    energy_source: Literal["mik"] | None
+    energy_source: Literal["mik", "user"] | None
     energy_reason: str
     # LIBUX-34: the BPM hover's beatgrid method and confidence, the same
     # provenance TrackRowOut carries, so All Tracks and search match playlists.
@@ -402,6 +429,8 @@ class TrackListItemOut(TrackOut):
     bpm_reason: str | None = None
     loudness_status: Literal["ok", "failed", "missing", "available-not-selected"] | None = None
     loudness_reason: str | None = None
+    #: Title-fix sidecar proposal surfaced on GET /tracks (issue #15393); omitted when absent.
+    enrichment: TrackListingEnrichmentOut | None = None
 
     @model_serializer(mode="wrap")
     def _compact_analysis_status(self, handler):
@@ -492,6 +521,7 @@ class TrackIndexItemOut(TrackListItemOut):
     artwork_available: SkipJsonSchema[bool | None] = Field(default=None, exclude=True)
     artwork_status: SkipJsonSchema[str] = Field(default="unresolved", exclude=True)
     stems: SkipJsonSchema[dict[str, Any] | None] = Field(default=None, exclude=True)
+    enrichment: SkipJsonSchema[TrackListingEnrichmentOut | None] = Field(default=None, exclude=True)
     tags: SkipJsonSchema[list[str]] = Field(default_factory=list, exclude=True)
     last_played_at: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     tempo_pref: SkipJsonSchema[TempoPrefOut | None] = Field(default=None, exclude=True)
@@ -631,6 +661,9 @@ class PlaylistSummary(BaseModel):
     # djmdPlaylist row - clients must not invent an order for those.
     seq: int | None = None
     forbid_duplicates: bool = False
+    # Library organization (#15606): the holding folder's playlist_id, or None at the root.
+    parent_id: str | None = None
+    kind: Literal["folder", "playlist", "set"] = "playlist"
 
 
 class PlaylistDiff(BaseModel):
@@ -674,6 +707,8 @@ class TrackRowOut(BaseModel):
     # LIBUX-13845: the Last Played column; the later of the imported last play and
     # the newest play-log entry (one bulk read per page), null when never played.
     last_played_at: str | None = None
+    # LIBUX-16794: the Source column, stored sources first-found first, else one derived.
+    sources: list[TrackSourceOut] = []
     key: str | None
     bpm: float | None
     rating: int | None
@@ -724,7 +759,7 @@ class TrackRowOut(BaseModel):
     artwork_available: bool | None
     artwork_status: Literal["ok", "no_image_path", "unresolved", "file_missing"]
     energy: int | None
-    energy_source: Literal["mik"] | None
+    energy_source: Literal["mik", "user"] | None
     energy_reason: str
     key_status: Literal["ok", "failed", "missing", "available-not-selected"]
     key_reason: str | None
@@ -849,6 +884,13 @@ class PairingCreate(BaseModel):
         return self
 
 
+class PairingNotesPatch(BaseModel):
+    """Replace one pairing's transition note; ``null`` clears it."""
+
+    model_config = ConfigDict(extra="forbid")
+    notes: str | None = Field(..., max_length=1000)
+
+
 class QueueItemOut(BaseModel):
     stable_id: str
     kind: str
@@ -907,6 +949,10 @@ class HealthOut(BaseModel):
     waveform_materialization: HealthWaveformMaterialization
     bind_host: str
     version: str
+    git_sha_full: str | None = Field(
+        default=None,
+        description="Process-start build commit, or null when unavailable.",
+    )
     #: UIURL-01: the browser address of the UI this process serves
     #: (``http://opendj.localhost:<port>/``), or null when it serves none.
     #: GET /api/v1/ui-url carries the same value with its loopback twin.

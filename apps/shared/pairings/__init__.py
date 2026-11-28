@@ -2,7 +2,7 @@
 
 Hand-curated (for v1) directed edges between tracks: "A flows into B",
 "A and B flow either way". The table shape matches the open-dj v0 strawman
-`Pairing` entity (``(private path)`` §4.7) so Phase 15 export
+`Pairing` entity (``private-path-redacted`` §4.7) so Phase 15 export
 is a plain ``SELECT * FROM pairings`` + JSON serialisation.
 
 Public API:

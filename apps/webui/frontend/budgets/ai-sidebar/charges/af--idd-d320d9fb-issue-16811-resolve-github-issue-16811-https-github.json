@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 58265,
+  "measured_with_pr": 60201,
+  "sha": "b7a72d7fc4",
+  "date": "Thu 26 Nov 2026",
+  "reason": "branch af--idd-d320d9fb-issue-16811-resolve-github-issue-16811-https-github grows the ai-sidebar surface; measured +1936 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

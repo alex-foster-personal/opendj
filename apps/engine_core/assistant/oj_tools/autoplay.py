@@ -22,11 +22,10 @@ from typing import Any
 
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolRun, ToolSpec
 from apps.engine_core.assistant.core_tools import COMMANDS_PATH, engine_call, engine_json, require_steps_succeeded
-from apps.engine_core.assistant.oj_tools._args import int_arg, number_arg
+from apps.engine_core.assistant.oj_tools._args import bool_arg, int_arg, number_arg
+from apps.engine_core.assistant.oj_tools._orders import _cli_order as _order
 from apps.opendj_cli.catalog import TRANSITION_INTENT_VALUES, VERBS
 from apps.opendj_cli.kinds import DECK_VALUES
-from apps.opendj_cli.orders import single
-from apps.opendj_cli.verbs import InvocationError, parse_invocation
 
 # ----- configuration ------------------------------------------------------
 DECISION_PATH: str = "/api/v1/dj/transition/autoplay-decision"
@@ -37,13 +36,6 @@ MAX_FROM_MS: float = 86_400_000.0
 
 
 # ----- argument checks ----------------------------------------------------
-def _enabled(args: dict[str, Any]) -> bool:
-    enabled = args.get("enabled")
-    if not isinstance(enabled, bool):
-        raise ToolFailure("invalid_arguments", f"enabled is required: true or false, got {enabled!r}")
-    return enabled
-
-
 def _intent(args: dict[str, Any]) -> str | None:
     intent = args.get("intent")
     if intent is not None and intent not in TRANSITION_INTENT_VALUES:
@@ -55,15 +47,6 @@ def _intent(args: dict[str, Any]) -> str | None:
 
 def _deck(args: dict[str, Any], name: str) -> int | None:
     return int_arg(args, name, low=LOW_DECK, high=HIGH_DECK)
-
-
-# ----- order helpers ------------------------------------------------------
-def _order(tokens: list[str]) -> dict[str, Any]:
-    """The AGENT-03 single order the CLI parser builds for ``tokens`` (verb first, then key=value arguments)."""
-    try:
-        return single(parse_invocation(tokens))
-    except (InvocationError, ValueError) as exc:
-        raise ToolFailure("invalid_arguments", str(exc)) from exc
 
 
 async def _post(ctx: ToolContext, order: dict[str, Any]) -> dict[str, Any]:
@@ -78,7 +61,7 @@ def _given(pairs: list[tuple[str, Any]]) -> list[str]:
 
 # ----- runs ---------------------------------------------------------------
 async def _set(ctx: ToolContext, args: dict[str, Any]) -> Any:
-    enabled = str(_enabled(args)).lower()
+    enabled = str(bool_arg(args, "enabled")).lower()
     return await _post(ctx, _order(["autoplay", f"enabled={enabled}", "by_user=true"]))
 
 

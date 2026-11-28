@@ -24,7 +24,7 @@ test('+layout.svelte mounts FeedbackPinLayer outside the performance-only branch
 
 test('app-shell topbar exposes a comment-pin shell button beside UserBauble', () => {
 	assert.match(LAYOUT, /<FeedbackPinShellButton\s*\/>/);
-	const topbar = LAYOUT.slice(LAYOUT.indexOf('<div class="topbar">'), LAYOUT.indexOf('</div>', LAYOUT.indexOf('<div class="content">')));
+	const topbar = LAYOUT.slice(LAYOUT.indexOf('<div class="admin-topbar">'), LAYOUT.indexOf('<main class="content">'));
 	assert.match(topbar, /FeedbackPinShellButton[\s\S]*UserBauble/);
 });
 

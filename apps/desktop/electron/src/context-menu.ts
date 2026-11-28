@@ -6,7 +6,7 @@
 // (parity matrix row 30). Only roles are used: Chromium performs the action and
 // greys out what the focused element cannot do, so the shell adds no logic.
 
-import { Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import type { ContextMenuParams, Menu, MenuItemConstructorOptions, WebContents } from 'electron';
 
 /** The fields of a `context-menu` event this menu reads. */
 export type EditContextParams = Pick<ContextMenuParams, 'isEditable' | 'selectionText' | 'editFlags'>;
@@ -30,11 +30,14 @@ export function editContextMenuTemplate(params: EditContextParams): MenuItemCons
 	return null;
 }
 
-/** Show the edit menu on right-click in `contents`. */
-export function installEditContextMenu(contents: WebContents): void {
+/** Receive the runtime API from the shell so template policy also loads in plain Node. */
+export function installEditContextMenu(
+	contents: WebContents,
+	menu: Pick<typeof Menu, 'buildFromTemplate'>
+): void {
 	contents.on('context-menu', (_event, params) => {
 		const template = editContextMenuTemplate(params);
 		if (template === null) return;
-		Menu.buildFromTemplate(template).popup();
+		menu.buildFromTemplate(template).popup();
 	});
 }

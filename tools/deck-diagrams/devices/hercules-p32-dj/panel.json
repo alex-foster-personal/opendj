@@ -1,0 +1,3069 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "hercules-p32-dj",
+ "display_name": "2-deck 32-pad DJ controller",
+ "units": "mm",
+ "panel": {
+  "w": 355.0,
+  "d": 238.0
+ },
+ "device_map": "HERCULES_P32_DJ_MAP",
+ "sources": {
+  "panel_size": "Hercules P32 DJ user manual, section 3.1: 355 x 238 mm",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-p32-dj.ts",
+  "positions": "measured trace of the P32 DJ user manual page 9; see panel.reference.json"
+ },
+ "out_of_scope": [
+  "loop encoder turn wire 0x0A is a hint without a second physical hit target",
+  "LED outputs, display artwork and connector ports",
+  "SHIFT is physically traced but inert because HERCULES_P32_DJ_MAP has no shift modifier binding"
+ ],
+ "pad_layer_groups": {
+  "d1": {
+   "label": "Deck 1 pad layer",
+   "default_mode": "hot_cue",
+   "modes": [
+    {
+     "id": "hot_cue",
+     "label": "HOT CUE"
+    },
+    {
+     "id": "beat_loop",
+     "label": "LOOP"
+    },
+    {
+     "id": "slicer",
+     "label": "SLICER"
+    },
+    {
+     "id": "sampler",
+     "label": "SAMPLER"
+    }
+   ]
+  },
+  "d2": {
+   "label": "Deck 2 pad layer",
+   "default_mode": "hot_cue",
+   "modes": [
+    {
+     "id": "hot_cue",
+     "label": "HOT CUE"
+    },
+    {
+     "id": "beat_loop",
+     "label": "LOOP"
+    },
+    {
+     "id": "slicer",
+     "label": "SLICER"
+    },
+    {
+     "id": "sampler",
+     "label": "SAMPLER"
+    }
+   ]
+  }
+ },
+ "controls": [
+  {
+   "id": "d1-shift",
+   "fig": "1",
+   "type": "button",
+   "label": "SHIFT",
+   "does": "Hardware SHIFT modifier (deck 1); inert because the map has no shift binding",
+   "x": 10.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-sync",
+   "fig": "1",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat sync on/off (deck 1)",
+   "x": 35.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-cue",
+   "fig": "1",
+   "type": "button",
+   "label": "CUE",
+   "does": "Cue point (deck 1)",
+   "x": 60.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-play",
+   "fig": "1",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause (deck 1)",
+   "x": 85.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-loop-encoder",
+   "fig": "2",
+   "type": "encoder",
+   "label": "LOOP",
+   "does": "Toggle loop (deck 1); turn wire is not drawn",
+   "x": 19.5,
+   "y": 20.5,
+   "w": 22.0,
+   "h": 22.0,
+   "section": "deck",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-filter-encoder",
+   "fig": "2",
+   "type": "encoder",
+   "label": "FILTER",
+   "does": "Filter encoder (deck 1); press wire is not drawn",
+   "x": 69.0,
+   "y": 18.0,
+   "w": 27.0,
+   "h": 27.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-load",
+   "fig": "5",
+   "type": "button",
+   "label": "LOAD",
+   "does": "Load selected track to deck 1",
+   "x": 137.5,
+   "y": 27.0,
+   "w": 21.0,
+   "h": 10.0,
+   "section": "browse",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pfl",
+   "fig": "5",
+   "type": "button",
+   "label": "PFL",
+   "does": "Channel cue (deck 1)",
+   "x": 138.0,
+   "y": 138.0,
+   "w": 20.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-channel-fader",
+   "fig": "5",
+   "type": "fader",
+   "label": "CHANNEL FADER",
+   "does": "Channel Fader for deck 1",
+   "x": 141.0,
+   "y": 134.5,
+   "w": 14.0,
+   "h": 77.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": {
+    "ch": 5,
+    "kind": "cc",
+    "id": 1
+   }
+  },
+  {
+   "id": "d1-low",
+   "fig": "5",
+   "type": "knob",
+   "label": "LOW",
+   "does": "Low for deck 1",
+   "x": 141.0,
+   "y": 118.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": {
+    "ch": 5,
+    "kind": "cc",
+    "id": 2
+   }
+  },
+  {
+   "id": "d1-mid",
+   "fig": "5",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid for deck 1",
+   "x": 141.0,
+   "y": 97.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 3
+   },
+   "shift_midi": {
+    "ch": 5,
+    "kind": "cc",
+    "id": 3
+   }
+  },
+  {
+   "id": "d1-high",
+   "fig": "5",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "High for deck 1",
+   "x": 141.0,
+   "y": 76.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 4
+   },
+   "shift_midi": {
+    "ch": 5,
+    "kind": "cc",
+    "id": 4
+   }
+  },
+  {
+   "id": "d1-fx-1",
+   "fig": "4",
+   "type": "knob",
+   "label": "FX 1 AMOUNT",
+   "does": "Fx 1 Amount (deck 1); inert hint",
+   "x": 8.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-1-button",
+   "fig": "4",
+   "type": "button",
+   "label": "FX 1 ON",
+   "does": "Fx 1 On (deck 1); inert hint",
+   "x": 8.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-2",
+   "fig": "4",
+   "type": "knob",
+   "label": "FX 2 AMOUNT",
+   "does": "Fx 2 Amount (deck 1); inert hint",
+   "x": 30.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-2-button",
+   "fig": "4",
+   "type": "button",
+   "label": "FX 2 ON",
+   "does": "Fx 2 On (deck 1); inert hint",
+   "x": 30.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-3",
+   "fig": "4",
+   "type": "knob",
+   "label": "FX 3 AMOUNT",
+   "does": "Fx 3 Amount (deck 1); inert hint",
+   "x": 52.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-3-button",
+   "fig": "4",
+   "type": "button",
+   "label": "FX 3 ON",
+   "does": "Fx 3 On (deck 1); inert hint",
+   "x": 52.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-4",
+   "fig": "4",
+   "type": "knob",
+   "label": "DRY/WET",
+   "does": "Dry/Wet (deck 1); inert hint",
+   "x": 74.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "cc",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-fx-4-button",
+   "fig": "4",
+   "type": "button",
+   "label": "MACRO FX ON",
+   "does": "Macro Fx On (deck 1); inert hint",
+   "x": 74.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-mode-hot-cue",
+   "fig": "3",
+   "type": "button",
+   "label": "HOT CUE",
+   "does": "Select HOT CUE pad layer on deck 1",
+   "x": 103.5,
+   "y": 91.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 11
+   },
+   "pad_layer_group": "d1",
+   "pad_layer_select": {
+    "base": "hot_cue",
+    "shift": "hot_cue"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-mode-beat-loop",
+   "fig": "3",
+   "type": "button",
+   "label": "BEAT LOOP",
+   "does": "Select BEAT LOOP pad layer on deck 1",
+   "x": 103.5,
+   "y": 118.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 12
+   },
+   "pad_layer_group": "d1",
+   "pad_layer_select": {
+    "base": "beat_loop",
+    "shift": "beat_loop"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-mode-slicer",
+   "fig": "3",
+   "type": "button",
+   "label": "SLICER",
+   "does": "Select SLICER pad layer on deck 1",
+   "x": 103.5,
+   "y": 145.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 13
+   },
+   "pad_layer_group": "d1",
+   "pad_layer_select": {
+    "base": "slicer",
+    "shift": "slicer"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-mode-sampler",
+   "fig": "3",
+   "type": "button",
+   "label": "SAMPLER",
+   "does": "Select SAMPLER pad layer on deck 1",
+   "x": 103.5,
+   "y": 172.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 14
+   },
+   "pad_layer_group": "d1",
+   "pad_layer_select": {
+    "base": "sampler",
+    "shift": "sampler"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-1",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 1",
+   "does": "Performance pad 1 (deck 1; selected layer controls the meaning)",
+   "x": 16.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 84
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 1",
+     "does": "HOT CUE pad 1 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 84
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 1",
+     "does": "LOOP pad 1 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 68
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 1",
+     "does": "SLICER pad 1 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 52
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 1",
+     "does": "SAMPLER pad 1 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 36
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-2",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 2",
+   "does": "Performance pad 2 (deck 1; selected layer controls the meaning)",
+   "x": 39.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 85
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 2",
+     "does": "HOT CUE pad 2 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 85
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 2",
+     "does": "LOOP pad 2 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 69
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 2",
+     "does": "SLICER pad 2 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 53
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 2",
+     "does": "SAMPLER pad 2 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 37
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-3",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 3",
+   "does": "Performance pad 3 (deck 1; selected layer controls the meaning)",
+   "x": 62.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 86
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 3",
+     "does": "HOT CUE pad 3 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 86
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 3",
+     "does": "LOOP pad 3 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 70
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 3",
+     "does": "SLICER pad 3 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 54
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 3",
+     "does": "SAMPLER pad 3 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 38
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-4",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 4",
+   "does": "Performance pad 4 (deck 1; selected layer controls the meaning)",
+   "x": 85.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 87
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 4",
+     "does": "HOT CUE pad 4 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 87
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 4",
+     "does": "LOOP pad 4 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 71
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 4",
+     "does": "SLICER pad 4 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 55
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 4",
+     "does": "SAMPLER pad 4 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 39
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-5",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 5",
+   "does": "Performance pad 5 (deck 1; selected layer controls the meaning)",
+   "x": 16.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 88
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 5",
+     "does": "HOT CUE pad 5 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 88
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 5",
+     "does": "LOOP pad 5 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 72
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 5",
+     "does": "SLICER pad 5 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 56
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 5",
+     "does": "SAMPLER pad 5 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 40
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-6",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 6",
+   "does": "Performance pad 6 (deck 1; selected layer controls the meaning)",
+   "x": 39.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 89
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 6",
+     "does": "HOT CUE pad 6 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 89
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 6",
+     "does": "LOOP pad 6 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 73
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 6",
+     "does": "SLICER pad 6 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 57
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 6",
+     "does": "SAMPLER pad 6 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 41
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-7",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 7",
+   "does": "Performance pad 7 (deck 1; selected layer controls the meaning)",
+   "x": 62.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 90
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 7",
+     "does": "HOT CUE pad 7 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 90
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 7",
+     "does": "LOOP pad 7 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 74
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 7",
+     "does": "SLICER pad 7 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 58
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 7",
+     "does": "SAMPLER pad 7 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 42
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-8",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 8",
+   "does": "Performance pad 8 (deck 1; selected layer controls the meaning)",
+   "x": 85.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 91
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 8",
+     "does": "HOT CUE pad 8 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 91
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 8",
+     "does": "LOOP pad 8 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 75
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 8",
+     "does": "SLICER pad 8 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 59
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 8",
+     "does": "SAMPLER pad 8 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 43
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-9",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 9",
+   "does": "Performance pad 9 (deck 1; selected layer controls the meaning)",
+   "x": 16.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 92
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 9",
+     "does": "HOT CUE pad 9 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 92
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 9",
+     "does": "LOOP pad 9 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 76
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 9",
+     "does": "SLICER pad 9 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 60
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 9",
+     "does": "SAMPLER pad 9 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 44
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-10",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 10",
+   "does": "Performance pad 10 (deck 1; selected layer controls the meaning)",
+   "x": 39.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 93
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 10",
+     "does": "HOT CUE pad 10 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 93
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 10",
+     "does": "LOOP pad 10 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 77
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 10",
+     "does": "SLICER pad 10 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 61
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 10",
+     "does": "SAMPLER pad 10 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 45
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-11",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 11",
+   "does": "Performance pad 11 (deck 1; selected layer controls the meaning)",
+   "x": 62.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 94
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 11",
+     "does": "HOT CUE pad 11 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 94
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 11",
+     "does": "LOOP pad 11 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 78
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 11",
+     "does": "SLICER pad 11 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 62
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 11",
+     "does": "SAMPLER pad 11 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 46
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-12",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 12",
+   "does": "Performance pad 12 (deck 1; selected layer controls the meaning)",
+   "x": 85.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 95
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 12",
+     "does": "HOT CUE pad 12 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 95
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 12",
+     "does": "LOOP pad 12 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 79
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 12",
+     "does": "SLICER pad 12 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 63
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 12",
+     "does": "SAMPLER pad 12 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 47
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-13",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 13",
+   "does": "Performance pad 13 (deck 1; selected layer controls the meaning)",
+   "x": 16.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 96
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 13",
+     "does": "HOT CUE pad 13 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 96
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 13",
+     "does": "LOOP pad 13 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 80
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 13",
+     "does": "SLICER pad 13 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 64
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 13",
+     "does": "SAMPLER pad 13 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 48
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-14",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 14",
+   "does": "Performance pad 14 (deck 1; selected layer controls the meaning)",
+   "x": 39.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 97
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 14",
+     "does": "HOT CUE pad 14 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 97
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 14",
+     "does": "LOOP pad 14 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 81
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 14",
+     "does": "SLICER pad 14 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 65
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 14",
+     "does": "SAMPLER pad 14 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 49
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-15",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 15",
+   "does": "Performance pad 15 (deck 1; selected layer controls the meaning)",
+   "x": 62.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 98
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 15",
+     "does": "HOT CUE pad 15 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 98
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 15",
+     "does": "LOOP pad 15 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 82
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 15",
+     "does": "SLICER pad 15 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 66
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 15",
+     "does": "SAMPLER pad 15 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 50
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d1-pad-16",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 16",
+   "does": "Performance pad 16 (deck 1; selected layer controls the meaning)",
+   "x": 85.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 2,
+    "kind": "note",
+    "id": 99
+   },
+   "pad_layer_group": "d1",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 16",
+     "does": "HOT CUE pad 16 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 99
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 16",
+     "does": "LOOP pad 16 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 83
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 16",
+     "does": "SLICER pad 16 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 67
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 16",
+     "does": "SAMPLER pad 16 (deck 1)",
+     "midi": {
+      "ch": 2,
+      "kind": "note",
+      "id": 51
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-shift",
+   "fig": "1",
+   "type": "button",
+   "label": "SHIFT",
+   "does": "Hardware SHIFT modifier (deck 2); inert because the map has no shift binding",
+   "x": 325.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-sync",
+   "fig": "1",
+   "type": "button",
+   "label": "SYNC",
+   "does": "Beat sync on/off (deck 2)",
+   "x": 300.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-cue",
+   "fig": "1",
+   "type": "button",
+   "label": "CUE",
+   "does": "Cue point (deck 2)",
+   "x": 275.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-play",
+   "fig": "1",
+   "type": "button",
+   "label": "PLAY/PAUSE",
+   "does": "Start or pause (deck 2)",
+   "x": 250.0,
+   "y": 223.0,
+   "w": 20.0,
+   "h": 10.0,
+   "section": "deck",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 10
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-loop-encoder",
+   "fig": "2",
+   "type": "encoder",
+   "label": "LOOP",
+   "does": "Toggle loop (deck 2); turn wire is not drawn",
+   "x": 313.5,
+   "y": 20.5,
+   "w": 22.0,
+   "h": 22.0,
+   "section": "deck",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 1
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-filter-encoder",
+   "fig": "2",
+   "type": "encoder",
+   "label": "FILTER",
+   "does": "Filter encoder (deck 2); press wire is not drawn",
+   "x": 259.0,
+   "y": 18.0,
+   "w": 27.0,
+   "h": 27.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-load",
+   "fig": "5",
+   "type": "button",
+   "label": "LOAD",
+   "does": "Load selected track to deck 2",
+   "x": 196.5,
+   "y": 27.0,
+   "w": 21.0,
+   "h": 10.0,
+   "section": "browse",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 15
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pfl",
+   "fig": "5",
+   "type": "button",
+   "label": "PFL",
+   "does": "Channel cue (deck 2)",
+   "x": 197.0,
+   "y": 138.0,
+   "w": 20.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 16
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-channel-fader",
+   "fig": "5",
+   "type": "fader",
+   "label": "CHANNEL FADER",
+   "does": "Channel Fader for deck 2",
+   "x": 200.0,
+   "y": 134.5,
+   "w": 14.0,
+   "h": 77.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": {
+    "ch": 6,
+    "kind": "cc",
+    "id": 1
+   }
+  },
+  {
+   "id": "d2-low",
+   "fig": "5",
+   "type": "knob",
+   "label": "LOW",
+   "does": "Low for deck 2",
+   "x": 200.0,
+   "y": 118.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": {
+    "ch": 6,
+    "kind": "cc",
+    "id": 2
+   }
+  },
+  {
+   "id": "d2-mid",
+   "fig": "5",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid for deck 2",
+   "x": 200.0,
+   "y": 97.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 3
+   },
+   "shift_midi": {
+    "ch": 6,
+    "kind": "cc",
+    "id": 3
+   }
+  },
+  {
+   "id": "d2-high",
+   "fig": "5",
+   "type": "knob",
+   "label": "HIGH",
+   "does": "High for deck 2",
+   "x": 200.0,
+   "y": 76.0,
+   "w": 14.0,
+   "h": 14.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 4
+   },
+   "shift_midi": {
+    "ch": 6,
+    "kind": "cc",
+    "id": 4
+   }
+  },
+  {
+   "id": "d2-fx-1",
+   "fig": "4",
+   "type": "knob",
+   "label": "FX 1 AMOUNT",
+   "does": "Fx 1 Amount (deck 2); inert hint",
+   "x": 329.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-1-button",
+   "fig": "4",
+   "type": "button",
+   "label": "FX 1 ON",
+   "does": "Fx 1 On (deck 2); inert hint",
+   "x": 329.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-2",
+   "fig": "4",
+   "type": "knob",
+   "label": "FX 2 AMOUNT",
+   "does": "Fx 2 Amount (deck 2); inert hint",
+   "x": 307.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 7
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-2-button",
+   "fig": "4",
+   "type": "button",
+   "label": "FX 2 ON",
+   "does": "Fx 2 On (deck 2); inert hint",
+   "x": 307.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-3",
+   "fig": "4",
+   "type": "knob",
+   "label": "FX 3 AMOUNT",
+   "does": "Fx 3 Amount (deck 2); inert hint",
+   "x": 285.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 8
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-3-button",
+   "fig": "4",
+   "type": "button",
+   "label": "FX 3 ON",
+   "does": "Fx 3 On (deck 2); inert hint",
+   "x": 285.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-4",
+   "fig": "4",
+   "type": "knob",
+   "label": "DRY/WET",
+   "does": "Dry/Wet (deck 2); inert hint",
+   "x": 263.5,
+   "y": 61.5,
+   "w": 17.0,
+   "h": 17.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "cc",
+    "id": 9
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-fx-4-button",
+   "fig": "4",
+   "type": "button",
+   "label": "MACRO FX ON",
+   "does": "Macro Fx On (deck 2); inert hint",
+   "x": 263.5,
+   "y": 80.0,
+   "w": 17.0,
+   "h": 7.0,
+   "section": "effect",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 6
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-mode-hot-cue",
+   "fig": "3",
+   "type": "button",
+   "label": "HOT CUE",
+   "does": "Select HOT CUE pad layer on deck 2",
+   "x": 242.5,
+   "y": 91.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 11
+   },
+   "pad_layer_group": "d2",
+   "pad_layer_select": {
+    "base": "hot_cue",
+    "shift": "hot_cue"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-mode-beat-loop",
+   "fig": "3",
+   "type": "button",
+   "label": "BEAT LOOP",
+   "does": "Select BEAT LOOP pad layer on deck 2",
+   "x": 242.5,
+   "y": 118.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 12
+   },
+   "pad_layer_group": "d2",
+   "pad_layer_select": {
+    "base": "beat_loop",
+    "shift": "beat_loop"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-mode-slicer",
+   "fig": "3",
+   "type": "button",
+   "label": "SLICER",
+   "does": "Select SLICER pad layer on deck 2",
+   "x": 242.5,
+   "y": 145.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 13
+   },
+   "pad_layer_group": "d2",
+   "pad_layer_select": {
+    "base": "slicer",
+    "shift": "slicer"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-mode-sampler",
+   "fig": "3",
+   "type": "button",
+   "label": "SAMPLER",
+   "does": "Select SAMPLER pad layer on deck 2",
+   "x": 242.5,
+   "y": 172.0,
+   "w": 9.0,
+   "h": 20.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 14
+   },
+   "pad_layer_group": "d2",
+   "pad_layer_select": {
+    "base": "sampler",
+    "shift": "sampler"
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-1",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 1",
+   "does": "Performance pad 1 (deck 2; selected layer controls the meaning)",
+   "x": 318.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 84
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 1",
+     "does": "HOT CUE pad 1 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 84
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 1",
+     "does": "LOOP pad 1 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 68
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 1",
+     "does": "SLICER pad 1 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 52
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 1",
+     "does": "SAMPLER pad 1 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 36
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-2",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 2",
+   "does": "Performance pad 2 (deck 2; selected layer controls the meaning)",
+   "x": 295.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 85
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 2",
+     "does": "HOT CUE pad 2 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 85
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 2",
+     "does": "LOOP pad 2 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 69
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 2",
+     "does": "SLICER pad 2 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 53
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 2",
+     "does": "SAMPLER pad 2 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 37
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-3",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 3",
+   "does": "Performance pad 3 (deck 2; selected layer controls the meaning)",
+   "x": 272.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 86
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 3",
+     "does": "HOT CUE pad 3 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 86
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 3",
+     "does": "LOOP pad 3 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 70
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 3",
+     "does": "SLICER pad 3 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 54
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 3",
+     "does": "SAMPLER pad 3 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 38
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-4",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 4",
+   "does": "Performance pad 4 (deck 2; selected layer controls the meaning)",
+   "x": 249.5,
+   "y": 105.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 87
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 4",
+     "does": "HOT CUE pad 4 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 87
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 4",
+     "does": "LOOP pad 4 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 71
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 4",
+     "does": "SLICER pad 4 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 55
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 4",
+     "does": "SAMPLER pad 4 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 39
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-5",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 5",
+   "does": "Performance pad 5 (deck 2; selected layer controls the meaning)",
+   "x": 318.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 88
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 5",
+     "does": "HOT CUE pad 5 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 88
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 5",
+     "does": "LOOP pad 5 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 72
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 5",
+     "does": "SLICER pad 5 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 56
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 5",
+     "does": "SAMPLER pad 5 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 40
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-6",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 6",
+   "does": "Performance pad 6 (deck 2; selected layer controls the meaning)",
+   "x": 295.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 89
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 6",
+     "does": "HOT CUE pad 6 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 89
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 6",
+     "does": "LOOP pad 6 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 73
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 6",
+     "does": "SLICER pad 6 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 57
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 6",
+     "does": "SAMPLER pad 6 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 41
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-7",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 7",
+   "does": "Performance pad 7 (deck 2; selected layer controls the meaning)",
+   "x": 272.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 90
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 7",
+     "does": "HOT CUE pad 7 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 90
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 7",
+     "does": "LOOP pad 7 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 74
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 7",
+     "does": "SLICER pad 7 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 58
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 7",
+     "does": "SAMPLER pad 7 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 42
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-8",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 8",
+   "does": "Performance pad 8 (deck 2; selected layer controls the meaning)",
+   "x": 249.5,
+   "y": 132.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 91
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 8",
+     "does": "HOT CUE pad 8 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 91
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 8",
+     "does": "LOOP pad 8 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 75
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 8",
+     "does": "SLICER pad 8 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 59
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 8",
+     "does": "SAMPLER pad 8 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 43
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-9",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 9",
+   "does": "Performance pad 9 (deck 2; selected layer controls the meaning)",
+   "x": 318.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 92
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 9",
+     "does": "HOT CUE pad 9 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 92
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 9",
+     "does": "LOOP pad 9 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 76
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 9",
+     "does": "SLICER pad 9 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 60
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 9",
+     "does": "SAMPLER pad 9 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 44
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-10",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 10",
+   "does": "Performance pad 10 (deck 2; selected layer controls the meaning)",
+   "x": 295.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 93
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 10",
+     "does": "HOT CUE pad 10 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 93
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 10",
+     "does": "LOOP pad 10 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 77
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 10",
+     "does": "SLICER pad 10 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 61
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 10",
+     "does": "SAMPLER pad 10 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 45
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-11",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 11",
+   "does": "Performance pad 11 (deck 2; selected layer controls the meaning)",
+   "x": 272.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 94
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 11",
+     "does": "HOT CUE pad 11 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 94
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 11",
+     "does": "LOOP pad 11 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 78
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 11",
+     "does": "SLICER pad 11 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 62
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 11",
+     "does": "SAMPLER pad 11 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 46
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-12",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 12",
+   "does": "Performance pad 12 (deck 2; selected layer controls the meaning)",
+   "x": 249.5,
+   "y": 159.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 95
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 12",
+     "does": "HOT CUE pad 12 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 95
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 12",
+     "does": "LOOP pad 12 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 79
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 12",
+     "does": "SLICER pad 12 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 63
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 12",
+     "does": "SAMPLER pad 12 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 47
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-13",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 13",
+   "does": "Performance pad 13 (deck 2; selected layer controls the meaning)",
+   "x": 318.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 96
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 13",
+     "does": "HOT CUE pad 13 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 96
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 13",
+     "does": "LOOP pad 13 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 80
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 13",
+     "does": "SLICER pad 13 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 64
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 13",
+     "does": "SAMPLER pad 13 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 48
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-14",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 14",
+   "does": "Performance pad 14 (deck 2; selected layer controls the meaning)",
+   "x": 295.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 97
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 14",
+     "does": "HOT CUE pad 14 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 97
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 14",
+     "does": "LOOP pad 14 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 81
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 14",
+     "does": "SLICER pad 14 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 65
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 14",
+     "does": "SAMPLER pad 14 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 49
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-15",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 15",
+   "does": "Performance pad 15 (deck 2; selected layer controls the meaning)",
+   "x": 272.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 98
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 15",
+     "does": "HOT CUE pad 15 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 98
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 15",
+     "does": "LOOP pad 15 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 82
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 15",
+     "does": "SLICER pad 15 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 66
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 15",
+     "does": "SAMPLER pad 15 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 50
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "d2-pad-16",
+   "fig": "2",
+   "type": "pad",
+   "label": "PAD 16",
+   "does": "Performance pad 16 (deck 2; selected layer controls the meaning)",
+   "x": 249.5,
+   "y": 186.5,
+   "w": 20.0,
+   "h": 22.0,
+   "section": "performance",
+   "midi": {
+    "ch": 3,
+    "kind": "note",
+    "id": 99
+   },
+   "pad_layer_group": "d2",
+   "pad_layers": {
+    "hot_cue": {
+     "label": "HOT CUE PAD 16",
+     "does": "HOT CUE pad 16 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 99
+     },
+     "shift_midi": null
+    },
+    "beat_loop": {
+     "label": "LOOP PAD 16",
+     "does": "LOOP pad 16 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 83
+     },
+     "shift_midi": null
+    },
+    "slicer": {
+     "label": "SLICER PAD 16",
+     "does": "SLICER pad 16 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 67
+     },
+     "shift_midi": null
+    },
+    "sampler": {
+     "label": "SAMPLER PAD 16",
+     "does": "SAMPLER pad 16 (deck 2)",
+     "midi": {
+      "ch": 3,
+      "kind": "note",
+      "id": 51
+     },
+     "shift_midi": null
+    }
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "browse-encoder",
+   "fig": "6",
+   "type": "encoder",
+   "label": "BROWSE",
+   "does": "Browse library; shifted turn is hint-only",
+   "x": 168.5,
+   "y": 23.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "browse",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 2
+   },
+   "shift_midi": {
+    "ch": 4,
+    "kind": "cc",
+    "id": 2
+   }
+  },
+  {
+   "id": "rec",
+   "fig": "6",
+   "type": "button",
+   "label": "REC",
+   "does": "Record; inert hint",
+   "x": 171.5,
+   "y": 53.0,
+   "w": 12.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 2
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "slip",
+   "fig": "6",
+   "type": "button",
+   "label": "SLIP",
+   "does": "Slip mode; inert hint",
+   "x": 171.5,
+   "y": 77.0,
+   "w": 12.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 3
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "headphone-minus",
+   "fig": "6",
+   "type": "button",
+   "label": "VOL -",
+   "does": "Headphone volume down; inert hint",
+   "x": 138.0,
+   "y": 108.0,
+   "w": 20.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 5
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "headphone-plus",
+   "fig": "6",
+   "type": "button",
+   "label": "VOL +",
+   "does": "Headphone volume up; inert hint",
+   "x": 197.0,
+   "y": 108.0,
+   "w": 20.0,
+   "h": 8.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 4
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "7",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend deck 1 and deck 2",
+   "x": 153.5,
+   "y": 212.5,
+   "w": 48.0,
+   "h": 15.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 1
+   },
+   "shift_midi": null
+  }
+ ]
+}

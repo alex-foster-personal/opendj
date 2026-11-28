@@ -148,6 +148,26 @@ def _stop_signal_name(code: int | None) -> str | None:
     return None
 
 
+_RATE_CHANGE_STDERR = "Device sample rate changed"
+DEVICE_SAMPLE_RATE_CHANGED = "device_sample_rate_changed"
+
+
+def _exit_cause(stderr_lines: Sequence[str]) -> str | None:
+    """The known cause an exit's stderr names, or None."""
+    if any(_RATE_CHANGE_STDERR in line for line in stderr_lines):
+        return DEVICE_SAMPLE_RATE_CHANGED
+    return None
+
+
+def _exit_error(code: int, cause: str | None) -> str:
+    if cause == DEVICE_SAMPLE_RATE_CHANGED:
+        return (
+            f"the output device changed its sample rate; odj-audio exited with "
+            f"code {code} and audio restarted"
+        )
+    return f"odj-audio exited with code {code}"
+
+
 @dataclass
 class _Status:
     state: State = "off"
@@ -164,6 +184,7 @@ class _Status:
     restarts: int = 0
     last_exit_code: int | None = None
     error: str | None = None
+    exit_cause: str | None = None
     stderr_tail: list[str] = field(default_factory=list)
 
 
@@ -228,6 +249,7 @@ class AudioEngineSupervisor:
             "restarts": s.restarts,
             "last_exit_code": s.last_exit_code,
             "error": s.error,
+            "exit_cause": s.exit_cause,
             "stderr_tail": list(self._stderr),
         }
 
@@ -496,7 +518,19 @@ class AudioEngineSupervisor:
             return "fatal"
         lines: queue.Queue[str | None] = queue.Queue()
         _pump(proc.stdout, lines.put, "engine.audio-stdout")
-        _pump(proc.stderr, self._on_stderr, "engine.audio-stderr")
+        # This run's stderr, kept apart from the shared tail so an exit is
+        # classified by its own lines and not by an earlier run's.
+        run_stderr: list[str] = []
+        stderr_eof = threading.Event()
+
+        def on_stderr(line: str | None) -> None:
+            if line is None:
+                stderr_eof.set()
+            else:
+                run_stderr.append(line)
+            self._on_stderr(line)
+
+        _pump(proc.stderr, on_stderr, "engine.audio-stderr")
         with self._lock:
             self._proc = proc
             self._status.generation += 1
@@ -524,7 +558,10 @@ class AudioEngineSupervisor:
                 return "alive"
             self._set(last_exit_code=code, pid=None, ws_url=None, token=None)
             if not self._stop.is_set():
-                self._set(error=f"odj-audio exited with code {code}")
+                # The last stderr lines can trail the exit on their own thread.
+                stderr_eof.wait(1.0)
+                cause = _exit_cause(run_stderr)
+                self._set(exit_cause=cause, error=_exit_error(code, cause))
             return "exited"
         finally:
             if proc.poll() is not None:
@@ -544,6 +581,7 @@ class AudioEngineSupervisor:
             self._status.engine = hello.get("engine")
             self._status.sample_rate = hello.get("sample_rate")
             self._status.error = None
+            self._status.exit_cause = None
         log.info("odj-audio %s up on %s", clock, hello["ws"])
 
     def _drain(self, lines: queue.Queue[str | None]) -> None:

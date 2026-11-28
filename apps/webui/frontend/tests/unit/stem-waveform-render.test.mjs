@@ -296,3 +296,31 @@ test('if stemWaveRowColorFromElement colours differ from stemWaveRowColor for an
 		}
 	}
 });
+
+// requirement: DECKUX-16127
+// [if] the envelope holds more points than the row has pixels and a peak sits between the
+// pixel's first point and the next pixel [then] that pixel draws the peak (max over its span),
+// not whichever point the floor lands on [else stop]
+test('a pixel spanning several points draws their maximum', () => {
+	// 10 s track in a 10 s window over 10 px: 1 px per second, 4 points per pixel.
+	const envelope = Array.from({ length: 40 }, () => 0.1);
+	envelope[6] = 1; // inside pixel 1, not its first point (index 4)
+	const rec = recordingCtx(10, 12);
+	render.drawStemWaveRow(rec.ctx, {
+		envelope,
+		scrollPx: 0,
+		windowS: 10,
+		playheadFrac: 0,
+		durationMs: 10_000,
+		pitch: 1,
+		width: rec.width,
+		height: rec.height,
+		color: '#fff',
+		alpha: 1
+	});
+	const pixel1 = rec.fills.find((f) => f.x === 1);
+	assert.ok(pixel1 !== undefined, 'pixel 1 drew nothing');
+	assert.equal(pixel1.h, 11, `pixel 1 must draw the full-scale peak, drew h=${pixel1.h}`);
+	const pixel0 = rec.fills.find((f) => f.x === 0);
+	assert.equal(pixel0.h, 1, 'pixel 0 holds only 0.1 points');
+});

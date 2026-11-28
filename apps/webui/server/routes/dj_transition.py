@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.autodj.contract import AutoDjService
 from apps.autodj.http import (
     Decision,
     PairTransition,
@@ -50,6 +51,7 @@ from apps.transition_score.http import deck_bar_now as _bar_now
 from apps.transition_score.http import deck_track as _track
 from apps.transition_score.http import prepare_key as _key
 
+from .. import autoplay_health
 from ..deps import get_library_data_dir, get_library_state_db
 from ..errors import ErrorBody
 from .dj_try import ServingTrackSource, _serving_origin
@@ -74,6 +76,9 @@ class TransitionPlanIn(BaseModel):
     from_ms: float | None = Field(default=None, ge=0)
     #: AGENT-50: plan as if the incoming deck were idle; the caller stops and re-cues it before running the order.
     take_incoming: bool = False
+    #: AUTOPLAY-16291: a person's wished style and length ("16 bars, swap the bass"); preferred when it can be played.
+    style: str | None = None
+    bars: int | None = Field(default=None, ge=1, le=64)
 
 
 class TransitionPrepareIn(BaseModel):
@@ -86,6 +91,9 @@ class TransitionPrepareIn(BaseModel):
     status_only: bool = False
     #: AUTOPLAN-04: score the window near this point first, ms on the outgoing track's clock: AutoPlay has already chosen it.
     from_ms: float | None = Field(default=None, ge=0)
+    #: AUTOPLAY-16291: a person's wished style and length ("16 bars, swap the bass"); preferred when it can be played.
+    style: str | None = None
+    bars: int | None = Field(default=None, ge=1, le=64)
 
 
 class TransitionPrepareOut(BaseModel):
@@ -115,6 +123,9 @@ class TransitionDecideIn(BaseModel):
     earliest_ms: float = Field(ge=0)
     #: The soft target, ms on the outgoing track's clock.
     target_ms: float = Field(ge=0)
+    #: AUTOPLAY-16291: a person's wished style and length ("16 bars, swap the bass"); preferred when it can be played.
+    style: str | None = None
+    bars: int | None = Field(default=None, ge=1, le=64)
 
 
 class TransitionWindowOut(BaseModel):
@@ -267,6 +278,16 @@ def _refusal(code: int, error: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=code, content=ErrorBody(error=error, message=message).model_dump())
 
 
+def _unknown_style(autodj: AutoDjService, style: str | None) -> JSONResponse | None:
+    """AUTOPLAY-16291: a wished style the planner does not have is a 422 naming the ones it has."""
+    if style is None:
+        return None
+    names = [row.name for row in autodj.list_styles()]
+    return (
+        None if style in names else _refusal(422, "unknown_style", f"style {style!r} is not one of {', '.join(names)}")
+    )
+
+
 def _published_mirror(request: Request) -> Mapping[str, Any] | None:
     mirror = getattr(request.app.state, "ui_mirror", None)
     return mirror if isinstance(mirror, dict) else None
@@ -296,12 +317,21 @@ def plan_transition(
     if body.out_deck == body.in_deck:
         return _refusal(422, "same_deck", f"out_deck and in_deck are both {body.out_deck}")
     autodj = build_service()
+    if (refused := _unknown_style(autodj, body.style)) is not None:
+        return refused
     looped = _looped_deck_reason(_published_mirror(request), body.out_deck, body.in_deck)
     if looped is not None:
         return _document(LiveAnswer(None, looped, autodj.parse_intent(body.intent)))
     source = ServingTrackSource(data_dir, autodj, origin=_serving_origin(request, state_db), state_db=state_db)
     live = LiveRequest(
-        body.out_deck, body.in_deck, body.intent, tuple(body.recent_styles), body.from_ms, body.take_incoming
+        body.out_deck,
+        body.in_deck,
+        body.intent,
+        tuple(body.recent_styles),
+        body.from_ms,
+        body.take_incoming,
+        want_style=body.style,
+        want_bars=body.bars,
     )
 
     def saved_for(out_id: str, in_id: str) -> PairTransition | None:
@@ -388,8 +418,17 @@ def decide_transition(
     if mirror is None:
         return _refusal(status.HTTP_409_CONFLICT, "no_performance_page", "no page has published a mirror")
     autodj = build_service()
+    if (refused := _unknown_style(autodj, body.style)) is not None:
+        return refused
     source = ServingTrackSource(data_dir, autodj, origin=_serving_origin(request, state_db), state_db=state_db)
-    live = LiveRequest(body.out_deck, body.in_deck, body.intent, tuple(body.recent_styles))
+    live = LiveRequest(
+        body.out_deck,
+        body.in_deck,
+        body.intent,
+        tuple(body.recent_styles),
+        want_style=body.style,
+        want_bars=body.bars,
+    )
     try:
         out_id = _track(autodj, mirror, body.out_deck)
         out_profile = autodj.heard_on_deck(source.profile(out_id), _deck_state(mirror, body.out_deck), with_tempo=True)
@@ -430,6 +469,16 @@ def autoplay_decision(request: Request) -> dict[str, Any] | JSONResponse:
     return {"autoplay_decision": mirror.get("autoplay_decision")}
 
 
+@router.get("/autoplay-health", response_model=None, responses={409: {"model": ErrorBody}})
+def autoplay_health_read(request: Request) -> dict[str, Any] | JSONResponse:
+    """AUTOPLAY-16250: Auto DJ on or off, armed, next track, next transition armed, last error and last fallback, and
+    each deck's remaining time and ended flag, as the page published them. CLI: opendj dj autoplay-health."""
+    mirror = _published_mirror(request)
+    if mirror is None:
+        return _refusal(status.HTTP_409_CONFLICT, "no_performance_page", "no page has published a mirror")
+    return autoplay_health.build(mirror)
+
+
 def _log_failure(future: Future[None]) -> None:
     error = future.exception()
     if error is not None:
@@ -452,9 +501,13 @@ def prepare_transition(
         return _refusal(422, "same_deck", f"out_deck and in_deck are both {body.out_deck}")
     read = _mirror_reader(request)
     cache = _plan_cache(request)
-    live = LiveRequest(body.out_deck, body.in_deck, body.intent, (), body.from_ms)
+    live = LiveRequest(
+        body.out_deck, body.in_deck, body.intent, (), body.from_ms, want_style=body.style, want_bars=body.bars
+    )
     try:
         autodj = build_service()
+        if (refused := _unknown_style(autodj, body.style)) is not None:
+            return refused
         key = _key(autodj, live, read())
     except LookupError as error:
         return _refusal(status.HTTP_409_CONFLICT, "no_performance_page", str(error))

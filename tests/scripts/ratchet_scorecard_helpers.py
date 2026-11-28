@@ -24,7 +24,7 @@ QUALITY_LOG = (
     "2026-10-15T09:01:02.1234567Z [quality] FAIL: 1 metric(s) got worse.\n"
 )
 PYTEST_LOG = (
-    "2026-10-15T09:01:02.1234567Z FAILED (private path)::test_tip[a b] - assert 1\n"
+    "2026-10-15T09:01:02.1234567Z FAILED private-path-redacted::test_tip[a b] - assert 1\n"
     "2026-10-15T09:01:02.1234567Z FAILED tests/webui/test_x.py::test_y - boom\n"
 )
 
@@ -60,7 +60,7 @@ AFFECTED_LOG = """\
 2026-10-16T03:40:01.1000000Z PR TEST SELECTION: shard 2 of 5 runs mode=AFFECTED
 2026-10-16T03:40:01.1000000Z   reason: 2 affected test module(s)
 2026-10-16T03:40:01.1000000Z   selected 2 module(s) for 1 changed path(s); this shard runs 2
-2026-10-16T03:40:01.1000000Z     (private path)
+2026-10-16T03:40:01.1000000Z     private-path-redacted
 2026-10-16T03:40:01.1000000Z     tests/webui/
 2026-10-16T03:40:09.1000000Z ============ 12 passed in 3.1s ============
 """
@@ -299,7 +299,7 @@ def _job(name: str, conclusion: str, job_id: int = 1) -> dict:
     return {"id": job_id, "name": name, "conclusion": conclusion, "steps": []}
 
 
-RATCHET_MODULE = "(private path)"
+RATCHET_MODULE = "private-path-redacted"
 
 
 def _scoping_api(selection_report: str, skip_quality: str | None = None) -> rs.Api:

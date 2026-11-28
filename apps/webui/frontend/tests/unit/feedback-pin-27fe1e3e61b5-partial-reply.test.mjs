@@ -2,7 +2,7 @@
  * Pin 27fe1e3e61b5: partial agent work must still accept follow-up replies on
  * the same marker (not Close-only). Link/selectable halves are in
  * feedback-pin-card-note-links.test.mjs; the reply ROUTE appending to the same
- * pin is tests/webui/test_feedback_comments_summary.py::
+ * pin is private-path-redacted::
  * test_pin_27fe1e3e61b5_reply_on_partial_open_pin.
  *
  * RENDERED, not source order: SSR runs the real FeedbackPinCard for a partial
@@ -34,7 +34,7 @@ function partialPin(status) {
 		build: { git_sha: 'abc', built_at_utc: '2026-09-03T00:00:00Z', source: 'test' },
 		status,
 		agent_note: 'PARTIAL: reply composer shipped; remaining work tracked in #4085',
-		issue_url: 'https://github.com/private_owner/music-dj-tools/issues/4085',
+		issue_url: 'https://github.com/maintainer/music-dj-tools/issues/4085',
 		replies: [],
 		attachment: null
 	};

@@ -8,7 +8,7 @@ Reads, never writes: one JSON line per track that has a tag key (a
 agreement and how many tracks each candidate ``MARGIN_THRESHOLD`` keeps. The
 tag key is MIK's or rekordbox's, so this measures agreement with the tool the
 user already trusts, not ground truth. Round 1 is logged in
-``(private path)`` ("Key lane round 1").
+``private-path-redacted`` ("Key lane round 1").
 """
 
 from __future__ import annotations

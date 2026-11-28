@@ -24,8 +24,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from apps.ableton_link import CarabinerClient
 from apps.ableton_link.carabiner import carabiner_port
 from apps.ableton_link.link_clock import DEFAULT_QUANTUM, beat_at_time, link_now_us, phase_of
-from apps.b2b_sync.link_relay import LinkRelay
-from apps.b2b_sync.link_roles import LaneLead, RoleAuthority
+from apps.b2b_sync.contract import LaneLead, LinkRelayPeers, LinkRoleAuthority
+from apps.b2b_sync.http import new_role_authority
 from apps.engine_core.ws import SHELL_ACK_PROTOCOL_ERROR_CODE
 
 LINK_CLOCK_WS_PATH: str = "/api/v1/link/clock/ws"
@@ -70,21 +70,21 @@ def _link_client(app: Any) -> CarabinerClient | None:
 
 def _relay_peers(app: Any) -> int:
     relay = getattr(app.state, _RELAY_KEY, None)
-    return relay.relay_peers() if isinstance(relay, LinkRelay) else 0
+    return relay.relay_peers() if isinstance(relay, LinkRelayPeers) else 0
 
 
-async def _role_authority(app: Any) -> RoleAuthority:
+async def _role_authority(app: Any) -> LinkRoleAuthority:
     async with _ROLE_INIT_LOCK:
         current = getattr(app.state, _ROLE_KEY, None)
         if current is None:
-            current = RoleAuthority(uuid.uuid4().hex)
+            current = new_role_authority(uuid.uuid4().hex)
             setattr(app.state, _ROLE_KEY, current)
-        if not isinstance(current, RoleAuthority):
-            raise TypeError(f"app.state.{_ROLE_KEY} holds {type(current).__name__}, not a RoleAuthority")
+        if not isinstance(current, LinkRoleAuthority):
+            raise TypeError(f"app.state.{_ROLE_KEY} holds {type(current).__name__}, not a LinkRoleAuthority")
         return current
 
 
-def _role_fields(authority: RoleAuthority) -> dict[str, Any]:
+def _role_fields(authority: LinkRoleAuthority) -> dict[str, Any]:
     snap = authority.snapshot()
     lead: LaneLead
     lead_reason: str

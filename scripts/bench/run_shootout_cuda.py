@@ -27,10 +27,12 @@
 # ///
 """Run the multi-track model shootout on any CUDA box, data-local.
 
-Runs wherever an NVIDIA GPU and the declared inputs are available. Keeping
-compute close to the inputs avoids transferring the full audio corpus.
-Everything runs in one process on one machine; only the result JSON needs
-to be transferred afterwards.
+Runs anywhere there is an NVIDIA GPU. It exists in this form because the repo's
+Modal workspace was disabled mid-experiment and because the MUSDB18-HQ
+extraction already lives on bifrost2 next to a GTX 1660: moving 60 seconds of
+compute to the data beats moving a gigabyte of data to the compute. Everything
+runs in one process on one machine, so nothing is uploaded and only the results
+JSON has to come back.
 
 Self-contained by PEP 723, which is also the repo rule for anything touching
 torch or demucs: heavy ML dependencies never enter the repo venv.
@@ -68,6 +70,7 @@ Run:
 
 -Claude
 """
+
 from __future__ import annotations
 
 import argparse
@@ -110,15 +113,12 @@ def _resolve_pair(musdb_dir: Path, track: Track) -> tuple[Path, Path]:
     return mixture, vocals
 
 
-def _slice_excerpt(
-    data: np.ndarray, sr: int, start_s: float, length_s: float, label: str
-) -> np.ndarray:
+def _slice_excerpt(data: np.ndarray, sr: int, start_s: float, length_s: float, label: str) -> np.ndarray:
     start = round(start_s * sr)
     stop = start + round(length_s * sr)
     if stop > len(data):
         raise RuntimeError(
-            f"{label}: window [{start_s:.2f}s, {start_s + length_s:.2f}s] runs past "
-            f"the {len(data) / sr:.2f}s source"
+            f"{label}: window [{start_s:.2f}s, {start_s + length_s:.2f}s] runs past the {len(data) / sr:.2f}s source"
         )
     excerpt = data[start:stop]
     got_s = len(excerpt) / sr
@@ -156,23 +156,17 @@ def _separate(
 
     if sr != bag.samplerate:
         raise RuntimeError(
-            f"{model_name} expects {bag.samplerate} Hz but the excerpt is {sr} Hz "
-            "(refusing to resample silently)"
+            f"{model_name} expects {bag.samplerate} Hz but the excerpt is {sr} Hz (refusing to resample silently)"
         )
     wav = torch.from_numpy(mixture.T.copy())  # (channels, samples)
     if wav.shape[0] != bag.audio_channels:
-        raise RuntimeError(
-            f"{model_name} expects {bag.audio_channels} channels, excerpt has "
-            f"{wav.shape[0]}"
-        )
+        raise RuntimeError(f"{model_name} expects {bag.audio_channels} channels, excerpt has {wav.shape[0]}")
     ref = wav.mean(0)
     normed = (wav - ref.mean()) / ref.std()
 
     torch.cuda.synchronize()
     t0 = time.perf_counter()
-    sources = apply_model(
-        bag, normed[None], device=device, overlap=OVERLAP, shifts=SHIFTS, progress=False
-    )[0]
+    sources = apply_model(bag, normed[None], device=device, overlap=OVERLAP, shifts=SHIFTS, progress=False)[0]
     torch.cuda.synchronize()
     separate_s = time.perf_counter() - t0
 
@@ -196,9 +190,7 @@ def _run_track(track: Track, musdb_dir: Path, out_dir: Path, device: str) -> dic
     mixture_full, mix_sr = _read_stereo(mixture_path)
     vocals_full, voc_sr = _read_stereo(vocals_path)
     if mix_sr != voc_sr:
-        raise RuntimeError(
-            f"{track.title}: mixture @ {mix_sr} Hz vs vocals @ {voc_sr} Hz"
-        )
+        raise RuntimeError(f"{track.title}: mixture @ {mix_sr} Hz vs vocals @ {voc_sr} Hz")
     if abs(len(mixture_full) - len(vocals_full)) > _DURATION_TOL_S * mix_sr:
         raise RuntimeError(
             f"{track.title}: mixture {len(mixture_full) / mix_sr:.3f}s != vocals "
@@ -206,9 +198,7 @@ def _run_track(track: Track, musdb_dir: Path, out_dir: Path, device: str) -> dic
         )
 
     energy, _sr = pick_vocal_window._hop_energy(vocals_path, pick_vocal_window.HOP_S)
-    window = pick_vocal_window.pick_window(
-        energy, pick_vocal_window.HOP_S, EXCERPT_LEN_S, step_s=1.0
-    )
+    window = pick_vocal_window.pick_window(energy, pick_vocal_window.HOP_S, EXCERPT_LEN_S, step_s=1.0)
     start_s, length_s = window["start_s"], window["length_s"]
     print(
         f"\n=== {track.title}\n    window [{start_s:.1f}s -> {window['end_s']:.1f}s] "
@@ -231,9 +221,7 @@ def _run_track(track: Track, musdb_dir: Path, out_dir: Path, device: str) -> dic
     estimates: list[Path] = []
     for model_name in MODELS:
         try:
-            vocals, instrumental, separate_s, load_s = _separate(
-                model_name, mixture, mix_sr, device
-            )
+            vocals, instrumental, separate_s, load_s = _separate(model_name, mixture, mix_sr, device)
         except Exception as exc:  # recorded and reported, never swallowed
             errors[model_name] = f"{type(exc).__name__}: {exc}"
             print(f"    [FAIL] {model_name}: {exc}", flush=True)
@@ -268,9 +256,7 @@ def _run_track(track: Track, musdb_dir: Path, out_dir: Path, device: str) -> dic
     }
 
 
-def _score(
-    mix_path: Path, truth_path: Path, estimates: list[Path], slug: str
-) -> dict[str, Any]:
+def _score(mix_path: Path, truth_path: Path, estimates: list[Path], slug: str) -> dict[str, Any]:
     """Reuse separation_metrics wholesale so local and remote runs agree exactly."""
     mixture, mix_sr = separation_metrics._load_mono(mix_path)
     truth, truth_sr = separation_metrics._load_mono(truth_path)
@@ -284,13 +270,9 @@ def _score(
         est_vocals, est_sr = separation_metrics._load_mono(estimate_path)
         if est_sr != truth_sr:
             raise RuntimeError(f"{estimate_path} @ {est_sr} Hz vs truth @ {truth_sr} Hz")
-        est_accomp, _ = separation_metrics._load_mono(
-            separation_metrics._inst_path(estimate_path)
-        )
+        est_accomp, _ = separation_metrics._load_mono(separation_metrics._inst_path(estimate_path))
         model_name = estimate_path.stem.replace(f"{slug}-", "")
-        by_model[model_name] = separation_metrics.score_estimate(
-            truth, accompaniment, mixture, est_vocals, est_accomp
-        )
+        by_model[model_name] = separation_metrics.score_estimate(truth, accompaniment, mixture, est_vocals, est_accomp)
     baseline = {
         "si_sdr": separation_metrics.si_sdr_db(truth, mixture),
         "corr_truth": separation_metrics.abs_correlation(truth, mixture),

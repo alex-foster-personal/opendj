@@ -88,6 +88,8 @@ class AutoDjService(Protocol):
 
     def parse_intent(self, text: str | None) -> str: ...
 
+    def in_window_starts(self, intent: str | None, profile: TrackProfile, style_name: str) -> frozenset[int]: ...
+
     def propose_transition(  # noqa: PLR0913 - mirrors the planner's keyword-only public operation
         self,
         out_profile: TrackProfile,
@@ -100,6 +102,8 @@ class AutoDjService(Protocol):
         live: dict[str, JsonValue] | None = None,
         top: int | None = 3,
         around_bar: float | None = None,
+        want_style: str | None = None,
+        want_bars: int | None = None,
     ) -> dict[str, JsonValue]: ...
 
     def profile_from_payloads(

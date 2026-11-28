@@ -19,7 +19,8 @@ export interface OrderablePlaylist {
 	seq?: number | null;
 }
 
-export type DropPlace = 'before' | 'after';
+/** Issue #15613: 'into' puts the dragged list inside a folder row. */
+export type DropPlace = 'before' | 'after' | 'into';
 
 /** The tree's sort rule: seq ascending, then playlists with no seq by name. */
 export function compareTreeOrder(a: OrderablePlaylist, b: OrderablePlaylist): number {
@@ -46,8 +47,9 @@ export function treeOrderIds(playlists: readonly OrderablePlaylist[]): string[] 
 
 /**
  * `order` with `moved` taken out and put back just before or after `target`.
- * Returns null when the drop changes nothing (onto itself, an unknown id, or
- * the slot it already holds), so the caller writes nothing.
+ * Returns null when the drop changes nothing (onto itself, an unknown id, the
+ * slot it already holds, or an 'into' drop, which moves parents, not order),
+ * so the caller writes nothing.
  */
 export function movePlaylistInOrder(
 	order: readonly string[],
@@ -55,7 +57,7 @@ export function movePlaylistInOrder(
 	target: string,
 	place: DropPlace
 ): string[] | null {
-	if (moved === target || !order.includes(moved) || !order.includes(target)) return null;
+	if (place === 'into' || moved === target || !order.includes(moved) || !order.includes(target)) return null;
 	const rest = order.filter((id) => id !== moved);
 	const at = rest.indexOf(target) + (place === 'after' ? 1 : 0);
 	const next = [...rest.slice(0, at), moved, ...rest.slice(at)];
@@ -91,9 +93,49 @@ export function withTreeOrder<T extends OrderablePlaylist>(playlists: readonly T
 	});
 }
 
-/** Where a drop lands on a row: the upper half is before it, the lower after. */
-export function dropPlaceAt(clientY: number, rowTop: number, rowHeight: number): DropPlace {
+/** Where a drop lands on a row: the upper half is before it, the lower after.
+ * On a folder row (issue #15613) the middle third is 'into', the top and
+ * bottom thirds stay before and after. */
+export function dropPlaceAt(clientY: number, rowTop: number, rowHeight: number, isFolder = false): DropPlace {
+	if (isFolder) {
+		if (clientY < rowTop + rowHeight / 3) return 'before';
+		return clientY < rowTop + (rowHeight * 2) / 3 ? 'into' : 'after';
+	}
 	return clientY < rowTop + rowHeight / 2 ? 'before' : 'after';
+}
+
+/** The organization write a drop makes: `PUT /api/v1/playlists/{id}/organization`. */
+export interface MoveTarget {
+	parent_id: string | null;
+	sort_index: number;
+}
+
+/**
+ * Issue #15613: where a drop of `dragId` on `targetId` puts it. 'into' makes it
+ * the first child of the target folder; before and after put it beside the
+ * target, under the target's parent (null = the root), at that slot among the
+ * target's siblings in `order` (the tree order of every id). Null when the drop
+ * would put a list inside itself or one of its own children, so nothing is
+ * written.
+ */
+export function moveTarget(
+	dragId: string,
+	targetId: string,
+	place: DropPlace,
+	parentOf: (id: string) => string | null | undefined,
+	order: readonly string[] = []
+): MoveTarget | null {
+	if (dragId === targetId) return null;
+	const parent = place === 'into' ? targetId : (parentOf(targetId) ?? null);
+	const seen = new Set<string>();
+	for (let at = parent; at !== null && !seen.has(at); at = parentOf(at) ?? null) {
+		if (at === dragId) return null;
+		seen.add(at);
+	}
+	if (place === 'into') return { parent_id: parent, sort_index: 0 };
+	const siblings = order.filter((id) => id !== dragId && (parentOf(id) ?? null) === parent);
+	const at = siblings.indexOf(targetId);
+	return { parent_id: parent, sort_index: at < 0 ? siblings.length : at + (place === 'after' ? 1 : 0) };
 }
 
 /** What {@link createTreeOrderWriter} needs from the panel. */
@@ -230,4 +272,39 @@ export function createLatestRead<T>(
 		await apply(value);
 		return true;
 	};
+}
+
+/** A playlist row as the folder placement reads it. */
+export interface FolderPlaceable extends OrderablePlaylist {
+	parent_id?: string | null;
+	kind?: string | null;
+}
+
+/** A folder made in the app has no `seq` of its own, so the sort rule would
+ * sink it, and every list inside it, to the bottom of the tree. Such a folder
+ * takes the smallest `seq` found among the lists below it (any depth), so it
+ * sits where its lists were. A folder with its own `seq`, an empty folder, and
+ * a folder whose parent chain loops keep their row unchanged. */
+export function withFolderSeq<T extends FolderPlaceable>(rows: readonly T[]): T[] {
+	const childrenOf = new Map<string, T[]>();
+	for (const r of rows) {
+		const parent = r.parent_id ?? null;
+		if (parent !== null) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), r]);
+	}
+	const lowestSeqBelow = (id: string, seen: Set<string>): number | null => {
+		if (seen.has(id)) return null;
+		seen.add(id);
+		let lowest: number | null = null;
+		for (const child of childrenOf.get(id) ?? []) {
+			const own = child.seq ?? null;
+			const below = own !== null ? own : lowestSeqBelow(child.playlist_id, seen);
+			if (below !== null && (lowest === null || below < lowest)) lowest = below;
+		}
+		return lowest;
+	};
+	return rows.map((r) => {
+		if (r.kind !== 'folder' || (r.seq ?? null) !== null) return r;
+		const seq = lowestSeqBelow(r.playlist_id, new Set());
+		return seq === null ? r : { ...r, seq };
+	});
 }

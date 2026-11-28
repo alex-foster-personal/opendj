@@ -99,3 +99,119 @@ def test_dry_run_ratings_apply_with_no_target_rows_returns_empty_summary(
     assert resp.status_code == 200
     assert resp.json() == {"dry_run": True, "row_count": 0, "summary": {}}
     assert calls == []
+
+
+@pytest.mark.requirement("PLATFORM-16195")
+@pytest.mark.parametrize("prefer", ["rb", "djay", "newest"])
+def test_ratings_apply_accepts_all_documented_fields(client: TestClient, tmp_path: Path, prefer: str) -> None:
+    """All documented ratings apply fields remain accepted by the HTTP model.
+
+    [if] an apply request uses documented fields [then] the real dry run succeeds, [else stop].
+    """
+    resp = client.post(
+        _RATINGS_URL,
+        json={
+            "dry_run": True,
+            "diff_csv": str(_empty_diff(tmp_path)),
+            "live": False,
+            "cautious": False,
+            "bulk": False,
+            "tracks": ["t-1"],
+            "i_understand_the_risks": True,
+            "prefer": prefer,
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"dry_run": True, "row_count": 0, "summary": {}}
+
+
+@pytest.mark.requirement("PLATFORM-16195")
+@pytest.mark.parametrize(
+    "unknown_key",
+    ["unexpected", "cautios", "bulkk", "preffer", "i_understand_the_risk"],
+)
+@pytest.mark.parametrize("live", [False, True])
+def test_ratings_apply_rejects_unknown_fields_before_side_effects(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    unknown_key: str,
+    live: bool,
+) -> None:
+    """Unknown ratings apply fields fail before the writeback or service boundary.
+
+    [if] an apply field is unknown [then] reject before effects, [else stop].
+    """
+    writeback_calls: list[str] = []
+    apply_calls: list[dict[str, object]] = []
+
+    def _run_ratings_apply(**kwargs: object) -> dict[str, object]:
+        apply_calls.append(kwargs)
+        return {}
+
+    def _require_writeback_enabled(surface: str) -> None:
+        writeback_calls.append(surface)
+
+    monkeypatch.setattr(rb_djay_sync, "require_writeback_enabled", _require_writeback_enabled)
+    monkeypatch.setattr(rb_djay_sync, "run_ratings_apply", _run_ratings_apply)
+    body: dict[str, object] = {
+        "dry_run": not live,
+        "diff_csv": str(_empty_diff(tmp_path)),
+        "live": live,
+        "cautious": live,
+        "bulk": False,
+        "tracks": ["t-1"],
+        "i_understand_the_risks": True,
+        "prefer": "newest",
+    }
+    body[unknown_key] = True
+
+    resp = client.post(_RATINGS_URL, json=body)
+
+    assert resp.status_code == 422
+    detail = next(error for error in resp.json()["detail"] if error["loc"] == ["body", unknown_key])
+    assert detail["type"] == "extra_forbidden"
+    assert writeback_calls == []
+    assert apply_calls == []
+
+
+@pytest.mark.requirement("PLATFORM-16195")
+def test_ratings_apply_rejects_misspelled_acknowledgement(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A misspelled live acknowledgement is request validation, not a service refusal.
+
+    [if] the acknowledgement is misspelled [then] reject before the live gate, [else stop].
+    """
+    writeback_calls: list[str] = []
+    apply_calls: list[dict[str, object]] = []
+
+    def _run_ratings_apply(**kwargs: object) -> dict[str, object]:
+        apply_calls.append(kwargs)
+        return {}
+
+    def _require_writeback_enabled(surface: str) -> None:
+        writeback_calls.append(surface)
+
+    monkeypatch.setattr(rb_djay_sync, "require_writeback_enabled", _require_writeback_enabled)
+    monkeypatch.setattr(rb_djay_sync, "run_ratings_apply", _run_ratings_apply)
+    body = {
+        "dry_run": False,
+        "diff_csv": str(_empty_diff(tmp_path)),
+        "live": True,
+        "cautious": True,
+        "bulk": False,
+        "tracks": ["t-1"],
+        "i_understand_the_risk": True,
+        "prefer": "newest",
+    }
+
+    resp = client.post(_RATINGS_URL, json=body)
+
+    assert resp.status_code == 422
+    detail = next(error for error in resp.json()["detail"] if error["loc"] == ["body", "i_understand_the_risk"])
+    assert detail["type"] == "extra_forbidden"
+    assert writeback_calls == []
+    assert apply_calls == []

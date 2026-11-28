@@ -1,10 +1,14 @@
-// MOD-ZONE: ORANGE | (private path)
+// MOD-ZONE: ORANGE | private-path-redacted
 /**
  * Typed, fail-fast browser command surface for /performance.
  *
  * UI controls and browser automation both dispatch through the same command
  * function. Runtime validation rejects malformed IPC messages, while command
  * failures are recorded in reactive state and shown by each deck.
+ * Alternate views use `runPerformanceCommandFromUi` for their UI boundary and
+ * the same parser for view/skin configuration. WaveRow's coalesced seek path
+ * may call `dispatchPerformanceCommand` directly only with its typed
+ * `waveSeekCommand` builder; views do not copy this module or its parser.
  *
  * Requirements:
  *   ✔︎ Independent deck queues prevent one slow load from blocking another.
@@ -49,6 +53,10 @@
  *       error that includes QUANTIZED LAUNCH and the play button does not stay busy ⛔️
  */
 
+import { bassClashView } from '$lib/rb/bass-clash-runtime.svelte';
+import { requestLaunchSkip } from '$lib/launch/launch-state.svelte';
+import { chooseStartMenuMode, setStartMenuSkipPref } from '$lib/launch/start-menu-state.svelte';
+import { levelsModal, setLevelsModalOpen } from '$lib/rb/levels-modal.svelte';
 import { largeLibrary, toggleLargeLibrary } from '$lib/rb/large-library.svelte';
 import { deckLayoutChoiceFor, deckLayoutModeFor } from '$lib/rb/deck-layout-prefs';
 import { _parseCommand, _deck, _validatedPressStamp } from './performance-ipc-guards';
@@ -88,14 +96,22 @@ import {
 } from '$lib/stores.svelte';
 import { pairingBeatAt } from '$lib/rb/pairing-readiness';
 import {
+	addMemoryCue,
 	clearHotCue,
+	deleteMemoryCue,
 	fetchMemoryCues,
+	getPlaylistHydrated,
+	hotCueToMemory,
+	memoryCueToHotCue,
 	restoreHotCue,
 	saveHotCue,
 	setActiveMemoryLoop,
 	vocalsOf,
 	type Vocals
 } from '$lib/rb/api-rb';
+import { getPlaylistSet } from '$lib/rb/api-playlist-sets';
+import { installAutoPlaySetSource } from '$lib/rb/auto-play';
+import { startAutoPlaySet } from '$lib/rb/autoplay-set-start';
 import {
 	deckCloudDownloads,
 	ensureLocalBeforeLoad,
@@ -149,18 +165,27 @@ import {
 	DeckReplacementBlockedError,
 	commitDueQuantizedLaunches,
 	deckAudioClockPositionMs,
+	deckMixBuffer,
 	type DeckTransportClock,
 	type PitchRange
 } from '$lib/rb/audio-engine.svelte';
-import { deckRollQueryFields } from '$lib/rb/deck-roll-commands';
+import { deckRollQueryFields, deckSlipHoldQueryFields, slipRustRefusal } from '$lib/rb/deck-roll-commands';
+import { slipOffsetMs } from '$lib/components/rb/wave/slip-marker';
 import { manualLoopIn, manualLoopOut, manualReloop, type ManualLoopPort } from '$lib/rb/manual-loop-commands';
+import { cueHoldRelease, cueHoldStart, type CueHoldPort } from '$lib/rb/cue-hold';
+import { runShadowStart, runShadowStop } from '$lib/rb/performance-ipc-shadow';
 import {
 	createGridNudgeCoalescer,
 	parseGridEditIntent,
 	runGridEditCommand,
 	type GridEditIntent
 } from '$lib/rb/grid-edit-command';
-import { executeInRustEngine, initRustMode, rustMode } from '$lib/audio-engine/rust-mode.svelte';
+import {
+	engineChoiceSnapshot,
+	executeInRustEngine,
+	initRustMode,
+	rustMode
+} from '$lib/audio-engine/rust-mode.svelte';
 import {
 	DECK_MOVE_DEFAULT_CROSSFADE_BEATS,
 	DECK_MOVE_MAX_CROSSFADE_BEATS,
@@ -172,6 +197,7 @@ import { onPerformanceArmedContextReset } from '$lib/rb/performance-armed-contex
 import { deckFacingMessage, reportFoldedLaunch } from '$lib/rb/deck-load-context';
 import { DECK_LOAD_ERROR_TOAST_MS, reportDeckLoadCommandFailure } from '$lib/rb/deck-load-context';
 import { performanceRefusalCodes } from '$lib/rb/performance-refusal-code';
+import { isIoRoutingRefusalError } from '$lib/player/io-routing-refusal';
 import type { MasterMode, MasterReason } from '$lib/rb/audio-engine-types';
 import { readTransition } from './transition-read.svelte';
 import {
@@ -185,8 +211,10 @@ import { assertPageCommandSource } from './performance-ipc-source';
 import {
 	captureFxCommand,
 	captureHotCueTrigger,
+	captureMixerCommand,
 	captureStemCommand
 } from '$lib/sets/control-event-recorder';
+import { isMixerCaptureCommand } from '$lib/sets/mixer-control-events';
 import {
 	assertLoopGridBase,
 	loopIntervalChoices,
@@ -195,7 +223,10 @@ import {
 	setLoopIntervalMode
 } from '$lib/rb/loop-interval-view.svelte';
 import { beatJumpSizes, setBeatJumpSize } from '$lib/rb/beat-jump-size.svelte';
-import { padModeSnapshot, selectPadMode } from '$lib/rb/pad-mode-state.svelte';
+import { variantsView } from '$lib/rb/variant-ipc';
+import { padModeSnapshot, selectPadMode, setKeyboardCue } from '$lib/rb/pad-mode-state.svelte';
+import { memoryCueTarget } from '$lib/rb/memory-cue-store';
+import { faderStartAction, faderStartEnabled, setFaderStart } from '$lib/rb/fader-start.svelte';
 import {
 	ObservedCommandScheduler,
 	ScopedCommandInvalidatedError,
@@ -221,6 +252,7 @@ import {
 	setWaveEqReflect,
 	setMixerStems,
 	setMixerPlacement,
+	setSamplerRevealPref,
 	setAutoPlayEarly,
 	setAutoPlayTwoDeck,
 	setPerfView,
@@ -235,6 +267,8 @@ import {
 	setShowMemoryCueMarkers,
 	setShowLoopMarkers,
 	setShowVocalLane,
+	setWaveClickBeats,
+	setWaveClickPhrases,
 	setLyricsWaveformOverlay,
 	setWaveGridLines,
 	setLyricsHoverScrub,
@@ -260,8 +294,22 @@ import {
 	installBeatSyncMaxEnabler,
 	patchRelatedCriteria,
 	resetRelatedCriteria,
+	setMasterMono,
+	setEqVoicing,
+	setMasterAttenuatorDb,
+	setTrimRangeDb,
+	setMicTalkover,
+	readVariant,
+	setVariant,
+	setExternalOutputs,
+	setMixerMode,
+	setAppMode,
 	uiPrefs
 } from '$lib/rb/prefs.svelte';
+import { chooseGigLeave, readGigLeave } from '$lib/rb/gig-leave-guard.svelte';
+import { consumeLibraryModeExitFlag, libraryRescueHold } from '$lib/rb/library-mode-runtime';
+import { mixerModeView, parseExternalOutputsSpec, type MixerModeView } from '$lib/rb/mixer-mode';
+import { externalRoutingView } from '$lib/rb/external-routing-live';
 import { isLibraryPanelsCollapsed, setLibraryPanelsCollapsed } from '$lib/rb/library-panels.svelte';
 import { playlistTreeSearch, setPlaylistTreeSearch } from '$lib/rb/playlist-tree-search.svelte';
 import {
@@ -316,7 +364,9 @@ import {
 	stemLoadRun,
 	stemSeparationSnapshot
 } from '$lib/rb/stem-separation-port';
-import { refreshHeadphoneSignals } from '$lib/player/headphones';
+import { refreshHeadphoneSignals, setHeadphoneMonoSplit, setMasterCue } from '$lib/player/headphones';
+import { applyTalkover } from '$lib/player/mic-channel';
+import { setMic } from '$lib/rb/master-stages';
 import {
 	abortCueAlignment,
 	setCalibrationProbe,
@@ -339,7 +389,16 @@ import {
 	trackInfoSnapshot,
 	type TrackInfoDeck
 } from '$lib/rb/track-info-state.svelte';
-import { ojSidebarSnapshot, toggleOjSidebar } from '$lib/assistant/oj-sidebar.svelte';
+import {
+	ojSidebarSnapshot,
+	openOjPanel,
+	setOjPanel,
+	setOjPlace,
+	setOjView,
+	toggleOjSidebar
+} from '$lib/assistant/oj-sidebar.svelte';
+import { parseOjJumpTarget, runOjJump } from '$lib/assistant/oj-jump';
+import { ojJumpDeps, type PageJumpDeps } from '$lib/assistant/oj-jump-deps';
 import { runTransitionPresetFromBus, transitionPresetSnapshot } from '$lib/rb/performance-ipc-presets';
 import { applyHotkeysOverlayCommand, hotkeysOverlayOpenSnapshot } from '$lib/rb/hotkeys-overlay-command';
 import {
@@ -409,6 +468,7 @@ import {
 	assertBeatFxRackOn,
 	beatFxView
 } from '$lib/rb/beat-fx-live.svelte';
+import { echoOutView, startEchoOut } from '$lib/rb/echo-out.svelte';
 import { jobsStore } from '$lib/rb/jobs-store.svelte';
 import {
 	isClassicSamplerCommandType,
@@ -416,6 +476,7 @@ import {
 } from '$lib/player/sampler/classic-sampler-ipc-guards';
 import { applyClassicSamplerCommand } from '$lib/player/sampler/classic-sampler-ipc';
 import { isSamplerCommandType, type SamplerCommand } from '$lib/player/sampler/sampler-ipc-guards';
+import { waveEqSource } from '$lib/rb/wave-eq-gains.svelte';
 import { applySamplerCommand } from '$lib/player/sampler/sampler-ipc';
 
 import type {
@@ -594,6 +655,27 @@ export function applyShellWindowLabelsForTest(labels: WindowLabel[]): () => void
 	};
 }
 
+/** Longest a jump waits for the library browser to mount after a mode change. */
+const JUMP_BROWSER_WAIT_MS = 5_000;
+
+/** OJ3: the page-bound moves of a take-me-there jump (oj-jump.ts), from any mode that mounts a browser. */
+export function pageJumpDeps(): PageJumpDeps {
+	return {
+		selectPlaylist: async (playlistId) => {
+			const deadline = Date.now() + JUMP_BROWSER_WAIT_MS;
+			while (_browserAdapter === null && Date.now() < deadline)
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			if (_browserAdapter === null) throw new Error('no library browser is on screen');
+			await _browserAdapter.selectPlaylist(playlistId);
+		},
+		openTrackInfo: (stableId) => openTrackInfoForRow(stableId),
+		openDeckInfo: (deck) => {
+			const decks = _trackInfoDecks();
+			if (decks.some((one) => one.id === deck && one.loaded)) openTrackInfoForDeck(deck, decks);
+		}
+	};
+}
+
 export function registerPerformanceBrowserAdapter(adapter: PerformanceBrowserAdapter): () => void {
 	if (_browserAdapter !== null)
 		throw new Error('performance browser adapter is already registered');
@@ -746,6 +828,13 @@ const _manualLoopPort: ManualLoopPort = {
 	jumpIntoLoop: (deck, loop, op) => engine.jumpIntoLoop(deck, loop, op)
 };
 
+/** DECKUX-16904: the engine surface CUE hold-to-preview composes (cue-hold.ts). */
+const _cueHoldPort: CueHoldPort = {
+	deckState: getDeckState,
+	pressCue: (deck, pressT0Ms) => engine.pressCue(deck, pressT0Ms),
+	play: (deck, pressT0Ms) => engine.play(deck, pressT0Ms)
+};
+
 const _defaultHotCueDriver: PerformanceHotCueDriver = {
 	stableId: (deck) => getDeckState(deck).stable_id,
 	refresh: (deck) => engine.refreshHotCues(deck),
@@ -765,7 +854,9 @@ const _defaultHotCueDriver: PerformanceHotCueDriver = {
 	},
 	engageLoop: (deck, loop) => engine.setLoop(deck, loop, false),
 	arm: (deck, positionMs, armAt, pressT0Ms) => engine.armHotCueTrigger(deck, positionMs, armAt, pressT0Ms),
-	contextTimeNowSec: () => engine.contextTimeNowSec()
+	contextTimeNowSec: () => engine.contextTimeNowSec(),
+	slipHold: (deck, slot) => engine.holdHotCueSlip(deck, slot),
+	slipRelease: (deck, slot) => engine.releaseHotCueSlip(deck, slot)
 };
 let _hotCueDriver: PerformanceHotCueDriver = _defaultHotCueDriver;
 
@@ -1195,6 +1286,20 @@ export function queryQuantizedLaunchArmed(
 	return _quantizedLaunchArmedSnapshot(deckId);
 }
 
+/** Same values as `queryPerformanceState().decks[deckId].roll_beats` / `.roll_stack`. */
+export function queryDeckRoll(
+	deckId: DeckId
+): { roll_beats: number | null; roll_stack: number[] } {
+	// Roll state is plain module state. Every roll transition changes one of
+	// these deck fields, so reading them keeps a per-deck derived value reactive.
+	const deck = getDeckState(deckId);
+	void deck.loop;
+	void deck.slip_enabled;
+	void deck.load_generation;
+	void deck.position_ms;
+	return deckRollQueryFields(deckId);
+}
+
 function _openPairingSnapshot(): PairingSnapshot {
 	const loaded = DECK_IDS.flatMap((deckId) => {
 		const deck = getDeckState(deckId);
@@ -1295,6 +1400,9 @@ function _deckSnapshot(deckId: DeckId): PerformanceDeckSnapshot {
 		slip_enabled: deck.slip_enabled,
 		slip_active: deck.slip_active,
 		slip_position_ms: deck.slip_position_ms,
+		slip_offset_ms: slipOffsetMs(deck, deck.position_ms),
+		...deckSlipHoldQueryFields(deckId),
+		reverse_enabled: deck.reverse_enabled,
 		...deckRollQueryFields(deckId),
 		is_master: deck.is_master,
 		sync_mode: deck.sync_mode,
@@ -1330,6 +1438,7 @@ function _deckSnapshot(deckId: DeckId): PerformanceDeckSnapshot {
 			choices: loopIntervalChoices(loopIntervalView[deckId].gridBase)
 		},
 		pad_mode: padModeSnapshot(deckId),
+		fader_start: faderStartEnabled(deckId),
 		beatgrid: beatgrid.beatgrid,
 		beatgrid_ms: beatgrid.beatgrid_ms,
 		transition_in_ms: deck.anlz?.cues?.find((cue) => cue.kind === 'transition_in')?.in_ms ?? null,
@@ -1356,6 +1465,18 @@ function _deckSnapshot(deckId: DeckId): PerformanceDeckSnapshot {
 		command_pending: performanceCommandStatus.deck_pending[deckId] > 0,
 		last_command_id: _deckCommandIds[deckId]
 	};
+}
+
+/** Issue #10119: the saved Mixer Mode beside the map the live graph wired. */
+function _mixerModeMirror(): MixerModeView {
+	const live = externalRoutingView();
+	return mixerModeView({
+		mode: uiPrefs.mixer_mode,
+		outputs: uiPrefs.external_outputs,
+		active: live.routing,
+		activeSource: live.source,
+		outputChannels: live.output_channels
+	});
 }
 
 export function queryPerformanceState(): PerformanceState {
@@ -1396,6 +1517,18 @@ export function queryPerformanceState(): PerformanceState {
 		mixer: {
 			crossfader: mixerState.crossfader,
 			master: mixerState.master,
+			// Issue #10095: master output MONO / STEREO (a ui-pref the engine's stage follows).
+			master_mono: uiPrefs.master_mono,
+			// Issue #10127: the channel EQ corner set (a ui-pref the band corners follow).
+			eq_voicing: uiPrefs.eq_voicing,
+			// Issue #10098: the master attenuator under the master volume.
+			master_attenuator_db: uiPrefs.master_attenuator_db,
+			// Issue #10108: the TRIM range both engines apply.
+			trim_range_db: uiPrefs.trim_range_db,
+			// Issue #10111: the MIC channel.
+			mic: { ...mixerState.mic, talkover: { ...mixerState.mic.talkover } },
+			// Issue #10119: Mixer Mode; the live map is the one the engine wired at its last start.
+			mixer_mode: _mixerModeMirror(),
 			booth: {
 				...mixerState.booth,
 				route: { ...mixerState.booth.route }
@@ -1428,7 +1561,11 @@ export function queryPerformanceState(): PerformanceState {
 				device_access: {
 					...mixerState.headphones.device_access,
 					notices: [...mixerState.headphones.device_access.notices]
-				}
+				},
+				routing_refusal:
+					mixerState.headphones.routing_refusal == null
+						? null
+						: { ...mixerState.headphones.routing_refusal }
 			},
 			channels: {
 				1: { ...mixerState.channels[1] },
@@ -1507,8 +1644,9 @@ export function queryPerformanceState(): PerformanceState {
 			clicked_deck: mixerSelection.clickedDeck
 		},
 		transition_preset: transitionPresetSnapshot(),
-		drawers: { jobs: { open: jobsStore.drawerOpen } },
+		drawers: { jobs: { open: jobsStore.drawerOpen }, levels: { open: levelsModal.open } },
 		waveform_stutter: { ...waveformStutterSnapshot() },
+		engine_choice: engineChoiceSnapshot(),
 		library_panels: {
 			collapsed: isLibraryPanelsCollapsed(),
 			next_collapsed: uiPrefs.next_panel_collapsed,
@@ -1525,13 +1663,20 @@ export function queryPerformanceState(): PerformanceState {
 		// every agent reading this snapshot over IPC.
 		analysis_source_decks: { ...analysisSourceState.deckFeatures },
 		feedback_marks: performanceFeedbackSummary(),
+		gig_leave: readGigLeave(),
 		color_fx: colorFxView(),
+		echo_out: echoOutView(),
+		bass_clash: bassClashView(),
 		beat_fx: beatFxView(),
+		link_tempo: _linkView('link_tempo', (c) => c.linkTempoView()),
+		link_session: _linkView('link_session', (c) => c.linkSessionView()),
+		variants: variantsView(readVariant, rustMode.enabled),
 		layout: layoutView(),
 		ui: {
 			show_stems: uiPrefs.show_stems,
 			mixer_stems: uiPrefs.mixer_stems,
 			mixer_placement: uiPrefs.mixer_placement,
+			sampler_reveal: uiPrefs.sampler_reveal,
 			library_related_criteria: { ...uiPrefs.library_related_criteria },
 			auto_play_enabled: uiPrefs.auto_play_enabled,
 			deck_autocue: uiPrefs.deck_autocue,
@@ -1557,6 +1702,7 @@ export function queryPerformanceState(): PerformanceState {
 				library: effectiveLibraryLayout(uiPrefs.layout_override.library, uiPrefs.ui_skin)
 			},
 			wave_eq_reflect: uiPrefs.wave_eq_reflect,
+			wave_eq_source: waveEqSource(),
 			wave_zoom: uiPrefs.wave_zoom,
 			wave_zoom_decks: {
 				'1': deckWaveZoom(uiPrefs, 1),
@@ -1574,7 +1720,9 @@ export function queryPerformanceState(): PerformanceState {
 				hot_cues: uiPrefs.show_hot_cue_markers,
 				memory_cues: uiPrefs.show_memory_cue_markers,
 				loop_cues: uiPrefs.show_loop_markers,
-				vocal_lane: uiPrefs.show_vocal_lane
+				vocal_lane: uiPrefs.show_vocal_lane,
+				click_beats: uiPrefs.wave_click_beats,
+				click_phrases: uiPrefs.wave_click_phrases
 			},
 			wave_grid_lines: uiPrefs.wave_grid_lines,
 			segment_display: {
@@ -1737,6 +1885,7 @@ export function performanceCommandQueueScopes(
 		command.type === 'booth_select' ||
 		command.type === 'headphone_input_select' ||
 		command.type === 'output_mode' ||
+		command.type === 'audio_output_mode' ||
 		// CUEOUT-14: a calibration owns the monitor graph while it chirps, so the
 		// delay writes wait behind it rather than moving the nodes it is verifying.
 		command.type === 'headphone_calibrate' ||
@@ -1784,11 +1933,16 @@ export function performanceCommandQueueScopes(
 		// STEM-77: an HTTP enqueue with no engine write; in the deck's queue
 		// the POST would hold up that deck's live controls.
 		command.type === 'stem_separate' ||
+		command.type === 'shadow_start' ||
+		command.type === 'shadow_stop' ||
 		command.type === 'assign' ||
 		command.type === 'crossfader' ||
 		command.type === 'master_volume' ||
 		command.type === 'master_mute' ||
+		command.type === 'mixer_mode' ||
+		command.type === 'ui_pref' ||
 		command.type === 'browser_select_playlist' ||
+		command.type === 'browser_deselect_playlist' ||
 		command.type === 'browser_related' ||
 		command.type === 'browser_related_criteria' ||
 		command.type === 'browser_related_criteria_reset' ||
@@ -1803,6 +1957,14 @@ export function performanceCommandQueueScopes(
 		command.type === 'midi_learn_retry' ||
 		command.type === 'midi_learn_cancel' ||
 		command.type === 'headphone_mix' ||
+		command.type === 'master_cue' ||
+		command.type === 'headphone_mono_split' ||
+		command.type === 'master_mono' ||
+		command.type === 'eq_voicing' ||
+		command.type === 'master_attenuator' ||
+		command.type === 'trim_range' ||
+		command.type === 'mic' ||
+		command.type === 'mic_talkover' ||
 		command.type === 'headphone_level' ||
 		command.type === 'headphone_booth_level' ||
 		command.type === 'booth_level' ||
@@ -1819,10 +1981,16 @@ export function performanceCommandQueueScopes(
 		command.type === 'library_split_column' ||
 		command.type === 'library_mytag_pane' ||
 		command.type === 'show_stems' ||
+		// LINK: the session join owns no deck; a follow dispatches its own deck-scoped `tempo`.
+		command.type === 'link_tempo' ||
+		command.type === 'link_role' ||
+		command.type === 'link_session' ||
 		command.type === 'wave_eq_reflect' ||
 		command.type === 'mixer_stems' ||
 		command.type === 'mixer_placement' ||
+		command.type === 'sampler_reveal' ||
 		command.type === 'autoplay' ||
+		command.type === 'autoplay_set' ||
 		// TOPVIEW: the two-track AutoPlay toggle is a preference write with no deck.
 		command.type === 'auto_play_two_track' ||
 		command.type === 'auto_play_early' ||
@@ -1830,12 +1998,17 @@ export function performanceCommandQueueScopes(
 		command.type === 'set_perf_view' ||
 		command.type === 'set_deck_layout' ||
 		command.type === 'toggle_large_library' ||
+		// GIGLEAVE-16473: a modal answer; go and keep start a navigation, no engine write.
+		command.type === 'gig_leave_choose' ||
 		command.type === 'show_pads' ||
 		command.type === 'set_lyrics_global' ||
 		command.type === 'track_load_reset' ||
 		command.type === 'key_nudge_step' ||
 		command.type === 'set_waveform_design' ||
 		command.type === 'set_deck_number_art' ||
+		command.type === 'dial_select' ||
+		command.type === 'dial_queue' ||
+		command.type === 'dial_cancel' ||
 		command.type === 'set_waveform_overlay' ||
 		command.type === 'set_skin' ||
 		command.type === 'set_layout_preset' ||
@@ -1851,7 +2024,11 @@ export function performanceCommandQueueScopes(
 		command.type === 'loop_interval_mode' ||
 		command.type === 'loop_interval_base' ||
 		command.type === 'pad_mode' ||
+		command.type === 'pad_keyboard_cue' ||
+		command.type === 'fader_start' ||
 		command.type === 'beat_jump_size' ||
+		// Issue #10057: a local preference write, no engine.
+		command.type === 'set_variant' ||
 		// LIBUX-05 overlay chrome: no deck, no engine write, nothing to
 		// serialize against.
 		command.type === 'tech_mode_toggle' ||
@@ -1864,6 +2041,17 @@ export function performanceCommandQueueScopes(
 		|| command.type === 'track_info_close'
 		|| command.type === 'mixer_deck_pair_select'
 		|| command.type === 'oj_toggle'
+		|| command.type === 'launch_skip'
+		|| command.type === 'start_menu_choose'
+		|| command.type === 'start_menu_skip_pref'
+		|| command.type === 'oj_send'
+		|| command.type === 'oj_answer'
+		|| command.type === 'oj_new_chat'
+		|| command.type === 'oj_view'
+		|| command.type === 'view_open'
+		|| command.type === 'oj_press'
+		|| command.type === 'oj_panel'
+		|| command.type === 'oj_place'
 		|| command.type === 'transition_preset'
 		|| command.type === 'hotkeys_overlay'
 		|| command.type === 'pairing_snapshot_open'
@@ -1900,13 +2088,20 @@ export function performanceCommandQueueScopes(
 	if (command.type === 'hot_cue_save' || command.type === 'hot_cue_clear' || command.type === 'hot_cue_restore') {
 		return [_persistenceScope(deck)];
 	}
-	if (command.type === 'active_memory_loop') {
+	if (
+		command.type === 'active_memory_loop' ||
+		command.type === 'memory_cue_add' ||
+		command.type === 'memory_cue_delete' ||
+		command.type === 'hot_cue_to_memory' ||
+		command.type === 'memory_cue_to_hot_cue'
+	) {
 		return [_persistenceScope(deck)];
 	}
 	if (command.type === 'grid_edit') return [_persistenceScope(deck)];
 	if (
 		command.type === 'play' ||
 		command.type === 'cue' ||
+		command.type === 'cue_hold' ||
 		command.type === 'memory_cue_call' ||
 		command.type === 'seek' ||
 		command.type === 'waveform_seek' ||
@@ -1982,6 +2177,22 @@ async function _applyLoadKeyShift(deck: DeckId, shift: number): Promise<void> {
 	for (let i = 0; i < Math.abs(shift); i += 1) await engine.nudgeKey(deck, step);
 }
 
+/** MIXUX-15649: a live fader move across zero plays from cue or cues; scheduled plan steps never do. */
+async function _faderStart(deck: DeckId, before: number, after: number, pressT0Ms?: number): Promise<void> {
+	const st = getDeckState(deck);
+	const action = faderStartAction({
+		enabled: faderStartEnabled(deck),
+		before,
+		after,
+		playing: st.playing,
+		loaded: st.stable_id !== null,
+		positionMs: st.position_ms,
+		cueMs: st.cue_ms
+	});
+	if (action === 'play') await _execute({ type: 'play', deck, playing: true }, pressT0Ms);
+	else if (action === 'cue') await _execute({ type: 'cue', deck }, pressT0Ms);
+}
+
 /** AGENT-8332b: would a plain load onto `deck` be refused as replacing a sounding deck? */
 function _loadWouldBeBlocked(deck: DeckId): boolean {
 	const st = getDeckState(deck);
@@ -2005,6 +2216,18 @@ function _isClassicSamplerCommand(
 	command: PerformanceCommand
 ): command is Extract<PerformanceCommand, { type: ClassicSamplerCommand['type'] }> {
 	return isClassicSamplerCommandType(command.type);
+}
+
+/** #9970: refuse `held` where no SLIP port exists; true when this was a release (never a jump). */
+async function _slipHotCueReleased(command: Extract<PerformanceCommand, { type: 'hot_cue_trigger' }>): Promise<boolean> {
+	if (command.held === undefined) return false;
+	if (_hotCueDriver.slipHold === undefined || _hotCueDriver.slipRelease === undefined) {
+		throw new Error(`hot cue ${command.slot}: held (SLIP hot cue) is not available on this engine`);
+	}
+	if (command.held === true) return false;
+	await _hotCueDriver.slipRelease(command.deck, command.slot); // a stale release logs and is ignored
+	noteRecentDeck(command.deck);
+	return true;
 }
 
 async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promise<void> {
@@ -2035,6 +2258,8 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 			_refuseEmptyDeckTransport(command.deck, command.type === 'cue' ? 'cueing' : 'play');
 		}
 	}
+	// DECKUX-16904: only a hold start is refused on an empty deck; a release after an unload is a no-op.
+	if (command.type === 'cue_hold' && command.held) _refuseEmptyDeckTransport(command.deck, 'cueing');
 	if (command.type === 'master_volume') _operatorMasterVolume = command.value;
 	// A device release can wait behind a load of the very same track ID. The
 	// load generation, checked under the deck queue claim, owns the gesture.
@@ -2096,6 +2321,12 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 	// FXVERB-05: an accepted load or eject cuts the deck's SPACE tail, on either engine.
 	if (command.type === 'load' || command.type === 'unload')
 		reverbTailOnDeckEvent(command.deck, command.type === 'load' ? 'track_load' : 'eject');
+	// #9970: SLIP hot cue hold and slip pause need the page engine's hidden playhead; hot_cue_trigger is the page's, so refuse here.
+	if (command.type === 'hot_cue_trigger' || command.type === 'play') {
+		initRustMode();
+		const refusal = rustMode.enabled ? slipRustRefusal(command, getDeckState(command.deck).slip_enabled) : null;
+		if (refusal !== null) throw new Error(refusal);
+	}
 	// Before either engine: the Rust dispatch below returns early, and a folded launch must be reported once on both paths.
 	if (command.type === 'beat_sync' && command.enabled && command.normalization !== undefined && command.master !== undefined) {
 		reportFoldedLaunch(command.deck, command.master, command.normalization);
@@ -2103,6 +2334,14 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 	if (await executeInRustEngine(command, pushToast)) {
 		if (command.type === 'load') await _quantizeOnForNewTrack(command.deck);
 		return;
+	}
+	// SETREC-05 on Web Audio: the engine did not take this mixer move, so the page logs it (exactly once).
+	if (isMixerCaptureCommand(command)) {
+		void captureMixerCommand(
+			command,
+			('deck' in command ? deckCommandSource(command.deck) : undefined) ?? 'app-command',
+			pressT0Ms ?? performance.now()
+		);
 	}
 	if (command.type === 'load') {
 		// refuseIfMaster was enforced above, before the engine dispatch.
@@ -2191,6 +2430,10 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 	} else if (command.type === 'cue') {
 		await engine.pressCue(command.deck, pressT0Ms);
 		noteRecentDeck(command.deck);
+	} else if (command.type === 'cue_hold') {
+		if (command.held) await cueHoldStart(_cueHoldPort, command.deck, pressT0Ms);
+		else await cueHoldRelease(_cueHoldPort, command.deck, pressT0Ms);
+		noteRecentDeck(command.deck);
 	} else if (command.type === 'memory_cue_call') {
 		const plan = await engine.callMemoryCue(command.deck, command.direction, pressT0Ms);
 		// None in that direction moves nothing and says why (the grid_jump pattern).
@@ -2276,16 +2519,22 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		if (plan.kind === 'refused') throw new Error(`Deck ${command.deck}: section_jump refused (${plan.reason})`);
 	} else if (command.type === 'beat_jump_size') {
 		setBeatJumpSize(command.deck, command.beats);
+	} else if (command.type === 'set_variant') {
+		setVariant(command.id, command.value);
 	} else if (command.type === 'loop_interval_mode') {
 		setLoopIntervalMode(command.deck, command.enabled);
 	} else if (command.type === 'pad_mode') {
 		selectPadMode(command.deck, command.mode);
+	} else if (command.type === 'pad_keyboard_cue') {
+		setKeyboardCue(command.deck, command.slot);
+	} else if (command.type === 'fader_start') {
+		setFaderStart(command.deck, command.enabled);
 	} else if (command.type === 'loop_interval_base') {
 		setLoopIntervalBase(command.deck, command.base);
 	} else if (command.type === 'tempo') {
 		await engine.setTempoRatio(command.deck, command.ratio);
 	} else if (command.type === 'pitch_range') {
-		engine.setPitchRange(command.deck, command.range);
+		await engine.setPitchRange(command.deck, command.range);
 	} else if (command.type === 'quantize') {
 		engine.setQuantize(command.deck, command.enabled);
 	} else if (command.type === 'quantize_grid') {
@@ -2341,6 +2590,10 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		// track (Sol P1 on #6819). Not awaited, so the deck queue never waits
 		// out a stem decode; until it lands, stem_separate still refuses.
 		void noteStemsLoadedOnceSettled(command.deck, held, run, () => getDeckState(command.deck));
+	} else if (command.type === 'shadow_start') {
+		await runShadowStart(command, { engine });
+	} else if (command.type === 'shadow_stop') {
+		await runShadowStop(command, { engine });
 	} else if (command.type === 'stem_separate') {
 		// The deck is read when the command runs, and again once the store has
 		// loaded (separateLoadedDeck): stem_separate is outside the deck queue,
@@ -2367,6 +2620,8 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		await engine.roll(command.deck, command.beats);
 	} else if (command.type === 'slip') {
 		await engine.setSlip(command.deck, command.enabled);
+	} else if (command.type === 'reverse') {
+		await engine.setReverse(command.deck, command.enabled);
 	} else if (command.type === 'key_sync') {
 		await engine.setKeySync(command.deck, command.enabled, {
 			...(command.mode === undefined ? {} : { mode: command.mode }),
@@ -2394,17 +2649,37 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		engine.setFilter(command.deck, command.value, pressT0Ms);
 	} else if (command.type === 'fader') {
 		if (command.at_context_sec !== undefined) engine.scheduleStep(command.deck, 'fader', command.value, command.at_context_sec, command.step_id!);
-		else engine.setFader(command.deck, command.value, pressT0Ms);
+		else {
+			const faderBefore = mixerState.channels[command.deck].fader;
+			engine.setFader(command.deck, command.value, pressT0Ms);
+			await _faderStart(command.deck, faderBefore, command.value, pressT0Ms);
+		}
 	} else if (command.type === 'assign') {
 		engine.assignChannel(command.deck, command.assign);
 	} else if (command.type === 'channel_cue') {
 		engine.setChannelCue(command.deck, command.enabled);
 	} else if (command.type === 'crossfader') {
-		engine.setCrossfader(command.value, pressT0Ms);
+		if (command.at_context_sec !== undefined)
+			engine.scheduleCrossfaderStep(command.value, command.at_context_sec, command.step_id!);
+		else engine.setCrossfader(command.value, pressT0Ms);
 	} else if (command.type === 'master_volume') {
 		engine.setMaster(command.value);
 	} else if (command.type === 'auto_gain_offset') {
 		await engine.setAutoGainOffset(command.deck, command.offset_db, command.stable_id);
+	} else if (command.type === 'ui_pref') {
+		// Issue #10204: the Settings overlay's own write path, after the catalog check. Loaded on
+		// first use so the Settings catalog stays out of the library bundle.
+		const [{ applySettingChange }, { SETTINGS_CATALOG }, { runUiPrefCommand }] = await Promise.all([
+			import('$lib/settings/apply'),
+			import('$lib/settings/catalog'),
+			import('$lib/settings/ui-pref-command')
+		]);
+		runUiPrefCommand(command, { catalog: SETTINGS_CATALOG, apply: applySettingChange });
+	} else if (command.type === 'mixer_mode') {
+		// Issue #10119: parse the map before writing anything, so a bad pair changes neither field.
+		const outputs = command.outputs === undefined ? undefined : parseExternalOutputsSpec(command.outputs);
+		if (outputs !== undefined) setExternalOutputs(outputs);
+		if (command.mode !== undefined) setMixerMode(command.mode);
 	} else if (command.type === 'master_mute') {
 		// persist:false is the MCP safety rail's mute: silence this page now,
 		// but never store it where another browser would start muted.
@@ -2449,6 +2724,11 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 			throw error;
 		}
 		_activeBrowserPlaylist = command.playlist_id;
+	} else if (command.type === 'browser_deselect_playlist') {
+		if (_browserAdapter === null)
+			throw new Error('browser_deselect_playlist requires a mounted browser panel');
+		_browserAdapter.deselectPlaylist();
+		_activeBrowserPlaylist = null;
 	} else if (command.type === 'preview_cue') {
 		// The UI path gets the refusal as a toast. An agent gets it as a failed
 		// step, so `POST /performance/headphones/preview` answers 400 with the
@@ -2462,6 +2742,34 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		stopPreviewCue();
 	} else if (command.type === 'headphone_mix') {
 		engine.setHeadphoneMix(command.value);
+	} else if (command.type === 'master_cue') {
+		setMasterCue(command.enabled);
+	} else if (command.type === 'headphone_mono_split') {
+		setHeadphoneMonoSplit(command.enabled);
+	} else if (command.type === 'master_mono') {
+		setMasterMono(command.enabled);
+	} else if (command.type === 'eq_voicing') {
+		setEqVoicing(command.set);
+	} else if (command.type === 'master_attenuator') {
+		setMasterAttenuatorDb(command.db);
+	} else if (command.type === 'trim_range') {
+		setTrimRangeDb(command.db);
+	} else if (command.type === 'mic_talkover') {
+		// Issue #10113: mode and level are settings (persisted, then announced to the channel); enabled is live state.
+		if (command.mode !== undefined || command.level_db !== undefined) {
+			const settings: { mode?: 'normal' | 'advanced'; level_db?: -6 | -12 | -18 | -24 } = {};
+			if (command.mode !== undefined) settings.mode = command.mode;
+			if (command.level_db !== undefined) settings.level_db = command.level_db;
+			setMicTalkover(settings);
+		}
+		if (command.enabled !== undefined) applyTalkover(mixerState.mic, { enabled: command.enabled });
+	} else if (command.type === 'mic') {
+		const update: { enabled?: boolean; level?: number; eq_high?: number; eq_low?: number } = {};
+		if (command.enabled !== undefined) update.enabled = command.enabled;
+		if (command.level !== undefined) update.level = command.level;
+		if (command.eq_high !== undefined) update.eq_high = command.eq_high;
+		if (command.eq_low !== undefined) update.eq_low = command.eq_low;
+		await setMic(mixerState, update);
 	} else if (command.type === 'headphone_level') {
 		engine.setHeadphoneLevel(command.value);
 	} else if (command.type === 'headphone_booth_level' || command.type === 'booth_level') {
@@ -2484,6 +2792,8 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		await engine.selectAudioInput(command.device_id);
 	} else if (command.type === 'output_mode') {
 		engine.setHeadphoneOutputMode(command.mode);
+	} else if (command.type === 'audio_output_mode') {
+		engine.setAudioOutputMode(command.mode);
 	} else if (command.type === 'headphone_alignment_mode') {
 		engine.setHeadphoneAlignmentMode(command.value);
 	} else if (command.type === 'headphone_calibration_probe') {
@@ -2508,6 +2818,14 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		setLibraryMyTagPane(command.enabled ?? !uiPrefs.library_mytag_pane);
 	} else if (command.type === 'show_stems') {
 		setShowStems(command.enabled);
+	} else if (command.type === 'link_tempo') {
+		await _linkFeatures().setLinkTempo(command.enabled);
+	} else if (command.type === 'link_role') {
+		await _linkFeatures().setLinkRole(command.role);
+	} else if (command.type === 'link_session') {
+		await _linkFeatures().setLinkSession(command.enabled);
+	} else if (command.type === 'link_arm') {
+		_linkFeatures().armLinkPlay(command.deck, command.armed, command.play_now === true);
 	} else if (command.type === 'wave_eq_reflect') {
 		setWaveEqReflect(command.enabled);
 	} else if (command.type === 'mixer_stems') {
@@ -2517,8 +2835,12 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		if (!result.ok) throw new Error(result.reason);
 	} else if (command.type === 'mixer_placement') {
 		setMixerPlacement(command.placement);
+	} else if (command.type === 'sampler_reveal') {
+		setSamplerRevealPref(command.mode);
 	} else if (command.type === 'deck_autocue') {
 		await setAutoCue(command.enabled);
+	} else if (command.type === 'echo_out') {
+		startEchoOut(command);
 	} else if (command.type === 'color_fx') {
 		// COLORFX-02: the settings half, then the knob through the same setFilter
 		// the FILTER dial uses, which drives the channel with the new effect.
@@ -2569,8 +2891,30 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		applyBeatFxRelease(command);
 	} else if (command.type === 'autoplay') {
 		setAutoPlayEnabled(command.enabled);
+	} else if (command.type === 'autoplay_set') {
+		await startAutoPlaySet(command.playlist_id, command.set_id, {
+			getSet: getPlaylistSet,
+			getPlaylistTracks: async (playlistId) =>
+				(await getPlaylistHydrated(playlistId)).tracks.map(({ has_beatgrid, ...track }) => ({
+					...track,
+					...(typeof has_beatgrid === 'boolean' ? { has_beatgrid } : {})
+				})),
+			install: installAutoPlaySetSource,
+			enable: () => setAutoPlayEnabled(true)
+		});
 	} else if (command.type === 'set_deck_number_art') {
 		setDeckNumberArt(command.mode);
+	} else if (command.type === 'dial_select' || command.type === 'dial_queue' || command.type === 'dial_cancel') {
+		// DIALQ-16568: page UI state only. Loaded on use: knob-control sits above this module.
+		const knobs = await import('./knob-control.svelte');
+		if (command.type === 'dial_select') {
+			if (command.control === 'none') knobs.clearKnobSelection();
+			else knobs.agentClickSelectKnob(command.control);
+		} else if (command.type === 'dial_queue') {
+			knobs.queueKnobGlide([command.control], command.digit, command.at, command.in_beats);
+		} else {
+			knobs.cancelKnobMove(command.control);
+		}
 	} else if (command.type === 'set_waveform_overlay') {
 		if (command.overlay === 'grid_lines') {
 			setWaveGridLines(command.value);
@@ -2583,7 +2927,9 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 				hot_cues: setShowHotCueMarkers,
 				memory_cues: setShowMemoryCueMarkers,
 				loop_cues: setShowLoopMarkers,
-				vocal_lane: setShowVocalLane
+				vocal_lane: setShowVocalLane,
+				click_beats: setWaveClickBeats,
+				click_phrases: setWaveClickPhrases
 			}[command.overlay];
 			setOverlay(command.enabled);
 		}
@@ -2629,6 +2975,40 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 				engine.setSafetyLoopArmed(command.deck, false);
 			}
 		}
+	} else if (command.type === 'memory_cue_add' || command.type === 'memory_cue_delete') {
+		const stableId = _hotCueDriver.stableId(command.deck);
+		if (stableId === null) throw new Error('memory cue: deck is not loaded');
+		const { revision } = await fetchMemoryCues(stableId);
+		if (command.type === 'memory_cue_delete') {
+			await deleteMemoryCue(stableId, command.in_ms, revision);
+		} else {
+			const target =
+				command.in_ms === undefined
+					? memoryCueTarget(getDeckState(command.deck))
+					: { in_ms: command.in_ms, out_ms: command.out_ms ?? null };
+			await addMemoryCue(stableId, target.in_ms, target.out_ms, revision);
+		}
+		await _hotCueDriver.refresh(command.deck);
+	} else if (command.type === 'hot_cue_to_memory' || command.type === 'memory_cue_to_hot_cue') {
+		// CUES-16920: rekordbox cue list convert; the reversal token undoes both halves.
+		const stableId = _hotCueDriver.stableId(command.deck);
+		if (stableId === null) throw new Error(`convert cue ${command.slot}: deck is not loaded`);
+		const result =
+			command.type === 'hot_cue_to_memory'
+				? await hotCueToMemory(stableId, command.slot, command.revision)
+				: await memoryCueToHotCue(
+						stableId,
+						command.in_ms,
+						command.slot,
+						command.replace ?? false,
+						(await fetchMemoryCues(stableId)).revision
+					);
+		hotCueReversals[command.deck] = {
+			slot: command.slot,
+			revision: result.revision,
+			reversal_id: result.reversal.reversal_id
+		};
+		await _hotCueDriver.refresh(command.deck);
 	} else if (command.type === 'hot_cue_save') {
 		const deckAnlz = getDeckState(command.deck).anlz;
 		const stableId = _hotCueDriver.stableId(command.deck);
@@ -2677,11 +3057,13 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		hotCueReversals[command.deck] = null;
 		await _hotCueDriver.refresh(command.deck);
 	} else if (command.type === 'hot_cue_trigger') {
+		if (await _slipHotCueReleased(command)) return;
 		const { cue, playing, loopEngaged, positionSec, beats } = _hotCueDriver.triggerState(
 			command.deck,
 			command.slot
 		);
 		if (cue === null) throw new Error(`hot cue ${command.slot}: nothing to trigger`);
+		if (command.held === true) _hotCueDriver.slipHold?.(command.deck, command.slot); // anchors before the jump; false = plain trigger
 		void captureHotCueTrigger(
 			{ deck: command.deck, slot: command.slot },
 			cue.in_ms,
@@ -2733,6 +3115,14 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		setDeckLayoutMode(deckLayoutModeFor(command.layout));
 	} else if (command.type === 'toggle_large_library') {
 		toggleLargeLibrary();
+	} else if (command.type === 'gig_leave_choose') {
+		chooseGigLeave(command.choice);
+		// The cancelled mode click already chose Library; staying on Gig takes that back.
+		if (command.choice === 'return') {
+			setAppMode('performance');
+			consumeLibraryModeExitFlag();
+			libraryRescueHold.release();
+		}
 	} else if (command.type === 'show_pads') {
 		setShowPads(command.enabled);
 	} else if (command.type === 'set_lyrics_global') {
@@ -2774,7 +3164,10 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 				'auto_play_next_intent: no AutoPlay Next controller is mounted on this route'
 			);
 		}
-		_autoPlayNextController.setIntent(command.intent);
+		_autoPlayNextController.setIntent(command.intent, {
+			style: command.style ?? null,
+			bars: command.bars ?? null
+		});
 	} else if (command.type === 'auto_play_early') {
 		setAutoPlayEarly(command);
 	} else if (command.type === 'pins_show_other_users') {
@@ -2803,6 +3196,36 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 		midiSelectDeckPair(command.pair, command.deck);
 	} else if (command.type === 'oj_toggle') {
 		toggleOjSidebar();
+	} else if (command.type === 'launch_skip') {
+		const outcome = requestLaunchSkip();
+		if (!outcome.applied && outcome.reason === 'engine_not_answered') {
+			throw new Error('launch screen skip refused: the engine has not answered yet');
+		}
+	} else if (command.type === 'start_menu_choose') {
+		const outcome = await chooseStartMenuMode(
+			command.mode,
+			window.location.pathname + window.location.search
+		);
+		if (!outcome.applied) throw new Error('start_menu_choose refused: the start menu is not showing');
+	} else if (command.type === 'start_menu_skip_pref') {
+		setStartMenuSkipPref(command.on);
+	} else if (command.type === 'oj_send') {
+		await (await openOjPanel()).send(command.text, { holdAll: command.hold_all === true });
+	} else if (command.type === 'oj_answer') {
+		(await openOjPanel()).answer(command.call_id, command.decision);
+	} else if (command.type === 'oj_new_chat') {
+		(await openOjPanel()).newChat();
+	} else if (command.type === 'oj_view') {
+		setOjView(command.view);
+	} else if (command.type === 'oj_panel') {
+		setOjPanel({ width: command.width, docked: command.docked });
+	} else if (command.type === 'oj_press') {
+		await (await openOjPanel()).press(command.id);
+	} else if (command.type === 'view_open') {
+		const outcome = await runOjJump(parseOjJumpTarget(command), ojJumpDeps(pageJumpDeps()));
+		if (!outcome.ok) throw new Error(`view_open: ${outcome.message}`);
+	} else if (command.type === 'oj_place') {
+		setOjPlace(command.target, { x: command.x, y: command.y });
 	} else if (command.type === 'transition_preset') {
 		runTransitionPresetFromBus(command.preset, {
 			query: queryPerformanceState,
@@ -2869,7 +3292,13 @@ async function _execute(command: PerformanceCommand, pressT0Ms?: number): Promis
 	} else if (command.type === 'cmdk_close') {
 		_cmdk(command.type).close();
 	} else if (command.type === 'drawer_open' || command.type === 'drawer_close') {
-		jobsStore.drawerOpen = command.type === 'drawer_open';
+		const open = command.type === 'drawer_open';
+		if (command.drawer === 'jobs') jobsStore.drawerOpen = open;
+		else if (command.drawer === 'levels') setLevelsModalOpen(open);
+		else {
+			const _exhaustive: never = command.drawer;
+			throw new Error(`Unhandled drawer: ${String(_exhaustive)}`);
+		}
 	} else if (command.type === 'cmdk_pick') {
 		await _cmdk(command.type).pick(
 			command.index,
@@ -2953,6 +3382,12 @@ function _persistCommandError(
 		deckLoadErrors[deck] = messageText;
 	}
 	const errorObject = typeof error === 'object' && error !== null ? error : null;
+	if (isIoRoutingRefusalError(error)) {
+		if (errorObject !== null) _persistedCommandErrors.set(errorObject, 'toasted');
+		const toastKey = command === undefined ? undefined : `performance:io:${command.type}`;
+		pushToast(error.refusal.message, 'warn', undefined, error, {}, toastKey);
+		return;
+	}
 	if (
 		(command !== undefined &&
 			command.type === 'load' &&
@@ -3061,6 +3496,9 @@ function _invalidateCommandSession(generation: number): void {
 	// dies with this session: a record surviving into the next mount would be
 	// measured against an uninitialised or brand-new clock (#4011 review).
 	_clearPerformanceArmedRecords();
+	if (_libraryCommandSession === generation) _libraryCommandSession = null;
+	// LIBWS-16583: a Library desk mounted while this session was ending takes over now.
+	queueMicrotask(_startLibraryCommandSessionIfFree);
 }
 
 /** The value of the last master_volume command this page executed, or null
@@ -3605,14 +4043,108 @@ async function _quantizeOnForNewTrack(deck: DeckId): Promise<void> {
 }
 
 /** DECKCTL-6235: with AU on, park a fresh Web Audio load at its first memory
- * cue (else its first beat). Rust engine mode does not run this yet. */
+ * cue (else its first beat), or where the mix first reaches the Auto Cue Level
+ * (DECKCTL-9768). Rust engine mode does not run this yet. */
 function _autoCueNewTrack(deck: DeckId): void {
 	if (!uiPrefs.deck_autocue) return;
 	const st = getDeckState(deck);
-	const target = autoCueTargetMs(st.anlz, st.duration_ms);
+	const target = autoCueTargetMs(st.anlz, st.duration_ms, uiPrefs.deck_autocue_level, deckMixBuffer(deck));
 	if (target === null) return;
 	engine.parkAtCue(deck, target);
 	console.info(`[deck-autocue] CH${deck}: parked at ${Math.round(target)} ms`);
+}
+
+// ---------------------------------------------------------------- B2B Link controller
+// LINK-10/11, LINK-20..23: the Link session lives in the lazily loaded Link chunk; the /performance
+// route registers it here (`rb/link/link-features.ts`) rather than this module importing it.
+// Missing means refused, loudly.
+export interface PerformanceLinkController {
+	setLinkTempo(enabled: boolean): Promise<unknown>;
+	linkTempoView(): object;
+	setLinkRole(role: 'on_air' | 'following'): Promise<unknown>;
+	setLinkSession(enabled: boolean): Promise<unknown>;
+	armLinkPlay(deck: DeckId, armed: boolean, playNow?: boolean): void;
+	linkSessionView(): object;
+}
+
+let _linkController: PerformanceLinkController | null = null;
+
+export function registerPerformanceLinkController(controller: PerformanceLinkController): () => void {
+	_linkController = controller;
+	return () => {
+		if (_linkController === controller) _linkController = null;
+	};
+}
+
+const _reportedLinkViewErrors = new Set<string>();
+
+/** LINKCTX-01: one Link view, isolated, so a throwing view never takes the snapshot with it. */
+function _linkView(key: string, read: (controller: PerformanceLinkController) => object): object | null {
+	if (_linkController === null) return null;
+	try {
+		return read(_linkController);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		if (!_reportedLinkViewErrors.has(`${key}:${message}`)) {
+			_reportedLinkViewErrors.add(`${key}:${message}`);
+			console.error(`performance view ${key} failed (${message}); publishing view_error in its place`);
+		}
+		return { view_error: message };
+	}
+}
+
+function _linkFeatures(): PerformanceLinkController {
+	if (_linkController === null) throw new Error('Link runs on the performance page; open /performance first');
+	return _linkController;
+}
+
+// ---------------------------------------------------------------- shared booth gate
+// B2BBOOTH-20..23 (private-path-redacted): while the shared booth is live, every UI,
+// agent and IPC command passes the booth gate installed by booth-mirror.svelte.ts before it can
+// run. A discrete op is proposed and runs only when committed (consumed here); a continuous
+// control is sent and runs; a unit the other DJ holds refuses with the reason. A COMMITTED op or
+// received control re-enters through dispatchBoothAppliedCommand, the same dispatcher, past the gate.
+
+export type PerformanceBoothVerdict = { kind: 'run' } | { kind: 'consumed' } | { kind: 'refused'; reason: string };
+
+export interface PerformanceBoothGate {
+	route(command: PerformanceCommand): PerformanceBoothVerdict;
+}
+
+/** Internal command execution metadata; never becomes part of the wire command. */
+export interface PerformanceExecutionOptions {
+	if_load_generation: number;
+}
+
+/** A local input the shared booth refused (the unit is held, locked, or not carried yet). */
+export class BoothInputRefusedError extends Error {
+	readonly command: PerformanceCommand['type'];
+	constructor(command: PerformanceCommand['type'], reason: string) {
+		super(`shared booth: ${command} refused: ${reason}`);
+		this.name = 'BoothInputRefusedError';
+		this.command = command;
+	}
+}
+
+let _boothGate: PerformanceBoothGate | null = null;
+
+/** B2BBOOTH-111: true while a shared booth gate is installed (the booth is live on this page). */
+export function performanceBoothGateInstalled(): boolean {
+	return _boothGate !== null;
+}
+
+export function installPerformanceBoothGate(gate: PerformanceBoothGate): () => void {
+	if (_boothGate !== null) throw new Error('performance booth gate is already installed');
+	_boothGate = gate;
+	return () => {
+		if (_boothGate === gate) _boothGate = null;
+	};
+}
+
+/** Run a committed booth op or received booth control exactly as a local click does: the same
+ * dispatcher, source `user-ui` (a DJ pressed it, on the other laptop), past the booth gate. */
+export async function dispatchBoothAppliedCommand(command: PerformanceCommand, pressT0Ms?: number): Promise<PerformanceState> {
+	return _dispatchUnknown(command, _currentCommandSession(), pressT0Ms, 'booth-mirror (committed booth op)', 'user-ui', undefined, true);
 }
 
 async function _dispatchUnknown(
@@ -3621,7 +4153,9 @@ async function _dispatchUnknown(
 	pressT0Ms: number | undefined,
 	caller: string,
 	source: CommandSource,
-	hold?: CoordinatedHold
+	hold?: CoordinatedHold,
+	boothApplied = false,
+	executionOptions?: PerformanceExecutionOptions
 ): Promise<PerformanceState> {
 	_assertCommandSession(commandGeneration);
 	let command: PerformanceCommand;
@@ -3631,6 +4165,20 @@ async function _dispatchUnknown(
 		_persistCommandError(null, error);
 		throw error;
 	}
+	if (executionOptions !== undefined && command.type !== 'roll') {
+		throw new TypeError('load-generation execution metadata is only valid for roll commands');
+	}
+	if (
+		executionOptions !== undefined &&
+		(!Number.isInteger(executionOptions.if_load_generation) || executionOptions.if_load_generation < 0)
+	) {
+		throw new RangeError('roll load-generation metadata must be a non-negative integer');
+	}
+	const rollGenerationMatches = (): boolean => {
+		if (executionOptions === undefined) return true;
+		if (command.type !== 'roll') return false;
+		return getDeckState(command.deck).load_generation === executionOptions.if_load_generation;
+	};
 	command = _autoPlayOffNeedsUser(_quantizeDefaultOn(command, caller), caller);
 	// SETREC-12067: the replay gate sits here, before any await, so every entry
 	// (dispatchPerformanceCommand and the browser IPC bridge alike) drops a
@@ -3652,6 +4200,11 @@ async function _dispatchUnknown(
 		command = { ...command, stable_id: held };
 	}
 	const deck = _commandDeck(command);
+	if (!boothApplied && _boothGate !== null) {
+		const verdict = _boothGate.route(command);
+		if (verdict.kind === 'consumed') return queryPerformanceState();
+		if (verdict.kind === 'refused') throw new BoothInputRefusedError(command.type, verdict.reason);
+	}
 	_bindGridEditTarget(command);
 	if (command.type === 'grid_edit') {
 		const next = command;
@@ -3674,7 +4227,8 @@ async function _dispatchUnknown(
 		(command.type === 'play' ||
 			command.type === 'load' ||
 			command.type === 'unload' ||
-			command.type === 'cue')
+			command.type === 'cue' ||
+			command.type === 'cue_hold')
 	) {
 		const error = new Error(
 			`rescue restore owns controls at ${rescueRestoreStatus.phase}; command ${command.type} rejected`
@@ -3740,6 +4294,7 @@ async function _dispatchUnknown(
 		if (deck !== null) performanceCommandStatus.deck_errors[deck] = null;
 		try {
 			_assertCommandSession(commandGeneration);
+			if (!rollGenerationMatches()) return queryPerformanceState();
 			await _executeAs(command, pressT0Ms, source);
 			_assertCommandSession(commandGeneration);
 			return _completeCommand(command);
@@ -3766,9 +4321,11 @@ async function _dispatchUnknown(
 		try {
 			// Q1: this body starts only AFTER the scope wait above, which is
 			// exactly the gap press_to_schedule_ms exists to expose.
+			if (!rollGenerationMatches()) return queryPerformanceState();
 			if (_tempoCoalescer.runs(deck, tempoTicket)) {
 				await _executeAs(command, pressT0Ms, source);
 			}
+			if (!rollGenerationMatches()) return queryPerformanceState();
 			_assertCommandSession(commandGeneration);
 			return _completeCommand(command);
 		} catch (error) {
@@ -3812,7 +4369,8 @@ export async function dispatchPerformanceCommand(
 	command: PerformanceCommand,
 	pressT0Ms?: number,
 	source: CommandSource = 'app-command',
-	hold?: CoordinatedHold
+	hold?: CoordinatedHold,
+	executionOptions?: PerformanceExecutionOptions
 ): Promise<PerformanceState> {
 	assertPageCommandSource(source);
 	return _dispatchUnknown(
@@ -3821,7 +4379,9 @@ export async function dispatchPerformanceCommand(
 		pressT0Ms,
 		dispatchCallerFromStack(new Error().stack),
 		source,
-		hold
+		hold,
+		false,
+		executionOptions
 	);
 }
 
@@ -3862,10 +4422,11 @@ export async function runPerformanceCommandFromUi(
 	command: PerformanceCommand,
 	pressT0Ms: number = performance.now(),
 	hold?: CoordinatedHold,
-	source: 'user-ui' | 'agent-command' = 'user-ui'
+	source: 'user-ui' | 'agent-command' = 'user-ui',
+	executionOptions?: PerformanceExecutionOptions
 ): Promise<PerformanceUiCommandResult> {
 	try {
-		await dispatchPerformanceCommand(command, pressT0Ms, source, hold);
+		await dispatchPerformanceCommand(command, pressT0Ms, source, hold, executionOptions);
 		return { ok: true };
 	} catch (error) {
 		if (error instanceof ScopedCommandInvalidatedError) {
@@ -3876,6 +4437,12 @@ export async function runPerformanceCommandFromUi(
 				recordDeckLoadRefusal(command.deck, _errorMessage(error));
 			}
 			return { ok: false, reason: 'no_session', error };
+		}
+		if (error instanceof BoothInputRefusedError) {
+			// B2BBOOTH-22: the reason is on the booth status the deck shows; a toast per knob tick
+			// on a unit the other DJ holds would bury the screen.
+			console.info(`[performance-ipc] ${error.message}`);
+			return { ok: false, reason: 'booth_refused', error };
 		}
 		const reported =
 			typeof error === 'object' && error !== null ? _persistedCommandErrors.get(error) : undefined;
@@ -3947,7 +4514,41 @@ export function currentPerformanceMount(): number {
 	return _mountGeneration;
 }
 
+/** The Library workspace's session generation while one is active (LIBWS-16583). */
+let _libraryCommandSession: number | null = null;
+/** True while the Library workspace is mounted and wants a command session. */
+let _libraryWantsCommandSession = false;
+
+function _startLibraryCommandSessionIfFree(): void {
+	if (!_libraryWantsCommandSession || _activeCommandSession !== null) return;
+	_libraryCommandSession = _startCommandSession();
+}
+
+/**
+ * LIBWS-16583: the Library workspace on "/" mounts the same BrowserPanel as
+ * Gig, and its playlist, sort and related clicks go through the same command
+ * bus agents use, which refuses with no command session. This gives the desk
+ * one without publishing window.musicDjToolsPerformance (the desk builds no
+ * deck). A Gig or Practice mount takes it over; a Gig page still tearing down
+ * when the desk mounts hands over when its own session ends.
+ */
+export function installLibraryCommandSession(): () => void {
+	_libraryWantsCommandSession = true;
+	_startLibraryCommandSessionIfFree();
+	return () => {
+		_libraryWantsCommandSession = false;
+		const generation = _libraryCommandSession;
+		if (generation !== null && _commandSessionIsCurrent(generation)) {
+			_invalidateCommandSession(generation);
+		}
+		_libraryCommandSession = null;
+	};
+}
+
 export function installPerformanceBrowserIpc(): () => void {
+	if (_libraryCommandSession !== null && _commandSessionIsCurrent(_libraryCommandSession)) {
+		_invalidateCommandSession(_libraryCommandSession);
+	}
 	const hosts = _performanceIpcHosts();
 	for (const host of hosts) {
 		const existing = host.musicDjToolsPerformance;
@@ -4085,7 +4686,7 @@ function _trackInfoDecks(): TrackInfoDeck[] {
  * Re-exported for Trackify (PERFMODE-15): performance-ipc.svelte.ts is
  * already a stores.svelte importer, so routing pushToast through here keeps
  * the frontend.max_fan_in count on stores.svelte from growing when a new
- * consumer needs it ((private path) precedent).
+ * consumer needs it (private-path-redacted precedent).
  */
 export { pushToast } from '$lib/stores.svelte';
 /** Issue #10580: tests register on the same bundled learn-ipc singleton as dispatch. */

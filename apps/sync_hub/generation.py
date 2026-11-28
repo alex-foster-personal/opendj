@@ -1,6 +1,6 @@
 """The hub's generation token: how a spoke knows the hub went backwards.
 
-Contract: ``(private path)`` point 4, amended by round 2
+Contract: ``private-path-redacted`` point 4, amended by round 2
 finding N6. Round 2 inferred "the hub was restored" from its ``MAX(seq)``
 going backwards, which is true of a Litestream point-in-time restore and
 ALSO true of any maintenance that prunes the changelog -- so a routine

@@ -16,13 +16,13 @@ VOLUME + DIR + FILE location and path resolver as the collection import.
 
 from __future__ import annotations
 
-import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 
+from apps.adapters.path_nfc import nfc
 from apps.adapters.traktor.nml import NMLDocument, decode_primary_key
 from apps.shared.state.play_log import ImportedPlay
 from apps.shared.state.sync_stamp import canonical_from
@@ -189,7 +189,7 @@ def match_plays(
     matched: list[ImportedPlay] = []
     unmatched = 0
     for play in plays:
-        stable_id = tracks_by_path.get(unicodedata.normalize("NFC", resolve_path(play.location)))
+        stable_id = tracks_by_path.get(nfc(resolve_path(play.location)))
         if stable_id is None:
             unmatched += 1
             continue

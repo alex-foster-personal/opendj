@@ -12,6 +12,14 @@ import {
 import { stemCssColor } from '$lib/rb/stem-colors';
 import type { SeparateActionView } from '$lib/rb/stem-separate-view';
 import { quickModeActive, type StemQuickMode } from '$lib/rb/stem-quick-mode';
+import {
+	nextStemRowMode,
+	stemRowClickCommand,
+	stemRowClickHint,
+	stemRowModeTip,
+	type StemRowCommand,
+	type StemRowMode
+} from '$lib/rb/stem-row-mode';
 import { stemStatusView } from '$lib/rb/stem-status';
 import type { StemControl } from '$lib/rb/stem-types';
 import { WHEEL_STEP, wheelAdjust } from '$lib/rb/wheel-adjust';
@@ -21,6 +29,7 @@ import './StemRow.react.css';
 // React twin of StemRow.svelte: same DOM, classes, ARIA and behavior, held to
 // the same contract (StemRow.contract.ts). Click toggles mute; Shift+click
 // toggles solo; scroll sets the level; double-click returns it to unity.
+// STEMPERF-11755: MUTE / SOLO mode.
 
 export type StemRowProps = {
 	/** Only what the twin reads, so a caller can pass a plain snapshot. */
@@ -39,6 +48,14 @@ export type StemRowProps = {
 	onSeparate?: () => Promise<void>;
 	/** STEMPERF-11695: apply an ACA / INST / ALL quick mode. Deck only. */
 	onQuickMode?: (mode: StemQuickMode) => Promise<void>;
+	/** STEMPERF-11755: MUTE or SOLO mode. Default mute. */
+	mode?: StemRowMode;
+	onModeChange?: (mode: StemRowMode) => void;
+	onStemCommand?: (command: StemRowCommand) => Promise<void>;
+	/** The track-load reset chip is armed (the stems reset is on). Owned by the parent, read from the reset state. */
+	stemsResetOn?: boolean;
+	/** Opens the track-load reset panel from the chip, anchored on the chip element. */
+	onOpenResetConfig?: (el: HTMLElement) => void;
 };
 
 const QUICK: readonly { mode: StemQuickMode; label: string; tip: string }[] = [
@@ -91,7 +108,12 @@ export default function StemRow({
 	onLoad,
 	separate = null,
 	onSeparate,
-	onQuickMode
+	onQuickMode,
+	mode = 'mute',
+	onModeChange,
+	onStemCommand,
+	stemsResetOn = false,
+	onOpenResetConfig = () => {}
 }: StemRowProps) {
 	const stems = deck.stems;
 	const visibleStems = STEMS.filter(
@@ -101,6 +123,8 @@ export default function StemRow({
 	const unavailable = (stem: StemControl): boolean => ready && !stems.available_controls.includes(stem);
 	const view = stemStatusView(stems);
 	const statusTip = view.tip;
+	/** #12449: chips are busy while a command is pending or the deck's stems are loading. */
+	const chipBusy = pending || view.busy;
 	const quickActive = quickModeActive(stems);
 
 	function chipTip(stem: StemControl, label: string): string {
@@ -113,7 +137,15 @@ export default function StemRow({
 		const ctrl = stems.controls[stem];
 		const state = ctrl.solo ? 'solo selected' : ctrl.muted ? 'muted now' : 'unmuted (other solo/group controls still apply)';
 		const level = stemChipDbLabel(ctrl.gain);
-		return `${label} stem is ${state}, level ${level}. Click to mute, Shift+click to solo, scroll for level, double-click for unity. ${statusTip}`;
+		return `${label} stem is ${state}, level ${level}. ${stemRowClickHint(mode)}. Scroll for level; double-click for unity. ${statusTip}`;
+	}
+
+	function chipAriaLabel(stem: StemControl, label: string): string {
+		if (onStemCommand !== undefined) {
+			if (mode === 'solo') return `${label} stem solo deck ${deck.deck_id}; Shift+click mute`;
+			return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
+		}
+		return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
 	}
 
 	// Latest callbacks, read at fire time so the arbiter is created once.
@@ -130,7 +162,20 @@ export default function StemRow({
 	const arbiter = arbiterRef.current;
 
 	function toggle(event: MouseEvent, stem: StemControl): void {
+		if (onStemCommand !== undefined) {
+			void (async () => {
+				const cmd = stemRowClickCommand(deck.deck_id, mode, event.shiftKey, stem, stems);
+				if (cmd === null) return;
+				await onStemCommand(cmd);
+			})();
+			return;
+		}
 		arbiter.click({ stem, shift: event.shiftKey });
+	}
+
+	function openResetConfig(event: MouseEvent<HTMLButtonElement>): void {
+		event.stopPropagation();
+		onOpenResetConfig(event.currentTarget);
 	}
 
 	return (
@@ -143,7 +188,22 @@ export default function StemRow({
 			data-stems-phase={stems.load?.phase ?? undefined}
 			title={statusTip}
 		>
-			<span className="mute">MUTE</span>
+			{onModeChange !== undefined ? (
+				<button
+					type="button"
+					className={cls('mode', mode === 'solo' && 'solo')}
+					data-testid={`stem-row-mode-${testIdScope}-${deck.deck_id}`}
+					data-mode={mode}
+					aria-pressed={mode === 'solo'}
+					aria-label={`Stem button mode deck ${deck.deck_id}: ${mode === 'solo' ? 'SOLO' : 'MUTE'}`}
+					title={stemRowModeTip(mode)}
+					onClick={() => onModeChange(nextStemRowMode(mode))}
+				>
+					{mode === 'solo' ? 'SOLO' : 'MUTE'}
+				</button>
+			) : (
+				<span className="mute">MUTE</span>
+			)}
 			{visibleStems.map((stem) => {
 				const ctrl = stems.controls[stem.id];
 				const off = unavailable(stem.id);
@@ -161,9 +221,9 @@ export default function StemRow({
 						ref={ref}
 						className={cls('chip', ctrl.muted && 'muted', ctrl.solo && 'solo', off && 'unavailable')}
 						disabled={!ready || off}
-						aria-busy={pending}
+						aria-busy={chipBusy}
 						title={chipTip(stem.id, stem.label)}
-						aria-label={`${stem.label} stem mute deck ${deck.deck_id}; Shift+click solo`}
+						aria-label={chipAriaLabel(stem.id, stem.label)}
 						data-testid={`stem-${stem.id}-${testIdScope}-${deck.deck_id}`}
 						data-unavailable={off}
 						aria-pressed={ctrl.muted}
@@ -188,7 +248,7 @@ export default function StemRow({
 						type="button"
 						className={cls('quick', quickActive === q.mode && 'active')}
 						disabled={!ready}
-						aria-busy={pending}
+						aria-busy={chipBusy}
 						aria-pressed={quickActive === q.mode}
 						data-active={quickActive === q.mode}
 						data-testid={`stem-quick-${q.mode}-${testIdScope}-${deck.deck_id}`}
@@ -200,6 +260,17 @@ export default function StemRow({
 						{q.label}
 					</button>
 				))}
+			<button
+				type="button"
+				className={cls('reset-cfg', stemsResetOn && 'armed')}
+				data-track-load-reset-open=""
+				data-testid={`track-load-reset-${testIdScope}-${deck.deck_id}`}
+				aria-label={`Reset level, stems, EQ when a new track loads, deck ${deck.deck_id}`}
+				title="Reset level, stems, EQ, trim, or filter when a new track loads. Open DJ resets; your controller does not."
+				onClick={openResetConfig}
+			>
+				RST
+			</button>
 			{onLoad !== undefined && view.label !== '' && (view.action !== null ? (
 					<button
 						className={cls('status', 'action', view.name === 'error' && 'failed')}

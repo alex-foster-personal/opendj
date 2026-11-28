@@ -177,7 +177,7 @@ test('bubbles false renders no bubble elements', () => {
 	assert.doesNotMatch(html, /data-oj-glass-bubble/);
 	html = ssr.render(ssr.OjGlass, { props: { state: 'idle', bubbles: true } }).body;
 	const count = (html.match(/data-oj-glass-bubble/g) ?? []).length;
-	assert.equal(count, 3);
+	assert.equal(count, 8, 'Pulp Pixel pours eight bubbles (OJ-16466)');
 	html = ssr.render(ssr.OjGlass, {
 		props: {
 			state: 'idle',
@@ -222,5 +222,40 @@ test('contrast: eyes and outline use currentColor on var(--fg) against each them
 	assert.equal(fgMatches.length, bgMatches.length);
 	for (let i = 0; i < fgMatches.length; i++) {
 		assert.ok(contrastRatio(fgMatches[i], bgMatches[i]) >= 3);
+	}
+});
+
+test('OJ-15592: if the rest smile is hidden while idle then OJ reads as a box with dots', () => {
+	const graphic = readFileSync(
+		`${FRONTEND_ROOT}/src/lib/components/assistant/OjGlassGraphic.svelte`,
+		'utf8'
+	);
+	const result = compile(graphic, { filename: 'OjGlassGraphic.svelte', generate: 'server' });
+	const css = result.css?.code ?? '';
+	// The only rules that hide the rest smile are the smile state and the smile gesture's swap.
+	const hiding = [...css.matchAll(/([^{}]+)\{[^}]*opacity:\s*0;[^}]*\}/g)]
+		.map((m) => m[1].trim())
+		.filter((sel) => /\.mouth/.test(sel));
+	for (const sel of hiding) assert.match(sel, /\.smile/, `rest smile hidden by ${sel}`);
+	const html = ssr.render(ssr.OjGlass, { props: { state: 'idle', size: 60 } }).body;
+	assert.match(html, /class="mouth[^"]*"/);
+	assert.match(html, /class="grin[^"]*"/);
+	assert.match(html, /height="60"/);
+});
+
+test('OJ-15592: if the glass art does not fill most of its box then the face is too small at icon size', async () => {
+	const { OJ_GLASS_VARIANTS } = await loadTypeScriptModule(
+		'src/lib/components/assistant/oj-glass-variants.ts'
+	);
+	for (const [key, v] of Object.entries(OJ_GLASS_VARIANTS)) {
+		const [, , w, h] = v.box;
+		const pts = [...v.outline.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)];
+		const xs = pts.map((m) => Number(m[1]));
+		const ys = pts.map((m) => Number(m[2]));
+		assert.ok(
+			(Math.max(...ys) - Math.min(...ys)) / h >= 0.85,
+			`${key}: glass height fills the box`
+		);
+		assert.ok((Math.max(...xs) - Math.min(...xs)) / w >= 0.7, `${key}: glass width fills the box`);
 	}
 });

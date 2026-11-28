@@ -38,16 +38,22 @@ export function deck(value: unknown): string {
 	return typeof value === 'number' ? `deck ${value}` : 'a deck';
 }
 
-/** `track <id>`, or `a track`. */
-export function track(value: unknown): string {
-	return typeof value === 'string' && value ? `track ${clip(value)}` : 'a track';
+/**
+ * A track or playlist id the engine resolved to a plain name (OJ visual F1). toolLabel swaps
+ * each id argument for one of these before a sentence is built, so a card names the track.
+ */
+export class Named {
+	constructor(readonly name: string | null) {}
 }
 
-/** `playlist <id>`, or `a playlist`. */
+/** The track's title and artist, or `a track`: never its raw id (OJ visual F1). */
+export function track(value: unknown): string {
+	return value instanceof Named && value.name ? clip(value.name) : 'a track';
+}
+
+/** `playlist "Warm up"`, or `a playlist`: never its raw id (OJ visual F1). */
 export function playlist(value: unknown): string {
-	return typeof value === 'string' || typeof value === 'number'
-		? `playlist ${valueText(value)}`
-		: 'a playlist';
+	return value instanceof Named && value.name ? `playlist "${clip(value.name)}"` : 'a playlist';
 }
 
 function counted(value: unknown, many: string, describeOne: (id: unknown) => string): string {
@@ -125,6 +131,14 @@ function recordingSource(a: ToolArgs): string {
 //----- the table
 
 /** One sentence per typed tool, from its call arguments. */
+/** Where a Set notes call writes, in the pad's own words. */
+function setNotesScope(scope: unknown): string {
+	if (typeof scope !== 'string' || scope === 'scratch') return 'scratch pad';
+	if (scope.startsWith('playlist_set:')) return `for set ${scope.slice('playlist_set:'.length)}`;
+	if (scope.startsWith('playlist:')) return `for ${playlist(scope.slice('playlist:'.length))}`;
+	return `for ${scope}`;
+}
+
 export const TYPED_TOOL_LABEL: Record<string, (a: ToolArgs) => string> = {
 	// search.py
 	library_search: (a) => `Looking up ${quoted(a.q, 'tracks')} in the library${searchFilters(a)}`,
@@ -174,6 +188,10 @@ export const TYPED_TOOL_LABEL: Record<string, (a: ToolArgs) => string> = {
 				: count(a.parts, 'parts');
 		return `Save set ${quoted(a.name, 'with no name yet')} on ${playlist(a.playlist_id)}${from}`;
 	},
+	set_play: (a) =>
+		`Play ${called('set', a.set_id)} on ${playlist(a.playlist_id)} with Auto DJ${typeof a.deck === 'number' ? `, starting on deck ${a.deck}` : ''}`,
+	set_build: (a) =>
+		`Build set ${quoted(a.name, 'with no name yet')} on ${playlist(a.playlist_id)}${typeof a.minutes === 'number' ? `, ${a.minutes} minutes` : ''}`,
 	set_update_parts: (a) =>
 		`Replace the parts of ${called('set', a.set_id)} on ${playlist(a.playlist_id)}${count(a.parts, 'parts')}`,
 	set_target: (a) =>
@@ -184,6 +202,10 @@ export const TYPED_TOOL_LABEL: Record<string, (a: ToolArgs) => string> = {
 		a.skipped === false
 			? `Bring ${track(a.stable_id)} back into the set on ${playlist(a.playlist_id)}`
 			: `Skip ${track(a.stable_id)} in the set on ${playlist(a.playlist_id)}`,
+	// set_notes.py
+	set_notes_read: (a) => `Reading the Set notes ${setNotesScope(a.scope)}`,
+	set_notes_write: (a) =>
+		`${a.append === true ? 'Add to' : 'Write'} the Set notes ${setNotesScope(a.scope)}`,
 	// transitions.py
 	transition_plan: (a) => `Plan a transition${between(a)}${intent(a)}`,
 	transition_start: () => 'Start the planned transition',

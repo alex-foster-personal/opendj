@@ -1,4 +1,4 @@
-"""GRIDFIT-01: judge a beatgrid against its own audio ((private path)).
+"""GRIDFIT-01: judge a beatgrid against its own audio (private-path-redacted).
 
 Real music cannot be committed, so every case is a synthetic track with a known
 tempo: a kick (decaying 55 Hz thump plus a short click) on every beat, a closed
@@ -9,7 +9,7 @@ so a rule that confuses it with a kick must fail here too.
 Regression lines:
 - if a grid at the audio's tempo is not `fit` then every good track nags
 - if a 127.00 grid on 128 BPM audio is not `wrong_bpm` with ~128.0 then the
-  Don't Stop case ships again
+  measured 127.00-vs-128.0 case ships again
 - if a half-tempo grid is `wrong_bpm` then octave grids are misreported
 - if a grid moved 50 ms is not `shifted` (and an unmoved one is) then the
   shift verdict is noise
@@ -70,7 +70,9 @@ def _grid(bpm: float, seconds: float = 90.0, *, first: float = 0.5, marker_bpm: 
     ]
 
 
-def _track_regions(segments: list[tuple[float, int]], *, kicks: bool = True, seed: int = 1, first: float = 0.5) -> np.ndarray:
+def _track_regions(
+    segments: list[tuple[float, int]], *, kicks: bool = True, seed: int = 1, first: float = 0.5
+) -> np.ndarray:
     """PCM with consecutive (bpm, n_beats) regions. Same kick / hat / bass as `_track`."""
     rng = np.random.default_rng(seed)
     beat_times: list[tuple[float, float]] = []
@@ -244,3 +246,23 @@ def test_exact_spread_tolerance_boundary_still_judges():
     fit = judge_grid_against_audio(_track(125.0), SR, grid)
     assert fit.grid_bpm_spread == 0.1
     assert fit.verdict == "fit", fit
+
+
+@pytest.mark.requirement("GRIDFIT-16689")
+@pytest.mark.parametrize("spread, verdict", [(0.10, "wrong_bpm"), (0.11, "no_verdict")])
+def test_spread_boundary_gates_an_otherwise_wrong_tempo(spread, verdict):
+    """[if] marker spread exceeds 0.1 BPM [then] abstain from wrong_bpm, [else stop]."""
+    grid = _grid_regions([(127.0, 93), (127.0 + spread, 93)])
+    fit = judge_grid_against_audio(_track(128.0), SR, grid)
+
+    assert fit.grid_bpm_spread == pytest.approx(spread)
+    assert fit.audio_bpm == pytest.approx(128.0, abs=0.02)
+    assert abs(fit.audio_bpm - fit.grid_bpm) >= THRESHOLDS.min_bpm_error
+    assert fit.fold_sharpness_audio >= THRESHOLDS.min_fold_gain * fit.fold_sharpness_grid
+    assert fit.verdict == verdict, fit
+    if verdict == "no_verdict":
+        assert fit.reason is not None
+        assert "variable tempo grid" in fit.reason
+        assert fit.verdict not in DECK_WARNING_VERDICTS
+    else:
+        assert fit.reason is None

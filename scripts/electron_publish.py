@@ -1,13 +1,13 @@
 """Publish a built Electron release to the public updater host, then prove the public feeds serve it.
 
-Spec: ``(private path)`` "Delivery plan" step 5 (parity
+Spec: ``private-path-redacted`` "Delivery plan" step 5 (parity
 matrix rows 60 and 62). Input is the ``--out`` directory of a finished
 ``scripts/electron_release.py`` run; this never builds or signs.
 
 One run uploads the six assets that build wrote (``OpenDJ-<v>-arm64.dmg``,
 ``OpenDJ-<v>-arm64-mac.zip``, ``latest-mac.yml``, ``OpenDJ-<v>-aarch64.app.tar.gz``
 and its ``.sig``, ``latest.json``) to ONE new release ``app-v<v>`` on
-``alex-foster-personal/issue-assets``, the host ``scripts/release.sh`` publishes
+``maintainer/issue-assets``, the host ``scripts/release.sh`` publishes
 Tauri builds to. It then downloads ``releases/latest/download/latest-mac.yml``
 and ``latest.json`` with no credentials and requires them to be byte-identical
 to the local files, and downloads the zip and the bridge archive they name and

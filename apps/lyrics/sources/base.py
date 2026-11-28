@@ -1,6 +1,6 @@
 """Provider framework for lyric sourcing: check availability, fetch text.
 
-One tool, many providers ((private path) verdict). Each provider
+One tool, many providers (private-path-redacted verdict). Each provider
 declares a tier: 'free' (no key, no hard quota), 'keyed' (free key, hard daily
 quota), 'paid' (commercial license). The CLI filters by tier so free sweeps
 and budgeted keyed drips share one codebase instead of diverging scripts.

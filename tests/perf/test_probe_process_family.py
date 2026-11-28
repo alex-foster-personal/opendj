@@ -238,7 +238,7 @@ def test_a_second_unrelated_webkit_cluster_in_window_is_refused() -> None:
 
 def test_two_webcontents_inside_the_cluster_window_are_kept_not_refused() -> None:
     """Fresh evidence against an earlier fix here: the locked production
-    capture at (private path) ("probe-samples.jsonl") shows
+    capture at private-path-redacted ("probe-samples.jsonl") shows
     one real Open DJ family legitimately holding two `webkit-webcontent` PIDs
     at once, both inside the 3s cluster window. A prior guard treated a second
     in-window WebContent as proof of an unrelated app -- "one WKWebView" does

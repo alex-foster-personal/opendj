@@ -6,7 +6,7 @@
  *
  * Regression lines:
  * - if the assistant is configured and the OJ button is clicked and the deck area's boxes move then broken
- * - if the assistant is unconfigured and an OJ button renders then broken
+ * - if the assistant is unconfigured and OJ cannot open for keyless commands then broken
  * - if a deck is playing and the sidebar opens with an animation then broken
  * - if a second click or Esc in the empty composer leaves the sidebar open then broken
  * - if an agent's oj_toggle does not open the same sidebar a click does then broken
@@ -46,11 +46,12 @@ async function deckBoxes(page: Page) {
 	return Promise.all(DECK_PROBES.map((sel) => page.locator(sel).first().boundingBox()));
 }
 
-test('AISIDE-11839: unconfigured assistant shows no OJ button', async ({ page }) => {
+test('AISIDE-11839: unconfigured assistant retains OJ for keyless commands', async ({ page }) => {
 	await stubAssistant(page, false);
 	await gotoPerformance(page);
-	await page.waitForTimeout(1_000);
-	await expect(page.locator(BUTTON)).toHaveCount(0);
+	await expect(page.locator(BUTTON)).toBeVisible();
+	await page.locator(BUTTON).click();
+	await expect(page.locator(DOCK)).toBeVisible();
 });
 
 test('AISIDE-11839: the OJ button toggles the sidebar over the decks without reflow', async ({

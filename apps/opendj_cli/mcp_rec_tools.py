@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -68,6 +68,29 @@ def register_rec_tools(
     def rec_status() -> dict[str, Any]:
         """Return the live recorder status."""
         return _request("GET", "/api/sets/recorder")
+
+    @server.tool(annotations=_READ_ONLY)
+    def rec_quality_get() -> dict[str, Any]:
+        """Return the recording quality and every choice with its predicted bytes per hour."""
+        return _request("GET", "/api/sets/recorder/quality")
+
+    @server.tool(annotations=_MUTATING)
+    def rec_quality_set(quality: str) -> dict[str, Any]:
+        """Set the recording quality the next recording uses (aac192, aac320, flac or wav)."""
+        return _request("PUT", "/api/sets/recorder/quality", {"quality": quality})
+
+    @server.tool(annotations=_MUTATING)
+    def rec_auto_start(enabled: bool | None = None) -> dict[str, Any]:
+        """Read (no argument) or switch REC on the first deck play (SETREC-15677)."""
+        if enabled is None:
+            return _request("GET", "/api/sets/recorder/auto-start")
+        return _request("PUT", "/api/sets/recorder/auto-start", {"enabled": enabled})
+
+    @server.tool(annotations=_MUTATING)
+    def rec_answer_continue(answer: Literal["continue", "stop"]) -> dict[str, Any]:
+        """Answer "Continue recording from where you were?" after a restart closed a recording
+        (SETREC-15677): continue appends to the same set and marks the gap, stop leaves it closed."""
+        return _request("POST", "/api/sets/recorder/continue", {"answer": answer})
 
     @server.tool(annotations=_MUTATING)
     def rec_stop() -> dict[str, Any]:

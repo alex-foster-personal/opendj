@@ -2,7 +2,7 @@
 	/**
 	 * /admin - operator panel. Two data sections on the KPI tab: the demucs
 	 * farm KPI ledger (the durable home for what used to be the standalone
-	 * (private path)), and the code-quality ratchet the merge
+	 * scripts/bench/kpi_chart.html), and the code-quality ratchet the merge
 	 * gate already enforces on every commit. Both are read-only views of a
 	 * file the repo already maintains for its own reasons; this page is just
 	 * where a human (or a hiring lead evaluating the engineering practice)
@@ -266,8 +266,19 @@
 
 {#if tab === 'kpi'}
 <div id="admin-panel-kpi" role="tabpanel" aria-labelledby="admin-tab-kpi">
+<header class="admin-page-head">
+	<div>
+		<h2>Performance</h2>
+		<p class="admin-lede">How fast Open DJ loads, plays and analyses tracks, and how the stem farm is doing. Latest reading per measure.</p>
+	</div>
+</header>
+{@render perfTable()}
+{@render farmTable()}
+<details class="admin-tech">
+	<summary>Technical detail</summary>
 {@render farmPanel()}
 {@render perfPanel()}
+</details>
 <EntitlementsInspector />
 
 <!-- PREFLIGHT-01 (#771): read-only, always-live-polling reference. Same
@@ -331,7 +342,7 @@
 
 			{error}
 
-			The daemon serves this ledger from (private path). Check that the API is up on
+			The daemon serves this ledger from private-path-redacted. Check that the API is up on
 			:8585 and that the file parses.
 		</div>
 	{:else if !ledger}
@@ -363,7 +374,7 @@
 
 			{perfError}
 
-			The daemon serves these cards from (private path) and (private path) via
+			The daemon serves these cards from private-path-redacted and private-path-redacted via
 			GET /api/v1/bench/perf-kpi.
 		</div>
 	{:else if !perf}
@@ -382,7 +393,7 @@
 			UNMEASURED.
 		</p>
 		{#if perf.undeclared.length > 0}
-			<p class="warn" title="Declare these in (private path) with a label, direction and title.">
+			<p class="warn" title="Declare these in private-path-redacted with a label, direction and title.">
 				UNDECLARED: {perf.undeclared.join(', ')} - recorded in the ledger but not shown, because no card
 				says which way is better.
 			</p>
@@ -405,7 +416,7 @@
 {/snippet}
 {#snippet perfTable()}
 {#if perfError}
-	<div class="fatal">LOAD FAILED {perfError} - GET /api/v1/bench/perf-kpi ((private path) + kpi-cards.json)</div>
+	<div class="fatal">LOAD FAILED {perfError} - GET /api/v1/bench/perf-kpi (private-path-redacted + kpi-cards.json)</div>
 {:else if !perf}
 	<p class="sub">Loading perf ledger...</p>
 {:else}
@@ -414,13 +425,13 @@
 		kpis={perf.kpis}
 		snapshots={perf.snapshots}
 		timeAxis
-		source={`Latency and RAM program KPIs since ${perf.sinceLabel}, from (private path) via GET /api/v1/bench/perf-kpi.${perf.undeclared.length > 0 ? ` Undeclared, not shown: ${perf.undeclared.join(', ')}.` : ''}`}
+		source={`Latency and RAM program KPIs since ${perf.sinceLabel}, from private-path-redacted via GET /api/v1/bench/perf-kpi.${perf.undeclared.length > 0 ? ` Undeclared, not shown: ${perf.undeclared.join(', ')}.` : ''}`}
 	/>
 {/if}
 {/snippet}
 {#snippet farmTable()}
 {#if error}
-	<div class="fatal">LOAD FAILED {error} - GET /api/v1/bench/kpi ((private path))</div>
+	<div class="fatal">LOAD FAILED {error} - GET /api/v1/bench/kpi (private-path-redacted)</div>
 {:else if !ledger}
 	<p class="sub">Loading ledger...</p>
 {:else}
@@ -429,7 +440,7 @@
 		kpis={ledger.kpis}
 		snapshots={ledger.snapshots}
 		banner
-		source="Demucs farm KPIs per run, from (private path) via GET /api/v1/bench/kpi. A typed badge is hand-entered; config is a ceiling, not a measurement."
+		source="Demucs farm KPIs per run, from private-path-redacted via GET /api/v1/bench/kpi. A typed badge is hand-entered; config is a ceiling, not a measurement."
 	/>
 {/if}
 {/snippet}

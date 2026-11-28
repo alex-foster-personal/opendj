@@ -25,6 +25,79 @@ _REFERENCE_PHRASES = [
     {"start_s": 16.0, "end_s": 32.0, "kind": 4, "mood": 2},
 ]
 
+_PHRASE_ONLY = {
+    "rb_bpm_x100": None,
+    "own_bpm": None,
+    "rb_key_scale_name": None,
+    "own_key_camelot": None,
+    "own_key_openkey": None,
+    "rb_pssi": True,
+}
+
+
+def _phrase_payload_row(
+    stable_id: str, rb_phrases: list[dict[str, object]], own_phrases: list[dict[str, object]]
+) -> dict:
+    return track(stable_id, rb_phrases=rb_phrases, own_phrases=own_phrases, **_PHRASE_ONLY)
+
+
+def _phrase_lane_bands(data: dict) -> tuple[float | None, float | None, float | None]:
+    figure = score_payload(data).figure("phrase")
+    return figure.boundary_f_0_5, figure.boundary_f_3_0, figure.label_acc
+
+
+def test_identical_classified_phrases_yield_equal_per_track_scores() -> None:
+    """[if] two tracks carry the same rb/own phrase lists [then] band means match one track, [else stop]."""
+    exact = _phrase_payload_row("phrase-one", _REFERENCE_PHRASES, _REFERENCE_PHRASES)
+    twin_a = _phrase_payload_row("phrase-a", _REFERENCE_PHRASES, _REFERENCE_PHRASES)
+    twin_b = _phrase_payload_row("phrase-b", _REFERENCE_PHRASES, _REFERENCE_PHRASES)
+    one_row = score_payload(payload([exact])).figure("phrase")
+    two_rows = score_payload(payload([twin_a, twin_b])).figure("phrase")
+    assert two_rows.scored_n == 2 and one_row.scored_n == 1
+    assert (two_rows.boundary_f_0_5, two_rows.boundary_f_3_0, two_rows.label_acc) == (
+        one_row.boundary_f_0_5,
+        one_row.boundary_f_3_0,
+        one_row.label_acc,
+    )
+    exact_bands = _phrase_lane_bands(payload([exact]))
+    shifted_own = [
+        {"start_s": 0.4, "end_s": 16.4, "kind": 2, "mood": 2},
+        {"start_s": 16.4, "end_s": 32.4, "kind": 4, "mood": 2},
+    ]
+    worsened_bands = _phrase_lane_bands(payload([_phrase_payload_row("phrase-worse", _REFERENCE_PHRASES, shifted_own)]))
+    assert exact_bands[0] is not None and worsened_bands[0] is not None
+    assert exact_bands[0] >= worsened_bands[0]
+
+
+def test_unknown_phrase_data_never_improves_per_track_scores() -> None:
+    """[if] a recognized kind becomes unknown [then] band scores do not rise, [else stop]."""
+    baseline = _phrase_lane_bands(
+        payload([_phrase_payload_row("phrase-exact", _REFERENCE_PHRASES, _REFERENCE_PHRASES)])
+    )
+    corrupted_own = [
+        {"start_s": 0.0, "end_s": 16.0, "kind": 99, "mood": 2},
+        {"start_s": 16.0, "end_s": 32.0, "kind": 88, "mood": 2},
+    ]
+    worsened = _phrase_lane_bands(payload([_phrase_payload_row("phrase-unknown", _REFERENCE_PHRASES, corrupted_own)]))
+    for better, worse in zip(baseline, worsened, strict=True):
+        assert better is not None and worse is not None
+        assert worse <= better
+
+
+def test_empty_phrase_lists_emit_explicit_finite_band_scores() -> None:
+    """[if] a phrase side is empty [then] boundary F and kind acc are finite floats, [else stop]."""
+    both_empty = score_payload(payload([_phrase_payload_row("phrase-both-empty", [], [])])).figure("phrase")
+    one_empty = score_payload(payload([_phrase_payload_row("phrase-own-empty", _REFERENCE_PHRASES, [])])).figure(
+        "phrase"
+    )
+    for figure in (both_empty, one_empty):
+        for value in (figure.boundary_f_0_5, figure.boundary_f_3_0, figure.label_acc):
+            assert isinstance(value, float)
+            assert value == value
+            assert abs(value) != float("inf")
+    assert (both_empty.boundary_f_0_5, both_empty.boundary_f_3_0, both_empty.label_acc) == (1.0, 1.0, 0.0)
+    assert (one_empty.boundary_f_0_5, one_empty.boundary_f_3_0, one_empty.label_acc) == (0.0, 0.0, 0.0)
+
 
 def test_exact_phrase_sequence_is_agreement() -> None:
     """[if] own phrases match rekordbox PSSI at the 0.001 s storage grain

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 47637,
+  "measured_with_pr": 48103,
+  "sha": "46fdfb6056",
+  "date": "Wed 18 Nov 2026",
+  "reason": "branch af--oj2-set-play grows the ai-sidebar surface; measured +466 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

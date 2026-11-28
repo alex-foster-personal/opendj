@@ -14,6 +14,8 @@
 	import {
 		DedupConflictError,
 		applyDedupMerge,
+		dedupArtworkRequestable,
+		dedupRationaleLabel,
 		dedupArtworkUrl,
 		fetchDedupClusters,
 		fetchDedupScan,
@@ -279,7 +281,7 @@
 							<span class="badge flagged">needs manual review</span>
 						{/if}
 						{#if cluster.rationale}
-							<span class="rationale">proposal rationale: {cluster.rationale}</span>
+							<span class="rationale" title={`Engine rationale: ${cluster.rationale}`}>{dedupRationaleLabel(cluster.rationale)}</span>
 						{/if}
 						{#if cluster.decision}
 							<span class="badge decided">
@@ -302,7 +304,7 @@
 								checked={selectedSurvivor[cluster.cluster_key] === member.stable_id}
 								onchange={() => selectSurvivor(cluster.cluster_key, member.stable_id)}
 								/>
-								{#if coverVisible(member.stable_id)}
+								{#if dedupArtworkRequestable(member) && coverVisible(member.stable_id)}
 									<img
 										class="artwork"
 										src={coverSrc(dedupArtworkUrl(member.stable_id), member.stable_id)}
@@ -420,7 +422,7 @@
 	.pending-apply-banner {
 		background: color-mix(in srgb, var(--accent) 12%, transparent);
 		border: 1px solid var(--border);
-		border-radius: 6px;
+		border-radius: 2px;
 		padding: 0.6rem 0.85rem;
 		font-size: 0.82rem;
 		color: var(--fg);
@@ -448,7 +450,7 @@
 		color: var(--on-danger);
 		font-weight: 600;
 		padding: 0.6rem 1rem;
-		border-radius: 6px;
+		border-radius: 2px;
 		margin-bottom: 1rem;
 	}
 	.stale-note {
@@ -461,7 +463,7 @@
 	}
 	.cluster-card {
 		border: 1px solid var(--border);
-		border-radius: 8px;
+		border-radius: 2px;
 		padding: 0.85rem 1rem;
 		margin-bottom: 1rem;
 	}
@@ -502,7 +504,7 @@
 		display: flex;
 		gap: 0.5rem;
 		border: 1px solid var(--border);
-		border-radius: 6px;
+		border-radius: 2px;
 		padding: 0.5rem;
 		cursor: pointer;
 	}

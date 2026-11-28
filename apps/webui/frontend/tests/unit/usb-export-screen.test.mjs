@@ -7,8 +7,8 @@
  * tests/e2e/usb-export-screen.spec.ts drives the screen in Library mode
  * (the refused-discovery state and a real 503 eject on a host without
  * discovery; a stick's menu and Check plan on a Mac with a stick), and the
- * routes themselves are covered by (private path) and
- * (private path).
+ * routes themselves are covered by private-path-redacted and
+ * private-path-redacted.
  *
  * Regression one-liners:
  *   - if a bad track id is dropped instead of named then broken
@@ -23,6 +23,8 @@
  *   - if the desktop shell's quit (window close, Cmd-Q) is not refused while an operation runs then broken
  *   - if a write that failed with no answer leaves its plan writable again then broken
  *   - if a write the daemon refused (4xx) throws away a plan that is still good then broken
+ *   - if a tracker load leaves its 60 s USB-detect toast armed, the file idles a minute past its last test then broken
+ *   - if a case re-bundles its module instead of re-importing the one bundle then the file runs into the per-file timeout under load then broken
  *
  * The in-flight tests hold a REAL request open: planUsbExport really calls
  * fetch on the unroutable API_BASE, and nothing is replaced. The assertions
@@ -33,17 +35,74 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { before, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 
-import { loadTypeScriptModule } from './load-typescript.mjs';
+import { loadTypeScriptModule, prepareTypeScriptModule } from './load-typescript.mjs';
 
 const API_BASE = 'https://usb-export.example.test';
 
 let mod;
 
+/**
+ * One local daemon double for the whole file. Each case installs its own
+ * `route` and restores `notServed` when done, and the two store bundles are
+ * built once: every `freshStore()` and `freshStoreAndTracker()` call still
+ * evaluates a NEW module instance. Each instance reads its API base at load
+ * from a global, under its own path prefix, so a late request from an earlier
+ * case's instance (a rescan it started) is refused rather than answered by
+ * the route of the case running now.
+ */
+const notServed = (req, res) => {
+	res.writeHead(404, { 'content-type': 'application/json' });
+	res.end('{"detail":"not served by this double"}');
+};
+let route = notServed;
+let server;
+let freshStore;
+let freshStoreAndTracker;
+let instancePrefix = null;
+let instanceCount = 0;
+
+/** Wrap a bundle factory so each instance it makes gets the next path prefix. */
+function withOwnPrefix(daemonBase, factory) {
+	return () => {
+		instancePrefix = `/instance-${++instanceCount}`;
+		globalThis.__usbExportDaemonBase = `${daemonBase}${instancePrefix}`;
+		return factory();
+	};
+}
+
 before(async () => {
 	mod = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: API_BASE });
+	server = createServer((req, res) => {
+		let body = '';
+		req.on('data', (chunk) => (body += chunk));
+		req.on('end', () => {
+			if (instancePrefix === null || !req.url?.startsWith(`${instancePrefix}/`)) return notServed(req, res);
+			req.url = req.url.slice(instancePrefix.length);
+			route(req, res, body);
+		});
+	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const daemonBase = `http://127.0.0.1:${server.address().port}`;
+	const options = { define: { 'import.meta.env.VITE_API_BASE': 'globalThis.__usbExportDaemonBase' } };
+	freshStore = withOwnPrefix(daemonBase, await prepareTypeScriptModule('src/lib/rb/usb-export.svelte.ts', options));
+	freshStoreAndTracker = withOwnPrefix(daemonBase, await prepareTypeScriptModule('tests/unit/fixtures/usb-export-tracker-entry.ts', options));
 });
+
+after(async () => {
+	server.closeAllConnections();
+	await new Promise((resolve) => server.close(resolve));
+});
+
+/** Answer every request still held open, then hand the double back to `notServed`. */
+function releaseRoute(held) {
+	for (const res of held) {
+		res.writeHead(503, { 'content-type': 'application/json' });
+		res.end('{"detail":"released by the test"}');
+	}
+	route = notServed;
+}
 
 beforeEach(() => {
 	Object.assign(mod.usbExport, {
@@ -634,31 +693,27 @@ test('reopening the screen drops the last eject outcome; an open over a screen a
  * POST /api/v1/usb/eject with a synthesized eject answer (fixtures/usb-eject-ok.json,
  * or with `busy` the route's 409 refusal, fixtures/usb-eject-busy.json; both
  * hand-written, not captured from a run, and checked against the route's real response models by
- * (private path)) and holds GET /api/v1/usb/volumes open until
+ * private-path-redacted) and holds GET /api/v1/usb/volumes open until
  * released. The store under test, ejectUsbStick, runs its real code and makes
  * real requests (AGENTS.md "Test doubles and locked real fixtures": the daemon
  * is the dependency here, the store is the subject). The real route is covered
- * on a Mac with a stick by (private path) and
+ * on a Mac with a stick by private-path-redacted and
  * tests/e2e/usb-export-screen.spec.ts.
  */
 test('a write the daemon refused after writing keeps its code and sentence and retires the plan (Sol P1 4349117035)', async () => {
 	// The 409 envelope export_workflow raises when post-promotion cleanup is
 	// refused. The fixture is hand-written, not captured from a run;
-	// (private path) proves the apply route sends it.
+	// private-path-redacted proves the apply route sends it.
 	const refusal = readFileSync(new URL('./fixtures/usb-apply-rollback-refused.json', import.meta.url), 'utf8');
 	const seen = [];
-	const server = createServer((req, res) => {
-		req.resume();
-		req.on('end', () => {
-			seen.push(`${req.method} ${req.url}`);
-			const apply = req.method === 'POST' && req.url === '/api/v1/usb-export/apply';
-			res.writeHead(apply ? 409 : 404, { 'content-type': 'application/json' });
-			res.end(apply ? refusal : '{"detail":"not served by this double"}');
-		});
-	});
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	route = (req, res) => {
+		seen.push(`${req.method} ${req.url}`);
+		const apply = req.method === 'POST' && req.url === '/api/v1/usb-export/apply';
+		res.writeHead(apply ? 409 : 404, { 'content-type': 'application/json' });
+		res.end(apply ? refusal : '{"detail":"not served by this double"}');
+	};
 	try {
-		const store = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: `http://127.0.0.1:${server.address().port}` });
+		const store = await freshStore();
 		store.usbExport.open = true;
 		store.usbExport.plan = { plan_id: 'p-1', volume_label: 'GIG-A' };
 		store.usbExport.step = 'planned';
@@ -668,7 +723,7 @@ test('a write the daemon refused after writing keeps its code and sentence and r
 		assert.equal(store.usbExport.plan, null, 'the stick was written, so the plan cannot be written again');
 		assert.equal(store.usbExport.step, 'edit');
 	} finally {
-		await new Promise((resolve) => server.close(resolve));
+		route = notServed;
 	}
 });
 
@@ -704,18 +759,14 @@ async function writeThenRead(
 		'/api/v1/usb-export/apply': receiptAnswer,
 		'/api/v1/usb-export/readback': readbackAnswer
 	};
-	const server = createServer((req, res) => {
-		req.resume();
-		req.on('end', () => {
-			seen.push(req.url);
-			const answer = req.method === 'POST' ? answers[req.url] : undefined;
-			res.writeHead(answer ? 200 : 404, { 'content-type': 'application/json' });
-			res.end(answer ? JSON.stringify(answer) : '{"detail":"not served by this double"}');
-		});
-	});
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	route = (req, res) => {
+		seen.push(req.url);
+		const answer = req.method === 'POST' ? answers[req.url] : undefined;
+		res.writeHead(answer ? 200 : 404, { 'content-type': 'application/json' });
+		res.end(answer ? JSON.stringify(answer) : '{"detail":"not served by this double"}');
+	};
 	try {
-		const store = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: `http://127.0.0.1:${server.address().port}` });
+		const store = await freshStore();
 		store.usbExport.open = true;
 		store.usbExport.plan = { plan_id: 'p-1', volume_label: 'GIG-A', volume_uuid: UUID, output_relative_path: READBACK.output_relative_path };
 		store.usbExport.step = 'planned';
@@ -725,7 +776,7 @@ async function writeThenRead(
 		store.forgetVanishedTarget();
 		return { ...result, afterVanish: store.usbExport.problem?.code ?? null };
 	} finally {
-		await new Promise((resolve) => server.close(resolve));
+		route = notServed;
 	}
 }
 
@@ -818,32 +869,19 @@ async function ejectDaemon({ busy = false, answerOverride = undefined } = {}) {
 	const refusal = readFileSync(new URL('./fixtures/usb-eject-busy.json', import.meta.url), 'utf8');
 	const seen = [];
 	const held = [];
-	const server = createServer((req, res) => {
-		let body = '';
-		req.on('data', (chunk) => (body += chunk));
-		req.on('end', () => {
-			seen.push({ method: req.method, url: req.url, body });
-			if (req.method === 'POST' && req.url === '/api/v1/usb/eject') {
-				res.writeHead(busy ? 409 : 200, { 'content-type': 'application/json' });
-				res.end(busy ? refusal : answer);
-			} else if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes')) {
-				held.push(res);
-			} else {
-				res.writeHead(404, { 'content-type': 'application/json' });
-				res.end('{"detail":"not served by this double"}');
-			}
-		});
-	});
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const base = `http://127.0.0.1:${server.address().port}`;
-	const close = async () => {
-		for (const res of held) {
-			res.writeHead(503, { 'content-type': 'application/json' });
-			res.end('{"detail":"released by the test"}');
+	route = (req, res, body) => {
+		seen.push({ method: req.method, url: req.url, body });
+		if (req.method === 'POST' && req.url === '/api/v1/usb/eject') {
+			res.writeHead(busy ? 409 : 200, { 'content-type': 'application/json' });
+			res.end(busy ? refusal : answer);
+		} else if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes')) {
+			held.push(res);
+		} else {
+			notServed(req, res);
 		}
-		await new Promise((resolve) => server.close(resolve));
 	};
-	return { base, seen, held, close, answer: JSON.parse(answer) };
+	const close = async () => releaseRoute(held);
+	return { seen, held, close, answer: JSON.parse(answer) };
 }
 
 test('a 200 eject answer without a literal ejected: true never says the stick is safe to pull (Codex 4350837641)', async () => {
@@ -863,7 +901,7 @@ test('a 200 eject answer without a literal ejected: true never says the stick is
 	for (const [label, body] of Object.entries(answers)) {
 		const daemon = await ejectDaemon({ answerOverride: JSON.stringify(body) });
 		try {
-			const store = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: daemon.base });
+			const store = await freshStore();
 			const id = `vol:${UUID}`;
 			store.usbExport.open = true;
 			store.usbExport.targetPath = '/Volumes/GIG-A';
@@ -894,7 +932,7 @@ test('a 200 eject answer without a literal ejected: true never says the stick is
 test('a successful eject keeps the write warning and readback, sets the eject watch, and frees the slot before the rescan (Codex P2 4300993872, 4287034882)', async () => {
 	const daemon = await ejectDaemon();
 	try {
-		const store = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: daemon.base });
+		const store = await freshStore();
 		const id = `vol:${UUID}`;
 		store.usbExport.open = true;
 		store.usbExport.targetPath = '/Volumes/GIG-A';
@@ -945,7 +983,7 @@ test('a successful eject keeps the write warning and readback, sets the eject wa
 test('a refused eject keeps the target and names the problem (the opposite direction)', async () => {
 	const daemon = await ejectDaemon({ busy: true });
 	try {
-		const store = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: daemon.base });
+		const store = await freshStore();
 		store.usbExport.targetPath = '/Volumes/GIG-A';
 		store.usbExport.targetId = `vol:${UUID}`;
 		await store.ejectUsbStick('/Volumes/GIG-A', `vol:${UUID}`);
@@ -970,42 +1008,38 @@ async function racingEjectDaemon(listings) {
 	let ejectRes = null;
 	let ejectSeen;
 	const ejectArrived = new Promise((resolve) => (ejectSeen = resolve));
-	const server = createServer((req, res) => {
-		req.on('data', () => {});
-		req.on('end', () => {
-			if (req.method === 'POST' && req.url === '/api/v1/usb/eject') {
-				ejectRes = res;
-				ejectSeen();
-			} else if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes') && queue.length > 0) {
-				res.writeHead(200, { 'content-type': 'application/json' });
-				res.end(queue.shift());
-			} else if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes')) {
-				held.push(res);
-			} else {
-				res.writeHead(404, { 'content-type': 'application/json' });
-				res.end('{"detail":"not served by this double"}');
-			}
-		});
-	});
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	route = (req, res) => {
+		if (req.method === 'POST' && req.url === '/api/v1/usb/eject') {
+			ejectRes = res;
+			ejectSeen();
+		} else if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes') && queue.length > 0) {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(queue.shift());
+		} else if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes')) {
+			held.push(res);
+		} else {
+			notServed(req, res);
+		}
+	};
 	const release = () => {
 		ejectRes.writeHead(200, { 'content-type': 'application/json' });
 		ejectRes.end(answer);
 	};
-	const close = async () => {
-		for (const res of held) {
-			res.writeHead(503, { 'content-type': 'application/json' });
-			res.end('{"detail":"released by the test"}');
-		}
-		await new Promise((resolve) => server.close(resolve));
-	};
-	return { base: `http://127.0.0.1:${server.address().port}`, ejectArrived, release, close };
+	const close = async () => releaseRoute(held);
+	return { ejectArrived, release, close };
+}
+
+/** Dismiss every toast a fresh tracker instance raised: its USB-detect toast
+ * holds a 60 s timer that would otherwise keep the file alive past its last test. */
+function dismissRaisedToasts(both) {
+	for (const toast of [...(both?.toasts ?? [])]) both.dismissToast(toast.logId);
 }
 
 async function ejectRacedBy(secondListing) {
 	const daemon = await racingEjectDaemon(['usb-volumes-gig-a.json', secondListing]);
+	let both;
 	try {
-		const both = await loadTypeScriptModule('tests/unit/fixtures/usb-export-tracker-entry.ts', { viteApiBase: daemon.base });
+		both = await freshStoreAndTracker();
 		await both.refreshUsbVolumes();
 		assert.deepEqual(both.exportTargets(both.usbTracker.volumes, both.usbTracker).map((v) => v.id), [PICKED.id], 'the stick is listed before the eject');
 		const ejecting = both.ejectUsbStick(PICKED.mount_path, PICKED.id);
@@ -1016,6 +1050,7 @@ async function ejectRacedBy(secondListing) {
 		await ejecting;
 		return { notice: both.usbExport.ejectNotice, watch: both.usbExport.ejectWatch };
 	} finally {
+		dismissRaisedToasts(both);
 		await daemon.close();
 	}
 }
@@ -1033,33 +1068,30 @@ test('a replacement listed by a refresh that ran during the eject ends the notic
 /** A daemon double that answers GET /api/v1/usb/volumes with `bodies` in turn. */
 async function listingDaemon(bodies) {
 	const queue = [...bodies];
-	const server = createServer((req, res) => {
-		req.on('data', () => {});
-		req.on('end', () => {
-			if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes') && queue.length > 0) {
-				res.writeHead(200, { 'content-type': 'application/json' });
-				res.end(queue.shift());
-			} else {
-				res.writeHead(404, { 'content-type': 'application/json' });
-				res.end('{"detail":"not served by this double"}');
-			}
-		});
-	});
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+	route = (req, res) => {
+		if (req.method === 'GET' && req.url?.startsWith('/api/v1/usb/volumes') && queue.length > 0) {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(queue.shift());
+		} else {
+			notServed(req, res);
+		}
+	};
+	return { close: async () => releaseRoute([]) };
 }
 
 async function listedThen(second) {
 	const first = readFileSync(new URL('./fixtures/usb-volumes-gig-a.json', import.meta.url), 'utf8');
 	const daemon = await listingDaemon([first, second]);
+	let both;
 	try {
-		const both = await loadTypeScriptModule('tests/unit/fixtures/usb-export-tracker-entry.ts', { viteApiBase: daemon.base });
+		both = await freshStoreAndTracker();
 		await both.refreshUsbVolumes();
 		assert.equal(both.usbTracker.discovery, 'ok');
 		await both.refreshUsbVolumes();
 		const stick = both.usbTracker.volumes.find((v) => v.id === PICKED.id);
 		return { discovery: both.usbTracker.discovery, lastError: both.usbTracker.lastError, present: stick?.present ?? null };
 	} finally {
+		dismissRaisedToasts(both);
 		await daemon.close();
 	}
 }
@@ -1140,26 +1172,21 @@ test('a 200 listing whose row lacks or mistypes a field the daemon always sends 
 });
 
 async function planDaemon(plan) {
-	const server = createServer((req, res) => {
-		req.on('data', () => {});
-		req.on('end', () => {
-			if (req.method === 'POST' && req.url === '/api/v1/usb-export/plan') {
-				res.writeHead(200, { 'content-type': 'application/json' });
-				res.end(JSON.stringify(plan));
-			} else {
-				res.writeHead(404, { 'content-type': 'application/json' });
-				res.end('{"detail":"not served by this double"}');
-			}
-		});
-	});
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+	route = (req, res) => {
+		if (req.method === 'POST' && req.url === '/api/v1/usb-export/plan') {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify(plan));
+		} else {
+			notServed(req, res);
+		}
+	};
+	return { close: async () => releaseRoute([]) };
 }
 
 async function planAnswered(plan) {
 	const daemon = await planDaemon(plan);
 	try {
-		const store = await loadTypeScriptModule('src/lib/rb/usb-export.svelte.ts', { viteApiBase: daemon.base });
+		const store = await freshStore();
 		Object.assign(store.usbExport, {
 			open: true,
 			targetPath: PICKED.mount_path,
@@ -1177,7 +1204,7 @@ async function planAnswered(plan) {
 
 test('a plan answer whose playlist omits track_ids is refused, not shown as empty and armed for Write (Sol P1 4349545535)', async () => {
 	// Synthesized, not captured from a run (`plan-1` is no SHA-256 plan id and the
-	// template path is invented); (private path) pins only
+	// template path is invented); private-path-redacted pins only
 	// that PlanModel round-trips it unchanged (Codex 4350837649).
 	const synthesized = JSON.parse(readFileSync(new URL('./fixtures/usb-plan-gig-a.json', import.meta.url), 'utf8'));
 	const { track_ids: _dropped, ...noIds } = synthesized.playlists[0];
@@ -1213,7 +1240,7 @@ test('a plan answer for the picked UUID at another mount is refused, not armed f
 
 test('the plan envelope check refuses any field PlanModel requires, missing or mistyped (Codex 4349817101)', () => {
 	// Synthesized, not captured from a run (`plan-1` is no SHA-256 plan id and the
-	// template path is invented); (private path) pins only
+	// template path is invented); private-path-redacted pins only
 	// that PlanModel round-trips it unchanged (Codex 4350837649).
 	const synthesized = JSON.parse(readFileSync(new URL('./fixtures/usb-plan-gig-a.json', import.meta.url), 'utf8'));
 	// Control: the model-shaped answer passes, so every refusal below is the field's.

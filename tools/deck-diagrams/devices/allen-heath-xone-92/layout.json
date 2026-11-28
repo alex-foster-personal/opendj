@@ -1,0 +1,96 @@
+{
+  "device": "Xone:92",
+  "vendor": "Allen & Heath",
+  "plate": {
+    "image": "source/plate-top.png",
+    "width": 949,
+    "height": 1061
+  },
+  "layers": [
+    "base"
+  ],
+  "out_of_scope": [
+    "Analog channel gain, EQ and channel faders, cue and filter switches, aux sends, master/booth/headphone controls, filter resonance and other LFO controls.",
+    "Meters, indicators, rear connectors and undocumented MIDI receive or LED feedback behavior.",
+    "FILTER 2 Tap Tempo MIDI clock and START/STOP MIDI start/stop-rewind transport messages; the layout schema supports note and CC identities only.",
+    "The conditional VR4 Tempo/Data configuration is represented by the tempo_data CC94 target; the factory Tempo adjustment behavior has no CC address in the manual."
+  ],
+  "controls": [
+    {
+      "id": "xone92-filter_1_freq",
+      "fig": "filter_1_freq",
+      "label": "FILTER 1 FREQ",
+      "kind": "knob",
+      "x": 21.9,
+      "y": 84.0,
+      "w": 5.3,
+      "h": 4.7,
+      "layer": "base",
+      "section": "filter_1",
+      "midi": {
+        "name": "filter_1_freq",
+        "type": "cc",
+        "ch": 16,
+        "code": 12
+      },
+      "notes": "Xone:92 User Guide Issue 4 p29: VCF 1 FREQ, CC12, values 0-127."
+    },
+    {
+      "id": "xone92-filter_2_freq",
+      "fig": "filter_2_freq",
+      "label": "FILTER 2 FREQ",
+      "kind": "knob",
+      "x": 76.1,
+      "y": 84.0,
+      "w": 5.3,
+      "h": 4.7,
+      "layer": "base",
+      "section": "filter_2",
+      "midi": {
+        "name": "filter_2_freq",
+        "type": "cc",
+        "ch": 16,
+        "code": 13
+      },
+      "notes": "Xone:92 User Guide Issue 4 p29: VCF 2 FREQ, CC13, values 0-127."
+    },
+    {
+      "id": "xone92-crossfader",
+      "fig": "crossfader",
+      "label": "CROSSFADER",
+      "kind": "fader",
+      "x": 35.1,
+      "y": 91.8,
+      "w": 29.8,
+      "h": 6.1,
+      "layer": "base",
+      "section": "crossfader",
+      "midi": {
+        "name": "crossfader",
+        "type": "cc",
+        "ch": 16,
+        "code": 92
+      },
+      "notes": "Xone:92 User Guide Issue 4 p29: crossfader movement, CC92, left 0 and right 127."
+    },
+    {
+      "id": "xone92-tempo_data",
+      "fig": "tempo_data",
+      "label": "TEMPO ADJ / DATA",
+      "kind": "knob",
+      "x": 76.4,
+      "y": 4.8,
+      "w": 4.4,
+      "h": 4.2,
+      "layer": "base",
+      "section": "midi",
+      "midi": {
+        "name": "tempo_data",
+        "type": "cc",
+        "ch": 16,
+        "code": 94
+      },
+      "notes": "Xone:92 User Guide Issue 4 pp29, 38: CC94 only when internal VR4 is moved from T (Tempo) to D (Data); no vendor value range is specified."
+    }
+  ]
+}

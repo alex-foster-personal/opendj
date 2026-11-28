@@ -25,7 +25,7 @@
  * and a resonant filter adds gain at its cutoff, and a summed prediction would
  * report a flat line while the real output climbed into the red.
  *
- * Background: (private path)
+ * Background: private-path-redacted
  */
 
 import {
@@ -357,7 +357,7 @@ export function createMasterMeterSource(gain: AudioNode): MeterTapSource {
  * NOT a speaker-damage reading: everything downstream of the master bus (OS
  * volume, the audio interface, the amplifier, its limiter) is invisible from
  * here, and a deck on external USB routing bypasses the master bus entirely.
- * See (private path).
+ * See private-path-redacted.
  */
 export function masterMeterReading(nowMs: number): MeterReading {
 	if (_metersUnavailable) return UNAVAILABLE_METER_READING;

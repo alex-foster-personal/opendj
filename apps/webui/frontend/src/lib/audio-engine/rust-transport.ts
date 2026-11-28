@@ -44,11 +44,12 @@ import { phaseLockDecision, phaseLockFeedForwardBase, phaseLockShouldSend } from
 import { beatSyncReenableAction, createSyncDriftMonitor, gridBarPhaseTrusted, isSyncDrifting, measureSyncDrift, SYNC_DRIFT_CHECK_INTERVAL_MS, SYNC_DRIFT_TAG, SYNC_RESNAP_TAG, syncDriftFields, type SyncDriftMeasure, type SyncLogValue } from '$lib/rb/sync-drift';
 import { emitSyncLog } from '$lib/rb/sync-log-sink';
 import { uiPrefs } from '$lib/rb/prefs.svelte';
+import { visibleHotCueSlots } from '$lib/rb/hot-cue-auto-load';
 import type { EngineCommand } from './client';
 import { phaseLocks, type PhaseLock } from './rust-phase-lock';
 
 export { phaseLocksForTest, invalidateRustPhaseLocks } from './rust-phase-lock';
-import { DECKS, type DeckId, displayLoops, link, loadFences, notify, playheadMs, send } from './rust-link';
+import { DECKS, type DeckId, displayLoops, engineLoadsInFlight, link, loadFences, notify, playheadMs, send } from './rust-link';
 import {
 	electionInputFrom,
 	lateJumpPositionMs,
@@ -225,6 +226,8 @@ function _view(deck: DeckId, positionSec?: number): SyncDeckView {
 function loadedDeck(deck: DeckId, what: string): DeckState {
 	const st = deckStates[deck];
 	if (st.stable_id === null) throw new Error(`${what}: deck ${deck} is not loaded`);
+	// #14911: the deck may already show its new track while the engine decodes it.
+	if ((engineLoadsInFlight[deck] ?? 0) > 0) throw new Error(`${what}: deck ${deck} is still loading in the Rust engine`);
 	return st;
 }
 
@@ -829,10 +832,9 @@ async function _setBeatSync(deck: DeckId, enabled: boolean): Promise<void> {
 		return;
 	}
 	// SYNCLOG-9650: the same OFF -> ON policy as Web Audio. A press on the master
-	// re-snaps its followers (tempo and BAR) instead of doing nothing. Rust mode
-	// has no master grid-trust gate (its join plans on any real grid), so the
-	// untrusted-master skip never applies here.
-	const action = beatSyncReenableAction({ deck, playingMaster: master, masterGridTrusted: true });
+	// re-snaps its followers (tempo and BAR) instead of doing nothing, and a
+	// master with an untrusted grid is a loud skip, not a snap.
+	const action = beatSyncReenableAction({ deck, playingMaster: master, masterGridTrusted: deckHasTrustedBeatGrid(deckStates[master]) });
 	switch (action.kind) {
 		case 'resnap-followers': {
 			const followers = _lockedFollowers(deck);
@@ -843,6 +845,9 @@ async function _setBeatSync(deck: DeckId, enabled: boolean): Promise<void> {
 			return;
 		}
 		case 'skip':
+			if (action.reason === 'master_grid_untrusted') {
+				notify(`Deck ${deck} BEAT SYNC: master deck ${master} has no trusted beat grid (${gridFeatureInertTip(deckStates[master])}), so there is nothing to snap to`, 'warn');
+			}
 			emitSyncLog(SYNC_RESNAP_TAG, deck, { outcome: 'skipped', reason: action.reason, trigger: 'follower_reenable', engine: 'rust', follower: deck, master });
 			return;
 		case 'join-master':
@@ -1039,7 +1044,7 @@ export const rustHotCueDriver: Omit<PerformanceHotCueDriver, 'engageLoop'> = {
 		const id = st.stable_id as string;
 		const slots = await fetchHotCueSlots(id);
 		if (st.stable_id !== id) return;
-		st.hot_cues = hotCuesFromAnlz(slots.flatMap((s) => (s.cue === null ? [] : [s.cue])));
+		st.hot_cues = hotCuesFromAnlz(visibleHotCueSlots(deck, slots).flatMap((s) => (s.cue === null ? [] : [s.cue])));
 		st.hot_cue_revisions = _hotCueRevisionsFrom(slots);
 	},
 	triggerState: (deck, slot) => {

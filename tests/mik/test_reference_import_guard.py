@@ -1,6 +1,6 @@
 """NATIVE-12: the refusal half of the Mixed In Key corpus guard.
 
-``(private path)/<date>/`` holds a captured Mixed In Key run. NATIVE-12 says
+``private-path-redacted/<date>/`` holds a captured Mixed In Key run. NATIVE-12 says
 it is reference data only: anything taken from it into files, the odj library or
 ``state.db`` needs its OWN recorded decision first, and ``state.db`` has no such
 decision today.
@@ -10,7 +10,7 @@ module with no decision, admits one that has a decision for exactly the action
 it asked for, and that a registry which cannot be read or is not backed by its
 record document fails loudly rather than reading as an empty one. The static
 half -- that no source in the checkout reaches this corpus unclassified -- is
-``(private path)``.
+``private-path-redacted``.
 
 One line, in the repo's marked-scope form:
   - [if] a module has no import decision [then] the guard refuses it, [else stop].

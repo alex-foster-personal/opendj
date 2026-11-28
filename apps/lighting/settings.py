@@ -9,6 +9,7 @@ default can be picked from play. Later variants (energy curve, handover) add row
 
 from __future__ import annotations
 
+import ipaddress
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -46,11 +47,25 @@ SACN_MULTICAST: Final = "multicast"
 
 
 class NetOutSettingError(ValueError):
-    """Raised when the network output settings miss or misname a value; names the setting."""
+    """Raised when the network output settings miss or misname a value; names the setting.
 
-    def __init__(self, key: str, message: str) -> None:
+    ``code`` is the stable refusal a CLI or MCP caller surfaces: ``lighting_output_bad_host`` for a
+    destination that is not an IPv4 address (or ``multicast``), ``lighting_output_bad_port`` for a
+    port outside 1..65535, ``lighting_output_setting`` for every other bad setting.
+    """
+
+    def __init__(self, key: str, message: str, *, code: str = "lighting_output_setting") -> None:
         self.key = key
+        self.code = code
         super().__init__(f"{key}: {message}")
+
+
+def _is_ipv4(host: str) -> bool:
+    try:
+        ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -81,6 +96,28 @@ class NetOutSettings:
             raise NetOutSettingError("lighting.net_out.sacn_destination", "no destination is set")
         if self.protocol == "artnet" and not self.artnet_poll_address:
             raise NetOutSettingError("lighting.net_out.artnet_poll_address", "no poll address is set")
+        if (
+            self.sacn_destination is not None
+            and self.sacn_destination != SACN_MULTICAST
+            and not _is_ipv4(self.sacn_destination)
+        ):
+            raise NetOutSettingError(
+                "lighting.net_out.sacn_destination",
+                f"{self.sacn_destination!r} is neither {SACN_MULTICAST!r} nor an IPv4 address",
+                code="lighting_output_bad_host",
+            )
+        if self.artnet_poll_address is not None and not _is_ipv4(self.artnet_poll_address):
+            raise NetOutSettingError(
+                "lighting.net_out.artnet_poll_address",
+                f"{self.artnet_poll_address!r} is not an IPv4 address",
+                code="lighting_output_bad_host",
+            )
+        for key, port in (
+            ("lighting.net_out.sacn_port", self.sacn_port),
+            ("lighting.net_out.artnet_port", self.artnet_port),
+        ):
+            if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+                raise NetOutSettingError(key, f"{port!r} is outside 1..65535", code="lighting_output_bad_port")
 
 
 def default_pick_log_path() -> Path:

@@ -1,10 +1,54 @@
 from __future__ import annotations
 
+import subprocess
+import sys
+import time
 from unittest.mock import MagicMock
 
 import pytest
 
 from apps.shared import process_liveness as pl
+
+
+def _stop_child(proc: subprocess.Popen[bytes]) -> None:
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+@pytest.mark.requirement("PLATFORM-16376")
+def test_native_pid_is_alive_reports_live_child() -> None:
+    """[if] a real child subprocess is running [then] pid_is_alive is true, [else stop]."""
+    if sys.platform == "win32":
+        assert pl.os.name == "nt"
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+    try:
+        assert pl.pid_is_alive(proc.pid) is True
+    finally:
+        _stop_child(proc)
+
+
+@pytest.mark.requirement("PLATFORM-16376")
+def test_native_pid_is_alive_reports_exited_child_stale() -> None:
+    """[if] a child exited, was waited on and its handle released [then] pid_is_alive is false, [else stop]."""
+    if sys.platform == "win32":
+        assert pl.os.name == "nt"
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    pid = proc.pid
+    proc.wait(timeout=10)
+    # On Windows, Popen keeps the process handle open after wait(), which keeps
+    # the process object (and its PID) valid; release it before probing.
+    handle = getattr(proc, "_handle", None)
+    if handle is not None:
+        handle.Close()
+    del proc
+    deadline = time.monotonic() + 10
+    while pl.pid_is_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert pl.pid_is_alive(pid) is False
 
 
 def test_posix_kill_succeeds_reports_alive(monkeypatch: pytest.MonkeyPatch) -> None:

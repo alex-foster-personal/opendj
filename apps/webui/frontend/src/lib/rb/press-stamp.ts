@@ -2,7 +2,7 @@
  * Q1 / S2: the operator's press, as a number the perf ring can carry.
  *
  * Extracted from `audio-engine.svelte.ts` under convention D5
- * ((private path)): the engine keeps the call sites, the
+ * (private-path-redacted): the engine keeps the call sites, the
  * arithmetic and its refusal rule live here where a test can reach them.
  *
  * A press stamp is `event.timeStamp`, which is already on the

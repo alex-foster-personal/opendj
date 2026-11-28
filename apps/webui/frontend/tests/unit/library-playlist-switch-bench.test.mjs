@@ -26,6 +26,18 @@ test('bench thresholds are shared between stats helper and fixture', () => {
 	assert.deepEqual(payload.thresholds_p50_ms, THRESHOLDS_P50_MS);
 });
 
+test('e2e checks shared caps for measured metrics while allowing reserved targets', () => {
+	const specSource = readFileSync(
+		new URL('../e2e/library-playlist-switch-latency.spec.ts', import.meta.url),
+		'utf8'
+	);
+	assert.match(
+		specSource,
+		/for \(const \[metric, summary\] of Object\.entries\(post_fix\)\) \{\s*const measured = summary\.p50;\s*const cap = THRESHOLDS_P50_MS\[metric as keyof typeof post_fix\];\s*expect\(measured,[^\n]+\.toBeLessThanOrEqual\(cap\);\s*\}/
+	);
+	assert.doesNotMatch(specSource, /Object\.entries\(THRESHOLDS_P50_MS\)/);
+});
+
 test('e2e default output path is not the committed fixture', () => {
 	const specSource = readFileSync(
 		fileURLToPath(new URL('../e2e/library-playlist-switch-latency.spec.ts', import.meta.url)),

@@ -7,6 +7,9 @@
  * 3 = 0.25, 4 = 0.375, 5 = 0.5 centre, 6 = 0.625, 7 = 0.75, 8 = 0.875, 9 = 1.0.
  * Faders use the same table.
  *
+ * DIALQ (Fri 20 Nov 2026): Cmd+Opt+digit, Opt+digit and Shift+digit queue the same glide for
+ * the next beat, bar or 4-bar phrase (dial-queue-timing.ts); Cmd+digit stays the jump.
+ *
  * Pure: no Svelte, no DOM, no runtime import. Command descriptors match the
  * command-registry (#9394) shape for draft PR #9549; the planner module (#9452) is
  * not on main yet -- this file emits small `CommandedMove` plans until D1 lands.
@@ -107,6 +110,8 @@ export function stepCommandedBeats(beats: number, direction: CommandedDurationDi
 
 export interface CommandedKeyEvent {
 	key: string;
+	/** Digit1..Digit9: Opt and Shift change `key` on a Mac, never `code`. */
+	code?: string;
 	metaKey: boolean;
 	ctrlKey: boolean;
 	altKey: boolean;
@@ -136,13 +141,49 @@ export function commandedScopeOf(ids: readonly string[]): CommandedScope | null 
 	return 'dial';
 }
 
-/** The command a key event names, or null: Alt or Shift held, not a digit 1-9. Mod = metaKey || ctrlKey -> dial.jump.N. */
+/** The command a key event names, or null: not a digit 1-9, or a chord that is neither a jump nor a queue point.
+ * Mod = metaKey || ctrlKey alone -> dial.jump.N; bare, Cmd+Opt, Opt or Shift -> dial.position.N. */
 export function resolveCommandedKey(e: CommandedKeyEvent): CommandedKeyCommand | null {
-	if (e.altKey || e.shiftKey) return null;
-	const digit = commandedDigitOf(e.key);
+	const digit = dialDigitOf(e) as CommandedDigit | null;
 	if (digit === null) return null;
-	const jump = e.metaKey || e.ctrlKey;
-	return _commandFor(digit, jump);
+	const mod = e.metaKey || e.ctrlKey;
+	if (mod && !e.altKey && !e.shiftKey) return _commandFor(digit, true);
+	if (dialQueueAtOf(e) === null) return null;
+	return _commandFor(digit, false);
+}
+
+/** DIALQ: when a digit glide starts; 'now' for a bare digit and for every non-glide key. */
+export function resolveCommandedQueueAt(e: CommandedKeyEvent): DialQueueAt {
+	return dialQueueAtOf(e) ?? 'now';
+}
+
+/** DIALQ: when a digit glide starts. */
+export type DialQueueAt = 'now' | 'beat' | 'bar' | 'phrase';
+export const DIAL_QUEUE_POINTS: readonly DialQueueAt[] = ['now', 'beat', 'bar', 'phrase'];
+
+export interface DialQueueKeyEvent {
+	metaKey: boolean;
+	ctrlKey: boolean;
+	altKey: boolean;
+	shiftKey: boolean;
+}
+
+/** The queue point a modifier set names; null for Cmd alone (the jump) and for any other chord. */
+export function dialQueueAtOf(e: DialQueueKeyEvent): DialQueueAt | null {
+	const mod = e.metaKey || e.ctrlKey;
+	if (!mod && !e.altKey && !e.shiftKey) return 'now';
+	if (mod && e.altKey && !e.shiftKey) return 'beat';
+	if (!mod && e.altKey && !e.shiftKey) return 'bar';
+	if (!mod && !e.altKey && e.shiftKey) return 'phrase';
+	return null;
+}
+
+/** '1'..'9' from `event.code` (Digit1, Numpad1) or `event.key`: Opt and Shift change the key, never the code. */
+export function dialDigitOf(e: { key: string; code?: string }): number | null {
+	const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code ?? '');
+	if (m !== null) return Number(m[1]);
+	if (e.key.length === 1 && e.key >= '1' && e.key <= '9') return Number(e.key);
+	return null;
 }
 
 const _DURATION_KEYS: Readonly<Record<string, CommandedDurationDirection>> = {
@@ -165,6 +206,10 @@ export interface CommandedMove {
 	from: number;
 	to: number;
 	beats: number;
+	/** DIALQ: when the glide starts; absent = now. */
+	at?: DialQueueAt;
+	/** DIALQ agent parity: start this many grid beats from now (seconds with no grid); wins over `at`. */
+	inBeats?: number;
 }
 
 /** One move per selected id whose readValue is not null, in selection order; beats = 0 when jump. */
@@ -222,12 +267,15 @@ export function handleCommandedKeydown(
 	if (duration !== null) return _handleDurationKey(e, duration, deps, run);
 	const command = resolveCommandedKey(e);
 	if (command === null) return null;
-	const moves = _planFor(command, deps);
+	const at = command.jump ? 'now' : resolveCommandedQueueAt(e);
+	const moves = _planFor(command, deps).map((move) => (at === 'now' ? move : { ...move, at }));
 	if (moves.length === 0) return null;
 	e.preventDefault?.();
 	e.stopPropagation?.();
 	if (e.repeat) return moves;
-	if (run !== undefined) {
+	if (at !== 'now') {
+		deps.startGlides(moves);
+	} else if (run !== undefined) {
 		run(command);
 	} else {
 		_applyMoves(command, moves, deps);

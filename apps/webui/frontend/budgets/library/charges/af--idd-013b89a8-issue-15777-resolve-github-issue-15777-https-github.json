@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 517732,
+  "measured_with_pr": 518082,
+  "sha": "3ea7f58b98",
+  "date": "Wed 25 Nov 2026",
+  "reason": "registering the three transition move variants (issue 15777) in variant-families.ts adds their defs to the library surface; measured +350 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

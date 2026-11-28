@@ -7,10 +7,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.git_merge_tree import git_rev_parse, git_stdout
+
 STALE_MERGE_REF_MSG = "merge ref is stale, update your branch"
 FRESH_ENOUGH_MSG = "base moved since the merge ref was cut, but not under"
 STALE_LIVE_MAIN_PASS_MSG = "stale merge ref against current base, merge-tree collision check passed"
-DEFAULT_GATED_DIR = "(private path)"
+DEFAULT_GATED_DIR = "private-path-redacted"
 
 
 @dataclass(frozen=True)
@@ -21,27 +23,13 @@ class RefVerdict:
 
 @dataclass(frozen=True)
 class StaleRefCollision:
-    """Head is behind ``base_ref`` and ``(private path)/`` moved; caller must run
+    """Head is behind ``base_ref`` and ``private-path-redacted/`` moved; caller must run
     merge-tree collision against live ``base_ref``, not fail on staleness alone."""
 
     base_ref: str
     head_ref: str
     base_sha: str
     head_sha: str
-
-
-def git_rev_parse(ref: str, repo_root: Path) -> str:
-    proc = subprocess.run(
-        ["git", "rev-parse", ref],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"git rev-parse {ref} failed rc={proc.returncode}: {proc.stderr.strip()}")
-    return proc.stdout.strip()
 
 
 def emit_gate_result(code: int, message: str) -> int:
@@ -51,10 +39,7 @@ def emit_gate_result(code: int, message: str) -> int:
 
 
 def _git_lines(args: list[str], repo_root: Path) -> list[str]:
-    proc = subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True, timeout=60, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed rc={proc.returncode}: {proc.stderr.strip()}")
-    return [line for line in proc.stdout.splitlines() if line.strip()]
+    return [line for line in git_stdout(args, repo_root).splitlines() if line.strip()]
 
 
 def _is_unnumbered_placeholder(path: str, added: set[str], modified: set[str], head_names: set[str]) -> bool:
@@ -66,7 +51,7 @@ def _is_unnumbered_placeholder(path: str, added: set[str], modified: set[str], h
     never matches one against ``ADR-\\d{4}-``, and the slug scan reads the NAME
     only. A content edit to a placeholder therefore cannot change any verdict
     this gate can produce -- measured 2026-10-17 on PR #7278 (head 98ab7eee,
-    base e1e89b06): the only ``(private path)/`` movement was an ``M`` to
+    base e1e89b06): the only ``private-path-redacted/`` movement was an ``M`` to
     ``ADR-NEW-cloudsync-identified-brick-recovery.md``, prose only, while the
     head tree still carried the same file, so the stale-ref guard failed a PR
     whose own evaluation returned ``OK -- no gated paths``.
@@ -105,7 +90,7 @@ def check_ref_freshness(
     gated moves (caller runs merge-tree against current ``base_ref``), or a
     failing ``RefVerdict`` when git cannot be measured.
 
-    Issue #3513 limited stale failures to ``(private path)/`` movement; issue
+    Issue #3513 limited stale failures to ``private-path-redacted/`` movement; issue
     #11339 defers that failure to a live merge-tree collision verdict so an
     unrelated trunk ADR does not redden in-flight PRs. Movement only outside
     ``gated_dir`` still accepts with a note, as do unnumbered ``ADR-NEW`` adds

@@ -6,7 +6,7 @@ shared ``app.py`` hotspot. Integration must include it under ``/api/v1``.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -14,11 +14,14 @@ from pydantic import BaseModel, Field
 
 from apps.feature_flags import FlagRefusal
 from apps.shared.rekordbox_writeback import require_writeback_enabled
+from apps.sync.usb.health import export_job_begin, export_job_fail, export_job_succeed
 from apps.webui.server.routes.usb_gate import usb_export_gate
-from apps.webui.server.routes.usb_volume_lock import VolumeBusy, volume_operation
+from apps.webui.server.routes.usb_volume_lock import VolumeBusy, fix_allowed, volume_operation
 
 router = APIRouter(prefix="/usb-export", tags=["usb-export"])
 MOUNT_UNDER_API_PREFIX = True
+USB_VOLUME_BUSY_MESSAGE = "this stick is being ejected or written by another request; try again once it finishes"
+USB_EXPORT_UNEXPECTED_FAILURE_MESSAGE = "USB export failed unexpectedly; see server logs"
 
 
 class PlaylistModel(BaseModel):
@@ -162,7 +165,7 @@ def _busy_response() -> JSONResponse:
         content={
             "detail": {
                 "code": "usb_volume_busy",
-                "message": "this stick is being ejected or written by another request; try again once it finishes",
+                "message": USB_VOLUME_BUSY_MESSAGE,
             }
         },
     )
@@ -180,15 +183,33 @@ def apply_export(body: ApplyRequest, request: Request) -> dict[str, Any] | JSONR
     from apps.sync.usb.pioneer import export_workflow as workflow
 
     require_writeback_enabled("http.usb-export.apply")
+    attempt_token = export_job_begin(body.plan.plan_id)
     try:
         # Never overlap an eject of the same stick (Codex P1 4300896677).
         with volume_operation(body.plan.target_root):
             plan = workflow.ExportPlan.from_dict(body.plan.model_dump())
             receipt = workflow.apply_export(plan, confirmation=body.confirmation)
     except VolumeBusy:
+        export_job_fail(attempt_token, "usb_volume_busy", USB_VOLUME_BUSY_MESSAGE)
         return _busy_response()
     except workflow.UsbExportError as exc:
+        export_job_fail(attempt_token, exc.code, exc.message)
         return _error(exc)
+    except Exception:
+        export_job_fail(
+            attempt_token,
+            "usb_export_unexpected_failure",
+            USB_EXPORT_UNEXPECTED_FAILURE_MESSAGE,
+        )
+        raise
+    if receipt.verified:
+        export_job_succeed(attempt_token)
+    else:
+        export_job_fail(
+            attempt_token,
+            "usb_export_unexpected_failure",
+            USB_EXPORT_UNEXPECTED_FAILURE_MESSAGE,
+        )
     return receipt.to_dict()
 
 
@@ -211,3 +232,140 @@ def readback_export(body: ReadbackRequest, request: Request) -> dict[str, Any] |
     except workflow.UsbExportError as exc:
         return _error(exc)
     return report.to_dict()
+
+
+# ----- agentic check / fix (#11168) -------------------------------------------
+
+
+class AgentCheckRequest(BaseModel):
+    volume_id: str = Field(min_length=1)
+
+
+class AgentFindingModel(BaseModel):
+    severity: Literal["info", "warn", "fail"]
+    message: str
+    path: str | None
+
+
+class AgentCheckOut(BaseModel):
+    volume_id: str
+    mode: Literal["check"]
+    skill: str
+    model: str
+    read_only: bool
+    summary: str
+    findings: list[AgentFindingModel]
+    fix_suggestions: list[str]
+    inventory: dict[str, Any]
+    #: False while export or eject holds the stick; the fix control stays disabled then.
+    fix_available: bool
+
+
+class AgentFixRequest(BaseModel):
+    volume_id: str = Field(min_length=1)
+    check: AgentCheckOut
+    confirmation: str
+
+
+class AgentFixOut(BaseModel):
+    volume_id: str
+    mode: Literal["fix"]
+    applied: bool
+    steps: list[str]
+    note: str
+
+
+class AgentErrorDetail(BaseModel):
+    code: str
+    message: str
+
+
+class AgentErrorOut(BaseModel):
+    detail: AgentErrorDetail
+
+
+_AGENT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {
+        "model": AgentErrorOut,
+        "description": "usb_volume_busy while export or eject holds the stick, or usb_fix_not_confirmed",
+    },
+    502: {
+        "model": AgentErrorOut,
+        "description": "usb_agent_reply_invalid: the model reply did not match the report shape",
+    },
+    503: {"description": "usb.export disabled, volume discovery unavailable, or usb_agent_unavailable (no xAI key)"},
+}
+
+
+def _agent_error(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"detail": {"code": code, "message": message}})
+
+
+@router.post("/agent-check", response_model=AgentCheckOut, responses=_AGENT_RESPONSES)
+def agent_check(body: AgentCheckRequest, request: Request) -> dict[str, Any] | JSONResponse:
+    """Read-only agentic check of one present stick; refused while export or eject holds it."""
+    from apps.sync.usb.health import evaluate_volume_health
+    from apps.sync.usb.pioneer import agent_check as check_mod
+    from apps.webui.server.routes.usb_volumes import UsbDiscoveryUnavailable, present_volume_mount
+    from apps.webui.server.routes.usb_volumes_mapping import _capability_response, _health_to_out
+
+    gate = usb_export_gate(request)
+    if not gate.available:
+        return _disabled_response(gate.refusal)
+    try:
+        mount, diskutil_command = present_volume_mount(request, body.volume_id)
+    except UsbDiscoveryUnavailable as exc:
+        return _capability_response(exc)
+    try:
+        with volume_operation(mount):
+            health = evaluate_volume_health(
+                volume_id=body.volume_id, mount_root=mount, diskutil_command=diskutil_command
+            )
+            report = check_mod.run_agentic_check(
+                volume_id=body.volume_id,
+                mount_root=mount,
+                health=_health_to_out(health).model_dump(),
+                chat=check_mod._grok_with_web,
+            )
+    except VolumeBusy:
+        return _busy_response()
+    except check_mod.AgentReplyInvalid as exc:
+        return _agent_error(502, "usb_agent_reply_invalid", str(exc))
+    except RuntimeError as exc:
+        return _agent_error(503, "usb_agent_unavailable", str(exc))
+    return report.to_dict() | {"fix_available": fix_allowed(mount)}
+
+
+@router.post("/agent-fix", response_model=AgentFixOut, responses=_AGENT_RESPONSES)
+def agent_fix(body: AgentFixRequest, request: Request) -> dict[str, Any] | JSONResponse:
+    """Warning-gated fix: refused without the confirmation phrase or while the stick is held."""
+    from apps.sync.usb.pioneer import agent_check as check_mod
+    from apps.webui.server.routes.usb_volumes import UsbDiscoveryUnavailable, present_volume_mount
+    from apps.webui.server.routes.usb_volumes_mapping import _capability_response
+
+    gate = usb_export_gate(request)
+    if not gate.available:
+        return _disabled_response(gate.refusal)
+    # No writeback gate yet: this slice writes nothing (applied is always False).
+    if body.confirmation.strip().lower() != check_mod.FIX_CONFIRMATION_PHRASE:
+        return _agent_error(
+            409,
+            "usb_fix_not_confirmed",
+            f"confirm the warning first; the fix needs {check_mod.FIX_CONFIRMATION_PHRASE!r}",
+        )
+    try:
+        mount, _diskutil = present_volume_mount(request, body.volume_id)
+    except UsbDiscoveryUnavailable as exc:
+        return _capability_response(exc)
+    if not fix_allowed(mount):
+        return _busy_response()
+    try:
+        with volume_operation(mount):
+            proposal = check_mod.propose_agentic_fix(
+                volume_id=body.volume_id,
+                fix_suggestions=body.check.fix_suggestions,
+                confirmation=body.confirmation,
+            )
+    except VolumeBusy:
+        return _busy_response()
+    return proposal.to_dict()

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557449,
+  "measured_with_pr": 558157,
+  "sha": "c61cf5cd6c",
+  "date": "Fri 13 Nov 2026",
+  "reason": "branch af--cloud-11293--cloudsync-status-start-hash-backfill-fro grows the other-lazy surface; measured +708 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

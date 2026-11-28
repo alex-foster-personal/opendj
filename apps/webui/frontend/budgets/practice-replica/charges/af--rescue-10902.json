@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 38147,
+  "measured_with_pr": 38464,
+  "sha": "02defff935",
+  "date": "Tue 24 Nov 2026",
+  "reason": "branch af--rescue-10902 (PR #16946) grows the practice-replica surface; measured +317 B gzip over main; ceiled to KiB. Retains the saved lane measurement at 02defff935; no new measurement was taken during the CI repair.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

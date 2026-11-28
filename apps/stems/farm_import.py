@@ -33,10 +33,9 @@ from pathlib import Path
 from apps.stems.artifacts import load_stem_bundle
 from apps.stems.bundle_lock import (
     beside_stem_root,
-    bundle_lock,
     data_dir_of_bundle,
+    publish_bundle,
     remove_staging,
-    replace_bundle_dir,
 )
 
 STAGING_DIR_NAME = ".stem-farm-import"
@@ -82,8 +81,7 @@ def import_tar(tar_path: Path, stems: Path) -> Path:
         with tarfile.open(tar_path) as tar:
             tar.extractall(staging, filter="data")
         load_stem_bundle(tar_path.stem, roots=[staging_parent])
-        with bundle_lock(dest):
-            replace_bundle_dir(staging, dest)
+        publish_bundle(dest, staged_dir=staging)
     finally:
         remove_staging(staging_parent, "farm import staging directory")
     return dest

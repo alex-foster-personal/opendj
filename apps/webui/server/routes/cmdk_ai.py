@@ -78,11 +78,16 @@ class CmdkAiStatusOut(BaseModel):
 
     configured: bool
     model: str
+    forum_research_configured: bool
 
 
 @router.get("/ai-status", response_model=CmdkAiStatusOut)
 def ai_status() -> CmdkAiStatusOut:
-    return CmdkAiStatusOut(configured=jev_search.configured(), model=jev.resolve_model())
+    return CmdkAiStatusOut(
+        configured=jev_search.configured(),
+        model=jev.resolve_model(),
+        forum_research_configured=jev_search.forum_configured(),
+    )
 
 
 #: The one call that leaves the engine: the decisions-API POST.

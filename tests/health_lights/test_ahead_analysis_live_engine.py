@@ -54,13 +54,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 
 from apps.analysis_beatgrid import weights as beatgrid_weights
@@ -230,7 +231,14 @@ def _http(method: str, url: str, body: dict[str, Any] | None = None, *, lease: s
         return json.loads(resp.read() or b"null")
 
 
-def _wait_for(what: str, budget_s: float, probe: Any, *, sleep_s: float = 1.0) -> Any:
+def _wait_for(
+    what: str,
+    budget_s: float,
+    probe: Any,
+    *,
+    sleep_s: float = 1.0,
+    timeout_probe: Callable[[], Any] | None = None,
+) -> Any:
     deadline = time.monotonic() + budget_s
     last: Any = None
     while time.monotonic() < deadline:
@@ -242,7 +250,67 @@ def _wait_for(what: str, budget_s: float, probe: Any, *, sleep_s: float = 1.0) -
             if last:
                 return last
         time.sleep(sleep_s)
+    if timeout_probe is not None:
+        try:
+            reported = timeout_probe()
+        except (OSError, sqlite3.OperationalError) as exc:
+            reported = {"timeout_probe_error": repr(exc)}
+        if reported is None:
+            reported = last
+        raise AssertionError(f"{what} did not happen within {budget_s:.0f} s (last probe: {reported!r})")
     raise AssertionError(f"{what} did not happen within {budget_s:.0f} s (last probe: {last!r})")
+
+
+def _python_worker_pids(root_pid: int) -> list[int]:
+    """Pids of live Python descendants under the engine process (queue workers, not the serve root)."""
+    try:
+        root = psutil.Process(root_pid)
+    except psutil.NoSuchProcess:
+        return []
+    live: list[int] = []
+    for child in aa._descendants(root):
+        if child.pid == root_pid:
+            continue
+        try:
+            if "python" not in (child.name() or "").lower():
+                continue
+            if child.is_running() and child.status() != psutil.STATUS_ZOMBIE:
+                live.append(child.pid)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    return sorted(live)
+
+
+def _live_engine_timeout_probe(
+    spawned: _SpawnedEngine,
+    *,
+    base: str,
+    db: Path,
+    next_up: str,
+) -> dict[str, Any]:
+    """Structured state for a next-up grid wait that hit its budget without settling."""
+    snapshot: dict[str, Any] = {"engine_poll": spawned.proc.poll()}
+    try:
+        coverage = _http("GET", f"{base}/ahead-analysis/coverage")
+        snapshot["coverage_state"] = coverage.get("state")
+        job = coverage.get("last_job") or {}
+        if (
+            job.get("while_playing")
+            and job.get("lane") == "beatgrid"
+            and next_up in (job.get("ids") or [])
+        ):
+            snapshot["last_job"] = job
+    except OSError as exc:
+        snapshot["coverage_error"] = repr(exc)
+    try:
+        snapshot["queue"] = _queue_items(db)
+    except sqlite3.OperationalError as exc:
+        snapshot["queue_error"] = repr(exc)
+    child_pids = _python_worker_pids(spawned.proc.pid)
+    snapshot["child_pids"] = child_pids
+    if child_pids:
+        snapshot["engine_log_tail"] = engine_log_text(spawned.log_path)[-2000:]
+    return snapshot
 
 
 def _queue_items(db: Path) -> list[tuple[str, str, str, str, str]]:
@@ -332,6 +400,7 @@ class LiveEngine:
     base: str
     db: Path
     ids: list[str]
+    spawned: _SpawnedEngine
 
 
 def host_beatgrid_weights_env(
@@ -439,7 +508,7 @@ def _live_engine(tmp_path: Path, *, provision_beatgrid: bool = False) -> Iterato
         finally:
             conn.close()
         assert len(ids) > aa.LANE_CHUNK, f"only {len(ids)} rows imported; need more than one lane chunk"
-        yield LiveEngine(origin=spawned.origin, base=base, db=db, ids=ids)
+        yield LiveEngine(origin=spawned.origin, base=base, db=db, ids=ids, spawned=spawned)
     finally:
         if spawned is not None:
             _stop_engine(spawned)
@@ -774,6 +843,12 @@ def _drive_while_playing(tmp_path: Path, *, provision_beatgrid: bool = False) ->
             aa.XRUN_COOLDOWN_S + NEXT_UP_GRID_BUDGET_S,
             settled,
             sleep_s=0.25,
+            timeout_probe=lambda: _live_engine_timeout_probe(
+                engine.spawned,
+                base=engine.base,
+                db=engine.db,
+                next_up=next_up,
+            ),
         )
         assert page.sent > sent_before_wait, "the control: the stand-in page kept publishing during the wait"
     beatgrid = found["beatgrid"]

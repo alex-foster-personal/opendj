@@ -96,11 +96,21 @@ def test_if_peaks_are_cut_then_they_cover_exactly_the_region() -> None:
     assert core.region_peaks(_analysis(values), 4000, 12000)["low"] == [1.0] * 120
 
 
-@pytest.mark.parametrize("values", [[], [0.5, 1.5]])
-def test_if_a_band_is_empty_or_out_of_range_then_peaks_raise(values: list[float]) -> None:
-    """[if] a waveform band is empty or holds a value above 1 [then] ValueError, [else stop]."""
+@pytest.mark.parametrize("values", [[], [0.5, -0.1], [0.5, float("nan")]])
+def test_if_a_band_is_empty_or_not_a_level_then_peaks_raise(values: list[float]) -> None:
+    """[if] a waveform band is empty or holds a negative or non-number value [then] ValueError, [else stop]."""
     with pytest.raises(ValueError):
         core.region_peaks(_analysis(values), 0, 32000)
+
+
+@pytest.mark.requirement("EDGESAMP-15135")
+def test_if_an_own_waveform_overshoots_full_scale_then_peaks_scale_into_0_1() -> None:
+    """[if] a measured waveform holds values above 1 (0 dBFS) [then] peaks scale by the track peak into 0..1, [else stop]."""
+    # The value the installed build raised on: low 1.2285 inside the region, a 1.8466 elsewhere in the track.
+    values = [1.2285 if 400 <= i < 1200 else 0.5 for i in range(3200)]
+    values[3000] = 1.8466
+    peaks = core.region_peaks(_analysis(values), 4000, 12000)
+    assert peaks["low"] == [round(1.2285 / 1.8466, 4)] * 120
 
 
 # ---------- slot ids -----------------------------------------------------------------

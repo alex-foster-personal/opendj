@@ -4,7 +4,7 @@ WHY THIS EXISTS. A segmentation model (All-In-One today) emits section
 boundaries in seconds. A DJ reads structure in bars and phrases, and the
 research behind this lane found bar alignment worth more than several years of
 model progress on bar-regular music
-(`(private path)`,
+(`private-path-redacted`,
 Q2 and Q5 Tier 0). So the model's own beats and downbeats are DISCARDED: only
 its boundaries and labels survive, and each boundary is snapped to the
 downbeat grid the beatgrid lane already measured, then to a phrase multiple.

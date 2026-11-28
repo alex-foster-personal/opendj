@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 534188,
+  "measured_with_pr": 534609,
+  "sha": "fa58b1b2dc",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR 16486 grows the performance surface by the engine-answer evidence for the Backend dot and the status_dots ui-mirror block: CI measured +421 B gzip (run 44677683642, the frontend job's budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the honest liveness light and its agent parity"
+}

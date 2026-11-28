@@ -109,7 +109,7 @@
       "local_refusal": null
     }
   },
-  "_provenance": "Captured from the real engine routes (apps.engine_core.jobs.api router over a real JobStore, kinds from apps.engine_core.app._register_job_kinds; apps.stems.api plan router over a migrated state.db) in a configured relay build by the setup in (private path), which re-checks every response against these routes. Do not hand-edit.",
+  "_provenance": "Captured from the real engine routes (apps.engine_core.jobs.api router over a real JobStore, kinds from apps.engine_core.app._register_job_kinds; apps.stems.api plan router over a migrated state.db) in a configured relay build by the setup in tests/stems/test_stems_separate_wire.py, which re-checks every response against these routes. Do not hand-edit.",
   "enqueue_duplicate": {
     "request": {
       "kind": "stems.separate",

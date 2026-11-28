@@ -5,13 +5,16 @@ import { api, unwrap } from '$lib/api/client';
 import { subscribeKind } from '$lib/api/events-bus';
 import { parseKeyboardPrefs } from '$lib/keyboard/keyboard-prefs';
 import { isTextEntryTarget } from '$lib/keyboard/text-entry-target';
+import { isMasterMuted } from '$lib/player/master-mute.svelte';
 import { deckStates, mixerState } from '$lib/rb/audio-engine.svelte';
+import { getRecentDeck } from '$lib/rb/recent-deck';
 import type { DeckId } from '$lib/rb/deck-id';
 import { setDeckLayoutMode } from '$lib/rb/prefs.svelte';
+import { flippedDeckLayout } from '$lib/rb/deck-layout-prefs';
 import { pressHotCueSlot, type Notify } from '$lib/rb/midi/controller-pad-runtime.svelte';
 import { handleMidiAction } from '$lib/rb/midi/action-glue.svelte';
 import type { PerformanceShortcutHandlers } from '$lib/rb/performance-shortcut-routing';
-import { isNativeInteractiveTarget } from '$lib/rb/performance-hotkeys-target';
+import { isNativeInteractiveTarget, isNativeSpaceTarget } from '$lib/rb/performance-hotkeys-target';
 import { runPerformanceCommandFromUi, uiPrefs } from '$lib/rb/performance-ipc.svelte';
 import { isSettingsOpen } from '$lib/settings/overlay.svelte';
 
@@ -58,6 +61,7 @@ function runMixerDelta(
 ): void {
 	if (target === 'crossfader') {
 		const next = clamp01(mixerState.crossfader + delta);
+		if (next === mixerState.crossfader) return;
 		void runPerformanceCommandFromUi({ type: 'crossfader', value: next });
 		return;
 	}
@@ -101,7 +105,18 @@ export function runKeymapTarget(
 		return;
 	}
 	if (target.kind === 'mixer') {
-		runMixerDelta(target.target, target.deck, target.band, target.delta);
+		if (target.target === 'crossfader_snap') {
+			void runPerformanceCommandFromUi({ type: 'crossfader', value: target.value });
+		} else if (target.target === 'channel_cue_recent') {
+			const deck = getRecentDeck();
+			if (deck === null) return;
+			const enabled = !mixerState.channels[deck].cue_enabled;
+			void runPerformanceCommandFromUi({ type: 'channel_cue', deck, enabled });
+		} else if (target.target === 'master_mute_toggle') {
+			void runPerformanceCommandFromUi({ type: 'master_mute', muted: !isMasterMuted() });
+		} else {
+			runMixerDelta(target.target, target.deck, target.band, target.delta);
+		}
 		return;
 	}
 	if (target.kind === 'legacy') {
@@ -136,6 +151,9 @@ export function runKeymapTarget(
 				break;
 			case 'layout.deck_more':
 				setDeckLayoutMode('more');
+				break;
+			case 'layout.deck_toggle':
+				setDeckLayoutMode(flippedDeckLayout(uiPrefs.deck_layout));
 				break;
 			case 'grid.jump_back_4':
 				legacy.gridJump?.(-4);
@@ -241,12 +259,13 @@ export function installKeyboardKeymapRuntime(): () => void {
 
 /**
  * #14100: plain Space and plain Enter activate a focused native control (button, link, select,
- * checkbox), so no keymap binding may take them there. Modifier chords (Cmd+Enter) still route.
+ * checkbox), so no keymap binding may take them there. Track rows and range inputs have no
+ * native Space activation, so the global Space binding remains available on those hosts.
+ * Modifier chords (Cmd+Enter) still route.
  */
-const NATIVE_ACTIVATION_CHORDS: ReadonlySet<string> = new Set(['Space', 'Enter']);
-
 function nativeControlOwnsChord(chord: string | null, target: EventTarget | null): boolean {
-	return chord !== null && NATIVE_ACTIVATION_CHORDS.has(chord) && isNativeInteractiveTarget(target);
+	if (chord === 'Space') return isNativeSpaceTarget(target);
+	return chord === 'Enter' && isNativeInteractiveTarget(target);
 }
 
 export function handleKeymapKeydown(
@@ -258,16 +277,17 @@ export function handleKeymapKeydown(
 	if (nativeControlOwnsChord(chord, e.target)) return false;
 
 	const state = keyboardState;
-	if (state.preset === 'opendj' && Object.keys(state.overrides).length === 0) {
-		return false;
-	}
-
 	const keymap = activeKeyboardKeymap();
 	let commandId: string | null = null;
 
 	if (state.preset === 'opendj') {
-		if (chord === null || !keymapOwnsKeydown(state, chord)) return false;
+		if (chord === null) return false;
 		commandId = resolveKeymapKeydown(keymap, e, { activeScopes: ['global', 'deck'] });
+		// The legacy routers run the Open DJ chords, except the mixer keys they do not route (#10360).
+		if (commandId === null) return false;
+		if (!keymapOwnsKeydown(state, chord) && keymapCommandTarget(commandId)?.kind !== 'mixer') {
+			return false;
+		}
 	} else {
 		commandId = resolveKeymapKeydown(keymap, e, { activeScopes: ['global', 'deck'] });
 	}

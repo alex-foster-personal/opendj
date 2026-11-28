@@ -16,10 +16,10 @@
    "filename": "apps/desktop/src-tauri/Cargo.lock"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "docs/security/ci-supply-chain.md"
@@ -28,10 +28,10 @@
    "filename": "docs/security/routine-scanning.md"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "osv-scanner.toml"
@@ -70,7 +70,7 @@
    "filename": "scripts/security/workflow-yaml-requirements.txt"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "tests/scripts/sast_control_fixtures.py"
@@ -79,7 +79,7 @@
    "filename": "tests/scripts/test_lockfile_check_gate.py"
   },
   {
-   "filename": "(private path)"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "tests/scripts/test_secscan_trufflehog_summary.py"

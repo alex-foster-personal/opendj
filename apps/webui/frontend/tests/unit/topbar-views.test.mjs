@@ -807,7 +807,7 @@ describe('track info overlay: no library-only page link for a stick track (Sol P
 	it('the full-page link renders only for a library track', () => {
 		assert.match(
 			OVERLAY,
-			/\{#if !isUsbTrackId\(stableId\)\}[\s\S]*?<a class="full-page" href=\{`\/track\/\$\{encodeURIComponent\(stableId\)\}`\}>[\s\S]*?\{\/if\}/
+			/\{#if !isUsbTrackId\(stableId\)\}[\s\S]*?<a\s+class="full-page"\s+href=\{`\/track\/\$\{encodeURIComponent\(stableId\)\}`\}[\s\S]*?\{\/if\}/
 		);
 		assert.equal((OVERLAY.match(/class="full-page"/g) ?? []).length, 1, 'no second, unguarded link');
 	});

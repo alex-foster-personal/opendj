@@ -162,7 +162,7 @@ def _name_patterns(name: str) -> list[re.Pattern[str]]:
 
 
 def _path_pattern(name: str) -> re.Pattern[str]:
-    """A path token with this name as a directory: `(private path)`, `../x`,
+    """A path token with this name as a directory: `private-path-redacted`, `../x`,
     `../_vendored/x`, or a direct child `x/SKILL.md`. Any parent will do,
     because `_path_target` keeps only a token that resolves to a discovered
     skill directory. A bare word is not a path, so `x` alone needs a `/`."""
@@ -194,7 +194,7 @@ def _dest_skill(dest: str, md: Path, repo: Path, roots: set[Path]) -> Path | Non
     The destination is resolved as written, whatever characters its parents
     hold (`<../some folder/x/SKILL.md>`), so a link to a skill's `SKILL.md`,
     to the directory itself, or to a file inside it all lead to that skill.
-    A base under which the destination exists wins: `(private path)` is
+    A base under which the destination exists wins: `private-path-redacted` is
     read from the repo root, not as a missing file in this skill's own
     directory. Where it exists under neither, another skill wins over this
     file's own, so a link to a missing file in another skill is still a

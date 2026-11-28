@@ -7,7 +7,7 @@
  * One place for the numbers and the geometry, shared by every paired row in
  * the app: the Cmd K bar's pairs (CMDK-18, issue #6092) and the Pairings
  * library (#6062) draw the same edge. The values are `ZAPS.comet` from the
- * design prototype ((private path)); its color is the
+ * design prototype (private-path-redacted); its color is the
  * `--rb-pair` token in theme.css. Pure and runeless, so the unit suite loads it.
  */
 

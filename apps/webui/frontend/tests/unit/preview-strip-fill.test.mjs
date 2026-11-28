@@ -9,7 +9,7 @@ import { loadTypeScriptModule } from "./load-typescript.mjs";
 // Regression lines:
 // - if a visible strip-less row is not in the next batch then broken
 // - if an id already in flight is asked again then broken
-// - if a pending id is re-asked sooner than 2 s, 4 s, ... or never capped at 15 s then broken
+// - if a pending id is re-asked sooner than 1 s, 2 s, 4 s ... or not capped at 4 s then broken
 // - if an id that scrolled away is still asked then broken
 // - if a filled or not-pending id is asked again while in view then broken
 // - if a reopened (refreshed) row is never asked again, or a pending one loses its backoff, then broken
@@ -88,15 +88,15 @@ test("[if] visible rows lack a strip [then] one debounced batch asks for all of 
   );
 });
 
-test("[if] an id stays pending [then] it is re-asked at 2 s, 4 s, 8 s, 15 s and stops when scrolled away", async () => {
+test("[if] an id stays pending [then] it is re-asked at 1 s, 2 s, 4 s, 4 s and stops when scrolled away", async () => {
   const h = harness((ids) => ({
     strips: Object.fromEntries(ids.map((i) => [i, null])),
     pending: ids,
   }));
   h.filler.setVisible(["p"]);
-  await h.advance(150 + 2000 + 4000 + 8000 + 15000 + 15000);
+  await h.advance(150 + 1000 + 2000 + 4000 + 4000 + 4000);
   const gaps = h.calls.slice(1).map((c, i) => c.at - h.calls[i].at);
-  assert.deepEqual(gaps, [2000, 4000, 8000, 15000, 15000]);
+  assert.deepEqual(gaps, [1000, 2000, 4000, 4000, 4000]);
   h.filler.setVisible([]);
   const before = h.calls.length;
   await h.advance(60_000);
@@ -111,6 +111,28 @@ test("[if] an id is null and not pending [then] it is not asked again while in v
   h.filler.setVisible(["x"]);
   await h.advance(60_000);
   assert.equal(h.calls.length, 1);
+});
+
+test("[if] any retry gap exceeds 4 s [then] a strip written just after a poll misses the 5 s repaint (#9571)", () => {
+  for (let attempts = 0; attempts <= 20; attempts += 1) {
+    assert.ok(m.stripRetryDelayMs(attempts) <= 4000, `attempt ${attempts}`);
+  }
+  assert.equal(m.STRIP_FILL_MAX_RETRY_MS, 4000);
+  assert.ok(m.STRIP_FILL_MAX_RETRY_MS < 5000, "worst repaint stays under 5 s");
+});
+
+test("[if] the server stops listing an id as pending (its decode failed) [then] it settles and is not asked again while in view", async () => {
+  let answers = 0;
+  const h = harness((ids) => {
+    answers += 1;
+    return {
+      strips: Object.fromEntries(ids.map((i) => [i, null])),
+      pending: answers === 1 ? ids : [],
+    };
+  });
+  h.filler.setVisible(["f"]);
+  await h.advance(60_000);
+  assert.equal(h.calls.length, 2, "asked once pending, once more, then settled");
 });
 
 test("[if] an id is in flight [then] a second batch never asks for it", () => {
@@ -135,7 +157,7 @@ test("[if] a settled id is reopened [then] it is asked again, and a pending id k
   h.filler.reopen(["x", "p"]);
   h.filler.setVisible(["x", "p"]);
   await h.advance(150);
-  assert.deepEqual(h.calls[1].ids, ["x"], "x asked again; p still waits out its 2 s backoff");
+  assert.deepEqual(h.calls[1].ids, ["x"], "x asked again; p still waits out its 1 s backoff");
   // Control: without reopen, a settled id is never asked again.
   h.filler.setVisible(["x", "p"]);
   await h.advance(150);

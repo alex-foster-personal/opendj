@@ -372,7 +372,7 @@ def test_concurrent_make_backend_migrates_stale_db_without_sqlite_race(
         # processes doing that first-ever switch at once is a different
         # race (measured 10 of 64 boots on this fixture, none of them inside
         # apply_migrations) than the one this test pins. See
-        # (private path).
+        # private-path-redacted.
         journal_mode = pre_conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
         assert journal_mode == "wal"
         pre_version = pre_conn.execute("SELECT MAX(version) FROM schema_meta").fetchone()[0]

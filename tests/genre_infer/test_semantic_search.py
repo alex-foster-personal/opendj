@@ -111,6 +111,36 @@ def library(tmp_path: Path) -> tuple[Path, Path]:
 
 
 @pytest.fixture
+def library_without_findings_schema(tmp_path: Path) -> tuple[Path, Path]:
+    data_dir = tmp_path / "data"
+    state_path = data_dir / "state" / "state.db"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = state_db.open_rw(state_path)
+    writer = StateWriter(conn, bus=FakeEventBus(), actor="test")
+    for sid in ("ref", "near"):
+        writer.upsert_track(
+            stable_id=sid,
+            stable_id_tier="inferred",
+            title=sid,
+            artists=["Artist"],
+            album=None,
+            isrc=None,
+            duration_ms=180_000,
+            file_path=f"/music/{sid}.mp3",
+        )
+    conn.commit()
+    conn.close()
+    store.append_embeddings(
+        data_dir,
+        [
+            {"stable_id": "ref", "model": "clap/fixture", "revision": "r1", "status": "ok", "vector": _VEC_A},
+            {"stable_id": "near", "model": "clap/fixture", "revision": "r1", "status": "ok", "vector": _VEC_B},
+        ],
+    )
+    return data_dir, state_path
+
+
+@pytest.fixture
 def client(library: tuple[Path, Path]) -> TestClient:
     data_dir, state_path = library
     app = create_app()
@@ -168,7 +198,6 @@ def test_local_baseline_works_without_vendor_account(library: tuple[Path, Path])
     assert enrichment_layers_available() is True
     conn = state_db.open_ro(state_path)
     try:
-        findings.ensure_schema(conn)
         result = semantic_search.audio_reference_retrieval(conn, data_dir, reference_stable_id="ref", limit=5)
     finally:
         conn.close()
@@ -182,6 +211,26 @@ def test_five_track_index_refuses_similarity_quality_claim() -> None:
     report = semantic_search.build_retrieval_report("audio_reference", embedding_count=5, claim_count=3)
     assert report.similarity_quality_claimed is False
     assert str(semantic_search.SIMILARITY_QUALITY_MIN_TRACKS) in report.similarity_quality_note
+
+
+def test_semantic_routes_ok_without_optional_genre_schema(library_without_findings_schema: tuple[Path, Path]) -> None:
+    """[if] genre tables were never initialized [then] semantic GET routes return 200, [else stop]."""
+    data_dir, state_path = library_without_findings_schema
+    app = create_app()
+    app.state.backend = SqliteBackend(state_path)
+    app.state.state_db_path = state_path
+    app.state.data_dir = data_dir
+    client = TestClient(app)
+    audio = client.get("/api/v1/search/audio-reference", params={"reference_stable_id": "ref"})
+    free = client.get("/api/v1/search/semantic/free-text", params={"q": "sunset vocal"})
+    hybrid = client.get("/api/v1/search/semantic/hybrid", params={"q": "sunset", "tags": "mood:euphoric"})
+    assert audio.status_code == 200
+    assert free.status_code == 200
+    assert hybrid.status_code == 200
+    assert audio.json()["report"]["indexed_claim_tracks"] == 0
+    assert free.json()["report"]["indexed_claim_tracks"] == 0
+    assert hybrid.json()["report"]["indexed_claim_tracks"] == 0
+    assert audio.json()["items"]
 
 
 def test_metadata_fts_search_unchanged(library: tuple[Path, Path]) -> None:

@@ -1,0 +1,48 @@
+{
+  "hold_s": 10.0,
+  "peer_channel": {
+    "state": "up",
+    "url": "http://10.0.0.5:7711",
+    "source": "paired",
+    "http_status": 200,
+    "rtt_ms": 3.2,
+    "report": "known",
+    "reason": "The other laptop answered in 3.2 ms with its own Link and Nearby state."
+  },
+  "peer": {
+    "label": "Peter",
+    "link": {
+      "enabled": true,
+      "connected": true,
+      "peers": 0,
+      "connected_for_s": 120.0
+    },
+    "nearby": {
+      "listed": true
+    }
+  },
+  "link": {
+    "state": "multicast_blocked",
+    "reason": "Carabiner has counted 0 Link peers for 42.6 s (hold 10 s) while the other laptop answers over the network (3.2 ms) and reports its Link joined for 120 s. No other host's Link packets were heard here.",
+    "for_s": 42.6,
+    "remaining_s": null
+  },
+  "nearby": {
+    "state": "ok",
+    "reason": "Nearby lists the remembered partner.",
+    "for_s": null,
+    "remaining_s": null
+  },
+  "message": {
+    "code": "multicast_blocked",
+    "severity": "warn",
+    "headline": "This network is blocking Link",
+    "text": "Your laptops can reach each other, but this network does not pass the broadcast traffic that Ableton Link uses to find Peter. Venue, hotel and guest Wi-Fi often block it.",
+    "fixes": [
+      "Connect the two laptops with an Ethernet or Thunderbolt cable.",
+      "Or share a phone hotspot and join both laptops to it.",
+      "Or bring a travel router and join both laptops to it."
+    ],
+    "title": "Carabiner has counted 0 Link peers for 42.6 s (hold 10 s) while the other laptop answers over the network (3.2 ms) and reports its Link joined for 120 s. No other host's Link packets were heard here."
+  }
+}

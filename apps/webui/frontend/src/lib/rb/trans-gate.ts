@@ -18,7 +18,7 @@
  * Instructions BEAT FX table p.16. 3/4 beat kept from main's color ECHO.
  * Edge shapes follow Traktor Gater SHAPE (hold to decay) as NAMED variants;
  * the pick is taste and lands in #10008. Spec
- * `(private path)` section 2 and
+ * `private-path-redacted` section 2 and
  * `01-beat-fx.md` section 4.3.
  */
 import { lfoCycleSeconds, TRIPLET_CYCLE_BEATS, type TripletCycleBeats } from './mod-fx-lfo';

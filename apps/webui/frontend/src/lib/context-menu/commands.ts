@@ -22,7 +22,7 @@ export type HttpCommand = {
 	via: 'http';
 	method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 	path: `/api/v1/${string}`;
-	/** The CLI twin, when one exists, shown beside the route in the tooltip. */
+	/** The CLI twin, when one exists, retained for agent access and documentation. */
 	cli?: string;
 };
 export type MenuCommand = IpcCommand | HttpCommand;
@@ -77,7 +77,11 @@ export const MENU_COMMANDS = {
 	'track.add_to_playlist': http('POST', '/api/v1/playlists/{playlist_id}/items:add'),
 	'track.edit': http('PATCH', '/api/v1/tracks/{stable_id}'),
 	// LIBUX-56: the Comment cell editor saves through the same PATCH.
-	'track.comment': http('PATCH', '/api/v1/tracks/{stable_id}', 'opendj track comment <stable_id> set <text>'),
+	'track.comment': http(
+		'PATCH',
+		'/api/v1/tracks/{stable_id}',
+		'opendj track comment <stable_id> set <text>'
+	),
 	'track.tracklist_hidden': http(
 		'PATCH',
 		'/api/v1/tracks/{stable_id}',
@@ -108,7 +112,11 @@ export const MENU_COMMANDS = {
 	'track.grid_edit': http('PUT', '/api/v1/tracks/{stable_id}/grid-edit'),
 	'track.library_job': http('POST', '/api/v1/library-jobs/enqueue'),
 	// TITLEFIXSELECT-12587: selected rows or a playlist start a scoped title-fix scan.
-	'title_fix.scan': http('POST', '/api/v1/title-fix/scans', 'python -m apps.webui.title_fix_cli scan --ids <stable_id>...'),
+	'title_fix.scan': http(
+		'POST',
+		'/api/v1/title-fix/scans',
+		'python -m apps.webui.title_fix_cli scan --ids <stable_id>...'
+	),
 	'track.stems.generate': http('POST', '/api/v1/stems/generate'),
 	'track.remove_from_library': http('POST', '/api/v1/tracks/{stable_id}:remove'),
 	'track.undelete': http('POST', '/api/v1/tracks/{stable_id}:undelete'),
@@ -125,8 +133,37 @@ export const MENU_COMMANDS = {
 		'opendj offload restore <stable_id>... --for-24h|--permanent'
 	),
 	// LIBORG-10314: the playlist as a tab-separated text track list (rekordbox .txt export).
-	'playlist.export_txt': http('GET', '/api/v1/playlists/{playlist_id}/export.txt', 'opendj playlist export <playlist_id> --format txt'),
-	'playlist.offload': http('POST', '/api/v1/offload/playlists/{playlist_id}', 'opendj offload playlist <playlist_id>'),
+	'playlist.export_txt': http(
+		'GET',
+		'/api/v1/playlists/{playlist_id}/export.txt',
+		'opendj playlist export <playlist_id> --format txt'
+	),
+	// LIBM-16515: the playlist as M3U8, CSV or rekordbox XML, and the collection as rekordbox XML.
+	'playlist.export_m3u8': http(
+		'GET',
+		'/api/v1/playlists/{playlist_id}/export.m3u8',
+		'opendj playlist export <playlist_id> --format m3u8'
+	),
+	'playlist.export_csv': http(
+		'GET',
+		'/api/v1/playlists/{playlist_id}/export.csv',
+		'opendj playlist export <playlist_id> --format csv'
+	),
+	'playlist.export_xml': http(
+		'GET',
+		'/api/v1/playlists/{playlist_id}/export.xml',
+		'opendj playlist export <playlist_id> --format rekordbox-xml'
+	),
+	'library.export_xml': http(
+		'GET',
+		'/api/v1/library/export.xml',
+		'opendj library export --format rekordbox-xml --out <file>'
+	),
+	'playlist.offload': http(
+		'POST',
+		'/api/v1/offload/playlists/{playlist_id}',
+		'opendj offload playlist <playlist_id>'
+	),
 	'playlist.offload_restore': http(
 		'POST',
 		'/api/v1/offload/playlists/{playlist_id}/restore',
@@ -159,17 +196,33 @@ export const MENU_COMMANDS = {
 	'playlist.remove_items': http('POST', '/api/v1/playlists/{playlist_id}/items:remove'),
 	'playlist.select': ipc('browser_select_playlist'),
 	'section.add': http('POST', '/api/v1/sections', 'opendj api POST /api/v1/sections'),
-	'section.update': http('PATCH', '/api/v1/sections/{section_id}', 'opendj api PATCH /api/v1/sections/{id}'),
-	'section.delete': http('DELETE', '/api/v1/sections/{section_id}', 'opendj api DELETE /api/v1/sections/{id}'),
+	'section.update': http(
+		'PATCH',
+		'/api/v1/sections/{section_id}',
+		'opendj api PATCH /api/v1/sections/{id}'
+	),
+	'section.delete': http(
+		'DELETE',
+		'/api/v1/sections/{section_id}',
+		'opendj api DELETE /api/v1/sections/{id}'
+	),
 	'playlist_tree.order': http('PUT', '/api/v1/playlist-tree/order'),
 	'smartlist.create': http('POST', '/api/v1/smartlists'),
 	'smartlist.update': http('PUT', '/api/v1/smartlists/{smartlist_id}'),
 	'smartlist.delete': http('DELETE', '/api/v1/smartlists/{smartlist_id}'),
 	'smartlist.duplicate': http('POST', '/api/v1/smartlists/{smartlist_id}/duplicate'),
 	// SMART (#10024): re-evaluate the rule now; membership is evaluated live on every read.
-	'smartlist.refresh': http('GET', '/api/v1/smartlists/{smartlist_id}/tracks', 'opendj api GET /api/v1/smartlists/{id}/tracks'),
+	'smartlist.refresh': http(
+		'GET',
+		'/api/v1/smartlists/{smartlist_id}/tracks',
+		'opendj api GET /api/v1/smartlists/{id}/tracks'
+	),
 	// USB sticks (USBEXP-04).
-	'usb.export.plan': http('POST', '/api/v1/usb-export/plan', 'python -m apps.sync.usb.pioneer.export_workflow plan'),
+	'usb.export.plan': http(
+		'POST',
+		'/api/v1/usb-export/plan',
+		'python -m apps.sync.usb.pioneer.export_workflow plan'
+	),
 	'usb.eject': http('POST', '/api/v1/usb/eject'),
 	'usb.volumes': http('GET', '/api/v1/usb/volumes')
 } as const satisfies Record<string, MenuCommand>;

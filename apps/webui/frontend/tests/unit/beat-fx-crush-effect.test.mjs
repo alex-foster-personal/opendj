@@ -92,7 +92,14 @@ function fakeContext() {
 		createBiquadFilter: () => ctx._node('biquad', { frequency: 350, Q: 1, gain: 0, detune: 0 }),
 		createWaveShaper: () => Object.assign(ctx._node('waveshaper', {}), { curve: null }),
 		createChannelSplitter: () => ctx._node('splitter', {}),
-		createChannelMerger: () => ctx._node('merger', {})
+		createChannelMerger: () => ctx._node('merger', {}),
+		createConstantSource: () =>
+			Object.assign(ctx._node('retirement', {}), {
+				start() {},
+				stop(at) {
+					this.stopAt = at;
+				}
+			})
 	};
 	Object.defineProperty(ctx, 'created', { value: [], enumerable: false });
 	return { ctx, urls, release };
@@ -114,6 +121,7 @@ function buildChannels() {
 	const fake = fakeContext();
 	const masterGain = fake.ctx.createGain();
 	channel.buildDeckChannelGraph({
+		eqVoicing: 'current',
 		ctx: fake.ctx,
 		mixerState: { channels: { 1: STRIP, 2: STRIP, 3: STRIP, 4: STRIP }, crossfader: 0.5 },
 		masterGain,
@@ -236,7 +244,7 @@ test('crush ignores the beat division: no beats needed, the mirror says null, th
 	assert.deepEqual([view.effect, view.beats, view.beat_ms], ['crush', null, null]);
 	assert.equal(panel.beatFxTimeReadout(view), '');
 	assert.equal(panel.beatFxDivisionLabel(view.beats), '');
-	assert.equal(panel.beatFxBeatStepCommand(view.beats, 1), null);
+	assert.equal(panel.beatFxBeatStepCommand(view, 1), null);
 	live.applyBeatFx({ effect: 'echo' });
 	assert.deepEqual([live.beatFxView().beats, live.beatFxView().beat_ms], [1, 468.75]);
 });

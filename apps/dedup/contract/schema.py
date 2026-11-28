@@ -2,8 +2,8 @@
 
 This is the *fallback* schema: when the Phase 5 shared-state store is
 not yet available we create these tables in
-``(private path)``. If Phase 5 later lands the same tables in
-``(private path)``, migration is a straight-up INSERT SELECT.
+``private-path-redacted``. If Phase 5 later lands the same tables in
+``private-path-redacted``, migration is a straight-up INSERT SELECT.
 
 Tables:
 
@@ -76,6 +76,18 @@ CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS idx_events_stable_id ON events(stable_id) WHERE stable_id IS NOT NULL;
 """
 
+# Columns added after the base DDL; both ``ensure_schema`` paths apply this list.
+DUPLICATE_CLUSTERS_COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    (
+        "flagged_manual_review",
+        "ALTER TABLE duplicate_clusters ADD COLUMN flagged_manual_review INTEGER NOT NULL DEFAULT 0",
+    ),
+    (
+        "basis",
+        "ALTER TABLE duplicate_clusters ADD COLUMN basis TEXT NOT NULL DEFAULT 'fingerprint'",
+    ),
+)
+
 
 def ensure_schema(db_path: Path) -> None:
     """Create (or migrate) the dedup schema at ``db_path``.
@@ -94,10 +106,9 @@ def ensure_schema(db_path: Path) -> None:
     try:
         conn.executescript(SCHEMA_SQL)
         cluster_columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(duplicate_clusters)")}
-        if "flagged_manual_review" not in cluster_columns:
-            conn.execute("ALTER TABLE duplicate_clusters ADD COLUMN flagged_manual_review INTEGER NOT NULL DEFAULT 0")
-        if "basis" not in cluster_columns:
-            conn.execute("ALTER TABLE duplicate_clusters ADD COLUMN basis TEXT NOT NULL DEFAULT 'fingerprint'")
+        for column_name, alter_sql in DUPLICATE_CLUSTERS_COLUMN_MIGRATIONS:
+            if column_name not in cluster_columns:
+                conn.execute(alter_sql)
         conn.commit()
     finally:
         conn.close()

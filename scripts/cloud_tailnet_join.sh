@@ -11,7 +11,7 @@
 #   ODJ_TAILNET_HOSTNAME  node name, default cloud-agent-<short host id>
 #
 # Network: the environment needs Custom access with *.tailscale.com and
-# pkgs.tailscale.com allowed ((private path)).
+# pkgs.tailscale.com allowed (private-path-redacted).
 #
 # Idempotent: an already-running, logged-in tailscaled is left alone.
 set -euo pipefail

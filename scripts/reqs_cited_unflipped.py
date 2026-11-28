@@ -50,7 +50,7 @@ from scripts import build_reqs_json
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REQS_JSON = REPO_ROOT / "reqs.json"
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 DEFAULT_DAYS = 7
 # A merged PR whose title starts like this recorded the id rather than shipped it.
 DOCS_TITLE = re.compile(r"^docs\b")
@@ -215,8 +215,9 @@ def main(
         return 2
 
     if effective_reqs_path == REQS_JSON:
-        build_reqs_json.ensure_output()
-    payload = json.loads(effective_reqs_path.read_text())
+        payload = build_reqs_json.build_payload()
+    else:
+        payload = json.loads(effective_reqs_path.read_text(encoding="utf-8"))
     try:
         prs = fetch(window.search)
     except Exception as exc:

@@ -68,7 +68,10 @@ def _two_segment_block() -> dict[str, Any]:
         ends=tuple(float(bar) * 2.0 for bar in range(1, 33)),
     )
     block = segments.segment_bars(
-        _bar_chroma([C_MAJOR] * 16 + [A_MINOR] * 16), grid, duration_s=64.0
+        _bar_chroma([C_MAJOR] * 16 + [A_MINOR] * 16),
+        grid,
+        duration_s=64.0,
+        split_bars=frozenset({16}),
     )
     assert block.status == "ok" and len(block.segments) == 2, block
     return block.to_payload()
@@ -106,6 +109,8 @@ def _matching_beatgrid_record(stable_id: str) -> AnalysisRecord:
         "first_downbeat_s": 0.0,
         "tempo_changes": [],
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
     }
     return AnalysisRecord(
         stable_id=stable_id,
@@ -378,6 +383,7 @@ def test_the_composed_overlay_still_replaces_the_beatgrid_block(state_db: Path) 
                 "beats": beats, "bpm": 120.0, "bpm_confidence": 0.9,
                 "octave_reason": "in_band", "first_downbeat_s": 0.0,
                 "tempo_changes": [], "static_grid_untrusted": False,
+                "beats_per_bar": 4, "beats_per_bar_status": "unmeasured",
             })},
         ),
         db_path=state_db,

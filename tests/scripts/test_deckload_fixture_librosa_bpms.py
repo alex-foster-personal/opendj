@@ -9,6 +9,7 @@ import pytest
 
 from apps.analysis.record import AnalysisRecord
 from apps.webui.frontend.tests.e2e.support import cmdk_preview_cue_fixture
+from apps.webui.frontend.tests.e2e.support import deckload_fixture as fx
 from apps.webui.frontend.tests.e2e.support.deckload_fixture import (
     FIXTURE_TRACKS,
     PERFORMANCE_FOLD_TRACK,
@@ -16,6 +17,12 @@ from apps.webui.frontend.tests.e2e.support.deckload_fixture import (
     FixtureTrack,
     _assert_fixture_bpms,
 )
+
+
+def test_facade_reexports_run_librosa_analysis_for_cmdk_fixture() -> None:
+    """cmdk_preview_cue_fixture imports deckload._run_librosa_analysis on the facade."""
+    assert fx._run_librosa_analysis is not None
+    assert fx._run_librosa_analysis.__module__.endswith("deckload_fixture_analysis")
 
 
 def _record(stable_id: str, bpm: float) -> AnalysisRecord:

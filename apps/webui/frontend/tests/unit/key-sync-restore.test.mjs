@@ -35,7 +35,7 @@ function deckBase(overrides = {}) {
 		stable_id: 'sid-key-restore',
 		position_ms: 0,
 		pitch: 1,
-		pitch_range: 8,
+		pitch_range: 10,
 		quantize_enabled: true,
 		beat_sync_enabled: false,
 		master_tempo_enabled: true,

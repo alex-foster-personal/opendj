@@ -216,6 +216,30 @@ def test_tombstoned_remove(client: TestClient, db_path: Path) -> None:
     assert r_del.status_code == 200, r_del.text
 
 
+@pytest.mark.requirement("LIBM-21")
+def test_remove_refuses_foreign_playlist_item_id(client: TestClient, db_path: Path) -> None:
+    """[if] items:remove names another playlist's item id [then] 404 and that row stays live, [else stop]."""
+    pid_a, _etag_a = _seed_500_playlist(client, db_path)
+    before_a = _dump_all(db_path, pid_a)
+    body_b, etag_b = _create(client, "Other scale")
+    pid_b = body_b["playlist_id"]
+    etag_b = _put_tracks(client, pid_b, etag_b, ["t-extra"])
+    foreign_item_id = _ordered_live(db_path, pid_b)[0][0]
+    before_b = _dump_all(db_path, pid_b)
+    r = client.post(
+        f"/api/v1/playlists/{pid_a}/items:remove",
+        json={"item_ids": [foreign_item_id]},
+    )
+    assert r.status_code == 404, r.text
+    body = r.json()
+    assert body["error"] == "not_found"
+    assert pid_a in body["message"]
+    assert foreign_item_id in body["message"]
+    assert "membership" in body["message"]
+    assert _dump_all(db_path, pid_a) == before_a
+    assert _dump_all(db_path, pid_b) == before_b
+
+
 @pytest.mark.requirement("LIBM-22")
 def test_slice_move(client: TestClient, db_path: Path) -> None:
     """[if] a five-row slice is moved [then] only those order_keys change, [else stop]."""
@@ -336,7 +360,7 @@ def test_rename_then_add_no_precondition(client: TestClient, db_path: Path) -> N
         json={"name": "Renamed Scale Set"},
         headers={"If-Match": etag},
     )
-    assert r_rename.status_code == 200, r.text
+    assert r_rename.status_code == 200, r_rename.text
     r_add = client.post(
         f"/api/v1/playlists/{pid}/items:add",
         json={"stable_ids": ["t-extra"]},

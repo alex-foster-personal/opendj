@@ -53,8 +53,10 @@ export interface LoopState {
 	out_ms: number;
 	/** True when the audio engine is actively looping this range. */
 	engaged: boolean;
-	/** Beat length (4/8/16) when beat-quantised; null when time-based. */
+	/** Requested beat count for measured or BPM-estimated loops; null for manual ranges. */
 	beat_length: number | null;
+	/** Present only for a BPM-estimated duration, never proof of grid phase. */
+	bpm_estimate?: { bpm: number };
 }
 
 /** Last engaged loop on this track load, for RELOOP after exit (DECKUX-10478). */
@@ -62,6 +64,8 @@ export interface LoopMemory {
 	in_ms: number;
 	out_ms: number;
 	beat_length: number | null;
+	/** Present only for a BPM-estimated duration, never proof of grid phase. */
+	bpm_estimate?: { bpm: number };
 }
 
 /** One secondary in-deck safety loop (auto-engages when its out is reached). */
@@ -69,6 +73,8 @@ export interface SafetyLoopSlot {
 	in_ms: number;
 	out_ms: number;
 	beat_length: number | null;
+	/** Present only for a BPM-estimated duration, never proof of grid phase. */
+	bpm_estimate?: { bpm: number };
 	/** When true, engine engages this loop when playback reaches its out. */
 	armed: boolean;
 }
@@ -142,6 +148,8 @@ export interface DeckState {
 	slip_active: boolean;
 	/** Hidden linear playhead in milliseconds while SLIP is active, otherwise null. */
 	slip_position_ms: number | null;
+	/** REV: the deck plays backwards at its tempo while true (DECKUX-16907). */
+	reverse_enabled: boolean;
 	/** Beat-only or beat-number-within-bar phase alignment. */
 	sync_mode: SyncMode;
 	/** Explicit grid/rate/scheduling failure. null means no sync failure. */

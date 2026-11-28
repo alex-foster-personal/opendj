@@ -36,13 +36,15 @@ const source = () => ({
 	pinned: ['s2'],
 	editing: 's3',
 	loaded: true,
-	engineReady: true
+	engineReady: true,
+	played: { s1: 3 },
+	tracksGoneBy: 7
 });
 const PHASES = { s1: 'playing', s2: 'free', s3: 'previewing', s4: 'armed' };
 
 test('the mirror reads each edge, the pins, the editor and the sounding slots', () => {
 	/** [if] R shows 3 results and s1 plays, s4 is armed, s3 previews [then] the section says exactly that, [else stop]. */
-	const out = m.buildSamplerMirror(source(), true, (id) => PHASES[id]);
+	const out = m.buildSamplerMirror(source(), true, (id) => PHASES[id], 0.25);
 	assert.deepEqual(out, {
 		enabled: true,
 		loaded: true,
@@ -57,22 +59,26 @@ test('the mirror reads each edge, the pins, the editor and the sounding slots', 
 			{ slot_id: 's1', phase: 'playing' },
 			{ slot_id: 's4', phase: 'armed' }
 		],
-		preview: 's3'
+		preview: 's3',
+		bus_rms: 0.25,
+		tracks_gone_by: 7,
+		played: [{ slot_id: 's1', tone: 'fading', tracks_since: 4 }]
 	});
 });
 
 test('with nothing sounding and the sampler off the section says so', () => {
 	/** [if] every slot is free and the sampler is off [then] voices is empty, preview null, enabled false, [else stop]. */
-	const out = m.buildSamplerMirror(source(), false, () => 'free');
+	const out = m.buildSamplerMirror(source(), false, () => 'free', null);
 	assert.equal(out.enabled, false);
 	assert.deepEqual(out.voices, []);
 	assert.equal(out.preview, null);
+	assert.equal(out.bus_rms, null);
 });
 
 test('the section is a copy, not a view of the store', () => {
 	/** [if] a later store write changes a published section [then] the mirror leaks live state, [else stop]. */
 	const src = source();
-	const out = m.buildSamplerMirror(src, true, () => 'free');
+	const out = m.buildSamplerMirror(src, true, () => 'free', null);
 	src.pinned.push('s9');
 	src.edges.L.filters.vocals = false;
 	assert.deepEqual(out.pinned, ['s2']);

@@ -1,6 +1,6 @@
 """B2BPAIR-01..03: B2B pairing core. One short code, one input, a long-lived peer token.
 
-ADR-NEW ((private path)). The inviter shows a
+ADR-NEW (private-path-redacted). The inviter shows a
 6-character Crockford base32 code (``K7Q-4MX``); the joiner types it once. The code is the
 password of a SPAKE2 exchange (the PAKE magic-wormhole uses; HomeKit's SRP and Apple TV's PIN
 pairing are the same idea), so:

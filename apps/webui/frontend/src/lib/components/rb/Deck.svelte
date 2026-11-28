@@ -3,7 +3,7 @@
 	// REAL: header meta + artwork, strip overview waveform click-to-seek,
 	// hot-cue bank jumps, INT beat-loop cluster, CUE + play/pause transport,
 	// Q, BEAT SYNC, MASTER, MT, KEY SYNC, key nudge, SLIP, jog readouts +
-	// position tick, pitch fader + 8/16/WIDE range switcher. Stems are live
+	// position tick, pitch fader + 6/10/16/WIDE range button. Stems are live
 	// only for validated real Demucs artifacts.
 	// Grid adjust / grid shift (GRIDEDIT-6235) live in deck/GridEditButtons.
 	// INERT (plannedTitle per control): HOT CUE dropdown, AU, MA.
@@ -37,11 +37,19 @@
 		performanceCommandStatus,
 		dismissPerformanceDeckError,
 		dispatchPerformanceCommand,
+		queryDeckRoll,
 		queryPerformanceState,
 		queryQuantizedLaunchArmed,
 		runPerformanceCommandFromUi
 	} from '$lib/rb/performance-ipc.svelte';
+	import { ROLL_STACK_MAX } from '$lib/player/transport/roll-state';
+	import {
+		pressBeatLoopRoll,
+		releaseBeatLoopRoll,
+		releaseBeatLoopRollSource
+	} from '$lib/rb/beat-loop-roll-runtime.svelte';
 	import { masterButtonCommand } from '$lib/rb/master-election';
+	import { pitchFaderSendsTempo } from '$lib/rb/deck-tempo-lock';
 	import { pushToast } from '$lib/stores.svelte';
 	import {
 		deckHoverEnter,
@@ -53,7 +61,7 @@
 	import { lyricEntry } from '$lib/lyrics/lyrics-cache.svelte';
 	import { adaptLyricTrack } from '$lib/rb/lyrics/build-track';
 	import type { LyricsTrack } from '$lib/rb/lyrics/types';
-	import { uiPrefs } from '$lib/rb/prefs.svelte';
+	import { setStemRowMode, uiPrefs } from '$lib/rb/prefs.svelte';
 	import {
 		acceptTrackDragOver,
 		applyDeckTrackDrop,
@@ -65,12 +73,17 @@
 	import type { DeckState, QuantizeGrid } from '$lib/rb/deck-state-types';
 	import type { HotCueSlot } from '$lib/rb/hot-cue-types';
 	import { quickModePlan, type StemQuickMode } from '$lib/rb/stem-quick-mode';
+	import type { StemRowCommand } from '$lib/rb/stem-row-mode';
 	import type { StemControl } from '$lib/rb/stem-types';
 	import BeatJump from './deck/BeatJump.svelte';
 	import type { BeatJumpSize } from '$lib/rb/beat-jump-size.svelte';
 	import DeckHeader from './deck/DeckHeader.svelte';
 	import HotCueBank from './deck/HotCueBank.svelte';
 	import BeatJumpPads from './deck/BeatJumpPads.svelte';
+	import BeatLoopPads from './deck/BeatLoopPads.svelte';
+	import KeyShiftPads from './deck/KeyShiftPads.svelte';
+	import KeyboardPads from './deck/KeyboardPads.svelte';
+	import SamplerPads from './deck/SamplerPads.svelte';
 	import { padModeFor } from '$lib/rb/pad-mode-state.svelte';
 	import JogDial from './deck/JogDial.svelte';
 	import LoopCluster from './deck/LoopCluster.svelte';
@@ -96,6 +109,7 @@
 	import GridEditButtons from './deck/GridEditButtons.svelte';
 	import ReactIsland from '$lib/react/ReactIsland.svelte';
 	import { reactDeckEnabled } from '$lib/react/react-deck-flag';
+	import { partnerDecks } from '$lib/rb/link/partner-decks.svelte';
 
 	let { deckId }: { deckId: DeckId } = $props();
 
@@ -123,6 +137,7 @@
 	}
 
 	const deck: DeckState = $derived(getDeckState(deckId));
+	const rollDeck = $derived(queryDeckRoll(deckId));
 	const pitchRange: PitchRange = $derived(pitchRanges[deckId]);
 	const pending: boolean = $derived(performanceCommandStatus.deck_pending[deckId] > 0);
 
@@ -274,8 +289,13 @@
 	 * honour BeatSyncMax - routed through hot_cue_trigger, not seekTo, so it
 	 * can arm for the deck's own next downbeat instead of jumping immediately.
 	 * Q1: see `playPause` for the `pressT0Ms` contract. */
-	async function triggerHotCue(slot: HotCueSlot, pressT0Ms?: number): Promise<void> {
-		await runPerformanceCommandFromUi({ type: 'hot_cue_trigger', deck: deckId, slot }, pressT0Ms);
+	async function triggerHotCue(slot: HotCueSlot, pressT0Ms?: number, held?: boolean): Promise<void> {
+		await runPerformanceCommandFromUi({ type: 'hot_cue_trigger', deck: deckId, slot, ...(held === undefined ? {} : { held }) }, pressT0Ms);
+	}
+
+	/** #9970: SLIP pad release; a release after a track load is logged and ignored by the engine. */
+	async function releaseHotCue(slot: HotCueSlot): Promise<void> {
+		await runPerformanceCommandFromUi({ type: 'hot_cue_trigger', deck: deckId, slot, held: false });
 	}
 
 	/**
@@ -304,8 +324,17 @@
 		await runPerformanceCommandFromUi({ type: 'cue', deck: deckId }, pressT0Ms);
 	}
 
+	/** DECKUX-16904: CUE hold-to-preview; see TransportCluster for the press threshold. */
+	async function holdCue(held: boolean, pressT0Ms?: number): Promise<void> {
+		await runPerformanceCommandFromUi({ type: 'cue_hold', deck: deckId, held }, pressT0Ms);
+	}
+
 	async function callMemoryCue(direction: 'prev' | 'next', pressT0Ms?: number): Promise<void> {
 		await runPerformanceCommandFromUi({ type: 'memory_cue_call', deck: deckId, direction }, pressT0Ms);
+	}
+
+	async function storeMemoryCue(): Promise<void> {
+		await runPerformanceCommandFromUi({ type: 'memory_cue_add', deck: deckId });
 	}
 
 	async function engageBeatLoop(beats: number, startMs?: number): Promise<void> {
@@ -504,6 +533,11 @@
 		});
 	}
 
+	/** STEMPERF-11755: stem row mode dispatches through the same path as a chip. */
+	async function runStemRowCommand(command: StemRowCommand): Promise<void> {
+		await runPerformanceCommandFromUi(command);
+	}
+
 	function setStemGain(stem: StemControl, value: number): void {
 		void runPerformanceCommandFromUi({ type: 'stem_gain', deck: deckId, stem, value });
 	}
@@ -523,6 +557,10 @@
 		});
 	}
 
+	async function toggleReverse(): Promise<void> {
+		await runPerformanceCommandFromUi({ type: 'reverse', deck: deckId, enabled: !deck.reverse_enabled });
+	}
+
 	async function syncKey(): Promise<void> {
 		await runPerformanceCommandFromUi({
 			type: 'key_sync',
@@ -540,18 +578,16 @@
 	// they go straight to the REST write surface, then refresh the deck's
 	// hot_cues from the backend (rb_vendor.fetch_cues is always live).
 
+	// A playing Beat Sync follower is locked to its master: the fader move is
+	// ignored (rekordbox behaviour), never sent for the engine to refuse.
 	async function setTempo(ratio: number): Promise<void> {
+		if (!pitchFaderSendsTempo(deckId, deckStates, DECK_IDS)) return;
 		await runPerformanceCommandFromUi({ type: 'tempo', deck: deckId, ratio });
 	}
 
-	// setPitchRange throws if the current pitch no longer fits the target
-	// range (engine contract: explicit reset, never a silent clamp) - reset
-	// to 0% first so the range switch always succeeds visibly.
+	// setPitchRange keeps the tempo and clamps it to the new range's edge only
+	// when it no longer fits (DECKCTL-16903); the fader follows deck.pitch.
 	async function setPitchRangeUi(range: PitchRange): Promise<void> {
-		if (range !== pitchRange && Math.abs(deck.pitch - 1) * 100 > range + 1e-9) {
-			await runPerformanceCommandFromUi({ type: 'tempo', deck: deckId, ratio: 1 });
-			if (Math.abs(getDeckState(deckId).pitch - 1) * 100 > range + 1e-9) return;
-		}
 		await runPerformanceCommandFromUi({ type: 'pitch_range', deck: deckId, range });
 	}
 	async function unloadDeck(): Promise<void> {
@@ -595,6 +631,8 @@
 	const mirrored: boolean = $derived(
 		(deckId === 2 || deckId === 4) ? uiPrefs.deck_right_mirror : uiPrefs.deck_left_mirror
 	);
+	// B2BBOOTH-16134b: a shared-booth deck holding the other DJ's track wears the partner colour.
+	const partner = $derived(partnerDecks[deckId]);
 </script>
 
 <section
@@ -610,6 +648,7 @@
 	class:deck-looping={deckLook.looping}
 	data-deck={deckId}
 	data-deck-hover={deckId}
+	data-partner-deck={partner !== null ? 'true' : undefined}
 	use:selectorNode={{ id: selId.deck(deckId), kind: 'group', enabled: deckSelectable }}
 	data-command-pending={pending}
 	data-stems-state={stemStateName}
@@ -631,6 +670,9 @@
 		<PadStrip />
 	{/if}
 
+	{#if partner !== null}
+		<span class="rb-partner-from deck-partner-from" data-testid="deck-partner-from">from {partner.name}</span>
+	{/if}
 	<DeckHeader
 		{deck}
 		{deckId}
@@ -679,11 +721,28 @@
 		<div class="cue-flex" bind:this={cueFlexEl}>
 			{#if padModeFor(deckId) === 'beat-jump'}
 				<BeatJumpPads {deck} {pending} onJump={beatJump} />
+			{:else if padModeFor(deckId) === 'beat-loop'}
+				<BeatLoopPads
+					{deck}
+					rollBeats={rollDeck.roll_beats}
+					rollStackFull={rollDeck.roll_stack.length >= ROLL_STACK_MAX}
+					onPress={(key, beats, t) => pressBeatLoopRoll(deckId, key, beats, t, 'user-ui')}
+					onRelease={(key, t) => releaseBeatLoopRoll(deckId, key, t, 'user-ui')}
+					onReleaseSource={(source) =>
+						releaseBeatLoopRollSource(deckId, source, undefined, 'user-ui')}
+				/>
+			{:else if padModeFor(deckId) === 'key-shift'}
+				<KeyShiftPads {deck} {pending} onPress={runPerformanceCommandFromUi} />
+			{:else if padModeFor(deckId) === 'keyboard'}
+				<KeyboardPads {deck} {pending} onPress={runPerformanceCommandFromUi} />
+			{:else if padModeFor(deckId) === 'sampler'}
+				<SamplerPads {deck} {pending} onPress={runPerformanceCommandFromUi} />
 			{:else}
 			<HotCueBank
 				{deck}
 				{pending}
 				onJump={triggerHotCue}
+				onRelease={releaseHotCue}
 				onSave={hotCueActions.saveHotCueAt}
 				onRename={hotCueActions.renameHotCueAt}
 				onDelete={hotCueActions.clearHotCueAt}
@@ -719,7 +778,10 @@
 				{pending}
 				quantizedLaunchArmed={queryQuantizedLaunchArmed(deckId)}
 				onCue={returnToCue}
+				onCueHold={holdCue}
 				onMemoryCueCall={callMemoryCue}
+				onMemoryCue={storeMemoryCue}
+				onReverse={toggleReverse}
 				onPlayPause={playPause}
 			/>
 		</div>
@@ -757,19 +819,27 @@
 				props={{
 					deck: stemRowDeck,
 					pending,
+					mode: uiPrefs.stem_row_mode,
+					onModeChange: setStemRowMode,
+					onStemCommand: runStemRowCommand,
 					onMute: toggleStemMute,
 					onSolo: toggleStemSolo,
 					onGain: setStemGain,
 					onLoad: loadStems,
 					separate: separateView,
 					onSeparate: separateStems,
-					onQuickMode: applyStemQuickMode
+					onQuickMode: applyStemQuickMode,
+					stemsResetOn: trackLoadResetEnabled('stems'),
+					onOpenResetConfig: (el: HTMLElement) => toggleTrackLoadResetPanel('stems', el, deck.deck_id)
 				}}
 			/>
 		{:else}
 			<StemRow
 				{deck}
 				{pending}
+				mode={uiPrefs.stem_row_mode}
+				onModeChange={setStemRowMode}
+				onStemCommand={runStemRowCommand}
 				onMute={toggleStemMute}
 				onSolo={toggleStemSolo}
 				onGain={setStemGain}
@@ -907,6 +977,17 @@
 			var(--rb-deck-link-tick),
 			inset 0 0 0 2px var(--rb-yellow);
 	}
+	/* B2BBOOTH-16134b: the other DJ's deck is framed in the partner colour over every resting,
+	   focus and selected stroke (doubled class: it must win them); a partner master keeps its
+	   yellow ring inside the purple one. */
+	.rb-deck.rb-deck[data-partner-deck='true'] {
+		box-shadow: inset 0 0 0 2px var(--rb-partner);
+	}
+	.rb-deck.rb-deck.is-master[data-partner-deck='true'] {
+		box-shadow:
+			inset 0 0 0 2px var(--rb-partner),
+			inset 0 0 0 4px var(--rb-yellow);
+	}
 	/* Finished, or paused longer than 30s: pull the whole panel back so a
 	   deck that is actually playing stays the bright one. A veil, not a
 	   filter: a filter would make the deck the containing block for its
@@ -942,7 +1023,9 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		min-width: 0;
-		overflow: hidden;
+		overflow-x: hidden;
+		/* Safety-loop controls paint on this row's bottom edge (ui-border-audit, #13525). */
+		overflow-y: visible;
 	}
 	/* DECKUX-8360: a true mirror. The row order reverses, and so do the two
 	   side-by-side groups inside it (loop | jump, dial | Q/SLIP/MT column), so
@@ -963,6 +1046,7 @@
 		flex: 0 0 auto;
 	}
 	.loop-col {
+		position: relative;
 		display: flex;
 		flex-direction: row;
 		align-items: flex-start;

@@ -12,10 +12,30 @@ let sink: SettingSaveErrorSink = (message, cause) => {
 	console.error(`[settings] ${message}`, cause);
 };
 
+/** While a Cmd K pick is in flight, save failures also reach runAction's error line. */
+let saveWatchDepth = 0;
+const saveWatchMessages: string[] = [];
+
+export interface SettingSaveWatch {
+	end: () => string | null;
+}
+
+export function beginSettingSaveWatch(): SettingSaveWatch {
+	const from = saveWatchMessages.length;
+	saveWatchDepth += 1;
+	return {
+		end: () => {
+			saveWatchDepth = Math.max(0, saveWatchDepth - 1);
+			return saveWatchMessages[from] ?? null;
+		}
+	};
+}
+
 export function installSettingSaveErrorSink(next: SettingSaveErrorSink): void {
 	sink = next;
 }
 
 export function reportSettingSaveError(message: string, cause: unknown): void {
 	sink(message, cause);
+	if (saveWatchDepth > 0) saveWatchMessages.push(message);
 }

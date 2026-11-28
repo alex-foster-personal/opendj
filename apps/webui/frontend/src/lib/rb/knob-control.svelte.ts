@@ -8,7 +8,9 @@
  * with 2+ selected moves the whole group, led by the control under the
  * pointer (R2, Wed 7 Oct 2026); Opt held flips one side (R3). Channel faders
  * join the same selection as `deck:fader`. Esc or a
- * click on empty space clears the set. Plain click/drag does not select.
+ * click on empty space clears the set. DIALQ (the maintainer, Fri 20 Nov 2026): a plain click
+ * (no drag) selects that one control, so "click a dial, press a number" is the default;
+ * a click selection leaves the page wheel alone (only a Shift group owns it).
  * Alt/Option+click two knobs to link (turn one down => other up).
  * Digits 1-9 glide the selection to a commanded position over the move length
  * (4 beats by default; = and - double and halve it, 1 to 16, #9455);
@@ -26,8 +28,14 @@ import { isTextEntryTarget } from '$lib/keyboard/text-entry-target';
 import { isSettingsOpen } from '$lib/settings/overlay.svelte';
 import { detectWheelInputKind, scaledWheelStep } from './wheel-adjust';
 import { gainedStraightDrag } from './drag-sensitivity.svelte';
+import { cancelAnimation } from './dial-animations.svelte';
+import { scheduledRamps } from './ramp-schedule.svelte';
 import {
+	DIAL_QUEUE_POINTS,
+	type DialQueueAt,
+	COMMANDED_KEY_COMMANDS,
 	DEFAULT_COMMANDED_BEATS,
+	planCommandedMoves,
 	handleCommandedKeydown,
 	type CommandedKeyDeps,
 	type CommandedMove
@@ -77,6 +85,11 @@ export type KnobRole =
 	| 'filter'
 	| 'hp-mix'
 	| 'hp-level'
+	// Issue #10111: the MIC channel LEVEL in the Audio I/O panel.
+	| 'mic-level'
+	// Issue #10116: the MIC EQ shelves.
+	| 'mic-eq-high'
+	| 'mic-eq-low'
 	| 'stem-vocal'
 	| 'stem-instrumental'
 	| 'stem-drums'
@@ -105,13 +118,16 @@ export const knobUi = $state<{
 	groupHint: { id: string; text: string } | null;
 	/** #9455: the commanded glide length in beats, shared by every dial and fader. */
 	commandedBeats: number;
+	/** DIALQ: how the selection was made; a `click` selection does not take the page wheel. */
+	selectionSource: 'shift' | 'click';
 }>({
 	selectedIds: [],
 	linkPendingId: null,
 	link: null,
 	hoveredId: null,
 	groupHint: null,
-	commandedBeats: DEFAULT_COMMANDED_BEATS
+	commandedBeats: DEFAULT_COMMANDED_BEATS,
+	selectionSource: 'shift'
 });
 
 /**
@@ -504,8 +520,76 @@ export function shiftClickKnob(id: string): boolean {
 	}
 	knobUi.groupHint = null;
 	knobUi.selectedIds = toggleKnobSelection(knobUi.selectedIds, id);
+	knobUi.selectionSource = 'shift';
 	_syncSelectionWindowListeners();
 	return true;
+}
+
+/**
+ * DIALQ: a plain click (no drag) selects this one control, replacing the selection; a
+ * click on a control already selected keeps the selection (a Shift group stays whole).
+ * Running and queued moves on other controls carry on.
+ */
+export function clickSelectKnob(id: string): void {
+	if (knobUi.selectedIds.includes(id)) return;
+	knobUi.groupHint = null;
+	knobUi.selectedIds = [id];
+	knobUi.selectionSource = 'click';
+	_syncSelectionWindowListeners();
+}
+
+/**
+ * DIALQ agent parity (`dial_queue` bus command): glide one control to digit 1..9 now, at the
+ * next beat, bar or phrase, or `inBeats` beats from now, as the keys do on a selection.
+ */
+export function queueKnobGlide(
+	ids: readonly string[],
+	digit: number,
+	at: DialQueueAt,
+	inBeats?: number
+): CommandedMove[] {
+	if (!Number.isInteger(digit) || digit < 1 || digit > 9) {
+		throw new RangeError(`queue digit must be 1..9, got ${digit}`);
+	}
+	if (!DIAL_QUEUE_POINTS.includes(at)) {
+		throw new TypeError(
+			`queue point must be one of ${DIAL_QUEUE_POINTS.join(', ')}, got ${String(at)}`
+		);
+	}
+	const missing = ids.filter((id) => !_registry.has(id));
+	if (ids.length === 0 || missing.length > 0) {
+		throw new Error(
+			ids.length === 0
+				? 'no dial or fader is selected'
+				: `no mounted knob for id(s): ${missing.join(', ')}`
+		);
+	}
+	const command = COMMANDED_KEY_COMMANDS.find((c) => c.digit === digit && !c.jump);
+	if (command === undefined) throw new Error(`no glide command for digit ${digit}`);
+	const moves = planCommandedMoves({
+		command,
+		selectedIds: ids,
+		readValue: readKnobValue,
+		beats: knobUi.commandedBeats
+	}).map((move) => ({
+		...move,
+		...(at === 'now' ? {} : { at }),
+		...(inBeats === undefined ? {} : { inBeats })
+	}));
+	_startGlides(moves);
+	return moves;
+}
+
+/** DIALQ agent parity: `dial_select`; throws for an id with no mounted control. */
+export function agentClickSelectKnob(id: string): void {
+	if (!_registry.has(id)) throw new Error(`no mounted knob for id: ${id}`);
+	clickSelectKnob(id);
+}
+
+/** DIALQ agent parity: `dial_cancel`; throws when nothing is queued or running on the control. */
+export function cancelKnobMove(id: string): void {
+	if (!cancelAnimation(id, 'cancelled by agent'))
+		throw new Error(`no queued or running move on ${id}`);
 }
 
 /** Esc or a click on empty space. */
@@ -801,6 +885,7 @@ export function readKnobValue(id: string): number | null {
 }
 
 function _onWindowWheel(e: WheelEvent): void {
+	if (knobUi.selectionSource === 'click') return;
 	if (!knobUi.selectedIds.some((id) => _registry.has(id))) return;
 	// Ignore when a text field owns focus.
 	const t = e.target;
@@ -902,6 +987,14 @@ export interface KnobSelectionBridge {
 	command: (id: string) => void;
 	/** #9455: the commanded move length in beats that digit glides use. */
 	commandedBeats: () => number;
+	/** DIALQ: select one control as a plain click does (replaces the selection). */
+	clickSelect: (id: string) => void;
+	/** DIALQ: glide the selection to digit 1..9 now or at the next beat, bar or phrase, as the keys do. */
+	queue: (digit: number, at: DialQueueAt) => void;
+	/** DIALQ: stop a queued or running move on one control; false when none ran. */
+	cancel: (id: string) => boolean;
+	/** DIALQ: every queued or running ramp with its countdown. */
+	scheduled: () => ReturnType<typeof scheduledRamps>;
 }
 
 export function installKnobSelectionGlobal(): void {
@@ -949,7 +1042,13 @@ export function installKnobSelectionGlobal(): void {
 			}
 			runPerformanceCommand(def.id, { timeStamp: performance.now(), commanded: host });
 		},
-		commandedBeats: () => knobUi.commandedBeats
+		commandedBeats: () => knobUi.commandedBeats,
+		clickSelect: (id) => agentClickSelectKnob(id),
+		queue: (digit, at) => {
+			queueKnobGlide(commandedKeyHost().selectedIds(), digit, at);
+		},
+		cancel: (id) => cancelAnimation(id, 'cancelled by agent'),
+		scheduled: () => scheduledRamps()
 	};
 	(window as Window & { __mdtKnobSelection?: KnobSelectionBridge }).__mdtKnobSelection = bridge;
 }

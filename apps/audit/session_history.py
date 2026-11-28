@@ -97,7 +97,7 @@ def _spotify_name_index() -> dict[str, tuple[str, str]]:
     human-readable name is resolved live from Spotify at display time and is
     NOT persisted. We rebuild it from (a) ``session_resolved.json`` written by
     the API resolver and (b) every cached playlist payload under
-    ``(private path)/``. File-backed so re-runs need no network.
+    ``private-path-redacted/``. File-backed so re-runs need no network.
     """
     idx: dict[str, tuple[str, str]] = {}
     sp_dir = paths.DATA_DIR / "spotify"

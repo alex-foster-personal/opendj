@@ -4,7 +4,7 @@
     just fmt-changed [--base REV] [--write]
 
 The CI job "format check (changed files)" runs this on every pull request (advisory, see
-(private path) part 9). It reads the diff from the merge-base of HEAD and --base to HEAD
+private-path-redacted part 9). It reads the diff from the merge-base of HEAD and --base to HEAD
 and checks only the files the branch adds, modifies, renames or copies:
 
   - Python (.py, .pyi) with ruff from ops/quality/requirements.txt, `ruff format --check --force-exclude`,
@@ -30,7 +30,7 @@ Requirements (mini-PRD):
 What could satisfy this without satisfying its intent: comparing against the PR's own base file alone
 would let a formatted-at-base file regress, so a SKIP needs the base side to be unformatted itself;
 checking the whole tree would fail every PR on the backlog, so only changed paths are read.
-Standard library plus subprocess. Pinned by (private path).
+Standard library plus subprocess. Pinned by private-path-redacted.
 """
 
 from __future__ import annotations

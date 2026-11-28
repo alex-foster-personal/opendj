@@ -11,6 +11,38 @@
  * the typeof guard only protects unit tests.
  */
 
+import { announceMasterMono } from './master-mono';
+import { announceEqVoicing, assertEqVoicing } from './eq-voicing';
+import { setCrossfaderCurveLaw } from './crossfader-gain-law';
+import {
+	isChannelFaderCurve,
+	setChannelFaderCurveLaw,
+	type ChannelFaderCurve
+} from './channel-fader-gain-law';
+import {
+	announceTalkoverSettings,
+	type TalkoverSettingsLevelDb,
+	type TalkoverSettingsMode
+} from './talkover-settings';
+import {
+	announceMasterAttenuator,
+	assertMasterAttenuatorDb,
+	type MasterAttenuatorDb
+} from './master-attenuator';
+import {
+	DEFAULT_TRIM_RANGE_DB,
+	TRIM_RANGE_DB_VALUES,
+	announceTrimRange,
+	assertTrimRangeDb,
+	type TrimRangeDb
+} from './trim-law';
+import {
+	externalOutputsProblem,
+	isMixerMode,
+	validateExternalOutputs,
+	type ExternalOutputs,
+	type MixerMode
+} from './mixer-mode';
 import {
 	beatJumpSizesFromPrefs,
 	beatJumpSizesToPrefs,
@@ -49,11 +81,8 @@ import {
 	isPinVisibleDays
 } from '$lib/rb/feedback-pin-age';
 import type { PreviewBeatSync } from '$lib/player/preview-beat-sync';
-import {
-	DECIDE_AFTER_MAX_S,
-	DECIDE_AFTER_MIN_S,
-	DEFAULT_DECIDE_AFTER_S
-} from '$lib/rb/auto-play-early';
+import { isAutoCueLevel, type AutoCueLevel } from '$lib/player/auto-cue-level';
+import { DEFAULT_DECIDE_AFTER_S } from '$lib/rb/auto-play-early';
 import {
 	parseWaveHeight,
 	validateWaveHeightPrefFields,
@@ -84,7 +113,7 @@ import {
 	type WaveZoom,
 	type WaveZoomPrefsState
 } from './wave-zoom';
-import type { DeckId } from '$lib/player/constants';
+import { EQ_VOICING_DEFAULT, type DeckId, type EqVoicing } from '$lib/player/constants';
 // Re-exported for the performance IPC, which is at its import fan-out limit.
 export { deckWaveZoom, parseWavePlayheadMode, parseWaveZoom, type WavePlayheadMode, type WaveZoom };
 import {
@@ -105,6 +134,12 @@ import {
 	type AutoAnalyzePrefsState
 } from './auto-analyze-prefs';
 import {
+	ANALYSIS_CHOICE_PREF_DEFAULTS,
+	makeAnalysisChoiceSetters,
+	validateAnalysisChoicePrefFields,
+	type AnalysisChoicePrefsState
+} from './analysis-choice-prefs';
+import {
 	SECTION_OVERLAY_PREF_DEFAULTS,
 	makeSectionOverlaySetters,
 	validateSectionOverlayPrefFields,
@@ -116,6 +151,7 @@ import {
 	validateSpeakerLinkPrefFields,
 	type SpeakerLinkPrefsState
 } from './speaker-link-prefs';
+import { DEFAULT_STEM_ROW_MODE, type StemRowMode } from './stem-row-mode';
 import {
 	KEYBOARD_PREF_DEFAULTS,
 	makeKeyboardSetters,
@@ -141,6 +177,12 @@ import {
 	type VocalLanePrefsState
 } from './vocal-lane-prefs';
 import {
+	CLICK_TRACK_PREF_DEFAULTS,
+	makeClickTrackSetters,
+	validateClickTrackPrefFields,
+	type ClickTrackPrefsState
+} from './click-track-prefs';
+import {
 	WAVE_GRID_LINES_PREF_DEFAULTS,
 	makeWaveGridLinesSetter,
 	validateWaveGridLinesPrefFields,
@@ -164,6 +206,7 @@ import {
 import { canonicalizeLibraryKeyFilter, validateLibraryKeyFilterField } from './library-key-filter';
 import { isPageGoingAway } from '$lib/api/lifecycle-abort';
 import { reportSettingSaveError } from '$lib/settings/setting-save-errors';
+import { DECK_OFFSETS, type DeckOffset } from '$lib/rb/midi/deck-offset';
 import { makeLevelCalibrationSetters } from './level-calibration-prefs';
 import {
 	LYRICS_PREF_DEFAULTS,
@@ -217,6 +260,7 @@ import {
 	makeReduceMotionRefresher,
 	makePrefsHydrator,
 	makeLibraryKeyFilterRehydrator,
+	parseMidiDeckOffsets,
 	setLibraryBrowserDiskPref,
 	setTopbarDiskPref,
 	putDiskPrefsVerified,
@@ -230,6 +274,7 @@ import {
 	parseLastPlaylist,
 	parseLevelCalibration,
 	parseSpotifyLibrary,
+	parseVariantPicks,
 	parseVariants
 } from './prefs-fields';
 import type {
@@ -240,11 +285,10 @@ import type {
 } from './prefs-types';
 import { makeSpotifyLibrarySetters } from './spotify-library-prefs';
 import { validateActiveScheme } from './theme-tokens';
-import { DEFAULT_KEY_NOTATION, installKeyNotationSource, isKeyNotation, KEY_NOTATIONS, type KeyNotation } from './key-notation';
+import { DEFAULT_KEY_NOTATION, installKeyNotationSource, type KeyNotation } from './key-notation';
 import {
 	DEFAULT_HIDDEN_LIBRARY_COLUMNS,
 	toggleHiddenColumn,
-	validateHiddenColumns,
 	type HideableColumn
 } from './library-columns';
 import {
@@ -272,6 +316,9 @@ import {
 } from './skin-layout';
 import { tryOfferGigHelperPromptOnPostureChange } from './gig-helper-prompt.svelte';
 import { announceBeatSyncMaxChange } from './beat-sync-max-enable';
+import { isSamplerReveal, type SamplerReveal } from '$lib/player/sampler/sampler-reveal';
+// Re-exported so the bus types and guards reach the reveal mode through their prefs import (max fan-out).
+export { isSamplerReveal, type SamplerReveal } from '$lib/player/sampler/sampler-reveal';
 // Re-exported so performance-ipc (at the frontend.max_fan_out ceiling) reaches
 // the enabler through the prefs import it already has.
 export { enableBeatSyncAfterLoad, installBeatSyncMaxEnabler } from './beat-sync-max-enable';
@@ -289,6 +336,19 @@ export type { GigHelperPref } from './gig-helper-prefs';
 export type { AppPosturePref } from './app-posture-prefs';
 export type { PerfTierPref } from './perf-tier-prefs';
 export type { AutoSyncPrefs, LastPlaylistPref } from './prefs-types';
+
+import {
+	MIXER_PLACEMENT_VALUES,
+	isMixerPlacement,
+	validateAutomationPrefs,
+	validateLibraryPrefs,
+	validatePerformanceTogglePrefs,
+	validateThemeAndDevicePrefs,
+	type LibraryPrefsValidated,
+	type MixerPlacement,
+	type ThemePrefsValidated
+} from './prefs-load-validate';
+export { MIXER_PLACEMENT_VALUES, isMixerPlacement, type MixerPlacement };
 
 const STORAGE_KEY = 'mdt.rb.ui-prefs.v1';
 
@@ -312,18 +372,13 @@ export type UiTheme = 'dark' | 'light';
 export type AutoSyncDestination = 'rekordbox' | 'djay' | 'open_dj';
 
 /** Crossfader curve selection (MIXUX-08). Only magic is live today. */
-export type CrossfadeCurve = 'magic' | 'bass_swap' | 'linear';
+export type CrossfadeCurve = 'magic' | 'bass_swap' | 'linear' | 'sharp_cut';
+
+/** Issue #9773: channel fader curve (DJM slow rise, linear, fast rise). */
+export type { ChannelFaderCurve };
 
 /** Horizontal wheel target on /performance (MIXUX-08). Color routes to FILTER until built. */
 export type HorizontalWheelKnob = 'filter' | 'color';
-
-/** Issue #9434 / epic #9371: where the mixer sits; layout rendering is MX-2/MX-3. */
-export const MIXER_PLACEMENT_VALUES = ['center', 'sides'] as const;
-export type MixerPlacement = (typeof MIXER_PLACEMENT_VALUES)[number];
-
-export function isMixerPlacement(v: unknown): v is MixerPlacement {
-	return v === 'center' || v === 'sides';
-}
 
 export interface RbUiPrefs
 	extends
@@ -338,12 +393,14 @@ export interface RbUiPrefs
 		DeckDefaultPrefs,
 		SectionOverlayPrefsState,
 		AutoAnalyzePrefsState,
+		AnalysisChoicePrefsState,
 		DeckNumberArtPrefsState,
 		SpeakerLinkPrefsState,
 		KeyboardPrefsState,
 		TempoLanePrefsState,
 		CueMarkerPrefsState,
 		VocalLanePrefsState,
+		ClickTrackPrefsState,
 		WaveGridLinesPrefsState,
 		WaveZoomPrefsState {
 	/** Width, in CSS pixels, of the resizable playlist tree (220 through 520). */
@@ -364,6 +421,8 @@ export interface RbUiPrefs
 	sort_within_sections: boolean;
 	/** Edge sampler on/off (spec edge-sampler 7.4); off = edges never wake, no gutter. */
 	sampler_enabled: boolean;
+	/** How an edge wakes (#14912): `hold_option` = only while Left Option is held, `hover` = pointer alone. */
+	sampler_reveal: SamplerReveal;
 	/** Section ids shown collapsed on this machine. */
 	collapsed_sections: string[];
 	/** How every key cell is written (keys are stored as canonical Camelot). */
@@ -373,10 +432,24 @@ export interface RbUiPrefs
 	/** When true, every transport relocate (including master) uses BAR
 	 * phase-preserving sync so bar 1 stays aligned across synced decks. */
 	beat_sync_max: boolean;
+	/** Issue #10095: master output MONO (both channels 0.5 L + 0.5 R) or STEREO (false, the default). */
+	master_mono: boolean;
+	/** Issue #10127: channel EQ corner set, `current` (250 / 1200 / 5000 Hz, the default) or `djm`. */
+	eq_voicing: EqVoicing;
+	/** Issue #10098: master attenuator under the master volume, 0 (default), -6 or -12 dB. */
+	master_attenuator_db: MasterAttenuatorDb;
+	/** Issue #10108: TRIM range, +6 dB (default, linear in gain) or +9 dB (rekordbox, DJM). */
+	trim_range_db: TrimRangeDb;
+	/** Issue #10113: TALK OVER mode (normal ducks the whole non-mic sum, advanced its mid range only). */
+	mic_talkover_mode: TalkoverSettingsMode;
+	/** Issue #10113: TALK OVER level, -6, -12, -18 (default) or -24 dB. */
+	mic_talkover_level_db: TalkoverSettingsLevelDb;
 	/** DECKCTL-6235 (alpha status I11): the deck AU button. On: a loaded track
 	 * parks at its first memory cue (else its first beat), and a finished
 	 * track restarts from its cue rather than 0:00. */
 	deck_autocue: boolean;
+	/** DECKCTL-9768: where AU parks a load: 'memory' (default, the rule above) or a dB level the mix first reaches. */
+	deck_autocue_level: AutoCueLevel;
 	/**
 	 * CUEOUT-15 R6: tempo of the library preview voice. 'tempo' matches a
 	 * playing master deck when the match fits the preview pitch range (half and
@@ -455,6 +528,8 @@ export interface RbUiPrefs
 	cmdk_command_picks: CommandPick[];
 	/** DECKUX-19: per-stem mini-waveforms under deck wavestack rows. Default off. */
 	show_stems: boolean;
+	/** STEMPERF-11755: deck stem row MUTE / SOLO mode. Default mute. */
+	stem_row_mode: StemRowMode;
 	/** STEMPERF: main waveform paints the sole audible stem's envelope. Default off. */
 	wave_stem_follow: boolean;
 	/** A11Y-11811: Appearance > Reduce motion. OR'd with the OS media query by $lib/motion/reduced-motion. */
@@ -473,6 +548,8 @@ export interface RbUiPrefs
 	deck_hover_link: boolean;
 	/** LIBUX-11716: shrink 4-deck view so the library shows more rows. Default off. */
 	compact_decks: boolean;
+	/** LAUNCH-MON16: open the last app mode directly after the launch screen, no start menu. Default off. */
+	start_menu_skip: boolean;
 	/** Compatible-filter range knobs (LIBUX-32). */
 	compatible_filter: CompatibleFilterPrefs;
 	/** Related Tracks criteria (LIBUX-10046). */
@@ -481,6 +558,11 @@ export interface RbUiPrefs
 	library_watcher_folders: string[];
 	/** Issue #10076: port names whose first-run MIDI setup prompt was dismissed or completed. */
 	midi_setup_dismissed_ports: string[];
+	/** Issue #15312: port names whose MIDI messages are ignored but still learn-logged. */
+	midi_ignored_ports: string[];
+	/** Issue #10105: port name -> deck offset (2 = the device drives decks 3-4). An absent
+	 * key means decks 1-2; the record stays sparse (setMidiDeckOffset deletes 0). */
+	midi_deck_offsets: Record<string, DeckOffset>;
 	/** DECKUX-20: tri-band, mono envelope, line outline or blocks, or 'auto'
 	 * (default) to follow the skin (ui-skin.ts SKIN_WAVE_LOOK). */
 	waveform_design: WaveformDesignPref;
@@ -544,6 +626,12 @@ export interface RbUiPrefs
 	level_calibration: LevelCalibrationPrefs;
 	/** Crossfader curve name; unbuilt curves stay disabled in the UI. */
 	crossfade_curve: CrossfadeCurve;
+	/** Issue #9773: the curve every channel fader's gain runs through; linear is the old law. */
+	channel_fader_curve: ChannelFaderCurve;
+	/** Issue #10119: Mixer Mode; external sends each deck in `external_outputs` to its own output pair. */
+	mixer_mode: MixerMode;
+	/** Issue #10119: saved deck to 1-based LEFT output channel map (odd, distinct, 1..31), read at engine start. */
+	external_outputs: ExternalOutputs;
 	/** Horizontal mouse wheel adjusts filter or color knob on selected channels. */
 	horizontal_wheel_knob: HorizontalWheelKnob;
 	/** R6: click-drag base gain and distance falloff (local-only pref). */
@@ -581,11 +669,19 @@ const DEFAULTS: RbUiPrefs = {
 	library_density: 'compact',
 	sort_within_sections: false,
 	sampler_enabled: true,
+	sampler_reveal: 'hold_option',
 	collapsed_sections: [],
 	key_notation: DEFAULT_KEY_NOTATION,
 	library_hidden_columns: [...DEFAULT_HIDDEN_LIBRARY_COLUMNS],
 	beat_sync_max: true,
+	master_mono: false,
+	eq_voicing: EQ_VOICING_DEFAULT,
+	master_attenuator_db: 0,
+	trim_range_db: DEFAULT_TRIM_RANGE_DB,
+	mic_talkover_mode: 'normal',
+	mic_talkover_level_db: -18,
 	deck_autocue: false,
+	deck_autocue_level: 'memory',
 	// CUEOUT-6060 (the maintainer's recommended default, fleet-af #335 1A): a preview
 	// snaps onto the master's bar in phase. A stored 'tempo' is kept.
 	preview_beat_sync: 'phase',
@@ -608,17 +704,21 @@ const DEFAULTS: RbUiPrefs = {
 	pin_visible_days: PIN_VISIBLE_DAYS_DEFAULT,
 	cmdk_command_picks: [],
 	show_stems: false,
+	stem_row_mode: DEFAULT_STEM_ROW_MODE,
 	wave_stem_follow: false,
 	reduce_motion: false,
 	mixer_stems: false,
 	mixer_placement: 'center',
 	deck_hover_link: true,
 	compact_decks: false,
+	start_menu_skip: false,
 	compatible_filter: { ...COMPATIBLE_FILTER_DEFAULTS },
 	library_related_criteria: { ...RELATED_CRITERIA_DEFAULTS },
 	library_key_filter: [],
 	library_watcher_folders: [],
 	midi_setup_dismissed_ports: [],
+	midi_ignored_ports: [],
+	midi_deck_offsets: {},
 	waveform_design: WAVEFORM_DESIGN_PREF_DEFAULT,
 	wave_height: WAVE_HEIGHT_DEFAULT,
 	wave_eq_reflect: true,
@@ -637,7 +737,7 @@ const DEFAULTS: RbUiPrefs = {
 	deck_layout_animate: true,
 	deck_layout_duration_ms: 200,
 	...TOPBAR_VIEW_DEFAULTS,
-	deck_right_mirror: false,
+	deck_right_mirror: true,
 	deck_left_mirror: false,
 	playlist_tree_view: 'tree',
 	level_calibration: {
@@ -647,16 +747,21 @@ const DEFAULTS: RbUiPrefs = {
 		ceiling_enabled: false
 	},
 	crossfade_curve: 'magic',
+	channel_fader_curve: 'linear',
+	mixer_mode: 'internal',
+	external_outputs: {},
 	horizontal_wheel_knob: 'filter',
 	drag_sensitivity: { base: DRAG_DEFAULTS.base, falloff_px: DRAG_DEFAULTS.falloffPx },
 	...SECTION_OVERLAY_PREF_DEFAULTS,
 	...AUTO_ANALYZE_PREF_DEFAULTS,
+	...ANALYSIS_CHOICE_PREF_DEFAULTS,
 	...DECK_NUMBER_ART_PREF_DEFAULTS,
 	...SPEAKER_LINK_PREF_DEFAULTS,
 	keyboard: { ...KEYBOARD_PREF_DEFAULTS },
 	...TEMPO_LANE_PREF_DEFAULTS,
 	...CUE_MARKER_PREF_DEFAULTS,
 	...VOCAL_LANE_PREF_DEFAULTS,
+	...CLICK_TRACK_PREF_DEFAULTS,
 	...WAVE_GRID_LINES_PREF_DEFAULTS,
 	...WAVE_ZOOM_PREF_DEFAULTS,
 	...LYRICS_PREF_DEFAULTS,
@@ -667,6 +772,7 @@ const DEFAULTS: RbUiPrefs = {
 	...APP_MODE_PREF_DEFAULTS,
 	...DEV_UI_PREF_DEFAULTS,
 	variants: {},
+	variant_picks: [],
 	...DECK_DEFAULT_PREF_DEFAULTS
 };
 
@@ -769,23 +875,12 @@ function _migrateRadialOff(
 	};
 }
 
-type LibraryPrefsValidated = {
-	hide_broken_links: boolean;
-	library_density?: RbUiPrefs['library_density'] | undefined;
-	key_notation?: KeyNotation | undefined;
-	library_hidden_columns?: HideableColumn[] | undefined;
-	playlist_tree_width?: number | undefined;
-};
-
-type ThemePrefsValidated = {
-	theme?: RbUiPrefs['theme'] | undefined;
-};
-
 type SkinMixerDeckPrefsParsed = {
 	skinLook: SkinLookPrefs;
 	radialOff: ReturnType<typeof _migrateRadialOff>;
 	waveSplitMaster: ReturnType<typeof parseWaveSplitMaster>;
 	crossfadeCurve: RbUiPrefs['crossfade_curve'] | undefined;
+	channelFaderCurve: RbUiPrefs['channel_fader_curve'] | undefined;
 	horizontalWheelKnob: RbUiPrefs['horizontal_wheel_knob'] | undefined;
 	deckLayout: ReturnType<typeof validateDeckLayoutFields>['deck_layout'];
 	deckLayoutAnimate: ReturnType<typeof validateDeckLayoutFields>['deck_layout_animate'];
@@ -797,292 +892,6 @@ type SkinMixerDeckPrefsParsed = {
 	autoSync: ReturnType<typeof parseAutoSync>;
 	layoutOverride: LayoutOverride;
 };
-
-function _validateLibraryPrefs(parsed: Partial<RbUiPrefs>): LibraryPrefsValidated {
-	if (typeof parsed.hide_broken_links !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (hide_broken_links is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	const density = parsed.library_density;
-	if (density !== undefined && density !== 'compact' && density !== 'cosy') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (library_density must be 'compact'|'cosy') - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	const keyNotation = parsed.key_notation;
-	if (keyNotation !== undefined && !isKeyNotation(keyNotation)) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (key_notation must be ${KEY_NOTATIONS.join('|')}) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	const treeWidth = parsed.playlist_tree_width;
-	if (
-		treeWidth !== undefined &&
-		(typeof treeWidth !== 'number' ||
-			!Number.isFinite(treeWidth) ||
-			!Number.isInteger(treeWidth) ||
-			treeWidth < PLAYLIST_TREE_WIDTH_MIN ||
-			treeWidth > PLAYLIST_TREE_WIDTH_MAX)
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (playlist_tree_width must be an integer from ` +
-				`${PLAYLIST_TREE_WIDTH_MIN} through ${PLAYLIST_TREE_WIDTH_MAX}) - clear the localStorage key to recover`
-		);
-	}
-	return {
-		hide_broken_links: parsed.hide_broken_links,
-		library_density: density,
-		key_notation: keyNotation,
-		library_hidden_columns:
-			parsed.library_hidden_columns === undefined
-				? undefined
-				: validateHiddenColumns(
-						parsed.library_hidden_columns,
-						`${STORAGE_KEY}: malformed prefs blob (clear the localStorage key to recover)`
-					),
-		playlist_tree_width: treeWidth
-	};
-}
-
-function _validateAutomationPrefs(parsed: Partial<RbUiPrefs>): void {
-	if (parsed.beat_sync_max !== undefined && typeof parsed.beat_sync_max !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (beat_sync_max is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.deck_autocue !== undefined && typeof parsed.deck_autocue !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (deck_autocue is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (
-		parsed.library_single_column !== undefined &&
-		typeof parsed.library_single_column !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (library_single_column is not a boolean) - ` +
-				'clear the key to recover'
-		);
-	}
-	if (parsed.library_mytag_pane !== undefined && typeof parsed.library_mytag_pane !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (library_mytag_pane is not a boolean) - ` +
-				'clear the key to recover'
-		);
-	}
-	if (parsed.library_split_column !== undefined && typeof parsed.library_split_column !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (library_split_column is not a boolean) - ` +
-				'clear the key to recover'
-		);
-	}
-	if (
-		parsed.next_panel_collapsed !== undefined &&
-		typeof parsed.next_panel_collapsed !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (next_panel_collapsed is not a boolean) - ` +
-				'clear the key to recover'
-		);
-	}
-	if (
-		parsed.recommended_panel_collapsed !== undefined &&
-		typeof parsed.recommended_panel_collapsed !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (recommended_panel_collapsed is not a boolean) - ` +
-				'clear the key to recover'
-		);
-	}
-	if (parsed.auto_play_enabled !== undefined && typeof parsed.auto_play_enabled !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (auto_play_enabled is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.auto_play_unsaved !== undefined && typeof parsed.auto_play_unsaved !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (auto_play_unsaved is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (
-		parsed.auto_play_early_planning !== undefined &&
-		typeof parsed.auto_play_early_planning !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (auto_play_early_planning is not a boolean) - ` +
-				`${JSON.stringify(parsed.auto_play_early_planning)}`
-		);
-	}
-	if (
-		parsed.auto_play_decide_after_s !== undefined &&
-		!(
-			typeof parsed.auto_play_decide_after_s === 'number' &&
-			parsed.auto_play_decide_after_s >= DECIDE_AFTER_MIN_S &&
-			parsed.auto_play_decide_after_s <= DECIDE_AFTER_MAX_S
-		)
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (auto_play_decide_after_s is not ${DECIDE_AFTER_MIN_S}..${DECIDE_AFTER_MAX_S}) - ` +
-				`${JSON.stringify(parsed.auto_play_decide_after_s)}`
-		);
-	}
-	if (
-		parsed.auto_play_enforce_order !== undefined &&
-		typeof parsed.auto_play_enforce_order !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (auto_play_enforce_order is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (
-		parsed.auto_play_maximize_reach !== undefined &&
-		typeof parsed.auto_play_maximize_reach !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (auto_play_maximize_reach is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-}
-
-function _validateThemeAndDevicePrefs(parsed: Partial<RbUiPrefs>): ThemePrefsValidated {
-	const theme = parsed.theme;
-	if (theme !== undefined && theme !== 'dark' && theme !== 'light') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (theme must be 'dark'|'light') - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.hide_todo_settings !== undefined && typeof parsed.hide_todo_settings !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (hide_todo_settings is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.usb_toast_enabled !== undefined && typeof parsed.usb_toast_enabled !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (usb_toast_enabled is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (
-		parsed.usb_toast_ms !== undefined &&
-		(typeof parsed.usb_toast_ms !== 'number' ||
-			!Number.isFinite(parsed.usb_toast_ms) ||
-			parsed.usb_toast_ms <= 0)
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (usb_toast_ms must be a positive finite number) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.usb_auto_open_panel !== undefined && typeof parsed.usb_auto_open_panel !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (usb_auto_open_panel is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (
-		parsed.technically_working_animate !== undefined &&
-		typeof parsed.technically_working_animate !== 'boolean'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (technically_working_animate is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	return { theme };
-}
-
-function _validatePerformanceTogglePrefs(parsed: Partial<RbUiPrefs>): void {
-	if (
-		parsed.preview_beat_sync !== undefined &&
-		parsed.preview_beat_sync !== 'off' &&
-		parsed.preview_beat_sync !== 'tempo' &&
-		parsed.preview_beat_sync !== 'phase'
-	) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (preview_beat_sync is not off, tempo or phase) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.jog_radial_waveform !== undefined && typeof parsed.jog_radial_waveform !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (jog_radial_waveform is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.show_agent_pins !== undefined && typeof parsed.show_agent_pins !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (show_agent_pins is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.pin_visible_days !== undefined && !isPinVisibleDays(parsed.pin_visible_days)) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (pin_visible_days must be an integer from ` +
-				`${PIN_VISIBLE_DAYS_MIN} to ${PIN_VISIBLE_DAYS_MAX}) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.show_stems !== undefined && typeof parsed.show_stems !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (show_stems is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.wave_stem_follow !== undefined && typeof parsed.wave_stem_follow !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (wave_stem_follow is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.reduce_motion !== undefined && typeof parsed.reduce_motion !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (reduce_motion is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.wave_eq_reflect !== undefined && typeof parsed.wave_eq_reflect !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (wave_eq_reflect is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.mixer_stems !== undefined && typeof parsed.mixer_stems !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (mixer_stems is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.mixer_placement !== undefined && !isMixerPlacement(parsed.mixer_placement)) {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (mixer_placement must be center|sides, got ${String(parsed.mixer_placement)}) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.deck_hover_link !== undefined && typeof parsed.deck_hover_link !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (deck_hover_link is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-	if (parsed.compact_decks !== undefined && typeof parsed.compact_decks !== 'boolean') {
-		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (compact_decks is not a boolean) - ` +
-				'clear the localStorage key to recover'
-		);
-	}
-}
 
 function _parseSkinMixerAndDeckPrefs(parsed: Partial<RbUiPrefs>): SkinMixerDeckPrefsParsed {
 	const skinLook = _migrateSkinDefaults(
@@ -1125,10 +934,18 @@ function _parseSkinMixerAndDeckPrefs(parsed: Partial<RbUiPrefs>): SkinMixerDeckP
 		crossfadeCurve !== undefined &&
 		crossfadeCurve !== 'magic' &&
 		crossfadeCurve !== 'bass_swap' &&
-		crossfadeCurve !== 'linear'
+		crossfadeCurve !== 'linear' &&
+		crossfadeCurve !== 'sharp_cut'
 	) {
 		throw new Error(
-			`${STORAGE_KEY}: malformed prefs blob (crossfade_curve must be magic|bass_swap|linear) - ` +
+			`${STORAGE_KEY}: malformed prefs blob (crossfade_curve must be magic|bass_swap|linear|sharp_cut) - ` +
+				'clear the localStorage key to recover'
+		);
+	}
+	const channelFaderCurve = parsed.channel_fader_curve;
+	if (channelFaderCurve !== undefined && !isChannelFaderCurve(channelFaderCurve)) {
+		throw new Error(
+			`${STORAGE_KEY}: malformed prefs blob (channel_fader_curve must be slow|linear|fast) - ` +
 				'clear the localStorage key to recover'
 		);
 	}
@@ -1164,6 +981,7 @@ function _parseSkinMixerAndDeckPrefs(parsed: Partial<RbUiPrefs>): SkinMixerDeckP
 		radialOff,
 		waveSplitMaster,
 		crossfadeCurve,
+		channelFaderCurve,
 		horizontalWheelKnob,
 		deckLayout,
 		deckLayoutAnimate,
@@ -1207,6 +1025,7 @@ function _assembleLoadedPrefs(
 		skinLook,
 		waveSplitMaster,
 		crossfadeCurve,
+		channelFaderCurve,
 		horizontalWheelKnob,
 		deckLayout,
 		deckLayoutAnimate,
@@ -1228,13 +1047,21 @@ function _assembleLoadedPrefs(
 		library_density: library.library_density ?? DEFAULTS.library_density,
 		sort_within_sections: parsed.sort_within_sections === true,
 		sampler_enabled: parsed.sampler_enabled !== false,
+		sampler_reveal: isSamplerReveal(parsed.sampler_reveal) ? parsed.sampler_reveal : DEFAULTS.sampler_reveal,
 		collapsed_sections: Array.isArray(parsed.collapsed_sections)
 			? parsed.collapsed_sections
 			: DEFAULTS.collapsed_sections,
 		key_notation: library.key_notation ?? DEFAULTS.key_notation,
 		library_hidden_columns: library.library_hidden_columns ?? DEFAULTS.library_hidden_columns,
 		beat_sync_max: parsed.beat_sync_max ?? DEFAULTS.beat_sync_max,
+		master_mono: parsed.master_mono ?? DEFAULTS.master_mono,
+		eq_voicing: parsed.eq_voicing ?? DEFAULTS.eq_voicing,
+		master_attenuator_db: parsed.master_attenuator_db ?? DEFAULTS.master_attenuator_db,
+		trim_range_db: parsed.trim_range_db ?? DEFAULTS.trim_range_db,
+		mic_talkover_mode: parsed.mic_talkover_mode ?? DEFAULTS.mic_talkover_mode,
+		mic_talkover_level_db: parsed.mic_talkover_level_db ?? DEFAULTS.mic_talkover_level_db,
 		deck_autocue: parsed.deck_autocue ?? DEFAULTS.deck_autocue,
+		deck_autocue_level: parsed.deck_autocue_level ?? DEFAULTS.deck_autocue_level,
 		next_panel_collapsed: parsed.next_panel_collapsed ?? DEFAULTS.next_panel_collapsed,
 		recommended_panel_collapsed:
 			parsed.recommended_panel_collapsed ?? DEFAULTS.recommended_panel_collapsed,
@@ -1260,12 +1087,14 @@ function _assembleLoadedPrefs(
 			? parsed.pin_visible_days
 			: DEFAULTS.pin_visible_days,
 		show_stems: parsed.show_stems ?? DEFAULTS.show_stems,
+		stem_row_mode: parsed.stem_row_mode ?? DEFAULTS.stem_row_mode,
 		wave_stem_follow: parsed.wave_stem_follow ?? DEFAULTS.wave_stem_follow,
 		reduce_motion: parsed.reduce_motion ?? DEFAULTS.reduce_motion,
 		mixer_stems: parsed.mixer_stems ?? DEFAULTS.mixer_stems,
 		mixer_placement: parsed.mixer_placement ?? DEFAULTS.mixer_placement,
 		deck_hover_link: parsed.deck_hover_link ?? DEFAULTS.deck_hover_link,
 		compact_decks: parsed.compact_decks ?? DEFAULTS.compact_decks,
+		start_menu_skip: parsed.start_menu_skip ?? DEFAULTS.start_menu_skip,
 		...skinLook,
 		layout_override: { ...layoutOverride },
 		layout_variant_library_first:
@@ -1293,6 +1122,8 @@ function _assembleLoadedPrefs(
 			DEFAULTS.level_calibration
 		),
 		crossfade_curve: crossfadeCurve ?? DEFAULTS.crossfade_curve,
+		channel_fader_curve: channelFaderCurve ?? DEFAULTS.channel_fader_curve,
+		..._parseMixerModePrefs(parsed),
 		horizontal_wheel_knob: horizontalWheelKnob ?? DEFAULTS.horizontal_wheel_knob,
 		drag_sensitivity:
 			parsed.drag_sensitivity === undefined
@@ -1302,6 +1133,8 @@ function _assembleLoadedPrefs(
 		...validateSectionOverlayPrefFields(parsed, STORAGE_KEY),
 		...AUTO_ANALYZE_PREF_DEFAULTS,
 		...validateAutoAnalyzePrefFields(parsed, STORAGE_KEY),
+		...ANALYSIS_CHOICE_PREF_DEFAULTS,
+		...validateAnalysisChoicePrefFields(parsed, STORAGE_KEY),
 		...DECK_NUMBER_ART_PREF_DEFAULTS,
 		...validateDeckNumberArtPrefFields(parsed as Record<string, unknown>, STORAGE_KEY),
 		...SPEAKER_LINK_PREF_DEFAULTS,
@@ -1316,6 +1149,8 @@ function _assembleLoadedPrefs(
 		...validateCueMarkerPrefFields(parsed as Record<string, unknown>, STORAGE_KEY),
 		...VOCAL_LANE_PREF_DEFAULTS,
 		...validateVocalLanePrefFields(parsed, STORAGE_KEY),
+		...CLICK_TRACK_PREF_DEFAULTS,
+		...validateClickTrackPrefFields(parsed as Record<string, unknown>, STORAGE_KEY),
 		...WAVE_HEIGHT_PREF_DEFAULTS,
 		...validateWaveHeightPrefFields(parsed, STORAGE_KEY),
 		...WAVE_GRID_LINES_PREF_DEFAULTS,
@@ -1348,8 +1183,19 @@ function _assembleLoadedPrefs(
 		midi_setup_dismissed_ports: Array.isArray(parsed.midi_setup_dismissed_ports)
 			? [...new Set(parsed.midi_setup_dismissed_ports.filter((p): p is string => typeof p === 'string'))]
 			: DEFAULTS.midi_setup_dismissed_ports,
+		midi_ignored_ports: Array.isArray(parsed.midi_ignored_ports)
+			? [
+					...new Set(
+						parsed.midi_ignored_ports.filter(
+							(p): p is string => typeof p === 'string' && p.trim() !== ''
+						)
+					)
+				]
+			: DEFAULTS.midi_ignored_ports,
+		midi_deck_offsets: parseMidiDeckOffsets(parsed.midi_deck_offsets),
 		...mergeDevUiPrefsFromParsed(parsed, STORAGE_KEY),
 		variants: parseVariants(parsed.variants, STORAGE_KEY),
+		variant_picks: parseVariantPicks(parsed.variant_picks, STORAGE_KEY),
 		...mergeDeckDefaultPrefsFromParsed(parsed, STORAGE_KEY),
 		// A malformed stored value throws (fail fast), like the merges above.
 		beat_jump_sizes:
@@ -1380,10 +1226,10 @@ function _load(): RbUiPrefs {
 	// hydrator rewrites it only if disk really holds true (Sol P1, PR #6829).
 	if (raw === null) return { ...DEFAULTS, radial_off_pending: true };
 	const parsed = JSON.parse(raw) as Partial<RbUiPrefs>; // malformed JSON throws - intended
-	const library = _validateLibraryPrefs(parsed);
-	_validateAutomationPrefs(parsed);
-	const themePrefs = _validateThemeAndDevicePrefs(parsed);
-	_validatePerformanceTogglePrefs(parsed);
+	const library = validateLibraryPrefs(parsed, PLAYLIST_TREE_WIDTH_MIN, PLAYLIST_TREE_WIDTH_MAX);
+	validateAutomationPrefs(parsed);
+	const themePrefs = validateThemeAndDevicePrefs(parsed);
+	validatePerformanceTogglePrefs(parsed);
 	const skinMixerDeck = _parseSkinMixerAndDeckPrefs(parsed);
 	const confirm = _parseConfirmPrefs(parsed);
 	return _assembleLoadedPrefs(parsed, library, themePrefs, skinMixerDeck, confirm);
@@ -1481,6 +1327,45 @@ export function addMidiSetupDismissedPort(portName: string): string[] {
 	return next;
 }
 
+/** CTRL-16281: ignore or restore a port by its exact name, without detaching it. */
+export function setMidiPortIgnored(portName: string, ignored: boolean): void {
+	if (typeof portName !== 'string' || portName.trim() === '') {
+		throw new Error('setMidiPortIgnored: port name must be a non-empty string');
+	}
+	if (typeof ignored !== 'boolean') {
+		throw new TypeError('setMidiPortIgnored: ignored must be boolean');
+	}
+	const current = uiPrefs.midi_ignored_ports;
+	const present = current.includes(portName);
+	if (present === ignored) return;
+	const next = ignored ? [...current, portName] : current.filter((name) => name !== portName);
+	uiPrefs.midi_ignored_ports = next;
+	_persist();
+	_syncDiskPrefs({ midi_ignored_ports: next }, putDiskPrefsVerified).catch((err: unknown) =>
+		reportSettingSaveError(`Could not save MIDI ignored port setting to disk: ${err}`, err)
+	);
+}
+
+/** Issue #10105: assign a port's decks (0 = decks 1-2, 2 = decks 3-4) by its exact name. */
+export function setMidiDeckOffset(portName: string, offset: DeckOffset): void {
+	if (typeof portName !== 'string' || portName.trim() === '') {
+		throw new Error('setMidiDeckOffset: port name must be a non-empty string');
+	}
+	if (!(DECK_OFFSETS as readonly unknown[]).includes(offset)) {
+		throw new RangeError(`setMidiDeckOffset: offset must be 0 or 2, got ${String(offset)}`);
+	}
+	const current = uiPrefs.midi_deck_offsets;
+	if ((current[portName] ?? 0) === offset) return;
+	const next = { ...current };
+	if (offset === 0) delete next[portName];
+	else next[portName] = offset;
+	uiPrefs.midi_deck_offsets = next;
+	_persist();
+	_syncDiskPrefs({ midi_deck_offsets: next }, putDiskPrefsVerified).catch((err: unknown) =>
+		reportSettingSaveError(`Could not save MIDI deck offset setting to disk: ${err}`, err)
+	);
+}
+
 /** Persist the tree width after clamping it to its documented 220-520px range. */
 export function setPlaylistTreeWidth(next: number): void {
 	if (!Number.isFinite(next)) {
@@ -1536,7 +1421,7 @@ export function setLastPlaylist(next: LastPlaylistPref | null): void {
 	_persist();
 }
 
-export const { toggleSpotifyPinned, rememberSpotifyRecent, setSpotifyShrinkMain } =
+export const { toggleSpotifyPinned, rememberSpotifyRecent, adoptSpotifyPreferenceKeys, setSpotifyShrinkMain } =
 	makeSpotifyLibrarySetters(uiPrefs, _persist, (patch) => void _syncDiskPrefs(patch));
 export function setSortWithinSections(next: boolean): void {
 	setLibraryBrowserDiskPref(
@@ -1551,6 +1436,13 @@ export function setSortWithinSections(next: boolean): void {
 /** Edge sampler on/off (spec edge-sampler 7.4). */
 export function setSamplerEnabledPref(next: boolean): void {
 	uiPrefs.sampler_enabled = next;
+	_persist();
+}
+
+/** How the edge sampler wakes (#14912); throws on an unknown mode. */
+export function setSamplerRevealPref(next: SamplerReveal): void {
+	if (!isSamplerReveal(next)) throw new TypeError(`sampler_reveal must be hover|hold_option, got ${String(next)}`);
+	uiPrefs.sampler_reveal = next;
 	_persist();
 }
 
@@ -1589,6 +1481,61 @@ export function showAllLibraryColumns(): void {
 
 /** DECKUX-37: turning Max ON also turns Beat Sync ON for loaded decks (through
  * the deck SYNC command); turning it OFF leaves every deck as it is. */
+/** Issue #10095: master MONO / STEREO, disk-backed; the live stage follows at once. */
+export function setMasterMono(next: boolean): void {
+	if (typeof next !== 'boolean') throw new TypeError(`master_mono must be a boolean, got ${String(next)}`);
+	setTopbarDiskPref(uiPrefs, _persist, _syncDiskPrefs, 'master_mono', next);
+	announceMasterMono(next);
+}
+
+/** Issue #10127: the channel EQ voicing, disk-backed; the live band corners ramp to it at once. */
+export function setEqVoicing(next: unknown): void {
+	assertEqVoicing(next, 'setEqVoicing');
+	uiPrefs.eq_voicing = next;
+	_persist();
+	void _syncDiskPrefs({ eq_voicing: next });
+	announceEqVoicing(next);
+}
+
+/** Issue #10098: the master attenuator, disk-backed; the live master gain follows at once. */
+export function setMasterAttenuatorDb(next: unknown): void {
+	assertMasterAttenuatorDb(next);
+	uiPrefs.master_attenuator_db = next;
+	_persist();
+	void _syncDiskPrefs({ master_attenuator_db: next });
+	announceMasterAttenuator();
+}
+
+/** Issue #10108: the TRIM range, disk-backed; every live trim stage follows at once. */
+export function setTrimRangeDb(next: unknown): void {
+	assertTrimRangeDb(next);
+	uiPrefs.trim_range_db = next;
+	_persist();
+	void _syncDiskPrefs({ trim_range_db: next });
+	announceTrimRange();
+}
+
+/** DECKCTL-9768: the Auto Cue Level, disk-backed; the next load parks by it. */
+export function setAutoCueLevel(next: unknown): void {
+	if (!isAutoCueLevel(next)) throw new RangeError(`deck_autocue_level must be memory or -36..-78 in 6 dB steps; got ${String(next)}`);
+	uiPrefs.deck_autocue_level = next;
+	_persist();
+	void _syncDiskPrefs({ deck_autocue_level: next });
+}
+
+/** Issue #10113: TALK OVER mode and level, disk-backed; the live detector follows at once. */
+export function setMicTalkover(update: { mode?: unknown; level_db?: unknown }): void {
+	if (update.mode !== undefined && update.mode !== 'normal' && update.mode !== 'advanced')
+		throw new RangeError(`talkover mode must be one of normal|advanced; got ${String(update.mode)}`);
+	if (update.level_db !== undefined && ![-6, -12, -18, -24].includes(update.level_db as number))
+		throw new RangeError(`talkover level_db must be one of -6|-12|-18|-24; got ${String(update.level_db)}`);
+	if (update.mode !== undefined) uiPrefs.mic_talkover_mode = update.mode;
+	if (update.level_db !== undefined) uiPrefs.mic_talkover_level_db = update.level_db as TalkoverSettingsLevelDb;
+	_persist();
+	void _syncDiskPrefs({ mic_talkover_mode: uiPrefs.mic_talkover_mode, mic_talkover_level_db: uiPrefs.mic_talkover_level_db });
+	announceTalkoverSettings(uiPrefs.mic_talkover_mode, uiPrefs.mic_talkover_level_db);
+}
+
 export function setBeatSyncMax(next: boolean): void {
 	const previous = uiPrefs.beat_sync_max;
 	setTopbarDiskPref(uiPrefs, _persist, _syncDiskPrefs, 'beat_sync_max', next);
@@ -1804,6 +1751,13 @@ export const {
 	setAutoAnalyzeVocals
 } = makeAutoAnalyzeSetters(uiPrefs, _persist, (patch) => void _syncDiskPrefs(patch));
 
+/** #10256: the BPM range preset and grid mode the own beatgrid producer reads per job. */
+export const { setAnalysisBpmRange, setAnalysisGridMode } = makeAnalysisChoiceSetters(
+	uiPrefs,
+	_persist,
+	(patch) => void _syncDiskPrefs(patch)
+);
+
 /** AUDIO-DEVICE-06: auto-reconnect a stalled Bluetooth main speaker (default auto). */
 export const { setSpeakerAutoRecover } = makeSpeakerLinkSetters(
 	uiPrefs,
@@ -1830,6 +1784,13 @@ export const { setShowHotCueMarkers, setShowMemoryCueMarkers, setShowLoopMarkers
 
 /** Vocal lane visibility (issue #10238): blue vocal bars on deck rows and overview strip (default on). */
 export const { setShowVocalLane } = makeVocalLaneSetters(
+	uiPrefs,
+	_persist,
+	(patch) => void _syncDiskPrefs(patch)
+);
+
+/** Master click track (DECKUX-16564): MASTER beat and phrase lines behind every deck row (default on). */
+export const { setWaveClickBeats, setWaveClickPhrases } = makeClickTrackSetters(
 	uiPrefs,
 	_persist,
 	(patch) => void _syncDiskPrefs(patch)
@@ -1870,6 +1831,12 @@ export function setShowStems(next: boolean): void {
 	uiPrefs.show_stems = next;
 	_persist();
 	void _syncDiskPrefs({ show_stems: next });
+}
+
+export function setStemRowMode(next: StemRowMode): void {
+	uiPrefs.stem_row_mode = next;
+	_persist();
+	void _syncDiskPrefs({ stem_row_mode: next });
 }
 
 /** STEMPERF: main waveform follows the sole audible stem; synced to ui-prefs on disk. */
@@ -1918,6 +1885,15 @@ export function setCompactDecks(next: boolean): void {
 	void _syncDiskPrefs({ compact_decks: next });
 }
 
+/** LAUNCH-MON16: skip the start menu and open the last app mode directly. */
+export function setStartMenuSkip(next: boolean): void {
+	if (typeof next !== 'boolean')
+		throw new TypeError(`start_menu_skip must be boolean, got ${String(next)}`);
+	uiPrefs.start_menu_skip = next;
+	_persist();
+	void _syncDiskPrefs({ start_menu_skip: next });
+}
+
 /** 'auto' follows the active skin; a concrete design overrides it. */
 export function setWaveformDesign(next: WaveformDesignPref): void {
 	if (parseWaveformDesignPref(next) === undefined) {
@@ -1953,12 +1929,61 @@ export function setWavePalette(next: WavePalettePref): void {
 	_persist();
 }
 
+/** Issue #10119: a blob without the fields migrates to internal with no map; a malformed one fails loudly. */
+function _parseMixerModePrefs(
+	parsed: Partial<RbUiPrefs>
+): Pick<RbUiPrefs, 'mixer_mode' | 'external_outputs'> {
+	const mode = (parsed as { mixer_mode?: unknown }).mixer_mode;
+	if (mode !== undefined && !isMixerMode(mode)) {
+		throw new Error(
+			`${STORAGE_KEY}: malformed prefs blob (mixer_mode must be internal|external) - ` +
+				'clear the localStorage key to recover'
+		);
+	}
+	const outputs = (parsed as { external_outputs?: unknown }).external_outputs;
+	let external_outputs: ExternalOutputs = {};
+	if (outputs !== undefined) {
+		const problem = externalOutputsProblem(outputs);
+		if (problem !== null) {
+			throw new Error(
+				`${STORAGE_KEY}: malformed prefs blob (${problem}) - clear the localStorage key to recover`
+			);
+		}
+		external_outputs = validateExternalOutputs(outputs);
+	}
+	return { mixer_mode: mode ?? DEFAULTS.mixer_mode, external_outputs };
+}
+
+/** Issue #10119: Mixer Mode; the engine wires it at its next start (graph build). */
+export function setMixerMode(next: MixerMode): void {
+	if (!isMixerMode(next)) throw new Error(`mixer_mode must be internal|external, got ${String(next)}`);
+	uiPrefs.mixer_mode = next;
+	_persist();
+}
+
+/** Issue #10119: the saved deck to output-pair map; validated whole, so a bad map writes nothing. */
+export function setExternalOutputs(next: ExternalOutputs): void {
+	uiPrefs.external_outputs = validateExternalOutputs(next);
+	_persist();
+}
+
 export function setCrossfadeCurve(next: CrossfadeCurve): void {
-	if (next !== 'magic') {
+	if (next !== 'magic' && next !== 'linear' && next !== 'sharp_cut') {
 		throw new Error(`crossfade curve ${next} is not implemented - see PARITY-TODO`);
 	}
 	uiPrefs.crossfade_curve = next;
 	_persist();
+	setCrossfaderCurveLaw(next); // Issue #9771: the engine re-applies the crossfader at once
+}
+
+/** Issue #9773: pick the channel fader curve; the engine re-applies every channel at once. */
+export function setChannelFaderCurve(next: ChannelFaderCurve): void {
+	if (!isChannelFaderCurve(next)) {
+		throw new Error(`channel_fader_curve must be slow, linear or fast, got ${String(next)}`);
+	}
+	uiPrefs.channel_fader_curve = next;
+	_persist();
+	setChannelFaderCurveLaw(next);
 }
 
 /** R6: base gain and falloff; applies live to every drag, then persists. */
@@ -2072,13 +2097,17 @@ export const { setShowDevUi } = makeDevUiPrefSetters(uiPrefs, _persist);
 export const { readVariant, setVariant } = makeVariantPrefAccessors(uiPrefs, _persist);
 export { onVariantChange };
 /** "Quantize on new decks" (SETSTUB-02) - see deck-default-prefs.ts. */
-export const { setDeckDefaultQuantize, setDeckNeedleLock } = makeDeckDefaultPrefSetters(
+export const { setDeckDefaultQuantize, setDeckNeedleLock, setHotCueAutoLoad } = makeDeckDefaultPrefSetters(
 	uiPrefs,
 	_persist,
 	(p) => void _syncDiskPrefs(p)
 );
 // Seed the deck store from the stored value without it importing this module.
 announceDeckDefaults(uiPrefs);
+// Issue #9771: the stored crossfader curve (bass_swap is not built and runs as magic).
+setCrossfaderCurveLaw(uiPrefs.crossfade_curve === 'bass_swap' ? 'magic' : uiPrefs.crossfade_curve);
+// Issue #9773: the stored channel fader curve.
+setChannelFaderCurveLaw(uiPrefs.channel_fader_curve);
 // DECKUX-10470: restore the per-deck beat jump size, then persist every change
 // the `beat_jump_size` command makes, without the leaf module importing this one.
 restoreBeatJumpSizes(uiPrefs.beat_jump_sizes);

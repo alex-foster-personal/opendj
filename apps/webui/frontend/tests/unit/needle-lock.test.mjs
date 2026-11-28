@@ -31,7 +31,8 @@ test('the setting exists in the catalogue as an implemented boolean, default off
 	assert.equal(defaults.DECK_DEFAULT_PREF_DEFAULTS.deck_needle_lock, false);
 	assert.deepEqual(defaults.mergeDeckDefaultPrefsFromParsed({}, 'k'), {
 		deck_default_quantize: true,
-		deck_needle_lock: false
+		deck_needle_lock: false,
+		hot_cue_auto_load: true
 	});
 	assert.deepEqual(
 		defaults.mergeDeckDefaultPrefsFromParsed({ deck_needle_lock: true }, 'k').deck_needle_lock,

@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.sets import capture, master_mix
+from apps.sets import capture, master_mix, recording_quality
 from apps.sets.master_tap import MASTER_TAP_CHANNEL_STATE
 from apps.sets.recorder_service import RecorderService
 from apps.shared import ffmpeg as ffmpeg_mod
@@ -31,6 +31,7 @@ from apps.stream.rtmp import (
     resolve_rtmp_encoder,
 )
 from tests.sets.conftest import mount_sets_router
+from tests.stream.helpers import pcm_bytes
 
 pytestmark = pytest.mark.requirement("STREAM-11743")
 
@@ -64,11 +65,6 @@ def _redirect_to_fake(monkeypatch, placeholder: Path) -> None:
         return real_popen(args, *a, **k)
 
     monkeypatch.setattr(subprocess, "Popen", _redirect)
-
-
-def _pcm(n: int, salt: int = 0) -> bytes:
-    raw = bytes((i + salt) % 256 for i in range(n))
-    return raw[: len(raw) - len(raw) % 4]
 
 
 def _writer(directory: Path) -> master_mix.MasterMixWriter:
@@ -348,9 +344,11 @@ class _Page:
 
 @pytest.fixture
 def client(tmp_path: Path):
+    sets_root = tmp_path / "sets"
+    recording_quality.write_quality(sets_root, "wav")
     service = RecorderService(
-        sets_root=tmp_path / "sets",
-        db_path=tmp_path / "sets" / "sets.db",
+        sets_root=sets_root,
+        db_path=sets_root / "sets.db",
         capture_enabled=False,
         list_devices=lambda: [capture.InputDevice(0, "Mic", False)],
     )
@@ -422,7 +420,7 @@ def test_pcm_reaches_stdin_in_order(tmp_path: Path, fake_ffmpeg, monkeypatch) ->
     monkeypatch.setenv("FAKE_FFMPEG_ARGV_FILE", str(tmp_path / "argv.json"))
     monkeypatch.setenv("FAKE_FFMPEG_COUNT_FILE", str(tmp_path / "count.txt"))
     monkeypatch.setenv("FAKE_FFMPEG_TEE_FILE", str(tmp_path / "tee.bin"))
-    chunks = [_pcm(512, s) for s in (1, 2, 3)]
+    chunks = [pcm_bytes(512, s) for s in (1, 2, 3)]
     cfg = _rtmp_config(image=None)
     push = RtmpPush(cfg, sample_rate=RATE)
     push.start()
@@ -459,7 +457,7 @@ def test_self_death_sets_last_error_with_redacted_key(tmp_path: Path, fake_ffmpe
     cfg = _rtmp_config(image=None)
     push = RtmpPush(cfg, sample_rate=RATE)
     push.start()
-    push.tee(_pcm(4096, 9), RATE)
+    push.tee(pcm_bytes(4096, 9), RATE)
     deadline = time.monotonic() + 5.0
     status = push.status().to_dict()
     while status.get("state") != "exited" and time.monotonic() < deadline:
@@ -506,7 +504,7 @@ def _start_master(client: TestClient) -> None:
         client.post(
             f"/api/sets/recorder/{SESSION}/master-pcm",
             params={"stream": "tab", "seq": 0, "sample_rate": RATE},
-            content=_pcm(1920),
+            content=pcm_bytes(1920),
             headers={"content-type": "application/octet-stream"},
         ).status_code
         == 204
@@ -529,7 +527,7 @@ def test_rtmp_routes_agent_parity_over_http(client, tmp_path: Path, fake_ffmpeg,
         http.post(
             f"/api/sets/recorder/{SESSION}/master-pcm",
             params={"stream": "tab", "seq": 1, "sample_rate": RATE},
-            content=_pcm(1920),
+            content=pcm_bytes(1920),
             headers={"content-type": "application/octet-stream"},
         ).status_code
         == 204
@@ -565,7 +563,7 @@ def test_non_master_recording_and_no_config_are_409(client, fake_ffmpeg) -> None
         http.post(
             f"/api/sets/recorder/{session_master}/master-pcm",
             params={"stream": "tab", "seq": 0, "sample_rate": RATE},
-            content=_pcm(1920),
+            content=pcm_bytes(1920),
             headers={"content-type": "application/octet-stream"},
         ).status_code
         == 204

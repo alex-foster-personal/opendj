@@ -1,4 +1,4 @@
-"""Weekday checksum guard for ``.planning/REQUIREMENTS.md``.
+"""Weekday checksum guard for ``.planning/REQUIREMENTS.md`` and its ``requirements.d`` fragments.
 
 House rule: every ``Ddd D Mon YYYY`` date carries its weekday as a checksum on
 the calendar day (see ``scripts/debt_index.py``). This module scans
@@ -28,6 +28,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = ROOT / ".planning" / "REQUIREMENTS.md"
+#: Requirement fragments (#11786): the same rule applies to every ``*.md`` here but ``README.md``.
+FRAGMENTS = ROOT / ".planning" / "requirements.d"
+_WEEKDAY_NAMES = {
+    "Mon": "Monday",
+    "Tue": "Tuesday",
+    "Wed": "Wednesday",
+    "Thu": "Thursday",
+    "Fri": "Friday",
+    "Sat": "Saturday",
+    "Sun": "Sunday",
+}
 
 # Changelog lines prefix dates with ``_``; ``\b`` alone misses ``_Fri`` because ``_`` is a word char.
 _DATE_RE = re.compile(
@@ -63,6 +74,8 @@ class DateMismatch:
     expected_weekday: str
     line_text: str
     line_fingerprint: str
+    #: The file the line is in.
+    path: Path | None = None
 
     @property
     def allowlist_key(self) -> tuple[str, str]:
@@ -111,8 +124,20 @@ def scan_requirements(path: Path = REQUIREMENTS) -> list[DateMismatch]:
                         expected_weekday=expected,
                         line_text=line.strip(),
                         line_fingerprint=fingerprint,
+                        path=path,
                     )
                 )
+    return mismatches
+
+
+def scan_fragments(directory: Path = FRAGMENTS) -> list[DateMismatch]:
+    """Every weekday checksum mismatch in the requirement fragments (``README.md`` excluded)."""
+    if not directory.is_dir():
+        return []
+    mismatches: list[DateMismatch] = []
+    for fragment in sorted(directory.glob("*.md")):
+        if fragment.name != "README.md":
+            mismatches += scan_requirements(fragment)
     return mismatches
 
 
@@ -134,7 +159,9 @@ def validate_allowlist(
 
 def format_mismatch(m: DateMismatch) -> str:
     who = m.req_id or m.line_fingerprint
-    return f"line {m.line_no}: {who} wrote {m.written!r} but that day is a {m.expected_weekday}"
+    where = f"{m.path} " if m.path is not None else ""
+    weekday = _WEEKDAY_NAMES.get(m.expected_weekday, m.expected_weekday)
+    return f"{where}line {m.line_no}: {who} wrote {m.written!r} but that day is a {weekday}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -150,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         help="print every live mismatch",
     )
     args = parser.parse_args(argv)
-    mismatches = scan_requirements()
+    mismatches = scan_requirements(REQUIREMENTS) + scan_fragments(FRAGMENTS)
     if args.list_mismatches or not (args.check):
         if not mismatches:
             print("[OK] no weekday checksum mismatches")
@@ -160,6 +187,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         errors = validate_allowlist(mismatches, KNOWN_WEEKDAY_MISMATCHES)
         if errors:
+            for m in mismatches:
+                if m.allowlist_key not in KNOWN_WEEKDAY_MISMATCHES:
+                    print(f"[ERROR] {format_mismatch(m)}")
             for err in errors:
                 print(f"[ERROR] {err}")
             return 1
@@ -169,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"[OK] {len(mismatches)} mismatch(es) covered by allowlist ({len(KNOWN_WEEKDAY_MISMATCHES)} entries)"
             if mismatches
-            else "[OK] REQUIREMENTS.md weekday checksums are clean"
+            else "[OK] REQUIREMENTS.md and requirements.d weekday checksums are clean"
         )
         return 0
     return 0 if not mismatches else 1

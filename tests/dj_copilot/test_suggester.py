@@ -1,9 +1,10 @@
-"""suggest_next end-to-end tests (AI-01); find-similar modes (INTEL-12031b, INTEL-12031)."""
+"""suggest_next end-to-end tests (AI-01); find-similar modes (INTEL-12031b, INTEL-12031); niche forum (INTEL-13567)."""
 
 from __future__ import annotations
 
 import sqlite3
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
@@ -381,3 +382,100 @@ def test_unscored_survives_pressure_prior(tmp_path) -> None:
         assert nokey.unscored == ("key",)
     finally:
         conn.close()
+
+
+def _forum_fixture_response() -> dict[str, Any]:
+    from tests.genre_infer.jev_support import captured
+
+    return captured("niche_forum_serper")["response"]
+
+
+@pytest.mark.requirement("INTEL-13567")
+def test_niche_forum_hit_carries_url_and_quote_from_source() -> None:
+    """[if] research finds a forum thread [then] hit has url and quote or title, [else stop]."""
+    from apps.genre_infer import jev_search
+
+    def post(body: dict[str, Any], key: str) -> dict[str, Any]:
+        assert body["q"] == 'DJ forum "weird riser"'
+        return _forum_fixture_response()
+
+    doc = jev_search.research_forum(["weird riser"], key="k", search_post=post)
+    assert doc["status"] == "hits"
+    hit = doc["hits"][0]
+    assert hit["url"].startswith("https://forums.")
+    assert hit["quote"] or hit["title"]
+
+
+@pytest.mark.requirement("INTEL-13567")
+def test_niche_forum_empty_when_serper_has_no_forum_rows() -> None:
+    """[if] Serper has no forum URLs [then] status is no_research_hits and hits empty, [else stop]."""
+    from apps.genre_infer import jev_search
+
+    def post(body: dict[str, Any], key: str) -> dict[str, Any]:
+        return {"organic": [{"title": "Playlist", "link": "https://open.spotify.com/x", "snippet": "n/a"}]}
+
+    doc = jev_search.research_forum(["custom stab"], key="k", search_post=post)
+    assert doc["status"] == "no_research_hits"
+    assert doc["hits"] == []
+    assert doc["message"]
+
+
+@pytest.mark.requirement("INTEL-13567")
+def test_forum_post_without_confirm_sends_nothing() -> None:
+    """[if] confirm token missing [then] no outbound post runs, [else stop]."""
+    from apps.genre_infer import jev_search
+
+    jev_search.reset_forum_post_previews()
+    sent: list[tuple[str, str]] = []
+
+    def post_http(url: str, body: str) -> dict[str, str]:
+        sent.append((url, body))
+        return {"ok": True}
+
+    with pytest.raises(jev_search.ForumPostRefused):
+        jev_search.send_forum_post("missing", "token", post_http=post_http)
+    assert sent == []
+
+
+@pytest.mark.requirement("INTEL-13567")
+def test_forum_post_preview_then_confirm_token() -> None:
+    """[if] preview then matching confirm [then] post_http runs once, [else stop]."""
+    from apps.genre_infer import jev_search
+
+    jev_search.reset_forum_post_previews()
+    preview = jev_search.preview_forum_post("https://forums.example/t/1", "hello pocket")
+    sent: list[tuple[str, str]] = []
+
+    def post_http(url: str, body: str) -> dict[str, str]:
+        sent.append((url, body))
+        return {"ok": True}
+
+    out = jev_search.send_forum_post(preview.preview_id, preview.confirm_token, post_http=post_http)
+    assert out["status"] == "sent"
+    assert sent == [(preview.target_url, preview.body)]
+
+
+@pytest.mark.requirement("INTEL-13567")
+def test_niche_forum_research_is_not_cosine_library_neighbours() -> None:
+    """[if] only library cosine neighbours exist [then] research hits stay empty, [else stop]."""
+    from apps.genre_infer import jev_search
+
+    fake_neighbours = [{"stable_id": "t-copy", "score": 0.91, "citations": []}]
+
+    def post(body: dict[str, Any], key: str) -> dict[str, Any]:
+        return {"organic": []}
+
+    doc = jev_search.research_forum(["weird riser"], key="k", search_post=post)
+    assert doc["hits"] == []
+    assert all("stable_id" not in row for row in doc["hits"])
+    assert fake_neighbours
+
+
+@pytest.mark.requirement("INTEL-13567")
+def test_mcp_refuses_direct_forum_post_without_preview_path() -> None:
+    """[if] MCP POSTs niche-forum-post without preview [then] guard_library_request refuses, [else stop]."""
+    from apps.opendj_cli.mcp_safety import SafetyRefusal, guard_library_request
+
+    with pytest.raises(SafetyRefusal) as refused:
+        guard_library_request("POST", "/api/v1/copilot/niche-forum-post")
+    assert refused.value.code == "forum_post_blocked"

@@ -78,7 +78,7 @@ PLACEHOLDER_USERS = frozenset(
         # so the path names nothing reachable; scrubbing 120 planning docs buys nothing.
         "dev3",
         # De-identified logins minted by scripts/fixtures/deidentify_store_names.py for
-        # (private path).
+        # private-path-redacted.
         "vlx",
         "uwcyb",
     }
@@ -238,7 +238,7 @@ _SYSTEMD_UNIT_TYPE_LABELS = frozenset(
 )
 
 # bzip2 and zlib verbatim upstream license texts name their authors by email; per file, never per dir (#4853).
-MAILBOX_EXEMPT_PATHS = frozenset({".mailmap", "(private path)"}) | {
+MAILBOX_EXEMPT_PATHS = frozenset({".mailmap", "private-path-redacted"}) | {
     f"docs/legal/python-build-standalone/LICENSE.{lib}.txt" for lib in ("bzip2", "zlib")
 }
 GENERATED_TEST_ID_PATHS = frozenset({".test_durations"})  # pytest-split cache, not a mailbox
@@ -251,10 +251,10 @@ _ALLOWED_TAILNETS = frozenset(
     {
         "example",
         "example-tailnet",
-        # Negative-example label `(private path)` builds to
+        # Negative-example label `private-path-redacted` builds to
         # prove the tailnet-name rule fires; not a network anyone operates.
         "not-a-real-tailnet",
-        # Negative-example label `(private path)` builds to prove
+        # Negative-example label `tests/webui/test_crate_sync.py` builds to prove
         # a push destination on the WRONG tailnet is rejected; not a network
         # anyone operates.
         "not-this-deployments-tailnet",

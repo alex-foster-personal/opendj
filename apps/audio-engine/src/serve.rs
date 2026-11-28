@@ -39,7 +39,7 @@ use crate::engine::{
 };
 use crate::midi::{self, MapSet, Routed, Router};
 use crate::offline::TrackCache;
-use crate::protocol::{self, Advance, Command, HostTime, LoadSpec, ProtoError, RegridSpec};
+use crate::protocol::{self, Advance, Command, HostTime, LoadSpec, ProtoError, RegridSpec, ShadowStartSpec};
 
 /// The longest single `engine_advance`, in seconds of audio. The session
 /// answers nothing else until an advance is rendered, so a longer one (or a
@@ -463,6 +463,17 @@ pub fn serve_fake(
                     .map(drop)
                     .map_err(Into::into)
             }
+            Command::ShadowStart(spec) => {
+                let track = load(&spec.load_spec())?;
+                engine
+                    .apply(EngineCmd::ShadowStart {
+                        shadow: spec.shadow,
+                        parent: spec.parent,
+                        track,
+                    })
+                    .map(drop)
+                    .map_err(Into::into)
+            }
             Command::Regrid(spec) => {
                 let track = engine.regridded(spec.deck, spec.beats, spec.bpm)?;
                 engine
@@ -818,6 +829,7 @@ pub(crate) enum Msg {
 enum Queued {
     Cmd(Origin, EngineCmd),
     Load(Origin, LoadSpec, Charge),
+    ShadowStart(Origin, ShadowStartSpec, Charge),
     /// A `set_beatgrid`, built from the deck's track once the work ahead of
     /// it has gone, so it regrids whatever that work left on the deck.
     Regrid(Origin, RegridSpec),
@@ -893,6 +905,8 @@ struct Control {
     /// By load seq: the file a load decodes, kept past its head while its
     /// rest may still fail, so `load_failed` names the load it ends.
     load_paths: HashMap<u64, String>,
+    /// Parent deck for an in-flight `shadow_start` decode, by its mailbox seq.
+    shadow_parent_by_seq: HashMap<u64, DeckId>,
     /// Set by whichever write to the output fails first.
     closed: Arc<AtomicBool>,
 }
@@ -967,8 +981,10 @@ impl Control {
         let holds = match &cmd {
             EngineCmd::Load { deck, track }
             | EngineCmd::Regrid { deck, track }
-            | EngineCmd::Extend { deck, track } => Some((*deck, Some(track.clone()))),
-            EngineCmd::Unload { deck } => Some((*deck, None)),
+            | EngineCmd::Extend { deck, track }
+            | EngineCmd::ShadowStart { shadow: deck, track, .. } => Some((*deck, Some(track.clone()))),
+            EngineCmd::Unload { deck }
+            | EngineCmd::ShadowStop { shadow: deck } => Some((*deck, None)),
             _ => None,
         };
         let source = if self.midi_tag_next_push {
@@ -1001,6 +1017,8 @@ impl Control {
             Load { deck, .. }
             | Regrid { deck, .. }
             | Extend { deck, .. }
+            | ShadowStart { shadow: deck, .. }
+            | ShadowStop { shadow: deck }
             | Unload { deck }
             | Play { deck, .. }
             | PlayToggle { deck }
@@ -1022,7 +1040,8 @@ impl Control {
             | Filter { deck, .. }
             | Fader { deck, .. }
             | Assign { deck, .. } => Some(*deck),
-            Crossfader { .. } | MasterVolume { .. } | MasterMute { .. } => None,
+            Crossfader { .. } | TrimRange { .. } | MasterVolume { .. } | MasterMute { .. }
+            | EqVoicing { .. } => None,
         }
     }
 
@@ -1037,7 +1056,9 @@ impl Control {
         if q.len() < QUEUE_SLOTS || matches!(item, Queued::Tail(..)) {
             q.push_back(item);
         } else {
-            let (Queued::Cmd(id, _) | Queued::Load(id, ..) | Queued::Regrid(id, _)) = item else {
+            let (Queued::Cmd(id, _) | Queued::Load(id, ..) | Queued::ShadowStart(id, ..) | Queued::Regrid(id, _)) =
+                item
+            else {
                 // A fence is only re-parked behind a load released from a
                 // queue that held it, which leaves room; were it ever full,
                 // asking now is later than asked, never earlier.
@@ -1095,6 +1116,33 @@ impl Control {
         }
     }
 
+    fn shadow_start(&mut self, id: Origin, spec: ShadowStartSpec) {
+        let deck = spec.shadow;
+        let bytes = load_bytes(&spec.load_spec());
+        let used = self.load_used.load(Ordering::Acquire);
+        if used > 0 && used + bytes > LOAD_BYTES {
+            self.reply(
+                &id,
+                Err(ProtoError::new(
+                    ErrorCode::Invalid,
+                    format!(
+                        "engine is full: loads not yet taken by the audio side hold {used} bytes of paths and beatgrids, \
+                         and this one's {bytes} would pass {LOAD_BYTES}; command dropped"
+                    ),
+                )),
+            );
+            return;
+        }
+        self.load_used.fetch_add(bytes, Ordering::AcqRel);
+        let charge = Charge {
+            bytes,
+            used: self.load_used.clone(),
+        };
+        if let Some(item) = self.park(deck, Queued::ShadowStart(id, spec, charge)) {
+            self.release(deck, VecDeque::from([item]));
+        }
+    }
+
     fn load(&mut self, id: Origin, spec: LoadSpec) {
         let deck = spec.deck;
         let bytes = load_bytes(&spec);
@@ -1129,6 +1177,48 @@ impl Control {
     }
 
     /// Decode `spec` off this thread, with `behind` parked behind it.
+    fn start_shadow_start(&mut self, id: Origin, spec: ShadowStartSpec, charge: Charge, behind: VecDeque<Queued>) {
+        let deck = spec.shadow;
+        let seq = self.seq(id);
+        self.shadow_parent_by_seq.insert(seq, spec.parent);
+        let load_spec = spec.load_spec();
+        self.load_paths.insert(seq, load_spec.path.clone());
+        if let Some(p) = self.ids.lock().unwrap().get_mut(&seq) {
+            p.hold = Some(charge);
+        }
+        self.waiting[deck as usize - 1] = Some(behind);
+        self.loading[deck as usize - 1] = Some(seq);
+        self.decodes[deck as usize - 1] += 1;
+        let tx = self.msg_tx.clone();
+        let tracks = self.tracks.clone();
+        let head_frames = self.head_frames;
+        let meter = Arc::new(Meter::new(self.pcm_used.clone()));
+        self.meters.insert(seq, meter.clone());
+        std::thread::spawn(move || {
+            let head_tx = tx.clone();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                tracks.load_progressive_metered(
+                    std::path::Path::new(&load_spec.path),
+                    &load_spec,
+                    seq,
+                    head_frames,
+                    |track| {
+                        let _ = head_tx.send(Msg::Head { seq, deck, track });
+                    },
+                    |bytes| meter.at_least(bytes),
+                )
+            }))
+            .unwrap_or_else(|_| {
+                Err(ProtoError::new(
+                    ErrorCode::Decode,
+                    format!("decoding {} failed unexpectedly (panic)", load_spec.path),
+                ))
+            });
+            drop(meter);
+            let _ = tx.send(Msg::Decoded { seq, deck, result });
+        });
+    }
+
     fn start_load(&mut self, id: Origin, spec: LoadSpec, charge: Charge, behind: VecDeque<Queued>) {
         let deck = spec.deck;
         let seq = self.seq(id);
@@ -1257,7 +1347,16 @@ impl Control {
                 if let Some(p) = self.ids.lock().unwrap().get_mut(&seq) {
                     p.pcm = Some(charge);
                 }
-                q.push_front(Queued::Ready(seq, EngineCmd::Load { deck, track }));
+                let cmd = if let Some(parent) = self.shadow_parent_by_seq.remove(&seq) {
+                    EngineCmd::ShadowStart {
+                        shadow: deck,
+                        parent,
+                        track,
+                    }
+                } else {
+                    EngineCmd::Load { deck, track }
+                };
+                q.push_front(Queued::Ready(seq, cmd));
                 self.release(deck, q);
             }
             Err(e) => {
@@ -1345,7 +1444,7 @@ impl Control {
                 }
                 // Decoded audio waits on the output: the load starts once
                 // results flow and give it room.
-                Queued::Load(..)
+                Queued::Load(..) | Queued::ShadowStart(..)
                     if self.pcm_full() || self.decodes[deck as usize - 1] >= DECODES_PER_DECK =>
                 {
                     q.push_front(item);
@@ -1364,6 +1463,10 @@ impl Control {
                     self.start_load(id, spec, charge, q);
                     return;
                 }
+                Queued::ShadowStart(id, spec, charge) => {
+                    self.start_shadow_start(id, spec, charge, q);
+                    return;
+                }
                 // Everything ahead of it on this deck is in the mailbox.
                 Queued::Fence(f) => self.fence_passed(f),
             }
@@ -1378,7 +1481,7 @@ impl Control {
         (0..MAX_DECKS).any(|d| {
             self.loading[d].is_none()
                 && self.waiting[d].as_ref().is_some_and(|q| {
-                    !(matches!(q.front(), Some(Queued::Load(..)))
+                    !(matches!(q.front(), Some(Queued::Load(..) | Queued::ShadowStart(..)))
                         && self.decodes[d] >= DECODES_PER_DECK
                         && !self.pcm_full())
                 })
@@ -1456,7 +1559,10 @@ impl Control {
     fn refuse_queued(&mut self, q: VecDeque<Queued>) {
         for item in q {
             let id = match item {
-                Queued::Cmd(id, _) | Queued::Load(id, ..) | Queued::Regrid(id, _) => id,
+                Queued::Cmd(id, _)
+                | Queued::Load(id, ..)
+                | Queued::ShadowStart(id, ..)
+                | Queued::Regrid(id, _) => id,
                 // Only shutdown refuses a decoded load: it never ran.
                 Queued::Ready(seq, _) => {
                     let origin = take_origin(&self.ids, seq);
@@ -1518,6 +1624,7 @@ impl Control {
         match parsed {
             Err(e) => self.reply(&origin, Err(e)),
             Ok(Command::Load(spec)) => self.load(origin, spec),
+            Ok(Command::ShadowStart(spec)) => self.shadow_start(origin, spec),
             Ok(Command::Regrid(spec)) => self.regrid(origin, spec),
             Ok(Command::Apply(c)) => self.dispatch(origin, c),
             Ok(Command::Advance(_)) => self.reply(
@@ -1816,6 +1923,7 @@ fn serve_threaded_with(
         pcm_budget: PCM_BYTES,
         meters: HashMap::new(),
         load_paths: HashMap::new(),
+        shadow_parent_by_seq: HashMap::new(),
         closed,
     };
     let mut audio_failed = false;
@@ -2063,6 +2171,46 @@ mod tests {
             v.push((s.frame, ns));
         }
         v
+    }
+
+    fn assert_ok_results_for_ids(results: &[Value], ids: &[&str]) {
+        for &id in ids {
+            let r = results
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("no result for {id}: {results:?}"));
+            assert_eq!(r["ok"], true, "{r}");
+        }
+    }
+
+    fn assert_fake_and_wall_threaded_serve(input: Vec<u8>, check: impl Fn(&str)) {
+        let mut out = Vec::new();
+        serve_fake(
+            io::Cursor::new(input.clone()),
+            &mut out,
+            48000,
+            |_| unreachable!(),
+            None,
+            MidiSetup::inject_only().router,
+        )
+        .unwrap();
+        check(&String::from_utf8(out).unwrap());
+        let out = Captured::default();
+        serve_threaded_from(
+            io::Cursor::new(input),
+            out.clone(),
+            48000,
+            "wall",
+            MidiSetup::inject_only(),
+            |mut side, stop| {
+                while !stop.load(Ordering::Relaxed) {
+                    side.process(64);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            },
+        )
+        .unwrap();
+        check(&String::from_utf8(out.0.lock().unwrap().clone()).unwrap());
     }
 
     #[test]
@@ -2472,6 +2620,7 @@ mod tests {
             pcm_budget: PCM_BYTES,
             meters: HashMap::new(),
             load_paths: HashMap::new(),
+            shadow_parent_by_seq: HashMap::new(),
         };
         (control, cmd_rx, out)
     }
@@ -4508,41 +4657,9 @@ mod tests {
                     .contains("longer than")),
                 "{skipped:?}"
             );
-            for id in ["max", "after"] {
-                let r = results
-                    .iter()
-                    .find(|r| r["id"] == id)
-                    .unwrap_or_else(|| panic!("no result for {id}: {results:?}"));
-                assert_eq!(r["ok"], true, "{r}");
-            }
+            assert_ok_results_for_ids(&results, &["max", "after"]);
         };
-        let mut out = Vec::new();
-        serve_fake(
-            io::Cursor::new(input.clone()),
-            &mut out,
-            48000,
-            |_| unreachable!(),
-            None,
-            MidiSetup::inject_only().router,
-        )
-        .unwrap();
-        check(&String::from_utf8(out).unwrap());
-        let out = Captured::default();
-        serve_threaded_from(
-            io::Cursor::new(input),
-            out.clone(),
-            48000,
-            "wall",
-            MidiSetup::inject_only(),
-            |mut side, stop| {
-                while !stop.load(Ordering::Relaxed) {
-                    side.process(64);
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            },
-        )
-        .unwrap();
-        check(&String::from_utf8(out.0.lock().unwrap().clone()).unwrap());
+        assert_fake_and_wall_threaded_serve(input, check);
     }
 
     #[test]
@@ -4582,41 +4699,9 @@ mod tests {
                     "{r}"
                 );
             }
-            for id in ["caf\u{e9}", "after"] {
-                let r = results
-                    .iter()
-                    .find(|r| r["id"] == id)
-                    .unwrap_or_else(|| panic!("no result for {id}: {results:?}"));
-                assert_eq!(r["ok"], true, "{r}");
-            }
+            assert_ok_results_for_ids(&results, &["caf\u{e9}", "after"]);
         };
-        let mut out = Vec::new();
-        serve_fake(
-            io::Cursor::new(input.clone()),
-            &mut out,
-            48000,
-            |_| unreachable!(),
-            None,
-            MidiSetup::inject_only().router,
-        )
-        .unwrap();
-        check(&String::from_utf8(out).unwrap());
-        let out = Captured::default();
-        serve_threaded_from(
-            io::Cursor::new(input),
-            out.clone(),
-            48000,
-            "wall",
-            MidiSetup::inject_only(),
-            |mut side, stop| {
-                while !stop.load(Ordering::Relaxed) {
-                    side.process(64);
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            },
-        )
-        .unwrap();
-        check(&String::from_utf8(out.0.lock().unwrap().clone()).unwrap());
+        assert_fake_and_wall_threaded_serve(input, check);
     }
 
     #[cfg(unix)]

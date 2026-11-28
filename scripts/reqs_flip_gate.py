@@ -5,7 +5,7 @@ Step 3 of issue #1605, the enforcement half. `reqs_cited_unflipped.py`
 is a legitimate false positive, and guessing intent from a `docs` title
 prefix is a heuristic, not a rule. This script closes the hole a different
 way: it does not guess. A PR that cites a pending id must either flip it (so
-it no longer reads pending in THIS PR's own reqs.json) or say explicitly why
+it no longer reads pending in this checkout's built payload) or say explicitly why
 not, with `reqs: no-flip <ID> <reason>` naming the exact id and a non-empty
 reason. Silence is the only thing that fails.
 
@@ -88,8 +88,9 @@ def main(
 
     try:
         if reqs_path == REQS_JSON:
-            build_reqs_json.ensure_output()
-        payload = json.loads(reqs_path.read_text())
+            payload = build_reqs_json.build_payload()
+        else:
+            payload = json.loads(reqs_path.read_text(encoding="utf-8"))
     except Exception as exc:
         print(f"[reqs-flip-gate] UNKNOWN: could not read {reqs_path} ({exc})", file=sys.stderr)
         return 2
@@ -107,7 +108,7 @@ def main(
 
     print(
         f"[reqs-flip-gate] PR #{args.pr} cites pending id(s) it neither flips to shipped in "
-        f"this PR's own reqs.json nor marks `reqs: no-flip <id> <reason>`: {', '.join(offenders)}",
+        f"this PR's ledger payload nor marks `reqs: no-flip <id> <reason>`: {', '.join(offenders)}",
         file=sys.stderr,
     )
     return 1

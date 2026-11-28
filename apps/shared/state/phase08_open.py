@@ -15,7 +15,7 @@ def default_state_db_path() -> Path:
 
         return Path(STATE_DB)
     except Exception:  # pragma: no cover - very early bootstraps  # noqa: BLE001
-        return Path("(private path)")
+        return Path("private-path-redacted")
 
 
 def open_phase08_state_db(path: Path | None = None) -> sqlite3.Connection:

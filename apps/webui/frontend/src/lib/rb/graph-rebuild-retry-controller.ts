@@ -1,7 +1,6 @@
 /**
  * Bug #58 / issue #5522: ports-injected orchestration around
  * `rebuildGraphWithRetries` (mark-reattaching, recover/resume, exhausted unload).
- * The live engine still owns the chain; this module is the extraction target.
  */
 
 import type { DeckId } from '$lib/rb/deck-slots';
@@ -46,6 +45,7 @@ export interface GraphRebuildRetryControllerPorts {
 	autoPlayEnabled(): boolean;
 	setStretchAddModuleTimeoutMs(ms: number): void;
 	resetStretchAddModuleTimeoutMs(): void;
+	injectStretchAddModuleFailures(count: number): void;
 	recreateGraphKeepingDecks(): Promise<void>;
 	resumeContext(): Promise<void>;
 	createPresentedTransportTimeline(positionSec: number): unknown;
@@ -79,7 +79,14 @@ export interface GraphRebuildRetryControllerPorts {
 
 export interface GraphRebuildRetryController {
 	rebuildAudioGraphKeepingDecks(): Promise<void>;
+	drillGraphRebuild(input: { fail_add_module: number }): Promise<void>;
 	reattachingDecks(): DeckId[];
+	isReattaching(deck: DeckId): boolean;
+	clearReattaching(deck: DeckId): void;
+	configureRetryPolicy(input: {
+		delaysMs?: readonly number[];
+		sleep?: (ms: number) => Promise<void>;
+	}): () => void;
 }
 
 /** Issue #2155 / bug #58: one rebuild chain at a time; stalls join the chain in flight. */
@@ -89,8 +96,8 @@ export function createGraphRebuildRetryController(
 	const reattachingDecksSet = new Set<DeckId>();
 	const reattachWasPlaying = new Set<DeckId>();
 	let rebuildChain: Promise<void> | null = null;
-	const retryDelaysMs = ports.retryDelaysMs ?? GRAPH_REBUILD_RETRY_DELAYS_MS;
-	const retrySleep =
+	let retryDelaysMs = ports.retryDelaysMs ?? GRAPH_REBUILD_RETRY_DELAYS_MS;
+	let retrySleep =
 		ports.retrySleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
 
 	function decksWithoutProcessor(): DeckId[] {
@@ -225,13 +232,14 @@ export function createGraphRebuildRetryController(
 
 	function rebuildAudioGraphKeepingDecks(): Promise<void> {
 		if (rebuildChain !== null) return rebuildChain;
+		const delays = retryDelaysMs;
 		const chain = rebuildGraphWithRetries({
 			rebuildOnce,
 			onRetryScheduled: markDecksReattaching,
 			onRecovered: ({ attempt }) => finishReattach(attempt),
 			onExhausted: unloadDecksOrphanedByFailedRebuild,
 			sleep: (ms) => retrySleep(ms),
-			delaysMs: retryDelaysMs
+			delaysMs: delays
 		}).finally(() => {
 			if (rebuildChain === chain) rebuildChain = null;
 		});
@@ -239,8 +247,28 @@ export function createGraphRebuildRetryController(
 		return chain;
 	}
 
+	function configureRetryPolicy(input: {
+		delaysMs?: readonly number[];
+		sleep?: (ms: number) => Promise<void>;
+	}): () => void {
+		const previous = { delaysMs: retryDelaysMs, sleep: retrySleep };
+		if (input.delaysMs !== undefined) retryDelaysMs = input.delaysMs;
+		if (input.sleep !== undefined) retrySleep = input.sleep;
+		return () => {
+			retryDelaysMs = previous.delaysMs;
+			retrySleep = previous.sleep;
+		};
+	}
+
 	return {
 		rebuildAudioGraphKeepingDecks,
-		reattachingDecks: () => ports.deckIds.filter((deck) => reattachingDecksSet.has(deck))
+		drillGraphRebuild: (input) => {
+			ports.injectStretchAddModuleFailures(input.fail_add_module);
+			return rebuildAudioGraphKeepingDecks();
+		},
+		reattachingDecks: () => ports.deckIds.filter((deck) => reattachingDecksSet.has(deck)),
+		isReattaching: (deck) => reattachingDecksSet.has(deck),
+		clearReattaching: (deck) => reattachingDecksSet.delete(deck),
+		configureRetryPolicy
 	};
 }

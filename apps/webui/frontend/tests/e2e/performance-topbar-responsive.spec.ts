@@ -1,3 +1,4 @@
+// PERF-UI-06: runs in the required e2e `gate` job (.github/workflows/e2e.yml, #5992).
 import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,59 @@ const PRIORITY_CONTROLS = [
 	'[role="slider"][aria-label="master volume"]'
 ];
 
-async function _hitTarget(page: Page, selector: string): Promise<{ hit: boolean; description: string }> {
+type FeatureStripAlignment = {
+	clusterLeft: number;
+	extraLeft: number;
+	menuLeft: number | null;
+};
+
+async function _readFeatureStripAlignment(page: Page): Promise<FeatureStripAlignment> {
+	return page.evaluate(() => {
+		const cluster = document.querySelector('.icon-cluster');
+		const extra = document.querySelector('.icon-cluster-extra');
+		if (!cluster || !extra) {
+			throw new Error('feature strip cluster or overflow rows are missing from the top bar');
+		}
+		const clusterLeft = cluster.getBoundingClientRect().left;
+		const extraLeft = extra.getBoundingClientRect().left;
+		const menu = document.querySelector('.feature-menu');
+		const menuLeft = menu ? menu.getBoundingClientRect().left : null;
+		return { clusterLeft, extraLeft, menuLeft };
+	});
+}
+
+async function _expectStripAligned(page: Page, tolerancePx = 2): Promise<void> {
+	await expect
+		.poll(
+			async () => {
+				const { clusterLeft, extraLeft } = await _readFeatureStripAlignment(page);
+				return Math.abs(clusterLeft - extraLeft);
+			},
+			{ message: 'overflow rows should stay aligned with the icon cluster' }
+		)
+		.toBeLessThanOrEqual(tolerancePx);
+}
+
+async function _nudgeTopBarSiblingWidth(page: Page, deltaPx: number): Promise<void> {
+	await page.evaluate((delta) => {
+		const bar = document.querySelector('header.rb-topbar');
+		const sibling = bar?.querySelector('.mode-dd, .src-toggle, details.mode-picker summary');
+		if (!(sibling instanceof HTMLElement)) {
+			throw new Error('no top-bar sibling found to nudge for layout shift');
+		}
+		const width = Math.max(40, sibling.getBoundingClientRect().width + delta);
+		sibling.style.width = `${width}px`;
+		sibling.style.minWidth = `${width}px`;
+		sibling.style.flex = '0 0 auto';
+		sibling.style.overflow = 'hidden';
+		void sibling.offsetWidth;
+	}, deltaPx);
+}
+
+async function _hitTarget(
+	page: Page,
+	selector: string
+): Promise<{ hit: boolean; description: string }> {
 	return page.locator(selector).evaluate((element) => {
 		const rect = element.getBoundingClientRect();
 		const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -35,7 +88,9 @@ async function _hitTarget(page: Page, selector: string): Promise<{ hit: boolean;
 	});
 }
 
-test('responsive TopBar keeps priority controls reachable and two-track AutoPlay is live', async ({ page }) => {
+test('responsive TopBar keeps priority controls reachable and two-track AutoPlay is live', async ({
+	page
+}) => {
 	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 
@@ -107,7 +162,9 @@ test('compact 800x600 performance top bar shows Stage, compact lyric cue, and co
 	await lyrButton.hover();
 	await expect(stageButton).toBeVisible();
 	await expect(stageButton).toBeDisabled();
-	await expect(page.getByTestId('lyr-menu-stage-status')).toHaveText('Stage - load a track onto a deck first');
+	await expect(page.getByTestId('lyr-menu-stage-status')).toHaveText(
+		'Stage - load a track onto a deck first'
+	);
 	await expect(lyrButton).toHaveAttribute('aria-pressed', 'true');
 	await expect(compactChip).toBeVisible();
 
@@ -217,9 +274,9 @@ test('the performance top bar keeps the command entry hittable across the 1400px
 				message: `${width}px command entry did not settle on its own hit target`
 			})
 			.toBe(true);
-		const overflow = await page.locator('header.rb-topbar').evaluate(
-			(bar) => bar.scrollWidth - bar.clientWidth
-		);
+		const overflow = await page
+			.locator('header.rb-topbar')
+			.evaluate((bar) => bar.scrollWidth - bar.clientWidth);
 		expect(
 			overflow,
 			`${width}px: the top bar overflows by ${overflow}px while the command entry is offered`
@@ -227,7 +284,9 @@ test('the performance top bar keeps the command entry hittable across the 1400px
 	}
 });
 
-test('loaded deck Stage opens the performance karaoke overlay and closes cleanly', async ({ page }) => {
+test('loaded deck Stage opens the performance karaoke overlay and closes cleanly', async ({
+	page
+}) => {
 	test.skip(
 		!HAS_MANIFEST,
 		'fixture manifest missing - the loaded-deck Stage interaction needs the generated performance fixture'
@@ -257,4 +316,132 @@ test('loaded deck Stage opens the performance karaoke overlay and closes cleanly
 
 	await page.keyboard.press('Escape');
 	await expect(overlay).toHaveCount(0);
+});
+
+// requirement: FICON-14921
+// [if] the feature menu is open and the top bar relayouts on viewport change
+// [then] overflow rows and the menu stay left-aligned with the cluster,
+// [else stop].
+test('feature overflow rows and menu track the icon cluster across top-bar relayout', async ({
+	page
+}) => {
+	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
+	await page.evaluate(async () => {
+		const ipc = window.musicDjToolsPerformance;
+		if (ipc === undefined) throw new Error('performance IPC is not installed');
+		await ipc.dispatch({ type: 'set_perf_view', view: 'phase-scope' });
+	});
+
+	const cluster = page.locator('.icon-cluster[role="button"]');
+	const extra = page.locator('.icon-cluster-extra');
+
+	async function horizontalDelta(): Promise<number | null> {
+		return page.evaluate(() => {
+			const clusterEl = document.querySelector('.feature-icons .icon-cluster');
+			const extraEl = document.querySelector('.icon-cluster-extra');
+			if (!(clusterEl instanceof HTMLElement) || !(extraEl instanceof HTMLElement)) return null;
+			const clusterRect = clusterEl.getBoundingClientRect();
+			const extraRect = extraEl.getBoundingClientRect();
+			if (extraRect.height <= 0 || getComputedStyle(extraEl).visibility === 'hidden') return null;
+			return Math.abs(clusterRect.left - extraRect.left);
+		});
+	}
+
+	for (const width of [1530, 1400, 1280] as const) {
+		await page.setViewportSize({ width, height: 800 });
+		await expect
+			.poll(horizontalDelta, {
+				message: `${width}px: feature overflow row did not settle on the cluster left`
+			})
+			.toBeLessThanOrEqual(1);
+	}
+
+	await cluster.click({ position: { x: 4, y: 4 } });
+	const menu = page.locator('.feature-menu');
+	await expect(menu).toBeVisible();
+
+	await page.setViewportSize({ width: 1366, height: 800 });
+	await expect
+		.poll(
+			async () => {
+				return page.evaluate(() => {
+					const clusterEl = document.querySelector('.feature-icons .icon-cluster');
+					const menuEl = document.querySelector('.feature-menu');
+					if (!(clusterEl instanceof HTMLElement) || !(menuEl instanceof HTMLElement)) return null;
+					const clusterRect = clusterEl.getBoundingClientRect();
+					const menuRect = menuEl.getBoundingClientRect();
+					return Math.abs(clusterRect.left - menuRect.left);
+				});
+			},
+			{ message: '1366px: open feature menu did not re-place under the cluster' }
+		)
+		.toBeLessThanOrEqual(1);
+	await expect.poll(horizontalDelta).toBeLessThanOrEqual(1);
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+});
+
+// requirement: FICON-14921
+// [if] overflow rows are visible and a sibling changes width [then] extra rows track the cluster, else stop.
+test('feature-icon overflow rows stay aligned when a top-bar sibling changes width', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1600, height: 800 });
+	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
+	await expect(page.locator('.icon-cluster-extra')).toBeVisible();
+	await _expectStripAligned(page);
+	await _nudgeTopBarSiblingWidth(page, 80);
+	await _expectStripAligned(page);
+	await _nudgeTopBarSiblingWidth(page, -60);
+	await _expectStripAligned(page);
+});
+
+// requirement: FICON-14921
+// [if] the feature menu is open and layout moves the cluster [then] the menu tracks the cluster left, else stop.
+test('the open feature menu re-places when the top-bar layout moves the cluster', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1600, height: 800 });
+	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
+	const cluster = page.locator('.icon-cluster[role="button"]');
+	await cluster.click();
+	await expect(page.locator('.feature-menu')).toBeVisible();
+	await expect
+		.poll(async () => {
+			const { clusterLeft, menuLeft } = await _readFeatureStripAlignment(page);
+			if (menuLeft === null) return Number.POSITIVE_INFINITY;
+			return Math.abs(clusterLeft - menuLeft);
+		})
+		.toBeLessThanOrEqual(4);
+	await _nudgeTopBarSiblingWidth(page, 70);
+	await _expectStripAligned(page);
+	await expect
+		.poll(async () => {
+			const { clusterLeft, menuLeft } = await _readFeatureStripAlignment(page);
+			if (menuLeft === null) return Number.POSITIVE_INFINITY;
+			return Math.abs(clusterLeft - menuLeft);
+		})
+		.toBeLessThanOrEqual(4);
+});
+
+// requirement: FICON-14921
+// [if] feature_icon_single_click is on [then] overflow rows still re-place, else stop.
+test('single-click feature-icon mode keeps overflow rows aligned on layout shifts', async ({
+	page
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('mdt.rb.feature-icon-single-click', '1');
+	});
+	await page.setViewportSize({ width: 1600, height: 800 });
+	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
+	await expect(page.locator('header.rb-topbar')).toHaveClass(/single-click/);
+	await expect(page.locator('.feature-menu')).toHaveCount(0);
+	await expect(page.locator('.icon-cluster-extra')).toBeVisible();
+	await _expectStripAligned(page);
+	await _nudgeTopBarSiblingWidth(page, 90);
+	await _expectStripAligned(page);
 });

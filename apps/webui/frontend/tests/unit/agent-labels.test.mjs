@@ -63,7 +63,21 @@ test('every non-ready availability has a notice, and keyless names what still wo
 		'unreachable'
 	]);
 	assert.match(labels.AVAILABILITY_NOTICE.keyless, /only instant commands work/);
-	assert.match(labels.KEYLESS_SEND_TITLE, /only instant commands work/);
+	assert.equal(
+		labels.KEYLESS_SEND_TITLE,
+		'Chat needs a model; instant commands like "pause deck 1" work now.'
+	);
+	for (const notice of [labels.AVAILABILITY_NOTICE.keyless, labels.KEYLESS_NOTICE_PREAPPROVED]) {
+		assert.match(notice, /No model is connected for chat yet/);
+		assert.match(notice, /pause deck 1/);
+		assert.match(notice, /Open Gig to control decks/);
+		assert.doesNotMatch(notice, /OpenRouter key|gateway address|install token|engine environment/);
+	}
+	assert.match(labels.KEYLESS_SETUP_DETAILS, /OPENROUTER_API_KEY/);
+	assert.match(labels.KEYLESS_SETUP_DETAILS, /MDT_ASSISTANT_GATEWAY_URL/);
+	assert.match(labels.KEYLESS_SETUP_DETAILS, /MDT_ASSISTANT_INSTALL_TOKEN/);
+	assert.match(labels.KEYLESS_SETUP_DETAILS, /not both/);
+	assert.match(labels.KEYLESS_SETUP_DETAILS, /restart/);
 });
 
 test('a setup refusal reads as the keyless notice, never the raw env var names', () => {
@@ -72,9 +86,10 @@ test('a setup refusal reads as the keyless notice, never the raw env var names',
 		assert.equal(text, labels.AVAILABILITY_NOTICE.keyless);
 		assert.doesNotMatch(text, /[A-Z]+_[A-Z_]+/);
 	}
+	// Any other failure is a plain sentence of its own, never the raw message (OJ plain errors).
 	assert.equal(
-		labels.errorText('assistant_upstream_error', 'The model service answered 502.'),
-		'The model service answered 502.'
+		labels.errorText('assistant_upstream_error', 'upstream returned 502: {"error":1}'),
+		labels.ERROR_SENTENCE.assistant_upstream_error
 	);
 });
 
@@ -103,7 +118,12 @@ test('Enter on a keyless draft still being checked queues, then resolves to send
 		'send',
 		'with a model every draft sends'
 	);
-	for (const over of [{ draft: '  ' }, { busy: true }, { held: true }, { composerOpen: false }]) {
+	assert.equal(
+		labels.sendOutcome(at({ keyless: false, held: true })),
+		'send',
+		'a held card never swallows a message'
+	);
+	for (const over of [{ draft: '  ' }, { busy: true }, { composerOpen: false }]) {
 		assert.equal(labels.sendOutcome(at(over)), 'ignore');
 	}
 });
@@ -117,7 +137,7 @@ test('a context ref becomes a chip with a kind-qualified id and title', () => {
 });
 
 test('known tools get words, unknown tools show their raw name', () => {
-	assert.equal(labels.toolLabel('library_read'), 'Search library');
+	assert.equal(labels.toolLabel('library_read'), 'Read the library');
 	assert.equal(labels.toolLabel('shell_run'), 'shell_run');
 	assert.deepEqual(Object.keys(labels.TIER_LABEL), ['instant', 'fast', 'think']);
 });

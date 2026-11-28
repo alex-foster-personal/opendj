@@ -341,6 +341,24 @@ def test_beatgrid_fallback_keeps_legacy_grid_beside_an_ok_own_lane(
     assert body["beatgrid"]["beat_count"] == baseline.json()["beatgrid"]["beat_count"] > 0
 
 
+@pytest.mark.requirement("STANDALONE-04")
+def test_beatgrid_fallback_blocks_default_legacy_when_own_failed(
+    client: TestClient,
+) -> None:
+    """[if] failed own plus legacy row [then] default 404 and explicit backend 200, [else stop]."""
+    r = client.get(f"/api/v1/tracks/{SID_OWN_SETTLED_FAILED}/beatgrid-fallback")
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"]["code"] == "BEATGRID_FALLBACK_NOT_FOUND"
+    r = client.get(
+        f"/api/v1/tracks/{SID_OWN_SETTLED_FAILED}/beatgrid-fallback",
+        params={"backend": "librosa+madmom"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["backend"] == "librosa+madmom"
+    assert body["beatgrid"]["beat_count"] > 0
+
+
 @pytest.mark.requirement("META-02")
 def test_beatgrid_fallback_explicit_backend_bypasses_the_settled_gate(
     client: TestClient,

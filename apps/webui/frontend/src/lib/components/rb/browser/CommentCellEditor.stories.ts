@@ -14,7 +14,8 @@ const meta = {
 	args: {
 		initial: 'old note',
 		oncommit: fn(async () => {}),
-		oncancel: fn()
+		oncancel: fn(),
+		onsuccess: undefined
 	}
 } satisfies Meta<typeof CommentCellEditor>;
 

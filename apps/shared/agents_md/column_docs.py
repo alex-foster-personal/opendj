@@ -5,7 +5,7 @@ generate_agents_md` merges these against live sqlite introspection so
 ``<data-root>/state/AGENTS.md`` cannot silently drift from the schema it
 describes: a live column with no entry here fails the generator loudly (see
 :class:`apps.database.generate_agents_md.MissingColumnDocsError`), the drift
-guard (private path) D3 asks for.
+guard private-path-redacted D3 asks for.
 
 Two dicts:
 - ``TABLE_DOCS`` (:mod:`apps.database.table_docs`, re-exported here): one
@@ -170,7 +170,7 @@ COLUMN_DOCS: dict[str, dict[str, str]] = {
         "source": (
             "Which system produced this value. CHECK-constrained to "
             "apps.shared.state.types.SOURCES: mik, rekordbox, djay, "
-            "serato, traktor, open-dj-tool, manual, inferred, webui."
+            "serato, traktor, open-dj-tool, manual, inferred, webui, virtualdj."
         ),
         "confidence": (
             "Optional 0-1 confidence score for inferred/analysed values; "
@@ -688,7 +688,7 @@ COLUMN_DOCS: dict[str, dict[str, str]] = {
     **SIBLING_APP_COLUMN_DOCS,
     # Migration v9 enrollment tables (ADR 12).
     **ENROLLMENT_COLUMN_DOCS,
-    # Migration v10 lyric_verdict ((private path) D13.1).
+    # Migration v10 lyric_verdict (private-path-redacted D13.1).
     **LYRICS_COLUMN_DOCS,
     # Migration v12 feedback_pins (FBSYNC-01, ADR-0013).
     **FEEDBACK_COLUMN_DOCS,

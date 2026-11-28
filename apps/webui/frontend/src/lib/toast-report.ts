@@ -263,7 +263,7 @@ export interface ClipboardLike {
  * clipboard before. Both reasons a clipboard write fails here are things the
  * reader can act on, so both are named:
  *
- *   INSECURE ORIGIN. navigator.clipboard is undefined outside a secure context.
+ *   INSECURE ORIGIN. The browser clipboard API is undefined outside a secure context.
  *     localhost and 127.0.0.1 count as secure even over plain http; a bare LAN
  *     IP over http does not, which is exactly how the packaged app gets reached
  *     from another machine on the network.
@@ -278,7 +278,7 @@ export async function writeToastReport(
 	if (clipboard === undefined || typeof clipboard.writeText !== 'function') {
 		throw new ClipboardUnavailableError(
 			isSecureContext
-				? 'this browser exposes no navigator.clipboard.writeText'
+				? 'this browser exposes no clipboard API'
 				: 'this page is not a secure context, so the clipboard API is not available. ' +
 						'Reach the app on localhost or 127.0.0.1 rather than a bare IP over http'
 		);

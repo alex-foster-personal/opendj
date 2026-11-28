@@ -6,7 +6,7 @@
  * server copy [then] fail, [else stop].
  */
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
@@ -51,7 +51,7 @@ function installFetch({ getNote = null, putStatus = 200, putDelayMs = 30 } = {})
 	globalThis.fetch = async (input, init) => {
 		const request = input instanceof Request ? input : new Request(input, init);
 		const url = new URL(request.url);
-		if (!url.pathname.startsWith('/api/v1/set-notes/')) return new Response(null, { status: 204 });
+		if (!url.pathname.startsWith('/api/v1/set-notes/')) return json(200, {});
 		if (request.method === 'GET') {
 			return getNote === null ? json(404, { detail: 'not found' }) : json(200, getNote);
 		}
@@ -71,6 +71,12 @@ let storage;
 beforeEach(() => {
 	storage = fakeStorage();
 	globalThis.window = { localStorage: storage, addEventListener() {}, removeEventListener() {} };
+});
+
+afterEach(async () => {
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	delete globalThis.window;
+	delete globalThis.fetch;
 });
 
 async function freshStore() {

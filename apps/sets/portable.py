@@ -26,9 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
-
 from apps.shared.process_liveness import pid_is_alive
 
 from . import paths as sets_paths
@@ -166,6 +163,10 @@ def validate_set_document(document: object) -> dict[str, Any]:
             document_version=raw_version,
             supported_version=supported,
         )
+    # PERF-16150: imported here, not at module level (0.5 s of every engine start).
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import best_match
+
     schema = _set_document_schema()
     errors = list(Draft202012Validator(schema).iter_errors(document))
     if errors:

@@ -115,7 +115,7 @@ export type GateResume = 'playback-stopped' | 'user-interaction' | 'pressure-cle
 /**
  * Ordered non-P0 jobs shed under pressure while a deck is playing (lowest
  * priority first). When Q28 adds `live-generation`, it belongs at index 0
- * (shed first among listed jobs), per (private path).
+ * (shed first among listed jobs), per private-path-redacted.
  */
 export const BACKGROUND_SHED_JOBS = [
 	'library-poll-cadence',
@@ -131,11 +131,12 @@ export type BackgroundShedJobId = (typeof BACKGROUND_SHED_JOBS)[number];
 /** P0 paths that must never be registered on the shed list. */
 export const P0_NEVER_SHED = ['audio-callbacks', 'track-select', 'transport'] as const;
 
-/** Toast suggestion plumbing only: names actions, does not toggle them. */
-export const SHED_TOAST_SUGGESTIONS = [
-	{ action: '2-channel-mode', message: 'Suggest 2-channel mode' },
-	{ action: 'live-generation-off', message: 'Suggest live-generation off' }
-] as const;
+/** Toast suggestion plumbing only: names actions, does not toggle them. Frozen so a
+ * notify consumer cannot turn a suggestion into state (private-path-redacted). */
+export const SHED_TOAST_SUGGESTIONS = Object.freeze([
+	Object.freeze({ action: '2-channel-mode', message: 'Suggest 2-channel mode' } as const),
+	Object.freeze({ action: 'live-generation-off', message: 'Suggest live-generation off' } as const)
+] as const);
 
 interface PlayingGateOptions {
 	/** The shed work. Coalesced by the gate, so releases never overlap. */
@@ -169,7 +170,8 @@ export function createPlayingGate(options: PlayingGateOptions): PlayingGate {
 	const schedule = options.schedule ?? _scheduleWhenIdle;
 	const now = options.now ?? ((): number => Date.now());
 	const record = options.record ?? recordPerfTiming;
-	const setTimer = options.setTimer ?? ((task: () => void, ms: number): unknown => setTimeout(task, ms));
+	const setTimer =
+		options.setTimer ?? ((task: () => void, ms: number): unknown => setTimeout(task, ms));
 	// A rejection is deliberately left to propagate out of the trigger promise
 	// rather than swallowed here: a refresh that throws is a real failure and
 	// the work it wraps is the only layer that knows what to do about it.

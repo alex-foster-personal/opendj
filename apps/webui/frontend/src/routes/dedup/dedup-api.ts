@@ -387,6 +387,23 @@ export async function undoDedupMerge(
 	return result;
 }
 
+/** WEBUI-16160: the cluster's match reason in plain words; the raw value stays in the hover title. */
+export function dedupRationaleLabel(rationale: string): string {
+	if (rationale === 'audio_hash') return 'Same audio';
+	if (rationale.startsWith('bitrate='))
+		return `Kept for bitrate ${rationale.slice('bitrate='.length)}`;
+	return `Matched by ${rationale.replace(/_/g, ' ')}`;
+}
+
+/**
+ * WEBUI-16156b: a member whose file is missing has no embedded or sidecar cover
+ * to serve, so its artwork is not requested (the 404s on every load were
+ * those); the card shows the empty square instead.
+ */
+export function dedupArtworkRequestable(member: { file_exists: boolean }): boolean {
+	return member.file_exists;
+}
+
 export function dedupArtworkUrl(stableId: string): string {
 	return `${API_BASE}/api/v1/tracks/${encodeURIComponent(stableId)}/artwork?size=s`;
 }

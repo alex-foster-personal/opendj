@@ -67,6 +67,17 @@ on:
   push:
     branches:
       - main
+    # A RELEASE CUT MUST REACH THESE GATES: a v* tag push matches `tags` and the
+    # job condition's `refs/tags/v` clause admits it. GitHub does not evaluate
+    # path filters for tag pushes ("Path filters are not evaluated for pushes of
+    # tags", workflow syntax docs), so the `paths` list below never holds a tag
+    # back; a probe repo with this exact branches + tags + paths shape ran for a
+    # lightweight and an annotated v* tag on a commit touching no listed path,
+    # and for no other tag (Thu 5 Nov 2026, ADR-NEW-macos-release-cut-on-tag-push).
+    # This replaced a `create` trigger that started a skipped run on every branch
+    # creation, 209 a day in this file alone.
+    tags:
+      - "v*"
     # Packaging-affecting paths only; keep in sync with pull_request below.
     paths:
       - apps/desktop/**
@@ -82,8 +93,10 @@ on:
       - scripts/desktop_lane_config.py
       - scripts/check_waveform_native_wheel.py
       - scripts/payload_google_oauth.py
-      - tests/scripts/test_engine_payload.py
-      - tests/scripts/test_engine_payload_extras.py
+      - scripts/payload_macho.py
+      - scripts/payload_output_probe.py
+      - private-path-redacted
+      - private-path-redacted
       - tests/scripts/test_engine_payload_macho.py
       - tests/scripts/macho_fixtures.py
       - tests/fixtures/macho/**
@@ -95,8 +108,8 @@ on:
       # issue #1637: the ONLY lane that runs spctl/codesign for real. Every
       # other CI lane is Linux, where these tests skip themselves at runtime
       # (UNAVAILABLE, not a pass) rather than proving anything.
-      - .agents/skills/ship-dmg/scripts/ship_dmg.sh
-      - tests/scripts/test_ship_dmg_bundle_validation.py
+      - private-path-redacted
+      - private-path-redacted
       - pyproject.toml
       - uv.lock
       - .github/workflows/macos-packaging.yml
@@ -118,8 +131,10 @@ on:
       - scripts/desktop_lane_config.py
       - scripts/check_waveform_native_wheel.py
       - scripts/payload_google_oauth.py
-      - tests/scripts/test_engine_payload.py
-      - tests/scripts/test_engine_payload_extras.py
+      - scripts/payload_macho.py
+      - scripts/payload_output_probe.py
+      - private-path-redacted
+      - private-path-redacted
       - tests/scripts/test_engine_payload_macho.py
       # The macho test's own inputs: the fixture set and the verifier
       # that gates it. Editing either changes what that test proves.
@@ -130,29 +145,11 @@ on:
       - tests/scripts/test_engine_payload_opendj_cli.py
       - tests/scripts/test_engine_payload_pth.py
       - tests/scripts/test_desktop_lane_config.py
-      - .agents/skills/ship-dmg/scripts/ship_dmg.sh
-      - tests/scripts/test_ship_dmg_bundle_validation.py
+      - private-path-redacted
+      - private-path-redacted
       - pyproject.toml
       - uv.lock
       - .github/workflows/macos-packaging.yml
-  # A RELEASE CUT MUST REACH THESE GATES, and the two triggers above cannot
-  # carry it. `push` is filtered to `branches: [main]`, so a tag push never
-  # matches it at all, which left the job condition's `refs/tags/v` clause
-  # unreachable by construction while its comment promised release cuts still
-  # ran (Codex P1 on #1014).
-  #
-  # `create` rather than the obvious `push: tags: ["v*"]`: a `paths` filter
-  # applies to every ref the same `push` key admits, and a tag creation
-  # reports no changed files, so a path-filtered `push.tags` produces a
-  # trigger that still never fires - the same unreachable promise one layer
-  # down, and harder to notice. `create` takes no filters, so a `v*` tag
-  # always produces a run and the job condition below is what decides.
-  #
-  # The cost of that is Actions-tab noise, not money: branch creations reach
-  # here too and their run skips this job at the `if` below, and a skipped
-  # job bills nothing (scripts/ci_cost_guard.py skips jobs with no elapsed
-  # time). PRs are unaffected; `create` does not attach to them.
-  create:
   workflow_dispatch:
 
 concurrency:
@@ -173,6 +170,10 @@ concurrency:
 # Every tree-specific value lives here. Changing these plus the pull-request
 # path filter is the whole port to another tree.
 env:
+  CI_ARTIFACT_R2_ACCOUNT_ID: ${{ secrets.ARTIFACT_ARCHIVE_R2_ACCOUNT_ID }}
+  CI_ARTIFACT_R2_ACCESS_KEY_ID: ${{ secrets.ARTIFACT_ARCHIVE_R2_ACCESS_KEY_ID }}
+  CI_ARTIFACT_R2_SECRET_ACCESS_KEY: ${{ secrets.ARTIFACT_ARCHIVE_R2_SECRET_ACCESS_KEY }}
+  CI_ARTIFACT_R2_BUCKET: ${{ vars.ARTIFACT_ARCHIVE_R2_BUCKET }}
   # Where the SPA is built from. The payload builder hard-errors when the SPA
   # build is absent or stale rather than rebuilding it silently.
   FRONTEND_DIR: apps/webui/frontend
@@ -190,7 +191,7 @@ env:
   # runtime-load, lock-closure, git-identity, launcher and lane-label gates.
   # issue #1637: test_ship_dmg_bundle_validation.py runs the real spctl/
   # codesign path -- it self-skips (UNAVAILABLE) on every other, Linux, lane.
-  PACKAGING_TESTS: tests/scripts/test_engine_payload.py tests/scripts/test_engine_payload_extras.py tests/scripts/test_engine_payload_macho.py tests/scripts/test_engine_payload_oauth.py tests/scripts/test_engine_payload_opendj_cli.py tests/scripts/test_engine_payload_pin.py tests/scripts/test_engine_payload_pth.py tests/scripts/test_desktop_lane_config.py tests/scripts/test_ship_dmg_bundle_validation.py
+  PACKAGING_TESTS: private-path-redacted private-path-redacted tests/scripts/test_engine_payload_macho.py tests/scripts/test_engine_payload_oauth.py tests/scripts/test_engine_payload_opendj_cli.py tests/scripts/test_engine_payload_pin.py tests/scripts/test_engine_payload_pth.py tests/scripts/test_desktop_lane_config.py private-path-redacted
   # default_runtime_source() reads the repo venv's sys.base_prefix and
   # demands a relocatable uv-managed CPython to embed. only-managed makes uv
   # provision exactly that instead of adopting a runner-image python.
@@ -202,22 +203,29 @@ permissions:
 jobs:
   packaging:
     name: payload provenance + artifact verification
-    runs-on: macos-14
-    timeout-minutes: 16
-    # Hosted macOS push/PR execution is controlled by CI_HOSTED_OS_JOBS.
-    # Release-tag and manual-dispatch paths retain their explicit conditions.
-    # Operator billing history is not included in public source. See
+    # Self-hosted macOS pool since Thu 15 Oct 2026 (hosted-runner exit, issue #5638).
+    # vars.CI_RUNS_ON_MAC_ARM64 = ["self-hosted","macOS","ARM64","mac-light"]: the
+    # payload is the arm64 product (cryptography 50.0.1 has no macOS x86_64 wheel),
+    # so megamac (X64) is excluded. Unset variable = the hosted macos-14 fallback.
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_MAC_ARM64 || '"macos-14"') }}
+    # 30 on purpose (was 16): on self-hosted the bound is wall time, not money, and a
+    # first run fills empty uv/pnpm caches on a shared Mac. The hosted fallback can
+    # now bill up to 30 minutes.
+    timeout-minutes: 30
+    # Hosted spend is the maintainer-gated since Thu 3 Sep 2026: GitHub-hosted billing
+    # is blocked, and there is no self-hosted macOS runner to fall back to,
+    # so this job is skipped rather than moved. It still runs on a real
+    # release cut (v* tag) or a manual dispatch; vars.CI_HOSTED_OS_JOBS
+    # flips it back on for every push/PR once that spend is unblocked. See
     # "Switching CI between self-hosted and GitHub-hosted" in
-    # docs/ci-actions-cost-review-2026-08-16.md.
+    # private-path-redacted.
     #
     # The variable arm is CONJOINED with the events it is for, deliberately.
-    # Left bare it is true for every event this workflow subscribes to, and
-    # `create` fires on every branch creation and takes no ref filter, so
-    # flipping the variable would have put a 16-minute macOS job on every
-    # branch anyone pushed - the comment above already promised push/PR, the
-    # condition just did not implement it (Codex P2 on #1014,
-    # discussion_r3924424610). A v* release cut still reaches the gates
-    # through the ref clause, which a tag `create` does satisfy.
+    # Left bare it is true for every event this workflow subscribes to, so
+    # re-adding an unfiltered trigger such as `create` would put a 16-minute
+    # macOS job on every branch anyone pushed (Codex P2 on #1014,
+    # discussion_r3924424610). A v* release cut reaches the gates through the
+    # ref clause, which a v* tag push satisfies.
     if: >-
       github.event_name == 'workflow_dispatch'
       || startsWith(github.ref, 'refs/tags/v')
@@ -229,48 +237,63 @@ jobs:
       # fetch-depth 0 is deliberate: git_identity() reads HEAD and
       # `git status --porcelain`, and the provenance tests resolve
       # historical SHAs. Keep the history the gates reason about.
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
-          clean: true
+          # false: the persistent self-hosted workspace keeps node_modules/.venv/target
+          # and the next step removes everything else, which is what clean: true did.
+          clean: false
+
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
 
       - name: Setup uv
         # SHA-pinned to the v6 tag commit (matches ci.yml).
-        uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        # No uv cache: a v* tag push reaches this job, and a cache another run
+        # wrote must not feed a release cut (zizmor cache-poisoning). A
+        # self-hosted host's persistent ~/.cache/uv is the warm start.
         with:
-          # Hosted-only, like e2e.yml: a self-hosted host's persistent ~/.cache/uv is the cache.
-          enable-cache: ${{ runner.environment == 'github-hosted' }}
+          version: "0.13.7"
+          enable-cache: false
+
+      # Stale-install guard (PR #4251), required on every self-hosted checkout job.
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python3
 
       - name: Enable pinned pnpm
         # Ordering is load-bearing (same reason as ci.yml): setup-node's
         # `cache: pnpm` shells out to `pnpm store path`, so pnpm has to
         # already be on PATH when that step runs.
+        # Shims go to RUNNER_TEMP, not beside the host's node: on a self-hosted Mac
+        # that would rewrite the login user's pnpm (or fail for a non-admin user).
         run: |
-          corepack enable
-          corepack prepare pnpm@11.9.0 --activate
+          mkdir -p "$RUNNER_TEMP/corepack-bin"  # corepack lstat()s it and does not create it
+          corepack enable --install-directory "$RUNNER_TEMP/corepack-bin"
+          echo "$RUNNER_TEMP/corepack-bin" >> "$GITHUB_PATH"
+          PATH="$RUNNER_TEMP/corepack-bin:$PATH" corepack prepare pnpm@11.11.0 --activate
 
       - name: Setup Node
         # SHA-pinned to the v4 tag commit (matches ci.yml).
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.14.0"
-          # pnpm on GitHub-hosted runners only. A self-hosted runner's store
-          # already persists at the runner user's `pnpm store path` and is
-          # SHARED by every runner service on the host; setup-node restores its
-          # cache tarball with absolute paths straight into that store,
-          # index.db included, under jobs that are reading it (trunk e14bd2f0a3,
-          # Sat 5 Sep 2026: `[ERR_PNPM_ERR_SQLITE_ERROR] disk I/O error` on a
-          # healthy disk). tests/scripts/test_ci_pnpm_cache_self_hosted.py.
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
-          cache-dependency-path: apps/webui/frontend/pnpm-lock.yaml
+          # No pnpm cache: a v* tag push reaches this job, and a cache another
+          # run wrote must not feed a release cut (zizmor cache-poisoning). A
+          # self-hosted runner's persistent `pnpm store path` is the warm start.
+          # Explicit off: v4.4.0 restores nothing without `cache`, but from v5 an
+          # omitted input caches by default, so a Renovate bump would turn it on.
+          package-manager-cache: false
 
       - name: Install frontend dependencies
-        working-directory: ${{ env.FRONTEND_DIR }}
+        working-directory: apps/webui/frontend
         run: pnpm install --frozen-lockfile
 
       - name: Build production frontend
-        working-directory: ${{ env.FRONTEND_DIR }}
+        working-directory: apps/webui/frontend
         run: pnpm build
 
       - name: Sync the repo venv (locked, dev extra for pytest)
@@ -303,6 +326,15 @@ jobs:
           echo "[OK] clean tree at $(git rev-parse HEAD)"
 
       - name: Build the daemon payload (strict provenance, verify() inside)
+        # The builder bakes the Google OAuth client and the ship Sentry DSNs into the
+        # payload and refuses to build without them (no CI mode). Copied from Doppler
+        # general/dev_personal into Actions secrets by the maintainer, Thu 15 Oct 2026 (#5638).
+        # Step-scoped so no other step, and no test, sees them.
+        env:
+          OPENDJ_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.OPENDJ_GOOGLE_OAUTH_CLIENT_ID }}
+          OPENDJ_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.OPENDJ_GOOGLE_OAUTH_CLIENT_SECRET }}
+          OPENDJ_SENTRY_DSN_BACKEND_SHIP: ${{ secrets.OPENDJ_SENTRY_DSN_BACKEND_SHIP }}
+          OPENDJ_SENTRY_DSN_FRONTEND: ${{ secrets.OPENDJ_SENTRY_DSN_FRONTEND }}
         run: ${{ env.PAYLOAD_BUILD_CMD }}
 
       - name: Assert the manifest stamps the commit CI checked out, clean
@@ -351,14 +383,13 @@ jobs:
 
       - name: Upload the payload manifest
         if: always()
-        # SHA-pinned to the v4 tag commit (matches ci.yml).
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: ./.github/actions/r2-artifact
         with:
+          mode: upload
           name: payload-manifest
           path: ${{ env.PAYLOAD_MANIFEST }}
-          if-no-files-found: warn
-          retention-days: 2
+          # Warn only when the job already failed: a green job must have its deliverable.
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
 
   # issue #2759 (LAUNCH-01): before this job, apps/launcher (the Hyper-K
   # global-search launcher) built only under `pnpm tauri dev`. There was no
@@ -384,15 +415,23 @@ jobs:
   # and does not attempt notarization or stapling.
   launcher-packaging:
     name: launcher build + artifact upload
-    runs-on: macos-14
+    # Self-hosted since Thu 15 Oct 2026 (issue #5638): the HEAVY macOS job, a cold
+    # Tauri release build. vars.CI_RUNS_ON_MAC_HEAVY =
+    # ["self-hosted","macOS","mac-heavy"] is megamac only (64 GB). The .app it builds
+    # there is x86_64 and unsigned, which is what this gate checks: that the recipe
+    # produces a bundle. Unset variable = the hosted macos-14 fallback.
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_MAC_HEAVY || '"macos-14"') }}
     # Cold Rust deps (tauri, rusqlite bundled, objc2) plus a full pnpm
     # install; no cache is wired in (no rust-cache/Swatinem precedent
     # anywhere in this repo's workflows -- see WHY THE PATHS FILTER IS
     # NARROW above for the same "match existing conventions" reasoning).
     # Raise this deliberately, never as a reflex, per COST CEILING IS THE
     # JOB TIMEOUT above.
-    timeout-minutes: 20
-    # Same explicit hosted-execution gate as `packaging` above.
+    # 40 (was 20): megamac's 2013 Xeon runs a cold release build about 3x slower
+    # per core than hosted M1. Wall-time bound, not spend, while self-hosted.
+    timeout-minutes: 40
+    # Same spend gate as `packaging` above, word for word: GitHub-hosted
+    # macOS billing is the maintainer-gated, and there is no self-hosted macOS runner.
     # `workflow_dispatch` and a v* tag always reach this job regardless.
     if: >-
       github.event_name == 'workflow_dispatch'
@@ -401,22 +440,37 @@ jobs:
       && (github.event_name == 'push' || github.event_name == 'pull_request'))
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          clean: true
+          # false: target/ and node_modules survive on the persistent self-hosted
+          # workspace; the next step removes everything else.
+          clean: false
           persist-credentials: false
 
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
+
+      # Stale-install guard (PR #4251), required on every self-hosted checkout job.
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python3
+
+      # Pinned like every other Rust job. On a self-hosted Mac it installs into the
+      # runner's private RUSTUP_HOME, never the login user's own toolchains.
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@6190aa5fb88a88ee71c12769924bbe63a9ab152e # 1.96.0
+        with:
+          toolchain: "1.96.0"
+
       - name: A Rust toolchain must be present
-        # This job only ever runs on a GitHub-hosted macos-14 image (same
-        # `if:` as `packaging` above never admits self-hosted), which ships
-        # rustup/cargo already. Failing loud here, rather than letting `pnpm
-        # tauri build` fail deep inside its own cargo invocation, means a
-        # runner-image regression is diagnosed as exactly that (matches
+        # Failing loud here, rather than letting `pnpm tauri build` fail deep
+        # inside its own cargo invocation, names the missing toolchain (matches
         # ci.yml's "A Rust toolchain must be present" step).
         run: |
           command -v cargo >/dev/null || {
-            echo "::error::no cargo on PATH - the macos-14 runner image no longer ships a Rust toolchain"
+            echo "::error::no cargo on PATH after the pinned toolchain step"
             exit 1
           }
           cargo --version
@@ -431,19 +485,21 @@ jobs:
 
       - name: Enable pinned pnpm
         # Ordering matches `packaging` above: corepack before setup-node.
+        # Shims go to RUNNER_TEMP, not beside the host's node: on a self-hosted Mac
+        # that would rewrite the login user's pnpm (or fail for a non-admin user).
         run: |
-          corepack enable
-          corepack prepare pnpm@11.9.0 --activate
+          mkdir -p "$RUNNER_TEMP/corepack-bin"  # corepack lstat()s it and does not create it
+          corepack enable --install-directory "$RUNNER_TEMP/corepack-bin"
+          echo "$RUNNER_TEMP/corepack-bin" >> "$GITHUB_PATH"
+          PATH="$RUNNER_TEMP/corepack-bin:$PATH" corepack prepare pnpm@11.11.0 --activate
 
       - name: Setup Node
         # SHA-pinned to the same v4 tag commit as `packaging` above.
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.14.0"
-          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
-          # This app's OWN lockfile, not apps/webui/frontend's -- a separate
-          # pnpm workspace (apps/launcher/pnpm-workspace.yaml).
-          cache-dependency-path: apps/launcher/pnpm-lock.yaml
+          # No pnpm cache, as in `packaging` above (zizmor cache-poisoning).
+          package-manager-cache: false
 
       - name: Build the Hyper-K launcher (release, unsigned)
         run: just launcher-build
@@ -463,9 +519,9 @@ jobs:
         if: always()
         continue-on-error: true
         # SHA-pinned to the same v4 tag commit as `packaging` above.
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: ./.github/actions/r2-artifact
         with:
+          mode: upload
           name: hyper-k-launcher-unsigned
           path: ${{ steps.bundle.outputs.path }}
           if-no-files-found: error
-          retention-days: 2

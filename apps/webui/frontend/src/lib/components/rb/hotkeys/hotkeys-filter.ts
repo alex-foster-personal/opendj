@@ -7,6 +7,21 @@
 
 export type HotkeysOverlayView = 'grid' | 'list';
 
+/**
+ * #12258: the view a key pressed on the focused view tab selects, or null for
+ * any other key. Tabs pattern: either arrow moves to the other view (two tabs,
+ * so it wraps), Home is the first (Grid) and End the last (List).
+ */
+export function hotkeysViewForTabKey(
+	view: HotkeysOverlayView,
+	key: string
+): HotkeysOverlayView | null {
+	if (key === 'Home') return 'grid';
+	if (key === 'End') return 'list';
+	if (key === 'ArrowLeft' || key === 'ArrowRight') return view === 'grid' ? 'list' : 'grid';
+	return null;
+}
+
 export interface HotkeyEntry {
 	id: string;
 	/** Human chord label shown in the overlay, e.g. "Cmd+," or "/". */

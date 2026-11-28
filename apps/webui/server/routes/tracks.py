@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import os
@@ -9,6 +10,7 @@ import re
 import sqlite3
 import stat
 import threading
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -20,7 +22,7 @@ from apps.analysis_key.canon import canonical_key_text
 from apps.cloud import stem_index
 from apps.lyrics import cache as lyrics_cache
 from apps.lyrics.asr_hallucination import servable_lyrics
-from apps.shared import audio_quality
+from apps.shared import audio_quality, listing_contention, startup_timeline
 from apps.shared.events import publish
 from apps.shared.mik_tags import MikTagValues
 from apps.shared.non_music import is_non_music
@@ -338,6 +340,8 @@ def _listing_row_from_builder(track: Track, row: dict[str, Any]) -> dict[str, An
         "preview_b64": row["preview_b64"],
         "preview_max": row["preview_max"],
         "date_added": row["date_added"],
+        # LIBUX-16794: the Source column, on the listing and the index alike.
+        "sources": row["sources"],
         # Issue #9737: the Open DJ colour edit, else the rekordbox ColorID.
         "color_id": row["color_id"],
         # LIBUX-13845: play-log aware, so a recorded play shows on the next list read.
@@ -409,6 +413,7 @@ def _listing_row_from_builder(track: Track, row: dict[str, Any]) -> dict[str, An
         "created_by": None,
         "is_edit": False,
         "valid": True,
+        "enrichment": row.get("enrichment"),
     }
 
 
@@ -616,37 +621,38 @@ def list_tracks(
     limit: int = Query(200, ge=1, le=1000),
     backend: StateBackend = Depends(get_read_state),  # noqa: B008  # FastAPI DI
 ) -> Response:
-    check_bpm_range(bpm_min, bpm_max)
-    genres = parse_genre_query(genre)
-    flt = TrackFilter(
-        q=q,
-        bpm_min=bpm_min,
-        bpm_max=bpm_max,
-        keys=parse_key_query(key),
-        rating_min=rating_min,
-        tag=tag,
-        mytags=parse_mytag_query(mytag),
-        mytag_mode=mytag_mode,
-        color_ids=_parse_color_id_query(color_id),
-        cursor=cursor,
-        limit=limit,
-        show_deleted=show_deleted,
-    )
-    page = backend.list_tracks(flt)
-    items, non_music_hidden = _listing_items(
-        request, page.items, available, include_non_music, genres
-    )
-    # The page is validated ONCE, as a whole, and returned already rendered
-    # (LIBM-137). Before, each row was built as a TrackOut, dumped, rebuilt as a
-    # TrackListItemOut, and then FastAPI validated and encoded the whole page a
-    # third time: 290 ms of a 590 ms page of 500 rows. ``response_model`` on the
-    # decorator still documents the shape; a returned Response is sent as is.
-    page_out = TracksPage.model_validate(
-        {"items": items, "next_cursor": page.next_cursor, "non_music_hidden": non_music_hidden}
-    )
-    return Response(
-        content=page_out.model_dump_json(by_alias=True), media_type="application/json"
-    )
+    with listing_contention.scope():
+        check_bpm_range(bpm_min, bpm_max)
+        genres = parse_genre_query(genre)
+        flt = TrackFilter(
+            q=q,
+            bpm_min=bpm_min,
+            bpm_max=bpm_max,
+            keys=parse_key_query(key),
+            rating_min=rating_min,
+            tag=tag,
+            mytags=parse_mytag_query(mytag),
+            mytag_mode=mytag_mode,
+            color_ids=_parse_color_id_query(color_id),
+            cursor=cursor,
+            limit=limit,
+            show_deleted=show_deleted,
+        )
+        page = backend.list_tracks(flt)
+        items, non_music_hidden = _listing_items(
+            request, page.items, available, include_non_music, genres
+        )
+        # The page is validated ONCE, as a whole, and returned already rendered
+        # (LIBM-137). Before, each row was built as a TrackOut, dumped, rebuilt as a
+        # TrackListItemOut, and then FastAPI validated and encoded the whole page a
+        # third time: 290 ms of a 590 ms page of 500 rows. ``response_model`` on the
+        # decorator still documents the shape; a returned Response is sent as is.
+        page_out = TracksPage.model_validate(
+            {"items": items, "next_cursor": page.next_cursor, "non_music_hidden": non_music_hidden}
+        )
+        return Response(
+            content=page_out.model_dump_json(by_alias=True), media_type="application/json"
+        )
 
 
 def _listing_items(
@@ -740,32 +746,37 @@ def track_index_body(
 
     ``revision`` is read BEFORE the rows. ``TrackIndexOut`` validates the whole list in
     one call and its serializer writes the body, so field order and number formatting
-    are the model's (the golden test in (private path) holds the
+    are the model's (the golden test in tests/webui/test_track_index_body.py holds the
     bytes to the per-row model path this replaced).
     """
-    revision = backend.library_revision()
-    rows: list[dict[str, Any]] = []
-    non_music_hidden = 0
-    cursor: str | None = None
-    while True:
-        page = backend.list_tracks(TrackFilter(cursor=cursor, limit=INDEX_READ_PAGE))
-        page_rows, page_hidden = _index_rows(request, page.items, include_non_music)
-        rows.extend(page_rows)
-        non_music_hidden += page_hidden
-        if page.next_cursor is None:
-            break
-        cursor = page.next_cursor
-    # PERF-DRAIN-02: any path that builds the index body (route, golden tests, probes)
-    # must end the ahead drain boot grace, not only the HTTP wrapper.
-    drain = getattr(request.app.state, "ahead_analysis", None)
-    if drain is not None:
-        drain.index_served()
-    # PERF-BOOT-01: same as GET /tracks/index; index body builders must end the grace.
-    boot_grace.for_app(request.app).end()
-    index = TrackIndexOut.model_validate(
-        {"revision": revision, "items": rows, "non_music_hidden": non_music_hidden}
-    )
-    return index.model_dump_json(by_alias=True).encode()
+    with listing_contention.scope():
+        revision = backend.library_revision()
+        rows: list[dict[str, Any]] = []
+        non_music_hidden = 0
+        cursor: str | None = None
+        while True:
+            page = backend.list_tracks(TrackFilter(cursor=cursor, limit=INDEX_READ_PAGE))
+            page_rows, page_hidden = _index_rows(request, page.items, include_non_music)
+            rows.extend(page_rows)
+            non_music_hidden += page_hidden
+            if page.next_cursor is None:
+                break
+            cursor = page.next_cursor
+        try:
+            index = TrackIndexOut.model_validate(
+                {"revision": revision, "items": rows, "non_music_hidden": non_music_hidden}
+            )
+            return index.model_dump_json(by_alias=True).encode()
+        finally:
+            # PERF-DRAIN-02 / PERF-BOOT-01: any path that builds the index body (route, golden
+            # tests, probes) ends the ahead drain's and the engine's boot grace. Only once the
+            # body is serialized, not when the rows are read: validating and dumping 15k rows
+            # takes seconds, and background passes released earlier competed with it for the
+            # interpreter (PERF-MON16 round 4). ``finally``: a failed build still ends them.
+            drain = getattr(request.app.state, "ahead_analysis", None)
+            if drain is not None:
+                drain.index_served()
+            boot_grace.for_app(request.app).end()
 
 
 # Declared BEFORE /{stable_id} so "index" is not swallowed as an id.
@@ -793,10 +804,24 @@ def get_track_index(
     ``non_music_hidden`` unless ``include_non_music=true``. AutoPlay draws its
     candidates from the view the browser resolves off this index, so it never sees one.
     """
-    body = track_index_body(request, backend, include_non_music)
+    started, started_cpu = time.perf_counter(), time.thread_time()
+    # PERF round 13: the launch's index names what else held the interpreter while it was built.
+    first = not startup_timeline.reached("index_served")
+    with startup_timeline.busy_threads() if first else contextlib.nullcontext() as busy:
+        body = track_index_body(request, backend, include_non_music)
     etag = f'"{hashlib.sha1(body, usedforsecurity=False).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
-    if if_none_match == etag:
+    not_modified = if_none_match == etag
+    if first:
+        startup_timeline.mark(
+            "index_served",
+            status=304 if not_modified else 200,
+            build_s=f"{time.perf_counter() - started:.1f}",
+            cpu_s=f"{time.thread_time() - started_cpu:.1f}",
+            mb=f"{len(body) / 1e6:.1f}",
+            busy=busy.summary() if busy is not None else "none",
+        )
+    if not_modified:
         return Response(status_code=304, headers=headers)
     if accept_encoding is not None and "gzip" in accept_encoding:
         body = gzip.compress(body, compresslevel=1)

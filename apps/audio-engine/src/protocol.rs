@@ -16,8 +16,8 @@
 use serde_json::{json, Map, Value};
 
 use crate::deck::{Beat, MAX_BEATS};
-use crate::engine::{DeckId, EngineCmd, EqBand, ErrorCode, KnobTarget, Snapshot, MAX_DECKS};
-use crate::mixer::Assign;
+use crate::engine::{DeckId, EngineCmd, EqBand, ErrorCode, KnobTarget, Snapshot, LIVE_DECKS, MAX_DECKS};
+use crate::mixer::{self, Assign};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 
@@ -63,6 +63,30 @@ pub struct LoadSpec {
     pub end_ms: Option<f64>,
 }
 
+/// A `shadow_start` before decoding: stem path plus live parent deck (1-4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadowStartSpec {
+    pub shadow: DeckId,
+    pub parent: DeckId,
+    pub path: String,
+    pub beats: Vec<Beat>,
+    pub bpm: Option<f64>,
+    pub end_ms: Option<f64>,
+}
+
+impl ShadowStartSpec {
+    /// Decode path uses the shadow deck slot like `load`.
+    pub fn load_spec(&self) -> LoadSpec {
+        LoadSpec {
+            deck: self.shadow,
+            path: self.path.clone(),
+            beats: self.beats.clone(),
+            bpm: self.bpm,
+            end_ms: self.end_ms,
+        }
+    }
+}
+
 /// A `set_beatgrid`: new analysis for the track a deck already holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegridSpec {
@@ -81,6 +105,7 @@ pub enum Advance {
 #[derive(Clone, Debug)]
 pub enum Command {
     Load(LoadSpec),
+    ShadowStart(ShadowStartSpec),
     /// Needs the deck's current track, so it is built where that is known.
     Regrid(RegridSpec),
     Apply(EngineCmd),
@@ -164,6 +189,11 @@ fn command_keys(ty: &str) -> Option<&'static [&'static str]> {
             "type", "deck", "path", "stable_id", "refuseIfMaster", "stems", "suppressCommandErrorToast", "bpm",
             "beatgrid", "beatgrid_ms", "out_ms",
         ],
+        "shadow_start" => &[
+            "type", "deck", "parent", "path", "stable_id", "stems", "suppressCommandErrorToast", "bpm",
+            "beatgrid", "beatgrid_ms", "out_ms",
+        ],
+        "shadow_stop" => &["type", "deck"],
         "set_beatgrid" => &["type", "deck", "bpm", "beatgrid", "beatgrid_ms"],
         "unload" => &["type", "deck", "refuseIfMaster"],
         "play" => &["type", "deck", "playing", "quantize", "start_at_context_sec"],
@@ -178,10 +208,12 @@ fn command_keys(ty: &str) -> Option<&'static [&'static str]> {
         "pitch_range" => &["type", "deck", "range"],
         "trim" | "filter" | "fader" => &["type", "deck", "value"],
         "auto_gain" => &["type", "deck", "db"],
+        "trim_range" => &["type", "db"],
         "eq" => &["type", "deck", "band", "value"],
         "assign" => &["type", "deck", "assign"],
         "crossfader" | "master_volume" => &["type", "value"],
         "master_mute" => &["type", "muted", "persist"],
+        "eq_voicing" => &["type", "set"],
         "engine_advance" => &["type", "ms", "frames"],
         "engine_state" | "engine_shutdown" => &["type"],
         "midi_inject" => &["type", "port", "bytes"],
@@ -292,6 +324,22 @@ pub fn deck_of(o: &Obj, ty: &str) -> Result<DeckId, ProtoError> {
         .filter(|d| (1..=MAX_DECKS as u64).contains(d))
         .ok_or_else(|| invalid(format!("{ty}.deck must be 1..{MAX_DECKS}")))?;
     Ok(d as DeckId)
+}
+
+pub fn shadow_deck_of(o: &Obj, ty: &str) -> Result<DeckId, ProtoError> {
+    let d = deck_of(o, ty)?;
+    if d as usize <= LIVE_DECKS {
+        return Err(invalid(format!("{ty}.deck must be 5..{MAX_DECKS} for a shadow slot")));
+    }
+    Ok(d)
+}
+
+pub fn parent_deck_of(o: &Obj, ty: &str) -> Result<DeckId, ProtoError> {
+    let d = field(o, ty, "parent")?
+        .as_u64()
+        .filter(|d| (1..=LIVE_DECKS as u64).contains(d))
+        .ok_or_else(|| invalid(format!("{ty}.parent must be 1..{LIVE_DECKS}")))? as DeckId;
+    Ok(d)
 }
 
 fn band(o: &Obj, ty: &str) -> Result<EqBand, ProtoError> {
@@ -515,6 +563,45 @@ pub fn parse_command(v: &Value) -> Result<Command, ProtoError> {
             }
             Ok(Command::Load(LoadSpec { deck, path, beats: beats(o, ty)?, bpm, end_ms: out_ms }))
         }
+        "shadow_start" => {
+            let shadow = shadow_deck_of(o, ty)?;
+            let parent = parent_deck_of(o, ty)?;
+            if o.contains_key("stable_id") && !o.contains_key("path") {
+                return Err(invalid(
+                    "shadow_start needs a file path; the supervisor resolves stable_id to a path before sending".into(),
+                ));
+            }
+            if o.contains_key("stable_id") {
+                non_empty(o, ty, "stable_id")?;
+            }
+            opt_bool(o, ty, "suppressCommandErrorToast")?;
+            if opt_bool(o, ty, "stems")? == Some(true) {
+                return Err(ProtoError::new(
+                    ErrorCode::NotImplemented,
+                    "shadow_start.stems: stem loading is not implemented by this engine yet (plan 20-04); send shadow_start without it",
+                ));
+            }
+            let path = string(o, ty, "path")?.to_string();
+            let bpm = opt_num(o, ty, "bpm")?;
+            if bpm.is_some_and(|b| b <= 0.0) {
+                return Err(invalid("shadow_start.bpm must be positive".into()));
+            }
+            let out_ms = opt_num(o, ty, "out_ms")?;
+            if out_ms.is_some_and(|m| m <= 0.0) {
+                return Err(invalid("shadow_start.out_ms must be positive".into()));
+            }
+            Ok(Command::ShadowStart(ShadowStartSpec {
+                shadow,
+                parent,
+                path,
+                beats: beats(o, ty)?,
+                bpm,
+                end_ms: out_ms,
+            }))
+        }
+        "shadow_stop" => apply(EngineCmd::ShadowStop {
+            shadow: shadow_deck_of(o, ty)?,
+        }),
         "set_beatgrid" => {
             let deck = deck_of(o, ty)?;
             // An absent grid is a malformed message, not a request to clear
@@ -637,12 +724,19 @@ pub fn parse_command(v: &Value) -> Result<Command, ProtoError> {
             apply(EngineCmd::Assign { deck, assign })
         }
         "crossfader" => apply(EngineCmd::Crossfader { value: unit(o, ty, "value")? }),
+        "trim_range" => apply(EngineCmd::TrimRange { db: num(o, ty, "db")? }),
         "master_volume" => apply(EngineCmd::MasterVolume { value: unit(o, ty, "value")? }),
         "master_mute" => {
             if o.get("persist").is_some_and(|p| !p.is_boolean()) {
                 return Err(invalid("master_mute.persist must be true or false".into()));
             }
             apply(EngineCmd::MasterMute { muted: boolean(o, ty, "muted")? })
+        }
+        "eq_voicing" => {
+            let s = string(o, ty, "set")?;
+            let voicing = mixer::EqVoicing::parse(s)
+                .ok_or_else(|| invalid(format!("eq_voicing.set must be current or djm, got {s}")))?;
+            apply(EngineCmd::EqVoicing { voicing })
         }
         "engine_advance" => {
             let given = |k: &str| o.contains_key(k);
@@ -843,7 +937,9 @@ pub fn state_json(s: &Snapshot, host: Option<HostTime>, state_seq: u64) -> Value
         .iter()
         .enumerate()
         .map(|(i, d)| {
-            let wg = crate::wave_gains::wave_band_gains(s.sample_rate as f64, d.eq, d.filter);
+            let wg = crate::wave_gains::wave_band_gains_with_voicing(
+                s.sample_rate as f64, d.eq, d.filter, d.eq_voicing,
+            );
             json!({
                 "deck": i + 1,
                 "loaded": d.loaded,
@@ -889,7 +985,7 @@ pub fn state_json(s: &Snapshot, host: Option<HostTime>, state_seq: u64) -> Value
         "heard_in_ns": host.map(|h| h.heard_ns as i64 - h.sent_ns as i64),
         "state_seq": state_seq,
         "decks": decks,
-        "mixer": {"crossfader": s.crossfader, "master_volume": s.master_volume},
+        "mixer": {"crossfader": s.crossfader, "master_volume": s.master_volume, "trim_range_db": s.trim_range_db},
         // The master bus level the page's meter shows (`Snapshot::master_rms`).
         "master": {"muted": s.master_muted, "rms": s.master_rms},
     })
@@ -904,12 +1000,43 @@ mod tests {
     }
 
     #[test]
+    fn eq_voicing_parses_both_sets_and_refuses_others() {
+        // [if] eq_voicing current|djm does not parse, or an unknown set or extra key is accepted [then] broken, [else stop].
+        for (s, want) in [("current", mixer::EqVoicing::Current), ("djm", mixer::EqVoicing::Djm)] {
+            match cmd(json!({"type": "eq_voicing", "set": s})) {
+                Ok(Command::Apply(EngineCmd::EqVoicing { voicing })) => assert_eq!(voicing, want),
+                other => panic!("eq_voicing {s}: {:?}", other.err().map(|e| e.message)),
+            }
+        }
+        assert!(cmd(json!({"type": "eq_voicing", "set": "loud"})).is_err());
+        assert!(cmd(json!({"type": "eq_voicing"})).is_err());
+        assert!(cmd(json!({"type": "eq_voicing", "set": "djm", "deck": 1})).is_err());
+    }
+
+    #[test]
     fn auto_gain_parses_and_refuses_extra_keys() {
         assert!(matches!(
             cmd(json!({"type": "auto_gain", "deck": 2, "db": -3.5})),
             Ok(Command::Apply(EngineCmd::AutoGain { deck: 2, db })) if db == -3.5
         ));
         assert!(cmd(json!({"type": "auto_gain", "deck": 2, "value": -3.5})).is_err());
+    }
+
+    #[test]
+    fn trim_range_parses_and_the_engine_refuses_other_values() {
+        // [if] trim_range 9 does not parse, or 7 or a missing db reaches a deck [then] fail, [else stop].
+        assert!(matches!(
+            cmd(json!({"type": "trim_range", "db": 9})),
+            Ok(Command::Apply(EngineCmd::TrimRange { db })) if db == 9.0
+        ));
+        assert!(cmd(json!({"type": "trim_range"})).is_err());
+        assert!(cmd(json!({"type": "trim_range", "db": 9, "deck": 1})).is_err());
+        let mut e = crate::engine::Engine::new(48000);
+        assert!(e.apply(EngineCmd::TrimRange { db: 7.0 }).is_err());
+        assert_eq!(e.snapshot().trim_range_db, 6.0);
+        e.apply(EngineCmd::TrimRange { db: 9.0 }).unwrap();
+        let v = state_json(&e.snapshot(), None, 0);
+        assert_eq!(v["mixer"]["trim_range_db"].as_f64(), Some(9.0));
     }
 
     #[test]
@@ -1188,6 +1315,7 @@ mod tests {
             crossfader: 0.5,
             master_volume: 1.0,
             master_muted: false,
+            trim_range_db: 6.0,
             master_rms: 0.0,
         };
         for d in s.decks.iter_mut() {
@@ -1205,6 +1333,13 @@ mod tests {
             let g = flat[band].as_f64().expect("band gain is a number");
             assert!((g - 1.0).abs() < 1e-9, "flat {band} = {g}");
         }
+        // A voicing switch must also change the response reported to the waveform.
+        s.decks[0].eq_voicing = mixer::EqVoicing::Djm;
+        let djm = state_json(&s, None, 0);
+        let djm_low = djm["decks"][0]["wave_gains"]["low"].as_f64().unwrap();
+        let expected = crate::dsp::Coeffs::lowshelf(48000.0, 70.0, mixer::EQ_MIN_DB).magnitude_at(48000.0, 100.0);
+        assert!((djm_low - expected).abs() < 1e-9, "the 70 Hz shelf must reach the feed: {djm_low} vs {expected}");
+        assert!(djm_low > low * 5.0, "the waveform must follow the selected corners");
     }
 
     #[test]
@@ -1216,6 +1351,7 @@ mod tests {
             crossfader: 0.5,
             master_volume: 1.0,
             master_muted: false,
+            trim_range_db: 6.0,
             master_rms: 0.0,
         };
         s.decks[0].loop_ms = Some((1000.0, 3000.0));
@@ -1256,6 +1392,7 @@ mod tests {
             crossfader: 0.5,
             master_volume: 1.0,
             master_muted: false,
+            trim_range_db: 6.0,
             master_rms: 0.0,
         };
         s.decks[0].quantize = true;
@@ -1273,6 +1410,7 @@ mod tests {
             crossfader: 0.5,
             master_volume: 1.0,
             master_muted: false,
+            trim_range_db: 6.0,
             master_rms: 0.0,
         };
         let v = state_json(&s, Some(HostTime { heard_ns: 5_060_000_000, sent_ns: 5_000_000_000 }), 0);
@@ -1298,6 +1436,7 @@ mod tests {
             crossfader: 0.5,
             master_volume: 1.0,
             master_muted: true,
+            trim_range_db: 6.0,
             master_rms: 0.25,
         };
         let v = state_json(&s, None, 0);
@@ -1638,6 +1777,25 @@ mod tests {
         // Control: a real knob still parses.
         let o = json!({"type": "crossfader", "to": 1.0, "over": {"ms": 10}});
         assert!(matches!(parse_knob(o.as_object().unwrap()), Ok(KnobTarget::Crossfader)));
+    }
+
+    #[test]
+    fn shadow_start_parse_and_deck_pairing() {
+        let ok = cmd(json!({
+            "type": "shadow_start",
+            "deck": 6,
+            "parent": 2,
+            "path": "stem.wav",
+        }))
+        .unwrap();
+        let Command::ShadowStart(spec) = ok else { panic!("expected ShadowStart") };
+        assert_eq!(spec.shadow, 6);
+        assert_eq!(spec.parent, 2);
+        assert!(cmd(json!({"type": "shadow_stop", "deck": 6})).is_ok());
+        assert!(cmd(json!({"type": "shadow_start", "deck": 1, "parent": 2, "path": "a.wav"})).is_err());
+        assert!(cmd(json!({"type": "shadow_start", "deck": 5, "parent": 6, "path": "a.wav"})).is_err());
+        // The webui once sent `parent_deck`; exact-key validation must reject it (#16203).
+        assert!(cmd(json!({"type": "shadow_start", "deck": 5, "parent_deck": 1, "path": "a.wav"})).is_err());
     }
 
     #[test]

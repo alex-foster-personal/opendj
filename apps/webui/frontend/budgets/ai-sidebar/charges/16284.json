@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 50667,
+  "measured_with_pr": 53217,
+  "sha": "289eeeea25",
+  "date": "Thu 19 Nov 2026",
+  "reason": "PR 16284 (view jumps, panel dock and the reply buttons it carries from 16259): the jump and press handling, dock resize and buttons row in the OJ panel chunk; measured +2550 B gzip over main in CI, ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

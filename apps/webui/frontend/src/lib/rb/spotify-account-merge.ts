@@ -112,6 +112,25 @@ export function importedAccountCount(rows: readonly SpotifyPanelRow[]): number {
 	return rows.filter((row) => row.account !== null && row.imported !== null).length;
 }
 
+/**
+ * #9685: stored pin/recent ids that are a state.db id whose playlist has a
+ * Spotify id, mapped to that playlist's stable `spotify:<sid>` key. Prefs load
+ * cannot see the playlist table, so the old form spotifyPreferenceKey cannot
+ * parse is migrated here, once the imported playlists are known.
+ */
+export function spotifyPreferenceKeyMoves(
+	imported: readonly ImportedSpotifyPlaylist[]
+): Map<string, string> {
+	const moves = new Map<string, string>();
+	for (const playlist of imported) {
+		const sid = importedSpotifyId(playlist);
+		if (sid === null) continue;
+		const key = `spotify:${sid}`;
+		if (spotifyPreferenceKey(playlist.playlist_id) !== key) moves.set(playlist.playlist_id, key);
+	}
+	return moves;
+}
+
 /** #9685: open a row in the side player, then count it as recent. A refused or
  * blocked open throws before anything is recorded. */
 export async function playSpotifyRow(

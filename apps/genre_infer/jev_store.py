@@ -23,12 +23,14 @@ from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from apps.shared.state.user_values import effective_identity_sql
+
 from . import store
+from .constants import SQL_IN_CLAUSE_CHUNK
 from .library_tags import genre_text
 
 # track_fields that can help a guess. A genre tag is deliberately absent.
 _FIELD_NAMES = ("bpm", "key", "comments", "label", "year")
-_ID_CHUNK = 500
 
 
 def suggestions_path(data_dir: Path) -> Path:
@@ -84,7 +86,7 @@ def local_genre_ids(conn: sqlite3.Connection) -> set[str]:
     """
     out: set[str] = set()
     for sid, value_json in conn.execute(
-        "SELECT stable_id, value_json FROM track_fields WHERE field_name = 'genre' AND deleted_at IS NULL"
+        "SELECT stable_id, value_json FROM track_effective WHERE field_name = 'genre' AND deleted_at IS NULL"
     ):
         if genre_text(value_json):
             out.add(str(sid))
@@ -95,11 +97,12 @@ def track_facts(conn: sqlite3.Connection, stable_ids: Iterable[str]) -> dict[str
     """stable_id -> the fields :func:`apps.genre_infer.jev.build_state` reads."""
     ids = list(stable_ids)
     out: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(ids), _ID_CHUNK):
-        chunk = ids[start : start + _ID_CHUNK]
+    for start in range(0, len(ids), SQL_IN_CLAUSE_CHUNK):
+        chunk = ids[start : start + SQL_IN_CLAUSE_CHUNK]
         marks = ",".join("?" * len(chunk))
         for sid, title, artists_json, album, file_path in conn.execute(
-            f"SELECT stable_id, title, artists_json, album, file_path FROM tracks WHERE deleted_at IS NULL AND stable_id IN ({marks})",
+            f"SELECT stable_id, {effective_identity_sql('title')}, {effective_identity_sql('artist')}, album, file_path "
+            f"FROM tracks WHERE deleted_at IS NULL AND stable_id IN ({marks})",
             chunk,
         ):
             out[sid] = {
@@ -112,7 +115,7 @@ def track_facts(conn: sqlite3.Connection, stable_ids: Iterable[str]) -> dict[str
             }
         names = ",".join("?" * len(_FIELD_NAMES))
         for sid, name, value_json in conn.execute(
-            f"SELECT stable_id, field_name, value_json FROM track_fields "
+            f"SELECT stable_id, field_name, value_json FROM track_effective "
             f"WHERE deleted_at IS NULL AND field_name IN ({names}) AND stable_id IN ({marks})",
             [*_FIELD_NAMES, *chunk],
         ):

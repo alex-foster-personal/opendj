@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 461697,
+  "measured_with_pr": 462895,
+  "sha": "4d08d1e9ff",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #16136 (mode selector first at top left in every mode) grows the library surface by the shared AppModePicker the app shell now shows on /prep: CI measured +1198 B gzip over main at 4d08d1e9ff (run 44292142045, the frontend job's budget step); ceiled to KiB plus 1 KiB for post-merge drift.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

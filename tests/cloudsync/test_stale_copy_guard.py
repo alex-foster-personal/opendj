@@ -1,7 +1,7 @@
 """CLOUDSYNC-30: a stale or copied library cannot bring back tracks the fleet dropped.
 
 Contract: ``apps/sync_hub/stale_copy.py`` and
-``(private path)`` ("Stale copies"), issue
+``private-path-redacted`` ("Stale copies"), issue
 #4628. Every scenario runs the real hub router and the real ``run_sync``.
 
 The fixture is the incident: two machines share a library, the fleet then

@@ -220,7 +220,7 @@ def sync_health_block(conn: sqlite3.Connection) -> SyncHealthOut:
     rather than being folded into an empty readout: "this machine has never
     synced" and "this machine's record of syncing is unreadable" are
     different facts, and only one of them is fixed by waiting
-    (``(private path)`` -- a tool that cannot measure must
+    (``private-path-redacted`` -- a tool that cannot measure must
     report UNKNOWN, never a verdict).
     """
     try:

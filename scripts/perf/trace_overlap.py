@@ -182,7 +182,7 @@ def _agreeing_cadence(gaps: list[int]) -> int:
     real capture: `OpenDJProbe`'s sampling loop stamps each record AFTER a
     variable amount of collection work and sleeps against a monotonic
     deadline, so consecutive gaps always differ a little. The one real
-    capture in this tree, `(private path)`, is
+    capture in this tree, `private-path-redacted`, is
     14.882s apart where 15s was asked for. Cadence 0 leaves every counter
     zero-width, which is precisely the false different-session warning this
     module exists to remove -- and no test caught it, because every fixture

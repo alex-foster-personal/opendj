@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 46380,
+  "measured_with_pr": 47385,
+  "sha": "a178ab2130",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16243 grows the ai-sidebar surface with plain sentences for every OJ tool pill (agent-labels-typed-3.ts); measured +1005 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

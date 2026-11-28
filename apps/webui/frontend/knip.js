@@ -132,6 +132,8 @@ export default {
 		// headless Chromium; its entry is what esbuild bundles into the page.
 		'tests/live/preview-beat-snap-harness.mjs',
 		'tests/live/preview-beat-snap-harness-entry.ts',
+		// fx-render.spec.ts bundles the effect render harness into a blank page with esbuild (#9774).
+		'tests/e2e/support/fx-render-harness.ts',
 		'tests/unit/fixtures/**/*.ts',
 		'tests/e2e/fixtures/**/*.ts',
 		'tests/manual/wkwebview-spike/inject.mjs',
@@ -147,7 +149,7 @@ export default {
 		'scripts/**/*.{js,ts,mjs}',
 		// Keyframe catalogue for ControlExplainer demos; consumed by unit tests, not runtime UI.
 		'src/lib/rb/explainer-demo-keyframes.ts',
-		// W28 right-click permutation harness: renders (private path)/*.md for
+		// W28 right-click permutation harness: renders private-path-redacted/*.md for
 		// tests/unit/context-menu-registry.test.mjs; never shipped in the UI.
 		'src/lib/context-menu/permutations.ts',
 		// K1 selector tree (#9393): pure spatial-navigation core, consumed by unit tests until
@@ -163,8 +165,24 @@ export default {
 		'src/lib/rb/transition-presets.ts',
 		// #9456 preset.run.* commands until palette epic imports the registry.
 		'src/lib/keyboard/command-registry.ts',
+		// #10285 offline tail-duck proof: processTailDuckOffline is consumed via loadTypeScriptModule in unit tests.
+		'src/lib/rb/tail-duck.ts',
 		// #10270 / #9804 NOISE kernel: unit tests until color-fx-graph splices it in.
 		'src/lib/rb/color-fx-noise.ts',
+		// #15567 Spotify pending-row model: unit tests until the library table wires it (#11150).
+		'src/lib/rb/spotify-pending-rows.ts',
+		// #15613 organization client (folder drops): unused until the sidebar wiring child (#15626) calls it.
+		'src/lib/rb/api-playlist-organization.ts',
+		// #15557 playlist-switch rows-complete tracker: unit tests until the pane fill wires it.
+		'src/lib/rb/library-switch-rows-complete.ts',
+		// #15610 folder expand and pin rules: pure, unit tests until the sidebar wiring child (#15626) calls it.
+		'src/lib/components/rb/browser/playlist-folder-expand.ts',
+		// #15628 practice BROWSE/LOAD adapter: unit tests until the practice library column registers it.
+		'src/lib/components/rb/practice/practice-browse.ts',
+		// #15556 section countdown: pure helper, unit tests until the waveform overlay renders it.
+		'src/lib/components/rb/wave/section-countdown.ts',
+		// #15623 folder tree builder: pure, unit tests until the sidebar wiring child (#15626) draws it.
+		'src/lib/rb/playlist-folder-tree.ts',
 		// Edge sampler client (#10778), search, sets and store logic (#11102) and store core
 		// (#10784): the store imports each module now, but part of each module's exports stay
 		// unit-test-only until the edge components and agent parity land (port map rows 22-27).
@@ -185,6 +203,14 @@ export default {
 		'src/lib/player/sampler/{api-sampler-banks,classic-sampler-logic}.ts',
 		// Classic sampler store (#9987): unit-test-only until the pad mode UI registers the engine.
 		'src/lib/player/sampler/classic-sampler.svelte.ts',
+		// Scheduler machine loop projection (#15372): unit-test-only until audio-engine wires it (#11130 part 3).
+		'src/lib/player/transport/scheduler-loop-projection.ts',
+		// #15532 platform-aware chord formatter: unit-test-only until the hotkeys overlay adopts it.
+		'src/lib/keyboard/chord-display.ts',
+		// #15616 folder confirm words: pure, unit tests until the sidebar wiring child (#15626) opens them.
+		'src/lib/rb/playlist-folder-confirm.ts',
+		// Scheduler machine (#15371): unit-test-only until audio-engine wires it (#11130 part 3).
+		'src/lib/player/transport/scheduler-machine.ts',
 		'tests/unit/color-fx-noise-entry.mjs',
 		'tests/unit/variant-setting-entry.mjs',
 		'tests/unit/variant-setting-test-row.mjs'

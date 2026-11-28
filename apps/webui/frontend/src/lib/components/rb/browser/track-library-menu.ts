@@ -95,3 +95,15 @@ export async function restoreDeletedTracks(
 		tone: 'info'
 	};
 }
+
+/** What Delete or Backspace does on the track table: remove from the open
+ * playlist when it is editable, remove from the library in All Tracks (the
+ * caller confirms first, as the menu item does), and nothing anywhere else. */
+export function deleteKeyAction(view: {
+	removable: boolean;
+	collectionAll: boolean;
+}): 'remove-from-playlist' | 'remove-from-library' | null {
+	if (view.removable) return 'remove-from-playlist';
+	if (view.collectionAll) return 'remove-from-library';
+	return null;
+}

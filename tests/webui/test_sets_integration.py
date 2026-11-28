@@ -38,6 +38,27 @@ def test_create_app_registers_session_rec_http_contract() -> None:
     assert "post" in schema["paths"][v1_export]
 
 
+def test_sets_composed_routes_are_unique_and_tagged() -> None:
+    """[if] sets routers are composed [then] each mounted operation is unique and tagged once, [else stop]."""
+    app = create_app(mount_frontend=False)
+    schema = app.openapi()
+    for prefix in ("/api/sets", "/api/v1/sets"):
+        seen: set[tuple[str, str]] = set()
+        for route in app.routes:
+            path = getattr(route, "path", "")
+            if not path.startswith(prefix):
+                continue
+            if not getattr(route, "include_in_schema", True):
+                continue  # deliberately unlisted (e.g. the replay-live bundle route), so not in schema["paths"]
+            for method in getattr(route, "methods", set()):
+                key = (method.lower(), path)
+                assert key not in seen, f"duplicate sets operation: {key}"
+                seen.add(key)
+                operation = schema["paths"][path][method.lower()]
+                assert operation["tags"] == ["sets"]
+        assert seen, f"no routes found under {prefix}"
+
+
 @pytest.mark.requirement("SET-11818")
 def test_v1_sets_list_not_shadowed_by_tracks_stable_id() -> None:
     """[if] GET /api/v1/sets runs [then] it lists sessions not a track, [else stop]."""

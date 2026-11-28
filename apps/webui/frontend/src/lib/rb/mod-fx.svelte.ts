@@ -13,7 +13,7 @@
  * downbeat or no tempo in 40..300 BPM, and no time_ms, the instance is inert
  * and `modFxView()` names why.
  *
- * Spec: `(private path)` section 4.
+ * Spec: `private-path-redacted` section 4.
  * Mimicked references: rekordbox AUTO BPM mode (rekordbox 7.2.8 manual p.179)
  * and the house color ECHO tempo law (color-fx.svelte.ts).
  *

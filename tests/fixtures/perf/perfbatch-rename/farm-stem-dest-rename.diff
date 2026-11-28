@@ -21,7 +21,7 @@ index fd387cb3b..beb7759ef 100644
 +# scripts/b2store.py host, MDT_B2STORE_SSH_HOST), kept because R2 is not
 +# enabled on the Cloudflare account yet. It was spelled "bifrost2" until
 +# issue #5639 (a host name is not a CLI value).
- # "local" writes straight into (private path)/<stable_id>/, which is what the
+ # "local" writes straight into private-path-redacted/<stable_id>/, which is what the
  # webui mute/solo path reads -- so a farmed bundle is auditionable in the app
  # immediately. It is the ONLY dest that leaves bytes on this Mac on purpose, so
  # it is for showcase sets, never for a full-library run.

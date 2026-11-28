@@ -242,7 +242,7 @@ def frontend_events(rows: list[dict[str, Any]], origin: str) -> tuple[list[dict]
             # saying so. Reject the phase breakdown for this one load rather
             # than export spans the model itself says are wrong; the
             # top-level complete event above still records that the load
-            # happened. ((private path): a failed measurement
+            # happened. (private-path-redacted: a failed measurement
             # must not render as a verdict.)
             report["negative_residual_loads_phases_skipped"] += 1
             report["spanned_loads"] += 1
@@ -374,7 +374,7 @@ def _sample_counters(processes: list[dict[str, Any]], ts_us: int, report: dict[s
     measured, and an idle engine really does read about 0.03%, so the
     fabrication is indistinguishable from a real reading. Withheld instead,
     and counted, so the omission is visible rather than silent
-    ((private path)).
+    (private-path-redacted).
 
     A role can have more than one process (two WebKit.WebContent helpers,
     say), and one of them can be unmeasured while its sibling is not -- a

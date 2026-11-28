@@ -2,7 +2,9 @@
 // keydown, ignore when typing in inputs. Loop targets track last interaction
 // (engage/resize/hover >250ms on a deck's loop cluster). Space toggles play
 // on the most recent channel (load / play / loop target), except while a
-// keyboard-interactive control owns focus. Tab always moves browser focus.
+// keyboard-interactive control owns focus. Track-row hosts and range inputs
+// are the deliberate Space exceptions because they have no native activation.
+// Tab always moves browser focus.
 // C cues, V toggles beat sync and K master tempo on that same recent deck;
 // Backquote (Shift reverses) moves it to the next loaded deck (KEYB-11383).
 // Cmd+, / Ctrl+, is owned by settings/hotkeys.ts (meta/ctrl ignored here).
@@ -439,7 +441,8 @@ export function installPerformanceHotkeys(): () => void {
 			awakeEdge: awakeSamplerEdge(
 				{ L: sampler.edges.L.awake, R: sampler.edges.R.awake },
 				sampler.lastEdge
-			)
+			),
+			revealHeld: sampler.revealHeld
 		};
 		const slotIdAt = (edge: 'L' | 'R', index: number): string | null =>
 			edgeItems(edge)[index]?.slot_id ?? null;
@@ -454,7 +457,11 @@ export function installPerformanceHotkeys(): () => void {
 		const command = samplerKeyUp(key, samplerHolds);
 		if (command !== null) void runPerformanceCommandFromUi(command);
 	};
-	const onKeyUp = (e: KeyboardEvent): void => releaseSamplerKey(e.key);
+	// An Option-held fire key is held by its `code` (sampler-keys.ts), so a keyup tries both.
+	const onKeyUp = (e: KeyboardEvent): void => {
+		releaseSamplerKey(e.key);
+		releaseSamplerKey(e.code);
+	};
 	const onBlur = (): void => {
 		for (const key of [...samplerHolds.keys()]) releaseSamplerKey(key);
 	};

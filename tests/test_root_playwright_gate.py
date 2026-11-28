@@ -75,6 +75,21 @@ def test_e2e_workflow_runs_the_headphone_device_probe_under_performance_config()
     )
 
 
+def test_e2e_workflow_runs_the_topbar_responsive_spec_under_performance_config() -> None:
+    """if the topbar ladder spec is not exercised in CI then crush regressions ship unseen"""
+    workflow = yaml.safe_load(E2E_WORKFLOW.read_text(encoding="utf-8"))
+    commands = [
+        step.get("run", "")
+        for job in workflow["jobs"].values()
+        for step in job.get("steps") or []
+    ]
+    assert any(
+        PERFORMANCE_CONFIG_MARKER in command
+        and "performance-topbar-responsive.spec.ts" in command
+        for command in commands
+    )
+
+
 def test_root_playwright_command_claims_its_isolated_port_pair() -> None:
     """if a clean checkout runs test:e2e then port validation has a reservation"""
     script = PACKAGE.read_text(encoding="utf-8")

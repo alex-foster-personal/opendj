@@ -214,6 +214,17 @@ def test_a_corrupt_cache_file_is_quarantined_then_recomputed(track: float, tmp_p
     assert len(_quarantined(path)) == 2
 
 
+def test_default_loader_quarantines_invalid_utf8(tmp_path: Path):
+    """The normal loader preserves invalid UTF-8 by quarantining it as corruption."""
+    path = fast_sidecar.fast_path(tmp_path, "bad-utf8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\xff\xfe")
+    assert fast_sidecar._load(tmp_path, "bad-utf8") is None
+    kept = _quarantined(path)
+    assert len(kept) == 1
+    assert kept[0].read_bytes() == b"\xff\xfe"
+
+
 _SECTION = {"start_s": 0.0, "end_s": 30.0, "label": "intro", "start_bar": 0}  # one well-formed section
 
 

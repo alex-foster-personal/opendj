@@ -174,7 +174,7 @@ function anlz(phrases, { beats = [], cues = [] } = {}) {
 	};
 }
 
-function paintRow(showSections, phrases = OWN, extra, waveformDesign) {
+function paintRow(showSections, phrases = OWN, extra, waveformDesign, sectionsMainStyle) {
 	const rec = recordingCtx();
 	render.drawWaveRow(rec.ctx, {
 		waveformDesign,
@@ -188,7 +188,8 @@ function paintRow(showSections, phrases = OWN, extra, waveformDesign) {
 		palette: PALETTE,
 		pitch: 1,
 		loop: null,
-		showSections
+		showSections,
+		...(sectionsMainStyle === undefined ? {} : { sectionsMainStyle })
 	});
 	return rec;
 }
@@ -534,6 +535,76 @@ describe('section bands on the deck overview strip', () => {
 		// the active wave palette (issue #4219), so no single hex is pinned here.
 		const firstBar = rec.sequence.findIndex((c) => c.kind === 'fillRect' && !SECTION_COLORS.has(c.style));
 		assert.ok(firstBar >= 0 && lastSection < firstBar, 'bands must sit behind the preview bars');
+	});
+});
+
+describe('sections_main_style M1–M4 (direct painter)', () => {
+	it('M2 drawSectionBands paints no full-height tint', () => {
+		const spans = sections.sectionSpans(OWN);
+		const rec = recordingCtx();
+		sections.drawSectionBands(rec.ctx, spans, 8, 10, WIDTH, HEIGHT, SECTION_PALETTE, 10, 'm2_recolor');
+		const tint = rec.fillRects.filter(
+			(r) => SECTION_COLORS.has(r.style) && r.h === HEIGHT && r.w > 1 && r.alpha < 0.3
+		);
+		assert.equal(tint.length, 0);
+	});
+
+	it('M3 drawSectionBands paints boundary lines only', () => {
+		const spans = sections.sectionSpans(OWN);
+		const rec = recordingCtx();
+		sections.drawSectionBands(rec.ctx, spans, 8, 10, WIDTH, HEIGHT, SECTION_PALETTE, 10, 'm3_lines');
+		const wide = rec.fillRects.filter((r) => SECTION_COLORS.has(r.style) && r.h === HEIGHT && r.w > 3);
+		assert.equal(wide.length, 0);
+		const lines = rec.fillRects.filter((r) => SECTION_COLORS.has(r.style) && r.w === 3 && r.h === HEIGHT);
+		assert.ok(lines.length >= 1);
+	});
+
+	it('M4 drawSectionBands paints a base bar per section', () => {
+		const spans = sections.sectionSpans(OWN);
+		const rec = recordingCtx();
+		sections.drawSectionBands(rec.ctx, spans, 8, 10, WIDTH, HEIGHT, SECTION_PALETTE, 10, 'm4_base');
+		const bases = rec.fillRects.filter(
+			(r) => SECTION_COLORS.has(r.style) && r.h === 4 && r.y === HEIGHT - 4 && r.w > 1
+		);
+		assert.equal(bases.length, 3);
+	});
+});
+
+describe('sections_main_style on drawWaveRow', () => {
+	it('M2 recolor uses section family colors in the waveform, not tint bands', () => {
+		const rec = paintRow(true, OWN, undefined, 'tri-band', 'm2_recolor');
+		assert.equal(bodies(rec).length, 0);
+		const wave = rec.fillRects.filter(
+			(e) => SECTION_COLORS.has(e.style) && e.h < HEIGHT && e.h > 1
+		);
+		assert.ok(wave.length > 0, 'waveform body uses a section family color');
+	});
+
+	it('M2 recolor uses section family colors in blocks waveform, not palette bands', () => {
+		const rec = paintRow(true, OWN, undefined, 'blocks', 'm2_recolor');
+		assert.equal(bodies(rec).length, 0);
+		const wave = rec.fillRects.filter(
+			(e) => SECTION_COLORS.has(e.style) && e.h < HEIGHT && e.h > 1
+		);
+		assert.ok(wave.length > 0, 'blocks body uses a section family color');
+		const paletteBands = rec.fillRects.filter((e) =>
+			[PALETTE.low, PALETTE.mid, PALETTE.high].includes(e.style)
+		);
+		assert.equal(paletteBands.length, 0, 'blocks M2 must not use default band palette');
+	});
+
+	it('M3 row paints lines in the cached image and abbrev labels on the dest', () => {
+		const rec = paintRow(true, OWN, undefined, 'tri-band', 'm3_lines');
+		assert.equal(bodies(rec).length, 0);
+		const abbrevs = rec.texts.map((t) => t.text);
+		assert.ok(abbrevs.some((t) => t.length <= 3));
+	});
+
+	it('M4 row paints bottom labels', () => {
+		const rec = paintRow(true, OWN, undefined, 'tri-band', 'm4_base');
+		for (const t of rec.texts) {
+			assert.ok(t.y >= HEIGHT - 4, `label y ${t.y} should sit on the bottom edge`);
+		}
 	});
 });
 

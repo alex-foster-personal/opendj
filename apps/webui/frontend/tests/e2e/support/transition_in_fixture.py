@@ -6,7 +6,7 @@ with no downbeats to snap to. So this builds the ordinary fixture library,
 then gives its FIRST track (by stable id) an own beatgrid record: a real Beat
 This! result from the round-1 artifact (``tests/analysis_beatgrid``), written
 through the production ``record_from_payload`` + ``upsert_record`` path that
-``(private path)`` uses. The grid is a dependency
+``private-path-redacted`` uses. The grid is a dependency
 of the thing under test (the menu item, the route and the store), so its
 beats need not match the generated audio; the smoke only needs downbeats.
 

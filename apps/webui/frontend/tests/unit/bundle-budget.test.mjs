@@ -105,6 +105,11 @@ function _fixture({ sizes = {}, extras = {} } = {}) {
   write('chunks/threepanel.js', `export const t="three-panel library layout";${_pad(sizes['three-panel-layout'] ?? 64, 7)}`);
   // SKIN-8871B: the /practice/<device> replica route, found by its resolver's error text.
   write('chunks/practice.js', `export const p="neither binds nor hints";${_pad(sizes['practice-replica'] ?? 64, 7)}`);
+  // B2BBOOTH-16134c: the shared booth and their-decks code, lazy behind the Link chunk, found by its literals.
+  write(
+    'chunks/booth.js',
+    `export const b="booth display: deck must be 1..4";export const d="Pair with the other laptop on the B2B PARTNER tab to see their decks.";${_pad(sizes['b2b-link'] ?? 64, 8)}`,
+  );
   write('chunks/error-template.js', 'export default()=>"err";');
 
   write('entry/start.AAAAAAAA.js', 'import"../chunks/shared.js";');
@@ -122,7 +127,7 @@ function _fixture({ sizes = {}, extras = {} } = {}) {
   write('nodes/1.CCCCCCCC.js', 'import"../chunks/shared.js";'); // error node
   write('nodes/2.CCCCCCCC.js', 'import"../chunks/lib.js";'); // route "/"
   write('nodes/3.CCCCCCCC.js', 'import"../chunks/other.js";import("../chunks/plgrid.js");import("../chunks/practice.js");import("../chunks/threepanel.js");'); // route "/sets"
-  write(`nodes/6.CCCCCCCC.js`, `import"../chunks/perf.js";import("../chunks/wqs.js");${extras.perfBody ?? ''}`); // "/performance"
+  write(`nodes/6.CCCCCCCC.js`, `import"../chunks/perf.js";import("../chunks/wqs.js");import("../chunks/booth.js");${extras.perfBody ?? ''}`); // "/performance"
 
   for (const [rel, body] of Object.entries(extras.files ?? {})) write(rel, body);
 
@@ -162,6 +167,8 @@ const EXPECTED_BASE = {
   performance: 407552,
   'set-notes-editor': 81920,
   'ai-sidebar': 36864,
+  // B2BBOOTH-16134c (PR #16134): the shared booth and their-decks code, measured 22385 B Wed 18 Nov 2026, ceiled to KiB plus 2 KiB.
+  'b2b-link': 24576,
   'wave-quick-settings': 19456,
   // ARTTHUMB-8728d (issue #8592): /playlists card grid, measured 1042 B Wed 4 Nov 2026, ceiled to KiB plus 1 KiB.
   'playlists-grid': 3072,
@@ -297,7 +304,7 @@ test('a clean build passes and every emitted chunk is charged to a budget', () =
   const { code, out } = _run(_fixture());
   assert.equal(code, 0, out);
   assert.match(out, /all bundle budgets satisfied/);
-  assert.match(out, /coverage: 19 of 19 emitted JS files charged to a budget/);
+  assert.match(out, /coverage: 20 of 20 emitted JS files charged to a budget/);
 });
 
 test('dynamic imports are budget boundaries, so the shell does not pull every route into library', () => {
@@ -395,7 +402,7 @@ test('a URL-loaded AudioWorklet is charged to the surface whose code names it', 
     }),
   );
   assert.equal(clean.code, 0, clean.out);
-  assert.match(clean.out, /coverage: 20 of 20 emitted JS files charged to a budget/);
+  assert.match(clean.out, /coverage: 21 of 21 emitted JS files charged to a budget/);
 
   // The same worklet with nobody naming it must fail, so attribution is real
   // and not a blanket pass for anything sitting in assets/.

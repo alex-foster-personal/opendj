@@ -24,9 +24,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "[requirement-marker-ratchet-gate]"
 
 PYTEST_TARGETS: tuple[str, ...] = (
-    "(private path)",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
 )
 
 _VALID_SCOPE = re.compile(r"^tests/[A-Za-z0-9_./:-]+(?:::[A-Za-z0-9_]+)?$")

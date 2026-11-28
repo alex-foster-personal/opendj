@@ -1,5 +1,6 @@
 /** Track context-menu targeting and first-action runners (issue #2286). */
 
+import { copyText } from '$lib/clipboard';
 import { ConflictError, createPairing, getTrack, patchTrack } from '$lib/api';
 import { backfillProgress, enqueueBackfill } from '$lib/rb/api-analysis-backfill';
 import {
@@ -101,7 +102,7 @@ export async function runCopyPaths(
 		pushToast: ToastFn;
 	} = {
 		getTrack,
-		writeClipboard: (text) => navigator.clipboard.writeText(text),
+		writeClipboard: (text) => copyText(text),
 		pushToast
 	}
 ): Promise<void> {
@@ -443,4 +444,21 @@ export async function runPairTracks(targetIds: readonly string[]): Promise<void>
 	}
 	announcePairingsChanged();
 	pushToast('Paired 2 tracks (loose: no alignment)', 'info');
+}
+
+export type TrackInfoAction = 'drawer' | 'inspector' | 'overlay';
+
+/**
+ * Where the track menu's Track info goes. Library mode opens the details drawer
+ * when one is mounted (TRACKDRAWER-16488), else scrolls to a mounted inspector;
+ * otherwise the performance Track information overlay opens.
+ */
+export function trackInfoAction(state: {
+	libraryActive: boolean;
+	drawerMounted: boolean;
+	inspectorPresent: boolean;
+}): TrackInfoAction {
+	if (state.libraryActive && state.drawerMounted) return 'drawer';
+	if (state.libraryActive && state.inspectorPresent) return 'inspector';
+	return 'overlay';
 }

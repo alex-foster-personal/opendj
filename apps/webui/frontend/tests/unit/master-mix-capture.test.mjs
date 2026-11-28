@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { before, test } from 'node:test';
+import { after, before, test } from 'node:test';
 
 import { readFrontendSource } from './engine-source.mjs';
 import { loadTypeScriptModule } from './load-typescript.mjs';
@@ -34,6 +34,7 @@ const RUST_MODE_STUB = fileURLToPath(
 
 let allocations = 0;
 let Processor;
+const originalAudioWorkletNode = globalThis.AudioWorkletNode;
 
 function installWorkletScope() {
 	const RealInt16Array = Int16Array;
@@ -248,6 +249,11 @@ before(async () => {
 			'$lib/audio-engine/rust-mode.svelte': RUST_MODE_STUB
 		}
 	});
+});
+
+after(() => {
+	if (originalAudioWorkletNode === undefined) delete globalThis.AudioWorkletNode;
+	else globalThis.AudioWorkletNode = originalAudioWorkletNode;
 });
 
 test('chunks post in order, as raw PCM, to the session with stream, seq and rate', async () => {
@@ -546,6 +552,96 @@ test('a cancel that lands after the tap connected tears it down with zero furthe
 	} finally {
 		globalThis.fetch = realFetch;
 	}
+});
+
+test('ownership loss tears down a connected tap quietly without flushing or posting later chunks', async () => {
+	for (const response of [
+		new Response(null, { status: 204 }),
+		new Response('gone', { status: 409 })
+	]) {
+		const graph = fakeGraph();
+		capture.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+		const posted = [];
+		const failures = [];
+		const first = gate();
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = async (url) => {
+			posted.push(new URL(url).searchParams.get('seq'));
+			await first.promise;
+			return response;
+		};
+		try {
+			await capture.ensureMasterMixCapture('owned', (reason) => failures.push(reason));
+			const [worklet] = graph.worklets;
+			for (let i = 0; i < 5; i += 1) worklet.port.emit(chunk(100));
+			await settle();
+			capture.reconcileMasterMixCaptureOwnership(null);
+			assert.equal(worklet.port.onmessage, null, 'ownership loss detaches the worklet');
+			assert.equal(
+				worklet.port.sent.some((message) => message.flush),
+				false,
+				'ownership loss never flushes'
+			);
+			assert.ok(
+				graph.connections.some(([kind]) => kind === 'master-off'),
+				'the graph link is removed'
+			);
+
+			// Reattach before the old request answers. Its completion must not clear
+			// the replacement capture's clock origin.
+			const replacementGraph = fakeGraph();
+			capture.setMasterMixTapPoint({
+				context: replacementGraph.context,
+				node: replacementGraph.node
+			});
+			await capture.ensureMasterMixCapture('owned');
+			const replacementOrigin = capture.masterMixOrigin();
+			assert.ok(replacementOrigin);
+			first.open();
+			await settle();
+			assert.deepEqual(posted, ['0'], 'queued chunks are discarded after ownership loss');
+			assert.deepEqual(failures, [], 'ownership loss is not a capture failure');
+			assert.equal(
+				capture.masterMixOrigin(),
+				replacementOrigin,
+				'old completion cannot clear replacement origin'
+			);
+			assert.equal(replacementGraph.worklets[0].port.onmessage !== null, true);
+			await capture.stopMasterMixCapture();
+		} finally {
+			globalThis.fetch = realFetch;
+			await capture.stopMasterMixCapture();
+		}
+	}
+});
+
+test('ownership loss aborts an initial attach and discards its pending tap', async () => {
+	const slow = gate();
+	const graph = fakeGraph({ addModule: () => slow.promise });
+	capture.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	const starting = capture.ensureMasterMixCapture('pending-owned');
+	await settle();
+	capture.reconcileMasterMixCaptureOwnership('external');
+	slow.open();
+	await assert.rejects(starting, (error) => error instanceof capture.MasterMixCancelled);
+	assert.equal(
+		graph.worklets.every((worklet) => worklet.port.onmessage === null),
+		true
+	);
+	assert.equal(await capture.stopMasterMixCapture(), null);
+});
+
+test('ownership reconciliation is idempotent and retains only the matching singleton', async () => {
+	const graph = fakeGraph();
+	capture.setMasterMixTapPoint({ context: graph.context, node: graph.node });
+	await capture.ensureMasterMixCapture('same');
+	capture.reconcileMasterMixCaptureOwnership('same');
+	capture.reconcileMasterMixCaptureOwnership('same');
+	assert.equal(graph.worklets[0].port.onmessage !== null, true);
+	capture.reconcileMasterMixCaptureOwnership('different');
+	capture.reconcileMasterMixCaptureOwnership('different');
+	assert.equal(graph.worklets[0].port.onmessage, null);
+	assert.equal(await capture.stopMasterMixCapture(), null);
 });
 
 test('the order executor runs the pushed cancel', () => {

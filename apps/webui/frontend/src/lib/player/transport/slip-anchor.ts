@@ -49,6 +49,23 @@ export function createSlipAnchor(input: SlipAnchor): SlipAnchor {
 	return { ...input };
 }
 
+/** #9970: one anchor constructor for loops, held hot cues and pause. The hidden
+ * head starts where the audible head is at `contextTime` (an acknowledged
+ * schedule instant), so it is exact however late the jump or pause lands. */
+export function slipAnchorAtProjection(
+	contextTime: number,
+	positionSec: number,
+	tempoRatio: number,
+	durationSec: number
+): SlipAnchor {
+	return createSlipAnchor({
+		startContextTime: contextTime,
+		startPositionSec: Math.min(positionSec, durationSec),
+		tempoRatio,
+		durationSec
+	});
+}
+
 /** Hidden SLIP time always advances linearly and clamps at decoded EOF. It
  * never uses loop normalization or replaces the output-presented cursor. */
 export function slipHiddenPositionSec(anchor: SlipAnchor, contextTime: number): number {

@@ -82,10 +82,8 @@ test('a pin re-placed on a nearby anchor draws at its px point with a tier and f
 	assert.match(html, /data-pin-tier="anchor"/);
 	assert.match(html, /data-pin-id="p1"/);
 	assert.match(html, /fb-pos-fallback/);
-	assert.match(
-		html,
-		/placed via \[data-testid=&quot;mixer&quot;\]|placed via \[data-testid="mixer"\]/
-	);
+	assert.match(html, /\[position adjusted\]/);
+	assert.doesNotMatch(html, /placed via|data-testid=|near #deck-a/);
 });
 
 test('a pin on its own element is drawn there without the fallback mark', () => {

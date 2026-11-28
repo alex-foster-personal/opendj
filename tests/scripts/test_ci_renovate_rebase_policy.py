@@ -1,9 +1,7 @@
 """Renovate rebases a branch only when it conflicts, never because main moved.
 
-CICD-SPEED L02 ((private path); ADR-NEW-renovate-rebases-only-on-conflict).
-Renovate PRs land through the Trunk merge queue (`renovate[bot]` is an allowed submitter in
-ci/trunk-merge-queue.json), and the queue's draft re-runs `ci gate` on the merge result
-(`e2e verdict` stopped gating the queue with DEVOPS-26, the maintainer, Wed 28 Oct 2026). A rebase onto a newer main therefore buys no protection, but each one is a new
+CICD-SPEED L02 (private-path-redacted; ADR-NEW-renovate-rebases-only-on-conflict).
+A rebase onto a newer main therefore buys no protection, but each one is a new
 PR head that pays a full `ci.yml` + `e2e.yml` run and cancels the previous one.
 
 Measured Tue 6 Oct 17:00Z to Wed 7 Oct 17:00Z: `renovate/npm-sharp-vulnerability` (a
@@ -14,7 +12,6 @@ runner-minutes, 564 of them in cancelled runs.
 Single-line intent:
   - [if] rebaseWhen is not `conflicted` [then] automerge PRs rebase on main moves, [else stop].
   - [if] a rule or preset restores `behind-base-branch` [then] its churn returns, [else stop].
-  - [if] Renovate PRs skip the merge queue [then] the premise is gone, [else stop].
 """
 
 from __future__ import annotations
@@ -29,7 +26,6 @@ pytestmark = pytest.mark.requirement("INFRA-03")
 
 ROOT = Path(__file__).resolve().parents[2]
 RENOVATE = ROOT / "renovate.json"
-TRUNK_QUEUE = ROOT / "ci" / "trunk-merge-queue.json"
 
 # Values of Renovate's `rebaseWhen` that rebase a branch merely because the base moved:
 # `behind-base-branch` directly, `auto` whenever the branch automerges (Renovate
@@ -44,17 +40,40 @@ def _config() -> dict[str, Any]:
 
 
 def _nested_rebase_settings(node: Any, path: str = "$") -> list[tuple[str, Any]]:
-    """Every `rebaseWhen` / `keepUpdatedLabel` below the top level, with its JSON path."""
+    """Nested `rebaseWhen` and every `keepUpdatedLabel`, with their JSON paths."""
     found: list[tuple[str, Any]] = []
     if isinstance(node, dict):
         for key, value in node.items():
             child = f"{path}.{key}"
-            if key in {"rebaseWhen", "keepUpdatedLabel"} and path != "$":
+            if key == "keepUpdatedLabel" or (key == "rebaseWhen" and path != "$"):
                 found.append((child, value))
             found.extend(_nested_rebase_settings(value, child))
     elif isinstance(node, list):
         for index, value in enumerate(node):
             found.extend(_nested_rebase_settings(value, f"{path}[{index}]"))
+    return found
+
+
+def _base_move_offenders(config: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Settings that restore base-movement rebases, including root labels."""
+    return [
+        (path, value)
+        for path, value in _nested_rebase_settings(config)
+        if path.endswith(".keepUpdatedLabel") or value in _REBASES_ON_BASE_MOVE
+    ]
+
+
+def _extends_presets(node: Any) -> list[str]:
+    """Every preset named in any `extends` list, at the top level or nested in a rule."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "extends" and isinstance(value, list):
+                found.extend(item for item in value if isinstance(item, str))
+            found.extend(_extends_presets(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_extends_presets(value))
     return found
 
 
@@ -71,27 +90,18 @@ def test_no_rule_or_preset_brings_base_move_rebases_back() -> None:
     is the per-PR way to force `behind-base-branch`, so it counts too.
     """
     config = _config()
-    nested = _nested_rebase_settings(config)
-    offenders = [
-        (path, value) for path, value in nested if path.endswith(".keepUpdatedLabel") or value in _REBASES_ON_BASE_MOVE
-    ]
+    offenders = _base_move_offenders(config)
     assert offenders == [], offenders
-    assert _REBASE_STALE_PRESETS.isdisjoint(config.get("extends", []))
+    assert "keepUpdatedLabel" not in config, "a top-level keepUpdatedLabel forces behind-base-branch"
+    assert _REBASE_STALE_PRESETS.isdisjoint(_extends_presets(config))
     # The instrument must be able to see a nested override at all (positive control).
     probe = {"packageRules": [{"rebaseWhen": "behind-base-branch"}]}
     expected = [("$.packageRules[0].rebaseWhen", "behind-base-branch")]
-    assert _nested_rebase_settings(probe) == expected
-
-
-def test_renovate_prs_land_through_the_merge_queue() -> None:
-    """[if] Renovate PRs skip the merge queue [then] the premise is gone, [else stop].
-
-    `conflicted` is safe only because the queue draft re-tests the merge result on
-    current main. If renovate[bot] leaves the queue's submitters, revisit the ADR.
-    """
-    queue = json.loads(TRUNK_QUEUE.read_text(encoding="utf-8"))
-    assert "renovate[bot]" in queue["allowedBotSubmitters"]
-    assert "ci gate" in queue["requiredStatuses"]
+    assert _base_move_offenders(probe) == expected
+    # Root labels must reach the same offender check; the valid root policy must not.
+    root_probe = {"rebaseWhen": "conflicted", "keepUpdatedLabel": "keep-updated"}
+    assert _base_move_offenders(root_probe) == [("$.keepUpdatedLabel", "keep-updated")]
+    assert _base_move_offenders({"rebaseWhen": "conflicted"}) == []
 
 
 def test_existing_renovate_branches_update_only_inside_the_schedule() -> None:
@@ -104,3 +114,11 @@ def test_existing_renovate_branches_update_only_inside_the_schedule() -> None:
     config = _config()
     assert config["updateNotScheduled"] is False
     assert config["vulnerabilityAlerts"]["schedule"] == ["at any time"]
+
+
+@pytest.mark.parametrize("preset", [":rebaseStalePrs", "default:rebaseStalePrs"])
+def test_stale_rebase_presets_are_found_in_nested_extends(preset: str) -> None:
+    """[if] a packageRule extends a stale-rebase preset [then] the scan reports it, [else stop]."""
+    probe = {"extends": ["config:recommended"], "packageRules": [{"extends": [preset]}]}
+    assert not _REBASE_STALE_PRESETS.isdisjoint(_extends_presets(probe))
+    assert _REBASE_STALE_PRESETS.isdisjoint(_extends_presets({"extends": ["config:recommended"]}))

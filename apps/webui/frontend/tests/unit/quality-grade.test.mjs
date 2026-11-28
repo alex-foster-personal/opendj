@@ -60,3 +60,36 @@ test('the meanings match the Python grade module word for word', () => {
 		assert.ok(py.includes(`"${letter}": "${meaning}"`), `${letter} meaning drifted`);
 	}
 });
+
+test('[if] two rows share a grade JSON but different stable_id [then] hover keys differ', () => {
+	const grade = { letter: 'A', checked: true, issues: [] };
+	assert.notEqual(
+		mod.qualityHoverStateKey('track-a', grade),
+		mod.qualityHoverStateKey('track-b', grade)
+	);
+});
+
+test('[if] hover text targets another track+grade key [then] title is the summary', () => {
+	const grade = { letter: 'B', checked: true, issues: [] };
+	const keyA = mod.qualityHoverStateKey('track-a', grade);
+	const summary = mod.gradeView(grade, true).title;
+	const loaded = { key: keyA, at: 1000, text: 'full hover' };
+	assert.equal(mod.hoverTitle(loaded, keyA, summary), 'full hover');
+	const keyB = mod.qualityHoverStateKey('track-b', grade);
+	assert.equal(mod.hoverTitle(loaded, keyB, summary), summary);
+});
+
+test('[if] hover loaded past HOVER_TTL_MS [then] hoverIsFresh is false', () => {
+	const loaded = { key: 'k1', at: 1000, text: 'full hover' };
+	assert.equal(mod.hoverIsFresh(loaded, 'k1', 1000 + mod.HOVER_TTL_MS - 1), true);
+	assert.equal(mod.hoverIsFresh(loaded, 'k1', 1000 + mod.HOVER_TTL_MS), false);
+});
+
+test('[if] a stale in-flight reply targets an old key [then] hoverTitle still uses summary for the new key', () => {
+	const grade = { letter: 'A', checked: true, issues: [] };
+	const keyA = mod.qualityHoverStateKey('track-a', grade);
+	const keyB = mod.qualityHoverStateKey('track-b', grade);
+	const summary = mod.gradeView(grade, true).title;
+	const loadedForB = { key: keyB, at: 5000, text: 'full-b' };
+	assert.equal(mod.hoverTitle(loadedForB, keyA, summary), summary);
+});

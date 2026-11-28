@@ -3,7 +3,7 @@
 `audio_quality.py` grades from size and extension with no decode. This module
 is its deep counterpart: it decodes the whole file once and measures what a
 header cannot show. Every signal here is one the decision doc
-(`(private path)`) ranks as reliable:
+(`private-path-redacted`) ranks as reliable:
 
 - header facts (tinytag, in-process): sample rate, bit depth, channels,
   claimed bitrate, header duration
@@ -59,7 +59,7 @@ from apps.shared import _tagreader, process_priority
 from apps.shared.ffmpeg import resolve_ffmpeg
 
 # ----- CFG -------------------------------------------------------------------
-SCAN_ALGORITHM = "audio-scan-2"
+SCAN_ALGORITHM = "audio-scan-3"
 AF_SERVICE_ID = "com.opendj.audio-quality-scan"
 LOSSLESS_CONTAINERS: frozenset[str] = frozenset({".flac", ".wav", ".aiff", ".aif", ".alac", ".ape", ".wv"})
 DECODE_TIMEOUT_S = 900
@@ -195,7 +195,11 @@ def _spawn(argv: list[str], stderr: IO[bytes]) -> subprocess.Popen[bytes]:
 
 
 class _Fold:
-    """Running measurements, fed one interleaved chunk at a time."""
+    """Running measurements, fed one interleaved chunk at a time.
+
+    Clipping is qualified per signed channel. The grouped result deduplicates
+    only intervals with identical inclusive frame bounds across channels.
+    """
 
     def __init__(self, channels: int, thresholds: ScanThresholds) -> None:
         self.t = thresholds
@@ -215,6 +219,8 @@ class _Fold:
         # One run counter per channel and polarity: a flat top is a run in ONE
         # signed channel, never peaks alternating between channels or signs.
         self.clips = [ClipRuns(thresholds) for _ in range(2 * channels)]
+        self.clip_closed = np.zeros_like(self.clips[0].closed)
+        self.clip_longest = np.zeros_like(self.clips[0].longest)
 
     def feed(self, block: np.ndarray, raw_int: np.ndarray | None) -> None:
         if raw_int is not None and not self.low16_seen:
@@ -237,6 +243,14 @@ class _Fold:
         for ch in range(self.channels):
             self.clips[2 * ch].feed(block[:, ch], self.frames)
             self.clips[2 * ch + 1].feed(-block[:, ch], self.frames)
+        for rung in range(len(self.clip_closed)):
+            intervals = {interval for clips in self.clips for interval in clips.closed_events[rung]}
+            if intervals:
+                self.clip_closed[rung] += len(intervals)
+                longest = max(end - start + 1 for start, end in intervals)
+                self.clip_longest[rung] = max(self.clip_longest[rung], longest)
+            for clips in self.clips:
+                clips.closed_events[rung].clear()
         self._spectrum(block)
         self.frames += n
 
@@ -254,8 +268,20 @@ class _Fold:
         return not self.low16_seen
 
     def clipping(self, rate: int) -> tuple[int, float]:
-        results = [clips.result(self.peak, rate) for clips in self.clips]
-        return sum(r[0] for r in results), max((r[1] for r in results), default=0.0)
+        if self.peak < self.t.clip_min_peak:
+            return 0, 0.0
+        rung = self.clips[0]._rung_for_peak(self.peak)
+        open_intervals = {
+            (int(clips.open_end[rung] - clips.open_len[rung] + 1), int(clips.open_end[rung]))
+            for clips in self.clips
+            if clips.open_len[rung] >= self.t.clip_min_run
+        }
+        runs = int(self.clip_closed[rung]) + len(open_intervals)
+        longest = max(
+            int(self.clip_longest[rung]),
+            max((end - start + 1 for start, end in open_intervals), default=0),
+        )
+        return runs, round(longest / rate * 1000, 3)
 
     def mono_verdict(self) -> bool | None:
         """Side energy far below mid; None when not a stereo file."""
@@ -311,22 +337,26 @@ class ClipRuns:
         self.longest = np.zeros(rungs, dtype=np.int64)
         self.open_len = np.zeros(rungs, dtype=np.int64)
         self.open_end = np.full(rungs, -2, dtype=np.int64)
+        self.closed_events: list[list[tuple[int, int]]] = [[] for _ in range(rungs)]
 
-    def _close(self, rung: int, length: int) -> None:
+    def _close(self, rung: int, length: int, end_frame: int) -> None:
         if length >= self.t.clip_min_run:
             self.closed[rung] += 1
             self.longest[rung] = max(self.longest[rung], length)
+            self.closed_events[rung].append((end_frame - length + 1, end_frame))
 
     def feed(self, absmax: np.ndarray, first_frame: int) -> None:
         """Fold one chunk of one signed channel (or any per-frame level); frame
         indices start at `first_frame`. Values below the floor, negatives
         included, are never hot."""
+        for events in self.closed_events:
+            events.clear()
         hot = np.nonzero(absmax >= self.floor)[0]
         top = int(np.searchsorted(self.levels, float(absmax[hot].max()), side="right")) if hot.size else 0
         last_frame = first_frame + len(absmax) - 1
         # Rungs this chunk never reaches: any open run ended before it.
         for rung in np.nonzero(self.open_len[top:])[0] + top:
-            self._close(int(rung), int(self.open_len[rung]))
+            self._close(int(rung), int(self.open_len[rung]), int(self.open_end[rung]))
             self.open_len[rung] = 0
         for rung in range(top):
             self._feed_rung(rung, hot[absmax[hot] >= self.levels[rung]] + first_frame, last_frame)
@@ -337,18 +367,22 @@ class ClipRuns:
         if self.open_len[rung] and frames[0] == self.open_end[rung] + 1:
             lengths[0] += self.open_len[rung]
         elif self.open_len[rung]:
-            self._close(rung, int(self.open_len[rung]))
+            self._close(rung, int(self.open_len[rung]), int(self.open_end[rung]))
         still_open = frames[-1] == last_frame
-        for length in lengths[:-1] if still_open else lengths:
-            self._close(rung, int(length))
+        ends = np.concatenate([frames[breaks], [frames[-1]]])
+        for length, end_frame in zip(lengths[:-1] if still_open else lengths, ends, strict=False):
+            self._close(rung, int(length), int(end_frame))
         self.open_len[rung] = int(lengths[-1]) if still_open else 0
         self.open_end[rung] = int(frames[-1])
+
+    def _rung_for_peak(self, peak: float) -> int:
+        return int(np.searchsorted(self.levels, peak * (1 - self.t.clip_tolerance), side="right")) - 1
 
     def result(self, peak: float, rate: int) -> tuple[int, float]:
         """`(runs, longest_ms)` at this file's peak; nothing below -1 dBFS."""
         if peak < self.t.clip_min_peak:
             return 0, 0.0
-        rung = int(np.searchsorted(self.levels, peak * (1 - self.t.clip_tolerance), side="right")) - 1
+        rung = self._rung_for_peak(peak)
         runs = int(self.closed[rung]) + (1 if self.open_len[rung] >= self.t.clip_min_run else 0)
         open_run = int(self.open_len[rung]) if self.open_len[rung] >= self.t.clip_min_run else 0
         longest = max(int(self.longest[rung]), open_run)
@@ -448,8 +482,8 @@ def _decode(
         assert proc.stdout is not None
         # A stalled read (a volume gone unresponsive) never returns to a check
         # in this loop, so a watcher thread kills the decoder once no chunk has
-        # arrived for DECODE_TIMEOUT_S. Progress resets the deadline, so a long
-        # but healthy decode is never killed.
+        # arrived or completed folding for DECODE_TIMEOUT_S. Progress resets
+        # the deadline, so a long but healthy decode is never killed.
         timed_out = threading.Event()
         finished = threading.Event()
         last_progress = [time.monotonic()]
@@ -480,6 +514,7 @@ def _decode(
                     pcm = np.frombuffer(data[:whole], dtype="<f4").reshape(-1, channels)
                     fold.feed(pcm.astype(np.float64), None)
                 analysis += time.perf_counter() - a0
+                last_progress[0] = time.monotonic()
         finally:
             finished.set()
             proc.stdout.close()

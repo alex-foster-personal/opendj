@@ -22,7 +22,7 @@ const PAGE_PATH = join(SRC, 'routes/admin/+page.svelte');
 function legacyHealth() {
 	return {
 		status: 'ok',
-		state_db: { path: '(private path)', tracks: 1, playlists: 1, pairings: 0 },
+		state_db: { path: 'private-path-redacted', tracks: 1, playlists: 1, pairings: 0 },
 		cloud: { lock_holder: null },
 		syncthing: null,
 		bind_host: '127.0.0.1',

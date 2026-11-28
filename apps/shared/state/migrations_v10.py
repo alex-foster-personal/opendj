@@ -14,7 +14,7 @@ is what makes the first useful on a fleet:
 
 1. ``lyric_verdict`` -- one synced row per track carrying the karaoke lyrics
    verdict, its provenance and the content hash of the word-timing artifact.
-   ``(private path)`` D13.1.
+   ``private-path-redacted`` D13.1.
 2. ``sync_policies`` is REBUILT to widen its ``asset_kind`` CHECK from four
    kinds to six, admitting ``lyrics_cache`` (which unblocks #1470) and the new
    ``karaoke_words`` artifact kind (D13.2).

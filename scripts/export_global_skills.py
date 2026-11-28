@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Export globally-defined agent skills into this repo before publishing.
 
-Companion script for `(private path)`.
+Companion script for `private-path-redacted`.
 
-Problem: this repo's LOCAL skills (`(private path)/`, `(private path)/`) reference
+Problem: this repo's LOCAL skills (`private-path-redacted/`, `private-path-redacted/`) reference
 GLOBAL skills that live only on the author's machine (`~/.claude/skills/<name>/`)
 or inside installed plugins (`superpowers:writing-skills`). A stranger who clones
 the published repo has none of them, so every such reference is a dangling pointer.
@@ -17,7 +17,7 @@ OK RAN done + ran-script + works-as-expected, OK RAN TESTED + regression tests.
 
 R1 OK RAN  DISCOVERY: find every global-skill reference made by local skills and
            by repo docs (AGENTS.md, CLAUDE.md, root *.md, docs/), across BOTH the
-           (private path) and (private path) harness trees.
+           private-path-redacted and private-path-redacted harness trees.
            [if a local skill contains `[[bifrost-remote-access]]` and it is not in
             the manifest then broken]
            [if a doc contains `~/.claude/skills/af-github-inline-clips` and it is
@@ -97,12 +97,12 @@ MANIFEST_NAME: Final[str] = "MANIFEST.json"
 MANIFEST_SCHEMA: Final[int] = 1
 
 # Harness-scoped local skill trees. A published repo may need skills resolvable by
-# Claude Code ((private path)), Cursor/Codex ((private path), (private path)), so
+# Claude Code (private-path-redacted), Cursor/Codex (private-path-redacted, private-path-redacted), so
 # discovery covers all of them and vendoring targets one dest-root at a time.
 LOCAL_SKILL_TREES: Final[tuple[str, ...]] = (
-    "(private path)",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
 )
 
 # Docs that commonly name a global skill in prose.
@@ -217,7 +217,7 @@ MAX_VENDOR_BYTES_DEFAULT: Final[int] = 2_000_000
 # ----- reference discovery ----------------------------------------------------
 
 WIKI_RE: Final[re.Pattern[str]] = re.compile(r"\[\[([A-Za-z0-9][A-Za-z0-9:._/-]*)\]\]")
-HOME_PATH_RE: Final[re.Pattern[str]] = re.compile(r"~/\(private path)/([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
+HOME_PATH_RE: Final[re.Pattern[str]] = re.compile(r"~/\private-path-redacted/([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
 SKILL_COLON_RE: Final[re.Pattern[str]] = re.compile(r"\bskill:([A-Za-z0-9](?:[A-Za-z0-9:._-]*[A-Za-z0-9])?)")
 PLUGIN_NS_RE: Final[re.Pattern[str]] = re.compile(r"\b([a-z][a-z0-9-]{2,}(?::[a-z][a-z0-9-]{2,}){1,2})\b")
 SLASH_CMD_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w/.-])/([a-z][a-z0-9-]{3,})\b")
@@ -876,7 +876,7 @@ def _rewrite_file(
         else:
             repl = f"`{name}` <!-- {marker} -->"
         patterns = [
-            re.compile(rf"~/\(private path)/{re.escape(name)}(?:/SKILL\.md)?"),
+            re.compile(rf"~/\private-path-redacted/{re.escape(name)}(?:/SKILL\.md)?"),
             re.compile(rf"\bskill:{re.escape(name)}\b"),
         ]
         if ":" in name:
@@ -1099,8 +1099,8 @@ def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--repo", default=".", help="repo root (default: cwd)")
     parser.add_argument(
         "--dest-root",
-        default="(private path)",
-        help="harness skill tree that receives _vendored/ (default: (private path)). "
+        default="private-path-redacted",
+        help="harness skill tree that receives _vendored/ (default: private-path-redacted). "
         "Run once per harness that must resolve the skills.",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -1136,8 +1136,8 @@ def main(argv: Sequence[str]) -> int:
     if not dest_tree.is_dir():
         _die(
             f"dest-root does not exist: {dest_tree}. Create the harness skill tree first, "
-            "or pass --dest-root for the harness you mean ((private path), (private path), "
-            "(private path))."
+            "or pass --dest-root for the harness you mean (private-path-redacted, private-path-redacted, "
+            "private-path-redacted)."
         )
     dest_root = dest_tree / VENDOR_DIRNAME
     vendor_rel = _rel(dest_root, repo)

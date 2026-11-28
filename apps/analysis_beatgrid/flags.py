@@ -2,11 +2,11 @@
 
 WHY THIS EXISTS AS A FIRST-CLASS RESULT RATHER THAN AN EMPTY LIST. Round 0
 measured beat_this emitting NOTHING on 6 of 137 dynamic-tempo tracks and under
-half the reference beats on another 42 (specs/beat-mapping-bench.md). Its
+half the reference beats on another 42 (private-path-redacted). Its
 threshold-based peak picker declines rather than guessing, which is a virtue,
 but only if the decline survives to the reader. An empty `beats` array with
 `status: ok` is a contract violation, not a state
-(specs/native-analysis-v1.md section 3): the grid controls must go inert with a
+(private-path-redacted section 3): the grid controls must go inert with a
 tooltip naming the reason, and they must NOT quietly fall back to rekordbox's
 grid in its place.
 
@@ -70,7 +70,7 @@ def evaluate_pulse(
 
     A grid with beats but NO DOWNBEAT is failed rather than published. Measured
     on the committed round-0 artifact: stable id
-    ff92cb1da9096b38d47050e448b3131e3922d7db has 22 beats and zero downbeats,
+    7d96c4532bb2cc15fd9283c28faedac0f53116a8 has 22 beats and zero downbeats,
     1 of 337 fixtures. Without an anchor there is no bar-1, so `beat_numbers`
     comes back empty and nothing downstream can place a 1-to-4 phase. Serving
     that as `status: ok` would give quantize and Beat Sync a grid they cannot

@@ -1,4 +1,4 @@
-"""Append-only writer for (private path) used by perf KPI nightly."""
+"""Append-only writer for private-path-redacted used by perf KPI nightly."""
 
 from __future__ import annotations
 

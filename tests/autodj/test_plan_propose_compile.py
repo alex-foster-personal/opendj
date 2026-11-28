@@ -38,26 +38,136 @@ from apps.autodj.plan import (
     read_live_channels,
     simulate,
     state_at,
+    surviving_transport,
     sync_tempo_ratio,
     validate_plan,
 )
 from apps.autodj.profile import TrackProfile, _key_segments, profile_from_payloads
 from apps.autodj.propose import (
+    AROUND_WINDOWS,
     ENERGY_UP,
     _overlap_bars,
     _style_fit,
+    _windows_around,
     parse_intent,
     proposal_golden_body,
     propose_transition,
 )
 from apps.autodj.render_plan import TRANSITION_FX_REFUSAL, RenderPlanError, compile_render_plan
 from apps.autodj.scoring import PairScore, _key_term, score_pair, score_windows
-from apps.autodj.styles import KILL, PRE_HIT_LOW, STYLES, StyleParams, exit_bar, list_styles, parametric_builder, style
+from apps.autodj.styles import (
+    FLAT,
+    KILL,
+    LOW_BAND_TARGET,
+    PRE_HIT_LOW,
+    STYLES,
+    StyleParams,
+    exit_bar,
+    hit_bounds,
+    list_styles,
+    parametric_builder,
+    style,
+)
 from apps.autodj.windows import MixWindow, mix_windows, window_at
 from apps.shared.harmonic import key_compat
 from tests.autodj.fixtures import CHORUS, DEFAULT_ARRANGEMENT, DOWN, INTRO, OUTRO, anlz_payload, profile, track_row
 
 OUT, IN = profile("trk-out"), profile("trk-in", key="9A")
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.parametrize(
+    ("series", "reason"),
+    [(None, "missing"), ((), "empty"), ((0.0,) * 128, "nonpositive"), ((-1.0,) * 128, "nonpositive")],
+)
+@pytest.mark.requirement("AUTODJ-16700")
+def test_proposer_refuses_bass_killing_styles_without_positive_evidence(
+    series: tuple[float, ...] | None, reason: str
+) -> None:
+    """[if] incoming bass evidence is absent or nonpositive [then] no plan is offered, [else stop]."""
+    out = profile("trk-out", arrangement=((DOWN, 128, 0.3, 0.2, False),))
+    incoming = replace(
+        profile("trk-in", arrangement=((INTRO, 128, 0.4, 1.0, False),)),
+        bar_bass=series,
+        transition_in_bar=1,
+    )
+    result = propose_transition(out, incoming, out_deck=1, in_deck=2, top=None, want_style="lull_then_drop")
+    assert result["proposals"] == []
+    for name in ("bass_swap_blend", "lull_then_drop"):
+        refusals = [row for row in result["not_offered"] if row["style"] == name]
+        assert refusals and any(reason in row["reason"] for row in refusals), (name, refusals)
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.parametrize("name", ["bass_swap_blend", "lull_then_drop"])
+@pytest.mark.requirement("AUTODJ-16700")
+def test_pinned_grace_period_entry_is_refused_instead_of_swapping_early(name: str) -> None:
+    """[if] pinned bass enters after handover [then] the fixed window is refused, [else stop]."""
+    out = profile("trk-out", arrangement=((DOWN, 128, 0.3, 0.2, False),))
+    incoming = replace(
+        profile("trk-in", arrangement=((INTRO, 128, 0.4, 1.0, False),)),
+        # Synthetic bass enters at track bar 18, plan bar 17, for a 16-bar overlap.
+        bar_bass=(0.0,) * 17 + (1.0,) * 111,
+        transition_in_bar=1,
+    )
+    result = propose_transition(
+        out, incoming, out_deck=1, in_deck=2, top=None, want_style=name, want_bars=16
+    )
+    assert not any(row["style"] == name and row["bars"] == 16 for row in result["proposals"])
+    refusals = [row for row in result["not_offered"] if row["style"] == name and row["bars"] == 16]
+    assert refusals and any("pinned" in row["reason"] and "move" in row["reason"] for row in refusals)
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.requirement("AUTODJ-16700")
+def test_end_swap_without_a_usable_runup_is_not_proposed() -> None:
+    """[if] an end swap cannot fit a bass-free run-up [then] it is not proposed, [else stop]."""
+    out = profile("trk-out", arrangement=((DOWN, 128, 0.3, 0.2, False),))
+    incoming = replace(
+        profile("trk-in", arrangement=((INTRO, 128, 0.4, 1.0, False),)), transition_in_bar=1
+    )
+    result = propose_transition(out, incoming, out_deck=1, in_deck=2, top=None, want_style="lull_then_drop")
+    assert not any(row["style"] == "lull_then_drop" for row in result["proposals"])
+    assert any(
+        row["style"] == "lull_then_drop" and "run-up" in row["reason"] for row in result["not_offered"]
+    )
+
+
+@pytest.mark.requirement("AGENT-37")
+@pytest.mark.parametrize("name", ["bass_swap_blend", "lull_then_drop", "echo_out"])
+@pytest.mark.requirement("AUTODJ-16700")
+def test_positive_entry_relocation_is_safe_on_the_real_plan_clock(name: str) -> None:
+    """[if] relocation finds real bass [then] its plan holds outgoing bass until entry, [else stop]."""
+    out = profile("trk-out", arrangement=((DOWN, 128, 0.3, 0.2, False),))
+    incoming = replace(
+        profile("trk-in", arrangement=((INTRO, 128, 0.4, 1.0, False),)),
+        # One scored section forces relocation instead of deduping against a window already on bass.
+        bar_bass=(0.0,) * 17 + (1.0,) * 111,
+    )
+    result = propose_transition(
+        out, incoming, out_deck=1, in_deck=2, top=None, want_style=name, want_bars=16 if name != "echo_out" else 3
+    )
+    rows = [row for row in result["proposals"] if row["style"] == name and "in-window moved" in row["rationale"]]
+    assert rows, result["not_offered"]
+    for row in rows:
+        plan = parse_plan(row["plan"])
+        assert validate_plan(plan, out, incoming).ok
+        start = row["plan"]["in"]["window"]["start_bar"]
+        # Derive the real positive entry and transport start independently of bass_entry metadata.
+        assert incoming.bar_bass is not None
+        entry = next(bar for bar in range(start, incoming.bars + 1) if incoming.bar_bass[bar - 1] > 0)
+        launch = next(
+            play_start_bar(event.at_bar, None)
+            for event in plan.events
+            if event.deck == 2 and event.kind == "do" and event.name == "play"
+        )
+        actual_entry = launch + entry - start
+        assert plan.bass_entry is not None
+        assert actual_entry <= plan.bass_entry.hit_plan_bar <= plan.bars
+        for step in range(math.ceil(actual_entry * 16)):
+            state = state_at(plan, step / 16, bar=step // 16)
+            assert state.out_fader == 1.0 and state.out_low == 0.5
+        assert compile_plan(plan, incoming, plan_id="bass-entry-control")["plan"]["events"]
 
 
 def _events(style_name: str, bars: int) -> list[dict[str, Any]]:
@@ -293,6 +403,30 @@ def test_propose_min_out_bar_none_keeps_same_top_six_out_windows() -> None:
     assert starts == {129, 97, 41}
 
 
+@pytest.mark.requirement("AGENT-15026")
+def test_around_bar_refuses_when_nearest_phrase_is_inside_the_lead() -> None:
+    """[if] the click's nearest phrase is inside min_out_bar [then] propose_transition returns no plan, [else stop]."""
+    result = propose_transition(OUT, IN, out_deck=1, in_deck=2, intent="smooth", min_out_bar=34, around_bar=35.0)
+    assert result["proposals"] == [] and result["considered"] == 0
+
+
+@pytest.mark.requirement("AGENT-15026")
+def test_around_bar_leaves_from_the_nearest_reachable_phrase_not_a_later_one() -> None:
+    """[if] the nearest phrase clears the lead [then] the outgoing window is that phrase start, [else stop]."""
+    result = propose_transition(OUT, IN, out_deck=1, in_deck=2, intent="smooth", min_out_bar=40, around_bar=100.0)
+    assert result["proposals"]
+    starts = {row["plan"]["out"]["window"]["start_bar"] for row in result["proposals"]}
+    assert starts == {97}
+
+
+@pytest.mark.requirement("AGENT-15026")
+def test_windows_around_tries_only_two_nearest_reachable_phrase_starts() -> None:
+    """[if] AROUND_WINDOWS is 2 [then] only the two nearest reachable phrase starts are returned, [else stop]."""
+    assert AROUND_WINDOWS == 2
+    windows = _windows_around(OUT, 100.0, 40.0)
+    assert [window.start_bar for window in windows] == [97, 113]
+
+
 def _live(**out: Any) -> dict[str, Any]:
     deck1 = {"stable_id": "trk-out", "playing": True, "position": {"ms": OUT.time_of_bar(100) * 1000}}
     deck1.update(out)
@@ -361,7 +495,7 @@ def test_catalog_marks_what_the_executor_cannot_do() -> None:
     assert {"cut", "drop_swap", "filter_sweep", "bass_swap_blend", "long_blend", "echo_out"} <= {
         name for name, row in names.items() if row["available"]
     }
-    for name in ("stem_swap", "loop_extend"):
+    for name in ("drum_hold", "loop_extend"):
         assert names[name]["available"] is False and names[name]["unavailable_reason"]
 
 
@@ -424,47 +558,63 @@ def test_double_drop_catalog_lists_sixteen_bars_only() -> None:
 
 
 # Refreshed after #14547 (#11581): the equal-power low crossover law moves every crossover style.
+# #11577 recaptures affected gated outputs for the floor-aware low-band cap and handover reset; old values remain in
+# git history, and these event changes are limited to low-EQ headroom plus incoming FLAT restoration.
 _GOLDEN_STYLE_EVENTS_SHA256: dict[tuple[str, int], str] = {
     ("cut", 1): "82db87a932c2eb7c2ca71c48e787ef12f5d2f61b6da3658143a1014a5f0f442c",
     ("drop_swap", 1): "82db87a932c2eb7c2ca71c48e787ef12f5d2f61b6da3658143a1014a5f0f442c",
-    ("filter_sweep", 12): "f08552aeaf4921815d66d2492963547177ab3896c55287482c6dcd1052d00e76",
-    ("filter_sweep", 15): "540faf3b9bf43feadc49175dfb721145de2763099ac5fc0146fa7e12ad34c4fd",
-    ("filter_sweep", 16): "cf2b91029e8074f350100705adc1f1b89733b7dc7ca3ef6170c6ae1136c344cc",
-    ("filter_sweep", 32): "710be5b275db4c0d428d443c3b67ff3019e2c2eec2a87d076e2ce2bd7863b526",
-    ("bass_swap_blend", 12): "a6e4dacc39d951595bcc51a3adc3d80fc88137f4bc1be921369d53f3eebddb17",
-    ("bass_swap_blend", 15): "f21997b96de1727c57952278cc8514ace06d747046bb86639057f84a1b379b89",
-    ("bass_swap_blend", 16): "fce519ef3f313b5f2d7f6a77f210ffd572d4f6cbd4dfe5026249e1ca0a713929",
-    ("bass_swap_blend", 32): "6d0f8a149228f8558b82452c3ae7e81df74c93f30faffdf44ae62885b9ceb6cc",
-    ("long_blend", 32): "a82d4666ffb561257b279f6e6ac0593a8d481f1656061caa736dd01191350c30",
-    ("long_blend", 64): "61b30406a44de0c23d3f3ec1860c1e4302226aabf123be3c5520d637bb496ef8",
+    ("filter_sweep", 12): "d681574a98f49b361ba65fe3063097ea8b34e8c5c6d63c7de2502756473f4a1b",
+    ("filter_sweep", 15): "8cdfa6989b0a53d953d234fba8cf0ba759e5bccb2f815d6e370584be4d117c8a",
+    ("filter_sweep", 16): "5167f0ed065ceaee3560400b30bf39b58f415a4cc398d5bec0d0eb83b4ffd023",
+    ("filter_sweep", 32): "0c452e5d0ac0fa6fbc150d17ad806b09b7940d04d1c3afdddd2a944f5f45ae39",
+    # #15036 (AUTODJ-15036) holds the swap's incoming fader at unity on the hit, so these four rows moved on purpose.
+    ("bass_swap_blend", 12): "5fb5d7a87f8a3a30df7249ef453666d9ef2b7c91e5b32fc146e6f20bb925550d",
+    ("bass_swap_blend", 15): "7558977ad8abcbdd42480e2951b2c1268e9921ad92df1037d4d98e6a954a46ec",
+    ("bass_swap_blend", 16): "118ca953126f4b29273dd91d6ade6aa95a6f98e51f05d34691caf7c63c592bac",
+    ("bass_swap_blend", 32): "b9f3660bdfde13084640a1e4b6ba6ea8cd87157f68793b63d13b86c7606642fd",
+    ("long_blend", 32): "2a49f1a2b312f1fb92daf980ffe8676274240948f0ce46bf5fcfe683833e87ed",
+    ("long_blend", 64): "13664e12938d6e0b108bab39501fdd5b5051a5870a06c86b1f1694ae6070ef3a",
     # Provenance (issue #12883): #11834 (924b5b6f2d4d) switched the crossfade catalog entry to
     # fade_shape="smooth" without refreshing these rows; 8805767772e3 (landed inside #12873)
     # recaptured them from that builder. Acceptance impact: none, the builder and event
     # contract are unchanged since #11834. test_crossfade_golden_rows_follow_the_smooth_fade_shape pins this.
-    ("crossfade", 12): "95350e360902179e7a417c2500c4c54312feb52c6e17a3f0099871e458c17b50",
-    ("crossfade", 15): "dd937717db30db1fe598e0c4af2a9ad7f46757199cc422a10fb9f6b9723798f6",
-    ("crossfade", 16): "6f3608713158bee3a34bc8e63ca89a3a23dde114d30e5a7c8233aac15dc0f5ec",
-    ("crossfade", 32): "c248b8ad93bca46552a5a7a99706ef47ef669d39e831ea36eba56ba3a0b68b9c",
-    ("rise", 12): "90374862de4dd49fd7867ebd116c7c8ffab0cb065419722cacff63aa15db56aa",
-    ("rise", 15): "14ed1382abd37d55b4f5315a2f88f26185f7c69cc53671f31d7ba0dbd4bdc771",
-    ("rise", 16): "6401eb4f8e0798b4ba29d6ad70d8ed82d19e10d61860187d3b0fa13d029ba673",
-    ("rise", 32): "c632e307a25bb0d06a14c02891e785f61dc4c1be0145ff1cbf931bf2eefbeeb2",
-    ("wave", 12): "259ed46aa0e7d55f8f01373a31c90e6a7759f27b4614d4b93fd588cc491fff6e",
-    ("wave", 15): "6892f9dbf17ec58652a391099d0552e5877dff5b1a1c03dbe2e61f9a548f9773",
-    ("wave", 16): "96bc28818fb921522e197c8c9ce59df3638bfe1965ccaad20a6bfe01822f80a5",
-    ("wave", 32): "42b28a2eca61ce5bd9cc1b689876c7e4e4e59910120738bd1d915d888487f90e",
-    ("melt", 12): "0efc3bdbdc6514f3899419a05f5a5f83e4a8c7764e0ea5035ccf84f758aa46c2",
-    ("melt", 15): "0f4633ad7e5524634b17e76dbfbf19af97923e6c36c41bbaf6af37fb0a78484e",
-    ("melt", 16): "d94711b447be534c2100da057ce5beb8e06ba5b3ae7ef48629aefca5c63613ba",
-    ("melt", 32): "736c8719761adb43dfe56f0cdb9c7578b02e8383f0cf321f000903380e31b2ab",
+    ("crossfade", 12): "c6e3d20818ce40513140cb4da6fc8d1c85af53f7747e8b9b2c530489785bfa70",
+    ("crossfade", 15): "db7c0c8971c8ac27f09803878ca96be634fa1441d94bd810445ebc76b89f0423",
+    ("crossfade", 16): "f7f3319be3ab581d2d7e17b5bbbfe4d28034c457c12ff49c41f67ac7cf1c27e7",
+    ("crossfade", 32): "7581cf3df54c949419476439f6245990e2a729f56cbb235418a20925825c996c",
+    ("rise", 12): "7d0923e26b8322ec80e7c3fb001dcf5e8d4fa5b99009ad1e07ecd2af30b6ee8c",
+    ("rise", 15): "f2d77c759839068a22c1eec9e2bb171be3c5d31a66a2651e83d98777bd6ce478",
+    ("rise", 16): "cf2de71156da78a8dc2ed7cfe08e572f66b2322905806e56ad2848ff6d5d7b0a",
+    ("rise", 32): "222976aeb88b9c5810d0b413c44a0d86e22917ecbf7d8a1d26fd8912a2f41222",
+    ("wave", 12): "313738fca426dde1258d206366318be670a5dcda9f909a27f5c77c534fb250e5",
+    ("wave", 15): "2d148aa2dead2c1eeca9cd4a5c2f4ecd89235be90851b87bf671d07621a39051",
+    ("wave", 16): "61aab0ed757eca4fe96a311fb4ac98c6b692cb40cc6b40c37cd09ad36717a93f",
+    ("wave", 32): "9b029e2537bea9f32956cca83c6866f2feed0de23d470397cb9b9a17f19ca513",
+    ("melt", 12): "b806a6da0b18648af03495cedd3fcd5214fa59ff306548a9f26eb0e4821b83b7",
+    ("melt", 15): "15ebd6a71e8e6ec0e90f8dd39c14b0eb5736628133b43a16d2fb62b5efa441fd",
+    ("melt", 16): "a66b2806e0baec654bbdaff25dd9c3f8a6767990beedc5757e7c8a34ffdb02e8",
+    ("melt", 32): "684b25f7ef262fc83f140276029496e2861d5df75edea38b1ae686177511c864",
     ("lull_then_drop", 8): "a918a7dbfb9ca915f87166ae2b49425b836b98e1d23fb1c332388df5203707fd",
     ("lull_then_drop", 15): "7ba475cca8d1faa946832372fbdae734b6d1f65eb092be54e6eca76a26597e32",
     ("lull_then_drop", 16): "7e4e414a542adcd100e22d4c8a8935f434957e07ef63d4aefd8898a9b439a2e6",
     ("lull_then_drop", 32): "15cb848e50f8676e038b230ec54fd86e17a83210231a408326d24ba8d3d8646e",
-    ("bass_phrase_swap", 12): "8f1e8f4bcbd81953c68f88b2aa7710657a7b05e41187ceb973e56615a3cccd70",
-    ("bass_phrase_swap", 15): "20b876a52e4389a352ac1242b06ed1b936397267b4ce38bcc63e094ef5c82cce",
-    ("bass_phrase_swap", 16): "c0353c0b8c15550438875b2a53d575b19feb27bd2d02977258d2baa8754b1474",
-    ("bass_phrase_swap", 32): "4d78868a449df8f8b728e9f07c9683942e1ac56940a1ee7876b8389926b69723",
+    ("bass_phrase_swap", 12): "a6fb81311710cd3a4c0314256b8851da634c54017537cdc5696ced4ed53ca9bb",
+    ("bass_phrase_swap", 15): "c17a687e6f9ef3dfd8a2884f61d30e5a538e642a54c319a0d81fba8a397a2449",
+    ("bass_phrase_swap", 16): "6d743db9a64de4d47407beb997248ae2939c55ee27541ca0615a0575d0817f97",
+    ("bass_phrase_swap", 32): "e40852592524186b6385686a8a88bde6427c47723803fd8aedba36760139137a",
+    # #10154 (TRANSAI-16875): the dissolve and the two cut lanes, captured from their first builders.
+    ("dissolve", 8): "a20a99e425d77215e183cc827f07a8a54eec36e1051e0eecd91a48a0337d03bf",
+    ("dissolve", 15): "f732d563f6ba955b8c6a5daf47fced8153da5306abc23562fcb3c41dde764650",
+    ("dissolve", 16): "0c814c5fad088fe5af6abd02bdf569a5a35d4a94659fa79cc01cc1fb006b25ed",
+    ("dissolve", 32): "330e3a0185f50dc41aa8f1b6ffe2d090bcfaa98d215e31aa028a7ec679dabe7a",
+    ("cut_in_fade_out", 12): "d9a35c6b0d1d2c25713db833b2c94a459df8827fe7c6433b093c1e6262c2217d",
+    ("cut_in_fade_out", 15): "ccdfa6159482c4ca13acc9323552f70cf5ebd41c21291acf6413903a8b79570a",
+    ("cut_in_fade_out", 16): "054aa5170c3113590cdfdbd4bd4dc03357ff8e1378a664434893c0dcf9eaa3ea",
+    ("cut_in_fade_out", 32): "597bfc19094830e58fc69b53edd4997ba93f43642b98d84eef09c0fd5ae89c18",
+    ("center_cut", 12): "8410a3116f634199762e2eba2c092cad52adb550921d93002b6237d05efd0c5a",
+    ("center_cut", 15): "15c416a647de1faed16928305f0ee2df6d23d97407d7991a7c9e85da67bdf4ab",
+    ("center_cut", 16): "c37e531fe07c43d74d28a45683575cc5fb5a35823931c471fc3b879d11e3f39b",
+    ("center_cut", 32): "430c1ecfa10e9b3c7dce66e1baccfaa07d770485743695c44b821e2c5d5e1753",
 }
 
 
@@ -474,7 +624,8 @@ def test_no_other_style_changes_its_events() -> None:
     """[if] LP entry lows change [then] all other style events stay byte-identical, [else stop]."""
     keys = set(_GOLDEN_STYLE_EVENTS_SHA256)
     for name, s in STYLES.items():
-        if not s.available or name in ("echo_out", "noise_build", "three_band_fade", "double_drop"):
+        # stem_swap (#15599) is the crossfade plus a vocal duck, pinned in tests/autodj/test_vocal_handoff.py.
+        if not s.available or name in ("echo_out", "noise_build", "three_band_fade", "double_drop", "stem_swap"):
             continue
         for bars in sorted({s.clamp_bars(b) for b in (1, 2, 3, 8, 15, 16, 32, 64)}):
             assert (name, bars) in keys
@@ -596,17 +747,71 @@ def test_three_band_fade_compiles_all_bands_and_hoists_incoming_parks(tmp_path: 
                 assert row["at_bar"] == event.at_bar
                 assert row["ramp"]["over_bars"] == event.over_bars
                 assert row["ramp"]["command"]["value"] == event.target()
+
     terminal = [row["command"] for row in compiled["events"] if row["at_bar"] == 16 and "command" in row]
     stop = terminal.index({"type": "play", "deck": 1, "playing": False})
     assert terminal.index({"type": "master", "deck": 2}) < stop
     assert all(
-        {"type": "eq", "deck": 1, "band": band, "value": 0.5} in terminal[stop + 1 :] for band in ("low", "mid", "high")
+        {"type": "eq", "deck": 1, "band": band, "value": 0.5} in terminal[stop + 1 :]
+        for band in ("low", "mid", "high")
     )
     rendered = compile_render_plan(plan, OUT, IN, out_audio=tmp_path / "out.wav", in_audio=tmp_path / "in.wav")
     render_ramps = [row["ramp"] for row in rendered["events"] if "ramp" in row]
     assert {(ramp["deck"], ramp["band"]) for ramp in render_ramps if ramp["type"] == "eq"} == {
         (deck, band) for deck in (1, 2) for band in ("low", "mid", "high")
     }
+
+
+@pytest.mark.parametrize(
+    ("style_name", "park"),
+    [("crossfade", PRE_HIT_LOW), ("filter_sweep", KILL), ("bass_swap_blend", KILL)],
+)
+@pytest.mark.parametrize(("out_deck", "in_deck"), [(1, 2), (2, 1)])
+@pytest.mark.requirement("AUTODJ-16691")
+def test_gated_compile_preserves_parks_fader_caps_and_complete_low_handover(
+    style_name: str, park: float, out_deck: int, in_deck: int
+) -> None:
+    """[if] a gated blend compiles [then] parks, fader caps, and low handover state survive, [else stop]."""
+    chosen = STYLES[style_name]
+    bars = chosen.default_bars
+    low, high = hit_bounds(bars, chosen.min_body_fade_bars)
+    hit = (low + high) / 2
+    document = _plan(style_name, bars=bars, out_start=OUT.bars - bars)
+    document["out"]["deck"], document["in"]["deck"] = out_deck, in_deck
+    document["events"] = chosen.build(bars, out_deck, in_deck, hit)
+    plan = parse_plan(document)
+    for ceiling in (0.4, 1.0):
+        live = _live_with_faders(1.0, 1.0)
+        live["mixer"]["channels"][str(out_deck)]["fader"] = ceiling
+        compiled = compile_plan(
+            plan,
+            IN,
+            plan_id=f"{style_name}-{out_deck}-{ceiling}",
+            live=live,
+        )["plan"]
+        assert {"type": "fader", "deck": in_deck, "value": KILL} in compiled["prepare"]
+        assert {"type": "eq", "deck": in_deck, "band": "low", "value": park} in compiled["prepare"]
+        outgoing_targets = []
+        for row in [*compiled["prepare"], *compiled["events"]]:
+            command = row.get("command")
+            if command is not None and command.get("type") == "fader" and command.get("deck") == out_deck:
+                outgoing_targets.append(command["value"])
+            ramp = row.get("ramp")
+            if ramp is not None and ramp["command"].get("type") == "fader" and ramp["command"].get("deck") == out_deck:
+                outgoing_targets.append(ramp["to"])
+        assert outgoing_targets and max(outgoing_targets) <= ceiling + 1e-9
+        terminal = [row["command"] for row in compiled["events"] if row["at_bar"] == bars and "command" in row]
+        master = terminal.index({"type": "master", "deck": in_deck})
+        stop = terminal.index({"type": "play", "deck": out_deck, "playing": False})
+        assert master < stop
+        assert all(
+            {"type": "eq", "deck": out_deck, "band": band, "value": FLAT} in terminal[stop + 1 :]
+            for band in ("low", "mid", "high")
+        )
+        assert {"type": "fader", "deck": out_deck, "value": ceiling} in terminal[stop + 1 :]
+        assert {"type": "filter", "deck": out_deck, "value": FLAT} in terminal[stop + 1 :]
+        assert {"type": "filter", "deck": in_deck, "value": FLAT} in terminal[stop + 1 :]
+        assert {"type": "eq", "deck": in_deck, "band": "low", "value": FLAT} in terminal[stop + 1 :]
 
 
 @pytest.mark.requirement("AUTODJ-12806")
@@ -695,8 +900,8 @@ def test_three_band_fade_is_offered_only_to_smooth_after_existing_blends() -> No
         for intent, preferences in _PREFERENCES.items()
         if intent != "smooth"
     )
-    # No bass analysis in this style-catalog case: entry relocation is tested separately.
-    result = propose_transition(OUT, replace(IN, bar_bass=None), out_deck=1, in_deck=2, intent="smooth", top=None)
+    # Synthetic sustained bass keeps this catalog case independent of entry relocation.
+    result = propose_transition(OUT, replace(IN, bar_bass=(1.0,) * IN.bars), out_deck=1, in_deck=2, intent="smooth", top=None)
     blends = [row for row in result["proposals"] if row["style"] == "three_band_fade"]
     assert blends and all(row["validation"]["ok"] for row in blends)
     # The 16-bar preference still fits shorter compatible source windows.
@@ -790,12 +995,26 @@ def test_fx_steps_must_reset_and_keep_a_tail() -> None:
 
 
 @pytest.mark.requirement("FXTRANS-9850")
-def test_live_validation_refuses_fx_steps_until_the_page_has_them() -> None:
-    """[if] echo_out is validated live [then] fx steps are refused naming #9848, [else stop]."""
+@pytest.mark.requirement("FXTRANS-15991")
+def test_live_validation_leaves_fx_steps_to_the_page() -> None:
+    """[if] echo_out is validated live [then] no fx step is refused as page pending (#9848), [else stop]."""
     plan = parse_plan({**_plan("echo_out", bars=3), "events": style("echo_out").build(3, 1, 2)})
     live_errors = validate_plan(plan, OUT, IN, live=_live()).errors
-    assert any("fx_echo" in err and "#9848" in err for err in live_errors)
+    assert not any("#9848" in err for err in live_errors)
     assert validate_plan(plan, OUT, IN, live=None).errors == []
+
+
+@pytest.mark.requirement("FXTRANS-15991")
+def test_echo_out_compiles_to_the_page_fx_commands() -> None:
+    """[if] echo_out is compiled [then] fx_echo, fx_dry and fx_reset become page commands on the outgoing deck, [else stop]."""
+    plan = parse_plan({**_plan("echo_out", bars=3), "events": style("echo_out").build(3, 1, 2)})
+    events = compile_plan(plan, IN, plan_id="echo-out")["plan"]["events"]
+    commands = [e["command"] if "command" in e else e["ramp"]["command"] for e in events]
+    assert {"type": "fx_echo", "deck": 1, "value": 0.0} in commands
+    ramp = next(e["ramp"] for e in events if "ramp" in e and e["ramp"]["command"]["type"] == "fx_echo")
+    assert ramp["to"] == 0.7 and ramp["command"] == {"type": "fx_echo", "deck": 1, "value": 0.7}
+    assert {"type": "fx_dry", "deck": 1, "value": 0.0} in commands
+    assert [e["at_bar"] for e in events if e.get("command") == {"type": "fx_reset", "deck": 1}] == [3.0]
 
 
 @pytest.mark.requirement("FXTRANS-9850")
@@ -812,7 +1031,11 @@ def test_compile_render_plan_refuses_echo_out_by_name() -> None:
 def test_every_available_style_validates_clean_and_hands_over(name: str) -> None:
     bars = max(STYLES[name].min_bars, min(STYLES[name].max_bars, 15))
     plan = parse_plan(_plan(name, bars=bars, out_start=OUT.bars - bars))
-    validation = validate_plan(plan, OUT, IN)
+    params = STYLES[name].params
+    # A stem style is refused on decks without ready stems (RB-PERFORMANCE-13854); give it decks that have them.
+    stems = params is not None and params.stems is not None
+    out_p, in_p = (replace(OUT, stems_available=True), replace(IN, stems_available=True)) if stems else (OUT, IN)
+    validation = validate_plan(plan, out_p, in_p)
     assert validation.errors == []
     assert validation.metrics["silent_bars"] == 0
     last = [event for event in plan.events if event.at_bar == plan.bars]
@@ -1004,6 +1227,9 @@ def test_a_crossfader_ramp_is_followed_bar_by_bar_against_the_channel_sides() ->
     # each deck is heard while its side is open, so there is no silence...
     document = _plan()
     document["events"].append({"at_bar": 0, "deck": None, "ramp": {"crossfader": 1.0}, "over_bars": 15})
+    # The style plays deck 2 at bar 0, but side B is still closed at launch until the ramp opens it.
+    document["events"] = [e for e in document["events"] if not (e.get("deck") == 2 and e.get("do") == "play")]
+    document["events"].append({"at_bar": 2, "deck": 2, "do": "play"})
     swept = validate_plan(parse_plan(document), OUT, IN, live=_live_with_sides("A", "B", 0.0))
     assert swept.metrics["silent_bars"] == 0
     # The incoming side is closed at the start but the plan opens it, so schedule may run it.
@@ -1023,6 +1249,39 @@ def test_without_a_live_mixer_the_crossfader_cannot_silence_a_plan() -> None:
     document = _plan()
     document["events"].append({"at_bar": 2, "deck": None, "set": {"crossfader": 1.0}})
     assert validate_plan(parse_plan(document), OUT, IN).metrics["silent_bars"] == 0
+
+
+@pytest.mark.requirement("RB-PERFORMANCE-16419")
+def test_validation_refuses_an_incoming_deck_on_its_closed_crossfader_side_at_launch() -> None:
+    """[if] incoming launches on a closed crossfader side [then] validation refuses at launch, [else stop]."""
+    document = _plan()
+    document["events"].append({"at_bar": 0, "deck": None, "ramp": {"crossfader": 1.0}, "over_bars": 15})
+    refused = validate_plan(parse_plan(document), OUT, IN, live=_live_with_sides("A", "B", 0.0))
+    assert refused.ok is False
+    assert any("crossfader at launch" in error for error in refused.errors)
+    delayed = _plan()
+    delayed["events"].append({"at_bar": 0, "deck": None, "ramp": {"crossfader": 1.0}, "over_bars": 15})
+    delayed["events"] = [e for e in delayed["events"] if not (e.get("deck") == 2 and e.get("do") == "play")]
+    delayed["events"].append({"at_bar": 8, "deck": 2, "do": "play"})
+    accepted = validate_plan(parse_plan(delayed), OUT, IN, live=_live_with_sides("A", "B", 0.0))
+    assert not any("crossfader at launch" in error for error in accepted.errors)
+
+
+@pytest.mark.requirement("RB-PERFORMANCE-16419")
+def test_compile_refuses_the_same_closed_side_at_launch_with_live() -> None:
+    """[if] live mirror has incoming on closed side at launch [then] compile raises, [else stop]."""
+    document = _plan()
+    document["events"].append({"at_bar": 0, "deck": None, "ramp": {"crossfader": 1.0}, "over_bars": 15})
+    with pytest.raises(ValueError, match="crossfader at launch"):
+        compile_plan(parse_plan(document), IN, plan_id="t", live=_live_with_sides("A", "B", 0.0))
+
+
+@pytest.mark.requirement("RB-PERFORMANCE-16419")
+def test_validation_keeps_thru_crossfader_assignments_always_audible() -> None:
+    """[if] both decks use THRU crossfader assign [then] validation stays ok at an extreme, [else stop]."""
+    live = _live()
+    live["mixer"] = {"crossfader": 1.0, "channels": {"1": {"assign": "THRU"}, "2": {"assign": "THRU"}}}
+    assert validate_plan(parse_plan(_plan()), OUT, IN, live=live).errors == []
 
 
 def test_validation_counts_a_vocal_clash_when_both_drops_overlap() -> None:
@@ -1230,8 +1489,8 @@ def test_check_key_fit_warns_wrong_way_diagonal_without_steps_apart() -> None:
 def test_propose_energy_boost_under_energy_up_offers_sixteen_bars_without_clash_penalty() -> None:
     """[if] energy_up meets energy_boost [then] a 16-bar blend has no key-clash text, [else stop]."""
     out = profile("trk-out", key="8A")
-    # Missing bass analysis keeps this harmonic assertion independent of entry relocation.
-    inn = replace(profile("trk-in", key="10A"), bar_bass=None)
+    # Synthetic sustained bass keeps this harmonic assertion independent of entry relocation.
+    inn = replace(profile("trk-in", key="10A"), bar_bass=(1.0,) * IN.bars)
     result = propose_transition(out, inn, out_deck=1, in_deck=2, intent="keep the energy up", min_out_bar=60, top=20)
     sixteen = next(
         row
@@ -1668,6 +1927,13 @@ def test_a_stop_before_the_downbeat_cancels_the_armed_launch_in_the_simulation()
     assert _playing_at([PlanEvent(0.62, 1, "do", "play")], 1, 1.5, False) is True  # control: no stop, it starts
 
 
+@pytest.mark.requirement("AUTODJ-14899")
+def test_surviving_transport_omits_a_play_stopped_before_its_downbeat() -> None:
+    """[if] incoming_played_bars would count audio for a cancelled launch [then] surviving_transport omits that play, [else stop]."""
+    events = [PlanEvent(0.62, 1, "do", "play"), PlanEvent(0.8, 1, "do", "stop")]
+    assert surviving_transport(events, 1) == [events[1]]
+
+
 def test_an_authored_tempo_moves_only_the_bars_after_it_in_the_clash_mapping() -> None:
     """A tempo of 1.06 set at bar 7 leaves bars 1 to 6 at the base rate: bar 6 is still at grid bar 6."""
     document = _plan(bars=8)
@@ -1749,22 +2015,34 @@ def test_an_outgoing_low_cut_on_the_mixer_counts_as_cut() -> None:
     assert (flat.metrics["bass_overlap_bars"] > 0, cut.metrics["bass_overlap_bars"]) == (True, 0)
 
 
+@pytest.mark.requirement("AUTODJ-16691")
 def test_simulate_starts_each_channel_where_it_is_given() -> None:
+    """[if] simulate replays a gated plan [then] its capped low sum stays at 0.97, [else stop]."""
     from apps.autodj.styles import knob_amp
 
-    rows = simulate(parse_plan(_plan()), channels=(ChannelStart(fader=0.4, low=0.1), ChannelStart(trim=0.3)))
-    # Deck 1's fader and low are untouched until the hit at bar 7; deck 2's trim never moves. The body fade's targets
+    plan = parse_plan(_plan())
+    rows = simulate(plan, channels=(ChannelStart(fader=0.4, low=0.1), ChannelStart(trim=0.3)))
+    # Deck 1's fader and low are untouched until the derived hit; deck 2's trim never moves. The body fade's targets
     # are capped at 0.4 (AGENT-35: never louder than the DJ left it).
     assert (rows[0].out_fader, rows[0].out_low, rows[0].in_trim) == (0.4, 0.1, 0.3)
     assert all(r.out_fader <= 0.4 + 1e-9 for r in rows)
     # Control: from a full fader the outgoing deck stays full until the hit (no pre-dip, D11) and the plan must
-    # keep the low band at one deck after it (r5: correlated kicks sum in amplitude; 0.05 is the -26 dB knob floor).
-    full = simulate(parse_plan(_plan()))
+    # Keep the low band at the advertised ceiling after the swap hit; the -26 dB KILL floor is budgeted explicitly.
+    full = simulate(plan)
+    hit = min(
+        event.at_bar
+        for event in plan.events
+        if event.deck == plan.in_.deck and event.name == "eq_low" and event.kind == "set" and event.at_bar > 0
+    )
     assert rows[0].out_trim == LOAD_TRIM
-    assert all(r.out_fader == 1.0 for r in full if r.bar < 7), "if the outgoing moves before the hit then D11 broke"
+    assert all(r.out_fader == 1.0 for r in full if r.bar + 0.5 < hit), "if the outgoing moves before the hit then D11 broke"
     assert all(
-        r.out_fader * knob_amp(r.out_low) + r.in_fader * knob_amp(r.in_low) <= 1.0 + 0.05 for r in full if r.bar >= 8
+        r.out_fader * knob_amp(r.out_low) + r.in_fader * knob_amp(r.in_low) <= LOW_BAND_TARGET + 1e-6
+        for r in full
+        if r.bar + 0.5 >= hit
     ), "if the two lows sum above one full deck after the hit then the level law broke"
+    exact = state_at(plan, hit, bar=math.floor(hit))
+    assert exact.out_fader * knob_amp(exact.out_low) + exact.in_fader * knob_amp(exact.in_low) <= LOW_BAND_TARGET + 1e-6
 
 
 def _live_tempo(out_bpm: float, range_pct: float | None) -> dict[str, Any]:
@@ -2192,10 +2470,10 @@ def test_the_trim_matches_the_incoming_track_to_the_outgoing_lufs() -> None:
     assert match_trim_db(out_p, in_p) == (-6.0, "match -3.0 to -9.0 LUFS: -6.0 dB; true peak unknown")
     assert trim_knob(-6.0) == pytest.approx(10 ** (-6 / 20) / 2, abs=1e-6)
     proposals = propose_transition(out_p, in_p, out_deck=1, in_deck=2, intent="smooth")["proposals"]
-    # Offline, the outgoing deck is assumed loaded at -6 dB, so the incoming matches that effective level.
-    assert proposals and all(row["plan"]["in"]["trim_db"] == -12.0 for row in proposals)
+    # Offline, the outgoing deck is assumed at unity (ADR-0135 round 22), so the incoming matches raw outgoing LUFS.
+    assert proposals and all(row["plan"]["in"]["trim_db"] == -6.0 for row in proposals)
     order = compile_plan(parse_plan(proposals[0]["plan"]), in_p, plan_id="p", live=None)["plan"]
-    assert {"type": "trim", "deck": 2, "value": trim_knob(-12.0)} in order["prepare"]
+    assert {"type": "trim", "deck": 2, "value": trim_knob(-6.0)} in order["prepare"]
     # A quiet incoming track past the knob's top is capped, and the reason says so.
     capped, why = match_trim_db(_loud("trk-out", -6.0), _loud("trk-in", -20.0))
     assert capped == 6.02 and "capped" in why
@@ -2291,10 +2569,11 @@ def test_the_spotify_set_is_parameter_points_and_stems_stay_unavailable() -> Non
         "Melt",
     }
     assert docs["wave"]["params"]["filter"] == "lp_both" and docs["melt"]["params"]["filter"] == "hp_both"
-    assert docs["stem_swap"]["available"] is False and "stems" in docs["stem_swap"]["unavailable_reason"]
-    assert docs["stem_swap"]["params"]["stems"] == "vocals_swap"
+    # stem_swap builds its vocal_handoff variant (#15599); the stem variants not built yet stay refused.
+    assert docs["drum_hold"]["available"] is False and "stem" in docs["drum_hold"]["unavailable_reason"]
+    assert docs["drum_hold"]["params"]["stems"] == "drum_hold"
     with pytest.raises(ValueError, match="not available"):
-        style("stem_swap").build(16, 1, 2)
+        style("drum_hold").build(16, 1, 2)
 
 
 def _gated_crossfade_events(bars: int, fade_shape: str) -> list[dict[str, Any]]:
@@ -2496,8 +2775,8 @@ def test_a_non_text_trim_reason_is_refused_not_dropped() -> None:
 
 
 def test_propose_offers_the_new_parameter_points_as_candidates() -> None:
-    # Missing bass analysis leaves the full intro available to each parameter style.
-    incoming = replace(IN, bar_bass=None)
+    # Synthetic sustained bass leaves the full intro available to each parameter style.
+    incoming = replace(IN, bar_bass=(1.0,) * IN.bars)
     styles = {
         row["style"]
         for row in propose_transition(OUT, incoming, out_deck=1, in_deck=2, intent="smooth", top=200)["proposals"]
@@ -2612,7 +2891,7 @@ def test_the_trim_matches_the_outgoing_deck_as_it_plays_including_its_trim() -> 
     from apps.autodj.profile import match_trim_db, trim_knob
 
     b, c = _loud("trk-out", -3.0), _loud("trk-in", -3.0)
-    c = replace(c, bar_bass=None)  # Loudness is independent of bass-entry relocation.
+    c = replace(c, bar_bass=(1.0,) * c.bars)  # Loudness is independent of bass-entry relocation.
     assert match_trim_db(b, c)[0] == 0.0
     assert match_trim_db(b, c, -6.0)[0] == pytest.approx(-6.0)
     live = _live()
@@ -2655,7 +2934,7 @@ def _mirror_with_auto_gain() -> dict[str, Any]:
 
 def test_live_propose_matches_loudness_with_auto_gain_on_the_mirror() -> None:
     out_p, in_p = _loud("trk-out", -6.0), _loud("trk-in", -12.0)
-    in_p = replace(in_p, bar_bass=None)  # Keep the loudness case on a blend-eligible intro.
+    in_p = replace(in_p, bar_bass=(1.0,) * in_p.bars)  # Keep the loudness case on a blend-eligible intro.
     rows = propose_transition(out_p, in_p, out_deck=1, in_deck=2, intent="smooth", live=_mirror_with_auto_gain())[
         "proposals"
     ]
@@ -2950,9 +3229,9 @@ def test_default_outgoing_trim_is_used_offline_or_without_a_mixer() -> None:
     from apps.autodj.propose import _outgoing_trim_db
 
     db, reason = _outgoing_trim_db(None, 1)
-    assert db == -6.0 and "offline" in (reason or "")
+    assert db == 0.0 and "offline" in (reason or "")
     assert "no mixer" in (_outgoing_trim_db({"decks": {}}, 1)[1] or "")
-    assert _outgoing_trim_db({"decks": {}}, 1)[0] == -6.0
+    assert _outgoing_trim_db({"decks": {}}, 1)[0] == 0.0
     db, reason = _outgoing_trim_db({"mixer": {"channels": {"1": {"trim": trim_knob(-6.0)}}}}, 1)
     assert db == pytest.approx(-6.0, abs=0.01) and reason is None  # control: a real trim is read as is
 
@@ -3321,6 +3600,47 @@ def test_validation_refuses_an_incoming_deck_with_an_engaged_loop() -> None:
     assert not any("deck 2" in error and "engaged loop" in error for error in released_errors)
 
 
+_INCOMING_LOOP_REFUSAL = (
+    "deck 2 has an engaged loop; release it so the plan can play its window"
+)
+
+
+@pytest.mark.requirement("AGENT-29")
+def test_propose_refuses_when_the_incoming_deck_has_an_engaged_loop() -> None:
+    """[if] the incoming deck has an engaged loop [then] proposal creation returns the documented refusal, [else stop]."""
+    looped = _live(position={"ms": OUT.time_of_bar(60) * 1000})
+    looped["decks"]["2"]["loop_engaged"] = True
+    rejected = propose_transition(OUT, IN, out_deck=1, in_deck=2, intent="smooth", live=looped, top=3)["rejected"]
+    assert rejected
+    assert any(row["reason"] == _INCOMING_LOOP_REFUSAL for row in rejected)
+
+
+@pytest.mark.requirement("AGENT-29")
+def test_propose_leaves_no_plan_when_the_incoming_deck_has_an_engaged_loop() -> None:
+    """[if] the incoming deck has an engaged loop [then] no transition plan payload is returned beside the refusal, [else stop]."""
+    looped = _live(position={"ms": OUT.time_of_bar(60) * 1000})
+    looped["decks"]["2"]["loop_engaged"] = True
+    result = propose_transition(OUT, IN, out_deck=1, in_deck=2, intent="smooth", live=looped, top=3)
+    assert result["proposals"] == []
+    assert all("plan" not in row for row in result["rejected"])
+
+
+@pytest.mark.requirement("AGENT-29")
+def test_propose_offers_plans_when_the_incoming_deck_has_no_loop() -> None:
+    """[if] the incoming deck has no loop [then] normal proposal behavior remains covered, [else stop]."""
+    result = propose_transition(
+        OUT,
+        IN,
+        out_deck=1,
+        in_deck=2,
+        intent="smooth",
+        live=_live(position={"ms": OUT.time_of_bar(60) * 1000}),
+        top=3,
+    )
+    assert result["proposals"]
+    assert all(row["validation"]["ok"] for row in result["proposals"])
+
+
 @pytest.mark.requirement("AUTODJ-12872")
 def test_a_folded_launch_carries_its_fold_and_master_to_the_page() -> None:
     """[if] Beat Sync folds the incoming tempo [then] the prepared beat_sync names the fold and its master, [else stop]."""
@@ -3507,7 +3827,8 @@ def test_a_plan_without_stem_controls_compiles_byte_identically() -> None:
     # Pin that key exactly, then compare the remaining bytes with the immutable pre-stem-controls golden.
     assert compiled.pop("master_tempo") == {"1": True, "2": True}
     digest = hashlib.sha256(json.dumps(compiled, sort_keys=True).encode()).hexdigest()
-    assert digest == "73abe574aa81f006173094f72ab6e754623ee416dfe9da1f7a4cec9a81ef48d9"
+    # #15036 holds the swap fader at unity; #11577 changes the compiled low-EQ ramps and incoming handover reset.
+    assert digest == "a766cfcc49a3a31687fc585b68d81bc56dbedcaf4964decb19876536afc2b480"
 
 
 _VOCAL_CLASH_FALLBACK_OUT_BAR, _VOCAL_CLASH_FALLBACK_IN_BAR = 113, 33
@@ -3603,3 +3924,103 @@ def test_smooth_returns_cut_fallback_proposal_after_vocal_refusals() -> None:
     assert all("cut fallback" in row["rationale"] for row in cuts)
     assert all("no preferred blend was eligible" in row["rationale"] for row in cuts)
     _assert_measured_vocal_refusal_of_long_blend(result, "bass_swap_blend")
+
+
+# ----- #10154: the cut volume lanes, hp_half_out and the dissolve style -----------------------------------------------
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_volume_lanes_include_the_cut_lanes_with_documented_hits() -> None:
+    """[if] the lane space grows [then] the old lanes keep their order and every lane has a hit default, [else stop]."""
+    from apps.autodj.styles import _LANE_HIT, VOLUME_LANES
+
+    assert VOLUME_LANES[:3] == ("crossfade", "overlap", "fade_in_fade_out")
+    assert VOLUME_LANES[3:] == ("cut_in_fade_out", "fade_in_cut_out", "center_cut")
+    assert set(_LANE_HIT) == set(VOLUME_LANES)
+    assert (_LANE_HIT["cut_in_fade_out"], _LANE_HIT["fade_in_cut_out"], _LANE_HIT["center_cut"]) == (0.0, 1.0, 0.5)
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_hp_half_out_closes_to_the_midpoint_never_fully() -> None:
+    """[if] a blend carries hp_half_out [then] the outgoing highpass ends at the flat/sweep midpoint, [else stop]."""
+    from apps.autodj.styles import FILTER_MOVES, HIGHPASS_HALF, HIGHPASS_SWEEP
+
+    assert "hp_half_out" in FILTER_MOVES
+    assert HIGHPASS_HALF == pytest.approx(FLAT + (HIGHPASS_SWEEP - FLAT) / 2) == pytest.approx(0.675)
+    events = parametric_builder(StyleParams(volume="crossfade", filter="hp_half_out"))(16, 1, 2)
+    out_filters = [
+        value
+        for event in events
+        if event["deck"] == 1 and event["at_bar"] < 16
+        for kind in ("set", "ramp")
+        for control, value in event.get(kind, {}).items()
+        if control == "filter"
+    ]
+    assert out_filters and out_filters[-1] == HIGHPASS_HALF
+    assert max(out_filters) <= HIGHPASS_HALF
+    assert not any(e["deck"] == 2 and "filter" in e.get("ramp", {}) for e in events), "no incoming filter move"
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_style_params_rejects_fade_in_cut_out_without_end_swap() -> None:
+    """[if] fade_in_cut_out is asked for without the end swap [then] it is refused, [else stop]."""
+    with pytest.raises(ValueError, match="swap_position must be 'end'"):
+        StyleParams(volume="fade_in_cut_out")
+    StyleParams(volume="fade_in_cut_out", swap_position="end")
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_style_params_rejects_center_cut_with_a_filter() -> None:
+    """[if] center_cut is asked for with a filter [then] it is refused (no body to filter), [else stop]."""
+    with pytest.raises(ValueError, match="no body to filter"):
+        StyleParams(volume="center_cut", filter="hp_out")
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_dissolve_is_the_spotify_dissolve_point() -> None:
+    """[if] the catalog is read [then] dissolve is the Spotify Dissolve/Surge point, offered without a lull, [else stop]."""
+    dissolve = STYLES["dissolve"]
+    assert dissolve.params is not None
+    doc = dissolve.params.doc()
+    assert (doc["volume"], doc["swap_position"], doc["filter"]) == ("fade_in_cut_out", "end", "hp_half_out")
+    assert dissolve.spotify == "Dissolve" and "Surge" in dissolve.summary
+    assert (dissolve.min_bars, dissolve.max_bars, dissolve.default_bars) == (8, 32, 16)
+    assert dissolve.needs_lull is False and STYLES["lull_then_drop"].needs_lull is True
+    assert "dissolve" in {row["name"] for row in list_styles()}
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_cut_lanes_cut_the_outgoing_with_step_sets() -> None:
+    """[if] a cut lane runs [then] its cut is a step set on its bar, never a ramp, [else stop]."""
+
+    def lane(events: list[dict[str, Any]], deck: int, control: str) -> list[dict[str, Any]]:
+        return [
+            e for e in events if e["deck"] == deck and (control in e.get("set", {}) or control in e.get("ramp", {}))
+        ]
+
+    center = STYLES["center_cut"].build(16, 1, 2)
+    out_fader = lane(center, 1, "fader")
+    assert not any("ramp" in e for e in out_fader), "center_cut ramps the outgoing fader"
+    assert out_fader[0] == {"at_bar": 8.0, "deck": 1, "set": {"fader": KILL}}
+    assert {"at_bar": 8.0, "deck": 2, "set": {"fader": 1.0}} in center
+
+    dissolve = STYLES["dissolve"].build(16, 1, 2)
+    assert not [e for e in lane(dissolve, 1, "fader") if e["at_bar"] < 16], "dissolve moves the outgoing fader early"
+    assert {"at_bar": 16, "deck": 1, "do": "stop"} in dissolve
+
+    cut_in = STYLES["cut_in_fade_out"].build(16, 1, 2)
+    in_fader = lane(cut_in, 2, "fader")
+    hit = in_fader[1]["at_bar"]
+    assert in_fader[0] == {"at_bar": 0, "deck": 2, "set": {"fader": KILL}}
+    assert in_fader[1] == {"at_bar": hit, "deck": 2, "set": {"fader": 1.0}} and hit == 2.0
+    assert not any("ramp" in e and e["at_bar"] < hit for e in in_fader), "cut_in_fade_out ramps the incoming in"
+
+
+@pytest.mark.requirement("TRANSAI-16875")
+def test_list_styles_reports_new_lanes_and_dissolve() -> None:
+    """[if] list_transition_styles is read [then] it names the new styles with their lanes, [else stop]."""
+    rows = {row["name"]: row for row in list_styles()}
+    assert rows["dissolve"]["params"]["volume"] == "fade_in_cut_out"
+    assert rows["dissolve"]["params"]["filter"] == "hp_half_out"
+    assert rows["cut_in_fade_out"]["params"]["volume"] == "cut_in_fade_out"
+    assert rows["center_cut"]["params"]["volume"] == "center_cut"

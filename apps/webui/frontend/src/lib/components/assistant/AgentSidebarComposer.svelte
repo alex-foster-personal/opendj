@@ -7,6 +7,8 @@
 	import { TIER_CHOICES } from './agent-sidebar-view-constants';
 	import type { ContextChip, TierChoice } from './AgentSidebarView.svelte';
 
+	const noteId = $props.id();
+
 	interface Props {
 		draft?: string;
 		contexts?: ContextChip[];
@@ -83,8 +85,9 @@
 			: availability === 'keyless'
 				? 'Instant command, e.g. "play deck 1"'
 				: 'Ask, or tell it what to do...'}
+		aria-describedby={composerNote ? noteId : undefined}
 		aria-label="Message the assistant"></textarea>
-	{#if composerNote}<p class="composer-note" role="status">{composerNote}</p>{/if}
+	{#if composerNote}<p id={noteId} class="composer-note" role="status">{composerNote}</p>{/if}
 	<div class="composer-row">
 		<select
 			class="tier-picker"
@@ -108,6 +111,7 @@
 		{:else}
 			<button
 				type="submit"
+				aria-describedby={composerNote ? noteId : undefined}
 				class="send primary"
 				title={outcome === 'refuse'
 					? (instantCheckNote ?? KEYLESS_SEND_TITLE)

@@ -11,6 +11,7 @@
  * - if reduced motion is set and the armed tab still pulses then the motion preference is ignored
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { before, test } from 'node:test';
 
 import { loadSvelteSsrModule } from './load-svelte-ssr.mjs';
@@ -147,8 +148,16 @@ test('the state looks paint from the mock tokens', async () => {
 		/prefers-reduced-motion: ?reduce\)\s*\{[^}]*\.wslot\.armed[^{]*\{[^}]*animation: ?none/
 	);
 	assert.match(css, /box-shadow: ?0 0 0 4px var\(--es-armed-glow\)/);
-	assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) ?? [], []);
-	assert.deepEqual(css.match(/var\(--rb-[\w-]+\)/g) ?? [], []);
+	// The edit page's channel strip reuses the main mixer's Knob (with its running dot) and level meter (EDGESAMP-16448);
+	// their own colours and --rb- tokens are theirs, everything else paints from the mock tokens.
+	const mixer = ['Knob.svelte', 'ChannelLevelMeter.svelte', 'AnimRunningDot.svelte']
+		.map((f) =>
+			readFileSync(new URL(`../../src/lib/components/rb/mixer/${f}`, import.meta.url), 'utf8')
+		)
+		.join('\n');
+	const own = (re) => (css.match(re) ?? []).filter((x) => !mixer.includes(x));
+	assert.deepEqual(own(/#[0-9a-f]{3,8}\b|rgba?\(/gi), []);
+	assert.deepEqual(own(/var\(--rb-[\w-]+\)/g), []);
 });
 
 test('a non-match or a tab beside the edited one settles to the awake strip', () => {

@@ -1,4 +1,4 @@
-# Architecture: music-dj-tools
+# Architecture: Open DJ
 
 *Rewritten Sat 15 Aug 2026. Supersedes the Fri 17 Apr 2026 revision, which described a
 different product.*
@@ -19,7 +19,7 @@ way to extend them. This project attacks that. Concretely it aims at:
 | **Community modding** | Easy to fork and extend, which follows from open formats plus an automation surface. |
 | **No lock-in** | Local-first. The library outlives any one vendor. |
 | **Cross-platform library** | The library is the asset; it should move between tools freely. |
-| **Honest library view** | Missing file paths are surfaced so they can be repaired. |
+| **Honest library view** | 74 percent of this library's file paths are dead on disk. rekordbox hides that. This surfaces it so it can be repaired. |
 
 The current build target is `/performance`: a pixel-faithful, local-only clone of the
 rekordbox 7 Performance-mode screen (4-deck layout). **Parity is the strategy, not the
@@ -44,14 +44,14 @@ idea applied at each layer:
 
 | Rule in situ | Layer |
 |:-----------------------------------------------------|:-------------------|
-| Show the actual library counts, never screenshot counts | library listing |
-| Missing file paths surfaced as missing-file rows, never masked | library listing |
+| "Show OUR counts, never fake theirs" (9609 tracks, not the screenshot's 9862) | library listing |
+| 74 percent dead file paths surfaced as missing-file rows, never masked | library listing |
 | "no invented grid points"; every beat drawn comes from a real PQTZ row | waveform |
 | "empty deck = flat dark row, never invented" | deck strip |
-| Absent PVDI vocal data renders as an honest `not_analyzed` state | vocal bars |
+| PVDI vocal data absent on 61 percent of tracks renders as an honest `not_analyzed` state | vocal bars |
 | `layoutOfBuffers()` throws on an unrecognised stem set; there is no default layout | audio engine |
 | Manifests that do not declare `layout` are rejected at the API edge | stems API |
-| Six-rail safety on every destructive write (see below) | vendor writers |
+| Seven-rail safety harness on every live vendor write (see below) | vendor writers |
 | Fail fast, no hidden defaults, no fallbacks that mask failure | everywhere |
 
 If a change would make the UI show something the data does not support, it is wrong,
@@ -65,8 +65,9 @@ system is the main way to get confused.
 
 **April 2026 (v1.0), the library-truth layer.** A bi-directional sync, enrichment and
 authoring toolchain: ingest from Rekordbox/djay/Serato/Traktor into a shared state DB,
-analyse, dedup, reconcile broken links, smart playlists, set recording, Spotify import,
-voice, a Tauri launcher. CLI-first. `README.md` still describes this product and is stale.
+analyze, dedup, reconcile broken links, smart playlists, set recording, Spotify import,
+voice, a Tauri launcher. CLI-first. [`docs/developer-guide.md`](developer-guide.md) describes
+both products and how the rig harvests this one.
 
 **July 2026 onward, the performance rig.** The `/performance` 4-deck UI, Web Audio engine,
 stem separation, vocal analysis, MIDI controllers. This is the current build.
@@ -93,12 +94,12 @@ toward the rig.
 parity board. Deleting them would destroy deliberate substrate. The honest open question is
 which of them the rig actually needs, and that is a product call, not a code observation.
 
-## The spine: `data/state/state.db`
+## The spine: `(private path)`
 
 Re-verified Sat 15 Aug 2026 and unchanged since April. Owned by `apps/shared/state/`:
 `schema.py` (DDL + idempotent `apply_migrations`), `db.py` (WAL, `busy_timeout=5000`,
 `foreign_keys=ON`), `ids.py` (three-tier `stable_id`: ISRC -> chromaprint ->
-path+size+duration), `writer.py` (`StateWriter`, the only sanctioned mutation surface),
+path+size+duration), `writer.py` (`StateWriter`, the normal mutation surface),
 `events.py` (in-process bus with a durable tail in `events`), `ingest/` (one adapter per
 vendor).
 
@@ -108,33 +109,64 @@ Four rules hold the spine together:
    and rebuilt from vendor DBs for everything else. This is what makes aggressive tooling
    safe on the rest of the schema.
 
-   **Decided (LIBM-D4, ADR-0022, Sun 14 Sep 2026): the rule is amended, not restored.**
+   **Decided (LIBM-D4, ADR-0022, Mon 14 Sep 2026): the rule is amended, not restored.**
    `track_fields` rows where `field_name in ('notes','tags')`, `pairings`, `smartlists`,
    `play_orders`/`play_order_entries`, webui-created playlists before an explicit writeback,
    and a webui-edited `rating` that has diverged from the vendor's own value are genuinely
    authoritative: no ingest adapter writes them, and re-ingest for `rating` overwrites rather
-    than merges. No ingest adapter writes the other named authoritative tables. Several
-    of the features that populate them have
+   than merges. First verified Sat 15 Aug 2026 in the refactor1 defect log, R1-12 (all named tables then
+   held zero rows, so the risk was latent); several of the features that populate them have
    since shipped (LIBM-83 smartlists CRUD, LIBM-62/66 notes/tags/genre/comments bulk edit),
-    so backup must protect populated authoritative tables as well as empty ones.
-    `apps/sync_hub/hub_backup.py` backs up the hub's merged copy of these tables for
-   any machine that has synced; per-machine local backup for the unenrolled/offline gap: see
-   [state-authoritative-backup.md](ops/state-authoritative-backup.md). Playlists and rating are also writeback-eligible to rekordbox
+   so the exposure is no longer latent-only, though live row counts were not re-measured for
+   this note. Of the backup-only portion of this set (`track_fields` notes/tags,
+   `pairings`, `smartlists`, `play_orders`/`play_order_entries`), only
+   `track_fields` (notes/tags) is in the LWW sync set
+   (`apps/shared/state/sync_tables.py`); `hub_backup.py` backs up that synced portion on
+   the hub for machines that have synced. Webui-created `playlists` and the
+   `tracks`/`track_fields` rows behind `rating` are in `SYNC_TABLES` too but are
+   writeback-eligible (`LIBM-117`), not backup-only. `pairings`, `smartlists` and
+   `play_orders`/`play_order_entries` are outside `SYNC_TABLES` and never reach the hub; they
+   are covered only by per-machine `apps/shared/state_authoritative_backup.py` (see
+   `(private path)`), including for unenrolled or offline machines.
+   Recovery evidence is separate from the backup job: `python -m scripts.state_backup_restore_smoke`
+   runs a throwaway full-file restore drill (verified backup, replace live `state.db`, read via
+   `open_rw`, write via `StateWriter`) so CI proves restore without touching operator libraries.
+   Selective restore of `track_fields_notes_tags` replaces current `notes`/`tags` rows and
+   matching `track_field_history` rows for those field names only; history for other EAV
+   fields is untouched.
+   Playlists and rating are also writeback-eligible to rekordbox
    (`LIBM-117`, gated, off by default) as an alternative to backup-only; the rest of the named
    set has no vendor equivalent to write back to at all. Full rationale: ADR-0022.
 2. **EAV with provenance.** Values live in `track_fields` with source, observed_at and
-   confidence; history in `track_field_history`. New fields need no migration. Provenance is
-   what lets the UI tell the truth about where a number came from.
-3. **Single writer.** Only `StateWriter` may `INSERT`/`UPDATE`. Five exceptions exist and
-   are catalogued in `refactor1.md` R1-07.
-4. **Events are durable.** Every write appends to `events` in the same transaction, so a
-   consumer that misses a live event can rebuild from a cursor.
+   confidence; history in `track_field_history`. New fields need no migration. The current row
+   is last-write-wins; `confidence` is reported provenance, not an arbitration input.
+   Provenance is what lets the UI tell the truth about where a number came from.
+3. **Single writer.** Canonical state mutations go through `StateWriter` except for the
+   closed set of audited direct-SQL surfaces below. Derived and disposable writes remain in
+   the table so the complete five-surface audit has one durable home.
 
-The state schema includes tracks, fields, events and playlist membership tables;
-their row counts and database size depend on the imported library.
+   | Surface | Classification | Transaction, event, sync, and rebuildability semantics |
+   |:-----------------|:-----------------|:----------------------------------------------------------|
+   | `apps/spotify/state_writer.py` (including `state_aux.py` and `state_writer_tracks.py`) | Sanctioned product exception | Owns the atomic multi-table Spotify import. It uses one immediate transaction after the caller's dry-run and backup/reversal preparation. Writes to synchronized tables carry sync stamps and `local_changelog` rows. Spotify-only auxiliary rows and the import as a whole emit no `StateWriter` durable event or in-process bus publication. |
+   | `apps/spotify/rematch.py` | Sanctioned product exception | Atomically promotes pending rows into the Spotify playlist and linked Open DJ playlist. Live mutations use one immediate transaction; the default non-live mode is the dry run. Writes to synchronized tables carry sync stamps and `local_changelog` rows, but the operation emits no `StateWriter` durable event or in-process bus publication. |
+   | `apps/webui/server/search_index.py` | Not a `state.db` exception | Opens `state.db` read-only and writes the rebuildable sibling `state-fts.db`. It mutates no canonical state and needs no state event. |
+   | `apps/launcher/scripts/bootstrap_db.py` | Sanctioned derived-schema writer | May add or rebuild launcher-owned `tracks_fts` and `tracks_frecency` tables in the selected database. These tables are derived and rebuildable; this path is not fixture-only and must not mutate canonical library rows. |
+   | `apps/launcher/scripts/latency_check.py` | Disposable benchmark writer | Creates a synthetic database in a temporary directory and never writes the user's state database. |
 
-`data/master.plain.db` is a **static decrypted copy** of rekordbox's `master.db`, read
-alongside it. Refreshing means re-decrypting and then `rm -rf data/state/anlz-cache/`.
+   A new direct-SQL mutation of canonical state is a defect unless it is routed through
+   `StateWriter` or added to this table with its transaction, event, sync, and rebuildability
+   semantics explained.
+4. **`StateWriter` events are durable.** Each `StateWriter` operation records its state
+   mutation and matching `events` row in the same transaction and publishes a matching
+   in-process event. A consumer that misses the live event can rebuild from a cursor. The
+   two Spotify batch paths rely on `local_changelog` for synchronized-table visibility and
+   are outside event-cursor replay. Rebuildable derived indexes need no events.
+
+Live contents: 22 tables, 61 MB, 4 migrations (last Tue 28 Jul 2026). 9609 tracks, 32506
+`track_fields`, 89903 `events`, 10202 playlist memberships, 159 playlists.
+
+`(private path)` is a **static decrypted copy** of rekordbox's `master.db`, read
+alongside it. Refreshing means re-decrypting and then `rm -rf (private path)/`.
 Rekordbox writes land in `master.db-wal`, so copying `master.db` alone silently misses recent
 rows: copy db + wal + shm together, then `sqlcipher_export`.
 
@@ -210,9 +242,9 @@ AudioWorklet. Worklet timeouts and processor errors are terminal, never degraded
 
 Beat Sync defaults to `BAR`, which PREFERS an exact lock preserving PQTZ beat numbers 1->1
 through 4->4. When only a 0.5x/2x fold fits the deck's pitch range, `BAR` takes the fold and
-warns in orange rather than refusing; a folded lock searches every follower
+warns in orange rather than refusing (pin 9bf12adccb45); a folded lock searches every follower
 beat number, because the fold has given up the bar count. The pitch-range bound is still hard:
-a ratio outside it fails loudly. `BEAT` is an explicit opt-out permitting 0.5x/2x normalisation
+a ratio outside it fails loudly. `BEAT` is an explicit opt-out permitting 0.5x/2x normalization
 without a warning. Fresh decks default Quantize, Beat Sync and Master Tempo on.
 
 ### Stem layouts, and why `layout` is load-bearing
@@ -232,19 +264,19 @@ PEP 723 scripts (`scripts/stem_bundle_worker.py`, `scripts/vocal_region_worker.p
 declare their own deps and run under `uv run`. Verified: no `import torch` or `import demucs`
 anywhere under `apps/`.
 
-On-disk corpora (note the naming problem, `refactor1.md` R1-05):
+On-disk corpora (note the naming problem, issue odj-5814):
 
-| Directory | Loadable state | Layout | Notes |
-|:-----------------------------------|:------------------------------|:------------|:------|
-| `data/state/stems` | Requires a valid manifest matching the actual audio format | demucs4 | Repair incompatible manifests before reuse. |
-| `data/state/stems-roformer-spike` | Requires valid bundles keyed by stable ID | roformer2 | Loose title-keyed sets need stable-id mapping and bundle assembly before the loader can see them. |
-| `data/state/stems-demucs-ab` | Requires a valid `manifest.json` | demucs4 | Inventory alone does not establish loadability. |
+| Directory | Measured Tue 8 Sep 2026 | Loadable state | Layout | Notes |
+|:-----------------------------------|:-----------------------------|:------------------------------|:------------|:------|
+| `(private path)` | 408 bundle dirs at 19:19Z, moving during offload | 0 valid: v1 manifests declare WAV while files are FLAC | demucs4 | Repair manifests to v2 before reuse. |
+| `(private path)` | 968 bundle dirs plus 99 title-keyed loose sets | 955 valid v3 bundles; 13 invalid v1/roformer2 FLAC manifests | roformer2 | Loose sets need stable-id mapping and bundle assembly before the loader can see them. |
+| `(private path)` | 10 bundle dirs | 0 valid: none has `manifest.json` | demucs4 | Inventory-only until manifests are authored and validated. |
 
 The ingest coverage and refresh queue use every configured stem root, not just
 `stems`. A valid lower-precedence bundle remains usable when a higher-precedence
 candidate is invalid; the failed candidate is logged with its root and reason.
 
-`apps/vocals` writes `data/state/vocal-cache/<stable_id>.json`, read by
+`apps/vocals` writes `(private path)/<stable_id>.json` (687 entries), read by
 `rb_vendor.py:vocals_for_content` for the PreviewStrip vocal bars. `from-stems` derives
 those regions from an existing stem bundle on CPU with no demucs invocation. Both `trickle`
 and `from-stems` require an explicit `--dry-run` or `--live`.
@@ -252,7 +284,7 @@ and `from-stems` require an explicit `--dry-run` or `--live`.
 ### `apps/analysis_waveform` (NATIVE-06)
 
 Own waveform analysis for audio the app decodes itself, added Tue 8 Sep 2026 as the first
-lane of `specs/native-analysis-v1.md`. A top-level package rather than another module under
+lane of `(private path)`. A top-level package rather than another module under
 `apps/webui/server/rb_vendor_pkg/`, because the decode is a domain producer that the webui
 CONSUMES: `rb_vendor.py` and `track_rows.py` keep re-export shims, so every pre-existing
 import path still resolves and there is exactly one implementation.
@@ -272,9 +304,17 @@ buffered whole. A track with decodable audio and no rekordbox mapping is served
 `kind: "tri"`; a failure is `not_decoded` with a stated reason and empty bands, never a
 synthesized shape.
 
-The cache under `data/state/local-waveform-cache/` is keyed by a version string built by
+The cache under `(private path)/` is keyed by a version string built by
 walking the `DecodeProfile` fields, so a field added later cannot be forgotten in the key and
 a mono-era entry is rebuilt rather than reinterpreted as tri-band.
+
+Library structure summaries (`GET /api/v1/library/structure`) are a read-only projection of
+the selected data root's cached own-fast sidecars. The webui uses the typed
+`apps.analysis_structure` contract and delivery service; it does not import the producer or
+start analysis. Missing or unusable sidecars return `null` per id, while usable sections keep
+their zero-based measured bars and expose a nullable bar count to the first real drop. The
+route never decodes audio, reads a library database, writes or quarantines cache files, or
+claims that cached analysis still matches current audio.
 
 Direction of dependency, which is why the scorer lives here and its fixture BUILDER does not:
 this package imports no webui - the arch gate's cycle list is `smartlists`, `stems` and
@@ -288,7 +328,7 @@ through `apps.webui.server.rb_vendor_pkg.anlz`, which would close an
 
 `create_app()` in `apps/webui/server/app.py`; `python -m apps.webui.server` serves
 `127.0.0.1:8585`. Off-loopback binding warns and sets `X-Bind-Warning`. Backend selection is
-automatic: `SqliteBackend` over `data/state/state.db` when present, else `InMemoryBackend`.
+automatic: `SqliteBackend` over `(private path)` when present, else `InMemoryBackend`.
 
 31 route modules, 77 served paths under `/api/v1`:
 
@@ -302,14 +342,16 @@ automatic: `SqliteBackend` over `data/state/state.db` when present, else `InMemo
 | Ops / meta | `health`, `settings`, `ui_prefs`, `bench`, `spotify`, `voice_probe` |
 
 `rb_vendor.py` is the rekordbox asset path: `stable_id -> track_vendor_ids ->
-data/master.plain.db` (`djmdContent`, `djmdCue`), then ANLZ parsed from disk. Three disk
-caches under `data/state/`: `anlz-cache/` (schema-versioned, self-heals on bump),
+(private path)` (`djmdContent`, `djmdCue`), then ANLZ parsed from disk. Three disk
+caches under `(private path)/`: `anlz-cache/` (schema-versioned, self-heals on bump),
 `beatgrid-issue-cache`, and the vocal cache, each behind a per-path lock.
 
 **No authentication.** The security model is loopback binding plus a CORS allowlist of known
-dev ports. Errors centralise in `errors.py`: `NotFoundError` 404, `ConflictError` 409 with an
-`ETag` for optimistic concurrency, `BackendError` 422. No background workers or websockets;
-every request is synchronous.
+dev ports. Errors centralise in `errors.py`: shared exception handlers answer with
+`application/problem+json` bodies (RFC 9457 `type`, `title`, `status`, `detail`) plus legacy
+`error`, `message`, and `details` members. `NotFoundError` is 404, `ConflictError` is 409 with
+an `ETag` for optimistic concurrency, `BackendError` is 422. No background workers or
+websockets; every request is synchronous.
 
 ### ANLZ facts that cost real time to rediscover
 
@@ -319,23 +361,18 @@ every request is synchronous.
 - **Cues come from `djmdCue`, not ANLZ PCOB/PCO2**, which are empty in rekordbox 6 and 7.
 - pyrekordbox's PWV6 `tag.get()` raises `KeyError: 0`; `rb_vendor.py` walks raw PMAI
   sections instead.
-- Preview fallback chain is PWV6 -> PWV4 -> PWAV -> null. Normalise by per-track
+- Preview fallback chain is PWV6 -> PWV4 -> PWAV -> null. Normalize by per-track
   `preview_max`, never `/127` (values top out near 87).
-- PVDI vocal intensity is written by rekordbox 7+ analysis. Presence tracks
-  **analyzer version, not vocal content**. Probe the file,
+- PVDI vocal intensity is present on only 39 percent of files because rekordbox 7+ writes it
+  on analysis only. Presence tracks **analyzer version, not vocal content**. Probe the file,
   never a DB flag.
 
-## The six-rail safety pattern
+## The seven-rail safety harness
 
-Every destructive write path goes through six rails. Reference: `apps/sync/safety.py`.
-
-1. **Typed confirmation.** Operator types a non-trivial string.
-2. **Running-app check.** `pgrep` for Rekordbox / djay / Serato / Traktor. A missing or
-   erroring `pgrep` is a hard error, not a skip. Override is `--force-no-pgrep`.
-3. **Timestamped backup** of the target. Rail 6 reads from it.
-4. **Dry-run default.** Live writes need both `--live` and `--i-understand-the-risks`.
-5. **Atomic write** (temp file + `os.rename`). Never truncate in place.
-6. **Post-write readback + reversal script.**
+Every live write to a vendor library DB goes through the seven-rail harness in
+`apps/sync/safety.py` (`LiveWriteSession`), plus a backstop rail 0 for one-way import mode. The
+full rail list, the conventions around it live in one place:
+[developer guide, Safety](developer-guide.md#safety-the-seven-rail-harness).
 
 Imported by `apps/sync/{playlist_apply,apply_analysis,apply_ratings,apply_cues}.py` and
 `apps/smartlists/{writers,djay_writer}.py`. `apps/reconcile` and `apps/spotify` carry
@@ -354,25 +391,41 @@ first; MIDI re-lands after the core surface is solid. `PARITY-TODO.md` should be
 
 ## Known defects
 
-Nine verified issues, with evidence and proposed fixes, live in
-[`refactor1.md`](../refactor1.md). The two most likely to waste your time:
+The defect log that used to live in `refactor1.md` was re-verified on Wed 7 Oct 2026 and
+its still-open items became issues in the project tracker (`odj-N` is issue N), each with
+evidence and a proposed fix:
 
-- **R1-09**: a daemon from the `wt-ddj400` worktree may be holding `:8585` and serving an
-  empty library. The rig looks broken and is not. Check `lsof -ti :8585` before debugging.
-- **R1-02**: `GET /api/v1/usb/volumes` is a 404 that the frontend calls in two places.
+- odj-5814: the production RoFormer stem corpus lives under a directory named `-spike`.
+- odj-5815: the single-writer exceptions, including the Spotify writers.
+- odj-5816: `apps/reconcile/apply.py` does not call the library integrity gate.
+- odj-5817: the open-dj spec example says `schema_version` 0.1; the schema enforces 0.2.
+- odj-5818: the open-dj roadmap claims a Rekordbox read/write adapter that does not exist.
+- odj-5819: pairings, smartlists, play orders and tag provenance write without events.
+
+The size of `audio-engine.svelte.ts` is tracked in odj-1667 and odj-5522.
 
 ## Related documents
 
-- [`docs/moc/README.md`](moc/README.md) - per-area maps of content: what an area is, read
+- `(private path)` - per-area maps of content: what an area is, read
   order, known traps, a 60-second health check. Go here once you know which area your task
   touches; this document stays the repo-wide overview.
-- [`PARITY-TODO.md`](../PARITY-TODO.md) - the live board, authority on shipped vs pending
-- [`.planning/rekordbox-parity/`](../.planning/rekordbox-parity/) - ground-truth spec and recon
-- [`refactor1.md`](../refactor1.md) - open defects
-- `.planning/REBUILD-FROM-JUL24.md` - the re-land plan. **Not on this branch**: it lives on
+- `PARITY-TODO.md` - the live board, authority on shipped vs pending
+- `(private path)/` - ground-truth spec and recon
+- `(private path)` - the re-land plan. **Not on this branch**: it lives on
   `af--rebuild-from-jul24` only, because the rewind it describes has not been decided. Read it
   with `git show af--rebuild-from-jul24:.planning/REBUILD-FROM-JUL24.md`, or in the
   `music-dj-tools-wt-rebuild` worktree.
-- [`.planning/FANOUT-CONVENTIONS.md`](../.planning/FANOUT-CONVENTIONS.md) - parallel work rules
+- `(private path)` - parallel work rules
 - [`apps/vocals/CLAUDE.md`](../apps/vocals/CLAUDE.md) - vocal-cache contract
-- [`README.md`](../README.md) - **stale**, describes the April product
+- [`docs/developer-guide.md`](developer-guide.md) - development setup, CLI entry points, the
+  seven-rail safety harness and the repository map. [`README.md`](../README.md) is the short
+  public front door (download, alpha status)
+- [`docs/architecture/c4/README.md`](architecture/c4/README.md) - how to read the C4 diagram set, its conventions and how to keep it current
+- [`docs/architecture/c4/c4-1-system-context.md`](architecture/c4/c4-1-system-context.md) - C4 level 1: users and external systems
+- [`docs/architecture/c4/c4-2-containers.md`](architecture/c4/c4-2-containers.md) - C4 level 2: processes, data stores and the protocols between them, and which desktop shell is current
+- [`docs/architecture/c4/c4-3-components-webui-rig.md`](architecture/c4/c4-3-components-webui-rig.md) - C4 level 3: the performance rig inside the frontend
+- [`docs/architecture/c4/c4-3-components-audio-engine.md`](architecture/c4/c4-3-components-audio-engine.md) - C4 level 3: the Rust audio engine process and its supervisor
+- [`docs/architecture/c4/c4-3-components-daemon.md`](architecture/c4/c4-3-components-daemon.md) - C4 level 3: the FastAPI engine daemon
+- [`docs/architecture/c4/flow-deck-load-to-audio.md`](architecture/c4/flow-deck-load-to-audio.md) - sequences: deck load to audible output, and the library read path
+- [`docs/architecture/c4/deployment.md`](architecture/c4/deployment.md) - the packaged macOS app versus the dev loop, and where CI runs the product
+- [`docs/prd/README.md`](prd/README.md) - the product requirement documents (PRDs): what each product area must do and why, with status per area

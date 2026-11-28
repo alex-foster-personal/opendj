@@ -4,12 +4,12 @@ Usage:
   uv run --no-sync python -m scripts.preview_pins_ledger
   uv run --no-sync python -m scripts.preview_pins_ledger --feedback-dir <data-dir>/feedback
 
-The ledger is ``(private path)``. With no
+The ledger is ``private-path-redacted``. With no
 ``--feedback-dir`` the pin set comes from the committed snapshots it names; with
 one, the Preview-build pins in that live store must also be in the ledger (read
 only, never written). Exit 0 prints the pin count; exit 1 prints every problem.
 
-Requirements (acceptance tests in (private path)):
+Requirements (acceptance tests in private-path-redacted):
   ✔︎ ✅ 🎯 Ledger and snapshots agree both ways on the Preview pin set.
     [if] a snapshot pin is missing from the ledger [then ⛔️]
     [if] the ledger names a pin no snapshot holds [then ⛔️]

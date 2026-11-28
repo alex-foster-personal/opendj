@@ -79,8 +79,10 @@ test.describe('LIBWS Crate Desk library page', () => {
 		await expect(page.getByTestId('library-preview-title')).toHaveText(track.title ?? '(untitled)');
 		await expect(page.getByTestId('library-selection-count')).toHaveText('1 selected');
 
-		await page.getByRole('link', { name: 'Open full track page' }).click();
-		await expect(page).toHaveURL(new RegExp(`/track/${stableId}`));
+		// TRACKDRAWER-16488: the full record opens over the desk; the URL stays on the library.
+		await page.getByRole('link', { name: 'Open full track details' }).click();
+		await expect(page.getByTestId('track-detail-drawer')).toBeVisible({ timeout: 30_000 });
+		await expect(page).toHaveURL((url) => url.pathname === '/');
 	});
 
 	test('a multi-selection shows a summary, not one track', async ({ page }) => {
@@ -161,11 +163,11 @@ test.describe('LIBWS Crate Desk library page', () => {
 		await expectGigDecks(page, [null, stableId, null, null]);
 	});
 
-	// Both ways out of Library to Gig: the mode picker, and the PAGES menu's
+	// Both ways out of Library to Gig: the mode picker, and the More pages menu's
 	// Performance link (Codex P1s on PR #6189).
 	const LIBRARY_EXITS = [
 		{ via: 'the mode picker', menu: 'details.mode-picker', link: 'a.mode-card[href="/performance"]' },
-		{ via: 'the PAGES menu', menu: 'details.pages-menu', link: 'nav.pages-list a[href="/performance"]' }
+		{ via: 'the More pages menu', menu: 'details.pages-menu', link: 'nav.pages-list a[href="/performance"]' }
 	];
 	for (const exit of LIBRARY_EXITS) {
 		test(`leaving a directly opened Library for Gig through ${exit.via} does not replay the old session`, async ({ page }) => {

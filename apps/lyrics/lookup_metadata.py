@@ -13,6 +13,8 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Sequence
 
+from apps.shared.state.user_values import effective_identity_sql
+
 METADATA_PROBLEMS: tuple[str, ...] = (
     "has no title",
     "has no artist",
@@ -47,7 +49,8 @@ def ids_without_lookup_metadata(connection: sqlite3.Connection, stable_ids: Sequ
         return set()
     wanted = set(stable_ids)
     rows = connection.execute(
-        "SELECT stable_id, title, artists_json, duration_ms FROM tracks WHERE deleted_at IS NULL"
+        f"SELECT stable_id, {effective_identity_sql('title')}, {effective_identity_sql('artist')}, duration_ms "
+        "FROM tracks WHERE deleted_at IS NULL"
     ).fetchall()
     return {
         sid

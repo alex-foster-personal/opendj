@@ -28,7 +28,7 @@ harness could explain, at each depth, and whether it found what was planted:
   PCI = mean over resources of sum(w * coverage) x control recovery factor
 
 An unmeasured cell is UNKNOWN, scores 0 and is listed - never a silent pass
-((private path)). There is no industry standard for this
+(private-path-redacted). There is no industry standard for this
 number; it follows the closest practice (V8 profiles' (program)/(idle) split,
 "symbolized on-CPU samples / all on-CPU samples") and extends it per depth.
 

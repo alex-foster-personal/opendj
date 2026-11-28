@@ -45,7 +45,7 @@ from .migrations_v21 import _V21
 from .migrations_v22 import _V22
 from .migrations_v23 import _V23
 from .migrations_v24 import _V24
-from .migrations_v25 import _V25
+from .migrations_v25 import _V25, repair_pair_transitions_if_missing
 from .migrations_v26 import _V26
 from .migrations_v27 import _V27
 from .migrations_v28 import _V28
@@ -53,8 +53,10 @@ from .migrations_v29 import _V29
 from .migrations_v30 import _V30
 from .migrations_v31 import _V31, seed_library_completeness_config
 from .migrations_v32 import _V32
+from .migrations_v33 import _V33
+from .migrations_v34 import _V34
 
-SCHEMA_VERSION: int = 32
+SCHEMA_VERSION: int = 34
 
 
 # Each element is the set of SQL statements that take schema from N to N+1.
@@ -92,6 +94,8 @@ MIGRATIONS: list[list[str]] = [
     _V30,
     _V31,
     _V32,
+    _V33,
+    _V34,
 ]
 
 
@@ -181,7 +185,13 @@ def apply_migrations(conn: sqlite3.Connection) -> int:
     if _current_version(conn) >= 17:
         repair_hub_changelog_stamps(conn)
 
-    return _current_version(conn)
+    version = _current_version(conn)
+    repair_pair_transitions_if_missing(conn, stamped_version=version)
+    if version >= 25 and conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pair_transitions'"
+    ).fetchone() is None:
+        raise RuntimeError("pair_transitions missing after apply_migrations")
+    return version
 
 
 TABLES: tuple[str, ...] = (
@@ -197,7 +207,7 @@ TABLES: tuple[str, ...] = (
     # v6 (auth, Google sign-in) -- landed on main first, took v6
     "users",
     "auth_sessions",
-    # v7 (CLOUDSYNC, (private path)) -- yielded to v7
+    # v7 (CLOUDSYNC, private-path-redacted) -- yielded to v7
     "machines",
     "sync_policies",
     "playlist_pins",
@@ -211,15 +221,15 @@ TABLES: tuple[str, ...] = (
     "unmatched_source_analysis",
     "track_energy_segments",
     "analysis_field_verification",
-    # v9 (MACHINE ENROLLMENT, (private path)) -- hub-authoritative
+    # v9 (MACHINE ENROLLMENT, private-path-redacted) -- hub-authoritative
     # and OUTSIDE the sync set, so neither appears in protocol.SYNC_TABLES
     "machine_owners",
     "enrollment_grants",
-    # v10 (karaoke lyrics verdict, (private path) D13.1)
+    # v10 (karaoke lyrics verdict, private-path-redacted D13.1)
     "lyric_verdict",
     # v11 (per-machine sync credential, ADR 12 amendment) -- hub-local, unsynced
     "machine_credentials",
-    # v12 (FBSYNC-01, (private path))
+    # v12 (FBSYNC-01, private-path-redacted)
     "feedback_pins",
     # v21 (issue #4396) -- machine-local digest gate, never synced
     "sync_write_tokens",
@@ -245,6 +255,8 @@ TABLES: tuple[str, ...] = (
     "label_task",
     "label_response",
     "contribution_ledger",
+    # v33 (#7880). Your own values for track fields; read through track_effective.
+    "track_user_value",
 )
 """Domain tables created by :data:`MIGRATIONS`. ``schema_meta`` is
 intentionally excluded -- it is infrastructure, not domain data. Four of
@@ -255,6 +267,8 @@ VIEWS: tuple[str, ...] = (
     "tracks_available",
     "tracks_unavailable",
     "track_fields_available",
+    # v33 (#7880): user value, then the imported value, per field.
+    "track_effective",
 )
 """Safe-default views created by migration v8. Query these, not ``tracks``,
 whenever an aggregate must not silently count unplayable rows."""
@@ -382,7 +396,7 @@ FOREIGN_AUTHORITY_TABLES: tuple[str, ...] = (
 )
 """Tables this module does NOT create but that legitimately live in the same
 file, written by the other three schema authorities (spec section 1.3 of
-``(private path)``). Declared so the drift tripwire can pass on a
+``private-path-redacted``). Declared so the drift tripwire can pass on a
 fully-provisioned DB while still failing on a genuinely undeclared table.
 D2 folds these into :data:`MIGRATIONS` in a later round; until then this
 tuple is the honest inventory, not an aspiration."""

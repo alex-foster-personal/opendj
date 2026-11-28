@@ -13,6 +13,43 @@ const OVERLAY = readFileSync(
 const BASE = { left: 300, top: 100, width: 400 };
 const VIEW = { width: 1000, height: 800 };
 
+// requirement: SETTINGS-16698
+test('the panel viewport uses the layout size when no visual viewport exists', () => {
+	assert.deepEqual(m.settingsPanelViewport(VIEW, null), VIEW);
+});
+
+// requirement: SETTINGS-16698
+test('the panel viewport intersects layout and visual viewport dimensions independently', () => {
+	assert.deepEqual(
+		m.settingsPanelViewport(
+			{ width: 1000, height: 800 },
+			{ width: 700, height: 900 }
+		),
+		{ width: 700, height: 800 }
+	);
+	assert.deepEqual(
+		m.settingsPanelViewport(
+			{ width: 1000, height: 800 },
+			{ width: 1200, height: 600 }
+		),
+		{ width: 1000, height: 600 }
+	);
+	assert.deepEqual(
+		m.settingsPanelViewport(
+			{ width: 1000, height: 800 },
+			{ width: 700, height: 600 }
+		),
+		{ width: 700, height: 600 }
+	);
+	assert.deepEqual(
+		m.settingsPanelViewport(
+			{ width: 1000, height: 800 },
+			{ width: 1200, height: 900 }
+		),
+		VIEW
+	);
+});
+
 // requirement: MIXGRP-09
 test('a move inside the window lands where it was asked', () => {
 	assert.deepEqual(m.clampPanelOffset({ dx: 50, dy: -40 }, BASE, VIEW), { dx: 50, dy: -40 });
@@ -36,7 +73,10 @@ test('a move past any edge stops with 64 px still on screen, never above the top
 
 // requirement: MIXGRP-09
 test('the header drag and the agent bridge share one placement rule (Sol P1, PR #6829)', () => {
-	assert.match(OVERLAY, /function placePanel\(want: PanelOffset\): PanelOffset \{[\s\S]*?clampPanelOffset\(/);
+	assert.match(
+		OVERLAY,
+		/function placePanel\(want: PanelOffset\): PanelOffset \{[\s\S]*?const viewport = settingsPanelViewport\([\s\S]*?clampPanelOffset\([\s\S]*?viewport\s*\)/
+	);
 	assert.match(OVERLAY, /function onHeadPointerMove[\s\S]*?placePanel\(\{ dx: panelDrag\.dx \+/);
 	assert.match(OVERLAY, /attachSettingsPanel\(\{ offset: \(\) => \(\{ dx: panelDx, dy: panelDy \}\), place: placePanel \}\)/);
 	assert.match(OVERLAY, /if \(panelEl === null\) throw new Error\('settings panel is not open'\)/);
@@ -77,10 +117,66 @@ test('the bridge outlives the panel: closed calls throw the closed-panel error, 
 
 // requirement: MIXGRP-09
 test('the overlay re-places the panel on window resize while open (issues #9321, #13171)', () => {
-	assert.match(OVERLAY, /window\.addEventListener\('resize',\s*onResize\)/);
+	assert.match(OVERLAY, /subscribeSettingsPanelResize\(window, window\.visualViewport, onResize\)/);
 	assert.match(OVERLAY, /placePanel\(\{ dx: panelDx, dy: panelDy \}\)/);
-	assert.match(OVERLAY, /removeEventListener\('resize',\s*onResize\)/);
 	assert.match(OVERLAY, /if \(!settingsOverlay\.open \|\| panelEl === null\) return;/);
+});
+
+// requirement: SETTINGS-16698
+test('the shipped resize subscription cleans up and re-registers across a close and reopen', () => {
+	const makeTarget = () => {
+		const listeners = new Map();
+		return {
+			listeners,
+			addEventListener(type, listener) {
+				listeners.set(type, listener);
+			},
+			removeEventListener(type, listener) {
+				assert.equal(listeners.get(type), listener);
+				listeners.delete(type);
+			}
+		};
+	};
+	const layout = makeTarget();
+	const visual = makeTarget();
+	let resizeCalls = 0;
+	let cleanup = m.subscribeSettingsPanelResize(layout, visual, () => {
+		resizeCalls += 1;
+	});
+	assert.equal(layout.listeners.size, 1, 'open registered the layout listener');
+	assert.equal(visual.listeners.size, 1, 'open registered the visual listener');
+	layout.listeners.get('resize')?.(new Event('resize'));
+	visual.listeners.get('resize')?.(new Event('resize'));
+	assert.equal(resizeCalls, 2);
+	cleanup();
+	assert.equal(layout.listeners.size, 0, 'closing removed the layout listener');
+	assert.equal(visual.listeners.size, 0, 'closing removed the visual listener');
+
+	const reopenedLayout = makeTarget();
+	cleanup = m.subscribeSettingsPanelResize(reopenedLayout, null, () => {
+		resizeCalls += 1;
+	});
+	assert.equal(reopenedLayout.listeners.size, 1, 'reopening registered a fresh layout listener');
+	cleanup();
+	assert.equal(reopenedLayout.listeners.size, 0, 'the reopened listener also cleaned up');
+
+	assert.match(OVERLAY, /const reset = resetSettingsPanelState\(\)/);
+	assert.match(OVERLAY, /panelDx = reset\.offset\.dx/);
+	assert.match(OVERLAY, /panelDrag = reset\.drag/);
+	assert.match(OVERLAY, /headDragging = reset\.dragging/);
+	const reset = m.resetSettingsPanelState();
+	assert.deepEqual(reset, { offset: { dx: 0, dy: 0 }, drag: null, dragging: false });
+});
+
+// requirement: SETTINGS-16698
+test('[if] the visual viewport shrinks [then] the same placement rule keeps 64 px visible, [else stop].', () => {
+	const visual = { width: 700, height: 500 };
+	const viewport = m.settingsPanelViewport(VIEW, visual);
+	const out = m.clampPanelOffset({ dx: 600, dy: 600 }, BASE, viewport);
+	assert.deepEqual(out, { dx: 336, dy: 336 });
+	assert.ok(viewport.width - (BASE.left + out.dx) >= m.PANEL_KEEP_PX);
+	assert.ok(viewport.height - (BASE.top + out.dy) >= m.PANEL_KEEP_PX);
+	assert.deepEqual(m.clampPanelOffset({ dx: 0, dy: -1e9 }, BASE, viewport).dy, -BASE.top);
 });
 
 // requirement: MIXGRP-09

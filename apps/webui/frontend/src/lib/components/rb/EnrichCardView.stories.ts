@@ -6,10 +6,10 @@ import EnrichCardView from './EnrichCardView.svelte';
 
 /**
  * One story per state of the enrich-on-open card (ENRICH-01). The state
- * inventory is (private path); each story here
+ * inventory is private-path-redacted; each story here
  * is the evidence for one of its cells, and
  * `node scripts/capture-ui-contracts.mjs` turns the stories into the images
- * under (private path)/.
+ * under private-path-redacted/.
  *
  * Nothing is a mocked network call: EnrichCardView is pure props, and the
  * args have the exact shape of GET /api/v1/enrich/summary. Counts are those

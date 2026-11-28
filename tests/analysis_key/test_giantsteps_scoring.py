@@ -1,6 +1,6 @@
 """Plumbing coverage for the boundary-F@1bar scorer, on plain numbers.
 
-Per `(private path)`: a mutation test that
+Per `private-path-redacted`: a mutation test that
 injects an offset and checks the boundary moves with it is REGRESSION coverage
 of the scoring plumbing, never the real NATIVE-05 measurement (that is
 `test_giantsteps_plus_boundary.py`, on real GiantSteps+ audio through the real
@@ -132,7 +132,9 @@ def test_shifting_the_annotation_by_two_bars_turns_a_match_into_a_miss() -> None
 def test_score_segment_block_transposition_hit_within_one_bar() -> None:
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
-    block = segments.segment_bars(chroma, grid, duration_s=64.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
     score = score_segment_block(block, [32.0], grid)
     assert score.n_detected == 1
     assert score.n_annotated == 1
@@ -143,7 +145,9 @@ def test_score_segment_block_transposition_hit_within_one_bar() -> None:
 def test_score_segment_block_two_bar_shift_is_miss() -> None:
     grid = _grid(32)
     chroma = _bar_chroma(_keys((C_MAJOR, 16), (F_SHARP_MAJOR, 16)))
-    block = segments.segment_bars(chroma, grid, duration_s=64.0)
+    block = segments.segment_bars(
+        chroma, grid, duration_s=64.0, split_bars=frozenset({16})
+    )
     score = score_segment_block(block, [36.0], grid)
     assert score.n_matched == 0
 

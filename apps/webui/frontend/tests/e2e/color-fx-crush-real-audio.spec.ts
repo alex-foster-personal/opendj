@@ -170,7 +170,7 @@ async function render(
 				await ctx.audioWorklet.addModule(url);
 				mod.spliceCrush(rt);
 			}
-			const drive = ([, effect, value, parameter]: [number, string, number, number]): void =>
+			const drive = ([, effect, value, parameter]: KnobEvent): void =>
 				mod.driveColorChannel(rt, { effect, echo_beats: 0.75 }, null, value, parameter);
 			drive(events[0]);
 			for (const event of events.slice(1)) {

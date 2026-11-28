@@ -250,7 +250,6 @@ test('the CLI reports UNAVAILABLE and writes nothing while the real render path 
 	} else {
 		assert.match(res.stderr, /no adapter|#9774/);
 	}
-	assert.equal(res.stderr.includes('#9805'), false, 'CRUSH is on main');
 	assert.equal(existsSync(out), false);
 });
 

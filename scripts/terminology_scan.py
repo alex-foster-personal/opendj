@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Harvest domain jargon, rank it, and write (private path).
+"""Harvest domain jargon, rank it, and write private-path-redacted.
 
 Rank is frequency times ambiguity times blast radius. Buckets: defined (with path),
 load-bearing and undefined, or inconsistent across files.
@@ -16,17 +16,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_REPO = Path(__file__).resolve().parent.parent
-REPORT_REL = Path("(private path)")
+REPORT_REL = Path("private-path-redacted")
 GLOSSARY_REL = Path("docs/glossary.md")
-SCALAR_REL = Path("(private path)")
-CURSOR_SKILLS_REL = Path("(private path)")
+SCALAR_REL = Path("private-path-redacted")
+CURSOR_SKILLS_REL = Path("private-path-redacted")
 
 # Normalized term -> canonical explainer markdown (issue #11197 wave 1).
 EXPLAINER_PATHS: dict[str, str] = {
-    "pssi": "(private path)",
-    "tsaf": "(private path)",
-    "stable_id tier": "(private path)",
-    "provenance envelope": "(private path)",
+    "pssi": "private-path-redacted",
+    "tsaf": "private-path-redacted",
+    "stable_id tier": "private-path-redacted",
+    "provenance envelope": "private-path-redacted",
 }
 
 DEFERRED_EXPLAINER_NOTE = "Deferred: issue #11197 follow-on (wave-1 PR capped at four load-bearing explainers)."
@@ -45,7 +45,7 @@ _REPORT_SAMPLE_PATH_DENY: tuple[str, ...] = (
     ".planning/todos/",
     ".planning/strategy-brain/",
     ".planning/seeds/",
-    "(private path)/",
+    "private-path-redacted/",
 )
 
 
@@ -89,7 +89,7 @@ SEED_TERMS: tuple[str, ...] = (
 
 HARVEST_MD_DIRS: tuple[str, ...] = (
     "docs",
-    "(private path)",
+    "private-path-redacted",
     ".planning",
 )
 HARVEST_ROOT_FILES: tuple[str, ...] = (
@@ -600,7 +600,7 @@ def render_report(records: list[TermRecord], meta: dict[str, object], generated_
         "",
         f"- Files scanned: {meta['harvest_file_count']}",
         f"- Terms ranked: {meta['term_count']}",
-        "- Roots: `docs/`, `(private path)/`, `.planning/`, `AGENTS.md`, `CLAUDE.md`, "
+        "- Roots: `docs/`, `private-path-redacted/`, `.planning/`, `AGENTS.md`, `CLAUDE.md`, "
         "`PARITY-TODO.md`, `FILETREE.md`, and `apps/` Python sources (identifiers and docstrings).",
         "",
     ]

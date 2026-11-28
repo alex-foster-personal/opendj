@@ -4,7 +4,7 @@ Fills the PVDI gap (61% of the library lacks rekordbox 7 vocal analysis,
 SPIKE-B1) by trickling tracks through the standalone demucs worker
 (``scripts/vocal_region_worker.py``, PEP 723, run via ``uv run`` so
 torch/demucs never enter the repo venv) and writing
-``(private path)/{stable_id}.json`` per the apps.vocals.cache
+``private-path-redacted/{stable_id}.json`` per the apps.vocals.cache
 contract. The webui /anlz endpoint consults that cache when PVDI is
 absent (status "demucs").
 

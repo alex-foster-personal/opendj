@@ -14,7 +14,10 @@
  *
  * NO OPTIMISTIC WRITES. Every mutation talks to the daemon and re-renders
  * from the response body. A checkbox that flips before the store confirms it
- * is a mocked success, which is exactly what the house rules ban.
+ * is a mocked success, which is exactly what the house rules ban. The one
+ * exception is not a success at all: a comment the backend never received
+ * (it was restarting) waits in the outbox, shown as "queued", and is only
+ * drawn as a pin once the daemon returns it.
  *
  * Requirements (mini-PRD):
  *   ✔︎ 🎯 hydrateFeedback: one probe; 404 -> missing, success -> ok + all
@@ -36,6 +39,13 @@
  *   ✔︎ 🎯 addReply: POST /comments/{id}/replies so a follow-up stays on the
  *     same pin, never a second marker.
  *     [if] a follow-up creates a second pin at a different position [then ⛔️] broken
+ *   ✔︎ 🎯 comment outbox (ENGINE-RECONNECT-WEBUI): addPin / addReply /
+ *     submitFollowOn that get no answer (fetch TypeError, or HTTP 502/503/504)
+ *     are kept in localStorage (OUTBOX_KEY), counted in `queued`, announced in
+ *     `notice`, and sent in order when the backend is back (onEngineBack, and
+ *     after hydrate). A 4xx on send drops that entry and shows the error.
+ *     [if] a comment typed while the backend restarts is lost or fails silently [then ⛔️] broken
+ *     [if] a queued comment is drawn as a saved pin before the daemon returns it [then ⛔️] broken
  *   ✔︎ 🎯 refreshPins: discards a snapshot that started before a local
  *     mutation landed, and retires the poll on a 404.
  *     [if] a poll in flight during an archive/add overwrites it with stale
@@ -51,7 +61,17 @@ import {
 	type CommentSummary
 } from './feedback-pin-operator-summary';
 import { describePinStatusSummary, makeDebounce, type Debounced, type PinDraft } from './feedback';
+import { audioHealthHz } from './audio-health.svelte';
+import { readJsHeapMB } from './js-heap-reading';
+import { perfSnapshot } from './perf-event-log';
+import {
+	isNetworkFailure,
+	noteEngineUnreachable,
+	onEngineBack,
+	resetEngineConnectionForTests
+} from './engine-connection.svelte';
 
+// Includes the seeder's options_display mode; old server payloads remain modal.
 export type FeedbackTodo = components['schemas']['TodoOut'];
 export type FeedbackPin = components['schemas']['CommentOut'];
 export type FeedbackGeneralNote = components['schemas']['GeneralNoteOut'];
@@ -91,6 +111,10 @@ interface FeedbackState {
 	pendingDraft: PinDraft | null;
 	/** Last daemon refusal, verbatim; null while everything saves clean. */
 	error: string | null;
+	/** Comments waiting in the outbox for the backend to come back. */
+	queued: number;
+	/** Plain-words status of the outbox; null when it is empty. */
+	notice: string | null;
 }
 
 export const feedbackState: FeedbackState = $state({
@@ -104,7 +128,9 @@ export const feedbackState: FeedbackState = $state({
 	placementArmed: false,
 	pinsPeek: false,
 	pendingDraft: null,
-	error: null
+	error: null,
+	queued: 0,
+	notice: null
 });
 
 const pinPeekSources = new Set<string>();
@@ -180,6 +206,7 @@ async function _hydrate(): Promise<void> {
 		feedbackState.availability = 'ok';
 		feedbackState.error = null;
 		await _refreshPinSummary();
+		void flushFeedbackOutbox();
 	} catch (err) {
 		if (err instanceof ApiError && err.status === 404) {
 			// The daemon answered and does not serve feedback: settled fact.
@@ -187,6 +214,7 @@ async function _hydrate(): Promise<void> {
 			return;
 		}
 		// Unreachable or 5xx: stay 'unknown' so a later toggle retries.
+		_noteUnreachable(err);
 		feedbackState.error = err instanceof Error ? err.message : String(err);
 	}
 }
@@ -316,16 +344,43 @@ function _upsertPin(pin: FeedbackPin): void {
 			: feedbackState.pins.map((p, i) => (i === idx ? pin : p));
 }
 
+/** 'queued': the backend did not answer, the comment waits in the outbox (not a saved pin). */
 export async function addPin(
 	pin: components['schemas']['CommentCreateIn']
-): Promise<FeedbackPin | null> {
+): Promise<FeedbackPin | 'queued' | null> {
+	return _createPin(pin, true);
+}
+
+/** Attach the bounded perf snapshot (#11207) unless the caller supplied one. */
+function _withPerfSnapshot(
+	pin: components['schemas']['CommentCreateIn']
+): components['schemas']['CommentCreateIn'] {
+	if (pin.perf_snapshot) return pin;
+	return {
+		...pin,
+		perf_snapshot: perfSnapshot({
+			hz: audioHealthHz(),
+			memoryMb: readJsHeapMB(globalThis.performance),
+			surface: pin.page
+		})
+	};
+}
+
+async function _createPin(
+	pin: components['schemas']['CommentCreateIn'],
+	queueWhenUnreachable: boolean
+): Promise<FeedbackPin | 'queued' | null> {
+	const payload = _withPerfSnapshot(pin);
 	try {
-		const data = await _commentPinsApi().createComment(pin);
+		const data = await _commentPinsApi().createComment(payload);
 		_notePinMutation();
 		_upsertPin(data);
 		feedbackState.error = null;
 		return data;
 	} catch (err) {
+		if (queueWhenUnreachable && _queueIfUnreachable(err, { kind: 'create', payload }))
+			return 'queued';
+		_noteUnreachable(err);
 		feedbackState.error = err instanceof Error ? err.message : String(err);
 		return null;
 	}
@@ -379,8 +434,10 @@ export async function addPinWithAttachment(
 	pin: components['schemas']['CommentCreateIn'],
 	file: File
 ): Promise<AddPinWithAttachmentResult> {
-	const created = await addPin(pin);
-	if (created === null) {
+	// Never queued: the screenshot cannot wait in localStorage, so the draft (and
+	// its image) stays put for the operator to save again once the backend is back.
+	const created = await _createPin(pin, false);
+	if (created === null || created === 'queued') {
 		return { kind: 'create-failed', reason: feedbackState.error ?? 'unknown error' };
 	}
 	const uploaded = await _uploadPinAttachment(created.id, file);
@@ -413,7 +470,11 @@ export async function archivePin(pinId: string): Promise<boolean> {
  * deleted in the draft textarea. `text` is the reviewer's own addition,
  * appended after that generated reference; it may be empty.
  */
-async function _submitFollowOnPin(parentId: string, text: string): Promise<FeedbackPin | null> {
+async function _submitFollowOnPin(
+	parentId: string,
+	text: string,
+	queueWhenUnreachable = false
+): Promise<FeedbackPin | 'queued' | null> {
 	try {
 		const { data } = await api.POST('/api/v1/feedback/comments/{comment_id}/follow-on', {
 			params: { path: { comment_id: parentId } },
@@ -426,20 +487,27 @@ async function _submitFollowOnPin(parentId: string, text: string): Promise<Feedb
 		feedbackState.error = null;
 		return data ?? null;
 	} catch (err) {
+		if (queueWhenUnreachable && _queueIfUnreachable(err, { kind: 'follow-on', parentId, text }))
+			return 'queued';
+		_noteUnreachable(err);
 		feedbackState.error = err instanceof Error ? err.message : String(err);
 		return null;
 	}
 }
 
+/** True when saved or queued for the backend's return (the draft can be cleared either way). */
 export async function submitFollowOn(parentId: string, text: string): Promise<boolean> {
-	return (await _submitFollowOnPin(parentId, text)) !== null;
+	return (await _submitFollowOnPin(parentId, text, true)) !== null;
 }
 
 /**
  * Append a follow-up on the same pin (issue #905). The daemon stores it in
  * `replies` and returns the full pin; only then does the canvas re-render.
  */
-export async function addReply(pinId: string, text: string): Promise<FeedbackPin | null> {
+export async function addReply(
+	pinId: string,
+	text: string
+): Promise<FeedbackPin | 'queued' | null> {
 	try {
 		const data = await _commentPinsApi().addReply(pinId, text);
 		_notePinMutation();
@@ -447,6 +515,8 @@ export async function addReply(pinId: string, text: string): Promise<FeedbackPin
 		feedbackState.error = null;
 		return data;
 	} catch (err) {
+		if (_queueIfUnreachable(err, { kind: 'reply', pinId, text })) return 'queued';
+		_noteUnreachable(err);
 		feedbackState.error = err instanceof Error ? err.message : String(err);
 		return null;
 	}
@@ -465,8 +535,8 @@ export async function submitFollowOnWithAttachment(
 	text: string,
 	file: File
 ): Promise<AddPinWithAttachmentResult> {
-	const created = await _submitFollowOnPin(parentId, text);
-	if (created === null) {
+	const created = await _submitFollowOnPin(parentId, text, false);
+	if (created === null || created === 'queued') {
 		return { kind: 'create-failed', reason: feedbackState.error ?? 'unknown error' };
 	}
 	const uploaded = await _uploadPinAttachment(created.id, file);
@@ -567,3 +637,142 @@ export function stopPinWatch(): void {
 		_pinPollTimer = null;
 	}
 }
+
+// ----- comment outbox (ENGINE-RECONNECT-WEBUI) -----------------------------
+export const OUTBOX_KEY = 'opendj.feedback.outbox.v1';
+
+export type OutboxWrite =
+	| { kind: 'create'; payload: components['schemas']['CommentCreateIn'] }
+	| { kind: 'reply'; pinId: string; text: string }
+	| { kind: 'follow-on'; parentId: string; text: string };
+
+export type OutboxEntry = OutboxWrite & { id: string; queuedAt: string };
+
+function _failureStatus(err: unknown): number | undefined {
+	const status = (err as { status?: unknown } | null)?.status;
+	return typeof status === 'number' ? status : undefined;
+}
+
+function _isUnreachable(err: unknown): boolean {
+	return isNetworkFailure(err, _failureStatus(err));
+}
+
+function _noteUnreachable(err: unknown): void {
+	if (_isUnreachable(err)) noteEngineUnreachable();
+}
+
+/** Throws when storage is unusable: a write that cannot be kept must not look kept. */
+export function readOutbox(): OutboxEntry[] {
+	const raw = globalThis.localStorage.getItem(OUTBOX_KEY);
+	if (raw === null) return [];
+	const parsed: unknown = JSON.parse(raw);
+	if (!Array.isArray(parsed)) throw new Error(`${OUTBOX_KEY} is not a list`);
+	return parsed as OutboxEntry[];
+}
+
+function _writeOutbox(entries: OutboxEntry[]): void {
+	if (entries.length === 0) globalThis.localStorage.removeItem(OUTBOX_KEY);
+	else globalThis.localStorage.setItem(OUTBOX_KEY, JSON.stringify(entries));
+	_publishOutbox(entries.length);
+}
+
+function _publishOutbox(count: number): void {
+	feedbackState.queued = count;
+	feedbackState.notice =
+		count === 0
+			? null
+			: `Backend not answering. ${count} comment${count === 1 ? '' : 's'} kept on this computer, sent when it is back.`;
+}
+
+function _queueIfUnreachable(err: unknown, write: OutboxWrite): boolean {
+	if (!_isUnreachable(err)) return false;
+	try {
+		const entry: OutboxEntry = {
+			...write,
+			id: globalThis.crypto.randomUUID(),
+			queuedAt: new Date().toISOString()
+		};
+		_writeOutbox([...readOutbox(), entry]);
+	} catch (storageErr) {
+		// Could not keep it: report the original failure, never a false "queued".
+		console.error('[feedback-outbox] could not queue the comment', storageErr);
+		return false;
+	}
+	feedbackState.error = null;
+	noteEngineUnreachable();
+	return true;
+}
+
+async function _sendOutboxEntry(entry: OutboxEntry): Promise<FeedbackPin | null> {
+	switch (entry.kind) {
+		case 'create':
+			return _commentPinsApi().createComment(entry.payload);
+		case 'reply':
+			return _commentPinsApi().addReply(entry.pinId, entry.text);
+		case 'follow-on': {
+			const { data } = await api.POST('/api/v1/feedback/comments/{comment_id}/follow-on', {
+				params: { path: { comment_id: entry.parentId } },
+				body: { text: entry.text === '' ? null : entry.text }
+			});
+			return data ?? null;
+		}
+		default: {
+			const _exhaustive: never = entry;
+			throw new Error(`Unhandled outbox entry: ${JSON.stringify(_exhaustive)}`);
+		}
+	}
+}
+
+let flushing: Promise<void> | null = null;
+
+/** Send queued comments in order. Stops at the first one the backend does not answer. */
+export function flushFeedbackOutbox(): Promise<void> {
+	flushing ??= _flush().finally(() => {
+		flushing = null;
+	});
+	return flushing;
+}
+
+async function _flush(): Promise<void> {
+	let entries: OutboxEntry[];
+	try {
+		entries = readOutbox();
+	} catch (err) {
+		feedbackState.error = `comment outbox unreadable: ${err instanceof Error ? err.message : String(err)}`;
+		return;
+	}
+	_publishOutbox(entries.length);
+	while (entries.length > 0) {
+		const [entry] = entries;
+		if (entry === undefined) break;
+		try {
+			const pin = await _sendOutboxEntry(entry);
+			if (pin !== null) {
+				_notePinMutation();
+				_upsertPin(pin);
+			}
+		} catch (err) {
+			if (_isUnreachable(err)) {
+				noteEngineUnreachable();
+				return;
+			}
+			feedbackState.error = `queued comment was refused and dropped: ${err instanceof Error ? err.message : String(err)}`;
+		}
+		entries = entries.slice(1);
+		_writeOutbox(entries);
+	}
+}
+
+function _flushWhenBack(): void {
+	void flushFeedbackOutbox();
+}
+
+/** Tests only: drop the outbox state and this bundle's reconnect probe. */
+export function resetFeedbackOutboxForTests(): void {
+	flushing = null;
+	_publishOutbox(0);
+	resetEngineConnectionForTests();
+	onEngineBack(_flushWhenBack);
+}
+
+onEngineBack(_flushWhenBack);

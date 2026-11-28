@@ -9,7 +9,7 @@
    "event": "pull_request",
    "head_branch": "af--cmdk-v2-ai",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "0afb8659eb6c87b4325f0d9d979a982c14ca9502",
    "id": 38645499936,
@@ -25,7 +25,7 @@
    "event": "pull_request",
    "head_branch": "af--cmdk-v2-ai",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "0d07253249dbf9c16b2f8e846fcf8115b4c16f09",
    "id": 38643440003,
@@ -41,7 +41,7 @@
    "event": "pull_request",
    "head_branch": "af--cmdk-v2-ai",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "78f10a1331b441fea1fef57beda9f166e0d7bc7b",
    "id": 38643120290,
@@ -57,7 +57,7 @@
    "event": "pull_request",
    "head_branch": "af--cmdk-v2-ai",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "82b38147720b31c5d7d1e10e591070e8afadda3e",
    "id": 38641368389,
@@ -73,7 +73,7 @@
    "event": "pull_request",
    "head_branch": "af--cmdk-v2-ai",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "a28159c082a3f36b84fbe8f5234fc5fe24310404",
    "id": 38639660096,
@@ -89,7 +89,7 @@
    "event": "pull_request",
    "head_branch": "af--cmdk-v2-ai",
    "head_repository": {
-    "full_name": "private_owner/music-dj-tools"
+    "full_name": "maintainer/music-dj-tools"
    },
    "head_sha": "521027f8834deea6017d74ffbe2f8a4cd8cf7b9e",
    "id": 38635253146,

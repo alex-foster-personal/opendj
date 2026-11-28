@@ -7,7 +7,8 @@
 	const OPTIONS: { value: CrossfadeCurve; label: string; disabled?: boolean }[] = [
 		{ value: 'magic', label: 'magic crossfader' },
 		{ value: 'bass_swap', label: 'bass swap (tbd)', disabled: true },
-		{ value: 'linear', label: 'linear (tbd)', disabled: true }
+		{ value: 'linear', label: 'linear' },
+		{ value: 'sharp_cut', label: 'sharp cut' }
 	];
 
 	const selectedLabel = $derived(
@@ -16,7 +17,7 @@
 
 	function handleChange(event: Event): void {
 		const value = (event.currentTarget as HTMLSelectElement).value as CrossfadeCurve;
-		if (value === 'magic') setCrossfadeCurve(value);
+		if (value !== 'bass_swap') setCrossfadeCurve(value);
 	}
 </script>
 

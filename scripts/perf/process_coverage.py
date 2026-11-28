@@ -23,6 +23,11 @@ FILE REQUIREMENTS (mini-PRD)
 * R4 `--json` emits exactly `coverage_pct`, `family_rss_mb`, `monitor_rss_mb`,
   `family_cpu_pct`, `by_role_mb`, `samples`. `by_role_mb` is the PS family breakdown.
   Status: planned.
+* R5 `--ledger PATH` appends the three IDLE-FAM readings (`idle_family_rss_mb`,
+  `idle_family_cpu_pct`, `monitor_coverage_pct`) through
+  `scripts/perf/kpi_ledger_append.py`, append-only, one shared `capture_id` so the
+  scorecard combines them; a CPU figure with one sample is an error entry, never 0.
+  Status: planned.
 
 Runs macOS-only on the ps side (DarwinProcessMetrics). Needs psutil: launch with
 `uv run --no-sync python -m scripts.perf.process_coverage`, never `--no-project`.
@@ -32,7 +37,9 @@ WebKit helpers have ppid 1; only the probe's start-time association reaches them
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
+import socket
 import sys
 import time
 import urllib.error
@@ -40,6 +47,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
+from pathlib import Path
 
 import psutil
 
@@ -52,6 +60,7 @@ from scripts.diagnostics.probe_process_family import (
     shell_candidates,
 )
 from scripts.diagnostics.probe_types import ProbeUnavailable, round_mb
+from scripts.perf.kpi_ledger_append import append_entries
 
 EXIT_OK = 0
 EXIT_BELOW = 1
@@ -62,6 +71,15 @@ DEFAULT_SAMPLES = 6
 DEFAULT_INTERVAL_S = 5.0
 TELEMETRY_PATH = "/api/v1/performance/telemetry/processes"
 FETCH_TIMEOUT_S = 5.0
+LEDGER_ROUND = "idle-fam"
+LEDGER_SOURCE = "scripts/perf/process_coverage.py --ledger"
+LEDGER_NOTE = "IDLE-FAM capture: after 10 min idle, library open, no deck loaded"
+#: (ledger kpi, report key, unit) for each IDLE-FAM reading, in docs/perf/kpi-map.json order.
+LEDGER_READINGS = (
+    ("idle_family_rss_mb", "family_rss_mb", "MB"),
+    ("idle_family_cpu_pct", "family_cpu_pct", "%"),
+    ("monitor_coverage_pct", "coverage_pct", "%"),
+)
 JSON_KEYS = (
     "coverage_pct",
     "family_rss_mb",
@@ -252,6 +270,29 @@ def build_report(
     }
 
 
+def ledger_rows(report: dict[str, object], *, now: _dt.datetime, machine: str) -> list[dict[str, object]]:
+    """The three IDLE-FAM ledger entries for one report, sharing one capture id."""
+    stamp = now.astimezone(_dt.UTC)
+    base: dict[str, object] = {
+        "date": stamp.date().isoformat(),
+        "captured_at": stamp.isoformat(),
+        "round": LEDGER_ROUND,
+        "machine": machine,
+        "source": LEDGER_SOURCE,
+        "capture_id": f"process-coverage-{stamp:%Y%m%dT%H%M%SZ}-{machine}",
+        "samples": report["samples"],
+        "note": LEDGER_NOTE,
+    }
+    rows: list[dict[str, object]] = []
+    for kpi, key, unit in LEDGER_READINGS:
+        value = report[key]
+        row = {**base, "kpi": kpi, "unit": unit, "value": value}
+        if value is None:
+            row.update(status="error", measured=False, note=f"{LEDGER_NOTE}; family CPU needs --samples 2 or more")
+        rows.append(row)
+    return rows
+
+
 def _render_text(
     report: dict[str, object],
     *,
@@ -312,6 +353,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         help="seconds between ps samples (default 5)",
     )
     parser.add_argument(
+        "--ledger",
+        type=Path,
+        default=None,
+        help="append the IDLE-FAM readings to this KPI ledger (private-path-redacted shape)",
+    )
+    parser.add_argument(
         "--shell-pid",
         type=int,
         default=None,
@@ -355,6 +402,10 @@ def main(argv: list[str] | None = None) -> int:
                 interval_s=args.interval,
             )
         )
+
+    if args.ledger is not None:
+        machine = socket.gethostname().split(".")[0] or "unknown-host"
+        append_entries(args.ledger, ledger_rows(report, now=_dt.datetime.now(_dt.UTC), machine=machine))
 
     coverage = float(report["coverage_pct"])
     if coverage < args.min_coverage:

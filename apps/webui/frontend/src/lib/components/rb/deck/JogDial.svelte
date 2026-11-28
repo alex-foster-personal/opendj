@@ -31,6 +31,7 @@
 	import { selectorNode } from '$lib/keyboard/selector-register';
 	import { jogSelId } from './deck-transport-jog-selector-ids';
 	import { snapFractionToPixels } from '$lib/ui/pixel-snap';
+	import { slipOffsetMs, slipOffsetText } from '$lib/components/rb/wave/slip-marker';
 	import { devicePixelRatioNow, startDevicePixelRatioWatch } from '$lib/ui/device-pixel-ratio.svelte';
 	import { readPalette, resolveStripWaveformKind } from '$lib/components/rb/wave/render';
 	import {
@@ -135,6 +136,8 @@
 	// progress trail): the shared per-deck playhead clock (ANIM-CLOCK-01), so the
 	// marks turn smoothly and in phase with the strip; reported to the probe.
 	const jogPositionMs: number = $derived(playheadMs(deck.deck_id, deck));
+	// DECKUX-16910: hidden SLIP head minus the audible head, e.g. "SLIP -1.2 s"; null when slip is off.
+	const slipText: string | null = $derived(slipOffsetText(slipOffsetMs(deck, jogPositionMs)));
 	// DECKCTL-6235: an agent's PUT of deck_autocue lights AU without a reload.
 	// A resync (first connect, reconnect, seq gap) replays no events, so it
 	// re-reads too: a change made while the socket was down is not lost.
@@ -428,6 +431,11 @@
 			>
 			<text x="50" y="61" class="pitch">{pitchText}</text>
 			<text x="50" y="72" class="range">{rangeText}</text>
+			{#if slipText !== null}
+				<text x="50" y="82" class="slip-offset" data-testid={`jog-slip-offset-deck-${deck.deck_id}`}
+					>{slipText}</text
+				>
+			{/if}
 		</svg>
 	</div>
 
@@ -637,6 +645,11 @@
 	.dial .range {
 		fill: var(--rb-jog-text-dim, var(--rb-text-dim));
 		font-size: 8px;
+	}
+	.dial .slip-offset {
+		fill: var(--rb-red, #d0342c);
+		font-size: 7px;
+		font-weight: 700;
 	}
 	/* Pin 67a4ce88805f: an audible deck's wheel flips to an off-white face
 	 * with black/grey text so a playing deck reads unmistakably differently

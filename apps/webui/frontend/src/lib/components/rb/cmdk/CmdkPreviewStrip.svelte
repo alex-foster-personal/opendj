@@ -12,7 +12,11 @@
 	import type { WaveformDesign } from '$lib/rb/waveform-design';
 	import { drawStripPreviewBands } from '../deck/strip-waveform-render';
 	import { readPalette } from '../wave/cues';
-	import { stripHotCues } from '$lib/rb/cmdk-preview-grid';
+	import {
+		CMDK_PREVIEW_LABEL_FONT_FAMILY,
+		stripHotCues,
+		stripLoopOutMs
+	} from '$lib/rb/cmdk-preview-grid';
 	import { sectionSpans } from '../wave/sections';
 
 	let {
@@ -55,8 +59,28 @@
 	 */
 	const g = $derived(
 		variant === 'above'
-			? { H: 64, ribbonH: 13, waveTop: 15, waveH: 41, vocalTop: 59, vocalH: 5, flag: 11, font: 9, label: 9 }
-			: { H: 32, ribbonH: 7, waveTop: 8, waveH: 19, vocalTop: 28, vocalH: 3, flag: 8, font: 7, label: 0 }
+			? {
+					H: 64,
+					ribbonH: 13,
+					waveTop: 15,
+					waveH: 41,
+					vocalTop: 59,
+					vocalH: 5,
+					flag: 11,
+					font: 9,
+					label: 9
+				}
+			: {
+					H: 32,
+					ribbonH: 7,
+					waveTop: 8,
+					waveH: 19,
+					vocalTop: 28,
+					vocalH: 3,
+					flag: 8,
+					font: 7,
+					label: 0
+				}
 	);
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
@@ -94,13 +118,12 @@
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, w, g.H);
 		const paletteRootEl = document.querySelector('.perf-root');
-		const paletteRoot =
-			paletteRootEl instanceof HTMLElement ? paletteRootEl : el;
+		const paletteRoot = paletteRootEl instanceof HTMLElement ? paletteRootEl : el;
 		const palette = readPalette(paletteRoot);
 		const dur = duration_s;
 		const xOf = (sec: number): number => (dur !== null && dur > 0 ? (sec / dur) * w : 0);
 		if (g.ribbonH > 0 && dur !== null && dur > 0) {
-			ctx.font = '600 9px var(--rb-font-label, system-ui, sans-serif)';
+			ctx.font = `600 9px ${CMDK_PREVIEW_LABEL_FONT_FAMILY}`;
 			ctx.textBaseline = 'middle';
 			for (const span of sectionsShown) {
 				const x0 = xOf(span.start_s);
@@ -128,7 +151,12 @@
 			});
 			ctx.restore();
 		}
-		if (vocals !== null && (vocals.status === 'rekordbox' || vocals.status === 'demucs') && dur !== null && dur > 0) {
+		if (
+			vocals !== null &&
+			(vocals.status === 'rekordbox' || vocals.status === 'demucs') &&
+			dur !== null &&
+			dur > 0
+		) {
 			ctx.fillStyle = palette.vocal;
 			for (const region of vocals.regions) {
 				const x0 = Math.max(0, xOf(region.start_s));
@@ -137,17 +165,17 @@
 			}
 		}
 		if (dur !== null && dur > 0) {
-			ctx.font = `700 ${g.font}px var(--rb-font-label, system-ui, sans-serif)`;
+			ctx.font = `700 ${g.font}px ${CMDK_PREVIEW_LABEL_FONT_FAMILY}`;
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
 			for (const cue of hotCues) {
 				const x = xOf(cue.in_ms / 1000);
 				// A hot loop in the bank keeps its letter, in the loop color, with its span shaded.
-				const loop = cue.is_loop && cue.out_ms !== null && cue.out_ms > cue.in_ms;
-				ctx.fillStyle = cue.is_loop ? palette.cueLoop : palette.cueHotCue;
-				if (loop) {
+				const loopOutMs = stripLoopOutMs(cue);
+				ctx.fillStyle = loopOutMs === null ? palette.cueHotCue : palette.cueLoop;
+				if (loopOutMs !== null) {
 					ctx.globalAlpha = 0.3;
-					ctx.fillRect(x, g.waveTop, Math.max(1, xOf((cue.out_ms as number) / 1000) - x), g.waveH);
+					ctx.fillRect(x, g.waveTop, Math.max(1, xOf(loopOutMs / 1000) - x), g.waveH);
 					ctx.globalAlpha = 1;
 				}
 				ctx.fillRect(x - 0.5, g.waveTop, 1, g.waveH);
@@ -161,7 +189,9 @@
 	}
 
 	const pct = (ratio: number | null): string | null =>
-		ratio === null || !Number.isFinite(ratio) ? null : `${Math.min(100, Math.max(0, ratio * 100))}%`;
+		ratio === null || !Number.isFinite(ratio)
+			? null
+			: `${Math.min(100, Math.max(0, ratio * 100))}%`;
 </script>
 
 <div
@@ -181,10 +211,17 @@
 			<span class="pv-anchor" style:left={pct(anchor)} title="Where the last jump landed"></span>
 		{/if}
 		{#if pct(playhead) !== null}
-			<span class="pv-head-line" style:left={pct(playhead)} data-testid="command-bar-preview-playhead"></span>
+			<span
+				class="pv-head-line"
+				style:left={pct(playhead)}
+				data-testid="command-bar-preview-playhead"
+			></span>
 		{/if}
 		{#if view !== 'ready'}
-			<span class="pv-note" data-testid={variant === 'above' ? undefined : 'command-bar-preview-inline-note'}>
+			<span
+				class="pv-note"
+				data-testid={variant === 'above' ? undefined : 'command-bar-preview-inline-note'}
+			>
 				{view === 'loading'
 					? 'Loading the overview...'
 					: view === 'error'
@@ -195,7 +232,8 @@
 	</div>
 	{#if variant === 'inline' && message !== ''}
 		<!-- The cue status shows in the row too: a missing grid or a refused preview names its reason (CMDK-08). -->
-		<span class="pv-msg inline-msg" data-testid="command-bar-preview-inline-message">{message}</span>
+		<span class="pv-msg inline-msg" data-testid="command-bar-preview-inline-message">{message}</span
+		>
 	{/if}
 </div>
 

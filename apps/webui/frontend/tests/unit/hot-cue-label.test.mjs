@@ -4,7 +4,7 @@ import { before, test } from 'node:test';
 import { loadTypeScriptModule } from './load-typescript.mjs';
 
 // Captured from the live read-only ANLZ endpoint on 2026-09-03:
-// /api/v1/tracks/310f7d2431c0327bca197e7ab38525e79fbcc383/anlz?points=100
+// /api/v1/tracks/0c5c092a076367beadec8f8925ccc7e57df36455/anlz?points=100
 // Azara A is 16 actual PQTZ intervals, not its raw BeatLoopSize 1048577.
 const cue = {
 	slot: 'A',

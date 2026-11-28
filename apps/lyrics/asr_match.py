@@ -1,6 +1,6 @@
 """Stage-3 text matching: ASR word stream vs a reference lyric sheet, NO time.
 
-The version check runs on text alone ((private path)): difflib
+The version check runs on text alone (private-path-redacted): difflib
 sequence alignment over normalized tokens. Round 0 uses it with the TRUE sheet
 to measure the ASR leg's ceiling per language; later rounds feed perturbed
 sheets and read the diff shape as the version verdict.

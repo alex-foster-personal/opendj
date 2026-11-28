@@ -115,7 +115,7 @@ test('an agent arm on a playing deck captures the level and sets the aria-presse
 		});
 	}
 	assert.equal(entry.uiPrefs.level_calibration.red_enabled, true);
-	assert.equal(entry.uiPrefs.level_calibration.red_dbfs, -4.5);
+	assert.equal(entry.uiPrefs.level_calibration.red_dbfs, -6);
 	assert.equal(entry.uiPrefs.level_calibration.ceiling_enabled, true);
 	assert.equal(entry.uiPrefs.level_calibration.ceiling_dbfs, -4.5);
 });
@@ -147,50 +147,17 @@ test('disarm works while the deck is stopped and keeps the captured number', asy
 	assert.equal(entry.uiPrefs.level_calibration.ceiling_dbfs, -2);
 });
 
-test('the R/M click runs the same apply path', () => {
+test('the R/M click in the Levels modal runs the same apply path', () => {
 	// SSR never fires onclick, so the click wiring is pinned in the script text;
 	// the aria-pressed side is rendered below.
 	const strip = readFileSync(
-		fileURLToPath(
-			new URL('../../src/lib/components/rb/mixer/ChannelStrip.svelte', import.meta.url)
-		),
+		fileURLToPath(new URL('../../src/lib/components/rb/mixer/LevelsModal.svelte', import.meta.url)),
 		'utf8'
 	);
-	assert.match(strip, /applyLevelCalibration\(deckId, kind, !enabled\)/);
+	assert.match(strip, /applyLevelCalibration\(deckId, kind, !calibrationEnabled\(kind\)\)/);
 });
 
 const noop = () => {};
-
-function stripProps(deckId) {
-	return {
-		deckId,
-		less: false,
-		trim: 0.5,
-		eqHigh: 0.5,
-		eqMid: 0.5,
-		eqLow: 0.5,
-		filter: 0.5,
-		fader: 1,
-		cueEnabled: false,
-		mixerStems: false,
-		stemPending: false,
-		commandPending: false,
-		commandError: null,
-		ontrim: noop,
-		onAutoGainOffset: async () => ({ ok: true }),
-		oneq: noop,
-		onfilter: noop,
-		oncolorfx: noop,
-		onechodivision: noop,
-		oncolorfxall: noop,
-		onfader: noop,
-		oncue: noop,
-		onStemEqMode: noop,
-		onStemGain: noop,
-		onStemMute: async () => {},
-		onStemSolo: async () => {}
-	};
-}
 
 /** aria-pressed of the rendered button whose aria-label starts with `label`. */
 function pressedOf(html, label) {
@@ -203,7 +170,7 @@ function pressedOf(html, label) {
 	return m[1] === 'true';
 }
 
-test('the rendered R/M aria-pressed reads the level_calibration prefs', async () => {
+test('the Levels modal R/M aria-pressed reads the level_calibration prefs', async () => {
 	globalThis.requestAnimationFrame ??= () => 0;
 	globalThis.cancelAnimationFrame ??= () => {};
 	// The prefs stub window has no event API; the strip's knob module binds one at import.
@@ -211,10 +178,12 @@ test('the rendered R/M aria-pressed reads the level_calibration prefs', async ()
 	window.removeEventListener ??= noop;
 	const ssr = await loadSvelteSsrModule(`
 		export { render } from 'svelte/server';
-		export { default as ChannelStrip } from '$lib/components/rb/mixer/ChannelStrip.svelte';
+		export { default as LevelsModal } from '$lib/components/rb/mixer/LevelsModal.svelte';
 		export { uiPrefs } from '$lib/rb/prefs.svelte';
+		export { setLevelsModalOpen } from '$lib/rb/levels-modal.svelte';
 	`);
-	const render = () => ssr.render(ssr.ChannelStrip, { props: stripProps(1) }).body;
+	ssr.setLevelsModalOpen(true);
+	const render = () => ssr.render(ssr.LevelsModal, { props: {} }).body;
 	for (const [red, ceiling] of [
 		[true, false],
 		[false, true]

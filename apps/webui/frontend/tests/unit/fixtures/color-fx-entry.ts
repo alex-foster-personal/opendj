@@ -11,3 +11,5 @@ export * as ipc from '$lib/rb/performance-ipc.svelte';
 export * as rust from '$lib/audio-engine/rust-mode.svelte';
 export { engine, mixerState } from '$lib/rb/audio-engine.svelte';
 export * as crush from '$lib/rb/color-fx-crush';
+export * as echoOutPure from '$lib/rb/echo-out';
+export * as echoOut from '$lib/rb/echo-out.svelte';

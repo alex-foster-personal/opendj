@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 537391,
+  "measured_with_pr": 537897,
+  "sha": "0e5273f33c",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR #16489 adds the rekordbox folders offer row and withFolderSeq to the playlist sidebar that the performance surface also loads; CI measured +506 B gzip on head 0e5273f33c (the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

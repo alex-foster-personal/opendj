@@ -225,7 +225,7 @@ def _restore_tracked_ledger(
 
     BLOCKING, found by review on PR #3827 (Codex): with the default
     ``MDT_PERF_KPI_LEDGER``, `run_nightly` appends this run's rows straight
-    into the CHECKED-OUT, git-tracked ``(private path)`` -- the
+    into the CHECKED-OUT, git-tracked ``private-path-redacted`` -- the
     same file autoreposync (fleet-af ``repos--autoreposync/scripts/autoreposync.sh``)
     inspects before pulling.
     Leaving that local modification in place afterward serves no purpose

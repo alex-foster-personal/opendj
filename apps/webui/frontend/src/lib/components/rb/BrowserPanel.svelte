@@ -5,7 +5,10 @@
 		appUiDot,
 		coverageTimeoutDot,
 		createLivenessTracker,
-		isCoverageTimeout
+		isCoverageTimeout,
+		lastEngineAnswerAtMs,
+		publishHealthStatusDots,
+		spotifySoftDetail
 	} from '$lib/rb/browser-health-probes';
 	// Build unit: browser (COMPONENT-MAP 1.5, SCREENSHOT-SPEC 5).
 	// Layout: icon rail (inert) | playlist tree (real: /playlists + /health
@@ -74,6 +77,10 @@
 	} from '$lib/rb/loaded-deck-vocals-refresh';
 	import { subscribeStemsAndVocalsLibraryRefresh } from '$lib/rb/library-row-assets-refresh';
 	import {
+		fetchHistorySession,
+		historySessionAddress,
+		historySessionLabel,
+		historySessionNode,
 		plannedTitle,
 		anyDeckPlaying,
 		createPlayingGate,
@@ -128,6 +135,7 @@
 		libraryAudioLoadRefusal,
 		rowFromListWire as _rowFromListWire,
 		rowFromIndexWire as _rowFromIndexWire,
+		carryPaintedRowAssets,
 		rowFromPlaylistWire as _rowFromPlaylistWire,
 		applySettledAvailability,
 		isTransientListingBusy,
@@ -150,6 +158,7 @@
 		loadTrackClipboard,
 		selectAllRows,
 		loadBrowserConfirmDialog,
+		loadNamePromptDialog,
 		paneLoadState,
 		untilSelectionLands,
 		LIBRARY_FILTER_LABELS
@@ -190,6 +199,12 @@
 		runPerformanceCommandFromUi, silencePreviewForUserLoad
 	} from '$lib/rb/performance-ipc.svelte';
 	import { DECK_LOAD_ERROR_TOAST_MS } from '$lib/rb/deck-load-context';
+	import {
+		captureSelectorRefreshSnapshot,
+		restoreSelectorFocusAfterRefresh,
+		type SelectorRefreshSnapshot
+	} from '$lib/keyboard/selector-register';
+	import { requestBrowserSearch } from '$lib/rb/browser-search';
 	import SpinnerIcon from './browser/SpinnerIcon.svelte';
 	import {
 		BLANK_PLAYLIST_GRACE_MS,
@@ -233,6 +248,7 @@
 	import { trackRowKey } from './browser/track-table-keyboard';
 	import {
 		compareTreeOrder,
+		withFolderSeq,
 		createLatestRead,
 		createTreeOrderWriter,
 		movePlaylistInOrder,
@@ -251,6 +267,7 @@
 		heldAllTracksIndex,
 		loadAllTracksIndex,
 		invalidateLibraryIndex,
+		onLibraryIndexReplaced,
 		LIBRARY_BOOT_PAGE_SIZE,
 	} from '$lib/rb/library-boot-hydration';
 	// Re-exported by browser-panel-support so BrowserPanel's import fan-out
@@ -286,6 +303,7 @@
 		setAvailableOfflineFilter,
 		setRemixesFilter,
 		setVocalsFilter,
+		setLibraryKeyFilter,
 		uiPrefs,
 		PLAYLIST_TREE_WIDTH_MAX,
 		PLAYLIST_TREE_WIDTH_MIN
@@ -308,7 +326,8 @@
 	} from '$lib/rb/playlist-folder-drop';
 	import PlaylistFolderDupModal from './PlaylistFolderDupModal.svelte';
 	import AddToPlaylistPicker from './browser/AddToPlaylistPicker.svelte';
-	import { writablePlaylistNodes } from '$lib/rb/add-to-playlist';
+	import { createPlaylistFromSelection, inboxFiledToastMessage, playlistDropPlan, writablePlaylistNodes } from '$lib/rb/add-to-playlist';
+	import { requestTreeRename } from './browser/tree-playlist-rename.svelte';
 	import {
 		confirmRemoveFromLibrary,
 		removeFromLibraryToastMessage
@@ -336,10 +355,11 @@
 	import { playlistSummaryState } from '$lib/rb/playlist-summary-state.svelte';
 	import PerformanceRecorderRail from './browser/PerformanceRecorderRail.svelte';
 	import PaneTabs from './browser/PaneTabs.svelte';
+	import { paneTabInfo } from './browser/pane-tab-title';
+	import InboxExplanation from './browser/InboxExplanation.svelte';
 	import RelatedCriteriaPopover from './browser/RelatedCriteriaPopover.svelte';
 	import RelatedTracksList from './browser/RelatedTracksList.svelte';
 	import { createRelatedTracks } from './browser/related-tracks.svelte';
-	import type { PaneTabInfo } from './browser/PaneTabs.svelte';
 	import { createLibraryTabsController } from './browser/library-tabs-controller';
 	import { serializeLibraryTabs } from '$lib/rb/library-tabs';
 	import {
@@ -380,12 +400,17 @@
 		PlaylistDragPayload,
 		SortKey
 	} from './browser/pane-contract.svelte';
+	import {
+		hasActiveLibrarySearchFilters,
+		shouldOfferEmptySearchClearFilters
+	} from './browser/library-search-empty-recovery';
 	import { runLibraryRefreshPass } from './browser/library-refresh-pass';
 	import LibraryNav from './browser/LibraryNav.svelte';
 	import {
 		fetchMissingTrackRows,
 		isMissingTracksId,
 		MISSING_TRACKS_ID,
+		MISSING_TRACKS_RETENTION_EXPLANATION,
 		missingTracksNode
 	} from './browser/missing-tracks';
 	import LibraryLoadIndicator from './browser/LibraryLoadIndicator.svelte';
@@ -410,7 +435,7 @@
 	import SearchBox from './browser/SearchBox.svelte';
 	import TrackTable from './browser/TrackTable.svelte';
 	import { selectorNode } from '$lib/keyboard/selector-register';
-	import { libraryPaneSelectorId } from './waveform-library-selector-ids';
+	import { libraryPaneSelectorId, libraryPaneSelectorKind } from './waveform-library-selector-ids';
 	import MyTagPane from './browser/MyTagPane.svelte';
 	import { myTagPaneGroups, myTagToggleWrite, type MyTagPaneTag } from './browser/mytag-pane-state';
 	import { applyTagChange, ensureTagsLoaded, tagState } from '$lib/rb/library-tags.svelte';
@@ -449,6 +474,10 @@
 	let explorerOpen = $state(false);
 	let ExplorerSourcePanel = $state<typeof import('./browser/ExplorerSourcePanel.svelte').default | null>(null);
 	let explorerPanelError = $state<string | null>(null);
+	/** SC-16800: the SoundCloud source (rail cloud) holds the tree slot while open; lazy. */
+	let soundcloudOpen = $state(false);
+	let SoundcloudSourcePanel = $state<typeof import('./browser/SoundcloudSourcePanel.svelte').default | null>(null);
+	let soundcloudPanelError = $state<string | null>(null);
 	/**
 	 * LIBWS-01/04/06: set only by the Library workspace (CrateDesk): selection
 	 * goes out via `publish`, deck loads go to Gig via `loadToDeck`, strip
@@ -542,6 +571,29 @@
 	const pairingOutage = pairingOutageToaster((message) => untrack(() => pushToast(message, 'error')));
 	$effect(() => pairingOutage(pairingGraph, pairingIndex));
 	let browserConfirmOpen = $state(false);
+	// PLNAME-16491: one pending name request; a new one cancels the old.
+	let namePrompt = $state<{ title: string; initial: string; resolve: (name: string | null) => void } | null>(null);
+	let NamePromptDialog = $state<Awaited<ReturnType<typeof loadNamePromptDialog>>['default'] | null>(null);
+	function askPlaylistName(title: string, initial: string): Promise<string | null> {
+		namePrompt?.resolve(null);
+		return new Promise((resolve) => {
+			namePrompt = { title, initial, resolve };
+			if (NamePromptDialog !== null) return;
+			loadNamePromptDialog().then(
+				(module) => (NamePromptDialog = module.default),
+				(exc: unknown) => {
+					namePrompt = null;
+					resolve(null);
+					pushToast(`The name dialog failed to load: ${String(exc)}. Reload to retry.`, 'error');
+				}
+			);
+		});
+	}
+	function settleNamePrompt(name: string | null): void {
+		const pending = namePrompt;
+		namePrompt = null;
+		pending?.resolve(name);
+	}
 	// The confirm dialog renders only after a delete or drop asks, so it loads on
 	// first use instead of riding the /performance route's eager bundle budget.
 	let BrowserConfirmDialog = $state<
@@ -635,6 +687,17 @@
 		state: 'loading',
 		detail: 'checking lyrics coverage'
 	});
+	// HEALTH-16486: the ui-mirror publishes the coverage row as painted.
+	$effect(() =>
+		publishHealthStatusDots([
+			frontendOnline,
+			backendOnline,
+			libraryHealth,
+			vocalsCompletion,
+			stemsCompletion,
+			lyricsCompletion
+		])
+	);
 	let softConnDots = $state<SoftDotState[]>([
 		{ id: 'spotify', label: 'Spotify', up: false, detail: 'checking' },
 		{ id: 'rekordbox', label: 'Rekordbox', up: false, detail: 'checking' },
@@ -680,6 +743,8 @@
 	let searchFocused = $state(false);
 	/** Snapshot before search so Esc/X returns to prior place. */
 	let searchReturnSnap = $state<NavSnap | null>(null);
+
+	let trackTable = $state<TrackTable | undefined>();
 
 	const pane = $derived(panes[activePane]);
 	/** Issue #10026: the My Tag pane's checkboxes for the active pane's selection. */
@@ -749,6 +814,18 @@
 		if (key === _lastRecordedDeckKey) return;
 		_lastRecordedDeckKey = key;
 		recordSessionPlayed(loadedIds);
+	});
+	$effect(() => {
+		const doc = sessionPlayed.doc;
+		untrack(() => {
+			if (doc === null) return;
+			// Refresh the panes already displaying the acknowledged tracker without navigating.
+			for (const target of panes) {
+				if (target.playlist_id === 'history-session:current') {
+					void _loadPane(target, historySessionNode({ source: 'current' }));
+				}
+			}
+		});
 	});
 	const playedIds = $derived(new Set([...loadedIds, ...sessionPlayed.visible]));
 	const deckLoadBusy = $derived(DECK_IDS.some((d) => performanceCommandStatus.deck_pending[d] > 0));
@@ -893,8 +970,8 @@
 		}
 	});
 	const treeNodes = $derived(
-		playlists
-			.slice()
+		// LIBORG-16489: a folder made in the app has no seq; it takes its lists' place.
+		withFolderSeq(playlists)
 			// With Broken unchecked, playlists below the server min playable-track
 			// count (hide_broken_playlist_min_available_tracks), including empty
 			// entries, vanish from the tree.
@@ -935,17 +1012,7 @@
 				).length
 			: 0
 	);
-	const tabs = $derived(
-		panes.map(
-			(p): PaneTabInfo => ({
-				title: p.playlist_id === null ? 'blank list' : p.title,
-				count: p.playlist_id === null || p.loading ? null : p.rows.length,
-				loading: p.loading,
-				sticky: p.sticky,
-				ephemeral: p.playlist_id === null
-			})
-		)
-	);
+	const tabs = $derived(panes.map((p) => paneTabInfo(p, playlists)));
 	const wholeCollectionActive = $derived(
 		searchMode === 'collection' &&
 			pane.whole_collection &&
@@ -1311,9 +1378,23 @@
 			return 'no tracks match the selected keys';
 		} else if (visibleRows.length === 0 && pane.rows.length > 0 && uiPrefs.remixes_filter) {
 			return 'no remixes in this list (title markers: remix/bootleg/rework/VIP/edit)';
-		} else if (visibleRows.length === 0) return 'empty playlist';
+		} 		else if (visibleRows.length === 0) return 'empty playlist';
 		else return null;
 	});
+
+	const emptySearchClearOffer = $derived(
+		shouldOfferEmptySearchClearFilters({
+			searchMode,
+			loading: pane.loading,
+			searching: pane.searching,
+			searchFilterFallbackActive: searchFilterFallback !== null,
+			visibleCount: visibleRows.length,
+			searchError: wholeCollectionActive ? pane.search_error : null,
+			searchText: pane.search,
+			hasActiveFilters: hasActiveLibrarySearchFilters(uiPrefs, hideBrokenForActivePane),
+			emptyMessage
+		})
+	);
 
 	onMount(() => {
 		bootScheduler.defer('browser:filter-popovers', () => {
@@ -1344,6 +1425,7 @@
 		});
 		const unregisterPerformanceBrowser = registerPerformanceBrowserAdapter({
 			selectPlaylist: _selectPlaylistForOrder,
+			deselectPlaylist: _deselectPlaylistForOrder,
 			setRelatedActive,
 			// Issue #9744: the pane tab stepper; same move, clamp and scroll as the browse wheel.
 			stepSelection: _moveMidiSelection,
@@ -1363,6 +1445,7 @@
 			}
 		});
 		const unregisterUndoRestorer = registerPlaylistUndoRestorer(_restoreUndoneRemoval);
+		// Practice route mounts this panel too (PRACTICE-15080): one adapter per tab.
 		const unregisterMidiBrowser = registerBrowseAdapter({
 			moveSelection: _moveMidiSelection,
 			loadSelected: _loadMidiSelection
@@ -1380,6 +1463,11 @@
 			// still waiting to settle.
 			if (request.revision > 0) _setSearchNow(request.query, request);
 		});
+		(
+			window as unknown as {
+				__odjRequestBrowserSearch?: typeof requestBrowserSearch;
+			}
+		).__odjRequestBrowserSearch = requestBrowserSearch;
 		const onKey = browserKeys.onKey;
 		window.addEventListener('keydown', onKey);
 		window.addEventListener('keydown', onLibraryEditKey);
@@ -1391,7 +1479,7 @@
 		// Next/Recommended so thead + one track row fit in the leftover
 		// library row. Edge-triggered so a manual chevron re-expand is
 		// not fought closed on every resize tick.
-		const shortViewportMq = window.matchMedia('(max-height: 799px)');
+		const shortViewportMq = window.matchMedia('(max-height: 800px)');
 		let wasShortViewport = false;
 		const applyShortViewport = (): void => {
 			const matches = shortViewportMq.matches;
@@ -1418,15 +1506,24 @@
 		const mountedAt = Date.now();
 		const backendLiveness = createLivenessTracker('Backend', 'engine', mountedAt);
 		const devServerLiveness = createLivenessTracker('Frontend', 'dev server', mountedAt);
+		// HEALTH-16486: one ping at a time. Its 5 s cap is longer than the 2.5 s
+		// cadence, and overlapping pings would take more of the six sockets.
+		let pingInFlight = false;
 		const pingConn = async (): Promise<void> => {
-			const [be, fe] = await Promise.all([
-				_pingBackend(),
-				pageServedByEngine ? null : _pingFrontend()
-			]);
-			if (!connAlive) return;
-			const now = Date.now();
-			backendOnline = backendLiveness.observe(be, now);
-			if (fe !== null) devServerOnline = devServerLiveness.observe(fe, now);
+			if (pingInFlight) return;
+			pingInFlight = true;
+			try {
+				const [be, fe] = await Promise.all([
+					_pingBackend(),
+					pageServedByEngine ? null : _pingFrontend()
+				]);
+				if (!connAlive) return;
+				const now = Date.now();
+				backendOnline = backendLiveness.observe(be, now, lastEngineAnswerAtMs());
+				if (fe !== null) devServerOnline = devServerLiveness.observe(fe, now, null);
+			} finally {
+				pingInFlight = false;
+			}
 		};
 		void pingConn();
 		const connTimer = setInterval(() => void pingConn(), CONN_PING_MS);
@@ -1513,6 +1610,8 @@
 			unsubscribeSmartlists();
 			unsubscribeResync();
 			unsubscribeSearch();
+			delete (window as unknown as { __odjRequestBrowserSearch?: typeof requestBrowserSearch })
+				.__odjRequestBrowserSearch;
 			window.removeEventListener('keydown', onKey);
 			window.removeEventListener('keydown', onLibraryEditKey);
 			window.removeEventListener('keydown', libraryTabs.onKeydown);
@@ -1601,7 +1700,7 @@
 				id: 'spotify',
 				label: 'Spotify',
 				up,
-				detail: up ? 'spotify account connected' : sp.detail ?? sp.phase
+				detail: up ? 'spotify account connected' : spotifySoftDetail(sp.phase, sp.detail ?? null)
 			});
 		} catch (error: unknown) {
 			const why = error instanceof Error ? error.message : String(error);
@@ -1801,6 +1900,7 @@
 	function selectSpotifySource(): void {
 		historyOpen = false;
 		explorerOpen = false;
+		soundcloudOpen = false;
 		source = 'spotify';
 		_writeSpotifyQuery(spotifySelectedId);
 	}
@@ -1808,6 +1908,7 @@
 	function selectCollectionSource(): void {
 		historyOpen = false;
 		explorerOpen = false;
+		soundcloudOpen = false;
 		source = 'collection';
 		_syncCollectionPlaylistQuery();
 	}
@@ -1815,6 +1916,7 @@
 	function selectHistorySource(): void {
 		if (source !== 'collection') selectCollectionSource();
 		explorerOpen = false;
+		soundcloudOpen = false;
 		historyOpen = true;
 		if (HistorySourcePanel !== null) return;
 		historyPanelError = null;
@@ -1832,6 +1934,7 @@
 	function selectExplorerSource(): void {
 		if (source !== 'collection') selectCollectionSource();
 		historyOpen = false;
+		soundcloudOpen = false;
 		explorerOpen = true;
 		if (ExplorerSourcePanel !== null) return;
 		explorerPanelError = null;
@@ -1842,6 +1945,24 @@
 			(exc: unknown) => {
 				explorerPanelError = exc instanceof Error ? exc.message : String(exc);
 				console.error('[explorer] Explorer panel failed to load:', exc);
+			}
+		);
+	}
+
+	function selectSoundcloudSource(): void {
+		if (source !== 'collection') selectCollectionSource();
+		historyOpen = false;
+		explorerOpen = false;
+		soundcloudOpen = true;
+		if (SoundcloudSourcePanel !== null) return;
+		soundcloudPanelError = null;
+		import('./browser/SoundcloudSourcePanel.svelte').then(
+			(mod) => {
+				SoundcloudSourcePanel = mod.default;
+			},
+			(exc: unknown) => {
+				soundcloudPanelError = exc instanceof Error ? exc.message : String(exc);
+				console.error('[soundcloud] SoundCloud panel failed to load:', exc);
 			}
 		);
 	}
@@ -1974,6 +2095,9 @@
 		if (isAutolistId(snap.playlist_id)) {
 			return autolistNode(autolistTitle, 0);
 		}
+		const session = historySessionAddress(snap.playlist_id);
+		if (session !== null) return historySessionNode(session);
+		if (snap.playlist_id.startsWith('history-session:')) throw new Error('history: invalid session pane id');
 		const night = historyNightDate(snap.playlist_id);
 		if (night !== null) return historyNightNode(night);
 		if (tagList.isTagListId(snap.playlist_id)) return tagList.tagListNode(tagList.tagListCount.value ?? 0);
@@ -2059,8 +2183,10 @@
 			scroll_top: 0
 		});
 		if (node === null) throw new Error(`browser_select_playlist: unknown playlist ${playlistId}`);
-		if (panes[activePane].playlist_id === node.playlist_id) return;
-		_pushNav();
+		if (node.kind === 'history') selectHistorySource();
+		const samePane = panes[activePane].playlist_id === node.playlist_id;
+		if (samePane && node.kind !== 'history') return;
+		if (!samePane) _pushNav();
 		const pane = panes[activePane];
 		// Answer when the selection lands (first rows or its error), not when a
 		// whole-library fill finishes: agents timed out on a visible switch.
@@ -2078,7 +2204,21 @@
 		await _selectPlaylistFromCommand(playlistId);
 		const error = panes[activePane].error;
 		if (error !== null) throw new Error(`browser_select_playlist: ${error}`);
-		if (stableId !== undefined) _revealTrack(stableId);
+		// A row the pane does not render (filtered out, or a missing file hidden by the view)
+		// cannot be selected; say so instead of answering success with nothing selected.
+		if (stableId !== undefined && !_revealTrack(stableId))
+			throw new Error(
+				`browser_select_playlist: track ${stableId} is not shown in ${playlistId} (hidden by the current filter or view), nothing selected`
+			);
+	}
+
+	/** PARITY: the order path back to a blank pane (no playlist), the state the browser starts in. */
+	function _deselectPlaylistForOrder(): void {
+		const pane = panes[activePane];
+		if (pane.sticky) throw new Error('browser_deselect_playlist: the active tab is locked');
+		if (pane.playlist_id === null) return;
+		_pushNav();
+		panes[activePane] = createPaneStore();
 	}
 
 	function _openPlaylistInNewTab(node: PlaylistNode): void {
@@ -2138,8 +2278,8 @@
 	async function saveAsPlaylistUi(index: number): Promise<void> {
 		const p = panes[index];
 		if (p.playlist_id !== null) return;
-		const name = window.prompt('Save blank list as playlist');
-		if (name === null || name.trim() === '') return;
+		const name = await askPlaylistName('Save blank list as playlist', '');
+		if (name === null) return;
 		try {
 			const created = await createPlaylist(name.trim());
 			await _refreshPlaylists();
@@ -2345,6 +2485,10 @@
 		_libraryRefreshGate.request();
 	}
 
+	// PERF-MON16 round 10: the launch painted the browser's cached index and the engine's answer
+	// differed; refresh the panes the same deferred way as any other library change.
+	$effect(() => onLibraryIndexReplaced(() => _libraryRefreshGate.request()));
+
 	// The reactive read IS the drain trigger: `anyDeckPlaying` touches every
 	// deck's transport state, so this effect re-runs the instant the last deck
 	// stops and the owed refresh lands with no polling anywhere.
@@ -2408,6 +2552,30 @@
 		} catch (exc) {
 			pushToast(`create playlist failed: ${String(exc)}`, 'error');
 			return null;
+		}
+	}
+
+	/** LIBM-16518: rekordbox Create playlist from selection (mimicked). */
+	async function newPlaylistFromSelectionUi(ids: string[]): Promise<void> {
+		try {
+			await createPlaylistFromSelection(ids, renderedRows, {
+				create: async (name) => {
+					const created = await createPlaylist(name);
+					markPlaylistCreateGrace(created.playlist_id);
+					return created.playlist_id;
+				},
+				add: appendTracksToPlaylist,
+				reveal: async (playlistId) => {
+					await _readPlaylists((rows) => {
+						playlists = _writePlaylistTreeOrder.overlay(rows);
+					});
+					requestTreeRename(playlistId);
+					await runPerformanceCommandFromUi({ type: 'browser_select_playlist', playlist_id: playlistId });
+				}
+			});
+			pushToast(addToPlaylistToastMessage(ids.length, DEFAULT_PLAYLIST_NAME), 'info');
+		} catch (exc) {
+			pushToast(`new playlist from selection failed: ${exc instanceof Error ? exc.message : String(exc)}`, 'error');
 		}
 	}
 
@@ -2575,6 +2743,17 @@
 	}
 
 	async function dropTracksOnPlaylist(playlistId: string, stableIds: string[]): Promise<void> {
+		if (playlistDropPlan(panes[activePane].playlist_id) === 'file-from-inbox') {
+			try {
+				await appendTracksToPlaylist(playlistId, stableIds);
+				invalidatePlaylistFirstPage(playlistId);
+				await _refreshPlaylists();
+				_trackCrudToast(inboxFiledToastMessage(stableIds.length));
+			} catch (exc) {
+				pushToast(`playlist drop failed: ${String(exc)}`, 'error');
+			}
+			return;
+		}
 		const remembered = uiPrefs.confirm.playlist_drop_mode;
 		let mode: 'add' | 'move' | null = remembered ?? null;
 		if (mode === null) {
@@ -2723,6 +2902,14 @@
 				return;
 			}
 			if (node.kind === 'history') {
+				const session = historySessionAddress(node.playlist_id);
+				if (session !== null) {
+					const [detail, index] = await Promise.all([fetchHistorySession(session), loadAllTracksIndex()]);
+					if (p.completeLoad(seq, historyNightRows(detail.plays, index, _rowFromIndexWire), false)) {
+						p.title = historySessionLabel(detail.summary);
+					}
+					return;
+				}
 				// PLAYS-9745: one History night, read only, in play order with Played at.
 				const date = historyNightDate(node.playlist_id);
 				if (date === null) throw new Error(`history: ${node.playlist_id} is not a night id`);
@@ -2775,6 +2962,7 @@
 					loadIndex: loadAllTracksIndex,
 					firstPage: () => fetchBootTracksFirstPage(undefined),
 					mapRow: (t, order) => _rowFromIndexWire(t, order),
+					carryAssets: carryPaintedRowAssets,
 					progressTotal: allTracksNonBrokenCount,
 					onFirstPaint: () => {
 						recordPlaylistSwitchFirstRowsMs(
@@ -2871,6 +3059,8 @@
 		if (isAutolistId(p.playlist_id) || p.kind === 'autolist') {
 			return autolistNode(p.title, p.rows.length);
 		}
+		const session = historySessionAddress(p.playlist_id);
+		if (session !== null) return historySessionNode(session, p.rows.length, p.title);
 		const night = historyNightDate(p.playlist_id);
 		if (night !== null) return historyNightNode(night, p.rows.length);
 		if (tagList.isTagListId(p.playlist_id)) return tagList.tagListNode(p.rows.length);
@@ -3084,8 +3274,9 @@
 	/** LIBUX-56: the Comment cell editor's save. Same PATCH and conflict rule as a rating. */
 	async function commentRow(row: BrowserRow, next: string): Promise<void> {
 		if (row.stable_id.startsWith('usb-')) {
-			pushToast('stick tracks are read only: the comment was not saved', 'error');
-			return;
+			const message = 'stick tracks are read only: the comment was not saved';
+			pushToast(message, 'error');
+			throw new Error(message);
 		}
 		try {
 			const etag = row.etag === '' ? (await getTrack(row.stable_id)).etag : row.etag;
@@ -3098,10 +3289,13 @@
 		} catch (exc) {
 			if (exc instanceof ConflictError) {
 				updateRowAcrossPanes(panes, row.stable_id, (held) => ({ ...held, etag: exc.etag }));
-				pushToast('comment conflict: track changed elsewhere - the comment was not saved', 'error');
-				return;
+				const message = 'comment conflict: track changed elsewhere - the comment was not saved';
+				pushToast(message, 'error');
+				throw new Error(message);
 			}
-			pushToast(`comment update failed: ${String(exc)}`, 'error');
+			const message = `comment update failed: ${String(exc)}`;
+			pushToast(message, 'error');
+			throw new Error(message);
 		}
 	}
 
@@ -3889,8 +4083,21 @@
 		return created;
 	}
 
+	async function _finalizeSelectorFocusRestore(
+		snapshot: SelectorRefreshSnapshot | null
+	): Promise<void> {
+		if (snapshot === null) return;
+		await tick();
+		const id = await restoreSelectorFocusAfterRefresh(snapshot);
+		if (id !== null && id.startsWith('library.track.')) {
+			trackTable?.revealAndFocusSelectorTrack(id.slice('library.track.'.length));
+		}
+	}
+
 	async function _applyFilter(paneIndex: number, settle: FilterSettle): Promise<void> {
 		const p = panes[paneIndex];
+		const selectorSnap =
+			paneIndex === activePane ? captureSelectorRefreshSnapshot() : null;
 		p.setSearch(settle.query);
 		// A burst that settles after a pane switch still applies its query, but never
 		// paints where the user is looking: its keystrokes are DROPPED (S7), not latencies.
@@ -3910,6 +4117,7 @@
 			},
 			(cb) => requestAnimationFrame(() => cb(performance.now()))
 		);
+		void _finalizeSelectorFocusRestore(selectorSnap);
 	}
 
 	function setSearch(next: string): void {
@@ -3934,16 +4142,23 @@
 	 * cancels any pending keystroke settle so a superseded burst cannot land
 	 * on top of what was just clicked. */
 	function _setSearchNow(next: string, request?: BrowserSearchRequest): void {
+		const selectorSnap = captureSelectorRefreshSnapshot();
 		_filterDebounceFor(activePane).cancel();
 		panes[activePane].setSearch(next);
-		if (request === undefined) return;
+		if (request === undefined) {
+			void tick().then(() => _finalizeSelectorFocusRestore(selectorSnap));
+			return;
+		}
 		// A whole-collection command answers from server FTS, so its result is
 		// only knowable once that lands; everything else is already rendered.
 		// Genre chip filters stay client-side (filterRows), never FTS.
 		const active = panes[activePane];
 		if (active.whole_collection && !/^genre:/i.test(next.trim())) {
 			void _searchWholeCollection(active, next, request);
-		} else _reportBrowserSearchResult(request);
+		} else {
+			_reportBrowserSearchResult(request);
+			void tick().then(() => _finalizeSelectorFocusRestore(selectorSnap));
+		}
 	}
 
 	function _reportBrowserSearchResult(request: BrowserSearchRequest): void {
@@ -3977,6 +4192,16 @@
 		}
 		searchFocused = true;
 		searchFocusToken += 1;
+	}
+
+	function clearFiltersFromEmptyState(): void {
+		setRemixesFilter(false);
+		setVocalsFilter(false);
+		setAvailableOfflineFilter(false);
+		setNextOnlyFilter(false);
+		void setLibraryKeyFilter([]);
+		setHideBrokenLinks(false);
+		_setSearchNow('');
 	}
 
 	async function clearSearchAndReturn(): Promise<void> {
@@ -4084,12 +4309,15 @@
 		request?: BrowserSearchRequest
 	): Promise<void> {
 		const trimmed = query.trim();
+		const selectorSnap =
+			active === pane ? captureSelectorRefreshSnapshot() : null;
 		if (trimmed === '') {
 			active.search_results = [];
 			active.search_total = 0;
 			active.searching = false;
 			active.search_error = null;
 			if (request !== undefined) _reportBrowserSearchResult(request);
+			if (active === pane) await _finalizeSelectorFocusRestore(selectorSnap);
 			return;
 		}
 		active.searching = true;
@@ -4119,6 +4347,7 @@
 			if (active.search.trim() === trimmed) {
 				active.searching = false;
 				if (request !== undefined && active === pane) _reportBrowserSearchResult(request);
+				if (active === pane) await _finalizeSelectorFocusRestore(selectorSnap);
 			}
 		}
 	}
@@ -4472,11 +4701,11 @@
 		});
 	}
 
-	function saveTagListUi(): Promise<void> {
-		const name = window.prompt('Save Tag List as playlist', 'Tag List');
-		if (name === null || name.trim() === '') return Promise.resolve();
+	async function saveTagListUi(): Promise<void> {
+		const name = await askPlaylistName('Save Tag List as playlist', 'Tag List');
+		if (name === null) return;
 		return tagListActionUi('save', async () => {
-			const saved = await tagList.saveTagListAsPlaylist(name.trim());
+			const saved = await tagList.saveTagListAsPlaylist(name);
 			await _refreshPlaylists();
 			return `Saved Tag List as playlist "${saved.name}" (${saved.track_count} tracks)`;
 		});
@@ -4589,7 +4818,7 @@
 		uiPrefs.playlist_tree_width
 	)}
 >
-	<PerformanceRecorderRail {source} onspotify={selectSpotifySource} oncollection={selectCollectionSource} {historyOpen} onhistory={selectHistorySource} tagListCount={tagList.tagListCount.value} tagListOpen={tagList.isTagListId(pane.playlist_id)} ontaglist={openTagListUi} {explorerOpen} onexplorer={selectExplorerSource} recordable={library === null} />
+	<PerformanceRecorderRail {source} onspotify={selectSpotifySource} oncollection={selectCollectionSource} {historyOpen} onhistory={selectHistorySource} tagListCount={tagList.tagListCount.value} tagListOpen={tagList.isTagListId(pane.playlist_id)} ontaglist={openTagListUi} {explorerOpen} onexplorer={selectExplorerSource} {soundcloudOpen} onsoundcloud={selectSoundcloudSource} recordable={library === null} />
 	<div
 		class="tree-panel"
 		data-testid="playlist-tree"
@@ -4603,9 +4832,19 @@
 			<HistorySourcePanel
 				oncollection={selectCollectionSource}
 				onsaved={(id) => void openSavedHistoryPlaylist(id)}
-				onopennight={(date) => void _loadPane(panes[activePane], historyNightNode(date))}
+				onopennight={(date) => selectPlaylist(historyNightNode(date))}
+				onopensession={(address) => selectPlaylist(historySessionNode(address))}
+				selectedSessionId={historySessionAddress(pane.playlist_id) === null ? null : pane.playlist_id}
+				selectedSessionError={pane.error}
+				onretrysession={() => { const address = historySessionAddress(pane.playlist_id); if (address !== null) selectPlaylist(historySessionNode(address)); }}
 				toast={pushToast}
 			/>
+		{:else if soundcloudOpen && SoundcloudSourcePanel === null}
+			<p class="spotify-panel-status" role="status">
+				{soundcloudPanelError === null ? 'Loading SoundCloud...' : `SoundCloud panel failed to load: ${soundcloudPanelError}`}
+			</p>
+		{:else if soundcloudOpen && SoundcloudSourcePanel !== null}
+			<SoundcloudSourcePanel oncollection={selectCollectionSource} />
 		{:else if explorerOpen && ExplorerSourcePanel === null}
 			<p class="spotify-panel-status" role="status">
 				{explorerPanelError === null ? 'Loading Explorer...' : `Explorer panel failed to load: ${explorerPanelError}`}
@@ -4855,6 +5094,7 @@
 						/>
 					</svg>
 				</button>
+				<div class="library-filter-strip" role="group" aria-label="Library filters">
 				<label class="hide-broken" title={formatHideBrokenCheckboxTooltip()}>
 					<input
 						type="checkbox"
@@ -4873,31 +5113,6 @@
 					</svg>
 					<span>{LIBRARY_FILTER_LABELS.broken.name}</span>
 				</label>
-				<label
-					class="remixes-filter"
-					title="Keep only remixes: title version markers (remix / bootleg / rework / VIP / non-radio edit). The lyric repair signal joins this once the full-library alignment run lands"
-				>
-					<input
-						type="checkbox"
-						checked={uiPrefs.remixes_filter}
-						onchange={(e) => setRemixesFilter(e.currentTarget.checked)}
-					/>
-					<span>{LIBRARY_FILTER_LABELS.remixes.name}</span>
-				</label>
-				<label
-					class="vocals-filter"
-					title={vocalsTitle}
-				>
-					<input
-						type="checkbox"
-						checked={uiPrefs.vocals_filter}
-						onchange={(e) => setVocalsFilter(e.currentTarget.checked)}
-					/>
-					<span>{LIBRARY_FILTER_LABELS.vocals.name}</span>
-				</label>
-				{#if LibraryKeyFilterPopover}
-					<LibraryKeyFilterPopover {selectedRowKey} decks={DECK_IDS.map((d) => decks[d])} />
-				{/if}
 				<!--
 					pin 5e3ed689ad3a: this control used to live in `.search-options`,
 					which only renders while the search box is focused or non-empty, so
@@ -4930,6 +5145,32 @@
 					{/if}
 				</label>
 				<label
+					class="remixes-filter"
+					title="Keep only remixes: title version markers (remix / bootleg / rework / VIP / non-radio edit). The lyric repair signal joins this once the full-library alignment run lands"
+				>
+					<input
+						type="checkbox"
+						checked={uiPrefs.remixes_filter}
+						onchange={(e) => setRemixesFilter(e.currentTarget.checked)}
+					/>
+					<span>{LIBRARY_FILTER_LABELS.remixes.name}</span>
+				</label>
+				<label
+					class="vocals-filter"
+					title={vocalsTitle}
+				>
+					<input
+						type="checkbox"
+						checked={uiPrefs.vocals_filter}
+						onchange={(e) => setVocalsFilter(e.currentTarget.checked)}
+					/>
+					<span>{LIBRARY_FILTER_LABELS.vocals.name}</span>
+				</label>
+				{#if LibraryKeyFilterPopover}
+					<LibraryKeyFilterPopover {selectedRowKey} decks={DECK_IDS.map((d) => decks[d])} />
+				{/if}
+
+				<label
 					class="offline-filter"
 					title="Keep only tracks with local audio present (excludes cloud-only and streaming rows)"
 				>
@@ -4941,6 +5182,7 @@
 					/>
 					<span>{LIBRARY_FILTER_LABELS.offline.name}</span>
 				</label>
+				</div>
 				<button
 					type="button"
 					class="rb-lit-button nav-back"
@@ -4981,6 +5223,7 @@
 						</div>
 					{/if}
 					<SearchBox
+						headerSeam
 						value={pane.search}
 						mode={searchMode}
 						focusToken={searchFocusToken}
@@ -4999,6 +5242,7 @@
 				AutoPlay is using its activation order. Toggle it off and on to use this order.
 			</div>
 		{/if}
+		<InboxExplanation playlistId={pane.playlist_id} {relatedActive} />
 		{#if pane.kind === 'playlist' && pane.playlist_id !== null}
 			<PlaylistSetTabs playlistId={pane.playlist_id} rows={pane.rows} selectedOrders={pane.selected_orders} />
 		{/if}
@@ -5023,6 +5267,7 @@
 				onplay={(sid) => loadSuggest(sid, { play: true })}
 			/>
 		{:else}
+		<div class="list-panel-grow">
 		<SessionPlayedBanner />
 		<SelectionPlayedLength visibleRows={renderedRows} rows={pane.rows} selectedOrders={pane.selected_orders} />
 		<OffloadProgress />
@@ -5046,12 +5291,17 @@
 			progress={pane.load_progress}
 			searching={pane.searching}
 		/>
-		<!-- #13703: the track table is a selector leaf; W/S stay row movement inside it (#9395). -->
+		<!-- #13703: the track table is a selector group over its rows; W/S stay row movement inside it (#9395). -->
 		<div
 			class="tracks-sel-node"
-			use:selectorNode={{ id: libraryPaneSelectorId('tracks'), kind: 'leaf', enabled: true }}
+			use:selectorNode={{
+				id: libraryPaneSelectorId('tracks'),
+				kind: libraryPaneSelectorKind('tracks'),
+				enabled: true
+			}}
 		>
 		<TrackTable
+			bind:this={trackTable}
 			libraryMode={library !== null}
 			pairedPartnerIds={pairingIndex.partnerIds}
 			pairPartners={pairingGraph.partners}
@@ -5070,16 +5320,21 @@
 			sortKey={pane.sort_key}
 			sortDir={pane.sort_dir}
 			{emptyMessage}
+			missingTracksExplanation={
+				isMissingTracksId(pane.playlist_id) ? MISSING_TRACKS_RETENTION_EXPLANATION : null
+			}
 			onemptyretry={
 				wholeCollectionActive && pane.search_error !== null
 					? () => void _searchWholeCollection(pane, pane.search)
 					: undefined
 			}
+			onemptyclear={emptySearchClearOffer ? clearFiltersFromEmptyState : undefined}
 			{filterBypassNote}
 			restoreKey={`${activePane}:${navEpoch}`}
 			scrollTop={pane.scroll_top}
 			{browseScroll}
 			removable={editablePane}
+			collectionAll={source === 'collection' && pane.playlist_id === 'all'}
 			readOnly={readOnlyPane}
 			reorderable={reorderablePane}
 			{reorderBlocked}
@@ -5128,6 +5383,7 @@
 			onrelocated={() => void _reloadActivePane()}
 			oneditrefresh={() => void _reloadActivePane()}
 			onaddtoplaylist={(ids) => openAddToPlaylistPicker(ids)}
+			onnewplaylistfromselection={(ids) => void newPlaylistFromSelectionUi(ids)}
 			shuffleDeps={playlistShuffleDeps}
 			ongenrefilter={genreFilter}
 			{genreFilterUntil}
@@ -5177,6 +5433,9 @@
 					sortKey={other.sort_key}
 					sortDir={other.sort_dir}
 					emptyMessage={other.loading ? null : other.playlist_id === null ? 'Click the title above, then pick a playlist in the tree' : 'No tracks'}
+					missingTracksExplanation={
+						isMissingTracksId(other.playlist_id) ? MISSING_TRACKS_RETENTION_EXPLANATION : null
+					}
 					restoreKey={`${panes.indexOf(other)}:${navEpoch}`}
 					scrollTop={other.scroll_top}
 					readOnly
@@ -5207,6 +5466,7 @@
 				ontoggle={(tag) => void toggleMyTagUi(tag)}
 			/>
 		{/if}
+		</div>
 		</div>
 		{/if}
 		{#if filterFallbackNote !== null}
@@ -5247,7 +5507,14 @@
 		</div>
 		<!-- LIBWS-03: the suggest strips follow deck 1, which Library mode lacks. -->
 		{#if !isLibraryPanelsCollapsed() && library === null}
-			<div class="library-panels-strips" class:busy={deckLoadBusy} aria-busy={deckLoadBusy}>
+			<div
+				class="library-panels-strips"
+				class:busy={deckLoadBusy}
+				role="region"
+				aria-label="Next and Recommended track suggestions"
+				tabindex="0"
+				aria-busy={deckLoadBusy}
+			>
 			{#if deckLoadBusy}
 				<div class="library-panels-load-overlay" data-testid="library-panels-deck-load-spinner">
 					<SpinnerIcon size={14} />
@@ -5279,7 +5546,6 @@
 			</div>
 		{/if}
 	</div>
-	<ConnDotsStrip libDot={libraryHealth} beDot={backendOnline} feDot={frontendOnline} softDots={softConnDots} />
 	<div class="bottom-bar">
 		{#if usbDetectPulseActive()}
 			<button
@@ -5311,6 +5577,8 @@
 		     (pin 571f4281ecea, the maintainer, Wed 2 Sep 2026). -->
 		<span class="wordmark">open dj</span>
 		<LibraryJobsChrome />
+		<!-- LIBUX-15702: the one set of status dots sits here, bottom left, beside the coverage dots. -->
+		<ConnDotsStrip libDot={libraryHealth} beDot={backendOnline} feDot={frontendOnline} softDots={softConnDots} />
 		<div class="library-health" aria-label="library processing health">
 			{#each [frontendOnline, backendOnline, libraryHealth, vocalsCompletion, stemsCompletion, lyricsCompletion] as dot (dot.label)}
 				<button
@@ -5379,6 +5647,17 @@
 		</span>
 	</div>
 </section>
+
+{#if namePrompt && NamePromptDialog}
+	{#key namePrompt}
+		<NamePromptDialog
+			title={namePrompt.title}
+			initial={namePrompt.initial}
+			onsubmit={(name) => settleNamePrompt(name)}
+			oncancel={() => settleNamePrompt(null)}
+		/>
+	{/key}
+{/if}
 
 {#if browserConfirmPending && BrowserConfirmDialog}
 	<!-- Keyed per request (PR #4014, Sol P2): a superseding confirmation remounts
@@ -5494,14 +5773,44 @@
 	 * `.load-confirm` is `position: fixed`, which this rule cannot clip
 	 * because `.list-panel` establishes no containing block for it (no
 	 * transform/filter/contain here, only `position: relative`). */
-	/* LIBUX-9754: the wrappers vanish from layout until split is on, so one table lays out as before. */
-	.split-tables,
-	.split-tables:not(.split) > .split-col {
-		display: contents;
+	/* LIBUX-02: one flex grow bucket for the table stack so Next/Recommended
+	 * reclaim goes to TrackTable, not a wrapping pane header. */
+	/* LIBUX-02 floor: thead + 3 compact rows + scrollbar gutter, so with four
+	 * decks on a 1280x800 or 1440x900 window the strips yield, not the rows. */
+	.list-panel-grow {
+		--list-panel-table-floor: calc(20px + 3 * 22px + 17px);
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		min-height: var(--list-panel-table-floor);
+		min-width: 0;
 	}
-	/* Issue #10026: closed, the dock adds no box; open, the tables and the My Tag pane share a row. */
+	.list-panel-grow :global(.tt-root) {
+		flex: 1 1 0;
+		min-height: var(--list-panel-table-floor);
+	}
+	/* LIBUX-9754: single-table mode uses a real column; split mode keeps grid. */
+	.split-tables:not(.split) {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+	}
+	.split-tables:not(.split) > .split-col {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+	}
+	/* Issue #10026: the dock always participates in the grow bucket; open adds My Tag. */
 	.mytag-dock {
-		display: contents;
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
 	}
 	.mytag-dock.open {
 		display: flex;
@@ -5603,6 +5912,13 @@
 		min-width: 0;
 		container: browser-header / inline-size;
 	}
+	/* UIBORDER-13677 (#13525): pane-header owns the bottom seam; child controls
+	 * must not paint a second horizontal edge (border-audit reads width, not color). */
+	.pane-header .header-controls-cluster > :global(.rb-lit-button),
+	.pane-header :global(.library-key-filter-pop) > :global(.rb-lit-button) {
+		border-top-width: 0;
+		border-bottom-width: 0;
+	}
 	.header-right {
 		display: flex;
 		align-items: flex-start;
@@ -5674,6 +5990,31 @@
 	 * Capping it at the stack's width lets the search field shrink instead. */
 	.search-stack > :global(.explainer) {
 		max-width: 100%;
+	}
+	.library-filter-strip {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex: 0 1 auto;
+		min-width: 176px;
+		max-width: 220px;
+		overflow: hidden;
+		white-space: nowrap;
+		mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
+		transition: max-width 180ms ease;
+	}
+	.library-filter-strip:hover,
+	.library-filter-strip:focus-within {
+		max-width: min(80vw, 900px);
+		mask-image: none;
+	}
+	.library-filter-strip > * {
+		flex: none;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.library-filter-strip {
+			transition: none;
+		}
 	}
 	.search-options {
 		display: flex;
@@ -5765,14 +6106,29 @@
 	/* PERF-UI-01: at 1280x720 leftover is ~107px after the compact
 	 * wavestack. A wrapping pane-header (~45px) would steal the one
 	 * visible track row. Keep the 24px floor; overflow clips inert
-	 * header-right buttons rather than wrapping. */
-	@media (max-height: 799px) {
+	 * header-right buttons rather than wrapping.
+	 * 800px matches performance-library-panels.spec.ts (LIBUX-17 gate).
+	 * 1003px matches LIBUX-02 strip reclaim at 1680x1003: a freed strip must
+	 * not let the header wrap and eat the returned pixels. */
+	@media (max-height: 800px), (min-height: 1003px) {
 		.pane-header {
+			height: 24px;
 			max-height: 24px;
 			overflow: hidden;
+			align-items: center;
+		}
+		.header-right {
+			height: 24px;
+			max-height: 24px;
+			overflow: hidden;
+			align-items: center;
 		}
 		.header-controls-cluster {
 			flex-wrap: nowrap;
+			align-items: center;
+			height: 24px;
+			max-height: 24px;
+			overflow: hidden;
 		}
 	}
 	.library-panels-collapse-bar {
@@ -5792,13 +6148,30 @@
 	 * 52px reservation lives on the body so it is not also the shrink floor. */
 	.library-panels-strips {
 		position: relative;
-		flex: 0 1 auto;
+		/* LIBUX-02: reserve the full strip column (52px body + 2px scroll pad) in the
+		 * flex layout, not only in paint, so TrackTable regains the same amount when
+		 * this block unmounts (performance-library-panels at 1680x1003). `0 0 auto`
+		 * used content ~31px while the box measured 52px. */
+		flex: 0 0 54px;
 		width: 100%;
-		min-height: 26px;
+		min-height: 54px;
 		overflow: hidden auto;
+	}
+	/* LIBUX-8186: below 1003px, shrink and scroll so mono-dev border audit can
+	 * reach the PAIRED row without clipping (ui-border-audit at 1000px). */
+	@media (max-height: 1002px) {
+		.library-panels-strips {
+			flex: 0 1 auto;
+			flex-basis: auto;
+			min-height: 0;
+			max-height: none;
+		}
 	}
 	.library-panels-strips-body {
 		min-height: 52px;
+		/* Room for rec-paired-row's bottom border when scrolled flush (LIBUX-8186). */
+		padding-bottom: 2px;
+		box-sizing: border-box;
 	}
 	.library-panels-strips.busy > :not(.library-panels-load-overlay) {
 		pointer-events: none;
@@ -5968,6 +6341,9 @@
 		text-align: left;
 		white-space: normal;
 		box-shadow: 0 3px 10px rgb(0 0 0 / 40%);
+		/* A read-only tooltip: it must never take a click meant for the library
+		 * underneath, and the pointer resting on it must not hold it open. */
+		pointer-events: none;
 	}
 	.health-popover p {
 		margin: 0 0 4px;

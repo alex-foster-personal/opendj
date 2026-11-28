@@ -1,7 +1,7 @@
 """AGENT-21: a claimed order that times out leaves no held claim behind (issue #13211).
 [if] a claimed order gets no result within the result deadline [then] nothing stays held, [else stop].
 
-(private path), "Scope and diagnosis": a closed page can
+private-path-redacted, "Scope and diagnosis": a closed page can
 claim an order and never answer. POST /commands answers 503 page_gone after the
 result deadline; this file pins the cleanup after that answer and that the normal
 result path is unchanged when the page answers in time.

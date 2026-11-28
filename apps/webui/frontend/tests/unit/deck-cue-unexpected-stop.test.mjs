@@ -1,4 +1,4 @@
-// requirement: AUDIOLIVE-4806
+// requirement: AUDIOLIVE-4806, AUDIOLIVE-15077
 // [if] CUE is pressed on a playing deck [then] the deck returns to its cue point and stops with no unexpected-stop toast and no fault row, [else stop].
 // [if] a deck that is already coming to rest is sent to another position [then] nothing is reported, because no deck went from playing to stopped, [else stop].
 // [if] a deck stops with no command behind it [then] the stop is still reported with a toast and a fault row, [else stop].
@@ -25,6 +25,8 @@
  * this file. Every control below names the mutation it exists to catch.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
 
 import { atRest, audiblyPlaying, bundleRealEngine, startRealEngine } from './real-engine-rig.mjs';
@@ -86,6 +88,7 @@ describe(
 			);
 		});
 
+		// [if] CUE is pressed on a playing deck [then] no unexpected-stop is reported, [else stop].
 		it('CUE on a playing deck: the deck stops at its cue point and nothing is reported', async () => {
 			await loadAndPlay();
 			await rig.engine.pressCue(1);
@@ -152,6 +155,7 @@ describe(
 			);
 		});
 
+		// [if] Crash Rescue Undo runs after rescueResumeTogether on a loaded deck [then] Undo is not reported, [else stop].
 		it('Crash Rescue Undo stops the rescued deck and nothing is reported', async () => {
 			await rig.engine.load(1, SID_A, { stems: false });
 			// 4c5540e6a5 (RESCUE-06): the resume names the master deck it must include.
@@ -208,6 +212,7 @@ describe(
 			);
 		});
 
+		// [if] onProcessorError fires while a deck is playing [then] one fault row is recorded, [else stop].
 		it('control: a deck whose processor fails while playing IS reported', async () => {
 			// Catches the overshoot: a fix that quiets the reporter itself, not the
 			// one caller that forgot to say it was a command.
@@ -220,6 +225,7 @@ describe(
 			assert.deepEqual(errorToasts, ['Deck 1 stopped unexpectedly. The audio processor failed.']);
 		});
 
+		// [if] an uncommanded stop after CUE [then] exactly one fault row is owed for that stop alone, [else stop].
 		it('control: after a CUE press a stop with no command behind it is still attributed to nobody, and reported', async () => {
 			// Catches the overshoot: the command tag outliving the press that set it
 			// (or becoming the default), which would silence every later stop.
@@ -248,6 +254,16 @@ describe(
 			assert.deepEqual(errorToasts, [
 				'Deck 1 stopped at 0:01, before the decoded audio ends (0:04). The audio file may be cut short.'
 			]);
+		});
+
+		// [if] either quarantined it still carries skip #8530 [then] this fails, [else stop].
+		it('this file does not quarantine any case under #8530', () => {
+			const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+			assert.doesNotMatch(
+				source,
+				/skip:\s*['"][^'"]*#8530/,
+				'a #8530 quarantine skip came back on this file'
+			);
 		});
 	}
 );

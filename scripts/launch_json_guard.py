@@ -1,4 +1,4 @@
-"""``(private path)`` hygiene guard (OPS-31, issue #2558).
+"""``private-path-redacted`` hygiene guard (OPS-31, issue #2558).
 
 Verifies the presence of the good thing (a launch.json that will actually
 start the server it names, on the port it claims) rather than the absence
@@ -263,7 +263,7 @@ def validate(config: dict, *, repo_root: Path = REPO_ROOT) -> list[str]:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m scripts.launch_json_guard",
-        description="verify (private path) entries are internally consistent",
+        description="verify private-path-redacted entries are internally consistent",
     )
     parser.add_argument("--launch-json", type=Path, default=DEFAULT_LAUNCH_JSON)
     parser.add_argument("--json", action="store_true")

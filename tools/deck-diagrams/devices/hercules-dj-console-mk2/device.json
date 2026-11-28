@@ -1,0 +1,9 @@
+{
+  "map_name": "DJ Console\\s*Mk\\s*2\\b",
+  "map_const": "HERCULES_DJ_CONSOLE_MK2_MAP",
+  "map_ts": "apps/webui/frontend/src/lib/rb/midi/maps/hercules-dj-console-mk2.ts",
+  "panel_w": 235.0,
+  "panel_d": 200.0,
+  "panel_size_source": "Hercules DJ Console Mk2 product sheet, Technical specifications: Portable DJ Mixer 235x200x65mm; top face per Operation Manual section 4.3",
+  "display_name": "2-channel computer DJ console"
+}

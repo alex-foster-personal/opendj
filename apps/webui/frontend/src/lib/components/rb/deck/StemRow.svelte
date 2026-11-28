@@ -3,7 +3,8 @@
 	// solo; scroll sets the stem level; double-click returns it to unity
 	// (STEMPERF-11699). All paths dispatch through the typed browser-agent
 	// command surface. STEMPERF-11695: ACA / INST / ALL quick chips (deck only)
-	// plan the same commands.
+	// plan the same commands. STEMPERF-11755: MUTE / SOLO mode on the deck row
+	// (issue #10316).
 	import type { DeckState } from '$lib/rb/deck-state-types';
 	import {
 		createChipClickArbiter,
@@ -17,6 +18,14 @@
 	import type { SeparateActionView } from '$lib/rb/stem-separate-view';
 	import { stemStatusView } from '$lib/rb/stem-status';
 	import { quickModeActive, type StemQuickMode } from '$lib/rb/stem-quick-mode';
+	import {
+		nextStemRowMode,
+		stemRowClickCommand,
+		stemRowClickHint,
+		stemRowModeTip,
+		type StemRowCommand,
+		type StemRowMode
+	} from '$lib/rb/stem-row-mode';
 	import type { StemControl } from '$lib/rb/stem-types';
 	import { WHEEL_STEP, wheelAdjust } from '$lib/rb/wheel-adjust';
 	import { optionalSelectorNode, stemRowLeaf } from './deck-stem-selector-ids';
@@ -34,7 +43,10 @@
 		stemsResetOn = false,
 		onOpenResetConfig = () => {},
 		onQuickMode,
-		selectorPrefix = null
+		selectorPrefix = null,
+		mode = 'mute',
+		onModeChange,
+		onStemCommand
 	}: {
 		deck: DeckState;
 		pending: boolean;
@@ -60,6 +72,12 @@
 		/** #14471: selector group id for one leaf per button (the deck passes `deck.<n>.stems`);
 		 * null registers no selector nodes (the mixer strip registers its own stem leaves). */
 		selectorPrefix?: string | null;
+		/** STEMPERF-11755: MUTE or SOLO mode. Default mute. */
+		mode?: StemRowMode;
+		/** STEMPERF-11755: flip MUTE / SOLO. Deck only; when absent the static MUTE label shows. */
+		onModeChange?: (mode: StemRowMode) => void;
+		/** STEMPERF-11755: dispatch stem-row-mode commands. Deck only; when absent, onMute/onSolo path. */
+		onStemCommand?: (command: StemRowCommand) => Promise<void>;
 	} = $props();
 
 	const QUICK: readonly { mode: StemQuickMode; label: string; tip: string }[] = [
@@ -97,6 +115,8 @@
 	 * live always carries this reason on hover, and the deck shows its label. */
 	const view = $derived(stemStatusView(deck.stems));
 	const statusTip: string = $derived(view.tip);
+	/** #12449: chips are busy while a command is pending or the deck's stems are loading. */
+	const chipBusy: boolean = $derived(pending || view.busy);
 
 	function chipTip(stem: StemControl, label: string): string {
 		if (unavailable(stem)) {
@@ -108,7 +128,15 @@
 		const ctrl = deck.stems.controls[stem];
 		const state = ctrl.solo ? 'solo selected' : ctrl.muted ? 'muted now' : 'unmuted (other solo/group controls still apply)';
 		const level = stemChipDbLabel(ctrl.gain);
-		return `${label} stem is ${state}, level ${level}. Click to mute, Shift+click to solo, scroll for level, double-click for unity. ${statusTip}`;
+		return `${label} stem is ${state}, level ${level}. ${stemRowClickHint(mode)}. Scroll for level; double-click for unity. ${statusTip}`;
+	}
+
+	function chipAriaLabel(stem: StemControl, label: string): string {
+		if (onStemCommand !== undefined) {
+			if (mode === 'solo') return `${label} stem solo deck ${deck.deck_id}; Shift+click mute`;
+			return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
+		}
+		return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
 	}
 
 	// Every click dispatches at once; a double-click's two clicks cancel out, so the dblclick only resets gain.
@@ -118,13 +146,35 @@
 		onGain: (stem, value) => onGain(stem, value)
 	});
 
-	function toggle(event: MouseEvent, stem: StemControl): void {
+	async function toggle(event: MouseEvent, stem: StemControl): Promise<void> {
+		if (onStemCommand !== undefined) {
+			const cmd = stemRowClickCommand(deck.deck_id, mode, event.shiftKey, stem, deck.stems);
+			if (cmd === null) return;
+			await onStemCommand(cmd);
+			return;
+		}
 		arbiter.click({ stem, shift: event.shiftKey });
 	}
 </script>
 
 	<div class="stems" role="group" aria-label={`stem controls deck ${deck.deck_id}`} data-stems-status={deck.stems.status} data-stems-state={view.name} data-stems-phase={deck.stems.load?.phase ?? null} title={statusTip}>
-	<span class="mute">MUTE</span>
+	{#if onModeChange !== undefined}
+		<button
+			type="button"
+			class="mode"
+			class:solo={mode === 'solo'}
+			data-testid={`stem-row-mode-${testIdScope}-${deck.deck_id}`}
+			data-mode={mode}
+			aria-pressed={mode === 'solo'}
+			aria-label={`Stem button mode deck ${deck.deck_id}: ${mode === 'solo' ? 'SOLO' : 'MUTE'}`}
+			title={stemRowModeTip(mode)}
+			onclick={() => onModeChange(nextStemRowMode(mode))}
+		>
+			{mode === 'solo' ? 'SOLO' : 'MUTE'}
+		</button>
+	{:else}
+		<span class="mute">MUTE</span>
+	{/if}
 	{#each visibleStems as stem (stem.id)}
 		{@const level = stemChipLevelView(deck.stems.controls[stem.id].gain)}
 		{@const fill = stemChipFill(deck.stems, stem.id)}
@@ -136,9 +186,9 @@
 			class:unavailable={unavailable(stem.id)}
 			disabled={!ready || unavailable(stem.id)}
 			data-fill={stemChipFillAttr(fill)}
-			aria-busy={pending}
+			aria-busy={chipBusy}
 			title={chipTip(stem.id, stem.label)}
-			aria-label={`${stem.label} stem mute deck ${deck.deck_id}; Shift+click solo`}
+			aria-label={chipAriaLabel(stem.id, stem.label)}
 			data-testid={`stem-${stem.id}-${testIdScope}-${deck.deck_id}`}
 			data-unavailable={unavailable(stem.id)}
 			aria-pressed={deck.stems.controls[stem.id].muted}
@@ -171,7 +221,7 @@
 				class="quick"
 				class:active={quickActive === q.mode}
 				disabled={!ready}
-				aria-busy={pending}
+				aria-busy={chipBusy}
 				aria-pressed={quickActive === q.mode}
 				data-active={quickActive === q.mode}
 				data-testid={`stem-quick-${q.mode}-${testIdScope}-${deck.deck_id}`}
@@ -263,6 +313,22 @@
 		color: var(--rb-text-dim);
 		font-weight: 600;
 		margin-right: 2px;
+	}
+	.mode {
+		background: transparent;
+		border: 1px solid var(--rb-border);
+		border-radius: 2px;
+		color: var(--rb-stem-ink, var(--rb-text));
+		font-family: var(--rb-font);
+		font-size: var(--rb-fs-label);
+		font-weight: 600;
+		padding: 1px 6px;
+		margin-right: 2px;
+		cursor: pointer;
+	}
+	.mode.solo {
+		border-color: var(--rb-accent, #49c8ff);
+		color: color-mix(in srgb, var(--rb-accent, #49c8ff) 60%, var(--rb-text));
 	}
 	.chip {
 		background: color-mix(in srgb, var(--chip-color) 15%, transparent);

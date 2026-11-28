@@ -5,7 +5,8 @@
  * then loudest on-air gain, then lowest deck id. The dispatcher installs the
  * shared automatic handoff runners in automatic-handoff-runners.ts. No engine or IPC imports.
  */
-import { TRIM_MAX_GAIN } from '$lib/player/constants';
+import { trimGainFromKnob } from '$lib/rb/trim-law';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
 // The engine reads the plan gate through this module, which already owns the election hold it feeds.
 export { autoPlayYieldsNow } from './auto-play-plan-gate';
 import { autoGainLinear } from '$lib/rb/auto-gain.svelte';
@@ -75,7 +76,7 @@ export function onAirGain(deck: MasterElectionDeck, crossfader: number, master: 
 	// `trim` is the knob; the trim stage also multiplies in the deck's auto
 	// gain (AUTOGAIN-02, up to 12 dB either way), read here so every caller
 	// (Web Audio election and handoff, the Rust sync) judges what is heard.
-	return deck.trim * TRIM_MAX_GAIN * autoGainLinear(deck.id) * deck.fader * _xfGainFor(deck.assign, crossfader) * master;
+	return trimGainFromKnob(deck.trim, uiPrefs.trim_range_db) * autoGainLinear(deck.id) * deck.fader * _xfGainFor(deck.assign, crossfader) * master;
 }
 
 function _isEligible(deck: MasterElectionDeck): boolean {

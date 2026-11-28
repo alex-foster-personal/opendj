@@ -3,7 +3,7 @@
 Pure bytes in, bytes out: no sockets, no discovery or sync packets. One data packet is the
 root layer (ACN identifier, CID), the framing layer (source name, priority, sequence,
 options, universe) and the DMP layer (start code then the DMX slots). Spec item L23 in
-``(private path)``.
+``private-path-redacted``.
 """
 
 from __future__ import annotations
@@ -136,14 +136,21 @@ def load_or_create_cid(settings_path: Path) -> uuid.UUID:
     A source keeps one CID for its lifetime so receivers see one stable sender; other keys in
     the settings file are kept as they are.
     """
-    settings: dict[str, object] = (
-        json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
-    )
+    if settings_path.exists():
+        try:
+            settings: dict[str, object] = json.loads(settings_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{settings_path} is not valid JSON") from exc
+    else:
+        settings = {}
     if not isinstance(settings, dict):
         raise TypeError(f"{settings_path} must hold a JSON object")
     stored = settings.get(CID_SETTINGS_KEY)
     if stored is not None:
-        return uuid.UUID(str(stored))
+        try:
+            return uuid.UUID(str(stored))
+        except ValueError as exc:
+            raise ValueError(f"{settings_path} has invalid {CID_SETTINGS_KEY}: {stored!r}") from exc
     cid = uuid.uuid4()
     settings[CID_SETTINGS_KEY] = str(cid)
     settings_path.parent.mkdir(parents=True, exist_ok=True)

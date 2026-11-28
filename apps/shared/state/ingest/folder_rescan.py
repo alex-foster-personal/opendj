@@ -17,7 +17,7 @@ id already routes every path through ``path_collision_key`` (NFC-normalize +
 casefold) before hashing, so two byte-different spellings of one real,
 unchanged file hash identically and cancel out of the diff. Comparing raw
 ``tracks.file_path`` strings instead would flag that file as both removed
-and added on every single cycle -- see ``(private path)``
+and added on every single cycle -- see ``private-path-redacted``
 "one defect or one instance": normalization drift is exactly the class of
 bug a raw-path diff cannot see coming.
 

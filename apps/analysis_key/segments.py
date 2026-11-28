@@ -1,6 +1,6 @@
 """Key-change segmentation: bar-synchronous chroma, HMM/Viterbi over bars.
 
-`(private path)` section 5, "Key changes": "bar-synchronous chroma
+`private-path-redacted` section 5, "Key changes": "bar-synchronous chroma
 on own downbeats, the EDM-profile posterior (the shipping key producer) as
 emissions, HMM + Viterbi over bars, minimum 8-bar segments". No DJ tool
 exposes segments, so there is no ground truth to fit against and the block is
@@ -217,14 +217,35 @@ def _transition_log_probs() -> np.ndarray:
     return matrix
 
 
-def _viterbi(log_emissions: np.ndarray) -> list[int]:
-    """Most likely key per bar, under a stay-put-biased chain."""
+def _bar_index_for_marker(grid: BarGrid, at_s: float) -> int:
+    """Bar index for a tempo marker time on this own grid."""
+    for index, (start, end) in enumerate(zip(grid.starts, grid.ends, strict=True)):
+        if start <= at_s < end:
+            return index
+    if at_s < grid.starts[0]:
+        return 0
+    return grid.n_bars - 1
+
+
+def split_bars_for_marker_times(
+    grid: BarGrid, marker_times_s: Sequence[float]
+) -> frozenset[int]:
+    """Own-bar indices where the key HMM may change, from tempo markers."""
+    return frozenset(_bar_index_for_marker(grid, t) for t in marker_times_s)
+
+
+def _viterbi(
+    log_emissions: np.ndarray, *, split_bars: frozenset[int]
+) -> list[int]:
+    """Most likely key per bar; key changes only at ``split_bars`` bar indices."""
     transition = _transition_log_probs()
     n_bars = log_emissions.shape[1]
+    neg_inf = float(-1e30)
     scores = log_emissions[:, 0].copy()
     backpointers: list[np.ndarray] = []
     for bar in range(1, n_bars):
-        candidates = scores[:, None] + transition
+        trans = transition if bar in split_bars else _masked_diagonal_only(transition, neg_inf)
+        candidates = scores[:, None] + trans
         best_previous = np.argmax(candidates, axis=0)
         backpointers.append(best_previous)
         scores = candidates[best_previous, np.arange(_N_KEYS)] + log_emissions[:, bar]
@@ -233,6 +254,14 @@ def _viterbi(log_emissions: np.ndarray) -> list[int]:
         path.append(int(best_previous[path[-1]]))
     path.reverse()
     return path
+
+
+def _masked_diagonal_only(transition: np.ndarray, neg_inf: float) -> np.ndarray:
+    """Leave self-transitions; forbid changing key on this bar."""
+    masked = transition.copy()
+    off_diagonal = ~np.eye(_N_KEYS, dtype=bool)
+    masked[off_diagonal] = neg_inf
+    return masked
 
 
 #-----------------------------------------------------------------------------
@@ -378,6 +407,7 @@ def segment_from_log_emissions(
     *,
     duration_s: float,
     confidences: np.ndarray | None = None,
+    split_bars: frozenset[int] | None = None,
 ) -> SegmentBlock:
     """Viterbi decode, merge short runs, and build segments from log emissions.
 
@@ -411,15 +441,21 @@ def segment_from_log_emissions(
     confidence_matrix = (
         confidences if confidences is not None else _softmax_columns(log_emissions)
     )
+    effective_splits = frozenset() if split_bars is None else split_bars
     runs = _merge_short_runs(
-        _runs(_viterbi(log_emissions)), floor=MIN_SEGMENT_BARS
+        _runs(_viterbi(log_emissions, split_bars=effective_splits)),
+        floor=MIN_SEGMENT_BARS,
     )
     segments = tuple(_segment_from_run(run, confidence_matrix, grid) for run in runs)
     return SegmentBlock(status="ok", reason=None, segments=segments)
 
 
 def segment_bars(
-    chroma: np.ndarray, grid: BarGrid, *, duration_s: float
+    chroma: np.ndarray,
+    grid: BarGrid,
+    *,
+    duration_s: float,
+    split_bars: frozenset[int] | None = None,
 ) -> SegmentBlock:
     """One key segment per stable stretch of bars, from per-bar chroma.
 
@@ -450,6 +486,7 @@ def segment_bars(
         grid,
         duration_s=duration_s,
         confidences=correlations,
+        split_bars=split_bars,
     )
 
 
@@ -479,6 +516,7 @@ def segment_audio(
     beats: Sequence[Mapping[str, Any]],
     *,
     duration_s: float,
+    split_bars: frozenset[int] | None = None,
 ) -> SegmentBlock:
     """`bar_grid_from_beats` -> `bar_chroma` -> `segment_bars`, in one call.
 
@@ -489,7 +527,10 @@ def segment_audio(
     if grid is None:
         return missing_block()
     return segment_bars(
-        bar_chroma(chroma, list(times), grid), grid, duration_s=duration_s
+        bar_chroma(chroma, list(times), grid),
+        grid,
+        duration_s=duration_s,
+        split_bars=split_bars,
     )
 
 
@@ -523,5 +564,6 @@ __all__ = [
     "segment_audio",
     "segment_bars",
     "segment_from_log_emissions",
+    "split_bars_for_marker_times",
     "structure_windows_for_claims",
 ]

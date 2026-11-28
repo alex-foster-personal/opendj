@@ -23,6 +23,7 @@ import {
 } from './commanded-move-presentation';
 import { beginAnimation, endAnimation } from './dial-animations.svelte';
 import { frameOrTimeout } from './frame-backstop';
+import { scheduledRampPresentation } from './ramp-schedule.svelte';
 import {
 	linkedPartnerId,
 	onKnobHandInput,
@@ -294,9 +295,10 @@ export function commandedMoveLanding(controlId: string): CommandedMoveLanding | 
 	return commandedMoveView.landed[controlId] ?? null;
 }
 
-/** Target and progress of the commanded move driving `controlId`, or null when none runs. */
+/** Target and progress of the commanded move driving `controlId`, or of a ramp queued or running
+ * on it (DIALQ: digit keys, the Animate box, agent ramps); null when none. */
 export function commandedMovePresentation(controlId: string): CommandedMovePresentation | null {
-	return commandedMoveView.active[controlId] ?? null;
+	return commandedMoveView.active[controlId] ?? scheduledRampPresentation(controlId);
 }
 
 export function _setCommandedMoveClockForTests(clock: CommandedMoveClock | null): void {

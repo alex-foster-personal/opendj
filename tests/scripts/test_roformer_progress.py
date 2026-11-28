@@ -4,7 +4,7 @@ Everything here is pure arithmetic over hand-built Dict snapshots -- no Modal
 import, no network, no GPU. The two functions that DO touch Modal
 (read_state, containers_live_from_modal_cli) are thin I/O wrappers around
 this math and are exercised by the live smoke test instead (see
-(private path) / the task's own live-smoke requirement).
+private-path-redacted / the task's own live-smoke requirement).
 
 Single-line intent, in the repo's regression style:
   - if reduce_state loses the run-meta entry then every downstream stat is meaningless

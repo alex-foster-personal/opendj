@@ -53,7 +53,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Auto-mark webui tests with pytest.mark.rb_parity at collection time.
 
     The focused Rekordbox parity gates select with ``-m rb_parity``, and
-    (private path) enrolls every
+    private-path-redacted enrolls every
     tests/webui/test_*.py by rglob. A new webui test file must therefore be
     selected with no hand-written marker (issue #1140): this hook supplies the
     marker. It is handed items from the whole collection session, not just

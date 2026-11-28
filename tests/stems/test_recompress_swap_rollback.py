@@ -23,11 +23,10 @@ from apps.stems import recompress as rc
 from tests.stems.recompress_support import (
     _data_dir,
     _flac_bundle,
-    _fresh_parts,
-    _publish_result,
     _source,
     _the_two_flac_publishers,
 )
+from tests.stems.stem_set_support import PARTS, mp3_parts_at, mp3_source, publish_result
 
 pytestmark = [pytest.mark.requirement("STEM-58"), pytest.mark.requires_audio_stack]
 
@@ -139,7 +138,7 @@ def test_a_failed_first_publish_leaves_no_bundle_at_its_path(tmp_path: Path, new
 
 
 def test_the_flush_after_the_move_in_is_inside_the_rollback() -> None:
-    """[if] replace_bundle_dir moves the new bundle in [then] the flush of its parent that follows runs inside the try that undoes it, [else stop].
+    """[if] _replace_bundle_dir moves the new bundle in [then] the flush of its parent that follows runs inside the try that undoes it, [else stop].
 
     That flush sat after the try, so a flush that raised reported a failed
     publish with the new bundle live and the old one in the backup (Codex on
@@ -153,7 +152,7 @@ def test_the_flush_after_the_move_in_is_inside_the_rollback() -> None:
 
     from apps.stems import bundle_lock
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(bundle_lock.replace_bundle_dir)))
+    tree = ast.parse(textwrap.dedent(inspect.getsource(bundle_lock._replace_bundle_dir)))
     (guarded,) = [node for node in ast.walk(tree) if isinstance(node, ast.Try)]
     body = [ast.unparse(stmt) for stmt in guarded.body]
     move_in = next(i for i, stmt in enumerate(body) if "new_dir.rename(dest)" in stmt)
@@ -163,7 +162,7 @@ def test_the_flush_after_the_move_in_is_inside_the_rollback() -> None:
 
 
 def test_every_post_rename_step_of_a_swap_is_inside_its_rollback() -> None:
-    """[if] replace_bundle_dir or the recompress swap moves a bundle [then] every rename and flush runs inside the try that undoes it, [else stop].
+    """[if] _replace_bundle_dir or the recompress swap moves a bundle [then] every rename and flush runs inside the try that undoes it, [else stop].
 
     The move aside and its flushes sat before the try, so a flush that
     raised after the move left the path empty (Sol on #6820). A failing
@@ -182,8 +181,11 @@ def test_every_post_rename_step_of_a_swap_is_inside_its_rollback() -> None:
     from apps.stems import bundle_lock
 
     for function, moves in (
-        (bundle_lock.replace_bundle_dir, {"dest.rename(backup)", "fsync_dir(backup.parent)", "new_dir.rename(dest)"}),
-        (rc._swap_in, {"_rename_durably(bundle_dir, backup_dir)", "_rename_durably(new_dir, bundle_dir)"}),
+        (bundle_lock._replace_bundle_dir, {"dest.rename(backup)", "fsync_dir(backup.parent)", "new_dir.rename(dest)"}),
+        (
+            rc._commit_retained_bundle,
+            {"_rename_durably(bundle_dir, backup_dir)", "_rename_durably(new_dir, bundle_dir)"},
+        ),
     ):
         tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
         guarded = [
@@ -220,7 +222,7 @@ def test_a_staging_directory_that_cannot_be_removed_is_reported_by_name(tmp_path
         raise OSError("disk full")
 
     with pytest.raises(OSError, match="disk full"):
-        publish_bundle(bundle, failing_write, lambda entry: True)
+        publish_bundle(bundle, write=failing_write)
     assert list(staging_root.iterdir()) == [], "control: a removable staging directory is removed"
 
     def stuck_write(staging: Path) -> None:
@@ -229,7 +231,7 @@ def test_a_staging_directory_that_cannot_be_removed_is_reported_by_name(tmp_path
         raise OSError("disk full")
 
     with pytest.raises(StagingCleanupError) as raised:
-        publish_bundle(bundle, stuck_write, lambda entry: True)
+        publish_bundle(bundle, write=stuck_write)
     [stuck] = list(staging_root.iterdir())
     assert str(stuck) in str(raised.value)
     chain: list[BaseException] = []
@@ -244,7 +246,7 @@ def test_a_staging_directory_that_cannot_be_removed_is_reported_by_name(tmp_path
 def test_a_publish_carries_over_the_files_of_a_bundle_an_interrupted_swap_left_aside(tmp_path: Path, left: str) -> None:
     """[if] a writer died between its two renames, leaving only the backup [then] a publish carries that bundle's files over, [else stop].
 
-    ``replace_bundle_dir`` restored the backup only after the carry-over had
+    ``_replace_bundle_dir`` restored the backup only after the carry-over had
     already read the bundle as absent, so a ``waveform.json`` beside the old
     parts was lost with the backup (Codex on #6820). Control: a stale backup
     beside a live bundle is a landed swap's leftover, so its files are not
@@ -257,7 +259,10 @@ def test_a_publish_carries_over_the_files_of_a_bundle_an_interrupted_swap_left_a
     import os
 
     from apps.stems.bundle_lock import publish_bundle, swap_backup_path
+    from apps.stems.bundle_publish import PRESETS, stem_manifest
 
+    source = mp3_source(tmp_path / "music" / "source.mp3", kbps=192)
+    parts = mp3_parts_at(dict.fromkeys(PARTS, 128), seed=2, tmp=tmp_path / "parts")
     bundle = tmp_path / "data" / "state" / "stems" / "sid"
     bundle.mkdir(parents=True)
     (bundle / "vocals.mp3").write_bytes(b"old part")
@@ -273,20 +278,22 @@ def test_a_publish_carries_over_the_files_of_a_bundle_an_interrupted_swap_left_a
         (bundle / "pin.json").write_text("live")
 
     def write(staging: Path) -> None:
-        (staging / "vocals.flac").write_bytes(b"new part")
-        (staging / "manifest.json").write_text('{"new": true}')
+        for part, payload in parts.items():
+            (staging / f"{part}.mp3").write_bytes(payload)
+        manifest = stem_manifest("sid", str(source), publish_result(parts, "mp3"), PRESETS["htdemucs-ov0.25"].stamp())
+        (staging / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     def replaced(entry: Path) -> bool:
-        return entry.name == "manifest.json" or entry.stem == "vocals"
+        return entry.name == "manifest.json" or entry.stem in PARTS
 
-    publish_bundle(bundle, write, replaced)
+    publish_bundle(bundle, write=write, replaced=replaced, source_path=source)
 
     names = sorted(p.name for p in bundle.iterdir())
     if left == "orphaned backup":
-        assert names == ["manifest.json", "vocals.flac", "waveform.json"]
+        assert names == ["bass.mp3", "drums.mp3", "manifest.json", "other.mp3", "vocals.mp3", "waveform.json"]
         assert (bundle / "waveform.json").read_text() == "old"
     else:
-        assert names == ["manifest.json", "pin.json", "vocals.flac"]
+        assert names == ["bass.mp3", "drums.mp3", "manifest.json", "other.mp3", "pin.json", "vocals.mp3"]
     assert not backup.exists()
 
 
@@ -323,12 +330,11 @@ def test_the_swap_renames_wait_for_the_read_barrier_so_no_reader_sees_the_gap(tm
     new_dir.mkdir(parents=True)
     (new_dir / "vocals.mp3").write_bytes(b"new")
     backup = tmp_path / "backup" / "sid"
-    fingerprint = rc.bundle_fingerprint(bundle)
     errors: list[BaseException] = []
 
     def swap() -> None:
         try:
-            rc._swap_in(new_dir, bundle, backup, fingerprint, None, lambda: None)
+            rc._commit_retained_bundle(new_dir, bundle, backup)
         except Exception as exc:  # noqa: BLE001 - reported to the main thread below
             errors.append(exc)
 
@@ -394,17 +400,19 @@ def test_a_republish_never_rewrites_a_part_a_reader_has_open(tmp_path: Path, pub
     from apps.stems import bundle_publish
 
     data = _data_dir(tmp_path)
-    bundle = _flac_bundle(data, "streamed", _source(tmp_path, "a"))
+    source = _source(tmp_path, "a")
+    bundle = _flac_bundle(data, "streamed", source)
     old = (bundle / "vocals.flac").read_bytes()
-    fresh = _publish_result(_fresh_parts(tmp_path, 9))
+
+    fresh = publish_result(mp3_parts_at(dict.fromkeys(PARTS, 128), seed=9, tmp=tmp_path / "parts"), "mp3")
     assert fresh["stems"]["vocals"] != old, "control: the republish carries other bytes"
 
     with (bundle / "vocals.flac").open("rb") as streaming:
         _the_two_flac_publishers()[publisher](
-            "streamed", Path("/music/a.mp3"), fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data
+            "streamed", source, fresh, bundle_publish.PRESETS["hdemucs_mmi-ov0.25"], data
         )
         assert streaming.read() == old, "the open part was rewritten under the reader"
-    assert (bundle / "vocals.flac").read_bytes() == fresh["stems"]["vocals"], "control: the new part landed"
+    assert (bundle / "vocals.mp3").read_bytes() == fresh["stems"]["vocals"], "control: the new part landed"
     assert not list((data / "state" / ".stem-publish").iterdir()), "no staging directory left behind"
 
 
@@ -418,15 +426,18 @@ def test_a_republish_carries_over_files_that_are_not_stem_parts(tmp_path: Path, 
     from apps.stems import bundle_publish
 
     data = _data_dir(tmp_path)
-    bundle = _flac_bundle(data, "kept", _source(tmp_path, "a"))
+    source = _source(tmp_path, "a")
+    bundle = _flac_bundle(data, "kept", source)
+
+    fresh = publish_result(mp3_parts_at(dict.fromkeys(PARTS, 128), seed=4, tmp=tmp_path / "parts"), "mp3")
     (bundle / "waveform.json").write_text('{"peaks": [1, 2]}\n', encoding="utf-8")
     (bundle / "extras").mkdir()
     (bundle / "extras" / "note.txt").write_text("hi\n", encoding="utf-8")
 
     _the_two_flac_publishers()[publisher](
         "kept",
-        Path("/music/a.mp3"),
-        _publish_result(_fresh_parts(tmp_path, 4)),
+        source,
+        fresh,
         bundle_publish.PRESETS["hdemucs_mmi-ov0.25"],
         data,
     )
@@ -436,24 +447,24 @@ def test_a_republish_carries_over_files_that_are_not_stem_parts(tmp_path: Path, 
     # Control: the old parts and manifest were replaced, not carried over.
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["preset"]["tag"] == "hdemucs_mmi-ov0.25", "the new manifest replaced the old one"
-    assert (bundle / "vocals.flac").read_bytes() == (tmp_path / "fresh-4" / "vocals.flac").read_bytes()
+    assert (bundle / "vocals.mp3").read_bytes() == fresh["stems"]["vocals"]
 
 
 def test_a_shared_swap_waits_for_the_read_barrier_so_no_reader_sees_the_gap(tmp_path: Path) -> None:
-    """[if] a reader holds the eviction-claim lock [then] ``replace_bundle_dir`` leaves the bundle in place until it lets go, [else stop].
+    """[if] a reader holds the eviction-claim lock [then] ``_replace_bundle_dir`` leaves the bundle in place until it lets go, [else stop].
 
-    The local worker, the GCE farm import, lyrics hydration and the farm
-    publishes all swap through ``replace_bundle_dir``; a manifest or part
+    The shared publisher commits admitted generations through this primitive;
+    a manifest or part
     request between its two renames would find no bundle (Codex on #6821).
 
-    MUTATION TARGET: drop the ``readers_held_off`` hold in ``replace_bundle_dir``.
+    MUTATION TARGET: drop the ``readers_held_off`` hold in ``_replace_bundle_dir``.
     """
     import threading
     import time
 
     from apps.cloud.stem_cache_budget import eviction_claim_lock_path
     from apps.cloud.stem_upload_queue import exclusive_file_lock
-    from apps.stems.bundle_lock import replace_bundle_dir
+    from apps.stems.bundle_lock import _replace_bundle_dir
 
     data_dir = tmp_path / "data"
     bundle = data_dir / "state" / "stems" / "sid"
@@ -466,7 +477,7 @@ def test_a_shared_swap_waits_for_the_read_barrier_so_no_reader_sees_the_gap(tmp_
 
     def swap() -> None:
         try:
-            replace_bundle_dir(new_dir, bundle)
+            _replace_bundle_dir(new_dir, bundle)
         except Exception as exc:  # noqa: BLE001 - reported to the main thread below
             errors.append(exc)
 
@@ -484,7 +495,7 @@ def test_a_shared_swap_waits_for_the_read_barrier_so_no_reader_sees_the_gap(tmp_
 
 def test_control_an_out_dir_swap_takes_no_read_barrier(tmp_path: Path) -> None:
     """[if] the destination is a worker's ``--out-dir`` outside ``<data>/state`` [then] the swap needs no barrier and lands, [else stop]."""
-    from apps.stems.bundle_lock import replace_bundle_dir
+    from apps.stems.bundle_lock import _replace_bundle_dir
 
     dest = tmp_path / "out" / "bundle"
     dest.mkdir(parents=True)
@@ -492,7 +503,7 @@ def test_control_an_out_dir_swap_takes_no_read_barrier(tmp_path: Path) -> None:
     new_dir = tmp_path / "out" / "new"
     new_dir.mkdir()
     (new_dir / "vocals.flac").write_bytes(b"new")
-    replace_bundle_dir(new_dir, dest)
+    _replace_bundle_dir(new_dir, dest)
     assert (dest / "vocals.flac").read_bytes() == b"new"
     assert not (tmp_path / "out" / "state").exists(), "no lock directory invented for an out-dir"
 

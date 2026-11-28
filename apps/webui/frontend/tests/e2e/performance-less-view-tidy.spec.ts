@@ -120,10 +120,10 @@ test('LESS hides the less important controls without unmounting them, and MORE s
 		// CSS, not role, locators: a role query skips display:none, and MOUNTED is the point.
 		['Find & Replace', page.locator('[data-testid="library-edit-menu-list"] > button', { hasText: 'Find & Replace' })],
 		['Bulk Edit', page.locator('[data-testid="library-edit-menu-list"] > button', { hasText: 'Bulk Edit' })],
-		['Set bar', page.getByTestId('playlist-set-tabs')],
-		['R (channel 1)', page.locator('button[aria-label="meter red anchor channel 1"]')],
-		['M (channel 1)', page.locator('button[aria-label="master ceiling channel 1"]')]
+		['Set bar', page.getByTestId('playlist-set-tabs')]
+		// R and M left the strips for the Levels modal (MIXUX-15653), in both views.
 	] as const;
+	await expect(page.locator('.rb-mixer button[aria-label="meter red anchor channel 1"]')).toHaveCount(0);
 
 	// Find & Replace and Bulk Edit live in the library pencil menu (LIBUX-49), so
 	// the menu is opened in each view before they are judged.

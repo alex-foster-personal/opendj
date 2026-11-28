@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 432606,
+  "measured_with_pr": 432884,
+  "sha": "ea000a6344",
+  "date": "Tue 17 Nov 2026",
+  "reason": "PR #16000 grows the library surface; measured +278 B gzip over main for the shell command poll's window capture dispatch (capture-still, capture-frames); ceiled to KiB.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

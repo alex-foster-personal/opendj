@@ -5,6 +5,7 @@ on POSIX, taskkill /T on Windows, both arms behind one seam (AGENTS.md
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ from pathlib import Path
 import psutil
 import pytest
 
+from apps.shared import process_tree
 from apps.shared.process_groups import (
     GROUPS_SUPPORTED,
     group_alive,
@@ -211,3 +213,123 @@ def test_a_group_that_outlives_the_grace_is_reported(tmp_path: Path) -> None:
         assert group_gone_within(leader.pid, 0.3) is False
     finally:
         _reap(leader, child)
+
+
+# ---------------------------------------------------------------------------
+# apps/shared/process_tree.py, Windows arm, on a fake process table (#15362):
+# the members found before CTRL_BREAK are kept until each is confirmed gone.
+
+
+class _FakeProc:
+    """One process-table row with psutil's identity rule: a reused pid is not this process."""
+
+    def __init__(self, table: _FakeTable, pid: int, ppid: int, started: float) -> None:
+        self.table, self.pid, self.parent, self.started = table, pid, ppid, started
+        self.killed = False
+
+    def is_running(self) -> bool:
+        return self.table.rows.get(self.pid) is self
+
+    def status(self) -> str:
+        return psutil.STATUS_RUNNING
+
+    def kill(self) -> None:
+        if not self.is_running():
+            raise psutil.NoSuchProcess(self.pid)
+        self.killed = True
+        del self.table.rows[self.pid]
+
+    terminate = kill
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.is_running():
+            raise psutil.TimeoutExpired(timeout or 0.0, self.pid)
+        return 0
+
+
+class _FakeTable:
+    def __init__(self) -> None:
+        self.rows: dict[int, _FakeProc] = {}
+        self.on_break: list[int] = []
+        self.reuse_on_break: dict[int, int] = {}
+
+    def spawn(self, pid: int, ppid: int, started: float) -> _FakeProc:
+        proc = _FakeProc(self, pid, ppid, started)
+        self.rows[pid] = proc
+        return proc
+
+    def members(self, root: process_tree.TreeRoot, *, trust_dead_root: bool) -> tuple[_FakeProc, ...]:
+        rows = [process_tree.ProcessRow(pid=p.pid, ppid=p.parent, started=p.started) for p in self.rows.values()]
+        pids = process_tree.tree_pids_by_parentage(root.pid, root.started_at, rows, root_pinned=trust_dead_root)
+        return tuple(self.rows[pid] for pid in sorted(pids))
+
+    def ctrl_break(self, pid: int, sig: int) -> None:
+        for gone in self.on_break:
+            del self.rows[gone]
+        for pid_reused, ppid in self.reuse_on_break.items():
+            self.spawn(pid_reused, ppid, started=9_000.0)  # a stranger, started long after the tree
+
+
+def _fake_windows(monkeypatch: pytest.MonkeyPatch, table: _FakeTable) -> process_tree.TreeRoot:
+    monkeypatch.setattr(process_tree, "_WINDOWS", True)
+    monkeypatch.setattr(process_tree, "_windows_tree_members", table.members)
+    monkeypatch.setattr(process_tree, "_root_is_ours", lambda root: root.pid in table.rows)
+    monkeypatch.setattr(process_tree, "pid_is_running", lambda pid: pid in table.rows)
+    monkeypatch.setattr(signal, "CTRL_BREAK_EVENT", 1, raising=False)
+    monkeypatch.setattr(process_tree.os, "kill", table.ctrl_break)
+    return process_tree.TreeRoot(pid=100, started_at=1_000.0, console_group=True, pinned=True)
+
+
+def _tree(table: _FakeTable) -> tuple[_FakeProc, _FakeProc, _FakeProc]:
+    root = table.spawn(100, 1, 1_000.0)
+    middle = table.spawn(200, 100, 1_001.0)
+    grandchild = table.spawn(300, 200, 1_002.0)
+    return root, middle, grandchild
+
+
+@pytest.mark.requirement("PROCTREE-15855")
+def test_a_child_whose_intermediate_exits_on_ctrl_break_is_forced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a child outlives its parent on CTRL_BREAK [then] the child is forced, [else stop]."""
+    table = _FakeTable()
+    _, _, grandchild = _tree(table)
+    table.on_break = [100, 200]  # the root and the intermediate exit; the grandchild does not
+    root = _fake_windows(monkeypatch, table)
+
+    outcome = process_tree.stop_tree(root, grace_s=0.4)
+
+    assert outcome.forced is True
+    assert "exited on CTRL_BREAK" not in outcome.sentence
+    assert outcome.sentence == "process tree 100 forced because it outlived CTRL_BREAK"
+    assert grandchild.killed is True
+
+
+@pytest.mark.requirement("PROCTREE-15855")
+def test_a_retained_member_whose_pid_was_reused_is_not_killed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a retained pid now names another process [then] it is not killed, [else stop]."""
+    table = _FakeTable()
+    _, middle, grandchild = _tree(table)
+    table.on_break = [100, 200]
+    table.reuse_on_break = {200: 1}  # the intermediate's pid now belongs to a stranger
+    root = _fake_windows(monkeypatch, table)
+
+    outcome = process_tree.stop_tree(root, grace_s=0.4)
+
+    stranger = table.rows[200]
+    assert stranger is not middle
+    assert stranger.killed is False
+    assert grandchild.killed is True
+    assert outcome.forced is True
+
+
+@pytest.mark.requirement("PROCTREE-15855")
+def test_a_tree_that_fully_exits_on_ctrl_break_is_not_forced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the whole tree exits on CTRL_BREAK [then] the stop is not forced, [else stop]."""
+    table = _FakeTable()
+    procs = _tree(table)
+    table.on_break = [100, 200, 300]
+    root = _fake_windows(monkeypatch, table)
+
+    outcome = process_tree.stop_tree(root, grace_s=0.4)
+
+    assert outcome == process_tree.TreeStopOutcome("process tree 100 exited on CTRL_BREAK", forced=False)
+    assert not any(proc.killed for proc in procs)

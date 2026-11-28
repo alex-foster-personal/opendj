@@ -21,7 +21,8 @@ from typing import Any
 
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolRun, ToolSpec
 from apps.engine_core.assistant.core_tools import COMMANDS_PATH, engine_json, require_steps_succeeded
-from apps.engine_core.assistant.oj_tools._args import int_arg
+from apps.engine_core.assistant.oj_tools._args import bool_arg, int_arg
+from apps.engine_core.assistant.oj_tools._orders import _cli_order
 from apps.opendj_cli.catalog import (
     _LIBRARY_LAYOUT_VALUES,
     _PERFORMANCE_LAYOUT_VALUES,
@@ -38,8 +39,6 @@ from apps.opendj_cli.catalog import (
     WAVEFORM_OVERLAY_VALUES,
 )
 from apps.opendj_cli.kinds import DECK_VALUES
-from apps.opendj_cli.orders import single
-from apps.opendj_cli.verbs import InvocationError, parse_invocation
 
 # ----- configuration ------------------------------------------------------
 LOW_DECK: int = min(DECK_VALUES)
@@ -66,13 +65,6 @@ def _optional_choice(args: dict[str, Any], key: str, choices: Sequence[str]) -> 
     return None if args.get(key) is None else _choice(args, key, choices)
 
 
-def _enabled(args: dict[str, Any]) -> bool:
-    enabled = args.get("enabled")
-    if not isinstance(enabled, bool):
-        raise ToolFailure("invalid_arguments", f"enabled is required: true or false, got {enabled!r}")
-    return enabled
-
-
 def _zoom(args: dict[str, Any]) -> str:
     """The zoom as the catalog spells it; a whole number of bars (8) is accepted as its text ("8")."""
     zoom = args.get("zoom")
@@ -81,17 +73,8 @@ def _zoom(args: dict[str, Any]) -> str:
     return _choice({"zoom": zoom}, "zoom", WAVE_ZOOM_VALUES)
 
 
-# ----- order helpers ------------------------------------------------------
-def _view_order(tokens: list[str]) -> dict[str, Any]:
-    """The AGENT-03 single order the CLI parser builds for ``tokens`` (verb first, then key=value arguments)."""
-    try:
-        return single(parse_invocation(tokens))
-    except (InvocationError, ValueError) as exc:
-        raise ToolFailure("invalid_arguments", str(exc)) from exc
-
-
 async def _post(ctx: ToolContext, tokens: list[str]) -> dict[str, Any]:
-    order = _view_order(tokens)
+    order = _cli_order(tokens)
     result = require_steps_succeeded(await engine_json(ctx, "POST", COMMANDS_PATH, order))
     return {"order": order, "steps": result["steps"]}
 
@@ -118,7 +101,7 @@ async def _waveform_overlay(ctx: ToolContext, args: dict[str, Any]) -> Any:
         return await _post(ctx, ["set_waveform_overlay", *_named(overlay=overlay, value=value)])
     if args.get("value") is not None:
         raise ToolFailure("invalid_arguments", f"{overlay} takes enabled; value is for grid_lines only")
-    enabled = str(_enabled(args)).lower()
+    enabled = str(bool_arg(args, "enabled")).lower()
     return await _post(ctx, ["set_waveform_overlay", *_named(overlay=overlay, enabled=enabled)])
 
 
@@ -172,7 +155,9 @@ TOOLS: tuple[ToolSpec, ...] = (
     _spec(
         "view_layout_preset",
         "set_layout_preset",
-        "Pick the screen layout for one surface; auto follows the skin's own layout.",
+        "Pick the screen layout for one surface; auto follows the skin's own layout. A layout "
+        "preset is not a mode: it never switches between Practice, Gig, Library and Player, so "
+        "never tell the user it changed the mode.",
         {
             "surface": _enum(LAYOUT_SURFACE_VALUES, "Which screen the preset is for."),
             "preset": _enum(

@@ -34,10 +34,11 @@ from . import (
     tag_write,
     taxonomy,
 )
+from .constants import SQL_IN_CLAUSE_CHUNK
 
 MIN_CONFIDENCE: float = 0.6
 
-MAX_IDS = 500
+MAX_IDS = SQL_IN_CLAUSE_CHUNK
 
 
 class UnknownTrack(KeyError):
@@ -49,8 +50,8 @@ def _require_tracks(conn: sqlite3.Connection, stable_ids: Sequence[str]) -> list
     if not ids or len(ids) > MAX_IDS:
         raise findings.GenreInputError(f"give 1 to {MAX_IDS} stable_ids, got {len(ids)}")
     live: set[str] = set()
-    for start in range(0, len(ids), MAX_IDS):
-        chunk = ids[start : start + MAX_IDS]
+    for start in range(0, len(ids), SQL_IN_CLAUSE_CHUNK):
+        chunk = ids[start : start + SQL_IN_CLAUSE_CHUNK]
         marks = ",".join("?" * len(chunk))
         live.update(
             r[0]

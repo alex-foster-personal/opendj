@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 538557,
+  "measured_with_pr": 538993,
+  "sha": "1e5b2d133f",
+  "date": "Fri 20 Nov 2026",
+  "reason": "PR 16545 grows the performance surface: Practice imports the light player handover; measured +436 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

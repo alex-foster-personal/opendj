@@ -110,6 +110,42 @@ def test_unwatched_updates_do_not_wake_or_consume_identity(changes: dict[str, ob
     assert watcher.observe(_update()) is not None
 
 
+def test_ci_only_watcher_ignores_review_and_queue_terminal_updates() -> None:
+    """[if] watcher selects only CI [then] review and queue terminals emit nothing, [else stop]."""
+    spec = _spec(kinds=frozenset({"ci.completed"}))
+    review = _update(kind="review.posted", state="posted", source_id="review:9", change_id="rev:1")
+    queue = _update(kind="queue.result", state="merged", source_id="queue:9", change_id="result:1")
+    assert list(iter_wakeups([review, queue], spec)) == []
+    watcher = WakeWatcher(spec)
+    assert watcher.observe(review) is None
+    assert watcher.observe(queue) is None
+
+
+def test_ignored_kind_does_not_consume_selected_dedup_identity() -> None:
+    """[if] ignored update precedes selected [then] selected identity still wakes once, [else stop]."""
+    watcher = WakeWatcher(_spec(kinds=frozenset({"ci.completed"})))
+    shared = {"source_id": "check:shared", "change_id": "attempt:shared"}
+    ignored = _update(kind="review.posted", state="posted", **shared)
+    selected = _update(**shared)
+    assert watcher.observe(ignored) is None
+    assert watcher.observe(selected) is not None
+    assert watcher.observe(selected) is None
+
+
+def test_independent_watchers_emit_only_selected_kinds() -> None:
+    """[if] two watchers select different kinds [then] each emits only its configured kind, [else stop]."""
+    ci_update = _update()
+    review_update = _update(kind="review.posted", state="posted", source_id="review:2", change_id="rev:2")
+    queue_update = _update(kind="queue.result", state="failed", source_id="queue:2", change_id="result:2")
+    updates = [ci_update, review_update, queue_update]
+    ci_watcher = WakeWatcher(_spec(kinds=frozenset({"ci.completed"})))
+    review_watcher = WakeWatcher(_spec(kinds=frozenset({"review.posted"})))
+    ci_wakes = [wake for update in updates if (wake := ci_watcher.observe(update))]
+    review_wakes = [wake for update in updates if (wake := review_watcher.observe(update))]
+    assert [(wake.kind, wake.state) for wake in ci_wakes] == [("ci.completed", "success")]
+    assert [(wake.kind, wake.state) for wake in review_wakes] == [("review.posted", "posted")]
+
+
 def test_distinct_sources_and_revisions_with_equal_conclusions_wake() -> None:
     first = _update()
     second = replace(first, change_id="attempt:2")
@@ -295,6 +331,56 @@ def test_cli_exit_contract(args: list[str], data: str, expected: int) -> None:
     else:
         assert rows == []
     assert bool(result.stderr) == (expected != 0)
+
+
+def test_cli_malformed_json_exits_three_without_wake_stdout() -> None:
+    """[if] stdin contains malformed JSON [then] exit 3 with no wake JSON on stdout, [else stop]."""
+    result = subprocess.run(
+        _command(),
+        input="{bad json}\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 3
+    assert result.stdout == ""
+    assert "lane-wakeup:" in result.stderr
+
+
+def test_cli_schema_invalid_update_names_validation_on_stderr() -> None:
+    """[if] stdin contains a schema-invalid update [then] stderr names the validation failure, [else stop]."""
+    invalid = json.dumps({**asdict(_update()), "source_id": ""}) + "\n"
+    result = subprocess.run(
+        _command(),
+        input=invalid,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 3
+    assert result.stdout == ""
+    assert "lane-wakeup:" in result.stderr
+    assert "source_id" in result.stderr
+
+
+def test_cli_stream_mode_clean_eof_exits_zero_without_wake() -> None:
+    """[if] stream mode reaches clean EOF [then] exit 0 without inventing a wake, [else stop]."""
+    result = subprocess.run(
+        _command(),
+        input="",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert result.stderr == ""
 
 
 @pytest.mark.parametrize("boundary", ["input", "output"])

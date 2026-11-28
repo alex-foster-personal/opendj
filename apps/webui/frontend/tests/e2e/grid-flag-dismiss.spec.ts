@@ -22,7 +22,7 @@
  * engine, and the stored bit is read back through an unpatched request.
  *
  * WHAT A PASS HERE DOES NOT COVER: a real `suspect` verdict reaching the row
- * ((private path) covers that end), and the packaged app.
+ * (private-path-redacted covers that end), and the packaged app.
  *
  * Regression lines:
  * - if TrackTable stops passing `ongridflagdismiss` then the button is inert

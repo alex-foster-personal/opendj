@@ -6,9 +6,11 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let mod;
 let rank;
+let prefs;
 before(async () => {
 	mod = await loadTypeScriptModule('src/lib/rb/spotify-account-merge.ts');
 	rank = await loadTypeScriptModule('src/lib/rb/spotify-playlist-rank.ts');
+	prefs = await loadTypeScriptModule('src/lib/rb/spotify-library-prefs.ts');
 });
 
 const acct = (id, extra = {}) => ({
@@ -113,6 +115,34 @@ test('a vendor_pl_id the side player would refuse gives no player URL', () => {
 	);
 });
 
+test('[if] pinned under account id then playlist imports [then] pin still matches row', () => {
+	const before = mod.mergeSpotifyPlaylists([acct('bbb')], []);
+	const pinned = rank.togglePinnedId([], before[0].pref_key);
+	const after = mod.mergeSpotifyPlaylists([acct('bbb')], [imp('spotify:bbb', 'bbb')]);
+	assert.equal(after[0].playlist_id, 'spotify:bbb');
+	assert.equal(after[0].pref_key, 'spotify:bbb');
+	assert.deepEqual(
+		rank
+			.rankSpotifyPlaylists(after, { query: '', pinnedIds: pinned, recentIds: [] })
+			.map((r) => r.pref_key),
+		['spotify:bbb']
+	);
+});
+
+test('[if] DJ plays account-only playlist [then] recent records spotify id pref key', async () => {
+	const row = mod.mergeSpotifyPlaylists([acct('aaa')], [])[0];
+	const recent = [];
+	await mod.playSpotifyRow(
+		row,
+		async () => {},
+		(key) => {
+			recent.push(key);
+		}
+	);
+	assert.deepEqual(recent, ['spotify:aaa']);
+	assert.equal(row.pref_key, 'spotify:aaa');
+});
+
 test('#9685: a pinned account-only row stays pinned and keeps its recent rank once imported', () => {
 	const before = mod.mergeSpotifyPlaylists([acct('aaa'), acct('bbb'), acct('ccc')], []);
 	const pinned = rank.togglePinnedId([], before[1].pref_key);
@@ -196,4 +226,43 @@ test('playSpotifyRow records the row only after the player opened', async () => 
 	await mod.playSpotifyRow({ ...row, open_url: null }, open, remember);
 	assert.equal(openUrl, null);
 	assert.equal(rememberCalls.length, 0);
+});
+
+test('#9685: a pin and a recent stored under a state.db id move to the spotify:<sid> key, nothing dropped', () => {
+	const imported = [imp('pl-17', 'bbb'), imp('spotify:ccc', 'ccc'), imp('local-pl-1', undefined)];
+	const moves = mod.spotifyPreferenceKeyMoves(imported);
+	assert.deepEqual([...moves], [['pl-17', 'spotify:bbb']]);
+	const state = {
+		spotify_library: {
+			pinned_ids: ['local-pl-1', 'pl-17'],
+			recent_ids: ['spotify:bbb', 'spotify:ccc', 'pl-17', 'local-pl-1'],
+			shrink_main_for_player: true
+		}
+	};
+	let persisted = 0;
+	const setters = prefs.makeSpotifyLibrarySetters(
+		state,
+		() => {
+			persisted += 1;
+		},
+		() => {}
+	);
+	setters.adoptSpotifyPreferenceKeys(moves);
+	assert.deepEqual(state.spotify_library.pinned_ids, ['local-pl-1', 'spotify:bbb']);
+	assert.deepEqual(state.spotify_library.recent_ids, ['spotify:bbb', 'spotify:ccc', 'local-pl-1']);
+	assert.equal(persisted, 1);
+	const after = mod.mergeSpotifyPlaylists([acct('bbb')], imported);
+	const order = rank
+		.rankSpotifyPlaylists(after, {
+			query: '',
+			pinnedIds: state.spotify_library.pinned_ids,
+			recentIds: state.spotify_library.recent_ids
+		})
+		.map((r) => r.pref_key);
+	assert.deepEqual(order.slice(0, 2), ['local-pl-1', 'spotify:bbb']);
+
+	const unchanged = state.spotify_library;
+	setters.adoptSpotifyPreferenceKeys(moves);
+	assert.equal(state.spotify_library, unchanged, 'a second pass finds nothing to move');
+	assert.equal(persisted, 1);
 });

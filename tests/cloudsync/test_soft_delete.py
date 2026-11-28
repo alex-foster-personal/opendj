@@ -1,7 +1,7 @@
 """Round 2 hardening: soft delete actually used (finding 4a/4b), permanent.
 
-Contract under test: ``(private path)`` point 5, answering round
-1 findings 4a and 4b (``(private path)``).
+Contract under test: ``private-path-redacted`` point 5, answering round
+1 findings 4a and 4b (``private-path-redacted``).
 
 - finding 4a -- ``StateWriter.delete_playlist`` issued real ``DELETE FROM``
   statements against ``playlists`` and ``playlist_memberships``. On a spoke
@@ -17,7 +17,7 @@ Contract under test: ``(private path)`` point 5, answering round
   across the webui backend, ``PlaylistStore``, and the other list/get paths
   audited in this round (see the lane's final report for the full list).
 
-Round 3 addendum ((private path) Part 3 item 8):
+Round 3 addendum (private-path-redacted Part 3 item 8):
 round 2 fixed 12 of 19 files that read ``tracks``/``playlists`` without a
 ``deleted_at`` filter and left five outstanding --
 ``apps/smartlists/evaluator.py``, ``apps/stems/cli.py``,
@@ -469,7 +469,7 @@ _ALLOWED_HARD_DELETES: frozenset[tuple[str, str]] = frozenset({
     ("apps/reconcile/remove_track.py", "dynamic:tbl"),
     # apps/adapters/rekordbox/writer.py restores odjAnalysisScalar, a sidecar
     # table inside rekordbox's OWN master.plain.db (this module's docstring
-    # says so explicitly), never (private path). Same reasoning as the
+    # says so explicitly), never private-path-redacted. Same reasoning as the
     # remove_track.py entry above: the DELETE never touches a synced table.
     ("apps/adapters/rekordbox/writer.py", "dynamic:_SCALAR_TABLE"),
     # apps/shared/state/normalize_locations.py collapses an NFD/NFC duplicate

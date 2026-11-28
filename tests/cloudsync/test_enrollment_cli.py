@@ -1,6 +1,6 @@
 """The dev path's CLI, and the proof it cannot diverge from the HTTP twin.
 
-Contract: ``(private path)`` section C. the maintainer asked for one
+Contract: ``private-path-redacted`` section C. the maintainer asked for one
 formalized method for adding a machine, with the in-app path landing on the
 same mechanism. The load-bearing test here is
 :func:`test_cli_and_http_enrollment_write_identical_rows`, which compares the

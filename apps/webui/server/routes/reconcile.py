@@ -81,6 +81,7 @@ from pydantic import BaseModel
 
 from apps.shared.platform_paths import is_unplayable_path
 from apps.shared.state.db import open_ro
+from apps.shared.state.user_values import effective_identity_sql
 
 from .. import boot_grace, coverage_cache, library_playable, rb_vendor
 from ..backend import MAX_LIMIT, Playlist, StateBackend, Track, TrackFilter
@@ -306,7 +307,7 @@ def _lean_track_rows(backend: StateBackend) -> list[tuple[str, str | None, str |
         return [
             (str(sid), title, file_path)
             for sid, title, file_path in conn.execute(
-                "SELECT stable_id, title, file_path FROM tracks "
+                f"SELECT stable_id, {effective_identity_sql('title')}, file_path FROM tracks "
                 "WHERE deleted_at IS NULL"
             )
         ]

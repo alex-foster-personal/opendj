@@ -20,8 +20,11 @@
 		d: string;
 		mode: 'fill' | 'stroke';
 		source?: 'spotify';
-		action?: 'record' | 'collection' | 'usb' | 'history' | 'tag_list' | 'explorer';
+		action?: 'record' | 'collection' | 'usb' | 'history' | 'tag_list' | 'explorer' | 'soundcloud';
 	}
+
+	/** SC-16800: the SoundCloud entry's tooltip. */
+	const SOUNDCLOUD_TIP = 'SoundCloud - your sets on SoundCloud: links and play counts';
 
 	/** PLAYS-9745: the stopwatch entry's tooltip (rekordbox History, mimicked). */
 	const HISTORY_TIP = 'History - every night you played, newest first; open one to see its tracks in play order and save it as a playlist';
@@ -44,6 +47,8 @@
 		ontaglist = () => {},
 		explorerOpen = false,
 		onexplorer = () => {},
+		soundcloudOpen = false,
+		onsoundcloud = () => {},
 		recordable = true,
 		recordingAvailable = true
 	}: {
@@ -76,6 +81,10 @@
 		explorerOpen?: boolean;
 		/** Issue #9747: opens the Explorer folder tree in the tree slot. */
 		onexplorer?: () => void;
+		/** SC-16800: the SoundCloud list holds the tree slot (the cloud reads lit). */
+		soundcloudOpen?: boolean;
+		/** SC-16800: opens the user's SoundCloud tracks in the tree slot. */
+		onsoundcloud?: () => void;
 		/** False hides REC whatever the recording flag says (Library mode). */
 		recordable?: boolean;
 		/** Whether the build allows recording (the sets.recording flag). The parent reads the flag, so this component never touches the backend while it renders. */
@@ -132,6 +141,14 @@
 			action: 'explorer'
 		},
 		{
+			// SC-16800: a cloud, for the sets he has published on SoundCloud.
+			tip: SOUNDCLOUD_TIP,
+			color: 'currentColor',
+			d: 'M4 12.5h8.2a2.3 2.3 0 0 0 .2-4.6a3.4 3.4 0 0 0-6.5-1A2.8 2.8 0 0 0 4 12.5z',
+			mode: 'stroke',
+			action: 'soundcloud'
+		},
+		{
 			tip: 'Set recording - configure sources, then press Start recording',
 			color: 'var(--rb-rail-record)',
 			d: 'M8 3a5 5 0 1 1 0 10A5 5 0 1 1 8 3M8 7a1 1 0 1 1 0 2a1 1 0 1 1 0-2',
@@ -152,6 +169,7 @@
 		{@const isHistory = icon.action === 'history'}
 		{@const isTagList = icon.action === 'tag_list'}
 		{@const isExplorer = icon.action === 'explorer'}
+		{@const isSoundcloud = icon.action === 'soundcloud'}
 		{@const isInert = icon.source === undefined && icon.action === undefined}
 		{@const tip = isRecord
 			? (recordingTip ??
@@ -167,16 +185,16 @@
 					: (icon.tip ?? '')}
 		<button
 			class="rail-btn"
-			data-testid={isHome ? 'rail-collection-home' : isUsb ? 'rail-usb-export' : isHistory ? 'rail-history' : isTagList ? 'rail-tag-list' : isExplorer ? 'rail-explorer' : undefined}
+			data-testid={isHome ? 'rail-collection-home' : isUsb ? 'rail-usb-export' : isHistory ? 'rail-history' : isTagList ? 'rail-tag-list' : isExplorer ? 'rail-explorer' : isSoundcloud ? 'rail-soundcloud' : undefined}
 			class:rb-inert={isInert}
 			class:recording={isRecord && recording}
 			class:waiting={isRecord && recordingWaiting}
-			class:active={(icon.source === 'spotify' && source === 'spotify' && !historyOpen) || (isHistory && historyOpen) || (isTagList && tagListOpen) || (isExplorer && explorerOpen)}
+			class:active={(icon.source === 'spotify' && source === 'spotify' && !historyOpen) || (isHistory && historyOpen) || (isTagList && tagListOpen) || (isExplorer && explorerOpen) || (isSoundcloud && soundcloudOpen)}
 			disabled={isInert || (isRecord && (recordingBusy || (recording && !recordingStoppable)))}
 			title={tip}
 			aria-label={tip}
-			aria-pressed={icon.source === 'spotify' ? source === 'spotify' && !historyOpen : isRecord ? recording : isHistory ? historyOpen : isTagList ? tagListOpen : isExplorer ? explorerOpen : undefined}
-			onclick={isHome ? oncollection : icon.source === 'spotify' ? onspotify : isHistory ? onhistory : isRecord ? onrecord : isUsb ? onusb : isTagList ? ontaglist : isExplorer ? onexplorer : undefined}
+			aria-pressed={icon.source === 'spotify' ? source === 'spotify' && !historyOpen : isRecord ? recording : isHistory ? historyOpen : isTagList ? tagListOpen : isExplorer ? explorerOpen : isSoundcloud ? soundcloudOpen : undefined}
+			onclick={isHome ? oncollection : icon.source === 'spotify' ? onspotify : isHistory ? onhistory : isRecord ? onrecord : isUsb ? onusb : isTagList ? ontaglist : isExplorer ? onexplorer : isSoundcloud ? onsoundcloud : undefined}
 		>
 			<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
 				{#if icon.mode === 'stroke'}

@@ -37,9 +37,9 @@ import { API_BASE, dispatch, ownGridTrack, query, waitAudible, waitForGrid, wait
 
 const PLAYLIST_ID = 'e2e-fixture-autoplay-chain';
 const OUT_OF_RANGE_TITLE = 'webkit-fixture-b-124bpm';
-/** Master pitch for the handoff. Both decks on the 8% range (the default is 16): at 8% range a 128 BPM master plays 138.24 BPM
- * and the 124 BPM follower would need +11.5%: out of range, 10% away. */
-const MASTER_RATIO = 1.08;
+/** Master pitch for the handoff. Both decks on the 6% range (the default is 16): at 6% range a 128 BPM master plays 135.68 BPM
+ * and the 124 BPM follower would need +9.4%: out of range, 6% away. */
+const MASTER_RATIO = 1.06;
 
 /**
  * Set an AutoPlay option the way a DJ does, from the TopBar's AutoPlay options.
@@ -122,7 +122,7 @@ async function armHandoffToOutOfRangeTrack(
 	await setAutoPlayOption(page, 'Maximize reach (avoid stranding)', false);
 	await setAutoPlayOption(page, 'Enforce play order', true);
 
-	for (const deck of [1, 2] as const) await dispatch(page, { type: 'pitch_range', deck, range: 8 });
+	for (const deck of [1, 2] as const) await dispatch(page, { type: 'pitch_range', deck, range: 6 });
 	await dispatch(page, { type: 'load', deck: 1, stable_id: master.stable_id });
 	await waitForGrid(page, 1);
 	await dispatch(page, { type: 'master', deck: 1 });
@@ -184,7 +184,7 @@ test('PLAY-27: an AutoPlay handoff under Beat Sync Max to an out-of-range tempo 
 	await expectHandoffLoads(page, followerId);
 	const loaded = await query(page);
 	expect(loaded.decks[2].beat_sync_enabled, 'Beat Sync Max keeps the follower lit').toBe(true);
-	expect(loaded.decks[2].pitch_range, 'the follower is still on the 8% range').toBe(8);
+	expect(loaded.decks[2].pitch_range, 'the follower is still on the 6% range').toBe(6);
 
 	// The incoming deck must PLAY: audible, and its playhead advancing.
 	await expect

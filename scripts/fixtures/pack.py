@@ -3,7 +3,7 @@
 A pack is one zip made by the perf-lab ``fixture.py export`` (state.db and
 master.plain.db copies, the bundled tracks' audio, their anlz-cache, waveform,
 stem and lyric files, manifest.json). Packs live as assets on GitHub releases
-tagged ``fixture-pack-*`` in the PRIVATE repo private_owner/odj-private,
+tagged ``fixture-pack-*`` in the PRIVATE repo maintainer/odj-private,
 next to the real-library tarballs already kept there. The audio and the whole
 library's metadata are in every pack, so a pack never goes in a public repo,
 an artifact, or an issue.

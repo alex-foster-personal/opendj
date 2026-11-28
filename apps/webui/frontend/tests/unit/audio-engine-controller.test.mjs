@@ -1831,22 +1831,39 @@ test('public controller exposes semantic tempo, sync, master, quantize, and anal
 	assert.throws(() => audio.engine.captureDeckAudio(1), /no track loaded/i);
 });
 
-test('setPitchRange (pitch-slider range switcher) rejects a range the current pitch no longer fits', () => {
+test('setPitchRange (DECKCTL-16903) keeps a tempo that fits and clamps one that does not', async () => {
 	const deck = 4;
 	assert.equal(audio.pitchRanges[deck], 16);
 
-	audio.engine.setPitchRange(deck, 8);
-	assert.equal(audio.pitchRanges[deck], 8);
+	audio.deckStates[deck].pitch = 1.04;
+	await audio.engine.setPitchRange(deck, 10);
+	assert.equal(audio.pitchRanges[deck], 10);
+	assert.equal(audio.deckStates[deck].pitch, 1.04, 'a tempo inside the new range is kept');
 
-	audio.deckStates[deck].pitch = 1.1;
-	assert.throws(() => audio.engine.setPitchRange(deck, 8), /exceeds/);
-	assert.equal(audio.pitchRanges[deck], 8, 'a rejected range switch must not mutate state');
+	audio.pitchRanges[deck] = 16;
+	audio.deckStates[deck].pitch = 1.12;
+	await audio.engine.setPitchRange(deck, 6);
+	assert.equal(audio.pitchRanges[deck], 6);
+	assert.ok(Math.abs(audio.deckStates[deck].pitch - 1.06) < 1e-12, 'a tempo outside clamps to the edge');
+
+	audio.deckStates[deck].pitch = 0.9;
+	audio.pitchRanges[deck] = 16;
+	await audio.engine.setPitchRange(deck, 6);
+	assert.ok(Math.abs(audio.deckStates[deck].pitch - 0.94) < 1e-12, 'the clamp keeps the sign');
 
 	audio.deckStates[deck].pitch = 1;
-	audio.engine.setPitchRange(deck, 100);
+	await audio.engine.setPitchRange(deck, 100);
 	assert.equal(audio.pitchRanges[deck], 100);
 
-	assert.throws(() => audio.engine.setPitchRange(deck, 12), /invalid range/i);
+	await assert.rejects(audio.engine.setPitchRange(deck, 8), /invalid range/i);
+	await assert.rejects(audio.engine.setPitchRange(deck, 12), /invalid range/i);
+	assert.equal(audio.pitchRanges[deck], 100, 'a refused range must not mutate state');
+	audio.pitchRanges[deck] = 16;
+});
+
+test('setPitchRange on a loaded deck moves the tempo through setTempoRatio, not a raw write', async () => {
+	const source = await readFrontendSource('src/lib/rb/audio-engine.svelte.ts');
+	assert.match(source, /await this\.setTempoRatio\(deck, clamped\)/);
 });
 
 test('master election uses electMaster instead of audible lowest-id handoff', async () => {

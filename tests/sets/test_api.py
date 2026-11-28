@@ -615,11 +615,34 @@ def test_api_share_audience_cannot_publish_when_global_read_only_is_disabled(
 
 @pytest.mark.requirement("SET-03")
 def test_api_audio_rejects_non_audio_name(api_test_client):
-    """Any segment that doesn't match ``audio_*.mp3`` is 400'd by the helper."""
+    """[if] the name is manifest.json.mp3 [then] the route returns 400, [else stop]."""
     client, sets_root = api_test_client
     _seed_api_session(sets_root)
     # A filename without the audio_ prefix is rejected by resolve_segment_path.
     resp = client.get("/api/sets/s1/audio/manifest.json.mp3")
+    assert resp.status_code == 400
+
+
+@pytest.mark.requirement("SET-03")
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "audio_x.ogg",
+        "audio_x.txt",
+        "audio_x",
+        "audio_x.wav.bak",
+        "AUDIO_x.wav",
+        "audio_x.WAV",
+    ],
+)
+def test_api_audio_rejects_invalid_segment_grammar(api_test_client, bad_name: str):
+    """[if] the name escapes segment grammar [then] the route returns 400, [else stop]."""
+    client, sets_root = api_test_client
+    sess = _seed_api_session(sets_root)
+    stub = sess / bad_name
+    if not stub.exists():
+        stub.write_text("stub", encoding="utf-8")
+    resp = client.get(f"/api/sets/s1/audio/{bad_name}")
     assert resp.status_code == 400
 
 
@@ -633,6 +656,11 @@ def test_api_audio_rejects_non_audio_name(api_test_client):
         "recorder.pid",
         "ffmpeg.stderr.log",
         "odj-audio.stderr.log",
+        "controls.jsonl",
+        "initial_state.json",
+        "tracklist.json",
+        "analysis_refs.json",
+        "master.wav",
     ],
 )
 def test_api_audio_rejects_recorder_bundle_artifact(api_test_client, artifact_name: str):

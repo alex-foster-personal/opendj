@@ -8,7 +8,7 @@
  * [if] a ramp is due [then ⛔] it moves from the live value by the playhead.
  * [if] the clock deck is silent, or the plan's start has passed [then ⛔]
  *   the plan is refused before anything is dispatched.
- * [if] abort / finish_now / extend arrive mid-plan [then ⛔] they act.
+ * [if] abort / finish_now / extend / hold arrive mid-plan [then ⛔] they act.
  * [if] the clock deck loses its track or stops early [then ⛔] the plan fails.
  * [if] the incoming deck is paused after its play fired [then ⛔] the plan fails.
  * [if] an abort lands while the launch is in flight, or a finish_now dispatch fails
@@ -40,7 +40,8 @@ function rig({
 	stemsCalls = null, // when an array, each stemsSilent call pushes { deck, state } so a test sees what it was judged on
 	stemsSilent = {}, // deck => true when its ready stem parts are all muted (the page answers with everyStemPartSilent)
 	onOverlay = undefined, // the waveform's overlay feed (WAVEPLAN-7896)
-	colorFxNoise = undefined // #10246: null when the deck's color effect can be NOISE, else the refusal reason
+	colorFxNoise = undefined, // #10246: null when the deck's color effect can be NOISE, else the refusal reason
+	timerCapture = null // when set, each setTimer call is pushed as { ms, cb }
 } = {}) {
 	const dispatched = [];
 	const lag = { hideArmed: false, holdWrites: false };
@@ -64,8 +65,8 @@ function rig({
 		master_deck: 1,
 		master: { muted: false },
 		decks: {
-			1: { stable_id: 'trk-out', playing: clockPlaying, position_ms: (clockBar - 1) * BAR_MS, beatgrid: GRID, pitch: 1, pitch_range: 8, effective_bpm: 120 },
-			2: { stable_id: incoming.stable_id, playing: incoming.playing, position_ms: 0, beatgrid: GRID, pitch: 1, pitch_range: 8, effective_bpm: 120 },
+			1: { stable_id: 'trk-out', playing: clockPlaying, position_ms: (clockBar - 1) * BAR_MS, beatgrid: GRID, pitch: 1, pitch_range: 10, effective_bpm: 120 },
+			2: { stable_id: incoming.stable_id, playing: incoming.playing, position_ms: 0, beatgrid: GRID, pitch: 1, pitch_range: 10, effective_bpm: 120 },
 			3: { stable_id: null, playing: false, position_ms: 0, beatgrid: [], pitch: 1 },
 			4: { stable_id: null, playing: false, position_ms: 0, beatgrid: [], pitch: 1 }
 		},
@@ -119,7 +120,10 @@ function rig({
 		// The page's query builds a fresh snapshot each call; `snapshots` copies like it does.
 		query: () => queryState(),
 
-		setTimer: () => 'timer', // ticks are driven by hand
+		setTimer: (cb, ms) => {
+			timerCapture?.push({ ms, cb });
+			return 'timer';
+		},
 		clearTimer: () => {},
 		now: () => now,
 		handoffInFlight: handingOff,
@@ -558,6 +562,30 @@ test('schedule refuses a silent clock, a passed start, a busy runner and a live 
 	assert.equal(runner.mirror().id, 'plan-test');
 });
 
+test('#10108: the plan silence guard reads the mixer TRIM range', async () => {
+	for (const range of [6, 9]) {
+		const { runner, state, dispatched, at } = rig({ clockBar: 19 });
+		const withStop = order({
+			events: [...order().events, { at_bar: 7, command: { type: 'play', deck: 2, playing: false } }]
+		});
+		await runner.schedule(withStop);
+		at(19.8);
+		await runner.tick();
+		state.decks[2].quantized_launch_armed = null;
+		state.decks[2].playing = true;
+		at(26.5);
+		await runner.tick();
+		state.mixer.trim_range_db = range;
+		state.mixer.channels[1].trim = 1;
+		state.mixer.channels[1].fader = 1e-4 / 2.4;
+		at(27.5);
+		await runner.tick();
+		const stopped = dispatched.some((c) => c.type === 'play' && c.deck === 2 && c.playing === false);
+		assert.equal(stopped, range === 9);
+		if (range === 6) assert.match(runner.mirror().reason, /outgoing deck 1 is silent/);
+	}
+});
+
 test('parsePlanOrder refuses commands a plan may not carry', () => {
 	assert.throws(
 		() => plan.parsePlanOrder(order({ events: [{ at_bar: 0, command: { type: 'load', deck: 2, stable_id: 'x' } }] })),
@@ -712,6 +740,67 @@ test('extend pushes unfired events later and refuses to run past the grid', asyn
 	const { runner: other } = rig({ clockBar: 19 });
 	await other.schedule(order());
 	await assert.rejects(() => other.amend({ id: 'plan-test', action: 'extend', bars: 40 }), /extend_past_grid/);
+});
+
+test('plan_amend hold engages a downbeat beat_loop and keeps the plan armed', async () => {
+	// [if] amend_plan is called with action hold on a running plan [then] the outgoing deck engages a downbeat-aligned beat_loop and the plan stays armed, [else stop].
+	const { runner, dispatched, at } = rig({ clockBar: 19 });
+	await runner.schedule(order());
+	at(21);
+	await runner.tick();
+	const before = dispatched.length;
+	await runner.amend({ id: 'plan-test', action: 'hold' });
+	const loop = dispatched.find((c) => c.type === 'beat_loop' && c.deck === 1);
+	assert.ok(loop, 'expected beat_loop on the outgoing deck');
+	assert.equal(loop.beats, plan.PLAN_HOLD_BEATS);
+	assert.equal(loop.start_ms % 500, 0);
+	assert.equal(runner.mirror().status, 'running');
+	at(25);
+	await runner.tick();
+	assert.equal(
+		dispatched.filter((c) => c.type === 'eq' && c.deck === 1).length,
+		0,
+		'hold freezes unfired events'
+	);
+	assert.ok(dispatched.length >= before + 1, 'hold dispatched beat_loop without advancing bar-4 events');
+});
+
+test('plan_amend extend after hold releases the loop and lengthens the plan', async () => {
+	// [if] hold is followed by extend with a positive bar count [then] the loop releases and the remaining plan events fire from the original out window, [else stop].
+	const { runner, dispatched, at } = rig({ clockBar: 19 });
+	await runner.schedule(order());
+	at(21);
+	await runner.tick();
+	await runner.amend({ id: 'plan-test', action: 'hold' });
+	const released = await runner.amend({ id: 'plan-test', action: 'extend', bars: 4 });
+	assert.equal(released.bars, 12);
+	assert.ok(dispatched.some((c) => c.type === 'loop' && c.deck === 1 && c.loop === null));
+	at(24);
+	await runner.tick();
+	assert.ok(dispatched.some((c) => c.type === 'eq' && c.deck === 1 && c.band === 'low'), 'bar 4 event still fires at the original window');
+});
+
+test('plan_amend hold watchdog releases the loop and aborts the plan', async () => {
+	// [if] hold runs past the 120 s watchdog [then] the loop is released, the plan aborts, and the outgoing fader is not stranded (PLAY-11), [else stop].
+	const timers = [];
+	const { runner, dispatched, at } = rig({ clockBar: 19, timerCapture: timers });
+	await runner.schedule(order());
+	at(21);
+	await runner.tick();
+	await runner.amend({ id: 'plan-test', action: 'hold' });
+	const wd = timers.find((t) => t.ms === plan.PLAN_HOLD_MAX_MS);
+	assert.ok(wd, 'expected hold watchdog timer');
+	wd.cb();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(runner.mirror().status, 'aborted');
+	assert.ok(dispatched.some((c) => c.type === 'loop' && c.deck === 1 && c.loop === null));
+});
+
+test('plan_amend rejects an unknown action', async () => {
+	// [if] action is not abort, finish_now, extend or hold [then] dj_service still refuses with usage, [else stop].
+	const { runner } = rig({ clockBar: 19 });
+	await runner.schedule(order());
+	await assert.rejects(runner.amend({ id: 'plan-test', action: 'nope' }), /must be abort, finish_now, extend or hold/);
 });
 
 test('an extend arriving while a tick awaits a dispatch waits for that tick, then judges what it left', async () => {
@@ -3751,4 +3840,153 @@ test('a plan stem_gain step is sent ahead on its bar\'s AudioContext time, like 
 	assert.equal(steps.length, 1);
 	assert.ok(Math.abs(steps[0].at_context_sec - 1000.05) < 1e-9, `at_context_sec ${steps[0].at_context_sec}`);
 	assert.equal(typeof steps[0].step_id, 'string');
+});
+
+test('[if] a launch is armed and the runner promotes master before that play [then] the master event waits, [else stop]', async () => {
+	const { runner, state, dispatched, at } = rig({ clockBar: 19, landsDownbeat: false });
+	await runner.schedule(order());
+	at(19.8);
+	await runner.tick();
+	at(20);
+	await runner.tick();
+	assert.ok(state.decks[2].quantized_launch_armed, 'the launch is armed');
+	at(27);
+	await runner.tick();
+	assert.equal(dispatched.some((c) => c.type === 'master' && c.deck === 2), false, 'master waits while the launch is armed');
+	state.decks[2].quantized_launch_armed = null;
+	state.decks[2].playing = true;
+	at(28);
+	await runner.tick();
+	assert.ok(dispatched.some((c) => c.type === 'master' && c.deck === 2), 'master fires after the launch lands');
+});
+
+test('[if] master handover has started and an extend is still accepted [then] extend_after_handover, [else stop]', async () => {
+	const events = [
+		{ at_bar: -0.25, command: { type: 'play', deck: 2, playing: true, quantize: true } },
+		{ at_bar: 0, ramp: { command: { type: 'fader', deck: 2, value: 1 }, to: 1, over_bars: 4 } },
+		{ at_bar: 8, command: { type: 'master', deck: 2 } },
+		{ at_bar: 9, command: { type: 'play', deck: 1, playing: false } }
+	];
+	const { runner, state, dispatched, at } = rig({ clockBar: 19 });
+	await runner.schedule(order({ events, bars: 10 }));
+	at(20);
+	await runner.tick();
+	state.decks[2].quantized_launch_armed = null;
+	state.decks[2].playing = true;
+	at(28);
+	await runner.tick();
+	assert.ok(dispatched.some((c) => c.type === 'master' && c.deck === 2), 'the incoming master promotion fired');
+	assert.equal(dispatched.some((c) => c.type === 'play' && c.deck === 1 && c.playing === false), false, 'the outgoing stop is still pending');
+	await assert.rejects(() => runner.amend({ id: 'plan-test', action: 'extend', bars: 2 }), /extend_after_handover/);
+});
+
+test('[if] handover detection fires for a deck that is not the incoming master [then] a redundant clock master does not hand over, [else stop]', async () => {
+	const events = [
+		{ at_bar: -0.25, command: { type: 'play', deck: 2, playing: true, quantize: true } },
+		{ at_bar: 2, command: { type: 'master', deck: 1 } },
+		{ at_bar: 4, ramp: { command: { type: 'fader', deck: 2, value: 1 }, to: 1, over_bars: 2 } },
+		{ at_bar: 8, command: { type: 'master', deck: 2 } },
+		{ at_bar: 8, command: { type: 'play', deck: 1, playing: false } }
+	];
+	const { runner, state, at } = rig({ clockBar: 19 });
+	await runner.schedule(order({ events }));
+	at(22);
+	await runner.tick();
+	state.master_deck = 3;
+	const mirror = runner.mirror();
+	assert.equal(mirror.status, 'running', 'a redundant clock master does not start the handover');
+	await runner.tick();
+	assert.match(runner.mirror().reason ?? '', /master moved to deck 3 off clock deck 1/);
+});
+
+test('[if] prepare succeeds then the launch window is gone and the runner still fires the play [then] start_passed, [else stop]', async () => {
+	let steps = 0;
+	const { runner, state, at } = rig({
+		clockBar: 19,
+		onDispatch: (command) => {
+			if (command.type !== 'seek' || steps++ > 0) return;
+			state.decks[1].position_ms = 22 * BAR_MS;
+		}
+	});
+	await assert.rejects(() => runner.schedule(order({ prepare: [{ type: 'seek', deck: 2, position_ms: 0 }, { type: 'seek', deck: 2, position_ms: 1000 }] })), /start_passed/);
+	assert.equal(runner.mirror()?.status ?? 'done', 'failed');
+	at(28);
+	await runner.tick();
+	assert.equal(state.decks[2].quantized_launch_armed ?? null, null, 'no launch is armed after a refused schedule');
+});
+
+test('[if] dispose\'s closing tick fails and a pending launch is left armed [then] dispose cancels it, [else stop]', async () => {
+	const { runner, state, dispatched, at } = rig({ clockBar: 19, landsDownbeat: false });
+	await runner.schedule(order());
+	at(20);
+	await runner.tick();
+	assert.ok(state.decks[2].quantized_launch_armed, 'the launch is armed');
+	const before = dispatched.length;
+	const ticking = runner.tick();
+	state.decks[1].stable_id = 'gone';
+	const closing = runner.dispose();
+	await ticking;
+	await closing;
+	assert.equal(runner.mirror().status, 'failed', 'the closing tick failed the plan');
+	assert.ok(
+		dispatched.slice(before).some((c) => c.type === 'play' && c.deck === 2 && c.playing === false),
+		'dispose cancels the armed launch even when the closing tick failed the plan'
+	);
+	assert.equal(state.decks[2].quantized_launch_armed ?? null, null);
+});
+
+test('[if] parsePlanOrder gets a master command without a deck [then] it is refused before schedule, [else stop]', () => {
+	assert.throws(() => plan.parsePlanOrder(order({ events: [{ at_bar: 1, command: { type: 'master' } }, ...order().events] })), /deck/);
+});
+
+// #9848: fx_echo, fx_dry and fx_reset parse on the clock deck; the page refuses them at schedule until it has them (#9847).
+function fxOrder() {
+	const base = order();
+	return order({
+		events: [
+			{ at_bar: 0, command: { type: 'fx_echo', deck: 1, value: 0 } },
+			{ at_bar: 0, ramp: { command: { type: 'fx_echo', deck: 1, value: 0.7 }, to: 0.7, over_bars: 1 } },
+			{ at_bar: 1, command: { type: 'fx_dry', deck: 1, value: 0 } },
+			{ at_bar: 8, command: { type: 'fx_reset', deck: 1 } },
+			...base.events
+		]
+	});
+}
+
+test('[if] a plan carries fx_echo, fx_dry and fx_reset on the clock deck [then] parsePlanOrder keeps them, [else stop]', () => {
+	const parsed = plan.parsePlanOrder(fxOrder());
+	const commands = parsed.events.map((event) => ('command' in event ? event.command : event.ramp.command));
+	assert.deepEqual(
+		commands.filter((command) => command.type.startsWith('fx_')),
+		[
+			{ type: 'fx_echo', deck: 1, value: 0 },
+			{ type: 'fx_echo', deck: 1, value: 0.7 },
+			{ type: 'fx_dry', deck: 1, value: 0 },
+			{ type: 'fx_reset', deck: 1 }
+		]
+	);
+	const ramp = parsed.events.find((event) => 'ramp' in event && event.ramp.command.type === 'fx_echo');
+	assert.deepEqual(ramp.ramp, { command: { type: 'fx_echo', deck: 1, value: 0.7 }, to: 0.7, over_bars: 1 });
+});
+
+test('[if] an fx command is off the clock deck, outside 0..1, or a reset carries a value [then] parsePlanOrder refuses it, [else stop]', () => {
+	const withEvent = (command) => order({ events: [{ at_bar: 0, command }, ...order().events] });
+	assert.throws(() => plan.parsePlanOrder(withEvent({ type: 'fx_echo', deck: 2, value: 0.5 })), /fx_echo runs on the clock \(outgoing\) deck only/);
+	assert.throws(() => plan.parsePlanOrder(withEvent({ type: 'fx_dry', deck: 1, value: 1.5 })), /value must be a finite number within 0..1/);
+	assert.throws(() => plan.parsePlanOrder(withEvent({ type: 'fx_echo', deck: 1 })), /value must be a finite number within 0..1/);
+	assert.throws(() => plan.parsePlanOrder(withEvent({ type: 'fx_reset', deck: 1, value: 0 })), /fx_reset carries no value/);
+	const resetRamp = order({ events: [{ at_bar: 0, ramp: { command: { type: 'fx_reset', deck: 1 }, to: 1, over_bars: 1 } }, ...order().events] });
+	assert.throws(() => plan.parsePlanOrder(resetRamp), /ramp.command.type must be one of/);
+});
+
+test('[if] a plan carries fx steps [then] schedule refuses with fx_unavailable naming #9847 and dispatches nothing, [else stop]', async () => {
+	const { runner, dispatched } = rig({ clockBar: 19 });
+	await assert.rejects(
+		() => runner.schedule(fxOrder()),
+		(error) => error.message.startsWith('fx_unavailable:') && error.message.includes(plan.FX_NOT_BUILT) && error.message.includes('#9847')
+	);
+	assert.equal(dispatched.length, 0, 'a refused plan dispatches nothing');
+	// control: the same plan without its fx steps is accepted
+	await runner.schedule(order());
+	assert.equal(runner.mirror().id, 'plan-test');
 });

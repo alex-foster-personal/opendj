@@ -45,7 +45,7 @@ pytestmark = [
 ]
 
 DEVICE_A, DEVICE_B = "a" * 32, "b" * 32
-#: Production cap from (private path) NAMEPLATES_OPEN_PER_CLIENT.
+#: Production cap from private-path-redacted NAMEPLATES_OPEN_PER_CLIENT.
 OPEN_PER_CLIENT = 10
 
 

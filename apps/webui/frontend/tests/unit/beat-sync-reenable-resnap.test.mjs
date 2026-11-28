@@ -1,5 +1,5 @@
 /**
- * SYNCLOG-9650 / SYNCLOG-9650b: Beat Sync OFF -> ON re-snaps tempo AND the 4-beat bar, and every
+ * SYNCLOG-9650 / SYNCLOG-9650b / SYNCLOG-15182: Beat Sync OFF -> ON re-snaps tempo AND the 4-beat bar, and every
  * out-of-sync moment leaves a greppable SYNC_DRIFT / SYNC_RESNAP log line.
  *
  * the maintainer, Wed 4 Nov 2026: "beat sync when turned off and on isn't resnapping the
@@ -97,6 +97,76 @@ test('[SYNCLOG-9650b] untrusted bars or a folded tempo report no bar slip', () =
 			.barSlipBeats,
 		null
 	);
+});
+
+/** A double-tempo follower (normalization 2) against a 128 BPM master: the
+ * follower grid is twice as dense, so in phase means follower beat 2k+1 sits on
+ * master beat k plus half a beat, an odd follower beat on the master's offbeat. */
+function doubleTempoPair(followerShiftSec = 0) {
+	const masterBeats = grid(128, 200);
+	const followerBeats = grid(256, 400);
+	const offset = 0.05;
+	return {
+		master: { beats: masterBeats, positionSec: masterBeats[40].t + offset, tempo: 1 },
+		follower: {
+			beats: followerBeats,
+			positionSec: followerBeats[81].t + offset + followerShiftSec,
+			tempo: 1
+		}
+	};
+}
+
+test('[SYNCLOG-15182] a double-tempo follower in phase on an odd beat measures 0 ms and logs nothing', () => {
+	const { master, follower } = doubleTempoPair();
+	const m = drift.measureSyncDrift(master, follower, { barPhaseTrusted: true, normalization: 2 });
+	assert.ok(
+		Math.abs(m.driftMs) < 0.01,
+		`if driftMs is ${m.driftMs} then an in-sync double-time mix writes a false SYNC_DRIFT line`
+	);
+	assert.equal(drift.isSyncDrifting(m, 'beat'), false);
+	const monitor = drift.createSyncDriftMonitor();
+	for (let now = 0; now <= 2000; now += drift.SYNC_DRIFT_CHECK_INTERVAL_MS) {
+		assert.equal(monitor.observe(2, drift.isSyncDrifting(m, 'beat'), now), null);
+	}
+});
+
+test('[SYNCLOG-15182] a double-tempo follower slipped by half its own beat still drifts', () => {
+	const halfFollowerBeatSec = 60 / 256 / 2;
+	const { master, follower } = doubleTempoPair(halfFollowerBeatSec);
+	const m = drift.measureSyncDrift(master, follower, { barPhaseTrusted: true, normalization: 2 });
+	assert.ok(
+		Math.abs(Math.abs(m.driftMs) - halfFollowerBeatSec * 1000) < 0.01,
+		`if driftMs is ${m.driftMs} then the wrap hides a real half-beat slip`
+	);
+	assert.equal(drift.isSyncDrifting(m, 'beat'), true);
+});
+
+test('[SYNCLOG-15182] a 1:1 follower past the threshold reads as before', () => {
+	const beats = grid(128, 200);
+	const aheadSec = 0.03;
+	const m = drift.measureSyncDrift(
+		{ beats, positionSec: beats[40].t + 0.05, tempo: 1 },
+		{ beats, positionSec: beats[40].t + 0.05 + aheadSec, tempo: 1 },
+		{ barPhaseTrusted: true }
+	);
+	assert.ok(Math.abs(m.driftMs - aheadSec * 1000) < 0.01, `driftMs ${m.driftMs}`);
+	assert.ok(Math.abs(m.driftBeats - aheadSec / (60 / 128)) < 1e-4);
+	assert.equal(drift.isSyncDrifting(m, 'beat'), true);
+});
+
+test('[SYNCLOG-15182] the bar-slip check subtracts the same wrapped error', () => {
+	const beats = grid(128, 200);
+	const period = 60 / 128;
+	// One whole beat of bar slip plus 0.4 beat of phase: the wrapped error is
+	// +0.4, so the bar slip reads exactly 1, not 0 or 2.
+	const m = drift.measureSyncDrift(
+		{ beats, positionSec: beats[40].t + 0.05, tempo: 1 },
+		{ beats, positionSec: beats[41].t + 0.05 + 0.4 * period, tempo: 1 },
+		{ barPhaseTrusted: true }
+	);
+	assert.ok(Math.abs(m.driftBeats - 0.4) < 1e-4, `driftBeats ${m.driftBeats}`);
+	assert.equal(m.barSlipBeats, Math.round(m.followerBarPhase - m.masterBarPhase - m.driftBeats));
+	assert.equal(m.barSlipBeats, 1);
 });
 
 test('[SYNCLOG-9650b] the live silver pair: 130.02 against 132.10 BPM drifts by the ms the tempos imply', () => {

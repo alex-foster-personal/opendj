@@ -12,6 +12,50 @@ export interface PanelOffset {
 	dy: number;
 }
 
+export interface ViewportSize {
+	width: number;
+	height: number;
+}
+
+export interface SettingsPanelResizeTarget {
+	addEventListener: (type: 'resize', listener: (event: Event) => void) => void;
+	removeEventListener: (type: 'resize', listener: (event: Event) => void) => void;
+}
+
+/** Use the available part of the layout viewport when a visual viewport is present. */
+export function settingsPanelViewport(layout: ViewportSize, visual: ViewportSize | null): ViewportSize {
+	if (visual === null) return layout;
+	return {
+		width: Math.min(layout.width, visual.width),
+		height: Math.min(layout.height, visual.height)
+	};
+}
+
+/** Subscribe one resize callback to the layout and available visual viewport. */
+export function subscribeSettingsPanelResize(
+	layoutViewport: SettingsPanelResizeTarget,
+	visualViewport: SettingsPanelResizeTarget | null,
+	onResize: (event: Event) => void
+): () => void {
+	layoutViewport.addEventListener('resize', onResize);
+	visualViewport?.addEventListener('resize', onResize);
+	return () => {
+		layoutViewport.removeEventListener('resize', onResize);
+		visualViewport?.removeEventListener('resize', onResize);
+	};
+}
+
+export interface SettingsPanelResetState {
+	offset: PanelOffset;
+	drag: null;
+	dragging: false;
+}
+
+/** The state of a freshly mounted panel after its previous instance closed. */
+export function resetSettingsPanelState(): SettingsPanelResetState {
+	return { offset: { dx: 0, dy: 0 }, drag: null, dragging: false };
+}
+
 /**
  * Clamp a requested offset from the panel's centered slot. `baseLeft` and
  * `baseTop` are where the panel sits at offset zero; `width` is its width.

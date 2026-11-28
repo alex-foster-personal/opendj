@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 557433,
+  "measured_with_pr": 558433,
+  "sha": "2515c991b6",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--cloud-12957--test-library-hygiene-cover-empty-search grows the other-lazy surface; measured +1000 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

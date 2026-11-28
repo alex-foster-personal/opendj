@@ -46,6 +46,15 @@
 		setPlaylistPinned
 	} from '$lib/rb/playlist-tree-pins.svelte';
 	import { pushToast } from '$lib/stores.svelte';
+	import RekordboxFoldersOffer from './RekordboxFoldersOffer.svelte';
+	import { buildFolderTree, type PlaylistOrgRow } from '$lib/rb/playlist-folder-tree';
+	import { getPlaylistOrganization, putPlaylistOrganization } from '$lib/rb/api-playlist-organization';
+	import { clickFolder, isExpanded, navigateTo, openForNewChild, toggleChevron, type FolderExpandState } from './playlist-folder-expand';
+	import { moveTarget } from './playlist-tree-order';
+	import { ensurePlaylistFolderPinsLoaded, playlistFolderPins, savePlaylistFolderPins } from '$lib/rb/playlist-folder-pins.svelte';
+	import { createPlaylistInFolder, DEFAULT_PLAYLIST_NAME, markPlaylistCreateGrace } from '$lib/rb/playlist-write';
+	import { undoSessionId } from '$lib/library/undo-session';
+	import { subscribeKind } from '$lib/api/events-bus';
 	let {
 		nodes,
 		mode = 'tree',
@@ -96,14 +105,17 @@
 		// A track drag never reorders; a playlist drag whose dragend was lost
 		// must not keep track drops dead either.
 		if (trackDrag.active) movingPlaylistId = null;
-		if (movingPlaylistId === null || node.kind !== 'playlist') return false;
+		if (movingPlaylistId === null || (node.kind !== 'playlist' && node.kind !== 'folder')) return false;
 		event.preventDefault();
 		if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move';
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		reorderTarget =
 			node.playlist_id === movingPlaylistId
 				? null
-				: { id: node.playlist_id, place: dropPlaceAt(event.clientY, rect.top, rect.height) };
+				: {
+						id: node.playlist_id,
+						place: dropPlaceAt(event.clientY, rect.top, rect.height, node.kind === 'folder')
+					};
 		return true;
 	}
 
@@ -113,7 +125,20 @@
 		const moved = movingPlaylistId;
 		const target = reorderTarget;
 		_endReorderDrag();
-		if (target !== null && target.id === node.playlist_id) onmoveplaylist?.(moved, target.id, target.place);
+		if (target === null || target.id !== node.playlist_id) return true;
+		// Issue #15626: into a folder, or anywhere a folder is involved, is an
+		// organization write; root to root stays the tree-order move.
+		const organized =
+			target.place === 'into' || (_parentOf(moved) ?? null) !== null || (_parentOf(target.id) ?? null) !== null;
+		if (!organized) {
+			onmoveplaylist?.(moved, target.id, target.place);
+			return true;
+		}
+		const change = moveTarget(moved, target.id, target.place, _parentOf, nodes.map((n) => n.playlist_id));
+		if (change === null) return true;
+		putPlaylistOrganization(undoSessionId(), moved, change)
+			.then(() => _refreshOrganization())
+			.catch((exc: unknown) => pushToast(`move into folder failed: ${String(exc)}`, 'error'));
 		return true;
 	}
 
@@ -203,7 +228,9 @@
 		// A library playlist may also move within the tree (LIBTREE-01); the
 		// pane tab bar still takes the drag as a copy.
 		const reorderable =
-			node.kind === 'playlist' && !isInboxPlaylistId(node.playlist_id) && onmoveplaylist !== undefined;
+			(node.kind === 'playlist' || (node.kind === 'folder' && _orgById.has(node.playlist_id))) &&
+			!isInboxPlaylistId(node.playlist_id) &&
+			onmoveplaylist !== undefined;
 		if (reorderable) movingPlaylistId = node.playlist_id;
 		if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = reorderable ? 'copyMove' : 'copy';
 	}
@@ -271,6 +298,101 @@
 		!treeSearch.active ? pinnedShortcutNodes(nodes, playlistTreePins.ids) : []
 	);
 
+	// ------------------------------------------------ library folders (#15626)
+	// The organization rows nest the flat nodes into folders, sub-lists and
+	// sets (buildFolderTree); expand and pin follow playlist-folder-expand.
+	let orgRows = $state<PlaylistOrgRow[]>([]);
+	let orgLoadFailed = false;
+	const _orgById = $derived(new Map(orgRows.map((row) => [row.playlist_id, row])));
+	const _parentOf = (id: string): string | null | undefined => _orgById.get(id)?.parent_id;
+	let transientExpanded = $state<readonly string[]>([]);
+	const folderExpand = $derived<FolderExpandState>({ expanded: transientExpanded, pins: playlistFolderPins.pins });
+	const folderTree = $derived(buildFolderTree(treeSearch.nodes, orgRows));
+
+	/** The route's rows are untyped; a row without an id or a known kind is a contract break. */
+	function _orgRowOf(raw: { [key: string]: unknown }): PlaylistOrgRow {
+		const { playlist_id, parent_id, kind, set_status, sort_index } = raw;
+		if (typeof playlist_id !== 'string' || (kind !== 'folder' && kind !== 'playlist' && kind !== 'set'))
+			throw new Error(`organization row is malformed: ${JSON.stringify(raw)}`);
+		return {
+			playlist_id,
+			parent_id: typeof parent_id === 'string' ? parent_id : null,
+			kind,
+			set_status: typeof set_status === 'string' ? set_status : null,
+			sort_index: typeof sort_index === 'number' ? sort_index : null
+		};
+	}
+
+	async function _refreshOrganization(): Promise<void> {
+		try {
+			orgRows = (await getPlaylistOrganization()).map(_orgRowOf);
+			orgLoadFailed = false;
+		} catch (exc) {
+			if (!orgLoadFailed) pushToast(`playlist folders did not load: ${String(exc)}`, 'error');
+			orgLoadFailed = true;
+		}
+	}
+
+	$effect(() => {
+		ensurePlaylistFolderPinsLoaded();
+		// An agent's playlist_move publishes library.changed kind playlists.
+		return subscribeKind('playlists', () => void _refreshOrganization());
+	});
+	$effect(() => {
+		void nodes.length;
+		void _refreshOrganization();
+	});
+
+	/** While searching every folder shows its matches; otherwise the pin and click rules decide. */
+	function _isFolderOpen(folderId: string): boolean {
+		return treeSearch.active || isExpanded(folderExpand, folderId);
+	}
+
+	function _selectNode(node: PlaylistNode, opts?: { newTab?: boolean }): void {
+		if (node.kind === 'folder' && _orgById.has(node.playlist_id)) {
+			const step = clickFolder(folderExpand, node.playlist_id, node.playlist_id);
+			transientExpanded = step.state.expanded;
+			onselect(node.children[0] ?? { ...node, kind: 'playlist' }, opts);
+			return;
+		}
+		transientExpanded = navigateTo(folderExpand, node.playlist_id, _parentOf).state.expanded;
+		onselect(node, opts);
+	}
+
+	function _toggleFolderChevron(node: PlaylistNode): void {
+		const step = toggleChevron(folderExpand, node.playlist_id, selectedId ?? '');
+		savePlaylistFolderPins({ ...step.state.pins }).catch((exc: unknown) =>
+			pushToast(`folder pin for "${node.name}" not saved: ${String(exc)}`, 'error')
+		);
+	}
+
+	function _openFolderForNewChild(folderId: string): void {
+		const next = openForNewChild(folderExpand, folderId);
+		transientExpanded = next.expanded;
+		if (next.pins === folderExpand.pins) return;
+		savePlaylistFolderPins({ ...next.pins }).catch((exc: unknown) =>
+			pushToast(`folder pin not saved: ${String(exc)}`, 'error')
+		);
+	}
+
+	/** New folder (root) and New sub-list (inside a folder): one POST, then inline rename. */
+	async function _createInFolder(kind: 'folder' | 'playlist', parentId: string | null): Promise<void> {
+		try {
+			const created = await createPlaylistInFolder(
+				undoSessionId(),
+				kind === 'folder' ? 'New Folder' : DEFAULT_PLAYLIST_NAME,
+				kind,
+				parentId
+			);
+			markPlaylistCreateGrace(created.playlist_id);
+			if (parentId !== null) _openFolderForNewChild(parentId);
+			await _refreshOrganization();
+			rename.renameWhenListed(created.playlist_id);
+		} catch (exc) {
+			pushToast(`${kind === 'folder' ? 'new folder' : 'new sub-list'} failed: ${String(exc)}`, 'error');
+		}
+	}
+
 	function _togglePin(node: PlaylistNode): void {
 		const pinned = !pinnedIds.has(node.playlist_id);
 		setPlaylistPinned(node.playlist_id, pinned).catch((exc: unknown) =>
@@ -293,7 +415,7 @@
 </script>
 
 {#snippet contextMenu()}
-	<TreeContextMenu bind:this={treeContextMenu} oncreate={() => void rename.createAndRename()} {oncreatesmartlist} onrename={(node) => void rename.begin(node)} deleteNode={ondeleteplaylist} onduplicate={onduplicateplaylist} onforbidduplicates={onforbidduplicates} {onselect} {onsortplaylists} />
+	<TreeContextMenu bind:this={treeContextMenu} oncreate={() => void rename.createAndRename()} oncreatefolder={() => void _createInFolder('folder', null)} oncreatesublist={(folderId) => void _createInFolder('playlist', folderId)} {oncreatesmartlist} onrename={(node) => void rename.begin(node)} deleteNode={ondeleteplaylist} onduplicate={onduplicateplaylist} onforbidduplicates={onforbidduplicates} {onselect} {onsortplaylists} />
 {/snippet}
 
 {#snippet columnBrowser()}
@@ -304,8 +426,15 @@
 	<RecentlyDeletedFolder />
 {/snippet}
 
+{#snippet folderOffer()}
+	<RekordboxFoldersOffer />
+{/snippet}
+
 <PlaylistTreeView
-	nodes={treeSearch.nodes}
+	nodes={folderTree}
+	{folderOffer}
+	isFolderOpen={_isFolderOpen}
+	onfolderchevron={_toggleFolderChevron}
 	unfilteredCount={nodes.length}
 	{mode}
 	{searchable}
@@ -347,7 +476,7 @@
 	canrename={onrenameplaylist !== undefined}
 	sidebarart={sidebarArtShown()}
 	{ondeleteplaylist}
-	{onselect}
+	onselect={_selectNode}
 	onselectmissing={() => onselect(missingTracksNode(allTracksBrokenCount ?? 0))}
 	oncreate={() => void rename.createAndRename()}
 	onbeginrename={(node) => void rename.begin(node)}

@@ -2,8 +2,10 @@
 """Roll every recent Actions run into one spend ledger and gate on the allowance.
 
 `ci_cost_guard.py` prices ONE run and alerts when that single run is expensive.
-Individually inexpensive runs can still exhaust an account's cumulative
-allowance. The ledger tracks that aggregate rather than relying on one run.
+That guard cannot see the failure mode this repository actually hit in August
+2026: ~10,700 allowance-minutes burned across ~1,600 individually-cheap runs,
+which exhausted the account allowance and left GitHub refusing to schedule any
+runner at all. Nothing was watching the cumulative number.
 
 This module supplies that missing view. It reports two different units, because
 conflating them is what produced the wrong post-incident estimate:
@@ -173,11 +175,7 @@ class Coverage:
 
     @property
     def is_complete(self) -> bool:
-        return (
-            self.priced >= self.server_total
-            and not self.api_budget_hit
-            and self.cache_gap is None
-        )
+        return self.priced >= self.server_total and not self.api_budget_hit and self.cache_gap is None
 
     @property
     def pct(self) -> float:

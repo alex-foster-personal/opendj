@@ -1,7 +1,7 @@
 """Persistence for the native-analysis v1 backfill queue.
 
-Spec `(private path)` section 3 ("Queue") and section 4, lane
-brief `(private path)`. Requirement NATIVE-10.
+Spec `private-path-redacted` section 3 ("Queue") and section 4, lane
+brief `private-path-redacted`. Requirement NATIVE-10.
 
 The queue is PERSISTED, not derived. :mod:`apps.analysis.backlog` is the
 derived queue and stays that way: it answers "which unmapped tracks have no
@@ -157,12 +157,24 @@ def ensure_queue_tables(conn: sqlite3.Connection) -> None:
     ensure_claimed_audio_hash_column(conn)
 
 
+def add_column_if_missing(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
+    """ALTER TABLE ADD COLUMN, safe when a concurrent connection adds it first.
+
+    Only SQLite's own "duplicate column name: <column>" counts as done; any
+    other error is raised.
+    """
+    cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if column in cols:
+        return
+    try:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    except sqlite3.OperationalError as exc:
+        if str(exc) != f"duplicate column name: {column}":
+            raise
+
+
 def ensure_claimed_audio_hash_column(conn: sqlite3.Connection) -> None:
-    cols = {row[1] for row in conn.execute("PRAGMA table_info(analysis_queue_item)")}
-    if "claimed_audio_hash" not in cols:
-        conn.execute(
-            "ALTER TABLE analysis_queue_item ADD COLUMN claimed_audio_hash TEXT"
-        )
+    add_column_if_missing(conn, "analysis_queue_item", "claimed_audio_hash", "TEXT")
 
 
 def new_batch_id() -> str:

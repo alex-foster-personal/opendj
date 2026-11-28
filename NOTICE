@@ -107,7 +107,7 @@ Beat This! (package and weights), but our readers, writers, and test
 oracles cross-check against their specs and implementations. Gratitude
 to the authors.
 
-See (private path) for the full annotated list.
+See private-path-redacted for the full annotated list.
 
 Rekordbox master.db (v6 / v7)
 * dylanljones/pyrekordbox (MIT)
@@ -182,15 +182,19 @@ Peer open-source DJ software
 Audio analysis (reference oracles for beat, key, onset)
 * CPJKU/madmom (code: BSD-2-Clause; pre-trained models: CC-BY-NC-SA 4.0)
     https://github.com/CPJKU/madmom
-    Beat tracking, onset detection, key estimation; used at runtime and
-    as an analysis-quality oracle. The Python package is BSD-2-Clause,
-    but the shipped pre-trained model files (``madmom/models/*``) are
-    released under Creative Commons Attribution-NonCommercial-ShareAlike
-    4.0 International (CC-BY-NC-SA 4.0). Non-commercial use in this
-    project is fine; redistribution of any product that bundles those
-    model files requires explicit compliance with CC-BY-NC-SA 4.0.
-    madmom is installed from git via requirements.txt (analysis extra)
-    and is never bundled in the music-dj-tools wheel.
+    Beat and downbeat reference oracle for development and CI only. It is
+    never bundled in the desktop app, the music-dj-tools wheel or any
+    server we run, and neither the app nor any service ever loads it. The
+    Python package is BSD-2-Clause, but its pre-trained model files
+    (``madmom/models/*``) are released under Creative Commons
+    Attribution-NonCommercial-ShareAlike 4.0 International (CC-BY-NC-SA 4.0),
+    so they stay off every shipped and served path (requirement NATIVE-08):
+    the ``librosa+madmom`` backend refuses to load without
+    ``MDT_BENCH_NONSHIPPABLE=1``, no pyproject extra or payload names
+    madmom, and the webui server refuses to start with that flag set
+    outside dev or test. Developers install madmom themselves from
+    upstream git via requirements.txt; this repository contains no madmom
+    model files. The shipped beat model is Beat This! (MIT), below.
 
 Beat detection model shipped in the desktop app
 * CPJKU/beat_this (code and published model weights: MIT)
@@ -203,7 +207,7 @@ Beat detection model shipped in the desktop app
     installs the ``beat-this`` package. Upstream states the weights are
     MIT; its training audio is under mixed terms that upstream leaves to
     the user to assess. See
-    (private path).
+    private-path-redacted.
 
 No code from the projects above is copied into this repository. (Beat This!, above, is an exception: its package and weights are bundled. crate-digger, above, is an exception: a Kaitai-generated parser is vendored.) They are
 cited here because their documentation, file-format specs, and issue

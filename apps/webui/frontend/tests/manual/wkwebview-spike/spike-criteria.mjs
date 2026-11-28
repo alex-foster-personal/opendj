@@ -7,7 +7,7 @@
  * .planning/REQUIREMENTS.md (LATENCY-01 to LATENCY-03). This file records WHAT
  * is measured and how a verdict is spelled; it never decides an invariant on
  * its own. It is also the criterion set of record: the lane-A-era
- * (private path) that first published WKV-01 to
+ * private-path-redacted that first published WKV-01 to
  * WKV-10 never reached main, so this registry is the only published copy.
  *
  * Lane-A vocabulary kept verbatim because recorded evidence cites it, with its
@@ -16,8 +16,8 @@
  * (PASS / FAIL / UNAVAILABLE, no overwrites -- enforced by the functions
  * below), and `phase_4_entry_gate` is simply the gate this document opens or
  * holds shut. On main that gate is the packaged-decode verdict tracked in
- * (private path) and in the dated log at
- * (private path).
+ * private-path-redacted and in the dated log at
+ * private-path-redacted.
  *
  * Nothing here observes WKWebView. Every `expectation` string below is an
  * expectation to be tested by a human at a Mac, not an observed fact.

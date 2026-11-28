@@ -1,6 +1,6 @@
 """Non-lexical vocalization-run handling for lyric alignment (round 4b).
 
-Problem (spec: (private path), Round 3a Pure_Mids autopsy):
+Problem (spec: private-path-redacted, Round 3a Pure_Mids autopsy):
 vocalization blocks ("oh ah ah", "pa papapa") match the audio badly, the CTC
 path overshoots them, and monotonicity makes the overshoot permanent. Fix:
 detect such runs in the REFERENCE word list, replace them with <star> wildcard

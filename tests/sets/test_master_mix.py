@@ -25,7 +25,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.sets import capture, master_mix, rec_cli
+from apps.sets import capture, master_mix, rec_cli, recording_quality
 from apps.sets.__main__ import main as sets_main
 from apps.sets.master_tap import MASTER_TAP_CHANNEL_STATE, MasterTapUnavailable
 from apps.sets.recorder_service import RecorderService
@@ -245,7 +245,9 @@ class _FakePage:
 
 
 @pytest.fixture
-def master_client(tmp_path: Path):
+def master_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # These tests read WAV segments; the FLAC default has its own test.
+    monkeypatch.setattr(recording_quality, "DEFAULT_QUALITY", "wav")
     service = RecorderService(
         sets_root=tmp_path / "sets",
         db_path=tmp_path / "sets" / "sets.db",
@@ -555,11 +557,14 @@ def test_master_pcm_rejects_missing_content_type(master_client, monkeypatch) -> 
         "/api/sets/recorder/start",
         json={"session_id": SESSION, "source": "master", "sources": []},
     )
-    response = client.post(
+    request = client.build_request(
+        "POST",
         f"/api/sets/recorder/{SESSION}/master-pcm",
         params={"stream": "tab-1", "seq": 0, "sample_rate": RATE},
         content=_tone(480),
     )
+    request.headers.pop("content-type", None)
+    response = client.send(request)
     assert response.status_code == 415
     assert writes == []
 

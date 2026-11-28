@@ -3,6 +3,7 @@
  * Split from render.ts to keep file-size ratchet under the frontend ceiling.
  */
 import type { AnlzBeat } from '$lib/rb/anlz-types';
+import { MASTER_PHRASE_BEATS } from '$lib/rb/master-clock';
 
 export interface MasterDownbeatOverlay {
 	masterBeats: readonly AnlzBeat[];
@@ -10,7 +11,23 @@ export interface MasterDownbeatOverlay {
 	followerPositionSec: number;
 	masterPitch: number;
 	followerPitch: number;
+	/** DECKUX-16564: master beat index of a phrase start (master-clock.ts); null or absent
+	 * paints no phrase lines. */
+	phraseAnchorIndex?: number | null;
 }
+
+/** DECKUX-16564: which line sets of the master click track paint (both on by default). */
+export interface ClickTrackShow {
+	beats: boolean;
+	phrases: boolean;
+}
+
+export const CLICK_TRACK_SHOW_ALL: ClickTrackShow = Object.freeze({ beats: true, phrases: true });
+
+/** The B2B LINK lane's phrase red (--rb-link-bar-line = --rb-red #d0342c), at the LINK rows' 0.7. */
+export const CLICK_TRACK_PHRASE_STROKE = 'rgba(208, 52, 44, 0.7)';
+const _CLICK_TRACK_DOWNBEAT_STROKE = 'rgba(255, 255, 255, 0.16)';
+const _CLICK_TRACK_BEAT_STROKE = 'rgba(255, 255, 255, 0.07)';
 
 /** Canvas column of the playhead core. A fraction of 1 (the reference's exact
  * end in whole-track mode) lands on the first column past the canvas, which
@@ -48,11 +65,24 @@ export function drawPlayheadWithColors(
 		glow = 0.45 * pulse;
 		core = pulse;
 	}
+	paintPlayheadColumn(ctx, color, centerX, h, glow, core);
+}
+
+/** The playhead column: a 3px glow around a 1px core at `x`, then globalAlpha back to 1.
+ * Shared with the dimmed SLIP marker (slip-marker.ts). */
+export function paintPlayheadColumn(
+	ctx: CanvasRenderingContext2D,
+	color: string,
+	x: number,
+	h: number,
+	glowAlpha: number,
+	coreAlpha: number
+): void {
 	ctx.fillStyle = color;
-	ctx.globalAlpha = glow;
-	ctx.fillRect(centerX - 1, 0, 3, h);
-	ctx.globalAlpha = core;
-	ctx.fillRect(centerX, 0, 1, h);
+	ctx.globalAlpha = glowAlpha;
+	ctx.fillRect(x - 1, 0, 3, h);
+	ctx.globalAlpha = coreAlpha;
+	ctx.fillRect(x, 0, 1, h);
 	ctx.globalAlpha = 1;
 }
 
@@ -112,24 +142,29 @@ function _firstBeatAtOrAfter(beats: readonly AnlzBeat[], t: number): number {
  * `_masterBeatX` still decides each beat, so the strokes are unchanged. A mapping
  * that cannot be inverted (no positive pitch or scale) keeps the whole list.
  */
+/** Reused by every frame (DECKUX-16564 render cost): the range is read straight after the call. */
+const _RANGE: [number, number] = [0, 0];
+
 function _beatRangeInView(
 	overlay: MasterDownbeatOverlay,
 	tLeft: number,
 	pxPerS: number,
 	w: number
-): [number, number] {
+): readonly [number, number] {
 	const beats = overlay.masterBeats;
 	const { masterPositionSec, followerPositionSec, masterPitch, followerPitch } = overlay;
-	if (!(pxPerS > 0) || !(masterPitch > 0) || !(followerPitch > 0)) return [0, beats.length];
+	_RANGE[0] = 0;
+	_RANGE[1] = beats.length;
+	if (!(pxPerS > 0) || !(masterPitch > 0) || !(followerPitch > 0)) return _RANGE;
 	const ratio = followerPitch / masterPitch;
-	const masterTAt = (followerT: number): number =>
-		masterPositionSec + (followerT - followerPositionSec) / ratio;
-	const lo = masterTAt(tLeft - 2 / pxPerS);
-	const hi = masterTAt(tLeft + (w + 2) / pxPerS);
-	if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, beats.length];
+	const lo = masterPositionSec + (tLeft - 2 / pxPerS - followerPositionSec) / ratio;
+	const hi = masterPositionSec + (tLeft + (w + 2) / pxPerS - followerPositionSec) / ratio;
+	if (!Number.isFinite(lo) || !Number.isFinite(hi)) return _RANGE;
 	const start = Math.max(0, _firstBeatAtOrAfter(beats, lo) - 1);
 	const end = Math.min(beats.length, _firstBeatAtOrAfter(beats, hi) + 1);
-	return [start, Math.max(start, end)];
+	_RANGE[0] = start;
+	_RANGE[1] = Math.max(start, end);
+	return _RANGE;
 }
 
 export function drawMasterDownbeatOverlay(
@@ -143,7 +178,9 @@ export function drawMasterDownbeatOverlay(
 	ctx.save();
 	ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
 	ctx.lineWidth = 1;
-	const [start, end] = _beatRangeInView(overlay, tLeft, pxPerS, w);
+	const range = _beatRangeInView(overlay, tLeft, pxPerS, w);
+	const start = range[0];
+	const end = range[1];
 	for (let index = start; index < end; index++) {
 		const beat = overlay.masterBeats[index];
 		if (beat.n !== 1) continue;
@@ -157,10 +194,11 @@ export function drawMasterDownbeatOverlay(
 	ctx.restore();
 }
 
-/** The master's beat grid drawn very faint across another deck row, so the
- * master's pulse reads as a click track through the lanes. Downbeats are a
- * little stronger than the off-beats. `includeDownbeats` is false when the
- * Beat Sync Max overlay is about to paint those lines itself. */
+/** DECKUX-16564: the master click track, painted behind the waveform on EVERY row (the
+ * master's own included): dim white lines on the master's beats (downbeats a little stronger)
+ * and red lines on its phrase starts, all projected through this row's position and pitch so
+ * every row shows the same grid. `includeDownbeats` is false when the Beat Sync Max overlay is
+ * about to paint those lines itself. One pass over the beats in view; no allocation. */
 export function drawMasterGridGhost(
 	ctx: CanvasRenderingContext2D,
 	overlay: MasterDownbeatOverlay,
@@ -168,18 +206,36 @@ export function drawMasterGridGhost(
 	pxPerS: number,
 	w: number,
 	h: number,
-	includeDownbeats: boolean
+	includeDownbeats: boolean,
+	show: ClickTrackShow = CLICK_TRACK_SHOW_ALL
 ): void {
+	const anchor = show.phrases ? (overlay.phraseAnchorIndex ?? null) : null;
+	if (!show.beats && anchor === null) return;
+	const { masterPositionSec, followerPositionSec, masterPitch, followerPitch } = overlay;
+	if (!(masterPitch > 0) || !(followerPitch > 0)) return;
+	// The projection is inlined (not `_masterBeatX`): a `number | null` return boxes each x.
+	const ratio = followerPitch / masterPitch;
 	ctx.save();
 	ctx.lineWidth = 1;
-	const [start, end] = _beatRangeInView(overlay, tLeft, pxPerS, w);
+	const range = _beatRangeInView(overlay, tLeft, pxPerS, w);
+	const start = range[0];
+	const end = range[1];
 	for (let index = start; index < end; index++) {
+		const phrase =
+			anchor !== null &&
+			(((index - anchor) % MASTER_PHRASE_BEATS) + MASTER_PHRASE_BEATS) % MASTER_PHRASE_BEATS === 0;
+		if (!phrase && !show.beats) continue;
 		const beat = overlay.masterBeats[index];
 		const downbeat = beat.n === 1;
-		if (downbeat && !includeDownbeats) continue;
-		const x = _masterBeatX(beat.t, overlay, tLeft, pxPerS, w);
-		if (x === null) continue;
-		ctx.strokeStyle = downbeat ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.07)';
+		if (!phrase && downbeat && !includeDownbeats) continue;
+		const x = (followerPositionSec + (beat.t - masterPositionSec) * ratio - tLeft) * pxPerS;
+		if (x < -2 || x > w + 2) continue;
+		ctx.lineWidth = phrase ? 2 : 1;
+		ctx.strokeStyle = phrase
+			? CLICK_TRACK_PHRASE_STROKE
+			: downbeat
+				? _CLICK_TRACK_DOWNBEAT_STROKE
+				: _CLICK_TRACK_BEAT_STROKE;
 		ctx.beginPath();
 		ctx.moveTo(x, 0);
 		ctx.lineTo(x, h);

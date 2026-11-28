@@ -1,6 +1,6 @@
 """Selection lanes, lane results, and the own-producer backend naming scheme.
 
-`(private path)` section 3 splits native analysis into five
+`private-path-redacted` section 3 splits native analysis into five
 SELECTION LANES (the packages of D5, not the scoring rows of section 2):
 ``beatgrid`` (grid, downbeat, BPM and tempo-change together), ``key`` (key
 and key-change), ``waveform``, ``loudness`` and ``vocal``. Grid and BPM are

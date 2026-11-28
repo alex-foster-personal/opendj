@@ -1,0 +1,14 @@
+{
+  "note": "B2B Link shared booth and their-decks code, lazy behind the Link chunk (flag link.tempo_sync)",
+  "order": 45,
+  "attribution": {
+    "markers": [
+      "booth display: deck must be 1..4",
+      "Pair with the other laptop on the B2B PARTNER tab to see their decks."
+    ]
+  },
+  "limit": 24576,
+  "measured": 22385,
+  "measured_on": "Wed 18 Nov 2026",
+  "baseline_sha": "7a6d3f4967"
+}

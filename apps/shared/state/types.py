@@ -21,6 +21,7 @@ Source = typing.Literal[
     "manual",
     "inferred",
     "webui",
+    "virtualdj",
 ]
 
 # Mirror of the CHECK constraint in schema.py. Kept in sync by test.

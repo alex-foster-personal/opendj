@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 606547,
+  "measured_with_pr": 606878,
+  "sha": "d574860e8c",
+  "date": "Sat 14 Nov 2026",
+  "reason": "PR #15023 grows the other-lazy surface with PickLoadOutcome and atomic LoadGuard in cmdk-load.ts and CommandBarV2.svelte; CI measured +331 B gzip over main at merge base e9f359cc36, ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

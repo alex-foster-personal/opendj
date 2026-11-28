@@ -65,6 +65,8 @@ def _ok(stable_id: str, version: str) -> AnalysisRecord:
         "first_downbeat_s": 0.0,
         "tempo_changes": [],
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
     }
     return dataclasses.replace(
         _failed(stable_id, version),

@@ -56,9 +56,15 @@ test('hot cue menu lists every catalog pad mode', () => {
 	assert.equal(catalog.PAD_MODE_CATALOG.length, 8);
 });
 
+test('Beat Loop / Roll is built and has no unfinished suffix', () => {
+	const entry = catalog.PAD_MODE_CATALOG.find((candidate) => candidate.id === 'beat-loop');
+	assert.equal(entry.built, true);
+	assert.equal(catalog.padModeMenuLabel(entry), 'Beat Loop / Roll');
+	assert.doesNotMatch(catalog.padModeMenuLabel(entry), /not-built-yet/);
+});
+
 test('unbuilt pad modes are marked not-built-yet', () => {
 	const unbuilt = catalog.PAD_MODE_CATALOG.filter((e) => !e.built);
-	assert.ok(unbuilt.length > 0);
 	for (const entry of unbuilt) {
 		assert.equal(catalog.padModeMenuLabel(entry).includes('not-built-yet'), true);
 	}

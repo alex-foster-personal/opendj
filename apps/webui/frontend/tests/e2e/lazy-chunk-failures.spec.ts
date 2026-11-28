@@ -119,7 +119,7 @@ test.describe('lazy root-layout chunks fail visibly', () => {
 			.toEqual(expect.arrayContaining([expect.stringMatching(/^Comment pins failed to load: .+/)]));
 		expect(aborted.length, 'the pin layer chunk was never requested').toBeGreaterThan(0);
 		// The failure is the SHELL's, not the page's: the app behind it is up.
-		await expect(page.getByTestId('header-status-strip')).toBeVisible();
+		await expect(page.getByTestId('library-topbar')).toBeVisible();
 	});
 
 	test('a setup chunk that cannot be fetched shows a retry surface, and the retry fetches it again', async ({

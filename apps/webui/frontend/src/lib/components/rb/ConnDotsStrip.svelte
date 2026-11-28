@@ -1,8 +1,12 @@
 <script lang="ts">
 	/**
-	 * Bottom-left connectivity strip: soft Spotify/Rekordbox/djay above bright
+	 * Bottom-left connectivity strip: soft Spotify/Rekordbox/djay then bright
 	 * LIB/BE/FE, with a pinable keyboard-reachable hover panel (issue #11172).
+	 * LIBUX-15702 (owner, Mon 16 Nov 2026): one set of status dots, a row inside
+	 * the bottom bar beside the library health dots, never over playlist or track
+	 * rows; the hover panel is tooltip sized, and its details show once pinned.
 	 */
+	import { copyText } from '$lib/clipboard';
 	import {
 		CONN_DOT_POLICY,
 		connTipFromHealthDot,
@@ -13,6 +17,7 @@
 		type SoftDotState
 	} from '$lib/rb/conn-dot-tips';
 	import type { LibraryHealthDot } from '$lib/rb/library-health-dots';
+	import { publishConnStatusDots } from '$lib/rb/status-dots-mirror';
 	import { triggerFloatingAction } from '$lib/ui/clamp-to-viewport';
 	import { pushToast } from '$lib/stores.svelte';
 
@@ -41,6 +46,9 @@
 		}
 		return out;
 	});
+
+	// HEALTH-16486: the ui-mirror publishes what these dots say.
+	$effect(() => publishConnStatusDots(allTips));
 
 	const tipsById = $derived.by(() => {
 		const m = new Map<string, ConnDotTip>();
@@ -117,7 +125,7 @@
 	async function copyAllTips(): Promise<void> {
 		const text = formatCopyAllTips(allTips);
 		try {
-			await navigator.clipboard.writeText(text);
+			await copyText(text);
 			pushToast('Copied all conn-dot tips', 'info');
 		} catch {
 			pushToast('Clipboard blocked; select text from the panel', 'error');
@@ -146,10 +154,12 @@
 			class:down={tip.status === 'down'}
 			class:gray={tip.status === 'unknown'}
 			class:off={tip.status === 'off'}
+			class:busy={tip.status === 'busy'}
+			class:attention={tip.status === 'attention'}
 			data-server={dot.id}
 			data-testid={`conn-dot-${dot.id}`}
 			data-custom-tip=""
-			aria-label={`${tip.name} ${tip.status}`}
+			aria-label={`${tip.name} ${tip.statusWord}`}
 			onmouseenter={() => onEnter(dot.id)}
 			onfocus={() => onFocusDot(dot.id)}
 		></button>
@@ -164,10 +174,12 @@
 				class:down={tip.status === 'down'}
 				class:gray={tip.status === 'unknown'}
 				class:off={tip.status === 'off'}
+				class:busy={tip.status === 'busy'}
+				class:attention={tip.status === 'attention'}
 				data-server={row.id}
 				data-testid={`conn-dot-${row.id}`}
 				data-custom-tip=""
-				aria-label={`${tip.name} ${tip.status}`}
+				aria-label={`${tip.name} ${tip.statusWord}`}
 				onmouseenter={() => onEnter(row.id)}
 				onfocus={() => onFocusDot(row.id)}
 			></button>
@@ -183,7 +195,7 @@
 		>
 			<div class="conn-panel-head">
 				<span class="conn-panel-name">{activeTip.name}</span>
-				<span class="conn-panel-st" class:bad={!activeTip.up}>{activeTip.status}</span>
+				<span class="conn-panel-st" class:bad={!activeTip.up}>{activeTip.statusWord}</span>
 				<button
 					type="button"
 					class="conn-panel-pin"
@@ -206,26 +218,30 @@
 				</button>
 			</div>
 			<p class="conn-panel-m">{activeTip.meaning}</p>
-			{#if shouldShowAskAgent(activeTip) && activeTip.askAgent && activeTip.askAgent.length > 0}
+			{#if pinned && shouldShowAskAgent(activeTip) && activeTip.askAgent && activeTip.askAgent.length > 0}
 				<ul class="conn-panel-ask" data-testid="conn-dot-ask">
 					{#each activeTip.askAgent as line}
 						<li>{line}</li>
 					{/each}
 				</ul>
 			{/if}
-			<p class="conn-panel-policy" data-testid="conn-dot-policy">{CONN_DOT_POLICY}</p>
-			<button
-				type="button"
-				class="conn-panel-copy"
-				data-testid="conn-dot-copy-all"
-				onclick={() => void copyAllTips()}
-			>
-				Copy all tips
-			</button>
-			<p class="conn-panel-hint">
-				Soft = light (non-blocking). Bright = LIB/BE/FE from library health. Coverage dots stay in
-				the bottom tray.
-			</p>
+			{#if pinned}
+				<p class="conn-panel-policy" data-testid="conn-dot-policy">{CONN_DOT_POLICY}</p>
+				<button
+					type="button"
+					class="conn-panel-copy"
+					data-testid="conn-dot-copy-all"
+					onclick={() => void copyAllTips()}
+				>
+					Copy all tips
+				</button>
+				<p class="conn-panel-hint">
+					Soft = light (non-blocking). Bright = LIB/BE/FE from library health. The coverage dots
+					beside these are the analysis progress.
+				</p>
+			{:else}
+				<p class="conn-panel-hint">Pin for details and to copy all tips.</p>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -233,17 +249,14 @@
 <svelte:window onpointerdowncapture={onOutsidePointerDown} />
 
 <style>
+	/* LIBUX-15702: in flow inside the bottom bar (a row), so it can never sit over
+	 * playlist or track rows in any layout; it used to float as a column above it. */
 	.conn-dots {
-		position: absolute;
-		/* Past the 30px icon rail (UX-RAIL-01); left: 10px overlapped
-		 * bottom-corner rail buttons on short /performance browser rows. */
-		left: 38px;
-		bottom: 34px;
+		position: relative;
 		display: flex;
-		flex-direction: column;
+		flex-direction: row;
 		align-items: center;
 		gap: 3px;
-		z-index: 60;
 		pointer-events: auto;
 		outline: none;
 	}
@@ -289,9 +302,32 @@
 		background: color-mix(in srgb, var(--rb-orange) 70%, #3a4048);
 		opacity: 0.85;
 	}
+	/* HEALTH-16483: amber with a reason, worded busy or attention in the hover, never off. */
+	.conn-dot.attention {
+		background: var(--rb-orange);
+	}
+	.conn-dot.busy {
+		background: var(--rb-orange);
+		opacity: 0.6;
+		animation: conn-dot-busy 1.6s ease-in-out infinite;
+	}
+	@keyframes conn-dot-busy {
+		50% {
+			opacity: 1;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.conn-dot.busy {
+			animation: none;
+		}
+	}
+	:global(html[data-reduce-motion]) .conn-dot.busy {
+		animation: none;
+	}
 	.conn-panel {
 		position: fixed;
-		width: min(340px, 70vw);
+		width: max-content;
+		max-width: min(240px, 70vw);
 		padding: 8px 10px;
 		border: 1px solid var(--rb-border, #2e333a);
 		border-radius: 4px;

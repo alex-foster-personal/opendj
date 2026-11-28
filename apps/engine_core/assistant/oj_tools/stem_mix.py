@@ -18,11 +18,10 @@ from typing import Any
 
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolRun, ToolSpec
 from apps.engine_core.assistant.core_tools import COMMANDS_PATH, engine_json, require_steps_succeeded
-from apps.engine_core.assistant.oj_tools._args import int_arg
+from apps.engine_core.assistant.oj_tools._args import bool_arg, required_deck
+from apps.engine_core.assistant.oj_tools._orders import _cli_order as _order
 from apps.opendj_cli.catalog import STEM_VALUES, VERBS
 from apps.opendj_cli.kinds import DECK_VALUES
-from apps.opendj_cli.orders import single
-from apps.opendj_cli.verbs import InvocationError, parse_invocation
 
 # ----- configuration ------------------------------------------------------
 LOW_DECK: int = min(DECK_VALUES)
@@ -30,13 +29,6 @@ HIGH_DECK: int = max(DECK_VALUES)
 
 
 # ----- argument checks ----------------------------------------------------
-def _deck(args: dict[str, Any]) -> int:
-    deck = int_arg(args, "deck", low=LOW_DECK, high=HIGH_DECK)
-    if deck is None:
-        raise ToolFailure("invalid_arguments", f"deck is required: a whole number from {LOW_DECK} to {HIGH_DECK}")
-    return deck
-
-
 def _stem(args: dict[str, Any]) -> str:
     stem = args.get("stem")
     if stem not in STEM_VALUES:
@@ -44,27 +36,11 @@ def _stem(args: dict[str, Any]) -> str:
     return stem
 
 
-def _enabled(args: dict[str, Any]) -> bool:
-    enabled = args.get("enabled")
-    if not isinstance(enabled, bool):
-        raise ToolFailure("invalid_arguments", f"enabled is required: true or false, got {enabled!r}")
-    return enabled
-
-
 def _value(args: dict[str, Any]) -> float | int:
     value = args.get("value")
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ToolFailure("invalid_arguments", f"value is required: a number, got {value!r}")
     return value
-
-
-# ----- order helpers ------------------------------------------------------
-def _order(tokens: list[str]) -> dict[str, Any]:
-    """The AGENT-03 single order the CLI parser builds for ``tokens`` (verb first, then key=value arguments)."""
-    try:
-        return single(parse_invocation(tokens))
-    except (InvocationError, ValueError) as exc:
-        raise ToolFailure("invalid_arguments", str(exc)) from exc
 
 
 async def _post(ctx: ToolContext, order: dict[str, Any]) -> dict[str, Any]:
@@ -76,14 +52,19 @@ def _toggle_verb(verb: str, flag: str) -> ToolRun:
     """A tool run that posts ``verb`` for one deck and stem, sending ``enabled`` as the verb's ``flag`` argument."""
 
     async def run(ctx: ToolContext, args: dict[str, Any]) -> Any:
-        tokens = [verb, f"deck={_deck(args)}", f"stem={_stem(args)}", f"{flag}={str(_enabled(args)).lower()}"]
+        tokens = [
+            verb,
+            f"deck={required_deck(args)}",
+            f"stem={_stem(args)}",
+            f"{flag}={str(bool_arg(args, 'enabled')).lower()}",
+        ]
         return await _post(ctx, _order(tokens))
 
     return run
 
 
 async def _run_stem_level(ctx: ToolContext, args: dict[str, Any]) -> Any:
-    tokens = ["stem_gain", f"deck={_deck(args)}", f"stem={_stem(args)}", f"value={_value(args)!r}"]
+    tokens = ["stem_gain", f"deck={required_deck(args)}", f"stem={_stem(args)}", f"value={_value(args)!r}"]
     return await _post(ctx, _order(tokens))
 
 

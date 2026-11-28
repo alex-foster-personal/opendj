@@ -103,11 +103,14 @@ function banksServer() {
 
 function engineRecorder() {
 	const calls = [];
+	const retunes = [];
 	return {
 		calls,
+		retunes,
 		engine: {
 			toggle: async (slot) => void calls.push(['toggle', slot.slot_id, slot.settings.mode]),
 			stop: (id) => void calls.push(['stop', id]),
+			retune: (slot) => void retunes.push([slot.slot_id, slot.settings.mode]),
 			preview: async () => undefined,
 			stopPreview: () => undefined,
 			reside: () => undefined,

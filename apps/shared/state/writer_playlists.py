@@ -18,7 +18,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
 from .events import EventBus, FakeEventBus
-from .order_key import renumbered_keys
+from .order_key import allocate_keys, renumbered_keys
 from .sync_stamp import Stamp
 from .types import Event
 from .writer_common import (
@@ -50,6 +50,8 @@ class _WriterHost(Protocol):
         ts: str | None = None,
     ) -> Event: ...
 
+    def delete_playlist(self, playlist_id: str) -> bool: ...
+
 
 class PlaylistNotFoundError(LookupError):
     """Raised when playlist_id has no playlists row."""
@@ -57,6 +59,37 @@ class PlaylistNotFoundError(LookupError):
 
 class PlaylistNotDeletedError(RuntimeError):
     """Raised when undelete_playlist targets a live row."""
+
+
+def _live_membership_stable_ids(conn: sqlite3.Connection, playlist_id: str) -> list[str]:
+    return [
+        row[0]
+        for row in conn.execute(
+            "SELECT stable_id FROM playlist_memberships WHERE playlist_id = ? AND deleted_at IS NULL ORDER BY position",
+            (playlist_id,),
+        )
+    ]
+
+
+def _playlist_rekordbox_vendor_ids(conn: sqlite3.Connection, playlist_id: str) -> set[str]:
+    return {
+        row[0]
+        for row in conn.execute(
+            "SELECT tv.vendor_id FROM playlist_memberships pm "
+            "JOIN track_vendor_ids tv ON tv.stable_id = pm.stable_id AND tv.vendor = 'rekordbox' "
+            "WHERE pm.playlist_id = ? AND pm.deleted_at IS NULL",
+            (playlist_id,),
+        )
+    }
+
+
+def _looks_like_membership_repoint(existing: list[str], proposed: list[str]) -> bool:
+    if not existing or len(proposed) < len(existing):
+        return False
+    prefix = proposed[: len(existing)]
+    if prefix == existing:
+        return False
+    return not (set(prefix) & set(existing))
 
 
 class _PlaylistWriterMixin:
@@ -194,6 +227,45 @@ class _PlaylistWriterMixin:
                 ts=now,
             )
             self.bus.publish(ev)
+
+    def _append_membership_stable_ids(self: _WriterHost, playlist_id: str, stable_ids: list[str]) -> None:
+        if not stable_ids:
+            return
+        row = self._conn.execute(
+            "SELECT order_key FROM playlist_memberships "
+            "WHERE playlist_id = ? AND deleted_at IS NULL ORDER BY position DESC LIMIT 1",
+            (playlist_id,),
+        ).fetchone()
+        left = row[0] if row else None
+        keys = allocate_keys(left, None, len(stable_ids))
+        rows = [(uuid.uuid4().hex, sid, key) for sid, key in zip(stable_ids, keys, strict=True)]
+        self.insert_playlist_memberships(playlist_id, rows)
+
+    def sync_rekordbox_ingest_playlist_memberships(
+        self: _WriterHost,
+        playlist_id: str,
+        rb_content_ids: list[str],
+        stable_ids: list[str],
+    ) -> None:
+        """Merge rekordbox playlist members without repointing onto duplicate stable_ids."""
+        if len(rb_content_ids) != len(stable_ids):
+            raise ValueError("rb_content_ids and stable_ids must match in length")
+        existing = _live_membership_stable_ids(self._conn, playlist_id)
+        if not existing:
+            self.set_playlist_memberships(playlist_id, stable_ids)
+            return
+        if stable_ids == existing:
+            return
+        if _looks_like_membership_repoint(existing, stable_ids):
+            vendor_in_pl = _playlist_rekordbox_vendor_ids(self._conn, playlist_id)
+            to_add = [
+                sid
+                for rb_id, sid in zip(rb_content_ids, stable_ids, strict=True)
+                if rb_id not in vendor_in_pl and sid not in set(existing)
+            ]
+            self._append_membership_stable_ids(playlist_id, to_add)
+            return
+        self.set_playlist_memberships(playlist_id, stable_ids)
 
     def insert_playlist_memberships(
         self: _WriterHost,
@@ -361,6 +433,13 @@ class _PlaylistWriterMixin:
         memberships are left alone -- re-stamping them would move their
         ``updated_at`` without a real change. Appends one ``playlist.delete``
         event on success.
+
+        Issue #15630 (R-FOLD-5): every live child (sub-lists, nested folders
+        and sets, by ``parent_id``) is deleted the same way, recursively, in
+        the same transaction (a nested ``_tx`` is a SAVEPOINT), each with its
+        own stamps, changelog entries and ``playlist.delete`` event. A row
+        already tombstoned is not live, so a parent loop ends. Tracks are
+        never touched.
         """
         with self._tx() as conn:
             existing = conn.execute(
@@ -418,6 +497,12 @@ class _PlaylistWriterMixin:
                 ts=now,
             )
             self.bus.publish(ev)
+            children = conn.execute(
+                "SELECT playlist_id FROM playlists WHERE parent_id = ? AND deleted_at IS NULL ORDER BY playlist_id",
+                (playlist_id,),
+            ).fetchall()
+            for (child_id,) in children:
+                self.delete_playlist(child_id)
         return True
 
     def undelete_playlist(self: _WriterHost, playlist_id: str) -> bool:

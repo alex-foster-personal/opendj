@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Component, Snippet } from 'svelte';
+	import { tick, type Component, type Snippet } from 'svelte';
 	import type { CompatibleMode } from '$lib/rb/compatible-filter-prefs';
 	import { PendingKeyBuffer } from './pending-key-buffer';
 
@@ -43,7 +43,12 @@
 	const pendingKeys = new PendingKeyBuffer<KeyboardEvent>();
 	$effect(() => {
 		const panel = panelRef;
-		if (panel !== undefined) pendingKeys.flush((e) => panel.handleKey(e));
+		if (panel === undefined || !open) return;
+		// Binding precedes the child's onMount placement. Hidden controls cannot
+		// receive focus, so replay navigation only after that mount has flushed.
+		void tick().then(() => {
+			if (open && panelRef === panel) pendingKeys.flush((e) => panel.handleKey(e));
+		});
 	});
 	$effect(() => {
 		if (!open) pendingKeys.clear();

@@ -37,3 +37,41 @@ export function msAtBar(downbeats: readonly number[], bar: number): number {
 		return downbeats[last] + (bar - 1 - last) * (downbeats[last] - downbeats[last - 1]);
 	return downbeats[index] + (bar - 1 - index) * (downbeats[index + 1] - downbeats[index]);
 }
+
+/** Downbeat timestamps in ms from ANLZ beats (`t` is seconds). */
+export function downbeatsMsFromBeatTimes(beats: readonly { n: number; t: number }[]): number[] {
+	return beats.filter((beat) => beat.n === 1).map((beat) => beat.t * 1000);
+}
+
+/** Fractional bars from `positionMs` to the last downbeat on the grid. */
+export function remainingFractionalBars(downbeats: readonly number[], positionMs: number): number {
+	if (downbeats.length === 0) return 0;
+	const at = barAt(downbeats, positionMs);
+	return Math.max(0, downbeats.length + 1 - at);
+}
+
+/** Wall-clock span of `bars` downbeats from `startBar` (1-based), corrected by deck pitch. */
+export function barSpanSec(
+	downbeats: readonly number[],
+	startBar: number,
+	bars: number,
+	pitch: number
+): number {
+	if (downbeats.length < 2 || bars <= 0) return 0;
+	const safePitch = pitch > 0 ? pitch : 1;
+	const startMs = msAtBar(downbeats, startBar);
+	const endMs = msAtBar(downbeats, startBar + bars);
+	return ((endMs - startMs) / 1000) * safePitch;
+}
+
+/** AudioContext time `barOffset` bars after `anchor`, on the anchor deck timeline. */
+export function contextSecAtBarOffset(
+	anchor: { context_sec: number; position_ms: number; pitch: number },
+	downbeats: readonly number[],
+	barOffset: number
+): number {
+	const pitch = anchor.pitch > 0 ? anchor.pitch : 1;
+	const atBar = barAt(downbeats, anchor.position_ms);
+	const targetMs = msAtBar(downbeats, atBar + barOffset);
+	return anchor.context_sec + (targetMs - anchor.position_ms) / pitch / 1000;
+}

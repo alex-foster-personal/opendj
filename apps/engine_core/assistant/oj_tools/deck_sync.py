@@ -18,11 +18,10 @@ from typing import Any
 
 from apps.engine_core.assistant.agent_contract import ToolContext, ToolFailure, ToolRun, ToolSpec
 from apps.engine_core.assistant.core_tools import COMMANDS_PATH, engine_json, require_steps_succeeded
-from apps.engine_core.assistant.oj_tools._args import int_arg
+from apps.engine_core.assistant.oj_tools._args import bool_arg, required_deck, required_int_arg
+from apps.engine_core.assistant.oj_tools._orders import _cli_order as _order
 from apps.opendj_cli.catalog import KEY_SYNC_MODE_VALUES, VERBS
 from apps.opendj_cli.kinds import DECK_VALUES
-from apps.opendj_cli.orders import single
-from apps.opendj_cli.verbs import InvocationError, parse_invocation
 
 # ----- configuration ------------------------------------------------------
 LOW_DECK: int = min(DECK_VALUES)
@@ -34,34 +33,11 @@ SHIFT_HIGH: int = 12
 
 
 # ----- argument checks ----------------------------------------------------
-def _deck(args: dict[str, Any]) -> int:
-    deck = int_arg(args, "deck", low=LOW_DECK, high=HIGH_DECK)
-    if deck is None:
-        raise ToolFailure("invalid_arguments", f"deck is required: a whole number from {LOW_DECK} to {HIGH_DECK}")
-    return deck
-
-
-def _enabled(args: dict[str, Any]) -> bool:
-    enabled = args.get("enabled")
-    if not isinstance(enabled, bool):
-        raise ToolFailure("invalid_arguments", f"enabled is required: true or false, got {enabled!r}")
-    return enabled
-
-
 def _ratio(args: dict[str, Any]) -> float | int:
     ratio = args.get("ratio")
     if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not ratio > 0:
         raise ToolFailure("invalid_arguments", f"ratio is required: a playback ratio above 0 (1 is +0%), got {ratio!r}")
     return ratio
-
-
-def _semitones(args: dict[str, Any]) -> int:
-    semitones = int_arg(args, "semitones", low=SHIFT_LOW, high=SHIFT_HIGH)
-    if semitones is None:
-        raise ToolFailure(
-            "invalid_arguments", f"semitones is required: a whole number from {SHIFT_LOW} to {SHIFT_HIGH}"
-        )
-    return semitones
 
 
 def _mode(args: dict[str, Any]) -> str | None:
@@ -79,18 +55,9 @@ def _target(args: dict[str, Any]) -> int | str | None:
         raise ToolFailure(
             "invalid_arguments", f"target must be a deck {LOW_DECK} to {HIGH_DECK} or {MASTER_TARGET!r}, got {target!r}"
         )
-    if target == _deck(args):
+    if target == required_deck(args):
         raise ToolFailure("invalid_arguments", f"deck {target} cannot key sync to itself")
     return target
-
-
-# ----- order helpers ------------------------------------------------------
-def _order(tokens: list[str]) -> dict[str, Any]:
-    """The AGENT-03 single order the CLI parser builds for ``tokens`` (verb first, then key=value arguments)."""
-    try:
-        return single(parse_invocation(tokens))
-    except (InvocationError, ValueError) as exc:
-        raise ToolFailure("invalid_arguments", str(exc)) from exc
 
 
 async def _post(ctx: ToolContext, order: dict[str, Any]) -> dict[str, Any]:
@@ -102,13 +69,13 @@ def _verb_run(verb: str, tokens_for: Callable[[dict[str, Any]], list[str]]) -> T
     """A tool run that posts ``verb`` for the deck plus the key=value tokens ``tokens_for`` checks and builds."""
 
     async def run(ctx: ToolContext, args: dict[str, Any]) -> Any:
-        return await _post(ctx, _order([verb, f"deck={_deck(args)}", *tokens_for(args)]))
+        return await _post(ctx, _order([verb, f"deck={required_deck(args)}", *tokens_for(args)]))
 
     return run
 
 
 def _enabled_tokens(args: dict[str, Any]) -> list[str]:
-    return [f"enabled={str(_enabled(args)).lower()}"]
+    return [f"enabled={str(bool_arg(args, 'enabled')).lower()}"]
 
 
 def _key_sync_tokens(args: dict[str, Any]) -> list[str]:
@@ -173,7 +140,10 @@ TOOLS: tuple[ToolSpec, ...] = (
                 "description": f"Absolute shift, {SHIFT_LOW} to {SHIFT_HIGH}; 0 resets to the original key.",
             },
         },
-        _verb_run("key_shift", lambda args: [f"semitones={_semitones(args)}"]),
+        _verb_run(
+            "key_shift",
+            lambda args: [f"semitones={required_int_arg(args, 'semitones', low=SHIFT_LOW, high=SHIFT_HIGH)}"],
+        ),
     ),
     _spec(
         "deck_key_sync",

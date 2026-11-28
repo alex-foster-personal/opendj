@@ -6,7 +6,7 @@ of what belongs in the class. ``Classical Remixed (custom)`` is the owner's addi
 for classical pieces reworked as club tracks.
 
 The instructions and descriptions are the frozen prompt calibrated in
-``(private path)`` (rounds 5 to 11, ``v3-baseline``). Changing a
+``private-path-redacted`` (rounds 5 to 11, ``v3-baseline``). Changing a
 word changes every answer: bump :data:`TAXONOMY_VERSION` so cached findings are
 recomputed instead of silently mixed with answers to a different question.
 

@@ -14,7 +14,7 @@ If Phase 5's schema has not been applied to the supplied connection
 (e.g. a legacy caller), we log a one-time INFO and drop the event
 rather than raising, preserving the best-effort contract.
 
-Payload schema (see (private path) for the full contract):
+Payload schema (see private-path-redacted for the full contract):
 
     {
       "playlist_id": str,

@@ -552,7 +552,7 @@ def _stage_analysis(data_dir: Path, emit: Emit, plain: Path) -> tuple[detect.Lib
 
 def _count_resolvable_analyses(data_dir: Path, plain: Path) -> dict[str, int]:
     """Join state.db's rekordbox links against djmdContent.AnalysisDataPath."""
-    from apps.shared.platform_paths import resolve_asset_path
+    from apps.shared import platform_paths
 
     state_db = data_dir / "state" / detect.STATE_DB_NAME
     if not state_db.is_file() or not plain.is_file():
@@ -580,6 +580,8 @@ def _count_resolvable_analyses(data_dir: Path, plain: Path) -> dict[str, int]:
     finally:
         rb_conn.close()
 
+    # One path-map load per pass, not one per row (PERF-RB-01).
+    path_map = platform_paths.load_path_map()
     with_path = 0
     resolvable = 0
     for content_id, analysis_path in rows:
@@ -588,7 +590,7 @@ def _count_resolvable_analyses(data_dir: Path, plain: Path) -> dict[str, int]:
         if not analysis_path:
             continue
         with_path += 1
-        mapped = resolve_asset_path(str(analysis_path))
+        mapped = platform_paths.resolve_asset_path(str(analysis_path), path_map=path_map)
         if mapped.resolved is not None and mapped.resolved.parent.is_dir():
             resolvable += 1
 

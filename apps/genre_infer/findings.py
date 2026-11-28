@@ -30,12 +30,13 @@ import sqlite3
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from . import taxonomy
 from .claim_envelope import ENVELOPE_VERSION, ClaimEnvelopeError, EnrichmentClaim
+from .clock import utc_now_iso_seconds
+from .constants import SQL_IN_CLAUSE_CHUNK
 from .probability import unit_probability
 
 # ----------------------------------------------------------------- providers
@@ -60,15 +61,9 @@ STATUS_UNKNOWN = "unknown"
 # every inferred one; inference only fills tracks that have none.
 DEFAULT_PRECEDENCE: tuple[str, ...] = (PROVIDER_USER, PROVIDER_LIBRARY_TAG, "beatport", PROVIDER_FUSED)
 
-_ID_CHUNK = 500
-
 
 class GenreInputError(ValueError):
     """A finding, provider id or config value that fails validation (HTTP 422)."""
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def require_provider_id(provider: str, *, external: bool) -> str:
@@ -162,6 +157,12 @@ def has_schema(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
+def has_enrichment_claims(conn: sqlite3.Connection) -> bool:
+    """True when enrichment_claims exists (read paths must not create it)."""
+    row = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'enrichment_claims'").fetchone()
+    return row is not None
+
+
 # ------------------------------------------------------------------ findings
 @dataclass(frozen=True)
 class Finding:
@@ -217,7 +218,7 @@ def put_finding(conn: sqlite3.Connection, f: Finding) -> Finding:
     evidence_json = json.dumps(dict(f.evidence), ensure_ascii=False, sort_keys=True)
     if len(evidence_json) > MAX_EVIDENCE_CHARS:
         raise GenreInputError(f"evidence is {len(evidence_json)} characters; the limit is {MAX_EVIDENCE_CHARS}")
-    stored = Finding(**{**asdict(f), "created_at": f.created_at or _now(), "evidence": dict(f.evidence)})
+    stored = Finding(**{**asdict(f), "created_at": f.created_at or utc_now_iso_seconds(), "evidence": dict(f.evidence)})
     conn.execute(
         f"INSERT OR REPLACE INTO genre_findings ({_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (
@@ -263,8 +264,8 @@ def findings_for(
             out.setdefault(row[0], []).append(_finding_from_row(row))
         return out
     ids = list(dict.fromkeys(stable_ids))
-    for start in range(0, len(ids), _ID_CHUNK):
-        chunk = ids[start : start + _ID_CHUNK]
+    for start in range(0, len(ids), SQL_IN_CLAUSE_CHUNK):
+        chunk = ids[start : start + SQL_IN_CLAUSE_CHUNK]
         marks = ",".join("?" * len(chunk))
         for row in conn.execute(
             f"SELECT {_COLUMNS} FROM genre_findings WHERE stable_id IN ({marks}){only} ORDER BY created_at DESC",
@@ -307,7 +308,13 @@ def choose(
 def put_vector(conn: sqlite3.Connection, stable_id: str, provider: str, vector: Mapping[str, float]) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO genre_vectors (stable_id, provider, taxonomy_version, vector_json, created_at) VALUES (?,?,?,?,?)",
-        (stable_id, provider, taxonomy.TAXONOMY_VERSION, json.dumps(dict(vector), sort_keys=True), _now()),
+        (
+            stable_id,
+            provider,
+            taxonomy.TAXONOMY_VERSION,
+            json.dumps(dict(vector), sort_keys=True),
+            utc_now_iso_seconds(),
+        ),
     )
 
 
@@ -374,7 +381,7 @@ def cached_search(conn: sqlite3.Connection, query: str, query_version: str) -> s
 def put_search(conn: sqlite3.Connection, query: str, query_version: str, text: str) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO genre_search_cache (query, query_version, text, created_at) VALUES (?,?,?,?)",
-        (query, query_version, text, _now()),
+        (query, query_version, text, utc_now_iso_seconds()),
     )
 
 
@@ -467,7 +474,7 @@ def update_config(conn: sqlite3.Connection, patch: Mapping[str, Any]) -> GenreCo
     for key, value in cfg.as_dict().items():
         conn.execute(
             "INSERT OR REPLACE INTO genre_config (key, value_json, updated_at) VALUES (?,?,?)",
-            (key, json.dumps(value), _now()),
+            (key, json.dumps(value), utc_now_iso_seconds()),
         )
     return cfg
 
@@ -485,7 +492,7 @@ def put_claim(conn: sqlite3.Connection, claim: EnrichmentClaim) -> EnrichmentCla
     claim_id = claim.claim_id or uuid.uuid4().hex
     stored = replace(claim, claim_id=claim_id)
     envelope_json = stored.to_json()
-    created_at = stored.generated_at or _now()
+    created_at = stored.generated_at or utc_now_iso_seconds()
     conn.execute(
         f"INSERT OR REPLACE INTO enrichment_claims ({_CLAIM_COLUMNS}) VALUES (?,?,?,?,?,?,?)",
         (
@@ -502,8 +509,10 @@ def put_claim(conn: sqlite3.Connection, claim: EnrichmentClaim) -> EnrichmentCla
 
 
 def claims_for(conn: sqlite3.Connection, stable_id: str) -> list[EnrichmentClaim]:
+    if not has_enrichment_claims(conn):
+        return []
     rows = conn.execute(
-        f"SELECT envelope_json FROM enrichment_claims WHERE stable_id = ? ORDER BY created_at DESC",
+        "SELECT envelope_json FROM enrichment_claims WHERE stable_id = ? ORDER BY created_at DESC",
         (stable_id,),
     ).fetchall()
     out: list[EnrichmentClaim] = []
@@ -515,6 +524,8 @@ def claims_for(conn: sqlite3.Connection, stable_id: str) -> list[EnrichmentClaim
 
 def claims_grouped(conn: sqlite3.Connection) -> dict[str, list[EnrichmentClaim]]:
     """Every enrichment claim grouped by ``stable_id`` (newest first per id)."""
+    if not has_enrichment_claims(conn):
+        return {}
     rows = conn.execute(
         "SELECT stable_id, envelope_json FROM enrichment_claims ORDER BY stable_id, created_at DESC"
     ).fetchall()
@@ -557,13 +568,14 @@ def finding_to_semantic_claim(finding: Finding, *, input_fingerprint: str) -> En
         input_fingerprint=input_fingerprint,
         raw_evidence_ptr=ptr,
         confidence=finding.confidence,
-        generated_at=finding.created_at or _now(),
+        generated_at=finding.created_at or utc_now_iso_seconds(),
     )
 
 
 __all__ = [
     "COMPUTED_PROVIDERS",
     "DEFAULT_PRECEDENCE",
+    "ENVELOPE_VERSION",
     "PROVIDER_DEEPSEEK",
     "PROVIDER_FUSED",
     "PROVIDER_JEV",
@@ -574,20 +586,20 @@ __all__ = [
     "TABLES",
     "VIRTUAL_PROVIDERS",
     "Chosen",
+    "EnrichmentClaim",
     "Finding",
     "GenreConfig",
     "GenreInputError",
     "cached_search",
+    "choose",
     "claim_search_text",
     "claims_for",
     "claims_grouped",
-    "choose",
-    "ENVELOPE_VERSION",
     "delete_finding",
     "ensure_schema",
-    "EnrichmentClaim",
     "finding_to_semantic_claim",
     "findings_for",
+    "has_enrichment_claims",
     "has_schema",
     "import_search_cache",
     "nearest",

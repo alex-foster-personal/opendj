@@ -16,6 +16,7 @@ MAX_BYTES = 5 * 1024 * 1024
 RETENTION_DAYS = 7
 MAX_TOTAL_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_ARCHIVE_COUNT = 20
+_REQUEST_COMPLETION_LOGGER = "uvicorn.error.request_completion"
 
 
 def _archive_timestamp() -> str:
@@ -67,9 +68,13 @@ def _rotate_if_needed(path: Path, next_bytes: int) -> None:
 
 class _WarningJsonHandler(logging.Handler):
     def __init__(self, path: Path, boot_id: str) -> None:
-        super().__init__(level=logging.WARNING)
+        super().__init__(level=logging.INFO)
         self.path = path
         self.boot_id = boot_id
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Keep the warning stream quiet except for structured completions."""
+        return record.levelno >= logging.WARNING or record.name == _REQUEST_COMPLETION_LOGGER
 
     def emit(self, record: logging.LogRecord) -> None:
         if getattr(self, "_opendj_sink_busy", False):

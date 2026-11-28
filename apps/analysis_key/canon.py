@@ -34,7 +34,7 @@ normalisers), not a fourth table:
     cannot be inverted to pick one.
 
 Neither rekordbox nor MIK is ground truth for the musical key of a track
-(see (private path) section 5); this module only converts
+(see private-path-redacted section 5); this module only converts
 between NOTATIONS of a key both sides can already agree to disagree about.
 """
 

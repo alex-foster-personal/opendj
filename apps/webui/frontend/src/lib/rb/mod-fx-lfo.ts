@@ -9,7 +9,7 @@
  * first downbeat); for a cycle under a beat it lands on every beat. A tempo
  * change re-anchors at the change moment, so the phase never jumps.
  *
- * Spec: `(private path)` sections 2 and 4.
+ * Spec: `private-path-redacted` sections 2 and 4.
  * Mimicked references: Pioneer DJM-900NXS2 BEAT 1/16 to 64 beats and TIME 10
  * to 32000 ms (Operating Instructions p.16); Traktor LFO RESET to the lowest
  * point (Traktor Pro manual, Effect Reference).

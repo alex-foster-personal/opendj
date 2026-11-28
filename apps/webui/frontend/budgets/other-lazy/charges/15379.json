@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 601821,
+  "measured_with_pr": 602327,
+  "sha": "86c837bfb63bafa0a408e2272988877ceda68cae",
+  "date": "Thu 19 Nov 2026",
+  "reason": "PR #15379 adds unit-test coverage only; CI measured other-lazy +506 B gzip over main, above the 128 B build-noise floor. This records the measured build variance so a tests-only PR does not wait on another draw; ceiled to KiB.",
+  "payback": "none planned; no product source grew"
+}

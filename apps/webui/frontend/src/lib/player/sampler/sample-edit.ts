@@ -1,5 +1,5 @@
 /**
- * Edge sampler edit modal: the pure rules ((private path) 7.4, 3.2; issue #11126).
+ * Edge sampler edit modal: the pure rules (private-path-redacted 7.4, 3.2; issue #11126).
  * No runes, no DOM: EditSampleModal feeds a slot in and sends what these return.
  *
  * Requirements (mini-PRD):

@@ -25,3 +25,12 @@ export const Idle: Story = {};
 export const Slosh: Story = {
 	args: { state: 'slosh', classes: ojGlassClasses('slosh', null, OJ_MOTION_FULL).join(' ') }
 };
+export const Smile: Story = {
+	args: { state: 'smile', classes: ojGlassClasses('smile', null, OJ_MOTION_FULL).join(' ') }
+};
+/** A physical slosh: OJ travelled left (the panel slid in), so the right side of the juice rises. */
+export const Sloshing: Story = { args: { sloshing: true, sloshDir: -1 } };
+/** The launch gauge: the same glass half full. */
+export const HalfFull: Story = { args: { level: 0.5, bubbles: false } };
+/** Any of the five Wave 1 glasses by key; Pulp Pixel (Glass R) is the default. */
+export const Tumbler: Story = { args: { variant: 'tumbler' } };

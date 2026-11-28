@@ -1,6 +1,6 @@
 """Progress-tree routes -- canonical feature ledger for parallel agent work.
 
-Serves and mutates ``(private path)`` (Claude workflows + Codex
+Serves and mutates ``private-path-redacted`` (Claude workflows + Codex
 agents share it). Git SHA provenance is the point: status changes must carry
 commit SHAs that resolve in this repo, verified via ``git cat-file -e``.
 
@@ -11,7 +11,7 @@ Status lifecycle (ordered): missing -> spiked -> building -> partial ->
 built -> verified -> merged -> user-finalized. 'working' is a DEPRECATED
 alias for 'built', coerced server-side with a logged deprecation note (grace
 period for in-flight agent fleets; sunset tracked in
-(private path)). 'user-finalized' additionally requires a
+private-path-redacted). 'user-finalized' additionally requires a
 verified {by, method} block in the same PATCH -- it is the maintainer's personal QA
 blessing, the top of the lifecycle.
 
@@ -161,7 +161,7 @@ BuildState = Literal["active", "idle", "blocked", "hanging"]
 # resources; hybrid = cloud-able against fixtures with a final local verify;
 # local = iteration itself needs hardware / the real library / a remote host.
 # Full rationale + per-node reasons in
-# (private path).
+# private-path-redacted.
 BUILDABLE_TIERS: tuple[str, ...] = ("cloud", "hybrid", "local")
 TierLiteral = Literal["cloud", "hybrid", "local"]
 
@@ -181,7 +181,7 @@ NODE_SCHEMA: dict[str, str] = {
     "links": "optional {issues?: [str], specs?: [str], refs?: [str]}",
     "buildable": "optional {tier, reason}; tier one of cloud|hybrid|local -- "
     "where the node's iterative build loop can run (see "
-    "(private path))",
+    "private-path-redacted)",
 }
 PATCH_RULES: list[str] = [
     "PATCH requires If-Match with the current ETag returned by GET /progress",
@@ -273,7 +273,7 @@ class BuildableIn(BaseModel):
 
     tier says WHERE the node's iterative build loop can run (cloud/hybrid/
     local); reason is a one-line justification grounded in what the node
-    touches. See (private path).
+    touches. See private-path-redacted.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -667,7 +667,7 @@ def _apply_patch_nags(
         _append_note(
             node,
             "DEPRECATED: PATCH sent status 'working', coerced to 'built' "
-            "(alias sunset tracked in (private path))",
+            "(alias sunset tracked in private-path-redacted)",
         )
         logger.warning(
             "progress PATCH %s: deprecated status alias 'working' coerced to 'built'",

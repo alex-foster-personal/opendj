@@ -12,7 +12,7 @@ verification after a rekordbox export is
 The database handle is our own (:mod:`apps.sync.usb.pioneer.onelibrary`,
 SQLCipher via ``sqlcipher3``). It replaced the ``rbox`` wheel on Thu 1 Oct
 2026 because rbox 0.1.6+ is GPL-3.0-only; see
-``(private path)``.
+``private-path-redacted``.
 
 We never build a OneLibrary from scratch: users always have a
 Rekordbox-produced ``exportLibrary.db`` that we copy as a scaffold and then
@@ -249,7 +249,7 @@ def write_onelibrary(
     shutil.copyfile(template, output)
     # Carry an un-checkpointed -wal along with the main file: copying the
     # main file alone silently drops the pending pages (76 rows on the big
-    # fixture; (private path)/
+    # fixture; private-path-redacted/
     # wal-checkpoint-missing-rows-pioneer-usb-writer-20260417.md). The
     # checkpoint after the overlays folds them into the output.
     for suffix in ("-wal", "-shm"):

@@ -119,7 +119,7 @@ from apps.stems.inventory_report import duplicate_ids
 from apps.stems.r2_stems import DEFAULT_BUCKET, list_r2_sizes, r2_client
 
 UPLOAD_PARALLELISM: int = 8
-JOURNAL: Path = REPO_ROOT / "(private path)"
+JOURNAL: Path = REPO_ROOT / "private-path-redacted"
 CONTENT_TYPES: dict[str, str] = {
     ".mp3": "audio/mpeg",
     ".flac": "audio/flac",

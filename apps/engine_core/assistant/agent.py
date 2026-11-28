@@ -24,11 +24,15 @@ the same history the model saw. An upstream failure once the stream is open is a
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
+import time
 import unicodedata
 from collections import Counter
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +42,8 @@ from pydantic import BaseModel
 from apps.engine_core.assistant.agent_contract import (
     DECLINED_CODE,
     MAX_TOOL_ROUNDS,
+    STEP_CAP_CEILING,
+    STEPS_TOOL,
     AgentIn,
     AgentMessage,
     ConfirmEvent,
@@ -45,6 +51,7 @@ from apps.engine_core.assistant.agent_contract import (
     DoneEvent,
     ErrorEvent,
     MessageEvent,
+    SummaryEvent,
     TextEvent,
     TierChoice,
     TierEvent,
@@ -57,13 +64,124 @@ from apps.engine_core.assistant.agent_contract import (
     ToolSpec,
     encode_event,
 )
+from apps.engine_core.assistant.action_classifier import classify
+from apps.engine_core.assistant.display_names import display_names
+from apps.engine_core.assistant.readback import ROOM_TRUTH_PROMPT
 from apps.engine_core.assistant.upstream import Upstream
 
 # ----- configuration ------------------------------------------------------
+#: OJ-16266: a held action he moved on from by sending a new message; the card says this, never hangs.
+SET_ASIDE_MESSAGE: str = "set aside: he sent a new message instead of answering, so this did not run"
 UPSTREAM_ERROR_CODE: str = "assistant_upstream_error"
+#: The model provider could not be reached at all (no connection opened in
+#: every try). Its own code so the panel can say so in one plain sentence.
+UNREACHABLE_CODE: str = "assistant_upstream_unreachable"
+#: Something answered at the model address and refused the connection (a closed
+#: port, a wrong base address): not the internet, so the panel says so (OJ visual F5).
+REFUSED_CODE: str = "assistant_upstream_refused"
+#: The provider answered with a refusal status; each gets its own code so the
+#: panel can name the fix in one sentence (OJ plain errors).
+STATUS_CODES: dict[int, str] = {
+    401: "assistant_upstream_key_refused",
+    403: "assistant_upstream_key_refused",
+    402: "assistant_upstream_no_credit",
+    429: "assistant_upstream_busy",
+    500: "assistant_upstream_busy",
+    502: "assistant_upstream_busy",
+    503: "assistant_upstream_busy",
+    504: "assistant_upstream_busy",
+}
 
-#: No retries, as for /chat: a retried completion is a second charge.
-_TIMEOUT = httpx.Timeout(connect=10.0, read=180.0, write=30.0, pool=10.0)
+#: One fresh connection per entry, each waiting that many seconds (OJ-15166,
+#: OJ-SMOOTH). Measured on silver, Mon 16 Nov 2026: about one connect in five
+#: to the provider is dropped silently while the rest open in 0.05 to 0.45 s,
+#: and a fresh socket (new source port) is what gets through, not a longer
+#: wait. A good connect and TLS take 0.27 s at most there, so a dropped try
+#: costs 0.6 s; later tries wait longer for slow networks. All six fail
+#: together far less than once in 10,000 and give up in 7.8 s, where three
+#: 4 s tries gave up in 12 s. No request has left the machine
+#: when a connect fails, so these retries cannot bill twice.
+CONNECT_TIMEOUTS_S: tuple[float, ...] = (0.6, 0.6, 0.6, 1.0, 2.0, 3.0)
+_CONNECT_RETRIES: int = len(CONNECT_TIMEOUTS_S) - 1
+
+#: Provider gateway statuses that mean the completion was not served; one
+#: re-send is allowed for these, and for a stream that broke before its first
+#: frame, never after a frame arrived (OJ-SMOOTH).
+_RESEND_STATUSES: frozenset[int] = frozenset({502, 503, 504})
+_RESENDS: int = 1
+
+
+_log = logging.getLogger(__name__)
+#: The provider costs of the model calls made for the current /agent request (None where unknown).
+_SPEND: ContextVar[list[float | None] | None] = ContextVar("oj_spend", default=None)
+
+#: Idle seconds a connection to the provider stays pooled for the next call
+#: (OJ-SMOOTH). Reusing one skips the connect, which is where silver loses
+#: whole seconds in bursts of dropped connects: the second call of a tool loop
+#: and the next turn of a running chat send on the open connection.
+KEEPALIVE_S: float = 60.0
+#: A status read warms the pool at most this often (the panel reads status when it opens).
+WARM_EVERY_S: float = 30.0
+
+
+@dataclass
+class _Pool:
+    """One pooled client per event loop: an engine has one loop, each test its own."""
+
+    loop: asyncio.AbstractEventLoop | None = None
+    client: httpx.AsyncClient | None = None
+    warmed_at: float = -WARM_EVERY_S
+    tasks: set[asyncio.Task[None]] = field(default_factory=set)
+
+    def get(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        if self.loop is not loop or self.client is None or self.client.is_closed:
+            limits = httpx.Limits(max_keepalive_connections=4, keepalive_expiry=KEEPALIVE_S)
+            self.loop, self.client, self.warmed_at = loop, httpx.AsyncClient(limits=limits), -WARM_EVERY_S
+        return self.client
+
+
+_POOL = _Pool()
+
+
+@dataclass
+class _CallClock:
+    """Where one model call's time went, logged as one line (OJ-SMOOTH): connects, re-sends, first byte."""
+
+    model: str
+    started: float = field(default_factory=time.perf_counter)
+    connects: int = 0
+    #: TCP connects actually opened; 0 on a call that reused a pooled connection.
+    opened: int = 0
+    resends: int = 0
+    headers_s: float | None = None
+    first_frame_s: float | None = None
+
+    def now(self) -> float:
+        return round(time.perf_counter() - self.started, 2)
+
+    async def trace(self, event: str, _info: dict[str, Any]) -> None:
+        if event == "connection.connect_tcp.complete":
+            self.opened += 1
+
+    def log(self, outcome: str) -> None:
+        _log.info(
+            "assistant model call %s: model=%s connects=%d opened=%d resends=%d headers_s=%s first_frame_s=%s "
+            "total_s=%s",
+            outcome,
+            self.model,
+            self.connects,
+            self.opened,
+            self.resends,
+            self.headers_s,
+            self.first_frame_s,
+            self.now(),
+        )
+
+
+def _timeout(connect_s: float) -> httpx.Timeout:
+    return httpx.Timeout(connect=connect_s, read=180.0, write=30.0, pool=10.0)
+
 
 AGENT_SYSTEM_PROMPT: str = (
     "OJ is your name: you are the DJ assistant inside Open DJ, a local-first DJ "
@@ -72,8 +190,48 @@ AGENT_SYSTEM_PROMPT: str = (
     "HTTP API: read status, the open performance page and the library freely; "
     "library writes and performance commands are shown to the user, who approves "
     "or declines each one. Be brief. Never say something happened unless a tool "
-    "result says it did, and say plainly when a tool failed or was declined."
+    "result says it did, and say plainly when a tool failed or was declined. "
+    "Before a run of several reads, say in one short line what you are checking."
+    "Say what happened in plain words: never paste raw error text, JSON, HTTP status codes, "
+    "or the ids of tracks, playlists or sets into a reply; name a track by its title and artist."
 )
+
+#: A final reply at least this long gets a summary event (OJ backlog B9); shorter ones are left alone.
+SUMMARY_MIN_CHARS: int = 700
+#: The summary call's whole system prompt: it sees only the reply, offers no tools, and may add nothing.
+SUMMARY_PROMPT: str = (
+    "Summarise the assistant reply you are given in one or two short plain sentences for a DJ. "
+    "Say only what the reply says; add nothing, claim nothing it does not claim, no ids, no markdown."
+)
+
+#: Rides every turn that offers the notebook tools (OJ-16253).
+NOTEBOOK_PROMPT: str = (
+    "When he voices a feature request, a complaint or a bug, call feedback_log with his exact words, then say in "
+    "one short line that it is logged and the team picks these up; do not debate it. When he asks you to remember "
+    "something, call memory_add. Never say you noted, logged or will remember anything unless that call returned ok."
+)
+
+#: Rides every turn that offers skill_save (OJ skills): when to offer to save or update a skill, never to save unasked.
+SKILLS_PROMPT: str = (
+    "Offer a skill (a saved procedure) with skill_offer and one line, only when he corrected how you did a "
+    "job of 3 or more steps and it worked, said always, from now on or next time about one, or memory shows "
+    "you did it before; offer an update the same way when he corrected a skill you read or a step failed. "
+    "Those are reasons to offer, never to save: skill_save only when he asks in words to save or learn it. "
+    "A taste or a fact is memory_add. Read write-a-skill first. Once per topic."
+)
+
+#: Sent as a system line on a reply's last step, which offers no tool calls.
+LAST_STEP_PROMPT: str = (
+    "This is your last step in this reply: you cannot call tools now. In two or three short lines, say "
+    "what is done, what is left, and that he can say keep going to carry on."
+)
+#: The tool result a read repeated with the same arguments in one reply gets instead of a second read.
+SAME_AS_BEFORE: dict[str, Any] = {
+    "same_as_before": True,
+    "note": "You already made this exact read in this reply; nothing was re-read. Use that earlier result.",
+}
+#: Said when the cap stops a reply and the model's last step wrote nothing.
+CAP_LINE: str = "I hit my step limit for this reply ({cap} steps) before finishing. Say keep going and I will carry on."
 
 #: Heads the capability map, one ``- name: first sentence`` line per tool the turn offers.
 CAPABILITY_MAP_HEADER: str = "What you can do (tool: what it does):"
@@ -94,6 +252,41 @@ PROVIDER_CATALOG_PROMPT: str = (
 class UpstreamError(RuntimeError):
     """The model upstream refused, broke off, or sent something unparseable."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        #: The provider's HTTP status when it refused the call, else None.
+        self.status = status
+
+
+def error_code(exc: UpstreamError) -> str:
+    """The terminal error event's code: what kind of failure, for the panel's plain sentence."""
+    if isinstance(exc, UpstreamUnreachable):
+        return REFUSED_CODE if exc.refused else UNREACHABLE_CODE
+    return STATUS_CODES.get(exc.status or 0, UPSTREAM_ERROR_CODE)
+
+
+class UpstreamUnreachable(UpstreamError):
+    """No connection to the model upstream opened in any try; nothing was sent."""
+
+    def __init__(self, message: str, *, refused: bool = False) -> None:
+        super().__init__(message)
+        #: The last try was actively refused (not a timeout or a failed name lookup).
+        self.refused = refused
+
+
+def _refused(exc: BaseException) -> bool:
+    """Whether a connect failure was an active refusal, anywhere in its cause chain."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, ConnectionRefusedError) or "refused" in str(seen).lower():
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
+class _Resendable(UpstreamError):
+    """The completion was sent but nothing of it arrived, in a way one re-send may cure."""
+
 
 # ----- upstream wire ------------------------------------------------------
 async def sse_payloads(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
@@ -103,12 +296,15 @@ async def sse_payloads(response: httpx.Response) -> AsyncIterator[dict[str, Any]
     of stream before ``[DONE]`` rather than skipping it: a reply with a silent
     hole in it is worse than no reply.
     """
+    done = False
     async for line in response.aiter_lines():
-        if not line.startswith("data:"):
-            continue  # blank separators, ': keep-alive' comments, event:/id:
+        if done or not line.startswith("data:"):
+            continue  # blank separators, ': keep-alive' comments, event:/id:, and the body's end after [DONE]
         data = line[len("data:") :].strip()
         if data == "[DONE]":
-            return
+            # Read on to the end of the body (OJ-15175): a connection with unread bytes cannot be pooled.
+            done = True
+            continue
         try:
             payload = json.loads(data)
         except json.JSONDecodeError as exc:
@@ -118,7 +314,8 @@ async def sse_payloads(response: httpx.Response) -> AsyncIterator[dict[str, Any]
         if payload.get("error") is not None:
             raise UpstreamError(f"upstream reported an error mid-stream: {payload['error']}")
         yield payload
-    raise UpstreamError("upstream closed the stream before [DONE]; the reply may be cut short")
+    if not done:
+        raise UpstreamError("upstream closed the stream before [DONE]; the reply may be cut short")
 
 
 def _wire(message: AgentMessage) -> dict[str, Any]:
@@ -155,7 +352,14 @@ def capability_map(tools: Sequence[ToolSpec]) -> str:
     return f"{CAPABILITY_MAP_HEADER}\n{lines}"
 
 
-def system_prompt(context: Sequence[ContextRef], tools: Sequence[ToolSpec]) -> str:
+def _skills_sections(tools: Sequence[ToolSpec], skills: str) -> list[str]:
+    """OJ skills: the index rides with skill_read (bodies load by it); the offer rule with skill_save."""
+    offered = {tool.name for tool in tools}
+    index = [skills] if skills and "skill_read" in offered else []
+    return index + ([SKILLS_PROMPT] if "skill_save" in offered else [])
+
+
+def system_prompt(context: Sequence[ContextRef], tools: Sequence[ToolSpec], memory: str = "", skills: str = "") -> str:
     """The agent prompt, the map of the turn's tools, and the things the user pointed at, if any.
 
     Each chip renders on one line, so a label cannot open a prompt section.
@@ -164,6 +368,15 @@ def system_prompt(context: Sequence[ContextRef], tools: Sequence[ToolSpec]) -> s
     # PLUG-13651: the catalog rule names label_provider_hit, so it rides only a turn that offers it.
     if any(tool.name == "label_provider_hit" for tool in tools):
         sections.append(PROVIDER_CATALOG_PROMPT)
+    # OJ8: claims about what the room hears only from a result in this reply.
+    if any(tool.name == "room_read" for tool in tools):
+        sections.append(ROOM_TRUTH_PROMPT)
+    # OJ-16253: the notebook rule names feedback_log, so it rides only a turn that offers it.
+    if any(tool.name == "feedback_log" for tool in tools):
+        sections.append(NOTEBOOK_PROMPT)
+    if memory:
+        sections.append(memory)
+    sections += _skills_sections(tools, skills)
     if tools:
         sections.append(capability_map(tools))
     if context:
@@ -206,6 +419,8 @@ class Turn:
 
     text: str = ""
     parts: dict[int, dict[str, str]] = field(default_factory=dict)
+    #: The provider's own cost for this call (OpenRouter's usage.cost, USD), None until a usage frame arrives.
+    cost: float | None = None
 
     def add(self, fragment: dict[str, Any]) -> None:
         index, call_id = fragment.get("index") or 0, fragment.get("id") or ""
@@ -241,6 +456,9 @@ def _is_choiceless_frame(payload: dict[str, Any]) -> bool:
 
 def _take_frame(payload: dict[str, Any], turn: Turn) -> str:
     """Add one frame to ``turn`` and return its text; a frame of any other shape is an UpstreamError."""
+    usage = payload.get("usage") if isinstance(payload, dict) else None
+    if isinstance(usage, dict) and isinstance(usage.get("cost"), (int, float)):
+        turn.cost = (turn.cost or 0.0) + float(usage["cost"])
     if isinstance(payload, dict) and payload.get("choices") in (None, []):
         if _is_choiceless_frame(payload):
             return ""
@@ -264,30 +482,114 @@ async def complete(
     messages: list[dict[str, Any]],
     tools: Sequence[ToolSpec],
     turn: Turn,
+    *,
+    tool_choice: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream one completion of wire ``messages`` into ``turn``, yielding its text deltas.
 
+    ``tool_choice="none"`` offers the tools but lets the model call none (a reply's last step).
     Every failure, before or after the first byte, is an UpstreamError.
     """
     body: dict[str, Any] = {"model": model, "messages": messages, "stream": True}
+    if upstream.mode == "byok":
+        body["usage"] = {"include": True}  # OpenRouter adds its usage block, cost included, to the last frame
     if tools:
         body["tools"] = [_tool_schema(spec) for spec in tools]
+        if tool_choice is not None:
+            body["tool_choice"] = tool_choice
     url = f"{upstream.base_url}/chat/completions"
+    clock = _CallClock(model=model)
+    outcome = "failed"
     try:
-        async with (
-            httpx.AsyncClient(timeout=_TIMEOUT) as client,
-            client.stream("POST", url, json=body, headers=upstream.headers()) as response,
-        ):
-            if response.status_code != 200:
-                text = (await response.aread()).decode("utf-8", errors="replace")
-                raise UpstreamError(
-                    f"{upstream.mode} upstream returned {response.status_code} for model {model}: {text[:600]}"
-                )
-            async for payload in sse_payloads(response):
-                if content := _take_frame(payload, turn):
-                    yield content
-    except httpx.HTTPError as exc:
-        raise UpstreamError(f"could not reach the {upstream.mode} upstream at {url}: {exc!r}") from exc
+        for resend in range(_RESENDS + 1):
+            clock.resends = resend
+            frames = 0
+            try:
+                async for content in _stream_once(upstream, url, model, body, turn, clock):
+                    frames += 1
+                    if content:
+                        yield content
+                outcome = "ok"
+                spend = _SPEND.get()
+                if spend is not None:
+                    spend.append(turn.cost)
+                return
+            except _Resendable as exc:
+                # Only before any frame: a turn half-streamed is never streamed twice.
+                if frames or resend == _RESENDS:
+                    raise UpstreamError(str(exc), status=exc.status) from exc
+    finally:
+        clock.log(outcome)
+
+
+async def _stream_once(
+    upstream: Upstream, url: str, model: str, body: dict[str, Any], turn: Turn, clock: _CallClock
+) -> AsyncGenerator[str, None]:
+    """One sent completion, yielding each frame's text (possibly ""); connects are retried first."""
+    for attempt, connect_s in enumerate(CONNECT_TIMEOUTS_S):
+        clock.connects += 1
+        try:
+            async with _POOL.get().stream(
+                "POST",
+                url,
+                json=body,
+                headers=upstream.headers(),
+                timeout=_timeout(connect_s),
+                extensions={"trace": clock.trace},
+            ) as response:
+                clock.headers_s = clock.now()
+                if response.status_code != 200:
+                    text = (await response.aread()).decode("utf-8", errors="replace")
+                    error = _Resendable if response.status_code in _RESEND_STATUSES else UpstreamError
+                    raise error(
+                        f"{upstream.mode} upstream returned {response.status_code} for model {model}: {text[:600]}",
+                        status=response.status_code,
+                    )
+                async for payload in sse_payloads(response):
+                    if clock.first_frame_s is None:
+                        clock.first_frame_s = clock.now()
+                    yield _take_frame(payload, turn)
+            return
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # Nothing was sent: the connection never opened, so trying again cannot bill twice.
+            if attempt == _CONNECT_RETRIES:
+                raise UpstreamUnreachable(
+                    f"could not reach the {upstream.mode} upstream at {url} in {attempt + 1} connects: {exc!r}",
+                    refused=_refused(exc),
+                ) from exc
+        except (httpx.RemoteProtocolError, httpx.ReadError) as exc:
+            raise _Resendable(f"the {upstream.mode} upstream at {url} broke off: {exc!r}") from exc
+        except httpx.HTTPError as exc:
+            raise UpstreamError(f"could not reach the {upstream.mode} upstream at {url}: {exc!r}") from exc
+
+
+def warm(upstream: Upstream) -> None:
+    """Open a pooled connection to the provider in the background, so the next turn need not connect.
+
+    Called when the panel reads status. A warm-up failure is logged and
+    changes nothing: the turn itself still connects and reports its own error.
+    """
+    if time.perf_counter() - _POOL.warmed_at < WARM_EVERY_S:
+        return
+    client = _POOL.get()
+    _POOL.warmed_at = time.perf_counter()
+
+    async def _open() -> None:
+        started = time.perf_counter()
+        try:
+            async with client.stream(
+                "GET", f"{upstream.base_url}/key", headers=upstream.headers(), timeout=_timeout(CONNECT_TIMEOUTS_S[-1])
+            ) as response:
+                await response.aread()
+            _log.info(
+                "assistant warm-up opened in %.2f s (status %d)", time.perf_counter() - started, response.status_code
+            )
+        except httpx.HTTPError as exc:
+            _log.info("assistant warm-up failed after %.2f s: %r", time.perf_counter() - started, exc)
+
+    task = asyncio.get_running_loop().create_task(_open())
+    _POOL.tasks.add(task)
+    task.add_done_callback(_POOL.tasks.discard)
 
 
 # ----- tool calls ---------------------------------------------------------
@@ -320,6 +622,26 @@ def held_calls(payload: AgentIn) -> tuple[list[ToolCall], set[str]]:
         raise ValueError(f"approved ids are not held tool calls: {sorted(stray)}")
     final = _final_turn_calls(payload.messages)
     return held, {c.id for c in held if c.id in approved and c in final}
+
+
+def alternative_choices(payload: AgentIn, held: Sequence[ToolCall]) -> dict[str, str]:
+    """Map each held call id the user retargeted to the alternative they picked.
+
+    Raises ValueError on an id that is not held, or a call that is both approved
+    and retargeted: the client's history is not the one this endpoint streamed.
+    """
+    held_ids = {c.id for c in held}
+    approved = set(payload.approved_tool_call_ids)
+    chosen: dict[str, str] = {}
+    for item in payload.approved_alternatives:
+        if item.call_id not in held_ids:
+            raise ValueError(f"approved alternatives are not held tool calls: {[item.call_id]}")
+        if item.call_id in approved:
+            raise ValueError(f"call {item.call_id} cannot be both approved and an alternative")
+        if item.call_id in chosen:
+            raise ValueError(f"approved alternatives reuse call ids: {[item.call_id]}")
+        chosen[item.call_id] = item.alternative_id
+    return chosen
 
 
 def _final_turn_calls(messages: Sequence[AgentMessage]) -> list[ToolCall]:
@@ -356,6 +678,10 @@ class _Loop:
     history: list[AgentMessage]
     tools: dict[str, ToolSpec]
     ctx: ToolContext
+    #: Steps this reply may take; steps_raise lifts it up to STEP_CAP_CEILING.
+    step_cap: int = MAX_TOOL_ROUNDS
+    #: Read calls already answered in this reply, by name and arguments.
+    reads: set[str] = field(default_factory=set)
 
     def answer(self, result: ToolResultEvent) -> list[BaseModel]:
         """The result event and the tool message that carries it in history."""
@@ -364,17 +690,67 @@ class _Loop:
         self.history.append(message)
         return [result, MessageEvent(message=message)]
 
-    async def resolve_held(self, held: list[ToolCall], approved: set[str]) -> AsyncIterator[BaseModel]:
+    async def resolve_held(
+        self,
+        held: list[ToolCall],
+        approved: set[str],
+        chosen: Mapping[str, str] | None = None,
+    ) -> AsyncIterator[BaseModel]:
+        final = {c.id for c in _final_turn_calls(self.history)}
+        chosen = dict(chosen or {})
         for call in held:
-            if call.id in approved:
+            if call.id in chosen and call.id in final:
+                result = await self._run_alternative(call, chosen[call.id])
+            elif call.id in approved:
                 result = await _execute(call, self.tools.get(call.name), self.ctx)
-            else:
+            elif call.id in final:
                 result = _failed(call, DECLINED_CODE, "the user declined this call")
+            else:
+                result = _failed(call, DECLINED_CODE, SET_ASIDE_MESSAGE)
             for event in self.answer(result):
                 yield event
 
+    async def _run_alternative(self, call: ToolCall, alternative_id: str) -> ToolResultEvent:
+        """Run the retargeted call if it is still offered; never the original audible load."""
+        classif = classify(call, self.ctx.preapproved, self.ctx.audible_decks, self.ctx.free_decks)
+        alt = next((item for item in classif.alternatives if item.id == alternative_id), None)
+        if alt is None:
+            return _failed(
+                call,
+                "alternative_unavailable",
+                "that other deck is no longer free",
+            )
+        result = await _execute(alt.call, self.tools.get(alt.call.name), self.ctx)
+        if result.call_id == call.id:
+            return result
+        return result.model_copy(update={"call_id": call.id})
+
+    def raise_steps(self, call: ToolCall) -> ToolResultEvent:
+        """steps_raise: the loop's own budget, so the loop answers it, never the engine."""
+        wanted = call.arguments.get("steps")
+        if isinstance(wanted, bool) or not isinstance(wanted, int) or wanted < 1:
+            return _failed(call, "invalid_arguments", f"steps must be a whole number, got {wanted!r}")
+        self.step_cap = max(self.step_cap, min(wanted, STEP_CAP_CEILING))
+        return ToolResultEvent(
+            call_id=call.id, ok=True, result={"steps_raised_to": self.step_cap, "ceiling": STEP_CAP_CEILING}
+        )
+
+    async def run_read(self, call: ToolCall, spec: ToolSpec | None) -> ToolResultEvent:
+        key = f"{call.name}:{json.dumps(call.arguments, sort_keys=True)}"
+        if key in self.reads:
+            return ToolResultEvent(call_id=call.id, ok=True, result=SAME_AS_BEFORE)
+        result = await _execute(call, spec, self.ctx)
+        if result.ok:
+            self.reads.add(key)
+        return result
+
     async def take_turn(
-        self, text: str, calls: list[ToolCall], bad: dict[str, str], held: list[ToolCall]
+        self,
+        text: str,
+        calls: list[ToolCall],
+        bad: dict[str, str],
+        held: list[ToolCall],
+        steps_left: int | None = None,
     ) -> AsyncIterator[BaseModel]:
         """Record the assistant turn, run its read calls, hold its confirm calls."""
         turn = AgentMessage(role="assistant", content=text or None, tool_calls=calls or None)
@@ -383,14 +759,27 @@ class _Loop:
         for call in calls:
             spec = self.tools.get(call.name)
             gate = spec.gate if spec is not None else "read"
-            yield ToolCallEvent(call=call, gate=gate)
+            classif = classify(call, self.ctx.preapproved, self.ctx.audible_decks, self.ctx.free_decks)
+            auto = gate == "confirm" and call.id not in bad and classif.verdict == "run"
+            names = await display_names(self.ctx, call.arguments) if gate == "confirm" else {}
+            yield ToolCallEvent(call=call, gate=gate, preapproved=auto, names=names, steps_left=steps_left)
             if call.id in bad:
                 results = self.answer(_failed(call, "invalid_arguments", bad[call.id]))
+            elif call.name == STEPS_TOOL:
+                results = self.answer(self.raise_steps(call))
+            elif auto:
+                results = self.answer(await _execute(call, spec, self.ctx))
             elif gate == "confirm":
                 held.append(call)
-                results = [ConfirmEvent(call=call, reason=_confirm_reason(self.ctx.audible))]
+                results = [
+                    ConfirmEvent(
+                        call=call,
+                        reason=_confirm_reason(self.ctx.audible),
+                        alternatives=list(classif.alternatives),
+                    )
+                ]
             else:
-                results = self.answer(await _execute(call, spec, self.ctx))
+                results = self.answer(await self.run_read(call, spec))
             for event in results:
                 yield event
 
@@ -406,7 +795,7 @@ async def _events(
 ) -> AsyncIterator[BaseModel]:
     loop = _Loop(history=list(payload.messages), tools={t.name: t for t in tools}, ctx=ctx)
     yield TierEvent(tier=choice.tier, model=choice.model, reason=choice.reason)
-    async for event in loop.resolve_held(*held_now):
+    async for event in loop.resolve_held(*held_now, alternative_choices(payload, held_now[0])):
         yield event
 
     held: list[ToolCall] = []
@@ -419,7 +808,9 @@ async def _events(
 
     if upstream is None or choice.model is None:
         raise ValueError(f"tier {choice.tier} needs an upstream and a model")
-    async for event in _model_rounds(loop, upstream, choice.model, system_prompt(payload.context, tools), tools):
+    async for event in _model_rounds(
+        loop, upstream, choice.model, system_prompt(payload.context, tools, ctx.memory, ctx.skills), tools
+    ):
         yield event
 
 
@@ -427,25 +818,66 @@ async def _model_rounds(
     loop: _Loop, upstream: Upstream, model: str, system: str, tools: Sequence[ToolSpec]
 ) -> AsyncIterator[BaseModel]:
     held: list[ToolCall] = []
-    for _ in range(MAX_TOOL_ROUNDS):
+    loop.step_cap = max(loop.step_cap, raised_cap(loop.history))
+    step = 0
+    while step < loop.step_cap:
+        step += 1
+        #: Tool steps left counting this one; the last step (0) only talks.
+        steps_left = loop.step_cap - step
+        last = steps_left == 0
         turn = Turn()
+        wire = _wire_history(loop.history, f"{system}\n\n{LAST_STEP_PROMPT}" if last else system)
         try:
-            async for delta in complete(upstream, model, _wire_history(loop.history, system), tools, turn):
+            async for delta in complete(upstream, model, wire, tools, turn, tool_choice="none" if last else None):
                 yield TextEvent(delta=delta)
             calls, bad = turn.calls()
         except UpstreamError as exc:
-            yield ErrorEvent(code=UPSTREAM_ERROR_CODE, message=str(exc))
+            yield ErrorEvent(code=error_code(exc), message=str(exc))
             return
+        if last:
+            calls, bad = [], {}
+            if not turn.text:
+                line = CAP_LINE.format(cap=loop.step_cap)
+                turn.text = line
+                yield TextEvent(delta=line)
         if calls or turn.text:
-            async for event in loop.take_turn(turn.text, calls, bad, held):
+            async for event in loop.take_turn(turn.text, calls, bad, held, steps_left):
                 yield event
         if held:
-            yield DoneEvent(reason="needs_confirmation")
+            yield DoneEvent(reason="needs_confirmation", step_cap=loop.step_cap)
             return
         if not calls:
-            yield DoneEvent(reason="stop")
+            if len(turn.text) >= SUMMARY_MIN_CHARS:
+                summary = await _summary(upstream, model, turn.text)
+                if summary:
+                    yield SummaryEvent(text=summary)
+            yield DoneEvent(reason="turn_cap" if last else "stop", step_cap=loop.step_cap)
             return
-    yield DoneEvent(reason="turn_cap")
+
+
+def raised_cap(history: Sequence[AgentMessage]) -> int:
+    """The highest cap an earlier steps_raise in this conversation set, so a big task keeps its steps."""
+    best = MAX_TOOL_ROUNDS
+    for message in history:
+        if message.role != "tool" or not isinstance(message.content, str) or "steps_raised_to" not in message.content:
+            continue
+        try:
+            value = json.loads(message.content).get("steps_raised_to")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(value, int) and not isinstance(value, bool):
+            best = max(best, min(value, STEP_CAP_CEILING))
+    return best
+
+
+async def _summary(upstream: Upstream, model: str, reply: str) -> str:
+    """One no-tools call that sums up ``reply``; a failure is logged and the reply stays unfolded."""
+    messages = [{"role": "system", "content": SUMMARY_PROMPT}, {"role": "user", "content": reply}]
+    try:
+        return "".join([delta async for delta in complete(upstream, model, messages, (), Turn())]).strip()
+    except UpstreamError as exc:
+        _log.warning("reply summary failed, the reply is shown in full: %s", exc)
+        return ""
 
 
 async def run_agent(
@@ -456,28 +888,44 @@ async def run_agent(
     upstream: Upstream | None,
     tools: Sequence[ToolSpec],
     ctx: ToolContext,
+    record: Callable[[float | None, int], None] | None = None,
 ) -> AsyncIterator[bytes]:
     """The NDJSON body of one ``/agent`` response.
+
+    ``record`` gets the provider's total cost of the message's model calls (None when the provider
+    did not say) and how many calls it made, once the stream ends.
 
     ``held`` is ``held_calls(payload)`` as returned, already validated by the
     caller, so only its runnable ids execute;
     ``upstream`` is None only for instant.
     """
+    spend: list[float | None] = []
+    _SPEND.set(spend)
     async for event in _events(payload, held, choice, upstream, tools, ctx):
         yield encode_event(event)
+    if record is not None and spend:
+        record(None if any(cost is None for cost in spend) else sum(c for c in spend if c is not None), len(spend))
 
 
 __all__ = [
     "AGENT_SYSTEM_PROMPT",
     "CAPABILITY_MAP_HEADER",
+    "CONNECT_TIMEOUTS_S",
     "PROVIDER_CATALOG_PROMPT",
+    "REFUSED_CODE",
+    "STATUS_CODES",
+    "UNREACHABLE_CODE",
     "UPSTREAM_ERROR_CODE",
     "Turn",
     "UpstreamError",
+    "UpstreamUnreachable",
     "capability_map",
     "complete",
+    "error_code",
+    "alternative_choices",
     "held_calls",
     "run_agent",
     "sse_payloads",
     "system_prompt",
+    "warm",
 ]

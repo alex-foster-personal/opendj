@@ -2,7 +2,7 @@
 
 Split from scripts/ci_test_selection.py, which decides WHETHER a run selects (event, kill
 switch, fallbacks) and records the result; this module decides WHAT a change set selects.
-Decision record: (private path).
+Decision record: private-path-redacted.
 
 What is selected, all of it a superset of the static lower bound:
   - import graph: test modules that import a changed module, transitively. A changed
@@ -28,7 +28,7 @@ path (`GLOBAL_PATTERNS`), an empty diff, a changed Python path the import graph 
 resolve (the UNKNOWN of `scripts.affected_tests`), or changed code that a top-level conftest
 imports.
 
-Two TEST-CUT cuts ((private path)) change that answer only when a `Policy` turns them
+Two TEST-CUT cuts (private-path-redacted) change that answer only when a `Policy` turns them
 on; the default `Policy()` is the behavior above, unchanged:
   - item 3, `ci_config_by_name`: workflows and CI scripts (`BY_NAME_PATTERNS`; `ci/*` and
     shared fixtures stay FULL) stop forcing FULL and are selected like any data file (by name,
@@ -63,7 +63,7 @@ DURATIONS_NAME = ".test_durations"
 #: A change to any of these runs the full suite. `*` crosses `/` (fnmatch), so `ci/*`
 #: is the whole tree. The reason is what the log and the record print.
 #:
-#: `.test_durations` is NOT here (Fri 2 Oct 2026, TEST-CUT round 1, (private path)):
+#: `.test_durations` is NOT here (Fri 2 Oct 2026, TEST-CUT round 1, private-path-redacted):
 #: the ledger only weighs shards and sets the fast-tier ceiling, it changes no test's
 #: behavior, and as a trigger it sent 18 PR heads in 27 h to the full lane (63 shard
 #: runner-min each). A ledger edit is now an ordinary data file: the tests that name it
@@ -88,13 +88,13 @@ GLOBAL_PATTERNS: tuple[tuple[str, str], ...] = (
 )
 
 #: The `GLOBAL_PATTERNS` that TEST-CUT item 3 selects by name when `ci_config_by_name` is on.
-#: They were 59% of full-run fallbacks ((private path), Fri 2 Oct 2026). The selector's
+#: They were 59% of full-run fallbacks (private-path-redacted, Fri 2 Oct 2026). The selector's
 #: own code and its always-run list stay global even then (`SELECTOR_SOURCES`): a change that
 #: breaks selection, or drops a guard from the list, must not be judged by the change itself.
 #: `ci/*` and `tests/fixtures/*` stay FULL (Sat 17 Oct 2026): eleven review rounds each found
 #: one more way a fixture or ci/ file reaches a test (helpers, plugins, assembled names, quote
 #: styles), which says the per-rule seeding is the wrong model for them. They come back with a
-#: single strong/weak edge graph (follow-up issue linked from (private path)).
+#: single strong/weak edge graph (follow-up issue linked from private-path-redacted).
 BY_NAME_PATTERNS = frozenset({".github/*", "scripts/ci_*"})
 SELECTOR_SOURCES = frozenset(
     {
@@ -106,7 +106,7 @@ SELECTOR_SOURCES = frozenset(
     }
 )
 
-#: The weak links of (private path) item 2: they reach a test through a name, a tree,
+#: The weak links of private-path-redacted item 2: they reach a test through a name, a tree,
 #: a conftest or test data, not through an import of the changed code. A module is demoted
 #: only when EVERY rule that selected it is one of these, so the strong ones ("import graph",
 #: "always run") and any rule added later stay on the PR head without being listed here.
@@ -1931,9 +1931,9 @@ def _select_always_run(universe: list[str], root: Path, selection: Selection) ->
 #: (ci/test-budget.yml) cut #8325 from distance 2 and #5858 from distance 1. The same trio was
 #: red on #8322, #8304 and #7107 that morning. Whole modules: 0.4 s, 6.9 s and 20.8 s locally.
 TREE_BOOKKEEPING_GUARDS: tuple[str, ...] = (
-    "(private path)",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
 )
 TREE_BOOKKEEPING_DISTANCE = 0
 #: What those guards read: Python under these trees, plus the gate's `pytest_scope` (justfile),
@@ -1943,7 +1943,7 @@ TREE_BOOKKEEPING_FILES = frozenset(
     {"justfile", "ci/test-scopes.yml", "pytest.ini", "pyproject.toml", "reqs.json", ".planning/REQUIREMENTS.md"}
 )
 #: Per-id requirement fragments (issue #10541) feed the same reqs.json the markers resolve to.
-TREE_BOOKKEEPING_PREFIXES: tuple[str, ...] = ("(private path)/",)
+TREE_BOOKKEEPING_PREFIXES: tuple[str, ...] = ("private-path-redacted/",)
 TREE_BOOKKEEPING_REASON = "tree bookkeeping guard (Python change)"
 
 
@@ -1962,7 +1962,7 @@ def _select_tree_bookkeeping(changed: list[str], always_run: list[str], selectio
 
     Only guards the always-run list also names are pinned (it has already checked each against
     the lane), so a tree whose list omits them, a synthetic test tree included, pins nothing;
-    (private path) holds the real list to all three.
+    private-path-redacted holds the real list to all three.
     """
     if not touches_tree_bookkeeping(changed):
         return
@@ -1991,19 +1991,34 @@ class InputPinnedGuard:
         return path in self.files or path.startswith(self.prefixes)
 
 
-REQUIREMENTS_WEEKDAY_GUARD = "(private path)"
+REQUIREMENTS_WEEKDAY_GUARD = "private-path-redacted"
 OPENAPI_CURRENCY_GUARD = "tests/quality/test_openapi_is_current.py"
+FRONTEND_TYPING_GUARD = "tests/quality/test_frontend_typing_gate.py"
 INPUT_PINNED_DISTANCE = 0
 WORKFLOW_INPUTS: tuple[str, ...] = (".github/workflows/", "ci/")
 WORKFLOW_READER_GUARDS: tuple[str, ...] = (
-    "(private path)",
-    "(private path)",
-    "(private path)",
-    "(private path)",
-    "(private path)",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
     "tests/scripts/test_trunk_queue.py",
 )
-TREE_READ_CENSUS_GUARD = "(private path)"
+# The census's tests, split out of tests/scripts/test_ci_tree_read_census.py (#10939), which now
+# holds none: pinning that module ran no census test on a conftest change (CI nightly 43666128197).
+TREE_READ_CENSUS_GUARDS: tuple[str, ...] = (
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
+    "private-path-redacted",
+    "tests/scripts/test_ci_tree_read_census_programs.py",
+)
+_TREE_READ_CENSUS_PIN = dict(
+    reason="tree-read census guard (conftest, test support or census change)",
+    files=frozenset({"conftest.py", "tests/conftest.py", "scripts/pytest_tree_read_census.py"}),
+    prefixes=("tests/support/", *WORKFLOW_INPUTS),
+)
 INPUT_PINNED_GUARDS: tuple[InputPinnedGuard, ...] = (
     # The checksum scans only .planning/REQUIREMENTS.md (scripts/requirements_weekday_checksum.py).
     InputPinnedGuard(
@@ -2019,6 +2034,12 @@ INPUT_PINNED_GUARDS: tuple[InputPinnedGuard, ...] = (
         files=frozenset({"apps/webui/openapi.json", "apps/webui/frontend/src/lib/api-types.ts"}),
         prefixes=("apps/webui/server/", "apps/engine_core/"),
     ),
+    # AST scan over apps/webui/frontend; fast-lane --ignore keeps it off always-run (#11103).
+    InputPinnedGuard(
+        FRONTEND_TYPING_GUARD,
+        "frontend typing guard (apps/webui/frontend change)",
+        prefixes=("apps/webui/frontend/",),
+    ),
     # Workflow readers: each parses .github/workflows/*.yml or a ci/ data file directly, so a
     # workflow edit reaches them by name at best, and the cap or the weak-link demotion dropped
     # them. #8633 made the shard matrix `fromJSON(...)` and left the ledger guard red on main
@@ -2030,13 +2051,9 @@ INPUT_PINNED_GUARDS: tuple[InputPinnedGuard, ...] = (
         for module in WORKFLOW_READER_GUARDS
     ),
     # The census runs nested pytest sessions under the root conftest, so a new conftest plugin
-    # (#8630's leak gate) changes what those sessions report.
-    InputPinnedGuard(
-        TREE_READ_CENSUS_GUARD,
-        "tree-read census guard (conftest, test support or census change)",
-        files=frozenset({"conftest.py", "tests/conftest.py", "scripts/pytest_tree_read_census.py"}),
-        prefixes=("tests/support/", *WORKFLOW_INPUTS),
-    ),
+    # (#8630's leak gate) changes what those sessions report. Each sibling module is pinned
+    # (#10939); the entry-point file holds no tests.
+    *(InputPinnedGuard(module, **_TREE_READ_CENSUS_PIN) for module in TREE_READ_CENSUS_GUARDS),
 )
 
 
@@ -2049,7 +2066,7 @@ INPUT_PINNED_GUARDS: tuple[InputPinnedGuard, ...] = (
 NEW_MODULE_ROOTS: tuple[str, ...] = ("apps/", "scripts/")
 NEW_MODULE_REGISTRY_GUARDS: tuple[InputPinnedGuard, ...] = (
     InputPinnedGuard(
-        "(private path)",
+        "private-path-redacted",
         "new-module registry guard (sync-drift DDL classification)",
         prefixes=NEW_MODULE_ROOTS,
     ),
@@ -2083,7 +2100,7 @@ def _select_input_pinned(
     and the caller's `pinned` (module, reason) pairs.
 
     Only a guard the lane collects is pinned, so a synthetic test tree without it pins nothing;
-    (private path) holds the real lane to both.
+    private-path-redacted holds the real lane to both.
     """
     collected = set(universe)
     guards = [(g.module, g.reason) for g in input_pinned_guards_for(changed) + new_module_guards_for(added or [])]

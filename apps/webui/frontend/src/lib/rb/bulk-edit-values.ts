@@ -115,7 +115,7 @@ export function bulkEditPayload(draft: BulkEditDraft): BulkEditPayloadResult {
 	if (draft.rating.set) {
 		const trimmed = draft.rating.text.trim();
 		const parsed = trimmed === '' ? Number.NaN : Number(trimmed);
-		if (!Number.isFinite(parsed)) {
+		if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 0 || parsed > 5) {
 			return { ok: false, error: 'enter a valid rating to apply' };
 		}
 		patch.rating = parsed;

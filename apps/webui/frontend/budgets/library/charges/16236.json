@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 475278,
+  "measured_with_pr": 475546,
+  "sha": "9354d5ab2f1",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16236 (the end-of-track handoff waits for the next deck and is always heard) adds the handoff wait, the named failure and the timed fade to the library surface: CI measured +268 B gzip over main (the frontend job budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the growth is the fix"
+}

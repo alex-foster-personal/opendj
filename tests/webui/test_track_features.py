@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from apps.dj_copilot.genre_term import genre_term
 from apps.webui.server.backend import Provenance, Track
 from apps.webui.server.track_features import (
     camelot_or_none,
@@ -47,6 +48,7 @@ def test_track_to_feature_projection() -> None:
         artist="Artist",
         bpm=128.0,
         key="Am",
+        genre="Techno (Peak Time / Driving)",
         provenance={
             "energy": Provenance(5, "mik", None, "2026-01-01T00:00:00Z", "ok"),
         },
@@ -57,6 +59,22 @@ def test_track_to_feature_projection() -> None:
     assert feature.bpm == 128.0
     assert feature.key_camelot == "8A"
     assert feature.energy == 5
+    assert feature.genre == "Techno (Peak Time / Driving)"
+
+
+@pytest.mark.requirement("AI-01")
+@pytest.mark.parametrize("genre", [None, "  tEcH hOuSe  ", "Unknown genre"])
+def test_track_to_feature_preserves_raw_genre(genre: str | None) -> None:
+    """[if] Track has optional raw genre [then] projection preserves it exactly, [else stop]."""
+    assert track_to_feature(Track(stable_id="raw", genre=genre)).genre == genre
+
+
+@pytest.mark.requirement("AI-01")
+def test_projected_genres_feed_genre_term() -> None:
+    """[if] projected genres canonicalize equally [then] the term is 1.0, [else stop]."""
+    current = track_to_feature(Track(stable_id="current", genre="Techno (Peak Time / Driving)"))
+    candidate = track_to_feature(Track(stable_id="candidate", genre=" techno (peak time / driving) "))
+    assert genre_term(current, candidate) == 1.0
 
 
 def test_track_to_feature_blank_key_yields_none_camelot() -> None:

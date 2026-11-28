@@ -16,7 +16,9 @@ Offline-first: the reconcile before the round trip runs whatever the hub's
 state, so the local store is never blocked on CloudSync. An unreachable hub is
 never swallowed: it is journaled as an ``error`` result (the same journal
 ``GET /cloudsync/status`` and the CloudSync status chip read), logged, and
-answered here as HTTP 503 ``FEEDBACK_SYNC_HUB_UNREACHABLE``. The next
+answered here as HTTP 503 ``FEEDBACK_SYNC_HUB_UNREACHABLE``. A hub that
+ANSWERED with a non-2xx is not unreachable: it is answered as HTTP 502
+``FEEDBACK_SYNC_HUB_REFUSED`` naming the hub's status and code. The next
 successful sync offers everything the fence has not delivered, so it catches
 up with no bookkeeping of its own.
 """
@@ -263,6 +265,14 @@ def sync_feedback_pins(
             if is_wire_version_refusal(exc):
                 raise FeedbackSyncError(
                     502, "FEEDBACK_SYNC_FAILED", f"SyncVersionMismatch: {exc}"
+                ) from exc
+            if exc.status_code is not None:
+                raise FeedbackSyncError(
+                    502,
+                    "FEEDBACK_SYNC_HUB_REFUSED",
+                    f"CloudSync hub {hub_url} answered HTTP {exc.status_code} "
+                    f"({exc.code or 'no code'}) and refused the sync: {exc}. "
+                    f"Local pins are unaffected.",
                 ) from exc
             raise FeedbackSyncError(
                 503,

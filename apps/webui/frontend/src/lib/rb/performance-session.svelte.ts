@@ -34,8 +34,8 @@ import {
 } from '$lib/rb/library-mode-runtime';
 import { isExpectedStemsLoadingMessage } from '$lib/rb/deck-banner-policy';
 import { pushToast } from '$lib/stores.svelte';
-import { planReloadResumeOffer } from '$lib/rb/reload-resume';
-import { offerReloadResume } from '$lib/rb/reload-resume.svelte';
+import { isEngineRestartReload, planReloadResumeOffer, reloadResumeAction } from '$lib/rb/reload-resume';
+import { acceptReloadResume, offerReloadResume, settleRecordingContinue } from '$lib/rb/reload-resume.svelte';
 
 /** AC allows <=30s; 10s is the ship value for crash insurance between refreshes. */
 export const SESSION_SNAPSHOT_THROTTLE_MS = 10_000;
@@ -60,6 +60,9 @@ export interface PerformanceSessionRestoreOptions {
 	/** AGENT-18: this tab's first restore was cut short by losing leadership;
 	 * load only the URL's decks that are still empty (`_resumeUrlDecks`). */
 	resumeInterruptedRestore?: boolean;
+	/** PERFMODE-16122: Library released the held engine after its grace and
+	 * kept the configuration; this arrival restores decks from the snapshot. */
+	restoreKeptConfig?: boolean;
 	/** Called once the deck restore ran to its end without being disposed. */
 	onDeckRestoreSettled?: () => void;
 	/** The route command session this restore belongs to; the snapshot
@@ -337,9 +340,37 @@ async function _restoreSession(
 	urlDeckIds: Partial<Record<DeeplinkDeckId, string>>,
 	skipDeckRestore: boolean,
 	now: () => number = () => Date.now(),
-	autoPlayEnabled: () => boolean
+	autoPlayEnabled: () => boolean,
+	engineRestart: boolean
 ): Promise<void> {
-	if (skipDeckRestore) return;
+	const restored = await _restoreSessionDecks(
+		dispatch,
+		query,
+		snapshot,
+		urlDeckIds,
+		skipDeckRestore,
+		now,
+		autoPlayEnabled,
+		engineRestart
+	);
+	// SETREC-15677: never awaited by the restore; a failure is logged, not hidden.
+	void settleRecordingContinue(restored).catch((error: unknown) => {
+		console.error('[session-restore] continue-recording question failed', error);
+	});
+}
+
+/** Returns whether a saved session was restored. */
+async function _restoreSessionDecks(
+	dispatch: typeof dispatchPerformanceCommand,
+	query: typeof queryPerformanceState,
+	snapshot: PerformanceSessionSnapshot | null,
+	urlDeckIds: Partial<Record<DeeplinkDeckId, string>>,
+	skipDeckRestore: boolean,
+	now: () => number,
+	autoPlayEnabled: () => boolean,
+	engineRestart: boolean
+): Promise<boolean> {
+	if (skipDeckRestore) return false;
 	// RESCUE-07: restore only into an empty engine. When the route remounts
 	// over a running one (a dev hot reload, or a double mount) the live decks
 	// are newer than the snapshot, and replaying it loaded onto a playing deck
@@ -350,7 +381,7 @@ async function _restoreSession(
 		console.info(
 			`[session-restore] skipped: deck(s) ${liveDecks.join(',')} already loaded, so this is a remount over a live engine`
 		);
-		return;
+		return false;
 	}
 	if (snapshot !== null) {
 		await dispatch({ type: 'crossfader', value: snapshot.mixer.crossfader });
@@ -373,10 +404,15 @@ async function _restoreSession(
 	// RESCUE-07: decks that were playing come back stopped (a reload is not a
 	// Gig rescue, and the browser will not start audio before a click), so say
 	// so and offer the click, rather than landing silently stopped.
-	offerReloadResume(
-		planReloadResumeOffer({ snapshot, decks: query().decks, now_ms: now() }),
-		autoPlayEnabled()
-	);
+	const offer = planReloadResumeOffer({ snapshot, decks: query().decks, now_ms: now() });
+	offerReloadResume(offer, autoPlayEnabled());
+	// RESCUE-16276: after an engine restart the decks play again at once, master first, from where the
+	// saved session had them; a refused play leaves the offer up with its reason.
+	if (reloadResumeAction({ offer, engine_restart: engineRestart, now_ms: now() }) === 'play') {
+		const started = await acceptReloadResume(dispatch);
+		console.warn(`[engine-restart-resume] the engine restarted mid-play; resumed deck(s) ${started.join(',')}`);
+	}
+	return snapshot !== null;
 }
 
 /**
@@ -445,7 +481,7 @@ export function installPerformanceSessionRestore(
 	// The exit marker is one-shot, but a route remount before the deck restore
 	// settles is still the same arrival from Library: the hold, released only
 	// when that restore settles, carries it (Codex P1, PR #6189).
-	const skipFromLibrary = exitMarked || libraryRescueHold.held();
+	const skipFromLibrary = opts.restoreKeptConfig !== true && (exitMarked || libraryRescueHold.held());
 	// LIBWS-06: arriving from Library mode drops the old session (PERFMODE-14),
 	// but a deck the URL names is the Library's own load-to-deck request.
 	const libraryHandoff = skipFromLibrary && Object.keys(urlDeckIds).length > 0;
@@ -461,7 +497,7 @@ export function installPerformanceSessionRestore(
 		? _resumeUrlDecks(guardedDispatch, guardedQuery, urlDeckIds)
 		: _restoreSession(
 			guardedDispatch, guardedQuery, skipFromLibrary ? null : snapshot, urlDeckIds, skipDeckRestore,
-			nowFn, opts.autoPlayEnabled ?? (() => false)
+			nowFn, opts.autoPlayEnabled ?? (() => false), isEngineRestartReload(location.search ?? '')
 		);
 	void restore.finally(() => {
 		if (disposed) return;

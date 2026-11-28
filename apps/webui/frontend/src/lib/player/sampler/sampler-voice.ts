@@ -68,6 +68,14 @@ export class SamplerVoice {
 	#idleAt = 0;
 	#onError: (e: Error) => void;
 	readonly #destination: AudioNode;
+	/** context time the start ramp ends; from then a level change ramps the sounding gain (null = not sounding) */
+	#soundingFrom: number | null = null;
+	/** created on the first meter read (the edit page open on this slot), dropped on stop */
+	#analyser: AnalyserNode | null = null;
+	#meterBuf: Float32Array<ArrayBuffer> | null = null;
+	/** the trim, bands and filter last sent to the nodes (null = none yet) */
+	#applied: { trim_db: number; low: number; mid: number; high: number; filter: number } | null =
+		null;
 
 	constructor(
 		ctx: AudioContext,
@@ -109,17 +117,58 @@ export class SamplerVoice {
 		this.#applyFilter(0, 0);
 	}
 
-	/** Trim/EQ/filter from a captured vector (null = flat), level 0..100 (linear law). */
+	/**
+	 * Trim/EQ/filter from a captured vector (null = flat), level 0..100 (linear law). Takes effect
+	 * at once on a sounding voice (live edit, EDGESAMP-16448); a level change waits out a start ramp.
+	 */
 	applyVector(vector: SamplerVector | null, level: number): void {
 		if (!(level >= 0 && level <= 100)) throw new Error(`voice level must be 0..100, got ${level}`);
 		const now = this.#ctx.currentTime;
 		const v = vector ?? { trim_db: 0, eq_db: { low: 0, mid: 0, high: 0 }, filter: 0 };
-		this.#trim.gain.setTargetAtTime(10 ** (v.trim_db / 20), now, PARAM_RAMP_SEC / 3);
-		applyEqRamp(this.#low.gain, v.eq_db.low, now, PARAM_RAMP_SEC);
-		applyEqRamp(this.#mid.gain, v.eq_db.mid, now, PARAM_RAMP_SEC);
-		applyEqRamp(this.#high.gain, v.eq_db.high, now, PARAM_RAMP_SEC);
-		this.#applyFilter(v.filter, now);
+		// A live drag sends one band at a time: only a changed value adds an automation event.
+		const was = this.#applied;
+		if (was?.trim_db !== v.trim_db)
+			this.#trim.gain.setTargetAtTime(10 ** (v.trim_db / 20), now, PARAM_RAMP_SEC / 3);
+		if (was?.low !== v.eq_db.low) applyEqRamp(this.#low.gain, v.eq_db.low, now, PARAM_RAMP_SEC);
+		if (was?.mid !== v.eq_db.mid) applyEqRamp(this.#mid.gain, v.eq_db.mid, now, PARAM_RAMP_SEC);
+		if (was?.high !== v.eq_db.high) applyEqRamp(this.#high.gain, v.eq_db.high, now, PARAM_RAMP_SEC);
+		if (was?.filter !== v.filter) this.#applyFilter(v.filter, now);
+		this.#applied = { trim_db: v.trim_db, ...v.eq_db, filter: v.filter };
+		const levelChanged = this.#levelLinear !== level / 100;
 		this.#levelLinear = level / 100;
+		// Inside the start ramp the change lands as the ramp ends, so the ramp is not cut short.
+		if (levelChanged && this.#soundingFrom !== null)
+			this.#level.gain.setTargetAtTime(
+				this.#levelLinear,
+				Math.max(now, this.#soundingFrom),
+				PARAM_RAMP_SEC / 3
+			);
+	}
+
+	/**
+	 * Post-level peak of the last 1024 frames, linear (0 = silent). The analyser is made on the
+	 * first read, so only a voice someone is looking at pays for one; stop drops it.
+	 */
+	meterPeak(): number {
+		if (this.#disposed || this.#soundingFrom === null) return 0;
+		if (this.#analyser === null) {
+			this.#analyser = this.#ctx.createAnalyser();
+			this.#analyser.fftSize = 1024;
+			this.#meterBuf = new Float32Array(this.#analyser.fftSize);
+			this.#level.connect(this.#analyser);
+		}
+		const buf = this.#meterBuf!;
+		this.#analyser.getFloatTimeDomainData(buf);
+		let peak = 0;
+		for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+		return peak;
+	}
+
+	#dropMeter(): void {
+		if (this.#analyser === null) return;
+		this.#level.disconnect(this.#analyser);
+		this.#analyser = null;
+		this.#meterBuf = null;
 	}
 
 	#applyFilter(filter: number, now: number): void {
@@ -209,6 +258,7 @@ export class SamplerVoice {
 		this.#level.gain.cancelScheduledValues(at);
 		this.#level.gain.setValueAtTime(0, at);
 		this.#level.gain.linearRampToValueAtTime(this.#levelLinear, at + VOICE_STOP_RAMP_SEC);
+		this.#soundingFrom = at + VOICE_STOP_RAMP_SEC;
 		if (this.#plain !== null) {
 			const args = plainSourceArgs(plan);
 			if (args.durationSec === null) this.#plain.start(at, args.offsetSec);
@@ -269,6 +319,8 @@ export class SamplerVoice {
 	/** Stop with the stop ramp (no click), then release every node (or park a warm stretch voice). */
 	stop(): void {
 		if (this.#disposed) return;
+		this.#soundingFrom = null;
+		this.#dropMeter();
 		const now = this.#ctx.currentTime;
 		const g = this.#level.gain;
 		g.cancelScheduledValues(now);

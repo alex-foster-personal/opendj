@@ -3,19 +3,30 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""SSH/SCP asset store CLI using an operator-configured destination.
+"""bifrost2 asset store CLI.
 
-The legacy alias is ``bifrost2``; override it with MDT_B2STORE_SSH_HOST.
-The account and network address are deployment configuration in SSH settings.
-The store root remains D:/asset-store for compatibility. No reachable host or
-available storage is implied by these defaults.
+A minimal remote asset store on bifrost2's 3TB drive (D:/asset-store), driven
+over Tailscale SSH/SCP. Offload GB-scale stem bundles and datasets off the Mac
+SSD without SMB/rsync.
 
-Remote commands require a POSIX shell with Windows fsutil available for the
-free-space query. Paths use forward slashes and shell quoting because the
-remote shell interprets backslashes as escapes.
+SHELL: bifrost2's SSH shell is MSYS2/MinGW64 bash (Git for Windows), and every
+remote command here is POSIX. This module previously assumed Windows cmd and
+built paths with backslashes; bash ate them as escapes, so `D:\\asset-store`
+arrived as `D:asset-store` and EVERY remote call failed. Remote paths are
+therefore forward-slashed and shell-quoted, never backslashed. Windows .exe
+tools (fsutil) are still callable, since bash execs them directly.
 
-Subcommands (see Store methods): save, get, ls, rm and df.
-Every remote call raises on non-zero exit; no silent fallback is provided.
+Subcommands (see `Store` methods):
+  save <local_path> [remote_subdir]   push a file/dir into the store (scp -r)
+  get  <remote_rel> [local_dir]       pull it back to the Mac (default: cwd)
+  ls   [remote_rel]                   list the store (or a subpath)
+  rm   <remote_rel>                   delete a stored path (refuses the root)
+  df                                  remote free space on the store drive
+
+Reachability: the Mac must be on the maintainer tailnet
+(`tailscale switch maintainer`). See skill bifrost2-asset-store.
+
+Fail-fast: every remote call raises on non-zero exit; no silent fallbacks.
 """
 
 from __future__ import annotations
@@ -25,15 +36,29 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import PurePosixPath
 
 #----- config -----------------------------------------------------------------
 
-#: ssh alias for the store host. The account it resolves to and the tailnet
-#: address behind it are deployment config and live in ~/.ssh/config, not here
-#: (#1540). Override when a different alias is configured.
-SSH_HOST: str = os.environ.get("MDT_B2STORE_SSH_HOST", "bifrost2")
-STORE_ROOT: str = "D:/asset-store"         # forward slashes required by the configured POSIX shell
+#: The one variable naming the store host's ssh alias (issue #5639, .env.sample).
+#: Required: unset, blank, or whitespace is an error. Read from the process
+#: environment (this file also runs standalone, PEP 723, stdlib only).
+B2STORE_SSH_HOST_ENV: str = "MDT_B2STORE_SSH_HOST"
+
+
+def store_ssh_host(environ: Mapping[str, str] | None = None) -> str:
+    """The store host's ssh alias from MDT_B2STORE_SSH_HOST."""
+    env = os.environ if environ is None else environ
+    value = (env.get(B2STORE_SSH_HOST_ENV) or "").strip()
+    if not value:
+        raise ValueError(
+            f"{B2STORE_SSH_HOST_ENV} is not set; set it in the process environment (see .env.sample)"
+        )
+    return value
+
+
+STORE_ROOT: str = "D:/asset-store"         # forward slashes: bifrost2's shell is bash
 SSH_OPTS: list[str] = ["-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15"]
 # long-iso keeps the date column a fixed width regardless of file age or
 # locale, which is what makes scripts/b2listing.py's parser stable.
@@ -43,8 +68,10 @@ LS_FLAGS: str = "-la --time-style=long-iso"
 class RemotePathMissing(RuntimeError):
     """A remote path does not exist.
 
-    A distinct type lets callers distinguish absent remote data from other
-    command failures without depending on a Windows cmd error message.
+    A distinct type so callers stop string-matching shell error text. The old
+    callers matched Windows cmd's "File Not Found", which bash never emits, so
+    a first-run empty directory read as a hard failure instead of "nothing
+    archived yet".
     """
 
 
@@ -75,8 +102,9 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
 
 def _ssh(remote_cmd: str) -> str:
     """Run a POSIX shell one-liner on bifrost2, return stdout."""
+    ssh_host = store_ssh_host()
     try:
-        return _run(["ssh", *SSH_OPTS, SSH_HOST, remote_cmd]).stdout
+        return _run(["ssh", *SSH_OPTS, ssh_host, remote_cmd]).stdout
     except RuntimeError as exc:
         if "No such file or directory" in str(exc):
             raise RemotePathMissing(str(exc)) from exc
@@ -96,15 +124,18 @@ class Store:
         remote_target = f"{dest_dir}/{name}"
         # `mkdir -p` is idempotent, which removes the TOCTOU race the old
         # `if not exist X mkdir X` had: two publishers could both see the dir
-        # missing, both mkdir, and the loser exit non-zero.
+        # missing, both mkdir, and the loser exit non-zero. It fired at 2
+        # publish workers; the default is 16.
         _ssh(f"mkdir -p {shlex.quote(dest_dir)}")
-        _run(["scp", *SSH_OPTS, "-r", src, f"{SSH_HOST}:{remote_target}"])
+        ssh_host = store_ssh_host()
+        _run(["scp", *SSH_OPTS, "-r", src, f"{ssh_host}:{remote_target}"])
         return remote_target
 
     def get(self, remote_rel: str, local_dir: str = ".") -> str:
         """Pull a stored path back to local_dir; returns the local path."""
         remote_target = _remote_path(remote_rel)
-        _run(["scp", *SSH_OPTS, "-r", f"{SSH_HOST}:{remote_target}", local_dir])
+        ssh_host = store_ssh_host()
+        _run(["scp", *SSH_OPTS, "-r", f"{ssh_host}:{remote_target}", local_dir])
         return str(PurePosixPath(local_dir) / PurePosixPath(remote_rel).name)
 
     def ls(self, remote_rel: str = "") -> str:

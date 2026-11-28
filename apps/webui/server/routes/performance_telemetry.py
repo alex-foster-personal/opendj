@@ -23,6 +23,7 @@ from apps.shared.machine_pressure import (
 )
 
 from ..client_logs import DEFAULT_LOG_DIR, append_json_record, daily_log_path
+from ..performance_card import perf_card_rows
 from ..shell_output_health import data_dir_from_state_db
 from ..state_paths import resolve_state_db_path
 
@@ -184,6 +185,17 @@ def latest_client_performance_sample(request: Request) -> dict[str, object]:
     if sample is None:
         raise HTTPException(status_code=404, detail="no client performance sample yet")
     return sample
+
+
+@router.get("/card")
+def performance_card(request: Request) -> dict[str, object]:
+    """The top-bar performance card rows (PLATFORM-14669), read from the last client sample."""
+    sample = getattr(request.app.state, "last_client_performance_sample", None)
+    return {
+        "available": sample is not None,
+        "event_id": None if sample is None else sample.get("event_id"),
+        "rows": perf_card_rows(sample),
+    }
 
 
 @router.get("/readouts")
@@ -585,7 +597,26 @@ def _process_body(
 
 
 @router.get("/pressure")
-def machine_pressure() -> dict[str, object]:
+def machine_pressure(request: Request) -> dict[str, object]:
     """What the machine is under right now, cheap enough to poll."""
 
-    return read_machine_pressure()
+    body: dict[str, object] = dict(read_machine_pressure())
+    body.update(_loop_lag_fields(request))
+    return body
+
+
+_LOOP_LAG_ABSENT: dict[str, object] = {
+    "loop_lag_p95_ms": None,
+    "loop_lag_max_ms": None,
+    "loop_lag_samples": None,
+    "loop_lag_stalls": None,
+}
+
+
+def _loop_lag_fields(request: Request) -> dict[str, object]:
+    """The engine loop's lag this session (issue #14918); null before the monitor runs."""
+
+    monitor = getattr(request.app.state, "loop_lag_monitor", None)
+    if monitor is None:
+        return dict(_LOOP_LAG_ABSENT)
+    return dict(monitor.snapshot())

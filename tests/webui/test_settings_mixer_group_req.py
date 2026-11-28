@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+from scripts.build_reqs_json import ensure_output
+
 REQ_ID = "MIXUX-10672"
 
 
 def _req_entry(req_id: str) -> dict | None:
-    data = json.loads((REPO / "reqs.json").read_text(encoding="utf-8"))
+    data = json.loads(ensure_output().read_text(encoding="utf-8"))
     for category in data.get("v1", {}).values():
         for req in category.get("requirements", []):
             if req.get("id") == req_id:

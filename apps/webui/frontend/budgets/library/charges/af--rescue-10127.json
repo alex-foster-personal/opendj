@@ -1,0 +1,9 @@
+{
+  "bytes": 539,
+  "measured_main": 499892,
+  "measured_with_pr": 500431,
+  "sha": "ac9f32e86",
+  "date": "Wed 25 Nov 2026",
+  "reason": "Issue #10127 adds the EQ voicing table, setting, preference, command and corner ramps to library. PR #16945 CI measured 499892 -> 500431 bytes gzip, a 539 byte increase.",
+  "payback": "none planned; these bytes implement the selectable EQ voicing"
+}

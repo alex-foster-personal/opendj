@@ -334,8 +334,9 @@ export async function refreshAnalysisSourceDecks(
 	});
 	// Collected, not awaited per-iteration (would serialize what the cache
 	// write below deliberately doesn't); only this function's RETURN waits.
-	// `alreadyScoped: true` below: this function already holds the claim,
-	// so the sink reconciles inline, not via a deadlocking nested one (r3972154599).
+	// `alreadyScoped: true` below: the caller already holds every deck plus sync
+	// (source-switch adopt, or analysis-source.svelte.ts beatgrid landing), so
+	// the sink reconciles inline, not via a deadlocking nested one (r3972154599).
 	const sinkSettlements: Array<void | Promise<void>> = [];
 	for (const { stableId, anlz } of merged) {
 		sinkSettlements.push(ports.refreshAnlzCacheEntry(stableId, anlz, true));

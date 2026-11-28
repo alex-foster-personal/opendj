@@ -138,3 +138,38 @@ def test_adding_the_cid_keeps_utf8_settings_on_a_cp1252_host(tmp_path: Path, mon
     raw = settings.read_bytes()
     assert b"\r\n" not in raw
     assert json.loads(raw.decode("utf-8"))["source_name"] == "Café"
+
+
+@pytest.mark.requirement("LIGHT-14128")
+@pytest.mark.parametrize(
+    ("body",),
+    [
+        ("{not-json",),
+        ('{"sacn_cid": "not-a-uuid"}\n',),
+    ],
+)
+def test_corrupt_cid_settings_refuse_with_the_path_named(tmp_path: Path, body: str) -> None:
+    """[if] CID settings hold invalid JSON or UUID [then] load fails naming the path, [else stop]."""
+    settings = tmp_path / "lighting-settings.json"
+    settings.write_text(body, encoding="utf-8")
+    with pytest.raises(ValueError, match="lighting-settings.json") as raised:
+        load_or_create_cid(settings)
+    assert settings.as_posix() in str(raised.value)
+
+
+@pytest.mark.requirement("LIGHT-14128")
+def test_source_name_at_the_utf8_protocol_boundary_encodes_successfully() -> None:
+    """[if] source name encodes to exactly 63 UTF-8 bytes [then] the packet encodes, [else stop]."""
+    boundary = "\u20ac" * 21
+    assert len(boundary.encode("utf-8")) == 63
+    packet = encode_data_packet(_frame(source_name=boundary))
+    assert packet[44:108] == boundary.encode("utf-8").ljust(64, b"\x00")
+
+
+@pytest.mark.requirement("LIGHT-14128")
+def test_source_name_past_the_utf8_boundary_is_refused_not_truncated() -> None:
+    """[if] UTF-8 source name reaches 64 bytes [then] encoding refuses, [else stop]."""
+    over = "\u20ac" * 22
+    assert len(over.encode("utf-8")) == 66
+    with pytest.raises(ValueError, match="64 UTF-8 bytes"):
+        _frame(source_name=over)

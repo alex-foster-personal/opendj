@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 676715,
+  "measured_with_pr": 678155,
+  "sha": "7177f3448b",
+  "date": "Fri 20 Nov 2026",
+  "reason": "branch af--uxreview--track-info-drawer grows the other-lazy surface; measured +1440 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

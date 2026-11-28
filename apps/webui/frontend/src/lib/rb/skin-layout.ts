@@ -1,5 +1,5 @@
 /**
- * SKINLAYOUT-8869, SKINLAYOUT-10489, SKINLAYOUT-11729: the LAYOUT part of a skin manifest ((private path)
+ * SKINLAYOUT-8869, SKINLAYOUT-10489, SKINLAYOUT-11729: the LAYOUT part of a skin manifest (private-path-redacted
  * section 2, ADR-0136). A skin names one preset per surface from a fixed
  * catalog; the library workspace grid and the /performance root read it as `data-layout`
  * and place the same components in different grid areas. No component forks per skin.
@@ -434,14 +434,20 @@ export type NamedTreeNode<T> = { name: string; children: T[] };
 
 /** Nodes whose name contains `query` (case-insensitive), keeping each match's
  * folder path. A blank query returns the input array itself: zero added work
- * on the listing path when nobody is searching. */
-export function filterTreeByName<T extends NamedTreeNode<T>>(nodes: T[], query: string): T[] {
+ * on the listing path when nobody is searching. A node `alwaysShow` accepts is
+ * kept as if it matched (a playlist created during the search, so its inline
+ * rename can appear). */
+export function filterTreeByName<T extends NamedTreeNode<T>>(
+	nodes: T[],
+	query: string,
+	alwaysShow?: (node: T) => boolean
+): T[] {
 	const needle = query.trim().toLowerCase();
 	if (needle === '') return nodes;
 	const walk = (list: T[]): T[] => {
 		const kept: T[] = [];
 		for (const node of list) {
-			if (node.name.toLowerCase().includes(needle)) kept.push(node);
+			if (node.name.toLowerCase().includes(needle) || alwaysShow?.(node) === true) kept.push(node);
 			else {
 				const children = walk(node.children);
 				if (children.length > 0) kept.push({ ...node, children });

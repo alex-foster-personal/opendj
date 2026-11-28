@@ -27,6 +27,7 @@ from apps.autodj.plan import (
     PlanEvent,
     TransitionPlan,
     _value_at,
+    pair_beat_sync_fold,
     parse_plan,
 )
 from apps.autodj.styles import STYLES, handover_events
@@ -75,6 +76,9 @@ class CapturedMix:
     end_bar: float
     lanes: Mapping[Lane, tuple[Sample, ...]]
     tempo_mode: str
+    #: Effective tempos at capture time; :func:`_incoming_bar_rate` uses them to scale quiet lead into incoming grid bars.
+    out_bpm: float | None = None
+    in_bpm: float | None = None
 
 
 # ----- one lane ------------------------------------------------------------
@@ -142,6 +146,32 @@ def _neutral(control: str) -> float:
     return 1.0 if control == "fader" else FLAT
 
 
+def _incoming_bar_rate(mix: CapturedMix) -> float:
+    """Incoming grid bars per plan clock bar before authored tempo moves (:func:`apps.autodj.plan._base_rate` without live)."""
+    if mix.tempo_mode == "sync_to_out":
+        return pair_beat_sync_fold(mix.out_bpm, mix.in_bpm)
+    if mix.tempo_mode == "none" and mix.out_bpm and mix.in_bpm and mix.out_bpm > 0 and mix.in_bpm > 0:
+        return float(mix.in_bpm) / float(mix.out_bpm)
+    return 1.0
+
+
+def _incoming_eq_preset_allowed(value: float) -> bool:
+    """EQ held at flat is not seeded: replay must not overwrite a retained kill on the live channel."""
+    return abs(value - FLAT) > KNOB_TOLERANCE
+
+
+def _lane_starts_off_neutral(samples: tuple[Sample, ...], control: str) -> bool:
+    start = _snap_value(samples[0].value)
+    return abs(start - _neutral(control)) > KNOB_TOLERANCE
+
+
+def _maybe_incoming_preset(lane: Lane, value: float) -> dict[str, Any] | None:
+    _, control = lane
+    if control in ("eq_low", "eq_mid", "eq_high") and not _incoming_eq_preset_allowed(value):
+        return None
+    return _preset(lane, value)
+
+
 def _preset(lane: Lane, value: float) -> dict[str, Any]:
     """A value in place when the launch is dispatched: compile hoists an incoming set into prepare."""
     deck, control = lane
@@ -159,10 +189,13 @@ def _lane_events(
         return [], _preset(lane, value)
     if not _moved(samples):
         value = _snap_value(samples[0].value)
-        return [], _preset(lane, value) if incoming else None
+        preset = _maybe_incoming_preset(lane, value) if incoming or deck is None else None
+        return [], preset
     points = _breakpoints(samples)
     seeded = incoming or deck is None
-    return _segment_events(lane, points), _preset(lane, points[0].value) if seeded else None
+    start = points[0].value
+    preset = _maybe_incoming_preset(lane, start) if seeded else None
+    return _segment_events(lane, points), preset
 
 
 def _shifted(events: list[dict[str, Any]], lead: float) -> list[dict[str, Any]]:
@@ -170,6 +203,7 @@ def _shifted(events: list[dict[str, Any]], lead: float) -> list[dict[str, Any]]:
 
 
 def _document(mix: CapturedMix, events: list[dict[str, Any]], *, bars: int, lead: int, style: str) -> dict[str, Any]:
+    in_lead = round(lead * _incoming_bar_rate(mix))
     return {
         "out": {
             "deck": mix.out_deck,
@@ -179,7 +213,7 @@ def _document(mix: CapturedMix, events: list[dict[str, Any]], *, bars: int, lead
         "in": {
             "deck": mix.in_deck,
             "track": mix.in_track,
-            "window": {"start_bar": mix.in_start_bar + lead, "bars": bars},
+            "window": {"start_bar": mix.in_start_bar + in_lead, "bars": bars},
         },
         "anchor": "window",
         "style": style,
@@ -246,13 +280,21 @@ def simplify(mix: CapturedMix) -> TransitionPlan:
     presets: list[dict[str, Any]] = []
     for lane, samples in sorted(mix.lanes.items(), key=lambda item: (item[0][0] or 0, item[0][1])):
         kept = tuple(sample for sample in samples if sample.at_bar <= mix.end_bar)
-        if kept:
-            events, preset = _lane_events(lane, kept, mix.in_deck)
-            timed.extend(events)
-            presets.extend([] if preset is None else [preset])
+        if not kept:
+            continue
+        deck, control = lane
+        if deck == mix.out_deck and _moved(kept) and _lane_starts_off_neutral(kept, control):
+            raise SimplifyError(
+                f"outgoing {control} on deck {deck} started off neutral; encode its start in the plan or refuse the capture"
+            )
+        events, preset = _lane_events(lane, kept, mix.in_deck)
+        timed.extend(events)
+        presets.extend([] if preset is None else [preset])
     if not timed:
         raise SimplifyError("no control moved in the overlap")
     lead = math.floor(min(event["at_bar"] for event in timed))
+    if mix.tempo_mode == "none" and lead > 0:
+        raise SimplifyError("a tempo-none capture with quiet lead before the first move cannot be saved as a plan")
     bars = max(1, math.ceil(mix.end_bar - lead))
     launch = {"at_bar": 0, "deck": mix.in_deck, "do": "play"}
     events = [*presets, launch, *_shifted(timed, lead), *handover_events(bars, mix.out_deck, mix.in_deck)]

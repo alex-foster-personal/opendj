@@ -12,7 +12,7 @@ import type { StorybookConfig } from '@storybook/sveltekit';
  *    runs every story in real Chromium via addon-vitest.
  *
  * Fixtures come from props first, then recorded daemon responses replayed by
- * MSW (src/sandbox/recorded.ts). See (private path).
+ * MSW (src/sandbox/recorded.ts). See private-path-redacted.
  */
 const config: StorybookConfig = {
 	stories: ['../src/**/*.mdx', '../src/**/*.stories.@(js|ts)'],

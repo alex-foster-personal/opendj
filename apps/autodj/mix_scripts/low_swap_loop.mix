@@ -1,0 +1,52 @@
+# A 24-bar demo loop: deck 1 hands over to deck 2 and back, with a low swap,
+# filter sweeps, a color FX moment and EQ flourishes each way, then repeats.
+#
+# Setup: load <TRACK_A> on deck 1 and <TRACK_B> on deck 2 (steady four to the
+# floor, close in tempo), Beat Sync deck 2 to deck 1, set an 8-bar loop on both,
+# play both on a downbeat, then:  opendj mix-script run low_swap_loop.mix
+# Stop with:  opendj mix-script stop
+
+script low_swap_loop
+clock D1
+
+@0 repeat forever every 24
+  # deck 1 is out front, deck 2 waits with its bass killed
+  @0       D1 fader full
+  @0       D1 eq_low flat
+  @0       D2 fader 0
+  @0       D2 eq_low kill
+  @0       mix flat
+  @0       D1 color_fx off              # both color knobs on FILTER at dry, whatever came before
+  @0       D2 color_fx off
+
+  # deck 2 comes in on its highs, then the low swap
+  @0..4    D2 fader -> full
+  @2..4    D2 eq_high -> 0.8
+  @4       D1 eq_low kill
+  @4       D2 eq_low flat
+  @4..6    D2 eq_high -> flat
+  @4..8    D1 filter -> 0.85          # high-pass sweep out of deck 1
+  @8..10   D1 fader -> 0
+  @10      D1 filter flat
+
+  # deck 2 alone: an echo throw and a mid scoop
+  @10      D2 color_fx echo
+  @10..12  D2 color -> 0.8
+  @12      D2 color_fx off              # FILTER at dry: the color knob and filter are one knob
+  @12..13  D2 eq_mid -> 0.2
+  @13..14  D2 eq_mid -> flat
+
+  # and back: deck 1 returns, low swap the other way
+  @14..16  D1 fader -> full
+  @16      D2 eq_low kill
+  @16      D1 eq_low flat
+  @16..20  D2 filter -> 0.15          # low-pass sweep out of deck 2
+  @18      D1 color_fx space
+  @18..20  D1 color -> 0.75
+  @20..22  D1 color -> off
+  @20..22  D2 fader -> 0
+  @22      D1 color_fx off              # back to FILTER for the next sweep
+  @22      D2 filter flat
+  @22..23  D1 eq_high -> 0.85
+  @23..24  D1 eq_high -> flat
+end

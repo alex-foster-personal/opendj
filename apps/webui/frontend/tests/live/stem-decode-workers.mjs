@@ -71,7 +71,7 @@ const REPO = path.resolve(FRONTEND, '../../..');
  * overridable and the failure names the override instead of a bare ENOENT.
  */
 const FIXTURE_DIR =
-	process.env.Q18_FLAC_DIR ?? path.join(REPO, '(private path)');
+	process.env.Q18_FLAC_DIR ?? path.join(REPO, 'private-path-redacted');
 const PORT = 8719;
 /**
  * Where this run records what it decoded, and what it verifies against.
@@ -92,13 +92,13 @@ function parseArgs() {
 	let ledgerPath = null;
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === '--ledger') {
-			ledgerPath = args[i + 1] ?? path.join(REPO, '(private path)');
+			ledgerPath = args[i + 1] ?? path.join(REPO, 'private-path-redacted');
 		}
 	}
 	return {
 		recordMode: args.includes('--record') || process.env.Q18_RECORD_FIXTURES === '1',
 		appendLedger: ledgerPath !== null || process.env.Q18_APPEND_LEDGER === '1',
-		ledgerPath: ledgerPath ?? path.join(REPO, '(private path)')
+		ledgerPath: ledgerPath ?? path.join(REPO, 'private-path-redacted')
 	};
 }
 

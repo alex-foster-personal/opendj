@@ -9,6 +9,8 @@ export const COL_DEFAULTS = {
 	cloud: 28,
 	order: 24,
 	preview: 177,
+	structure: 120,
+	bars_to_first_drop: 56,
 	art: 54,
 	title: 220,
 	artist: 140,
@@ -29,6 +31,8 @@ export const COL_DEFAULTS = {
 	genre: 90,
 	stems: 148,
 	tags: 140,
+	// Icon plus a playlist name like "Viva - The cut" and a "+2".
+	source: 140,
 	filename: 140,
 	location: 180,
 	// "2026-11-13" at the table's 10px tabular size, plus cell padding.

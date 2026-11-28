@@ -9,7 +9,7 @@
     "what it drops is listed under `budget` in e2e-selection.json so an escape can be attributed.",
     "JSON, not YAML, because the scope job runs on the runner's bare python3 (no PyYAML);",
     "the shape mirrors ci/test-budget.yml (round 0). Decision record:",
-    "(private path)."
+    "private-path-redacted."
   ],
   "runner_minutes": {
     "pr_head": 4,
@@ -44,7 +44,8 @@
   },
   "strong": [
     "always run (ci/e2e-always-run.txt)",
-    "changed spec"
+    "changed spec",
+    "unmeasured:"
   ],
   "rank": [
     "overlap: the number of changed files the spec or gate executed, descending",

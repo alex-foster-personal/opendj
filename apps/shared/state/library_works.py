@@ -18,6 +18,8 @@ from collections.abc import Container
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from apps.shared.state.user_values import effective_identity_sql
+
 from .library_org import list_rows
 from .library_org_works import CLASSICAL_FIELD
 
@@ -123,7 +125,8 @@ _CORPUS_SIGNATURE = (
     "        WHERE field_name = ?), "
     "(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM work), "
     "(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM work_member), "
-    "(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM work_dismissal)"
+    "(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM work_dismissal), "
+    "(SELECT hex(token) FROM sync_write_tokens WHERE table_name = 'track_user_value')"
 )
 #: One corpus per database file: every suggestion read would otherwise walk the
 #: whole library (E33).
@@ -172,7 +175,8 @@ def _read_corpus(conn: sqlite3.Connection) -> _Corpus:
     }
     corpus = _Corpus({}, {}, {}, works, grouped, dismissed)
     for stable_id, title, artists_json in conn.execute(
-        "SELECT stable_id, title, artists_json FROM tracks WHERE deleted_at IS NULL"
+        f"SELECT stable_id, {effective_identity_sql('title')}, {effective_identity_sql('artist')} "
+        "FROM tracks WHERE deleted_at IS NULL"
     ).fetchall():
         work = works.get(primary.get(stable_id, ""))
         _index_track(corpus, stable_id, title, artists_json, classical.get(stable_id, {}), work)
@@ -399,7 +403,8 @@ def stack(
         places = _places(conn, playlist_id)
         for member in _stack_order(work["id"], conn):
             track = conn.execute(
-                "SELECT title, artists_json FROM tracks WHERE stable_id = ?",
+                f"SELECT {effective_identity_sql('title')}, {effective_identity_sql('artist')} "
+                "FROM tracks WHERE stable_id = ?",
                 (member["member_id"],),
             ).fetchone()
             rows.append({

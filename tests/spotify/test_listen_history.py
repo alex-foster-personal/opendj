@@ -12,8 +12,8 @@ import pytest
 
 from apps.spotify.listen_history import build_recent_plays, parse_recent_items
 from apps.spotify.matcher_adapter import LocalTrack
+from apps.spotify.acquisition import SOURCE_KEYS as WRITER_KEYS, build_search_urls
 from apps.spotify.purchase_links import SUGGESTED_SOURCE_KEYS, suggested_sources
-from apps.spotify.acquisition import SOURCE_KEYS as WRITER_KEYS
 
 
 def _item(
@@ -51,6 +51,7 @@ def test_purchase_link_table_is_shared_with_the_persisted_queue() -> None:
     """
     assert SUGGESTED_SOURCE_KEYS == WRITER_KEYS
     links = suggested_sources("Aphex Twin", "Xtal")
+    assert build_search_urls("Aphex Twin", "Xtal") == links
     assert set(links) == set(SUGGESTED_SOURCE_KEYS)
     assert all(url.startswith("https://") for url in links.values())
     assert "Aphex+Twin+Xtal" in links["beatport"]

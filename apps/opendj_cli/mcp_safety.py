@@ -44,9 +44,11 @@ _DESTRUCTIVE_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("POST", re.compile(r"^/api/v1/tracks/[^/]+:delete$")),
 )
 
+_NICHE_FORUM_DIRECT_POST = re.compile(r"^/api/v1/copilot/niche-forum-post$")
+
 #: Bus commands whose page handler calls a DELETE /api/v1/* route, so an agent
 #: order meets the same switch the route itself does.
-_DESTRUCTIVE_COMMAND_TYPES: frozenset[str] = frozenset({"sampler_delete"})
+_DESTRUCTIVE_COMMAND_TYPES: frozenset[str] = frozenset({"sampler_delete", "sampler_set_delete"})
 
 _WRITEBACK_HTTP_MARKERS: tuple[str, ...] = tuple(
     marker
@@ -208,8 +210,11 @@ def _is_sets_path(path: str) -> bool:
     return path == "/api/sets" or path.startswith("/api/sets/")
 
 
+_RECORDER_AUTO_START_PATH = "/api/sets/recorder/auto-start"
+
+
 def _is_recorder_lifecycle_path(path: str) -> bool:
-    return path == "/api/sets/recorder/start" or re.fullmatch(
+    return path in ("/api/sets/recorder/start", "/api/sets/recorder/continue") or re.fullmatch(
         r"/api/sets/recorder/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:_\d+)?/(?:stop|recover)",
         path,
     ) is not None
@@ -233,6 +238,11 @@ def validate_api_path(path: str, *, method: str | None = None) -> str:
         and method.upper() == "POST"
         and _is_recorder_lifecycle_path(raw_route)
         and _is_recorder_lifecycle_path(canonical)
+    ) or (
+        # SETREC-15677: the first-play auto REC switch.
+        method is not None
+        and method.upper() == "PUT"
+        and raw_route == canonical == _RECORDER_AUTO_START_PATH
     )
     if not (v1_path or sets_read or recorder_write):
         raise SafetyRefusal(
@@ -268,6 +278,13 @@ def guard_update_apply(environ: Mapping[str, str] | None = None) -> None:
 def guard_library_request(method: str, path: str, environ: Mapping[str, str] | None = None) -> None:
     upper = method.upper()
     canonical = canonical_api_path(path)
+    if upper == "POST" and _NICHE_FORUM_DIRECT_POST.match(canonical):
+        raise SafetyRefusal(
+            "forum_post_blocked",
+            "a forum post must use POST /api/v1/copilot/niche-forum-post/preview then "
+            "/api/v1/copilot/niche-forum-post/send with the confirm token",
+            path=path,
+        )
     for marker in _WRITEBACK_HTTP_MARKERS:
         if marker in canonical or marker in path:
             raise SafetyRefusal(

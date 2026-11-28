@@ -72,13 +72,13 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-si
   <div id="banner" class="banner" hidden></div>
   <a id="download-again" hidden title="download the same ratings file again, by hand">No file in Downloads? Click to download the ratings file</a>
   <p class="help">
-    <kbd>1</kbd>-<kbd>4</kbd> play A-D &middot; <kbd>Space</kbd> stop &middot; <kbd>Shift</kbd>+<kbd>1</kbd>-<kbd>4</kbd> pick next best &middot;
+    <kbd>1</kbd>-<kbd>5</kbd> play A-E &middot; <kbd>Space</kbd> stop &middot; <kbd>Shift</kbd>+<kbd>1</kbd>-<kbd>5</kbd> pick next best &middot;
     <kbd>G</kbd>/<kbd>O</kbd>/<kbd>B</kbd> rate the variant last played &middot; <kbd>Backspace</kbd> clear ranking &middot; <kbd>Enter</kbd> next pair.
     Rank by which transition you would rather play. Ignore small level or EQ differences; those are fixed separately.
   </p>
 </main>
 <!-- The page is served no-store but scripts are cached: bump ?v= on every rater-core.js change. -->
-<script src="rater-core.js?v=4-autosave-off-warning"></script>
+<script src="rater-core.js?v=5-five-clip-letters"></script>
 <script>
 "use strict";
 const C = window.RaterCore;
@@ -346,7 +346,7 @@ function save() {
 
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const digit = /^Digit([1-4])$/.exec(e.code);
+  const digit = /^Digit([1-5])$/.exec(e.code);
   if (digit) {
     const letter = C.LETTERS[Number(digit[1]) - 1];
     if (!state.letters[currentPair().pair_id][letter]) return;

@@ -13,7 +13,7 @@ a state -- may this subject READ, and may it WRITE.
     read_only --resubscribed---------> active
     archived  --resubscribed---------> active
 
-WHY THESE FOUR ((private path)).  The one rule a lapse must obey
+WHY THESE FOUR (private-path-redacted).  The one rule a lapse must obey
 is NEVER DESTROY A USER'S DATA.  A first implementation without explicit
 states tends to refuse everything the moment a card fails, pull included, and
 that strands a user's library on a server they can no longer read from.

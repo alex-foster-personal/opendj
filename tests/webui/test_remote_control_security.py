@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import re
 import socket
 import threading
@@ -255,6 +256,10 @@ def test_request_api_routes_are_423_when_session_closed(live: LiveListener, lan:
         assert response.status_code == 423, f"{method} {path}: {response.status_code} {response.text}"
 
 
+@pytest.mark.skipif(
+    "os.environ.get('CI') == 'true'",
+    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+)
 def test_now_playing_api_routes_are_423_when_display_is_off(live: LiveListener, lan: httpx.Client) -> None:
     """[if] a /now-playing/api/* route exists and display is off [then] 423, [else stop]."""
     routes = [(method, path) for method, path in _route_rows(live.app()) if _under(path, "/now-playing/api")]

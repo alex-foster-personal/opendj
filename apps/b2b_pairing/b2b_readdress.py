@@ -1,6 +1,6 @@
 """B2BREADDR-01..06: a LAN pairing follows its partner to a new address, and only its partner.
 
-ADR-NEW ((private path)). A pairing is a shared token; the address
+ADR-NEW (private-path-redacted). A pairing is a shared token; the address
 in the record is only where the partner was last proven to be. DHCP can hand a laptop a new
 address mid-set, and the record then names a dead host. One ``PeerWatch`` per engine, beside the
 pairing service and the nearby service, keeps the record true without a person:

@@ -141,11 +141,36 @@ export interface CmdkGroup<Row> {
 	total: number;
 }
 
+/** Recent loads follow collection filters, in load order, including with no query. */
+export function recentGroup<Row extends SearchableRow>(
+	recentIds: readonly string[],
+	byId: ReadonlyMap<string, Row>,
+	tokens: readonly string[],
+	keep: (row: Row) => boolean
+): { rows: Row[]; hiddenStableIds: readonly string[] } {
+	const rows: Row[] = [];
+	const hidden = new Set<string>();
+	for (const id of recentIds) {
+		const row = byId.get(id);
+		if (row === undefined || !rowMatches(row, tokens)) continue;
+		if (keep(row)) rows.push(row);
+		else hidden.add(row.stable_id);
+	}
+	return { rows, hiddenStableIds: [...hidden] };
+}
+
+/** Count a hidden track once even when several result groups hide it. */
+export function hiddenFilterCount(...hiddenIdGroups: readonly (readonly string[])[]): number {
+	return new Set(hiddenIdGroups.flat()).size;
+}
+
 export interface CmdkGroups<P, C> {
 	playlist: CmdkGroup<P>;
 	collection: CmdkGroup<C>;
 	/** Rows that matched the text but a filter hid, across both groups. */
 	hiddenByFilters: number;
+	/** Stable identities underlying the count, for merging with recent loads. */
+	hiddenStableIds: readonly string[];
 }
 
 /**
@@ -174,36 +199,34 @@ export function searchGroups<P extends SearchableRow, C extends SearchableRow>(
 	const keepCollection = typeof keep === 'function' ? keep : keep.collection;
 	const tokens = queryTokens(query);
 	const shown = new Set<string>();
-	const hiddenInPlaylist = new Set<string>();
-	let hidden = 0;
+	const hidden = new Set<string>();
 	const playlist: CmdkGroup<P> = { rows: [], total: 0 };
 	for (const row of playlistRows) {
 		if (!rowMatches(row, tokens)) continue;
 		if (!keepPlaylist(row)) {
-			hidden += 1;
-			hiddenInPlaylist.add(row.stable_id);
+			if (!shown.has(row.stable_id)) hidden.add(row.stable_id);
 			continue;
 		}
 		shown.add(row.stable_id);
+		hidden.delete(row.stable_id);
 		playlist.total += 1;
 		if (playlist.rows.length < limit) playlist.rows.push(row);
 	}
 	const collection: CmdkGroup<C> = { rows: [], total: 0 };
 	// Nothing typed: the bar lists the open playlist as it stands, and the
 	// whole collection is not a useful list to scroll.
-	if (tokens.length === 0) return { playlist, collection, hiddenByFilters: hidden };
+	if (tokens.length === 0) return { playlist, collection, hiddenByFilters: hidden.size, hiddenStableIds: [...hidden] };
 	for (const row of collectionRows) {
 		if (shown.has(row.stable_id) || !rowMatches(row, tokens)) continue;
-		const hiddenAbove = hiddenInPlaylist.has(row.stable_id);
 		if (!keepCollection(row)) {
-			if (!hiddenAbove) hidden += 1;
+			hidden.add(row.stable_id);
 			continue;
 		}
-		if (hiddenAbove) hidden -= 1;
+		hidden.delete(row.stable_id);
 		collection.total += 1;
 		if (collection.rows.length < limit) collection.rows.push(row);
 	}
-	return { playlist, collection, hiddenByFilters: hidden };
+	return { playlist, collection, hiddenByFilters: hidden.size, hiddenStableIds: [...hidden] };
 }
 
 /** A library playlist the bar can open. */

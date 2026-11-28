@@ -21,7 +21,8 @@ export interface SettingGroup {
 }
 
 /** Safe catalog actions a row runs through the typed API client; none is ever a live write (#12988). */
-export type SettingActionId = 'ratings_sync_status' | 'ratings_sync_dry_run';
+export type SettingActionId =
+	'ratings_sync_status' | 'ratings_sync_dry_run' | 'assistant_status' | 'variant_picks_export';
 
 export type SettingControl =
 	| { kind: 'boolean' }
@@ -50,7 +51,13 @@ export type SettingControl =
 			unit: string;
 	  }
 	// One path per line; saved via overlay Apply (async existence check on server).
-	| { kind: 'path_lines'; notice: string };
+	| { kind: 'path_lines'; notice: string }
+	// The set recording's format; choices and sizes come from the recorder route.
+	| { kind: 'recording_quality' }
+	// Overlay URL plus now-playing / OBS fields (issue #15401).
+	| { kind: 'streaming' }
+	// R2 account, key id, secret (Keychain, never echoed) and bucket for cloud offload.
+	| { kind: 'cloud_offload_credentials' };
 
 /** Kinds of live preview a settings row can carry (rendered by SettingsOverlay). */
 export type SettingPreview = 'waveform' | 'sections';

@@ -163,8 +163,8 @@ test('BrowserPanel routes keystrokes through the filter debounce', () => {
 	);
 	assert.match(
 		src,
-		/_filterDebounceFor\(activePane\)\.cancel\(\);\s*\n\s*panes\[activePane\]\.setSearch\(next\);/,
-		'programmatic writes must cancel a pending burst or they get overwritten by it'
+		/captureSelectorRefreshSnapshot\(\);\s*\n\s*_filterDebounceFor\(activePane\)\.cancel\(\);\s*\n\s*panes\[activePane\]\.setSearch\(next\);/,
+		'programmatic writes snapshot selector focus, then cancel the burst before setSearch'
 	);
 	assert.match(
 		src,
@@ -408,7 +408,7 @@ test('PlaylistTree renders the reserved Missing Tracks folder outside the playli
 		source('src/lib/components/rb/browser/PlaylistTreeView.svelte');
 	assert.match(tree, /MissingTracksFolder/);
 	assert.match(tree, /data-testid="playlist-missing-tracks"/);
-	const eachBlock = tree.match(/\{#each nodes as node \(node\.playlist_id\)\}[\s\S]*?\{\/each\}/)?.[0];
+	const eachBlock = tree.match(/\{#each treeRows as row \(row\.key\)\}[\s\S]*?\{\/each\}/)?.[0];
 	assert.ok(eachBlock, 'playlist {#each} loop must still exist');
 	assert.doesNotMatch(eachBlock, /playlist-missing-tracks/);
 });

@@ -197,8 +197,34 @@
 	let treeQuery = $state('');
 	// The search filters the tree view only; column view keeps its own drill-down (Codex P2, PR #8869).
 	const treeSearch = $derived(yourLibrary && playlistTreeView === 'tree');
+	// Playlist ids present when the search began. A playlist created during the
+	// search is not among them and stays visible, so its inline rename appears
+	// (#15559, PR #8869 review r4479698312). Forgotten when the query clears.
+	let idsBeforeSearch = $state<ReadonlySet<string> | null>(null);
+	function collectPlaylistIds(
+		nodes: readonly PlaylistNode[],
+		into = new Set<string>()
+	): Set<string> {
+		for (const node of nodes) {
+			into.add(node.playlist_id);
+			collectPlaylistIds(node.children, into);
+		}
+		return into;
+	}
+	function onTreeQueryInput(event: Event): void {
+		const query = (event.currentTarget as HTMLInputElement).value;
+		if (query.trim() === '') idsBeforeSearch = null;
+		else if (idsBeforeSearch === null)
+			idsBeforeSearch = collectPlaylistIds(playlistTreeProps.nodes);
+	}
 	const shownNodes = $derived(
-		treeSearch ? filterTreeByName(playlistTreeProps.nodes, treeQuery) : playlistTreeProps.nodes
+		treeSearch
+			? filterTreeByName(
+					playlistTreeProps.nodes,
+					treeQuery,
+					(node) => idsBeforeSearch !== null && !idsBeforeSearch.has(node.playlist_id)
+				)
+			: playlistTreeProps.nodes
 	);
 	const usbStickCount = $derived(presentNonForgotten().length);
 	const usbDetectPulse = $derived(usbDetectPulseActive());
@@ -306,6 +332,7 @@
 			aria-label="Search playlists by name"
 			data-testid="your-library-search"
 			bind:value={treeQuery}
+			oninput={onTreeQueryInput}
 		/>
 	{/if}
 	{#if activeTab === 'playlists'}

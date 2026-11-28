@@ -18,6 +18,8 @@
 		ontaglist = () => {},
 		explorerOpen = false,
 		onexplorer = () => {},
+		soundcloudOpen = false,
+		onsoundcloud = () => {},
 		recordable = true
 	}: {
 		source: 'collection' | 'spotify';
@@ -33,6 +35,9 @@
 		/** Issue #9747: the Explorer rail entry (lit state, open). */
 		explorerOpen?: boolean;
 		onexplorer?: () => void;
+		/** SC-16800: the SoundCloud rail entry (lit state, open). */
+		soundcloudOpen?: boolean;
+		onsoundcloud?: () => void;
 		recordable?: boolean;
 	} = $props();
 
@@ -67,6 +72,8 @@
 	{ontaglist}
 	{explorerOpen}
 	{onexplorer}
+	{soundcloudOpen}
+	{onsoundcloud}
 />
 
 {#if chrome.RecordInputPicker !== null}

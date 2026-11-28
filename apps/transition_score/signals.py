@@ -19,6 +19,7 @@ LOW_BAND_HZ = (40.0, 150.0)
 ENGINE_LOW_SHELF_HZ = 250.0
 ENGINE_HIGH_SHELF_HZ = 5000.0
 ENGINE_BANDS: tuple[str, ...] = ("low", "mid", "high")
+MID_HIGH_BANDS: tuple[str, ...] = ("mid", "high")
 #: Envelope hop: 64 samples is 1.33 ms at 48 kHz (spec 10: hop 64).
 ENVELOPE_HOP = 64
 #: Smoothing of the rectified low band before differencing, in seconds.
@@ -58,6 +59,11 @@ def band_signal(audio: np.ndarray, sr: int, band_hz: tuple[float, float]) -> np.
     """The mono signal in ``band_hz``: a zero-phase 4th-order Butterworth band pass."""
     sos = signal.butter(4, band_hz, btype="bandpass", fs=sr, output="sos")
     return signal.sosfiltfilt(sos, mono(audio).astype(np.float64))
+
+
+def mid_high_waveform(bands: dict[str, np.ndarray]) -> np.ndarray:
+    """Mid plus high as one path for loudness (orthogonal bands, amplitudes sum)."""
+    return bands["mid"] + bands["high"]
 
 
 def three_band(audio: np.ndarray, sr: int) -> dict[str, np.ndarray]:

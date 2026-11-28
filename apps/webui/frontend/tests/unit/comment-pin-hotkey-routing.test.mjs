@@ -72,19 +72,18 @@ test('FB-19: Cmd+Shift+M arms even in textarea', () => {
 	);
 });
 
-// pin 28a5effd: "more places in UI that m doesn't work that ARE NOT text
-// entry". Two were left: a focused <select>, and anything at all while the
-// Settings overlay was open (the router took a `settingsOpen` veto).
+// pin 28a5effd: a Settings-overlay veto left a dead area for the comment
+// hotkey. A focused select deliberately remains outside that policy: its
+// native type-ahead owns plain letters.
 //
-// - if a focused <select> swallows m then the dropdowns in Settings and the
-//   mixer are dead spots for the comment hotkey -> broken
 // - if the Settings overlay vetoes m then no pin can be placed on Settings,
 //   which is exactly where most of the dropdowns live -> broken
+// - if a focused <select> does not own m then its native type-ahead is broken
 // - if m arms while typing in a text input, textarea or contenteditable then
 //   the letter is stolen from the text -> broken (the overshoot)
-test('pin 28a5effd: plain m arms on a focused select', () => {
-	assert.equal(routing.resolveCommentPinHotkey(key({ target: target('SELECT') })), 'arm');
-	assert.equal(routing.resolveCommentPinHotkey(key({ key: 'M', target: target('SELECT') })), 'arm');
+test('focused select keeps native type-ahead from the comment-pin listener', () => {
+	assert.equal(routing.resolveCommentPinHotkey(key({ target: target('SELECT') })), null);
+	assert.equal(routing.resolveCommentPinHotkey(key({ key: 'M', target: target('SELECT') })), null);
 });
 
 test('pin 28a5effd: the router takes no Settings veto', () => {
@@ -120,13 +119,16 @@ test('pin 28a5effd: the installer does not consult the Settings overlay', async 
 	assert.doesNotMatch(src, /isSettingsOpen/);
 });
 
-test('plain m does not arm inside the compatible dropdown, which owns T / M (PR #6574)', () => {
-	const inDropdown = target('BUTTON');
-	inDropdown.closest = (selector) => (selector === '[data-owns-letter-keys]' ? {} : null);
-	assert.equal(routing.resolveCommentPinHotkey(key({ target: inDropdown })), null);
-	// The explicit Cmd+Shift+M backup still arms there.
-	assert.equal(routing.resolveCommentPinHotkey(key({ target: inDropdown, metaKey: true, shiftKey: true })), 'arm');
-	// Control: a button outside any owner still arms.
+test('issue #11518: trigger and panel descendants own plain M but allow backup chords', () => {
+	for (const focus of [target('INPUT', { type: 'checkbox' }), target('BUTTON'), target('SPAN')]) {
+		focus.closest = (selector) => (selector === '[data-owns-letter-keys]' ? {} : null);
+		for (const letter of ['m', 'M']) {
+			assert.equal(routing.resolveCommentPinHotkey(key({ key: letter, target: focus })), null);
+		}
+		for (const modifier of ['metaKey', 'ctrlKey']) {
+			assert.equal(routing.resolveCommentPinHotkey(key({ target: focus, [modifier]: true, shiftKey: true })), 'arm');
+		}
+	}
 	const outside = target('BUTTON');
 	outside.closest = () => null;
 	assert.equal(routing.resolveCommentPinHotkey(key({ target: outside })), 'arm');

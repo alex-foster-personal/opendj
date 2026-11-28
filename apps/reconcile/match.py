@@ -28,7 +28,7 @@ that cannot mutate anything would be a lie about this module's blast radius.
 Buckets
 -------
 Every row lands in exactly one bucket (checked by the sum invariant in
-``tests/reconcile/test_link_repair.py``), evaluated in this order:
+``private-path-redacted``), evaluated in this order:
 
 1. ``present``              recorded path resolves on disk right now.
 2. ``streaming``            recorded "path" is a service URI (``spotify:``,
@@ -50,9 +50,10 @@ Every row lands in exactly one bucket (checked by the sum invariant in
 7. ``absent-no-audio``      no candidate anywhere under the indexed roots.
 
 ``streaming`` is a SEVENTH bucket added beyond the six originally specified.
-Service URIs identify non-local tracks (modeled as ``is_streaming`` in
-:mod:`apps.shared.rekordbox_db`); filing them under ``malformed-path`` would
-misclassify a valid non-local source.
+Reason: 387 rows in the real state.db hold ``spotify:``/``soundcloud:``/
+``tidal:`` URIs. Those are legitimately non-local tracks (the repo already
+models this as ``is_streaming`` in :mod:`apps.shared.rekordbox_db`); filing
+them under ``malformed-path`` would assert something false about the data.
 
 Requirements (mini-PRD)
 -----------------------
@@ -78,35 +79,29 @@ Requirements (mini-PRD)
    - [if] bucket counts do not sum to ``select count(*) from tracks`` [then]
      the classifier raises rather than reporting a plausible-looking lie.
 4. Unmounted volumes are never treated as dead.  OK
-   - [if] a row points at ``/Volumes/<name>/...`` and that volume is unmounted
+   - [if] a row points at ``/Volumes/SLATER/...`` and SLATER is unmounted
      [then] bucket is ``awaiting-volume`` and candidates are not computed.
 
-Regression contract: ``tests/reconcile/test_link_repair.py``.
+Status: OK ran-script works-as-expected, regression tests in
+``private-path-redacted``.
 """
+
 from __future__ import annotations
 
-import argparse
-import csv
-import difflib
 import json
 import os
 import re
 import sqlite3
-import time
-from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from rich.console import Console
-from rich.table import Table
 
 from apps.reconcile.index_disk import (
     CACHE_PATH,
     DEFAULT_ROOTS,
-    DiskAudio,
     DiskIndex,
-    basename_key,
     build_index,
     normalise_isrc,
     normalise_text,
@@ -116,6 +111,12 @@ from apps.shared.sandbox import refuse_if_sandboxed
 from apps.shared.state import db as state_db_mod
 
 console = Console(width=120)
+
+
+def state_db_path(data_dir: Path) -> Path:
+    """``<data-dir>/state/state.db``, the canonical state-layer database path."""
+    return data_dir / "state" / "state.db"
+
 
 # ----- tiers -------------------------------------------------------------
 
@@ -162,8 +163,8 @@ TITLE_SIMILARITY_MIN: float = 0.90  # tier e, title component
 ARTIST_SIMILARITY_MIN: float = 0.85  # tier e, artist component
 TITLE_ONLY_SIMILARITY_MIN: float = 0.85  # tier f, title vs tag-or-filename
 
-# Blocking limits keep fuzzy-tier candidate work bounded.
-# A token appearing in more than MAX_TOKEN_POSTINGS files carries
+# Blocking limits so the fuzzy tiers stay tractable over ~7k files x ~6.5k
+# broken rows. A token appearing in more than MAX_TOKEN_POSTINGS files carries
 # no discriminating power (think "remix", "mix").
 MAX_TOKEN_POSTINGS: int = 300
 MAX_FUZZY_CANDIDATES: int = 800
@@ -311,7 +312,7 @@ def load_track_rows(state_db: Path, *, rb_db: Path | None = None) -> list[TrackR
     """Read every ``tracks`` row read-only, enriched with rekordbox FileSize.
 
     ``rb_db`` is the decrypted rekordbox working copy
-    (``data/master.plain.db``); it is the only place a per-track expected file
+    (``private-path-redacted``); it is the only place a per-track expected file
     size exists, since ``tracks`` has no size column. When it is absent the
     ``basename-size`` tier simply cannot fire -- that is reported loudly by
     the CLI rather than silently defaulted.
@@ -319,8 +320,7 @@ def load_track_rows(state_db: Path, *, rb_db: Path | None = None) -> list[TrackR
     conn = state_db_mod.open_ro(state_db)
     try:
         cur = conn.execute(
-            "SELECT stable_id, title, artists_json, isrc, duration_ms, file_path "
-            "FROM tracks WHERE deleted_at IS NULL"
+            "SELECT stable_id, title, artists_json, isrc, duration_ms, file_path FROM tracks WHERE deleted_at IS NULL"
         )
         rows = [
             TrackRow(
@@ -334,10 +334,7 @@ def load_track_rows(state_db: Path, *, rb_db: Path | None = None) -> list[TrackR
             for r in cur.fetchall()
         ]
         vendor_ids = dict(
-            conn.execute(
-                "SELECT stable_id, vendor_id FROM track_vendor_ids "
-                "WHERE vendor = 'rekordbox'"
-            ).fetchall()
+            conn.execute("SELECT stable_id, vendor_id FROM track_vendor_ids WHERE vendor = 'rekordbox'").fetchall()
         )
     finally:
         conn.close()
@@ -355,9 +352,7 @@ def _rekordbox_file_sizes(rb_db: Path) -> dict[str, int]:
     """``{djmdContent.ID: FileSize}`` from the decrypted rekordbox copy."""
     conn = sqlite3.connect(f"file:{rb_db}?mode=ro", uri=True)
     try:
-        cur = conn.execute(
-            "SELECT ID, FileSize FROM djmdContent WHERE FileSize IS NOT NULL"
-        )
+        cur = conn.execute("SELECT ID, FileSize FROM djmdContent WHERE FileSize IS NOT NULL")
         return {str(cid): int(size) for cid, size in cur.fetchall() if size}
     finally:
         conn.close()
@@ -380,187 +375,17 @@ class Candidate:
         return self.confidence >= AUTO_APPLY_THRESHOLD
 
 
-def _ratio(a: str, b: str, floor: float) -> float:
-    """SequenceMatcher ratio, short-circuited by the cheap upper bounds."""
-    if not a or not b:
-        return 0.0
-    matcher = difflib.SequenceMatcher(None, a, b)
-    if matcher.real_quick_ratio() < floor or matcher.quick_ratio() < floor:
-        return 0.0
-    return matcher.ratio()
+from apps.reconcile.match_tiers import TIER_FNS  # noqa: E402
 
 
-def _basename_matches(row: TrackRow, index: DiskIndex) -> list[DiskAudio]:
-    if not row.basename:
-        return []
-    return index.by_basename.get(basename_key(row.basename), [])
-
-
-def _tier_basename_exact_unique(row: TrackRow, index: DiskIndex) -> list[Candidate]:
-    hits = _basename_matches(row, index)
-    if len(hits) != 1:
-        return []
-    return [
-        Candidate(
-            path=hits[0].path,
-            tier="basename-exact-unique",
-            confidence=CONF_BASENAME_UNIQUE,
-            reason=f"only file named '{row.basename}' under the indexed roots",
-        )
-    ]
-
-
-def _tier_basename_duration(row: TrackRow, index: DiskIndex) -> list[Candidate]:
-    hits = _basename_matches(row, index)
-    if len(hits) < 2 or row.duration_s is None:
-        return []
-    out: list[Candidate] = []
-    for hit in hits:
-        if hit.duration_s is None:
-            continue
-        delta = abs(hit.duration_s - row.duration_s)
-        if delta <= DURATION_TOLERANCE_S:
-            out.append(
-                Candidate(
-                    path=hit.path,
-                    tier="basename-duration",
-                    confidence=CONF_BASENAME_DURATION,
-                    reason=(
-                        f"basename '{row.basename}' shared by {len(hits)} files; "
-                        f"duration {hit.duration_s:.1f}s is within "
-                        f"{delta:.1f}s of the recorded {row.duration_s:.1f}s"
-                    ),
-                )
-            )
-    return out
-
-
-def _tier_basename_size(row: TrackRow, index: DiskIndex) -> list[Candidate]:
-    hits = _basename_matches(row, index)
-    if len(hits) < 2 or not row.expected_size_bytes:
-        return []
-    return [
-        Candidate(
-            path=hit.path,
-            tier="basename-size",
-            confidence=CONF_BASENAME_SIZE,
-            reason=(
-                f"basename '{row.basename}' shared by {len(hits)} files; "
-                f"size {hit.size_bytes} bytes matches the recorded size exactly"
-            ),
-        )
-        for hit in hits
-        if hit.size_bytes == row.expected_size_bytes
-    ]
-
-
-def _tier_isrc(row: TrackRow, index: DiskIndex) -> list[Candidate]:
-    if not row.isrc:
-        return []
-    return [
-        Candidate(
-            path=hit.path,
-            tier="isrc",
-            confidence=CONF_ISRC,
-            reason=f"ISRC tag {row.isrc} matches the recorded ISRC",
-        )
-        for hit in index.by_isrc.get(row.isrc, [])
-    ]
-
-
-def _fuzzy_pool(row: TrackRow, index: DiskIndex) -> list[DiskAudio]:
-    """Blocked candidate pool for the fuzzy tiers, via the token index."""
-    text = f"{row.title_key} {row.artist_key} {row.stem_key}"
-    tokens = {t for t in text.split() if len(t) >= 4}
-    pool: dict[str, DiskAudio] = {}
-    for token in tokens:
-        postings = index.by_token.get(token)
-        if not postings or len(postings) > MAX_TOKEN_POSTINGS:
-            continue
-        for entry in postings:
-            pool[entry.path] = entry
-            if len(pool) >= MAX_FUZZY_CANDIDATES:
-                return list(pool.values())
-    return list(pool.values())
-
-
-def _tier_title_artist_fuzzy(row: TrackRow, index: DiskIndex) -> list[Candidate]:
-    if not row.title_key or not row.artist_key:
-        return []
-    out: list[Candidate] = []
-    for entry in _fuzzy_pool(row, index):
-        if not entry.title_key or not entry.artist_key:
-            continue
-        t_sim = _ratio(row.title_key, entry.title_key, TITLE_SIMILARITY_MIN)
-        if t_sim < TITLE_SIMILARITY_MIN:
-            continue
-        a_sim = _ratio(row.artist_key, entry.artist_key, ARTIST_SIMILARITY_MIN)
-        if a_sim < ARTIST_SIMILARITY_MIN:
-            continue
-        combined = 0.6 * t_sim + 0.4 * a_sim
-        out.append(
-            Candidate(
-                path=entry.path,
-                tier="title-artist-fuzzy",
-                confidence=round(
-                    CONF_TITLE_ARTIST_BASE + CONF_TITLE_ARTIST_SPAN * combined, 3
-                ),
-                reason=(
-                    f"tagged title similarity {t_sim:.2f} and artist similarity "
-                    f"{a_sim:.2f} against '{entry.title}' by '{entry.artist}'"
-                ),
-            )
-        )
-    return out
-
-
-def _tier_duration_title_fuzzy(row: TrackRow, index: DiskIndex) -> list[Candidate]:
-    if row.duration_s is None or not row.title_key:
-        return []
-    centre = int(row.duration_s)
-    pool: dict[str, DiskAudio] = {}
-    for bucket in range(centre - int(DURATION_TOLERANCE_S), centre + int(DURATION_TOLERANCE_S) + 1):
-        for entry in index.by_duration_s.get(bucket, []):
-            pool[entry.path] = entry
-    out: list[Candidate] = []
-    for entry in pool.values():
-        if entry.duration_s is None:
-            continue
-        delta = abs(entry.duration_s - row.duration_s)
-        if delta > DURATION_TOLERANCE_S:
-            continue
-        # Tag title when present, else the filename stem -- the reason string
-        # says which, so a reviewer knows how strong the text evidence is.
-        via, text = ("tagged title", entry.title_key)
-        if not text:
-            via, text = ("filename", entry.stem_key)
-        sim = _ratio(row.title_key, text, TITLE_ONLY_SIMILARITY_MIN)
-        if sim < TITLE_ONLY_SIMILARITY_MIN:
-            continue
-        out.append(
-            Candidate(
-                path=entry.path,
-                tier="duration-title-fuzzy",
-                confidence=round(
-                    CONF_DURATION_TITLE_BASE + CONF_DURATION_TITLE_SPAN * sim, 3
-                ),
-                reason=(
-                    f"duration within {delta:.1f}s of the recorded "
-                    f"{row.duration_s:.1f}s and {via} similarity {sim:.2f}"
-                ),
-            )
-        )
-    return out
-
-
-_TIER_FNS: dict[Tier, Callable[[TrackRow, DiskIndex], list[Candidate]]] = {
-    "basename-exact-unique": _tier_basename_exact_unique,
-    "basename-duration": _tier_basename_duration,
-    "basename-size": _tier_basename_size,
-    "isrc": _tier_isrc,
-    "title-artist-fuzzy": _tier_title_artist_fuzzy,
-    "duration-title-fuzzy": _tier_duration_title_fuzzy,
-}
+def _dedupe_candidates_by_path(hits: list[Candidate]) -> list[Candidate]:
+    """Per-path dedupe, keeping the strongest confidence, stable sort."""
+    best: dict[str, Candidate] = {}
+    for cand in hits:
+        prior = best.get(cand.path)
+        if prior is None or cand.confidence > prior.confidence:
+            best[cand.path] = cand
+    return sorted(best.values(), key=lambda c: (-c.confidence, len(c.path), c.path))
 
 
 def find_candidates(row: TrackRow, index: DiskIndex) -> list[Candidate]:
@@ -571,498 +396,29 @@ def find_candidates(row: TrackRow, index: DiskIndex) -> list[Candidate]:
     signal that was available for this row.
     """
     for tier in TIER_ORDER:
-        hits = _TIER_FNS[tier](row, index)
+        hits = TIER_FNS[tier](row, index)
         if hits:
-            # Deduplicate by path (a tier can seed the same file twice via
-            # different postings), keeping the best confidence.
-            best: dict[str, Candidate] = {}
-            for cand in hits:
-                prior = best.get(cand.path)
-                if prior is None or cand.confidence > prior.confidence:
-                    best[cand.path] = cand
-            return sorted(
-                best.values(), key=lambda c: (-c.confidence, len(c.path), c.path)
-            )
+            return _dedupe_candidates_by_path(hits)
     return []
 
 
-# ----- classification ----------------------------------------------------
-
-
-@dataclass(slots=True)
-class RowResult:
-    """Classification outcome for exactly one ``tracks`` row."""
-
-    stable_id: str
-    file_path: str | None
-    bucket: Bucket
-    reason: str
-    tier: Tier | None = None
-    ambiguity: Ambiguity | None = None
-    candidates: list[Candidate] = field(default_factory=list)
-
-    @property
-    def best(self) -> Candidate | None:
-        return self.candidates[0] if self.candidates else None
-
-
-def _pre_match_bucket(
-    row: TrackRow, mounted: frozenset[str]
-) -> tuple[Bucket, str] | None:
-    """Bucket a row without consulting the disk index, or ``None`` to match.
-
-    Ordered exactly as documented in the module docstring.
-    """
-    path = row.file_path
-    if path and os.path.exists(path):
-        return ("present", "recorded path resolves on disk")
-    if path is None or not path.strip():
-        return ("malformed-path", "file_path is NULL or blank")
-    if not path.startswith("/"):
-        if _STREAMING_SCHEME.match(path):
-            scheme = path.split(":", 1)[0].lower()
-            return ("streaming", f"streaming URI ({scheme}:), no local file expected")
-        return ("malformed-path", "file_path is not absolute")
-    if _SYNTHETIC_CONTENTS.match(path):
-        return (
-            "malformed-path",
-            "synthetic /contents_<digits>/ prefix (USB export artefact)",
-        )
-    offline = unmounted_volume_of(path, mounted)
-    if offline is not None:
-        return (
-            "awaiting-volume",
-            f"volume '{offline}' is not mounted; presumed intact offline",
-        )
-    return None
-
-
-def classify_row(
-    row: TrackRow,
-    index: DiskIndex,
-    mounted: frozenset[str],
-    *,
-    linked_paths: frozenset[str] = frozenset(),
-) -> RowResult:
-    """Put ``row`` in exactly one bucket, with candidates where relevant.
-
-    ``linked_paths`` are files that already resolve for some OTHER track row.
-    A candidate pointing at one of those is kept in the report but barred from
-    auto-apply: repointing a second row at an already-linked file would quietly
-    create two rows sharing one file, which is corruption dressed as a repair.
-    """
-    pre = _pre_match_bucket(row, mounted)
-    if pre is not None and pre[0] != "malformed-path":
-        return RowResult(
-            stable_id=row.stable_id,
-            file_path=row.file_path,
-            bucket=pre[0],
-            reason=pre[1],
-        )
-
-    candidates = find_candidates(row, index) if row.basename else []
-
-    if pre is not None:
-        # Malformed rows still get candidates reported (their basename can be
-        # perfectly usable) but the bucket keeps them out of the auto plan.
-        return RowResult(
-            stable_id=row.stable_id,
-            file_path=row.file_path,
-            bucket="malformed-path",
-            reason=pre[1],
-            tier=candidates[0].tier if candidates else None,
-            candidates=candidates,
-        )
-
-    if not candidates:
-        return RowResult(
-            stable_id=row.stable_id,
-            file_path=row.file_path,
-            bucket="absent-no-audio",
-            reason="no candidate under the indexed roots",
-        )
-
-    above = [c for c in candidates if c.auto_applicable]
-    if len(above) == 1:
-        if above[0].path in linked_paths:
-            return RowResult(
-                stable_id=row.stable_id,
-                file_path=row.file_path,
-                bucket="relinkable-ambiguous",
-                reason=(
-                    "sole strong candidate is already the resolving path of "
-                    "another track row"
-                ),
-                tier=above[0].tier,
-                ambiguity="target-already-linked",
-                candidates=candidates,
-            )
-        return RowResult(
-            stable_id=row.stable_id,
-            file_path=row.file_path,
-            bucket="relinkable-auto",
-            reason=above[0].reason,
-            tier=above[0].tier,
-            candidates=candidates,
-        )
-    ambiguity: Ambiguity = (
-        "multiple-above-threshold" if len(above) > 1 else "below-auto-threshold"
-    )
-    return RowResult(
-        stable_id=row.stable_id,
-        file_path=row.file_path,
-        bucket="relinkable-ambiguous",
-        reason=(
-            f"{len(above)} candidates at/above {AUTO_APPLY_THRESHOLD}"
-            if above
-            else f"best candidate scores {candidates[0].confidence} "
-            f"(below {AUTO_APPLY_THRESHOLD})"
-        ),
-        tier=candidates[0].tier,
-        ambiguity=ambiguity,
-        candidates=candidates,
-    )
-
-
-def demote_contested_targets(results: list[RowResult]) -> int:
-    """Demote auto rows that fight over one file. Returns how many moved.
-
-    Per-row scoring cannot see reverse ambiguity: two different track rows can
-    each have exactly one strong candidate and it can be the SAME file.
-    Applying those would fan several rows onto one path, so all contenders go
-    to review.
-    """
-    claimants: dict[str, list[RowResult]] = {}
-    for res in results:
-        if res.bucket == "relinkable-auto" and res.best is not None:
-            claimants.setdefault(res.best.path, []).append(res)
-    moved = 0
-    for path, rows in claimants.items():
-        if len(rows) < 2:
-            continue
-        for res in rows:
-            res.bucket = "relinkable-ambiguous"
-            res.ambiguity = "target-contested"
-            res.reason = (
-                f"{len(rows)} track rows each score '{path}' as their sole "
-                f"strong candidate"
-            )
-            moved += 1
-    return moved
-
-
-def classify_rows(
-    rows: Sequence[TrackRow], index: DiskIndex, *, mounted: frozenset[str] | None = None
-) -> list[RowResult]:
-    """Classify every row. Asserts the bucket sum invariant before returning.
-
-    Three passes, because auto-apply safety is not a per-row property:
-    1. which recorded paths currently resolve (those files are taken),
-    2. per-row tiering/bucketing, barring candidates on taken files,
-    3. demote auto rows that contest the same target.
-    """
-    volumes = mounted_volume_names() if mounted is None else mounted
-    linked_paths = frozenset(
-        row.file_path
-        for row in rows
-        if row.file_path and os.path.exists(row.file_path)
-    )
-    results = [
-        classify_row(row, index, volumes, linked_paths=linked_paths) for row in rows
-    ]
-    demote_contested_targets(results)
-    counts = bucket_counts(results)
-    total = sum(counts.values())
-    if total != len(rows):
-        raise AssertionError(
-            f"bucket counts sum to {total} but {len(rows)} rows were classified"
-        )
-    return results
-
-
-def bucket_counts(results: Sequence[RowResult]) -> dict[str, int]:
-    """Counts for every bucket in :data:`ALL_BUCKETS` (zeros included)."""
-    counts = {b: 0 for b in ALL_BUCKETS}
-    for res in results:
-        if res.bucket not in counts:
-            raise AssertionError(f"unknown bucket {res.bucket!r}")
-        counts[res.bucket] += 1
-    return counts
-
-
-def tier_counts(results: Sequence[RowResult]) -> dict[str, int]:
-    counts: dict[str, int] = {t: 0 for t in TIER_ORDER}
-    for res in results:
-        if res.tier is not None:
-            counts[res.tier] += 1
-    return counts
-
-
-# ----- report artefacts --------------------------------------------------
-
-CLASSIFICATION_COLUMNS: tuple[str, ...] = (
-    "stable_id",
-    "bucket",
-    "ambiguity",
-    "tier",
-    "confidence",
-    "candidate_count",
-    "recorded_path",
-    "best_candidate_path",
-    "reason",
+from apps.reconcile.match_classify import (  # noqa: E402
+    RowResult,
+    bucket_counts,
+    classify_row,
+    classify_rows,
+    demote_contested_targets,
+    tier_counts,
 )
-
-REVIEW_COLUMNS: tuple[str, ...] = (
-    "stable_id",
-    "ambiguity",
-    "tier",
-    "confidence",
-    "rank",
-    "recorded_path",
-    "candidate_path",
-    "reason",
+from apps.reconcile.match_cli import main  # noqa: E402
+from apps.reconcile.match_report import (  # noqa: E402
+    CLASSIFICATION_COLUMNS,
+    REVIEW_COLUMNS,
+    build_plan,
+    write_classification_csv,
+    write_plan_json,
+    write_review_csv,
 )
-
-
-def write_classification_csv(results: Sequence[RowResult], out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(CLASSIFICATION_COLUMNS)
-        for res in results:
-            best = res.best
-            writer.writerow(
-                [
-                    res.stable_id,
-                    res.bucket,
-                    res.ambiguity or "",
-                    res.tier or "",
-                    "" if best is None else f"{best.confidence:.3f}",
-                    len(res.candidates),
-                    res.file_path or "",
-                    "" if best is None else best.path,
-                    res.reason,
-                ]
-            )
-
-
-def write_review_csv(results: Sequence[RowResult], out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(REVIEW_COLUMNS)
-        for res in results:
-            if res.bucket != "relinkable-ambiguous":
-                continue
-            for rank, cand in enumerate(res.candidates, start=1):
-                writer.writerow(
-                    [
-                        res.stable_id,
-                        res.ambiguity or "",
-                        cand.tier,
-                        f"{cand.confidence:.3f}",
-                        rank,
-                        res.file_path or "",
-                        cand.path,
-                        cand.reason,
-                    ]
-                )
-
-
-def build_plan(results: Sequence[RowResult]) -> dict[str, object]:
-    """Reversible auto-apply plan: every entry carries old AND new path."""
-    entries = []
-    for res in results:
-        if res.bucket != "relinkable-auto":
-            continue
-        best = res.best
-        if best is None:
-            raise AssertionError(
-                f"relinkable-auto row {res.stable_id} has no candidate"
-            )
-        entries.append(
-            {
-                "stable_id": res.stable_id,
-                "old_path": res.file_path,
-                "new_path": best.path,
-                "tier": best.tier,
-                "confidence": best.confidence,
-                "reason": best.reason,
-            }
-        )
-    return {
-        "version": 1,
-        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "auto_apply_threshold": AUTO_APPLY_THRESHOLD,
-        "field": "tracks.file_path",
-        "reversible": True,
-        "entries": entries,
-    }
-
-
-def write_plan_json(results: Sequence[RowResult], out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(build_plan(results), indent=1), encoding="utf-8")
-
-
-# ----- CLI ---------------------------------------------------------------
-
-
-def _print_report(
-    results: Sequence[RowResult], index: DiskIndex, elapsed_s: float
-) -> None:
-    counts = bucket_counts(results)
-    table = Table(
-        title=f"Link-repair classification ({len(results)} track rows)",
-        show_lines=False,
-    )
-    table.add_column("Bucket", style="bold")
-    table.add_column("Rows", justify="right")
-    table.add_column("Share", justify="right")
-    total = len(results) or 1
-    for bucket in ALL_BUCKETS:
-        table.add_row(bucket, str(counts[bucket]), f"{counts[bucket] / total:.1%}")
-    table.add_row("[bold]TOTAL[/bold]", f"[bold]{sum(counts.values())}[/bold]", "100.0%")
-    console.print(table)
-
-    tiers = tier_counts(results)
-    ttable = Table(title="Tier that fired (first-match-wins order)")
-    ttable.add_column("Tier", style="bold")
-    ttable.add_column("Rows", justify="right")
-    for tier in TIER_ORDER:
-        ttable.add_row(tier, str(tiers[tier]))
-    console.print(ttable)
-
-    amb = [r for r in results if r.bucket == "relinkable-ambiguous"]
-    atable = Table(title="Ambiguity reasons")
-    atable.add_column("Reason", style="bold")
-    atable.add_column("Rows", justify="right")
-    for kind in ALL_AMBIGUITIES:
-        atable.add_row(kind, str(sum(1 for r in amb if r.ambiguity == kind)))
-    console.print(atable)
-
-    used = {r.file_path for r in results if r.bucket == "present" and r.file_path}
-    orphans = sum(1 for e in index.entries if e.path not in used)
-    console.print(
-        f"[dim]Indexed disk files not referenced by any resolving row: "
-        f"{orphans} of {len(index.entries)} (the inverse problem).[/dim]"
-    )
-    console.print(f"[dim]Classified in {elapsed_s:.1f}s.[/dim]")
-
-
-def _explain(results: Sequence[RowResult], stable_id: str) -> int:
-    for res in results:
-        if res.stable_id == stable_id:
-            console.print(json.dumps(_result_as_dict(res), indent=1))
-            return 0
-    console.print(f"[red]no row with stable_id {stable_id}[/red]")
-    return 1
-
-
-def _result_as_dict(res: RowResult) -> dict[str, object]:
-    return {
-        "stable_id": res.stable_id,
-        "file_path": res.file_path,
-        "bucket": res.bucket,
-        "ambiguity": res.ambiguity,
-        "tier": res.tier,
-        "reason": res.reason,
-        "candidates": [asdict(c) for c in res.candidates],
-    }
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="python -m apps.reconcile.match",
-        description=(
-            "Score relink candidates and classify every state.db track row. "
-            "Read-only: writes report artefacts, never state.db, never audio."
-        ),
-    )
-    p.add_argument(
-        "--data-dir",
-        type=Path,
-        default=paths.DATA_DIR,
-        help="data dir holding state/state.db and master.plain.db",
-    )
-    p.add_argument(
-        "--roots",
-        nargs="+",
-        type=Path,
-        default=None,
-        help=f"disk roots to index (default: {' '.join(str(r) for r in DEFAULT_ROOTS)})",
-    )
-    p.add_argument(
-        "--cache",
-        type=Path,
-        default=None,
-        help="index cache json (default <data-dir>/state/disk-audio-index.json)",
-    )
-    p.add_argument("--rebuild-index", action="store_true", help="re-read every tag")
-    p.add_argument(
-        "--limit", type=int, default=None, help="classify only the first N rows"
-    )
-    p.add_argument(
-        "--out-dir", type=Path, default=None, help="report dir (default <data-dir>/reconcile)"
-    )
-    p.add_argument("--explain", default=None, help="dump one stable_id's candidates")
-    p.add_argument(
-        "--no-reports", action="store_true", help="print only, write no report files"
-    )
-    return p
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
-    state_db = args.data_dir / "state" / "state.db"
-    if not state_db.exists():
-        console.print(f"[red]state DB not found at {state_db}[/red]")
-        return 1
-    rb_db = args.data_dir / "master.plain.db"
-    if not rb_db.exists():
-        console.print(
-            f"[yellow]{rb_db} absent: no expected file sizes, so the "
-            f"'basename-size' tier cannot fire this run.[/yellow]"
-        )
-
-    console.print(f"[bold]Step 1:[/bold] reading rows from {state_db} (read-only)")
-    rows = load_track_rows(state_db, rb_db=rb_db)
-    console.print(f"  {len(rows)} track rows")
-    if args.limit is not None:
-        rows = rows[: args.limit]
-        console.print(f"  limited to {len(rows)} rows")
-
-    roots = args.roots if args.roots else list(DEFAULT_ROOTS)
-    cache = (
-        args.cache
-        if args.cache
-        else args.data_dir / "state" / CACHE_PATH.name
-    )
-    console.print(f"[bold]Step 2:[/bold] indexing {', '.join(str(r) for r in roots)}")
-    index, stats = build_index(roots, cache_path=cache, rebuild=args.rebuild_index)
-    console.print(
-        f"  {stats.walked} audio files ({index.unique_basenames()} distinct basenames), "
-        f"{stats.tag_reads} tag reads, {stats.reused} cache hits"
-    )
-
-    console.print("[bold]Step 3:[/bold] classifying")
-    started = time.monotonic()
-    results = classify_rows(rows, index)
-    elapsed = time.monotonic() - started
-
-    if args.explain:
-        return _explain(results, args.explain)
-
-    if not args.no_reports:
-        out_dir = args.out_dir if args.out_dir else args.data_dir / "reconcile"
-        write_classification_csv(results, out_dir / "link-repair-classification.csv")
-        write_review_csv(results, out_dir / "link-repair-review.csv")
-        write_plan_json(results, out_dir / "link-repair-plan.json")
-        console.print(f"[bold]Step 4:[/bold] reports written to {out_dir}")
-
-    _print_report(results, index, elapsed)
-    return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

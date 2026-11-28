@@ -214,7 +214,6 @@ export function layoutScreenDef(catalog: readonly SettingDef[]): CustomiseScreen
 
 export const LAYOUT_SCREEN: CustomiseScreenDef = layoutScreenDef(SETTINGS_CATALOG);
 
-
 /** The side-mixer placement key (#9434, epic #9371); listed only once the catalog has it. */
 export const MIXER_PLACEMENT_SETTING_ID = 'mixer_placement';
 
@@ -283,12 +282,19 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 	{ id: 'confirm.delete_playlist', reason: 'Confirmation behaviour, not display.' },
 	{ id: 'confirm.playlist_drop_mode', reason: 'Remembered prompt policy, not display.' },
 	{ id: 'auto_sync', reason: 'Per-target writeback destinations (multi_bool).' },
+	{ id: 'fader_start', reason: 'Per-channel mixer behaviour (multi_bool), not display.' },
+	{ id: 'channel_fader_curve', reason: 'Mixer audio law (#9773), not display.' },
+	{ id: 'assistant.oj', reason: 'Read-only assistant status action (#16209).' },
 	{ id: 'sync.run_ratings_writeback', reason: 'Ratings sync dry run action (#12988).' },
 	{ id: 'cloudsync.machines', reason: 'Link into the CloudSync policy surface.' },
 	{ id: 'cloudsync.playlist_pins', reason: 'Link into CloudSync.' },
 	{ id: 'cloudsync.overview', reason: 'Link into CloudSync.' },
 	{ id: 'perf_tier', reason: 'Machine capability scaling, read out in the Settings overlay.' },
 	{ id: 'app_posture', reason: 'App-wide runtime posture.' },
+	{
+		id: 'start_menu_skip',
+		reason: 'What the app opens on at start (PERFMODE-15663), not display.'
+	},
 	{ id: 'gig_helper', reason: 'Operator aid, not display.' },
 	{ id: 'audio_engine', reason: 'Audio device selection with restart semantics.' },
 	{ id: 'rb.midi_enabled', reason: 'Hardware enablement.' },
@@ -300,6 +306,10 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 		id: def.id,
 		reason: 'Taste variant (devOnly, epic #10045).'
 	})),
+	{
+		id: 'variant.export_picks',
+		reason: 'Developer-only variant pick export action (#15402), not display.'
+	},
 	{ id: 'pin_visible_days', reason: 'Feedback-pin age, with no deck or library chrome.' },
 	{ id: 'wave_stem_follow', reason: 'Awaiting a screen: stem waveform follow (STEMPERF).' },
 	{
@@ -313,6 +323,15 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 		reason: 'path_lines control; customise rows are boolean or enum only.'
 	},
 	{
+		id: 'cloud_offload.credentials',
+		reason: 'cloud_offload_credentials control; customise rows are boolean or enum only.'
+	},
+	{
+		id: 'recording_quality',
+		reason: 'recording_quality control; customise rows are boolean or enum only.'
+	},
+	{ id: 'streaming', reason: 'streaming control; customise rows are boolean or enum only.' },
+	{
 		id: 'library.title_fix',
 		reason: 'Link control; customise rows are boolean or enum only.'
 	},
@@ -324,9 +343,64 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 			'Added by #9649 after the spike. It draws on the deck header, waveform gutter and mixer column, so it has no single screen yet.'
 	},
 	{
+		id: 'mic_talkover_mode',
+		reason:
+			'Added by #10113 after the spike. It changes how the mic ducks the music, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'mic_talkover_level_db',
+		reason:
+			'Added by #10113 after the spike. It changes how far the mic ducks the music, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'master_attenuator_db',
+		reason:
+			'Added by #10098 after the spike. It changes the master output level, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'eq_voicing',
+		reason:
+			'Added by #10127 after the spike. It changes the channel EQ corner frequencies, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'trim_range_db',
+		reason:
+			'Added by #10108 after the spike. It changes the TRIM knob law, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'bass_clash_auto_duck',
+		reason:
+			'Added by #17101 after the spike. It switches an automatic LOW EQ duck, not what a screen displays; the mixer LD button is its on-screen control.'
+	},
+	{
+		id: 'master_mono',
+		reason:
+			'Added by #10095 after the spike. It changes the master output signal, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'mixer_mode',
+		reason:
+			'Added by #10119 after the spike. It picks the audio output routing at engine start, not what a screen displays; its map is edited in the Audio I/O panel.'
+	},
+	{
 		id: 'deck_needle_lock',
 		reason:
 			'Added by #9767 after the spike. It changes how the overview strip responds to clicks, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'deck_autocue_level',
+		reason:
+			'Added by #9768 after the spike. It changes where AU parks a load, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'hot_cue_auto_load',
+		reason:
+			'Added by #9769 after the spike. It changes what a load puts on the pads, not what a screen displays; no screen placement decided yet.'
+	},
+	{
+		id: 'stem_row_mode',
+		reason:
+			'Added by #10316 after the spike. MUTE vs SOLO is toggled on each deck stem row; no customise screen placement decided yet.'
 	},
 	{
 		id: 'keyboard_preset',
@@ -352,6 +426,16 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 		id: 'auto_analyze_vocals',
 		reason:
 			'Added by #10259. Analyze-on-import lane toggle in the Settings Analysis group; no customise screen yet.'
+	},
+	{
+		id: 'analysis_bpm_range',
+		reason:
+			'Added by #10256. Beatgrid analysis BPM range preset in the Settings Analysis group; read by the producer, not a display choice.'
+	},
+	{
+		id: 'analysis_grid_mode',
+		reason:
+			'Added by #10256. Beatgrid analysis fixed or dynamic grid mode in the Settings Analysis group; read by the producer, not a display choice.'
 	},
 	{
 		id: 'sections_main_style',
@@ -380,6 +464,10 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 	},
 	// Awaiting a screen: move the row onto that screen when its definition lands.
 	{
+		id: 'sampler_reveal',
+		reason: 'Edge sampler reveal key (#14912); no customise screen covers the sampler yet.'
+	},
+	{
 		id: 'wave_eq_reflect',
 		reason: 'Awaiting the Waveform screen (#9439, spike §2.3); not in the WAVE_QS_GROUPS stand-in.'
 	},
@@ -391,23 +479,50 @@ export const SETTINGS_ONLY: ReadonlyArray<SettingsOnlyRow> = [
 		id: 'tempo_lane_scale',
 		reason: 'Awaiting the Waveform screen (#9439, spike §2.3); not in the WAVE_QS_GROUPS stand-in.'
 	},
-	{ id: 'horizontal_wheel_knob', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' },
-	{ id: 'auto_gain.enabled', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' },
-	{ id: 'auto_gain.target_lufs', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' },
-	{ id: 'wheel_sensitivity.mouse', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' },
-	{ id: 'wheel_sensitivity.trackpad', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' },
+	{
+		id: 'horizontal_wheel_knob',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	},
+	{
+		id: 'auto_gain.enabled',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	},
+	{
+		id: 'auto_gain.target_lufs',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	},
+	{
+		id: 'fx.tail_duck_db',
+		reason:
+			'Added by #10285. Transition FX depth lives in Settings Performance; awaiting Mixer / transition FX customise screen (spike §2.5).'
+	},
+	{
+		id: 'wheel_sensitivity.mouse',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	},
+	{
+		id: 'wheel_sensitivity.trackpad',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	},
 	{
 		id: 'wheel_sensitivity.library_mouse',
-		reason: 'Library list scroll distance; Settings sliders until Library customise supports numeric rows (LIBM-12633).'
+		reason:
+			'Library list scroll distance; Settings sliders until Library customise supports numeric rows (LIBM-12633).'
 	},
 	{
 		id: 'wheel_sensitivity.library_trackpad',
-		reason: 'Library list scroll distance; Settings sliders until Library customise supports numeric rows (LIBM-12633).'
+		reason:
+			'Library list scroll distance; Settings sliders until Library customise supports numeric rows (LIBM-12633).'
 	},
-	{ id: 'drag_sensitivity.base', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' },
-	{ id: 'drag_sensitivity.falloff_px', reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).' }
+	{
+		id: 'drag_sensitivity.base',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	},
+	{
+		id: 'drag_sensitivity.falloff_px',
+		reason: 'Mixer screen exists; placement owned by #9442 (epic #9368, spike §2.5).'
+	}
 ];
-
 
 /** Every customise screen, in menu order. Resolved at import: an unknown key fails loading this module. */
 export const CUSTOMISE_SCREENS: readonly ResolvedCustomiseScreen[] = defineCustomiseScreens(
@@ -430,9 +545,7 @@ export function customiseScreenDef(id: string): CustomiseScreenDef {
 }
 
 /** Every live (`kind: 'setting'`) row id of a screen, in display order. */
-export function customiseSettingIds(
-	def: CustomiseScreenDef | ResolvedCustomiseScreen
-): string[] {
+export function customiseSettingIds(def: CustomiseScreenDef | ResolvedCustomiseScreen): string[] {
 	return def.groups.flatMap((g) =>
 		g.rows
 			.map((r) => ('row' in r ? r.row : r))

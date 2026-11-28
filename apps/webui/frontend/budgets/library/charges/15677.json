@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 441485,
+  "measured_with_pr": 442286,
+  "sha": "91304bcbce",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 15677 (a set recording never resumes by itself after a restart) grows the library surface by the continue-or-stop banner, its banner group and the auto-rec pending guard, all mounted from the root layout: CI measured +801 B gzip at head 91304bcbce (job 134439819354, the frontend job's budget step); the charge is that growth ceiled to KiB plus 1 KiB for drift after merging main a524b53f43.",
+  "payback": "none planned; the growth is this fix's own code on this surface"
+}

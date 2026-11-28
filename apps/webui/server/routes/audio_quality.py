@@ -31,6 +31,7 @@ from apps.shared import audio_grade, audio_quality
 from apps.shared.audio_scan import THRESHOLDS as SCAN_THRESHOLDS
 from apps.shared.audio_scan import rule_version
 from apps.shared.state.locations import local_audio_path
+from apps.shared.state.user_values import effective_identity_sql
 
 from .. import audio_quality_scan, audio_quality_store
 from ..audio_quality_scan import MAX_WORKERS
@@ -113,7 +114,7 @@ def _track_facts(stable_ids: list[str], state_db: Path) -> dict[str, tuple[str |
             chunk = stable_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             for sid, title, duration_ms in conn.execute(
-                "SELECT stable_id, title, duration_ms FROM tracks "
+                f"SELECT stable_id, {effective_identity_sql('title')}, duration_ms FROM tracks "
                 f"WHERE deleted_at IS NULL AND stable_id IN ({placeholders})",
                 tuple(chunk),
             ):

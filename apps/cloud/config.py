@@ -44,6 +44,17 @@ class MissingEnvError(RuntimeError):
     """Raised when a required environment variable is missing."""
 
 
+def env_snapshot(env: dict[str, str] | None = None) -> dict[str, str]:
+    """Return a dict snapshot for config reads without mutating the caller's mapping."""
+    return dict(os.environ) if env is None else dict(env)
+
+
+def missing_vars(env: dict[str, str] | None = None) -> list[str]:
+    """Names of the required R2 variables absent or empty in ``env`` (default ``os.environ``); never values."""
+    source = env_snapshot(env)
+    return [name for name in REQUIRED_VARS if not source.get(name)]
+
+
 @dataclass(frozen=True, repr=False)
 class CloudConfig:
     """Runtime config for the cloud-sync daemon.
@@ -54,7 +65,7 @@ class CloudConfig:
     The default dataclass ``__repr__`` would include every field, which
     would leak ``R2_SECRET_ACCESS_KEY`` into any log or traceback that
     stringifies the instance. We opt out and provide a masked repr; see
-    (private path) finding 3.
+    private-path-redacted finding 3.
     """
 
     r2_account_id: str
@@ -94,8 +105,8 @@ class CloudConfig:
         Raises :class:`MissingEnvError` with a clear list of missing vars
         rather than a raw ``KeyError``.
         """
-        source = dict(os.environ) if env is None else dict(env)
-        missing = [v for v in REQUIRED_VARS if not source.get(v)]
+        source = env_snapshot(env)
+        missing = missing_vars(source)
         if missing:
             raise MissingEnvError(
                 "Missing required env vars: " + ", ".join(missing) + ". Ensure you invoked under `doppler run -- ...`."
@@ -118,4 +129,6 @@ __all__ = [
     "DEFAULT_STATE_BUCKET",
     "MissingEnvError",
     "REQUIRED_VARS",
+    "env_snapshot",
+    "missing_vars",
 ]

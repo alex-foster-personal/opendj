@@ -11,17 +11,22 @@ ingest.
 
 from __future__ import annotations
 
-import sqlite3
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from apps.rekordbox_analyse.plan import AnalysePlan, OdjTrack, build_plan, normalise_path
-from apps.rekordbox_analyse.snapshot import RbSnapshot, copy_with_sidecars, snapshot_open_dj, snapshot_rekordbox
+from apps.rekordbox_analyse.snapshot import (
+    RbSnapshot,
+    connect_ro,
+    copy_with_sidecars,
+    plain_db_from_copy,
+    snapshot_open_dj,
+    snapshot_rekordbox,
+)
 from apps.rekordbox_analyse.writer import ApplyReport, apply_plan, running_rekordbox_processes
 from apps.shared import platform_paths
 from apps.shared.paths import DATA_DIR, STATE_DB
-from apps.shared.rekordbox_db import decrypt_to_plain, is_plain_sqlite
 
 BACKUPS_ROOT = DATA_DIR / "writeback-backups" / "rekordbox-analyse"
 
@@ -103,13 +108,14 @@ def adopt(where: Locations, prefixes: tuple[str, ...] = (), *, dry_run: bool = F
     counts = {"matched": 0, "bpm": 0, "key": 0, "cue_sets": 0, "vendor_links": 0}
     with tempfile.TemporaryDirectory(prefix="rbx-analyse-adopt-") as tmp:
         copy = copy_with_sidecars(where.live_db, Path(tmp))
-        plain = copy if is_plain_sqlite(copy) else decrypt_to_plain(copy, Path(tmp) / "master.plain.db")
-        analysed = {
-            str(cid)
-            for (cid,) in sqlite3.connect(f"file:{plain}?mode=ro", uri=True).execute(
-                "SELECT ID FROM djmdContent WHERE COALESCE(Analysed, 0) != 0 AND COALESCE(AnalysisDataPath, '') != ''"
-            )
-        }
+        plain = plain_db_from_copy(copy, Path(tmp) / "master.plain.db")
+        with connect_ro(plain) as conn:
+            analysed = {
+                str(cid)
+                for (cid,) in conn.execute(
+                    "SELECT ID FROM djmdContent WHERE COALESCE(Analysed, 0) != 0 AND COALESCE(AnalysisDataPath, '') != ''"
+                )
+            }
         rb = Rekordbox6Database(path=str(plain), unlock=False)
         try:
             rows = [r for r in _rb_rows(rb) if r["id"] in analysed and normalise_path(r["folder_path"]) in by_path]

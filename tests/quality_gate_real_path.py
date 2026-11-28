@@ -1,11 +1,11 @@
 """Real-path replacement for issue #3246 main-report-only and merge-base tests (issue #3335).
 
-The monkeypatched block in (private path) (review PR #3291) never exercised
+The monkeypatched block in private-path-redacted (review PR #3291) never exercised
 the real gate verdict. These tests copy the gate modules into a disposable git repo,
 run `python -m scripts.quality_gate --only latency`, and assert exit codes and output.
 
-The body lives here to keep (private path) under the file-size gate; it is
-imported there so both `pytest (private path)` and
+The body lives here to keep private-path-redacted under the file-size gate; it is
+imported there so both `pytest private-path-redacted` and
 `pytest tests/quality_gate_real_path.py` collect the same cases.
 """
 

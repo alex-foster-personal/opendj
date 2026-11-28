@@ -37,13 +37,13 @@ from pathlib import Path
 from apps.shared.song_identity import artists_from_json, norm, title_artists_key
 
 from . import findings, providers, taxonomy
+from .constants import SQL_IN_CLAUSE_CHUNK
 
 # "ID - ID" and friends: an unreleased track. Two of them are two different
 # tracks, so a placeholder never groups (and a search for it finds nothing useful).
 _PLACEHOLDER = re.compile(r"^\s*(id|unknown|untitled|track\s*\d*)\s*$", re.IGNORECASE)
 #: The evidence key under which a finding records the duplicate group it was made for.
 EVIDENCE_IDENTITY = "identity"
-_CHUNK = 500
 # A read for more ids than this (the library index) is one unfiltered query, not id chunks.
 _READ_ALL_OVER = 2000
 # The trigger-maintained token of the ``tracks`` table (migration v21): it changes
@@ -304,8 +304,8 @@ def delete_findings(conn: sqlite3.Connection, stable_ids: Sequence[str], provide
     the group keeps one finding per provider and the newest write is the one read.
     """
     removed = 0
-    for start in range(0, len(stable_ids), _CHUNK):
-        chunk = list(stable_ids[start : start + _CHUNK])
+    for start in range(0, len(stable_ids), SQL_IN_CLAUSE_CHUNK):
+        chunk = list(stable_ids[start : start + SQL_IN_CLAUSE_CHUNK])
         where = f"provider IN ({','.join('?' * len(provider_ids))}) AND stable_id IN ({','.join('?' * len(chunk))})"
         removed += conn.execute(f"DELETE FROM genre_findings WHERE {where}", [*provider_ids, *chunk]).rowcount
         conn.execute(f"DELETE FROM genre_vectors WHERE {where}", [*provider_ids, *chunk])
@@ -359,8 +359,8 @@ def vector_holders(
     }
     holders = sorted(set(holder_of.values()))
     have: set[str] = set()
-    for start in range(0, len(holders), _CHUNK):
-        chunk = holders[start : start + _CHUNK]
+    for start in range(0, len(holders), SQL_IN_CLAUSE_CHUNK):
+        chunk = holders[start : start + SQL_IN_CLAUSE_CHUNK]
         have.update(
             str(r[0])
             for r in conn.execute(
@@ -412,7 +412,11 @@ def _typed_rows(conn: sqlite3.Connection, members: Sequence[str] | None) -> Iter
         "SELECT stable_id, value_json, COALESCE(updated_at, modified_at) FROM track_fields "
         "WHERE field_name = 'genre' AND source = 'webui' AND deleted_at IS NULL"
     )
-    chunks = [[]] if members is None else [list(members[i : i + _CHUNK]) for i in range(0, len(members), _CHUNK)]
+    chunks = (
+        [[]]
+        if members is None
+        else [list(members[i : i + SQL_IN_CLAUSE_CHUNK]) for i in range(0, len(members), SQL_IN_CLAUSE_CHUNK)]
+    )
     for chunk in chunks:
         only = "" if members is None else f" AND stable_id IN ({','.join('?' * len(chunk))})"
         for sid, value_json, edited_at in conn.execute(typed + only, chunk):

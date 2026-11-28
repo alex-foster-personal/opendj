@@ -45,6 +45,9 @@
  *   ✔︎ Input listeners (subscribeMidiInput, #10251): every inbound message reaches each
  *     subscriber before the map branches; a throwing listener is logged, never breaks dispatch.
  *     [if] a practice drill subscriber misses a press because the binding throws [then] ⛔️
+ *   ✔︎ Deck offset (#10105): the midi_deck_offsets pref (port name -> 0 | 2) shifts every
+ *     action's deck before the handler and the learn log; a map that binds deck 3/4 is refused.
+ *     [if] a FLX4 set to decks 3-4 plays deck 1, or its learn log says 'Play (deck 1)' [then] ⛔️
  */
 
 import type {
@@ -74,7 +77,23 @@ import {
 	decodeSource
 } from '$lib/rb/midi/decode';
 import { djioRedirectTarget } from '$lib/rb/audio-output-topology';
+import { hasSavedExternalRouting } from '$lib/rb/mixer-mode';
+import {
+	resolveMapTier,
+	type DeviceMapTier,
+	type MapTierResolution,
+	type RegisteredDeviceMap
+} from '$lib/rb/midi/device-map-tier';
 import { nativeShellKind } from '$lib/shell/native-shell';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
+import {
+	mapMaxDeck,
+	offsetAction,
+	resolveDeckOffset,
+	type DeckOffset,
+	type DeckOffsetResolution
+} from '$lib/rb/midi/deck-offset';
+import type { DeckId } from '$lib/rb/deck-id';
 
 // The pure wire decoders live in decode.ts (webmidi crossed the 600-line file
 // limit). Re-exported here so callers and tests keep their import path.
@@ -82,7 +101,10 @@ export { combine14, decodeRelative, decodeRelativeCentered, decodeSource };
 
 // -------------------------------------------------------------- constants
 
-export const LEARN_LOG_CAP = 50;
+/** Messages the learn log keeps, so a saved capture covers a whole sweep. */
+export const LEARN_LOG_CAP = 500;
+/** Rows the learn-log view shows unless the user asks for all of them. */
+export const LEARN_LOG_VIEW_ROWS = 50;
 /** LED queue flush interval. Coalesces bursts (e.g. hot-cue bank refresh)
  * into one send per (ch,note) per window. */
 export const LED_THROTTLE_MS = 15;
@@ -117,6 +139,8 @@ interface _ResolvedDevice {
 	detachInput: () => void;
 	output: _MidiOutputPort | null;
 	map: DeviceMap | null;
+	/** Which tier `map` came from, and whether it shadows a builtin (device row chip). */
+	tier: MapTierResolution;
 	/** binding lookup key -> binding (see _bindingKey). */
 	index: Map<string, MidiBinding>;
 	/** 14-bit pairing state per MSB controller: `${ch}:${msbId}` -> value. */
@@ -145,17 +169,7 @@ interface _NativeMidiMessage {
 	timestampMicros: number;
 	data: number[];
 }
-/** Where a registered map came from. Precedence is TIERED, not array order:
- * an 'installed' map (onboarded at runtime and persisted by the daemon) always
- * beats the 'builtin' map compiled into the bundle, whichever registered
- * first. Order-dependent precedence would make resolution depend on module
- * evaluation order, which nothing here controls. */
-export type DeviceMapTier = 'builtin' | 'installed';
-
-export interface RegisteredDeviceMap {
-	map: DeviceMap;
-	tier: DeviceMapTier;
-}
+export type { DeviceMapTier, RegisteredDeviceMap } from '$lib/rb/midi/device-map-tier';
 
 const _deviceMaps: RegisteredDeviceMap[] = [];
 const _resolved: Map<string, _ResolvedDevice> = new Map();
@@ -186,6 +200,22 @@ let _ledTimer: ReturnType<typeof setInterval> | null = null;
 // ---------------------------------------------------------------- _helpers
 
 
+
+/** Highest native deck per map, computed once per map object (dispatch hot path). */
+const _maxDeckByMap: WeakMap<DeviceMap, DeckId | null> = new WeakMap();
+
+function _mapMaxDeckCached(map: DeviceMap): DeckId | null {
+	if (!_maxDeckByMap.has(map)) _maxDeckByMap.set(map, mapMaxDeck(map));
+	return _maxDeckByMap.get(map) ?? null;
+}
+
+/** The device's deck offset as requested by the midi_deck_offsets pref (keyed by
+ * port name; an absent key means decks 1-2), accepted or refused against its map. */
+function _deckOffsetResolution(device: _ResolvedDevice): DeckOffsetResolution {
+	if (device.map === null) return { offset: 0, refusal: null };
+	const requested = uiPrefs.midi_deck_offsets[device.name] ?? 0;
+	return resolveDeckOffset(requested, _mapMaxDeckCached(device.map), device.map.vendor);
+}
 
 function _pushLearnLog(entry: LearnLogEntry): void {
 	learnLog.unshift(entry);
@@ -221,15 +251,8 @@ function _buildIndex(map: DeviceMap): {
 	return { index, lsbIndex };
 }
 
-function _resolveMap(portName: string): DeviceMap | null {
-	// Installed first, then builtin: see DeviceMapTier.
-	for (const { map } of [
-		..._deviceMaps.filter((e) => e.tier === 'installed'),
-		..._deviceMaps.filter((e) => e.tier === 'builtin')
-	]) {
-		if (new RegExp(map.nameMatch, 'i').test(portName)) return map;
-	}
-	return null;
+function _resolveMap(portName: string): MapTierResolution {
+	return resolveMapTier(_deviceMaps, portName);
 }
 
 function _findOutputFor(
@@ -253,7 +276,11 @@ function _publishResolvedDevices(): void {
 		name: d.name,
 		manufacturer: d.manufacturer,
 		mapVendor: d.map?.vendor ?? null,
-		hasOutput: d.output !== null
+		hasOutput: d.output !== null,
+		mapTier: d.tier.mapTier,
+		shadowsBuiltin: d.tier.shadowsBuiltin,
+		shadowedVendor: d.tier.shadowedVendor,
+		maxDeck: d.map === null ? null : _mapMaxDeckCached(d.map)
 	}));
 }
 
@@ -291,7 +318,8 @@ function _rescanWebMidiPorts(): void {
 		const occurrence = inputOccurrenceByName.get(name) ?? 0;
 		inputOccurrenceByName.set(name, occurrence + 1);
 		if (_resolved.has(input.id)) continue;
-		const map = _resolveMap(name);
+		const tier = _resolveMap(name);
+		const map = tier.map;
 		const { index, lsbIndex } =
 			map !== null
 				? _buildIndex(map)
@@ -305,6 +333,7 @@ function _rescanWebMidiPorts(): void {
 			},
 			output: _findOutputFor(_access, name, occurrence),
 			map,
+			tier,
 			index,
 			msbValues: new Map(),
 			lsbIndex
@@ -359,7 +388,8 @@ function _applyNativeSnapshot(snapshot: _NativeMidiDevice[]): string | null {
 			_sendInitHandshake(existing);
 			continue;
 		}
-		const map = _resolveMap(found.name);
+		const tier = _resolveMap(found.name);
+		const map = tier.map;
 		const { index, lsbIndex } =
 			map !== null
 				? _buildIndex(map)
@@ -371,6 +401,7 @@ function _applyNativeSnapshot(snapshot: _NativeMidiDevice[]): string | null {
 			detachInput: () => {},
 			output: found.hasOutput ? _nativeOutput(found.id) : null,
 			map,
+			tier,
 			index,
 			msbValues: new Map(),
 			lsbIndex
@@ -407,7 +438,13 @@ function _audioProfileRedirectTarget(): string | null {
 	} else if (profiles.size === 1) {
 		// IOPIN-12: a page already on djio (a stereo-fallback page keeps its
 		// param) or on extroute returns null, so a rescan can never loop the reload.
-		return djioRedirectTarget(window.location.href, [...profiles][0]);
+		// Issue #16021: a saved external Mixer Mode map also keeps the page put.
+		return djioRedirectTarget(window.location.href, [...profiles][0], {
+			savedExternalRouting: hasSavedExternalRouting({
+				mode: uiPrefs.mixer_mode,
+				outputs: uiPrefs.external_outputs
+			})
+		});
 	}
 	return null;
 }
@@ -466,10 +503,16 @@ function _valueFor(binding: MidiBinding, src: MidiSource, status: number, d2: nu
 
 function _emit(
 	device: _ResolvedDevice,
-	binding: MidiBinding,
+	nativeBinding: MidiBinding,
 	value: MidiInputValue,
 	log: Omit<LearnLogEntry, 'mapped' | 'note'>
 ): void {
+	// The device's deck offset (0 or 2) shifts every deck field before the handler and the learn log.
+	const offset = _deckOffsetResolution(device).offset;
+	const binding =
+		offset === 0
+			? nativeBinding
+			: { ...nativeBinding, action: offsetAction(nativeBinding.action, offset) };
 	// Shift modifier is runtime-internal state, not a glue action.
 	if (binding.action.type === 'shift_modifier') {
 		if (value.kind !== 'button') {
@@ -563,6 +606,10 @@ function _dispatch(device: _ResolvedDevice, ev: { data: Uint8Array | null }): vo
 		decoded: src
 	};
 	_notifyInputListeners({ ...log, mapNameMatch: device.map?.nameMatch ?? null });
+	if (uiPrefs.midi_ignored_ports.includes(device.name)) {
+		_pushLearnLog({ ...log, mapped: false, note: 'port ignored by MIDI preference' });
+		return;
+	}
 	if (src === null) {
 		_pushLearnLog({ ...log, mapped: false, note: 'undecoded status family (out of P0 scope)' });
 		return;
@@ -612,7 +659,7 @@ function _dispatch(device: _ResolvedDevice, ev: { data: Uint8Array | null }): vo
 			...log,
 			mapped: true,
 			note: 'deck_pitch MSB stored (awaiting LSB)',
-			action: binding.action
+			action: offsetAction(binding.action, _deckOffsetResolution(device).offset)
 		});
 		return;
 	}
@@ -647,12 +694,14 @@ function _reresolvePorts(): void {
 	}
 	if (_transport === 'native') {
 		for (const device of _resolved.values()) {
-			const map = _resolveMap(device.name);
+			const tier = _resolveMap(device.name);
+			const map = tier.map;
 			const { index, lsbIndex } =
 				map !== null
 					? _buildIndex(map)
 					: { index: new Map<string, MidiBinding>(), lsbIndex: new Map<string, MidiBinding>() };
 			device.map = map;
+			device.tier = tier;
 			device.index = index;
 			device.lsbIndex = lsbIndex;
 			device.msbValues.clear();
@@ -740,7 +789,7 @@ export function listDeviceMaps(): readonly RegisteredDeviceMap[] {
  * applied. Exposed for the onboarding UI, which has to answer 'is this
  * controller already known' before a device is even connected. */
 export function resolveMapForPort(portName: string): DeviceMap | null {
-	return _resolveMap(portName);
+	return _resolveMap(portName).map;
 }
 
 /** Register THE action handler (the glue layer). Exactly one; a second
@@ -1010,6 +1059,20 @@ function _flushLedQueues(): void {
 /** The resolved DeviceMap for a connected device (glue needs its LedRules). */
 export function getDeviceMap(deviceId: string): DeviceMap | null {
 	return _resolved.get(deviceId)?.map ?? null;
+}
+
+/** The deck offset applied to a connected device (0 = decks 1-2, 2 = decks 3-4). Returns 0
+ * for an id that is not a resolved port (practice replica, test maps) and for a refused
+ * request (its map binds deck 3 or 4 natively; see getDeviceDeckOffsetRefusal). */
+export function getDeviceDeckOffset(deviceId: string): DeckOffset {
+	const device = _resolved.get(deviceId);
+	return device === undefined ? 0 : _deckOffsetResolution(device).offset;
+}
+
+/** Why a connected device's requested decks 3-4 offset was refused; null when not refused. */
+export function getDeviceDeckOffsetRefusal(deviceId: string): string | null {
+	const device = _resolved.get(deviceId);
+	return device === undefined ? null : _deckOffsetResolution(device).refusal;
 }
 
 /** TEST-ONLY: is a handler currently registered? Lets the glue's teardown

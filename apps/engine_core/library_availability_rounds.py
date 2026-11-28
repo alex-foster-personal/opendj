@@ -9,6 +9,7 @@ re-exports every name here. ``_AvailabilityRounds`` is a base class of
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 from collections import deque
@@ -112,11 +113,34 @@ class _RoundCursor:
     """A round's candidate resumption state, not yet committed.
 
     See ``_collect_round_stable_ids`` / ``_commit_round_cursor``.
+    ``awaiting_swept`` says this round read the awaiting-volume scan to its end
+    with ``volumes`` mounted (PERF-MON16 round 2).
     """
 
     cursor: str
     scan_awaiting: bool
     priority_taken: list[str]
+    volumes: frozenset[tuple[str, int]] = frozenset()
+    awaiting_swept: bool = False
+
+
+def mounted_volumes(volumes_root: str) -> frozenset[tuple[str, int]]:
+    """``(name, st_dev)`` of every entry under the volumes root: changes when a volume mounts or unmounts.
+
+    The device number tells a remount (or another disk under the same name) from the volume that was
+    there before. An unreadable root reads as nothing mounted.
+    """
+    found: set[tuple[str, int]] = set()
+    try:
+        with os.scandir(volumes_root) as entries:
+            for entry in entries:
+                try:
+                    found.add((entry.name, entry.stat().st_dev))
+                except OSError:
+                    found.add((entry.name, -1))
+    except OSError:
+        return frozenset()
+    return frozenset(found)
 
 
 class _AvailabilityRounds:
@@ -131,6 +155,7 @@ class _AvailabilityRounds:
     _status: AvailabilityWorkerStatus
     _keyset_cursor: str
     _scan_awaiting_volume: bool
+    _awaiting_rest_volumes: frozenset[tuple[str, int]] | None
     _sweep_baseline_present: int | None
     _on_batch_committed: Callable[[AvailabilityWorkerStatus], None] | None
     _volumes_root: str
@@ -175,6 +200,9 @@ class _AvailabilityRounds:
             priority = [self._priority_ids.popleft() for _ in range(take_n)]
             cursor = self._keyset_cursor
             scan_awaiting = self._scan_awaiting_volume
+            resting_on = self._awaiting_rest_volumes
+        volumes = mounted_volumes(self._volumes_root)
+        awaiting_swept = False
 
         ids: list[str] = list(priority)
         seen = set(ids)
@@ -195,7 +223,10 @@ class _AvailabilityRounds:
                     scan_awaiting = True
                     cursor = ""
 
-        if scan_awaiting:
+        # PERF-MON16 round 2: rows awaiting a volume were swept once with these volumes
+        # mounted; probing them again before a volume mounts or unmounts finds the same
+        # answer, so the scan rests (the idle poll stopped waking it every 0.25 s).
+        if scan_awaiting and resting_on != volumes:
             remaining = MAX_ROUND_IDS - len(ids)
             if remaining > 0:
                 rows = conn.execute(_AWAITING_VOLUME_SQL, (cursor, remaining)).fetchall()
@@ -204,8 +235,17 @@ class _AvailabilityRounds:
                         ids.append(stable_id)
                         seen.add(stable_id)
                 cursor = rows[-1][0] if rows else ""
+                awaiting_swept = len(rows) < remaining
+        elif scan_awaiting:
+            cursor = ""
 
-        return ids, _RoundCursor(cursor=cursor, scan_awaiting=scan_awaiting, priority_taken=priority)
+        return ids, _RoundCursor(
+            cursor=cursor,
+            scan_awaiting=scan_awaiting,
+            priority_taken=priority,
+            volumes=volumes,
+            awaiting_swept=awaiting_swept,
+        )
 
     def _commit_round_cursor(self, round_cursor: _RoundCursor) -> None:
         """Advance the resumption state -- ONLY after a round's guard has
@@ -214,6 +254,8 @@ class _AvailabilityRounds:
         with self._lock:
             self._keyset_cursor = round_cursor.cursor
             self._scan_awaiting_volume = round_cursor.scan_awaiting
+            if round_cursor.awaiting_swept:
+                self._awaiting_rest_volumes = round_cursor.volumes
 
     def _attempt_with_lock_retries(self, fn: Callable[[], _T]) -> _T | None:
         """Run ``fn``; retry transient SQLITE_BUSY up to :data:`AVAILABILITY_LOCK_RETRIES`."""

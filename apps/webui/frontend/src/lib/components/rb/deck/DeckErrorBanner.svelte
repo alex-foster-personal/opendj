@@ -17,6 +17,7 @@
 	raising it belongs to.
 -->
 <script lang="ts">
+	import { systemClipboard } from '$lib/clipboard';
 	import { classifyToastError } from '$lib/toast-error-classification';
 	import { formatToastPresentation } from '$lib/toast-presentation';
 	import { buildToastReport, writeToastReport } from '$lib/toast-report';
@@ -97,7 +98,7 @@
 		try {
 			await writeToastReport(
 				text,
-				typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+				systemClipboard(),
 				typeof window !== 'undefined' && window.isSecureContext === true
 			);
 			copyNote = 'copied';

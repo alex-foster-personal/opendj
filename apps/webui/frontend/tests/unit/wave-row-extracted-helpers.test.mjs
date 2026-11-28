@@ -114,13 +114,13 @@ test('desktop passthrough follows tech mode on html and body, and its cleanup al
 	assert.equal(html.classes.size, 0, 'route teardown clears it even when set from elsewhere');
 });
 
-test('VISUAL_INPUT_COUNT is 33', () => {
-	assert.equal(paint.VISUAL_INPUT_COUNT, 33);
+test('VISUAL_INPUT_COUNT is 34', () => {
+	assert.equal(paint.VISUAL_INPUT_COUNT, 34);
 });
 
 test('shouldSkipRepaint keeps slot array identity across 1,000 unchanged frames', () => {
 	const state = paint.initPaintScheduleState();
-	const baseline = values(33, 'a');
+	const baseline = values(34, 'a');
 	writeAll(state, baseline);
 	assert.equal(paint.shouldSkipRepaint(state, false, 10), false);
 	const inputsRef = state.inputs;
@@ -137,7 +137,7 @@ test('shouldSkipRepaint keeps slot array identity across 1,000 unchanged frames'
 
 test('one changed visual input repaints and swaps the slot arrays', () => {
 	const state = paint.initPaintScheduleState();
-	const baseline = values(33, 'b');
+	const baseline = values(34, 'b');
 	writeAll(state, baseline);
 	paint.shouldSkipRepaint(state, false, 10);
 	const capturedInputs = state.inputs;
@@ -154,7 +154,7 @@ test('one changed visual input repaints and swaps the slot arrays', () => {
 
 test('shouldSkipRepaint sub-pixel scroll, force, and Object.is semantics', () => {
 	const state = paint.initPaintScheduleState();
-	const baseline = values(33, 'c');
+	const baseline = values(34, 'c');
 	const tick = (scrollPx, force = false) => {
 		writeAll(state, baseline);
 		return paint.shouldSkipRepaint(state, force, scrollPx);
@@ -166,7 +166,7 @@ test('shouldSkipRepaint sub-pixel scroll, force, and Object.is semantics', () =>
 	assert.equal(tick(100, true), false);
 
 	const nanState = paint.initPaintScheduleState();
-	const withNan = values(33, 'd');
+	const withNan = values(34, 'd');
 	withNan[0] = NaN;
 	writeAll(nanState, withNan);
 	paint.shouldSkipRepaint(nanState, false, 0);
@@ -174,7 +174,7 @@ test('shouldSkipRepaint sub-pixel scroll, force, and Object.is semantics', () =>
 	assert.equal(paint.shouldSkipRepaint(nanState, false, 0), true);
 
 	const zeroState = paint.initPaintScheduleState();
-	const withZero = values(33, 'e');
+	const withZero = values(34, 'e');
 	withZero[1] = 0;
 	writeAll(zeroState, withZero);
 	paint.shouldSkipRepaint(zeroState, false, 0);
@@ -187,17 +187,17 @@ test('shouldSkipRepaint sub-pixel scroll, force, and Object.is semantics', () =>
 test('writeVisualInputs throws naming the count when the argument count is wrong', () => {
 	const state = paint.initPaintScheduleState();
 	assert.throws(
-		() => paint.writeVisualInputs(state, ...values(32, 'x')),
-		/got 32 visual inputs, expected 33/
+		() => paint.writeVisualInputs(state, ...values(33, 'x')),
+		/got 33 visual inputs, expected 34/
 	);
 	assert.throws(
-		() => paint.writeVisualInputs(state, ...values(34, 'y')),
-		/got 34 visual inputs, expected 33/
+		() => paint.writeVisualInputs(state, ...values(35, 'y')),
+		/got 35 visual inputs, expected 34/
 	);
 });
 
 test('shouldSkipRepaint throws when slot length does not match VISUAL_INPUT_COUNT', () => {
 	const state = paint.initPaintScheduleState();
-	state.inputs = values(32, 'short');
-	assert.throws(() => paint.shouldSkipRepaint(state, false, 0), /expected 33/);
+	state.inputs = values(33, 'short');
+	assert.throws(() => paint.shouldSkipRepaint(state, false, 0), /expected 34/);
 });

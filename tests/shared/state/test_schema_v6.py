@@ -1,6 +1,6 @@
 """Migration v7 (CLOUDSYNC sync-safe schema) + machine identity.
 
-Contract under test: (private path). CLOUDSYNC yielded v6 to the
+Contract under test: private-path-redacted. CLOUDSYNC yielded v6 to the
 Google-auth branch (users + auth_sessions) when it merged to main first, so
 this schema now lands as migration v7, one step above auth's v6. The DDL is
 unchanged; only its position in the ladder moved.

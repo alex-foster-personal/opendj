@@ -167,23 +167,45 @@ function _malformed(answer: unknown): string | null {
 	return null;
 }
 
+function _prepareMalformed(body: unknown): string | null {
+	if (!_record(body)) return 'not an object';
+	if (body.state !== 'warming' && body.state !== 'ready' && body.state !== 'failed')
+		return 'no state';
+	if (typeof body.candidates !== 'number') return 'no candidates';
+	return null;
+}
+
 /** Ask the engine to score this pair ahead of a press (AGENT-52). Best effort: a press plans without it. */
 export async function requestPrepare(
 	request: Pick<PlannerRequest, 'out_deck' | 'in_deck' | 'intent'>,
 	fetchImpl: typeof fetch = fetch
-): Promise<void> {
+): Promise<PrepareStatus> {
 	const response = await fetchImpl(PREPARE_URL, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(request)
 	});
 	if (!response.ok) throw new Error(await _refusal(response));
-	await response.text();
+	let body: unknown;
+	try {
+		body = await response.json();
+	} catch {
+		throw new Error('prepare answered 200 with a body that is not JSON');
+	}
+	const malformed = _prepareMalformed(body);
+	if (malformed !== null) throw new Error(`prepare answer malformed: ${malformed}`);
+	const status = body as PrepareStatus;
+	if (status.state === 'failed') {
+		const detail = status.reason.trim();
+		throw new Error(detail.length ? detail : 'prepare failed');
+	}
+	return status;
 }
 
 export interface PrepareStatus {
 	state: 'warming' | 'ready' | 'failed';
 	candidates: number;
+	reason: string;
 	/** The track the engine scored, from its mirror: right after a load this can still be the deck's last one. */
 	in_track: string | null;
 }

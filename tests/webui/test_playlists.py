@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from apps.webui.server.app import create_app
 from apps.webui.server.backend import InMemoryBackend, Playlist, Track
-
-from .conftest import _stub_rb_vendor
+from tests.webui.app_fixtures import _stub_rb_vendor, client_fixture  # noqa: F401  (pytest fixtures)
 
 
 @pytest.mark.requirement("CAT-05")
@@ -18,9 +17,60 @@ def test_list_playlists(client):
     r = client.get("/api/v1/playlists")
     assert r.status_code == 200
     items = r.json()
-    assert len(items) == 2
+    assert len(items) == 3
     names = {p["name"] for p in items}
-    assert names == {"Opener Set", "Peak Hour"}
+    assert names == {"Inbox", "Opener Set", "Peak Hour"}
+    assert items[0]["playlist_id"] == "_incoming"
+    assert items[0]["vendor"] == "system"
+    assert items[0]["track_count"] == 0
+
+
+@pytest.mark.requirement("LIBM-30")
+def test_inbox_lists_unfiled_track(client, monkeypatch):
+    """Unfiled tracks appear in derived Inbox."""
+    _stub_rb_vendor(monkeypatch)
+    backend = InMemoryBackend()
+    now = "2026-04-17T10:00:00.000000Z"
+    backend.seed_track(Track(
+        stable_id="unfiled-1", title="Fresh", bpm=120.0,
+        created_at=now, updated_at=now,
+    ))
+    app = create_app(
+        backend=backend, bind_host="127.0.0.1", hostname="test-host",
+        lock_status_fn=lambda: None, syncthing_status_fn=lambda: None,
+    )
+    with TestClient(app) as c:
+        r = c.get("/api/v1/playlists/_incoming")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["name"] == "Inbox"
+        assert body["items"] == ["unfiled-1"]
+        tr = c.get("/api/v1/playlists/_incoming/tracks")
+        assert tr.status_code == 200
+
+
+@pytest.mark.requirement("LIBM-31")
+def test_inbox_clears_when_track_filed(monkeypatch):
+    """Filing into a real playlist removes the track from Inbox on the next read."""
+    _stub_rb_vendor(monkeypatch)
+    backend = InMemoryBackend()
+    now = "2026-04-17T10:00:00.000000Z"
+    backend.seed_track(Track(
+        stable_id="unfiled-1", title="Fresh", bpm=120.0,
+        created_at=now, updated_at=now,
+    ))
+    app = create_app(
+        backend=backend, bind_host="127.0.0.1", hostname="test-host",
+        lock_status_fn=lambda: None, syncthing_status_fn=lambda: None,
+    )
+    with TestClient(app) as c:
+        assert c.get("/api/v1/playlists/_incoming").json()["items"] == ["unfiled-1"]
+    backend.seed_playlist(Playlist(
+        playlist_id="pl-new", name="Filed", vendor="rekordbox",
+        items=["unfiled-1"], created_at=now, updated_at=now,
+    ))
+    with TestClient(app) as c:
+        assert c.get("/api/v1/playlists/_incoming").json()["items"] == []
 
 
 @pytest.mark.requirement("CAT-05")
@@ -106,7 +156,8 @@ def test_list_playlists_never_hydrates_full_tracks(client, monkeypatch):
     """Mutation-provable guard for the pin e0f3a90652a9 fix: available_count
     only ever reads ``.file_path``, so the route must use the narrow
     ``get_file_paths_bulk`` -- not ``get_tracks_bulk``, whose EAV pass
-    hydrates fields the summary discards."""
+    (measured Sat 5 Sep 2026 against the real library, 7155 unique members)
+    was ~37% of this route's wall time for fields the summary discards."""
     def fail_if_called(*args, **kwargs):
         raise AssertionError(
             "GET /playlists must not hydrate full Track rows via "
@@ -144,11 +195,13 @@ def test_get_file_paths_bulk_omits_missing_and_never_touches_eav_fields(
 def test_get_playlists_timing_at_scale(monkeypatch, tmp_path: Path):
     """Timing regression guard (pin e0f3a90652a9): GET /playlists must not
     regress back to an O(members) full-Track hydration, or reintroduce any
-    other per-member cost of similar order. This test creates 2,000 files
-    (one playlist, one vendor). The 5s ceiling is deliberately generous:
-    CI hardware varies and this checks gross regression rather than a
-    precise production latency budget. Constructed input is not real-library
-    performance acceptance."""
+    other per-member cost of similar order. 2,000 real on-disk files (one
+    playlist, one vendor) is a scaled-down stand-in for the real library's
+    7,155-unique-member measurement (Sat 5 Sep 2026: ~0.77s post-fix on that
+    real library, cold cache). The 5s ceiling here is deliberately generous
+    -- CI hardware varies and this asserts against gross regression, not a
+    precise budget; it is comfortably clear of a correctly-scoped fix and
+    comfortably short of the current cold real-library figure."""
     _stub_rb_vendor(monkeypatch)
     data_dir = tmp_path / "data"
     state_db_path = data_dir / "state" / "state.db"
@@ -181,7 +234,7 @@ def test_get_playlists_timing_at_scale(monkeypatch, tmp_path: Path):
         state_schema.apply_migrations(conn)
         namespace = path_index.resolver_namespace(data_dir)
         path_index.upsert_rows(
-            conn, namespace, [(path, 1) for path in paths],
+            conn, namespace, [(path, 1, None) for path in paths],
         )
         # #5383: a path_availability hit is not "present" until the row has
         # been checked. The tree summary leaves unchecked ids pending and

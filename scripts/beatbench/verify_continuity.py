@@ -14,7 +14,7 @@ thing that passes its own synthetic tests and is still subtly wrong, so it
 needs a control that can FAIL against the reference implementation.
 
 WHY IT RUNS ON REAL BEAT TIMES AND NOT ON SYNTHETIC ONES. The synthetic cases
-are already pinned in `(private path)`, and they were
+are already pinned in `private-path-redacted`, and they were
 written by the same person as the implementation, so they can share its blind
 spots. Real candidate output is the population the metric will actually be
 quoted over: sparse grids, dropped beats, half-tempo stretches, ties. If the

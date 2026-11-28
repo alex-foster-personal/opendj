@@ -2,7 +2,7 @@
 
 Ongoing tracking is a procedure, not a remembered verdict: every full harness
 run (driver.mjs + sampler.py + analyze.py) appends its headline KPIs to the
-project's existing perf KPI ledger ((private path), through
+project's existing perf KPI ledger (private-path-redacted, through
 scripts/perf/kpi_ledger_append.py), as `perflab_*` entries that share one
 capture_id, and `compare` says what moved against the previous capture from
 the SAME host class. Every entry carries the capture's revision, host,
@@ -47,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from scripts.perf.lab import manifest as stack_manifest
 
 REPO = Path(__file__).resolve().parents[3]
-LEDGER = REPO / "(private path)"
+LEDGER = REPO / "private-path-redacted"
 PREFIX = "perflab_"
 UNITS = {"pci": "index", "heap_C_mb": "MB", "class_a_paths_unbudgeted": "count"}
 

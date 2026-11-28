@@ -1,6 +1,6 @@
 /**
  * Declared keyframe steps for ControlExplainer SVG demo animations.
- * Unit tests parse the matching @keyframes blocks in ControlExplainer.svelte
+ * Unit tests parse the matching @keyframes blocks in ControlExplainerDemo.svelte
  * and assert this catalogue stays in sync and only uses transform/opacity.
  */
 export type ExplainerKeyframeStep = {

@@ -2,7 +2,7 @@
 
 Before this, each laptop's PAGE ran the take-over clash rule on its own copy of the other's claim,
 with its own 2 s freshness limit, while the engine only stored whatever role it was POSTed
-(docs/b2b-link/FE-LOGIC-AUDIT.md, moves 1 and 2). Two laptops could reach different verdicts:
+(private-path-redacted, moves 1 and 2). Two laptops could reach different verdicts:
 - a tie with an unreadable device id threw, and both stayed ON AIR;
 - one side saw the peer as stale and kept ON AIR while the other did not;
 - an HTTP client could POST ``on_air`` past the rule, and anyone could write the session tempo.
@@ -29,11 +29,9 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
+from apps.b2b_sync.contract import LaneLead, LinkRole
 from apps.shared.link_constants import CLAIM_PARAM_RE
 
-LinkRole = Literal["on_air", "following"]
-#: LINKLANE-01: whose grid the shared lane draws, from this engine's side.
-LaneLead = Literal["self", "peer"]
 ClashOutcome = Literal["keep", "yield"]
 
 _ROLES: Final[frozenset[str]] = frozenset({"on_air", "following"})

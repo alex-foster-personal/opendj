@@ -17,6 +17,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+from scripts import build_reqs_json
 from scripts import reqs_cited_unflipped as mod
 
 PAYLOAD = {
@@ -178,3 +181,25 @@ def test_a_read_that_succeeds_and_finds_nothing_is_a_real_zero(tmp_path: Path, c
     assert rc == 0, captured.err
     assert "cited pending ids=0" in captured.out, captured.out
     assert "UNKNOWN" not in captured.err, captured.err
+
+
+@pytest.mark.requirement("REQS-15089")
+def test_default_reader_builds_payload_without_opening_reqs_json(capsys, monkeypatch) -> None:
+    """[if] cited-unflipped uses this checkout [then] it builds in memory, [else stop]."""
+    if mod.REQS_JSON.exists():
+        mod.REQS_JSON.unlink()
+    reads: list[Path] = []
+    orig_read_text = Path.read_text
+
+    def _spy_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        if self.name == "reqs.json":
+            reads.append(self)
+        return orig_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", _spy_read_text)
+    monkeypatch.setattr(build_reqs_json, "build_payload", lambda: PAYLOAD)
+
+    rc = mod.main(["--strict"], fetch=lambda d: PRS)
+    out = capsys.readouterr().out
+    assert rc == 1 and "OPS-22" in out
+    assert not reads, "default reader must not open reqs.json"

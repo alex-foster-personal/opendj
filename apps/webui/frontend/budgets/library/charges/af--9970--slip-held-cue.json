@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 496817,
+  "measured_with_pr": 498366,
+  "sha": "539254bf82",
+  "date": "Wed 25 Nov 2026",
+  "reason": "branch af--9970--slip-held-cue grows the library surface; measured +1549 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

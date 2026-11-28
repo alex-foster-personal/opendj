@@ -23,6 +23,7 @@
 	import { attachmentSizeRefusal, pastedImageFile } from '$lib/rb/feedback-pin-attachment';
 	import type { ClientErrorContext } from '$lib/client-error-reporting';
 	import { OVERLAY_Z_INDEX } from '$lib/overlays/overlay-stack';
+	import { FEEDBACK_CONSENT_LABEL, withFeedbackConsent } from '$lib/feedback/feedback-consent';
 
 	/** Signature of `$lib/stores.svelte`'s `pushToast`, taken as a prop
 	 * instead of imported directly: the parent (FeedbackWidget.svelte)
@@ -71,6 +72,9 @@
 	/** Explicit refusal text for a paste rejected by size/type, or an upload
 	 * that failed at Save - never a silent drop (issue #1333 acceptance). */
 	let attachmentError: string | null = $state(null);
+	/** Opt-in (#15276): unticked by default, and back to unticked after each
+	 * saved pin, so consent is given per pin and never carried over. */
+	let feedbackConsent = $state(false);
 
 	const bodyStyle = $derived.by(() => {
 		if (pinDraft === null) return '';
@@ -241,12 +245,18 @@
 							nearby_anchors: submitted.placement.nearby_anchors
 						})
 			} as const;
+			const consentedBody = withFeedbackConsent(pinBody, feedbackConsent);
 			const attachment = pendingAttachment;
 			let saved: unknown;
 			if (attachment === null) {
-				saved = await addPin(pinBody);
+				saved = await addPin(consentedBody);
+				if (saved === 'queued') {
+					pushToast('Backend restarting: comment kept on this computer, sent when it is back', 'info', undefined, undefined, {
+						source: 'feedback-outbox'
+					});
+				}
 			} else {
-				const result = await addPinWithAttachment(pinBody, attachment);
+				const result = await addPinWithAttachment(consentedBody, attachment);
 				switch (result.kind) {
 					case 'created':
 						saved = true;
@@ -282,6 +292,7 @@
 					}
 				}
 			}
+			if (saved) feedbackConsent = false;
 			if (saved && pinDraft === submitted && pinDraft.text.trim() === submittedText)
 				pinDraft = null;
 		} finally {
@@ -329,8 +340,14 @@
 		{#if attachmentError !== null}
 			<p class="fb-hint fb-attachment-error">{attachmentError}</p>
 		{/if}
-		{#if pinDraft.anchor !== null}
+		{#if import.meta.env.DEV && pinDraft.anchor !== null}
 			<p class="fb-hint" title="Best-effort nearest stable element under the click">near {pinDraft.anchor}</p>
+		{/if}
+		{#if pinDraft.followOn === null}
+			<label class="fb-hint fb-consent" title="Nothing else is attached: no machine name, account or typed text">
+				<input type="checkbox" bind:checked={feedbackConsent} />
+				{FEEDBACK_CONSENT_LABEL}
+			</label>
 		{/if}
 		<div class="fb-row-btns">
 			<button
@@ -410,6 +427,12 @@
 	:global(.fb-hint) {
 		margin: 2px 0 0;
 		color: var(--muted, #9aa4b2);
+	}
+
+	.fb-consent {
+		display: flex;
+		align-items: center;
+		gap: 4px;
 	}
 
 	.fb-attachment-error {

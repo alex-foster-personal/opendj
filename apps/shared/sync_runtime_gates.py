@@ -14,12 +14,13 @@ page that is gone, and none of its flags say anything about now. The age comes
 from the engine's monotonic arrival stamp, never from wall-clock
 ``received_at``: see ``apps.shared.telemetry.live.MIRROR_RECEIVED_MONOTONIC_KEY``.
 
-A mirror of UNKNOWN age is still trusted. That is the opposite of what the
-telemetry gate does with the same input, on purpose: each gate fails toward
-its own cheap mistake. Wrongly sending one telemetry event costs nothing;
-wrongly starting a sync round puts SQLite write transactions and hub I/O under
-a deck that may be live. A refused round is loud (the journal says
-``deferred: deck_playing``) and Force sync overrides it.
+A mirror of UNKNOWN age fails CLOSED for sync: ``any_deck_playing`` still reads
+its playing flags and defers. That is the opposite of what the telemetry gate
+does with the same input, on purpose: each gate fails toward its own cheap
+mistake. Wrongly sending one telemetry event costs nothing; wrongly starting a
+sync round puts SQLite write transactions and hub I/O under a deck that may be
+live. A refused round is loud (the journal says ``deferred: deck_playing``) and
+Force sync overrides it. Only a KNOWN age past the bound releases the gate.
 
 WHAT THE BOUND CANNOT TELL APART
 
@@ -75,10 +76,13 @@ def any_deck_playing(
 ) -> bool:
     """True when a current ui_mirror shows at least one deck with playing=True.
 
-    A stale mirror (see the module docstring) answers False whatever it says.
+    A mirror whose age is known and past the bound (see the module docstring)
+    answers False whatever it says.     Unknown age fails closed: playing flags still defer.
     ``now_monotonic_s`` is the engine's monotonic clock; omit it outside tests.
     """
-    if ui_mirror is None or mirror_is_stale(ui_mirror, now_monotonic_s):
+    if ui_mirror is None:
+        return False
+    if mirror_is_stale(ui_mirror, now_monotonic_s):
         return False
     decks = ui_mirror.get("decks")
     if not isinstance(decks, dict):

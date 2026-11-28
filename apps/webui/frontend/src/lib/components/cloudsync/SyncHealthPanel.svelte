@@ -133,7 +133,7 @@
 			{run.error_kind}: {run.error_message}
 		</p>
 	{:else if run}
-		<p style="color: var(--muted); font-size: 0.82rem;">
+		<p style="color: var(--muted); font-size: 11px;">
 			Last sync pushed
 			<span title="Rows this machine offered the hub on the last successful sync">{run.pushed}</span
 			>
@@ -228,14 +228,14 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 10px;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	.verdict {
 		padding: 3px 10px;
 		border-radius: 999px;
 		border: 1px solid var(--border);
 		font-weight: 600;
-		font-size: 0.8rem;
+		font-size: 11px;
 		white-space: nowrap;
 	}
 	.verdict.ok {
@@ -260,13 +260,13 @@
 	}
 	dl.readouts dt {
 		color: var(--muted);
-		font-size: 0.72rem;
+		font-size: 10px;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 	}
 	dl.readouts dd {
 		margin: 2px 0 0;
-		font-size: 0.95rem;
+		font-size: 12px;
 		font-variant-numeric: tabular-nums;
 		cursor: help;
 	}
@@ -276,12 +276,12 @@
 	}
 	.sync-error {
 		color: var(--danger);
-		font-size: 0.82rem;
+		font-size: 11px;
 		margin: 8px 0 0;
 	}
 	.cli-twin {
 		color: var(--muted);
-		font-size: 0.76rem;
+		font-size: 10px;
 		margin: 10px 0 0;
 	}
 </style>

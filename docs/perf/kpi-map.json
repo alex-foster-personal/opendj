@@ -1,5 +1,5 @@
 {
-  "_doc": "Binds the UX scenarios S1-S13 in (private path) to the KPI names recorded in kpi-ledger.json, and to the budget each must meet. Read by scripts/perf/kpi_scorecard.py (`just perf-kpis`). The scenario set here must match the spec exactly; the scorecard fails loudly when they drift, because a scorecard that silently drops a scenario reports a clean board by having no checks. A scenario with an empty `kpis` list is NOT a pass: it is a scenario nobody can score, which is the state the scorecard exists to make visible.",
+  "_doc": "Binds the UX scenarios S1-S13 in private-path-redacted to the KPI names recorded in kpi-ledger.json, and to the budget each must meet. Read by scripts/perf/kpi_scorecard.py (`just perf-kpis`). The scenario set here must match the spec exactly; the scorecard fails loudly when they drift, because a scorecard that silently drops a scenario reports a clean board by having no checks. A scenario with an empty `kpis` list is NOT a pass: it is a scenario nobody can score, which is the state the scorecard exists to make visible.",
   "schema_version": 2,
   "direction_note": "`lower_is_better` false means a bigger number is better (frames per second, throughput). `budget` is the spec's Target, `acceptable` its Acceptable, `breaking` its Breaking. Units follow the ledger entry's own unit. `required` entries are normally a plain KPI name, which inherits the scenario's own budget/acceptable/breaking/unit (schema_version 1 shape). A scenario whose required KPIs do NOT share one threshold - S2's 16ms visual feedback next to its 30ms audible budget, S4's ms frame delta next to its % dropped-frame budget, S7's ms p95 next to its 0-tolerance dropped-keystroke count - uses a dict entry instead, carrying its own kpi/unit/budget/acceptable/breaking/lower_is_better (schema_version 2 addition, `_resolve_required` in the scorer normalizes both shapes).",
   "scenarios": {
@@ -513,6 +513,52 @@
       ],
       "capture_method": "client-telemetry login span (submit mark to first recordLibraryLoadTiming) plus auth-route AuthTimer; scored value is in-app (Google consent excluded)",
       "absent_verdict": "UNKNOWN"
+    },
+    "IDLE-FAM": {
+      "title": "Idle footprint and monitor coverage",
+      "class": "P2",
+      "kpis": [
+        "idle_family_rss_mb",
+        "idle_family_cpu_pct",
+        "monitor_coverage_pct"
+      ],
+      "unit": "MB",
+      "budget": 900,
+      "acceptable": 1200,
+      "breaking": 2000,
+      "lower_is_better": true,
+      "spec_cells": {
+        "target": "RSS <=900 MB, CPU <=5%, coverage >=95%",
+        "acceptable": "RSS <=1200 MB, CPU <=15%, coverage >=90%",
+        "breaking": "RSS >2000 MB, CPU >50%, coverage <70%"
+      },
+      "required": [
+        {
+          "kpi": "idle_family_rss_mb",
+          "unit": "MB",
+          "lower_is_better": true,
+          "budget": 900,
+          "acceptable": 1200,
+          "breaking": 2000
+        },
+        {
+          "kpi": "idle_family_cpu_pct",
+          "unit": "%",
+          "lower_is_better": true,
+          "budget": 5,
+          "acceptable": 15,
+          "breaking": 50
+        },
+        {
+          "kpi": "monitor_coverage_pct",
+          "unit": "%",
+          "lower_is_better": false,
+          "budget": 95,
+          "acceptable": 90,
+          "breaking": 70
+        }
+      ],
+      "capture_method": "`scripts/perf/process_coverage.py --json` after 10 min idle, library open, no deck loaded"
     }
   },
   "proxy_note": "Superseded by `required` plus `context_kpis`. A scenario scores ONLY on its required KPIs, the ones that prove the thing the scenario is about. Everything else bound to it prints as context and never scores. This replaced an earlier `proxy_only` flag that had to be set by hand, and which a reviewer correctly showed was not enough: with an any-measured test, S2 would have reported PASS the moment press-to-schedule was recorded, while press-to-AUDIBLE, the number the scenario exists for, was still missing.",

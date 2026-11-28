@@ -92,7 +92,14 @@ function installBrowserGlobals() {
 before(async () => {
 	originalFetch = globalThis.fetch;
 	installBrowserGlobals();
-	appInit = await loadTypeScriptModule('src/lib/rb/app-init.ts', { viteApiBase: API_BASE });
+	appInit = await loadTypeScriptModule('src/lib/rb/app-init.ts', {
+		viteApiBase: API_BASE,
+		alias: {
+			'$lib/rb/live-transport-watch.svelte': fileURLToPath(
+				new URL('./fake-live-transport-watch.mjs', import.meta.url)
+			)
+		}
+	});
 });
 
 afterEach(() => {
@@ -243,11 +250,7 @@ test('startAppInstruments wires silence source PCM reader', () => {
 		/stem_envelopes: deckStemEnvelopes\(id\)/,
 		'a stem deck must be read through its parts, not its mix (AUDIOLIVE-17)'
 	);
-	assert.match(
-		source,
-		/setSilenceSourceReader\(null\)/,
-		'teardown must clear the source reader'
-	);
+	assert.match(source, /setSilenceSourceReader\(null\)/, 'teardown must clear the source reader');
 });
 
 test('the root layout actually calls startAppInstruments', () => {

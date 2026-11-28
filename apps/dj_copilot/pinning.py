@@ -12,18 +12,13 @@ from apps.shared.harmonic import (
     key_to_camelot,
 )
 
+from .constants import AVG_TRACK_MINUTES
 from .set_goal import SetGoal
 
 PEAK_WINDOW_FRAC = 0.15
 _OPENER_ENERGY_DIST_UNKNOWN = 10.0
 _OPENER_KEY_MISMATCH_DEFAULT = 1
 _OPENER_KEY_MISMATCH_INVALID = 12
-
-
-def _avg_track_minutes() -> float:
-    from .solver import AVG_TRACK_MINUTES
-
-    return AVG_TRACK_MINUTES
 
 
 PinRole = Literal["opener", "peak", "closer"]
@@ -76,7 +71,7 @@ def _first_occurrence(tracks: list[TrackFeature], stable_id: str) -> int | None:
 
 def peak_window_slot_indices(goal: SetGoal, total: int) -> list[int]:
     peak_t = float(goal.peak_at_min) if goal.peak_at_min is not None else float(goal.duration_min) / 2.0
-    avg = _avg_track_minutes()
+    avg = AVG_TRACK_MINUTES
     window_min = max(avg, PEAK_WINDOW_FRAC * float(goal.duration_min))
     return [i for i in range(total) if abs(i * avg - peak_t) <= window_min]
 

@@ -206,7 +206,7 @@ def test_list_refuses_an_unknown_order_or_verdict(conn: sqlite3.Connection) -> N
 def test_store_never_hardcodes_a_database_path() -> None:
     """The router must hand in the cloudsync-style write connection."""
     source = Path(store.__file__).read_text(encoding="utf-8")
-    assert "(private path)" in source, "the docstring must name the trap"
+    assert "private-path-redacted" in source, "the docstring must name the trap"
     assert "open_rw(" not in source, "store.py opens no connection of its own"
 
 

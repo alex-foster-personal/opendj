@@ -125,7 +125,7 @@ export default defineConfig({
 	captureGitInfo: { commit: false, diff: false },
 	testDir: '.',
 	// Named individually, never a glob (same reason as the webkit config).
-	testMatch: ['setup-entry-points.spec.ts', 'deckload-smoke.spec.ts'],
+	testMatch: ['setup-entry-points.spec.ts', 'deckload-smoke.spec.ts', 'shell-capture.spec.ts'],
 	grepInvert: /the build identity chip states this app address in its foldout/,
 	fullyParallel: false,
 	workers: 1,

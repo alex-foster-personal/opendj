@@ -42,6 +42,8 @@ def _write_mp3_bundle(
     *,
     source_path: Path | None = None,
     stale_policy: bool = False,
+    quality_policy: object = None,
+    include_quality_policy: bool = True,
 ) -> Path:
     """Tiny synthetic bundle: dummy part bytes + a v3 files map naming .mp3."""
     bundle = stems_dir / stable_id
@@ -69,21 +71,23 @@ def _write_mp3_bundle(
         "path": str(source_path) if source_path is not None else "/music/source.mp3",
         "sha256": "c" * 64,
     }
-    (bundle / MANIFEST_FILENAME).write_text(
-        json.dumps(
-            {
-                "schema_version": 3,
-                "stable_id": stable_id,
-                "layout": "demucs4",
-                "model": {"name": "htdemucs", "version": "4.0.1"},
-                "source": source,
-                "files": files,
-                "audio": {"sample_rate": 44_100, "frame_count": 44_100, "channels": 2},
-                "codec": "mp3",
-                "size_policy": policy,
-            }
+    manifest = {
+        "schema_version": 3,
+        "stable_id": stable_id,
+        "layout": "demucs4",
+        "model": {"name": "htdemucs", "version": "4.0.1"},
+        "source": source,
+        "files": files,
+        "audio": {"sample_rate": 44_100, "frame_count": 44_100, "channels": 2},
+        "codec": "mp3",
+        "size_policy": policy,
+    }
+    if include_quality_policy:
+        manifest["quality_policy"] = (
+            {"verdict": "compliant"} if quality_policy is None else quality_policy
         )
-        + "\n",
+    (bundle / MANIFEST_FILENAME).write_text(
+        json.dumps(manifest) + "\n",
         encoding="utf-8",
     )
     return bundle
@@ -379,4 +383,52 @@ def test_stem12746_rebuild_publish_cli_uploads_then_merges_pointer(
     assert published[stable_id] == expected
     for digest in expected.values():
         assert assets.head_object(cfg.audio_bucket, asset_object_key(digest)) is not None
+    assert index_s3.get_object(cfg.audio_bucket, INDEX_OBJECT_KEY) is not None
+
+
+@pytest.mark.requirement("STEM-16355")
+def test_stem15365_rebuild_publish_cli_excludes_rejected_bundles(
+    tmp_path: Path, cfg: CloudConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] rebuild --publish sees mixed verdicts [then] only compliant assets publish, [else stop]."""
+    from apps.cloud.asset_store import asset_object_key
+    from apps.cloud.lock import FakeS3Client
+    from apps.cloud.stem_index import INDEX_OBJECT_KEY, fetch_index, publish_index
+    from tests.cloudsync.conftest import InMemoryAssetS3
+
+    data_dir = tmp_path / "data"
+    stems = data_dir / "state" / "stems"
+    accepted_id = "a" * 40
+    missing_id = "b" * 40
+    rejected_id = "c" * 40
+    accepted = _write_mp3_bundle(stems, accepted_id)
+    missing = _write_mp3_bundle(stems, missing_id, include_quality_policy=False)
+    rejected = _write_mp3_bundle(
+        stems, rejected_id, quality_policy={"verdict": "violation"}
+    )
+    assets = InMemoryAssetS3()
+    index_s3 = FakeS3Client()
+    prior = {"remote-entry": {MANIFEST_FILENAME: "e" * 64}}
+    publish_index(cfg, index_s3, prior)
+
+    monkeypatch.setattr("apps.cloud.config.CloudConfig.from_env", lambda: cfg)
+    monkeypatch.setattr("apps.cloud.asset_store.boto3_asset_client", lambda _cfg: assets)
+    monkeypatch.setattr("apps.cloud.replicate.boto3_s3_client", lambda _cfg: index_s3)
+
+    args = build_parser().parse_args(
+        ["rebuild", "--data-dir", str(data_dir), "--publish"]
+    )
+    assert int(args.func(args)) == 0
+
+    published = fetch_index(cfg, index_s3)
+    expected = entry_from_bundle_dir(accepted)
+    assert published == {**prior, accepted_id: expected}
+    accepted_keys = {
+        (cfg.audio_bucket, asset_object_key(digest))
+        for digest in expected.values()
+    }
+    assert set(assets.put_calls) == accepted_keys
+    assert set(assets.store) == accepted_keys
+    assert missing.name not in published
+    assert rejected.name not in published
     assert index_s3.get_object(cfg.audio_bucket, INDEX_OBJECT_KEY) is not None

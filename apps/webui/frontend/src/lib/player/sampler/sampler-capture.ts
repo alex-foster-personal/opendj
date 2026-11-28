@@ -1,6 +1,6 @@
 /**
  * Edge sampler: read a deck's engaged loop and mix state into a capture request
- * ((private path) section 3.2; sampler_capture on the bus, the loop drag later).
+ * (private-path-redacted section 3.2; sampler_capture on the bus, the loop drag later).
  * Thin state reader; the mapping is pure in sampler-capture-vector.ts.
  *
  * Requirements (mini-PRD):
@@ -9,6 +9,7 @@
  */
 
 import { getDeckState, mixerState } from '$lib/player/state.svelte';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
 import type { DeckId } from '$lib/rb/deck-id';
 import { loopBeatCount, vectorFromDeckMix } from './sampler-capture-vector';
 import type { CaptureRequest } from './sampler-types';
@@ -37,6 +38,7 @@ export function captureDeckLoop(deck: number): Omit<CaptureRequest, 'set_id' | '
 		beats: loopBeatCount(loop.in_ms, loop.out_ms, loop.beat_length, st.bpm),
 		vector: vectorFromDeckMix({
 			trimKnob: ch.trim,
+			trimRangeDb: uiPrefs.trim_range_db,
 			eqKnobs: { low: ch.eq_low, mid: ch.eq_mid, high: ch.eq_high },
 			filterKnob: ch.filter,
 			stems,

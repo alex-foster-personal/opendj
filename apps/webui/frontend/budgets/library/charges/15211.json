@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 441700,
+  "measured_with_pr": 442036,
+  "sha": "92aaef4403",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR #15211 (OJ agent surfaces) grows the library surface; CI measured +336 B gzip over main at 92aaef4403 (run 44219907258, the frontend job's budget step); ceiled to KiB plus 1 KiB because main moved 73 commits since that measurement and this head merges it.",
+  "payback": "none planned; the growth is the feature's own code on this surface"
+}

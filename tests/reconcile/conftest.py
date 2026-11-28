@@ -1,7 +1,7 @@
 """Shared real-library precondition for tests/reconcile.
 
 Several tests in this package assert against the actual on-disk library
-(``(private path)``, or ``$MDT_DATA_DIR/state/state.db``) rather than a
+(``private-path-redacted``, or ``$MDT_DATA_DIR/state/state.db``) rather than a
 synthetic fixture, and must skip cleanly when there is no real library to
 point at. "No real library" means the db is absent, unreadable, or present
 with a schema but zero track rows -- a bare-schema state.db (created by

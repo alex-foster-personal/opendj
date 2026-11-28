@@ -1,4 +1,4 @@
-"""Content-addressed asset tier on R2 (ADR 06, ``(private path)``).
+"""Content-addressed asset tier on R2 (ADR 06, ``private-path-redacted``).
 
 R2 is the CANONICAL home of every large derived artifact: stem bundles, HQ
 audio copies, listening evidence. Objects are content-addressed::

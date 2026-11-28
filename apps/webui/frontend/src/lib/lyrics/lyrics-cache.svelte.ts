@@ -1,7 +1,7 @@
 /**
  * On-demand lyric cache - the ONE place word/line payloads live in RAM.
  *
- * A playlist's worth of word timings is
+ * Per the maintainer's spec (Mon 31 Aug 2026): a playlist's worth of word timings is
  * too much to preload, so lyrics load on demand - either when a row scrolls
  * into view (the preview-strip reveal pattern) or on a 500ms debounced
  * hover - and then STAY cached until evicted or the playlist changes.

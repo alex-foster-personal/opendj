@@ -10,6 +10,7 @@
  * drill-in still lands on deck 1 and moves down still walk the lanes (#13703).
  */
 import { selId } from '$lib/keyboard/selector-register';
+import type { SelectorNodeKind } from '$lib/keyboard/selector-tree';
 import type { DeckId } from '$lib/rb/deck-slots';
 import type { DeckLayoutMode } from '$lib/rb/deck-layout-prefs';
 
@@ -33,4 +34,12 @@ export function waveSamplerSelectorId(): string {
 /** Returns the selector leaf id of one library pane. */
 export function libraryPaneSelectorId(pane: LibraryPane): string {
 	return `${selId.section('library')}.${pane}`;
+}
+
+/**
+ * Returns the selector kind of one library pane. The track list is a group because every
+ * TrackTable row registers `library.track.<id>` under it; a leaf there makes the tree throw.
+ */
+export function libraryPaneSelectorKind(pane: LibraryPane): SelectorNodeKind {
+	return pane === 'tracks' ? 'group' : 'leaf';
 }

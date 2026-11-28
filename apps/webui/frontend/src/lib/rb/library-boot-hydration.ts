@@ -19,6 +19,7 @@ import {
 } from '$lib/rb/api-rb';
 import { bootScheduler } from '$lib/rb/boot-scheduler';
 import { hydrateConfirmPrefsFromDisk } from '$lib/rb/prefs.svelte';
+import { setLibraryBootPhase } from './library-boot-progress.svelte';
 import { libraryIndexIsCurrent, loadLibraryIndex, peekLibraryIndex } from './library-index';
 
 /** Per-request page size for BrowserPanel's listing pages after the first. */
@@ -34,6 +35,8 @@ export interface LibraryBootPrefetch {
 	readonly tracksPromise: Promise<TracksPageHydrated>;
 	readonly prefsPromise: Promise<void>;
 	readonly playlistsPromise: Promise<PlaylistSummaryHydrated[]>;
+	/** Settles (never rejects) when the boot index walk ends; null on a route with no walk. The launch screen's `library_index` milestone. */
+	readonly indexSettled: Promise<void> | null;
 }
 
 /** @deprecated Use LibraryBootPrefetch */
@@ -82,6 +85,7 @@ export function setFallbackPlaylistsFetchForTests(fn: FetchBootPlaylists | null)
 export function resetLibraryBootHydrationForTests(): void {
 	bootPrefetch = null;
 	bootListingWalkSettled();
+	setLibraryBootPhase('idle');
 	setFetchBootTracksPageForTests(null);
 	setFetchBootPlaylistsForTests(null);
 	setPrefsHydratorForTests(null);
@@ -109,13 +113,14 @@ export function routeRunsBootListingWalk(pathname: string): boolean {
 export function startLibraryBootHydration(listingWalkRuns = true): void {
 	if (bootPrefetch !== null) return;
 	const startedAt = bootNowMs();
-	if (listingWalkRuns) settleBootListingWalk = bootScheduler.listingWalkStarted();
-	bootPrefetch = {
-		startedAt,
-		prefsPromise: prefsHydrator(),
-		tracksPromise: fetchBootTracksPage(LIBRARY_BOOT_FIRST_PAGE_SIZE),
-		playlistsPromise: fetchBootPlaylists()
-	};
+	if (listingWalkRuns) {
+		settleBootListingWalk = bootScheduler.listingWalkStarted();
+		// #15949: the library header says the rest is still loading until the index lands.
+		setLibraryBootPhase('walking');
+	}
+	const prefsPromise = prefsHydrator();
+	const tracksPromise = fetchBootTracksPage(LIBRARY_BOOT_FIRST_PAGE_SIZE);
+	const playlistsPromise = fetchBootPlaylists();
 	// LIBM-171: the whole index follows the first page (the engine is GIL-bound,
 	// so not beside it). A failure here is the pane's to report when it loads.
 	// The index IS the boot listing, so its arrival (or failure) ends the walk.
@@ -124,13 +129,17 @@ export function startLibraryBootHydration(listingWalkRuns = true): void {
 	// the walk, and every deferred boot task (feedback todos, auth/me, jobs,
 	// telemetry, ...) waits for boot-scheduler's 10 s ceiling. Measured on main
 	// after #5549, Tue 6 Oct 2026: feedback hydrated at 12.5 s, not ~3.5 s.
-	if (listingWalkRuns) {
-		void bootPrefetch.tracksPromise
-			.catch(() => undefined)
-			.then(() => loadBootIndex())
-			.catch(() => undefined)
-			.finally(() => bootListingWalkSettled());
-	}
+	const indexSettled = listingWalkRuns
+		? tracksPromise
+				.catch(() => undefined)
+				.then(() => loadBootIndex())
+				.then(
+					() => setLibraryBootPhase('done'),
+					() => setLibraryBootPhase('failed')
+				)
+				.finally(() => bootListingWalkSettled())
+		: null;
+	bootPrefetch = { startedAt, prefsPromise, tracksPromise, playlistsPromise, indexSettled };
 }
 
 let loadBootIndex: () => Promise<unknown> = () => loadLibraryIndex();
@@ -233,4 +242,4 @@ export async function loadAllTracksIndex(): Promise<readonly TrackIndexItemWire[
 	}
 }
 
-export { invalidateLibraryIndex } from './library-index';
+export { invalidateLibraryIndex, onLibraryIndexReplaced } from './library-index';

@@ -338,6 +338,30 @@ export async function createPlaylist(name: string): Promise<PlaylistRowWire> {
 	}
 }
 
+/** Issue #15616/#15626: create a folder or a list inside a folder in one POST
+ * (`kind` and `parent_id`, #15606), so a sub-list never shows at the root first. */
+export async function createPlaylistInFolder(
+	undoSession: string,
+	name: string,
+	kind: 'folder' | 'playlist',
+	parentId: string | null
+): Promise<PlaylistRowWire> {
+	try {
+		// The placement is an organization write: the server refuses it (422) without the caller's undo stack.
+		return await unwrap(
+			api.POST('/api/v1/playlists', {
+				params: { header: { 'X-Undo-Session': undoSession } },
+				body: { name, kind, parent_id: parentId }
+			})
+		);
+	} catch (error) {
+		if (error instanceof ApiError) {
+			throw new Error(`create ${kind} failed (${error.status}): ${_messageOf(error)}`);
+		}
+		throw error;
+	}
+}
+
 /** PUT /playlist-tree/order - the user's playlist tree order, top to bottom
  * (LIBTREE-01). The tree reads it back as each playlist's `seq`. */
 export async function putPlaylistTreeOrder(order: string[]): Promise<string[]> {

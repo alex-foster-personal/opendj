@@ -1,5 +1,5 @@
 /* Edge sampler tokens: the approved mock's own colours and type
- * ((private path), variant D),
+ * (private-path-redacted, variant D),
  * its :root palette plus every literal colour its sampler rules use.
  * The one place sampler components take colour and type from (`var(--es-*)`);
  * tests/unit/edge-sampler-tokens.test.mjs holds these values to the mock.

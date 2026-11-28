@@ -4,7 +4,7 @@
  * Backend lists present mounts via GET /api/v1/usb/volumes (read-only).
  * Local metadata (yours / music / name / forgotten) persists in localStorage.
  * Never writes to a USB mount from this pass.
- * Future agentic check/fix: (private path)/
+ * Future agentic check/fix: private-path-redacted/
  */
 import { ApiError, api, unwrap } from '../api/rb-http';
 import { uiPrefs } from '$lib/rb/prefs.svelte';

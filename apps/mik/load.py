@@ -1,7 +1,7 @@
 """The gated MIK loader: plan first, write only what has been proven.
 
 Three destinations, chosen by whether we know which track the analysis belongs
-to (see ``(private path)``):
+to (see ``private-path-redacted``):
 
 ==========================  ==================================================
 destination                 for

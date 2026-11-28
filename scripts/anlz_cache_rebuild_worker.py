@@ -2,7 +2,7 @@
 """Background worker for ``anlz.cache_rebuild`` jobs.
 
 Reads a JSON payload from ``--payload-file`` and rebuilds schema-versioned entries
-under ``(private path)/``. Emits JSON-lines progress on stdout for the
+under ``private-path-redacted/``. Emits JSON-lines progress on stdout for the
 engine jobs runner.
 """
 

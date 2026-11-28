@@ -100,7 +100,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		min-width: 0;
+		/* 16294: never shrink below the input, else the 130px input overflows under the next icons. */
+		flex-shrink: 0;
 	}
 
 	.cmd-input {

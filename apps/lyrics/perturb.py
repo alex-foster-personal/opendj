@@ -1,6 +1,6 @@
 """Perturbation harness: fabricate wrong-version lyric sheets with KNOWN edits.
 
-Track A of (private path) round 1. Each perturbation takes a
+Track A of private-path-redacted round 1. Each perturbation takes a
 song's true word list (with line_final flags), applies ONE structural edit at
 line granularity, and returns the corrupted sheet plus the ground-truth edit
 op and a word-level source map (perturbed index -> original word index, None

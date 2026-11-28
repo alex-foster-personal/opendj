@@ -1,0 +1,1670 @@
+{
+  "source": "XDJ-RR_List_of_MIDI_Message_ver101_e.pdf (official AlphaTheta, ver101; sha256 46d82ff4c6e8822d39fa91aca217d237065c0f39adcbc2f726ca5b1ca5b210ce; retrieved 2026-11-21; local only)",
+  "device": "XDJ-RR",
+  "vendor": "Pioneer DJ / AlphaTheta",
+  "channel_conventions": {
+    "deck_rows": "section deck: representative ch1 expands to ch1-4 for logical decks 1-4; diagram left=1, right=2.",
+    "pad_rows": "section pads: representative ch6 expands to ch6-9 for logical decks 1-4; diagram left=6, right=7. SHIFT changes note by +8, not channel.",
+    "global_rows": "Browser ch1 (shared with deck 1); mixer/effect ch5 with explicit per-deck data1 codes.",
+    "exceptions": "deck_select and pc_control_mode use representative ch1 and expand to ch1-4. No other browser/system row expands.",
+    "physical_decks": "Two physical decks; four logical deck channels are a protocol capability, not four physical decks."
+  },
+  "controls": [
+    {
+      "name": "jog_platter_speed",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 16,
+      "layer": "base",
+      "notes": "[1-1] Platter rotation; speed centered at 64, range 0-127. Deck channels 1-4."
+    },
+    {
+      "name": "jog_platter_speed_shift",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 51,
+      "layer": "shift",
+      "notes": "[1-1] Platter rotation; speed centered at 64, range 0-127. Deck channels 1-4.; +SHIFT."
+    },
+    {
+      "name": "jog_platter_rotate",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 34,
+      "layer": "base",
+      "notes": "[1-1] Platter rotation; relative count, clockwise from 65, counterclockwise from 63. Deck channels 1-4."
+    },
+    {
+      "name": "jog_platter_rotate_shift",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 41,
+      "layer": "shift",
+      "notes": "[1-1] Platter rotation; relative count, clockwise from 65, counterclockwise from 63. Deck channels 1-4.; +SHIFT."
+    },
+    {
+      "name": "jog_wheel_speed",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 48,
+      "layer": "base",
+      "notes": "[1-1] Wheel-side rotation; speed centered at 64, range 0-127. Deck channels 1-4."
+    },
+    {
+      "name": "jog_wheel_speed_shift",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 54,
+      "layer": "shift",
+      "notes": "[1-1] Wheel-side rotation; speed centered at 64, range 0-127. Deck channels 1-4.; +SHIFT."
+    },
+    {
+      "name": "jog_wheel_rotate",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 33,
+      "layer": "base",
+      "notes": "[1-1] Wheel-side rotation; relative count, clockwise from 65, counterclockwise from 63. Deck channels 1-4."
+    },
+    {
+      "name": "jog_wheel_rotate_shift",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 38,
+      "layer": "shift",
+      "notes": "[1-1] Wheel-side rotation; relative count, clockwise from 65, counterclockwise from 63. Deck channels 1-4.; +SHIFT."
+    },
+    {
+      "name": "jog_touch",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 32,
+      "layer": "base",
+      "notes": "[1-1] Platter touch; 0 release, 127 touch. Deck channels 1-4."
+    },
+    {
+      "name": "jog_touch_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 72,
+      "layer": "shift",
+      "notes": "[1-1] Platter touch; 0 release, 127 touch. Deck channels 1-4.; +SHIFT."
+    },
+    {
+      "name": "tempo_msb",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 0,
+      "layer": "base",
+      "notes": "[1-2] Tempo MSB, paired with CC32 LSB, 14-bit 0-16383. Deck channels 1-4."
+    },
+    {
+      "name": "tempo_lsb",
+      "section": "deck",
+      "type": "cc",
+      "ch": 1,
+      "code": 32,
+      "layer": "base",
+      "notes": "[1-2] Tempo LSB, paired with CC0 MSB. Deck channels 1-4."
+    },
+    {
+      "name": "master_tempo",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 17,
+      "layer": "base",
+      "notes": "[1-3] MASTER TEMPO; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "tempo_range",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 16,
+      "layer": "base",
+      "notes": "[1-4] TEMPO RANGE; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "sync",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 31,
+      "layer": "base",
+      "notes": "[1-5] SYNC; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "sync_long",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 71,
+      "layer": "base",
+      "notes": "[1-5] SYNC long press, not SHIFT; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "master",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 30,
+      "layer": "base",
+      "notes": "[1-6] MASTER; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "jog_mode",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 18,
+      "layer": "base",
+      "notes": "[1-7] JOG MODE; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "track_search_fwd",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 4,
+      "layer": "base",
+      "notes": "[1-8] TRACK SEARCH forward; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "track_search_rev",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 5,
+      "layer": "base",
+      "notes": "[1-8] TRACK SEARCH reverse; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "search_fwd",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 2,
+      "layer": "base",
+      "notes": "[1-9] SEARCH forward; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "search_rev",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 3,
+      "layer": "base",
+      "notes": "[1-9] SEARCH reverse; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "loop_in",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 6,
+      "layer": "base",
+      "notes": "[1-10] LOOP IN; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "loop_in_long",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 69,
+      "layer": "base",
+      "notes": "[1-10] LOOP IN long press, not SHIFT; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "loop_out",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 7,
+      "layer": "base",
+      "notes": "[1-11] LOOP OUT; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "reloop_exit",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 8,
+      "layer": "base",
+      "notes": "[1-12] RELOOP/EXIT; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "cue_loop_next",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 11,
+      "layer": "base",
+      "notes": "[1-13] CUE/LOOP CALL next; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "cue_loop_prev",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 12,
+      "layer": "base",
+      "notes": "[1-14] CUE/LOOP CALL previous; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "cue_loop_delete",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 13,
+      "layer": "base",
+      "notes": "[1-15] CUE/LOOP DELETE; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "cue_loop_memory",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 10,
+      "layer": "base",
+      "notes": "[1-16] CUE/LOOP MEMORY; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "play_pause",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 0,
+      "layer": "base",
+      "notes": "[1-17] PLAY/PAUSE; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "cue",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 1,
+      "layer": "base",
+      "notes": "[1-18] CUE; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "load",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 81,
+      "layer": "base",
+      "notes": "[1-19] LOAD; 0 release, 127 press. Deck channels 1-4."
+    },
+    {
+      "name": "beat_left",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 76,
+      "layer": "base",
+      "notes": "[2-1] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "beat_left_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 120,
+      "layer": "shift",
+      "notes": "[2-1] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "beat_right",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 77,
+      "layer": "base",
+      "notes": "[2-1] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "beat_right_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 121,
+      "layer": "shift",
+      "notes": "[2-1] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_select_echo",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 55,
+      "layer": "base",
+      "notes": "[2-2] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "effect_select_echo_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 104,
+      "layer": "shift",
+      "notes": "[2-2] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_select_reverb",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 54,
+      "layer": "base",
+      "notes": "[2-2] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "effect_select_reverb_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 122,
+      "layer": "shift",
+      "notes": "[2-2] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_select_flanger",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 50,
+      "layer": "base",
+      "notes": "[2-2] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "effect_select_flanger_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 110,
+      "layer": "shift",
+      "notes": "[2-2] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_channel_1",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 34,
+      "layer": "base",
+      "notes": "[2-3] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "effect_channel_1_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 56,
+      "layer": "shift",
+      "notes": "[2-3] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_channel_2",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 35,
+      "layer": "base",
+      "notes": "[2-3] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "effect_channel_2_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 63,
+      "layer": "shift",
+      "notes": "[2-3] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_channel_master",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 41,
+      "layer": "base",
+      "notes": "[2-3] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "effect_channel_master_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 44,
+      "layer": "shift",
+      "notes": "[2-3] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "effect_level_depth",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 91,
+      "layer": "base",
+      "notes": "[2-4] LEVEL/DEPTH absolute 0-127."
+    },
+    {
+      "name": "effect_level_depth_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 119,
+      "layer": "shift",
+      "notes": "[2-4] LEVEL/DEPTH absolute 0-127.; +SHIFT."
+    },
+    {
+      "name": "beat_effect_on",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 64,
+      "layer": "base",
+      "notes": "[2-5] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "beat_effect_on_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 52,
+      "layer": "shift",
+      "notes": "[2-5] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "color_pitch",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 86,
+      "layer": "base",
+      "notes": "[2-7] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "color_pitch_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 125,
+      "layer": "shift",
+      "notes": "[2-7] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "color_dub_echo",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 106,
+      "layer": "base",
+      "notes": "[2-8] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "color_dub_echo_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 127,
+      "layer": "shift",
+      "notes": "[2-8] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "color_noise",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 85,
+      "layer": "base",
+      "notes": "[2-9] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "color_noise_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 124,
+      "layer": "shift",
+      "notes": "[2-9] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "color_filter",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 87,
+      "layer": "base",
+      "notes": "[2-10] Switch/button value 0 off, 127 on."
+    },
+    {
+      "name": "color_filter_shift",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 126,
+      "layer": "shift",
+      "notes": "[2-10] Switch/button value 0 off, 127 on.; +SHIFT."
+    },
+    {
+      "name": "color_deck1",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 5,
+      "layer": "base",
+      "notes": "[2-6] COLOR deck 1; absolute 0-127."
+    },
+    {
+      "name": "color_deck2",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 10,
+      "layer": "base",
+      "notes": "[2-6] COLOR deck 2; absolute 0-127."
+    },
+    {
+      "name": "color_deck3",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 22,
+      "layer": "base",
+      "notes": "[2-6] COLOR deck 3; absolute 0-127."
+    },
+    {
+      "name": "color_deck4",
+      "section": "effect",
+      "type": "cc",
+      "ch": 5,
+      "code": 83,
+      "layer": "base",
+      "notes": "[2-6] COLOR deck 4; absolute 0-127."
+    },
+    {
+      "name": "crossfader",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 11,
+      "layer": "base",
+      "notes": "[3-1] Crossfader; left 0, right 127."
+    },
+    {
+      "name": "channel_fader_deck1",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 17,
+      "layer": "base",
+      "notes": "[3-2] channel fader deck 1; absolute 0-127."
+    },
+    {
+      "name": "channel_fader_deck2",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 18,
+      "layer": "base",
+      "notes": "[3-2] channel fader deck 2; absolute 0-127."
+    },
+    {
+      "name": "channel_fader_deck3",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 19,
+      "layer": "base",
+      "notes": "[3-2] channel fader deck 3; absolute 0-127."
+    },
+    {
+      "name": "channel_fader_deck4",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 20,
+      "layer": "base",
+      "notes": "[3-2] channel fader deck 4; absolute 0-127."
+    },
+    {
+      "name": "trim_deck1",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 1,
+      "layer": "base",
+      "notes": "[3-4] trim deck 1; absolute 0-127."
+    },
+    {
+      "name": "trim_deck2",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 6,
+      "layer": "base",
+      "notes": "[3-4] trim deck 2; absolute 0-127."
+    },
+    {
+      "name": "trim_deck3",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 12,
+      "layer": "base",
+      "notes": "[3-4] trim deck 3; absolute 0-127."
+    },
+    {
+      "name": "trim_deck4",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 80,
+      "layer": "base",
+      "notes": "[3-4] trim deck 4; absolute 0-127."
+    },
+    {
+      "name": "eq_high_deck1",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 2,
+      "layer": "base",
+      "notes": "[3-5] eq high deck 1; absolute 0-127."
+    },
+    {
+      "name": "eq_high_deck2",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 7,
+      "layer": "base",
+      "notes": "[3-5] eq high deck 2; absolute 0-127."
+    },
+    {
+      "name": "eq_high_deck3",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 14,
+      "layer": "base",
+      "notes": "[3-5] eq high deck 3; absolute 0-127."
+    },
+    {
+      "name": "eq_high_deck4",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 81,
+      "layer": "base",
+      "notes": "[3-5] eq high deck 4; absolute 0-127."
+    },
+    {
+      "name": "eq_mid_deck1",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 3,
+      "layer": "base",
+      "notes": "[3-6] eq mid deck 1; absolute 0-127."
+    },
+    {
+      "name": "eq_mid_deck2",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 8,
+      "layer": "base",
+      "notes": "[3-6] eq mid deck 2; absolute 0-127."
+    },
+    {
+      "name": "eq_mid_deck3",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 15,
+      "layer": "base",
+      "notes": "[3-6] eq mid deck 3; absolute 0-127."
+    },
+    {
+      "name": "eq_mid_deck4",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 92,
+      "layer": "base",
+      "notes": "[3-6] eq mid deck 4; absolute 0-127."
+    },
+    {
+      "name": "eq_low_deck1",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 4,
+      "layer": "base",
+      "notes": "[3-7] eq low deck 1; absolute 0-127."
+    },
+    {
+      "name": "eq_low_deck2",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 9,
+      "layer": "base",
+      "notes": "[3-7] eq low deck 2; absolute 0-127."
+    },
+    {
+      "name": "eq_low_deck3",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 21,
+      "layer": "base",
+      "notes": "[3-7] eq low deck 3; absolute 0-127."
+    },
+    {
+      "name": "eq_low_deck4",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 82,
+      "layer": "base",
+      "notes": "[3-7] eq low deck 4; absolute 0-127."
+    },
+    {
+      "name": "headphone_cue_deck1",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 70,
+      "layer": "base",
+      "notes": "[3-10] headphone cue deck 1; 0 off, 127 on."
+    },
+    {
+      "name": "headphone_cue_deck2",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 71,
+      "layer": "base",
+      "notes": "[3-10] headphone cue deck 2; 0 off, 127 on."
+    },
+    {
+      "name": "headphone_cue_deck3",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 72,
+      "layer": "base",
+      "notes": "[3-10] headphone cue deck 3; 0 off, 127 on."
+    },
+    {
+      "name": "headphone_cue_deck4",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 73,
+      "layer": "base",
+      "notes": "[3-10] headphone cue deck 4; 0 off, 127 on."
+    },
+    {
+      "name": "crossfader_assign",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 95,
+      "layer": "base",
+      "notes": "[3-3] Front-panel assignment switch; data2 THRU=0x00, middle curve=0x40, lower curve=0x7F. One CC, three values."
+    },
+    {
+      "name": "headphones_mixing",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 27,
+      "layer": "base",
+      "notes": "[3-8] Absolute 0-127."
+    },
+    {
+      "name": "headphones_level",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 26,
+      "layer": "base",
+      "notes": "[3-9] Absolute 0-127."
+    },
+    {
+      "name": "master_level",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 24,
+      "layer": "base",
+      "notes": "[3-15] Absolute 0-127."
+    },
+    {
+      "name": "aux_select_off",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 88,
+      "layer": "base",
+      "notes": "[3-17] AUX selector off; 0 off, 127 on."
+    },
+    {
+      "name": "aux_select_line",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 89,
+      "layer": "base",
+      "notes": "[3-17] AUX selector line; 0 off, 127 on."
+    },
+    {
+      "name": "aux_select_portable",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 90,
+      "layer": "base",
+      "notes": "[3-17] AUX selector portable; 0 off, 127 on."
+    },
+    {
+      "name": "aux_trim",
+      "section": "mixer",
+      "type": "cc",
+      "ch": 5,
+      "code": 93,
+      "layer": "base",
+      "notes": "[3-18] AUX TRIM; absolute 0-127."
+    },
+    {
+      "name": "browse_rotate",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 79,
+      "layer": "base",
+      "notes": "[4-1] Relative steps: clockwise 1-30, counterclockwise 127-98."
+    },
+    {
+      "name": "browse_rotate_shift",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 96,
+      "layer": "shift",
+      "notes": "[4-1] Relative steps: clockwise 1-30, counterclockwise 127-98.; +SHIFT."
+    },
+    {
+      "name": "browse_press",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 51,
+      "layer": "base",
+      "notes": "[4-1] Rotary selector push; 0 release, 127 press."
+    },
+    {
+      "name": "browse_press_shift",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 97,
+      "layer": "shift",
+      "notes": "[4-1] Rotary selector push; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "back",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 50,
+      "layer": "base",
+      "notes": "[4-2] BACK; 0 release, 127 press."
+    },
+    {
+      "name": "back_shift",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 95,
+      "layer": "shift",
+      "notes": "[4-2] BACK; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "tag_track",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 48,
+      "layer": "base",
+      "notes": "[4-3] TAG TRACK/REMOVE; 0 release, 127 press."
+    },
+    {
+      "name": "tag_track_shift",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 98,
+      "layer": "shift",
+      "notes": "[4-3] TAG TRACK/REMOVE; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "deck_select",
+      "section": "browser",
+      "type": "cc",
+      "ch": 1,
+      "code": 102,
+      "layer": "base",
+      "notes": "[4-4] DECK 1/2; channel family 1-4, 0 off / 127 on. SHIFT switches only the deck where SHIFT is held; no separate +SHIFT wire is listed."
+    },
+    {
+      "name": "quantize",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 9,
+      "layer": "base",
+      "notes": "[4-5] QUANTIZE; 0 release, 127 press."
+    },
+    {
+      "name": "time_mode",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 14,
+      "layer": "base",
+      "notes": "[4-6] TIME MODE; 0 release, 127 press."
+    },
+    {
+      "name": "time_mode_long",
+      "section": "browser",
+      "type": "note",
+      "ch": 1,
+      "code": 15,
+      "layer": "base",
+      "notes": "[4-6] TIME MODE long press, not SHIFT; 0 release, 127 press."
+    },
+    {
+      "name": "mode_hot_cue",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 34,
+      "layer": "base",
+      "notes": "[5-1] Mode hot_cue; +SHIFT selects EXTENSION1. Deck channels 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "mode_hot_cue_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 38,
+      "layer": "shift",
+      "notes": "[5-1] Mode hot_cue; +SHIFT selects EXTENSION1. Deck channels 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "mode_beat_loop",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 35,
+      "layer": "base",
+      "notes": "[5-2] Mode beat_loop; +SHIFT selects EXTENSION2. Deck channels 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "mode_beat_loop_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 39,
+      "layer": "shift",
+      "notes": "[5-2] Mode beat_loop; +SHIFT selects EXTENSION2. Deck channels 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "mode_slip_loop",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 36,
+      "layer": "base",
+      "notes": "[5-3] Mode slip_loop; +SHIFT selects EXTENSION3. Deck channels 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "mode_slip_loop_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 40,
+      "layer": "shift",
+      "notes": "[5-3] Mode slip_loop; +SHIFT selects EXTENSION3. Deck channels 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "mode_beat_jump",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 37,
+      "layer": "base",
+      "notes": "[5-4] Mode beat_jump; +SHIFT selects EXTENSION4. Deck channels 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "mode_beat_jump_shift",
+      "section": "deck",
+      "type": "note",
+      "ch": 1,
+      "code": 41,
+      "layer": "shift",
+      "notes": "[5-4] Mode beat_jump; +SHIFT selects EXTENSION4. Deck channels 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_hot_cue",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 0,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_hot_cue_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 8,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_beat_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 16,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_beat_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 24,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_slip_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 32,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_slip_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 40,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_beat_jump",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 48,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_beat_jump_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 56,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_extension1",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 64,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_extension1_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 72,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_extension2",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 80,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_extension2_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 88,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_extension3",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 96,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_extension3_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 104,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad1_extension4",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 112,
+      "layer": "base",
+      "notes": "[5-5] Performance button 1, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad1_extension4_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 120,
+      "layer": "shift",
+      "notes": "[5-5] Performance button 1, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_hot_cue",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 1,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_hot_cue_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 9,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_beat_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 17,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_beat_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 25,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_slip_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 33,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_slip_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 41,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_beat_jump",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 49,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_beat_jump_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 57,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_extension1",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 65,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_extension1_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 73,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_extension2",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 81,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_extension2_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 89,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_extension3",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 97,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_extension3_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 105,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad2_extension4",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 113,
+      "layer": "base",
+      "notes": "[5-6] Performance button 2, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad2_extension4_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 121,
+      "layer": "shift",
+      "notes": "[5-6] Performance button 2, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_hot_cue",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 2,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_hot_cue_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 10,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_beat_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 18,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_beat_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 26,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_slip_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 34,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_slip_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 42,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_beat_jump",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 50,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_beat_jump_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 58,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_extension1",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 66,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_extension1_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 74,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_extension2",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 82,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_extension2_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 90,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_extension3",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 98,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_extension3_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 106,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad3_extension4",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 114,
+      "layer": "base",
+      "notes": "[5-7] Performance button 3, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad3_extension4_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 122,
+      "layer": "shift",
+      "notes": "[5-7] Performance button 3, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_hot_cue",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 3,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_hot_cue_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 11,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, hot_cue; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_beat_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 19,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_beat_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 27,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, beat_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_slip_loop",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 35,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_slip_loop_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 43,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, slip_loop; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_beat_jump",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 51,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_beat_jump_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 59,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, beat_jump; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_extension1",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 67,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_extension1_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 75,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, extension1; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_extension2",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 83,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_extension2_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 91,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, extension2; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_extension3",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 99,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_extension3_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 107,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, extension3; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pad4_extension4",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 115,
+      "layer": "base",
+      "notes": "[5-8] Performance button 4, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press."
+    },
+    {
+      "name": "pad4_extension4_shift",
+      "section": "pads",
+      "type": "note",
+      "ch": 6,
+      "code": 123,
+      "layer": "shift",
+      "notes": "[5-8] Performance button 4, extension4; pad channels 6-9 for decks 1-4; 0 release, 127 press.; +SHIFT."
+    },
+    {
+      "name": "pc_control_mode",
+      "section": "system",
+      "type": "cc",
+      "ch": 1,
+      "code": 100,
+      "layer": "base",
+      "notes": "Page 4 OTHERS: PC control mode; deck channels 1-4; 0 off / 127 on. BROWSE > MIDI > LOAD sequence; no single plate figure."
+    },
+    {
+      "name": "mixer_mode",
+      "section": "system",
+      "type": "cc",
+      "ch": 5,
+      "code": 101,
+      "layer": "base",
+      "notes": "Page 4 OTHERS: mixer mode; data2 0 selects PC CONTROL, 127 selects XDJ-RR. UTILITY > MIXER MODE; no single plate figure."
+    }
+  ]
+}

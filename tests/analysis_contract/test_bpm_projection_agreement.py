@@ -6,7 +6,7 @@ Deliverable 4 of nav1-beatgrid-record (issue #1591): several BPM and tempo-chang
 combinations under both the PARITY-02 toggle and the persisted own default,
 asserting `effective_fields` reads the same value `apps.analysis.canonical` wrote
 into `analysis_projection`. The single-record producer-path check stays in
-`(private path)`.
+`private-path-redacted`.
 
 -Claude
 """

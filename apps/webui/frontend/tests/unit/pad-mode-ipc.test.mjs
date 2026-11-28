@@ -9,11 +9,12 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 
 let ipc;
 let PAD_MODE_IDS;
+let catalog;
 let BEAT_FX_UNIT_NOT_WIRED_REASON;
 
 before(async () => {
 	ipc = await loadTypeScriptModule('tests/unit/fixtures/pad-mode-ipc-entry.ts');
-	const catalog = await loadTypeScriptModule('src/lib/rb/pad-mode-catalog.ts');
+	catalog = await loadTypeScriptModule('src/lib/rb/pad-mode-catalog.ts');
 	PAD_MODE_IDS = catalog.PAD_MODE_IDS;
 	BEAT_FX_UNIT_NOT_WIRED_REASON = ipc.BEAT_FX_UNIT_NOT_WIRED_REASON;
 });
@@ -34,15 +35,17 @@ test('query publishes pad_mode per deck and structuredClone stays serializable',
 		const padFx1 = snap.decks[1].pad_mode.modes.find((m) => m.id === 'pad-fx-1');
 		const padFx2 = snap.decks[1].pad_mode.modes.find((m) => m.id === 'pad-fx-2');
 		const hotCue = snap.decks[1].pad_mode.modes.find((m) => m.id === 'hot-cue');
-		const beatLoop = snap.decks[1].pad_mode.modes.find((m) => m.id === 'beat-loop');
+		const unbuilt = snap.decks[1].pad_mode.modes.filter((m) => !m.built);
 		assert.equal(padFx1.enabled, false);
 		assert.equal(padFx1.reason, BEAT_FX_UNIT_NOT_WIRED_REASON);
 		assert.equal(padFx2.enabled, false);
 		assert.equal(padFx2.reason, BEAT_FX_UNIT_NOT_WIRED_REASON);
 		assert.equal(hotCue.enabled, true);
 		assert.equal(hotCue.reason, null);
-		assert.equal(beatLoop.enabled, false);
-		assert.ok(beatLoop.reason?.length);
+		for (const mode of unbuilt) {
+			assert.equal(mode.enabled, false);
+			assert.ok(mode.reason?.length);
+		}
 		structuredClone(snap);
 	} finally {
 		uninstall();
@@ -114,10 +117,13 @@ test('the parser refuses illegal pad_mode commands and unbuilt modes at executio
 		]) {
 			await assert.rejects(() => handle.dispatch(bad));
 		}
-		await assert.rejects(
-			() => handle.dispatch({ type: 'pad_mode', deck: 2, mode: 'beat-loop' }),
-			/Beat Loop/
-		);
+		const unbuilt = catalog.PAD_MODE_CATALOG.find((m) => !m.built);
+		if (unbuilt !== undefined) {
+			await assert.rejects(
+				() => handle.dispatch({ type: 'pad_mode', deck: 2, mode: unbuilt.id }),
+				new RegExp(unbuilt.label)
+			);
+		}
 	} finally {
 		uninstall();
 		delete globalThis.window;

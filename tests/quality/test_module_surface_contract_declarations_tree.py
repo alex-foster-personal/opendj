@@ -210,7 +210,7 @@ def test_a_contract_is_python_source(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_a_module_outside_the_graph_reads_local_texts_too() -> None:
-    # Codex, PR #6182: conftest.py or (private path) are scanned by `source_imports`, which
+    # Codex, PR #6182: conftest.py or private-path-redacted are scanned by `source_imports`, which
     # missed the function-local texts the consumer scan reads. Control: a name with no text.
     source = 'import importlib\ndef f():\n    T = "apps.lib.impl"\n    importlib.import_module(T)\n'
     source += "    importlib.import_module(OTHER)\n"

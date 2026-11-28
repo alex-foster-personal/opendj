@@ -1,7 +1,7 @@
 """R2 content-addressed asset tier: keys, hashing, push/fetch, presigning.
 
-Contract under test: ``(private path)`` over the v6 policy
-tables of ``(private path)``. The policy-resolution matrix, LRU
+Contract under test: ``private-path-redacted`` over the v6 policy
+tables of ``private-path-redacted``. The policy-resolution matrix, LRU
 eviction and hydration write-path tests live in
 :mod:`tests.cloudsync.test_asset_tier_policy` and
 :mod:`tests.cloudsync.test_asset_tier_writes` (round 4 quality-gate ratchet:

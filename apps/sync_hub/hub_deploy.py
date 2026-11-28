@@ -2,7 +2,7 @@
 
 A hub is a headless ``python -m apps.engine_core serve`` with ``MDT_IS_HUB=1``
 on a dedicated data dir, bound to 127.0.0.1 on a fixed port and exposed to
-the tailnet only through ``tailscale serve`` ((private path)).
+the tailnet only through ``tailscale serve`` (private-path-redacted).
 The packaged desktop app is never the hub: its shell hard-codes the bind.
 
 Everything that launches a hub derives from :func:`hub_serve_argv` and

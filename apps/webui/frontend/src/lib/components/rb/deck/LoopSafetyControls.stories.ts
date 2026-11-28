@@ -18,7 +18,8 @@ const meta = {
 		safetyTip: 'save the engaged loop as the safety loop',
 		onSafetySave: fn(async () => {}),
 		onSafetyArm: fn(async () => {}),
-		onSafetyClear: fn(async () => {})
+		onSafetyClear: fn(async () => {}),
+		onInteraction: fn()
 	}
 } satisfies Meta<typeof LoopSafetyControls>;
 

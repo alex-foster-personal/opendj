@@ -1,5 +1,5 @@
 {
-  "generated": "2026-09-19T11:43:23+00:00",
+  "generated": "2026-11-04T14:23:35+00:00",
   "note": "Allowances only ever shrink. See ops/quality/README.md.",
   "slack": {
     "ruff.total": 8,
@@ -23,44 +23,1001 @@
     "frontend.unused_files": 0,
     "frontend.unused_deps": 0,
     "file_size.max_python": 60,
-    "file_size.over_limit_python": 1,
+    "file_size.over_limit_python": 0,
     "file_size.max_frontend": 60,
     "file_size.over_limit_frontend": 1,
     "duplication.percent": 0.05
   },
-  "burn_down": {},
+  "burn_down": {
+    "AUDIO_ENGINE_58_RETRY": {
+      "what": "file_size.max_frontend 4218 -> 4386 (+168: overage 148 plus 20). PR #5508 (bug #58) put the graph-rebuild retry orchestration into apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts, 4426 lines against the 4278 ceiling. CORE decision Tue 6 Oct ~02:35Z for v1 launch.",
+      "plan": "PAYBACK, named and owed (issue #5522): extract the rebuild-retry controller, ports-injected, into src/lib/rb/graph-rebuild-retry.ts, then restore file_size.max_frontend to 4218 (or lower) and delete this row. NOTE: this raise is on the GLOBAL file_size.max_frontend allowance, not a per-file ceiling (the ratchet has none), so every frontend file gains the 168 lines until it is paid back; see private-path-redacted.",
+      "attributable": {
+        "file_size.max_frontend": "4218 -> 4386 (+168, src/lib/rb/audio-engine.svelte.ts at 4426, PR #5508)"
+      }
+    },
+    "ISSUE_11003_BOOTH_TRANSFER_TEST_SPLIT": {
+      "what": "Issue #11003 (parent #1390): split tests/b2b_session/test_booth_transfer.py (804 lines) into sibling test modules under 600 lines. Shared helpers live in booth_transfer_support.py. The original file stays the public entry point and re-exports every helper name.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11003-split600 (strict gate counts files over 1500 lines; test_booth_transfer.py 804 -> 47 lines; siblings booth_transfer_support.py 181, test_booth_transfer_streams.py 34, test_booth_transfer_receive.py 165, test_booth_transfer_session.py 139, test_booth_transfer_pacing.py 230, test_booth_transfer_library_cache.py 171, all at most 600)"
+      }
+    },
+    "FRONTEND_UNKNOWN_CASTS": {
+      "what": "frontend.unknown_casts recorded at 16 on Tue 1 Sep 2026 as a FIRST allowance, not a raised one. `x as unknown as T` is the one assertion TypeScript cannot argue with: a single `as` still demands the two types overlap, while routing through `unknown` erases the source type and asserts anything onto anything. The strong-typing audit measured 33 of them, 17 of which sat in apps/webui/frontend/src/lib/api.ts and existed to hold eight hand-written response interfaces against the generated schemas they had drifted from. One of those drifts was a live defect: PlaylistDetail inherited a non-optional `updated_at: string` by Omit-ing PlaylistSummary, and the server's playlist detail has never carried that field, so any reader would have got undefined against a string guarantee. Audit PR 2 deleted every hand-written interface in that module, aliased each to components['schemas'][...], and took the key 33 -> 16 in the same diff that introduced it.",
+      "plan": "TARGET 0, and the remaining 16 are named, not anonymous: api-smartlists.ts 3, events-bus.ts 2, boot-scheduler.ts 2, api-cloudsync.ts 1, progress-api.ts 1, playlist-write.ts 1, jobs-store.svelte.ts 1, deck-observer-emitter.ts 1, SuggestNextStrip.svelte 1, FeedbackWidget.svelte 1, HotCueBank.svelte 1, job-progress.svelte.ts 1. They split into two shapes with different payback: the api-* modules assert a response body onto a hand-written interface and pay down exactly the way api.ts did (alias the generated schema, fix the fallout the compiler then reports); the rest widen a DOM or platform type (WebSocket, setTimeout's return, globalThis) and pay down by declaring the narrow structural interface the call site actually needs. Not hard-zero yet, because a floor of 0 the tree cannot meet is a gate somebody switches off; it becomes hard-zero when the count reaches it. No entry may raise this number without naming the file here.",
+      "paid": {
+        "frontend.unknown_casts": "33 -> 16 measured on origin/main ad3feddb (17 removed, all in apps/webui/frontend/src/lib/api.ts)"
+      }
+    },
+    "CLIENT_TS_FAN_IN_CEILING": {
+      "what": "frontend.max_fan_in 35 -> 36 measured, recorded to clear a RED TRUNK. On Tue 1 Sep 2026 main failed this key with no PR applied: 36 importers of src/lib/api/client.ts against an allowance of 35. The 36th is src/lib/rb/update-channel.ts, added by #655. Nobody made a mistake, and that is the point worth recording: #655 was green alone, because it ran against the OLD allowance of 54 while types.ts was still the top module; #639 was green alone, because it measured 35 with types.ts gone and recorded exactly what it saw. Neither could observe the other, because neither ran against a tree containing the other. The UNION is red. That is the same union-defect pattern that produced four separate code conflicts the same night, except this instance is inside the quality gate itself, which is the instrument meant to catch that class of problem.",
+      "plan": "STANDING HAZARD, read before touching this key: #639 ratcheted this allowance to the measured floor with ZERO headroom on purpose, so that the next importer would red the gate honestly instead of being absorbed by slack. Recording 36 keeps that convention and therefore RE-ARMS THE IDENTICAL LANDMINE ONE IMPORTER HIGHER. The next PR that adds a 37th importer of src/lib/api/client.ts turns trunk red for every lane at once, and whoever rebases next will debug a failure that is not theirs. This will keep recurring until client.ts stops being the fan-in ceiling. Burn-down owner is issue #677, which splits client.ts; that issue removes this entry and ratchets the key down to the new floor. Measurement note for whoever picks it up: 20 of the 36 importers use RELATIVE specifiers (./client, ../api/client) and only 17 use the $lib/api/client alias, so any audit that greps the alias alone undercounts by more than half. That exact blind spot produced a wrong count of 18 during this triage.",
+      "attributable": {
+        "frontend.max_fan_in": "35 -> 36 measured on main 87dd1e72 (src/lib/api/client.ts; 36th importer src/lib/rb/update-channel.ts from #655). Burn-down owner: issue #677."
+      }
+    },
+    "CLOUDSYNC_MACHINE_SCOPE": {
+      "what": "Round 4 quality-gate ratchet (private-path-redacted Part 3 item 8): round 3's cloudsync work pushed ruff.complexity from 144 to 145. Bisecting against the af--dmg-installer merge base (85ec8615) isolated the exact new line: apps/shared/state/locations.py:231 upsert_location, PLR0913 (9 > 8). Every other complexity finding in the current tree already existed at that merge base (round 1's cloudsync work, unrelated to round 3) and only shifted line numbers.",
+      "plan": "upsert_location grew a ninth parameter, machine_id, when N1b (round 2) fixed hydration writing NULL machine_id -- the row now has to say whose it is, and that identity has to travel through the same call as the rest of the natural key. Bundling params to dodge the threshold (e.g. a location-spec dataclass) would touch all four call sites, including two test modules owned by other round 4 lanes, for a signature that private-path-redacted point 1 already documents at length. Accepted as-is; paid back only if upsert_location grows a tenth parameter, at which point the bundle is worth the churn.",
+      "attributable": {
+        "ruff.complexity": "144 -> 145 (+1, apps/shared/state/locations.py::upsert_location PLR0913, machine_id ownership scoping)"
+      }
+    },
+    "CLOUDSYNC_MERGE_UNION": {
+      "what": "Merge integration of origin/main onto af--cloudsync-core (Sun 31 Aug 2026). Two Python files crossed the 600-line gate that were under it on BOTH parents, so this is genuine merge-union debt (same class as DMG_MERGE_UNION / AGENTB_LANE_LANDING below), not a silent regression. apps/shared/state/schema.py 551 (cloudsync) / 355 (main) -> 602: the merge now holds BOTH migration ladders in one file -- auth's _V6 (users + auth_sessions, from main) AND cloudsync's renumbered _V7 (per-machine track_locations, sync columns, machines/policies/pins/changelogs). apps/spotify/state_writer.py 550 (main) -> 627: main's ODJ-twin importer refactor had to be re-stamped for sync (ADR 08 point 2) so every synced-table write it makes carries updated_at/origin_device_id and a local_changelog entry (round 2 finding N1c); the added stamping and its rationale are what crossed the line.",
+      "plan": "file_size.over_limit_python 47 -> 49, both named above; every other file_size number holds or falls. PAYBACK: schema.py splits the migration ladder out of the module (the _V1.._V7 lists into a migrations submodule, leaving the runner + tripwire tuples), which also helps the four-authorities story; state_writer.py extracts the synthetic-track + vendor-id writer helpers into a state_writer_tracks module (the ODJ-twin mirror already reads as its own concern). Do each as its own change, not inside a landing train -- both are near-hotspots. Burn back to 47 when the first lands, 46 when the second does; neither number rises again without a row here.",
+      "attributable": {
+        "file_size.over_limit_python": "47 -> 49 (+2, apps/shared/state/schema.py 602 lines: two migration ladders; apps/spotify/state_writer.py 627 lines: N1c sync-stamping on the ODJ-twin importer)"
+      }
+    },
+    "TYPES_GOD_MODULE_SPLIT": {
+      "what": "frontend.max_fan_in 54 -> 33, ratcheted DOWN to the measured value on the full gate. src/lib/rb/types.ts was a 584-line god module sitting AT its own allowance (54 of 54), so every branch that added one importer reddened the gate; three PRs had already been broken by it. It is split into eight modules that each own one concept (deck-slots, hot-cue-types, anlz-types, library-types, stem-types, mixer-types, deck-state-types, audio-engine-types) and all 54 importers were repointed at the specific owning module. NO barrel was left behind: a re-export shim would have kept every consumer on one specifier and moved this number zero. The new top module is src/lib/api/client.ts, tied with src/lib/rb/deck-slots.ts; that ceiling is the structural floor here, so this key is now as low as the tree allows without a separate client.ts pass. REBASE NOTE (pipeline B): first measured at 33 on base f8f4ea20, recorded at 35 on the rebase onto e898136e. The +2 is entirely main's and none of it is this PR's: client.ts importers count 32 on this head and 32 on main by the same probe, versus 30 at the original base, the two additions being lib/api-cloudsync.ts and lib/sets/deck-observer-emitter.ts. The number is re-measured on the live base rather than carried over, because a stale floor reds the gate for whoever rebases next.",
+      "plan": "Nothing is owed. The allowance is recorded at the measured value, which is the pre-existing client.ts ceiling, so the next importer of any single module reds the gate honestly rather than being absorbed by 21 lines of unused headroom. Further movement on this key now requires splitting src/lib/api/client.ts, which is a different owner and a different pass.",
+      "paid": {
+        "frontend.max_fan_in": "54 -> 35 measured on the rebase base e898136e (top module src/lib/api/client.ts, tied with src/lib/rb/deck-slots.ts)"
+      }
+    },
+    "FE_GATE_EXPOSURE": {
+      "what": "The lane gate ran `just quality-py` (--only ruff,complexity,arch,deps), so the frontend and size evaluators never ran on this lane. Five allowances drifted past baseline behind that blindness while every lane gate reported green. Train 23 switched the gate to the full `just quality` and, in the same commit, recorded the five at their measured values. This is exposure accounting of pre-existing debt that the gate could not see, NOT an accepted quality regression: nothing here got worse in train 23, it became visible in train 23.",
+      "plan": "Every number below must fall and none may rise. They are now gated on this lane, so any further drift reds the gate on the commit that causes it, which is the whole point of exposing them.",
+      "exposed": {
+        "frontend.max_fan_in": "48 -> 52 measured (src/lib/rb/types.ts). Owner unknown; candidate for the next quality pass.",
+        "frontend.max_fan_out": "30 -> 33 measured (src/lib/components/rb/BrowserPanel.svelte). Owner unknown.",
+        "frontend.unused_exports": "45 -> 60 measured. Partly the fleet conversion and the T5/T4 extractions widening export surfaces.",
+        "file_size.max_frontend": "7003 -> 7081 measured (apps/webui/frontend/src/lib/api-types.ts, generated from openapi.json, so it tracks the engine contract rather than hand-written code).",
+        "duplication.percent": "0.32 -> 0.34 measured (19 clones). Owner unknown."
+      },
+      "paid": {
+        "frontend.unused_files": "14 -> 4 measured. Free ratchet taken in the same commit: the dead-code purge and the T4/T5 extractions removed orphaned modules and nobody had re-recorded the win."
+      }
+    },
+    "SETUP_PAGE_EXTRACTION": {
+      "what": "file_size.over_limit_frontend 10 -> 11. The one new offender is apps/webui/frontend/src/routes/setup/+page.svelte at 708 lines, from the setup-flow train. This is an ATTRIBUTED bump taken under a closed build window, NOT a silent baseline: the reviewer's ruling was to timebox a DetectStep.svelte extraction and, if it did not come out clean inside the box, record the bump with a named payback rather than leave the train red or rush a 700-line component surgery.",
+      "plan": "PAYBACK, named and owed: extract DetectStep.svelte from routes/setup/+page.svelte (mechanical move of the detect step's markup plus its scoped styles, svelte-check must stay at 0 errors), then ratchet this back 11 -> 10. It is the only allowance in this file that rose without the number itself being defensible, so it is the first one to pay down.",
+      "attributable": {
+        "file_size.over_limit_frontend": "10 -> 11 (setup/+page.svelte, 708 lines)"
+      }
+    },
+    "BUILD_IDENTITY_TRAY_MOUNT": {
+      "what": "frontend.max_fan_out 33 -> 34, one import, in the file that was already the worst offender: BrowserPanel.svelte gains `import BuildIdentity from './BuildIdentity.svelte'`. Landed with the setup-entrypoints train (6b0e5d3a). The chip used to be position:fixed bottom-left and sat on top of the connectivity dots on /performance; the fix makes it an ordinary citizen of a tray, and /performance's only tray is this component's bottom bar, so the mount has to be here. The root layout owns the app-shell tray and the two branches are mutually exclusive, so this is one mount, not a duplicated one.",
+      "plan": "PAYBACK, named and owed: BrowserPanel.svelte is 89 imported identifiers with no dead ones (checked at landing, not assumed), so the fan-out is real coupling and not stale imports. Pay it down by extracting the bottom bar into BrowserTray.svelte, which takes BuildIdentity plus the job-ribbon and wordmark markup with it and should return several imports rather than the one this train added, then ratchet to the measured value. Do it as its own change, not inside a landing train: this file is a declared hotspot and mid-train surgery on it reds other lanes.",
+      "attributable": {
+        "frontend.max_fan_out": "33 -> 34 (src/lib/components/rb/BrowserPanel.svelte, +1 BuildIdentity)"
+      }
+    },
+    "T3b": {
+      "what": "apps/webui/server/rb_vendor.py left Config.VENDORED in scripts/quality_gate.py. It is first-party business logic (CAS hot-cue writes, reversible undo, ANLZ caching, waveform decode), not third-party source, and the exemption is why it reached 2,267 lines without the 600-line gate ever firing.",
+      "plan": "private-path-redacted splits it into 15 modules, none over 330 lines. Every allowance listed below must fall as the waves land; none of them may rise.",
+      "attributable": {
+        "complexity.blocks_over_limit": "144 -> 149 (+5, all rb_vendor blocks now scored)",
+        "complexity.low_maintainability_files": "8 -> 9 (+1, rb_vendor)",
+        "file_size.over_limit_python": "46 -> 47 (+1, rb_vendor)"
+      },
+      "paid": {
+        "python.package_cycles": "4 -> 3. Commit 04370ba4 raised this 3 -> 4 with an expiry: rb_vendor's reversal module imported the one sidecar-DDL home in apps.engine_core.store.schema (D2) while sitting under apps.webui, and the engine chassis imports apps.webui, so engine_core <-> webui closed. Wave 4 (S8) moved cues/reversal/writer to apps/adapters/rekordbox/ and the pair is gone. The three that remain (smartlists, stems, vocals <-> webui) are the .importlinter DEBT block's playlist_writeback and stem_artifacts inversions, not T3b's."
+      },
+      "pre_existing_drift": {
+        "what": "Not caused by T3b. Recorded here so the numbers below are reproducible rather than silently folded into the T3b commit.",
+        "file_size.over_limit_python": "43 -> 46 arrived on af--rebuild-agentB-from-Fable after this baseline was last printed; verified by measuring with the exemption still in place.",
+        "duplication.percent": "0.29 -> 0.32; jscpd scores apps/ with no VENDORED filter, so removing the exemption cannot move it. Moved by a different lever: #3650 excluded the generated openapi.json and api-types.ts from scoring (every endpoint repeats the same 422 HTTPValidationError block, a clone no one can act on), measured 0.23 on the merged tree, allowance ratcheted 0.29 -> 0.23."
+      }
+    },
+    "LANE_B_CLOSEOUT_RATCHETS": {
+      "what": "Five allowances ratcheted DOWN to their measured values on the pushed tip at lane-B closeout: ruff.total 2242 -> 2227, ruff.complexity 142 -> 141, ruff.coupling 67 -> 64, ruff.style 1327 -> 1316, complexity.blocks_over_limit 149 -> 148. Nothing got worse and nothing was bumped here; this is the opposite direction, recording wins that had accumulated across the wrap-up trains and were sitting unclaimed as spare headroom.",
+      "plan": "Timing is the whole justification, so it is written down: these were taken only once every lane-B branch had landed and nothing of ours was still in flight, because tightening a floor under a branch mid-build reds a gate for work that was correct when it started. Lane A keeps its own baseline file in its own tree, so this squeezes nobody else. The coupling share of it (67 -> 64) was cleared by the one-way gate builder, not by this integration.",
+      "paid": {
+        "ruff.total": "2242 -> 2227 measured",
+        "ruff.complexity": "142 -> 141 measured",
+        "ruff.coupling": "67 -> 64 measured, cleared by the one-way rekordbox gate builder",
+        "ruff.style": "1327 -> 1316 measured",
+        "complexity.blocks_over_limit": "149 -> 148 measured, also logged against T3b above"
+      }
+    },
+    "ISSUE_11023_PIONEER_AGENT_SPLIT": {
+      "what": "Issue #11023 (parent #1390): split apps/sync/usb/pioneer/agent.py (715 lines) into agent_model.py, agent_prompt.py, agent_messages.py, and agent_loop.py. agent.py keeps the module docstring, re-exports Actuator and every public name tests monkeypatch.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` (agent.py 715 -> 76 lines; new siblings agent_loop.py 390, agent_prompt.py 116, agent_messages.py 85, agent_model.py 74; all under 600; count unchanged because the strict gate counts files over 1500 lines)"
+      }
+    },
+    "DMG_MERGE_UNION": {
+      "what": "Merge integration of af--dmg-installer (T3b rb_vendor decomposition, desktop packaging) onto main (native waveform backend, storybook, CI health). The two parent baselines disagreed per key; this baseline records the MERGED tree, measured. Each parent's debt was individually allowed, so the union may sit above the tighter parent on a key while never exceeding the looser parent -- except file_size.max_frontend, which is the GENERATED apps/webui/frontend/src/lib/api-types.ts tracking the engine OpenAPI contract: the contract gained the waveform_materialization health fields in this merge (7081 -> 7093).",
+      "plan": "Every number below must fall and none may rise. vs tightest parent: ruff.complexity 142 -> 144 (main-side debt), complexity.blocks_over_limit 143 -> 148 (union; dmg parent allowed 149), file_size.over_limit_python 43 -> 47 (dmg parent allowed 47), file_size.max_frontend 4556 -> 7093 (generated, see above), file_size.over_limit_frontend 9 -> 10 (dmg parent allowed 10), duplication.percent 0.22 -> 0.34 (dmg parent allowed 0.34).",
+      "paid": {
+        "ruff.style": "1328 -> 1327: the ported waveform backend block was UP045-cleaned when it moved from the ruff-exempt monolith into rb_vendor_pkg/waveform_native.py.",
+        "ruff.total": "2246 (main parent) -> 2243: merge lands at the tighter parent's total."
+      }
+    },
+    "AGENTB_LANE_LANDING": {
+      "what": "Merge integration of af--rebuild-agentB-from-Fable onto main (bake-off winner, the maintainer's Wed 19 Aug 2026 decision; landed Fri 28 Aug 2026). The two parent baselines disagreed per key; this baseline records the MERGED tree, measured with --update-baseline on the integration branch. Each parent's debt was individually allowed, so most keys land at or under the looser parent.",
+      "plan": "Three keys rise above BOTH parents -- genuine union debt where each side added separate violations since the Wed 19 Aug base: ruff.safety 350 -> 353, complexity.blocks_over_limit 148 -> 149, file_size.over_limit_python 47 (main) / 48 (lane) -> 49. Burn these back to the tighter parent's number in the post-land cleanup wave; every other number must fall and none may rise.",
+      "paid": {
+        "ruff.total": "2243 (main parent) -> 2234; ruff.style 1327 -> 1317; ruff.coupling 67 -> 64.",
+        "frontend.unused_files": "4 -> 3 and unused_exports 60 -> 58: lane code references modules main counted orphaned.",
+        "file_size.max_frontend": "allowance 7093 -> 4095: the lane's T4 engine barrel split moved the largest frontend file from the generated api-types.ts to audio-engine.svelte.ts.",
+        "duplication.percent": "0.34 -> 0.29."
+      }
+    },
+    "SPOTIFY_PENDING_CONTRACT": {
+      "what": "Direct push e37b3529 (spotify ODJ twin links / pending rows) added the spotify_pending field to the track models without regenerating the OpenAPI baseline. Repairing that drift regenerates the GENERATED apps/webui/frontend/src/lib/api-types.ts, which tracks the engine OpenAPI contract (same generated-file pattern as DMG_MERGE_UNION's 7081 -> 7093): the contract gained spotify_pending in two schemas (7093 -> 7103). Hand-written frontend code is untouched.",
+      "plan": "Tracks the contract, so it moves only when the contract does; any rise must arrive in the same commit as the openapi.json change that causes it, with the field named here."
+    },
+    "INGEST_CONTRACT_REGEN": {
+      "what": "PR 424's /ingest endpoints (config, coverage, refresh, upload) enter the engine contract; regenerating openapi.json + api-types.ts on the merged tree grows the GENERATED api-types.ts 7103 -> 7449 lines on top of SPOTIFY_PENDING_CONTRACT's regen.",
+      "plan": "file_size.max_frontend tracks the generated engine contract, not hand-written code (see DMG_MERGE_UNION); it moves only when the contract legitimately grows and must never be bumped for hand-written files."
+    },
+    "B2_BACKUP_POSIX_SHELL": {
+      "what": "file_size.over_limit_python 49 -> 50 (re-measured after rebasing onto the cloudsync merge, which had moved the allowance 47 -> 49; the first draft of this entry said 47 -> 48 and was stale within the hour). The one new offender is scripts/backup_music_to_bifrost2.py at 614 lines (was 574). It grew fixing a silent data-integrity bug: the module asserted bifrost2's SSH shell was Windows cmd when it is MSYS2/MinGW64 bash, so backslashed paths were eaten as escapes and `dir /b /ad` exited 2 into helpers that returned empty on ANY failure. The resume index therefore read 'remote holds 0 files' on every run while 1401 files sat on the drive, so R1 (idempotent and resumable) was inverted and each run re-uploaded the whole library. Measured before/after on the same command and host: 0 -> 1401. The added lines are the POSIX rewrite plus the existence guard that keeps a BROKEN command distinguishable from an empty store. This is an ATTRIBUTED bump with a named payback, not a silent baseline; three passes of docstring trimming took it 637 -> 614 first. Confirmed by diffing the over-600 sets between origin/main and this branch rather than trusting the delta: exactly one file enters and none leaves. PAID Tue 1 Sep 2026: the named payback landed. The shell layer was extracted to scripts/b2shell.py, which took the script 614 -> 558 lines, back under the 600 limit, so the allowance ratchets 50 -> 49. The extraction was pulled forward by a Codex P1 on PR #651 (tests drove the helpers by monkeypatching _run, so a green run never touched the production path), which the same extraction fixes: the command builders and parsers are now pure and are called directly with real captured bifrost2 payloads, no stubbing.",
+      "plan": "PAID. Nothing owed. Retained as the record of why scripts/b2shell.py exists and why its pure/io split is load-bearing rather than stylistic: AGENTS.md forbids mocks and monkeypatching and permits captured real protocol payloads only when consumed through production paths, which is only possible if the command construction and parsing are pure. scripts/b2store.py still tells a missing path from a failed command by matching 'No such file or directory' in stderr, which on this host the broken `dir /b /ad` also prints -- so a BROKEN COMMAND READS AS AN EMPTY STORE. It should adopt b2shell's in-band guard; that is a separate change against a separate file and carries no allowance.",
+      "attributable": {
+        "file_size.over_limit_python": "49 -> 50 -> 49 (scripts/backup_music_to_bifrost2.py, 614 lines, now 558; PAID)"
+      }
+    },
+    "PYTHON_TYPE_DEBT": {
+      "what": "mypy.errors_apps 157, mypy.errors_tests 215, mypy.errors_scripts 106 recorded Tue 1 Sep 2026 as FIRST allowances, not raised ones. The repo had carried no [tool.mypy] section since it began, so nothing type-checked anything and the debt grew unobserved: 553 errors at default strictness over apps+tests when the audit measured it. The PR that recorded these fixed zero of them on purpose -- a gate that fails on day one gets switched off by day two, and the first job was to make the quantity exist. 478 is therefore a ceiling nobody defends, only one nobody may exceed.",
+      "measured_under": "mypy==2.3.1 from ops/quality/mypy-requirements.txt, in a uv environment holding mypy and NOTHING ELSE (uv run --isolated --no-project --with-requirements), scope from [tool.mypy] files in pyproject.toml (apps, tests, scripts, conftest.py), python_version 3.11, platform darwin, 1179 modules checked. The isolation is the load-bearing part and it was learned the hard way: --no-project alone still lets uv layer the packages on top of a .venv discovered in the working directory, so the first recording of these keys read 550 on a developer worktree and 1356 in CI for one identical commit. Verified after the fix by measuring the same commit in a worktree with a .venv and one without: 157/215/106 both times. Re-measure with `just quality-types` before touching these numbers.",
+      "burn_down": "Audit PR 1 of the Tue 1 Sep 2026 strong-typing audit landed the instrument. Later PRs in the same series pay the debt down, cluster by cluster (attr-defined 81 and arg-type 34 are the two largest in apps/). A second, separate axis of improvement is FIDELITY: the repo's own typed dependencies (pydantic, fastapi, pytest, numpy) are silenced in [[tool.mypy.overrides]] because they are not installed in the measurement environment, so a mistyped pydantic field is invisible today. Buying one back means adding it as an exact pin to ops/quality/mypy-requirements.txt and reprinting these keys in the same diff, which will RAISE them -- the one legitimate reason to, and it must say so in the diff."
+    },
+    "MYPY_SCRIPTS_MERGE_DRIFT": {
+      "what": "mypy.errors_scripts 106 -> 107 on merging origin/main (856d170e) into af--issue-723-mypy-config-ratchet (PR #732, Audit PR 1). The +1 is entirely main's and none of it is this PR's: scripts/ci_health_core.py:265, code return-value, \"Incompatible return value type (got \\\"object\\\", expected \\\"dict[Any, Any]\\\")\" in _fetch_run_jobs, introduced by 3dd8aef5 (fix(ci): count buried job failures in health rate, #702), which this branch never touched and does not own -- scripts/quality_gate.py is this PR's only file. Same class of situation as CLOUDSYNC_MERGE_UNION / DMG_MERGE_UNION / AGENTB_LANE_LANDING above and the TYPES_GOD_MODULE_SPLIT rebase note: a stale floor reds the gate for whoever rebases next, not for the commit that actually caused it. This PR's mandate (issue #723 dispatcher notes) is audit-and-instrument, fix zero errors, so the return type is recorded here rather than annotated in ci_health_core.py, which belongs to a different lane. mypy.files_checked also moved 1179 -> 1180 under the same merge (report-only control, not gated, recorded here for the re-measurement trail).",
+      "plan": "Payback belongs to whoever owns scripts/ci_health_core.py: type _fetch_run_jobs's cache/fetch_json path so the return narrows from object to dict[Any, Any] (either narrow fetch_json's return type at the call site or validate-and-cast in _validate_run_jobs_payload before returning). Burn back to 106 when that lands; nothing else in this bucket moves for this reason.",
+      "attributable": {
+        "mypy.errors_scripts": "106 -> 107 (+1, scripts/ci_health_core.py:265, return-value, from 3dd8aef5 on main via merge)"
+      },
+      "evidence": "Root-caused by diffing raw mypy JSON error records between the pre-merge branch tip and the merged tree on the same command (uv run --isolated --no-project --with-requirements ops/quality/mypy-requirements.txt mypy --output json --no-color-output); the one new record isolates to scripts/ci_health_core.py:265. Re-run 3x for determinism, all three gave 107. Confirmed via git blame that line belongs to 3dd8aef5, and via git merge-base --is-ancestor that 3dd8aef5 postdates this branch's original base (ad3feddb) and is reachable only through main."
+    },
+    "MYPY_APPS_MERGE_DRIFT": {
+      "what": "mypy.errors_apps 157 -> 158 on merging two further origin/main commits (up to 12dc3bcc) into af--issue-723-mypy-config-ratchet (PR #732, Audit PR 1), discovered when GitHub could not compute an auto-merge ref against a stale base and stopped dispatching any CI run for this PR at all -- resolved by merging main again, which is what surfaced this. The +1 is entirely main's: apps/shared/audio_files.py:202, code arg-type, \"Argument 1 to \\\"_first_safe_picture\\\" has incompatible type \\\"list[tuple[bytes, str, None]]\\\"; expected \\\"list[tuple[bytes, str, int | None]]\\\"\", introduced by 12dc3bcc (parity: serve artwork from embedded tags for unmapped tracks, #773), which this branch never touched. Same class as MYPY_SCRIPTS_MERGE_DRIFT directly above; this PR's mandate is still audit-and-instrument, fix zero errors. mypy.files_checked also moved 1180 -> 1184 under the same merge (report-only control, recorded here for the re-measurement trail).",
+      "plan": "Payback belongs to whoever owns apps/shared/audio_files.py: type the covers/candidates list comprehension feeding _first_safe_picture so its element type actually includes int | None (or narrow None-handling in _first_safe_picture itself). Burn back to 157 when that lands; nothing else in this bucket moves for this reason.",
+      "attributable": {
+        "mypy.errors_apps": "157 -> 158 (+1, apps/shared/audio_files.py:202, arg-type, from 12dc3bcc on main via merge)"
+      },
+      "evidence": "Same method as MYPY_SCRIPTS_MERGE_DRIFT: diffed raw mypy JSON error records for apps/ arg-type between a disposable worktree pinned at the pre-merge branch tip (b2000b09) and the merged tree, same command both sides. Exactly one new record, isolating to apps/shared/audio_files.py:202. Confirmed via git blame that line belongs to 12dc3bcc."
+    },
+    "TECH_WORKING_HOTKEYS_FIXTURE_REMOVAL": {
+      "what": "frontend.unused_exports 58 -> 59 (issue #999, LIBUX-05 review triage). tests/unit/technically-working-hotkeys.test.mjs hand-rolled fake window/document event targets and a globalThis.HTMLElement stub to test technically-working-hotkeys.ts, which a bot review correctly flagged as exactly what AGENTS.md's no-mocks rule forbids (a fake substituting for the real DOM the production listeners actually run against). Replaced with a real-browser Playwright spec (tests/e2e/performance-technically-working.spec.ts) driving the real installed window listeners. The deleted test's shared-graph fixture, tests/unit/fixtures/technically-working-hotkeys-entry.ts, was a knip ENTRY POINT (tests/unit/fixtures/**/*.ts in knip.json) whose `export * from '$lib/rb/technically-working.svelte'` was the only STATIC reference knip could see to resetTechnicallyWorkingStateForTests -- a test-only reset helper actually consumed by technically-working.test.mjs via loadTypeScriptModule's runtime bundler load, which knip cannot trace statically. Deleting the fixture did not make that export less used; it made an already-real usage invisible to the same static analyzer that could see it only by accident. The same shape already sits inside the existing 58 (e.g. _resetForTests, _resetMapsRegistryForTests, _resetMidiForTests, _resetCreateGraceForTests, _resetIdCounterForTests all report unused for the identical reason) -- this is exposure of one more instance of a pre-existing, already-tolerated class, not a new kind of debt.",
+      "plan": "No payback owed: the export is genuinely used, by a test, through a load path knip cannot follow. This only moves again if someone recreates a static entry point that happens to re-export technically-working.svelte's test helpers, or if knip's plugin config learns to trace loadTypeScriptModule's dynamic path (at which point it drops back out on its own).",
+      "attributable": {
+        "frontend.unused_exports": "58 -> 59 (+1, src/lib/rb/technically-working.svelte.ts resetTechnicallyWorkingStateForTests, fixture entry point removed)"
+      }
+    },
+    "KNOB_REGISTRY_TEST_RESET_HELPER": {
+      "what": "frontend.unused_exports 59 -> 60 (issue #999, LIBUX-05 review triage, thread C). A bot review found that knob-control.svelte.ts's unregisterKnob cleared knobUi selection/link/hover state unconditionally, even when an earlier registrant for the same id (e.g. the always-mounted mixer knob underneath an EqOverlay's shadowing registration) survived the stack pop -- closing the overlay could silently drop a still-valid mixer-level link. Fixing it correctly (clear only once the id's registration stack reaches zero) exposed the real root cause of an earlier same-session test failure this had been worked around for: knob-control.test.mjs's beforeEach never reset the module-level _registry Map between cases, so a leftover registration from one test silently changed unregisterKnob's behavior in the next. Added _resetKnobRegistryForTests() (mirroring the existing _resetForTests/_resetMapsRegistryForTests/_resetMidiForTests/_resetCreateGraceForTests/_resetIdCounterForTests pattern already inside the prior 59) and wired it into beforeEach. Same shape as TECH_WORKING_HOTKEYS_FIXTURE_REMOVAL directly above: the export is consumed by knob-control.test.mjs via loadTypeScriptModule's runtime bundler load, which knip's static graph cannot trace, so it reports unused despite being real.",
+      "plan": "No payback owed: same non-payable class as the other _resetXForTests exports already tolerated in this bucket. Only moves if knip's plugin config learns to trace loadTypeScriptModule's dynamic path, at which point it and its siblings drop out together.",
+      "attributable": {
+        "frontend.unused_exports": "59 -> 60 (+1, src/lib/rb/knob-control.svelte.ts _resetKnobRegistryForTests, new test-isolation helper)"
+      }
+    },
+    "TECH_MODE_HOTKEYS_DISPATCHER_ROUTING": {
+      "what": "frontend.unused_exports 60 -> 61 (issue #999, LIBUX-05 review triage, fresh thread on the same PR). A bot review found that technically-working-hotkeys.ts called toggleTechMode/setPeeking/setOptReveal/toggleEqRaised directly instead of routing through runPerformanceCommandFromUi (the shared typed dispatcher every other performance control already uses), so cmd+R/Opt/cmd+E could mutate tech-mode state even while a performance preset owns the command lifecycle lock (_presetClaim in performance-ipc.svelte.ts) -- the equivalent agent/browser-driven tech_mode_* IPC command is correctly rejected for that same window, so the human hotkey path silently bypassed a guard the agent-native path already enforced. Fixed by routing all four through runPerformanceCommandFromUi with the existing tech_mode_toggle/tech_mode_peek/tech_mode_opt_reveal/tech_mode_eq_raised commands (performance-ipc.svelte.ts already mapped all four to the same state-module setters, just never reachable from the dispatcher-bypassing hotkey wiring). That leaves toggleEqRaised itself with no remaining call site outside a test: it is exercised directly by technically-working.test.mjs ('eq raise only takes effect while overlay mode is active, and toggles') via loadTypeScriptModule's runtime bundler load, the identical knip-invisible-but-real pattern as TECH_WORKING_HOTKEYS_FIXTURE_REMOVAL and KNOB_REGISTRY_TEST_RESET_HELPER directly above.",
+      "plan": "No payback owed: toggleEqRaised is the state module's own pure toggle primitive and is genuinely covered by a direct unit test, just through a load path knip cannot trace. Only moves if a future caller reintroduces a static reference, or knip's plugin config learns to trace loadTypeScriptModule's dynamic path (at which point this and its siblings drop out together).",
+      "attributable": {
+        "frontend.unused_exports": "60 -> 61 (+1, src/lib/rb/technically-working.svelte.ts toggleEqRaised, last caller moved to the dispatcher)"
+      }
+    },
+    "WAVE_ARTWORK_API_RB_FAN_IN": {
+      "what": "frontend.max_fan_in 36 -> 38 measured, recorded to clear a RED TRUNK. Sat 5 Sep 2026 16:49 UTC main f51bd0cc2 (#1297, waveform track artwork) failed this key: 38 importers of src/lib/rb/api-rb.ts against an allowance of 36 plus 1 slack. The top module had moved from src/lib/api/client.ts to api-rb.ts since the allowance was last measured; #1297 added exactly one importer (src/lib/components/rb/wave/WaveTrackSummary.svelte takes artworkUrl from it) and that one crossed the ceiling. Green alone on its own head, red on the union with everything that moved api-rb.ts to the top: the same union shape as the 35 -> 36 client.ts entry above.",
+      "plan": "Burn-down owner: whoever next touches src/lib/rb/api-rb.ts. It is the new god module (38 importers); the client.ts pass named in #677 applies here one for one: split by concern (artwork, vocals, library, deck) so a component imports the slice it uses. WaveTrackSummary could also take artworkSrc as a prop from WaveRow, which already imports api-rb, for -1 with no split.",
+      "attributable": {
+        "frontend.max_fan_in": "36 -> 38 measured on main f51bd0cc2 (src/lib/rb/api-rb.ts; 38th importer src/lib/components/rb/wave/WaveTrackSummary.svelte from #1297)"
+      }
+    },
+    "FILE_SIZE_OVER_LIMIT_PYTHON_TRUNK_FLEX_20260906": {
+      "what": "Fleet-owned trunk-capacity flex per Amendment 17b step 2, not a PR's own bytes. Re-measured on live main dc1fac8ec at 2026-09-06 with `uv run --no-project --quiet python -m scripts.quality_gate --only size`: file_size.over_limit_python read 49 files > 600 lines against an allowance of 48 plus 1 slack, i.e. 49/49 = 100% of ceiling, matching PR #1378's fixer measurement of the same 49/49 at both merge-base 10ab8429 and tip dc1fac8ec. Trunk has zero headroom on this axis; any PR that pushes one more Python file past 600 lines reds regardless of whose lines they are, and #1378 sat parked blocked:size-ratchet-trunk for exactly that reason.",
+      "plan": "This is a capacity flex, NOT a licence for PRs to grow files: no source file was edited, moved, or split to produce this number. new = ceil(trunk_measured x 1.10) = ceil(49 x 1.10) = ceil(53.9) = 54, so the allowance moves 48 -> 54 (slack unchanged at 1, new ceiling 55). The genuine fix is fewer 600-line Python files, tracked separately as a queue:p2 issue (linked from the PR that lands this entry) so this flex is not mistaken for the real reduction.",
+      "attributable": {
+        "file_size.over_limit_python": "48 -> 54 (+6, trunk-capacity flex; measured 49/49 = 100% of ceiling on main dc1fac8ec, no source files changed)"
+      }
+    },
+    "SCHEMA_MIGRATIONS_LADDER_SPLIT": {
+      "what": "Issue #1583, first of CLOUDSYNC_MERGE_UNION's two named paybacks: apps/shared/state/schema.py's migration ladder extracted out of the runner module. The CLOUDSYNC_MERGE_UNION note (written when schema.py held _V1.._V7 at 602 lines) predicted a single migrations submodule would burn the count 49 -> 47. By the time this landed, an _V8 migration (analysis retention for audio we do not have) had grown the ladder itself to 657 lines -- over the 600-line gate on its own, regardless of how the runner and drift-tripwire tuples are separated from it. Measured empirically before committing to the split: with the full _V1.._V8 ladder moved into one apps/shared/state/migrations.py (657 lines) and schema.py trimmed to 158 lines (runner + tripwires only), `--only size` still read file_size.over_limit_python unchanged -- the offending file relocated, the count did not move. Also unrelated to the note's 49 baseline: FILE_SIZE_OVER_LIMIT_PYTHON_TRUNK_FLEX_20260906 landed since, moving the allowance 48 -> 54 for reasons this PR did not cause, so 47/46 were never the live target regardless.",
+      "plan": "Split the ladder itself into two sibling modules at the existing v5/v6 seam already present in the source comments (_V1.._V5 core-schema block, then the v6/v7/v8 block that was bolted on later for auth/CLOUDSYNC/retention): apps/shared/state/migrations.py keeps _V1.._V5 (231 lines), apps/shared/state/migrations_v6_v8.py holds _V6.._V8 (437 lines). No package (flat siblings), matching the repo's existing writer.py / writer_playlists.py / writer_tracks.py convention. schema.py imports both and is unchanged otherwise (runner + TABLES/VIEWS/AVAILABILITY_STATES/FOREIGN_AUTHORITY_TABLES/INFRASTRUCTURE_TABLES/ALL_KNOWN_TABLES tripwires untouched). tests/cloudsync/test_soft_delete_read_guard.py's _ALLOWED_UNFILTERED_READS needed one new entry, (\"apps/shared/state/migrations.py\", \"tracks\"): the v4->v5 track_locations backfill (predates deleted_at, same rationale as the existing engine_core/store/schema.py entry) used to pass by coincidence because schema.py also held the later deleted_at-filtered tracks_available/tracks_unavailable views as a same-file sibling read; those views moved to migrations_v6_v8.py in this split, so the backfill needs its own exemption now, same pattern already established in that file for hydration_core.py and writer_common.py after their own prior splits. No behavior changed: verified sha256(json.dumps(schema.MIGRATIONS)) identical between origin/main and this branch, and a fresh apply_migrations(conn) on both produces byte-identical sqlite_master (type, name, sql) rows.",
+      "paid": {
+        "file_size.over_limit_python": "55 -> 54 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on af--issue-1583-file-size-payback after merging origin/main (schema.py 802 -> 158 lines; new siblings migrations.py 231 lines, migrations_v6_v8.py 437 lines, both under the 600-line gate). Allowance stays 54 (unchanged) -- this measured value now sits exactly at the allowance with zero slack used, versus the pre-fix 55/54+1 the issue was filed against."
+      }
+    },
+    "STATE_WRITER_TRACKS_SPLIT": {
+      "what": "Issue #1583, second of CLOUDSYNC_MERGE_UNION's two named paybacks: apps/spotify/state_writer.py (628 lines) extracted the synthetic-track and vendor-id writer helpers into a state_writer_tracks module, following the existing ODJ-twin-mirror seam (state_aux.py) rather than inventing a new one, as the note prescribed. Same stale-prediction caveat as SCHEMA_MIGRATIONS_LADDER_SPLIT above: the note predicted 47 -> 46; by the time this landed the live allowance was 54 (FILE_SIZE_OVER_LIMIT_PYTHON_TRUNK_FLEX_20260906) and the first payback had already moved the measured count to 54, so this is the real, measured continuation, not the note's number.",
+      "plan": "Moved synthetic_stable_id, _spotify_vendor_track_id, _upsert_synthetic_track, _set_track_vendor_id, _SUGGESTED_SOURCES_TEMPLATE, SUGGESTED_SOURCE_KEYS, and _suggested_sources verbatim (names unchanged, underscore-prefixed ones stay private) into new apps/spotify/state_writer_tracks.py (166 lines). state_writer.py (488 lines) imports all seven and re-exports synthetic_stable_id + SUGGESTED_SOURCE_KEYS via __all__, since apps/webui/server/routes/spotify.py and tests/spotify/test_state_writer.py import those two by name from apps.spotify.state_writer, not the new submodule. tests/cloudsync/test_soft_delete_read_guard.py's _ALLOWED_UNFILTERED_READS entry for the _upsert_synthetic_track PK-exact tracks read moved from (\"apps/spotify/state_writer.py\", \"tracks\") to (\"apps/spotify/state_writer_tracks.py\", \"tracks\") -- the read moved with the function and state_writer.py has no remaining SELECT of tracks, so the old entry would have gone stale. Verified no behavior change: moved block diffed byte-identical against the pre-move source; a fresh in-memory DB exercised _upsert_synthetic_track end to end through the state_writer namespace (tracks + track_vendor_ids rows written correctly, synthetic_stable_id round-trips).",
+      "paid": {
+        "file_size.over_limit_python": "54 -> 53 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on af--issue-1583-file-size-payback (apps/spotify/state_writer.py 628 -> 488 lines; new sibling apps/spotify/state_writer_tracks.py 166 lines, under the 600-line gate). Allowance ratcheted 54 -> 53 to match; slack stays 1, new ceiling 54."
+      }
+    },
+    "ISSUE_11015_POLAR_SOURCE_TEST_SPLIT": {
+      "what": "Issue #11015 (parent #1390): split tests/entitlements/test_polar_source.py into sibling test modules under 600 lines. Shared helpers live in polar_source_test_support.py. test_polar_source.py stays the public import surface and re-exports every name callers import.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/entitlements/test_polar_source.py was under the 1500 strict gate)",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; test_polar_source.py 73 lines; polar_source_test_support.py 122; test_polar_source_client.py 241, test_polar_source_config.py 184, test_polar_source_snapshot.py 235, test_polar_source_standing.py 87, all at most 600)"
+      }
+    },
+    "BEAT_THIS_RUNNER_SINGLE_FILE_MOUNT": {
+      "what": "file_size.over_limit_python raised 53 -> 54 on Thu 10 Sep 2026, by hand, which is what ops/quality/README.md requires instead of letting a run bank a higher number. The file is apps/analysis_beatgrid/beat_this_runner.py, 544 lines at this branch's merge-base and 677 now. The 133 added lines are not a feature: they are `resolve_accelerator` and the run-produced-nothing exit-code guard, plus the reasoning both carry, all of which came out of P1 BLOCKING review threads on PR #1660. Trunk itself already measured 54 against the 53 on file, so this records what main is rather than granting this branch room above it. The 53 -> 54 this row recorded did not land in `metrics`: the #1660 merge conflict on this key kept main's 56. Issue #2052 recovers it as part of 56 -> 60; the payback below is unchanged.",
+      "plan": "PAYBACK IS BLOCKED ON A DESIGN CHANGE, NOT ON EFFORT, and that is the only reason it is not done in this diff. scripts/modal_beat_farm.py mounts this ONE FILE into its GPU image (`add_local_file(LOCAL_RUNNER, REMOTE_RUNNER)`) and imports it with `spec_from_file_location`, so the module has no package around it remotely and any top-level `from apps.analysis_beatgrid...` import fails inside the container. It also digests that one file's bytes as `runner_sha256`, the code identity the CPU-versus-GPU parity gate requires EQUAL on both sides, so moving code out of it silently narrows what the parity claim covers and makes every committed round-2 artifact (private-path-redacted/) incomparable with anything measured afterwards. THE SPLIT: change the farm to `add_local_dir` the package and digest every .py in it sorted, then lift the `--verify-postprocessor` controls (verify_against_library, verify_every, ~80 lines) and the provenance section into siblings. That widens runner_sha256 rather than narrowing it. Do it as its own change, and regenerate all three parity artifacts in the same diff (about 5 minutes and $0.02 of L4). Burn back to 53 when it lands. This number does not rise again without a row here."
+    },
+    "FILE_SIZE_OVER_LIMIT_PYTHON_REMEASURE_2052": {
+      "what": "Issue #2052. Re-measured on main 21f91f0ee534 with `uv run --no-project --quiet python -m scripts.quality_gate --only size`. `file_size.over_limit_python` read 60 files > 600 against allowance 56 + 1 slack (ceiling 57). #1660 (`03744ddcb0f3`, CI skipped) grew `apps/analysis_beatgrid/beat_this_runner.py` 544 -> 689 and added `BEAT_THIS_RUNNER_SINGLE_FILE_MOUNT` as 53 -> 54; the `baseline.json` conflict kept main's 56, so that +1 never landed. On the #1660 tree the count was 58 (this file plus `scripts/build_key_bundle.py` from #1589/#1798). Live main is 60: four later ship-mode files also crossed 600 (`apps/sync_hub/client.py` #1997, `apps/sync_hub/service.py` #1998, `apps/webui/frontend/tests/e2e/support/deckload_fixture.py` #1880, `tests/quality/test_workspace_ownership_hygiene.py` #1967) and two left (`apps/webui/server/app.py`, `apps/webui/server/routes/dedup_review.py`). Net +4 since #1784's 56. This is an attributed raise, not `--update-baseline`.",
+      "plan": "Allowance 56 -> 60 to the measured value. Slack stays 1, new ceiling 61. Each of the six files that entered after #1784 has a `burn_down` row (this file plus the five keys below, plus the existing `BEAT_THIS_RUNNER_SINGLE_FILE_MOUNT`). Do not split `beat_this_runner.py` here. Burn back toward 56 as those paybacks land, one file at a time. This number does not rise again without a new row.",
+      "attributable": {
+        "file_size.over_limit_python": "56 -> 60 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on main 21f91f0ee534 (60 files > 600; +6 entered since #1784, -2 left; slack stays 1, new ceiling 61)."
+      }
+    },
+    "KEY_LANE_BUNDLE_BUILDER": {
+      "what": "scripts/build_key_bundle.py (740 lines). Added over the limit by #1589, merged #1798 (`17b100dae3` / `468077b9518`).",
+      "plan": "Lift the excerpt pipeline (`decode_excerpt`, `_excerpt_start`, `_probe_duration_s`, `_stage_excerpt`, `_write_staged`) into a sibling `scripts/build_key_bundle_excerpts.py` (or `apps/analysis_key/` only if it can stay free of vendor-db and ffmpeg IO; today the module docstring says it cannot). Burn this key when the parent is under 600, then ratchet `file_size.over_limit_python` down by 1."
+    },
+    "SYNC_HUB_CLIENT_ENTITLEMENTS_SIZE": {
+      "what": "apps/sync_hub/client.py (603 lines). Crossed at `e8f2ea47f6b` (#1997) 598 -> 603.",
+      "plan": "Move `_digests`, `_still_moving`, `_settle_digest` into `apps/sync_hub/client_digest.py`. Three lines over; that block is enough. Burn this key when the parent is under 600, then ratchet down by 1."
+    },
+    "SYNC_HUB_SERVICE_CREDENTIAL_SIZE": {
+      "what": "apps/sync_hub/service.py (633 lines). Crossed at `e21a9091313` (#1998) 592 -> 608, now 633.",
+      "plan": "Move `_require_credential`, `_gate`, `_refuse_unless_capable`, and the enroll/hello auth helpers into `apps/sync_hub/service_auth.py`. Burn this key when the parent is under 600, then ratchet down by 1."
+    },
+    "ISSUE_11020_GENRE_PIPELINE_SPLIT": {
+      "what": "Issue #11020 (parent #1390): split apps/genre_infer/pipeline.py (791 lines on main) into pipeline_types.py, pipeline_context.py, pipeline_work.py, pipeline_lock.py and pipeline_selection.py; pipeline.py keeps the module docstring, infer_tracks and re-exports every public name.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (apps/genre_infer/pipeline.py 791 -> 135 lines; new siblings pipeline_types.py 108, pipeline_context.py 133, pipeline_work.py 301, pipeline_lock.py 92, pipeline_selection.py 109, all at most 600; strict count unchanged because the gate counts files over 1500 lines and pipeline.py was already under it)"
+      }
+    },
+    "ISSUE_10955_DECKLOAD_FIXTURE_SPLIT": {
+      "what": "Issue #10955 (parent #1390): split apps/webui/frontend/tests/e2e/support/deckload_fixture.py (1395 lines) into sibling modules under 600 lines. The original file stays the public entry point and re-exports every name callers used. No file_size.over_limit_python change: this file was under the 1500-line strict gate; this PR lowers file_size.soft_over_python by one.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and deckload_fixture.py was never in it",
+        "file_size.soft_over_python": "101 -> 100 measured with the same command (files over 1000 lines; deckload_fixture.py 1395 lines no longer counts)"
+      }
+    },
+    "WORKSPACE_OWNERSHIP_HYGIENE_LOCKS_SIZE": {
+      "what": "tests/quality/test_workspace_ownership_hygiene.py (644 lines). Crossed at `d51386e94d0` (#1967) 575 -> 644, the stale-git-lock tests.",
+      "plan": "Move `_workspace_with_stale_locks` and the lock tests from `test_every_hygiene_step_clears_stale_git_locks` through `test_hygiene_leaves_the_locks_of_a_git_still_running_in_the_workspace` into `tests/quality/test_workspace_git_locks.py`. Burn this key when the parent is under 600, then ratchet down by 1."
+    },
+    "TRUNK_REPAIR_2181_SHIP_MODE_RATCHET": {
+      "what": "Issue #2181. Trunk quality ratchet red on main after ship-mode merges landed roughly two dozen IDD-lane PRs since da2120d40 without re-baselining. Measured Sat 12 Sep 2026 on af--trunk-repair-quality-ratchet 84edf5cbee31 (origin/main tip) with `uv run --isolated --no-project --python 3.11 --with-requirements ops/quality/requirements.txt python -m scripts.quality_gate --report ops/quality/report.md --json ops/quality/metrics.json`. First pass read 18 REGRESSION keys (ruff.total 2399, python.package_cycles 5 including new engine_core <-> sync_hub and lyrics <-> webui). Cheap paydown on this branch: ruff --fix on the 578 Python files added since da2120d40 (108 safe autofixes, 59 files; new-file subset 267 -> 187; whole-repo ruff.total 2399 -> 2321) and a deferred importlib import in apps/sync_hub/hub_backup.py::restore_hub_db that dropped engine_core <-> sync_hub (cycles 5 -> 4). Remaining 18 keys still sit over allowance+slack; this attributed raise records the measured floor, not --update-baseline.",
+      "plan": "TARGET the old allowances. This bump records ship-mode debt rather than hiding it; no key here rises again without its own new row. Pay back in named slices: ruff/complexity on the new analysis/lyrics/sync_hub/opendj_cli modules; python.package_cycles 4 -> 3 by moving apps.webui.server.stem_artifacts (ROFORMER_STEMS_DIR / load_stem_bundle) into a domain package so lyrics stops inverting into webui (same payback already named for smartlists/stems/vocals <-> webui); mypy by annotating the new apps/tests/scripts files; frontend.max_fan_in 46 on src/lib/rb/deck-slots.ts, max_fan_out 38 on BrowserPanel.svelte, unused_exports 81, file_size.max_frontend 4102 on audio-engine.svelte.ts and over_limit_frontend 16 -- those live under apps/webui/frontend/src and were out of scope for this repair. file_size.over_limit_python 73 burns down one 600-line file at a time, same as FILE_SIZE_OVER_LIMIT_PYTHON_REMEASURE_2052.",
+      "attributable": {
+        "ruff.total": "2192 -> 2321 measured with `uv run --isolated --no-project --python 3.11 --with-requirements ops/quality/requirements.txt python -m scripts.quality_gate --report ops/quality/report.md --json ops/quality/metrics.json` on af--trunk-repair-quality-ratchet 84edf5cbee31 (ship-mode PRs since da2120d40; 2399 before new-file ruff --fix).",
+        "ruff.complexity": "142 -> 164 measured with the same command on 84edf5cbee31 (new analysis/lyrics/sync_hub modules over C901/PLR091x).",
+        "ruff.coupling": "64 -> 76 measured with the same command on 84edf5cbee31 (PLW0603/ARG00x in new modules).",
+        "ruff.safety": "346 -> 366 measured with the same command on 84edf5cbee31 (BLE001/TRY301/PLW1510 in new modules).",
+        "ruff.correctness": "353 -> 372 measured with the same command on 84edf5cbee31 (B008/RUF022/RUF046; 401 before new-file ruff --fix).",
+        "ruff.style": "1294 -> 1343 measured with the same command on 84edf5cbee31 (E501/UP045/UP017; 1392 before new-file ruff --fix).",
+        "complexity.blocks_over_limit": "144 -> 180 measured with the same command on 84edf5cbee31 (radon CC>12 in new analysis/lyrics/sync_hub code).",
+        "complexity.low_maintainability_files": "7 -> 10 measured with the same command on 84edf5cbee31 (three more files below MI rank A).",
+        "python.package_cycles": "3 -> 4 measured with the same command on 84edf5cbee31 (new lyrics <-> webui via stem_artifacts; engine_core <-> sync_hub closed in hub_backup restore).",
+        "mypy.errors_apps": "158 -> 168 measured with the same command on 84edf5cbee31 (new apps/ modules, attr-defined/arg-type).",
+        "mypy.errors_tests": "222 -> 262 measured with the same command on 84edf5cbee31 (new tests/ modules; 261 before ruff --fix shuffled one).",
+        "mypy.errors_scripts": "105 -> 119 measured with the same command on 84edf5cbee31 (new scripts/ modules, import-not-found/arg-type).",
+        "frontend.max_fan_in": "38 -> 46 measured with the same command on 84edf5cbee31 (src/lib/rb/deck-slots.ts; frontend src out of scope tonight).",
+        "frontend.max_fan_out": "35 -> 38 measured with the same command on 84edf5cbee31 (src/lib/components/rb/BrowserPanel.svelte; frontend src out of scope tonight).",
+        "frontend.unused_exports": "55 -> 81 measured with the same command on 84edf5cbee31 (knip unused exports; frontend src out of scope tonight).",
+        "file_size.over_limit_python": "60 -> 73 measured with the same command on 84edf5cbee31 (13 more Python files over 600 lines from ship-mode PRs).",
+        "file_size.max_frontend": "4009 -> 4102 measured with the same command on 84edf5cbee31 (apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts; frontend src out of scope tonight).",
+        "file_size.over_limit_frontend": "10 -> 16 measured with the same command on 84edf5cbee31 (six more frontend files over 600 lines; frontend src out of scope tonight)."
+      }
+    },
+    "QUALITY_RATCHET_RESET_2503_ADR19": {
+      "what": "Issue #2503. ADR-0019 (private-path-redacted), a ONE-TIME, DOCUMENTED re-baseline: this is a private repo on a free plan, the branch-protection API returns 403, so GitHub enforces no required checks and nine more days of merges landed after TRUNK_REPAIR_2181_SHIP_MODE_RATCHET without re-baselining again. Measured Mon 14 Sep 2026 on origin/main af02e522f (branch af--quality-ratchet-reset-adr) with `uv run --isolated --no-project --python 3.11 --with-requirements ops/quality/requirements.txt python -m scripts.quality_gate --report ops/quality/report.md --json ops/quality/metrics.json`. #2503 had measured 13 metrics over ceiling at filing time; re-measuring here found 16 (the 13 plus ruff.total, ruff.correctness, ruff.style, which crossed since filing) -- drift is continuing, not stable. `--update-baseline` was run first per its own shrink-only guard (`_recorded_allowances`, tested by tests/quality/test_gate_slack.py): it banked the one genuine improvement (mypy.errors_apps 168 -> 152) automatically and refused to raise any of the 16 regressed keys, printing ALLOWANCE KEPT for each. This entry then hand-records those 16 at the exact values that same run measured and printed -- no hand-typed numbers -- which is the sanctioned mechanism ops/quality/README.md documents ('edit the number by hand, in a diff someone reviews, with a burn_down entry saying why'), the same one every prior entry in this file already uses.",
+      "plan": "TARGET the old allowances; this reset records drift rather than hiding it, and none of the 16 keys below rises again without its own new row. Tracked as 7 debt issues, one per natural metric group (matching ops/quality/README.md's own payback pairing): ruff lint total/complexity/coupling/safety/correctness/style #2534; complexity.blocks_over_limit/low_maintainability_files #2535; python.package_cycles #2536 (queue:p1, architectural -- 3 new pairs since TRUNK_REPAIR_2181: engine_core <-> shared, engine_core <-> webui are new, lyrics/smartlists/stems/vocals <-> webui persist); mypy.errors_tests #2537; frontend.max_fan_in (deck-slots.ts) / max_fan_out (audio-engine.svelte.ts) #2538; frontend.unused_exports / unknown_casts #2539; file_size.over_limit_python / max_frontend (audio-engine.svelte.ts) #2540. the maintainer can revert this ADR and this entry in one commit (git revert the merge commit), which immediately reds the quality-ratchet job at the old, tighter ceilings again.",
+      "attributable": {
+        "ruff.total": "2321 -> 2476 measured with `uv run --isolated --no-project --python 3.11 --with-requirements ops/quality/requirements.txt python -m scripts.quality_gate --report ops/quality/report.md --json ops/quality/metrics.json` on origin/main af02e522f. Debt: #2534.",
+        "ruff.complexity": "164 -> 170 measured with the same command on af02e522f. Debt: #2534.",
+        "ruff.coupling": "76 -> 82 measured with the same command on af02e522f. Debt: #2534.",
+        "ruff.safety": "366 -> 368 measured with the same command on af02e522f. Debt: #2534.",
+        "ruff.correctness": "372 -> 407 measured with the same command on af02e522f. Debt: #2534.",
+        "ruff.style": "1343 -> 1449 measured with the same command on af02e522f. Debt: #2534.",
+        "complexity.blocks_over_limit": "180 -> 193 measured with the same command on af02e522f. Debt: #2535.",
+        "complexity.low_maintainability_files": "10 -> 11 measured with the same command on af02e522f (worst: apps/webui/crate_sync.py, MI 5.6). Debt: #2535.",
+        "python.package_cycles": "4 -> 7 measured with the same command on af02e522f (analysis <-> analysis_key, engine_core <-> shared, engine_core <-> webui, lyrics <-> webui, smartlists <-> webui, stems <-> webui, vocals <-> webui). Debt: #2536 (queue:p1).",
+        "mypy.errors_tests": "262 -> 295 measured with the same command on af02e522f (arg-type=106, union-attr=38, index=36). Debt: #2537.",
+        "frontend.max_fan_in": "46 -> 51 measured with the same command on af02e522f (src/lib/rb/deck-slots.ts). Debt: #2538.",
+        "frontend.max_fan_out": "38 -> 40 measured with the same command on af02e522f (src/lib/rb/audio-engine.svelte.ts). Debt: #2538.",
+        "frontend.unused_exports": "81 -> 107 measured with the same command on af02e522f. Debt: #2539.",
+        "frontend.unknown_casts": "16 -> 21 measured with the same command on af02e522f (api-smartlists.ts=7, events-bus.ts=2, boot-scheduler.ts=2). Debt: #2539.",
+        "file_size.over_limit_python": "73 -> 79 measured with the same command on af02e522f. Debt: #2540.",
+        "file_size.max_frontend": "4102 -> 4218 measured with the same command on af02e522f (src/lib/rb/audio-engine.svelte.ts). Debt: #2540."
+      },
+      "paid": {
+        "mypy.errors_apps": "168 -> 152 measured with the same command on af02e522f; banked automatically by --update-baseline in this PR (genuine improvement, not debt)."
+      }
+    },
+    "E501_CEILING_150": {
+      "what": "Two allowances ratcheted DOWN to their measured values after pyproject.toml gained [tool.ruff.lint.pycodestyle] max-line-length = 150 (line-length, the ruff format width, stays 100): ruff.total 2042 -> 1443 and ruff.style 1152 -> 533. Measured Tue 29 Sep 2026 with `uv run --isolated --no-project --python 3.11 --with-requirements ops/quality/requirements.txt python -m scripts.quality_gate` (ruff 0.16.3): on the untouched base origin/main 9b910c86f the gate read ruff.total 2083 and ruff.style 1173 (E501=739 in the gate paths); on 839b0e239 (the config commit) it read 1443 and 533 (E501=75). The delta is E501 -664 plus SIM108 +24 (SIM108 only suggests a ternary that fits max-line-length, so the wider ceiling lets it fire on more sites). Ten `# noqa: E501` pragmas went dead at 150 and were removed in the same commit, so ruff.correctness stayed at 302 (RUF100 unchanged). ruff.complexity 174, ruff.coupling 61, ruff.safety 373 and ruff.correctness 302 were identical before and after. `ruff format --check .` read '2256 files would be reformatted, 3189 files already formatted' before and after.",
+      "plan": "Hand-edited rather than --update-baseline on purpose: that rewrite would also have banked duplication.percent 0.23 -> 0.22, a drift this change did not cause, and restamped `generated`. Only the two keys this config change moved are touched. The 17 metrics the same run reported INHERITED from main (ruff.complexity/safety/correctness, mypy, frontend, file_size and others) are unchanged and remain their own debt.",
+      "paid": {
+        "ruff.total": "2042 -> 1443 measured on 839b0e239 (base 9b910c86f measured 2083)",
+        "ruff.style": "1152 -> 533 measured on 839b0e239 (base 9b910c86f measured 1173)"
+      }
+    },
+    "V1_LAUNCH_LAX_WINDOW_CLOSED": {
+      "what": "Sat 3 Oct 2026, the maintainer directive for the Mon 5 Oct public launch (main recorded this as V1_LAUNCH_LAX_WINDOW): \"Lax up CI - 1.5k LOC file limits in quality ratchet\". PY_FILE_LIMIT and FE_FILE_LIMIT 600 -> 1500 in scripts/quality_gate.py, with allowances raised to main measured values (ci on #4888, Sat 3 Oct: ruff.complexity 173, blocks_over_limit 228, low_maintainability 14, package_cycles 11, mypy apps 180 / tests 420) plus launch headroom. Slack is unchanged (tests/quality/test_gate_slack.py caps it at one PR). Wed 7 Oct 2026: window end moved to Thu 8 Oct 2026 21:00Z; file limits stay 1500 permanently with a 1000-line soft limit report-only (PR #5868). Thu 15 Oct 2026 closes the window: merge only after Thu 8 Oct 2026 21:00Z, when CORE re-measures. Every allowance in the former V1_LAUNCH_LAX_WINDOW attributable map was set to min(lax, measured main) with no launch headroom. Re-measured Thu 15 Oct 2026 on merged tree 259f2243995 (origin/main 427057f20d) on nucbox-wsl. blocks_over_limit (main 251), mypy.errors_tests (main 465), fan_in (57), fan_out (46), unused_exports (126) measure ABOVE the lax value so the allowance stays at the lax value and main is over it (inherited trunk regression). file_size.over_limit_python 79 -> 14 and file_size.over_limit_frontend 16 -> 7 because they now count files over 1500, not 600.",
+      "plan": "Supersedes main's TEMPORARY V1_LAUNCH_LAX_WINDOW row. Standard ratchet from here: allowances equal measured main (no launch headroom), except frontend.max_fan_in, frontend.max_fan_out and frontend.unused_exports, where measured main sits inside the declared slack so the allowance stays at the lax value. The gaps in the attributable map are debt to pay down toward the pre-window values. Allowances only shrink; do not raise them again without a new burn_down row. The 1500-line file limits are the permanent STRICT limit and are NOT reverted to 600. Trunk drift after this close is recorded in later rows (for example AUTODJ_DEFECTS_7594_7595_MAIN_REPAIR, TITLE_FIX_5399_RULES_MODULE_MI).",
+      "attributable": {
+        "ruff.total": "1443 -> 1466 measured on merged tree 259f2243995 (remaining gap 23 over the pre-window value; pay down, then lower the allowance)",
+        "ruff.complexity": "164 -> 178 measured on merged tree 259f2243995 (remaining gap 14 over the pre-window value; pay down, then lower the allowance)",
+        "ruff.coupling": "60 -> 62 measured on merged tree 259f2243995 (remaining gap 2 over the pre-window value; pay down, then lower the allowance)",
+        "ruff.correctness": "300 -> 303 measured on merged tree 259f2243995 (remaining gap 3 over the pre-window value; pay down, then lower the allowance)",
+        "ruff.style": "533 -> 559 measured on merged tree 259f2243995 (remaining gap 26 over the pre-window value; pay down, then lower the allowance)",
+        "complexity.blocks_over_limit": "193 -> 250 allowance, main measures 251 above the lax value on merged tree 259f2243995 (inherited trunk regression, main is over the allowance; remaining gap 57 over the pre-window value; pay down, then lower the allowance)",
+        "complexity.low_maintainability_files": "11 -> 14 measured on merged tree 259f2243995 (remaining gap 3 over the pre-window value; pay down, then lower the allowance)",
+        "python.package_cycles": "7 -> 10 measured on merged tree 259f2243995 (remaining gap 3 over the pre-window value; pay down, then lower the allowance)",
+        "mypy.errors_apps": "152 -> 189 measured on merged tree 259f2243995 (remaining gap 37 over the pre-window value; pay down, then lower the allowance)",
+        "mypy.errors_tests": "295 -> 460 allowance, main measures 465 above the lax value on merged tree 259f2243995 (inherited trunk regression, main is over the allowance; remaining gap 165 over the pre-window value; pay down, then lower the allowance)",
+        "mypy.errors_scripts": "119 -> 151 measured on merged tree 259f2243995 (remaining gap 32 over the pre-window value; pay down, then lower the allowance)",
+        "frontend.max_fan_in": "51 -> 56 allowance, main measures 57 above the lax value on merged tree 259f2243995 (inherited trunk regression, main is over the allowance; remaining gap 5 over the pre-window value; pay down, then lower the allowance)",
+        "frontend.max_fan_out": "40 -> 45 allowance, main measures 46 above the lax value on merged tree 259f2243995 (inherited trunk regression, main is over the allowance; remaining gap 5 over the pre-window value; pay down, then lower the allowance)",
+        "frontend.unused_exports": "107 -> 125 allowance, main measures 126 above the lax value on merged tree 259f2243995 (inherited trunk regression, main is over the allowance; remaining gap 18 over the pre-window value; pay down, then lower the allowance)",
+        "frontend.unknown_casts": "21 -> 25 measured on merged tree 259f2243995 (remaining gap 4 over the pre-window value; pay down, then lower the allowance)",
+        "frontend.import_cycles": "1 -> 2 measured on merged tree 259f2243995 (remaining gap 1 over the pre-window value; pay down, then lower the allowance)"
+      },
+      "paid": {
+        "ruff.safety": "366 -> 364 measured on merged tree 259f2243995 (gap 2 under the pre-window value)",
+        "complexity.worst_block": "43 -> 43 measured on merged tree 259f2243995 (gap 0 at the pre-window value)",
+        "file_size.over_limit_python": "79 -> 14 measured at the strict 1500 limit on merged tree 259f2243995 (gap 65 under the pre-window value; the 79 was recorded at the old 600 limit)",
+        "file_size.over_limit_frontend": "16 -> 7 measured at the strict 1500 limit on merged tree 259f2243995 (gap 9 under the pre-window value; the 16 was recorded at the old 600 limit)"
+      }
+    },
+    "LIBRARY_PREVIEW_STORES_FAN_IN": {
+      "what": "Fri 9 Oct 2026, PR #6189 (Library-mode preview and load to deck, LIBWS-04/06). frontend.max_fan_in 56 -> 57 by hand. Main 053f3444c already measures 57 (tied: src/lib/rb/api-rb.ts and src/lib/stores.svelte.ts, sitting in the 1-point slack). The new src/lib/library/library-preview.svelte.ts is one more importer of each (fetchAudioArrayBuffer, pushToast). The api-rb.ts one is paid back in the same PR: deckArtworkUrl moved to its leaf home src/lib/rb/artwork-url.ts and DeckHeader + WaveTrackSummary repointed there, so api-rb.ts drops to 56. stores.svelte.ts goes 57 -> 58: 50 of its 58 importers take only pushToast.",
+      "plan": "Burn-down owner: whoever next touches src/lib/stores.svelte.ts. Split the toast store (pushToast, toasts, TOAST_DEFAULT_MS and the toast lifecycle) into a leaf module, re-export nothing, and repoint the ~50 pushToast-only importers; that drops stores.svelte.ts to under 10 importers and this key back to api-rb.ts's 56.",
+      "attributable": {
+        "frontend.max_fan_in": "56 -> 57: main 053f3444c measures 57 (stores.svelte.ts and api-rb.ts tied); #6189 adds library-preview.svelte.ts as the 58th importer of stores.svelte.ts and pays back its api-rb.ts importer"
+      }
+    },
+    "TOPBAR_RELAND_6824_TRACK_INFO_EDGES": {
+      "what": "Thu 22 Oct 2026, PR #6824 (top bar re-land of #6201, TOPVIEW-02/-05), on the maintainer's review 4305551281: the Track information open state and its rules live in their own module, src/lib/rb/track-info-state.svelte.ts, and the performance dispatcher imports it directly, rather than hiding that dependency inside mixer-selection.svelte.ts to keep the count flat. That is one real edge: frontend.max_fan_out on src/lib/rb/performance-ipc.svelte.ts 46 -> 47. The phase views' math (phase-view-math.ts) and the overlay's beatgrid provenance (grid-provenance.ts) each take a type-only import of src/lib/rb/anlz-types.ts for AnlzBeat / AnlzData: two new importers, frontend.max_fan_in measured 58. Measured with this gate on the merge of main b447c807ce and the PR.",
+      "plan": "Pay back with the performance-ipc split already owed under #2538 (one dispatcher per command family); anlz-types.ts is a leaf of types only, so its fan-in costs no coupling at runtime and is not a split target on its own.",
+      "attributable": {
+        "frontend.max_fan_in": "56 -> 57 allowance (58 measured with the 1 slack; +2 type-only importers of src/lib/rb/anlz-types.ts from #6824)",
+        "frontend.max_fan_out": "45 -> 46 allowance (47 measured with the 1 slack; +1 edge performance-ipc.svelte.ts -> track-info-state.svelte.ts from #6824)"
+      }
+    },
+    "DECKGAP_01_TRACK_LOAD_RESET_IPC_EDGE": {
+      "what": "Wed 28 Oct 2026, PR #7691 (deck preview-gap port, DECKGAP-7691), on Codex review r4404895946: the track-load reset choice is a performance control, so it routes through the shared typed dispatcher (AGENTS.md: every performance control goes through performance-ipc with matching query state). The dispatcher imports src/lib/rb/track-load-reset.ts directly for the command's ids, its write and its query read, rather than hiding the edge behind prefs.svelte.ts to keep the count flat. That is one real edge: frontend.max_fan_out on src/lib/rb/performance-ipc.svelte.ts 47 -> 48. Measured with this gate on af--preview-gap-decks over main 275b88e7f8. Mon 2 Nov 2026, merging main fe6f1c208e: main itself measures frontend.max_fan_out 50 on performance-ipc.svelte.ts against its own 46 allowance (+1 slack), an overrun no main change recorded here. This PR's one edge makes it 51, so the allowance moves 47 -> 50 (51 measured with the 1 slack, the same shape as the 46 -> 47 step above). That raise is main's own overrun of 3, owed by whichever main change added those edges.",
+      "plan": "Pay back with the performance-ipc split already owed under #2538 (one dispatcher per command family); the preference commands (show_pads, set_perf_view, track_load_reset and the rest) are one family.",
+      "attributable": {
+        "frontend.max_fan_out": "46 -> 47 allowance (48 measured with the 1 slack; +1 edge performance-ipc.svelte.ts -> track-load-reset.ts from #7691)"
+      }
+    },
+    "PGMIX_02_LIBRARY_SONG_CAPACITY_EDGE": {
+      "what": "Mon 2 Nov 2026, PR #7692 (waveform and mixer preview port, PGMIX-7692b), merging main 84474e6f54: the /performance page imports src/lib/rb/library-song-capacity.svelte.ts so the mixer column art (and the 20-song rule behind it) sizes the grid column and measures the wave rows the current view hides. That is one real edge on src/routes/performance/+page.svelte. Main itself already measures frontend.max_fan_out 50 there against its 46 allowance (+1 slack), an overrun no main change recorded here; this PR's edge makes it 51.",
+      "plan": "Pay back by splitting the /performance page's wiring into per-area components (the mixer column and wave-stack sizing can live with PerfViewArea); main's own overrun (3 of the 4 raised here) is owed by whichever main changes added those edges.",
+      "attributable": {
+        "frontend.max_fan_out": "46 -> 50 allowance (51 measured with the 1 slack; +1 edge +page.svelte -> library-song-capacity.svelte.ts from #7692, +3 of main's own overrun); 50 -> 51 on merging main e6f87d37d7, where main measures 51 on +page.svelte after #7691 and this PR's one edge makes it 52"
+      }
+    },
+    "ISSUE_11006_BUILD_MANIFEST_SPLIT": {
+      "what": "Issue #11006 (parent #1390): split scripts/bench/tryer_calibration/build_manifest.py (789 lines) into sibling modules under 600 lines. The original file keeps the module docstring, CLI, and re-exports every name callers and tests import (including try_pair for monkeypatch).",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (build_manifest.py 789 -> 326 lines; new siblings build_manifest_selection.py 169, build_manifest_wav.py 86, build_manifest_clips.py 84, build_manifest_anchor.py 73, build_manifest_source.py 72, build_manifest_config.py 57, build_manifest_window.py 47; all at most 600; strict count unchanged because build_manifest.py was under the 1500-line gate and under the 1000-line soft report)"
+      }
+    },
+    "PREVIEW_GAP_LIBRARY_7694_PLAYS_LOADER": {
+      "what": "Thu 29 Oct 2026, PR #7694 (Preview port, library gaps, LIBPG-7694e): the Last played column loads GET /tracks/{id}/plays through its own queued cache, src/lib/components/rb/browser/last-played-load.ts, which imports src/lib/api/client.ts. That is one new importer of the existing ceiling module: frontend.max_fan_in measured 59 on the merge of main 6c372b6cb5 and the PR. Routing it through src/lib/api.ts instead only moves the ceiling, since api.ts, audio-engine.svelte.ts, stores.svelte.ts, performance-ipc.svelte.ts and deck-slots.ts all already sit at 58.",
+      "plan": "Pay back with the client.ts split owed under #677 and #2538 (one slice per API family, so a component imports only the slice it uses). The plays loader moves to a tracks slice then.",
+      "attributable": {
+        "frontend.max_fan_in": "57 -> 58 allowance (59 measured with the 1 slack; +1 importer of src/lib/api/client.ts, last-played-load.ts from #7694)"
+      }
+    },
+    "AUTODJ_DEFECTS_7594_7595_MAIN_REPAIR": {
+      "what": "Thu 29 Oct 2026, main repair: main measured complexity.blocks_over_limit 254 against 250 + 2 slack (main CI run 40820363622 at 3d19701d14), which reds the quality ratchet on every PR that merges main. Measured with radon 6.0.1 per first-parent merge: #7594 (af--autodj-defects, 8c7de7b02b -> bbb742681b) added apps/autodj/plan.py::_check_trim_order (CC 16) and apps/autodj/propose.py::propose_transition (CC 17); #7595 (6920feab22) added apps/opendj_cli/dj_service.py::DjService._recheck_proposals (CC 16). All three carry multi-round Sol and Codex P1 fixes, so splitting them in a repair PR would re-open that review rather than fix main.",
+      "plan": "Pay back in the Agent DJ lane that owns #7594 and #7595: split each of the three below CC 13 and drop this allowance back to 250. Do not raise it again without adding an entry here.",
+      "attributable": {
+        "complexity.blocks_over_limit": "250 -> 254 (+2 from #7594, +1 from #7595, +1 already inside the slack before them)"
+      }
+    },
+    "TITLE_FIX_5399_API_CLIENT_IMPORTER": {
+      "what": "Thu 29 Oct 2026: frontend.max_fan_in 57 -> 58 allowance. Main measures 58 importers of src/lib/api/client.ts and src/lib/api.ts (the 57 allowance plus its 1 slack), so any new module that calls the generated client reds the ratchet. PR #5399 adds exactly one: apps/webui/frontend/src/routes/admin/title-fix-api.ts, the typed wrapper for the title-fix admin panel, which follows src/lib/api/CONVERSION-PATTERN.md and imports the client directly rather than through api.ts.",
+      "plan": "Pay back by removing one importer of src/lib/api/client.ts elsewhere (a module that can reach the client through an existing domain API module) and dropping this allowance back to 57. Do not raise it again without adding an entry here.",
+      "attributable": {
+        "frontend.max_fan_in": "57 -> 58 allowance (59 measured with the 1 slack; +1 importer of src/lib/api/client.ts from #5399)"
+      }
+    },
+    "TITLE_FIX_5399_RULES_MODULE_MI": {
+      "what": "Thu 29 Oct 2026: complexity.low_maintainability_files 18 -> 19 allowance. Main measures 18 files below MI rank A (pinned radon, `radon mi apps`). PR #5399 adds apps/tags/title_fix.py (1,624 lines, MI 0.0), the title cleanup rule tables and regex tier; it is one cohesive rule set, graded by size alone, and every other module this PR added (title_fix_rows, title_fix_store, title_fix_core, title_fix_apply, title_fix_undo, title_fix_service) is grade A.",
+      "plan": "Pay back by splitting apps/tags/title_fix.py along its rule families (junk brackets, version words, featuring/artist moves, safe-tier projection) into grade A modules behind the existing apps.tags.http seam, then drop the allowance back to 18. Do not raise it again without adding an entry here.",
+      "attributable": {
+        "complexity.low_maintainability_files": "18 -> 19 allowance (+1 file, apps/tags/title_fix.py, from #5399)"
+      }
+    },
+    "PLUGIN_STORE_CLIENT_FAN_IN": {
+      "what": "Tue 13 Oct 2026, PR #6522 (plugin store, PLUG-6522h): src/lib/api/plugins.ts is the store's one typed API module and the 58th importer of src/lib/api/client.ts. Main already measured 57 against an allowance of 56 + 1 slack, so any new API module reds this key. The store page takes ApiError from errors.ts, not client.ts, so the PR adds exactly one importer. Re-measured Sun 1 Nov 2026 on the merge of main a06237a79 (the maintainer's needs-rebase comment, 31 Oct): the merged tree and main itself measure frontend.max_fan_in 61, max_fan_out 50, unknown_casts 28, so this PR adds no importer beyond what main already carries. The allowance raise for main's own red is for main's owner to decide, not this PR.",
+      "plan": "Paid down by issue #677 (split client.ts), which removes this entry and ratchets the key to the new floor.",
+      "attributable": {
+        "frontend.max_fan_in": "no change from main (61 measured on both); the 56 -> 57 this entry first recorded is already inside main's allowance"
+      }
+    },
+    "ISSUE_4456_RUFF_FORMAT_APPS": {
+      "what": "Round 2 cold apps/ ruff format 0.16.3 width 120 (issue #4456). Same scorer: ruff.total 1508 -> 1499 and ruff.style 583 -> 572 on the format commit parent..head; file_size and duplication unchanged. Inherited main drift on ruff.total/ruff.style still exceeds allowance; this row records only the formatter delta.",
+      "plan": "Allowances only shrink after this. Later #4456 parts re-measure; this row stays until the formatter share is paid back or accepted as the new floor in a later part's log.",
+      "attributable": {
+        "ruff.total": "1508 -> 1499 measured with quality_gate on this head after cold apps/ format",
+        "ruff.style": "583 -> 572 measured with the same command"
+      }
+    },
+    "ISSUE_2536_PACKAGE_CYCLES": {
+      "what": "Issue #2536 paydown of python.package_cycles. Recovery 5 Nov 2026: allowance had sat at 10 while this tree measured 12; this PR closed analysis<->genre_infer, analysis<->analysis_loudness, adapters<->engine_core, and cloud<->engine_core so the gate measures 8.",
+      "plan": "Further pairs stay visible on the ratchet. Do not raise python.package_cycles again without a new burn_down row. Remaining pairs are paid down in later PRs; this one does not attempt the full set.",
+      "paid": {
+        "python.package_cycles": "10 -> 8 measured with python -m scripts.quality_gate --only arch after closing analysis<->genre_infer, analysis<->analysis_loudness, adapters<->engine_core, cloud<->engine_core"
+      }
+    },
+    "ISSUE_13074_GENRE_INFER_CYCLE": {
+      "what": "Issue #13074 paydown of python.package_cycles. analysis<->genre_infer had reopened through apps/genre_infer/pipeline.py importing apps.analysis.queue_store and queue_user_lanes for the queue item states and user batch ids; those literals moved to apps/shared/state/analysis_queue_ids.py (analysis re-exports them), so genre_infer no longer imports analysis.",
+      "plan": "Allowance stays 6 (already below the measurement); main still measures above it and later pairs pay the rest. tests/genre_infer/test_no_analysis_import.py keeps genre_infer off apps.analysis.",
+      "paid": {
+        "python.package_cycles": "9 -> 8 measured with python -m scripts.quality_gate --only arch after closing analysis<->genre_infer"
+      }
+    },
+    "ISSUE_8204_PREFLIGHT_SETUP_LAYER": {
+      "what": "Issue #8204 paydown: moved setup.detect and setup.record to apps.shared.setup; preflight_checks imports shared only; engine_core facades re-export unchanged public surface.",
+      "plan": "Closed engine_core <-> webui package cycle pair by removing the last webui-is-the-top-layer ignore_imports debt. host_info remains in engine_core (out of scope).",
+      "paid": {
+        "python.package_cycles": "8 -> 6 measured with python -m scripts.quality_gate --only arch after moving setup.detect/record to apps.shared.setup"
+      }
+    },
+    "ISSUE_2537_MYPY_TESTS": {
+      "what": "Issue #2537 paydown of mypy.errors_tests. Recovery Thu 5 Nov 2026: allowance sat at 460 while this tree measured 632; this PR aligned tests/cloudsync HubTransport doubles with apps/sync_hub/transport.py HubTransport, typed tests/webui WritebackPlan and ScanRunner callables, and narrowed several high-count tests/** clusters so the gate measures 458.",
+      "plan": "Further tests/** clusters stay visible on the ratchet. Do not raise mypy.errors_tests again without a new burn_down row. Remaining errors are paid down in later PRs; this one does not attempt the full 238-file set.",
+      "paid": {
+        "mypy.errors_tests": "460 -> 458 measured with just quality-types (pinned mypy==2.3.1, isolated) after HubTransport double signatures and webui plus cluster annotation fixes"
+      }
+    },
+    "ISSUE_9059_STEMS_ARTIFACTS": {
+      "what": "Issue #9059 / #2535 part 1: extracted FLAC, WAV, and MP3 parsers out of apps/stems/artifacts.py into sibling modules and split the parser blocks that were over CC 12.",
+      "plan": "Further complexity.blocks_over_limit debt stays visible on the ratchet. Do not raise complexity.blocks_over_limit again without a new burn_down row. Remaining over-limit blocks in artifacts.py loaders and elsewhere are later #2535 parts.",
+      "paid": {
+        "complexity.blocks_over_limit": "324 -> 319 measured with python -m scripts.quality_gate --only complexity after extracting apps/stems/{artifact_types,flac_frame,flac_metadata,mp3_frame,mp3_scan,mp3_xing,mp3_metadata,wav_metadata}.py",
+        "complexity.low_maintainability_files": "34 -> 33 measured with the same command",
+        "file_size.over_limit_python": "36 -> 35 measured with python -m scripts.quality_gate --only size (apps/stems/artifacts.py no longer counts as over 1500 lines)"
+      }
+    },
+    "ISSUE_11224_VOCALS_CLI_CLAIMS": {
+      "what": "Issue #11224 / #1390 payback: apps/vocals/cli.py crossed the 1500-line strict gate at 1554 lines. TrackClaim and the cross-process claim lease (_claim_record_guard through _managed_track_claim) moved to apps/vocals/cli_claims.py; cli.py re-exports the same public names.",
+      "plan": "Parent #1390 continues splitting the remaining vocals CLI surface without re-growing cli.py past 1500.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 37 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (apps/vocals/cli.py 1554 -> 507 lines after merge; new apps/vocals/cli_claims.py under 1500); allowance 14 -> 13"
+      }
+    },
+    "ISSUE_9676_STEMS_ROUTES_SPLIT": {
+      "what": "Issue #9676 (child of #1390): split apps/webui/server/routes/stems.py (1647 lines) along helper seams into stems_models.py, stems_bundle.py, stems_hydration.py, stems_state.py, stems_files.py and stems_waveform.py; the router, every route handler and the state-read cluster stay in stems.py.",
+      "plan": "No allowance changes. file_size.over_limit_python already measures above its recorded allowance on main; this PR lowers the measured count by one. Other over-1500 files are separate #1390 children; do not raise a file_size allowance without its own row.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 37 measured with python -m scripts.quality_gate --only size on base df80b3be42 (apps/webui/server/routes/stems.py no longer counts; it and each new stems_*.py sibling are at most 600 lines)"
+      }
+    },
+    "ISSUE_9688_UPDATE_CHANNEL_SPLIT": {
+      "what": "Issue #9688 (parent #1390): split apps/engine_core/update_channel.py (1336 lines) along its section seams into update_channel_contract.py, update_channel_feed.py, update_channel_routes.py, update_channel_engine_client.py and update_channel_cli.py; update_channel.py stays the public facade and re-exports every name.",
+      "plan": "One oversized file per PR under #1390. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 38 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and update_channel.py (1336) was never in it",
+        "file_size.soft_over_python": "96 -> 95 measured with the same command (files over 1000 lines; apps/engine_core/update_channel.py 294 lines, was 1336; update_channel_contract.py 207, update_channel_feed.py 319, update_channel_routes.py 149, update_channel_engine_client.py 509, update_channel_cli.py 168)"
+      }
+    },
+    "ISSUE_9677_VOCALS_CLI_SPLIT": {
+      "what": "Issue #9677 / #1390: split apps/vocals/cli.py (1554 -> 507 lines) into cli_library.py (408), cli_claims.py (266), cli_parser.py (133), cli_from_stems.py (118), cli_scan.py (109) and cli_worker.py (83); cli.py keeps the demucs run path and re-exports every name callers import.",
+      "plan": "Other oversized files stay one per PR under #1390. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 37 measured with python -m scripts.quality_gate --only size (apps/vocals/cli.py 1554 -> 507 lines; moved to apps/vocals/cli_{library,claims,worker,scan,from_stems,parser}.py)"
+      }
+    },
+    "ISSUE_11005_CI_MAIN_RED_REPAIR_CLAIM_SPLIT": {
+      "what": "Issue #11005 (parent #1390): split scripts/ci_main_red_repair_claim.py (794 lines on main) into sibling modules under 600 lines. Claim keys and types live in ci_main_red_repair_claim_config.py, GitHub coordination in ci_main_red_repair_claim_github.py, file persistence in ci_main_red_repair_claim_file.py and try/release/status in ci_main_red_repair_claim_ops.py. The original module keeps the docstring, CLI and re-exports every public and underscore name tests import.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (scripts/ci_main_red_repair_claim.py 794 -> 133 lines; siblings ci_main_red_repair_claim_config.py 150, ci_main_red_repair_claim_file.py 113, ci_main_red_repair_claim_github.py 336, ci_main_red_repair_claim_ops.py 233; all at most 600; strict count is files over 1500 lines and this file was never in it)"
+      }
+    },
+    "ISSUE_9686_TITLE_FIX_SPLIT": {
+      "what": "Issue #9686 (parent #1390): split apps/tags/title_fix.py (1699 lines) along its section banners into title_fix_model, title_fix_vocab (Rx + version vocabulary, both SPDX snippets), title_fix_provenance, title_fix_regex (regex proposer + cover detection), title_fix_openrouter and title_fix_project; title_fix.py keeps the mini-PRD, the pipeline and re-exports of every public name. Lowering complexity.low_maintainability_files 19 -> 18 pays back the #5399 row's allowance, which named this split as its payback.",
+      "plan": "Do not raise file_size.over_limit_python again without a new burn_down row. Other oversized files are their own #1390 children.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 37 measured with python -m scripts.quality_gate --only size (apps/tags/title_fix.py 1699 -> 485 lines; new siblings title_fix_model.py 94, title_fix_vocab.py 178, title_fix_provenance.py 70, title_fix_regex.py 397, title_fix_openrouter.py 448, title_fix_project.py 162, all at most 600)",
+        "complexity.low_maintainability_files": "37 -> 36 measured with python -m scripts.quality_gate --only complexity"
+      }
+    },
+    "ISSUE_10949_RESOLVER_TEST_SPLIT": {
+      "what": "Issue #10949 (parent #1390): split tests/engine_core/test_library_availability_resolver.py (1578 lines) into sibling test modules under 600 lines. Shared helpers live in library_availability_resolver_support.py. The original file stays as the public entry-point docstring. No allowance change: file_size.over_limit_python already measures above its recorded allowance on main; this PR lowers the measured count by one.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "35 -> 34 measured with python -m scripts.quality_gate --only size (tests/engine_core/test_library_availability_resolver.py 1578 -> 9 lines; new siblings test_library_availability_resolver_path_map.py 487, test_library_availability_resolver_stamp.py 438, test_library_availability_resolver_idle.py 329, test_library_availability_resolver_refusal.py 353, library_availability_resolver_support.py 81, all at most 600)",
+        "file_size.soft_over_python": "97 -> 96 measured with the same command (files over 1000 lines; the resolver test file no longer counts)"
+      }
+    },
+    "ISSUE_10948_ARCH_CONTRACT_SCHEMA_SPLIT": {
+      "what": "Issue #10948 (parent #1390): split scripts/arch_contract_schema.py (1629 lines) into sibling modules under 600 lines. The original file stays the public entry point and re-exports every public and underscore name. No allowance change: file_size.over_limit_python already measures above its recorded allowance on main; this PR lowers the measured count by one.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "34 -> 33 measured with python -m scripts.quality_gate --only size (scripts/arch_contract_schema.py 1629 -> 230 lines; new siblings arch_contract_schema_kinds.py 429, arch_contract_schema_tooling.py 435, arch_contract_schema_members.py 528, arch_contract_schema_values.py 281, all at most 600)",
+        "file_size.soft_over_python": "96 -> 95 measured with the same command (files over 1000 lines; the schema module no longer counts)"
+      }
+    },
+    "ISSUE_11226_TITLE_FIX_SPEND_SPLIT": {
+      "what": "Issue #11226 (#1390 family): OpenRouter spend cap and HTTP wall-deadline calls moved out of apps/tags/title_fix.py / title_fix_openrouter.py into sibling apps/tags/title_fix_spend.py; title_fix.py re-exports SpendBudget, Api and related exceptions for existing callers.",
+      "plan": "Further title_fix.py splits (regex, project rules, version tags) stay on #1390; do not raise file_size.over_limit_python again without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 37 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on this branch (title_fix_openrouter.py under 600; apps/tags/title_fix_spend.py added under 1500)"
+      }
+    },
+    "ISSUE_10977_RB_ASSETS_SPLIT": {
+      "what": "Issue #10977 (parent #1390): split private-path-redacted (985 lines) into sibling test modules under 600 lines. Shared helpers live in rb_assets_support.py. The original file stays as the public entry-point docstring. No allowance change: this file was 985 lines, so it was never in file_size.over_limit_python (files over 1500 lines) or file_size.soft_over_python (files over 1000 lines).",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "33 -> 33 measured with python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and private-path-redacted (985) was never in it",
+        "file_size.soft_over_python": "95 -> 95 measured with the same command (files over 1000 lines; private-path-redacted was 985 and stays out of this count). New siblings test_rb_assets_endpoints.py 411, test_rb_assets_artwork_resize.py 259, rb_assets_support.py 351, and the entry-point test_rb_assets.py 6, all at most 600"
+      }
+    },
+    "ISSUE_10988_INSTALLER_SPLIT": {
+      "what": "Issue #10988 (parent #1390): split apps/plugins/installer.py (929 lines) into installer_staging.py and installer_install.py; installer.py keeps the module docstring and re-exports every public and underscore name. No allowance change: the file was 929 lines, so it was never in file_size.over_limit_python (files over 1500 lines) or file_size.soft_over_python (files over 1000 lines).",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and apps/plugins/installer.py (929) was never in it",
+        "file_size.soft_over_python": "79 -> 79 measured with the same command (files over 1000 lines; apps/plugins/installer.py was 929 and stays out of this count). New siblings apps/plugins/installer_staging.py and apps/plugins/installer_install.py, installer.py 106 lines, all at most 600"
+      }
+    },
+    "ISSUE_10978_WRITERS_PHASE3_SPLIT": {
+      "what": "Issue #10978 (parent #1390): split tests/smartlists/test_writers_phase3.py (978 lines) into sibling test modules under 600 lines. Shared helpers live in writers_phase3_support.py. The original file stays as the public entry-point docstring. No allowance change: this file was 978 lines, so it was never in file_size.over_limit_python (files over 1500 lines) or file_size.soft_over_python (files over 1000 lines).",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "33 -> 33 measured with python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and tests/smartlists/test_writers_phase3.py (978) was never in it",
+        "file_size.soft_over_python": "95 -> 95 measured with the same command (files over 1000 lines; tests/smartlists/test_writers_phase3.py was 978 and stays out of this count). New siblings test_writers_phase3_rb.py 251, test_writers_phase3_djay.py 193, test_writers_phase3_safe.py 409, writers_phase3_support.py 191, and the entry-point test_writers_phase3.py 7, all at most 600"
+      }
+    },
+    "ISSUE_10957_SKILL_TREE_LINT_TEST_SPLIT": {
+      "what": "Issue #10957 (parent #1390): split tests/scripts/test_skill_tree_lint.py (1309 lines) into sibling test modules under 600 lines. Shared helpers live in skill_tree_lint_support.py. The original file stays as the public entry-point docstring. No allowance change: this file was 1309 lines, so it was never in file_size.over_limit_python (files over 1500 lines).",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and tests/scripts/test_skill_tree_lint.py (1309) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; tests/scripts/test_skill_tree_lint.py no longer counts). New siblings test_skill_tree_lint_file_refs.py 196, test_skill_tree_lint_skill_graph.py 364, test_skill_tree_lint_remote_destinations.py 396, test_skill_tree_lint_cycles_rules_gate.py 406, skill_tree_lint_support.py 53, and the entry-point test_skill_tree_lint.py 13, all at most 600"
+      }
+    },
+    "ISSUE_11225_CRATE_SYNC_PATHS": {
+      "what": "Issue #11225 / parent #1390: `_source_group` and pioneer-share vs user-map path mapping lifted from apps/webui/crate_sync.py into apps/webui/crate_sync_paths.py so the CLI/rsync driver shrinks without rewriting transfer logic.",
+      "plan": "Re-export path helpers from crate_sync for CLI and tests; rsync, SSH, and audit code paths call `_source_group` through the same import surface. Burn back further only when another seam is split; do not raise file_size.over_limit_python again without a new row.",
+      "paid": {
+        "file_size.over_limit_python": "38 -> 38 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on af--cloud-11225--quality-split-crate-sync-source-group-ma (apps/webui/crate_sync.py 1480 -> 1324 lines; new apps/webui/crate_sync_paths.py 184 lines; both under the 1500-line strict gate; count unchanged because main already kept crate_sync under 1500)"
+      }
+    },
+    "ISSUE_11223_STEMS_ARTIFACTS_FLAC": {
+      "what": "Issue #11223 / #1390 step 2: FLAC STREAMINFO and tail-frame parsers live in apps/stems/artifacts_flac.py beside apps/stems/artifacts.py (bytes split landed in #9059 as flac_metadata.py; this PR renames the seam).",
+      "plan": "apps/stems/flac_metadata.py remains a one-way re-export shim. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "15 -> 14 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size at merge-base 323bd060f9^ (apps/stems/artifacts.py 1508 lines > 1500) through 323bd060f9 (artifacts.py under 1500; FLAC seam in sibling)"
+      }
+    },
+    "ISSUE_10940_CATALOG_INSTALL_SPLIT": {
+      "what": "Issue #10940 (parent #1390): split tests/plugins/test_catalog_and_install.py (2392 lines) into sibling modules under 600 lines. Shared helpers live in catalog_and_install_support.py; test_catalog_and_install.py re-exports _CRASH for tests/engine_core/test_plugin_store_api.py.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python again without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/plugins/test_catalog_and_install.py 2392 lines > 1500; after split the entry module and every sibling are at most 600 lines and none cross 1500)"
+      }
+    },
+    "ISSUE_10965_CI_TEST_SELECTION_SPLIT": {
+      "what": "Issue #10965 (parent #1390): split scripts/ci_test_selection.py (1108 lines) along its section banners into ci_test_selection_event.py, ci_test_selection_declarations.py, ci_test_selection_paths.py, ci_test_selection_shards.py, ci_test_selection_decide.py and ci_test_selection_report.py; ci_test_selection.py stays the public entry point and CLI, re-exporting every name callers import.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and scripts/ci_test_selection.py (1108) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; scripts/ci_test_selection.py no longer counts). New siblings ci_test_selection_event.py 140, ci_test_selection_declarations.py 186, ci_test_selection_paths.py 61, ci_test_selection_shards.py 76, ci_test_selection_decide.py 375, ci_test_selection_report.py 109, and entry-point ci_test_selection.py 253, all at most 600"
+      }
+    },
+    "ISSUE_9721_LIBRARY_AVAILABILITY_SPLIT": {
+      "what": "Issue #9721 / parent #1390: apps/engine_core/library_availability.py (1194 lines) split by responsibility into apps/engine_core/library_availability_resolver.py (path-map resolver fingerprint and stamp SQL helpers, 158 lines), apps/engine_core/library_availability_rounds.py (worker state types, capped round, lock retries, full probe, 436 lines) and apps/engine_core/library_availability_stamp.py (resolver-stamp worker methods, 206 lines); library_availability.py keeps the worker's public surface, idle loop and drain (503 lines) and re-exports every moved name. Pure move, no behaviour change.",
+      "plan": "LibraryAvailabilityWorker now inherits the round and stamp methods from the two sibling base classes; keep new worker code in the sibling that owns its seam. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on origin/main f65bb94f34ed and on af--storm13--library--9721-split-library-availability; unchanged because the gate now counts files over the 1500-line strict limit and library_availability.py (1194 lines) was never in it. file_size.soft_over_python (files > 1000 lines, report only) 100 -> 99, and every file of the split is under 600 lines."
+      }
+    },
+    "ISSUE_10938_FIXTURE_PACK_SPLIT": {
+      "what": "Issue #10938 (parent #1390): split tests/scripts/test_fixture_pack.py (2610 lines) into sibling test modules under 600 lines. Shared helpers and inline probe strings live in fixture_pack_helpers.py. The empty pytest shim is removed; ci/fast-tier-never.txt lists the six slow sibling modules instead of the old monolithic path.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 30 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (monolithic tests/scripts/test_fixture_pack.py removed; siblings test_fixture_pack_ensure_adopt.py, test_fixture_pack_export_adopt.py, test_fixture_pack_bundle_guards.py, test_fixture_pack_reimport_state.py, test_fixture_pack_reimport_retry.py, test_fixture_pack_force_links.py, and fixture_pack_helpers.py, all at most 600)"
+      }
+    },
+    "ISSUE_9687_CRATE_SYNC_SPLIT": {
+      "what": "Issue #9687 (parent #1390): split apps/webui/crate_sync.py (1326 lines) along its seams into sibling modules, pure move. Moved: constants, dataclasses, preload1_stable_ids, write_json, plan_bytes -> apps/webui/crate_sync_model.py; state.db readers (_open_ro, _playlist_stable_ids and helpers) -> apps/webui/crate_sync_db.py; owner-Mac SSH target, repo and key config -> apps/webui/crate_sync_owner.py; copy lanes (_rsync_to_host, CrateDestinationEscape, _assert_within_crate, _copy_local, _rsync_plan_to_host, _rsync_manifest_from_host, apply_plan) -> apps/webui/crate_sync_transfer.py; owner manifest, audit, reconcile, manifest payload/load and push guards -> apps/webui/crate_sync_ledger.py. crate_sync.py keeps plan collection, status/verify and the CLI parser, and re-exports every moved name.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and apps/webui/crate_sync.py (1326 on main) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command on the PR branch (files over 1000 lines; crate_sync.py leaves it); 99 -> 98 on top of #9721's library_availability split. After: crate_sync.py 547, crate_sync_model.py 100, crate_sync_db.py 78, crate_sync_owner.py 97, crate_sync_transfer.py 235, crate_sync_ledger.py 290, all at most 600"
+      }
+    },
+    "ISSUE_9725_SYNC_SET_SPLIT": {
+      "what": "Issue #9725 (parent #1390): split apps/sync_hub/sync_set.py (1099 lines) along its seams into sibling modules, pure move. Moved: hold reason strings, PARENT_KEYS, FK_ORDER, ExclusionKind, exclusion_kind, is_settled, hold_group, remedy_for -> apps/sync_hub/sync_set_reasons.py; identity keys and the LWW duplicate election (IdentityRow, IdentityKeys, identity_keys, identity_row_select, identity_duplicate_remap, identity_remap_from_rows, _track_identity_reason, is_hash_pending_track) -> apps/sync_hub/sync_set_identity.py; the walk (HeldKeys, row_reason, excluded_reason, membership_reason, spec_for, deciding_columns, any_stamp_fault, excluded_counts, any_identity_hold, any_orphan_child, any_exclusion_root) -> apps/sync_hub/sync_set_held.py. sync_set.py keeps the module docstring, the operator counts and the hold copy, and re-exports every moved name.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (size metrics; the jscpd half fails locally as tooling): the strict count is files over 1500 lines and apps/sync_hub/sync_set.py (1099 on main) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; sync_set.py leaves it). After: sync_set.py 390, sync_set_reasons.py 156, sync_set_identity.py 150, sync_set_held.py 509 (new modules ruff-formatted per format_check_changed), all at most 600"
+      }
+    },
+    "ISSUE_10943_LIBRARY_VERDICTS_TEST_SPLIT": {
+      "what": "Issue #10943 (parent #1390): split tests/lyrics/test_library_verdicts.py (1880 lines) into sibling test modules under 600 lines. Shared helpers live in library_verdicts_test_support.py. The original file stays as the public entry-point docstring.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 30 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/lyrics/test_library_verdicts.py 1880 -> 34 lines; new siblings test_library_verdicts_backfill.py 344, test_library_verdicts_faults.py 401, test_library_verdicts_cache.py 457, test_library_verdicts_controls.py 343, test_library_verdicts_freshness.py 137, library_verdicts_test_support.py 309, all at most 600)",
+        "file_size.soft_over_python": "101 -> 100 measured with the same command (files over 1000 lines; the library verdicts test file no longer counts)"
+      }
+    },
+    "ISSUE_10969_SHOOTOUT_REPORT_SPLIT": {
+      "what": "Issue #10969 (parent #1390): split scripts/bench/shootout_report.py (1052 lines) into sibling modules under 600 lines. The original file keeps the PEP 723 header, module docstring, CLI entry, and re-exports of build_report and ModelStats. No allowance change: file_size.over_limit_python already measures above its recorded allowance on main; this file was 1052 lines and never counted toward the strict over-1500 gate.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 10 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and scripts/bench/shootout_report.py (1052) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; scripts/bench/shootout_report.py 69 lines, was 1052). New siblings shootout_report_build.py 463, shootout_report_decision.py 290, shootout_report_tables.py 167, shootout_report_model.py 88, shootout_report_constants.py 30, all at most 600"
+      }
+    },
+    "ISSUE_10939_CENSUS_TEST_SPLIT": {
+      "what": "Issue #10939 (parent #1390): split tests/scripts/test_ci_tree_read_census.py (2474 lines) into sibling test modules under 600 lines. Shared helpers live in tree_read_census_support.py. The original file stays as the public entry-point docstring. No allowance change: this PR lowers the measured count of files over 1500 lines by one.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 30 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/scripts/test_ci_tree_read_census.py 2474 -> 16 lines; new siblings test_ci_tree_read_census_tree.py 582, test_ci_tree_read_census_report.py 582, test_ci_tree_read_census_startup.py 578, test_ci_tree_read_census_process.py 588, test_ci_tree_read_census_races.py 375, test_ci_tree_read_census_programs.py 597, tree_read_census_support.py 104, all at most 600)"
+      }
+    },
+    "ISSUE_10963_HUB_DEPLOY_TEST_SPLIT": {
+      "what": "Issue #10963 (parent #1390): split tests/cloudsync/test_hub_deploy.py (1101 lines) into sibling test modules under 600 lines. Shared helpers live in hub_deploy_test_support.py. test_hub_deploy.py stays the public entry point and re-exports every name callers import.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/cloudsync/test_hub_deploy.py 1101 lines was under the 1500 strict gate)",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; tests/cloudsync/test_hub_deploy.py no longer counts; entry point 89 lines, hub_deploy_test_support.py 423, test_hub_deploy_boot.py 148, test_hub_deploy_render.py 221, test_hub_deploy_refusals.py 210, test_hub_deploy_allowed_hosts.py 259, test_hub_deploy_port_race.py 141, all at most 600)"
+      }
+    },
+    "ISSUE_10987_QUEUE_RESUME_SPLIT": {
+      "what": "Issue #10987 (parent #1390): split tests/analysis/test_queue_resume.py (857 lines on main) into sibling modules under 600 lines. Shared helpers live in queue_resume_support.py. The entry module re-exports helpers cited in specs. No allowance change: the file was under the 1500-line strict gate and under the 1000-line soft report.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 10 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/analysis/test_queue_resume.py 857 -> 68 lines; siblings test_queue_resume_same_process.py 124, test_queue_resume_process_kill.py 221, test_queue_resume_faults.py 176, test_queue_resume_replan.py 253, test_queue_resume_startup.py 212, queue_resume_support.py 127; all at most 600)"
+      }
+    },
+    "ISSUE_9722_SQLITE_BACKEND_SPLIT": {
+      "what": "Issue #9722 (parent #1390): split apps/webui/server/sqlite_backend.py (1483 lines) by responsibility into sqlite_backend_rows.py (row projection, pairing and fallback-warning helpers), sqlite_backend_catalog.py (playlist, pairing, queue and stats reads mixin) and sqlite_backend_writes.py (track, tag and pairing writes mixin); sqlite_backend.py keeps SqliteBackend, the schema guards and make_backend, and re-exports every name callers and tests import.",
+      "plan": "One oversized file per PR under #1390. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with the file_size metrics of scripts.quality_gate --only size on base f65bb94f34: the strict count is files over 1500 lines and sqlite_backend.py (1483) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same metrics (files over 1000 lines; apps/webui/server/sqlite_backend.py 489 lines, was 1483; sqlite_backend_rows.py 519, sqlite_backend_catalog.py 289, sqlite_backend_writes.py 360)"
+      }
+    },
+    "ISSUE_9726_STEM_HYDRATION_SPLIT": {
+      "what": "Issue #9726 (parent #1390): split apps/cloud/stem_hydration.py (1279 lines on main f65bb94f34ed) along its seams into sibling modules, pure move. Moved: reservation guard and OpenDeckRegistry/OPEN_DECKS -> apps/cloud/stem_hydration_decks.py; in-process and cross-process hydrate locks, sharing-violation retries, publish generation and owner markers -> apps/cloud/stem_hydration_locks.py; HydrationStatus, HydrationOutcome, BulkHydrateReport, _MONTHLY_CAP_CODES and _stem_source_error_from_hub_outcome -> apps/cloud/stem_hydration_outcomes.py; next-up prefetch (PrefetchOutcome, PrefetchDeps, prefetch_one, NextUpStemPrefetcher) -> apps/cloud/stem_hydration_prefetch.py. stem_hydration.py keeps single-bundle and bulk hydration and re-exports every moved name; moved code logs under the apps.cloud.stem_hydration logger name as before.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with the size metrics of scripts.quality_gate (--only size; jscpd duplication skipped locally): the strict count is files over 1500 lines and apps/cloud/stem_hydration.py (1279 on main) was never in it",
+        "file_size.soft_over_python": "100 -> 99 measured with the same command (files over 1000 lines; stem_hydration.py leaves it). After: stem_hydration.py 584, stem_hydration_decks.py 167, stem_hydration_locks.py 444, stem_hydration_outcomes.py 55, stem_hydration_prefetch.py 149, all at most 600"
+      }
+    },
+    "ISSUE_10974_CI_E2E_SELECTION_SPLIT": {
+      "what": "Issue #10974 (#1390): split scripts/ci_e2e_selection.py (1001 lines) into ci_e2e_selection_constants.py, ci_e2e_selection_map.py, ci_e2e_selection_select.py and ci_e2e_selection_decide.py; ci_e2e_selection.py keeps the module docstring, CLI entrypoint and re-exports.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.soft_over_python": "99 -> 98 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (files over 1000 lines; scripts/ci_e2e_selection.py was 1001). New siblings ci_e2e_selection_constants.py 126, ci_e2e_selection_map.py 147, ci_e2e_selection_select.py 319, ci_e2e_selection_decide.py 321, entry ci_e2e_selection.py 302, all at most 600",
+        "file_size.over_limit_python": "10 -> 10 measured with the same command (strict count is files > 1500 lines; the monolith at 1001 was never in it)"
+      }
+    },
+    "ISSUE_10985_TITLE_FIX_STORE_SPLIT": {
+      "what": "Issue #10985 (#1390 family): split apps/tags/title_fix_store.py (1031 lines on main) into title_fix_store_types.py, title_fix_store_config.py, title_fix_store_schema.py and title_fix_store_db.py; title_fix_store.py stays the public facade and re-exports every caller import.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/10985-split600 (title_fix_store.py was 1031 lines, under the 1500 strict gate so the strict count is unchanged)",
+        "file_size.soft_over_python": "99 -> 98 measured with the same command (title_fix_store.py no longer counts among files over 1000 lines; facade 92 lines, largest sibling title_fix_store_db.py 586 lines, all at most 600)"
+      }
+    },
+    "ISSUE_10961_SKILL_TREE_LINT_SPLIT": {
+      "what": "Issue #10961 (parent #1390): split scripts/skill_tree_lint.py (1178 lines) into sibling modules under 600 lines. Config, I/O, markdown parsing and graph logic live in skill_tree_lint_{config,io,markdown,graph}.py; skill_tree_lint.py keeps the module docstring, CLI and re-exports. No allowance change: the file was 1178 lines, so it was never in file_size.over_limit_python (files over 1500 lines).",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 10 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/10961-split600 (strict count unchanged; scripts/skill_tree_lint.py 1178 -> 250 lines; new siblings skill_tree_lint_markdown.py 532, skill_tree_lint_graph.py 328, skill_tree_lint_config.py 121, skill_tree_lint_io.py 28, all at most 600)"
+      }
+    },
+    "ISSUE_10962_ELECTRON_DEV_SPLIT": {
+      "what": "Issue #10962 (parent #1390, split600): split scripts/electron_dev.py (1161 lines) into electron_dev_config.py, electron_dev_launch.py, electron_dev_services.py, electron_dev_process.py and electron_dev_shell.py; electron_dev.py keeps the mini-PRD, main/run and re-exports every name callers import.",
+      "plan": "No allowance change: scripts/electron_dev.py was 1161 lines, under the 1500-line strict gate, so it was never in file_size.over_limit_python. Other oversized files are separate #1390 children.",
+      "paid": {
+        "file_size.over_limit_python": "unchanged measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (scripts/electron_dev.py 1161 -> 356 lines; siblings 21, 167, 244, 455, 142 lines, each at most 600)"
+      }
+    },
+    "ISSUE_10950_BUILD_XDJ_AZ_PANEL_SPLIT": {
+      "what": "Issue #10950 (parent #1390): split tools/deck-diagrams/scripts/build_xdj_az_panel.py (1543 lines) into sibling modules under the 600-line split600 rule. build_xdj_az_panel.py keeps the docstring, CLI, and re-exports; build_xdj_az_panel_output is byte-identical on the same input.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row. tools/deck-diagrams lies outside quality_gate PY_PATHS (apps, tests, scripts), so the strict over_limit_python count is unchanged; this row records the split anyway.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tools/deck-diagrams/scripts/*.py are outside PY_PATHS; build_xdj_az_panel.py 1543 -> 67 lines; siblings build_xdj_az_panel_trace.py 194, build_xdj_az_panel_wires_deck.py 288, build_xdj_az_panel_wires_global_a.py 347, build_xdj_az_panel_wires_global_b.py 281, build_xdj_az_panel_wires_global.py 6, build_xdj_az_panel_layout.py 83, build_xdj_az_panel_geometry.py 94, build_xdj_az_panel_build.py 338, all at most 600)"
+      }
+    },
+    "ISSUE_11009_CAPTURE_PROBE_SPLIT": {
+      "what": "Issue #11009 (parent #1390): split tools/controller-probe/capture.py (782 lines) into sibling modules under 600 lines. capture.py keeps the PEP 723 header, module docstring, CLI entry, and re-exports every name tests import.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "29 -> 29 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tools/controller-probe lies outside PY_PATHS; capture.py was 782 lines, under the 1500 strict gate)"
+      }
+    },
+    "ISSUE_10945_APPLY_ANALYSIS_TEST_SPLIT": {
+      "what": "Issue #10945 (parent #1390): split tests/test_apply_analysis.py (1692 lines) into sibling test modules under 600 lines. Shared helpers live in tests/apply_analysis_support.py. The original file stays the public entry point and re-exports helper names.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 30 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/test_apply_analysis.py 1692 -> 23 lines; siblings test_apply_analysis_cli.py 91, test_apply_analysis_live_rails.py 168, test_apply_analysis_live_db_paths.py 123, test_apply_analysis_writeback_dry_run.py 299, test_apply_analysis_writeback_live.py 338, test_apply_analysis_pqtz_live.py 450, test_apply_analysis_verify_scalars.py 41, apply_analysis_support.py 304, all at most 600)",
+        "file_size.soft_over_python": "101 -> 100 measured with the same command (files over 1000 lines; the apply_analysis test file no longer counts)"
+      }
+    },
+    "ISSUE_10952_PACK_SPLIT": {
+      "what": "Issue #10952 (parent #1390): split scripts/fixtures/pack.py (1468 lines) into sibling modules under 600 lines along GH publish, cache/resolve, bundle validation, ensure/import, verification, and serve seams; pack.py stays the CLI entry point and re-exports pack_common and _location_rows for runpy probes.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 10 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on this branch (scripts/fixtures/pack.py 1468 was under the 1500-line strict gate and stays out of the count; pack.py 96 lines; siblings pack_bundle.py 238, pack_cache.py 266, pack_common.py 139, pack_ensure_flow.py 237, pack_publish.py 157, pack_serve.py 201, pack_verify.py 450, all at most 600)",
+        "file_size.soft_over_python": "95 -> 94 measured with the same command (files over 1000 lines; scripts/fixtures/pack.py no longer counts)"
+      }
+    },
+    "ISSUE_10947_CI_PLAN_HELPERS_SPLIT": {
+      "what": "Issue #10947 (parent #1390): split tests/scripts/test_ci_plan_helpers.py (1651 lines) into sibling test modules under 600 lines. Shared helpers live in ci_plan_helpers_fixtures.py. The original file keeps the anti-rot guard and re-exports _config/_changed.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/scripts/test_ci_plan_helpers.py 1651 -> 46 lines; new siblings test_ci_plan_helpers_support.py 178, test_ci_plan_helpers_mentions.py 117, test_ci_plan_helpers_consumers_{a,b,c,d}.py 132/583/262/469, ci_plan_helpers_fixtures.py 63, all at most 600)"
+      }
+    },
+    "ISSUE_11019_REKORDBOX_XML_TEST_READER_SPLIT": {
+      "what": "Issue #11019 (parent #1390): split tests/adapters/rekordbox_xml/test_reader.py (743 lines) into sibling test modules under 600 lines. Shared helpers live in reader_test_support.py. test_reader.py stays the public entry point re-exporting XML, parsed, _one_track and _playlists.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11019-split600 (tests/adapters/rekordbox_xml/test_reader.py was 743 lines, under the 1500-line strict gate and under the 1000-line soft report, so the strict count is unchanged). New siblings test_reader_tracks.py 306, test_reader_playlists.py 390, reader_test_support.py 67, and test_reader.py 18, all at most 600"
+      }
+    },
+    "ISSUE_10941_MODULE_SURFACE_CONTRACT_SPLIT": {
+      "what": "Issue #10941 (#1390): split tests/quality/test_module_surface_contract.py (2169 lines) into sibling test modules under 600 lines. Shared helpers live in module_surface_contract_support.py. The original file stays the public entry point re-exporting PREDATES_ADR, OWED_CONTRACT, and the shared helpers callers import.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "10 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/quality/test_module_surface_contract.py 2169 -> 65 lines; new siblings test_module_surface_contract_enforcement.py 387, test_module_surface_contract_source_reads.py 396, test_module_surface_contract_call_loads.py 320, test_module_surface_contract_dynamic_interpreter.py 227, test_module_surface_contract_dynamic_tree.py 455, test_module_surface_contract_declarations.py 421, test_module_surface_contract_declarations_tree.py 224, module_surface_contract_support.py 271, all at most 600; strict count files over 1500 lines drops by one)"
+      }
+    },
+    "ISSUE_9720_STEMS_RECOMPRESS_SPLIT": {
+      "what": "Issue #9720 / #1390: apps/stems/recompress.py split by responsibility into recompress_classify.py, recompress_snapshot.py, recompress_paths.py and recompress_encode.py; recompress.py re-exports every name and keeps the swap/journal functions tests monkeypatch.",
+      "plan": "Pure move. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` (apps/stems/recompress.py 1347 -> 571 lines; new modules 371, 112, 105, 305 lines; all under 600; count unchanged because the strict gate counts files over 1500 lines and recompress.py was already under it)"
+      }
+    },
+    "ISSUE_10994_PEER_USB_CACHE_SPLIT": {
+      "what": "Issue #10994 (#1390): split apps/b2b_session/peer_usb_cache.py (872 lines on main) into peer_usb_cache_state.py, peer_usb_cache_download.py, peer_usb_cache_ranges.py and peer_usb_cache_evict.py; peer_usb_cache.py stays the public entry point and re-exports every name callers and tests use.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "29 -> 29 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (peer_usb_cache.py 872 was under the 1500-line strict gate; entry 117 lines; siblings 138/367/339/175 lines, all at most 600)",
+        "file_size.soft_over_python": "79 -> 79 measured with the same command (files over 1000 lines; peer_usb_cache.py was 872 and was never in this count)"
+      }
+    },
+    "ISSUE_11007_REVIEW_REGRESSIONS_SPLIT": {
+      "what": "Issue #11007 (parent #1390): split tests/analysis_contract/test_review_regressions.py (786 lines) into sibling modules under 600 lines. Toggle and concurrency cases moved to test_review_regressions_toggle.py; shared helpers to test_review_regressions_support.py. The original file remains the public entry point and re-exports helpers and toggle tests.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "14 -> 14 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and tests/analysis_contract/test_review_regressions.py (786) was never in it",
+        "file_size.soft_over_python": "95 -> 95 measured with the same command (files over 1000 lines; tests/analysis_contract/test_review_regressions.py was 786 and stays out of this count). New siblings test_review_regressions_toggle.py 360, test_review_regressions_support.py 118, and the entry-point test_review_regressions.py 363, all at most 600"
+      }
+    },
+    "ISSUE_11012_STEM_V1_CONTAINERS_TEST_SPLIT": {
+      "what": "Issue #11012 (parent #1390): split tests/webui/test_stem_v1_containers.py (783 lines) into sibling test modules under 600 lines. Shared helpers live in stem_v1_containers_test_support.py. The original file stays the public entry point and re-exports every helper name.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size: the strict count is files over 1500 lines and tests/webui/test_stem_v1_containers.py (783) was never in it",
+        "file_size.soft_over_python": "95 -> 95 measured with the same command (files over 1000 lines; the module was 783 and stays out of this count). New siblings stem_v1_containers_test_support.py 488, test_stem_v1_containers_bundles.py 239, test_stem_v1_containers_guards.py 120, and entry test_stem_v1_containers.py 48, all at most 600"
+        }
+      },
+    "ISSUE_11010_FIXTURE_SPLIT": {
+      "what": "Issue #11010 (parent #1390): split scripts/fixtures/fixture.py (771 lines) into sibling modules under 600 lines. fixture.py stays the CLI entry point with MANIFEST_VERSION on its own line for pack_bundle validation, re-exports the prior module surface, and pack publish/adopt/ensure ship the full importer bundle.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on this branch (strict count is files over 1500 lines; scripts/fixtures/fixture.py at 771 was never in it; fixture.py 156 lines; siblings fixture_bundle.py 265, fixture_import.py 175, fixture_export.py 111, fixture_paths.py 118, fixture_db_rewrite.py 69, fixture_common.py 50, all at most 600)"
+      }
+    },
+    "ISSUE_11017_BOOTH_TRANSFER_SPLIT": {
+      "what": "Issue #11017 (#1390 split600): split apps/b2b_session/booth_transfer.py (747 lines) into booth_transfer_config, booth_transfer_library, booth_transfer_pacing, booth_transfer_jobs and booth_transfer_transfers; booth_transfer.py keeps the module docstring and re-exports every public name.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (apps/b2b_session/booth_transfer.py 747 was under the 1500-line strict gate; facade 47 lines; siblings booth_transfer_config.py 89, booth_transfer_library.py 56, booth_transfer_pacing.py 181, booth_transfer_jobs.py 108, booth_transfer_transfers.py 304, all at most 600)"
+      }
+    },
+    "ISSUE_11013_AUDIO_CAPTURE_DARWIN_SPLIT": {
+      "what": "Issue #11013 (parent #1390): split private-path-redacted (765 lines) into audio_capture_darwin_bindings.py, audio_capture_darwin_devices.py and audio_capture_darwin_hal.py along ctypes bindings, device enumeration and HAL capture seams; audio_capture_darwin.py stays the macOS-gated public entry point and re-exports DarwinHAL.",
+      "plan": "Pure move. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on agent/grokbot/11013-split600: the strict count is files over 1500 lines and audio_capture_darwin.py (765) was never in it",
+        "file_size.soft_over_python": "79 -> 79 measured with the same command (files over 1000 lines; audio_capture_darwin.py was 765 and stays out). After: audio_capture_darwin.py 15, audio_capture_darwin_bindings.py 218, audio_capture_darwin_devices.py 229, audio_capture_darwin_hal.py 403, all at most 600"
+      }
+    },
+    "ISSUE_11008_STEMS_ARTIFACTS_SPLIT": {
+      "what": "Issue #11008 (parent #1390): split apps/stems/artifacts.py (847 lines on main) into artifacts_models.py, artifacts_bundle.py and artifacts_summary.py; artifacts.py stays the public entry point and re-exports every name callers and tests import.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (artifacts.py 847 lines was under the 1500 strict gate and under the 1000-line soft report). After: artifacts.py 158, artifacts_models.py 173, artifacts_bundle.py 447, artifacts_summary.py 147, all at most 600"
+      }
+    },
+    "ISSUE_11035_PLATFORM_PATHS_SPLIT": {
+      "what": "Issue #11035 (#1390): split apps/shared/platform_paths.py (696 lines on main) into platform_paths_streaming.py, platform_paths_resolve.py and platform_paths_assets.py; platform_paths.py keeps path roots and re-exports every public and monkeypatch name.",
+      "plan": "Pure move. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with `uv run --no-project --quiet python -m scripts.quality_gate --only size` on agent/grokbot/11035-split600 (platform_paths.py 696 -> 205 lines; siblings platform_paths_streaming.py 81, platform_paths_resolve.py 285, platform_paths_assets.py 186, all under 600; strict count unchanged because the file was under 1500)",
+        "file_size.soft_over_python": "79 -> 79 measured with the same command (platform_paths.py was 696 lines, under the 1000-line soft report)"
+      }
+    },
+    "ISSUE_10999_RELINK_SPLIT": {
+      "what": "Issue #10999 (#1390): split apps/reconcile/relink.py (816 lines) into sibling modules under 600 lines. relink.py keeps the module docstring and re-exports every name callers import.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (apps/reconcile/relink.py 816 -> 100 lines; new siblings relink_cli.py 296, relink_writer.py 151, relink_select.py 124, relink_types.py 110, relink_log.py 67, relink_availability.py 47, all at most 600; strict count unchanged because the gate counts files over 1500 lines and relink.py was never in it)"
+      }
+    },
+    "ISSUE_11036_INTERNET_SPLIT": {
+      "what": "Issue #11036 (#1390 split600): split apps/b2b_transport/internet.py (682 lines) into internet_relay.py, internet_pairing.py and internet_door.py; internet.py keeps the module docstring and re-exports every public import.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (strict count is files over 1500 lines; internet.py at 682 was never in it; facade 84 lines, siblings internet_relay.py 119, internet_pairing.py 271, internet_door.py 392, all at most 600)"
+      }
+    },
+    "ISSUE_11040_WORKER_RUNNER_SPLIT": {
+      "what": "Issue #11040 (parent #1390): split tests/vocals/test_worker_runner.py (670 lines) into sibling test modules under 600 lines. Shared helpers live in worker_runner_support.py. The original file stays the public entry point and re-exports make_inbox_file and worker_result. No allowance change: this file was 670 lines, so it was never in file_size.over_limit_python (files over 1500 lines) or file_size.soft_over_python (files over 1000 lines).",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (strict count unchanged; tests/vocals/test_worker_runner.py 670 -> 29 lines; new siblings test_worker_runner_gpu.py 63, test_worker_runner_process_one.py 164, test_worker_runner_run_once.py 238, test_worker_runner_cli.py 195, worker_runner_support.py 32, all at most 600; 41 tests collected before and after)"
+      }
+    },
+    "ISSUE_11011_FORMAT_PROOF_SPLIT": {
+      "what": "Issue #11011 (#1390 family split600): split scripts/format_proof.py (770 lines) into sibling modules under 600 lines. format_proof.py keeps the module docstring, CLI entrypoint and re-exports every name callers and tests import (including _blob for monkeypatch). No allowance change: the file was under the 1500-line strict gate and under the 1000-line soft report.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (scripts/format_proof.py 770 -> 147 lines; new siblings format_proof_model.py, format_proof_git.py, format_proof_ast.py, format_proof_prove.py, format_proof_ignore_revs.py; all at most 600)"
+      }
+    },
+    "ISSUE_11002_MODAL_VOCAL_LADDER_SPLIT": {
+      "what": "Issue #11002 (parent #1390): split private-path-redacted (809 lines) into modal_vocal_ladder_{spec,regions,modal,local}.py; modal_vocal_ladder.py keeps the docstring, Modal entrypoint and full re-export surface for modal_musdb_ladder.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11002-split600 (strict count is files over 1500 lines; modal_vocal_ladder.py was 809 lines and never in it; entry 221 lines, largest sibling modal_vocal_ladder_local.py 300, all at most 600)"
+      }
+    },
+    "ISSUE_10998_BUILD_DENON_PRIME4_PLUS_PANEL_SPLIT": {
+      "what": "Issue #10998 (parent #1390): split tools/deck-diagrams/scripts/build_denon_prime4_plus_panel.py (839 lines) into sibling modules under 600 lines. The entry script keeps the docstring, CLI, and re-exports; panel.json and panel.reference.json output stay byte-identical.",
+      "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row. tools/deck-diagrams lies outside quality_gate PY_PATHS, so the strict over_limit_python count is unchanged.",
+      "paid": {
+        "file_size.over_limit_python": "29 -> 29 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (build_denon_prime4_plus_panel.py 839 -> 213 lines; siblings build_denon_prime4_plus_panel_trace.py 316, build_denon_prime4_plus_panel_controls.py 372, all at most 600; strict count unchanged at 839 lines under the 1500 gate and outside PY_PATHS)"
+      }
+    },
+    "ISSUE_11018_USB_VOLUMES_TEST_SPLIT": {
+      "what": "Issue #11018 (parent #1390): split tests/webui/test_usb_volumes.py (823 lines on main) into sibling test modules under 600 lines. Shared helpers live in usb_volumes_test_support.py. test_usb_volumes.py stays the public entry point and re-exports every name callers import.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/webui/test_usb_volumes.py 823 -> 40 lines; siblings test_usb_volumes_classify.py 163, test_usb_volumes_simulation.py 54, test_usb_volumes_http.py 355, test_usb_volumes_scan.py 152, test_usb_volumes_health.py 74, usb_volumes_test_support.py 98; all at most 600; strict count unchanged because the file was under the 1500-line gate and under the 1000-line soft report)"
+      }
+    },
+    "ISSUE_11038_TRACK_IDENTITY_HOLD_SPLIT": {
+      "what": "Issue #11038 (parent #1390): split tests/cloudsync/test_track_identity_hold.py (678 lines) into sibling test modules under 600 lines. Shared helpers live in test_track_identity_hold_support.py. The original file stays as the public entry point and re-exports the helper surface. No allowance change: this file was 678 lines, so it was never in file_size.over_limit_python (files over 1500 lines) or file_size.soft_over_python (files over 1000 lines).",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (unchanged; test_track_identity_hold.py was under the 1500-line strict gate). Entry 31 lines; siblings support 76, sync 376, remap_locks 257; all at most 600"
+      }
+    },
+    "ISSUE_10992_TSAF_FORMAT_TEST_SPLIT": {
+      "what": "Issue #10992 (parent #1390): split private-path-redacted (889 lines) into sibling test modules under 600 lines. Shared fixtures live in tsaf_format_fixtures.py. test_tsaf_format.py stays the public entry point and re-exports fixture names. No allowance change: the file was under the 1500-line strict gate and under the 1000-line soft report.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/10992-split600 (strict count unchanged; private-path-redacted 889 -> 46 lines; tsaf_format_fixtures.py 91; test_tsaf_format_header.py 105; test_tsaf_format_strings.py 116; test_tsaf_format_rating.py 120; test_tsaf_format_playlist.py 80; test_tsaf_format_integrity.py 184; test_tsaf_format_fields.py 153; test_tsaf_format_live.py 127; all at most 600)"
+      }
+    },
+    "ISSUE_11022_LINK_RELAY_SPLIT": {
+      "what": "Issue #11022 (#1390): split apps/b2b_sync/link_relay.py (766 lines on main) into link_relay_config.py, link_relay_seal.py and link_relay_decisions.py; link_relay.py keeps the module docstring, LinkRelay and re-exports the public surface.",
+      "plan": "Pure move along existing seams (config, wire sealing, pure decisions, threaded service). Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "29 -> 29 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (apps/b2b_sync/link_relay.py 766 -> 597 lines; new siblings link_relay_config.py 59, link_relay_seal.py 106, link_relay_decisions.py 121, all under 600; strict count is files over 1500 lines and this file was never in it)",
+        "file_size.soft_over_python": "79 -> 79 measured with the same command (files over 1000 lines; link_relay.py was 766 and stays out of this count)"
+      }
+    },
+    "ISSUE_11037_B2B_RELAY_SPLIT": {
+      "what": "Issue #11037 (parent #1390): split private-path-redacted (678 lines on main) into sibling Worker modules under 600 lines. index.ts keeps the wire-contract docstring, default export, and Durable Object re-exports; HTTP helpers, types, routing, and each DO class live in relay_http.ts, relay_types.ts, relay_util.ts, worker.ts, worker_routes.ts, nameplate_directory.ts, rendezvous.ts, and room.ts.",
+      "plan": "Other #1390 split600 children are one file per PR. cloud--b2b-relay/ lies outside quality_gate python and frontend src scans, so no file_size allowance key moves.",
+      "paid": {
+        "file_size.over_limit_python": "31 -> 31 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (index.ts 678 -> 42 lines; largest sibling rendezvous.ts 193 lines; all at most 600; strict and soft python/frontend counts unchanged)"
+      }
+    },
+    "ISSUE_11001_CI_PLAN_NARROW_TEST_SPLIT": {
+      "what": "Issue #11001 (#1390 split600): split tests/scripts/test_ci_plan_narrow.py (813 lines on main) into sibling modules under 600 lines with no behaviour change. Shared helpers in test_ci_plan_narrow_support.py; reach cases in test_ci_plan_narrow_reach_{imports,walks,loaders}.py; entry keeps narrow pure cases; ci/pr-always-run.txt lists all four modules.",
+      "plan": "Strict file_size.over_limit_python allowance unchanged: the gate counts files over 1500 lines and the source was 813 lines. Split is for the #1390 600-line module discipline.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/scripts/test_ci_plan_narrow.py 813 -> ~130 lines; siblings under 600; no duplicate test re-exports in entry)"
+      }
+    },
+    "ISSUE_11021_RECORD_SPLIT": {
+      "what": "Issue #11021 (#1390 family split600): split apps/sets/record.py (831 lines on main) into record_session.py, record_timeline.py, record_recorder.py and record_lifecycle.py; record.py stays the public entry point and re-exports every caller and monkeypatch target.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11021-split600 (apps/sets/record.py 831 lines was under the 1500 strict gate; facade 54 lines; siblings record_session.py 54, record_timeline.py 83, record_recorder.py 313, record_lifecycle.py 377; all at most 600)"
+      }
+    },
+    "ISSUE_11052_KPI_MAP_DRIFT_SPLIT": {
+      "what": "Issue #11052 (#1390 family split600): split scripts/perf/kpi_map_drift.py (637 lines) into kpi_map_drift_spec.py, kpi_map_drift_cells.py and kpi_map_drift_per_kpi.py; kpi_map_drift.py keeps the module docstring, threshold_drift and re-exports every name callers and tests import.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11052-split600 (scripts/perf/kpi_map_drift.py 637 lines was under the 1500 strict gate; facade 106 lines; siblings kpi_map_drift_spec.py 109, kpi_map_drift_cells.py 175, kpi_map_drift_per_kpi.py 274; all at most 600)"
+      }
+    },
+    "ISSUE_10993_USB_EXPORT_SPLIT": {
+      "what": "Issue #10993 (parent #1390): split apps/webui/frontend/src/lib/rb/usb-export.svelte.ts (875 lines) into sibling modules under 600 lines along envelope, targets, apply-outcomes, state, and workflow seams; usb-export.svelte.ts stays the public entry point and re-exports every name callers import.",
+      "plan": "Other oversized frontend files are their own #1390 children. Do not raise file_size.over_limit_frontend without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_frontend": "7 -> 7 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (strict count is files > 1500 lines; usb-export.svelte.ts was 875). file_size.soft_over_frontend unchanged (875 < 1000 soft limit). After: usb-export.svelte.ts 61, usb-export-types.ts 46, usb-export-targets.ts 89, usb-export-envelope.ts 249, usb-export-apply-outcomes.ts 52, usb-export-state.svelte.ts 219, usb-export-workflow.svelte.ts 239, all at most 600."
+      }
+    },
+    "ISSUE_11058_FOUR_STEM_GPU_MATRIX_SPLIT": {
+      "what": "Issue #11058 (#1390 family split600): split scripts/bench/four_stem_gpu_matrix.py (632 lines) into sibling modules under 600 lines. four_stem_gpu_matrix.py keeps the docstring, CLI entrypoint and re-exports every name tests monkeypatch.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11058-split600 (strict count unchanged; entry under 600; siblings four_stem_gpu_matrix_constants.py, four_stem_gpu_matrix_io.py, four_stem_gpu_matrix_farm.py, four_stem_gpu_matrix_measure.py, four_stem_gpu_matrix_payload.py all at most 600)"
+      }
+    },
+    "ISSUE_11050_SHIP_DMG_CLOSE_REUSE_TEST_SPLIT": {
+      "what": "Issue #11050 (#1390 family split600): split tests/scripts/test_ship_dmg_close_and_reuse.py (644 lines on main) into sibling test modules under 600 lines with no behaviour change. Shared helpers and probes in ship_dmg_close_and_reuse_support.py; quit, artifact and lifecycle cases in test_ship_dmg_close_and_reuse_{quit,artifacts,lifecycle}.py; entry keeps the module docstring only.",
+      "plan": "Other #1390 split600 children are one file per PR. Do not raise file_size.over_limit_python without a new burn_down row.",
+      "paid": {
+        "file_size.over_limit_python": "9 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size on agent/grokbot/11050-split600 (strict count unchanged; test_ship_dmg_close_and_reuse.py 644 -> 34 lines; ship_dmg_close_and_reuse_support.py 234; test_ship_dmg_close_and_reuse_quit.py 121; test_ship_dmg_close_and_reuse_artifacts.py 239; test_ship_dmg_close_and_reuse_lifecycle.py 55; all at most 600)"
+      }
+    }
+  },
   "metrics": {
-    "ruff.total": 1490,
-    "ruff.complexity": 195,
-    "ruff.coupling": 70,
-    "ruff.safety": 380,
+    "ruff.total": 1482,
+    "ruff.complexity": 153,
+    "ruff.coupling": 56,
+    "ruff.safety": 353,
     "ruff.correctness": 315,
     "ruff.style": 560,
-    "complexity.worst_block": 50,
-    "complexity.blocks_over_limit": 250,
+    "complexity.worst_block": 46,
+    "complexity.blocks_over_limit": 254,
     "complexity.low_maintainability_files": 18,
     "arch.contracts_broken": 0,
-    "python.package_cycles": 14,
-    "mypy.errors_apps": 210,
-    "mypy.errors_tests": 460,
-    "mypy.errors_scripts": 160,
+    "python.package_cycles": 6,
+    "mypy.errors_apps": 189,
+    "mypy.errors_tests": 458,
+    "mypy.errors_scripts": 151,
     "frontend.ts_escape_hatches": 0,
     "frontend.import_cycles": 2,
-    "frontend.max_fan_in": 56,
-    "frontend.max_fan_out": 45,
+    "frontend.max_fan_in": 58,
+    "frontend.max_fan_out": 51,
     "frontend.unused_files": 1,
     "frontend.unused_exports": 125,
     "frontend.unused_deps": 0,
-    "frontend.unknown_casts": 26,
+    "frontend.unknown_casts": 25,
     "file_size.max_python": 2596,
-    "file_size.over_limit_python": 79,
+    "file_size.over_limit_python": 9,
     "file_size.max_frontend": 4386,
-    "file_size.over_limit_frontend": 16,
+    "file_size.over_limit_frontend": 7,
     "duplication.percent": 0.23,
     "shell.gh_api_arg": 0,
     "shell.pipeline_status": 0,
     "shell.status_after_substitution": 0,
     "shell.zsh_modifier_path": 0,
+    "skills.over_line_limit": 2,
+    "skills.over_line_excess": 192,
+    "skills.file_ref_depth_max": 3,
+    "skills.skill_ref_depth_max": 3,
+    "skills.file_ref_deep_edges": 6,
+    "skills.skill_ref_deep_edges": 23,
+    "skills.cyclic_skill_refs": 8,
+    "skills.rules_over_limit": 0,
+    "skills.rules_over_excess": 0,
     "sync_drift.migration_step_changed": 0,
     "sync_drift.mirror_version_mismatch": 0,
     "sync_drift.naive_stamp_default": 0,

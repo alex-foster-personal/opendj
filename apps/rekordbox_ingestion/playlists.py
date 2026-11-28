@@ -24,7 +24,6 @@ of the same name under the folder is reported and left untouched.
 """
 from __future__ import annotations
 
-import datetime as dt
 import os
 import shutil
 import subprocess
@@ -36,6 +35,7 @@ from typing import Any
 import psutil
 
 from apps.rekordbox_ingestion.config import CFG
+from apps.rekordbox_ingestion.utc import BACKUP_STAMP_FMT, utc_stamp
 from apps.shared.hashing import sha256_file_hex
 from apps.shared.rekordbox_db import is_plain_sqlite
 from apps.shared.rekordbox_writeback import require_writeback_enabled
@@ -146,7 +146,7 @@ def _db_set_paths(db_path: Path) -> list[Path]:
 
 def backup_db_set(db_path: Path, backup_root: Path) -> BackupSet:
     """Copy master.db + -wal + -shm + masterPlaylists6.xml; verify each by sha256."""
-    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = utc_stamp(BACKUP_STAMP_FMT)
     directory = backup_root / f"{stamp}-rekordbox-ingestion"
     directory.mkdir(parents=True, exist_ok=False)
     sources = _db_set_paths(db_path)

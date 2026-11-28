@@ -57,6 +57,65 @@ def test_nothing_configured_is_the_existing_key_missing_refusal() -> None:
     assert _refusal_code() == KEY_MISSING_CODE
 
 
+@pytest.mark.requirement("OJ-15162")
+def test_a_key_only_in_the_keychain_configures_byok(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the key is stored only in the Keychain [then] the upstream is byok with that key, [else stop].
+
+    An app opened from Finder has no shell environment; its key lives in the Keychain.
+    """
+    asked: list[str] = []
+
+    def _stored(name: str) -> str | None:
+        asked.append(name)
+        return "sk-or-from-keychain"
+
+    monkeypatch.setattr(upstream_module.keystore, "read", _stored)
+    upstream = resolve_upstream()
+    assert (upstream.mode, upstream.bearer, upstream.base_url) == (
+        "byok",
+        "sk-or-from-keychain",
+        DEFAULT_OPENROUTER_BASE_URL,
+    )
+    assert asked == [OPENROUTER_KEY_ENV]
+
+
+@pytest.mark.requirement("OJ-15162")
+def test_no_key_in_the_environment_or_the_keychain_is_still_key_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] no key is in the environment or the Keychain [then] the refusal is still key missing, [else stop]."""
+    monkeypatch.setattr(upstream_module.keystore, "read", lambda name: None)
+    assert _refusal_code() == KEY_MISSING_CODE
+
+
+@pytest.mark.requirement("OJ-15162")
+def test_the_environment_wins_and_the_keychain_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the environment sets a key or the gateway [then] the Keychain is not read, [else stop]."""
+
+    def _never(name: str) -> str | None:
+        raise AssertionError(f"the Keychain was read for {name} although the environment configures an upstream")
+
+    monkeypatch.setattr(upstream_module.keystore, "read", _never)
+    monkeypatch.setenv(OPENROUTER_KEY_ENV, "sk-or-env")
+    assert resolve_upstream().bearer == "sk-or-env"
+    monkeypatch.delenv(OPENROUTER_KEY_ENV)
+    monkeypatch.setenv(GATEWAY_URL_ENV, "https://ai.example.test/v1")
+    monkeypatch.setenv(INSTALL_TOKEN_ENV, "inst-123")
+    assert resolve_upstream().mode == "gateway"
+
+
+@pytest.mark.requirement("OJ-15162")
+def test_a_keychain_that_refuses_the_read_is_a_stated_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the Keychain refuses the read [then] the refusal carries the Keychain's message, [else stop]."""
+
+    def _locked(name: str) -> str | None:
+        raise upstream_module.keystore.KeystoreError("Keychain read of the key failed (51): locked")
+
+    monkeypatch.setattr(upstream_module.keystore, "read", _locked)
+    with pytest.raises(UpstreamUnconfigured) as caught:
+        resolve_upstream()
+    assert caught.value.code == KEY_MISSING_CODE
+    assert "locked" in caught.value.message
+
+
 def test_blank_key_counts_as_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(OPENROUTER_KEY_ENV, "   ")
     assert _refusal_code() == KEY_MISSING_CODE

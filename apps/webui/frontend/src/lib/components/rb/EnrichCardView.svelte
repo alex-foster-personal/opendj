@@ -1,7 +1,7 @@
 <!--
 	ENRICH-01: the enrich-on-open card, presentational half. Props in, no
 	fetch, so every state has a Storybook story (EnrichCardView.stories.ts)
-	and an approved image ((private path)/). The fetching
+	and an approved image (private-path-redacted/). The fetching
 	half is EnrichCard.svelte; every word comes from `$lib/enrich/enrich-card`.
 
 	Two parts (issue #5748, Wed 7 Oct 2026): a one-row pill that sits IN FLOW

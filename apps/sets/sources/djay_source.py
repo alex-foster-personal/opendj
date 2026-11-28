@@ -16,13 +16,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from apps.sync.djay_monitor import DjayNowPlaying, HistoryItem
 
 from ..state import Event, SetsState
-from .event_emit import emit_recorded_event
+from .event_emit import emit_recorded_event, rel_session_seconds, wall_clock_ms
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +63,6 @@ class DjaySource:
         mapping = {1: "A", 2: "B", 3: "C", 4: "D"}
         return mapping.get(int(item.deck_number), str(item.deck_number))
 
-    def _rel_ts(self) -> float:
-        delta = datetime.now(UTC) - self.session_started_at
-        return max(0.0, delta.total_seconds())
-
     def _emit(self, event: Event) -> None:
         emit_recorded_event(
             state=self.state,
@@ -78,8 +74,8 @@ class DjaySource:
 
     def _handle_track(self, item: HistoryItem) -> None:
         deck = self._deck_label(item)
-        wall = datetime.now(UTC).isoformat(timespec="milliseconds")
-        ts = self._rel_ts()
+        wall = wall_clock_ms()
+        ts = rel_session_seconds(self.session_started_at)
         stable_id = item.uuid or None
         base_value = {
             "title": item.title,
@@ -137,8 +133,8 @@ class DjaySource:
             self._emit(
                 Event(
                     session_id=self.session_id,
-                    timestamp_s=self._rel_ts(),
-                    wall_clock=datetime.now(UTC).isoformat(timespec="milliseconds"),
+                    timestamp_s=rel_session_seconds(self.session_started_at),
+                    wall_clock=wall_clock_ms(),
                     action="source_error",
                     source=SOURCE_NAME,
                     value={"kind": "FileNotFoundError", "detail": str(exc)},
@@ -148,8 +144,8 @@ class DjaySource:
             self._emit(
                 Event(
                     session_id=self.session_id,
-                    timestamp_s=self._rel_ts(),
-                    wall_clock=datetime.now(UTC).isoformat(timespec="milliseconds"),
+                    timestamp_s=rel_session_seconds(self.session_started_at),
+                    wall_clock=wall_clock_ms(),
                     action="source_error",
                     source=SOURCE_NAME,
                     value={"kind": type(exc).__name__, "detail": str(exc)},

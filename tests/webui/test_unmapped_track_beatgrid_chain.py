@@ -16,7 +16,7 @@ The three facts, in the order the deck learns them:
   3. ``GET /beatgrid-fallback`` answers 200 with a real, ANLZ-shaped grid the
      deck's own validator accepts, or 404 when apps/analysis has not run.
 
-Cloud-buildable: synthetic state.db in tmp_path, no (private path) and
+Cloud-buildable: synthetic state.db in tmp_path, no private-path-redacted and
 no real library. Both routers are mounted on one app because the point is the
 CHAIN, not any single endpoint.
 
@@ -33,7 +33,6 @@ Regression one-liners:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -58,6 +57,12 @@ from apps.webui.server.routes.analysis import router as analysis_router
 from apps.webui.server.routes.rb_assets import RbMetaOut
 from apps.webui.server.routes.rb_assets import router as assets_router
 from apps.webui.server.sqlite_backend import make_backend
+from tests.analysis_beatgrid.fixture_manifest import (
+    BEATGRID_FALLBACK_CAPTURE,
+    BEATGRID_FALLBACK_CAPTURE_MANIFEST,
+    build_recapture_manifest,
+    verify_json_capture,
+)
 
 pytestmark = pytest.mark.requirement("PARITY-10")
 
@@ -292,26 +297,14 @@ def test_fallback_grid_passes_the_decks_own_beatgrid_rules(
 
 # ----- fixture provenance: the frontend's stub transport serves REAL bytes ---
 
-_FRONTEND_FIXTURE = (
-    Path(__file__).resolve().parents[2]
-    / "apps/webui/frontend/tests/unit/fixtures/beatgrid-fallback-unmapped-captured.json"
-)
-_FRONTEND_FIXTURE_MANIFEST = _FRONTEND_FIXTURE.with_suffix(".manifest.json")
+_FRONTEND_FIXTURE = BEATGRID_FALLBACK_CAPTURE
+_FRONTEND_FIXTURE_MANIFEST = BEATGRID_FALLBACK_CAPTURE_MANIFEST
 FIXTURE_REWRITE_ENV = "MDT_BEATGRID_CHAIN_FIXTURE_REWRITE"
 
 
 def test_frontend_fixture_manifest_matches_the_fixture_bytes() -> None:
-    """[if] the beat grid fallback fixture is edited or re-captured without
-    regenerating its .manifest.json (byte count and sha256 no longer match the
-    fixture on disk, or the schema/version metadata is missing) [then] broken."""
-    manifest = json.loads(_FRONTEND_FIXTURE_MANIFEST.read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 1
-    datetime.fromisoformat(manifest["capture_version"])
-    assert list(manifest["files"]) == [_FRONTEND_FIXTURE.name]
-    entry = manifest["files"][_FRONTEND_FIXTURE.name]
-    fixture_bytes = _FRONTEND_FIXTURE.read_bytes()
-    assert entry["bytes"] == len(fixture_bytes)
-    assert entry["sha256"] == hashlib.sha256(fixture_bytes).hexdigest()
+    """[if] a manifest checksum matches [then] verified load succeeds, [else stop]."""
+    verify_json_capture(_FRONTEND_FIXTURE, _FRONTEND_FIXTURE_MANIFEST)
 
 
 def test_frontend_fixture_capture_matches_the_live_route(client: TestClient) -> None:
@@ -380,16 +373,10 @@ def test_frontend_fixture_capture_matches_the_live_route(client: TestClient) -> 
         }
         json_bytes = (json.dumps(fresh, indent=2, sort_keys=True) + "\n").encode("utf-8")
         _FRONTEND_FIXTURE.write_bytes(json_bytes)
-        manifest = {
-            "schema_version": 1,
-            "capture_version": datetime.now(UTC).date().isoformat(),
-            "files": {
-                "beatgrid-fallback-unmapped-captured.json": {
-                    "bytes": len(json_bytes),
-                    "sha256": hashlib.sha256(json_bytes).hexdigest(),
-                }
-            },
-        }
+        manifest = build_recapture_manifest(
+            fixture_name=_FRONTEND_FIXTURE.name,
+            fixture_bytes=json_bytes,
+        )
         _FRONTEND_FIXTURE_MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         pytest.fail(
             f"re-captured {_FRONTEND_FIXTURE} and {_FRONTEND_FIXTURE_MANIFEST} "

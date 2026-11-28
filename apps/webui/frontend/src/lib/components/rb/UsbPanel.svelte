@@ -3,7 +3,8 @@
 	 * #328 USB stick tracker panel (stub).
 	 * Present volumes + first-seen modal + folded non-music/forgotten list.
 	 * Read-only: never writes to a USB mount.
-	 * Future agentic check/fix: (private path)/
+	 * Agentic check/fix per stick: UsbAgentCheck.svelte, skill
+	 * private-path-redacted/ + private-path-redacted/
 	 */
 	import {
 		applyFirstSeen,
@@ -23,6 +24,7 @@
 	} from '$lib/rb/usb-tracker.svelte';
 	import { canImportUsbVolume, importUsbVolume, USB_IMPORT_TITLE } from '$lib/rb/usb-import';
 	import { usbImportView } from '$lib/rb/usb-import-view.svelte';
+	import UsbAgentCheck from './UsbAgentCheck.svelte';
 	import { untrack, type Component } from 'svelte';
 
 	let PlanView = $state<Component | null>(null);
@@ -333,6 +335,7 @@
 							{/each}
 						</ul>
 					{/if}
+					<UsbAgentCheck volumeId={vol.id} volumeBusy={deckHealth?.state === 'busy'} />
 				</div>
 			{:else}
 				<p class="usb-empty">No music USB present</p>

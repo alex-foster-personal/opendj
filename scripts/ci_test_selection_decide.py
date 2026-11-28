@@ -151,7 +151,7 @@ def must_keep_guards(root: Path, pinned: tuple[tuple[str, str], ...]) -> tuple[s
 
     Gate parity (issue #11103 class): a main push diffs every file since main's last green, so its
     selection overflowed the cap and dropped the always-run guards a PR head keeps. Main at
-    f6a88de1cf went green on push while PRs went red on (private path).
+    f6a88de1cf went green on push while PRs went red on private-path-redacted.
     """
     return tuple(dict.fromkeys([guard for guard, _ in pinned] + always_run_modules(root)))
 

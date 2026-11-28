@@ -7,10 +7,10 @@
 #
 # ci.yml's own frontend-build job keeps its three inline steps rather than
 # calling this script: collapsing them would remove the literal `pnpm build`
-# text that (private path) pins to exactly
+# text that private-path-redacted pins to exactly
 # one occurrence in that job, and would lose per-step timing in the Actions
 # UI for the job most contended for shared-runner minutes. See
-# (private path).
+# private-path-redacted.
 #
 # Callers must already have Node on PATH: ci.yml's frontend-build job and
 # e2e.yml's gate/extended jobs both set it up via actions/setup-node before
@@ -18,7 +18,7 @@
 # this script is otherwise self-contained (and idempotent to rerun even when
 # a caller already activated pnpm itself).
 #
-# Pinned by (private path).
+# Pinned by private-path-redacted.
 set -euo pipefail
 
 SHA="${1:?full git sha required}"

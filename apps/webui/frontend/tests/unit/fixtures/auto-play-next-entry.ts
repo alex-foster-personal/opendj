@@ -6,6 +6,7 @@ export {
 	armAutoPlayNext,
 	autoPlayNextState,
 	cancelAutoPlayNext,
+	installAutoPlayNextPrepare,
 	registerAutoPlayNextPlanRunner,
 	transitionTargetOk
 } from '$lib/rb/auto-play-next.svelte';

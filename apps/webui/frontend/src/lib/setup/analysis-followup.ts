@@ -89,8 +89,8 @@ export function analysisFollowup(queue: AnalysisQueue | null): AnalysisFollowup 
 			message:
 				'Open DJ is working out the BPM, key and beatgrid for these tracks ' +
 				`itself, because a folder has no rekordbox analysis to read. ` +
-				`${queue.analyzed} of ${queue.unmapped} done so far. You can start ` +
-				'playing now; each track gets its grid as it finishes.',
+				`${queue.analyzed} of ${queue.unmapped} done so far. You can play ` +
+				'them now; each track gets its grid as it finishes.',
 			shouldStartDrain: !queue.job.running
 		};
 	}

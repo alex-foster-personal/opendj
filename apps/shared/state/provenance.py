@@ -41,7 +41,7 @@ WRAPPED_FIELDS: frozenset[str] = frozenset(
         # interchangeable between sources (dBFS vs RMS vs LUFS integrated vs
         # LUFS short-term are four numbers wearing one word), so a loudness
         # write must clear the equivalence gate first -- see
-        # apps/shared/equivalence.py and (private path).
+        # apps/shared/equivalence.py and private-path-redacted.
         "loudness",
         # Clipped-peak count as the analyser observed it (MIK
         # ZSONG.ZCLIPPEDPEAKCOUNT: 2,379 of 7,026 tracks carry at least one
@@ -311,6 +311,38 @@ def read_field(
     )
 
 
+def read_versioned_choice(
+    conn: sqlite3.Connection,
+    stable_id: str,
+    *,
+    field_name: str,
+    version: int,
+    key: str,
+    allowed: tuple[str, ...],
+    kind: str,
+) -> str | None:
+    """A live ``{"v": version, key: choice}`` user field: the choice, or None.
+
+    None when the table is absent, there is no live row, or the choice was
+    cleared (``key`` is null). Raises ValueError for a stored value this
+    version cannot read: another version, not an object, or a choice outside
+    ``allowed``. ``kind`` names the value in that error.
+    """
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='track_fields'").fetchone():
+        return None
+    row = conn.execute(
+        "SELECT value_json FROM track_fields WHERE stable_id = ? AND field_name = ? AND deleted_at IS NULL",
+        (stable_id, field_name),
+    ).fetchone()
+    if row is None:
+        return None
+    value = json.loads(str(row[0]))
+    choice = value.get(key) if isinstance(value, dict) else None
+    if not (isinstance(value, dict) and value.get("v") == version) or (choice is not None and choice not in allowed):
+        raise ValueError(f"{field_name} for {stable_id} is not a v{version} {kind}: {row[0]!r}")
+    return choice
+
+
 def read_history(
     conn: sqlite3.Connection, stable_id: str, field_name: str
 ) -> list[ProvenanceValue]:
@@ -367,16 +399,23 @@ def to_open_dj_track(
     except json.JSONDecodeError:
         artists = []
 
-    # Provenance-wrapped fields.
+    # Provenance-wrapped fields, including the user layer (#7880).
     wrapped = {}
     for row in conn.execute(
         "SELECT field_name, value_json, source, confidence, modified_at "
-        "FROM track_fields WHERE stable_id = ?",
+        "FROM track_effective WHERE stable_id = ?",
         (stable_id,),
     ):
         field_name, value_json, source, confidence, modified_at = row
+        value = json.loads(value_json)
+        if field_name == "title":
+            title = value
+            continue
+        if field_name == "artist":
+            artists = value
+            continue
         pv = ProvenanceValue(
-            value=json.loads(value_json),
+            value=value,
             source=source,
             confidence=confidence,
             modified_at=modified_at,
@@ -413,6 +452,7 @@ __all__ = [
     "WRAPPED_FIELDS",
     "read_field",
     "read_history",
+    "read_versioned_choice",
     "to_open_dj_track",
     "write_field",
 ]

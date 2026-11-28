@@ -1,13 +1,15 @@
 /**
  * Classic sampler store (issue #9987): the 4 x 16 unit as $state, loaded from and saved to
  * `/api/v1/sampler/banks`, with triggers fired through the edge sampler's engine seam
- * ((private path) 2: one engine, two surfaces). Like the edge store it never imports the
+ * (private-path-redacted 2: one engine, two surfaces). Like the edge store it never imports the
  * engine: it plays through the one the edge overlay registers (sharedSamplerEngine); until then
  * NO_ENGINE refuses loudly.
  * #9989 adds play modes (press and release), slot gains and a master gain: mode and gain edits
  * save through one debounced PUT; the master gain is local (the banks document has no field for it).
  * Gains reach the voice as its level at trigger time; the seam has no live level call, so a gain
- * change on a sounding slot is heard from its next trigger. No UI and no bus commands yet.
+ * change on a sounding slot is heard from its next trigger.
+ * #9991 (Sampler pad mode) adds the active bank switch (saved with the banks) and the pad page
+ * (slots 1-8 or 9-16, local), and reads a slot's voice phase so a lit pad follows `playing`.
  */
 
 import { fetchSamplerBanks, putSamplerBanks, type BankMode } from './api-sampler-banks';
@@ -19,6 +21,7 @@ import {
 	loadSlot,
 	pressAction,
 	releaseAction,
+	selectBank,
 	setSlotGain,
 	setSlotMode,
 	slotAt,
@@ -30,15 +33,20 @@ import {
 	type SlotAddress,
 	type SlotLoad
 } from './classic-sampler-logic';
-import { sharedSamplerEngine, type SamplerEngine } from './sampler-engine-seam';
+import { sharedSamplerEngine, type SamplerEngine, type SlotPhase } from './sampler-engine-seam';
 
 /** Mode and gain edits are saved this long after the last one (#9994: debounced 500 ms). */
 export const BANKS_SAVE_DEBOUNCE_MS = 500;
+
+/** The Sampler pad mode's eight pads show slots 1-8 (page 0) or 9-16 (page 1) of the active bank. */
+export type SamplerPadPage = 0 | 1;
 
 export const classicSampler = $state({
 	unit: emptyUnit() as ClassicUnit,
 	loaded: false,
 	master_gain_db: 0,
+	/** #9991: which half of the active bank the eight Sampler pads play */
+	page: 0 as SamplerPadPage,
 	/** the last debounced save's failure, null when it succeeded */
 	save_error: null as string | null
 });
@@ -97,9 +105,12 @@ export async function flushClassicBanks(): Promise<void> {
 	classicSampler.save_error = null;
 }
 
-/** Set a slot's play mode (from its next trigger) and save it debounced. */
+/** Set a slot's play mode (a sounding loop set to play once ends after its pass) and save it debounced. */
 export function setClassicSlotMode(a: SlotAddress, mode: BankMode): void {
 	classicSampler.unit = setSlotMode(classicSampler.unit, a, mode);
+	// A sounding loop set to one shot or gate ends after its pass instead of looping on.
+	const plan = slotTriggerPlan(classicSampler.unit, a);
+	if (plan.ok) _engine().retune(plan.engineSlot);
 	_scheduleSave();
 }
 
@@ -112,6 +123,25 @@ export function setClassicSlotGain(a: SlotAddress, gain_db: number): void {
 /** Set the sampler master gain (-60..0 dB, from each slot's next trigger); local only. */
 export function setClassicMasterGain(gain_db: number): void {
 	classicSampler.master_gain_db = checkedMasterGain(gain_db);
+}
+
+//----- the Sampler pad mode's bank and page (#9991)
+
+/** Switch the active bank (`sampler_unit_bank`, 0..3 = A..D) and save it debounced. */
+export function setClassicActiveBank(bank: number): void {
+	classicSampler.unit = selectBank(classicSampler.unit, bank);
+	_scheduleSave();
+}
+
+/** Show slots 1-8 (0) or 9-16 (1) of the active bank on the Sampler pads (`sampler_unit_page`). */
+export function setClassicPage(page: SamplerPadPage): void {
+	classicSampler.page = page;
+}
+
+/** What a slot's voice is doing; 'free' for an empty slot or one the engine has never played. */
+export function classicSlotPhase(a: SlotAddress): SlotPhase {
+	const plan = slotTriggerPlan(classicSampler.unit, a);
+	return plan.ok ? _engine().phase(plan.engineSlot.slot_id) : 'free';
 }
 
 type PressResult = { ok: true; action: PressAction } | { ok: false; reason: string };

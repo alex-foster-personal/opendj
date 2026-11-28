@@ -9,7 +9,7 @@ crate and forget to switch it back on. Two independent locks avoid that:
 
 Create, duplicate, import and undelete stay open: they add, they never destroy or rewrite.
 
-The setting is ``library-protection.json`` beside the state DB (``(private path)/``, next to
+The setting is ``library-protection.json`` beside the state DB (``private-path-redacted/``, next to
 ``ui-prefs.json``). The guard re-reads it on every guarded request, so a change made by
 ``PUT /api/v1/library/protection`` or ``opendj library protection`` applies at once.
 A missing file means both locks are off; an unreadable one fails the request (no silent

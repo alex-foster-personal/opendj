@@ -126,26 +126,73 @@ def test_empty_channels_blend_returns_empty() -> None:
 
 
 @pytest.mark.parametrize(
-    ("crossfader", "fragment"),
-    [(1.5, "crossfader"), (float("nan"), "crossfader")],
+    ("crossfader", "exception"),
+    [
+        pytest.param(1.5, ValueError, id="above-one"),
+        pytest.param(float("nan"), ValueError, id="nan"),
+        pytest.param(float("inf"), ValueError, id="positive-infinity"),
+        pytest.param(float("-inf"), ValueError, id="negative-infinity"),
+        pytest.param(True, TypeError, id="true"),
+        pytest.param(False, TypeError, id="false"),
+        pytest.param("0.5", TypeError, id="numeric-string"),
+        pytest.param("invalid", TypeError, id="nonnumeric-string"),
+    ],
 )
-def test_invalid_crossfader_raises(crossfader: float, fragment: str) -> None:
-    """[if] out-of-range crossfader is accepted [then] fail."""
+def test_invalid_crossfader_raises(crossfader: Any, exception: type[Exception]) -> None:
+    """[if] invalid crossfader is accepted or unnamed [then] fail, [else stop]."""
     channels = [_ch(1, 1.0, "A")]
-    with pytest.raises(ValueError, match=fragment):
+    with pytest.raises(exception, match="crossfader"):
         deck_weights(channels, crossfader, None, "blend")
 
 
-def test_invalid_fader_raises() -> None:
-    """[if] negative fader is accepted [then] fail."""
-    with pytest.raises(ValueError, match="fader"):
-        deck_weights([_ch(1, -0.1, "A")], 0.5, None, "blend")
+@pytest.mark.parametrize(
+    ("fader", "exception"),
+    [
+        pytest.param(-0.1, ValueError, id="below-zero"),
+        pytest.param(float("nan"), ValueError, id="nan"),
+        pytest.param(float("inf"), ValueError, id="positive-infinity"),
+        pytest.param(float("-inf"), ValueError, id="negative-infinity"),
+        pytest.param(True, TypeError, id="true"),
+        pytest.param(False, TypeError, id="false"),
+        pytest.param("0.5", TypeError, id="numeric-string"),
+        pytest.param("invalid", TypeError, id="nonnumeric-string"),
+    ],
+)
+def test_invalid_fader_raises(fader: Any, exception: type[Exception]) -> None:
+    """[if] invalid fader is accepted or unnamed [then] fail, [else stop]."""
+    with pytest.raises(exception, match="fader"):
+        deck_weights([_ch(1, 1.0, "A"), _ch(2, fader, "B")], 0.5, None, "blend")
 
 
-def test_invalid_assign_raises() -> None:
-    """[if] unknown assign is accepted [then] fail."""
-    with pytest.raises(ValueError, match="assign"):
-        deck_weights([_ch(1, 1.0, "C")], 0.5, None, "blend")
+@pytest.mark.parametrize(
+    ("assign", "exception"),
+    [
+        pytest.param("C", ValueError, id="unknown-assignment"),
+        pytest.param(None, TypeError, id="none"),
+        pytest.param(True, TypeError, id="boolean"),
+        pytest.param(1, TypeError, id="integer"),
+    ],
+)
+def test_invalid_assign_raises(assign: Any, exception: type[Exception]) -> None:
+    """[if] invalid assign returns partial weights [then] fail, [else stop]."""
+    with pytest.raises(exception, match="assign"):
+        deck_weights([_ch(1, 1.0, "A"), _ch(2, 1.0, assign)], 0.5, None, "blend")
+
+
+@pytest.mark.parametrize(
+    "deck_id",
+    [
+        pytest.param(True, id="true"),
+        pytest.param(False, id="false"),
+        pytest.param("2", id="string"),
+        pytest.param(2.0, id="float"),
+        pytest.param(None, id="none"),
+    ],
+)
+def test_invalid_deck_id_raises(deck_id: Any) -> None:
+    """[if] invalid deck_id returns partial weights [then] fail, [else stop]."""
+    with pytest.raises(TypeError, match="deck_id"):
+        deck_weights([_ch(1, 1.0, "A"), _ch(deck_id, 1.0, "B")], 0.5, None, "blend")
 
 
 def test_duplicate_deck_id_raises() -> None:
@@ -155,12 +202,42 @@ def test_duplicate_deck_id_raises() -> None:
         deck_weights(channels, 0.5, None, "blend")
 
 
-def test_missing_fader_raises() -> None:
-    """[if] missing fader key is accepted [then] fail."""
-    bad = _ch(1, 1.0, "A")
-    del bad["fader"]
-    with pytest.raises(ValueError, match="fader"):
-        deck_weights([bad], 0.5, None, "blend")
+@pytest.mark.parametrize("missing_field", ["deck_id", "fader", "assign"])
+def test_missing_required_channel_field_raises(missing_field: str) -> None:
+    """[if] a missing channel field returns partial weights [then] fail, [else stop]."""
+    bad = _ch(2, 1.0, "B")
+    del bad[missing_field]
+    with pytest.raises(ValueError, match=missing_field):
+        deck_weights([_ch(1, 1.0, "A"), bad], 0.5, None, "blend")
+
+
+@pytest.mark.parametrize("number_type", [int, float], ids=["integer", "float"])
+@pytest.mark.parametrize(
+    ("fader", "crossfader", "expected"),
+    [
+        (0, 0, {1: 0.0, 2: 0.0, 3: 0.0}),
+        (0, 1, {1: 0.0, 2: 0.0, 3: 0.0}),
+        (1, 0, {1: 1.0, 2: 0.0, 3: 1.0}),
+        (1, 1, {1: 0.0, 2: 1.0, 3: 1.0}),
+    ],
+    ids=["muted-hard-a", "muted-hard-b", "full-hard-a", "full-hard-b"],
+)
+def test_blend_zero_one_edges_are_deterministic_and_bounded(
+    number_type: type[int] | type[float],
+    fader: int,
+    crossfader: int,
+    expected: dict[int, float],
+) -> None:
+    """[if] zero/one blend weights vary or leave bounds [then] fail, [else stop]."""
+    channels = [
+        _ch(1, number_type(fader), "A"),
+        _ch(2, number_type(fader), "B"),
+        _ch(3, number_type(fader), "THRU"),
+    ]
+    weights = deck_weights(channels, number_type(crossfader), None, "blend")
+    assert weights == expected
+    assert deck_weights(channels, number_type(crossfader), None, "blend") == expected
+    assert all(0.0 <= weight <= 1.0 for weight in weights.values())
 
 
 def test_crossfader_gain_linear() -> None:

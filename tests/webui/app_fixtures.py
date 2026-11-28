@@ -41,7 +41,7 @@ def _stub_rb_vendor(monkeypatch: pytest.MonkeyPatch) -> None:
     machine state; on any other machine it fails loudly (by design) and the
     endpoint 500s. Stub ONLY the db-backed order lookup -- everything else
     (``bulk_availability`` is a pure stat pass) stays real. rb_vendor's own
-    behaviour is covered by (private path) and
+    behaviour is covered by tests/webui/test_rb_vendor_portability.py and
     the live-db suite.
     """
     from apps.webui.server import rb_vendor

@@ -303,15 +303,15 @@ test('CLI without --out exits 1', () => {
 	assert.match(res.stderr, /^\[ERROR\].*--out/);
 });
 
-// Holds only while #9774 and #9776 are absent on main (#9834, #9835 landed the mod FX kernels); rewrite when an adapter is wired.
-test('CLI reports UNAVAILABLE and writes nothing', () => {
+// The #9776 page schema is present; this holds until its real renderer adapter is wired.
+test('CLI reports UNAVAILABLE and writes nothing while the adapter is missing', () => {
 	const out = join(freshDir(), 'round1');
 	const res = spawnSync(process.execPath, [fileURLToPath(SCRIPT_URL), '--out', out], {
 		encoding: 'utf8'
 	});
 	assert.equal(res.status, 2);
 	assert.match(res.stderr, /^\[UNAVAILABLE\]/);
-	for (const issue of ['#9774', '#9776']) assert.ok(res.stderr.includes(issue), issue);
+	assert.match(res.stderr, /no adapter/);
 	assert.equal(existsSync(out), false);
 });
 

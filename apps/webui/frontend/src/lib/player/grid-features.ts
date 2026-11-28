@@ -22,6 +22,7 @@ import { describeUnsyncedStart, describeUnsyncedStartOther, validateBeatGrid } f
 import type { AnlzBeat, AnlzData } from '$lib/rb/anlz-types';
 import type { DeckState } from '$lib/rb/deck-state-types';
 import { planGridJump } from '$lib/player/transport/grid-jump';
+import type { AutoCueLevel } from '$lib/player/auto-cue-level';
 
 /**
  * The one sentence every inert sync / quantize control shows on hover when the
@@ -40,6 +41,25 @@ export const GRID_FEATURE_TIP =
 /** Shared hover/toast when a trusted grid lacks any real PQTZ downbeat (n===1). */
 export const PHASE_FEATURE_TIP =
 	'needs a PQTZ downbeat - beat sync and beat loops stay inert until analysis finds a bar-1 anchor; play, pause and cue still work';
+
+/** Hover/toast while the own beatgrid lane has not run for this track yet (issue 16234). */
+export const GRID_PENDING_TIP =
+	'beatgrid still analysing - usually ready within a few minutes; play, pause and cue still work';
+
+/** The server reason for an own grid with no record yet (own_beatgrid_overlay.py OWN_BEATGRID_MISSING_REASON). */
+const OWN_BEATGRID_MISSING_REASON = 'no own beatgrid record for this track yet';
+
+/** Whether the own beatgrid is pending: no record yet, so the ahead-analysis
+ * drain will still deliver one. A failed or declined lane is NOT pending. */
+export function ownBeatgridPending(anlz: Pick<AnlzData, 'beatgrid'> | null | undefined): boolean {
+	if (anlz === null || anlz === undefined) return false;
+	const grid = anlz.beatgrid;
+	return (
+		_beatgridSource(anlz) === 'own' &&
+		grid.status === 'missing' &&
+		grid.reason === OWN_BEATGRID_MISSING_REASON
+	);
+}
 
 const _NAMED_SOURCES = new Set<string>(['own', 'rekordbox']);
 
@@ -130,6 +150,7 @@ export function gridFeatureInertTip(
 	if (st.stable_id === null) return GRID_FEATURE_TIP;
 	const anlz = st.anlz;
 	if (anlz === null || anlz === undefined) return GRID_FEATURE_TIP;
+	if (ownBeatgridPending(anlz)) return GRID_PENDING_TIP;
 	const source = _beatgridSource(anlz);
 	if (source === 'own' && anlz.beatgrid.status === 'failed') {
 		const reason = anlz.beatgrid.reason;
@@ -453,13 +474,22 @@ export function planDeckGridJump(
  * beat of the grid the deck draws, so a silent lead-in parks on beat 1 rather
  * than 0:00. With AU on, a finished track restarts from that cue too
  * (`autoCueRestartSec` in player/transport/schedule-math).
+ * DECKCTL-9768: `level` is rekordbox's Auto Cue Level. 'memory' (the default)
+ * is the rule above; a dB level parks at the first sample of the decoded mix
+ * that reaches that level instead.
  */
 export function autoCueTargetMs(
 	anlz: Pick<AnlzData, 'cues' | 'beatgrid'> | null,
-	durationMs: number | null
+	durationMs: number | null,
+	level: AutoCueLevel = 'memory',
+	mix: AutoCueMix | null = null
 ): number | null {
-	if (anlz === null) return null;
 	const limit = durationMs !== null && durationMs > 0 ? durationMs : Number.POSITIVE_INFINITY;
+	if (level !== 'memory') {
+		const audible = mix === null ? null : firstAudibleMs(mix, Number(level));
+		return audible !== null && audible > 0 && audible < limit ? audible : null;
+	}
+	if (anlz === null) return null;
 	let firstMemory: number | null = null;
 	for (const cue of anlz.cues) {
 		// A memory loop (rekordbox Kind 0 with an out point) is a memory entry too.
@@ -472,4 +502,24 @@ export function autoCueTargetMs(
 	if (first === undefined || !Number.isFinite(first.t) || first.t <= 0) return null;
 	const ms = first.t * 1000;
 	return ms < limit ? ms : null;
+}
+
+/** The decoded mix as AudioBuffer exposes it. */
+type AutoCueMix = Pick<AudioBuffer, 'numberOfChannels' | 'sampleRate' | 'getChannelData'>;
+
+/** Time of the first sample on any channel whose magnitude reaches `db` dBFS, or null. */
+function firstAudibleMs(mix: AutoCueMix, db: number): number | null {
+	const floor = 10 ** (db / 20);
+	let first: number | null = null;
+	for (let ch = 0; ch < mix.numberOfChannels; ch += 1) {
+		const data = mix.getChannelData(ch);
+		const end = first ?? data.length;
+		for (let i = 0; i < end; i += 1) {
+			if (Math.abs(data[i]!) >= floor) {
+				first = i;
+				break;
+			}
+		}
+	}
+	return first === null ? null : (first / mix.sampleRate) * 1000;
 }

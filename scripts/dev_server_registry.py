@@ -1,7 +1,7 @@
 """Central dev-server registry and generated Claude launch configuration.
 
 Requirements (issue #2558):
-- [if] `(private path)` changes [then] `(private path)` is
+- [if] `private-path-redacted` changes [then] `private-path-redacted` is
   regenerated from it instead of hand-edited, [else stop]
 - [if] CI or `just launch-json-check` runs on a clean checkout [then] the
   committed launch file matches the registry's default Web UI port profile,
@@ -382,7 +382,7 @@ def check_launch_json(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m scripts.dev_server_registry",
-        description="generate or check (private path) from (private path)",
+        description="generate or check private-path-redacted from private-path-redacted",
     )
     parser.add_argument(
         "--registry",

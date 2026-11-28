@@ -1,0 +1,50 @@
+{
+  "source": "https://www.allen-heath.com/content/uploads/2023/06/Xone92-User-Guide-Issue-4.pdf",
+  "archived": "private-path-redacted",
+  "fetched": "Sat 21 Nov 2026",
+  "device": "Xone:92",
+  "vendor": "Allen & Heath",
+  "channel_conventions": {
+    "channel_assignment": "Human MIDI channel 16 is the factory default (wire nibble 0F). The internal CHANNEL switch changes the output to human channel 15 (pp28, 38).",
+    "layers": "Base only; the manual documents no SHIFT rows. The four-way MIDI enable DIP defaults all ON (p38).",
+    "vr4": "TEMPO ADJ / DATA sends the MIDI clock tempo adjustment by default. Move VR4 from T (Tempo) to D (Data) internally to enable the conditional CC94 Data Controller (p38)."
+  },
+  "controls": [
+    {
+      "name": "filter_1_freq",
+      "section": "filter_1",
+      "type": "cc",
+      "ch": 16,
+      "code": 12,
+      "layer": "base",
+      "notes": "Xone:92 User Guide Issue 4 p29: VCF 1 FREQ sends CC12, values 0-127. Our bracketed tag is an inventory identifier, not a vendor figure number. [filter_1_freq]"
+    },
+    {
+      "name": "filter_2_freq",
+      "section": "filter_2",
+      "type": "cc",
+      "ch": 16,
+      "code": 13,
+      "layer": "base",
+      "notes": "Xone:92 User Guide Issue 4 p29: VCF 2 FREQ sends CC13, values 0-127. Our bracketed tag is an inventory identifier, not a vendor figure number. [filter_2_freq]"
+    },
+    {
+      "name": "crossfader",
+      "section": "crossfader",
+      "type": "cc",
+      "ch": 16,
+      "code": 92,
+      "layer": "base",
+      "notes": "Xone:92 User Guide Issue 4 p29: crossfader movement sends CC92, left 0 and right 127. Our bracketed tag is an inventory identifier, not a vendor figure number. [crossfader]"
+    },
+    {
+      "name": "tempo_data",
+      "section": "midi",
+      "type": "cc",
+      "ch": 16,
+      "code": 94,
+      "layer": "base",
+      "notes": "Xone:92 User Guide Issue 4 pp29, 38: the TEMPO ADJ / DATA control sends conditional CC94 only when internal VR4 is moved from T (Tempo) to D (Data); no vendor value range is specified. Our bracketed tag is an inventory identifier, not a vendor figure number. [tempo_data]"
+    }
+  ]
+}

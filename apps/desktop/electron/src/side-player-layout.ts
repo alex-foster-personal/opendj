@@ -84,6 +84,21 @@ export function closedMainWidth(main: Rect, workArea: Rect, restoreWidth: number
 	return Math.max(main.width, Math.min(restoreWidth, right(workArea) - main.x));
 }
 
+/** Main window bounds once the player closes: width restore plus work-area clamp on every edge. */
+export function closedMainBounds(main: Rect, workArea: Rect, restoreWidth: number): Rect {
+	const width = closedMainWidth(main, workArea, restoreWidth);
+	const height = Math.min(main.height, workArea.height);
+	const y = Math.max(workArea.y, Math.min(main.y, workArea.y + workArea.height - height));
+	const x = Math.max(workArea.x, Math.min(main.x, workArea.x + workArea.width - width));
+	return { x, y, width, height };
+}
+
+/** Whether a Spotify sign-in pop-up stays in the side session or goes to the system browser. */
+export function sidePlayerPopupDisposition(url: string): 'session' | 'external' {
+	if (isSidePlayerUrl(url)) return 'session';
+	return 'external';
+}
+
 /** Only open.spotify.com (and its sign-in pages) load in the player. */
 const PLAYER_HOSTS = [
 	'open.spotify.com',

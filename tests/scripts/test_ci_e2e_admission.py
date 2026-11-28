@@ -27,7 +27,7 @@ from scripts.ci_e2e_admission import (
 )
 from scripts.ci_wait_workflows import WORKFLOW_RUN_OPT_IN_LABELS, WORKFLOW_RUN_PUBLISHED_CHECKS
 
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 HEAD = "74a2372b29e1c0c6d8f2b4a5c6d7e8f9a0b1c2d3"
 MERGE = "1f0a9310874324fe6ca32f9daaa27bc40afa2016"
 GATE_PATH = f"repos/{REPO}/commits/{HEAD}/check-runs?check_name=ci%20gate&per_page=100"
@@ -342,11 +342,21 @@ def test_a_scope_job_skipped_on_a_green_ci_run_still_publishes_failure() -> None
     assert payload is not None and payload["conclusion"] == "failure"
 
 
+def test_a_cancelled_scope_job_publishes_nothing() -> None:
+    """if a superseded scope publish reads failure then concurrency leaves a false red on the head"""
+    assert publish_payload(replace(PUBLISH, scope_result="cancelled", scope_event="", in_scope="")) is None
+
+
 def test_a_failed_scope_job_publishes_failure_not_skipped() -> None:
     """if a crashed scope job reads as a designed skip then an admission bug hides on every head"""
     payload = publish_payload(replace(PUBLISH, scope_result="failure", scope_event="", in_scope=""))
     assert payload is not None and payload["conclusion"] == "failure"
     assert "e2e scope job failure" in payload["output"]["title"]
+
+
+def test_a_cancelled_scope_job_publishes_nothing() -> None:
+    """if a superseded run publishes on a cancelled scope then the head carries a false failure"""
+    assert publish_payload(replace(PUBLISH, scope_result="cancelled")) is None
 
 
 def test_a_non_pull_request_run_publishes_nothing() -> None:

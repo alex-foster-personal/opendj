@@ -130,7 +130,7 @@ async def _request(
     if response.status_code == 409 and _parsed(response) == {"client_open": False}:
         raise ToolFailure(
             "no_performance_page",
-            "no performance page is open; open /performance in the app first",
+            "Open Gig to control the decks, then ask again.",
         )
     if not response.is_success:
         raise ToolFailure("engine_error", f"{method} {path} -> {response.status_code}: {response.text[:500]}")
@@ -204,6 +204,29 @@ def _order(args: dict[str, Any]) -> dict[str, Any]:
     return order
 
 
+async def read_audible_decks(ctx: ToolContext) -> frozenset[int]:
+    """The decks playing or audible right now, by the same rules as :func:`read_audible` (approval modes)."""
+    try:
+        response = await _request(ctx, "GET", MIRROR_PATH)
+    except ToolFailure as exc:
+        if exc.code == "no_performance_page":
+            return frozenset()
+        raise
+    mirror = _parsed(response)
+    if not isinstance(mirror, Mapping) or mirror.get("mirror_stale") is not False:
+        return frozenset()
+    decks = mirror.get("decks")
+    if not isinstance(decks, Mapping):
+        return frozenset()
+    return frozenset(
+        int(number)
+        for number, deck in decks.items()
+        if str(number).isdigit()
+        and isinstance(deck, Mapping)
+        and (deck.get("playing") is True or deck.get("audible") is True)
+    )
+
+
 async def read_audible(ctx: ToolContext) -> bool:
     """Is any deck playing or audible right now (no open page = not audible).
 
@@ -223,6 +246,43 @@ async def read_audible(ctx: ToolContext) -> bool:
     if not isinstance(mirror, Mapping) or mirror.get("mirror_stale") is not False:
         return False
     return mirror_decks_live(mirror)
+
+
+def hearing_from_mirror(mirror: object) -> tuple[bool, frozenset[int], tuple[int, ...]]:
+    """Audible flag, audible/playing decks, and free decks (empty first, then stopped)."""
+    if not isinstance(mirror, Mapping) or mirror.get("mirror_stale") is not False:
+        return False, frozenset(), ()
+    decks = mirror.get("decks")
+    if not isinstance(decks, Mapping):
+        return False, frozenset(), ()
+    audible_decks = frozenset(
+        int(number)
+        for number, deck in decks.items()
+        if str(number).isdigit()
+        and isinstance(deck, Mapping)
+        and (deck.get("playing") is True or deck.get("audible") is True)
+    )
+    free: list[tuple[bool, int]] = []
+    for number, deck in decks.items():
+        if not str(number).isdigit() or not isinstance(deck, Mapping):
+            continue
+        if deck.get("playing") is True or deck.get("audible") is True:
+            continue
+        loaded = bool(deck.get("stable_id"))
+        free.append((loaded, int(number)))
+    free.sort()
+    return mirror_decks_live(mirror), audible_decks, tuple(n for _, n in free)
+
+
+async def read_hearing(ctx: ToolContext) -> tuple[bool, frozenset[int], tuple[int, ...]]:
+    """One mirror read for audible state, audible decks, and free decks (same rules as the readers above)."""
+    try:
+        response = await _request(ctx, "GET", MIRROR_PATH)
+    except ToolFailure as exc:
+        if exc.code == "no_performance_page":
+            return False, frozenset(), ()
+        raise
+    return hearing_from_mirror(_parsed(response))
 
 
 # ----- tools --------------------------------------------------------------
@@ -278,7 +338,7 @@ async def _command_read_s(ctx: ToolContext, order: dict[str, Any]) -> float:
         return _READ_S
     mirror = _parsed(await _request(ctx, "GET", MIRROR_PATH))
     try:
-        return ramp_deadline_s(over, _READ_S, mirror)
+        return ramp_deadline_s(over, _READ_S, mirror, ramp.get("command"))
     except (KeyError, TypeError, ValueError) as exc:
         raise ToolFailure("invalid_arguments", f"cannot size this ramp's deadline: {exc!r}") from exc
 
@@ -408,8 +468,8 @@ _CORE_TOOLS_WITHOUT_LABEL: tuple[ToolSpec, ...] = (
             "writeback and destructive calls are refused. Routes that need If-Match "
             "(playlist rename, reorder, membership) take if_match: the etag from "
             "library_read of that resource. Every write carries OJ's own undo session, so "
-            "POST /api/v1/undo steps back OJ's last library-organization edit. The user "
-            "approves each call."
+            "POST /api/v1/undo steps back OJ's last library-organization edit. It runs at "
+            "once when the user ticked Library edits; a deletion always asks."
         ),
         parameters={
             "type": "object",
@@ -482,5 +542,6 @@ __all__ = [
     "engine_json",
     "label_catalog_constrained_hit",
     "read_audible",
+    "read_audible_decks",
     "transcript_labels_catalog_hit",
 ]

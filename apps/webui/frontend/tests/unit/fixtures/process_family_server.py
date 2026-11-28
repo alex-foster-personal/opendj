@@ -14,7 +14,7 @@ the JS test now reads comes from the production route,
 - the native-probe record is a real capture: ``tests/fixtures/perf/
   probe-samples.jsonl``, two consecutive samples taken verbatim from the
   installed launchd probe's own daily log, checksum-verified against
-  ``(private path)`` before use and copied byte for byte
+  ``private-path-redacted`` before use and copied byte for byte
   into a day file the production reader (``_latest_process_record``) finds.
   Nothing in it is built or restamped here: it is stale because it was
   captured on Tue 1 Sep 2026, so the route's own clock calls it stale.

@@ -1,6 +1,7 @@
 export const BROWSER_SORT_KEYS = [
 	'order',
 	'plays',
+	'bars_to_first_drop',
 	'title',
 	'artist',
 	'album',
@@ -18,6 +19,7 @@ export const BROWSER_SORT_KEYS = [
 	'bitrate',
 	'kind',
 	'last_played',
+	'source',
 	'played_at',
 	'lyrics',
 	'grid',

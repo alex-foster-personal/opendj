@@ -1,7 +1,10 @@
 """Headless contract test: a track can load into a deck (#769).
 
-The failure chain (#762 unmigrated db, #766 blocked audio opens, #767 masked
-error bodies) is reachable headlessly -- no packaged build is needed.
+the maintainer's ask, verbatim, after hitting a deck-load failure the moment he opened
+the new build: "should be headless unit test for track can load into deck
+right? Can we not test that without running the build?" The failure chain
+that night (#762 unmigrated db, #766 blocked audio opens, #767 masked error
+bodies) was entirely reachable headlessly -- no packaged build needed.
 
 Cloud-buildable: boots the real ``create_app()`` engine against a synthetic
 fixture library (a fresh, fully-migrated state.db in tmp_path plus one real,
@@ -60,6 +63,7 @@ from __future__ import annotations
 import hashlib
 import os
 import queue
+import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -70,10 +74,13 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from apps.adapters.rekordbox import config as rb_config
+from apps.shared import bounded_file_open
+from apps.shared.bounded_file_open import AUDIO_ACCESS_TIMEOUT_S
 from apps.shared.state import db as state_db
 from apps.shared.state import sync_stamp
 from apps.webui.server.app import create_app
 from apps.webui.server.backend import InMemoryBackend
+from apps.webui.server.routes import rb_assets_audio
 
 pytestmark = [
     pytest.mark.requirement("CAT-05"),
@@ -82,9 +89,7 @@ pytestmark = [
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REAL_AUDIO_FIXTURE = (
-    REPO_ROOT / "tests" / "fixtures" / "conformance" / "03-8-hot-cues" / "audio" / "cues.mp3"
-)
+REAL_AUDIO_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "conformance" / "03-8-hot-cues" / "audio" / "cues.mp3"
 # Pinned per AGENTS.md "No mocks and locked real fixtures": verify the
 # canonical fixture by checksum before use, so a truncated or swapped-out
 # file fails loudly here instead of silently passing a one-byte Range probe.
@@ -97,7 +102,21 @@ PLAYABLE_SID = "e" * 40
 GONE_SID = "f" * 40
 FIFO_SID = "a" * 40
 DURATION_MS = 210_000
-CLIENT_TIMEOUT_S = 5.0
+
+# W45 / Sol on #5959: /audio runs a real Python child
+# (bounded_file_open_worker) before FileResponse. Idle probe ~32 ms
+# (spawn-dominated); under a loaded CI runner the child start alone has
+# exceeded the product 3 s and 503'd a present fixture. Playable HTTP
+# assertions therefore use a load-proof create_app deadline; the product
+# 3 s default is checked separately via app.state wiring (not by asserting
+# 206 under cold-spawn CI load). Same pattern as
+# tests/webui/test_pathless_local_not_streaming.py. PR #5966 (warm worker)
+# may later make product-deadline playable probes safe again.
+LOAD_PROOF_AUDIO_PROBE_TIMEOUT_S = 30.0
+BLOCKED_PROBE_TIMEOUT_S = 0.5
+# Hang guard must sit above any probe deadline used in this file: httpx
+# timeout= is a no-op on TestClient, so this is the real #766 hang cutoff.
+CLIENT_TIMEOUT_S = LOAD_PROOF_AUDIO_PROBE_TIMEOUT_S + 5.0
 
 
 def _get_with_deadline(client: TestClient, url: str, *, timeout: float, **kwargs: Any) -> Response:
@@ -196,6 +215,39 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     monkeypatch.setattr(rb_config, "STATE_DB", state_path)
     monkeypatch.setattr(rb_config, "MASTER_PLAIN_DB", tmp_path / "absent-master.db")
 
+    # Load-proof for playable HTTP (Sol P1 #5959 follow-up): asserts that a
+    # present file serves, not that cold Python spawn meets the product 3 s
+    # SLA on a loaded runner. Product wiring is tested separately below.
+    app = create_app(
+        backend=InMemoryBackend(),
+        bind_host="127.0.0.1",
+        hostname="test-host",
+        lock_status_fn=lambda: None,
+        syncthing_status_fn=lambda: None,
+        audio_access_timeout_s=LOAD_PROOF_AUDIO_PROBE_TIMEOUT_S,
+    )
+    with TestClient(app, raise_server_exceptions=False, base_url="http://127.0.0.1") as test_client:
+        yield test_client
+
+
+def test_shared_client_uses_load_proof_for_playable_http(client: TestClient) -> None:
+    """[if] playable /audio HTTP asserts under the product 3 s deadline [then]
+    broken under CI spawn load (Sol P1 #5959), [else stop]."""
+    assert LOAD_PROOF_AUDIO_PROBE_TIMEOUT_S > AUDIO_ACCESS_TIMEOUT_S
+    assert client.app.state.audio_access_timeout_s == LOAD_PROOF_AUDIO_PROBE_TIMEOUT_S
+    response = _get_with_deadline(
+        client,
+        f"/api/v1/tracks/{PLAYABLE_SID}/audio",
+        headers={"Range": "bytes=0-0"},
+        timeout=CLIENT_TIMEOUT_S,
+    )
+    assert response.status_code == 206, response.text[:300]
+
+
+def test_create_app_default_audio_probe_deadline_is_product() -> None:
+    """[if] bare create_app does not stamp the product 3 s probe deadline
+    onto app.state [then] broken (Sol P1 #5959 wiring half), [else stop]."""
+    assert AUDIO_ACCESS_TIMEOUT_S == 3.0
     app = create_app(
         backend=InMemoryBackend(),
         bind_host="127.0.0.1",
@@ -203,10 +255,52 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         lock_status_fn=lambda: None,
         syncthing_status_fn=lambda: None,
     )
-    with TestClient(
-        app, raise_server_exceptions=False, base_url="http://127.0.0.1"
-    ) as test_client:
-        yield test_client
+    assert app.state.audio_access_timeout_s == AUDIO_ACCESS_TIMEOUT_S
+
+
+def test_audio_route_honors_create_app_audio_probe_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a vanishing create_app deadline still serves 206 on a present
+    file [then] the /audio route ignores app.state (Sol P1 #5959), [else stop]."""
+    _verify_fixture_checksum()
+    state_path = tmp_path / "state.db"
+    _insert_track(state_path, PLAYABLE_SID, str(REAL_AUDIO_FIXTURE))
+    monkeypatch.setattr(rb_config, "STATE_DB", state_path)
+    monkeypatch.setattr(rb_config, "MASTER_PLAIN_DB", tmp_path / "absent-master.db")
+    # Runner load must not decide the outcome (#16125): a real probe child
+    # can exit before wait() starts, so a 1e-6 s deadline once served 206.
+    # The child here never exits on its own, and the spy records which
+    # deadline the route handed the probe.
+    monkeypatch.setattr(
+        bounded_file_open,
+        "_worker_command",
+        lambda path: [sys.executable, "-I", "-S", "-c", "import time; time.sleep(600)"],
+    )
+    deadlines: list[float] = []
+    real_probe = rb_assets_audio.probe_readable_byte
+
+    def _recording_probe(path: Path, *, timeout_s: float) -> bounded_file_open.BoundedOpenResult:
+        deadlines.append(timeout_s)
+        return real_probe(path, timeout_s=timeout_s)
+
+    monkeypatch.setattr(rb_assets_audio, "probe_readable_byte", _recording_probe)
+    app = create_app(
+        backend=InMemoryBackend(),
+        bind_host="127.0.0.1",
+        hostname="test-host",
+        lock_status_fn=lambda: None,
+        syncthing_status_fn=lambda: None,
+        audio_access_timeout_s=1e-6,
+    )
+    with TestClient(app, raise_server_exceptions=False, base_url="http://127.0.0.1") as client:
+        response = _get_with_deadline(
+            client,
+            f"/api/v1/tracks/{PLAYABLE_SID}/audio",
+            headers={"Range": "bytes=0-0"},
+            timeout=CLIENT_TIMEOUT_S,
+        )
+    assert deadlines == [1e-6]
+    assert response.status_code == 503, response.text[:300]
+    assert response.json()["detail"]["code"] == "AUDIO_ACCESS_BLOCKED"
 
 
 def test_track_loads_into_deck(client: TestClient) -> None:
@@ -255,18 +349,22 @@ def test_missing_audio_file_reports_structured_error_not_bare_500(
     assert "detail" in response.json()
 
 
-def test_blocked_audio_open_returns_503_audio_access_blocked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "os.mkfifo does not exist on Windows, and no Windows file type blocks "
+        "open() in-kernel the way a writerless FIFO does; the bounded-open "
+        "timeout path under test is platform-neutral (its taskkill branch is "
+        "not exercised here)"
+    ),
+)
+def test_blocked_audio_open_returns_503_audio_access_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] the resolved audio path blocks in ``open()`` past the timeout [then]
     503 with code ``AUDIO_ACCESS_BLOCKED``, never a hang and never a zero-byte
     200, [else stop]"""
-    from apps.webui.server import preflight_checks
-
     _verify_fixture_checksum()
     fifo = tmp_path / "blocked.mp3"
     os.mkfifo(fifo)
-    monkeypatch.setattr(preflight_checks, "AUDIO_ACCESS_TIMEOUT_S", 0.5)
 
     state_path = tmp_path / "state.db"
     _insert_track(state_path, FIFO_SID, str(fifo), available=1)
@@ -274,12 +372,16 @@ def test_blocked_audio_open_returns_503_audio_access_blocked(
 
     monkeypatch.setattr(rb_config, "STATE_DB", state_path)
     monkeypatch.setattr(rb_config, "MASTER_PLAIN_DB", tmp_path / "absent-master.db")
+    # Short deadline for the blocked FIFO only. Do not monkeypatch
+    # preflight_checks.AUDIO_ACCESS_TIMEOUT_S: the /audio route reads
+    # app.state.audio_access_timeout_s from create_app (W45).
     app = create_app(
         backend=InMemoryBackend(),
         bind_host="127.0.0.1",
         hostname="test-host",
         lock_status_fn=lambda: None,
         syncthing_status_fn=lambda: None,
+        audio_access_timeout_s=BLOCKED_PROBE_TIMEOUT_S,
     )
     with TestClient(app, raise_server_exceptions=False, base_url="http://127.0.0.1") as client:
         response = _get_with_deadline(
@@ -289,12 +391,19 @@ def test_blocked_audio_open_returns_503_audio_access_blocked(
         )
         assert response.status_code == 503, response.text[:300]
         assert response.headers.get("content-type", "").startswith("application/json")
-        assert response.json()["detail"]["code"] == "AUDIO_ACCESS_BLOCKED"
+        detail = response.json()["detail"]
+        assert detail["code"] == "AUDIO_ACCESS_BLOCKED"
+        assert "did not return within" in detail["message"]
+        assert str(fifo) in detail["message"]
 
         head = client.head(f"/api/v1/tracks/{FIFO_SID}/audio")
         assert head.status_code == 503
         assert head.content == b""
 
+        # Follow-up asserts "no leaked worker starves the next probe", not
+        # "Python child start meets the product 3 s SLA on a loaded runner".
+        # Load-proof stays here only (shared client keeps the product default).
+        app.state.audio_access_timeout_s = LOAD_PROOF_AUDIO_PROBE_TIMEOUT_S
         follow_up = _get_with_deadline(
             client,
             f"/api/v1/tracks/{PLAYABLE_SID}/audio",

@@ -29,7 +29,7 @@ request rather than cached, so an operator flips it by restarting nothing.
 ENFORCE also refuses to ACTIVATE while :func:`enforce_blockers` names any
 machine: switching it on over an unowned or uncredentialed machine would lock
 that machine out, and a hub that silently stayed in observe instead would be
-the false sense of authentication ``(private path)`` is about.
+the false sense of authentication ``private-path-redacted`` is about.
 """
 
 from __future__ import annotations

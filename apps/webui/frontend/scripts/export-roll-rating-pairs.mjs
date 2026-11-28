@@ -2,7 +2,7 @@
 /**
  * Export blind A/B pairs for the ROLL beat FX level law and the short-roll seam edge (#9845).
  *
- * Spec: (private path) sections 4 and 6 (taste feature,
+ * Spec: private-path-redacted sections 4 and 6 (taste feature,
  * calibrated in #9846 on the shared #9776 blind A/B page).
  *
  * Calibration clips render ONLY through a real-path renderer: the #9774 fx render harness driving

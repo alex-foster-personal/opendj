@@ -176,7 +176,7 @@ def test_absent_or_null_optional_fields_still_list(tmp_path: Path) -> None:
     assert rows[0].open_url == "https://open.spotify.com/playlist/pl0001"
 
 
-@pytest.mark.requirement("SPOT-6555")
+@pytest.mark.requirement("SPOT-15067")
 def test_an_account_past_ten_thousand_playlists_is_listed_whole(tmp_path: Path) -> None:
     """[if] the account has 10,050 playlists [then] all come back over 201 pages, [else stop].
 
@@ -212,6 +212,7 @@ def test_a_chain_past_the_reported_total_fails_loudly(tmp_path: Path) -> None:
         ({"next": 7}, "next is 7"),
         ({"total": DROP}, "total is None"),
         ({"total": "3"}, "total is '3'"),
+        ({"total": True}, "total is True"),
         ({"total": -1}, "total is -1"),
         ({"offset": DROP}, "offset is None, not 0"),
         ({"offset": "0"}, "offset is '0', not 0"),
@@ -402,6 +403,7 @@ def test_client_id_env_wins_then_saved_file(tmp_path: Path) -> None:
     assert account.resolve_client_id({"SPOTIFY_CLIENT_ID": " FEDCBA9876543210FEDCBA9876543210 "}, saved) == "fedcba9876543210fedcba9876543210"
 
 
+@pytest.mark.requirement("SPOT-15067")
 @pytest.mark.parametrize("value", ["x", "envid", "0123456789abcdef0123456789abcde", "spotify:client"])
 def test_an_env_client_id_that_is_not_one_is_refused_before_sign_in(tmp_path: Path, value: str) -> None:
     """[if] SPOTIFY_CLIENT_ID is set to something that is not a Client ID [then] Connect and listing refuse it, [else stop].
@@ -442,6 +444,7 @@ def test_a_damaged_client_id_file_is_reported_not_treated_as_absent(tmp_path: Pa
     assert account.resolve_client_id({"SPOTIFY_CLIENT_ID": " FEDCBA9876543210FEDCBA9876543210 "}, saved) == "fedcba9876543210fedcba9876543210"
 
 
+@pytest.mark.requirement("SPOT-15067")
 @pytest.mark.parametrize("fails", ["fsync", "replace"])
 def test_a_failed_client_id_save_keeps_the_old_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: str
@@ -565,10 +568,9 @@ def test_connect_flow_ignores_a_callback_with_another_state(tmp_path: Path) -> N
     assert [form["code"] for form in endpoint.forms] == [["good"]]
 
 
+@pytest.mark.requirement("SPOT-15067")
 def test_a_callback_with_no_code_fails_without_an_exchange(tmp_path: Path) -> None:
-    """A callback with this flow's state but neither code nor error ends the sign-in as failed.
-
-    Exchanging an empty code would send spotipy off to prompt for one on stdin."""
+    """[if] the callback has no code [then] Connect fails without stdin prompt or connected phase, [else stop]."""
     bound: dict[str, int] = {}
     flow = account.ConnectFlow(
         token_path=tmp_path / "t.json",
@@ -724,7 +726,9 @@ def test_a_stalled_token_endpoint_fails_instead_of_hanging(tmp_path: Path) -> No
     assert endpoint.forms[0]["grant_type"] == ["refresh_token"]
 
 
+@pytest.mark.requirement("SPOT-15067")
 def test_connect_flow_saves_token_and_client_id(tmp_path: Path) -> None:
+    """[if] Connect exchanges a code [then] connected follows a saved token and client id, [else stop]."""
     endpoint = TokenEndpoint(200, TokenEndpoint.OK)
     bound: dict[str, int] = {}
     flow = account.ConnectFlow(
@@ -780,6 +784,7 @@ def test_connect_flow_fails_when_the_client_id_cannot_be_saved(tmp_path: Path) -
     assert b"connected to Spotify" not in body and body == account.CALLBACK_RECEIVED_TEXT.encode()
 
 
+@pytest.mark.requirement("SPOT-15067")
 def test_connect_flow_fails_when_the_token_cannot_be_saved(tmp_path: Path) -> None:
     """[if] the token cache cannot be written after the exchange [then] the flow fails, [else stop].
 
@@ -906,6 +911,7 @@ def test_a_refresh_that_cannot_be_saved_fails(tmp_path: Path, monkeypatch: pytes
     assert len(endpoint.forms) == 1  # the refresh itself succeeded
 
 
+@pytest.mark.requirement("SPOT-15067")
 def test_concurrent_connect_starts_leave_one_listener(tmp_path: Path) -> None:
     """[if] two Connects start at once [then] the later one replaces the earlier, leaving one listener, [else stop].
 

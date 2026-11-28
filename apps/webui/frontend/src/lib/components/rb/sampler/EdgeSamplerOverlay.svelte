@@ -6,6 +6,7 @@
 	 * in it draws the ghost under the pointer (mock `.ghost`). Its pointer samples mark the edge the
 	 * pointer is heading for (`intent`), so the residency feed warms that page first (#10782).
 	 */
+	import { noteLaunchMilestone } from '$lib/launch/launch-state.svelte';
 	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from '$lib/motion/reduced-motion';
 	import { OVERLAY_Z } from '$lib/overlays/stack';
@@ -17,8 +18,10 @@
 		type PointerPoint
 	} from '$lib/player/sampler/sampler-residency';
 	import { NO_ENGINE } from '$lib/player/sampler/sampler-engine-seam';
+	import { revealOpen } from '$lib/player/sampler/sampler-reveal';
 	import {
 		edgeItems,
+		installSamplerRevealKey,
 		registerSamplerEngine,
 		sampler,
 		slotPhase,
@@ -32,6 +35,8 @@
 	const BOTTOM_PX = 20;
 
 	const enabled = $derived(uiPrefs.sampler_enabled);
+	/** #14912: hover mode, or hold_option with Left Option down. */
+	const pointerMayWake = $derived(revealOpen(uiPrefs.sampler_reveal, sampler.revealHeld));
 	const shellOk = $derived(typeof window !== 'undefined' && nativeShellKind() === 'electron');
 
 	let innerH = $state(typeof window === 'undefined' ? 800 : window.innerHeight);
@@ -51,7 +56,7 @@
 		const dt = reduceMotion ? 1e6 : Math.min(64, t - (lastT || t));
 		lastT = t;
 		let busy = false;
-		for (const w of waves()) busy = w.step(t, dt, ptr) || busy;
+		for (const w of waves()) busy = w.step(t, dt, ptr, pointerMayWake) || busy;
 		if (busy) raf = requestAnimationFrame(frame);
 		else lastT = 0;
 	}
@@ -106,6 +111,8 @@
 
 	$effect(() => {
 		void enabled;
+		// The reveal key going down wakes an edge under a still pointer; going up lets it close.
+		void pointerMayWake;
 		// A flip or a pin restarts the frame loop so the tabs pop or stay out.
 		void sampler.edges.L.flipAt;
 		void sampler.edges.R.flipAt;
@@ -119,9 +126,15 @@
 		ensureLoop();
 	});
 
+	// LAUNCH-MON16: the small boot glass counts the sampler in once its slot listing has landed.
+	$effect(() => {
+		if (sampler.loaded) noteLaunchMilestone('sampler');
+	});
+
 	onMount(() => {
 		if (shellOk) registerSamplerEngine(samplerEngine);
 		const stopSampler = shellOk ? startSampler() : null;
+		const stopRevealKey = shellOk ? installSamplerRevealKey() : null;
 		const onResize = (): void => {
 			innerH = window.innerHeight;
 		};
@@ -143,6 +156,7 @@
 			document.removeEventListener('pointerout', docLeave);
 			if (raf !== 0) cancelAnimationFrame(raf);
 			stopSampler?.();
+			stopRevealKey?.();
 			if (shellOk) {
 				stopSamplerVoices();
 				registerSamplerEngine(NO_ENGINE);

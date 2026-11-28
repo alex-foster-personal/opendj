@@ -1,13 +1,17 @@
 """The app's planner (AGENT-48, AGENT-52): the chooser's pick for the decks as they stand now, without rendering live.
 
 The chooser needs M and M needs rendered audio, which takes seconds. So rendering happens ahead of time:
-:func:`prepare_live` runs when a track is loaded on the idle deck and fills a :class:`PlanCache` keyed by the pair, decks
-and intent. :func:`plan_live`, on the press, reads the cache: it picks with ``choose_for_set`` over what is scored,
-validates the pick on the live mirror and compiles the page order. With nothing scored for that point it plans from the
-profiles alone (the intent's first valid style, M unmeasured) and says so, rather than make the operator wait.
+:func:`prepare_live` runs when a track is loaded on the idle deck and fills a :class:`PlanCache` keyed by the pair, decks,
+intent, and the two heard profile values that produced the scores. :func:`plan_live`, on the press, reads the cache: it
+picks with ``choose_for_set`` over what is scored, validates the pick on the live mirror and compiles the page order.
+Profile changes invalidate the prepared entry; persisted profile changes, including LUFS re-analysis, deliberately do so
+because they change the score inputs, while a live mixer trim remains a press-time input and is rematched instead. The
+incoming window is also checked against the current style-specific proposal policy. With nothing scored for that point it
+plans from the profiles alone (the intent's first valid style, M unmeasured) and says so, rather than make the operator wait.
 
 No pick is an answer, not an error: ``LiveAnswer.order`` is None and ``reason`` says why, so the page can run its
-fallback and say which path ran. A malformed request or mirror raises.
+fallback and say which path ran. A named deck without a track raises ``DeckNotPlannable``. A malformed mirror,
+a loaded deck without a playhead, or a profile/plan parsing failure raises an unrelated planner error.
 
 Requirements:
   ✔︎ a press never renders: a pick comes from the cache, or from the profiles with M reported unmeasured
@@ -51,7 +55,7 @@ from apps.transition_score.tryer import PairNotTryable, TrackSource, TryError, r
 
 _log = logging.getLogger(__name__)
 
-#: Candidates rendered per live request. The bench renders 24; see the measured cost in (private path).
+#: Candidates rendered per live request. The bench renders 24; see the measured cost in private-path-redacted.
 LIVE_TRY_N = 12
 #: Per style, so the render budget reaches the styles the intent ranks: the proposal score alone fills it with one style.
 LIVE_PER_STYLE = 2
@@ -71,7 +75,7 @@ CACHE_PAIRS = 8
 
 
 class DeckNotPlannable(ValueError):
-    """A named deck holds no track or reports no playhead: the request's fault, unlike a corrupt mirror."""
+    """A named deck holds no track; other planner failures must not be reported as an empty deck."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +88,9 @@ class LiveRequest:
     from_ms: float | None = None
     #: AGENT-50: the incoming deck may be playing; the page stops and re-cues it, so plan it as idle.
     take_incoming: bool = False
+    #: AUTOPLAY-16291: a person's wished style and length; plans that meet it are the only ones chosen from when any exist.
+    want_style: str | None = None
+    want_bars: int | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +136,9 @@ class PrepareKey:
     #: AUTOPLAY-8870c: the follower deck's pitch range sets the Beat Sync fold, so plans prepared at one range are another
     #: pair's plans after a range change. 0.0 when the deck reports none (the planner's 6% default).
     in_pitch_range: float = 0.0
+    #: AUTOPLAY-16291: candidates prepared for one wish are another request's candidates under another wish.
+    want_style: str | None = None
+    want_bars: int | None = None
 
 
 @dataclass
@@ -139,12 +149,21 @@ class Prepared:
     candidates: list[Candidate] = field(default_factory=list)
     reason: str = ""
     render_ms: float = 0.0
-    #: The incoming track's transition-in cue when this was scored: a moved cue changes every in-window.
-    transition_in_bar: int | None = None
+    #: The heard profiles that produced the scores. Both are compared by value, not by a process-local generation.
+    profiles: tuple[TrackProfile, TrackProfile] | None = None
+    #: The worker currently allowed to publish or finish this entry, if any.
+    owner: object | None = None
+    #: The token that claimed this cache generation. It remains after completion so stale workers cannot regain authority.
+    generation: object | None = None
 
 
 class PlanCache:
-    """Prepared pairs, newest last. One prepare at a time per key; renders run outside the lock."""
+    """Prepared pairs, newest last, with profile generations and worker ownership.
+
+    A route may create an unowned warming entry before a worker reads the mirror. A worker
+    reserves and then binds the heard profile values under this cache's lock. Replaced or
+    evicted workers retain no authority to publish or finish a newer entry.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -162,24 +181,114 @@ class PlanCache:
                 return False
             self._entries[key] = Prepared()
             self._entries.move_to_end(key)
-            while len(self._entries) > CACHE_PAIRS:
-                self._entries.popitem(last=False)
+            self._evict()
             return True
 
-    def note_cue(self, key: PrepareKey, transition_in_bar: int | None) -> None:
-        with self._lock:
-            self._entries[key].transition_in_bar = transition_in_bar
+    def _evict(self) -> None:
+        while len(self._entries) > CACHE_PAIRS:
+            self._entries.popitem(last=False)
 
-    def publish(self, key: PrepareKey, candidates: Sequence[Candidate], render_ms: float) -> None:
+    def _new_owner(self) -> object:
+        return object()
+
+    def reserve(self, key: PrepareKey) -> object | None:
+        """Reserve pending work, unless a ready or owned warming entry already exists."""
         with self._lock:
-            entry = self._entries[key]
+            entry = self._entries.get(key)
+            if entry is not None and entry.state not in ("failed", "warming"):
+                return None
+            if entry is not None and entry.owner is not None:
+                return None
+            token = self._new_owner()
+            if entry is None or entry.state == "failed":
+                self._entries[key] = Prepared(owner=token, generation=token)
+            else:
+                entry.owner = token
+                entry.generation = token
+            self._entries.move_to_end(key)
+            self._evict()
+            return token
+
+    def claim(
+        self,
+        key: PrepareKey,
+        profiles: tuple[TrackProfile, TrackProfile],
+        reservation: object | None = None,
+    ) -> object | None:
+        """Bind ``profiles`` and claim a generation, replacing stale work when its profile is known."""
+        with self._lock:
+            entry = self._entries.get(key)
+            # A worker that has not bound its profile cannot be superseded safely: another
+            # caller may only be a duplicate. Once it has bound a different profile, the
+            # cache generation is known and this claim may replace it atomically.
+            if (
+                entry is not None
+                and entry.owner is not None
+                and entry.owner is not reservation
+                and (entry.profiles is None or entry.profiles == profiles)
+            ):
+                return None
+            if entry is not None and entry.owner is None and entry.profiles == profiles and entry.state == "ready":
+                return None
+            if entry is not None and entry.owner is reservation and entry.profiles == profiles:
+                return reservation
+            if entry is not None and entry.owner is None and entry.profiles == profiles:
+                token = self._new_owner()
+                entry.state = "warming"
+                entry.reason = ""
+                entry.owner = token
+                entry.generation = token
+                return token
+            token = reservation if reservation is not None else self._new_owner()
+            self._entries[key] = Prepared(state="warming", profiles=profiles, owner=token, generation=token)
+            self._entries.move_to_end(key)
+            self._evict()
+            return token
+
+    def current(self, key: PrepareKey, profiles: tuple[TrackProfile, TrackProfile]) -> Prepared | None:
+        """Return a stable matching snapshot, evicting a known stale generation."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry.profiles is None:
+                return None
+            if entry.profiles != profiles:
+                del self._entries[key]
+                return None
+            self._entries.move_to_end(key)
+            return replace(entry, candidates=list(entry.candidates))
+
+    def publish(
+        self, key: PrepareKey, candidates: Sequence[Candidate], render_ms: float, token: object | None = None
+    ) -> None:
+        with self._lock:
+            entry = self._entries.get(key)
+            if (
+                entry is None
+                or (token is None and (entry.owner is not None or entry.generation is not None))
+                or (token is not None and (entry.owner is not token or entry.generation is not token))
+            ):
+                return
             entry.candidates = [*entry.candidates, *candidates]
             entry.render_ms += render_ms
 
-    def finish(self, key: PrepareKey, state: str, reason: str = "") -> None:
+    def finish(self, key: PrepareKey, state: str, reason: str = "", token: object | None = None) -> None:
         with self._lock:
-            entry = self._entries[key]
+            entry = self._entries.get(key)
+            if (
+                entry is None
+                or (token is None and (entry.owner is not None or entry.generation is not None))
+                or (token is not None and (entry.owner is not token or entry.generation is not token))
+            ):
+                return
             entry.state, entry.reason = state, reason
+            entry.owner = None
+
+    def owned(self, key: PrepareKey, token: object) -> Prepared | None:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry.owner is not token or entry.generation is not token:
+                return None
+            return replace(entry, candidates=list(entry.candidates))
 
 
 def _deck(autodj: AutoDjService, mirror: Mapping[str, Any], deck: int) -> Mapping[str, Any]:
@@ -200,7 +309,7 @@ def _as_planned(mirror: Mapping[str, Any], request: LiveRequest) -> Mapping[str,
 def _bar_now(autodj: AutoDjService, profile: TrackProfile, mirror: Mapping[str, Any], deck: int) -> float:
     bar = autodj.live_bar(profile, _deck(autodj, mirror, deck))
     if bar is None:
-        raise DeckNotPlannable(f"deck {deck} reports no playhead")
+        raise ValueError(f"deck {deck} reports no playhead")
     return bar
 
 
@@ -273,6 +382,8 @@ def _key(autodj: AutoDjService, request: LiveRequest, mirror: Mapping[str, Any])
         _deck_pitch(autodj, mirror, request.out_deck),
         _deck_key_shift(autodj, mirror, request.in_deck),
         _deck_pitch_range(autodj, mirror, request.in_deck),
+        request.want_style,
+        request.want_bars,
     )
 
 
@@ -322,8 +433,21 @@ class _Proposer:
             live=self.live,
             top=None,
             around_bar=around,
-        )["proposals"]
-        return [self.autodj.parse_plan(row["plan"]) for row in rows]
+            want_style=self.request.want_style,
+            want_bars=self.request.want_bars,
+        )
+        return [self.autodj.parse_plan(row["plan"]) for row in _wished_rows(rows)]
+
+
+def _wished_rows(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """AUTOPLAY-16291: only the proposals that meet a met wish; every proposal when there is no wish or it is unmet."""
+    rows = list(document["proposals"])
+    wish = document.get("wish")
+    if not isinstance(wish, Mapping) or wish.get("met") is not True:
+        return rows
+    return [
+        row for row in rows if wish.get("style") in (None, row["style"]) and wish.get("bars") in (None, row["bars"])
+    ]
 
 
 def _by_window(plans: list[TransitionPlan]) -> list[list[TransitionPlan]]:
@@ -360,17 +484,22 @@ def prepare_live(
     binary: Path | None = None,
 ) -> None:
     """Render and score candidates for ``request``'s pair into ``cache``, one window at a time. Runs off the request."""
+    reservation = cache.reserve(key)
+    owner = reservation
     try:
         read = _playing_out(_as_planned(mirror(), request), request.out_deck)
         if _key(autodj, request, read) != key:
-            cache.finish(key, "failed", "a deck changed track before the prepare started")
+            if owner is not None:
+                cache.finish(key, "failed", "a deck changed track before the prepare started", owner)
             return
         out_profile, in_profile = _heard_pair(autodj, source, key, read)
+        owner = cache.claim(key, (out_profile, in_profile), reservation)
+        if owner is None:
+            return
         bar_now = _bar_now(autodj, out_profile, read, request.out_deck)
         live = autodj.with_in_track(read, request.in_deck, key.in_id, in_profile.bpm)
         min_out_bar = bar_now + ANCHOR_LEAD_BARS + PLANNING_LEAD_BARS
         proposer = _Proposer(autodj, out_profile, in_profile, request, key.intent, min_out_bar, live)
-        cache.note_cue(key, in_profile.transition_in_bar)
 
         def score(group: list[TransitionPlan]) -> tuple[list[Candidate], float]:
             renderable, _refused = renderable_plans(group, out_profile, in_profile, LIVE_CONTEXT_BARS, autodj=autodj)
@@ -390,7 +519,7 @@ def prepare_live(
         def score_all(groups: list[list[TransitionPlan]]) -> None:
             with ThreadPoolExecutor(max_workers=PREPARE_WINDOWS_AT_ONCE) as pool:
                 for finished in as_completed([pool.submit(score, group) for group in groups]):
-                    cache.publish(key, *finished.result())
+                    cache.publish(key, *finished.result(), token=owner)
 
         # The planner's own windows first: they answer the > button, so a press is warm before the rest is proposed. A
         # request that names a point (AUTOPLAN-04, AutoPlay has already decided) wants that window scored first instead.
@@ -401,17 +530,17 @@ def prepare_live(
         score_all(_later_windows(proposer, done, PREPARE_N - sum(len(group) for group in best)))
     except (PairNotTryable, TryError) as error:
         _log.warning("live prepare: %s -> %s: %s", key.out_id, key.in_id, error)
-        cache.finish(key, "failed", str(error))
+        cache.finish(key, "failed", str(error), owner)
         return
     except BaseException as error:
-        cache.finish(key, "failed", str(error))
+        cache.finish(key, "failed", str(error), owner)
         raise
-    entry = cache.get(key)
+    entry = cache.owned(key, owner) if owner is not None else None
     if entry is None or not entry.candidates:
         # Ready means a press can use it: a track past its last window has nothing to offer, and says so.
-        cache.finish(key, "failed", f"no valid transition left after bar {min_out_bar:.0f}")
+        cache.finish(key, "failed", f"no valid transition left after bar {min_out_bar:.0f}", owner)
         return
-    cache.finish(key, "ready")
+    cache.finish(key, "ready", token=owner)
 
 
 def _pick(
@@ -525,6 +654,7 @@ def plan_live(
     around = None if request.from_ms is None else out_profile.bar_at(request.from_ms / 1000.0)
     min_out_bar = bar_now + ANCHOR_LEAD_BARS + PLANNING_LEAD_BARS
     base = LiveAnswer(None, "", intent, out_bar_now=round(bar_now, 2))
+    cache_entry = cache.current(key, (out_profile, in_profile))
     too_close = None if around is None else _inside_lead(out_profile, around, min_out_bar)
     if too_close is not None:
         return replace(base, reason=too_close)
@@ -543,9 +673,10 @@ def plan_live(
 
     # A scored window further off than the phrase the user pointed at is not this transition: that phrase plans fresh.
     wanted = None if around is None else _nearest_phrase(out_profile, around)
-    scored, by_id, plans = _scored_in_reach(autodj, cache.get(key), in_profile, min_out_bar, wanted)
+    scored, by_id, plans = _scored_in_reach(autodj, cache_entry, min_out_bar, wanted)
     pool = [ChooserCandidate(c.id, c.style, float(c.score or 0.0), bool(c.vetoes)) for c in by_id.values()]
-    pick, dropped = _pick(autodj, pool, plans, request, validate)
+    cached_validate = _cached_plan_validator(autodj, in_profile, validate, intent)
+    pick, dropped = _pick(autodj, pool, plans, request, cached_validate)
     if pick is not None:
         chosen = by_id[pick.cid]
         plan = _live_trim(autodj, plans[pick.cid], out_profile, in_profile, read, request.out_deck, request.in_deck)
@@ -588,12 +719,11 @@ def _plan_validator(
 def _scored_in_reach(
     autodj: AutoDjService,
     entry: Prepared | None,
-    in_profile: TrackProfile,
     min_out_bar: float,
     wanted: int | None,
 ) -> tuple[list[Candidate], dict[str, Candidate], dict[str, TransitionPlan]]:
     """The prepared scored candidates, those still ahead of the playhead by id, and their parsed plans."""
-    scored = _still_scored(entry, in_profile)
+    scored = [] if entry is None else [c for c in entry.candidates if c.score is not None]
     parsed = {c.id: autodj.parse_plan(c.plan) for c in scored}
     plans = {
         cid: plan
@@ -603,11 +733,22 @@ def _scored_in_reach(
     return scored, {c.id: c for c in scored if c.id in plans}, plans
 
 
-def _still_scored(entry: Prepared | None, in_profile: TrackProfile) -> list[Candidate]:
-    """The prepared candidates that carry a score, unless the incoming cue moved since they were scored."""
-    if entry is None or entry.transition_in_bar != in_profile.transition_in_bar:
-        return []
-    return [c for c in entry.candidates if c.score is not None]
+def _cached_plan_validator(
+    autodj: AutoDjService,
+    in_profile: TrackProfile,
+    validate: Callable[[TransitionPlan], str | None],
+    intent: str,
+) -> Callable[[TransitionPlan], str | None]:
+    def validate_cached(plan: TransitionPlan) -> str | None:
+        why = validate(plan)
+        if why is not None:
+            return why
+        offered = autodj.in_window_starts(intent, in_profile, plan.style)
+        if plan.in_.start_bar not in offered:
+            return f"incoming window bar {plan.in_.start_bar} is not offered for {plan.style}"
+        return None
+
+    return validate_cached
 
 
 def _plan_unscored(
@@ -633,8 +774,10 @@ def _plan_unscored(
         live=autodj.with_in_track(read, request.in_deck, in_profile.stable_id, in_profile.bpm),
         top=None,
         around_bar=around,
+        want_style=request.want_style,
+        want_bars=request.want_bars,
     )
-    plans = _nearest([autodj.parse_plan(row["plan"]) for row in proposed["proposals"]], around)
+    plans = _nearest([autodj.parse_plan(row["plan"]) for row in _wished_rows(proposed)], around)
     considered = int(proposed["considered"])
     ms = round((time.perf_counter() - started) * 1000.0, 1)
     if not plans:

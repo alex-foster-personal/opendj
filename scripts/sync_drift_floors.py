@@ -6,7 +6,7 @@ WRONG; this module answers WAS THERE ANYTHING TO BE WRONG ABOUT. That second
 question is the one a green run cannot answer for itself: zero violations is
 what a clean tree returns, and it is equally what an unbuilt subject, an
 unwired check and a scan pointed at the wrong database return
-((private path)).
+(private-path-redacted).
 
 Every floor here derives from a DECLARATION rather than a remembered number,
 and each names the SET it expected rather than a count. A count with slack

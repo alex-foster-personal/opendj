@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Modal GPU beat farm: the remote half of the v2 analysis compute plane.
 
-WHY THIS EXISTS. `(private path)` section 7 puts "multi-candidate
+WHY THIS EXISTS. `private-path-redacted` section 7 puts "multi-candidate
 sweeps over 10k tracks" and "any training or fine-tune" on the ALWAYS REMOTE
 line, split as "nucbox/agentbox for CPU, Modal for GPU". The CPU half is
-proven: round 2 of `(private path)` ran 998 GTZAN clips on nucbox
+proven: round 2 of `private-path-redacted` ran 998 GTZAN clips on nucbox
 at about 7.5 s per 30 s clip across 32 cores. The GPU half was a plan.
 **nucbox has no NVIDIA GPU at all** (`nvidia-smi` finds no device, checked Thu
 10 Sep 2026), so Modal is not the faster option for GPU work here, it is the
@@ -115,7 +115,7 @@ import modal
 
 CHECKPOINT = "final0"
 # The digest measured on nucbox for the run that produced
-# (private path). Baking the weights is only worth
+# private-path-redacted. Baking the weights is only worth
 # anything if the baked ones are THESE ones.
 EXPECTED_CHECKPOINT_SHA256 = "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331"
 TORCH_CACHE_DIR = "/root/.cache/torch"

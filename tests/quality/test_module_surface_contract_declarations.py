@@ -68,6 +68,16 @@ FIXTURES = sup.FIXTURES
 LOOSE_BOUNDARIES = sup.LOOSE_BOUNDARIES
 
 
+@pytest.mark.requirement("TRYER-16712")
+def test_transition_score_contract_stays_closed_frozen_and_enforced() -> None:
+    """[if] transition_score declares an open contract [then] the checker refuses it, [else stop]."""
+    problems = declaration_problems("transition_score")
+    assert problems == [], "\n".join(problems)
+    assert "transition_score" in sup._enforced()
+    assert "transition_score" not in sup.OWED_CONTRACT
+    assert not any("apps.transition_score." in entry for entry in sup.LOOSE_BOUNDARIES)
+
+
 def test_a_closed_frozen_contract_declares_nothing_wrong() -> None:
     # Overshoot control for every rule below: models, frozen dataclasses with clean methods,
     # enums, exceptions, a private self-referencing type, Protocols over paths, containers,

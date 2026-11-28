@@ -1,7 +1,7 @@
 /**
  * PERF-STEMDEC-04: stem parts decode two at a time while a deck is audible.
  *
- * Measured Thu 1 Oct 2026 ((private path)): with
+ * Measured Thu 1 Oct 2026 (private-path-redacted): with
  * a deck playing, the four-wide decode burst made the audio callback late at
  * about 0.90 per second against a 0.10 per second background. Per bundle
  * that is 0.47 late callbacks four wide against 0.13 two wide and 0.14 one

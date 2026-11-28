@@ -1,16 +1,16 @@
 """ANLZ JSON file cache: schema-versioned, mtime-keyed, atomic tempfile writes.
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C7 (lines 1341-1414 on
-``af--t4-design``), per ``(private path)`` target #13
+``af--t4-design``), per ``private-path-redacted`` target #13
 (``store/caches/anlz_cache.py``, budget 100 lines). ``rb_vendor.py``
 re-exports these five names, so the pinning test suite
-(``(private path)`` interrupted-write /
+(``tests/webui/test_rb_vendor_units.py`` interrupted-write /
 concurrent-writer / concurrent-reader cases,
-``(private path)``) sees no behavior change.
+``tests/webui/test_rb_vendor_cache.py``) sees no behavior change.
 
 ``ANLZ_CACHE_DIR`` and ``ANLZ_CACHE_SCHEMA`` are read off the ``config``
 module at call time, never imported by value: they are rebindable overrides
-that ``(private path)`` and ``test_rb_vendor_units.py``
+that ``private-path-redacted`` and ``test_rb_vendor_units.py``
 assign to. Wave 4 moved them (and ``not_found``) out of ``rb_vendor`` into
 ``apps/adapters/rekordbox/``, so those assignments now target ``config``;
 a by-value import here would freeze whichever value was current at import.

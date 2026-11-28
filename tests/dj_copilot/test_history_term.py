@@ -1,5 +1,6 @@
-"""History recency term for suggest-next (issue #10397).
+"""History recency term for suggest-next (issues #10397, #13090 closeout).
 
+Regression coverage for issue #13090; runtime in ``rank_stage1`` (not ``rank.py``).
 [if] flow history weight penalizes recent plays [then] rested ranks higher, [else stop].
 """
 

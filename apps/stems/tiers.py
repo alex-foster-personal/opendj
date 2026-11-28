@@ -161,13 +161,24 @@ TIERS: dict[str, Tier] = {
             "off the laptop."
         ),
         evidence=(
-            "Local execution uses scripts/stem_bundle_worker.py and its pinned "
-            "htdemucs worker in a separate PEP 723 environment. Private "
-            "hardware timing captures are unavailable in this public copy. "
-            "No per-minute estimate is published; estimate_seconds requires "
-            "an actual measured throughput record and refuses when absent. "
-            "The local worker and Modal optimal tier use different model "
-            "families; aligning them requires separate verification."
+            "MEASURED, AND IT IS THE NUMBER THAT JUSTIFIES THE WHOLE LADDER. "
+            "Three tracks on this Mac (2.5 / 5.5 / 10.0 audio-minutes) took "
+            "768.7s, 720.7s and 844.0s -- call it 12 to 14 MINUTES per track "
+            "against Modal optimal's 6.5 SECONDS, roughly two orders of "
+            "magnitude. "
+            "NO PER-MINUTE ESTIMATE IS PUBLISHED, on purpose: the straight-line "
+            "fit is r^2 0.478, well under the 0.90 bar, because cost here is "
+            "dominated by fixed overhead (uv env resolution, torch import, "
+            "model load) rather than by track length -- the 5.5-minute track "
+            "was FASTER than the 2.5-minute one. The magnitude is unambiguous; "
+            "the slope is not, so estimate_seconds raises for LOCAL rather "
+            "than quoting a fit that does not describe the data. "
+            "Runs scripts/stem_bundle_worker.py, the pre-existing local path "
+            "(PEP 723, torch stays out of the repo venv). Model is htdemucs, "
+            "not hdemucs_mmi, because that is what the local worker pins -- so "
+            "'the same work moved off the laptop' is NOT strictly true: the "
+            "family differs, and htdemucs wins bass while losing vocals. "
+            "Aligning them is a separate change with its own verification."
         ),
         evidence_strength="PARTIAL",
     ),
@@ -232,12 +243,14 @@ TIERS: dict[str, Tier] = {
             "asks otherwise."
         ),
         evidence=(
-            "Public-dataset scoring is recorded in "
-            "scripts/bench/MODEL-SHOOTOUT.md: 6 "
+            "TWO INDEPENDENT LINES AGREE, which is the reason to trust it. "
+            "(1) the maintainer's blind listening test on AM Contra 'Heart Peripheral' "
+            "against true MUSDB stems: hdemucs_mmi 9/10 versus htdemucs at "
+            "overlap 0.1 scoring 7/10. (2) scripts/bench/MODEL-SHOOTOUT.md, 6 "
             "MUSDB18-HQ test tracks scored against true vocal stems: "
             "hdemucs_mmi has the best median SI-SDR of any test-set-clean "
             "model at 9.87 dB versus htdemucs at 9.52. "
-            "Private listening ratings are unavailable. On outright wins, "
+            "LIMITS: the listening test is N=1 track. On outright wins, "
             "hdemucs_mmi took 2 of 6 and htdemucs_ft 4 of 6 AMONG CLEAN "
             "MODELS -- recomputed from model_shootout.json. Beware the '0 of "
             "6' figure in MODEL-SHOOTOUT.md line 16: that is the ALL-MODELS "
@@ -274,11 +287,12 @@ TIERS: dict[str, Tier] = {
             "+0.029 dB and THE SIGN FLIPS, against this project's own 0.2 dB "
             "audibility bar. Overlap 0.5 was also the one config L used that "
             "none of its cited quality evidence was measured at -- the "
-            "shootout and ladder_edge cfg-e both use overlap 0.25. "
+            "shootout, ladder_edge cfg-e and the maintainer's 10/10 arm are all 0.25. "
             "The rung now matches the studies it quotes, for ~33% less "
             "compute. "
-            "The public-dataset metrics are mixed: htdemucs_ft takes "
-            "4 of 6 clean tracks outright. Its median "
+            "MIXED, AND THE METRIC DOES NOT BACK THE EAR HERE. the maintainer scored "
+            "htdemucs_ft 10/10 in the blind listening test, the only arm to do "
+            "so, and it takes 4 of 6 clean tracks outright. BUT its median "
             "SI-SDR is 9.52 dB against hdemucs_mmi's 9.87, and the paired "
             "per-track difference (M minus L) is mean +0.104 dB, sd 0.373, "
             "n=6 -- nominally in M's favour and not distinguishable from zero, "
@@ -405,7 +419,7 @@ def estimate_usd(
     tier = get_tier(tier_key)
     card = gpu or tier.gpu
     if tier.where == "local":
-        # Local execution has no marginal Modal bill. Zero marginal GPU cost is the
+        # the maintainer's own laptop, already paid for. Zero MARGINAL cost is the honest
         # answer, and it is the number that makes the ladder legible: every rung
         # above this one is buying wall-clock, not quality.
         return 0.0

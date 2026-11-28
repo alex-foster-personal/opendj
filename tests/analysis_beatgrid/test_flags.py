@@ -74,7 +74,7 @@ def test_beats_without_a_downbeat_anchor_are_failed_not_published():
     """A grid with no bar-1 cannot carry a 1-to-4 phase, so it is not `ok`.
 
     Not hypothetical: the committed round-0 artifact has stable id
-    ff92cb1da9096b38d47050e448b3131e3922d7db with 22 beats and zero downbeats,
+    7d96c4532bb2cc15fd9283c28faedac0f53116a8 with 22 beats and zero downbeats,
     1 of 337 fixtures. Publishing that as healthy would hand quantize and Beat
     Sync a grid they cannot use.
     """

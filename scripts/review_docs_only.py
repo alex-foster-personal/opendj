@@ -9,7 +9,7 @@ plus the path list, so the exemption stays visible rather than a silent
 pass. Everything else `just review-triage` checks (the bot-thread
 three-state rule, debt checks, gate freshness) is UNCHANGED for a docs-only
 PR; only the reviewer-coverage requirement is waived. See
-(private path) and REQUIREMENTS.md's
+private-path-redacted and REQUIREMENTS.md's
 REVIEW-09.
 
 SINGLE SOURCE OF TRUTH: ci.yml's own `pull_request.paths` filter already

@@ -4,6 +4,7 @@
  */
 import type { components } from '$lib/api-types';
 import { refuseStickRead } from '$lib/rb/track-source';
+import { formatTryTrackLabel } from '$lib/tryer/tryer-lanes';
 import { api, unwrap } from './client';
 
 type TryJobOut = components['schemas']['TryJobOut'];
@@ -62,5 +63,5 @@ export async function trackLabel(stableId: string): Promise<string> {
 	const track = await unwrap(
 		api.GET('/api/v1/tracks/{stable_id}', { params: { path: { stable_id: stableId } } })
 	);
-	return `${track.artist ?? 'unknown artist'} - ${track.title ?? stableId}`;
+	return formatTryTrackLabel(track.artist, track.title);
 }

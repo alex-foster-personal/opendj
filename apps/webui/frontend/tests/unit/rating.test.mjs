@@ -61,7 +61,7 @@ test('key UI sources import normalizeRating from $lib/rating', () => {
 		'src/lib/components/rb/browser/browser-row-wire.ts',
 		'src/lib/rb/track-info.ts',
 		'src/lib/api.ts',
-		'src/routes/track/[stable_id]/+page.svelte'
+		'src/lib/components/track/TrackDetail.svelte'
 	];
 	for (const path of mustImport) {
 		const src = read(path);

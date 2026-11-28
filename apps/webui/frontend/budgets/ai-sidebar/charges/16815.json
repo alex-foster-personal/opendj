@@ -1,0 +1,9 @@
+{
+  "bytes": 3072,
+  "measured_main": 53562,
+  "measured_with_pr": 56099,
+  "sha": "67ca00fa14",
+  "date": "Mon 23 Nov 2026",
+  "reason": "PR #16815: the Skills button in the OJ panel header, the sheet host and the opener that picks pop-out or sheet.",
+  "payback": "none: a new lazy feature; first load unchanged"
+}

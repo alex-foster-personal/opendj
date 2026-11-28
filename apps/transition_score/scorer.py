@@ -113,6 +113,7 @@ BAND_CONTINUITY_KNEE_LU = LOUDNESS_KNEE_LU
 #: A band the outgoing solo does not carry above this is unknown, never matched on noise (BS.1770-4 absolute gate).
 BAND_REF_PRESENT_LUFS = -70.0
 BAND_FACTORS: tuple[str, ...] = tuple(f"band_continuity_{band}" for band in signals.ENGINE_BANDS)
+MID_HIGH_CONTINUITY = "band_continuity_mid_high"
 BAND_OUT_NATURAL_SUFFIX = (
     ": the outgoing-at-unity counterfactual is read from the outgoing track's source "
     "file; decks/deck<N>.wav is after its fader"
@@ -171,6 +172,7 @@ PRIOR_WEIGHTS: dict[str, float] = {
     "band_continuity_low": 0.1,  # #10187: the mix's low band against the outgoing at unity, to the handover
     "band_continuity_mid": 0.1,  # #10187: the mix's mid band against the outgoing at unity, to the handover
     "band_continuity_high": 0.1,  # #10187: the mix's high band against the outgoing at unity, to the handover
+    MID_HIGH_CONTINUITY: 0.0,  # #11557: mid+high summary factor is reported only until the fill ride lands in M
     "momentary_hole": 0.1,  # #10182 F6: a 0.3 to 0.8 s hole the 3 s window smears
 }
 
@@ -282,6 +284,8 @@ class RenderContext:
     in_natural: np.ndarray | None = None
     #: Bounded [0,1] segment semantic alignment; never lifts M when layer-0 vetoes fire (ENRICH-13622).
     semantic_alignment: float = 0.0
+    #: #12479: the outgoing profile's phrase starts on the render clock, from its sections; empty when it has none.
+    out_phrase_starts_s: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
         start, end = self.overlap_s
@@ -671,6 +675,7 @@ def _loudness(t: _Tally, mix: np.ndarray, ctx: RenderContext) -> None:
         t.unknown["loudness_continuity"] = reason
         for name in BAND_FACTORS:
             t.unknown[name] = reason
+        t.unknown[MID_HIGH_CONTINUITY] = reason
         return
     level_a, level_b = float(np.median(lufs[pre])), float(np.median(lufs[post]))
     line = level_a + (level_b - level_a) * (centers[during] - start) / (end - start)
@@ -713,6 +718,28 @@ def _handover_s(ctx: RenderContext) -> tuple[float | None, str]:
 def _band_unknown(t: _Tally, reason: str) -> None:
     for name in BAND_FACTORS:
         t.unknown[name] = reason
+    t.unknown[MID_HIGH_CONTINUITY] = reason
+
+
+def _mid_high_offset_lufs(
+    mix_bands: dict[str, np.ndarray],
+    natural_bands: dict[str, np.ndarray],
+    centers: np.ndarray,
+    pre: np.ndarray,
+    sr: int,
+) -> tuple[np.ndarray, np.ndarray, float] | None:
+    """Short-term LUFS for the mid+high path and its outgoing-at-unity reference, or None if mid is absent."""
+    mix_mh = signals.mid_high_waveform(mix_bands)
+    natural_mh = signals.mid_high_waveform(natural_bands)
+    _, mix_lufs = signals.loudness_series(mix_mh, sr, signals.SHORT_TERM_S)
+    _, natural_lufs = signals.loudness_series(natural_mh, sr, signals.SHORT_TERM_S)
+    if len(mix_lufs) != len(centers) or len(natural_lufs) != len(centers):
+        raise ValueError(f"mid+high loudness gives {len(mix_lufs)} readings, the mix clock {len(centers)}")
+    natural_level = float(np.median(natural_lufs[pre]))
+    if natural_level < BAND_REF_PRESENT_LUFS:
+        return None
+    reference = natural_lufs + (float(np.median(mix_lufs[pre])) - natural_level)
+    return mix_lufs, reference, natural_level
 
 
 def _band_continuity(t: _Tally, centers: np.ndarray, pre: np.ndarray, mix: np.ndarray, ctx: RenderContext) -> None:
@@ -759,6 +786,39 @@ def _band_continuity(t: _Tally, centers: np.ndarray, pre: np.ndarray, mix: np.nd
         deficit = max(0.0, float((reference[window] - lufs[window]).max()))
         t.metrics[f"band_deficit_lu_{band}"] = round(deficit, 2)
         t.factors[f"band_continuity_{band}"] = squash(deficit, BAND_CONTINUITY_KNEE_LU)
+    mh = _mid_high_offset_lufs(mix_bands, natural_bands, centers, pre, ctx.sample_rate)
+    if mh is None:
+        t.unknown[MID_HIGH_CONTINUITY] = (
+            f"the outgoing solo has no measurable mid+high band (under {BAND_REF_PRESENT_LUFS:.0f} LUFS)"
+        )
+    else:
+        mix_lufs, reference, solo_mh = mh
+        in_window = (centers >= start) & (centers <= end)
+        deficit = np.maximum(0.0, reference - mix_lufs)
+        win = deficit[in_window]
+        max_def = float(win.max()) if win.size else 0.0
+        t.metrics["band_mid_high_deficit_lu"] = round(max_def, 2)
+        t.factors[MID_HIGH_CONTINUITY] = squash(max_def, BAND_CONTINUITY_KNEE_LU)
+        bar_s = 4.0 * ctx.beat_s
+        deep = win > LOUDNESS_KNEE_LU
+        t.metrics["band_loss_bars"] = round(longest_run_s(deep, signals.LOUDNESS_HOP_S) / bar_s, 2)
+        depth = float(win[deep].max()) if deep.any() else max_def
+        t.metrics["band_loss_depth_lu"] = round(depth, 2)
+        idx_end = int(np.where(in_window)[0][-1])
+        tail = float(win[-1]) if win.size else 0.0
+        t.metrics["band_loss_residual_lu"] = round(max_def if max_def > LOUDNESS_KNEE_LU else tail, 2)
+        if ctx.bass_hit_s is None:
+            t.unknown["band_recovery"] = ctx.bass_hit_unknown_reason
+        else:
+            after = (centers >= ctx.bass_hit_s) & (centers <= ctx.bass_hit_s + 4.0 * ctx.beat_s)
+            if not after.any():
+                t.unknown["band_recovery"] = (
+                    f"no loudness reading in the bar after the bass hit at {ctx.bass_hit_s:.2f} s"
+                )
+            else:
+                gap = max(0.0, solo_mh - float(mix_lufs[after].max()))
+                t.metrics["band_recovery_gap_lu"] = round(gap, 2)
+                t.metrics["band_recovered"] = gap <= RECOVERY_TOLERANCE_LU
     t.metrics.update(band_window_s=(round(start, 3), round(end, 3)), band_handover=handover_label)
 
 
@@ -1144,6 +1204,20 @@ def _vocal_cut(t: _Tally, out_deck: np.ndarray, ctx: RenderContext) -> None:
     t.metrics["vocal_cut"] = active_s > 0.0
 
 
+def _early_cut(t: _Tally, out_deck: np.ndarray, ctx: RenderContext) -> None:
+    """#12479 (spec 10 section 3): beats from the outgoing fade-to-inaudible point to its nearest phrase boundary,
+    positive when the fade completes before it. Reported only; unknown without profile phrases or a fade."""
+    if not ctx.out_phrase_starts_s:
+        t.unknown["early_cut_beats"] = "the outgoing profile has no phrase boundaries"
+        return
+    crossing = vocal_cut_crossing_s(out_deck, ctx)
+    if crossing is None:
+        t.unknown["early_cut_beats"] = "the outgoing deck never falls below its inaudible threshold"
+        return
+    nearest = min(ctx.out_phrase_starts_s, key=lambda start: abs(start - crossing))
+    t.metrics["early_cut_beats"] = round((nearest - crossing) / ctx.beat_s, 2)
+
+
 def _step_time(deck: np.ndarray, sr: int, at_s: float, search_s: float) -> float | None:
     """Where the deck's level jumps nearest ``at_s``, or None when no jump of STEP_MIN_DB is there."""
     frame_s = 0.001
@@ -1330,6 +1404,7 @@ def score_render(mix: np.ndarray, out_deck: np.ndarray, in_deck: np.ndarray, ctx
     _tail_intrusion(t, out_deck, in_deck, ctx)
     _vocal_overlap(t, ctx)
     _vocal_cut(t, out_deck, ctx)
+    _early_cut(t, out_deck, ctx)
     _cut_to_downbeat(t, {"out": out_deck, "in": in_deck}, ctx)
     _seam_clicks(t, mix, ctx)
     measured = core_measured(t.factors)

@@ -1,4 +1,7 @@
-"""Hermetic tests for engine lock identity verification (issue #3042)."""
+"""Hermetic tests for engine lock identity verification (issue #3042).
+
+[if] lock-backed dispatch sees wrong role, boot_id, or foreign HTTP [then] refuse, [else stop].
+"""
 
 from __future__ import annotations
 
@@ -17,6 +20,8 @@ from apps.shared.engine_origin import (
     resolve_origin,
     verify_engine_identity,
 )
+
+pytestmark = pytest.mark.requirement("SYNCEXPORT-13754")
 
 
 def _write_lock(lock_path: Path, **overrides: object) -> EngineOrigin:

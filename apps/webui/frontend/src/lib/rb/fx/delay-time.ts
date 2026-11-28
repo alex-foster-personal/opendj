@@ -1,6 +1,6 @@
 /**
  * Free TIME in milliseconds beside the beat division (issue #10001), pure.
- * Spec: `(private path)` section 3 and
+ * Spec: `private-path-redacted` section 3 and
  * `01-beat-fx.md` section 4.3. Mimicked: TIME 1 to 4000 ms for DELAY, ECHO and
  * PING PONG (DJM-900NXS Operating Instructions p. 17; DJM-A9 TIME encoder p. 52).
  * The bounds come from the time catalog rows; the log pad mapping is ours (hygiene).

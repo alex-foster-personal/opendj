@@ -151,6 +151,9 @@ class Playlist:
     created_at: str = field(default_factory=_utcnow_iso)
     updated_at: str = field(default_factory=_utcnow_iso)
     forbid_duplicates: bool = False
+    # Library organization (#15606): the folder holding this list, and what it is.
+    parent_id: str | None = None
+    kind: Literal["folder", "playlist", "set"] = "playlist"
 
 
 @dataclass
@@ -367,6 +370,11 @@ def applied_state_of(track: Track) -> AppliedState:
     return AppliedState(compute_etag(track.stable_id, track.updated_at, track.selection_tag), tuple(sorted(track.tags or [])))
 
 
+def applied_state_from_results(results: Sequence[Track]) -> dict[str, AppliedState]:
+    """Snapshots keyed by each post-write result track (the rows ``update_tracks`` returns)."""
+    return {track.stable_id: applied_state_of(track) for track in results}
+
+
 def tag_cas_conflicts(update: TrackUpdate, current: Track) -> bool:
     """A tag write may not move the track ETag, so a writer that claims credit for adding a tag (an undo later removes
     it) pins the tag as still absent, and an undo pins the tags it removes as still present, inside the write
@@ -488,6 +496,7 @@ class StateBackend(Protocol):
                            confirm_merge: bool = False,
                            source: Source = "webui") -> int: ...
     def create_pairing(self, pairing: Pairing) -> Pairing: ...
+    def update_pairing_notes(self, pairing_id: str, notes: str | None, *, expected_etag: str) -> Pairing: ...
     def delete_pairing(self, pairing_id: str, *, expected_etag: str) -> None: ...
     def stats(self) -> dict[str, Any]: ...
     def last_writer(self) -> tuple[str, str] | None: ...
@@ -861,8 +870,6 @@ class InMemoryBackend:
                         self._tracks[updated.stable_id] = updated
                 if changed:
                     self._last_writer = (source, now)
-                if applied_state is not None:
-                    applied_state.update({updated.stable_id: applied_state_of(updated) for updated in results})
                 if mutation_guard is not None:
                     mutation_guard()
             except Exception:
@@ -870,6 +877,8 @@ class InMemoryBackend:
                     self._tracks[current.stable_id] = current
                 self._last_writer = previous_last_writer
                 raise
+            if applied_state is not None:
+                applied_state.update(applied_state_from_results(results))
             return results
 
     def update_tag_members(self, old_name: str, new_name: str | None, *,
@@ -941,6 +950,24 @@ class InMemoryBackend:
             self._pairings[pairing.pairing_id] = pairing
             self._last_writer = (pairing.source, pairing.created_at)
             return pairing
+
+    def update_pairing_notes(self, pairing_id: str, notes: str | None, *, expected_etag: str) -> Pairing:
+        from .etag import compute_etag, strip_quotes
+        with self._mutex:
+            existing = self._pairings.get(pairing_id)
+            if existing is None:
+                raise NotFoundError(f"pairing not found: {pairing_id}")
+            current = compute_etag(existing.pairing_id, existing.updated_at)
+            if strip_quotes(current) != strip_quotes(expected_etag):
+                raise ConflictError(
+                    current={"pairing_id": existing.pairing_id,
+                             "updated_at": existing.updated_at},
+                    etag=current,
+                )
+            updated = replace(existing, notes=notes, updated_at=_utcnow_iso())
+            self._pairings[pairing_id] = updated
+            self._last_writer = ("webui", updated.updated_at)
+            return updated
 
     def delete_pairing(self, pairing_id: str, *, expected_etag: str) -> None:
         from .etag import compute_etag, strip_quotes

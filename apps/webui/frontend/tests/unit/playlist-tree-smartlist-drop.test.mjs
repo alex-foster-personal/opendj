@@ -1,4 +1,4 @@
-// Spec LIBM-84 ((private path) section 08), issue #12307:
+// Spec LIBM-84 (private-path-redacted section 08), issue #12307:
 // smartlists in the tree draw as smartlists, and a track drag over one is
 // refused before any playlist request, while ordinary playlists still take it.
 import assert from 'node:assert/strict';

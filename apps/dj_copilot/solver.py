@@ -21,7 +21,10 @@ from apps.shared.harmonic import (
     camelot_distance as _camelot_distance,
 )
 
+from .constants import AVG_TRACK_MINUTES
 from .energy_curve import target_energy_at
+from .improve import EdgeCost, Locks, edge_penalty, improve
+from .or_opt import or_opt_relocate
 from .pinning import _best_start_occurrence
 from .set_goal import SetGoal
 
@@ -39,8 +42,9 @@ _TERM_WEIGHTS: dict[str, float] = {
 }
 
 ARTIST_REPEAT_COOLDOWN: int = 8
-AVG_TRACK_MINUTES: float = 4.0
 _BPM_RELAX_WINDOW_PCT: float = 10.0
+_OR_OPT_BUDGET_MS: float = 300.0
+_OR_OPT_MAX_TRACKS: int = 60
 
 UnmetKind = Literal["bpm_window", "camelot_hardcut", "artist_repeat", "energy_miss"]
 
@@ -378,6 +382,168 @@ def _result(order: list[str], best: _BeamState, t0: float) -> SolveResult:
     )
 
 
+def _goal_has_pins(goal: SetGoal) -> bool:
+    return bool(goal.opener_pins or goal.peak_pins or goal.closer_pin is not None)
+
+
+def _locks_from_goal(goal: SetGoal, total: int) -> Locks:
+    from .pinning import assign_peak_pin_slots
+
+    positions: set[int] = set()
+    if goal.opener_pins:
+        positions.add(0)
+    if goal.closer_pin is not None:
+        positions.add(total - 1)
+    positions.update(assign_peak_pin_slots(goal, total).keys())
+    return Locks(positions=frozenset(positions), adjacencies=frozenset())
+
+
+def _edge_cost_for_improve(tracks: list[TrackFeature], goal: SetGoal, reference_order: list[str]) -> EdgeCost:
+    """Static edge penalties for improve; slot energy from the beam reference order (#15314 style)."""
+    by_id = {t.stable_id: t for t in tracks}
+    slot_by_id = {sid: i for i, sid in enumerate(reference_order)}
+
+    def cost(a: str, b: str) -> float:
+        slot_index = slot_by_id[b]
+        recent: set[str | None] = set()
+        for i in range(slot_index):
+            recent.add(by_id[reference_order[i]].artist)
+        score, _, _ = _score_candidate_inline(
+            prev=by_id[a],
+            cand=by_id[b],
+            target_energy_slot=target_energy_at(goal, slot_index * AVG_TRACK_MINUTES),
+            recent_artists_set=recent,
+        )
+        return 1.0 - score
+
+    return cost
+
+
+def _rescore_traces_for_order(
+    tracks: list[TrackFeature],
+    goal: SetGoal,
+    order: list[str],
+    *,
+    pin_roles: Mapping[int, PinRole] | None = None,
+) -> tuple[list[StepTrace], float]:
+    by_id = {t.stable_id: t for t in tracks}
+    traces: list[StepTrace] = []
+    score_sum = 0.0
+    recent_artists: list[str | None] = []
+    roles = pin_roles or {}
+    for slot_idx, stable_id in enumerate(order):
+        cand = by_id[stable_id]
+        target = target_energy_at(goal, slot_idx * AVG_TRACK_MINUTES)
+        if slot_idx == 0:
+            traces.append(
+                StepTrace(
+                    position=0,
+                    stable_id=stable_id,
+                    score=1.0,
+                    camelot_distance=None,
+                    bpm_delta_pct=None,
+                    target_energy=target,
+                    actual_energy=float(cand.energy) if cand.energy is not None else 0.0,
+                    transition_hint="start",
+                    pin_role=roles.get(0),
+                )
+            )
+            score_sum = 1.0
+            recent_artists.append(cand.artist)
+            continue
+        prev = by_id[order[slot_idx - 1]]
+        recent_set = set(recent_artists[-ARTIST_REPEAT_COOLDOWN:])
+        score, relaxed, unscored = _score_candidate_inline(
+            prev=prev,
+            cand=cand,
+            target_energy_slot=target,
+            recent_artists_set=recent_set,
+        )
+        traces.append(
+            StepTrace(
+                position=slot_idx,
+                stable_id=stable_id,
+                score=score,
+                camelot_distance=_camelot_dist_or_none(prev.key_camelot, cand.key_camelot),
+                bpm_delta_pct=_bpm_delta_pct(prev.bpm, cand.bpm),
+                target_energy=target,
+                actual_energy=float(cand.energy) if cand.energy is not None else 0.0,
+                transition_hint=_infer_hint(prev, cand, relaxed),
+                pin_role=roles.get(slot_idx),
+                unscored=unscored,
+            )
+        )
+        score_sum += score
+        recent_artists.append(cand.artist)
+    return traces, score_sum
+
+
+def _trace_objective(traces: tuple[StepTrace, ...] | list[StepTrace]) -> float:
+    """Contextual improve objective for an already-scored open path."""
+    return sum(edge_penalty(1.0 - trace.score) for trace in traces[1:])
+
+
+def _finalize_order(
+    *,
+    tracks: list[TrackFeature],
+    goal: SetGoal,
+    order: list[str],
+    best: _BeamState,
+    t0: float,
+) -> SolveResult:
+    total = len(tracks)
+    final_order = order
+    result_state = best
+    if len(order) == len(set(order)):
+        pin_roles = {trace.position: trace.pin_role for trace in best.traces if trace.pin_role is not None}
+        reference = list(order)
+        cost = _edge_cost_for_improve(tracks, goal, reference)
+        locks = _locks_from_goal(goal, total) if _goal_has_pins(goal) else Locks()
+        candidate_order = improve(reference, cost, locks=locks).order
+        candidate_traces, score_sum = _rescore_traces_for_order(tracks, goal, candidate_order, pin_roles=pin_roles)
+        if _trace_objective(candidate_traces) < _trace_objective(best.traces) - 1e-12:
+            final_order = candidate_order
+            result_state = _BeamState(
+                occurrence_order=best.occurrence_order,
+                score_sum=score_sum,
+                traces=tuple(candidate_traces),
+                unmet=best.unmet,
+                recent_artists=best.recent_artists,
+            )
+
+        if 3 <= total <= _OR_OPT_MAX_TRACKS:
+            reference = list(final_order)
+            cost = _edge_cost_for_improve(tracks, goal, reference)
+            stable_ids = tuple(reference)
+            costs = {(a, b): 0.0 if a == b else cost(a, b) for a in stable_ids for b in stable_ids}
+
+            def cached_cost(a: str, b: str) -> float:
+                return costs[a, b]
+
+            relocated_order = or_opt_relocate(
+                reference,
+                cached_cost,
+                fixed_positions=locks.positions,
+                budget_ms=_OR_OPT_BUDGET_MS,
+            )
+            if relocated_order != reference:
+                relocated_traces, relocated_score_sum = _rescore_traces_for_order(
+                    tracks, goal, relocated_order, pin_roles=pin_roles
+                )
+                if _trace_objective(relocated_traces) < _trace_objective(result_state.traces) - 1e-12:
+                    final_order = relocated_order
+                    result_state = _BeamState(
+                        occurrence_order=best.occurrence_order,
+                        score_sum=relocated_score_sum,
+                        traces=tuple(relocated_traces),
+                        unmet=best.unmet,
+                        recent_artists=best.recent_artists,
+                    )
+    if _goal_has_pins(goal):
+        _check_pins_honored(goal, final_order, total)
+    return _result(final_order, result_state, t0)
+
+
 def suggest_order(
     *,
     tracks: list[TrackFeature],
@@ -391,19 +557,16 @@ def suggest_order(
     return _suggest_order_pinned(tracks=tracks, goal=goal, beam_width=beam_width, seed=seed)
 
 
-def _suggest_order_unpinned(
+def _beam_unpinned(
     *,
     tracks: list[TrackFeature],
     goal: SetGoal,
     beam_width: int = 8,
-    seed: int = 0,
-) -> SolveResult:
-    """Greedy beam search without track pins."""
-    del seed
-    t0 = time.perf_counter()
-
+) -> tuple[list[str], _BeamState]:
+    """Greedy beam order without the post-beam improvement pass."""
     if not tracks:
-        return SolveResult([], [], [], [], 0.0)
+        empty = _BeamState(occurrence_order=(), score_sum=0.0, traces=(), unmet=(), recent_artists=())
+        return [], empty
 
     start_occurrence = _best_start_occurrence(tracks, goal)
     beams: list[_BeamState] = [_initial_beam(tracks, goal, start_occurrence)]
@@ -427,27 +590,41 @@ def _suggest_order_unpinned(
 
     best = _best_beam(beams)
     order = [tracks[occurrence].stable_id for occurrence in best.occurrence_order]
-    return _result(order, best, t0)
+    return order, best
 
 
-def _suggest_order_pinned(
+def _suggest_order_unpinned(
     *,
     tracks: list[TrackFeature],
     goal: SetGoal,
     beam_width: int = 8,
     seed: int = 0,
 ) -> SolveResult:
-    """Greedy beam search honoring SET-04 track pins."""
+    """Greedy beam search without track pins."""
     del seed
+    t0 = time.perf_counter()
+    if not tracks:
+        return SolveResult([], [], [], [], 0.0)
+    order, best = _beam_unpinned(tracks=tracks, goal=goal, beam_width=beam_width)
+    return _finalize_order(tracks=tracks, goal=goal, order=order, best=best, t0=t0)
+
+
+def _beam_pinned(
+    *,
+    tracks: list[TrackFeature],
+    goal: SetGoal,
+    beam_width: int = 8,
+) -> tuple[list[str], _BeamState]:
+    """Pinned beam order without the post-beam improvement pass."""
     from .pinning import (
         PinUnsatisfiableError,
         plan_reservations,
         start_occurrence_for_pinned,
     )
 
-    t0 = time.perf_counter()
     if not tracks:
-        return SolveResult([], [], [], [], 0.0)
+        empty = _BeamState(occurrence_order=(), score_sum=0.0, traces=(), unmet=(), recent_artists=())
+        return [], empty
 
     reservations = plan_reservations(tracks, goal)
     reserved_occurrences = {r.occurrence for r in reservations.values()}
@@ -497,8 +674,23 @@ def _suggest_order_pinned(
 
     best = _best_beam(beams)
     order = [tracks[occurrence].stable_id for occurrence in best.occurrence_order]
-    _check_pins_honored(goal, order, total)
-    return _result(order, best, t0)
+    return order, best
+
+
+def _suggest_order_pinned(
+    *,
+    tracks: list[TrackFeature],
+    goal: SetGoal,
+    beam_width: int = 8,
+    seed: int = 0,
+) -> SolveResult:
+    """Greedy beam search honoring SET-04 track pins."""
+    del seed
+    t0 = time.perf_counter()
+    if not tracks:
+        return SolveResult([], [], [], [], 0.0)
+    order, best = _beam_pinned(tracks=tracks, goal=goal, beam_width=beam_width)
+    return _finalize_order(tracks=tracks, goal=goal, order=order, best=best, t0=t0)
 
 
 def _check_pins_honored(goal: SetGoal, order: list[str], total: int) -> None:

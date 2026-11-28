@@ -1,4 +1,4 @@
-// requirement: EDGESAMP-11954, EDGESAMP-14180, EDGESAMP-14535
+// requirement: EDGESAMP-11954, EDGESAMP-14180, EDGESAMP-14535, EDGESAMP-15646, EDGESAMP-16117
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 
@@ -123,7 +123,7 @@ test('[if] the edge is awake [then] tab width follows the Gaussian with spread 2
 	const w0 = wave.tabTargetWidth(tabIn({ dy: 0 }), wave.DEFAULT_WAVE);
 	assert.equal(w0, wave.DEFAULT_WAVE.pop);
 	const wFar = wave.tabTargetWidth(tabIn({ dy: 500 }), wave.DEFAULT_WAVE);
-	assert.ok(wFar - wave.AWAKE_W < 1, String(wFar));
+	assert.ok(wFar === wave.REST_W, String(wFar));
 	const eased = wave.easeWidth(3, 32, 16, wave.DEFAULT_WAVE, false);
 	assert.ok(eased > 3 && eased < 32);
 	assert.equal(wave.easeWidth(3, 32, 90, wave.DEFAULT_WAVE, true), 32);
@@ -239,4 +239,191 @@ test('a set flip pops tabs top to bottom and controls fade in by width', () => {
 	assert.equal(wave.controlsReveal(160), 1);
 	assert.equal(wave.titleReveal(425), 0.5);
 	assert.equal(wave.tabRef(0, 6), 'S1-07');
+});
+
+// ----- #14912: hold Left Option to reveal (sampler_reveal = hold_option) -----
+
+/** Step one edge every 16 ms from `from` to `to` with the same frame overrides. */
+const run = (m, from, to, o) => {
+	for (let t = from; t <= to; t += 16) wave.stepEdgeMotion(m, baseMotionIn({ t, ...o }));
+};
+
+test('hold_option: a pointer resting in the zone 2 s without Option wakes neither edge', () => {
+	/** [if] the reveal is hold_option and the pointer rests in the zone 2 s, Option up [then] no edge wakes, [else stop]. */
+	const left = wave.createEdgeMotion(20);
+	const right = wave.createEdgeMotion(20);
+	run(left, 16, 2016, { revealOpen: false });
+	run(right, 16, 2016, { revealOpen: false });
+	assert.equal(left.awake || right.awake, false);
+	assert.equal(left.enterT, 0, 'no dwell is counted while the key is up');
+	assert.equal(wave.motionIdle(left), true, 'a resting pointer keeps the frame loop asleep');
+	assert.equal(
+		wave.shouldWake(wake({ revealOpen: false, dwellMs: 2000 }), wave.DEFAULT_WAVE),
+		false
+	);
+});
+
+test('hold_option: Option wakes within the open delay, release collapses 250 ms later, held tabs stay', () => {
+	/** [if] Option is held in the zone [then] the edge wakes by 60 ms and sleeps 250 ms after release, a held tab still out, [else stop]. */
+	const held = Array(20).fill(false);
+	held[4] = true;
+	const m = wave.createEdgeMotion(20);
+	const o = { held, reduceMotion: true };
+	run(m, 16, 512, { ...o, revealOpen: false });
+	wave.stepEdgeMotion(m, baseMotionIn({ ...o, t: 600, revealOpen: true }));
+	wave.stepEdgeMotion(m, baseMotionIn({ ...o, t: 660, revealOpen: true }));
+	assert.equal(m.awake, true, 'not awake 60 ms after Option down');
+	wave.stepEdgeMotion(m, baseMotionIn({ ...o, t: 700, revealOpen: false }));
+	assert.equal(m.awake, true, 'collapsed before the 250 ms linger');
+	wave.stepEdgeMotion(m, baseMotionIn({ ...o, t: 951, revealOpen: false, widths: m.widths }));
+	assert.equal(m.awake, false);
+	assert.ok(m.widths[4] > wave.AWAKE_W, `held tab width ${m.widths[4]}`);
+});
+
+test('hold_option: an in-app loop drag still wakes the edge without Option', () => {
+	/** [if] a loop drag that began in the app reaches the zone with Option up [then] the edge wakes, [else stop]. */
+	const m = wave.createEdgeMotion(20);
+	run(m, 16, 96, { revealOpen: false, appDrag: true, buttons: 1 });
+	assert.equal(m.awake, true);
+	assert.equal(
+		wave.shouldWake(wake({ revealOpen: false, appDrag: true }), wave.DEFAULT_WAVE),
+		true
+	);
+});
+
+test('hover mode is unchanged: the pointer alone wakes the edge', () => {
+	/** [if] the reveal is hover (revealOpen true) [then] the pointer wakes the edge after the open delay as before, [else stop]. */
+	const m = wave.createEdgeMotion(20);
+	run(m, 16, 96, { revealOpen: true });
+	assert.equal(m.awake, true);
+});
+
+test('a sounding tab never wakes its edge: no top tab, no wave to the other edge pointer', () => {
+	/** [if] edge L has a playing tab and the pointer moves at the R edge [then] L's head and other tabs stay at rest and only the playing tab shows its 120 px strip, [else stop]. */
+	const left = wave.createEdgeMotion(20);
+	const strip = Array(20).fill(false);
+	strip[4] = true;
+	const at = (t, pointerY) =>
+		baseMotionIn({
+			t,
+			pointerY,
+			fromEdgePx: 1200,
+			strip,
+			reduceMotion: true,
+			headW: left.headW,
+			widths: left.widths
+		});
+	for (const [t, y] of [
+		[10, 200],
+		[30, 420],
+		[60, 640]
+	]) {
+		wave.stepEdgeMotion(left, at(t, y));
+		assert.equal(left.awake, false);
+		assert.equal(left.headW, wave.REST_W, 'top tab (search) stays at rest');
+		assert.equal(left.widths[4], wave.HELD_STRIP_W, 'only the strip of the sounding tab');
+		for (let i = 0; i < 20; i++) if (i !== 4) assert.equal(left.widths[i], wave.REST_W, `tab ${i}`);
+	}
+});
+
+test('a tab whose voice ends goes back to rest; an engaged edge pops it full', () => {
+	/** [if] the engine phase goes free [then] the strip rests at once (reduced motion), and [if] the pointer engages the edge [then] the sounding tab pops to 476 px, [else stop]. */
+	const m = wave.createEdgeMotion(20);
+	const strip = Array(20).fill(false);
+	strip[2] = true;
+	const far = (t, s) =>
+		baseMotionIn({
+			t,
+			fromEdgePx: 900,
+			strip: s,
+			reduceMotion: true,
+			headW: m.headW,
+			widths: m.widths
+		});
+	wave.stepEdgeMotion(m, far(10, strip));
+	assert.equal(m.widths[2], wave.HELD_STRIP_W);
+	wave.stepEdgeMotion(m, far(20, Array(20).fill(false)));
+	assert.equal(m.widths[2], wave.REST_W);
+	assert.equal(
+		wave.tabTargetWidth(tabIn({ awake: true, strip: true, dy: 900 }), wave.DEFAULT_WAVE),
+		wave.HELD_STRIP_W
+	);
+	assert.equal(
+		wave.tabTargetWidth(tabIn({ awake: true, strip: true, dy: 0 }), wave.DEFAULT_WAVE),
+		wave.DEFAULT_WAVE.pop
+	);
+	assert.equal(
+		wave.tabTargetWidth(tabIn({ awake: false, held: true }), wave.DEFAULT_WAVE),
+		wave.DEFAULT_WAVE.pop,
+		'a pinned tab keeps its full card'
+	);
+});
+
+// ----- item 11 (Wed 18 Nov): only the tabs near the pointer show their number -----
+
+/** Settled widths of one awake edge with the pointer at the centre of tab `at` (0-based). */
+const awakeWidthsAt = (at, o = {}) => {
+	const m = wave.createEdgeMotion(20);
+	const pointerY = 28 + 132 + 4 + at * 32 + 16;
+	for (let t = 1000; t <= 1400; t += 16) {
+		wave.stepEdgeMotion(
+			m,
+			baseMotionIn({ t, pointerY, reduceMotion: true, headW: m.headW, widths: m.widths, ...o })
+		);
+	}
+	assert.equal(m.awake, true, 'edge woke');
+	return m.widths;
+};
+
+test('[if] proximityShown is asked for a distance [then] it is 1 within NEAR_TABS, 0 a tab beyond, linear between', () => {
+	assert.equal(wave.NEAR_TABS, 2);
+	assert.equal(wave.proximityShown(0, 32), 1);
+	assert.equal(wave.proximityShown(-64, 32), 1);
+	assert.equal(wave.proximityShown(80, 32), 0.5);
+	assert.equal(wave.proximityShown(-96, 32), 0);
+	assert.equal(wave.proximityShown(500, 32), 0);
+});
+
+test('[if] the pointer is at tab 10 of an awake edge [then] tabs 8..12 show and tabs 1..6, 15..20 rest at 3 px', () => {
+	const w = awakeWidthsAt(9);
+	for (let i = 7; i <= 11; i++) assert.ok(w[i] >= wave.AWAKE_W, `tab ${i + 1} shown: ${w[i]}`);
+	for (let i = 0; i <= 5; i++) assert.equal(w[i], wave.REST_W, `tab ${i + 1}`);
+	for (let i = 14; i <= 19; i++) assert.equal(w[i], wave.REST_W, `tab ${i + 1}`);
+});
+
+test('[if] the pointer is at tab 1 [then] only tabs 1..3 show', () => {
+	const w = awakeWidthsAt(0);
+	for (let i = 0; i <= 2; i++) assert.ok(w[i] >= wave.AWAKE_W, `tab ${i + 1} shown: ${w[i]}`);
+	for (let i = 3; i < 20; i++) assert.equal(w[i], wave.REST_W, `tab ${i + 1}`);
+});
+
+test('[if] tab 18 sounds and the pointer is at tab 2 [then] tab 18 is only its 120 px strip', () => {
+	const strip = Array(20).fill(false);
+	strip[17] = true;
+	const w = awakeWidthsAt(1, { strip });
+	assert.equal(w[17], wave.HELD_STRIP_W);
+	assert.equal(w[1], wave.DEFAULT_WAVE.pop, 'the tab under the pointer pops');
+});
+
+test('[if] the search is open [then] every matching tab pops wherever the pointer is', () => {
+	const matches = Array.from({ length: 20 }, (_, i) => i !== 15);
+	const w = awakeWidthsAt(1, { searchOpen: true, matches });
+	for (let i = 0; i < 20; i++) {
+		if (i === 15) assert.equal(w[i], wave.AWAKE_W, 'non-matching keeps its numbered strip');
+		else assert.equal(w[i], wave.DEFAULT_WAVE.pop, `tab ${i + 1}`);
+	}
+});
+
+test('[if] a tab far from the pointer is held [then] it keeps its full card', () => {
+	const held = Array(20).fill(false);
+	held[19] = true;
+	assert.equal(awakeWidthsAt(1, { held })[19], wave.DEFAULT_WAVE.pop);
+});
+
+test('[if] a tab rests on an awake edge [then] its number is hidden by CSS', () => {
+	const { css } = renderWave('R');
+	assert.match(
+		css,
+		/\.edge-wave[^{,]*\.awake[^{,]* \.wslot[^{,]*\.rest[^{,]* \.num[^{]*\{[^}]*opacity: ?0/
+	);
 });

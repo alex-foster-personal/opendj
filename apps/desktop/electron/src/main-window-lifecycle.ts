@@ -1,6 +1,7 @@
 // Main window close and renderer crash handlers, extracted for node:test fakes.
 
 import { RENDERER_RELOAD_LIMIT, rendererGoneDecision, rendererReloadTarget } from './policy';
+import { recordCrash } from './crash-log';
 import { EngineError } from './shell-log';
 
 export interface PreventableEvent {
@@ -66,6 +67,7 @@ export function handleRenderProcessGone(
 	state.rendererReloadsMs = decision.reloadsMs;
 	if (decision.action === 'ignore') return;
 	deps.appendShellLog('WARN', `renderer gone: ${details.reason} exitCode=${details.exitCode}`);
+	recordCrash({ kind: 'renderer-gone', reason: details.reason, detail: `exitCode=${details.exitCode}` });
 	if (decision.action === 'reload') {
 		const target = rendererReloadTarget(deps.getUrl(contents), state.lastTrustedUrl);
 		deps.appendShellLog('webview', `reloading after renderer crash: ${target}`);

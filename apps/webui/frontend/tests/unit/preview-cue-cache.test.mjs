@@ -1,8 +1,10 @@
 /**
  * Requirements: CUEOUT-15.
  *
- * The preview holds decoded PCM whose byte cost grows with duration.
- * The first revision kept one decoded buffer and released it only on an explicit stop or on previewing a different
+ * The preview holds decoded PCM, and decoded PCM is expensive: measured on
+ * the maintainer's own library, about 0.34 MB per second of audio, so 59 MB for a 176 s
+ * track and 129 MB for a 383 s one. The first revision kept exactly one of
+ * those and released it only on an explicit stop or on previewing a different
  * track, which meant a long track previewed once stayed resident for the rest
  * of the session.
  *
@@ -26,7 +28,7 @@ import { loadTypeScriptModule } from './load-typescript.mjs';
 let previewCacheEvictions;
 
 const MB = 1024 * 1024;
-/** Legacy test sizing approximation; not a public corpus measurement. */
+/** Decoded cost of a stereo 44.1 kHz float32 track, from the live measurement. */
 const track = (stable_id, seconds) => ({ stable_id, bytes: Math.round(seconds * 0.34 * MB) });
 
 before(async () => {

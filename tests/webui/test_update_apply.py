@@ -397,3 +397,51 @@ def test_apply_status_404_unknown_id() -> None:
             assert status.status_code == 404
 
     asyncio.run(run())
+
+
+@pytest.mark.requirement("WEBUI-15010")
+def test_title_fix_apply_stores_applied_state_matching_post_write_tracks(tmp_path: Path) -> None:
+    """[if] title-fix apply commits a batch [then] applied_state matches applied_state_of on post-write tracks, [else stop]."""
+    import json
+    from dataclasses import asdict
+    from datetime import UTC, datetime
+
+    from apps.tags.title_fix import Proposal, Track, Verdict
+    from apps.tags.title_fix_store import ProposalStore, StorePaths
+    from apps.shared.state import db as state_db
+    from apps.webui.server.backend import applied_state_of
+    from apps.webui.server.sqlite_backend import SqliteBackend
+    from apps.webui.server.title_fix_apply import apply_proposals
+    from apps.webui.server.title_fix_core import Ctx
+
+    from tests.webui.test_sqlite_backend import ISO
+
+    db_path = tmp_path / "state.db"
+    conn = state_db.open_rw(db_path)
+    try:
+        sid = "tf-snap-001"
+        conn.execute(
+            "INSERT INTO tracks(stable_id, stable_id_tier, title, artists_json, album, isrc, "
+            "duration_ms, file_path, content_hash, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (sid, "inferred", "Dirty 8A 124", json.dumps(["Artist"]), None, None, 240_000, "/m/x.mp3", None, ISO, ISO),
+        )
+    finally:
+        conn.close()
+
+    backend = SqliteBackend(db_path)
+    store = ProposalStore(StorePaths(db_path))
+    scan = store.create_scan(1, 0.5)
+    verdict = Verdict("fixed", "Artist", "Clean", "regex", Proposal("Artist", "Clean"))
+    row = store.add_verdict(scan.scan_id, Track(sid, "Dirty 8A 124", "Artist"), ["Artist"], verdict)
+    store.update_scan(scan.scan_id, state="done", finished_at=datetime.now(UTC).isoformat())
+    ctx = Ctx.open(db_path, backend)
+    outcome = apply_proposals(ctx, [row.proposal_id])
+    assert outcome.applied == [row.proposal_id]
+    batch = store.get_batch(outcome.batch_id or "")
+    assert batch is not None
+    track = backend.get_track(sid)
+    stored = batch.applied_state[row.proposal_id]
+    expected = asdict(applied_state_of(track))
+    assert stored["etag"] == expected["etag"]
+    assert tuple(stored["tags"]) == expected["tags"]

@@ -20,7 +20,7 @@ from apps.sync.analysis_writeback_diff import (
     UnpromotedLaneError,
 )
 from apps.sync.diff_csv import load_diff_rows
-from apps.sync.safety import SafetyAbort
+from apps.sync.safety import SafetyAbort, live_rb_db_path
 
 # See ``_write_rb_field`` and ``live_run`` below: unsupported RB fields
 # fail the run with a non-zero exit instead of being dropped.
@@ -44,10 +44,7 @@ def _live_rb_db_path(live: bool) -> Path:
     ``--live`` MUST resolve to :data:`paths.REKORDBOX_LIVE_DB`; otherwise
     we open the working copy under ``data/``.
     """
-    if live:
-        require_writeback_enabled("module.sync.apply_analysis")
-        return paths.REKORDBOX_LIVE_DB
-    return paths.REKORDBOX_WORKING_DB
+    return live_rb_db_path(live, lambda: require_writeback_enabled("module.sync.apply_analysis"))
 
 
 def _live_djay_db_path(live: bool) -> Path:

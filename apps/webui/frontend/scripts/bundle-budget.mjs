@@ -65,6 +65,8 @@ import { BudgetError, BUDGETS_DIR, chargeBranchId, loadBudgets, noiseFloorBytes 
 // their attribution strings in base.json; main's released #7892 sidebar bucket lives under
 // budgets/ai-sidebar/, and library first-paint growth from that PR is a charge file.
 // PR #8342 tempo curve growth is budgets/other-lazy/charges/8342.json (482304 + 2048 => 484352).
+// Historical PR #7574 merge4 figures are in scripts/bundle-budget-merge4.mjs (issue #11530).
+// Later merges and main rebaselines supersede them; see budgets/HISTORY.md for the correction.
 //
 // TWO READINGS OF THE SAME NUMBERS (ADR-NEW-bundle-budget-pr-delta, Wed 4 Nov 2026):
 //   --baseline <json> --own <ids>   a PULL REQUEST is charged by its own delta: each surface's

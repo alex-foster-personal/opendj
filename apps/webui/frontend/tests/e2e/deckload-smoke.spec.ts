@@ -26,13 +26,13 @@
  * (`TrackTable.svelte:1098`, `onloadrow(row, d)` with no `play` option) is
  * the load-ONLY interaction already documented as stable in
  * webkit-deckload.spec.ts's own header -- it is revealed by hover AND
- * row-selected together, hence the explicit title-cell
+ * row-selected together (pin 616aaf77b792), hence the explicit title-cell
  * click (selects the row) then `row.hover()` below.
  *
  * WHY THIS RUNS AGAINST THE PRODUCTION ARTIFACT on BOTH browsers, sharing
  * playwright.webkit-deckload.config.ts's engine + fixture library, rather
  * than a second config against the vite dev server: the incident this smoke
- * exists for (#767) was a WebKit-only
+ * exists for (#767, the maintainer's feedback round, Tue 1 Sep 2026) was a WebKit-only
  * failure mode -- `Response.json()` on a non-JSON body throws a different,
  * more cryptic message on WebKit than on Chromium -- observed in the
  * PACKAGED app, i.e. against the production transform. Running chromium
@@ -104,7 +104,9 @@
  *   activation-order notice survives an off/on re-snapshot [then ⛔️] the
  *   PLAY-04 browser acceptance test passes.
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+// Browser configs get @playwright/test itself; the Electron shell config gets the shell (ELECTRON-6208).
+import { expect, test } from './support/shell-test';
 
 import type { DeckId } from '../../src/lib/rb/deck-id';
 
@@ -174,12 +176,12 @@ async function _changeTitleSort(page: Page, priorOrder: readonly string[]): Prom
  * Load-ONLY interaction: the per-row "Load onto deck N" button
  * (`TrackTable.svelte:1098`), never the double-click path, which always
  * implies play (see this file's header). Revealed by hover AND row-selected
- * together (hover alone used to block visibility, which
+ * together (pin 616aaf77b792 - hover alone used to block visibility, which
  * is why this now clicks the row - the app's own way of selecting it -
  * before hovering to reveal the box).
  *
  * The reveal is now scoped to hovering `.c-art` or `.c-title` specifically,
- * not the row as a whole: the box moved off `.c-preview`
+ * not the row as a whole (pin 27f889893790): the box moved off `.c-preview`
  * onto `.c-title` so its hitbox can never sit over the mini preview strip,
  * and the CSS trigger narrowed to match (`tr.rb-row-selected:has(.c-art:hover,
  * .c-title:hover) .deck-btns`). `row.hover()` targets the row's bounding-box
@@ -259,7 +261,10 @@ test.beforeEach(async ({ page }) => {
 	// written itself, so the library opens deterministically (matches
 	// webkit-deckload.spec.ts's beforeAll).
 	await page.addInitScript((prefsKey) => {
-		window.localStorage.setItem(prefsKey, JSON.stringify({ hide_broken_links: false }));
+		window.localStorage.setItem(
+			prefsKey,
+			JSON.stringify({ hide_broken_links: false, auto_play_enabled: true })
+		);
 	}, PREFS_STORAGE_KEY);
 	await page.goto('/performance');
 	await _waitForIpc(page);
@@ -286,7 +291,7 @@ test('library panel toggle starts expanded after the real library load', async (
 	await expect(page.locator('[data-testid="track-table"]')).toBeVisible();
 });
 
-// The picker sits above its row: on the
+// Pin fce26c7493b0 (Tue 8 Sep 2026) moved the picker ABOVE its row: on the
 // row's own line it covered the title's right-hand side and, because each
 // target stops dblclick propagation, it swallowed the row's own double-click.
 // So the "inside its title cell" half of this test became "above its own row";
@@ -331,7 +336,7 @@ test('deck picker floats above its own row and cannot intercept the following ro
 	});
 	expect(
 		geometry.pickerAboveOwnRow,
-		'the rendered picker must sit above its own row, never on the track line'
+		'the rendered picker must sit above its own row, never on the track line (pin fce26c7493b0)'
 	).toBe(true);
 	expect(geometry.pickerClearOfFollowingRow, 'the picker must not overlap the following row').toBe(
 		true
@@ -422,4 +427,73 @@ test('deck-load smoke: a text/plain 500 from /anlz during load (#767 shape) -- U
 			'exists whose production code can genuinely raise an uncaught exception for a fixture ' +
 			'in this suite.'
 	);
+});
+
+/**
+ * DECKUX-42: a STOPPED Gothic deck row repaints with snapped block edges when
+ * the lazy snapper chunk lands. A stopped row has no animation loop, so only
+ * WaveRow's static-repaint effect can pick the chunk up; if that effect stops
+ * depending on the loader's rune flag the row keeps the fixed pitch until
+ * something else moves (Codex P1 on PR #6534).
+ *
+ * The chunk is the REAL production chunk from the engine: every JS chunk
+ * request is fetched and passed through unchanged, and the one carrying the
+ * snapper's own error text is held until the row has painted, then released
+ * as fetched. The fixture is the generated pulse train, whose waveform comes
+ * from the engine's own ffmpeg decode, so it carries real energy changes.
+ *
+ * - [if] the snapper chunk is never requested by a stopped Gothic row [then ⛔️]
+ *   this passes.
+ * - [if] the stopped row's pixels change while the chunk is held [then ⛔️]
+ *   this passes (control: the row is otherwise static).
+ * - [if] the stopped row does not repaint after the chunk is released [then ⛔️]
+ *   this passes.
+ */
+test('deck-load smoke: a stopped Gothic row repaints snapped when the lazy snapper lands', async ({
+	page
+}) => {
+	const SNAPPER_MARKER = 'detectChangePoints: duration must be finite and positive';
+	let release: () => void = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	let snapperRequested = false;
+	await page.route('**/_app/immutable/chunks/*.js', async (route) => {
+		const response = await route.fetch();
+		const body = await response.text();
+		if (body.includes(SNAPPER_MARKER)) {
+			snapperRequested = true;
+			await released;
+		}
+		await route.fulfill({ response, body });
+	});
+	const designResult = await page.evaluate(() =>
+		window.musicDjToolsPerformance!.dispatch({ type: 'set_waveform_design', design: 'blocks' })
+	);
+	expect(designResult, 'set_waveform_design was refused').toBeTruthy();
+
+	const stableId = await _clickLoadOnly(page, 0);
+	const { settled, toastSeen } = await _waitForDeckReady(page, stableId);
+	expect(toastSeen, 'a toast appeared during load').toBe(false);
+	expect(settled, 'deck 1 never settled on the clicked track').toBe(true);
+	await expect.poll(() => snapperRequested, { message: 'the stopped Gothic row never asked for the snapper' }).toBe(true);
+
+	const canvas = page.locator('canvas[aria-label="deck 1 waveform seek"]').first();
+	const pixels = () =>
+		canvas.evaluate((el: HTMLCanvasElement) => {
+			const url = el.toDataURL();
+			let h = 0;
+			for (let i = 0; i < url.length; i++) h = (Math.imul(31, h) + url.charCodeAt(i)) | 0;
+			return `${url.length}:${h}`;
+		});
+	const playing = () =>
+		page.evaluate(() => window.musicDjToolsPerformance!.query().decks[1]?.playing ?? null);
+	expect(await playing(), 'the deck must be stopped: no rAF loop may repaint it').toBe(false);
+	const held = await pixels();
+	await page.waitForTimeout(1500);
+	expect(await pixels(), 'the stopped row changed while the snapper was held').toBe(held);
+
+	release();
+	await expect
+		.poll(pixels, { message: 'the stopped row never repainted after the snapper landed', timeout: 10_000 })
+		.not.toBe(held);
+	expect(await playing(), 'the repaint must not come from playback').toBe(false);
 });

@@ -1,4 +1,4 @@
-// requirement: WAVEZOOM-6802, WAVEZOOM-6802b, WAVEZOOM-6802c, WAVEZOOM-6802d
+// requirement: WAVEZOOM-6802, WAVEZOOM-6802b, WAVEZOOM-6802c, WAVEZOOM-6802d, WAVEZOOM-15075
 // [if] the default zoom with no BPM shows anything but the old 24 s window [then] this fails, [else stop].
 // [if] a bar is not measured at the reference deck's playing tempo [then] this fails, [else stop].
 // [if] "whole track" does not fit the master track across the row [then] this fails, [else stop].
@@ -17,6 +17,7 @@ let zoom;
 let render;
 let scrub;
 let routing;
+let glide;
 let ipc;
 
 before(async () => {
@@ -26,9 +27,12 @@ before(async () => {
 	};
 	render = await loadTypeScriptModule('src/lib/components/rb/wave/render.ts');
 	scrub = await loadTypeScriptModule('src/lib/components/rb/wave/wave-scrub.ts');
+	glide = await loadTypeScriptModule('src/lib/rb/wave-zoom-glide-state.svelte.ts');
 	routing = await loadTypeScriptModule('src/lib/rb/performance-shortcut-routing.ts');
 	await loadTypeScriptModule('src/lib/rb/prefs.svelte.ts', { viteApiBase: API_BASE });
-	ipc = await loadTypeScriptModule('src/lib/rb/performance-ipc.svelte.ts', { viteApiBase: API_BASE });
+	ipc = await loadTypeScriptModule('src/lib/rb/performance-ipc.svelte.ts', {
+		viteApiBase: API_BASE
+	});
 });
 
 const ref = (over = {}) => ({ bpm: 128, pitch: 1, durationMs: 300_000, positionMs: 0, ...over });
@@ -62,7 +66,8 @@ test('whole track is the reference track length in wall-clock seconds', () => {
 test('on a short track the ladder never narrows on the way out to whole', () => {
 	const short = ref({ bpm: null, durationMs: 60_000 });
 	const windows = zoom.WAVE_ZOOM_LADDER.map((z) => zoom.waveZoomWindowS(z, short));
-	for (let i = 1; i < windows.length; i++) assert.ok(windows[i] >= windows[i - 1], windows.join(' '));
+	for (let i = 1; i < windows.length; i++)
+		assert.ok(windows[i] >= windows[i - 1], windows.join(' '));
 	assert.equal(windows.at(-1), 60);
 	assert.equal(windows[0], 6, 'short steps are untouched');
 });
@@ -75,8 +80,16 @@ test('the reference deck is the master, else the first loaded deck', () => {
 	const badMaster = deck(1, { isMaster: true, durationMs: null });
 	const elected = zoom.waveZoomRef([deck(2, {}), badMaster]);
 	assert.equal(elected.id, 1, 'the master is elected by identity, not by its duration');
-	assert.throws(() => zoom.waveZoomWindowS('whole', elected), RangeError, 'whole track needs a duration');
-	assert.throws(() => zoom.wavePlayheadFrac('elastic', 100, elected), RangeError, 'elastic needs a duration');
+	assert.throws(
+		() => zoom.waveZoomWindowS('whole', elected),
+		RangeError,
+		'whole track needs a duration'
+	);
+	assert.throws(
+		() => zoom.wavePlayheadFrac('elastic', 100, elected),
+		RangeError,
+		'elastic needs a duration'
+	);
 	// Control: centre mode never reads the duration, so it still places the playhead at the middle.
 	assert.equal(zoom.wavePlayheadFrac('center', 100, elected), 0.5);
 });
@@ -84,7 +97,11 @@ test('the reference deck is the master, else the first loaded deck', () => {
 test('elastic: centered until half the track, then lands on the track own place at whole', () => {
 	const at = ref({ positionMs: 250_000 }); // 4:10 of 5:00, the design artifact's example
 	assert.equal(zoom.wavePlayheadFrac('elastic', 30, at), 0.5);
-	assert.equal(zoom.wavePlayheadFrac('elastic', 150, at), 0.5, 'exactly half the track is still centered');
+	assert.equal(
+		zoom.wavePlayheadFrac('elastic', 150, at),
+		0.5,
+		'exactly half the track is still centered'
+	);
 	const whole = zoom.wavePlayheadFrac('elastic', 300, at);
 	assert.ok(Math.abs(whole - 250 / 300) < 1e-9, `whole track puts the playhead at ${whole}`);
 	let prev = 0.5;
@@ -94,7 +111,11 @@ test('elastic: centered until half the track, then lands on the track own place 
 		prev = f;
 	}
 	assert.equal(zoom.wavePlayheadFrac('center', 300, at), 0.5, 'center mode never moves');
-	assert.equal(zoom.wavePlayheadFrac('elastic', 300, null), 0.5, 'no reference deck stays centered');
+	assert.equal(
+		zoom.wavePlayheadFrac('elastic', 300, null),
+		0.5,
+		'no reference deck stays centered'
+	);
 });
 
 test('a step eases in log space from the old window to the new one, then holds', () => {
@@ -110,8 +131,9 @@ test('a step eases in log space from the old window to the new one, then holds',
 	// Log space: every doubling step takes the same shape, so 64 to whole on a
 	// 300 s track and 4 to 8 bars sit at the same ratio partway through.
 	const ratio = (a, t) =>
-		Math.log(zoom.waveZoomAnimatedWindowS(a, ref(), 1000 + t) / zoom.waveZoomWindowS(a.from, ref())) /
-		Math.log(zoom.waveZoomWindowS(a.to, ref()) / zoom.waveZoomWindowS(a.from, ref()));
+		Math.log(
+			zoom.waveZoomAnimatedWindowS(a, ref(), 1000 + t) / zoom.waveZoomWindowS(a.from, ref())
+		) / Math.log(zoom.waveZoomWindowS(a.to, ref()) / zoom.waveZoomWindowS(a.from, ref()));
 	const small = ratio({ from: '4', to: '8', startMs: 1000 }, 60);
 	const big = ratio({ from: '64', to: 'whole', startMs: 1000 }, 60);
 	assert.ok(Math.abs(small - big) < 1e-9);
@@ -130,7 +152,11 @@ test('the wheel steps once per notch, accumulates trackpad deltas and resets on 
 test('page-mode and line-mode wheel deltas are converted before they count toward a step', () => {
 	// Page mode (2) is one canvas height per unit, so a notch of 1 on a 300 px canvas is 300 px: five steps.
 	assert.equal(zoom.waveZoomWheelDeltaPx(1, 2, 300), 300, 'page mode scales by the canvas height');
-	assert.equal(zoom.waveZoomWheelSteps({ px: 0 }, zoom.waveZoomWheelDeltaPx(-1, 2, 300)), 5, 'one page-mode notch crosses several thresholds');
+	assert.equal(
+		zoom.waveZoomWheelSteps({ px: 0 }, zoom.waveZoomWheelDeltaPx(-1, 2, 300)),
+		5,
+		'one page-mode notch crosses several thresholds'
+	);
 	assert.equal(zoom.waveZoomWheelDeltaPx(3, 1, 300), 120, 'line mode is about 40 px a line');
 	assert.equal(zoom.waveZoomWheelDeltaPx(-100, 0, 300), -100, 'pixel mode passes through');
 });
@@ -147,15 +173,25 @@ test('the wheel keeps the delta past a threshold and emits every step a delta cr
 	assert.equal(zoom.waveZoomWheelSteps({ px: 0 }, 0), 0, 'a zero delta is no step and no -0');
 	const held = { px: 40 };
 	assert.equal(zoom.waveZoomWheelSteps(held, 0), 0);
-	assert.equal(zoom.waveZoomWheelSteps(held, 20), -1, 'a zero delta keeps the remainder: 40, 0, 20 crosses 60');
+	assert.equal(
+		zoom.waveZoomWheelSteps(held, 20),
+		-1,
+		'a zero delta keeps the remainder: 40, 0, 20 crosses 60'
+	);
 });
 
 test('an interrupted glide starts from the window on screen, not the previous target', () => {
 	const shown = zoom.waveZoomWindowS('16', ref());
 	const anim = { from: '32', to: '64', startMs: 1000, fromWindowS: shown };
 	assert.equal(zoom.waveZoomAnimFromS(anim, ref()), shown);
-	assert.ok(Math.abs(zoom.waveZoomAnimatedWindowS(anim, ref(), 1000) - shown) < 1e-9, 'frame zero is on screen');
-	assert.equal(zoom.waveZoomAnimFromS({ from: '32', to: '64', startMs: 1000 }, ref()), zoom.waveZoomWindowS('32', ref()));
+	assert.ok(
+		Math.abs(zoom.waveZoomAnimatedWindowS(anim, ref(), 1000) - shown) < 1e-9,
+		'frame zero is on screen'
+	);
+	assert.equal(
+		zoom.waveZoomAnimFromS({ from: '32', to: '64', startMs: 1000 }, ref()),
+		zoom.waveZoomWindowS('32', ref())
+	);
 });
 
 test('every row places the playhead from the reference glide while it animates', () => {
@@ -163,12 +199,34 @@ test('every row places the playhead from the reference glide while it animates',
 	const start = 1000;
 	zoom.setWaveZoomGlide(1, { from: '64', to: 'whole', startMs: start }, 220);
 	const mid = zoom.waveZoomSharedWindowS(1, 'whole', r, start + 110);
-	assert.equal(mid, zoom.waveZoomAnimatedWindowS({ from: '64', to: 'whole', startMs: start }, r, start + 110, 220));
+	assert.equal(
+		mid,
+		zoom.waveZoomAnimatedWindowS({ from: '64', to: 'whole', startMs: start }, r, start + 110, 220)
+	);
 	assert.notEqual(mid, zoom.waveZoomWindowS('whole', r), 'mid-glide is not the final target');
-	assert.equal(zoom.waveZoomSharedWindowS(1, 'whole', r, start + 220), zoom.waveZoomWindowS('whole', r));
-	assert.equal(zoom.waveZoomSharedWindowS(2, '4', r, start), zoom.waveZoomWindowS('4', r), 'a deck with no glide reads its live window');
+	assert.equal(
+		zoom.waveZoomSharedWindowS(1, 'whole', r, start + 220),
+		zoom.waveZoomWindowS('whole', r)
+	);
+	assert.equal(
+		zoom.waveZoomSharedWindowS(2, '4', r, start),
+		zoom.waveZoomWindowS('4', r),
+		'a deck with no glide reads its live window'
+	);
 	zoom.setWaveZoomGlide(1, { from: '64', to: 'whole', startMs: start }, 0);
-	assert.equal(zoom.waveZoomSharedWindowS(1, 'whole', r, start), zoom.waveZoomWindowS('whole', r), 'reduced motion jumps');
+	assert.equal(
+		zoom.waveZoomSharedWindowS(1, 'whole', r, start),
+		zoom.waveZoomWindowS('whole', r),
+		'reduced motion jumps'
+	);
+});
+
+test('[if] the reference row holds a scrub window [then] linked rows read it until release [else stop]', () => {
+	glide.setWaveZoomScrubWindowS(1, 32);
+	assert.equal(glide.waveZoomScrubWindowS(1), 32);
+	assert.equal(glide.waveZoomScrubWindowS(2), null);
+	glide.setWaveZoomScrubWindowS(1, null);
+	assert.equal(glide.waveZoomScrubWindowS(1), null);
 });
 
 test('the reference bar length follows the beatgrid tempo at its position', () => {
@@ -185,13 +243,28 @@ test('the reference bar length follows the beatgrid tempo at its position', () =
 	assert.equal(zoom.beatgridTempoAt(beats, -1), 120, 'before the grid starts');
 	assert.equal(zoom.beatgridTempoAt([], 1), null);
 	for (const bpm of [0, -1, NaN]) {
-		assert.throws(() => zoom.beatgridTempoAt([{ t: 0, bpm }], 1), RangeError, `beat bpm ${bpm} is corrupt grid data`);
+		assert.throws(
+			() => zoom.beatgridTempoAt([{ t: 0, bpm }], 1),
+			RangeError,
+			`beat bpm ${bpm} is corrupt grid data`
+		);
 	}
 });
 
 test('the reference bar tempo comes from the beats its row paints', () => {
-	const r = { id: 1, loaded: true, isMaster: true, bpm: 120, pitch: 1, durationMs: 300_000, positionMs: 0 };
-	const beats = [{ t: 0, bpm: 120 }, { t: 4, bpm: 128 }];
+	const r = {
+		id: 1,
+		loaded: true,
+		isMaster: true,
+		bpm: 120,
+		pitch: 1,
+		durationMs: 300_000,
+		positionMs: 0
+	};
+	const beats = [
+		{ t: 0, bpm: 120 },
+		{ t: 4, bpm: 128 }
+	];
 	assert.equal(zoom.waveZoomRefAt(r, 0, null).bpm, 120, 'no published beats: the track BPM');
 	assert.equal(zoom.waveZoomRefAt(r, 1000, beats).bpm, 120);
 	assert.equal(zoom.waveZoomRefAt(r, 5000, beats).bpm, 128, 'the painted tempo at the position');
@@ -201,11 +274,20 @@ test('the reference bar tempo comes from the beats its row paints', () => {
 test('the prefs blob validates zoom keys and names the storage key', () => {
 	assert.deepEqual(zoom.validateWaveZoomPrefFields({}, 'k'), {});
 	assert.deepEqual(
-		zoom.validateWaveZoomPrefFields({ wave_zoom: 'whole', wave_zoom_linked: false, wave_zoom_decks: { 2: '4' } }, 'k'),
+		zoom.validateWaveZoomPrefFields(
+			{ wave_zoom: 'whole', wave_zoom_linked: false, wave_zoom_decks: { 2: '4' } },
+			'k'
+		),
 		{ wave_zoom: 'whole', wave_zoom_linked: false, wave_zoom_decks: { 2: '4' } }
 	);
-	assert.throws(() => zoom.validateWaveZoomPrefFields({ wave_zoom: '12' }, 'k'), /^Error: k: malformed/);
-	assert.throws(() => zoom.validateWaveZoomPrefFields({ wave_zoom_decks: { 5: '4' } }, 'k'), /unknown deck 5/);
+	assert.throws(
+		() => zoom.validateWaveZoomPrefFields({ wave_zoom: '12' }, 'k'),
+		/^Error: k: malformed/
+	);
+	assert.throws(
+		() => zoom.validateWaveZoomPrefFields({ wave_zoom_decks: { 5: '4' } }, 'k'),
+		/unknown deck 5/
+	);
 	const prefs = { ...zoom.WAVE_ZOOM_PREF_DEFAULTS, wave_zoom_decks: { 2: '4' } };
 	assert.equal(zoom.deckWaveZoom(prefs, 2), '16', 'linked ignores a per-deck step');
 	assert.equal(zoom.deckWaveZoom({ ...prefs, wave_zoom_linked: false }, 2), '4');
@@ -225,12 +307,110 @@ function recordingContext() {
 }
 
 test('a beatgrid varies in tempo only when its beats disagree, so a constant grid costs no per-frame ticks', () => {
-	const constant = [{ t: 0, bpm: 120 }, { t: 0.5, bpm: 120 }, { t: 1, bpm: 120.004 }];
-	const varying = [{ t: 0, bpm: 120 }, { t: 0.5, bpm: 120 }, { t: 1, bpm: 124 }];
-	assert.equal(zoom.beatgridVariesTempo(constant), false, 'a hundredth-of-a-bpm jitter is the same grid');
+	const constant = [
+		{ t: 0, bpm: 120 },
+		{ t: 0.5, bpm: 120 },
+		{ t: 1, bpm: 120.004 }
+	];
+	const varying = [
+		{ t: 0, bpm: 120 },
+		{ t: 0.5, bpm: 120 },
+		{ t: 1, bpm: 124 }
+	];
+	assert.equal(
+		zoom.beatgridVariesTempo(constant),
+		false,
+		'a hundredth-of-a-bpm jitter is the same grid'
+	);
 	assert.equal(zoom.beatgridVariesTempo(varying), true);
 	assert.equal(zoom.beatgridVariesTempo(null), false, 'no grid never varies');
 	assert.equal(zoom.beatgridVariesTempo([{ t: 0, bpm: 120 }]), false);
+});
+
+test('[if] the reference crosses a tempo boundary at 16 bars below half the track [then] the live windowS changes, [else stop].', () => {
+	const deck = {
+		id: 1,
+		loaded: true,
+		isMaster: true,
+		bpm: 120,
+		pitch: 1,
+		durationMs: 300_000,
+		positionMs: 0
+	};
+	const beats = [
+		{ t: 0, bpm: 120 },
+		{ t: 4, bpm: 128 }
+	];
+	const halfS = deck.durationMs / 1000 / deck.pitch / 2;
+	const before = zoom.waveZoomWindowS('16', zoom.waveZoomRefAt(deck, 2000, beats));
+	const after = zoom.waveZoomWindowS('16', zoom.waveZoomRefAt(deck, 5000, beats));
+	assert.ok(
+		before <= halfS && after <= halfS,
+		'ordinary bar zoom stays at or below half the track'
+	);
+	assert.notEqual(before, after, 'the bar window follows the local tempo at the painted position');
+});
+
+test('[if] a variable grid plays past a tempo change [then] lyric and stem overlays tick without a transport sample, [else stop].', () => {
+	const beats = [
+		{ t: 0, bpm: 120 },
+		{ t: 4, bpm: 128 }
+	];
+	assert.equal(
+		zoom.waveZoomOverlayFrameTick(false, false, false, zoom.waveZoomRefTempoLive(true, beats)),
+		true
+	);
+});
+
+test('[if] the reference plays a varying grid while a follower row is stopped [then] refTempoLive stays on, [else stop].', () => {
+	const beats = [
+		{ t: 0, bpm: 120 },
+		{ t: 4, bpm: 128 }
+	];
+	assert.equal(zoom.waveZoomRefTempoLive(true, beats), true);
+	assert.equal(
+		zoom.waveZoomRefTempoLive(false, beats),
+		false,
+		'a stopped reference needs no follower tick'
+	);
+});
+
+test('[if] the beatgrid is constant within 0.01 BPM [then] refTempoLive stays off, [else stop].', () => {
+	const constant = [
+		{ t: 0, bpm: 120 },
+		{ t: 4, bpm: 120.004 }
+	];
+	assert.equal(zoom.waveZoomRefTempoLive(true, constant), false);
+	assert.equal(zoom.waveZoomOverlayFrameTick(false, false, false, false), false);
+});
+
+test('[if] refTempoLive adds per-frame zoom math [then] ten thousand frames stay sub-millisecond median, [else stop].', () => {
+	const deck = {
+		id: 1,
+		loaded: true,
+		isMaster: true,
+		bpm: 120,
+		pitch: 1,
+		durationMs: 300_000,
+		positionMs: 0
+	};
+	const beats = [
+		{ t: 0, bpm: 120 },
+		{ t: 4, bpm: 128 }
+	];
+	const warm = 500;
+	const n = 10_000;
+	for (let i = 0; i < warm; i++) {
+		const ms = (i * 17) % 120_000;
+		zoom.waveZoomWindowS('16', zoom.waveZoomRefAt(deck, ms, beats));
+	}
+	const t0 = performance.now();
+	for (let i = 0; i < n; i++) {
+		const ms = (i * 17) % 120_000;
+		zoom.waveZoomWindowS('16', zoom.waveZoomRefAt(deck, ms, beats));
+	}
+	const medianUs = ((performance.now() - t0) / n) * 1000;
+	assert.ok(medianUs < 1000, `per-frame zoom view median ${medianUs.toFixed(1)} us`);
 });
 
 test('an invalid reference pitch throws instead of silently selecting the 1.5 s bar or a 96 s whole track', () => {
@@ -238,10 +418,17 @@ test('an invalid reference pitch throws instead of silently selecting the 1.5 s 
 		const ref = { bpm: null, pitch, durationMs: 180_000, positionMs: 0 };
 		assert.throws(() => zoom.waveZoomWindowS('16', ref), RangeError, `pitch ${pitch} bars`);
 		assert.throws(() => zoom.waveZoomWindowS('whole', ref), RangeError, `pitch ${pitch} whole`);
-		assert.throws(() => zoom.wavePlayheadFrac('elastic', 100, ref), RangeError, `pitch ${pitch} playhead`);
+		assert.throws(
+			() => zoom.wavePlayheadFrac('elastic', 100, ref),
+			RangeError,
+			`pitch ${pitch} playhead`
+		);
 	}
 	// Control: a genuinely absent BPM still takes the documented fallback.
-	assert.equal(zoom.waveZoomWindowS('16', { bpm: null, pitch: 1, durationMs: 180_000, positionMs: 0 }), 16 * 1.5);
+	assert.equal(
+		zoom.waveZoomWindowS('16', { bpm: null, pitch: 1, durationMs: 180_000, positionMs: 0 }),
+		16 * 1.5
+	);
 });
 
 test('a present but malformed reference BPM throws instead of taking the 1.5 s bar fallback', () => {
@@ -252,7 +439,13 @@ test('a present but malformed reference BPM throws instead of taking the 1.5 s b
 });
 
 test('the click target refuses a playhead place outside the row', () => {
-	const base = { centerPositionMs: 60_000, durationMs: 180_000, pointerX: 100, widthPx: 400, windowSeconds: 24 };
+	const base = {
+		centerPositionMs: 60_000,
+		durationMs: 180_000,
+		pointerX: 100,
+		widthPx: 400,
+		windowSeconds: 24
+	};
 	assert.throws(() => scrub.waveClickTargetMs({ ...base, playheadFrac: 1.5 }), RangeError);
 	assert.throws(() => scrub.waveClickTargetMs({ ...base, playheadFrac: NaN }), RangeError);
 	assert.throws(() => scrub.waveClickTargetMs({ ...base }), RangeError, 'playheadFrac is required');
@@ -260,20 +453,54 @@ test('the click target refuses a playhead place outside the row', () => {
 
 test('the row refuses to paint without its zoom geometry instead of falling back to the 24 s centered view', () => {
 	const base = {
-		widthCss: 1000, heightCss: 60, positionMs: 0, durationMs: 0, anlz: null,
-		palette: { bg: '#000' }, pitch: 1, loop: null
+		widthCss: 1000,
+		heightCss: 60,
+		positionMs: 0,
+		durationMs: 0,
+		anlz: null,
+		palette: { bg: '#000' },
+		pitch: 1,
+		loop: null
 	};
-	assert.throws(() => render.drawWaveRow(recordingContext(), { ...base, playheadFrac: 0.5 }), /windowS/, 'windowS is required');
-	assert.throws(() => render.drawWaveRow(recordingContext(), { ...base, windowS: 0, playheadFrac: 0.5 }), /windowS/);
-	assert.throws(() => render.drawWaveRow(recordingContext(), { ...base, windowS: 24 }), /playheadFrac/, 'playheadFrac is required');
-	assert.throws(() => render.drawWaveRow(recordingContext(), { ...base, windowS: 24, playheadFrac: 1.5 }), /playheadFrac/);
-	assert.doesNotThrow(() => render.drawWaveRow(recordingContext(), { ...base, windowS: render.WAVE_WINDOW_S, playheadFrac: 0.5 }));
+	assert.throws(
+		() => render.drawWaveRow(recordingContext(), { ...base, playheadFrac: 0.5 }),
+		/windowS/,
+		'windowS is required'
+	);
+	assert.throws(
+		() => render.drawWaveRow(recordingContext(), { ...base, windowS: 0, playheadFrac: 0.5 }),
+		/windowS/
+	);
+	assert.throws(
+		() => render.drawWaveRow(recordingContext(), { ...base, windowS: 24 }),
+		/playheadFrac/,
+		'playheadFrac is required'
+	);
+	assert.throws(
+		() => render.drawWaveRow(recordingContext(), { ...base, windowS: 24, playheadFrac: 1.5 }),
+		/playheadFrac/
+	);
+	assert.doesNotThrow(() =>
+		render.drawWaveRow(recordingContext(), {
+			...base,
+			windowS: render.WAVE_WINDOW_S,
+			playheadFrac: 0.5
+		})
+	);
 });
 
 test('the row draws its playhead at the zoom place, and a click there lands on the deck position', () => {
 	const frame = (playheadFrac) => ({
-		widthCss: 1000, heightCss: 60, positionMs: 0, durationMs: 0, anlz: null,
-		palette: { bg: '#000' }, pitch: 1, loop: null, windowS: 300, playheadFrac: playheadFrac ?? 0.5
+		widthCss: 1000,
+		heightCss: 60,
+		positionMs: 0,
+		durationMs: 0,
+		anlz: null,
+		palette: { bg: '#000' },
+		pitch: 1,
+		loop: null,
+		windowS: 300,
+		playheadFrac: playheadFrac ?? 0.5
 	});
 	const core = (ctx) => ctx.rects.find((r) => r.w === 1 && r.alpha === 1);
 	const centered = recordingContext();
@@ -283,23 +510,53 @@ test('the row draws its playhead at the zoom place, and a click there lands on t
 	render.drawWaveRow(glided, frame(0.83));
 	assert.equal(core(glided).x, 830);
 	const target = scrub.waveClickTargetMs({
-		centerPositionMs: 250_000, durationMs: 300_000, pointerX: 830, widthPx: 1000,
-		windowSeconds: 300, playheadFrac: 0.83
+		centerPositionMs: 250_000,
+		durationMs: 300_000,
+		pointerX: 830,
+		widthPx: 1000,
+		windowSeconds: 300,
+		playheadFrac: 0.83
 	});
 	assert.equal(target, 250_000);
 	assert.equal(
-		scrub.waveClickTargetMs({ centerPositionMs: 250_000, durationMs: 300_000, pointerX: 500, widthPx: 1000, windowSeconds: 300, playheadFrac: 0.5 }),
+		scrub.waveClickTargetMs({
+			centerPositionMs: 250_000,
+			durationMs: 300_000,
+			pointerX: 500,
+			widthPx: 1000,
+			windowSeconds: 300,
+			playheadFrac: 0.5
+		}),
 		250_000,
 		'without a place the click math stays centered'
 	);
 });
 
 test('[ and ] zoom; - and = still resize the loop', () => {
-	const key = (k) => ({ code: '', key: k, target: null, metaKey: false, ctrlKey: false, altKey: false });
-	assert.deepEqual(routing.resolvePerformanceShortcutAction(key('[')), { kind: 'wave-zoom', direction: 'out' });
-	assert.deepEqual(routing.resolvePerformanceShortcutAction(key(']')), { kind: 'wave-zoom', direction: 'in' });
-	assert.deepEqual(routing.resolvePerformanceShortcutAction(key('-')), { kind: 'loop-resize', factor: 0.5 });
-	assert.deepEqual(routing.resolvePerformanceShortcutAction(key('=')), { kind: 'loop-resize', factor: 2 });
+	const key = (k) => ({
+		code: '',
+		key: k,
+		target: null,
+		metaKey: false,
+		ctrlKey: false,
+		altKey: false
+	});
+	assert.deepEqual(routing.resolvePerformanceShortcutAction(key('[')), {
+		kind: 'wave-zoom',
+		direction: 'out'
+	});
+	assert.deepEqual(routing.resolvePerformanceShortcutAction(key(']')), {
+		kind: 'wave-zoom',
+		direction: 'in'
+	});
+	assert.deepEqual(routing.resolvePerformanceShortcutAction(key('-')), {
+		kind: 'loop-resize',
+		factor: 0.5
+	});
+	assert.deepEqual(routing.resolvePerformanceShortcutAction(key('=')), {
+		kind: 'loop-resize',
+		factor: 2
+	});
 	assert.equal(routing.resolvePerformanceShortcutAction({ ...key('['), metaKey: true }), null);
 });
 
@@ -342,7 +599,10 @@ test('the zoom commands reach the prefs, the saved blob and the snapshot', async
 		assert.equal(ui().wave_zoom_decks['2'], '64', 'unlinked, one deck steps on its own');
 		assert.equal(ui().wave_zoom_decks['1'], 'whole');
 		await assert.rejects(dispatch({ type: 'set_wave_zoom', zoom: '12' }), /wave_zoom must be/);
-		await assert.rejects(dispatch({ type: 'wave_zoom_step', direction: 'sideways' }), /direction must be in or out/);
+		await assert.rejects(
+			dispatch({ type: 'wave_zoom_step', direction: 'sideways' }),
+			/direction must be in or out/
+		);
 		await dispatch({ type: 'set_wave_zoom_options', playhead: 'elastic', linked: true });
 		await dispatch({ type: 'set_wave_zoom', zoom: '16' });
 	} finally {
@@ -353,7 +613,9 @@ test('the zoom commands reach the prefs, the saved blob and the snapshot', async
 });
 
 test('the playhead core clamps to the last drawable column at the reference end', async () => {
-	const { playheadCenterX } = await loadTypeScriptModule('src/lib/components/rb/wave/wave-playhead-render.ts');
+	const { playheadCenterX } = await loadTypeScriptModule(
+		'src/lib/components/rb/wave/wave-playhead-render.ts'
+	);
 	assert.equal(playheadCenterX(1000, 1), 999, 'the exact end stays on the canvas');
 	assert.equal(playheadCenterX(1000, 0.5), 500);
 	assert.equal(playheadCenterX(1000, 0), 0);
@@ -371,5 +633,9 @@ test('a click on the drawn playhead core seeks to the place it shows, including 
 		widthPx: 1000,
 		windowSeconds: 100
 	});
-	assert.equal(atEnd, 300_000, 'the click on the visible core is the reference end, not one pixel before it');
+	assert.equal(
+		atEnd,
+		300_000,
+		'the click on the visible core is the reference end, not one pixel before it'
+	);
 });

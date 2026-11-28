@@ -17,13 +17,14 @@ and the same per-``stable_id`` monthly track charge as ``stems/bundle-presign``.
 from __future__ import annotations
 
 import hashlib
+from functools import partial
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.cloud import asset_store
 from apps.cloud.asset_store import AssetStoreError
-from apps.cloud.config import CloudConfig, MissingEnvError
+from apps.cloud.config import CloudConfig
 from apps.cloud.hub_lyrics_pair_client import LYRICS_PAIR_DIGEST_MISMATCH, LYRICS_PAIR_PRESIGN_FAILED
 from apps.shared.stable_id import is_safe_stable_id_segment
 from apps.sync_hub import entitlement_gate, service_credentials
@@ -32,6 +33,7 @@ from apps.sync_hub.service_request import (
 )
 from apps.sync_hub.service_request import (
     _require_credential,
+    hub_r2_clients,
 )
 from apps.sync_hub.service_stem_assets import _charge_bundle, _gate_stems, _meter_plan, _meter_refusals
 
@@ -74,20 +76,7 @@ class PairUploadPresignResponse(BaseModel):
     files: list[PairUploadFileOut]
 
 
-def _hub_r2_clients() -> tuple[CloudConfig, asset_store.AssetS3Client]:
-    """Build the hub's own R2 clients or answer 503 naming the missing config."""
-    try:
-        cfg = CloudConfig.from_env()
-        asset_store.require_credentials(cfg)
-    except MissingEnvError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": LYRICS_PAIR_PRESIGN_FAILED,
-                "message": f"hub has no R2 credentials configured: {exc}",
-            },
-        ) from exc
-    return cfg, asset_store.boto3_asset_client(cfg)
+_hub_r2_clients = partial(hub_r2_clients, LYRICS_PAIR_PRESIGN_FAILED)
 
 
 def _stored_digest_ok(cfg: CloudConfig, s3: asset_store.AssetS3Client, digest: str) -> bool | None:

@@ -1,5 +1,5 @@
 // requirement: LYR-12, UX-MENU-01
-// Issue #13352 ((private path), Goal): the LYR trigger is the same
+// Issue #13352 (private-path-redacted, Goal): the LYR trigger is the same
 // real control in every skin, so the Gothic (mono-dev) skin must not own its colors,
 // must not detach it from the lyrics action, and must never disable it.
 // [if] the Gothic skin stylesheet changes LYR colors [then] this file fails, [else stop].

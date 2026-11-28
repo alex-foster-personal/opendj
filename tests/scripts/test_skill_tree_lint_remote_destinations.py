@@ -62,6 +62,7 @@ def test_a_remote_url_is_not_a_skill_reference(tmp_path: Path) -> None:
         "Clone git@build.host1:org/skills/target-skill/SKILL.md first.",
         # Codex P2 BLOCKING on #3846: the SCP user is optional.
         "Clone 192.168.1.2:org/skills/target-skill/SKILL.md first.",
+        "Clone work_host:org/skills/target-skill/SKILL.md first.",
         "Clone [::1]:org/skills/target-skill first.",
         "Clone [2001:db8::1]:../target-skill first.",
         # Codex P2 BLOCKING on #3846: a local file's fragment or query is a place
@@ -223,7 +224,7 @@ def test_a_remote_url_is_not_a_skill_reference(tmp_path: Path) -> None:
     # neither is a `skill:` invocation or a label followed by a space.
     for body in (
         "Then see ../target-skill/SKILL.md.",
-        "Then see (private path).",
+        "Then see private-path-redacted.",
         "Then see .agents//skills/target-skill.",
         "Then run skill:target-skill.",
         # Codex P2 BLOCKING on #3846: a call written after an anchored path in
@@ -236,12 +237,12 @@ def test_a_remote_url_is_not_a_skill_reference(tmp_path: Path) -> None:
         "Run `../runner --then target-skill`.",
         # Codex P2 BLOCKING on #3846: so is a path argument that resolves to it.
         "Run `../runner ../target-skill/SKILL.md`.",
-        "Run `../runner --into (private path)`.",
+        "Run `../runner --into private-path-redacted`.",
         "Note: see skills/target-skill.",
-        "Then see (private path):42.",
+        "Then see private-path-redacted:42.",
         # Sol P1 BLOCKING on #3846: a missing file in another skill is still a handoff.
-        "Then [see]((private path)).",
-        '<p>Then <a href="(private path)">see</a>.</p>',
+        "Then [see](private-path-redacted).",
+        '<p>Then <a href="private-path-redacted">see</a>.</p>',
         "Then see v1.20/skills/target-skill.",
         "Then see 1.2.3/skills/target-skill.",
         # Control for the SCP fix: a colon that ends a sentence is not a path.

@@ -6,6 +6,7 @@ import {
 	wireBeatFxChannel
 } from '$lib/rb/beat-fx-insert';
 import type { MeterTapSource } from '$lib/rb/meter-tap';
+import { liveChannelFaderGainFor } from '$lib/rb/channel-fader-gain-law';
 import { colorFilterParamsForBuild, colorFxChannelBuilt } from '$lib/rb/color-fx.svelte';
 import {
 	buildDeckChannelGraphCore,
@@ -13,17 +14,20 @@ import {
 	type DeckChannelNodes
 } from '$lib/rb/deck-channel-graph-core';
 import type { LoopState } from '$lib/rb/deck-state-types';
+import { applyEqVoicing, registerEqVoicingApplier } from '$lib/rb/eq-voicing';
 import type { DeckId } from '$lib/rb/deck-slots';
 import { StretchDeckProcessor } from '$lib/rb/stretch-adapter';
-import { TRIM_MAX_GAIN } from '$lib/player/constants';
+import { uiPrefs } from '$lib/rb/prefs.svelte';
+import { trimStageLinear, type TrimRangeDb } from '$lib/rb/trim-law';
 
 export type { DeckChannelNodes } from '$lib/rb/deck-channel-graph-core';
+export { registerEqVoicingApplier } from '$lib/rb/eq-voicing';
 
 /** AUTOGAIN-02: the trim stage law, one place for the graph build and every
- * knob move: TRIM knob (0..1, 0.5 unity) x TRIM_MAX_GAIN x the deck's auto
- * gain, so the knob rides on top of auto gain. */
-export function trimStageGain(trimKnob: number, deck: DeckId): number {
-	return trimKnob * TRIM_MAX_GAIN * autoGainLinear(deck);
+ * knob move: the TRIM knob's gain under the range (0..1, 0.5 unity, issue #10108)
+ * x the deck's auto gain, so the knob rides on top of auto gain. */
+export function trimStageGain(trimKnob: number, deck: DeckId, rangeDb: TrimRangeDb): number {
+	return trimStageLinear(trimKnob, autoGainLinear(deck), rangeDb);
 }
 
 /** Set a deck's trim stage from its knob and auto gain (no-op before the graph exists). */
@@ -33,7 +37,8 @@ export function applyTrimStage(
 	deck: DeckId,
 	setParam: (param: AudioParam, value: number) => void
 ): void {
-	if (nodes !== null) setParam(nodes.trim.gain, trimStageGain(trimKnob, deck));
+	if (nodes !== null)
+		setParam(nodes.trim.gain, trimStageGain(trimKnob, deck, uiPrefs.trim_range_db));
 }
 
 // The engine reaches the trim stage's auto gain input through the module that owns the stage.
@@ -53,13 +58,23 @@ export function buildDeckChannelGraph(deps: DeckChannelGraphDeps): MeterTapSourc
 	// Issue #9782: the beat FX unit hangs off each fader only with `fx.beat_rack` on.
 	const beatFx = beatFxRackEnabled() ? buildBeatFxInsert(deps.ctx, deps.masterGain) : null;
 	if (beatFx === null) clearLiveBeatFxInsert();
+	// Issue #10127: the EQ voicing setting ramps the built bands' corners (eq-voicing.ts).
+	const built: DeckChannelNodes[] = [];
+	registerEqVoicingApplier((set) => {
+		for (const nodes of built) applyEqVoicing(nodes, set, deps.ctx.currentTime);
+	});
 	return buildDeckChannelGraphCore({
 		...deps,
-		trimStageGain,
+		onDeck: (deck, nodes, tap) => {
+			built.push(nodes);
+			deps.onDeck(deck, nodes, tap);
+		},
+		trimStageGain: (trimKnob, deck) => trimStageGain(trimKnob, deck, uiPrefs.trim_range_db),
 		colorFilterParamsForBuild,
 		colorFxChannelBuilt,
 		postFaderInsert: (deck, fader) =>
-			beatFx === null ? fader : wireBeatFxChannel(beatFx, deck, fader)
+			beatFx === null ? fader : wireBeatFxChannel(beatFx, deck, fader),
+		faderGainFor: liveChannelFaderGainFor
 	});
 }
 
@@ -357,12 +372,17 @@ export {
 	masterBusPathGain,
 	parseDjOutputProfile,
 	resolveDjOutputProfile,
+	resolveEngineAudioRouting,
+	applyAudioOutputMode,
+	EXTERNAL_MIXER_PAIR_TABLE,
+	resolveOutputTopologyPrecedence,
 	wireAudioOutputTopology,
 	type DjOutputProfile
 } from '$lib/rb/audio-output-topology';
 export {
 	clearDjOutputResolution,
-	publishDjOutputResolution
+	publishDjOutputResolution,
+	publishPerformanceAudioRouting
 } from '$lib/rb/audio-output-status.svelte';
 // Bug #58 graph-rebuild retry and the engine-recovery stop marker, re-exported
 // for audio-engine.svelte.ts so that file stays inside the import fan-out ratchet.
@@ -388,3 +408,4 @@ export {
 } from '$lib/rb/stretch-worklet-ready';
 // COLORFX-01: the color knob's per-effect drive, re-exported for the same reason.
 export { applyColorKnob } from '$lib/rb/color-fx.svelte';
+export { attachRoomSpeakersNode } from '$lib/rb/link/room-speakers.svelte';

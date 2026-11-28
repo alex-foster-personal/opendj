@@ -13,7 +13,10 @@ const res = (status, body) => ({ status, json: async () => body });
 
 test('lighting output disabled by flag shows off', async () => {
 	/** [if] lighting output is disabled by feature flag [then] the chip reads "Lights off", [else stop]. */
-	assert.equal(await mod.fetchLightingChipState(async () => res(409, null)), 'off');
+	const { calls, fetchFn } = flagsFetch(res(200, flagsBody(false)));
+	const poll = await mod.pollLightingChip(null, fetchFn);
+	assert.deepEqual(poll, { outputEnabled: false, state: 'off' });
+	assert.deepEqual(calls, [mod.FLAGS_PATH]);
 	assert.equal(mod.describeLightingChip('off').label, 'Lights off');
 });
 

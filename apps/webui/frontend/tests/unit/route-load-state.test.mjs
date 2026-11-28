@@ -123,8 +123,8 @@ describe('the routes use these outcomes', () => {
 		assert.match(src, /catch \(exc\)[\s\S]{0,120}loadError = describeLoadError\(exc\)/);
 		assert.match(src, /Could not load pairings: \{loadError\}/);
 		assert.match(src, /onclick=\{\(\) => void load\(\)\}>Retry</);
-		assert.match(src, /No pairings yet\. Add your first one above\./);
-		assert.match(src, /No \$\{source\} pairings/);
+		assert.match(src, /No pairings yet\. Paste two track IDs above/);
+		assert.match(src, /No pairings of this kind\. Choose all to see every pairing\./);
 	});
 
 	it('/pairings names tracks by artist and title, falling back to the id only when the lookup fails', () => {
@@ -147,7 +147,7 @@ describe('the routes use these outcomes', () => {
 	});
 
 	it('/track settles to not-found or an error instead of loading forever', () => {
-		const src = read('src/routes/track/[stable_id]/+page.svelte');
+		const src = read('src/lib/components/track/TrackDetail.svelte');
 		assert.match(src, /catch \(exc\) \{\s*loadError = routeLoadError\(exc\);/);
 		assert.match(
 			src,
@@ -156,7 +156,7 @@ describe('the routes use these outcomes', () => {
 	});
 
 	it('/track saves notes on blur only when they changed, and shows a failed save', () => {
-		const src = read('src/routes/track/[stable_id]/+page.svelte');
+		const src = read('src/lib/components/track/TrackDetail.svelte');
 		assert.match(src, /onblur=\{\(e\) => saveNotesOnBlur\(/);
 		assert.match(src, /if \(!track \|\| !notesChanged\(track\.notes, next\)\) return;/);
 		assert.doesNotMatch(src, /onblur=\{\(e\) => applyPatch\(/);

@@ -2,9 +2,20 @@
 
     opendj playlist thumbnail <playlist-id> [--size 64|232] [--out FILE]
     opendj playlist export <playlist-id> --format txt|csv|m3u8|rekordbox-xml [--out FILE]
+    opendj playlist pin-offline <playlist-id> --machine-id <machine-id>
+    opendj playlist unpin-offline <playlist-id> --machine-id <machine-id>
     opendj playlist summary <playlist-id>
     opendj playlist import <file.m3u|file.m3u8> [--name NAME]
     opendj playlist save-order <playlist_id> (--by FIELD [--desc] | --ids ITEM_ID...)
+    opendj playlist add <playlist_id> <stable_id>... [--at N]
+    opendj playlist remove <playlist_id> <item_id>...
+    opendj playlist new <name> [--folder] [--parent ID]
+    opendj playlist rename <playlist_id> <name>
+    opendj playlist move <playlist_id> (--parent ID | --root) [--index N]
+    opendj playlist delete <playlist_id>
+
+``add`` and ``remove`` live in ``playlist_items_cli``; ``new``, ``rename``,
+``move`` and ``delete`` in ``playlist_admin_cli``.
 
 ``import`` posts the file to ``POST /api/v1/playlists/import``: a new playlist
 of the tracks whose file paths match, in file order, with the unmatched paths
@@ -37,16 +48,36 @@ from urllib.parse import quote
 
 import httpx
 
-from apps.opendj_cli import EXIT_CONFIRMED, EXIT_FAILED, EXIT_NO_ENGINE
+from apps.opendj_cli import (
+    EXIT_CONFIRMED,
+    EXIT_FAILED,
+    EXIT_NO_ENGINE,
+    playlist_admin_cli,
+    playlist_items_cli,
+    playlist_pins_cli,
+)
 from apps.opendj_cli.api_cli import UsageError, resolve_backend_base_url
 from apps.opendj_cli.origin import EngineNotRunning
 from apps.opendj_cli.refusal import fail as _fail
+
+_POLICY_AND_ADMIN_MODULES = {
+    **dict.fromkeys(playlist_admin_cli.VERBS, playlist_admin_cli),
+    **dict.fromkeys(playlist_pins_cli.VERBS, playlist_pins_cli),
+}
 
 REQUEST_TIMEOUT_S = 60.0
 USAGE = (
     "usage: opendj playlist thumbnail <playlist-id> [--size 64|232] [--out FILE]\n"
     "       opendj playlist export <playlist-id> --format txt|csv|m3u8|rekordbox-xml [--out FILE]\n"
-    "       opendj playlist summary <playlist-id>"
+    "       opendj playlist pin-offline <playlist-id> --machine-id <machine-id>\n"
+    "       opendj playlist unpin-offline <playlist-id> --machine-id <machine-id>\n"
+    "       opendj playlist summary <playlist-id>\n"
+    "       opendj playlist add <playlist_id> <stable_id>... [--at N]\n"
+    "       opendj playlist remove <playlist_id> <item_id>...\n"
+    "       opendj playlist new <name> [--folder] [--parent ID]\n"
+    "       opendj playlist rename <playlist_id> <name>\n"
+    "       opendj playlist move <playlist_id> (--parent ID | --root) [--index N]\n"
+    "       opendj playlist delete <playlist_id>"
 )
 IMPORT_USAGE = "usage: opendj playlist import <file.m3u|file.m3u8> [--name NAME]"
 IMPORT_PATH = "/api/v1/playlists/import"
@@ -174,6 +205,10 @@ def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None)
         return run_save_order(rest, as_json=as_json, lock=lock)
     if list(rest)[:1] == ["import"]:
         return run_import(list(rest)[1:], as_json=as_json, lock=lock)
+    if list(rest)[:1] in (["add"], ["remove"]):
+        return playlist_items_cli.run(rest[0], list(rest)[1:], as_json=as_json, lock=lock)
+    if next(iter(rest), None) in _POLICY_AND_ADMIN_MODULES:
+        return _POLICY_AND_ADMIN_MODULES[rest[0]].run(rest[0], list(rest)[1:], as_json=as_json, lock=lock)
     if list(rest)[:1] == ["summary"]:
         if len(rest) != 2:
             return _fail(as_json, "usage", USAGE, EXIT_FAILED)

@@ -4,7 +4,7 @@ Compares EBU R128 integrated loudness (LUFS) of a source excerpt and its offline
 render. Uses :mod:`apps.loudness.scan` (ffmpeg ``ebur128``); there is no fallback
 measurement path and unreadable inputs never receive a fabricated value.
 
-Offline render hygiene (0.5 LU) is named in (private path)
+Offline render hygiene (0.5 LU) is named in docs/prd/key-lock-and-key-sync.md
 quality signal context and transition parity scoring; this helper centralises the
 same tolerance for pytest and CLI callers.
 """

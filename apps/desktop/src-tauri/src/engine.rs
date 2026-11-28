@@ -66,7 +66,7 @@ pub const BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 /// jobs still forking (`_SPAWN_SETTLE_S`, apps/engine_core/jobs/runner.py),
 /// cancelling the forks that outlast it (`_FORK_ABORT_WAIT_S`, same file)
 /// then reaping its worker groups (`WORKER_TERMINATE_GRACE_S`,
-/// apps/engine_core/jobs/reap.py), worst case one after another. (private path) holds
+/// apps/engine_core/jobs/reap.py), worst case one after another. private-path-redacted holds
 /// that sum under this number. Job
 /// workers lead their own sessions, so this group's SIGKILL never reaches
 /// them: a SIGKILL that lands before the runner has reaped them leaves them
@@ -371,10 +371,10 @@ impl Drop for Engine {
 /// Chosen to sit outside every port this repo hands out or binds: below the
 /// worktree pools (backend 8680+, frontend 9400+, every lane shifts upward),
 /// clear of the dev defaults 8585/5173, of every fixed port in
-/// `(private path)`, and of every e2e suite port; it is itself listed
+/// `private-path-redacted`, and of every e2e suite port; it is itself listed
 /// in `RESERVED_FIXED_PORTS` (`apps/webui/port_config.py`) so the worktree
 /// allocator never hands it out. Also clear of macOS's own AirPlay receiver
-/// (5000/7000). `(private path)` re-checks all of that
+/// (5000/7000). `private-path-redacted` re-checks all of that
 /// against the live files, so a later reservation cannot silently collide.
 pub const PREFERRED_ENGINE_PORT: u16 = 7700;
 

@@ -13,6 +13,12 @@ import type { HotCueSlot } from '$lib/rb/hot-cue-types';
 import { engagedLoopForHotCue } from '$lib/rb/hot-cue-loop';
 import type { ControllerPadMode } from '$lib/rb/midi/midi-types';
 import { dispatchPerformanceCommand } from '$lib/rb/performance-ipc.svelte';
+import {
+	pressBeatLoopRoll,
+	releaseBeatLoopRoll,
+	releaseBeatLoopRollSource,
+	resetBeatLoopRollRuntime
+} from '$lib/rb/beat-loop-roll-runtime.svelte';
 import { stemDialAssignment, type EqDial } from '$lib/rb/stem-dial-map';
 import type { StemControl } from '$lib/rb/stem-types';
 import { hotCueEditsAllowed } from '$lib/rb/track-source';
@@ -72,26 +78,12 @@ const _padModes = new Map<string, Record<DeckId, ControllerPadMode>>();
 // even when the same track is loaded again. Auto length is a deck preference.
 type LoopGesture = { generation: number; inMs: number | null; autoBeats: number };
 const _loopGestures = new Map<string, Partial<Record<DeckId, LoopGesture>>>();
-// The most recent held pad owns each deck's momentary loop. An older pad or
-// another controller cannot release it. SHIFT changes the wire bank, not the
-// physical pad identity, so a modifier change during a hold still releases.
-type BounceHold = { device: string; pad: number; generation: number };
-const _bounceHolds = new Map<DeckId, BounceHold>();
-
-function _releaseBounce(deck: DeckId, deviceId: string | undefined, pad?: number): void {
-	const hold = _bounceHolds.get(deck);
-	if (hold === undefined || hold.device !== _controllerKey(deviceId) ||
-		(pad !== undefined && hold.pad !== pad)) return;
-	_bounceHolds.delete(deck);
-	if (deckStates[deck].stable_id !== null && deckStates[deck].load_generation === hold.generation) {
-		void dispatchPerformanceCommand({ type: 'loop', deck, loop: null, if_load_generation: hold.generation });
-	}
-}
-
 /** Called only for an observed disconnected device, never inferred from a
  * missing test input. Reconnection starts with a fresh controller surface. */
 export function releaseControllerDevice(deviceId: string): void {
-	for (const deck of _bounceHolds.keys()) _releaseBounce(deck, deviceId);
+	for (const deck of [1, 2, 3, 4] as const) {
+		releaseBeatLoopRollSource(deck, _controllerKey(deviceId), undefined, 'app-command');
+	}
 	_padModes.delete(deviceId);
 	_loopGestures.delete(deviceId);
 }
@@ -133,7 +125,7 @@ export function controllerPadMode(deviceId: string | undefined, deck: DeckId): C
 export function resetControllerPadRuntime(): void {
 	// Route unmount owns engine disposal; do not enqueue cleanup commands into
 	// the command session it is about to invalidate.
-	_bounceHolds.clear();
+	resetBeatLoopRollRuntime();
 	_padModes.clear();
 	_loopGestures.clear();
 }
@@ -301,7 +293,9 @@ export function selectControllerPadMode(
 	onModeChanged: () => void,
 	notify: Notify
 ): void {
-	if (controllerPadMode(deviceId, deck) !== mode) _releaseBounce(deck, deviceId);
+	if (controllerPadMode(deviceId, deck) !== mode) {
+		releaseBeatLoopRollSource(deck, _controllerKey(deviceId), undefined, 'app-command');
+	}
 	_padModesFor(deviceId)[deck] = mode;
 	onModeChanged();
 	if (mode === 'neural_mix' && !controllerStemPadsAvailable(deckStates[deck].stems)) {
@@ -322,7 +316,12 @@ export function runControllerPad(
 ): void {
 	// A release belongs to its original gesture, even after mode/SHIFT changes.
 	if (!pressed) {
-		_releaseBounce(deck, deviceId, pad);
+		releaseBeatLoopRoll(
+			deck,
+			{ source: _controllerKey(deviceId), pad, identity: 'midi' },
+			pressT0Ms,
+			'app-command'
+		);
 		return;
 	}
 	const mode = controllerPadMode(deviceId, deck);
@@ -350,10 +349,14 @@ export function runControllerPad(
 		return;
 	}
 	if (mode === 'bounce_loop') {
-		const generation = deckStates[deck].load_generation;
-		_bounceHolds.set(deck, { device: _controllerKey(deviceId), pad, generation });
-		void dispatchPerformanceCommand({ type: 'beat_loop', deck,
-			beats: CONTROLLER_LOOP_BEATS.bounce_loop[pad - 1], if_load_generation: generation });
+		const accepted = pressBeatLoopRoll(
+			deck,
+			{ source: _controllerKey(deviceId), pad, identity: 'midi' },
+			CONTROLLER_LOOP_BEATS.bounce_loop[pad - 1],
+			pressT0Ms,
+			'app-command'
+		);
+		if (!accepted) notify(`Deck ${deck}: roll stack is full - release a held pad first`, 'warn');
 		return;
 	}
 	if (mode === 'neural_mix') {

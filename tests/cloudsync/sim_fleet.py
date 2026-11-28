@@ -32,7 +32,7 @@ compare again.
 
 Envelope: a write whose stamp is at or below the version its own spoke
 already holds is SKIPPED and counted, never made. That write is the logged
-P2 skew wedge (``(private path)``): the hub rejects it and the spoke
+P2 skew wedge (``private-path-redacted``): the hub rejects it and the spoke
 raises ``SyncDigestMismatch`` on every retry, pending an owner decision on
 a skew tolerance. :class:`UnguardedFleetSim` lifts the guard, and the
 positive control in ``test_sim_property`` shows the simulation finds the
@@ -85,6 +85,7 @@ from .sim_fleet_setup import (
     seed_versions,
     spoke_clock_offset,
 )
+from .sim_deep_profile import DeepSimDiagnostics
 from .sim_oracle import PLAYLISTS, TRACKS, LwwKey, LwwOracle, RowKey, Version, read_versions
 
 _T = TypeVar("_T")
@@ -134,6 +135,9 @@ class FleetSim(RuleBasedStateMachine):
     def _count(self, what: str) -> None:
         self.stats[what] += 1
         event(what)
+        diag = DeepSimDiagnostics.active()
+        if diag is not None:
+            diag.note_rule(what)
 
     def _spoke(self, index: int) -> str:
         return self.spokes[index % len(self.spokes)]
@@ -468,6 +472,9 @@ class FleetSim(RuleBasedStateMachine):
             if self._run is not None:
                 self._epilogue()
         finally:
+            diag = DeepSimDiagnostics.active()
+            if diag is not None:
+                diag.note_example_finished()
             self._stack.close()
 
     def _epilogue(self) -> None:

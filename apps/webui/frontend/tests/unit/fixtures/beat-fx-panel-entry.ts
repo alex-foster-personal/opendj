@@ -2,7 +2,7 @@
 // the flag store share module instances.
 export * as panel from '$lib/rb/beat-fx-panel';
 export * as explainers from '$lib/rb/planned-explainers';
-export { parseBeatFxCommand } from '$lib/rb/beat-fx';
+export { BEAT_FX_BEATS, BEAT_FX_TRIPLET_BEATS, parseBeatFxCommand } from '$lib/rb/beat-fx';
 export { beatFxRackEnabled } from '$lib/rb/beat-fx-flag';
 export { beatFxView } from '$lib/rb/beat-fx-live.svelte';
 export {

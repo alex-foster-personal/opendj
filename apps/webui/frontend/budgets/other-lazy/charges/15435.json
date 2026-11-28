@@ -1,0 +1,9 @@
+{
+  "bytes": 512,
+  "measured_main": 602512,
+  "measured_with_pr": 602819,
+  "sha": "d8fd51f5c7",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 15435 grows other-lazy by +307 B gzip (CI measurement at d8fd51f5c7 over merge base 50a80ecd82): the OJ display-name labels and refused-address message shared with the deferred shell. Ceiled to 512 B for runner spread.",
+  "payback": "none planned; the growth is the OJ panel fixes' own code"
+}

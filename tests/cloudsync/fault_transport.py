@@ -27,6 +27,10 @@ one endpoint. A fault that never fires is a test that measured nothing, so
 Every call is recorded in :attr:`FaultTransport.calls`, which is what lets a
 test say "no push was ever sent" as a presence check on the log rather than
 an absence inferred from silence.
+
+When ``MDT_CLOUDSYNC_SIM_PROFILE=deep``, :mod:`tests.cloudsync.sim_deep_profile`
+samples rule and example progress from :mod:`tests.cloudsync.sim_fleet` during
+the same real simulation run.
 """
 
 from __future__ import annotations

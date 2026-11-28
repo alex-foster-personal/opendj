@@ -1,6 +1,6 @@
 """Library-wide rekordbox loop cues for the edge sampler, read-only.
 
-Spec: ``(private path)`` section 3.2 (slots come from loop hot cues and memory loops).
+Spec: ``private-path-redacted`` section 3.2 (slots come from loop hot cues and memory loops).
 One read of ``djmdCue`` for the whole library, converted exactly as the hot-cue reader converts
 one track's cues (``_cue_snapshot_from_row``, the same Kind to slot map, the same MP3 lead-in
 shift onto our timeline), then mapped to stable ids through ``track_vendor_ids``, the mapping

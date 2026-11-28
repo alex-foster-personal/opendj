@@ -1,8 +1,10 @@
 /**
- * The deck loader must appear above a selected, hovered track row and leave
- * the track's own line available for double-clicking.
+ * Pin fce26c7493b0 (the maintainer, Tue 8 Sep 2026 17:11 CEST): "deck loader 1,2,3,4 are
+ * now appearing ON THE SAME LINE as the track instead of above/below. Bad.
+ * blocks eg double clicking. should appear on hover when that track is
+ * selected, ABOVE the track."
  *
- * The regression is a HIT-TEST fact, not a styling opinion, so this
+ * The regression he feels is a HIT-TEST fact, not a styling opinion, so this
  * spec measures the RENDERED layout in a real browser rather than the source
  * (`tests/unit/quick-load-deck-box.test.mjs` and `deck-picker-corridor.test.mjs`
  * read the CSS text; neither can see where a box actually lands). While the
@@ -17,8 +19,9 @@
  * its "Starting up" screen until one is attached, so /performance cannot mount
  * without it. The root config already builds exactly that fixture and IS run
  * per PR (e2e.yml, "Root Playwright suite"). The `performance-*` configs need
- * the declared analyzed-library inputs and are wired into no workflow at all,
- * so this regression belongs in the root suite that runs per PR.
+ * the maintainer's personal library and are wired into no workflow at all, so a spec
+ * placed there would be unobserved test estate - the very thing he asked about
+ * in this batch ("are features even getting regression tests").
  *
  * Requirements (this file is the mini-PRD for the placement contract):
  *
@@ -64,7 +67,7 @@ const TRACK_ROW = '[data-testid="track-row"]';
  * deck box reverted or not: even `th.h-title`'s own centre resolves to the
  * deck's `DIV.main-row`, so the COLUMN HEADERS are unhittable at that height.
  * That is a pre-existing layout defect of its own, nothing to do with this
- * picker, and it would silently mask this spec's real subject. Test the
+ * pin's box, and it would silently mask this spec's real subject. Test the
  * placement where the layout it depends on actually holds.
  */
 const VIEWPORT = { width: 1280, height: 1000 };
@@ -149,10 +152,7 @@ test('the deck loader floats above the track row and leaves the row line clickab
 		const unreachable: string[] = [];
 		for (const target of targets) {
 			const rect = target.getBoundingClientRect();
-			const hit = document.elementFromPoint(
-				rect.left + rect.width / 2,
-				rect.top + rect.height / 2
-			);
+			const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
 			if (hit === null || !target.contains(hit)) {
 				// Name what is painting over it, and the whole stack under that
 				// point: "a DIV" is not enough to fix a stacking-context bug.
@@ -161,8 +161,7 @@ test('the deck loader floats above the track row and leaves the row line clickab
 					.slice(0, 5)
 					.map(
 						(element) =>
-							`${element.tagName}.${element.className}` +
-							`[z=${getComputedStyle(element).zIndex}]`
+							`${element.tagName}.${element.className}` + `[z=${getComputedStyle(element).zIndex}]`
 					)
 					.join(' > ');
 				unreachable.push(`${target.textContent?.trim()} -> ${stack}`);
@@ -237,7 +236,7 @@ test('the deck loader stays inert on a row that is hovered but not selected', as
 });
 
 /**
- * The picker's failure mode, one row up. A review finding on this file
+ * Pin fce26c7493b0's own failure mode, one row up. Sol's P1 on this file
  * (review thread 3961773278) pointed out that a box hanging above row N lands
  * on row N-1's title, and the box was `pointer-events: auto` across its whole
  * painted area while revealed - so the fix for "the picker swallows its OWN
@@ -335,7 +334,7 @@ test('a revealed picker does not intercept the row above it', async ({ page }) =
  * only the sticky column header and the top of the scroll container. A box
  * hanging upward from row 0 could be clipped away by the container's overflow
  * or painted over by the header, which would make its buttons unreachable
- * above the selected track row. Row 0 is also the row a user
+ * exactly where the pin says they should appear. Row 0 is also the row a user
  * meets first, so "it works from row 1 down" is not good enough.
  */
 test('the picker on the FIRST row is not clipped or covered by the sticky header', async ({

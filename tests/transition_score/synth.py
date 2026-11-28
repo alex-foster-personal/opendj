@@ -86,6 +86,15 @@ class Mutation:
     #: first 2 bars of the overlap, linear in dB, then held: the mix thins under the outgoing at unity, whose own audio
     #: (out_natural) keeps it. Default 0 keeps the locked clean fixture.
     out_mids_thin_lu: float = 0.0
+    #: #11557: the outgoing source's mid+high eases ``out_natural_mh_thin_lu`` down from the overlap start (the track's
+    #: outro thin), in ``out_natural`` only.
+    out_natural_mh_thin_lu: float = 0.0
+    #: #11557: the incoming body's mid+high is boosted by this many LU over the overlap until the handover (energy fill).
+    in_mid_high_fill_lu: float = 0.0
+    #: #11557: the outgoing deck's mid (vocal) held ``out_mid_high_sustained_lu`` down through the overlap until the swap.
+    out_mid_high_sustained_lu: float = 0.0
+    #: #11557: names ``bass_hit_s`` on the render context at the swap (recovery at the bass entry).
+    bass_hit_at_swap: bool = False
     #: The incoming low held at this EQ level (dB) until the swap instead of HELD_LOW.
     in_low_held_db: float | None = None
     #: Gain dip (dB) centred at momentary_dip_s with momentary_dip_s length (both decks).
@@ -250,10 +259,23 @@ def render(mutation: Mutation | None = None, seed: int = 0) -> tuple[np.ndarray,
         inside = np.clip(np.minimum(t - lo, hi - t) / RAMP_S, 0.0, 1.0)
         breakdown = 1 + (10 ** (-mutation.out_breakdown_lu / 20) - 1) * inside
         out_low, out_high, out_vocal = out_low * breakdown, out_high * breakdown, out_vocal * breakdown
-    out_vocal_heard = out_vocal
+    out_vocal_natural, out_high_natural = out_vocal, out_high
+    if mutation.out_natural_mh_thin_lu:
+        fade = np.clip((t - OVERLAP[0]) / (4 * BAR_S), 0.0, 1.0)
+        mh = 10 ** (-mutation.out_natural_mh_thin_lu * fade / 20)
+        out_vocal_natural, out_high_natural = out_vocal * mh, out_high * mh
+    out_vocal_heard = out_vocal_natural
     if mutation.out_mids_thin_lu:
         fade = np.clip((t - OVERLAP[0]) / (2 * BAR_S), 0.0, 1.0)
-        out_vocal_heard = out_vocal * 10 ** (-mutation.out_mids_thin_lu * fade / 20)
+        out_vocal_heard = out_vocal_heard * 10 ** (-mutation.out_mids_thin_lu * fade / 20)
+    if mutation.out_mid_high_sustained_lu:
+        held = (t >= OVERLAP[0]) & (t < SWAP_S)
+        out_vocal_heard = out_vocal_heard * np.where(held, 10 ** (-mutation.out_mid_high_sustained_lu / 20), 1.0)
+    in_vocal_heard, in_high_heard = in_vocal, in_high
+    if mutation.in_mid_high_fill_lu:
+        fill = (t >= OVERLAP[0]) & (t < SWAP_S)
+        gain = np.where(fill, 10 ** (mutation.in_mid_high_fill_lu / 20), 1.0)
+        in_vocal_heard, in_high_heard = in_vocal * gain, in_high * gain
     swap = SWAP_S + mutation.step_late_s
     out_low_gain = _ramp_step(t, swap, 1.0, HELD_LOW)
     held_level = 0.0 if mutation.in_lows_killed else HELD_LOW
@@ -267,9 +289,11 @@ def render(mutation: Mutation | None = None, seed: int = 0) -> tuple[np.ndarray,
         out_low_gain, in_low_gain = np.where(hole, 0.0, out_low_gain), np.where(hole, 0.0, in_low_gain)
     out_fader, in_fader = _faders(t, mutation.maintainer_low_handoff)
     floor_out, floor_in = 0.001 * rng.standard_normal(len(t)), 0.001 * rng.standard_normal(len(t))
-    out_source = MASTER * (out_low + out_high + out_vocal + floor_out)  # the outgoing alone: no fader, no EQ
+    out_source = MASTER * (
+        out_low + out_high_natural + out_vocal_natural + floor_out
+    )  # the outgoing alone: no fader, no EQ
     out_deck = MASTER * out_fader * (out_low * out_low_gain + out_high + out_vocal_heard + floor_out)
-    in_deck = MASTER * in_fader * (in_low * in_low_gain + in_high + in_vocal + floor_in)
+    in_deck = MASTER * in_fader * (in_low * in_low_gain + in_high_heard + in_vocal_heard + floor_in)
     gain = _level_mutation_gain(t, mutation)
     out_deck, in_deck = out_deck * gain, in_deck * gain
     dip = _dip_gain(t, out_deck + in_deck, mutation)
@@ -296,6 +320,7 @@ def render(mutation: Mutation | None = None, seed: int = 0) -> tuple[np.ndarray,
         tempo_ratios=(1.0,),
         intent="smooth",
         shape=None,
+        bass_hit_s=SWAP_S if mutation.bass_hit_at_swap else None,
         out_natural=np.stack([out_source, out_source], axis=1).astype(np.float32),
         vocal_out=(MASTER * out_fader * out_vocal_heard).astype(np.float32),
         vocal_in=(MASTER * in_fader * in_vocal).astype(np.float32),

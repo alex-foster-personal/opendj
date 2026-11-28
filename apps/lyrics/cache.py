@@ -1,6 +1,6 @@
 """Persistent contract for line-level synced lyrics.
 
-Entries live at ``(private path)/{stable_id}.json``. Timestamps are
+Entries live at ``private-path-redacted/{stable_id}.json``. Timestamps are
 integer milliseconds at the cache boundary. The contract deliberately has no
 word timestamps: karaoke belongs to neither this cache nor issue #1191.
 """

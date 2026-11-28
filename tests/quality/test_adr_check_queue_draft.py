@@ -40,7 +40,7 @@ GATE = REPO_ROOT / ".github" / "workflows" / "pr-body-gates.yml"
 GATE_MODULE = "scripts.adr_check"
 PR_NUMBER_EXPR = "${{ github.event.pull_request.number }}"
 BASE_REF_EXPR = "${{ github.base_ref }}"
-ADR_DIR = "(private path)"
+ADR_DIR = "private-path-redacted"
 GATED_PATH = "apps/cloud/service.py"
 
 
@@ -131,8 +131,8 @@ def test_queue_draft_judges_each_batch_member_declaration(
         "author": {"login": "app/trunk-io"},
         "isCrossRepository": False,
         "body": "## Pull Requests Being Tested\n"
-        "- https://github.com/private_owner/music-dj-tools/pull/4001\n"
-        "- https://github.com/private_owner/music-dj-tools/pull/4002\n",
+        "- https://github.com/maintainer/music-dj-tools/pull/4001\n"
+        "- https://github.com/maintainer/music-dj-tools/pull/4002\n",
     }
     member_body = {4001: "ADR: none, because docs only.", 4002: declared}
     bodies = {4227: batch, **{pr: {"body": body} for pr, body in member_body.items()}}

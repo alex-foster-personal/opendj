@@ -101,7 +101,7 @@ class MikEnergySegment:
     """One ``ZENERGYSEGMENT`` row: a span of the energy TIME SERIES.
 
     Time-indexed in seconds, so no BPM dependency (see
-    ``(private path)``). This is a shape
+    ``private-path-redacted``). This is a shape
     ``track_fields`` cannot hold: many rows per track, not one.
     """
 
@@ -146,7 +146,7 @@ def read_rekordbox(db_path: Path) -> list[RbRow]:
     """Every ``djmdContent`` row with its key name and artist name joined."""
     if not db_path.exists():
         raise FileNotFoundError(
-            f"rekordbox working copy not found: {db_path} (expected the decrypted (private path); see CLAUDE.md)"
+            f"rekordbox working copy not found: {db_path} (expected the decrypted private-path-redacted; see CLAUDE.md)"
         )
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row

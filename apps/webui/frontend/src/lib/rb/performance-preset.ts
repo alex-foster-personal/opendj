@@ -17,6 +17,7 @@ import type { DeckId } from '$lib/rb/deck-slots';
 import type { SyncMode } from '$lib/rb/deck-state-types';
 import type { CrossfaderAssign } from '$lib/rb/mixer-types';
 import type { PerformancePresetPhase } from '$lib/rb/performance-preset-constants';
+import { migrateStoredPitchRange, PITCH_RANGES, type PitchRange } from '$lib/player/constants';
 
 export const PRESET_DECK_IDS = [1, 2, 3, 4] as const;
 export const LOOP_BOUNDARY_TOLERANCE_MS = 0.01;
@@ -44,7 +45,7 @@ export interface PerformanceDeckPreset {
 		out_ms: number;
 		beats: number;
 	};
-	pitch_range: 8 | 16 | 100;
+	pitch_range: PitchRange;
 	tempo_ratio: number;
 	quantize_enabled: boolean;
 	beat_sync_enabled: boolean;
@@ -117,8 +118,8 @@ function _validateDeckPreset(deck: PerformanceDeckPreset): void {
 	if (!Number.isInteger(deck.loop.beats) || deck.loop.beats <= 0) {
 		throw new RangeError(`deck ${deck.deck} loop.beats must be a positive integer`);
 	}
-	if (deck.pitch_range !== 8 && deck.pitch_range !== 16 && deck.pitch_range !== 100) {
-		throw new RangeError(`deck ${deck.deck} pitch_range must be 8, 16, or 100`);
+	if (!PITCH_RANGES.includes(deck.pitch_range)) {
+		throw new RangeError(`deck ${deck.deck} pitch_range must be 6, 10, 16, or 100`);
 	}
 	if (!Number.isFinite(deck.tempo_ratio) || deck.tempo_ratio <= 0) {
 		throw new RangeError(`deck ${deck.deck} tempo_ratio must be a finite positive number`);
@@ -152,6 +153,19 @@ function _validateMixerChannel(deck: DeckId, channel: PerformanceMixerChannelPre
 	if (channel.assign !== 'A' && channel.assign !== 'B' && channel.assign !== 'THRU') {
 		throw new TypeError(`mixer deck ${deck} assign must be A, B, or THRU`);
 	}
+}
+
+/** DECKCTL-16903: a preset saved with the retired 8% range reads as 10. Any
+ *  other value passes through untouched so validation still refuses it. */
+export function migratePerformancePreset(preset: PerformancePreset): PerformancePreset {
+	if (!Array.isArray(preset.decks)) return preset;
+	return {
+		...preset,
+		decks: preset.decks.map((deck) => ({
+			...deck,
+			pitch_range: migrateStoredPitchRange(deck.pitch_range) ?? deck.pitch_range
+		}))
+	};
 }
 
 export function validatePerformancePreset(preset: PerformancePreset): void {
@@ -198,12 +212,17 @@ export function isSecondScreenRoutePath(pathname: string): boolean {
  * of them, so it cannot claim shell work or be navigated off its route.
  */
 export function rootLayoutRunsMainWindowLoops(pathname: string): boolean {
-	return !isSecondScreenRoutePath(pathname);
+	return !isSecondScreenRoutePath(pathname) && !isOjSkillsRoutePath(pathname);
+}
+
+/** OJ-SKILLS: the skills editor in its own window; like the second screen it runs no main-window loop. */
+export function isOjSkillsRoutePath(pathname: string): boolean {
+	return pathname === '/oj/skills' || pathname.startsWith('/oj/skills/');
 }
 
 /** LIBWS-01: the Library workspace (Crate Desk) owns the whole window at `/`. */
 export function isLibraryWorkspaceRoutePath(pathname: string): boolean {
-	return pathname === '/';
+	return pathname === '/' || pathname === '/library';
 }
 
 export function parsePerformanceAudioActivationPolicy(

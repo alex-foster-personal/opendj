@@ -30,7 +30,7 @@ const OK = { ok: true };
 test('a timeout during the boot window is amber "starting up", however many times it repeats', () => {
 	const tracker = dots.createLivenessTracker('Backend', 'engine', 0);
 	for (let i = 0; i < 10; i += 1) {
-		const dot = tracker.observe(TIMEOUT, 2500 * i);
+		const dot = tracker.observe(TIMEOUT, 2500 * i, null);
 		assert.equal(dot.state, 'waiting');
 		assert.match(dot.detail, /^engine starting up - busy booting, retrying/);
 		assert.doesNotMatch(dot.detail, /Fetch is aborted/);
@@ -42,16 +42,16 @@ test('after the boot window, failures are amber "retrying" until they repeat, th
 	const late = dots.STARTUP_GRACE_MS + 1;
 	const states = [];
 	for (let i = 0; i < dots.FAILURES_BEFORE_DOWN; i += 1)
-		states.push(tracker.observe(TIMEOUT, late + i).state);
+		states.push(tracker.observe(TIMEOUT, late + i, null).state);
 	assert.deepEqual(states, [...Array(dots.FAILURES_BEFORE_DOWN - 1).fill('waiting'), 'error']);
-	const recovered = tracker.observe(OK, late + 10);
+	const recovered = tracker.observe(OK, late + 10, null);
 	assert.deepEqual(recovered, {
 		label: 'Backend',
 		state: 'complete',
 		detail: 'engine online'
 	});
 	assert.equal(
-		tracker.observe(TIMEOUT, late + 11).state,
+		tracker.observe(TIMEOUT, late + 11, null).state,
 		'waiting',
 		'the count restarts after an answer'
 	);
@@ -59,14 +59,14 @@ test('after the boot window, failures are amber "retrying" until they repeat, th
 
 test('a non-timeout failure is never "starting up" and turns red only after repeated failures', () => {
 	const tracker = dots.createLivenessTracker('Frontend', 'dev server', 0);
-	const first = tracker.observe(REFUSED, 0);
+	const first = tracker.observe(REFUSED, 0, null);
 	assert.equal(first.state, 'waiting');
 	assert.match(
 		first.detail,
 		/^dev server slow to answer - retrying, 1 of 3 tries missed \(Load failed\)$/
 	);
-	tracker.observe(REFUSED, 1);
-	const third = tracker.observe(REFUSED, 2);
+	tracker.observe(REFUSED, 1, null);
+	const third = tracker.observe(REFUSED, 2, null);
 	assert.deepEqual(third, {
 		label: 'Frontend',
 		state: 'error',
@@ -76,8 +76,8 @@ test('a non-timeout failure is never "starting up" and turns red only after repe
 
 test('once the engine has answered, a later timeout inside the boot window is not called booting', () => {
 	const tracker = dots.createLivenessTracker('Backend', 'engine', 0);
-	tracker.observe(OK, 0);
-	assert.match(tracker.observe(TIMEOUT, 1000).detail, /^engine slow to answer/);
+	tracker.observe(OK, 0, null);
+	assert.match(tracker.observe(TIMEOUT, 1000, null).detail, /^engine slow to answer/);
 });
 
 test('the packaged App UI row mirrors the Backend dot and never mentions a dev server', () => {
@@ -147,7 +147,7 @@ test('_pingFrontend reports a WebKit "Fetch is aborted" rejection as a timeout, 
 		assert.deepEqual(await probes._pingFrontend(), {
 			ok: false,
 			timedOut: true,
-			why: 'no answer within 2 s'
+			why: 'no answer within 5 s'
 		});
 		globalThis.fetch = async () => new Response('', { status: 502 });
 		assert.deepEqual(await probes._pingFrontend(), {
@@ -202,4 +202,58 @@ test('BrowserPanel: a production build shows App UI from the Backend dot and sen
 	assert.match(src, /pageServedByEngine \? null : _pingFrontend\(\)/);
 	assert.match(src, /if \(isCoverageTimeout\(error\)\) \{/);
 	assert.match(src, /class:waiting=\{dot\.state === 'waiting'\}/);
+});
+
+// HEALTH-16486 (owner, Fri 20 Nov 2026, on the new build): "lights seem pretty unreliable... says FE
+// and BE are offline". The engine log showed every GET /health answered 200; the page's own 2 s ping
+// waited behind the boot's long requests in the browser's six-socket queue and timed out.
+test('if the liveness ping times out while the engine answered another request moments ago then the dot stays green', () => {
+	const tracker = dots.createLivenessTracker('Backend', 'engine', 0);
+	const now = dots.STARTUP_GRACE_MS + 60_000;
+	for (let i = 0; i < 5; i += 1) {
+		const dot = tracker.observe(TIMEOUT, now + 2500 * i, now + 2500 * i - 1_000);
+		assert.equal(dot.state, 'complete', 'an engine that answers is online');
+		assert.match(dot.detail, /^engine online - answering other requests/);
+	}
+});
+
+test('if the engine answered long ago then a failing ping still counts toward red', () => {
+	const tracker = dots.createLivenessTracker('Backend', 'engine', 0);
+	const now = dots.STARTUP_GRACE_MS + 60_000;
+	const stale = now - dots.HEARD_WINDOW_MS - 1;
+	let dot;
+	for (let i = 0; i < dots.FAILURES_BEFORE_DOWN; i += 1)
+		dot = tracker.observe(REFUSED, now + i, stale);
+	assert.equal(dot.state, 'error');
+});
+
+test('if an engine answer interrupts a run of misses then the red count starts again', () => {
+	const tracker = dots.createLivenessTracker('Backend', 'engine', 0);
+	const now = dots.STARTUP_GRACE_MS + 60_000;
+	tracker.observe(REFUSED, now, null);
+	tracker.observe(REFUSED, now + 1, null);
+	tracker.observe(TIMEOUT, now + 2, now + 2);
+	const dot = tracker.observe(REFUSED, now + dots.HEARD_WINDOW_MS + 10, null);
+	assert.equal(dot.state, 'waiting', 'one miss after a heard answer is a retry, not a verdict');
+});
+
+// Review of PR 16486: a failing ping's own 5xx (or the dev proxy's 502 with no engine) is not evidence.
+test('if a 5xx counted as the engine answering then a dead engine behind the dev proxy would stay green', async () => {
+	const realFetch = globalThis.fetch;
+	try {
+		globalThis.fetch = async () => new Response('bad gateway', { status: 502 });
+		const before = probes.lastEngineAnswerAtMs();
+		const failed = await probes._pingBackend();
+		assert.equal(failed.ok, false);
+		assert.equal(probes.lastEngineAnswerAtMs(), before, 'a 502 is not an engine answer');
+		globalThis.fetch = async () =>
+			new Response(JSON.stringify({ status: 'ok' }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			});
+		await probes._pingBackend();
+		assert.equal(typeof probes.lastEngineAnswerAtMs(), 'number', 'a 2xx is an engine answer');
+	} finally {
+		globalThis.fetch = realFetch;
+	}
 });

@@ -52,7 +52,12 @@ def fixtures_digest_argument(raw: str) -> str:
     return raw
 
 
-def refusals(summary: dict[str, Any], unscorable: dict[str, list[str]]) -> list[str]:
+def refusals(
+    summary: dict[str, Any],
+    unscorable: dict[str, list[str]],
+    *,
+    known_unanalyzable: frozenset[str] = KNOWN_UNANALYZABLE_FIXTURES,
+) -> list[str]:
     """Every reason this run may not be called a pass, in the order found."""
     # Two ways this command must NOT exit 0, both of which used to.
     #
@@ -69,16 +74,19 @@ def refusals(summary: dict[str, Any], unscorable: dict[str, list[str]]) -> list[
     # recording UNMEASURED and exiting 0 let automation accept a benchmark whose
     # stated control never ran (Codex P1 BLOCKING, discussion_r3975199353).
     problems: list[str] = []
-    unexpected_errors = sorted(set(unscorable["runner_error"]) - KNOWN_UNANALYZABLE_FIXTURES)
+    unexpected_errors = sorted(set(unscorable["runner_error"]) - known_unanalyzable)
     if unexpected_errors:
+        allowlist_note = (
+            f"{sorted(known_unanalyzable)} is the only allowlisted failure."
+            if known_unanalyzable
+            else "This corpus has no allowlisted analyzer failures."
+        )
         problems.append(
             f"{len(unexpected_errors)} clips failed in the analyzer and are not "
             f"the known-unanalyzable fixture: {unexpected_errors[:5]}. Excluding "
             "them would let a candidate that crashes on its worst clips report a "
             "higher score than one that answers badly, which is the abstention "
-            f"loophole the empty-estimate rule closes one door down. "
-            f"{sorted(KNOWN_UNANALYZABLE_FIXTURES)} is the only allowlisted "
-            "failure and it is GTZAN's own corrupt file."
+            f"loophole the empty-estimate rule closes one door down. {allowlist_note}"
         )
     if unscorable["no_result"]:
         problems.append(

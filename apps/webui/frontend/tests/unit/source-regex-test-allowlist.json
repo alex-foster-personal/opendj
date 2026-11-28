@@ -2,8 +2,60 @@
 	"_comment": "Unit tests allowed to read a .svelte component as text without rendering one. Checked by tests/unit/source-regex-test-ratchet.test.mjs (GUARD-15). This list may only shrink: convert a test to a rendered one (see setup-overlay-render.test.mjs) and delete its entry. A new entry needs a specific reason.",
 	"entries": [
 		{
+			"file": "mixer-mode.test.mjs",
+			"reason": "#16021: the Mixer Mode view, pair spec, topology precedence and djio redirect are exercised as real modules; the one text read pins that ExternalMixerSection.svelte's mode and pair handlers dispatch { type: 'mixer_mode' } through runPerformanceCommandFromUi (the lifecycle-lock gate) and never call setMixerMode or setExternalOutputs. That is event-handler wiring, which an SSR render cannot observe because it emits no handlers."
+		},
+		{
+			"file": "cue-hold.test.mjs",
+			"reason": "DECKUX-16904 (#9964): the hold logic, the press gesture timing and the IPC validator are exercised as real modules; the text reads pin that TransportCluster.svelte binds the CUE button's pointerdown to cuePressGesture and that Deck.svelte sends { type: 'cue_hold', deck, held } through onCueHold. Those are event-handler and prop wiring checks, which an SSR render cannot observe because it emits no handlers."
+		},
+		{
+			"file": "deck-loop-drag-overlay.test.mjs",
+			"reason": "NEWUSER-16295: pins that the loop drag chip is position:absolute inside a position:relative .loop-col so it overlays the deck instead of widening it; this is CSS layout, which an SSR render cannot observe."
+		},
+		{
+			"file": "rootcause-pins-fri20.test.mjs",
+			"reason": "#16555 (fixes #16488, #16491, #16519): whole-source pins that no src file outside the named debt calls window.prompt, that library track-details links route their click through openTrackDetailFromLink, and that a parented playlist POST sends X-Undo-Session; each is an absence or wiring property across many components that one SSR render cannot observe."
+		},
+		{
+			"file": "sampler-pad-mode.test.mjs",
+			"reason": "SAMPLER-15649: pins that Deck.svelte shows SamplerPads in Sampler pad mode and that its pads send press and release and light from the slot's playing phase; the pad commands, the bank and page store, the guards and the sampler_unit mirror are exercised as real modules. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "memory-cue-store.test.mjs",
+			"reason": "CUES-15649: pins that the TransportCluster MEMORY button calls onMemoryCue and that Deck.svelte wires it to the typed memory_cue_add command; the commands, their route writes and the MEMORY target are exercised as real modules. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "oj-buttons.test.mjs",
+			"reason": "OJ-16284c: one pin that AgentSidebar.svelte never calls queryPerformanceState for its reply buttons, because that query includes the snapshot that lists them and looped on the rig; an import-loop guard an SSR render cannot observe. The buttons themselves are exercised as real modules in the same file."
+		},
+		{
+			"file": "oj-panel-dock.test.mjs",
+			"reason": "OJ-16284b: pins that Gig ends its root at --assistant-docked-width and that AgentSidebarMount sets that width only while docked, open and not floating; this is CSS layout, which an SSR render cannot observe. The dock state itself is exercised through the performance commands in the same file."
+		},
+		{
+			"file": "keyboard-pad-mode.test.mjs",
+			"reason": "DECKUX-15649c: pins that Deck.svelte swaps the cue bank for KeyboardPads only in Keyboard pad mode and that the component plays pads through playKeyboardPad and picks cues with pad_keyboard_cue; the command order, refusals and bus parity are exercised as real modules. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "key-shift-pad-mode.test.mjs",
+			"reason": "DECKUX-15649b: pins that Deck.svelte swaps the cue bank for KeyShiftPads only in Key Shift pad mode, that each pad sends the typed key_shift command and that the lit pad reads deck.key_shift_semitones; the pad logic itself is exercised as a real module. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "beat-loop-pad-mode.test.mjs",
+			"reason": "FXROLL-16911: pins that Deck.svelte swaps the cue bank for BeatLoopPads only in Beat Loop pad mode and that its pointer/key handlers use the shared momentary roll runtime; the transition stack is exercised as a real module. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "levels-modal-commands.test.mjs",
+			"reason": "MIXUX-15653 (PR #15653): pins that the top bar speaker arrow and the speaker's right-click dispatch drawer_open levels while the speaker's own click stays master_mute; an SSR render drops event handlers, so this wiring can only be read as text. The drawer route itself runs as a real module (_parseCommand, jobs-drawer-commands.test.mjs)."
+		},
+		{
 			"file": "beat-jump-pad-mode.test.mjs",
 			"reason": "DECKUX-9956: pins that Deck.svelte swaps the cue bank for BeatJumpPads only in Beat Jump pad mode and that the pads send the typed beat_jump command; the pad logic itself is exercised as a real module. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "perf-stem-rows-fit.test.mjs",
+			"reason": "PERFLAYOUT-16133: pins grid arithmetic in the performance page and wave stack CSS (stem row reservation from one source, the fit clamp, overflow clip). A server render emits markup, not computed grid track sizes, so it cannot show any of these; the rendered proof is tests/e2e/performance-panels-no-overlap.spec.ts, which measures the boxes in a browser."
 		},
 		{
 			"file": "vocals-filter-explainer.test.mjs",
@@ -374,6 +426,14 @@
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
 		{
+			"file": "deck-header-cue-countdown.test.mjs",
+			"reason": "#15496 (parent #9977): pins that DeckHeader.svelte derives the cue countdown from deck.position_ms through nextCueCountdown/formatCueCountdown with no timer, and guards its span inside .clocks; the countdown math itself runs as a real module in cue-countdown.test.mjs. Wiring checks, not rendered UI acceptance."
+		},
+		{
+			"file": "midi-map-editor-component.test.mjs",
+			"reason": "#15498 (parent #10080): pins that MidiMapEditor.svelte PUTs deleteBinding and copyBuiltin documents to /api/v1/midi/maps/{id} and that MidiDeviceList.svelte offers Edit map only for an installed map; the table logic runs as a real module in midi-map-editor.test.mjs. An SSR render drops the click handlers, so this wiring can only be read as text."
+		},
+		{
 			"file": "deck-header-live-bpm.test.mjs",
 			"reason": "pre-existing (written Wed 28 Oct 2026 on open PR #7691, the deck preview port, before the ratchet merged in #5857 on Sat 31 Oct 2026)"
 		},
@@ -554,10 +614,6 @@
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
 		{
-			"file": "header-status-strip.test.mjs",
-			"reason": "pre-existing (ratchet seed 2026-10-07)"
-		},
-		{
 			"file": "headphone-io-panel-css-scope.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
@@ -698,6 +754,10 @@
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
 		{
+			"file": "library-health-tooltip-pointer-events.test.mjs",
+			"reason": "WEBUI-15124: pins .health-popover pointer-events: none in BrowserPanel scoped CSS; the tooltip is read-only and BrowserPanel is too large to SSR-render in a unit test"
+		},
+		{
 			"file": "library-index-lazy-assets.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
@@ -748,6 +808,10 @@
 		{
 			"file": "library-scrollbar.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
+		},
+		{
+			"file": "library-search-empty-recovery.test.mjs",
+			"reason": "issue #12957 / LIBHY-14440: pins Clear filters empty-state wiring in BrowserPanel and TrackTable plus /library route lazy load"
 		},
 		{
 			"file": "library-search-placeholder.test.mjs",
@@ -807,10 +871,6 @@
 		},
 		{
 			"file": "midi-lazy-engine.test.mjs",
-			"reason": "pre-existing (ratchet seed 2026-10-07)"
-		},
-		{
-			"file": "midi-panel.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
 		{
@@ -1042,10 +1102,6 @@
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
 		{
-			"file": "pixel-snap.test.mjs",
-			"reason": "pre-existing (on main before the ratchet merged in #5857, Sat 31 Oct 2026; its seed predated them)"
-		},
-		{
 			"file": "plan-refusal.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
@@ -1210,6 +1266,10 @@
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
 		{
+			"file": "select-playlist-reveal-must-land.test.mjs",
+			"reason": "WEBUI-15169: pins that _selectPlaylistForOrder in BrowserPanel.svelte throws naming the stable_id when _revealTrack finds no rendered row; the order path is an inner closure of the panel with no extracted helper or SSR-reachable seam, same as selection-lands.test.mjs."
+		},
+		{
 			"file": "selection-lands.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
 		},
@@ -1284,10 +1344,6 @@
 		{
 			"file": "stage-overlay-loader.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
-		},
-		{
-			"file": "stem-separate.test.mjs",
-			"reason": "pre-existing (on main before the ratchet merged in #5857, Sat 31 Oct 2026; its seed predated them)"
 		},
 		{
 			"file": "stem-tags-hover.test.mjs",
@@ -1764,6 +1820,78 @@
 		{
 			"file": "gothic-lyrics-trigger.test.mjs",
 			"reason": "PR #14033 (issue #13352, LYR-12): a scan over every .css and .svelte file under src that no Gothic-scoped rule targets the LYR trigger, its menu or the top bar and that LYR colours come only from the shared bsm-toggle tokens; the TopBar.svelte read pins that the button sits outside any conditional block, is bound to the lyrics action and carries no disabled attribute. A stylesheet-wide absence and an onclick binding are not visible in a server render of one component."
+		},
+		{
+			"file": "midi-learn-log-cap.test.mjs",
+			"reason": "#10117: pins that MidiLearnLogRows.svelte renders the newest LEARN_LOG_VIEW_ROWS rows unless Show all is on and filters on deviceName === device. The rows read the module-level learnLog rune, which a server render of the component alone cannot fill with 60 entries for two devices; the cap itself is exercised through the real dispatch path."
+		},
+		{
+			"file": "midi-learn-log-save.test.mjs",
+			"reason": "#15514 explicitly requires source-level toolbar wiring checks; these pin the shared helper calls, device binding, selected row filter and disabled predicate, while converter behavior is exercised in midi-learn-capture.test.mjs."
+		},
+		{
+			"file": "feedback-pin-root-overlays-cover.test.mjs",
+			"reason": "Issue #15553: reads src/routes/+layout.svelte to list every *Overlay the root layout imports or mounts and checks each is in ROOT_OVERLAY_NAMES, so feedback pins hide under every root overlay. Which overlays a layout mounts is not visible in a render of the closed layout; the detector itself runs as a real module."
+		},
+		{
+			"file": "library-search-reveals-new-playlist.test.mjs",
+			"reason": "Issue #15559: filterTreeByName and its alwaysShow run as a real module; the LibraryNav.svelte read only pins that the tree search passes alwaysShow to it, the wiring that keeps a playlist created during a search visible. A server render of the nav cannot show which arguments the tree filter receives."
+		},
+		{
+			"file": "tabindex-scan.test.mjs",
+			"reason": "A11Y-16129: scans every .svelte, .ts and .js source under src/lib and src/routes for a positive tabindex, an attribute value that holds in every render branch; a render of one component cannot prove no other file sets one. The page's real Tab order is checked in the browser by tests/e2e/tab-order-performance.spec.ts."
+		},
+		{
+			"file": "b2b-cursor.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "b2b-partner-tokens.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "b2b-peer.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "b2b-shout.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "link-design-system.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "link-tabs.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "link-tempo.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "link-turn.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "shout-countdown.test.mjs",
+			"reason": "PR #16134: ported with B2B Link from af--b2b-link, where these drift pins on the Link and booth components were written; the behaviour they pin is also walked end to end on two hosts (tests/webui/b2b_two_host_walk.py). Convert to rendered tests when a component changes."
+		},
+		{
+			"file": "stem-row-react-parity.test.mjs",
+			"reason": "STEMS-12456: both StemRow twins are mounted and clicked in real Chromium (svelte mount and react createRoot run inside an esbuild stdin bundle the scanner cannot see); the one text read pins that Deck.svelte passes stemsResetOn and onOpenResetConfig to the React StemRow island, a wiring check of props on a lazily imported island that no SSR render of Deck observes."
+		},
+		{
+			"file": "titlebar-inset.test.mjs",
+			"reason": "CHROME-16475 (#16454): pins that each window top bar opts in to the shell's traffic-light inset by its root header carrying data-app-topbar, and carries no overlay padding rule of its own; the inset itself is CSS under html[data-titlebar=overlay], which an SSR render cannot observe, and the per-route geometry is measured in the PR."
+		},
+		{
+			"file": "view-constraint-dispatcher.test.mjs",
+			"reason": "Issue #11158: audits multiple registered view modules, cross-module dispatcher wiring, parser declarations and forbidden engine/IPC calls; one rendered component cannot establish this repository-wide ownership constraint."
+		},
+		{
+			"file": "slip-marker.test.mjs",
+			"reason": "DECKUX-16910 (#9969): the slip helpers and the drawWaveRow slip column are exercised as real modules with a canvas paint recorder; the text reads pin wiring only: that WaveRow feeds slipMs into its canvas frame and repaint-skip inputs (canvas paint, which an SSR render never runs), that the strip marker moves by transform with no CSS transition (CSS behaviour an SSR render cannot observe), and that StripWaveform and JogDial gate their slip nodes on the helper outputs, which need a live deck store an SSR render of these deck children does not have."
 		}
 	]
 }

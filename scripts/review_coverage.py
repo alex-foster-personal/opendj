@@ -146,7 +146,7 @@ from scripts.review_no_rereview import reviewed_at_an_earlier_head
 from scripts.review_sol import SOL, is_sol_artifact, substitute_alternatives
 from scripts.review_subscription import CURSOR, GROK, LANES_BY_NAME
 
-REPO = "private_owner/music-dj-tools"
+REPO = "maintainer/music-dj-tools"
 
 #: Reviewers the merge gate expects. A name absent from a PR's checks (or, for
 #: a CHECKLESS_REVIEWERS entry, absent from evidence) is NOT a pass; it is an
@@ -166,7 +166,7 @@ REPO = "private_owner/music-dj-tools"
 #: Grok and Cursor joined Thu 1 Oct 2026 (the maintainer's "Auto failover chain"
 #: decision): subscription lanes via the af-sub-broker, tried by
 #: `just review <PR>` in exactly this order, Claude last because it bills
-#: the maintainer's own allowance. See (private path).
+#: the maintainer's own allowance. See private-path-redacted.
 EXPECTED_REVIEWERS: tuple[str, ...] = ("Codex", SOL, GROK, CURSOR, CLAUDE)
 
 #: Substrings that mean the check reported success WITHOUT reviewing. Matched

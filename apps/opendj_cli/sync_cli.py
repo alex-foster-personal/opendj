@@ -8,7 +8,7 @@ The plan and the writes stay in :mod:`apps.sync.apply_ratings`; this module only
 parses the same flags and forwards them. A live run without
 ``--i-understand-the-risks`` is refused here, before any database is opened,
 so an agent cannot reach the write path without the typed acknowledgement
-the conflict policy in ``(private path)`` requires.
+the conflict policy in ``private-path-redacted`` requires.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def ratings_parser() -> argparse.ArgumentParser:
         description="Dry-run (default) or apply a ratings diff between Rekordbox and djay (SYNC-06).",
     )
     parser.add_argument(
-        "--diff-csv", type=Path, default=None, help="ratings diff CSV (default (private path))"
+        "--diff-csv", type=Path, default=None, help="ratings diff CSV (default private-path-redacted)"
     )
     parser.add_argument("--live", action="store_true", help="write the live databases instead of a dry run")
     parser.add_argument("--bulk", action="store_true", help="apply every row (needs a prior cautious --tracks run)")

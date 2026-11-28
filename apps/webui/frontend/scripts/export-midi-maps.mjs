@@ -16,10 +16,14 @@
 //
 // USAGE
 //   node scripts/export-midi-maps.mjs           write the export
-//   node scripts/export-midi-maps.mjs --check   exit 1 when it is stale
+//   node scripts/export-midi-maps.mjs --check   exit 1 when it is stale, or
+//                                               when a map breaks the daemon's
+//                                               map document rules
 //
 // The check compares bytes, and refuses to call an empty registry in sync:
 // a registry that failed to load must never render as "nothing to export".
+// It also runs the daemon's MidiMapDoc binding rules (midi-map-doc-rules.mjs)
+// over every built-in map, so a map the daemon would refuse fails here first.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -27,6 +31,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+
+import { docProblems } from './midi-map-doc-rules.mjs';
 
 const FRONTEND_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const EXPORT_PATH = resolve(FRONTEND_ROOT, '../../audio-engine/maps/device-maps.json');
@@ -116,6 +122,16 @@ async function main() {
 		writeFileSync(EXPORT_PATH, want);
 		console.log(`wrote ${EXPORT_PATH}`);
 		return;
+	}
+	// The export holds the registry maps verbatim (renderExport checks the round trip).
+	const problems = JSON.parse(want).maps.flatMap((map) =>
+		docProblems(map).map((problem) => `${map.vendor} /${map.nameMatch}/: ${problem}`)
+	);
+	if (problems.length > 0) {
+		console.error(
+			`built-in MIDI maps break the daemon's map document rules:\n  ${problems.join('\n  ')}`
+		);
+		process.exit(1);
 	}
 	let have;
 	try {

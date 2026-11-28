@@ -21,7 +21,7 @@ from collections.abc import Mapping, Sequence
 
 from . import machine_identity, schema_markers, sync_stamp
 from .sync_stamp import NO_ORIGIN, decode_row_pk
-from .sync_tables import SPEC_BY_TABLE, SYNC_TABLES
+from .sync_tables import SPEC_BY_TABLE
 from .sync_tables import pk_predicate as _pk_predicate
 
 HUB_CHANGELOG_TABLE: str = "hub_changelog"
@@ -36,25 +36,13 @@ REPAIR_MARKER: str = "cloudsync_hub_changelog_stamp_repair_v1"
 _V17: list[str] = []
 
 
-def _live_rows_union_sql(conn: sqlite3.Connection) -> str:
-    """Union of every synced table this database has at its current rung."""
-    present = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    parts: list[str] = []
-    for spec in SYNC_TABLES:
-        if spec.name not in present:
-            continue
-        pk_args = ", ".join(spec.pk)
-        parts.append(
-            f"SELECT '{spec.name}' AS table_name, json_array({pk_args}) AS row_pk, "
-            f"updated_at, origin_device_id FROM {spec.name}"
-        )
-    return " UNION ALL ".join(parts)
-
-
-def _candidate_query_sql(conn: sqlite3.Connection) -> str:
-    return f"""
-    WITH latest AS (
-        SELECT h.table_name, h.row_pk, h.updated_at AS changelog_updated_at
+def _latest_changelog_stamps(
+    conn: sqlite3.Connection,
+) -> list[tuple[str, str, str | None]]:
+    """One row per (table_name, row_pk): the stamp on its newest hub_changelog seq."""
+    rows = conn.execute(
+        f"""
+        SELECT h.table_name, h.row_pk, h.updated_at
         FROM {HUB_CHANGELOG_TABLE} h
         INNER JOIN (
             SELECT table_name, row_pk, MAX(seq) AS max_seq
@@ -63,19 +51,17 @@ def _candidate_query_sql(conn: sqlite3.Connection) -> str:
         ) m ON h.table_name = m.table_name
            AND h.row_pk = m.row_pk
            AND h.seq = m.max_seq
-    ),
-    live AS (
-        {_live_rows_union_sql(conn)}
-    )
-    SELECT latest.table_name, latest.row_pk, live.updated_at, live.origin_device_id
-    FROM latest
-    INNER JOIN live
-        ON latest.table_name = live.table_name
-       AND latest.row_pk = live.row_pk
-    WHERE latest.changelog_updated_at IS NOT live.updated_at
-       OR (latest.changelog_updated_at IS NULL AND live.updated_at IS NOT NULL)
-       OR (latest.changelog_updated_at IS NOT NULL AND live.updated_at IS NULL)
-    """
+        """
+    ).fetchall()
+    return [(str(table_name), str(row_pk), updated_at) for table_name, row_pk, updated_at in rows]
+
+
+def _stamps_disagree(changelog_stamp: str | None, live_stamp: str | None) -> bool:
+    if changelog_stamp is None and live_stamp is None:
+        return False
+    if changelog_stamp is None or live_stamp is None:
+        return True
+    return str(changelog_stamp) != str(live_stamp)
 
 
 def _scan_stamp_mismatch_candidates(
@@ -83,10 +69,16 @@ def _scan_stamp_mismatch_candidates(
 ) -> list[tuple[str, str, str | None, str | None]]:
     if not schema_markers.table_exists(conn, HUB_CHANGELOG_TABLE):
         return []
-    return [
-        (str(table_name), str(row_pk), updated_at, origin)
-        for table_name, row_pk, updated_at, origin in conn.execute(_candidate_query_sql(conn)).fetchall()
-    ]
+    candidates: list[tuple[str, str, str | None, str | None]] = []
+    for table_name, row_pk, changelog_updated_at in _latest_changelog_stamps(conn):
+        live = _fetch_live_stamp(conn, table_name, row_pk)
+        if live is None:
+            continue
+        live_updated_at, live_origin = live
+        if not _stamps_disagree(changelog_updated_at, live_updated_at):
+            continue
+        candidates.append((table_name, row_pk, live_updated_at, live_origin))
+    return candidates
 
 
 def _latest_changelog_stamp(conn: sqlite3.Connection, table_name: str, row_pk: str) -> str | None:

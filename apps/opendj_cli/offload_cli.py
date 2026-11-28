@@ -12,8 +12,9 @@
 
 Each verb is one call to ``/api/v1/offload`` on the running engine, the same
 routes the context menu and the ``offload_*`` MCP tools call
-(spec ``(private path)`` section 8). ``--wait`` polls the
-operation until it ends and exits non-zero unless it finished ``done``.
+(spec ``private-path-redacted`` section 8). ``--wait`` polls the
+operation until it ends and exits non-zero unless it finished ``done``
+without any per-track errors.
 
 -Claude
 """
@@ -133,7 +134,14 @@ def run(rest: Sequence[str], *, as_json: bool = False, lock: Path | None = None)
         print(_progress_line(payload))
         for sid, result in payload["results"].items():
             print(f"  {sid}: {result['state'] or result['error']} {result.get('note') or ''}".rstrip())
-    failed = args.wait and isinstance(payload, dict) and payload.get("state") not in (None, "done")
+    failed = (
+        args.wait
+        and isinstance(payload, dict)
+        and (
+            payload.get("state") not in (None, "done")
+            or any(result.get("error") for result in payload.get("results", {}).values())
+        )
+    )
     return EXIT_FAILED if failed else EXIT_CONFIRMED
 
 

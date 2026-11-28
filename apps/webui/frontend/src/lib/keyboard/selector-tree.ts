@@ -22,6 +22,65 @@ export type SelectorTree = {
 	drillOut(): string;
 };
 
+export type SelectorFocusRefreshPlan =
+	{ action: 'restore'; id: string } | { action: 'fallback'; id: string };
+
+const _CARDINALS: readonly SelectorDirection[] = ['up', 'down', 'left', 'right'];
+
+function _readingOrderNodes(a: SelectorNode, b: SelectorNode): number {
+	return a.rect.y - b.rect.y || a.rect.x - b.rect.x || (a.id < b.id ? -1 : 1);
+}
+
+/**
+ * After a list refresh, decide which selector id should receive focus again.
+ *
+ * Nearest safe fallback order: same id when it still exists; else the spatially
+ * nearest sibling under the same parent (css-nav-1 half-plane pick across
+ * cardinals); else that parent when it still exists; else the first root in
+ * reading order (y, x, id).
+ */
+export function planSelectorFocusAfterRefresh(args: {
+	priorSelectedId: string;
+	priorNodes: readonly SelectorNode[];
+	nextNodes: readonly SelectorNode[];
+}): SelectorFocusRefreshPlan | null {
+	const { priorSelectedId, priorNodes, nextNodes } = args;
+	if (nextNodes.length === 0) return null;
+	const nextById = new Map(nextNodes.map((n) => [n.id, n]));
+	if (nextById.has(priorSelectedId)) {
+		return { action: 'restore', id: priorSelectedId };
+	}
+	const prior = priorNodes.find((n) => n.id === priorSelectedId);
+	if (prior === undefined) return null;
+
+	const siblings = nextNodes.filter((n) => n.parentId === prior.parentId);
+	let bestSibling: SelectorNode | null = null;
+	let bestScore = Number.POSITIVE_INFINITY;
+	for (const dir of _CARDINALS) {
+		const candidate = pickNeighbour(prior, siblings, dir);
+		if (candidate === null) continue;
+		const score = spatialScore(prior.rect, candidate.rect, dir);
+		if (score === null) continue;
+		if (
+			score < bestScore ||
+			(score === bestScore && bestSibling !== null && candidate.id < bestSibling.id)
+		) {
+			bestScore = score;
+			bestSibling = candidate;
+		}
+	}
+	if (bestSibling !== null) {
+		return { action: 'fallback', id: bestSibling.id };
+	}
+	if (prior.parentId !== null && nextById.has(prior.parentId)) {
+		return { action: 'fallback', id: prior.parentId };
+	}
+	const roots = nextNodes.filter((n) => n.parentId === null).sort(_readingOrderNodes);
+	const firstRoot = roots[0];
+	if (firstRoot === undefined) return null;
+	return { action: 'fallback', id: firstRoot.id };
+}
+
 function _edges(r: SelectorRect): { left: number; right: number; top: number; bottom: number } {
 	return { left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height };
 }

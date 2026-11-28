@@ -26,7 +26,7 @@ from apps.webui.server.routes.playlist_writeback import get_writeback_service
 # It never touches a real rekordbox target.
 pytestmark = [pytest.mark.rekordbox_writeback, pytest.mark.rb_parity]
 # Backup ids are uuid4().hex and get joined into a path under
-# (private path), so the format is pattern-bound at the route now: a
+# private-path-redacted, so the format is pattern-bound at the route now: a
 # short label like "b1" is refused as 422 before the handler runs.
 BACKUP_ID = "b" * 32
 

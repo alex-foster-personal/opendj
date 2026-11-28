@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 503057,
+  "measured_with_pr": 503442,
+  "sha": "fd68b83b00",
+  "date": "Mon 16 Nov 2026",
+  "reason": "PR 15179 adds agent verbs for the sampler bus level and a browser deselect to the performance surface: measured +385 B gzip at fd68b83b00 over main by the CI bundle gate, ceiled to 1 KiB with room for a different runner.",
+  "payback": "none planned; the growth is the new agent verbs"
+}

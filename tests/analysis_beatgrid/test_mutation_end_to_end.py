@@ -474,7 +474,7 @@ def test_a_run_where_every_track_failed_exits_nonzero(tmp_path) -> None:
     argument sent one bogus path, the runner printed `done: 0/1` and returned
     0, and the artifact it wrote had no results at all. In a sharded backfill
     that is a missing shard the merge accepts, which is the exit-code
-    false-green `(private path)` names first.
+    false-green `private-path-redacted` names first.
     """
     out = str(tmp_path / "allfail.json")
     result = subprocess.run(

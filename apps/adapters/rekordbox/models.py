@@ -1,11 +1,11 @@
 """The two row shapes the rekordbox read path hands out.
 
 Moved verbatim from ``apps/webui/server/rb_vendor.py`` C0 (source lines
-172-195 on ``af--t4-design``) per ``(private path)``
+172-195 on ``af--t4-design``) per ``private-path-redacted``
 section 2 target #1.
 
 Both field shapes are a public contract, not an internal detail:
-``(private path)`` and ``(private path)``
+``tests/test_reconcile_route.py`` and ``tests/test_relocate_route.py``
 construct :class:`RbRowMeta` directly and monkeypatch ``bulk_rb_meta`` to
 return it, so renaming or reordering a field breaks callers that never
 import this module.

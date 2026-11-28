@@ -17,8 +17,8 @@ So `ci.yml` and `e2e.yml` trigger on every pull request and carry two small jobs
   pull_request head is a lander reqs-only resolve whose previous head's `ci gate` was
   green; when `carry=true`, `skip_jobs` names every gated job so only `reqs-carry` runs
   the scoped checks.
-- `reqs-carry-check`: runs `build_reqs_json --check`, `(private path)`,
-  and `(private path)`; prints a `REQS-ONLY-CARRY` audit line last.
+- `reqs-carry-check`: runs `build_reqs_json --check`, `private-path-redacted`,
+  and `private-path-redacted`; prints a `REQS-ONLY-CARRY` audit line last.
 - the aggregator (`ci gate`, `e2e verdict`): `python3 -m scripts.ci_required_gate
   verdict` reads `toJSON(needs)` and exits 0 iff the scope job succeeded and EITHER
   it said out of scope and every gated job was skipped, OR it said in scope and every
@@ -41,7 +41,7 @@ Requirements:
 - ✔︎ ✅ 🎯 A resolve overwrite of a non-ledger file main touched does not carry unless the blob
   matches main (#10568).
 
-Acceptance tests ((private path)):
+Acceptance tests (private-path-redacted):
 - [if] every changed file is documentation [then] in_scope=false [⛔️ if a docs-only
   merge-queue batch occupies the pytest and e2e pools].
 - [if] `.planning/REQUIREMENTS.md` changes alone [then] in_scope=true [⛔️ if the
@@ -77,7 +77,9 @@ from scripts.ci_pr_scope import (
     CI_JOBS_ONLY_ON_PULL_REQUEST,
     IN_RUN_PULL_REQUEST_SCOPES,
     E2E_OPT_IN_LABEL,
-    ci_fixed_jobs_to_skip,
+    ordered_ci_fixed_jobs_to_skip,
+    reject_skip_jobs_outside_fixed_allowlist,
+    reject_skip_jobs_outside_footprint,
     e2e_gate_scripts,
     e2e_tier,
     workflow_would_run_for_files,
@@ -123,7 +125,7 @@ CARRY_GATE_CHECK = "ci gate"
 #: The scoped set `reqs-carry-check` runs (argv after the interpreter), in order.
 REQS_CARRY_CHECKS: tuple[tuple[str, ...], ...] = (
     ("-m", "scripts.build_reqs_json", "--check"),
-    ("-m", "pytest", "-q", "(private path)", "(private path)"),
+    ("-m", "pytest", "-q", "private-path-redacted", "private-path-redacted"),
 )
 CARRY_AUDIT = "REQS-ONLY-CARRY"
 SHORT_SHA = 10
@@ -208,7 +210,30 @@ def decide_skipped_jobs(
         return ()
     if event_name != "pull_request":
         return CI_JOBS_ONLY_ON_PULL_REQUEST
-    return tuple(ci_fixed_jobs_to_skip(changed_files, e2e_opted_in=e2e_opted_in))
+    return ordered_ci_fixed_jobs_to_skip(changed_files, e2e_opted_in=e2e_opted_in)
+
+
+def assert_skip_jobs_publishable(
+    skipped: Sequence[str],
+    *,
+    workflow: str,
+    carrying: bool,
+    event_name: str,
+    in_scope: bool,
+    changed_files: Sequence[str],
+    e2e_opted_in: bool,
+) -> None:
+    """The scope job's `skip_jobs` output must stay inside the fixed-job allowlist (DEVOPS-15049)."""
+    if workflow != SKIP_WORKFLOW or not skipped:
+        return
+    if carrying:
+        unknown = sorted(set(skipped) - set(CARRY_SKIP_JOBS))
+        if unknown:
+            raise RuntimeError(f"skip_jobs would publish {unknown}, outside carry allowlist {CARRY_SKIP_JOBS}")
+        return
+    reject_skip_jobs_outside_fixed_allowlist(skipped)
+    if event_name == "pull_request" and in_scope:
+        reject_skip_jobs_outside_footprint(skipped, changed_files, e2e_opted_in=e2e_opted_in)
 
 
 def pull_request_opted_into_e2e(event: Mapping[str, object]) -> bool:
@@ -606,6 +631,15 @@ def _run_scope(workflow: str) -> int:
         carry = decide_carry(Path.cwd(), lambda sha: previous_gate_conclusion(sha, os.environ))
     if carry.carry:
         skipped = CARRY_SKIP_JOBS
+    assert_skip_jobs_publishable(
+        skipped,
+        workflow=workflow,
+        carrying=carry.carry,
+        event_name=event_name,
+        in_scope=decision.in_scope,
+        changed_files=changed,
+        e2e_opted_in=e2e_opted_in,
+    )
     with Path(_required_env("GITHUB_OUTPUT")).open("a", encoding="utf-8") as output:
         output.write(f"{SCOPE_OUTPUT}={value}\n")
         if decision.e2e_tier:

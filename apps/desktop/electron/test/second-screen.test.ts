@@ -11,7 +11,10 @@ import {
 	SecondScreenController,
 	type SavedGeometry,
 	type SecondScreenWindow,
+	OJ_SKILLS_WINDOW_LABEL,
+	OjSkillsWindowController,
 	parseWindowIpcArgs,
+	placeOjSkills,
 	parseWindowLabelsState,
 	pickSecondScreenDisplay,
 	placeSecondScreen,
@@ -62,8 +65,8 @@ test('parseWindowIpcArgs accepts open close and focus on the known label', () =>
 });
 
 test('parseWindowIpcArgs refuses an unknown label with the known list', () => {
-	assert.throws(() => parseWindowIpcArgs('open', 'mixer'), /known: second-screen/);
-	assert.equal(unknownWindowLabelMessage('mixer'), 'unknown window label "mixer"; known: second-screen');
+	assert.throws(() => parseWindowIpcArgs('open', 'mixer'), /known: second-screen, oj-skills/);
+	assert.equal(unknownWindowLabelMessage('mixer'), 'unknown window label "mixer"; known: second-screen, oj-skills');
 });
 
 test('saved geometry is used when present, otherwise the picked work area', () => {
@@ -208,4 +211,54 @@ test('main wires the window IPC and menu item to the same controller', () => {
 	assert.match(source, /SECOND_SCREEN_ACCELERATOR/);
 	assert.match(source, /SecondScreenController/);
 	assert.match(source, /The extra window has no quit gate/);
+});
+
+// OJ-SKILLS: the skills editor's own window.
+
+test('parseWindowIpcArgs accepts the oj-skills label', () => {
+	assert.deepEqual(parseWindowIpcArgs('open', OJ_SKILLS_WINDOW_LABEL), { action: 'open', label: 'oj-skills' });
+});
+
+test('the skills editor opens 1120 wide and 80 percent tall centred on the work area, or where it was', () => {
+	const workArea = { x: 0, y: 25, width: 1470, height: 900 };
+	assert.deepEqual(placeOjSkills(null, workArea), { x: 175, y: 115, width: 1120, height: 720 });
+	assert.deepEqual(placeOjSkills(null, { x: 0, y: 0, width: 900, height: 600 }), { x: 0, y: 60, width: 900, height: 480 });
+	const saved = { x: 40, y: 50, width: 800, height: 700 };
+	assert.deepEqual(placeOjSkills(saved, workArea), saved);
+});
+
+test('the skills window opens /oj/skills on the display under the main window, once', () => {
+	const created: { label: string; url: string; bounds: { x: number } }[] = [];
+	const wins: FakeWindow[] = [];
+	const controller = new OjSkillsWindowController({
+		origin: () => 'http://127.0.0.1:4723/',
+		mainBounds: () => ({ x: 2000, y: 80, width: 1280, height: 800 }),
+		displays: () => ({ items: [display(1, 0, 0), display(2, 1920, 0)], primaryId: 1 }),
+		createWindow: ({ label, bounds, url, onClosed }) => {
+			created.push({ label, url, bounds });
+			const win = new FakeWindow(bounds, onClosed);
+			wins.push(win);
+			return win;
+		},
+		loadGeometry: () => null,
+		saveGeometry: () => {}
+	});
+	controller.control('open', 'oj-skills');
+	controller.control('open', 'oj-skills');
+	assert.equal(created.length, 1);
+	assert.equal(created[0]?.label, 'oj-skills');
+	assert.equal(created[0]?.url, 'http://127.0.0.1:4723/oj/skills');
+	assert.ok((created[0]?.bounds.x ?? 0) >= 1920, 'on the display the main window is on');
+	assert.equal(wins[0]?.focused, 1);
+	assert.throws(() => controller.control('open', 'second-screen'), /sent to the oj-skills controller/);
+	assert.equal(controller.isOpen(), true);
+	controller.control('close', 'oj-skills');
+	assert.equal(controller.isOpen(), false);
+});
+
+test('main routes each window label to its own controller and lists both', () => {
+	const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main.ts'), 'utf8');
+	assert.match(source, /new OjSkillsWindowController\(extraWindowDeps\)/);
+	assert.match(source, /extraWindows\.find\(\(entry\) => entry\.label === parsed\.label\)/);
+	assert.match(source, /saveGeometry\(label, extra\.getBounds\(\)\)/);
 });

@@ -44,7 +44,7 @@ test('the link strip component is gone and the root layout mounts nothing in its
 	// the performance route renders through, so "no nav in it" is a statement
 	// about the right block and not about a string that moved.
 	const start = LAYOUT.indexOf('{#if isFullBleedRoute}');
-	const end = LAYOUT.indexOf('<div class="app-shell">');
+	const end = LAYOUT.indexOf('<div class="admin-shell');
 	assert.ok(start !== -1 && end > start, 'full-bleed branch must precede the app shell');
 	const fullBleedBranch = LAYOUT.slice(start, end);
 	assert.match(fullBleedBranch, /\{@render children\(\)\}/);
@@ -58,13 +58,18 @@ test('Library stays reachable from /performance through the mode picker', () => 
 	assert.match(TOP_BAR, /href=\{mode\.href\}/);
 	// The strip's Library link marked the library-mode exit before navigating;
 	// the mode picker is now the only door, so it has to keep doing that.
-	assert.match(TOP_BAR, /if \(modeId === 'library'\) markLibraryModeExit\(\);/);
+	// It now does so through the switch it shares with the start menu (app-mode-select.ts).
+	assert.match(TOP_BAR, /applyAppModeSelection\(modeId\);/);
+	assert.match(
+		readFileSync(new URL('../../src/lib/rb/app-mode-select.ts', import.meta.url), 'utf8'),
+		/if \(modeId === 'library'\) markLibraryModeExit\(\);/
+	);
 });
 
 test('the app-shell sidebar still links every page the strip used to carry, and the ledger', () => {
 	// The sidebar renders SIDEBAR_NAV_LINKS (lib/shell/sidebar-nav.ts); Admin and
 	// the ledger are developer pages shown while "Show developer pages" is on.
-	assert.match(LAYOUT, /\{#each navLinks as link \(link\.href\)\}/);
+	assert.match(LAYOUT, /<LibraryTopBar \/>/);
 	assert.match(LAYOUT, /const navLinks = \$derived\(sidebarNavLinks\(uiPrefs\.show_dev_ui\)\)/);
 	const start = SIDEBAR_NAV.indexOf('export const SIDEBAR_NAV_LINKS');
 	assert.ok(start !== -1, 'SIDEBAR_NAV_LINKS must exist');

@@ -169,7 +169,14 @@ def filter_offer(
             "hub already has %d offered row(s) at the same digest; no push",
             len(skipped),
         )
-    return engine.Offer.of(kept, (*offer.held, *skipped, *offer.settled)), len(skipped)
+    return (
+        engine.Offer.of(
+            kept,
+            (*offer.held, *skipped, *offer.settled),
+            orphaned=offer.orphaned,
+        ),
+        len(skipped),
+    )
 
 
 __all__ = [

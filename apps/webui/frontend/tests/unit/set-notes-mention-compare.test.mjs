@@ -21,25 +21,25 @@ before(async () => {
 });
 
 const stateOf = (md) => EditorState.create({ doc: ed.parseNoteMarkdown(md) });
+// Synthetic titles invented for these tests; neither names a library track.
+const INVENTED_LONG_TITLE = 'Imaginary Neon Teapot Overture';
+const INVENTED_SHORT_TITLE = 'Tiny Teapot';
 
 test('truncateLabel keeps 15 characters and marks the cut', () => {
-	assert.equal(ed.truncateLabel('Short'), 'Short');
-	assert.equal(ed.truncateLabel('webkit-fixture-a-128bpm'), 'webkit-fixture-\u2026');
-	assert.equal(ed.truncateLabel('Example Tune Name (Long Mix)'), 'Example Tune Na\u2026');
+	assert.equal(ed.truncateLabel(INVENTED_SHORT_TITLE), INVENTED_SHORT_TITLE);
+	assert.equal(ed.truncateLabel(INVENTED_LONG_TITLE), 'Imaginary Neon\u2026');
 });
 
 test('an @ mention becomes linked @name text that round-trips as a markdown link', () => {
-	const typed = stateOf('open with @webk');
+	const typed = stateOf('open with @imag');
 	const at = typed.doc.textContent.indexOf('@') + 1;
 	const range = { from: at, to: typed.doc.content.size - 1 };
 	const state = typed.apply(typed.tr.setSelection(TextSelection.create(typed.doc, range.to)));
-	const next = state.apply(
-		ed.insertMentionLink(state, range, 'track:a1', 'webkit-fixture-a-128bpm')
-	);
+	const next = state.apply(ed.insertMentionLink(state, range, 'track:a1', INVENTED_LONG_TITLE));
 	const md = ed.serializeNoteMarkdown(next.doc);
-	assert.equal(md, 'open with [@webkit-fixture-\u2026](track:a1) ');
+	assert.equal(md, 'open with [@Imaginary Neon\u2026](track:a1) ');
 	assert.equal(ed.serializeNoteMarkdown(ed.parseNoteMarkdown(md)), md);
-	assert.deepEqual(ed.findMention(state), { query: 'webk', from: at, to: range.to });
+	assert.deepEqual(ed.findMention(state), { query: 'imag', from: at, to: range.to });
 	assert.equal(ed.findMention(next), null, 'a picked mention does not reopen the search');
 });
 

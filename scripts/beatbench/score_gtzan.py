@@ -8,7 +8,7 @@
 # ///
 """Score our beat tracker against HUMAN beat annotations, not against rekordbox.
 
-WHY THIS EXISTS. Every figure in `(private path)` scores us
+WHY THIS EXISTS. Every figure in `private-path-redacted` scores us
 against rekordbox's PQTZ grid. Rekordbox is not ground truth: it is another
 analyzer, with its own offsets and its own octave choices. An agreement figure
 against it cannot say whether a disagreement is our error or theirs, which is
@@ -24,7 +24,7 @@ than just another table. Two things get measured at once:
 1. OUR SCORER, against `mir_eval`, on identical beat times, for BOTH the
    F-measure and the continuity family. `mir_eval` is the reference
    implementation the literature quotes; a gap is our bug. The CONTINUITY half
-   is the check `(private path)` says the repo still owes: that entry
+   is the check `private-path-redacted` says the repo still owes: that entry
    is about CMLt and AMLt specifically, and an F-measure cross-check does not
    discharge it.
 2. OUR PIPELINE, against a published figure. Reproducing ~0.889 says the
@@ -160,7 +160,7 @@ def our_scorer_figures(reference: list[float], estimate: list[float]) -> dict[st
     - `f_measure`, from `score_positions`. Greedy nearest-neighbour pairing
       against `mir_eval`'s optimal one-to-one matching.
     - `cmlt` and `amlt`, from `score_continuity`. THIS is the one
-      `(private path)` records as owed. That entry found this repo's
+      `private-path-redacted` records as owed. That entry found this repo's
       CMLt exactly one continuously-correct beat short of `mir_eval`'s on 4
       librosa tracks and 2 lane tracks, and could not say whether the boundary
       at fault is the candidate interval at `nearest == 0`, the strict versus

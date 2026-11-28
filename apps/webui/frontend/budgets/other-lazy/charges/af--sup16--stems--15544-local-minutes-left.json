@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 606865,
+  "measured_with_pr": 607185,
+  "sha": "8ac3d88373",
+  "date": "Tue 17 Nov 2026",
+  "reason": "branch af--sup16--stems--15544-local-minutes-left grows the other-lazy surface; measured +320 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

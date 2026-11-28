@@ -1,0 +1,6 @@
+   route to: 192.168.0.222
+destination: 192.168.0.222
+  interface: en0
+      flags: <UP,HOST,DONE,LLINFO,WASCLONED,IFSCOPE,IFREF>
+ recvpipe  sendpipe  ssthresh  rtt,msec    rttvar  hopcount      mtu     expire
+       0         0  44491337        19        21         0      1500      1123 

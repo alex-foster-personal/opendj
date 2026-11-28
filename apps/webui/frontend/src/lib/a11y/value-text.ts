@@ -3,12 +3,8 @@
  * Pure formatters; no DOM.
  */
 
-import {
-	TRIM_MAX_GAIN,
-	FILTER_DEADZONE_FRAC,
-	assertUnitRange,
-	eqDbFromKnob
-} from '$lib/player/constants';
+import { FILTER_DEADZONE_FRAC, assertUnitRange, eqDbFromKnob } from '$lib/player/constants';
+import { trimGainFromKnob, type TrimRangeDb } from '$lib/rb/trim-law';
 
 export type ValueTextKind =
 	'eq' | 'trim' | 'filter' | 'bipolar' | 'fader' | 'crossfader' | 'pitch' | 'percent';
@@ -48,7 +44,12 @@ function bipolarOrFilterText(value: number, kind: 'filter' | 'bipolar'): string 
 	return colour < 0 ? `${pct}% counter-clockwise` : `${pct}% clockwise`;
 }
 
-export function valueText(kind: ValueTextKind, value: number): string {
+/** `opts.trimRangeDb` is required for `trim` (issue #10108: the dB follows the TRIM range). */
+export function valueText(
+	kind: ValueTextKind,
+	value: number,
+	opts?: { trimRangeDb: TrimRangeDb }
+): string {
 	requireFinite(value, kind);
 	if (kind !== 'pitch') {
 		assertUnitRange('valueText', value);
@@ -58,8 +59,9 @@ export function valueText(kind: ValueTextKind, value: number): string {
 		case 'eq':
 			return formatSignedDb(eqDbFromKnob(value));
 		case 'trim':
+			if (opts === undefined) throw new TypeError('valueText(trim) needs the TRIM range');
 			if (value === 0) return '-∞ dB';
-			return formatSignedDb(20 * Math.log10(TRIM_MAX_GAIN * value));
+			return formatSignedDb(20 * Math.log10(trimGainFromKnob(value, opts.trimRangeDb)));
 		case 'filter':
 			return bipolarOrFilterText(value, 'filter');
 		case 'bipolar':

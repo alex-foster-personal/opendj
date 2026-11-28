@@ -5,7 +5,7 @@
  * One function per queue control, and each one is the UI half of a triple the
  * repo's agent-native parity rule requires: HTTP endpoint, CLI subcommand
  * (`python -m apps.analysis.queue_cli <verb>`), UI control. A parity test
- * ((private path)) reads THIS file and the panel to check
+ * (tests/webui/test_queue_routes.py) reads THIS file and the panel to check
  * the third leg exists, so a control added here without its endpoint or its
  * CLI command fails the suite rather than shipping as a browser-only flow.
  *

@@ -9,7 +9,7 @@ and stop at the first red one. .github/workflows/culprit-finder.yml drives this 
 The script is stdlib-only and is copied out of the checkout before it runs, because it checks out
 other commits in the same workspace and those commits do not carry it.
 
-Requirements (DEVOPS-8427, (private path)):
+Requirements (DEVOPS-8427, private-path-redacted):
   ✔︎ ✅ 🎯 R1 each SHA is checked out and each given test runs there ON ITS OWN with the repo's pytest
       [if] a SHA is not 7-40 hex [then ⛔️] refuse before checking anything out
       [if] the tests list is empty [then ⛔️] refuse

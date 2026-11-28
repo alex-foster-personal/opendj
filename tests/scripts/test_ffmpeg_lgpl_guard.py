@@ -9,6 +9,11 @@ Regression one-liners:
   - if the payload launcher stops exporting ODJ_FFMPEG_BIN then broken
   - if the configure line ever asks for --enable-gpl or --enable-nonfree then broken
   - if a filter a lane command line names is missing from the build then broken
+  - if a sampler clip render names a format or filter the bundled build lacks then broken
+    (the packaged app, Mon 16 Nov 2026: every clip render died with "Requested output
+    format 'flac' is not known", so a sampler pad answered HTTP 500)
+  - if the audio quality scan names a raw PCM format the bundled build lacks then broken
+    (same day: "Requested output format 's32le' is not known" for every WAV scanned)
   - if changing the configure line does not change the cache artifact name then broken
   - if the preflight passes with no cache and no cmake then broken (silver, Mon 2 Nov
     2026: the build died minutes in, at payload staging)
@@ -22,6 +27,8 @@ from pathlib import Path
 
 import pytest
 
+from apps.shared import audio_scan
+from apps.webui.server import sampler_classic_clips, sampler_clips
 from scripts import build_ffmpeg_lgpl as lgpl
 from scripts.build_engine_payload import ENGINE_LAUNCHER_TEMPLATE, FFMPEG_RELATIVE
 
@@ -141,6 +148,48 @@ def test_every_lane_filter_is_built(source: str, name: str) -> None:
     assert name in lgpl.FILTERS, f"{source} needs the {name} filter but the bundled build omits it"
 
 
+def _sampler_argvs(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """The two ffmpeg command lines the sampler runs: a region of a track, and a classic sample file."""
+    monkeypatch.setattr(sampler_clips, "resolve_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(sampler_classic_clips, "resolve_ffmpeg", lambda: "ffmpeg")
+    return {
+        # in_ms under the guard, so the lead pad (adelay) is on the line too.
+        "region": sampler_clips.render_argv(Path("/music/a.mp3"), 0, 5000, "/tmp/out.flac"),
+        "classic": sampler_classic_clips.whole_source_argv(Path("/samples/horn.wav"), "/tmp/out.flac"),
+    }
+
+
+@pytest.mark.requirement("EDGESAMP-15119")
+@pytest.mark.parametrize("which", ["region", "classic"])
+def test_sampler_clip_render_is_built(which: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a sampler render names a format or filter [then] the bundled ffmpeg is configured with it, [else stop]."""
+    argv = _sampler_argvs(monkeypatch)[which]
+    assert argv.count("-f") == 1, f"expected one output format in {argv}"
+    output_format = argv[argv.index("-f") + 1]
+    assert output_format in lgpl.MUXERS, f"the sampler writes -f {output_format} but the bundled build has no such muxer"
+    assert output_format in lgpl.ENCODERS, f"the sampler writes {output_format} but the bundled build has no such encoder"
+    filters = [part.split("=", 1)[0] for part in argv[argv.index("-af") + 1].split(",")]
+    assert filters, f"no filters found in {argv}"
+    missing = [name for name in filters if name not in lgpl.FILTERS]
+    assert not missing, f"the sampler's {which} render needs filters the bundled build omits: {missing}"
+    args = lgpl.configure_args(Path("/p"))
+    assert f"--enable-muxer={','.join(lgpl.MUXERS)}" in args
+    assert f"--enable-encoder={','.join(lgpl.ENCODERS)}" in args
+    assert f"--enable-filter={','.join(lgpl.FILTERS)}" in args
+
+
+@pytest.mark.requirement("EDGESAMP-15119")
+@pytest.mark.parametrize("integer_pcm", [True, False])
+def test_audio_scan_output_format_is_built(integer_pcm: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the audio quality scan names a raw PCM output format [then] the bundled ffmpeg is configured with it, [else stop]."""
+    monkeypatch.setattr(audio_scan, "resolve_ffmpeg", lambda: "ffmpeg")
+    argv = audio_scan._ffmpeg_argv(Path("/music/a.wav"), integer_pcm)
+    output_format = argv[argv.index("-f") + 1]
+    # Configure names, not -f names: the -f s32le muxer is pcm_s32le.
+    assert f"pcm_{output_format}" in lgpl.MUXERS, f"the audio scan writes -f {output_format} but the bundled build has no such muxer"
+    assert f"pcm_{output_format}" in lgpl.ENCODERS, f"the audio scan writes {output_format} but the bundled build has no such encoder"
+
+
 def test_configure_change_changes_the_cache_name() -> None:
     base = lgpl.configure_args(Path("/p"))
     assert lgpl.artifact_name(base) == lgpl.artifact_name(list(base))
@@ -198,3 +247,13 @@ def test_sh_names_a_missing_tool_and_homebrew_bin(tmp_path: Path) -> None:
     log.write_text("", encoding="utf-8")
     with pytest.raises(lgpl.FfmpegBuildError, match=r"odj-no-such-tool.*/opt/homebrew/bin"):
         lgpl._sh(["odj-no-such-tool"], tmp_path, log)
+
+
+@pytest.mark.requirement("EDGESAMP-15119")
+@pytest.mark.parametrize("which", ["region", "classic"])
+def test_sampler_clip_render_drops_cover_art(which: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a sampler source carries cover art [then] the render drops the picture stream with -vn, [else stop]."""
+    argv = _sampler_argvs(monkeypatch)[which]
+    # Without -vn ffmpeg maps the attached picture into the flac output and needs a png encoder the
+    # bundled build does not have, so every clip cut from a tagged track fails.
+    assert "-vn" in argv[argv.index("-i") :], f"the {which} render would carry cover art into the clip: {argv}"

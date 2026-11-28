@@ -50,6 +50,8 @@
 		grid-template-rows: repeat(4, minmax(var(--rb-waverow-h), auto));
 		border-bottom: 1px solid var(--rb-border);
 		min-width: 0;
+		/* A row taller than the stack's track is clipped here, never drawn over the decks. */
+		overflow: clip;
 		transition: grid-template-rows var(--rb-deck-layout-duration, 200ms) ease;
 	}
 	/* The mock's `.samp-toggle` spot: just under the top bar, beside the waveform

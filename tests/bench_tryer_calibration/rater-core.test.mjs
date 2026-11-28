@@ -11,6 +11,13 @@ const core = require("../../scripts/bench/tryer_calibration/rater-core.js");
 
 const pair = (id, n) => ({ pair_id: id, candidates: Array.from({ length: n }, (_, i) => ({ cid: id + "c" + i, url: "clips/" + id + "c" + i + ".wav" })) });
 
+test("[if] a pair has three taste clips, one lull, and the anchor [then] letterMap assigns A through E without throwing", () => {
+  const p = pair("p01", 5);
+  const m = core.letterMap(p, "oltf-r1");
+  assert.equal(Object.keys(m).length, 5);
+  assert.deepEqual(core.letterMap(p, "oltf-r1"), m);
+});
+
 test("letters are a stable shuffle that does not always keep manifest order", () => {
   const p = pair("p01", 4);
   assert.deepEqual(core.letterMap(p, "s1"), core.letterMap(p, "s1"));
@@ -22,7 +29,11 @@ test("letters are a stable shuffle that does not always keep manifest order", ()
     if (m.A === q.candidates[0].cid) kept++;
   }
   assert.ok(kept < 20, "first candidate landed on A in " + kept + " of 40 pairs");
-  assert.throws(() => core.letterMap(pair("p", 5), "s1"), /2 to 4/);
+  const five = pair("p05", 5);
+  const m5 = core.letterMap(five, "s1");
+  assert.deepEqual(Object.keys(m5).sort(), ["A", "B", "C", "D", "E"]);
+  assert.deepEqual(Object.values(m5).sort(), five.candidates.map((c) => c.cid).sort());
+  assert.throws(() => core.letterMap(pair("p", 6), "s1"), /2 to 5/);
 });
 
 test("a pair is complete only with a full ranking and a verdict per letter", () => {

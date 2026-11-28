@@ -6,7 +6,7 @@ as well at half that (a kick-snare pattern at 174 is a steady pulse at 87). Our
 toward the band's geometric center (112 BPM) and published 87 for a track every
 DJ calls 174. Round 4 measured the damage: all 6 fixed-tempo rekordbox fixtures
 at 163 to 175 BPM that the model tracked at the fast level were published at
-half (`(private path)`, "The octave experiment is not served").
+half (`private-path-redacted`, "The octave experiment is not served").
 
 Two separate mechanisms fix two separate failures:
 

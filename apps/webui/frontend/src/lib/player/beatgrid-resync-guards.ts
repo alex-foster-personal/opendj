@@ -626,10 +626,11 @@ export function reconcileLoopForAuthoritativeGrid(st: DeckState, anlz: AnlzData)
 		st.loop = displayLoopFrom(anlz.cues, anlz.beatgrid.beats);
 		return;
 	}
+	// Estimates retain their original count and provenance as well as endpoints.
 	// A null beat_length marks a loop engaged by range (a stored loop, or a
 	// manual in/out), never INT; giving it a count here would relabel it INT
 	// and break the loop-source menu's exit (Codex P2, PR #6235).
-	if (st.loop.beat_length === null) return;
+	if (st.loop.beat_length === null || st.loop.bpm_estimate !== undefined) return;
 	st.loop.beat_length = pqtzLoopBeatCount(anlz.beatgrid.beats, st.loop.in_ms, st.loop.out_ms);
 }
 

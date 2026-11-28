@@ -196,6 +196,14 @@ def reset_rate_state_for_tests() -> None:
     _rate_state.suppressed = 0
 
 
+def sink_per_minute_at_capacity() -> bool:
+    """True when another append_sink row in this UTC minute would be suppressed."""
+    minute_key = _utc_minute()
+    if minute_key != _rate_state.minute:
+        return False
+    return _rate_state.events >= SINK_EVENTS_PER_MINUTE
+
+
 def _minute_label(minute_key: str) -> str:
     return (
         f"{minute_key[:4]}-{minute_key[4:6]}-{minute_key[6:8]}"

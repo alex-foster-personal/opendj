@@ -142,11 +142,23 @@ ENGINE_MIXER_CONTROL_IDS: Final[frozenset[str]] = frozenset(
     }
 )
 
-#: Mixer ids the performance page may log when the engine reports `unsupported`.
+#: Mixer ids the performance page may log when the engine reports `unsupported`. With the Rust engine
+#: not running at all (Web Audio, SETREC-16799) the page logs every ENGINE_MIXER_CONTROL_IDS move it
+#: applies itself; see apps/sets/control_capture_ownership.capture_owner(engine_running=False).
 PAGE_MIXER_CONTROL_IDS: Final[frozenset[str]] = frozenset()
 
 #: Scripted mixer session coverage denominator (spec section 11 family P2).
 SCRIPTED_MIXER_CONTROL_IDS: Final[tuple[str, ...]] = tuple(sorted(ENGINE_MIXER_CONTROL_IDS))
+
+
+def initial_state_control_ids() -> tuple[str, ...]:
+    """Control ids every `initial_state.json` snapshot must hold (spec section 6).
+
+    Triggers carry no state, so only ``set`` controls are required, for decks 1-4,
+    plus every engine mixer id.
+    """
+    ids = {control_id(spec.id, deck=deck) for spec in KNOWN_CONTROLS if spec.kind == "set" for deck in range(1, 5)}
+    return tuple(sorted(ids | ENGINE_MIXER_CONTROL_IDS))
 
 
 def assert_engine_page_mixer_disjoint() -> None:

@@ -53,7 +53,7 @@ MAKEFILE = REPO_ROOT / "Makefile"
 # invocation shapes this repo actually uses (verified below against every
 # real workflow file and a synthetic control).
 # ---------------------------------------------------------------------------
-_CONTINUATION_RE = re.compile(r"\\\s*\n")
+_CONTINUATION_RE = re.compile(r"[\\`]\s*\n")
 _SEGMENT_SPLIT_RE = re.compile(r"[\n;&|]+")
 
 _DIRECT_PYTEST_RE = [
@@ -70,6 +70,9 @@ _MAKEFILE_BASETEMP_FLAG_RE = re.compile(
 # The flag itself must resolve under RUNNER_TEMP with the fail-loud `:?`
 # form. `${RUNNER_TEMP:-/tmp}` (a silent default) does NOT satisfy this.
 _DIRECT_BASETEMP_OK_RE = re.compile(r'--basetemp="\$\{RUNNER_TEMP:\?[^}]*\}')
+# A `shell: pwsh` step (Windows) has no `${VAR:?}`; it names the runner temp dir as
+# `$env:RUNNER_TEMP`, which GitHub sets on every hosted Windows runner.
+_PWSH_BASETEMP_OK_RE = re.compile(r'--basetemp="\$env:RUNNER_TEMP[/\\]')
 _INDIRECT_BASETEMP_OK_RE = re.compile(r'PYTEST_BASETEMP="\$\{RUNNER_TEMP:\?[^}]*\}')
 
 
@@ -200,7 +203,8 @@ def test_every_direct_pytest_invocation_in_workflows_sets_basetemp() -> None:
             if kind != "direct":
                 continue
             seen_files.add(workflow)
-            if not _DIRECT_BASETEMP_OK_RE.search(segment):
+            is_pwsh = step.get("shell") == "pwsh"
+            if not (_DIRECT_BASETEMP_OK_RE.search(segment) or (is_pwsh and _PWSH_BASETEMP_OK_RE.search(segment))):
                 violations.append(f"{workflow} :: {job} :: {step_name}\n    {segment[:200]}")
     assert not violations, (
         "direct pytest invocation(s) missing "
@@ -249,7 +253,7 @@ def test_every_make_pytest_invocation_in_workflows_forwards_runner_temp() -> Non
 
 # ---------------------------------------------------------------------------
 # Controls. A check that has never been shown to fire on a real defect, in
-# both directions, has not been validated -- see (private path).
+# both directions, has not been validated -- see private-path-redacted.
 # ---------------------------------------------------------------------------
 
 

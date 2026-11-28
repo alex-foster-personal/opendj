@@ -1,7 +1,7 @@
 """oss_tip_audit: the native and Python backends agree on the real tracked tree.
 
 The expensive half of the parity gate (both backends over every published blob, about
-15 s with the Python backend dominating), split from (private path)
+15 s with the Python backend dominating), split from private-path-redacted
 so a PR head runs it only when it can change: the PR-head selector reaches this module
 through its imports (scripts/oss_tip_audit.py, oss_tip_native.py, oss_tip_rules.py,
 oss_tip_logins.py) and through the kernel tree's coupling in

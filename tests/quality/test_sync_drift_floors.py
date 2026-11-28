@@ -2,7 +2,7 @@
 
 Companion to test_sync_drift_lint.py, which proves each individual check can
 FAIL. These tests attack the three ways a run can be green for the wrong
-reason (``(private path)``):
+reason (``private-path-redacted``):
 
   - THE SUBJECT. A scan that skipped an authority, a ladder, or the docs
     introspection must abort rather than return. Each floor is asserted to

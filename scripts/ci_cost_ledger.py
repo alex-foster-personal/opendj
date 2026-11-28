@@ -2,8 +2,10 @@
 """Roll every recent Actions run into one spend ledger and gate on the allowance.
 
 `ci_cost_guard.py` prices ONE run and alerts when that single run is expensive.
-Individually inexpensive runs can still exhaust an account's cumulative
-allowance. The ledger tracks that aggregate rather than relying on one run.
+That guard cannot see the failure mode this repository actually hit in August
+2026: ~10,700 allowance-minutes burned across ~1,600 individually-cheap runs,
+which exhausted the account allowance and left GitHub refusing to schedule any
+runner at all. Nothing was watching the cumulative number.
 
 The model lives in ci_cost_model.py and the Markdown rendering in
 ci_cost_report.py; this module owns the GitHub API, the cache, and the CLI.
@@ -102,34 +104,31 @@ def _get(url: str, token: str) -> dict[str, Any]:
         raise
 
 
-def fetch_runs(
-    repository: str, since: str, token: str, max_pages: int
-) -> tuple[list[dict[str, Any]], int]:
+def fetch_runs(repository: str, since: str, token: str, max_pages: int) -> tuple[list[dict[str, Any]], int]:
     """List runs created on or after `since`, with the server's own total.
 
     Returns (runs, total_count). The two differ, and the difference is the
     whole point: adding a `created=` filter makes this endpoint search-backed,
     and **GitHub then caps pagination at 1,000 results** while still reporting
-    the true `total_count`; an exhausted page does not establish that total.
+    the true `total_count`. Observed 31 Aug 2026: page 11 returned 0 rows for
+    a window whose `total_count` was 1,855.
 
     The first version of this function inferred truncation from
     `len(runs) >= max_pages * 100`, which is the wrong bound entirely: at the
     1,000-row wall the pages simply run out, so that check reported
-    `truncated: false` while the ledger silently priced only part of the
-    month and presented it as the total. Trust the server's count, never the page walk.
+    `truncated: false` while the ledger silently priced 54% of the month and
+    presented it as the total. Trust the server's count, never the page walk.
     """
     runs: list[dict[str, Any]] = []
     total = 0
     for page in range(1, max_pages + 1):
-        url = (
-            f"https://api.github.com/repos/{repository}/actions/runs"
-            f"?per_page=100&page={page}&created=%3E%3D{since}"
-        )
+        url = f"https://api.github.com/repos/{repository}/actions/runs?per_page=100&page={page}&created=%3E%3D{since}"
         payload = _get(url, token)
         # Keep the largest count seen, never the latest. The page past the
         # 1,000-row wall returns `total_count: 0` alongside an empty list, so
         # assigning the latest value clobbers the real total with zero on the
-        # final iteration.
+        # final iteration -- observed live 31 Aug 2026 (page 1: 1862,
+        # page 11: 0).
         total = max(total, int(payload.get("total_count") or 0))
         batch = payload.get("workflow_runs") or []
         runs.extend(batch)
@@ -195,8 +194,7 @@ def _refuse_empty_past_month(month: str, rows: list[RunRow]) -> None:
     current_month = datetime.now(UTC).strftime("%Y-%m")
     if month != current_month and not month_to_date(rows, month):
         raise SystemExit(
-            f"No priced runs for {month} in cache or the API listing. "
-            f"Dispatch during {month} or pass --runs-json."
+            f"No priced runs for {month} in cache or the API listing. Dispatch during {month} or pass --runs-json."
         )
 
 
@@ -227,9 +225,7 @@ def save_cache(
     if not path:
         return
     kept_by_id: dict[int, RunRow] = {
-        run_id: row
-        for run_id, row in (prior or {}).items()
-        if row.is_terminal and row.created_at[:7] in keep_months
+        run_id: row for run_id, row in (prior or {}).items() if row.is_terminal and row.created_at[:7] in keep_months
     }
     for row in rows:
         if row.is_terminal and row.created_at[:7] in keep_months:
@@ -373,19 +369,14 @@ def main() -> int:
         )
     else:
         if not args.repository or not args.token:
-            parser.error(
-                "--repository and --token (or GH_TOKEN) are required without "
-                "--runs-json or --billing-json"
-            )
+            parser.error("--repository and --token (or GH_TOKEN) are required without --runs-json or --billing-json")
         repository = args.repository
         billing_user = args.billing_user or repository.split("/", 1)[0]
         year = int(month[:4])
         month_num = int(month[5:])
         items, api_calls = fetch_billing_usage(billing_user, year, month_num, args.token)
         if api_calls > MAX_BILLING_API_CALLS:
-            raise SystemExit(
-                f"billing ledger made {api_calls} API calls; limit is {MAX_BILLING_API_CALLS}"
-            )
+            raise SystemExit(f"billing ledger made {api_calls} API calls; limit is {MAX_BILLING_API_CALLS}")
         billing_ledger = build_billing_ledger(
             items,
             repository=repository,

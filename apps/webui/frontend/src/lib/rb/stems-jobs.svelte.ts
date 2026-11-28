@@ -134,11 +134,32 @@ function clamp01(value: number): number {
 }
 
 /**
+ * Minutes left on the active local stems job, from its own row: the time
+ * since `started_at` scaled by the work still to do. Null when the row cannot
+ * say (no start time, or no progress yet), so the title never invents one.
+ */
+export function localStemsMinutesLeft(jobs: readonly Job[], nowMs: number): number | null {
+	const local = stemsJobs(jobs).find(
+		(job) => isLocalStemsJob(job) && ACTIVE_STATUSES.has(job.status)
+	);
+	if (local === undefined || !local.started_at) return null;
+	const startMs = Date.parse(local.started_at);
+	const progress = clamp01(local.progress);
+	if (!Number.isFinite(startMs) || progress <= 0 || progress >= 1) return null;
+	const elapsedMs = Math.max(0, nowMs - startMs);
+	return Math.max(1, Math.round((elapsedMs * (1 - progress)) / progress / 60_000));
+}
+
+/**
  * The bar's hover title. House rule: a numeric readout always says what the
  * number is, so this names the jobs behind the percentage rather than
  * leaving a bare bar on screen with no way to ask what it means.
  */
-export function stemsProgressTitle(state: StemsProgress, jobs: readonly Job[] = []): string {
+export function stemsProgressTitle(
+	state: StemsProgress,
+	jobs: readonly Job[] = [],
+	nowMs: number = Date.now()
+): string {
 	if (!state.active) {
 		if (state.failed > 0) {
 			return `Stems separation: no job running. ${state.failed} failed, ${state.succeeded} succeeded. Open JOBS for the error.`;
@@ -148,9 +169,11 @@ export function stemsProgressTitle(state: StemsProgress, jobs: readonly Job[] = 
 	const local = stemsJobs(jobs).some(
 		(job) => isLocalStemsJob(job) && ACTIVE_STATUSES.has(job.status)
 	);
+	const minutesLeft = local ? localStemsMinutesLeft(jobs, nowMs) : null;
 	const parts = [
 		local
-			? `Generating stems locally ${Math.round(state.progress * 100)}%`
+			? `Generating stems locally ${Math.round(state.progress * 100)}%` +
+				(minutesLeft === null ? '' : `, about ${minutesLeft} min left`)
 			: `Stems separation ${Math.round(state.progress * 100)}% across ${state.running + state.queued} job(s)`,
 		`${state.running} running, ${state.queued} queued`
 	];

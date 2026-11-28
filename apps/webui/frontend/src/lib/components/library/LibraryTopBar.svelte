@@ -5,7 +5,7 @@
 	import { getContext } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { APP_MODES, appModeForPath } from '$lib/rb/app-mode';
+	import { APP_MODES, isAppModeRoute, shellModeForPath } from '$lib/rb/app-mode';
 	import { SHELL_NAV_CONTEXT, type ShellNav } from '$lib/shell/sidebar-nav';
 	import { libraryWorkspace } from '$lib/library/library-workspace.svelte';
 	import {
@@ -23,6 +23,7 @@
 		runSetupBlocked
 	} from '$lib/setup/run-setup';
 	import LibraryTopBarView from './LibraryTopBarView.svelte';
+	import ReturnToGigButton from '$lib/components/rb/ReturnToGigButton.svelte';
 
 	// Main has no app-shell sidebar beside a full-bleed route (PERF-UI-07
 	// removed the compact app nav), so the Crate Desk carries the sidebar's own
@@ -32,8 +33,11 @@
 	const shellNav = getContext<ShellNav>(SHELL_NAV_CONTEXT);
 	const pageLinks = $derived(shellNav.links);
 
-	const activeMode = $derived(appModeForPath($page.url.pathname));
-	const selectedCount = $derived(libraryWorkspace.selected_ids.length);
+	const activeMode = $derived(shellModeForPath($page.url.pathname, $page.url.search));
+	// Backstage pages have no track selection, so they show no count.
+	const selectedCount = $derived(
+		isAppModeRoute($page.url.pathname) ? libraryWorkspace.selected_ids.length : null
+	);
 	const libraryCounts = $derived(
 		health.data
 			? { tracks: health.data.state_db.tracks, playlists: health.data.state_db.playlists }
@@ -109,4 +113,5 @@
 	{modeForHref}
 >
 	{#snippet cloudSyncChip()}<CloudSyncStatusChip />{/snippet}
+	{#snippet returnToGig()}<ReturnToGigButton />{/snippet}
 </LibraryTopBarView>

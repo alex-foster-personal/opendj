@@ -35,6 +35,7 @@ from apps.lyrics.register_stems import (  # noqa: E402
 from apps.stems.artifacts import load_stem_bundle  # noqa: E402
 
 from .conftest import use_local_mode  # noqa: E402
+from .roformer_fixture_roots import production_roformer_state_root  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -262,8 +263,15 @@ def test_register_pair_into_a_data_dir_waits_for_the_bundle_lock(tmp_path: Path)
 
     _write_wav(tmp_path / "x-vocals.wav", 1.0)
     _write_wav(tmp_path / "x-instrumental.wav", 1.0)
+    import soundfile as sf
+
+    from apps.stems.stem_encode import encode_mp3
+
+    for source in (tmp_path / "x-vocals.wav", tmp_path / "x-instrumental.wav"):
+        samples, rate = sf.read(source, dtype="float32", always_2d=True)
+        encode_mp3(samples, rate, source.with_suffix(".mp3"), cbr_kbps=32)
     data_dir = tmp_path / "data"
-    root = data_dir / "state" / "stems-roformer-spike"
+    root = production_roformer_state_root(data_dir)
     results: list[object] = []
 
     def run() -> None:
@@ -271,8 +279,8 @@ def test_register_pair_into_a_data_dir_waits_for_the_bundle_lock(tmp_path: Path)
             results.append(
                 register_pair(
                     stable_id="sid-locked",
-                    vocals=tmp_path / "x-vocals.wav",
-                    instrumental=tmp_path / "x-instrumental.wav",
+                    vocals=tmp_path / "x-vocals.mp3",
+                    instrumental=tmp_path / "x-instrumental.mp3",
                     model_name="m",
                     model_version="v",
                     source_path=str(tmp_path / "x-vocals.wav"),
@@ -293,3 +301,27 @@ def test_register_pair_into_a_data_dir_waits_for_the_bundle_lock(tmp_path: Path)
 
     assert results == [root / "sid-locked"]
     load_stem_bundle("sid-locked", stems_dir=root)
+
+
+def test_register_pair_cannot_publish_lossless_parts_into_shared_store(tmp_path: Path) -> None:
+    """[if] registration stages WAV parts [then] shared admission refuses them, [else stop]."""
+    from apps.stems.stem_size_policy import StemQualityError
+
+    vocals, instrumental = tmp_path / "vocals.wav", tmp_path / "instrumental.wav"
+    _write_wav(vocals, 1.0)
+    _write_wav(instrumental, 1.0)
+    root = production_roformer_state_root(tmp_path / "data")
+
+    with pytest.raises(StemQualityError):
+        register_pair(
+            stable_id="refused",
+            vocals=vocals,
+            instrumental=instrumental,
+            model_name="m",
+            model_version="v",
+            source_path=str(vocals),
+            storage=RegisterPairStorage(root=root),
+        )
+
+    assert not (root / "refused").exists()
+    assert not list(root.glob("refused.tmp-*"))

@@ -9,14 +9,16 @@
 	import { camelotKeyColor } from '$lib/rb/camelot-color';
 	import type { DeckState } from '$lib/rb/deck-state-types';
 	import { deckKeyAtPlayheadNow } from '$lib/player/key-playhead-lazy.svelte';
+	import { deckSummaryTitle } from './track-title-display';
 	import WaveTrackSummaryView from './WaveTrackSummaryView.svelte';
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
 
 	const { deck }: { deck: DeckState } = $props();
-	const fullTitle = $derived.by(() => {
+	// #14916: a loaded deck with no title yet (loading, or an untagged file) is
+	// valid. Name it by file name, else "Untitled"; key and BPM still render.
+	const summaryTitle = $derived.by(() => {
 		if (deck.stable_id === null) throw new Error('WaveTrackSummary mounted for an empty deck');
-		if (deck.title === null) throw new Error(`loaded deck ${deck.stable_id} is missing a title`);
-		return deck.title;
+		return deckSummaryTitle(deck.title, deck.source_path);
 	});
 	const artworkSrc = $derived(deck.stable_id === null ? null : deckArtworkUrl(deck.stable_id, 's'));
 
@@ -60,7 +62,8 @@
 </script>
 
 <WaveTrackSummaryView
-	{fullTitle}
+	fullTitle={summaryTitle.text}
+	titleIsFallback={summaryTitle.fallback}
 	artworkSrc={coverUrl}
 	liveKey={liveKeyLabel}
 	{keyColor}

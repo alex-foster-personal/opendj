@@ -6,6 +6,7 @@
  */
 
 import type { HeadphoneAlignmentMode } from '$lib/player/constants';
+import type { IoRoutingRefusal } from '$lib/player/io-routing-refusal';
 import type { LivenessVerdict } from '$lib/rb/audio-output-liveness';
 import type { DeckId } from './deck-slots';
 
@@ -76,6 +77,9 @@ export type HeadphoneSplitReason = 'same_device';
 
 /** Headphone output routing. Unknown modes fail fast. */
 export type HeadphoneOutputMode = 'practice' | 'two_outputs' | 'split_cable';
+
+/** Performance room routing: internal software master or external-mixer USB pairs. */
+export type PerformanceAudioOutputMode = 'internal' | 'external_mixer';
 
 /** CUEOUT-14: how a measured cue/master offset is split between HEAD DELAY
  * and the room delay. One source of truth: `HEADPHONE_ALIGNMENT_MODES` in
@@ -224,6 +228,10 @@ export interface BoothState {
 export interface HeadphoneState {
 	mix: number;
 	level: number;
+	/** Issue #10088: MASTER CUE, the master bus feeds the cue bus at unity while on; MIX keeps its own position. */
+	master_cue: boolean;
+	/** Issue #10092: headphone MONO SPLIT (two_outputs only): mono cue in the left ear, mono master in the right. */
+	mono_split: boolean;
 	selected_output_device_id: string | null;
 	/** `practice` blends PFL into the main output when no monitor is selected.
 	 * `split_cable` sends mono master on L and mono cue on R of the main output.
@@ -251,6 +259,9 @@ export interface HeadphoneState {
 	supported: boolean;
 	active: boolean;
 	error: string | null;
+	/** The latest operator-correctable MAIN/CUE/BOOTH/AUDIO IN refusal. */
+	/** Optional at old snapshot boundaries; readers normalize absence to null. */
+	routing_refusal?: IoRoutingRefusal | null;
 	/** IOPIN-14: whether the device lists above could be read at all, and what
 	 * the operator can do when they could not. Never inferred from an empty list. */
 	device_access: IoDeviceAccess;
@@ -287,6 +298,31 @@ export interface LaunchOutputRestoreState {
 }
 
 /** Whole mixer surface including the real headphone cue bus. */
+/** Issue #10111: the MIC channel's named state; a refused or absent input is never faked. */
+export type MicState = 'off' | 'live' | 'permission_denied' | 'no_input';
+
+/** Issue #10111: the MIC channel (selected AUDIO IN), summed into the master and never the cue. */
+export interface MicChannelState {
+	enabled: boolean;
+	/** 0..1; 0.5 is unity, 1 is +12 dB (micLevelGain). */
+	level: number;
+	state: MicState;
+	/** Issue #10116: MIC EQ HI and LOW shelves, 0..1 with 0.5 flat (-12..+12 dB); performance state, 0.5 each session. */
+	eq_high: number;
+	eq_low: number;
+	/** Issue #10113: TALK OVER; mode and level_db are settings, engaged is the live detector. */
+	talkover: MicTalkoverState;
+}
+
+/** Issue #10113: TALK OVER ducks the non-mic master sum while the mic carries signal. */
+export interface MicTalkoverState {
+	enabled: boolean;
+	mode: 'normal' | 'advanced';
+	level_db: -6 | -12 | -18 | -24;
+	/** True while the detector holds the duck (mic above -40 dBFS, or within its hold and release). */
+	engaged: boolean;
+}
+
 export interface MixerState {
 	/** All four channel strips keyed by deck. */
 	channels: Record<DeckId, MixerChannelState>;
@@ -294,8 +330,12 @@ export interface MixerState {
 	crossfader: number;
 	/** Master volume 0..1 (topbar horizontal slider -> master GainNode). */
 	master: number;
+	/** Rekordbox-style external mixer: each deck on its own USB pair, software master bypassed. */
+	audio_output_mode: PerformanceAudioOutputMode;
 	/** Headphone cue / monitor output state. */
 	headphones: HeadphoneState;
 	/** Booth / monitor output beside MASTER and HEADPHONE CUE. */
 	booth: BoothState;
+	/** Issue #10111: the MIC channel. */
+	mic: MicChannelState;
 }

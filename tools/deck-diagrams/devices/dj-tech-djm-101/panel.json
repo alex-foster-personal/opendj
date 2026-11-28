@@ -1,0 +1,330 @@
+{
+ "format": "opendj-panel-layout/1",
+ "device": "dj-tech-djm-101",
+ "display_name": "2-channel USB MIDI DJ mixer",
+ "units": "mm",
+ "panel": {
+  "w": 140.0,
+  "d": 210.0
+ },
+ "device_map": "DJM_101_MAP",
+ "sources": {
+  "panel_size": "DJM-101 user manual (multilingual), SPECIFICATIONS, PDF page 23: DIMENSION 210 x 140 x 73.5mm; the portrait FUNCTIONS drawing (PDF page 5) puts 140 mm across the front and 210 mm front to back",
+  "wire": "apps/webui/frontend/src/lib/rb/midi/maps/dj-tech-djm-101.ts",
+  "positions": "measured trace of the user manual FUNCTIONS top-panel drawing, normalised for the renderer; reference: devices/dj-tech-djm-101/panel.reference.json"
+ },
+ "out_of_scope": [
+  "the 2 x 10 LED meter column is an indicator only; its MIDI-OUT CCs 0x50-0x53 are map hints",
+  "the meter-select PFL position (note 0x23) folds into the meter-select control",
+  "crossfader curve switch and MIDIOUT channel knob are on the rear panel and send no MIDI",
+  "no SHIFT layer: the MIDI chart publishes none"
+ ],
+ "controls": [
+  {
+   "id": "ch1-trim",
+   "fig": "1",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "Input gain (channel 1)",
+   "x": 44.5,
+   "y": 11.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 72
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-high",
+   "fig": "2",
+   "type": "knob",
+   "label": "HI",
+   "does": "High EQ (channel 1)",
+   "x": 11.0,
+   "y": 11.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 74
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-mid",
+   "fig": "2",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid EQ (channel 1)",
+   "x": 11.0,
+   "y": 41.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 78
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-eq-low",
+   "fig": "2",
+   "type": "knob",
+   "label": "LOW",
+   "does": "Low EQ (channel 1)",
+   "x": 11.0,
+   "y": 71.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 76
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-ch-cue",
+   "fig": "6",
+   "type": "button",
+   "label": "PFL",
+   "does": "Headphone pre-listen (lit when on) (channel 1)",
+   "x": 47.5,
+   "y": 73.5,
+   "w": 15.0,
+   "h": 13.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 33
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch1-fader",
+   "fig": "8",
+   "type": "fader",
+   "label": "A",
+   "does": "Channel volume (channel 1)",
+   "x": 8.0,
+   "y": 111.0,
+   "w": 24.0,
+   "h": 58.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 65
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-trim",
+   "fig": "1",
+   "type": "knob",
+   "label": "GAIN",
+   "does": "Input gain (channel 2)",
+   "x": 77.5,
+   "y": 11.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 79
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-high",
+   "fig": "2",
+   "type": "knob",
+   "label": "HI",
+   "does": "High EQ (channel 2)",
+   "x": 111.0,
+   "y": 11.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 77
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-mid",
+   "fig": "2",
+   "type": "knob",
+   "label": "MID",
+   "does": "Mid EQ (channel 2)",
+   "x": 111.0,
+   "y": 41.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 75
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-eq-low",
+   "fig": "2",
+   "type": "knob",
+   "label": "LOW",
+   "does": "Low EQ (channel 2)",
+   "x": 111.0,
+   "y": 71.0,
+   "w": 18.0,
+   "h": 18.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 73
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-ch-cue",
+   "fig": "6",
+   "type": "button",
+   "label": "PFL",
+   "does": "Headphone pre-listen (lit when on) (channel 2)",
+   "x": 77.0,
+   "y": 73.5,
+   "w": 16.0,
+   "h": 13.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 34
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "ch2-fader",
+   "fig": "8",
+   "type": "fader",
+   "label": "B",
+   "does": "Channel volume (channel 2)",
+   "x": 108.0,
+   "y": 111.0,
+   "w": 24.0,
+   "h": 58.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 66
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "crossfader",
+   "fig": "9",
+   "type": "crossfader",
+   "label": "CROSSFADER",
+   "does": "Blend channels A and B",
+   "x": 41.0,
+   "y": 180.0,
+   "w": 58.0,
+   "h": 20.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 64
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "master",
+   "fig": "3",
+   "type": "knob",
+   "label": "MASTER LEVEL",
+   "does": "Master volume",
+   "x": 42.5,
+   "y": 45.5,
+   "w": 9.0,
+   "h": 9.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 67
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "phones-mix",
+   "fig": "4",
+   "type": "knob",
+   "label": "MONITOR SOURCE",
+   "does": "Headphone blend of PFL and master",
+   "x": 65.5,
+   "y": 45.5,
+   "w": 9.0,
+   "h": 9.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 68
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "phones-level",
+   "fig": "5",
+   "type": "knob",
+   "label": "MONITOR LEVEL",
+   "does": "Headphone volume",
+   "x": 88.5,
+   "y": 45.5,
+   "w": 9.0,
+   "h": 9.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "cc",
+    "id": 69
+   },
+   "shift_midi": null
+  },
+  {
+   "id": "meter-select",
+   "fig": "7",
+   "type": "button",
+   "label": "MASTER / PFL",
+   "does": "LED meter source switch; Master position sends note 0x24, PFL position sends note 0x23",
+   "x": 63.0,
+   "y": 92.5,
+   "w": 14.0,
+   "h": 9.0,
+   "section": "mixer",
+   "midi": {
+    "ch": 1,
+    "kind": "note",
+    "id": 36
+   },
+   "shift_midi": null
+  }
+ ]
+}

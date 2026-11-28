@@ -10,7 +10,9 @@ Homebrew and no dev toolchain::
       bin/opendj-engine      the ONE entry point the Tauri shell knows about
       bin/opendj             the agent CLI launcher (same env contract)
       bin/odj-audio          the Rust audio engine, device-output build (NAE-13)
-      bin/ffmpeg             pinned LGPL ffmpeg (build_ffmpeg_lgpl); licenses/ffmpeg/
+      bin/ffmpeg             pinned LGPL ffmpeg (build_ffmpeg_lgpl); private-path-redacted/
+      bin/odj-output-probe   macOS only: CoreAudio output-health helper the
+                             Electron shell runs (payload_output_probe)
       runtime/               relocatable CPython (python-build-standalone)
       pylib/                 the engine's dependency closure
       app/apps/...           engine source, including the built SPA
@@ -54,6 +56,9 @@ Requirements:
   bundled or provably unreachable. -> :func:`scan_runtime_loaded_libraries`
 - ✔︎ ✅ 🎯 The manifest stamps git sha, branch, dirty flag and build time, and
   the build fails when git cannot answer. -> :func:`git_identity`
+- ✔︎ ✅ 🎯 INSTALL-44: the manifest stamps ``identity.lineage`` (colour name,
+  lines, descent from the build running on this machine), or
+  ``lineage_unavailable`` naming why. -> :func:`lineage_identity`
 - ✔︎ ✅ 🎯 The staged runtime's major.minor equals the repo's .python-version
   pin; any other interpreter -- uv-resolved or --runtime-source -- is
   refused before dependencies install. -> :func:`assert_runtime_matches_pin`
@@ -100,17 +105,19 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 try:
+    from apps.shared.hashing import sha256_file_hex as sha256_file
     from apps.sync_hub import first_run as cloudsync_first_run
     from apps.sync_hub.config import CloudSyncConfigError
     from scripts import payload_beatgrid
+    from scripts.app_identity import AppIdentityError, read_app_identity
     from scripts.desktop_lane_config import (
         LaneLabelError,
         lane_identifier,
@@ -119,12 +126,21 @@ try:
     )
     from scripts.payload_ffmpeg import FFMPEG_RELATIVE, stage_ffmpeg
     from scripts.payload_launchers import write_payload_launcher
+    from scripts.payload_macho import (  # names re-exported for tests and callers
+        DYLIB_FILETYPE,
+        FILE_ERROR_PREFIX,  # noqa: F401
+        MACHO_DESCRIPTION,  # noqa: F401
+        describe_macho,
+        macho_filetype,
+    )
+    from scripts.payload_output_probe import OUTPUT_PROBE_RELATIVE as _OUTPUT_PROBE_RELATIVE
     from scripts.payload_runtime_allowlist import RUNTIME_LOAD_ALLOWLIST
 except ModuleNotFoundError as exc:
     if exc.name in ("scripts", "apps"):
         raise SystemExit("uv run --no-sync python -m scripts.build_engine_payload") from None
     raise
 
+OUTPUT_PROBE_RELATIVE: str = _OUTPUT_PROBE_RELATIVE
 MANIFEST_NAME: str = "manifest.json"
 MANIFEST_SCHEMA: int = 1
 #: Build-time source of the first-run default hub (#3870). The value lands in
@@ -141,8 +157,9 @@ PYTHON_LAUNCHER_RELATIVE: str = "bin/opendj-python"
 # PROJECT wheel, and the payload's closure comes from ``uv export
 # --no-emit-project`` -- which by definition excludes it -- while app code is
 # staged as plain source. Without a dedicated staging step every payload
-# therefore serves waveforms through the NumPy fallback unless the native
-# extension is staged explicitly. The standalone maturin crate below builds
+# therefore silently serves waveforms through the NumPy fallback (measured on
+# the Sat 29 Aug lane-B build: cold /anlz median 114ms python vs 67ms native
+# on the same engine and library). The standalone maturin crate below builds
 # the identical ``_rb_waveform_native`` module without dragging a second copy
 # of ``apps`` into pylib.
 WAVEFORM_CRATE_MANIFEST: str = "apps/webui/server/native/waveform/Cargo.toml"
@@ -175,6 +192,11 @@ SPA_SOURCE_PATHS: tuple[str, ...] = (
     "patches",
     "svelte.config.js",
     "vite.config.ts",
+    # The bundle's app version (INSTALL-37): vite.config.ts reads it through
+    # vite-app-version.ts from the app package.json, so a release bump that
+    # touches only that file must still mark build/ stale (Codex P1, PR #5830).
+    "vite-app-version.ts",
+    "../../desktop/electron/package.json",
 )
 
 # Declared dependencies the payload deliberately does NOT embed, with the
@@ -216,7 +238,11 @@ REQUESTED_OPTIONAL_EXTRAS: dict[str, str] = {
         "the extra omitted that call returned False on every installed app, "
         "so the analyze-on-import loop was never armed and a folder import "
         "-- the path with no rekordbox ANLZ to fall back on -- left every "
-        "track with no BPM, no key and no beatgrid, permanently."
+        "track with no BPM, no key and no beatgrid, permanently. Measured on "
+        "the shipped build on the test Mac Wed 16 Sep 2026: "
+        "GET /api/v1/analysis-queue reported unmapped=100, pending=100, "
+        "analyzed=0, auto.enabled=false. Costs ~236 MB installed (numba and "
+        "llvmlite are the bulk, via librosa)."
     ),
     "vocals": (
         "the installed app's local Demucs path runs against the bundled "
@@ -232,6 +258,20 @@ REQUESTED_OPTIONAL_EXTRAS: dict[str, str] = {
         "build defaults telemetry ON, with a data-dir opt-out marker; the "
         "SDK has to be there for any of that to do anything. Costs ~1.5 MB "
         "installed (sentry-sdk plus urllib3, already a transitive dep)."
+    ),
+    "spotify": (
+        "spotipy backs SPOT-6555's Spotify Connect and playlist listing, which "
+        "the source panel calls on open; omitted, every installed app said "
+        "spotify_extra_missing. MIT, plus redis (MIT)."
+    ),
+    "cloud": (
+        "boto3 backs cloud offload and restore (apps.cloud.offload_verify, "
+        "asset_store, replicate), which the Settings cloud offload panel "
+        "drives through /api/v1/offload/credentials/test. The payload used to "
+        "omit it because the import is lazy, so every installed app answered "
+        "ModuleNotFoundError: No module named 'boto3' the moment R2 keys were "
+        "set (Fri 20 Nov 2026). Apache-2.0 boto3, botocore and s3transfer, "
+        "MIT jmespath; about 25 MB installed, nearly all botocore data."
     ),
 }
 
@@ -258,15 +298,6 @@ OMITTED_OPTIONAL_EXTRAS: dict[str, str] = {
         "openwakeword/sounddevice/webrtcvad back Phase 14 voice commands and "
         "are lazy-imported; sounddevice also needs a system PortAudio "
         "(brew install portaudio) this payload never bundles."
-    ),
-    "cloud": (
-        "boto3 backs the Phase 11 cloud replicate feature and is "
-        "lazy-imported from apps.cloud only, so the rest of the engine works "
-        "with no AWS SDK present in the payload."
-    ),
-    "spotify": (
-        "spotipy backs the Phase 9 Spotify importer and is lazy-imported "
-        "from apps.spotify.client, unreachable unless that route is hit."
     ),
     "ai": (
         "scikit-learn backs the sets auto-classifier and is lazy-imported "
@@ -508,7 +539,7 @@ RUNTIME_LOAD_SITE_REASONS: tuple[tuple[str, str], ...] = (
         "not code. The match is inside quad()'s docstring, in the indented "
         "literal block showing a user how to call a ctypes function; the "
         "path in it is the docstring's own placeholder "
-        "('/home/.../testlib.*' with a '#use absolute path' comment) and "
+        "('/home/user/testlib.*' with a '#use absolute path' comment) and "
         "nothing executes it."
     ),
     (
@@ -551,6 +582,14 @@ RUNTIME_LOAD_SITE_REASONS: tuple[tuple[str, str], ...] = (
         "path it was given; find_library(name) runs only below 10.16, which "
         "this app does not support. There is no third-party library for a "
         "tester's machine to lack.",
+    ),
+    (
+        "apps/diagnostics/probe_native_metrics.py",
+        "_bind_dylib_function's CDLL(path) runs only inside DarwinProcessMetrics."
+        "__init__, which raises before any load when platform.system() != "
+        "'Darwin'. The only callers pass /usr/lib/libproc.dylib and "
+        "/usr/lib/libSystem.B.dylib, both part of every macOS install (see the "
+        "matching absolute-path allowlist entries).",
     ),
     (
         "apps/sync/usb/pioneer/export_workflow.py",
@@ -632,7 +671,12 @@ class RuntimeLoadSite:
 class PayloadReport:
     """What the build proved, carried into the manifest verbatim."""
 
-    linked_libraries_scanned: int = 0
+    #: None when the Mach-O scan could not run on this build host.
+    linked_libraries_scanned: int | None = 0
+    #: "measured", or "UNKNOWN: <why>" when the host cannot run the scan.
+    link_scan: str = "measured"
+    #: The same for the runtime-load classification: its reasons are macOS facts.
+    runtime_load_scan: str = "measured"
     link_violations: list[LinkViolation] = field(default_factory=list)
     runtime_load_sites: list[RuntimeLoadSite] = field(default_factory=list)
     runtime_load_classifications: dict[str, str] = field(default_factory=dict)
@@ -646,9 +690,9 @@ class PayloadReport:
 
 
 # ----- git identity ------------------------------------------------------
-def _git(repo_root: Path, *args: str) -> str:
+def _git(git: str, repo_root: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", *args],
+        [git, *args],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -672,18 +716,64 @@ def git_identity(repo_root: Path) -> dict[str, object]:
     its sha, so the artifact says so on its own main surface rather than
     looking identical to a clean one.
     """
-    if shutil.which("git") is None:
-        raise PayloadBuildError(
-            "git is not on PATH; the payload manifest cannot be stamped with "
-            "the commit it was built from"
-        )
-    sha_full = _git(repo_root, "rev-parse", "HEAD")
+    git = resolve_program(
+        "git", "the payload manifest cannot be stamped with the commit it was built from"
+    )
+    sha_full = _git(git, repo_root, "rev-parse", "HEAD")
     return {
         "git_sha": sha_full[:8],
         "git_sha_full": sha_full,
-        "git_branch": _git(repo_root, "rev-parse", "--abbrev-ref", "HEAD"),
-        "git_dirty": _git(repo_root, "status", "--porcelain") != "",
+        "git_branch": _git(git, repo_root, "rev-parse", "--abbrev-ref", "HEAD"),
+        "git_dirty": _git(git, repo_root, "status", "--porcelain") != "",
     }
+
+
+# ----- build lineage (INSTALL-44) ------------------------------------------
+def running_build_sha() -> str | None:
+    """The git sha of the Open DJ running on this machine, or None when none runs.
+
+    Read once from its lock file and ``/api/v1/build-info``: a GET, nothing is
+    driven. It is the "previous build" a new one is compared against, because
+    it is the build an install would replace.
+    """
+    import httpx
+
+    from apps.shared.engine_origin import EngineNotRunning, resolve_origin
+
+    try:
+        origin = resolve_origin()
+    except EngineNotRunning as exc:
+        print(f"[lineage] no running app to compare against ({exc})", file=sys.stderr)
+        return None
+    try:
+        response = httpx.get(f"{origin.base_url}/api/v1/build-info", timeout=5.0, trust_env=False)
+        response.raise_for_status()
+        sha = response.json().get("git_sha_full")
+    except (httpx.HTTPError, ValueError) as exc:
+        print(f"[WARN] [lineage] the running app at {origin.base_url} did not state its build ({exc}); descent is not checked", file=sys.stderr)
+        return None
+    print(f"[lineage] previous build = running app {sha} ({origin.lock_path})", file=sys.stderr)
+    return sha if isinstance(sha, str) and sha != "" else None
+
+
+def lineage_identity(repo_root: Path, previous_git_sha_full: str | None) -> dict[str, object]:
+    """``lineage`` (colour, lines, descent), or ``lineage_unavailable`` naming why.
+
+    A clone without the trunk ref (a shallow CI checkout) cannot place the
+    build on a line; that is stamped as unavailable, loudly, rather than
+    guessed, and the badge shows no colour.
+    """
+    from apps.engine_core.build_lineage import LineageError, compute_lineage, not_descended_warning
+
+    try:
+        lineage = compute_lineage(repo_root, previous_git_sha_full=previous_git_sha_full)
+    except LineageError as exc:
+        print(f"[WARN] [lineage] {exc}", file=sys.stderr)
+        return {"lineage": None, "lineage_unavailable": str(exc)}
+    print(f"[lineage] {lineage['color_name']} {lineage['lines']}", file=sys.stderr)
+    if lineage["descends_from_previous"] is False:
+        print(f"[WARN] [lineage] {not_descended_warning(lineage['missing_commits'], lineage['missing_from'])}", file=sys.stderr)
+    return {"lineage": lineage, "lineage_unavailable": None}
 
 
 # ----- interpreter pin ---------------------------------------------------
@@ -786,8 +876,10 @@ def assert_spa_is_fresh(frontend_dir: Path) -> Path:
     if not build_dir.is_dir() or not any(build_dir.iterdir()):
         raise PayloadBuildError(
             f"{build_dir} is missing or empty. Run "
-            # Enter the frontend directory first: corepack resolves the
-            # packageManager pin from the current directory before invoking pnpm.
+            # `cd` rather than `--dir`: corepack resolves the packageManager
+            # pin from the CURRENT directory, so the --dir form run from the
+            # repo root builds the SPA with whatever pnpm is on PATH instead
+            # of the pinned one (11.24.0 vs the pinned 11.9.0 on the Air).
             "`cd apps/webui/frontend && pnpm run build` first; this builder "
             "packages the SPA you built, it does not build one for you."
         )
@@ -859,24 +951,6 @@ def link_violations(relative: str, dependencies: list[str]) -> list[LinkViolatio
     ]
 
 
-# `file -b` says "Mach-O 64-bit dynamically linked shared library arm64" for a
-# dylib, "Mach-O 64-bit bundle arm64" for a CPython extension module, and
-# "Mach-O 64-bit executable arm64" for the interpreter. A universal binary
-# repeats a description per slice inline ("Mach-O universal binary with 2
-# architectures: [x86_64:Mach-O 64-bit executable x86_64] [...]"), so a
-# substring test answers for thin and fat alike. An ar archive reports
-# "current ar archive random library" and is excluded, which matters: the
-# staged runtime carries real .a files and codesign and otool both refuse them.
-MACHO_DESCRIPTION: str = "Mach-O"
-# How file(1) opens its error line. It writes this to STDOUT and exits 0, on
-# both the BSD and GNU builds, so it is the only signal a classification
-# failure gives.
-FILE_ERROR_PREFIX: str = "cannot open"
-# otool -hv's filetype column, a documented token rather than prose. Only a
-# DYLIB carries an id line in otool -L output.
-DYLIB_FILETYPE: str = "DYLIB"
-
-
 def macho_candidates(payload_dir: Path) -> list[Path]:
     """Files worth asking ``file`` about, narrowed the cheap way first.
 
@@ -897,77 +971,6 @@ def macho_candidates(payload_dir: Path) -> list[Path]:
     ]
 
 
-def describe_macho(path: Path) -> str | None:
-    """``file -b`` for a Mach-O file, or None for anything that is not one.
-
-    Detection is by CONTENT. The predicate this replaced was
-    ``path.suffix in (".so", ".dylib")``, which never inspected the one binary
-    the payload cannot run without: the bundled CPython at
-    runtime/bin/python3.N carries no extension, so this bar had never looked
-    at it. The signing paths carried the same defect and are fixed the same
-    way, in scripts/lib/macho.sh.
-    """
-    result = subprocess.run(
-        ["file", "-b", str(path)], capture_output=True, text=True, check=False
-    )
-    description = " ".join(result.stdout.split())
-    # A tool that cannot measure must report UNKNOWN, never a verdict. Reading
-    # a failed classification as "not Mach-O" would drop the file from the
-    # scan and let a release report success over something nothing inspected,
-    # which is the same shape as the bug this function exists to fix.
-    #
-    # The exit code alone will NOT tell you (measured on macOS 15 and matching
-    # the BSD and GNU manuals): `file` reports a missing or unreadable path by
-    # writing "cannot open ..." to STDOUT and exiting 0. A returncode check
-    # here would be a guard that never fires.
-    if result.returncode != 0 or not description or description.startswith(FILE_ERROR_PREFIX):
-        raise PayloadBuildError(
-            f"file(1) could not classify {path} (exit {result.returncode}): "
-            f"{description or result.stderr.strip() or 'no output'}. The "
-            "linked-library bar cannot classify this candidate, and an "
-            "unclassified payload file is not shippable."
-        )
-    return description if MACHO_DESCRIPTION in description else None
-
-
-def macho_filetype(path: Path) -> str:
-    """The Mach-O filetype token from ``otool -hv``: EXECUTE, DYLIB, BUNDLE.
-
-    Whether ``otool -L`` opens with the file's own install name or with a real
-    dependency is a question about FILETYPE. Only a DYLIB carries an id line;
-    a BUNDLE (every CPython extension module) and an EXECUTABLE (the
-    interpreter) do not, and treating one as though it did silently discards
-    its FIRST dependency.
-
-    Read from otool rather than from file(1) prose. file(1) answers the
-    is-it-Mach-O question portably, but its wording will not carry a filetype:
-    macOS says "Mach-O 64-bit executable arm64" where GNU file says "Mach-O
-    64-bit arm64 executable, flags:<...>" (observed on ubuntu-latest, Tue 1
-    Sep 2026), and GNU file describes a bundle with a phrase that CONTAINS the
-    one it uses for a shared library, so a substring test would call every
-    bundle a dylib. otool -hv prints a token.
-
-    A universal binary repeats the header per slice; all slices share a
-    filetype, and a file whose slices disagree is refused rather than guessed.
-    """
-    result = subprocess.run(
-        ["otool", "-hv", str(path)], capture_output=True, text=True, check=False
-    )
-    types = {
-        line.split()[4]
-        for line in result.stdout.splitlines()
-        if line.startswith("MH_") and len(line.split()) > 4
-    }
-    if result.returncode != 0 or len(types) != 1:
-        raise PayloadBuildError(
-            f"otool -hv could not give {path} a single Mach-O filetype "
-            f"(exit {result.returncode}, saw {sorted(types) or 'nothing'}). "
-            "Its linked libraries cannot be read correctly without one, and a "
-            "guessed filetype drops a real dependency from the scan."
-        )
-    return types.pop()
-
-
 def scan_linked_libraries(payload_dir: Path) -> tuple[int, list[LinkViolation]]:
     """otool -L every Mach-O file in the payload, found by content.
 
@@ -986,7 +989,8 @@ def scan_linked_libraries(payload_dir: Path) -> tuple[int, list[LinkViolation]]:
     the returned violation list is byte-identical to a serial scan
     regardless of which thread finishes first.
     """
-    if shutil.which("otool") is None:
+    otool = shutil.which("otool")
+    if otool is None:
         raise PayloadBuildError(
             "otool is not on PATH (install the Xcode command line tools); the "
             "linked-library bar cannot be checked and an unchecked payload is "
@@ -1007,7 +1011,7 @@ def scan_linked_libraries(payload_dir: Path) -> tuple[int, list[LinkViolation]]:
 
     def _scan_one(path: Path) -> list[LinkViolation]:
         result = subprocess.run(
-            ["otool", "-L", str(path)], capture_output=True, text=True, check=True
+            [otool, "-L", str(path)], capture_output=True, text=True, check=True
         )
         return link_violations(
             str(path.relative_to(payload_dir)),
@@ -1042,7 +1046,7 @@ def find_runtime_load_sites(root: Path, payload_dir: Path) -> list[RuntimeLoadSi
             continue
         if "find_library" not in text and "CDLL" not in text and "LoadLibrary" not in text:
             continue
-        relative = str(path.relative_to(payload_dir))
+        relative = path.relative_to(payload_dir).as_posix()  # allowlist keys and suffixes use "/" on every OS
         for lineno, line in enumerate(text.splitlines(), start=1):
             sites.extend(
                 RuntimeLoadSite(
@@ -1138,14 +1142,6 @@ def scan_runtime_loaded_libraries(
 
 
 # ----- digests and sizes -------------------------------------------------
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def sha256_tree(root: Path) -> str:
     """A digest over relative paths AND contents, so a rename shows up."""
     digest = hashlib.sha256()
@@ -1386,9 +1382,7 @@ def locked_requirements(repo_root: Path) -> tuple[list[LockedRequirement], list[
     and served an app with six routes. A payload must ship the versions the
     test suite ran against, so the lock is the input.
     """
-    uv = shutil.which("uv")
-    if uv is None:
-        raise PayloadBuildError("uv is not on PATH; cannot export the payload deps")
+    uv = resolve_program("uv", "cannot export the payload deps")
     result = subprocess.run(
         [
             uv,
@@ -1419,8 +1413,49 @@ def _requirement_name(requirement: str) -> str:
     return re.split(r"[\[<>=!;~ ]", requirement.strip(), maxsplit=1)[0].lower()
 
 
+_WIN_DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
+
+
+def _program_names(name: str, *, platform: str, pathext: str) -> tuple[str, ...]:
+    if platform != "win32":
+        return (name,)
+    exts = [ext for ext in pathext.split(";") if ext]
+    lower_name = name.lower()
+    for ext in exts:
+        if lower_name.endswith(ext.lower()):
+            return (name,)
+    return (name, *tuple(name + ext for ext in exts))
+
+
+def resolve_program(name: str, consequence: str) -> str:
+    """Absolute path of ``name`` on PATH; only absolute PATH entries are searched.
+
+    The working directory is never a candidate. The returned path is what will
+    be passed to subprocess.
+    """
+    path_env = os.environ.get("PATH", "")
+    pathext = os.environ.get("PATHEXT") or _WIN_DEFAULT_PATHEXT
+    candidates = _program_names(name, platform=sys.platform, pathext=pathext)
+    seen_dirs: set[str] = set()
+    for entry in path_env.split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        norm_dir = os.path.normcase(entry)
+        if norm_dir in seen_dirs:
+            continue
+        seen_dirs.add(norm_dir)
+        for candidate_name in candidates:
+            candidate = os.path.join(entry, candidate_name)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return os.path.normpath(candidate)
+    raise PayloadBuildError(f"{name} is not on PATH; {consequence}")
+
+
 def install_dependencies(
-    locked: list[LockedRequirement], python: Path, destination: Path
+    locked: list[LockedRequirement],
+    python: Path,
+    destination: Path,
+    index_args: Sequence[str] = (),
 ) -> None:
     """uv installs the closure against the PAYLOAD interpreter, not the venv.
 
@@ -1437,8 +1472,7 @@ def install_dependencies(
     2026). :func:`assert_installed_is_locked` then proves the flag did its
     job rather than trusting it.
     """
-    if shutil.which("uv") is None:
-        raise PayloadBuildError("uv is not on PATH; cannot install the payload deps")
+    uv = resolve_program("uv", "cannot install the payload deps")
     destination.mkdir(parents=True, exist_ok=True)
     requirements_file = destination.parent / "payload-requirements.txt"
     requirements_file.write_text(
@@ -1446,7 +1480,7 @@ def install_dependencies(
     )
     result = subprocess.run(
         [
-            "uv",
+            uv,
             "pip",
             "install",
             "--no-deps",
@@ -1456,6 +1490,7 @@ def install_dependencies(
             str(destination),
             "--requirement",
             str(requirements_file),
+            *index_args,
         ],
         capture_output=True,
         text=True,
@@ -1550,11 +1585,10 @@ def build_waveform_native_wheel(repo_root: Path, wheel_dir: Path) -> Path:
     a debug build or a wheel missing the extension must stop the build here,
     never ship as a silent NumPy fallback.
     """
-    if shutil.which("uv") is None:
-        raise PayloadBuildError("uv is not on PATH; cannot build the waveform wheel")
+    uv = resolve_program("uv", "cannot build the waveform wheel")
     result = subprocess.run(
         [
-            "uv",
+            uv,
             "tool",
             "run",
             "--from",
@@ -1598,13 +1632,12 @@ def stage_audio_engine(repo_root: Path, payload_dir: Path) -> dict[str, object]:
     feature would boot, pass every other check and fail only when a DJ turned
     the Rust engine on.
     """
-    if shutil.which("cargo") is None:
-        raise PayloadBuildError("cargo is not on PATH; cannot build the audio engine")
+    cargo = resolve_program("cargo", "cannot build the audio engine")
     crate = repo_root / AUDIO_ENGINE_CRATE
     target_dir = crate / "target"
     result = subprocess.run(
         [
-            "cargo",
+            cargo,
             "build",
             "--release",
             "--locked",
@@ -1680,9 +1713,10 @@ def install_waveform_native(
             "the locked closure no longer carries numpy; _rb_waveform_native "
             "needs it at runtime and --no-deps will not install it"
         )
+    uv = resolve_program("uv", "cannot install the waveform wheel")
     result = subprocess.run(
         [
-            "uv",
+            uv,
             "pip",
             "install",
             "--python",
@@ -1702,7 +1736,21 @@ def install_waveform_native(
         )
 
 
-def skip_output_tree(output_root: Path) -> Callable[[str, list[str]], set[str]]:
+# Build OUTPUT trees under apps/, relative to the repo root: the Tauri payload
+# staging directory (tauri.conf.json's resources) and the Electron shell's
+# out/ (packed app plus ship_electron's payload stage). Whichever one a build is
+# writing, the others may still hold a previous build in the same checkout, and
+# copying one would stage a whole old runtime (or a packed .app) inside the new
+# payload. Neither is tracked in git.
+BUILD_OUTPUT_TREES: tuple[str, ...] = (
+    "apps/desktop/src-tauri/payload",
+    "apps/desktop/electron/out",
+)
+
+
+def skip_output_tree(
+    output_root: Path, also: Sequence[Path] = ()
+) -> Callable[[str, list[str]], set[str]]:
     """Copy filter that refuses to copy the payload into itself.
 
     The staging directory is ``apps/desktop/src-tauri/payload``, the path
@@ -1711,8 +1759,9 @@ def skip_output_tree(output_root: Path) -> Callable[[str, list[str]], set[str]]:
     refuses the path length. Matching the RESOLVED path rather than the name
     is deliberate: ``ignore_patterns("payload")`` would also silently drop any
     unrelated directory a future engine module happens to call payload.
+    ``also`` names further output trees to skip by the same resolved-path rule.
     """
-    resolved = output_root.resolve()
+    resolved = {output_root.resolve(), *(root.resolve() for root in also)}
     named = shutil.ignore_patterns(
         "__pycache__",
         "*.pyc",
@@ -1725,7 +1774,7 @@ def skip_output_tree(output_root: Path) -> Callable[[str, list[str]], set[str]]:
     def ignore(directory: str, names: list[str]) -> set[str]:
         skipped = set(named(directory, names))
         here = Path(directory)
-        skipped.update(name for name in names if (here / name).resolve() == resolved)
+        skipped.update(name for name in names if (here / name).resolve() in resolved)
         return skipped
 
     return ignore
@@ -1741,7 +1790,9 @@ def stage_app_source(repo_root: Path, destination: Path, build_dir: Path) -> Non
     """
     destination.mkdir(parents=True, exist_ok=True)
     frontend_relative = Path("apps/webui/frontend")
-    ignore = skip_output_tree(destination.parent)
+    ignore = skip_output_tree(
+        destination.parent, also=[repo_root / tree for tree in BUILD_OUTPUT_TREES]
+    )
     for name in APP_SOURCE_ROOTS:
         shutil.copytree(
             repo_root / name,
@@ -1758,6 +1809,65 @@ def stage_app_source(repo_root: Path, destination: Path, build_dir: Path) -> Non
     _stage_glossary_synonym_map(repo_root, destination)
     _stage_vocal_worker(repo_root, destination)
     _stage_stems_workers(repo_root, destination)
+    _stage_practice_panels(repo_root, destination)
+    _stage_device_store(repo_root, destination)
+
+
+PRACTICE_PANELS_RELATIVE = Path("tools/deck-diagrams/devices")
+
+
+def _stage_practice_panels(repo_root: Path, destination: Path) -> list[str]:
+    """Copy every practice panel layout (ADR-0137) to ``payload/app/tools/deck-diagrams/devices``.
+
+    ``apps.webui.server.routes.practice`` reads ``PROJECT_ROOT / tools/deck-diagrams/devices/
+    <id>/panel.json`` and ``PROJECT_ROOT`` is ``payload/app`` here, while ``APP_SOURCE_ROOTS``
+    is ``apps`` alone. Practice ``panel.json`` files ship here; the controller lookup's
+    ``midi.json``, ``layout.json`` and ``catalog/controllers.json`` ship via
+    ``_stage_device_store``. Other deck-diagrams content (html, md, scripts, schema) is authoring
+    material. Zero panels is a build error, not an empty list.
+    """
+    panels = sorted((repo_root / PRACTICE_PANELS_RELATIVE).glob("*/panel.json"))
+    if not panels:
+        raise PayloadBuildError(f"no practice panel layouts under {repo_root / PRACTICE_PANELS_RELATIVE}")
+    staged: list[str] = []
+    for src in panels:
+        rel = src.relative_to(repo_root)
+        dst = destination / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        staged.append(rel.as_posix())
+    return staged
+
+
+DEVICE_STORE_RELATIVE = Path("tools/deck-diagrams")
+#: Files apps.webui.server.routes.midi_maps._catalog_index reads per device (CTRL-11712).
+DEVICE_STORE_FILE_NAMES = ("midi.json", "layout.json")
+DEVICE_STORE_CATALOG_RELATIVE = DEVICE_STORE_RELATIVE / "catalog" / "controllers.json"
+
+
+def device_store_files(repo_root: Path) -> list[Path]:
+    """Repo-relative paths of the controller lookup's device store, sorted, nothing copied."""
+    devices_dir = repo_root / PRACTICE_PANELS_RELATIVE
+    abs_paths: list[Path] = []
+    for name in DEVICE_STORE_FILE_NAMES:
+        abs_paths.extend(p for p in sorted(devices_dir.glob(f"*/{name}")) if p.is_file())
+    catalog = repo_root / DEVICE_STORE_CATALOG_RELATIVE
+    if catalog.is_file():
+        abs_paths.append(catalog)
+    if not any(p.name == "midi.json" for p in abs_paths):
+        raise PayloadBuildError(f"no controller device store (midi.json) under {devices_dir}")
+    return sorted(p.relative_to(repo_root) for p in abs_paths)
+
+
+def _stage_device_store(repo_root: Path, destination: Path) -> list[str]:
+    staged: list[str] = []
+    for rel in device_store_files(repo_root):
+        src = repo_root / rel
+        dst = destination / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        staged.append(rel.as_posix())
+    return staged
 
 
 def _stage_glossary_synonym_map(repo_root: Path, destination: Path) -> None:
@@ -1845,10 +1955,17 @@ export PYTHONDONTWRITEBYTECODE
 PYTHONNOUSERSITE=1
 export PYTHONNOUSERSITE
 # python -m prepends the CALLER's cwd to sys.path. Launched with a repo
-# checkout as cwd, repo code can shadow the payload and mask its actual
-# modules. Keep the caller's cwd out of the interpreter search path.
+# checkout as cwd, repo code silently shadows the payload (observed on the
+# Air, Sun 31 Aug 2026: the repo's _rb_waveform_native.so upgraded a payload
+# engine's waveform backend, masking what testers actually run).
 PYTHONSAFEPATH=1
 export PYTHONSAFEPATH
+
+# A desktop payload serves the library on this machine. apps/shared/
+# library_mode.py reads unset as local on darwin only and refuses it on Linux
+# and Windows, so the launcher states local unless its caller chose a mode.
+MDT_LIBRARY_MODE="${MDT_LIBRARY_MODE:-local}"
+export MDT_LIBRARY_MODE
 
 # Path to the Desktop-app Google client baked at payload build time.
 # Path only; the engine loads the file. Values never appear here.
@@ -2129,6 +2246,9 @@ def _payload_interpreter_env(home: str, payload_dir: Path) -> dict[str, str]:
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
         "PYTHONSAFEPATH": "1",
+        # The launcher's own default (PAYLOAD_LAUNCHER_PREAMBLE); without it
+        # the route-table check refuses to build the app off darwin.
+        "MDT_LIBRARY_MODE": "local",
     }
 
 
@@ -2236,6 +2356,28 @@ def assert_no_nested_installers(payload_dir: Path) -> None:
         )
 
 
+def measures_mach_o(platform: str) -> bool:
+    """Whether this build host can run the Mach-O linked-library bars (darwin only)."""
+    return platform == "darwin"
+
+
+def mark_mach_o_bars_unmeasured(report: PayloadReport, platform: str) -> None:
+    """Record BOTH darwin-only bars as UNKNOWN, so neither reads as clean.
+
+    The link scan reads Mach-O through otool. The runtime-load classification
+    keys RUNTIME_LOAD_ALLOWLIST by darwin wheel source lines and its reasons are
+    macOS facts ("libSystem is part of macOS"), so on another host it would
+    either fail on every Linux wheel line or apply a macOS reason to a Linux
+    library. Neither is a measurement, so both report UNKNOWN; every other
+    check in verify() (imports, licenses, telemetry, startup) ran regardless.
+    """
+    report.linked_libraries_scanned = None
+    report.link_scan = f"UNKNOWN: Mach-O link scan runs on darwin only, not {platform}"
+    report.runtime_load_scan = (
+        f"UNKNOWN: the runtime-load allowlist records darwin wheels and macOS facts, not {platform}"
+    )
+
+
 def verify(payload_dir: Path) -> PayloadReport:
     """Every claim the manifest makes, re-derived from the staged bytes."""
     assert_no_nested_installers(payload_dir)
@@ -2270,6 +2412,13 @@ def verify(payload_dir: Path) -> PayloadReport:
     report.routes = int(verify_report["routes"])  # type: ignore[arg-type]
     report.waveform_backend = str(verify_report["waveform"]["selected"])  # type: ignore[index]
     report.analysis_backend = str(verify_report["analysis"]["backend"])  # type: ignore[index]
+    if not measures_mach_o(sys.platform):
+        # The two library bars below are the LAST checks and both darwin-only;
+        # everything platform-independent has run above.
+        mark_mach_o_bars_unmeasured(report, sys.platform)
+        print(f"[WARN] {report.link_scan}", file=sys.stderr)
+        print(f"[WARN] {report.runtime_load_scan}", file=sys.stderr)
+        return report
     report.linked_libraries_scanned, report.link_violations = scan_linked_libraries(
         payload_dir
     )
@@ -2299,6 +2448,10 @@ class PayloadIdentity:
     #: The hub a fresh install syncs to (#3870): a build-time value, so the
     #: tracked tree never names a tailnet host. None = no default hub.
     default_hub_url: str | None = None
+    #: INSTALL-44: the build running on this machine when this one was made,
+    #: so the stamp can say whether this build descends from it. None = no
+    #: app was running (CI, a fresh machine): descent is not asserted.
+    previous_git_sha_full: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2340,6 +2493,7 @@ def build_manifest(
         .isoformat(timespec="seconds")
         .replace("+00:00", "Z"),
         **git_identity(repo_root),
+        **lineage_identity(repo_root, identity_input.previous_git_sha_full),
     }
     return {
         "schema": MANIFEST_SCHEMA,
@@ -2394,10 +2548,12 @@ def build_manifest(
             "waveform_backend": report.waveform_backend,
             "analysis_backend": report.analysis_backend,
             "macho_files_scanned": report.linked_libraries_scanned,
+            "linked_library_scan": report.link_scan,
             "external_link_references": [
                 v.describe() for v in report.link_violations
             ],
             "runtime_loaded_libraries": report.runtime_load_classifications,
+            "runtime_loaded_library_scan": report.runtime_load_scan,
         },
     }
 
@@ -2409,15 +2565,14 @@ def build(
     output_dir: Path,
     label_raw: str | None,
     runtime_source: Path,
-    tauri_conf: Path,
     default_hub_url: str | None = None,
 ) -> dict[str, object]:
     label = validate_label(label_raw)
     # A malformed default hub is refused before any staging work, not after.
     cloudsync_first_run.manifest_block(default_hub_url)
-    conf = json.loads(tauri_conf.read_text(encoding="utf-8"))
-    product_name = lane_product_name(conf["productName"], label)
-    identifier = lane_identifier(conf["identifier"], label)
+    app = read_app_identity(repo_root)
+    product_name = lane_product_name(app.product_name, label)
+    identifier = lane_identifier(app.identifier, label)
 
     from scripts.desktop_icons import verify_desktop_icons_for_repo
 
@@ -2461,6 +2616,7 @@ def build(
         parse_locked_export(runner_export),
         python,
         output_dir / payload_beatgrid.RUNNER_SITE_RELATIVE,
+        payload_beatgrid.runner_index_args(runner_export, sys.platform),
     )
     payload_beatgrid.stage_checkpoint(output_dir, cached_checkpoint)
     payload_beatgrid.write_runner_launcher(output_dir)
@@ -2481,6 +2637,9 @@ def build(
     audio_start = time.monotonic()
     audio_engine_hello = stage_audio_engine(repo_root, output_dir)
     print(f"[TIMING] audio_engine {time.monotonic() - audio_start:.2f}s", file=sys.stderr)
+    from scripts.payload_output_probe import stage_output_probe
+
+    output_probe = stage_output_probe(repo_root, output_dir)
     ffmpeg_staged = stage_ffmpeg(output_dir)
     from scripts.payload_google_oauth import PayloadOAuthError, bake_google_oauth
 
@@ -2522,9 +2681,10 @@ def build(
             label=label,
             product_name=product_name,
             identifier=identifier,
-            app_version=conf["version"],
-            engine_version=_engine_version(repo_root),
+            app_version=app.version,
+            engine_version=app.version,
             default_hub_url=default_hub_url,
+            previous_git_sha_full=running_build_sha(),
         ),
         staged=StagedPayload(
             runtime_source=runtime_source,
@@ -2542,20 +2702,13 @@ def build(
     manifest["beatgrid_runner"] = beatgrid_runner
     manifest["ffmpeg"] = {**ffmpeg_staged, "sha256": sha256_file(output_dir / FFMPEG_RELATIVE)}
     manifest["third_party_licenses"] = licenses_summary
+    if output_probe["staged"]:
+        output_probe["sha256"] = sha256_file(output_dir / str(output_probe["path"]))
+    manifest["output_probe"] = output_probe
     (output_dir / MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return manifest
-
-
-def _engine_version(repo_root: Path) -> str:
-    text = (repo_root / "apps/engine_core/config.py").read_text(encoding="utf-8")
-    match = re.search(r'^ENGINE_VERSION:\s*str\s*=\s*"([^"]+)"', text, re.MULTILINE)
-    if match is None:
-        raise PayloadBuildError(
-            "cannot read ENGINE_VERSION out of apps/engine_core/config.py"
-        )
-    return match.group(1)
 
 
 def default_runtime_source() -> Path:
@@ -2566,8 +2719,9 @@ def default_runtime_source() -> Path:
     directory name under ~/.local/share/uv would rot the moment uv changes
     its layout.
     """
+    uv = resolve_program("uv", "cannot resolve the repo interpreter")
     result = subprocess.run(
-        ["uv", "run", "--no-sync", "python", "-c", "import sys; print(sys.base_prefix)"],
+        [uv, "run", "--no-sync", "python", "-c", "import sys; print(sys.base_prefix)"],
         capture_output=True,
         text=True,
         check=False,
@@ -2614,10 +2768,9 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=args.out.resolve(),
             label_raw=args.label,
             runtime_source=(args.runtime_source or default_runtime_source()).resolve(),
-            tauri_conf=repo_root / "apps/desktop/src-tauri/tauri.conf.json",
             default_hub_url=args.default_hub_url,
         )
-    except (PayloadBuildError, LaneLabelError, CloudSyncConfigError) as exc:
+    except (PayloadBuildError, LaneLabelError, CloudSyncConfigError, AppIdentityError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
 
@@ -2635,12 +2788,15 @@ def main(argv: list[str] | None = None) -> int:
         f"{byte_counts['app'] // 1_000_000}MB, total "
         f"{byte_counts['total'] // 1_000_000}MB"
     )
-    verification = manifest["verification"]
-    print(
-        f"[OK] verified: {verification['routes']} routes, "
-        f"{verification['macho_files_scanned']} Mach-O files with 0 external links, "
-        f"{len(verification['runtime_loaded_libraries'])} runtime load sites classified"
-    )
+    verification = cast(dict[str, Any], manifest["verification"])
+    if verification["macho_files_scanned"] is None:
+        print(f"[WARN] verified: {verification['routes']} routes; {verification['linked_library_scan']}")
+    else:
+        print(
+            f"[OK] verified: {verification['routes']} routes, "
+            f"{verification['macho_files_scanned']} Mach-O files with 0 external links, "
+            f"{len(verification['runtime_loaded_libraries'])} runtime load sites classified"
+        )
     return 0
 
 

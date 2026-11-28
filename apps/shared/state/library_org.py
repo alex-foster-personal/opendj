@@ -35,6 +35,7 @@ PRIMARY_KEYS: dict[str, tuple[str, ...]] = {
     "work_pref": ("work_id",),
     "track_fields": ("stable_id", "field_name"),
     "track_edit": ("id",),
+    "track_user_value": ("track_id", "field"),
 }
 
 #: Table of a journaled tag write. Tag values are ``track_fields`` rows under
@@ -295,6 +296,23 @@ def _check_parent(
         cursor = None if row is None else row["parent_id"]
 
 
+def _check_organize(conn: sqlite3.Connection, playlist_id: str, changes: Mapping[str, Any]) -> None:
+    """Raise the OrgError ``organize_playlist`` would raise; read-only, safe outside a writer op."""
+    current = _live(conn, "playlists", {"playlist_id": playlist_id})
+    merged = {**current, **changes}
+    if merged["kind"] != "set" and merged["set_status"] is not None:
+        raise OrgError("INVARIANT", "only a set has a set status")
+    if merged["kind"] == "set" and merged["parent_id"] is None:
+        raise OrgError("INVARIANT", "a set needs a parent list")
+    if merged["parent_id"] is not None:
+        _check_parent(conn, playlist_id, merged["parent_id"], merged["kind"])
+    if merged["kind"] != "folder" and current["kind"] == "folder" and conn.execute(
+        "SELECT 1 FROM playlists WHERE parent_id = ? AND deleted_at IS NULL LIMIT 1",
+        (playlist_id,),
+    ).fetchone():
+        raise OrgError("INVARIANT", "a folder with sub-lists must stay a folder")
+
+
 def organize_playlist(
     writer: StateWriter, session_id: str, playlist_id: str, changes: Mapping[str, Any]
 ) -> WriteResult:
@@ -303,22 +321,12 @@ def organize_playlist(
     unknown = set(changes) - allowed
     if unknown:
         raise OrgError("VALIDATION", f"unknown fields: {sorted(unknown)}")
+    # Refuse before the op: an OrgError raised inside ``writer._tx()`` aborts
+    # any enclosing transaction even when the caller catches it (issue #16008).
+    _check_organize(writer._conn, playlist_id, changes)
     with _operation(writer, session_id, "playlist.organize") as unit:
-        conn = writer._conn
         key = {"playlist_id": playlist_id}
-        current = _live(conn, "playlists", key)
-        merged = {**current, **changes}
-        if merged["kind"] != "set" and merged["set_status"] is not None:
-            raise OrgError("INVARIANT", "only a set has a set status")
-        if merged["kind"] == "set" and merged["parent_id"] is None:
-            raise OrgError("INVARIANT", "a set needs a parent list")
-        if merged["parent_id"] is not None:
-            _check_parent(conn, playlist_id, merged["parent_id"], merged["kind"])
-        if merged["kind"] != "folder" and current["kind"] == "folder" and conn.execute(
-            "SELECT 1 FROM playlists WHERE parent_id = ? AND deleted_at IS NULL LIMIT 1",
-            (playlist_id,),
-        ).fetchone():
-            raise OrgError("INVARIANT", "a folder with sub-lists must stay a folder")
+        _check_organize(writer._conn, playlist_id, changes)
         try:
             row = unit.put("playlists", key, changes)
         except sqlite3.IntegrityError as exc:

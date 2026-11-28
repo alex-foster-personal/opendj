@@ -111,7 +111,9 @@ export class CommentPinsController {
 			viewport_width: vw,
 			viewport_height: vh,
 			element_offset: placement.element_offset,
-			nearby_anchors: placement.nearby_anchors
+			nearby_anchors: placement.nearby_anchors,
+			// No consent UI here, so no support metadata (#15276).
+			feedback_consent: false
 		};
 		try {
 			const created = await this.#api.createComment(body);

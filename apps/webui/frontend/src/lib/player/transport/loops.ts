@@ -19,27 +19,16 @@ import {
 } from '$lib/rb/beat-sync-math';
 import type { AnlzBeat, AnlzCue, AnlzPhrase } from '$lib/rb/anlz-types';
 import type { DeckId } from '$lib/rb/deck-slots';
-import type { LoopMemory, LoopState, QuantizeGrid } from '$lib/rb/deck-state-types';
+import type { LoopMemory, LoopState, SafetyLoopSlot, QuantizeGrid } from '$lib/rb/deck-state-types';
 
-type LoopSnapshot = {
-	in_ms: number;
-	out_ms: number;
-	engaged: boolean;
-	beat_length: number | null;
-};
-
-type SafetyLoopSnapshot = {
-	in_ms: number;
-	out_ms: number;
-	beat_length: number | null;
-	armed: boolean;
-};
+type LoopSnapshot = LoopState;
+type SafetyLoopSnapshot = SafetyLoopSlot;
 
 /** Resolve the complete loop snapshot before scheduling. Manual loops snap
  * to the selected grid when available; PQTZ beat loops keep their already
  * resolved fractional endpoints. Both paths remain bounded by real duration. */
 export function resolvedLoopState(
-	loop: { in_ms: number; out_ms: number },
+	loop: { in_ms: number; out_ms: number; bpm_estimate?: { bpm: number } },
 	beatLength: number | null,
 	durationMs: number,
 	beats: readonly AnlzBeat[] | null,
@@ -51,7 +40,8 @@ export function resolvedLoopState(
 	return {
 		...loopEndpointsWithinDurationMs(snapped, durationMs),
 		engaged: true,
-		beat_length: beatLength
+		beat_length: beatLength,
+		...(beatLength !== null && loop.bpm_estimate !== undefined ? { bpm_estimate: loop.bpm_estimate } : {})
 	};
 }
 
@@ -74,6 +64,7 @@ export function replaceMatchingSafetyLoopSnapshot(
 		in_ms: next.in_ms,
 		out_ms: next.out_ms,
 		beat_length: next.beat_length,
+		...(next.bpm_estimate === undefined ? {} : { bpm_estimate: next.bpm_estimate }),
 		armed: safety.armed
 	};
 }
@@ -99,18 +90,19 @@ export function phaseLockedSafetyLoop(
 
 /** The loop an armed safety slot engages when playback reaches its out.
  * A grid slot (beat_length set) is rebuilt phase-locked; a stored slot
- * (beat_length null, e.g. the track's active memory loop) engages exactly as
- * saved, the same as picking it from the stored-loop menu. */
+ * (beat_length null, e.g. the track's active memory loop) or BPM-estimated
+ * slot engages exactly as saved, without claiming measured-grid timing. */
 export function safetyLoopToEngage(
 	beats: readonly AnlzBeat[],
 	safety: SafetyLoopSnapshot,
 	durationMs: number
 ): LoopSnapshot | null {
-	if (safety.beat_length !== null) return phaseLockedSafetyLoop(beats, safety, durationMs);
+	if (safety.beat_length !== null && safety.bpm_estimate === undefined) return phaseLockedSafetyLoop(beats, safety, durationMs);
 	const { in_ms, out_ms } = safety;
 	if (!Number.isFinite(in_ms) || !Number.isFinite(out_ms)) return null;
 	if (in_ms < 0 || out_ms <= in_ms || out_ms > durationMs) return null;
-	return { in_ms, out_ms, engaged: true, beat_length: null };
+	return { in_ms, out_ms, engaged: true, beat_length: safety.beat_length,
+		...(safety.bpm_estimate === undefined ? {} : { bpm_estimate: safety.bpm_estimate }) };
 }
 
 /** rekordbox / CDJ ACTIVE LOOP (CUES-9967): the track's active memory loop
@@ -773,5 +765,6 @@ export function rememberedLoop(
 	prev: LoopMemory | null
 ): LoopMemory | null {
 	if (loop === null || !loop.engaged) return prev;
-	return { in_ms: loop.in_ms, out_ms: loop.out_ms, beat_length: loop.beat_length };
+	return { in_ms: loop.in_ms, out_ms: loop.out_ms, beat_length: loop.beat_length,
+		...(loop.bpm_estimate === undefined ? {} : { bpm_estimate: loop.bpm_estimate }) };
 }

@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import http
 import math
+import re
 import sqlite3
 from typing import Any
 
-from fastapi import Request, status
+from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,13 +23,16 @@ from pydantic import BaseModel
 
 from apps.shared.rekordbox_writeback import RekordboxWritebackDisabled
 from apps.shared.state.db import StateStoreBusyError, is_sqlite_busy
+from apps.shared.telemetry.scrub import scrub_string
 
 from .backend import BackendError, ConflictError, NotFoundError
 from .playlist_add import AlreadyExistsError, BulkLimitError, SmartlistImmutableError
 from .playlist_move import SliceNotContiguousError, TargetInsideSliceError
+from .request_id import current_request_id
 
 PROBLEM_DETAILS_MEDIA_TYPE = "application/problem+json"
 _PROBLEM_TYPE_PREFIX = "https://opendj.dev/problems/"
+_ERROR_BODY_REF_SUFFIX = "/ErrorBody"
 
 
 class ErrorBody(BaseModel):
@@ -39,6 +43,7 @@ class ErrorBody(BaseModel):
     title: str = ""
     status: int = 0
     detail: str = ""
+    request_id: str | None = None
 
 
 class ConflictBody(BaseModel):
@@ -50,6 +55,7 @@ class ConflictBody(BaseModel):
     title: str = ""
     status: int = 0
     detail: str = ""
+    request_id: str | None = None
 
 
 def _http_title(status_code: int) -> str:
@@ -64,6 +70,38 @@ def _problem_type(error_code: str) -> str:
     return f"{_PROBLEM_TYPE_PREFIX}{slug}"
 
 
+_GENERIC_PUBLIC_ERROR = "An internal error occurred."
+_SQLITE_PREFIX = re.compile(r"sqlite3\.\w+", re.IGNORECASE)
+_SQL_TABLE = re.compile(r"no such table:\s*\S+", re.IGNORECASE)
+_SQL_COLUMN = re.compile(r"no such column:\s*\S+", re.IGNORECASE)
+_SQL_KEYWORD = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE)\b", re.IGNORECASE)
+_PLACEHOLDER_STRIP = re.compile(
+    r"<path(?:\.[a-z0-9]{1,8})?>|\[filtered\]|<sql>",
+    re.IGNORECASE,
+)
+
+
+def _public_error_message(raw: str) -> str:
+    """Strip paths, tokens, SQL, and tracebacks before they reach API clients."""
+    text = raw.strip()
+    if not text:
+        return _GENERIC_PUBLIC_ERROR
+    if "Traceback" in text:
+        return _GENERIC_PUBLIC_ERROR
+    text = scrub_string(text)
+    text = _SQLITE_PREFIX.sub("<sql>", text)
+    text = _SQL_TABLE.sub("no such table: <sql>", text)
+    text = _SQL_COLUMN.sub("no such column: <sql>", text)
+    text = _SQL_KEYWORD.sub("<sql>", text)
+    stripped = text.strip()
+    if not stripped:
+        return _GENERIC_PUBLIC_ERROR
+    remainder = _PLACEHOLDER_STRIP.sub("", stripped).strip(" \t:-")
+    if not remainder:
+        return _GENERIC_PUBLIC_ERROR
+    return text
+
+
 def _enrich_error_body(
     status_code: int,
     *,
@@ -71,6 +109,7 @@ def _enrich_error_body(
     message: str,
     details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    message = _public_error_message(message)
     return ErrorBody(
         error=error,
         message=message,
@@ -79,6 +118,7 @@ def _enrich_error_body(
         title=_http_title(status_code),
         status=status_code,
         detail=message,
+        request_id=current_request_id(),
     ).model_dump()
 
 
@@ -89,6 +129,7 @@ def _enrich_conflict_body(
     current: dict[str, Any],
     etag: str,
 ) -> dict[str, Any]:
+    message = _public_error_message(message)
     return ConflictBody(
         message=message,
         current=current,
@@ -97,6 +138,7 @@ def _enrich_conflict_body(
         title=_http_title(status_code),
         status=status_code,
         detail=message,
+        request_id=current_request_id(),
     ).model_dump()
 
 
@@ -220,7 +262,7 @@ STATE_STORE_BUSY_CODE = "STATE_STORE_BUSY"
 
 
 def _state_store_busy_body(exc: BaseException) -> dict[str, Any]:
-    message = str(exc).strip() or "database is locked"
+    message = _public_error_message(str(exc).strip() or "database is locked")
     if "busy" not in message.lower() and "locked" not in message.lower():
         message = f"state store is busy: {message}"
     elif not message.lower().startswith("state store"):
@@ -265,8 +307,24 @@ async def handle_rekordbox_writeback_disabled(_request: Request, exc: RekordboxW
     return _error_response(
         status.HTTP_403_FORBIDDEN,
         error=exc.code,
-        message=exc.message,
+        message=_public_error_message(exc.message),
         details={"surface": exc.surface_id},
+    )
+
+
+def precondition_failed(exc: ConflictError) -> JSONResponse:
+    """412 for a stale If-Match on a route whose contract is RFC 9110, not 409."""
+    message = "If-Match does not match the current row etag"
+    return JSONResponse(
+        status_code=status.HTTP_412_PRECONDITION_FAILED,
+        media_type=PROBLEM_DETAILS_MEDIA_TYPE,
+        headers={"ETag": exc.etag},
+        content=_enrich_conflict_body(
+            status.HTTP_412_PRECONDITION_FAILED,
+            message=message,
+            current=exc.current,
+            etag=exc.etag,
+        ),
     )
 
 
@@ -274,8 +332,89 @@ def precondition_required(message: str) -> JSONResponse:
     return _error_response(
         status.HTTP_428_PRECONDITION_REQUIRED,
         error="precondition_required",
-        message=message,
+        message=_public_error_message(message),
     )
+
+
+def _schema_ref_name(schema: object) -> str | None:
+    if not isinstance(schema, dict):
+        return None
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and ref.endswith(_ERROR_BODY_REF_SUFFIX):
+        return ref
+    any_of = schema.get("anyOf")
+    if isinstance(any_of, list):
+        for shape in any_of:
+            if isinstance(shape, dict):
+                ref = shape.get("$ref")
+                if isinstance(ref, str) and ref.endswith(_ERROR_BODY_REF_SUFFIX):
+                    return ref
+    return None
+
+
+def _rewrite_response_content(content: dict[str, Any]) -> None:
+    json_body = content.get("application/json")
+    if not isinstance(json_body, dict):
+        return
+    schema = json_body.get("schema")
+    if not isinstance(schema, dict):
+        return
+    error_ref = _schema_ref_name(schema)
+    if error_ref is None:
+        return
+    any_of = schema.get("anyOf")
+    if isinstance(any_of, list):
+        error_shapes = [
+            shape
+            for shape in any_of
+            if isinstance(shape, dict)
+            and isinstance(shape.get("$ref"), str)
+            and shape["$ref"].endswith(_ERROR_BODY_REF_SUFFIX)
+        ]
+        other_shapes = [shape for shape in any_of if shape not in error_shapes]
+        content[PROBLEM_DETAILS_MEDIA_TYPE] = {"schema": {"$ref": error_ref}}
+        del content["application/json"]
+        if other_shapes:
+            content["application/json"] = {"schema": {"anyOf": other_shapes}}
+        return
+    content[PROBLEM_DETAILS_MEDIA_TYPE] = json_body
+    del content["application/json"]
+
+
+def _patch_openapi_problem_details(schema: dict[str, Any]) -> None:
+    for path_item in schema.get("paths", {}).values():
+        if not isinstance(path_item, dict):
+            continue
+        for operation in path_item.values():
+            if not isinstance(operation, dict):
+                continue
+            responses = operation.get("responses")
+            if not isinstance(responses, dict):
+                continue
+            for response in responses.values():
+                if not isinstance(response, dict):
+                    continue
+                content = response.get("content")
+                if isinstance(content, dict):
+                    _rewrite_response_content(content)
+
+
+def install_problem_details_openapi(app: FastAPI) -> None:
+    """Declare ``ErrorBody`` error responses as ``application/problem+json`` in OpenAPI."""
+    if getattr(app, "_problem_details_openapi_installed", False):
+        return
+    app._problem_details_openapi_installed = True
+    original_openapi = app.openapi
+
+    def custom_openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = original_openapi()
+        _patch_openapi_problem_details(schema)
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
 __all__ = [
@@ -294,5 +433,6 @@ __all__ = [
     "handle_sqlite_busy_operational_error",
     "handle_state_store_busy",
     "handle_target_inside_slice",
+    "install_problem_details_openapi",
     "precondition_required",
 ]

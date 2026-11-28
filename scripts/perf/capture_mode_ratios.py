@@ -14,9 +14,9 @@ macOS reference capture only. Refuses Linux hosts with an explicit message.
 
 Usage (reference Mac, engine + frontend already running):
   uv run python -m scripts.perf.capture_mode_ratios --mode trackify --gig-baseline \\
-    --frontend http://127.0.0.1:8791 --engine http://127.0.0.1:8791 --duration-s 60 --ledger (private path)
+    --frontend http://127.0.0.1:8791 --engine http://127.0.0.1:8791 --duration-s 60 --ledger private-path-redacted
   uv run python -m scripts.perf.capture_mode_ratios --mode trackify --leak-duration-s 3600 \\
-    --frontend http://127.0.0.1:5273 --ledger (private path) --leak-series-out series.tsv
+    --frontend http://127.0.0.1:5273 --ledger private-path-redacted --leak-series-out series.tsv
 """
 
 from __future__ import annotations

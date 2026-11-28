@@ -27,7 +27,7 @@ from pydantic import JsonValue
 #: 0.4.0 = round 7 (coverage rule: 16 timed beats and 2 in at least 3 of 4 quarters);
 #: 0.5.0 = round 10 (a beat whose kick band is absent is timed on the 2-8 kHz band);
 #: 0.6.0 = round 14 (loudness_continuity weight 0.4; loudness_loss veto, wind-down exempt);
-#: 0.7.0 = round 15 (bass_overlap counts beats with both lows near full; low_continuity factor; true peak vs the louder deck).
+#: 0.7.0 = round 15 (bass_overlap counts beats with both lows near full; low_continuity factor; true peak vs the louder single deck over the same overlap).
 #: 0.7.1 = low_hole's switch ignores beats with no bass on either deck and falls back to the plan's bass hit.
 #: Versioning rule: ADR-NEW-transition-quality-measure.
 #: 0.8.0 = round 22: true peak is reported only (hygiene, the maintainer never heard an over), no veto and no weight.
@@ -39,7 +39,11 @@ from pydantic import JsonValue
 #: seam_clicks also scans the whole overlap (overlap_clicks).
 #: 0.12.0 = #12477: vocal_cut diagnostic (outgoing vocal active in the VOCAL_CUT_WINDOW_S before the outgoing deck
 #: falls VOCAL_CUT_GAIN_DB under its pre-overlap level); reported only, no factor, no veto; unknown without a vocal stem.
-SCORER_VERSION = "0.12.0"
+#: 0.13.0 = #12479: early_cut_beats diagnostic (beats from the outgoing fade-to-inaudible point to its nearest profile
+#: phrase start, positive when early); reported only, no factor, no veto; unknown without phrases or a fade.
+#: 0.14.0 = #11557: mid+high continuity vs the outgoing-at-unity counterfactual carries max deficit, loss bars/depth,
+#: residual and recovery at the bass hit beside the per-band factors (#10187).
+SCORER_VERSION = "0.14.0"
 #: #12477 (spec 10 section 3): the window before the gain crossing that is checked for an active outgoing vocal.
 VOCAL_CUT_WINDOW_S = 0.5
 #: #12477: the outgoing deck counts as inaudible once its level is this far under its pre-overlap level.

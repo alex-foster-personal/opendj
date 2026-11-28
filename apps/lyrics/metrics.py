@@ -1,6 +1,6 @@
 """Word-onset alignment metrics (MIREX-style) for lyric alignment evals.
 
-Scoring contract ((private path)): predictions are forced alignments
+Scoring contract (private-path-redacted): predictions are forced alignments
 of the reference word list, so ref and pred are compared 1:1 by index and a length
 mismatch is a hard error, never a warning.
 """

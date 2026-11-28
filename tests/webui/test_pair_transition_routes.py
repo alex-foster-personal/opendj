@@ -205,6 +205,34 @@ def test_a_mirror_deck_that_is_not_an_object_still_publishes_and_the_fault_is_sh
     assert "live mirror deck" in last["reason"]
 
 
+@pytest.mark.requirement("MEMORY-15032")
+def test_get_capture_reads_closed_until_the_save_worker_finishes(client: TestClient) -> None:
+    """[if] GET capture runs before the saver finishes [then] last.status is closed, [else stop]."""
+    release = threading.Event()
+
+    def stall_profiles(stable_id: str) -> TrackProfile:
+        release.wait(5.0)
+        return _profile(stable_id)
+
+    client.app.state.pair_capture_profile_source = stall_profiles
+    _hand_crossfade(client)
+    deadline = time.monotonic() + 2.0
+    saw_closed = False
+    while time.monotonic() < deadline:
+        last = client.get(f"{PATH}/capture").json()["last"]
+        assert last is not None
+        if last["status"] == "saved":
+            pytest.fail("GET capture reported saved before the worker finished")
+        if last["status"] == "closed":
+            saw_closed = True
+            break
+        time.sleep(0.01)
+    assert saw_closed
+    release.set()
+    assert _settled(client)["status"] == "saved"
+    client.app.state.pair_capture_saver.shutdown(wait=True)
+
+
 @pytest.mark.requirement("MEMORY-06")
 def test_saves_land_in_the_order_their_sessions_closed(client: TestClient) -> None:
     """The first save stalls on its profile: the second session's plan must still be the one left standing."""

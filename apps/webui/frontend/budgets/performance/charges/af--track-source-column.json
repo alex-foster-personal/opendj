@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 524072,
+  "measured_with_pr": 525079,
+  "sha": "d468494ef2",
+  "date": "Mon 23 Nov 2026",
+  "reason": "branch af--track-source-column grows the performance surface; measured +1007 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

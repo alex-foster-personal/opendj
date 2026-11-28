@@ -116,6 +116,13 @@ export function parseFrameMessage(raw: unknown): FrameMessage {
 	const patch_version =
 		obj.patch_version === undefined ? null : (obj.patch_version as string | number | null);
 	const fixtures = fixturesRaw.map((item, i) => parseFixtureState(item, i));
+	const seen = new Set<string>();
+	for (const fixture of fixtures) {
+		if (seen.has(fixture.id)) {
+			throw new Error(`fixtures: duplicate id ${fixture.id}`);
+		}
+		seen.add(fixture.id);
+	}
 	return { t_ns, patch_version, fixtures };
 }
 
@@ -269,6 +276,18 @@ export async function fetchPatch(fetchImpl: typeof fetch = globalThis.fetch): Pr
 	}
 	const body: unknown = await res.json();
 	return parsePatch(body);
+}
+
+/** On refresh failure, keep the layout the visualiser already drew (issue #12352). */
+export async function fetchPatchKeepingPrior(
+	prior: StagePatch | null,
+	fetchImpl: typeof fetch = globalThis.fetch
+): Promise<StagePatch | null> {
+	try {
+		return await fetchPatch(fetchImpl);
+	} catch {
+		return prior;
+	}
 }
 
 function resolveFramesUrl(url?: string): string {

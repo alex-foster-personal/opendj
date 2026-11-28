@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from apps.sets import capture, master_mix, record
 from apps.sets.master_tap import MASTER_TAP_CHANNEL_STATE, MasterTapUnavailable
+from apps.sets import recording_quality
 from apps.sets.recorder_service import RecorderConflict, RecorderService
 from apps.sets.state import SetsState
 from tests.sets.conftest import mount_sets_router
@@ -77,7 +78,9 @@ class _FakePage:
 
 
 @pytest.fixture
-def master_client(tmp_path: Path):
+def master_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # These tests read WAV segments; the FLAC default has its own test.
+    monkeypatch.setattr(recording_quality, "DEFAULT_QUALITY", "wav")
     service = RecorderService(
         sets_root=tmp_path / "sets",
         db_path=tmp_path / "sets" / "sets.db",
@@ -181,6 +184,7 @@ def test_empty_master_stop_fails_and_releases_ownership(master_client, refused_c
         "capture_error": recorder.capture_error(),
         "capture_source": "master",
         "recordings_dir": str(service.sets_root),
+        "continue_pending": None,
         **service._owned_levels(recorder),
         "elapsed_s": failed["elapsed_s"],
     }

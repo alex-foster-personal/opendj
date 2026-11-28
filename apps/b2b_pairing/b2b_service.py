@@ -45,6 +45,14 @@ PEER_SOURCE = "paired"
 OWN_INVITE_CODE_MESSAGE = "That's your own code. Send it to the other DJ, or paste the code they give you."
 
 
+
+def parse_door_address(address: str) -> tuple[str, int]:
+    """``host:port`` of an inviter's pairing door (B2BPAIR-16134); raises PairingError 422 otherwise."""
+    host, sep, port_text = address.strip().rpartition(":")
+    if not sep or not host or not port_text.isdigit() or not 0 < int(port_text) < 65536:
+        raise PairingError("bad_address", f"{address!r} is not host:port (the other laptop's pairing door)", 422)
+    return host.strip("[]"), int(port_text)
+
 class PairingService:
     def __init__(
         self,
@@ -161,13 +169,20 @@ class PairingService:
 
     # ------------------------------------------------------------ joiner
 
-    def accept(self, typed_code: str) -> dict[str, Any]:
+    def accept(self, typed_code: str, address: str | None = None) -> dict[str, Any]:
+        """Pair with the laptop showing ``typed_code``: found by Bonjour on this network, or, when
+        ``address`` (``host:port``, the inviter's pairing door) is given, reached there directly
+        (B2BPAIR-16134: a VPN such as Tailscale, or any network Bonjour cannot see across)."""
         code = normalize_code(typed_code)  # 422 before any network work
         self._refuse_own_invite_code(code)
-        _require_mdns()
+        target = None if address is None else parse_door_address(address)
+        if target is None:
+            _require_mdns()
         with self._lock:
             door_port = self._ensure_door(self.record.door_port if self.record else _configured_door_port())
         try:
+            if target is not None:
+                return self._join(target[0], target[1], typed_code, door_port, "address")
             return self._accept_over_lan(typed_code, door_port)
         finally:
             with self._lock:

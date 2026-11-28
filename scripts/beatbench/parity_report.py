@@ -480,7 +480,7 @@ def compare(gpu_path: str, cpu_path: str, tolerance_ms: float) -> int:
         # compared. That is a legitimate analyzer answer and it is NOT a passed
         # control, so it exits 2 (UNMEASURED, never read as a pass) rather than
         # 0. This branch printed the warning and returned 0 when first written,
-        # which is precisely the defect (private path) names:
+        # which is precisely the defect private-path-redacted names:
         # a failed measurement rendered as a result.
         print(
             "[compare] UNMEASURED downbeats: no clip carried downbeats on either "

@@ -591,7 +591,7 @@
 				return menuFor({ kind: 'library-source' }, {}).map((item) => _toCtxItem(item, undefined));
 			case 'perf-empty': {
 				const browser = getBrowseAdapter() !== null;
-				const ctx = { browser, view: uiPrefs.perf_view as PerfView };
+				const ctx = { development: import.meta.env.DEV, browser, view: uiPrefs.perf_view as PerfView };
 				const runners: Record<string, CtxItem['run']> = {
 					settings: async () => openSettings()
 				};

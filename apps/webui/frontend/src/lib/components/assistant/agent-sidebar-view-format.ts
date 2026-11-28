@@ -24,5 +24,6 @@ export function pretty(value: unknown): string {
 export function pendingLabel(decision: Decision | undefined): string | null {
 	if (decision === 'approve') return 'Approved - waiting';
 	if (decision === 'decline') return 'Declined - waiting';
+	if (decision === 'alternative') return 'Alternative - waiting';
 	return null;
 }

@@ -353,7 +353,7 @@ def provider_plugin(
 
 def data_plugin(plugin_id: str = "opendj.test-data") -> BuiltPlugin:
     """A data-only plugin: files, no code."""
-    files = {"(private path)": b'{"controls": []}\n'}
+    files = {"private-path-redacted": b'{"controls": []}\n'}
     manifest: dict[str, Any] = {
         "schema": 1,
         "id": plugin_id,
@@ -464,7 +464,7 @@ class LocalStore:
     blobs: dict[str, bytes] = field(default_factory=dict)
     offline: bool = False
     #: Where the signed index says archives and media live. The default is served
-    #: by the local HTTPS server; (private path)
+    #: by the local HTTPS server; tests/engine_core/test_plugin_store_transport.py
     #: runs its own server (redirects, endless bodies) and points this at it.
     origin: str = PUBLIC_ORIGIN
     #: Publications so far; each one is signed a second after the last, as a

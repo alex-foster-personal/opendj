@@ -47,7 +47,10 @@ Bus verbs (``play``, ``open``, ``status``, ``state``, …):
 
 from __future__ import annotations
 
+from apps.opendj_cli.catalog_cue_hold import apply_cue_hold_verbs
 from apps.opendj_cli.catalog_manual_loop import apply_manual_loop_verbs
+from apps.opendj_cli.catalog_reverse import apply_reverse_verbs
+from apps.opendj_cli.catalog_shadow import apply_shadow_verbs
 
 EXIT_CONFIRMED = 0
 EXIT_FAILED = 1
@@ -64,3 +67,6 @@ EXIT_PRECONDITION = EXIT_NO_PAGE
 EXIT_CONFLICT = EXIT_UNCONFIRMED
 
 apply_manual_loop_verbs()
+apply_cue_hold_verbs()
+apply_shadow_verbs()
+apply_reverse_verbs()

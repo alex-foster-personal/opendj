@@ -26,7 +26,7 @@ reads UNKNOWN, loudly. An absent object is UNKNOWN; any other R2 failure is UNKN
 whole draft, never an absent record.
 
 Draft RUN conclusions are not read: a draft run concludes `cancelled` even when Trunk
-recorded the test as failed or passed ((private path),
+recorded the test as failed or passed (private-path-redacted,
 section 01), so the shard JOB conclusion is the signal.
 
 Usage:
@@ -51,7 +51,7 @@ from scripts.ci_rerun_failed import CFG as RERUN_CFG
 from scripts.ci_rerun_failed import record_name as rerun_record_name
 from scripts.ci_test_selection import RECORD_NAME
 
-DEFAULT_REPO = "private_owner/music-dj-tools"
+DEFAULT_REPO = "maintainer/music-dj-tools"
 DRAFT_PREFIX = "trunk-merge/"
 ARTIFACT_PREFIX = "pr-test-selection-"
 SHARD_JOB = re.compile(r"^pytest fast lane \(shard \d+ of \d+\)$")

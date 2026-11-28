@@ -236,6 +236,8 @@ def _ok_beatgrid(stable_id: str) -> AnalysisRecord:
         "first_downbeat_s": 0.0,
         "tempo_changes": [],
         "static_grid_untrusted": False,
+        "beats_per_bar": 4,
+        "beats_per_bar_status": "unmeasured",
     }
     failed = _record(
         stable_id, "beatgrid", "own_beatgrid.backfill", "1.6.0", "no_trackable_pulse"

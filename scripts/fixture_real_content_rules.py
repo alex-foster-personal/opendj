@@ -2,7 +2,7 @@
 
 Identity path shapes live in scripts/oss_tip_rules.py; this module holds the
 commercial-title, captured-lyric, and real-library stable_id classes named in
-(private path).
+private-path-redacted.
 """
 
 from __future__ import annotations
@@ -21,14 +21,14 @@ TEST_SOURCE_SUFFIXES = (".py", ".mjs", ".ts", ".tsx", ".js", ".jsx")
 # Captured stable ids from the owner's library (pre-GB-5 filenames).
 REAL_LIBRARY_STABLE_IDS: frozenset[str] = frozenset(
     {
-        "f70643404518d4af71a955ac001228896cf30e7f",
+        "09f635a3b24e6057709566538f58766c0926fd16",
         "0c6fcf9a9dde29dd4ac71162e5b57e8024fcae10",
-        "66b83341e26c955be715f46bf6c8f9f67722fb33",
-        "daacfd89fb24c35f1c09d684b1a7d9aff67676f2",
-        "07641ab99b9186184ae3a1df7a240055877d9eb7",
+        "0148a22559a18074a0004c3eb7a4a80d99d8919c",
+        "00cdd8551d6d8c538a7d1cb94f6c192fa6cec236",
+        "213229aaa2157d8e1286ff76a55413cb7782cb6e",
         "277aeba8a97fd3126d41fc544052da0890b48e12",
         "27d881a720290f21a01359dbf52375524a591967",
-        "db3697a51a3acdfbf9a4bb254791443abca7dffa",
+        "2c4a2f3c70e27230bd14e55d23a0a2c839c00af7",
         "317fa699568b702ef4ea55625aa21b4ecb4cc403",
         "5f837bae3baceca9bcb2ad2402ad8f231eafcd5f",
         "6be9dac1e03272af23cf94ce3c8694dc8e4b1f34",
@@ -36,8 +36,8 @@ REAL_LIBRARY_STABLE_IDS: frozenset[str] = frozenset(
         "9125cdd80e03030a67482f3eecb3a4fd981d0914",
         "992eda2577dc775bc35e8eea65370e9d04437f92",
         "a60fc4294160596643626c756565b0de1181ccb4",
-        "a2ef5f098234381e1acca0c0c5f1bd7a8d2b1a21",
-        "c1831c24c993eaf97bf9e80c3cd3a22aec691fb7",
+        "ee5677fed0fec86730dfe4513f26f005c44e0269",
+        "ef7d335989c59cce16dc87233b79ee9d8c61f451",
         "f076808222a430574e8801fc2504bac5638839fd",
     }
 )

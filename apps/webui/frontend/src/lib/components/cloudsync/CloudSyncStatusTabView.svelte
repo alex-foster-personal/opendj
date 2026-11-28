@@ -38,6 +38,11 @@
 		forceSyncDecision,
 		showForceSync,
 		backlogNote,
+		hashBackfillHoldersNote,
+		hashBackfillProgressLine,
+		showHashBackfillStart,
+		hashBackfillStarting,
+		startHashBackfill,
 		technicalDetailsLabel,
 		forceSyncLabel,
 		presentCloudSyncResultError,
@@ -58,6 +63,11 @@
 		forceSyncDecision: SyncNowDecision;
 		showForceSync: boolean;
 		backlogNote: string | null;
+		hashBackfillHoldersNote: string | null;
+		hashBackfillProgressLine: string | null;
+		showHashBackfillStart: boolean;
+		hashBackfillStarting: boolean;
+		startHashBackfill: () => unknown;
 		technicalDetailsLabel: string;
 		forceSyncLabel: string;
 		presentCloudSyncResultError: typeof PresentCloudSyncResultError;
@@ -109,6 +119,36 @@
 					>
 						{backlogNote}
 					</p>
+					{#if hashBackfillHoldersNote !== null}
+						<p
+							class="secondary-copy"
+							data-testid="cloudsync-hash-backfill-holders"
+							title="Fleet machines that hold audio for hub hash_pending rows (GET identity-backlog)"
+						>
+							{hashBackfillHoldersNote}
+						</p>
+					{/if}
+					{#if hashBackfillProgressLine !== null}
+						<p
+							class="secondary-copy"
+							data-testid="cloudsync-hash-backfill-progress"
+							title="Progress from GET /api/v1/cloudsync/hash-pending-backfill"
+						>
+							{hashBackfillProgressLine}
+						</p>
+					{/if}
+					{#if showHashBackfillStart}
+						<button
+							type="button"
+							class="hash-backfill-start"
+							data-testid="cloudsync-hash-backfill-start"
+							disabled={hashBackfillStarting}
+							title="POST /api/v1/cloudsync/hash-pending-backfill (live hub backfill twin)"
+							onclick={() => startHashBackfill()}
+						>
+							{hashBackfillStarting ? 'Starting fingerprinting...' : 'Start fingerprinting'}
+						</button>
+					{/if}
 				</div>
 			{/if}
 			<details class="tech-detail">
@@ -313,14 +353,14 @@
 	}
 	h3 {
 		margin: 0 0 0.5rem;
-		font-size: 0.95rem;
+		font-size: 12px;
 	}
 	dl {
 		display: grid;
 		grid-template-columns: max-content 1fr;
 		gap: 4px 12px;
 		margin: 0.5rem 0 0;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	.secondary-item {
 		margin: 0.35rem 0 0.6rem;
@@ -331,14 +371,20 @@
 	}
 	.secondary-copy {
 		margin: 0;
-		font-size: 0.85rem;
+		font-size: 11px;
 		font-weight: 400;
 		color: var(--muted);
 		line-height: 1.45;
 	}
+	.secondary-copy + .secondary-copy {
+		margin-top: 0.45rem;
+	}
+	.hash-backfill-start {
+		margin-top: 0.55rem;
+	}
 	.headline {
 		margin: 0;
-		font-size: 0.95rem;
+		font-size: 12px;
 		font-weight: 600;
 		color: var(--fg);
 	}
@@ -357,7 +403,7 @@
 	.tech-detail summary {
 		cursor: pointer;
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: 11px;
 	}
 	dt {
 		color: var(--muted);
@@ -375,7 +421,7 @@
 		align-items: center;
 		gap: 8px;
 		margin: 0.35rem 0;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	form input[type='url'],
 	form input[type='text'] {
@@ -389,7 +435,7 @@
 		border: 1px solid var(--border);
 		border-radius: 6px;
 		padding: 4px 8px;
-		font-size: 0.85rem;
+		font-size: 11px;
 	}
 	button {
 		cursor: pointer;
@@ -400,11 +446,11 @@
 	}
 	.muted {
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: 11px;
 	}
 	.warn {
 		color: var(--warning, #b8860b);
-		font-size: 0.8rem;
+		font-size: 11px;
 	}
 	.ok {
 		color: var(--accent);
@@ -419,7 +465,7 @@
 		margin: 0.35rem 0 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 0.75rem;
+		font-size: 10px;
 		color: var(--muted);
 	}
 </style>

@@ -7,7 +7,7 @@ since Mon 31 Aug 2026 and nobody noticed, while two others had been silently
 refuted by a tool that hardened in review. Staleness and absence were both
 invisible.
 
-Two rules shape the output, both from (private path):
+Two rules shape the output, both from private-path-redacted:
 
 - A scenario nobody can score reads UNMEASURED, never PASS. A board with zero
   failing checks because it has zero checks is the defect this tool is built to
@@ -151,7 +151,7 @@ def score_scenarios(kpi_map: dict, entries: list[dict], today: _dt.date) -> list
     tool exists to prevent.
 
     A required reading that cannot be trusted scores nothing, per
-    (private path): refuse rather than assume. Two ways a
+    private-path-redacted: refuse rather than assume. Two ways a
     reading fails that trust without being absent: a unit the map does not
     expect, or a date missing, malformed, or in the future. Either used to
     fall through to verdict_for anyway - a wrong unit produced a false

@@ -8,15 +8,17 @@ forget, and boot reopen of :class:`~apps.webui.server.remote_control.RemoteSessi
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from apps.webui.server import remote_control
+from apps.webui.server import display_settings_store, remote_control
+from apps.webui.server.now_playing_display import DisplaySettings, DisplayVariant, TitleReveal
 from apps.webui.server.remote_control import (
     MAX_WRONG_CODES,
     REMOTE_CONTROL_DEFAULT_PORT,
@@ -42,6 +44,15 @@ class DeviceOut(BaseModel):
     last_seen: str
 
 
+class LastCommandOut(BaseModel):
+    """Issue #10436: the last command a paired phone forwarded to the bus."""
+
+    device_id: str
+    device_name: str
+    type: str
+    at: str
+
+
 class RemoteControlStateOut(BaseModel):
     status: ControlStatusOut
     code: str | None = None
@@ -53,6 +64,34 @@ class RemoteControlStateOut(BaseModel):
     max_wrong_codes: int = MAX_WRONG_CODES
     last_error: str | None = None
     reopened_at_boot: bool = False
+    last_command: LastCommandOut | None = None
+
+
+class DisplaySettingsOut(BaseModel):
+    """Issue #15742: the venue display settings stored in ``remote-display.json``."""
+
+    enabled: bool
+    title_reveal: TitleReveal
+    show_next: bool
+    variant: DisplayVariant
+
+
+class DisplaySettingsPatch(BaseModel):
+    """PUT body: any subset of the settings; the rest keep their stored values."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    enabled: bool | None = None
+    title_reveal: TitleReveal | None = None
+    show_next: bool | None = None
+    variant: DisplayVariant | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _reject_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("may not be null; omit the field to keep its stored value")
+        return value
 
 
 def _start_lock(app: FastAPI) -> asyncio.Lock:
@@ -107,6 +146,7 @@ def _state_out(app: FastAPI) -> RemoteControlStateOut:
             max_wrong_codes=MAX_WRONG_CODES,
             last_error=session.last_error,
             reopened_at_boot=bool(session.reopened_at_boot),
+            last_command=None if session.last_command is None else LastCommandOut(**session.last_command),
         )
     return RemoteControlStateOut(
         status=session.status,
@@ -285,3 +325,24 @@ async def get_remote_control_qr(
     )
     svg = qr_svg_payload(url)
     return Response(content=svg, media_type="image/svg+xml")
+
+
+def _load_display_settings(app: FastAPI) -> DisplaySettings:
+    try:
+        return display_settings_store.load(state_dir_for(app))
+    except display_settings_store.DisplaySettingsFileError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from error
+
+
+@router.get("/display", response_model=DisplaySettingsOut)
+async def get_display_settings(request: Request) -> DisplaySettingsOut:
+    """The venue display settings, defaults when none are stored (issue #15742)."""
+    return DisplaySettingsOut(**dataclasses.asdict(_load_display_settings(request.app)))
+
+
+@router.put("/display", response_model=DisplaySettingsOut)
+async def put_display_settings(request: Request, patch: DisplaySettingsPatch) -> DisplaySettingsOut:
+    """Merge ``patch`` onto the stored display settings and persist them (issue #15742)."""
+    updated = dataclasses.replace(_load_display_settings(request.app), **patch.model_dump(exclude_unset=True))
+    display_settings_store.save(state_dir_for(request.app), updated)
+    return DisplaySettingsOut(**dataclasses.asdict(updated))

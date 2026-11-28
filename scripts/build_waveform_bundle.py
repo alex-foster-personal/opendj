@@ -1,7 +1,7 @@
 """Build the waveform fixture bundle: rekordbox PWV6 truth for sampled tracks.
 
 ``python -m scripts.build_waveform_bundle build`` writes
-``(private path)/<lane>/<version>/`` (gitignored, ``data/*``) holding, per sampled
+``private-path-redacted/<lane>/<version>/`` (gitignored, ``data/*``) holding, per sampled
 track, the rekordbox tri-band preview tag as JSON, plus a manifest and a
 ``SHA256SUMS``. ``apps.analysis_waveform.score`` reads that bundle; nothing else
 in the repo may reach into the library to score, so a number produced on this
@@ -418,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         type=str,
         default=BUNDLE_VERSION,
         help=(
-            "bundle directory name under (private path)/. A build whose truth set "
+            "bundle directory name under private-path-redacted/. A build whose truth set "
             "differs from what is already on disk under this version refuses to "
             "overwrite it; pass a NEW version to land it in its own directory instead."
         ),

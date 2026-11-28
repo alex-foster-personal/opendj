@@ -4,10 +4,12 @@
 # ///
 """Encode MP3 companions for the RoFormer-spike + demucs-AB FLAC stem pairs.
 
-Both spikes render vocals.flac and instrumental.flac per track. Those files
-can exceed the lossy source size. This writes MP3 companions in the same
-directory; existing listening-folder symlinks then expose the companions
-without changing their targets.
+Both spikes render vocals.flac + instrumental.flac per track (16-bit PCM FLAC,
+9-52 MB each) so a real playlist folder full of these would balloon past the
+lossy source MP3s they were separated from and risk webui listening-strip
+latency. This writes an MP3 companion (vocals.mp3 / instrumental.mp3) into the
+SAME directory as each FLAC -- the listening-folder symlinks point at these
+dirs, so the maintainer sees the MP3s automatically, no symlink changes needed.
 
 Hard spec: every stem .mp3 must be <= its track's source .mp3 on-disk bytes.
 Start at LAME 320 CBR; if that overshoots the source, drop to LAME V0 (VBR)
@@ -19,7 +21,7 @@ and appends an "mp3" key to meta.json (existing keys untouched).
 
 Usage:
     uv run scripts/bench/mp3_companion_encode.py \
-        data/state/stems-roformer-spike data/state/stems-demucs-ab
+        private-path-redacted private-path-redacted
 
 Requirements (mini-PRD)
   ✔︎ ✅ every source_path is a real, existing .mp3 file
@@ -35,6 +37,7 @@ Requirements (mini-PRD)
 
 -Claude
 """
+
 from __future__ import annotations
 
 import json
@@ -46,8 +49,9 @@ STEMS: tuple[str, ...] = ("vocals", "instrumental")
 CBR_KBPS = 320
 # Standard MP3 CBR bitrate ladder (kbps), descending. Third-tier fallback only:
 # the task's stated ladder is 320 CBR -> V0 VBR, but the HARD size spec (every
-# stem .mp3 <= its source .mp3 bytes) is non-negotiable, and V0's variable bitrate
-# can overshoot a low-bitrate source. CBR at a known bitrate
+# stem .mp3 <= its source .mp3 bytes) is non-negotiable, and on a couple of
+# tracks V0's ~245 kbps *average* still lands a few % over a low-bitrate
+# source (e.g. a 257 kbps effective-rate source MP3). CBR at a known bitrate
 # is size-predictable (~bitrate * duration / 8, tiny container overhead), so
 # stepping down this ladder is the only way to guarantee the hard spec rather
 # than silently shipping an oversized file.
@@ -70,7 +74,16 @@ def _run_ffmpeg(args: list[str]) -> None:
 
 def _probe_duration_s(flac_path: Path) -> float:
     proc = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(flac_path)],
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(flac_path),
+        ],
         capture_output=True,
         text=True,
     )

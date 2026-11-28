@@ -6,7 +6,7 @@
     "event": "push",
     "head_branch": "main",
     "head_sha": "2411a8f23190c3d03a8e91ced8ecccf7c5744442",
-    "html_url": "https://github.com/private_owner/music-dj-tools/actions/runs/37620689059",
+    "html_url": "https://github.com/maintainer/music-dj-tools/actions/runs/37620689059",
     "id": 37620689059,
     "name": "E2E",
     "run_attempt": 1,
@@ -18,7 +18,7 @@
         "completed_at": "2026-10-07T12:24:31Z",
         "conclusion": "success",
         "created_at": "2026-10-07T12:23:53Z",
-        "html_url": "https://github.com/private_owner/music-dj-tools/actions/runs/37620689059/job/112789900749",
+        "html_url": "https://github.com/maintainer/music-dj-tools/actions/runs/37620689059/job/112789900749",
         "id": 112789900749,
         "labels": [
           "self-hosted",
@@ -36,7 +36,7 @@
         "completed_at": null,
         "conclusion": null,
         "created_at": "2026-10-07T12:24:31Z",
-        "html_url": "https://github.com/private_owner/music-dj-tools/actions/runs/37620689059/job/112790157519",
+        "html_url": "https://github.com/maintainer/music-dj-tools/actions/runs/37620689059/job/112790157519",
         "id": 112790157519,
         "labels": [
           "self-hosted",

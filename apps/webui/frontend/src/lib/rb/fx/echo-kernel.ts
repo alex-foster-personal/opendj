@@ -184,6 +184,12 @@ export interface EchoKernel {
 	time(): number | null;
 	/** Loop gain per repeat from `now`; throws outside [0, ECHO_FEEDBACK_MAX]. Delay mode keeps the loop at 0. */
 	setFeedback(feedback: number, now: number): void;
+	/** Ramp the loop HP and LP corners to a new loop tone over ECHO_GATE_RAMP_SEC (#10067); throws on a non-positive corner. */
+	setLoopTone(hpHz: number, lpHz: number, now: number): void;
+	/** TAPE retune glide time constant from the next retune, or null to crossfade TAPE retunes; changes no node value (#10067). */
+	setTapeGlide(seconds: number | null): void;
+	/** Whether a tape glide setting is heard now: only in TAPE mode. */
+	tapeGlideActive(): boolean;
 	/** Crossfade to `mode`'s routing over ECHO_GATE_RAMP_SEC. */
 	setMode(mode: EchoMode, now: number): void;
 	mode(): EchoMode;
@@ -282,7 +288,8 @@ export function buildEchoKernel(ctx: EchoKernelContext, options: EchoKernelOptio
 		throw new RangeError(`echo kernel needs a positive sampleRate, got ${ctx.sampleRate}`);
 	}
 	assertEchoFeedback(options.feedback);
-	const tapeGlideSec = options.tapeGlideSec ?? ECHO_TAPE_GLIDE_SEC;
+	let tapeGlideSec = options.tapeGlideSec ?? ECHO_TAPE_GLIDE_SEC;
+	let tapeGlides = true;
 	const holdGlide = options.holdGlide ?? true;
 	const pingMakeup = options.pingpongMakeup ?? false;
 	let width = options.pingpongWidth ?? PINGPONG_WIDTH_DEFAULT;
@@ -452,7 +459,7 @@ export function buildEchoKernel(ctx: EchoKernelContext, options: EchoKernelOptio
 			}
 		}
 
-		if (hold === 1 ? holdGlide : routing.tape) {
+		if (hold === 1 ? holdGlide : routing.tape && tapeGlides) {
 			// TAPE (or a HELIX hold): glide the live line (and the offset line) so the repeats bend; no crossfade.
 			lines[on].delayTime.setTargetAtTime(seconds, now, tapeGlideSec);
 			pongOffset = (seconds * width) / 2;
@@ -493,6 +500,29 @@ export function buildEchoKernel(ctx: EchoKernelContext, options: EchoKernelOptio
 		if (routing.loops) {
 			_ramp(routing.tape ? tapeFeedback.gain : feedback.gain, _filteredLoop(routing), now);
 		}
+	};
+
+	const setLoopTone = (hpHz: number, lpHz: number, now: number): void => {
+		_live();
+		for (const hz of [hpHz, lpHz]) {
+			if (!Number.isFinite(hz) || hz <= 0)
+				throw new RangeError(`echo loop corner ${hz} Hz must be positive`);
+		}
+		_ramp(loopHp.frequency, hpHz, now);
+		_ramp(loopLp.frequency, lpHz, now);
+	};
+
+	const setTapeGlide = (seconds: number | null): void => {
+		_live();
+		if (seconds === null) {
+			tapeGlides = false;
+			return;
+		}
+		if (!Number.isFinite(seconds) || seconds <= 0) {
+			throw new RangeError(`echo tape glide ${seconds} s must be a positive time constant`);
+		}
+		tapeGlides = true;
+		tapeGlideSec = seconds;
 	};
 
 	const setMode = (mode: EchoMode, now: number): void => {
@@ -596,6 +626,9 @@ export function buildEchoKernel(ctx: EchoKernelContext, options: EchoKernelOptio
 		setTime,
 		time: () => newest,
 		setFeedback,
+		setLoopTone,
+		setTapeGlide,
+		tapeGlideActive: () => routing.tape === true,
 		setMode,
 		mode: () => current,
 		gateInput,

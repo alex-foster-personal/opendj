@@ -1,6 +1,6 @@
 """Canonical sync stamps and the machine-local changelog.
 
-Contract: ``specs/design_decision_08.md`` points 2 and 3, which answer round 1
+Contract: ``private-path-redacted`` points 2 and 3, which answer round 1
 findings A1 (no writer stamped ``updated_at``, so ``track_fields`` sync was
 dead on arrival), 2 (ISO8601 string comparison is not an ordering over
 instants) and 3 (the push watermark was a wall clock, so a skewed peer could
@@ -47,7 +47,7 @@ been false for every reader it named since the day it was written:
 
    Round 3 coalesced such a value to :data:`EPOCH` instead, and round 5
    removed that function outright. Coalescing bought availability by
-   FABRICATING a value: a recent edit carrying an unorderable timestamp
+   FABRICATING a value: a recent edit stamped ``'2026-07-24 16:37:42'``
    would be offered as year zero, lose to the peer's copy, and the peer's
    copy would then be pulled back over it -- an invisible, irreversible loss
    of a real edit, which is exactly what
@@ -70,8 +70,8 @@ been false for every reader it named since the day it was written:
    ids and fields with it, and a playlist whose membership names it is held
    whole, because offering a child without its parent is a ``FOREIGN KEY``
    409 no retry gets past. Said here because the number an operator reads is
-   the transitive one: an unorderable stamp can exclude additional rows
-   that depend on it from the sync set.
+   the transitive one -- on the real library 40 unorderable stamps put 82
+   rows outside the sync set.
 """
 from __future__ import annotations
 
@@ -101,6 +101,9 @@ CANONICAL_FORMAT: str = "%Y-%m-%dT%H:%M:%S.%f+00:00"
 # there. That is an invariant rather than a rule to remember: the rule "never
 # write EPOCH back" had already been broken twice when it was checked.
 EPOCH: str = "0000-01-01T00:00:00+00:00"
+
+# Same idea for a NULL origin: it must never win the tiebreak.
+NO_ORIGIN: str = ""
 
 # The lowest stamp that can be STORED, and the only floor a writer may emit.
 # Deliberately NOT :data:`EPOCH`: year one is representable, sorts above the
@@ -229,6 +232,17 @@ def encode_row_pk(values: Sequence[Any]) -> str:
     )
 
 
+def decode_row_pk(raw: str) -> tuple[str | None, ...]:
+    """Inverse of :func:`encode_row_pk`."""
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise SyncStampError(f"row_pk {raw!r} is not canonical JSON: {exc}") from exc
+    if not isinstance(parsed, list):
+        raise SyncStampError(f"row_pk {raw!r} is not a JSON array")
+    return tuple(None if item is None else str(item) for item in parsed)
+
+
 # ----- machine identity from a connection ----------------------------------
 
 
@@ -271,9 +285,10 @@ class _CachedId:
 
 #: Per-data-dir id cache, keyed by the id FILE's CONTENTS rather than plain
 #: memoization (round 3 finding N8c). A bare ``functools.cache`` returned the
-#: id read on the process's FIRST call forever, even after the id file was
-#: rewritten out from under a long-running daemon by a restore or an
-#: operator re-mint.
+#: id read on the process's FIRST call forever: ``[observed] first=57853cc2
+#: on_disk=550fbd02 cached=57853cc2 stale=True`` after the id file was
+#: rewritten out from under a long-running daemon (a restore, an operator
+#: re-mint).
 #:
 #: That fix keyed on ``st_mtime_ns``, which is one cheap ``stat()`` but is not
 #: a reading of whether the file changed. Inode timestamps come from the
@@ -347,12 +362,12 @@ def ensure_local_machine(conn: sqlite3.Connection) -> str:
     if row is not None:
         return machine_id
     try:
-        machine_identity.register_machine(
+        identity = machine_identity.register_machine(
             conn, data_dir=data_dir_for_connection(conn)
         )
     except machine_identity.MachineIdentityError as exc:
         raise SyncStampError(str(exc)) from exc
-    return machine_id
+    return identity.machine_id
 
 
 # ----- atomicity -----------------------------------------------------------
@@ -501,12 +516,14 @@ __all__ = [
     "EPOCH",
     "FLOOR_STAMP",
     "LOCAL_CHANGELOG_TABLE",
+    "NO_ORIGIN",
     "Stamp",
     "SyncStampError",
     "backfill_local_machine_id",
     "canonical_from",
     "canonical_now",
     "data_dir_for_connection",
+    "decode_row_pk",
     "encode_row_pk",
     "ensure_local_machine",
     "is_orderable",

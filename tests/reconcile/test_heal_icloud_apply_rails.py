@@ -18,7 +18,7 @@ Acceptance criteria (UNCAPTURED-REQUIREMENTS.md H17):
   [if] a Rekordbox process is running [then] abort before opening the DB for
        write ⛔️ a live write races the app
   [if] a verify readback mismatches after write [then] the failure message
-       names the backup file under (private path)/ ⛔️ a silent partial
+       names the backup file under private-path-redacted/ ⛔️ a silent partial
        rewrite with no recovery pointer
 
 -Claude

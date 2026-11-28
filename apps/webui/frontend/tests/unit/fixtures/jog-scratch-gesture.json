@@ -1,0 +1,485 @@
+{
+	"description": "Back-and-forth 1 Hz scratch, 0.8 rad swing about 2.9 rad (crosses the atan2 seam), plus +-0.025 rad pointer noise; 120 frames with uneven 8-25 ms steps. Generated once with LCG s = (s * 1664525 + 1013904223) >>> 0, seed 15782; tMs rounded to 0.1, angleRad to 1e-4.",
+	"samples": [
+		{
+			"tMs": 0,
+			"angleRad": 2.8926
+		},
+		{
+			"tMs": 21,
+			"angleRad": 3.0245
+		},
+		{
+			"tMs": 43.6,
+			"angleRad": 3.1192
+		},
+		{
+			"tMs": 68.5,
+			"angleRad": -3.0259
+		},
+		{
+			"tMs": 82.8,
+			"angleRad": -3.008
+		},
+		{
+			"tMs": 94.7,
+			"angleRad": -2.935
+		},
+		{
+			"tMs": 110.3,
+			"angleRad": -2.8752
+		},
+		{
+			"tMs": 126.3,
+			"angleRad": -2.815
+		},
+		{
+			"tMs": 141.6,
+			"angleRad": -2.7473
+		},
+		{
+			"tMs": 153,
+			"angleRad": -2.7202
+		},
+		{
+			"tMs": 174.9,
+			"angleRad": -2.6826
+		},
+		{
+			"tMs": 184.8,
+			"angleRad": -2.6737
+		},
+		{
+			"tMs": 209.2,
+			"angleRad": -2.5952
+		},
+		{
+			"tMs": 232.9,
+			"angleRad": -2.5847
+		},
+		{
+			"tMs": 251,
+			"angleRad": -2.5805
+		},
+		{
+			"tMs": 268.4,
+			"angleRad": -2.5682
+		},
+		{
+			"tMs": 279.2,
+			"angleRad": -2.6032
+		},
+		{
+			"tMs": 295.1,
+			"angleRad": -2.6227
+		},
+		{
+			"tMs": 310.7,
+			"angleRad": -2.6627
+		},
+		{
+			"tMs": 335.7,
+			"angleRad": -2.7082
+		},
+		{
+			"tMs": 359,
+			"angleRad": -2.7605
+		},
+		{
+			"tMs": 370.4,
+			"angleRad": -2.7784
+		},
+		{
+			"tMs": 388.3,
+			"angleRad": -2.8748
+		},
+		{
+			"tMs": 398,
+			"angleRad": -2.9108
+		},
+		{
+			"tMs": 420.3,
+			"angleRad": -3.0129
+		},
+		{
+			"tMs": 440.6,
+			"angleRad": -3.0997
+		},
+		{
+			"tMs": 464.5,
+			"angleRad": 3.0988
+		},
+		{
+			"tMs": 476.7,
+			"angleRad": 2.9966
+		},
+		{
+			"tMs": 490,
+			"angleRad": 2.9627
+		},
+		{
+			"tMs": 514.7,
+			"angleRad": 2.8286
+		},
+		{
+			"tMs": 527,
+			"angleRad": 2.7467
+		},
+		{
+			"tMs": 537.7,
+			"angleRad": 2.6991
+		},
+		{
+			"tMs": 546.6,
+			"angleRad": 2.6613
+		},
+		{
+			"tMs": 567.3,
+			"angleRad": 2.5475
+		},
+		{
+			"tMs": 591.9,
+			"angleRad": 2.4501
+		},
+		{
+			"tMs": 612.1,
+			"angleRad": 2.3624
+		},
+		{
+			"tMs": 632,
+			"angleRad": 2.3272
+		},
+		{
+			"tMs": 647.5,
+			"angleRad": 2.2752
+		},
+		{
+			"tMs": 670.5,
+			"angleRad": 2.1946
+		},
+		{
+			"tMs": 682.4,
+			"angleRad": 2.1498
+		},
+		{
+			"tMs": 693,
+			"angleRad": 2.1319
+		},
+		{
+			"tMs": 704.3,
+			"angleRad": 2.1545
+		},
+		{
+			"tMs": 722.9,
+			"angleRad": 2.0986
+		},
+		{
+			"tMs": 745.8,
+			"angleRad": 2.084
+		},
+		{
+			"tMs": 765.9,
+			"angleRad": 2.0809
+		},
+		{
+			"tMs": 779.2,
+			"angleRad": 2.1312
+		},
+		{
+			"tMs": 804,
+			"angleRad": 2.1431
+		},
+		{
+			"tMs": 821.7,
+			"angleRad": 2.1954
+		},
+		{
+			"tMs": 830.8,
+			"angleRad": 2.2231
+		},
+		{
+			"tMs": 854.7,
+			"angleRad": 2.2843
+		},
+		{
+			"tMs": 863.8,
+			"angleRad": 2.3068
+		},
+		{
+			"tMs": 873.4,
+			"angleRad": 2.3293
+		},
+		{
+			"tMs": 881.6,
+			"angleRad": 2.3723
+		},
+		{
+			"tMs": 892.4,
+			"angleRad": 2.4042
+		},
+		{
+			"tMs": 903,
+			"angleRad": 2.4497
+		},
+		{
+			"tMs": 919.5,
+			"angleRad": 2.5242
+		},
+		{
+			"tMs": 929.5,
+			"angleRad": 2.5681
+		},
+		{
+			"tMs": 943.4,
+			"angleRad": 2.6352
+		},
+		{
+			"tMs": 959.6,
+			"angleRad": 2.699
+		},
+		{
+			"tMs": 983.8,
+			"angleRad": 2.8314
+		},
+		{
+			"tMs": 992.5,
+			"angleRad": 2.8549
+		},
+		{
+			"tMs": 1013.8,
+			"angleRad": 2.9794
+		},
+		{
+			"tMs": 1035.7,
+			"angleRad": 3.0712
+		},
+		{
+			"tMs": 1056,
+			"angleRad": -3.1033
+		},
+		{
+			"tMs": 1077.9,
+			"angleRad": -3.0085
+		},
+		{
+			"tMs": 1097.1,
+			"angleRad": -2.9465
+		},
+		{
+			"tMs": 1118.8,
+			"angleRad": -2.8635
+		},
+		{
+			"tMs": 1137.1,
+			"angleRad": -2.7514
+		},
+		{
+			"tMs": 1159.3,
+			"angleRad": -2.7145
+		},
+		{
+			"tMs": 1174.1,
+			"angleRad": -2.6621
+		},
+		{
+			"tMs": 1184.5,
+			"angleRad": -2.6601
+		},
+		{
+			"tMs": 1203.2,
+			"angleRad": -2.6136
+		},
+		{
+			"tMs": 1222.9,
+			"angleRad": -2.5755
+		},
+		{
+			"tMs": 1234.8,
+			"angleRad": -2.5887
+		},
+		{
+			"tMs": 1252.6,
+			"angleRad": -2.5616
+		},
+		{
+			"tMs": 1261.2,
+			"angleRad": -2.5668
+		},
+		{
+			"tMs": 1283.8,
+			"angleRad": -2.5993
+		},
+		{
+			"tMs": 1293.2,
+			"angleRad": -2.6338
+		},
+		{
+			"tMs": 1313.8,
+			"angleRad": -2.665
+		},
+		{
+			"tMs": 1332.3,
+			"angleRad": -2.6867
+		},
+		{
+			"tMs": 1342.1,
+			"angleRad": -2.6949
+		},
+		{
+			"tMs": 1365.1,
+			"angleRad": -2.8005
+		},
+		{
+			"tMs": 1385.5,
+			"angleRad": -2.8519
+		},
+		{
+			"tMs": 1399.8,
+			"angleRad": -2.9074
+		},
+		{
+			"tMs": 1421.6,
+			"angleRad": -2.9863
+		},
+		{
+			"tMs": 1429.7,
+			"angleRad": -3.0539
+		},
+		{
+			"tMs": 1447.4,
+			"angleRad": 3.1381
+		},
+		{
+			"tMs": 1462.2,
+			"angleRad": 3.1048
+		},
+		{
+			"tMs": 1470.9,
+			"angleRad": 3.0272
+		},
+		{
+			"tMs": 1482.6,
+			"angleRad": 3.0057
+		},
+		{
+			"tMs": 1497.7,
+			"angleRad": 2.9193
+		},
+		{
+			"tMs": 1509.7,
+			"angleRad": 2.8292
+		},
+		{
+			"tMs": 1525.1,
+			"angleRad": 2.7786
+		},
+		{
+			"tMs": 1546.1,
+			"angleRad": 2.6825
+		},
+		{
+			"tMs": 1565.7,
+			"angleRad": 2.5741
+		},
+		{
+			"tMs": 1579.3,
+			"angleRad": 2.5235
+		},
+		{
+			"tMs": 1603.4,
+			"angleRad": 2.4275
+		},
+		{
+			"tMs": 1626.8,
+			"angleRad": 2.347
+		},
+		{
+			"tMs": 1648.9,
+			"angleRad": 2.2655
+		},
+		{
+			"tMs": 1657.3,
+			"angleRad": 2.25
+		},
+		{
+			"tMs": 1671,
+			"angleRad": 2.1963
+		},
+		{
+			"tMs": 1690.5,
+			"angleRad": 2.1351
+		},
+		{
+			"tMs": 1700.2,
+			"angleRad": 2.117
+		},
+		{
+			"tMs": 1719.9,
+			"angleRad": 2.1261
+		},
+		{
+			"tMs": 1736.8,
+			"angleRad": 2.109
+		},
+		{
+			"tMs": 1745.1,
+			"angleRad": 2.0818
+		},
+		{
+			"tMs": 1769.8,
+			"angleRad": 2.1143
+		},
+		{
+			"tMs": 1782.1,
+			"angleRad": 2.1107
+		},
+		{
+			"tMs": 1803.1,
+			"angleRad": 2.1501
+		},
+		{
+			"tMs": 1813.6,
+			"angleRad": 2.1458
+		},
+		{
+			"tMs": 1830.9,
+			"angleRad": 2.1864
+		},
+		{
+			"tMs": 1839.4,
+			"angleRad": 2.2413
+		},
+		{
+			"tMs": 1856.8,
+			"angleRad": 2.2619
+		},
+		{
+			"tMs": 1870.5,
+			"angleRad": 2.3061
+		},
+		{
+			"tMs": 1887.9,
+			"angleRad": 2.384
+		},
+		{
+			"tMs": 1909.9,
+			"angleRad": 2.4894
+		},
+		{
+			"tMs": 1925.9,
+			"angleRad": 2.5522
+		},
+		{
+			"tMs": 1949.6,
+			"angleRad": 2.6713
+		},
+		{
+			"tMs": 1963.6,
+			"angleRad": 2.7313
+		},
+		{
+			"tMs": 1979.1,
+			"angleRad": 2.7981
+		}
+	]
+}

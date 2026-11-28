@@ -23,10 +23,13 @@
 		ghostSeekFrame,
 		masterAnlzForDeck,
 		masterDownbeatOverlayForDeck,
-		masterGridGhostForDeck
+		masterGridGhostForDeck,
+		masterClockForRows
 	} from './wave-row-deckux-overlays';
+	import { MASTER_CLOCK_UNAVAILABLE_TEXT } from '$lib/rb/master-clock';
 	import type { DeckId } from '$lib/rb/deck-slots';
 	import { getDeckState, DECK_IDS, mixerState } from './engine-accessor';
+	import { slipHiddenMs } from './slip-marker';
 	import { WHEEL_STEP, wheelAdjust } from '$lib/rb/wheel-adjust';
 	import { deckHoverLinkId, deckHoverUi, setHoveredDeck } from '$lib/rb/deck-hover.svelte';
 	import {
@@ -37,7 +40,10 @@
 		resolveDisplayedAnlz,
 		unregisterAnlzConsumer
 	} from './anlz-cache.svelte';
-	import { ensureBeatgridFallback, getBeatgridFallbackEntry } from './beatgrid-fallback-cache.svelte';
+	import {
+		ensureBeatgridFallback,
+		getBeatgridFallbackEntry
+	} from './beatgrid-fallback-cache.svelte';
 	import { shouldUseBeatgridFallback } from '$lib/rb/beatgrid-fallback';
 	import { localDecodeFailureReason } from '$lib/rb/local-waveform-status';
 	import { analysisSourceState } from '$lib/rb/analysis-source.svelte';
@@ -78,13 +84,19 @@
 	import StemWaveStack from './StemWaveStack.svelte';
 	import { createLyricsFetchState } from './lyrics-fetch.svelte';
 	import { waveRowVocalsTitle } from './vocals-title';
+	import { waveSeekValueText } from './wave-seek-aria';
 	import { uiPrefs } from '$lib/rb/prefs.svelte';
 	import { cueMarkerVisibility } from '$lib/rb/cue-marker-prefs';
 	import { paintBandGains } from '$lib/rb/wave-eq-gains.svelte';
+	import { clearWaveVisibleSpan, publishWaveVisibleSpan } from '$lib/rb/wave-visible-span';
 	import { effectiveWaveformDesign, waveSplitActive } from '$lib/rb/ui-skin';
 	import { paintSplitRow, splitPartnerDeck } from './split-row';
 	import { sectionsApiFor } from './sections-lazy.svelte';
-	import { STEM_WAVE_ROW_MAX, STEM_WAVE_ROW_PX, soleAudibleStem, stemWaveformApiPart, stemWaveRowColorFromElement } from './stem-waveform-ui';
+	import {
+		soleAudibleStem,
+		stemWaveformApiPart,
+		stemWaveRowColorFromElement
+	} from './stem-waveform-ui';
 	import { paintMainWaveWithStemFollow } from './wave-stem-follow';
 	import { ensureStemWaveform, getStemWaveformEntry } from './stem-waveform-cache.svelte';
 	import { deckWaveZoom, type WaveZoom } from '$lib/rb/wave-zoom';
@@ -96,13 +108,14 @@
 		waveZoomGlideRunning,
 		waveZoomRowBeats,
 		waveZoomScrubPreviewMs,
-		waveZoomScrubWindowS,
+		waveZoomScrubWindowS
 	} from '$lib/rb/wave-zoom-glide-state.svelte';
 	import {
 		WAVE_ZOOM_ANIM_MS,
 		setWaveZoomGlide,
-		beatgridVariesTempo,
+		waveZoomOverlayFrameTick,
 		waveZoomRefAt,
+		waveZoomRefTempoLive,
 		waveZoomSharedWindowS,
 		waveZoomAnimatedWindowS,
 		waveZoomAnimating,
@@ -116,21 +129,28 @@
 		type WaveZoomAnim
 	} from '$lib/rb/wave-zoom-view';
 	import { planAnchorMoved, planDeckOverlay } from '$lib/rb/plan-overlay-store.svelte';
+	import { scheduledRampDeckOverlay } from '$lib/rb/ramp-schedule.svelte';
 	import { planChipText, planChipTitle } from '$lib/rb/plan-overlay-chip';
 	import { tempoCurveData, tempoStabilityKey } from '$lib/rb/tempo-stability';
 	import { requestTempoStability, tempoStabilityFor } from '$lib/rb/tempo-stability.svelte';
 	import { effectiveWaveScheme } from '$lib/rb/ui-skin';
 	import { TEMPO_LANE_COLORS } from './tempo-marks';
 	import { backingSize, RESIZE_SETTLE_MS } from './canvas-backing';
+	import { partnerDecks } from '$lib/rb/link/partner-decks.svelte';
 
 	const { deckId }: { deckId: DeckId } = $props();
 
 	const deck = $derived(getDeckState(deckId));
 	const commandPending = $derived(performanceCommandStatus.deck_pending[deckId] > 0);
 	const finished = $derived(
-		deck.stable_id !== null && deck.duration_ms !== null && deck.duration_ms > 0 &&
-		deck.position_ms >= deck.duration_ms && !deck.audible && !deck.playing &&
-		!deck.transport_pending && !commandPending
+		deck.stable_id !== null &&
+			deck.duration_ms !== null &&
+			deck.duration_ms > 0 &&
+			deck.position_ms >= deck.duration_ms &&
+			!deck.audible &&
+			!deck.playing &&
+			!deck.transport_pending &&
+			!commandPending
 	);
 
 	// ---- anlz source: prefer the engine-populated payload; else our own
@@ -188,7 +208,6 @@
 		return () => setWaveZoomRowBeats(deckId, null);
 	});
 
-
 	// Scrub-target snapping (WAVE-SEEK-01) reads this deck's own beatgrid, the
 	// one the engine quantizes with (deck.anlz), not the master's, and only when
 	// the deck's quantize is on: then it lands on the NEAREST beat.
@@ -209,7 +228,11 @@
 					deckId,
 					DECK_IDS.map((id) => {
 						const st = getDeckState(id);
-						return { id, loaded: st.stable_id !== null && st.duration_ms !== null, isMaster: st.is_master };
+						return {
+							id,
+							loaded: st.stable_id !== null && st.duration_ms !== null,
+							isMaster: st.is_master
+						};
 					})
 				)
 			: null
@@ -264,7 +287,11 @@
 			const ref =
 				zoomRefDeck === null
 					? null
-					: waveZoomRefAt(zoomRefDeck, getDeckState(zoomRefDeck.id).position_ms, waveZoomRowBeats(zoomRefDeck.id));
+					: waveZoomRefAt(
+							zoomRefDeck,
+							getDeckState(zoomRefDeck.id).position_ms,
+							waveZoomRowBeats(zoomRefDeck.id)
+						);
 			return waveZoomAnimatedWindowS(zoomAnim, ref, now, zoomAnimMs);
 		});
 		// Plain locals feed the writes and the setters: reading the $state back here
@@ -300,7 +327,9 @@
 		if (uiPrefs.wave_zoom_playhead !== 'elastic' || ref === null) return false;
 		if (!getDeckState(ref.id).playing || ref.durationMs === null) return false;
 		const live = waveZoomRefAt(ref, getDeckState(ref.id).position_ms, waveZoomRowBeats(ref.id));
-		return waveZoomWindowS(deckWaveZoom(uiPrefs, ref.id), live) > ref.durationMs / 1000 / ref.pitch / 2;
+		return (
+			waveZoomWindowS(deckWaveZoom(uiPrefs, ref.id), live) > ref.durationMs / 1000 / ref.pitch / 2
+		);
 	});
 	// The reference's own glide or scrub keeps every follower row repainting while
 	// it runs, even when the follower is stopped and not elastic-following.
@@ -317,22 +346,38 @@
 	// grid never changes, so it costs no per-frame work.
 	const refTempoLive = $derived.by(() => {
 		const ref = zoomRefDeck;
-		if (ref === null || !getDeckState(ref.id).playing) return false;
-		return beatgridVariesTempo(waveZoomRowBeats(ref.id));
+		if (ref === null) return false;
+		return waveZoomRefTempoLive(getDeckState(ref.id).playing, waveZoomRowBeats(ref.id));
 	});
 
+	/** The zoom view `draw()` uses: live playhead, window held for the gesture when scrubbing. */
+	function _paintedZoomView(): { windowS: number; frac: number; cacheWindowS?: number } {
+		return _zoomView(_paintPositionMs());
+	}
+
 	/** The row's zoom view as painted: the live view, with the window held during a drag. */
-	function _zoomView(paintPositionMs: number): { windowS: number; frac: number; cacheWindowS?: number } {
+	function _zoomView(paintPositionMs: number): {
+		windowS: number;
+		frac: number;
+		cacheWindowS?: number;
+	} {
 		const view = _liveZoomView(paintPositionMs);
 		// A held scale is the reference's for the whole gesture, so LINKED follower
 		// rows share it. Unlinked rows keep their own zoom. The playhead fraction
 		// stays live: it is the shared column.
 		const linkedRef = uiPrefs.wave_zoom_linked && zoomRefDeck !== null ? zoomRefDeck : null;
-		return waveGestureZoomView(view, scrubFrozenWindowS ?? (linkedRef === null ? null : waveZoomScrubWindowS(linkedRef.id)));
+		return waveGestureZoomView(
+			view,
+			scrubFrozenWindowS ?? (linkedRef === null ? null : waveZoomScrubWindowS(linkedRef.id))
+		);
 	}
 
 	/** The row's live zoom view: wall-clock window and playhead place 0..1. */
-	function _liveZoomView(paintPositionMs: number): { windowS: number; frac: number; cacheWindowS?: number } {
+	function _liveZoomView(paintPositionMs: number): {
+		windowS: number;
+		frac: number;
+		cacheWindowS?: number;
+	} {
 		const ref = zoomRefDeck;
 		// The reference's bar length follows the beatgrid tempo at its current
 		// position, so a variable-tempo grid keeps the ladder honest (WAVEZOOM-6802).
@@ -346,12 +391,18 @@
 					);
 		const anim = zoomAnim;
 		const now = performance.now();
-		const gliding = anim !== null && anim.to === zoomStep && waveZoomAnimating(anim, now, zoomAnimMs);
-		const windowS = gliding ? waveZoomAnimatedWindowS(anim, live, now, zoomAnimMs) : waveZoomWindowS(zoomStep, live);
+		const gliding =
+			anim !== null && anim.to === zoomStep && waveZoomAnimating(anim, now, zoomAnimMs);
+		const windowS = gliding
+			? waveZoomAnimatedWindowS(anim, live, now, zoomAnimMs)
+			: waveZoomWindowS(zoomStep, live);
 		// The playhead column is shared: every row places it from the reference
 		// deck's window, animated while the reference glides, so unlinked rows at
 		// different steps stay on one column through every glide.
-		const sharedWindowS = live === null || ref === null ? windowS : waveZoomSharedWindowS(ref.id, deckWaveZoom(uiPrefs, ref.id), live, now);
+		const sharedWindowS =
+			live === null || ref === null
+				? windowS
+				: waveZoomSharedWindowS(ref.id, deckWaveZoom(uiPrefs, ref.id), live, now);
 		const frac = wavePlayheadFrac(uiPrefs.wave_zoom_playhead, sharedWindowS, live);
 		if (!gliding) return { windowS, frac };
 		// Build the band cache once, at the wider step, and scale it through the glide.
@@ -387,16 +438,24 @@
 		return () => el.removeEventListener('wheel', onWheel);
 	});
 	// WAVEPLAN-7896: a pending plan's curves on this deck and on the split row's partner. Null with no plan.
-	const planCurves = $derived(planDeckOverlay(deckId));
+	const planOverlay = $derived(planDeckOverlay(deckId));
+	// DIALQ: with no plan pending, queued and running dial moves on this deck draw with the same graphics.
+	const queuedMoves = $derived(planOverlay === null ? scheduledRampDeckOverlay(deckId) : null);
+	const planCurves = $derived(planOverlay ?? queuedMoves);
 	// Issue #8339: tempo-change marks with direction and severity, from the
 	// same daemon read the deck strip's tempo lane paints.
 	const tempoKey: string | null = $derived(
-		deck.stable_id === null || anlzData === null ? null : tempoStabilityKey(deck.stable_id, anlzData.beatgrid)
+		deck.stable_id === null || anlzData === null
+			? null
+			: tempoStabilityKey(deck.stable_id, anlzData.beatgrid)
 	);
 	$effect(() => {
-		if (tempoKey !== null && deck.stable_id !== null) requestTempoStability(deck.stable_id, tempoKey);
+		if (tempoKey !== null && deck.stable_id !== null)
+			requestTempoStability(deck.stable_id, tempoKey);
 	});
-	const tempoSegments = $derived(tempoCurveData(tempoKey === null ? null : tempoStabilityFor(tempoKey)));
+	const tempoSegments = $derived(
+		tempoCurveData(tempoKey === null ? null : tempoStabilityFor(tempoKey))
+	);
 	const partnerTempoKey: string | null = $derived(
 		partnerState === null || partnerState.stable_id === null || partnerAnlz === null
 			? null
@@ -414,8 +473,17 @@
 	const hideTempo = $derived(!uiPrefs.show_tempo_lane);
 	const cueMarkers = $derived(cueMarkerVisibility(uiPrefs));
 	const hideVocals = $derived(!uiPrefs.show_vocal_lane);
-	const tempoColors = $derived(TEMPO_LANE_COLORS[effectiveWaveScheme(uiPrefs.theme, uiPrefs.ui_skin)]);
-	const partnerPlanCurves = $derived(splitPartner === null ? null : planDeckOverlay(splitPartner.id));
+	// DECKUX-16564: the click track's two line sets, each its own setting.
+	const clickTrackShow = $derived({
+		beats: uiPrefs.wave_click_beats,
+		phrases: uiPrefs.wave_click_phrases
+	});
+	const tempoColors = $derived(
+		TEMPO_LANE_COLORS[effectiveWaveScheme(uiPrefs.theme, uiPrefs.ui_skin)]
+	);
+	const partnerPlanCurves = $derived(
+		splitPartner === null ? null : planDeckOverlay(splitPartner.id)
+	);
 
 	const syncPlayheadTone = $derived.by((): PlayheadTone => {
 		if (!deck.audible) return 'stopped';
@@ -451,7 +519,9 @@
 			? soleAudibleStem(deck.stems.controls, deck.stems.playback, deck.stems.layout ?? 'demucs4')
 			: null
 	);
-	const followPart = $derived(followStem === null ? null : stemWaveformApiPart(followStem, deck.stems.layout));
+	const followPart = $derived(
+		followStem === null ? null : stemWaveformApiPart(followStem, deck.stems.layout)
+	);
 	$effect(() => {
 		const sid = deck.stable_id;
 		const part = followPart;
@@ -464,10 +534,13 @@
 		void uiPrefs.theme;
 		void uiPrefs.wave_palette;
 		void uiPrefs.ui_skin;
-		followColor = followStem === null || !canvasEl ? '' : stemWaveRowColorFromElement(canvasEl, followStem);
+		followColor =
+			followStem === null || !canvasEl ? '' : stemWaveRowColorFromElement(canvasEl, followStem);
 	});
 	const followEntry = $derived(
-		deck.stable_id === null || followPart === null ? undefined : getStemWaveformEntry(deck.stable_id, followPart)
+		deck.stable_id === null || followPart === null
+			? undefined
+			: getStemWaveformEntry(deck.stable_id, followPart)
 	);
 	const waveformSeekArmed = $derived(queryWaveformSeekArmed(deckId));
 	const masterDownbeatOverlay = $derived.by(() =>
@@ -480,11 +553,10 @@
 			hasTrustedBeatGrid
 		})
 	);
-	// Faint master beat grid on every other row, whether or not Beat Sync Max
-	// is on. The master row keeps its own grid and does not ghost itself.
+	// DECKUX-16564: the master click track behind every row, the master's own included,
+	// whether or not Beat Sync Max is on: faint beats, red phrase starts.
 	const masterBeatGhost = $derived.by(() =>
 		masterGridGhostForDeck({
-			isMaster: deck.is_master,
 			masterState,
 			masterAnlz,
 			deckPositionMs: deck.position_ms,
@@ -492,6 +564,11 @@
 			hasTrustedBeatGrid
 		})
 	);
+	// DECKUX-16564: with no lines the row says why (no master, no grid, past the grid's end).
+	const clickTrackTitle = $derived.by(() => {
+		const clock = masterClockForRows({ masterState, masterAnlz, hasTrustedBeatGrid });
+		return clock.ok ? null : MASTER_CLOCK_UNAVAILABLE_TEXT[clock.reason];
+	});
 	// ---- canvas plumbing
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let cssW = $state(0);
@@ -575,9 +652,8 @@
 	const stemScrollPx = $derived(
 		paintScrollPx(_paintPositionMs(), deck.duration_ms, cssW, laneView.windowS, deck.pitch)
 	);
-	const stemRowExtraPx = $derived(
-		showStems && deck.stable_id !== null ? STEM_WAVE_ROW_MAX * STEM_WAVE_ROW_PX : 0
-	);
+	/** The row grows by the page's own stem reservation (one row per stem, sized to fit the window). */
+	const stemRowsShown = $derived(showStems && deck.stable_id !== null);
 
 	// PERF-PAINT-10546: true for RESIZE_SETTLE_MS after the last size change,
 	// so the backing store grows in buckets instead of every frame.
@@ -592,6 +668,8 @@
 		// palette or the skin changes (issue #4219, skin cycle): all three swap
 		// the --rb-wave-* vars.
 		void uiPrefs.theme;
+		// B2BBOOTH-16134c: a partner deck re-points the --rb-wave-* vars on this row.
+		void partnerDecks[deckId];
 		void uiPrefs.wave_palette;
 		void uiPrefs.ui_skin;
 		palette = readPalette(el); // throws if not under .perf-root
@@ -623,18 +701,41 @@
 		};
 	});
 
+	$effect(() => {
+		const id = deckId;
+		return () => clearWaveVisibleSpan(id);
+	});
+
 	function draw(force = false): void {
 		const el = canvasEl;
 		if (!el || palette === null || cssW === 0 || cssH === 0) return;
 		const paintPositionMs = _paintPositionMs();
 		const view = _zoomView(paintPositionMs);
-		const scrollPx = paintScrollPx(paintPositionMs, deck.duration_ms, cssW, view.windowS, deck.pitch);
+		// WAVEZOOM-16449: the track span this row shows, for the strip's viewport band.
+		const trackWindowMs = view.windowS * deck.pitch * 1000;
+		if (deck.duration_ms !== null && Number.isFinite(trackWindowMs) && trackWindowMs > 0) {
+			const spanStartMs = paintPositionMs - trackWindowMs * view.frac;
+			publishWaveVisibleSpan(deckId, spanStartMs, spanStartMs + trackWindowMs);
+		}
+		const scrollPx = paintScrollPx(
+			paintPositionMs,
+			deck.duration_ms,
+			cssW,
+			view.windowS,
+			deck.pitch
+		);
 		const ghost = ghostSeekFrame(waveformSeekArmed, performance.now());
+		// DECKUX-16910: the hidden SLIP head; null the frame slip ends, which repaints (visual input).
+		const slipMs = slipHiddenMs(deck);
 		// WAVE-EQ-5230: identity changes only when a gain moves, so a paused deck
 		// repaints on an EQ turn and never otherwise.
 		const bandGains = paintBandGains(deckId, uiPrefs.wave_eq_reflect);
-		const partnerPaintMs = splitPartner === null || partnerState === null ? null : _partnerPaintMs(splitPartner.id, partnerState);
-		const partnerGains = splitPartner === null ? null : paintBandGains(splitPartner.id, uiPrefs.wave_eq_reflect);
+		const partnerPaintMs =
+			splitPartner === null || partnerState === null
+				? null
+				: _partnerPaintMs(splitPartner.id, partnerState);
+		const partnerGains =
+			splitPartner === null ? null : paintBandGains(splitPartner.id, uiPrefs.wave_eq_reflect);
 		const dpr = window.devicePixelRatio;
 		const backing = backingSize({ cssW, cssH, dpr, resizing: backingResizing });
 		writeVisualInputs(
@@ -671,12 +772,14 @@
 			cueMarkers.hot,
 			cueMarkers.memory,
 			cueMarkers.loop,
-			hideVocals
+			hideVocals,
+			slipMs
 		);
 		tracePlayhead('wave-clock', deckId, paintPositionMs); // before the sub-pixel skip: the clock itself
 		if (shouldSkipRepaint(_paintScheduleState, force, scrollPx)) return;
 		tracePlayhead('wave', deckId, paintPositionMs);
-		if (splitPartner !== null && partnerPaintMs !== null) tracePlayhead('wave-partner', splitPartner.id, partnerPaintMs);
+		if (splitPartner !== null && partnerPaintMs !== null)
+			tracePlayhead('wave-partner', splitPartner.id, partnerPaintMs);
 		if (el.width !== backing.width || el.height !== backing.height) {
 			el.width = backing.width;
 			el.height = backing.height;
@@ -697,10 +800,26 @@
 			drawPlayhead(ctx, cssW, cssH, syncPlayheadTone, 0, view.frac);
 			return;
 		}
-		if (splitPartner !== null && partnerState !== null && partnerPaintMs !== null && partnerState.duration_ms !== null) {
+		if (
+			splitPartner !== null &&
+			partnerState !== null &&
+			partnerPaintMs !== null &&
+			partnerState.duration_ms !== null
+		) {
 			const half = Math.floor(cssH / 2);
 			// WAVEQS-11733: wave_height applies to the plain row only; split halves stay one-sided.
-			const common = { widthCss: cssW, heightCss: half, palette: paintPalette, showSections: uiPrefs.show_sections, gridLines: uiPrefs.wave_grid_lines, waveformDesign: effectiveWaveformDesign(uiPrefs.waveform_design, uiPrefs.ui_skin), windowS: view.windowS, playheadFrac: view.frac, ...(view.cacheWindowS === undefined ? {} : { cacheWindowS: view.cacheWindowS }) };
+			const common = {
+				widthCss: cssW,
+				heightCss: half,
+				palette: paintPalette,
+				showSections: uiPrefs.show_sections,
+				sectionsMainStyle: uiPrefs.sections_main_style,
+				gridLines: uiPrefs.wave_grid_lines,
+				waveformDesign: effectiveWaveformDesign(uiPrefs.waveform_design, uiPrefs.ui_skin),
+				windowS: view.windowS,
+				playheadFrac: view.frac,
+				...(view.cacheWindowS === undefined ? {} : { cacheWindowS: view.cacheWindowS })
+			};
 			paintSplitRow(
 				el,
 				ctx,
@@ -711,7 +830,11 @@
 					anlz: partnerAnlz,
 					pitch: partnerState.pitch,
 					loop: partnerState.loop,
-					playheadTone: partnerState.is_master ? 'master' : partnerState.audible ? 'now' : 'stopped',
+					playheadTone: partnerState.is_master
+						? 'master'
+						: partnerState.audible
+							? 'now'
+							: 'stopped',
 					playheadTimeMs: performance.now(),
 					bandGains: partnerGains,
 					planCurves: partnerPlanCurves,
@@ -733,6 +856,7 @@
 					playheadTimeMs: performance.now(),
 					ghostSeekMs: ghost.ghostSeekMs,
 					ghostSeekVisible: ghost.ghostSeekVisible,
+					slipMs,
 					bandGains,
 					planCurves,
 					tempo: tempoSegments,
@@ -742,44 +866,53 @@
 					cueMarkers,
 					hideVocals
 				},
-				{ top: splitPartner.label, bottom: `DECK ${deckId}`, color: paintPalette.phrase, line: paintPalette.tick },
+				{
+					top: splitPartner.label,
+					bottom: `DECK ${deckId}`,
+					color: paintPalette.phrase,
+					line: paintPalette.tick
+				},
 				dpr
 			);
 			return;
 		}
 		const mixDurationMs = deck.duration_ms;
-		const paintMix = (body?: (rowCtx: CanvasRenderingContext2D) => void): void => drawWaveRow(ctx, {
-			widthCss: cssW,
-			heightCss: cssH,
-			positionMs: paintPositionMs,
-			durationMs: mixDurationMs,
-			anlz: paintAnlz,
-			palette: paintPalette,
-			pitch: deck.pitch,
-			loop: deck.loop,
-			playheadTone: syncPlayheadTone,
-			playheadTimeMs: performance.now(),
-			showSections: uiPrefs.show_sections,
-			gridLines: uiPrefs.wave_grid_lines,
-			waveformDesign: effectiveWaveformDesign(uiPrefs.waveform_design, uiPrefs.ui_skin),
-			waveHeight: uiPrefs.wave_height,
-			masterDownbeatOverlay,
-			masterBeatGhost,
-			ghostSeekMs: ghost.ghostSeekMs,
-			ghostSeekVisible: ghost.ghostSeekVisible,
-			bandGains,
-			windowS: view.windowS,
-			playheadFrac: view.frac,
-			...(view.cacheWindowS === undefined ? {} : { cacheWindowS: view.cacheWindowS }),
-			planCurves,
-			tempo: tempoSegments,
-			tempoColors,
-			tempoScale,
-			hideTempo,
-			cueMarkers,
-			hideVocals,
-			body: body ?? null
-		});
+		const paintMix = (body?: (rowCtx: CanvasRenderingContext2D) => void): void =>
+			drawWaveRow(ctx, {
+				widthCss: cssW,
+				heightCss: cssH,
+				positionMs: paintPositionMs,
+				durationMs: mixDurationMs,
+				anlz: paintAnlz,
+				palette: paintPalette,
+				pitch: deck.pitch,
+				loop: deck.loop,
+				playheadTone: syncPlayheadTone,
+				playheadTimeMs: performance.now(),
+				showSections: uiPrefs.show_sections,
+				sectionsMainStyle: uiPrefs.sections_main_style,
+				gridLines: uiPrefs.wave_grid_lines,
+				waveformDesign: effectiveWaveformDesign(uiPrefs.waveform_design, uiPrefs.ui_skin),
+				waveHeight: uiPrefs.wave_height,
+				masterDownbeatOverlay,
+				masterBeatGhost,
+				clickTrackShow,
+				ghostSeekMs: ghost.ghostSeekMs,
+				ghostSeekVisible: ghost.ghostSeekVisible,
+				slipMs,
+				bandGains,
+				windowS: view.windowS,
+				playheadFrac: view.frac,
+				...(view.cacheWindowS === undefined ? {} : { cacheWindowS: view.cacheWindowS }),
+				planCurves,
+				tempo: tempoSegments,
+				tempoColors,
+				tempoScale,
+				hideTempo,
+				cueMarkers,
+				hideVocals,
+				body: body ?? null
+			});
 		paintMainWaveWithStemFollow(
 			ctx,
 			{
@@ -804,7 +937,7 @@
 	// this loop will happily repaint a pixel-identical frame at 60Hz forever and
 	// call it healthy - which is exactly what it did for twenty minutes on
 	// Wed 2 Sep 2026. Nothing here can fix a frozen clock; what it can do is stop
-	// lying about it. See (private path)/
+	// lying about it. See private-path-redacted/
 	// waveform-freezes-on-stale-output-timestamp.md.
 	let stallState = $state.raw<PresentationStallState | undefined>(undefined);
 	let playheadFrozen = $state(false);
@@ -813,14 +946,18 @@
 	const clockUntrusted = $derived(playheadFrozen || isPresentationClockStalled(deckId));
 	// A synced-but-not-master follower riding the master's motion, so it must
 	// keep painting while `deck.playing` is false. Read by both effects below.
-	const masterMoving = $derived(deck.beat_sync_enabled && !deck.is_master && (masterState?.playing ?? false));
+	const masterMoving = $derived(
+		deck.beat_sync_enabled && !deck.is_master && (masterState?.playing ?? false)
+	);
 	// Split row: the partner (top half) scrolls on its own clock, so keep
 	// painting while it plays even when this deck is paused.
 	const partnerMoving = $derived(splitPartner !== null && (partnerState?.playing ?? false));
 
 	// The hover-only pulse the rAF loop below keeps running. Without hover nothing paints a paused follower on a frame
 	// loop, so the stopped-deck repaint must keep it: a cue or a plan's curves on an idle synced deck have to show.
-	const hoverPulse = $derived(deckHoverUi.deckId === deckId && (syncPlayheadTone === 'drift' || masterMoving));
+	const hoverPulse = $derived(
+		deckHoverUi.deckId === deckId && (syncPlayheadTone === 'drift' || masterMoving)
+	);
 
 	// rAF while playing/scrubbing, drift pulse, or master is moving under a synced follower.
 	$effect(() => {
@@ -829,11 +966,18 @@
 		// re-ran this effect, cancelled the frame already queued and dropped one
 		// (ANIM-CLOCK-01: about one frame a second on the follower's strip).
 		const running =
-			deck.playing || seeking || waveformSeekArmed !== null || partnerMoving || zoomAnimActive || elasticFollowing || refMoving || refTempoLive;
+			deck.playing ||
+			seeking ||
+			waveformSeekArmed !== null ||
+			partnerMoving ||
+			zoomAnimActive ||
+			elasticFollowing ||
+			refMoving ||
+			refTempoLive;
 		if (!running && !hoverPulse) return;
 		let raf = requestAnimationFrame(function waveRowFrame(timestamp) {
 			draw();
-			if (zoomAnimActive || elasticFollowing || refMoving || refTempoLive) zoomFrame++;
+			if (waveZoomOverlayFrameTick(zoomAnimActive, elasticFollowing, refMoving, refTempoLive)) zoomFrame++;
 			if (cssW > 0 && cssH > 0 && !document.hidden) noteWaveformPaintFrame(deckId, timestamp);
 			stallState = foldPresentationSample(stallState, {
 				playing: deck.playing,
@@ -845,9 +989,15 @@
 			else if (stall !== undefined && stall.frozenSinceMs === null) playheadFrozen = false;
 			raf = requestAnimationFrame(waveRowFrame);
 		});
-		const onVisibilityChange = () => { if (document.hidden) resetWaveformPaintCadence(deckId); };
+		const onVisibilityChange = () => {
+			if (document.hidden) resetWaveformPaintCadence(deckId);
+		};
 		document.addEventListener('visibilitychange', onVisibilityChange);
-		return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', onVisibilityChange); resetWaveformPaintCadence(deckId); };
+		return () => {
+			cancelAnimationFrame(raf);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+			resetWaveformPaintCadence(deckId);
+		};
 	});
 
 	// Static repaint on load/seek/resize/anlz-arrival while stopped. The
@@ -855,8 +1005,14 @@
 	// effect stays quiet while the rAF loop owns the canvas.
 	$effect(() => {
 		if (
-			deck.playing || seeking || hoverPulse || partnerMoving ||
-			zoomAnimActive || elasticFollowing || refMoving || refTempoLive
+			deck.playing ||
+			seeking ||
+			hoverPulse ||
+			partnerMoving ||
+			zoomAnimActive ||
+			elasticFollowing ||
+			refMoving ||
+			refTempoLive
 		) {
 			return;
 		}
@@ -887,6 +1043,7 @@
 		void hideTempo;
 		void cueMarkers;
 		void hideVocals;
+		void clickTrackShow;
 		void effectiveWaveformDesign(uiPrefs.waveform_design, uiPrefs.ui_skin);
 		void uiPrefs.wave_height;
 		void cssW;
@@ -915,28 +1072,36 @@
 	// ---- click-drag seek: the engine position at pointerdown is frozen as
 	// the gesture origin. Dragging grabs the waveform under the fixed playhead;
 	// click-without-drag still seeks to the time visibly beneath the pointer.
-	function _dragTarget(clientX: number, modifiers: { shiftKey: boolean; metaKey: boolean }): number {
-		// Match drawWaveRow: wall-clock window scaled by pitch into track time.
+	function _dragTarget(
+		clientX: number,
+		modifiers: { shiftKey: boolean; metaKey: boolean }
+	): number {
+		// Match draw(): wall-clock window scaled by pitch into track time.
+		const view = _paintedZoomView();
 		const raw = waveDragTargetMs({
 			originPositionMs: scrubOriginPositionMs,
 			originClientX: scrubOriginClientX,
 			clientX,
 			widthPx: scrubWidthPx,
 			durationMs: scrubDurationMs,
-			windowSeconds: _zoomView(scrubOriginPositionMs).windowS * deck.pitch
+			windowSeconds: view.windowS * deck.pitch
 		});
 		return snapWaveTargetMs(raw, scrubBeats, waveSnapModeFromModifiers(modifiers, scrubQuantize));
 	}
 
-	function _clickTarget(clientX: number, modifiers: { shiftKey: boolean; metaKey: boolean }): number {
+	function _clickTarget(
+		clientX: number,
+		modifiers: { shiftKey: boolean; metaKey: boolean }
+	): number {
+		const paintMs = _paintPositionMs();
+		const view = _paintedZoomView();
 		return waveClickSeekMs({
-			centerPositionMs: scrubOriginPositionMs,
+			centerPositionMs: paintMs,
 			pointerX: clientX - scrubLeftPx,
 			widthPx: scrubWidthPx,
 			durationMs: scrubDurationMs,
-			...((view) => ({ windowSeconds: view.windowS * deck.pitch, playheadFrac: view.frac }))(
-				_zoomView(scrubOriginPositionMs)
-			),
+			windowSeconds: view.windowS * deck.pitch,
+			playheadFrac: view.frac,
 			beats: scrubBeats,
 			mode: waveSnapModeFromModifiers(modifiers, scrubQuantize)
 		});
@@ -1025,10 +1190,12 @@
 	class="rb-waverow"
 	class:secondary={deckId === 3 || deckId === 4}
 	class:deck-focus={deckHoverLinkId(uiPrefs.deck_hover_link) === deckId}
-	data-deck={deckId} data-wave-surface="row"
+	data-deck={deckId}
+	data-partner-deck={partnerDecks[deckId] !== null ? 'true' : undefined}
+	data-wave-surface="row"
 	data-wave-window-s={laneView.windowS}
 	data-wave-playhead-frac={laneView.frac}
-	style={`--rb-waverow-stem-extra: ${stemRowExtraPx}px`}
+	style={`--rb-waverow-stem-extra: ${stemRowsShown ? 'var(--rb-stemwave-stack-extra, 0px)' : '0px'}`}
 	use:wheelAdjust={{
 		step: WHEEL_STEP.fader,
 		get: () => mixerState.channels[deckId].fader,
@@ -1041,14 +1208,15 @@
 >
 	<WaveGutter {deck} {deckId} />
 	<div class="wave-col">
-		<div class="canvas-wrap" title={vocalsTitle ?? undefined} bind:this={canvasWrapEl}>
+		<div class="canvas-wrap" title={vocalsTitle ?? clickTrackTitle ?? undefined} bind:this={canvasWrapEl}>
 			{#if zoomChipHere}
 				<!-- Keyed so each step remounts the chip and restarts its fade. -->
 				{#key zoomStep}
 					<span
 						class="zoom-chip"
 						title={`Waveform zoom: ${waveZoomLabel(zoomStep).toLowerCase()} across the row. Ctrl or Cmd plus the mouse wheel, a trackpad pinch, or the [ and ] keys change it.`}
-					>{waveZoomLabel(zoomStep)}</span>
+						>{waveZoomLabel(zoomStep)}</span
+					>
 				{/key}
 			{/if}
 			{#if finished}
@@ -1077,6 +1245,7 @@ estimated from the render clock and may run ahead of what you hear."
 				aria-valuemin={0}
 				aria-valuemax={deck.duration_ms ?? 0}
 				aria-valuenow={Math.round(deck.position_ms)}
+				aria-valuetext={waveSeekValueText(deck.position_ms, deck.duration_ms)}
 				aria-disabled={deck.stable_id === null || (commandPending && !seeking)}
 				tabindex="-1"
 				data-hotkey-pointer-only
@@ -1086,12 +1255,33 @@ estimated from the render clock and may run ahead of what you hear."
 				onpointercancel={onPointerCancel}
 				onlostpointercapture={onLostPointerCapture}
 			></canvas>
-			{#if planCurves !== null}
-				<span class="plan-chip" data-plan-chip={planCurves.role} title={planChipTitle(planCurves, planAnchorMoved())}>
-					{planChipText(planCurves, planAnchorMoved())}
+			{#if planOverlay !== null}
+				<span
+					class="plan-chip"
+					data-plan-chip={planOverlay.role}
+					title={planChipTitle(planOverlay, planAnchorMoved())}
+				>
+					{planChipText(planOverlay, planAnchorMoved())}
+				</span>
+			{:else if queuedMoves !== null}
+				<span
+					class="plan-chip"
+					data-queued-move-chip={deckId}
+					data-queued-start-ms={Math.round(queuedMoves.start_ms ?? 0)}
+					title="Queued dial or fader moves: the band is when they run, the lines are where they go."
+				>
+					QUEUED
 				</span>
 			{/if}
-			<LyricLanes stableId={deck.stable_id} lyrics={lyricsState.lyrics} loadError={lyricsState.loadError} positionMs={_paintPositionMs()} pitch={deck.pitch} windowSeconds={laneView.windowS} playheadFrac={laneView.frac} />
+			<LyricLanes
+				stableId={deck.stable_id}
+				lyrics={lyricsState.lyrics}
+				loadError={lyricsState.loadError}
+				positionMs={_paintPositionMs()}
+				pitch={deck.pitch}
+				windowSeconds={laneView.windowS}
+				playheadFrac={laneView.frac}
+			/>
 			{#if deck.stable_id !== null && anlzErrorCode !== null && beatgridFallback === null}
 				<span class="anlz-state" title={anlzErrorCode}>
 					{anlzErrorCode === 'ANALYSIS_NOT_FOUND' ? 'NO ANALYSIS' : `ANLZ ERROR ${anlzErrorCode}`}
@@ -1107,9 +1297,16 @@ estimated from the render clock and may run ahead of what you hear."
 				</span>
 			{/if}
 		</div>
-		<StemWaveStack {deck} {showStems} scrollPx={stemScrollPx} canvasWidth={cssW} windowS={laneView.windowS} playheadFrac={laneView.frac}
+		<StemWaveStack
+			{deck}
+			{showStems}
+			scrollPx={stemScrollPx}
+			canvasWidth={cssW}
+			windowS={laneView.windowS}
+			playheadFrac={laneView.frac}
 			onSolo={(command, t0) => void runPerformanceCommandFromUi(command, t0)}
-			onMute={(command, t0) => void runPerformanceCommandFromUi(command, t0)} />
+			onMute={(command, t0) => void runPerformanceCommandFromUi(command, t0)}
+		/>
 	</div>
 </div>
 
@@ -1162,12 +1359,22 @@ estimated from the render clock and may run ahead of what you hear."
 		animation: zoom-chip-fade 1200ms ease-out forwards;
 	}
 	@keyframes zoom-chip-fade {
-		0% { opacity: 0; }
-		10% { opacity: 1; }
-		75% { opacity: 1; }
-		100% { opacity: 0; }
+		0% {
+			opacity: 0;
+		}
+		10% {
+			opacity: 1;
+		}
+		75% {
+			opacity: 1;
+		}
+		100% {
+			opacity: 0;
+		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.zoom-chip { animation: none; }
+		.zoom-chip {
+			animation: none;
+		}
 	}
 </style>

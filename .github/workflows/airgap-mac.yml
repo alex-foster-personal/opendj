@@ -1,0 +1,354 @@
+name: airgap-mac
+
+# Builds and tests on the offline MacBook (fleet name: airgap), runner label
+# `airgap-mac`. The host is fleet infrastructure and lives in fleet-af
+# `ci--hosts/airgap-mac` (README, ONBOARDING, ADR-0024, ADR-0027): airgap is
+# cabled to silver over Thunderbolt Bridge only, its one default route points at
+# silver (which does not forward), Wi-Fi is forced off, pf blocks everything, and
+# the runner reaches GitHub and the package registries only through silver's
+# allowlisted tinyproxy, tunneled to airgap's loopback and handed to the runner
+# as HTTPS_PROXY in the runner's own .env.
+#
+# This file is the Open DJ half that fleet-af's README names as missing ("No
+# music-dj-tools job targets the airgap-mac label yet").
+#
+# SAFETY. workflow_dispatch only: no pull_request trigger, so no PR author can
+# put code on the box, and no required check changes. No repository secret is
+# read. Every build job needs `airgap-proof`, so a box that has regained a
+# direct route to the internet runs nothing but the job that says so.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pytest_paths:
+        description: "pytest args, space separated (e.g. 'tests/quality', or '-n auto tests' for the whole tree)"
+        type: string
+        required: true
+        default: "tests/quality"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: airgap-mac
+  cancel-in-progress: false
+
+jobs:
+  airgap:
+    name: airgap proof, desktop cargo check, pytest (airgap-mac)
+    runs-on: [self-hosted, macOS, ARM64, airgap-mac]
+    # Proof and cargo check are minutes; the whole tree ran offline there in about 20 min.
+    # Kept under the repo's longest single job (test_ci_phantom_runs' positive control).
+    timeout-minutes: 60
+    steps:
+      # The proof runs in this job, before checkout, so the machine that passes it is the machine
+      # that then runs repository code (separate jobs could land on different runners).
+      # Presence, not absence (private-path-redacted): the direct probe
+      # passes only on a recognized "cannot reach" curl exit, an HTTP answer is a
+      # leak, and any other exit is UNKNOWN and fails. The positive control
+      # through the proxy proves curl itself can succeed from this job, so the
+      # direct failure is the network and not a broken probe. The allowlist
+      # control proves the proxy is filtering rather than open.
+      - name: Prove the box is air-gapped
+        shell: bash
+        run: |
+          # `shell: bash` runs with -e, and the direct probes below are expected to fail
+          # (curl 6/7/28/56), so turn errexit off and judge every status explicitly.
+          set +e
+          set -uo pipefail
+          fail=0
+          # Default routes. `route get default` is IPv4 only, and an IPv6 route with no DNS would
+          # still pass the curl probes below while giving the box direct egress, so both families
+          # are read. macOS `route get` exits 0 whether or not the route exists, so read its
+          # output: an `interface:` line is a route, "not in table" is none, anything else UNKNOWN.
+          # IPv4 has one allowed shape (fleet-af ADR-0027): the cable service carries a single
+          # default whose gateway is the host at the other end of the cable, so macOS publishes the
+          # system proxy to GUI apps. That host does not forward and pf on this box drops
+          # everything, which the direct probes below prove. The gateway is named by the runner's
+          # own .env (AIRGAP_ALLOWED_DEFAULT_GW, written by the fleet's runner setup), must be a
+          # private address, and must be the only IPv4 default. Unset means no default is allowed.
+          allowed_gw="${AIRGAP_ALLOWED_DEFAULT_GW:-}"
+          private='^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$'
+          if [[ -n "$allowed_gw" && ! "$allowed_gw" =~ $private ]]; then
+            echo "::error::FAIL AIRGAP_ALLOWED_DEFAULT_GW=$allowed_gw is not a private address"; fail=1; allowed_gw=""
+          fi
+          standing=0
+          out=$(route -n get -inet default 2>&1)
+          if grep -q 'not in table' <<<"$out"; then echo "PASS no -inet default route"
+          elif grep -qE '^ *interface:' <<<"$out"; then
+            gw=$(awk '$1 == "gateway:" {print $2}' <<<"$out")
+            # Counted from one complete read of the route table: a netstat that errors or prints
+            # no table header leaves the count unknown, and unknown never passes.
+            rt4=$(netstat -rn -f inet 2>&1); st4=$?
+            if (( st4 == 0 )) && grep -q '^Destination' <<<"$rt4"; then defaults=$(awk '$1 == "default"' <<<"$rt4" | wc -l | tr -d ' ')
+            else defaults=unknown; fi
+            if [[ "$defaults" == unknown ]]; then
+              echo "::error::UNKNOWN netstat -rn -f inet (exit $st4) gave no route table, so the default routes cannot be counted"; fail=1
+            elif [[ -n "$allowed_gw" && "$gw" == "$allowed_gw" && "$defaults" == 1 ]]; then
+              standing=1; echo "PASS the only -inet default route is the allowed cable gateway $gw"
+            else
+              echo "::error::FAIL -inet default route present (gateway ${gw:-none}, $defaults default row(s), allowed '${allowed_gw:-none}'):"; echo "$out"; fail=1
+            fi
+          else echo "::error::UNKNOWN route get -inet default said: $out"; fail=1; fi
+          out=$(route -n get -inet6 default 2>&1)
+          if grep -q 'not in table' <<<"$out"; then echo "PASS no -inet6 default route"
+          elif grep -qE '^ *interface:' <<<"$out"; then echo "::error::FAIL -inet6 default route present:"; echo "$out"; fail=1
+          else echo "::error::UNKNOWN route get -inet6 default said: $out"; fail=1; fi
+
+          # Not only defaults: a route to any public IPv4 prefix is a way out. Allowed destinations are
+          # loopback, RFC 1918, link-local, multicast and broadcast. Fails closed: a netstat that errors
+          # or prints no route table is UNKNOWN, never an empty PASS.
+          rt=$(netstat -rn -f inet 2>&1); st=$?
+          if (( st != 0 )) || ! grep -q '^Destination' <<<"$rt"; then
+            echo "::error::UNKNOWN netstat -rn -f inet (exit $st) gave no route table: $rt"; fail=1
+          else
+            # The allowed default, already judged above, is the one row that is not a prefix.
+            public4=$(awk -v gw="$allowed_gw" -v ok="$standing" 'f && NF && !(ok == 1 && $1 == "default" && $2 == gw) {print $1} /^Destination/ {f=1}' <<<"$rt" \
+              | grep -vE '^(127|10)(\.|/|$)|^172\.(1[6-9]|2[0-9]|3[01])(\.|/|$)|^192\.168(\.|/|$)|^169\.254(\.|/|$)|^2(2[4-9]|3[0-9])(\.|/|$)|^255\.255\.255\.255')
+            if [[ -n "$public4" ]]; then echo "::error::FAIL public IPv4 route(s): ${public4//$'\n'/ }"; fail=1
+            else echo "PASS no public IPv4 route"; fi
+          fi
+          # IPv6: macOS keeps interface-scoped defaults on its system utun tunnels, so the test is the
+          # source side: without a global IPv6 address nothing leaves over IPv6. Allowed: ::1,
+          # link-local fe80::/10 and unique-local fc00::/7. Fails closed: the listing must show lo0's
+          # ::1, which every Mac has, or it is UNKNOWN.
+          ifs=$(ifconfig 2>&1); st=$?
+          if (( st != 0 )) || ! grep -qE '^[[:space:]]+inet6 ::1 ' <<<"$ifs"; then
+            echo "::error::UNKNOWN ifconfig (exit $st) did not list lo0's ::1"; fail=1
+          else
+            global6=$(awk '$1 == "inet6" {sub(/%.*/, "", $2); print $2}' <<<"$ifs" | grep -viE '^(::1$|fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:)')
+            if [[ -n "$global6" ]]; then echo "::error::FAIL global IPv6 address(es): ${global6//$'\n'/ }"; fail=1
+            else echo "PASS no global IPv6 address"; fi
+          fi
+
+          # With the allowed default route the probes below cannot say WHERE a packet was dropped, so
+          # the local firewall is read directly (the runner user may run exactly three pfctl reads
+          # without a password: -s info, -s rules and -s Interfaces -v): pf enabled, a default `block drop all`, and no outbound pass
+          # rule to anywhere but the allowed gateway. Unreadable is UNKNOWN and fails.
+          if (( standing == 1 )); then
+            pf_info=$(sudo -n /sbin/pfctl -s info 2>/dev/null); st_i=$?
+            pf_rules=$(sudo -n /sbin/pfctl -s rules 2>/dev/null); st_r=$?
+            if (( st_i != 0 || st_r != 0 )) || [[ -z "$pf_rules" ]]; then
+              echo "::error::UNKNOWN cannot read the local pf state (pfctl -s info exit $st_i, -s rules exit $st_r)"; fail=1
+            else
+              if grep -q '^Status: Enabled' <<<"$pf_info"; then echo "PASS pf is enabled"
+              else echo "::error::FAIL pf is not enabled"; fail=1; fi
+              # The default block must be unconditional: exactly `block drop all`, with at most a
+              # label after it. A qualifier such as `probability 99%` would let packets through.
+              if grep -qE '^block drop all( label "[^"]*")?$' <<<"$pf_rules"; then echo "PASS pf drops everything by default"
+              else echo "::error::FAIL pf has no unconditional block drop all rule"; fail=1; fi
+              # `-s rules` prints the main ruleset only. Rules inside an anchor are not shown, and an
+              # anchor is evaluated only where the main ruleset calls it, so any anchor call here is
+              # traffic policy this proof cannot see: it fails rather than being assumed harmless.
+              anchors=$(grep -E '^([a-z]+-)?anchor[[:space:]]|^load anchor[[:space:]]' <<<"$pf_rules")
+              if [[ -n "$anchors" ]]; then echo "::error::FAIL pf main ruleset calls an anchor whose rules are not inspected: ${anchors//$'\n'/ | }"; fail=1
+              else echo "PASS pf main ruleset calls no anchor"; fi
+              # Every pass rule that is not inbound must have exactly this shape from its first
+              # character: TCP, to the allowed gateway, one port. The match is anchored at the start
+              # of the rule, so text in a trailing label cannot stand in for the destination.
+              gw_re=${allowed_gw//./\\.}
+              stray=$(grep -E '^pass' <<<"$pf_rules" | grep -vE '^pass in ' \
+                | grep -vE "^pass out quick inet proto tcp from [0-9.]+ to ${gw_re} port = [0-9]+ flags S/SA keep state( label \"[^\"]*\")?\$")
+              # Last, the whole ruleset is a closed list: every line must be the unconditional block,
+              # one of the two inbound passes from the allowed gateway (ssh, ping) written out in full, or the
+              # allowed outbound shape.
+              # Any other line is policy this proof does not understand, and it fails.
+              known="^block drop all( label \"[^\"]*\")?\$|^pass in quick inet proto tcp from ${gw_re} to [0-9.]+ port = 22 flags any keep state( label \"[^\"]*\")?\$|^pass in quick inet proto icmp from ${gw_re} to [0-9.]+ icmp-type echoreq keep state( label \"[^\"]*\")?\$|^pass out quick inet proto tcp from [0-9.]+ to ${gw_re} port = [0-9]+ flags S/SA keep state( label \"[^\"]*\")?\$"
+              unknown_rules=$(grep -vE "$known" <<<"$pf_rules")
+              if [[ -n "$unknown_rules" ]]; then echo "::error::FAIL pf has a rule outside the known set: ${unknown_rules//$'\n'/ | }"; fail=1
+              else echo "PASS every pf rule is one of the known shapes"; fi
+              # Traffic on an interface pf skips passes as if pf were off, and `-s rules` does not
+              # show skips. Only loopback may be skipped (the proxy tunnel lives there).
+              pf_ifs=$(sudo -n /sbin/pfctl -s Interfaces -v 2>/dev/null); st_f=$?
+              if (( st_f != 0 )) || ! grep -qx 'lo0 (skip)' <<<"$pf_ifs"; then
+                echo "::error::UNKNOWN cannot read pf's skipped interfaces (pfctl -s Interfaces -v exit $st_f, or lo0 is not listed as skipped)"; fail=1
+              else
+                skipped=$(grep -F '(skip)' <<<"$pf_ifs" | grep -vx 'lo0 (skip)')
+                if [[ -n "$skipped" ]]; then echo "::error::FAIL pf skips an interface other than loopback: ${skipped//$'\n'/ | }"; fail=1
+                else echo "PASS pf skips only loopback"; fi
+              fi
+              if [[ -n "$stray" ]]; then echo "::error::FAIL pf passes outbound traffic beyond the allowed gateway: ${stray//$'\n'/ | }"; fail=1
+              else echo "PASS pf passes nothing outbound except to the allowed gateway"; fi
+            fi
+          fi
+
+          # Two by-address probes on different addresses and ports, so one filtered endpoint cannot
+          # stand in for the whole internet.
+          for url in https://example.com https://1.1.1.1 http://9.9.9.9; do
+            # -q first, so no curl config file can add a proxy or reroute the probe, and --noproxy '*'
+            # so nothing proxies it. time_connect is 0 until a TCP connection exists, so it tells a dropped SYN from a
+            # connection that was made and then stalled.
+            # A by-name probe goes through the relay and the proxy, which can be slow for a moment.
+            # A timeout there says nothing either way, so it is asked again, up to three times; a
+            # pass still needs a definite refusal.
+            for attempt in 1 2 3; do
+              tconn=$(env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy \
+                curl -q -sS -o /dev/null --noproxy '*' -w '%{time_connect} %{remote_ip}' --max-time 8 "$url")
+              rc=$?
+              # Only a timeout that reached nothing but loopback, or made no connection at all, is
+              # asked again. One that connected to any other address is kept and judged below.
+              first=${tconn%% *}; reached=${tconn#* }
+              [[ "$rc" == 28 && "$url" == https://example.com && ( "$reached" == 127.0.0.1 || "$first" == 0.000000 ) ]] || break
+              echo "direct $url timed out (attempt $attempt of 3)"
+            done
+            rip=${tconn#* }; tconn=${tconn%% *}
+            # The box's resolver may be a local relay (fleet-af ADR-0029): every name resolves to
+            # loopback, and the relay asks the allowlisted proxy for it. A name off the allowlist
+            # then connects to loopback and is closed. That is a refusal, and it is only accepted
+            # when the address reached was loopback and the request got no answer.
+            if [[ "$rip" == 127.0.0.1 && "$url" == https://example.com ]]; then
+              case "$rc" in
+                35|52|56) echo "PASS direct $url refused by the local relay (curl exit $rc, reached only loopback)"; continue;;
+                0) echo "::error::FAIL direct $url answered through the local relay: the allowlist is not filtering"; fail=1; continue;;
+              esac
+            fi
+            case "$rc" in
+              6)   echo "PASS direct $url refused (curl exit 6: no resolve)";;
+              7)   # "Failed to connect" means no route only when there is no default route. With the
+                   # allowed default a packet can leave, so a 7 could be a reset from somewhere
+                   # beyond this box: that proves nothing and fails.
+                   if (( standing == 0 )); then echo "PASS direct $url refused (curl exit 7: no route)"
+                   else echo "::error::UNKNOWN direct $url curl exit 7 with the allowed default route (a refusal from beyond this box is not proof)"; fail=1; fi;;
+              28)  # With the allowed default route a packet to an address has somewhere to go and pf
+                   # drops it, so that probe times out instead of failing at once. A timeout is a
+                   # refusal only there: for a by-address probe, with the allowed route, and with
+                   # no TCP connection ever made. A connection that was made and then stalled is a leak.
+                   if [[ "$tconn" != 0.000000 ]]; then echo "::error::FAIL direct $url connected (time_connect ${tconn:-none}) before timing out: the box has egress"; fail=1
+                   elif (( standing == 1 )) && [[ "$url" =~ ^https?://[0-9.]+$ ]]; then echo "PASS direct $url dropped (curl exit 28, no connection made: timed out behind pf)"
+                   else echo "::error::UNKNOWN direct $url curl exit 28 (a timeout proves a drop only for a by-address probe with the allowed default route)"; fail=1; fi;;
+              0)   echo "::error::FAIL direct $url answered: the box has egress"; fail=1;;
+              *)   echo "::error::UNKNOWN direct $url curl exit $rc (not a recognized no-route exit)"; fail=1;;
+            esac
+          done
+
+          proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+          [[ -n "$proxy" ]] || { echo "::error::UNKNOWN no HTTPS_PROXY in the runner env"; exit 1; }
+          # Explicit proxy and empty --noproxy, so NO_PROXY cannot send it direct.
+          code=$(curl -q -sS -o /dev/null --noproxy '' --proxy "$proxy" -w '%{http_code}' --max-time 15 https://api.github.com/zen) || code="curl-exit-$?"
+          if [[ "$code" == 200 ]]; then echo "PASS positive control: api.github.com 200 through the proxy"
+          else echo "::error::FAIL positive control: api.github.com via proxy gave $code"; fail=1; fi
+
+          # Forced through the proxy (--proxy, empty --noproxy) so NO_PROXY cannot route it around.
+          # PASS only on tinyproxy's own refusal: the CONNECT answered 403 and curl exit 56
+          # ("CONNECT tunnel failed, response 403", seen on this box Mon 12 Oct 2026). Anything
+          # else (a tunnel, a redirect, a TLS or DNS error, a proxy outage) proves nothing.
+          out=$(curl -q -sS -o /dev/null --noproxy '' --proxy "$proxy" -w '%{http_connect}' --max-time 15 https://example.com 2>/dev/null)
+          rc=$?
+          if [[ "$rc" == 56 && "$out" == 403 ]]; then echo "PASS allowlist: the proxy refused example.com (CONNECT 403)"
+          else echo "::error::FAIL allowlist: example.com via proxy gave CONNECT ${out:-none}, curl exit $rc (want 403 and 56)"; fail=1; fi
+          exit "$fail"
+
+      # Persistent runner: a cancelled job can leave a stale .git/**/*.lock that fails every later
+      # checkout. The runner user has no sudo, so a job cannot leave root-owned files; anything not
+      # owned by it is named and fails here, before checkout.
+      - name: Reclaim the workspace before checkout
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          ws="$GITHUB_WORKSPACE"
+          foreign=$(find "$ws" -xdev ! -user "$(id -un)" -print 2>/dev/null | head -20)
+          [[ -z "$foreign" ]] || { echo "::error::workspace entries not owned by $(id -un):"; echo "$foreign"; exit 1; }
+          if [[ -d "$ws/.git" ]]; then
+            if pgrep -u "$(id -un)" -x git >/dev/null; then echo "[hygiene] a git process is running; leaving locks"
+            else echo "[hygiene] stale git locks removed=$(find "$ws/.git" -xdev -name '*.lock' -type f -print -delete | wc -l)"; fi
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          clean: false
+          # Full history: history-sensitive tests compare against origin/main and HEAD^.
+          fetch-depth: 0
+
+      - name: Remove untracked build debris, keeping dependency dirs
+        timeout-minutes: 2
+        run: scripts/ci_clean_untracked.sh
+
+      # The toolchain is preinstalled by fleet-af mac/packages.tsv (rustup 1.96.0,
+      # the same pin as macos-desktop-compile.yml); the runner is a LaunchDaemon
+      # with a minimal PATH, so put the install locations on it.
+      - name: Toolchain on PATH
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version | grep -q '^rustc 1\.96\.0' \
+            || { echo "::error::rustc 1.96.0 not installed for $(id -un); run airgap.sh provision"; exit 1; }
+
+      - name: Stale-install guard - the interpreter imports only this checkout
+        timeout-minutes: 1
+        run: scripts/ci_runner_preflight.sh python3 cargo uv
+
+      - name: Cargo check opendj-desktop
+        run: |
+          set -euo pipefail
+          mkdir -p apps/desktop/src-tauri/payload
+          scripts/ci_cargo_selfheal.sh apps/desktop/src-tauri/Cargo.toml dev \
+            cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --bin opendj-desktop
+
+      # Every extra, plus modal in the same venv, so a whole-tree run does not quietly skip the
+      # analysis, observability, cloud or Modal-gated modules. modal goes INTO .venv: `uv run --with
+      # modal` layers a temporary env, which tests/conftest.py's venv probe rejects as the wrong
+      # interpreter (first live run, Tue 13 Oct 2026). Its dependencies are not in uv.lock, so
+      # scripts/airgap_modal_pins.py constrains every package: installed ones stay at uv.lock's
+      # version, the rest (modal, grpclib, synchronicity, ...) take pylock.ci.toml's, and verify
+      # fails the step if anything landed off those pins.
+      - name: uv sync
+        run: |
+          set -euo pipefail
+          uv sync --locked --all-extras
+          pins="${RUNNER_TEMP:?RUNNER_TEMP must be set}/airgap-modal-pins"
+          mkdir -p "$pins"
+          uv pip freeze --python .venv/bin/python > "$pins/before.txt"
+          .venv/bin/python -m scripts.airgap_modal_pins constraints \
+            --installed "$pins/before.txt" --lock pylock.ci.toml > "$pins/constraints.txt"
+          uv pip install --python .venv/bin/python -c "$pins/constraints.txt" modal
+          uv pip freeze --python .venv/bin/python > "$pins/after.txt"
+          .venv/bin/python -m scripts.airgap_modal_pins verify \
+            --before "$pins/before.txt" --after "$pins/after.txt" --lock pylock.ci.toml
+
+      # The frontend gates under tests/quality (ts-any scan, typing directives, jscpd) run node
+      # scripts that import the frontend's own packages, so they fail without node_modules.
+      # pnpm comes from Corepack at package.json's packageManager pin, never a bare PATH lookup
+      # (a stale Homebrew pnpm on this persistent LaunchDaemon would run another version).
+      - name: Frontend packages
+        working-directory: apps/webui/frontend
+        env:
+          CI: "true"
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          command -v corepack >/dev/null \
+            || { echo "::error::corepack not on PATH for $(id -un); run airgap.sh provision"; exit 1; }
+          want="$(node -p 'require("./package.json").packageManager')"
+          got="pnpm@$(corepack pnpm --version)"
+          [ "$got" = "$want" ] \
+            || { echo "::error::corepack resolved $got, package.json pins $want"; exit 1; }
+          corepack pnpm install --frozen-lockfile
+
+      - name: pytest
+        env:
+          PYTEST_PATHS: ${{ inputs.pytest_paths }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          # `read` takes one line: refuse a multi-line input rather than run only its first line.
+          [[ "$PYTEST_PATHS" != *$'\n'* ]] || { echo "::error::pytest_paths must be one line"; exit 2; }
+          read -r -a args <<< "$PYTEST_PATHS"
+          # Only test selections and a few run controls: any other option (e.g. --basetemp,
+          # -o, -c, -p, --rootdir) could redirect what pytest writes or deletes.
+          i=0
+          while (( i < ${#args[@]} )); do
+            a=${args[i]}
+            case "$a" in
+              *..*) echo "::error::pytest_paths may not contain '..'; refused: $a"; exit 2;;
+              tests|tests/*) ;;
+              -x|-q|-v|-rA) ;;
+              -n|-k|-m) (( i + 1 < ${#args[@]} )) || { echo "::error::$a needs a value"; exit 2; }; i=$((i + 1));;
+              *) echo "::error::pytest_paths may hold only paths under tests/ and -n/-k/-m/-x/-q/-v/-rA; refused: $a"; exit 2;;
+            esac
+            i=$((i + 1))
+          done
+          uv run --no-sync pytest -q \
+            --basetemp="${RUNNER_TEMP:?RUNNER_TEMP must be set}/pytest-basetemp-airgap" "${args[@]}"

@@ -44,6 +44,7 @@ from pathlib import Path
 
 import pytest
 
+from apps.engine_core.config import ENGINE_VERSION
 from apps.shared.state import schema as state_schema
 
 pytestmark = pytest.mark.requirement("CAT-05")
@@ -100,11 +101,36 @@ print(json.dumps({
 """
 
 
-def _run_probe(probe: str, data_dir: Path) -> dict:
+_PROBE_PACKAGED_IDENTITY = """
+import json
+import os
+from pathlib import Path
+from starlette.testclient import TestClient
+
+from apps.engine_core.app import HEALTH_PATH, create_app
+from apps.engine_core.config import EngineConfig
+
+cfg = EngineConfig(data_dir=Path(os.environ["MDT_DATA_DIR"]))
+app = create_app(cfg)
+with TestClient(app, base_url="http://127.0.0.1") as client:
+    health = client.get(HEALTH_PATH)
+    build_info = client.get("/api/v1/build-info")
+
+print(json.dumps({
+    "health_status_code": health.status_code,
+    "health": health.json() if health.status_code == 200 else health.text,
+    "build_info_status_code": build_info.status_code,
+    "build_info": build_info.json() if build_info.status_code == 200 else build_info.text,
+}))
+"""
+
+
+def _run_probe(probe: str, data_dir: Path, extra_env: dict[str, str] | None = None) -> dict:
+    environment = {**os.environ, "MDT_DATA_DIR": str(data_dir), **(extra_env or {})}
     result = subprocess.run(
         [sys.executable, "-c", probe],
         cwd=REPO_ROOT,
-        env={**os.environ, "MDT_DATA_DIR": str(data_dir)},
+        env=environment,
         capture_output=True,
         text=True,
         timeout=60,
@@ -128,3 +154,49 @@ def test_engine_health_returns_200_with_real_seeded_stats(tmp_path: Path) -> Non
     # into this run's own state.db, not a hardcoded fixture value.
     assert body["state_db"]["tracks"] == _SEEDED_TRACK_COUNT
     assert "contract_rev" in body
+
+
+@pytest.mark.requirement("PLATFORM-16406")
+def test_engine_health_and_build_info_share_packaged_revision(tmp_path: Path) -> None:
+    """[if] a packaged engine resolves a revision [then] health and build-info name the same SHA, [else stop]."""
+    data_dir = tmp_path / "engine-data"
+    _seed_tracks(data_dir / "state" / "state.db", _SEEDED_TRACK_COUNT)
+    manifest = tmp_path / "payload-manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "kind": "opendj-engine-payload",
+                "identity": {
+                    "built_at_utc": "2026-11-19T00:00:00Z",
+                    "app_version": "1.0.0-alpha.2",
+                    "git_branch": "test-branch",
+                    "git_dirty": False,
+                    "git_sha": "c" * 8,
+                    "git_sha_full": "c" * 40,
+                    "lane_label": "test",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out = _run_probe(
+        _PROBE_PACKAGED_IDENTITY,
+        data_dir,
+        {
+            "MDT_LIBRARY_MODE": "local",
+            "OPENDJ_PAYLOAD_MANIFEST": str(manifest),
+        },
+    )
+
+    assert out["health_status_code"] == 200, out["health"]
+    assert out["build_info_status_code"] == 200, out["build_info"]
+    assert isinstance(out["health"]["version"], str)
+    assert out["health"]["version"]
+    assert out["health"]["engine_version"] == ENGINE_VERSION
+    assert isinstance(out["health"]["boot_id"], str)
+    assert out["health"]["boot_id"]
+    assert out["health"]["git_sha_full"] == "c" * 40
+    assert out["build_info"]["git_sha_full"] == "c" * 40
+    assert "contract_rev" in out["health"]

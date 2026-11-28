@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 47810,
+  "measured_with_pr": 48985,
+  "sha": "0b4303a57f",
+  "date": "Wed 18 Nov 2026",
+  "reason": "PR 16261 adds the OJ panel's plan checklist and, while PR 16241 is not yet on main, carries its duty line too (the gate counts only this branch's charges): measured +1175 B gzip over main in CI; ceiled to 2 KiB. Drops to about +473 B of its own once 16241 lands.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -1,5 +1,5 @@
 /**
- * Edge search and filters ((private path) 7.4, issue #11102 S7b).
+ * Edge search and filters (private-path-redacted 7.4, issue #11102 S7b).
  * Pure: no runes, no DOM. The top tab feeds in the query, the filters and the on-screen slots.
  *
  * Requirements (mini-PRD):
@@ -10,7 +10,7 @@
  *   ✔︎ highlight ranges cover every occurrence, never overlap
  *     [if] "aa" in "aaaa" [then] [0,2] and [2,4] [else ⛔️]
  *   ✔︎ the "here" count scans only the slots on screen; the all-sets count is the server's total
- *     [if] 3 of 20 on-screen slots match and the server says 9 [then] "3 here . 9 in all sets" [else ⛔️]
+ *     [if] 3 of 20 on-screen slots match and the server says 9 [then] "3 here . 9 in all groups" [else ⛔️]
  */
 
 export interface SearchableSlot {
@@ -90,5 +90,5 @@ export function countHere(
 
 /** The top tab's counts line (mock `refreshMatches`); `allSets` is the server's total for the query. */
 export function countsLine(here: number, allSets: number | null): string {
-	return allSets === null ? `${here} here` : `${here} here . ${allSets} in all sets`;
+	return allSets === null ? `${here} here` : `${here} here . ${allSets} in all groups`;
 }

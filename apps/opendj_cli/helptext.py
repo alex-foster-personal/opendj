@@ -6,6 +6,7 @@ import json
 import sys
 from typing import Any
 
+from apps.opendj_cli.catalog import MIDI_MAPS_VERB_LINES
 from apps.opendj_cli.verbs import describe_verbs
 
 _LIBRARY_LINES = """\
@@ -80,13 +81,20 @@ crowd requests (CROWDREQ-10749; catalog session, request list, dismiss and loade
 now playing for streamers and overlays (NOWP-11489; the track the room hears, 3 s settle):
   opendj now-playing [--json] [--watch] [--interval S]
 
+top-bar performance card rows (PLATFORM-14669; name, value, explainer per readout):
+  opendj [--json] perf-card
+
 desktop window geometry (WINSTATE-01; per monitor, survives updates) and extra windows:
   opendj window state | reset
-  opendj window open|close|focus second-screen
+  opendj window open|close|focus second-screen|oj-skills
+
+feature flags (read at engine start; a set applies at the NEXT start; MCP feature_flag_set):
+  opendj flags | opendj flags set <flag-id> true|false|default
 
 phone remote LAN listener (REMOTE-CTL; pairing code and paired devices):
   opendj remote start [--port N] | stop | status | rotate | forget <device-id>
   opendj remote qr [--target remote|request|display] [--out FILE]
+  opendj remote speaker start [--port N] | stop | status | send <host:port> <code> | unlink | link-status
 
 playlist art thumbnail (ARTTHUMB-8728b) and tab-separated text track list (LIBORG-10314):
   opendj playlist thumbnail <playlist-id> [--size 64|232] [--out FILE]
@@ -101,6 +109,7 @@ cloud offload (OFFLOAD: free disk, keep the row, get it back any time):
   opendj offload restore-playlist <playlist_id> --for-24h|--permanent [--wait]
   opendj offload status <stable_id>... | summary | op <op_id> | ops | cancel <op_id>
   opendj offload sweep [--dry-run] [--wait]
+  opendj cloud credentials | test | configure [--account-id X] [--key-id Y] [--bucket Z] [--secret-stdin]
 
 feedback pins (FB-20, issue #4085, pin 6af63c5e9b7c):
   opendj feedback comments summary
@@ -156,11 +165,24 @@ restart to update a LOCAL build (INSTALL-39; the tray shows "Restart to update")
   opendj update ready <App.app.tar.gz> [--notes TEXT]   # flag a signed build as pending
   opendj update status                                  # what is pending, and is it running
   opendj update install [--timeout-s SECONDS]           # 10 s countdown, then shell verifies, installs, relaunches
-  opendj update cancel                                  # withdraw it during the countdown (or Esc Space x4 in the app)"""
+  opendj update cancel                                  # withdraw it during the countdown (or Esc Space x4 in the app)
+
+WINDOW CAPTURE (the app saves what its own window shows; paths inside home):
+  opendj capture still --out PATH.png [--scale 2]       # one PNG of the app window
+  opendj capture frames --out-dir DIR --seconds 12 --fps 15 [--scale 1]  # PNG sequence + frames.json for ffmpeg
+
+SCRIPTED MIX LOOP (MIXSCRIPT-16451; needs the performance page open):
+  opendj mix-script run <file|->                        # start the script; replaces a running one
+  opendj mix-script stop                                # stop it (safe when idle)
+  opendj mix-script status                              # running, pass, beat, commands sent, last error"""
 
 LIBRARY_EPILOG = _LIBRARY_LINES
 
-LIST_VERBS_FOOTER = _LIBRARY_LINES
+LIST_VERBS_FOOTER = (
+    _LIBRARY_LINES
+    + "\n\ncontroller MIDI MAPS (issue #10096; exits 1 on an HTTP error, 2 with no engine):\n"
+    + "\n".join(f"  {line}" for line in MIDI_MAPS_VERB_LINES)
+)
 
 
 def _verb_flags(row: dict[str, Any]) -> str:

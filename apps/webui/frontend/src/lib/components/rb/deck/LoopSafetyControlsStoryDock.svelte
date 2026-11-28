@@ -13,7 +13,8 @@
 		safetyTip,
 		onSafetySave,
 		onSafetyArm,
-		onSafetyClear
+		onSafetyClear,
+		onInteraction
 	}: {
 		deckId: DeckId;
 		pending: boolean;
@@ -23,6 +24,7 @@
 		onSafetySave: () => Promise<void>;
 		onSafetyArm: (armed: boolean) => Promise<void>;
 		onSafetyClear: () => Promise<void>;
+		onInteraction: () => void;
 	} = $props();
 
 	let armed: boolean | null = $state(null);
@@ -41,4 +43,5 @@
 		await onSafetyArm(next);
 	}}
 	{onSafetyClear}
+	{onInteraction}
 />

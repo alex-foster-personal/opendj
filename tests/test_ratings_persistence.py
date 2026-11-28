@@ -89,6 +89,19 @@ def _patch_all_fields(backend: SqliteBackend) -> str:
     return _served_etag(updated)
 
 
+def _field_and_event_counts(db_path: Path) -> tuple[int, int]:
+    """``track_fields`` rows and ``track.field.set`` events for ``SID``."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        fields = conn.execute("SELECT COUNT(*) FROM track_fields WHERE stable_id = ?", (SID,)).fetchone()[0]
+        events = conn.execute(
+            "SELECT COUNT(*) FROM events WHERE kind = 'track.field.set' AND stable_id = ?", (SID,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    return fields, events
+
+
 class TestRestartPersistence:
     def test_patch_survives_new_backend_instance(
         self,
@@ -232,6 +245,45 @@ class TestHttpPatchRoundTrip:
             headers={"If-Match": etag},
         )
         assert second.status_code == 409
+
+    def test_http_patch_failed_durable_write_changes_nothing(
+        self,
+        state_db_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """[if] the tags write fails after rating and notes [then] the PATCH errors and nothing persists, [else stop]."""
+        real_set_field = StateWriter.set_field
+        before = SqliteBackend(state_db_path).get_track(SID)
+        rows_before = _field_and_event_counts(state_db_path)
+
+        def failing_set_field(self: StateWriter, stable_id: str, field_name: str, *args, **kwargs):
+            if field_name == "tags":
+                raise sqlite3.OperationalError("database is locked")
+            return real_set_field(self, stable_id, field_name, *args, **kwargs)
+
+        app = create_app(
+            backend=SqliteBackend(state_db_path),
+            bind_host="127.0.0.1",
+            hostname="test-host",
+            lock_status_fn=lambda: None,
+            syncthing_status_fn=lambda: None,
+        )
+        with TestClient(app, raise_server_exceptions=False) as client:
+            etag = client.get(f"/api/v1/tracks/{SID}").headers["ETag"]
+            monkeypatch.setattr(StateWriter, "set_field", failing_set_field)
+            patched = client.patch(
+                f"/api/v1/tracks/{SID}",
+                json={"rating": 4, "notes": "lost edit", "tags_add": ["warmup"]},
+                headers={"If-Match": etag},
+            )
+            monkeypatch.undo()
+            assert patched.status_code >= 500, patched.text
+            assert client.get(f"/api/v1/tracks/{SID}").headers["ETag"] == etag
+
+        reborn = SqliteBackend(state_db_path)
+        track = reborn.get_track(SID)
+        assert (track.rating, track.notes, track.tags) == (before.rating, before.notes, before.tags)
+        assert _field_and_event_counts(state_db_path) == rows_before
 
 
 class TestSchemaMigration:

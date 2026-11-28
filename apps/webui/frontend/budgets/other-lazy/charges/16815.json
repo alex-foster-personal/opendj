@@ -1,0 +1,9 @@
+{
+  "bytes": 56320,
+  "measured_main": 699827,
+  "measured_with_pr": 755609,
+  "sha": "67ca00fa14",
+  "date": "Mon 23 Nov 2026",
+  "reason": "PR #16815: the OJ skills editor chunk: OverType (MIT, the lightest measured editor that keeps the file byte for byte) plus the editor, rail and sheet, loaded only when the editor opens.",
+  "payback": "none: a new lazy feature; first load unchanged"
+}

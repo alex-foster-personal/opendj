@@ -19,6 +19,8 @@
  *     [if] clearAllShiftHeld or _resetMidiForTests runs with stale entries [then ⛔️] broken
  */
 
+import type { DeckId } from '$lib/rb/deck-id';
+
 export type MidiPermission = 'unsupported' | 'prompt' | 'granted' | 'denied';
 
 /** One connected MIDI device as the UI + glue see it. */
@@ -32,6 +34,15 @@ export interface MidiDeviceInfo {
 	mapVendor: string | null;
 	/** True when a same-named output port exists (LED feedback possible). */
 	hasOutput: boolean;
+	/** Tier of the resolved map; null when no map matched. */
+	mapTier: 'builtin' | 'installed' | null;
+	/** True only when an installed map resolved and a builtin map would also have matched. */
+	shadowsBuiltin: boolean;
+	/** Vendor of the builtin map an installed one shadows; null when none is shadowed. */
+	shadowedVendor: string | null;
+	/** Highest deck the resolved map binds natively; null = no map, or a map with no deck.
+	 * The device row reads it to refuse a decks 3-4 offset (CTRL deck offset, #10105). */
+	maxDeck: DeckId | null;
 }
 
 /** Reactive WebMIDI surface state. */

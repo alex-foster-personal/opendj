@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 414000,
+  "measured_with_pr": 414800,
+  "sha": "0c8917db8c",
+  "date": "Sat 14 Nov 2026",
+  "reason": "branch af--pf13--wave--14914-anlz-idb-cache grows the library surface; measured +800 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

@@ -11,7 +11,7 @@ from the OS rather than from any profiler, at a fixed cadence. The coverage
 score divides attributed amounts by these totals.
 
 Roles are resolved from the command line, never by process name alone (a
-machine can run several Chromes; see (private path) "Traps"):
+machine can run several Chromes; see private-path-redacted "Traps"):
 
   chrome-renderer   --type=renderer (not extensions)
   chrome-gpu        --type=gpu-process

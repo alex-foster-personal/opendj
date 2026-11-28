@@ -2,7 +2,7 @@
 
 Split out of ``test_writer_sync_stamps.py`` (round 4 quality-gate ratchet:
 that file crossed 600 lines). Same contract
-(``(private path)`` point 2); ``_exercise_state_writer`` and the
+(``private-path-redacted`` point 2); ``_exercise_state_writer`` and the
 shared constants are imported from ``test_writer_sync_stamps`` rather than
 duplicated so the two files cannot drift on what a swept writer path does.
 
