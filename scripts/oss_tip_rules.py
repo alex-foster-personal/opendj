@@ -404,9 +404,9 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     # Linux homes too. The macOS and Windows rules reported the tree clean while a
-    # real `/home/user>` sat in four tracked files, so the gate certified a tip
+    # real `/home/<login>` sat in four tracked files, so the gate certified a tip
     # that still named a live account (Codex P1, #1440).
-    ("linux-home-path", re.compile(r"/home/user/\s'\"`)]+)")),
+    ("linux-home-path", re.compile(r"/home/([^/\s'\"`)]+)")),
     (
         # Any local part at any registrable domain, not a list of providers: a
         # provider list is a value that rots, and the rule exists to catch the

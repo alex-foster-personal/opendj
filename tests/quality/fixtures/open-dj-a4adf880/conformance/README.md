@@ -24,7 +24,7 @@ directory and assert every file is canon-idempotent and schema-valid.
 
 ## Adding a case
 
-1. Pick a qualifying track from the real library (see `(private path)`).
+1. Pick a qualifying track from the real library (see `data/sync/matches.csv`).
 2. Export it via an adapter (`cli export --adapter rekordbox --tracks <stable_id>`).
 3. Strip `file_path` to a relative path rooted at `/music/`.
 4. Name the file `case-<NN>-<slug>.open-dj.json`.

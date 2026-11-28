@@ -44,7 +44,7 @@ def _require_live_rekordbox(rekordbox: Path) -> None:
             f"[key-bundle] rekordbox db not found: {rekordbox}. Place a decrypted "
             "master.plain.db of the live library (djmdContent in the thousands, "
             "FolderPath values that NFC-match copy-manifest orig_path) at "
-            "$MDT_DATA_DIR/master.plain.db or this worktree's private-path-redacted "
+            "$MDT_DATA_DIR/master.plain.db or this worktree's data/master.plain.db "
             "and pass its sha256."
         )
     if rekordbox.stat().st_size == 0:

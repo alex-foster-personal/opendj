@@ -165,7 +165,7 @@ Four rules hold the spine together:
 Live contents: 22 tables, 61 MB, 4 migrations (last Tue 28 Jul 2026). 9609 tracks, 32506
 `track_fields`, 89903 `events`, 10202 playlist memberships, 159 playlists.
 
-`(private path)` is a **static decrypted copy** of rekordbox's `master.db`, read
+`data/master.plain.db` is a **static decrypted copy** of rekordbox's `master.db`, read
 alongside it. Refreshing means re-decrypting and then `rm -rf (private path)/`.
 Rekordbox writes land in `master.db-wal`, so copying `master.db` alone silently misses recent
 rows: copy db + wal + shm together, then `sqlcipher_export`.
@@ -342,7 +342,7 @@ automatic: `SqliteBackend` over `(private path)` when present, else `InMemoryBac
 | Ops / meta | `health`, `settings`, `ui_prefs`, `bench`, `spotify`, `voice_probe` |
 
 `rb_vendor.py` is the rekordbox asset path: `stable_id -> track_vendor_ids ->
-(private path)` (`djmdContent`, `djmdCue`), then ANLZ parsed from disk. Three disk
+data/master.plain.db` (`djmdContent`, `djmdCue`), then ANLZ parsed from disk. Three disk
 caches under `(private path)/`: `anlz-cache/` (schema-versioned, self-heals on bump),
 `beatgrid-issue-cache`, and the vocal cache, each behind a per-path lock.
 

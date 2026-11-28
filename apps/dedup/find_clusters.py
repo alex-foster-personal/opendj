@@ -7,8 +7,8 @@ from CONTEXT D2.
 
 Outputs:
 
-* ``private-path-redacted``       -- cluster_id, canonical, alias rows.
-* ``private-path-redacted``  -- borderline clusters that need eyes.
+* ``data/dedup/clusters.csv``       -- cluster_id, canonical, alias rows.
+* ``data/dedup/manual-review.csv``  -- borderline clusters that need eyes.
 * Inserts rows into ``duplicate_clusters`` + ``track_aliases``.
 
 Candidate pairs come from an inverted index of the 32-bit

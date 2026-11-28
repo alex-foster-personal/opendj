@@ -109,7 +109,7 @@ def import_tracks(data_dir: Path, names: Sequence[str], *, long_names: Sequence[
     copies = {hydrate(music, name).resolve(): name for name in names}
     copies |= {hydrate_long(music, name).resolve(): name for name in long_names}
     # The import records hash duplicates in the dedup DB; keep it inside data_dir so
-    # parallel workers never share (and lock) the repo's private-path-redacted.
+    # parallel workers never share (and lock) the repo's data/dedup/phase7.sqlite.
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(paths, "DEDUP_FALLBACK_DB", data_dir / "dedup.sqlite")
         outcome = importer.run_folder_import(data_dir, emit=lambda *_: None, roots=[music])

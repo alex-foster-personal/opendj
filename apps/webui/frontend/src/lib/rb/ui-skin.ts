@@ -62,7 +62,7 @@ export const UI_SKIN_LABELS: Readonly<Record<UiSkin, string>> = {
 	'mono-dev': 'Gothic',
 	light: 'Light',
 	'green-room': 'Green Room',
-	// Hardware practice skin (private-path-redacted): no trademark in the label.
+	// Hardware practice skin (data/skins/practice-ddj-flx4/skin.json): no trademark in the label.
 	'practice-ddj-flx4': 'Practice deck'
 };
 

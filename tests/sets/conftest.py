@@ -32,7 +32,7 @@ _FIELD_STAMP = "2026-11-10T00:00:00+00:00"
 
 @pytest.fixture
 def sets_root(tmp_path: Path) -> Path:
-    """Isolated private-path-redacted directory per test."""
+    """Isolated data/sets-like directory per test."""
     root = tmp_path / "sets"
     root.mkdir(parents=True, exist_ok=True)
     return root

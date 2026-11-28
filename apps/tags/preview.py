@@ -1,6 +1,6 @@
 """Dry-run preview for tag unification.
 
-Writes ``private-path-redacted`` with one row per (track, field)
+Writes ``data/tags/unified-preview.csv`` with one row per (track, field)
 where the unified value differs from the current file / RB / djay value.
 Never mutates any file. Idempotent.
 """

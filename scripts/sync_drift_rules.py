@@ -229,15 +229,15 @@ NAIVE_DEFAULT_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ),
     ("dedup", "duplicate_clusters", "created_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps/dedup/apply.py and apps/dedup/find_clusters.py",
-        containment="private-path-redacted, and no dedup table is in SYNC_TABLES",
+        containment="data/dedup/phase7.sqlite, and no dedup table is in SYNC_TABLES",
     ),
     ("dedup", "track_aliases", "detected_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps/dedup/apply.py and apps/dedup/find_clusters.py",
-        containment="private-path-redacted, and no dedup table is in SYNC_TABLES",
+        containment="data/dedup/phase7.sqlite, and no dedup table is in SYNC_TABLES",
     ),
     ("dedup", "tag_provenance", "unified_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps/tags/apply.py",
-        containment="private-path-redacted, and no dedup table is in SYNC_TABLES",
+        containment="data/dedup/phase7.sqlite, and no dedup table is in SYNC_TABLES",
     ),
     ("fingerprints", "fingerprints", "computed_at"): _LIVE_ORIGINAL_DEBT.format(
         caller="apps.shared.fingerprints.FingerprintCache",
@@ -521,7 +521,7 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "and executed by scripts.sync_drift_subject.rust_ddl_statements."
     ),
     # ----- owns a SEPARATE sqlite file ---------------------------------------
-    "apps/dedup/contract/schema.py": "SEPARATE FILE private-path-redacted. Built as its own ladder.",
+    "apps/dedup/contract/schema.py": "SEPARATE FILE data/dedup/phase7.sqlite. Built as its own ladder.",
     "apps/cloud/offload_ledger.py": (
         "SEPARATE FILE private-path-redacted: the machine-local cloud offload ledger "
         "(OFFLOAD-8598). Never synced and never state.db."
@@ -552,7 +552,7 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "SEPARATE FILE <state_dir>/title-fix.db, the title fixer's proposal store. It only "
         "reads state.db rows through the backend and writes tracks through update_tracks."
     ),
-    "apps/voice/settings.py": "SEPARATE FILE private-path-redacted.",
+    "apps/voice/settings.py": "SEPARATE FILE data/voice/settings.sqlite.",
     "apps/opendj_pins/store.py": (
         "SEPARATE FILE, the caller's sqlite_path handed to "
         "apps.opendj_pins.http.mount_pins_router (PR #12172): one pins table of "
@@ -590,7 +590,7 @@ DDL_SOURCE_FILES: dict[str, str] = {
         "one CREATE TABLE IF NOT EXISTS, no migration, never synced."
     ),
     "apps/sets/state.py": (
-        "SEPARATE FILE private-path-redacted. Every apps/ call site constructs "
+        "SEPARATE FILE data/sets/sets.db. Every apps/ call site constructs "
         "SetsState() or SetsState(db_path=...) against apps.sets.paths.SETS_DB; "
         "only tests/sets/test_state.py hands it a state.db backend. A future "
         "state.db authority, not a current one -- and if one appears, both its "

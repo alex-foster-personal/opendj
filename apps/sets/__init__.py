@@ -2,7 +2,7 @@
 
 Package layout::
 
-  paths        -- constants for the private-path-redacted/ tree
+  paths        -- constants for the data/sets/ tree
   state        -- sqlite shim (per-set sessions + event timeline)
   manifest     -- manifest.json read/write helpers
   capture      -- ffmpeg AVFoundation subprocess orchestration (MP3 rolling)

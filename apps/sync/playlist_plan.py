@@ -270,7 +270,7 @@ def load_match_set(path: Path) -> MatchSet:
     if not path.exists():
         raise FileNotFoundError(
             f"matches.csv not found at {path}. Run the Phase 2 matcher first: "
-            "`python -m apps.sync.matcher --out private-path-redacted`."
+            "`python -m apps.sync.matcher --out data/sync/matches.csv`."
         )
 
     raw = path.read_bytes()

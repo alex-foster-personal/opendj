@@ -23,7 +23,7 @@ case "$POST" in
 esac
 cd "$(dirname "$0")/.."
 
-BUNDLE="private-path-redacted/${LANE}/${VERSION}"
+BUNDLE="data/bench/${LANE}/${VERSION}"
 if [ ! -f "${BUNDLE}/BUNDLE_ID" ]; then
     echo "[bench] ${BUNDLE} is not in this clone; pulling it by checksum first"
     ./scripts/bench_pull.sh "$LANE" "$VERSION"

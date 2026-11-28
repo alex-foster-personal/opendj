@@ -25,7 +25,7 @@ Requirements
 
 Usage:
   uv run --with modal python scripts/modal_asr_spike.py transcribe \
-      --audio-dir private-path-redacted \
+      --audio-dir data/datasets/jamendolyrics-vocals \
       --audio-template "{name}-vocals.mp3,{name}-vocals.flac" \
       --out-dir private-path-redacted
   uv run --with modal python scripts/modal_asr_spike.py transcribe-files \

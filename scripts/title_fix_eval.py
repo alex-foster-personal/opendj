@@ -9,7 +9,7 @@
     ... -m scripts.title_fix_eval --pull <spreadsheet-id>          # pull the maintainer's labels into a CANDIDATE file
     ... -m scripts.title_fix_eval --accept-pulled                  # after reviewing the diff: promote it to cases.json
 
-Fixture sets live in private-path-redacted/<set>.json (or $MDT_TITLE_FIX_FIXTURES): gitignored rows of the
+Fixture sets live in data/private/title_fix/<set>.json (or $MDT_TITLE_FIX_FIXTURES): gitignored rows of the
 owner's own library, never committed. Every live run writes its rows to a per-set cache
 (.tmp/title_fix_eval/<set>.json); --only-failing and --ids rerun a subset and
 print BOTH the subset score and a merged score that names how many rows came from the cache

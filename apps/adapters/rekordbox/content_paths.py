@@ -3,7 +3,7 @@
 The resolution chain is unchanged:
 
     state.db ``tracks`` -> ``track_vendor_ids`` (vendor='rekordbox')
-    -> vendor_id -> ``djmdContent`` row in ``private-path-redacted``
+    -> vendor_id -> ``djmdContent`` row in ``data/master.plain.db``
     (decrypted copy, opened read-only) -> FolderPath / ImagePath /
     AnalysisDataPath resolved on disk via the share-root rule.
 

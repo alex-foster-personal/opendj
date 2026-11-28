@@ -6,11 +6,11 @@ Run from the project root with the venv active::
 
 Outputs (SYNC-02):
 
-* ``private-path-redacted`` -- schema contract consumed by Phase 3 playlist
+* ``data/sync/matches.csv`` -- schema contract consumed by Phase 3 playlist
   sync: ``rb_id,djay_uuid,confidence,signals_fired,status,rb_title,
   rb_artist,djay_title,djay_artist,rationale``.
 * Rich summary table on stdout.
-* ``private-path-redacted`` is created/refreshed on demand.
+* ``data/sync/fingerprints.sqlite`` is created/refreshed on demand.
 
 Read-only vs live DBs: this script never writes to Rekordbox or djay. It
 calls :func:`apps.shared.paths.copy_live_dbs` to snapshot each live DB
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=paths.DATA_DIR / "sync",
-        help="Output directory (default: private-path-redacted).",
+        help="Output directory (default: data/sync).",
     )
     args = parser.parse_args(argv)
 

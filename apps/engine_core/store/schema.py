@@ -805,7 +805,7 @@ _SETS: tuple[str, ...] = (
 # ==========================================================================
 # DOMAIN: daemon settings (key/value)
 # Legacy source: apps/voice/settings.py (_SCHEMA, its own
-# private-path-redacted file)
+# data/voice/settings.sqlite file)
 # ==========================================================================
 
 _SETTINGS: tuple[str, ...] = (
@@ -821,7 +821,7 @@ _SETTINGS: tuple[str, ...] = (
 # ==========================================================================
 # DOMAIN: dedup + tag unification
 # Legacy source: apps/dedup/contract/schema.py (SCHEMA_SQL / ensure_schema, its own
-# private-path-redacted fallback file)
+# data/dedup/phase7.sqlite fallback file)
 # ==========================================================================
 
 _DEDUP: tuple[str, ...] = (

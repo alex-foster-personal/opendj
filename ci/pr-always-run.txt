@@ -82,10 +82,10 @@ tests/scripts/test_node_test_tap_reporter.py
 
 # The Denon practice-panel audit recursively scans every shipped device asset for vendor artwork.
 # A new asset can otherwise select only its own test and skip that repository-tree guard.
-(private path)
+tests/skins/test_denon_mc6000mk2_panel.py
 # DJM-101 replica scans its device and skin trees for vendor artwork; the derived
 # tree-reader guard requires explicit selection coverage for this recursive scan.
-(private path)
+tests/skins/test_dj_tech_djm_101_panel.py
 # B2B transport contract purity audits every source module under apps/b2b_transport/contract.
 tests/b2b_transport/test_b2b_transport_contract.py
 # Stems single-writer policy scans every apps/ and scripts/ Python module for bundle landings.
@@ -226,7 +226,7 @@ tests/quality/test_no_mergify_config.py
 
 # The labelled title-fix eval sets are owner-library rows (licensing rule R14): nothing under
 # tests/fixtures/title_fix may be tracked, and the default fixture directory is not under tests/.
-(private path)
+tests/test_title_fix_fixtures_untracked.py
 
 # The committed `helper_carried_paths` (round 22, ci/test-scopes.yml) equals its derivation: the
 # global helpers' module closure. The derivation reads every pytest input (a test module's imports

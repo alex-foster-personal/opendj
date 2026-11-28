@@ -6,8 +6,8 @@ rough edges (nullable relationships, BPM×100 storage, streaming FolderPaths).
 
 This module also owns the one SQLCipher decrypt routine in the repo
 (:func:`decrypt_to_plain` / :func:`ensure_plain_db`): the live ``master.db``
-and its ``private-path-redacted`` snapshot are encrypted, while every reader
-here consumes the decrypted ``private-path-redacted``.
+and its ``data/master.db.copy`` snapshot are encrypted, while every reader
+here consumes the decrypted ``data/master.plain.db``.
 """
 from __future__ import annotations
 
@@ -154,7 +154,7 @@ def ensure_plain_db(
 
     ``decrypted`` is True when this call did the decryption, False when an
     existing ``plain`` copy was reused. Reuse is the documented convention:
-    ``private-path-redacted`` is static, and refreshing it means re-decrypting
+    ``data/master.plain.db`` is static, and refreshing it means re-decrypting
     on purpose (``refresh=True``) plus clearing ``private-path-redacted/``.
 
     Raises

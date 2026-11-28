@@ -30,6 +30,7 @@ __pycache__/
 # Data artifacts (DBs, CSVs, XML exports can be huge / sensitive)
 # cloudsync: user_data data-dir
 data/*
+!data/skins/
 
 # Working copies of live DBs
 *.db
@@ -107,6 +108,7 @@ coverage-matrix.md
 # already caught by the blanket ``data/*`` rule above but we list them
 # explicitly for clarity.
 # cloudsync: user_data operation-journals-and-backups
+data/spotify/
 
 # Baked Desktop-app Google OAuth client. The payload builder writes this
 # next to google_oauth_client.py inside the staged payload only. Never
@@ -127,14 +129,19 @@ vendor/whisper.cpp/
 # include screen contents with user library metadata; never commit.
 # cloudsync: user_data usb-export-state
 apps/sync/usb/pioneer/traces/
+# Voice daemon runtime logs (all gitignored under data/voice/.gitkeep).
 # cloudsync: user_data logs-and-journals
+data/voice/*.log
+data/voice/*.jsonl
 # cloudsync: user_data settings-and-preferences
+data/voice/settings.sqlite*
 
 # --- Phase 10 -- USB sync ---
 # Local-only drive profiles (they contain user volume labels / UUIDs).
 # cloudsync: user_data usb-export-state
 usb-profiles/local/
 # Hash cache + reversal scripts + verify JSON dumps.
+data/usb/
 
 # Root npm install (@trunkio/launcher for `npm run lint` / `npm run fmt`).
 # cloudsync: build_output

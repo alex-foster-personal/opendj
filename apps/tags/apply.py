@@ -5,7 +5,7 @@ Per-file flow:
 1. Pre-write check: file exists; not an iCloud ``.icloud`` placeholder;
    RB + djay not running (pgrep-based).
 2. Hash the file; copy to
-   ``private-path-redacted/<sha256>.ext`` (never overwrite).
+   ``data/tags/backups/YYYY-MM-DD/<sha256>.ext`` (never overwrite).
 3. Compute the UnifiedPlan via collect -> unify.
 4. Write the unified tags via ``apps.shared.tag_writer.write_tags``.
 5. Re-read the file, diff against the plan. On mismatch, restore from

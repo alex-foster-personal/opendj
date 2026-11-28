@@ -1,6 +1,6 @@
 """Safe apply pass for Phase 3 playlist sync (SYNC-03).
 
-Consumes ``private-path-redacted`` produced by
+Consumes ``data/sync/playlist-plan.json`` produced by
 ``apps.sync.playlist_diff`` and writes the RB-canonical diff into djay's
 ``MediaLibrary.db`` under the six-rail safety pattern established in
 Phase 1 (``apps/reconcile/remove_track.py``, ``apps/reconcile/apply.py``):

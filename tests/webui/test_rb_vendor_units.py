@@ -1,7 +1,7 @@
 """Pure-unit tests for rb_vendor parsing helpers (no local rekordbox data).
 
 Covers the SPIKE-A1/B1 decode logic with synthetic inputs so CI exercises it
-even without private-path-redacted.
+even without data/master.plain.db.
 
 Regression one-liners:
   - if _vocal_regions doesn't merge runs separated by < 1.5 s then broken

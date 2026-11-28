@@ -69,7 +69,7 @@ day lost. Open DJ maps Kind 1-8 to hot-cue slots A-H via `apps/adapters/rekordbo
 are not yet verified and are excluded from both read and write paths.
 
 **master.db / master.plain.db**
-Rekordbox's SQLite database is encrypted (SQLCipher). `(private path)` is a **static
+Rekordbox's SQLite database is encrypted (SQLCipher). `data/master.plain.db` is a **static
 decrypted working copy**. Refreshing it means re-decrypting and then
 `rm -rf (private path)/`, because the cache embeds djmdCue-derived cues.
 

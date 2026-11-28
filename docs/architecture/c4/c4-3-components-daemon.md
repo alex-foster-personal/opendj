@@ -23,7 +23,7 @@ flowchart TB
     statedb[("state.db - (private path)")]
     jobsdb[("jobs.db - data_dir/state/jobs.db")]
     caches[("Derived artifacts - (private path)")]
-    rbcopy[("rekordbox copy and ANLZ - (private path)")]
+    rbcopy[("rekordbox copy and ANLZ - data/master.plain.db")]
     vendor[["DJ app libraries and audio files"]]
     remote[["CloudSync hub, R2, stems relay, Spotify, lyrics providers"]]
     ledger[("Progress ledger - (private path)")]

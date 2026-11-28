@@ -15,7 +15,7 @@ relative line must resolve to a file classified OK.
 CLI usage::
 
     python -m apps.sync.usb.verify --profile usb-profiles/example.yaml
-    python -m apps.sync.usb.verify --profile ... --json private-path-redacted
+    python -m apps.sync.usb.verify --profile ... --json data/usb/verify.json
     python -m apps.sync.usb.verify --profile ... --only-drift
     python -m apps.sync.usb.verify --profile ... --skip-playlists
     python -m apps.sync.usb.verify --pioneer-export /Volumes/STICK

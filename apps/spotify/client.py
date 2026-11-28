@@ -4,7 +4,7 @@ Narrow surface:
 * OAuth PKCE via ``spotipy.oauth2.SpotifyPKCE`` (token at
   ``~/.music-dj-tools/spotify-token.json``, outside the repo).
 * Typed ``SpotifyPlaylist`` + ``SpotifyTrack`` dataclasses.
-* 24 h JSON cache at ``private-path-redacted/<playlist_id>.json``.
+* 24 h JSON cache at ``data/spotify/cache/<playlist_id>.json``.
 * Pagination for ``GET /v1/playlists/{id}/tracks``.
 * One retry on 401 to absorb stale-token after sleep.
 

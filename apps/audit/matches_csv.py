@@ -1,4 +1,4 @@
-"""Shared helpers for reading ``private-path-redacted`` rows."""
+"""Shared helpers for reading ``data/sync/matches.csv`` rows."""
 
 from __future__ import annotations
 

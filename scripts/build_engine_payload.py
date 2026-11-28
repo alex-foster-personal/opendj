@@ -539,7 +539,7 @@ RUNTIME_LOAD_SITE_REASONS: tuple[tuple[str, str], ...] = (
         "not code. The match is inside quad()'s docstring, in the indented "
         "literal block showing a user how to call a ctypes function; the "
         "path in it is the docstring's own placeholder "
-        "('/home/user/testlib.*' with a '#use absolute path' comment) and "
+        "('/home/.../testlib.*' with a '#use absolute path' comment) and "
         "nothing executes it."
     ),
     (

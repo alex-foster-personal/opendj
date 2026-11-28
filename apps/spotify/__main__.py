@@ -67,7 +67,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--no-cache", action="store_true",
                        help="Bypass the 24 h HTTP cache.")
     p_imp.add_argument("--out-dir", type=Path, default=None,
-                       help="Override artifact root (default private-path-redacted/).")
+                       help="Override artifact root (default data/spotify/).")
 
     p_rm = sub.add_parser(
         "rematch",

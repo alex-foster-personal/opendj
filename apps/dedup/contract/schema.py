@@ -2,7 +2,7 @@
 
 This is the *fallback* schema: when the Phase 5 shared-state store is
 not yet available we create these tables in
-``private-path-redacted``. If Phase 5 later lands the same tables in
+``data/dedup/phase7.sqlite``. If Phase 5 later lands the same tables in
 ``private-path-redacted``, migration is a straight-up INSERT SELECT.
 
 Tables:

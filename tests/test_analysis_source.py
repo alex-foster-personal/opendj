@@ -12,7 +12,7 @@ Builds a real, production-migrated state.db (apps.analysis.store.upsert_record,
 same fixture shape as tests/test_analysis_route.py) with deliberately UNMAPPED
 tracks, rebinds it onto apps.adapters.rekordbox.config.STATE_DB, and drives the
 real GET /api/v1/tracks/{stable_id}/anlz route end to end -- so it needs no
-real rekordbox data (private-path-redacted / private-path-redacted, both
+real rekordbox data (data/master.plain.db / private-path-redacted, both
 gitignored and absent in CI) while still exercising production code, not a
 fabricated request (AGENTS.md:L55-L63).
 
@@ -129,7 +129,7 @@ def _clean_toggles() -> Iterator[None]:
 # Every track here is deliberately UNMAPPED (no track_vendor_ids row), so
 # `resolve_content` takes its real VENDOR_MAPPING_NOT_FOUND branch and the
 # route serves `rb_vendor.local_anlz_payload` as its base payload -- this
-# needs no private-path-redacted (gitignored, absent in CI), matching this
+# needs no data/master.plain.db (gitignored, absent in CI), matching this
 # module's existing no-real-rekordbox-data contract. `file_path` points at a
 # location that genuinely does not exist, so the waveform decode fails
 # closed (AUDIO_FILE_MISSING -> LocalDecodeUnavailable -> `not_decoded`)

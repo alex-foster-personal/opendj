@@ -306,7 +306,7 @@ def upsert_stem_coverage_verdict(
     with no word alignment, or a legacy-migrated row all pass that same test
     without ever having been written by this backfill. The guard now also
     requires ``source`` to start with :data:`STEM_COVERAGE_SOURCE_PREFIX`
-    (see :func:`_row_is_coverage_only`) -- absence of word-level private-path-redacted
+    (see :func:`_row_is_coverage_only`) -- absence of word-level data/override
     is necessary but not sufficient; ownership of the row is what makes it
     overwritable. All three conditions are guarded together, in the SAME
     statement.

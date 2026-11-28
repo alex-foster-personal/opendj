@@ -2,7 +2,7 @@
 
 Entry points::
 
-    # Dry-run: prints preview + writes private-path-redacted (safe).
+    # Dry-run: prints preview + writes data/reconcile/patch.json (safe).
     python -m apps.reconcile.apply --dry-run
 
     # Live (cautious, 1–3 IDs): writes to the live master.db. Requires all
@@ -11,7 +11,7 @@ Entry points::
         --tracks 12345,67890
 
     # Live (bulk): applies EVERY triple-validated row from located.csv that
-    # is still broken in the current audit (private-path-redacted).
+    # is still broken in the current audit (data/rb_missing_files.csv).
     # Additional confirmation prompt requires typing "apply N updates".
     python -m apps.reconcile.apply --live --bulk --i-understand-the-risks
 

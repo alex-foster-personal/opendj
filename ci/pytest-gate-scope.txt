@@ -152,7 +152,7 @@ tests/test_smartlists_rename.py
 tests/test_smartlists_soft_delete.py
 (private path)
 tests/test_sync_safety.py
-(private path)
+tests/test_title_fix_fixtures_untracked.py
 tests/test_title_fix_key_and_cli.py
 tests/test_title_fix_long_recording_boundary.py
 tests/test_title_fix_qualified_covers.py

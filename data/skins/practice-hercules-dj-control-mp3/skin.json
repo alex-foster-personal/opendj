@@ -1,0 +1,40 @@
+{
+ "id": "practice-hercules-dj-control-mp3",
+ "family": "hardware",
+ "display_name": "Practice: 2-deck compact computer DJ controller",
+ "inspired_by_note": "works with Hercules DJ Control MP3 MIDI; schematic replica, no vendor marks",
+ "tokens": {
+  "color": {
+   "panel": "#1a1c20",
+   "control": "#2b2f36",
+   "control_edge": "#7a8291",
+   "label": "#e8ebf0",
+   "accent": "#4da3ff",
+   "inert_label": "#a9b0bc"
+  }
+ },
+ "contrast_pairs": [
+  ["label", "control", "text"],
+  ["label", "panel", "text"],
+  ["inert_label", "control", "text"],
+  ["control_edge", "panel", "ui"],
+  ["accent", "panel", "ui"],
+  ["accent", "control", "ui"]
+ ],
+ "controls": {
+  "device_layout": "tools/deck-diagrams/devices/hercules-dj-control-mp3/panel.json",
+  "device_map": "HERCULES_DJ_CONTROL_MP3_MAP"
+ },
+ "practice": {
+  "route": "/practice/hercules-dj-control-mp3",
+  "cli": "opendj practice hercules-dj-control-mp3"
+ },
+ "evidence": {
+  "references": [],
+  "control_error_px_p95": null,
+  "contrast_min_ratio": null
+ },
+ "legal": {
+  "checklist_signed": false
+ }
+}

@@ -137,7 +137,7 @@ webrtcvad>=2.0.10
 # --- Phase 9 -- Spotify playlist importer (CAT-01) ---
 # OAuth (PKCE) + pagination; spotipy is MIT (C9 license-contagion clear).
 # Pulls ``redis`` transitively which is only used if we enable its cache
-# backend -- we don't. Our 24 h cache lives at (private path)/.
+# backend -- we don't. Our 24 h cache lives at data/spotify/cache/.
 spotipy>=2.23.0
 
 # --- dev / test ---

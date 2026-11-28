@@ -1,6 +1,6 @@
 """Per-band agreement between OUR tri-band peaks and rekordbox PWV6 truth.
 
-``python -m apps.analysis_waveform.score --bundle private-path-redacted``
+``python -m apps.analysis_waveform.score --bundle data/bench/waveform/v1``
 
 A tiny CLI on purpose. ``apps/analysis_bench/`` (private-path-redacted
 section 6) is the shared harness this scorer belongs in, and it is being built

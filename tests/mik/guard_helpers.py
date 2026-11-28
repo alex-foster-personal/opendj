@@ -184,7 +184,7 @@ def literal_string(node: ast.AST, bindings: dict[str, list[str]] | None = None) 
     """Raw string value of a ``+``-concatenation or f-string of literals, or None.
 
     Kept separate from :func:`literal_parts`: concatenation joins characters,
-    not path segments, so ``"private-path-redacted/" + "mik"`` must be glued into one
+    not path segments, so ``"data/reference/" + "mik"`` must be glued into one
     string BEFORE it is split on ``/`` -- splitting each side first and
     rejoining the segment lists would lose the seam between "reference/" and
     "mik" and never produce the adjacent pair the tail check looks for. An

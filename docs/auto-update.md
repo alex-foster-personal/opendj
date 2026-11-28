@@ -3,7 +3,7 @@
 How Open DJ learns that a newer build exists, and how it installs one.
 
 Built Mon 31 Aug 2026 against the maintainer's `Do it.` on the auto-update row of
-`(private path)`.
+`data/feedback/feature-gaps-20260831-MAINTAINER-ANNOTATED.md`.
 
 ## The shape of it
 

@@ -353,7 +353,7 @@ def provider_plugin(
 
 def data_plugin(plugin_id: str = "opendj.test-data") -> BuiltPlugin:
     """A data-only plugin: files, no code."""
-    files = {"private-path-redacted": b'{"controls": []}\n'}
+    files = {"data/map.json": b'{"controls": []}\n'}
     manifest: dict[str, Any] = {
         "schema": 1,
         "id": plugin_id,

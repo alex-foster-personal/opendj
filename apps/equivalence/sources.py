@@ -146,7 +146,7 @@ def read_rekordbox(db_path: Path) -> list[RbRow]:
     """Every ``djmdContent`` row with its key name and artist name joined."""
     if not db_path.exists():
         raise FileNotFoundError(
-            f"rekordbox working copy not found: {db_path} (expected the decrypted private-path-redacted; see CLAUDE.md)"
+            f"rekordbox working copy not found: {db_path} (expected the decrypted data/master.plain.db; see CLAUDE.md)"
         )
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row

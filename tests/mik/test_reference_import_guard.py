@@ -1,6 +1,6 @@
 """NATIVE-12: the refusal half of the Mixed In Key corpus guard.
 
-``private-path-redacted/<date>/`` holds a captured Mixed In Key run. NATIVE-12 says
+``data/reference/mik/<date>/`` holds a captured Mixed In Key run. NATIVE-12 says
 it is reference data only: anything taken from it into files, the odj library or
 ``state.db`` needs its OWN recorded decision first, and ``state.db`` has no such
 decision today.

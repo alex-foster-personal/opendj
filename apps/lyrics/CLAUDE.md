@@ -102,7 +102,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
 ## Modules - word level (eval + repair)
 
 - `jamendo.py` - JamendoLyrics ground-truth loader (79 songs, per-word
-  onsets). Dataset at `(private path)/` (gitignored; the puller
+  onsets). Dataset at `data/datasets/jamendolyrics/` (gitignored; the puller
   `scripts/pull_jamendolyrics.py` lands with PR-3, so until then point
   `--dataset-dir` at an existing pulled copy). Every dataset-dependent test
   SKIPS without it - and a skip is not a pass.
@@ -284,7 +284,7 @@ the library vocal-cache and the bench widgets cannot disagree.
 
 ## Data layout (all gitignored)
 
-`(private path)/` is the ground truth (not carried by any
+`data/datasets/jamendolyrics/` is the ground truth (not carried by any
 worktree; point `--dataset-dir` at a pulled copy). Eval corpora live under
 `(private path)/`, each with the same shape (`audio/ stems/ asr*/
 pred*/ vocal-presence.json`): `own-crate/` (the maintainer's 27 ear-checked club

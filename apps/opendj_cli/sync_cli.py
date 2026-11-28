@@ -56,7 +56,7 @@ def ratings_parser() -> argparse.ArgumentParser:
         description="Dry-run (default) or apply a ratings diff between Rekordbox and djay (SYNC-06).",
     )
     parser.add_argument(
-        "--diff-csv", type=Path, default=None, help="ratings diff CSV (default private-path-redacted)"
+        "--diff-csv", type=Path, default=None, help="ratings diff CSV (default data/sync/ratings-diff.csv)"
     )
     parser.add_argument("--live", action="store_true", help="write the live databases instead of a dry run")
     parser.add_argument("--bulk", action="store_true", help="apply every row (needs a prior cautious --tracks run)")

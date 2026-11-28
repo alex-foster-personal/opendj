@@ -178,7 +178,7 @@ def _refuse_tiny_rekordbox(db_path: Path, n_content: int, *, allow_tiny: bool) -
             f"(need >= {MIN_DJMD_CONTENT}). That is the pruned test-shape "
             "fixture, not a live library. Place a decrypted master.plain.db of "
             "the live library at $MDT_DATA_DIR/master.plain.db (or this "
-            "worktree's private-path-redacted) and pass its sha256. Tests may "
+            "worktree's data/master.plain.db) and pass its sha256. Tests may "
             "pass --allow-tiny."
         )
 

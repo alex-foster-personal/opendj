@@ -101,7 +101,7 @@ _NESTED_UNDER_HOME_BEFORE = re.compile(r"(?:/users/|/home/)([^/\s'\"`)]+)/[^\s'\
 
 # A match whose preceding text ends at a home root is already reported by the
 # home-path rule that owns that position; reporting it twice adds a line, not a leak.
-_HOME_ROOT_BEFORE = re.compile(r"(?:/users/|/home/user)$", re.IGNORECASE)
+_HOME_ROOT_BEFORE = re.compile(r"(?:/users/|/home/|users\\+)$", re.IGNORECASE)
 # How many characters before a bare match `is_bare_position` is shown.
 BARE_WINDOW = 16
 

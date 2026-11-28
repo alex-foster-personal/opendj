@@ -97,7 +97,7 @@ def sha256_audio_payload(path: Path | str, *, suffix: str | None = None) -> str:
     every other format (wav, flac, aiff, m4a, ...) is hashed whole, because
     their metadata lives in dedicated chunks/atoms this repo does not rewrite
     and does not need to look inside to skip. Same ID3-stripping convention as
-    ``private-path-redacted``. Handles nested leading
+    ``data/reference/mik/20260908/payload_hash.py``. Handles nested leading
     ID3v2 tags (a second tagger writing after one already did leaves two).
 
     ``suffix`` names the format when the file's own name does not carry it (a

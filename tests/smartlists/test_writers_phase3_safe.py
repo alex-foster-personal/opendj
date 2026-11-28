@@ -34,7 +34,7 @@ pytestmark = [pytest.mark.requirement("SMART-02"), pytest.mark.rekordbox_writeba
 #   rail 3: typed confirmation (flag_ok + prompt helper)
 #   rail 4: dry-run default
 #   rail 5: post-write verify (verifier callback)
-#   rail 6: reversal script emitted into private-path-redacted/<ts>
+#   rail 6: reversal script emitted into data/sync/reversal/<ts>
 # All tests use a fixture DB under tmp_path -- the live master.db /
 # MediaLibrary.db is never touched.
 

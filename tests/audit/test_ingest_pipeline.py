@@ -1,7 +1,7 @@
 """Gated live regression: repaired/ingested tracks actually come up in the library.
 
 Companion to test_library_integrity.py's live guard. These tests read the
-applied manifest (private-path-redacted, written only by a SUCCESSFUL
+applied manifest (data/reconcile/applied.json, written only by a SUCCESSFUL
 live or bulk apps.reconcile.apply transaction, never by dry-run previews)
 and assert the pipeline's end state end-to-end:
 bytes on disk, a Rekordbox row, and a state.db row for every repaired path.

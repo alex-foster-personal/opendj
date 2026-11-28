@@ -46,7 +46,7 @@ Failed sanity fall through to the next source.
 python -m apps.tags.preview path/to/track.mp3 path/to/track2.m4a
 ```
 
-Writes `(private path)`. Never mutates any file.
+Writes `data/tags/unified-preview.csv`. Never mutates any file.
 
 ### Live apply (2-3 files first)
 
@@ -59,7 +59,7 @@ Per-file safety rails:
 
 1. Skip if the file is an iCloud placeholder (`.icloud` sibling present).
 2. Abort if Rekordbox OR djay is running (pgrep).
-3. Copy to `(private path)/<sha256>.ext` before any write.
+3. Copy to `data/tags/backups/YYYY-MM-DD/<sha256>.ext` before any write.
 4. Write tags via the in-house writer for the container (`apps.shared.id3v2`,
    `apps.shared.flac_meta`).
 5. Re-read and compare; on mismatch restore from backup and fail.

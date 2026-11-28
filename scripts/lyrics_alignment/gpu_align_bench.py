@@ -46,7 +46,7 @@ Requirements
 
 Usage (repo root; stems from gpu_separate_vocals.py):
   uv run --script scripts/lyrics_alignment/gpu_align_bench.py --candidate mms \\
-      --audio-dir private-path-redacted --pred-dir private-path-redacted
+      --audio-dir data/datasets/jamendolyrics-vocals-local --pred-dir private-path-redacted
   uv run --no-sync python -m apps.lyrics score --pred private-path-redacted
 
 -Claude

@@ -312,7 +312,7 @@ def load_track_rows(state_db: Path, *, rb_db: Path | None = None) -> list[TrackR
     """Read every ``tracks`` row read-only, enriched with rekordbox FileSize.
 
     ``rb_db`` is the decrypted rekordbox working copy
-    (``private-path-redacted``); it is the only place a per-track expected file
+    (``data/master.plain.db``); it is the only place a per-track expected file
     size exists, since ``tracks`` has no size column. When it is absent the
     ``basename-size`` tier simply cannot fire -- that is reported loudly by
     the CLI rather than silently defaulted.

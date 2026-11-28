@@ -16,7 +16,7 @@ The three facts, in the order the deck learns them:
   3. ``GET /beatgrid-fallback`` answers 200 with a real, ANLZ-shaped grid the
      deck's own validator accepts, or 404 when apps/analysis has not run.
 
-Cloud-buildable: synthetic state.db in tmp_path, no private-path-redacted and
+Cloud-buildable: synthetic state.db in tmp_path, no data/master.plain.db and
 no real library. Both routers are mounted on one app because the point is the
 CHAIN, not any single endpoint.
 

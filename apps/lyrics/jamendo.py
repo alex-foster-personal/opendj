@@ -1,6 +1,6 @@
 """JamendoLyrics MultiLang loader -- ground truth for word-level lyric alignment evals.
 
-Dataset: private-path-redacted (pull: `uv run scripts/pull_jamendolyrics.py`).
+Dataset: data/datasets/jamendolyrics (pull: `uv run scripts/pull_jamendolyrics.py`).
 Spec: private-path-redacted.
 
 Format facts (verified against the HF snapshot, Thu 27 Aug 2026):

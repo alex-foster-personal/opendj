@@ -8,7 +8,7 @@ Exit 0 when every pair meets its floor, 1 when any pair is below it, 2 when the 
 is malformed (an unknown token, a bad hex value, or no pairs at all - zero pairs is not a pass).
 
 Usage:
-  uv run --locked python -m scripts.skins.contrast_check private-path-redacted
+  uv run --locked python -m scripts.skins.contrast_check data/skins/practice-ddj-flx4/skin.json
 """
 
 from __future__ import annotations

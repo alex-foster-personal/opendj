@@ -249,7 +249,7 @@ READ_ONLY_DB_HANDLES: dict[str, str] = {
     ),
     "apps/sync/djay_sync_service.py": (
         "open_db() no-arg working copy in run_metadata_plan/run_cues_plan for audit "
-        "diffs/plans; compare/plan only, writes CSVs under private-path-redacted; live rekordbox "
+        "diffs/plans; compare/plan only, writes CSVs under data/sync; live rekordbox "
         "writes are HTTP-guarded in routes/rb_djay_sync.py and guard_site on this module"
     ),
     "apps/webui/frontend/tests/e2e/support/vocals_demucs_fixture.py": (
@@ -270,7 +270,7 @@ INJECTED_HANDLE_WRITERS: dict[str, str] = {
     "apps/engine_core/store/schema.py": (
         "ensure_vendor_sidecar_tables(conn) runs DDL on a caller-supplied VENDOR "
         "connection. Its only production factory is rb_vendor -> _config."
-        "MASTER_PLAIN_DB, i.e. private-path-redacted, a working copy that is "
+        "MASTER_PLAIN_DB, i.e. data/master.plain.db, a working copy that is "
         "explicitly NOT gated. A caller that hands it a live connection would be "
         "a new write surface and needs a map entry"
     ),
@@ -343,7 +343,7 @@ def test_injected_handle_writers_are_still_pinned_to_a_working_copy() -> None:
     assert not missing, f"INJECTED_HANDLE_WRITERS names files that are gone: {missing}"
     vendor_factory = (REPO_ROOT / "apps/webui/server/rb_vendor.py").read_text(encoding="utf-8")
     assert "MASTER_PLAIN_DB" in vendor_factory, (
-        "the rekordbox vendor writer factory no longer pins private-path-redacted; "
+        "the rekordbox vendor writer factory no longer pins data/master.plain.db; "
         "ensure_vendor_sidecar_tables and the reversal DDL may now run against "
         "the LIVE database, which would make them write surfaces"
     )

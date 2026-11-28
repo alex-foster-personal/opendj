@@ -75,7 +75,7 @@ verbs as a stdio MCP server (`apps/opendj_cli/README.md`, `apps/opendj_cli/mcp_s
 
 | System | How Open DJ uses it | Where |
 |:-------|:--------------------|:------|
-| rekordbox | Read: a decrypted copy of `master.db` at `(private path)` plus ANLZ files via pyrekordbox. Write: gated writeback (playlists, ratings, cues, analysis) behind the seven-rail safety harness plus its rail 0 one-way import backstop. | `apps/shared/state/ingest/rekordbox.py`, `apps/adapters/rekordbox/`, `apps/sync/safety.py` |
+| rekordbox | Read: a decrypted copy of `master.db` at `data/master.plain.db` plus ANLZ files via pyrekordbox. Write: gated writeback (playlists, ratings, cues, analysis) behind the seven-rail safety harness plus its rail 0 one-way import backstop. | `apps/shared/state/ingest/rekordbox.py`, `apps/adapters/rekordbox/`, `apps/sync/safety.py` |
 | Serato, Traktor | Write-capable open-dj adapters | `apps/adapters/serato/`, `apps/adapters/traktor/` |
 | djay | Read adapter, playlist writer, sync service | `apps/open_dj/adapters/djay.py`, `apps/sync/djay_writer.py`, `apps/sync/djay_sync_service.py` |
 | Audio files and USB volumes | Folder import and rescan, USB export | `apps/shared/state/ingest/folder.py`, `apps/webui/server/routes/usb_*.py` |

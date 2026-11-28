@@ -7,7 +7,7 @@ Rails:
   3. Typed confirm: user passed ``--i-understand-the-risks`` (flag_ok=True).
   4. Post-write verify: each track writer may ``verify_readback()`` after
      writing; on mismatch the session pauses and prompts continue/abort/skip.
-  5. Reversal script: emit ``private-path-redacted/<ISO8601>/reverse.sh``
+  5. Reversal script: emit ``data/sync/reversal/<ISO8601>/reverse.sh``
      incrementally as each track succeeds.
   6. Reason field: every write is tagged with a provenance string.
   7. iCloud coherence (djay only): local regular-file readability check,
@@ -43,7 +43,7 @@ class SafetyAbort(RuntimeError):
 # stamp (``require_writeback_plan``); CSV ``--bulk`` still uses the cautious
 # stamp (``require_cautious_before_bulk``).
 
-_ROLLOUT_STAMP_DIR = Path("private-path-redacted")
+_ROLLOUT_STAMP_DIR = Path("data/sync/rollout")
 
 
 def _rollout_stamp(writer: str) -> Path:

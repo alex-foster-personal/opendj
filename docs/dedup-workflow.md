@@ -19,7 +19,7 @@ python -m apps.dedup.scan
 ```
 
 Walks `paths.MUSIC_ROOTS`, fingerprints each audio file via pyacoustid,
-persists rows to `(private path):fingerprints`. Incremental on
+persists rows to `data/dedup/phase7.sqlite:fingerprints`. Incremental on
 re-run (skip when size + mtime match the cache). Use `--force-recompute`
 to refresh everything.
 
@@ -32,8 +32,8 @@ python -m apps.dedup.find_clusters
 Single-linkage union-find over pairwise chromaprint similarity. Default
 threshold is `0.92`. Writes:
 
-* `(private path)` -- review-friendly list of cluster rows.
-* `(private path)` -- borderline clusters (duration delta
+* `data/dedup/clusters.csv` -- review-friendly list of cluster rows.
+* `data/dedup/manual-review.csv` -- borderline clusters (duration delta
   > 3s or cluster size > `--max-cluster-size`).
 
 Canonical selection follows the D2 tie-break ladder:
@@ -61,7 +61,7 @@ python -m apps.dedup.apply
 
 Joins clusters/aliases against the live Rekordbox DB to find playlist
 entries that still reference alias paths. Writes
-`(private path)` + `rewrite-summary.md`. **Never** mutates
+`data/dedup/rewrite-plan.csv` + `rewrite-summary.md`. **Never** mutates
 any DB or audio file.
 
 ### 4. Cautious live apply (2-3 clusters first)
@@ -76,7 +76,7 @@ Safety rails (all must pass):
 1. Typed confirm `yes i understand` at stdin.
 2. Refuse if Rekordbox is open (pgrep -if rekordbox).
 3. Timestamped backup of `master.db` under
-   `(private path)`.
+   `data/dedup/backups/master.YYYYMMDD-HHMMSS.db`.
 4. Update `FolderPath` rows via pyrekordbox, commit.
 5. Re-open the DB, verify every row now reads the canonical path.
 6. Emit `reverse-dedup-YYYYMMDD-HHMMSS.sh` that restores the backup.

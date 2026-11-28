@@ -97,7 +97,7 @@ class CFG:
     RUNNER_ENV_KEYS = ("GITHUB_RUN_ID", "RUNNER_NAME")
     AGENT_ENV_KEYS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
     # A cwd in one of these is an agent's (or a human's) checkout of the repo.
-    WORKTREE_CWD_RE = re.compile(r"/music-dj-tools(-[\w.-]+)?(/|$)|/\private-path-redacted/|/lanes/|/_idd/")
+    WORKTREE_CWD_RE = re.compile(r"/music-dj-tools(-[\w.-]+)?(/|$)|/\.claude/worktrees/|/lanes/|/_idd/")
     RUNNER_WORK_RE = re.compile(r"/_work(/|$)")
     # Roots that legitimately outlive their parent and host other people's
     # live sessions. A tree hanging under one of these is attached, not

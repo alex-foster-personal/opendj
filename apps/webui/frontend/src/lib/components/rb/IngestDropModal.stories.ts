@@ -22,7 +22,7 @@ const DUPLICATE_OF: NonNullable<UploadFileResult['duplicate_of']> = {
 };
 
 const INGEST_CONFIG: IngestConfig = {
-	path: 'private-path-redacted',
+	path: 'data/ingest-inbox',
 	steps: [
 		{
 			id: 'analysis',
@@ -54,7 +54,7 @@ const INGEST_CONFIG: IngestConfig = {
 function uploadOutForBatch(batch: string): UploadOut {
 	const row: UploadFileResult = {
 		filename: FILENAME,
-		staged_path: `private-path-redacted/${batch}/${FILENAME}`,
+		staged_path: `data/ingest-inbox/${batch}/${FILENAME}`,
 		skipped_duplicate: false,
 		verdict: 'possible_duplicate',
 		duplicate_of: DUPLICATE_OF,
@@ -64,7 +64,7 @@ function uploadOutForBatch(batch: string): UploadOut {
 	};
 	return {
 		batch,
-		dest_dir: `private-path-redacted/${batch}`,
+		dest_dir: `data/ingest-inbox/${batch}`,
 		results: [row]
 	};
 }

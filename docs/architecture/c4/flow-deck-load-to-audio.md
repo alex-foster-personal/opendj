@@ -19,7 +19,7 @@ sequenceDiagram
     participant DEC as Fetch and decode - lib/rb/audio-prefetch-cache.svelte.ts
     participant API as Daemon routes - apps/webui/server/routes/rb_assets.py and rb_assets_audio.py
     participant RBV as Rekordbox asset path - apps/webui/server/rb_vendor.py
-    participant DB as Files - (private path), ANLZ files, (private path)
+    participant DB as Files - data/master.plain.db, ANLZ files, (private path)
     participant WK as Stretch worklet - lib/rb/stretch-adapter.ts
     participant DEV as Audio output device
 

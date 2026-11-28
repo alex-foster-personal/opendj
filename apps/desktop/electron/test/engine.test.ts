@@ -115,7 +115,7 @@ test('stopping the group terminates the engine', async () => {
 test('shutdown waits out the SIGTERM grace, then escalates to SIGKILL', { skip: POSIX_ONLY('SIGTERM grace and SIGKILL escalation') }, async () => {
 	const dir = scratchDir('shutdown-escalate');
 	const port = await freeLoopbackPort();
-	const engine = spawnEngine(fakePayload(dir, 'ignore-term'), path.join(dir, 'data'), path.join(dir, 'private-path-redacted'), port);
+	const engine = spawnEngine(fakePayload(dir, 'ignore-term'), path.join(dir, 'data'), path.join(dir, 'data/logs/engine.log'), port);
 	await engine.waitUntilHealthy(10_000);
 	const started = Date.now();
 	await engine.shutdown(2_000);
@@ -134,7 +134,7 @@ test('the default stop grace is the Tauri shell\'s 25 s', () => {
 test('an engine that honors SIGTERM is not escalated (the opposite direction)', { skip: POSIX_ONLY('SIGTERM grace and SIGKILL escalation') }, async () => {
 	const dir = scratchDir('shutdown-graceful');
 	const port = await freeLoopbackPort();
-	const engine = spawnEngine(fakePayload(dir), path.join(dir, 'data'), path.join(dir, 'private-path-redacted'), port);
+	const engine = spawnEngine(fakePayload(dir), path.join(dir, 'data'), path.join(dir, 'data/logs/engine.log'), port);
 	await engine.waitUntilHealthy(10_000);
 	const started = Date.now();
 	await engine.shutdown();
@@ -345,14 +345,14 @@ test('a non-executable audio engine file is not handed over', { skip: POSIX_ONLY
 
 test('an engine that exits during boot is named with its status', async () => {
 	const dir = scratchDir('spawn-exit');
-	const engine = spawnEngine(fakePayload(dir, 'exit'), path.join(dir, 'data'), path.join(dir, 'private-path-redacted'), await freeLoopbackPort());
+	const engine = spawnEngine(fakePayload(dir, 'exit'), path.join(dir, 'data'), path.join(dir, 'data/logs/engine.log'), await freeLoopbackPort());
 	await assert.rejects(engine.waitUntilHealthy(10_000), /stopped while starting up[\s\S]*exit status 3/);
 });
 
 test('an engine that never answers times out with the address it tried', async () => {
 	const dir = scratchDir('spawn-timeout');
 	const port = await freeLoopbackPort();
-	const engine = spawnEngine(fakePayload(dir, 'never-ready'), path.join(dir, 'data'), path.join(dir, 'private-path-redacted'), port);
+	const engine = spawnEngine(fakePayload(dir, 'never-ready'), path.join(dir, 'data'), path.join(dir, 'data/logs/engine.log'), port);
 	await assert.rejects(engine.waitUntilHealthy(1_000), new RegExp(`did not answer http://127.0.0.1:${port}/api/v1/health within 1s`));
 	await engine.shutdown();
 });
@@ -360,7 +360,7 @@ test('an engine that never answers times out with the address it tried', async (
 test('a payload without its launcher is refused before any spawn', () => {
 	const dir = scratchDir('spawn-missing');
 	assert.throws(
-		() => spawnEngine(path.join(dir, 'payload'), path.join(dir, 'data'), path.join(dir, 'private-path-redacted'), 1),
+		() => spawnEngine(path.join(dir, 'payload'), path.join(dir, 'data'), path.join(dir, 'data/logs/engine.log'), 1),
 		/has no engine inside it/
 	);
 	assert.equal(fs.existsSync(path.join(dir, 'data')), false, 'nothing was created for a build that cannot boot');
@@ -455,7 +455,7 @@ function spawnGroupFixture(label: string, mode: string, env: Record<string, stri
 		name: 'engine',
 		launcher: path.join(fakePayload(dir, mode), 'bin/opendj-engine'),
 		dataDir: path.join(dir, 'data'),
-		logPath: path.join(dir, 'private-path-redacted'),
+		logPath: path.join(dir, 'data/logs/engine.log'),
 		port: 0,
 		env: { FAKE_ENGINE_CHILD_PID_FILE: pidFile, ...env }
 	});

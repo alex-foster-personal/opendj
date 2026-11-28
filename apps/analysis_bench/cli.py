@@ -32,7 +32,7 @@ from apps.analysis_bench.scorers import get_scorer
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-BUNDLE_ROOT = Path("private-path-redacted")
+BUNDLE_ROOT = Path("data/bench")
 
 
 def _bundle_dir(lane: str, version: str, override: str | None) -> Path:
@@ -327,7 +327,7 @@ def _parser() -> argparse.ArgumentParser:
     fixtures.add_argument("--lane", required=True)
     fixtures.add_argument("--version", default="v1")
     fixtures.add_argument("--dir", help="staged directory, for `seal`")
-    fixtures.add_argument("--bundle-dir", help="default private-path-redacted/<lane>/<version>")
+    fixtures.add_argument("--bundle-dir", help="default data/bench/<lane>/<version>")
     fixtures.add_argument("--dest", help="where `pull` writes, default the bundle dir")
     fixtures.add_argument("--store", help=f"default ${stores.STORE_ENV}")
     fixtures.add_argument("--expect-bundle-id", help="refuse a pull that is not this bundle")

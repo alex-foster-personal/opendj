@@ -1,6 +1,6 @@
 """Watched Spotify playlist registry (durable re-run list).
 
-File: ``private-path-redacted``.
+File: ``data/spotify/watched-playlists.json``.
 
 Kept separate from the state DB so agents and humans can edit URLs without
 opening SQLite, and so the list survives a state restore from backup.

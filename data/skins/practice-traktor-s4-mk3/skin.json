@@ -1,0 +1,40 @@
+{
+ "id": "practice-traktor-s4-mk3",
+ "family": "hardware",
+ "display_name": "Practice: 4-channel motorised-jog controller",
+ "inspired_by_note": "Traktor Kontrol S4 MK3 layout; the unit speaks HID and publishes no MIDI list, so every control is inert; schematic replica, no vendor marks",
+ "tokens": {
+  "color": {
+   "panel": "#1a1c20",
+   "control": "#2b2f36",
+   "control_edge": "#7a8291",
+   "label": "#e8ebf0",
+   "accent": "#4da3ff",
+   "inert_label": "#a9b0bc"
+  }
+ },
+ "contrast_pairs": [
+  ["label", "control", "text"],
+  ["label", "panel", "text"],
+  ["inert_label", "control", "text"],
+  ["control_edge", "panel", "ui"],
+  ["accent", "panel", "ui"],
+  ["accent", "control", "ui"]
+ ],
+ "controls": {
+  "device_layout": "tools/deck-diagrams/devices/traktor-s4-mk3/panel.json",
+  "device_map": "TRAKTOR_S4_MK3_MAP"
+ },
+ "practice": {
+  "route": "/practice/traktor-s4-mk3",
+  "cli": "opendj practice traktor-s4-mk3"
+ },
+ "evidence": {
+  "references": [],
+  "control_error_px_p95": null,
+  "contrast_min_ratio": null
+ },
+ "legal": {
+  "checklist_signed": false
+ }
+}

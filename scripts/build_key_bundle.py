@@ -3,11 +3,11 @@
 Homed in ``scripts/`` rather than ``apps/analysis_key/`` because it reads vendor
 dbs and decodes audio. ``apps.analysis_key`` stays free of that.
 
-This STAGES ``private-path-redacted/<version>/`` (wavs, ``key-truth.json``, a pre-seal
+This STAGES ``data/bench/key/<version>/`` (wavs, ``key-truth.json``, a pre-seal
 manifest). It does NOT seal: run
 
     python -m apps.analysis_bench fixtures seal --lane key --version v1 \\
-        --dir private-path-redacted
+        --dir data/bench/key/v1
 
 afterward. Sealing twice would rewrite identity metadata.
 
@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=None,
-        help="default private-path-redacted/<version>/",
+        help="default data/bench/key/<version>/",
     )
     build_cmd.add_argument(
         "--allow-tiny",

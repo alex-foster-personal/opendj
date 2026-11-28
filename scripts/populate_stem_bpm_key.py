@@ -5,7 +5,7 @@
 """Populate BPM + key (camelot) track_fields for the 100 vocal stems.
 
 The stems are acapellas of tracks whose BPM/key we already resolved into
-private-path-redacted (rank == the NNN prefix on each
+data/clubsauna_acapella_techno_100.jsonl (rank == the NNN prefix on each
 vocal file). Write those into track_fields so the Library/browser BPM + Key
 columns render and key-matching works. Source 'inferred' (derived from the
 source track, not measured on the stem). Fail-fast on any rank/title mismatch.

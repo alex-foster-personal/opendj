@@ -7,7 +7,7 @@ pyrekordbox key for decryption.
 
 Pipeline::
 
-    private-path-redacted  (encrypted)
+    data/master.db.copy  (encrypted)
         │
         │  apps.shared.rekordbox_db.decrypt_to_plain() -- the one
         │  ATTACH ... KEY '' + sqlcipher_export('plain') routine, shared
@@ -356,7 +356,7 @@ fixture only.
 
 ## Safety rails
 
-- We always decrypt from a copy (`private-path-redacted`) — the live
+- We always decrypt from a copy (`data/master.db.copy`) — the live
   `~/Library/Pioneer/rekordbox/master.db` is never touched.
 - The decrypted fixture is written to a temp file first, then pruned and
   VACUUMed into `master.plain.db`.

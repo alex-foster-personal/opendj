@@ -1,7 +1,7 @@
 """rb-assets routes -- the 4 NEW endpoints backing /performance.
 
 Contract: private-path-redacted section 2. All four
-are GET-only reads over state.db + private-path-redacted + on-disk rekordbox
+are GET-only reads over state.db + data/master.plain.db + on-disk rekordbox
 share assets; resolution lives in :mod:`apps.webui.server.rb_vendor`.
 
 The integrator wires ``router`` into ``create_app()`` under ``/api/v1``.

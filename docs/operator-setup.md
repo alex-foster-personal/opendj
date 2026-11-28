@@ -83,7 +83,7 @@ doppler secrets set SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... \
 doppler run -- python -m apps.spotify ...
 ```
 
-- Cache directory: `(private path)/` (24 h TTL; gitignored).
+- Cache directory: `data/spotify/cache/` (24 h TTL; gitignored).
 
 ## Feature: USB sync (Phase 10)
 

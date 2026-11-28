@@ -371,7 +371,7 @@ class _Cfg:
 
     # Paths (resolved against --data-dir at runtime).
     data_dir: Path = Path("data")
-    rekordbox_db: Path = Path("private-path-redacted")
+    rekordbox_db: Path = Path("data/master.plain.db")
     mik_db: Path = Path.home() / "Library/Application Support/Mixedinkey/Collection10.mikdb"
 
     # Outputs.

@@ -170,7 +170,7 @@ def test_phase5_backend_uses_shared_state_db_and_aliased_table(tmp_path):
 
 
 def test_default_backend_still_uses_sets_db(tmp_path):
-    """Without backend=, SetsState keeps its own private-path-redacted schema."""
+    """Without backend=, SetsState keeps its own data/sets/sets.db schema."""
     from apps.sets.state import Event, SetsState
 
     db = tmp_path / "sets.db"

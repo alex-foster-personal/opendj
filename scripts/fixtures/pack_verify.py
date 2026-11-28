@@ -241,7 +241,7 @@ def _library_gaps(
     still have the FolderPath and AnalysisDataPath the import left, as the
     completion marker records them (the rekordbox adapter resolves the audio and
     the ANLZ through them). The recorded value,
-    not private-path-redacted, is the reference: the pack's own importer decides the
+    not data/bundle_path, is the reference: the pack's own importer decides the
     path (the first pack's matched rows by path and left some unrewritten), so
     the check catches what changed since the import, and a marker without the
     record means importing again. A full integrity check reads every

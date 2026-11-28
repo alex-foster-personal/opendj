@@ -217,7 +217,7 @@ MAX_VENDOR_BYTES_DEFAULT: Final[int] = 2_000_000
 # ----- reference discovery ----------------------------------------------------
 
 WIKI_RE: Final[re.Pattern[str]] = re.compile(r"\[\[([A-Za-z0-9][A-Za-z0-9:._/-]*)\]\]")
-HOME_PATH_RE: Final[re.Pattern[str]] = re.compile(r"~/\private-path-redacted/([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
+HOME_PATH_RE: Final[re.Pattern[str]] = re.compile(r"~/\.claude/skills/([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
 SKILL_COLON_RE: Final[re.Pattern[str]] = re.compile(r"\bskill:([A-Za-z0-9](?:[A-Za-z0-9:._-]*[A-Za-z0-9])?)")
 PLUGIN_NS_RE: Final[re.Pattern[str]] = re.compile(r"\b([a-z][a-z0-9-]{2,}(?::[a-z][a-z0-9-]{2,}){1,2})\b")
 SLASH_CMD_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w/.-])/([a-z][a-z0-9-]{3,})\b")
@@ -876,7 +876,7 @@ def _rewrite_file(
         else:
             repl = f"`{name}` <!-- {marker} -->"
         patterns = [
-            re.compile(rf"~/\private-path-redacted/{re.escape(name)}(?:/SKILL\.md)?"),
+            re.compile(rf"~/\.claude/skills/{re.escape(name)}(?:/SKILL\.md)?"),
             re.compile(rf"\bskill:{re.escape(name)}\b"),
         ]
         if ":" in name:

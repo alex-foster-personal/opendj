@@ -57,7 +57,7 @@ invalidates the cached token and forces a deliberate re-auth.
 
 ## Usage
 
-Dry run first; review `(private path)<id>-<ts>/`.
+Dry run first; review `data/spotify/import-<id>-<ts>/`.
 
 ```sh
 make spotify-import   URL=https://open.spotify.com/playlist/<id>

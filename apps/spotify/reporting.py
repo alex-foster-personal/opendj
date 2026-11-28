@@ -1,6 +1,6 @@
 """Per-import reporting artifacts.
 
-Emits under ``private-path-redacted<playlist_id>-<timestamp>/``:
+Emits under ``data/spotify/import-<playlist_id>-<timestamp>/``:
 
 * ``matches.csv`` -- every track + decision (matched / review / unmatched).
 * ``to-acquire.csv`` -- unmatched subset + 5 deep-link search URLs.

@@ -1,7 +1,7 @@
 """Phase 4 audit: per-track RB vs djay cue comparison.
 
-Reads ``private-path-redacted`` (from Phase 2's matcher), loads cues from
-both sides, and emits ``private-path-redacted`` with per-track summary
+Reads ``data/sync/matches.csv`` (from Phase 2's matcher), loads cues from
+both sides, and emits ``data/sync/cue-diff.csv`` with per-track summary
 columns. Position tolerance: ±20 ms per D6.
 
 Run via ``python -m apps.audit.cue_comparison``.

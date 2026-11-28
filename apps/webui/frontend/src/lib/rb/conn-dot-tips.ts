@@ -101,7 +101,7 @@ const SOFT_ASK: Record<string, string[]> = {
 		'Ask agent: soft-off is non-blocking; only chase if Spotify source panel is needed now.'
 	],
 	rekordbox: [
-		'Ask agent: does private-path-redacted exist and have size > 0?',
+		'Ask agent: does data/master.plain.db exist and have size > 0?',
 		'Ask agent: if missing, re-decrypt per docs; then refresh anlz-cache only if instructed.',
 		'Ask agent: confirm DATA_DIR points at this repo data/, not another worktree.',
 		'Ask agent: soft rekordbox-off does not red LIB/BE; library may still serve state.db.'

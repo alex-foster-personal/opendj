@@ -7,7 +7,7 @@ outside this zone -- a Documents <-> CloudDocs string swap is not a heal.
 
 iCloud-zone conjunctions and Music roots are host-local.
 MUSIC_ROOTS defaults to $HOME/Music; other hosts must set MDT_MUSIC_ROOTS.
-Cross-machine prefix relocation uses MDT_PATH_MAP / private-path-redacted --
+Cross-machine prefix relocation uses MDT_PATH_MAP / data/path-map.json --
 heal-to-Music is not a substitute. Documents and CloudDocs are often the same
 store. Apply RB rewrites only on the host that owns that Rekordbox library.
 Future overrides (MDT_ICLOUD_ZONE_ROOTS / MDT_LOCAL_DOCUMENTS) belong in

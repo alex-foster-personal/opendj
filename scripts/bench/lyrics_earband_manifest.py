@@ -50,7 +50,7 @@ def main() -> int:
         action="append",
         required=True,
         metavar="COVERAGE_JSON:MOUNT",
-        help="repeatable; e.g. private-path-redacted:/oltf",
+        help="repeatable; e.g. data/.../oltf/vocal-presence.json:/oltf",
     )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(

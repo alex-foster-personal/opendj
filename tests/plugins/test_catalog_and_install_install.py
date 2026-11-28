@@ -452,8 +452,8 @@ def test_a_highly_compressed_archive_installs_without_holding_its_payload(tmp_pa
     limit = 1 << 29
     zeros = bytes(limit - (limit >> 2))  # 384 MiB unpacked, a few hundred KiB packed
     base = module_plugin()
-    files = {**base.files, "private-path-redacted": zeros}
-    listed = {**base.manifest["files"], "private-path-redacted": hashlib.sha256(zeros).hexdigest()}
+    files = {**base.files, "data/zeros.bin": zeros}
+    listed = {**base.manifest["files"], "data/zeros.bin": hashlib.sha256(zeros).hexdigest()}
     plugin = Deflated({**base.manifest, "files": listed}, files, base.listing, base.media)
     del zeros, files
     store = LocalStore()

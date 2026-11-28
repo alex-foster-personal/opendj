@@ -102,7 +102,7 @@ class WritebackRollbackIn(BaseModel):
     target_path: str
     target_id: str
     # uuid4().hex and nothing else: this value is joined into a path under
-    # private-path-redacted, so an unconstrained string containing ``../``
+    # data/writeback-backups, so an unconstrained string containing ``../``
     # reads a file of the caller's choosing. Refused as 422 before the handler
     # runs; writeback_backup._require_backup_id re-checks at the join itself.
     backup_id: str = Field(pattern=r"^[0-9a-f]{32}$")

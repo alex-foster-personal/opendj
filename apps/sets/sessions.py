@@ -1,6 +1,6 @@
 """Session discovery helpers.
 
-Plan 12-03 Step 2. Scans ``private-path-redacted/`` for session directories with
+Plan 12-03 Step 2. Scans ``data/sets/`` for session directories with
 a ``manifest.json`` and returns summary/full-view dataclasses. Used
 by the CLI ``list``/``replay`` commands and by :mod:`apps.sets.api`.
 """

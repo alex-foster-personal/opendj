@@ -6,7 +6,7 @@
 - if the line also carries <worktree> then it passes
 - if the line sits inside a `console` or `log` fence then it passes
 - if the login is a repo placeholder (dev) then it passes
-- if the match is a URL route (example.com/home/user) then it passes
+- if the match is a URL route (example.com/home/...) then it passes
 - if the leak is on a context (unchanged) line then it is not reported
 - if the leak is in a non-doc file (scripts/) then it is not reported
 - if the CLI runs the control through git then it exits 1 and prints file:line and the fix

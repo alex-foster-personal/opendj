@@ -59,7 +59,7 @@ from scripts.backup_manifest import MUSIC_MANIFEST_REL
 DEST_ROOT: Path = Path("/Volumes/one-tera/music-dj-tools/music")
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 MANIFEST: Path = REPO_ROOT / MUSIC_MANIFEST_REL
-PROGRESS: Path = Path(__file__).resolve().parents[1] / "private-path-redacted"
+PROGRESS: Path = Path(__file__).resolve().parents[1] / "data/backup/usb-backup.progress.jsonl"
 DISK_FLOOR_GB: float = 8.0
 MATERIALISE_TIMEOUT_S: float = 240.0
 POLL_S: float = 2.0

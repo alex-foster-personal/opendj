@@ -30,12 +30,12 @@ Requirements
 
 Usage:
   uv run --with modal python scripts/modal_align_spike.py align \
-      --audio-dir private-path-redacted \
+      --audio-dir data/datasets/jamendolyrics-vocals \
       --audio-template "{name}-vocals.mp3,{name}-vocals.flac" \
       --pred-dir private-path-redacted \
       --star-frequency segment
   uv run --with modal python scripts/modal_align_spike.py parity \
-      --audio-dir private-path-redacted \
+      --audio-dir data/datasets/jamendolyrics-vocals \
       --audio-template "{name}-vocals.mp3,{name}-vocals.flac" \
       --against private-path-redacted \
       --star-frequency segment --limit 3

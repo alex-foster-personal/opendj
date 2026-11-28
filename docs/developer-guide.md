@@ -149,16 +149,16 @@ ML packages are deliberately not in the repo venv (see below).
 ### Rekordbox library data
 
 Rekordbox's `master.db` is SQLCipher-encrypted. This project reads a **static decrypted
-working copy** at `(private path)`. Two distinct files live under `data/`:
+working copy** at `data/master.plain.db`. Two distinct files live under `data/`:
 
-- `(private path)` is a byte-for-byte snapshot of the live `master.db`, so it is still
+- `data/master.db.copy` is a byte-for-byte snapshot of the live `master.db`, so it is still
   encrypted and a plain `sqlite3` client opening it gets `file is not a database`.
   `apps.shared.paths.copy_live_dbs()` writes it, and `python -m apps.audit.rekordbox_vs_music`
   calls that on every run.
-- `(private path)` is the decrypted copy everything else reads.
+- `data/master.plain.db` is the decrypted copy everything else reads.
 
 `python -m apps.shared.state.cli ingest-rb` produces the plain copy for you: when it is
-absent, the command decrypts `(private path)` into it with `sqlcipher_export` before
+absent, the command decrypts `data/master.db.copy` into it with `sqlcipher_export` before
 ingesting, and prints the path it wrote. The CLI sequence below therefore works as written on
 a fresh checkout, with the decrypt happening implicitly on the first `ingest-rb`. Details:
 
@@ -209,11 +209,11 @@ on Sat 15 Aug 2026 and its flags confirmed from the live `--help`.
 ```bash
 # 1. Audit: reconcile Rekordbox references against what is actually on disk.
 #    Takes no arguments; copies the live DBs into data/ and prints a report.
-#    This is what populates the encrypted (private path) snapshot.
+#    This is what populates the encrypted data/master.db.copy snapshot.
 python -m apps.audit.rekordbox_vs_music
 
 # 2. State: initialise the shared state DB, then run the Rekordbox ingest adapter.
-#    ingest-rb decrypts (private path) -> (private path) on first run
+#    ingest-rb decrypts data/master.db.copy -> data/master.plain.db on first run
 #    and reuses that plain copy afterwards; --refresh-decrypt forces a rebuild.
 #    It is a dry run unless you pass --write.
 python -m apps.shared.state.cli init
@@ -282,7 +282,7 @@ plus a backstop rail 0. This is the one full list; `CONTRIBUTING.md`, `docs/arch
 3. **Typed confirm.** The operator passed `--i-understand-the-risks` (`require_typed_confirm`).
 4. **Post-write verify.** Each track writer may call `verify_readback()` after writing; on a
    mismatch the session pauses and prompts continue, abort or skip.
-5. **Reversal script.** `(private path)/<ISO8601>/reverse.sh` is written incrementally as each
+5. **Reversal script.** `data/sync/reversal/<ISO8601>/reverse.sh` is written incrementally as each
    track succeeds, and `LiveWriteSession.__exit__` always appends a full-restore line pointing at the
    rail 1 backup. A new writer without a reversal script will not be merged.
 6. **Reason field.** Every write is tagged with a provenance string.

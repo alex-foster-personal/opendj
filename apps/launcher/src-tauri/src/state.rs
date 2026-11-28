@@ -2,7 +2,7 @@
 //!
 //! Decides whether to point at Phase 5's shared-state DB
 //! (`private-path-redacted`, matching `apps/shared/paths.py` `STATE_DB`) or the
-//! Phase 17 bootstrap DB (`private-path-redacted`) built by
+//! Phase 17 bootstrap DB (`data/launcher-bootstrap.sqlite`) built by
 //! `apps/launcher/scripts/bootstrap_db.py`. Also exposes a `now_unix()` helper
 //! used by the frecency command.
 //!

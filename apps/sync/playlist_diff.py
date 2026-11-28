@@ -3,9 +3,9 @@
 Reads the RB working-copy DB, the djay working-copy DB, and the Phase 2
 ``matches.csv`` file; then emits:
 
-* ``private-path-redacted`` -- human-readable summary.
-* ``private-path-redacted`` -- flat ops table.
-* ``private-path-redacted`` -- structured plan (apply step input).
+* ``data/sync/playlist-diff.md`` -- human-readable summary.
+* ``data/sync/playlist-patch.csv`` -- flat ops table.
+* ``data/sync/playlist-plan.json`` -- structured plan (apply step input).
 
 This module does NOT touch live DBs. It only opens the working copies
 produced by :func:`apps.shared.paths.copy_live_dbs`.

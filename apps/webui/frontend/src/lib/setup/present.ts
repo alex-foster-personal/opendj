@@ -15,7 +15,7 @@ type Permissions = components['schemas']['PermissionsOut'];
 /** Label for the collapsed agent diagnostics block. Spelled once for tests. */
 export const AGENT_DETAILS_LABEL = 'Details for agents';
 
-/** Home roots on macOS, Linux and Windows: `/Users/<name>`, `/home/user>`,
+/** Home roots on macOS, Linux and Windows: `/Users/<name>`, `/home/<name>`,
  * `C:\Users\<name>`. The segment after the root is the account name and is
  * never shown. */
 const HOME_ROOT = /^(?:\/(?:Users|home)\/[^/]+|[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/]+)(?=$|[\\/])/;

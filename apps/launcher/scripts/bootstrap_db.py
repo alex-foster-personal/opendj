@@ -8,7 +8,7 @@ Preference order (matches ``apps/launcher/src-tauri/src/state.rs``):
       needs them and Phase 5 hasn't shipped them (Phase 5 owns the core
       schema; we only ever add, never rename/drop).
    b. Print ``SHARED_STATE_READY`` + exit 0.
-2. Otherwise, build ``private-path-redacted`` from:
+2. Otherwise, build ``data/launcher-bootstrap.sqlite`` from:
    * ``apps.shared.rekordbox_db.iter_tracks(open_db())`` when Rekordbox is
      readable;
    * ``apps.shared.djay_db.iter_tracks(paths.DJAY_WORKING_DB)`` when djay is

@@ -2,7 +2,7 @@
 
 Cloud-buildable in the same shape as ``test_rb_meta_local_track.py``: a synthetic
 state.db in tmp_path holding a track with a real on-disk WAV and no
-``track_vendor_ids`` row -- the first-run state, needing no private-path-redacted.
+``track_vendor_ids`` row -- the first-run state, needing no data/master.plain.db.
 
 The audio is generated here: two seconds of a loud 60 Hz sine then two seconds of
 digital silence, so a payload whose second half is not flat did not come from this

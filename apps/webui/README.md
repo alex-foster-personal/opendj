@@ -150,7 +150,7 @@ and an older `tracks.file_path`. The structured library ledger also closes the
 case where a playlist on agentbox still names a superseded path-derived stable
 ID: its membership is reconciled to the Air's current ID rather than guessed
 from a title or filename. Local mode never applies replica state. The sync
-writes the box's `(private path)` and manifest only after the media transfer
+writes the box's `data/path-map.json` and manifest only after the media transfer
 and proves the resulting state digest.
 Streaming and absent tracks remain unavailable. The Air-to-agentbox audio sync
 does not copy stems; remote stems are a separate derived cache at:
@@ -342,7 +342,7 @@ Access in front of loopback Vite, then set:
 Loopback and Tailscale Hosts stay full-access. `MUSIC_DJ_BIND_HOST=0.0.0.0`
 adds an `X-Bind-Warning` header so the UI shows a red banner.
 
-Copy `apps/webui/share/path-map.sample.json` to `(private path)` and
+Copy `apps/webui/share/path-map.sample.json` to `data/path-map.json` and
 `apps/webui/share/cloudflared.sample.yml` next to a named tunnel. Origin
 must stay `http://127.0.0.1:<frontend>`. The template requires cloudflared to
 validate the Access JWT signature and application audience before forwarding;

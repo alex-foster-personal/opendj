@@ -43,7 +43,7 @@ flowchart TB
         statedb[("state.db - SQLite WAL - (private path), apps/shared/state")]
         jobsdb[("jobs.db - SQLite - data_dir/state/jobs.db, apps/engine_core/jobs")]
         caches[("Derived artifacts - files - (private path), stems, vocal-cache, local-waveform-cache")]
-        rbcopy[("rekordbox decrypted copy and ANLZ - files - (private path)")]
+        rbcopy[("rekordbox decrypted copy and ANLZ - files - data/master.plain.db")]
     end
 
     vendor[["DJ app libraries and audio files"]]
@@ -156,7 +156,7 @@ flowchart TB
   `scripts/build_engine_payload.py` stages a pinned LGPL `bin/ffmpeg` and exports `ODJ_FFMPEG_BIN`.
   Which analysis lanes still decode through ffmpeg was not traced.
 - **rekordbox copy in the packaged app.** How an installed app obtains the decrypted rekordbox data
-  (versus `(private path)` in a checkout) was not traced.
+  (versus `data/master.plain.db` in a checkout) was not traced.
 - **Daemon background work.** `docs/architecture.md` says there are no background workers; at this
   commit `app_wiring.py` starts armed schedulers (CloudSync, stem cache enforcer, coverage drain,
   ahead analysis, library jobs watcher) in its lifespan. They are inside the daemon container, so

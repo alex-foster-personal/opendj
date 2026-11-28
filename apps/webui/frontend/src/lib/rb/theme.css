@@ -750,7 +750,7 @@ html[data-skin='green-room'] img[src*='/artwork'] {
 }
 
 /* -------- skin: practice-ddj-flx4 (Practice deck) --------
- * The hardware practice skin (private-path-redacted, ADR-0137): the
+ * The hardware practice skin (data/skins/practice-ddj-flx4/skin.json, ADR-0137): the
  * schematic replica's own palette (panel #1a1c20, controls #2b2f36, labels #e8ebf0, one blue
  * accent #4da3ff), so the app and /practice/<device> read as one surface. Tokens only, no
  * shape overrides; it defines every token Green Room defines, so no light value leaks in.

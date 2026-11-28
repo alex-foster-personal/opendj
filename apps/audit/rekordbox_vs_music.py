@@ -6,9 +6,9 @@ Run from the project root with the venv active:
 
 Outputs:
   * Rich summary table
-  * ``private-path-redacted``  — RB rows whose FolderPath file is gone
-  * ``private-path-redacted`` — files on disk not referenced by RB
-  * ``private-path-redacted``     — every RB row with its classification
+  * ``data/rb_missing_files.csv``  — RB rows whose FolderPath file is gone
+  * ``data/fs_files_not_in_rb.csv`` — files on disk not referenced by RB
+  * ``data/rb_all_tracks.csv``     — every RB row with its classification
 """
 from __future__ import annotations
 

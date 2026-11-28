@@ -71,7 +71,7 @@ const REPO = path.resolve(FRONTEND, '../../..');
  * overridable and the failure names the override instead of a bare ENOENT.
  */
 const FIXTURE_DIR =
-	process.env.Q18_FLAC_DIR ?? path.join(REPO, 'private-path-redacted');
+	process.env.Q18_FLAC_DIR ?? path.join(REPO, 'data/datasets/jamendolyrics-vocals');
 const PORT = 8719;
 /**
  * Where this run records what it decoded, and what it verifies against.

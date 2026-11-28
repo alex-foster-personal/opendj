@@ -9,7 +9,7 @@ our decode timeline by the same MP3 lead-in shift. Audio is the track's own
 file on this machine, never copied anywhere by the viewer.
 
 WHAT IT WRITES. Only under ``--work`` (gitignored, in the primary checkout's
-``private-path-redacted``): ``peaks/<stable_id>.npy`` decoded by
+``data/datasets/library-structure``): ``peaks/<stable_id>.npy`` decoded by
 ``apps.analysis_waveform.decode``, keyed on the audio file's size and mtime,
 the decoder that will run and the decode profile's ``peaks_version``.
 All-In-One output for the bench set is read from ``allin1/<stable_id>.json``;
