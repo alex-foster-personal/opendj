@@ -89,7 +89,7 @@ PYTEST_BUDGET_SUBSTITUTION = ("MDT_PYTEST_TIMEOUT_S=2400\n", "MDT_PYTEST_TIMEOUT
 #: Its FULL-mode twin (Sat 17 Oct 2026): ci.yml gives a FULL shard a larger budget, and the
 #: canary keeps both at 1440 s so either still fits under its 30-minute cap.
 PYTEST_FULL_BUDGET_SUBSTITUTION = (
-    "MDT_PYTEST_FULL_TIMEOUT_S=3600\n",
+    "MDT_PYTEST_FULL_TIMEOUT_S=4800\n",
     "MDT_PYTEST_FULL_TIMEOUT_S=1440\n",
 )
 #: CI-DYNSHARD (#8633, Wed 4 Nov 2026): ci.yml's shard matrix is the scope job's plan, so its

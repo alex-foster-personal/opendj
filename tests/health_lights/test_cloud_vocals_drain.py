@@ -14,7 +14,6 @@ Regression lines:
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -34,10 +33,6 @@ pytestmark = pytest.mark.requirement("HEALTH-08")
 __all__ = ["CloudRig", "CountingSource", "cfg"]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_one_bundle_per_job_until_every_cloud_track_has_vocals(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -59,10 +54,6 @@ def test_one_bundle_per_job_until_every_cloud_track_has_vocals(
 
 
 @pytest.mark.parametrize(("cap", "peak"), [(1, 1), (2, 2), (4, 4)])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_transient_bundles_never_exceed_the_cap(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap: int, peak: int
 ) -> None:
@@ -82,10 +73,6 @@ def test_transient_bundles_never_exceed_the_cap(
     assert rig.drain.status().cloud_vocals["transient_held"] == min(cap, len(ids))
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_drain_and_evictor_reach_a_fixed_point_with_one_download_per_bundle(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,10 +96,6 @@ def test_drain_and_evictor_reach_a_fixed_point_with_one_download_per_bundle(
     assert list(snapshot.vocals_cloud_ready) == []
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_no_fetch_while_the_cache_has_no_room_above_the_floor(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -144,10 +127,6 @@ def test_cap_zero_switches_cloud_vocals_off(
     assert "switched off" in rig.drain.status().cloud_vocals["paused_reason"]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_track_with_vocals_is_never_fetched_for(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,10 +143,6 @@ def test_a_track_with_vocals_is_never_fetched_for(
     assert rig.source.fetched == ["b"]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_hub_outage_pauses_cloud_vocals_and_spends_no_attempt(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -190,10 +165,6 @@ def test_a_hub_outage_pauses_cloud_vocals_and_spends_no_attempt(
     assert rig.source.fetched == ["a"]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_open_on_a_deck_is_never_removed_by_the_drain(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -218,10 +189,6 @@ def test_a_bundle_open_on_a_deck_is_never_removed_by_the_drain(
     assert rig.bundles() == [second]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_r2_does_not_confirm_is_never_removed_by_the_drain(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -229,17 +196,13 @@ def test_a_bundle_r2_does_not_confirm_is_never_removed_by_the_drain(
     assert rig.drain.tick() == "ran:vocals"
     first = rig.source.fetched[0]
     # The local copy now differs from what R2 holds: it is the only copy.
-    (library.stems / first / "vocals.wav").write_bytes(b"re-rendered locally")
+    (library.stems / first / "vocals.mp3").write_bytes(b"re-rendered locally")
 
     rig.cloud._release_down_to(0, rig._inputs())
 
     assert first in rig.bundles()
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_local_vocals_and_lyrics_run_before_any_download(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -274,10 +237,6 @@ def test_transient_ledger_refuses_a_file_it_does_not_understand(tmp_path: Path) 
         ccv.TransientStore(path).load()
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_vocals_validity_is_what_stops_the_refetch(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

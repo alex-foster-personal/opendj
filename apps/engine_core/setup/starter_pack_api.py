@@ -72,7 +72,7 @@ class StarterPackInstalledOut(BaseModel):
 class StarterPackStatusOut(BaseModel):
     manifest_url: str
     manifest_url_source: str
-    state: str  # available | installed | offline | unavailable
+    state: str  # available | installed | offline | not_published | unavailable
     error: str | None
     message: str | None
     pack: StarterPackOut | None

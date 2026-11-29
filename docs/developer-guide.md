@@ -68,7 +68,7 @@ the main way to get confused.
 **April 2026 (v1.0), the library-truth layer.** A bi-directional sync, enrichment and
 authoring toolchain: ingest from Rekordbox / djay Pro / Serato / Traktor into a shared state
 DB, analyze, dedup, reconcile broken links, smart playlists, set recording, Spotify import,
-voice, a Tauri launcher. CLI-first, GSD-managed, genuinely shipped (see
+voice, a Tauri launcher. CLI-first and shipped (see
 [`CHANGELOG.md`](../CHANGELOG.md) and the RELEASE-NOTES files).
 
 **July 2026 onward, the performance rig.** `/performance`, the Web Audio engine, stem

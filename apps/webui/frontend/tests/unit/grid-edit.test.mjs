@@ -384,7 +384,7 @@ test('the dispatcher re-checks a grid edit target right before the write', () =>
 	const ipc = readFileSync(new URL('../../src/lib/rb/performance-ipc.svelte.ts', import.meta.url), 'utf8');
 	assert.match(ipc, /await runGridEditCommand\(st\.stable_id, st\.anlz, command\.edit, \(\) =>\n\t\t\t_assertGridEditTarget\(command, getDeckState\(command\.deck\)\)\n\t\t\);/);
 	const api = readFileSync(new URL('../../src/lib/rb/grid-edit-api.ts', import.meta.url), 'utf8');
-	assert.match(api, /submit\(stableId, anlz\.beatgrid\.source, intent, guard\)/);
+	assert.match(api, /submit\(stableId, anlz\.beatgrid\.source, op, guard\)/);
 });
 
 test('a failed request rejects its press, and the rest of the queue is dropped with the same error', async () => {
@@ -939,7 +939,9 @@ test('issue #10118 agent parity: the tap writes the grid through the CLI bpm ver
 	assert.match(client, /export async function putGridEditBpm[\s\S]*?api\.PUT\(_GRID_EDIT, \{[^}]*\} \}, body: \{ source, \.\.\.edit \} \}\)/);
 	assert.match(client, /edit: \{ offset_ms: number; beat_shift: number; bpm: number; anchor_t: number \}/);
 	const api = readFileSync(new URL('../../src/lib/rb/grid-edit-api.ts', import.meta.url), 'utf8');
-	assert.match(api, /export async function putTappedGridBpm[\s\S]*gridBpmWriteUnavailableReason[\s\S]*putGridEditBpm\(stableId, anlz\.beatgrid\.source/);
+	// Issue #16932: the tap reaches that PUT through the `grid_edit` command's queue.
+	assert.match(api, /bpm: putGridEditBpm,/);
+	assert.match(api, /intent\.kind === 'bpm'\s*\?\s*gridBpmWriteUnavailableReason\(stableId, anlz, usb\)/);
 	// The twin: `opendj track grid-edit <id> bpm <bpm> <anchor_t>` is the same PUT.
 	const cli = readFileSync(new URL('../../../../opendj_cli/track_cli.py', import.meta.url), 'utf8');
 	assert.match(cli, /if action == "bpm"[\s\S]*?return \("PUT", "", \{"offset_ms": 0, "beat_shift": 0, "bpm": bpm, "anchor_t": anchor_t\}\)/);

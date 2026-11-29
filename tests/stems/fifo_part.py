@@ -98,7 +98,14 @@ def _feed(fd: int, data: bytes) -> None:
 
 
 @contextlib.contextmanager
-def serving(part: Path, data: bytes, lock_path: Path, writers: list[Callable[[], None]]) -> Iterator[Served]:
+def serving(
+    part: Path,
+    data: bytes,
+    lock_path: Path,
+    writers: list[Callable[[], None]],
+    *,
+    feed_after: threading.Event | None = None,
+) -> Iterator[Served]:
     """Feed ``data`` to every reader of the FIFO at ``part`` until the block exits.
 
     At each open made while ``lock_path`` is free, the next of ``writers``
@@ -107,6 +114,7 @@ def serving(part: Path, data: bytes, lock_path: Path, writers: list[Callable[[],
     """
     served = Served()
     stop = threading.Event()
+    late_writers: list[threading.Thread] = []
 
     def run() -> None:
         while (fd := _open_writer_end(part, stop)) is not None:
@@ -114,11 +122,14 @@ def serving(part: Path, data: bytes, lock_path: Path, writers: list[Callable[[],
                 if _lock_held(lock_path):
                     served.opens_under_lock += 1
                 elif writers:
-                    writers.pop(0)()
-                    served.writers_run += 1
+                    late = _run_writer_bounded(writers.pop(0), served)
+                    if late is not None:
+                        late_writers.append(late)
             except BaseException as exc:  # noqa: BLE001 - reported by the test
                 served.errors.append(exc)
             finally:
+                if feed_after is not None and not feed_after.wait(GATE_DEADLINE_S):
+                    served.errors.append(TimeoutError(f"the feed gate was not opened in {GATE_DEADLINE_S:g} s"))
                 _feed(fd, data)
 
     thread = threading.Thread(target=run, daemon=True)
@@ -128,10 +139,65 @@ def serving(part: Path, data: bytes, lock_path: Path, writers: list[Callable[[],
     finally:
         stop.set()
         thread.join(timeout=30)
+        for late in late_writers:
+            late.join(timeout=WRITER_DEADLINE_S)
+
+
+#: How long a held feed waits for its gate before the reader is fed anyway, so a test
+#: whose ordering broke fails by name instead of waiting on itself.
+GATE_DEADLINE_S: float = 60.0
+
+#: How long a writer may take before the reader is fed anyway. A real writer now
+#: publishes (``publish_bundle`` admits the staged bytes with ffmpeg probes), which
+#: took over 10 s on a loaded CI runner (#17130 shard 1, Sun 29 Nov 2026), so the
+#: deadline only has to catch a writer that never returns.
+WRITER_DEADLINE_S: float = 60.0
+
+
+def _run_writer_bounded(writer: Callable[[], None], served: Served) -> threading.Thread | None:
+    """Run ``writer`` with a deadline; return its thread if it missed the deadline.
+
+    The lock was free when :func:`_lock_held` looked, but the reader can take it
+    before ``writer`` does (the check and the writer's blocking ``flock`` are not
+    one step). A reader that then waits under the lock for this FIFO's bytes, and a
+    writer that waits for that lock before they are fed, would wait on each other
+    forever: a CI leg died silently at its wall budget that way (#17094, Sat 28 Nov
+    2026). So the writer runs on its own thread, and past the deadline the race is
+    recorded as an error (the test fails by name) and the bytes are fed so the
+    reader can finish and release the lock.
+    """
+    done = threading.Event()
+
+    def go() -> None:
+        try:
+            writer()
+            served.writers_run += 1
+        except BaseException as exc:  # noqa: BLE001 - reported by the test
+            served.errors.append(exc)
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=go, daemon=True)
+    worker.start()
+    if done.wait(WRITER_DEADLINE_S):
+        return None
+    served.errors.append(
+        TimeoutError(
+            f"missed race: the writer did not finish in {WRITER_DEADLINE_S:g} s; most likely the reader took the "
+            "bundle lock first and waits under it for this FIFO's bytes; fed them so the reader can finish"
+        )
+    )
+    return worker
 
 
 @contextlib.contextmanager
-def after_the_lock_is_released(lock_path: Path, write: Callable[[], None]) -> Iterator[Served]:
+def after_the_lock_is_released(
+    lock_path: Path,
+    write: Callable[[], None],
+    *,
+    nth_release: int = 1,
+    by_thread: threading.Thread | None = None,
+) -> Iterator[Served]:
     """Run ``write`` once, as soon as the first holder of the lock at ``lock_path`` lets go.
 
     The release is observed, not polled for: every ``fcntl.flock`` raises
@@ -150,14 +216,21 @@ def after_the_lock_is_released(lock_path: Path, write: Callable[[], None]) -> It
     released = threading.Event()
     stop = threading.Event()
 
+    seen_releases = [0]
+
     def watch(fd: int, operation: int) -> None:
         if released.is_set() or not operation & fcntl.LOCK_UN:
             return
+        if by_thread is not None and threading.current_thread() is not by_thread:
+            return  # another thread's release (a harness probing the same lock)
         try:
-            if os.path.samestat(os.fstat(fd), os.stat(lock_path)):
-                released.set()
+            if not os.path.samestat(os.fstat(fd), os.stat(lock_path)):
+                return
         except OSError:
             return  # not a descriptor this lock names, or the lock file is not there yet
+        seen_releases[0] += 1
+        if seen_releases[0] >= nth_release:
+            released.set()
 
     def run() -> None:
         while not stop.is_set():

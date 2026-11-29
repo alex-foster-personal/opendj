@@ -21,7 +21,7 @@ import logging
 import sqlite3
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -392,8 +392,13 @@ class JobRunner:
         self._supervisor = asyncio.create_task(self._supervise())
         self._supervisor.add_done_callback(_log_supervisor_exit)
 
-    async def stop(self) -> None:
+    async def stop(self, within_s: float | None = None) -> None:
         """Cancel every in-flight job before the engine lets go of the lock.
+
+        ``within_s`` bounds the whole stop, for a quit whose watchdog reaps at
+        a fixed instant: every wait below is capped at what is left, and what
+        is still running then is logged and left for that reap. ``None`` keeps
+        each wait's own bound.
 
         Leaving workers running after shutdown would orphan process groups
         whose owner_boot_id is about to become foreign -- exactly the mess
@@ -404,16 +409,30 @@ class JobRunner:
         runner already holds skipped anything still forking, and the gather at
         the end then waited for that worker to finish by itself.
         """
+        deadline = None if within_s is None else time.monotonic() + max(0.0, within_s)
+
+        def capped(own_s: float) -> float:
+            if deadline is None:
+                return own_s
+            return min(own_s, max(0.0, deadline - time.monotonic()))
+
         supervisor, self._supervisor = self._supervisor, None
         if supervisor is not None:
             supervisor.cancel()
-            await asyncio.gather(supervisor, return_exceptions=True)
-        still_forking = await self._settle_spawn_window()
+            await _wait_bounded("job supervisor", [supervisor], deadline)
+        still_forking = await self._settle_spawn_window(capped(self.spawn_settle_s))
         # Nothing may yield between the settle and the abort: a fork that
         # registered in that gap would be neither aborted nor walked below.
-        await self._abort_forks(still_forking)
-        for job_id in list(self._running):
-            await self._cancel_for_shutdown(job_id)
+        await self._abort_forks(still_forking, wait_s=capped(_FORK_ABORT_WAIT_S))
+        if deadline is None:
+            for job_id in list(self._running):
+                await self._cancel_for_shutdown(job_id)
+        else:
+            await _wait_bounded(
+                "job cancellation(s)",
+                [self._cancel_for_shutdown(job_id) for job_id in list(self._running)],
+                deadline,
+            )
         # An aborted fork's task has already ended, or is reported by
         # _abort_forks as stuck; either way the gather leaves it out, because
         # waiting on it unbounded outlived the shell's grace.
@@ -423,15 +442,15 @@ class JobRunner:
             if job_id not in still_forking
         ]
         if waiting:
-            await asyncio.gather(*waiting, return_exceptions=True)
+            await _wait_bounded("job task(s)", waiting, deadline)
         # Last, because a run gathered just above may have started one. Joined,
         # never cancelled: cancelling the to_thread wrapper does not stop its
         # thread, so a "settled" runner could still be writing the coverage
         # ledger while the engine hands its state to a successor.
         if self._observers:
-            await asyncio.gather(*self._observers, return_exceptions=True)
+            await _wait_bounded("coverage observer(s)", list(self._observers), deadline)
 
-    async def _settle_spawn_window(self) -> set[str]:
+    async def _settle_spawn_window(self, settle_s: float | None = None) -> set[str]:
         """Wait for every claimed job to finish forking, so none is skipped.
 
         Returns the jobs still forking when the wait gave up (empty when every
@@ -451,7 +470,9 @@ class JobRunner:
         shutdown continues, because the alternative is abandoning the workers
         it CAN still cancel.
         """
-        deadline = time.monotonic() + self.spawn_settle_s
+        if settle_s is None:
+            settle_s = self.spawn_settle_s
+        deadline = time.monotonic() + settle_s
         while True:
             forking = [
                 job_id for job_id in self._tasks if job_id not in self._running
@@ -462,13 +483,15 @@ class JobRunner:
                 log.error(
                     "shutdown waited %.0fs and jobs %s are still between the "
                     "fork and their registration; cancelling their forks",
-                    self.spawn_settle_s,
+                    settle_s,
                     forking,
                 )
                 return set(forking)
             await asyncio.sleep(_SPAWN_SETTLE_POLL_S)
 
-    async def _abort_forks(self, job_ids: set[str]) -> None:
+    async def _abort_forks(
+        self, job_ids: set[str], wait_s: float = _FORK_ABORT_WAIT_S
+    ) -> None:
         """Cancel the jobs still forking after the settle window, boundedly.
 
         Abandoning them instead left the one process nothing can name: a
@@ -489,14 +512,14 @@ class JobRunner:
             return
         for task in forking.values():
             task.cancel()
-        _, stuck = await asyncio.wait(forking.values(), timeout=_FORK_ABORT_WAIT_S)
+        _, stuck = await asyncio.wait(forking.values(), timeout=wait_s)
         for job_id, task in forking.items():
             if task in stuck:
                 log.error(
                     "job %s did not unwind within %.0fs of shutdown cancelling "
                     "its fork; its row is left for boot recovery",
                     job_id,
-                    _FORK_ABORT_WAIT_S,
+                    wait_s,
                 )
                 continue
             try:
@@ -1126,3 +1149,39 @@ __all__ = [
     "unregister_worker",
     "worker_argv",
 ]
+
+
+async def _wait_bounded(
+    what: str,
+    aws: Sequence[Awaitable[object]],
+    deadline: float | None,
+) -> None:
+    """Await ``aws`` like ``gather(return_exceptions=True)``, no later than ``deadline``.
+
+    Without a deadline it is exactly that gather. With one, what is still
+    running at the deadline is NOT cancelled (cancelling a to_thread wrapper
+    does not stop its thread, and a half-cancelled reap is worse than none):
+    it is logged by name and left for the quit watchdog's reap.
+    """
+    futures = [asyncio.ensure_future(aw) for aw in aws]
+    if not futures:
+        return
+    if deadline is None:
+        await asyncio.gather(*futures, return_exceptions=True)
+        return
+    done, pending = await asyncio.wait(
+        futures, timeout=max(0.0, deadline - time.monotonic())
+    )
+    for future in done:
+        # Retrieved, as gather(return_exceptions=True) would, so asyncio does
+        # not report it as never retrieved; the awaited code logs its own.
+        if not future.cancelled():
+            future.exception()
+    if pending:
+        log.warning(
+            "shutdown: %d of %d %s still running at the quit deadline; "
+            "left for the quit watchdog's reap",
+            len(pending),
+            len(futures),
+            what,
+        )

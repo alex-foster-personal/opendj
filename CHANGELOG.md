@@ -12,6 +12,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - A lock held past `LOCK_TIMEOUT_S`, or a non-contention `flock`/`msvcrt.locking` error, refuses the warm-up rather than compiling unlocked. POSIX non-contention flock errors previously waited out the timeout as if they were contention (PR #6800 / issue #7227).
 - `apps.analysis.run` and the analysis queue runner stop when the warm-up is refused, so workers cannot lazy-compile a cold cache.
 
+## [app-v1.0.0-alpha.2] - 2026-11-29
+
+The second public alpha of the Open DJ desktop app, tagged `app-v1.0.0-alpha.2`. Download it from
+the [release page](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.2).
+
+### Changed
+
+- The desktop shell is Electron instead of Tauri. The decks, mixer, library, local HTTP API and
+  `opendj` command-line tool work as before.
+- Apple silicon only, macOS 14 (Sonoma) or newer. Signed with an Apple Developer ID and notarized.
+
+### Added
+
+- First-run setup offers to import a folder of audio files or a rekordbox collection, works out
+  BPM, key and beatgrid for the imported tracks, then offers to separate stems in the background.
+- Stem separation for MP3s under 256 kbps. Each stem is encoded at the source's own bitrate, never
+  higher.
+
+### Known issues
+
+- The free starter pack in setup cannot be downloaded yet; choose a folder of your own music.
+- After an import, analysis and a few track loads, Open DJ uses about 2 GB of memory, mostly in
+  background analysis workers.
+- Lyrics transcription is not available in this build.
+
 ## [app-v1.0.0-alpha.1] - 2026-10-06
 
 The first public release of the Open DJ desktop app, named **Open DJ 1.0 alpha** and tagged

@@ -25,6 +25,9 @@ Regression lines:
     out over then broken
   - if the next job's all-refs fetch and checkout cannot run on the left repository then broken
   - if the step loses the hygiene step before it or the clean step right after it then broken
+  - if a sparse, blob-filtered workspace is widened before the step's credentials are set
+    then broken (the lazy promisor fetch asks for a username, exit 128, nightly run
+    46214163905)
 """
 
 from __future__ import annotations
@@ -172,7 +175,7 @@ def test_the_fast_lane_uses_the_narrow_step_not_an_all_refs_checkout() -> None:
     steps = _job_steps()
     assert not [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
     step = _step()
-    assert step["timeout-minutes"] == 2, "the shard's pre-pytest bounds must fit under the 95 min job cap"
+    assert step["timeout-minutes"] == 2, "the shard's pre-pytest bounds must fit under the 115 min job cap"
     body = step["run"]
     for banned in (
         "--depth",
@@ -220,6 +223,30 @@ def test_a_sparse_workspace_left_by_an_earlier_job_gets_its_full_tree(world: Wor
     assert result.returncode == 0, result.stdout + result.stderr
     assert (world.ws / "main2.txt").is_file() and (world.ws / "pr.txt").is_file()
     assert _git(world.ws, "config", "--bool", "core.sparseCheckout") == "false"
+
+
+def test_the_sparse_tree_is_widened_only_after_the_credentials_are_set() -> None:
+    """[if] an earlier job left a sparse, blob-filtered clone [then] widening it lazily
+    fetches blobs, so the step's credentials and GIT_TERMINAL_PROMPT=0 come first,
+    [else stop]"""
+    body = _step()["run"]
+    widen = body.index("git sparse-checkout disable")
+    assert body.index('export GIT_CONFIG_VALUE_0=') < widen
+    assert body.index("export GIT_TERMINAL_PROMPT=0") < widen
+
+
+@needs_bash_and_git
+def test_a_sparse_blob_filtered_workspace_gets_its_full_tree(world: World) -> None:
+    _git(world.server, "config", "uploadpack.allowFilter", "true")
+    shutil.rmtree(world.ws)
+    subprocess.run(
+        [str(GIT), "clone", "-q", "--filter=blob:none", "--sparse", world.url, str(world.ws)], check=True
+    )
+    _git(world.ws, "sparse-checkout", "set", "--no-cone", "/base.txt")
+    assert _git(world.ws, "config", "remote.origin.promisor") == "true", "CONTROL: a partial clone"
+    result = world.run(PR_REF, world.merge_sha)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (world.ws / "main2.txt").is_file() and (world.ws / "pr.txt").is_file()
 
 
 @needs_bash_and_git

@@ -52,7 +52,7 @@ const TRACKS = {
 	['6'.repeat(40)]: null
 };
 const [SID_8A, SID_3A, SID_11B, SID_5A, SID_MIK_4A, SID_GUESS_4A] = Object.keys(TRACKS);
-/** DECK-KEY-01: "Viva - The cut" shapes: the key lane declined (no tonal centre), so the
+/** DECK-KEY-01: "Warm-up crate" shapes: the key lane declined (no tonal centre), so the
  * library row shows Mixed In Key's tag or the dimmed guess, and /anlz key segments are failed. */
 const TRACK_KEY_EXTRA = {
 	[SID_MIK_4A]: { key_source: 'mik_tag' },

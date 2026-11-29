@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,10 +15,11 @@ except ImportError:  # the requires_audio_stack marker below reports it UNAVAILA
     sf = None
 
 from apps.stems.artifacts import STEM_PARTS, load_stem_bundle
-from apps.stems.bundle_lock import bundle_lock, bundle_lock_path, replace_bundle_dir
+from apps.stems.bundle_lock import bundle_lock_path
 from apps.vocals import cache as vcache
 from apps.vocals import from_stems as vfrom_stems
 from tests.stems import fifo_part
+from tests.stems.swap_in import swap_in
 
 pytestmark = [
     pytest.mark.requirement("CAT-05"),
@@ -30,34 +30,33 @@ pytestmark = [
 def _write_v1_bundle(
     root: Path, stable_id: str, *, sr: int = 44100, seconds: int = 4, sung: tuple[int, int] = (1, 3)
 ) -> Path:
-    """Aligned WAV bundle: vocals loud over ``sung`` seconds, accompaniment quiet."""
-    bundle = root / stable_id
-    bundle.mkdir(parents=True)
+    """Aligned schema v3 MP3 bundle: vocals loud over ``sung`` seconds, accompaniment quiet.
+
+    Publication admits only policy MP3 parts beside a real source of the same
+    length (tests/stems/v3_bundle.py, #17091); the name is kept for its callers.
+    """
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
     n = sr * seconds
     t = np.arange(n, dtype=np.float32) / sr
     vocals = np.zeros(n, dtype=np.float32)
     start, end = sung[0] * sr, sung[1] * sr
     vocals[start:end] = 0.4 * np.sin(2 * np.pi * 440 * t[start:end])
     quiet = 0.02 * np.sin(2 * np.pi * 110 * t)
-    for part, mono in (
-        ("vocals", vocals),
-        ("drums", quiet),
-        ("bass", quiet),
-        ("other", quiet),
-    ):
-        sf.write(str(bundle / f"{part}.wav"), mono, sr, subtype="PCM_16")
-    manifest = {
-        "schema_version": 1,
-        "stable_id": stable_id,
-        "model": {"name": "htdemucs", "version": "4.0.1"},
-        "source": {
-            "path": "/tmp/source.wav",
-            "sha256": "a" * 64,
-        },
-        "files": {p: f"{p}.wav" for p in STEM_PARTS},
+    stereo = {
+        part: np.stack([mono, mono], axis=1)
+        for part, mono in (("vocals", vocals), ("drums", quiet), ("bass", quiet), ("other", quiet))
     }
-    (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    return bundle
+    source = write_source(root.parent / f"{root.name}-sources" / f"{stable_id}.mp3", seconds=seconds)
+    return write_v3_bundle(
+        root / stable_id,
+        stable_id,
+        source,
+        parts=STEM_PARTS,
+        layout="demucs4",
+        model={"name": "htdemucs", "version": "4.0.1"},
+        audio=stereo,
+    )
 
 
 def test_derive_worker_result_finds_mid_track_vocals(tmp_path: Path) -> None:
@@ -96,8 +95,7 @@ def _swap_writer(bundle: Path, fresh: Path) -> Callable[[], None]:
     """A real writer: swap ``fresh`` in under the bundle lock, as every publisher does."""
 
     def write() -> None:
-        with bundle_lock(bundle):
-            replace_bundle_dir(fresh, bundle)
+        swap_in(fresh, bundle)
 
     return write
 
@@ -202,7 +200,7 @@ def test_parts_that_cannot_be_pinned_are_decoded_under_the_bundle_lock(tmp_path:
         fresh = _write_v1_bundle(tmp_path / f"fresh-{pinnable}", sid, seconds=4, sung=(1, 3))
         if not pinnable:
             (data_dir / "state" / ".stem-publish").write_bytes(b"not a directory")
-        part = stems / sid / "other.wav"
+        part = stems / sid / "other.mp3"
         held = fifo_part.make_fifo(part)
         identity = vfrom_stems.bundle_stem_identity(bundle)
         with fifo_part.serving(

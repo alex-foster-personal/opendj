@@ -24,7 +24,8 @@ import {
 	createGridEditQueue,
 	type EventRefresher,
 	type GridEditPorts,
-	type GridEditQueue
+	type GridEditQueue,
+	type GridEditQueueIntent
 } from './grid-edit-queue';
 import { nudgeGridEdit, putGridEditBpm, resetGridEditPart, undoGridEdit } from './beatgrid-fallback-api';
 import { isUsbTrackId } from './track-source';
@@ -38,6 +39,7 @@ export function gridEditPorts(): GridEditPorts {
 		nudge: nudgeGridEdit,
 		reset: resetGridEditPart,
 		undo: undoGridEdit,
+		bpm: putGridEditBpm,
 		refresh: refreshTrackGrid
 	};
 }
@@ -58,44 +60,31 @@ export function gridEditEventRefresher(reportError: (message: string) => void): 
 }
 
 /** Applies one press to the grid of the track a deck holds; rejects with why
- * the deck cannot be edited, or with the engine's refusal. */
+ * the deck cannot be edited, or with the engine's refusal. A `bpm` press
+ * (issue #10118's tapped tempo, routed here by #16932) is the same PUT as
+ * `opendj track grid-edit <id> bpm <bpm> <anchor_t>`: it keeps the grid line
+ * nearest `anchor_t` (served seconds) in place and the edit's offset and
+ * shift as the deck holds them, so only the tempo changes. */
 export async function runGridEdit(
 	stableId: string | null,
 	anlz: AnlzData | null,
 	intent: GridEditIntent,
 	guard?: () => void
 ): Promise<void> {
-	const unavailable = gridEditUnavailableReason(
-		stableId, anlz, stableId !== null && isUsbTrackId(stableId)
-	);
+	const usb = stableId !== null && isUsbTrackId(stableId);
+	const unavailable =
+		intent.kind === 'bpm'
+			? gridBpmWriteUnavailableReason(stableId, anlz, usb)
+			: gridEditUnavailableReason(stableId, anlz, usb);
 	if (unavailable !== null || stableId === null || anlz === null) {
 		throw new Error(`grid edit: ${unavailable ?? 'deck not ready'}`);
 	}
-	await gridEditQueue().submit(stableId, anlz.beatgrid.source, intent, guard);
-}
-
-/** Issue #10118: store a tapped BPM as the track's grid BPM, keeping the grid
- * line nearest `anchorT` (served seconds, the playhead) in place. The same PUT
- * as `opendj track grid-edit <id> bpm <bpm> <anchor_t>`; it keeps the edit in
- * force's offset and shift so only the tempo changes. Rejects with why the
- * grid cannot take it, or with the engine's refusal. */
-export async function putTappedGridBpm(
-	stableId: string | null,
-	anlz: AnlzData | null,
-	bpm: number,
-	anchorT: number
-): Promise<void> {
-	const unavailable = gridBpmWriteUnavailableReason(
-		stableId, anlz, stableId !== null && isUsbTrackId(stableId)
-	);
-	if (unavailable !== null || stableId === null || anlz === null) {
-		throw new Error(`grid edit: ${unavailable ?? 'deck not ready'}`);
+	let op: GridEditQueueIntent;
+	if (intent.kind === 'bpm') {
+		const edit = currentGridEdit(anlz);
+		op = { ...intent, offset_ms: edit?.offset_ms ?? 0, beat_shift: edit?.beat_shift ?? 0 };
+	} else {
+		op = intent;
 	}
-	const edit = currentGridEdit(anlz);
-	await putGridEditBpm(stableId, anlz.beatgrid.source, {
-		offset_ms: edit?.offset_ms ?? 0,
-		beat_shift: edit?.beat_shift ?? 0,
-		bpm,
-		anchor_t: anchorT
-	});
+	await gridEditQueue().submit(stableId, anlz.beatgrid.source, op, guard);
 }

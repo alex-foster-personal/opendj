@@ -149,7 +149,7 @@ def test_a_changed_bundle_is_revalidated(library: Library) -> None:
     bundle = fx.write_stem_bundle(library.stems, "a")
     assert _coverage(library)["done"]["stems"] == 1
 
-    (bundle / "vocals.wav").unlink()          # a part vanishes, manifest untouched
+    (bundle / "vocals.mp3").unlink()          # a part vanishes, manifest untouched
     lost_part = _coverage(library)
     assert lost_part["done"]["stems"] == 0
     assert lost_part["corrupt"]["stems"] == 1

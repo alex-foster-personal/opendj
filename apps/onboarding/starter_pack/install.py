@@ -86,7 +86,19 @@ def _open(url: str, *, start: int = 0) -> Any:
 
 
 def fetch_manifest(manifest_url: str) -> tuple[PackManifest, bytes]:
-    with _open(manifest_url) as response:
+    """A 404 on the manifest means no pack is published yet (``not_published``), not offline."""
+    try:
+        response = urllib.request.urlopen(
+            urllib.request.Request(manifest_url, headers={"User-Agent": "OpenDJ-starter-pack/1"}),
+            timeout=HTTP_TIMEOUT_S,
+        )
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise StarterPackError("not_published", f"no starter pack is published at {manifest_url}") from exc
+        raise StarterPackError("download_failed", f"{manifest_url} answered HTTP {exc.code}") from exc
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise StarterPackError("offline", f"could not reach {manifest_url}: {exc}") from exc
+    with response:
         data = response.read()
     return load_manifest_bytes(data), data
 

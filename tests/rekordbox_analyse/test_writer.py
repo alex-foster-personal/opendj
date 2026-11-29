@@ -48,7 +48,7 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     odj = [
         OdjTrack("s-new", str(music / "new.mp3")),
-        OdjTrack("s-viva", str(music / "viva.mp3"), ("Viva - The cut",)),
+        OdjTrack("s-viva", str(music / "viva.mp3"), ("Warm-up crate",)),
     ]
     return lib, odj, tmp_path / "backups"
 

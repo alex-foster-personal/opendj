@@ -170,12 +170,12 @@ export function snapTappedBpm(bpm: number): number {
 	return (Math.abs(hundredths - nearestHalf) <= 3 ? nearestHalf : hundredths) / 100;
 }
 
-/** What "Write to grid" needs from the page: the grid PUT (rejects with the
- * route's reason), the deck tempo reset to 0 percent, and the grid re-read. */
+/** What "Write to grid" needs from the page: the grid write (rejects with
+ * the refusal; the `grid_edit` command it runs re-reads the grid itself) and
+ * the deck tempo reset to 0 percent. */
 export type TapToGridPorts = {
 	putGridBpm: (bpm: number) => Promise<unknown>;
 	resetTempo: () => Promise<{ ok: boolean }>;
-	refresh: () => Promise<unknown>;
 };
 
 export type TapToGridResult =
@@ -198,7 +198,6 @@ export async function writeTappedBpmToGrid(
 		return { kind: 'grid_refused', reason: _refusalReason(error) };
 	}
 	const reset = await ports.resetTempo();
-	await ports.refresh();
 	return reset.ok ? { kind: 'written', bpm } : { kind: 'tempo_reset_refused', bpm };
 }
 

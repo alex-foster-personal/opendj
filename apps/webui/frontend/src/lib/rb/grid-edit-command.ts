@@ -19,7 +19,11 @@ export type GridEditPart = 'adjust' | 'shift';
 export type GridEditIntent =
 	| { kind: 'nudge'; offset_ms: number; beats: number }
 	| { kind: 'reset'; part: GridEditPart }
-	| { kind: 'undo' };
+	| { kind: 'undo' }
+	// Issue #16932: the tempo modal's tapped BPM (issue #10118), the same PUT as
+	// `opendj track grid-edit <id> bpm <bpm> <anchor_t>`, so the preset lock and
+	// the deck's persistence scope apply to it like any other grid press.
+	| { kind: 'bpm'; bpm: number; anchor_t: number };
 
 /** Same micro-ms rounding as the server, so a held run of 2 ms steps stays exact. */
 export function roundMs(ms: number): number {
@@ -100,7 +104,21 @@ export function parseGridEditIntent(value: unknown): GridEditIntent {
 		if (keys !== 'kind') throw new TypeError(`grid_edit undo takes only kind; got ${keys}`);
 		return { kind: 'undo' };
 	}
-	throw new TypeError(`grid_edit edit kind must be "nudge", "reset" or "undo"; got ${String(record.kind)}`);
+	if (record.kind === 'bpm') {
+		if (keys !== 'anchor_t,bpm,kind')
+			throw new TypeError(`grid_edit bpm takes kind, bpm, anchor_t; got ${keys}`);
+		const { bpm, anchor_t } = record;
+		if (typeof bpm !== 'number' || !Number.isFinite(bpm) || bpm <= 0) {
+			throw new RangeError(`grid_edit bpm must be a finite number > 0; got ${String(bpm)}`);
+		}
+		if (typeof anchor_t !== 'number' || !Number.isFinite(anchor_t) || anchor_t < 0) {
+			throw new RangeError(`grid_edit anchor_t must be a finite number >= 0; got ${String(anchor_t)}`);
+		}
+		return { kind: 'bpm', bpm, anchor_t };
+	}
+	throw new TypeError(
+		`grid_edit edit kind must be "nudge", "reset", "undo" or "bpm"; got ${String(record.kind)}`
+	);
 }
 
 /** The command body: applies one press to the grid of the track a deck holds. */

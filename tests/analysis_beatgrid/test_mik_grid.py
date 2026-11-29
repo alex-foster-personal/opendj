@@ -1,6 +1,6 @@
 """GRID-MIK-01: Mixed In Key's BeatGrid as cross-check and fallback for the served grid.
 
-Numbers mirror the Wed 4 Nov 2026 "Viva - The cut" measurements: Aria (ASCO)
+Numbers mirror the Wed 4 Nov 2026 "Warm-up crate" measurements: Aria (ASCO)
 own 132 BPM, 11 ms early of MIK; Capriccio D'inverno own 137.69 BPM at
 confidence 0.0 against MIK 139.41; Bach to the Future, own confident and MIK
 160 ms off it.

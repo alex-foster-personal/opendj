@@ -1142,9 +1142,10 @@ test('a CUE pick refused by validation after the CUE vanished keeps the cleared 
 				null,
 				'precondition: vanished CUE cleared the menu'
 			);
+			// Issue #16977: the stale pick is a CUE panel refusal, not a bare RangeError.
 			await assert.rejects(
 				hp.selectHeadphoneOutput(PHONES, source),
-				/not an enumerated headphone output/
+				/CUE device usb-phones is no longer available/
 			);
 			assert.equal(
 				state.selected_output_device_id,

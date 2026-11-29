@@ -110,7 +110,7 @@ def _corrupt_bundle(root: Path, stable_id: str) -> Path:
     not, and neither worker may skip it.
     """
     bundle = fx.write_stem_bundle(root, stable_id)
-    (bundle / "instrumental.wav").unlink()
+    (bundle / "instrumental.mp3").unlink()
     return bundle
 
 
@@ -350,7 +350,7 @@ def test_local_worker_does_not_treat_a_corrupt_manifest_as_fresh(tmp_path: Path)
     root = tmp_path / "stems"
     bundle = _corrupt_bundle(root, "cut1")
     assert (bundle / "manifest.json").is_file()
-    assert not (bundle / "instrumental.wav").exists()
+    assert not (bundle / "instrumental.mp3").exists()
     assert has_bundle("cut1", root) is True
     with pytest.raises(StemArtifactError):
         load_stem_bundle("cut1", roots=(root,))

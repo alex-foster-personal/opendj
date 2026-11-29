@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -30,7 +29,6 @@ from apps.cloud.config import CloudConfig
 from apps.cloud.stem_source import DirectR2Source
 from apps.lyrics import register_stems
 from tests.cloudsync.conftest import InMemoryAssetS3
-from tests.cloudsync.test_stem_hydration import _manifest_bytes, _wav_bytes
 from tests.lyrics.roformer_fixture_roots import production_roformer_state_root
 
 pytestmark = [pytest.mark.requirement("STEM-58")]
@@ -63,27 +61,41 @@ def _probe_reads_during(
     return saw_bundle, readers
 
 
-def _seed(fake_s3: InMemoryAssetS3, cfg: CloudConfig, stable_id: str, *, valid: bool) -> dict[str, str]:
-    manifest = _manifest_bytes(stable_id)
+DEMUCS_PARTS = ("vocals", "drums", "bass", "other")
+
+
+def _v3_bundle(bundle_dir: Path, sources: Path, stable_id: str, *, valid: bool) -> Path:
+    """A publishable schema v3 demucs bundle; ``valid=False`` breaks only its schema (#17091)."""
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
+    source = write_source(sources / f"{stable_id}.mp3")
+    bundle = write_v3_bundle(
+        bundle_dir,
+        stable_id,
+        source,
+        parts=DEMUCS_PARTS,
+        layout="demucs4",
+        model={"name": "htdemucs", "version": "4.0.1"},
+    )
     if not valid:
-        manifest = (json.dumps({**json.loads(manifest), "schema_version": 99}) + "\n").encode()
-    files = {
-        "manifest.json": manifest,
-        **{f"{part}.wav": _wav_bytes() for part in ("vocals", "drums", "bass", "other")},
-    }
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        manifest["schema_version"] = 99
+        (bundle / "manifest.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+    return bundle
+
+
+def _seed(fake_s3: InMemoryAssetS3, cfg: CloudConfig, tmp_path: Path, stable_id: str, *, valid: bool) -> dict[str, str]:
+    bundle = _v3_bundle(tmp_path / "upload" / stable_id, tmp_path / "music", stable_id, valid=valid)
     entry: dict[str, str] = {}
-    for filename, body in files.items():
+    for path in sorted(bundle.iterdir()):
+        body = path.read_bytes()
         digest = hashlib.sha256(body).hexdigest()
         fake_s3.put_object_if_none_match(cfg.audio_bucket, asset_object_key(digest), body)
-        entry[filename] = digest
+        entry[path.name] = digest
     return entry
 
 
 @pytest.mark.parametrize("valid", [False, True], ids=["refused", "control-verified"])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_hydrated_bundle_is_never_read_before_its_verify_settles(
     tmp_path: Path, fake_s3: InMemoryAssetS3, cfg: CloudConfig, monkeypatch: pytest.MonkeyPatch, valid: bool
 ) -> None:
@@ -103,7 +115,7 @@ def test_a_hydrated_bundle_is_never_read_before_its_verify_settles(
         sid,
         data_dir=data_dir,
         source=DirectR2Source(cfg=cfg, s3=fake_s3),
-        index={sid: _seed(fake_s3, cfg, sid, valid=valid)},
+        index={sid: _seed(fake_s3, cfg, tmp_path, sid, valid=valid)},
         stems_dir=stems_dir,
     )
     for reader in readers:
@@ -134,14 +146,7 @@ def test_a_roformer_bundle_is_never_read_before_its_read_back_settles(
     root.mkdir(parents=True)
     sid = "roformer-track"
     out_dir = root / sid
-    staged = root / f"{sid}.tmp-a"
-    staged.mkdir()
-    manifest = json.loads(_manifest_bytes(sid))
-    if not valid:
-        manifest["schema_version"] = 99
-    (staged / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    for part in ("vocals", "drums", "bass", "other"):
-        (staged / f"{part}.wav").write_bytes(_wav_bytes())
+    staged = _v3_bundle(root / f"{sid}.tmp-a", tmp_path / "music", sid, valid=valid)
     saw_bundle, readers = _probe_reads_during(register_stems, monkeypatch, data_dir, out_dir)
 
     if valid:
@@ -187,7 +192,7 @@ def test_a_refused_copy_that_cannot_be_handed_back_leaves_no_verify_container(
         sid,
         data_dir=data_dir,
         source=DirectR2Source(cfg=cfg, s3=fake_s3),
-        index={sid: _seed(fake_s3, cfg, sid, valid=False)},
+        index={sid: _seed(fake_s3, cfg, tmp_path, sid, valid=False)},
         stems_dir=stems_dir,
     )
 
@@ -198,10 +203,6 @@ def test_a_refused_copy_that_cannot_be_handed_back_leaves_no_verify_container(
 
 
 @pytest.mark.parametrize("orphaned", [True, False], ids=["orphaned-backup", "control-no-backup"])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_hydration_keeps_the_bundle_an_interrupted_swap_left_aside(
     tmp_path: Path, fake_s3: InMemoryAssetS3, cfg: CloudConfig, orphaned: bool
 ) -> None:
@@ -220,7 +221,7 @@ def test_a_hydration_keeps_the_bundle_an_interrupted_swap_left_aside(
     data_dir = tmp_path / "data"
     stems_dir = data_dir / "state" / "stems"
     sid = "interrupted-track"
-    index = {sid: _seed(fake_s3, cfg, sid, valid=True)}
+    index = {sid: _seed(fake_s3, cfg, tmp_path, sid, valid=True)}
     source = DirectR2Source(cfg=cfg, s3=fake_s3)
 
     def hydrate() -> stem_hydration.HydrationOutcome:

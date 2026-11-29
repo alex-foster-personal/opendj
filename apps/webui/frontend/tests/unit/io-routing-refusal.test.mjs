@@ -41,7 +41,11 @@ test('selection validation and capability refusal happen before route side effec
 	);
 	const cueMembership = source.indexOf("_assertListedDevice('cue', deviceId", cue);
 	assert.ok(cueValidation >= cue, 'CUE shape validation is in the CUE selection path');
-	assert.ok(cueMembership > cueValidation, 'CUE membership is checked after shape validation');
+	// Issue #16977: membership first, or the RangeError for a stale device skips the refusal.
+	assert.ok(
+		cueMembership > cue && cueMembership < cueValidation,
+		'CUE membership is refused before the shape validation that would throw RangeError'
+	);
 
 	const guardStart = source.indexOf('function _requireOutputSelectionApi');
 	const guardEnd = source.indexOf('\nfunction ', guardStart + 1);
@@ -72,19 +76,28 @@ test('successful corrections are role-scoped and revision-owned', () => {
 	assert.match(source, /let _routingRefusalRevision = 0/);
 	assert.match(
 		source,
-		/expectedRevision === undefined \|\| expectedRevision === _routingRefusalRevision/
+		/if \(expectedRevision !== undefined && entry\.revision > expectedRevision\) continue;/
 	);
 	assert.match(source, /_clearRoutingRefusal\('cue', refusalRevision\)/);
 	assert.match(source, /_clearRoutingRefusal\('master', refusalRevision\)/);
 	assert.match(source, /if \(previousMode !== mode && mode !== 'two_outputs'\)/);
 	assert.match(source, /pushToast\(refusal\.message, 'warn'/);
+	// Review on PR #17007: what clears a refusal is the kind recorded where it
+	// was raised, never a match on its message text.
+	const clearResolved = source.slice(
+		source.indexOf('function _clearResolvedRoutingRefusals'),
+		source.indexOf('function _refuseRouting(')
+	);
+	assert.match(clearResolved, /kind === 'stale' \? listed : kind === 'collision'/);
+	assert.doesNotMatch(clearResolved, /_staleDeviceMessage|refusal\.message/);
+	assert.match(source, /_staleDeviceMessage\(bus, deviceId\), 'invalid', 'stale'\)/);
 });
 
 test('refresh and restore use the shared refusal warning instead of duplicate notices', () => {
 	const source = readFileSync(HEADPHONES, 'utf8');
 	const refresh = source.slice(source.indexOf('export async function refreshHeadphoneOutputs'));
 	assert.doesNotMatch(refresh, /access\.notices\.push\(assignment\.(cue|booth)Refusal\)/);
-	assert.match(refresh, /code: 'invalid'\s*\},\s*true\s*\);/);
+	assert.match(refresh, /code: 'invalid'\s*\},\s*true,\s*'collision'\s*\);/);
 	assert.match(
 		source,
 		/if \(error instanceof IoRoutingRefusalError\) \{\n\s*pushToast\(error\.refusal\.message, 'warn'/

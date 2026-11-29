@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -11,19 +10,36 @@ from fastapi import FastAPI
 from starlette.requests import Request
 
 from apps.stems.artifacts import StemArtifactError, load_stem_bundle
-from apps.stems.bundle_lock import bundle_lock, replace_bundle_dir
 from apps.stems.stem_waveform import StemPartChangedError, build_stem_waveform_payload, pin_waveform_inputs
 from apps.webui.server.routes import stems as stems_routes
-from tests.webui.test_stems_hydration import _client, _manifest_bytes, _wav_bytes
+from tests.stems.swap_in import swap_in
+from tests.webui.test_stems_hydration import _client
 
 SID = "pinned-track"
 
 
-def _write_bundle(directory: Path, *, frames: int = 8) -> None:
-    directory.mkdir(parents=True)
-    (directory / "manifest.json").write_bytes(_manifest_bytes(SID))
-    for part in ("vocals", "drums", "bass", "other"):
-        (directory / f"{part}.wav").write_bytes(_wav_bytes(frames=frames))
+def _write_bundle(directory: Path, *, seed: int = 1, admitted: bool = True) -> None:
+    """A publishable schema v3 demucs bundle; ``seed`` makes a generation decode differently (#17091).
+
+    Bundles a test swaps in are staged unadmitted (publication admits them);
+    the live one is written as a pushed bundle carries it.
+    """
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
+    root = next((p.parent for p in directory.parents if p.name == "data"), directory.parent.parent)
+    source = root / "music" / "source.mp3"
+    if not source.is_file():
+        write_source(source)
+    write_v3_bundle(
+        directory,
+        SID,
+        source,
+        parts=("vocals", "drums", "bass", "other"),
+        layout="demucs4",
+        model={"name": "htdemucs", "version": "4.0.1"},
+        seed=seed,
+        admitted=admitted,
+    )
 
 
 def _layout(tmp_path: Path) -> tuple[Path, Path]:
@@ -65,10 +81,6 @@ def test_one_unlinkable_input_pins_none_of_them(tmp_path: Path) -> None:
     assert _pin_dirs(data_dir) == []
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_an_unpinned_input_swapped_after_resolve_is_refused(tmp_path: Path) -> None:
     """[if] no input is pinned and a swap lands after the barrier [then] the build refuses, [else stop].
 
@@ -86,9 +98,8 @@ def test_an_unpinned_input_swapped_after_resolve_is_refused(tmp_path: Path) -> N
     assert payload["envelope"], "control: an untouched bundle builds"
 
     staging = data_dir / "state" / ".stem-publish" / f"{SID}-next"
-    _write_bundle(staging, frames=16)
-    with bundle_lock(stems_dir / SID):
-        replace_bundle_dir(staging, stems_dir / SID)
+    _write_bundle(staging, seed=2, admitted=False)
+    swap_in(staging, stems_dir / SID)
     with pytest.raises(StemPartChangedError):
         build_stem_waveform_payload(bundle, "instrumental", pinned={}, seen=seen)
 
@@ -133,17 +144,12 @@ def test_an_artifact_error_with_no_swap_is_tried_once(tmp_path: Path) -> None:
     assert missing.json()["detail"]["code"] == "STEM_PART_NOT_FOUND"
 
 
-def _tone_bundle(directory: Path, amplitude: int) -> None:
-    _write_bundle(directory, frames=4096)
-    for part in ("bass", "other"):
-        (directory / f"{part}.wav").write_bytes(_tone_wav(4096, amplitude))
+def _tone_bundle(directory: Path, amplitude: int, *, admitted: bool = True) -> None:
+    """A bundle whose envelope ``amplitude`` decides (each amplitude is its own seed)."""
+    _write_bundle(directory, seed=amplitude, admitted=admitted)
 
 
 @pytest.mark.parametrize("pinnable", [False, True])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_an_unpinned_envelope_is_built_before_the_read_barrier_lets_a_swap_in(tmp_path: Path, pinnable: bool) -> None:
     """[if] the parts cannot be pinned [then] the envelope is built under the read barrier, [else stop].
 
@@ -174,7 +180,7 @@ def test_an_unpinned_envelope_is_built_before_the_read_barrier_lets_a_swap_in(tm
     else:
         publish_dir.write_bytes(b"")
         staging = tmp_path / "staging" / SID
-    _tone_bundle(staging, 3000)
+    _tone_bundle(staging, 3000, admitted=False)
     newer = tmp_path / "copy" / SID
     _shutil.copytree(staging, newer)
     swapped_envelope = build_stem_waveform_payload(load_stem_bundle(SID, stems_dir=newer.parent), "instrumental")
@@ -191,38 +197,18 @@ def test_an_unpinned_envelope_is_built_before_the_read_barrier_lets_a_swap_in(tm
             resolved = stems_routes._resolve_waveform_inputs(SID, "instrumental", request)
             pins.append(resolved[2])
             if len(pins) == 1:
-                with bundle_lock(stems_dir / SID):
-                    replace_bundle_dir(staging, stems_dir / SID)
+                swap_in(staging, stems_dir / SID)
             return stems_routes._build_resolved_waveform(resolved, "instrumental", request)
 
         payload = stems_routes._retry_swaps(attempt)
     assert len(pins) == 1, "one attempt: nothing the decode read was swapped under it"
     assert bool(pins[0]) is pinnable, "control: the real pin step pinned as the volume allows"
     assert payload["envelope"] == original["envelope"]
-    assert load_stem_bundle(SID, stems_dir=stems_dir).files["bass"].read_bytes() == (newer / "bass.wav").read_bytes(), (
+    assert load_stem_bundle(SID, stems_dir=stems_dir).files["bass"].read_bytes() == (newer / "bass.mp3").read_bytes(), (
         "the writer's swap landed"
     )
 
 
-def _tone_wav(frames: int, amplitude: int) -> bytes:
-    """A 16-bit stereo WAV the size of ``_wav_bytes(frames=frames)``, whatever ``amplitude`` is."""
-    import io
-    import struct
-    import wave
-
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as out:
-        out.setnchannels(2)
-        out.setsampwidth(2)
-        out.setframerate(44_100)
-        out.writeframes(b"".join(struct.pack("<hh", amplitude * (i % 7 - 3), 0) for i in range(frames)))
-    return buf.getvalue()
-
-
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_lookalike_swapped_in_with_the_same_size_and_mtime_is_decoded_not_served_from_cache(tmp_path: Path) -> None:
     """[if] a swap leaves a part's size and mtime as they were [then] the cache misses and the new audio is decoded, [else stop].
 
@@ -238,21 +224,19 @@ def test_a_lookalike_swapped_in_with_the_same_size_and_mtime_is_decoded_not_serv
 
     data_dir = tmp_path / "data"
     stems_dir = data_dir / "state" / "stems"
-    _write_bundle(stems_dir / SID, frames=4096)
+    _write_bundle(stems_dir / SID)
     cache = tmp_path / "cache"
     bundle = load_stem_bundle(SID, stems_dir=stems_dir)
     first = build_stem_waveform_payload(bundle, "vocals", cache_root=cache)
     assert build_stem_waveform_payload(bundle, "vocals", cache_root=cache) == first
     assert any(cache.rglob("vocals-*.json")), "control: the first build was cached"
 
-    before = (stems_dir / SID / "vocals.wav").stat()
+    before = (stems_dir / SID / "vocals.mp3").stat()
     staging = data_dir / "state" / ".stem-publish" / f"{SID}-next"
-    _write_bundle(staging, frames=4096)
-    (staging / "vocals.wav").write_bytes(_tone_wav(4096, 3000))
-    os.utime(staging / "vocals.wav", ns=(before.st_atime_ns, before.st_mtime_ns))
-    with bundle_lock(stems_dir / SID):
-        replace_bundle_dir(staging, stems_dir / SID)
-    after = (stems_dir / SID / "vocals.wav").stat()
+    _write_bundle(staging, seed=3, admitted=False)  # CBR: same size, different audio
+    os.utime(staging / "vocals.mp3", ns=(before.st_atime_ns, before.st_mtime_ns))
+    swap_in(staging, stems_dir / SID)
+    after = (stems_dir / SID / "vocals.mp3").stat()
     assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
 
     swapped = load_stem_bundle(SID, stems_dir=stems_dir)

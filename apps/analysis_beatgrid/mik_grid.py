@@ -4,7 +4,7 @@ MIK writes an ID3 ``GEOB`` frame, description ``BeatGrid``, whose payload is
 base64 JSON ``{"source": "mixedinkey", "tempo": 132.0006, "beats": [1.0076, ...]}``:
 one constant tempo and every beat time in seconds. It carries no downbeats.
 
-WHY (measured Wed 4 Nov 2026 on "Viva - The cut", 26 MIK-tagged files present):
+WHY (measured Wed 4 Nov 2026 on "Warm-up crate", 26 MIK-tagged files present):
 folding the kick's 1-4 kHz click around every grid line, MIK's lines sit within
 +-3 ms of the kick on every track with a clear kick, while ours land anywhere
 from 13 ms late to 23 ms early (Aria by ASCO: kick 12 ms after our line, 1 ms

@@ -300,12 +300,8 @@ jobs:
             exit 1
           fi
           # Undo what an earlier job on this runner may have left, as actions/checkout
-          # does: a sparse tree (ci-budget-watch.yml and e2e.yml check out sparse) and
-          # a credential header persisted by a job that never reached its post step.
-          if [ "$(git config --bool core.sparseCheckout || true)" = "true" ]; then
-            git sparse-checkout disable
-            echo "[checkout] disabled the sparse checkout an earlier job left"
-          fi
+          # does: a credential header persisted by a job that never reached its post
+          # step, then (below, once this step's own credentials are set) a sparse tree.
           auth_key="http.${CHECKOUT_URL%/*/*}/.extraheader"
           if git config --local --get-all "$auth_key" >/dev/null; then
             git config --local --unset-all "$auth_key"
@@ -318,6 +314,16 @@ jobs:
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="$auth_key"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          # A sparse tree (ci-budget-watch.yml and e2e.yml check out sparse) is undone only
+          # AFTER the credentials above: such a job may also have left a blob-filtered
+          # (promisor) clone, and widening the tree lazily fetches the missing blobs. Run
+          # before the credentials, that fetch asked for a username and failed the step
+          # with exit 128 (nightly run 46214163905 on bifrost1-wsl-5, Sun 29 Nov 2026).
+          export GIT_TERMINAL_PROMPT=0
+          if [ "$(git config --bool core.sparseCheckout || true)" = "true" ]; then
+            git sparse-checkout disable
+            echo "[checkout] disabled the sparse checkout an earlier job left"
+          fi
           # Three attempts, 10 then 20 s apart, as actions/checkout retries. An exit
           # code listed in $2 is an answer, not a failure, and is returned at once.
           retry() {
@@ -595,6 +601,9 @@ jobs:
           # A FULL run gets its own, larger budget (the `full)` arm below):
           # private-path-redacted.
           MDT_PYTEST_TIMEOUT_S=1440
+          # 3600 -> 4800 on Sun 29 Nov 2026: the nightly `schedule` run (the one FULL run
+          # main gets, and the durations ledger's source) timed out on every shard three
+          # nights running at 86 to 97% progress after 3600 s, with 47,791 tests selected.
           MDT_PYTEST_FULL_TIMEOUT_S=1440
           started=$(date +%s)
           # The lane's ignores, ONE list: the full lane passes it to pytest,

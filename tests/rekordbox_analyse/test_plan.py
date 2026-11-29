@@ -98,7 +98,7 @@ def test_duplicate_open_dj_rows_add_one_track():
 
 def test_viva_tracks_are_filed_in_the_viva_playlist():
     plan = _plan(
-        [OdjTrack("s1", "/m/a.mp3", ("Viva - The cut",)), OdjTrack("s2", "/m/b.mp3", ("Viva - The cut",))],
+        [OdjTrack("s1", "/m/a.mp3", ("Warm-up crate",)), OdjTrack("s2", "/m/b.mp3", ("Warm-up crate",))],
         [RbTrack("10", "/m/b.mp3", analysed=True)],
         [RbPlaylist("2", VIVA_TARGET_PLAYLIST, False, ())],
     )

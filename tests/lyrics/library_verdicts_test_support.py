@@ -9,22 +9,18 @@ import json
 import os
 import shutil
 import subprocess
-import time
 import wave
 from pathlib import Path
 
 import pytest
 
-from apps.lyrics import library_verdicts, store
+from apps.lyrics import library_verdicts
 from apps.vocals import cache as vcache
 from apps.vocals import from_stems as vfrom_stems
 from apps.webui.server.stem_artifacts import (
     STEM_PARTS,
     StemBundle,
-    load_stem_bundle,
 )
-
-from .conftest import seed_track
 
 SR = 44100
 #: The loud-vocal fixture is split into a true-silent lead-in followed by a
@@ -241,6 +237,25 @@ def _write_wav_bundle(
     }
     (bundle_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return bundle_dir
+
+
+def _write_publishable_bundle(root: Path, stable_id: str, *, model_version: str = "4.0.1") -> Path:
+    """A schema v3 MP3 demucs bundle a writer can swap in (#16735 admits nothing older, #17091).
+
+    Staged unadmitted: publication measures its real source and stamps it.
+    """
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
+    source = write_source(root.parent / f"{root.name}-sources" / f"{stable_id}.mp3")
+    return write_v3_bundle(
+        root / stable_id,
+        stable_id,
+        source,
+        parts=STEM_PARTS,
+        layout="demucs4",
+        model={"name": "htdemucs", "version": model_version},
+        admitted=False,
+    )
 
 
 def _stems_root(data_dir: Path) -> Path:

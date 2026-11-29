@@ -350,19 +350,16 @@ describe('issue #10118: tapped tempo writes the grid BPM', () => {
 				resetTempo: async () => {
 					log.push('reset');
 					return { ok: resetOk };
-				},
-				refresh: async () => {
-					log.push('refresh');
 				}
 			}
 		};
 	}
 
-	test('Write to grid PUTs the snapped BPM, then resets the deck tempo, then re-reads the grid', async () => {
+	test('Write to grid PUTs the snapped BPM, then resets the deck tempo', async () => {
 		const { log, ports } = stubPorts();
 		const result = await tempoEdit.writeTappedBpmToGrid(127.98, ports);
 		assert.deepEqual(result, { kind: 'written', bpm: 128 });
-		assert.deepEqual(log, ['put:128', 'reset', 'refresh']);
+		assert.deepEqual(log, ['put:128', 'reset']);
 		assert.match(tempoEdit.tapToGridStatus(result), /Grid set to 128\.00 BPM/);
 	});
 
@@ -379,7 +376,7 @@ describe('issue #10118: tapped tempo writes the grid BPM', () => {
 		const { log, ports } = stubPorts({ resetOk: false });
 		const result = await tempoEdit.writeTappedBpmToGrid(127.9, ports);
 		assert.deepEqual(result, { kind: 'tempo_reset_refused', bpm: 127.9 });
-		assert.deepEqual(log, ['put:127.9', 'reset', 'refresh']);
+		assert.deepEqual(log, ['put:127.9', 'reset']);
 		assert.match(tempoEdit.tapToGridStatus(result), /tempo reset was refused/);
 	});
 
@@ -391,11 +388,15 @@ describe('issue #10118: tapped tempo writes the grid BPM', () => {
 			'tempo-edit-tap-grid-status-deck-',
 			'writeTappedBpmToGrid',
 			'gridBpmWriteUnavailableReason',
-			'putTappedGridBpm',
+			"edit: { kind: 'bpm', bpm: snapped, anchor_t: anchorT }",
 			"{ type: 'tempo', deck: id, ratio: 1 }"
 		]) {
 			assert.ok(modal.includes(needle), `TempoEditModal.svelte is missing ${needle}`);
 		}
+		// Issue #16932: the grid write is the `grid_edit` command (preset lock,
+		// persistence scope), never the route called from the modal.
+		assert.doesNotMatch(modal, /putTappedGridBpm|putGridEditBpm|grid-edit-api/);
+		assert.match(modal, /data-rust-command="grid_edit"\s+data-testid=\{`tempo-edit-tap-to-grid-deck-/);
 		// Session memory: module scope, so reopening the modal keeps the checkbox.
 		assert.match(modal, /<script lang="ts" module>[\s\S]*tapGridSession = \$state\(\{ on: false \}\)[\s\S]*<\/script>/);
 	});

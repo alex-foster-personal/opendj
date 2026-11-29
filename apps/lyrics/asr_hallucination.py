@@ -5,8 +5,8 @@ silence, and Whisper fills silence with lines it learned from subtitle
 corpora: "Thank you.", "Thanks for watching!", "(c) transcript Emily
 Beynon", "Teksting av Nicolai Winther", or a bare ".". Measured Mon 5 Oct
 2026 on the silver preview data: 683 of 1,067 ASR lyric caches held at least
-one "Thank you." line, and "6 - Bartok - Extended Mix" (Nora En Pure, an
-instrumental) rendered thirteen of them on a deck.
+one "Thank you." line, and an instrumental track
+rendered thirteen of them on a deck.
 
 Line classes, decided on normalized text only:
 

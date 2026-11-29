@@ -43,6 +43,7 @@ from apps.cloud.stem_source import DirectR2Source, SourceMode
 from apps.webui.server.routes.stems import router
 from apps.webui.server.routes.stems_assets import router as stems_assets_router
 from tests.cloudsync.conftest import InMemoryAssetS3
+from tests.stems.swap_in import swap_in
 from tests.waits import THREAD_HANG_GUARD_S
 
 
@@ -921,7 +922,6 @@ def _run_stem_swap_overlap(
     stop_after_first_read: bool = False,
 ) -> _StemSwapOverlapOutcome:
     """Real app, bundle_lock swaps, and a reader-driven swap loop (issue #13147 / STEM-58)."""
-    from apps.stems.bundle_lock import bundle_lock, replace_bundle_dir
 
     data_dir = tmp_path / "data"
     stems_dir = data_dir / "state" / "stems"
@@ -964,8 +964,7 @@ def _run_stem_swap_overlap(
                 continue
             staging = staging_root / f"{stable_id}-{i}"
             write_bundle(staging)
-            with bundle_lock(bundle):
-                replace_bundle_dir(staging, bundle)
+            swap_in(staging, bundle)
             swaps.append(i)
             i += 1
 
@@ -1092,7 +1091,6 @@ def test_an_instrumental_envelope_never_mixes_two_bundle_versions(tmp_path: Path
     import threading
 
     from apps.stems.artifacts import load_stem_bundle
-    from apps.stems.bundle_lock import bundle_lock, replace_bundle_dir
     from apps.stems.stem_waveform import build_stem_waveform_payload
 
     data_dir = tmp_path / "data"
@@ -1130,8 +1128,7 @@ def test_an_instrumental_envelope_never_mixes_two_bundle_versions(tmp_path: Path
                     return
                 staging = staging_root / f"{stable_id}-{i}"
                 write_bundle(staging, (i + 1) % 2)
-                with bundle_lock(bundle_path):
-                    replace_bundle_dir(staging, bundle_path)
+                swap_in(staging, bundle_path)
                 swaps.append(i)
         finally:
             done.set()

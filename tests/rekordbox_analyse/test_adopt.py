@@ -57,8 +57,8 @@ def where(tmp_path: Path) -> service.Locations:
     state = _state(
         tmp_path / "state.db",
         [
-            ("s1", "/m/viva.mp3", "My title", "Viva - The cut"),
-            ("s2", "/m/viva-unanalysed.mp3", "Two", "Viva - The cut"),
+            ("s1", "/m/viva.mp3", "My title", "Warm-up crate"),
+            ("s2", "/m/viva-unanalysed.mp3", "Two", "Warm-up crate"),
             ("s3", "/m/house.mp3", "House one", "House"),
         ],
     )

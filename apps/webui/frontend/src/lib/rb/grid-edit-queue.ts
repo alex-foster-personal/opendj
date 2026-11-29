@@ -50,9 +50,25 @@ export interface GridEditPorts {
 	reset(stableId: string, source: AnlzBeatgridSource, part: 'adjust' | 'shift'): Promise<GridEditValue>;
 	/** Step back one stored edit of the whole track (GRIDEDIT-10215). */
 	undo(stableId: string, source: AnlzBeatgridSource): Promise<GridEditValue>;
+	/** Store a constant grid BPM with the grid line nearest `anchor_t` fixed,
+	 * keeping the edit's offset and shift (issue #10118, #16932). */
+	bpm(
+		stableId: string,
+		source: AnlzBeatgridSource,
+		edit: { offset_ms: number; beat_shift: number; bpm: number; anchor_t: number }
+	): Promise<GridEditValue>;
 	/** Re-read the track's grid into every deck holding it. */
 	refresh(stableId: string): Promise<void>;
 }
+
+/** A press as the queue runs it: a `bpm` write also carries the offset and
+ * shift the deck held when it was pressed, since the PUT replaces the whole
+ * stored edit. When an earlier op in the same busy run wrote that grid, the
+ * edit it returned is used instead (review on PR #17010): the deck's copy
+ * is only re-read when the queue drains, so it would undo that press. */
+export type GridEditQueueIntent =
+	| Exclude<GridEditIntent, { kind: 'bpm' }>
+	| { kind: 'bpm'; bpm: number; anchor_t: number; offset_ms: number; beat_shift: number };
 
 interface _Waiter {
 	resolve(): void;
@@ -61,18 +77,21 @@ interface _Waiter {
 
 /** `guard` throws when the press no longer applies (its deck changed while
  * the op waited behind another deck's edit of the same track). */
-type _Op = { source: AnlzBeatgridSource; intent: GridEditIntent; waiters: _Waiter[]; guard?: (() => void) | undefined };
+type _Op = { source: AnlzBeatgridSource; intent: GridEditQueueIntent; waiters: _Waiter[]; guard?: (() => void) | undefined };
 
 interface _TrackQueue {
 	ops: _Op[];
 	running: Promise<void> | null;
+	/** Per grid source, the stored edit the last write of this busy run
+	 * returned; cleared when the queue goes idle and the decks have re-read. */
+	stored: Map<AnlzBeatgridSource, GridEditValue>;
 }
 
 export interface GridEditQueue {
 	/** Settles once the press has been written and re-read, or refused.
 	 * `guard` runs right before the write; if it throws, this press alone is
 	 * refused with that error and nothing is written for it. */
-	submit(stableId: string, source: AnlzBeatgridSource, intent: GridEditIntent, guard?: () => void): Promise<void>;
+	submit(stableId: string, source: AnlzBeatgridSource, intent: GridEditQueueIntent, guard?: () => void): Promise<void>;
 	busy(stableId: string): boolean;
 	/** Resolves once the track's queue has drained (tests and teardown). */
 	idle(stableId: string): Promise<void>;
@@ -88,35 +107,48 @@ export function createGridEditQueue(ports: GridEditPorts): GridEditQueue {
 	function queueFor(stableId: string): _TrackQueue {
 		let queue = queues.get(stableId);
 		if (queue === undefined) {
-			queue = { ops: [], running: null };
+			queue = { ops: [], running: null, stored: new Map() };
 			queues.set(stableId, queue);
 		}
 		return queue;
 	}
 
 	/** Returns whether anything was written. */
-	async function execute(stableId: string, op: _Op): Promise<boolean> {
+	async function execute(stableId: string, queue: _TrackQueue, op: _Op): Promise<boolean> {
 		const { intent, source } = op;
+		let stored: GridEditValue;
 		switch (intent.kind) {
 			case 'nudge':
 				// Presses that cancelled out while merged (2 ms later, 2 ms earlier)
 				// write nothing; the engine refuses an empty nudge.
 				if (intent.offset_ms === 0 && intent.beats === 0) return false;
-				await ports.nudge(stableId, source, { offset_ms: intent.offset_ms, beats: intent.beats });
-				return true;
+				stored = await ports.nudge(stableId, source, { offset_ms: intent.offset_ms, beats: intent.beats });
+				break;
 			case 'reset':
 				// The server keeps the other half in the same transaction, so neither an
 				// earlier op in this queue nor an agent's concurrent edit of it is lost.
-				await ports.reset(stableId, source, intent.part);
-				return true;
+				stored = await ports.reset(stableId, source, intent.part);
+				break;
 			case 'undo':
-				await ports.undo(stableId, source);
-				return true;
+				stored = await ports.undo(stableId, source);
+				break;
+			case 'bpm': {
+				const kept = queue.stored.get(source) ?? intent;
+				stored = await ports.bpm(stableId, source, {
+					offset_ms: kept.offset_ms,
+					beat_shift: kept.beat_shift,
+					bpm: intent.bpm,
+					anchor_t: intent.anchor_t
+				});
+				break;
+			}
 			default: {
 				const _exhaustive: never = intent;
 				throw new Error(`Unhandled grid edit intent: ${JSON.stringify(_exhaustive)}`);
 			}
 		}
+		queue.stored.set(source, stored);
+		return true;
 	}
 
 	async function drain(stableId: string, queue: _TrackQueue): Promise<void> {
@@ -136,7 +168,7 @@ export function createGridEditQueue(ports: GridEditPorts): GridEditQueue {
 				}
 			}
 			try {
-				if (await execute(stableId, op)) wrote = true;
+				if (await execute(stableId, queue, op)) wrote = true;
 				done.push(...op.waiters);
 			} catch (error) {
 				const failure = new Error(`Grid edit failed - ${_message(error)}`);
@@ -170,6 +202,7 @@ export function createGridEditQueue(ports: GridEditPorts): GridEditQueue {
 		const running: Promise<void> = drain(stableId, queue).finally(() => {
 			if (queue.running !== running) return;
 			queue.running = null;
+			if (queue.ops.length === 0) queue.stored.clear();
 			// A press that landed during the refresh above starts a new drain.
 			if (queue.ops.length > 0) start(stableId, queue);
 		});

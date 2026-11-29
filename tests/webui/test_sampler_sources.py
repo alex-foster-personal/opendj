@@ -137,7 +137,7 @@ def test_if_a_track_has_a_stem_set_then_its_parts_and_files_are_in_sampler_names
     request = _request(stem_roots=[root])
     prod = sources.ProductionSources()
     assert prod.stem_parts(request, SID) == ("vocals", "inst")
-    assert prod.stem_part_path(request, SID, "inst") == bundle / "instrumental.wav"
+    assert prod.stem_part_path(request, SID, "inst") == bundle / "instrumental.mp3"
     assert prod.stem_part_path(request, SID, "drums") is None
 
 

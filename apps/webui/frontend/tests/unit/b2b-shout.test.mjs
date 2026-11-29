@@ -252,8 +252,8 @@ describe('LINK-34 pending shout stays off the screen', () => {
 describe('LINK-34 never a raw hostname in copy', () => {
 	test('if the peer name is a hostname then it reads "the other laptop"', () => {
 		for (const raw of [
-			'STEVE-SILVER-PRO.LOCAL',
-			'Steve-Silver-Pro',
+			'STUDIO-MINI-PRO.LOCAL',
+			'Studio-Mini-Pro',
 			'Peters-MacBook-Pro-2.local',
 			'Peters-MacBook-Pro-2',
 			'silver.local',

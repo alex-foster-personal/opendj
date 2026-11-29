@@ -6,6 +6,7 @@
 - [if] a served file's bytes do not match its manifest sha256 [then] the install refuses with sha_mismatch and imports nothing, [else stop].
 - [if] a .part file already holds bytes [then] the download resumes with a Range request from that offset, [else stop].
 - [if] the manifest host is unreachable [then] status reports the offline state and install refuses with offline, [else stop].
+- [if] the manifest URL answers 404 [then] status reports not_published, distinct from offline, and install refuses with not_published, [else stop].
 - [if] the same analysed inputs are built twice [then] the two packs are byte-identical, [else stop].
 - [if] an audio file has no licence entry [then] the build refuses with licence_invalid, [else stop].
 
@@ -239,6 +240,18 @@ def test_partial_download_resumes_with_range(served: tuple[Path, _Server], tmp_p
     assert outcome.status == "installed"
     assert (f"/audio/{TRACK_NAMES[0]}", "bytes=1000-") in server.requests
     assert (landed / TRACK_NAMES[0]).read_bytes() == source
+
+
+def test_manifest_404_is_not_published_not_offline(served: tuple[Path, _Server], tmp_path: Path) -> None:
+    _pack, server = served
+    missing = server.url.replace("manifest.json", "no-such/manifest.json")
+    status = starter_pack_status(data_dir=tmp_path, manifest_url=missing)
+    assert status["state"] == "not_published"
+    assert status["error"] == "not_published"
+    assert status["pack"] is None
+    with pytest.raises(StarterPackError) as caught:
+        install_starter_pack(data_dir=tmp_path, manifest_url=missing, emit=_quiet)
+    assert caught.value.code == "not_published"
 
 
 def test_offline_is_a_state_not_a_crash(tmp_path: Path) -> None:

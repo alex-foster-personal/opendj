@@ -3,7 +3,7 @@
 The own grid's BPM is right far more often than its phase. Beat This! runs at
 50 frames a second and our served line carries a fixed -10 ms offset, so a
 track's grid lands anywhere from 13 ms late to 23 ms early of its kick
-(measured Wed 4 Nov 2026 on "Viva - The cut"). Two synced tracks then flam by
+(measured Wed 4 Nov 2026 on "Warm-up crate"). Two synced tracks then flam by
 the sum. This module measures where the kick's click sits relative to every
 grid line and returns one constant shift.
 

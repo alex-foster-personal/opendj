@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import re
 
-# "-rw-r--r-- 1 steve 197121 17511841 2026-07-24 17:44 bass.flac"
-# "drwxr-xr-x 1 steve 197121        0 2026-07-24 18:12 199a6696..."
+# "-rw-r--r-- 1 dev 197121 17511841 2026-07-24 17:44 bass.flac"
+# "drwxr-xr-x 1 dev 197121        0 2026-07-24 18:12 199a6696..."
 # Group 1 is the type flag ('d' for a directory), 2 the byte count, 3 the name.
 # The name is captured greedily so that spaces inside it survive.
 _LS_LINE = re.compile(

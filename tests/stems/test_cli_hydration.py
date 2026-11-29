@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import wave
 from pathlib import Path
 
@@ -49,6 +48,22 @@ def _manifest_bytes(stable_id: str) -> bytes:
         },
     }
     return (json.dumps(manifest) + "\n").encode("utf-8")
+
+
+def _v3_bundle_files(tmp_path: Path, stable_id: str) -> dict[str, bytes]:
+    """A publishable schema v3 demucs bundle's files (tests/stems/v3_bundle.py, #17091)."""
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
+    source = write_source(tmp_path / "music" / f"{stable_id}.mp3")
+    bundle = write_v3_bundle(
+        tmp_path / "staged" / stable_id,
+        stable_id,
+        source,
+        parts=("vocals", "drums", "bass", "other"),
+        layout="demucs4",
+        model={"name": "htdemucs", "version": "4.0.1"},
+    )
+    return {path.name: path.read_bytes() for path in sorted(bundle.iterdir())}
 
 
 def _journal_line(*, stable_id: str, files: dict[str, str]) -> str:
@@ -227,22 +242,12 @@ def test_bulk_hydrate_without_credentials_refuses_loudly(tmp_path: Path, monkeyp
         )
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_bulk_hydrate_ids_fetches_and_reports(tmp_path: Path, monkeypatch, capsys: pytest.CaptureFixture[str]) -> None:
     data_dir = tmp_path / "data"
     cfg = _cfg()
     s3 = _InMemoryAssetS3()
 
-    files = {
-        "manifest.json": _manifest_bytes("cli-track"),
-        "vocals.wav": _wav_bytes(),
-        "drums.wav": _wav_bytes(),
-        "bass.wav": _wav_bytes(),
-        "other.wav": _wav_bytes(),
-    }
+    files = _v3_bundle_files(tmp_path, "cli-track")
     entry: dict[str, str] = {}
     for filename, body in files.items():
         digest = hashlib.sha256(body).hexdigest()
@@ -312,10 +317,6 @@ def test_bulk_hydrate_json_output_reports_skip_reason(
     assert payload["skipped"][0]["reason"]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_bulk_hydrate_refresh_index_fetches_from_r2_on_empty_cache(
     tmp_path: Path, monkeypatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -325,13 +326,7 @@ def test_bulk_hydrate_refresh_index_fetches_from_r2_on_empty_cache(
     cfg = _cfg()
     s3 = _InMemoryAssetS3()
 
-    files = {
-        "manifest.json": _manifest_bytes("fresh-track"),
-        "vocals.wav": _wav_bytes(),
-        "drums.wav": _wav_bytes(),
-        "bass.wav": _wav_bytes(),
-        "other.wav": _wav_bytes(),
-    }
+    files = _v3_bundle_files(tmp_path, "fresh-track")
     entry: dict[str, str] = {}
     for filename, body in files.items():
         digest = hashlib.sha256(body).hexdigest()

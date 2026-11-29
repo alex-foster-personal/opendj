@@ -252,18 +252,22 @@
 			tapGridStatus = `Grid not written: ${blocked}`;
 			return;
 		}
-		const deck = deckStates[id];
-		const stableId = deck.stable_id;
-		const anlz = deck.anlz;
-		const anchorT = Math.max(0, deck.position_ms / 1000);
+		const anchorT = Math.max(0, deckStates[id].position_ms / 1000);
 		tapGridWriting = true;
 		try {
-			// Lazy, as GridEditButtons loads it: keeps the modal chunk flat.
-			const { putTappedGridBpm, refreshTrackGrid } = await import('$lib/rb/grid-edit-api');
+			// Issue #16932: the grid write is a `grid_edit` performance command, so
+			// a preset that owns controls refuses it before anything is stored, and
+			// it waits on the deck's persistence scope like the deck grid buttons.
 			const result = await writeTappedBpmToGrid(bpm, {
-				putGridBpm: (snapped) => putTappedGridBpm(stableId, anlz, snapped, anchorT),
-				resetTempo: () => runPerformanceCommandFromUi({ type: 'tempo', deck: id, ratio: 1 }),
-				refresh: () => (stableId === null ? Promise.resolve() : refreshTrackGrid(stableId))
+				putGridBpm: async (snapped) => {
+					const written = await runPerformanceCommandFromUi({
+						type: 'grid_edit',
+						deck: id,
+						edit: { kind: 'bpm', bpm: snapped, anchor_t: anchorT }
+					});
+					if (!written.ok) throw written.error;
+				},
+				resetTempo: () => runPerformanceCommandFromUi({ type: 'tempo', deck: id, ratio: 1 })
 			});
 			tapGridStatus = tapToGridStatus(result);
 		} finally {
@@ -434,6 +438,7 @@
 					type="button"
 					class="tap-btn"
 					disabled={tappedBpm === null || gridBlocked !== null || tapGridWriting}
+					data-rust-command="grid_edit"
 					data-testid={`tempo-edit-tap-to-grid-deck-${id}`}
 					aria-label={`write tapped tempo to grid deck ${id}`}
 					title={gridBlocked ??

@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import math
-import os
 import threading
 import wave
 from collections.abc import Iterator
@@ -133,17 +132,19 @@ def spoke_without_r2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _register(tmp_path: Path, db_path: Path) -> Path:
     """Register one WAV pair with no explicit S3 client or hub, as the batch does."""
-    voc = tmp_path / "v.wav"
-    ins = tmp_path / "i.wav"
-    _write_wav(voc)
-    _write_wav(ins, seconds=0.45)
+    from tests.stems.v3_bundle import write_source
+
+    # Publication admits only policy MP3 parts beside a real source (#16735, #17091).
+    source = write_source(tmp_path / "music" / "source.mp3")
+    voc = write_source(tmp_path / "v.mp3", seed=1)
+    ins = write_source(tmp_path / "i.mp3", seed=2)
     return rs.register_pair(
         stable_id="sid-hub",
         vocals=voc,
         instrumental=ins,
         model_name="m",
         model_version="v",
-        source_path=str(voc),
+        source_path=str(source),
         storage=rs.RegisterPairStorage(
             root=tmp_path / "data" / "state" / "stems-roformer-spike",
             conn=state_db.open_rw(db_path),
@@ -152,10 +153,6 @@ def _register(tmp_path: Path, db_path: Path) -> Path:
     )
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_register_pair_without_r2_uploads_through_the_configured_hub(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spoke_without_r2: Path
 ) -> None:
@@ -184,7 +181,7 @@ def test_register_pair_without_r2_uploads_through_the_configured_hub(
     assert seen == [spoke_dir]
     assert len(puts) == 3
     digests = [
-        asset_store.compute_asset_hash(bundle / name) for name in ("vocals.wav", "instrumental.wav", "manifest.json")
+        asset_store.compute_asset_hash(bundle / name) for name in ("vocals.mp3", "instrumental.mp3", "manifest.json")
     ]
     for digest in digests:
         assert asset_store.object_exists(cfg, s3, digest)
@@ -240,10 +237,6 @@ def _bytes_file(path: Path, body: bytes) -> Path:
     return path
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_register_pair_without_r2_or_hub_fails_closed_with_a_named_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spoke_without_r2: Path
 ) -> None:
@@ -276,10 +269,6 @@ class _NeverLandsTransport:
         raise AssertionError("pair registration must not GET")
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_register_pair_refuses_when_the_hub_cannot_confirm_the_upload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spoke_without_r2: Path
 ) -> None:
@@ -309,10 +298,6 @@ def test_batch_r2_preflight_passes_when_a_hub_target_is_configured(
         batch._preflight_r2_credentials(tmp_path)
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_register_pair_fails_when_the_presigned_put_lands_wrong_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spoke_without_r2: Path
 ) -> None:

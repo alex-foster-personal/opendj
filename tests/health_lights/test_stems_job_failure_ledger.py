@@ -318,7 +318,7 @@ def test_unbundled_targets_counts_a_corrupt_bundle_as_missing(library: Library) 
     _seed(library, "cut", "ok")
     fx.write_stem_bundle(library.stems, "ok")
     bundle = fx.write_stem_bundle(library.stems, "cut")
-    (bundle / "instrumental.wav").unlink()
+    (bundle / "instrumental.mp3").unlink()
     job = {
         "payload": {"stable_ids": ["cut", "ok"], "data_dir": str(library.data_dir)},
         "status": "failed",

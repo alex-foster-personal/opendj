@@ -326,7 +326,7 @@ LANTERN = TrackQuery(artist="Rowan K, VELT4, Osmer",
 
 @pytest.mark.requirement("LIBM-188")
 def test_store_hit_is_a_suggestion_never_a_cached_cover(tmp_path: Path) -> None:
-    """Shape of Viva - The cut's Lantern Keeper remix: no MusicBrainz recording, on Deezer.
+    """Shape of Warm-up crate's Lantern Keeper remix: no MusicBrainz recording, on Deezer.
 
     [if] only a store (Deezer) has the cover [then] it is kept as a pending suggestion and nothing is fetched or cached, [else stop].
     """

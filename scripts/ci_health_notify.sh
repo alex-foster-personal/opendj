@@ -106,7 +106,7 @@ fi
 #   Warning: removing undecryptable credentials file (~/.config/gws/credentials.enc):
 #   Decryption failed. Credentials may have been created on a different machine.
 #
-# Verified both ways on Steve-Silver-Pro Thu 20 Aug 2026: identical call, USER set succeeds,
+# Verified both ways on Studio-Mini-Pro Thu 20 Aug 2026: identical call, USER set succeeds,
 # USER unset wipes the credentials and needs a full interactive OAuth round to recover. A
 # scheduled job that silently destroys its own alerting credentials is the exact failure this
 # watchdog exists to catch, so USER is pinned here rather than left to launchd's defaults.

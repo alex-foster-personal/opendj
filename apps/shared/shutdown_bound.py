@@ -226,6 +226,8 @@ class _Quit:
     #: it is written inside the signal handler, where taking a lock could
     #: deadlock against the very thread the signal interrupted.
     started: bool = False
+    #: ``time.monotonic()`` when the quit's signal arrived, once it has.
+    started_at: float | None = None
 
 
 class SpawnAfterQuit(RuntimeError):
@@ -268,7 +270,22 @@ def install_spawn_guard() -> None:
 
 
 def _begin_quit() -> None:
+    # started_at first: a reader that sees ``started`` also sees the time.
+    _Quit.started_at = time.monotonic()
     _Quit.started = True
+
+
+def quit_reap_deadline() -> float | None:
+    """When (monotonic) the quit watchdog starts its reap, or None before a quit.
+
+    The orderly teardown must be done by then: anything still running at this
+    instant is reaped and the engine exits without the rest of its teardown.
+    Steps that wait on processes or tasks budget themselves against it.
+    """
+    started_at = _Quit.started_at
+    if not _Quit.started or started_at is None:
+        return None
+    return started_at + QUIT_DEADLINE_S - REAP_BUDGET_S
 
 
 def arm_quit_watchdog(
@@ -290,8 +307,12 @@ def arm_quit_watchdog(
     def watch() -> None:
         time.sleep(max(0.0, deadline_s - REAP_BUDGET_S))
         reaped = reap_descendants()
+        started_at = _Quit.started_at
+        elapsed_s = time.monotonic() - started_at if started_at is not None else deadline_s
         _log_without_waiting(
-            "[shutdown] engine still running %.0fms after SIGTERM; exiting now%s",
+            "[shutdown] engine still running %.0fms after SIGTERM "
+            "(deadline %.0fms); exiting now%s",
+            elapsed_s * 1000,
             deadline_s * 1000,
             f" after reaping {', '.join(reaped)}" if reaped else "",
         )
@@ -312,8 +333,15 @@ def _log_without_waiting(message: str, *args: object) -> None:
     mid-emit (a stalled disk under a file handler) holds that lock, and a
     direct ``log.error`` or ``logging.shutdown()`` would wait on it forever.
     """
+    # Formatted here, and passed through a literal template, so the record's
+    # text reaches every handler (Sentry included) as the message itself.
+    try:
+        text = message % args if args else message
+    except (TypeError, ValueError):
+        text = f"{message} {args!r}"
+
     def emit() -> None:
-        log.error(message, *args)
+        log.error("%s", text)
         logging.shutdown()
 
     writer = threading.Thread(target=emit, name="quit-watchdog-log", daemon=True)
@@ -333,6 +361,7 @@ __all__ = [
     "arm_quit_watchdog",
     "begin_stop_window",
     "install_spawn_guard",
+    "quit_reap_deadline",
     "quit_started",
     "reap_descendants",
     "remaining_s",

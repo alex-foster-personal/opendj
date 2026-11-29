@@ -3,7 +3,7 @@
 MIK does not write TKEY/TBPM on these files. It writes ID3 ``GEOB`` frames whose
 payload is base64 JSON: description ``Key`` -> ``{"key": "9A", "source":
 "mixedinkey", ...}`` and ``BeatGrid`` -> ``{"tempo": 123.99, "beats": [...],
-"source": "mixedinkey"}`` (measured on 26 of 28 present files of "Viva - The cut",
+"source": "mixedinkey"}`` (measured on 26 of 28 present files of "Warm-up crate",
 Wed 4 Nov 2026). Only the ID3 header is read, never the audio.
 
 Requirements (mini-PRD):

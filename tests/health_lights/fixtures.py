@@ -7,9 +7,7 @@ no stubbed stat results.
 
 from __future__ import annotations
 
-import json
 import sqlite3
-import wave
 from pathlib import Path
 
 from apps.shared.state import locations as state_locations
@@ -78,30 +76,15 @@ def audio_file(directory: Path, name: str) -> Path:
 
 
 def write_stem_bundle(root: Path, stable_id: str) -> Path:
-    """A real, aligned v3 bundle the production reader accepts."""
-    bundle = root / stable_id
-    bundle.mkdir(parents=True)
-    for part in stem_artifacts.ROFORMER_PARTS:
-        with wave.open(str(bundle / f"{part}.wav"), "wb") as output:
-            output.setnchannels(2)
-            output.setsampwidth(2)
-            output.setframerate(44_100)
-            output.writeframes(b"\x00\x00" * 24)
-    (bundle / "manifest.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 3,
-                "stable_id": stable_id,
-                "layout": "roformer2",
-                "model": {"name": "roformer", "version": "1"},
-                "source": {"path": "/music/source.wav", "sha256": "a" * 64},
-                "audio": {"sample_rate": 44_100, "frame_count": 12, "channels": 2},
-                "files": {"vocals": "vocals.wav", "instrumental": "instrumental.wav"},
-            }
-        ),
-        encoding="utf-8",
-    )
-    return bundle
+    """A real, aligned schema v3 bundle that passes publication admission.
+
+    Its source is a real MP3 beside the stem root, so the byte-derived source
+    quality check reads real audio (tests/stems/v3_bundle.py, #17091).
+    """
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
+    source = write_source(root.parent / f"{root.name}-sources" / f"{stable_id}.mp3")
+    return write_v3_bundle(root / stable_id, stable_id, source, parts=stem_artifacts.ROFORMER_PARTS)
 
 
 def put_in_cloud(s3, cfg, scratch: Path, stable_id: str) -> dict[str, str]:

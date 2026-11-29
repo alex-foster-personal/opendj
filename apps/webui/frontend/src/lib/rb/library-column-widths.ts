@@ -31,7 +31,7 @@ export const COL_DEFAULTS = {
 	genre: 90,
 	stems: 148,
 	tags: 140,
-	// Icon plus a playlist name like "Viva - The cut" and a "+2".
+	// Icon plus a playlist name like "Warm-up crate" and a "+2".
 	source: 140,
 	filename: 140,
 	location: 180,

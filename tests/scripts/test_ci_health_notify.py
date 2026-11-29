@@ -24,7 +24,7 @@ Two layers, because stubbing everything would let the real send path rot unseen:
 
 The genuine gws OAuth path cannot run in CI (no credentials on the runner,
 and a test that mails the maintainer on every push would be its own bug); that leg was
-verified live on Steve-Silver-Pro Thu 20 Aug 2026 through the launchd job.
+verified live on Studio-Mini-Pro Thu 20 Aug 2026 through the launchd job.
 
 No network, no mail, no notifications: the script is sourced with its ``_main``
 call stripped so nothing self-executes.
@@ -259,7 +259,7 @@ def test_notifier_resolves_gws_by_absolute_path_first() -> None:
 def test_notifier_pins_user_so_gws_cannot_delete_its_own_credentials() -> None:
     """Without USER, gws misses its keychain entry and deletes credentials.enc.
 
-    Confirmed on Steve-Silver-Pro Thu 20 Aug 2026. Losing that file costs a full
+    Confirmed on Studio-Mini-Pro Thu 20 Aug 2026. Losing that file costs a full
     interactive OAuth round, which a 4-hourly unattended job cannot perform, so the
     primary alert channel would stay dead until a human noticed.
     """

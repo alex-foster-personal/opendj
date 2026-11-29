@@ -1,5 +1,9 @@
 # apps/desktop -- Open DJ desktop shell
 
+> **Electron is the shipping shell.** Since 1.0 alpha.2 the desktop app is built from
+> [`electron/`](electron/README.md). The Tauri 2 shell described below is the earlier shell
+> (alpha.1) and is kept for reference; the thin-shell rule applies to both.
+
 Tauri 2 native window wrapping the local engine's web UI. Compiles via
 `cargo check` and launches via `cargo tauri build --debug --no-bundle`;
 see `(private path)` for a launch smoke test.

@@ -114,6 +114,20 @@ Open `/performance` on the frontend address printed by `just webui-ports`. The
 [developer guide](docs/developer-guide.md) covers tests, rekordbox library data, the
 command-line tools and the safety rules for anything that writes to a DJ library.
 
+### Tests
+
+`--extra dev` is enough to run one area of tests. The full Python suite imports every optional
+dependency group, so install all of them first:
+
+```bash
+uv sync --locked --all-extras --python 3.11.15
+uv run pytest tests/<area> -n 4    # one area
+uv run pytest -n auto              # everything
+```
+
+Some tests read captured rekordbox and USB-export fixtures that are not published in this
+snapshot. In a public clone those tests fail or error instead of running.
+
 ## Documentation
 
 | Document | What it is for |

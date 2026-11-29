@@ -27,7 +27,9 @@ from apps.plugins.host import PluginRuntime
 from apps.shared import events
 from apps.shared.loop_lag import LoopLagMonitor
 from apps.shared.shutdown_bound import (
+    STOP_STEPS_DEADLINE_S,
     begin_stop_window,
+    quit_reap_deadline,
     remaining_s,
     reset_stop_window,
     run_stop_steps,
@@ -132,9 +134,15 @@ def _wrap_lifespan(
                     # supervisor's claiming and forking, so it must not wait
                     # behind a CLI wait of up to STOP_ALL_MAX_S. While it did,
                     # a worker could fork after the quit watchdog's reap.
+                    #
+                    # Both bounded by the quit watchdog (W43): they must end
+                    # early enough for the shared stop window below to still
+                    # fit before its reap, or every quit with a CLI or a job
+                    # in flight is cut short by os._exit.
+                    within_s = _pre_window_budget_s()
                     await asyncio.gather(
-                        asyncio.to_thread(ingest_cli_procs.stop_all),
-                        runner.stop(),
+                        asyncio.to_thread(ingest_cli_procs.stop_all, within_s),
+                        runner.stop(within_s=within_s),
                     )
                     # W43: every service from here on shares ONE stop window,
                     # opened once on the app, so the nested context exits
@@ -171,7 +179,7 @@ def _wrap_lifespan(
             # way, and a leaked connection on the jobs db is what makes the
             # NEXT boot fight for the lock.
             try:
-                await runner.stop()
+                await runner.stop(within_s=_pre_window_budget_s())
             finally:
                 hub.publish = restore_hub_publish  # type: ignore[method-assign]
                 events.set_hub(None)
@@ -179,6 +187,18 @@ def _wrap_lifespan(
                 store.close()
 
     app.router.lifespan_context = _lifespan
+
+
+def _pre_window_budget_s() -> float | None:
+    """Seconds the CLI and job stops may take, or None outside a signalled quit.
+
+    During a quit, whatever is left before the watchdog's reap, minus the
+    shared stop window that still has to run after them.
+    """
+    reap_at = quit_reap_deadline()
+    if reap_at is None:
+        return None
+    return max(0.0, remaining_s(reap_at) - STOP_STEPS_DEADLINE_S)
 
 
 async def _heartbeat(lock: EngineLock, interval_s: float = HEARTBEAT_INTERVAL_S) -> None:

@@ -2,7 +2,7 @@
 """Spin up a disposable Linux GCE GPU box for demucs vocal farm-out.
 
 Why this exists: bifrost2 (Windows gaming PC) was the wrong shape for a
-farm worker (cmd shell, GPU-idle gate, NTFS quoting, Steve's session).
+farm worker (cmd shell, GPU-idle gate, NTFS quoting, the worker's session).
 A preemptible Linux GCE VM with CUDA is the iterate-fast path: create,
 ship a batch, run ``scripts/vocal_worker_runner.py``, pull JSON, delete.
 

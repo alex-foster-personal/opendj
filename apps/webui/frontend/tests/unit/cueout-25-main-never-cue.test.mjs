@@ -87,7 +87,10 @@ test('selectMasterOutput refuses MAIN-on-the-CUE-device before its try, so the l
 	const sameCheck = body.indexOf(
 		'sameOutputDevice(mixerState.headphones.outputs, deviceId, cueId)'
 	);
-	const refusal = body.indexOf("_refuseRouting('master', deviceId, refusal);", sameCheck);
+	const refusal = body.indexOf(
+		"_refuseRouting('master', deviceId, refusal, 'invalid', 'collision');",
+		sameCheck
+	);
 	const tryAt = body.indexOf('try {');
 	assert.ok(
 		sameCheck > 0 && refusal > sameCheck,

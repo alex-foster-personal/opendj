@@ -1,6 +1,6 @@
 """BPM-RESOLVED-01: the library row shows the tempo `/anlz` serves the deck.
 
-Capriccio D'inverno on "Viva - The cut" (Wed 4 Nov 2026): our own fit was
+Capriccio D'inverno on "Warm-up crate" (Wed 4 Nov 2026): our own fit was
 137.69 BPM at confidence 0.0, so `/anlz` served Mixed In Key's 139.41 grid
 (GRID-MIK-01) while the BPM column still read 137.69.
 

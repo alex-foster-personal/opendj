@@ -2,7 +2,7 @@
 
 Synthetic fixtures place kicks (a 3 kHz-to-50 Hz chirp: click plus body, over
 a bass pad and noise) at known times, then hand the refinement a grid offset
-by the errors measured on "Viva - The cut" (Wed 4 Nov 2026): +12 ms (Aria),
+by the errors measured on "Warm-up crate" (Wed 4 Nov 2026): +12 ms (Aria),
 -13 ms (O Fortuna), +23 ms (Bring it BACH). On the real files, refined grids
 landed within 3 ms of Mixed In Key's on all 10 tracks where MIK's own lines
 sit on the kick (`.planning/REQUIREMENTS.md` GRID-PHASE-01 carries the table);

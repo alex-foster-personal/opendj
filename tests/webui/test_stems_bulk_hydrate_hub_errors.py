@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -20,19 +19,11 @@ from apps.sync_hub.transport import SyncTransportError, refused
 from apps.webui.server.routes.stems import router as stems_router
 from apps.webui.server.routes.stems_assets import router as stems_assets_router
 from tests.cloudsync.conftest import InMemoryAssetS3
-from tests.webui.test_stems_hydration import _assets_client, _cfg, _seed_bundle
-
-# Whole module: skipping only its 2 reds leaves a CPU-busy stem-hydrate thread at module end.
-pytestmark = pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
+from tests.webui.test_stems_hydration import _assets_client, _cfg
 
 
 class _UnreachableHubTransport:
-    def get(
-        self, path: str, params: Mapping[str, str | Sequence[str]]
-    ) -> dict[str, Any]:
+    def get(self, path: str, params: Mapping[str, str | Sequence[str]]) -> dict[str, Any]:
         raise SyncTransportError(f"GET {path} failed: Connection refused")
 
     def post(self, path: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -50,9 +41,7 @@ class _CountingPresignTransport:
         self._fail_after = fail_after
         self._calls = 0
 
-    def get(
-        self, path: str, params: Mapping[str, str | Sequence[str]]
-    ) -> dict[str, Any]:
+    def get(self, path: str, params: Mapping[str, str | Sequence[str]]) -> dict[str, Any]:
         self._calls += 1
         if self._calls > self._fail_after:
             raise refused(f"GET {path}", 503, '{"detail":{"code":"HUB_DOWN"}}')
@@ -61,6 +50,30 @@ class _CountingPresignTransport:
 
     def post(self, path: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         raise SyncTransportError(f"unexpected POST {path}")
+
+
+def _seed_bundle(s3: InMemoryAssetS3, cfg: CloudConfig, tmp_path: Path, stable_id: str) -> dict[str, str]:
+    """Upload a publishable schema v3 demucs bundle and return its index entry (#17091)."""
+    import hashlib
+
+    from tests.stems.v3_bundle import write_source, write_v3_bundle
+
+    source = write_source(tmp_path / "music" / f"{stable_id}.mp3")
+    bundle = write_v3_bundle(
+        tmp_path / "staged" / stable_id,
+        stable_id,
+        source,
+        parts=("vocals", "drums", "bass", "other"),
+        layout="demucs4",
+        model={"name": "htdemucs", "version": "4.0.1"},
+    )
+    entry: dict[str, str] = {}
+    for path in sorted(bundle.iterdir()):
+        body = path.read_bytes()
+        digest = hashlib.sha256(body).hexdigest()
+        s3.put_object_if_none_match(cfg.audio_bucket, asset_object_key(digest), body)
+        entry[path.name] = digest
+    return entry
 
 
 def _hub_stems_client(
@@ -95,9 +108,7 @@ def _hub_assets_client(
     return TestClient(app)
 
 
-def _presign_payload(
-    cfg: CloudConfig, entry: dict[str, str], bodies: dict[str, bytes]
-) -> dict[str, object]:
+def _presign_payload(cfg: CloudConfig, entry: dict[str, str], bodies: dict[str, bytes]) -> dict[str, object]:
     from apps.cloud.asset_store import presign_url
 
     return {
@@ -115,14 +126,12 @@ def _presign_payload(
 
 @pytest.mark.requirement("STEM-35")
 @pytest.mark.requirement("SYNCEXPORT-14755")
-def test_bulk_hydrate_hub_unreachable_before_work_returns_503(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulk_hydrate_hub_unreachable_before_work_returns_503(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] hub unreachable before bulk work [then] 503 SYNC_HUB_UNREACHABLE, [else stop]."""
     data_dir = tmp_path / "data"
     cfg = _cfg()
     s3 = InMemoryAssetS3()
-    entry = _seed_bundle(s3, cfg, "hub-track")
+    entry = _seed_bundle(s3, cfg, tmp_path, "hub-track")
     save_cached_index(data_dir, {"hub-track": entry})
     source = HubPresignedSource(
         data_dir=data_dir,
@@ -154,14 +163,12 @@ def test_bulk_hydrate_hub_unreachable_before_work_returns_503(
 
 
 @pytest.mark.requirement("SYNCEXPORT-14755")
-def test_bulk_hydrate_missing_ids_returns_400(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulk_hydrate_missing_ids_returns_400(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] bulk-hydrate has no stable_ids or playlist [then] 400 structured detail, [else stop]."""
     data_dir = tmp_path / "data"
     cfg = _cfg()
     s3 = InMemoryAssetS3()
-    entry = _seed_bundle(s3, cfg, "hub-track")
+    entry = _seed_bundle(s3, cfg, tmp_path, "hub-track")
     save_cached_index(data_dir, {"hub-track": entry})
     source = HubPresignedSource(
         data_dir=data_dir,
@@ -201,7 +208,7 @@ def test_bulk_hydrate_hub_5xx_mid_pass_returns_200_partial_hub_error(
     index: dict[str, dict[str, str]] = {}
     bodies: dict[str, bytes] = {}
     for stable_id in stable_ids:
-        entry = _seed_bundle(s3, cfg, stable_id)
+        entry = _seed_bundle(s3, cfg, tmp_path, stable_id)
         index[stable_id] = entry
         for digest in entry.values():
             bodies[digest] = s3.store[(cfg.audio_bucket, asset_object_key(digest))][0]
@@ -212,10 +219,7 @@ def test_bulk_hydrate_hub_5xx_mid_pass_returns_200_partial_hub_error(
     )
 
     with serve_presigned_assets(cfg, bodies):
-        presign_by_id = {
-            stable_id: _presign_payload(cfg, entry, bodies)
-            for stable_id, entry in index.items()
-        }
+        presign_by_id = {stable_id: _presign_payload(cfg, entry, bodies) for stable_id, entry in index.items()}
         transport = _CountingPresignTransport(
             presign_by_stable_id=presign_by_id,
             fail_after=2,
@@ -256,7 +260,7 @@ def test_part_route_hub_unreachable_returns_503_sync_hub_unreachable(
     data_dir = tmp_path / "data"
     cfg = _cfg()
     s3 = InMemoryAssetS3()
-    entry = _seed_bundle(s3, cfg, "hub-part-track")
+    entry = _seed_bundle(s3, cfg, tmp_path, "hub-part-track")
     save_cached_index(data_dir, {"hub-part-track": entry})
     source = HubPresignedSource(
         data_dir=data_dir,
@@ -280,16 +284,14 @@ def test_part_route_hub_unreachable_returns_503_sync_hub_unreachable(
 
 
 @pytest.mark.requirement("STEM-35")
-def test_bulk_hydrate_healthy_hub_regression(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulk_hydrate_healthy_hub_regression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] hub path is not used and source is healthy [then] bulk-hydrate unchanged, [else stop]."""
     data_dir = tmp_path / "custom-data"
     cfg = _cfg()
     s3 = InMemoryAssetS3()
     from apps.cloud.stem_source import DirectR2Source
 
-    entry = _seed_bundle(s3, cfg, "http-track")
+    entry = _seed_bundle(s3, cfg, tmp_path, "http-track")
     save_cached_index(data_dir, {"http-track": entry})
     monkeypatch.setattr(
         "apps.cloud.stem_source.resolve_stem_hydration_source",
@@ -315,9 +317,7 @@ class _MonthlyCapTransport:
         self._status_code = status_code
         self._code = code
 
-    def get(
-        self, path: str, params: Mapping[str, str | Sequence[str]]
-    ) -> dict[str, Any]:
+    def get(self, path: str, params: Mapping[str, str | Sequence[str]]) -> dict[str, Any]:
         detail = json.dumps({"detail": {"code": self._code}})
         raise refused(f"GET {path}", self._status_code, detail)
 
@@ -331,7 +331,7 @@ def _cap_bulk_response(
     data_dir = tmp_path / "data"
     cfg = _cfg()
     s3 = InMemoryAssetS3()
-    entry = _seed_bundle(s3, cfg, "capped-track")
+    entry = _seed_bundle(s3, cfg, tmp_path, "capped-track")
     save_cached_index(data_dir, {"capped-track": entry})
     source = HubPresignedSource(
         data_dir=data_dir,
@@ -359,29 +359,21 @@ def _cap_bulk_response(
     return resp.status_code, detail
 
 
-def test_bulk_hydrate_cap_refusal_answers_429(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulk_hydrate_cap_refusal_answers_429(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[if] the bulk route flattens a spent month to 502 [then] broken.
 
     Codex round 6: `_bulk_hydrate_stems_impl` catches StemSourceError and
     `_raise_stem_source_error` mapped every non-unreachable code to 502, so
     the agent-native bulk route retried a refusal that cannot change.
     """
-    status, body = _cap_bulk_response(
-        tmp_path, monkeypatch, 429, "CLOUDSTEMS_MONTHLY_CAP_REACHED"
-    )
+    status, body = _cap_bulk_response(tmp_path, monkeypatch, 429, "CLOUDSTEMS_MONTHLY_CAP_REACHED")
     assert status == 429, body
     assert body["code"] == "CLOUDSTEMS_MONTHLY_CAP_REACHED"
 
 
-def test_bulk_hydrate_cap_unset_refusal_answers_503(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulk_hydrate_cap_unset_refusal_answers_503(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The operator-fixable refusal keeps its own code at the bulk route."""
-    status, body = _cap_bulk_response(
-        tmp_path, monkeypatch, 503, "CLOUDSTEMS_MONTHLY_CAP_UNSET"
-    )
+    status, body = _cap_bulk_response(tmp_path, monkeypatch, 503, "CLOUDSTEMS_MONTHLY_CAP_UNSET")
     assert status == 503, body
     assert body["code"] == "CLOUDSTEMS_MONTHLY_CAP_UNSET"
 
@@ -401,7 +393,7 @@ def test_bulk_hydrate_size_probe_failure_names_the_size_endpoint(
     data_dir = tmp_path / "data"
     cfg = _cfg()
     s3 = InMemoryAssetS3()
-    entry = _seed_bundle(s3, cfg, "hub-track")
+    entry = _seed_bundle(s3, cfg, tmp_path, "hub-track")
     save_cached_index(data_dir, {"hub-track": entry})
     source = HubPresignedSource(
         data_dir=data_dir,

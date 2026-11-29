@@ -321,10 +321,10 @@ def test_publish_queue_is_bounded_so_ram_cannot_run_away(
 # asset-store layer was inert in production while these tests passed. Captured
 # from `ls -la --time-style=long-iso` on bifrost2, Sun 31 Aug 2026.
 _LISTING = """total 72452
-drwxr-xr-x 1 steve 197121        0 2026-07-24 10:08 .
-drwxr-xr-x 1 steve 197121        0 2026-07-24 10:08 ..
--rw-r--r-- 1 steve 197121 74182344 2026-07-24 10:08 vocals.flac
--rw-r--r-- 1 steve 197121     1204 2026-07-24 10:08 manifest.json
+drwxr-xr-x 1 dev 197121        0 2026-07-24 10:08 .
+drwxr-xr-x 1 dev 197121        0 2026-07-24 10:08 ..
+-rw-r--r-- 1 dev 197121 74182344 2026-07-24 10:08 vocals.flac
+-rw-r--r-- 1 dev 197121     1204 2026-07-24 10:08 manifest.json
 """
 
 
@@ -335,8 +335,8 @@ def test_remote_sizes_reads_the_byte_column() -> None:
 
 def test_remote_dirs_drops_dot_entries() -> None:
     listing = _LISTING.replace(
-        "-rw-r--r-- 1 steve 197121 74182344 2026-07-24 10:08 vocals.flac",
-        "drwxr-xr-x 1 steve 197121        0 2026-07-24 10:08 bundle1",
+        "-rw-r--r-- 1 dev 197121 74182344 2026-07-24 10:08 vocals.flac",
+        "drwxr-xr-x 1 dev 197121        0 2026-07-24 10:08 bundle1",
     )
     assert remote_dirs(listing) == {"bundle1"}
 

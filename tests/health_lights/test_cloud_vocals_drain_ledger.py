@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import threading
 import time
@@ -21,10 +20,6 @@ from tests.health_lights.conftest import Library
 pytestmark = pytest.mark.requirement("HEALTH-08")
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_r2_does_not_confirm_stays_in_the_ledger_and_blocks_the_next_fetch(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -37,7 +32,7 @@ def test_a_bundle_r2_does_not_confirm_stays_in_the_ledger_and_blocks_the_next_fe
     rig = CloudRig(library, cfg, tmp_path, monkeypatch, cloud_ids=("a", "b", "c"), cap=1)
     assert rig.drain.tick() == "ran:vocals"
     first = rig.source.fetched[0]
-    local = library.stems / first / "vocals.wav"
+    local = library.stems / first / "vocals.mp3"
     original = local.read_bytes()
     local.write_bytes(b"re-rendered locally")
 
@@ -52,10 +47,6 @@ def test_a_bundle_r2_does_not_confirm_stays_in_the_ledger_and_blocks_the_next_fe
     assert rig.bundles() == [rig.source.fetched[1]]
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_an_eviction_pass_removed_first_does_not_break_the_release(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -82,10 +73,6 @@ def test_a_bundle_an_eviction_pass_removed_first_does_not_break_the_release(
 
 
 @pytest.mark.parametrize("swap", ["other-file-names", "removed"])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_swapped_for_other_file_names_at_release_stays_in_the_ledger(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap: str
 ) -> None:
@@ -124,10 +111,6 @@ def test_a_bundle_swapped_for_other_file_names_at_release_stays_in_the_ledger(
 
 
 @pytest.mark.parametrize("writer", ["mid-swap", "removed"])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_missing_only_mid_swap_keeps_its_ledger_entry(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
 ) -> None:
@@ -166,10 +149,6 @@ def test_a_bundle_missing_only_mid_swap_keeps_its_ledger_entry(
 
 
 @pytest.mark.parametrize("writer", ["mid-swap", "removed"])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_release_scan_that_lands_mid_swap_keeps_the_ledger_entry(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
 ) -> None:
@@ -219,10 +198,6 @@ def test_a_release_scan_that_lands_mid_swap_keeps_the_ledger_entry(
         assert first not in rig.bundles() and ledger == [] and released is True
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_the_claim_declines_stays_in_the_ledger_for_the_next_release(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,10 +222,6 @@ def test_a_bundle_the_claim_declines_stays_in_the_ledger_for_the_next_release(
     assert rig.cloud._store.load() == []
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_bundle_open_on_a_deck_at_release_stays_in_the_ledger_until_the_deck_lets_go(
     library: Library, cfg, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

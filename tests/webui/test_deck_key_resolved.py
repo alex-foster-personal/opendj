@@ -1,6 +1,6 @@
 """DECK-KEY-01: the deck loads exactly the key the library row shows.
 
-"Viva - The cut" (Thu 5 Nov 2026): 12 of 53 tracks showed a key in the library
+"Warm-up crate" (Thu 5 Nov 2026): 12 of 53 tracks showed a key in the library
 (11 from Mixed In Key's tag, 1 dimmed "4A?" guess) and a blank "--" on the deck.
 The deck loads through ``GET /tracks/{id}``, which resolved the key apart from
 the row; both now go through ``key_chain_for_track``.

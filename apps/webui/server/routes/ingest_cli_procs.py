@@ -131,8 +131,11 @@ def unregister(proc: subprocess.Popen[str]) -> None:
         _procs.discard(proc)
 
 
-def stop_all() -> int:
+def stop_all(within_s: float | None = None) -> int:
     """Stop every running CLI and its descendants within :data:`STOP_ALL_MAX_S`.
+
+    ``within_s`` tightens that bound, for a quit whose watchdog would reap
+    sooner: the SIGTERM grace and the SIGKILL wait then share ``within_s``.
 
     Every process is signalled first and then all of them share ONE grace
     window, so the total is bounded no matter how many CLIs run or how many
@@ -150,7 +153,7 @@ def stop_all() -> int:
         _procs.clear()
     if not running:
         return 0
-    _stop(running)
+    _stop(running, within_s=within_s)
     log.info("shutdown stopped %d running pipeline CLI(s)", len(running))
     return len(running)
 
@@ -268,14 +271,33 @@ def _capture_group(proc: subprocess.Popen[str]) -> _CapturedGroup | None:
     )
 
 
-def _stop(running: list[subprocess.Popen[str]]) -> None:
+def _stop_budget(within_s: float | None) -> tuple[float, float]:
+    """(SIGTERM grace, SIGKILL wait), shrunk to fit ``within_s`` when it is tighter."""
+    if within_s is None or within_s >= STOP_ALL_MAX_S:
+        return STOP_GRACE_S, KILL_WAIT_S
+    within_s = max(0.0, within_s)
+    grace = min(STOP_GRACE_S, within_s * STOP_GRACE_S / STOP_ALL_MAX_S)
+    return grace, within_s - grace
+
+
+def _stop(running: list[subprocess.Popen[str]], within_s: float | None = None) -> None:
+    grace_s, kill_wait_s = _stop_budget(within_s)
     descendants = [member for proc in running for member in _descendants(proc)]
     groups = _owned_groups(running)
     try:
         _signal(running, descendants, groups, kill=False)
-        alive = _wait(running, descendants, STOP_GRACE_S)
+        alive = _wait(running, descendants, grace_s)
         _signal(running, alive, groups, kill=True)
-        _wait(running, alive, KILL_WAIT_S)
+        survivors = _wait(running, alive, kill_wait_s)
+        unexited = [proc.pid for proc in running if proc.poll() is None]
+        if survivors or unexited:
+            log.warning(
+                "shutdown: pipeline CLI(s) %s and descendant(s) %s still alive after "
+                "%.1fs; left for the quit watchdog's reap",
+                unexited,
+                [member.pid for member in survivors],
+                grace_s + kill_wait_s,
+            )
     finally:
         _close_leader_pidfds(groups)
 

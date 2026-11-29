@@ -126,41 +126,131 @@ export type HeadphoneOutput = (typeof mixerState)['headphones']['outputs'][numbe
  */
 export type MonitorSource = () => { context: AudioContext; masterGain: GainNode };
 
-function _setRoutingRefusal(refusal: IoRoutingRefusal, toast = false): void {
+/**
+ * Every bus keeps its own refusal (issue #16977): one bus's refusal never
+ * overwrites another's. `routing_refusal` stays one nullable field (the server
+ * model and snapshots carry exactly one) and shows the newest refusal still
+ * standing; when it clears, the next one still standing shows again.
+ * `revision` is the counter value the entry was written at, so an operation
+ * clears only a refusal that already stood when it started. `kind` is set where
+ * the refusal is raised: `stale` stands until its device is listed again,
+ * `collision` only while another bus shares its output, `other` until the
+ * bus's next landed pick.
+ */
+type _RefusalKind = 'stale' | 'collision' | 'other';
+type _BusRefusal = { refusal: IoRoutingRefusal; revision: number; kind: _RefusalKind };
+const _busRefusals = new Map<IoRoutingRefusalBus, _BusRefusal>();
+
+function _publishRoutingRefusal(): void {
+	const shown = [..._busRefusals.values()].at(-1);
+	mixerState.headphones.routing_refusal = shown === undefined ? null : { ...shown.refusal };
+}
+
+function _setRoutingRefusal(
+	refusal: IoRoutingRefusal,
+	toast = false,
+	kind: _RefusalKind = 'other'
+): void {
 	_routingRefusalRevision += 1;
-	mixerState.headphones.routing_refusal = { ...refusal };
+	// Re-inserted so the newest refusal is the one shown.
+	_busRefusals.delete(refusal.bus);
+	_busRefusals.set(refusal.bus, {
+		refusal: { ...refusal },
+		revision: _routingRefusalRevision,
+		kind
+	});
+	_publishRoutingRefusal();
 	recordPerfEvent('audio-io-routing-refused', refusal.message, null, 'warn');
 	if (toast) pushToast(refusal.message, 'warn', undefined, undefined, {}, 'performance:io:routing-refusal');
 }
 
 let _routingRefusalRevision = 0;
 
+function _dropRoutingRefusal(bus: IoRoutingRefusalBus): void {
+	if (!_busRefusals.delete(bus)) return;
+	_routingRefusalRevision += 1;
+	_publishRoutingRefusal();
+}
+
 function _clearRoutingRefusal(bus?: IoRoutingRefusalBus, expectedRevision?: number): void {
-	const current = mixerState.headphones.routing_refusal ?? null;
-	if (
-		current !== null &&
-		(bus === undefined || current.bus === bus) &&
-		(expectedRevision === undefined || expectedRevision === _routingRefusalRevision)
-	) {
-		mixerState.headphones.routing_refusal = null;
-		_routingRefusalRevision += 1;
+	for (const [key, entry] of [..._busRefusals]) {
+		if (bus !== undefined && key !== bus) continue;
+		// A refusal written after this operation started is not this operation's to clear.
+		if (expectedRevision !== undefined && entry.revision > expectedRevision) continue;
+		_dropRoutingRefusal(key);
 	}
 }
 
 function _clearOutputRoutingRefusal(expectedRevision?: number): void {
-	const bus = mixerState.headphones.routing_refusal?.bus;
-	if (bus === 'master' || bus === 'cue' || bus === 'booth')
-		_clearRoutingRefusal(bus, expectedRevision);
+	for (const bus of ['master', 'cue', 'booth'] as const) _clearRoutingRefusal(bus, expectedRevision);
+}
+
+function _resetRoutingRefusals(): void {
+	_busRefusals.clear();
+	_routingRefusalRevision += 1;
+	mixerState.headphones.routing_refusal = null;
+}
+
+/** Whether `deviceId` on `bus` still shares an output with another bus's live pick. */
+function _stillCollides(bus: IoRoutingRefusalBus, deviceId: string): boolean {
+	const outputs = mixerState.headphones.outputs;
+	const masterId = mixerState.headphones.selected_master_output_device_id;
+	const cueId = mixerState.headphones.selected_output_device_id;
+	const boothId = mixerState.booth.selected_output_device_id;
+	const shares = (other: string | null): boolean =>
+		other !== null && other !== undefined && sameOutputDevice(outputs, deviceId, other);
+	if (bus === 'master') {
+		return shares(boothId) || (mixerState.headphones.output_mode === 'two_outputs' && shares(cueId));
+	}
+	if (bus === 'cue') {
+		if (shares(boothId)) return true;
+		return (
+			dualSinkAssignment({
+				outputs,
+				selectedCueId: deviceId,
+				selectedMasterId: masterId,
+				currentRoomId: _nativeCueSink === null ? undefined : _nativeRoomOutputId
+			}).cueRefusal !== undefined
+		);
+	}
+	if (bus === 'booth') {
+		return (
+			dualSinkAssignment({
+				outputs,
+				selectedCueId: cueId,
+				selectedMasterId: masterId,
+				selectedBoothId: deviceId
+			}).boothRefusal !== undefined
+		);
+	}
+	return false;
+}
+
+/**
+ * Drop the refusals the current devices and picks no longer justify: a
+ * stale-device refusal once its device is listed again, and a collision once
+ * the other bus has moved off the shared output.
+ */
+function _clearResolvedRoutingRefusals(): void {
+	for (const [bus, { refusal, kind }] of [..._busRefusals]) {
+		const listed = (bus === 'input' ? mixerState.headphones.inputs : mixerState.headphones.outputs).some(
+			(device) => device.id === refusal.device_id
+		);
+		const resolved =
+			kind === 'stale' ? listed : kind === 'collision' && !_stillCollides(bus, refusal.device_id);
+		if (resolved) _dropRoutingRefusal(bus);
+	}
 }
 
 function _refuseRouting(
 	bus: IoRoutingRefusalBus,
 	deviceId: string,
 	message: string,
-	code: IoRoutingRefusalCode = 'invalid'
+	code: IoRoutingRefusalCode = 'invalid',
+	kind: _RefusalKind = 'other'
 ): never {
 	const refusal = { bus, device_id: deviceId, message, code } satisfies IoRoutingRefusal;
-	_setRoutingRefusal(refusal);
+	_setRoutingRefusal(refusal, false, kind);
 	throw new IoRoutingRefusalError(refusal);
 }
 
@@ -182,13 +272,21 @@ function _staleDeviceMessage(bus: IoRoutingRefusalBus, deviceId: string): string
 	return `${role} device ${deviceId} is no longer available. Rescan the audio devices, then choose an available ${role} device.`;
 }
 
+/**
+ * Refuse a pick of a device that is not listed, as this bus's panel refusal
+ * with its guidance (issue #16977). Runs before `assertHeadphoneOutputSelection`,
+ * whose RangeError for the same case would otherwise skip the refusal.
+ */
 function _assertListedDevice(
 	bus: IoRoutingRefusalBus,
 	deviceId: string,
 	devices: readonly { id: string }[]
 ): void {
+	if (typeof deviceId !== 'string' || deviceId.trim() === '') {
+		throw new TypeError('headphone output device id must be a non-empty string');
+	}
 	if (!devices.some((device) => device.id === deviceId)) {
-		_refuseRouting(bus, deviceId, _staleDeviceMessage(bus, deviceId));
+		_refuseRouting(bus, deviceId, _staleDeviceMessage(bus, deviceId), 'invalid', 'stale');
 	}
 }
 
@@ -1712,6 +1810,7 @@ export function setHeadphoneOutputMode(mode: unknown): void {
 	mixerState.headphones.split_reason = null;
 	_setOutputMode(mode, 'operator');
 	if (previousMode !== mode && mode !== 'two_outputs') _clearOutputRoutingRefusal(refusalRevision);
+	_clearResolvedRoutingRefusals();
 	applyHeadphoneMix();
 }
 
@@ -3205,8 +3304,7 @@ function _disposeHeadphoneGraph(): void {
 /** Route teardown: retire every in-flight operation, then release the graph. */
 export function disposeHeadphoneMonitor(): void {
 	_headphoneGeneration += 1;
-	_routingRefusalRevision += 1;
-	mixerState.headphones.routing_refusal = null;
+	_resetRoutingRefusals();
 	_lastMonitorSource = undefined;
 	_rememberedCueId = null;
 	_cueClearedByOperator = false;
@@ -3422,7 +3520,7 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 			device_id: previousMasterId,
 			message: _staleDeviceMessage('master', previousMasterId),
 			code: 'invalid'
-		});
+		}, false, 'stale');
 	}
 	if (previousCueId !== null && !listing.outputs.some((output) => output.id === previousCueId)) {
 		_setRoutingRefusal({
@@ -3430,7 +3528,7 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 			device_id: previousCueId,
 			message: _staleDeviceMessage('cue', previousCueId),
 			code: 'invalid'
-		});
+		}, false, 'stale');
 	}
 	if (previousInputId !== null && !listing.inputs.some((input) => input.id === previousInputId)) {
 		_setRoutingRefusal({
@@ -3438,7 +3536,7 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 			device_id: previousInputId,
 			message: _staleDeviceMessage('input', previousInputId),
 			code: 'invalid'
-		});
+		}, false, 'stale');
 	}
 	if (previousCueId !== null) _rememberedCueId = previousCueId;
 	if (previousBoothId !== null) _rememberedBoothId = previousBoothId;
@@ -3560,7 +3658,7 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 			device_id: previousCueId ?? mixerState.headphones.selected_master_output_device_id ?? '',
 			message: assignment.cueRefusal,
 			code: 'invalid'
-		}, true);
+		}, true, 'collision');
 	}
 	if (assignment.boothRefusal !== undefined) {
 		_setRoutingRefusal({
@@ -3568,8 +3666,10 @@ export async function refreshHeadphoneOutputs(monitorSource?: MonitorSource): Pr
 			device_id: previousBoothId ?? '',
 			message: assignment.boothRefusal,
 			code: 'invalid'
-		}, true);
+		}, true, 'collision');
 	}
+	// A returned device or a moved-off collision no longer justifies its refusal.
+	_clearResolvedRoutingRefusals();
 	mixerState.headphones.device_access = access;
 	applyHeadphoneMix();
 	try {
@@ -3782,7 +3882,7 @@ function _assertCueNotOnMainOutput(cueId: string): void {
 		const label =
 			mixerState.headphones.outputs.find((output) => output.id === boothId)?.label ?? boothId;
 		const refusal = sameDeviceBoothRefusalText('HEADPHONE CUE', label);
-		_refuseRouting('cue', cueId, refusal);
+		_refuseRouting('cue', cueId, refusal, 'invalid', 'collision');
 	}
 	const assignment = dualSinkAssignment({
 		outputs: mixerState.headphones.outputs,
@@ -3791,7 +3891,7 @@ function _assertCueNotOnMainOutput(cueId: string): void {
 		currentRoomId: _nativeCueSink === null ? undefined : _nativeRoomOutputId
 	});
 	if (assignment.cueRefusal === undefined) return;
-	_refuseRouting('cue', cueId, assignment.cueRefusal);
+	_refuseRouting('cue', cueId, assignment.cueRefusal, 'invalid', 'collision');
 }
 
 /** CUEOUT-13: pin or clear the independent room-mix BOOTH sink. */
@@ -3813,6 +3913,7 @@ export async function selectBoothOutput(
 		_rememberedBoothId = null;
 		_boothClearedByOperator = true;
 		_rememberSavedOutput('booth', null);
+		_clearResolvedRoutingRefusals();
 		return;
 	}
 	if (deviceId.trim() === '')
@@ -3826,8 +3927,8 @@ export async function selectBoothOutput(
 		);
 	}
 	_requireOutputSelectionApi();
-	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
 	_assertListedDevice('booth', deviceId, mixerState.headphones.outputs);
+	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
 	const assignment = dualSinkAssignment({
 		outputs: mixerState.headphones.outputs,
 		selectedCueId: mixerState.headphones.selected_output_device_id,
@@ -3835,7 +3936,7 @@ export async function selectBoothOutput(
 		selectedBoothId: deviceId
 	});
 	if (assignment.boothRefusal !== undefined) {
-		_refuseRouting('booth', deviceId, assignment.boothRefusal);
+		_refuseRouting('booth', deviceId, assignment.boothRefusal, 'invalid', 'collision');
 	}
 	const previous = mixerState.booth.selected_output_device_id;
 	const { context, masterGain } = monitorSource();
@@ -3849,6 +3950,7 @@ export async function selectBoothOutput(
 		_boothClearedByOperator = false;
 		_rememberSavedOutput('booth', deviceId);
 		_clearRoutingRefusal('booth', refusalRevision);
+		_clearResolvedRoutingRefusals();
 		_lastMonitorSource = monitorSource;
 	} catch (error) {
 		mixerState.booth.selected_output_device_id = previous;
@@ -3866,8 +3968,8 @@ export async function selectHeadphoneOutput(
 	const previousActive = mixerState.headphones.active;
 	const previousMode = mixerState.headphones.output_mode;
 	const refusalRevision = _routingRefusalRevision;
-	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
 	_assertListedDevice('cue', deviceId, mixerState.headphones.outputs);
+	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
 	_assertCueNotOnMainOutput(deviceId);
 	// AIRPLAY-MAIN-01: refused before the try, like CUEOUT-26's MAIN refusal,
 	// so the live CUE route is never marked failed by a pick that cannot work.
@@ -3890,6 +3992,7 @@ export async function selectHeadphoneOutput(
 			const live = _headphoneNodes;
 			if (live !== null && mixerState.headphones.active) _startHeadphoneLiveness(live);
 			_clearRoutingRefusal('cue', refusalRevision);
+			_clearResolvedRoutingRefusals();
 			return;
 		}
 		// The first of overlapping picks notes what it found; later ones keep
@@ -3947,6 +4050,7 @@ export async function selectHeadphoneOutput(
 		_lastMonitorSource = monitorSource;
 		_startHeadphoneLiveness(nodes);
 		_clearRoutingRefusal('cue', refusalRevision);
+		_clearResolvedRoutingRefusals();
 	} catch (error) {
 		if (cueSerial === null) {
 			throw error;
@@ -4065,8 +4169,8 @@ export async function selectMasterOutput(
 	const generation = _headphoneGeneration;
 	const previousId = mixerState.headphones.selected_master_output_device_id;
 	const refusalRevision = _routingRefusalRevision;
-	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
 	_assertListedDevice('master', deviceId, mixerState.headphones.outputs);
+	assertHeadphoneOutputSelection(deviceId, mixerState.headphones.outputs);
 	// CUEOUT-26: refused before the try, so a refusal never marks the live
 	// MAIN route failed; the current MAIN keeps playing. A refusal is not a
 	// pick, so it takes no serial and supersedes nothing.
@@ -4079,7 +4183,7 @@ export async function selectMasterOutput(
 		const label =
 			mixerState.headphones.outputs.find((output) => output.id === boothId)?.label ?? boothId;
 		const refusal = sameDeviceBoothRefusalText('MAIN', label);
-		_refuseRouting('master', deviceId, refusal);
+		_refuseRouting('master', deviceId, refusal, 'invalid', 'collision');
 	}
 	if (
 		mixerState.headphones.output_mode === 'two_outputs' &&
@@ -4092,7 +4196,7 @@ export async function selectMasterOutput(
 		const label =
 			mixerState.headphones.outputs.find((output) => output.id === cueId)?.label ?? cueId;
 		const refusal = sameDeviceCueRefusalText(label, 'MAIN');
-		_refuseRouting('master', deviceId, refusal);
+		_refuseRouting('master', deviceId, refusal, 'invalid', 'collision');
 	}
 	// Ordering: validate, THEN take the serial, THEN cause side effects. After
 	// every await the pick asks whether it is still current BEFORE it publishes
@@ -4174,6 +4278,7 @@ export async function selectMasterOutput(
 				_publishMasterSink(context);
 				mixerState.headphones.error = null;
 				_clearRoutingRefusal('master', refusalRevision);
+				_clearResolvedRoutingRefusals();
 			}
 			return;
 		}
@@ -4207,6 +4312,7 @@ export async function selectMasterOutput(
 		else _publishReopenFailure(reopenFailure);
 		_rememberSavedOutput('master', deviceId);
 		if (reopenFailure === null) _clearRoutingRefusal('master', refusalRevision);
+		_clearResolvedRoutingRefusals();
 	} catch (error) {
 		if (error instanceof IoRoutingRefusalError) throw error;
 		if (serial !== null && superseded()) {
@@ -4246,8 +4352,8 @@ export async function selectAudioInput(deviceId: string): Promise<void> {
 	const generation = _headphoneGeneration;
 	const refusalRevision = _routingRefusalRevision;
 	try {
-		assertHeadphoneOutputSelection(deviceId, mixerState.headphones.inputs);
 		_assertListedDevice('input', deviceId, mixerState.headphones.inputs);
+		assertHeadphoneOutputSelection(deviceId, mixerState.headphones.inputs);
 		requireHeadphoneDeviceApi();
 		_assertCurrentHeadphoneOperation(generation, null);
 		mixerState.headphones.selected_input_device_id = deviceId;

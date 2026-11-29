@@ -6,7 +6,6 @@ replacement between scan and write, decode races, and sibling continuation.
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from pathlib import Path
@@ -16,6 +15,7 @@ import pytest
 from apps.lyrics import library_verdicts, store
 from apps.webui.server.stem_artifacts import load_stem_bundle
 from tests.stems import fifo_part
+from tests.stems.swap_in import swap_in
 
 from .conftest import seed_track
 from .library_verdicts_test_support import (
@@ -23,6 +23,7 @@ from .library_verdicts_test_support import (
     _mutate_manifest_model_version,
     _seed_matching_cache,
     _stems_root,
+    _write_publishable_bundle,
     _write_wav_bundle,
     require_pinnable_stem_parts,
 )
@@ -174,10 +175,6 @@ def test_write_candidate_refuses_a_bundle_replaced_after_the_scan(conn, data_dir
 
 @pytest.mark.requirement("STEM-58")
 @pytest.mark.parametrize("path", ["cached", pytest.param("derived", marks=pytest.mark.requires_audio_stack)])
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17094",
-)
 def test_the_verdict_is_written_before_a_waiting_swap_can_land(conn, data_dir, tmp_path, monkeypatch, path) -> None:
     """[if] a swap can land between the last generation check and the verdict upsert [then] fail, [else stop].
 
@@ -197,22 +194,18 @@ def test_the_verdict_is_written_before_a_waiting_swap_can_land(conn, data_dir, t
     import threading
     import time
 
-    from apps.stems.bundle_lock import bundle_lock, replace_bundle_dir
-
     sid = f"sid-swap-at-upsert-{path}"
     seed_track(conn, sid)
     stems_root = _stems_root(data_dir)
     bundle_dir = _write_wav_bundle(stems_root, sid)
-    fresh = _write_wav_bundle(tmp_path / "fresh", sid)
-    _mutate_manifest_model_version(fresh, "9.9.9")
+    fresh = _write_publishable_bundle(tmp_path / "fresh", sid, model_version="9.9.9")
     bundle = load_stem_bundle(sid, stems_dir=stems_root)
     source = library_verdicts._bundle_source_label(bundle)
     if path == "cached":
         _seed_matching_cache(data_dir, sid, bundle, coverage_pct=12.0)
 
     def swap() -> None:
-        with bundle_lock(bundle_dir):
-            replace_bundle_dir(fresh, bundle_dir)
+        swap_in(fresh, bundle_dir)
 
     writer = threading.Thread(target=swap)
     live_at_upsert: list[str] = []
@@ -259,15 +252,16 @@ def test_coverage_decodes_outside_the_lock_and_refuses_a_bundle_replaced_mid_dec
     never runs); drop the re-check in ``derive_from_generation`` (the
     replaced bundle's coverage is returned).
     """
-    from apps.stems.bundle_lock import bundle_lock, bundle_lock_path, replace_bundle_dir
+    from apps.stems.bundle_lock import bundle_lock_path
 
     sid = "sid-replaced-mid-decode-001"
     stems_root = _stems_root(data_dir)
     bundle_dir = _write_wav_bundle(stems_root, sid)
-    fresh = _write_wav_bundle(tmp_path / "fresh", sid)
+    fresh = _write_publishable_bundle(tmp_path / "fresh", sid)
     bundle = load_stem_bundle(sid, stems_dir=stems_root)
-    require_pinnable_stem_parts(bundle)
     held = fifo_part.make_fifo(bundle_dir / "other.wav")
+    # After make_fifo: a volume that cannot hard-link the FIFO decodes under the lock.
+    require_pinnable_stem_parts(bundle)
     source = library_verdicts._bundle_source_label(bundle)
     lock_path = bundle_lock_path(data_dir, sid)
 
@@ -276,17 +270,26 @@ def test_coverage_decodes_outside_the_lock_and_refuses_a_bundle_replaced_mid_dec
     assert not served.errors and served.opens_under_lock == 0
     assert reused is False and coverage == 0.0, "control: a bundle nobody replaces is measured"
 
-    def replace() -> None:
-        with bundle_lock(bundle_dir):
-            replace_bundle_dir(fresh, bundle_dir)
+    swapped = threading.Event()
 
+    def replace() -> None:
+        swap_in(fresh, bundle_dir)
+        swapped.set()
+
+    # The order is forced, not raced (#17094): the reader takes the bundle lock twice
+    # before it decodes (the identity re-check, then the pin step), and the writer
+    # swaps right after the second release, while the decode waits on the FIFO,
+    # which is only fed once the swap has landed.
     with (
-        fifo_part.serving(bundle_dir / "other.wav", held, lock_path, [replace]) as served,
+        fifo_part.after_the_lock_is_released(
+            lock_path, replace, nth_release=2, by_thread=threading.current_thread()
+        ) as wrote,
+        fifo_part.serving(bundle_dir / "other.wav", held, lock_path, [], feed_after=swapped) as served,
         pytest.raises(RuntimeError, match="changed while it was measured"),
     ):
         library_verdicts.coverage_pct_for_bundle(data_dir, sid, bundle, expected_source=source)
-    assert not served.errors, served.errors
-    assert served.writers_run == 1, "decode ran outside the bundle lock, so the writer ran during decode"
+    assert not served.errors and not wrote.errors, (served.errors, wrote.errors)
+    assert wrote.writers_run == 1, "decode ran outside the bundle lock, so the writer ran during decode"
 
 
 def _wait_past_ctime_of(directory: Path, probe: Path) -> None:

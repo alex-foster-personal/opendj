@@ -239,7 +239,8 @@ test('a same-physical-output pick is refused with a correction and a valid pair 
 
 	await panel.getByLabel('headphone output device').selectOption(main.id);
 	await expect(panel.locator('[data-io-routing-refusal]')).toContainText('Pick another CUE device');
-	await expect(panel.locator('.toast.warn')).toContainText('Pick another CUE device');
+	// Toasts render in the layout's ToastStack, outside the I/O dialog (issue #16977).
+	await expect(page.locator('.toast.warn')).toContainText('Pick another CUE device');
 	const refused = await page.evaluate(
 		() => window.musicDjToolsPerformance!.query().mixer.headphones
 	);

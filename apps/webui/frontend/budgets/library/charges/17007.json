@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 518816,
+  "measured_with_pr": 519179,
+  "sha": "f166cdd529",
+  "date": "Wed 25 Nov 2026",
+  "reason": "PR #17007 (headphone routing refusals kept per bus and cleared when resolved, issue #16977) grows the library surface; measured +363 B gzip over main in CI; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

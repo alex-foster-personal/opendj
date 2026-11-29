@@ -1,7 +1,8 @@
 """What the starter pack button would install, and whether it already is.
 
 Never raises for a network problem: an unreachable host is the ``offline``
-state the onboarding card renders, not an error page.
+state the card renders with a retry, and a 404 on the manifest is
+``not_published``, which hides the card (no pack is out yet).
 
 -Claude
 """
@@ -30,7 +31,8 @@ def starter_pack_status(*, data_dir: Path | None, manifest_url: str) -> dict[str
     try:
         manifest, _ = fetch_manifest(manifest_url)
     except StarterPackError as exc:
-        answer.update(state="offline" if exc.code == "offline" else "unavailable", error=exc.code, message=str(exc))
+        state = exc.code if exc.code in {"offline", "not_published"} else "unavailable"
+        answer.update(state=state, error=exc.code, message=str(exc))
         return answer
     answer["pack"] = {
         "id": manifest.id,
