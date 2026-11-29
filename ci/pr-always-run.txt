@@ -12,7 +12,6 @@
 
 # Pathname and content audit of every tracked file for real identities (OSSPUB-01). Escaped
 # selection on #4871 (a one-file test change selected 1 module and skipped it; red at that head).
-(private path)
 
 # Publish-gate real library fixture classes (#11397): audit_fixture_real_content walks indexed blobs.
 tests/scripts/test_fixture_real_content_gate.py
@@ -26,24 +25,18 @@ tests/scripts/test_oss_private_refs_kept_markdown.py
 # Every marked test in tests/ carries an [if]/[then] intent line (REQHYG).
 # This entry, the ratchet below and (private path) are also pinned at distance 0 on
 # a Python change (TREE_BOOKKEEPING_GUARDS in scripts/ci_test_selection_rules.py, main run 9a7f78f300).
-(private path)
 
 # The requirement-marker ratchet re-runs the marker scan over the whole tree.
-(private path)
 
 # OBS streaming guide pins routes by walking every apps/**/*.py module (issue #15400).
-(private path)
 
 # Every .gitignore pattern is classified exactly by the CloudSync data-class registry.
-(private path)
 
 # Every tracked file has a CI seam class (test_every_tracked_file_has_a_class).
-(private path)
 
 # Content of every tracked regular blob for undeclared database authorities and DDL
 # (tests/ exempt). A narrowed head never selects it: replayed on Tue 13 Oct 2026, a change to
 # CHANGELOG.md (8 modules) or apps/webui/server/app.py (528) left it out.
-(private path)
 
 # Every tracked file under apps/ and scripts/ for naive timestamp defaults (D05). Same replay:
 # left out of both selections.
@@ -78,7 +71,6 @@ tests/scripts/test_node_test_tap_reporter.py
 # whole-tree guard selects that module but not this check, so it must always run.
 # It is the one entry over the 8 s admission line (about 14 s locally): the list stays complete
 # only if it runs on every narrowed head.
-(private path)
 
 # The Denon practice-panel audit recursively scans every shipped device asset for vendor artwork.
 # A new asset can otherwise select only its own test and skip that repository-tree guard.
@@ -93,12 +85,10 @@ tests/stems/test_stems_single_writer.py
 # TEST-BUDGET round 4: sweeps every frontend unit-test source under apps/webui/frontend/tests/unit
 # and the repository root for the files those tests read outside their tree, so no import or
 # coupling link from a change reaches it ((private path)).
-(private path)
 
 # Subtree scans of every `apps/**/*.py`: vendored licenses, native tool paths, GPL tag
 # libraries, rekordbox writeback surfaces, function-body `scripts` imports. Of 12 sampled
 # `apps/` edits, none selected the first three (Tue 13 Oct 2026); each runs under 5 s.
-(private path)
 tests/shared/test_native_tool_paths.py
 tests/shared/test_no_gpl_tag_library.py
 tests/test_rekordbox_writeback_surfaces.py
@@ -133,19 +123,13 @@ tests/quality/test_workspace_ownership_hygiene.py
 tests/quality/test_gate_generated_dup.py
 tests/scripts/test_ci_lock.py
 tests/open_dj/test_glossary.py
-(private path)
-(private path)
-(private path)
 # Committed (private path) must match scripts.adr_allocate.build_adr_index (#7922).
-(private path)
 
 # Read the real tree and assert over every entry, each under 8 s (Tue 13 Oct 2026): frontend
 # sources the agentic primer names, plan-name branching, the test suites gate scope covers, test
 # sources that must not launch the real app, e2e fixture data dirs, the desktop icon set, the
 # icon composer catalog, Playwright configs, and fixed ports in TypeScript.
-(private path)
 tests/entitlements/test_plan_name_branching.py
-(private path)
 tests/scripts/test_app_acceptance_no_real_app.py
 tests/scripts/test_ci_e2e_failure_artifact.py
 tests/scripts/test_desktop_icons.py
@@ -170,10 +154,7 @@ tests/cloudsync/test_soft_delete.py
 # Find the root from `__file__` and assert over the real tree, each under 6 s (Tue 13 Oct 2026):
 # App Store refusal language in every `apps/**/*.py` (`apps/stems/relay/app.py` edits skip it), the
 # conformance corpus round trip, and the preview pins ledger against the committed corpus.
-(private path)
 tests/open_dj/test_corpus_roundtrip.py
-(private path)
-(private path)
 
 # Scan every module under the rekordbox vendor and adapter packages for duplicate hot-cue DDL,
 # from those packages' own `__file__` (a subtree root, outside the derived check's contract, so
@@ -186,7 +167,6 @@ tests/webui/test_rb_vendor_hot_cue_split.py
 # tracked_lockfiles) and checks every tracked lockfile; the toolset pins test expands each `repo:`
 # glob in ci/runner-toolset.yml across the tree. A new lockfile or package.json in an otherwise
 # unrelated directory selects neither. 4.5 s and 4.2 s.
-(private path)
 tests/scripts/test_runner_toolset_repo_pins.py
 
 # Bundled demo-track licence manifest (issue #12247): exercises apps/onboarding and
@@ -197,7 +177,6 @@ tests/onboarding/test_demo_track_licences.py
 # (`apps/analysis_*`) for dataset names the register must hold, and the soft-delete read guard walks every
 # Python file under apps/ for synced-table reads that do not filter `deleted_at`. A new module in a package neither
 # test imports selects neither. 4.2 s and 4.7 s.
-(private path)
 tests/cloudsync/test_soft_delete_read_guard.py
 
 # Every test module under tests/webui and tests/engine_core imports a full-app fixture by name
@@ -210,7 +189,6 @@ tests/webui/test_app_fixtures_imported_by_name.py
 # (test_the_real_repo_is_scanned), so a PR that adds or edits a skill reaches it by no import
 # link. Added with the lint itself on #3846, caught by the derived index-reader check. 15 s for the
 # module in a Linux cloud container (Thu 15 Oct 2026), 8.3 s of it the real-repo scan.
-(private path)
 
 # Every job in .github/workflows/*.yml is pinned to a self-hosted route or allowlisted as hosted
 # with a reason (ADR-NEW-hosted-runner-exit). It globs the whole workflow directory, so a new
@@ -266,7 +244,6 @@ tests/engine_core/test_library_changed_kinds.py
 # Issue #8584 guard: `git ls-files` at the repo root and slides a 2-line window over every
 # tracked path for stale "append flags to performance-register.md" agent copy. A new doc
 # outside the perf docs can miss every import-linked selector and still reach this scan.
-(private path)
 # Every module under apps/ and scripts/ keeps POSIX-only imports guarded (CROSS-6892): an AST
 # scan of the whole tree, so a new module anywhere can break it without an import link.
 tests/test_no_unguarded_posix_imports.py
@@ -276,9 +253,7 @@ tests/test_no_unguarded_posix_imports.py
 tests/scripts/test_quality_latency.py
 
 # Whole-tree index readers found by (private path) (Tue 10 Nov 2026).
-(private path)
 # DOCS-12047: calls terminology_scan.build_records / --check (whole-repo harvest), not import-linked.
-(private path)
 
 # Every tracked path against .gitignore (git ls-files -ci): a tracked generated file broke main twice (reqs.json #12116, coverage-matrix.md #12162).
 tests/quality/test_no_tracked_ignored_files.py

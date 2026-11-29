@@ -146,7 +146,7 @@ blobs byte-by-byte. If deviations appear:
 1. Update this addendum with the observed layout.
 2. Update `encode_cue_point` + `_tsaf_parse_cue_element` together so
    reader and writer stay in lock-step.
-3. Re-run `tests/test_tsaf_cues.py` + `tests/test_djay_writer.py`
+3. Re-run `tests/test_tsaf_cues.py` + an internal file
    (Plan 3).
 
 Any unknown bytes captured during harvest that we cannot decode but

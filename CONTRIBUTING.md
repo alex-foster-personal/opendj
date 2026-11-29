@@ -150,7 +150,7 @@ make lint LINT_PATHS="path/to/file.py"   # only the files you touched
 
 `make lint` reports the absolute count, which is not zero today; the CI gate only fails when a
 count grows. Whole-file formatting of files you did not otherwise change is forbidden except in
-an issue #4456 part pull request that formats a measured cold set (see `(private path)`).
+an issue #4456 part pull request that formats a measured cold set.
 After issue #4456 finishes, it is forbidden again. Local blame with ignore-revs applied:
 `just blame <file>` (passes `--ignore-revs-file` as a flag; do not set
 `git config blame.ignoreRevsFile`, because git config is shared across worktrees). Format-only

@@ -1,6 +1,6 @@
 # Performance rig (PRD)
 
-Status: Partial as of Tue 27 Oct 2026: transport, cues and tempo match the reference products, but LATENCY-01 (30 ms audible) is not shown on real hardware ((private path), "What the measurements say") and the Web Audio phase lock pauses in a hidden tab (section 4); Beat Sync is different by design. Area map: (private path) (engine-core.md for the daemon chassis only). Code: apps/webui/frontend/src/lib/rb/, apps/webui/frontend/src/lib/player/, apps/audio-engine/.
+Status: Partial as of Tue 27 Oct 2026: transport, cues and tempo match the reference products, but LATENCY-01 (30 ms audible) is not shown on real hardware (an internal decision record, "What the measurements say") and the Web Audio phase lock pauses in a hidden tab (section 4); Beat Sync is different by design. Area map: an internal file (engine-core.md for the daemon chassis only). Code: apps/webui/frontend/src/lib/rb/, apps/webui/frontend/src/lib/player/, apps/audio-engine/.
 Requirements: LATENCY-01, LATENCY-02, LATENCY-05, LATENCY-06, DECKUX-31, DECKUX-39, SETSTUB-02, SETSTUB-03, BEATSYNC-GRID-01..03, BEATSYNC-JITTER-01..05, NAE-15, NAE-19, PARITY-10, SEEK-GRID-01..02, ANIM-CLOCK-02..03; proposed: PRD-RIG-01..PRD-RIG-04, not yet allocated.
 
 ## 1. Problem and user
@@ -14,7 +14,7 @@ A working DJ needs four decks that play, cue, seek and tempo-match the instant t
 - djay Pro: a choice between tempo-only sync and beat sync that aligns to the downbeat (Algoriddim iOS manual, download.algoriddim.com).
 - Traktor Pro 4: SYNC matches tempo and beats from its beatgrid analysis (native-instruments.com Traktor Pro 4 manual, "Basic Usage Tutorials").
 
-I did not find any reference product that documents preserving bar position (beat 1 of the bar onto beat 1) as a sync rule; rekordbox's fold is a manual button, not an automatic fallback.
+This review found no reference product that documents preserving bar position (beat 1 of the bar onto beat 1) as a sync rule; rekordbox's fold is a manual button, not an automatic fallback.
 
 ## 3. What Open DJ has today
 
@@ -75,4 +75,4 @@ Analysis (own beatgrid quality, analysis PRD) bounds sync quality. Hot cues and 
 - Mixxx 2.5 manual, manual.mixxx.org/2.5/en/chapters/djing_with_mixxx (12.3, 12.4) and /chapters/user_interface.
 - djay iOS manual, download.algoriddim.com/manual/djay-ios-ipad-manual-loqual.pdf.
 - Traktor Pro 4 manual, docs.native-instruments.com/online-guides/traktor-pro-manual/en/basic-usage-tutorials.
-- Repo: docs/architecture.md; PARITY-TODO.md; (private path) (Beat sync row); .planning/REQUIREMENTS.md.
+- Repo: docs/architecture.md; PARITY-TODO.md; an internal file (Beat sync row); .planning/REQUIREMENTS.md.

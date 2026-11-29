@@ -50,7 +50,7 @@ glide: 128 -> 124 over 16 bars, about 0.2 % per bar, unheard
 
 Not yet as a track-to-track feature. The building blocks are there: when a synced master's
 tempo changes, followers re-anchor through a short ramp (measured near 850 ms, recorded in
-`(private path)` on Thu 1 Oct 2026), and the Rust engine has a linear
+an internal file on Thu 1 Oct 2026), and the Rust engine has a linear
 parameter glide over a fixed number of frames (`apps/audio-engine/src/dsp.rs`). A tempo glide
 across a mix would belong in the auto-play handoff (`apps/webui/frontend/src/lib/rb/auto-play-handoff.ts`)
 (a tempo glide is not yet in Open DJ).

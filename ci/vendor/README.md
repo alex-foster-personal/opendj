@@ -17,14 +17,14 @@ consumer; fleet-af ADR-0001 defines the producer/consumer boundary.
 
 - `tests/scripts/test_vendored_runners_pin.py` — sha256 pin and coverage-gap claims.
 - `tests/scripts/vendored_runners.py` — loader used by the pool tests.
-- `(private path)` — `mq` pool (fully covered by v1).
+- an internal file — `mq` pool (fully covered by v1).
 - `tests/scripts/test_ci_main_fix_runner_reserve.py` — `main-fix` routing labels (v1 seats partial).
 - `tests/scripts/runner_canary_workflow_checks.py` — vendor labels must not collide with vendored pool labels.
 
 ## Coverage gap (never silent)
 
-v1 is the 46 Ansible runners on agentbox, agbox2, and agbox3. **Outside v1:**
-nucbox-wsl x30, bifrost1 x9, megamac-vm x4, and the retired agentbox. Tests naming
+v1 is the 46 Ansible-managed Linux runners. **Outside v1:** a further
+set of WSL, Windows and macOS VM runners. Tests naming
 those hosts keep their current source until a v2 inventory covers them.
 
 ## Refresh

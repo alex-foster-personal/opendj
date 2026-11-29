@@ -44,7 +44,7 @@ which is correct; do not assert either.
   `tools/deck-diagrams/devices/gemini-firstmix/panel.json` (follow-up issue #10915).
 - Guard: `apps/webui/frontend/tests/unit/midi-map-gemini-firstmix.test.mjs`.
 - Unblocking needs a hardware capture (`tools/controller-probe/capture.py`, tier 3 in
-  `(private path)`) or a Gemini publication of a MIDI chart or
+  an internal file) or a Gemini publication of a MIDI chart or
   message list. The capture must record the USB port name the unit announces (no Gemini
   document in this search gives one). A future `nameMatch` must not swallow unrelated Gemini
   catalog ids (`gemini-gmx`, `gemini-g4v`, `gemini-cdmp-7000-l-audio`,

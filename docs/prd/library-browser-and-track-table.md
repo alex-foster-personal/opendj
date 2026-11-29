@@ -1,6 +1,6 @@
 # Library browser and track table (PRD)
 
-Status: Partial as of Tue 27 Oct 2026; no column chooser or column reorder, the multi-pane browser is unproven, the 10k-track listing budget is open, playlist-tree reordering is open, and two Library-mode controls are inert. Area map: (private path) ((private path) for the routes). Code: apps/webui/frontend/src/lib/components/rb/BrowserPanel.svelte, apps/webui/frontend/src/lib/components/rb/browser/, apps/webui/server/routes/{tracks,playlists,playlist_tree,search,library}.py.
+Status: Partial as of Tue 27 Oct 2026; no column chooser or column reorder, the multi-pane browser is unproven, the 10k-track listing budget is open, playlist-tree reordering is open, and two Library-mode controls are inert. Area map: an internal file (an internal file for the routes). Code: apps/webui/frontend/src/lib/components/rb/BrowserPanel.svelte, apps/webui/frontend/src/lib/components/rb/browser/, apps/webui/server/routes/{tracks,playlists,playlist_tree,search,library}.py.
 Requirements: LIBM-01..03, LIBM-08, LIBM-09, LIBM-20..22, LIBM-26, LIBM-29, LIBM-95, LIBM-105, LIBM-120, LIBM-122, LIBM-130, LIBM-133, LIBM-134, LIBM-160..163, LIBM-167, LIBM-171, LIBM-174, LIBM-175, LIBM-182, LIBMX-06, LIBUX-08, LIBUX-14, LIBUX-15, LIBUX-18, LIBUX-22, LIBUX-26, LIBWS-01..05, LIBTREE-01..03, UX-RAIL-01; proposed: PRD-LIB-01..PRD-LIB-07, not yet allocated.
 
 ## 1. Problem and user
@@ -17,7 +17,7 @@ The browser is the surface a DJ touches most: before a set to prepare crates, an
 ## 3. What Open DJ has today
 
 - One shared browser serves both modes: an icon rail, the playlist tree with real counts from `/playlists` and `/health`, and a paned track list; rows arrive hydrated from the listing payloads, with a lazy per-row fetch only for artwork and genre fallback (apps/webui/frontend/src/lib/components/rb/BrowserPanel.svelte:2-10). Library mode (`/`) is a full-window workspace on the same browser with a track inspector and no decks (LIBWS-01..03).
-- Columns in screenshot order: filter funnel, cloud, order number, Preview strip, artwork, title, artist, key, BPM, plays, rating, comments, time, quality badge, energy, genre, stems, lyrics and an AutoPlay rank (apps/webui/frontend/src/lib/rb/library-column-widths.ts:5-29; TrackTable.svelte:8-10). Columns resize by drag (TrackTable.svelte:154-157). I did not find a control to hide, show or reorder columns.
+- Columns in screenshot order: filter funnel, cloud, order number, Preview strip, artwork, title, artist, key, BPM, plays, rating, comments, time, quality badge, energy, genre, stems, lyrics and an AutoPlay rank (apps/webui/frontend/src/lib/rb/library-column-widths.ts:5-29; TrackTable.svelte:8-10). Columns resize by drag (TrackTable.svelte:154-157). This review found no control to hide, show or reorder columns.
 - The table DOM-virtualizes: only the scrolled window plus overscan is mounted, so a multi-thousand-row pane stays cheap (TrackTable.svelte:17-22; LIBM-122), and it scrolls natively on the compositor (LIBM-174).
 - Loading: the browser holds one library index (`GET /api/v1/tracks/index`, apps/webui/server/routes/tracks.py:564; LIBM-171); a playlist pane fills with a 30-row first page, then 500-row pages of `GET /api/v1/playlists/{id}/tracks` (playlists.py:185; LIBM-133, LIBM-134).
 - Search: in-pane client-side search and sort (BrowserPanel.svelte:9), plus a whole-collection FTS5 search over title, artist, genre, comments and tags at `GET /api/v1/search`, default 50 hits, at most 200 (apps/webui/server/routes/search.py:1-9, :25-26). A failed search shows a retry state (LIBMX-06); a hit hidden by active filters is shown with a bypass note (LIBUX-08).
@@ -76,4 +76,4 @@ TrackTable.svelte and BrowserPanel.svelte are hotspot files with a single owner 
 - Mixxx 2.5 manual, manual.mixxx.org/2.5/en/chapters/library.
 - Serato DJ Pro manual, support.serato.com.
 - Traktor Pro 4 manual, native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/Traktor-Pro-4-Manual-English-170724.pdf.
-- Repo: PARITY-TODO.md; .planning/REQUIREMENTS.md (LIBM, LIBMX, LIBUX, LIBWS, LIBTREE); (private path).
+- Repo: PARITY-TODO.md; .planning/REQUIREMENTS.md (LIBM, LIBMX, LIBUX, LIBWS, LIBTREE); an internal file.

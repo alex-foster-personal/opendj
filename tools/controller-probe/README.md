@@ -6,7 +6,7 @@ The instrument that turns a THEORY map into an ADJUDICATED one.
 `apps/webui/frontend/src/lib/rb/midi/maps/ddj-flx4.ts` were both derived from the
 vendor MIDI message list PDF. Neither has been confirmed against hardware.
 `capture.py` is how they get confirmed, and it is the agent-native equivalent of
-the in-app learn wizard in `specs/controller-onboarding.md` section 3.4.
+the in-app learn wizard in an internal spec section 3.4.
 
 Files here:
 

@@ -27,8 +27,8 @@ MDT_VOCAL_WORKER_DEVICE=cpu python -m apps.vocals trickle --live --max-minutes N
 
 ## from-stems (stems -> vocal-cache, CPU, no demucs)
 
-When `(private path)/<stable_id>/` already has a 4-stem bundle but
-`(private path)/<stable_id>.json` is missing or stale, derive the
+When an internal directory already has a 4-stem bundle but
+an internal directory is missing or stale, derive the
 blue-bar regions from the stems (RMS ratio + hysteresis). No GPU.
 
 ```sh

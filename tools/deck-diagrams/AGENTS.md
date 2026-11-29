@@ -4,7 +4,7 @@ Tracking: https://github.com/maintainer/music-dj-tools/issues/371
 
 ## Skill (main workflow)
 
-**Read and follow:** [`(private path)`](../../.agents/skills/deck-diagram-recreate/SKILL.md)
+**Read and follow:** an internal file
 
 That skill is the functional entry point. This directory holds assets, schemas, HTML decks, and helpers the skill produces.
 

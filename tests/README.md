@@ -101,14 +101,14 @@ These do not run on a plain checkout:
 - Trace each test to a requirement with `@pytest.mark.requirement("AREA-NN")`, using an id
   from `.planning/REQUIREMENTS.md`.
 - A new test folder must be claimed by a scope (or an `always` entry) in
-  `ci/test-scopes.yml`; `(private path)` fails on an unclaimed test module,
+  `ci/test-scopes.yml`; an internal file fails on an unclaimed test module,
   so a new folder cannot silently go unrun. The gate scope is separate: a new root-level
   module or folder must also be in `pytest_scope` in the `justfile` or named in
-  `KNOWN_UNSCOPED` in `(private path)`.
+  `KNOWN_UNSCOPED` in an internal file.
 - Shared test helpers live in a module beside the tests (for example
   `tests/<area>/<area>_support.py`), never in `conftest.py`. Any conftest
   change is a `GLOBAL_PATTERN` that selects the full suite
-  (`scripts/ci_test_selection_rules.py`, `(private path)`).
+  (`scripts/ci_test_selection_rules.py`, an internal file).
 - Start servers through the `spawned_server` fixture (`tests/support/spawned_servers.py`).
   It kills the whole process group on teardown, on failure and when pytest itself dies.
 - Never import torch or demucs. Heavy ML dependencies stay out of the repo environment and

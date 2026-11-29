@@ -209,7 +209,7 @@ still fails, and a PR that adds nothing to trunk debt still passes via
 
 `HARD_ZERO` gates (`sync_drift`, shell constructs, architecture contracts) are
 unchanged everywhere, including on main: they still fail hard. See
-[ADR-NEW-quality-ratchet-new-code-gate.md](../../docs/decisions/ADR-NEW-quality-ratchet-new-code-gate.md)
+ADR-NEW-quality-ratchet-new-code-gate.md
 and issue #3246.
 
 ## The mypy ratchet, and its pinned install set
@@ -258,7 +258,7 @@ could reproduce.
 
 `--isolated` is what actually empties the environment. Verified by measuring the
 same commit in a worktree with a `.venv` and in one without: 157 / 215 / 106
-both times. `(private path)` now fails if that flag is dropped.
+both times. an internal file now fails if that flag is dropped.
 
 The same leak applies in principle to any tool here that resolves imports.
 ruff and radon parse rather than resolve, and import-linter scores only
@@ -294,7 +294,7 @@ cloudsync work), on top of the entries below. All were raised deliberately in
 the diff that found them, and each is a debt with a named owner rather than a
 number that drifted.
 
-Round 4's quality-gate ratchet (`(private path)`
+Round 4's quality-gate ratchet (the internal planning notes
 Part 3 item 8) traced round 3's cloudsync work pushing `ruff.complexity` from
 144 to 145 to one line: `apps/shared/state/locations.py:231`,
 `upsert_location`, PLR0913 (9 args > 8). N1b (round 2) fixed
@@ -302,7 +302,7 @@ Part 3 item 8) traced round 3's cloudsync work pushing `ruff.complexity` from
 through the same call as the rest of the natural key -- the ninth parameter is
 `machine_id`. Bundling parameters to dodge the threshold would touch four call
 sites, two of them test modules owned by other round 4 lanes, for a signature
-`(private path)` point 1 already documents. See
+an internal spec point 1 already documents. See
 `baseline.json`'s `CLOUDSYNC_MACHINE_SCOPE` entry. Paid back only if
 `upsert_location` grows a tenth parameter.
 
@@ -352,7 +352,7 @@ file is a self-contained, citable transcription of a vendor PDF. That trade was
 not worth making for 0.03%.
 
 Paying this down is not a refactor of these two files, it is the runtime device
-document in `(private path)` section 3.1. Once a controller is
+document in an internal spec section 3.1. Once a controller is
 JSON data plus provenance rather than a fourth copy of the same builder, both
 numbers fall and neither grows again per device. Re-record them the moment that
 lands, and do not raise either again without adding a row above.
@@ -414,7 +414,7 @@ the 58 importers take only `pushToast`, so a leaf toast module is the split.
 | `frontend`   | knip + a local import graph | Import cycles across `.ts` **and** `.svelte`, worst fan-in and fan-out, orphaned modules, unreferenced exports and packages, and `as unknown as` double-casts (the one assertion the compiler cannot check).                                                         |
 | `size`       | local + jscpd               | Longest file per language, count over the review threshold, percentage of duplicated lines.                                                                                          |
 | `mypy`       | mypy (pinned, own env)      | How many type errors in `apps/`, in `tests/` and in `scripts/`, plus how many modules were actually checked. Split three ways so test-fixture debt cannot mask a production regression. |
-| `skills`     | `scripts/skill_tree_lint.py` | SKILL.md files at or over 500 lines, the deepest file chain inside one skill, the deepest chain of skills naming skills, every reference made below the first level of either (so a second deep chain counts even when the deepest one does not grow), skill reference cycles of any length, and `(private path)` files at or over 200 lines. Every one of these is a ratchet in `baseline.json`, the cycle count (`skills.cyclic_skill_refs`) and the two deep-edge counts included, so none of them may grow. Limits from Anthropic's skill authoring guide; see the module docstring. |
+| `skills`     | `scripts/skill_tree_lint.py` | SKILL.md files at or over 500 lines, the deepest file chain inside one skill, the deepest chain of skills naming skills, every reference made below the first level of either (so a second deep chain counts even when the deepest one does not grow), skill reference cycles of any length, and an internal directory files at or over 200 lines. Every one of these is a ratchet in `baseline.json`, the cycle count (`skills.cyclic_skill_refs`) and the two deep-edge counts included, so none of them may grow. Limits from Anthropic's skill authoring guide; see the module docstring. |
 
 Plus a **hotspot** table in the report: git churn multiplied by file size over
 90 days, never gated. A 2000-line file nobody touches is not urgent; a
@@ -447,7 +447,7 @@ The replacement lives in `scripts/quality_gate.py` (`_fe_resolve`, `_fe_graph`,
 `_strongly_connected`) and found a genuine cycle on its first run:
 `performance-ipc.svelte.ts <-> performance-preset.ts`. Because it is our code
 rather than a vendor's, it carries regression tests in
-`(private path)`, including one that fails if the graph ever goes
+an internal file, including one that fails if the graph ever goes
 empty again.
 
 ## Pins, and why they are exact

@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 767232,
+  "measured_with_pr": 767857,
+  "sha": "401e6adacf",
+  "date": "Sun 29 Nov 2026",
+  "reason": "PR 17143 rewrites glossary and explainer text that the web UI bundles as help content: measured +625 B gzip in CI, ceiled to 1 KiB.",
+  "payback": "none planned; the growth is clearer help text"
+}

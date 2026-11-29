@@ -29,13 +29,13 @@ does not model those rows as observed production metadata.
 3. Stash the Client ID in Doppler (no client secret needed; PKCE):
 
    ```sh
-   doppler secrets set -p construct -c dev_af SPOTIFY_CLIENT_ID=<id>
+   doppler secrets set -p <project> -c <config> SPOTIFY_CLIENT_ID=<id>
    ```
 
 4. Sign in once (opens your browser, listens on `127.0.0.1:8888/callback`):
 
    ```sh
-   doppler run -p construct -c dev_af -- python -m apps.spotify login
+   doppler run -p <project> -c <config> -- python -m apps.spotify login
    ```
 
    The flow writes the token to `~/.music-dj-tools/spotify-token.json`. If the
@@ -64,7 +64,7 @@ make spotify-import   URL=https://open.spotify.com/playlist/<id>
 make spotify-rematch  PLAYLIST_ID=<id>
 
 # live write (after review):
-doppler run -p construct -c dev_af -- \
+doppler run -p <project> -c <config> -- \
     python -m apps.spotify import https://open.spotify.com/playlist/<id> \
         --live --i-understand-the-risks --max-tracks 3
 # prompt: type the playlist id to confirm.

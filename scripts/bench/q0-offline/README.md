@@ -1,7 +1,7 @@
 # Q0: offline region-detector analyses
 
 Reproducible, GPU-free, network-free, spend-gate-free analyses of the vocal region detector,
-written Fri 24 Jul 2026. They read only `data/state/stems/` and `data/state/vocal-cache/`, and
+written Fri 24 Jul 2026. They read only an internal directory and an internal directory, and
 reconstruct the mix by summing the four stems of the 30 existing bundles.
 
 Preserved here because they were written in an ephemeral session scratchpad and are worth

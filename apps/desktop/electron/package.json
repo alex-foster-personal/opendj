@@ -55,7 +55,7 @@
     "mac": {
       "icon": "assets/icon.png",
       "identity": null,
-      "minimumSystemVersion": "13.0",
+      "minimumSystemVersion": "14.0",
       "category": "public.app-category.music",
       "bundleShortVersion": "1.0.0",
       "bundleVersion": "1.0.0",

@@ -5,7 +5,7 @@ than someone's recollection, and so the human steps reduce to the acts that
 genuinely need a human: one real click, one real drag, a device change, a sleep
 and wake, and listening to the capture.
 
-Read `docs/quality/desk-005-wkwebview-spike-runbook.md` first. It owns the
+Read an internal file first. It owns the
 procedure; this file owns only how to get the harness into the WKWebView.
 
 Provenance: written on the losing rebuild lane (PR #454), never merged to main,

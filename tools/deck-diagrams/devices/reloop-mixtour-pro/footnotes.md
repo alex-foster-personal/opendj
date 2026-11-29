@@ -1,7 +1,7 @@
 # Reloop MIXTOUR PRO footnotes
 
 Generated set: `midi.json`, `layout.json`, `overlay.html`, `deck.html`, `reference.md`
-all come from `(private path)`, which is the single
+all come from an internal file, which is the single
 place the control table lives. Edit the script, rerun it, never the outputs.
 
 ## Sources

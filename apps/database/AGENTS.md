@@ -7,7 +7,7 @@ next to the live DB on every machine, is `<data-root>/state/AGENTS.md` --
 see "Where it lives per machine" and "Schema authority" below for how the
 two relate.
 
-Two-file pattern this repo follows ((private path) section 2, D3):
+Two-file pattern this repo follows (an internal spec section 2, D3):
 this file carries WHY and narrative context, including the brief that
 started CLOUDSYNC, verbatim; the generated file carries WHAT, certified
 against a specific machine's actual live columns at generation time. Nested
@@ -45,7 +45,7 @@ foreign-key graph, one generated description that cannot go stale.
 
 ## 2. Where it lives per machine
 
-Per D1 ((private path)), the canonical location is a per-machine
+Per D1 (an internal spec), the canonical location is a per-machine
 data root OUTSIDE any git checkout, resolved via the `MDT_DATA_DIR`
 environment override (`apps/shared/platform_paths.py`):
 
@@ -53,7 +53,7 @@ environment override (`apps/shared/platform_paths.py`):
   platformdirs standard, and critically NOT iCloud-evictable the way
   `~/Documents` and `~/Desktop` are (a dataless placeholder there reads as a
   SILENTLY EMPTY sqlite file, never as an error). Time Machine covered.
-- **Windows** (bifrost2): `%LOCALAPPDATA%\music-dj-tools\` for state; large
+- **Windows** (a Windows machine): `%LOCALAPPDATA%\music-dj-tools\` for state; large
   stores (stems) may point elsewhere via per-machine sync policy.
 - **DB file**: `<data-root>/state/state.db`. The generated AGENTS.md lives
   right beside it, at `<data-root>/state/AGENTS.md`.
@@ -77,12 +77,12 @@ makes it a single shell-profile setting instead of a per-invocation flag).
 `ALL_KNOWN_TABLES`) that this repo's own drift tests check a live DB
 against. Current version is **v10**. Auth landed first and took **v6**
 (`users`, `auth_sessions`); CLOUDSYNC's sync-safe schema
-((private path)) yielded to **v7** (`machines`,
+(an internal spec) yielded to **v7** (`machines`,
 `sync_policies`, `playlist_pins`, `sync_state`, `hub_changelog`,
 `local_changelog`); **v8** is analysis retention for audio we do not
 have; **v9** is hub-authoritative machine enrollment
-((private path)); **v10** is karaoke lyrics verdict
-((private path) D13.1). There is no reserved
+(an internal spec); **v10** is karaoke lyrics verdict
+(an internal spec D13.1). There is no reserved
 next slot -- the next schema bump takes `SCHEMA_VERSION + 1`.
 
 It is not YET the *only* schema authority, though D2 (cloudsync-spec.md)
@@ -121,9 +121,9 @@ aspirational one.
 
 ## 4. Sync semantics (summary)
 
-Full contract: **(private path)** -- read that file before
+Full contract: **an internal spec** -- read that file before
 writing any code that touches a synced table. One-paragraph summary: sync
-is hub-and-spoke over plain HTTP JSON, with agentbox as the always-on hub
+is hub-and-spoke over plain HTTP JSON, with one always-on hub server
 (`/api/v1/sync/hello|push|pull`). It is state-based, not an oplog -- every
 synced row carries `updated_at` + `origin_device_id`, and a plain per-row
 last-writer-wins rule (`(updated_at, origin_device_id)` compared
@@ -155,7 +155,7 @@ syncing as epoch-old until a seed push).
   runs. design_decision_04.md's own drift test greps for unfiltered
   readers; treat that as a standing tax on new code, not a one-time fix.
 - **Honest denominators.** This repo's house rule (CLAUDE.md,
-  (private path)) applies with particular force to this
+  an internal file) applies with particular force to this
   database: never quote a coverage/match-rate figure against a denominator
   that silently includes rows that cannot possibly match. The sharpest
   live example is `tracks.content_hash`: it is NULL on **0 of 9,986**
@@ -175,7 +175,7 @@ syncing as epoch-old until a seed push).
     machines, sync_policies, playlist_pins.
   - *Machine-local* (exists on every machine independently, never leaves
     it): track_field_history, events, adapters, sync_state.
-  - *Hub-local* (agentbox only; a spoke never has a live copy):
+  - *Hub-local* (hub server only; a spoke never has a live copy):
     hub_changelog.
   Writing hub-sync code against the wrong scope either leaks a machine's
   private audit trail to the fleet, or fails to converge data that was
@@ -203,13 +203,13 @@ syncing as epoch-old until a seed push).
 
 ## 6. See also
 
-- `(private path)` -- ranked jargon (`stable_id`,
+- an internal file -- ranked jargon (`stable_id`,
   provenance envelope, lane, and related terms).
-- (private path) -- the CLOUDSYNC feature spec this file
+- an internal spec -- the CLOUDSYNC feature spec this file
   implements D3 of.
-- (private path) -- hub sync protocol (full detail for
+- an internal spec -- hub sync protocol (full detail for
   section 4 above).
-- (private path) -- migration v6 contract (full detail for
+- an internal spec -- migration v6 contract (full detail for
   the schema-authority claims in section 3 above).
 - `apps/shared/state/schema.py` -- the actual DDL; read it "as committed"
   whenever this file and the code disagree, the code wins and this file is
@@ -355,7 +355,7 @@ OUTSIDE this table, in a plain file at `<data-dir>/machine-id`
 Litestream onto a different physical machine cannot inherit the old
 machine's identity and impersonate it in `hub_changelog`. `name` is
 UNIQUE and human-chosen (what the CloudSync config UI shows); `is_hub`
-marks the one machine (agentbox) acting as sync hub.
+marks the one machine acting as sync hub.
 
 ### `sync_policies`
 
@@ -392,7 +392,7 @@ watermarks would be incoherent.
 
 ### `hub_changelog`
 
-**Scope: hub-local (agentbox only).** Monotonic log of every row the hub
+**Scope: hub-local (hub server only).** Monotonic log of every row the hub
 has accepted from a push, used to hand each spoke only the rows newer than
 its pull watermark. AUTOINCREMENT on `seq` is correct here specifically
 because this table never crosses a machine boundary -- `seq` IS the pull
@@ -448,7 +448,7 @@ The refresher only writes into a state.db that already exists.
 rekordbox, ...) that matches no `tracks` row at all, so there is no
 `stable_id` to hang a `track_fields` row on. `unmatched_reason` records
 why; `promoted_stable_id` is the one-way door into `track_fields` once a
-match is later found (`(private path)`).
+match is later found.
 
 ### `track_energy_segments`
 
@@ -467,7 +467,7 @@ single-source probe, or unverified. Written by
 
 ### `machine_owners`
 
-**Scope: hub-authoritative, outside the sync set (v9, (private path)).**
+**Scope: hub-authoritative, outside the sync set (v9, an internal decision record).**
 Which user owns which machine, one live row per machine. Ownership is
 asserted only by a call that carried a live credential to the hub holding
 the row, so a restored or hostile spoke cannot push itself an owner under
@@ -499,7 +499,7 @@ refuses a caller whose bearer does not hash to this row. Never synced, like
 
 ### `lyric_verdict`
 
-**Scope: synced (v10, (private path) D13.1).**
+**Scope: synced (v10, an internal spec D13.1).**
 One row per track holding the karaoke lyrics verdict (vocal, sparse,
 no-lyrics or unknown), the human override that survives a recompute, the
 alignment provenance, and the sha256 of the track's karaoke_words
@@ -648,7 +648,7 @@ creates.
 ### `stem_bundle_usage` (owned by `apps/sync_hub/stem_meter.py`)
 
 **Scope: hub-local billing bookkeeping, outside the sync set (CSPAY-08,
-`(private path)`).** The
+an internal decision record).** The
 CloudStems monthly track meter: one row per `(owner_sub, month,
 stable_id)` that a HOSTED hub has presigned a stem bundle for, primary key
 on all three, `month` a UTC `%Y-%m`. A re-presign of the same track in the

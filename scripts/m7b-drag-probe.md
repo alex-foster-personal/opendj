@@ -2,7 +2,7 @@
 
 **Purpose:** Empirically verify which DJ-app drop targets accept a
 `tauri-plugin-drag` Finder-style drag on the user's current machine. Fills in
-`docs/m7b-drag-matrix.md`.
+an internal file.
 
 **Why manual:** Cross-app drag on macOS is not scriptable from CI. A 10-minute
 manual pass once per macOS/DJ-app upgrade beats 40 lines of brittle
@@ -18,7 +18,7 @@ Accessibility-API scripting.
 
 ## Steps (one pass per vendor x drop-target x mode combination)
 
-For each row in `docs/m7b-drag-matrix.md`:
+For each row in an internal file:
 
 1. Quit all DJ apps (`pgrep -if "(rekordbox|serato|traktor|djay)"` returns
    nothing). Open ONLY the vendor being probed.
@@ -45,7 +45,7 @@ For each row in `docs/m7b-drag-matrix.md`:
 
 ## Probe output
 
-`docs/m7b-drag-matrix.md` filled in. Any row marked `fail` becomes an entry
+an internal file filled in. Any row marked `fail` becomes an entry
 in the "Concerns" section of `18-VERIFICATION.md` and may trigger a Phase
 18.1 fallback adapter plan.
 

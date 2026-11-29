@@ -71,7 +71,7 @@ Re-measured after #4904 landed on main (b6c894194) with its own +1 KiB raise:
 both together measure 244,434, so this PR keeps its +1 KiB on top; 302 bytes remain.
 RAISED Sat 3 Oct 2026 (+1 KiB, SET-11 set recording without ffmpeg, V1): REC now
 lights only once audio is really written, and shows "Waiting for microphone
-permission" while macOS's first-run prompt is up (Silver lost 42 s of a set to a
+permission" while macOS's first-run prompt is up (a test Mac lost 42 s of a set to a
 REC that looked live during it). recordRailState, its tooltips and the 1 s status
 poll sit on the REC rail, which is first paint. Main measured 243,599 on Sat 3 Oct
 (ci/2026-10-03-quality-ratchets.md); this branch 243,933, +334 of its own and 221
@@ -87,7 +87,7 @@ MEASURED Fri 2 Oct 2026 on the merged tree (claude/port-preview-ui-to-main):
 ceilings; the union carries main's V1 polish AND the Preview's I/O panel,
 Mixtour pickup, phase lock and USB play on /performance. Reviewed raise to
 the measured size ceiled to KiB (245 KiB), no extra headroom; flagged in
-(private path). Payback candidates: the I/O panel body
+an internal file. Payback candidates: the I/O panel body
 and the USB browse store behind their first open.
 MEASURED again Fri 2 Oct 2026 after main eede75a4 and the Preview's #5000
 (enrich card collapses beside the help buttons) merged in: 251,283, 403
@@ -211,7 +211,7 @@ the V1 rule of up to 4 KiB per V1 PR). Local, one build each: main merge-base me
 `usb-export.svelte` store joining the shared chunk first paint loads (about 2 KB); the
 lazily loaded stick menu adds about 90 B of re-exports. The extra KiB of headroom covers
 the 2-3 KB gap other PRs have measured between CI and local builds. Payback: lazy-load
-the usb-export store behind the stick tree, logged in (private path).
+the usb-export store behind the stick tree, logged in the internal planning notes.
 Same day, same PR: the single in-flight operation guard in the usb-export store
 (close and re-entry refused while a plan, write or eject runs) moved it to 275,859
 (+306 B, local, one build); the limit is unchanged.
@@ -236,22 +236,22 @@ stick-action UUID gate included). RAISED to +4 KiB over main's ceiling (287,744)
 V1 allowance, with 677 B headroom; same payback as above.
 RAISED Wed 28 Oct 2026 (trunk repair #7658): main 275b88e7f8 is over this budget after
 #7594 (autodj defects + agent DJ control) and #6565 (MIK energy backfill) landed through
-selected-test bundle merges (#7598) that did not run the budget gate. One clean nucbox
+selected-test bundle merges (#7598) that did not run the budget gate. One clean local
 build each: main 906dc7be74 287,062; main 275b88e7f8 287,946 (+884).
 Measured ceiled to KiB plus 1 KiB of jitter. Payback: owed by #7594 and #6565.
 RAISED Wed 28 Oct 2026 (+2 KiB, PR #6574, KEYSHIFT-01..05, merged onto main 27263feb59):
 main's limit plus this PR's own delta, ceiled to KiB; the delta (+1,830) is from one clean
-nucbox build each of main 906dc7be74 with and without this PR. Payback: none planned.
-measured below is this merged revision's own nucbox build: 289,877.
+local build each of main 906dc7be74 with and without this PR. Payback: none planned.
+measured below is this merged revision's own local build: 289,877.
 RAISED Wed 28 Oct 2026 (+1 KiB, PR #7600, LIBUX-53 collapse rule, re-merged onto main after #6574):
-this PR's measured delta on top of main's limit (#6574's), ceiled to KiB. One clean nucbox build
+this PR's measured delta on top of main's limit (#6574's), ceiled to KiB. One clean local build
 each against main 906dc7be74 measured +343. Payback: none planned.
 RAISED Wed 28 Oct 2026 (+2 KiB, PR #7601, LIBUX-54 column chooser, re-merged onto main after #7600):
-this PR's measured delta on top of main's limit (after #7600), ceiled to KiB. One clean nucbox build
+this PR's measured delta on top of main's limit (after #7600), ceiled to KiB. One clean local build
 each against main 906dc7be74 measured +1,027. Payback: none planned.
 RAISED Wed 28 Oct 2026 (+2 KiB, PR #7574, QLTSCAN-02 audio quality grade, re-merged onto main after #7601):
 main's limit plus this PR's own delta, ceiled to KiB; the delta (+1,143) is from one clean
-nucbox build each of main 906dc7be74 with and without this PR. Payback: none planned.
+local build each of main 906dc7be74 with and without this PR. Payback: none planned.
 RAISED Wed 28 Oct 2026 (+11 KiB, PR #6829, re-land of #6205, re-measured after merging
 main b26ee5252c, #7700; see the LOWERED note on library): settings modules /performance
 shares with the lazy overlay are charged here, plus the mixer port's own controls. Local,
@@ -286,7 +286,7 @@ plus 1 KiB the limit stays 315,392, +3 KiB over main's ceiling, within the V1 ru
 Re-land of #6221 (the I18 remote speaker), merged onto main cbd06578dd Sat 31 Oct 2026: one clean local
 vite build each, main 314,035 and main + this PR 314,401 (+366); inside the limit above, so no raise.
 RAISED Mon 2 Nov 2026 (+1 KiB, headroom repair, no feature): main sat 843 B under this limit, so unrelated
-PRs tipped it at random. CI frontend job 125490304350 (main 8f3c5ac827) measured 314,475; one clean nucbox vite
+PRs tipped it at random. CI frontend job 125490304350 (main 8f3c5ac827) measured 314,475; one clean local vite
 build each, 8f3c5ac827 314,422 and main 9a89085862 314,496 (+74), so main on CI is 314,549. Measured ceiled to KiB
 (315,392) plus 1 KiB of jitter => 316,416. Payback: none planned.
 RAISED Mon 2 Nov 2026 (+1 KiB, PR #7896, wave plan curves, WAVEPLAN-7896): one clean local vite build each after

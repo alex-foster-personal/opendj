@@ -1,8 +1,8 @@
 # Dependency licenses
 
-Part of `(private path)`. Status: **wired** (Thu 1 Oct 2026),
+Part of an internal file. Status: **wired** (Thu 1 Oct 2026),
 `.github/workflows/license-gate.yml`, decision in
-`(private path)`.
+an internal decision record.
 
 ## What it covers
 
@@ -21,9 +21,9 @@ replaced it with our own OneLibrary handle over `sqlcipher3-wheels` (Zlib) the s
 
 | File | Written by | Holds |
 |---|---|---|
-| `(private path)` | hand | lockfiles scanned, `allow` and `deny` regexes, reasoned `exceptions`, reasoned `overrides` |
-| `(private path)` | `python -m scripts.license_gate update` | one line per locked `name@version` per ecosystem (pypi, npm, cargo) with its license expression |
-| `(private path)` | hand | model weights: code license, weights license, whether it ships, evidence |
+| an internal file | hand | lockfiles scanned, `allow` and `deny` regexes, reasoned `exceptions`, reasoned `overrides` |
+| an internal file | `python -m scripts.license_gate update` | one line per locked `name@version` per ecosystem (pypi, npm, cargo) with its license expression |
+| an internal file | hand | model weights: code license, weights license, whether it ships, evidence |
 
 ## How a license is judged
 
@@ -50,7 +50,7 @@ weekly lock maintenance, needs one `update` run on the branch:
 
 ```bash
 python -m scripts.license_gate update   # network: PyPI JSON, npm registry, cargo metadata / crates.io
-git diff (private path)          # review: new licenses show up here
+git diff an internal file          # review: new licenses show up here
 python -m scripts.license_gate check    # the CI gate, offline
 ```
 
@@ -62,7 +62,7 @@ with no license metadata comes back `UNKNOWN`; read its upstream LICENSE and add
 
 - Code vendored into the tree without a lockfile entry. Review catches that, not this.
 - Models downloaded at runtime by name (Hugging Face ids, `torch.hub`). Those are
-  declared in `(private path)` by hand; the gate only discovers weights files
+  declared in an internal file by hand; the gate only discovers weights files
   that the payload builders reference.
 - Whether an exception's reasoning is still true. `ships` and `status` fields record
   what was believed on the `recorded` date.

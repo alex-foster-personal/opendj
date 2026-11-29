@@ -1,6 +1,6 @@
 # Secret scanning
 
-Part of `(private path)`. Status: **WIRED** (Wed 4 Nov 2026).
+Part of an internal file. Status: **WIRED** (Wed 4 Nov 2026).
 
 ## What it covers
 

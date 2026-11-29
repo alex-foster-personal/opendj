@@ -32,7 +32,7 @@ once that issue lands.
 
  SHARED, NOT DUPLICATED
    ~/Music/... audio files              read in place by both engines, never written
-   stem bundles (repo (private path)/)     symlinked into the loop copy, immutable per track
+   stem bundles (repo an internal directory/)     symlinked into the loop copy, immutable per track
    the worktree checkout                ONE checkout: vite serves its src/, the dev engine runs its apps/
    git history, PRs, the queue          unchanged; a fix here is committed from that worktree
 
@@ -44,7 +44,7 @@ once that issue lands.
 
 Operating procedure for the review loop that runs on top of this topology (pins, triage, TDD in
 the loop worktree, cheapest gate first, pin annotation, direct-to-main for P0):
-`(private path)`. The loop is not an app: it is that repo
+an internal file. The loop is not an app: it is that repo
 skill (the playbook), two scripts (`scripts/dev_loop_preflight.py`, `scripts/run_chrome_loop.sh`),
 this document, and one throwaway worktree. There is no generator; a new machine follows the
 recipe below by hand or through `run_chrome_loop.sh`.
@@ -84,7 +84,7 @@ All commands run inside the worktree you are iterating on.
    **Stems are not in the copy.** The engine looks for stem bundles under
    `<data-dir>/state/stems` and `<data-dir>/state/stems-roformer-spike`
    (`apps/webui/server/stem_artifacts.py`). On this Mac the real store is the repo
-   checkout's `(private path)` (1,252 tracks, 14 GB, Fri 4 Sep 2026), which
+   checkout's an internal directory (1,252 tracks, 14 GB, Fri 4 Sep 2026), which
    the rsync above never sees, so a fresh loop shows no stems and `/api/v1/stems/plan`
    reports `ready: 0`. Bundles are immutable per track, so share them instead of copying:
 
@@ -113,7 +113,7 @@ All commands run inside the worktree you are iterating on.
    shows the worktree's commit.
 
 For Claude Code sessions in `afmac`, both processes exist as `preview_start` configs
-(`opendj-chrome-engine`, `opendj-chrome-loop`) in that repo's `(private path)`.
+(`opendj-chrome-engine`, `opendj-chrome-loop`) in that repo's an internal file.
 
 Without Claude, `scripts/run_chrome_loop.sh` runs steps 3 and 4 (preflight first) with the
 same commands, tails both logs, and stops both on Ctrl-C; `--engine` / `--vite` start one
@@ -153,7 +153,7 @@ Fix routing, by size:
       │                                       ──▶ pin = merged (green solid), archive / follow-on
       ├──▶ P0 (audio dead) ──▶ commit straight to main ──▶ preview rebuilt from main
       └──▶ bigger than a pin ──▶ GitHub issue (queue:ready + priority label) ──▶ pin = issued
-                                 ──▶ nucbox fleet builds a PR ──▶ main ──▶ next preview rebuild
+                                 ──▶ CI builds a PR ──▶ main ──▶ next preview rebuild
 ```
 
 When main moves, the loop gets it at the next rebuild: reset to `origin/main`, re-merge the
@@ -184,9 +184,9 @@ the pin last clicked.
 | A fix's behaviour before it is committed | The DMG, updater (`UPDATE CHECK FAILED` is expected there, not in Chrome), signing, macOS permissions as the app sees them |
 
 Chrome is the fast loop and the control arm; WebKit is the verdict. A Chrome green is never
-the last thing run before a push (`(private path)`). Safari on the
+the last thing run before a push. Safari on the
 same vite port is the cheap next rung: it is the system WebKit the shipped app embeds,
-byte-identical on the probed capability surface (`(private path)`).
+byte-identical on the probed capability surface.
 
 ## What stops the loop falling behind the app
 
@@ -200,7 +200,7 @@ a tooling-only divergence (ship script, docs) is reported and allowed. It also r
 there; `--allow-behind-main` overrides that one. Ahead is always fine and is printed as
 `+N`. Rule (the maintainer, Wed 2 Sep 2026): Chrome ahead of the app is fine, Chrome behind it is not.
 
-A loop that follows a shared preview branch (the Air and demon-llama on `af--preview-live`)
+A loop that follows a shared preview branch (two test Macs on `af--preview-live`)
 passes `--sync-ref <that ref>`, and the shipped-app check then judges it against
 `/Applications/Open DJ (Preview).app` (`--preview-app`), the build it is a preview of. The plain
 app moves with main, so judging a preview loop against it refused every boot once a newer main
@@ -211,7 +211,7 @@ DMG was installed (issue #5162). Loops on `origin/main` are still judged against
 - Do not point the dev engine at the real `com.opendj.desktop` data dir while the shipped
   app is running: two writers on one `state.db`.
 - Do not hand-edit the payload inside the installed `.app` to "skip the DMG": it breaks the
-  code signature and the build stamp (DEVLOOP-04 in `(private path)`).
+  code signature and the build stamp (DEVLOOP-04 in an internal file).
   To put a committed fix into an installed app without a build, use
   `just hotfix-app "<app>"`, which re-signs and re-stamps it (`docs/auto-update.md`).
 - Do not treat `vite dev` as the production bundle for worklet questions: it serves packages

@@ -89,12 +89,12 @@ Two of the seven models (`mdx_extra`, `mdx_extra_q`) were trained with the MUSDB
 included, per the demucs README. Their scores on this benchmark are contaminated and the report
 ranks them separately. Do not quote them as quality numbers.
 
-Running it remotely (the dataset lives on bifrost2 next to a GPU):
+Running it remotely (the dataset lives on a Windows GPU machine next to a GPU):
 
 ```bash
 scp shootout_spec.py pick_vocal_window.py separation_metrics.py run_shootout_cuda.py \
-    bifrost2:D:/asset-store/shootout-run/
-ssh bifrost2 "cd /d D:\\asset-store\\shootout-run && uv run run_shootout_cuda.py \
+    <gpu-host>:D:/asset-store/shootout-run/
+ssh <gpu-host> "cd /d D:\\asset-store\\shootout-run && uv run run_shootout_cuda.py \
     --musdb-dir D:/asset-store/datasets/musdb-extract --out-dir D:/asset-store/shootout \
     --json-out D:/asset-store/shootout/model_shootout.json"
 ```

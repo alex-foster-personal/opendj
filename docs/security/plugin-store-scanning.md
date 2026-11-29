@@ -1,11 +1,11 @@
 # Plugin and skill store scanning (future)
 
-Part of [security.md](security.md). Status: **the store client is built** (`apps/plugins/`,
+Part of security.md. Status: **the store client is built** (`apps/plugins/`,
 ADR `../decisions/ADR-NEW-plugin-store.md`): manifest, signed catalog with blocklist, per-file
 hash pinning, first-party modules only for code. The third-party pipeline below (submission
 repo, scanners, review, sandbox) is not built, so third-party plugins are data-only.
 Research with sources:
-[../research/security-plugin-store-scanning-20260914.md](../research/security-plugin-store-scanning-20260914.md).
+../research/security-plugin-store-scanning-20260914.md.
 
 ## The core finding
 
@@ -68,4 +68,4 @@ manifest (declared permissions) -> PR to public store repo -> CI static scan
 
 At that point we become a distributor of third-party code. Socket Team (about $125/mo
 minimum) and Chainguard Libraries start to earn their cost. See
-[../research/security-paid-vs-oss-20260914.md](../research/security-paid-vs-oss-20260914.md).
+../research/security-paid-vs-oss-20260914.md.

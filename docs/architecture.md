@@ -94,7 +94,7 @@ toward the rig.
 parity board. Deleting them would destroy deliberate substrate. The honest open question is
 which of them the rig actually needs, and that is a product call, not a code observation.
 
-## The spine: `(private path)`
+## The spine: an internal file
 
 Re-verified Sat 15 Aug 2026 and unchanged since April. Owned by `apps/shared/state/`:
 `schema.py` (DDL + idempotent `apply_migrations`), `db.py` (WAL, `busy_timeout=5000`,
@@ -127,7 +127,7 @@ Four rules hold the spine together:
    writeback-eligible (`LIBM-117`), not backup-only. `pairings`, `smartlists` and
    `play_orders`/`play_order_entries` are outside `SYNC_TABLES` and never reach the hub; they
    are covered only by per-machine `apps/shared/state_authoritative_backup.py` (see
-   `(private path)`), including for unenrolled or offline machines.
+   an internal file), including for unenrolled or offline machines.
    Recovery evidence is separate from the backup job: `python -m scripts.state_backup_restore_smoke`
    runs a throwaway full-file restore drill (verified backup, replace live `state.db`, read via
    `open_rw`, write via `StateWriter`) so CI proves restore without touching operator libraries.
@@ -166,7 +166,7 @@ Live contents: 22 tables, 61 MB, 4 migrations (last Tue 28 Jul 2026). 9609 track
 `track_fields`, 89903 `events`, 10202 playlist memberships, 159 playlists.
 
 `data/master.plain.db` is a **static decrypted copy** of rekordbox's `master.db`, read
-alongside it. Refreshing means re-decrypting and then `rm -rf (private path)/`.
+alongside it. Refreshing means re-decrypting and then `rm -rf an internal directory/`.
 Rekordbox writes land in `master.db-wal`, so copying `master.db` alone silently misses recent
 rows: copy db + wal + shm together, then `sqlcipher_export`.
 
@@ -268,15 +268,15 @@ On-disk corpora (note the naming problem, issue odj-5814):
 
 | Directory | Measured Tue 8 Sep 2026 | Loadable state | Layout | Notes |
 |:-----------------------------------|:-----------------------------|:------------------------------|:------------|:------|
-| `(private path)` | 408 bundle dirs at 19:19Z, moving during offload | 0 valid: v1 manifests declare WAV while files are FLAC | demucs4 | Repair manifests to v2 before reuse. |
-| `(private path)` | 968 bundle dirs plus 99 title-keyed loose sets | 955 valid v3 bundles; 13 invalid v1/roformer2 FLAC manifests | roformer2 | Loose sets need stable-id mapping and bundle assembly before the loader can see them. |
-| `(private path)` | 10 bundle dirs | 0 valid: none has `manifest.json` | demucs4 | Inventory-only until manifests are authored and validated. |
+| an internal directory | 408 bundle dirs at 19:19Z, moving during offload | 0 valid: v1 manifests declare WAV while files are FLAC | demucs4 | Repair manifests to v2 before reuse. |
+| an internal directory | 968 bundle dirs plus 99 title-keyed loose sets | 955 valid v3 bundles; 13 invalid v1/roformer2 FLAC manifests | roformer2 | Loose sets need stable-id mapping and bundle assembly before the loader can see them. |
+| an internal directory | 10 bundle dirs | 0 valid: none has `manifest.json` | demucs4 | Inventory-only until manifests are authored and validated. |
 
 The ingest coverage and refresh queue use every configured stem root, not just
 `stems`. A valid lower-precedence bundle remains usable when a higher-precedence
 candidate is invalid; the failed candidate is logged with its root and reason.
 
-`apps/vocals` writes `(private path)/<stable_id>.json` (687 entries), read by
+`apps/vocals` writes an internal directory (687 entries), read by
 `rb_vendor.py:vocals_for_content` for the PreviewStrip vocal bars. `from-stems` derives
 those regions from an existing stem bundle on CPU with no demucs invocation. Both `trickle`
 and `from-stems` require an explicit `--dry-run` or `--live`.
@@ -284,7 +284,7 @@ and `from-stems` require an explicit `--dry-run` or `--live`.
 ### `apps/analysis_waveform` (NATIVE-06)
 
 Own waveform analysis for audio the app decodes itself, added Tue 8 Sep 2026 as the first
-lane of `(private path)`. A top-level package rather than another module under
+lane of an internal file. A top-level package rather than another module under
 `apps/webui/server/rb_vendor_pkg/`, because the decode is a domain producer that the webui
 CONSUMES: `rb_vendor.py` and `track_rows.py` keep re-export shims, so every pre-existing
 import path still resolves and there is exactly one implementation.
@@ -304,7 +304,7 @@ buffered whole. A track with decodable audio and no rekordbox mapping is served
 `kind: "tri"`; a failure is `not_decoded` with a stated reason and empty bands, never a
 synthesized shape.
 
-The cache under `(private path)/` is keyed by a version string built by
+The cache under an internal directory is keyed by a version string built by
 walking the `DecodeProfile` fields, so a field added later cannot be forgotten in the key and
 a mono-era entry is rebuilt rather than reinterpreted as tri-band.
 
@@ -328,7 +328,7 @@ through `apps.webui.server.rb_vendor_pkg.anlz`, which would close an
 
 `create_app()` in `apps/webui/server/app.py`; `python -m apps.webui.server` serves
 `127.0.0.1:8585`. Off-loopback binding warns and sets `X-Bind-Warning`. Backend selection is
-automatic: `SqliteBackend` over `(private path)` when present, else `InMemoryBackend`.
+automatic: `SqliteBackend` over an internal file when present, else `InMemoryBackend`.
 
 31 route modules, 77 served paths under `/api/v1`:
 
@@ -343,7 +343,7 @@ automatic: `SqliteBackend` over `(private path)` when present, else `InMemoryBac
 
 `rb_vendor.py` is the rekordbox asset path: `stable_id -> track_vendor_ids ->
 data/master.plain.db` (`djmdContent`, `djmdCue`), then ANLZ parsed from disk. Three disk
-caches under `(private path)/`: `anlz-cache/` (schema-versioned, self-heals on bump),
+caches under an internal directory: `anlz-cache/` (schema-versioned, self-heals on bump),
 `beatgrid-issue-cache`, and the vocal cache, each behind a per-path lock.
 
 **No authentication.** The security model is loopback binding plus a CORS allowlist of known
@@ -406,16 +406,16 @@ The size of `audio-engine.svelte.ts` is tracked in odj-1667 and odj-5522.
 
 ## Related documents
 
-- `(private path)` - per-area maps of content: what an area is, read
+- an internal file - per-area maps of content: what an area is, read
   order, known traps, a 60-second health check. Go here once you know which area your task
   touches; this document stays the repo-wide overview.
 - `PARITY-TODO.md` - the live board, authority on shipped vs pending
-- `(private path)/` - ground-truth spec and recon
-- `(private path)` - the re-land plan. **Not on this branch**: it lives on
+- the internal planning notes - ground-truth spec and recon
+- the internal planning notes - the re-land plan. **Not on this branch**: it lives on
   `af--rebuild-from-jul24` only, because the rewind it describes has not been decided. Read it
   with `git show af--rebuild-from-jul24:.planning/REBUILD-FROM-JUL24.md`, or in the
   `music-dj-tools-wt-rebuild` worktree.
-- `(private path)` - parallel work rules
+- the internal planning notes - parallel work rules
 - [`apps/vocals/CLAUDE.md`](../apps/vocals/CLAUDE.md) - vocal-cache contract
 - [`docs/developer-guide.md`](developer-guide.md) - development setup, CLI entry points, the
   seven-rail safety harness and the repository map. [`README.md`](../README.md) is the short

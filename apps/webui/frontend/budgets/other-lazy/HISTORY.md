@@ -175,7 +175,7 @@ itself is React, react-dom moves to that shell's own budget and this bucket give
 back.
 RAISED Wed 28 Oct 2026 (trunk repair #7658): main 275b88e7f8 is over this budget after
 #7594 (autodj defects + agent DJ control) and #6565 (MIK energy backfill) landed through
-selected-test bundle merges (#7598) that did not run the budget gate. One clean nucbox
+selected-test bundle merges (#7598) that did not run the budget gate. One clean local
 build each: main 906dc7be74 367,705; main 275b88e7f8 375,402 (+7,697).
 Measured ceiled to KiB plus 1 KiB of jitter. Payback: owed by #7594 and #6565.
 RAISED Thu 29 Oct 2026 (main repair): main 9df6ecac45 is over this budget after #7593
@@ -185,8 +185,8 @@ RAISED Thu 29 Oct 2026 (main repair): main 9df6ecac45 is over this budget after 
 Payback: owed by #7593.
 RAISED Wed 28 Oct 2026 (+2 KiB, PR #6574, KEYSHIFT-01..05, merged onto main 27263feb59):
 main's limit plus this PR's own delta, ceiled to KiB; the delta (+1,879) is from one clean
-nucbox build each of main 906dc7be74 with and without this PR. Payback: none planned.
-measured below is this merged revision's own nucbox build: 382,057.
+local build each of main 906dc7be74 with and without this PR. Payback: none planned.
+measured below is this merged revision's own local build: 382,057.
 RAISED Wed 28 Oct 2026 (+10 KiB, PR #6223, USB import plan, USBIMP-01): the import click,
 its job wait, the ranked analysis plan and the stick-format report are lazy USB code,
 loaded only when the USB panel opens. Re-measured after merging main b26ee5252c (#7700),
@@ -195,7 +195,7 @@ Next KiB above plus 1 KiB of margin: 387,072 (378 KiB). Payback: none planned; t
 is the feature.
 Thu 29 Oct 2026: this PR's +10 KiB carried onto main 0e0bc46298's 382,976 (#7725, #6574), so 393,216; measured is main 0e0bc46298 + this PR.
 RAISED Thu 29 Oct 2026 (+2 KiB, issue #7599 library Camelot key wheel filter): main's limit
-plus this PR's own delta, ceiled to KiB. One clean nucbox build each: main 0e0bc46298
+plus this PR's own delta, ceiled to KiB. One clean local build each: main 0e0bc46298
 382,127; this branch 384,009 (+1,882), almost all the lazily loaded wheel panel chunk
 (24 SVG segments, notation labels, Compatible/Reset). Carried onto main's 393,216 (#6223)
 after the merge. Payback: none planned; when the deck popover wheel (#6179) lands it
@@ -213,7 +213,7 @@ this PR merged onto it 397,483 (+5,158). Carried onto main bc38a57200 (limit 418
 delta, ceiled to KiB: 424,960 (415 KiB). Payback: none planned; the panel is the feature.
 RAISED Thu 29 Oct 2026 (+3 KiB, PR #7806, TRYER-16): the try-er panel's two-deck lanes (canvas waveform, knob
 lines, beat grids, legend, shared-notes block), lazy on the flagged /tryer route (`dj.tryer`, default off).
-Local, one clean build each on silver: main a7b02184fa 392,244; main + this PR 394,716 (+2,472). Re-merged onto
+Local, one clean build each on a test Mac: main a7b02184fa 392,244; main + this PR 394,716 (+2,472). Re-merged onto
 main 4e77993175 + #6829 (#7743 ceiling 415,744, measured 413,815): this PR's delta stacked on that measured
 figure (413,815 + 2,472 = 416,287), limit plus delta ceiled to KiB => 418,816. Payback: none planned; the
 lanes are the feature.

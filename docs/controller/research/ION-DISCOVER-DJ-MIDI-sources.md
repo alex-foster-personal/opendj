@@ -50,7 +50,7 @@ its text was inspected through the browser, but this copy's checksum was not ver
 - Guard: `apps/webui/frontend/tests/unit/midi-map-ion-discover-dj.test.mjs` (a Discover DJ map
   may exist only while it has no binding and no hint).
 - Unblocking needs a hardware capture (`tools/controller-probe/capture.py`, the TIER 3 path in
-  `(private path)`) or an ION/inMusic publication. The capture
+  an internal file) or an ION/inMusic publication. The capture
   must also record the USB port name the unit announces, because no ION document gives one,
   and any future `nameMatch` must exclude `ion-discover-dj-pro` (catalog id rank 158, model
   "Ion-Discover-DJ-Pro").

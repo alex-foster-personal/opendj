@@ -1,6 +1,6 @@
 # MIDI Map Availability Survey - 35 Popular Devices (Wed 22 Jul 2026)
 
-Research by a Sonnet subagent. Question: does the theory-first flow (fetch official MIDI
+Desk research. Question: does the theory-first flow (fetch official MIDI
 message list -> auto-map -> spot-check) generalize beyond the DDJ-FLX10?
 
 ## Summary stats
@@ -50,7 +50,7 @@ an edge case.
 
 ## Full device table
 
-See the subagent transcript for the complete 36-row table with links; key rows:
+Key rows:
 - DDJ-FLX4/FLX6/FLX10/1000/800/REV1/REV5/REV7, CDJ-2000NXS2/3000, DJM-900NXS2/A9,
   XDJ-RX3/XZ: all official PDFs (players/mixers MIDI-out-only).
 - Denon Prime 4 / SC6000 / X1850: no official doc; Mixxx/VirtualDJ community maps.

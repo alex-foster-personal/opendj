@@ -1,6 +1,6 @@
 # Merge fast in private, promote to public only when all CI and security pass
 
-Part of `(private path)`. Status: **partly built** (see "What
+Part of an internal file. Status: **partly built** (see "What
 exists today" below): the mirror build and its gate exist and are run by hand;
 the scheduled promotion job does not. Decision record: ADR-0043.
 Requirement: SEC-03.
@@ -77,7 +77,7 @@ than on every fast merge.
 ## Hard rules
 
 1. **Never attach self-hosted runners to the public repo.** Fork PRs could
-   run attacker code on agentbox or nucbox machines. The public repo uses
+   run attacker code on the self-hosted runner machines. The public repo uses
    GitHub-hosted runners only.
 2. **Publish rewritten history, never raw history.** Publishing the private
    history as-is would expose every secret and identity ever committed, and

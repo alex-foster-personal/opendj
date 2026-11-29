@@ -6,8 +6,8 @@ human rating page. The lyrics sibling ledger is `lyrics_kpi_ledger.json`, append
 
 ## Large files are off-machine
 
-Listening clips and reference audio are gitignored and archived on bifrost2. See
-`(private path)` for the index and the pull commands. Do not regenerate a
+Listening clips and reference audio are gitignored and archived on a Windows GPU machine. See
+an internal file for the index and the pull commands. Do not regenerate a
 clip set before checking whether it is already archived.
 
 ## Non-obvious things that have burned people here
@@ -15,7 +15,7 @@ clip set before checking whether it is already archived.
 - **Serve with `uv run scripts/bench/serve.py <port>`, never `python -m http.server`.** The latter
   is single-threaded with no HTTP range support, so audio will not seek and later clips silently
   fail to load.
-- **Evicted-file pool is non-renewable.** `(private path)` lists
+- **Evicted-file pool is non-renewable.** an internal file lists
   iCloud-evicted tracks; READING one materialises it permanently. `input_pipeline_bench.py`
   refuses to run without an explicit flag for this reason.
 - **Test tracks must pass `stem_content_gate.py`.** A stem can be present, active, and still

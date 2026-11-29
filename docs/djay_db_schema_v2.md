@@ -787,4 +787,4 @@ def find_uuid_by_isrc(db_path, isrc: str) -> str | None:
 
 ---
 
-*Generated 2026-04-16. Sources: live `~/Music/djay/djay Media Library.djayMediaLibrary/MediaLibrary.db`, companion repo `~/Desktop/music-dj/` (`src/extract_djay.py`, `tests/test_tsaf_format.py`, `CLAUDE.md`), and `(private path)`.*
+*Generated 2026-04-16. Sources: live `~/Music/djay/djay Media Library.djayMediaLibrary/MediaLibrary.db`, companion repo `~/Desktop/music-dj/` (`src/extract_djay.py`, `tests/test_tsaf_format.py`, `CLAUDE.md`), and the internal planning notes.*

@@ -143,7 +143,7 @@ test('if cookie encryption is switched on then every unsigned local rebuild rais
 
 test('if the mac minimum, category or numeric bundle versions are missing then Info.plist differs from Tauri (row 64)', () => {
 	const mac = pkg.build.mac;
-	assert.equal(mac.minimumSystemVersion, '13.0', 'ADR-NEW-electron-is-the-desktop-shell sets the macOS minimum at 13');
+	assert.equal(mac.minimumSystemVersion, '14.0', 'the bundled torch and onnxruntime wheels are built for macOS 14 on arm64, so the app floor is 14 (INSTALL-17142)');
 	assert.equal(mac.category, 'public.app-category.music', 'Tauri ships category Music');
 	// electron-builder would otherwise write the semver string (1.0.0-alpha.1), which is not a valid CFBundleShortVersionString.
 	const numericCore = pkg.version.split('-')[0];

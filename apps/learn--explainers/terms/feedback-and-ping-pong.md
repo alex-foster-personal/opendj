@@ -47,5 +47,5 @@ wider and moves, but on a mono club system the bounce collapses back to one plac
 
 Not yet. There is no delay or echo DSP in the engine today. It would belong in the planned beat
 FX rack (`apps/webui/frontend/src/lib/rb/planned-explainers.ts`), and the AutoDJ research
-(`(private path)`) lists a beat-synced `fx_echo_out` primitive,
+ lists a beat-synced `fx_echo_out` primitive,
 with feedback as a parameter, as the first effect to build.

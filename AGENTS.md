@@ -8,7 +8,7 @@ human-facing overview see `README.md`; for the contribution process see `CONTRIB
 Open DJ is a local-first DJ library toolchain and an agent-drivable DJ rig:
 
 - A FastAPI daemon (`apps/webui/server`, loopback `127.0.0.1:8585`, no authentication) over a
-  shared SQLite state layer (`(private path)`).
+  shared SQLite state layer.
 - A SvelteKit frontend (`apps/webui/frontend`, dev server on `:5173`) whose main screen,
   `/performance`, is a four-deck Web Audio performance rig over your real library.
 - Adapters and sync tooling for Rekordbox, djay Pro, Serato and Traktor (`apps/sync`,

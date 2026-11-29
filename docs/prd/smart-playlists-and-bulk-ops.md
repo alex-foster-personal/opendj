@@ -1,6 +1,6 @@
 # Smart playlists and bulk library operations (PRD)
 
-Status: Partial as of Tue 27 Oct 2026, re-checked against the code. The inventory's "Planned and missing" and the Mon 31 Aug 2026 gap list are stale: smart lists, the Missing Tracks folder and five of the six bulk operations now ship in a bounded form (section 3). Area map: (private path) (reconcile, availability); no smart-list map yet. Code: apps/smartlists/, apps/shared/smartlists/, apps/webui/server/routes/{smartlists,bulk_edit,find_replace,mytag,relocate,ingest,reconcile}.py, apps/reconcile/.
+Status: Partial as of Tue 27 Oct 2026, re-checked against the code. The inventory's "Planned and missing" and the Mon 31 Aug 2026 gap list are stale: smart lists, the Missing Tracks folder and five of the six bulk operations now ship in a bounded form (section 3). Area map: an internal file (reconcile, availability); no smart-list map yet. Code: apps/smartlists/, apps/shared/smartlists/, apps/webui/server/routes/{smartlists,bulk_edit,find_replace,mytag,relocate,ingest,reconcile}.py, apps/reconcile/.
 Requirements: SMART-01..06, LIBM-62, LIBM-63, LIBM-66, LIBM-68, LIBM-127..129, LIBM-136, FWATCH-01, FWATCH-02, RECON-01..06; proposed: PRD-SMART-01..10, not yet allocated.
 
 ## 1. Problem and user
@@ -25,11 +25,11 @@ Rule-driven lists that update live are table stakes; bulk tag editing is common 
   1. Bulk edit: `PATCH /api/v1/bulk-edit` (bulk_edit.py:69) sets rating, notes, genre, comments and tag add or remove across a selection, all or nothing on per-row etags, capped at 100 tracks (`_MAX_STABLE_IDS`, bulk_edit.py). LIBM-62, LIBM-63.
   2. Find and replace: preview then apply (find_replace.py:180,209), literal or regex, over notes, genre and comments only (find_replace.py:40). LIBM-66.
   3. My Tag editor: list, assign, rename with merge consent, delete (mytag.py:126-218), plus a Taglists tab. LIBM-68, LIBM-127.
-  4. Library refresh: `POST /api/v1/ingest/refresh` (ingest.py:570) drives the analysis, stems and vocals pipeline over on-disk tracks, not a re-import ((private path) note on `library-refresh-button`). A folder rescan scheduler runs separately (LIBM-128).
-  5. Watch-folder auto-import: shipped Fri 9 Oct 2026 (FWATCH-01, FWATCH-02, closing LIBM-129). The ledger node `watch-incoming-auto-import` still reads `missing` ((private path):987), which is stale.
+  4. Library refresh: `POST /api/v1/ingest/refresh` (ingest.py:570) drives the analysis, stems and vocals pipeline over on-disk tracks, not a re-import (an internal file note on `library-refresh-button`). A folder rescan scheduler runs separately (LIBM-128).
+  5. Watch-folder auto-import: shipped Fri 9 Oct 2026 (FWATCH-01, FWATCH-02, closing LIBM-129). The ledger node `watch-incoming-auto-import` still reads `missing` (an internal file:987), which is stale.
   6. Relocate: per-track candidates and apply (relocate.py:335,538), with a rekordbox-not-running check and a live-database backup. Bulk relink is CLI only (`python -m apps.reconcile relink|relink-undo`).
-- Missing Tracks folder: a tree row with the count from `GET /reconcile/summary` (MissingTracksFolder contract, mounted in PlaylistTree.svelte) opening a page that loads 200 rows at a time (LIBM-136). The ledger node is still `building` ((private path):879), also stale.
-- Edits land in state.db through `StateBackend.update_track`. I did not find an HTTP route that writes file tags, and I did not find undo or a reversal log on bulk edit, find and replace or My Tag (grep of those three route files for undo, revert and reversal returned nothing).
+- Missing Tracks folder: a tree row with the count from `GET /reconcile/summary` (MissingTracksFolder contract, mounted in PlaylistTree.svelte) opening a page that loads 200 rows at a time (LIBM-136). The ledger node is still `building` (an internal file:879), also stale.
+- Edits land in state.db through `StateBackend.update_track`. This review found no HTTP route that writes file tags, and this review found no undo or a reversal log on bulk edit, find and replace or My Tag (grep of those three route files for undo, revert and reversal returned nothing).
 
 ## 4. The gap and why it matters
 
@@ -83,7 +83,7 @@ Veto conditions: any partial batch; any undo that leaves a row changed; a smart-
 
 ## 10. Sources
 
-- Code and docs: apps/shared/smartlists/schema.py; apps/smartlists/evaluator.py; apps/smartlists/cli/; apps/webui/server/routes/smartlists.py, bulk_edit.py, find_replace.py, mytag.py, relocate.py, ingest.py, reconcile.py; apps/webui/frontend/src/lib/components/rb/browser/; (private path); (private path); PARITY-TODO.md; .planning/REQUIREMENTS.md; (private path).
+- Code and docs: apps/shared/smartlists/schema.py; apps/smartlists/evaluator.py; apps/smartlists/cli/; apps/webui/server/routes/smartlists.py, bulk_edit.py, find_replace.py, mytag.py, relocate.py, ingest.py, reconcile.py; apps/webui/frontend/src/lib/components/rb/browser/; an internal decision record; an internal file; PARITY-TODO.md; .planning/REQUIREMENTS.md; an internal file.
 - rekordbox feature overview: https://rekordbox.com/en/feature/overview/
 - VirtualDJ features: https://virtualdj.com/products/virtualdj/features.html
 - Engine DJ Desktop: https://enginedj.com/software/enginedj-desktop

@@ -10,9 +10,9 @@ anything else.
 
 | You want to... | Component | Where |
 | --- | --- | --- |
-| Store or fetch a **file** (stem bundle, HQ audio, test fixture, any large artifact) | **R2 asset store**, content-addressed `assets/<sha256[:2]>/<sha256>`, immutable | `apps/cloud/asset_store.py`, ADR 06 `(private path)` |
+| Store or fetch a **file** (stem bundle, HQ audio, test fixture, any large artifact) | **R2 asset store**, content-addressed `assets/<sha256[:2]>/<sha256>`, immutable | `apps/cloud/asset_store.py`, ADR 06 an internal spec |
 | Replicate **`state.db` itself** to R2 so another machine can restore it byte-identical | **Litestream** WAL streaming | `apps/cloud/litestream.yml`, `s3://music-dj-state/wal/` |
-| Converge **library rows** (tracks, playlists, cues) between a hub and several spokes, with tombstones and conflict rules | **CloudSync protocol** (hub/spoke row sync) | `apps/sync_hub/service.py` (`/sync/hello`, `/sync/push`, `/sync/pull`), `apps/webui/server/routes/cloudsync.py` (policy/machine configuration), `(private path)`, ADR 04 |
+| Converge **library rows** (tracks, playlists, cues) between a hub and several spokes, with tombstones and conflict rules | **CloudSync protocol** (hub/spoke row sync) | `apps/sync_hub/service.py` (`/sync/hello`, `/sync/push`, `/sync/pull`), `apps/webui/server/routes/cloudsync.py` (policy/machine configuration), an internal spec, ADR 04 |
 | Keep raw **audio folders** in step between two laptops peer-to-peer | **Syncthing** bootstrap | this README, section 2 below |
 | Stop two machines replicating at once | **Single-writer lock** | `apps/cloud/lock.py`, `s3://music-dj-state/LOCK.json` |
 
@@ -21,7 +21,7 @@ The CloudSync **protocol** has no file surface by design: it moves rows. The
 feature that needs both (a stem bundle plus the row that points at it) uses
 both, which is what `track_locations` rows with `kind='remote'` are for.
 
-Credentials for every R2 path come from Doppler `general/dev_personal`
+Credentials for every R2 path come from Doppler your project and config
 (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`); see
 `apps/cloud/config.py`. Never from `.env`.
 
@@ -32,7 +32,7 @@ single-writer lock (D2) and a Syncthing bootstrap for audio files.
 ## What this does
 
 1. **DB sync (CAT-04a):** Litestream streams the WAL of
-   `(private path)` to `s3://music-dj-state/wal/` continuously. On a
+   an internal file to `s3://music-dj-state/wal/` continuously. On a
    second laptop, `litestream restore` rebuilds the DB byte-identical.
 2. **Audio sync (CAT-04b):** Syncthing peer-to-peer over `~/Music/DJ
    Library/`. R2 audio bucket is wired in `apps/cloud/s3_audio.py` but
@@ -48,10 +48,10 @@ single-writer lock (D2) and a Syncthing bootstrap for audio files.
 brew install litestream syncthing
 
 # 2. Doppler bootstrap (one-off; follow Doppler CLI docs).
-doppler setup -p general -c dev_personal
+doppler setup -p <project> -c <config>
 
 # 3. Create R2 buckets + lifecycle.
-doppler run -p general -c dev_personal -- bash scripts/r2-bootstrap.sh
+doppler run -p <project> -c <config> -- bash scripts/r2-bootstrap.sh
 
 # 4. Configure Syncthing folder share.
 bash scripts/setup-syncthing.sh
@@ -78,14 +78,14 @@ LaunchAgent (user scope). Default to the plist.
 
 ```bash
 # Pull the latest replica.
-doppler run -p general -c dev_personal -- \
-    litestream restore -config apps/cloud/litestream.yml (private path)
+doppler run -p <project> -c <config> -- \
+    litestream restore -config apps/cloud/litestream.yml an internal file
 
 # Sanity-check.
-sqlite3 (private path) "PRAGMA integrity_check;"
+sqlite3 an internal file "PRAGMA integrity_check;"
 ```
 
-This is destructive locally: if `(private path)` exists, Litestream
+This is destructive locally: if an internal file exists, Litestream
 refuses by default. Add `-if-replica-exists` or move the existing file
 aside first. Phase 12+ will add a GUI flow with backup rails.
 

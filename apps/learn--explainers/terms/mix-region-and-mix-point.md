@@ -46,7 +46,7 @@ takes over.
 ## In Open DJ
 
 Not yet as a feature. AutoPlay on main does a hard cut with a low-EQ duck, not a chosen region.
-The AutoDJ research (`(private path)`) plans
+The AutoDJ research plans
 `get_mix_windows(track_id, role)`: ranked mix-out windows on outros or breakdowns and mix-in
 windows on intros or builds, each with a start bar and a maximum length. A transition plan then
 names a cue-out bar on A, a cue-in bar on B, a length in bars and a style. Open DJ calls these

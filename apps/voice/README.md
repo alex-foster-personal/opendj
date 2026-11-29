@@ -3,8 +3,8 @@
 Phase 14 of the _sync-tools project. Local-only wake-word + Whisper +
 grammar-only intent pipeline so the DJ can drive the booth hands-free.
 
-See `.planning/phases/14-voice-commands/` for CONTEXT + RESEARCH +
-PLAN docs. See `docs/voice-feasibility.md` for the underlying stack
+See the internal planning notes for CONTEXT + RESEARCH +
+PLAN docs. See an internal file for the underlying stack
 survey (latency, benchmarks, risks).
 
 ## One-command quickstart
@@ -135,7 +135,7 @@ See `apps/voice/MODELS.md` for checksums.
   it to the terminal (or the packaged app once Phase 18 lands).
 - Input device selection: we log the resolved device on startup. We
   warn if it looks like a built-in laptop mic, because that is the
-  #1 reliability risk per `docs/voice-feasibility.md` 10.1. A
+  #1 reliability risk per an internal file 10.1. A
   close-talk headset (Shure WH20, AKG C520) is strongly recommended
   for live use.
 

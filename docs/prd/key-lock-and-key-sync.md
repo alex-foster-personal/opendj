@@ -1,6 +1,6 @@
 # Key lock and key sync (PRD)
 
-Status: Parity for key lock; Partial for key sync, as of Tue 27 Oct 2026. Area map: (private path). Code: apps/webui/frontend/src/lib/rb/stretch-adapter.ts, apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts, apps/webui/frontend/src/lib/player/key/camelot.ts, apps/analysis/backends/.
+Status: Parity for key lock; Partial for key sync, as of Tue 27 Oct 2026. Area map: an internal file. Code: apps/webui/frontend/src/lib/rb/stretch-adapter.ts, apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts, apps/webui/frontend/src/lib/player/key/camelot.ts, apps/analysis/backends/.
 Requirements: NAE-10, DECKUX-34, STRETCH-01, SETSTUB-03, PLAY-03, META-01, NATIVE-01..13 (key lane); proposed: PRD-KEY-01..PRD-KEY-05, not yet allocated.
 
 ## 1. Problem and user
@@ -19,12 +19,12 @@ Harmonic mixing is two jobs. Key lock (Master Tempo) keeps a track's key when it
 
 ## 3. What Open DJ has today
 
-- Key lock: Master Tempo is key-preserving time-stretch through a pinned `signalsmith-stretch` 1.3.2 AudioWorklet with a local pnpm patch (apps/webui/frontend/package.json:82; apps/webui/frontend/patches/signalsmith-stretch@1.3.2.patch), excluded from Vite prebundling ((private path), trap T3). Worklet timeouts and processor errors are terminal (docs/architecture.md, "Audio graph"). `setMasterTempo` schedules the change through the acknowledged transport (apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts:3973-3990). The Rust engine runs the same library (NAE-10). Stretch quality is gated by a same-commit quality table (STRETCH-01; ops/quality/stretch/report.md, generated Wed 19 Aug 2026).
+- Key lock: Master Tempo is key-preserving time-stretch through a pinned `signalsmith-stretch` 1.3.2 AudioWorklet with a local pnpm patch (apps/webui/frontend/package.json:82; apps/webui/frontend/patches/signalsmith-stretch@1.3.2.patch), excluded from Vite prebundling (an internal file, trap T3). Worklet timeouts and processor errors are terminal (docs/architecture.md, "Audio graph"). `setMasterTempo` schedules the change through the acknowledged transport (apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts:3973-3990). The Rust engine runs the same library (NAE-10). Stretch quality is gated by a same-commit quality table (STRETCH-01; ops/quality/stretch/report.md, generated Wed 19 Aug 2026).
 - The engine forces Master Tempo on at every load, so a "Master Tempo on new decks" preference cannot exist yet (SETSTUB-03, not built).
 - Pitch slider: the gap list of Mon 31 Aug 2026 called it missing; that is stale. A vertical centered-zero pitch fader with 8, 16 and WIDE ranges drives `setTempoRatio` and `setPitchRange` (apps/webui/frontend/src/lib/components/rb/deck/PitchFader.svelte:1-5, mounted at apps/webui/frontend/src/lib/components/rb/Deck.svelte:542; apps/webui/frontend/src/lib/player/constants.ts:20-22). What is missing is a key control finer than one-semitone arrows.
 - Key nudge: the deck header key badge has semitone down and up arrows (apps/webui/frontend/src/lib/components/rb/deck/DeckHeader.svelte:5, :53), bounded to -12..+12 (apps/webui/frontend/src/lib/player/key/camelot.ts:158-163). A nudge disarms KEY SYNC (audio-engine.svelte.ts:4018-4027). There is no direct "set +3" control; the KEY SHIFT pad mode is listed as not built (apps/webui/frontend/src/lib/rb/pad-mode-catalog.ts:15).
 - Key sync: built in PR #237 (merged Wed 22 Jul 2026). `deriveKeySyncNudge` picks the smallest manual shift that lands the follower within one Camelot step of the master's audible key (camelot.ts:236-270); KEY SYNC is a follow that tracks master reassignment, track swap and master key nudges (DECKUX-34, shipped Mon 5 Oct 2026; audio-engine.svelte.ts:4029-4049). A production-module tone test proves the computed shift reaches the scheduled Signalsmith path (apps/webui/frontend/tests/e2e/performance-controls.spec.ts:2727). The headed real-library audible check named in PARITY-TODO.md (L section, KEY SYNC) is still open.
-- Key detection confidence: the analysis backends write `key_confidence` (apps/analysis/backends/own_key.py:120-124; apps/analysis/backends/mik.py:83), but I did not find it under apps/webui, so the deck and browser show a key with no confidence and KEY SYNC trusts any parseable key.
+- Key detection confidence: the analysis backends write `key_confidence` (apps/analysis/backends/own_key.py:120-124; apps/analysis/backends/mik.py:83), but this review did not find it under apps/webui, so the deck and browser show a key with no confidence and KEY SYNC trusts any parseable key.
 - Agent parity: `master_tempo`, `key_nudge`, `key_sync`, `tempo` and `pitch_range` are typed commands (apps/webui/frontend/src/lib/rb/performance-ipc.svelte.ts:225 onward).
 
 ## 4. The gap and why it matters
@@ -75,4 +75,4 @@ Needs the transport and master election (performance-rig.md) and key analysis wi
 - djay Pro, help.algoriddim.com/user-manual/djay-ios/dj-tools/key-lock.
 - Traktor Pro 4 manual, native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/Traktor-Pro-4-Manual-English-170724.pdf.
 - Mixed In Key Pro, mixedinkey.com/pro.
-- Repo: PARITY-TODO.md (L section, Partial table); (private path); (private path); .planning/REQUIREMENTS.md.
+- Repo: PARITY-TODO.md (L section, Partial table); an internal file; an internal file; .planning/REQUIREMENTS.md.

@@ -1,8 +1,8 @@
 # C4 level 3: components of the engine daemon
 
 *Describes commit `9f36f1b426`, Tue 27 Oct 2026. Container: "Engine daemon" in
-[`c4-2-containers.md`](c4-2-containers.md). Area maps: [`../../moc/engine-core.md`](../../moc/engine-core.md),
-[`../../moc/webui-server.md`](../../moc/webui-server.md).*
+[`c4-2-containers.md`](c4-2-containers.md). Area maps: `../../moc/engine-core.md`,
+`../../moc/webui-server.md`.*
 
 The daemon is one Python process with two layers. `apps/engine_core` is the **process chassis**,
 not the audio engine (the engine-core MOC's trap T1): it takes the single-instance lock, applies
@@ -17,16 +17,16 @@ backend and the rekordbox asset path, and imports the April-era domain packages 
 flowchart TB
     spa["Web UI - apps/webui/frontend"]
     cli["opendj CLI and MCP - apps/opendj_cli"]
-    shell["Desktop shell - apps/desktop/src-tauri"]
+    shell["Desktop shell - apps/desktop/electron"]
     odjaudio["odj-audio - apps/audio-engine"]
     workers["Heavy-ML workers - scripts"]
-    statedb[("state.db - (private path)")]
+    statedb[("state.db - an internal file")]
     jobsdb[("jobs.db - data_dir/state/jobs.db")]
-    caches[("Derived artifacts - (private path)")]
+    caches[("Derived artifacts - an internal directory")]
     rbcopy[("rekordbox copy and ANLZ - data/master.plain.db")]
     vendor[["DJ app libraries and audio files"]]
     remote[["CloudSync hub, R2, stems relay, Spotify, lyrics providers"]]
-    ledger[("Progress ledger - (private path)")]
+    ledger[("Progress ledger - an internal file")]
 
     subgraph d["Engine daemon container - apps/engine_core over apps/webui/server"]
         main("Entry, env contract, lock - engine_core/__main__.py, config.py, lock.py")
@@ -106,7 +106,7 @@ flowchart TB
 | App wiring | CORS allowlist, bind warning, exception handlers, router mounts under `/api/v1`, and a lifespan that starts armed schedulers (CloudSync, stem cache enforcer, coverage drain, ahead analysis, library jobs watcher) | `apps/webui/server/app.py`, `apps/webui/server/app_wiring.py` |
 | Route modules | 121 files at this commit; the served surface is `apps/webui/openapi.json` (364 paths) | `apps/webui/server/routes/` |
 | Agent order bus | Holds `POST /commands` until the leader page claims it on `GET /commands/next?wait_ms=N`; `503 no_leader` when nobody claims; shell navigation requests for the installed window | `routes/commands.py`, `shell_commands.py`, `routes/shell.py` |
-| Progress ledger | Serves and mutates the fan-out ledger with git SHA provenance; never commits | `routes/progress.py`, `(private path)` |
+| Progress ledger | Serves and mutates the fan-out ledger with git SHA provenance; never commits | `routes/progress.py`, an internal file |
 | Invalidation bus | WebSocket hub with a 256-entry queue; clients that see a `seq` gap refetch over HTTP, there is no replay | `apps/engine_core/ws.py` |
 | Background jobs | Own `jobs.db`; a job running under a prior boot becomes `unknown`, never a guessed `failed`; cancel kills the process group | `apps/engine_core/jobs/` |
 | Setup, account, rescue | First-run wizard, entitlements and feature flags, the crash-rescue ring | `apps/engine_core/setup/`, `account/`, `rescue/` |
@@ -126,7 +126,7 @@ flowchart TB
 `PARITY-TODO.md` is the board of what is shipped versus pending; it is a document, not an
 endpoint. Measured parity against rekordbox ground truth is the `apps/parity` CLI
 (`python -m apps.parity score --payload FILE`), which scores BPM, key, waveform, phrase, cues and
-vocal lanes. I did not find a route that serves parity scores, so none is drawn.
+vocal lanes. This review found no route that serves parity scores, so none is drawn.
 
 ## Unconfirmed
 
@@ -136,5 +136,5 @@ vocal lanes. I did not find a route that serves parity scores, so none is drawn.
 - **`apps/engine_core/store/schema.py` on the boot path.** The engine-core MOC (gap 1) left open
   whether the consolidated schema runs on a real boot; this file did not settle it, so the state
   layer is drawn as `apps/shared/state`.
-- **The direct-SQL exceptions to the single writer** listed in `(private path)`
+- **The direct-SQL exceptions to the single writer** listed in the internal planning notes
   (Sat 15 Aug 2026) were not re-counted.

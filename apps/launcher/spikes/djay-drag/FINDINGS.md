@@ -23,11 +23,11 @@
 
 ## Observations
 
-The spike code follows `tauri-plugin-drag` v2's documented API (`start_drag(window, DragItem, Image, callback, options)`). `NSFilenamesPboardType` is what the plugin emits on macOS (confirmed in the plugin README referenced by `docs/launcher-tech-survey.md` §4), which is exactly what djay Pro already consumes from Finder drags.
+The spike code follows `tauri-plugin-drag` v2's documented API (`start_drag(window, DragItem, Image, callback, options)`). `NSFilenamesPboardType` is what the plugin emits on macOS (confirmed in the plugin README referenced by an internal file §4), which is exactly what djay Pro already consumes from Finder drags.
 
 ## Path forward: **PROCEED (with manual verification pending)**
 
-Rationale: the research (`17-RESEARCH.md` §2, `docs/launcher-tech-survey.md` §4) rates djay acceptance of `NSFilenamesPboardType` drags at 3-4/5 likelihood; no documented counter-evidence. All alternatives are more expensive (dragout plugin, clipboard fallback) and carry their own unknowns. The cost of building 17-02 on top of `tauri-plugin-drag` is small: if the first human DnD smoke test in a local dev build fails, swap to dragout (same invocation shape, one Cargo.toml line + plugin init change in `apps/launcher/src-tauri/src/commands/drag.rs`).
+Rationale: the research (`17-RESEARCH.md` §2, an internal file §4) rates djay acceptance of `NSFilenamesPboardType` drags at 3-4/5 likelihood; no documented counter-evidence. All alternatives are more expensive (dragout plugin, clipboard fallback) and carry their own unknowns. The cost of building 17-02 on top of `tauri-plugin-drag` is small: if the first human DnD smoke test in a local dev build fails, swap to dragout (same invocation shape, one Cargo.toml line + plugin init change in `apps/launcher/src-tauri/src/commands/drag.rs`).
 
 ## Deferred manual checklist (to run on a machine with djay Pro installed)
 

@@ -1,6 +1,6 @@
 # CI and GitHub Actions supply chain
 
-Part of `(private path)`. Status: **spec, not wired** (Mon 14 Sep 2026).
+Part of an internal file. Status: **spec, not wired** (Mon 14 Sep 2026).
 
 ## Why this matters here
 
@@ -8,11 +8,11 @@ Security scanners are themselves an attack surface. On Thu 19 Mar 2026, 76 of 77
 `aquasecurity/trivy-action` tags were force-pushed to a credential stealer that dumped
 runner memory and harvested SSH and cloud keys, specifically on **self-hosted** runners
 (CVE-2026-33634). Checkmarx's KICS actions were hit the same week. Details and sources:
-`(private path)`.
+an internal file.
 
 Our exposure, measured Mon 14 Sep 2026:
 
-- **45 self-hosted runners** (`agentbox*` and `nucbox-wsl*`), selected
+- **45 self-hosted runners** (two groups of Linux hosts), selected
   via the repo variables `CI_RUNS_ON_LINUX` / `CI_RUNS_ON_E2E` /
   `CI_RUNS_ON_UNPRIVILEGED_LINUX`.
 - **6 workflows without a top-level `permissions:` block**, so they get the default
@@ -46,9 +46,9 @@ Our exposure, measured Mon 14 Sep 2026:
      GitHub-hosted billing block reads as "skipped" on a PR rather than as a
      scanner verdict; the scheduled scans are not gated and stay loud. The
      restoration step is in
-     `(private path)`.
+     an internal file.
    - Why not self-hosted: those runners are persistent and shared with jobs that hold
-     write-scoped tokens, the nucbox runners sit on a machine we do not administer, and
+     write-scoped tokens, one runner group sits on a machine the project does not administer, and
      on Tue 15 Sep 2026 `CI_RUNS_ON_UNPRIVILEGED_LINUX` matched zero online runners.
      Scanners need no secrets, so a compromised scanner on an ephemeral hosted VM steals
      nothing persistent.

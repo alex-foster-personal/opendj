@@ -161,7 +161,7 @@ does not copy stems; remote stems are a separate derived cache at:
 ```
 
 `apps/webui/library_assets.py` is the single mode boundary. A local app reads
-and writes `(private path)*`; remote mode reads and writes only the crate
+and writes an internal directory; remote mode reads and writes only the crate
 paths above. The existing `POST /api/v1/stems/generate` now resolves crate
 audio through the production path map and writes one per-track bundle to the
 remote Demucs root. Verify a stored bundle through the real browser graph:
@@ -250,11 +250,11 @@ Credentials are read from the environment, first match wins:
   * `OPENDJ_GOOGLE_OAUTH_CLIENT_ID` / `OPENDJ_GOOGLE_OAUTH_CLIENT_SECRET`
   * `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`
 
-Both live in Doppler (project `general`, config `dev_personal`), so start
+Both live in Doppler the project secrets config, so start
 the daemon through Doppler:
 
 ```bash
-doppler run --project general --config dev_personal -- \
+doppler run --project <project> --config <config> -- \
   uv run --no-sync python -m apps.webui.server --host 127.0.0.1
 ```
 
@@ -263,7 +263,7 @@ runbook. It never falls back to a degraded sign-in.
 
 Session model: the browser holds an opaque token in an httpOnly cookie;
 the daemon stores only its sha256, alongside the Google refresh token, in
-`users` / `auth_sessions` in `(private path)` (schema v6). So a
+`users` / `auth_sessions` in an internal file (schema v6). So a
 leaked database cannot be replayed as a cookie, the browser never holds a
 Google token, and sign-in survives both a daemon restart and a browser
 restart. Sessions last 30 days.

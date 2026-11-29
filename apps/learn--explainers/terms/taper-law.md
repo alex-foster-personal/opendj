@@ -10,7 +10,7 @@ related: [cutoff-frequency, full-kill-eq, dbfs, gain-ramp, equal-power-crossfade
 sources:
   - Rod Elliott, "Beginners' Guide to Potentiometers", Elliott Sound Products, https://sound-au.com/pots.htm
   - Wikipedia, "Potentiometer", audio taper section (secondary pointer)
-  - Open DJ, (private path), Thu 20 Aug 2026
+  - Open DJ, an internal file, Thu 20 Aug 2026
 status: draft
 ---
 
@@ -52,5 +52,5 @@ law that is even in octaves (exponential in Hz) makes every part of the turn fee
 `eq_db_from_knob` in `apps/audio-engine/src/mixer.rs` is linear in dB in two pieces: knob 0 is
 -26 dB, center 0 dB, full +6 dB. The filter knob is exponential in Hz with a 2 percent center dead
 zone (`filterParamsFromKnob` in `apps/webui/frontend/src/lib/rb/audio-engine-guards.ts`; reasoning
-in `(private path)`). Trim is linear in amplitude, 0 to 2x with unity at the
+in an internal file). Trim is linear in amplitude, 0 to 2x with unity at the
 center.

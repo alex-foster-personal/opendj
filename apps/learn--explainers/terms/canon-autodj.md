@@ -8,7 +8,7 @@ one_liner: The locked AutoDJ design doc: a six-rung ladder from AutoPlay to Auto
 why_it_matters_here: PR #5822 builds the canon's first slice and the brief's words (styles, mix window, trim_db) come from it, so "the canon's X" means "what that doc specifies".
 related: [lanes-and-presets, mix-region-and-mix-point, trim-and-loudness-matching, offline-render, ipc-dispatcher, try-er]
 sources:
-  - (private path) on main, status CANON since Tue 6 Oct 2026
+  - an internal file on main, status CANON since Tue 6 Oct 2026
   - PR #5822 (apps/autodj, the first slice, not on main as of Tue 27 Oct 2026)
   - docs/glossary.md, section Transitions and mixing (the vocabulary), branch af--docs-standard-set
 status: draft
@@ -16,7 +16,7 @@ status: draft
 
 ## In plain words
 
-"The canon" is one document, `(private path)`, which the
+"The canon" is one document, an internal file, which the
 product owner locked in as canon ("as canon / law") on Tue 6 Oct 2026. Anything about automatic
 transitions follows it, and it changes only by a PR that edits the file and quotes his say-so.
 
@@ -49,7 +49,7 @@ outgoing one. "The canon's trim_db" in the brief means that field.
 
 ## In Open DJ
 
-The document is on main at `(private path)`. Rung 1 lives in
+The document is on main at an internal file. Rung 1 lives in
 `apps/webui/frontend/src/lib/rb/auto-play.ts` (pick by key and BPM, beat-synced start about 16 s
 before the master ends, no fader moves). The first slice above it, styles, score_pair, compile and
 the page executor, is PR #5822 under `apps/autodj`, not yet on main; the try-er build on top of it

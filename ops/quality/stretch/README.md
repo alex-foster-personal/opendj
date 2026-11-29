@@ -2,7 +2,7 @@
 
 The table in [`report.md`](report.md) is the gate for the `STRETCH_BLOCK_MS`
 flip (latency round 2, step 2). Binding spec:
-[`.planning/QUALITY-METHODOLOGY-RECONCILED.md`](../../../.planning/QUALITY-METHODOLOGY-RECONCILED.md),
+the internal planning notes,
 copied into this branch unchanged so the harness and its spec travel together.
 
 ```bash

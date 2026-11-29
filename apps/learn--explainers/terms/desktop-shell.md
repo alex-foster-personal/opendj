@@ -46,10 +46,9 @@ reach.
 
 ## In Open DJ
 
-The Tauri 2 shell is `apps/desktop/src-tauri/`; its README states the thin-shell rule: no
-`@tauri-apps/api` in the web app, no Tauri commands holding business logic, Rust owns the window
-and nothing else. An Electron shell is being built beside it in `apps/desktop/electron/`
-(`(private path)`). It starts or adopts the bundled engine,
+The shipping shell is Electron, in `apps/desktop/electron/`. The earlier Tauri 2 shell
+(`apps/desktop/src-tauri/`) is kept for reference; its README states the thin-shell rule both
+shells follow: no business logic in the shell, which owns the window and nothing else. It starts or adopts the bundled engine,
 opens one window on the loopback origin, and offers four native features through
 `window.opendjShell`. The page picks whichever shell is present in
 `apps/webui/frontend/src/lib/shell/native-shell.ts`.

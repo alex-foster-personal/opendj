@@ -2,7 +2,7 @@
 
 Status: Partial as of Tue 27 Oct 2026. Line lyrics, word-level karaoke on the waveform and deck,
 a Stage overlay and lyric search ship; word timings depend on stems plus alignment, and coverage
-is partial. Area map: (private path) (lyrics has no dedicated map yet). Code:
+is partial. Area map: an internal file (lyrics has no dedicated map yet). Code:
 apps/lyrics, apps/webui/server/routes/lyrics_words.py, routes/lyrics_search.py,
 apps/webui/frontend/src/lib/lyrics, apps/webui/frontend/src/lib/components/lyrics.
 Requirements: LYR-01 to LYR-08, LYR-10, LYR-12 to LYR-14, LYRICS-01 to LYRICS-14; open: LYR-09;
@@ -32,10 +32,10 @@ No reference product documents an alignment accuracy figure.
   `candidates.py`; ASR lines come from `apps/lyrics/asr_source.py` with Whisper hallucination
   filters (LYRICS-12, LYRICS-13). `python -m apps.lyrics fetch` gets line-synced lyrics for one
   track (LYRICS-01). Source order is editable on `/admin` (`routes/admin/LyricSourceOrder.svelte`);
-  `(private path)` records the Musixmatch decision.
+  an internal decision record records the Musixmatch decision.
 - **Storage.** Schema v10: `lyric_verdict` is a synced row in `state.db`; word timings are a
-  `karaoke_words` artifact at `(private path)/{stable_id}.json`, pinned on every
-  machine class and never streamed (`(private path)`, `apps/lyrics/store.py`,
+  `karaoke_words` artifact at an internal directory, pinned on every
+  machine class and never streamed (an internal file, `apps/lyrics/store.py`,
   `apps/lyrics/karaoke_cache.py`). Lyrics ASR assets reach other machines through hub presigning
   (LYRICS-07, ADR-0062).
 - **Pipeline.** `python -m apps.lyrics batch run|resume`, `jobs work`, `register-stems` and
@@ -57,7 +57,7 @@ No reference product documents an alignment accuracy figure.
 
 1. **Word timings need stems.** A track without a stem bundle gets lines at best; coverage of
    word-level karaoke is bounded by stem coverage. Quote it against `present` tracks only and
-   re-measure; I did not measure it for this PRD.
+   re-measure; it was not measured for this PRD.
 2. **The layout requirement LYR-09** (two alternating rows over the main waveform, no overlap) is
    open on a branch.
 3. **Agent access to vocal activity per bar** is not on the shipped MCP; the canon AutoDJ doc
@@ -81,7 +81,7 @@ No reference product documents an alignment accuracy figure.
 7. PRD-LYRICS-07: coverage is reported as tracks with aligned words, lines only, and none, over
    `present` tracks.
 8. PRD-LYRICS-08: lyric display never adds per-frame allocation on the performance path; flag in
-   `(private path)` if it does.
+   an internal file if it does.
 
 ## 6. Non-goals
 
@@ -124,11 +124,11 @@ No reference product documents an alignment accuracy figure.
   `apps/webui/frontend/src/lib/components/lyrics/StageOverlay.svelte`,
   `apps/webui/frontend/src/lib/rb/lyrics/deck-lyric-fit.ts`,
   `apps/webui/frontend/src/routes/admin/LyricSourceOrder.svelte`.
-- Docs: `(private path)`, `the private lane plan for karaoke-lyrics-alignment.md (not in the public mirror)`,
+- Docs: an internal file, `the private lane plan for karaoke-lyrics-alignment.md (not in the public mirror)`,
   `the private lane plan for lyrics-over-waveforms-spike-spec.md (not in the public mirror)`, `the private lane plan for karaoke-lyrics-operational-plan.md (not in the public mirror)`,
-  `(private path)`,
-  `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+  an internal decision record,
+  an internal decision record,
+  an internal file, `.planning/REQUIREMENTS.md`.
 - PRs via `gh pr view`: #525 merged Mon 31 Aug 2026; #5822 open.
 - rekordbox 6.0.0 lyric function guide:
   https://cdn.rekordbox.com/files/20200324114337/rekordbox6.0.0_lyric_function_operation_guide_EN.pdf

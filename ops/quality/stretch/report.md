@@ -1,6 +1,6 @@
 # Stretch-quality table, lane agentB
 
-Generated Wed 19 Aug 2026 10:34 UTC at commit `10e6f6859fc08a2db17a6a0b32950f20ff049580`. Binding spec: `(private path)`.
+Generated Wed 19 Aug 2026 10:34 UTC at commit `10e6f6859fc08a2db17a6a0b32950f20ff049580`. Binding spec: the internal planning notes.
 
 **This table is the gate for the `STRETCH_BLOCK_MS` flip.** Per the methodology, no latency number may be quoted in any gate, PR body or status report without the same-commit quality table beside it.
 

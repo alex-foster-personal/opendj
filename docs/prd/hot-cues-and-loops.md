@@ -1,6 +1,6 @@
 # Hot cues and loops (PRD)
 
-Status: Partial as of Tue 27 Oct 2026; slip covers loops only, loop roll missing, memory cues read-only. Area map: (private path). Code: apps/webui/frontend/src/lib/components/rb/deck/, apps/webui/frontend/src/lib/rb/, apps/shared/state/cue_store.py.
+Status: Partial as of Tue 27 Oct 2026; slip covers loops only, loop roll missing, memory cues read-only. Area map: an internal file. Code: apps/webui/frontend/src/lib/components/rb/deck/, apps/webui/frontend/src/lib/rb/, apps/shared/state/cue_store.py.
 Requirements: CUES-01, DECKUX-01, DECKUX-04, DECKUX-05, DECKUX-07, DECKUX-08, DECKUX-10, DECKUX-29, SEEK-GRID-01..02, LATENCY-01, PARITY-10, PLAY-11; proposed: PRD-CUE-01..PRD-CUE-05, not yet allocated.
 
 ## 1. Problem and user
@@ -18,8 +18,8 @@ Hot cues, memory cues and loops are how a DJ navigates a track mid-set: jump to 
 ## 3. What Open DJ has today
 
 - Hot cues A to H (apps/webui/frontend/src/lib/rb/hot-cue-types.ts:9) in `HotCueBank.svelte`: populated slot jumps, empty slot saves the playhead, the x clears, typing renames (apps/webui/frontend/src/lib/components/rb/deck/HotCueBank.svelte:3-11; DECKUX-01). Auto-cue proposals render in empty pads as dashed proposals (DECKUX-15 in PARITY-TODO.md).
-- Cues live in Open DJ's own store for every track, seeded from rekordbox on first edit, and never written back to `djmdCue` (CUES-01; apps/shared/state/cue_store.py). Kind 9 to 11 slot mapping stays unverified and unexposed (PARITY-TODO.md, Partial table). Issue #182 closed as A-H SAVE shipped; Kind 9-11 mapping and audible jump remain #263 / #4069. D-H `djmdCue.Kind` integers are unproven (#4069; `cue_kind.KIND_BY_SLOT`, probe `(private path)`).
-- Memory cues are read and drawn on the strip waveform (apps/webui/frontend/src/lib/components/rb/deck/StripWaveform.svelte:99); pause stores the single CUE point (apps/webui/frontend/src/lib/components/rb/deck/TransportCluster.svelte:60). I did not find a command to add, name or delete a stored memory cue.
+- Cues live in Open DJ's own store for every track, seeded from rekordbox on first edit, and never written back to `djmdCue` (CUES-01; apps/shared/state/cue_store.py). Kind 9 to 11 slot mapping stays unverified and unexposed (PARITY-TODO.md, Partial table). Issue #182 closed as A-H SAVE shipped; Kind 9-11 mapping and audible jump remain #263 / #4069. D-H `djmdCue.Kind` integers are unproven (#4069; `cue_kind.KIND_BY_SLOT`, probe an internal file).
+- Memory cues are read and drawn on the strip waveform (apps/webui/frontend/src/lib/components/rb/deck/StripWaveform.svelte:99); pause stores the single CUE point (apps/webui/frontend/src/lib/components/rb/deck/TransportCluster.svelte:60). This review found no command to add, name or delete a stored memory cue.
 - Beat loops: exact PQTZ loops from 1 to 512 beats with halve and double and a 4-choice interval grid (apps/webui/frontend/src/lib/components/rb/deck/LoopCluster.svelte:1-17; apps/webui/frontend/src/lib/rb/loop-interval-view.svelte.ts:27-28); loops shift with beat jump (DECKUX-29); SAFE loops (DECKUX-10).
 - Slip: a real hidden playhead that advances through an engaged loop, honors tempo changes inside the loop, and resumes through the acknowledged schedule (apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts:1804-1850, :3992-4016; apps/webui/frontend/src/lib/player/transport/slip-anchor.ts:31). The JOG panel says so: "engage a loop to keep a hidden playhead advancing" (apps/webui/frontend/src/lib/components/rb/deck/JogDial.svelte:175-185). It does not cover hot-cue hold, pause, reverse or scratch.
 - Loop roll: the pad-mode menu lists "Beat Loop / Roll" as not built (apps/webui/frontend/src/lib/rb/pad-mode-catalog.ts:11); Beat Jump, Pad FX and Key Shift pad modes are also unbuilt there.
@@ -77,4 +77,4 @@ Needs the performance-rig transport and quantize (performance-rig.md). Roll shar
 - VirtualDJ manual, virtualdj.com/manuals/virtualdj/interface/decks/deckbasics.html and virtualdj.com/manuals/virtualdj/appendix/optionslist.html.
 - Serato, support.serato.com/hc/en-us/articles/223363407-DJ-Preferences.
 - Traktor Pro 4 manual, native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/Traktor-Pro-4-Manual-English-170724.pdf.
-- Repo: PARITY-TODO.md; (private path); (private path); .planning/REQUIREMENTS.md.
+- Repo: PARITY-TODO.md; an internal file; an internal file; .planning/REQUIREMENTS.md.

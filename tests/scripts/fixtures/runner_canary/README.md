@@ -24,4 +24,4 @@ pytest step. Actors, authors, branches, URLs and runner labels are dropped, not 
 
 **Mutations.** Vendor shards and the budget gate have no real payload yet. The tests build
 them as disclosed mutations of these records on deep copies; see
-`tests/scripts/runner_canary_captured.py`. This file is pinned in `MANIFEST.json`.
+an internal file. This file is pinned in `MANIFEST.json`.

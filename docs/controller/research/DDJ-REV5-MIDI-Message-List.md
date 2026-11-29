@@ -1,7 +1,7 @@
 # DDJ-REV5 MIDI Message List (research note)
 
 Recorded Sun 8 Nov 2026 for the DDJ-REV5 practice replica (epic #9366, checklist
-`(private path)`). Theory only: no DDJ-REV5 has been on a probe rig yet.
+an internal file). Theory only: no DDJ-REV5 has been on a probe rig yet.
 
 ## Official sources
 

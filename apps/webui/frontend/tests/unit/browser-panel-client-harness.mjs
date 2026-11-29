@@ -91,6 +91,8 @@ export async function mountBrowserPanel(browser, bundle, t) {
 		['/api/v1/tag-types', { rows: [] }],
 		['/api/v1/offload/config', { configured: false, missing: [] }],
 		['/api/v1/works/overlay', { works: {}, members: {}, classical: {} }],
+		// The works overlay posts suggestion flags once it has rows (#7901); a slow runner reaches it in-test (#17139).
+		['/api/v1/works/suggestion-flags', { member_ids: [] }],
 		['/api/v1/ingest/pending', { batches: [] }],
 		['/api/v1/taglist', { count: 0, cap: 100, items: [] }],
 		['/api/v1/pairings', []],

@@ -1,11 +1,8 @@
 # Electron desktop shell
 
-The Open DJ desktop shell on Electron, built beside the Tauri shell
-(`../src-tauri/`), which keeps shipping until the cutover plan 21-02. Why and
-how: `(private path)` and
-`(private path)/`.
-
-The shell does what the Tauri shell does and nothing more. It starts or adopts
+The Open DJ desktop shell, shipping since 1.0 alpha.2. It replaced the earlier
+Tauri shell (`../src-tauri/`, kept for reference) and does what that shell did
+and nothing more. It starts or adopts
 the bundled engine, supervises it, serves shell health, and opens one Chromium
 window onto the engine's loopback origin. The page reaches five native
 features (folder picker, open in browser, quit, updater, CoreAudio output

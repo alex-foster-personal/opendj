@@ -51,4 +51,4 @@ is legal. The offline scan in `apps/loudness/scan.py` clamps any per-track gain 
 peak under a ceiling and flags when that clamp decided the number. The mixer itself computes in
 floating point, so a sum above 1.0 is not cut until it is written to a fixed-point output, such
 as the recorder and WAV writer in `apps/audio-engine/src/`, which clamp samples to -1 to 1.
-I did not find a master limiter in the engine.
+This review found no master limiter in the engine.

@@ -1,6 +1,6 @@
 # DDJ-REV7 MIDI Message List (research note)
 
-Recorded Sun 8 Nov 2026 for the DDJ-REV7 practice replica (epic #9366, deck-replica checklist `(private path)`).
+Recorded Sun 8 Nov 2026 for the DDJ-REV7 practice replica (epic #9366, deck-replica checklist an internal file).
 
 ## Official sources
 

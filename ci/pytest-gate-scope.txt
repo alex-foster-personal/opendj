@@ -77,7 +77,6 @@ tests/test_apply_analysis_verify_scalars.py
 tests/test_apply_analysis_writeback_dry_run.py
 tests/test_apply_analysis_writeback_live.py
 tests/test_apply_cues.py
-(private path)
 tests/test_apply_ratings_batch_commit.py
 tests/test_apply_ratings_djay_reversal.py
 tests/test_apply_ratings_duplicate_targets.py
@@ -94,30 +93,23 @@ tests/test_ci_eval_suite_submit.py
 tests/test_ci_host_serialization.py
 tests/test_ci_path_resolve.py
 tests/test_conformance.py
-(private path)
 tests/test_djay_sync_service.py
 tests/test_equivalence_audio_probe.py
 tests/test_equivalence_cli.py
-(private path)
 tests/test_equivalence_detection.py
 tests/test_equivalence_known.py
 tests/test_equivalence_normalisers.py
 tests/test_equivalence_single_source.py
 tests/test_equivalence_sources.py
-(private path)
-(private path)
 tests/test_fixtures_state.py
 tests/test_generate_frontend_anlz_deck_windows.py
 tests/test_host_mutation_opt_in.py
-(private path)
 tests/test_live_detect_cache.py
 tests/test_move_copy_between_playlists.py
 tests/test_no_unguarded_posix_imports.py
 tests/test_pairing_capture_route.py
 tests/test_paths_data_dir_override.py
-(private path)
 tests/test_playlist_add.py
-(private path)
 tests/test_playlist_add_member_reads.py
 tests/test_playlist_forbid_duplicates.py
 tests/test_playlist_memberships_scale.py
@@ -126,7 +118,6 @@ tests/test_playlist_openapi_routes.py
 tests/test_playlist_remove.py
 tests/test_playlist_save_order.py
 tests/test_playlist_write_persistence.py
-(private path)
 tests/test_progress_file_lock.py
 tests/test_rb_writer.py
 tests/test_reconcile_remove_route.py
@@ -139,18 +130,13 @@ tests/test_relocate_route_apply_rekordbox.py
 tests/test_relocate_route_apply_state.py
 tests/test_relocate_route_candidates.py
 tests/test_relocate_route_support.py
-(private path)
-(private path)
 tests/test_root_playwright_gate.py
 tests/test_schema_time_travel.py
-(private path)
-(private path)
 tests/test_smartlists_delete.py
 tests/test_smartlists_duplicate.py
 tests/test_smartlists_include_counts.py
 tests/test_smartlists_rename.py
 tests/test_smartlists_soft_delete.py
-(private path)
 tests/test_sync_safety.py
 tests/test_title_fix_fixtures_untracked.py
 tests/test_title_fix_key_and_cli.py
@@ -159,7 +145,6 @@ tests/test_title_fix_qualified_covers.py
 tests/test_title_fix_safe_tier.py
 tests/test_title_fix_store_recovery.py
 tests/test_title_fix_third_party_marks.py
-(private path)
 tests/test_uv_run_no_sync.py
 tests/test_waits_uvicorn_shutdown.py
 tests/transcript_hub

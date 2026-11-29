@@ -2,7 +2,7 @@
 
 Status: Partial as of Tue 27 Oct 2026. Precomputed bundles, deck playback and mute, solo and gain
 are shipped; per-stem FX, stem swaps inside transitions and on-load separation are missing. Area
-map: (private path). Code: apps/stems, apps/vocals, apps/webui/server/routes/stems.py,
+map: an internal file. Code: apps/stems, apps/vocals, apps/webui/server/routes/stems.py,
 apps/webui/frontend/src/lib/rb/stem-graph.ts.
 Requirements: STEM-01, STEM-02, STEM-09 to STEM-51, STEM-54, STEM-63, CTRL-05, INSTALL-27,
 INSTALL-31, INSTALL-32, VOCALS-01 to VOCALS-05; open: STEM-03, STEM-52; proposed: PRD-STEMS-01 to
@@ -37,7 +37,7 @@ control its layout cannot drive.
 
 - **Offline separation.** `python -m apps.stems` scan, trickle and one (`apps/stems/cli.py`)
   invoke the PEP 723 worker `scripts/stem_bundle_worker.py` so torch and demucs never enter the
-  repo environment. Bundles land at `(private path)/<stable_id>/` with a validated manifest
+  repo environment. Bundles land at an internal directory with a validated manifest
   (`apps/stems/artifacts.py`).
 - **The Modal farm and tiers.** `apps/stems/tiers.py` is the one file for the LOCAL, S, M and L
   ladder; S is recorded as not applicable (0.7 s saved on a 4-minute track). Routing between
@@ -53,7 +53,7 @@ control its layout cannot drive.
   drums, so a DRUMS button could only do nothing (`STEM_LAYOUT_CONTROLS`).
 - **Interaction on the bus.** `performance-ipc.svelte.ts` carries `stem_mute`, `stem_solo` (with
   an atomic `exclusive` flag), `stem_gain`, `stem_eq_mode` and `stem_load`. CTRL-05 and
-  `(private path)` add independent bass
+  an internal decision record add independent bass
   and other controls under the instrumental group, which the Mixtour Pro Neural Mix pads use.
 - **Visible state.** The deck stem row names what stems are doing (STEM-44 to STEM-48,
   `stem-status.ts`); a failed load is a named error with a retry, never an inert button
@@ -63,7 +63,7 @@ control its layout cannot drive.
 
 ## 4. The gap and why it matters
 
-1. **No FX per stem.** I did not find a stem FX command in the IPC union or the Rust engine
+1. **No FX per stem.** This review found no stem FX command in the IPC union or the Rust engine
    (`apps/audio-engine/src`). Echo on the vocal stem is the move DJs reach for most.
 2. **No stems inside a planned transition.** The page ramp accepts `stem_gain`
    (`agent-orders.ts:115-121`), but the Rust engine that renders plans offline lacks stems
@@ -113,7 +113,7 @@ control its layout cannot drive.
   `latency.input_to_applied_ms` ratchet of 16 ms in `ops/quality/baseline.json` (LATENCY-03).
 - **Veto conditions:** any control that changes nothing audible; any audible click on mute or
   solo; any bundle that loads with a part missing; per-deck PCM growth above the
-  `(private path)` budget without a measured flag row.
+  an internal file budget without a measured flag row.
 
 ## 8. Dependencies and sequencing
 
@@ -141,11 +141,11 @@ control its layout cannot drive.
   `apps/vocals/from_stems.py`, `apps/webui/frontend/src/lib/rb/stem-graph.ts`,
   `apps/webui/frontend/src/lib/rb/performance-ipc.svelte.ts`,
   `apps/webui/frontend/src/lib/rb/agent-orders.ts`, `scripts/stem_bundle_worker.py`.
-- Docs: `(private path)`, `PARITY-TODO.md`, `(private path)`,
-  `(private path)`, `(private path)`,
-  `(private path)`,
-  `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+- Docs: an internal file, `PARITY-TODO.md`, an internal file,
+  an internal file, an internal file,
+  an internal decision record,
+  an internal decision record,
+  an internal decision record, `.planning/REQUIREMENTS.md`.
 - PR state via `gh pr view`: #3749 open draft, conflicting.
 - rekordbox STEMS FAQ: https://rekordbox.com/en/support/faq/rekordbox7/
 - Serato Stems: https://serato.com/dj/pro/stems and

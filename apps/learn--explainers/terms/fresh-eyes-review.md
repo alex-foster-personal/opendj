@@ -53,5 +53,5 @@ Proposed, not yet on main: the plan for the quality measure schedules it: every 
 a fresh agent gets a two-paragraph brief (the goal, the fixture location, the current score,
 nothing else) and reports what it thinks is missing, and its findings are logged whether or not
 they are adopted. Pull requests get a related check: when no reviewer has covered a pull request's current head,
-`just review` (`(private path)`) runs a chain of independent model reviewers that did
+`just review` runs a chain of independent model reviewers that did
 not write the change.

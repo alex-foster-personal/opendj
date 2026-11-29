@@ -18,7 +18,7 @@ meter ever reaches the red: tracks arrive at the mixer already levelled.
   is not linking, so this stays clean under the repo's Apache-2.0 licence
   regardless of how the local ffmpeg was built. Do not replace it with an
   in-process GPL library without reading the licensing section of
-  `docs/research/adrian-level-meters-clipping-lights.md` first.
+  an internal decision record first.
 - **No fallback measurement path.** A missing ffmpeg, a missing filter, a
   non-zero exit and an unparseable summary are all `LoudnessError`. A loudness
   figure that silently came from somewhere else is worse than no figure.

@@ -1,6 +1,6 @@
 # Analysis (PRD)
 
-Status: Partial as of Tue 27 Oct 2026. Area map: (private path). Code: apps/analysis/, apps/analysis_beatgrid/, apps/analysis_key/, apps/analysis_waveform/, apps/analysis_structure/, apps/vocals/, apps/webui/server/rb_vendor_pkg/.
+Status: Partial as of Tue 27 Oct 2026. Area map: an internal file. Code: apps/analysis/, apps/analysis_beatgrid/, apps/analysis_key/, apps/analysis_waveform/, apps/analysis_structure/, apps/vocals/, apps/webui/server/rb_vendor_pkg/.
 Requirements: NATIVE-01..04, NATIVE-06, NATIVE-07, NATIVE-10..12, NATIVE-14, NATIVE-16, NATIVE-19, NATIVE-21, NATIVE-25, BEATMAP-01..03, PARITY-01..03, PARITY-06, STANDALONE-02..07, STRUCT-01..06, GRIDFLAG-01..06, VOCALS-01..05; proposed: PRD-ANALYSIS-01..09, not yet allocated.
 
 ## 1. Problem and user
@@ -18,20 +18,20 @@ Grid editing is table stakes across the live DJ apps in the capability index.
 
 ## 3. What Open DJ has today
 
-- rekordbox ANLZ is authoritative by default. Each lane resolves to `rbx` or `own`, and the built-in default is `rbx` (apps/analysis/selection.py:56); a persisted per-lane default exists, but beatgrid promotion to `own` is open (NATIVE-14). The per-lane toggle is on HTTP for every lane (apps/webui/server/routes/analysis_source.py), while the agent CLI covers beatgrid only (apps/opendj_cli/catalog.py:288; (private path) trap T5).
+- rekordbox ANLZ is authoritative by default. Each lane resolves to `rbx` or `own`, and the built-in default is `rbx` (apps/analysis/selection.py:56); a persisted per-lane default exists, but beatgrid promotion to `own` is open (NATIVE-14). The per-lane toggle is on HTTP for every lane (apps/webui/server/routes/analysis_source.py), while the agent CLI covers beatgrid only (apps/opendj_cli/catalog.py:288; an internal file trap T5).
 - Own beatgrid and downbeats ship (NATIVE-01, NATIVE-02, NATIVE-03, BEATMAP-01, BEATMAP-02): Beat This! through apps/analysis_beatgrid/beat_this_runner.py with a bar-phase lock (apps/analysis_beatgrid/bar_phase.py), merged into `/anlz` by apps/webui/server/rb_vendor_pkg/own_beatgrid_overlay.py.
 - Measured against rekordbox's own grids (the private lane plan for beat-mapping-bench.md (not in the public mirror) 2161 gradable rows of 9986, split fixed and dynamic tempo):
   - Round 0, Wed 19 Aug 2026, fixed tempo, n=200: F-measure at +/-70 ms 0.857, raw offset p50 16.0 ms, p95 29.8 ms.
   - Round 1, Tue 8 Sep 2026, the shipped runner, fixed n=60: F 0.876, raw p50 16.5 ms, shift-corrected p50 5.0 ms, downbeat agreement 72.3 percent. Dynamic tempo, n=30: F 0.311.
   - Round 2, Thu 10 Sep 2026, against 998 human-annotated GTZAN clips: F 0.891, median offset -8.0 ms (our beat early).
   - Round 6 (BEATMAP-03): fixed-tempo downbeat agreement 73.8 percent over 193 gridded tracks, against an 85 percent target.
-- Key: an own key lane ships (NATIVE-04; apps/analysis/backends/own_key.py, classical chroma per (private path) trap T4). I did not find a documented accuracy figure for the own key lane against rekordbox. rekordbox and Mixed In Key agree on 96.05 percent of 4,913 comparable tracks, and that mapping is still UNTESTED by the equivalence gate (docs/cross-source-equivalence.md).
-- Loudness: an EBU R128 lane (apps/analysis/backends/own_loudness.py) projects `loudness_lufs` and `loudness_dbtp`, selectable in smart lists (NATIVE-07; apps/shared/smartlists/schema.py:33). I did not find any consumer that uses it for auto-gain.
+- Key: an own key lane ships (NATIVE-04; apps/analysis/backends/own_key.py, classical chroma per an internal file trap T4). This review found no documented accuracy figure for the own key lane against rekordbox. rekordbox and Mixed In Key agree on 96.05 percent of 4,913 comparable tracks, and that mapping is still UNTESTED by the equivalence gate (docs/cross-source-equivalence.md).
+- Loudness: an EBU R128 lane (apps/analysis/backends/own_loudness.py) projects `loudness_lufs` and `loudness_dbtp`, selectable in smart lists (NATIVE-07; apps/shared/smartlists/schema.py:33). This review found no consumer that uses it for auto-gain.
 - Structure: own sections with DJ labels fill phrases only where rekordbox PSSI is empty, with a source dropdown and a "Show sections" band (STRUCT-01..05; apps/analysis_structure/). Fast sections are open (STRUCT-06).
 - Waveform: rekordbox PWV6/PWV7 tri-band, an own tri-band lane (NATIVE-06), and an ffmpeg mono decode for unmapped tracks (PARITY-03).
 - Vocals: rekordbox PVDI covers 39 percent of .2EX files (3985 of 10146), a figure that tracks analyzer version, not vocal content (PARITY-TODO.md, "Known data notes"). Demucs-derived regions from `python -m apps.vocals` fill the rest and are served for tracks rekordbox does not hold (VOCALS-03, VOCALS-04). VOCALS-01 is partial.
 - Analysis without ANLZ: a track with no rekordbox mapping is analyzed on import and gets an own grid on the deck (PARITY-06, NATIVE-01, NATIVE-25). Analysis fully ahead of use, every lane for every track before it is listed, is open (NATIVE-21).
-- Beatgrid editing is missing. The deck's grid-adjust and grid-shift buttons are disabled with a planned explainer (apps/webui/frontend/src/lib/components/rb/Deck.svelte:479,482); the ledger node `beatgrid-editing` is `missing` ((private path):1153).
+- Beatgrid editing is missing. The deck's grid-adjust and grid-shift buttons are disabled with a planned explainer (apps/webui/frontend/src/lib/components/rb/Deck.svelte:479,482); the ledger node `beatgrid-editing` is `missing` (an internal file:1153).
 - A grid-quality flag marks uneven grids in the deck and the track list (GRIDFLAG-01..06).
 
 ## 4. The gap and why it matters
@@ -72,7 +72,7 @@ Veto conditions: fixed-tempo F below round 1's 0.876 on the same fixtures; downb
 
 ## 8. Dependencies and sequencing
 
-1. Grid editing (PRD-ANALYSIS-01, 02) first: the escape hatch for every analyzer error. It shares the edit write path with hot cues ((private path), `beatgrid-editing`).
+1. Grid editing (PRD-ANALYSIS-01, 02) first: the escape hatch for every analyzer error. It shares the edit write path with hot cues (an internal file, `beatgrid-editing`).
 2. Ahead-of-use analysis (NATIVE-21).
 3. Downbeat work to 85 percent, then the blind A/B, then promotion.
 4. Loudness gain match after the mixer PRD settles the gain stage.
@@ -85,7 +85,7 @@ Veto conditions: fixed-tempo F below round 1's 0.876 on the same fixtures; downb
 
 ## 10. Sources
 
-- Code and docs: apps/analysis/selection.py; apps/analysis/backends/; apps/analysis_beatgrid/; apps/opendj_cli/catalog.py; apps/shared/smartlists/schema.py; apps/webui/frontend/src/lib/components/rb/Deck.svelte; the private lane plan for beat-mapping-bench.md (not in the public mirror) (private path) docs/cross-source-equivalence.md; (private path); PARITY-TODO.md; (private path); .planning/REQUIREMENTS.md.
+- Code and docs: apps/analysis/selection.py; apps/analysis/backends/; apps/analysis_beatgrid/; apps/opendj_cli/catalog.py; apps/shared/smartlists/schema.py; apps/webui/frontend/src/lib/components/rb/Deck.svelte; the private lane plan for beat-mapping-bench.md (not in the public mirror) an internal file docs/cross-source-equivalence.md; an internal file; PARITY-TODO.md; an internal file; .planning/REQUIREMENTS.md.
 - rekordbox feature overview: https://rekordbox.com/en/feature/overview/
 - Traktor Pro 4: https://www.native-instruments.com/en/products/traktor/dj-software/traktor-pro-4/
 - Mixxx 2.5 manual: https://manual.mixxx.org/

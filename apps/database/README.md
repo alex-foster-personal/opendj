@@ -4,7 +4,7 @@ The schema document generator for the Open DJ state database.
 
 **Looking for the schema itself? It is not in this directory.** It is rendered
 as `AGENTS.md` next to the database file, which for a default checkout is
-`data/state/AGENTS.md`:
+an internal file:
 
 ```bash
 python -m apps.database.agents_md              # write it beside the db
@@ -35,9 +35,9 @@ project looks for it by name.
 Columns, types, foreign keys, indexes and row counts are introspected from the
 live file, so they cannot go stale. Only the per-table sentences are written by
 a person, and a table without one renders as `UNDOCUMENTED` and fails
-`tests/database/test_agents_md.py`. Adding a table to the schema therefore
+an internal file. Adding a table to the schema therefore
 forces a decision about how to describe it, which is the entire point.
 
 Where the database lives on each machine is decision D1 in
-`specs/cloudsync-spec.md`: the OS application-support directory, overridable
+an internal spec: the OS application-support directory, overridable
 with `MDT_DATA_DIR`.

@@ -1,7 +1,7 @@
 # Dynamic views: deck load to audible output, and the library read path
 
 *Describes commit `9f36f1b426`, Tue 27 Oct 2026. Source flows:
-`(private path)` (mapped Sat 15 Aug 2026), "Data flow: deck load through to
+the internal planning notes (mapped Sat 15 Aug 2026), "Data flow: deck load through to
 audible output" and "Data flow: library listing", checked against the code named below. Frontend
 paths are relative to `apps/webui/frontend/src/`.*
 
@@ -19,7 +19,7 @@ sequenceDiagram
     participant DEC as Fetch and decode - lib/rb/audio-prefetch-cache.svelte.ts
     participant API as Daemon routes - apps/webui/server/routes/rb_assets.py and rb_assets_audio.py
     participant RBV as Rekordbox asset path - apps/webui/server/rb_vendor.py
-    participant DB as Files - data/master.plain.db, ANLZ files, (private path)
+    participant DB as Files - data/master.plain.db, ANLZ files, an internal directory
     participant WK as Stretch worklet - lib/rb/stretch-adapter.ts
     participant DEV as Audio output device
 
@@ -107,7 +107,7 @@ sequenceDiagram
     participant PL as Playlists router - apps/webui/server/routes/playlists.py
     participant BE as State backend - apps/webui/server/sqlite_backend.py
     participant RBV as Row builder - apps/webui/server/rb_vendor.py
-    participant SDB as state.db - (private path)
+    participant SDB as state.db - an internal file
 
     DJ->>BP: select a playlist
     BP->>API: listPlaylistTracksPage with limit and offset

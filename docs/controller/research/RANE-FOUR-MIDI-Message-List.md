@@ -2,7 +2,7 @@
 
 Recorded Sun 8 Nov 2026 for the RANE FOUR practice replica (epic #9366, ADR-0137). Theory-first: no
 unit was connected. Only numbers derived from the vendor documents live in the repository; no vendor
-PDF, image, logo or crop is committed (`(private path)`).
+PDF, image, logo or crop is committed.
 
 ## The finding: no published MIDI message list
 
@@ -17,7 +17,7 @@ Sun 8 Nov 2026:
 | "FOUR User Guide" v1.0 and v1.2 (below) | no MIDI chart or note/CC table; the only MIDI mentions are that the jog displays are driven by Serato DJ "via MIDI messages" and that a deck sends MIDI only while its source selector is set to USB A or B |
 | https://cdn.inmusicbrands.com/rane/four/ (the host of the user guide and firmware notes) | `FOUR - User Guide - v1.0.pdf`, `FOUR - User Guide - v1.2.pdf`, the firmware release notes; probed names for a MIDI specification, MIDI map or MIDI implementation document all answer 404 |
 
-`(private path)` already records that post-inMusic RANE products
+an internal file already records that post-inMusic RANE products
 publish no wire-level MIDI docs. The consequence for the replica process is in the last section.
 
 ## Official sources used

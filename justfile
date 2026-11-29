@@ -70,7 +70,7 @@ cloudsync-fast *args:
 # BOTH tiers executed at least one test, so a skipped-everything run is never
 # green. Real library: the packaged app's state.db (read-only snapshot) or
 # MDT_REAL_LIBRARY_STATE_DB. Live R2 creds: prefix the call with
-# `doppler run -p general -c dev_personal --`.
+# `doppler run -p <project> -c <config> --`.
 cloudsync-slow *args:
     uv run --no-sync python -m pytest tests/cloudsync -q -rs \
         -p scripts.pytest_tier_floor -m "live_r2 or real_library" \
@@ -82,7 +82,7 @@ cloudsync-slow *args:
 # apps/sync_hub/hub_deploy.py. Never the packaged app. Tailnet exposure is a
 # separate `tailscale serve` step. Overrides: OPENDJ_HUB_DATA_DIR,
 # OPENDJ_HUB_PORT, OPENDJ_HUB_BACKUP_DIR, OPENDJ_HUB_BACKUP_KEEP,
-# OPENDJ_HUB_BACKUP_R2=1 (upload via doppler general/dev_personal),
+# OPENDJ_HUB_BACKUP_R2=1 (upload via your secrets manager),
 # OPENDJ_HUB_SERVE_R2=1 and OPENDJ_HUB_SERVE_DOPPLER_CONFIG (stem presign creds),
 # OPENDJ_HUB_ALLOWED_HOSTS (MagicDNS hostname for tailnet spokes).
 # The last four are remembered in ~/.config/opendj-hub/serve.env and reused by
@@ -151,7 +151,7 @@ interpreter-check:
 # just 1.21 rejects the whole justfile otherwise ("Non-default parameter
 # follows default parameter"), which broke every `just` call in CI on Wed 16
 # Sep 2026 while just 1.58 on the Macs accepted `TIER="fast" *ARGS`. This
-# shape parses on 1.21 (probed on agentbox). Pinned by
+# shape parses on 1.21. Pinned by
 # tests/scripts/test_justfile_parameter_order.py.
 fast-tier TIER="fast" *ARGS="":
     env -u MDT_DATA_DIR uv run --no-sync python -m pytest -q \
@@ -287,7 +287,7 @@ wt-reap *ARGS:
 # Back up every uncommitted path, verify the archive holds them, THEN remove.
 # Backups are stdlib tar+gzip (<branch>-<utc>.tar.gz, no host binary needed),
 # land in ~/.cache/mdt-worktree-backups and are rsynced to
-# nucbox-wsl:~/wt-backups when it answers. Run `just wt-reap` first.
+# the backup host when it answers. Run `just wt-reap` first.
 #
 # Back up uncommitted work, verify it, then remove the stale worktrees.
 wt-reap-apply *ARGS:
@@ -678,7 +678,7 @@ at-check-ledger:
 # route to the same review on a different quota bucket, so a blocked-on-
 # coverage PR is usually one `just sol-review <PR>` away from covered.
 #
-# --seat auto tries this machine's codex seat, then nucbox-wsl. Both are
+# --seat auto tries this machine's codex seat, then a remote seat. Both are
 # ChatGPT subscription seats; neither can reach the OpenAI API. --dry-run
 # reviews and prints without posting. Idempotent per head SHA.
 sol-review pr *args:
@@ -730,7 +730,7 @@ review pr:
 run:
     uv run --no-sync python -m apps.webui.run_local
 
-# Restart agentbox behind tailnet-only HTTPS Serve (SSH hop from Mac), then open it.
+# Restart the hub server behind tailnet-only HTTPS Serve (SSH hop from Mac), then open it.
 run-agentbox:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -747,11 +747,11 @@ run-agentbox:
         echo "open $url on a tailnet device (Claude Code's hosted browser cannot reach it)"
     fi
 
-# Prove agentbox short/FQDN HTTP redirects plus secure browser/API startup.
+# Prove the hub server short/FQDN HTTP redirects plus secure browser/API startup.
 agentbox-check:
     uv run --no-sync python -m apps.webui.run_agentbox --check
 
-# Load one real agentbox track and prove its decoded stem graph plus mute control.
+# Load one real hub-server track and prove its decoded stem graph plus mute control.
 agentbox-stems-check stable_id:
     uv run --no-sync python -m apps.webui.run_agentbox --check --stem-track {{stable_id}}
 
@@ -759,7 +759,7 @@ agentbox-stems-check stable_id:
 crate-du *args:
     uv run --no-sync python -m apps.webui.crate_sync --dry-run {{args}}
 
-# Reconcile from either machine: Mac pushes, agentbox pulls, then audits both books.
+# Reconcile from either machine: Mac pushes, the hub server pulls, then audits both books.
 crate-sync *args:
     uv run --no-sync python -m apps.webui.crate_sync --live {{args}}
 
@@ -767,7 +767,7 @@ crate-sync *args:
 crate-push *args:
     uv run --no-sync python -m apps.webui.crate_sync --live --local {{args}}
 
-# Live crate pull from agentbox, explicitly selecting the replica side.
+# Live crate pull from the hub server, explicitly selecting the replica side.
 crate-pull *args:
     uv run --no-sync python -m apps.webui.crate_sync --live --remote {{args}}
 
@@ -779,7 +779,7 @@ crate-status *args:
 crate-audit *args:
     uv run --no-sync python -m apps.webui.crate_sync --audit --remote {{args}}
 
-# Print the forced-command Mac authorized_keys entry for agentbox crate pulls.
+# Print the forced-command Mac authorized_keys entry for hub-server crate pulls.
 crate-owner-key:
     @uv run --no-sync python -m apps.agentbox.crate_owner_ssh_gate --authorized-key /root/.ssh/agentbox_mac_sync_ed25519.pub
 
@@ -1153,7 +1153,7 @@ opendj-mcp-smoke:
     uv run --no-sync pytest tests/opendj_cli/test_mcp_stdio.py -q
 
 # ----- Fleet dispatch connector (AGENT-15) --------------------------------
-# One MCP server, `dispatch`, over the queue, the nucbox dispatcher and the
+# One MCP server, `dispatch`, over the queue, the job dispatcher and the
 # fan-out ledger. The server lives in fleet-af (`fleet--mcp/`, its README has
 # the surface and rationale); scripts/dispatch_mcp.sh is this checkout's stub.
 # Claude Code picks it up from .mcp.json with no setup; Codex needs the
@@ -1530,8 +1530,8 @@ perf-harness-tests:
 # is missing, which the `python -c 'import soundfile'` line below does before
 # the count means anything.
 #
-# tests/ops scoped in Mon 14 Sep 2026 (77191afee, "bring demon-llama and
-# megamac up as usable app-test Macs"): test_gate_scope.py caught it
+# tests/ops scoped in Mon 14 Sep 2026 (77191afee, "bring two test Macs
+# up as usable app-test Macs"): test_gate_scope.py caught it
 # unregistered, same pattern as every suite before it. It is the bash-syntax /
 # fail-fast / line-format guard over private-path-redacted/{setup.sh,verify.sh,
 # agt-persona-loop.sh}, runs the real scripts through real bash with no live
@@ -1563,7 +1563,7 @@ perf-harness-tests:
 # tests/fleet_mcp scoped in Mon 21 Sep 2026 with the dispatch MCP connector
 # (AGENT-15, AGENT-16): it is the guard over a surface every agent in the
 # checkout calls, and over the refusals that keep it from becoming a second
-# ungated path onto nucbox, so an unscoped guard there is exactly the blind
+# ungated path onto the build host, so an unscoped guard there is exactly the blind
 # spot this file exists to close. Its own collection is +72 (47 for the stdio server, 25 for the
 # remote endpoint's Access gate and bind guard); the floor is
 # ratcheted by that delta rather than by a re-measured absolute, because the
@@ -1859,12 +1859,12 @@ pre-push: venv-ready
 pre-push-jev: venv-ready
     doppler run -p general -c dev_personal -- uv run --no-sync python -m scripts.jev_pre_push --base origin/main --advisory || echo '[jev-pre-push] UNKNOWN or skipped (cause above): advisory only, the push is not blocked.'
 
-# Merge-lane ADR duplicate gate (issue #3076). Nucbox requirement-marker-ratchet-gate.sh
+# Merge-lane ADR duplicate gate (issue #3076). The requirement-marker-ratchet-gate.sh
 # should call this same command before every merge.
 adr-merge-check:
     uv run --no-sync python -m scripts.adr_check --merge-base origin/main
 
-# Merge-lane requirement duplicate gate (issue #11275). Nucbox requirement-marker-ratchet-gate.sh
+# Merge-lane requirement duplicate gate (issue #11275). The requirement-marker-ratchet-gate.sh
 # should call this immediately before `gh pr merge` (same placement as adr-merge-check).
 reqs-merged-dup-check:
     uv run --no-sync python -m scripts.reqs_merged_dup_gate --base origin/main
@@ -2452,7 +2452,7 @@ preview-drift *args:
     uv run --no-project --quiet python -m scripts.preview_drift_check \
         --worktree "{{preview_worktree}}" --fetch {{args}}
 
-# Audit origin's preview ref from any clone. Runs hourly on nucbox as
+# Audit origin's preview ref from any clone. Runs hourly on a build host as
 # preview-refresh.timer. It CANNOT see the live head; use `just preview-drift`
 # on the Air for that.
 preview-drift-remote *args:
@@ -2480,7 +2480,7 @@ openapi-dump out="apps/webui/openapi.json":
 # Harvest the maintainer's in-app feedback (FB-06): print every reachable daemon's
 # review todos / pins / general note, append harvestable items to zTasks.md
 # with provenance, archive them server-side (never deletes). Targets: local
-# dev port(s), the local installed app, and silver's installed app over ssh.
+# dev port(s), the local installed app, and a second Mac's installed app over ssh.
 # `just feedback-harvest --dry-run` prints without touching anything.
 # Same `-- ` stripping as `pin-merged` below (#T8 P2): a leading `-- ` is
 # tolerated but no longer required.

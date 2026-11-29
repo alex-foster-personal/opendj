@@ -1,7 +1,7 @@
 # Desktop shell and distribution (PRD)
 
 Status: Partial as of Tue 27 Oct 2026, with four named gaps: (1) the Electron cutover, (2) native
-crash reporting, (3) Windows, (4) mobile. Area map: (private path). Code:
+crash reporting, (3) Windows, (4) mobile. Area map: an internal file. Code:
 apps/desktop/src-tauri, apps/desktop/electron, apps/audio-engine, scripts/build_engine_payload.py,
 scripts/ship_dmg.sh, scripts/release.sh.
 Requirements: INSTALL-01 to INSTALL-38 (shipped set), ELECTRON-01 to ELECTRON-07,
@@ -19,8 +19,8 @@ remains.
 
 A stranger who hears about Open DJ must be able to download it, open it without a security
 warning, play a track, get updates without reinstalling, and have a crash reach the team without
-sending their library. Today that works on Apple silicon Macs through the Tauri shell. It does not
-work on Windows or a phone, and the shell itself is mid-migration.
+sending their library. Today that works on Apple silicon Macs through the Electron shell. It does not
+work on Windows or a phone.
 
 ## 2. What the field ships
 
@@ -33,20 +33,17 @@ published.
 
 ## 3. What Open DJ has today
 
-- **Tauri shell, shipping.** `apps/desktop/src-tauri/src/main.rs` starts the bundled engine on an
-  OS-assigned loopback port, waits for health, and loads a bootstrap page that shows a setup
-  screen naming the failure and fix when the engine is unreachable (INSTALL-01, INSTALL-02,
-  INSTALL-14). `supervisor.rs` reaps a dead engine and restarts on a fresh port (INSTALL-23).
-  A second launch focuses the existing window (INSTALL-24); quit always ends the shell
-  (INSTALL-33, INSTALL-36). v1 ships on the signed Tauri DMG (ELECTRON-08 note, Thu 1 Oct 2026).
-- **Electron shell, built beside it.** `apps/desktop/electron/src` is a 1:1 TypeScript port
+- **Electron shell, shipping since 1.0 alpha.2.** `apps/desktop/electron/src` starts the bundled
+  engine on an OS-assigned loopback port, waits for health, shows a setup screen naming the
+  failure and fix when the engine is unreachable, restarts a dead engine with backoff, focuses the
+  existing window on a second launch, and always ends on quit. It is a TypeScript port of the
+  earlier Tauri shell (`apps/desktop/src-tauri/`, alpha.1, kept for reference)
   (`supervisor.ts`, `engine.ts`, `launch.ts`, `policy.ts`, `preload.ts`), with context isolation,
   a sandboxed preload, one origin-checked bridge, loopback-only navigation and permissions, and
-  `electron-updater` (`updater.ts`) (ELECTRON-01 to ELECTRON-07, ELECTRON-20 to ELECTRON-22;
-  `(private path)`, proposed). Cutover is plan 21-02.
+  `electron-updater` (`updater.ts`) (ELECTRON-01 to ELECTRON-07, ELECTRON-20 to ELECTRON-22).
 - **Rust audio engine.** `odj-audio` (`apps/audio-engine/`) is its own process, supervised by the
   Python engine, never the shell; the shell only passes `ODJ_AUDIO_BIN` (NAE-08, NAE-14,
-  `(private path)`, proposed). Rust engine mode is opt-in in
+  an internal decision record, proposed). Rust engine mode is opt-in in
   Settings (NAE-13); Web Audio stays the default until null tests and a hardware pass agree.
 - **Build and sign.** `scripts/build_engine_payload.py` stages a relocatable payload and refuses a
   stale SPA (INSTALL-08); `just dmg` verifies what it built (INSTALL-03); `scripts/ship_dmg.sh`
@@ -66,12 +63,10 @@ published.
 
 ## 4. The gap and why it matters
 
-1. **Electron cutover.** WKWebView has no Web MIDI and no `setSinkId`, so controllers and a cue
-   output need native bridges in the shipped app. The cutover is blocked on kill criteria none of
-   which is measured on a Mac yet (press-to-audible p99 within 30 ms, deck load no slower, idle
-   memory no more than about 250 MB above Tauri) and on a CoreAudio output probe with no Electron
-   port (ADR, Consequences).
-2. **Native crash reporting.** Sentry covers the Python engine and the page. I did not find Sentry
+1. **Shell performance evidence.** The Electron kill criteria (press-to-audible p99 within 30 ms,
+   deck load no slower, idle memory no more than about 250 MB above the earlier Tauri shell) have
+   not been measured on a Mac and are reported as `unknown`.
+2. **Native crash reporting.** Sentry covers the Python engine and the page. This review found no Sentry
    or a crash reporter in `apps/desktop/src-tauri/src`, `apps/desktop/electron/src` or
    `apps/audio-engine`; a Rust engine panic or a shell crash is visible only in local logs. OBS-01
    (stable error ids across engine and client) is open.
@@ -81,9 +76,8 @@ published.
 
 ## 5. Requirements
 
-1. PRD-DESK-01: the shipped DMG uses the Electron shell once the three kill criteria are measured
-   on a Mac and pass; until then Tauri ships and the criteria are reported as `unknown`, not as a
-   pass.
+1. PRD-DESK-01: the three Electron kill criteria are measured on a Mac and reported; until then
+   they are reported as `unknown`, not as a pass.
 2. PRD-DESK-02 (agent parity): every shell action a user can take (check, apply update, navigate,
    quit, choose folder, choose output) has an HTTP route or `opendj` verb on the installed app
    (extends AGENT-12; closes AGENT-13).
@@ -110,7 +104,7 @@ published.
 ## 7. Quality signal
 
 - **Proxies (hygiene, mimicked from standard release practice):** clean-machine install to first
-  audible track, measured by the installed-app acceptance (`(private path)`);
+  audible track, measured by the installed-app acceptance;
   update round-trip success rate from N to N+1; `spctl` accepted on the installed app with no
   network; crash-free session share from Sentry for consented testers.
 - **Cutover gate:** press-to-audible p99 at or under 30 ms (LATENCY-01), deck load no slower than
@@ -144,10 +138,10 @@ published.
   `apps/desktop/electron/src/updater.ts`, `supervisor.ts`, `policy.ts`, `apps/audio-engine/`,
   `scripts/build_engine_payload.py`, `scripts/ship_dmg.sh`, `scripts/release.sh`,
   `apps/engine_core/update_channel.py`.
-- Docs: `(private path)`, `apps/desktop/README.md`, `docs/auto-update.md`,
-  `(private path)`,
-  `(private path)`, `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+- Docs: an internal file, `apps/desktop/README.md`, `docs/auto-update.md`,
+  an internal decision record,
+  an internal decision record, an internal decision record,
+  an internal file, `.planning/REQUIREMENTS.md`.
 - PRs via `gh pr list`: Windows PRs #6800, #6891, #6912, #7102 open; #3867 closed draft (Electron
   21-01 build); #6876 open (Electron primary-shell ADR).
 - djay Pro for Mac: https://www.algoriddim.com/djay-pro-mac

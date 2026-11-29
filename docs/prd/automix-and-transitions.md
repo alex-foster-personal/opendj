@@ -2,7 +2,7 @@
 
 Status: Partial as of Tue 27 Oct 2026. AutoPlay is shipped at rung 1 of the canon ladder; the
 plan, executor and critic pieces are Planned and live on open branches, not on main. Area map:
-(private path) and (private path). Code: apps/webui/frontend/src/lib/rb/auto-play*.ts,
+an internal file and an internal file. Code: apps/webui/frontend/src/lib/rb/auto-play*.ts,
 apps/webui/frontend/src/lib/rb/agent-orders.ts, apps/dj_copilot, apps/audio-engine.
 Requirements: PLAY-01 to PLAY-18, PLAY-20, PLAY-22, PLAY-23, PLAY-25, PLAY-27, PLAY-28 (no PLAY-19, 21, 24 or 26 exist), AI-01, AI-02, AI-05, AGENT-03, AGENT-04,
 AGENT-20, TRANS-01, TRANS-02, NAE-04, NAE-06, SET-02; open on branches: AGENT-26 (#5858),
@@ -13,7 +13,7 @@ AGENT-28 (#5870); proposed: PRD-AUTOMIX-01 to PRD-AUTOMIX-09, not yet allocated.
 Two users. A DJ who wants the next track brought in well while they talk to the room, and an
 agent asked to "keep the energy up" for an hour. Today both get a track that starts beat-synced
 about 16 seconds before the master ends, with no fade, no bass swap and no choice of mix point.
-The canon design (`(private path)`, locked by the maintainer on Tue 6
+The canon design (an internal file, locked by the maintainer on Tue 6
 Oct 2026) states the target: a good transition is a plan, not a fade.
 
 ## 2. What the field ships
@@ -70,7 +70,7 @@ On open branches, not merged (state from `gh pr view`, Tue 27 Oct 2026):
   `16-ci-bundle-merges-brief.md`, `90-top-down-fable.md`, `GLOSSARY.md`, `README.md`, an HTML
   taxonomy brief and a PNG. Its contents are not summarized here.
 
-I found no try-er (render candidates, show metrics, pick) on main or on these branches.
+This review found no try-er (render candidates, show metrics, pick) on main or on these branches.
 
 ## 4. The gap and why it matters
 
@@ -134,7 +134,7 @@ blend from a train wreck, so there is no safe path to unattended mixing.
 1. **Which engine executes plans live?** Recommendation, as the canon says: one plan format,
    rendered offline by Rust, executed by whichever engine is active.
 2. **Does "do not add unattended AutoMix yet" still stand?**
-   (`(private path):473`). Recommendation: keep it standing
+  . Recommendation: keep it standing
    until the try-er has 50 rated pairs and the fitted score agrees with the maintainer's pick on most of
    them; then ship PRD-AUTOMIX-08 behind its flag.
 3. **Land #5822 as one PR or split?** Recommendation: split the ramp extension out first; it is
@@ -146,9 +146,9 @@ blend from a train wreck, so there is no safe path to unattended mixing.
   `agent-orders.ts`, `agent-duration.ts`, `apps/dj_copilot/solver.py`, `set_goal.py`,
   `energy_curve.py`, `apps/webui/server/routes/play_it.py`, `routes/copilot.py`,
   `apps/audio-engine/src/plan.rs`.
-- Docs: `(private path)` (canon),
-  `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+- Docs: an internal file (canon),
+  an internal file,
+  an internal file, `.planning/REQUIREMENTS.md`.
 - PRs via `gh pr view`: #5822, #5858, #5870, #7589 open; #3873 open draft.
 - Mixxx manual, DJing with Mixxx: https://manual.mixxx.org/2.5/en/chapters/djing_with_mixxx
 - Algoriddim, Using Automix: https://help.algoriddim.com/user-manual/djay-pro-mac/mixing-basics/using-automix

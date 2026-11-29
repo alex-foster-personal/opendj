@@ -2,7 +2,7 @@
 
 All notable changes to Open DJ are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Milestone-level detail lives under `(private path)/`; this file is the user-facing summary.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Milestone-level detail lives under the internal planning notes; this file is the user-facing summary.
 
 ## [Unreleased]
 
@@ -43,7 +43,7 @@ The first public release of the Open DJ desktop app, named **Open DJ 1.0 alpha**
 `app-v1.0.0-alpha.1`.
 
 App releases use their own `app-v<semver>` tags (ADR "Launch release name 'Open DJ 1.0 alpha'
-and an app tag scheme of its own", `(private path)/`). The `1.0.x` entries below this one, and
+and an app tag scheme of its own", an internal decision record). The `1.0.x` entries below this one, and
 the `v1.0*` tags, are the April 2026 library toolchain, not app releases. The `v1.1.1` tag was
 an internal test build and was never public.
 
@@ -84,7 +84,7 @@ an internal test build and was never public.
 
 Patch release capturing post-v1.0 safety rails, robustness fixes, refactors,
 hygiene, and documentation. ~30 PRs merged since v1.0 (tag `ecbd31d`). See
-[`RELEASE-NOTES-v1.0.1.md`]((private path)) for the full ledger.
+`RELEASE-NOTES-v1.0.1.md` for the full ledger.
 
 ### Added
 - P1-A `apply_plan` self-guard against in-place writes (#110).
@@ -119,7 +119,7 @@ remediation: 17 codex / GPT-5.4 phase-by-phase fixes (phases 02–18), the
 launcher drag-core fan-out v2 sweep, the rc3-deferred resource-leak fixes
 (#23, #25), three security red-team fixes (#59), and a license isolation that
 moves GPL `mutagen` to an opt-in extra (#60). See
-[`RELEASE-NOTES-v1.0.md`]((private path)) for the full ledger.
+`RELEASE-NOTES-v1.0.md` for the full ledger.
 
 Metrics (authoritative; measured on `master` at v1.0 cut):
 
@@ -129,7 +129,7 @@ Metrics (authoritative; measured on `master` at v1.0 cut):
 - Phases: 1–18 all delivered.
 
 ### Added
-- `RELEASE-NOTES-v1.0.md` ship-state document (now `(private path)`).
+- `RELEASE-NOTES-v1.0.md` ship-state document (now an internal file).
 
 ### Changed
 - Version bumped from `1.0.0rc3` to `1.0.0`.
@@ -335,7 +335,7 @@ First release candidate of Open DJ v1 (then named music-dj-tools). Tag target: `
 
 ### Credits
 
-Open DJ is only possible because of the open reverse-engineering and open-source work surveyed in `(private path)`. Particular thanks to:
+Open DJ is only possible because of the open reverse-engineering and open-source work surveyed in an internal file. Particular thanks to:
 
 - pyrekordbox (Dylan Jones) for Rekordbox 6 / 7 master.db access.
 - rekordcrate, crate-digger, dysentery, beat-link, and djl-analysis.deepsymmetry.org (Holzhaus and Deep-Symmetry / James Elliott) for pdb + ANLZ + ProDJ Link format documentation.

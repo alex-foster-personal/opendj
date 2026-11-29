@@ -59,7 +59,7 @@ again. The transitions research brief (Tue 27 Oct 2026) is the first page that u
   mutation-test, bradley-terry, calibration-against-ratings, parity-capture, try-er, p95-and-percentiles,
   isolator-eq, full-kill-eq, shelf-eq, hamiltonian-path-and-tsp, beam-search). They name no private path but
   point at unpublished work; decide whether to attribute or reword.
-- Several entries cite the tracked `(private path)` as "the AutoDJ research"
+- Several entries cite the tracked an internal file as "the AutoDJ research"
   (bass-swap, mix-region-and-mix-point, feedback-and-ping-pong, echo-vs-delay-vs-reverb, lanes-and-presets,
   stem-swap, try-er). It is tracked, but confirm it belongs in the public mirror.
 - Source quality: Spotify, Bittner 2017, Mosaikbox and Mixxx citations were not re-verified online.

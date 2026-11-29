@@ -175,18 +175,18 @@ RAISED Wed 28 Oct 2026 (+1 KiB, same PR, merged onto main e5fb30dcfd): locally, 
 Measured ceiled to KiB (288,768) plus 1 KiB of jitter. Payback: none open.
 RAISED Wed 28 Oct 2026 (trunk repair #7658): main 275b88e7f8 is over this budget after
 #7594 (autodj defects + agent DJ control) and #6565 (MIK energy backfill) landed through
-selected-test bundle merges (#7598) that did not run the budget gate. One clean nucbox
+selected-test bundle merges (#7598) that did not run the budget gate. One clean local
 build each: main 906dc7be74 289,003; main 275b88e7f8 290,882 (+1,879).
 Measured ceiled to KiB plus 1 KiB of jitter. Payback: owed by #7594 and #6565.
 RAISED Wed 28 Oct 2026 (+2 KiB, PR #6574, KEYSHIFT-01..05, merged onto main 27263feb59):
 main's limit plus this PR's own delta, ceiled to KiB; the delta (+1,549) is from one clean
-nucbox build each of main 906dc7be74 with and without this PR. Payback: none planned.
-measured below is this merged revision's own nucbox build: 292,315.
+local build each of main 906dc7be74 with and without this PR. Payback: none planned.
+measured below is this merged revision's own local build: 292,315.
 RAISED Wed 28 Oct 2026 (+1 KiB, PR #7600, LIBUX-53 collapse rule, re-merged onto main after #6574):
-this PR's measured delta on top of main's limit (#6574's), ceiled to KiB. One clean nucbox build
+this PR's measured delta on top of main's limit (#6574's), ceiled to KiB. One clean local build
 each against main 906dc7be74 measured +1,023. Payback: none planned.
 RAISED Wed 28 Oct 2026 (+1 KiB, PR #7601, LIBUX-54 column chooser, re-merged onto main after #7600):
-this PR's measured delta on top of main's limit (after #7600), ceiled to KiB. One clean nucbox build
+this PR's measured delta on top of main's limit (after #7600), ceiled to KiB. One clean local build
 each against main 906dc7be74 measured +650. Payback: none planned.
 LOWERED Wed 28 Oct 2026 (-17 KiB, PR #6829, re-land of #6205, re-measured after merging
 main b26ee5252c, #7700): the root layout still mounts SettingsOverlay lazily
@@ -246,7 +246,7 @@ One clean vite build of main cc2a31a6c2, after #7956 (the Cmd K v2 bundle, behin
 Merged onto main d20ef4367 Sat 31 Oct 2026, after e00c7b879 took main's ceiling to 291,840: main 290,409;
 main + this PR 293,053 (+2,644). Ceiled to KiB plus 1 KiB the limit stays 294,912.
 RAISED Mon 2 Nov 2026 (+1 KiB, headroom repair, no feature): main sat 335 B under this limit, so unrelated
-PRs tipped it at random. CI frontend job 125490304350 (main 8f3c5ac827) measured 294,352; one clean nucbox vite
+PRs tipped it at random. CI frontend job 125490304350 (main 8f3c5ac827) measured 294,352; one clean local vite
 build each, 8f3c5ac827 294,350 and main 9a89085862 294,575 (+225), so main on CI is 294,577. Measured ceiled to KiB
 (294,912) plus 1 KiB of jitter => 295,936. Payback: none planned.
 RAISED Mon 2 Nov 2026 (+1 KiB, headroom repair 2, no feature): main sat 971 B under this limit after the

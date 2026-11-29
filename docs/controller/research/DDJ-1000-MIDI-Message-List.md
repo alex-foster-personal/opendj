@@ -1,7 +1,7 @@
 # DDJ-1000 MIDI Message List (research note)
 
 Recorded Sun 8 Nov 2026 for the DDJ-1000 practice replica (epic #9366, checklist
-`(private path)`). Theory only: no DDJ-1000 has been on a probe rig yet.
+an internal file). Theory only: no DDJ-1000 has been on a probe rig yet.
 
 ## Official sources
 

@@ -2,7 +2,7 @@
 
 Status: Partial as of Tue 27 Oct 2026. Five fixed device maps, three MIDI transports and a backend
 for installed maps ship; there is no in-app mapping UI or guided MIDI learn. Area map:
-(private path). Code: apps/webui/frontend/src/lib/rb/midi,
+an internal file. Code: apps/webui/frontend/src/lib/rb/midi,
 apps/webui/server/routes/midi_maps.py, apps/desktop/src-tauri/src/midi.rs, apps/audio-engine.
 Requirements: AGENT-01, CTRL-01, CTRL-02, CTRL-04, CTRL-05, CTRL-06, CTRL-07, NAE-17,
 ELECTRON-06, ELECTRON-22; proposed: PRD-CTRL-01 to PRD-CTRL-08, not yet allocated.
@@ -40,9 +40,9 @@ The bar is: known devices work on plug-in, unknown devices can be learned in the
 - **Transports.** Web MIDI in Chrome and Electron (`webmidi.svelte.ts`; Electron grants `midi` to
   loopback pages only, ELECTRON-06). A CoreMIDI bridge for the Tauri WKWebView, which has no Web
   MIDI (`apps/desktop/src-tauri/src/midi.rs`, added by commit 4b4404fab1; decision
-  `(private path)`, status proposed). The
+  an internal decision record, status proposed). The
   Rust engine can also read MIDI itself with the page's maps exported to JSON (NAE-17,
-  `(private path)`).
+  an internal decision record).
 - **Installed maps.** `routes/midi_maps.py` serves GET, PUT and DELETE on `/api/v1/midi/maps` and
   a catalog search at `/api/v1/midi/catalog`, with per-binding provenance (`vendor-pdf`, `mixxx`,
   `learned`, `hand`). `midi/installed-maps.ts` registers them atomically and lets an installed map
@@ -53,7 +53,7 @@ The bar is: known devices work on plug-in, unknown devices can be learned in the
 - **Hardware probe.** `tools/controller-probe/capture.py` sniffs CoreMIDI and diffs against an
   expected map (CTRL-02).
 - **Evidence.** One per-device acceptance record exists,
-  `(private path)`; CTRL-01 records an FLX4 hardware round on
+  an internal file; CTRL-01 records an FLX4 hardware round on
   Fri 18 Sep 2026. The DDJ-400 stack is unfinished: #508 merged, #509 (CH CUE and meters) and
   #513 (route through the dispatcher) open, #512 closed.
 
@@ -61,7 +61,7 @@ The bar is: known devices work on plug-in, unknown devices can be learned in the
 
 1. **No mapping UI and no guided learn.** The design (`the private lane plan for controller-onboarding.md (not in the public mirror)`, status
    DESIGN, Sat 29 Aug 2026) chose both a catalog match and an action-driven learn wizard. The
-   backend half exists; I did not find a frontend caller of `PUT /api/v1/midi/maps`. A DJ with an
+   backend half exists; this review found no frontend caller of `PUT /api/v1/midi/maps`. A DJ with an
    unsupported controller still needs an agent to write TypeScript.
 2. **Hardware acceptance is thin.** Five maps, one acceptance record. A map that passes unit tests
    against a fake port is not proof the hardware works.
@@ -132,11 +132,11 @@ The bar is: known devices work on plug-in, unknown devices can be learned in the
   `apps/webui/server/routes/midi_maps.py`, `apps/desktop/src-tauri/src/midi.rs`,
   `apps/audio-engine/Cargo.toml` (feature `midi`),
   `apps/webui/frontend/src/lib/components/rb/MidiPanel.svelte`, `tools/controller-probe/`.
-- Docs: `(private path)`, `the private lane plan for controller-onboarding.md (not in the public mirror)`,
-  `the private lane plan for mixtour-pro-hardening.md (not in the public mirror)`, `PARITY-TODO.md`, `(private path)`,
-  `(private path)`,
-  `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+- Docs: an internal file, `the private lane plan for controller-onboarding.md (not in the public mirror)`,
+  `the private lane plan for mixtour-pro-hardening.md (not in the public mirror)`, `PARITY-TODO.md`, an internal file,
+  an internal decision record,
+  an internal decision record,
+  an internal decision record, `.planning/REQUIREMENTS.md`.
 - PRs via `gh pr view`: #508 merged Mon 31 Aug 2026; #509 and #513 open; #512 closed; #3854
   closed draft.
 - Mixxx manual, Controlling Mixxx: https://manual.mixxx.org/2.5/en/chapters/controlling_mixxx

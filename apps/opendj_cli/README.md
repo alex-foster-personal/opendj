@@ -151,7 +151,7 @@ as reported by REC. Other `/api/sets` writes remain refused.
 
 ### AutoDJ tools (AGENT-29, AGENT-24)
 
-The canon doc's agent surface (`(private path)`): read the
+The canon doc's agent surface: read the
 mix in bars and sections, plan a transition, and have the page perform it on the outgoing
 deck's bars. The library is `apps/autodj`; the HTTP glue is `dj_service.py`.
 
@@ -182,7 +182,7 @@ A plan only continues a playing set: it is refused unless its outgoing deck is p
 
 Every tool that takes a plan accepts a **mix score** too (AGENT-5858): the same plan as text, one
 move per line, and each proposal carries one as `notation`. Grammar and examples:
-`apps/autodj/notation.py`; design notes: `(private path)`.
+`apps/autodj/notation.py`; design notes: an internal file.
 
 ```
 transition bass_swap_blend

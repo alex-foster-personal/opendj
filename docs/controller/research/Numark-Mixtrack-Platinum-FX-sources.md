@@ -14,9 +14,9 @@ Recorded Tue 10 Nov 2026 for issue #10793 (app MIDI map from the manufacturer ch
 | Panel size source | User Guide, Appendix, Technical Specifications: "Dimensions (width x depth x height) 21.1 x 9.7 x 2.0 in, 53.6 x 24.6 x 5.1 cm" |
 | Top-panel figure | User Guide page 3, "Features > Top Panel": a vector line drawing with callouts 1..38 (the measured reference traces a 600 dpi render of it; neither the PDF nor the render is committed) |
 | Render sha256 | `6be510c40e1e6ec5205743dc506c418022fdf3cea5cf8703c880960a41c45ac4` (`pdftoppm -r 600 -f 3 -l 3 -png`, 5100 x 6600 px; the figure crop starts at page pixel (1100, 600) and is 2950 x 1450 px) |
-| MIDI message list | **None published.** Searched the product page (no MIDI download), the User Guide (the only MIDI text is the rear-panel callout "2. USB: Sends USB MIDI data to control various ..." and its translations; no note, CC or channel table), and numark.com, support.numark.com and inmusicbrands.com (no MIDI implementation document for this model, Tue 10 Nov 2026). `docs/controller/research/2026-07-22-map-availability-survey.md` and `(private path)` list Numark as community-only. |
+| MIDI message list | **None published.** Searched the product page (no MIDI download), the User Guide (the only MIDI text is the rear-panel callout "2. USB: Sends USB MIDI data to control various ..." and its translations; no note, CC or channel table), and numark.com, support.numark.com and inmusicbrands.com (no MIDI implementation document for this model, Tue 10 Nov 2026). `docs/controller/research/2026-07-22-map-availability-survey.md` and an internal file list Numark as community-only. |
 
-The vendor PDF is **not** committed to this repository (manufacturer copyright). Logos, wordmarks and photos stay out of the tree (`(private path)`); the figure's callout numbers are kept as `fig` only.
+The vendor PDF is **not** committed to this repository (manufacturer copyright). Logos, wordmarks and photos stay out of the tree; the figure's callout numbers are kept as `fig` only.
 
 ## Sources this issue excludes as binding authority
 
@@ -28,7 +28,7 @@ The vendor PDF is **not** committed to this repository (manufacturer copyright).
 
 ## Wire source (tier 2, community)
 
-With no vendor MIDI list, the only public wire-level source is the community Mixxx mapping, which `(private path)` ranks as tier 2: usable with a mandatory hardware spot-check before anything binds to it.
+With no vendor MIDI list, the only public wire-level source is the community Mixxx mapping, which an internal file ranks as tier 2: usable with a mandatory hardware spot-check before anything binds to it.
 
 | Field | Value |
 | --- | --- |

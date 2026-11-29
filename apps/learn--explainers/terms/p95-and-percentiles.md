@@ -47,7 +47,7 @@ from.
 
 ## In Open DJ
 
-`(private path)` states its user-facing targets as percentiles: the library
+an internal spec states its user-facing targets as percentiles: the library
 filter keystroke-to-render target is p95 at or under 50 ms (S7), and waveform smoothness is a
 p95 frame delta at or under the display refresh interval (S4). KPI names such as
 `latency.input_to_audible_p95_ms` and `latency.deck_load_playable_p95_ms` carry the percentile
@@ -55,4 +55,4 @@ in the name, and the same spec's denominator-honesty rule applies to every quote
 transitions research uses p95 twice: the scorer reads beat offset between the two decks at p95,
 so a single flammed kick cannot hide among good ones, and the try-er must return candidates in
 p50 2.0 s and p95 3.0 s over 20 runs. New work on a latency path gets a row in
-`(private path)` until it is measured.
+an internal file until it is measured.

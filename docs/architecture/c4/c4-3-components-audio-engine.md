@@ -17,7 +17,7 @@ is on (`?engine=rust`), and the daemon does not start the engine unless `ODJ_AUD
 `wall` or `device` or a client calls `POST /api/v1/audio-engine/start`.
 
 Agent modability zones (RED / ORANGE / GREEN) for these paths:
-`(private path)`.
+an internal file.
 
 ## Diagram
 

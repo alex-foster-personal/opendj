@@ -171,7 +171,7 @@ a fresh checkout, with the decrypt happening implicitly on the first `ingest-rb`
   ingested.
 - The plain copy is **static**: once it exists `ingest-rb` reuses it rather than
   re-decrypting, so refreshing is deliberate. Refreshing means `ingest-rb --refresh-decrypt`
-  (or a manual re-decrypt) **and then** `rm -rf (private path)/`, because that cache
+  (or a manual re-decrypt) **and then** `rm -rf an internal directory/`, because that cache
   embeds djmdCue-derived cues.
 
 Optional external CLIs:
@@ -244,10 +244,10 @@ just vocal-kpi-live-check
 VOCAL_CACHE_DIR=/absolute/path/to/vocal-cache just vocal-kpi-live-check
 ```
 
-`VOCAL_CACHE_DIR` defaults to `(private path)`. This is deliberately a
+`VOCAL_CACHE_DIR` defaults to an internal directory. This is deliberately a
 machine-local acceptance command, not part of any portable release gate: it
 validates and prints the current real cache, while portable tests replay the
-committed sanitized fixture in `(private path)/`. It exits non-zero
+committed sanitized fixture in an internal directory. It exits non-zero
 when the directory is absent, a JSON record is malformed, no instrumented
 record exists, or a measured duration cannot be resolved. Success prints the
 canonical current-window derivation as JSON.
@@ -339,7 +339,7 @@ apps/
   sync/            # RB <-> djay playlist / cue / beatgrid / rating sync, seven-rail safety
   analysis/        # librosa + madmom + MIK backends
   stems/           # stem-bundle orchestration (workers run out-of-venv)
-  vocals/          # vocal-region derivation into (private path)/
+  vocals/          # vocal-region derivation into an internal directory/
   reconcile/       # broken-link repair for moved audio files
   tags/            # tag unification and ID3 / MP4 / Vorbis tag writing
   adapters/        # write-capable open-dj adapters (serato, traktor)

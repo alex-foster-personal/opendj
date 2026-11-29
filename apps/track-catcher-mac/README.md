@@ -3,7 +3,7 @@
 A small always-on-top window that shows the live key, notes and BPM of what's
 playing and catches the track into the Open DJ Inbox. The UI contract is the
 design artifact (v16); requirements are TCAPP-6577b..6577i, the decision record is
-`(private path)`.
+an internal decision record.
 
 ## Build and run (macOS 14+)
 

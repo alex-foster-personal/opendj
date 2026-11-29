@@ -51,5 +51,5 @@ The macro quality measure research (Tue 27 Oct 2026) makes the noise band part o
 each round reports its before and after on the same scorer version and fixtures with the delta
 and its noise band; a round that moves M by less than the noise band twice in a row must change
 hypothesis class; and AUC targets come with bootstrapped confidence intervals. The round log in
-`apps/analysis_bench/rounds.py` refuses a round without controls. I did not find a shared
+`apps/analysis_bench/rounds.py` refuses a round without controls. This review found no shared
 bootstrap helper in the code yet; it would belong beside that round log.

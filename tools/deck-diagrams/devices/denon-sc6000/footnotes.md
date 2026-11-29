@@ -55,7 +55,7 @@ not an SC6000 source:
 
 - `docs/controller/research/2026-07-22-map-availability-survey.md:17-18`
 - `docs/controller/research/2026-07-22-map-availability-survey.md:56`
-- `(private path):61`
+- an internal file
 - `tools/deck-diagrams/scripts/ingest_mixxx.py:41` records no upstream Mixxx
   mapping for `denon-sc6000`.
 

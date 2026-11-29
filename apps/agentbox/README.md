@@ -27,7 +27,7 @@ Current ownership:
   application behavior: local machines use their native library, while
   remote mode resolves missing foreign paths through the crate.
 - `apps/webui/library_assets.py` — the explicit local/remote derived-media
-  boundary. Local stems remain in `(private path)`; agentbox stems live only below
+  boundary. Local stems remain in an internal directory; agentbox stems live only below
   `/data/mdt-crate/derived/stems`.
 - `apps/webui/server/routes/client_errors.py` and the frontend reporter —
   intentionally web UI behavior, not agentbox-specific.

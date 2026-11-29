@@ -85,7 +85,7 @@ Scope: every `CREATE TABLE` / `CREATE INDEX` / `CREATE VIRTUAL TABLE` reachable 
 
 **O-14. Data-bearing migration steps hide inside DDL lists.** Shared-state `_V4` ends with `INSERT OR IGNORE INTO track_locations ... SELECT ... FROM tracks`. A consolidation replaying only `CREATE` statements would build the right shape with the wrong contents; the runner replays it on adoption and a test proves it.
 
-**O-15. `apps/shared/state/schema.py` has `_V5 = _V4`.** v5 re-runs v4 verbatim because a live agentbox DB was stamped at v4 out-of-band without the tables existing -- a repair step disguised as a version bump. This is why adoption verifies object existence rather than trusting the counter.
+**O-15. `apps/shared/state/schema.py` has `_V5 = _V4`.** v5 re-runs v4 verbatim because a live hub DB was stamped at v4 out-of-band without the tables existing -- a repair step disguised as a version bump. This is why adoption verifies object existence rather than trusting the counter.
 
 **O-16. Legacy `_V10` mirrors as a table, not as a rebuild (karaoke lyrics, Wed 9 Sep 2026).** Legacy step 8 -> 9 (`apps/shared/state/migrations_v10.py`) does two things: it creates `lyric_verdict` + `idx_lyric_verdict_red`, and it REBUILDS `sync_policies` to widen the `asset_kind` CHECK from four kinds to six (`'lyrics_cache'` and `'karaoke_words'` join `'audio','stem_bundle','anlz_cache','vocal_cache'`). This module mirrors the OUTCOME of both, not the mechanism:
 

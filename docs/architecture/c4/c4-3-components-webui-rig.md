@@ -16,7 +16,7 @@ flowchart TB
     dj(["DJ at the rig"])
     daemon["Engine daemon - apps/engine_core over apps/webui/server"]
     odjaudio["odj-audio - apps/audio-engine"]
-    shell["Desktop shell - apps/desktop/src-tauri"]
+    shell["Desktop shell - apps/desktop/electron"]
     device[["Audio output device"]]
 
     subgraph rig["Web UI container - apps/webui/frontend"]
@@ -64,7 +64,7 @@ flowchart TB
     clock -->|position_ms, audible, transport_pending into deck stores| panels
     chain -->|mixed PCM over Web Audio destination| device
     midi -->|native port snapshot and sends over native-shell| native
-    native -->|Tauri IPC invoke and events| shell
+    native -->|window.opendjShell bridge| shell
 ```
 
 ### Legend
@@ -111,12 +111,12 @@ audible.
 
 ## Known debt and unconfirmed
 
-- **TopBar routing.** `(private path)` (mapped Sat 15 Aug 2026) records that
+- **TopBar routing.** the internal planning notes (mapped Sat 15 Aug 2026) records that
   TopBar routes only `master_volume` through the dispatcher and Mixer routes all its commands. That
   was not re-measured for this file.
 - **The MIDI arrow into the dispatcher** is confirmed: `lib/rb/midi/action-glue.svelte.ts` imports
   and calls `dispatchPerformanceCommand`. Whether every mapped action goes that way, with none
   calling the engine directly, was not audited.
-- **Agent order execution** depends on a visible or unthrottled leader page. In the Tauri shell the
-  webview is never suspended (ADR-NEW-desktop-webview-never-suspended); a hidden Chrome tab is
+- **Agent order execution** depends on a visible or unthrottled leader page. In the Electron shell the
+  window is never throttled (ADR-NEW-desktop-webview-never-suspended); a hidden Chrome tab is
   throttled, which is why the claim is a long poll.

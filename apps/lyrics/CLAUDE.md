@@ -8,8 +8,8 @@ index them, search them. Issues #1191-#1194, #935, #1453.
 **WORD-level alignment (landing)**: the EVAL layer - ground truth, onset
 metrics, the ASR cross-check behind the bench pages' dot colors - plus the
 calibrated product verdicts. Experiment logs:
-`(private path)` (counters lyrics-align 0-5, oltf 1-2b,
-novox 0-1, crate 1) and `(private path)` (the spike
+an internal spec (counters lyrics-align 0-5, oltf 1-2b,
+novox 0-1, crate 1) and an internal spec (the spike
 -> feature plan, with the section-13 landing contract). Read them before
 changing anything measured.
 
@@ -48,7 +48,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
   default so reviving a purged track is always a named act. Readers filter the
   row's own tombstone AND the parent `tracks` tombstone.
 - `karaoke_cache.py` - the persistent contract for WORD-level timings at
-  `(private path)/{stable_id}.json` (artifact kind `karaoke_words`),
+  an internal directory (artifact kind `karaoke_words`),
   the deliberate sibling of `cache.py`. Owns `PIPELINE_VERSION`, the writer
   (which assigns `idx` positionally over the whole list) and the strict
   parser. `canonical_bytes` is the ONE serialisation `words_content_hash` is
@@ -74,7 +74,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
 ## Modules - line level
 
 - `cache.py` - the persistent contract for line-synced lyrics at
-  `(private path)/{stable_id}.json`. Timestamps are integer
+  an internal directory. Timestamps are integer
   milliseconds at the cache boundary. It carries NO word timestamps by
   design, and is not to be widened: word timings are a separate artifact
   (operational-plan D13.2).
@@ -91,7 +91,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
   honest denominator: coverage is cached-lyrics over resolvable audio rows,
   never over the whole library.
 - `search_index.py` + `search_index_schema.py` + `search_index_batch.py` -
-  the durable checkpointed FTS5 index at `(private path)`, one
+  the durable checkpointed FTS5 index at an internal file, one
   bounded batch per call. Split three ways for the 600-line file gate.
 - `index_job.py` - the pausable reconcile job the daemon and the `index` CLI
   both drive, so "yield to the UI" has one implementation.
@@ -157,7 +157,7 @@ follow-ons beyond what is already on main. The live Mac DB migration is issue
 - `fixtures/novox-ear-r{0,1}.json` - the maintainer's BLIND ear ratings with full
   provenance (question asked, method, corpus, coverage signal). r0 = 33
   MTG-Jamendo tracks with independent human labels, r1 = 28 of his own.
-  These pin the threshold; `(private path)` fails if a
+  These pin the threshold; an internal file fails if a
   change would silently disable karaoke on a track he heard singing in.
 
 ## CLI (`python -m apps.lyrics ...`)
@@ -207,19 +207,19 @@ Migrate a branch-era `state.db` to schema v10 and convert legacy words:
 
 ```sh
 uv run --no-sync python -m scripts.lyrics_migrate_state_v10 \
-  --db-path (private path)          # dry-run (default)
+  --db-path an internal file          # dry-run (default)
 uv run --no-sync python -m scripts.lyrics_migrate_state_v10 \
-  --db-path (private path) --live   # write
+  --db-path an internal file --live   # write
 ```
 
 Backs up to `state.db.bak-YYYY-MM-DD` first, renames branch-era tables aside,
 drops `idx_lyric_verdict_red`, applies the ladder to v10, converts legacy rows,
-and keeps `*_legacy` tables. Full operator detail: `(private path)`.
+and keeps `*_legacy` tables. Full operator detail: an internal file.
 
 ## sync_policies cells
 
 Before any cloud produce, PUT `karaoke_words` and `stem_bundle` for this machine
-(see `(private path)` for commands). Local mode does not need them.
+(see an internal file for commands). Local mode does not need them.
 
 ## Product surface
 
@@ -286,7 +286,7 @@ the library vocal-cache and the bench widgets cannot disagree.
 
 `data/datasets/jamendolyrics/` is the ground truth (not carried by any
 worktree; point `--dataset-dir` at a pulled copy). Eval corpora live under
-`(private path)/`, each with the same shape (`audio/ stems/ asr*/
+an internal directory, each with the same shape (`audio/ stems/ asr*/
 pred*/ vocal-presence.json`): `own-crate/` (the maintainer's 27 ear-checked club
 tracks), `oltf/` (the "Once Loft Twice Found" playlist, 35 tracks), `novox/`
 (373 MTG-Jamendo tracks with external human voice/instrumental labels, the

@@ -16,11 +16,11 @@ Recorded Sun 8 Nov 2026 for the Mixtrack Pro FX practice replica (epic #9366, AD
 | Render sha256 | `01a714096dda9d1ce269a56a48cb52275ead9c96c4e1e74e851357c223641130` (`pdftoppm -r 600 -f 3 -l 3 -png`, 5100 x 6600 px; the figure crop starts at page pixel (1100, 600) and is 2950 x 1450 px) |
 | MIDI message list | **None published.** The product page lists only the User Guide, Serato DJ Lite and support links; the User Guide has no MIDI appendix; support.numark.com returns no MIDI implementation document for this model (searched Sun 8 Nov 2026). |
 
-The vendor PDF is **not** committed to this repository (manufacturer copyright). Logos, wordmarks and photos stay out of the tree (`(private path)`); the figure's callout numbers are kept as `fig` only.
+The vendor PDF is **not** committed to this repository (manufacturer copyright). Logos, wordmarks and photos stay out of the tree; the figure's callout numbers are kept as `fig` only.
 
 ## Wire source (tier 2, community)
 
-With no vendor MIDI list, the only public wire-level source is the community Mixxx mapping, which `(private path)` ranks as tier 2: usable with a mandatory hardware spot-check before anything binds to it.
+With no vendor MIDI list, the only public wire-level source is the community Mixxx mapping, which an internal file ranks as tier 2: usable with a mandatory hardware spot-check before anything binds to it.
 
 | Field | Value |
 | --- | --- |

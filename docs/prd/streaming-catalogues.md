@@ -1,6 +1,6 @@
 # Streaming catalogs (PRD)
 
-Status: Out of scope for playback (ToS and DRM), Partial for cataloging, as of Tue 27 Oct 2026. Area map: (private path) (availability buckets); no streaming map yet. Code: apps/spotify/, apps/streaming_transfer/, apps/shared/platform_paths.py, apps/webui/server/routes/spotify.py, apps/webui/frontend/src/lib/components/rb/browser/IconRail.svelte.
+Status: Out of scope for playback (ToS and DRM), Partial for cataloging, as of Tue 27 Oct 2026. Area map: an internal file (availability buckets); no streaming map yet. Code: apps/spotify/, apps/streaming_transfer/, apps/shared/platform_paths.py, apps/webui/server/routes/spotify.py, apps/webui/frontend/src/lib/components/rb/browser/IconRail.svelte.
 Requirements: CAT-01, CAT-07, META-05, UX-RAIL-01, the Out of Scope row "DRM-protected streaming playback" (.planning/REQUIREMENTS.md proposed: PRD-STREAM-01..08, not yet allocated.
 
 ## 1. Problem and user
@@ -19,16 +19,16 @@ The field's streaming playback is partner-licensed and plan-dependent. No refere
 ## 3. What Open DJ has today
 
 - Spotify playlist import (CAT-01): OAuth Authorization Code with PKCE on the user's own account; matched tracks land in `playlists` with `vendor="spotify"`, unmatched tracks land in `pending_tracks` and an acquisition queue (apps/spotify/__init__.py:1-10). A pending-tracks route exists (apps/webui/server/routes/spotify.py:142).
-- Cross-service transfer, Spotify to SoundCloud, through official APIs with per-match confidence and separate matched, unmatched and ungradable buckets (META-05; apps/streaming_transfer/; (private path)).
-- A recorded TIDAL non-integration decision: no TIDAL source, target, scraper or undocumented endpoint ships, because production use needs TIDAL's written approval ((private path):78-87, citing TIDAL Developer Terms v3.0 of Mon 6 May 2024).
-- Streaming rows are classified, not hidden: the `streaming` availability bucket held 387 rows on Tue 28 Jul 2026 (tidal 295, spotify 86, soundcloud 6; (private path)), rows carry `is_streaming` and a cloud glyph, and deck load answers an explicit 404 for a streaming URI (PARITY-TODO.md, deck-load row).
-- The rail's Spotify glyph is a working source button and the browser renders imported Spotify playlists (IconRail.svelte:57-61; (private path) node `streaming-rail`, status partial, no test covers it). UX-RAIL-01 removed the Beatport and other decorative glyphs that had no feature behind them.
+- Cross-service transfer, Spotify to SoundCloud, through official APIs with per-match confidence and separate matched, unmatched and ungradable buckets (META-05; apps/streaming_transfer/; an internal file).
+- A recorded TIDAL non-integration decision: no TIDAL source, target, scraper or undocumented endpoint ships, because production use needs TIDAL's written approval (an internal file:78-87, citing TIDAL Developer Terms v3.0 of Mon 6 May 2024).
+- Streaming rows are classified, not hidden: the `streaming` availability bucket held 387 rows on Tue 28 Jul 2026 (tidal 295, spotify 86, soundcloud 6; an internal file), rows carry `is_streaming` and a cloud glyph, and deck load answers an explicit 404 for a streaming URI (PARITY-TODO.md, deck-load row).
+- The rail's Spotify glyph is a working source button and the browser renders imported Spotify playlists (IconRail.svelte:57-61; an internal file node `streaming-rail`, status partial, no test covers it). UX-RAIL-01 removed the Beatport and other decorative glyphs that had no feature behind them.
 - Available-offline and download states are partial (CAT-07).
 - The playback line is explicit in requirements: "Cataloging Spotify/TIDAL URIs yes; playback no (ToS + DRM)" (.planning/REQUIREMENTS.md
 
 ## 4. The gap and why it matters
 
-1. The line lives in a requirements file, not in the product. A streaming row's refusal is a 404 at load time; I did not confirm what the DJ sees at that moment, and nothing on the row says "cataloged only" before they try.
+1. The line lives in a requirements file, not in the product. A streaming row's refusal is a 404 at load time; this review did not confirm what the DJ sees at that moment, and nothing on the row says "cataloged only" before they try.
 2. Only Spotify imports. TIDAL is blocked by decision, and SoundCloud, Beatport and Apple Music have no import.
 3. Matching is per import. Rematch after a purchase is an explicit CLI re-run with no file watching (apps/spotify/rematch.py:1-10, CAT-01b; callers only in apps/spotify/__main__.py and acquisition.py), so a bought track stays "pending" until someone runs it.
 4. The streaming source is untested.
@@ -76,7 +76,7 @@ Veto conditions: any streaming audio byte fetched; any matched figure quoted wit
 
 ## 10. Sources
 
-- Code and docs: apps/spotify/__init__.py; apps/webui/server/routes/spotify.py; apps/streaming_transfer/; (private path); (private path); apps/webui/frontend/src/lib/components/rb/browser/IconRail.svelte; PARITY-TODO.md; (private path); .planning/REQUIREMENTS.md (CAT-01, CAT-07, META-05, UX-RAIL-01, Out of Scope table).
+- Code and docs: apps/spotify/__init__.py; apps/webui/server/routes/spotify.py; apps/streaming_transfer/; an internal file; an internal file; apps/webui/frontend/src/lib/components/rb/browser/IconRail.svelte; PARITY-TODO.md; an internal file; .planning/REQUIREMENTS.md (CAT-01, CAT-07, META-05, UX-RAIL-01, Out of Scope table).
 - Spotify newsroom, DJ software integration: https://newsroom.spotify.com/tag/dj-software-integration
 - rekordbox plans and pricing: https://rekordbox.com/en/plan/
 - rekordbox streaming FAQ: https://rekordbox.com/en/support/faq/streaming-mobile/

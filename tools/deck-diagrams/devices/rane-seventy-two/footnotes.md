@@ -79,7 +79,7 @@ are used because there is no layout and no figure to waive.
 ## Resuming construction
 
 First obtain an official exact-model MIDI list or official manual containing the required
-wire-level tables. Then follow `(private path)` steps 2
+wire-level tables. Then follow an internal file steps 2
 through 7, including the vendor-source, SHIFT, geometry, offline-page and checksum gates.
 Community mappings, another model's messages and generated stubs cannot substitute for
 the issue's vendor-document criterion.

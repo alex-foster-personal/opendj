@@ -1,7 +1,7 @@
 # Cross-source equivalence: proving two sources' fields are apples-to-apples
 
 Added Tue 28 Jul 2026. Runnable implementation of section 4b of
-`(private path)`. the maintainer, verbatim:
+an internal file. the maintainer, verbatim:
 
 > "Did we run logical common sense tests against our understandings of what
 > maps to what? ie does RB and MIK tend to agree on X? if they don't -- are we
@@ -128,7 +128,7 @@ Canonical unit per kind (`normalisers.KIND_CANONICAL`), and the recorded
 | `bpm` | beats per minute, float | `bpm` x1, `centi_bpm` x0.01, `milli_bpm` x0.001. Legal input windows 20-400, 2,000-40,000, 20,000-400,000 respectively, checked BEFORE scaling so a centi-BPM column declared as `bpm` fails at step 1 | MEASURED: `djmdContent.BPM` observed 0..18,000 on the real rekordbox DB. `state.db` already divides by 100 on ingest |
 | `energy` | `energy_1_10` | 1-10 integer scale, no rescaling applied between `energy_1_10` and `energy_0_4`. They share factor 1.0 precisely BECAUSE no constant reconciles an index with a level; a cross-unit energy pair is a declaration bug to be caught, not silently scaled | MEASURED: MIK `ZSONG.ZENERGY` is 1.0..9.0, `ZENERGYSEGMENT.ZENERGY` reaches 10.0, so the scalar range is a subset of the series range and the declared scale is 1-10 |
 | `loudness` | `db_same_family_only` | dBFS peak, RMS dB, LUFS integrated and LUFS short-term all carry factor 1.0 and a cross-family pair is REFUSED by `units_incompatible()` rather than scaled. Four different measurements wearing one word; no constant converts between them | ITU-R BS.1770 (LUFS) vs peak/RMS dB are different quantities by definition. MIK documents none of them, so `ZVOLUME` was `unknown_db_family` and UNTESTED by construction until it was MEASURED against the audio Tue 28 Jul 2026. It is `rms_db`, see the section below |
-| `duration` / `time` | milliseconds | `seconds` x1000, `samples_44100` x1000/44100, `samples_48000` x1000/48000. Series are stored time-indexed in ms | `(private path)` |
+| `duration` / `time` | milliseconds | `seconds` x1000, `samples_44100` x1000/44100, `samples_48000` x1000/48000. Series are stored time-indexed in ms | an internal file |
 | `rating` | stars 0-5 | `stars_0_5` x1. `rekordbox_popm_0_255` accepts ONLY `0/51/102/153/204/255` and raises on anything else, because a linear 0-255 read would invent half-stars. `linear_0_255` (a genuinely linear column, if one ever turns up) is x5/255 | ID3v2 POPM defines the byte; MEASURED: `djmdContent.Rating` is 0..5, so the POPM form is what rekordbox writes to FILES, not what it stores in the DB |
 | `count` | plain event count | x1. Registered as a real unit so a source-unique count still passes through a total normaliser instead of being trusted raw. `0` is a measurement, never a sentinel | MEASURED: `ZCLIPPEDPEAKCOUNT` 0..88,680 with 4,647 genuine zeros |
 
@@ -347,7 +347,7 @@ plausible-looking number and the fourth would have corrupted half a table.
 |---|---|---|---|
 | 1 | rekordbox `djmdContent.BPM` is **centi-BPM**, not BPM (observed 0..18,000) | A 12,500 BPM track, or -- worse -- a silent /100 somewhere downstream that nobody documented | `config.py` declares `unit="centi_bpm"`; `UNIT_INPUT_RANGE[("bpm","centi_bpm")] = (2_000, 40_000)` makes the misdeclaration fail at step 1, before any join. `state.db` already divided by 100 on ingest and is correct |
 | 2 | `djmdKey.ScaleName` holds **mixed notation**: 8,152 Camelot rows, 129 musical rows (`Fm`, `Gm`, `F#m`, ... `Fmaj`) and 1 literal `All`. `state.db` carries them raw | A raw string comparison reports `Fm` vs `4A` as a key disagreement when it is the same key. The MIK audit's premise "both sides use identical Camelot vocabulary" was FALSE | `unit="mixed_camelot_musical"`, normalised to `(pitch_class, mode)` via `apps/shared/harmonic.py`; `All` registered as an OBSERVED sentinel. Rescues 8 rows, breaks 0 |
-| 3 | rekordbox rating is **0-5**, not the 51-step POPM byte the skill checklist warned about | Dividing a 0-5 rating by 51 yields 0 stars for everything; the skill's own checklist pointed the wrong way | Two units registered separately: `stars_0_5` for `djmdContent.Rating`, `rekordbox_popm_0_255` for the ID3 byte written to FILES. The POPM normaliser rejects any value outside the six legal steps. **This corrects `(private path)`'s checklist** |
+| 3 | rekordbox rating is **0-5**, not the 51-step POPM byte the skill checklist warned about | Dividing a 0-5 rating by 51 yields 0 stars for everything; the skill's own checklist pointed the wrong way | Two units registered separately: `stars_0_5` for `djmdContent.Rating`, `rekordbox_popm_0_255` for the ID3 byte written to FILES. The POPM normaliser rejects any value outside the six legal steps. **This corrects an internal file's checklist** |
 | 4 | Converting the energy series to ms by rounding **start and length independently** overlaps 3,545 of 7,019 tracks (50.5%), even though the source has ZERO overlaps | Silent, and it would poison every downstream query over a time series that exists nowhere else | Round BOUNDARIES: `start_ms = round(start_s*1000)`, `end_ms = round((start_s+length_s)*1000)`, `length_ms = end_ms - start_ms`. Leaves 0 overlapping. Pinned in `tests/mik/test_mikdb_read.py` and re-verified in the loaded DB |
 
 None of the four was recorded as a source disagreement, which is the point: a
@@ -448,7 +448,7 @@ like. They need adjudication by ear, not a code change.
 and the prior assumption was backwards.** The only rigorous peer-reviewed
 benchmark, Knees et al. (ISMIR 2015, GiantSteps Key, n=604, MIREX weighted),
 ranks rekordbox **79.55 above** MIK **74.60**
-(`(private path)`). So "MIK is the
+. So "MIK is the
 authoritative key source" was never established, and a disagreement is not
 evidence for MIK. The agreed arbitration is MIK's own per-track confidence, not
 a flat source ranking: MIK wins at `ZKEYSEGMENT.ZCONFIDENCE >= 0.90`, rekordbox
@@ -596,8 +596,8 @@ Still genuinely needing the maintainer, and nothing else:
 3. The BPM half/double cluster, which has had no third opinion at all: the
    estimator built here detects key, not tempo.
 
-See also: `(private path)` (the consumer side: what actually landed
-and what the gate blocked), `(private path)`,
-`(private path)`,
-`(private path)`,
-`(private path)` section 4b.
+See also: an internal file (the consumer side: what actually landed
+and what the gate blocked), the internal planning notes,
+an internal file,
+an internal file,
+an internal file section 4b.

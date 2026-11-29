@@ -56,4 +56,4 @@ amplitudes add, and the center reads about +3 dB instead.
 `cos(x * pi/2)`, one assigned to B gets `cos((1 - x) * pi/2)` (the same as the sine), and THRU
 ignores the crossfader. A unit test there, `crossfader_is_equal_power`, pins the law. The
 headphone cue and master blend in `apps/webui/frontend/src/lib/player/headphones.ts` uses the
-same equal-power shape. I did not find a selectable sharp "cut" curve for scratch mixing.
+same equal-power shape. This review found no selectable sharp "cut" curve for scratch mixing.

@@ -1,6 +1,6 @@
 # Effects (PRD)
 
-Status: Partly built as of Mon 9 Nov 2026: the per-channel color FX (FILTER, SPACE, ECHO) is on main since the Mon 2 Nov 2026 port; beat FX exist only on branches. Area map: (private path). Code (main): apps/webui/frontend/src/lib/rb/deck-channel-graph.ts, apps/webui/frontend/src/lib/rb/color-fx-graph.ts, apps/webui/frontend/src/lib/rb/color-fx.ts, apps/webui/frontend/src/lib/rb/color-fx.svelte.ts; (branches): `af--color-fx--rack` (PR #492), `af--b2b-link` (PRs #6653 and #6666).
+Status: Partly built as of Mon 9 Nov 2026: the per-channel color FX (FILTER, SPACE, ECHO) is on main since the Mon 2 Nov 2026 port; beat FX exist only on branches. Area map: an internal file. Code (main): apps/webui/frontend/src/lib/rb/deck-channel-graph.ts, apps/webui/frontend/src/lib/rb/color-fx-graph.ts, apps/webui/frontend/src/lib/rb/color-fx.ts, apps/webui/frontend/src/lib/rb/color-fx.svelte.ts; (branches): `af--color-fx--rack` (PR #492), `af--b2b-link` (PRs #6653 and #6666).
 Requirements: MIXUX-01 (shipped FILTER), MIXUX-02 (v2), MIXUX-05 (v2), NAE-04; color FX on main: COLORFX-01, 02, 04, 05, 08, 09, 10, 8341 (code on main, ledger boxes still open), COLORFX-10320, 15, 16 (shipped); on `af--b2b-link` only: COLORFX-03, 06, 07 (render checks, CPU row, A/B page), BEATFX-01..05; proposed: PRD-FX-01..PRD-FX-05, not yet allocated.
 
 ## 1. Problem and user
@@ -20,14 +20,14 @@ Effects are how a DJ covers a weak transition, builds tension and leaves a track
 On main (Mon 9 Nov 2026):
 
 - The color knob plays FILTER, SPACE (reverb) or ECHO (beat-synced) per channel, ported from `af--b2b-link` on Mon 2 Nov 2026 (COLORFX-01 onward): FILTER is the channel's lowpass and highpass pair (apps/webui/frontend/src/lib/rb/deck-channel-graph.ts), SPACE and ECHO are native Web Audio nodes spliced beside it on first use (apps/webui/frontend/src/lib/rb/color-fx-graph.ts), with the knob law and targets in apps/webui/frontend/src/lib/rb/color-fx.ts and the live state and `color_fx` command in apps/webui/frontend/src/lib/rb/color-fx.svelte.ts. A stale comment in apps/webui/frontend/src/lib/rb/mixer-horizontal-wheel.ts:15 still says the dial is not built; the wheel prefs adjust FILTER only. No beat FX on main.
-- Placement (COLORFX-10754): the color send sits after the deck's stem sum and after EQ and FILTER, as a pre-fader insert. SPACE and ECHO tap the channel color bus and return only into the channel's cue and fader, so the phones hear the effect, the channel fader cuts the wet tail with it (DJM-A9 behaviour, (private path) section 3), and a muted stem sends nothing new while the loop rings on. There is no per-stem color send. Open question: the DJM-A9 diagram puts color FX before EQ; Open DJ keeps it post-EQ for now. Pinned by apps/webui/frontend/tests/unit/color-fx-placement.test.mjs and apps/webui/frontend/tests/e2e/color-fx-placement-render.spec.ts, so a move changes those tests on purpose.
+- Placement (COLORFX-10754): the color send sits after the deck's stem sum and after EQ and FILTER, as a pre-fader insert. SPACE and ECHO tap the channel color bus and return only into the channel's cue and fader, so the phones hear the effect, the channel fader cuts the wet tail with it (DJM-A9 behaviour, an internal file section 3), and a muted stem sends nothing new while the loop rings on. There is no per-stem color send. Open question: the DJM-A9 diagram puts color FX before EQ; Open DJ keeps it post-EQ for now. Pinned by apps/webui/frontend/tests/unit/color-fx-placement.test.mjs and apps/webui/frontend/tests/e2e/color-fx-placement-render.spec.ts, so a move changes those tests on purpose.
 
 On branches (checked with `gh pr view` on Tue 27 Oct 2026):
 
 - PR #492, `af--color-fx--rack`, OPEN, last updated Sun 11 Oct 2026, +15,576/-100 across 60 files: a 7-kernel Sound Color FX rack (FILTER, SWEEP, NOISE, CRUSH, SPACE, DUB ECHO, PITCH) on a per-deck COLOR dial. The gap list of Mon 31 Aug 2026 recorded it as CI green and blocked on the maintainer's ear check plus one taste ruling on resonance linked to the dial. MIXUX-02 and MIXUX-05 moved to v2 gated on it.
 - PR #6653, MERGED Wed 14 Oct 2026, into `af--b2b-link`, not main: SPACE (reverb) and beat-synced ECHO on the channel color knob as native Web Audio nodes (ADR-0135 on that branch), with a typed `color_fx {deck, effect?, echo_beats?, value?}` command on the dispatcher, HTTP and the `opendj` CLI, a bit-exact dry center detent, locked render checks (SPACE RT60 2.6 s, ECHO first repeat within 2 ms) and a blind A/B page for the maintainer (COLORFX-01..07); its color FX was ported to main on Mon 2 Nov 2026.
 - PR #6666, MERGED Wed 14 Oct 2026, into `af--b2b-link`: idle SPACE detaches its convolver, Rust engine mode refuses SPACE and ECHO by name (COLORFX-08, COLORFX-09); ported to main on Mon 2 Nov 2026.
-- `af--b2b-link` also carries BEATFX-01..05, a master-bus beat FX rack with delay, echo, reverb and roll behind the `fx.beat_rack` flag, off by default, all unchecked. The branch is 1,291 commits ahead of main and 476 behind, last commit Tue 20 Oct 2026; I did not find an open PR from it to main.
+- `af--b2b-link` also carries BEATFX-01..05, a master-bus beat FX rack with delay, echo, reverb and roll behind the `fx.beat_rack` flag, off by default, all unchecked. The branch is 1,291 commits ahead of main and 476 behind, last commit Tue 20 Oct 2026; this review found no open PR from it to main.
 
 Agent planning: the Rust offline renderer accepts timed ramps on crossfader, master volume, trim, EQ, filter, fader and tempo only (apps/audio-engine/src/engine.rs:491-499; plan format in apps/audio-engine/src/plan.rs; NAE-04). There is no effect target, so a plan cannot express an echo out.
 
@@ -56,7 +56,7 @@ Third-party plug-in hosting (VST, AU); video or lighting effects; a sampler (sam
 
 Two layers, kept separate:
 
-- Hygiene, mimicked from the reference products and locked as render checks (the COLORFX-03 suite is the template): center detent maximum absolute difference exactly 0; no NaN, infinity or subnormal samples; echo repeat timing within 2 ms of the beat division; tail below -90 dB by 12 s (no runaway); effect-switch click ratio at or under 1.5; CPU per channel recorded in (private path).
+- Hygiene, mimicked from the reference products and locked as render checks (the COLORFX-03 suite is the template): center detent maximum absolute difference exactly 0; no NaN, infinity or subnormal samples; echo repeat timing within 2 ms of the beat division; tail below -90 dB by 12 s (no runaway); effect-switch click ratio at or under 1.5; CPU per channel recorded in an internal file.
 - Taste, calibrated against the maintainer's ratings: reverb length and level, echo feedback and default division, flanger and phaser depth, using the blind A/B page pattern from COLORFX-07, with thresholds locked per experiment round.
 
 Veto conditions: a tail cut when the knob returns to center; an audible click on effect switch; a dry signal that changes at the detent; echo out that drifts off the beat; an effect that plays in one engine and silently passes dry in the other.
@@ -79,4 +79,4 @@ Needs the mixer FILTER slot (mixer-eq-filter-crossfader.md) and the transport fo
 - djay Pro Mac manual, download.algoriddim.com/manual/djay-pro-mac-manual-loqual.pdf.
 - Traktor Pro 4 product page, native-instruments.com/products/traktor-pro.
 - GitHub: PRs #492, #6653, #6666 (state read Tue 27 Oct 2026).
-- Repo: (private path); (private path); .planning/REQUIREMENTS.md (main and `af--b2b-link`).
+- Repo: an internal file; an internal file; .planning/REQUIREMENTS.md (main and `af--b2b-link`).

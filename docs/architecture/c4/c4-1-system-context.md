@@ -27,7 +27,7 @@ flowchart LR
     modal[["Modal GPU farm, behind the stems relay - apps/stems/relay"]]
     lyrics[["Lyrics providers - LRCLIB, Musixmatch - apps/lyrics"]]
     llm[["xAI API - apps/webui/server/settings_xai.py"]]
-    updates[["Release feed for the updater - apps/desktop/src-tauri/tauri.conf.json"]]
+    updates[["Release feed for the updater - apps/desktop/electron/src/updater.ts"]]
 
     dj -->|clicks, keys, controller input over the window| odj
     agent -->|typed commands over CLI argv or MCP stdio| odj
@@ -80,14 +80,14 @@ verbs as a stdio MCP server (`apps/opendj_cli/README.md`, `apps/opendj_cli/mcp_s
 | djay | Read adapter, playlist writer, sync service | `apps/open_dj/adapters/djay.py`, `apps/sync/djay_writer.py`, `apps/sync/djay_sync_service.py` |
 | Audio files and USB volumes | Folder import and rescan, USB export | `apps/shared/state/ingest/folder.py`, `apps/webui/server/routes/usb_*.py` |
 | Spotify | Playlist import and an acquisition queue, OAuth Authorization Code with PKCE | `apps/spotify/` |
-| MIDI controllers | Web MIDI in Chrome; a native CoreMIDI bridge in the installed Tauri shell, because WKWebView has no Web MIDI | `apps/webui/frontend/src/lib/rb/midi/webmidi.svelte.ts`, `apps/desktop/src-tauri/src/midi.rs`, ADR-NEW-native-midi-transport-for-installed-shell |
-| Audio output device | Web Audio `destination` today; `odj-audio` through cpal when its opt-in mode is on; a native headphone cue sink in the Tauri shell | `apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts`, `apps/audio-engine/src/device.rs`, `apps/desktop/src-tauri/src/cue_sink.rs` |
+| MIDI controllers | Web MIDI, in Chrome and in the Electron shell's Chromium window | `apps/webui/frontend/src/lib/rb/midi/webmidi.svelte.ts`, `apps/desktop/electron/src/policy.ts` |
+| Audio output device | Web Audio `destination` today; `odj-audio` through cpal when its opt-in mode is on; CoreAudio output listing through the Electron shell | `apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts`, `apps/audio-engine/src/device.rs`, `apps/desktop/electron/src/coreaudio-list.ts` |
 | Cloudflare R2 | Content-addressed asset store for stem bundles and audio; Litestream replication of `state.db` is configured | `apps/cloud/asset_store.py`, `apps/cloud/r2_keys.py`, `apps/cloud/litestream.yml` |
 | CloudSync hub | Another Open DJ engine started with `MDT_IS_HUB=1`; spokes converge library rows with it | `apps/sync_hub/hub_deploy.py`, `apps/sync_hub/client.py` |
 | Modal | GPU stem separation. The app holds no Modal secret: it calls a relay that verifies, allowlists and meters, and only the relay calls Modal | `apps/stems/routing.py`, `apps/stems/relay/client.py`, `apps/stems/relay/app.py` |
 | Lyrics providers | Line-synced lyrics fetched and cached by stable track id | `apps/lyrics/` |
 | xAI API | Named as an endpoint in the AI settings module | `apps/webui/server/settings_xai.py` |
-| Release feed | Tauri updater endpoint and minisign public key; the public manifest lives outside this repository | `apps/desktop/src-tauri/tauri.conf.json`, `scripts/release.sh` |
+| Release feed | electron-updater generic feed; the published feed lives outside this repository | `apps/desktop/electron/src/updater.ts`, `scripts/electron_release.py` |
 
 Demucs and RoFormer separation also run locally, without Modal, as standalone PEP 723 worker
 scripts (`scripts/stem_bundle_worker.py`), so heavy ML never enters the repo venv. That is a
@@ -99,8 +99,7 @@ process inside Open DJ, not an external system, and level 2 draws it.
   through it was not traced. The arrow is dashed.
 - **Litestream in production.** `apps/cloud/litestream.yml` exists; whether any machine runs it
   continuously today was not established from the tree.
-- **Syncthing.** `apps/cloud/README.md` describes a Syncthing bootstrap for audio folders. I did
-  not find it started by any shipped process, so it is not drawn.
+- **Syncthing.** `apps/cloud/README.md` describes a Syncthing bootstrap for audio folders. This review did not find it started by any shipped process, so it is not drawn.
 - **Where the stems relay is hosted.** `apps/stems/relay/app.py` says it is deployed on a
   server the operator controls and is not shipped in the app; the host is not in the tree.
 - **The Modal worker itself.** The routing and relay contract are in the tree; the deployed Modal

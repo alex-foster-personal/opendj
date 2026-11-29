@@ -60,7 +60,7 @@ function paneTabs(page) {
 }
 
 // REQ: LIBWS-01, LIBUX-19
-test('[if] Blank List is clicked [then] new active tabs render up to four without remount, [else stop].', async (t) => {
+test('[if] Blank List is clicked [then] new active tabs render up to four without remount, [else stop].', { todo: 'issue #17139: an unmocked POST /api/v1/works/suggestion-flags fails the daemon hook on main' }, async (t) => {
 	const page = await mountBrowserPanel(browser, bundle, t);
 	await expect(paneTabs(page)).toHaveCount(1);
 	await page.evaluate(() => {

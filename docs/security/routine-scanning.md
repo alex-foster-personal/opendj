@@ -1,6 +1,6 @@
 # Routine scanning: cadence, output, failure handling
 
-Part of `(private path)`. Status: **spec, not wired** (Mon 14 Sep 2026).
+Part of an internal file. Status: **spec, not wired** (Mon 14 Sep 2026).
 
 ## Principle: match the cadence to how fast the risk changes
 
@@ -45,7 +45,7 @@ image (pinned by digest) on a GitHub-hosted runner. It authenticates with the
 Findings, rules and policies live on the Semgrep AppSec Platform dashboard.
 
 - **Token copies.** The canonical copy is `SEMGREP_APP_TOKEN` in Doppler
-  (`agent-secrets`, project `general`, config `dev_personal`). The GitHub repo secret of
+  (the project secrets config). The GitHub repo secret of
   the same name is the CI copy. Rotate in Doppler first, then
   `gh secret set SEMGREP_APP_TOKEN` from it.
 - **Where the token goes.** Only the weekly Monday 06:37 UTC schedule (a full scan of
@@ -76,7 +76,7 @@ Findings, rules and policies live on the Semgrep AppSec Platform dashboard.
 
 ## UNKNOWN is never clean
 
-Per `(private path)`: a scanner that cannot measure must report UNKNOWN.
+Per an internal file: a scanner that cannot measure must report UNKNOWN.
 
 - osv-scanner exit 127 (error) or 128 (no packages found) fails the job.
 - Every job asserts it scanned something: the lockfile count, the file count, the rule

@@ -1,7 +1,7 @@
 # Agent-native automation (PRD)
 
 Status: Different by design as of Tue 27 Oct 2026, and the product's load-bearing differentiator.
-Area map: (private path). Code: apps/webui/frontend/src/lib/rb/performance-ipc.svelte.ts,
+Area map: an internal file. Code: apps/webui/frontend/src/lib/rb/performance-ipc.svelte.ts,
 apps/webui/frontend/src/lib/rb/agent-orders.ts, apps/webui/server/routes/commands.py,
 routes/state.py, apps/opendj_cli, apps/desktop/mcp.
 Requirements: AGENT-01 to AGENT-06, AGENT-08 to AGENT-12, AGENT-14, AGENT-18 to AGENT-20,
@@ -76,7 +76,7 @@ Known gaps:
 3. **Prefix rule hides whole features.** The CLI `api` verb and MCP `app_state` accept only
    `/api/v1/*` (`mcp_safety.py:125`). The sets router also mounts at `/api/v1/sets` (issue #11818);
    `/api/sets` remains a one-release alias until agents default to the v1 prefix.
-4. **No static bypass check.** I did not find a lint or test that fails when a component writes to
+4. **No static bypass check.** This review found no lint or test that fails when a component writes to
    the engine directly. AGENT-14 counts addressable controls; it does not prove each one is
    dispatched.
 5. **The read path for a few UI readouts is write-only** (the top-bar performance card,
@@ -151,8 +151,8 @@ Known gaps:
   `agent-accessibility-contract.test.mjs`, `midi-dispatch.test.mjs`.
 - Docs: `docs/architecture.md` ("Agent-native parity, the load-bearing constraint"),
   `PARITY-TODO.md`, `apps/opendj_cli/README.md`, `apps/desktop/mcp/README.md`,
-  `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+  an internal decision record,
+  an internal file, `.planning/REQUIREMENTS.md`.
 - PRs via `gh pr view`: #5822 and #6830 open.
 - VirtualDJ settings catalog: https://virtualdj.com/manuals/virtualdj/appendix/optionslist.html
 - Mixxx manual: https://manual.mixxx.org/

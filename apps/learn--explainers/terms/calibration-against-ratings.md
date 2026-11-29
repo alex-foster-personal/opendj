@@ -44,7 +44,7 @@ checked on ratings it was not fitted to.
 
 ## In Open DJ
 
-`(private path)` is the agreement ledger: for each judgement type the
+an internal file is the agreement ledger: for each judgement type the
 project makes about audio, it counts how often the founder's ear confirmed or contradicted it and
 derives a confidence of (confirmed + 1) / (confirmed + contradicted + 2), so a type with no
 ratings reads exactly 0.500, "we do not know", and listening time goes there first.

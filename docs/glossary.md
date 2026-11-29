@@ -6,14 +6,14 @@ and correlating against known-good audio, and several entries record a wrong fir
 cost real time.
 
 Cross-references in **bold**. Ranked jargon gaps and cross-file clashes:
-`(private path)` (harvest via `scripts/terminology_scan.py`).
+an internal file (harvest via `scripts/terminology_scan.py`).
 
 ## Rekordbox file and database internals
 
 **ANLZ**
 Rekordbox's per-track analysis files, written alongside the audio (`.DAT`, `.EXT`, `.2EX`).
 They hold the beat grid, waveform previews, and vocal-intensity data. This project reads them
-with `pyrekordbox` and caches parsed results in `(private path)/`. ANLZ is the source
+with `pyrekordbox` and caches parsed results in an internal directory. ANLZ is the source
 of truth for anything grid- or waveform-shaped; the database is not.
 
 **PQTZ**
@@ -25,7 +25,7 @@ or invents grid points; a track with no PQTZ fails loudly rather than getting a 
 **PSSI**
 Rekordbox's phrase-structure tag inside **ANLZ**: beat-indexed section entries plus a track-level
 mood. `/anlz` maps it to the `phrases` lane when present; full distinction and traps:
-`(private path)`.
+an internal file.
 
 **PVDI**
 The vocal-intensity section inside a `.2EX` file, driving the blue vocal bars in the browser.
@@ -65,18 +65,18 @@ is what `apps/reconcile` repairs.
 The Rekordbox table holding hot cues and loops. **Cues come from here, not from ANLZ**: the
 ANLZ `PCOB`/`PCO2` cue sections are empty in rekordbox 6 and 7. Getting this backwards is a
 day lost. Open DJ maps Kind 1-8 to hot-cue slots A-H via `apps/adapters/rekordbox/cue_kind.py`
-(issue #4069: D-H integers unproven; see `(private path)`). Kinds 9 to 11
+(issue #4069: D-H integers unproven; see an internal file). Kinds 9 to 11
 are not yet verified and are excluded from both read and write paths.
 
 **master.db / master.plain.db**
 Rekordbox's SQLite database is encrypted (SQLCipher). `data/master.plain.db` is a **static
 decrypted working copy**. Refreshing it means re-decrypting and then
-`rm -rf (private path)/`, because the cache embeds djmdCue-derived cues.
+`rm -rf an internal directory/`, because the cache embeds djmdCue-derived cues.
 
 **TSAF**
 Algoriddim's binary serialization inside djay Pro's `MediaLibrary.db` (magic bytes `TSAF`). Most
 payload columns are TSAF blobs, not plain SQL fields. Full distinction and traps:
-`(private path)`.
+an internal file.
 
 Critical: rekordbox's recent writes live in **`master.db-wal`**, so copying `master.db` alone
 silently misses them and the copy looks merely out of date rather than broken. Copy db + wal +
@@ -98,7 +98,7 @@ re-encoding but costly, and path-based identity breaks the moment a file moves.
 **stable_id tier**
 The stored rung for how that `stable_id` was minted: `isrc`, `fingerprint`, or `inferred`
 (`tracks.stable_id_tier`). CloudSync hash-pending and dedup policy read the tier, not just the
-hash. Full distinction and traps: `(private path)`.
+hash. Full distinction and traps: an internal file.
 
 **Seven-rail safety harness**
 The mandatory shape of every live write to a vendor library DB (`LiveWriteSession` in
@@ -125,7 +125,7 @@ tell the truth about a number rather than presenting every value as equally auth
 **provenance envelope**
 The wire and EAV object shape `{value, source, confidence?, modified_at}` on analysed fields
 in **open-dj** and `track_fields`. Distinct from bare scalars that drop authorship on import.
-Full distinction and traps: `(private path)`.
+Full distinction and traps: an internal file.
 
 **Derivative, not authoritative**
 The design rule that `state.db` can be wiped and rebuilt from vendor databases at any time,
@@ -156,7 +156,7 @@ distinction is load-bearing:
 A manifest that does not declare its `layout` is rejected at the API edge; there is no default.
 
 **Stem bundle / manifest**
-A directory per track under `(private path)/<stable_id>/` containing the separated audio
+A directory per track under an internal directory containing the separated audio
 plus a `manifest.json` declaring `schema_version`, `model`, `layout` and file list. Three
 schema versions exist on disk (v1, v2, v3).
 
@@ -184,7 +184,7 @@ Intersection over Union. Used here to compare a derived vocal-region mask agains
 ground truth (roughly 0.76 for the demucs gap-fill).
 
 **vocal-cache**
-`(private path)/<stable_id>.json`, holding derived vocal regions for tracks lacking
+an internal directory, holding derived vocal regions for tracks lacking
 **PVDI**. Merged into the `/anlz` response and listing rows so the UI need not care whether
 bars came from rekordbox or from separation.
 
@@ -244,7 +244,7 @@ External routing REPLACES the internal master rather than adding to it. `_ensure
 partial map an UNMAPPED deck reaches the headphone monitor and no speaker, which is the
 opposite of the mapped case.
 
-EQ is deliberately still not gated (`the private tech-debt index ((private path))`): it is dB shelving, so
+EQ is deliberately still not gated: it is dB shelving, so
 "cut enough to be silent" is a real threshold, and a wrong one deletes a play with no record
 that anything was removed.
 
@@ -270,7 +270,7 @@ Entries marked "Proposed Open DJ vocabulary, not on main as of Tue 27 Oct 2026" 
 
 Spotify's lane and preset names are kept verbatim, British spelling included. Precedence when two
 sources disagree: Spotify's own editor strings for lane and preset names, the AutoDJ canon document
-(`(private path)`) for plan vocabulary, Mixxx's glossary for
+ for plan vocabulary, Mixxx's glossary for
 generic DJ terms it defines, a named standard otherwise.
 
 ### Time and structure
@@ -355,7 +355,7 @@ B fades from 0 to full over the first half of the region; A fades from full to 0
 Spotify's step variants: a cut is a step change on a downbeat; the other side fades. Center cut = Slam. Used: Spotify Volume options. Checked against: Spotify Mix editor, seen Tue 27 Oct 2026 (names); shapes assumed, unverified. On main (#10154) these are the volume lanes `cut_in_fade_out`, `fade_in_cut_out` and `center_cut`; every cut is a step set on its bar.
 
 **Dissolve, Surge**
-Fade in, cut out, end bass swap, high-pass half out: B fades in over bars 1 to 4 under A, A holds full while its highpass closes about halfway, then A cuts on the region end as B's lows land. The Open DJ `dissolve` style on main (#10154). Used: Spotify Dissolve and Surge presets. Checked against: the nine Spotify captures, `(private path)` 1.1.
+Fade in, cut out, end bass swap, high-pass half out: B fades in over bars 1 to 4 under A, A holds full while its highpass closes about halfway, then A cuts on the region end as B's lows land. The Open DJ `dissolve` style on main (#10154). Used: Spotify Dissolve and Surge presets. Checked against: the nine Spotify captures, the internal planning notes 1.1.
 
 **Slam**
 A hard swap on the mix-point downbeat: A to 0, B to full, no EQ or filter. Used: Spotify Slam preset; the proposed Open DJ cut style. Checked against: LETT Music, Make Tech Easier (reviewer-reported).
@@ -398,7 +398,7 @@ Passes frequencies above the cutoff. 'High-pass in': B enters thin with the cuto
 Cutoff: the -3 dB frequency of the filter. Resonance: a gain peak at the cutoff, set by Q. Sweep: the cutoff moving over time; a high Q rings audibly. Used: Open DJ's per-deck FILTER knob, bipolar: center off, one way LP, the other HP, Butterworth Q 0.707 (see the mixer PRD, `docs/prd/mixer-eq-filter-crossfader.md`). Checked against: standard audio engineering usage; AbsoluteGeeks (resonance in Spotify).
 
 **Filter taper law**
-The mapping from knob position to cutoff frequency: Mixxx ships a dB-domain audio taper with a cliff; Open DJ's recommended law is a clamped exponential that tracks it. Used: (private path). Checked against: (private path) (Mixxx as oracle).
+The mapping from knob position to cutoff frequency: Mixxx ships a dB-domain audio taper with a cliff; Open DJ's recommended law is a clamped exponential that tracks it. Used: an internal file. Checked against: an internal file (Mixxx as oracle).
 
 ### Effects lane
 
@@ -530,7 +530,7 @@ A window is a candidate span where a transition may start or end, scored for qua
 Propose picks style, windows and plan for a pair; compile turns them into page ramps; validate dry-runs the plan bar by bar and returns errors, warnings and metrics (Proposed Open DJ vocabulary, not on main as of Tue 27 Oct 2026). Used: the proposed chooser pipeline. Checked against: Open DJ's own definition.
 
 **Offline render, render metrics**
-Producing the transition's audio with the Rust engine's offline plan renderer (`apps/audio-engine/src/plan.rs`, on main) at about 150x real time for two decks (`(private path)`, decision 7 and the C++ section); proposed metrics on that audio: beat offset in ms, downbeat phase, LUFS seam delta in LU, bass overlap bars, vocal overlap bars, key relation, stretch percent. Used: The try-er's evidence. Checked against: the AutoDJ canon document.
+Producing the transition's audio with the Rust engine's offline plan renderer (`apps/audio-engine/src/plan.rs`, on main) at about 150x real time for two decks (an internal decision record, decision 7 and the C++ section); proposed metrics on that audio: beat offset in ms, downbeat phase, LUFS seam delta in LU, bass overlap bars, vocal overlap bars, key relation, stretch percent. Used: The try-er's evidence. Checked against: the AutoDJ canon document.
 
 **Parity capture**
 Recording what the live page actually plays and comparing it with the offline render, within a tolerance in ms and LU still to be fixed, so the preview is what plays (Proposed Open DJ vocabulary, not on main as of Tue 27 Oct 2026). Used: a gate on the try-er. Checked against: Open DJ's own definition.
@@ -551,7 +551,7 @@ Every UI action has an API or CLI equivalent so agents can drive the same flow; 
 
 **Fan-out**
 Building two or more features in parallel across separate git worktrees and branches, by any
-mix of agents. Governed by `(private path)`. One feature on one branch is not
+mix of agents. Governed by the internal planning notes. One feature on one branch is not
 a fan-out.
 
 **Lane**
@@ -559,7 +559,7 @@ A file or router with a single owner during a fan-out. Others build against its 
 rather than editing it, to avoid merge collisions.
 
 **Ledger / progress-tree**
-`(private path)`, the canonical record of what is being built and by whom. Claiming a
+an internal file, the canonical record of what is being built and by whom. Claiming a
 node before starting work is the locking mechanism during a fan-out. Viewable at
 `/progress-tree`.
 
@@ -584,15 +584,19 @@ whose decisions settle scope and whose blind ratings every taste calibration is 
 "Calibration, Bradley-Terry, taste vs hygiene" above).
 
 **IDD**
-Issue-driven development: the fleet of agent lanes on the nucbox job queue that each take one
+Issue-driven development: the fleet of agent lanes that each take one
 GitHub issue with acceptance criteria, then plan, build, review, open the PR and merge it. A lane
 marks the issue it took with the `lane:idd` label. Board and hand-off rules:
-`(private path)`; its merge gate: `(private path)`.
+an internal file; its merge gate: an internal decision record.
 
 **Ship mode**
-A flag on the IDD lanes, set from Thu 10 Sep 2026, under which a lane merges its own PR without
-waiting for pending CI checks, with an exit criterion tracked as KPIs
-(`(private path)`, Context and decision 6).
+A merge setting for automated build lanes (Sep 2026). Before a PR opens, the lane runs a
+diff-scoped test set (affected tests first, then the fast subset, within a 10 minute limit). At
+merge time it requires a mergeable PR, a pinned head commit and the main-branch merge lock, and it
+refuses when a completed CI check shows a real failure. It does not wait for checks that are
+still pending; the full suite runs on main afterwards. The setting carries an exit rule: if
+repair PRs exceed 25% of merged PRs over 24 hours, lanes return to the strict gate, which waits
+for every required check.
 
 **Sol**
 One of the alternative enforced PR reviewers: a GPT model driven through the Codex CLI on a
@@ -601,7 +605,7 @@ plus a `<!-- sol-review v1 sha=... -->` marker (`scripts/review_sol.py`, `script
 
 **Canon ladder, rung**
 The six-step capability ladder from AutoPlay to AutoDJ in the AutoDJ canon document
-(`(private path)`, "The ladder: AutoPlay to AutoDJ"). Rung 0
+(an internal file, "The ladder: AutoPlay to AutoDJ"). Rung 0
 starts the next track; rung 1 is a timed crossfade; rung 2 a structure-aware beatmatched blend;
 rung 3 a styled transition chosen per pair; rung 4 re-arranges the tracks; rung 5 is
 intent-driven AutoDJ. Open DJ's AutoPlay is at rung 1.

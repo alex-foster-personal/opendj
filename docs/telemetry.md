@@ -20,7 +20,7 @@ app, so they controlled nothing, and a pasted loader would bypass the
 scrubber and record the library through replay. Keep them off.
 
 Policy for which signal belongs in Sentry versus a PR comment or a local bug
-bundle lives in `(private path)`. This
+bundle lives in an internal file. This
 document covers how the integration behaves and what leaves the machine.
 
 ## Local API completion logs
@@ -79,7 +79,7 @@ startup fails loudly; a missing SDK on a default-off boot cannot take the
 app down.
 
 Every engine and client error also appends one local JSONL (override
-`OPENDJ_ERROR_SINK_LOG`, else `~/jobs/logs/opendj-error-sink.jsonl` on nucbox)
+`OPENDJ_ERROR_SINK_LOG`)
 carrying `error_id`, `host`, and `build_sha`. Build and CI failures post to
 that same file as `kind=build`.
 
@@ -114,7 +114,7 @@ The local JSONL sink and the daily client log are written BEFORE the gate, and
 the gate runs BEFORE the quota budget, so nothing is lost locally and a held
 event spends no quota. Held events are counted in `LIVE_GATE.suppressed`. The
 consequence to know about: a fault that fires mid-mix shows up in Sentry only
-if it recurs off-set. The hourly nucbox sink triage (OPS-34) reads the local
+if it recurs off-set. The hourly sink triage (OPS-34) reads the local
 sink, not Sentry, so it still sees every event.
 
 ## Tracing (OBS-03, opt-in)
@@ -220,7 +220,7 @@ placeholder and the local sink keeps the line.
 Nothing is withheld locally: `engine-warn.log` and the error sink keep the
 rendered line, which is where a diagnosis that needs the text starts. The
 error id of a forwarded log is minted from the forwarded text, so it does not
-encode an argument either. Decision record: `(private path)/` (free-text
+encode an argument either. Decision record: an internal decision record (free-text
 allowlist).
 Transient browser fetch/abort TypeErrors stay local too (OBS-07): Safari
 `Load failed`, Chromium `Failed to fetch`, Firefox's network TypeError, and
@@ -383,7 +383,7 @@ engine had ever reported an error. Now:
   still omits it; the pytest lanes add the extra themselves.)
 - **The ship DSN is baked.** `scripts/payload_telemetry.py` reads
   `OPENDJ_SENTRY_DSN_BACKEND_SHIP` from the build environment, else from
-  Doppler `general` / `dev_personal`, and writes `telemetry.json` at the
+  Doppler the project secrets config, and writes `telemetry.json` at the
   payload root. The build host's own `SENTRY_DSN` is the preview-dev key and
   is deliberately not a fallback: a dmg reporting under it would file every
   tester as a preview host. No DSN, no build; `scripts/dmg_preflight.sh`
@@ -416,7 +416,7 @@ until `<data-dir>/telemetry-consent.json` says `accepted` for the current
 preview host) is not a test user and is never held.
 
 The page asks once, after the boot window, with the text in
-`(private path)`, and only when there is something an
+an internal file, and only when there is something an
 acceptance would turn on (`telemetry_active` or a replay loader URL on
 `GET /api/v1/telemetry/consent`). The consent module and the dialog are
 imported from a deferred boot task and mounted into `<body>` on demand, so

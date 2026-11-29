@@ -56,4 +56,4 @@ The deck filter knob is one low-pass or one high-pass biquad, so 12 dB per octav
 (`Coeffs::lowpass` and `Coeffs::highpass` in `apps/audio-engine/src/dsp.rs`, built in
 `apps/audio-engine/src/deck.rs`). The colored waveform cascades two sections per band edge for
 24 dB per octave (`filter_sections` in `apps/audio-engine/src/waveform.rs`).
-`(private path)` discusses 24 dB per octave for a future filter kernel.
+an internal file discusses 24 dB per octave for a future filter kernel.

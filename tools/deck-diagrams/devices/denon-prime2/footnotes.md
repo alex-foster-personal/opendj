@@ -41,7 +41,7 @@ requirement is marked shipped and the catalog is unchanged.
 
 Locate or supply an official exact-model MIDI list or a manual containing MIDI
 message tables. Then follow steps 2 through 7 of
-[deck-diagram-recreate](../../../../.agents/skills/deck-diagram-recreate/SKILL.md),
+deck-diagram-recreate,
 using [DDJ-FLX10](../ddj-flx10/) as the reference shape. Keep vendor documents,
 extractions and full-page renders local only. Transcribe actual assignments,
 represent documented SHIFT rows, join one hit target per figure, compare the

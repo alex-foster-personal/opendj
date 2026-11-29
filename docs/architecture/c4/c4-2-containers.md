@@ -8,22 +8,12 @@ each arrow with what moves, over what, and in which direction.
 
 ## Which desktop shell is current
 
-**Tauri 2 (WKWebView) is the shipping shell. Electron is built beside it and has not been cut
-over.** Evidence at this commit:
-
-- `apps/desktop/electron/README.md`: "built beside the Tauri shell (`../src-tauri/`), which
-  keeps shipping until the cutover plan 21-02". ADR-NEW-electron-desktop-shell has status
-  "proposed (plan 21-01 built beside Tauri; the cutover is plan 21-02)".
-- `(private path)/` holds `21-01-PLAN.md` and `21-01-SUMMARY.md`
-  only; there is no 21-02 plan or summary in this tree.
-- `just dmg` (`justfile`, recipe `dmg`) stages the payload into `apps/desktop/src-tauri/payload`
-  and builds with `cargo tauri build`. `scripts/ship_dmg.sh --shell electron` builds and
-  installs the Electron app via `scripts/ship_electron.py`; `pnpm pack:dir` still ships the
-  README placeholder and the ship step swaps in the real payload.
-- The web UI talks to whichever shell hosts it through `apps/webui/frontend/src/lib/shell/native-shell.ts`, which
-  has both a Tauri branch and an Electron `window.opendjShell` branch.
-
-So the diagram draws Tauri as the shell and Electron dashed.
+**Electron is the shipping shell** (`apps/desktop/electron/`). It starts or adopts the bundled
+engine, supervises it, and opens one Chromium window onto the engine's loopback origin. The
+earlier Tauri 2 shell (`apps/desktop/src-tauri/`) shipped in the first alpha and is kept in the
+tree for reference; the web UI reaches either through
+`apps/webui/frontend/src/lib/shell/native-shell.ts`, which picks whichever shell is present.
+The diagram draws the Electron shell.
 
 ## Diagram
 
@@ -33,16 +23,15 @@ flowchart TB
     agent(["Agent"])
 
     subgraph mac["DJ machine - Open DJ"]
-        shell["Desktop shell - Tauri 2, Rust - apps/desktop/src-tauri"]
-        electron["Electron shell, not shipped yet - TypeScript - apps/desktop/electron"]
+        shell["Desktop shell - Electron, TypeScript - apps/desktop/electron"]
         spa["Web UI and Web Audio engine - SvelteKit, Svelte 5 - apps/webui/frontend"]
         daemon["Engine daemon - Python, FastAPI - apps/engine_core over apps/webui/server"]
         odjaudio["odj-audio - Rust audio engine process - apps/audio-engine"]
         cli["opendj CLI and MCP server - Python - apps/opendj_cli"]
         workers["Heavy-ML workers - PEP 723 scripts - scripts/stem_bundle_worker.py, scripts/vocal_region_worker.py"]
-        statedb[("state.db - SQLite WAL - (private path), apps/shared/state")]
+        statedb[("state.db - SQLite WAL - an internal file, apps/shared/state")]
         jobsdb[("jobs.db - SQLite - data_dir/state/jobs.db, apps/engine_core/jobs")]
-        caches[("Derived artifacts - files - (private path), stems, vocal-cache, local-waveform-cache")]
+        caches[("Derived artifacts - files - an internal directory, stems, vocal-cache, local-waveform-cache")]
         rbcopy[("rekordbox decrypted copy and ANLZ - files - data/master.plain.db")]
     end
 
@@ -59,11 +48,10 @@ flowchart TB
 
     shell -->|spawns payload/bin/opendj-engine with data dir and port, polls health over HTTP| daemon
     shell -->|hosts the page in WKWebView, injects the engine origin| spa
-    shell -->|raw MIDI bytes over Tauri IPC events| spa
+    shell -->|Web MIDI in the Chromium window| spa
     midi -->|MIDI over CoreMIDI via midir| shell
     spa -->|cue bus PCM over a loopback link| shell
     shell -->|headphone cue PCM over CoreAudio| device
-    electron -.->|same lifecycle contract, cutover pending| daemon
 
     spa -->|JSON over HTTP api/v1, the OpenAPI surface| daemon
     spa -->|audio bytes and ANLZ over HTTP GET tracks audio and anlz| daemon
@@ -98,25 +86,24 @@ flowchart TB
 | Shape | C4 element | In this diagram |
 |:------|:-----------|:----------------|
 | Stadium | Person | DJ, agent |
-| Rectangle | Container | shell, Electron shell, web UI, daemon, odj-audio, CLI, workers, hub, relay |
+| Rectangle | Container | shell, web UI, daemon, odj-audio, CLI, workers, hub, relay |
 | Cylinder | Data store container | state.db, jobs.db, derived artifacts, rekordbox copy |
 | Double-edged box | External software system | vendor libraries, MIDI controller, audio device, R2, Modal |
-| Dashed arrow | Opt-in or not yet the default path | Electron, every odj-audio playback arrow |
+| Dashed arrow | Opt-in or not yet the default path | every odj-audio playback arrow |
 
 ## Containers
 
 | Container | Technology | Directory | How it starts |
 |:----------|:-----------|:----------|:--------------|
-| Desktop shell | Tauri 2, Rust, WKWebView | `apps/desktop/src-tauri` | The `.app` binary. Starts or adopts the engine (`launch.rs`), supervises it (`supervisor.rs`), keeps one instance, creates the window with background throttling disabled (`main.rs`). `OPENDJ_ENGINE_ORIGIN` attaches to an existing engine instead of spawning. |
-| Electron shell | Electron, TypeScript | `apps/desktop/electron` | `pnpm e2e` or `pnpm pack:dir`; not in the shipped DMG. |
+| Desktop shell | Electron, TypeScript, Chromium | `apps/desktop/electron` | The `.app` binary. Starts or adopts the engine (`src/launch.ts`, `src/engine.ts`), supervises it with backoff (`src/supervisor.ts`), keeps one instance and creates the window with background throttling disabled (`src/main.ts`). `OPENDJ_ENGINE_ORIGIN` attaches to an existing engine instead of spawning. |
 | Web UI and Web Audio engine | SvelteKit, Svelte 5, Web Audio, AudioWorklet | `apps/webui/frontend` | Dev: Vite (`just webui-frontend`). Packaged: the built SPA under `app/apps/webui/frontend/build`, served by the daemon's SPA mount. |
 | Engine daemon | Python 3, FastAPI, uvicorn | `apps/engine_core`, wrapping `apps/webui/server` | Packaged: `payload/bin/opendj-engine` runs `python -m apps.engine_core serve`. Dev: `just engine-serve` (chassis) or `just webui-backend` (bare `python -m apps.webui.server`). |
 | odj-audio | Rust, symphonia, cpal, tungstenite, Signalsmith Stretch | `apps/audio-engine` | Spawned by `apps/engine_core/audio_engine.py` when `ODJ_AUDIO_ENGINE` is `wall` or `device`, or on `POST /api/v1/audio-engine/start`. Off by default. Also run as a one-shot `decode` or `probe` by analysis (`apps/shared/engine_decode.py`). |
 | opendj CLI and MCP | Python, httpx | `apps/opendj_cli` | `payload/bin/opendj` in the app; `opendj mcp` for stdio MCP. Finds the engine origin from the lock file (`apps/opendj_cli/origin.py`). |
 | Heavy-ML workers | PEP 723 scripts, torch, demucs | `scripts/` | Spawned per job by `apps/stems` and `apps/vocals`; under `uv run` in a checkout, under the payload runtime when packaged. |
-| state.db | SQLite, WAL | `(private path)`; schema and writer in `apps/shared/state` | Opened by the daemon; `SqliteBackend` when present, else `InMemoryBackend`. |
+| state.db | SQLite, WAL | an internal file; schema and writer in `apps/shared/state` | Opened by the daemon; `SqliteBackend` when present, else `InMemoryBackend`. |
 | jobs.db | SQLite | `<data_dir>/state/jobs.db` | Kept apart from `state.db` so a jobs migration cannot corrupt it (`apps/engine_core/config.py`). |
-| Derived artifacts | Files | `(private path)/` subdirectories | Written by the daemon and workers, never operator files. |
+| Derived artifacts | Files | an internal directory subdirectories | Written by the daemon and workers, never operator files. |
 | CloudSync hub | Same engine, `MDT_IS_HUB=1` | `apps/sync_hub` | A headless `python -m apps.engine_core serve` on another machine (`apps/sync_hub/hub_deploy.py`). |
 | Stems relay | Python | `apps/stems/relay` | Deployed on a server, not shipped; only `contract.py` and `client.py` reach the app. |
 
@@ -139,14 +126,14 @@ flowchart TB
   feed skips Python (ADR-NEW-audio-engine-socket-and-supervisor).
 - **SQLite.** Only `StateWriter` (`apps/shared/state/writer.py`) is the sanctioned writer; each write
   appends to the `events` table in the same transaction.
-- **Files.** ANLZ, stems, vocal cache and waveform cache are plain files under `(private path)/`.
+- **Files.** ANLZ, stems, vocal cache and waveform cache are plain files under an internal directory.
   Vendor files are read freely and written only through the seven rails (plus the rail 0 backstop) in `apps/sync/safety.py`.
-- **MIDI.** Web MIDI in Chrome; the CoreMIDI bridge (`native_midi_snapshot`, `native_midi_send`) in
-  the Tauri shell. Mapping and actions stay in TypeScript either way.
+- **MIDI.** Web MIDI, in Chrome and in the Electron window alike. Mapping and actions stay in
+  TypeScript.
 
 ## Unconfirmed
 
-- **Rust engine in the packaged app.** I did not find `ODJ_AUDIO_ENGINE` set by the Tauri shell or
+- **Rust engine in the packaged app.** This review found no `ODJ_AUDIO_ENGINE` set by the Electron shell or
   the payload launchers, and the page needs `?engine=rust` to use it
   (`apps/webui/frontend/src/lib/audio-engine/rust-mode.svelte.ts`). So by default users hear Web Audio and the playback
   arrows to `odj-audio` are dashed. The payload builds `odj-audio` with `--features device` only, so

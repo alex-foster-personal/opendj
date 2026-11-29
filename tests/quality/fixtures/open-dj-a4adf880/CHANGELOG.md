@@ -2,7 +2,7 @@
 
 ## 0.2 -- 2026-04-17
 
-Promoted from `docs/open-dj-v0-strawman.md` 0.1 to a normative in-repo location.
+Promoted from an internal file 0.1 to a normative in-repo location.
 
 Changes from 0.1:
 
@@ -22,4 +22,4 @@ Changes from 0.1:
 
 ## 0.1 -- 2026-04-16
 
-Initial strawman published at `docs/open-dj-v0-strawman.md`.
+Initial strawman published at an internal file.

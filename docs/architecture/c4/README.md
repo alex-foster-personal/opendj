@@ -1,7 +1,7 @@
 # C4 architecture diagrams: Open DJ
 
 *Written Tue 27 Oct 2026 against commit `9f36f1b426` on `main`. Overview prose:
-[`../../architecture.md`](../../architecture.md). Area maps: [`../../moc/README.md`](../../moc/README.md).*
+[`../../architecture.md`](../../architecture.md). Area maps: `../../moc/README.md`.*
 
 This directory holds the C4 model of Open DJ (the `music-dj-tools` repository): a small set of
 diagrams that zoom from "what talks to Open DJ" down to "which file owns this". Every box names

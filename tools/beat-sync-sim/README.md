@@ -9,8 +9,8 @@ phase error p50 and p95, seconds spent with a flam of 10 ms or more, seconds of
 incoming advanced. `render.py` then plays the incoming along the simulated path so
 a re-join is heard as a jump.
 
-Record of the first use: `(private path)`
-(round 24 in `(private path)`).
+Record of the first use: an internal file
+(round 24 in an internal spec).
 
 | File | Purpose |
 |---|---|

@@ -45,5 +45,5 @@ by blurring it, and a short delay adds groove without leaving.
 
 Not yet. None of the three exists as DSP in the engine; the FX panel that would hold them is a
 planned control (`apps/webui/frontend/src/lib/rb/planned-explainers.ts`). The AutoDJ research
-(`(private path)`) gives echo out 1 to 4 bars and names it the
+ gives echo out 1 to 4 bars and names it the
 universal escape for a pair that will not blend, so it is the first to build, then reverb.

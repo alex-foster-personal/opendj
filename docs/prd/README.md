@@ -2,14 +2,14 @@
 
 Started Tue 27 Oct 2026 at the maintainer's request: one PRD per core DJ feature, written first for the
 features Open DJ is missing or trails the reference products in. The capability index
-(`(private path)`) and the gap list
-(`(private path)`, Mon 31 Aug 2026) are the inventory these PRDs start from;
+ and the gap list
+(an internal file, Mon 31 Aug 2026) are the inventory these PRDs start from;
 `.planning/REQUIREMENTS.md` holds the requirement ids a PRD must cite or propose; `PARITY-TODO.md`
 is the live board for what is shipped, partial or missing.
 
 A PRD states the problem, what the field ships, what Open DJ has today with file pointers, the gap,
 numbered requirements, non-goals, the quality signal, dependencies, and the open decisions. It does
-not design the solution: that is a design doc (`(private path)/`) or an ADR (`(private path)/`).
+not design the solution: that is a design doc or an ADR.
 
 Read these first: [Performance rig](performance-rig.md), [Library browser and track
 table](library-browser-and-track-table.md), [Mixer](mixer-eq-filter-crossfader.md),
@@ -24,7 +24,7 @@ and `just webui-frontend`), then open `/performance` on the address `just webui-
 | Location | What it holds |
 | --- | --- |
 | `docs/prd/` | What and why, one PRD per product area (this set) |
-| `(private path)/` | How, per feature |
+| an internal directory | How, per feature |
 | `specs` | Workstream specs; some are historical |
 | `.planning/REQUIREMENTS.md` | The requirement ids CI checks |
 
@@ -85,7 +85,7 @@ a competitor.
 ```
 # <Feature> (PRD)
 
-Status: <legend value> as of <Day DD Mon YYYY>. Area map: (private path)/<area>.md. Code: apps/<...>.
+Status: <legend value> as of <Day DD Mon YYYY>. Area map: an internal directory/<area>.md. Code: apps/<...>.
 Requirements: <existing REQ ids>; proposed: <PRD-<feature>-NN, not yet allocated>.
 
 ## 1. Problem and user

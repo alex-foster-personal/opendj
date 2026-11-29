@@ -6,7 +6,7 @@ feedback ("which button?"), and later teaching / how-to UI.
 
 **Issue:** [#371](https://github.com/maintainer/music-dj-tools/issues/371)
 
-**Skill:** [`(private path)`](../../.agents/skills/deck-diagram-recreate/SKILL.md)
+**Skill:** an internal file
 
 **Agents:** see [AGENTS.md](AGENTS.md).
 

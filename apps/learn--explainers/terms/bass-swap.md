@@ -47,4 +47,4 @@ Not yet as a transition. The crossfade curve menu lists bass swap as a disabled 
 (`apps/webui/frontend/src/lib/components/rb/mixer/CrossfadeCurveSelect.svelte`,
 `lib/rb/prefs.svelte.ts`); only the magic curve plays today. AutoPlay Next ducks the low EQ
 before a hard cut. The AutoDJ research plans a `bass_swap_blend` style of 16 to 32 bars with the
-swap at the phrase midpoint (`(private path)`).
+swap at the phrase midpoint.

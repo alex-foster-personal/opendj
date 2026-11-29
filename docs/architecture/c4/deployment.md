@@ -1,13 +1,12 @@
 # Deployment: the packaged macOS app versus the dev loop
 
 *Describes commit `9f36f1b426`, Tue 27 Oct 2026. Containers: [`c4-2-containers.md`](c4-2-containers.md).
-Area map: [`../../moc/desktop-and-release.md`](../../moc/desktop-and-release.md).*
+Area map: `../../moc/desktop-and-release.md`.*
 
 The same containers run in two arrangements. In the packaged app everything ships inside one
 signed bundle and starts from the desktop shell. In the dev loop each container is a separate
 feedback loop started from the `justfile`, on ports this worktree claims. The shipping shell is
-Tauri 2; the Electron shell is built beside it and not yet in the DMG (evidence in
-[`c4-2-containers.md`](c4-2-containers.md), "Which desktop shell is current").
+Electron (see [`c4-2-containers.md`](c4-2-containers.md), "Which desktop shell is current").
 
 ## Packaged macOS app
 
@@ -17,8 +16,8 @@ flowchart TB
     agent(["Agent with an MCP client"])
 
     subgraph macnode["macOS 14 or later - the DJ's Mac"]
-        subgraph bundle["Open DJ.app - bundle id com.opendj.desktop - apps/desktop/src-tauri/tauri.conf.json"]
-            shell["Tauri shell binary - apps/desktop/src-tauri/src/main.rs"]
+        subgraph bundle["Open DJ.app - bundle id com.opendj.desktop - apps/desktop/electron/package.json"]
+            shell["Electron shell - apps/desktop/electron/src/main.ts"]
             subgraph payload["Contents/Resources/payload - scripts/build_engine_payload.py"]
                 launcher["Engine launcher - payload/bin/opendj-engine"]
                 clibin["CLI and MCP launcher - payload/bin/opendj"]
@@ -71,14 +70,13 @@ including the built SPA under `app/apps/`. The payload is a real file tree rathe
 PyInstaller bundle, so path derivation and dynamic imports behave as in a checkout. The launcher
 preamble exports the worker interpreters (`MDT_STEM_WORKER_PYTHON`, `MDT_VOCAL_WORKER_PYTHON`), the
 beatgrid runner and weights, `ODJ_AUDIO_BIN` and `ODJ_FFMPEG_BIN`, so nothing falls back to a repo
-build. `tauri.conf.json` lists the payload as a bundle resource and declares the `app` target only;
-`just dmg` makes the image itself with `hdiutil`, then signs, notarizes and staples
-(`scripts/ship_dmg.sh`).
+build. electron-builder packs the payload as an extra resource (`apps/desktop/electron/package.json`);
+`scripts/electron_release.py` makes the signed, notarized and stapled DMG and update zip.
 
 ### Where data lives
 
-The shell resolves `app_data_dir()`, which is `~/Library/Application Support/<bundle identifier>`
-(`apps/desktop/src-tauri/src/main.rs`), and passes it as `--data-dir`. Under it the engine keeps
+The shell resolves `~/Library/Application Support/<bundle identifier>`
+(`apps/desktop/electron/src/data-dir.ts`), and passes it as `--data-dir`. Under it the engine keeps
 `state/state.db`, `state/jobs.db` (`apps/engine_core/config.py`) and the single-instance lock
 `.engine.lock` (`apps/engine_core/lock.py`). An installed app needs no checkout and no pre-started
 daemon.
@@ -87,19 +85,18 @@ daemon.
 
 Two layers, one owner each. The **shell** owns the Python engine: start or adopt, wait for health,
 inject `OPENDJ_ENGINE_ORIGIN` before bootstrap scripts run, then supervise, restarting on a fresh
-port or surfacing a fatal or waiting-for-disk state rather than a fake UI (`launch.rs`,
-`supervisor.rs`). The window is created with background throttling disabled so a backgrounded app
+port with exponential backoff, or surfacing a waiting-for-disk state rather than a fake UI
+(`src/launch.ts`, `src/supervisor.ts`). The window is created with background throttling disabled so a backgrounded app
 keeps playing and keeps answering agent orders (ADR-NEW-desktop-webview-never-suspended). The
 **Python engine** owns `odj-audio`: spawn with a per-spawn token, restart with backoff
 (`apps/engine_core/audio_engine.py`). The shell only passes the binary path.
 
 ### Auto-update
 
-The Tauri updater plugin checks an endpoint configured in `tauri.conf.json` and verifies the archive
-against the minisign public key there. `scripts/release.sh` refuses unsigned or misconfigured
-releases, then publishes the archive, signature and manifest to a feed outside this repository,
-and refuses to replace an existing version. The Electron shell uses `electron-updater` against the
-same feed, but is not shipped (ADR-NEW-electron-desktop-shell).
+The shell uses `electron-updater` against a generic feed outside this repository
+(`apps/desktop/electron/src/updater.ts`). Squirrel.Mac installs only a bundle signed by the same
+Developer ID team. `scripts/electron_release.py` builds and verifies a release and
+`scripts/electron_publish.py` publishes it. Details: [`../../auto-update.md`](../../auto-update.md).
 
 ## Dev loop
 
@@ -112,8 +109,8 @@ flowchart LR
         vite["Vite dev server - apps/webui/frontend"]
         backend["Daemon - just webui-backend or just engine-serve"]
         cargo["odj-audio cargo build - apps/audio-engine/target"]
-        tauridev["Tauri debug shell - apps/desktop/src-tauri"]
-        datastate[("Lane data - (private path) or MDT_DATA_DIR")]
+        eldev["Electron dev shell - just electron-dev"]
+        datastate[("Lane data - an internal directory or MDT_DATA_DIR")]
     end
     chrome[["Chrome tab"]]
 
@@ -125,7 +122,7 @@ flowchart LR
     vite -->|proxies api over HTTP| backend
     backend -->|SQLite and files| datastate
     backend -.->|newest local build when ODJ_AUDIO_BIN is unset| cargo
-    tauridev -.->|attaches via OPENDJ_ENGINE_ORIGIN| backend
+    eldev -.->|attaches via OPENDJ_ENGINE_ORIGIN| backend
 ```
 
 ### Legend
@@ -134,7 +131,7 @@ flowchart LR
 |:------|:-----------|:----------------|
 | Stadium | Person | developer or agent |
 | Subgraph | Deployment node | the worktree |
-| Rectangle | Container instance | Vite, daemon, cargo build, Tauri debug shell |
+| Rectangle | Container instance | Vite, daemon, cargo build, Electron dev shell |
 | Cylinder | Data store | port file, lane data |
 | Double-edged box | External system | Chrome |
 | Dashed arrow | Optional | Rust engine, desktop shell attach |
@@ -152,10 +149,10 @@ flowchart LR
    for a WebKit-accurate check.
 4. Optional: `ODJ_AUDIO_ENGINE=wall` or `device` on the daemon and `?engine=rust` on the page to
    play through a local `odj-audio` build.
-5. Optional: the Tauri debug shell attaches to a running engine through `OPENDJ_ENGINE_ORIGIN`
-   instead of spawning one (`apps/desktop/README.md`).
+5. Optional: `just electron-dev` opens the Electron shell against the running engine through
+   `OPENDJ_ENGINE_ORIGIN` instead of spawning one (`apps/desktop/electron/README.md`).
 
-`(private path)` also names `webui-backend` on 8585 and `webui-frontend` on 5173; it is
+an internal file also names `webui-backend` on 8585 and `webui-frontend` on 5173; it is
 generated by `scripts/dev_server_registry.py` (`just launch-json`) and those are the default
 profile's ports, not this worktree's claimed pair.
 
@@ -166,11 +163,11 @@ profile's ports, not this worktree's claimed pair.
 | Self-hosted Linux runners, chosen by repository variables, with `ubuntu-latest` as the fallback | pytest against the daemon, Playwright e2e against Vite plus the daemon, the Electron shell under Xvfb | `.github/workflows/ci.yml`, `e2e.yml`, `apps/desktop/electron/README.md` |
 | macOS runners, `macos-14` fallback | Shell compile, payload and packaging checks | `.github/workflows/macos-desktop-compile.yml`, `macos-packaging.yml` |
 | Windows runner, on demand and periodic | The Windows parity gate, off the per-pull-request path | `.github/workflows/windows-parity.yml`, ADR-NEW-portable-by-default-not-a-rust-rewrite |
-| A macOS test host | Installed-app acceptance: the exact installed bundle in an isolated HOME proves import, deck load, audible playback, stems and lyrics, and a clean quit | `(private path)`, ADR-NEW-installed-app-acceptance-gate |
+| A macOS test host | Installed-app acceptance: the exact installed bundle in an isolated HOME proves import, deck load, audible playback, stems and lyrics, and a clean quit | an internal file, ADR-NEW-installed-app-acceptance-gate |
 
 ## Unconfirmed
 
-- **Whether the packaged app ever sets `ODJ_AUDIO_ENGINE`.** I did not find it in the shell or the
+- **Whether the packaged app ever sets `ODJ_AUDIO_ENGINE`.** This review did not find it in the shell or the
   payload launchers, so odj-audio playback is drawn dashed.
 - **ffmpeg.** The payload ships it although ADR-NEW-analysis-decodes-with-the-engine says not to
   bundle it; the ADR's lane-by-lane move explains the overlap, but which lanes still use it was not

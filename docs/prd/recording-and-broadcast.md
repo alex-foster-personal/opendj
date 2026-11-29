@@ -1,14 +1,14 @@
 # Recording and broadcast (PRD)
 
 Status: Partial for recording, Missing for broadcast, as of Tue 27 Oct 2026. Area map:
-(private path). Code: apps/sets, apps/webui/frontend/src/lib/sets,
+an internal file. Code: apps/sets, apps/webui/frontend/src/lib/sets,
 apps/webui/frontend/src/lib/components/rb/browser/PerformanceRecorderRail.svelte.
 Requirements: SET-01, SET-02, SET-03, SET-06a, SET-08, SET-09, SET-10, SET-11; open: SET-12
 (packaged verify pending); v2: SET-06, SET-07; proposed: PRD-REC-01 to PRD-REC-08, not yet
 allocated.
 
 Correction to the brief and the inventory row. Both say the `apps/sets` router is cold and never
-mounted. That was true on Mon 31 Aug 2026 (`(private path)`) and is no
+mounted. That was true on Mon 31 Aug 2026 and is no
 longer: `apps/webui/server/app_wiring.py` mounts the same sets router at `/api/sets` and
 `/api/v1/sets`, and
 `PARITY-TODO.md` marks the REC surface shipped (issue #751). Recording is Partial, not Missing.
@@ -27,7 +27,7 @@ recording around a planned set and read the timeline afterwards.
 - VirtualDJ's Broadcast settings offer four ways to stream, including Icecast (Ogg) and
   Shoutcast (MP3) servers and a podcast saved to VirtualDJ's servers (VirtualDJ manual,
   Broadcast).
-- rekordbox 7 records the mix (capability index; plan and hardware gates apply); I did not find a
+- rekordbox 7 records the mix (capability index; plan and hardware gates apply); this review found no
   native live-streaming feature in rekordbox's public material.
 - Serato DJ Pro records mixes; its support material describes live streaming through a virtual
   audio device rather than a built-in encoder (Serato support).
@@ -46,10 +46,10 @@ recording around a planned set and read the timeline afterwards.
   surfaced and never stopped implicitly (`PARITY-TODO.md`).
 - **No ffmpeg needed.** The bundled Rust engine records the input as rolling WAV segments
   (`apps/sets/capture_odj_audio.py`, SET-11,
-  `(private path)`).
+  an internal decision record).
 - **Master mix with no driver.** `source: master` taps the page's master bus, pushed to the page
   over the AGENT-03 order bus so audio starts within one round trip (`apps/sets/master_tap.py`,
-  `lib/sets/master-mix-capture.ts`, `(private path)`).
+  `lib/sets/master-mix-capture.ts`, an internal decision record).
   SET-12 is built; its packaged-app verification is pending.
 - **Timeline.** Open DJ's own decks are observed end to end (`apps/sets/sources/opendj_source.py`,
   `lib/sets/deck-observer-emitter.ts`, SET-09); transitions are classified (SET-02) and a set can
@@ -79,7 +79,7 @@ recording around a planned set and read the timeline afterwards.
    start, stop and export commands remain unavailable. An agent with no checkout cannot
    start a recording, so PRD-REC-02 remains incomplete.
 3. **Master recording is unverified in the packaged app** (SET-12).
-4. **Format choice.** Recording writes WAV segments; I did not find a user-facing format or
+4. **Format choice.** Recording writes WAV segments; this review found no user-facing format or
    bitrate setting.
 
 ## 5. Requirements
@@ -97,7 +97,7 @@ recording around a planned set and read the timeline afterwards.
 6. PRD-REC-06: live broadcast to an Icecast 2 server (MP3 or Ogg) from the master bus, with a
    visible connection state and listener-facing metadata from the timeline.
 7. PRD-REC-07: recording and broadcast never add work to the audio thread beyond the tap;
-   perf-sensitive per `(private path)`.
+   perf-sensitive per an internal file.
 8. PRD-REC-08: the licensing reminder shown before SoundCloud export is shown before any
    broadcast starts.
 
@@ -144,10 +144,10 @@ recording around a planned set and read the timeline afterwards.
   `apps/webui/server/app_wiring.py:733`, `apps/opendj_cli/mcp_safety.py`,
   `apps/opendj_cli/catalog.py`, `apps/webui/frontend/src/lib/sets/`,
   `apps/webui/frontend/src/lib/components/rb/browser/PerformanceRecorderRail.svelte`.
-- Docs: `PARITY-TODO.md`, `(private path)`,
-  `(private path)`,
-  `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`.
+- Docs: `PARITY-TODO.md`, an internal file,
+  an internal file,
+  an internal decision record,
+  an internal decision record, `.planning/REQUIREMENTS.md`.
 - PR state via `gh pr view`: #6132 open.
 - Mixxx manual, Recording Your Mix: https://manual.mixxx.org/2.5/en/chapters/djing_with_mixxx
 - Mixxx manual, Live Broadcasting: https://manual.mixxx.org/2.5/en/chapters/livebroadcasting

@@ -44,7 +44,7 @@ write that down.
 
 ## In Open DJ
 
-Open DJ calls a preset a style. The AutoDJ research (`(private path)`)
+Open DJ calls a preset a style. The AutoDJ research
 plans `list_transition_styles()` with cut, filter_sweep, bass_swap_blend, long_blend, echo_out,
 stem_swap, loop_extend and drop_swap, each with parameter ranges. A style compiles to timed ramps
 on the same controls the dispatcher drives, which play the part of lanes. No lane editor exists

@@ -3,7 +3,7 @@
 > **Generated:** 2026-04-17  
 > **Scope:** `music-dj-tools` — USB export ingestion / OSS write path evaluation  
 > **Status:** Research spike (read-only). No code written.  
-> **Format template:** mirrors `(private path)` / `(private path)`
+> **Format template:** mirrors an internal file / an internal file
 
 ---
 
@@ -244,7 +244,7 @@ There is no official documentation publicly available; James Elliott, Henry Bett
 
 ---
 
-## 5. Notes from `(private path)`
+## 5. Notes from an internal file
 
 The strawman spec is USB-export-adjacent in several places:
 

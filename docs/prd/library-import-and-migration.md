@@ -1,6 +1,6 @@
 # Library import and migration (PRD)
 
-Status: Partial as of Tue 27 Oct 2026. Area map: (private path). Code: apps/open_dj/, apps/adapters/, apps/shared/state/ingest/, apps/smartlists/playlist_writeback.py, apps/sync/usb/, apps/reconcile/.
+Status: Partial as of Tue 27 Oct 2026. Area map: an internal file. Code: apps/open_dj/, apps/adapters/, apps/shared/state/ingest/, apps/smartlists/playlist_writeback.py, apps/sync/usb/, apps/reconcile/.
 Requirements: OPEN-01, OPEN-02, OPEN-03, DJIMPORT-01..05, SYNC-01..06, SYNC-ONEWAY-01..04, RECON-01..06, CAT-02, CAT-06, USBPLAY-01..15, LIBM-09, LIBM-41, LIBM-52, INSTALL-13; proposed: PRD-IMPORT-01..10, not yet allocated.
 
 ## 1. Problem and user
@@ -21,10 +21,10 @@ None of these publish a per-field loss declaration. A migration either works or 
 - Four adapters in two families. rekordbox and djay are export-only modules with `import_supported=False` (apps/open_dj/registry.py:57-72); Serato and Traktor are class adapters with `import_supported=True` (registry.py:75-89). The rekordbox read path ingests a static decrypted copy, `data/master.plain.db`, through apps/shared/state/ingest/rekordbox.py.
 - Serato and Traktor libraries import into the Open DJ library with `python -m apps.adapters.library_import serato|traktor`, dry-run unless `--write`, filling empty fields without fighting existing ones (DJIMPORT-01..04). djay, rekordbox XML, Engine DJ, VirtualDJ, Mixxx and Apple Music import, and a wizard that offers every detected app, are open (DJIMPORT-05).
 - The open-dj format exists only at v0.2 (open-dj/spec/v0.2, open-dj/schema/v0.2). The document corpus has 10 cases (open-dj/conformance/corpus-0.2); adapter conformance has 15 fixtures whose test fails on an undeclared loss (docs/architecture/open-dj.md, "Conformance"). None of the 1.0 freeze gates is met, and the rekordbox and djay adapters are skipped by that harness (same doc, "Current state, honestly").
-- Native playlist write-back is built but not shipped. Routes for capabilities, targets, plan, apply and rollback exist (apps/webui/server/routes/playlist_writeback.py:143-213) over a rekordbox and djay service (apps/smartlists/playlist_writeback.py:25-27), with a UI at `/playlist/[id]/writeback`. rekordbox apply refuses unless `MDT_REKORDBOX_WRITEBACK_ENABLED` is on (apps/shared/rekordbox_writeback.py:127-133), and the installed app actively unsets that variable (INSTALL-13). Serato and Traktor write-back is reachable only through the CLI `open-dj import --live` ((private path), node `serato-traktor-writeback`, status partial, `verified: null`).
+- Native playlist write-back is built but not shipped. Routes for capabilities, targets, plan, apply and rollback exist (apps/webui/server/routes/playlist_writeback.py:143-213) over a rekordbox and djay service (apps/smartlists/playlist_writeback.py:25-27), with a UI at `/playlist/[id]/writeback`. rekordbox apply refuses unless `MDT_REKORDBOX_WRITEBACK_ENABLED` is on (apps/shared/rekordbox_writeback.py:127-133), and the installed app actively unsets that variable (INSTALL-13). Serato and Traktor write-back is reachable only through the CLI `open-dj import --live` (an internal file, node `serato-traktor-writeback`, status partial, `verified: null`).
 - USB export writes only the OneLibrary overlay `PIONEER/rekordbox/exportLibrary.db`, not a classic `export.pdb`, ANLZ or audio export, and its own verifier rejects overlay-only output as a gig stick (apps/sync/usb/pioneer/export_workflow.py:1-10). Apply is behind the same rekordbox gate (apps/webui/server/routes/usb_export.py:167). CAT-06 records hardware testing as deferred, and the rail glyph is inert (PARITY-TODO.md, "Icon-rail USB export"). Reading a stick (USBPLAY-01..15) is a separate, mostly shipped path.
 - Missing tracks: the tree shows a Missing Tracks row whose count is `total_broken` from `GET /reconcile/summary` (apps/webui/frontend/src/lib/components/rb/browser/MissingTracksFolder.tsx, mounted in PlaylistTree.svelte; apps/webui/server/routes/reconcile.py:407,489). Per-track relocate exists (apps/webui/server/routes/relocate.py:335,538). Bulk relink, undo and review are CLI only (`python -m apps.reconcile relink|relink-undo|relink-review`, apps/reconcile/__main__.py).
-- Availability uses seven buckets that must sum to the row total ((private path)). The latest recorded snapshot, Tue 28 Jul 2026, was 1186 `present` of 8355 rows; that figure moves within minutes and must be re-measured, never quoted.
+- Availability uses seven buckets that must sum to the row total (an internal file). The latest recorded snapshot, Tue 28 Jul 2026, was 1186 `present` of 8355 rows; that figure moves within minutes and must be re-measured, never quoted.
 
 ## 4. The gap and why it matters
 
@@ -82,7 +82,7 @@ CloudSync (cloudsync.md) depends on stable track identity from import.
 
 ## 10. Sources
 
-- Code and docs: apps/open_dj/registry.py; apps/smartlists/playlist_writeback.py; apps/shared/rekordbox_writeback.py; apps/webui/server/routes/playlist_writeback.py, usb_export.py, reconcile.py, relocate.py; apps/sync/usb/pioneer/export_workflow.py; docs/architecture/open-dj.md; (private path); (private path); (private path); PARITY-TODO.md; .planning/REQUIREMENTS.md (DJIMPORT, SYNC-ONEWAY, CAT-06, INSTALL-13, USBPLAY).
+- Code and docs: apps/open_dj/registry.py; apps/smartlists/playlist_writeback.py; apps/shared/rekordbox_writeback.py; apps/webui/server/routes/playlist_writeback.py, usb_export.py, reconcile.py, relocate.py; apps/sync/usb/pioneer/export_workflow.py; docs/architecture/open-dj.md; an internal file; an internal file; an internal file; PARITY-TODO.md; .planning/REQUIREMENTS.md (DJIMPORT, SYNC-ONEWAY, CAT-06, INSTALL-13, USBPLAY).
 - rekordbox feature overview: https://rekordbox.com/en/feature/overview/
 - Engine DJ Desktop: https://enginedj.com/software/enginedj-desktop
 - VirtualDJ features: https://virtualdj.com/products/virtualdj/features.html

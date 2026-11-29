@@ -8,7 +8,7 @@ The authoritative list of environment variables consumed by Open DJ
 lives in [`.env.sample`](../.env.sample) at the repo root. Each entry in that
 file has a comment explaining which subsystem reads it. Copy it to `.env` for
 local dev (gitignored) or - preferred for anything sensitive - store the
-values in Doppler under `construct` / `dev_af` and invoke commands via
+values in Doppler under the project secrets config and invoke commands via
 `doppler run --`.
 
 ## Logs and client-error triage
@@ -32,10 +32,10 @@ Aggregate ERROR/WARN records from every server-readable sink for the last hour (
 
 ## Baseline (every feature needs this)
 
-- macOS 13+ (arm64 or x86_64).
+- macOS 14+ on Apple silicon (the packaged app is arm64 only and needs macOS 14).
 - Python 3.11+. CI pins Python to 3.11 because `tflite-runtime` (pulled transitively by `openwakeword`) has no wheel for 3.12+ at the time of writing. Local dev on 3.14 also works for non-voice features (`docs/install-notes.md` documents the 3.14 dev path).
 - Homebrew.
-- Doppler CLI + access to the `construct` / `dev_af` project (only needed for commands that touch secrets; see Spotify and Cloud sections).
+- Doppler CLI + access to the the project secrets config (only needed for commands that touch secrets; see Spotify and Cloud sections).
 - Install uv, then create the environment from the lockfile (see the Development setup
   section of [`docs/developer-guide.md`](developer-guide.md) for the full path, including the
   frontend):
@@ -74,7 +74,7 @@ first decrypt; there is no separate key-download step.
 
 ```bash
 doppler secrets set SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... \
-  --project construct --config dev_af
+  --project <project> --config <config>
 ```
 
 - Run under Doppler so the env is injected:
@@ -127,7 +127,7 @@ Host-install steps:
 
 1. Wake-word model. The repo expects `apps/voice/models/hey_booth.onnx` (override with `$VOICE_WAKE_MODEL_PATH`).
    - Quickest smoke: use a prebuilt openWakeWord model that ships with the wheel (e.g. `alexa_v0.1.onnx`). Good for plumbing validation; not suitable for live DJ use because the wake phrase will not be "hey booth".
-   - Real use: train a "hey booth" model via the 1-hour Colab notebook referenced in `(private path)` / `(private path)` section 1.2, then drop the `.onnx` into `apps/voice/models/`.
+   - Real use: train a "hey booth" model via the 1-hour Colab notebook referenced in the internal planning notes / an internal file section 1.2, then drop the `.onnx` into `apps/voice/models/`.
    - Licence: Apache-2.0 (openWakeWord library and any model you train).
 2. whisper.cpp. Either path works:
    - Path A (Homebrew, Sonoma+): `brew install whisper-cpp`. Confirm the CoreML encoder with `whisper-server --help | grep -i coreml`; if absent, use Path B.
@@ -166,11 +166,11 @@ python -m apps.voice run                    # full daemon, read-only intents
 python -m apps.voice run --enable-destructive   # live mode with SAVE_CUE + RATE_TRACK
 ```
 
-Hardware note: a close-talk headset (Shure WH20, AKG C520, or similar) is strongly recommended for live use. The built-in MacBook mic is the #1 reliability risk per `(private path)` section 10.1.
+Hardware note: a close-talk headset (Shure WH20, AKG C520, or similar) is strongly recommended for live use. The built-in MacBook mic is the #1 reliability risk per an internal file section 10.1.
 
 Secrets (only if you swap the default backends):
 
-- `PICOVOICE_ACCESS_KEY` (Porcupine wake-word, proprietary): `doppler secrets set PICOVOICE_ACCESS_KEY=... --project construct --config dev_af`.
+- `PICOVOICE_ACCESS_KEY` (Porcupine wake-word, proprietary): `doppler secrets set PICOVOICE_ACCESS_KEY=... --project <project> --config <config>`.
 - `GROQ_API_KEY` (Groq STT fallback): same pattern via Doppler.
 
 Do not put either key in a `.env` file.
@@ -200,6 +200,11 @@ pnpm tauri dev
 
 ## Building the dmg
 
+Releases are built from the Electron shell with `scripts/electron_release.py --out <dir>` (see
+[`auto-update.md`](auto-update.md)). The `just dmg` recipe described below still packs the earlier
+Tauri shell and is kept for reference; the payload, signing and notarization prerequisites are
+the same for both.
+
 Prerequisites for `just dmg` (first successful end-to-end build in PR #510, Fri 28-Sat 29 Aug 2026). The recipe stages the engine payload, bundles the Tauri shell, then mounts and verifies the artifact in one pass; any missing piece exits non-zero.
 
 Run `just dmg-preflight` first. It checks every prerequisite below in one read-only pass (about 8 seconds) and names EVERY one that is unmet, rather than making you discover them one failed build at a time. `just dmg` runs it too, and so does `scripts/ship_dmg.sh --dry-run` whenever the plan needs a build (OPS-11). Build the SPA as `cd apps/webui/frontend && pnpm run build`: corepack resolves the `packageManager` pin from the current directory, so the `--dir` form run from the repo root silently uses whatever pnpm is on PATH instead of the pinned one.
@@ -211,7 +216,7 @@ Run `just dmg-preflight` first. It checks every prerequisite below in one read-o
 - Clean working tree. Release builds are cut from clean trees only; any dirty file aborts.
 - Lane label: plain `just dmg` builds the real product (Open DJ). A lane build requires double intent: `MDT_LANE_LABEL=X` in the env AND `just dmg X` together (OPS-08; a lone env var or a lone recipe arg is refused).
 - arm64 only (v1 decision). The artifact does not run on Intel Macs.
-- Signing is required, not optional. `MDT_MACOS_SIGNING_IDENTITY` (a Developer ID Application identity) and `MDT_MACOS_NOTARY_KEYCHAIN_PROFILE` (an `xcrun notarytool store-credentials` profile) must both be set, or the build is refused before it starts, and the preflight proves the profile with a live `notarytool history` call. `MDT_MACOS_NOTARY_KEYCHAIN` must name the keychain file holding that profile: on a headless build host the dedicated signing keychain (set by `(private path) apply`), on a GUI Mac `$HOME/Library/Keychains/login.keychain-db`. notarytool would otherwise read the login keychain, which is locked over ssh. The one deliberate way past that is `MDT_SHIP_UNSIGNED=1`, which builds an unsigned dev image and says so loudly; a downloaded unsigned image arrives quarantined, and `ship_dmg.sh` clears the attribute on install for that case only. Setting `MDT_SHIP_UNSIGNED=1` together with an identity is refused as contradictory. This is the Developer ID direct-download path; `scripts/ship_appstore.sh` is a separate path with a different certificate off the same Team ID.
+- Signing is required, not optional. `MDT_MACOS_SIGNING_IDENTITY` (a Developer ID Application identity) and `MDT_MACOS_NOTARY_KEYCHAIN_PROFILE` (an `xcrun notarytool store-credentials` profile) must both be set, or the build is refused before it starts, and the preflight proves the profile with a live `notarytool history` call. `MDT_MACOS_NOTARY_KEYCHAIN` must name the keychain file holding that profile: on a headless build host the dedicated signing keychain (set by an internal file), on a GUI Mac `$HOME/Library/Keychains/login.keychain-db`. notarytool would otherwise read the login keychain, which is locked over ssh. The one deliberate way past that is `MDT_SHIP_UNSIGNED=1`, which builds an unsigned dev image and says so loudly; a downloaded unsigned image arrives quarantined, and `ship_dmg.sh` clears the attribute on install for that case only. Setting `MDT_SHIP_UNSIGNED=1` together with an identity is refused as contradictory. This is the Developer ID direct-download path; `scripts/ship_appstore.sh` is a separate path with a different certificate off the same Team ID.
 
 ## Safety rail updates in the v1.0 ship window
 
@@ -276,4 +281,4 @@ real "app still running" condition.
 
 ## Credits
 
-See `(private path)` for the open-source prior-art this project builds on (pyrekordbox, rekordcrate, openWakeWord, whisper.cpp, BlackHole, and others).
+See an internal file for the open-source prior-art this project builds on (pyrekordbox, rekordcrate, openWakeWord, whisper.cpp, BlackHole, and others).

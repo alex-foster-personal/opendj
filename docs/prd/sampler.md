@@ -1,7 +1,7 @@
 # Sampler (PRD)
 
 Status: Planned as of Tue 27 Oct 2026 (a spec and code exist only on a stale draft branch; nothing
-on main). Area map: (private path). Code on main: none beyond an inert pad-mode entry
+on main). Area map: an internal file. Code on main: none beyond an inert pad-mode entry
 in apps/webui/frontend/src/lib/components/rb/deck/PadModeMenu.contract.ts.
 Requirements: none allocated on main; SAMP-01 to SAMP-10 exist only on branch
 `claude/deck-button-diagram-wo7vps` (draft PR #3749); proposed: PRD-SAMPLER-01 to PRD-SAMPLER-08,
@@ -129,8 +129,8 @@ The smallest useful version is requirements 1 to 6.
   `apps/shared/non_music.py`, `apps/webui/frontend/src/lib/rb/audio-engine.svelte.ts`.
 - Branch: `the private lane plan for sampler-v1.md (not in the public mirror)` at SHA 1bd80fdf4524945d4275bb38bfcf4f3f3dbc0a8f (PR #3749, open
   draft, conflicting).
-- Docs: `(private path)`,
-  `(private path)`, `.planning/REQUIREMENTS.md`
+- Docs: an internal file,
+  an internal file, `.planning/REQUIREMENTS.md`
   (LIBM-178), `ops/quality/baseline.json`.
 - Mixxx manual, User Interface, Samplers: https://manual.mixxx.org/2.5/en/chapters/user_interface
 - VirtualDJ manual, Sampler: https://virtualdj.com/manuals/virtualdj/interface/browser/sideview/sampler/

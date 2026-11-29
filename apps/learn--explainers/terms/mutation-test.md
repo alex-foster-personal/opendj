@@ -51,7 +51,7 @@ control that shows the original good behavior still scores well.
 
 ## In Open DJ
 
-The project rule lives in `(private path)` under "Mutate the guard, in BOTH
+The project rule lives in an internal file under "Mutate the guard, in BOTH
 directions". `scripts/sync_drift_mutation_control.py` is a worked example: it makes each check
 in a linter return nothing before measuring, one at a time, and requires that check's own tests
 to fail. For transitions, the macro quality measure research (Tue 27 Oct 2026) lists mutation

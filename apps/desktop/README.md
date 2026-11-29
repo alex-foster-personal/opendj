@@ -6,7 +6,7 @@
 
 Tauri 2 native window wrapping the local engine's web UI. Compiles via
 `cargo check` and launches via `cargo tauri build --debug --no-bundle`;
-see `(private path)` for a launch smoke test.
+see the internal planning notes for a launch smoke test.
 
 ## Thin-shell rule (non-negotiable)
 
@@ -144,7 +144,7 @@ available.
   and the attempt count. Exact address, failure text, start command and the
   `no-cors` probe note live in a closed **Details for agents** disclosure,
   not in the default copy. See
-  `(private path)` for the older
+  the internal planning notes for the older
   always-exposed layout this replaced.
 
 There is no third state: no blank window, no endless spinner, no fake data.
@@ -206,7 +206,7 @@ it from a Tauri sidecar. The wheel ships `apps/*` only
 repo root via `parents[N]` and reach into exactly those excluded
 directories: `apps/open_dj/schema_loader.py` wants `open-dj/schema/`,
 `apps/stems/cli.py` and `apps/vocals/` want `scripts/*_worker.py`,
-`apps/webui/server/routes/progress.py` wants `(private path)` and
+`apps/webui/server/routes/progress.py` wants an internal file and
 shells out to git at the root. Only `platform_paths.py` has an env escape
 hatch. An installed-wheel engine would boot and then break silently on the
 first path touch. Staging a repo-shaped tree is what avoids that.
@@ -400,7 +400,7 @@ uv run python -m apps.shared.state_authoritative_backup schedule-inspect --data-
 ```
 
 `just state-authoritative-backup-schedule-install` wraps the install step for dev checkouts
-(uses ``sys.executable``). See `(private path)`.
+(uses ``sys.executable``). See an internal file.
 
 productName: `Open DJ`
 identifier: `com.opendj.desktop`

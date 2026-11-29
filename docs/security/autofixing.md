@@ -1,6 +1,6 @@
 # Autofixing: who opens the fix PRs
 
-Part of `(private path)`. Status: **spec, not wired** (Mon 14 Sep 2026).
+Part of an internal file. Status: **spec, not wired** (Mon 14 Sep 2026).
 
 ## Division of labor (one owner per job, so there are no duplicate PRs)
 
@@ -71,10 +71,10 @@ Notes:
   appear. If one is missing, the ecosystem is unmanaged.
 - `rebaseWhen: "conflicted"`: Renovate rebases a branch only when it conflicts, never just
   because the base moved. The live `renovate.json` is the source of truth for this policy;
-  why: [ADR-NEW-renovate-rebases-only-on-conflict](../decisions/ADR-NEW-renovate-rebases-only-on-conflict.md).
+  why: ADR-NEW-renovate-rebases-only-on-conflict.
 - `updateNotScheduled: false`: existing branches are updated only inside the Monday window, not
   whenever a new release or a main move turns up mid-week; vulnerability alerts keep `at any time`.
-  Why: [ADR-NEW-renovate-updates-only-in-schedule](../decisions/ADR-NEW-renovate-updates-only-in-schedule.md).
+  Why: ADR-NEW-renovate-updates-only-in-schedule.
 - `platformAutomerge: false` makes Renovate itself confirm the checks are green before
   merging. Required-status-check enforcement (branch protection) is not available for
   private repos on GitHub Free, so GitHub's native auto-merge would have nothing to wait

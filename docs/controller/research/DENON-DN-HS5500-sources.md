@@ -28,7 +28,7 @@ Evidence:
 
 ## Clean-room consequence
 
-Under ADR-0137 (`(private path)`), Open DJ only
+Under ADR-0137, Open DJ only
 commits wires read from a vendor document or from a probe-rig capture. Mixxx's
 `Denon DN HS5500.midi.xml` is GPL-2.0-or-later and may cross-check a chart wire only; with no
 chart, it is not a primary source. `tools/deck-diagrams/devices/denon-dn-hs5500/midi.json` is

@@ -46,7 +46,7 @@ preference model fitted to choices, with hard vetoes kept as gates.
 ## In Open DJ
 
 Not yet built. It was designed in the transitions research of Tue 27 Oct 2026 as the critic in
-the planner, executor and critic loop of `(private path)`.
+the planner, executor and critic loop of an internal file.
 It would sit on the offline renderer (`odj-audio render --plan --decks-out`,
 `apps/audio-engine/src/offline.rs`) and a transition scorer, with live play still going through
 the dispatcher. The first version is planned as human-picked; auto-pick comes after the scores
