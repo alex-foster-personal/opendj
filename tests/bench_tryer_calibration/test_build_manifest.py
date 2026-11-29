@@ -607,3 +607,31 @@ def test_only_lull_then_drop_candidates_return_no_taste_contrast() -> None:
     )
     got = select_taste_variants(TryResult("o", "i", lulls))
     assert isinstance(got, str) and "no taste contrast" in got
+
+
+def test_every_style_in_the_table_has_a_family() -> None:
+    """[if] a style is in the style table [then] STYLE_FAMILY names a family for it, [else stop]."""
+    from apps.autodj.styles import STYLES
+    from scripts.bench.tryer_calibration.build_manifest_selection import STYLE_FAMILY
+
+    missing = sorted(set(STYLES) - set(STYLE_FAMILY))
+    extra = sorted(set(STYLE_FAMILY) - set(STYLES))
+    assert missing == [], f"STYLE_FAMILY is missing {missing}"
+    assert extra == [], f"STYLE_FAMILY has unknown styles {extra}"
+
+
+def test_select_taste_variants_accepts_cut_in_fade_out_center_cut_and_dissolve() -> None:
+    """[if] the calibration path is given cut_in_fade_out, center_cut and dissolve [then]
+    select_taste_variants returns a selection, not a reason string, [else stop]."""
+    selection = select_taste_variants(
+        TryResult(
+            "o",
+            "i",
+            (
+                _candidate("ci", "cut_in_fade_out", 0.5, out_bar=161),
+                _candidate("cc", "center_cut", 0.4, out_bar=169),
+                _candidate("ds", "dissolve", 0.3, out_bar=161),
+            ),
+        )
+    )
+    assert not isinstance(selection, str)

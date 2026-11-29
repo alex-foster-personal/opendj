@@ -381,11 +381,11 @@ def test_farm_unknown_source_extension_fails_fast():
         (500, "lame_256kbps_cbr"),
         (319.99, "lame_256kbps_cbr"),
         (256, "lame_256kbps_cbr"),
-        (197.1, "lame_256kbps_cbr"),
-        (128, "lame_256kbps_cbr"),
-        (64, "lame_256kbps_cbr"),
+        (197.1, "lame_192kbps_cbr"),  # STEM-17122: never above the source's own rate
+        (128, "lame_128kbps_cbr"),
+        (64, "lame_64kbps_cbr"),
         (896, "lame_256kbps_cbr"),  # a typical FLAC: 224 fits a quarter, the floor wins
-        (1411.2, "lame_320kbps_cbr"),  # CD WAV: the ladder tops out at 320
+        (1411.2, "lame_256kbps_cbr"),  # CD WAV: capped at the 256 kbps output ceiling (STEM-12789)
     ],
 )
 def test_mp3_settings_follow_source_bitrate(source_kbps, want):
@@ -439,11 +439,11 @@ def test_mp3_settings_reject_non_positive_source_kbps():
         (500, "lame_256kbps_cbr"),
         (319.99, "lame_256kbps_cbr"),
         (256, "lame_256kbps_cbr"),
-        (197.1, "lame_256kbps_cbr"),
-        (128, "lame_256kbps_cbr"),
-        (64, "lame_256kbps_cbr"),
+        (197.1, "lame_192kbps_cbr"),  # STEM-17122: never above the source's own rate
+        (128, "lame_128kbps_cbr"),
+        (64, "lame_64kbps_cbr"),
         (896, "lame_256kbps_cbr"),  # a typical FLAC: 224 fits a quarter, the floor wins
-        (1411.2, "lame_320kbps_cbr"),  # CD WAV: the ladder tops out at 320
+        (1411.2, "lame_256kbps_cbr"),  # CD WAV: capped at the 256 kbps output ceiling (STEM-12789)
     ],
 )
 def test_farm_mp3_settings_follow_source_bitrate(source_kbps, want):
@@ -820,8 +820,10 @@ def test_stem_set_breaches_catches_every_breach_and_passes_compliant_sets() -> N
     )
     over = breaches("mp3", "mp3", _SOURCE_320_BYTES, _set(dict.fromkeys(_COMPLIANT_320, 320)))
     assert len(over) == 4 and all("budget" in b for b in over)
-    floor_forced = _set({"vocals": 256, "other": 256, "bass": 256, "drums": 256})
+    floor_forced = _set(dict.fromkeys(_COMPLIANT_320, 128))
     assert breaches("mp3", "mp3", _SOURCE_128_BYTES, floor_forced) == []
+    above_source = breaches("mp3", "mp3", _SOURCE_128_BYTES, _set(_COMPLIANT_320))
+    assert len(above_source) == 4 and all("above its 128 kbps floor" in b for b in above_source)
     assert breaches("opus", "opus", _SOURCE_320_BYTES, _set(_COMPLIANT_320, container="opus"))
     with pytest.raises(StemSizeError):
         breaches("mp3", "mp3", None, _set(_COMPLIANT_320))

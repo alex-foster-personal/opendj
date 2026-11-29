@@ -107,7 +107,7 @@ def load_manifest(manifest_path: Path) -> DemoTracksManifest:
         track_id = _non_empty_text(item.get("id"), field="id", label=label)
         media_norm = _non_empty_text(item.get("media"), field="media", label=label).replace("\\", "/").lstrip("./")
         if ".." in media_norm.split("/"):
-            raise DemoTrackLicenceError(f"{label}: media must stay inside the bundle ({media!r})")
+            raise DemoTrackLicenceError(f"{label}: media must stay inside the bundle ({media_norm!r})")
         if track_id in seen_ids:
             raise DemoTrackLicenceError(f"{manifest_path}: duplicate track id {track_id!r}")
         if media_norm in seen_media:

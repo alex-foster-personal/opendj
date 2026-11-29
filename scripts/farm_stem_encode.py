@@ -305,14 +305,21 @@ def mp3_whole_set_cbr_kbps(source_kbps: float) -> int:
         raise ValueError(f"source_kbps must be positive, got {source_kbps}")
     ceiling = math.floor(source_kbps / STEM_PART_COUNT)
     fitting = next((cbr for cbr in MP3_CBR_LADDER if cbr <= ceiling), MP3_WHOLE_SET_MIN_KBPS)
-    return max(fitting, MP3_WHOLE_SET_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS)
+    return min(max(fitting, MP3_WHOLE_SET_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS), mp3_source_cap_kbps(source_kbps))
 
 
-def mp3_part_floor_kbps(part: str) -> int:
+def mp3_source_cap_kbps(source_kbps: float) -> int:
+    """Mirror of stem_size_policy.mp3_source_cap_kbps (STEM-17122): the ladder rate at or under
+    min(source_kbps, STEM_OUTPUT_CEILING_KBPS), never under MP3_WHOLE_SET_MIN_KBPS."""
+    return max(mp3_rung2_cbr_kbps(min(source_kbps, float(STEM_OUTPUT_CEILING_KBPS))), MP3_WHOLE_SET_MIN_KBPS)
+
+
+def mp3_part_floor_kbps(part: str, source_kbps: float | None = None) -> int:
     """Mirror of stem_size_policy.mp3_part_floor_kbps. The lowest CBR one part may use: 96 kbps for bass and drums (the maintainer,
-    Tue 3 Nov 2026, "96k is the one"), 64 kbps for vocals and other."""
+    Tue 3 Nov 2026, "96k is the one"), 64 kbps for vocals and other, lifted to 256 kbps, never above the source cap."""
     size_floor = MP3_RHYTHM_MIN_KBPS if part in MP3_RHYTHM_PARTS else MP3_WHOLE_SET_MIN_KBPS
-    return max(size_floor, MP3_PART_QUALITY_MIN_KBPS)
+    floor = max(size_floor, MP3_PART_QUALITY_MIN_KBPS)
+    return floor if source_kbps is None else min(floor, mp3_source_cap_kbps(source_kbps))
 
 
 def mp3_whole_set_step_down_kbps(rung1_cbr: int, floor_kbps: int = MP3_WHOLE_SET_MIN_KBPS) -> tuple[int, ...]:
@@ -481,7 +488,7 @@ def encode_mp3_part(
     and rate always equal the shared encoder's.
     """
     budget = whole_set_part_budget_bytes(source_bytes)
-    floor = mp3_part_floor_kbps(part)
+    floor = mp3_part_floor_kbps(part, source_kbps)
     rung1_cbr = mp3_cbr_kbps_from_settings(mp3_settings)
     for cbr in mp3_whole_set_step_down_kbps(rung1_cbr, floor):
         encoded = encode_mp3(arr, sample_rate, out_path, cbr_kbps=cbr)
@@ -790,6 +797,10 @@ def _assert_mp3_ladder_functions_match(pol: Any, enc: Any) -> None:
         MP3_WHOLE_SET_MIN_KBPS, MP3_RHYTHM_PARTS, MP3_RHYTHM_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS
     ):
         raise SystemExit("error: whole-set part floors drifted from the Modal mirror")
+    for part in ("vocals", "drums", "bass", "other"):
+        for kbps in (64.0, 96.1, 128.0, 197.1, 256.0, 320.0, 1411.2):
+            if pol.mp3_part_floor_kbps(part, kbps) != mp3_part_floor_kbps(part, kbps):
+                raise SystemExit(f"error: source-capped part floor drifted for {part} at {kbps} kbps")
     for part in ("vocals", "drums", "bass", "other"):
         for cbr in (64, 80, 128, 224):
             if pol.mp3_whole_set_step_down_kbps(cbr, pol.mp3_part_floor_kbps(part)) != (

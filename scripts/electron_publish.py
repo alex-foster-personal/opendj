@@ -149,20 +149,20 @@ def run_gh(argv: Sequence[str]) -> subprocess.CompletedProcess:
     return subprocess.run([gh, *argv], capture_output=True, text=True, check=False)
 
 
-def release_exists(tag: str, gh: Gh = run_gh) -> bool:
+def release_exists(tag: str, gh: Gh = run_gh, repo: str = PUBLIC_REPO) -> bool:
     """True for a published release. A DRAFT under the tag is an interrupted earlier upload: it is refused by
     name, never resumed or replaced, because its asset set is unknown (Sentry review on #8789)."""
-    done = gh(["release", "view", tag, "--repo", PUBLIC_REPO, "--json", "tagName,isDraft"])
+    done = gh(["release", "view", tag, "--repo", repo, "--json", "tagName,isDraft"])
     if done.returncode == 0:
         if json.loads(done.stdout).get("isDraft") is not False:
             raise ReleaseError(
-                f"{tag} on {PUBLIC_REPO} is a draft, an interrupted upload; inspect it with "
-                f"`gh release view {tag} --repo {PUBLIC_REPO}` and delete it before publishing again"
+                f"{tag} on {repo} is a draft, an interrupted upload; inspect it with "
+                f"`gh release view {tag} --repo {repo}` and delete it before publishing again"
             )
         return True
     if "release not found" in (done.stderr + done.stdout).lower():
         return False
-    raise ReleaseError(f"could not read release {tag} on {PUBLIC_REPO}: {(done.stderr or done.stdout).strip()}")
+    raise ReleaseError(f"could not read release {tag} on {repo}: {(done.stderr or done.stdout).strip()}")
 
 
 def create_release(built: BuiltRelease, gh: Gh = run_gh) -> None:

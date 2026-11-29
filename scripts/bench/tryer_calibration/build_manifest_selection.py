@@ -39,6 +39,18 @@ STYLE_FAMILY: dict[str, str] = {
     "loop_extend": "loop",
     # D13: its own family, outside the core lanes, so it never enters the taste factorial; added as role "lull".
     "lull_then_drop": "lull",
+    # Overlap and three-band blends share the blend family; dissolve fades the incoming in under the outgoing.
+    "bass_phrase_swap": "blend",
+    "three_band_fade": "blend",
+    "dissolve": "blend",
+    # Cut-in / center-cut lanes and the aligned double drop share the cut family with cut and drop_swap.
+    "cut_in_fade_out": "cut",
+    "center_cut": "cut",
+    "double_drop": "cut",
+    # Stem moves share the stem family with stem_swap.
+    "drum_hold": "stem",
+    "bass_stem": "stem",
+    "acapella_over": "stem",
 }
 
 

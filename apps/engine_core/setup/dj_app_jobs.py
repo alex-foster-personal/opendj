@@ -24,7 +24,7 @@ def build_dj_import_argv(payload: dict[str, Any]) -> list[str]:
     path = Path(source)
     if not path.is_absolute() or ".." in path.parts:
         raise SetupPayloadError("source must be an absolute path with no '..' segment")
-    return [sys.executable, "-m", "apps.adapters.library_import", vendor, "--source", source, "--write"]
+    return [sys.executable, "-m", "apps.engine_core.setup.dj_app_worker", vendor, "--source", source, "--write"]
 
 
 register_worker(SETUP_DJ_IMPORT_KIND, build_dj_import_argv)

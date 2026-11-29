@@ -272,8 +272,9 @@ def mp3_part_targets_kbps(source: Path, parts: Sequence[str]) -> dict[str, int] 
     duration_s = _source_duration_s(source)
     if duration_s is None:
         return None
-    rung1 = pol.mp3_whole_set_cbr_kbps(pol.effective_bitrate_kbps(source.stat().st_size, duration_s))
-    return {part: max(rung1, pol.mp3_part_floor_kbps(part)) for part in parts}
+    source_kbps = pol.effective_bitrate_kbps(source.stat().st_size, duration_s)
+    rung1 = pol.mp3_whole_set_cbr_kbps(source_kbps)
+    return {part: max(rung1, pol.mp3_part_floor_kbps(part, source_kbps)) for part in parts}
 
 
 def _verdict_for_mp3_bundle(bundle: StemBundle, source: Path) -> tuple[str, str]:

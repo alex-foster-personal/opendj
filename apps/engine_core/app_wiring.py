@@ -46,6 +46,7 @@ from apps.engine_core.plugins_api import mount_plugins
 from apps.engine_core.rescue_api import add_rescue_routes
 from apps.engine_core.setup.api import router as setup_router
 from apps.engine_core.setup.dj_apps import router as dj_apps_router
+from apps.engine_core.setup.starter_pack_api import router as starter_pack_router
 from apps.engine_core.sample_helper_stems import enqueue_sample_helper_stems
 from apps.engine_core.stems_wiring import wire_stems_truth
 from apps.engine_core.update_channel import add_update_apply_route, add_update_check_route
@@ -105,6 +106,7 @@ def wire_engine_chassis(
     # setup.import-rekordbox before anything can enqueue one.
     app.include_router(setup_router, prefix=API_PREFIX)
     app.include_router(dj_apps_router, prefix=API_PREFIX)
+    app.include_router(starter_pack_router, prefix=API_PREFIX)
     # The sidebar assistant that keeps the user company while that import
     # runs. Stateless and dependency-free -- it reads its key and model off
     # the environment, so it needs nothing from app.state.

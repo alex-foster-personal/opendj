@@ -26,6 +26,7 @@
 	 * endpoints in $lib/setup/setup-api; the only browser-only state is
 	 * whether this tab is drawing the panel, the chip, or neither.
 	 */
+	import StarterPackCard from './StarterPackCard.svelte';
 	import { tick, untrack } from 'svelte';
 	import { OVERLAY_Z_INDEX } from '$lib/overlays/overlay-stack';
 	import { focusTrap } from '$lib/keyboard/focus-trap';
@@ -718,6 +719,7 @@
 									Skip for now
 								</button>
 							</div>
+							<StarterPackCard />
 						</div>
 					{/if}
 

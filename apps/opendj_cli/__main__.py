@@ -136,6 +136,7 @@ _REQUESTS_COMMAND = "requests"
 _INGEST_COMMAND = "ingest"
 _WINDOW_COMMAND = "window"
 _FLAGS_COMMAND = "flags"
+_STARTER_PACK_COMMAND = "starter-pack"
 _REMOTE_COMMAND = "remote"
 _PRACTICE_COMMAND = "practice"
 _PLAYLIST_COMMAND = "playlist"
@@ -771,6 +772,7 @@ _STANDALONE_COMMANDS = frozenset(
         _SESSION_COMMAND,
         _WINDOW_COMMAND,
         _FLAGS_COMMAND,
+        _STARTER_PACK_COMMAND,
         _REMOTE_COMMAND,
         _PLAYLIST_COMMAND,
         _TAGLIST_COMMAND,
@@ -806,14 +808,15 @@ def _run_standalone(head: str, rest: list[str], args: argparse.Namespace) -> int
             _HISTORY_COMMAND: history_cli.run,
         }[head]
         return runner(rest, as_json=args.json, state_db=args.state_db)
-    if head in {_WORK_COMMAND, _EDIT_COMMAND, _TAGLIST_COMMAND, _FLAGS_COMMAND}:
-        from apps.opendj_cli import edit_cli, flags_cli, taglist_cli, work_cli
+    if head in {_WORK_COMMAND, _EDIT_COMMAND, _TAGLIST_COMMAND, _FLAGS_COMMAND, _STARTER_PACK_COMMAND}:
+        from apps.opendj_cli import edit_cli, flags_cli, starter_pack_cli, taglist_cli, work_cli
 
         runner = {
             _WORK_COMMAND: work_cli.run,
             _EDIT_COMMAND: edit_cli.run,
             _TAGLIST_COMMAND: taglist_cli.run,
             _FLAGS_COMMAND: flags_cli.run,
+            _STARTER_PACK_COMMAND: starter_pack_cli.run,
         }[head]
         return runner(rest, as_json=args.json, lock=args.lock)
     if head == _VARIANTS_COMMAND:

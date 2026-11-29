@@ -200,7 +200,7 @@ def _mp3_bundle(data: Path, stable_id: str, source: Path, kbps: dict[str, int], 
 
 
 OLD_RULE = {part: 320 for part in PARTS}  # STEM-57: each part at 320 CBR
-AT_RULE_192 = {part: 256 for part in PARTS}  # STEM-8686 floor on a 192 kbps source (was STEM-8231 64/96)
+AT_RULE_192 = {part: 192 for part in PARTS}  # STEM-17122: a 192 kbps source caps its parts at 192
 
 
 @pytest.mark.requirement("STEM-8231")

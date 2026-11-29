@@ -1,7 +1,7 @@
 # Open DJ
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Release: 1.0 alpha](https://img.shields.io/badge/release-1.0%20alpha-d97757.svg)](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.1)
+[![Release: 1.0 alpha.2](https://img.shields.io/badge/release-1.0%20alpha.2-d97757.svg)](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.2)
 ![Platform: macOS 14+, Apple silicon](https://img.shields.io/badge/platform-macOS%2014%2B%20%C2%B7%20Apple%20silicon-lightgrey.svg)
 
 Open DJ is a local-first, four-deck DJ application for Apple silicon Macs. It imports a
@@ -32,8 +32,8 @@ published later; there is no commitment to do so.
 
 ## Download
 
-**[Open DJ 1.0 alpha for macOS](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.1)**
-(`OpenDJ-1.0.0-alpha.1-aarch64.dmg`).
+**[Open DJ 1.0 alpha.2 for macOS](https://github.com/alex-foster-personal/opendj/releases/download/app-v1.0.0-alpha.2/OpenDJ-1.0.0-alpha.2-arm64.dmg)**
+(`OpenDJ-1.0.0-alpha.2-arm64.dmg`). [Release notes](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.2).
 
 - Apple silicon Macs only, macOS 14 (Sonoma) or newer.
 - Signed with an Apple Developer ID and notarized by Apple.

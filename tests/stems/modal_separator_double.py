@@ -97,7 +97,7 @@ def _mp3_part(clip: Path, source: Path, part: str, tmp: Path) -> bytes:
     )
 
     source_kbps = effective_bitrate_kbps(source.stat().st_size, _duration_s(source))
-    kbps = max(mp3_whole_set_cbr_kbps(source_kbps), mp3_part_floor_kbps(part))
+    kbps = max(mp3_whole_set_cbr_kbps(source_kbps), mp3_part_floor_kbps(part, source_kbps))
     out = tmp / f"{part}.mp3"
     subprocess.run(
         [

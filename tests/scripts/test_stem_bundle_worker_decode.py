@@ -252,9 +252,9 @@ def _encode_against(
 @pytest.mark.requirement("STEM-57")
 @pytest.mark.requires_audio_stack
 def test_a_part_still_over_the_source_at_rung_2_steps_down_until_it_fits(no_ffmpeg: None, tmp_path: Path) -> None:
-    """A CD WAV source (rung 1: 320 per part) whose QUARTER sits between a
-    320 and a 256 kbps part: 320 is over the part's budget, so the part is
-    written at 256 (the safety rung, stopping at the quality floor)."""
+    """A CD WAV source whose QUARTER sits between a 320 and a 256 kbps part:
+    rung 1 is the 256 output ceiling (STEM-12789, STEM-17122), so the part is
+    written at 256 straight away and fits (rung 1 held: None)."""
     import numpy as np
     seconds = 3.0
     at_320 = len(worker._encode_mp3(_noise(np, seconds).T, 44100, tmp_path / "at320.mp3", cbr_kbps=320))
@@ -265,7 +265,7 @@ def test_a_part_still_over_the_source_at_rung_2_steps_down_until_it_fits(no_ffmp
 
     out, encoded, settings = _encode_against(tmp_path, np, source_bytes=source_bytes, source_kbps=1411.2)
 
-    assert settings == "lame_256kbps_cbr"
+    assert settings is None
     assert len(encoded) == at_256 <= budget
     assert out.read_bytes() == encoded
 
@@ -307,7 +307,10 @@ def test_bass_and_drums_never_go_under_96_kbps(
     )
     assert settings == want
     mpeg1_l3_kbps = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
-    assert mpeg1_l3_kbps[encoded[2] >> 4] >= pol.mp3_part_floor_kbps(part)
+    rate = mpeg1_l3_kbps[encoded[2] >> 4]
+    assert rate >= pol.mp3_part_floor_kbps(part, source_kbps)
+    if part in ("bass", "drums"):
+        assert rate >= 96
 
 
 @pytest.mark.requirement("STEM-8231")

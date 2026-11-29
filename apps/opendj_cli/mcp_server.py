@@ -75,6 +75,7 @@ from apps.opendj_cli.mcp_set_notes_tools import register_set_notes_tools
 from apps.opendj_cli.mcp_set_tools import register_set_tools
 from apps.opendj_cli.mcp_oj_tools import register_oj_tools
 from apps.opendj_cli.mcp_feature_flag_tools import register_feature_flag_tools
+from apps.opendj_cli.mcp_starter_pack_tools import register_starter_pack_tools
 from apps.opendj_cli.mcp_source_flags_tools import register_source_flags_tools
 from apps.opendj_cli.mcp_stems_tools import register_stems_tools
 from apps.opendj_cli.mcp_tempo_tools import register_tempo_tools
@@ -793,6 +794,12 @@ def create_server(*, command_timeout_s: float = ORDER_TIMEOUT_S) -> MCPServer:
         engine_not_running=_engine_not_running,
     )
     register_feature_flag_tools(
+        server,
+        lock_path=lambda: _state.lock_path,
+        tool_error=_tool_error,
+        engine_not_running=_engine_not_running,
+    )
+    register_starter_pack_tools(
         server,
         lock_path=lambda: _state.lock_path,
         tool_error=_tool_error,

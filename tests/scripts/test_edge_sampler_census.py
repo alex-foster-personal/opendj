@@ -12,6 +12,7 @@ Regression lines:
   - if a run changes the library bytes or leaves a journal then broken
   - if a path resolving to the live library (directly or via symlink) is opened then broken
   - if --dry-run writes a file then broken
+  - if --out naming a live library or the --library input (path, symlink or hard link) is written then broken
   - if the script needs apps.* to run standalone then broken
 """
 
@@ -221,3 +222,52 @@ def test_script_runs_standalone(library: Path, tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["loop_hot_cues"] == 3
+
+
+# requirement: EDGESAMP-17050
+@pytest.mark.parametrize("alias", ["path", "symlink", "hardlink"])
+def test_out_refuses_the_library_input(
+    library: Path, tmp_path: Path, alias: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue #16868: --out naming the input copy would truncate it with JSON."""
+    out = library
+    if alias == "symlink":
+        out = tmp_path / "out-link.json"
+        out.symlink_to(library)
+    elif alias == "hardlink":
+        out = tmp_path / "out-hard.json"
+        os.link(library, out)
+    before = _sha256(library)
+    assert mod.main(["--library", str(library), "--out", str(out)]) == 3
+    assert "it is the --library input" in capsys.readouterr().err
+    assert _sha256(library) == before
+
+
+@pytest.mark.parametrize("alias", ["path", "symlink", "hardlink", "rekordbox"])
+def test_out_refuses_a_live_library(library: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias: str) -> None:
+    """Issue #16868: --out $MDT_DATA_DIR/master.plain.db overwrote the live store."""
+    live = _make_library(tmp_path / "live" / "master.plain.db")
+    out = live
+    if alias == "symlink":
+        out = tmp_path / "live-link.json"
+        out.symlink_to(live)
+    elif alias == "hardlink":
+        out = tmp_path / "live-hard.json"
+        os.link(live, out)
+    elif alias == "rekordbox":
+        rb_dir = tmp_path / "rb"
+        monkeypatch.setattr(mod, "rekordbox_app_dir", lambda: rb_dir)
+        live = _make_library(rb_dir / "master.db")
+        out = rb_dir / "census.json"
+    before = _sha256(live)
+    assert mod.main(["--library", str(library), "--out", str(out)]) == 3
+    assert _sha256(live) == before
+    if alias == "rekordbox":
+        assert not out.exists()
+
+
+def test_out_elsewhere_is_still_written(library: Path, tmp_path: Path) -> None:
+    """Control: a fresh --out beside the copy is written as before."""
+    out = library.parent / "census.json"
+    assert mod.main(["--library", str(library), "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["schema"] == 1

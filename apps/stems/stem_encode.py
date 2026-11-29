@@ -182,7 +182,7 @@ def encode_part(
 
     budget = pol.whole_set_part_budget_bytes(source_bytes)
     rung1_cbr = pol.mp3_cbr_kbps_from_settings(mp3_settings or pol.mp3_lame_settings_for_source_kbps(source_kbps))
-    for cbr in pol.mp3_whole_set_step_down_kbps(rung1_cbr, pol.mp3_part_floor_kbps(part)):
+    for cbr in pol.mp3_whole_set_step_down_kbps(rung1_cbr, pol.mp3_part_floor_kbps(part, source_kbps)):
         encoded = encode_mp3(arr, sample_rate, out_path, cbr_kbps=cbr)
         if len(encoded) <= budget:
             break

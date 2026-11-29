@@ -409,14 +409,31 @@ def mp3_whole_set_cbr_kbps(source_kbps: float) -> int:
         raise ValueError(f"source_kbps must be positive, got {source_kbps}")
     ceiling = math.floor(source_kbps / STEM_PART_COUNT)
     fitting = next((cbr for cbr in MP3_CBR_LADDER if cbr <= ceiling), MP3_WHOLE_SET_MIN_KBPS)
-    return max(fitting, MP3_WHOLE_SET_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS)
+    return min(max(fitting, MP3_WHOLE_SET_MIN_KBPS, MP3_PART_QUALITY_MIN_KBPS), mp3_source_cap_kbps(source_kbps))
 
 
-def mp3_part_floor_kbps(part: str) -> int:
+def mp3_source_cap_kbps(source_kbps: float) -> int:
+    """The highest CBR any part may use for this source: the ladder rate at or
+    under min(source_kbps, STEM_OUTPUT_CEILING_KBPS), the rule the publication
+    gate enforces (STEM-12789, parent #6573: stems never above their source).
+
+    STEM-17122: the STEM-8686 quality floor stops here. A 96 kbps source gets
+    96 kbps parts, not 256 kbps parts the gate refuses; at 256 kbps and above
+    the cap is 256, so the floor is unchanged where it was measured. It never
+    goes under MP3_WHOLE_SET_MIN_KBPS (64): a part under that carries no Info
+    header and plays late, so a source under 64 kbps still gets 64.
+    """
+    return max(mp3_rung2_cbr_kbps(min(source_kbps, float(STEM_OUTPUT_CEILING_KBPS))), MP3_WHOLE_SET_MIN_KBPS)
+
+
+def mp3_part_floor_kbps(part: str, source_kbps: float | None = None) -> int:
     """The lowest CBR one part may use: 96 kbps for bass and drums (the maintainer,
-    Tue 3 Nov 2026, "96k is the one"), 64 kbps for vocals and other."""
+    Tue 3 Nov 2026, "96k is the one"), 64 kbps for vocals and other, both
+    lifted to the 256 kbps quality floor (STEM-8686). Given ``source_kbps``,
+    never above that source's cap (mp3_source_cap_kbps, STEM-17122)."""
     size_floor = MP3_RHYTHM_MIN_KBPS if part in MP3_RHYTHM_PARTS else MP3_WHOLE_SET_MIN_KBPS
-    return max(size_floor, MP3_PART_QUALITY_MIN_KBPS)
+    floor = max(size_floor, MP3_PART_QUALITY_MIN_KBPS)
+    return floor if source_kbps is None else min(floor, mp3_source_cap_kbps(source_kbps))
 
 
 def mp3_whole_set_step_down_kbps(rung1_cbr: int, floor_kbps: int = MP3_WHOLE_SET_MIN_KBPS) -> tuple[int, ...]:
@@ -630,7 +647,7 @@ def stem_set_breaches(
     )
     for part, measured in parts.items():
         rung = nearest_mp3_cbr_kbps(effective_bitrate_kbps(measured.size_bytes, measured.duration_s))
-        floor = mp3_part_floor_kbps(part)
+        floor = mp3_part_floor_kbps(part, effective_bitrate_kbps(source_bytes, measured.duration_s))
         if rung < floor:
             breaches.append(f"{part} measures {rung} kbps, under its {floor} kbps floor")
         elif ratio > 1.0 and measured.size_bytes > budget and rung > floor:
@@ -736,7 +753,7 @@ def classify_stem_set(
             "no recorded source quality (size_policy.source_bytes/source_kbps)",
         )
     rung1 = mp3_whole_set_cbr_kbps(source_kbps)
-    targets = {p.name: max(rung1, mp3_part_floor_kbps(p.name)) for p in parts}
+    targets = {p.name: max(rung1, mp3_part_floor_kbps(p.name, source_kbps)) for p in parts}
     over_bitrate: list[str] = []
     for part in parts:
         target = targets[part.name]

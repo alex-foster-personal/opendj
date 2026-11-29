@@ -475,7 +475,7 @@ scopes:
     # Bundled demo-track licence manifest (issue #12247).
     sources: ["apps/onboarding/"]
     tests: ["tests/onboarding/"]
-    dependents: ["ableton_link", "agentic_testing", "analysis_beatgrid", "analysis_bench", "analysis_key", "analysis_structure", "analysis_waveform", "autodj", "b2b_session", "b2b_transport", "cloud", "cloudsync", "dj_copilot", "engine_core", "entitlements", "feature_flags", "genre_infer", "lyrics", "opendj_cli", "parity", "perf", "quality", "scripts", "sets", "shared", "standalone", "stems", "transition_score", "vocals", "webui"]
+    dependents: ["ableton_link", "adapters", "agentic_testing", "ai_gateway_admin", "analysis", "analysis_beatgrid", "analysis_bench", "analysis_key", "analysis_structure", "analysis_waveform", "autodj", "b2b_session", "b2b_transport", "bench_tryer_calibration", "cloud", "cloudsync", "controllers", "database", "dedup", "desktop_mcp", "dj_copilot", "engine_core", "entitlements", "feature_flags", "fixtures", "genre_infer", "launcher", "lighting", "lyrics", "mik", "now_playing", "open_dj", "opendj_cli", "opendj_pins", "osc", "parity", "perf", "play_analytics", "plugins", "quality", "reconcile", "rekordbox_analyse", "scripts", "sets", "shared", "smartlists", "soundcloud", "spotify", "standalone", "stems", "sync", "sync_hub", "tags", "transition_score", "vocals", "webui"]
   - name: open_dj
     sources: ["apps/open_dj/"]
     tests: ["tests/open_dj/"]

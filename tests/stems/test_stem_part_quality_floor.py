@@ -22,12 +22,15 @@ PASS_HIGH_NULL_DB = 10.0
 
 
 @pytest.mark.requirement("STEM-8686")
-@pytest.mark.parametrize("source_kbps", [64, 128, 197.1, 256, 320, 896])
+@pytest.mark.parametrize("source_kbps", [256, 320, 896, 1411.2])
 @pytest.mark.parametrize("part", PARTS)
 def test_no_part_rung_or_step_down_goes_under_256_kbps(source_kbps: float, part: str) -> None:
-    """[if] any part can encode under 256 kbps [then] tinny null fails, [else stop]."""
+    """[if] a part of a 256 kbps or better source can encode under 256 kbps [then] tinny null fails, [else stop].
+
+    Under 256 kbps the source's own rate caps the part (STEM-17122,
+    tests/stems/test_stem_floor_under_source_gate.py)."""
     rung1 = pol.mp3_cbr_kbps_from_settings(pol.mp3_lame_settings_for_source_kbps(source_kbps))
-    rates = pol.mp3_whole_set_step_down_kbps(rung1, pol.mp3_part_floor_kbps(part))
+    rates = pol.mp3_whole_set_step_down_kbps(rung1, pol.mp3_part_floor_kbps(part, source_kbps))
     assert min(rates) >= pol.MP3_PART_QUALITY_MIN_KBPS == 256
 
 

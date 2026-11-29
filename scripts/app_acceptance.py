@@ -2185,13 +2185,25 @@ def _rekordbox_masters(home: Path) -> list[str]:
 
 
 def _import_job(run: Run) -> dict[str, Any]:
+    """The run's import of the fixture library, else its first job by id, else {}.
+
+    ``our_job_ids`` is a set that also holds the foreign-import control job, so
+    taking whichever id the set yields first judged the control half the time
+    (demon-llama, Sat 28 Nov 2026).
+    """
     engine = run.engine
     assert engine is not None
-    for job_id in run.our_job_ids:
+    library = str(run.home / "fixture-library")
+    jobs: list[dict[str, Any]] = []
+    for job_id in sorted(run.our_job_ids):
         _code, body, _headers = engine.call("GET", f"/api/v1/jobs/{job_id}", timeout=15)
         if isinstance(body, dict) and body.get("id") == job_id:
-            return body
-    return {}
+            jobs.append(body)
+    for job in jobs:
+        payload = _dict_at(job, "payload")
+        if any(str(Path(root)) == library for root in payload.get("roots") or payload.get("folders") or []):
+            return job
+    return jobs[0] if jobs else {}
 
 
 def _dict_at(source: dict[str, Any], key: str) -> dict[str, Any]:

@@ -166,6 +166,42 @@ test('a failed conflict reload stays unloaded and a retry restores recovery safe
 	assert.equal(mod.setNote.recovery, null);
 });
 
+test('discarding a restored conflict draft uses the GET server copy, not the cached one', async () => {
+	installWindow(
+		storageFrom([
+			[
+				'opendj.set-notes.draft',
+				JSON.stringify({
+					version: 2,
+					kind: 'recovery',
+					scope: 'scratch',
+					body: 'my local text',
+					rejectedBody: 'my local text',
+					baseRev: 4,
+					serverBody: 'older cached server copy',
+					savedAtMs: Date.now()
+				})
+			]
+		])
+	);
+	globalThis.fetch = async (input, init) => {
+		const request = input instanceof Request ? input : new Request(input, init);
+		if (request.method === 'GET') return json(200, note('authoritative server body', 5));
+		return json(200, {});
+	};
+	const mod = await loadTypeScriptModule(ENTRY, { viteApiBase: API_BASE });
+	assert.equal(await mod.loadSetNote('scratch'), true);
+	assert.equal(mod.setNote.rev, 5);
+	assert.equal(mod.setNote.body, 'authoritative server body');
+	assert.equal(mod.setNote.recovery.body, 'my local text');
+	assert.equal(mod.setNote.recovery.serverBody, 'authoritative server body');
+	mod.discardSetNoteRecovery();
+	assert.equal(mod.setNote.body, 'authoritative server body');
+	assert.equal(mod.setNote.rev, 5);
+	assert.equal(mod.setNote.dirty, false);
+	assert.equal(mod.setNote.recovery, null);
+});
+
 test('edits made during recovery remain the draft and discard restores the server copy', async () => {
 	installWindow(storageFrom());
 	let puts = 0;

@@ -525,7 +525,7 @@ async function _fetchNote(scope: string, preserveLocalBody: boolean): Promise<bo
 				body: draft.body,
 				rejectedBody: draft.rejectedBody ?? draft.body,
 				baseRev: draft.baseRev ?? data?.rev ?? 0,
-				serverBody: draft.serverBody ?? data?.body_md ?? ''
+				serverBody: data?.body_md ?? ''
 			};
 			setNote.error =
 				'This note has an unsaved conflict draft. Choose whether to use or discard it.';

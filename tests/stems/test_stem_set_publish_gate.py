@@ -107,7 +107,7 @@ def test_a_compliant_mp3_set_still_publishes(publish: Any, tmp_path: Path) -> No
 
 def test_legacy_encoder_floor_cannot_override_source_ceiling(publish: Any, tmp_path: Path) -> None:
     source = mp3_source(tmp_path / "music" / "a.mp3", kbps=128)
-    parts = compliant_mp3_parts(source, seed=1, tmp=tmp_path / "parts")
+    parts = mp3_parts_at(dict.fromkeys(PARTS, 256), seed=1, tmp=tmp_path / "parts")  # the old STEM-8686 floor
     ratio = stem_set_size_ratio(source_bytes=source.stat().st_size, part_sizes={p: len(b) for p, b in parts.items()})
     assert ratio > 1.0, "the set must really be over the source, or this test passes vacuously"
     with pytest.raises(StemQualityError, match=r"bitrate_kbps|size_bytes"):
@@ -156,3 +156,13 @@ def test_parts_whose_bytes_are_not_their_container_are_refused(publish: Any, tmp
     with pytest.raises(StemQualityError):
         publish(SID, source, result, PRESET, tmp_path / "data", requested_codec="by-source")
     assert not _bundle(tmp_path / "data").exists()
+
+
+@pytest.mark.requirement("STEM-17122")
+@pytest.mark.parametrize("kbps", [96, 128])
+def test_a_low_bitrate_source_publishes_its_by_source_parts(publish: Any, tmp_path: Path, kbps: int) -> None:
+    """[if] the by-source encoder's parts for a 96 or 128 kbps source are refused [then] no stems publish, [else stop]."""
+    source = mp3_source(tmp_path / "music" / "a.mp3", kbps=kbps)
+    parts = compliant_mp3_parts(source, seed=1, tmp=tmp_path / "parts")
+    publish(SID, source, publish_result(parts, "mp3"), PRESET, tmp_path / "data", requested_codec="by-source")
+    assert _bundle(tmp_path / "data").exists()

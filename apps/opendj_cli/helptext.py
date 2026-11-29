@@ -91,6 +91,9 @@ desktop window geometry (WINSTATE-01; per monitor, survives updates) and extra w
 feature flags (read at engine start; a set applies at the NEXT start; MCP feature_flag_set):
   opendj flags | opendj flags set <flag-id> true|false|default
 
+free starter pack (ONBOARD-17120; the onboarding button's job; MCP starter_pack_install):
+  opendj starter-pack | opendj starter-pack install [--no-wait]
+
 phone remote LAN listener (REMOTE-CTL; pairing code and paired devices):
   opendj remote start [--port N] | stop | status | rotate | forget <device-id>
   opendj remote qr [--target remote|request|display] [--out FILE]

@@ -12795,6 +12795,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/starter-pack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Starter Pack */
+        get: operations["starter_pack_api_v1_setup_starter_pack_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/starter-pack/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Starter Pack
+         * @description Idempotent: while an install is active, answer that job instead of starting a second.
+         */
+        post: operations["install_starter_pack_api_v1_setup_starter_pack_install_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/status": {
         parameters: {
             query?: never;
@@ -33369,6 +33406,62 @@ export interface components {
              * @enum {string}
              */
             audio_laptop: "this" | "partner";
+        };
+        /** StarterPackInstalledOut */
+        StarterPackInstalledOut: {
+            /** Playlist Id */
+            playlist_id: string;
+            /** Playlist Name */
+            playlist_name: string;
+            /** Tracks */
+            tracks: number;
+        };
+        /** StarterPackOut */
+        StarterPackOut: {
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Tracks */
+            tracks: components["schemas"]["StarterPackTrackOut"][];
+            /** Version */
+            version: string;
+        };
+        /** StarterPackStatusOut */
+        StarterPackStatusOut: {
+            /** Error */
+            error: string | null;
+            installed: components["schemas"]["StarterPackInstalledOut"] | null;
+            /** Manifest Url */
+            manifest_url: string;
+            /** Manifest Url Source */
+            manifest_url_source: string;
+            /** Message */
+            message: string | null;
+            pack: components["schemas"]["StarterPackOut"] | null;
+            /** State */
+            state: string;
+        };
+        /** StarterPackTrackOut */
+        StarterPackTrackOut: {
+            /** Artist */
+            artist: string;
+            /** Attribution */
+            attribution: string;
+            /** Id */
+            id: string;
+            /** Licence */
+            licence: string;
+            /** Licence Url */
+            licence_url: string;
+            /** Source Url */
+            source_url: string;
+            /** Title */
+            title: string;
         };
         /** StatusResponse */
         StatusResponse: {
@@ -62004,6 +62097,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PermissionsOut"];
+                };
+            };
+        };
+    };
+    starter_pack_api_v1_setup_starter_pack_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarterPackStatusOut"];
+                };
+            };
+        };
+    };
+    install_starter_pack_api_v1_setup_starter_pack_install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
                 };
             };
         };

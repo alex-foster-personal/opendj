@@ -44946,6 +44946,182 @@
         "title": "StartIn",
         "type": "object"
       },
+      "StarterPackInstalledOut": {
+        "properties": {
+          "playlist_id": {
+            "title": "Playlist Id",
+            "type": "string"
+          },
+          "playlist_name": {
+            "title": "Playlist Name",
+            "type": "string"
+          },
+          "tracks": {
+            "title": "Tracks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "playlist_id",
+          "playlist_name",
+          "tracks"
+        ],
+        "title": "StarterPackInstalledOut",
+        "type": "object"
+      },
+      "StarterPackOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/StarterPackTrackOut"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "total_bytes",
+          "tracks"
+        ],
+        "title": "StarterPackOut",
+        "type": "object"
+      },
+      "StarterPackStatusOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StarterPackInstalledOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manifest_url": {
+            "title": "Manifest Url",
+            "type": "string"
+          },
+          "manifest_url_source": {
+            "title": "Manifest Url Source",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "pack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StarterPackOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest_url",
+          "manifest_url_source",
+          "state",
+          "error",
+          "message",
+          "pack",
+          "installed"
+        ],
+        "title": "StarterPackStatusOut",
+        "type": "object"
+      },
+      "StarterPackTrackOut": {
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_url": {
+            "title": "Licence Url",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "artist",
+          "licence",
+          "licence_url",
+          "source_url",
+          "attribution"
+        ],
+        "title": "StarterPackTrackOut",
+        "type": "object"
+      },
       "StatusResponse": {
         "properties": {
           "entitlement_provider": {
@@ -92197,6 +92373,49 @@
           }
         },
         "summary": "Permissions",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/starter-pack": {
+      "get": {
+        "operationId": "starter_pack_api_v1_setup_starter_pack_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarterPackStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Starter Pack",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/starter-pack/install": {
+      "post": {
+        "description": "Idempotent: while an install is active, answer that job instead of starting a second.",
+        "operationId": "install_starter_pack_api_v1_setup_starter_pack_install_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Install Starter Pack",
         "tags": [
           "setup"
         ]

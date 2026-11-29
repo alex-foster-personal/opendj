@@ -47,6 +47,9 @@ REQUIREMENTS:
   ✔︎ --dry-run writes no file; otherwise --out gets the JSON summary
     - [if] --dry-run is given [then ⛔️ if any file is written]
     - [if] neither --out nor --dry-run is given [then ⛔️ if exit != 2]
+  ✔︎ --out never names a library (issue #16868)
+    - [if] --out resolves to a live library or into the rekordbox app dir [then ⛔️ if exit != 3 or it was written]
+    - [if] --out is the --library copy, a symlink to it or a hard link of it [then ⛔️ if exit != 3 or it was written]
 """
 
 from __future__ import annotations
@@ -72,7 +75,7 @@ EXIT_LIVE_LIBRARY = 3
 
 
 class LiveLibraryError(RuntimeError):
-    """Raised when --library resolves to the live library."""
+    """Raised when --library resolves to the live library, or --out names a library."""
 
 
 @dataclass
@@ -140,6 +143,34 @@ def refuse_live_library(path: Path) -> None:
             f"refusing to open the live library at {path}; copy it first "
             "(cp master.plain.db /tmp/census-copy.db) and pass the copy"
         )
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    """True when both exist and are one file (a symlink or a hard link of the other)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def refuse_library_output(out: Path, library: Path) -> None:
+    """Refuse an --out that would overwrite a library (issue #16868).
+
+    The read-only connection does not cover the JSON write, so an --out naming
+    the input copy or a live store would truncate it. Checked before anything
+    is read or written: a live-library path (resolved, so symlinks count) or
+    one inside the rekordbox app dir, the --library path itself, and any
+    existing file that is the same file as the input or a live store (a hard
+    link).
+    """
+    resolved = out.resolve()
+    rb_dir = rekordbox_app_dir()
+    inside_rekordbox = rb_dir is not None and rb_dir.resolve() in resolved.parents
+    live = live_library_paths()
+    if resolved in live or inside_rekordbox or any(_same_file(out, path) for path in live):
+        raise LiveLibraryError(f"refusing to write --out {out}: it is the live library")
+    if resolved == library.resolve() or _same_file(out, library):
+        raise LiveLibraryError(f"refusing to write --out {out}: it is the --library input {library}")
 
 
 # ----------------------------------------------------------------------------- census
@@ -250,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
         refuse_live_library(args.library)
+        if args.out is not None and not args.dry_run:
+            refuse_library_output(args.out, args.library)
     except LiveLibraryError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_LIVE_LIBRARY

@@ -1,0 +1,9 @@
+{
+  "bytes": 2048,
+  "measured_main": 766326,
+  "measured_with_pr": 767717,
+  "sha": "48be1db470",
+  "date": "Sat 28 Nov 2026",
+  "reason": "ONBOARD-17120: the onboarding starter pack card (StarterPackCard.svelte plus its state module) lands in the setup overlay chunk; CI measured +1391 B gzip over main; the charge is the KiB ceiling plus room.",
+  "payback": "none planned; the card is the feature"
+}
