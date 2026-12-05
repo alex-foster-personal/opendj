@@ -10,6 +10,7 @@ re-pull hub survivors and re-offer former local survivors.
 
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 
 import pytest
@@ -542,3 +543,67 @@ def test_bundle_chunks_that_disagree_are_a_moved_proof_the_scheduler_retries(
     healed = _sync(spoke_a, hub, "spoke-a")
 
     assert healed.stale_identity_remaps_dropped == count, "the quiet sync did not retire them"
+
+
+def test_hashless_two_spokes_keep_their_actual_local_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] hashless peers converge [then] each keeps usable local bytes on replay, [else stop]."""
+    from apps.sync_hub import client_orchestration
+
+    monkeypatch.setattr(client_orchestration, "PUSH_BATCH_ROWS", 1)
+    # Each sync runs with only that machine's real WAV mounted. Renaming the
+    # other fixture models an unmounted disk without stubbing the resolver.
+    hub_dir = tmp_path / "hashless-hub"
+    paths = [tmp_path / "a.wav", tmp_path / "b.wav"]
+    spokes = [tmp_path / "hashless-a", tmp_path / "hashless-b"]
+    for index, (spoke, path) in enumerate(zip(spokes, paths, strict=True)):
+        with wave.open(str(path), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(8000)
+            audio.writeframes(b"\x00\x00" * 8000)
+        conn = _open(spoke)
+        try:
+            pk = f"hashless-{index}"
+            stamp = _T0 if index == 0 else _T1
+            _insert_identified_track(conn, pk, title="Same song", file_path=str(path), updated_at=stamp, origin=_DEV_A)
+            conn.execute("UPDATE tracks SET artists_json='[\"Artist\"]', duration_ms=1000 WHERE stable_id=?", (pk,))
+            _insert_field(conn, pk, field_name=f"field-{index}", value_json=str(index), updated_at=stamp, origin=_DEV_A)
+            _insert_playlist(conn, f"crate-{index}", name=f"crate {index}", updated_at=stamp, origin=_DEV_A)
+            _set_members(conn, f"crate-{index}", (pk,), updated_at=stamp, origin=_DEV_A)
+            conn.commit()
+        finally:
+            conn.close()
+    state_db.open_rw(client.state_db_path(hub_dir)).close()
+    with TestClient(_hub_app(hub_dir)) as http:
+        transport = _TestClientTransport(http)
+        for index in (0, 1, 0, 1, 0):
+            other = paths[1 - index]
+            offline = other.with_suffix(".offline")
+            other.rename(offline)
+            try:
+                result = client_orchestration.run_sync(
+                    spokes[index], "http://hub.invalid", transport=transport, name=f"spoke-{index}"
+                )
+                assert not result.digest_inconclusive
+                conn = _open(spokes[index])
+                try:
+                    live = conn.execute("SELECT stable_id, file_path FROM tracks WHERE deleted_at IS NULL").fetchall()
+                    assert len(live) == 1
+                    assert live[0][1] == str(paths[index])
+                    assert Path(live[0][1]).is_file()
+                    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+                    assert (
+                        conn.execute(
+                            "SELECT COUNT(*) FROM local_changelog c LEFT JOIN track_locations l "
+                            "ON l.location_id=json_extract(c.row_pk, '$[0]') "
+                            "WHERE c.table_name='track_locations' AND l.location_id IS NULL"
+                        ).fetchone()[0]
+                        == 0
+                    )
+                    if index == 1 or live[0][0] == "hashless-1":
+                        assert conn.execute("SELECT COUNT(*) FROM track_fields").fetchone()[0] == 2
+                        assert conn.execute("SELECT COUNT(*) FROM playlist_memberships").fetchone()[0] == 2
+                finally:
+                    conn.close()
+            finally:
+                offline.rename(other)

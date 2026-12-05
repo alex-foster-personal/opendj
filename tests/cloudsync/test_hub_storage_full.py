@@ -270,6 +270,10 @@ def test_failed_full_hub_push_leaves_fence_and_changelog_unchanged_then_converge
     assert _track_title_on_hub(enroll_hub_dir, _TRACK_TWO) == "held back track"
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root ignores the chmod write block this test relies on",
+)
 def test_generation_anchor_failure_after_commit_is_documented(
     enroll_hub: TestClientTransport,
     enroll_hub_dir: Path,

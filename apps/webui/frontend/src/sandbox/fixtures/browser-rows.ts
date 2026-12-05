@@ -59,3 +59,23 @@ function browserRow(n: number, over: Partial<BrowserRow> = {}): BrowserRow {
 export function browserRows(count: number): BrowserRow[] {
 	return Array.from({ length: count }, (_, i) => browserRow(i + 1));
 }
+
+/** Issue #15394: a row with a pending title-fix proposal (orange title and artist). */
+export const proposedEnrichmentRow: BrowserRow = browserRow(1, {
+	enrichment: {
+		state: 'proposed',
+		proposed_title: 'Track 1 (Original Mix)',
+		proposed_artist: 'Artist 1',
+		tags: ['original-mix']
+	}
+});
+
+/** Issue #15394: a row whose proposal was applied (primary text and a green tick). */
+export const approvedEnrichmentRow: BrowserRow = browserRow(2, {
+	enrichment: {
+		state: 'approved',
+		proposed_title: 'Track 2 (Original Mix)',
+		proposed_artist: 'Artist 2',
+		tags: ['original-mix']
+	}
+});

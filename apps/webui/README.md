@@ -26,7 +26,7 @@ reserves the pair in Git's shared metadata. Manual split is still
 `just webui-backend` and `just webui-frontend` in two terminals; endpoints
 are printed by `just webui-ports`.
 
-Logs append per local day. On agentbox that is
+Logs append per local day. On the hub host that is
 `~/.local/share/music-dj-tools/webui/webui-{backend,frontend}-YYYY-MM-DD.log`.
 Elsewhere it is the OS temp dir. `.tmp/webui-*.log` is a Cursor symlink
 to today's file.
@@ -49,25 +49,25 @@ the separate `agentbox-http-redirect-YYYY-MM-DD.log`, also without query text.
 This is operational visitor logging, not a product analytics system: Sentry is
 errors-only, and no PostHog/session-replay/tracing pipeline is installed.
 
-## Agentbox (tailnet)
+## Remote hub (tailnet)
 
 ```bash
 just run-agentbox
 just agentbox-check
 ```
 
-Works from agentbox or either Mac. On the box it restarts this worktree's
+Works from the hub host or a Mac. On the box it restarts this worktree's
 servers, points tailnet-only Tailscale HTTPS Serve `:443` at Vite on loopback,
 points tailnet-only HTTP `:80` at a fixed-host redirector, and probes the
-MagicDNS `Host`. This makes `http://agentbox/<path>` redirect to the secure
-MagicDNS origin (`agentbox.<tailnet>.ts.net`); port 80 never proxies Vite
+MagicDNS `Host`. This makes `http://<host>/<path>` redirect to the secure
+MagicDNS origin (`<host>.<tailnet>.ts.net`); port 80 never proxies Vite
 directly because that would disable AudioWorklet. On a Mac it BatchMode-SSHs
 to the tailnet alias `agentbox` and runs `--local` there (no Mac bind or Mac
 `tailscale serve`).
 macOS then `open`s the origin the launcher reported it served; on the box
 the URL is printed. Claude Code's hosted browser is outside the tailnet and
 cannot load this private URL. The launcher instead runs its own real Chromium
-check on agentbox and fails unless both HTTP aliases redirect and the secure
+check on the hub host and fails unless both HTTP aliases redirect and the secure
 page initializes JavaScript, AudioWorklet, performance IPC, API health, and
 visitor logging.
 
@@ -78,13 +78,13 @@ writes the placeholder `agentbox.<tailnet>.ts.net` and never the real one.
 Servers still bind `127.0.0.1`; ufw is unchanged. SSH destinations are the alias
 `agentbox` plus whatever `MDT_AGENTBOX_SSH_HOSTS` names -- no public IP.
 
-Agentbox-only deployment code belongs in `apps/agentbox`; see its README for
+Hub-only deployment code belongs in `apps/agentbox`; see its README for
 the current ownership map and the two older web UI modules still awaiting a
 mechanical move.
 
-### Agentbox library crate
+### Hub library crate
 
-Agentbox uses an explicit local replica rather than falling through to a
+The hub host uses an explicit local replica rather than falling through to a
 stale `/Users/...` tree. Its root `.env` sets:
 
 ```text
@@ -92,21 +92,21 @@ MDT_LIBRARY_MODE=remote
 MDT_CRATE_ROOT=/data/mdt-crate
 ```
 
-The Air remains the owner, but either side may initiate the same
+The owner's Mac remains the owner, but either side may initiate the same
 reconciliation. `--local` means the command runs beside the owner and pushes;
 `--remote` means it runs beside the replica and pulls over SSH. With neither
 flag, explicit `MDT_LIBRARY_MODE` selects the side. Therefore the same command
 works from both machines:
 
 ```bash
-# Air: push
+# owner's Mac: push
 just crate-sync --local --playlist Base
 
-# agentbox: pull
+# hub host: pull
 just crate-sync --remote --playlist Base
 ```
 
-`just crate-push` and `just crate-pull` are explicit aliases. From the Air,
+`just crate-push` and `just crate-pull` are explicit aliases. From the owner's Mac,
 spike the four preload tracks first:
 
 ```bash
@@ -115,7 +115,7 @@ just crate-du --preload1
 just crate-push --preload1
 ```
 
-Then on agentbox:
+Then on the hub host:
 
 ```bash
 just run-agentbox
@@ -147,12 +147,12 @@ directly with `just crate-audit`.
 
 The stable-ID index closes the gap between Rekordbox's current `FolderPath`
 and an older `tracks.file_path`. The structured library ledger also closes the
-case where a playlist on agentbox still names a superseded path-derived stable
-ID: its membership is reconciled to the Air's current ID rather than guessed
+case where a playlist on the hub host still names a superseded path-derived stable
+ID: its membership is reconciled to the Mac's current ID rather than guessed
 from a title or filename. Local mode never applies replica state. The sync
 writes the box's `data/path-map.json` and manifest only after the media transfer
 and proves the resulting state digest.
-Streaming and absent tracks remain unavailable. The Air-to-agentbox audio sync
+Streaming and absent tracks remain unavailable. The Mac-to-hub audio sync
 does not copy stems; remote stems are a separate derived cache at:
 
 ```text
@@ -323,7 +323,7 @@ Signing in identifies a person; it does not authorise them, and there is no
 per-user permission model. Everything below is the actual access control.
 
 For one or a few private testers, share
-only the agentbox machine with Tailscale node sharing and restrict
+only the hub machine with Tailscale node sharing and restrict
 `autogroup:shared` to ports 80 and 443. This does not add them as members of
 your tailnet or expose other machines. See `apps/agentbox/README.md`.
 
@@ -350,7 +350,7 @@ the app then requires both forwarded identity headers and defaults the share
 host to read-only. The old token session remains available only with explicit
 `MUSIC_DJ_SHARE_AUTH=token` plus `MUSIC_DJ_SHARE_TOKEN`.
 
-This is an opt-in proposal, not a live endpoint. The agentbox setup and review
+This is an opt-in proposal, not a live endpoint. The hub setup and review
 checklist are in `apps/agentbox/CLOUDFLARE_ACCESS.md`. Tailscale Serve remains
 configured independently and is not replaced by the tunnel.
 

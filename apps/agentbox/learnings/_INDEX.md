@@ -1,8 +1,8 @@
-# Agentbox application learnings
+# Remote hub application learnings
 
-Product-specific, append-only findings for serving music-dj-tools from
-agentbox. Machine provisioning and security learnings remain in the canonical
-`af-hetzner-agent-box` skill.
+Product-specific, append-only findings for serving music-dj-tools from the
+remote hub host. Machine provisioning and security learnings are kept in the
+owner's private machine notes.
 
 ## Mon 17 Aug 2026
 
@@ -13,8 +13,8 @@ agentbox. Machine provisioning and security learnings remain in the canonical
   FQDN; never derive that destination from the request `Host` header.
 
 - **Claude Code's hosted browser is not a tailnet client.** A failure there
-  says nothing about a private Serve route, while Chrome on the Air can load
-  it. `run-agentbox` must run a real Chromium acceptance check on agentbox
+  says nothing about a private Serve route, while Chrome on the owner's Mac can load
+  it. `run-agentbox` must run a real Chromium acceptance check on the hub host
   against the exact HTTPS origin, including AudioWorklet, IPC, API health, and
   telemetry, rather than treating an external hosted browser as the client.
 
@@ -32,23 +32,23 @@ agentbox. Machine provisioning and security learnings remain in the canonical
 ## Tue 18 Aug 2026
 
 - **A path-prefix map is not a track ledger.** The first full crate transfer
-  could copy Rekordbox's playable `FolderPath` while agentbox later resolved an
+  could copy Rekordbox's playable `FolderPath` while the hub later resolved an
   older `tracks.file_path` for the same stable ID. File transfer succeeded but
   the join was lost. The owner manifest must record `stable_id -> destination`,
   and the replica must independently reproduce its count, bytes, mtimes, and
   digest from disk. Do not copy `state.db` to conceal disagreement.
 
-- **Bidirectional invocation is not bidirectional ownership.** The Air remains
+- **Bidirectional invocation is not bidirectional ownership.** The owner's Mac remains
   authoritative. `--local` pushes and `--remote` pulls the same owner-produced
-  ledger; neither direction permits agentbox metadata or files to overwrite the
-  Air. Rsync remains incremental, and the second unchanged run must report zero
+  ledger; neither direction permits hub metadata or files to overwrite the
+  Mac. Rsync remains incremental, and the second unchanged run must report zero
   transferred files.
 
 ## Wed 19 Aug 2026
 
 - **A matching file ledger can still hide a stale playlist identity.** Base's
-  Tina bytes were present and both file digests matched, but the Air playlist
-  named stable ID `01d471...` while the older agentbox membership named
+  Tina bytes were present and both file digests matched, but the Mac playlist
+  named stable ID `01d471...` while the older hub membership named
   `570726...`. Both were path-derived IDs, so title or basename matching would
   be an unsafe guess. The owner manifest now carries canonical track and
   ordered playlist records. Explicit remote mode reconciles those records
@@ -64,12 +64,12 @@ agentbox. Machine provisioning and security learnings remain in the canonical
 
 ## Sat 22 Aug 2026
 
-- **Never give a user or tester an agentbox URL from memory, documentation,
+- **Never give a user or tester a hub URL from memory, documentation,
   Serve configuration, a loopback probe, or an earlier acceptance run.** In
   the same turn, the exact scheme, hostname, and route must return the expected
   application response from a client with the intended Tailscale access. A
   successful proxy health check is not proof that `/performance` is routed for
-  that audience. When the mandatory agentbox preflight blocks verification,
+  that audience. When the mandatory hub preflight blocks verification,
   report the route as unverified and do not present it as a working link.
 
 - **Tailscale Funnel and Serve share the same 443 route configuration.** A

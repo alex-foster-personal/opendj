@@ -3,12 +3,57 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from apps.shared import program_path
 from scripts.ci_path_resolve import require_on_path, resolve_on_path
+
+
+def test_require_on_path_delegates_to_the_shared_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] the script helper is called [then] it forwards to the shared helper unchanged, [else stop]."""
+    seen: list[tuple[str, type[BaseException], str]] = []
+
+    def fake(name: str, exc_type: type[BaseException], message: str) -> str:
+        seen.append((name, exc_type, message))
+        return "sentinel"
+
+    monkeypatch.setattr(program_path, "require_on_path", fake)
+    assert require_on_path("x", RuntimeError, "m") == "sentinel"
+    assert seen == [("x", RuntimeError, "m")]
+
+
+def _run_in_scripts_only_tree(tmp_path: Path, code: str) -> subprocess.CompletedProcess[str]:
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(exist_ok=True)
+    (scripts_dir / "__init__.py").write_text("")
+    source = Path(__file__).resolve().parents[1] / "scripts" / "ci_path_resolve.py"
+    (scripts_dir / "ci_path_resolve.py").write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.'); " + code],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_module_imports_without_apps_package(tmp_path: Path) -> None:
+    """[if] only scripts/ exists [then] the module imports, and calling it needs apps, [else stop]."""
+    imported = _run_in_scripts_only_tree(tmp_path, "import scripts.ci_path_resolve")
+    assert imported.returncode == 0, imported.stderr
+    control = _run_in_scripts_only_tree(
+        tmp_path,
+        # The venv may carry an editable install of the repo, so block ``apps`` explicitly.
+        "sys.modules['apps'] = None; import scripts.ci_path_resolve as m; m.require_on_path('python3', RuntimeError, 'm')",
+    )
+    assert control.returncode != 0
+    assert "ModuleNotFoundError" in control.stderr
+    assert "apps" in control.stderr
 
 
 def test_resolve_on_path_pick_race_purpose_phrase(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

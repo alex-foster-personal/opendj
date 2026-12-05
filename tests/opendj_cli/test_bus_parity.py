@@ -642,22 +642,18 @@ def test_the_mirror_publishes_every_deck_key_a_verb_observes() -> None:
     )
 
 
-@pytest.mark.skipif(
-    "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
-)
 def test_a_deck_field_the_mirror_withholds_is_reported_absent() -> None:
     """The negative control for the check above.
 
     A reader that returned everything, or that silently returned an empty set
     on a parse failure, would pass the containment test no matter what. So
     name a field the deck state really has and the mirror really withholds -
-    `is_master` is in `_deckSnapshot` and deliberately not in `buildUiMirror` -
+    `last_load_latency_ms` is in `_deckSnapshot` and not in `buildUiMirror` -
     and require the reader to say it is absent.
     """
     published = ts_contract.mirror_deck_keys()
     assert "stable_id" in published, "the reader cannot see a key that is there"
-    assert "is_master" not in published, "the reader cannot say a key is absent"
+    assert "last_load_latency_ms" not in published, "the reader cannot say a key is absent"
 
 
 def test_the_mirror_publishes_every_browser_key_a_verb_observes() -> None:

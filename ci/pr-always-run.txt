@@ -5,8 +5,8 @@
 # coupling link from a change reaches it, and any PR can break it.
 #
 # Every entry must be a test module the shard lane collects, or selection falls back to the
-# FULL suite ((private path) pins both). Decision record:
-# (private path). This is NOT
+# FULL suite (the always-run selection test pins both). Decision record: the ADR
+# "pr-heads-always-run-whole-tree-guards". This is NOT
 # ci/fast-tier-always.txt: that file forces node ids into the fast tier by speed; this one
 # forces modules into a PR head's selection by reach. The ADR says why they stay separate.
 
@@ -23,7 +23,7 @@ tests/scripts/test_doc_path_leak.py
 tests/scripts/test_oss_private_refs_kept_markdown.py
 
 # Every marked test in tests/ carries an [if]/[then] intent line (REQHYG).
-# This entry, the ratchet below and (private path) are also pinned at distance 0 on
+# This entry, the ratchet below and the gate-scope test are also pinned at distance 0 on
 # a Python change (TREE_BOOKKEEPING_GUARDS in scripts/ci_test_selection_rules.py, main run 9a7f78f300).
 
 # The requirement-marker ratchet re-runs the marker scan over the whole tree.
@@ -84,7 +84,7 @@ tests/b2b_transport/test_b2b_transport_contract.py
 tests/stems/test_stems_single_writer.py
 # TEST-BUDGET round 4: sweeps every frontend unit-test source under apps/webui/frontend/tests/unit
 # and the repository root for the files those tests read outside their tree, so no import or
-# coupling link from a change reaches it ((private path)).
+# coupling link from a change reaches it (ADR "ci-fixed-jobs-by-footprint").
 
 # Subtree scans of every `apps/**/*.py`: vendored licenses, native tool paths, GPL tag
 # libraries, rekordbox writeback surfaces, function-body `scripts` imports. Of 12 sampled
@@ -102,7 +102,7 @@ tests/scripts/test_shell_construct_lint.py
 # duplicates under apps/,
 # CI lock use in every workflow and `scripts/*.sh`, adapter docs against shipped adapters,
 # agentic-testing driver verdicts, the security status table against the repository, and an
-# ADR-check replay over the real `(private path)`.
+# ADR-check replay over the real decision records.
 tests/quality/test_importlinter_contracts.py
 tests/quality/test_importlinter_layers_exhaustive.py
 tests/quality/test_module_surface_contract_enforcement.py
@@ -123,7 +123,7 @@ tests/quality/test_workspace_ownership_hygiene.py
 tests/quality/test_gate_generated_dup.py
 tests/scripts/test_ci_lock.py
 tests/open_dj/test_glossary.py
-# Committed (private path) must match scripts.adr_allocate.build_adr_index (#7922).
+# The committed ADR index must match scripts.adr_allocate.build_adr_index (#7922).
 
 # Read the real tree and assert over every entry, each under 8 s (Tue 13 Oct 2026): frontend
 # sources the agentic primer names, plan-name branching, the test suites gate scope covers, test
@@ -252,7 +252,7 @@ tests/test_no_unguarded_posix_imports.py
 # fixed paths under the checkout. An apps/webui frontend edit can miss it through import links alone.
 tests/scripts/test_quality_latency.py
 
-# Whole-tree index readers found by (private path) (Tue 10 Nov 2026).
+# Whole-tree index readers found by the derived always-run selection test (Tue 10 Nov 2026).
 # DOCS-12047: calls terminology_scan.build_records / --check (whole-repo harvest), not import-linked.
 
 # Every tracked path against .gitignore (git ls-files -ci): a tracked generated file broke main twice (reqs.json #12116, coverage-matrix.md #12162).

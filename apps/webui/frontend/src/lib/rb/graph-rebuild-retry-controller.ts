@@ -4,6 +4,7 @@
  */
 
 import type { DeckId } from '$lib/rb/deck-slots';
+import { SCHEDULER_IDLE, type SchedulerState } from '$lib/player/transport/scheduler-machine';
 import type { PauseOrigin } from '$lib/rb/unexpected-pause';
 import {
 	ENGINE_RECOVERED_PRESS_PLAY,
@@ -22,7 +23,7 @@ export interface GraphRebuildRetryDeckRuntime {
 	controlActive: boolean;
 	pending: unknown[];
 	presentation: unknown;
-	nextScheduleRevision: number;
+	scheduler: SchedulerState;
 	metadataDurationMs: number | null;
 }
 
@@ -150,7 +151,7 @@ export function createGraphRebuildRetryController(
 			rt.desiredActive = false;
 			rt.controlActive = false;
 			rt.presentation = ports.createPresentedTransportTimeline(st.position_ms / 1000);
-			rt.nextScheduleRevision = 0;
+			rt.scheduler = SCHEDULER_IDLE;
 			ports.withPauseOrigin('worklet', () => {
 				st.playing = false;
 				st.audible = false;

@@ -1,9 +1,9 @@
 # Cloudflare Access option (review proposal; inactive)
 
 Status: **configuration only**. Nothing in this document has created a tunnel,
-changed DNS, installed `cloudflared`, or exposed agentbox. The live service
+changed DNS, installed `cloudflared`, or exposed the hub host. The live service
 remains tailnet-only at the deployment's MagicDNS name,
-`https://agentbox.<tailnet>.ts.net` (the tailnet label is config and is never
+`https://<host>.<tailnet>.ts.net` (the tailnet label is config and is never
 spelled in this repository).
 
 ## Intended tester experience
@@ -70,7 +70,7 @@ MUSIC_DJ_SHARE_HOST=odj.example.com
 MUSIC_DJ_SHARE_AUTH=cloudflare-access
 MUSIC_DJ_SHARE_READ_ONLY=1
 MUSIC_DJ_SHARE_ORIGIN=https://odj.example.com
-MUSIC_DJ_ALLOWED_HOSTS=agentbox,<the deployment's MagicDNS name>,odj.example.com
+MUSIC_DJ_ALLOWED_HOSTS=hub,<the deployment's MagicDNS name>,odj.example.com
 ```
 
 Then, only after placeholders are replaced in an out-of-repo copy of the YAML:

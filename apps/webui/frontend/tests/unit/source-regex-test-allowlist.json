@@ -2,6 +2,10 @@
 	"_comment": "Unit tests allowed to read a .svelte component as text without rendering one. Checked by tests/unit/source-regex-test-ratchet.test.mjs (GUARD-15). This list may only shrink: convert a test to a rendered one (see setup-overlay-render.test.mjs) and delete its entry. A new entry needs a specific reason.",
 	"entries": [
 		{
+			"file": "performance-karaoke-stage.test.mjs",
+			"reason": "#15345: the focus lifecycle (initial focus on the close button, restore to the Stage button, fallback to the LYR trigger once the LYR menu has gone) is exercised on the real focusTrap module; the text reads pin that StageOverlay.svelte mounts use:focusTrap on its dialog, that its window keydown closes on Escape, and that TopBar.svelte's Stage control is a native button wired to openStage. Those are action and event-handler wiring checks, which an SSR render cannot observe because it runs no actions and emits no handlers."
+		},
+		{
 			"file": "mixer-mode.test.mjs",
 			"reason": "#16021: the Mixer Mode view, pair spec, topology precedence and djio redirect are exercised as real modules; the one text read pins that ExternalMixerSection.svelte's mode and pair handlers dispatch { type: 'mixer_mode' } through runPerformanceCommandFromUi (the lifecycle-lock gate) and never call setMixerMode or setExternalOutputs. That is event-handler wiring, which an SSR render cannot observe because it emits no handlers."
 		},
@@ -728,6 +732,10 @@
 		{
 			"file": "leader-only-writers.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
+		},
+		{
+			"file": "less-title-and-stem-row-fit.test.mjs",
+			"reason": "#17204: the three fixes are CSS sizing rules (max-width on the deck title, contain: inline-size on the LESS stem slot, the Light-skin lyric colour); SSR render has no layout or computed style, so it cannot show an overlap or a colour. Checked visually in a real browser on the PR; the test pins the rules so they are not dropped."
 		},
 		{
 			"file": "less-view-tidy.test.mjs",
@@ -1504,6 +1512,10 @@
 		{
 			"file": "track-playlists-menu.test.mjs",
 			"reason": "pre-existing (ratchet seed 2026-10-07)"
+		},
+		{
+			"file": "browser-row-enrichment.test.mjs",
+			"reason": "Issue #15394: the enrichment decode, pending-proposal lookup and row transitions are exercised as real modules; the text reads pin TrackTable's title and artist cell class bindings, the approve and reject onclick wiring and the enrichment CSS colours (same instrument as track-table-artwork.test.mjs and track-table-cell-clip.test.mjs). TrackTable has no mount infra, an SSR render emits no handlers and computes no CSS, and the rendered states are covered by the EnrichmentProposedAndApproved story."
 		},
 		{
 			"file": "track-table-artwork.test.mjs",

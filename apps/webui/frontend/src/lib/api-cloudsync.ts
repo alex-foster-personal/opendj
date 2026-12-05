@@ -136,6 +136,28 @@ export interface SyncRun {
 	quarantined_incoming: number;
 }
 
+export interface IncomingForecast {
+	created_at: string;
+	peer: string;
+	generation: string | null;
+	reason: 'first_sync' | 'stale_sync' | 'generation_reset' | 'unknown_age';
+	previous_sync_at: string | null;
+	source_pull_seq: number;
+	observed_hub_seq: number;
+	observed_end_seq: number;
+	local_seq: number;
+	status: 'complete' | 'moving' | 'incomplete';
+	scope: 'incoming_pull_only';
+	age_status: 'known' | 'unknown';
+	adds: number;
+	collapses: number;
+	held: number;
+	samples: Record<
+		'adds' | 'collapses' | 'held',
+		Array<{ stable_id: string; title: string; artists: string[] }>
+	>;
+}
+
 export interface SyncHealth {
 	verdict: SyncVerdict;
 	local_seq: number;
@@ -147,6 +169,7 @@ export interface SyncHealth {
 	quarantined_rows: number;
 	peers: SyncPeer[];
 	last_run: SyncRun | null;
+	incoming_forecast?: IncomingForecast | null;
 }
 
 export interface CloudSyncOverview {
@@ -211,6 +234,7 @@ export interface CloudSyncStatus {
 	excluded_total: number | null;
 	endpoint: string | null;
 	recent_results: CloudSyncRecentResult[];
+	incoming_forecast?: IncomingForecast | null;
 	update_required: CloudSyncUpdateRequired | null;
 	digest_diff?: Array<{
 		table: string;

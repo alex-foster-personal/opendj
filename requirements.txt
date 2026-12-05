@@ -40,8 +40,8 @@ psutil>=5.9
 # All three are declared in pyproject.toml's [project].dependencies because
 # apps/* imports them DIRECTLY, but they were missing here. CI installs this
 # file and nothing else, so "declared in pyproject" bought CI nothing. Specs
-# match pyproject exactly; the two manifests are now checked against each other
-# by (private path).
+# match pyproject exactly; a dependency contract test checks the two manifests
+# against each other.
 #
 # pydantic and sqlalchemy did resolve, transitively: fastapi requires
 # pydantic>=2.9.0 and pyrekordbox requires sqlalchemy>=2.0.0. That is the
@@ -107,8 +107,8 @@ madmom @ git+https://github.com/CPJKU/madmom@27f032e8947204902c675e5e341a3faf5dc
 # This used to be a `setuptools<81` cap on the belief that madmom imports
 # pkg_resources; madmom replaced that import with importlib.metadata in
 # upstream #540 (Sun 25 Aug 2024), and the SHA above builds and tracks beats
-# under setuptools 84 with pkg_resources absent. Do not re-add the cap. See
-# (private path)::test_setuptools_floor_includes_the_cve_2026_59890_fix.
+# under setuptools 84 with pkg_resources absent. Do not re-add the cap; the
+# dependency contract test pins the floor that includes the CVE-2026-59890 fix.
 setuptools>=84.1.0
 PyYAML>=6.0
 
@@ -143,8 +143,7 @@ spotipy>=2.23.0
 # --- dev / test ---
 # CI installs ONLY this file (.github/workflows/ci.yml, release-check.yml), so
 # anything in pyproject.toml's `dev` extra that is missing here reaches no CI
-# run at all. (private path) holds that line in both
-# directions.
+# run at all. The dependency contract test holds that line in both directions.
 pytest>=9.0.3
 # Nothing in tests/ uses this TODAY: the suite has zero `async def test_` and
 # zero @pytest.mark.asyncio, and every coroutine is driven through
@@ -159,8 +158,8 @@ pytest-cov>=5.0
 # Parallel test execution (`pytest -n`). Declared here as well as in the
 # pyproject ``dev`` extra because release-check.yml builds its venv from this
 # file and then runs `make test`, which passes `-n`. ci.yml's own pytest step
-# runs serial on purpose (`-n` measured slower on a 4-vCPU runner; see
-# (private path)) but still needs the plugin resolvable.
+# runs serial on purpose (`-n` measured slower on a 4-vCPU runner) but still
+# needs the plugin resolvable.
 pytest-xdist>=3.6
 # CI shards the fast pytest lane across runners (`--splits N --group i` in
 # .github/workflows/ci.yml). Balanced by the committed `.test_durations`;
@@ -212,7 +211,7 @@ coverage[toml]>=7.4
 soundfile>=0.13  # test fixtures generate click/WAV files for analysis tests
 # Profiling the Python the perf harness LAUNCHES (never a running task; macOS
 # forbids attaching an allocator tracer to one). Mirrors the pyproject ``dev``
-# extra, which (private path) requires this file to cover.
+# extra, which the dependency contract test requires this file to cover.
 memray>=1.14; sys_platform != "win32"
 pyinstrument>=5
 # tools/controller-probe/capture.py imports rtmidi at module scope and

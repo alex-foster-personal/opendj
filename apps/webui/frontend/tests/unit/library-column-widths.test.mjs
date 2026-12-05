@@ -8,9 +8,11 @@ test('compact utility columns fit real analysis grids and keep room for row numb
 	const { compactUtilityWidths } = await loadTypeScriptModule(
 		'src/lib/rb/library-column-widths.ts'
 	);
-	assert.deepEqual(compactUtilityWidths(19), { funnel: 18, err: 20, cloud: 28, order: 24 });
-	assert.equal(compactUtilityWidths(8558).order, 32);
-	assert.equal(compactUtilityWidths(100000).order, 42);
+	assert.deepEqual(compactUtilityWidths(9), { funnel: 18, err: 20, cloud: 28, order: 24 });
+	assert.equal(compactUtilityWidths(8558).order, 36);
+	// LIBUX-17204: two-digit row numbers get room for the grip (was 24, cut to an ellipsis).
+	assert.equal(compactUtilityWidths(18).order, 26);
+	assert.equal(compactUtilityWidths(100000).order, 46);
 	assert.equal(compactUtilityWidths(0).order, 24);
 	for (const invalid of [-1, 1.5, NaN, Infinity]) {
 		assert.throws(() => compactUtilityWidths(invalid), /non-negative safe integer/);

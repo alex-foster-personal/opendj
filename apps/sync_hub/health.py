@@ -5,7 +5,7 @@ a rich :class:`apps.sync_hub.client.SyncResult` to whichever pytest called
 it, and nothing kept it. A DJ with two laptops could not answer "do my
 machines agree?" without reading a log, and neither could an agent.
 
-Three sources, all machine-local, none of them new schema:
+Four sources, all machine-local, none of them new schema:
 
 * ``sync_state`` -- the watermark per peer (ADR 08 point 3). Says where this
   machine's fence sits, not whether the last attempt worked.
@@ -22,6 +22,9 @@ Three sources, all machine-local, none of them new schema:
   move. So it is a file, beside ``machine-id`` and ``hub-generation.json``,
   for the same reason those are files (ADR 05 section 1): it describes THIS
   machine, and a DB restored from another machine must not inherit it.
+* ``sync-incoming-forecast.json`` -- the timestamped incoming-pull forecast
+  published before a first, stale or generation-reset sync changes the library.
+  It survives completed and failed attempts independently of their run record.
 
 **Honest denominator** (project house rule) on ``pending_push_rows``: it
 counts distinct ``(table_name, row_pk)`` entries in ``local_changelog``
@@ -50,6 +53,7 @@ from typing import Any
 
 from apps.shared.state.sync_stamp import LOCAL_CHANGELOG_TABLE, canonical_now
 from apps.sync_hub import sync_set
+from apps.sync_hub.sync_forecast import IncomingForecast, SyncForecastError, read_forecast
 
 #: Beside ``machine-id`` and ``hub-generation.json`` in the data dir, NOT in
 #: ``state/``: Litestream replicates the DB directory, and a record of "this
@@ -110,9 +114,9 @@ class SyncHealthError(RuntimeError):
 class SyncRun:
     """One completed attempt at :func:`apps.sync_hub.client.run_sync`.
 
-    Every count is copied off the ``SyncResult`` the run returned, so a
-    failed run carries zeros AND an ``error_kind``; the two are never
-    confused. ``consecutive_failures`` counts attempts since the last
+    Counts come from the result or measured exception progress. Failures
+    without progress retain zero defaults and always carry an ``error_kind``.
+    ``consecutive_failures`` counts attempts since the last
     ``ok``, so a readout can distinguish "one blip" from "offline all week"
     without keeping a history.
     """
@@ -300,6 +304,7 @@ class FleetHealth:
     #: rendering it per peer would print one measurement N times as though it
     #: were N.
     quarantined_rows: int = 0
+    incoming_forecast: IncomingForecast | None = None
 
     @property
     def pending_push_rows(self) -> int | None:
@@ -392,6 +397,7 @@ class FleetHealth:
             "quarantined_rows": self.quarantined_rows,
             "peers": [peer.to_wire() for peer in self.peers],
             "last_run": None if self.last_run is None else self.last_run.to_wire(),
+            "incoming_forecast": None if self.incoming_forecast is None else self.incoming_forecast.to_wire(),
         }
 
 
@@ -480,11 +486,16 @@ def fleet_health(conn: sqlite3.Connection, data_dir: Path) -> FleetHealth:
         )
         for row in rows
     )
+    try:
+        forecast = read_forecast(Path(data_dir))
+    except SyncForecastError as exc:
+        raise SyncHealthError(str(exc)) from exc
     return FleetHealth(
         local_seq=local_seq(conn),
         peers=peers,
         last_run=read_run(Path(data_dir)),
         quarantined_rows=quarantined_rows(conn),
+        incoming_forecast=forecast,
     )
 
 
@@ -524,6 +535,7 @@ def record_from_result(
     """
     finished_at = canonical_now()
     if exc is not None:
+        progress = getattr(exc, "progress", None)
         return record_outcome(
             data_dir,
             SyncRun(
@@ -532,6 +544,13 @@ def record_from_result(
                 outcome=outcome_for(exc),
                 hub_url=hub_url,
                 consecutive_failures=0,
+                hub_machine_id=progress.hub_machine_id if progress else None,
+                pushed=progress.pushed if progress else 0,
+                accepted=progress.accepted if progress else 0,
+                rejected=progress.rejected if progress else 0,
+                pulled=progress.pulled if progress else 0,
+                applied=progress.applied if progress else 0,
+                rounds=progress.rounds if progress else 0,
                 error_kind=type(exc).__name__,
                 error_message=str(exc) or None,
             ),

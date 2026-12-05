@@ -12,6 +12,7 @@ import logging
 import sqlite3
 
 from apps.sync_hub import engine, protocol
+from apps.sync_hub.digest_projection import agreement_values
 from apps.sync_hub.engine_common import _pk_predicate
 from apps.sync_hub.protocol import SPEC_BY_TABLE, RowChange, encode_row_pk
 from apps.sync_hub.protocol_common import canonical_bytes, canonical_row
@@ -46,7 +47,9 @@ def _table_exists(conn: sqlite3.Connection) -> bool:
 
 def _row_digest(change: RowChange) -> str:
     digest = hashlib.sha256()
-    digest.update(canonical_bytes(change.to_wire()))
+    payload = change.to_wire()
+    payload["values"] = agreement_values(change.table, change.values)
+    digest.update(canonical_bytes(payload))
     return digest.hexdigest()
 
 
@@ -62,7 +65,7 @@ def _row_digest_from_db(conn: sqlite3.Connection, table: str, pk: tuple[str, ...
     if row is None:
         return None
     digest = hashlib.sha256()
-    digest.update(canonical_bytes(canonical_row(table, columns, row)))
+    digest.update(canonical_bytes(agreement_values(table, canonical_row(table, columns, row))))
     return digest.hexdigest()
 
 

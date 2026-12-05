@@ -40,6 +40,8 @@ EXIT_OK: int = 0
 GRACEFUL_SHUTDOWN_S: int = 1
 EXIT_LOCKED: int = 1
 EXIT_REFUSED: int = 2
+# Keep the CLI contract stable while the serve implementation lives in boot.
+EXIT_STARTUP_FAILED: int = boot.EXIT_STARTUP_FAILED
 HUB_MACHINE_NAME_ENV: str = "MDT_HUB_MACHINE_NAME"
 
 

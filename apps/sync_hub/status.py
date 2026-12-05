@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ from apps.shared.state import sync_stamp
 from apps.sync_hub import config as sync_config
 from apps.sync_hub import digest_diff, spoke_credential
 from apps.sync_hub import heartbeat as sync_heartbeat
+from apps.sync_hub.sync_forecast import IncomingForecast, SyncForecastError, read_forecast
 from apps.sync_hub.transport import classify_transport_failure
 from apps.sync_hub.wire_version import UpdateRequiredState, parse_update_required
 
@@ -60,7 +62,7 @@ RESULT_STATUSES: tuple[ResultStatus, ...] = ("ok", "error", "inconclusive", "def
 
 
 class CloudSyncStatusError(RuntimeError):
-    """The local CloudSync result journal is malformed or inaccessible."""
+    """The local CloudSync status records are malformed or inaccessible."""
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,7 @@ class CloudSyncStatus:
     update_required: UpdateRequiredState | None
     digest_diff: tuple[dict[str, str], ...] | None = None
     credential_notice: dict[str, str] | None = None
+    incoming_forecast: IncomingForecast | None = None
 
     def to_wire(self) -> dict[str, Any]:
         wire: dict[str, Any] = {
@@ -145,6 +148,7 @@ class CloudSyncStatus:
             wire["update_required"] = None
         wire["digest_diff"] = None if self.digest_diff is None else [dict(row) for row in self.digest_diff]
         wire["credential_notice"] = self.credential_notice
+        wire["incoming_forecast"] = None if self.incoming_forecast is None else self.incoming_forecast.to_wire()
         return wire
 
 
@@ -237,6 +241,43 @@ def journal_deferred(data_dir: Path, reason: str) -> None:
     )
 
 
+#: Marker every forced-override journal row carries in ``message`` (#15349).
+#: A tag inside ``message`` rather than a new wire field: ``from_wire`` pins
+#: the five-key shape and ``/status`` exposes it, so the audit trail rides the
+#: existing contract. Always a SUFFIX, because ``waiting_for_hub_reason`` runs
+#: ``classify_transport_failure`` over the newest message.
+FORCED_OVERRIDE_MARKER: str = "forced override"
+ForcedOverrideOutcome = Literal["accepted", "rejected"]
+_FORCED_OVERRIDE_TAG = re.compile(rf"\[{FORCED_OVERRIDE_MARKER} (accepted|rejected): [^\]]+\]")
+
+
+def forced_override_note(outcome: ForcedOverrideOutcome, reason: str) -> str:
+    """The ``[forced override accepted|rejected: <reason>]`` tag a forced row carries."""
+    return f"[{FORCED_OVERRIDE_MARKER} {outcome}: {reason}]"
+
+
+def journal_forced_override_rejected(data_dir: Path, reason: str) -> None:
+    """Record a forced sync refused before any hub I/O (single-flight held)."""
+    write_result(
+        data_dir,
+        SyncResult(
+            finished_at=sync_stamp.canonical_now(),
+            status="deferred",
+            message=f"deferred: {reason} {forced_override_note('rejected', reason)}",
+            pushed=0,
+            pulled=0,
+        ),
+    )
+
+
+def forced_override_outcome(result: SyncResult) -> ForcedOverrideOutcome | None:
+    """The audit query: accepted/rejected for a forced row, None for a normal one."""
+    match = _FORCED_OVERRIDE_TAG.search(result.message)
+    if match is None:
+        return None
+    return "accepted" if match.group(1) == "accepted" else "rejected"
+
+
 def write_result(data_dir: Path, result: SyncResult) -> tuple[SyncResult, ...]:
     """Prepend one result and atomically retain only the last five attempts."""
     results = (result, *read_results(data_dir))[:MAX_RECENT_RESULTS]
@@ -283,6 +324,10 @@ def read_status(
     if reason is None and not running:
         reason = "CloudSync is configured but its scheduler is not running (no fresh heartbeat)."
     results = read_results(Path(data_dir))
+    try:
+        forecast = read_forecast(Path(data_dir))
+    except SyncForecastError as exc:
+        raise CloudSyncStatusError(str(exc)) from exc
     latest = results[0] if results else None
     if reason is None:
         # Configured AND beating: an unreachable hub is a wait, not a fault.
@@ -324,18 +369,24 @@ def read_status(
         update_required=update_required,
         digest_diff=digest_samples,
         credential_notice=credential_notice_wire,
+        incoming_forecast=forecast,
     )
 
 
 __all__ = [
+    "FORCED_OVERRIDE_MARKER",
     "MAX_RECENT_RESULTS",
     "RESULT_STATUSES",
     "WAITING_FOR_HUB_PREFIX",
     "CloudSyncStatus",
     "CloudSyncStatusError",
+    "ForcedOverrideOutcome",
     "SyncResult",
     "UpdateRequiredState",
+    "forced_override_note",
+    "forced_override_outcome",
     "journal_deferred",
+    "journal_forced_override_rejected",
     "read_status",
     "status_path",
     "waiting_for_hub_reason",

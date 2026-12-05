@@ -143,12 +143,12 @@ def _track_identity_reason(table: str, raw: Mapping[str, Any], held: HeldKeys) -
     """Why this ``tracks`` row is held for identity, or None."""
     if table != "tracks":
         return None
-    if is_hash_pending_candidate("tracks", raw):
-        return None
     pk = str(raw.get("stable_id") or "")
     loser = held.loser_reason(pk)
     if loser is not None:
         return loser
+    if is_hash_pending_candidate("tracks", raw):
+        return None
     if str(raw.get("stable_id_tier") or "") != "inferred":
         return None
     digest = raw.get("content_hash")
@@ -166,7 +166,7 @@ def is_hash_pending_track(raw: Mapping[str, Any], held: HeldKeys | None = None) 
     """True when this live ``tracks`` row should travel with ``hash_pending``."""
     if not is_hash_pending_candidate("tracks", raw):
         return False
-    if held is None or not held.identity_elections_enabled:
+    if held is None:
         return True
     pk = str(raw.get("stable_id") or "")
     return not held.is_identity_loser(pk)

@@ -253,7 +253,9 @@ def test_backup_refuses_non_writable_destination(
     dest.chmod(0o555)
     try:
         if os.access(dest, os.W_OK):
-            pytest.fail("chmod did not make dest unwritable (running as root?)")
+            pytest.skip(
+                "chmod did not make dest unwritable: permission bits do not bind root: run this test as a normal user"
+            )
         with pytest.raises(StateAuthoritativeBackupError, match="not writable"):
             backup_state_db(machine_data_dir, dest, keep=3)
     finally:
@@ -873,6 +875,10 @@ def test_schedule_install_refuses_non_writable_data_dir(machine_data_dir: Path, 
     bad = tmp_path / "readonly"
     bad.mkdir()
     os.chmod(bad, 0o555)
+    if os.access(bad, os.W_OK):
+        pytest.skip(
+            "chmod did not make data-dir unwritable: permission bits do not bind root: run this test as a normal user"
+        )
     with pytest.raises(StateAuthoritativeBackupError, match="not writable"):
         sched.schedule_install(
             data_dir=bad,

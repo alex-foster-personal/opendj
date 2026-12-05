@@ -14,8 +14,8 @@ engine payload) and exposes the JSON array through `listCoreAudioOutputs` on the
 preload bridge. Linux and Windows Electron builds return null so the UI keeps
 browser-only device enumeration.
 
-Known quirks and gotchas (data dirs, signing, permissions, CDP, CI): see
-[`(private path)`](../../../docs/desktop/electron-quirks.md).
+Known quirks and gotchas (data dirs, signing, permissions, CDP, CI) are kept in
+the maintainers' development notes, which are not part of the public repository.
 
 ## Layout
 
@@ -48,9 +48,9 @@ The `.app` lands at `out/mac-arm64/Open DJ.app`. `payload/` is an empty
 `extraResources` placeholder (see `payload/README.md`); it is not a built engine
 payload.
 
-To preview the shell, the edit loop (`just electron-dev --fixture`) or the
-installed `Open DJ (Preview).app` (`just electron-preview`), see
-[(private path)](../../../docs/desktop/electron-preview.md).
+To preview the shell, use the edit loop (`just electron-dev --fixture`) or build
+the installed `Open DJ (Preview).app` (`just electron-preview`); `just --list`
+describes both.
 
 A runnable packed app with the real engine and output probe is
 `scripts/ship_dmg.sh --shell electron`, which builds the payload and swaps it into

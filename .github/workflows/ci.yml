@@ -1615,6 +1615,11 @@ jobs:
                 --splitting-algorithm least_duration
                 --durations-path .test_durations
                 --store-durations --clean-durations
+                # Name a hanger (#17144, Mon 30 Nov 2026): any test still running after
+                # 600 s dumps every thread's stack, so a stalled FULL shard says which
+                # test it is in. Dump only, never a kill; FULL mode is the nightly run
+                # and dispatches, so a push's affected mode is unchanged.
+                -o faulthandler_timeout=600
               )
               echo "[selection] FULL: shard $SHARD runs its pytest-split slice of the whole lane"
               ;;

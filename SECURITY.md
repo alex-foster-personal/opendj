@@ -29,7 +29,7 @@ Please include, at minimum:
 - The Open DJ version or commit SHA you tested.
 - Whether you believe the issue is already public.
 
-We will acknowledge receipt within 5 business days.
+Reports are read at least once a week; we will acknowledge receipt within 7 days.
 
 ## Disclosure policy
 

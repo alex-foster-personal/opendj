@@ -90,8 +90,7 @@ class IdentityLoserVerdicts:
 
     def is_loser(self, stable_id: str) -> bool:
         if not self._identity_elections:
-            self._verdicts.setdefault(stable_id, False)
-            return False
+            return stable_id in self._persisted_remap().combined
         if self._library_losers is not None:
             return stable_id in self._library_losers
         if stable_id in self._verdicts:

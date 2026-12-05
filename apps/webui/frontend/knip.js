@@ -209,8 +209,6 @@ export default {
 		'src/lib/keyboard/chord-display.ts',
 		// #15616 folder confirm words: pure, unit tests until the sidebar wiring child (#15626) opens them.
 		'src/lib/rb/playlist-folder-confirm.ts',
-		// Scheduler machine (#15371): unit-test-only until audio-engine wires it (#11130 part 3).
-		'src/lib/player/transport/scheduler-machine.ts',
 		'tests/unit/color-fx-noise-entry.mjs',
 		'tests/unit/variant-setting-entry.mjs',
 		'tests/unit/variant-setting-test-row.mjs'

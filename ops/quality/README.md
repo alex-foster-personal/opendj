@@ -360,7 +360,7 @@ lands, and do not raise either again without adding a row above.
 ### Mon 31 Aug 2026: extracting a picker out of BrowserPanel
 
 PR #559 rescues a Mon 17 Aug 2026 fix for a double-click load race that had
-lived only on the Air. The fix pulls the deck-target picker out of
+lived only on the owner's Mac. The fix pulls the deck-target picker out of
 `BrowserPanel.svelte` into a pure `src/lib/rb/double-click-deck-pick.ts` so the
 race is testable without a component harness, and it arrives with a 112-line
 unit test. Both numbers moved because of the extraction itself, not because of

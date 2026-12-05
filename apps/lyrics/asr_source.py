@@ -11,6 +11,7 @@ from apps.cloud import asset_store
 from apps.cloud.hub_lyrics_asr_client import fetch_lyrics_asr_presign
 from apps.cloud.lyrics_asr_source import (
     LYRICS_ASR_HUB_UNREACHABLE,
+    LYRICS_ASR_NOT_CONFIGURED,
     LYRICS_ASR_NOT_FOUND,
     LYRICS_ASR_PRESIGN_FAILED,
 )
@@ -83,7 +84,7 @@ class AsrLyricsProvider:
         transport = self._transport or self._transport_factory.build(self.data_dir)
         if transport is None:
             raise LyricsAsrFetchError(
-                LYRICS_ASR_HUB_UNREACHABLE,
+                LYRICS_ASR_NOT_CONFIGURED,
                 "CloudSync hub transport is not configured for ASR lyrics fetch",
             )
         machine_id = self._machine_id or get_or_create_machine_id(self.data_dir)

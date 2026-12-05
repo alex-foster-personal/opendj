@@ -38,6 +38,16 @@
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
+      "description": "rfd 0.18 needs gtk-sys 0.19 while tauri links gtk-sys 0.18; two gtk-3 links cannot resolve, so hold rfd below 0.18 until tauri moves (issue #17168)",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "rfd"
+      ],
+      "allowedVersions": "<0.18"
+    },
+    {
       "description": "Majors still wait for a tick on the Dependency Dashboard; minor, patch and lockfile maintenance open on their own (JIK, Wed 1 Oct 2026)",
       "matchUpdateTypes": [
         "major"

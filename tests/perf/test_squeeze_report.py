@@ -165,8 +165,8 @@ def test_compare_two_hosts_with_same_schema(tmp_path: Path) -> None:
 @pytest.mark.requirement("PERFMODE-06")
 def test_compare_rejects_missing_required_kpi(capsys: pytest.CaptureFixture[str]) -> None:
     """[if] a required KPI is missing from either [then] compare_reports fails, [else stop]."""
-    complete = json.loads((FIXTURES / "silver-report.json").read_text(encoding="utf-8"))
-    broken_path = FIXTURES / "air-report-missing-ui-latency.json"
+    complete = json.loads((FIXTURES / "mac-report.json").read_text(encoding="utf-8"))
+    broken_path = FIXTURES / "second-mac-report-missing-ui-latency.json"
     broken = json.loads(broken_path.read_text(encoding="utf-8"))
     with pytest.raises(SystemExit):
         compare_reports(complete, broken)

@@ -7,19 +7,19 @@ contributors. Read it once; the conventions are load-bearing.
 ## Reporting problems and contributing on GitHub
 
 The public repository, [alex-foster-personal/opendj](https://github.com/alex-foster-personal/opendj),
-is a published copy of the source. Day-to-day development happens in a private repository, and
-releases are published to the public one.
+is a published copy of the source. Day-to-day development happens in a private repository, and a
+filtered snapshot of it is published to the public one, usually once a week, so it can lag behind.
 
 - **Bugs and feature requests:** open an issue on the public repository using one of the forms.
-  Each public issue is copied into the development tracker, and its status is posted back on the
-  public issue.
+  Issues are looked at weekly. Each one is labelled, answered or fixed, and a fix reaches the
+  public repository with the next snapshot.
 - **Questions and ideas:** use Discussions on the public repository.
 - **Security problems:** report them privately through the public repository's Security tab
   (see [`SECURITY.md`](SECURITY.md)). Never in a public issue.
 - **Pull requests:** welcome on the public repository. Because it is a published copy, a pull
   request is not merged there directly: a maintainer applies it in the development repository
   with you credited as co-author, and the change reaches the public repository with the next
-  publish. The pull request is then closed with a link to where it landed.
+  snapshot. Pull requests are looked at weekly, like issues.
 
 ## Table of contents
 
@@ -44,7 +44,7 @@ apps/
   shared/        paths, DB wrappers, Phase 5 shared state
   sync/          Rekordbox <-> djay playlist / cue / beatgrid / rating sync
   audit/         reconcile, sync-diff, cue-comparison tooling
-  analysis/      librosa + madmom + MIK backends
+  analysis/      librosa backend (madmom is a dev-only reference, never shipped)
   dedup/         chromaprint dedup + cluster apply
   tags/          tag unification + ID3 / MP4 / Vorbis writer
   smartlists/    rule engine + materialiser

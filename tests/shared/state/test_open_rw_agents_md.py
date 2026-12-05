@@ -75,7 +75,7 @@ def test_regenerate_skips_when_state_dir_unwritable(tmp_path: Path) -> None:
         state_dir.chmod(0o555)
         try:
             if os.access(state_dir, os.W_OK):
-                pytest.fail("chmod did not make state_dir unwritable (running as root?)")
+                pytest.skip("chmod did not make state_dir unwritable: permission bits do not bind root: run this test as a normal user")
             assert regenerate_agents_md_if_writable(conn, state_dir) is False
             assert not agents_md.exists()
         finally:
@@ -97,7 +97,7 @@ def test_open_rw_raises_when_state_dir_unwritable(tmp_path: Path) -> None:
     state_dir.chmod(0o555)
     try:
         if os.access(state_dir, os.W_OK):
-            pytest.fail("chmod did not make state_dir unwritable (running as root?)")
+            pytest.skip("chmod did not make state_dir unwritable: permission bits do not bind root: run this test as a normal user")
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             open_rw(db_path)
     finally:

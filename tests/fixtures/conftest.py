@@ -93,6 +93,10 @@ def _fail_closed_unless_missing_allowed(detail: str) -> NoReturn:
     bodies; plain ``pytest.skip()`` raises ``Failed: ... pass
     allow_module_level=True`` in that context instead of skipping.
     """
+    from tests.support.public_clone import PUBLIC_CLONE_REASON, is_public_clone
+
+    if is_public_clone():
+        pytest.skip(f"{PUBLIC_CLONE_REASON} {detail}", allow_module_level=True)
     if os.environ.get("MDT_ALLOW_MISSING_FIXTURES") == "1":
         pytest.skip(f"{detail} (MDT_ALLOW_MISSING_FIXTURES=1 set)", allow_module_level=True)
     else:

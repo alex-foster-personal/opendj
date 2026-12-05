@@ -73,7 +73,7 @@ from apps.sync_hub import protocol
 #: capability token: NOT a wire change under the rule above, so no bump.
 #: Likewise identity_remap_pairs / identity_remaps_contradicted are optional,
 #: negotiated by identity-remap-precondition/v1 (#4192); no synced row changes.
-WIRE_VERSION: int = 12
+WIRE_VERSION: int = 13
 
 #: Row-shape fingerprint of every wire version that has shipped, oldest
 #: first. APPEND-ONLY: an entry is a fact about deployed peers, and rewriting
@@ -109,6 +109,9 @@ WIRE_FINGERPRINTS: dict[int, str] = {
     11: "3def51be112f353c",
     # v12: track_fields source CHECK gains 'virtualdj' (issue #15951, DJIMPORT-10056b).
     12: "e8cd5990ba53480c",
+    # v13: tracks.file_path is a machine-local projection in agreement hashes.
+    # Shape unchanged; measured Thu 26 Nov 2026 with the semantic marker below.
+    13: "4e62659ab1571c48",
 }
 
 #: Semantic contract ids keyed by wire version. Row-shape fingerprints cannot
@@ -124,6 +127,7 @@ WIRE_SEMANTIC_CONTRACTS: dict[int, str] = {
     10: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
     11: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
     12: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww",
+    13: "track_fields_modified_at_lww_fallback+track_tombstone_outranks_lww+track_file_path_local_projection",
 }
 
 #: 409 codes the gate answers with. SYNC_SCHEMA_VERSION is kept verbatim for

@@ -35,6 +35,7 @@
 		runTempoWrites,
 		tapToGridStatus,
 		tapTempoBpm,
+		tempoBlurCommits,
 		tempoDraftCommit,
 		tempoEditKeyAction,
 		tempoWritesFromTargetBpm,
@@ -61,6 +62,9 @@
 	let position = $state({ x: 0, y: 0 });
 	let skipBlurCommit = $state(false);
 	let drafts = $state<Record<DeckId, string>>({ 1: '', 2: '', 3: '', 4: '' });
+	/** Issue #14108: the text the modal last put in each BPM field (never rendered),
+	 * so a blur commits only a draft the user actually edited. */
+	let shownDrafts: Record<DeckId, string> = { 1: '', 2: '', 3: '', 4: '' };
 
 	const tempoDispatcher = coalesceLatest(async (ratio: number) => {
 		await runPerformanceCommandFromUi({ type: 'tempo', deck: deckId, ratio });
@@ -111,6 +115,12 @@
 			next[id] = _formatBpm(_effectiveBpm(id));
 		}
 		drafts = next;
+		shownDrafts = { ...next };
+	}
+
+	function _showDraft(id: DeckId, value: string): void {
+		drafts[id] = value;
+		shownDrafts[id] = value;
 	}
 
 	async function placePane(): Promise<void> {
@@ -154,7 +164,7 @@
 		// A refused write (preset lock, unloaded deck) resolves ok: false rather
 		// than throwing; the caller must not claim the tempo landed.
 		const taken = await runTempoWrites(writes, (write) => runPerformanceCommandFromUi(write, pressT0Ms));
-		drafts[id] = _formatBpm(_effectiveBpm(id));
+		_showDraft(id, _formatBpm(_effectiveBpm(id)));
 		return taken;
 	}
 
@@ -168,12 +178,14 @@
 		if (commit.kind === 'write') {
 			await runTempoWrites(commit.writes, (write) => runPerformanceCommandFromUi(write, pressT0Ms));
 		}
-		drafts[id] = _formatBpm(_effectiveBpm(id));
+		_showDraft(id, _formatBpm(_effectiveBpm(id)));
 	}
 
 	function onBpmBlur(id: DeckId, event: FocusEvent): void {
 		if (skipBlurCommit) return;
-		void commitDraft(id, (event.currentTarget as HTMLInputElement).value);
+		const raw = (event.currentTarget as HTMLInputElement).value;
+		if (!tempoBlurCommits(raw, shownDrafts[id])) return;
+		void commitDraft(id, raw);
 	}
 
 	// Escape is a `close` here too, handled once by the window listener below.
@@ -212,7 +224,7 @@
 		taps = pushTempoTap(taps, event.timeStamp);
 		const bpm = tapTempoBpm(taps);
 		if (bpm === null) return;
-		drafts[id] = _formatBpm(bpm);
+		_showDraft(id, _formatBpm(bpm));
 		if (tapGridSession.on && _gridWriteBlocked(id) === null) {
 			// The deck tempo stays put while tapping; the settled run goes to the grid.
 			settledTapTimer = setTimeout(() => {
@@ -222,7 +234,7 @@
 			return;
 		}
 		tapApplied = await _dispatchWrites(id, bpm, event.timeStamp);
-		if (!tapApplied) drafts[id] = _formatBpm(_effectiveBpm(id));
+		if (!tapApplied) _showDraft(id, _formatBpm(_effectiveBpm(id)));
 	}
 
 	// Issue #10118 (rekordbox grid edit TAP): store the tapped BPM as the
@@ -273,7 +285,7 @@
 		} finally {
 			tapGridWriting = false;
 		}
-		drafts[id] = _formatBpm(_effectiveBpm(id));
+		_showDraft(id, _formatBpm(_effectiveBpm(id)));
 	}
 
 	async function onHalve(id: DeckId, event: MouseEvent): Promise<void> {

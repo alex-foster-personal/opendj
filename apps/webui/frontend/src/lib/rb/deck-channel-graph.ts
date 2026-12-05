@@ -223,7 +223,7 @@ export interface GraphRecreateEngineAccess {
 		loadToken: number;
 		pending: unknown[];
 		presentation: unknown;
-		nextScheduleRevision: number;
+		readonly nextScheduleRevision: number;
 	};
 	state(deck: DeckId): {
 		position_ms: number;

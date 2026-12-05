@@ -13,7 +13,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from apps.sync_hub import capabilities, protocol, sync_set
+from apps.sync_hub import capabilities, digest_inventory, protocol, sync_set
+from apps.sync_hub.digest_projection import agreement_values
 from apps.sync_hub.protocol_common import (
     MODIFIED_AT,
     SyncProtocolError,
@@ -97,12 +98,12 @@ def _newer_side(
 
 
 def _canonical_hex(table: str, columns: Sequence[str], row: Sequence[Any]) -> str:
-    return canonical_hex(canonical_row(table, columns, row))
+    return canonical_hex(canonical_row(table, columns, row), table=table)
 
 
-def canonical_hex(canonical: Mapping[str, Any]) -> str:
+def canonical_hex(canonical: Mapping[str, Any], *, table: str) -> str:
     """The ``GET /rows`` ``canonical_hex`` of one canonical row mapping."""
-    return hashlib.sha256(canonical_bytes(canonical)).hexdigest()
+    return hashlib.sha256(canonical_bytes(agreement_values(table, canonical))).hexdigest()
 
 
 def _pk_column_types(conn: sqlite3.Connection, table: str, pk_columns: Sequence[str]) -> dict[str, str]:
@@ -203,6 +204,8 @@ def fetch_hub_rows(
     channel: HubTransport,
     machine_id: str,
     table: str,
+    *,
+    strict: bool = False,
 ) -> dict[tuple[str, ...], HubRowSample]:
     """Load every sync-eligible hub row for ``table`` via ``GET /rows``."""
     by_pk: dict[tuple[str, ...], HubRowSample] = {}
@@ -218,6 +221,8 @@ def fetch_hub_rows(
         if cursor is not None:
             params["cursor"] = cursor
         payload = channel.get(f"{API_PREFIX}/rows", params)
+        if strict:
+            digest_inventory.validate_page(table, payload)
         raw_rows = payload.get("rows")
         if not isinstance(raw_rows, list):
             raise SyncTransportError(f"rows response for {table} lacks a 'rows' array")

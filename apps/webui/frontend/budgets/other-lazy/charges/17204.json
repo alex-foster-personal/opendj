@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 769320,
+  "measured_with_pr": 769745,
+  "sha": "500de92169",
+  "date": "Sat 5 Dec 2026",
+  "reason": "PR 17204 adds three small CSS rules (deck title max-width, LESS stem slot containment, Light-skin lyric colour) and a wider row-number column: measured +425 B gzip in CI (run 47473591835), ceiled to 1 KiB.",
+  "payback": "none planned; the growth is the layout fixes"
+}

@@ -14,7 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.sync_hub import client, digest_diff, protocol, service
+from apps.sync_hub import client, client_recovery, digest_diff, hub_answered, protocol, service
 from tests.cloudsync.enrollment_transport import TestClientTransport
 from tests.cloudsync.test_hub_sync import (
     _DEV_A,
@@ -235,5 +235,50 @@ def test_track_fields_pagination_scales_linearly(tmp_path: Path) -> None:
         elapsed = time.monotonic() - started
         assert len(collected) == 3000
         assert elapsed < 5.0
+    finally:
+        conn.close()
+
+
+def test_track_row_pages_use_local_path_projection(tmp_path: Path) -> None:
+    """[if] only paths differ [then] row diagnostics agree but title changes differ, [else stop]."""
+    conn = _open(tmp_path / "hub")
+    try:
+        _insert_track(conn, _TRACK, title="same", updated_at=_T0, origin=_DEV_A)
+        page, _ = digest_diff.hub_sync_row_page(conn, "tracks", cursor=None, limit=5)
+        conn.execute("UPDATE tracks SET file_path = ?", (str(tmp_path / "other.mp3"),))
+        local = list(digest_diff.iter_eligible_local_rows(conn, "tracks"))
+        assert local[0][1] == page[0].canonical_hex
+        assert digest_diff.divergent_rows(conn, {page[0].pk: page[0]}, ["tracks"]) == []
+        canonical = local[0][2]
+        for column, value in canonical.items():
+            if column == "file_path":
+                continue
+            changed = {**canonical, column: [value, "different"]}
+            assert digest_diff.canonical_hex(changed, table="tracks") != local[0][1], column
+        assert digest_diff.canonical_hex({"file_path": "one"}, table="track_locations") != (
+            digest_diff.canonical_hex({"file_path": "two"}, table="track_locations")
+        )
+        conn.execute("UPDATE tracks SET title = 'changed'")
+        assert digest_diff.divergent_rows(conn, {page[0].pk: page[0]}, ["tracks"])
+    finally:
+        conn.close()
+
+
+def test_recovery_and_answered_offer_proofs_ignore_only_track_path(tmp_path: Path) -> None:
+    """[if] track hints differ [then] proofs agree and other edits stay visible, [else stop]."""
+    conn = _open(tmp_path / "spoke")
+    try:
+        _insert_track(conn, _TRACK, title="same", updated_at=_T0, origin=_DEV_A)
+        canonical = next(digest_diff.iter_eligible_local_rows(conn, "tracks"))[2]
+        local = protocol.RowChange("tracks", (_TRACK,), canonical)
+        incoming = protocol.RowChange("tracks", (_TRACK,), {**canonical, "file_path": "remote-hint"})
+        assert client_recovery._tied_rows_the_bundle_would_replace(conn, [incoming], {}) == []
+        assert hub_answered._row_digest(local) == hub_answered._row_digest(incoming)
+        changed = protocol.RowChange("tracks", (_TRACK,), {**incoming.values, "title": "changed"})
+        assert client_recovery._tied_rows_the_bundle_would_replace(conn, [changed], {}) == [("tracks", (_TRACK,))]
+        assert hub_answered._row_digest(local) != hub_answered._row_digest(changed)
+        moved = {**incoming.values, "stable_id": "loser"}
+        sample = digest_diff.HubRowSample((_TRACK,), digest_diff.canonical_hex(moved, table="tracks"), _T0, _DEV_A)
+        assert client_recovery._moved_from_a_loser("tracks", canonical, sample, {_TRACK: ["loser"]})
     finally:
         conn.close()

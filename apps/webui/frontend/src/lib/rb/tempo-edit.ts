@@ -133,6 +133,14 @@ export function tempoDraftCommit(input: {
 	return writes === null ? { kind: 'revert' } : { kind: 'write', writes };
 }
 
+/** Issue #14108: whether a BPM field blur commits. Only a draft the user
+ * changed from the text the modal last showed (on open or after a commit)
+ * commits; an untouched field would otherwise send its rounded display value
+ * (128.004 shown as 128.00) as a small, unintended tempo change. */
+export function tempoBlurCommits(raw: string, shownRaw: string): boolean {
+	return raw !== shownRaw;
+}
+
 /** A gap longer than this between taps starts a new tap run. */
 export const TAP_TEMPO_RESET_MS = 2000;
 /** Taps needed before a tapped tempo is applied (three intervals). */

@@ -130,6 +130,7 @@ import {
 import { normalizeRating } from '$lib/rating';
 import { retryDeckStems, stemsBlockedState } from '$lib/rb/stem-hydrate-wait';
 import { planBeatLoop, type BeatLoopRange } from '$lib/player/transport/beat-loop-plan';
+import { SCHEDULER_IDLE, applySchedulerCommandEffects, step as stepScheduler } from '$lib/player/transport/scheduler-machine';
 import type { AnlzWithVocals, DemucsStemPart, HotCueSlotState, Track } from '$lib/rb/api-rb';
 import {
 	anlzMatchesConfirmedSource,
@@ -715,7 +716,7 @@ async function _recreateGraphKeepingDecks(): Promise<void> {
 		ensureGraph: () => _ensureGraph(),
 		resetPresentation: (deck, positionSec) => {
 			_rt[deck].presentation = createPresentedTransportTimeline(positionSec);
-			_rt[deck].nextScheduleRevision = 0;
+			_rt[deck].scheduler = SCHEDULER_IDLE;
 		},
 		attachProcessor: (deck, processor, buffer, latencySec) => {
 			const rt = _rt[deck];
@@ -1375,7 +1376,7 @@ function _recordProcessorFailure(deck: DeckId, error: unknown): void {
 	rt.controlMasterTempoEnabled = true;
 	rt.controlKeyShiftSemitones = 0;
 	rt.presentation = createPresentedTransportTimeline(0);
-	rt.nextScheduleRevision = 0;
+	rt.scheduler = SCHEDULER_IDLE;
 	if (rt.desiredActive || st.playing) recordDeckStopOf(st, 'engine'); // PLAY-18
 	rt.desiredActive = false;
 	recordUnexpectedPause({
@@ -1596,7 +1597,9 @@ async function _scheduleDeckSerial(
 		scheduledLoop,
 		active
 	);
-	const revision = ++rt.nextScheduleRevision;
+	const transition = stepScheduler(rt.scheduler, { type: 'command', command: active ? { kind: 'play', positionSec: scheduledInputSec, tempoRatio: scheduledTempoRatio } : { kind: 'pause', positionSec: scheduledInputSec }, nowContextTime: scheduleContextTime, processorLeadSec, requestedContextTime: safeRequestedWhen, resolvedContextTime: effectiveWhen });
+	rt.scheduler = transition.state;
+	const revision = applySchedulerCommandEffects(transition.effects, `_scheduleDeck: deck ${deck}`).revision;
 	try {
 		await processor.schedule(
 			effectiveWhen,
@@ -3300,7 +3303,7 @@ class RbAudioEngine implements AudioEngine {
 			rt.startOffsetSec = 0;
 			rt.pending = [];
 			rt.presentation = createPresentedTransportTimeline(0);
-			rt.nextScheduleRevision = 0;
+			rt.scheduler = SCHEDULER_IDLE;
 			rt.desiredActive = false;
 			st.stable_id = stable_id;
 			publishDeckAutoGain(deck, candidateAutoGain);

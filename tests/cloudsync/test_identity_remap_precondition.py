@@ -22,7 +22,7 @@ from apps.sync_hub.identity_remap_precondition import (
     split_offer,
 )
 from apps.sync_hub.transport import API_PREFIX, HubTransport, SyncTransportError
-from tests.cloudsync.test_hub_sync import _open, _TestClientTransport
+from tests.cloudsync.test_hub_sync import _open, _seed_common_track, _TestClientTransport
 from tests.cloudsync.test_spoke_recovery import (
     _GHOST,
     _LOSER,
@@ -112,14 +112,26 @@ def test_verdict_flip_after_guard_rejects_moved_rows_and_keeps_fence(
             conn.execute("DELETE FROM sync_identity_remap WHERE loser_pk = ?", (_LOSER,))
             conn.commit()
 
+    def edit_for_push() -> None:
+        _edit_the_moved_location(spoke_a)
+        _seed_common_track((spoke_a,), "unrelated-new-track")
+
     inner: HubTransport = hub
     if settle:
-        inner = _WritesOnceBefore(hub, "/digest", lambda: _edit_the_moved_location(spoke_a))
+        inner = _WritesOnceBefore(hub, "/digest", edit_for_push)
     else:
-        _edit_the_moved_location(spoke_a)
+        edit_for_push()
     wrapped = _WritesOnceBeforePost(inner, "/push", flip)
     with pytest.raises(client.SyncDigestMismatch, match="contradicted") as alarm:
         client.run_sync(spoke_a, "http://hub.invalid", transport=wrapped, name="spoke-a")
+    progress = alarm.value.progress
+    assert progress is not None
+    assert progress.accepted == sum(answer["accepted"] for answer in wrapped.answers)
+    assert progress.rejected == sum(answer["rejected"] for answer in wrapped.answers)
+    assert progress.pushed == sum(len(body["rows"]) for body in wrapped.pushes)
+    assert progress.accepted >= 1
+    assert progress.rounds == int(settle)
+    assert "already committed" in str(alarm.value)
     assert wrapped.fired, "the pre-push guard fired before the POST race was exercised"
     assert "ADR 04 c6" in str(alarm.value)
     assert len(wrapped.gets) == wrapped.gets_at_push, "pull ran after the contradiction"

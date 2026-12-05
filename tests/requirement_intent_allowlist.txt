@@ -29,7 +29,6 @@ tests/cloudsync/test_asset_tier.py
 tests/cloudsync/test_asset_tier_live.py
 tests/cloudsync/test_asset_tier_policy.py
 tests/cloudsync/test_hub_sync.py
-tests/cloudsync/test_hub_sync_protocol.py
 tests/cloudsync/test_scenarios.py
 tests/cloudsync/test_soft_delete.py
 tests/cloudsync/test_soft_delete_readers.py

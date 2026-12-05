@@ -24,7 +24,8 @@ sides different raises ``SyncDigestMismatch``.
 
 - [if] a re-drop after a restore lands in a playlist [then] the entry names the survivor on the dropping spoke, hub and second spoke, [else stop].
 - [if] the dropped row loses to a newer restore elsewhere [then] the entry follows the restored original everywhere, [else stop].
-- [if] an already-settled loser is added to a playlist [then] every machine holds the survivor once, never the loser and never nothing, [else stop].
+- [if] an already-collapsed file is re-dropped into a playlist [then] it resolves to the survivor and every
+  machine holds the same entries, never the loser and never nothing, [else stop].
 - [if] the entry was remapped [then] the next sync pushes nothing and holds nothing, [else stop].
 """
 
@@ -190,7 +191,7 @@ def test_a_drop_that_loses_to_a_newer_restore_follows_the_original(
 
 
 @pytest.mark.parametrize("holds_survivor", [True, False], ids=["playlist-holding-survivor", "new-playlist"])
-def test_an_already_settled_loser_added_to_a_playlist_lands_once_on_the_survivor(
+def test_a_re_drop_of_an_already_collapsed_file_lands_on_the_survivor(
     hub: _TestClientTransport,
     hub_dir: Path,
     spoke_a: Path,
@@ -200,14 +201,15 @@ def test_an_already_settled_loser_added_to_a_playlist_lands_once_on_the_survivor
 ) -> None:
     """The re-drop staged at a path whose row the hub already collapsed.
 
-    After the collapse in the scenario above, B re-drops into the same batch:
-    the staged row comes back under its old id, which the persisted hub remap
-    names a loser, so it is settled the moment it exists. B adds it either to
-    a playlist every machine already holds with the survivor in it, or to a
-    new playlist. The entry is rewritten onto the survivor before the bundle
-    is ever offered: where the survivor is already there the loser's entry
-    goes (one copy of the track), and where it is not the entry is kept and
-    renamed, never dropped.
+    After the collapse in the scenario above, B re-drops into the same batch.
+    Since the stale-hub identity fix (#17090, ADR-NEW-cloudsync-stale-hub-identity)
+    the collapse keeps B's local file as the survivor's machine-local primary
+    path, so the staged file resolves to the survivor's row and the settled
+    loser id is never re-inserted. B adds the drop either to a playlist every
+    machine already holds with the survivor in it (an ordinary second entry of
+    the same track, as any playlist add of an existing member), or to a new
+    playlist: every machine ends with the same entries, all naming the
+    survivor, never the loser and never nothing.
     """
     drop = _Drop(tmp_path)
     _ingest(spoke_a, drop.music, picked_by_user=False)
@@ -228,17 +230,19 @@ def test_an_already_settled_loser_added_to_a_playlist_lands_once_on_the_survivor
         _sync(spoke_b, hub, "spoke-b")
         _assert_everywhere((spoke_a, hub_dir, spoke_b), playlist_id, [original])
 
-    assert drop.stage(spoke_b) == dropped, "premise: the re-drop re-inserted the settled loser"
     assert _remaps(spoke_b).get(dropped) == original, "premise: a persisted hub remap names it a loser"
+    redropped = drop.stage(spoke_b)
+    assert redropped == original, "the re-drop resolves to the survivor, never re-inserting the settled loser"
+    assert _id_at(spoke_b, drop.inbox / "song.wav") == original, "the survivor keeps B's local path"
     if holds_survivor:
-        _add(spoke_b, playlist_id, [dropped])
-        assert _members(spoke_b, playlist_id) == [original, dropped], "premise: the add named the loser"
+        _add(spoke_b, playlist_id, [redropped])
     else:
-        playlist_id = _new_playlist(spoke_b, "dropped again", [dropped])
-        assert _members(spoke_b, playlist_id) == [dropped], "premise: the add named the loser"
+        playlist_id = _new_playlist(spoke_b, "dropped again", [redropped])
+    assert dropped not in (_members(spoke_b, playlist_id) or []), "no entry names the loser"
 
     _sync(spoke_b, hub, "spoke-b")
     _sync(spoke_a, hub, "spoke-a")
 
-    _assert_everywhere((spoke_b, hub_dir, spoke_a), playlist_id, [original])
+    expected = [original, original] if holds_survivor else [original]
+    _assert_everywhere((spoke_b, hub_dir, spoke_a), playlist_id, expected)
     _assert_quiet((spoke_b, "spoke-b"), (spoke_a, "spoke-a"), hub=hub)

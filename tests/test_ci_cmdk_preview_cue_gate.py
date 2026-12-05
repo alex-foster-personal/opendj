@@ -41,6 +41,7 @@ def _resolve_in_child(name: str, path_value: str) -> subprocess.CompletedProcess
     gate_path = REPOSITORY_ROOT / "scripts" / "ci_cmdk_preview_cue_gate.py"
     env = {key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ}
     env["PATH"] = path_value
+    env["PYTHONPATH"] = str(REPOSITORY_ROOT)  # e2e.yml sets this on the gate step
     return subprocess.run(
         [sys.executable, "-c", CHILD, str(gate_path), name],
         env=env,
@@ -99,6 +100,7 @@ def test_file_invocation_outside_repo_resolves_imports_and_names_missing_gcc(tmp
     gate_path = REPOSITORY_ROOT / "scripts" / "ci_cmdk_preview_cue_gate.py"
     env = {key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ}
     env["PATH"] = str(tmp_path)
+    env["PYTHONPATH"] = str(REPOSITORY_ROOT)  # e2e.yml sets this on the gate step
     result = subprocess.run(
         [sys.executable, str(gate_path)],
         cwd=str(tmp_path),

@@ -4,6 +4,7 @@ Split out of :mod:`apps.sync_hub.engine` (quality-gate file_size ratchet,
 round 4). ``hub_apply``/``spoke_apply`` are the two callers; everything else
 here is private to how one batch of offered rows gets merged.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,7 @@ from typing import Any
 from apps.shared.state import sync_stamp
 from apps.shared.state.sync_stamp import LOCAL_CHANGELOG_TABLE
 from apps.shared.text import as_text
-from apps.sync_hub import conflict_trash, protocol, track_lifecycle
+from apps.sync_hub import conflict_trash, engine_playlist_completion, protocol, track_lifecycle
 from apps.sync_hub.engine_common import (
     HUB_CHANGELOG_TABLE,
     SyncApplyError,
@@ -27,6 +28,8 @@ from apps.sync_hub.engine_common import (
 )
 from apps.sync_hub.engine_identity import (
     IdentityDecision,
+    _follow_remap,
+    is_removed,
     log_hash_conflict,
     names_held_parent,
     remap_track_children,
@@ -36,8 +39,11 @@ from apps.sync_hub.engine_identity import (
 from apps.sync_hub.engine_identity_map import (
     IdentityRepairRequest,
     _remove_remap_loser,
+    load_identity_holds,
     load_identity_remap,
+    record_identity_hold,
     record_identity_remap,
+    release_identity_hold,
     retire_tombstoned_remap_losers,
 )
 from apps.sync_hub.engine_watermark import current_seq
@@ -56,6 +62,8 @@ from apps.sync_hub.rejected_rows import (
     RejectedRow,
 )
 from apps.sync_hub.track_lifecycle import TrackHardDeleteRefusedError
+from apps.sync_hub.track_local_path import LocalTrackPaths, preserve_collapse_paths
+from apps.sync_hub.track_metadata_identity import MetadataCandidateIndex
 
 #: Same logger name as :mod:`apps.sync_hub.engine_changes`, for the reason
 #: given there: ``caplog.at_level(..., logger="apps.sync_hub.engine")`` is an
@@ -138,9 +146,15 @@ class _Resolution:
     tombstone_held: bool = False
 
 
-def _stored_stamps(
-    conn: sqlite3.Connection, spec: TableSpec, pk: Sequence[str]
-) -> tuple[Any, ...] | None:
+@dataclass
+class _ApplyContext:
+    metadata_index: MetadataCandidateIndex
+    local_paths: LocalTrackPaths
+    record_changelog: bool
+    stamp: str
+
+
+def _stored_stamps(conn: sqlite3.Connection, spec: TableSpec, pk: Sequence[str]) -> tuple[Any, ...] | None:
     """Stamp columns stored at ``pk``, or None.
 
     One read serving both :func:`_sort_key_of` and :func:`_faults_of`, so
@@ -164,9 +178,7 @@ def _faults_of(table: str, stored: Sequence[Any]) -> tuple[protocol.StampFault, 
     return protocol.stored_stamp_faults(table, _stamp_columns_for(table), stored)
 
 
-def _membership_faults(
-    conn: sqlite3.Connection, playlist_id: str
-) -> tuple[protocol.StampFault, ...]:
+def _membership_faults(conn: sqlite3.Connection, playlist_id: str) -> tuple[protocol.StampFault, ...]:
     """Stamp faults in the STORED bundle :func:`_replace_members` would delete.
 
     The OUTBOUND side already holds a whole playlist whose bundle carries an
@@ -190,21 +202,16 @@ def _membership_faults(
     """
     columns: tuple[str, str] = (protocol.UPDATED_AT, protocol.DELETED_AT)
     cursor = conn.execute(
-        f"SELECT {', '.join(columns)} FROM {MEMBERSHIP_TABLE} "
-        f"WHERE playlist_id = ?",
+        f"SELECT {', '.join(columns)} FROM {MEMBERSHIP_TABLE} WHERE playlist_id = ?",
         (playlist_id,),
     )
     faults: list[protocol.StampFault] = []
     for row in cursor:
-        faults.extend(
-            protocol.stored_stamp_faults(MEMBERSHIP_TABLE, columns, row)
-        )
+        faults.extend(protocol.stored_stamp_faults(MEMBERSHIP_TABLE, columns, row))
     return tuple(faults)
 
 
-def _natural_conflict_pks(
-    conn: sqlite3.Connection, spec: TableSpec, change: RowChange
-) -> tuple[tuple[str, ...], ...]:
+def _natural_conflict_pks(conn: sqlite3.Connection, spec: TableSpec, change: RowChange) -> tuple[tuple[str, ...], ...]:
     """Primary keys of DIFFERENT local rows holding this row's natural keys.
 
     Empty when the table has no natural key, when nothing local holds one, or
@@ -309,9 +316,7 @@ def _drop_superseded(
     row_pk = protocol.encode_row_pk(pk)
     if spec.name == track_lifecycle.TRACKS_TABLE:
         track_lifecycle.assert_hard_delete_allowed(conn, str(pk[0]))
-    conn.execute(
-        f"DELETE FROM {spec.name} WHERE {_pk_predicate(spec)}", tuple(pk)
-    )
+    conn.execute(f"DELETE FROM {spec.name} WHERE {_pk_predicate(spec)}", tuple(pk))
     for changelog in (HUB_CHANGELOG_TABLE, LOCAL_CHANGELOG_TABLE):
         conn.execute(
             f"DELETE FROM {changelog} WHERE table_name = ? AND row_pk = ?",
@@ -364,16 +369,14 @@ def _upsert(
         conn.execute(sql, tuple(values))
     except sqlite3.IntegrityError as exc:
         raise SyncApplyError(
-            f"{table}: applying row {list(values)[:len(spec.pk)]} violates a "
+            f"{table}: applying row {list(values)[: len(spec.pk)]} violates a "
             f"constraint ({exc}). Either the referenced parent row has not "
             f"reached this machine yet, or a UNIQUE index disagrees with the "
             f"peer's copy."
         ) from exc
 
 
-def _replace_members(
-    conn: sqlite3.Connection, playlist_id: str, members: Sequence[dict[str, Any]]
-) -> None:
+def _replace_members(conn: sqlite3.Connection, playlist_id: str, members: Sequence[dict[str, Any]]) -> None:
     """Whole-playlist replace (ADR 04 c5). Runs only when the playlist won.
 
     The existence probe below is an FK-safety check, not a display filter:
@@ -399,9 +402,7 @@ def _replace_members(
     ``tests/cloudsync/test_replace_members_soft_delete.py``.
     """
     columns = protocol.table_columns(conn, MEMBERSHIP_TABLE)
-    stored_tracks = _stored_track_ids(
-        conn, [str(member.get("stable_id") or "") for member in members]
-    )
+    stored_tracks = _stored_track_ids(conn, [str(member.get("stable_id") or "") for member in members])
     kept: list[tuple[Any, ...]] = []
     for member in members:
         offered = set(member)
@@ -421,7 +422,10 @@ def _replace_members(
         if track_id not in stored_tracks:
             log.warning(
                 "%s: playlist %s pos %r skipped; track %s is not here yet",
-                MEMBERSHIP_TABLE, playlist_id, member.get("position"), track_id,
+                MEMBERSHIP_TABLE,
+                playlist_id,
+                member.get("position"),
+                track_id,
             )
             continue
         kept.append(tuple(member[column] for column in columns))
@@ -444,14 +448,9 @@ def _write_members(
         values = {column: row[index] for index, column in enumerate(columns)}
         member_spec = MEMBERSHIP_SPEC
         pk = tuple(str(values[column]) for column in member_spec.pk)
-        conflict_trash.capture_stored_loser(
-            conn, MEMBERSHIP_TABLE, pk, conflict_trash.REASON_LWW_OVERWRITE
-        )
+        conflict_trash.capture_stored_loser(conn, MEMBERSHIP_TABLE, pk, conflict_trash.REASON_LWW_OVERWRITE)
     conn.execute(f"DELETE FROM {MEMBERSHIP_TABLE} WHERE playlist_id = ?", (playlist_id,))
-    sql = (
-        f"INSERT INTO {MEMBERSHIP_TABLE} ({', '.join(columns)}) "
-        f"VALUES ({', '.join('?' for _ in columns)})"
-    )
+    sql = f"INSERT INTO {MEMBERSHIP_TABLE} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})"
     position = columns.index("position")
     for values in kept:
         try:
@@ -522,10 +521,7 @@ def _apply(
     # stamp naming the same instant -- hub_changelog.received_at would look a
     # fraction of a second older than it really is.
     stamp = received_at or sync_stamp.canonical_now()
-    ordered = sorted(
-        changes,
-        key=lambda change: apply_rank(change.table, source="the offered batch"),
-    )
+    ordered = sorted(changes, key=_batch_apply_key)
     accepted = 0
     rejected = 0
     quarantined = 0
@@ -533,10 +529,11 @@ def _apply(
     identity_conflicts = 0
     faults: list[protocol.StampFault] = []
     remap: dict[str, str] = load_identity_remap(conn)
-    held: set[str] = set()
+    held = load_identity_holds(conn)
     identity_rejects: list[protocol.IdentityReject] = []
     identity_repairs: list[IdentityRepairRequest] = []
     rejected_rows: list[RejectedRow] = []
+    context = _ApplyContext(MetadataCandidateIndex(conn), LocalTrackPaths.for_connection(conn), record_changelog, stamp)
     # One PRAGMA table_info per table for the batch, not one per row (LIBM-120 L6).
     with protocol.table_columns_memo(conn):
         for change in ordered:
@@ -545,8 +542,7 @@ def _apply(
                 change,
                 remap,
                 held,
-                record_changelog,
-                stamp,
+                context=context,
                 hub_authoritative=hub_authoritative,
                 hub_row_authority=hub_row_authority,
             )
@@ -572,6 +568,10 @@ def _apply(
                 if outcome.status == "identity":
                     identity_conflicts += 1
             identity_repairs.extend(outcome.identity_repairs)
+    if record_changelog:
+        for location_id in context.local_paths.retained_location_ids:
+            if conn.execute("SELECT 1 FROM track_locations WHERE location_id=?", (location_id,)).fetchone():
+                _log_hub_change(conn, RowChange(table="track_locations", pk=(location_id,), values={}), stamp)
     return ApplyResult(
         accepted=accepted,
         rejected=rejected,
@@ -586,16 +586,69 @@ def _apply(
     )
 
 
+def _batch_apply_key(change: RowChange) -> tuple[int, int]:
+    """Parents first; within ``tracks``, tombstones before live rows (CLOUDSYNC-31).
+
+    A tombstone takes no part in content identity (``is_removed``), so applying
+    it first only takes a removed row out of the candidate set. Without this, a
+    live re-add earlier in the batch than the removal it follows could collapse
+    into the receiver's still-live copy of the removed row, so the outcome
+    turned on the batch's PK order.
+    """
+    rank = apply_rank(change.table, source="the offered batch")
+    return rank, 0 if change.table == "tracks" and is_removed(change.values) else 1
+
+
+def _reject_change(
+    conn: sqlite3.Connection,
+    change: RowChange,
+    verdict: _Resolution,
+    remap: dict[str, str],
+    context: _ApplyContext,
+) -> _ApplyOneOutcome:
+    """Record a refused row, retaining real local paths for identity losers."""
+    identity_reject: protocol.IdentityReject | None = None
+    reason = REASON_REMOVED_ON_HUB if verdict.tombstone_held else REASON_NOT_NEWER
+    if verdict.rewrite_incoming_to is not None:
+        paths = context.local_paths
+        selected = paths.choose(conn, verdict.rewrite_incoming_to, (change.pk[0],), change.values.get("file_path"))
+        paths.retain_legacy(conn, verdict.rewrite_incoming_to, change.values.get("file_path"))
+        paths.project(conn, verdict.rewrite_incoming_to, selected)
+        reason = REASON_IDENTITY_LOSER
+        record_identity_remap(conn, remap, change.pk[0], verdict.rewrite_incoming_to)
+        identity_reject = protocol.IdentityReject(
+            table="tracks",
+            offered_pk=str(change.pk[0]),
+            survivor_pk=verdict.rewrite_incoming_to,
+        )
+        context.metadata_index.refresh((change.pk[0], verdict.rewrite_incoming_to))
+    if verdict.tombstone_held and context.record_changelog:
+        # The sender still holds this row live. Its pull runs after its
+        # push, so a fresh changelog entry for the stored tombstone is
+        # what brings it back in line instead of leaving it diverged.
+        _log_hub_change(conn, change, context.stamp)
+    trash_reason = (
+        conflict_trash.REASON_TOMBSTONE
+        if verdict.tombstone_held
+        else (
+            conflict_trash.REASON_IDENTITY_COLLAPSE
+            if verdict.rewrite_incoming_to is not None
+            else conflict_trash.REASON_LWW_OVERWRITE
+        )
+    )
+    conflict_trash.capture_values_loser(change.table, change.pk, change.values, trash_reason)
+    return _ApplyOneOutcome(status="rejected", identity_reject=identity_reject, reject_reason=reason)
+
+
 def _apply_one(
     conn: sqlite3.Connection,
     change: RowChange,
     remap: dict[str, str],
     held: set[str],
-    record_changelog: bool,
-    stamp: str,
     *,
     hub_authoritative: bool = False,
     hub_row_authority: bool = False,
+    context: _ApplyContext,
 ) -> _ApplyOneOutcome:
     """Apply one rewritten row. Returns accepted/rejected/quarantined/identity."""
     if change.table == "tracks":
@@ -603,7 +656,9 @@ def _apply_one(
     else:
         rewritten = rewrite_incoming_change(change, remap)
     change = rewritten
-    if names_held_parent(change, held):
+    # A retried parent must be reevaluated so corrected identity can release
+    # children held by a previous HTTP batch (or a previous process).
+    if change.table != "tracks" and names_held_parent(change, held):
         return _ApplyOneOutcome(status="identity")
     spec = SPEC_BY_TABLE[change.table]
     columns, values = _checked_values(conn, change.table, spec, change)
@@ -613,8 +668,10 @@ def _apply_one(
         change,
         hub_authoritative=hub_authoritative,
         hub_row_authority=hub_row_authority,
+        metadata_index=context.metadata_index,
     )
     if verdict.identity_conflict:
+        record_identity_hold(conn, change.pk[0])
         held.add(change.pk[0])
         _log_identity_conflict(change)
         return _ApplyOneOutcome(status="identity")
@@ -627,48 +684,33 @@ def _apply_one(
             conflict_trash.REASON_QUARANTINE_DROP,
         )
         return _ApplyOneOutcome(status="quarantined", faults=verdict.faults)
+    if change.table == "tracks":
+        release_identity_hold(conn, held, change.pk[0])
     if verdict.loses:
-        identity_reject: protocol.IdentityReject | None = None
-        reason = REASON_REMOVED_ON_HUB if verdict.tombstone_held else REASON_NOT_NEWER
-        if verdict.rewrite_incoming_to is not None:
-            reason = REASON_IDENTITY_LOSER
-            record_identity_remap(
-                conn, remap, change.pk[0], verdict.rewrite_incoming_to
-            )
-            identity_reject = protocol.IdentityReject(
-                table="tracks",
-                offered_pk=str(change.pk[0]),
-                survivor_pk=verdict.rewrite_incoming_to,
-            )
-        if verdict.tombstone_held and record_changelog:
-            # The sender still holds this row live. Its pull runs after its
-            # push, so a fresh changelog entry for the stored tombstone is
-            # what brings it back in line instead of leaving it diverged.
-            _log_hub_change(conn, change, stamp)
-        trash_reason = conflict_trash.REASON_TOMBSTONE if verdict.tombstone_held else (
-            conflict_trash.REASON_IDENTITY_COLLAPSE
-            if verdict.rewrite_incoming_to is not None
-            else conflict_trash.REASON_LWW_OVERWRITE
-        )
-        conflict_trash.capture_values_loser(
-            change.table, change.pk, change.values, trash_reason
-        )
-        return _ApplyOneOutcome(
-            status="rejected", identity_reject=identity_reject, reject_reason=reason
-        )
+        return _reject_change(conn, change, verdict, remap, context)
     # Survivor PK must exist before children remap onto it. Incoming-wins
     # identity collapse writes the incoming row first, then moves stored
     # children, then drops the loser. The other order is a FOREIGN KEY
     # failure: the incoming PK is not stored yet.
     repairs: list[IdentityRepairRequest] = []
-    if conn.execute(
-        f"SELECT 1 FROM {change.table} WHERE {_pk_predicate(spec)} LIMIT 1",
-        tuple(change.pk),
-    ).fetchone() is not None:
-        conflict_trash.capture_stored_loser(
-            conn, change.table, change.pk, conflict_trash.REASON_LWW_OVERWRITE
-        )
+    selected_path = context.local_paths.before_upsert(
+        conn,
+        change.table,
+        change.pk[0],
+        change.values,
+        verdict.drop_stored_pks,
+    )
+    if (
+        conn.execute(
+            f"SELECT 1 FROM {change.table} WHERE {_pk_predicate(spec)} LIMIT 1",
+            tuple(change.pk),
+        ).fetchone()
+        is not None
+    ):
+        conflict_trash.capture_stored_loser(conn, change.table, change.pk, conflict_trash.REASON_LWW_OVERWRITE)
     _upsert(conn, change.table, spec, columns, values)
+    if change.table == "tracks":
+        context.local_paths.project(conn, change.pk[0], selected_path)
     for stored_pk in verdict.drop_stored_pks:
         if hub_authoritative:
             _remove_remap_loser(conn, remap, str(change.pk[0]))
@@ -676,9 +718,7 @@ def _apply_one(
                 if loser == stored_pk:
                     continue
                 if mapped == stored_pk:
-                    record_identity_remap(
-                        conn, remap, loser, str(change.pk[0])
-                    )
+                    record_identity_remap(conn, remap, loser, str(change.pk[0]))
         record_identity_remap(conn, remap, stored_pk, change.pk[0])
         remap_track_children(conn, stored_pk, change.pk[0])
         if hub_authoritative and change.table == "tracks":
@@ -697,24 +737,24 @@ def _apply_one(
             )
     if change.table == "playlists" and change.members is not None:
         _replace_members(conn, change.pk[0], change.members)
-    if record_changelog:
-        _log_hub_change(conn, change, stamp)
+    if context.record_changelog:
+        _log_hub_change(conn, change, context.stamp)
+    if change.table == "tracks":
+        context.metadata_index.refresh((change.pk[0], *verdict.drop_stored_pks))
     return _ApplyOneOutcome(status="accepted", identity_repairs=tuple(repairs))
 
 
 def _log_identity_conflict(change: RowChange) -> None:
     log.error(
-        "refusing the incoming %s row %s: it shares a content identity with "
-        "a stored row but their identity signals disagree (content_hash vs "
-        "ISRC). Neither row is collapsed and the local row is untouched.",
+        "refusing the incoming %s row %s: track identity is ambiguous or "
+        "the stored and incoming identity signals disagree. No collapse "
+        "was performed and the local rows are untouched.",
         change.table,
         list(change.pk),
     )
 
 
-def _log_quarantine(
-    change: RowChange, faults: Sequence[protocol.StampFault]
-) -> None:
+def _log_quarantine(change: RowChange, faults: Sequence[protocol.StampFault]) -> None:
     log.error(
         "refusing the incoming %s row %s: the LOCAL row it would be compared "
         "against cannot be ordered (%s), so the merge has no comparison to "
@@ -739,6 +779,8 @@ def _resolution_from_identity(
     Stamp faults on a matched stored row still win: collapsing on a
     comparison that was never made is the loss round 5 refused.
     """
+    if decision.faults:
+        return _Resolution(loses=False, faults=decision.faults)
     if decision.kind == "conflict":
         return _Resolution(loses=False, identity_conflict=True)
     for pk in decision.stored_pks:
@@ -756,6 +798,7 @@ def _resolution_from_identity(
 
 
 def _resolve_same_key(
+    conn: sqlite3.Connection,
     spec: TableSpec,
     change: RowChange,
     stored: tuple[Any, ...],
@@ -779,7 +822,9 @@ def _resolve_same_key(
         # local edit (an edit stamps a newer key), but a strictly older
         # pulled row would overwrite one.
         return _Resolution(loses=change.sort_key < stored_key)
-    return _Resolution(loses=change.sort_key <= stored_key)
+    return _Resolution(
+        loses=change.sort_key <= stored_key and not engine_playlist_completion.completes_stored_bundle(conn, change)
+    )
 
 
 def _lifecycle_resolution(lifecycle: track_lifecycle.LifecycleVerdict) -> _Resolution:
@@ -808,6 +853,7 @@ def _resolve_against_stored(
     *,
     hub_authoritative: bool = False,
     hub_row_authority: bool = False,
+    metadata_index: MetadataCandidateIndex | None = None,
 ) -> _Resolution:
     """Decide ``change`` against what is already stored, or quarantine it.
 
@@ -838,11 +884,9 @@ def _resolve_against_stored(
         lifecycle = None if hub_row_authority else track_lifecycle.judge(conn, change)
         if lifecycle is not None and _tombstone_outranks(lifecycle):
             return _lifecycle_resolution(lifecycle)
-        decision = resolve_track_identity(conn, change)
+        decision = resolve_track_identity(conn, change, metadata_index=metadata_index)
         if decision.kind != "none":
-            return _resolution_from_identity(
-                conn, spec, decision, hub_authoritative=hub_authoritative
-            )
+            return _resolution_from_identity(conn, spec, decision, hub_authoritative=hub_authoritative)
     conflict_pks = _natural_conflict_pks(conn, spec, change)
     if not conflict_pks:
         stored = _stored_stamps(conn, spec, change.pk)
@@ -857,14 +901,8 @@ def _resolve_against_stored(
                 "SELECT content_hash FROM tracks WHERE stable_id = ?",
                 (change.pk[0],),
             ).fetchone()
-            stored_hash = (
-                as_text(stored_row[0]) if stored_row is not None else None
-            )
-            if (
-                incoming_hash
-                and stored_hash
-                and incoming_hash != stored_hash
-            ):
+            stored_hash = as_text(stored_row[0]) if stored_row is not None else None
+            if incoming_hash and stored_hash and incoming_hash != stored_hash:
                 log_hash_conflict(
                     str(change.pk[0]),
                     incoming_hash,
@@ -874,9 +912,7 @@ def _resolve_against_stored(
                 )
         if hub_row_authority:
             return _Resolution(loses=False)
-        return _resolve_same_key(
-            spec, change, stored, hub_authoritative=hub_authoritative, lifecycle=lifecycle
-        )
+        return _resolve_same_key(conn, spec, change, stored, hub_authoritative=hub_authoritative, lifecycle=lifecycle)
     return _resolve_against_duplicates(
         conn,
         spec,
@@ -934,17 +970,10 @@ def _resolve_against_duplicates(
                 reason=conflict_trash.REASON_NATURAL_KEY_LOSER,
             )
         return _Resolution(loses=False)
-    if not all(
-        _duplicate_incoming_wins(
-            change, key, pk, pull_defers_on_tie=hub_authoritative
-        )
-        for pk, key in keys
-    ):
+    if not all(_duplicate_incoming_wins(change, key, pk, pull_defers_on_tie=hub_authoritative) for pk, key in keys):
         return _Resolution(loses=True)
     for conflict_pk in conflict_pks:
-        _drop_superseded(
-            conn, spec, conflict_pk, reason=conflict_trash.REASON_NATURAL_KEY_LOSER
-        )
+        _drop_superseded(conn, spec, conflict_pk, reason=conflict_trash.REASON_NATURAL_KEY_LOSER)
     return _Resolution(loses=False)
 
 
@@ -973,14 +1002,17 @@ def _log_hub_change(conn: sqlite3.Connection, change: RowChange, stamp: str) -> 
     )
 
 
-def finalize_identity_repairs(
-    conn: sqlite3.Connection, offer_pks: Sequence[str]
-) -> None:
+def finalize_identity_repairs(conn: sqlite3.Connection, offer_pks: Sequence[str]) -> None:
     """Drop former survivor rows after a bounded identity repair offer."""
     if not offer_pks:
         return
     spec = SPEC_BY_TABLE["tracks"]
+    remap = load_identity_remap(conn)
     for pk in offer_pks:
+        if pk in remap:
+            survivor = _follow_remap(remap, pk)
+            preserve_collapse_paths(conn, pk, survivor)
+            remap_track_children(conn, pk, survivor)
         _drop_superseded(conn, spec, (pk,))
 
 

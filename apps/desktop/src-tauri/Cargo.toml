@@ -24,12 +24,14 @@ url = "2"
 libc = "0.2"
 # Stable 16-byte WKWebsiteDataStore identifier (issue #6077). Already in
 # Cargo.lock as a transitive dep; DefaultHasher is not stable across rustc.
-sha2 = "0.10"
+sha2 = "0.11"
 # Native modal for the one failure this shell cannot recover from: the engine
 # did not come up. Without it that failure is a blank window, which is the
 # exact outcome the bundled-engine work exists to remove. The GTK backend
-# lets the Rust test gate compile the shell on its Linux runner.
-rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
+# lets the Rust test gate compile the shell on its Linux runner. Held at 0.17:
+# rfd 0.18 needs gtk-sys 0.19, but tauri still links gtk-sys 0.18, and only one
+# crate may link gtk-3, so 0.18 cannot resolve until tauri moves (issue #17168).
+rfd ={ version = "0.17", default-features = false, features = ["gtk3"] }
 # The auto-update channel. The plugin is the ONLY component that can apply an
 # update: it re-fetches the manifest itself, verifies the minisign signature
 # against `plugins.updater.pubkey`, and swaps the .app bundle. The engine's

@@ -21,7 +21,7 @@ from typing import Any
 from apps.cloud.asset_store import AssetS3Client, require_credentials
 from apps.cloud.config import CloudConfig, MissingEnvError
 from apps.shared.state.sync_tables import pk_predicate as _pk_predicate
-from apps.sync_hub.protocol import SPEC_BY_TABLE, UPDATED_AT, ORIGIN_DEVICE_ID, table_columns
+from apps.sync_hub.protocol import ORIGIN_DEVICE_ID, SPEC_BY_TABLE, UPDATED_AT, table_columns
 
 TRASH_PREFIX: str = "trash"
 RETENTION_DAYS: int = 14
@@ -241,6 +241,19 @@ def _stored_row_values(conn: sqlite3.Connection, table: str, pk: Sequence[str]) 
 
 
 _active_capture: ContextVar[ConflictTrashCapture | None] = ContextVar("conflict_trash_capture", default=None)
+_capture_disabled: ContextVar[bool] = ContextVar("conflict_trash_disabled", default=False)
+
+
+@contextmanager
+def disabled_capture() -> Iterator[None]:
+    """Suppress external publication while applying a disposable sync forecast."""
+    disabled = _capture_disabled.set(True)
+    capture = _active_capture.set(None)
+    try:
+        yield
+    finally:
+        _active_capture.reset(capture)
+        _capture_disabled.reset(disabled)
 
 
 def active_capture() -> ConflictTrashCapture | None:
@@ -273,6 +286,9 @@ def capture_pass(
 @contextmanager
 def maybe_capture_pass(conn: sqlite3.Connection) -> Iterator[ConflictTrashCapture | None]:
     """Use live R2 trash capture when credentials are configured."""
+    if _capture_disabled.get():
+        yield None
+        return
     try:
         cfg = CloudConfig.from_env()
         require_credentials(cfg)
@@ -312,13 +328,13 @@ def reset_capture_for_tests() -> None:
 
 
 __all__ = [
-    "RETENTION_DAYS",
-    "TRASH_PREFIX",
     "REASON_IDENTITY_COLLAPSE",
     "REASON_LWW_OVERWRITE",
     "REASON_NATURAL_KEY_LOSER",
     "REASON_QUARANTINE_DROP",
     "REASON_TOMBSTONE",
+    "RETENTION_DAYS",
+    "TRASH_PREFIX",
     "ConflictTrashCapture",
     "ConflictTrashError",
     "ExpiredTrashError",
@@ -328,6 +344,7 @@ __all__ = [
     "capture_pass",
     "capture_stored_loser",
     "capture_values_loser",
+    "disabled_capture",
     "maybe_capture_pass",
     "reset_capture_for_tests",
     "restore_record",

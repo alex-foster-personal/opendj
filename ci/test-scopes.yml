@@ -286,6 +286,7 @@ helper_carried_paths:
   - "apps/sync_hub/__init__.py"
   - "apps/sync_hub/conflict_trash.py"
   - "apps/sync_hub/digest_gate.py"
+  - "apps/sync_hub/digest_projection.py"
   - "apps/sync_hub/engine_common.py"
   - "apps/sync_hub/engine_identity.py"
   - "apps/sync_hub/engine_identity_map.py"
@@ -299,6 +300,8 @@ helper_carried_paths:
   - "apps/sync_hub/sync_set_held.py"
   - "apps/sync_hub/sync_set_identity.py"
   - "apps/sync_hub/sync_set_reasons.py"
+  - "apps/sync_hub/track_local_path.py"
+  - "apps/sync_hub/track_metadata_identity.py"
   - "tests/analysis/"
 
 # Tests no scope claims. Included in EVERY SCOPED plan rather than dropped from it.

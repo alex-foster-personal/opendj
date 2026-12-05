@@ -32,8 +32,9 @@ from apps.shared.state import sync_stamp
 from apps.shared.state.events import FakeEventBus
 from apps.shared.state.ingest import folder, folder_rescan
 from apps.shared.state.writer import StateWriter
-from apps.sync_hub import client, engine_apply, engine_identity, maintenance
+from apps.sync_hub import client, engine_apply, engine_identity, maintenance, protocol
 from apps.sync_hub import status as sync_status
+from apps.sync_hub.protocol import RowChange
 from tests.cloudsync.test_hub_sync import _DEV_B, _open, _set_track_title, _sync, _TestClientTransport
 
 pytestmark = pytest.mark.requirement("CLOUDSYNC-31")
@@ -377,3 +378,26 @@ def test_two_live_copies_of_the_same_audio_still_collapse(
     _ingest(spoke_a, tmp_path / "later", picked_by_user=False)
     assert _sync(spoke_a, hub, "spoke-a").accepted > 0
     assert _remaps(hub_dir) == collapsed, "a push retired a genuine duplicate's remap"
+
+
+# ----- batch order cannot decide a removal against its re-add ----------------
+
+
+def test_a_batch_applies_track_tombstones_before_live_tracks() -> None:
+    """[if] a pulled batch lists a live re-add before the removal's tombstone [then] the tombstone applies first, [else stop].
+
+    Since #17090 a hash_pending re-add matches on ``audio_hash``. Applied first, it
+    collapsed into the receiver's still-live copy of the removed row whenever its
+    random PK sorted earlier, so the outcome turned on PK order (nightly
+    46558701617). Tombstones take no part in identity, so ordering them first
+    only removes the stale candidate. Parents still precede children.
+    """
+    live = RowChange(table="tracks", pk=("aaaa",), values={"stable_id": "aaaa", protocol.DELETED_AT: None})
+    tombstone = RowChange(
+        table="tracks", pk=("ffff",), values={"stable_id": "ffff", protocol.DELETED_AT: "2026-12-01T00:00:00+00:00"}
+    )
+    child = RowChange(table="track_fields", pk=("aaaa", "comments"), values={})
+
+    ordered = sorted([child, live, tombstone], key=engine_apply._batch_apply_key)
+
+    assert ordered == [tombstone, live, child]

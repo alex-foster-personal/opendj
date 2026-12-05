@@ -30,6 +30,7 @@ class SyncTimings:
     local_digest_s: float
     total_s: float
     kind: SyncKind
+    preview_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class SyncFailureTimings:
     digest_s: float
     local_digest_s: float
     total_s: float
+    preview_s: float = 0.0
 
 
 def last_failure() -> SyncFailureTimings | None:
@@ -85,6 +87,7 @@ class PhaseTimer:
             local_digest_s=self._phase_s.get("local_digest", 0.0),
             total_s=time.perf_counter() - self._started,
             kind=classify(result, needs_full_offer_at_start=needs_full_offer_at_start),
+            preview_s=self._phase_s.get("preview", 0.0),
         )
 
     def failed(self) -> SyncFailureTimings:
@@ -96,6 +99,7 @@ class PhaseTimer:
             digest_s=self._phase_s.get("digest", 0.0),
             local_digest_s=self._phase_s.get("local_digest", 0.0),
             total_s=time.perf_counter() - self._started,
+            preview_s=self._phase_s.get("preview", 0.0),
         )
         PhaseTimer._last_failure = failure
         return failure

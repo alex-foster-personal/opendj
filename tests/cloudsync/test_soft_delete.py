@@ -426,6 +426,12 @@ _ALLOWED_HARD_DELETES: frozenset[tuple[str, str]] = frozenset({
     # DELETE of a retired remap row is the only correct shape (round 2 CI
     # green, Wed 16 Sep 2026).
     ("apps/sync_hub/engine_identity_map.py", "dynamic:REMAP_TABLE"),
+    # apps.sync_hub.engine_identity_map: the sync_identity_hold table records
+    # identity merges held back on THIS hub. Like the remap table it is local
+    # bookkeeping: not a protocol.SYNC_TABLES member, never crosses the wire,
+    # no deleted_at column, so a hard DELETE of a released hold row is the
+    # only correct shape.
+    ("apps/sync_hub/engine_identity_map.py", "dynamic:HOLD_TABLE"),
     # apps.sync_hub.engine_apply._drop_superseded -- the one place a hard
     # DELETE against an arbitrary SYNC_TABLES member is correct by design:
     # two peers minted different natural-key duplicates (round 1 finding

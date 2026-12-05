@@ -228,7 +228,8 @@ class _PlaylistWriterMixin:
             )
             self.bus.publish(ev)
 
-    def _append_membership_stable_ids(self: _WriterHost, playlist_id: str, stable_ids: list[str]) -> None:
+    def append_playlist_members(self: _WriterHost, playlist_id: str, stable_ids: list[str]) -> None:
+        """Append ``stable_ids`` after the last live member of ``playlist_id``."""
         if not stable_ids:
             return
         row = self._conn.execute(
@@ -263,7 +264,7 @@ class _PlaylistWriterMixin:
                 for rb_id, sid in zip(rb_content_ids, stable_ids, strict=True)
                 if rb_id not in vendor_in_pl and sid not in set(existing)
             ]
-            self._append_membership_stable_ids(playlist_id, to_add)
+            self.append_playlist_members(playlist_id, to_add)
             return
         self.set_playlist_memberships(playlist_id, stable_ids)
 

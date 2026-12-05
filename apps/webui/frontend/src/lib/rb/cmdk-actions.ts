@@ -17,7 +17,7 @@
  * guard. In the Tauri shell a "Library on second screen" row opens or focuses
  * the second-screen library window (SECONDSCREEN-11715).
  */
-import { PALETTE_REGISTRY, type PaletteBarRun, type PaletteContext, type PaletteDeck } from '$lib/palette/commands';
+import { PALETTE_REGISTRY, type PaletteArg, type PaletteBarRun, type PaletteContext, type PaletteDeck } from '$lib/palette/commands';
 import type { SettingDef } from '$lib/settings/catalog-types';
 import { settingsQueryTokens } from '$lib/settings/search';
 import type { PerformanceCommandId } from '$lib/keyboard/command-registry';
@@ -61,6 +61,10 @@ export interface CommandAction {
 		| { type: 'palette'; run: PaletteBarRun };
 	/** Registry keywords for ranking and `actionRows` token matching. */
 	keywords?: readonly string[];
+	/** Registry args: a non-empty list sends the bar into the argument step (#15827). */
+	args?: readonly PaletteArg[];
+	/** Palette registry id, so the argument step can rebuild the run from typed values. */
+	paletteId?: string;
 }
 
 export type CmdkAction = SettingAction | CommandAction;
@@ -325,6 +329,8 @@ export function paletteCommandRows(ctx: PaletteContext, query: string): CommandA
 			label,
 			hint,
 			keywords: entry.keywords,
+			args: entry.args,
+			paletteId: entry.id,
 			command: { type: 'palette', run: built }
 		});
 	}

@@ -170,7 +170,7 @@ def lyrics_terminal_ids(
             (digest for name, digest in (index.get(stable_id) or {}).items() if name.startswith("vocals.")),
             None,
         )
-        if fetch_verdicts.is_terminal_fresh(verdict, vocals_sha256):
+        if fetch_verdicts.is_terminal_fresh(verdict, vocals_sha256, data_dir=data_dir):
             terminal.add(stable_id)
     return terminal
 

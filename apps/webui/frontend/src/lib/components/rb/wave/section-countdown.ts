@@ -22,7 +22,7 @@ export interface SectionCountdown {
 }
 
 /** Grid beats from the playhead up to (not including) `untilMs`, by binary search. */
-function beatsBetween(beatsMs: readonly number[], fromMs: number, untilMs: number): number {
+export function beatsBetween(beatsMs: readonly number[], fromMs: number, untilMs: number): number {
 	const firstAtOrAfter = (t: number): number => {
 		let lo = 0;
 		let hi = beatsMs.length;

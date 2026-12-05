@@ -350,6 +350,10 @@ export interface WaveRowFrame {
 	 * bottom half of a split row passes false (its text would read upside
 	 * down), keeping the band tints only. */
 	sectionLabels?: boolean;
+	/** STRUCTUI `sections_sticky_title` (#15369): the playhead's section pinned as a chip; default false. */
+	sectionsStickyTitle?: boolean;
+	/** STRUCTUI `sections_next_countdown` (#15369): "DROP in N bars" beside the playhead; default false. */
+	sectionsNextCountdown?: boolean;
 	/** DECKUX-20: user-selected paint style; default tri-band. */
 	waveformDesign?: WaveformDesign;
 	/** WAVEQS-11733: 'full' (default) mirrored about the centre line; 'half' single-sided from the bottom baseline. */
@@ -521,6 +525,17 @@ export function drawWaveRow(ctx: CanvasRenderingContext2D, frame: WaveRowFrame):
 				sectionsMainStyle,
 				h
 			);
+			if (frame.sectionsStickyTitle === true) {
+				sectionsApi.drawStickySectionTitle(ctx, spans, frame.positionMs, palette.sections, sectionsMainStyle, h);
+			}
+			if (frame.sectionsNextCountdown === true) {
+				const beats = frame.anlz.beatgrid?.beats;
+				const countdown =
+					beats === undefined
+						? null
+						: sectionsApi.nextDropCountdown(spans, frame.positionMs, sectionsApi.beatTimesMs(beats));
+				sectionsApi.drawNextDropCountdown(ctx, countdown, playheadFrac * w, h, palette.sections);
+			}
 		}
 		const cueMarkers = frame.cueMarkers ?? ALL_CUE_MARKERS_VISIBLE;
 		if (cueMarkers.loop) {

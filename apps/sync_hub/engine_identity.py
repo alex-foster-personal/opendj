@@ -4,7 +4,8 @@ Path-tier (``inferred``) ``stable_id`` is minted from a local path and mtime,
 so it is never a merge key. Merge identity is ``content_hash`` or
 tag-independent ``audio_hash`` first, then a
 normalizable ISRC, then a fingerprint-tier ``stable_id`` (already a global
-PK, so ordinary LWW covers it).
+PK, so ordinary LWW covers it). Hashless rows may also match one compatible
+group by complete normalized title/artists and duration within 1000 ms.
 
 When an incoming ``tracks`` row shares a content identity with a stored row
 under a different PK, the merge keeps one survivor (deterministic LWW, with
@@ -43,12 +44,13 @@ from apps.sync_hub.engine_identity_queries import (
 )
 from apps.sync_hub.protocol import MEMBERSHIP_SPEC, MEMBERSHIP_TABLE, SPEC_BY_TABLE, RowChange
 from apps.sync_hub.sync_set import PARENT_KEYS
+from apps.sync_hub.track_metadata_identity import MetadataCandidateIndex
 
 log = logging.getLogger("apps.sync_hub.engine")
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-Kind = Literal["none", "conflict", "incoming_wins", "incoming_loses"]
+Kind = Literal["none", "conflict", "quarantined", "incoming_wins", "incoming_loses"]
 
 
 class SyncIdentityPreflightError(RuntimeError):
@@ -67,6 +69,7 @@ class IdentityDecision:
     kind: Kind
     stored_pks: tuple[str, ...] = ()
     survivor_pk: str | None = None
+    faults: tuple[protocol.StampFault, ...] = ()
 
 
 def _ident(name: str) -> str:
@@ -105,18 +108,51 @@ def _signals_conflict(incoming: Mapping[str, Any], stored: StoredMatch) -> bool:
     return False
 
 
-def _find_matches(conn: sqlite3.Connection, change: RowChange) -> list[StoredMatch]:
+def _find_matches(
+    conn: sqlite3.Connection, change: RowChange, metadata_index: MetadataCandidateIndex | None
+) -> tuple[list[StoredMatch], bool]:
     incoming_pk = change.pk[0]
     content_hash = as_text(change.values.get("content_hash"))
     audio_hash = as_text(change.values.get("audio_hash"))
     if content_hash or audio_hash:
         matches = matches_by_hash(conn, incoming_pk, content_hash, audio_hash)
         if matches:
-            return matches
+            return matches, False
     isrc = normalise_isrc(as_text(change.values.get("isrc")))
     if isrc:
-        return matches_by_isrc(conn, incoming_pk, isrc, as_text(change.values.get("isrc")))
-    return []
+        matches = matches_by_isrc(conn, incoming_pk, isrc, as_text(change.values.get("isrc")))
+        if matches:
+            return matches, False
+    if not content_hash and not audio_hash:
+        index = metadata_index if metadata_index is not None else MetadataCandidateIndex(conn)
+        return index.matches(change.values, incoming_pk), True
+    return [], False
+
+
+def _metadata_conflict(incoming: Mapping[str, Any], matches: Sequence[StoredMatch]) -> bool:
+    """Metadata may identify one strong group, never choose among recordings."""
+    isrcs = {normalise_isrc(as_text(incoming.get("isrc")))}
+    isrcs.update(normalise_isrc(match.isrc) for match in matches)
+    if len(isrcs - {None}) > 1:
+        return True
+    return len(matches) > 1 and not _one_metadata_candidate_group(matches)
+
+
+def _one_metadata_candidate_group(matches: Sequence[StoredMatch]) -> bool:
+    """Multiple candidates need a shared hash family or uncontradicted ISRC."""
+    # Multiple rows must have one shared stronger key. Hashless metadata twins
+    # are distinct possible survivors until the hub has persisted a verdict.
+    content_hashes = {match.content_hash for match in matches}
+    audio_hashes = {match.audio_hash for match in matches}
+    if (len(content_hashes) == 1 and None not in content_hashes) or (
+        len(audio_hashes) == 1 and None not in audio_hashes
+    ):
+        return True
+    common_isrc = {normalise_isrc(match.isrc) for match in matches}
+    return (
+        len(common_isrc) == 1 and None not in common_isrc
+        and len(content_hashes - {None}) <= 1 and len(audio_hashes - {None}) <= 1
+    )
 
 
 def is_removed(values: Mapping[str, Any]) -> bool:
@@ -135,25 +171,30 @@ def is_removed(values: Mapping[str, Any]) -> bool:
     return values.get(protocol.DELETED_AT) is not None
 
 
-def resolve_track_identity(conn: sqlite3.Connection, change: RowChange) -> IdentityDecision:
+def resolve_track_identity(
+    conn: sqlite3.Connection, change: RowChange, *, metadata_index: MetadataCandidateIndex | None = None
+) -> IdentityDecision:
     """Decide content identity for an incoming ``tracks`` row.
 
     Fingerprint-tier PKs are already global; this function only fires for a
     different stored PK sharing ``content_hash`` or a normalizable ISRC.
-    Path-tier ``stable_id`` is ignored on purpose. Rows offered as
-    ``hash_pending`` skip merge-key lookup until a hash arrives (ADR-0068).
+    Path-tier ``stable_id`` is ignored on purpose. Hashless rows, including
+    ``hash_pending``, may match one unambiguous complete metadata identity.
     """
     if change.table != "tracks":
         return IdentityDecision(kind="none")
-    if change.hash_pending:
-        return IdentityDecision(kind="none")
     if is_removed(change.values):
         return IdentityDecision(kind="none")
-    matches = _find_matches(conn, change)
+    matches, metadata = _find_matches(conn, change, metadata_index)
     if not matches:
         return IdentityDecision(kind="none")
     stored_pks = tuple(match.pk for match in matches)
-    if any(_signals_conflict(change.values, match) for match in matches):
+    faults = tuple(fault for match in matches for fault in match.faults)
+    if faults:
+        return IdentityDecision(kind="quarantined", stored_pks=stored_pks, faults=faults)
+    if (metadata and _metadata_conflict(change.values, matches)) or any(
+        _signals_conflict(change.values, match) for match in matches
+    ):
         return IdentityDecision(kind="conflict", stored_pks=stored_pks)
     if all(_incoming_beats(change, match.sort_key, match.pk) for match in matches):
         return IdentityDecision(kind="incoming_wins", stored_pks=stored_pks)

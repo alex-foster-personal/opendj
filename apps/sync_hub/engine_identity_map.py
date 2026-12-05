@@ -23,8 +23,10 @@ from apps.shared.state import db as state_db
 from apps.sync_hub import protocol
 from apps.sync_hub.engine_identity import _follow_remap, losers_with_children, remap_track_children
 from apps.sync_hub.sync_set import identity_duplicate_remap
+from apps.sync_hub.track_local_path import preserve_collapse_paths
 
 REMAP_TABLE: str = "sync_identity_remap"
+HOLD_TABLE: str = "sync_identity_hold"
 
 #: Loser/survivor pairs remapped per write transaction. Matches
 #: ``client.PUSH_BATCH_ROWS`` in spirit: a 900+ row backlog (issue #3251)
@@ -49,6 +51,28 @@ class IdentityRepairRequest:
 
     hub_survivor_pk: str
     offer_pk: str
+
+
+def load_identity_holds(conn: sqlite3.Connection) -> set[str]:
+    """Ambiguous incoming track IDs, including earlier committed batches."""
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (HOLD_TABLE,)).fetchone()
+    if exists is None:
+        return set()
+    return {str(row[0]) for row in conn.execute(f"SELECT stable_id FROM {HOLD_TABLE}")}
+
+
+def record_identity_hold(conn: sqlite3.Connection, stable_id: str) -> None:
+    """Hold later dependent offers in the caller's transaction, without storing a track."""
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {HOLD_TABLE} (stable_id TEXT PRIMARY KEY)")
+    conn.execute(f"INSERT OR IGNORE INTO {HOLD_TABLE} (stable_id) VALUES (?)", (stable_id,))
+
+
+def release_identity_hold(conn: sqlite3.Connection, held: set[str], stable_id: str) -> None:
+    """A successful parent reevaluation releases its children for future batches."""
+    if stable_id not in held:
+        return
+    conn.execute(f"DELETE FROM {HOLD_TABLE} WHERE stable_id = ?", (stable_id,))
+    held.remove(stable_id)
 
 
 def ensure_identity_remap_table(conn: sqlite3.Connection) -> None:
@@ -156,8 +180,7 @@ class PersistedRemap:
 
 def _remove_remap_loser(conn: sqlite3.Connection, remap: dict[str, str], loser_pk: str) -> None:
     """Drop one persisted remap row and keep the in-memory map aligned."""
-    if loser_pk in remap:
-        del remap[loser_pk]
+    remap.pop(loser_pk, None)
     ensure_identity_remap_table(conn)
     conn.execute(
         f"DELETE FROM {REMAP_TABLE} WHERE loser_pk = ?",
@@ -197,6 +220,7 @@ def apply_hub_identity_rejects(
             if mapped == offered:
                 record_identity_remap(conn, remap, loser, survivor)
         record_identity_remap(conn, remap, offered, survivor)
+        preserve_collapse_paths(conn, offered, survivor)
         remap_track_children(conn, offered, survivor)
         applied += 1
         repairs.append(IdentityRepairRequest(hub_survivor_pk=survivor, offer_pk=offered))
@@ -316,16 +340,20 @@ def prepare_spoke_identity(conn: sqlite3.Connection) -> int:
 
 
 __all__ = [
+    "HOLD_TABLE",
     "IDENTITY_REMAP_BATCH_ROWS",
+    "REMAP_TABLE",
     "IdentityRepairRequest",
     "PersistedRemap",
-    "REMAP_TABLE",
     "_remove_remap_loser",
     "apply_hub_identity_rejects",
     "effective_identity_remap",
     "ensure_identity_remap_table",
+    "load_identity_holds",
     "load_identity_remap",
     "prepare_spoke_identity",
+    "record_identity_hold",
     "record_identity_remap",
+    "release_identity_hold",
     "retire_tombstoned_remap_losers",
 ]

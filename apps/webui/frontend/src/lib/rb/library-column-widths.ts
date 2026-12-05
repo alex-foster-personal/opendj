@@ -100,6 +100,9 @@ export function compactUtilityWidths(
 		funnel: COL_DEFAULTS.funnel,
 		err: COL_DEFAULTS.err,
 		cloud: COL_DEFAULTS.cloud,
-		order: Math.max(COL_DEFAULTS.order, String(maxRowOrder).length * 5 + 12)
+		// LIBUX-17204: +16, not +12. The reorder grip and its gap take about
+		// 12px, so at +12 a two-digit row number overflowed the cell by 1px
+		// and rendered as an ellipsis ("10" showed as "...").
+		order: Math.max(COL_DEFAULTS.order, String(maxRowOrder).length * 5 + 16)
 	};
 }

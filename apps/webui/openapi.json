@@ -10080,6 +10080,16 @@
             "description": "UTC time of the last scheduler beat, fresh or stale",
             "title": "Heartbeat At"
           },
+          "incoming_forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomingForecastOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "last_pull_at": {
             "anyOf": [
               {
@@ -17563,6 +17573,32 @@
         "title": "FolderWatchOut",
         "type": "object"
       },
+      "ForecastSampleOut": {
+        "properties": {
+          "artists": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artists",
+            "type": "array"
+          },
+          "stable_id": {
+            "title": "Stable Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stable_id",
+          "title",
+          "artists"
+        ],
+        "title": "ForecastSampleOut",
+        "type": "object"
+      },
       "FrameProbeSample": {
         "description": "One window of the opt-in in-page frame probe (PERFPROBE-01).\n\nMeasured inside the page so every shell, including WKWebView with no\ndebugging port, reports the same numbers the same way.",
         "properties": {
@@ -20567,6 +20603,115 @@
           "playlist_name"
         ],
         "title": "ImportJobOut",
+        "type": "object"
+      },
+      "IncomingForecastOut": {
+        "description": "Persisted incoming-pull forecast, separate from the latest run outcome.",
+        "properties": {
+          "adds": {
+            "title": "Adds",
+            "type": "integer"
+          },
+          "age_status": {
+            "title": "Age Status",
+            "type": "string"
+          },
+          "collapses": {
+            "title": "Collapses",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "local_seq": {
+            "title": "Local Seq",
+            "type": "integer"
+          },
+          "observed_end_seq": {
+            "title": "Observed End Seq",
+            "type": "integer"
+          },
+          "observed_hub_seq": {
+            "title": "Observed Hub Seq",
+            "type": "integer"
+          },
+          "peer": {
+            "title": "Peer",
+            "type": "string"
+          },
+          "previous_sync_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Sync At"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "samples": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ForecastSampleOut"
+              },
+              "type": "array"
+            },
+            "title": "Samples",
+            "type": "object"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source_pull_seq": {
+            "title": "Source Pull Seq",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "peer",
+          "generation",
+          "reason",
+          "previous_sync_at",
+          "source_pull_seq",
+          "observed_hub_seq",
+          "observed_end_seq",
+          "local_seq",
+          "status",
+          "scope",
+          "age_status",
+          "adds",
+          "collapses",
+          "held",
+          "samples"
+        ],
+        "title": "IncomingForecastOut",
         "type": "object"
       },
       "InferIn": {
@@ -47057,6 +47202,16 @@
             "title": "Full Offer Pending",
             "type": "boolean"
           },
+          "incoming_forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomingForecastOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "last_run": {
             "anyOf": [
               {
@@ -71002,7 +71157,7 @@
                 }
               }
             },
-            "description": "CLOUDSYNC_SYNC_IN_PROGRESS: a sync is already running in this process; refused before syncing, so NOT journaled (force=true does not bypass this). CLOUDSYNC_SYNC_DEFERRED: Gig posture or a playing deck blocked sync before any hub I/O when force=false; NOT journaled. CLOUDSYNC_SYNC_REFUSED: the sync raised one of run_sync's declared refusals (digest mismatch, still moving, schema version mismatch, apply or protocol error) or the hub answered HTTP 409 SYNC_WIRE_VERSION / SYNC_SCHEMA_VERSION; journaled as error."
+            "description": "CLOUDSYNC_SYNC_IN_PROGRESS: a sync is already running in this process; refused before syncing (force=true does not bypass this). A force=false refusal is NOT journaled; a force=true refusal IS journaled as deferred tagged [forced override rejected: sync_in_progress]. CLOUDSYNC_SYNC_DEFERRED: Gig posture or a playing deck blocked sync before any hub I/O when force=false; NOT journaled. CLOUDSYNC_SYNC_REFUSED: the sync raised one of run_sync's declared refusals (digest mismatch, still moving, schema version mismatch, apply or protocol error) or the hub answered HTTP 409 SYNC_WIRE_VERSION / SYNC_SCHEMA_VERSION; journaled as error."
           },
           "422": {
             "content": {

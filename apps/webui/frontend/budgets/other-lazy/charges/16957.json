@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 768296,
+  "measured_with_pr": 769156,
+  "sha": "84e3c6eca9",
+  "date": "Tue 1 Dec 2026",
+  "reason": "PR #16957 adds the Cmd K v2 inline argument step (argument-step.ts and CommandBarV2 wiring); CI measured +860 B gzip on other-lazy (768296 -> 769156) over main at job 143032725287, ceiled to 1 KiB.",
+  "payback": "none planned; the growth is this PR's own argument-step code on this surface"
+}

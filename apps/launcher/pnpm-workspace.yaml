@@ -4,3 +4,6 @@
 # failing before a single test ran (issue #1542).
 allowBuilds:
   esbuild: true
+# Security floors for transitive dependencies (osv-scanner high/critical findings, Sat 5 Dec 2026).
+overrides:
+  ws@8: ^8.23.0

@@ -46,6 +46,7 @@ from apps.shared.sync_runtime_gates import (
 )
 from apps.sync_hub import client as sync_client
 from apps.sync_hub import enrollment_credentials, maintenance, maintenance_enroll
+from apps.sync_hub import status as sync_status
 from apps.sync_hub.transport import is_wire_version_refusal
 from apps.sync_hub.scheduler_owed import mark_scheduler_owed
 from apps.sync_hub.single_flight import sync_lock_for
@@ -209,8 +210,10 @@ SYNC_RESPONSES: dict[int | str, dict[str, Any]] = {
     **LOCAL_ONLY_RESPONSE,
     409: _declared(
         "CLOUDSYNC_SYNC_IN_PROGRESS: a sync is already running in this "
-        "process; refused before syncing, so NOT journaled (force=true does "
-        "not bypass this). "
+        "process; refused before syncing (force=true does not bypass this). "
+        "A force=false refusal is NOT journaled; a force=true refusal IS "
+        "journaled as deferred tagged [forced override rejected: "
+        "sync_in_progress]. "
         "CLOUDSYNC_SYNC_DEFERRED: Gig posture or a playing deck blocked sync "
         "before any hub I/O when force=false; NOT journaled. "
         "CLOUDSYNC_SYNC_REFUSED: the sync raised one of run_sync's declared "
@@ -263,9 +266,11 @@ def require_local_operator(request: Request) -> None:
 
 
 @contextmanager
-def _one_sync_at_a_time(data_dir: Path) -> Iterator[None]:
+def _one_sync_at_a_time(data_dir: Path, *, force: bool) -> Iterator[None]:
     lock = sync_lock_for(data_dir)
     if not lock.acquire(blocking=False):
+        if force:
+            sync_status.journal_forced_override_rejected(data_dir, DEFER_REASON_SYNC_IN_PROGRESS)
         raise _refuse(
             409,
             "CLOUDSYNC_SYNC_IN_PROGRESS",
@@ -360,7 +365,7 @@ def run_sync_round(body: SyncRunIn, request: Request) -> SyncRunOut:
     )
     if reason is not None:
         raise _refuse(409, "CLOUDSYNC_SYNC_DEFERRED", f"CloudSync sync deferred: {reason}")
-    with _one_sync_at_a_time(data_dir):
+    with _one_sync_at_a_time(data_dir, force=body.force):
         try:
             result = maintenance.sync(
                 data_dir,

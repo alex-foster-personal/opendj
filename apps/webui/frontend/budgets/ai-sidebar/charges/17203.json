@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 60200,
+  "measured_with_pr": 60707,
+  "sha": "ea49ed490d",
+  "date": "Sat 5 Dec 2026",
+  "reason": "PR #17203 bumps dompurify to 3.5.0 to clear high-severity advisories; CI measured +507 B gzip on ai-sidebar (60200 -> 60707) over main, ceiled to 1 KiB with room for a different runner.",
+  "payback": "none planned; the growth is the patched sanitizer itself"
+}

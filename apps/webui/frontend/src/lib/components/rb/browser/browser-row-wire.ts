@@ -25,7 +25,7 @@ import {
 import { normalizeRating } from '$lib/rating';
 import { CLOUD_STEMS_ROW_TITLE, stemCellKind, type StemCellFacts } from '$lib/rb/stem-cell';
 import { playFactsFromUnknown } from './last-played';
-import type { BrowserRow } from './pane-contract.svelte';
+import type { BrowserRow, BrowserRowEnrichment } from './pane-contract.svelte';
 import {
 	cloudPolicyUpfrontRefusal,
 	type DeckLoadRefusalWire
@@ -486,8 +486,51 @@ export function rowFromListWire(track: TrackListItemWire, order: number): Browse
 		lyrics: track.lyrics ?? null,
 		grid_quality: track.grid_quality ?? null,
 		is_remix: track.is_remix ?? null,
-		is_radio_edit: track.is_radio_edit ?? null
+		is_radio_edit: track.is_radio_edit ?? null,
+		enrichment: decodeEnrichment(track.enrichment)
 	};
+}
+
+const isStringArray = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+/**
+ * Issue #15394: the listing's title-fix enrichment, flattened for the row.
+ * Absent or null means no live proposal (undefined); any other shape is a
+ * broken backend contract and throws rather than guessing a state.
+ */
+export function decodeEnrichment(value: unknown): BrowserRowEnrichment | undefined {
+	if (value === null || value === undefined) return undefined;
+	const wire = value as { state?: unknown; fields?: Record<string, unknown> | null };
+	const fields = wire.fields;
+	if (
+		(wire.state !== 'proposed' && wire.state !== 'approved') ||
+		typeof fields !== 'object' ||
+		fields === null ||
+		typeof fields.proposed_title !== 'string' ||
+		typeof fields.proposed_artist !== 'string' ||
+		!isStringArray(fields.tags)
+	) {
+		throw new Error(`listing row enrichment malformed: ${JSON.stringify(value)}`);
+	}
+	return {
+		state: wire.state,
+		proposed_title: fields.proposed_title,
+		proposed_artist: fields.proposed_artist,
+		tags: fields.tags
+	};
+}
+
+/** Issue #15394: the row after its proposal was approved (applied) or rejected. */
+export function rowAfterProposalDecision(
+	row: BrowserRow,
+	decision: 'apply' | 'reject'
+): BrowserRow {
+	if (decision === 'reject') return { ...row, enrichment: undefined };
+	else if (row.enrichment === undefined) {
+		throw new Error(`row ${row.stable_id} has no enrichment to approve`);
+	}
+	return { ...row, enrichment: { ...row.enrichment, state: 'approved' } };
 }
 
 /** What a library index row says before `POST /library/row-assets` answers for

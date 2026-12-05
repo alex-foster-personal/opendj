@@ -42,7 +42,7 @@ HEADER: str = """\
 # {min_seconds:g} s together, although the durations ledger records them under it (the cost
 # of a deselected slow sibling lands on them). They still run in the sharded lane and the
 # nightly full lane, and an always-fast entry still wins. Every entry must match a collected
-# test, or the fast tier refuses to run. SMARTEST-CI round 30, private-path-redacted.
+# test, or the fast tier refuses to run. SMARTEST-CI round 30.
 # Regenerate rather than hand-edit.
 """
 

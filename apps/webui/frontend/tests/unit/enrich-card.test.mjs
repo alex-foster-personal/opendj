@@ -330,6 +330,19 @@ test('BPM over songs: under the share of none is the ready tone', () => {
 	assert.equal(note.tone, 'note');
 });
 
+test('ENRICH-17210: a key gap with nothing left to analyse is a note, not a lane still running', () => {
+	const s = songSummary({ key: { done: 15, declined: 9, missing: 0, declined_reasons: { no_tonal_center: 9 } } });
+	s.analysis.lanes.key.usable_songs = { denominator: 'songs', total: 24, ready: 15, none: 9, by_source: { open_dj: 15 }, allowable: false };
+	const [value] = card.analysisLines(s).filter((l) => l.lane === 'key');
+	assert.deepEqual([value.tone, value.text], ['note', 'Key: 15 of 24 songs ready (15 from Open DJ), 9 with no answer']);
+	assert.doesNotMatch(card.collapsedLine(s).text, /still running/);
+	// Mutation control: with tracks still to analyse the same gap is still working.
+	s.analysis.lanes.key.missing = 3;
+	s.analysis.lanes.key.songs = { ...s.analysis.lanes.key.songs, missing: 3 };
+	const [busy] = card.analysisLines(s).filter((l) => l.lane === 'key');
+	assert.equal(busy.tone, 'working');
+});
+
 test('stems read lyrics-style from the real separated count', () => {
 	assert.equal(
 		card.stemsText({ state: 'ask', pending: 1222, reason: null, separated: 812, not_yet: 400 }),

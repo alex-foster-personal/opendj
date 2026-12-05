@@ -26,6 +26,7 @@ from apps.lyrics.cache import LyricLine, Lyrics
 from apps.lyrics.fetch_verdicts import FetchVerdict, utc_now_iso, write_verdict
 from apps.lyrics.lookup_metadata import lookup_metadata_problem
 from apps.lyrics.lrclib_query import asr_cache_upgrade, lrclib_query_params, mark_asr_rechecked
+from apps.lyrics.no_transport_verdict import record_no_transport_or_raise
 from apps.shared.state.user_values import effective_identity_sql
 
 LRCLIB_GET_URL = "https://lrclib.net/api/get"
@@ -202,8 +203,8 @@ class LyricsFetchService:
                 hub_code=exc.code,
                 hub_message=exc.message,
             )
-        except LyricsAsrFetchError:
-            raise
+        except LyricsAsrFetchError as exc:
+            return record_no_transport_or_raise(self.data_dir, track.stable_id, vocals_sha256, exc, FetchResult)
         parsed_words = parse_asr_words(list(transcript.words))
         if not parsed_words:
             write_verdict(

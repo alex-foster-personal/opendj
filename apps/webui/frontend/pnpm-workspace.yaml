@@ -17,5 +17,6 @@ patchedDependencies:
 # merge-key/omap advisories, fixed 4.3.2); cookie via @sveltejs/kit
 # (out-of-bounds name/path/domain characters, fixed 0.7.0).
 overrides:
+  ws@8: ^8.23.0
   js-yaml@4: ^4.3.2
   cookie@<0.7.0: ^0.7.0

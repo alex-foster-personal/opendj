@@ -6,7 +6,11 @@ import type { components } from '$lib/api-types';
 import { applySettingChange, readSettingValue } from '$lib/settings/apply';
 import { customiseScreen } from '$lib/settings/customise-screens';
 import { EMPTY_OVERLAY } from '$lib/rb/library-works';
-import { browserRows } from '../../../../sandbox/fixtures/browser-rows';
+import {
+	approvedEnrichmentRow,
+	browserRows,
+	proposedEnrichmentRow
+} from '../../../../sandbox/fixtures/browser-rows';
 import { createPaneStore, makeClientRowProvider } from './pane-contract.svelte';
 import { MISSING_TRACKS_RETENTION_EXPLANATION } from './missing-tracks';
 import { applyOptimisticEntriesMove } from '$lib/library/entries-move-local';
@@ -49,62 +53,62 @@ function neverPlayed(stableId: string): components['schemas']['TrackPlaysOut'] {
 	};
 }
 
+const META_HANDLERS = [
+	http.get('/api/v1/settings', () =>
+		HttpResponse.json({
+			groups: [
+				{
+					group: 'Runtime policy',
+					items: [
+						{ key: 'hide_broken_playlist_min_available_tracks', value: 4, tbd: false },
+						{ key: 'anlz_points_default', value: 38400, tbd: false },
+						{ key: 'anlz_points_min', value: 100, tbd: false },
+						{ key: 'anlz_points_max', value: 38400, tbd: false },
+						{ key: 'file_exists_ttl_s', value: 30, tbd: false }
+					]
+				}
+			]
+		})
+	),
+	http.post('/api/v1/client-errors', () => new HttpResponse(null, { status: 204 })),
+	http.get('/api/v1/mytags/catalog', () => HttpResponse.json({ tags: [] })),
+	http.get('/api/v1/mytags/assignments', () => HttpResponse.json({ tracks: {} })),
+	http.get('/api/v1/tag-types', () => HttpResponse.json({ rows: [] })),
+	// TrackContextMenu reads the offload config on mount; a longer story catches the reply.
+	http.get('/api/v1/offload/config', () => HttpResponse.json({ configured: true, missing: [] })),
+	http.post('/api/v1/library/row-assets', () => HttpResponse.json(NO_LIBRARY_ASSETS)),
+	// The Last Played cell reads each row's play counts after it renders, so
+	// a slow story caught the previous story's late reads as unhandled.
+	http.get('/api/v1/tracks/:stable_id/plays', ({ params }) =>
+		HttpResponse.json(neverPlayed(String(params.stable_id)))
+	),
+	// Versions (#7901): the table loads the works overlay and its column prefs on mount.
+	http.get('/api/v1/works/overlay', () => HttpResponse.json(EMPTY_OVERLAY)),
+	http.post('/api/v1/works/suggestion-flags', () => HttpResponse.json({ member_ids: [] })),
+	// The grid-quality scan starts once the boot window closes (LIBM-138); a long story outlives it.
+	http.post('/api/v1/beatgrid-flags/scan', () =>
+		HttpResponse.json({ started: true }, { status: 202 })
+	),
+	http.post('/api/v1/audio-quality/scan', () =>
+		HttpResponse.json({ started: true }, { status: 202 })
+	),
+	http.get('/api/v1/ui-prefs', () =>
+		HttpResponse.json({ library_optional_columns: [], library_classical_layout: false })
+	),
+	http.put('/api/v1/ui-prefs', async ({ request }) => {
+		const patch = (await request.json()) as Record<string, unknown>;
+		return HttpResponse.json({
+			library_optional_columns: [],
+			library_classical_layout: false,
+			...patch
+		});
+	})
+];
+
 const meta = {
 	title: 'Contracts/Browser/TrackTable',
 	component: TrackTable,
-	parameters: {
-		msw: {
-			handlers: [
-				http.get('/api/v1/settings', () =>
-					HttpResponse.json({
-						groups: [
-							{
-								group: 'Runtime policy',
-								items: [
-									{ key: 'hide_broken_playlist_min_available_tracks', value: 4, tbd: false },
-									{ key: 'anlz_points_default', value: 38400, tbd: false },
-									{ key: 'anlz_points_min', value: 100, tbd: false },
-									{ key: 'anlz_points_max', value: 38400, tbd: false },
-									{ key: 'file_exists_ttl_s', value: 30, tbd: false }
-								]
-							}
-						]
-					})
-				),
-				http.post('/api/v1/client-errors', () => new HttpResponse(null, { status: 204 })),
-				http.get('/api/v1/mytags/catalog', () => HttpResponse.json({ tags: [] })),
-				http.get('/api/v1/mytags/assignments', () => HttpResponse.json({ tracks: {} })),
-				http.get('/api/v1/tag-types', () => HttpResponse.json({ rows: [] })),
-				http.post('/api/v1/library/row-assets', () => HttpResponse.json(NO_LIBRARY_ASSETS)),
-				// The Last Played cell reads each row's play counts after it renders, so
-				// a slow story caught the previous story's late reads as unhandled.
-				http.get('/api/v1/tracks/:stable_id/plays', ({ params }) =>
-					HttpResponse.json(neverPlayed(String(params.stable_id)))
-				),
-				// Versions (#7901): the table loads the works overlay and its column prefs on mount.
-				http.get('/api/v1/works/overlay', () => HttpResponse.json(EMPTY_OVERLAY)),
-				http.post('/api/v1/works/suggestion-flags', () => HttpResponse.json({ member_ids: [] })),
-				// The grid-quality scan starts once the boot window closes (LIBM-138); a long story outlives it.
-				http.post('/api/v1/beatgrid-flags/scan', () =>
-					HttpResponse.json({ started: true }, { status: 202 })
-				),
-				http.post('/api/v1/audio-quality/scan', () =>
-					HttpResponse.json({ started: true }, { status: 202 })
-				),
-				http.get('/api/v1/ui-prefs', () =>
-					HttpResponse.json({ library_optional_columns: [], library_classical_layout: false })
-				),
-				http.put('/api/v1/ui-prefs', async ({ request }) => {
-					const patch = (await request.json()) as Record<string, unknown>;
-					return HttpResponse.json({
-						library_optional_columns: [],
-						library_classical_layout: false,
-						...patch
-					});
-				})
-			]
-		}
-	},
+	parameters: { msw: { handlers: META_HANDLERS } },
 	args: {
 		provider: makeClientRowProvider(
 			() => FORTY,
@@ -303,6 +307,64 @@ export const DensitySwitchesRowHeight: Story = {
 			applySettingChange('library_density', 'compact');
 			await waitFor(() => expect(readSettingValue('library_density')).toBe('compact'));
 		}
+	}
+};
+
+/** Issue #15394: a proposed row's title and artist read orange with approve and
+ * reject; an approved row reads as primary text with a green tick. Approve
+ * finds the row's pending proposal, applies it and patches the row approved. */
+export const EnrichmentProposedAndApproved: Story = {
+	parameters: {
+		msw: {
+			handlers: [
+				...META_HANDLERS,
+				http.get('/api/v1/title-fix/proposals', () =>
+					HttpResponse.json({
+						items: [
+							{
+								proposal_id: 'prop-1',
+								stable_id: proposedEnrichmentRow.stable_id,
+								state: 'pending'
+							}
+						],
+						total: 1,
+						limit: 200,
+						offset: 0,
+						counts_by_state: { pending: 1 }
+					})
+				),
+				http.post('/api/v1/title-fix/apply', () =>
+					HttpResponse.json({ applied: ['prop-1'], batch_id: 'batch-1', skipped: [] })
+				)
+			]
+		}
+	},
+	args: {
+		provider: makeClientRowProvider(
+			() => [proposedEnrichmentRow, approvedEnrichmentRow],
+			() => false
+		),
+		onpatchrow: fn(),
+		onrefused: fn()
+	},
+	play: async ({ canvasElement, args }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByText('Track 1');
+		const [proposed, approved] = canvas.getAllByTestId('track-row');
+		for (const cell of ['.c-title', '.c-artist']) {
+			await expect(proposed.querySelector(cell)).toHaveClass('enrich-proposed');
+			await expect(approved.querySelector(cell)).toHaveClass('enrich-approved');
+		}
+		await expect(within(approved).getByTestId('enrichment-tick')).toBeInTheDocument();
+		await expect(within(proposed).queryByTestId('enrichment-tick')).not.toBeInTheDocument();
+		await fireEvent.click(within(proposed).getByTestId('enrichment-approve'));
+		await waitFor(() =>
+			expect(args.onpatchrow).toHaveBeenCalledWith(
+				proposedEnrichmentRow.stable_id,
+				expect.any(Function)
+			)
+		);
+		await expect(args.onrefused).not.toHaveBeenCalled();
 	}
 };
 

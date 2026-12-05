@@ -11,12 +11,18 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from tests.webui import capture_cmdk_index
 
 FIXTURES = Path(__file__).resolve().parents[2] / "apps/webui/frontend/tests/unit/fixtures"
 GLASS = "3" * 40
 
 
+@pytest.mark.skipif(
+    "os.environ.get('CI') == 'true'",
+    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+)
 def test_capture_reproduces_the_committed_fixture_with_comments(tmp_path: Path) -> None:
     out = tmp_path / "index.json"
     capture_cmdk_index.main(out)

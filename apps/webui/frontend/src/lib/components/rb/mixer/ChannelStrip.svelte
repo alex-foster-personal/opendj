@@ -697,11 +697,16 @@
 	.strip.less .filter-slot {
 		grid-area: filter;
 	}
+	/* LESSV-17204: contain: inline-size stops the one-line width of the STEM
+	   chips from sizing the grid columns. Without it the row widened the
+	   strip past its slot, the two strips overlapped and the outer chips
+	   were cut off; with it the row takes the strip's width and wraps. */
 	.strip.less .stem-slot {
 		grid-area: stem;
 		justify-self: stretch;
 		align-self: center;
 		min-width: 0;
+		contain: inline-size;
 	}
 	.strip.less .stem-slot :global(.stems) {
 		display: flex;

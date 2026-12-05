@@ -14,7 +14,7 @@ just webui-frontend
 ```
 
 `just run` opens one macOS Terminal per server (tmux on Linux) and then
-`http://127.0.0.1:<frontend>`. Agentbox over Tailscale is
+`http://127.0.0.1:<frontend>`. The remote hub over Tailscale is
 `just run-agentbox`. Details: `apps/webui/README.md`.
 
 Direct `pnpm dev` also claims the repository-root `.env` through the shared

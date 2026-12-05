@@ -79,6 +79,8 @@ def test_sync_hub_machine_name_published_before_uvicorn(
     published: list[object] = []
 
     class _StubServer:
+        started = True
+
         def __init__(self, config: Any, **kwargs: object) -> None:
             published.append(getattr(config.app.state, "sync_hub_machine_name", None))
 

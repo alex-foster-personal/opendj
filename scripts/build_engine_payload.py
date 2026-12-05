@@ -1809,6 +1809,7 @@ def stage_app_source(repo_root: Path, destination: Path, build_dir: Path) -> Non
     _stage_glossary_synonym_map(repo_root, destination)
     _stage_vocal_worker(repo_root, destination)
     _stage_stems_workers(repo_root, destination)
+    _stage_usb_agent_skill_prompts(repo_root, destination)
     _stage_practice_panels(repo_root, destination)
     _stage_device_store(repo_root, destination)
 
@@ -1893,6 +1894,26 @@ def _stage_vocal_worker(repo_root: Path, destination: Path) -> None:
     dst = destination / VOCAL_WORKER_PAYLOAD_RELATIVE
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
+
+
+def _stage_usb_agent_skill_prompts(repo_root: Path, destination: Path) -> None:
+    """Copy the USB agentic-check skill prompts into ``payload/app``.
+
+    ``apps.sync.usb.pioneer.agent_check.load_skill_prompt`` reads
+    ``SKILL_FILES`` under ``_REPO_ROOT``, which is ``payload/app`` in an
+    installed desktop build. ``APP_SOURCE_ROOTS`` is ``apps`` alone, so
+    without this step every agentic check in the installed app raises
+    ``FileNotFoundError`` (review follow-up #16912 on PR #16845).
+    """
+    from apps.sync.usb.pioneer.agent_check import SKILL_FILES
+
+    for relative in SKILL_FILES:
+        src = repo_root / relative
+        if not src.is_file():
+            raise PayloadBuildError(f"USB agent skill prompt missing at {src}")
+        dst = destination / relative
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
 
 
 def _stage_stems_workers(repo_root: Path, destination: Path) -> None:

@@ -13,6 +13,7 @@ evidence that something is syncing.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,7 +21,10 @@ import pytest
 
 from apps.sync_hub import config as sync_config
 from apps.sync_hub import heartbeat as sync_heartbeat
+from apps.sync_hub import maintenance
 from apps.sync_hub import status as sync_status
+from apps.sync_hub.sync_forecast import FORECAST_FILENAME, ForecastSample, IncomingForecast, write_forecast
+from tests.cloudsync.cloudsync_ops_support import ops_client
 
 pytestmark = pytest.mark.requirement("CAT-04")
 
@@ -86,3 +90,66 @@ def test_heartbeat_without_configuration_is_not_enabled(tmp_path: Path) -> None:
     assert current.configured is False
     assert current.enabled is False
     assert current.reason == "CloudSync is not configured."
+
+
+@pytest.mark.parametrize("outcome", ["ok", "error"])
+def test_status_cli_and_http_preserve_overview_forecast(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], outcome: sync_status.ResultStatus
+) -> None:
+    """[if] a sync completes or fails [then] CLI and HTTP retain the same forecast, [else stop]."""
+    # Synthesized report exercises the real persisted reader and each public surface.
+    report = IncomingForecast(
+        created_at=_NOW.isoformat(),
+        peer=_HUB,
+        generation="preview-generation",
+        reason="stale_sync",
+        previous_sync_at=(_NOW - timedelta(days=8)).isoformat(),
+        source_pull_seq=3,
+        observed_hub_seq=6,
+        observed_end_seq=6,
+        local_seq=2,
+        status="complete",
+        age_status="known",
+        adds=1,
+        collapses=1,
+        held=1,
+        samples={
+            category: (ForecastSample(f"track-{category}", category, ("Artist",)),)
+            for category in ("adds", "collapses", "held")
+        },
+    )
+    write_forecast(tmp_path, report)
+    sync_status.write_result(
+        tmp_path,
+        sync_status.SyncResult(_NOW.isoformat(), outcome, "Completed attempt", 2, 1),
+    )
+
+    code = maintenance.main(["status", "--data-dir", str(tmp_path)])
+    cli = json.loads(capsys.readouterr().out)
+    with ops_client(tmp_path) as http:
+        overview = http.get("/api/v1/cloudsync/overview")
+        status = http.get("/api/v1/cloudsync/status")
+
+    assert code == (1 if outcome == "error" else 0)
+    assert overview.status_code == status.status_code == 200
+    assert cli["incoming_forecast"] == overview.json()["sync"]["incoming_forecast"] == report.to_wire()
+    assert status.json()["incoming_forecast"] == cli["incoming_forecast"]
+
+
+def test_status_cli_reports_no_forecast_as_null(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[if] no forecast has been persisted [then] status CLI reports null, [else stop]."""
+    assert maintenance.main(["status", "--data-dir", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out)["incoming_forecast"] is None
+
+
+def test_status_cli_and_http_reject_malformed_forecast(tmp_path: Path) -> None:
+    """[if] a persisted forecast is invalid [then] CLI and HTTP fail explicitly, [else stop]."""
+    (tmp_path / FORECAST_FILENAME).write_text('{"adds": 1}', encoding="utf-8")
+    with pytest.raises(sync_status.CloudSyncStatusError, match="forecast"):
+        maintenance.main(["status", "--data-dir", str(tmp_path)])
+    with ops_client(tmp_path) as http:
+        overview = http.get("/api/v1/cloudsync/overview")
+        status = http.get("/api/v1/cloudsync/status")
+    assert overview.status_code == status.status_code == 500
+    assert overview.json()["detail"]["code"] == "CLOUDSYNC_HEALTH_UNREADABLE"
+    assert status.json()["detail"]["code"] == "CLOUDSYNC_STATUS_UNREADABLE"

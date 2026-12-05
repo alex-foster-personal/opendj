@@ -13,7 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.shared.platform_paths import load_path_map
 from apps.shared.state import db as state_db
-from apps.sync_hub import hash_pending_backfill, status as sync_status, sync_set
+from apps.sync_hub import hash_pending_backfill, sync_set
+from apps.sync_hub import status as sync_status
+from apps.webui.server.routes.cloudsync_overview import IncomingForecastOut
 
 router = APIRouter(prefix="/cloudsync", tags=["cloudsync"])
 MOUNT_UNDER_API_PREFIX = True
@@ -99,6 +101,7 @@ class CloudSyncStatusOut(BaseModel):
     )
     endpoint: str | None
     recent_results: list[RecentResultOut]
+    incoming_forecast: IncomingForecastOut | None = None
     update_required: UpdateRequiredOut | None = Field(
         default=None,
         description=(

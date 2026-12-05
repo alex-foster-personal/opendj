@@ -1523,6 +1523,9 @@ jobs:
         # (PORTABLE BY DEFAULT); see scripts/ci_cmdk_pick_race_gate.py. The interpreter is the
         # one the job's Setup Python step installed, as in the cue-preview gate above.
         run: $pythonLocation/bin/python3 "$GITHUB_WORKSPACE/scripts/ci_cmdk_pick_race_gate.py"
+        env:
+          # The gate runs as a file path; the shared PATH helper it calls lives in apps/.
+          PYTHONPATH: ${{ github.workspace }}
 
       # -- AutoPlay stall-banner gate, real backend + fixture library --------
       # Same PREFLIGHT-01 library-attached reason as comment-hotkey: without
@@ -1567,6 +1570,9 @@ jobs:
         # The interpreter is the one the job's Setup Python step installed (no `if:`,
         # so pythonLocation is always set here), not whatever python3 the PATH finds.
         run: $pythonLocation/bin/python3 "$GITHUB_WORKSPACE/scripts/ci_cmdk_preview_cue_gate.py"
+        env:
+          # The gate runs as a file path; the shared PATH helper it calls lives in apps/.
+          PYTHONPATH: ${{ github.workspace }}
 
       # -- Targeted performance-config gate (headphone selection token) --------
       # CUEOUT-06 / issue #2090: the probe clicks "+ OUT" by its accessible

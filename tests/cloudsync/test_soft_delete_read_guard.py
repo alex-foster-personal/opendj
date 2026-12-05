@@ -188,6 +188,11 @@ _ALLOWED_UNFILTERED_READS: frozenset[tuple[str, str]] = frozenset({
     #   provenance: SELECT ... FROM tracks WHERE stable_id = ? for a join key
     #   (round 3 R5 judged this one safe explicitly).
     ("apps/shared/state/provenance.py", "tracks"),
+    #   engine_playlist_completion (the sync layer): SELECT <all columns> FROM
+    #   playlists WHERE playlist_id = ? -- a PK-exact sync-apply read that
+    #   compares the stored parent column by column, deleted_at included, so it
+    #   MUST see a tombstoned row.
+    ("apps/sync_hub/engine_playlist_completion.py", "playlists"),
 
     # Migration / DDL SQL. The v4->v6 rebuild and its INSERT ... SELECT copies
     # predate deleted_at semantics and MUST carry every row across the rebuild;

@@ -1,13 +1,10 @@
 """The spoke side: one full hello -> push -> pull -> digest round trip.
 
-``run_sync`` is the whole spoke. It never repairs: if the two sides disagree
-after a sync it raises :class:`SyncDigestMismatch` and stops, exactly as
-ADR 04 c6 requires. A divergence means a bug in the merge, and a repair pass
-would hide it behind data loss. The one carve-out is two defect classes whose
-cause is PROVEN before anything changes (:mod:`apps.sync_hub.client_recovery`):
-NFC location twins collapse before every offer, and a persisted identity
-remap the hub contradicts is dropped and followed by one re-pull. Any other
-mismatch still hard-stops.
+``run_sync`` verifies convergence after bounded recovery for proven causes:
+NFC twins, stale identity remaps, and eligible unlogged rows proven absent on
+the hub. The last case queues normal offers without rewriting domain stamps.
+Any unresolved divergence raises :class:`SyncDigestMismatch` with measured
+committed progress; verification failure does not undo earlier writes (ADR 04 c6).
 
 Moving the bytes is :mod:`apps.sync_hub.transport`; the wire decoding,
 batching and chunked HTTP calls are :mod:`apps.sync_hub.client_transport_ops`

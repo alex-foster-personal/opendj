@@ -35,7 +35,7 @@ rubato = "0.16"
 realfft = "3.5"
 # The complex FFT that builds the constant-Q kernels once; realfft is built on it.
 rustfft = "6.4"
-clap = { version = "=4.5.23", features = ["derive"] }
+clap = { version = "=4.6.7", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3"

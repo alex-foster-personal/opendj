@@ -17,8 +17,11 @@
  * - only the newest revision may publish a position: a superseded segment that
  *   still reports as applied emits nothing.
  *
- * Wiring into `audio-engine.svelte.ts` is part 3; loop projection and natural
- * end are part 2.
+ * `audio-engine.svelte.ts` routes every transport schedule through `step()`
+ * and applies its effects (#15373); the engine allocates no revision itself.
+ * The schedule time is still resolved in `_scheduleDeckSerial` (LATENCY-03's
+ * instrument test pins `effectiveWhen` there, with the ramp-tail exemption) and
+ * handed in as `resolvedContextTime`, the seam a later move uses.
  */
 
 import { safeTransportScheduleTime, supersedingScheduleTime } from './schedule-math';
@@ -49,6 +52,11 @@ export type SchedulerEvent =
 			processorLeadSec: number;
 			/** Context time the caller asked for; null for "as soon as safe". */
 			requestedContextTime: number | null;
+			/** A time the caller already resolved through supersedingScheduleTime (the
+			 * engine's effectiveWhen, which carries the ramp-tail exemption). When set,
+			 * the machine uses it verbatim after checking it is no earlier than the
+			 * safety horizon. */
+			resolvedContextTime?: number;
 	  }
 	| { type: 'applied'; revision: number };
 
@@ -93,20 +101,74 @@ export function step(
 	if (reason !== null) return { state, effects: [{ kind: 'refuse', reason }] };
 
 	const horizon = safeTransportScheduleTime(event.nowContextTime, event.processorLeadSec);
-	const requested = Math.max(event.requestedContextTime ?? horizon, horizon);
 	const pending = state.scheduled;
-	const atContextTime = supersedingScheduleTime(
-		requested,
-		pending === null ? null : pending.atContextTime,
-		horizon
-	);
+	const resolved = event.resolvedContextTime;
+	let atContextTime: number;
+	let supersedesPending: boolean;
+	if (resolved !== undefined) {
+		if (!Number.isFinite(resolved) || resolved < horizon) {
+			return {
+				state,
+				effects: [
+					{
+						kind: 'refuse',
+						reason: `${event.command.kind}: resolvedContextTime ${resolved} is earlier than the safety horizon ${horizon}`
+					}
+				]
+			};
+		}
+		atContextTime = resolved;
+		// Same rule as the engine's pending filter: a pending segment that starts
+		// no earlier than the new one is replaced by it.
+		supersedesPending = pending !== null && pending.atContextTime >= atContextTime;
+	} else {
+		const requested = Math.max(event.requestedContextTime ?? horizon, horizon);
+		atContextTime = supersedingScheduleTime(
+			requested,
+			pending === null ? null : pending.atContextTime,
+			horizon
+		);
+		supersedesPending = pending !== null;
+	}
 	const revision = state.revision + 1;
 	const segment: ScheduledSegment = { revision, command: event.command, atContextTime };
 	const effects: SchedulerEffect[] =
-		pending === null ? [] : [{ kind: 'cancel', revision: pending.revision }];
+		supersedesPending && pending !== null ? [{ kind: 'cancel', revision: pending.revision }] : [];
 	effects.push({ kind: 'schedule', segment });
 	return {
 		state: { revision, desired: { revision, command: event.command }, scheduled: segment },
 		effects
 	};
+}
+
+/**
+ * Carry out the effects of one `command` step for the engine and return the
+ * segment it scheduled. `cancel` needs no extra work there: the superseded
+ * segment is dropped from rt.pending after the processor ack, and
+ * processor.schedule replaces it in the worklet. Anything else fails loudly.
+ */
+export function applySchedulerCommandEffects(
+	effects: readonly SchedulerEffect[],
+	label: string
+): ScheduledSegment {
+	let scheduled: ScheduledSegment | null = null;
+	for (const effect of effects) {
+		switch (effect.kind) {
+			case 'schedule':
+				scheduled = effect.segment;
+				break;
+			case 'cancel':
+				break;
+			case 'refuse':
+				throw new Error(`${label} command refused: ${effect.reason}`);
+			case 'publish-position':
+				throw new Error(`${label} got publish-position on the command path`);
+			default: {
+				const _exhaustive: never = effect;
+				throw new Error(`Unhandled scheduler effect: ${String(_exhaustive)}`);
+			}
+		}
+	}
+	if (scheduled === null) throw new Error(`${label} scheduler produced no segment`);
+	return scheduled;
 }

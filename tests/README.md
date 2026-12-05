@@ -71,6 +71,10 @@ are not published.
   `UNAVAILABLE` instead; an explicit `MUX_FIXTURE_HOST` that is missing, a missing subpath
   on a present host, and a contract mismatch still fail. On a machine that knowingly lacks the
   host but uses an explicit override path, set `MDT_ALLOW_MISSING_FIXTURES=1` to skip instead.
+- In a clone of the public repository these fixtures do not exist, so the tests that need
+  them **skip** with a `PUBLIC CLONE:` reason instead of failing. The signal is the marker
+  `(private path)`, which is committed in the private repository and left
+  out of the public snapshot (`tests/support/public_clone.py`).
 - The Rekordbox fixture DB is checked against `tests/fixtures/rekordbox.manifest.json`.
   A checksum mismatch **always fails**, even with `MDT_ALLOW_MISSING_FIXTURES=1`, because
   that is a data-integrity error rather than a missing fixture.

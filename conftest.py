@@ -96,6 +96,10 @@ def _fail_closed_missing_fixture(detail: str) -> NoReturn:
     lacks the fixture host opts out explicitly rather than by a hidden
     default.
     """
+    from tests.support.public_clone import PUBLIC_CLONE_REASON, is_public_clone
+
+    if is_public_clone():
+        pytest.skip(f"{PUBLIC_CLONE_REASON} {detail}")
     if os.environ.get("MDT_ALLOW_MISSING_FIXTURES") == "1":
         pytest.skip(f"{detail} (MDT_ALLOW_MISSING_FIXTURES=1 set)")
     else:

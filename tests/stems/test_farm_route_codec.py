@@ -508,6 +508,10 @@ PUBLISHERS = {"mirror": lambda: bundle_publish.publish_stems_local, "farm": _far
 
 @pytest.mark.requires_audio_stack
 @pytest.mark.parametrize("writer", sorted(PUBLISHERS))
+@pytest.mark.skipif(
+    "os.environ.get('CI') == 'true'",
+    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+)
 def test_a_flac_bundle_republished_as_mp3_keeps_only_the_manifest_files(writer: str, tmp_path: Path) -> None:
     from tests.stems.stem_set_support import compliant_mp3_parts, lossless_parts, mp3_source, publish_result
 

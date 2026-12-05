@@ -407,3 +407,33 @@ def test_run_for_hub_backfill_reports_progress_without_blocking(tmp_path: Path, 
     assert seen[0] == 0
     assert seen[-1] == 10
     assert len(seen) == 11
+
+
+def test_persisted_pending_loser_and_children_stay_out_of_all_hashless_sync_set(tmp_path: Path) -> None:
+    """[if] hub remaps a pending loser [then] its row and children stay excluded, [else stop]."""
+    from apps.sync_hub.engine_identity_map import record_identity_remap
+
+    data_dir = tmp_path / "spoke"
+    conn = state_db.open_rw(client.state_db_path(data_dir))
+    try:
+        _insert_identified_track(conn, "loser", title="pending", updated_at=_T0, origin=_DEV_A)
+        _insert_identified_track(conn, "survivor", title="pending", updated_at=_T1, origin=_DEV_A)
+        conn.execute(
+            "INSERT INTO track_vendor_ids(stable_id, vendor, vendor_id, updated_at, origin_device_id) "
+            "VALUES ('loser', 'rekordbox', '1', ?, ?)",
+            (_T0, _DEV_A),
+        )
+        record_identity_remap(conn, {}, "loser", "survivor")
+        conn.commit()
+    finally:
+        conn.close()
+    conn = state_db.open_rw(client.state_db_path(data_dir))
+    try:
+        offer = engine.spoke_push(conn)
+        assert ("tracks", ("loser",)) not in {(row.table, row.pk) for row in offer.rows}
+        assert ("track_vendor_ids", ("loser", "rekordbox")) not in {(row.table, row.pk) for row in offer.rows}
+        assert offer.hash_pending == 1
+        assert protocol.table_digest(conn, "tracks").hash_pending == 1
+        assert protocol.table_digest(conn, "tracks").settled == 1
+    finally:
+        conn.close()

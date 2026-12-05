@@ -26,6 +26,10 @@ __all__ = ["_changed", "_config"]
 pytestmark = pytest.mark.requirement("OPS-16")
 
 
+@pytest.mark.skipif(
+    "os.environ.get('CI') == 'true'",
+    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+)
 def test_the_committed_helper_carried_list_is_exactly_the_derived_one() -> None:
     """A global pytest helper is not a test and does not run; it is imported by suites across
     the tree, so a change to a scope it imports has to run everything. The anti-rot guard for

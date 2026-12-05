@@ -337,7 +337,7 @@ apps/
     state/         # schema, stable_id, provenance envelope, event bus, StateWriter
   webui/           # FastAPI daemon (:8585) + SvelteKit frontend (:5173, /performance)
   sync/            # RB <-> djay playlist / cue / beatgrid / rating sync, seven-rail safety
-  analysis/        # librosa + madmom + MIK backends
+  analysis/        # librosa backend (madmom: dev-only reference, never shipped)
   stems/           # stem-bundle orchestration (workers run out-of-venv)
   vocals/          # vocal-region derivation into an internal directory/
   reconcile/       # broken-link repair for moved audio files

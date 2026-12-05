@@ -7,14 +7,17 @@ import logging
 import sqlite3
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
 from apps.shared.state import db as state_db
 from apps.shared.state import sync_stamp
 from apps.sync_hub import (
     capabilities,
+    client_progress,
     client_recovery,
     client_stale_copy,
+    client_unlogged,
     digest_diff,
     engine,
     hub_answered,
@@ -27,17 +30,20 @@ from apps.sync_hub.client_constants import (
     PULL_LIMIT,
     PUSH_BATCH_ROWS,
 )
+from apps.sync_hub.client_failures import SyncDigestMismatch, SyncStillMoving
 from apps.sync_hub.client_hello import (
     SyncVersionMismatch,  # noqa: F401 - re-exported via apps.sync_hub.client
     say_hello,
     spoke_channel,
 )
+from apps.sync_hub.client_progress import SyncProgress
 from apps.sync_hub.client_result import SyncResult
 from apps.sync_hub.client_rounds import (
     _result_from_rounds,
     _Round,
     _watermark_after_hello,
 )
+from apps.sync_hub.client_sync_preview import forecast_reason, publish_forecast
 from apps.sync_hub.client_transport_ops import (
     _fetch_hub_digest,
     _pull_in_chunks,
@@ -79,36 +85,6 @@ def _retired_stale_remaps(
         return client_recovery.retire_stale_remaps(channel, conn, machine_id, hub_machine_id, digests)
     except client_recovery.RecoveryProofMoved as moved:
         raise SyncStillMoving(str(moved)) from moved
-
-
-class SyncDigestMismatch(RuntimeError):
-    """Spoke and hub disagree after a sync. No repair is attempted."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        diff: tuple[digest_diff.DigestDiffRow, ...] = (),
-        digests: tuple[protocol.SyncDigest, protocol.SyncDigest] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.diff = diff
-        #: The (local, hub) digests that disagreed. ``None`` for a halt that is
-        #: not a digest comparison (a refused push), which recovery then
-        #: cannot attribute.
-        self.digests = digests
-        #: Tables whose digests differed; empty when ``digests`` is ``None``.
-        self.divergent: tuple[str, ...] = () if digests is None else digests[0].divergent_tables(digests[1])
-
-
-class SyncStillMoving(RuntimeError):
-    """The fleet kept writing across the settle bound. NOT corruption.
-
-    Distinct from :class:`SyncDigestMismatch` on purpose (round 3 finding
-    R6): "another machine is still writing" and "the merge is wrong" must
-    never share a message, or the one alarm ADR 04 c6 reserves for corruption
-    stops being trustworthy. A caller retries this when the fleet is quiet.
-    """
 
 
 # ----- one round -------------------------------------------------------------
@@ -210,7 +186,8 @@ def _one_round(
             f"(loser, survivor): {push.identity_remaps_contradicted}. Moved rows were "
             "rejected; nothing was re-keyed on the hub. Other rows may have been pushed. "
             "No repair attempted; ADR 04 c6. Keep the remap for a human decision "
-            "about which rows belong to the loser or survivor."
+            "about which rows belong to the loser or survivor.",
+            progress=SyncProgress(watermark.peer, len(rows_to_push), push.accepted, push.rejected),
         )
     with optional_span(timer, "pull"):
         pull = _pull_in_chunks(
@@ -512,7 +489,7 @@ def _refuse_a_stale_remap_push(
             f"(loser, survivor): {spread}. The remap moved the loser's rows onto "
             f"the survivor, so pushing would re-key them on the hub, and no "
             f"automatic recovery can tell a moved row from the survivor's own. "
-            f"Nothing was pushed. No repair attempted; ADR 04 c6. Decide per row "
+            f"Nothing was pushed in this round. No repair attempted; ADR 04 c6. Decide per row "
             f"whether it belongs to the loser or the survivor, then delete the "
             f"pair from sync_identity_remap."
         )
@@ -537,6 +514,75 @@ def _inconclusive_tracks_digests(
     return local_digest, remote_digest
 
 
+def _settle_unlogged(  # noqa: PLR0913
+    channel: HubTransport,
+    conn: sqlite3.Connection,
+    hub_machine_id: str,
+    machine_id: str,
+    hub_build: _HubBuild,
+    watermark: engine.Watermark,
+    rounds: list[_Round],
+    digests: tuple[protocol.SyncDigest, protocol.SyncDigest],
+    *,
+    timer: PhaseTimer | None = None,
+) -> tuple[list[_Round], engine.Watermark, protocol.SyncDigest, protocol.SyncDigest]:
+    """Try one proven unlogged-row re-offer, through the ordinary guarded round."""
+    try:
+        return _settle_digest(
+            channel,
+            conn,
+            hub_machine_id,
+            machine_id,
+            hub_build,
+            watermark,
+            rounds,
+            digests,
+            timer=timer,
+        )
+    except SyncDigestMismatch as mismatch:
+        try:
+            queued = client_unlogged.requeue_missing(channel, conn, machine_id, mismatch.digests)
+        except client_recovery.RecoveryProofMoved as moved:
+            raise SyncStillMoving(str(moved)) from moved
+        if not queued:
+            raise
+        failed_settle = mismatch
+    if len(rounds) >= MAX_ROUNDS:
+        raise SyncStillMoving(
+            f"Queued {queued} unlogged offer key(s); round budget exhausted. "
+            "Earlier rounds remain committed; retry to deliver the durable queue."
+        )
+    try:
+        nxt, watermark = _one_round(
+            channel,
+            conn,
+            machine_id,
+            engine.read_watermark(conn, hub_machine_id),
+            hub_build.generation,
+            timer=timer,
+            hub_capabilities=hub_build.capabilities,
+        )
+        rounds.append(nxt)
+        return _settle_digest(
+            channel,
+            conn,
+            hub_machine_id,
+            machine_id,
+            hub_build,
+            watermark,
+            rounds,
+            _digests(channel, conn, machine_id, timer=timer),
+            timer=timer,
+        )
+    except SyncDigestMismatch as mismatch:
+        mismatch.reoffered = True
+        raise
+    except client_stale_copy.SyncStaleTracks as stale:
+        # The guarded recovery offer must keep the settled diagnosis that
+        # exposed the stale copy, just like the ordinary mismatch path.
+        raise stale from failed_settle
+
+
 def _settle_or_recover(
     channel: HubTransport,
     conn: sqlite3.Connection,
@@ -548,7 +594,7 @@ def _settle_or_recover(
     *,
     timer: PhaseTimer | None = None,
 ) -> tuple[list[_Round], engine.Watermark, protocol.SyncDigest, protocol.SyncDigest, int]:
-    """Fresh digests, :func:`_settle_digest`, plus ONE stale-remap retirement.
+    """Fresh digests, one unlogged re-offer, then one proven stale-remap retirement.
 
     A settled mismatch, or a settle accepted as inconclusive on ``tracks``,
     asks :func:`apps.sync_hub.client_recovery.retire_stale_remaps` whether
@@ -561,7 +607,7 @@ def _settle_or_recover(
     stands. The fifth element is how many remaps were retired.
     """
     try:
-        settled = _settle_digest(
+        settled = _settle_unlogged(
             channel,
             conn,
             hub_machine_id,
@@ -623,10 +669,9 @@ def run_sync(
     Declared failures, all propagating as themselves (round 3 finding R7):
 
     * :class:`SyncDigestMismatch` -- the two sides settled and still disagree.
-      A hard stop: nothing here retries, repairs or reconciles a divergence,
-      except the one retirement :func:`_settle_or_recover` runs after the
-      hub has PROVEN a persisted identity remap stale and the remaps explain
-      every divergent row.
+      Missing unlogged rows get one proven re-offer; stale remaps get the
+      retirement described by :func:`_settle_or_recover`. Other divergence
+      remains a hard stop.
     * :class:`SyncStillMoving` -- the fleet kept writing past the settle
       bound, so no two settled states could be compared. Concurrency, not
       corruption; retry when quiet. The same type is raised when stale-remap
@@ -658,6 +703,7 @@ def run_sync(
     conn = state_db.open_rw(state_db_path(Path(data_dir)))
     begin_answer_log_tick()
     timer = PhaseTimer()
+    rounds: list[_Round] = []
     try:
         hello = say_hello(channel, conn, Path(data_dir), name, timer)
         hub_machine_id = hello.hub_machine_id
@@ -665,15 +711,28 @@ def run_sync(
         hub_generation = hello.hub_generation
         hub_capabilities = hello.hub_capabilities
 
-        watermark = engine.read_watermark(conn, hub_machine_id)
-        watermark, restored = _watermark_after_hello(hub_machine_id, hub_seq, hub_generation, watermark)
+        original_watermark = engine.read_watermark(conn, hub_machine_id)
+        watermark, restored = _watermark_after_hello(hub_machine_id, hub_seq, hub_generation, original_watermark)
         needs_full_offer_at_start = watermark.needs_full_offer
+        preview_reason = forecast_reason(original_watermark, restored=restored, now=datetime.now(UTC))
+        if preview_reason is not None:
+            with timer.span("preview"):
+                publish_forecast(
+                    channel,
+                    conn,
+                    Path(data_dir),
+                    hello.machine_id,
+                    watermark,
+                    generation=hub_generation,
+                    hub_seq=hub_seq,
+                    reason=preview_reason,
+                    previous_sync_at=original_watermark.last_sync_at,
+                )
         if restored:
             # A restored hub lost rows it once answered as not newer; offer them again.
             hub_answered.forget_hub(conn, hub_machine_id)
-        # Hold-back, not preflight: unidentifiable inferred rows stay local
-        # so they cannot mint a path-tier PK. Identity-bearing rows still
-        # offer. Local content-identity duplicates remap their children onto
+        # Hashless inferred rows remain eligible as hash_pending. Local
+        # content-identity duplicates remap their children onto
         # the LWW survivor before the offer so the digest matches the hub.
         # prepare_spoke_identity manages its own bounded per-batch
         # transactions (issue #3251); it must not be wrapped in one more
@@ -693,6 +752,7 @@ def run_sync(
             reseed=restored,
             hub_capabilities=hub_capabilities,
         )
+        rounds.append(first)
         rounds, watermark, local_digest, remote_digest, remaps_dropped = _settle_or_recover(
             channel,
             conn,
@@ -700,7 +760,7 @@ def run_sync(
             hello.machine_id,
             _HubBuild(hub_generation, hub_capabilities),
             watermark,
-            [first],
+            rounds,
             timer=timer,
         )
 
@@ -724,16 +784,27 @@ def run_sync(
             location_twins_repaired=twins_repaired,
             stale_identity_remaps_dropped=remaps_dropped,
         )
-    except Exception:
+    except Exception as exc:
+        if isinstance(exc, (SyncDigestMismatch, SyncStillMoving)):
+            exc.progress = client_progress.from_rounds(
+                hub_machine_id,
+                rounds,
+                engine.read_watermark(conn, hub_machine_id),
+                exc.progress,
+            )
+            exc.args = (
+                client_progress.with_progress(str(exc), exc.progress, reoffered=getattr(exc, "reoffered", False)),
+            )
         failure = timer.failed()
         log.info(
             "cloudsync sync failed timings hello_s=%.6f push_s=%.6f pull_s=%.6f "
-            "digest_s=%.6f local_digest_s=%.6f total_s=%.6f",
+            "digest_s=%.6f local_digest_s=%.6f preview_s=%.6f total_s=%.6f",
             failure.hello_s,
             failure.push_s,
             failure.pull_s,
             failure.digest_s,
             failure.local_digest_s,
+            failure.preview_s,
             failure.total_s,
         )
         raise

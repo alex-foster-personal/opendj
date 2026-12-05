@@ -73,6 +73,7 @@ rule); these are the twin the sync surface will match.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import errno
 import json
 import os
@@ -182,6 +183,15 @@ def sync(
     integrity failure, not a safety judgement call an operator can override.
     A contended flock defers BEFORE any hub I/O, same as the gate above.
 
+    Forced outcomes are journaled so they stay attributable (#15349): a
+    forced round that runs carries ``[forced override accepted: ...]`` on its
+    journal row (success or error), and a forced round refused by a held
+    flock is journaled as ``deferred`` with ``[forced override rejected:
+    sync_in_progress]``. That rejected row is written while another process
+    holds the flock, as the scheduler's ``journal_deferred`` already is;
+    ``write_result`` is an atomic replace, so the worst case is one lost row
+    under an exact-instant collision, never a corrupt file.
+
     ``name=None`` means "whatever this data dir is configured as"
     (:func:`apps.sync_hub.config.configured_machine_name`), and only then the
     hostname. A bare ``sync`` with no ``--name`` therefore keeps the saved
@@ -200,15 +210,16 @@ def sync(
                     Path(data_dir), hub_url, transport=transport, name=name
                 )
             except Exception as exc:
-                message = _sync_error_message(exc)
+                message = _with_forced_note(_sync_error_message(exc), force)
+                progress = getattr(exc, "progress", None)
                 sync_status.write_result(
                     Path(data_dir),
                     sync_status.SyncResult(
                         finished_at=sync_stamp.canonical_now(),
                         status="error",
                         message=message,
-                        pushed=0,
-                        pulled=0,
+                        pushed=progress.accepted if progress else 0,
+                        pulled=progress.pulled if progress else 0,
                     ),
                 )
                 health.record_from_result(
@@ -223,15 +234,35 @@ def sync(
             # rendered as a clean result" private-path-redacted
             # exists to stop. A complete journaled round -- success or the
             # error path just above -- now stays atomic under one lock.
+            entry = _journal_entry(result, started_at, data_dir)
             sync_status.write_result(
-                Path(data_dir), _journal_entry(result, started_at, data_dir)
+                Path(data_dir),
+                dataclasses.replace(
+                    entry, message=_with_forced_note(entry.message, force)
+                ),
             )
             health.record_from_result(
                 Path(data_dir), started_at, hub_url, result=result
             )
     except single_flight.SyncInProgressError as exc:
+        if force:
+            sync_status.journal_forced_override_rejected(
+                Path(data_dir), DEFER_REASON_SYNC_IN_PROGRESS
+            )
         raise SyncDeferredError(DEFER_REASON_SYNC_IN_PROGRESS) from exc
     return result
+
+
+#: Why an accepted forced round ran despite the safety gate (#15349).
+FORCED_ACCEPTED_REASON = "local operator skipped the Gig/deck safety gate"
+
+
+def _with_forced_note(message: str, force: bool) -> str:
+    """Suffix the accepted-override tag onto a forced round's journal message."""
+    if not force:
+        return message
+    note = sync_status.forced_override_note("accepted", FORCED_ACCEPTED_REASON)
+    return f"{message} {note}"
 
 
 def _journal_entry(

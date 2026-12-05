@@ -37,6 +37,9 @@ _GRACEFUL_SHUTDOWN_S: int = 1
 _EXIT_OK: int = 0
 _EXIT_LOCKED: int = 1
 _EXIT_REFUSED: int = 2
+# A uvicorn startup failure returns from ``run()`` without raising.  Keep it
+# distinct from a clean shutdown so supervisors can restart the engine.
+EXIT_STARTUP_FAILED: int = 3
 
 
 def _assert_sync_bind(host: str) -> None:
@@ -257,7 +260,26 @@ def serve(cfg: EngineConfig, *, log_level: str, machine_name: str | None) -> int
             on_exit_signal=lambda: arm_quit_watchdog(QUIT_DEADLINE_S),
             on_shutdown_end=_reap_late_forks,
         )
-        server.run()
+        try:
+            server.run()
+        except SystemExit:
+            # uvicorn >= 0.54 exits from Server.startup on a failed lifespan
+            # startup instead of returning, which would skip the line below.
+            if server.started:
+                raise
+        if not server.started:
+            # Straight to fd 2, after what is already queued: on Linux CI
+            # runners a print() here reached the exit code but never the pipe.
+            sys.stderr.flush()
+            os.write(
+                2,
+                # Uvicorn's final startup message is not guaranteed to end
+                # with a newline on every logging configuration.  Delimit our
+                # machine-readable line independently so supervisors can
+                # always find it as its own record.
+                b"\n[ERROR] opendj engine failed to start: the app's startup raised (see the log above)\n",
+            )
+            return EXIT_STARTUP_FAILED
     finally:
         lock.release()
     return _EXIT_OK

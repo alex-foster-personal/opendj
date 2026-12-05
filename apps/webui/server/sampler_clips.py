@@ -236,7 +236,10 @@ def clip_dest(request: Request, stable_id: str, in_ms: int, out_ms: int, source:
 
 def serve_clip(dest: Path) -> Response:
     """The clip bytes as audio/flac with the guard length the client trims; a serve is an LRU touch."""
-    os.utime(dest)  # the LRU clock: a served clip is recent
+    # The LRU clock: a served clip is recent. An explicit fine clock, not os.utime's default, which stamps the
+    # kernel's coarse time: two serves inside one tick would tie on mtime and evict by size and path (#17094).
+    now = time.time_ns()
+    os.utime(dest, ns=(now, now))
     return Response(
         content=dest.read_bytes(),
         media_type="audio/flac",

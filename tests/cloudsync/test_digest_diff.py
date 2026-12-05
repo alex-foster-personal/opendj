@@ -107,3 +107,62 @@ def test_rows_endpoint_lists_sync_eligible_rows(hub: _TestClientTransport, spoke
     )
     assert payload["rows"]
     assert payload["rows"][0]["pk"] == ["trk-1"]
+
+
+@pytest.mark.parametrize(
+    "bad_page",
+    [
+        {"rows": [None], "next_cursor": None},
+        {"rows": [{"pk": [], "canonical_hex": "a" * 64}], "next_cursor": None},
+        {"rows": [{"pk": ["trk-1"], "canonical_hex": "bad"}], "next_cursor": None},
+        {"rows": [{"pk": ["trk-1"], "canonical_hex": "a" * 64}], "next_cursor": 7},
+        {"rows": [], "next_cursor": '["trk-1"]'},
+        {"rows": []},
+        {"rows": [{"pk": [f"trk-{index}"], "canonical_hex": "a" * 64} for index in range(500)], "next_cursor": None},
+    ],
+)
+def test_recovery_inventory_rejects_malformed_pages(bad_page: dict) -> None:
+    from apps.sync_hub import digest_inventory
+    from apps.sync_hub.transport import SyncTransportError
+
+    with pytest.raises(SyncTransportError):
+        digest_inventory.validate_page("tracks", bad_page)
+
+
+def test_progress_prefix_preserves_samples_and_budget() -> None:
+    from apps.sync_hub.client_progress import SyncProgress, with_progress
+
+    row = digest_diff.DigestDiffRow("tracks", ("trk-1",), "old", "new", "hub", "canonical bytes differ")
+    message = digest_diff.format_mismatch_message(
+        hub_machine_id="hub",
+        rounds=2,
+        divergent=["tracks"],
+        local_overall="a",
+        remote_overall="b",
+        diffs=[row],
+    )
+    progress = SyncProgress("hub", pushed=3, accepted=2, rejected=1, pulled=4, applied=3, rounds=2)
+    rendered = with_progress(message, progress, reoffered=True)
+    assert digest_diff.parse_digest_samples(rendered) == digest_diff.parse_digest_samples(message)
+    assert "already committed" in rendered
+    assert "No repair attempted" not in rendered
+    assert len(with_progress(message * 20, progress, reoffered=True)) <= digest_diff.MESSAGE_BUDGET
+
+
+@pytest.mark.parametrize("repeat", ["key", "cursor"])
+def test_recovery_inventory_rejects_repeated_pages(repeat: str) -> None:
+    from apps.sync_hub.transport import SyncTransportError
+
+    class Pages:
+        calls = 0
+
+        def post(self, path, payload):
+            raise AssertionError("inventory uses only GET")
+
+        def get(self, path, params):
+            self.calls += 1
+            pk = "a" if self.calls == 1 or repeat == "key" else "b"
+            return {"rows": [{"pk": [pk], "canonical_hex": "a" * 64}], "next_cursor": '["a"]'}
+
+    with pytest.raises(SyncTransportError):
+        digest_diff.fetch_hub_rows(Pages(), "machine", "tracks", strict=True)

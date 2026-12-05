@@ -20,7 +20,20 @@ class StoredMatch:
     content_hash: str | None
     audio_hash: str | None
     isrc: str | None
-    sort_key: tuple[str, str]
+    updated_at: Any
+    origin_device_id: Any
+
+    @property
+    def faults(self) -> tuple[protocol.StampFault, ...]:
+        """Validate a selected candidate before attempting its LWW ordering."""
+        return protocol.stored_stamp_faults("tracks", (protocol.UPDATED_AT,), (self.updated_at,))
+
+    @property
+    def sort_key(self) -> tuple[str, str]:
+        """Parse only after the caller has explicitly ruled out stamp faults."""
+        return protocol.lww_key(
+            {protocol.UPDATED_AT: self.updated_at, protocol.ORIGIN_DEVICE_ID: self.origin_device_id}
+        )
 
 
 def _match_from_row(row: Sequence[Any]) -> StoredMatch:
@@ -29,7 +42,8 @@ def _match_from_row(row: Sequence[Any]) -> StoredMatch:
         content_hash=as_text(row[1]),
         audio_hash=as_text(row[2]),
         isrc=as_text(row[3]),
-        sort_key=protocol.lww_key({protocol.UPDATED_AT: row[4], protocol.ORIGIN_DEVICE_ID: row[5]}),
+        updated_at=row[4],
+        origin_device_id=row[5],
     )
 
 
@@ -49,18 +63,7 @@ def matches_by_hash(
             (content_hash, incoming_pk),
         ).fetchall()
         return [
-            StoredMatch(
-                pk=str(row[0]),
-                content_hash=as_text(row[1]),
-                audio_hash=None,
-                isrc=as_text(row[2]),
-                sort_key=protocol.lww_key(
-                    {
-                        protocol.UPDATED_AT: row[3],
-                        protocol.ORIGIN_DEVICE_ID: row[4],
-                    }
-                ),
-            )
+            _match_from_row((row[0], row[1], None, row[2], row[3], row[4]))
             for row in rows
         ]
     # Each OR arm is served by its own index (idx_tracks_content_hash,

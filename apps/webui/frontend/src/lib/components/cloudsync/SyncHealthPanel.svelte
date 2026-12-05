@@ -21,6 +21,7 @@
 	let { health }: { health: SyncHealth } = $props();
 	const s = $derived(health);
 	const run = $derived(health.last_run);
+	const forecast = $derived(health.incoming_forecast);
 
 	/**
 	 * The one question the sync readout answers, in the DJ's words.
@@ -127,6 +128,34 @@
 			</dd>
 		</div>
 	</dl>
+	{#if forecast}
+		<div class="incoming-forecast" data-testid="cloudsync-incoming-forecast">
+			<strong>Incoming track forecast</strong>
+			<p>
+				{forecast.status === 'complete' ? '' : 'Observed in incomplete scan: '}{forecast.adds} adds,
+				{forecast.collapses} identity collapses, {forecast.held} held for review.
+			</p>
+			<p>
+				Recorded {forecast.created_at}. Incoming pull at hub sequence {forecast.observed_hub_seq};
+				excludes changes from the later outgoing push.
+				{#if forecast.status === 'moving'}The library moved during this estimate.{/if}
+				{#if forecast.age_status === 'unknown'}Time since the previous sync is unknown.{/if}
+			</p>
+			{#each ['adds', 'collapses', 'held'] as category}
+				{@const samples = forecast.samples[category as keyof typeof forecast.samples]}
+				{#if samples.length}
+					<details>
+						<summary>{category} samples</summary>
+						<ul>
+							{#each samples as sample (sample.stable_id)}
+								<li>{sample.title} - {sample.artists.join(', ')} ({sample.stable_id})</li>
+							{/each}
+						</ul>
+					</details>
+				{/if}
+			{/each}
+		</div>
+	{/if}
 
 	{#if run && run.error_message}
 		<p class="sync-error" title={`${run.error_kind} raised by the last sync attempt`}>
@@ -210,6 +239,16 @@
 </div>
 
 <style>
+	.incoming-forecast {
+		margin-top: 12px;
+		padding: 10px;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		font-size: 12px;
+	}
+	.incoming-forecast p {
+		margin: 6px 0;
+	}
 	.table-scroll {
 		overflow-x: auto;
 	}

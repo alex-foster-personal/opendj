@@ -24,6 +24,8 @@ Contract under test: ``private-path-redacted`` over the v6 schema of
   malformed or incompatible spoke can corrupt the hub -- broken.
 - if the webui app does not mount the sync router, the CLI/HTTP twin the
   agent-native parity rule requires does not exist -- broken.
+
+[if] incompatible peers exchange rows or agreement hides nonlocal fields [then] fail, [else stop].
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ from apps.shared.state import schema as state_schema
 from apps.sync_hub import client, protocol, service
 from apps.webui.server.app import create_app
 
-from .test_hub_sync import _T0, _open, _seed_common_track, _sync, _TestClientTransport
+from .test_hub_sync import _DEV_A, _T0, _insert_track, _open, _seed_common_track, _sync, _TestClientTransport
 
 pytestmark = pytest.mark.requirement("CAT-04")
 
@@ -162,3 +164,34 @@ def test_webui_app_exposes_the_sync_router() -> None:
     assert f"{client.API_PREFIX}/pull" in paths
     assert f"{client.API_PREFIX}/status" in paths
     assert f"{client.API_PREFIX}/digest" in paths
+
+
+def test_track_digest_ignores_only_local_primary_path(tmp_path: Path) -> None:
+    """[if] only a track path changes [then] agreement and wire hint stay valid, [else stop]."""
+    conn = _open(tmp_path / "spoke")
+    try:
+        _insert_track(conn, "local-path", title="same", updated_at=_T0, origin=_DEV_A)
+        before = protocol.sync_digest(conn)
+        conn.execute("UPDATE tracks SET file_path = ?", (str(tmp_path / "elsewhere.mp3"),))
+        after = protocol.sync_digest(conn)
+        assert before.overall == after.overall
+        columns = protocol.table_columns(conn, "tracks")
+        row = conn.execute(f"SELECT {', '.join(columns)} FROM tracks").fetchone()
+        canonical = protocol.canonical_row("tracks", columns, row)
+        wire = protocol.RowChange.from_wire(protocol.RowChange("tracks", ("local-path",), canonical).to_wire())
+        assert wire.values["file_path"] == str(tmp_path / "elsewhere.mp3")
+        for column, value in {
+            "title": "changed",
+            "artists_json": '["changed"]',
+            "duration_ms": 999,
+            "content_hash": "different",
+            "audio_hash": "different-audio",
+            "updated_at": "2026-09-01T00:00:00.000000+00:00",
+            "origin_device_id": "different-origin",
+            "deleted_at": _T0,
+        }.items():
+            conn.execute(f"UPDATE tracks SET {column} = ?", (value,))
+            assert protocol.sync_digest(conn).overall != after.overall, column
+            conn.execute(f"UPDATE tracks SET {column} = ?", (canonical[column],))
+    finally:
+        conn.close()

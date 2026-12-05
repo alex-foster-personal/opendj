@@ -1154,12 +1154,17 @@
 		color: var(--rb-text-dim);
 		font-weight: 400;
 	}
+	/* LESSV-17204: max-width keeps a long title inside .meta. On the mirrored
+	   deck .meta aligns its children to the end, so they size to their text
+	   and, without this cap, a long title ran left under the BPM readout
+	   instead of ellipsizing. */
 	.title {
 		font-size: var(--rb-fs-deck-title);
 		font-weight: 600;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		max-width: 100%;
 	}
 	.artist {
 		font-size: var(--rb-fs-label);
@@ -1167,6 +1172,7 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		max-width: 100%;
 	}
 	.deck-rating-row {
 		display: flex;

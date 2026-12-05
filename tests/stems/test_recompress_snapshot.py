@@ -26,11 +26,10 @@ from apps.stems.bundle_lock import bundle_lock
 from tests.stems.recompress_support import (
     _data_dir,
     _flac_bundle,
-    _fresh_parts,
-    _publish_result,
     _snapshot,
     _source,
 )
+from tests.stems.stem_set_support import PARTS, mp3_parts_at, publish_result
 
 pytestmark = [pytest.mark.requirement("STEM-58"), pytest.mark.requires_audio_stack]
 
@@ -116,9 +115,11 @@ def test_control_the_lock_probe_sees_a_held_lock(tmp_path: Path) -> None:
 
 def test_a_publish_after_the_unlocked_copy_is_not_clobbered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = _data_dir(tmp_path)
-    bundle = _flac_bundle(data, "racing", _source(tmp_path, "a"))
+    source = _source(tmp_path, "a")
+    bundle = _flac_bundle(data, "racing", source)
     (candidate,) = rc.plan(data)
-    fresh = _publish_result(_fresh_parts(tmp_path, 3))
+    # Policy MP3 parts within the 192 kbps source: publication admits nothing else (#16735).
+    fresh = publish_result(mp3_parts_at(dict.fromkeys(PARTS, 128), seed=3, tmp=tmp_path / "fresh-3"), "mp3")
     _refuse_hard_links(monkeypatch)
     copy = rc._copy_unlocked
     published: list[dict[str, bytes]] = []
@@ -128,11 +129,11 @@ def test_a_publish_after_the_unlocked_copy_is_not_clobbered(tmp_path: Path, monk
         monkeypatch.undo()  # the publisher's own volume takes links again
         bundle_publish.publish_stems_local(
             "racing",
-            Path("/music/a.mp3"),
+            source,  # the real source: publication admits only measured source quality (#16735)
             fresh,
             bundle_publish.PRESETS["hdemucs_mmi-ov0.25"],
             data,
-            requested_codec="flac",
+            requested_codec="mp3",
         )
         published.append(_snapshot(bundle))
 

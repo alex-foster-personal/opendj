@@ -6,6 +6,7 @@ import type { DeckChannelNodes as _ChannelNodes } from '$lib/rb/deck-channel-gra
 import { createPresentedTransportTimeline, type PresentedTransportTimeline, type SlipAnchor, type SlipTempoBoundary } from '$lib/player/transport/presentation';
 import type { StemDeckState } from '$lib/rb/stem-types';
 import type { _ClockSegment } from '$lib/player/transport/schedule-math';
+import { SCHEDULER_IDLE, type SchedulerState } from '$lib/player/transport/scheduler-machine';
 export { createDeckReverseController } from '$lib/rb/deck-reverse'; // DECKUX-16907: re-exported so the engine's fan-out does not grow
 
 export interface DeckTransportClock {
@@ -44,7 +45,10 @@ export interface _DeckRuntime {
 	nodes: _ChannelNodes | null;
 	pending: _PendingSegment[];
 	presentation: PresentedTransportTimeline;
-	nextScheduleRevision: number;
+	/** Per-deck scheduler machine state; `step()` is the only revision allocator. */
+	scheduler: SchedulerState;
+	/** View of `scheduler.revision` (the last revision `step()` handed out); read-only, the machine is the only writer. */
+	readonly nextScheduleRevision: number;
 	desiredActive: boolean;
 	scheduleIntentCount: number;
 	/** Bumped when a processor failure zeroes scheduleIntentCount; an intent counted under an older epoch must not decrement the new count. */
@@ -107,7 +111,10 @@ export function _emptyRuntime(): _DeckRuntime {
 		nodes: null,
 		pending: [],
 		presentation: createPresentedTransportTimeline(0),
-		nextScheduleRevision: 0,
+		scheduler: SCHEDULER_IDLE,
+		get nextScheduleRevision(): number {
+			return this.scheduler.revision;
+		},
 		desiredActive: false,
 		scheduleIntentCount: 0,
 		scheduleIntentEpoch: 0,

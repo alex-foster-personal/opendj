@@ -16,6 +16,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
+import type { CloudSyncOverview } from '../../src/lib/api-cloudsync';
 import { CLOUDSYNC_UI_HUB_URL, CLOUDSYNC_UI_ORIGIN } from './playwright.cloudsync-ui.config';
 
 const SPOKE_NAME = 'e2e-cloudsync-spoke';
@@ -77,6 +78,39 @@ test('config, Sync now, journal row, fleet, then a live heartbeat lights the chi
 	const rows = page.getByTestId('cloudsync-journal-row');
 	await expect(rows).toHaveCount(1);
 	await expect(rows.first()).toHaveAttribute('data-status', /^(ok|inconclusive)$/);
+
+	// The first real sync persists its pre-push forecast. Read the same HTTP
+	// report the panel renders; no injected state or synthetic report is used.
+	const overviewResponse = await request.get(`${CLOUDSYNC_UI_ORIGIN}/api/v1/cloudsync/overview`);
+	expect(overviewResponse.status()).toBe(200);
+	const overview: CloudSyncOverview = await overviewResponse.json();
+	const forecast = overview.sync?.incoming_forecast;
+	expect(forecast).toBeTruthy();
+	if (!forecast) throw new Error('First sync did not publish its incoming track forecast');
+	expect(forecast.reason).toBe('first_sync');
+	expect(forecast.scope).toBe('incoming_pull_only');
+	expect(Number.isNaN(Date.parse(forecast.created_at))).toBe(false);
+	expect(forecast.observed_hub_seq).toBeGreaterThanOrEqual(0);
+	for (const count of [forecast.adds, forecast.collapses, forecast.held]) {
+		expect(Number.isInteger(count)).toBe(true);
+		expect(count).toBeGreaterThanOrEqual(0);
+	}
+	await page.getByRole('tab', { name: 'Hydration overview', exact: true }).click();
+	await page.reload();
+	const forecastPanel = page.getByTestId('cloudsync-incoming-forecast');
+	await expect(forecastPanel).toBeVisible();
+	await expect(forecastPanel).toContainText(`${forecast.adds} adds`);
+	await expect(forecastPanel).toContainText(`${forecast.collapses} identity collapses`);
+	await expect(forecastPanel).toContainText(`${forecast.held} held for review`);
+	await expect(forecastPanel).toContainText(forecast.created_at);
+	await expect(forecastPanel).toContainText(
+		`Incoming pull at hub sequence ${forecast.observed_hub_seq}`
+	);
+	await expect(forecastPanel).toContainText('excludes changes from the later outgoing push');
+	if (forecast.status !== 'complete') {
+		await expect(forecastPanel).toContainText('Observed in incomplete scan:');
+	}
+	await expect(forecastPanel.getByRole('button')).toHaveCount(0);
 
 	// The hub, asked directly, now knows this spoke by the name the form set.
 	const hubMachines = await (

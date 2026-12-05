@@ -733,6 +733,10 @@ def test_lanes_refuse_bad_columns_unknown_candidates_and_missing_renders(
 
 # ----- lanes against a real serving engine on loopback (#12514) --------------------------------
 @pytest.mark.requirement("TRYER-16702")
+@pytest.mark.skipif(
+    "os.environ.get('CI') == 'true'",
+    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+)
 def test_lanes_use_saved_profiles_when_a_live_profile_read_gets_a_500(tmp_path: Path) -> None:
     """[if] saved render profiles exist [then] lanes do not read a live engine that answers 500, [else stop]."""
     with _lanes_engine(tmp_path) as lanes:

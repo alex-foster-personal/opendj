@@ -121,6 +121,33 @@ class SyncRunOut(BaseModel):
     quarantined_incoming: int = 0
 
 
+class ForecastSampleOut(BaseModel):
+    stable_id: str
+    title: str
+    artists: list[str]
+
+
+class IncomingForecastOut(BaseModel):
+    """Persisted incoming-pull forecast, separate from the latest run outcome."""
+
+    created_at: str
+    peer: str
+    generation: str | None
+    reason: str
+    previous_sync_at: str | None
+    source_pull_seq: int
+    observed_hub_seq: int
+    observed_end_seq: int
+    local_seq: int
+    status: str
+    scope: str
+    age_status: str
+    adds: int
+    collapses: int
+    held: int
+    samples: dict[str, list[ForecastSampleOut]]
+
+
 class SyncHealthOut(BaseModel):
     """Field-for-field the shape :meth:`FleetHealth.to_wire` prints.
 
@@ -146,6 +173,7 @@ class SyncHealthOut(BaseModel):
     quarantined_rows: int = 0
     peers: list[SyncPeerOut]
     last_run: SyncRunOut | None = None
+    incoming_forecast: IncomingForecastOut | None = None
 
 
 class OverviewOut(BaseModel):

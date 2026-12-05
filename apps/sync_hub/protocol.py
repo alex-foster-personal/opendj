@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from apps.sync_hub import digest_gate, sync_set
+from apps.sync_hub.digest_projection import agreement_values
 from apps.sync_hub.machine_wire_limits import (
     MachineWireLimitError,
     validate_machine_wire_fields,
@@ -375,7 +376,10 @@ def table_digest(conn: sqlite3.Connection, table: str, held: sync_set.HeldKeys |
     Tombstones included: a peer that dropped a ``deleted_at`` row has
     diverged, and this is the only check that would notice.
 
-    Rows are hashed through :func:`canonical_row`, so two peers holding the
+    Rows are hashed through :func:`canonical_row`, then the wire v13
+    agreement projection neutralizes only ``tracks.file_path``. Its local
+    preferred path may differ between machines; the wire still carries it.
+    Two peers holding the
     same instant spelled differently, or the same path in NFD and NFC, agree
     (module docstring points 4 and 5). That is not a weakening of the check:
     those rows ARE the same content, and before ADR 08 the difference halted
@@ -425,7 +429,7 @@ def table_digest(conn: sqlite3.Connection, table: str, held: sync_set.HeldKeys |
         canonical = canonical_row(table, columns, row)
         if table == "tracks" and sync_set.is_hash_pending_track(dict(zip(columns, row, strict=True)), held=tracking):
             hash_pending += 1
-        digest.update(canonical_bytes(canonical))
+        digest.update(canonical_bytes(agreement_values(table, canonical)))
     return TableDigest(digest.hexdigest(), quarantined, hash_pending, settled)
 
 

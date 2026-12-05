@@ -9,6 +9,7 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 from apps.audit import match_rb_djay
 from apps.shared.djay_db import DjayTrack
 from apps.shared.normalised import NormalisedAnalysis
+from apps.sync import apply_ratings, djay_sync_service, safety
 from apps.webui.server.routes import rb_djay_sync
 
 pytestmark = pytest.mark.requirement("SYNC-03")
@@ -267,3 +269,116 @@ def test_openapi_contract_contains_rb_djay_sync_paths() -> None:
     schema = json.loads(Path("apps/webui/openapi.json").read_text(encoding="utf-8"))
     paths = [p for p in schema["paths"] if "rb-djay-sync" in p]
     assert paths, "openapi.json must document /api/v1/rb-djay-sync routes"
+
+
+# ----- ratings apply staged safety (issue #12991) -----
+
+RATINGS_APPLY = "/api/v1/rb-djay-sync/ratings/apply"
+
+
+@pytest.fixture
+def ratings_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Open the write gate, isolate the rollout stamp and record live_run calls instead of writing."""
+    csv_path = tmp_path / "ratings-diff.csv"
+    csv_path.write_text(
+        "rb_content_id,djay_uuid,field,rb_value,djay_value,resolution,action_hint\n"
+        "3,u3,rating,5,3,rb_wins,\n"
+        "4,u4,rating,2,1,rb_wins,\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(safety, "_ROLLOUT_STAMP_DIR", tmp_path / "rollout")
+    monkeypatch.setattr(rb_djay_sync, "require_writeback_enabled", lambda _s: None)
+    monkeypatch.setattr(djay_sync_service, "require_writeback_enabled", lambda _s: None)
+    calls: list[set[str] | None] = []
+
+    def _record_live_run(rows: list[dict], **kwargs: Any) -> int:
+        """Record the track filter instead of writing any library."""
+        calls.append(kwargs.get("only_tracks"))
+        return 0
+
+    monkeypatch.setattr(apply_ratings, "live_run", _record_live_run)
+    app = FastAPI()
+    app.include_router(rb_djay_sync.router, prefix="/api/v1")
+    return {
+        "client": TestClient(app),
+        "calls": calls,
+        "csv": str(csv_path),
+        "stamp": tmp_path / "rollout" / "apply_ratings.cautious-ok",
+    }
+
+
+def _live_ratings_body(harness: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """Return a live ratings apply body with the risk flag set."""
+    return {"dry_run": False, "live": True, "i_understand_the_risks": True, "diff_csv": harness["csv"], **extra}
+
+
+@pytest.mark.requirement("SYNC-06")
+def test_ratings_bulk_without_cautious_stamp_is_refused(ratings_harness: dict[str, Any]) -> None:
+    """[if] an HTTP bulk request has no cautious success stamp [then] 409 SAFETY_ABORT and no write, [else stop]."""
+    client = ratings_harness["client"]
+    resp = client.post(RATINGS_APPLY, json=_live_ratings_body(ratings_harness, bulk=True))
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["code"] == "SAFETY_ABORT"
+    assert ratings_harness["calls"] == []
+    assert not ratings_harness["stamp"].exists()
+
+    stamp: Path = ratings_harness["stamp"]
+    stamp.parent.mkdir(parents=True)
+    stamp.write_text("x\n", encoding="utf-8")
+    resp = client.post(RATINGS_APPLY, json=_live_ratings_body(ratings_harness, bulk=True))
+    assert resp.status_code == 200
+    assert resp.json()["stage"] == "bulk"
+    assert ratings_harness["calls"] == [None]
+
+
+@pytest.mark.requirement("SYNC-06")
+def test_ratings_cautious_selected_tracks_only_writes_those_and_stamps(ratings_harness: dict[str, Any]) -> None:
+    """[if] an HTTP cautious request has a selected track list [then] only those tracks are written and the stamp is recorded, [else stop]."""
+    assert not ratings_harness["stamp"].exists()
+    resp = ratings_harness["client"].post(
+        RATINGS_APPLY, json=_live_ratings_body(ratings_harness, cautious=True, tracks=["3"])
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stage"] == "cautious"
+    assert body["dry_run"] is False
+    assert ratings_harness["calls"] == [{"3"}]
+    assert ratings_harness["stamp"].exists()
+
+
+@pytest.mark.requirement("SYNC-06")
+@pytest.mark.parametrize(
+    "extra",
+    [{"cautious": True}, {"cautious": True, "tracks": []}, {"cautious": True, "bulk": True, "tracks": ["3"]}],
+    ids=["no-tracks", "empty-tracks", "cautious-and-bulk"],
+)
+def test_ratings_cautious_without_tracks_is_refused(ratings_harness: dict[str, Any], extra: dict[str, Any]) -> None:
+    """[if] an HTTP cautious request has no track list or also asks for bulk [then] 409 SAFETY_ABORT and no write, [else stop]."""
+    resp = ratings_harness["client"].post(RATINGS_APPLY, json=_live_ratings_body(ratings_harness, **extra))
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["code"] == "SAFETY_ABORT"
+    assert ratings_harness["calls"] == []
+    assert not ratings_harness["stamp"].exists()
+
+
+@pytest.mark.requirement("SYNC-06")
+@pytest.mark.parametrize(
+    "extra",
+    [{"dry_run": True, "bulk": True}, {"dry_run": True, "live": True, "i_understand_the_risks": True, "bulk": True}],
+    ids=["dry-run", "dry-run-with-live"],
+)
+def test_ratings_dry_run_bulk_is_a_preview_only(ratings_harness: dict[str, Any], extra: dict[str, Any]) -> None:
+    """[if] an HTTP dry-run request asks for bulk mode [then] a preview returns, nothing is written and bulk stays locked, [else stop]."""
+    client = ratings_harness["client"]
+    resp = client.post(RATINGS_APPLY, json={"diff_csv": ratings_harness["csv"], **extra})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["dry_run"] is True
+    assert body["row_count"] == 2
+    assert "stage" not in body
+    assert ratings_harness["calls"] == []
+    assert not ratings_harness["stamp"].exists()
+
+    bulk = client.post(RATINGS_APPLY, json=_live_ratings_body(ratings_harness, bulk=True))
+    assert bulk.status_code == 409
+    assert bulk.json()["detail"]["code"] == "SAFETY_ABORT"

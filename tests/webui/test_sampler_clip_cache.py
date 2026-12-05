@@ -119,6 +119,23 @@ def test_if_the_cache_passes_its_budget_then_the_least_recently_served_clip_goes
     assert env.spy.renders == 4
 
 
+def test_if_two_clips_are_served_back_to_back_then_the_later_serve_is_strictly_newer(tmp_path: Path) -> None:
+    """[if] two serves land inside one coarse kernel tick [then] the later one still has the newer mtime, [else stop].
+
+    os.utime's default stamps the kernel's coarse clock, so back-to-back serves tied and the eviction sort fell back
+    to size and path (#17094). No ffmpeg: serve_clip only touches and reads the file.
+    """
+    older, newer = tmp_path / "older.flac", tmp_path / "newer.flac"
+    for path in (older, newer):
+        path.write_bytes(b"fLaC")
+    stamps = []
+    for _ in range(50):
+        sampler_clips.serve_clip(older)
+        sampler_clips.serve_clip(newer)
+        stamps.append((older.stat().st_mtime_ns, newer.stat().st_mtime_ns))
+    assert [pair for pair in stamps if pair[0] >= pair[1]] == []
+
+
 def test_if_a_deck_is_playing_then_background_pre_render_renders_nothing(env: SimpleNamespace) -> None:
     """[if] the ui_mirror shows a deck playing [then] prerender_clips renders 0 clips; once stopped it renders both, [else stop]."""
     slots = [_capture(env, 1000), _capture(env, 3000)]

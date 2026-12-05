@@ -32,6 +32,13 @@ import { type SectionSpan } from './section-span';
 export type { SectionRecolorCtx, SectionSpan } from './section-span';
 export { SECTION_FAMILIES, readSectionPalette } from './section-palette';
 export type { SectionFamily, SectionPalette } from './section-palette';
+export {
+	beatTimesMs,
+	drawNextDropCountdown,
+	drawStickySectionTitle,
+	nextDropCountdown,
+	stickySectionLabel
+} from './section-sticky';
 
 /**
  * Label word -> family. Own sections today can carry pop words (intro,

@@ -187,10 +187,12 @@ def test_post_sync_force_true_completes_under_gig_posture(enroll_live_hub: str, 
     assert response.status_code == 200, response.text
     assert len(status["recent_results"]) == 1
     assert status["last_result"]["status"] in {"ok", "inconclusive"}
+    assert "forced override accepted" in status["last_result"]["message"]
 
 
 def test_post_sync_force_true_still_busy_when_lock_held(enroll_spoke_dir: Path) -> None:
-    """[if] force=true while sync lock is held [then] 409 CLOUDSYNC_SYNC_IN_PROGRESS."""
+    """[if] force=true while sync lock is held [then] 409 CLOUDSYNC_SYNC_IN_PROGRESS,
+    journaled as one deferred forced-override-rejected row (#15349)."""
     lock = sync_lock_for(enroll_spoke_dir)
     with ops_client(enroll_spoke_dir) as http:
         assert lock.acquire(blocking=False), "control: nothing else holds the lock"
@@ -205,7 +207,7 @@ def test_post_sync_force_true_still_busy_when_lock_held(enroll_spoke_dir: Path) 
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "CLOUDSYNC_SYNC_IN_PROGRESS"
-    assert status["recent_results"] == []
+    _assert_one_forced_rejection(status)
 
 
 def test_post_sync_is_409_not_500_when_a_standalone_cli_holds_the_flock(
@@ -235,7 +237,15 @@ def test_post_sync_is_409_not_500_when_a_standalone_cli_holds_the_flock(
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "CLOUDSYNC_SYNC_IN_PROGRESS"
-    assert status["recent_results"] == []
+    _assert_one_forced_rejection(status)
+
+
+def _assert_one_forced_rejection(status: dict[str, Any]) -> None:
+    """A forced attempt refused by single-flight leaves exactly one tagged deferred row."""
+    assert len(status["recent_results"]) == 1
+    row = status["recent_results"][0]
+    assert row["status"] == "deferred"
+    assert "forced override rejected: sync_in_progress" in row["message"]
 
 
 def test_post_sync_force_true_refused_for_non_local_operator_leaves_journal_unchanged(

@@ -7,20 +7,20 @@ not join the owner's tailnet and they are never given SSH, the agent tools, or
 access to any other machine. The destination is always:
 
 ```text
-https://agentbox.example-tailnet.ts.net/performance
+https://hub.example-tailnet.ts.net/performance
 ```
 
 `example-tailnet` is a PLACEHOLDER for the deployment's tailnet label, which is
 config and is never spelled in this repository. Ask the owner for the live name.
 
 Tailscale supplies the Google-account sign-in. The web app remains
-loopback-bound on agentbox; Tailscale Serve is the only ingress. Funnel is out
+loopback-bound on the hub host; Tailscale Serve is the only ingress. Funnel is out
 of scope because it is public and has no user identity. Cloudflare Access is a
 separate, reviewable alternative for a later public-browser cohort.
 
 ## Intended tester flow
 
-1. The owner shares only the `agentbox` machine with the tester's email in the
+1. The owner shares only the hub machine with the tester's email in the
    Tailscale admin console.
 2. The tester receives and accepts Tailscale's email invitation using their
    Google account (or another supported identity).
@@ -36,7 +36,7 @@ separate, reviewable alternative for a later public-browser cohort.
    checking diagnostics, and asking for help. It must never silently take over
    a browser or make a network/security decision for the tester.
 
-The short hostname `agentbox` is deliberately not shown: machine-shared users
+The short hostname (`hub` here) is deliberately not shown: machine-shared users
 need the full MagicDNS name.
 
 ## What we ship
@@ -89,7 +89,7 @@ and timestamp. It never includes library names, audio paths, tailnet IPs,
 tokens, browser history, or raw log files. The tester chooses whether to send.
 
 Inbound mail with that subject tag becomes the initial agent-support channel:
-an owner-side mailbox rule labels it `opendj-tester`, and the agentbox support
+an owner-side mailbox rule labels it `opendj-tester`, and the hub support
 triage reads only labelled messages. Before automating replies, add an explicit
 consent/reply policy and a support dashboard or issue intake. The companion's
 local diagnostic view keeps a bounded rotating log and offers a separately

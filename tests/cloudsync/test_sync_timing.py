@@ -15,6 +15,7 @@ import pytest
 
 from apps.shared.state import db as state_db
 from apps.sync_hub import client
+from apps.sync_hub.sync_forecast import read_forecast
 from apps.sync_hub.sync_timing import PhaseTimer
 from tests.cloudsync.test_hub_sync import _seed_common_track, _sync, _TestClientTransport
 
@@ -114,3 +115,46 @@ def test_first_then_noop_classification(spoke_a: Path, hub: _TestClientTransport
     assert second.pushed == 0
     assert second.pulled == 0
     assert second.rounds == 1
+
+
+def test_forecast_is_persisted_before_push_or_library_mutation(
+    spoke_a: Path,
+    spoke_b: Path,
+    hub: _TestClientTransport,
+) -> None:
+    _seed_common_track((spoke_b,), "forecast-before-push")
+    _sync(spoke_b, hub, "sender")
+    _seed_common_track((spoke_a,), "forecast-outgoing")
+    checked = False
+
+    class ObservePush:
+        def post(self, path: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+            nonlocal checked
+            if path.endswith("/push"):
+                checked = True
+                forecast = read_forecast(spoke_a)
+                assert forecast is not None
+                assert forecast.adds == 1
+                conn = state_db.open_ro(client.state_db_path(spoke_a))
+                try:
+                    assert (
+                        conn.execute(
+                            "SELECT COUNT(*) FROM tracks WHERE stable_id = ?",
+                            ("forecast-before-push",),
+                        ).fetchone()[0]
+                        == 0
+                    )
+                finally:
+                    conn.close()
+            return hub.post(path, payload)
+
+        def get(self, path: str, params: Mapping[str, str | Sequence[str]]) -> dict[str, Any]:
+            return hub.get(path, params)
+
+    first = client.run_sync(spoke_a, "http://hub.invalid", transport=ObservePush())
+    assert checked
+    assert first.timings is not None and first.timings.preview_s > 0
+    previous = read_forecast(spoke_a)
+    second = _sync(spoke_a, hub, "receiver")
+    assert second.timings is not None and second.timings.preview_s == 0
+    assert read_forecast(spoke_a) == previous

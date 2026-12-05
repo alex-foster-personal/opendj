@@ -20516,6 +20516,7 @@ export interface components {
              * @description UTC time of the last scheduler beat, fresh or stale
              */
             heartbeat_at: string | null;
+            incoming_forecast?: components["schemas"]["IncomingForecastOut"] | null;
             /** Last Pull At */
             last_pull_at: string | null;
             /** Last Push At */
@@ -23387,6 +23388,15 @@ export interface components {
             /** Warning */
             warning?: string | null;
         };
+        /** ForecastSampleOut */
+        ForecastSampleOut: {
+            /** Artists */
+            artists: string[];
+            /** Stable Id */
+            stable_id: string;
+            /** Title */
+            title: string;
+        };
         /**
          * FrameProbeSample
          * @description One window of the opt-in in-page frame probe (PERFPROBE-01).
@@ -24480,6 +24490,46 @@ export interface components {
             started_at: number | null;
             /** Track Count */
             track_count: number | null;
+        };
+        /**
+         * IncomingForecastOut
+         * @description Persisted incoming-pull forecast, separate from the latest run outcome.
+         */
+        IncomingForecastOut: {
+            /** Adds */
+            adds: number;
+            /** Age Status */
+            age_status: string;
+            /** Collapses */
+            collapses: number;
+            /** Created At */
+            created_at: string;
+            /** Generation */
+            generation: string | null;
+            /** Held */
+            held: number;
+            /** Local Seq */
+            local_seq: number;
+            /** Observed End Seq */
+            observed_end_seq: number;
+            /** Observed Hub Seq */
+            observed_hub_seq: number;
+            /** Peer */
+            peer: string;
+            /** Previous Sync At */
+            previous_sync_at: string | null;
+            /** Reason */
+            reason: string;
+            /** Samples */
+            samples: {
+                [key: string]: components["schemas"]["ForecastSampleOut"][];
+            };
+            /** Scope */
+            scope: string;
+            /** Source Pull Seq */
+            source_pull_seq: number;
+            /** Status */
+            status: string;
         };
         /** InferIn */
         InferIn: {
@@ -34346,6 +34396,7 @@ export interface components {
             digest_mismatch: boolean;
             /** Full Offer Pending */
             full_offer_pending: boolean;
+            incoming_forecast?: components["schemas"]["IncomingForecastOut"] | null;
             last_run?: components["schemas"]["apps__webui__server__routes__cloudsync_overview__SyncRunOut"] | null;
             /** Local Seq */
             local_seq: number;
@@ -47022,7 +47073,7 @@ export interface operations {
                     "application/json": components["schemas"]["OpsErrorResponse"];
                 };
             };
-            /** @description CLOUDSYNC_SYNC_IN_PROGRESS: a sync is already running in this process; refused before syncing, so NOT journaled (force=true does not bypass this). CLOUDSYNC_SYNC_DEFERRED: Gig posture or a playing deck blocked sync before any hub I/O when force=false; NOT journaled. CLOUDSYNC_SYNC_REFUSED: the sync raised one of run_sync's declared refusals (digest mismatch, still moving, schema version mismatch, apply or protocol error) or the hub answered HTTP 409 SYNC_WIRE_VERSION / SYNC_SCHEMA_VERSION; journaled as error. */
+            /** @description CLOUDSYNC_SYNC_IN_PROGRESS: a sync is already running in this process; refused before syncing (force=true does not bypass this). A force=false refusal is NOT journaled; a force=true refusal IS journaled as deferred tagged [forced override rejected: sync_in_progress]. CLOUDSYNC_SYNC_DEFERRED: Gig posture or a playing deck blocked sync before any hub I/O when force=false; NOT journaled. CLOUDSYNC_SYNC_REFUSED: the sync raised one of run_sync's declared refusals (digest mismatch, still moving, schema version mismatch, apply or protocol error) or the hub answered HTTP 409 SYNC_WIRE_VERSION / SYNC_SCHEMA_VERSION; journaled as error. */
             409: {
                 headers: {
                     [name: string]: unknown;

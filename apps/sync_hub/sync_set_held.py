@@ -85,8 +85,6 @@ class HeldKeys:
         one walk, and a first sync of 10,000 tracks read the library once per
         page (LIBM-120 L6).
         """
-        if not self._identity_elections:
-            return False
         return self._identity.is_loser(stable_id)
 
     def loser_reason(self, stable_id: str) -> str | None:
@@ -511,11 +509,28 @@ def any_orphan_child(conn: sqlite3.Connection) -> bool:
     return False
 
 
+def _has_persisted_identity_loser(conn: sqlite3.Connection) -> bool:
+    """Persisted hub verdicts still exclude losers in an all-hashless library."""
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_identity_remap'"
+    ).fetchone()
+    if exists is None:
+        return False
+    return (
+        conn.execute(
+            "SELECT 1 FROM sync_identity_remap r JOIN tracks t ON t.stable_id = r.loser_pk "
+            "WHERE t.deleted_at IS NULL LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+
+
 def any_exclusion_root(conn: sqlite3.Connection) -> bool:
     """True when the sync set is not the whole library."""
     return (
         any_stamp_fault(conn)
         or bool(identity_duplicate_remap(conn))
+        or _has_persisted_identity_loser(conn)
         or any_identity_hold(conn)
         or any_orphan_child(conn)
     )

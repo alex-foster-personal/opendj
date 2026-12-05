@@ -135,7 +135,7 @@ def _terminal_for_vocal_override(data_dir: Path, sid: str) -> bool:
         (value for name, value in (index.get(sid) or {}).items() if name.startswith("vocals.")),
         None,
     )
-    return fetch_verdicts.is_terminal_fresh(fetched, digest)
+    return fetch_verdicts.is_terminal_fresh(fetched, digest, data_dir=data_dir)
 
 
 def read_completeness(

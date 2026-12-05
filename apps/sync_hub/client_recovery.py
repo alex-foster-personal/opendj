@@ -43,6 +43,7 @@ from apps.sync_hub.client_transport_ops import (
     _rows_from,
     _transaction,
 )
+from apps.sync_hub.digest_projection import agreement_values
 from apps.sync_hub.engine_identity_map import (
     _remove_remap_loser,
     effective_identity_remap,
@@ -459,8 +460,8 @@ def _tied_rows_the_bundle_would_replace(
         if local is None or lww_key(local, table=row.table) != lww_key(row.values, table=row.table):
             continue
         shared = local.keys() & row.values.keys()
-        mine = {column: local[column] for column in shared}
-        theirs = {column: row.values[column] for column in shared}
+        mine = agreement_values(row.table, {column: local[column] for column in shared})
+        theirs = agreement_values(row.table, {column: row.values[column] for column in shared})
         if mine != theirs and not _is_an_in_place_move(mine, theirs, losers_of):
             clobbered.append((row.table, row.pk))
     return clobbered
@@ -641,7 +642,7 @@ def _claimed_loser_rows(
             hub_row = by_pk.get(pk)
             if hub_row is not None and hub_row.canonical_hex == local_hex:
                 continue
-            moved = hub_row is not None and _moved_from_a_loser(canonical, hub_row, losers_of)
+            moved = hub_row is not None and _moved_from_a_loser(table, canonical, hub_row, losers_of)
             claims.append(((table, pk), (table, pk) if moved else None))
         claims.extend(((table, pk), (table, pk)) for pk in by_pk if pk not in local_pks)
     return claims
@@ -660,6 +661,7 @@ def _losers_by_survivor(
 
 
 def _moved_from_a_loser(
+    table: str,
     canonical: Mapping[str, Any],
     hub_row: digest_diff.HubRowSample,
     losers_of: Mapping[str, list[str]],
@@ -671,7 +673,7 @@ def _moved_from_a_loser(
     if not isinstance(survivor, str):
         return False
     return any(
-        hub_row.canonical_hex == digest_diff.canonical_hex({**canonical, "stable_id": loser})
+        hub_row.canonical_hex == digest_diff.canonical_hex({**canonical, "stable_id": loser}, table=table)
         for loser in losers_of.get(survivor, ())
     )
 

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import ci_cmdk_pick_race_gate as gate
 
@@ -22,8 +23,12 @@ def test_resolve_names_the_missing_program(monkeypatch: pytest.MonkeyPatch, tmp_
         gate.resolve("pnpm")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in bash is a POSIX shell script; Windows has no bash to stand in for")
-def test_the_run_is_launched_through_a_resolved_bash_with_its_ports_and_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.skipif(
+    os.name == "nt", reason="the stand-in bash is a POSIX shell script; Windows has no bash to stand in for"
+)
+def test_the_run_is_launched_through_a_resolved_bash_with_its_ports_and_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     # A real executable named bash on a PATH that holds only its directory: the lookup is the real one.
     bash = tmp_path / "bash"
     bash.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -72,10 +77,11 @@ def test_a_failing_step_stops_the_gate_with_its_exit_code() -> None:
 
 
 def test_file_invocation_outside_repo_resolves_imports_and_names_missing_pnpm(tmp_path: Path) -> None:
-    """e2e.yml runs this gate as a file path; sys.path[0] is scripts/, not the repo root."""
+    """e2e.yml runs this gate as a file path with the repo root on PYTHONPATH; sys.path[0] is scripts/."""
     gate_path = REPOSITORY_ROOT / "scripts" / "ci_cmdk_pick_race_gate.py"
     env = {key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ}
     env["PATH"] = str(tmp_path)
+    env["PYTHONPATH"] = str(REPOSITORY_ROOT)  # e2e.yml sets this on the gate step
     result = subprocess.run(
         [sys.executable, str(gate_path)],
         cwd=str(tmp_path),
@@ -88,3 +94,18 @@ def test_file_invocation_outside_repo_resolves_imports_and_names_missing_pnpm(tm
     assert "pnpm is not on PATH" in result.stderr
     assert "ModuleNotFoundError" not in result.stderr
     assert "ImportError" not in result.stderr
+
+
+def test_e2e_workflow_gives_both_cmdk_gate_steps_the_workspace_pythonpath() -> None:
+    """[if] a CMDK gate step lacks PYTHONPATH=workspace [then] its apps import fails in CI, [else stop]."""
+    workflow = yaml.safe_load((REPOSITORY_ROOT / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8"))
+    gates = ("scripts/ci_cmdk_pick_race_gate.py", "scripts/ci_cmdk_preview_cue_gate.py")
+    steps = [
+        step
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if any(gate in step.get("run", "") for gate in gates)
+    ]
+    assert len(steps) >= 2, "control: both gate steps must be found"
+    for step in steps:
+        assert step.get("env", {}).get("PYTHONPATH") == "${{ github.workspace }}", step["name"]

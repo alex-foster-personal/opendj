@@ -226,7 +226,7 @@ def artifact_is_fresh(
     verdict = fetch_verdicts.load_verdict(data_dir, stable_id)
     if verdict is None:
         return False
-    return fetch_verdicts.is_terminal_fresh(verdict, vocals_sha256_for_track(data_dir, stable_id))
+    return fetch_verdicts.is_terminal_fresh(verdict, vocals_sha256_for_track(data_dir, stable_id), data_dir=data_dir)
 
 
 def _cache_has_lyric_line(loaded: lyrics_cache.Lyrics) -> bool:
@@ -262,7 +262,7 @@ def lyrics_skip_reason(stable_id: str, *, data_dir: Path) -> str | None:
     if verdict is None or (verdict.outcome == "no_source" and not verdict.vocals_sha256):
         return None
     if verdict.outcome in ("instrumental", "no_source") and fetch_verdicts.is_terminal_fresh(
-        verdict, vocals_sha256_for_track(data_dir, stable_id)
+        verdict, vocals_sha256_for_track(data_dir, stable_id), data_dir=data_dir
     ):
         return SKIP_NO_LYRICS_FOUND
     return None

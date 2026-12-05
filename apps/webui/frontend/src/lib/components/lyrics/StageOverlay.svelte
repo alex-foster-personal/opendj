@@ -22,6 +22,7 @@
 	import { getDeckState } from '$lib/rb/audio-engine.svelte';
 	import { lyricEntry, loadLyrics } from '$lib/lyrics/lyrics-cache.svelte';
 	import { closeStage, stageState, type StageDeck } from '$lib/lyrics/stage-store.svelte';
+	import { focusTrap } from '$lib/keyboard/focus-trap';
 	import {
 		anchorKey,
 		buildFrame,
@@ -243,6 +244,8 @@
 		role="dialog"
 		aria-modal="true"
 		aria-label="Stage lyrics view"
+		tabindex="-1"
+		use:focusTrap={{ initialFocus: '.stage-close' }}
 	>
 		<header class="stage-head">
 			<div class="stage-meta">

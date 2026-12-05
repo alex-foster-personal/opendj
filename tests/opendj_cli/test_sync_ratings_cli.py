@@ -15,6 +15,7 @@ import pytest
 
 from apps.opendj_cli import EXIT_CONFIRMED, EXIT_FAILED
 from apps.opendj_cli.__main__ import main
+from apps.opendj_cli.sync_cli import module_argv, ratings_parser
 from apps.sync import apply_ratings
 
 pytestmark = pytest.mark.requirement("PLATFORM-12976")
@@ -142,6 +143,56 @@ def test_sync_ratings_live_with_ack_forwards_flags(tmp_path: Path, monkeypatch: 
     assert seen == [
         ["--diff-csv", str(path), "--prefer", "newest", "--live", "--tracks", "11,u2", "--i-understand-the-risks"]
     ]
+
+
+@pytest.mark.requirement("PLATFORM-17159")
+def test_sync_ratings_without_provenance_out_leaves_module_default() -> None:
+    """[if] opendj sync ratings omits a provenance path [then] no --provenance-out is forwarded, [else stop]."""
+    args = ratings_parser().parse_args(["--live", "--tracks", "11", "--i-understand-the-risks"])
+    assert args.provenance_out is None
+    assert "--provenance-out" not in module_argv(args)
+
+
+@pytest.mark.requirement("PLATFORM-17159")
+def test_sync_ratings_forwards_provenance_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] opendj sync ratings supplies a provenance path [then] the module argv carries it, [else stop]."""
+    seen: list[list[str]] = []
+
+    def _module_main(argv: list[str] | None = None) -> int:
+        """Record the forwarded argv instead of writing anything."""
+        seen.append(list(argv or []))
+        return 0
+
+    monkeypatch.setattr(apply_ratings, "main", _module_main)
+    path = _diff_csv(tmp_path)
+    evidence = tmp_path / "evidence" / "cautious.json"
+    tokens = ["sync", "ratings", "--diff-csv", str(path), "--live", "--tracks", "11"]
+    tokens += ["--provenance-out", str(evidence), "--i-understand-the-risks"]
+    assert main(tokens) == EXIT_CONFIRMED
+    forwarded = seen[0]
+    assert forwarded[forwarded.index("--provenance-out") + 1] == str(evidence)
+    assert forwarded[-1] == "--i-understand-the-risks"
+
+
+@pytest.mark.requirement("PLATFORM-17159")
+def test_sync_ratings_forwarded_provenance_out_reaches_live_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[if] the forwarded module argv is inspected [then] apply_ratings hands live_run the same path, [else stop]."""
+    seen: list[object] = []
+
+    def _live_run(*_args: object, **kwargs: object) -> int:
+        """Record the provenance path; a non-zero return keeps the cautious stamp unwritten."""
+        seen.append(kwargs["provenance_out"])
+        return 1
+
+    monkeypatch.setattr(apply_ratings, "live_run", _live_run)
+    monkeypatch.setattr(apply_ratings, "_live_rb_db_path", lambda _live: tmp_path / "master.db")
+    monkeypatch.setattr(apply_ratings, "_live_djay_db_path", lambda _live: tmp_path / "djay.db")
+    evidence = tmp_path / "cautious.json"
+    tokens = ["sync", "ratings", "--diff-csv", str(_diff_csv(tmp_path)), "--live", "--tracks", "11"]
+    assert main([*tokens, "--provenance-out", str(evidence), "--i-understand-the-risks"]) == 1
+    assert seen == [evidence]
 
 
 def test_sync_unknown_subcommand_is_usage_error(capsys: pytest.CaptureFixture[str]) -> None:

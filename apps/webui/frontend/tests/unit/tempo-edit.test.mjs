@@ -324,6 +324,64 @@ describe('TempoEditModal keyboard cancel and commit', () => {
 	});
 });
 
+// Issue #14108: a BPM field blur commits only a draft the user edited, as the
+// modal's onBpmBlur runs it (tempoBlurCommits, then tempoDraftCommit).
+describe('TempoEditModal blur commits only an edited draft (issue #14108)', () => {
+	const LIVE_BPM = 128.004;
+	const SHOWN = LIVE_BPM.toFixed(2);
+
+	async function runCommit(raw) {
+		const sent = [];
+		const commit = tempoEdit.tempoDraftCommit({ deck: 1, raw, baseBpm: LIVE_BPM, currentRange: 16 });
+		if (commit.kind === 'write') {
+			await tempoEdit.runTempoWrites(commit.writes, async (write) => {
+				sent.push(write);
+				return { ok: true };
+			});
+		}
+		return sent;
+	}
+
+	/** Blur deck 1's BPM field holding `draft`; returns the writes sent. */
+	async function blurBpmField(draft) {
+		if (!tempoEdit.tempoBlurCommits(draft, SHOWN)) return [];
+		return runCommit(draft);
+	}
+
+	// [if] the modal opens on 128.004 BPM and the field blurs with no edit [then] no tempo update is issued [else stop].
+	test('an untouched field sends nothing on blur', async () => {
+		assert.equal(SHOWN, '128.00');
+		assert.equal(
+			tempoEdit.tempoDraftCommit({ deck: 1, raw: SHOWN, baseBpm: LIVE_BPM, currentRange: 16 }).kind,
+			'write',
+			'without the guard the rounded display value would be written'
+		);
+		assert.deepEqual(await blurBpmField(SHOWN), []);
+	});
+
+	// [if] the user types 130 and the field blurs [then] exactly one update to 130 is issued [else stop].
+	test('an edited field commits once on blur', async () => {
+		assert.deepEqual(await blurBpmField('130'), [{ type: 'tempo', deck: 1, ratio: 130 / LIVE_BPM }]);
+	});
+
+	// [if] the user types 130 and presses Enter [then] exactly one update to 130 is issued, as today [else stop].
+	test('Enter still commits the typed BPM once', async () => {
+		const action = tempoEdit.tempoEditKeyAction({ key: 'Enter', shiftKey: false }, '130', LIVE_BPM);
+		assert.deepEqual(action, { kind: 'commit', raw: '130' });
+		assert.deepEqual(await runCommit(action.raw), [{ type: 'tempo', deck: 1, ratio: 130 / LIVE_BPM }]);
+	});
+
+	test('the modal blur handler is guarded by tempoBlurCommits', () => {
+		const modal = readSrc('src/lib/components/rb/deck/TempoEditModal.svelte');
+		const start = modal.indexOf('function onBpmBlur(');
+		assert.notEqual(start, -1);
+		const blur = modal.slice(start, modal.indexOf('function ', start + 1));
+		assert.match(blur, /tempoBlurCommits\(raw, shownDrafts\[id\]\)/);
+		assert.match(modal, /oninput=\{\(e\) => \(drafts\[id\] = e\.currentTarget\.value\)\}/);
+		assert.doesNotMatch(modal, /\bdrafts\[id\] = _formatBpm\(/, 'programmatic drafts go through _showDraft');
+	});
+});
+
 describe('issue #10118: tapped tempo writes the grid BPM', () => {
 	test('snapTappedBpm rounds to 0.01, then snaps to a half BPM within 0.03', () => {
 		const { snapTappedBpm } = tempoEdit;

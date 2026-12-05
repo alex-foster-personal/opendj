@@ -18,6 +18,7 @@ Acceptance criteria, one assertion block each:
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import stat
 import uuid
@@ -477,6 +478,10 @@ def test_unwritable_data_dir_fails_fast(tmp_path: Path) -> None:
     locked.mkdir()
     locked.chmod(0o500)
     try:
+        if os.access(locked, os.W_OK):
+            pytest.skip(
+                "chmod did not make the data dir unwritable: permission bits do not bind root: run this test as a normal user"
+            )
         with pytest.raises(mid.MachineIdentityError):
             mid.get_or_create_machine_id(locked / "state")
     finally:

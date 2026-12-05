@@ -231,6 +231,16 @@ export interface BrowserRow extends Pick<
 	is_remix: boolean | null;
 	/** Radio edits are length trims, not remixes - separate tag. */
 	is_radio_edit: boolean | null;
+	/** Issue #15394: title-fix enrichment state; undefined when the listing carries none. */
+	enrichment?: BrowserRowEnrichment | undefined;
+}
+
+/** Issue #15394: a listing row's title-fix proposal, flattened off the wire. */
+export interface BrowserRowEnrichment {
+	state: 'proposed' | 'approved';
+	proposed_title: string;
+	proposed_artist: string;
+	tags: readonly string[];
 }
 
 // ---------------------------------------------------------- row provider

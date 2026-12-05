@@ -92,7 +92,7 @@
     "@tauri-apps/plugin-process": "^2.3.1",
     "@tauri-apps/plugin-updater": "^2.10.1",
     "@wasm-audio-decoders/flac": "0.2.11",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "marked": "18.1.0",
     "openapi-fetch": "0.17.0",
     "overtype": "2.9.0",

@@ -114,6 +114,12 @@
 	import { previewAssets, requestPreviewAssets, watchPreview } from '$lib/rb/cmdk-preview-data.svelte';
 	import { createCuePreview, type CuePreviewCommand, type CuePreviewTrack } from '$lib/rb/cmdk-cue-preview.svelte';
 	import type { PaletteIpcCommand } from '$lib/palette/commands';
+	import {
+		argumentFieldState,
+		enterArgumentStep,
+		paletteRunFromArguments,
+		type ArgumentStep
+	} from '$lib/palette/argument-step';
 	import { installedKeyboardRunner, keyboardCommandRows, runKeyboardCommandRow } from '$lib/palette/keyboard-command-rows';
 	import { barPhase, downbeatTimes, snapStops } from '$lib/rb/cmdk-preview-grid';
 	import { analysisSourceState } from '$lib/rb/analysis-source-state.svelte';
@@ -239,6 +245,9 @@
 
 	let open = $state(false);
 	let query = $state('');
+	/** Non-null while a palette command is waiting for typed arguments (#15827). */
+	let argumentStep = $state<ArgumentStep | null>(null);
+	let argumentText = $state('');
 	let selected = $state(0);
 	let target = $state<DeckId>(1);
 	let input = $state<HTMLInputElement | null>(null);
@@ -393,19 +402,22 @@
 		}
 		return rankSettings(out, query);
 	});
+	const paletteDecks = $derived(
+		DECK_IDS.map((id) => ({
+			id,
+			loaded: decks[id].stable_id !== null,
+			playing: decks[id].playing,
+			is_master: decks[id].is_master,
+			beat_sync_enabled: decks[id].beat_sync_enabled,
+			title: decks[id].title,
+			load_generation: decks[id].load_generation
+		}))
+	);
 	const commandActions = $derived(
 		actionsOn
 			? (() => {
 					const dialScope = commandedScopeOf(selectedKnobIds());
-					const rows = DECK_IDS.map((id) => ({
-						id,
-						loaded: decks[id].stable_id !== null,
-						playing: decks[id].playing,
-						is_master: decks[id].is_master,
-						beat_sync_enabled: decks[id].beat_sync_enabled,
-						title: decks[id].title,
-						load_generation: decks[id].load_generation
-					}));
+					const rows = paletteDecks;
 					const base = [
 						...commandCandidates(rows, query, { secondScreen: SECOND_SCREEN_ROW }),
 						...paletteCommandRows({ target, decks: rows }, query),
@@ -820,6 +832,12 @@
 			return;
 		}
 		if (entry.kind === 'action') {
+			const step = enterArgumentStep(entry.action, query);
+			if (step !== null) {
+				argumentStep = step;
+				argumentText = '';
+				return;
+			}
 			void runAction(entry.action, false);
 			return;
 		}
@@ -855,6 +873,8 @@
 					selected = 0;
 					touched = false;
 					picker = null;
+					argumentStep = null;
+					argumentText = '';
 					// The reopen replaces what an open eject confirmation was asking about, so that guard and any pending eject go (Sol P1, #6689).
 					ejectGuard = null;
 					ejectOp += 1;
@@ -880,6 +900,12 @@
 				if (rowId !== null && at !== rowId) throw new Error(`row ${index} is now ${at}, not ${rowId}; read query() and pick again`);
 				selected = index;
 				if (entry.kind === 'action') {
+					const step = enterArgumentStep(entry.action, query);
+					if (step !== null) {
+						argumentStep = step;
+						argumentText = '';
+						return;
+					}
 					// What this action reports is its own result, never the shared guard or error (Codex r4280465910).
 					const outcome = await runAction(entry.action, confirm, () => flat[index] !== undefined && cmdkWireId(flat[index]) === at, source);
 					if (typeof outcome === 'object' && outcome !== null) throw new Error(`deck ${outcome.asked} is playing; pick again with confirm to eject it`);
@@ -1473,6 +1499,8 @@
 		// An eject still waiting on its deck's queue must not resume into the closed bar (Sol P1, #6689).
 		ejectOp += 1;
 		settingsLoading = false;
+		argumentStep = null;
+		argumentText = '';
 		const opener = invokeOpener;
 		invokeOpener = null;
 		const closedRoot = wrap;
@@ -1958,6 +1986,12 @@
 
 	/** Escape clears a typed query first and closes the bar only when it is empty, wherever focus is. */
 	function clearOrClose(): void {
+		if (argumentStep !== null) {
+			query = argumentStep.previousQuery;
+			argumentStep = null;
+			argumentText = '';
+			return;
+		}
 		if (ejectGuard !== null) {
 			ejectGuard = null;
 			return;
@@ -1974,6 +2008,32 @@
 			selected = 0;
 			touched = false;
 		} else closeBar();
+	}
+
+	function submitArgumentStep(): void {
+		if (argumentStep === null) return;
+		const parsed = argumentFieldState(argumentStep, argumentText);
+		if (!parsed.canRun) return;
+		const built = paletteRunFromArguments(argumentStep.paletteId, parsed.values, {
+			target,
+			decks: paletteDecks
+		});
+		if (typeof built === 'string') return;
+		const step = argumentStep;
+		argumentStep = null;
+		argumentText = '';
+		void runAction(
+			{
+				kind: 'command',
+				id: `palette:${step.paletteId}`,
+				label: step.label,
+				hint: '',
+				paletteId: step.paletteId,
+				args: step.args,
+				command: { type: 'palette', run: built }
+			},
+			false
+		);
 	}
 
 	function onInputKeydown(event: KeyboardEvent): void {
@@ -2015,7 +2075,8 @@
 			void cue.jump(event.key === 'ArrowRight' ? 1 : -1, event.shiftKey);
 		} else if (event.key === 'Enter') {
 			handled();
-			activate(selectedEntry, event.shiftKey);
+			if (argumentStep !== null) submitArgumentStep();
+			else activate(selectedEntry, event.shiftKey);
 		} else if (altShortcut(event)) {
 			handled();
 		} else if (aiOn && nextMode(mode, event.key, { shift: event.shiftKey, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey }) !== null) {
@@ -2162,7 +2223,7 @@
 		onmousemove={() => {
 			selected = i;
 		}}
-		onclick={() => void runAction(action, false)}
+		onclick={() => activate({ kind: 'action', action }, false)}
 	>
 		<span class="t">
 			{@render qk(i)}{@render hl(action.label)}<small>{action.kind === 'setting' ? action.path : action.hint}</small>
@@ -2310,33 +2371,52 @@
 						>{mode === 'ai' ? 'AI' : 'Search'}</span
 					>
 					{#if mode === 'ai' && aiState.status === 'working'}<span class="sweep" aria-hidden="true" data-testid="command-bar-ai-sweep"></span>{/if}
-					<input
-						bind:this={input}
-						bind:value={query}
-						oninput={() => {
-							selected = 0;
-							touched = false;
-							picker = null;
-						}}
-						onkeydown={onInputKeydown}
-						class="q"
-						type="text"
-						role="combobox"
-						aria-expanded="true"
-						aria-controls="cmdk2-list"
-						aria-activedescendant={flat.length > 0 ? `cmdk2-row-${selected}` : undefined}
-						autocomplete="off"
-						spellcheck="false"
-						placeholder={mode === 'ai'
-							? 'Describe what you want next, e.g. uplifting vocal house'
-							: actionsOn
-								? 'Find a track, setting or command'
-								: 'Find a track or playlist'}
-						data-testid="command-bar-input"
-					/>
+					<div class="arg-field">
+						{#if argumentStep !== null}
+							<span class="arg-chip" data-testid="command-bar-arg-chip">{argumentStep.label}</span>
+						{/if}
+						<input
+							bind:this={input}
+							value={argumentStep !== null ? argumentText : query}
+							oninput={(event) => {
+								const value = event.currentTarget.value;
+								if (argumentStep !== null) {
+									argumentText = value;
+									return;
+								}
+								query = value;
+								selected = 0;
+								touched = false;
+								picker = null;
+							}}
+							onkeydown={onInputKeydown}
+							class="q"
+							type="text"
+							role="combobox"
+							aria-expanded={argumentStep === null}
+							aria-controls="cmdk2-list"
+							aria-activedescendant={argumentStep === null && flat.length > 0 ? `cmdk2-row-${selected}` : undefined}
+							autocomplete="off"
+							spellcheck="false"
+							placeholder={argumentStep !== null
+								? 'Type arguments, e.g. d2'
+								: mode === 'ai'
+									? 'Describe what you want next, e.g. uplifting vocal house'
+									: actionsOn
+										? 'Find a track, setting or command'
+										: 'Find a track or playlist'}
+							data-testid="command-bar-input"
+						/>
+					</div>
 					<div class="filters"><CmdkFilterRow {states} onToggle={toggleFilter} /></div>
 				</div>
-				{#if picker !== null}
+				{#if argumentStep !== null}
+					{#if argumentFieldState(argumentStep, argumentText).fieldMessage !== null}
+						<p class="arg-missing" role="status" data-testid="command-bar-arg-missing">
+							{argumentFieldState(argumentStep, argumentText).fieldMessage}
+						</p>
+					{/if}
+				{:else if picker !== null}
 					<CmdkDeckPicker
 						trackTitle={picker.row.title ?? '(untitled)'}
 						{query}
@@ -2665,8 +2745,32 @@
 	.hint.ai-key {
 		color: var(--rb-pair, #a46ef0);
 	}
+	.arg-field {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.arg-chip {
+		flex: 0 0 auto;
+		font-size: 12px;
+		line-height: 1.2;
+		padding: 2px 8px;
+		border-radius: 999px;
+		border: 1px solid var(--rb-border, #2c323c);
+		background: var(--rb-panel, #14171c);
+		color: var(--rb-text, #e6e9ee);
+		white-space: nowrap;
+	}
+	.arg-missing {
+		margin: 0;
+		padding: 0 12px 8px;
+		font-size: 12px;
+		color: var(--rb-text-dim, #8a94a3);
+	}
 	.q {
 		min-width: 0;
+		flex: 1;
 		background: transparent;
 		border: 0;
 		outline: none;

@@ -5564,13 +5564,13 @@ is the v1 acceptance bar, this is the higher accuracy goal above it.
 
 ### Performance Modes & Machine Tiers (PERFMODE)
 
-- [ ] **PERFMODE-06a**: One complete real-Mac acid-test run of the PERFMODE-06 harness. A finished Darwin report carries deck_load_ms, xruns, ui_latency_ms, app_build_sha, machine_tag on a clean app build (app_build_dirty false); missing KPI rejected not zeroed; S1_XRUN_DELTA_MAX=0. Linux CI cannot produce this evidence. The synthetic fixture tests/fixtures/perf/squeeze/silver-report.json is not a real run.
+- [ ] **PERFMODE-06a**: One complete real-Mac acid-test run of the PERFMODE-06 harness. A finished Darwin report carries deck_load_ms, xruns, ui_latency_ms, app_build_sha, machine_tag on a clean app build (app_build_dirty false); missing KPI rejected not zeroed; S1_XRUN_DELTA_MAX=0. Linux CI cannot produce this evidence. The synthetic fixture tests/fixtures/perf/squeeze/mac-report.json is not a real run.
   - [if] no finished macOS report from a real Darwin session exists in-tree [then] PERFMODE-06a stays pending
-    [⛔️ if a Linux CI run or tests/fixtures/perf/squeeze/silver-report.json is cited as the capture].
+    [⛔️ if a Linux CI run or tests/fixtures/perf/squeeze/mac-report.json is cited as the capture].
   - [if] a macOS run finishes [then] it writes one JSON report with deck_load_ms, xruns, ui_latency_ms, app_build_sha, and machine_tag, refuses a dirty app build, and rejects a missing required KPI rather than filling it with 0
     [⛔️ if a missing KPI is written as 0].
   - [if] that report is stored [then] the PR that flips this id links the file and names machine_tag plus app_build_sha
-    [⛔️ if the id flips on the synthetic silver-report.json fixture].
+    [⛔️ if the id flips on the synthetic mac-report.json fixture].
 
 ### Cross-Platform
 

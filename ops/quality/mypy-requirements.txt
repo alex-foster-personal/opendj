@@ -15,8 +15,7 @@
 # "Nothing else" needs `uv run --isolated`, not just `--no-project`. uv layers
 # --with-requirements packages on top of a `.venv` it finds in the working
 # directory, and that difference is 550 errors against 1356 on one identical
-# commit. See _uv in scripts/quality_gate.py and the guard in
-# (private path).
+# commit. See _uv in scripts/quality_gate.py and the quality gate's own tests.
 #
 # This file is also the knob for BUYING TYPE FIDELITY BACK. Everything the repo
 # depends on is currently silenced, so a mistyped pydantic field is invisible.

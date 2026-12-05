@@ -26,7 +26,7 @@ from apps.shared import paths
 SYNC_USAGE = (
     "usage: opendj [--json] sync ratings [--diff-csv PATH] [--live] [--tracks IDS] [--bulk]\n"
     "                                    [--prefer rb|djay|newest] [--skip-cautious-check]\n"
-    "                                    [--i-understand-the-risks]\n"
+    "                                    [--provenance-out PATH] [--i-understand-the-risks]\n"
     "\n"
     "subcommands:\n"
     "  ratings  dry-run or apply a ratings diff CSV between Rekordbox and djay (SYNC-06)\n"
@@ -66,6 +66,12 @@ def ratings_parser() -> argparse.ArgumentParser:
         "--skip-cautious-check", action="store_true", help="skip the dry-run, cautious, bulk order check"
     )
     parser.add_argument(
+        "--provenance-out",
+        type=Path,
+        default=None,
+        help="per-decision write provenance artifact for live runs (default: the module's own path)",
+    )
+    parser.add_argument(
         ACK_FLAG,
         dest="i_understand_the_risks",
         action="store_true",
@@ -85,6 +91,8 @@ def module_argv(args: argparse.Namespace) -> list[str]:
         argv += ["--tracks", args.tracks]
     if args.skip_cautious_check:
         argv.append("--skip-cautious-check")
+    if args.provenance_out is not None:
+        argv += ["--provenance-out", str(args.provenance_out)]
     if args.i_understand_the_risks:
         argv.append(ACK_FLAG)
     return argv

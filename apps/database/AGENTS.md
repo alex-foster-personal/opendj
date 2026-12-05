@@ -18,7 +18,7 @@ monorepo ships 88 nested files this way).
 
 The founding brief for CLOUDSYNC, copied exactly as written including its
 typos -- do not "fix" the wording here; it is the historical record of what
-was asked for ((private path) section 0):
+was asked for (the CLOUDSYNC spec, section 0):
 
 > CLOUDSYNC - branch cc/upbeat-goodall-193596 in worktree ran into more issues relating to not knowing where everything was and bad sync across my devices. We need to finish google login auth and log be in then ensure we have a single DB where all non-music files etc end up, tables for everything and strong foreignkeys, as well as an agents.md in the same dir as the db that travels with it and describes clearly what all tables and field names are, what's in them etc. There's a few standards for doing this for agents.
 >

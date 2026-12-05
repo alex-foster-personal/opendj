@@ -93,6 +93,10 @@ def _copy_gate_modules(root: Path, *, broken_latency: bool = False) -> None:
             (scripts_dest / name).write_text("def (:\n", encoding="utf-8")
         else:
             shutil.copy2(src_dir / name, scripts_dest / name)
+    for relative in ("apps/__init__.py", "apps/shared/__init__.py", "apps/shared/program_path.py"):
+        destination = root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_dir.parent / relative, destination)
 
 
 def _write_tree(root: Path) -> None:

@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from apps.cloud.lyrics_asr_source import LYRICS_ASR_NOT_CONFIGURED
+from apps.lyrics.asr_transport_state import asr_transport_configured
 from apps.lyrics.json_parse import (
     non_empty_string,
     require_object,
@@ -70,12 +72,27 @@ def write_verdict(data_dir: Path, verdict: FetchVerdict) -> None:
     write_json_compact_atomically(path, payload)
 
 
-def is_terminal_fresh(verdict: FetchVerdict, current_vocals_sha256: str | None) -> bool:
-    """Return whether a stored verdict suppresses another lyrics job attempt."""
+def is_terminal_fresh(
+    verdict: FetchVerdict,
+    current_vocals_sha256: str | None,
+    *,
+    data_dir: Path | None = None,
+) -> bool:
+    """Return whether a stored verdict suppresses another lyrics job attempt.
+
+    LYRICS-NOASR: a ``no_source`` recorded because this install has no CloudSync
+    hub stays final only while that is still true, so connecting CloudSync
+    later re-asks ASR for every such track. Without ``data_dir`` the install
+    cannot be checked, so the verdict is not treated as final.
+    """
     if verdict.outcome in ("cached", "instrumental"):
         return True
     if verdict.outcome == "no_source":
-        return verdict.vocals_sha256 == current_vocals_sha256
+        if verdict.vocals_sha256 != current_vocals_sha256:
+            return False
+        if verdict.hub_code == LYRICS_ASR_NOT_CONFIGURED:
+            return data_dir is not None and not asr_transport_configured(data_dir)
+        return True
     return False
 
 

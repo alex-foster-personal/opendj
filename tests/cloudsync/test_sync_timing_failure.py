@@ -20,7 +20,8 @@ from apps.sync_hub.transport import HttpTransport, SyncTransportError
 from tests.cloudsync.enrollment_transport import TestClientTransport
 
 _FAILURE_TIMING_FORMAT = (
-    "cloudsync sync failed timings hello_s=%.6f push_s=%.6f pull_s=%.6f digest_s=%.6f local_digest_s=%.6f total_s=%.6f"
+    "cloudsync sync failed timings hello_s=%.6f push_s=%.6f pull_s=%.6f "
+    "digest_s=%.6f local_digest_s=%.6f preview_s=%.6f total_s=%.6f"
 )
 _FAILURE_DELAY_S = 0.03
 
@@ -117,12 +118,14 @@ def test_failed_hello_propagates_and_records_elapsed_phases(spoke_a: Path) -> No
     assert record.pull_s == 0.0
     assert record.digest_s == 0.0
     assert record.local_digest_s == 0.0
+    assert record.preview_s == 0.0
     assert {field.name for field in record.__dataclass_fields__.values()} == {
         "hello_s",
         "push_s",
         "pull_s",
         "digest_s",
         "local_digest_s",
+        "preview_s",
         "total_s",
     }
     assert not hasattr(record, "kind")
@@ -145,7 +148,7 @@ def test_failed_timing_log_contains_only_numeric_phases(spoke_a: Path, caplog: p
     records = [record for record in caplog.records if record.msg == _FAILURE_TIMING_FORMAT]
     assert len(records) == 1
     record = records[0]
-    assert len(record.args) == 6
+    assert len(record.args) == 7
     assert all(isinstance(value, float) and math.isfinite(value) and value >= 0.0 for value in record.args)
     failure = last_failure()
     assert failure is not None
@@ -155,6 +158,7 @@ def test_failed_timing_log_contains_only_numeric_phases(spoke_a: Path, caplog: p
         failure.pull_s,
         failure.digest_s,
         failure.local_digest_s,
+        failure.preview_s,
         failure.total_s,
     )
     assert record.exc_info is None

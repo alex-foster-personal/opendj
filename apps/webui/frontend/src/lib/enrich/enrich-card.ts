@@ -262,14 +262,17 @@ function valueLines(lane: string, c: LaneCounts, title: string | null, drain: Dr
 	const { noun, counts } = view(c);
 	const sources = sourcesPhrase(usable.by_source);
 	const settled = usable.allowable ?? usable.none === 0;
+	// ENRICH-17210: with nothing left to analyse the gap is final (declined or failed),
+	// so it is a note, not a lane "still running" that never ends.
+	const finished = counts.missing === 0;
 	const lines: CardLine[] = [
 		{
 			lane,
-			tone: settled ? 'ready' : 'working',
+			tone: settled ? 'ready' : finished ? 'note' : 'working',
 			text:
 				`${VALUE_LABELS[lane]}: ${n(usable.ready)} of ${n(usable.total)} ${noun} ready` +
 				(sources ? ` (${sources})` : '') +
-				(usable.none > 0 ? `, ${n(usable.none)} with none yet` : ''),
+				(usable.none > 0 ? `, ${n(usable.none)} with ${finished ? 'no answer' : 'none yet'}` : ''),
 			title
 		}
 	];

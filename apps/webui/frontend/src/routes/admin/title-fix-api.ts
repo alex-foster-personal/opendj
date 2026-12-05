@@ -113,6 +113,49 @@ export async function rejectProposals(ids: string[]): Promise<TitleFixOutcome> {
 	return unwrap(api.POST('/api/v1/title-fix/reject', { body: { proposal_ids: ids } }));
 }
 
+/** Page size when looking up one library row's pending proposal (issue #15394). */
+export const ROW_PROPOSAL_PAGE_SIZE = 200;
+
+/** The pending proposal id for one library row, or null when this page has none. */
+export function findPendingProposalId(
+	items: readonly Pick<TitleFixProposal, 'proposal_id' | 'stable_id' | 'state'>[],
+	stableId: string
+): string | null {
+	return items.find((p) => p.state === 'pending' && p.stable_id === stableId)?.proposal_id ?? null;
+}
+
+/**
+ * Issue #15394: apply or reject the pending proposal for one library row. The
+ * listing's enrichment carries no proposal id, so this pages the pending list
+ * for the row's stable id. No pending proposal, or a skipped apply, throws.
+ */
+export async function decideRowProposal(
+	stableId: string,
+	decision: 'apply' | 'reject'
+): Promise<TitleFixOutcome> {
+	for (let offset = 0; ; offset += ROW_PROPOSAL_PAGE_SIZE) {
+		const page = await fetchProposals({
+			state: 'pending',
+			fixer_status: null,
+			source: null,
+			tag: null,
+			limit: ROW_PROPOSAL_PAGE_SIZE,
+			offset
+		});
+		const id = findPendingProposalId(page.items, stableId);
+		if (id !== null) {
+			const outcome =
+				decision === 'apply' ? await applyProposals([id]) : await rejectProposals([id]);
+			const skip = outcome.skipped.find((s) => s.proposal_id === id);
+			if (skip !== undefined) throw new Error(`title-fix ${decision} skipped: ${skip.reason}`);
+			return outcome;
+		}
+		if (page.items.length < ROW_PROPOSAL_PAGE_SIZE) {
+			throw new Error(`no pending title-fix proposal for ${stableId}`);
+		}
+	}
+}
+
 export async function fetchBatches(): Promise<TitleFixBatch[]> {
 	return unwrap(api.GET('/api/v1/title-fix/batches', { cache: 'no-store' }));
 }

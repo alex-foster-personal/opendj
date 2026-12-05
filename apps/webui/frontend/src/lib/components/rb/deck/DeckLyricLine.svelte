@@ -382,6 +382,11 @@
 </div>
 
 <style>
+	/* LYR-17204: the live (being-sung) word was hard-coded white, which
+	   vanished on the Light skin's pale deck. Light uses its own text colour. */
+	:global(html[data-skin='light']) .dkl {
+		--dkl-live: var(--rb-text, #15181c);
+	}
 	.dkl {
 		--kar-word-fill: 0;
 		--kar-line-prog: 0;

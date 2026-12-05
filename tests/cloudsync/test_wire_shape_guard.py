@@ -128,3 +128,10 @@ def test_a_missing_synced_table_is_unknown_not_a_verdict() -> None:
             wire_version.measure_wire_shape(conn)
     finally:
         conn.close()
+
+
+def test_wire_v13_pins_local_track_path_semantics(fresh: sqlite3.Connection) -> None:
+    """[if] primary paths become local [then] wire v13 pins that contract, [else stop]."""
+    assert wire_version.WIRE_VERSION == 13
+    assert "track_file_path_local_projection" in wire_version.WIRE_SEMANTIC_CONTRACTS[13]
+    assert wire_version.WIRE_FINGERPRINTS[13] == wire_version.wire_fingerprint(wire_version.measure_wire_shape(fresh))

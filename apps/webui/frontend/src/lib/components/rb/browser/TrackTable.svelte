@@ -269,7 +269,12 @@
 		type RelocateMenuAnchor
 	} from './TrackRowPopovers.svelte';
 	import { trackCloudView } from './track-cloud-state';
-	import { libraryRowHoverTitle, rowRendersUnavailable } from './browser-row-wire';
+	import {
+		libraryRowHoverTitle,
+		rowAfterProposalDecision,
+		rowRendersUnavailable
+	} from './browser-row-wire';
+	import { decideRowProposal } from '../../../../routes/admin/title-fix-api';
 	import CloudStatusIcon from './CloudStatusIcon.svelte';
 	import MinorIssueSquare from './MinorIssueSquare.svelte';
 	import SortArrowIcon from './SortArrowIcon.svelte';
@@ -1163,6 +1168,20 @@
 		if (!response.ok)
 			throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
 		oneditrefresh?.();
+	}
+
+	/** Issue #15394: approve (apply) or reject one row's proposed metadata,
+	 * then restyle the row from the confirmed decision. A failure is reported. */
+	async function decideEnrichment(row: BrowserRow, decision: 'apply' | 'reject'): Promise<void> {
+		try {
+			await decideRowProposal(row.stable_id, decision);
+			if (onpatchrow === undefined) {
+				throw new Error('TrackTable: proposal decided but no onpatchrow host publishes it');
+			}
+			onpatchrow(row.stable_id, (held) => rowAfterProposalDecision(held, decision));
+		} catch (error) {
+			onrefused?.(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	async function createVirtualEdit(row: BrowserRow): Promise<void> {
@@ -3551,6 +3570,9 @@
 						<td
 							class="c-title"
 							class:rb-row-loaded={playedIds.has(row.stable_id)}
+							class:enrich-proposed={row.enrichment?.state === 'proposed'}
+							class:enrich-approved={row.enrichment?.state === 'approved'}
+							data-enrichment={row.enrichment?.state}
 							onpointerleave={(e) => _onDeckTriggerPointerLeave(e, row)}
 						>
 							<!-- Pin 27f889893790: the quick-load box is anchored here (not
@@ -3606,6 +3628,36 @@
 												>{part.text}</mark
 											>{:else}{part.text}{/if}{/each}</span
 								>
+								{#if row.enrichment?.state === 'approved'}
+									<span
+										class="enrich-tick"
+										data-testid="enrichment-tick"
+										aria-label="Metadata approved"><svg class="enrich-check" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" stroke-width="1.8" /></svg></span
+									>
+								{:else if row.enrichment?.state === 'proposed'}
+									<button
+										class="edit-action enrich-action"
+										data-testid="enrichment-approve"
+										aria-label="Approve proposed metadata"
+										title="Approve proposed metadata"
+										onclick={(e) => {
+											e.stopPropagation();
+											void decideEnrichment(row, 'apply');
+										}}
+										ondblclick={(e) => e.stopPropagation()}><svg class="enrich-check" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" stroke-width="1.8" /></svg></button
+									>
+									<button
+										class="edit-action enrich-action"
+										data-testid="enrichment-reject"
+										aria-label="Reject proposed metadata"
+										title="Reject proposed metadata"
+										onclick={(e) => {
+											e.stopPropagation();
+											void decideEnrichment(row, 'reject');
+										}}
+										ondblclick={(e) => e.stopPropagation()}>x</button
+									>
+								{/if}
 								{#if row.is_edit}
 									<span
 										class="edit-badge"
@@ -3665,6 +3717,9 @@
 						<td
 							class="c-artist"
 							class:rb-row-loaded={playedIds.has(row.stable_id)}
+							class:enrich-proposed={row.enrichment?.state === 'proposed'}
+							class:enrich-approved={row.enrichment?.state === 'approved'}
+							data-enrichment={row.enrichment?.state}
 							title={row.artist ?? ''}
 						>
 							{#each hl(shownArtist(row)) as part, i (i)}
@@ -4118,6 +4173,32 @@
 	}
 	.create-edit {
 		opacity: 0;
+	}
+	/* Issue #15394: proposed title-fix metadata reads orange (theme --rb-orange,
+	 * >= 4.5:1 on --rb-bg in every skin, browser-row-enrichment.test.mjs);
+	 * approved reads as plain primary text with a green tick. */
+	td.enrich-proposed,
+	td.enrich-proposed .title-text {
+		color: var(--rb-orange);
+	}
+	td.enrich-approved,
+	td.enrich-approved .title-text {
+		color: var(--rb-text);
+	}
+	.enrich-tick {
+		flex: none;
+		margin-left: 4px;
+		color: var(--rb-green);
+	}
+	.enrich-action {
+		color: var(--rb-orange);
+	}
+	.enrich-check {
+		display: inline-block;
+		flex: none;
+		width: 10px;
+		height: 10px;
+		vertical-align: middle;
 	}
 	.c-title:hover .create-edit,
 	.create-edit:focus-visible {

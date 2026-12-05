@@ -946,6 +946,8 @@ export type TrackListItemWire = Track & {
 	grid_quality?: GridQualityRow | null;
 	is_remix?: boolean | null;
 	is_radio_edit?: boolean | null;
+	/** Issue #15393: title-fix enrichment state; absent when the row has no live proposal. */
+	enrichment?: components['schemas']['TrackListingEnrichmentOut'] | null;
 };
 
 export interface TracksPageHydrated {

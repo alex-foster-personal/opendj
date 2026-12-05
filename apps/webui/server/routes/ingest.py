@@ -148,7 +148,7 @@ STEPS: list[dict] = [
         "label": "Analysis (BPM / key / energy)",
         "default_enabled": True,
         "requires_rb_row": False,
-        "hint": "librosa+madmom via apps.analysis.run; idempotent per file.",
+        "hint": "librosa via apps.analysis.run; idempotent per file.",
     },
     {
         "id": "stems",
