@@ -1,5 +1,5 @@
 """Checkers for `.github/workflows/runner-canary.yml`, each returning the problems it finds,
-plus a minimal GitHub expression evaluator. tests/scripts/test_runner_canary_workflow.py
+plus a minimal GitHub expression evaluator. private-path-redacted
 runs them against the real files and against mutations of them, so every checker is shown
 able to go red."""
 
@@ -96,8 +96,10 @@ PYTEST_FULL_BUDGET_SUBSTITUTION = (
 #: selector and pytest-split read the live leg count from `strategy.job-total`. The canary's
 #: matrix is the fixed vendor x shard product, where job-total counts every vendor's legs too,
 #: so it keeps the literal five.
+#: NIGHTLY TEN (Sun 6 Dec 2026): ci.yml's nightly launches ten legs, so its selector takes
+#: the larger of five and the launched count; the canary still runs five.
 DYNAMIC_SHARD_SUBSTITUTIONS = (
-    ("--shards 5 --active-shards $JOB_TOTAL ", "--shards 5 "),
+    ("--shards $(( JOB_TOTAL > 5 ? JOB_TOTAL : 5 )) --active-shards $JOB_TOTAL ", "--shards 5 "),
     ("--splits $JOB_TOTAL ", "--splits 5 "),
 )
 

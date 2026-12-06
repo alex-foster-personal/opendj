@@ -17,8 +17,9 @@ coverage fell under the fast tier's floor, and main locked itself red
 
 Subcommands (standard library only, so a bare runner `python3` can run them):
 
-- `build`: union the five `test-durations-shard-N` artifacts of the newest main `ci.yml`
-  run, a completed nightly `schedule` (red or green) or a successful `push`, that still has all five, and write the
+- `build`: union the `test-durations-shard-N` artifacts of the newest main `ci.yml`
+  run, a completed nightly `schedule` (red or green, ten shards since Sun 6 Dec 2026) or a
+  successful `push` (five), that still has all of them, and write the
   merged ledger. Since Tue 3 Nov 2026 a main push runs the capped selection and writes no
   durations, so the 02:00Z nightly full lane is the usual source
   (ADR-NEW-main-push-runs-the-capped-selection). The runs
@@ -77,6 +78,11 @@ from scripts.gh_api import gh_api
 from scripts.gh_api_send import gh_send
 
 SHARDS = 5
+#: NIGHTLY TEN (Sun 6 Dec 2026): the `schedule` run launches ten shards (ci.yml's shard plan),
+#: because five priced every shard at 4,276 s of the 4,800 s FULL budget. A run's shards are
+#: read whole or not at all, so a source run carries exactly one of these counts.
+NIGHTLY_SHARDS = 10
+SHARD_COUNTS = (NIGHTLY_SHARDS, SHARDS)
 SHARD_ARTIFACT = "test-durations-shard-{n}"
 LEDGER_FILE = ".test_durations"
 SOURCE_WORKFLOW = "ci.yml"
@@ -170,8 +176,8 @@ def _validate(ledger: object, label: str) -> dict[str, float]:
 
 def merge(shards: Sequence[object]) -> dict[str, float]:
     """Union the per-shard ledgers; each test must come from exactly one shard."""
-    if len(shards) != SHARDS:
-        raise LedgerError(f"expected {SHARDS} shard ledgers, got {len(shards)}")
+    if len(shards) not in SHARD_COUNTS:
+        raise LedgerError(f"expected {' or '.join(map(str, SHARD_COUNTS))} shard ledgers, got {len(shards)}")
     merged: dict[str, float] = {}
     for index, raw in enumerate(shards, start=1):
         shard = _validate(raw, f"shard {index}")
@@ -229,8 +235,20 @@ def _gh_json(api: Api, path: str) -> dict:
     return json.loads(api(path))
 
 
-def _shard_keys(repo: str, run_id: int) -> list[str]:
-    return [r2_artifact.object_key(repo, SHARD_ARTIFACT.format(n=n), str(run_id)) for n in range(1, SHARDS + 1)]
+def _shard_keys(repo: str, run_id: int, count: int = SHARDS) -> list[str]:
+    return [r2_artifact.object_key(repo, SHARD_ARTIFACT.format(n=n), str(run_id)) for n in range(1, count + 1)]
+
+
+def _run_shard_keys(store: ArtifactStore, repo: str, run_id: int) -> list[str] | None:
+    """The run's shard artifact keys when shards 1..N are all present for one count N in
+    `SHARD_COUNTS` and none past N is; None for a partial run (a missing shard, or a ten-shard
+    run with a gap that would otherwise read as five)."""
+    widest = _shard_keys(repo, run_id, max(SHARD_COUNTS))
+    present = [_artifact_present(store, key) for key in widest]
+    for count in SHARD_COUNTS:
+        if all(present[:count]) and not any(present[count:]):
+            return widest[:count]
+    return None
 
 
 def _artifact_present(store: ArtifactStore, key: str) -> bool:
@@ -268,8 +286,8 @@ def build(repo: str, out: Path, seed_path: Path, api: Api = _gh, store: Artifact
     )
     skipped: list[str] = []
     for run in runs:
-        keys = _shard_keys(repo, run["id"])
-        if not all(_artifact_present(store, key) for key in keys):
+        keys = _run_shard_keys(store, repo, run["id"])
+        if keys is None:
             skipped.append(f"run {run['id']}: shard artifact(s) missing or expired")
             continue
         # Read outside the try: an R2 failure is not a bad run, it fails the build.
@@ -293,7 +311,7 @@ def build(repo: str, out: Path, seed_path: Path, api: Api = _gh, store: Artifact
         )
     raise LedgerError(
         f"none of the newest {len(runs)} main {SOURCE_WORKFLOW} runs gave a valid "
-        f"ledger from all {SHARDS} shard durations artifacts: " + "; ".join(skipped)
+        f"ledger from all of its shard durations artifacts: " + "; ".join(skipped)
     )
 
 

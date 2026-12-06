@@ -536,15 +536,29 @@ jobs:
       # CI-DYNSHARD: launch only the shards the selection needs (one per ~240 s of
       # recorded test time, 0 for none, 5 for FULL). Runs on every event: with no PR
       # selection record it prints all five, and any crash fails open to all five.
+      #
+      # NIGHTLY TEN (Sun 6 Dec 2026): the `schedule` run, the one FULL run main gets,
+      # launches TEN shards. With five, pytest-split priced every shard at 4,276 s of
+      # the 4,800 s FULL budget (run 47596417333, 48,110 tests), so any shard on a
+      # loaded host timed out: 3 of 5 that night, 4 of 5 and 2 of 5 the two before,
+      # with no test stuck (no progress gap over 400 s). Ten shards price ~2,140 s
+      # each, under half the budget. Every other event keeps five.
+      # private-path-redacted, update.
       - name: Shard plan (how many pytest shards this selection needs)
         id: shard-plan
         timeout-minutes: 1
         run: |
           set -uo pipefail
+          max=5
+          every='[1,2,3,4,5]'
+          if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+            max=10
+            every='[1,2,3,4,5,6,7,8,9,10]'
+          fi
           shards="$(python3 -m scripts.ci_test_selection shard-matrix \
-            --record "${RUNNER_TEMP:?RUNNER_TEMP must be set}/scope-pr-selection/selection.json" --max 5)" \
-            || shards='[1,2,3,4,5]'
-          case "$shards" in \[*\]) ;; *) shards='[1,2,3,4,5]' ;; esac
+            --record "${RUNNER_TEMP:?RUNNER_TEMP must be set}/scope-pr-selection/selection.json" --max "$max")" \
+            || shards="$every"
+          case "$shards" in \[*\]) ;; *) shards="$every" ;; esac
           echo "[scope] pytest shards=$shards"
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
@@ -574,6 +588,10 @@ jobs:
   # job below: they are still hard PR gates, they just no longer sit in front
   # of the tests. private-path-redacted pins this shape.
   test:
+    # The name keeps "of 5" on the nightly's ten legs too (NIGHTLY TEN in the scope job):
+    # ci_wait_workflows.py, the rerun and escape readers and the gate wiring test read this
+    # literal, and the nightly is never waited on or rerun through them. The legs split over
+    # `strategy.job-total`, so shard 7 of a nightly runs a tenth of the lane.
     name: pytest fast lane (shard ${{ matrix.shard }} of 5)
     # Skipped by a `tier: fast` dispatch (main-control.yml's six-hour control
     # wants the fast tier alone); `inputs` is empty on push and pull_request,
@@ -1568,7 +1586,7 @@ jobs:
           selection_rc=0
           _select_tests() {  # <timeout s>
             timeout --kill-after=10 "$1" .venv/bin/python -m scripts.ci_test_selection select \
-              --shard $SHARD --shards 5 --active-shards $JOB_TOTAL --out-dir "$selection_dir" \
+              --shard $SHARD --shards $(( JOB_TOTAL > 5 ? JOB_TOTAL : 5 )) --active-shards $JOB_TOTAL --out-dir "$selection_dir" \
               --budget ci/test-budget.yml \
               "${LANE_IGNORES[@]}"
           }
