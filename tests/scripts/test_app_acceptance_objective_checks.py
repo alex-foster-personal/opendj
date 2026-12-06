@@ -32,7 +32,7 @@ pytestmark = pytest.mark.requirement("OPS-17239")
 @pytest.mark.parametrize(
     ("value", "prompts"),
     [
-        ("0083;6b143228;Safari;", True),  # the alpha.3 install on demon-llama
+        ("0083;6b143228;Safari;", True),  # the alpha.3 install on the 8 GB test Mac
         ("0081;6b143228;Chrome;4A3F6E31-54B9-4834-8519-D0C6A3918500", True),
         ("00c3;6b143228;Safari;", False),  # user approved (QTN_FLAG_USER_APPROVED 0x40)
         (None, False),  # not quarantined

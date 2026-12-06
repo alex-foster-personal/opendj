@@ -1,7 +1,7 @@
 /**
  * The master meter keeps measuring while nothing plays.
  *
- * ORIGIN (1.0.0-alpha.3 acceptance on demon-llama, Sat 5 Dec 2026). The
+ * ORIGIN (1.0.0-alpha.3 acceptance on the 8 GB test Mac, Sat 5 Dec 2026). The
  * installed-app acceptance plays a deck, pauses it, and reads the agent
  * mirror's meter as its negative control. The meter is fed by the frame loop,
  * and the frame loop stops when nothing transports, so after pause every

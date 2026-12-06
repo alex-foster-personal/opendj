@@ -228,7 +228,7 @@ RMS_AUDIBLE_MIN = 1e-3
 RSS_WARN_MB = 800
 RSS_ALARM_MB = 1600
 # PERF-17246: the memory check judges phys_footprint (what macOS charges a
-# process, Activity Monitor's Memory column), not RSS. Measured on megamac
+# process, Activity Monitor's Memory column), not RSS. Measured on an Intel test Mac
 # (Sat 5 Dec 2026, 360 s tracks in headless Chrome): after an eject and a GC
 # the renderer's RSS stayed at 450-660 MB while its footprint fell to 160-320 MB,
 # because freed pages stay resident (MADV_FREE) until the system wants them.
@@ -246,7 +246,7 @@ MEMORY_SETTLE_STABLE_MB = 5.0
 MEMORY_SETTLE_MAX_S = 60.0
 MEMORY_LOAD_WAIT_S = 60.0
 # Retained growth per load/eject cycle above which the check FAILs (PERF-17246).
-# Measured on the real Performance page without DevTools (megamac, 360 s
+# Measured on the real Performance page without DevTools (an Intel test Mac, 360 s
 # tracks, 8 cycles): settled renderer footprint within -3..+10 MB of idle on
 # any one cycle, so the 6-cycle average moves about 2 MB. The acceptance's
 # fixture tracks are 20 to 30 s, one decoded stereo copy 7 to 11 MB; a deck

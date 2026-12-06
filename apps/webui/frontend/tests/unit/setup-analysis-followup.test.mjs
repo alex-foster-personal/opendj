@@ -148,7 +148,7 @@ test('shouldStartDrain is false when there is nothing to drain', () => {
 });
 
 // ----- the done screen tells the truth about BPM and key (alpha.3, Sat 5 Dec 2026) -----
-// On demon-llama the done screen said "Open DJ worked out the BPM, key and
+// On the 8 GB test Mac the done screen said "Open DJ worked out the BPM, key and
 // beatgrid for 6 of these tracks itself" while the library's Key and BPM
 // columns stayed empty for minutes: `analyzed` counts the fast analysis pass,
 // and the own BPM and key lanes land later. The counts now come from the

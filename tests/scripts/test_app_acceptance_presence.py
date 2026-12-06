@@ -40,7 +40,7 @@ def _meter(rms_max: float | None, first: float, last: float, playing_seen: bool,
             "playing_seen": playing_seen, "fresh_samples": 20, "first_audible_s": first_audible_s}
 
 
-# Shapes measured on demon-llama, Wed 7 Oct 2026, installed 2411a8f2. That run
+# Shapes measured on the 8 GB test Mac, Wed 7 Oct 2026, installed 2411a8f2. That run
 # predates the audio-start reading (#17239); 1.0 s is inside AUDIBLE_WITHIN_S, so
 # the playing control stays a good one and the pause control is what is judged.
 PLAYING = _meter(0.1131, 553.2, 4137.2, True, first_audible_s=1.0)

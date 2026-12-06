@@ -1,7 +1,7 @@
 /**
  * The library list refreshes as analysis lands (alpha.3 acceptance, Sat 5 Dec 2026).
  *
- * After a folder import on demon-llama the library's BPM and Key columns stayed
+ * After a folder import on the 8 GB test Mac the library's BPM and Key columns stayed
  * empty for minutes while keys were already landing: the own-analysis drain
  * publishes `analysis.changed`, and the list listened only for
  * `library.changed`.
