@@ -37,6 +37,7 @@ from apps.engine_core.jobs.store import (
     JobStore,
 )
 from apps.shared.shutdown_bound import quit_started
+from apps.shared.worker_log import log_worker_exit, log_worker_start, worker_label
 
 log = logging.getLogger(__name__)
 
@@ -777,6 +778,7 @@ class JobRunner:
         self._running[job_id] = worker
         try:
             self.store.record_worker(job_id, pid=proc.pid, identity=identity)
+            log_worker_start(log, f"job {job_id} {job['kind']}", worker_label(argv), proc.pid)
             return await self._drive_worker(job_id, worker)
         except BaseException:
             await self._abandon(job_id, worker)
@@ -813,7 +815,8 @@ class JobRunner:
 
         if malformed is not None:
             outcome = await asyncio.to_thread(reap, identity)
-            await proc.wait()
+            log_worker_exit(log, f"job {job_id} malformed output", worker_label(identity.argv),
+                            await proc.wait(), worker.stderr_tail)
             if worker.cancelled:
                 return None
             return self.store.finish(
@@ -824,6 +827,9 @@ class JobRunner:
             )
 
         returncode = await proc.wait()
+        # The worker's own words in the engine log, bounded and scrubbed (STEM-17243).
+        log_worker_exit(log, f"job {job_id} {self.store.get(job_id)['kind']}",
+                        worker_label(identity.argv), returncode, worker.stderr_tail)
         if worker.cancelled:
             # cancel() owns the terminal write; it is still confirming the
             # group is dead and must not race us to a status. None tells

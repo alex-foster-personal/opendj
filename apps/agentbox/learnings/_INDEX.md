@@ -1,6 +1,6 @@
 # Remote hub application learnings
 
-Product-specific, append-only findings for serving music-dj-tools from the
+Product-specific, append-only findings for serving Open DJ from the
 remote hub host. Machine provisioning and security learnings are kept in the
 owner's private machine notes.
 
@@ -14,7 +14,7 @@ owner's private machine notes.
 
 - **Claude Code's hosted browser is not a tailnet client.** A failure there
   says nothing about a private Serve route, while Chrome on the owner's Mac can load
-  it. `run-agentbox` must run a real Chromium acceptance check on the hub host
+  it. The hub start recipe must run a real Chromium acceptance check on the hub host
   against the exact HTTPS origin, including AudioWorklet, IPC, API health, and
   telemetry, rather than treating an external hosted browser as the client.
 

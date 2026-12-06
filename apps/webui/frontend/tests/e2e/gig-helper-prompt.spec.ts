@@ -1,11 +1,12 @@
 // requirement: PERFMODE-16
 // [if] user switches to Gig with unset helper pref [then] opt-in dialog appears
+// MODES-SAT5: the Prep | Gig buttons are gone; choosing the Gig mode sets Gig posture.
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { watchUiPrefsPuts, type UiPrefsPutWatch } from './support/ui-prefs-puts';
 
-// Both tests end with the posture switched to Gig, and the root suite shares one
+// Both tests end with the Gig mode chosen, so Gig posture, and the root suite shares one
 // engine and one ui-prefs.json across every spec. Left on disk, Gig posture arms
 // the rescue ring writer (rescue-ring-writer.svelte.ts posts only in Gig) on
 // every later /performance page, and a page promoted to leader once the previous
@@ -34,11 +35,20 @@ test.afterEach(async ({ request }) => {
 	expect([body.app_posture, body.gig_helper]).toEqual(['prep', 'unset']);
 });
 
+/** Pick a mode in the open page's mode menu, as a person does. */
+async function chooseMode(page: Page, href: string): Promise<void> {
+	const picker = page.locator('details.mode-picker');
+	await picker.locator('summary[aria-label="Choose app mode"]').click();
+	await picker.locator(`a.mode-card[data-testid="mode-card"][href="${href}"]`).click();
+	await page.waitForURL((url) => url.pathname + url.search === href);
+}
+
 test('gig helper prompt offers enable on first Gig switch', async ({ page }) => {
-	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	// Start in Practice: Prep posture on disk, so choosing Gig is the first switch to Gig.
+	await page.goto('/performance?context=practice&muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 
-	await page.getByRole('button', { name: 'Gig', exact: true }).click();
+	await chooseMode(page, '/performance');
 	const dialog = page.getByTestId('gig-helper-prompt');
 	// 15s, not the 5s default: trunk red Tue 29 Sep 2026 (checkpoint 077b1358a81)
 	// - the exact-SHA rerun passed clean and no gig-helper code changed between
@@ -58,17 +68,19 @@ test('gig helper No thanks suppresses future prompts', async ({ page, request })
 	});
 	expect(put.ok()).toBeTruthy();
 
-	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.goto('/performance?context=practice&muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 
-	await page.getByRole('button', { name: 'Gig', exact: true }).click();
+	await chooseMode(page, '/performance');
 	const dialog = page.getByTestId('gig-helper-prompt');
 	// See the matching comment in the first test above.
 	await expect(dialog).toBeVisible({ timeout: 15_000 });
 	await dialog.getByRole('button', { name: 'No thanks', exact: true }).click();
 	await expect(dialog).toBeHidden();
 
-	await page.getByRole('button', { name: 'Prep', exact: true }).click();
-	await page.getByRole('button', { name: 'Gig', exact: true }).click();
+	// Library sets Prep posture; Gig again is a fresh switch to Gig, and must not ask.
+	await chooseMode(page, '/');
+	await chooseMode(page, '/performance');
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 	await expect(dialog).toBeHidden();
 });

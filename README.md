@@ -1,7 +1,7 @@
 # Open DJ
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Release: 1.0 alpha.2](https://img.shields.io/badge/release-1.0%20alpha.2-d97757.svg)](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.2)
+[![Release: 1.0 alpha.3](https://img.shields.io/badge/release-1.0%20alpha.3-d97757.svg)](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.3)
 ![Platform: macOS 14+, Apple silicon](https://img.shields.io/badge/platform-macOS%2014%2B%20%C2%B7%20Apple%20silicon-lightgrey.svg)
 
 Open DJ is a four-deck DJ app for Macs with Apple silicon. It runs on your own machine, reads
@@ -100,8 +100,8 @@ is no commitment to do so.
 
 ## Download
 
-**[Open DJ 1.0 alpha.2 for macOS](https://github.com/alex-foster-personal/opendj/releases/download/app-v1.0.0-alpha.2/OpenDJ-1.0.0-alpha.2-arm64.dmg)**
-(`OpenDJ-1.0.0-alpha.2-arm64.dmg`). [Release notes](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.2).
+**[Open DJ 1.0 alpha.3 for macOS](https://github.com/alex-foster-personal/opendj/releases/download/app-v1.0.0-alpha.3/OpenDJ-1.0.0-alpha.3-arm64.dmg)**
+(`OpenDJ-1.0.0-alpha.3-arm64.dmg`). [Release notes](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.3).
 
 - Apple silicon Macs only, macOS 14 (Sonoma) or newer.
 - Signed with an Apple Developer ID and notarized by Apple.
@@ -212,8 +212,11 @@ uv run pytest tests/<area> -n 4    # one area
 uv run pytest -n auto              # everything
 ```
 
-Some tests read captured rekordbox and USB-export fixtures that are not published in this
-snapshot. In a public clone those tests fail or error instead of running.
+Some tests need what this snapshot does not publish (real-library fixtures, captured vendor
+replies, agent prompts, a USB stick, `modal`, the Rust toolchain) or a fix the private CI has
+quarantined; in a public clone they skip, each with a `PUBLIC CLONE:` or `UNAVAILABLE:` reason
+(`uv run pytest -n auto -rs` lists them).
+A few tests check wall-clock budgets and assume an otherwise idle machine.
 
 ## Documentation
 

@@ -54,7 +54,7 @@ Requirements (mini-PRD)
 
 The ``slow`` marker rule exists because an unseen test is included in the fast tier by
 design, and a test that never ran to completion is never recorded: on PR #3732 (Mon 21 Sep
-2026) the playlist-switch Playwright bench (tests/perf/test_library_playlist_switch_bench.py)
+2026) the playlist-switch Playwright bench (private-path-redacted)
 became runnable for the first time, entered leg 2 as an unseen test, and ate the whole 480 s
 leg budget (exit 124). A bench author knows it is slow before any ledger does; the marker
 says so where the test lives, and the slow shards still run it.

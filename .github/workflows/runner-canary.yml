@@ -13,12 +13,12 @@
 # a copy) every job is SKIPPED. Inside the allowlist the gate itself refuses a repository
 # that is no vendor's target, and puts in the matrix only enabled vendors whose target is
 # THIS repository, refusing the run if an enabled vendor targets the other one.
-# tests/scripts/test_runner_canary_workflow.py pins the guard against the config.
+# private-path-redacted pins the guard against the config.
 #
 # WHAT IT RUNS. The `test` job of ci.yml (`pytest fast lane (shard N of 5)`), step for
 # step. ci.yml is not touched: extracting the job into a reusable workflow would rename
 # every required shard check to `<caller> / <callee>`, so this file carries a copy and
-# tests/scripts/test_runner_canary_workflow.py fails the moment the two drift. The
+# private-path-redacted fails the moment the two drift. The
 # declared differences are exactly: runs-on (the vendor label), timeout-minutes (30),
 # the shard's own wall budget (MDT_PYTEST_TIMEOUT_S, sized under the 30-minute cap),
 # and the three trailing CI-only upload steps (durations and CI Insights), whose
@@ -203,7 +203,7 @@ jobs:
       # already skips them (tests/fixtures/conftest.py, root conftest.py).
       MDT_ALLOW_MISSING_FIXTURES: "1"
     # A copy of ci.yml's `test` job. The rationale comments for each step live there;
-    # tests/scripts/test_runner_canary_workflow.py pins the copy to it.
+    # private-path-redacted pins the copy to it.
     steps:
       - name: Reclaim workspace ownership before checkout
         timeout-minutes: 1
@@ -618,8 +618,8 @@ jobs:
             --ignore=tests/quality/test_frontend_typing_gate.py
             --ignore=tests/quality/test_frontend_typing_directives.py
             --ignore=tests/quality/test_frontend_unit_seam_gate.py
-            --ignore=tests/quality/test_mypy_cache.py
-            --ignore=tests/perf/test_library_playlist_switch_bench.py
+            --ignore=private-path-redacted
+            --ignore=private-path-redacted
             --ignore=tests/health_lights/test_ahead_analysis_live_engine.py
             --ignore=tests/webui/test_performance_http_parity.py
           )

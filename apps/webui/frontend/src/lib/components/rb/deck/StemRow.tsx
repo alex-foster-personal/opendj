@@ -11,6 +11,7 @@ import {
 } from '$lib/rb/stem-chip-level';
 import { stemCssColor } from '$lib/rb/stem-colors';
 import type { SeparateActionView } from '$lib/rb/stem-separate-view';
+import { noStemsChipWhy } from '$lib/rb/stem-chip-why';
 import { quickModeActive, type StemQuickMode } from '$lib/rb/stem-quick-mode';
 import {
 	nextStemRowMode,
@@ -125,9 +126,13 @@ export default function StemRow({
 	const statusTip = view.tip;
 	/** #12449: chips are busy while a command is pending or the deck's stems are loading. */
 	const chipBusy = pending || view.busy;
+	/** A track with no stems yet: the chips say why they are inert and what to press (A11Y-17255). */
+	const noStemsWhy = noStemsChipWhy(view.name, separate);
+	const whyId = `stem-why-${testIdScope}-${deck.deck_id}`;
 	const quickActive = quickModeActive(stems);
 
 	function chipTip(stem: StemControl, label: string): string {
+		if (noStemsWhy !== null) return `${noStemsWhy}. ${statusTip}`;
 		if (unavailable(stem)) {
 			return (
 				`${label} is not a separate stem in this ${stems.layout ?? 'bundle'} ` +
@@ -140,12 +145,10 @@ export default function StemRow({
 		return `${label} stem is ${state}, level ${level}. ${stemRowClickHint(mode)}. Scroll for level; double-click for unity. ${statusTip}`;
 	}
 
+	// Same names as StemRow.svelte: visible label, action, deck; the Shift hint stays in the title.
 	function chipAriaLabel(stem: StemControl, label: string): string {
-		if (onStemCommand !== undefined) {
-			if (mode === 'solo') return `${label} stem solo deck ${deck.deck_id}; Shift+click mute`;
-			return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
-		}
-		return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
+		if (onStemCommand !== undefined && mode === 'solo') return `${label} stem solo deck ${deck.deck_id}`;
+		return `${label} stem mute deck ${deck.deck_id}`;
 	}
 
 	// Latest callbacks, read at fire time so the arbiter is created once.
@@ -188,6 +191,11 @@ export default function StemRow({
 			data-stems-phase={stems.load?.phase ?? undefined}
 			title={statusTip}
 		>
+			{noStemsWhy !== null && (
+				<span className="why" id={whyId} data-testid={whyId}>
+					{noStemsWhy}
+				</span>
+			)}
 			{onModeChange !== undefined ? (
 				<button
 					type="button"
@@ -224,6 +232,7 @@ export default function StemRow({
 						aria-busy={chipBusy}
 						title={chipTip(stem.id, stem.label)}
 						aria-label={chipAriaLabel(stem.id, stem.label)}
+						aria-describedby={noStemsWhy !== null ? whyId : undefined}
 						data-testid={`stem-${stem.id}-${testIdScope}-${deck.deck_id}`}
 						data-unavailable={off}
 						aria-pressed={ctrl.muted}
@@ -275,7 +284,7 @@ export default function StemRow({
 					<button
 						className={cls('status', 'action', view.name === 'error' && 'failed')}
 						title={view.tip}
-						aria-label={`${view.tip} Deck ${deck.deck_id}.`}
+						aria-label={`${view.label} deck ${deck.deck_id}`}
 						data-testid={`stem-status-${testIdScope}-${deck.deck_id}`}
 						data-stems-state={view.name}
 						data-stems-action={view.action}
@@ -300,7 +309,7 @@ export default function StemRow({
 					className="status action separate"
 					disabled={separate.disabled}
 					title={separate.tip}
-					aria-label={`${separate.tip} Deck ${deck.deck_id}.`}
+					aria-label={`${separate.label} deck ${deck.deck_id}`}
 					data-testid={`stem-separate-${testIdScope}-${deck.deck_id}`}
 					data-performance-control="stem-separate"
 					onClick={async () => await onSeparate()}

@@ -96,6 +96,17 @@ def test_log_home_is_durable_only_on_agentbox(monkeypatch: pytest.MonkeyPatch) -
     assert log_dir_for("webui-backend", hostname="afmac") == EPHEMERAL_LOG_DIR
 
 
+def test_log_paths_need_no_hub_setting_on_a_fresh_clone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] MDT_AGENTBOX_HOST is unset and `--prepare-log` raises [then] `just webui-backend`
+    fails on every fresh public clone (R6, Sat 5 Dec 2026), [else stop]."""
+    monkeypatch.delenv(AGENTBOX_HOST_ENV, raising=False)
+    assert log_home(hostname="hub-host") == EPHEMERAL_LOG_DIR
+    assert log_dir_for("webui-backend") == EPHEMERAL_LOG_DIR
+    monkeypatch.setenv(AGENTBOX_HOST_ENV, "not a label")
+    with pytest.raises(PortConfigError, match=AGENTBOX_HOST_ENV):
+        log_home(hostname="hub-host")
+
+
 def test_dated_logs_append_off_the_worktree(tmp_path: Path) -> None:
     durable_dir = tmp_path / "durable"
     scratch_dir = tmp_path / "scratch"

@@ -4,8 +4,12 @@ Records the short feature clips behind the start menu montage, headless, from a 
 model drives the app: every scene is a scripted list of steps, and every take is checked for the
 change it is meant to show.
 
-Nothing recorded here belongs in git. Takes, previews, the picks file and any library they show stay
-outside the repo.
+Takes, previews and the picks file stay outside the repo. The cut montage itself is committed in
+`apps/webui/frontend/static/start-menu-montage/` (`montage.mp4`, `montage.webm`, `SHA256SUMS`,
+`CREDITS.md`): it is recorded on a library of Creative Commons tracks only, so it can ship in every
+build and in the public snapshot. Never record it on a personal library: commercial artwork, lyric
+lines and playlist names would ship with the app. `scripts/check_start_menu_montage.py` fails any
+build whose montage differs from `SHA256SUMS`.
 
 ## Files
 
@@ -20,6 +24,8 @@ outside the repo.
 | `publish_bundle.py` | Cards JSON plus the verified small previews, for whoever publishes the scene page. |
 | `offload.sh` | Moves verified full-size takes to `MONTAGE_OFFLOAD_HOST` and keeps the previews. |
 | `run_batch.sh` | Reads the main display size and records the given scenes. |
+| `build_montage.py` | Joins the kept windows of the takes (`cut.json`) into `montage.mp4` and `montage.webm`, loop crossfade baked in. |
+| `cut.json` | The cut: scene, start, end and crop of each clip, in play order. |
 
 ## Scene status
 
@@ -29,9 +35,10 @@ records drafts too, so a draft can be fixed and proven in place.
 
 ## Setup
 
-1. A recording engine on its own port and its own data dir. Never the app you are using, never its
-   data dir: use a made-up library, or an APFS clone of a library run under `sandbox-exec` with
-   writes allowed only inside the clone and network limited to localhost.
+1. A recording engine on its own port and its own data dir, run under `sandbox-exec` with writes
+   allowed only inside that data dir. Never the app you are using, never its data dir. Import a
+   folder of Creative Commons tracks whose licence you confirmed on the source's own page (the
+   committed cut uses the 26 tracks in `CREDITS.md`).
 2. `npm install` here (playwright-core only). Point `MONTAGE_CHROME` at an installed headless shell if
    the package expects a different browser build.
 3. `python3 seed.py http://127.0.0.1:<port> ../picks.local.json` (add `--decks id1,id2,id3,id4` to
@@ -72,6 +79,18 @@ entry in `report.json` and its files; everything else is kept.
 - **Blocked scenes** are skipped with their reason, never faked: `requires` names a check in
   `record.mjs` (`oj_model`, `offload`, `two_engines`, `phone_page`, `usb_image`), and `blocked` holds a
   fixed reason. `--preflight-only` prints every blocker without recording.
+
+## Cut and commit
+
+```sh
+python3 build_montage.py cut.json <takes dir> <out dir>
+cp <out dir>/montage.mp4 <out dir>/montage.webm ../../apps/webui/frontend/static/start-menu-montage/
+(cd ../../apps/webui/frontend/static/start-menu-montage && shasum -a 256 montage.mp4 montage.webm > SHA256SUMS)
+```
+
+List every track the montage shows in that folder's `CREDITS.md`, with its licence as stated on the
+source's own page. The public snapshot's media check pins the two files by blob id, so a new cut
+also needs its blob ids added there.
 
 ## Crops
 

@@ -186,6 +186,22 @@ def test_probe_child_is_isolated_and_still_named_for_process_listings(tmp_path: 
     """
     command = _worker_command(tmp_path / "x.mp3")
     assert command[0] == sys.executable
-    assert command[1:4] == ["-I", "-S", "-c"]
-    assert "bounded_file_open_worker" in command[4]
-    assert "import apps" not in command[4] and "from apps" not in command[4]
+    assert command[1:5] == ["-I", "-S", "-B", "-c"]
+    assert "bounded_file_open_worker" in command[5]
+    assert "import apps" not in command[5] and "from apps" not in command[5]
+
+
+def test_probe_child_never_writes_bytecode(tmp_path: Path) -> None:
+    """[if] the probe child's interpreter may write .pyc files [then] it writes them beside the payload's stdlib inside the signed .app and breaks its seal, [else stop].
+
+    ``-I`` ignores PYTHONDONTWRITEBYTECODE, which the payload launcher sets for
+    every other child, so the probe child must carry ``-B`` itself (found on
+    the 1.0.0-alpha.2 app: encodings/__pycache__ written into the bundle).
+    The probe program is swapped for one that reports the interpreter flag.
+    """
+    command = _worker_command(tmp_path / "x.mp3")
+    source_at = command.index("-c") + 1
+    command[source_at] = "import sys; sys.exit(0 if sys.flags.dont_write_bytecode else 3)"
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONDONTWRITEBYTECODE"}
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, env=env, check=False)
+    assert done.returncode == 0, "probe child runs with bytecode writing enabled"

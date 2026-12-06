@@ -9,6 +9,7 @@ Exits 0 on P95 < 50ms, 1 on regression, 2 on toolchain failure.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import random
 import re
@@ -17,9 +18,25 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS_DIR = Path(__file__).resolve().parent
 SRC_TAURI = REPO_ROOT / "apps" / "launcher" / "src-tauri"
+
+
+def _load_db_schema() -> ModuleType:
+    name = "_launcher_db_schema_latency"
+    path = SCRIPTS_DIR / "db_schema.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load launcher db schema from {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_db_schema = _load_db_schema()
 
 TITLES = ["Neon Orchard", "Velvet Static", "Paper Moon", "Harbor Rain", "Salt Flats",
           "Glass Orchard", "Quiet Rooms", "Open Windows", "Skyline Drive", "Cold Signals"]
@@ -35,24 +52,7 @@ def build_fixture(dst: Path, n: int = 5000, seed: int = 42) -> None:
         dst.unlink()
     conn = sqlite3.connect(dst)
     try:
-        conn.executescript(
-            """
-            CREATE TABLE tracks (
-                stable_id TEXT PRIMARY KEY, path TEXT NOT NULL,
-                title TEXT, artist TEXT, album TEXT, genre TEXT,
-                key TEXT, bpm REAL, duration_ms INTEGER, isrc TEXT, source TEXT
-            );
-            CREATE VIRTUAL TABLE tracks_fts USING fts5(
-                title, artist, album, genre, key, tags,
-                tokenize='unicode61 remove_diacritics 2'
-            );
-            CREATE TABLE tracks_frecency (
-                stable_id TEXT PRIMARY KEY,
-                plays INTEGER DEFAULT 0, drags INTEGER DEFAULT 0,
-                last_played_at INTEGER, last_dragged_at INTEGER
-            );
-        """
-        )
+        conn.executescript(_db_schema.bench_fixture_executescript())
         rows = []
         for i in range(n):
             t = f"{rng.choice(TITLES)} {i}"
@@ -64,9 +64,7 @@ def build_fixture(dst: Path, n: int = 5000, seed: int = 42) -> None:
             "INSERT INTO tracks(stable_id, path, title, artist, album, genre, key, bpm, duration_ms, isrc, source) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             rows,
         )
-        conn.execute(
-            "INSERT INTO tracks_fts(rowid, title, artist, album, genre, key, tags) SELECT rowid, title, artist, album, genre, key, '' FROM tracks"
-        )
+        conn.execute(_db_schema.BACKFILL_TRACKS_FTS_SQL)
         conn.commit()
     finally:
         conn.close()

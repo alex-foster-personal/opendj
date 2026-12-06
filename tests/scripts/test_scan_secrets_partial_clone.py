@@ -317,3 +317,15 @@ def test_pr_scan_fetches_unfiltered_with_token_and_goes_neutral_on_fetch_failure
     assert "[UNKNOWN] secrets scan: fetch failed" in fetch["run"]
     assert "steps.fetch.outputs.fetched" in str(scan["continue-on-error"])
     assert "steps.fetch.outputs.merge_base" in scan["env"]["SECURITY_BASE_SHA"]
+
+
+def test_materialize_git_walks_never_prompt_for_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[if] a git walk can ask for a username on the terminal [then] a developer's tty-attached
+    pytest run hangs on test_http_origin_without_token_is_unknown, [else stop]."""
+    from scripts.security import materialize
+
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
+    env = materialize._non_interactive_env()
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["GCM_INTERACTIVE"] == "never"
+    assert env["PATH"] == os.environ["PATH"]

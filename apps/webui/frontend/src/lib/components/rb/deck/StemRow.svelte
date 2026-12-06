@@ -17,6 +17,7 @@
 	import { stemCssColor } from '$lib/rb/stem-colors';
 	import type { SeparateActionView } from '$lib/rb/stem-separate-view';
 	import { stemStatusView } from '$lib/rb/stem-status';
+	import { noStemsChipWhy } from '$lib/rb/stem-chip-why';
 	import { quickModeActive, type StemQuickMode } from '$lib/rb/stem-quick-mode';
 	import {
 		nextStemRowMode,
@@ -117,8 +118,12 @@
 	const statusTip: string = $derived(view.tip);
 	/** #12449: chips are busy while a command is pending or the deck's stems are loading. */
 	const chipBusy: boolean = $derived(pending || view.busy);
+	/** A track with no stems yet: the chips say why they are inert and what to press (A11Y-17255). */
+	const noStemsWhy: string | null = $derived(noStemsChipWhy(view.name, separate));
+	const whyId: string = $derived(`stem-why-${testIdScope}-${deck.deck_id}`);
 
 	function chipTip(stem: StemControl, label: string): string {
+		if (noStemsWhy !== null) return `${noStemsWhy}. ${statusTip}`;
 		if (unavailable(stem)) {
 			return (
 				`${label} is not a separate stem in this ${deck.stems.layout ?? 'bundle'} ` +
@@ -131,12 +136,12 @@
 		return `${label} stem is ${state}, level ${level}. ${stemRowClickHint(mode)}. Scroll for level; double-click for unity. ${statusTip}`;
 	}
 
+	// The name is what an agent or a screen reader asks for, so it is short and
+	// predictable: visible label, action, deck. The Shift hint stays in the title,
+	// which is the description (alpha.3 walk: names carrying the hint could not be matched first try).
 	function chipAriaLabel(stem: StemControl, label: string): string {
-		if (onStemCommand !== undefined) {
-			if (mode === 'solo') return `${label} stem solo deck ${deck.deck_id}; Shift+click mute`;
-			return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
-		}
-		return `${label} stem mute deck ${deck.deck_id}; Shift+click solo`;
+		if (onStemCommand !== undefined && mode === 'solo') return `${label} stem solo deck ${deck.deck_id}`;
+		return `${label} stem mute deck ${deck.deck_id}`;
 	}
 
 	// Every click dispatches at once; a double-click's two clicks cancel out, so the dblclick only resets gain.
@@ -158,6 +163,7 @@
 </script>
 
 	<div class="stems" role="group" aria-label={`stem controls deck ${deck.deck_id}`} data-stems-status={deck.stems.status} data-stems-state={view.name} data-stems-phase={deck.stems.load?.phase ?? null} title={statusTip}>
+	{#if noStemsWhy !== null}<span class="why" id={whyId} data-testid={whyId}>{noStemsWhy}</span>{/if}
 	{#if onModeChange !== undefined}
 		<button
 			type="button"
@@ -189,6 +195,7 @@
 			aria-busy={chipBusy}
 			title={chipTip(stem.id, stem.label)}
 			aria-label={chipAriaLabel(stem.id, stem.label)}
+			aria-describedby={noStemsWhy !== null ? whyId : undefined}
 			data-testid={`stem-${stem.id}-${testIdScope}-${deck.deck_id}`}
 			data-unavailable={unavailable(stem.id)}
 			aria-pressed={deck.stems.controls[stem.id].muted}
@@ -256,7 +263,7 @@
 				class="status action"
 				class:failed={view.name === 'error'}
 				title={view.tip}
-				aria-label={`${view.tip} Deck ${deck.deck_id}.`}
+				aria-label={`${view.label} deck ${deck.deck_id}`}
 				data-testid={`stem-status-${testIdScope}-${deck.deck_id}`}
 				data-stems-state={view.name}
 				data-stems-action={view.action}
@@ -285,7 +292,7 @@
 				class="status action separate"
 				disabled={separate.disabled}
 				title={separate.tip}
-				aria-label={`${separate.tip} Deck ${deck.deck_id}.`}
+				aria-label={`${separate.label} deck ${deck.deck_id}`}
 				data-testid={`stem-separate-${testIdScope}-${deck.deck_id}`}
 				data-performance-control="stem-separate"
 				onclick={async () => await onSeparate()}
@@ -303,6 +310,15 @@
 		align-items: center;
 		gap: 4px;
 		flex: 0 0 auto;
+	}
+	/* Read by aria-describedby on the inert chips; never drawn. */
+	.why {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
 	}
 	/* #14471: a selector leaf wraps exactly one button and takes no box, so the row lays out as before. */
 	.sel-leaf {

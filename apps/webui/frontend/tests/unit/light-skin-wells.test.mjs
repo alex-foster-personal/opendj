@@ -1,5 +1,5 @@
 // requirement: CHROME-19, CHROME-20, UICONTRAST-6037
-// [if] the Light skin or light theme is on [then] the jog readout, CUE/Play, the sunken wells (search, voice command, loop readout, strip waveform, explainer popovers), the posture button and the Camelot key text all clear AA on the surface they are drawn on, [else stop].
+// [if] the Light skin or light theme is on [then] the jog readout, CUE/Play, the sunken wells (search, voice command, loop readout, strip waveform, explainer popovers), the Gig helper prompt's muted text and the Camelot key text all clear AA on the surface they are drawn on, [else stop].
 // [if] Default or Gothic is on [then] every one of those hooks resolves to the value it rendered before (the use-site fallback), so those skins do not change, [else stop].
 // [if] the light theme or the Light skin is on [then] the stem tag letters, stem chips and stems status take --rb-stem-ink and clear AA on every row and deck surface, [else stop].
 // [if] the Light skin is on [then] the app shell (footer build stamp, sync chip, JOBS, Settings) uses the light shell tokens, [else stop].
@@ -46,7 +46,7 @@ const HOOKS = {
 	},
 	'rb-strip-pos': { fallback: '#ff2d2d', files: ['lib/components/rb/deck/StripWaveform.svelte'] },
 	'rb-strip-pos-glow': { fallback: 'rgba(255, 45, 45, 0.95)', files: ['lib/components/rb/deck/StripWaveform.svelte'] },
-	'rb-text-muted': { fallback: '#aaa', files: ['lib/components/rb/AppPostureChip.svelte'] },
+	'rb-text-muted': { fallback: '#aaa', files: ['lib/components/rb/GigHelperPrompt.svelte'] },
 	'rb-key-lightness-major': { fallback: '62%', files: ['lib/rb/camelot-color.ts'] },
 	'rb-key-lightness-minor': { fallback: '55%', files: ['lib/rb/camelot-color.ts'] },
 	'rb-knob-ring': { fallback: '#0b0d10', files: ['lib/components/rb/mixer/Knob.svelte'] },
@@ -146,7 +146,7 @@ for (const selector of [LIGHT_SKIN, LIGHT_THEME]) {
 		pair(t['rb-text'], t['rb-well'], 4.5, 'typed search / popover text');
 		pair(t['rb-text-dim'], t['rb-well'], 4.5, 'LIST mode / strip label');
 		pair(t['rb-strip-pos'], t['rb-well'], 3, 'strip playhead');
-		pair(t['rb-text-muted'], t['rb-panel'], 4.5, 'idle posture button');
+		pair(t['rb-text-muted'], t['rb-panel'], 4.5, 'Gig helper prompt muted text');
 		pair(t['rb-accent'], t['rb-knob-cap'], 3, 'knob indicator');
 		pair(t['rb-knob-indicator-white'], t['rb-knob-cap'], 3, 'knob centre indicator');
 		pair(t['rb-knob-cap-edge'], t['rb-knob-ring'], 3, 'knob cap edge');

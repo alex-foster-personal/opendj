@@ -27,6 +27,10 @@ export interface StemEngineControlDeps {
 	engageHeldStems: (deck: DeckId) => void;
 	/** #14376: a manual gain write cancels that control's waiting scheduled step; true when one was waiting. */
 	cancelStemStep?: (deck: DeckId, stem: StemControl) => boolean;
+	/** PERFMODE-17229: true while the deck's ready bundle waits, unbuilt, for its first use (Practice). */
+	deferredStems?: (deck: DeckId) => boolean;
+	/** PERFMODE-17229: build those stems now; they engage with the controls set meanwhile. */
+	useDeferredStems?: (deck: DeckId) => void;
 }
 
 export function applyStemControl(
@@ -73,9 +77,10 @@ export function applyStemControl(
 		// normal, permanent state of any track without stems.
 		return;
 	}
-	const held = st.stems.status === 'ready' ? deps.heldStems(deck) : null;
+	const deferred = st.stems.status === 'ready' && deps.deferredStems?.(deck) === true;
+	const held = st.stems.status === 'ready' && !deferred ? deps.heldStems(deck) : null;
 	const target = held ?? rt.processor;
-	if (st.stems.status !== 'ready' || !(target instanceof AlignedStemDeckProcessor)) {
+	if (st.stems.status !== 'ready' || (!deferred && !(target instanceof AlignedStemDeckProcessor))) {
 		throw new Error(
 			`deck ${deck} stems are ${st.stems.status}: ${st.stems.error ?? 'no aligned artifact'}`
 		);
@@ -90,6 +95,15 @@ export function applyStemControl(
 	if (field === 'solo' && deps.exclusive) {
 		for (const control of STEM_CONTROLS) controls[control].solo = false;
 	}
+	if (deferred) {
+		// PERFMODE-17229: the first use of stems that wait in Practice. The touch is kept on the
+		// deck and the stems are built; they start from these controls when they land.
+		_setControlField(controls, stem, field, value);
+		st.stems.controls = controls;
+		deps.useDeferredStems?.(deck);
+		return;
+	}
+	if (!(target instanceof AlignedStemDeckProcessor)) throw new Error(`deck ${deck} stems have no aligned artifact`);
 	if (field === 'fx_send') {
 		// STEMPERF-11663: only the send ramps; the part gains get no call.
 		if (typeof value !== 'number') {
@@ -117,6 +131,22 @@ export function applyStemControl(
 	target.setControls(controls);
 	_layWaitingSteps(target, controls, field === 'gain' ? stem : null);
 	if (held !== null) deps.engageHeldStems(deck);
+}
+
+/** One touched control field, type-checked as the processor setters check it. */
+function _setControlField(
+	controls: StemControls,
+	stem: StemControl,
+	field: 'muted' | 'solo' | 'gain' | 'fx_send',
+	value: boolean | number
+): void {
+	if (field === 'gain' || field === 'fx_send') {
+		if (typeof value !== 'number') throw new TypeError(`setStem${field === 'gain' ? 'Gain' : 'FxSend'}: value must be a number`);
+		controls[stem][field] = value;
+	} else {
+		if (typeof value !== 'boolean') throw new TypeError(`setStem${field === 'muted' ? 'Mute' : 'Solo'}: ${field} must be boolean`);
+		controls[stem][field] = value;
+	}
 }
 
 /** #14217: a plan stem_gain step whose part gain waits on the audio clock for its time. */
@@ -202,6 +232,9 @@ export function scheduleStemGain(
 	const loaded = _loadedStemDeck(deps.requireLoaded, deck, 'setStemGain');
 	if (loaded === null || loaded.st.stems.status === 'unavailable') return null;
 	const { st, rt } = loaded;
+	// PERFMODE-17229: stems still waiting for their first use (Practice) are not built for a plan
+	// step: the transition plays the full mix (a no-stem transition) and leaves the controls.
+	if (st.stems.status === 'ready' && deps.deferredStems?.(deck) === true) return null;
 	const held = st.stems.status === 'ready' ? deps.heldStems(deck) : null;
 	const target = held ?? rt.processor;
 	if (st.stems.status !== 'ready' || !(target instanceof AlignedStemDeckProcessor)) {

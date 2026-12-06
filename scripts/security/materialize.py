@@ -143,8 +143,21 @@ def _run_rev_list_batch_check(
     return rev_rc, batch.returncode, out
 
 
-def _batch_check_has_missing(git: str, repo: Path, auth_env: dict[str, str] | None = None) -> bool:
+def _non_interactive_env() -> dict[str, str]:
+    """os.environ for a git walk that never asks for credentials.
+
+    Without a token an auth-gated origin makes git prompt on the terminal; run from a shell (a
+    developer's ``uv run pytest``) that prompt waits forever. Refuse instead, so the caller
+    reports the objects as unknown (exit 2) the way it does with no terminal at all.
+    """
     env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "never"
+    return env
+
+
+def _batch_check_has_missing(git: str, repo: Path, auth_env: dict[str, str] | None = None) -> bool:
+    env = _non_interactive_env()
     if auth_env:
         env.update(auth_env)
     rev_rc, batch_rc, stdout = _run_rev_list_batch_check(
@@ -160,7 +173,7 @@ def _batch_check_has_missing(git: str, repo: Path, auth_env: dict[str, str] | No
 
 
 def _walk_missing_objects(git: str, repo: Path, auth_env: dict[str, str]) -> None:
-    env = os.environ.copy()
+    env = _non_interactive_env()
     env.update(auth_env)
     _run_rev_list_batch_check(git, repo, env, capture_stdout=False)
 

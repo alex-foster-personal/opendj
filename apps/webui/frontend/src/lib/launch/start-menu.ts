@@ -2,27 +2,18 @@
  * The start menu (Mon 16 Nov 2026): four app modes in the owner's order,
  * keyboard first. Pure: no DOM, no $state.
  *
- * Ids and routes are the APP_MODES ones (stored in ui-prefs); only the order
- * here is the menu's own: Practice, Gig, Library, Player.
+ * Ids and routes are the APP_MODES ones (stored in ui-prefs), in APP_MODES'
+ * order: Practice, Gig, Library, Player (MODES-SAT5, the same order everywhere).
  *
  * PERFMODE-16456: Practice and Gig sit side by side under one Performance
  * heading (they are one surface in two configs); Library and Player under Library.
  */
 import { APP_MODES, type AppMode, type AppModeGroup, type AppModeId } from '$lib/rb/app-mode';
 
-export const START_MENU_ORDER: readonly AppModeId[] = [
-	'library-management',
-	'performance',
-	'library',
-	'music-player'
-];
+export const START_MENU_ORDER: readonly AppModeId[] = APP_MODES.map((mode) => mode.id);
 
 export function startMenuModes(): AppMode[] {
-	return START_MENU_ORDER.map((id) => {
-		const mode = APP_MODES.find((candidate) => candidate.id === id);
-		if (mode === undefined) throw new Error(`start menu names an unknown app mode: ${id}`);
-		return mode;
-	});
+	return [...APP_MODES];
 }
 
 export const START_MENU_GROUP_LABELS: Readonly<Record<AppModeGroup, string>> = {

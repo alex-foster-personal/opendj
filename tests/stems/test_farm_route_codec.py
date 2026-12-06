@@ -287,6 +287,9 @@ def _require_modal() -> None:
     a reason to pass with the dispatch boundary unchecked (Codex on #6821).
     """
     if importlib.util.find_spec("modal") is None:
+        from tests.support.public_clone import MODAL_REASON, skip_in_public_clone
+
+        skip_in_public_clone(MODAL_REASON)
         pytest.fail("modal is not installed: run through `just test` or `uv run --with modal pytest`")
 
 
@@ -510,7 +513,7 @@ PUBLISHERS = {"mirror": lambda: bundle_publish.publish_stems_local, "farm": _far
 @pytest.mark.parametrize("writer", sorted(PUBLISHERS))
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_a_flac_bundle_republished_as_mp3_keeps_only_the_manifest_files(writer: str, tmp_path: Path) -> None:
     from tests.stems.stem_set_support import compliant_mp3_parts, lossless_parts, mp3_source, publish_result

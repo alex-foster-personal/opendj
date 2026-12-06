@@ -58,8 +58,12 @@ class BoundedFileOpenError(RuntimeError):
 # It does exactly what bounded_file_open_worker.main does and writes errors in
 # the same ``<errno>:<message>`` form (tests/shared/test_bounded_file_open.py
 # pins the two to the same exit code and errno). The leading comment names the
-# worker so a process listing still identifies the probe child. Every flag
-# here is portable: -I, -S and -c behave the same on macOS, Linux and Windows.
+# worker so a process listing still identifies the probe child. -B is not
+# optional: -I also ignores PYTHONDONTWRITEBYTECODE, which the payload launcher
+# sets for every other child, so without it the child's start-up imports write
+# .pyc files beside the payload's stdlib inside the signed .app and break its
+# seal (found on the 1.0.0-alpha.2 app). Every flag here is portable: -I, -S,
+# -B and -c behave the same on macOS, Linux and Windows.
 _INLINE_WORKER_SOURCE = """\
 # bounded_file_open_worker (inline)
 import sys
@@ -73,7 +77,7 @@ except OSError as exc:
 
 
 def _worker_command(path: Path) -> list[str]:
-    return [sys.executable, "-I", "-S", "-c", _INLINE_WORKER_SOURCE, str(path)]
+    return [sys.executable, "-I", "-S", "-B", "-c", _INLINE_WORKER_SOURCE, str(path)]
 
 
 def _spawn_probe_worker(path: Path) -> tuple[subprocess.Popen[bytes], TreeRoot]:

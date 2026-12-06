@@ -16,6 +16,7 @@ from apps.reconcile.contract import (
 )
 from apps.reconcile.http import build_service
 from apps.shared.hashing import sha256_file
+from tests.support.public_clone import FROZEN_LOCATE_REASON, is_public_clone
 
 # Real committed media, verified by checksum before use (AGENTS.md "No mocks
 # and locked real fixtures"); the scorer reads their tags through tinytag.
@@ -30,6 +31,7 @@ def _verified(name: str, digest: str) -> bytes:
     return src.read_bytes()
 
 
+@pytest.mark.skipif(is_public_clone(), reason=FROZEN_LOCATE_REASON)
 def test_built_service_satisfies_protocol_and_scores_through_locate(tmp_path: Path) -> None:
     root = tmp_path / "music"
     root.mkdir()

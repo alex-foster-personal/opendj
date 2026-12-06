@@ -133,7 +133,7 @@ TOOLS: tuple[ToolSpec, ...] = (
         description=(
             "Take the user to a place on screen: a playlist, a named set inside a playlist (its tab), a track "
             "(track info), a deck, the skill editor (skills, optionally on one skill), or an app mode "
-            "(performance is Gig, library-management is Practice, library is Library, music-player is Player). "
+            "(library-management is Practice, performance is Gig, library is Library, music-player is Player). "
             "Call it only when the user's message asks to be shown or taken there ('show me', 'open', 'take me "
             "to', 'go to'); otherwise offer the place as a reply_buttons button. A layout preset is not a mode: "
             "to switch mode use "

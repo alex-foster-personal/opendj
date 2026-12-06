@@ -25,6 +25,7 @@ from apps.shared.state.writer import StateWriter
 from apps.webui.server import search_index, semantic_search
 from apps.webui.server.app import create_app
 from apps.webui.server.sqlite_backend import SqliteBackend
+from tests.support.public_clone import require_published
 
 pytestmark = pytest.mark.requirement("SEARCH-NAV-13623")
 
@@ -33,6 +34,13 @@ _VEC_B = [0.9, 0.1, 0.0]
 _VEC_C = [0.0, 1.0, 0.0]
 _VEC_D = [0.85, 0.15, 0.0]
 _VEC_E = [0.0, 0.0, 1.0]
+
+
+def _require_cyanite_snapshot() -> None:
+    """The Cyanite taxonomy snapshot is third-party data the public snapshot does not carry."""
+    from apps.genre_infer import tag_map
+
+    require_published(tag_map.default_snapshot_path(), "the Cyanite taxonomy snapshot")
 
 
 def _claim(stable_id: str, dimension: str, value: str) -> claim_envelope.EnrichmentClaim:
@@ -194,6 +202,7 @@ def test_embedding_ranked_results_are_labelled_candidates_not_mix_compatible(cli
 
 def test_local_baseline_works_without_vendor_account(library: tuple[Path, Path]) -> None:
     """[if] no vendor account exists [then] local baseline still returns ranked candidates, [else stop]."""
+    _require_cyanite_snapshot()
     data_dir, state_path = library
     assert enrichment_layers_available() is True
     conn = state_db.open_ro(state_path)

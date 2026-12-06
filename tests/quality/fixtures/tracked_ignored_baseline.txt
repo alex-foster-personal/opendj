@@ -1,5 +1,5 @@
 # Tracked files that match a .gitignore pattern on purpose (force-added), baselined Wed 11 Nov 2026.
-# Ratchet: tests/quality/test_no_tracked_ignored_files.py fails on any path NOT listed here and on
+# Ratchet: (private path) fails on any path NOT listed here and on
 # any listed path that is no longer tracked-and-ignored. Remove lines, never add generated files.
 (private path)
 (private path)

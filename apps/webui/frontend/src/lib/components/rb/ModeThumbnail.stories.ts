@@ -3,7 +3,7 @@ import { expect } from 'storybook/test';
 
 import ModeThumbnail from './ModeThumbnail.svelte';
 
-/** App-mode chooser tile picture, one paint per mode. Decorative: aria-hidden. */
+/** App-mode floor-plan picture, one per mode (MODES-SAT5). Decorative: aria-hidden. */
 const meta = {
 	title: 'Components/Rb/ModeThumbnail',
 	component: ModeThumbnail,
@@ -20,11 +20,28 @@ export const Library: Story = {
 		await expect(tile).toHaveClass('mode-thumbnail', 'library');
 	}
 };
-export const Prep: Story = {
-	args: { iconId: 'prep' },
+export const Practice: Story = {
+	args: { iconId: 'practice' },
 	play: async ({ canvasElement }) => {
 		const tile = canvasElement.querySelector<HTMLElement>('.mode-thumbnail');
-		await expect(tile).toHaveClass('prep');
+		await expect(tile).toHaveClass('practice');
+	}
+};
+/** The start menu card size. */
+export const PracticeWide: Story = {
+	args: { iconId: 'practice', size: 'wide' },
+	play: async ({ canvasElement }) => {
+		const tile = canvasElement.querySelector<HTMLElement>('.mode-thumbnail');
+		await expect(tile).toHaveClass('wide');
+		await expect(tile?.querySelector('svg')).not.toBeNull();
+	}
+};
+/** The Player bar's 32 x 32 tile. */
+export const TrackifySquare: Story = {
+	args: { iconId: 'trackify', size: 'square' },
+	play: async ({ canvasElement }) => {
+		const tile = canvasElement.querySelector<HTMLElement>('.mode-thumbnail');
+		await expect(tile).toHaveClass('square');
 	}
 };
 export const Gig: Story = {

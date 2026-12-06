@@ -12,6 +12,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - A lock held past `LOCK_TIMEOUT_S`, or a non-contention `flock`/`msvcrt.locking` error, refuses the warm-up rather than compiling unlocked. POSIX non-contention flock errors previously waited out the timeout as if they were contention (PR #6800 / issue #7227).
 - `apps.analysis.run` and the analysis queue runner stop when the warm-up is refused, so workers cannot lazy-compile a cold cache.
 
+## [app-v1.0.0-alpha.3] - 2026-12-06
+
+The third public alpha of the Open DJ desktop app, tagged `app-v1.0.0-alpha.3`. Download it from
+the [release page](https://github.com/alex-foster-personal/opendj/releases/tag/app-v1.0.0-alpha.3).
+
+### Added
+
+- A start menu with four modes, in this order: Practice, Gig, Library and Player, each with a
+  picture and one line of description, over a short video of the app. Keys 1 to 4 pick a mode.
+- Practice loads a track's stems the first time a stem control on that deck is touched, not at
+  load. Stems are made by pressing SEPARATE on a deck (or asking for them from the library); on a
+  track with no stems the stem buttons are greyed out and say "No stems yet: press SEPARATE".
+- The main waveform shows the playing section's name and a countdown to the next drop.
+- A finished set recording is added to a Recordings playlist.
+- Commands that need a value ask for it inside the command bar.
+
+### Changed
+
+- The Prep | Gig switch is gone; the mode menu lists the same four modes as the start menu.
+- Practice records nothing by itself; set recording and crash rescue stay in Gig.
+- Reopening is quiet: nothing loads or plays behind the start menu. Gig brings back the decks you
+  had loaded, paused; Practice opens with empty decks. Only after a crash or force quit during a
+  Gig, reopened within 10 minutes, does Gig carry on playing.
+- With no cloud sync set up, a track with no public lyrics reports no lyrics source instead of a
+  failed job.
+
+### Fixed
+
+- LESS view: long titles no longer run under the BPM, and the stem buttons no longer overlap.
+- The library's # column shows two-digit numbers; the sung word is readable on the Light skin.
+- The starter pack card is hidden while no pack is published.
+- A stem command sent from the `opendj` command line or by an agent to a deck with no stems says
+  why and what to run (`stem_separate`) instead of reporting success.
+- Quitting no longer waits on a stuck background job.
+
+### Known issues
+
+- Player plays one track after another with no transition between them.
+- Practice with plain tracks uses about the same memory as Gig.
+- The free starter pack cannot be downloaded yet; choose a folder of your own music.
+- Lyrics transcription is not available in this build.
+
 ## [app-v1.0.0-alpha.2] - 2026-11-29
 
 The second public alpha of the Open DJ desktop app, tagged `app-v1.0.0-alpha.2`. Download it from

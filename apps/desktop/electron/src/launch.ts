@@ -181,12 +181,23 @@ const FLOCK_PROBE = [
 	'print(json.dumps({"held": held, "contents": contents}))'
 ].join('\n');
 
+/**
+ * Interpreter arguments for the flock probe. `-I` ignores the
+ * PYTHONDONTWRITEBYTECODE the payload launchers set, so `-B` is needed too:
+ * without it the probe's imports (json, re, enum, ...) write `__pycache__`
+ * into the payload stdlib inside the signed .app on every launch that finds a
+ * lock file, and the bundle seal breaks (INSTALL-17253).
+ */
+export function flockProbeArgs(lock: string): string[] {
+	return ['-I', '-B', '-c', FLOCK_PROBE, lock];
+}
+
 /** Probe the flock with `python` (the payload interpreter). Null if it cannot run. */
 export function flockProbe(python: string, lock: string): { held: boolean; contents: string } | null {
 	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '' };
 	// Windows Python cannot initialize without SYSTEMROOT.
 	if (process.platform === 'win32') env.SYSTEMROOT = process.env.SYSTEMROOT ?? process.env.SystemRoot ?? '';
-	const result = spawnSync(python, ['-I', '-c', FLOCK_PROBE, lock], {
+	const result = spawnSync(python, flockProbeArgs(lock), {
 		encoding: 'utf8',
 		timeout: 5_000,
 		env,

@@ -28,7 +28,7 @@ from tests.scripts._hermetic_path import path_hiding
 # Whole module: on the CI runners /usr/local/bin/gh is not executable (PermissionError), and every test here shells out to it.
 pytestmark = pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 
 SOURCE = Path(__file__).resolve().parents[2] / "scripts" / "conflict_census.py"

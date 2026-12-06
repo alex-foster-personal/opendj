@@ -194,6 +194,22 @@
      }
     },
     {
+     "op": "bus",
+     "cmd": {
+      "type": "play",
+      "deck": 2,
+      "playing": false
+     }
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "play",
+      "deck": 4,
+      "playing": false
+     }
+    },
+    {
      "op": "park",
      "at": {
       "xy": [
@@ -238,7 +254,8 @@
      "what": "deck 1 playhead advanced"
     }
    ],
-   "forbid": []
+   "forbid": [],
+   "notes": "Decks 2 and 4 are stopped: a lyric deck can be far off the house tempo, and an audible off-tempo deck shows a red jog ring that reads as an error."
   },
   {
    "id": "scene-04-oj-instant",
@@ -737,7 +754,7 @@
     },
     {
      "op": "waitFor",
-     "sel": "[data-testid=\"track-row\"] >> nth=40",
+     "sel": "[data-testid=\"track-row\"] >> nth=20",
      "state": "attached",
      "timeout": 60000
     },
@@ -2701,6 +2718,13 @@
     },
     {
      "op": "end"
+    },
+    {
+     "op": "bus",
+     "cmd": {
+      "type": "show_stems",
+      "enabled": false
+     }
     }
    ],
    "crop": {
@@ -2727,7 +2751,7 @@
     }
    ],
    "forbid": [],
-   "notes": "No testid on the waveform lanes, so the stem buttons stand in. show_stems key shape not checked (may be enabled-only, no deck); drop the bus step if it throws. stem-quick ids are stem-quick-<mode>-<scope>-<deck>.",
+   "notes": "No testid on the waveform lanes, so the stem buttons stand in. show_stems key shape not checked (may be enabled-only, no deck); drop the bus step if it throws. stem-quick ids are stem-quick-<mode>-<scope>-<deck>. The stem lanes are a saved pref, so the scene turns them off again after the take (they squeezed the library out of every later take).",
    "confidence": "medium"
   },
   {

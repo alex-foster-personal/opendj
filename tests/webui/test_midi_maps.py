@@ -673,7 +673,7 @@ def test_catalog_search_that_matches_nothing_is_empty_not_an_error(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/44920109490",
+    reason="auto-quarantine: owner to fix forward, private CI run 44920109490",
 )
 def test_catalog_counts_are_reported_so_coverage_is_never_guessed(
     midi_client: TestClient,

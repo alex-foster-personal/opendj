@@ -28,7 +28,7 @@ from tests.stems import fifo_part
 @pytest.mark.skipif(not fifo_part.HAS_FIFO, reason=fifo_part.SKIP_REASON)
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17094",
+    reason="auto-quarantine: owner to fix forward, private issue 17094",
 )
 def test_a_reader_that_takes_the_lock_first_is_fed_and_the_missed_race_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -96,6 +96,16 @@ def _run_events(tracks: int = 6) -> list[dict]:
 # ----- stream contract --------------------------------------------------------
 
 
+def _skip_without_modal_in_public_clone() -> None:
+    """scripts.modal_vocal_farm imports modal; CI installs it, a public clone may not have it."""
+    import importlib.util
+
+    if importlib.util.find_spec("modal") is None:
+        from tests.support.public_clone import MODAL_REASON, skip_in_public_clone
+
+        skip_in_public_clone(MODAL_REASON)
+
+
 def test_unknown_event_is_rejected_on_emit(tmp_path: Path) -> None:
     log = ProgressLog(tmp_path / "run.jsonl", "run")
     with pytest.raises(ValueError, match="unknown farm event"):
@@ -232,6 +242,7 @@ def test_publish_queue_overlaps_transfer_with_the_result_loop(
     land near 0.6s, so the assertion has a wide margin and still only passes
     if the transfer genuinely overlapped.
     """
+    _skip_without_modal_in_public_clone()
     import scripts.modal_vocal_farm as farm
 
     tracks = 6
@@ -269,6 +280,7 @@ def test_publish_queue_overlaps_transfer_with_the_result_loop(
 def test_publish_queue_reports_failures_without_losing_the_track(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _skip_without_modal_in_public_clone()
     import scripts.modal_vocal_farm as farm
 
     def boom(stable_id, audio_path, result, preset, store):
@@ -291,6 +303,7 @@ def test_publish_queue_is_bounded_so_ram_cannot_run_away(
 ) -> None:
     """A full queue must BLOCK the submitter. Unbounded here would convert a
     slow uplink into unbounded memory and then an OOM that loses the run."""
+    _skip_without_modal_in_public_clone()
     import scripts.modal_vocal_farm as farm
 
     release = 0.15

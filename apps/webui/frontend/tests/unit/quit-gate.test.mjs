@@ -204,15 +204,30 @@ test('cancelQuit closes the dialog', () => {
 	assert.equal(isQuitConfirmOpen(), false);
 });
 
-test('confirmQuit flushes before exit', async () => {
+test('confirmQuit stamps a clean exit, then flushes, then exits (RESCUE-17257)', async () => {
 	const order = [];
 	await confirmQuit({
+		markCleanExit: () => {
+			order.push('mark');
+		},
 		flushSnapshot: () => {
 			order.push('flush');
 		},
 		exitShell: async () => {
 			order.push('exit');
 		}
+	});
+	assert.deepEqual(order, ['mark', 'flush', 'exit']);
+});
+
+test('if a refused clean-exit stamp holds the quit, then broken (RESCUE-17257)', async () => {
+	const order = [];
+	await confirmQuit({
+		markCleanExit: () => {
+			throw new Error('storage full');
+		},
+		flushSnapshot: () => order.push('flush'),
+		exitShell: async () => void order.push('exit')
 	});
 	assert.deepEqual(order, ['flush', 'exit']);
 });

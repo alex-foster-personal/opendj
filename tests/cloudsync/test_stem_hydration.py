@@ -252,13 +252,15 @@ def test_hydrate_one_rejects_disallowed_index_filename(
     # The filename check runs before any bundle write, so the whole stems_dir
     # tree (not just the bundle) must never have been created, and no file is
     # left anywhere. The one directory a hydrate makes first is its owner-marker
-    # directory under private-path-redacted (the marker itself is removed on return).
+    # directory under the data dir's state folder (the marker itself is removed on return).
+    # Built with "/".join so the public snapshot's path redaction leaves the expectation intact.
     assert not stems_dir.exists()
     assert [p for p in parent_dir.rglob("*") if not p.is_dir()] == []
+    state = "/".join(("data", "state"))
     assert sorted(p.relative_to(parent_dir).as_posix() for p in parent_dir.rglob("*")) == [
         "data",
-        "private-path-redacted",
-        "private-path-redacted",
+        state,
+        f"{state}/stem-hydrate-owners",
     ]
 
 

@@ -1,4 +1,5 @@
 // requirement: PERFMODE-16004
+// requirement: PERFMODE-17224
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -58,12 +59,14 @@ function fakeVideo({ playable = ['video/mp4', 'video/webm'] } = {}) {
 	};
 }
 
-function fakeEnv({ reducedMotion = false, video = fakeVideo() } = {}) {
+function fakeEnv({ reducedMotion = false, video = fakeVideo(), load = 'resolve' } = {}) {
 	const docListeners = {};
 	const env = {
 		video,
 		painted: [],
 		logs: [],
+		loads: [],
+		released: [],
 		created: 0,
 		document: {
 			hidden: false,
@@ -91,11 +94,25 @@ function fakeEnv({ reducedMotion = false, video = fakeVideo() } = {}) {
 			env.created += 1;
 			return video;
 		},
+		loadVideo(src, signal) {
+			const entry = { src, signal };
+			env.loads.push(entry);
+			if (load === 'reject') return Promise.reject(new Error('GET failed (500)'));
+			return new Promise((resolve) => {
+				entry.resolve = () => resolve(`blob:montage/${src}`);
+				if (load === 'resolve') entry.resolve();
+			});
+		},
+		releaseVideo(url) {
+			env.released.push(url);
+		},
 		log(message) {
 			env.logs.push(message);
 		}
 	};
 	env.paint = () => env.painted.splice(0).forEach((run) => run());
+	/** Let the loadVideo promise settle. */
+	env.flush = () => new Promise((resolve) => setImmediate(resolve));
 	return env;
 }
 
@@ -143,16 +160,54 @@ test('if the video shows before canplay or does not fade in on canplay, then bro
 	assert.equal(env.video.paused, false);
 });
 
-test('if H.264 is not picked first when both play, or WebM is not the fallback, then broken', () => {
+test('if H.264 is not picked first when both play, or WebM is not the fallback, then broken', async () => {
 	const both = fakeEnv();
 	montage.mountStartMenuMontage(fakeSlot(), both);
 	both.paint();
-	assert.equal(both.video.src, montage.MONTAGE_SOURCES[0].src);
-	assert.match(both.video.src, /\.mp4$/);
+	assert.equal(both.loads[0].src, montage.MONTAGE_SOURCES[0].src);
+	assert.match(both.loads[0].src, /\.mp4$/);
+	await both.flush();
+	assert.equal(both.video.src, `blob:montage/${montage.MONTAGE_SOURCES[0].src}`);
 	const webmOnly = fakeEnv({ video: fakeVideo({ playable: ['video/webm'] }) });
 	montage.mountStartMenuMontage(fakeSlot(), webmOnly);
 	webmOnly.paint();
-	assert.match(webmOnly.video.src, /\.webm$/);
+	assert.match(webmOnly.loads[0].src, /\.webm$/);
+});
+
+test('if the <video> fetches the file itself (lowest priority, starved by API polling), then broken', async () => {
+	const env = fakeEnv({ load: 'manual' });
+	montage.mountStartMenuMontage(fakeSlot(), env);
+	env.paint();
+	assert.equal(env.loads.length, 1, 'the file goes through loadVideo');
+	assert.equal(env.video.src, '', 'the video gets no network URL of its own');
+	env.loads[0].resolve();
+	await env.flush();
+	assert.match(env.video.src, /^blob:/);
+	assert.equal(env.video.paused, false);
+});
+
+test('if a failed fetch shows anything or logs more than one line, then broken', async () => {
+	const env = fakeEnv({ load: 'reject' });
+	montage.mountStartMenuMontage(fakeSlot(), env);
+	env.paint();
+	await env.flush();
+	assert.equal(env.video.removed, true);
+	assert.equal(env.video.style.opacity, '0');
+	assert.equal(env.logs.length, 1);
+	assert.match(env.logs[0], /\/start-menu-montage\/montage\.mp4/);
+});
+
+test('if the menu closes while the file is loading, then the fetch is aborted and its URL released', async () => {
+	const env = fakeEnv({ load: 'manual' });
+	const cleanup = montage.mountStartMenuMontage(fakeSlot(), env);
+	env.paint();
+	cleanup();
+	assert.equal(env.loads[0].signal.aborted, true);
+	env.loads[0].resolve();
+	await env.flush();
+	assert.equal(env.video.src, '');
+	assert.equal(env.released.length, 1);
+	assert.equal(env.logs.length, 0);
 });
 
 test('if a load error shows anything or logs more than one line, then broken', () => {
@@ -200,12 +255,14 @@ test('if a hidden window keeps the video playing, then broken', () => {
 	assert.equal(env.video.paused, false);
 });
 
-test('if closing the menu leaves the video, its decoder or a listener behind, then broken', () => {
+test('if closing the menu leaves the video, its decoder, its blob or a listener behind, then broken', async () => {
 	const env = fakeEnv();
 	const cleanup = montage.mountStartMenuMontage(fakeSlot(), env);
 	env.paint();
+	await env.flush();
 	env.video.fire('canplay');
 	cleanup();
+	assert.deepEqual(env.released, [`blob:montage/${montage.MONTAGE_SOURCES[0].src}`]);
 	assert.equal(env.video.removed, true);
 	assert.equal(env.video.paused, true);
 	assert.equal(env.video.src, '', 'src dropped so the decoder is released');
@@ -226,9 +283,12 @@ test('if the montage is imported into a JS chunk instead of served as a static f
 		assert.match(source.src, /^\/start-menu-montage\/montage\.(mp4|webm)$/);
 	}
 	const ignore = readFileSync('.gitignore', 'utf8');
-	assert.match(
+	assert.doesNotMatch(
 		ignore,
-		/^\/static\/start-menu-montage\/$/m,
-		'the file itself never enters the repo'
+		/start-menu-montage/,
+		'the CC montage is committed, so every build carries it'
 	);
+	const sums = readFileSync('static/start-menu-montage/SHA256SUMS', 'utf8');
+	for (const name of ['montage.mp4', 'montage.webm'])
+		assert.match(sums, new RegExp(`^[0-9a-f]{64}  ${name}$`, 'm'));
 });

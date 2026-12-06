@@ -131,7 +131,7 @@ def test_a_hydrated_bundle_is_never_read_before_its_verify_settles(
 @pytest.mark.parametrize("valid", [False, True], ids=["refused", "control-verified"])
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_a_roformer_bundle_is_never_read_before_its_read_back_settles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, valid: bool

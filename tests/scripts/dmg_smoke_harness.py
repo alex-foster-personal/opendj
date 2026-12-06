@@ -543,7 +543,7 @@ def success_env() -> dict[str, str]:
     """The extra_env baseline for a healthy attach: preflight passes,
     /health reports nonzero tracks/playlists, and a live engine/app pid.
     Shared by private-path-redacted and
-    tests/scripts/test_dmg_smoke_build_timing.py (split out at the 600-line
+    private-path-redacted (split out at the 600-line
     file-size ratchet, review round 4, P1)."""
     return {
         "DMG_SMOKE_PREFLIGHT_JSON": ok_preflight_json(),

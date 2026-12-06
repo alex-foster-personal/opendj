@@ -436,7 +436,7 @@ def test_a_missing_file_tombstones_an_adopted_isrc_row(state_conn, tmp_path: Pat
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/45171432872",
+    reason="auto-quarantine: owner to fix forward, private CI run 45171432872",
 )
 @pytest.mark.requirement("NATIVE-30")
 def test_a_returning_file_restores_its_tombstoned_isrc_row(state_conn, tmp_path: Path) -> None:

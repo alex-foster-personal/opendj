@@ -50,7 +50,7 @@ def _out(capsys: pytest.CaptureFixture[str]) -> dict:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/44343574035",
+    reason="auto-quarantine: owner to fix forward, private CI run 44343574035",
 )
 def test_b2b_usb_drives_lending_and_the_peer_stick(
     engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

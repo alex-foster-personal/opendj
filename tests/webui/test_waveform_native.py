@@ -221,7 +221,7 @@ def test_backend_boundary_is_inspectable_and_dispatches() -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_auto_uses_python_when_native_is_unavailable() -> None:
     completed = _backend_subprocess("auto", native_visible=False)

@@ -186,6 +186,8 @@ def test_canonical_fixture_host_missing_fails_closed(monkeypatch: pytest.MonkeyP
         "apps.sync.usb.pioneer.fixture_resolver.fixture_path",
         _unavailable,
     )
+    # Exercise the private-checkout path even in a public clone, which skips instead (#17198).
+    monkeypatch.setattr("tests.support.public_clone.is_public_clone", lambda *_a, **_k: False)
     monkeypatch.delenv("MDT_ALLOW_MISSING_FIXTURES", raising=False)
     with pytest.raises(BaseException) as raised:
         try:

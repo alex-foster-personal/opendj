@@ -42,10 +42,11 @@
 		getAnalysisQueue,
 		startAnalysisQueueDrain
 	} from '$lib/rb/api-ingest';
-	import { analysisFollowup } from '$lib/setup/analysis-followup';
+	import { analysisFollowup, analysisReadiness, type AnalysisReadiness } from '$lib/setup/analysis-followup';
+	import { invalidateLibraryIndex, loadLibraryIndex } from '$lib/rb/library-index';
+	import { subscribeLibraryAnalysisRefresh } from '$lib/rb/library-analysis-refresh';
 	import { stemsJobFeedback } from '$lib/setup/stems-feedback';
-	import { playFirstTrackAfterSetup } from '$lib/setup/start-playing';
-	import { previewLibraryRow } from '$lib/library/library-preview.svelte';
+	import { loadAndPlayDeckOne, playFirstTrackAfterSetup } from '$lib/setup/start-playing';
 	import { listTracksHydrated } from '$lib/rb/api-rb';
 	import { pushToast } from '$lib/stores.svelte';
 	// StemsPrompt paints from the --rb-* palette, which theme.css scopes under
@@ -77,7 +78,7 @@
 		shouldNavigateSetupDoor
 	} from '$lib/setup/run-setup';
 	import { dismissReloadResume } from '$lib/rb/reload-resume.svelte';
-	import { queryPerformanceState } from '$lib/rb/performance-ipc.svelte';
+	import { queryPerformanceState, runPerformanceCommandFromUi } from '$lib/rb/performance-ipc.svelte';
 	import { nativeShellKind } from '$lib/shell/native-shell';
 	import { pickFolderIntoRow } from '$lib/setup/folder-picker';
 	import { preserveUrlSearchOnRedirect } from '$lib/setup/wizard-rules';
@@ -335,7 +336,9 @@
 	let drainRequested = false;
 	const ANALYSIS_POLL_MS = 2000;
 
-	const analysis = $derived(analysisFollowup(analysisQueue));
+	/** BPM and key as the library rows show them; null until the first read. */
+	let analysisReady = $state<AnalysisReadiness | null>(null);
+	const analysis = $derived(analysisFollowup(analysisQueue, analysisReady));
 
 	/** True only where own analysis is the ONLY source: a folder import. A
 	 * rekordbox import has its own analyses line on this screen already. */
@@ -347,12 +350,22 @@
 		if (!showAnalysis) return;
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		// Re-read the rows only after analysis landed (or once at first), never every poll.
+		let rowsStale = true;
+		const unsubscribeLanding = subscribeLibraryAnalysisRefresh(() => (rowsStale = true));
 		async function tick(): Promise<void> {
 			try {
 				const next = await getAnalysisQueue(1);
 				if (stopped) return;
 				analysisQueue = next;
 				analysisReadError = null;
+				if (rowsStale) {
+					rowsStale = false;
+					invalidateLibraryIndex();
+					const index = await loadLibraryIndex();
+					if (stopped) return;
+					analysisReady = analysisReadiness(index.items);
+				}
 				// One request, once. A drain that fails must not be relaunched
 				// every two seconds by a screen nobody is watching.
 				if (!drainRequested && analysisFollowup(next).shouldStartDrain) {
@@ -369,6 +382,7 @@
 		void tick();
 		return () => {
 			stopped = true;
+			unsubscribeLanding();
 			if (timer !== undefined) clearTimeout(timer);
 		};
 	});
@@ -445,12 +459,14 @@
 		closeSetupWithoutHostNavigation();
 		navigateToSetupHostAfterClose(goto, $page.url.pathname, anyDeckPlaying());
 		// The button promises a sound, not just a closed dialog (#16210): the
-		// first track plays in the library preview, never over a live deck.
+		// first track loads into deck 1 and plays, never over a live deck.
 		playFirstTrackAfterSetup({
 			anyDeckPlaying,
 			firstTrack: async () =>
 				(await listTracksHydrated({ limit: 1, available: 'true' })).items[0] ?? null,
-			preview: (row) => previewLibraryRow(row, 0)
+			start: async (row) => {
+				await loadAndPlayDeckOne(runPerformanceCommandFromUi, row.stable_id);
+			}
 		}).catch((exc: unknown) => {
 			const reason = exc instanceof Error ? exc.message : String(exc);
 			pushToast(`Start playing could not read the library: ${reason}`, 'error');

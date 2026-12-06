@@ -76,7 +76,7 @@ async function expectSeparate({ canvasElement, args }: Ctx, deckId: number, enab
 	await expect(button).toHaveClass('status', 'action', 'separate');
 	await expect(button).toHaveTextContent(view.label);
 	await expect(button).toHaveAttribute('title', view.tip);
-	await expect(button).toHaveAttribute('aria-label', `${view.tip} Deck ${deckId}.`);
+	await expect(button).toHaveAttribute('aria-label', `${view.label} deck ${deckId}`);
 	await expect(button).toHaveAttribute('data-performance-control', 'stem-separate');
 	if (enabled) {
 		await expect(button).toBeEnabled();
@@ -170,7 +170,7 @@ export const contracts = {
 			const drums = canvas.getByTestId('stem-drums-deck-2');
 			await expect(drums).toHaveClass('solo');
 			await expect(drums).toHaveAttribute('title', `DRUMS stem is solo selected, level 0.0 dB. Click to mute, Shift+click to solo, scroll for level, double-click for unity. ${READY_TIP}`);
-			const inst = canvas.getByRole('button', { name: 'INST stem mute deck 2; Shift+click solo' });
+			const inst = canvas.getByRole('button', { name: 'INST stem mute deck 2' });
 			await expect(inst).toHaveAttribute(
 				'title',
 				`INST stem is unmuted (other solo/group controls still apply), level 0.0 dB. Click to mute, Shift+click to solo, scroll for level, double-click for unity. ${READY_TIP}`
@@ -459,7 +459,7 @@ export const contracts = {
 			await expect(group).toHaveAttribute('data-stems-status', 'loading');
 			await expect(group).toHaveAttribute('data-stems-state', 'waiting');
 			await expect(group).toHaveAttribute('title', tip);
-			const loadNow = canvas.getByRole('button', { name: `${tip} Deck 4.` });
+			const loadNow = canvas.getByRole('button', { name: 'STEMS WAITING - LOAD NOW deck 4' });
 			await expect(loadNow).toHaveClass('status', 'action');
 			await expect(loadNow).not.toHaveClass('busy', 'failed');
 			await expect(loadNow).toHaveTextContent('STEMS WAITING - LOAD NOW');
@@ -468,7 +468,7 @@ export const contracts = {
 			await expect(loadNow).toHaveAttribute('data-performance-control', 'stem-load');
 			await expect(loadNow).toHaveAttribute('data-testid', 'stem-status-deck-4');
 			await expect(loadNow).toHaveAttribute('title', tip);
-			await expect(loadNow).toHaveAttribute('aria-label', `${tip} Deck 4.`);
+			await expect(loadNow).toHaveAttribute('aria-label', 'STEMS WAITING - LOAD NOW deck 4');
 			await expect(loadNow).toBeEnabled();
 			await userEvent.click(loadNow);
 			await expect(args.onLoad).toHaveBeenCalledTimes(1);

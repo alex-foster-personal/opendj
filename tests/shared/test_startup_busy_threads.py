@@ -23,7 +23,7 @@ def _spin(stop: threading.Event) -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_a_thread_spinning_beside_the_block_is_named_and_a_waiting_one_is_not() -> None:
     """[if] one named thread spins and one waits during the block [then] only the spinner is busy, [else stop]."""
@@ -51,7 +51,7 @@ def test_a_thread_spinning_beside_the_block_is_named_and_a_waiting_one_is_not() 
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/45171432872",
+    reason="auto-quarantine: owner to fix forward, private CI run 45171432872",
 )
 def test_the_summary_is_one_log_field_and_the_sampler_stops() -> None:
     """[if] the block ends [then] the sampler thread is gone and the summary has no spaces, [else stop]."""

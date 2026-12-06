@@ -9,7 +9,12 @@
 		startMenuKeydown
 	} from './start-menu-state.svelte';
 	import { startMenuGroups } from './start-menu';
-	import { mountStartMenuMontage, type MontageEnv } from './start-menu-montage';
+	import {
+		fetchMontageVideo,
+		mountStartMenuMontage,
+		releaseMontageVideo,
+		type MontageEnv
+	} from './start-menu-montage';
 	import { prefersReducedMotion } from '$lib/motion/reduced-motion';
 
 	/**
@@ -35,6 +40,8 @@
 				};
 			},
 			createVideo: () => document.createElement('video'),
+			loadVideo: fetchMontageVideo,
+			releaseVideo: releaseMontageVideo,
 			document,
 			log: (message) => console.warn(`[start-menu] ${message}`)
 		};
@@ -94,7 +101,7 @@
 		</div>
 		<div class="start-menu-content">
 			<p class="start-menu-title">Where to?</p>
-			<div class="start-menu-choices" role="listbox" aria-label="App modes">
+			<div class="start-menu-choices" role="group" aria-label="App modes">
 				{#each groups as group (group.group)}
 					<div
 						class="start-menu-group"
@@ -111,8 +118,9 @@
 									id={`start-menu-${mode.id}`}
 									class="start-menu-choice"
 									class:start-menu-choice--on={startMenu.highlighted === mode.id}
-									role="option"
-									aria-selected={startMenu.highlighted === mode.id}
+									aria-label={mode.label}
+									aria-describedby={`start-menu-${mode.id}-gain`}
+									aria-current={startMenu.highlighted === mode.id ? 'true' : undefined}
 									data-testid="start-menu-choice"
 									data-mode={mode.id}
 									onpointerenter={() => highlightStartMenuMode(mode.id)}
@@ -120,10 +128,9 @@
 										void chooseStartMenuMode(mode.id, $page.url.pathname + $page.url.search)}
 								>
 									<span class="start-menu-key" aria-hidden="true">{key}</span>
-									<ModeThumbnail iconId={mode.iconId} />
+									<ModeThumbnail iconId={mode.iconId} size="wide" />
 									<strong class="start-menu-name">{mode.label}</strong>
-									<span class="start-menu-gain">{mode.gain}</span>
-									<span class="start-menu-lose">{mode.lose}</span>
+									<span class="start-menu-gain" id={`start-menu-${mode.id}-gain`}>{mode.gain}</span>
 								</button>
 							{/each}
 						</div>
@@ -145,6 +152,12 @@
 		background: #050505;
 		color: #f4efe9;
 		outline: none;
+		/* The menu is dark in every skin, so its mode pictures are too. */
+		--mt-skin-gnd: #141920;
+		--mt-skin-line: #2b313a;
+		--mt-skin-ink: #e9edf1;
+		--mt-skin-soft: #7d8590;
+		--mt-skin-brand: #d97757;
 	}
 	.start-menu-backdrop {
 		position: absolute;
@@ -234,16 +247,10 @@
 	.start-menu-name {
 		font-size: 1.05rem;
 	}
-	.start-menu-gain,
-	.start-menu-lose {
+	.start-menu-gain {
 		font-size: 0.78rem;
 		line-height: 1.3;
-	}
-	.start-menu-gain {
 		color: #e8ded6;
-	}
-	.start-menu-lose {
-		color: #a89f97;
 	}
 	.start-menu-hint {
 		margin: 0;

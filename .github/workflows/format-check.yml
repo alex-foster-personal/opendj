@@ -9,7 +9,7 @@ name: Format check
 # ~/.local/bin by scripts/format_proof_shell.py when a runner lacks it). A file
 # that was already unformatted on main is SKIPPED with a notice: that is the
 # part 6 backlog, and pre-existing debt never fails a PR. The logic lives in
-# scripts/format_check_changed.py (private-path-redacted);
+# scripts/format_check_changed.py (tests/scripts/test_format_check_changed.py);
 # `just fmt-changed` runs the same check locally and `just fmt-changed --write`
 # is the fix.
 #

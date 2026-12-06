@@ -86,5 +86,5 @@
   },
   "known_red_shas": [],
   "vendor_skips_external_fixtures": true,
-  "vendor_skips_external_fixtures_note": "True while .github/workflows/runner-canary.yml sets MDT_ALLOW_MISSING_FIXTURES=1 on the vendor shards (round 1, Thu 1 Oct 2026): a vendor VM never receives the external fixture host, so it skips tests the self-hosted pair runs. scripts/runner_canary_report.py then caps every vendor at UNKNOWN, never PASS, until executed and skipped counts are compared (Sol P1 on 0e7388c6f). tests/scripts/test_runner_canary_workflow.py pins this flag to the workflow env."
+  "vendor_skips_external_fixtures_note": "True while .github/workflows/runner-canary.yml sets MDT_ALLOW_MISSING_FIXTURES=1 on the vendor shards (round 1, Thu 1 Oct 2026): a vendor VM never receives the external fixture host, so it skips tests the self-hosted pair runs. scripts/runner_canary_report.py then caps every vendor at UNKNOWN, never PASS, until executed and skipped counts are compared (Sol P1 on 0e7388c6f). private-path-redacted pins this flag to the workflow env."
 }

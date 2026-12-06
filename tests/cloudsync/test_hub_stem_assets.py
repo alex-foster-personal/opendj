@@ -218,7 +218,7 @@ def test_hub_presign_response_has_no_r2_credentials(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_installed_style_hydration_via_hub_presign(
     tmp_path: Path,
@@ -437,7 +437,7 @@ def test_hub_rejects_invalid_stable_id(tmp_path: Path, monkeypatch: pytest.Monke
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_r2_first_worker_subprocess_hydrates_indexed_track(
     tmp_path: Path,
@@ -553,7 +553,7 @@ def test_manifest_route_502_when_indexed_bundle_missing_from_hub_index(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_route_level_hub_hydration_manifest_part_and_track_list(
     tmp_path: Path,

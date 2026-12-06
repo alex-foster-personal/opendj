@@ -19,7 +19,10 @@ from typing import Any, Literal
 
 import numpy as np
 
-from pyrekordbox.anlz.file import XOR_MASK
+# The PSSI phrase-tag XOR mask (pyrekordbox anlz/file.py, Deep Symmetry docs). Kept here so the
+# writer never imports the pyrekordbox ANLZ parser module (USBEXP-10745).
+XOR_MASK = bytearray.fromhex("CB E1 EE FA E5 EE AD EE E9 D2 E9 EB E1 E9 F3 E8 E9 F4 E1")
+
 
 PWAV_POINTS = 400
 PVBR_ENTRIES = 400

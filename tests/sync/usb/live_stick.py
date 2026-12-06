@@ -1,7 +1,7 @@
 """The real rekordbox stick the live USB acceptance tests read, fail closed.
 
 A real stick cannot be committed: it is a private library plus third-party
-artwork (see ``tests/fixtures/rb-usb-export.extern``). So its absence must be
+artwork (see ``private-path-redacted``). So its absence must be
 loud. With ``MDT_USB_STICK_ROOT`` unset the live tests FAIL, the same contract
 ``tests/fixtures/conftest.py`` holds for every required external fixture. An
 explicit opt-out reports the capability UNAVAILABLE as a skip instead, with
@@ -47,6 +47,9 @@ def live_stick_root(environ: Mapping[str, str]) -> Path:
             reason = f"UNAVAILABLE: {detail} ({opt_out}=1 set)"
             print(f"[SKIP] {reason}")
             pytest.skip(reason)
+    from tests.support.public_clone import skip_in_public_clone
+
+    skip_in_public_clone(f"PUBLIC CLONE: {detail} This acceptance test reads a real rekordbox USB stick.")
     pytest.fail(
         f"{detail} Set {ALLOW_MISSING_STICK_ENV}=1 to explicitly skip on a machine that "
         "knowingly has no stick; unset, this fails closed rather than silently dropping the "

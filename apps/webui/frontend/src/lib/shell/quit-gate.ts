@@ -14,6 +14,7 @@ import { closeQuitConfirm, isQuitConfirmOpen, openQuitConfirm, quitVetoed } from
 import { exitApp } from './native-shell';
 import { needsQuitConfirmation } from './needs-quit-confirmation';
 import { planQuitRequest } from './quit-gate-logic';
+import { stampCleanExit } from '$lib/rb/launch-restore-policy';
 
 export interface QuitRequestOptions {
 	force?: boolean;
@@ -30,6 +31,8 @@ type QuitGateDeps = {
 	subscribeShellQuit: (listener: () => void) => Unsubscribe;
 	document: Document;
 	window: Window & ShellScope;
+	/** RESCUE-17257: stamp this quit as clean, so the next open restores paused. */
+	markCleanExit?: () => void;
 };
 
 let confirming = false;
@@ -106,6 +109,10 @@ async function exitShellDefault(): Promise<void> {
 	await exitApp(0);
 }
 
+function markCleanExitDefault(): void {
+	stampCleanExit(window.localStorage, Date.now());
+}
+
 function isConfirmChord(event: KeyboardEvent): boolean {
 	const key = event.key.toLowerCase();
 	if (event.key === 'Enter') return true;
@@ -133,7 +140,7 @@ function onDialogKeydown(event: KeyboardEvent): void {
 }
 
 export async function confirmQuit(
-	deps?: Partial<Pick<QuitGateDeps, 'flushSnapshot' | 'flushNote' | 'exitShell'>>
+	deps?: Partial<Pick<QuitGateDeps, 'flushSnapshot' | 'flushNote' | 'exitShell' | 'markCleanExit'>>
 ): Promise<void> {
 	if (confirming) return;
 	confirming = true;
@@ -141,7 +148,16 @@ export async function confirmQuit(
 	const flush = deps?.flushSnapshot ?? flushPerformanceSessionSnapshot;
 	const flushNote = deps?.flushNote ?? flushPendingNote;
 	const exit = deps?.exitShell ?? exitShellDefault;
+	const markCleanExit = deps?.markCleanExit ?? markCleanExitDefault;
 	try {
+		// RESCUE-17257: a confirmed quit is a clean exit; a deck playing now reopens paused.
+		// The stamp never holds the quit: a refused write is reported and the app still exits
+		// (the next open then reads a crash and may play the decks on).
+		try {
+			markCleanExit();
+		} catch (error) {
+			console.error('[quit-gate] could not stamp a clean exit; the next open will read this quit as a crash', error);
+		}
 		flush();
 		// A note save that fails throws here, so the report below runs and the app stays open.
 		await flushNote();

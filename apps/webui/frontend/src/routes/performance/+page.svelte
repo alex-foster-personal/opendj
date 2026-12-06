@@ -4,7 +4,7 @@
 	// (SCREENSHOT-SPEC sections 1-5). The root layout renders this route
 	// WITHOUT the app shell (sidebar/topbar/padding) - see +layout.svelte.
 	// Palette is scoped under .perf-root (theme.css); never touch :root.
-	import { bootSurfacesClear, noteLaunchMilestone } from '$lib/launch/launch-state.svelte';
+	import { bootSurfacesClear, noteLaunchMilestone, whenLaunchModeChosen } from '$lib/launch/launch-state.svelte';
 	import { closeRouteOwnedLinks } from '$lib/player/route-owned-links';
 	import { beforeNavigate, goto, replaceState } from '$app/navigation';
 	import {
@@ -380,9 +380,13 @@
 			leadership: leaderGate,
 			silence: _silenceDemotedTab
 		});
-		void hydratePerformanceFeedback().finally(() => {
+		void hydratePerformanceFeedback().finally(async () => {
 			if (unmounted) return;
 			uninstallIpc = installPerformanceBrowserIpc();
+			// RESCUE-17257: nothing loads or plays behind the start menu. The IPC is up (an agent
+			// chooses the mode through it), but deck restore and the rescue ring wait for the choice.
+			await whenLaunchModeChosen();
+			if (unmounted) return;
 			uninstallLeaderRestore = installLeaderOnlyRestore({
 				leadership: leaderGate,
 				preserveLiveEngineOnArrival: reclaim.kind === 'live',

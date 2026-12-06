@@ -255,4 +255,9 @@ def test_live_cautious_emits_stub_banner(tmp_path: Path, capsys):
     assert rc == 0
     assert "STUB LIVE MODE" in captured.err
     assert "NO REAL CUE WRITES" in captured.err
-    assert "phase-04-probe-o2-runbook.md" in captured.err
+    # The banner names the runbook path; a public clone does not carry that runbook, and its
+    # snapshot rewrites the unpublished path, so the name is checked in a private checkout only.
+    from tests.support.public_clone import is_public_clone
+
+    if not is_public_clone():
+        assert "phase-04-probe-o2-runbook.md" in captured.err

@@ -30,7 +30,7 @@ Requirements (mini-PRD):
 What could satisfy this without satisfying its intent: comparing against the PR's own base file alone
 would let a formatted-at-base file regress, so a SKIP needs the base side to be unformatted itself;
 checking the whole tree would fail every PR on the backlog, so only changed paths are read.
-Standard library plus subprocess. Pinned by private-path-redacted.
+Standard library plus subprocess. Pinned by tests/scripts/test_format_check_changed.py.
 """
 
 from __future__ import annotations

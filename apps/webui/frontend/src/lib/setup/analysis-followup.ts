@@ -47,12 +47,68 @@ const NOTHING: AnalysisFollowup = {
 	shouldStartDrain: false
 };
 
+/**
+ * BPM and key as the library rows show them, over the tracks own analysis
+ * serves (no rekordbox mapping). The queue's `analyzed` counts the fast
+ * analysis pass; the own BPM and key lanes land minutes later on a slow Mac,
+ * so the done screen reads these instead (alpha.3 acceptance, Sat 5 Dec 2026).
+ */
+export type AnalysisReadiness = {
+	total: number;
+	bpm: number;
+	key: number;
+	/** Key lane ran and found no clear key: settled, never coming. */
+	keyGivenUp: number;
+};
+
+export type ReadinessRow = {
+	has_rb_mapping: boolean;
+	bpm?: number | null;
+	key?: string | null;
+	key_status?: string;
+};
+
+export function analysisReadiness(rows: readonly ReadinessRow[]): AnalysisReadiness {
+	const own = rows.filter((r) => !r.has_rb_mapping);
+	return {
+		total: own.length,
+		bpm: own.filter((r) => typeof r.bpm === 'number' && Number.isFinite(r.bpm)).length,
+		key: own.filter((r) => typeof r.key === 'string' && r.key !== '').length,
+		keyGivenUp: own.filter(
+			(r) => !(typeof r.key === 'string' && r.key !== '') && r.key_status === 'failed'
+		).length
+	};
+}
+
+function doneMessage(readiness: AnalysisReadiness | null, unreachable: number): string {
+	const tail = unreachableClause(unreachable);
+	if (readiness === null) {
+		return (
+			'Open DJ has read every track. BPM and key are worked out in the background, ' +
+			`and the library fills them in as they land.${tail}`
+		);
+	}
+	const { total, bpm, key, keyGivenUp } = readiness;
+	if (bpm < total || key + keyGivenUp < total) {
+		return (
+			`BPM is ready for ${bpm} of ${total} tracks and key for ${key} of ${total}. ` +
+			'Open DJ keeps working out the rest in the background, and the library fills ' +
+			`them in as they land.${tail}`
+		);
+	}
+	const noKey = keyGivenUp > 0 ? `; ${keyGivenUp} had no clear key` : '';
+	return `Open DJ worked out the BPM for all ${total} tracks and the key for ${key}${noKey}.${tail}`;
+}
+
 function unreachableClause(unreachable: number): string {
 	if (unreachable === 0) return '';
 	return ` ${unreachable} could not be analyzed because their audio is not on this Mac.`;
 }
 
-export function analysisFollowup(queue: AnalysisQueue | null): AnalysisFollowup {
+export function analysisFollowup(
+	queue: AnalysisQueue | null,
+	readiness: AnalysisReadiness | null = null
+): AnalysisFollowup {
 	if (queue === null) return NOTHING;
 
 	const base = {
@@ -97,9 +153,7 @@ export function analysisFollowup(queue: AnalysisQueue | null): AnalysisFollowup 
 	return {
 		...base,
 		state: 'done',
-		message:
-			`Open DJ worked out the BPM, key and beatgrid for ${queue.analyzed} of ` +
-			`these tracks itself.${unreachableClause(queue.unreachable)}`,
+		message: doneMessage(readiness, queue.unreachable),
 		shouldStartDrain: false
 	};
 }

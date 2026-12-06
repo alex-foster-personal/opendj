@@ -497,7 +497,13 @@ def log_home(*, hostname: str | None = None) -> Path:
 
     Repo ``.tmp/`` is gitignored scratch and survives reboot. It is only a
     Cursor symlink, not the cleanup boundary.
+
+    A machine with no hub configured (MDT_AGENTBOX_HOST unset, as on any fresh
+    clone) is not the hub, so its logs are ephemeral; `just webui-backend` must
+    start there without hub settings. A set but malformed value still raises.
     """
+    if not (os.environ.get(AGENTBOX_HOST_ENV) or "").strip():
+        return EPHEMERAL_LOG_DIR
     host = socket.gethostname() if hostname is None else hostname
     if host == agentbox_host():
         return LOG_DIR

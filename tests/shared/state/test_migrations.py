@@ -156,7 +156,7 @@ def test_v15_backfill_leaves_existing_updated_at(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_v15_backfill_does_not_fabricate_when_both_stamps_null(
     tmp_path: Path,

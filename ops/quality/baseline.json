@@ -768,10 +768,10 @@
       }
     },
     "ISSUE_10947_CI_PLAN_HELPERS_SPLIT": {
-      "what": "Issue #10947 (parent #1390): split tests/scripts/test_ci_plan_helpers.py (1651 lines) into sibling test modules under 600 lines. Shared helpers live in ci_plan_helpers_fixtures.py. The original file keeps the anti-rot guard and re-exports _config/_changed.",
+      "what": "Issue #10947 (parent #1390): split private-path-redacted (1651 lines) into sibling test modules under 600 lines. Shared helpers live in ci_plan_helpers_fixtures.py. The original file keeps the anti-rot guard and re-exports _config/_changed.",
       "plan": "Other oversized files are their own #1390 children. Do not raise file_size.over_limit_python without a new burn_down row.",
       "paid": {
-        "file_size.over_limit_python": "10 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (tests/scripts/test_ci_plan_helpers.py 1651 -> 46 lines; new siblings test_ci_plan_helpers_support.py 178, test_ci_plan_helpers_mentions.py 117, test_ci_plan_helpers_consumers_{a,b,c,d}.py 132/583/262/469, ci_plan_helpers_fixtures.py 63, all at most 600)"
+        "file_size.over_limit_python": "10 -> 9 measured with uv run --no-project --quiet python -m scripts.quality_gate --only size (private-path-redacted 1651 -> 46 lines; new siblings test_ci_plan_helpers_support.py 178, test_ci_plan_helpers_mentions.py 117, test_ci_plan_helpers_consumers_{a,b,c,d}.py 132/583/262/469, ci_plan_helpers_fixtures.py 63, all at most 600)"
       }
     },
     "ISSUE_11019_REKORDBOX_XML_TEST_READER_SPLIT": {

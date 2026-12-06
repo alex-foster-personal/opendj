@@ -261,6 +261,45 @@ export function resetMasterSilenceWatch(): void {
 }
 
 /**
+ * Read the master analyser while nothing transports, so the agent mirror's
+ * meter stays a FRESH measurement instead of a stale copy of the last playing
+ * frame (alpha.3 acceptance, Sat 5 Dec 2026: `audio_plays` could not judge
+ * its pause control because the meter went stale the moment the frame loop
+ * stopped, and a stale reading is never silence). A reading only: the silence
+ * fold is a playing-time watchdog and is not run. No analyser is no reading.
+ */
+export function noteIdleMasterRms(analyser: AnalyserNode | null, atMs: number): void {
+	if (analyser === null) {
+		_lastMasterRms = null;
+		_lastMasterRmsAtMs = null;
+		return;
+	}
+	_lastMasterRms = _masterRms(analyser);
+	_lastMasterRmsAtMs = atMs;
+}
+
+/** How often the idle meter reads the master analyser while nothing transports. */
+export const IDLE_METER_MS = 1_000;
+let _idleMeterTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Keep reading the master while the frame loop is stopped. `idleAnalyser`
+ * answers at each tick: the analyser while the page is idle with a live
+ * context, `undefined` once the context is gone or the frame loop measures
+ * again, which ends the timer. One timer at most; arming again is a no-op.
+ */
+export function armIdleMasterMeter(idleAnalyser: () => AnalyserNode | null | undefined): void {
+	if (_idleMeterTimer !== null) return;
+	_idleMeterTimer = setTimeout(() => {
+		_idleMeterTimer = null;
+		const analyser = idleAnalyser();
+		if (analyser === undefined) return;
+		noteIdleMasterRms(analyser, Date.now());
+		armIdleMasterMeter(idleAnalyser);
+	}, IDLE_METER_MS);
+}
+
+/**
  * Record a master-bus level measured outside the page's Web Audio graph: the
  * Rust engine's own meter (`EngineState.master.rms`), on every state frame.
  *

@@ -31,7 +31,7 @@ if extracted not in graph.find_modules_directly_imported_by(module):
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_app_fan_out_stays_below_coupling_threshold() -> None:
     """[if] webui app coupling refactor [then] fan-out under scout threshold, [else stop]."""

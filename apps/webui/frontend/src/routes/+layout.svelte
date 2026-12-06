@@ -95,7 +95,7 @@
 	import BuildIdentity from '$lib/components/rb/BuildIdentity.svelte';
 	import BrandLaunch from '$lib/components/BrandLaunch.svelte';
 	import BootGlass from '$lib/launch/BootGlass.svelte';
-	import { noteLaunchMilestone, startLaunch } from '$lib/launch/launch-state.svelte';
+	import { noteLaunchMilestone, openLaunchModeGate, startLaunch } from '$lib/launch/launch-state.svelte';
 	import { resolveLaunchEnable } from '$lib/launch/launch-enable';
 	import { nativeShellKind } from '$lib/shell/native-shell';
 	import { prefersReducedMotion } from '$lib/motion/reduced-motion';
@@ -452,6 +452,10 @@
 					() => $page.url.pathname + $page.url.search,
 					(href) => goto(href)
 				);
+			}).catch((error: unknown) => {
+				// RESCUE-17257: no menu can be shown, so the route already open is the mode; restore may run.
+				console.error('[start-menu] the start menu chunk failed to load; opening the restore gate on the current route', error);
+				openLaunchModeGate();
 			});
 		}
 		startLaunch({ ...launchSetup, reducedMotion: prefersReducedMotion() });

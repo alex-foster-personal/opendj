@@ -20,7 +20,7 @@ Requirements (mini-PRD):
       [if] the path is outside this checkout, missing, or of another type [then ⛔️] no-op, exit 0
       [if] the formatter fails (parse error, tool missing, wrong version) [then ⛔️] the error on stderr, exit 1
       [if] stdin is not a PostToolUse payload with tool_input.file_path [then ⛔️] the error on stderr, exit 1
-Pinned by private-path-redacted.
+Pinned by tests/scripts/test_format_on_edit.py.
 """
 
 from __future__ import annotations

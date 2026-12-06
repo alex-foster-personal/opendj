@@ -80,7 +80,7 @@ DEPENDENTS = DerivedGuard(
     "uv run --no-sync python -m scripts.pre_push_guards write-dependents && git add ci/test-scopes.yml",
 )
 CARRY_PATHS = DerivedGuard(
-    "tests/scripts/test_ci_plan_carry_paths.py",
+    "private-path-redacted",
     "helper_carried_paths in ci/test-scopes.yml",
     "uv run --no-sync python -m scripts.pre_push_guards write-carry-paths && git add ci/test-scopes.yml",
 )

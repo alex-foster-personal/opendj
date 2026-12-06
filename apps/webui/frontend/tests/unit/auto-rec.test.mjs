@@ -87,6 +87,26 @@ test('first play starts REC when auto-REC is on', async () => {
 	assert.equal(startPosts, 1, 'if first play does not start REC then auto-REC is broken');
 });
 
+// PERFMODE-17227, Practice memory profile (the maintainer, Sat 5 Dec 2026): Gig "records your set by default"; Practice does not.
+test('if a first play in Practice starts REC, or one in Gig does not, then broken', async () => {
+	autoRec.resetSetAutoRecSession();
+	autoRec.setSetAutoRecEnabledForTest(true);
+	installFetch({ active: false });
+	autoRec.maybeStartAutoRecOnFirstPlay('?context=practice&muted=1');
+	await tick();
+	await tick();
+	assert.equal(startPosts, 0, 'if Practice starts REC then a rehearsal records like a gig');
+	assert.equal(
+		autoRec.autoRecSessionConsumed(),
+		false,
+		'if Practice consumes the first play then a later switch to Gig never records'
+	);
+	autoRec.maybeStartAutoRecOnFirstPlay('?muted=1');
+	await tick();
+	await tick();
+	assert.equal(startPosts, 1, 'if Gig does not start REC then the Gig default is lost');
+});
+
 test('a second play in the same session does not start a second recording', async () => {
 	autoRec.resetSetAutoRecSession();
 	autoRec.setSetAutoRecEnabledForTest(true);

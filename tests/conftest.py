@@ -338,6 +338,23 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             and os.environ.get("MDT_REQUIRE_AUDIO_ENGINE_BUILD") != "1"
         ):
             item.add_marker(skip_canonical_decode)
+    _skip_ci_quarantine_in_a_public_clone(items)
+
+
+def _skip_ci_quarantine_in_a_public_clone(items: list[pytest.Item]) -> None:
+    """A test the private CI quarantined (skipif CI, reason ``auto-quarantine: ...``) is a known
+    failure with an owner. CI skips it by ``CI=true``; a public clone has no CI variable, so it
+    would run there and fail. Skip it in a public clone too, saying why."""
+    from tests.support.public_clone import is_public_clone
+
+    if not is_public_clone():
+        return
+    for item in items:
+        for mark in item.iter_markers("skipif"):
+            reason = str(mark.kwargs.get("reason", ""))
+            if reason.startswith("auto-quarantine:"):
+                item.add_marker(pytest.mark.skip(reason=f"PUBLIC CLONE: quarantined in the private CI ({reason})"))
+                break
 
 
 @pytest.fixture(autouse=True)

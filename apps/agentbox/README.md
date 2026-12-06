@@ -16,7 +16,7 @@ Current ownership:
   the same stable-ID ledger and require a destination-side audit. This is still
   in the web UI package and should move here once its CLI imports are split.
 - `apps/shared/crate_state.py` (moved from here for issue #5639, so `crate_sync`
-  imports it wherever `apps/agentbox/` is absent): the structured state boundary. The owner's Mac exports
+  imports it in checkouts without this directory): the structured state boundary. The owner's Mac exports
   canonical track and playlist records into the crate manifest; remote mode
   applies them through `StateWriter`, backs up changed replica state, and
   verifies an independent digest. SQLite files never cross the network and
@@ -54,7 +54,7 @@ After pulling this code on the owner's Mac, render the forced-command entry on
 the hub host and add that one line to the Mac's `~/.ssh/authorized_keys`:
 
 ```bash
-ssh hub 'cd /root/music-dj-tools && just crate-owner-key'
+ssh hub 'cd <checkout on the hub> && just crate-owner-key'
 ```
 
 The printed entry disables PTY, forwarding, agent forwarding, and user rc. Its

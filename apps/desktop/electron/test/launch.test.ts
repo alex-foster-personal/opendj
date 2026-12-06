@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { after, test } from 'node:test';
 
 import { healthOk } from '../src/engine';
-import { type LockProbe, flockProbe, inspectLock, makeLockProbe, parseLockJson, performancePageUrl, pidCanAct, readLockFields, readLockJsonWithAttempts, signalHolder, tryParseLockJson } from '../src/launch';
+import { type LockProbe, flockProbe, flockProbeArgs, inspectLock, makeLockProbe, parseLockJson, performancePageUrl, pidCanAct, readLockFields, readLockJsonWithAttempts, signalHolder, tryParseLockJson } from '../src/launch';
 import { TaskkillUnavailableError } from '../src/engine';
 import { HOLD_LOCK_SCRIPT, PYTHON, scratchDir, statusServer } from './helpers';
 
@@ -32,6 +32,14 @@ async function holdLock(lock: string, blob: string): Promise<ChildProcess> {
 	await new Promise<void>((resolve) => holder.stdout?.once('data', () => resolve()));
 	return holder;
 }
+
+test('the flock probe never writes bytecode into the app bundle (-I ignores PYTHONDONTWRITEBYTECODE, so -B rides along)', () => {
+	const args = flockProbeArgs('/tmp/.engine.lock');
+	assert.ok(args.includes('-I'), 'the probe stays isolated from the user site and env');
+	assert.ok(args.includes('-B'), 'if the flock probe drops -B then it writes __pycache__ into the signed .app and breaks its seal');
+	assert.ok(args.indexOf('-B') < args.indexOf('-c'), '-B must come before -c to reach the interpreter');
+	assert.equal(args.at(-1), '/tmp/.engine.lock');
+});
 
 test('a missing lock file means spawn', async () => {
 	const dir = scratchDir('launch-missing');

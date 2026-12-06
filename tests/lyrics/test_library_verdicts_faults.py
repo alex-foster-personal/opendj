@@ -235,7 +235,7 @@ def test_the_verdict_is_written_before_a_waiting_swap_can_land(conn, data_dir, t
 @pytest.mark.skipif(not fifo_part.HAS_FIFO, reason=fifo_part.SKIP_REASON)
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17094",
+    reason="auto-quarantine: owner to fix forward, private issue 17094",
 )
 def test_coverage_decodes_outside_the_lock_and_refuses_a_bundle_replaced_mid_decode(data_dir, tmp_path) -> None:
     """[if] a writer replaces the bundle while its parts decode [then] no coverage is returned for it, [else stop].

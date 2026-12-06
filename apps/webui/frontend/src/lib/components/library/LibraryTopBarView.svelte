@@ -87,11 +87,10 @@
 					aria-current={mode.id === activeMode.id ? 'page' : undefined}
 					onclick={(event) => void selectMode(event, mode)}
 				>
-					<ModeThumbnail iconId={mode.iconId} />
+					<ModeThumbnail iconId={mode.iconId} size="compact" />
 					<span class="mode-copy">
 						<strong>{mode.label}</strong>
 						<span class="mode-gain" data-testid="mode-gain">{mode.gain}</span>
-						<span class="mode-lose" data-testid="mode-lose">{mode.lose}</span>
 					</span>
 				</a>
 			{/each}
@@ -295,9 +294,6 @@
 	.mode-copy strong {
 		font-size: 10px;
 		letter-spacing: 0.03em;
-	}
-	.mode-lose {
-		color: var(--rb-text-dim);
 	}
 	.quick-select {
 		display: flex;

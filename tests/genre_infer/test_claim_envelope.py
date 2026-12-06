@@ -17,6 +17,14 @@ from apps.genre_infer.claim_envelope import (
     vendor_observation,
 )
 from apps.genre_infer.tag_map import OPEN_DJ_UNKNOWN
+from tests.support.public_clone import require_published
+
+
+def _require_cyanite_snapshot() -> None:
+    """The Cyanite taxonomy snapshot is third-party data the public snapshot does not carry."""
+    from apps.genre_infer import tag_map
+
+    require_published(tag_map.default_snapshot_path(), "the Cyanite taxonomy snapshot")
 
 
 def _base_claim(**overrides) -> EnrichmentClaim:
@@ -105,6 +113,7 @@ def test_own_bpm_key_meter_are_deterministic_facts_not_semantic_tags():
 @pytest.mark.requirement("ENRICH-12086")
 def test_enrichment_layers_load_without_paid_vendor_keys():
     """[if] no vendor account [then] taxonomy map and layers still load, [else stop]."""
+    _require_cyanite_snapshot()
     assert providers.enrichment_layers_available() is True
     assert providers.missing_keys({}) == [providers.OPENROUTER_KEY_ENV, providers.SERPER_KEY_ENV]
 
@@ -157,6 +166,7 @@ def test_put_claim_round_trips_through_sqlite():
 @pytest.mark.requirement("ENRICH-12086")
 def test_unknown_vendor_mood_stays_unknown_not_coerced():
     """[if] vendor tag unknown [then] open_dj_id is unknown with raw spelling kept, [else stop]."""
+    _require_cyanite_snapshot()
     from apps.genre_infer import tag_map
 
     blob = tag_map.load_taxonomy_map()

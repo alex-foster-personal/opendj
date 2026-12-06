@@ -36,7 +36,6 @@ MANIFESTS=(
   private-path-redacted
   private-path-redacted
   private-path-redacted
-  pnpm-lock.yaml
   apps/desktop/src-tauri/Cargo.lock
   apps/desktop/native/odj-output-probe/Cargo.lock
   apps/webui/server/native/waveform/Cargo.lock

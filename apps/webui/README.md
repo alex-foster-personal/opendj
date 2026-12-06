@@ -78,7 +78,7 @@ writes the placeholder `agentbox.<tailnet>.ts.net` and never the real one.
 Servers still bind `127.0.0.1`; ufw is unchanged. SSH destinations are the alias
 `agentbox` plus whatever `MDT_AGENTBOX_SSH_HOSTS` names -- no public IP.
 
-Hub-only deployment code belongs in `apps/agentbox`; see its README for
+Hub-only deployment code belongs in the hub deployment package; see its README for
 the current ownership map and the two older web UI modules still awaiting a
 mechanical move.
 

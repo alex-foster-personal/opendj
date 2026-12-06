@@ -132,7 +132,7 @@ class Coupling:
     `excluded_prefix` hands a subtree's NON-Python files to a narrower entry. A Python file
     stays with the broad entry: repo-wide Python-source scanners read every `.py` file
     through library code no test source shows (Thu 8 Oct 2026, an audit hook caught
-    tests/scripts/test_ci_plan_helpers.py opening frontend `tests/e2e/support/*.py` via
+    private-path-redacted opening frontend `tests/e2e/support/*.py` via
     scripts.ci_plan_carry). `readers`, when set, is a second condition a needle match must
     also meet: the source must show a way to reach the tree without naming the changed
     file (a walk, a directory join, a tool run inside it).
@@ -1992,7 +1992,7 @@ class InputPinnedGuard:
 
 
 REQUIREMENTS_WEEKDAY_GUARD = "private-path-redacted"
-OPENAPI_CURRENCY_GUARD = "tests/quality/test_openapi_is_current.py"
+OPENAPI_CURRENCY_GUARD = "private-path-redacted"
 FRONTEND_TYPING_GUARD = "tests/quality/test_frontend_typing_gate.py"
 INPUT_PINNED_DISTANCE = 0
 WORKFLOW_INPUTS: tuple[str, ...] = (".github/workflows/", "ci/")
@@ -2012,7 +2012,7 @@ TREE_READ_CENSUS_GUARDS: tuple[str, ...] = (
     "private-path-redacted",
     "private-path-redacted",
     "private-path-redacted",
-    "tests/scripts/test_ci_tree_read_census_programs.py",
+    "private-path-redacted",
 )
 _TREE_READ_CENSUS_PIN = dict(
     reason="tree-read census guard (conftest, test support or census change)",
@@ -2071,7 +2071,7 @@ NEW_MODULE_REGISTRY_GUARDS: tuple[InputPinnedGuard, ...] = (
         prefixes=NEW_MODULE_ROOTS,
     ),
     InputPinnedGuard(
-        "tests/scripts/test_ci_plan_carry_paths.py",
+        "private-path-redacted",
         "new-module registry guard (derived helper_carried_paths)",
         prefixes=NEW_MODULE_ROOTS,
     ),

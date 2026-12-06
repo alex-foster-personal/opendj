@@ -16,8 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from apps.shared.disposable_dirs import refuse_protected_target
+from apps.shared.disposable_dirs import _account_home, refuse_protected_target
 from apps.shared.paths import PROJECT_ROOT
+
+# The guard protects the ACCOUNT home (pwd), never $HOME; a sandboxed or overridden HOME
+# (sudo -H, a test runner's HOME) must not move the targets this test expects to be refused.
+_HOME = _account_home()
 
 
 @pytest.mark.parametrize(
@@ -25,9 +29,9 @@ from apps.shared.paths import PROJECT_ROOT
     [
         PROJECT_ROOT / "data",
         PROJECT_ROOT / "data" / "fixture",
-        Path.home() / "Library" / "Pioneer" / "rekordbox",
-        Path.home() / "Library",
-        Path.home() / "Library" / "Application Support" / "com.opendj.desktop",
+        _HOME / "Library" / "Pioneer" / "rekordbox",
+        _HOME / "Library",
+        _HOME / "Library" / "Application Support" / "com.opendj.desktop",
     ],
 )
 def test_refuses_a_target_overlapping_a_protected_root(target: Path) -> None:

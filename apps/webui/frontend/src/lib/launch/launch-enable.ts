@@ -23,7 +23,14 @@ export interface LaunchEnableInput {
 
 export interface LaunchEnableResult {
 	enabled: boolean;
-	enabledBy: 'shell' | 'url' | 'url_off' | 'browser' | 'not_main_window' | 'not_mode_route';
+	enabledBy:
+		| 'shell'
+		| 'url'
+		| 'url_off'
+		| 'browser'
+		| 'not_main_window'
+		| 'not_mode_route'
+		| 'engine_restart';
 	variant: LaunchVariantId;
 }
 
@@ -37,6 +44,10 @@ export function resolveLaunchEnable(input: LaunchEnableInput): LaunchEnableResul
 	if (!input.mainWindow) return { enabled: false, enabledBy: 'not_main_window', variant };
 	if (flag === '0') return { enabled: false, enabledBy: 'url_off', variant };
 	if (flag === '1') return { enabled: true, enabledBy: 'url', variant };
+	// RESCUE-16276 / RESCUE-17257: the shell reloads the page after the engine restarted
+	// mid-play, and the decks play on from the session at once; no menu stands in front.
+	if (params.get('resume') === 'engine-restart')
+		return { enabled: false, enabledBy: 'engine_restart', variant };
 	if (input.pathname !== undefined && !isAppModeRoute(input.pathname))
 		return { enabled: false, enabledBy: 'not_mode_route', variant };
 	if (input.shellKind !== null) return { enabled: true, enabledBy: 'shell', variant };

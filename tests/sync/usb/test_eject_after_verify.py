@@ -208,7 +208,13 @@ def test_malformed_receipt_is_not_verified(fixture_profile, fixture_canonical, c
     assert refused.code in {"verification_malformed", "verification_wrong_volume"}
 
 
-@pytest.mark.parametrize("receipt", ["ok", b"ok", 0, True, [], object()], ids=repr)
+# Stable ids: repr(object()) embeds an address, so pytest-xdist workers collected different
+# ids and `pytest -n auto` errored before running anything (fresh public clone, Sat 5 Dec 2026).
+@pytest.mark.parametrize(
+    "receipt",
+    ["ok", b"ok", 0, True, [], object()],
+    ids=["str", "bytes", "int", "bool", "list", "object"],
+)
 def test_non_report_receipt_is_malformed(copied, receipt) -> None:
     refused, _ = _refused(receipt, copied)
     assert refused.code == "verification_malformed"

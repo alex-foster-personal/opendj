@@ -76,6 +76,14 @@ let glassTimer: unknown = null;
 const liftListeners = new Set<() => void>();
 /** Other boot surfaces (the start menu) that must also be gone before heavy first-use work. */
 let extraSurfaceOpen: () => boolean = () => false;
+/**
+ * RESCUE-17257: the mode gate. Session and rescue restore load decks (and a
+ * crash rescue plays them), so they wait until a performance mode is chosen
+ * from the start menu, never behind it. A page load with no launch screen (a
+ * browser tab, a second window) has no menu, so its gate is open from the start.
+ */
+let modeGateOpen = false;
+let modeGateWaiters: Array<() => void> = [];
 
 /** Test seam: a fake clock; null restores the real one. */
 export function setLaunchClockForTests(fake: LaunchClock | null): void {
@@ -98,7 +106,28 @@ export function startLaunch(options: StartLaunchOptions): void {
 	launch.mountedAt = clock.now();
 	launch.lifted = !options.enabled;
 	launch.glassVisible = options.enabled;
+	if (!options.enabled) openLaunchModeGate();
 	_evaluate();
+}
+
+/** Open the mode gate: a mode was chosen (menu, its skip pref, or no menu at all). Idempotent. */
+export function openLaunchModeGate(): void {
+	if (modeGateOpen) return;
+	modeGateOpen = true;
+	const waiters = modeGateWaiters;
+	modeGateWaiters = [];
+	for (const resolve of waiters) resolve();
+}
+
+/** True once restore may load decks: a mode has been chosen, or this load has no start menu. */
+export function launchModeChosen(): boolean {
+	return modeGateOpen;
+}
+
+/** Resolves once a mode is chosen (at once when it already has). */
+export function whenLaunchModeChosen(): Promise<void> {
+	if (modeGateOpen) return Promise.resolve();
+	return new Promise((resolve) => modeGateWaiters.push(resolve));
 }
 
 function _elapsed(): number {
@@ -243,7 +272,8 @@ export function launchMirrorSnapshot(): Record<string, unknown> {
 		milestones: { ...launch.milestones },
 		skip_allowed: launch.enabled && !launch.lifted && launchSkipAllowed(launch.milestones),
 		waiting_for: launch.lifted ? null : launchWaitingFor(launch.milestones),
-		lift_reason: launch.liftReason
+		lift_reason: launch.liftReason,
+		mode_chosen: modeGateOpen
 	};
 }
 
@@ -264,6 +294,8 @@ export function resetLaunchForTests(): void {
 	glassTimer = null;
 	liftListeners.clear();
 	extraSurfaceOpen = () => false;
+	modeGateOpen = false;
+	modeGateWaiters = [];
 	launch.enabled = false;
 	launch.enabledBy = 'not_started';
 	launch.variant = 'medium';

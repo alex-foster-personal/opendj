@@ -1,0 +1,194 @@
+[
+ {
+  "name": "scene-01-gig-fader",
+  "start": 0.31,
+  "end": 4.61,
+  "crop": [
+   128,
+   32,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-02-library-panes",
+  "start": 0.44,
+  "end": 5.04,
+  "crop": [
+   0,
+   0,
+   1728,
+   1080
+  ]
+ },
+ {
+  "name": "scene-03-gig-lyrics",
+  "start": 0.45,
+  "end": 4.45,
+  "crop": [
+   0,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-04-oj-instant",
+  "start": 0.41,
+  "end": 6.51,
+  "crop": [
+   128,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-05-gig-filter",
+  "start": 0.3,
+  "end": 4.2,
+  "crop": [
+   64,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-06-library-select",
+  "start": 30.05,
+  "end": 34.15,
+  "crop": [
+   0,
+   0,
+   1728,
+   1080
+  ]
+ },
+ {
+  "name": "scene-07-gig-stems",
+  "start": 0.38,
+  "end": 4.98,
+  "crop": [
+   0,
+   164,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-08-gig-autoplay",
+  "start": 0.33,
+  "end": 4.13,
+  "crop": [
+   108,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-09-library-scroll",
+  "start": 0.28,
+  "end": 4.18,
+  "crop": [
+   0,
+   0,
+   1728,
+   1080
+  ]
+ },
+ {
+  "name": "scene-10-gig-hotcues",
+  "start": 0.5,
+  "end": 4.7,
+  "crop": [
+   128,
+   32,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-11-gig-pitch",
+  "start": 0.62,
+  "end": 4.52,
+  "crop": [
+   128,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-12-library-search",
+  "start": 0.28,
+  "end": 4.78,
+  "crop": [
+   0,
+   0,
+   1728,
+   1080
+  ]
+ },
+ {
+  "name": "scene-13-oj-deck4",
+  "start": 0.28,
+  "end": 4.98,
+  "crop": [
+   128,
+   96,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-14-gig-loop",
+  "start": 0.41,
+  "end": 5.01,
+  "crop": [
+   0,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-15-gig-sync",
+  "start": 0.34,
+  "end": 4.54,
+  "crop": [
+   0,
+   32,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-16-gig-eq",
+  "start": 0.28,
+  "end": 4.28,
+  "crop": [
+   64,
+   0,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-17-gig-jump",
+  "start": 0.47,
+  "end": 4.77,
+  "crop": [
+   128,
+   158,
+   1600,
+   900
+  ]
+ },
+ {
+  "name": "scene-18-gig-wide",
+  "start": 0.51,
+  "end": 5.07
+ }
+]

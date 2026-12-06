@@ -217,10 +217,12 @@ import {
 } from './lyrics-prefs';
 import {
 	APP_MODE_PREF_DEFAULTS,
+	appModePosture,
 	bindAppModePrefSetters,
 	mergeAppModePrefsFromParsed,
 	type AppModePrefs
 } from './app-mode-prefs';
+import type { AppModeId } from './app-mode';
 import {
 	GIG_HELPER_PREF_DEFAULTS,
 	bindGigHelperPrefSetters,
@@ -2085,10 +2087,21 @@ export const { setGigHelper } = bindGigHelperPrefSetters(
 	_persist,
 	(p) => void _syncDiskPrefs(p)
 );
+/**
+ * MODES-SAT5 (the maintainer, Sat 5 Dec 2026): the Prep | Gig toggle is gone; choosing a
+ * mode sets its posture. Only choosing Gig offers the Gig helper.
+ */
+function _followModePosture(mode: AppModeId): void {
+	const next = appModePosture(mode);
+	if (uiPrefs.app_posture === next) return;
+	if (mode === 'performance') setAppPosture(next);
+	else _setAppPostureRaw(next);
+}
 export const { setAppMode } = bindAppModePrefSetters(
 	uiPrefs,
 	_persist,
-	(p) => void _syncDiskPrefs(p)
+	(p) => void _syncDiskPrefs(p),
+	_followModePosture
 );
 /** "Show developer pages" - local-only, see dev-ui-prefs.ts. */
 export const { setShowDevUi } = makeDevUiPrefSetters(uiPrefs, _persist);

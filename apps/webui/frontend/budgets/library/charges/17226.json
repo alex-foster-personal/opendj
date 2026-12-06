@@ -1,0 +1,9 @@
+{
+  "bytes": 4096,
+  "measured_main": 525433,
+  "measured_with_pr": 528926,
+  "sha": "d526031d49",
+  "date": "Sat 5 Dec 2026",
+  "reason": "PR 17226 (MODES-SAT5): ModeThumbnail draws the owner's chosen 'Floorplan' mode pictures as inline SVG (four plans at two detail levels, waveforms as single paths) for the start menu, the mode menus and the Player bar; CI measured +3493 B gzip on the library surface (run 47505728017, the frontend job's budget step); the charge is the KiB ceiling of that.",
+  "payback": "none planned; the pictures are the owner's design choice"
+}

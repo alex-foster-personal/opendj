@@ -3,7 +3,11 @@
  * Leaf module: never import audio-engine.svelte.ts here (frontend.import_cycles slack is 0).
  */
 
-import { fetchStemAudioArrayBuffers, STEM_LAYOUT_PART_NAMES } from '$lib/rb/api-rb';
+import {
+	fetchStemAudioArrayBuffers,
+	STEM_LAYOUT_PART_NAMES,
+	type StemArtifactManifest
+} from '$lib/rb/api-rb';
 import { assertDeckReplacementAllowed } from '$lib/rb/audio-engine-guards';
 import { _controlSegmentAt, type _DeckProcessor, type _DeckRuntime } from '$lib/rb/deck-runtime';
 import { supplementDeckLoadKpiWithStemStages } from '$lib/rb/deck-load-context';
@@ -36,7 +40,8 @@ import {
 import { truncateAtOutPoint } from '$lib/rb/edit-window-buffer';
 import { deckPlaysOriginalFile, STEM_ENGAGE_CROSSFADE_SEC } from '$lib/rb/stem-neutral-bypass';
 import type { StemDeckState, StemFetchProgress, StemLoadPhase } from '$lib/rb/stem-types';
-import { applyStemCarry } from '$lib/rb/track-load-reset';
+import { applyStemCarry, peekStemCarry } from '$lib/rb/track-load-reset';
+import { registerFirstUseStemHooks, stemsWaitForFirstUse } from '$lib/rb/stem-decode-policy';
 import { stemFailureToast } from '$lib/rb/stem-failure-toast';
 import type { DeckId } from '$lib/player/constants';
 import { stretchScheduleChange } from '$lib/player/transport/schedule-math';
@@ -69,6 +74,11 @@ export function bindAudioEngineStemRouting(input: {
 }): void {
 	_rt = input.deckRuntime;
 	_ctx = input.getContext();
+	const decks = Object.keys(_rt).map(Number) as DeckId[];
+	registerFirstUseStemHooks({
+		hydrate: () => decks.forEach((deck) => _useDeferredStems(deck, false)),
+		release: () => decks.forEach((deck) => _deferHeldStems(deck))
+	});
 	_retireProcessor = input.retireProcessor;
 	_recordProcessorFailure = input.recordProcessorFailure;
 	_transportLeadSec = input.transportLeadSec;
@@ -144,6 +154,7 @@ function _adoptStemProcessor(
  * "PCM should drop to 0 on unload" property the perf log treats as the leak
  * signature. Safe to call when nothing is pending. */
 export function _releasePendingStemUpgrade(rt: _DeckRuntime): void {
+	rt.deferredStems = null;
 	const held = rt.heldNeutralStems;
 	rt.heldNeutralStems = null;
 	if (held !== null) _retireProcessor(held.processor);
@@ -227,6 +238,67 @@ export function _engageHeldNeutralStems(deck: DeckId): void {
 			st.stems = { ...unavailableStemDeckState(message), status: 'error' };
 			pushToast(`Deck ${deck} stems could not engage - ${message}`, 'error');
 		}
+	);
+}
+
+/** PERFMODE-17229: true while this deck's ready bundle waits, unbuilt, for its first use (Practice). */
+export function _deferredStemsWaiting(deck: DeckId): boolean {
+	const rt = (_rt as typeof _rt | undefined)?.[deck]; // a plan can ask before the engine binds
+	if (rt === undefined || rt.deferredStems === null) return false;
+	return rt.deferredStems.token === rt.loadToken;
+}
+
+const _STEM_COMMAND_TYPES: ReadonlySet<unknown> = new Set([
+	'stem_gain',
+	'stem_mute',
+	'stem_solo',
+	'stem_fx_send'
+]);
+
+/** PERFMODE-17229: a transition plan's stem command on a deck whose stems wait for first use is
+ * dropped, so the plan plays as a no-stem transition instead of building stems mid-transition. */
+export function planStemCommandWaitsForFirstUse(command: Record<string, unknown>): boolean {
+	return (
+		_STEM_COMMAND_TYPES.has(command.type) &&
+		typeof command.deck === 'number' &&
+		_deferredStemsWaiting(command.deck as DeckId)
+	);
+}
+
+/** PERFMODE-17229: build a deck's waiting stems now: `engage` for its first stem touch, not
+ * for choosing Gig. The deck keeps reading `ready` and playing the original file while they
+ * fetch and decode; they then land as AUDFID-02 held stems, engaged at once if a touch asked. */
+export function _useDeferredStems(deck: DeckId, engage: boolean): void {
+	const rt = _rt[deck];
+	const waiting = rt.deferredStems;
+	if (waiting === null || waiting.token !== rt.loadToken) return;
+	if (engage) waiting.engage = true;
+	if (waiting.building || _ctx === null) return;
+	waiting.building = true;
+	recordPerfEvent('stem-first-use', `deck ${deck} stems fetching on first use`, deck);
+	void _upgradeDeckStems(deck, waiting.stableId, waiting.token, _ctx, waiting.mix, true).finally(
+		() => {
+			if (rt.deferredStems === waiting) rt.deferredStems = null; // no bundle after all, or it failed
+		}
+	);
+}
+
+/** PERFMODE-17229: choosing Practice lets go of a deck's held neutral stems (built in Gig); the
+ * deck still reads them ready on the original file and builds them again on first use. Stems
+ * mid-engage are not held any more, so they are left alone. */
+function _deferHeldStems(deck: DeckId): void {
+	const rt = _rt[deck];
+	const held = rt.heldNeutralStems;
+	const mix = rt.audioBuffer;
+	const stableId = deckStates[deck].stable_id;
+	if (held === null || mix === null || stableId === null || held.token !== rt.loadToken) return;
+	rt.heldNeutralStems = null;
+	_retireProcessor(held.processor);
+	rt.deferredStems = { token: held.token, stableId, mix, building: false, engage: false };
+	recordPerfEvent(
+		'stem-first-use-wait',
+		`deck ${deck} held stems released for first use (Practice)`,
+		deck
 	);
 }
 
@@ -387,6 +459,39 @@ export function _landHeldStems(
 	});
 }
 
+/** PERFMODE-17229: in Practice, publish a ready bundle with neutral controls without fetching,
+ * decoding or building it, and keep the recipe for its first use. False (build now) outside
+ * Practice, or when the deck starts with a non-neutral mix (a carried stem mix). */
+function _deferStemsToFirstUse(
+	deck: DeckId,
+	token: number,
+	stableId: string,
+	manifest: StemArtifactManifest,
+	mix: AudioBuffer
+): boolean {
+	const st = deckStates[deck];
+	if (!stemsWaitForFirstUse()) return false;
+	if (!deckPlaysOriginalFile(peekStemCarry(deck, token) ?? st.stems.controls)) return false;
+	const state = readyStemDeckState(
+		{ source: manifest.source, model: manifest.model, layout: manifest.layout },
+		{
+			sample_rate_hz: mix.sampleRate,
+			frame_count: mix.length,
+			channel_count: manifest.channel_count,
+			duration_ms: mix.duration * 1000
+		}
+	);
+	applyStemCarry(deck, token, state, { setControls: () => {} }); // a neutral carry is spent here, never later over a touch
+	_rt[deck].deferredStems = { token, stableId, mix, building: false, engage: false };
+	st.stems = { ...state, playback: 'original' };
+	recordPerfEvent(
+		'stem-first-use-wait',
+		`deck ${deck} stems ready, built on first use (Practice)`,
+		deck
+	);
+	return true;
+}
+
 /**
  * LAZY-STEMS. The whole secondary load: probe, fetch, decode, build, swap.
  * Runs AFTER the deck is playable and is never awaited by `load`.
@@ -403,7 +508,8 @@ export async function _upgradeDeckStems(
 	stableId: string,
 	token: number,
 	ctx: AudioContext,
-	mixBuffer: AudioBuffer
+	mixBuffer: AudioBuffer,
+	firstUse = false
 ): Promise<void> {
 	const rt = _rt[deck],
 		mixAtStart = rt.processor; // STEM-4806: the processor these stems replace. A processor failure clears the deck WITHOUT bumping the token (a load in flight must still land), so the token alone let stems land on a deck with no track.
@@ -413,6 +519,7 @@ export async function _upgradeDeckStems(
 	const time = stageTimer(stages);
 	// PERFMODE-15: a mode with stems off (Trackify) settles the deck `unavailable` and ends the upgrade, now or mid-probe.
 	const _stemDecodeBlocked = stemBlockCheck(st, () => token === rt.loadToken);
+	if (!firstUse) rt.deferredStems = null; // PERFMODE-17229: a fresh upgrade replaces any waiting recipe
 	if (_stemDecodeBlocked()) return;
 	// A listing or TrackOut that predates an on-disk bundle can cache
 	// `stems: false`; without clearing it, probeStemArtifact skips the manifest GET
@@ -425,8 +532,8 @@ export async function _upgradeDeckStems(
 		progress: StemFetchProgress | null = null,
 		reason: string | null = null
 	): void => {
-		if (!stale()) st.stems = loadingStemDeckState({ phase: name, progress, reason });
-	}; // STEM-48: every stage is a NAMED on-deck state
+		if (!stale() && !firstUse) st.stems = loadingStemDeckState({ phase: name, progress, reason });
+	}; // STEM-48: every stage is a NAMED on-deck state; a first-use build keeps the deck `ready`
 	let built: AlignedStemDeckProcessor | null = null;
 	try {
 		const probe = await time(
@@ -446,6 +553,11 @@ export async function _upgradeDeckStems(
 			return;
 		}
 		const layout = probe.manifest.layout;
+		if (!firstUse && _deferStemsToFirstUse(deck, token, stableId, probe.manifest, mixBuffer)) {
+			stages.total = Math.round(performance.now() - t0);
+			recordPerfTiming(`deck-stems-deferred sid=${stableId.slice(0, 12)}`, stages, deck);
+			return;
+		}
 		const layoutParts = STEM_LAYOUT_PART_NAMES[layout];
 		phase('downloading');
 		const encodedParts = await time('fetchStems', fetchStemAudioArrayBuffers(stableId, layout));
@@ -499,6 +611,23 @@ export async function _upgradeDeckStems(
 			created.alignment
 		);
 		applyStemCarry(deck, token, readyState, created.processor); // DECKGAP-7691: "reset stems" off keeps the previous mix
+		if (firstUse) {
+			// PERFMODE-17229: the controls touched while they built are the ones they start with.
+			readyState.controls = st.stems.controls;
+			created.processor.setControls(st.stems.controls);
+			const engage = rt.deferredStems?.engage === true || !deckPlaysOriginalFile(st.stems.controls);
+			rt.deferredStems = null;
+			_holdNeutralStems(deck, { token, processor: created.processor, state: readyState });
+			built = null;
+			if (engage) _engageHeldNeutralStems(deck);
+			stages.total = Math.round(performance.now() - t0);
+			recordPerfTiming(`deck-stems sid=${stableId.slice(0, 12)}`, stages, deck, {
+				...decoded.labels,
+				landed: 'first_use',
+				pcm_handoff: created.pcmHandoff
+			});
+			return;
+		}
 		// AUDFID-02: neutral controls play the original file; the stems wait for the first touch.
 		// prettier-ignore
 		if (deckPlaysOriginalFile(readyState.controls)) {

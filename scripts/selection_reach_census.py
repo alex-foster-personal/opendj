@@ -40,8 +40,8 @@ LANE_IGNORES: tuple[str, ...] = (
     "tests/sets",
     "tests/quality/test_frontend_typing_gate.py",
     "tests/quality/test_frontend_typing_directives.py",
-    "tests/quality/test_mypy_cache.py",
-    "tests/perf/test_library_playlist_switch_bench.py",
+    "private-path-redacted",
+    "private-path-redacted",
 )
 
 SUBJECT = "apps/webui/server"

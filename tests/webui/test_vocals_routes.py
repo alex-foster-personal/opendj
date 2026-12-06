@@ -111,6 +111,10 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             stable_id TEXT PRIMARY KEY, title TEXT, deleted_at TEXT);
         CREATE TABLE track_vendor_ids (
             stable_id TEXT, vendor TEXT, vendor_id TEXT, deleted_at TEXT);
+        -- The identity read (user_values.effective_identity_sql, #16964) consults
+        -- the user's own field values first; an empty table means none were set.
+        CREATE TABLE track_user_value (
+            track_id TEXT, field TEXT, value_json TEXT, deleted_at TEXT);
         """
     )
     master = sqlite3.connect(data / "master.plain.db")
@@ -236,7 +240,7 @@ def roformer_bundle(data_dir: Path) -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_from_stems_happy_path_claims_and_writes_cache(
     client: TestClient, data_dir: Path, stem_bundle: None
@@ -255,7 +259,7 @@ def test_from_stems_happy_path_claims_and_writes_cache(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_one_refuses_stem_derivable(
     client: TestClient, data_dir: Path, stem_bundle: None
@@ -274,7 +278,7 @@ def test_one_refuses_stem_derivable(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_missing_analysis_refuses_and_writes_nothing(client: TestClient, data_dir: Path) -> None:
     response = client.post(
@@ -287,7 +291,7 @@ def test_missing_analysis_refuses_and_writes_nothing(client: TestClient, data_di
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_todo_track_with_no_stem_bundle_refuses_missing_stems(client: TestClient) -> None:
     response = client.post(
@@ -299,7 +303,7 @@ def test_todo_track_with_no_stem_bundle_refuses_missing_stems(client: TestClient
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_already_cached_track_is_refused(client: TestClient) -> None:
     response = client.post(
@@ -311,7 +315,7 @@ def test_already_cached_track_is_refused(client: TestClient) -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_playlist_id_resolves_stable_ids_through_backend(
     client: TestClient, stem_bundle: None
@@ -325,7 +329,7 @@ def test_playlist_id_resolves_stable_ids_through_backend(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_duplicate_stable_ids_are_processed_once(client: TestClient, stem_bundle: None) -> None:
     response = client.post(
@@ -338,7 +342,7 @@ def test_duplicate_stable_ids_are_processed_once(client: TestClient, stem_bundle
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_ready_roformer_bundle_is_derived(client: TestClient, roformer_bundle: None) -> None:
     response = client.post(
@@ -350,7 +354,7 @@ def test_ready_roformer_bundle_is_derived(client: TestClient, roformer_bundle: N
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_corrupt_cache_on_a_mapped_track_never_answers_500(
     client: TestClient, data_dir: Path, stem_bundle: None
@@ -387,7 +391,7 @@ def test_exactly_one_of_stable_ids_or_playlist_id_required() -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_status_reports_demucs_after_from_stems_write(
     client: TestClient, stem_bundle: None

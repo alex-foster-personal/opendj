@@ -1,7 +1,7 @@
 {
   "name": "opendj-desktop-electron",
   "productName": "Open DJ",
-  "version": "1.0.0-alpha.2",
+  "version": "1.0.0-alpha.3",
   "private": true,
   "description": "Open DJ desktop shell on Electron: boots the bundled engine and opens a Chromium window onto it. Phase 21, beside the Tauri shell until cutover.",
   "main": "dist/main.js",

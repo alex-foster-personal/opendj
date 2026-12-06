@@ -10,6 +10,9 @@ from typing import Any
 
 def load_captured(fixtures_dir: Path, name: str, *, manifest_version: int | None = None) -> dict[str, Any]:
     """A captured reply under ``fixtures_dir``, verified against its manifest before parsing."""
+    from tests.support.public_clone import require_published
+
+    require_published(fixtures_dir / "manifest.json", f"the capture manifest {fixtures_dir.name}/manifest.json")
     manifest = json.loads((fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
     if manifest_version is not None:
         assert manifest["version"] == manifest_version, manifest["version"]

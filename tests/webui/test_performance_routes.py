@@ -116,7 +116,7 @@ def test_card_row_with_unavailable_source_prints_placeholder(tmp_path: Path) -> 
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_explainers_match_the_frontend_row_model() -> None:
     """[if] perf-readout-card.ts changes a name or explainer [then] the Python copy must follow, [else stop]."""

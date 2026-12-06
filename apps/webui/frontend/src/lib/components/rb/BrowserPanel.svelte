@@ -76,6 +76,7 @@
 		subscribeLoadedDeckVocalsRefresh
 	} from '$lib/rb/loaded-deck-vocals-refresh';
 	import { subscribeStemsAndVocalsLibraryRefresh } from '$lib/rb/library-row-assets-refresh';
+	import { subscribeLibraryAnalysisRefresh } from '$lib/rb/library-analysis-refresh';
 	import {
 		fetchHistorySession,
 		historySessionAddress,
@@ -1548,6 +1549,8 @@
 			toast: pushToast
 		});
 		const unsubscribeTracks = subscribeKind('tracks', () => _requestLibraryRefresh());
+		// BPM, key and loudness land through `analysis.changed`, not a library kind.
+		const unsubscribeAnalysisRows = subscribeLibraryAnalysisRefresh(() => _requestLibraryRefresh());
 		const unsubscribePlays = subscribeKind('plays', () => _requestLibraryRefresh());
 		const unsubscribeTracksRequest = subscribeTracksRefreshRequest(() => _requestLibraryRefresh());
 		// Tree names are user-visible undo/redo state (v1). The playing-gated
@@ -1604,6 +1607,7 @@
 			_coverageRefresh.dispose();
 			_reconcileRefresh.dispose();
 			unsubscribeTracks();
+			unsubscribeAnalysisRows();
 			unsubscribePlays();
 			unsubscribeTracksRequest();
 			unsubscribePlaylists();

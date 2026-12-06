@@ -11,6 +11,8 @@
  * (two Trackify sessions at once), so it throws rather than stacking.
  */
 
+import { performanceContextFromSearch } from './app-mode';
+
 interface StemDecodeBlock {
 	readonly reason: string;
 }
@@ -68,4 +70,41 @@ export function beginStemWork(): { signal: AbortSignal; end: () => void } {
 /** How many stem downloads are registered right now (0 when none is running). */
 export function inFlightStemWorkCount(): number {
 	return _inFlight.size;
+}
+
+// ----------------------------------------------------------- Practice: stems on first use
+
+/**
+ * PERFMODE-17229: in Practice (`/performance?context=practice`) a deck's stem bundle is
+ * fetched, decoded and built on its first use (a stem-control touch), not on load. Gig keeps
+ * building neutral stems at load (AUDFID-02) so its first touch is instant. Read at every
+ * decision, so a mode switch takes effect on the next load.
+ */
+export function stemsWaitForFirstUse(): boolean {
+	const search = (globalThis as { location?: { search?: string } }).location?.search ?? '';
+	return performanceContextFromSearch(search) === 'practice';
+}
+
+interface FirstUseStemHooks {
+	/** Build every deck's waiting stems (choosing Gig). */
+	hydrate: () => void;
+	/** Let go of every deck's held neutral stems; they wait for first use again (choosing Practice). */
+	release: () => void;
+}
+
+let _firstUseHooks: FirstUseStemHooks | null = null;
+
+/** The engine registers how to build and release waiting stems (one holder). */
+export function registerFirstUseStemHooks(hooks: FirstUseStemHooks): void {
+	_firstUseHooks = hooks;
+}
+
+/** Choosing Gig builds the stems Practice left waiting, so Gig's first touch is instant again. */
+export function hydrateFirstUseStems(): void {
+	_firstUseHooks?.hydrate();
+}
+
+/** Choosing Practice drops the neutral stems Gig held built; a touch builds them again. */
+export function releaseHeldStemsForFirstUse(): void {
+	_firstUseHooks?.release();
 }

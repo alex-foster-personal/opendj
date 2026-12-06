@@ -42,10 +42,14 @@ Requirements (statuses per the house docstring convention):
 - ✔︎ ✅ OPS-55 checks, each PASS/FAIL/UNKNOWN with numbers. Check ids the
   result can carry: `isolation`, `manifest_sha`, `first_run_import`,
   `deck_load`, `audio_plays`, `memory`, `stems_lyrics`, `analysis`,
+  `analysis_speed`, `gatekeeper`, `bundle_unchanged`, `restore_after_quit`, `ax_named_controls`,
   `clean_quit`, `real_store_untouched`, `harness_cleanup` and `harness`.
   The last two appear only when the harness had to signal a leftover process
-  or crashed. `memory` FAILs when engine-tree or webview RSS is at or above the
-  performance-register warn line after load/eject cycles.
+  or crashed. `memory` runs before stems start, empties deck 1, takes a
+  settled footprint sample, runs six load/eject cycles and takes another; it
+  FAILs when the deck footprint (renderer plus engine process, job workers
+  reported apart) grows more than 5 MB per cycle or sits at or above the
+  performance-register warn line (PERF-17246).
   - [if] the running engine's build-info sha differs from --expect-sha
     [then ⛔️] `manifest_sha` FAILs
   - [if] the meter reads no audible level while a deck plays, or the output
@@ -54,8 +58,36 @@ Requirements (statuses per the house docstring convention):
     itself is suspect and `audio_plays` is UNKNOWN
   - [if] a stems job reports success but no bundle exists for the track
     [then ⛔️] `stems_lyrics` FAILs naming the job id and its duration
-  - [if] the pending-scope stems job succeeds, or its failure does not name
-    the truncated control [then ⛔️] `stems_lyrics` FAILs
+  - [if] the pending-scope stems job fails, or selects the truncated control
+    the library already counts as cannot-be-made [then ⛔️] `stems_lyrics` FAILs
+  - [if] the explicit decode-control job (stable_ids = the truncated control)
+    succeeds, or fails without naming it [then ⛔️] `stems_lyrics` FAILs
+  - [if] the first fresh audible meter reading comes later than
+    AUDIBLE_WITHIN_S after play, or never [then ⛔️] `audio_plays` FAILs
+- ✔︎ ✅ OPS-17239 alpha.3 controls (Sat 5 Dec 2026). `gatekeeper` runs first:
+  a quarantined, unapproved app is judged by spctl (accepted as Notarized
+  Developer ID is what lets a person press Open) and its quarantine flag is
+  cleared before launch, so a headless run never parks on the prompt.
+  `bundle_unchanged` compares the bundle's file list and
+  `codesign --verify --deep --strict` before launch and after quit, then
+  relaunches over the lock file the quit left and quits, then relaunches once
+  more to run a stems job and an analysis job and quits, comparing after every
+  step (INSTALL-17254: the second alpha.3 build wrote 20 .pyc on relaunch).
+  `analysis_speed` reports the budget apart from correctness, with the
+  machine's load (load per core, swap used, memory free) sampled during the
+  poll, which runs to ANALYSIS_HARD_DEADLINE_S.
+  - [if] spctl rejects the quarantined app [then ⛔️] `gatekeeper` FAILs and
+    the app is not launched
+  - [if] any path under the .app is added, removed or changed, or the seal
+    breaks [then ⛔️] `bundle_unchanged` FAILs naming the paths
+  - [if] that happens only on a relaunch or in a job after one [then ⛔️]
+    `bundle_unchanged` FAILs naming the step; a relaunch that does not boot,
+    or jobs that ran no worker, leave it UNKNOWN
+  - [if] the budget is missed on a machine measured as loaded [then]
+    `analysis_speed` is SLOW_MACHINE, listed in `slow_checks`, and does not
+    fail the run; on an unloaded machine [then ⛔️] it FAILs
+  - [if] a lane wrote no record for any track by the hard deadline
+    [then ⛔️] `analysis` FAILs naming the lane
   - [if] a bundle lacks one of vocals, drums, bass, other, or one of them does
     not stream back real bytes [then ⛔️] it is not a bundle and `stems_lyrics` FAILs
   - [if] the 2 s sample after pause holds a fresh audible level or a moving
@@ -80,8 +112,8 @@ Requirements (statuses per the house docstring convention):
     and no "0 survivors" is claimed
   - [if] a running app's Info.plist cannot be read or parsed [then ⛔️] exit 2
     naming its pid and bundle: it might be another instance of this app
-- ✔︎ ✅ OPS-56 JSON result + exit code: 0 only when every check is PASS; 1 on
-  any FAIL/UNKNOWN; 2 when a precondition refused the run. Every written
+- ✔︎ ✅ OPS-56 JSON result + exit code: 0 only when every check is PASS (or
+  SLOW_MACHINE); 1 on any FAIL/UNKNOWN; 2 when a precondition refused the run. Every written
   result records the fixture schema, the sha256 of the fixture.json bytes,
   and the sha256 of the verified track bytes in manifest order (null content
   digest when the fixture was not verified).
@@ -155,6 +187,7 @@ FIXTURE_SCHEMA = "opendj-acceptance-fixture/v1"
 STAGED_FIXTURE_IDENTITY = ".opendj-fixture-identity.json"
 # Platform binaries, resolved once. A PATH `ps` or `scutil` must not decide the verdict.
 _PS_BIN = next((p for p in ("/bin/ps", "/usr/bin/ps") if os.access(p, os.X_OK)), "")
+_FOOTPRINT_BIN = "/usr/bin/footprint"
 _SCUTIL_BIN = "/usr/sbin/scutil" if os.access("/usr/sbin/scutil", os.X_OK) else ""
 _HOSTNAME_BIN = "/bin/hostname" if os.access("/bin/hostname", os.X_OK) else ""
 _HOST_IDENTITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,253}$")
@@ -165,6 +198,8 @@ LOAD_TIMEOUT_S = 60
 PLAY_SAMPLE_S = 5.0
 PLAY_START_MAX_S = 5.0
 PAUSE_SILENCE_MAX_S = 5.0
+# The first FRESH meter reading at or above RMS_AUDIBLE_MIN must come this soon after play.
+AUDIBLE_WITHIN_S = 3.0
 STEMS_TIMEOUT_S = 900
 LYRICS_TIMEOUT_S = 600
 # All known-answer fixture tracks, plus the corrupt control, must finish
@@ -172,6 +207,12 @@ LYRICS_TIMEOUT_S = 600
 # Cold beatgrid on demon-llama (Wed 7 Oct 2026, 7 short tracks) wrote
 # the last key at 273 s. 180 s expired during the model load.
 ANALYSIS_BUDGET_S = 360
+# The poll keeps going past the budget to this, so a slow lane is told apart
+# from a lane that never writes (alpha.3 on an 8 GB machine with swap 79% used
+# missed the budget by 1 s; its keys landed minutes later). analysis_speed
+# judges the budget; analysis fails a lane only when it wrote nothing by here.
+ANALYSIS_HARD_DEADLINE_S = 900
+LOAD_SAMPLE_EVERY_S = 30.0
 # Success statuses for the three calls that drive analysis. Another status
 # fails the check; a stored result cannot clear it.
 TRACKS_INDEX_OK = 200
@@ -186,7 +227,32 @@ RMS_AUDIBLE_MIN = 1e-3
 # the same 800 / 1600 MB RSS warn and alarm lines as the in-app memory meter.
 RSS_WARN_MB = 800
 RSS_ALARM_MB = 1600
-MEMORY_CYCLES = 3
+# PERF-17246: the memory check judges phys_footprint (what macOS charges a
+# process, Activity Monitor's Memory column), not RSS. Measured on megamac
+# (Sat 5 Dec 2026, 360 s tracks in headless Chrome): after an eject and a GC
+# the renderer's RSS stayed at 450-660 MB while its footprint fell to 160-320 MB,
+# because freed pages stay resident (MADV_FREE) until the system wants them.
+# Six cycles so a per-cycle slope is not one noisy pair of samples.
+MEMORY_CYCLES = 6
+# A decoded track is released by the renderer's own GC, not at eject: 2 s after
+# an eject the footprint still held both decoded copies (390-485 MB), 10 s after
+# it they were gone (115-204 MB) with no forced GC. Before that GC the number is
+# steady too, so each sample first waits MEMORY_SETTLE_MIN_S, then polls every
+# MEMORY_SETTLE_POLL_S until two polls differ by less than
+# MEMORY_SETTLE_STABLE_MB, or MEMORY_SETTLE_MAX_S.
+MEMORY_SETTLE_MIN_S = 15.0
+MEMORY_SETTLE_POLL_S = 5.0
+MEMORY_SETTLE_STABLE_MB = 5.0
+MEMORY_SETTLE_MAX_S = 60.0
+MEMORY_LOAD_WAIT_S = 60.0
+# Retained growth per load/eject cycle above which the check FAILs (PERF-17246).
+# Measured on the real Performance page without DevTools (megamac, 360 s
+# tracks, 8 cycles): settled renderer footprint within -3..+10 MB of idle on
+# any one cycle, so the 6-cycle average moves about 2 MB. The acceptance's
+# fixture tracks are 20 to 30 s, one decoded stereo copy 7 to 11 MB; a deck
+# that kept even one copy per cycle crosses 5 MB. Reasoning and numbers:
+# private-path-redacted, RAM / decoded PCM row.
+MEMORY_RETAINED_PER_CYCLE_MB = 5.0
 CLEANUP_SIGTERM_WAIT_S = 30
 TERMINAL_LANE_STATES = ("done", "failed", "skipped", "cancelled")
 # The four parts every stem bundle carries: apps/stems/artifacts.py:63 (STEM_PARTS).
@@ -211,6 +277,8 @@ ACCEPTANCE_ROOT = Path.home() / ".opendj-acceptance" / "runs"
 REAL_STORE_SENTINEL_TABLE = "opendj_app_acceptance_real_store_sentinel_v1"
 
 PASS, FAIL, UNKNOWN = "PASS", "FAIL", "UNKNOWN"
+# Over the analysis budget on a machine measured as loaded: reported, never a run failure.
+SLOW_MACHINE = "SLOW_MACHINE"
 
 
 # ----- result model ------------------------------------------------------------
@@ -524,15 +592,16 @@ class Shell:
         override = env.get(self.HOME_VARIABLE)
         return self.data_dir(Path(override) if override else account_home)
 
-    def launch_argv(self, env: dict[str, str]) -> list[str]:
-        """The launcher command. Every variable in ``env`` reaches the app through LaunchServices."""
+    def launch_argv(self, env: dict[str, str], app_args: tuple[str, ...] = ()) -> list[str]:
+        """The launcher command. Every variable in ``env`` reaches the app through LaunchServices;
+        ``app_args`` reach the app's own argv (``open --args``)."""
         handed = [word for key, value in env.items() for word in ("--env", f"{key}={value}")]
-        return ["/usr/bin/open", "-n", "-g", *handed, str(self.app)]
+        return ["/usr/bin/open", "-n", "-g", *handed, str(self.app), *(["--args", *app_args] if app_args else [])]
 
-    def launch(self, env: dict[str, str]) -> None:
+    def launch(self, env: dict[str, str], app_args: tuple[str, ...] = ()) -> None:
         """Launch the app with exactly ``env``: the dict the isolation check was given."""
         scrubbed = {**env, "USER": os.environ.get("USER", ""), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
-        subprocess.run(self.launch_argv(env), env=scrubbed, check=True)
+        subprocess.run(self.launch_argv(env, app_args), env=scrubbed, check=True)
 
     def _engine_lock_field(self, home: Path, key: str) -> int | None:
         lock = self.data_dir(home) / ".engine.lock"
@@ -611,6 +680,652 @@ class ElectronShell(Shell):
             if "--type=renderer" in proc.command or "Helper (Renderer)" in proc.command:
                 found.append(proc)
         return found
+
+
+# ----- gatekeeper + bundle seal (alpha.3 acceptance, Sat 5 Dec 2026) ---------------
+_XATTR_BIN = "/usr/bin/xattr"
+_SPCTL_BIN = "/usr/sbin/spctl"
+_CODESIGN_BIN = "/usr/bin/codesign"
+QUARANTINE_XATTR = "com.apple.quarantine"
+# qtn_flags bit set once a person pressed Open on the first-launch prompt.
+QTN_FLAG_USER_APPROVED = 0x0040
+BUNDLE_CHANGES_LISTED = 20
+
+
+def quarantine_needs_prompt(value: str | None) -> bool:
+    """True when macOS will hold the first launch for its 'downloaded from the Internet' prompt.
+
+    ``value`` is the bundle's com.apple.quarantine xattr (None when absent).
+    The prompt appears until a person presses Open, which sets the approved flag.
+    """
+    if value is None:
+        return False
+    flags_text = value.split(";", 1)[0]
+    try:
+        flags = int(flags_text, 16)
+    except ValueError as exc:
+        raise Unmeasurable(f"quarantine flags {flags_text!r} are not hex: {value!r}") from exc
+    return not flags & QTN_FLAG_USER_APPROVED
+
+
+def gatekeeper_assessment_problem(returncode: int, output: str) -> str | None:
+    """A first launch a person can open: spctl accepts it as a notarized Developer ID app."""
+    if returncode != 0 or ": accepted" not in output:
+        return f"Gatekeeper rejected the app (spctl exit {returncode}): {output.strip()[:300]}"
+    if "source=Notarized Developer ID" not in output:
+        return f"Gatekeeper accepts the app but not as Notarized Developer ID: {output.strip()[:300]}"
+    return None
+
+
+def _quarantine_value(app: Path) -> str | None:
+    out = subprocess.run([_XATTR_BIN, "-p", QUARANTINE_XATTR, str(app)], capture_output=True, text=True,
+                         check=False)
+    if out.returncode == 0:
+        return out.stdout.strip()
+    if "No such xattr" in out.stderr:
+        return None
+    raise Unmeasurable(f"xattr -p {QUARANTINE_XATTR} failed ({out.returncode}): {out.stderr.strip()[:200]}")
+
+
+def check_gatekeeper_first_launch(app: Path) -> Check:
+    """Judge the first-launch prompt instead of hanging on it (alpha.3 runs 1 to 3).
+
+    A quarantined app that nobody approved waits at exec for the person to
+    press Open; on a headless run nobody can, so the boot wait expired and,
+    once that prompt was pending, every later launch of the bundle waited
+    behind it. Here Gatekeeper's own assessment is the verdict a person would
+    get (the prompt only appears for an app spctl accepts), and the
+    quarantine flag is then cleared, as dragging the app to Applications in
+    Finder and pressing Open leaves it: not translocated and not prompting.
+    """
+    check = Check("gatekeeper")
+    try:
+        value = _quarantine_value(app)
+        prompts = quarantine_needs_prompt(value)
+    except Unmeasurable as exc:
+        return check.set(UNKNOWN, str(exc))
+    check.numbers["quarantine"] = value
+    if not prompts:
+        return check.set(PASS, "no first-launch prompt: the app is not quarantined or was already approved")
+    out = subprocess.run([_SPCTL_BIN, "-a", "-vv", "-t", "exec", str(app)], capture_output=True, text=True,
+                         check=False)
+    text = out.stdout + out.stderr
+    check.numbers["spctl"] = text.strip()
+    problem = gatekeeper_assessment_problem(out.returncode, text)
+    if problem:
+        return check.set(FAIL, f"a person could not open this download: {problem}")
+    cleared = subprocess.run([_XATTR_BIN, "-dr", QUARANTINE_XATTR, str(app)], capture_output=True, text=True,
+                             check=False)
+    if cleared.returncode != 0:
+        return check.set(UNKNOWN, f"could not clear the quarantine flag: {cleared.stderr.strip()[:200]}")
+    check.evidence.append(f"cleared {QUARANTINE_XATTR} ({value}) after Gatekeeper accepted the app")
+    return check.set(PASS, "first launch shows macOS's 'downloaded from the Internet' prompt; Gatekeeper "
+                           "accepts the app as Notarized Developer ID, so Open starts it (flag cleared for "
+                           "this headless run)")
+
+
+def bundle_file_list(app: Path) -> dict[str, tuple[str, int, int]]:
+    """Every path under the bundle: kind, size and mtime_ns, keyed by path relative to the .app."""
+    listed: dict[str, tuple[str, int, int]] = {}
+    for root, dirs, files in os.walk(app):
+        for name in [*dirs, *files]:
+            path = Path(root) / name
+            stat = path.lstat()
+            kind = "link" if path.is_symlink() else "dir" if name in dirs else "file"
+            size = 0 if kind == "dir" else stat.st_size
+            mtime = 0 if kind == "dir" else stat.st_mtime_ns
+            listed[str(path.relative_to(app))] = (kind, size, mtime)
+    return listed
+
+
+def bundle_change_problem(before: dict[str, tuple[str, int, int]], after: dict[str, tuple[str, int, int]],
+                          *, seal_before: bool, seal_after: bool) -> str | None:
+    """Nothing may be added, removed or changed under the .app at run time, and the seal must hold."""
+    added = sorted(set(after) - set(before))
+    removed = sorted(set(before) - set(after))
+    changed = sorted(p for p in set(before) & set(after) if before[p] != after[p])
+    problems: list[str] = []
+    for label, paths in (("added", added), ("removed", removed), ("changed", changed)):
+        if paths:
+            problems.append(f"{len(paths)} {label}: {paths[:BUNDLE_CHANGES_LISTED]}")
+    if seal_before and not seal_after:
+        problems.append("codesign --verify --deep --strict passed before the run and fails after it: "
+                        "the signature is broken")
+    return "the app wrote into its own bundle: " + "; ".join(problems) if problems else None
+
+
+def bundle_seal_ok(app: Path) -> tuple[bool, str]:
+    out = subprocess.run([_CODESIGN_BIN, "--verify", "--deep", "--strict", str(app)], capture_output=True,
+                         text=True, check=False)
+    return out.returncode == 0, (out.stdout + out.stderr).strip()[:300]
+
+
+def _bundle_step(run: Run, label: str) -> dict[str, Any]:
+    """Compare the bundle with its pre-launch list and seal; one step of bundle_unchanged."""
+    assert run.bundle_before is not None
+    seal, seal_text = bundle_seal_ok(run.shell.app)
+    after = bundle_file_list(run.shell.app)
+    problem = bundle_change_problem(run.bundle_before, after, seal_before=run.bundle_seal_before, seal_after=seal)
+    if problem is None and not seal:
+        problem = f"the bundle is unchanged but its signature does not verify: {seal_text}"
+    return {"step": label, "paths": len(after), "seal": seal, "codesign": seal_text,
+            "problem": problem}
+
+
+def _app_survivors(run: Run) -> list[Proc]:
+    procs = _ps()
+    markers = (str(run.shell.app) + "/Contents/", str(run.home))
+    marked = [p for p in procs if any(m in p.command for m in markers)]
+    seen = {p.pid for p in marked}
+    return marked + [p for p in _owned_renderers_alive(run, procs) if p.pid not in seen]
+
+
+def _quit_and_wait(run: Run) -> str | None:
+    """Quit the running app as a person's Cmd+Q confirm does; None once nothing of it is left."""
+    assert run.engine is not None
+    code, body, _ = run.engine.call("POST", "/api/v1/lifecycle/quit", {"force": True}, timeout=30)
+    if code != 200:
+        return f"lifecycle quit -> {code}: {str(body)[:200]}"
+    if _poll(lambda: not _app_survivors(run), QUIT_TOTAL_MAX_S * 4, 0.5) is None:
+        return f"{len(_app_survivors(run))} app processes still running after quit"
+    return None
+
+
+def _relaunch(run: Run, app_args: tuple[str, ...] = ()) -> str | None:
+    """Launch the app again over the lock file the last quit left, as a person reopening it does."""
+    old_pid = run.shell.engine_pid(run.home)
+    run.relaunch_lock_present.append((run.shell.data_dir(run.home) / ".engine.lock").is_file())
+    return _boot(run, stale_engine_pid=old_pid, app_args=app_args)
+
+
+def _jobs_after_relaunch(run: Run, step: dict[str, Any]) -> str | None:
+    """A stems job and an analysis job on the relaunched app; None when both reached an end.
+
+    The negative carrier's bytes were restored after the first launch judged
+    them truncated, so it has neither stems nor analysis yet: both jobs do real
+    work in fresh worker processes, which is what can write into the bundle.
+    """
+    engine = run.engine
+    assert engine is not None
+    track_id = run.ids_by_title.get(run.fixture.negative_title) or next(iter(run.ids_by_title.values()), None)
+    if not track_id:
+        return "no track id to run jobs on"
+    step["job_track"] = track_id
+    code, body = _enqueue(engine, "stems", track_id)
+    step["stems_enqueue"] = {"status": code, "body": str(body)[:200]}
+    engine.call("POST", "/api/v1/analysis-queue/run", timeout=30)
+    bump, _body, _ = engine.call("POST", f"/api/v1/ahead-analysis/bump/{track_id}", timeout=15)
+    step["analysis_bump"] = bump
+
+    def stems_state() -> str | None:
+        _c, listed, _h = engine.call("GET", "/api/v1/library-jobs?lane=stems&include=settled", timeout=15)
+        items = listed.get("items", []) if isinstance(listed, dict) else []
+        states = [i.get("state") for i in items if isinstance(i, dict) and i.get("stable_id") == track_id]
+        return states[-1] if states else None
+
+    deadline = time.monotonic() + max(run.stems_timeout_s, ANALYSIS_HARD_DEADLINE_S)
+    stems, analysed = None, False
+    while time.monotonic() < deadline:
+        stems = stems_state()
+        analysed = _has_analysis_result(_observe_track(engine, track_id))
+        if stems in RELAUNCH_STEMS_TERMINAL and analysed:
+            break
+        time.sleep(5)
+    step["stems_state"], step["analysed"] = stems, analysed
+    if stems not in RELAUNCH_STEMS_WORKED or not analysed:
+        return f"jobs after relaunch did no work or did not finish: stems state {stems!r}, analysis result {analysed}"
+    return None
+
+
+# A stems item in one of these states ran a worker; the others end without one.
+RELAUNCH_STEMS_WORKED = ("done", "failed")
+RELAUNCH_STEMS_TERMINAL = (*RELAUNCH_STEMS_WORKED, "skipped", "refused", "cancelled")
+
+
+def check_bundle_unchanged(run: Run) -> Check:
+    """The bundle stays byte-identical over what a person does: launch, quit, relaunch, quit, jobs, quit.
+
+    Step 1 is the first launch (import, analysis, stems, playback) after its
+    quit. Then the app is relaunched over the lock file the quit left (the
+    engine-lock probe path, #17253) and quit; then relaunched once more to run
+    a stems job and an analysis job, and quit. The file list and
+    codesign --verify --deep --strict are compared after every step.
+    """
+    check = Check("bundle_unchanged")
+    if run.bundle_before is None:
+        return check.set(UNKNOWN, "no bundle file list was taken before launch")
+    steps = [_bundle_step(run, "first launch, quit")]
+    check.numbers["steps"] = steps
+    unmeasured: list[str] = []
+    for label, with_jobs in (("relaunch, quit", False), ("relaunch, stems + analysis jobs, quit", True)):
+        boot_error = _relaunch(run)
+        if boot_error:
+            unmeasured.append(f"{label}: relaunch did not boot: {boot_error}")
+            break
+        running = _bundle_step(run, label.replace(", quit", "") + " (running)")
+        steps.append(running)
+        if with_jobs:
+            job_problem = _jobs_after_relaunch(run, running)
+            if job_problem:
+                unmeasured.append(f"{label}: {job_problem}")
+            steps.append(_bundle_step(run, label.replace(", quit", "") + " (jobs ended)"))
+        quit_problem = _quit_and_wait(run)
+        if quit_problem:
+            unmeasured.append(f"{label}: {quit_problem}")
+            break
+        steps.append(_bundle_step(run, label))
+    check.numbers["lock_present_before_relaunch"] = run.relaunch_lock_present
+    last = steps[-1]
+    check.numbers.update({"paths": last["paths"], "seal_before": run.bundle_seal_before,
+                          "seal_after": last["seal"], "codesign_after": last["codesign"]})
+    problems = [f"after {s['step']}: {s['problem']}" for s in steps if s["problem"]]
+    if problems:
+        check.defects += problems
+        return check.set(FAIL, "; ".join(problems))
+    if unmeasured:
+        return check.set(UNKNOWN, f"bundle unchanged over {len(steps)} steps, but " + "; ".join(unmeasured))
+    return check.set(PASS, f"{last['paths']} bundle paths unchanged and codesign --verify --deep --strict passes "
+                           f"after each of {len(steps)} steps (launch, relaunch twice, stems and analysis jobs)")
+
+
+# ----- restore after a normal quit (RESCUE-17257) -------------------------------------
+RESTORE_PLAY_S = 6.0
+RESTORE_MENU_WATCH_S = 8.0
+RESTORE_PAUSED_WATCH_S = 3.0
+RESTORE_POSITION_TOLERANCE_MS = 15_000
+
+
+def deck_ids_loaded(mirror: dict[str, Any]) -> list[str]:
+    return [d for d, deck in sorted((mirror.get("decks") or {}).items())
+            if isinstance(deck, dict) and deck.get("stable_id")]
+
+
+def deck_ids_playing(mirror: dict[str, Any]) -> list[str]:
+    return [d for d, deck in sorted((mirror.get("decks") or {}).items())
+            if isinstance(deck, dict) and (deck.get("playing") or deck.get("audible"))]
+
+
+def start_menu_problems(samples: list[dict[str, Any]], meter_rms_max: float | None) -> list[str]:
+    """What is wrong with the relaunch start menu: anything loaded, playing or heard behind it."""
+    problems: list[str] = []
+    if not samples:
+        return ["no ui-mirror publish while the start menu was up"]
+    loaded = sorted({d for m in samples for d in deck_ids_loaded(m)})
+    playing = sorted({d for m in samples for d in deck_ids_playing(m)})
+    if not all(((m.get("start_menu") or {}).get("shown") is True) for m in samples):
+        problems.append("the start menu was not showing for the whole watch")
+    if loaded:
+        problems.append(f"deck(s) {','.join(loaded)} loaded behind the start menu")
+    if playing:
+        problems.append(f"deck(s) {','.join(playing)} playing behind the start menu")
+    if meter_rms_max is not None and meter_rms_max >= RMS_AUDIBLE_MIN:
+        problems.append(f"the output meter read a fresh rms {meter_rms_max:.4f} behind the start menu")
+    return problems
+
+
+def restored_deck_problem(deck: dict[str, Any], track_id: str, positions: list[float],
+                          quit_position_ms: float | None) -> str | None:
+    """Deck 1 after choosing Gig: the same track, near where it was, and paused."""
+    if deck.get("stable_id") != track_id:
+        return f"deck 1 holds {deck.get('stable_id')!r}, not the track playing at quit ({track_id})"
+    if deck.get("playing") or deck.get("audible"):
+        return "deck 1 came back PLAYING after a normal quit"
+    if len(positions) >= 2 and positions[-1] - positions[0] > 200:
+        return f"deck 1 playhead moved {positions[-1] - positions[0]:.0f} ms while it read paused"
+    if quit_position_ms is not None and positions:
+        off = abs(positions[-1] - quit_position_ms)
+        if off > RESTORE_POSITION_TOLERANCE_MS:
+            return (f"deck 1 came back at {positions[-1]:.0f} ms, {off:.0f} ms from where it was at quit "
+                    f"({quit_position_ms:.0f} ms)")
+    return None
+
+
+def _wait_page(engine: Engine) -> dict[str, Any] | None:
+    def page_ready() -> dict[str, Any] | None:
+        mirror = _mirror(engine)
+        lease = engine.call("GET", "/api/v1/state/ui-mirror/lease", timeout=10)[1]
+        return mirror if mirror and isinstance(lease, dict) and lease.get("held") else None
+    return _poll(page_ready, PAGE_TIMEOUT_S)
+
+
+def _choose_gig(engine: Engine) -> str | None:
+    shown = _poll(lambda: (m := _mirror(engine)) and (m.get("start_menu") or {}).get("shown") is True, PAGE_TIMEOUT_S, 0.5)
+    if not shown:
+        return f"the start menu never showed within {PAGE_TIMEOUT_S}s"
+    code, body = _command(engine, {"type": "start_menu_choose", "mode": "performance"})
+    if code != 200:
+        return f"start_menu_choose performance -> {code}: {str(body)[:200]}"
+    return None
+
+
+AX_SCRIPT = Path(__file__).resolve().parent / "acceptance_ax.js"
+AX_TIMEOUT_S = 120
+START_MENU_CARD_NAMES = ["Practice", "Gig", "Library", "Player"]
+GIG_DECK_CONTROL_NAMES = ["play deck 1", "VOCAL stem mute deck 1"]
+# SEPARATE shows only while the deck's track has no stems; the fixture deck track has them by the
+# time restore_after_quit runs (stems_lyrics made them), so it is asked for only when it can show.
+SEPARATE_NAME = "SEPARATE deck 1"
+
+
+def gig_deck_control_names(deck: dict[str, Any]) -> list[str]:
+    """The deck controls restore_after_quit reads by name: SEPARATE only on a track with no stems."""
+    stems = deck.get("stems") if isinstance(deck.get("stems"), dict) else {}
+    return [*GIG_DECK_CONTROL_NAMES, *([SEPARATE_NAME] if stems.get("status") == "unavailable" else [])]
+
+
+def _ax(pid: int, mode: str, arg: str) -> dict[str, Any]:
+    """One acceptance_ax.js call against the app's main process; raises Unmeasurable when it cannot run."""
+    try:
+        out = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", str(AX_SCRIPT), str(pid), mode, arg],
+                             capture_output=True, text=True, timeout=AX_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Unmeasurable(f"accessibility probe did not run: {exc}") from exc
+    if out.returncode != 0:
+        raise Unmeasurable(f"accessibility probe exited {out.returncode}: {out.stderr.strip()[:300]}")
+    try:
+        body = json.loads(out.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError) as exc:
+        raise Unmeasurable(f"accessibility probe printed no JSON: {out.stdout[:200]!r}") from exc
+    return body if isinstance(body, dict) else {}
+
+
+AX_UNTRUSTED = ("this harness's process has no macOS Accessibility permission (AXIsProcessTrusted is false), so no "
+                "control can be read or pressed by name; grant it to the app that runs the harness (for ssh, the "
+                "sshd-keygen-wrapper entry) in System Settings > Privacy & Security > Accessibility")
+
+
+def ax_named_controls_verdict(probes: list[dict[str, Any]], presses: list[dict[str, Any]]) -> tuple[str, str]:
+    """The ax_named_controls verdict from the find probes and the presses (each with ``took_effect``).
+
+    Untrusted is UNKNOWN with the reason, never a silent fall back to the agent command path.
+    """
+    if not probes:
+        return UNKNOWN, "no accessibility probe ran"
+    if any(p.get("trusted") is not True for p in [*probes, *presses]):
+        return UNKNOWN, AX_UNTRUSTED
+    missing = [name for p in probes for name in p.get("missing", [])]
+    if missing:
+        return FAIL, f"controls not readable by accessible name: {', '.join(missing)}"
+    for press in presses:
+        if not press.get("pressed"):
+            return FAIL, f"{press.get('name')!r} could not be pressed by accessible name: {press}"
+        if press.get("took_effect") is not True:
+            return FAIL, f"{press.get('name')!r} took AXPress ({press.get('pressed')}) but nothing happened"
+    found = sum(len(p.get("found", {})) for p in probes)
+    return PASS, (f"{found} controls read by accessible name (start menu cards, play, stem chip"
+                  f"{', SEPARATE' if any(SEPARATE_NAME in p.get('found', {}) for p in probes) else ''}) and "
+                  f"{', '.join(repr(p.get('name')) for p in presses)} pressed by name, each with its effect")
+
+
+# Chromium builds a partial tree for a client that only reads, and acts on no AXPress in it (the
+# alpha.3 fourth build: AXPress answered 0, nothing moved); AXManualAccessibility, Electron's way
+# to ask for the full tree, answers kAXErrorFailure on Electron 44. VoiceOver turns the full tree
+# on by itself; this launch asks for it the documented Chromium way.
+AX_LAUNCH_ARGS = ("--force-renderer-accessibility",)
+
+
+def _press_with_effect(run: Run, engine: Engine, name: str, effect: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+    assert run.shell_pid is not None
+    press = _ax(run.shell_pid, "press", name)
+    press["took_effect"] = bool(press.get("pressed")) and bool(
+        _poll(lambda: (m := _mirror(engine)) is not None and effect(m), 15, 0.5))
+    return press
+
+
+def check_ax_named_controls(run: Run) -> Check:
+    """Read the start menu cards and Gig deck controls by accessible name and press them, through the
+    macOS accessibility API directly, on a launch with Chromium's full accessibility tree.
+
+    Runs after restore_after_quit, which leaves the app quit with deck 1 restored and paused.
+    """
+    check = Check("ax_named_controls")
+    if _app_survivors(run):
+        return check.set(UNKNOWN, "the app is still running from the previous check; cannot relaunch clean")
+    track_id = run.ids_by_title.get(run.fixture.deck_title)
+    boot_error = _relaunch(run, AX_LAUNCH_ARGS)
+    if boot_error:
+        return check.set(UNKNOWN, f"relaunch did not boot: {boot_error}")
+    engine = run.engine
+    assert engine is not None
+    probes: list[dict[str, Any]] = []
+    presses: list[dict[str, Any]] = []
+    try:
+        if _wait_page(engine) is None:
+            return check.set(UNKNOWN, f"performance page never published a mirror lease within {PAGE_TIMEOUT_S}s")
+        if not _poll(lambda: (m := _mirror(engine)) and (m.get("start_menu") or {}).get("shown") is True, PAGE_TIMEOUT_S, 0.5):
+            return check.set(UNKNOWN, f"the start menu never showed within {PAGE_TIMEOUT_S}s")
+        assert run.shell_pid is not None
+        probes.append(_ax(run.shell_pid, "find", json.dumps(START_MENU_CARD_NAMES)))
+        check.numbers["start_menu"] = probes[-1]
+        if probes[-1].get("trusted") is not True:
+            return check.set(UNKNOWN, AX_UNTRUSTED)
+        presses.append(_press_with_effect(run, engine, "Gig", lambda m: (m.get("start_menu") or {}).get("shown") is False))
+        if presses[-1]["took_effect"] and _poll(lambda: (m := _mirror(engine)) and _deck(m).get("stable_id") == track_id, LOAD_TIMEOUT_S, 0.5):
+            mirror = _mirror(engine) or {}
+            wanted = gig_deck_control_names(_deck(mirror))
+            probes.append(_ax(run.shell_pid, "find", json.dumps(wanted)))
+            check.numbers["gig_deck"] = {"wanted": wanted, **probes[-1]}
+            presses.append(_press_with_effect(run, engine, "play deck 1", lambda m: bool(_deck(m).get("playing"))))
+            presses.append(_press_with_effect(run, engine, "play deck 1", lambda m: not _deck(m).get("playing")))
+        check.numbers["presses"] = presses
+    except Unmeasurable as exc:
+        return check.set(UNKNOWN, f"accessibility probe could not run: {exc}")
+    finally:
+        if (quit_problem := _quit_and_wait(run)):
+            check.numbers["final_quit"] = quit_problem
+    verdict, summary = ax_named_controls_verdict(probes, presses)
+    if verdict == FAIL:
+        check.defects.append(summary)
+    return check.set(verdict, summary)
+
+
+def check_restore_after_quit(run: Run) -> Check:
+    """RESCUE-17257: play a deck, quit normally, relaunch; silent with no deck at the start menu,
+    then choosing Gig brings the deck back loaded and paused.
+
+    Runs after bundle_unchanged, which leaves the app quit. The first launch chooses Gig from the
+    start menu (the agent's start_menu_choose, the same path as a card), loads and plays deck 1 so
+    the rescue ring and the saved session both hold it playing, and quits as a confirmed Cmd+Q does.
+    """
+    check = Check("restore_after_quit")
+    if _app_survivors(run):
+        return check.set(UNKNOWN, "the app is still running from the previous check; cannot relaunch clean")
+    track_id = run.ids_by_title.get(run.fixture.deck_title)
+    if not track_id:
+        return check.set(UNKNOWN, f"fixture deck track {run.fixture.deck_title!r} not in library")
+    boot_error = _relaunch(run)
+    if boot_error:
+        return check.set(UNKNOWN, f"first launch did not boot: {boot_error}")
+    engine = run.engine
+    assert engine is not None
+    if _wait_page(engine) is None:
+        return check.set(UNKNOWN, f"performance page never published a mirror lease within {PAGE_TIMEOUT_S}s")
+    problem = _choose_gig(engine)
+    if problem:
+        return check.set(UNKNOWN, f"first launch: {problem}")
+    code, body = _command(engine, {"type": "load", "deck": 1, "stable_id": track_id})
+    if code != 200:
+        return check.set(UNKNOWN, f"first launch: load -> {code}: {str(body)[:200]}")
+    if not _poll(lambda: (m := _mirror(engine)) and _deck(m).get("stable_id") == track_id, LOAD_TIMEOUT_S, 0.25):
+        return check.set(UNKNOWN, f"first launch: deck 1 never loaded {track_id}")
+    code, body = _command(engine, {"type": "play", "deck": 1, "playing": True})
+    if code != 200:
+        return check.set(UNKNOWN, f"first launch: play -> {code}: {str(body)[:200]}")
+    time.sleep(RESTORE_PLAY_S)
+    before_quit = _mirror(engine) or {}
+    quit_position = _position_ms(before_quit)
+    check.numbers.update({"playing_at_quit": bool(_deck(before_quit).get("playing")),
+                          "position_at_quit_ms": quit_position})
+    if not _deck(before_quit).get("playing"):
+        return check.set(UNKNOWN, "deck 1 was not playing at quit, so the quit proves nothing")
+    problem = _quit_and_wait(run)
+    if problem:
+        return check.set(UNKNOWN, f"normal quit: {problem}")
+
+    boot_error = _relaunch(run)
+    if boot_error:
+        return check.set(UNKNOWN, f"relaunch did not boot: {boot_error}")
+    engine = run.engine
+    assert engine is not None
+    if _wait_page(engine) is None:
+        return check.set(UNKNOWN, f"relaunch: performance page never published a mirror lease within {PAGE_TIMEOUT_S}s")
+    if not _poll(lambda: (m := _mirror(engine)) and (m.get("start_menu") or {}).get("shown") is True, PAGE_TIMEOUT_S, 0.5):
+        return check.set(UNKNOWN, f"relaunch: the start menu never showed within {PAGE_TIMEOUT_S}s")
+    samples: list[dict[str, Any]] = []
+    levels: list[float] = []
+    deadline = time.monotonic() + RESTORE_MENU_WATCH_S
+    while time.monotonic() < deadline:
+        mirror = _mirror(engine)
+        if mirror:
+            samples.append(mirror)
+            meter = _meter(mirror)
+            if meter and meter.get("fresh") is True and isinstance(meter.get("rms"), (int, float)):
+                levels.append(float(meter["rms"]))
+        time.sleep(0.5)
+    meter_max = fresh_meter_rms(levels)
+    try:
+        check.numbers["memory_at_relaunch_start_menu"] = _memory_sample(run)
+    except Unmeasurable as exc:
+        check.numbers["memory_at_relaunch_start_menu"] = {"error": str(exc)}
+    check.numbers.update({"start_menu_samples": len(samples), "start_menu_meter_rms_max": meter_max,
+                          "start_menu_meter_fresh_samples": len(levels),
+                          "mode_chosen_at_menu": [((m.get("launch") or {}).get("mode_chosen")) for m in samples[:1]]})
+    menu_problems = start_menu_problems(samples, meter_max)
+    problem = _choose_gig(engine)
+    if problem:
+        menu_problems.append(f"relaunch: {problem}")
+        check.defects += menu_problems
+        return check.set(FAIL if len(menu_problems) > 1 else UNKNOWN, "; ".join(menu_problems))
+    restored = _poll(lambda: (m := _mirror(engine)) and _deck(m).get("stable_id") == track_id and m, LOAD_TIMEOUT_S, 0.25)
+    if not restored:
+        menu_problems.append(f"choosing Gig did not bring deck 1 back with {track_id} within {LOAD_TIMEOUT_S}s")
+    else:
+        positions: list[float] = []
+        last: dict[str, Any] = restored
+        watch_end = time.monotonic() + RESTORE_PAUSED_WATCH_S
+        while time.monotonic() < watch_end:
+            last = _mirror(engine) or last
+            if (pos := _position_ms(last)) is not None:
+                positions.append(pos)
+            if _deck(last).get("playing") or _deck(last).get("audible"):
+                break
+            time.sleep(0.25)
+        check.numbers.update({"restored_position_ms": positions[-1] if positions else None,
+                              "restored_playing": bool(_deck(last).get("playing"))})
+        if (deck_problem := restored_deck_problem(_deck(last), track_id, positions, quit_position)):
+            menu_problems.append(deck_problem)
+
+    quit_problem = _quit_and_wait(run)
+    if quit_problem:
+        check.numbers["final_quit"] = quit_problem
+    if menu_problems:
+        check.defects += menu_problems
+        return check.set(FAIL, "; ".join(menu_problems))
+    return check.set(PASS, f"deck 1 playing at a normal quit; relaunch start menu silent with no deck loaded over "
+                           f"{RESTORE_MENU_WATCH_S:.0f}s; Gig brought it back paused at "
+                           f"{check.numbers.get('restored_position_ms')} ms (quit at {quit_position} ms)")
+
+
+# ----- machine load (analysis budget, alpha.3) ---------------------------------------
+_SYSCTL_BIN = "/usr/sbin/sysctl"
+_MEMORY_PRESSURE_BIN = "/usr/bin/memory_pressure"
+# A machine this busy explains an analysis budget miss; one this idle does not.
+LOAD_PER_CORE_SLOW = 1.0
+SWAP_USED_SLOW = 0.75
+MEMORY_FREE_SLOW_PERCENT = 15
+_SWAP_RE = re.compile(r"total = ([\d.]+)M\s+used = ([\d.]+)M")
+_MEMORY_FREE_RE = re.compile(r"System-wide memory free percentage: (\d+)%")
+
+
+def parse_swap_used_fraction(text: str) -> float:
+    match = _SWAP_RE.search(text)
+    if not match:
+        raise Unmeasurable(f"vm.swapusage unreadable: {text.strip()[:120]}")
+    total, used = float(match.group(1)), float(match.group(2))
+    return 0.0 if total <= 0 else used / total
+
+
+def parse_memory_free_percent(text: str) -> int:
+    match = _MEMORY_FREE_RE.search(text)
+    if not match:
+        raise Unmeasurable(f"memory_pressure unreadable: {text.strip()[-120:]}")
+    return int(match.group(1))
+
+
+def machine_load_sample() -> dict[str, Any]:
+    """One reading of how busy this Mac is: load per core, swap used, free memory."""
+    load1 = os.getloadavg()[0]
+    cores = os.cpu_count() or 1
+    swap = subprocess.run([_SYSCTL_BIN, "-n", "vm.swapusage"], capture_output=True, text=True, check=False)
+    pressure = subprocess.run([_MEMORY_PRESSURE_BIN], capture_output=True, text=True, check=False)
+    return {"at": _now(), "load1": round(load1, 2), "cores": cores, "load_per_core": round(load1 / cores, 2),
+            "swap_used_fraction": round(parse_swap_used_fraction(swap.stdout), 3),
+            "memory_free_percent": parse_memory_free_percent(pressure.stdout)}
+
+
+def machine_load_reasons(samples: list[dict[str, Any]]) -> list[str]:
+    """Why the machine counts as loaded during the window, worst reading per measure."""
+    if not samples:
+        return []
+    reasons: list[str] = []
+    load = max(s["load_per_core"] for s in samples)
+    swap = max(s["swap_used_fraction"] for s in samples)
+    free = min(s["memory_free_percent"] for s in samples)
+    if load > LOAD_PER_CORE_SLOW:
+        reasons.append(f"load {load:.2f} per core")
+    if swap > SWAP_USED_SLOW:
+        reasons.append(f"swap {swap:.0%} used")
+    if free < MEMORY_FREE_SLOW_PERCENT:
+        reasons.append(f"memory {free}% free")
+    return reasons
+
+
+def analysis_speed_verdict(elapsed: float, settled: bool, budget: float, load_reasons: list[str], *,
+                           measured: bool) -> tuple[str, str]:
+    """The budget, judged apart from correctness: a starved machine is SLOW_MACHINE, not a failure."""
+    state = "settled" if settled else "still unsettled"
+    if settled and elapsed <= budget:
+        return PASS, f"analysis settled in {elapsed:.0f}s (budget {budget:.0f}s)"
+    if not measured:
+        return UNKNOWN, f"analysis {state} at {elapsed:.0f}s (budget {budget:.0f}s) and machine load unmeasured"
+    if load_reasons:
+        return SLOW_MACHINE, (f"slow machine: analysis {state} at {elapsed:.0f}s vs {budget:.0f}s budget "
+                              f"under load ({', '.join(load_reasons)})")
+    return FAIL, f"analysis {state} at {elapsed:.0f}s vs {budget:.0f}s budget on an unloaded machine"
+
+
+ANALYSIS_LANES = ("bpm", "key", "loudness", "beatgrid", "waveform")
+
+
+def _lane_wrote(observed: dict[str, Any], lane: str) -> bool:
+    """A record of any outcome (ok, declined, failed) counts; 'missing' or absent does not."""
+    def recorded(status: Any) -> bool:
+        return isinstance(status, str) and bool(status) and status != "missing"
+    if lane == "bpm":
+        return observed.get("bpm") is not None or recorded(observed.get("bpm_status"))
+    if lane == "key":
+        return observed.get("key") is not None or recorded(observed.get("key_status"))
+    if lane == "loudness":
+        return recorded(observed.get("loudness_status"))
+    if lane == "beatgrid":
+        return bool(observed.get("beats")) or recorded(observed.get("beatgrid_status"))
+    if lane == "waveform":
+        return bool(observed.get("preview_points")) or bool(observed.get("local_bytes"))
+    raise ValueError(f"unknown analysis lane {lane!r}")
+
+
+def lanes_without_any_record(observations: dict[str, dict[str, Any]]) -> list[str]:
+    """Lanes that wrote nothing for ANY observed track: dead, not slow."""
+    return [lane for lane in ANALYSIS_LANES
+            if not any(_lane_wrote(observed, lane) for observed in observations.values())]
+
+
+def failed_check_ids(checks: list[Check]) -> list[str]:
+    return [c.id for c in checks if c.verdict not in (PASS, SLOW_MACHINE)]
+
+
+def slow_check_ids(checks: list[Check]) -> list[str]:
+    return [c.id for c in checks if c.verdict == SLOW_MACHINE]
 
 
 # ----- run context ---------------------------------------------------------------
@@ -788,6 +1503,16 @@ class Run:
     # True when this run wrote the SQLite sentinel because state.db was absent.
     real_store_sentinel_seeded: bool = False
     quit_sigkill_control_exercised: bool = False
+    # Bundle file list and codesign verdict taken before launch (bundle_unchanged).
+    bundle_before: dict[str, tuple[str, int, int]] | None = None
+    bundle_seal_before: bool = False
+    # Whether the last quit left .engine.lock behind, at each relaunch (bundle_unchanged).
+    relaunch_lock_present: list[bool] = field(default_factory=list)
+    # Machine load readings taken during the analysis poll (analysis_speed).
+    load_samples: list[dict[str, Any]] = field(default_factory=list)
+    load_unmeasured: str | None = None
+    analysis_elapsed_s: float | None = None
+    analysis_settled: bool = False
 
 
 # ----- helpers --------------------------------------------------------------------
@@ -989,8 +1714,42 @@ def _real_store_stat(shell: Shell) -> dict[str, str | None]:
     return digests
 
 
+def parse_footprint(text: str) -> dict[int, float]:
+    """pid -> footprint MB from `footprint -f bytes -p ...` output.
+
+    Each process section opens with `name [pid]: 64-bit<TAB>Footprint: N B`.
+    Its body names OTHER pids ("Shared with zsh [62765]:"), so only the
+    section header line is read.
+    """
+    found: dict[int, float] = {}
+    for line in text.splitlines():
+        head = re.match(r"^(?!Shared with ).*\[(\d+)\]:\s+\d+-bit\s+Footprint:\s+(\d+)\s*B\b", line)
+        if head:
+            found[int(head.group(1))] = round(int(head.group(2)) / 1048576, 1)
+    return found
+
+
+def _footprint_mb(pids: list[int]) -> dict[int, float]:
+    """phys_footprint per pid (PERF-17246). A pid footprint cannot read is Unmeasurable, never 0."""
+    if not os.access(_FOOTPRINT_BIN, os.X_OK):
+        raise Unmeasurable(f"{_FOOTPRINT_BIN} not found: footprint unmeasurable")
+    args = [_FOOTPRINT_BIN, "-f", "bytes"]
+    for pid in pids:
+        args += ["-p", str(pid)]
+    out = subprocess.run(args, capture_output=True, text=True, timeout=60).stdout
+    found = parse_footprint(out)
+    missing = [pid for pid in pids if pid not in found]
+    if missing:
+        raise Unmeasurable(f"footprint read no phys_footprint for pid(s) {missing}")
+    return found
+
+
+FootprintLookup = Callable[[list[int]], "dict[int, float]"]
+
+
 def memory_sample(shell: Shell, procs: list[Proc], *, shell_pid: int | None, engine_pid: int | None,
-                  seen_before: set[int], responsible: ResponsibleLookup) -> dict[str, Any]:
+                  seen_before: set[int], responsible: ResponsibleLookup,
+                  footprints: FootprintLookup | None = None) -> dict[str, Any]:
     """RSS split for one shell. Renderers come from the shell, never a WebKit path.
 
     Every process lands in exactly one set: the shell, the renderers, the
@@ -1012,7 +1771,17 @@ def memory_sample(shell: Shell, procs: list[Proc], *, shell_pid: int | None, eng
     workers = [p for p in _descendants(main[0].pid, procs) if p.pid not in counted]
     counted |= {p.pid for p in main + workers}
     shell_other = [p for p in _descendants(shell_pid, procs) if p.pid not in counted]
-    return {"shell_mb": _rss_mb(shell_procs), "engine_tree_mb": _rss_mb(main + workers),
+    sample: dict[str, Any] = {}
+    if footprints is not None:
+        # The deck's memory lives in the renderer (decoded PCM, worklet copies)
+        # and the engine process. Engine children are job workers (analysis,
+        # stems), reported but not deck memory (PERF-17246).
+        fp = footprints([p.pid for p in renderers + main + workers])
+        sample = {"webview_fp_mb": round(sum(fp[p.pid] for p in renderers), 1),
+                  "engine_main_fp_mb": round(sum(fp[p.pid] for p in main), 1),
+                  "job_workers_fp_mb": round(sum(fp[p.pid] for p in workers), 1)}
+        sample["deck_fp_mb"] = round(sample["webview_fp_mb"] + sample["engine_main_fp_mb"], 1)
+    return {**sample, "shell_mb": _rss_mb(shell_procs), "engine_tree_mb": _rss_mb(main + workers),
             "engine_main_mb": _rss_mb(main), "engine_workers_mb": _rss_mb(workers),
             "engine_workers": [_short_command(p.command) for p in workers],
             "engine_tree_procs": len(main + workers),
@@ -1021,9 +1790,35 @@ def memory_sample(shell: Shell, procs: list[Proc], *, shell_pid: int | None, eng
             "total_mb": _rss_mb(shell_procs + main + workers + renderers + shell_other)}
 
 
-def _memory_sample(run: Run) -> dict[str, Any]:
+def _memory_sample(run: Run, *, footprints: FootprintLookup | None = None) -> dict[str, Any]:
     return memory_sample(run.shell, _ps(), shell_pid=run.shell_pid, engine_pid=run.shell.engine_pid(run.home),
-                         seen_before=run.pids_before_launch, responsible=_responsible_pid)
+                         seen_before=run.pids_before_launch, responsible=_responsible_pid, footprints=footprints)
+
+
+def settled_memory_sample(sample: Callable[[], dict[str, Any]], *, min_s: float = MEMORY_SETTLE_MIN_S,
+                          poll_s: float = MEMORY_SETTLE_POLL_S, stable_mb: float = MEMORY_SETTLE_STABLE_MB,
+                          max_s: float = MEMORY_SETTLE_MAX_S, clock: Callable[[], float] = time.monotonic,
+                          sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
+    """A footprint sample taken once deck memory stops moving (the renderer's GC has run).
+
+    Nothing is read before min_s: an ejected track's PCM sits unchanged until
+    the GC, so an early pair of polls would look settled while still holding
+    it. After that, two consecutive polls of deck_fp_mb within stable_mb are
+    settled. At max_s the last poll is returned with settled False, so a
+    still-moving number is reported as such and never passed off as settled.
+    """
+    started = clock()
+    sleep(min_s)
+    previous = sample()
+    while True:
+        sleep(poll_s)
+        current = sample()
+        waited = round(clock() - started, 1)
+        if abs(current["deck_fp_mb"] - previous["deck_fp_mb"]) < stable_mb:
+            return {**current, "settled": True, "settle_s": waited}
+        if waited >= max_s:
+            return {**current, "settled": False, "settle_s": waited}
+        previous = current
 
 
 def _note_owned_renderers(run: Run) -> None:
@@ -1126,14 +1921,16 @@ def quit_problems(quit_s: float, survivors: int, exit_ms: list[int], sigkill_lin
 
 def pending_stems_problem(job_id: str | None, status: str | None, seconds: float | None,
                           unstemmed: list[str], total: int, error: Any = None,
-                          control_id: str | None = None) -> str | None:
-    """The pending-scope job must fail on the truncated file, and every other track needs a bundle.
+                          control_id: str | None = None,
+                          resolved_ids: list[str] | None = None) -> str | None:
+    """The whole-library job must stem every fixture track and leave the truncated control out.
 
-    scope=pending selects the truncated control. The local worker records that
-    decode failure and exits nonzero. A succeeded job never ran that rejection.
-    A failed job passes only when its error names that control's stable id.
-    Any other failure is a different fault. A failure that left fixture tracks
-    unstemmed is still a failure.
+    scope=pending is resolved at enqueue to the enrich card's not-yet songs
+    (STEM-58, apps/webui/server/stems_scope.py). After analysis has read the
+    truncated control it counts as cannot-be-made, so the card does not offer
+    it and the job must not select it (alpha.2 and alpha.3 failed here
+    because this check still expected the job to fail on it). The decode
+    failure itself is proved by its own explicit job (decode_control_problem).
     """
     if not job_id:
         return "stems (whole library): the stems job was refused"
@@ -1142,16 +1939,41 @@ def pending_stems_problem(job_id: str | None, status: str | None, seconds: float
     if unstemmed:
         return (f"stems (whole library): job {job_id} {status} in {seconds}s but "
                 f"{len(unstemmed)} of {total} fixture tracks have no real stem bundle: {unstemmed}")
-    if status == "failed":
-        text = error if isinstance(error, str) else "" if error is None else str(error)
-        if isinstance(control_id, str) and control_id and control_id in text:
-            return None
-        return (f"stems (whole library): job {job_id} failed in {seconds}s but the error does not "
-                f"name the truncated control {control_id!r}: {text[:200]}")
+    if status != "succeeded":
+        return f"stems (whole library): job {job_id} {status} in {seconds}s: {str(error)[:200]}"
+    if not isinstance(resolved_ids, list):
+        return (f"stems (whole library): job {job_id} carries no resolved stable_ids, so what it "
+                "selected cannot be judged")
+    if control_id and control_id in resolved_ids:
+        return (f"stems (whole library): job {job_id} selected the truncated control {control_id!r}, "
+                "which the library already knows cannot be separated")
+    return None
+
+
+def decode_control_stems_payload(control_id: str) -> dict[str, Any]:
+    """The negative control: separate ONLY the truncated file, by explicit id."""
+    return {"stable_ids": [control_id], "tier": "LOCAL"}
+
+
+def decode_control_problem(job_id: str | None, status: str | None, error: Any,
+                           control_id: str | None) -> str | None:
+    """The explicit control job must fail, and its error must name the truncated track.
+
+    The local worker records each decode failure as ``<stable_id>: <error>``
+    and exits nonzero (scripts/stems_local_worker.py); the runner keeps that
+    stderr tail in the job's error.
+    """
+    if not job_id:
+        return "stems decode control: the control job was not created"
+    if status not in TERMINAL_JOB_STATES:
+        return f"stems decode control: job {job_id} still {status} at the deadline"
     if status == "succeeded":
-        return (f"stems (whole library): job {job_id} succeeded in {seconds}s but the "
-                f"truncated control did not fail the pending-scope job")
-    return f"stems (whole library): job {job_id} {status}: {str(error)[:200]}"
+        return f"stems decode control: job {job_id} succeeded on the truncated control {control_id!r}"
+    text = error if isinstance(error, str) else "" if error is None else str(error)
+    if status == "failed" and control_id and control_id in text:
+        return None
+    return (f"stems decode control: job {job_id} {status} but its error does not name the truncated "
+            f"control {control_id!r}: {text[:200]}")
 
 
 def fixture_words_in(text: str, words: list[str]) -> list[str]:
@@ -1680,9 +2502,14 @@ def audio_verdict(moving: bool, silent: bool, playing: dict[str, Any], paused: d
     if playing["rms_max"] < RMS_AUDIBLE_MIN:
         return FAIL, (f"deck plays (playhead +{advanced:.0f} ms) but the meter max is {playing['rms_max']} "
                       f"< {RMS_AUDIBLE_MIN}: silent output ({playing['fresh_samples']} fresh samples)")
+    first_audible = playing.get("first_audible_s")
+    if first_audible is None or first_audible > AUDIBLE_WITHIN_S:
+        return FAIL, (f"first audible meter reading {first_audible}s after play, over the "
+                      f"{AUDIBLE_WITHIN_S}s limit")
     if not device_ok:
         return FAIL, f"playback is audible (rms max {playing['rms_max']:.4f}) but the output-health surface is broken"
-    return PASS, f"rms max {playing['rms_max']:.4f} while playing (+{advanced:.0f} ms), silent after pause"
+    return PASS, (f"rms max {playing['rms_max']:.4f} while playing (+{advanced:.0f} ms), first audible "
+                  f"{first_audible:.2f}s after play, silent after pause")
 
 
 def check_audio_plays(run: Run) -> Check:
@@ -1708,7 +2535,7 @@ def check_audio_plays(run: Run) -> Check:
         return check.set(FAIL, f"play command -> {code}: {str(body)[:300]}")
     moving = _poll(lambda: (m := _mirror(engine)) and (_position_ms(m) or 0) > start_pos + 200, PLAY_START_MAX_S, 0.1)
     check.numbers["play_to_motion_s"] = round(time.monotonic() - t0, 2) if moving else None
-    playing = _sample(engine, PLAY_SAMPLE_S)
+    playing = _sample(engine, PLAY_SAMPLE_S, play_started=t0)
     t1 = time.monotonic()
     code, body = _command(engine, {"type": "play", "deck": 1, "playing": False})
     if code != 200:
@@ -1767,13 +2594,14 @@ def _meter(mirror: dict[str, Any]) -> dict[str, Any] | None:
     return meter if isinstance(meter, dict) else None
 
 
-def _sample(engine: Engine, seconds: float) -> dict[str, Any]:
+def _sample(engine: Engine, seconds: float, play_started: float | None = None) -> dict[str, Any]:
     """Sample the page's own output meter (audio_health.meter: rms + age + fresh).
 
     A level only counts when the meter calls it FRESH: the meter keeps its
     last value when sampling stops, so a stale rms is not a current level.
     """
     levels, stale, positions, playing_seen, audible_seen, meters = [], 0, [], False, False, 0
+    first_audible_s: float | None = None
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         mirror = _mirror(engine)
@@ -1783,6 +2611,9 @@ def _sample(engine: Engine, seconds: float) -> dict[str, Any]:
                 meters += 1
                 if meter.get("fresh") is True and isinstance(meter.get("rms"), (int, float)):
                     levels.append(float(meter["rms"]))
+                    if (play_started is not None and first_audible_s is None
+                            and float(meter["rms"]) >= RMS_AUDIBLE_MIN):
+                        first_audible_s = round(time.monotonic() - play_started, 2)
                 else:
                     stale += 1
             pos = _position_ms(mirror)
@@ -1796,7 +2627,53 @@ def _sample(engine: Engine, seconds: float) -> dict[str, Any]:
             "rms_nonzero_samples": sum(1 for v in levels if v >= RMS_AUDIBLE_MIN),
             "position_first": positions[0] if positions else None,
             "position_last": positions[-1] if positions else None,
-            "playing_seen": playing_seen, "audible_seen": audible_seen}
+            "playing_seen": playing_seen, "audible_seen": audible_seen, "first_audible_s": first_audible_s}
+
+
+def judge_memory_cycles(before: dict[str, Any], after: dict[str, Any], cycles: int) -> tuple[str, str, dict[str, Any]]:
+    """Verdict, summary and numbers for deck memory across load/eject cycles (PERF-17246).
+
+    Judged: the settled deck footprint (renderer plus engine process) retained
+    per cycle, and that footprint against the register's warn and alarm lines.
+    Job workers are engine children (analysis, stems); they are reported and
+    never judged here: the alpha.3 run's 1.17 GB of them was a stems
+    separation, not a deck. A sample that never settled cannot PASS.
+    """
+    retained = round(after["deck_fp_mb"] - before["deck_fp_mb"], 1)
+    per_cycle = round(retained / cycles, 1)
+    numbers: dict[str, Any] = {
+        "retained_mb": retained, "retained_per_cycle_mb": per_cycle,
+        "thresholds_mb": {"retained_per_cycle": MEMORY_RETAINED_PER_CYCLE_MB, "warn": RSS_WARN_MB,
+                          "alarm": RSS_ALARM_MB, "measure": "phys_footprint after the renderer's GC settled",
+                          "source": "private-path-redacted RAM / decoded PCM"},
+    }
+    watched = ("webview_fp_mb", "engine_main_fp_mb")
+    over = [k for k in watched if after[k] >= RSS_WARN_MB]
+    over_alarm = [k for k in over if after[k] >= RSS_ALARM_MB]
+    numbers["over_budget"] = over
+    if over_alarm:
+        numbers["over_alarm_mb"] = {k: after[k] for k in over_alarm}
+    summary = (f"deck footprint {before['deck_fp_mb']} -> {after['deck_fp_mb']} MB after {cycles} load/eject "
+               f"cycles = {per_cycle} MB retained per cycle (renderer {after['webview_fp_mb']}, engine "
+               f"{after['engine_main_fp_mb']}; job workers {after['job_workers_fp_mb']} MB, not judged)")
+    problems = []
+    if per_cycle > MEMORY_RETAINED_PER_CYCLE_MB:
+        problems.append(f"retains {per_cycle} MB per cycle, over {MEMORY_RETAINED_PER_CYCLE_MB} MB: a leak")
+    if over:
+        problems.append(f"over the {RSS_WARN_MB} MB warn line: {over}"
+                        + (f"; over the {RSS_ALARM_MB} MB alarm line: {over_alarm}" if over_alarm else ""))
+    if problems:
+        return FAIL, f"{summary}; " + "; ".join(problems), numbers
+    unsettled = [name for name, sample in (("before", before), ("after", after)) if not sample.get("settled")]
+    if unsettled:
+        return UNKNOWN, f"{summary}; footprint still moving after {MEMORY_SETTLE_MAX_S:.0f}s: {unsettled}", numbers
+    return PASS, summary, numbers
+
+
+def _wait_deck(engine: Engine, stable_id: str | None) -> bool:
+    """Deck 1 reports stable_id (None = empty) within MEMORY_LOAD_WAIT_S."""
+    return bool(_poll(lambda: (m := _mirror(engine)) is not None and _deck(m).get("stable_id") == stable_id,
+                      MEMORY_LOAD_WAIT_S, 0.25))
 
 
 def check_memory(run: Run) -> Check:
@@ -1805,34 +2682,28 @@ def check_memory(run: Run) -> Check:
     assert engine is not None
     check.numbers["boot"] = run.memory_boot
     ids = [run.ids_by_title[t["title"]] for t in run.fixture.tracks if t["title"] in run.ids_by_title]
+    sample = lambda: _memory_sample(run, footprints=_footprint_mb)  # noqa: E731
+    code, body = _command(engine, {"type": "unload", "deck": 1})
+    if code != 200 or not _wait_deck(engine, None):
+        return check.set(UNKNOWN, f"deck 1 could not be emptied before the cycles: {code} {str(body)[:200]}")
+    before = settled_memory_sample(sample)
+    check.numbers["before_cycles"] = before
     for cycle in range(MEMORY_CYCLES):
         track_id = ids[cycle % len(ids)]
-        for command in ({"type": "load", "deck": 1, "stable_id": track_id}, {"type": "unload", "deck": 1}):
+        for command, want in (({"type": "load", "deck": 1, "stable_id": track_id}, track_id),
+                              ({"type": "unload", "deck": 1}, None)):
             code, body = _command(engine, command)
             if code != 200:
                 return check.set(UNKNOWN, f"cycle {cycle + 1} {command['type']} -> {code}: {str(body)[:200]}")
-    time.sleep(2)
-    after = _memory_sample(run)
+            if not _wait_deck(engine, want):
+                return check.set(UNKNOWN, f"cycle {cycle + 1}: deck 1 never reported {want!r} "
+                                          f"within {MEMORY_LOAD_WAIT_S:.0f}s")
+    after = settled_memory_sample(sample)
     check.numbers["after_cycles"] = after
     check.numbers["cycles"] = MEMORY_CYCLES
-    check.numbers["thresholds_mb"] = {"warn": RSS_WARN_MB, "alarm": RSS_ALARM_MB,
-                                      "source": "private-path-redacted RAM / decoded PCM"}
-    check.numbers["delta_total_mb"] = round(after["total_mb"] - run.memory_boot["total_mb"], 1)
-    watched = ("engine_tree_mb", "webview_mb")
-    over = [k for k in watched if after[k] >= RSS_WARN_MB]
-    over_alarm = [k for k in over if after[k] >= RSS_ALARM_MB]
-    check.numbers["over_budget"] = over
-    if over_alarm:
-        check.numbers["over_alarm_mb"] = {k: after[k] for k in over_alarm}
-    summary = (f"boot {run.memory_boot['total_mb']} MB -> {after['total_mb']} MB after "
-               f"{MEMORY_CYCLES} load/eject cycles (engine tree {after['engine_tree_mb']}, of which workers "
-               f"{after['engine_workers_mb']}; webview {after['webview_mb']})")
-    if over:
-        note = f"over the {RSS_WARN_MB} MB warn line: {over}"
-        if over_alarm:
-            note += f"; over the {RSS_ALARM_MB} MB alarm line: {over_alarm}"
-        return check.set(FAIL, f"{summary}; {note}")
-    return check.set(PASS, summary)
+    verdict, summary, judged = judge_memory_cycles(before, after, MEMORY_CYCLES)
+    check.numbers.update(judged)
+    return check.set(verdict, summary)
 
 
 def check_memory_after_boot(run: Run) -> Check:
@@ -2058,6 +2929,23 @@ def _worker_mentions(logs_dir: Path) -> dict[str, int]:
             for log in sorted(logs_dir.glob("*")) if log.is_file()}
 
 
+# The engine logs each job worker's start and exit with the worker's script name
+# and its bounded, scrubbed stderr tail (apps/shared/worker_log.py, STEM-17243).
+STEMS_WORKER_LOG_NEEDLE = " worker stems_"
+WORKER_LOG_TAIL_LINES = 40
+
+
+def stems_worker_log_tail(logs_dir: Path, limit: int = WORKER_LOG_TAIL_LINES) -> list[str]:
+    """The engine log's last stems-worker lines (start, exit, stderr tail), oldest first."""
+    lines: list[str] = []
+    for name in ("engine.log", "engine-warn.log"):
+        log = logs_dir / name
+        if log.is_file():
+            lines += [f"{name}: {line}" for line in log.read_text(errors="replace").splitlines()
+                      if STEMS_WORKER_LOG_NEEDLE in line]
+    return lines[-limit:]
+
+
 @dataclass
 class StemsProbe:
     engine: Engine
@@ -2082,6 +2970,15 @@ class StemsProbe:
             return {}
         return self.engine.call("GET", f"/api/v1/jobs/{self.pending_id}")[1] or {}
 
+    def wait_for_job(self, job_id: str, deadline: float) -> dict[str, Any]:
+        """One job's terminal record, bounded by the shared stems deadline."""
+        while True:
+            body = self.engine.call("GET", f"/api/v1/jobs/{job_id}")[1]
+            current = body if isinstance(body, dict) else {}
+            if current.get("status") in TERMINAL_JOB_STATES or time.monotonic() >= deadline:
+                return current
+            time.sleep(3)
+
     def wait_until_lane_terminal(self, lane: str, deadline: float) -> dict[str, Any]:
         """This lane's own terminal item. A stem bundle from another job does not settle it."""
         item: dict[str, Any] = {}
@@ -2102,6 +2999,23 @@ class StemsProbe:
             if (lyrics_settled and pending_settled) or time.monotonic() >= deadline:
                 return stems, lyrics
             time.sleep(5)
+
+
+def _run_decode_control(run: Run, check: Check, probe: StemsProbe, deadline: float) -> dict[str, Any]:
+    """Enqueue the explicit truncated-file job after the pending job settled; wait for its end."""
+    engine = run.engine
+    assert engine is not None
+    control_id = run.ids_by_title.get(run.fixture.negative_title)
+    if not control_id:
+        return {}
+    payload = decode_control_stems_payload(control_id)
+    code, job, _ = engine.call("POST", "/api/v1/jobs", {"kind": "stems.separate", "payload": payload})
+    check.evidence.append(f"decode control stems.separate {json.dumps(payload)} -> {code}: {str(job)[:300]}")
+    if code != 201 or not isinstance(job, dict) or not isinstance(job.get("id"), str):
+        return {}
+    current = probe.wait_for_job(job["id"], deadline)
+    check.numbers["decode_control_job"] = {k: current.get(k) for k in ("id", "status", "error", "message")}
+    return current
 
 
 def _per_track_enqueue_problem(check: Check, track_id: str) -> str | None:
@@ -2136,6 +3050,7 @@ def check_stems_lyrics(run: Run, check: Check, deadline: float) -> Check:
     # One absolute deadline for the per-track lane and the scope=pending job:
     # a hang in either is bounded by the same stems deadline, never by two.
     stems, lyrics = probe.wait_for_pending_and_lyrics(deadline)
+    control_job = _run_decode_control(run, check, probe, deadline)
     per_track = {t["title"]: _stem_bundle(engine, run.ids_by_title.get(t["title"], ""), t["duration_ms"] / 1000)
                  for t in run.fixture.tracks if t["title"] != run.fixture.negative_title}
     pending = probe.pending_job()
@@ -2158,22 +3073,36 @@ def check_stems_lyrics(run: Run, check: Check, deadline: float) -> Check:
     if lyrics:
         text = " ".join(str(line.get("text", "")) for line in lyrics.get("lines", []))
         check.numbers["lyrics_known_words_matched"] = fixture_words_in(text, run.fixture.lyrics_words)
-    if not sum(mentions.values()):
-        check.defects.append(f"stems worker output is not captured: 0 mentions of the worker in {sorted(mentions)}")
+    uncaptured = (None if sum(mentions.values()) else
+                  f"stems worker output is not captured: 0 mentions of the worker in {sorted(mentions)}")
     unstemmed = [title for title, bundle in per_track.items() if not (bundle and bundle["real"])]
     control_id = run.ids_by_title.get(run.fixture.negative_title)
     check.numbers["truncated_control_id"] = control_id
+    pending_payload = pending.get("payload") if isinstance(pending.get("payload"), dict) else {}
+    resolved_ids = pending_payload.get("stable_ids")
+    check.numbers["pending_job"]["resolved_from"] = pending_payload.get("resolved_from")
+    check.numbers["pending_job"]["stable_ids"] = resolved_ids
     problems = [p for p in (
         pending_stems_problem(probe.pending_id, pending.get("status"), check.numbers["pending_job"]["seconds"],
-                              unstemmed, len(per_track), pending.get("error"), control_id),
+                              unstemmed, len(per_track), pending.get("error"), control_id,
+                              resolved_ids if isinstance(resolved_ids, list) else None),
+        decode_control_problem(control_job.get("id"), control_job.get("status"), control_job.get("error"),
+                               control_id),
         track_stems_problem(per_track_bundle, per_track_item, enqueue_problem),
         lyrics_problem(bool(lyrics), items["lyrics"], bool(stems and stems["real"]),
                        check.numbers.get("lyrics_known_words_matched")),
+        uncaptured,
     ) if p]
+    tail = stems_worker_log_tail(run.shell.data_dir(run.home) / "logs")
+    check.numbers["stems_worker_log_tail"] = tail
+    if problems:
+        # The worker's own account of the failure, so the report says why.
+        check.evidence.append("stems worker lines in the engine log (last "
+                              f"{WORKER_LOG_TAIL_LINES}):\n" + ("\n".join(tail) or "(none)"))
     if not problems:
-        return check.set(PASS, f"pending stems job failed on the truncated control and all "
-                               f"{len(per_track)} fixture tracks except that control stemmed; "
-                               "each required part streamed; vocal track lyrics present")
+        return check.set(PASS, f"pending stems job left the truncated control out and stemmed all "
+                               f"{len(per_track)} other fixture tracks; the explicit control job failed "
+                               "naming it; each required part streamed; vocal track lyrics present")
     check.defects += problems
     return check.set(FAIL, "; ".join(problems))
 
@@ -2449,13 +3378,28 @@ def _analysis_settled(run: Run, observations: dict[str, dict[str, Any]], negativ
     return not negative_id or _negative_terminal(observations.get(run.fixture.negative_title))
 
 
+def _note_machine_load(run: Run) -> None:
+    try:
+        run.load_samples.append(machine_load_sample())
+    except (Unmeasurable, OSError) as exc:
+        run.load_unmeasured = str(exc)
+
+
 def _poll_analysis(run: Run, engine: Engine,
-                   negative_id: str | None) -> tuple[dict[str, dict[str, Any]], float]:
-    """Observe the subjects and the negative control until settled or out of budget."""
+                   negative_id: str | None) -> tuple[dict[str, dict[str, Any]], float, bool]:
+    """Observe the subjects and the negative control until settled or the hard deadline.
+
+    Machine load is sampled at the start and every LOAD_SAMPLE_EVERY_S.
+    """
     started = time.monotonic()
-    deadline = started + ANALYSIS_BUDGET_S
+    deadline = started + ANALYSIS_HARD_DEADLINE_S
     observations: dict[str, dict[str, Any]] = {}
+    next_load = started
+    settled = False
     while True:
+        if time.monotonic() >= next_load:
+            _note_machine_load(run)
+            next_load = time.monotonic() + LOAD_SAMPLE_EVERY_S
         _phase, _error, logs = _refresh_view(engine)
         wanted = [(subject["title"], run.ids_by_title.get(subject["title"]))
                   for subject in run.fixture.analysis_subjects]
@@ -2467,10 +3411,12 @@ def _poll_analysis(run: Run, engine: Engine,
             observed = _observe_track(engine, stable_id)
             observed["log_lines"] = [line for line in logs if stable_id in line][:8]
             observations[title] = observed
-        if _analysis_settled(run, observations, negative_id) or time.monotonic() >= deadline:
+        settled = _analysis_settled(run, observations, negative_id)
+        if settled or time.monotonic() >= deadline:
             break
         time.sleep(3)
-    return observations, round(time.monotonic() - started, 1)
+    _note_machine_load(run)
+    return observations, round(time.monotonic() - started, 1), settled
 
 
 def _has_analysis_result(observed: dict[str, Any] | None) -> bool:
@@ -2527,9 +3473,17 @@ def check_analysis(run: Run) -> Check:
             "analysis HTTP did not return its success status; stored results are not accepted")
         check.defects += problems
         return check.set(FAIL, "; ".join(problems))
-    observations, elapsed = _poll_analysis(run, engine, negative_id)
+    observations, elapsed, settled = _poll_analysis(run, engine, negative_id)
+    run.analysis_elapsed_s, run.analysis_settled = elapsed, settled
     phase, error, _logs = _refresh_view(engine)
+    subjects_seen = {t: o for t, o in observations.items() if t != run.fixture.negative_title}
+    dead_lanes = lanes_without_any_record(subjects_seen)
+    if dead_lanes:
+        problems.append(f"analysis: lane(s) {dead_lanes} wrote no record for any track in {elapsed}s "
+                        f"(hard deadline {ANALYSIS_HARD_DEADLINE_S}s): never started, not slow")
     check.numbers.update({"analysis_seconds": elapsed, "analysis_budget_s": ANALYSIS_BUDGET_S,
+                          "analysis_hard_deadline_s": ANALYSIS_HARD_DEADLINE_S, "settled": settled,
+                          "lanes_without_any_record": dead_lanes,
                           "refresh_phase": phase, "refresh_error": error,
                           "tracks": {title: _compact_observation(obs) for title, obs in observations.items()}})
     if elapsed > ANALYSIS_BUDGET_S:
@@ -2548,6 +3502,22 @@ def check_analysis(run: Run) -> Check:
         for subject in run.fixture.analysis_subjects
     )
     return check.set(PASS, f"analyzed in {elapsed}s (budget {ANALYSIS_BUDGET_S}s); {summary}")
+
+
+def check_analysis_speed(run: Run) -> Check:
+    """The analysis budget, reported apart from correctness, with the machine's load beside it."""
+    check = Check("analysis_speed")
+    if run.analysis_elapsed_s is None:
+        return check.set(UNKNOWN, "analysis did not run")
+    reasons = machine_load_reasons(run.load_samples)
+    check.numbers.update({"analysis_seconds": run.analysis_elapsed_s, "settled": run.analysis_settled,
+                          "budget_s": ANALYSIS_BUDGET_S, "load_samples": run.load_samples,
+                          "load_reasons": reasons, "load_unmeasured": run.load_unmeasured,
+                          "thresholds": {"load_per_core": LOAD_PER_CORE_SLOW, "swap_used": SWAP_USED_SLOW,
+                                         "memory_free_percent": MEMORY_FREE_SLOW_PERCENT}})
+    verdict, summary = analysis_speed_verdict(run.analysis_elapsed_s, run.analysis_settled, ANALYSIS_BUDGET_S,
+                                              reasons, measured=bool(run.load_samples))
+    return check.set(verdict, summary)
 
 
 def _restore_negative_carrier_for_analysis(run: Run, analysis: Check) -> None:
@@ -2757,16 +3727,25 @@ def _capture_fixture_record(root: Path) -> FixtureRecord:
 
 
 # ----- orchestration ----------------------------------------------------------------
-def _boot(run: Run) -> str | None:
-    """Launch and wait for a healthy engine in the isolated data dir. None = ok."""
+def _boot(run: Run, *, stale_engine_pid: int | None = None, app_args: tuple[str, ...] = ()) -> str | None:
+    """Launch and wait for a healthy engine in the isolated data dir. None = ok.
+
+    On a relaunch the last quit's lock file is still there: its port is read
+    only once the lock names a new engine pid.
+    """
     try:
         refuse_unisolated_launch(run.shell, run.home, run.env, run.account_home)
     except Refused as exc:
         raise Refused(str(exc), run.fixture.record()) from exc
     run.pids_before_launch = {p.pid for p in _ps()}
     run.launched_at = time.monotonic()
-    run.shell.launch(run.env)
-    port = _poll(lambda: run.shell.engine_port(run.home), BOOT_TIMEOUT_S)
+    run.shell.launch(run.env, app_args) if app_args else run.shell.launch(run.env)
+    def fresh_port() -> int | None:
+        if stale_engine_pid is not None and run.shell.engine_pid(run.home) in (stale_engine_pid, None):
+            return None
+        return run.shell.engine_port(run.home)
+
+    port = _poll(fresh_port, BOOT_TIMEOUT_S)
     if port is None:
         return f"no .engine.lock in {run.shell.data_dir(run.home)} within {BOOT_TIMEOUT_S}s"
     engine = run.engine = Engine(port)
@@ -2887,6 +3866,13 @@ def _begin_acceptance(
 def _launch_and_check(run: Run, result: dict[str, Any], checks: list[Check],
                       real_before: dict[str, str | None]) -> tuple[dict[str, Any], int]:
     shell, home = run.shell, run.home
+    gatekeeper = check_gatekeeper_first_launch(shell.app)
+    checks.append(gatekeeper)
+    if gatekeeper.verdict != PASS:
+        _log(f"gatekeeper is {gatekeeper.verdict}: not launching an app a person could not open")
+        return _finish(result, checks, run, real_before)
+    run.bundle_seal_before = bundle_seal_ok(shell.app)[0]
+    run.bundle_before = bundle_file_list(shell.app)
     isolation = Check("isolation")
     checks.append(isolation)
     _log(f"launching {shell.app} with HOME={home}")
@@ -2931,13 +3917,20 @@ def _launch_and_check(run: Run, result: dict[str, Any], checks: list[Check],
     # clean_quit stays last.
     analysis_check = _guarded(check_analysis, run)
     checks.append(analysis_check)
+    checks.append(_guarded(check_analysis_speed, run))
+    checks.extend(_guarded(fn, run) for fn in (check_deck_load, check_audio_plays))
+    # Memory before stems start (PERF-17246): a running separation's job workers
+    # (1.17 GB of torch in the alpha.3 run) are not deck memory, and were most
+    # of what this check used to measure.
+    checks.append(_guarded(check_memory_after_boot, run, "memory"))
     stems_deadline = time.monotonic() + max(run.stems_timeout_s, run.lyrics_timeout_s)
     _guarded_call(start_stems_lyrics, run, stems_check)
-    checks.extend(_guarded(fn, run) for fn in (check_deck_load, check_audio_plays))
-    checks.append(_guarded(check_memory_after_boot, run, "memory"))
     checks.append(_guarded(lambda r: check_stems_lyrics(r, stems_check, stems_deadline), run, "stems_lyrics"))
     _restore_negative_carrier_for_analysis(run, analysis_check)
     checks.append(_guarded(check_clean_quit, run))
+    checks.append(_guarded(check_bundle_unchanged, run))
+    checks.append(_guarded(check_restore_after_quit, run))
+    checks.append(_guarded(check_ax_named_controls, run))
     return _finish(result, checks, run, real_before)
 
 
@@ -3046,9 +4039,10 @@ def _finish(result: dict[str, Any], checks: list[Check], run: Run,
     checks.append(guard)
     result["checks"] = [asdict(c) for c in checks]
     result["finished_at"] = _now()
-    failed = [c.id for c in checks if c.verdict != PASS]
+    failed = failed_check_ids(checks)
     result["overall"] = PASS if not failed else FAIL
     result["failed_checks"] = failed
+    result["slow_checks"] = slow_check_ids(checks)
     result["defects"] = [f"{c.id}: {d}" for c in checks for d in c.defects]
     return result, 0 if not failed else 1
 
@@ -3184,9 +4178,11 @@ def _print_report(result: dict[str, Any]) -> None:
         return
     print(f"app {result['app']} sha {result['identity'].get('git_sha_full', '')[:12]} host {result['host']}")
     for check in result["checks"]:
-        print(f"  {check['verdict']:<8} {check['id']:<22} {check['summary']}")
+        print(f"  {check['verdict']:<12} {check['id']:<22} {check['summary']}")
     for defect in result["defects"]:
         print(f"  DEFECT  {defect}")
+    if result.get("slow_checks"):
+        print(f"SLOW MACHINE (not a failure): {', '.join(result['slow_checks'])}")
     print(f"OVERALL {result['overall']}" + (f" (failed: {', '.join(result['failed_checks'])})" if result["failed_checks"] else ""))
 
 

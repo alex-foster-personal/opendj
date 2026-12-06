@@ -486,7 +486,7 @@ def test_start_drains_that_batch_for_real_off_the_calling_thread(drained: _Drain
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_the_child_and_its_pool_workers_run_at_the_lowest_priority(drained: _Drained) -> None:
     """Read from the live processes, not reported by them."""

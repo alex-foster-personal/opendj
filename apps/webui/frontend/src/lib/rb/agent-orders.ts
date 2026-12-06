@@ -28,7 +28,10 @@ import type { AgentPlanMirror, PlanRunner, PlanStateView } from './agent-plan';
 import { autoPlayHandoffInFlight, registerAgentPlanStatus } from './auto-play-plan-gate';
 import { everyStemPartSilent } from '$lib/sets/deck-audibility';
 import { setPlanOverlay } from './plan-overlay-store.svelte';
+import { planStemCommandWaitsForFirstUse } from './audio-engine-stem-routing';
 import { deckPlayingRefusal, playingDeckReplaced, type DeckPlayingRefusal } from './agent-load-refusal';
+import { agentStemCommandRefusal } from './agent-stem-refusal';
+import { refusalCodeOf } from './performance-refusal-code';
 import { LEASE_HEADER } from './leased-mirror-publisher';
 import { rustCommandUnsupported } from '$lib/audio-engine/rust-mode.svelte';
 
@@ -64,8 +67,10 @@ interface AgentStepResult {
 	status: 'succeeded' | 'failed' | 'skipped';
 	error?: string;
 	/** AGENT-8332: a known refusal names itself, so the CLI and MCP can say why
-	 * and what to send instead (`deck_playing`: the deck, its track, the override). */
-	code?: DeckPlayingRefusal['code'];
+	 * and what to send instead (`deck_playing`: the deck, its track, the override).
+	 * AGENT-17258: every failed step carries the stable code of its refusal
+	 * (performance-refusal-code.ts: `no_stems`, `no_track`, `invalid`, ... or `unknown`). */
+	code?: string;
 	detail?: DeckPlayingRefusal['detail'];
 	/** browser_select_playlist answers at first rows (`complete` false means more
 	 * are coming); a plan answers with its id, status and current bar (AGENT-24);
@@ -92,7 +97,11 @@ async function _plans(): Promise<PlanRunner> {
 	const { createPlanRunner, noiseRefusal } = await import('./agent-plan');
 	if (epoch !== _planOpenEpoch) throw new Error(PLAN_CLOSED);
 	_planRunner ??= createPlanRunner({
-		dispatch: (command) => dispatchPerformanceCommand(command as PerformanceCommand, undefined, 'agent-command'),
+		// PERFMODE-17229: in Practice a deck's stems wait for first use; a plan plays them as a no-stem transition.
+		dispatch: (command) =>
+			planStemCommandWaitsForFirstUse(command)
+				? Promise.resolve(null)
+				: dispatchPerformanceCommand(command as PerformanceCommand, undefined, 'agent-command'),
 		// A plan keeps ticking in a hidden tab, where only this read commits its incoming launch.
 		query: () => {
 			commitPerformanceLaunches();
@@ -302,6 +311,10 @@ async function _one(command: unknown): Promise<AgentStepResult> {
 			);
 			return result === null ? { status: 'succeeded' } : { status: 'succeeded', result };
 		} else {
+			// AGENT-17258: a stem control the deck cannot take is refused here, with its code,
+			// rather than dropped by the engine's quiet no-op (kept there for restores and plans).
+			const stemRefusal = agentStemCommandRefusal(order, queryPerformanceState().decks);
+			if (stemRefusal !== null) throw stemRefusal;
 			// AGENT-8332b: read what a replace_playing load is about to stop BEFORE it runs.
 			const replaced = playingDeckReplaced(order, queryPerformanceState());
 			const after = await dispatchPerformanceCommand(_command(command), undefined, 'agent-command');
@@ -314,7 +327,7 @@ async function _one(command: unknown): Promise<AgentStepResult> {
 	} catch (error) {
 		const refusal = deckPlayingRefusal(error, command, queryPerformanceState());
 		return refusal === null
-			? { status: 'failed', error: _message(error) }
+			? { status: 'failed', error: _message(error), code: refusalCodeOf(error) }
 			: { status: 'failed', error: _message(error), ...refusal };
 	}
 }
@@ -357,6 +370,12 @@ export interface RampRunOptions {
 }
 
 async function _ramp(payload: unknown): Promise<AgentStepResult> {
+	// AGENT-17258: a stem ramp on a deck that cannot take it is refused with its code, like a single stem order.
+	const inner = payload !== null && typeof payload === 'object' ? (payload as { command?: unknown }).command : undefined;
+	if (inner !== null && typeof inner === 'object') {
+		const refusal = agentStemCommandRefusal(inner as Record<string, unknown>, queryPerformanceState().decks);
+		if (refusal !== null) return { status: 'failed', error: refusal.message, code: refusal.code };
+	}
 	return runRamp(payload);
 }
 

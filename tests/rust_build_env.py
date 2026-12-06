@@ -63,6 +63,18 @@ def _unavailable(reason: str) -> NoReturn:
     raise AssertionError("pytest.skip returned")
 
 
+def require_cargo() -> str:
+    """The cargo on PATH, or the same UNAVAILABLE skip as a build without one.
+
+    For tests that run ``cargo test`` themselves instead of :func:`build_audio_engine`; a
+    checkout without the Rust toolchain (the README's build steps need none) skips them.
+    """
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        _unavailable("no cargo here, so the Rust tests cannot run from this checkout")
+    return cargo
+
+
 def build_audio_engine(crate: Path, *, features: tuple[str, ...] = ()) -> Path:
     """``cargo build`` odj-audio in ``crate`` and return the debug binary.
 

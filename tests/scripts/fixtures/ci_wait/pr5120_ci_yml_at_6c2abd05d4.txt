@@ -225,8 +225,8 @@ jobs:
               --ignore=tests/sets \
               --ignore=tests/quality/test_frontend_typing_gate.py \
               --ignore=tests/quality/test_frontend_typing_directives.py \
-              --ignore=tests/quality/test_mypy_cache.py \
-              --ignore=tests/perf/test_library_playlist_switch_bench.py \
+              --ignore=(private path) \
+              --ignore=(private path) \
           )" || mode=""
           case "$mode" in
             full|affected|empty) ;;
@@ -256,7 +256,7 @@ jobs:
   # outage never reddens a PR by itself; an empty or not-ok output makes each
   # shard's verdict step excuse nothing (scripts/ci_trunk_quarantine_verdict.py).
   # vars.TRUNK_QUARANTINE_CI is the kill switch: anything but 'true' skips this
-  # job, which also excuses nothing. tests/scripts/test_ci_trunk_quarantine.py.
+  # job, which also excuses nothing. (private path).
   trunk-quarantine-list:
     name: Trunk quarantined tests (list)
     if: ${{ vars.TRUNK_QUARANTINE_CI == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.tier == 'fast') }}
@@ -826,7 +826,7 @@ jobs:
         # failure for the CI Insights staging below; `conclusion` is what
         # continue-on-error rewrites. The verdict step is `if: always()` and
         # has no continue-on-error, so a red shard stays red unless that
-        # script says otherwise. tests/scripts/test_ci_trunk_quarantine.py.
+        # script says otherwise. (private path).
         continue-on-error: true
         # FAST LANE (the maintainer's call, Fri 28 Aug 2026): PR latency was ~8 min and
         # the pytest-with-coverage step was 352s of it. Measured locally on
@@ -899,7 +899,7 @@ jobs:
         # spread to 102-169 tests per shard instead of 699 in one.
         # (private path) pins the flag.
         #
-        # `--ignore=tests/perf/test_library_playlist_switch_bench.py` in both
+        # `--ignore=(private path)` in both
         # pytest lanes: that test is a full Playwright bench (frontend build,
         # `pnpm exec playwright test`, a real engine, 10 samples, a 600 s test
         # timeout plus a 240 s webServer timeout). Once #3742 made it runnable
@@ -909,7 +909,7 @@ jobs:
         # job-completed hook). This lane installs no frontend node_modules and
         # no browsers, so it is the wrong host whatever the duration. The bench
         # runs in e2e.yml's `extended` job, which has all three.
-        # tests/scripts/test_ci_playlist_bench_lane.py pins both halves.
+        # (private path) pins both halves.
         # TMPDIR: tempfile/mkdtemp scratch (cloudsync sims, Chromium profiles,
         # opendj temp dirs) lands in the per-job RUNNER_TEMP beside --basetemp,
         # not /tmp. The runner empties RUNNER_TEMP at every job start, so a
@@ -1028,8 +1028,8 @@ jobs:
             --ignore=tests/sets
             --ignore=tests/quality/test_frontend_typing_gate.py
             --ignore=tests/quality/test_frontend_typing_directives.py
-            --ignore=tests/quality/test_mypy_cache.py
-            --ignore=tests/perf/test_library_playlist_switch_bench.py
+            --ignore=(private path)
+            --ignore=(private path)
           )
           # Mode: full | affected | empty, one line on stdout. A selector
           # that cannot answer (crash, hang, nonsense) means FULL, loudly:
@@ -1314,7 +1314,7 @@ jobs:
       # JUnit is on the list the token-isolated trunk-quarantine-list job
       # fetched; no list, any other exit code, a timeout, or a pytest step
       # that never ran all fail. ADR-NEW-trunk-flaky-quarantine-on;
-      # tests/scripts/test_ci_trunk_quarantine.py pins every branch.
+      # (private path) pins every branch.
       - name: Fast lane verdict (pytest exit code, Trunk quarantine applied)
         if: always()
         timeout-minutes: 1
@@ -2116,8 +2116,8 @@ jobs:
               --ignore=tests/sets \
               --ignore=tests/quality/test_frontend_typing_gate.py \
               --ignore=tests/quality/test_frontend_typing_directives.py \
-              --ignore=tests/quality/test_mypy_cache.py \
-              --ignore=tests/perf/test_library_playlist_switch_bench.py \
+              --ignore=(private path) \
+              --ignore=(private path) \
             2>&1 | tee "fast-leg-${{ matrix.leg }}.log"
           rc=${PIPESTATUS[0]}
           set -e
@@ -3366,7 +3366,7 @@ jobs:
         # shard 4. One directory per RUNNER (same contract as numba): each
         # runner runs one job at a time, so the cache key file is the witness
         # that the directory still matches the pinned mypy + [tool.mypy] block.
-        # Pinned by tests/scripts/test_ci_mypy_cache.py.
+        # Pinned by (private path).
         run: |
           identity="$(uv run --no-project --isolated --python 3.11 \
             --with-requirements ops/quality/requirements.txt \
@@ -3382,7 +3382,7 @@ jobs:
         timeout-minutes: 15
         run: |
           uv sync --extra dev
-          uv run --no-sync pytest tests/quality/test_mypy_cache.py -m slow -q \
+          uv run --no-sync pytest (private path) -m slow -q \
             --basetemp="${RUNNER_TEMP:?RUNNER_TEMP must be set}/pytest-basetemp-mypy-cache"
 
       - name: Quality ratchet

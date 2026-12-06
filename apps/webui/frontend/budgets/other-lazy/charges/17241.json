@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 769567,
+  "measured_with_pr": 769977,
+  "sha": "b9510fb798",
+  "date": "Sat 5 Dec 2026",
+  "reason": "PR #17241 (SETUP-17241) grows the other-lazy surface: the setup done screen counts BPM and key from the library rows and re-reads them when analysis lands, and the library panel subscribes to analysis.changed through the new library-analysis-refresh module. CI measured +410 B gzip over main (run 47548819586, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the fix's own code on this surface"
+}

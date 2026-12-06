@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 769281,
+  "measured_with_pr": 769858,
+  "sha": "14aee71c65",
+  "date": "Sat 5 Dec 2026",
+  "reason": "PR #17224 grows the other-lazy surface (the start menu chunk): the montage now loads through a fetch into a blob URL with abort and release; CI measured +577 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the fix's own code on this surface"
+}

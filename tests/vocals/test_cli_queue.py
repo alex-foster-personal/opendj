@@ -159,6 +159,10 @@ def data_dir(tmp_path: Path) -> Path:
         CREATE TABLE playlist_memberships (
             playlist_id TEXT, stable_id TEXT, position INTEGER,
             deleted_at TEXT);
+        -- The identity read (user_values.effective_identity_sql, #16964) consults
+        -- the user's own field values first; an empty table means none were set.
+        CREATE TABLE track_user_value (
+            track_id TEXT, field TEXT, value_json TEXT, deleted_at TEXT);
         """
     )
     master = sqlite3.connect(data / "master.plain.db")

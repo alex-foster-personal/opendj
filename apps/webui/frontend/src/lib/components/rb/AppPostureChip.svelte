@@ -1,7 +1,10 @@
 <script lang="ts">
+	// MODES-SAT5 (the maintainer, Sat 5 Dec 2026: "Prep/Gig toggle can go"): the Prep | Gig
+	// buttons are gone; choosing a mode sets its posture (app-mode-prefs.ts).
+	// What is left is the set REC control and the Gig helper mark.
 	import { onMount } from 'svelte';
 	import { readMachinePressure } from '$lib/rb/machine-pressure';
-	import { setAppPosture, uiPrefs } from '$lib/rb/prefs.svelte';
+	import { uiPrefs } from '$lib/rb/prefs.svelte';
 	import ControlExplainer from './deck/ControlExplainer.svelte';
 	import { TOOLTIP_SKIM_ROW } from '$lib/ui/tooltip-timing';
 	import { libraryWorkspace } from '$lib/library/library-workspace.svelte';
@@ -19,7 +22,7 @@
 	let {
 		showRecordControl = false
 	}: {
-		/** When true and recording is allowed, show REC beside Prep|Gig (pin 894af5672c3b). */
+		/** When true and recording is allowed, show REC (pin 894af5672c3b). */
 		showRecordControl?: boolean;
 	} = $props();
 
@@ -61,31 +64,6 @@
 </script>
 
 <div class="posture-wrap">
-	<div
-		class="posture-chip"
-		role="group"
-		aria-label="Resource posture"
-		use:topbarSelectorNode={{ name: 'posture', disabled: false }}
-	>
-		<button
-			type="button"
-			class="posture-btn"
-			aria-pressed={uiPrefs.app_posture === 'prep'}
-			title="Resource posture: Prep. Background poll, workers, and prefetch stay at practice levels. Switch to Gig to cap them for a live set. This is not the app-mode chooser."
-			onclick={() => setAppPosture('prep')}
-		>
-			Prep
-		</button>
-		<button
-			type="button"
-			class="posture-btn"
-			aria-pressed={uiPrefs.app_posture === 'gig'}
-			title="Resource posture: Gig. Library poll is 5 minutes, background workers are halved, prefetch is 2 tracks / 24 MiB. This is not the app-mode chooser."
-			onclick={() => setAppPosture('gig')}
-		>
-			Gig
-		</button>
-	</div>
 	{#if recordable}
 		<ControlExplainer
 			title="Set recording"
@@ -141,24 +119,6 @@
 		align-items: center;
 		gap: 4px;
 		margin-left: 6px;
-	}
-	.posture-chip {
-		display: inline-flex;
-		gap: 2px;
-	}
-	.posture-btn {
-		font: inherit;
-		font-size: 10px;
-		line-height: 1;
-		padding: 3px 6px;
-		border: 1px solid var(--rb-border, #444);
-		background: transparent;
-		color: var(--rb-text-muted, #aaa);
-		cursor: pointer;
-	}
-	.posture-btn[aria-pressed='true'] {
-		border-color: var(--rb-accent, #4af);
-		color: var(--rb-text, #fff);
 	}
 	.record-btn {
 		font: inherit;

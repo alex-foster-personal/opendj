@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.rust_build_env import require_cargo
+
 pytestmark = pytest.mark.requirement("SMART-12074")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +20,7 @@ def _cargo_engine_tests() -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
     return subprocess.run(
         [
-            "cargo",
+            require_cargo(),
             "test",
             "-p",
             "launcher",

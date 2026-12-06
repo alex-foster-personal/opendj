@@ -3,7 +3,7 @@
 	// and the app shell on Practice). Mode is captioned so it reads as the switch.
 	import { page } from '$app/stores';
 	import { APP_MODES } from '$lib/rb/app-mode';
-	import { modeIconClass } from '$lib/rb/app-mode-icons';
+	import ModeThumbnail from './ModeThumbnail.svelte';
 	import { shellModeForPath } from '$lib/rb/app-mode';
 	import { markLibraryModeExit } from '$lib/rb/library-mode-runtime';
 	import { setAppMode } from '$lib/rb/prefs.svelte';
@@ -52,11 +52,10 @@
 				aria-current={mode.id === activeMode.id ? 'page' : undefined}
 				onclick={() => _selectAppMode(mode.id)}
 			>
-				<span class={`mode-thumbnail ${modeIconClass(mode.iconId)}`} aria-hidden="true"></span>
+				<ModeThumbnail iconId={mode.iconId} size="square" />
 				<span class="mode-copy">
 					<strong>{mode.label}</strong>
 					<span class="mode-gain" data-testid="mode-gain">{mode.gain}</span>
-					<span class="mode-lose" data-testid="mode-lose">{mode.lose}</span>
 				</span>
 			</a>
 		{/each}
@@ -102,21 +101,14 @@
 		text-decoration: none;
 		color: inherit;
 	}
-	.mode-thumbnail {
-		width: 2rem;
-		height: 2rem;
-		border-radius: 0.35rem;
-		background: color-mix(in srgb, var(--text) 12%, transparent);
-	}
-	.mode-thumbnail.trackify {
-		background: linear-gradient(135deg, #5b8cff, #9b6bff);
+	.mode-card :global(.mode-thumbnail) {
+		flex: none;
 	}
 	.mode-copy {
 		display: grid;
 		gap: 0.15rem;
 	}
-	.mode-gain,
-	.mode-lose {
+	.mode-gain {
 		font-size: 0.8rem;
 		opacity: 0.85;
 	}

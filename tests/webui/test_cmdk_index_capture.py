@@ -21,7 +21,7 @@ GLASS = "3" * 40
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_capture_reproduces_the_committed_fixture_with_comments(tmp_path: Path) -> None:
     out = tmp_path / "index.json"

@@ -481,7 +481,7 @@ def test_a_suffix_byte_range_on_a_kept_wav_answers_its_last_bytes(
 @pytest.mark.requirement("TRYER-10")
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_a_byte_range_after_the_render_is_pruned_answers_render_missing(
     client: tuple[TestClient, list[dict[str, Any]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch

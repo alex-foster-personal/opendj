@@ -1,0 +1,9 @@
+{
+  "bytes": 1024,
+  "measured_main": 769301,
+  "measured_with_pr": 769718,
+  "sha": "ad65b0f4d6",
+  "date": "Sat 5 Dec 2026",
+  "reason": "PR #17240 (AGENT-17240) grows the other-lazy surface: the master meter's idle reading (armIdleMasterMeter and noteIdleMasterRms in master-silence-report.ts, armed from the audio engine's frame loop). CI measured +417 B gzip over main (run 47551150813, the frontend job's budget step); ceiled to KiB.",
+  "payback": "none planned; the growth is the fix's own code on this surface"
+}

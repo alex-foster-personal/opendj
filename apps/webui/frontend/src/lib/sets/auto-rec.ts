@@ -1,4 +1,6 @@
-/** SETREC-11802b: start REC once on the first play of a /performance session. */
+/** SETREC-11802b: start REC once on the first play of a /performance session.
+ *  Practice memory profile (the maintainer, Sat 5 Dec 2026): only in Gig. Practice is the
+ *  same surface (`?context=practice`) and never starts a recording by itself. */
 
 import { rustMode } from '$lib/audio-engine/rust-mode.svelte';
 import {
@@ -8,6 +10,7 @@ import {
 	stopRecorder
 } from '../../routes/sets/sets-api';
 import { DECK_IDS } from '$lib/player/constants';
+import { performanceContextFromSearch } from '$lib/rb/app-mode';
 import { deckWasHeard, externallyRoutedDecks } from './deck-audibility';
 import { createSilenceAutoStop } from './silence-auto-stop';
 import { setRecordingEnabled } from './recording-flag';
@@ -163,8 +166,12 @@ async function armSilenceStop(sessionId: string, generation: number): Promise<vo
 	}
 }
 
-/** Fire-and-forget: never block play latency (SETREC-11802b). */
-export function maybeStartAutoRecOnFirstPlay(): void {
+/** Fire-and-forget: never block play latency (SETREC-11802b). `search` is the
+ *  page's location search: a Practice play neither records nor uses up the first play. */
+export function maybeStartAutoRecOnFirstPlay(
+	search: string = typeof window === 'undefined' ? '' : window.location.search
+): void {
+	if (performanceContextFromSearch(search) === 'practice') return;
 	if (!autoRecEnabled || autoRecConsumed || !setRecordingEnabled()) return;
 	autoRecConsumed = true;
 	const generation = sessionGeneration;

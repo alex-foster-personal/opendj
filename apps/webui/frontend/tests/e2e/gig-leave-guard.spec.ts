@@ -47,11 +47,16 @@ async function _latestLoadedSnapshot(request: APIRequestContext): Promise<{
 }
 
 async function _loadDeck1(page: Page, play: boolean): Promise<void> {
-	await page.goto('/performance?muted=1', { waitUntil: 'domcontentloaded' });
+	await page.goto('/performance?context=practice&muted=1', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
-	// Rescue writing is Gig-posture only. Select it through the real control,
-	// which also supplies Chromium's user activation before audio commands.
-	await page.getByRole('button', { name: 'Gig', exact: true }).click();
+	// Rescue writing is Gig-posture only, and choosing the Gig mode sets it
+	// (MODES-SAT5). The real menu click also supplies Chromium's user
+	// activation before audio commands.
+	const picker = page.locator('details.mode-picker');
+	await picker.locator('summary[aria-label="Choose app mode"]').click();
+	await picker.locator('a.mode-card[data-testid="mode-card"][href="/performance"]').click();
+	await page.waitForURL((url) => url.pathname === '/performance' && url.search === '');
+	await page.waitForFunction(() => window.musicDjToolsPerformance?.version === 1);
 	await page.evaluate(
 		async ({ stableId, play }) => {
 			const ipc = window.musicDjToolsPerformance;

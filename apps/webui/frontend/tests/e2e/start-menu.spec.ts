@@ -16,9 +16,9 @@ test('if the launch screen does not hand over to the menu, or a key does not ope
 	await expect(menu).toBeVisible();
 	const choices = menu.getByTestId('start-menu-choice');
 	await expect(choices).toHaveText([/Practice/, /Gig/, /Library/, /Player/]);
-	await expect(menu.locator('[aria-selected="true"]')).toHaveAttribute('data-mode', 'performance');
+	await expect(menu.locator('[aria-current="true"]')).toHaveAttribute('data-mode', 'performance');
 	await page.keyboard.press('ArrowRight');
-	await expect(menu.locator('[aria-selected="true"]')).toHaveAttribute('data-mode', 'library');
+	await expect(menu.locator('[aria-current="true"]')).toHaveAttribute('data-mode', 'library');
 	await page.keyboard.press('3');
 	await expect(menu).toHaveCount(0);
 	await expect(page).toHaveURL(/\/(\?.*)?$/);

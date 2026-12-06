@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from apps.shared import platform_paths
-from tests.rust_build_env import bindgen_env, build_audio_engine
+from tests.rust_build_env import bindgen_env, build_audio_engine, require_cargo
 
 CRATE = platform_paths.PROJECT_ROOT / "apps" / "audio-engine"
 WS_RS = CRATE / "tests" / "ws.rs"
@@ -33,7 +33,7 @@ def _run_midi_page_lines() -> None:
     """Run the ws integration test once; raise on failure."""
     proc = subprocess.run(
         [
-            "cargo",
+            require_cargo(),
             "test",
             "--locked",
             "--test",

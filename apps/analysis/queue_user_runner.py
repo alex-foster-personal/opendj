@@ -19,6 +19,7 @@ from apps.analysis.queue_user_lanes import SKIP_NO_LYRICS_FOUND, SKIP_UP_TO_DATE
 from apps.lyrics.asr_source import LyricsAsrFetchError
 from apps.lyrics.service import FetchResult, LyricsFetchService
 from apps.shared.events import publish
+from apps.shared.worker_log import run_worker_logged
 
 log = logging.getLogger("apps.analysis.queue_user_runner")
 
@@ -177,9 +178,9 @@ def _default_stems(stable_id: str) -> None:
     from apps.stems.job import build_argv
 
     argv = build_argv({"stable_ids": [stable_id]})
-    import subprocess
-
-    subprocess.run(argv, check=True)
+    # Pipes drained and bounded, start and exit logged (STEM-17243): the
+    # failure reason is the worker's own sentence, not its exit status.
+    run_worker_logged(argv, what=f"stems lane {stable_id}", logger=log)
 
 
 def _finish_lyrics(lyrics_fn: ExecuteFn, stable_id: str) -> tuple[str, str | None]:

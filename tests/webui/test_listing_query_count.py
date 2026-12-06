@@ -211,6 +211,9 @@ def test_canonical_fixture_host_missing_fails_closed(monkeypatch: pytest.MonkeyP
         "tests.webui.libm130_listing_library.verify_fixture_manifest",
         _unavailable,
     )
+    # Exercise the private-checkout path even in a public clone, which skips instead (#17198).
+    monkeypatch.setattr("tests.support.public_clone.is_public_clone", lambda *_a, **_k: False)
+    monkeypatch.delenv("MDT_ALLOW_MISSING_FIXTURES", raising=False)
     with pytest.raises(BaseException) as raised:
         try:
             from tests.webui import libm130_listing_library as lib

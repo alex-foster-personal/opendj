@@ -164,7 +164,7 @@ def test_rb_vendor_reimports_cleanly_on_simulated_win32() -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/45171432872",
+    reason="auto-quarantine: owner to fix forward, private CI run 45171432872",
 )
 def test_mdt_data_dir_unset_keeps_default_layout() -> None:
     from apps.shared.paths import DATA_DIR as default_data_dir

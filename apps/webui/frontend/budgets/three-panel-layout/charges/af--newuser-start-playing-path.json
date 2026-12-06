@@ -1,0 +1,9 @@
+{
+  "bytes": 12288,
+  "measured_main": 3623,
+  "measured_with_pr": 14934,
+  "sha": "a95007e6b4",
+  "date": "Sat 21 Nov 2026",
+  "reason": "branch af--newuser-start-playing-path grows the three-panel-layout surface; measured +11311 B gzip over main; ceiled to KiB.",
+  "payback": "none planned; the growth is the change's own code on this surface"
+}

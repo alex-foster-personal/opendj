@@ -17,10 +17,8 @@
 tests/scripts/test_fixture_real_content_gate.py
 
 # Doc-path leak control walks tests/fixtures/security/doc-path-leak-control from REPO and runs the CLI with cwd=REPO.
-tests/scripts/test_doc_path_leak.py
 
 # Publish-kept markdown must not name withheld paths the mirror omits (OSSPUB-12792).
-tests/scripts/test_oss_private_refs_kept_markdown.py
 
 # Every marked test in tests/ carries an [if]/[then] intent line (REQHYG).
 # This entry, the ratchet below and the gate-scope test are also pinned at distance 0 on
@@ -91,6 +89,8 @@ tests/stems/test_stems_single_writer.py
 # `apps/` edits, none selected the first three (Tue 13 Oct 2026); each runs under 5 s.
 tests/shared/test_native_tool_paths.py
 tests/shared/test_no_gpl_tag_library.py
+# INSTALL-17254: every interpreter spawn in apps/, the Electron shell and shipped Rust keeps -B or the launcher env.
+tests/shared/test_interpreter_spawns_write_no_bytecode.py
 tests/test_rekordbox_writeback_surfaces.py
 tests/scripts/test_apps_scripts_import_audit.py
 
@@ -105,7 +105,6 @@ tests/scripts/test_shell_construct_lint.py
 # ADR-check replay over the real decision records.
 tests/quality/test_importlinter_contracts.py
 tests/quality/test_importlinter_layers_exhaustive.py
-tests/quality/test_module_surface_contract_enforcement.py
 tests/quality/test_module_surface_contract_source_reads.py
 tests/quality/test_module_surface_contract_call_loads.py
 tests/quality/test_module_surface_contract_dynamic_interpreter.py
@@ -114,7 +113,6 @@ tests/quality/test_module_surface_contract_declarations.py
 tests/quality/test_module_surface_contract_declarations_tree.py
 tests/quality/test_autodj_module_contract.py
 # FILETREE.md must name every tracked top-level entry; it lists git's whole index (#5829).
-tests/quality/test_filetree.py
 # Frontend typing ratchet is input-pinned on apps/webui/frontend/**, not listed here: the fast
 # lane --ignore's it (quality job runs it with node_modules); always-run would execute it bare.
 # Parses every .github/workflows/*.yml for ownership reclaim and hygiene steps; workflow
@@ -130,13 +128,11 @@ tests/open_dj/test_glossary.py
 # sources that must not launch the real app, e2e fixture data dirs, the desktop icon set, the
 # icon composer catalog, Playwright configs, and fixed ports in TypeScript.
 tests/entitlements/test_plan_name_branching.py
-tests/scripts/test_app_acceptance_no_real_app.py
 tests/scripts/test_ci_e2e_failure_artifact.py
 tests/scripts/test_desktop_icons.py
 tests/scripts/test_icon_composer_asset.py
 tests/scripts/test_orphan_cleanup.py
 tests/webui/test_reserved_fixed_ports_drift.py
-tests/webui/test_gen_reserved_ports.py
 
 # Scan every `apps/**/*.py` for a forbidden `set_default("beatgrid", "own")` call through a
 # function-local `apps_root`. `apps/webui/server/app.py` and `apps/stems/relay/app.py` edits
@@ -200,7 +196,6 @@ tests/quality/test_hosted_runner_pins_are_allowlisted.py
 # and a pinned ADR tuple. The detector sees the ls-files; a reintroduced root
 # config or a dead-decision ADR flip has no import link to this module. Caught
 # by the derived index-reader check on PR #8667.
-tests/quality/test_no_mergify_config.py
 
 # The labelled title-fix eval sets are owner-library rows (licensing rule R14): nothing under
 # tests/fixtures/title_fix may be tracked, and the default fixture directory is not under tests/.
@@ -212,12 +207,10 @@ tests/test_title_fix_fixtures_untracked.py
 # reaches the guard from what changes it; a selection rule naming every input would select it on
 # nearly every change. Sol on #7495. 55.3 s locally at load 13 (Fri 30 Oct 2026), 36.1 s on
 # Tue 27 Oct; its sibling `helper_carried` guard reads 24.1 s in main's CI durations ledger.
-tests/scripts/test_ci_plan_carry_paths.py
 
 # Round-23 dependent-scope narrowing: `read_reach_index` and declared-walk fixtures; the module text
 # names `git ls-files` in parametrized scanner samples, so the derived index-reader check lists it.
 tests/scripts/test_ci_plan_narrow.py
-tests/scripts/test_ci_plan_narrow_reach_imports.py
 tests/scripts/test_ci_plan_narrow_reach_walks.py
 tests/scripts/test_ci_plan_narrow_reach_loaders.py
 
@@ -228,7 +221,6 @@ tests/scripts/test_oss_tip_audit_source.py
 # A persistent-profile Chromium launcher without the restore flag can hang an unattended run.
 tests/scripts/test_browser_no_restore_flag.py
 # A plist template that spells a placeholder inside a comment renders unparseable on a `--` path.
-tests/scripts/test_plist_templates_keep_placeholders_out_of_comments.py
 
 # Every ctypes load in tracked apps/*.py is in the payload runtime-load allowlist (INSTALL-11).
 # dcb0aad6be added two unclassified CDLL sites and main's payload build was refused (#8380).
@@ -256,7 +248,6 @@ tests/scripts/test_quality_latency.py
 # DOCS-12047: calls terminology_scan.build_records / --check (whole-repo harvest), not import-linked.
 
 # Every tracked path against .gitignore (git ls-files -ci): a tracked generated file broke main twice (reqs.json #12116, coverage-matrix.md #12162).
-tests/quality/test_no_tracked_ignored_files.py
 
 # The 06:00 play-log rollover lives in one constant: an AST scan of every tracked apps/*.py (git ls-files),
 # so a new module anywhere under apps/ can break it without an import link.

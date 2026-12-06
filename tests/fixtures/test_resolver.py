@@ -375,7 +375,10 @@ def test_resolve_required_fixture_skips_when_default_host_is_unmounted() -> None
         root = resolve_required_fixture("rb-usb-export")
         assert root.is_dir()
         return
-    with pytest.raises(pytest.skip.Exception, match="UNAVAILABLE"):
+    from tests.support.public_clone import is_public_clone
+
+    # A public clone skips with its own reason (tests/support/public_clone.py) before the host check.
+    with pytest.raises(pytest.skip.Exception, match="PUBLIC CLONE" if is_public_clone() else "UNAVAILABLE"):
         resolve_required_fixture("rb-usb-export")
 
 

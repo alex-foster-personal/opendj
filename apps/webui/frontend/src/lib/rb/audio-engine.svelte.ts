@@ -98,7 +98,7 @@ import {
 import { recordPerfEvent, recordPerfTiming, stageTimer } from '$lib/rb/perf-event-log';
 import { beatSyncReenableAction, createSyncDriftMonitor, gridBarPhaseTrusted, isSyncDrifting, measureSyncDrift, resnapOutcomeFields, SYNC_DRIFT_CHECK_INTERVAL_MS, SYNC_DRIFT_TAG, SYNC_RESNAP_TAG, syncDriftFields, type SyncDriftMeasure, type SyncLogValue } from '$lib/rb/sync-drift';
 import { emitSyncLog } from '$lib/rb/sync-log-sink';
-import { awaitPresentedStop, bindAudioEngineSilenceProbes, createFrameBackstop, PresentedStopTimeoutError, noteMasterSilence, notePositionSample, notePresentationClock, notePresentationTickFailure, presentedSampleAtMs, readOutputTimestamp as _readOutputTimestamp, resetMasterSilenceWatch, resetPresentationClockStall, ScheduledSteps, validAnchor, type PositionAnchor, type RecordedAnchor, presentationTickFailure } from '$lib/rb/engine-clock-reports';
+import { awaitPresentedStop, bindAudioEngineSilenceProbes, createFrameBackstop, PresentedStopTimeoutError, noteMasterSilence, armIdleMasterMeter, notePositionSample, notePresentationClock, notePresentationTickFailure, presentedSampleAtMs, readOutputTimestamp as _readOutputTimestamp, resetMasterSilenceWatch, resetPresentationClockStall, ScheduledSteps, validAnchor, type PositionAnchor, type RecordedAnchor, presentationTickFailure } from '$lib/rb/engine-clock-reports';
 import {
 	armAudioContextWatchdog,
 	armDeckMeters,
@@ -397,7 +397,7 @@ import type {
 
 import {
 	bindAudioEngineStemRouting,
-	_drainPendingStemUpgrade,
+	_deferredStemsWaiting, _drainPendingStemUpgrade, _useDeferredStems,
 	_engageHeldNeutralStems,
 	_heldOrEngagingStems,
 	_landHeldStems,
@@ -600,7 +600,7 @@ export function deckPcmEstimatedBytes(): number {
 	return estimateDeckPcmBytes(
 		DECK_IDS.map((deck) => ({
 			audioBuffer: _rt[deck].audioBuffer,
-			stemsReady: deckStates[deck].stems.status === 'ready',
+			stemsReady: deckStates[deck].stems.status === 'ready' && !_deferredStemsWaiting(deck), // PERFMODE-17229
 			mixWorkletCopy:
 				_rt[deck].audioBuffer !== null && deckStates[deck].stems.playback !== 'stems',
 			pendingStemUpgrade: _rt[deck].pendingStemUpgrade !== null
@@ -2250,7 +2250,7 @@ function _tick(): void {
 		_ensureRaf();
 		return;
 	}
-	if (anyTransport) _rafId = requestAnimationFrame(_tick);
+	if (anyTransport) _rafId = requestAnimationFrame(_tick); else armIdleMasterMeter(() => (_ctx !== null && _rafId === null ? _masterAnalyser : undefined)); // AGENT-17240
 }
 
 function _ensureRaf(): void {
@@ -3035,7 +3035,8 @@ const _stemControlDeps = {
 	requireLoaded: _requireLoaded,
 	getChannel: (d: DeckId) => mixerState.channels[d],
 	heldStems: _heldOrEngagingStems, // #16009: a touch while the first-touch engage is in flight lands on the engaging stems
-	engageHeldStems: _engageHeldNeutralStems, cancelStemStep: (d: DeckId, stem: StemControl) => _steps.cancelPlain(`stem:${d}:${stem}`, null) // #14376: a manual gain write wins over a waiting step
+	engageHeldStems: _engageHeldNeutralStems, cancelStemStep: (d: DeckId, stem: StemControl) => _steps.cancelPlain(`stem:${d}:${stem}`, null), // #14376: a manual gain write wins over a waiting step
+	deferredStems: _deferredStemsWaiting, useDeferredStems: (d: DeckId) => _useDeferredStems(d, true) // PERFMODE-17229: Practice builds stems on first use
 };
 
 /** #14043: a plan stem_gain step on the bar's sample; the deck's stem mirror takes it when it lands. */

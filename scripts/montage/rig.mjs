@@ -180,14 +180,16 @@ export async function newTake(browser, dir, { width, height, skin }) {
 		castClock() {
 			return cast.frames.length ? Date.now() / 1000 - cast.frames[0].ts : 0;
 		},
+		/** Eased move over ms of wall clock: a slow host sends fewer moves, never a longer glide. */
 		async glide(x, y, ms = 600) {
 			const from = { ...pos };
-			const steps = Math.max(2, Math.round(ms / 16));
-			for (let i = 1; i <= steps; i++) {
-				const k = i / steps;
+			const t0 = Date.now();
+			for (;;) {
+				const k = Math.min(1, (Date.now() - t0) / ms);
 				const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
 				pos = { x: from.x + (x - from.x) * e, y: from.y + (y - from.y) * e };
 				await page.mouse.move(pos.x, pos.y);
+				if (k >= 1) break;
 				await sleep(16);
 			}
 		},

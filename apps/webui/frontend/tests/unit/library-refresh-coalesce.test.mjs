@@ -231,6 +231,10 @@ test('BrowserPanel routes its bus-driven refresh through that gate', () => {
 		'a missed playlist invalidation on reconnect must refresh tree names, not only pane rows'
 	);
 	assert.match(source, /subscribeKind\('smartlists', \(\) => _requestLibraryRefresh\(\)\)/);
+	// SETUP-17241: analysis results arrive as analysis.changed, coalesced by
+	// library-analysis-refresh.ts before they request the gated refresh.
+	assert.match(source, /subscribeLibraryAnalysisRefresh\(\(\) => _requestLibraryRefresh\(\)\)/);
+	assert.match(source, /unsubscribeAnalysisRows\(\);/);
 	assert.match(source, /onselectsmartlist=\{selectSmartlist\}/);
 	assert.match(source, /async function _fetchSmartlistRows/);
 	assert.match(source, /p\.kind === 'smartlist'/);
@@ -255,8 +259,8 @@ test('BrowserPanel routes its bus-driven refresh through that gate', () => {
 		.filter((line) => !line.includes('function _requestLibraryRefresh'));
 	assert.equal(
 		requestCallSites.length,
-		7,
-		'the five bus subscriptions (tracks, plays, playlists, smartlists, resync), the local tracks refresh request (#9653) and the 60s degraded-path poll, and nothing else'
+		8,
+		'the five bus subscriptions (tracks, plays, playlists, smartlists, resync), the analysis.changed landing refresh (SETUP-17241), the local tracks refresh request (#9653) and the 60s degraded-path poll, and nothing else'
 	);
 });
 

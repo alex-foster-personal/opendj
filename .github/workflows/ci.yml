@@ -490,8 +490,8 @@ jobs:
               --ignore=tests/quality/test_frontend_typing_gate.py \
               --ignore=tests/quality/test_frontend_typing_directives.py \
               --ignore=tests/quality/test_frontend_unit_seam_gate.py \
-              --ignore=tests/quality/test_mypy_cache.py \
-              --ignore=tests/perf/test_library_playlist_switch_bench.py \
+              --ignore=private-path-redacted \
+              --ignore=private-path-redacted \
               --ignore=tests/health_lights/test_ahead_analysis_live_engine.py \
               --ignore=tests/webui/test_performance_http_parity.py \
           )" || mode=""
@@ -1399,7 +1399,7 @@ jobs:
         # spread to 102-169 tests per shard instead of 699 in one.
         # private-path-redacted pins the flag.
         #
-        # `--ignore=tests/perf/test_library_playlist_switch_bench.py` in both
+        # `--ignore=private-path-redacted` in both
         # pytest lanes: that test is a full Playwright bench (frontend build,
         # `pnpm exec playwright test`, a real engine, 10 samples, a 600 s test
         # timeout plus a 240 s webServer timeout). Once #3742 made it runnable
@@ -1409,7 +1409,7 @@ jobs:
         # job-completed hook). This lane installs no frontend node_modules and
         # no browsers, so it is the wrong host whatever the duration. The bench
         # runs in e2e.yml's `extended` job, which has all three.
-        # tests/scripts/test_ci_playlist_bench_lane.py pins both halves.
+        # private-path-redacted pins both halves.
         # TMPDIR: tempfile/mkdtemp scratch (cloudsync sims, Chromium profiles,
         # opendj temp dirs) lands in the per-job RUNNER_TEMP beside --basetemp,
         # not /tmp. The runner empties RUNNER_TEMP at every job start, so a
@@ -1555,8 +1555,8 @@ jobs:
             --ignore=tests/quality/test_frontend_typing_gate.py
             --ignore=tests/quality/test_frontend_typing_directives.py
             --ignore=tests/quality/test_frontend_unit_seam_gate.py
-            --ignore=tests/quality/test_mypy_cache.py
-            --ignore=tests/perf/test_library_playlist_switch_bench.py
+            --ignore=private-path-redacted
+            --ignore=private-path-redacted
             --ignore=tests/health_lights/test_ahead_analysis_live_engine.py
             --ignore=tests/webui/test_performance_http_parity.py
           )
@@ -2964,8 +2964,8 @@ jobs:
               --ignore=tests/quality/test_frontend_typing_gate.py \
               --ignore=tests/quality/test_frontend_typing_directives.py \
               --ignore=tests/quality/test_frontend_unit_seam_gate.py \
-              --ignore=tests/quality/test_mypy_cache.py \
-              --ignore=tests/perf/test_library_playlist_switch_bench.py \
+              --ignore=private-path-redacted \
+              --ignore=private-path-redacted \
               --ignore=tests/health_lights/test_ahead_analysis_live_engine.py \
               --ignore=tests/webui/test_performance_http_parity.py \
             2>&1 | tee "fast-leg-${{ matrix.leg }}.log"
@@ -4945,7 +4945,7 @@ jobs:
         # shard 4. One directory per RUNNER (same contract as numba): each
         # runner runs one job at a time, so the cache key file is the witness
         # that the directory still matches the pinned mypy + [tool.mypy] block.
-        # Pinned by tests/scripts/test_ci_mypy_cache.py.
+        # Pinned by private-path-redacted.
         run: |
           identity="$(uv run --no-project --isolated --python 3.11 \
             --with-requirements ops/quality/requirements.txt \
@@ -4961,7 +4961,7 @@ jobs:
         timeout-minutes: 15
         run: |
           uv sync --extra dev
-          uv run --no-sync pytest tests/quality/test_mypy_cache.py -m slow -q \
+          uv run --no-sync pytest private-path-redacted -m slow -q \
             --basetemp="${RUNNER_TEMP:?RUNNER_TEMP must be set}/pytest-basetemp-mypy-cache"
 
       - name: Blame ignore-revs (issue #4456)

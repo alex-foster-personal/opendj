@@ -22,6 +22,7 @@ from apps.webui.server.app import create_app
 from apps.webui.server.backend import InMemoryBackend, Playlist, Track
 from apps.webui.server.remote_control import RemoteSession, build_listener_app
 from tests.waits import start_uvicorn_in_thread, stop_uvicorn_in_thread
+from tests.support.public_clone import REWRITTEN_PROFANITY_REASON, is_public_clone
 
 pytestmark = pytest.mark.requirement("CROWDREQ-10749b")
 
@@ -127,6 +128,7 @@ def _open_session(stack: Stack, *, free_text: bool = True, cooldown_s: int = 180
     assert response.status_code == 200, response.text
 
 
+@pytest.mark.skipif(is_public_clone(), reason=REWRITTEN_PROFANITY_REASON)
 def test_denylist_matches_stems_at_word_boundaries() -> None:
     """[if] free text contains a denylist stem [then] it is filtered, [else stop]."""
     assert store.text_is_filtered("this is loud")
@@ -209,6 +211,7 @@ def test_first_submit_without_session_sets_cookie_and_cooldown(stack: Stack) -> 
     assert len(stored.json()["requests"]) == 1
 
 
+@pytest.mark.skipif(is_public_clone(), reason=REWRITTEN_PROFANITY_REASON)
 def test_unknown_stable_id_is_not_in_catalog_and_denylist_is_filtered(stack: Stack) -> None:
     """[if] stable_id is not in the catalog [then] 422 not_in_catalog; denylist text is filtered."""
     _open_session(stack)

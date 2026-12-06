@@ -450,7 +450,7 @@ def test_the_windows_lock_reraises_an_error_that_is_not_contention(tmp_path: Pat
 @pytest.mark.requirement("STEM-58")
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_a_hydrate_replacing_an_invalid_bundle_waits_for_the_read_barrier(tmp_path: Path):
     """[if] a reader holds the read barrier [then] a hydrate leaves the invalid bundle in place until it lets go, [else stop].

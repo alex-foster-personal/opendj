@@ -276,7 +276,12 @@ def _step_counts(steps: Sequence[dict[str, Any]]) -> str:
 
 
 def _step_errors(steps: Sequence[dict[str, Any]]) -> list[str]:
-    return [str(step["error"]) for step in steps if step.get("status") == "failed" and step.get("error") is not None]
+    """Each refused step's text, led by its stable code when the page named one (AGENT-17258)."""
+    return [
+        f"{step['code']}: {step['error']}" if step.get("code") not in (None, "unknown") else str(step["error"])
+        for step in steps
+        if step.get("status") == "failed" and step.get("error") is not None
+    ]
 
 
 # ----- commands ------------------------------------------------------------

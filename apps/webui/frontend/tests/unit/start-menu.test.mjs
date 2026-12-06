@@ -20,9 +20,32 @@ test('if a mode id or route changed with the label rename, then broken (ids live
 	assert.equal(byId['library-management'].href, '/performance?context=practice');
 	assert.equal(byId['music-player'].label, 'Player');
 	assert.equal(byId['music-player'].href, '/music-player');
-	assert.match(byId['music-player'].gain, /without the heavy engine/);
-	assert.match(byId['music-player'].gain, /Spotify alternative/);
-	assert.match(byId.library.gain, /most management features/);
+});
+
+// MODES-SAT5 (the maintainer, Sat 5 Dec 2026): his card copy, one concise line each.
+test('if a card line is not the owner copy or runs past one concise line, then broken', () => {
+	const byId = Object.fromEntries(appMode.APP_MODES.map((m) => [m.id, m]));
+	assert.equal(
+		byId['library-management'].gain,
+		'Mac-first DJing, or ask OJ (or your Claude) to throw a set together and play it to you. Play counts not affected.'
+	);
+	assert.equal(
+		byId.performance.gain,
+		'Prioritises reliability, guards against crashes, records your set by default.'
+	);
+	assert.equal(byId['music-player'].gain, 'Play your music, without slowing down your Mac.');
+	assert.match(byId.library.gain, /^Browse, tag and manage/);
+	for (const mode of appMode.APP_MODES) {
+		assert.ok(mode.gain.split(/\s+/).length <= 22, `${mode.id} copy is not concise`);
+		assert.doesNotMatch(mode.gain, /effected/, 'the play count line reads affected');
+	}
+});
+
+test('if the start menu order and the mode menu order differ, then broken', () => {
+	assert.deepEqual(
+		menu.startMenuModes().map((m) => m.id),
+		appMode.APP_MODES.map((m) => m.id)
+	);
 });
 
 test('if arrows do not move and wrap, then broken', () => {

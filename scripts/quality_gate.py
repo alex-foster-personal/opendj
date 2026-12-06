@@ -1028,7 +1028,7 @@ def _eval_mypy(repo: Path = REPO) -> list[Metric]:
     """Python type debt, measured under a pinned install set.
 
     `repo` is the tree mypy runs in; its pyproject.toml supplies the scope. The
-    gate always measures REPO. tests/quality/test_mypy_cache.py passes a throwaway
+    gate always measures REPO. private-path-redacted passes a throwaway
     copy so it can inject a type error without editing a tracked file in the
     checkout other workers are reading.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import struct
 import wave
 from pathlib import Path
@@ -86,5 +87,6 @@ def test_a_second_first_play_hook_does_not_re_arm_auto_rec() -> None:
     """[if] auto-REC already consumed [then] a second hook returns before REC start, [else stop]."""
     auto = (REPO_ROOT / "apps/webui/frontend/src/lib/sets/auto-rec.ts").read_text(encoding="utf-8")
     assert "autoRecConsumed" in auto
-    assert "maybeStartAutoRecOnFirstPlay(): void" in auto
+    # The hook takes an optional `search` argument since #17227; match the void signature, not its params.
+    assert re.search(r"export function maybeStartAutoRecOnFirstPlay\((?:[^()]|\([^()]*\))*\):\s*void", auto)
     assert "if (!autoRecEnabled || autoRecConsumed" in auto

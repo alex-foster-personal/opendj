@@ -13,6 +13,7 @@ import {
 	bootSurfaceChanged,
 	launch,
 	onLaunchLifted,
+	openLaunchModeGate,
 	registerBootSurface
 } from './launch-state.svelte';
 import { isAppModeId, startMenuKey, START_MENU_ORDER } from './start-menu';
@@ -58,9 +59,10 @@ export function installStartMenu(
 		if (!launch.enabled) return;
 		if (uiPrefs.start_menu_skip) {
 			const last = _lastMode();
+			// RESCUE-17257: the skip pref chose the last mode; restore may start once its route is up.
 			void openAppMode(last, (href) =>
 				modeHrefIsCurrent(href, currentPath()) ? undefined : _navigate(href)
-			);
+			).then(openLaunchModeGate);
 			return;
 		}
 		startMenu.highlighted = _lastMode();
@@ -88,6 +90,8 @@ export async function chooseStartMenuMode(
 	await openAppMode(mode, (href) =>
 		modeHrefIsCurrent(href, currentPath) ? undefined : _navigate(href)
 	);
+	// RESCUE-17257: only now, on the chosen mode's route, may restore load decks.
+	openLaunchModeGate();
 	return { applied: true };
 }
 

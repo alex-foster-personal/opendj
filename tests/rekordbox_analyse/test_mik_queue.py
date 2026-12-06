@@ -28,7 +28,7 @@ def test_scope_by_playlist_prefix_and_skip_deleted(tmp_path: Path) -> None:
                 "VALUES (?, 'inferred', ?, ?, ?, ?)",
                 (sid, path, now, now, deleted),
             )
-        for pid, name in [("p1", "Warm-up crate"), ("p2", "House")]:
+        for pid, name in [("p1", "Viva - Sample crate"), ("p2", "House")]:
             conn.execute(
                 "INSERT INTO playlists (playlist_id, name, vendor, vendor_pl_id, created_at, updated_at) "
                 "VALUES (?, ?, 'odj', ?, ?, ?)",

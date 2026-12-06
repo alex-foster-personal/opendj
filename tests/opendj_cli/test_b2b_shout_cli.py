@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.requirement("LINK-29"), pytest.mark.requirement("LINK-
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/44343574035",
+    reason="auto-quarantine: owner to fix forward, private CI run 44343574035",
 )
 def test_b2b_shout_send_list_reply_ack(
     engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

@@ -237,7 +237,21 @@ function parseStemRow(html, scope) {
 		})),
 		chipsDisabled: [...html.matchAll(/<button class="chip[^"]*"[^>]*>/g)].map((m) =>
 			/\sdisabled=""/.test(m[0])
-		)
+		),
+		chipsDescribedBy: [...html.matchAll(/<button class="chip[^"]*"[^>]*>/g)].map((m) =>
+			attr(m[0], 'aria-describedby')
+		),
+		chipsTitle: [...html.matchAll(/<button class="chip[^"]*"[^>]*>/g)].map((m) =>
+			attr(m[0], 'title')
+		),
+		why: (() => {
+			const span = html.match(
+				new RegExp(
+					`<span class="why[^"]*" id="stem-why-${scope}-${DECK_ID}"[^>]*>([\\s\\S]*?)<\\/span>`
+				)
+			);
+			return span === null ? null : visibleText(span[1]);
+		})()
 	};
 }
 
@@ -254,6 +268,40 @@ describe('StemRow NO STEMS label (deck via Deck.svelte)', () => {
 		assert.equal(out.labelTitle, tip);
 		assert.equal(out.groupTitle, tip);
 		assert.deepEqual(out.chipsDisabled, [true, true, true]);
+	});
+
+	// A11Y-17255: the inert chips say why and what to press, in the accessible
+	// description and the tooltip (alpha.3 walk: "VOCAL stem mute deck 1" did nothing).
+	test('no stems anywhere: every disabled chip is described by "No stems yet" and names SEPARATE', () => {
+		const out = deckStemRow(mod.unavailableStemDeckState('no stem bundle for t-42'));
+		assert.match(out.why ?? '', /^No stems yet/);
+		assert.match(out.why ?? '', /SEPARATE/);
+		assert.deepEqual(
+			out.chipsDescribedBy,
+			out.chips.map(() => `stem-why-deck-${DECK_ID}`)
+		);
+		for (const title of out.chipsTitle)
+			assert.ok(title?.startsWith(out.why ?? '\u0000'), title ?? 'no title');
+	});
+
+	test("mixer strip, no stems: the chips point at the deck's SEPARATE", () => {
+		const out = channelStemRow(mod.unavailableStemDeckState('no stem bundle for t-42'));
+		assert.equal(out.why, 'No stems yet: press SEPARATE on the deck');
+		assert.deepEqual(
+			out.chipsDescribedBy,
+			out.chips.map(() => `stem-why-channel-${DECK_ID}`)
+		);
+	});
+
+	test('stems ready: no "No stems yet" description', () => {
+		const out = deckStemRow(
+			mod.readyStemDeckState({ source: 'demucs', model: 'htdemucs', layout: 'demucs4' }, ALIGNMENT)
+		);
+		assert.equal(out.why, null);
+		assert.deepEqual(
+			out.chipsDescribedBy,
+			out.chips.map(() => null)
+		);
 	});
 
 	test('stems switched off by a mode: STEMS OFF, never NO STEMS', () => {
@@ -287,7 +335,7 @@ describe('StemRow NO STEMS label (deck via Deck.svelte)', () => {
 			['VOCAL', 'INST', 'DRUMS', 'BASS', 'HARM'].map((label) => ({
 				role: null,
 				live: null,
-				label: `${label} stem mute deck ${DECK_ID}; Shift+click solo`,
+				label: `${label} stem mute deck ${DECK_ID}`,
 				pressed: 'false'
 			}))
 		);
@@ -441,5 +489,36 @@ describe('StemRow mixer strip (via ChannelStrip.svelte)', () => {
 			out.groupTitle,
 			'This track has no stems: none on this machine and none in the cloud. (no stem bundle for t-42)'
 		);
+	});
+});
+
+// ----- names an agent can ask for first try (alpha.3 walk, Sat 5 Dec 2026) -----
+// The outsider walk presses controls through macOS accessibility by exact
+// name. Chip names carried "; Shift+click solo" and the action buttons were
+// named by their whole tooltip, so none could be found first try and the walk
+// fell back to sending the app's own command. Names are now visible label,
+// action, deck; the hint and the tip stay in the title (the description).
+describe('StemRow accessible names', () => {
+	test('each chip is named label, action, deck, with its tip as the title', () => {
+		const stems = mod.readyStemDeckState(
+			{ source: 'demucs', model: 'htdemucs', layout: 'demucs4' },
+			ALIGNMENT
+		);
+		seedDeckStems(stems);
+		const html = mod.render(mod.Deck, { props: { deckId: DECK_ID } }).body;
+		const chips = [...html.matchAll(/<button class="chip[^"]*"[^>]*>/g)].map((m) => ({
+			name: attr(m[0], 'aria-label'),
+			description: attr(m[0], 'title')
+		}));
+		assert.ok(chips.length >= 4, html);
+		for (const chip of chips) {
+			assert.match(chip.name, new RegExp(`^[A-Z]+ stem mute deck ${DECK_ID}$`));
+			assert.match(
+				chip.description ?? '',
+				/\S/,
+				'the hint and the tip stay in the title, the description'
+			);
+		}
+		assert.ok(chips.some((c) => c.name === `VOCAL stem mute deck ${DECK_ID}`));
 	});
 });

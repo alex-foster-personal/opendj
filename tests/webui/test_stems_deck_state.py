@@ -464,7 +464,7 @@ def test_a_repair_landing_during_a_state_read_reads_as_local(tmp_path: Path, pub
 @pytest.mark.requirement("STEM-58")
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_hydrate_repairs_an_invalid_shared_bundle_behind_the_read_barrier(tmp_path: Path):
     """[if] hydration replaces an invalid bundle in the shared store [then] it waits on the read barrier, [else stop].

@@ -31,7 +31,7 @@ Requirements:
   selected.
 - ✔︎ ✅ 🎯 Any change set that is not webui-only selects everything.
 
-Acceptance tests (tests/scripts/test_ci_seam_select.py):
+Acceptance tests (private-path-redacted):
 - [if] a test imports a module that serves the frontend build [then] it is selected
   [⛔️ if the frontend could break it unseen].
 - [if] a conftest mentions the frontend [then] every test beneath it is selected

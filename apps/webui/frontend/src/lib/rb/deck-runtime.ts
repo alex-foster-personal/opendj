@@ -93,6 +93,12 @@ export interface _DeckRuntime {
 		processor: AlignedStemDeckProcessor;
 		state: StemDeckState;
 	} | null;
+	/** PERFMODE-17229: in Practice, a ready bundle with neutral controls is probed but not
+	 * fetched, decoded or built. The deck reads stems ready (buttons live) and plays the
+	 * original file; the first stem-control touch, or choosing Gig, builds them. `building`
+	 * is set once that build starts, so later touches only move the controls; `engage` once a
+	 * touch asked for them, so they are heard when they land (Gig's own build only holds them). */
+	deferredStems: { token: number; stableId: string; mix: AudioBuffer; building: boolean; engage: boolean } | null;
 }
 
 export function _emptyRuntime(): _DeckRuntime {
@@ -130,7 +136,8 @@ export function _emptyRuntime(): _DeckRuntime {
 		keyShiftRampGeneration: 0,
 		keyShiftRampTargetSemitones: null,
 		pendingStemUpgrade: null,
-		heldNeutralStems: null
+		heldNeutralStems: null,
+		deferredStems: null
 	};
 }
 

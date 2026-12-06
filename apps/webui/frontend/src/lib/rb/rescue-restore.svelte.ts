@@ -16,20 +16,22 @@ import {
 } from '$lib/player/output-device-resolve';
 import type { HeadphoneState } from '$lib/rb/mixer-types';
 import { decodeBeatStamp } from '$lib/rb/rescue-beat-stamp';
-import {
-	RESCUE_LAYOUT_WINDOW_MS,
-	RESCUE_PLAY_WINDOW_MS,
-	parseRescueSnapshot,
-	type RescueSnapshot
-} from '$lib/rb/rescue-snapshot';
+import { parseRescueSnapshot, type RescueSnapshot } from '$lib/rb/rescue-snapshot';
 import { engine } from '$lib/rb/audio-engine.svelte';
 import { uiPrefs } from '$lib/rb/prefs.svelte';
 import { pushToast } from '$lib/stores.svelte';
 import { API_BASE } from '$lib/api';
+import { performanceContextFromSearch } from '$lib/rb/app-mode';
 import { mainFollowsSystemOutput } from '$lib/player/cue-native-sink';
 
 const DECK_IDS: DeckId[] = [1, 2, 3, 4];
 import { restoreStemControls } from '$lib/rb/stem-restore';
+import {
+	clearCleanExitStamp,
+	decideLaunchRestore,
+	lastExitFrom,
+	readCleanExitStamp
+} from '$lib/rb/launch-restore-policy';
 
 export type RescueDeckOutcome = 'resumed' | 'paused' | 'missing';
 
@@ -87,7 +89,9 @@ export interface PerformanceRescueOptions {
 	fetch?: typeof globalThis.fetch;
 	dispatch?: typeof dispatchPerformanceCommand;
 	query?: typeof queryPerformanceState;
-	location?: { pathname: string };
+	location?: { pathname: string; search: string };
+	/** Where the quit gate's clean-exit stamp lives (RESCUE-17257); localStorage by default. */
+	storage?: Pick<Storage, 'getItem' | 'removeItem'>;
 }
 
 export function formatRescueAgeToast(captured_at_ms: number, nowMs: number): string {
@@ -465,6 +469,16 @@ export async function runPerformanceRescueAutoRestore(
 	if (location === undefined || location.pathname !== '/performance') {
 		return false;
 	}
+	const storage = opts.storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+	if (storage === undefined) throw new Error('rescue auto-restore needs a storage to read the clean-exit stamp');
+	// RESCUE-17257: this session has now chosen a mode and decided its restore, so the
+	// last quit's stamp is spent: a crash later in this session must read as a crash.
+	const cleanExitAt = readCleanExitStamp(storage);
+	clearCleanExitStamp(storage);
+	const context = performanceContextFromSearch(location.search);
+	// PERFMODE-17227: the ring is a Gig's crash rescue. Opening Practice does not
+	// reload (or, inside 10 minutes, resume) the last Gig's decks into a rehearsal.
+	if (context === 'practice') return false;
 	const fetchFn = opts.fetch ?? globalThis.fetch.bind(globalThis);
 	const now = opts.now ?? (() => Date.now());
 	const dispatch = opts.dispatch ?? dispatchPerformanceCommand;
@@ -475,8 +489,14 @@ export async function runPerformanceRescueAutoRestore(
 		snapshots: Array<{ id: string; captured_at_ms: number; age_ms: number }>;
 	};
 	const newest = listBody.snapshots[0];
-	if (newest === undefined || newest.age_ms > RESCUE_LAYOUT_WINDOW_MS) return false;
-	const play = newest.age_ms <= RESCUE_PLAY_WINDOW_MS;
+	const decision = decideLaunchRestore({
+		context,
+		last_exit: lastExitFrom(cleanExitAt, newest?.captured_at_ms ?? null),
+		rescue_age_ms: newest?.age_ms ?? null
+	});
+	console.info(`[launch-restore] ${decision.reason}`);
+	if (newest === undefined || decision.rescue === 'skip') return false;
+	const play = decision.rescue === 'play';
 	const planRow = await _fetchRestorePlan(fetchFn, play, newest.id);
 	if (planRow === null) return false;
 	await executeRescueRestore(

@@ -46,6 +46,7 @@ from pathlib import Path
 import pytest
 
 from scripts.perf.node_runtime import resolved_node
+from tests.support.public_clone import PRIVATE_HISTORY_REASON, is_public_clone
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_ROOT = REPO_ROOT / "apps" / "webui" / "frontend"
@@ -185,6 +186,7 @@ def _git() -> str:
     return git
 
 
+@pytest.mark.skipif(is_public_clone(), reason=PRIVATE_HISTORY_REASON)
 def test_would_have_caught_76dcf21ba() -> None:
     """[if] midi-core.test.mjs at 76dcf21ba [then] guard names missing seam, [else stop]."""
     git = _git()

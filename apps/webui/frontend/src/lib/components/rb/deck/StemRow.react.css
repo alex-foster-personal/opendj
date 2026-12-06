@@ -148,3 +148,12 @@
 	   lifts it past 4.5:1 in each skin's direction (lighter on dark skins, darker on light ones). */
 	color: color-mix(in srgb, var(--rb-accent, #49c8ff) 60%, var(--rb-text));
 }
+/* Read by aria-describedby on the inert chips; never drawn (A11Y-17255). */
+.stems .why {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}

@@ -4,7 +4,9 @@ and the CLI tests that drive the same router: real WAV and candidate builders, t
 
 from __future__ import annotations
 
+import copy
 import dataclasses
+import functools
 import hashlib
 import json
 import sqlite3
@@ -67,6 +69,19 @@ def _candidate(
 
 
 def _route_test_plan() -> dict[str, Any]:
+    """A fresh copy of the one real plan these route tests store.
+
+    ``propose_transition`` is deterministic for these fixed profiles but costs 5 to 15 s (the full
+    planner search plus ``validate_plan`` on every attempt). Every ``_candidate`` used to recompute
+    it, so a route test with several candidates spent minutes in the planner and, beside other
+    xdist workers on a loaded box, ran past its HTTP client timeout or looked hung near the end of
+    a full run. Plan once per process; each caller still gets its own copy.
+    """
+    return copy.deepcopy(_route_test_plan_once())
+
+
+@functools.cache
+def _route_test_plan_once() -> dict[str, Any]:
     out_profile = autodj_profile("trk-out", bpm=128.0)
     in_profile = autodj_profile("trk-in", bpm=128.0, key="9A", arrangement=IN_ARRANGEMENT)
     proposals = propose_transition(out_profile, in_profile, out_deck=1, in_deck=2, top=1)["proposals"]

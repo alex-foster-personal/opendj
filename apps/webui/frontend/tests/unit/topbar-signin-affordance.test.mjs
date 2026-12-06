@@ -103,10 +103,10 @@ test('the narrow tier still evicts the chrome it always did', () => {
 test('the row pays for the label with read-only status chrome', () => {
 	// The label is ~100px of new permanent row width and the row had none to
 	// give, so every status surface yields before any control does - the same
-	// ranking the 1530px note already states. Each of these three REPORTS state
-	// and operates nothing.
+	// ranking the 1530px note already states. Each of these REPORTS state and
+	// operates nothing. (The Prep | Gig posture chip was removed, MODES-SAT5.)
 	assert.match(NARROW, /:global\(\.perf-meters-root\)/);
-	assert.match(NARROW, /:global\(\.posture-chip\)/);
+	assert.doesNotMatch(NARROW, /posture-chip/);
 	assert.match(NARROW, /:global\(\.cloudsync-status\)/);
 });
 

@@ -60,9 +60,21 @@ test('a UI command that omits source dispatches as user', async () => {
 });
 
 test('an agent order dispatches its command as agent', async () => {
-	const order = await entry.executeAgentOrder({ kind: 'single', payload: STEM_GAIN });
+	// AGENT-17258: an agent's stem control on this empty deck is refused at the order door, so the
+	// captured command here is a mixer move, which the page records the same way.
+	const order = await entry.executeAgentOrder({
+		kind: 'single',
+		payload: { type: 'fader', deck: 1, value: 0.4 }
+	});
 	assert.equal(order.steps[0].status, 'succeeded');
 	assert.deepEqual(await recordedSources(), ['agent']);
+});
+
+test('an agent stem control on an empty deck is refused before dispatch and records nothing (AGENT-17258)', async () => {
+	const order = await entry.executeAgentOrder({ kind: 'single', payload: STEM_GAIN });
+	assert.equal(order.steps[0].status, 'failed');
+	assert.equal(order.steps[0].code, 'no_track');
+	assert.deepEqual(await recordedSources(), []);
 });
 
 test('an unsupported source is rejected before dispatch', async () => {

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from apps.shared import platform_paths
-from tests.rust_build_env import bindgen_env, build_audio_engine
+from tests.rust_build_env import bindgen_env, build_audio_engine, require_cargo
 
 CRATE = platform_paths.PROJECT_ROOT / "apps" / "audio-engine"
 CLI_RS = CRATE / "tests" / "cli.rs"
@@ -31,7 +31,7 @@ def _cargo_env() -> dict[str, str]:
 
 def _run_cli_test(name: str) -> None:
     proc = subprocess.run(
-        ["cargo", "test", "--locked", "--test", "cli", name, "--", "--exact"],
+        [require_cargo(), "test", "--locked", "--test", "cli", name, "--", "--exact"],
         cwd=CRATE,
         env=_cargo_env(),
         capture_output=True,

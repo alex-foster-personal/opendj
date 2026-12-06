@@ -89,7 +89,8 @@ test('progress is read from the live queue, not frozen at the import', () => {
 });
 
 test('an emptied queue that analyzed something reports done', () => {
-	const f = analysisFollowup(queue({ pending: 0, analyzed: 100 }));
+	const ready = { total: 100, bpm: 100, key: 100, keyGivenUp: 0 };
+	const f = analysisFollowup(queue({ pending: 0, analyzed: 100 }), ready);
 	assert.equal(f.state, 'done');
 	assert.equal(f.analyzed, 100);
 	assert.match(f.message, /100/);
@@ -144,4 +145,62 @@ test('shouldStartDrain is false after a drain failed, so the wizard cannot loop'
 test('shouldStartDrain is false when there is nothing to drain', () => {
 	assert.equal(analysisFollowup(queue({ unmapped: 0, pending: 0 })).shouldStartDrain, false);
 	assert.equal(analysisFollowup(null).shouldStartDrain, false);
+});
+
+// ----- the done screen tells the truth about BPM and key (alpha.3, Sat 5 Dec 2026) -----
+// On demon-llama the done screen said "Open DJ worked out the BPM, key and
+// beatgrid for 6 of these tracks itself" while the library's Key and BPM
+// columns stayed empty for minutes: `analyzed` counts the fast analysis pass,
+// and the own BPM and key lanes land later. The counts now come from the
+// library rows themselves.
+const { analysisReadiness } = await loadTypeScriptModule('src/lib/setup/analysis-followup.ts');
+
+function row(over = {}) {
+	return { has_rb_mapping: false, bpm: null, key: null, key_status: 'missing', ...over };
+}
+
+test('done never claims BPM and key the library does not show yet', () => {
+	const rows = [
+		row({ bpm: 124 }),
+		row({ bpm: 90, key: '8A', key_status: 'ok' }),
+		row(),
+		row(),
+		row(),
+		row()
+	];
+	const ready = analysisReadiness(rows);
+	assert.deepEqual(ready, { total: 6, bpm: 2, key: 1, keyGivenUp: 0 });
+	const f = analysisFollowup(queue({ unmapped: 6, pending: 0, analyzed: 6 }), ready);
+	assert.equal(f.state, 'done');
+	assert.doesNotMatch(f.message, /worked out the BPM, key and beatgrid for 6/);
+	assert.match(f.message, /BPM is ready for 2 of 6/);
+	assert.match(f.message, /key for 1 of 6/);
+	assert.match(f.message, /background/);
+});
+
+test('done says all ready only when every row has BPM and a settled key', () => {
+	const rows = [
+		row({ bpm: 124, key: '6A', key_status: 'ok' }),
+		row({ bpm: 90, key: null, key_status: 'failed' })
+	];
+	const f = analysisFollowup(
+		queue({ unmapped: 2, pending: 0, analyzed: 2 }),
+		analysisReadiness(rows)
+	);
+	assert.match(f.message, /BPM for all 2 tracks/);
+	assert.match(f.message, /1 had no clear key/);
+	assert.doesNotMatch(f.message, /background/);
+});
+
+test('done before the library rows are read promises nothing it has not seen', () => {
+	const f = analysisFollowup(queue({ unmapped: 6, pending: 0, analyzed: 6 }), null);
+	assert.equal(f.state, 'done');
+	assert.doesNotMatch(f.message, /worked out the BPM, key and beatgrid/);
+	assert.match(f.message, /background/);
+});
+
+test('rekordbox-mapped rows are not counted: they have rekordbox analysis', () => {
+	const ready = analysisReadiness([row({ has_rb_mapping: true, bpm: 128 }), row()]);
+	assert.equal(ready.total, 1);
+	assert.equal(ready.bpm, 0);
 });

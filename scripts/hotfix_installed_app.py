@@ -67,6 +67,7 @@ from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from scripts import check_start_menu_montage
 from scripts.hotfix_ancestry import AncestryError, ancestry_warning, removed_commits
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -394,12 +395,27 @@ def rebuild_spa() -> Path:
     return assert_spa_is_fresh(frontend)
 
 
+# The start menu montage (PERFMODE-16004) is a git-ignored static folder: a hot fix built in a
+# fresh worktree has none, and replacing the whole SPA would silently take the installed one away.
+START_MENU_MONTAGE_DIR = "start-menu-montage"
+
+
 def replace_spa(payload: Path, build_dir: Path) -> None:
     target = payload / "app" / SPA_BUILD_IN_APP
     staging = target.with_name("build.hotfix-new")
     if staging.exists():
         shutil.rmtree(staging)
     shutil.copytree(build_dir, staging, symlinks=False)
+    installed_montage = target / START_MENU_MONTAGE_DIR
+    if installed_montage.is_dir() and not (staging / START_MENU_MONTAGE_DIR).exists():
+        shutil.copytree(installed_montage, staging / START_MENU_MONTAGE_DIR, symlinks=False)
+        print(f"[OK] kept the installed {START_MENU_MONTAGE_DIR}/ (this checkout has none in static/)")
+    montage = check_start_menu_montage.check_build(staging, require_asset=installed_montage.is_dir())
+    if not montage.ok:
+        shutil.rmtree(staging)
+        raise SystemExit(
+            "\n".join((*montage.lines, "[ERROR] hot fix refused: the new SPA would lose the start menu montage"))
+        )
     shutil.rmtree(target)
     staging.rename(target)
 

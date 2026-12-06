@@ -163,7 +163,7 @@ def _sid(i: int) -> str:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/45480011501",
+    reason="auto-quarantine: owner to fix forward, private CI run 45480011501",
 )
 def test_sqlite_summary_10k_under_150ms(tmp_path: Path) -> None:
     """[if] a 10k playlist summary exceeds 150 ms on sqlite [then] fail, [else stop]."""

@@ -258,7 +258,7 @@ def test_request_api_routes_are_423_when_session_closed(live: LiveListener, lan:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_now_playing_api_routes_are_423_when_display_is_off(live: LiveListener, lan: httpx.Client) -> None:
     """[if] a /now-playing/api/* route exists and display is off [then] 423, [else stop]."""

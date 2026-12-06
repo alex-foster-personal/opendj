@@ -11,3 +11,20 @@ allowBuilds:
   electron-winstaller: false
 onlyBuiltDependencies:
   - electron
+
+# Security floors for transitive build tooling (issue #17207): cross-spawn via
+# builder-util, tar via app-builder-lib and node-gyp, undici via @electron/get and
+# node-gyp. tar 8 keeps the CommonJS export and the extract() call both callers use;
+# `pnpm pack:dir:linux` was rebuilt with tar 8.1.x on Sat 5 Dec 2026.
+#
+# Regenerating this lockfile: pnpm 11.11.0 (the packageManager pin) exits 0 with no
+# output and no lockfile at "resolved 280" whenever it has to re-resolve this graph,
+# with or without overrides. 11.22.0 and later resolve it. Run
+#   npx -y pnpm@11.29.0 install --lockfile-only --config.manage-package-manager-versions=false
+# after removing the packageManager line for that one command, then restore it. A
+# frozen install with 11.11.0 reads the result normally.
+overrides:
+  cross-spawn@7: ^7.1.1
+  undici@6: ^6.29.1
+  undici@7: ^7.30.1
+  tar@7: ^8.0.2

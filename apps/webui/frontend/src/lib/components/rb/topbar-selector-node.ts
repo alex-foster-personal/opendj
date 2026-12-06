@@ -16,7 +16,6 @@ import type { SelectorRect } from '$lib/keyboard/selector-tree.ts';
 export const TOPBAR_SELECTOR_NAMES = [
 	'analysis-source',
 	'mode',
-	'posture',
 	'recorder',
 	'layout',
 	'feedback',

@@ -40,6 +40,9 @@ RUNNER_UNCHANGED_SINCE_ARTIFACT = ("1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", 
 
 
 def load_round1_raw() -> dict[str, Any]:
+    from tests.support.public_clone import require_published
+
+    require_published(ROUND1_RAW, "the beat benchmark round-1 artifact (private-path-redacted, real track analyses)")
     whole = json.loads(ROUND1_RAW.read_text(encoding="utf-8"))
     assert whole["producer_version"] == ARTIFACT_RUNNER_VERSION, whole["producer_version"]
     assert PRODUCER_VERSION in RUNNER_UNCHANGED_SINCE_ARTIFACT, (

@@ -93,7 +93,8 @@ test('replace_playing ejects the playing deck, so the guard no longer refuses th
 		const [step] = result.steps;
 		// No audio graph or library in a unit test: the load itself fails at its
 		// fetch. What matters is that it got PAST the guard after the eject.
-		assert.equal(step.code, undefined, `the guard still refused: ${step.error}`);
+		// AGENT-17258: every failed step carries a code; the guard's own is deck_playing.
+		assert.notEqual(step.code, 'deck_playing', `the guard still refused: ${step.error}`);
 		assert.doesNotMatch(String(step.error), /must be fully stopped/);
 		assert.equal(entry.deckStates[1].playing, false, 'the eject stopped the deck');
 		assert.notEqual(entry.deckStates[1].stable_id, 'old-track', 'the eject took the old track off');

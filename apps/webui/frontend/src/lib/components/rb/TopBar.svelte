@@ -681,11 +681,10 @@
 					aria-current={mode.id === activeMode.id ? 'page' : undefined}
 					onclick={() => _selectAppMode(mode.id)}
 				>
-					<ModeThumbnail iconId={mode.iconId} />
+					<ModeThumbnail iconId={mode.iconId} size="compact" />
 					<span class="mode-copy">
 						<strong>{mode.label}</strong>
 						<span class="mode-gain" data-testid="mode-gain">{mode.gain}</span>
-						<span class="mode-lose" data-testid="mode-lose">{mode.lose}</span>
 					</span>
 				</a>
 			{/each}
@@ -1752,7 +1751,7 @@
 
 	   What pays, in the order it yields. Read-only STATUS yields before any
 	   control, which is the same ranking the 1530px note above states: the
-	   live perf readout, the Gig/Prep posture chip and the CloudSync status
+	   live perf readout and the CloudSync status
 	   chip REPORT state and operate nothing, so the 1160px tier is where they
 	   go. Below that the inert/duplicated chrome goes, then the clock, then
 	   the free badge and the utility icons, then - only on a window too narrow
@@ -1823,7 +1822,6 @@
 		   is 1232px plus the same 25px margin. Create pairing keeps its own
 		   1160px tier below. */
 		.rb-topbar :global(.perf-meters-root),
-		.rb-topbar :global(.posture-chip),
 		.rb-topbar :global(.cloudsync-status),
 		.rb-topbar :global([data-testid='refresh-analysis']) {
 			display: none;
@@ -1964,10 +1962,10 @@
 			display: none;
 		}
 	}
-	/* READ-ONLY status only. The Gig/Prep posture buttons and the refresh-analysis
-	   button are controls, and a short window is Playwright's default 1280x720
-	   as well as many real laptops: hiding them there removed controls people
-	   and seven e2e specs use (run 37427746065). They keep #5564's width tier. */
+	/* READ-ONLY status only. The refresh-analysis button is a control, and a
+	   short window is Playwright's default 1280x720 as well as many real
+	   laptops: hiding controls there removed ones people and seven e2e specs
+	   use (run 37427746065). It keeps #5564's width tier. */
 	/* Was 1321px until Tue 3 Nov 2026: the pinned waveform quick-settings glyph
 	   (#8348) crushed the command input across [1322px, 1350px] at 720px high
 	   (1px sweep), so 1375px is 1350px plus the same 25px margin. */
@@ -2197,9 +2195,6 @@
 	}
 	.mode-gain {
 		color: var(--rb-text);
-	}
-	.mode-lose {
-		color: var(--rb-text-dim);
 	}
 
 	.feature-icons {

@@ -22,9 +22,15 @@
  * config: Practice is `/performance?context=practice`, its plays do not count
  * and it does not stamp the last gig. The id stays `library-management`
  * because it is stored in ui-prefs.
+ *
+ * MODES-SAT5 (owner, Sat 5 Dec 2026): the modes are listed Practice, Gig,
+ * Library, Player everywhere, with one line of copy each, and the separate
+ * Prep | Gig posture toggle is gone: each mode carries its posture (Practice and
+ * Gig run Gig's caps, Library and Player Prep's) and the shell applies it.
  */
 
 import type { AppModeIconId } from './app-mode-icons';
+import type { AppPosture } from './app-posture';
 
 export type AppModeId = 'performance' | 'library-management' | 'library' | 'music-player';
 
@@ -41,30 +47,36 @@ export interface AppMode {
 	label: string;
 	href: string;
 	iconId: AppModeIconId;
+	/** The mode's one line of copy (MODES-SAT5: one concise line, no second grey line). */
 	gain: string;
-	lose: string;
+	/** The resource posture the mode runs in: it follows the mode (MODES-SAT5). */
+	posture: AppPosture;
 	available: boolean;
 	group: AppModeGroup;
 }
 
+/**
+ * MODES-SAT5 (the maintainer, Sat 5 Dec 2026): "Practice - Gig - Library - Player is the
+ * right order", everywhere the modes are listed. The copy is his, one line each.
+ */
 export const APP_MODES: readonly AppMode[] = [
+	{
+		id: 'library-management',
+		label: 'Practice',
+		href: PRACTICE_HREF,
+		iconId: 'practice',
+		gain: 'Mac-first DJing, or ask OJ (or your Claude) to throw a set together and play it to you. Play counts not affected.',
+		posture: 'gig',
+		available: true,
+		group: 'performance'
+	},
 	{
 		id: 'performance',
 		label: 'Gig',
 		href: '/performance',
 		iconId: 'gig',
-		gain: 'The full live surface: four decks with the full audio engine',
-		lose: 'Highest RAM and CPU',
-		available: true,
-		group: 'performance'
-	},
-	{
-		id: 'library-management',
-		label: 'Practice',
-		href: PRACTICE_HREF,
-		iconId: 'gig',
-		gain: 'The same live surface as Gig, for rehearsing: plays and captures are not counted as gigs',
-		lose: 'Highest RAM and CPU, like Gig',
+		gain: 'Prioritises reliability, guards against crashes, records your set by default.',
+		posture: 'gig',
 		available: true,
 		group: 'performance'
 	},
@@ -73,8 +85,8 @@ export const APP_MODES: readonly AppMode[] = [
 		label: 'Library',
 		href: '/',
 		iconId: 'library',
-		gain: 'Browse, search and manage: the most management features',
-		lose: 'No decks, no workers; lowest RAM and CPU',
+		gain: 'Browse, tag and manage your music, light on your Mac.',
+		posture: 'prep',
 		available: true,
 		group: 'library'
 	},
@@ -83,8 +95,8 @@ export const APP_MODES: readonly AppMode[] = [
 		label: 'Player',
 		href: '/music-player',
 		iconId: 'trackify',
-		gain: 'Plays your own music without the heavy engine, with nice transitions: a Spotify alternative for your own library',
-		lose: 'None of the expensive options: no mixer, no stems',
+		gain: 'Play your music, without slowing down your Mac.',
+		posture: 'prep',
 		available: true,
 		group: 'library'
 	}

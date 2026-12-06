@@ -517,15 +517,16 @@ def _track_from_json(data: dict[str, Any]) -> TrackAnalysisInput:
     phrase_models = None
     if phrases is not None:
         phrase_models = tuple(PhraseInput(int(p["start_beat"]), int(p["kind"])) for p in phrases)
+    # Keywords, not positions: TrackAnalysisInput starts with beats, then cues, path and waveform.
     return TrackAnalysisInput(
-        float(data["duration_s"]),
-        beats,
-        hot,
-        mem,
-        tuple(int(x) for x in data["detail_low"]),
-        tuple(int(x) for x in data["detail_mid"]),
-        tuple(int(x) for x in data["detail_high"]),
-        phrase_models,
+        duration_s=float(data["duration_s"]),
+        beats=beats,
+        hot_cues=hot,
+        memory_cues=mem,
+        detail_low=tuple(int(x) for x in data["detail_low"]),
+        detail_mid=tuple(int(x) for x in data["detail_mid"]),
+        detail_high=tuple(int(x) for x in data["detail_high"]),
+        phrases=phrase_models,
         phrase_end_beat=int(data.get("phrase_end_beat", 0)),
         phrase_mood=int(data.get("phrase_mood", 1)),
     )

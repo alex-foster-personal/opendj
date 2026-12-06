@@ -3,7 +3,7 @@
 
 import { expect, test } from '@playwright/test';
 
-const EXPECTED_LABELS = ['Gig', 'Practice', 'Library', 'Player'] as const;
+const EXPECTED_LABELS = ['Practice', 'Gig', 'Library', 'Player'] as const;
 const STORAGE_KEY = 'mdt.rb.ui-prefs.v1';
 
 test('mode picker shows four tiles and persists library selection', async ({ page }) => {
@@ -22,7 +22,7 @@ test('mode picker shows four tiles and persists library selection', async ({ pag
 		await expect(card.locator('strong')).toHaveText(EXPECTED_LABELS[i]);
 		await expect(card.locator('.mode-thumbnail')).toBeVisible();
 		await expect(card.locator('[data-testid="mode-gain"]')).not.toBeEmpty();
-		await expect(card.locator('[data-testid="mode-lose"]')).not.toBeEmpty();
+		await expect(card.locator('[data-testid="mode-lose"]')).toHaveCount(0);
 	}
 
 	const libraryCard = cards.filter({ hasText: 'Library' });

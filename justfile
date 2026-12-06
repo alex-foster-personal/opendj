@@ -158,7 +158,7 @@ fast-tier TIER="fast" *ARGS="":
         --fast-tier {{TIER}} --fast-tier-max-seconds 0.5 --ledger-coverage-min 0.95 --tier-min-selected 2000 \
         --ignore=tests/analysis --ignore=tests/vocals --ignore=tests/sync/usb --ignore=tests/sets \
         --ignore=tests/quality/test_frontend_typing_gate.py --ignore=tests/quality/test_frontend_typing_directives.py \
-        --ignore=tests/quality/test_mypy_cache.py {{ARGS}}
+        --ignore=private-path-redacted {{ARGS}}
 
 # Re-verify a cloud agent environment with no installs: pnpm pin, then
 # private-path-redacted (deps, frontend, and a real Doppler round

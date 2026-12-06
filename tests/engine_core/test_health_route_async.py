@@ -169,7 +169,7 @@ def test_engine_health_and_build_info_share_packaged_revision(tmp_path: Path) ->
                 "kind": "opendj-engine-payload",
                 "identity": {
                     "built_at_utc": "2026-11-19T00:00:00Z",
-                    "app_version": "1.0.0-alpha.2",
+                    "app_version": ENGINE_VERSION,
                     "git_branch": "test-branch",
                     "git_dirty": False,
                     "git_sha": "c" * 8,

@@ -413,7 +413,7 @@ def fetch_month_jobs(api_url: str, repo: str, token: str, now: datetime) -> list
     """Every job (all attempts) of every canary run in `repo` that can bill this month.
 
     Only this workflow's runs: no other workflow names a vendor label, which
-    tests/scripts/test_runner_canary_workflow.py pins.
+    private-path-redacted pins.
     """
     base = f"{api_url.rstrip('/')}/repos/{repo}/actions"
     runs = collect_paginated(

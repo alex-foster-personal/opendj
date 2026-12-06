@@ -34,7 +34,11 @@ const CODE_SHAPE = /^[A-Za-z][A-Za-z0-9_]*$/;
 const MESSAGE_CODES: readonly (readonly [RegExp, string])[] = [
 	[/no track loaded on deck \d+$/, 'no_track'],
 	[/ is empty - load a track before /, 'no_track'],
-	[/RUST_ENGINE_UNAVAILABLE: /, 'not_implemented']
+	[/^hot cue \S+: deck is not loaded$/, 'no_track'],
+	[/RUST_ENGINE_UNAVAILABLE: /, 'not_implemented'],
+	// AGENT-17258: a deck number outside 1..4, and a grid-only move on a track with no grid.
+	[/deck must be one of 1, 2, 3, 4; got /, 'invalid'],
+	[/requires a valid real PQTZ beat grid/, 'no_beatgrid']
 ];
 
 /** The stable code a refused command's error carries, or `unknown`. */

@@ -112,10 +112,10 @@
    "filename": "tests/scripts/test_ci_tree_read_census.py"
   },
   {
-   "filename": "tests/scripts/test_ci_tree_read_census_programs.py"
+   "filename": "private-path-redacted"
   },
   {
-   "filename": "tests/scripts/test_ci_trunk_quarantine.py"
+   "filename": "private-path-redacted"
   },
   {
    "filename": "tests/scripts/test_ci_trunk_quarantine_cache.py"

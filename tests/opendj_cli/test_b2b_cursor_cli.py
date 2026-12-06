@@ -41,7 +41,7 @@ def _link_on_with_self_as_peer(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/44343574035",
+    reason="auto-quarantine: owner to fix forward, private CI run 44343574035",
 )
 def test_b2b_cursor_send_own_peer(
     engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -59,7 +59,7 @@ def test_b2b_cursor_send_own_peer(
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/actions/runs/44343574035",
+    reason="auto-quarantine: owner to fix forward, private CI run 44343574035",
 )
 def test_b2b_cursor_send_hidden_prints_an_ack(
     engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

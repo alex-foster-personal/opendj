@@ -10,7 +10,6 @@
 # Sat 28 Nov 2026 (#17094): union with the modules the generator names from the 9 fast-tier
 # legs of dispatch runs 46115220568, 46143076457 and 46173977453, timed from their -v log
 # timestamps because two of those legs were killed before writing JUnit.
-tests/agentic_testing/test_probe_verify_present.py
 tests/audio_engine/test_waveform_scale.py
 tests/autodj/test_intent_wish.py
 tests/autodj/test_live_page_fx_refusal.py
@@ -76,7 +75,6 @@ tests/plugins/test_catalog_and_install_install.py
 tests/plugins/test_catalog_and_install_install_crash.py
 tests/plugins/test_catalog_and_install_replay.py
 tests/quality/test_workspace_ownership_hygiene.py
-tests/scripts/test_ci_frontend_unit_selection.py
 tests/scripts/test_ci_reap_port_holders.py
 tests/scripts/test_ci_reap_port_holders_wait.py
 tests/scripts/test_ci_selection_engine_core_reach.py

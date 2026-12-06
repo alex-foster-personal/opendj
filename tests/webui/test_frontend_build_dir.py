@@ -17,7 +17,7 @@ import pytest
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17144",
+    reason="auto-quarantine: owner to fix forward, private issue 17144",
 )
 def test_frontend_build_dir_override_reaches_all_spa_computation_sites(
     tmp_path: Path,

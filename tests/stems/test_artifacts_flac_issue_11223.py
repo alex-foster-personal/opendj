@@ -51,7 +51,7 @@ def test_stems_artifact_modules_under_py_file_limit() -> None:
 
 @pytest.mark.skipif(
     "os.environ.get('CI') == 'true'",
-    reason="auto-quarantine: owner to fix forward, https://github.com/maintainer/music-dj-tools/issues/17091",
+    reason="auto-quarantine: owner to fix forward, private issue 17091",
 )
 def test_parent_artifacts_exceeded_limit_before_flac_sibling() -> None:
     """[if] pre-split artifacts.py is inspected [then] it was over PY_FILE_LIMIT, [else stop]."""

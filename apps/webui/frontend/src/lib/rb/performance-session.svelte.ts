@@ -33,6 +33,7 @@ import {
 	shouldSkipPerformanceSessionRestore
 } from '$lib/rb/library-mode-runtime';
 import { isExpectedStemsLoadingMessage } from '$lib/rb/deck-banner-policy';
+import { performanceContextFromSearch } from '$lib/rb/app-mode';
 import { pushToast } from '$lib/stores.svelte';
 import { isEngineRestartReload, planReloadResumeOffer, reloadResumeAction } from '$lib/rb/reload-resume';
 import { acceptReloadResume, offerReloadResume, settleRecordingContinue } from '$lib/rb/reload-resume.svelte';
@@ -486,6 +487,9 @@ export function installPerformanceSessionRestore(
 	// but a deck the URL names is the Library's own load-to-deck request.
 	const libraryHandoff = skipFromLibrary && Object.keys(urlDeckIds).length > 0;
 	const skipDeckRestore = (opts.skipDeckRestore ?? false) || (skipFromLibrary && !libraryHandoff);
+	// RESCUE-17257 / PERFMODE-17227: Practice brings back nothing from the saved session; a deck
+	// the URL names (Library's Load to deck) is a request, not a restore, and still loads.
+	const practice = performanceContextFromSearch(location.search ?? '') === 'practice';
 	let disposed = false;
 	const assertActive = (): void => {
 		if (disposed) throw new Error(RESTORE_DISPOSED);
@@ -496,7 +500,7 @@ export function installPerformanceSessionRestore(
 	const restore = opts.resumeInterruptedRestore === true && !skipFromLibrary
 		? _resumeUrlDecks(guardedDispatch, guardedQuery, urlDeckIds)
 		: _restoreSession(
-			guardedDispatch, guardedQuery, skipFromLibrary ? null : snapshot, urlDeckIds, skipDeckRestore,
+			guardedDispatch, guardedQuery, skipFromLibrary || practice ? null : snapshot, urlDeckIds, skipDeckRestore,
 			nowFn, opts.autoPlayEnabled ?? (() => false), isEngineRestartReload(location.search ?? '')
 		);
 	void restore.finally(() => {

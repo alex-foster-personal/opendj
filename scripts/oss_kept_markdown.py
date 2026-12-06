@@ -4,7 +4,7 @@ The public mirror keeps root `*.md` and `docs/**` markdown (not `docs/threads/`)
 withholds `specs/`, `app_docs/`, `docs/threads/`, `handoffs/` and most of `.planning/`.
 A kept file that names a withheld path is a dead link in the mirror. A PR that changes only
 kept markdown comes out of ci.yml's scope, so pytest never runs
-`tests/scripts/test_oss_private_refs_kept_markdown.py` (#15436). `scripts/ci_tree_hygiene.py`
+`private-path-redacted` (#15436). `scripts/ci_tree_hygiene.py`
 runs on every pull request with the runner's own `python3`, so the check lives here once and
 both call it.
 
